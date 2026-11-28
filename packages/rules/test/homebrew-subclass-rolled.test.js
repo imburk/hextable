@@ -440,15 +440,16 @@ test("`after` with `pool` or `gain`: the gate refuses it, and the engine refuses
   });
 });
 
-test("the number rolled is held to the range a number written out has: 40, or 120 on a speed", () => {
+test("the number rolled is held to the range a number written out has: 40, or 300 on a speed (Wind Walk's Fly Speed, #929)", () => {
   const RO = (on) => ({ modifier: { on, op: "add", value: { rolled: true } }, to: "caster", ends: till });
   const die = (damage, on) => one(effects({ damage, type: "slashing" }, RO(on)));
   assert.equal(die("4d10", "ac"), "", "up to 40");
-  assert.match(die("5d10", "ac"), /a modifier on "ac" takes the number 5d10 rolls, up to 50; only a speed may go past 40 \(up to 120\), as for a number written out/);
+  assert.match(die("5d10", "ac"), /a modifier on "ac" takes the number 5d10 rolls, up to 50; only a speed may go past 40 \(up to 300\), as for a number written out/);
   assert.match(die("6d8", "check"), /takes the number 6d8 rolls, up to 48/);
   assert.equal(die("8d8", "speed"), "", "64 on a speed");
   assert.equal(die("10d12", "speed"), "", "120 on a speed");
-  assert.match(die("11d12", "speed"), /a modifier on "speed" takes the number 11d12 rolls, up to 132; a speed may go up to 120/);
+  assert.equal(die("25d12", "speed"), "", "300 on a speed");
+  assert.match(die("26d12", "speed"), /a modifier on "speed" takes the number 26d12 rolls, up to 312; a speed may go up to 300/);
   assert.equal(die("1d8", "ac"), "", "the invented college's own die");
   // a number written out is as it was
   assert.match(one(effects({ modifier: { on: "ac", op: "add", value: 41 }, to: "caster", ends: till })), /only a speed may go past 40/);

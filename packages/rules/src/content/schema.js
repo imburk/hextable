@@ -2373,8 +2373,8 @@ function lintSubclass(e, say, ctx = {}) {
         // The die is a plain one, or the class's own column ({ column }: the largest die of the class table, at its highest level); anything else the dice check above says.
         const dice1 = typeof dice === 'string' ? [dice] : dice && typeof dice === 'object' && typeof dice.column === 'string' ? (cls?.table?.[dice.column] ?? []).filter((x) => typeof x === 'string') : [];
         const mostOf = (t) => { const d = /^(\d+)d(\d+)$/.exec(t); return d ? +d[1] * +d[2] : 0; };
-        const top = dice1.reduce((a, t) => (mostOf(t) > mostOf(a) ? t : a), dice1[0] ?? ''), most = mostOf(top), limit = SPEED_HOOKS.includes(m.on) ? 120 : 40;
-        if (most > limit) sub(`a modifier on "${m.on}" takes the number ${top} rolls, up to ${most}; ${SPEED_HOOKS.includes(m.on) ? 'a speed may go up to 120' : 'only a speed may go past 40 (up to 120)'}, as for a number written out`);
+        const top = dice1.reduce((a, t) => (mostOf(t) > mostOf(a) ? t : a), dice1[0] ?? ''), most = mostOf(top), speedTop = HOMEBREW_RANGES['speedModifier.value'][1], limit = SPEED_HOOKS.includes(m.on) ? speedTop : 40;
+        if (most > limit) sub(`a modifier on "${m.on}" takes the number ${top} rolls, up to ${most}; ${SPEED_HOOKS.includes(m.on) ? `a speed may go up to ${speedTop}` : `only a speed may go past 40 (up to ${speedTop})`}, as for a number written out`);
       }
       const c = a.target?.creature?.count;
       if (a.target?.area || (c !== undefined && c !== 1)) sub('a modifier of `{ rolled: true }` is for an action with one target: several creatures would each roll their own number, and the modifier would be put once for each (a second creature near the first, `near`, shares the one roll: that is the way to a second target)');
@@ -2382,7 +2382,7 @@ function lintSubclass(e, say, ctx = {}) {
     }
   }
   // A number in a modifier may pass 40 only on a speed (a Fly Speed of 60); on any other hook it is held to the 40 a feat's is.
-  for (const m of modifiersIn(features)) if (!SPEED_HOOKS.includes(m.on) && m.on !== 'senses' && Math.abs(m.value) > 40) say(`a modifier on "${m.on}" has the value ${m.value}; only a speed may go past 40 (up to 120)`);
+  for (const m of modifiersIn(features)) if (!SPEED_HOOKS.includes(m.on) && m.on !== 'senses' && Math.abs(m.value) > 40) say(`a modifier on "${m.on}" has the value ${m.value}; only a speed may go past 40 (up to ${HOMEBREW_RANGES['speedModifier.value'][1]})`);
   // What a cost, `with`, `of` or `while` names is a feature of the class or of this subclass (a cost: one with uses).
   const own = [...cls.features ?? [], ...features];
   const known = new Set(own.flatMap((f) => [f?.id, ...(Array.isArray(f?.options) ? f.options.map((o) => o?.id) : [])]));

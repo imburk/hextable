@@ -436,19 +436,19 @@ test("a feature may not claim `checked: true`", () => {
   no(EMBER({ features: [feature(1, { checked: true })] }), /`checked` must be false/);
 });
 
-test("a modifier of a subclass may pass 40 only on a speed, up to 120; elsewhere it is held to 40, as a feat's is", () => {
+test("a modifier of a subclass may pass 40 only on a speed, up to 300 (Wind Walk's Fly Speed, #929); elsewhere it is held to 40, as a feat's is", () => {
   const mod = (on, value) => oath({ spells: undefined, features: [{ ...feature(1), tier: "auto", grants: { modifiers: [{ on, op: "set", value }] } }] });
   const action = (on, value) => oath({ spells: undefined, features: [{ ...feature(1), tier: "auto", grants: { action: { time: "bonus", duration: "1 minute", target: { self: true }, effects: [{ modifier: { on, op: "add", value } }] } } }] });
   const aura = (on, value) => oath({ spells: undefined, features: [{ ...feature(1), tier: "auto", grants: { aura: { range: 10, modifiers: [{ on, op: "add", value }] } } }] });
-  for (const [on, v, ok] of [["speed.fly", 60, true], ["speed", 120, true], ["speed", 121, false], ["speed", 40, true], ["attack.roll", 40, true], ["attack.roll", 41, false], ["ac", 100, false], ["damage.dealt", 100, false], ["check", -41, false]]) {
+  for (const [on, v, ok] of [["speed.fly", 60, true], ["speed", 300, true], ["speed", 301, false], ["speed", 40, true], ["attack.roll", 40, true], ["attack.roll", 41, false], ["ac", 100, false], ["damage.dealt", 100, false], ["check", -41, false]]) {
     for (const make of [mod, action, aura]) {
       const p = lint(make(on, v));
       if (ok) assert.deepEqual(p, [], `${make.name} ${on} ${v}`);
-      else refused(p, /only a speed may go past 40 \(up to 120\)|a whole number from -?40 to 40|from -120 to 120|not allowed/);
+      else refused(p, /only a speed may go past 40 \(up to 300\)|a whole number from -?40 to 40|from -120 to 300|not allowed/);
     }
   }
-  refused(lint(mod("ac", 100)), /a modifier on "ac" has the value 100; only a speed may go past 40 \(up to 120\)/);
-  refused(lint(mod("speed", 121)), /from -120 to 120/);
+  refused(lint(mod("ac", 100)), /a modifier on "ac" has the value 100; only a speed may go past 40 \(up to 300\)/);
+  refused(lint(mod("speed", 301)), /from -120 to 300/);
   // As a feat's: 40.
   const feat = { id: hb("ember-heart"), name: "Ember Heart", category: "general", tier: "auto", source: SRC, checked: false, text: "x", grants: { modifiers: [{ on: "ac", op: "add", value: 100 }] } };
   refused(lintEntry("feats", feat, { pack: P, srd: CONTENT }), /from -40 to 40/);
