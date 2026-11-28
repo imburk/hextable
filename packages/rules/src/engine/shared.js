@@ -3,7 +3,7 @@
 import { faceSum, negate, roll } from '../rng.js';
 import { FT } from '../space.js';
 import { coverOf, inSight } from '../sight.js';
-import { bounded, incapacitatedBy, modifiers } from '../modifiers.js';
+import { bounded, incapacitatedBy, modifiers, speedOf } from '../modifiers.js';
 import { SUMMON_MOST } from '../content/schema.js';
 import { turnKey } from '../durations.js';
 import { hbId, homebrewBlock } from '../homebrew.js';
@@ -21,7 +21,17 @@ export const hostile = (a, b) => a.side !== b.side;
 // The creatures that are here: not dead, and not merged with stone (Meld into Stone, `melded`): one that is fills no space, is not seen, aimed at,
 // caught in an area or found, and sees nothing, so every place that asks "who is there" through this leaves it out. What must still reach it (its turn,
 // its effects, ending the spell) goes by `s.entities`.
-export const living = (s) => Object.values(s.entities).filter((e) => !e.dead && !e.melded);
+// A thing that is not a creature (`bond.thing`, the Mage Hand: docs/specs/companions.md, C10) is left out as well: nothing aims at it, catches it in an area, is blocked by it or provokes from it.
+export const living = (s) => Object.values(s.entities).filter((e) => !e.dead && !e.melded && !e.bond?.thing);
+// How far a command lets a creature with no turn go: its best Speed, in feet (the Unseen Servant's 15, the Mage Hand's 30).
+export const speedFeet = (s, e) => Math.max(speedOf(s, e), ...Object.keys(e.speeds ?? {}).map((m) => speedOf(s, e, m)));
+// A command has been given to a creature with no turn (`bond.commanded` is set): its movement. In a fight from the master's budget, by the creature's id (a
+// second command in the turn is a fresh share); outside one from the command itself.
+export function fillMove(s, e) {
+  const feet = speedFeet(s, e);
+  if (s.encounter?.budget) (s.encounter.budget.servant ??= {})[e.id] = { move: feet, dashes: 0 };
+  else if (!s.encounter) e.bond.commanded.move = feet;
+}
 // Legendary Resistance (docs/specs/legendary.md, Decision 2): what a creature may spend in all, the lair's number when the DM has marked it in its lair, and what is left.
 export const resistMax = (e) => (e.legend?.lair && e.legendary?.lair?.resistance) || e.legendary?.resistance?.day || 0;
 export const resistLeft = (e) => Math.max(0, resistMax(e) - (e.legend?.resisted ?? 0));
@@ -109,8 +119,11 @@ const UNLOCKED = new Set(['move', 'dodge', 'endTurn', 'stand', 'follow', 'reacti
 // What a creature merged with stone (Meld into Stone) may still send: a spell (aimed at itself: casting.js), leaving, ending its turn, the
 // checks it makes and its standing instructions. Everything else is refused in `control`, with one message.
 const MELDED_MAY = new Set(['cast', 'unmeld', 'endTurn', 'check', 'reactions', 'react', 'companion']);
+// What a thing that is no creature (the Mage Hand) may be sent: its moves and an object handled. It makes no checks, searches, hides or casts.
+const THING_MAY = new Set(['move', 'use']);
 export function commandLock(s, e) {
   const b = e?.bond;
+  if (b?.turn === 'none') return !(b.commanded && typeof b.commanded === 'object');     // no turn at all: it does what its master's command lets it (`use` checks the command is fresh)
   if (b?.orders !== 'command' || (typeof b.standing === 'string' && b.standing)) return false;
   if (s?.encounter && inFight(s, e.id)) return !commandedNow(s, e);
   return !(b.commanded && typeof b.commanded === 'object' && b.commanded.at === null);
@@ -122,6 +135,7 @@ export const control = (s, e, ctx) => {
     // A controlled mount "moves on your turn as you direct it": its rider's player sends its moves, Dash and Disengage.
     (!!who && who === ctx.userId) || (acting && DIRECTED.has(type) && !!r && ownerOf(s, r) === ctx.userId) || fail(`${e.name} isn't yours to control.`);
   }
+  if (acting && e.bond?.thing && !THING_MAY.has(type)) fail(`${e.name} is not a creature: it moves and handles an object when it is commanded, and does nothing else.`);
   if (acting && e.melded && !MELDED_MAY.has(type)) fail(`${e.name} is merged with the stone and can do nothing but cast a spell on itself or leave the stone (unmeld).`);
   if (acting && !UNLOCKED.has(type) && commandLock(s, e)) fail(`${e.name} has no command to follow, so it only takes the Dodge action and moves to avoid harm.`);
   if (acting && steering(s, e)) {
@@ -162,10 +176,16 @@ export const steering = (s, m) => {
 const DIRECTED = new Set(['move', 'dash', 'disengage', 'dodge', 'stand', 'endTurn']);
 const RIDDEN = new Set(['move', 'dash', 'disengage', 'dodge', 'stand', 'endTurn', 'reactions', 'companion', 'react', 'stepAway', 'stepBack']);
 // Whose turn a creature moves on, and from which budget, in the fight going on: its own turn and `budget`, or, for a
-// controlled mount, its rider's turn and `budget.mount`. Null when it is not its turn to move (or there is no fight).
+// controlled mount, its rider's turn and `budget.mount`; for a creature with no turn (C10), its master's turn and `budget.servant`. Null when it is not its turn to move (or there is no fight).
 export function turnBudget(s, e) {
   const enc = s?.encounter;
   if (!enc || !enc.budget) return null;
+  // A creature with no turn of its own (`bond.turn: 'none'`, the Unseen Servant; docs/specs/companions.md, C10) moves on its master's turn, from what the
+  // master's command gave it (`budget.servant`, by its id).
+  if (e.bond?.turn === 'none') {
+    const mine = current(s) === e.bond.to && enc.budget.servant && typeof enc.budget.servant === 'object' ? enc.budget.servant[e.id] : null;
+    return mine && typeof mine === 'object' ? mine : null;
+  }
   if (current(s) === e.id) return enc.budget;                          // its own turn (a mount whose rider's turn went by)
   const r = steering(s, e);
   if (r) return current(s) === r.id && enc.budget.mount && typeof enc.budget.mount === 'object' ? enc.budget.mount : null;

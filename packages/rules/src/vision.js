@@ -28,7 +28,7 @@ const up = (e) => !e.dead && e.hp > 0;
 // own, so it sees, and is seen, from that high: its position raised by the mount's height (`riding.size`, kept in step
 // with the mount). Everything else about it is its own.
 export const raised = (e) => (e?.riding && SIZES[e.riding.size] ? { ...e, pos: { ...e.pos, z: (e.pos.z ?? 0) + SIZES[e.riding.size].height } } : e);
-const eyesOf = (s) => Object.values(s.entities).filter((e) => e.side === 'party' && up(e) && !e.melded).map(raised);      // a creature merged with stone (Meld into Stone) sees nothing: the party gets no sight from it
+const eyesOf = (s) => Object.values(s.entities).filter((e) => e.side === 'party' && up(e) && !e.melded && !e.bond?.thing).map(raised);      // a creature merged with stone (Meld into Stone) sees nothing: the party gets no sight from it; nor from the Mage Hand, which is no creature (`bond.thing`)
 const placeOf = (level, h) => { const t = level.tiles[col(h)]; return t ? { q: h.q, r: h.r, z: level.z + (t.h ?? 0) } : null; };
 
 // ---------- places in sight ----------

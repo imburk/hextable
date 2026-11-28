@@ -660,10 +660,13 @@ export const spells1 = [
     time: "action", range: 60, components: ["v", "s", "m"],
     duration: "1 hour", concentration: false, ritual: true,
     target: {"self": true},
-    effects: [{"manual": "Unseen Servant: an Invisible, mindless, shapeless Medium force appears in range for 1 hour. It has AC 10, 1 Hit Point and Strength 2, and cannot attack. As a Bonus Action once per turn the caster can mentally command it to move up to 15 feet and interact with an object, doing simple tasks. The spell ends if it drops to 0 Hit Points or if a command would take it more than 60 feet from the caster. The DM runs the servant."}],
+    effects: [
+      {"summon": "unseen-servant", "bond": {"kind": "servant", "turn": "none", "orders": "command", "range": 60, "at0": "vanish", "leash": 60, "noAttack": true}},
+      {"manual": "Unseen Servant: the servant is Invisible, which the engine does not give it: the DM sets the Invisible condition on it. The engine moves it (up to 15 feet each time the caster commands it with a Bonus Action, on the caster's turn) and lets it use a map object once for each command and ends the spell at 0 Hit Points or when it is more than 60 feet from the caster. The DM runs the rest of what it does: the simple tasks a human could do, such as fetching, cleaning, mending, folding clothes, lighting fires, serving food and pouring drinks."},
+    ],
     kinds: ["utility"],
     roll: "none",
-    tier: "manual", checked: true,
-    text: "An invisible, mindless servant that does simple chores for an hour. It cannot attack. It can be a ritual.",
+    tier: "assist", checked: true,
+    text: "An Invisible, mindless servant that does simple chores for an hour. The engine makes it (AC 10, 1 Hit Point, Strength 2), moves it by command and ends the spell at 0 Hit Points or past 60 feet; the DM gives it the Invisible condition and runs its tasks. It cannot attack. It can be a ritual.",
   },
 ];

@@ -7,7 +7,7 @@ import { checkHitChoices } from '../hitchoices.js';
 import { canReact, checkInstructions, instruction, reactionsOf, underEffect } from '../reactions.js';
 import { able, ask, control, current, ent, fail, featOf, ft, hostile, inFight, need, RuleError, steering, tellDM, unblocked, up, walled } from './shared.js';
 import { grantOf, rollMode, withGrant } from './rolls.js';
-import { aimAction, holdsOf, shellRefusal, showPlace } from './world.js';
+import { targetable, aimAction, holdsOf, shellRefusal, showPlace } from './world.js';
 import { SIZES } from '../content/schema.js';
 import { CONTENT, SPELLS } from '../content/index.js';
 import { attackRefusal, freshAction, handsFull, isLoading, isUnarmed, steadiest } from '../weapons.js';
@@ -140,7 +140,7 @@ function takeAction(s, e, def, a, ev, ctx = null, free = false) {
   if (s.encounter) {
     const b = s.encounter.budget, time = def.time ?? 'action', pooled = !free && time === 'action' && fromPool(b, def.id);
     if (!free) need(s, e, pooled ? null : time);                  // a legendary action (`free`) is paid in legendary uses, not in the turn's action
-    if (def.target.creature) for (const t of targets) inFight(s, t.id) || fail(`${t.name} is outside the battle.`);
+    if (def.target.creature) for (const t of targets) targetable(s, t) || fail(`${t.name} is outside the battle.`);
     if (free) { /* nothing of the turn is spent */ } else if (pooled) fromPool(b, def.id, true); else b[time]--;
   }
   if (def.recharge) (e.spent ??= {})[def.id] = true;
@@ -294,7 +294,7 @@ function familiarAttack(s, a, ctx, ev) {
   const b = s.encounter.budget, pooled = !!forgo && fromPool(b, null);
   if (forgo && !pooled) b.action >= 1 || fail(`${m.name} has no attack of the Attack action left to give up.`);
   const { targets } = aimAction(s, f, def, { target: a.target }, false, ctx);
-  for (const t of targets) inFight(s, t.id) || fail(`${t.name} is outside the battle.`);
+  for (const t of targets) targetable(s, t) || fail(`${t.name} is outside the battle.`);
   if (quick) b.bonus--;
   else if (pooled) fromPool(b, null, true);
   else {
@@ -433,7 +433,7 @@ const base = {
     if (surged) pooled = false;
     const slot = flurry || bonusTime ? 'bonus' : 'action';
     need(s, e, flurry || pooled ? null : bonusTime ? 'bonus' : 'action');
-    inFight(s, t.id) || fail(`${t.name} is outside the battle.`);
+    targetable(s, t) || fail(`${t.name} is outside the battle.`);
     const using = a.use === undefined ? null : useWithAttack(s, e, a, atk, option, flurry, bonusTime, pooled);
     const named = hitNamed(s, e, atk, a.onHit, bonusTime ? 1 : 0);      // what to do if it hits (on-hit.md, Decision 1): checked before anything is spent
     const brutal = a.brutal === undefined ? null : brutalFor(s, e, t, atk, a.brutal);

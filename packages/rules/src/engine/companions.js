@@ -8,9 +8,9 @@
 // commanded creature is in shared.js, ownerOf, control and the lock; the command is taken up at the start of the
 // creature's turn, resolve.js), and a familiar's `dismiss` and `recall` with its pocket dimension (stage C5c; the pocket
 // itself is in resolve.js, pocket and unpocket). Bonds made by spells (`fx`, `source`, `ends`, `leash`) come from the summon step;
-// no turn at all is not run yet, and the DM's bond refuses it. A turn straight after the
+// a turn of none (C10, the Unseen Servant) is made by a spell only: the DM's bond refuses it. A turn straight after the
 // master's (stage C2) is kept in the fight order (world.js, initiativeSort and followMasters).
-import { BOND_MAX, companionsOf, ent, control, fail, ft, inFight, need, pocketOf, roomForCompanions, up } from './shared.js';
+import { BOND_MAX, companionsOf, ent, control, fail, fillMove, ft, inFight, need, pocketOf, roomForCompanions, up } from './shared.js';
 import { followMasters, lookAround, nearestFree, placeCreature, unfollow } from './world.js';
 import { unknown } from '../vision.js';
 import { apart, footprint, FT, gap, landing, unseenAt } from '../space.js';
@@ -117,10 +117,10 @@ export const handlers = {
     BOND_KINDS.includes(kind) || fail(`A companion's kind can be: ${BOND_KINDS.join(', ')}.`);
     const turn = a.turn ?? 'own';
     BOND_TURNS.includes(turn) || fail(`A companion's turn can be: ${BOND_TURNS.join(', ')}.`);
-    // The engine does not yet run a turn of none (riding and the servant, stages C5 and C6): it refuses it rather
-    // than store a choice it would not keep. A turn after its master's is built (C2), and commands (C5a): a DM's
+    // A turn of none (C10) is a spell's: the servant's block gives it the Speed its commands move it by and the leash that ends it. A DM's
+    // pet has neither, so the DM's bond refuses it. A turn after its master's is built (C2), and commands (C5a): a DM's
     // bond has no command range (`range` comes from a spell's step), so its master commands it at any distance.
-    turn !== 'none' || fail('A companion can have a turn of its own or one straight after its master\'s so far: no turn at all is not built yet.');
+    turn !== 'none' || fail('A companion can have a turn of its own or one straight after its master\'s: no turn at all is made by the Unseen Servant spell, and a DM\'s bond for it is not built yet.');
     const orders = a.orders ?? 'free';
     BOND_ORDERS.includes(orders) || fail(`A companion's orders can be: ${BOND_ORDERS.join(', ')}.`);
     const at0 = a.at0 ?? AT0_BY_KIND[kind];
@@ -204,12 +204,17 @@ export const handlers = {
     });
     // A Bonus Action in a fight: on the master's turn, with one left. Outside a fight it costs nothing, but the master
     // must be up and able to act.
-    need(s, m, 'bonus');
-    if (s.encounter) s.encounter.budget.bonus--;
+    // `cost: 'magic'` (the Mage Hand): a Magic action; any other, a Bonus Action. A command for both costs both.
+    const magic = list.some((e) => e.bond.cost === 'magic'), bonus = list.some((e) => e.bond.cost !== 'magic');
+    if (bonus) need(s, m, 'bonus');
+    if (magic) magicAction(s, m);
+    if (bonus && s.encounter) s.encounter.budget.bonus--;
     const at = s.encounter ? turnKey(s) : null, text = typeof order === 'string' ? order.trim() : order;
     for (const e of list) {
       e.bond.commanded = { order: text ?? null, at };
       if (order !== undefined) e.bond.standing = text;
+      // A creature with no turn of its own (C10) moves by the command alone, and handles one object (`use`) once.
+      if (e.bond.turn === 'none') fillMove(s, e);
     }
     ev.push({ type: 'commanded', by: m.id, ids: list.map((e) => e.id), ...(order !== undefined ? { order: text } : {}) });
   },
