@@ -94,7 +94,7 @@ export function snapshot(s) {
   if (!zones.length) return null;
   const out = {};
   // `fxN/body`: it is in the spirit's own cells (a hold zone: only entering those goes off on entering).
-  for (const t of Object.values(s.entities)) if (!t.dead) out[t.id] = new Set(zones.flatMap((fx) => [...(holds(s, fx, t) ? [fx.id] : []), ...(bodyRule(fx) && inBody(s, fx, t) ? [`${fx.id}/body`] : [])]));
+  for (const t of Object.values(s.entities)) if (!t.dead && !t.bond?.thing) out[t.id] = new Set(zones.flatMap((fx) => [...(holds(s, fx, t) ? [fx.id] : []), ...(bodyRule(fx) && inBody(s, fx, t) ? [`${fx.id}/body`] : [])]));
   return out;
 }
 
@@ -106,7 +106,7 @@ export function entered(s, ev, kit, before, pre = () => {}) {
   for (const fx of zonesOf(s)) {
     if (!fx.zone.on.includes('enter')) continue;
     for (const t of Object.values(s.entities)) {
-      if (t.dead || !holds(s, fx, t)) continue;
+      if (t.dead || t.bond?.thing || !holds(s, fx, t)) continue;      // the Mage Hand is no creature: no zone goes off on it (C10)
       // A hold zone with the spirit's own cells: entering the spirit's own space is what goes off, not entering its reach.
       if (bodyRule(fx) ? before[t.id]?.has(`${fx.id}/body`) || !inBody(s, fx, t) : before[t.id]?.has(fx.id)) continue;
       if (trigger(s, ev, kit, fx, t, 'enter', pre)) hit.push(t.id);
@@ -140,6 +140,7 @@ const bodyRule = (fx) => !!fx.zone.body && holding(fx);
 
 // One zone goes off on one creature, at most once a turn if it says so. Returns whether it did.
 function trigger(s, ev, kit, fx, t, why, pre = () => {}) {
+  if (t.bond?.thing) return false;                    // the Mage Hand is no creature: no zone goes off on it (C10)
   const z = fx.zone, now = turnKey(s);
   // A zone limited to some creature types (`area.types`, Turn Undead's kind) leaves a creature of another type alone, as aimArea does for
   // those caught when it is cast (the same test, with the same creatureType, which the kit lends); it is not counted as having gone off.

@@ -119,6 +119,8 @@ const UNLOCKED = new Set(['move', 'dodge', 'endTurn', 'stand', 'follow', 'reacti
 // What a creature merged with stone (Meld into Stone) may still send: a spell (aimed at itself: casting.js), leaving, ending its turn, the
 // checks it makes and its standing instructions. Everything else is refused in `control`, with one message.
 const MELDED_MAY = new Set(['cast', 'unmeld', 'endTurn', 'check', 'reactions', 'react', 'companion']);
+// What a thing that is no creature (the Mage Hand) may be sent: its moves and an object handled. It makes no checks, searches, hides or casts.
+const THING_MAY = new Set(['move', 'use']);
 export function commandLock(s, e) {
   const b = e?.bond;
   if (b?.turn === 'none') return !(b.commanded && typeof b.commanded === 'object');     // no turn at all: it does what its master's command lets it (`use` checks the command is fresh)
@@ -133,6 +135,7 @@ export const control = (s, e, ctx) => {
     // A controlled mount "moves on your turn as you direct it": its rider's player sends its moves, Dash and Disengage.
     (!!who && who === ctx.userId) || (acting && DIRECTED.has(type) && !!r && ownerOf(s, r) === ctx.userId) || fail(`${e.name} isn't yours to control.`);
   }
+  if (acting && e.bond?.thing && !THING_MAY.has(type)) fail(`${e.name} is not a creature: it moves and handles an object when it is commanded, and does nothing else.`);
   if (acting && e.melded && !MELDED_MAY.has(type)) fail(`${e.name} is merged with the stone and can do nothing but cast a spell on itself or leave the stone (unmeld).`);
   if (acting && !UNLOCKED.has(type) && commandLock(s, e)) fail(`${e.name} has no command to follow, so it only takes the Dodge action and moves to avoid harm.`);
   if (acting && steering(s, e)) {

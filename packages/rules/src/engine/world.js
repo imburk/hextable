@@ -529,6 +529,7 @@ export function revealRegion(s, r, ev) {
 // to block the view. `before` runs first if anything is found (to close a stretch of movement).
 // Under the los and light table rules, instead: any region a party member has a line of sight into.
 export function lookAround(s, ev, who = living(s), before = null) {
+  who = who.filter((e) => !e.bond?.thing);        // the Mage Hand is no one's eyes (C10)
   if (sightRule(s) !== 'rooms') {
     const seen = regionsInSight(s, who);
     if (seen.size && before) before();

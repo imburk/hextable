@@ -40,7 +40,7 @@ function threatsAt(s, e, pos, sense = false) {
 function trip(s, e, prev, ev, before) {
   let fired = false;
   const G = gridOf(s.map), far = measure(s, G);                       // how far a trigger reaches: as range is measured
-  if (!ground(s.map, e.pos)) return false;                             // nothing on the floor notices what is not on it
+  if (!ground(s.map, e.pos) || e.bond?.thing) return false;            // nothing on the floor notices what is not on it, nor a thing that is no creature (the Mage Hand: C10)
   for (const o of s.map.objects) {
     const def = objectDef(o);
     if (!def.triggers?.length || Math.abs(objectZ(s, o) - e.pos.z) > STEP_MAX) continue;
@@ -65,7 +65,7 @@ function bumped(s, o, by, ev) { reveal(s, o, ev); unhide(s, o, ev, 'found', by);
 // what is hidden within 10 feet. Returns true if anything was noticed.
 function notice(s, e, ev, before) {
   const rule = s.settings.passiveFind;
-  if (!rule || rule === 'off' || e.side !== 'party' || !up(e)) return false;
+  if (!rule || rule === 'off' || e.side !== 'party' || !up(e) || e.bond?.thing) return false;
   const score = passive(s, e, 'perception');
   const found = s.map.objects.filter((o) => (rule === 'all' || objectDef(o).triggers?.some((t) => t.effects)) && findable(s, e, o, NOTICE_FEET) && findDC(o) <= score);
   if (!found.length) return false;
@@ -185,7 +185,7 @@ function walk(s, e, reach, tk, ev, fighting, bud = s.encounter?.budget, unseen =
     if (stuck) { stopsDragging(s, e, stuck, ev); break; }
     // A creature it holds that this step pulls along stays within its reach: the grappler leaves no reach it does not take with it.
     const comes = new Set(draggedBy(s, e).filter(({ g, t, hold }) => (!!g && !t.dead && apartAt(s, g, step, t, t.pos) * FT > hold.range)).map((x) => x.t.id));
-    if (fighting && s.encounter && !e.cond.disengaged && !bud?.free && !flyby(s, e)) {         // `bud.free`: movement an Opportunity Attack's rider gave (below): it provokes nothing; Flyby: nor does a creature with that trait
+    if (fighting && s.encounter && !e.cond.disengaged && !bud?.free && !flyby(s, e) && !e.bond?.thing) {         // `bud.free`: movement an Opportunity Attack's rider gave (below): it provokes nothing; Flyby: nor does a creature with that trait
       for (const o of threatsAt(s, e, prev, true)) {
         if (apartAt(s, o, o.pos, e, step) <= 1 || comes.has(o.id)) continue;
         // Its standing instruction for the Opportunity Attack (reactions.js). `never`: nothing

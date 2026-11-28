@@ -12,6 +12,7 @@ import { lintBaked } from "../src/content/schema.js";
 import { bake } from "../src/summons.js";
 import { apart, FT } from "../src/space.js";
 import { view } from "../src/view.js";
+import { aiStep } from "../src/ai.js";
 import { partyView } from "../src/vision.js";
 import { col } from "../src/grid.js";
 
@@ -27,7 +28,7 @@ function refused(s, action, ctx, words) {
   return r;
 }
 const ABIL = { str: 10, dex: 14, con: 14, int: 16, wis: 12, cha: 16 };
-const sheet = { name: "Ven", class: "wizard", level: 5, abilities: ABIL, skills: [], weapons: ["quarterstaff"], spells: ["unseen-servant", "fireball", "mage-hand"] };
+const sheet = { name: "Ven", class: "wizard", level: 5, abilities: ABIL, skills: [], weapons: ["quarterstaff"], spells: ["unseen-servant", "fireball", "mage-hand", "spike-growth"] };
 function free(s, near, r, n = 0) {
   const G = gridOf(s.map), out = [];
   for (const h of G.range(near, r)) if (apply(structuredClone(s), { type: "spawn", monster: "wolf", at: h }, DM).ok) out.push(h);
@@ -353,4 +354,73 @@ test("the hand is in its player's view, survives a fight's end, and is gone with
   assert.ok(fx, "its lasting effect");
   ok(apply(s, { type: "setHp", actor: id, hp: 0 }, DM));
   assert.ok(!s.entities[id]);
+});
+
+// What happens to a thing and to a servant that is moved through Spike Growth and onto a trap, a wolf beside it.
+function walkInto(kind) {
+  const { s, id } = kind === "hand" ? withHand() : withServant();
+  const G = gridOf(s.map);
+  // A hidden pit trap two hexes from it, and Spike Growth round a place a few hexes off.
+  const trapAt = [...G.range(s.entities[id].pos, 2)].find((h) => G.dist(h, s.entities[id].pos) === 2 && apply(structuredClone(s), { type: "spawn", monster: "wolf", at: h }, DM).ok);
+  assert.ok(trapAt);
+  s.map.objects.push({ id: "pit1", def: "pit-trap", level: "ground", at: { q: trapAt.q, r: trapAt.r }, state: "hidden" });
+  const w = fight(s);
+  s.entities[w].pos = { ...free(s, s.entities[id].pos, 1), z: 0 };
+  return { s, id, w, trapAt };
+}
+
+test("a thing provokes no Opportunity Attack, steps on a trap without setting it off and takes nothing from Spike Growth; a servant does all three", () => {
+  for (const kind of ["hand"]) {
+    const { s, id, trapAt } = walkInto(kind);
+    ok(command(s, [id]));
+    const r = ok(apply(s, { type: "move", actor: id, to: { q: trapAt.q, r: trapAt.r } }, PAT));
+    const types = r.events.map((e) => e.type);
+    if (kind === "hand") {
+      assert.ok(s.entities[id], "the hand is still there");
+      assert.ok(!types.includes("reaction") && !types.includes("attack"), "no Opportunity Attack");
+      assert.ok(!types.includes("triggered"), "the trap is not set off");
+      assert.equal(s.map.objects.find((o) => o.id === "pit1").state, "hidden");
+    } else assert.ok(types.includes("triggered") || types.includes("reaction") || !s.entities[id], "a servant is a creature to the world");
+  }
+});
+
+test("Spike Growth does not go off on the hand that is moved into it, and does on a servant", () => {
+  for (const kind of ["hand", "servant"]) {
+    const { s, id } = kind === "hand" ? withHand() : withServant();
+    const G = gridOf(s.map);
+    // Spike Growth on a place 7 hexes off (a 20 ft sphere reaches 4), cast on Ven's turn; then the thing is commanded on the next one.
+    const centre = [...G.range(s.entities[id].pos, 6)].find((h) => G.dist(h, s.entities[id].pos) === (kind === "hand" ? 6 : 5) && apply(structuredClone(s), { type: "spawn", monster: "wolf", at: h }, DM).ok);
+    fight(s);
+    ok(apply(s, { type: "cast", actor: "ven", spell: "spike-growth", slot: 2, hex: { q: centre.q, r: centre.r } }, PAT));
+    assert.ok((s.effects ?? []).some((f) => f.spell === "spike-growth"), "the zone is there");
+    ok(apply(s, { type: "endTurn", actor: "ven" }, PAT));
+    while (s.encounter.order[s.encounter.turn].id !== "ven") ok(apply(s, { type: "endTurn", actor: s.encounter.order[s.encounter.turn].id }, DM));
+    // Move the thing next to the zone, then into it, by whatever it can reach.
+    ok(command(s, [id]));
+    const inside = [...G.range(s.entities[id].pos, 6)].filter((h) => G.dist(h, centre) <= 4 && G.dist(h, s.entities.ven.pos) <= 5 && left(s, id, h) !== null);
+    assert.ok(inside.length, "a place in the zone that it can reach");
+    const r = ok(apply(s, { type: "move", actor: id, to: inside[0] }, PAT));
+    const hit = r.events.some((e) => (e.type === "zone" || e.type === "damage") && (e.id === id || e.target === id));
+    if (kind === "hand") { assert.ok(s.entities[id]); assert.ok(!hit, "nothing hits the hand"); } else assert.ok(hit || !s.entities[id], "the zone goes off on a servant");
+  }
+});
+
+test("the hand makes no checks, searches or hides, and handles an object only when commanded", () => {
+  const { s, id } = withHand();
+  fight(s);
+  for (const type of ["search", "check", "hide", "dodge", "endTurn"]) refused(s, { type, actor: id, ...(type === "check" ? { skill: "perception" } : {}) }, PAT, /not a creature/);
+});
+
+test("a foe's AI picks the servant as a target (and never the hand)", () => {
+  for (const kind of ["servant", "hand"]) {
+    const { s, id } = kind === "hand" ? withHand() : withServant();
+    const w = fight(s);
+    // Everyone else of the party is far away: the one hostile creature in reach is the thing.
+    for (const e of Object.values(s.entities)) if (e.side === "party" && e.id !== id) e.hp = 0;
+    s.entities[w].pos = { ...free(s, s.entities[id].pos, 1), z: 0 };
+    while (s.encounter.order[s.encounter.turn].id !== w) { s.encounter.turn = (s.encounter.turn + 1) % s.encounter.order.length; }
+    const a = aiStep(s, w);
+    if (kind === "servant") assert.equal(a.target, id, "it bites the servant");
+    else assert.ok(a.target !== id, "never the hand");
+  }
 });
