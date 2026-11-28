@@ -436,19 +436,19 @@ test("a feature may not claim `checked: true`", () => {
   no(EMBER({ features: [feature(1, { checked: true })] }), /`checked` must be false/);
 });
 
-test("a modifier of a subclass may pass 40 only on a speed, up to 120; elsewhere it is held to 40, as a feat's is", () => {
+test("a modifier of a subclass may pass 40 only on a speed, up to 300 (Wind Walk's Fly Speed, #929); elsewhere it is held to 40, as a feat's is", () => {
   const mod = (on, value) => oath({ spells: undefined, features: [{ ...feature(1), tier: "auto", grants: { modifiers: [{ on, op: "set", value }] } }] });
   const action = (on, value) => oath({ spells: undefined, features: [{ ...feature(1), tier: "auto", grants: { action: { time: "bonus", duration: "1 minute", target: { self: true }, effects: [{ modifier: { on, op: "add", value } }] } } }] });
   const aura = (on, value) => oath({ spells: undefined, features: [{ ...feature(1), tier: "auto", grants: { aura: { range: 10, modifiers: [{ on, op: "add", value }] } } }] });
-  for (const [on, v, ok] of [["speed.fly", 60, true], ["speed", 120, true], ["speed", 121, false], ["speed", 40, true], ["attack.roll", 40, true], ["attack.roll", 41, false], ["ac", 100, false], ["damage.dealt", 100, false], ["check", -41, false]]) {
+  for (const [on, v, ok] of [["speed.fly", 60, true], ["speed", 300, true], ["speed", 301, false], ["speed", 40, true], ["attack.roll", 40, true], ["attack.roll", 41, false], ["ac", 100, false], ["damage.dealt", 100, false], ["check", -41, false]]) {
     for (const make of [mod, action, aura]) {
       const p = lint(make(on, v));
       if (ok) assert.deepEqual(p, [], `${make.name} ${on} ${v}`);
-      else refused(p, /only a speed may go past 40 \(up to 120\)|a whole number from -?40 to 40|from -120 to 120|not allowed/);
+      else refused(p, /only a speed may go past 40 \(up to 300\)|a whole number from -?40 to 40|from -120 to 300|not allowed/);
     }
   }
-  refused(lint(mod("ac", 100)), /a modifier on "ac" has the value 100; only a speed may go past 40 \(up to 120\)/);
-  refused(lint(mod("speed", 121)), /from -120 to 120/);
+  refused(lint(mod("ac", 100)), /a modifier on "ac" has the value 100; only a speed may go past 40 \(up to 300\)/);
+  refused(lint(mod("speed", 301)), /from -120 to 300/);
   // As a feat's: 40.
   const feat = { id: hb("ember-heart"), name: "Ember Heart", category: "general", tier: "auto", source: SRC, checked: false, text: "x", grants: { modifiers: [{ on: "ac", op: "add", value: 100 }] } };
   refused(lintEntry("feats", feat, { pack: P, srd: CONTENT }), /from -40 to 40/);
@@ -506,7 +506,7 @@ test("a pack without subclasses is sent to players, and hashed for them, byte fo
   const kinds = JSON.parse(readFileSync(new URL("./fixtures/reader-kinds-pack.json", import.meta.url), "utf8"));
   // Measured on main before this change: the player hash of each fixture pack.
   assert.equal(forPlayers(sample).hash.slice(0, 10), "7add5f033a");      // re-measured for #925 on top of #923 and #921 (the sample pack gained Berry Sprig, a grant step; before it was 9643162406); earlier: re-measured for #923 on top of #921 (Tangling Green, an overgrow step, joined Thorn Ward's hold; before it was 172c993e2f); earlier: re-measured for #921 (the sample pack's Thorn Ward holds one creature: a `zone.hold`, a Restrained condition, an `eachTurn` with a `release`; before it was 2d7e9b00ef); earlier: re-measured for #853 (the sample pack gained Rising Pool, a water step; before it was c5d361cebd); earlier: re-measured for #786 wave 5 part 4 (#835: Stone Hide gained a polymorph step and a beast choice; before it was 1038dd9196); earlier: re-measured for #786 wave 5 part 2 (Stone Hide gained a resize step; before it was 2813f27dcf); earlier: re-measured for #786 wave 4 part 10: the sample pack gained Stone Merge (a meld step); before it was 9665481789, from wave 4 part 9: the sample pack gained Stone Door (a wall target and a cut step); before: re-measured for #786 wave 4 part 2: Latch Wisp gained a sense step and its text changed; before: re-measured for #786 wave 3b part 2: Gloom Snare gained a confuse step and its text changed; before: re-measured for #786 wave 3a part 2: Stone Hide gained a ward step and its text changed; before: re-measured for #786 wave 3a: Stern Word (a command step) added; before: re-measured for #786: Stone Hide gained an arm step and a save/endSpell, and its text changed; before: re-measured for #674: the sample pack gained a Stabilize step and a Light step; and for #726 job 5: a Dispel step on Spotter's Eye, a Revive step in Ember Recall (#762), and an eachTurn step on Stone Hide (#772)
-  assert.equal(forPlayers(kinds).hash.slice(0, 10), "1040f94f12");
+  assert.equal(forPlayers(kinds).hash.slice(0, 10), "ede2190d0e");      // re-measured for #927 (the Rope Cradle fixture object gained `magic: true`, a new object key; before: 1040f94f12)
   assert.equal(hashOf(sample).slice(0, 10), "db24c9d28c", "and the DM's whole-pack hash (re-measured for #925 on top of #923, before: ec372b4751; re-measured for #923 on top of #921, before: 3cf1fb02f4; re-measured for #921, before: 3e2d3c1377; re-measured for #853, before: aa7d414194; re-measured for #835, before: ee8d6a388c; re-measured for #786 wave 4 part 10, the same fixture edit; before: 01489c0191)");
   assert.equal(Object.hasOwn(forPlayers(sample).data, "subclasses"), false);
 });
