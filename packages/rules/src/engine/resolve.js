@@ -23,7 +23,7 @@ import { SIZES } from '../content/sizes.js';
 import { canReact, instruction, reactionsOf } from '../reactions.js';
 import { conditionName, incapacitated, incapacitatedBy, judge, modifiers, speedOf, untrainedGear, warded } from '../modifiers.js';
 import { fitsHit, freeHitCasts, hitChoicesOf, hitInstruction } from '../hitchoices.js';
-import { ARENA_RADIUS, ask, blocked, unblocked, castAbilOf, current, ownerOf, dying, fail, fighters, hostile, inFight, living, mod, mountOf, partyOf, pocketOf, riderOf, rollDice, rolledOf, RUN, RuleError, spellStats, steering, tellDM, together, turnBudget, up } from './shared.js';
+import { ARENA_RADIUS, ask, blocked, fillMove, unblocked, castAbilOf, current, ownerOf, dying, fail, fighters, hostile, inFight, living, mod, mountOf, partyOf, pocketOf, riderOf, rollDice, rolledOf, RUN, RuleError, spellStats, steering, tellDM, together, turnBudget, up } from './shared.js';
 import { circlesFor, cutWall, resize, sizeEnd, aloft, below, creatureType, carry, forcedStep, forcedStride, holdsOf, catchUp, riderLanding, cornerFree, fightPlace, fitsOn, followMasters, initiativeSort, joinEncounter, joinLead, lookAround, objectShown, sideOf, tieOf, nearestFree, objectActor, objectName, objectStep, objectZ, isPile, sense, ownCount, pileAt, pileId, reveal, rollInit, roomAt, showPlace, unfollow, unhide } from './world.js';
 import { acOf, passive, attackTypes, bestSave, boundEffect, condition, grip, cure, dealt, deathSave, heal, kill, modifier, eachTurn, endSpell, arm, ward, command, confuse, COMMAND_WORDS, imbue, bestType, recharge, renew, rerollSave, rescue, resistFailure, rollMode, savingThrow, settle, slotsFor, spellOffer, tempHp } from './rolls.js';
 import { died, dispel, revive, shine, stabilise } from './rolls.js';       // `stabilize`, `light` and `dispel` steps (KIT)
@@ -385,13 +385,15 @@ export function startEncounter(s, center, ev, radius = ARENA_RADIUS, walked = nu
   // Straight after it, or straight before it where its master's player chose that (`bond.order`, A1): the start of
   // a fight is a round's start, so a choice waiting in `orderNext` is taken up first.
   takeUpOrders(s);
-  const faces = {}, ids = new Set(who.map((e) => e.id)), m0 = who.filter((e) => !e.bond).map((e) => ({ id: e.id }));
+  // A creature with no turn of its own (`bond.turn: 'none'`, the Unseen Servant; docs/specs/companions.md, C10) is in the arena but has no Initiative entry.
+  const seats = who.filter((e) => e.bond?.turn !== 'none');
+  const faces = {}, ids = new Set(seats.map((e) => e.id)), m0 = seats.filter((e) => !e.bond).map((e) => ({ id: e.id }));
   const behind = (e) => (ids.has(e.bond?.to) && !s.entities[e.bond.to].bond ? joinLead(s, m0, e)?.id ?? null : null);
-  const slots = who.map((e) => (behind(e) ? { id: e.id, init: null, dex: e.abil.dex, [sideOf(e)]: behind(e) } : rollInit(s, e, faces)));
+  const slots = seats.map((e) => (behind(e) ? { id: e.id, init: null, dex: e.abil.dex, [sideOf(e)]: behind(e) } : rollInit(s, e, faces)));
   for (const o of slots) if (tieOf(o)) o.init = slots.find((x) => x.id === tieOf(o)).init;
   s.encounter.order = initiativeSort(slots);
   ev.push({ type: 'encounterStart', fight: s.encounter.id, where: s.encounter.where, center, radius, order: s.encounter.order.map((o) => ({ ...o, ...faces[o.id] })) });
-  for (const e of who) if (!behind(e)) ownCount(s, e, m0, ev);
+  for (const e of seats) if (!behind(e)) ownCount(s, e, m0, ev);
   advanceTurn(s, ev);
 }
 
@@ -2311,10 +2313,11 @@ function summon(s, m, step, src, ev) {
     const id = `m${++s.seq}`;
     const n = Object.values(s.entities).filter((o) => o.tpl === made.tplId && (!CONTENT.summons[made.tplId] || o.name?.startsWith(`${made.name} `))).length + 1;
     const bond = { to: m.id, kind: b.kind, source: src.spell ?? null, fx: fx ? fx.id : null, turn: b.turn, orders: b.orders ?? 'free', at0: b.at0, ends: [...(b.ends ?? [])],
-      ...(b.range !== undefined ? { range: b.range } : {}), ...(b.leash ? { leash: b.leash } : {}), ...(b.noAttack ? { noAttack: true } : {}), ...(b.mount ? { mount: b.mount } : {}), slot: pick.slot, commanded: b.first === 'commanded' && s.encounter ? { order: null, at: turnKey(s) } : null, auto: false };
+      ...(b.range !== undefined ? { range: b.range } : {}), ...(b.leash ? { leash: b.leash } : {}), ...(b.noAttack ? { noAttack: true } : {}), ...(b.cost ? { cost: b.cost } : {}), ...(b.thing ? { thing: true } : {}), ...(b.mount ? { mount: b.mount } : {}), slot: pick.slot, commanded: b.first === 'commanded' && (s.encounter || b.turn === 'none') ? { order: null, at: s.encounter ? turnKey(s) : null } : null, auto: false };
     const e = makeEntity(record, { id, tpl: made.tplId, name: m.side === 'party' ? `${m.name}'s ${made.name}` : `${made.name} ${n}`, pos: at, side: m.side, ...(made.type ? { type: made.type } : {}), bond });
     invested(m, e, pick, ev);
     s.entities[id] = e;
+    if (e.bond.turn === 'none' && e.bond.commanded) fillMove(s, e);          // the cast gave its first command (`first: 'commanded'`)
     if (fx) fx.parts.push({ target: id, summon: true });
     ev.push({ type: 'summoned', id, by: m.id, kind: b.kind, ...(fx ? { fx: fx.id } : {}) });
     if (e.side === 'party') lookAround(s, ev, [e]);                 // what a party member sees, the party sees
@@ -2370,7 +2373,7 @@ function reform(s, m, step, src, ev) {
   const fx = src.fx ? effectsOf(s).find((x) => x.id === src.fx) ?? null : null;
   const n = Object.values(s.entities).filter((o) => o.id !== id && o.tpl === made.tplId).length + 1;
   const bond = { to: m.id, kind: b.kind, source: src.spell ?? null, fx: fx ? fx.id : null, turn: b.turn, orders: b.orders ?? 'free', at0: b.at0, ends: [...(b.ends ?? [])],
-    ...(b.range !== undefined ? { range: b.range } : {}), ...(b.leash ? { leash: b.leash } : {}), ...(b.noAttack ? { noAttack: true } : {}), ...(b.mount ? { mount: b.mount } : {}), slot: pick.slot, commanded: null, auto: old.bond?.auto === true };
+    ...(b.range !== undefined ? { range: b.range } : {}), ...(b.leash ? { leash: b.leash } : {}), ...(b.noAttack ? { noAttack: true } : {}), ...(b.cost ? { cost: b.cost } : {}), ...(b.thing ? { thing: true } : {}), ...(b.mount ? { mount: b.mount } : {}), slot: pick.slot, commanded: null, auto: old.bond?.auto === true };
   const e = makeEntity(record, { id, tpl: made.tplId, name: m.side === 'party' ? `${m.name}'s ${made.name}` : `${made.name} ${n}`, pos: { ...old.pos }, side: old.side, ...(made.type ? { type: made.type } : {}), bond });
   invested(m, e, pick, ev);
   for (const k of KEPT_ON_REFORM) if (old[k] !== undefined) e[k] = structuredClone(old[k]);

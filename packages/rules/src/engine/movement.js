@@ -12,7 +12,7 @@ import { CONTENT, TILES } from '../content/index.js';
 import { SIZES } from '../content/sizes.js';
 import { SIZES as SIZE_LIST } from '../content/schema.js';
 import { actTime, ARENA_RADIUS, ask, clear, control, current, ent, fail, fighters, fleetFree, fleetOf, hostile, inFight, less, living, mountOf, need, riderOf, spot, steering, turnBudget, unblocked, up } from './shared.js';
-import { circlesFor, shellSeen, shellsFor, creatureType, airspace, aloft, flies, held, along, beyond, footingOf, dragBlocked, draggedBy, landingFits, pullFeet, riderLanding, below, carry, fitsOn, partnerOf, byMarch, KEEP_UP, peril, captureSlots, frameOf, presetSlots, SHAPES, slotPoint, slotsFor, validSlot, walkFace, feetLeft, findable, findDC, joinEncounter, lookAround, moveOptions, NOTICE_FEET, objectName, objectZ, reveal, route, setObject, trailOf, unfollow, unhide } from './world.js';
+import { circlesFor, shellSeen, shellsFor, creatureType, airspace, aloft, flies, held, along, beyond, footingOf, dragBlocked, draggedBy, landingFits, pullFeet, riderLanding, below, carry, fitsOn, partnerOf, byMarch, KEEP_UP, peril, captureSlots, frameOf, presetSlots, SHAPES, slotPoint, slotsFor, validSlot, walkFace, feetLeft, findable, findDC, inItsFight, joinEncounter, lookAround, moveOptions, NOTICE_FEET, objectName, objectZ, reveal, route, setObject, trailOf, unfollow, unhide } from './world.js';
 import { abilityCheck, condition, passive } from './rolls.js';
 import { difficultAt, inShell, shellsOf } from '../terrain.js';
 import { endEffect } from '../durations.js';
@@ -40,7 +40,7 @@ function threatsAt(s, e, pos, sense = false) {
 function trip(s, e, prev, ev, before) {
   let fired = false;
   const G = gridOf(s.map), far = measure(s, G);                       // how far a trigger reaches: as range is measured
-  if (!ground(s.map, e.pos)) return false;                             // nothing on the floor notices what is not on it
+  if (!ground(s.map, e.pos) || e.bond?.thing) return false;            // nothing on the floor notices what is not on it, nor a thing that is no creature (the Mage Hand: C10)
   for (const o of s.map.objects) {
     const def = objectDef(o);
     if (!def.triggers?.length || Math.abs(objectZ(s, o) - e.pos.z) > STEP_MAX) continue;
@@ -65,7 +65,7 @@ function bumped(s, o, by, ev) { reveal(s, o, ev); unhide(s, o, ev, 'found', by);
 // what is hidden within 10 feet. Returns true if anything was noticed.
 function notice(s, e, ev, before) {
   const rule = s.settings.passiveFind;
-  if (!rule || rule === 'off' || e.side !== 'party' || !up(e)) return false;
+  if (!rule || rule === 'off' || e.side !== 'party' || !up(e) || e.bond?.thing) return false;
   const score = passive(s, e, 'perception');
   const found = s.map.objects.filter((o) => (rule === 'all' || objectDef(o).triggers?.some((t) => t.effects)) && findable(s, e, o, NOTICE_FEET) && findDC(o) <= score);
   if (!found.length) return false;
@@ -185,7 +185,7 @@ function walk(s, e, reach, tk, ev, fighting, bud = s.encounter?.budget, unseen =
     if (stuck) { stopsDragging(s, e, stuck, ev); break; }
     // A creature it holds that this step pulls along stays within its reach: the grappler leaves no reach it does not take with it.
     const comes = new Set(draggedBy(s, e).filter(({ g, t, hold }) => (!!g && !t.dead && apartAt(s, g, step, t, t.pos) * FT > hold.range)).map((x) => x.t.id));
-    if (fighting && s.encounter && !e.cond.disengaged && !bud?.free && !flyby(s, e)) {         // `bud.free`: movement an Opportunity Attack's rider gave (below): it provokes nothing; Flyby: nor does a creature with that trait
+    if (fighting && s.encounter && !e.cond.disengaged && !bud?.free && !flyby(s, e) && !e.bond?.thing) {         // `bud.free`: movement an Opportunity Attack's rider gave (below): it provokes nothing; Flyby: nor does a creature with that trait
       for (const o of threatsAt(s, e, prev, true)) {
         if (apartAt(s, o, o.pos, e, step) <= 1 || comes.has(o.id)) continue;
         // Its standing instruction for the Opportunity Attack (reactions.js). `never`: nothing
@@ -580,6 +580,9 @@ function besideIt(s, e, o, known, lurkers, G) {
   return best?.h ?? null;
 }
 
+// What a command has left for a creature with no turn, outside a fight (C10): feet on `bond.commanded.move`, or 0.
+const servantFeet = (e) => { const n = e.bond?.commanded?.move; return Number.isFinite(n) && n > 0 ? n : 0; };
+const steerName = (s, e) => s.entities[e.bond?.to]?.name ?? 'its master';
 // `move`, below. `own` is told what it spends when it is the movement an Opportunity Attack's rider gave (`own.bud`), so the caller can keep what is left.
 function moveOn(s, a, ctx, ev, own) {
     const actor = ent(s, a.actor); control(s, actor, ctx);
@@ -594,8 +597,15 @@ function moveOn(s, a, ctx, ev, own) {
     up(e) || fail(`${e.name} can't move.`);
     held(s, e) && fail(`${e.name} is held aloft by Reverse Gravity and cannot move by its own power until the spell ends.`);
     (speedOf(s, e) > 0 || flies(s, e) || (speedOf(s, e, 'swim') > 0 && inWater(s, e))) || fail(`${e.name} can't move: its Speed is 0.`);
-    const fighting = inFight(s, e.id);
+    // A creature with no turn of its own (the Unseen Servant, C10) moves only by its master's command: in the fight from `budget.servant`, outside it from
+    // what the command left on its bond (`commanded.move`, feet).
+    const noTurn = e.bond?.turn === 'none', fighting = inItsFight(s, e);
     let bud = fighting ? turnBudget(s, e) : null;
+    const given = noTurn && !fighting ? servantFeet(e) : null;
+    if (noTurn) {
+      if (fighting) bud || fail(`${e.name} has no command to follow: ${steerName(s, e)} commands it on their own turn, and that is when it moves.`);
+      else given > 0 || fail(`${e.name} has no command to follow: ${steerName(s, e)} commands it, and it moves up to what the command gave it.`);
+    }
     // Out of its turn, only the movement an Opportunity Attack's rider gave (`triggers.opportunityHit`, kept as `rmove:<creature>`) lets it move, from that alone and
     // provoking nothing (`free`). It is a move and nothing more: no other action reads it, and a creature that rides or is ridden never has any (opportunityRider).
     if (own.give && fighting && !steed) bud = own.give;               // a legendary action's move: a budget of its own (legendaryMove, below)
@@ -678,8 +688,11 @@ function moveOn(s, a, ctx, ev, own) {
     if (dragFirst(s, e, route(reach, tk), e.side === 'party' ? unseen : null, ev)) return;
     // Moved on its own, it walks on its own: it no longer follows anyone.
     if (!fighting && e.follow) unfollow(s, e, ev);
+    // Outside a fight a command's distance is a cap, as the budget is in one.
+    if (given !== null && (node.cost > given)) fail(`Too far. ${e.name} has ${given} ft of movement left from its command.`);
     const had = !!s.encounter, walked = walk(s, e, reach, tk, ev, fighting, bud ?? undefined, e.side === 'party' ? unseen : null);
     if (!walked) return;                                 // something caught the eye before a step was taken: the walk waits
+    if (given !== null) e.bond.commanded.move = Math.max(0, given - (reach.get(key(walked[walked.length - 1]))?.cost ?? node.cost));
     if (lurker) bumped(s, lurker, e, ev);
     // Whoever follows it comes after, unless a fight broke out on the way: then they were brought up when it did.
     // Those following its rider too: the rider walked the same way.
@@ -712,6 +725,7 @@ function leapOn(s, a, ctx, ev) {
   spot(a.to, 'where to leap');
   if (a.spell !== undefined && typeof a.spell !== 'boolean') fail('`spell` is true or left out.');
   if (mountOf(s, e) || riderOf(s, e)) fail(`${e.name} can't leap while it rides or is ridden.`);
+  e.bond?.turn !== 'none' || fail(`${e.name} only moves as its master commands: it does not leap.`);
   up(e) || fail(`${e.name} can't move.`);
   (speedOf(s, e) > 0) || fail(`${e.name} can't move: its Speed is 0.`);
   flies(s, e) && fail(`${e.name} is flying: it moves, it does not leap.`);

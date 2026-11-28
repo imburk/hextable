@@ -59,7 +59,7 @@ export const REACTION_WORDS = {
   fall: 'when the caster, or an ally of the caster that the caster can see within the spell\'s range, falls far enough to be hurt; the fall is slowed to a landing with no damage and not Prone, and up to five creatures that fall together are covered',
 };
 export const SUMMON_KIND_WORDS = { familiar: 'familiar', steed: 'steed', summon: 'summoned creature', undead: 'undead servant', object: 'animated object', servant: 'servant', pet: 'pet' };
-export const SUMMON_TURN_WORDS = { own: 'It rolls Initiative and takes its own turns.', after: 'It acts on the caster\'s count, right after (or before) the caster\'s turn.' };
+export const SUMMON_TURN_WORDS = { own: 'It rolls Initiative and takes its own turns.', after: 'It acts on the caster\'s count, right after (or before) the caster\'s turn.', none: 'It has no turn of its own: it moves only when the caster commands it, on the caster\'s turn.' };
 export const SUMMON_END_WORDS = { masterDies: 'when the caster dies', longRest: 'when the caster finishes a Long Rest' };
 export const SUMMON_ONE_WORDS = {
   reform: 'If the caster already has one from this spell, casting it again gives that one the new form instead of making another.',
@@ -1587,7 +1587,7 @@ function summonLines(st, at, depth, say) {
   }
   const b = st.bond;
   if (!isObj(b)) { this.bad(`Step ${at}: a summon step without a bond.`); return; }
-  this.odd(b, ['kind', 'turn', 'orders', 'range', 'at0', 'ends', 'leash', 'noAttack', 'mount', 'first'], `Step ${at}: the bond`);
+  this.odd(b, ['kind', 'turn', 'orders', 'range', 'at0', 'ends', 'leash', 'noAttack', 'mount', 'first', 'cost', 'thing'], `Step ${at}: the bond`);
   const bits = [];
   bits.push(`It is the caster's ${SUMMON_KIND_WORDS[b.kind] ?? 'companion of an unreadable kind'}.`);
   if (SUMMON_TURNS.includes(b.turn)) bits.push(SUMMON_TURN_WORDS[b.turn]); else this.bad(`Step ${at}: the bond's turn is not one the engine runs.`);
@@ -1599,7 +1599,10 @@ function summonLines(st, at, depth, say) {
   if (Array.isArray(b.ends)) { const ws = b.ends.filter((x) => SUMMON_ENDS.includes(x)).map((x) => SUMMON_END_WORDS[x]); if (ws.length) bits.push(`The bond ends ${list(ws, 'or')}.`); }
   if (isInt(b.leash)) { this.num(`${at}.bond.leash`, b.leash, 'feet'); bits.push(`It vanishes if it ends up more than ${b.leash} feet from the caster.`); }
   if (b.noAttack === true) bits.push('It cannot attack.');
-  if (b.first === 'commanded') bits.push('Made in a fight, its first turn is already commanded: the caster\'s player plays it straight after the cast, with no Bonus Action to command it.');
+  if (b.cost === 'magic') bits.push('Each command costs the caster a Magic action.');
+  if (b.thing === true) bits.push('It is not a creature: nothing can aim at it, catch it in an area or be blocked by it.');
+  if (b.first === 'commanded' && b.turn === 'none') bits.push('The cast itself is its first command: it moves and handles an object at once.');
+  else if (b.first === 'commanded') bits.push('Made in a fight, its first turn is already commanded: the caster\'s player plays it straight after the cast, with no Bonus Action to command it.');
   if (b.mount === 'controlled') bits.push('The caster can ride it as a controlled mount.');
   if (this.fx === 'spell') bits.push('It lasts as long as the spell.');
   this.line(bits.join(' '), depth + 1);

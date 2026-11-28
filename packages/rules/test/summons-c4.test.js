@@ -1,7 +1,7 @@
 // Companions, stage C4 (docs/specs/companions.md): the Otherworldly Steed, Draconic Spirit and Animated Object
 // blocks and the spells that summon with them (Find Familiar, Find Steed, Summon Dragon, Phantom Steed, Animate
 // Objects). Every number below is read off reference/srd52/srd52-flow.txt (the lines are named at each check).
-// The Unseen Servant stays manual (the last test says why).
+// The Unseen Servant moved to assist with C10 (#933; test/turn-none.test.js plays it).
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { apply, makeEntity } from "../src/engine.js";
@@ -136,7 +136,7 @@ test("Animated Object (SRD lines 24073-24135) baked at levels 5 to 9, each size:
 test("the pack lints clean and the six spells are at the tiers the spec gives for what the engine can say", () => {
   assert.deepEqual(lintPack(srd), []);
   const tiers = Object.fromEntries(["find-familiar", "find-steed", "summon-dragon", "phantom-steed", "animate-objects", "unseen-servant"].map((id) => [id, CONTENT.spells[id].tier]));
-  assert.deepEqual(tiers, { "find-familiar": "assist", "find-steed": "assist", "summon-dragon": "auto", "phantom-steed": "assist", "animate-objects": "assist", "unseen-servant": "manual" });
+  assert.deepEqual(tiers, { "find-familiar": "assist", "find-steed": "assist", "summon-dragon": "auto", "phantom-steed": "assist", "animate-objects": "assist", "unseen-servant": "assist" });
   for (const id of Object.keys(tiers)) assert.equal(CONTENT.spells[id].checked, true, id);
   // A pack's summon step names a block with exactly its variants and types.
   assert.deepEqual(SPELLS["find-steed"].summon, { of: "otherworldly-steed", count: 1, types: ["celestial", "fey", "fiend"], kind: "steed" });
@@ -278,13 +278,14 @@ test("Find Familiar (SRD lines 26772-26822): any CR 0 Beast form as a Celestial,
   assert.match(CONTENT.spells["find-familiar"].text, /No Octopus/);
 });
 
-test("Unseen Servant stays manual: a block with only Strength, no turn and commands are not in the vocabulary yet", () => {
+test("Unseen Servant (C10, #933): assist, a block of the SRD's numbers, and a manual step for what the engine does not run", () => {
   const sp = CONTENT.spells["unseen-servant"];
-  assert.equal(sp.tier, "manual");
-  assert.ok(sp.effects.every((x) => "manual" in x));
-  assert.equal(CONTENT.summons["unseen-servant"], undefined);
-  // The SRD (lines 31898-31922) gives AC 10, 1 Hit Point and Strength 2 and nothing else: the text says exactly that.
-  assert.match(sp.effects[0].manual, /AC 10, 1 Hit Point and Strength 2/);
+  assert.equal(sp.tier, "assist");
+  assert.ok(sp.effects.some((x) => "summon" in x) && sp.effects.some((x) => "manual" in x));
+  // The SRD (lines 31898-31922) gives AC 10, 1 Hit Point and Strength 2 and nothing else: the block holds those, and the five scores it does not give are 10.
+  const B = CONTENT.summons["unseen-servant"];
+  assert.deepEqual([B.ac, B.hp, B.abilities.str], [10, 1, 2]);
+  assert.deepEqual(Object.entries(B.abilities).filter(([k]) => k !== "str").map(([, v]) => v), [10, 10, 10, 10, 10]);
 });
 
 // ---------- a cast with no pick (what the client sends until C8): what a player is told (#331 review, M1/M2) ----------

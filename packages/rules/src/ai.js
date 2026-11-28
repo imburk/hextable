@@ -17,6 +17,8 @@ import { silentAt } from './terrain.js';
 import { gridOf } from './grid.js';
 import { unknown } from './vision.js';
 
+// A foe's targets: the creatures in the fight, and a servant whose master is in it (not the Mage Hand, which is no creature; as `targetable` in engine/world.js).
+const targetable = (k, o) => inFight(k, o.id) || (o.bond?.turn === 'none' && !o.bond.thing && !!k.encounter && inFight(k, o.bond.to));
 // Does this creature know where that one is? Not if it is hiding from it, unless Tremorsense
 // pinpoints it: both on the ground and within range (it is still unseen, so attacks at it have Disadvantage).
 export function aware(s, e, o) {
@@ -52,7 +54,7 @@ export function aiStep(s, id, opts) {
   const air = surfacing(s, e, k);
   if (air) return air;
   // It does not act on creatures it has not found.
-  const foes = Object.values(k.entities).filter((o) => up(o) && !o.melded && hostile(o, e) && inFight(k, o.id) && aware(k, e, o));      // a creature merged with stone is never picked
+  const foes = Object.values(k.entities).filter((o) => up(o) && !o.melded && hostile(o, e) && targetable(k, o) && aware(k, e, o));      // a creature merged with stone is never picked
   // One whose stat block has Stealth may open the fight by hiding, if it is somewhere it can.
   const b = k.encounter.budget;
   if (k.encounter.round === 1 && !e.hiding && e.skillBonus?.stealth !== undefined && (e.features?.nimbleEscape ? b.bonus > 0 : b.action > 0) && !hideProblem(k, e)) return { type: 'hide', actor: id };
@@ -637,7 +639,7 @@ export function companionStep(s, id, opts = {}) {
   if (!up(e) || e.melded) return { type: 'endTurn', actor: id };
   if (mode === 'hold') return s.encounter.budget.action > 0 && !e.cond?.dodging && !incapacitatedBy(e) ? { type: 'dodge', actor: id } : { type: 'endTurn', actor: id };
   const k = knownTo(s, e), m = masterOf(s, e);
-  const foes = Object.values(k.entities).filter((o) => up(o) && !o.melded && hostile(o, e) && inFight(k, o.id) && aware(k, e, o));      // a creature merged with stone is never picked
+  const foes = Object.values(k.entities).filter((o) => up(o) && !o.melded && hostile(o, e) && targetable(k, o) && aware(k, e, o));      // a creature merged with stone is never picked
   const leash = typeof e.bond.leash === 'number' && m && (e.side === 'party' || !unknown(s, m)) ? { m, feet: e.bond.leash } : null;
   // A creature it holds goes where it goes (docs/specs/grapple-shove.md, Decision 6): stepping away from it is no escape, so it is
   // not a foe to step away from. Read from the true state: it knows what it holds. It still walks, paying the cost, for any other.
@@ -732,7 +734,7 @@ export function legendaryPick(s, id) {
   const max = (e.legend?.lair && e.legendary.lair?.uses) || lg.uses || 0, left = Math.max(0, max - (e.legend?.acts ?? 0));
   if (left < 1) return null;
   const k = knownTo(s, e);
-  const foes = Object.values(k.entities).filter((o) => up(o) && !o.melded && hostile(o, e) && inFight(k, o.id) && aware(k, e, o));
+  const foes = Object.values(k.entities).filter((o) => up(o) && !o.melded && hostile(o, e) && targetable(k, o) && aware(k, e, o));
   if (!foes.length) return null;
   const order = [...foes].sort((x, y) => apart(s, e, x) - apart(s, e, y) || byHp(e, x, y) || idOrder(x, y));
   const tries = [];                                                 // every candidate: { cls, n, i, action, why }

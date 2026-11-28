@@ -311,6 +311,12 @@ export function followingChain(s, e) {
   for (let grew = true; grew;) { grew = false; for (const x of living(s)) if (x.follow && x.side === 'party' && !out.has(x.id) && x.id !== e.id && (x.follow === e.id || out.has(x.follow)) && !draggedBy(s, x).length && up(x) && moveOptions(s, x).size > 0) { out.add(x.id); grew = true; } }
   return out;
 }
+// Is this creature in the fight going on, for a move? One in the order is. So is one with no turn of its own (`bond.turn: 'none'`, the Unseen Servant:
+// docs/specs/companions.md, C10) whose master is: the arena holds it and its movement is the master's command's (`budget.servant`). `inFight` stays
+// the order's, so nothing else takes it for a creature that acts.
+export const inItsFight = (s, e) => inFight(s, e.id) || (e.bond?.turn === 'none' && !!s.encounter && inFight(s, e.bond.to));
+// Can this creature be aimed at in the fight going on? One in the order can; so can a servant whose master is in it (not a `thing`: the Mage Hand is no creature).
+export const targetable = (s, t) => inFight(s, t.id) || (t.bond?.turn === 'none' && !t.bond.thing && !!s.encounter && inFight(s, t.bond.to));
 export function moveOptions(s, e, opts = {}) {
   // A rider goes where its mount goes (stage C6a): its ways are the mount's, and `move` sent for it moves the mount.
   const steed = mountOf(s, e);
@@ -322,7 +328,7 @@ export function moveOptions(s, e, opts = {}) {
   // What it drags: every step of the route costs 1 extra foot a foot for each creature held that is not exempt (dragExtra), added to
   // the step's own cost as the SRD adds such extras ("1 extra foot (2 extra feet in Difficult Terrain)", Crawling, Climbing).
   const dragged = draggedBy(s, e), toll = dragged.reduce((n, { g, t }) => n + (g ? dragExtra(g, t) : 0), 0), dragging = dragged.length > 0, grounded = dragging && !opts.aerial, checked = dragging && !opts.unchecked;
-  const enc = s.encounter, fighting = inFight(s, e.id);
+  const enc = s.encounter, fighting = inItsFight(s, e);
   // In a fight it moves on its turn from the turn's budget; a controlled mount on its rider's turn, from `budget.mount`.
   const bud = fighting ? turnBudget(s, e) : null;
   if (fighting && !bud) return new Map();
@@ -527,6 +533,7 @@ export function revealRegion(s, r, ev) {
 // to block the view. `before` runs first if anything is found (to close a stretch of movement).
 // Under the los and light table rules, instead: any region a party member has a line of sight into.
 export function lookAround(s, ev, who = living(s), before = null) {
+  who = who.filter((e) => !e.bond?.thing);        // the Mage Hand is no one's eyes (C10)
   if (sightRule(s) !== 'rooms') {
     const seen = regionsInSight(s, who);
     if (seen.size && before) before();
@@ -732,7 +739,7 @@ export function summonCaster(s, e, spell) {
 export function roomAt(s, e, to) {
   if (!airspace(s.map, to, undefined, sizeOf(e).height)) return 'Nothing can stand there.';
   if (!fitsOn(s.map, e, to, barriers(s.map))) return `${e.name} does not fit there.`;
-  if (inFight(s, e.id) && footprint(e, to, gridOf(s.map)).some((f) => !s.encounter.arena[col(f)])) return 'The arena is locked until the fight ends.';
+  if (inItsFight(s, e) && footprint(e, to, gridOf(s.map)).some((f) => !s.encounter.arena[col(f)])) return 'The arena is locked until the fight ends.';
   return '';
 }
 
@@ -953,6 +960,7 @@ export function rollInit(s, e, faces = null) {
 }
 
 export function joinEncounter(s, e, ev) {
+  if (e.bond?.turn === 'none') return;                  // no Initiative and no turn (C10): it is never in the order
   const enc = s.encounter, cur = current(s);
   reveal(s, e, ev);
   e.reactionUsed = confusedNow(s, e);
@@ -1796,7 +1804,7 @@ export function catchUp(s, arena, walked, ev) {
 export function bringIn(s, ids, ev) {
   const arena = s.encounter.arena, G = gridOf(s.map), joined = [], refused = [];
   const foes = living(s).filter((o) => o.side !== 'party' && inFight(s, o.id) && !o.hidden && !o.hiding && !unseenAt(s.map, o.pos));
-  const out = living(s).filter((e) => e.side === 'party' && !inFight(s, e.id) && !e.riding && !draggedBy(s, e).length && (ids ? ids.includes(e.id) : up(e))).sort(byMarch);      // one named that cannot act is told so; unnamed, the fallen are left be
+  const out = living(s).filter((e) => e.side === 'party' && !inFight(s, e.id) && e.bond?.turn !== 'none' && !e.riding && !draggedBy(s, e).length && (ids ? ids.includes(e.id) : up(e))).sort(byMarch);      // one named that cannot act is told so; unnamed, the fallen are left be
   for (const f of out) {
     const near = living(s).filter((e) => e.side === 'party' && inFight(s, e.id)).sort((a, b) => G.dist(a.pos, f.pos) - G.dist(b.pos, f.pos));
     const leader = near[0];
