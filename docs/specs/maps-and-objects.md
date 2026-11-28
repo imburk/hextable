@@ -742,3 +742,7 @@ Where the build settled a detail the design left open, or changed it.
 ## Amendment: a spell aimed at an object (#786 wave 4 part 6, Knock)
 
 A spell's `target` may be `{ object: {} }`: the cast names a map object by id (`object`), and `engine/world.js` `aimObject` checks it as `docs/specs/rules-expansion.md` ("Build notes: wave 4 part 6") says. Nothing about the objects themselves changes: an object is "locked" when its state is `locked` and its definition has a use named `unlock` (`key: true`, `from: ['locked']`, `to: 'closed'`). A spell reaches that use's end by the `set` step with `from: 'locked'`, so it needs no key and no check; picking and forcing (`pick`, `force`, their DCs) and the key are not touched. An object in a hidden state (an undiscovered secret door) is not one a player may name: the answer is the same as for no object at all.
+
+## Amendment: a wall a spell made (#941, Wall of Stone)
+
+A wall record may carry optional `from` (the id of the lasting effect that made it), `hp`, `maxHp` and `ac` (whole numbers, 1 or more, `hp <= maxHp`). `lintMap` checks them; the DM's `wall` edit drops `from`. Readers of walls (`walls.js`, `view.js`) ignore all four, so a spell wall blocks and is sent as any wall. No format or state version change: a map without them reads as before. Design: `docs/specs/rules-expansion.md`, "Build notes: manual spells C2, Wall of Stone".
