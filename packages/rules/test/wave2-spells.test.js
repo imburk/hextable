@@ -313,18 +313,20 @@ test("Flaming Sphere: ending Concentration takes it away; players are sent its s
   assert.match(apply(s, { type: "moveZone", actor: "wizard", to: { q: 5, r: 0 } }, DM).error, /nothing to roll/);
 });
 
-test("Wall of Stone stays manual: a wall that is an object with panels is not a zone, so the cast hands everything to the DM and changes nothing", () => {
+test("Wall of Stone is assist since #943: a wall of panels on the map, not a zone (the engine's wall step; its own tests are wall-of-stone.test.js)", () => {
   const def = SPELLS["wall-of-stone"].def;
-  assert.equal(def.tier, "manual");
-  assert.ok(def.effects.some((x) => "manual" in x));
+  assert.equal(def.tier, "assist");
+  assert.deepEqual(lint(def), []);
+  assert.ok(def.effects.some((x) => "wall" in x) && def.effects.some((x) => "manual" in x), "what stays the DM's is still said");
   const s = field(), g = spawn(s, "goblin-warrior", 3, 0);
   fight(s); turnOf(s, "wizard");
-  const hp = g.hp, walls = s.map.walls.length, objects = s.map.objects.length;
-  const cast = ok(apply(s, { type: "cast", actor: "wizard", spell: "wall-of-stone", slot: 5 }, DM));
-  assert.ok(cast.events.some((e) => e.type === "manual" && /Wall of Stone/.test(e.text)), "the DM is told");
-  assert.equal(g.hp, hp);
-  assert.deepEqual([s.map.walls.length, s.map.objects.length], [walls, objects], "no wall appears on the map");
-  assert.equal(s.effects.filter((x) => x.zone || x.terrain).length, 0);
+  const hp = g.hp, objects = s.map.objects.length;
+  const cast = ok(apply(s, { type: "cast", actor: "wizard", spell: "wall-of-stone", slot: 5, hex: { q: 6, r: 0 } }, DM));
+  assert.ok(cast.events.some((e) => e.type === "manual" && /Wall of Stone/.test(e.text)), "the DM is told what is left to do");
+  assert.equal(g.hp, hp, "no damage");
+  assert.equal(s.map.walls.filter((w) => w.from).length, 10, "ten panels stand on the map");
+  assert.equal(s.map.objects.length, objects);
+  assert.equal(s.effects.filter((x) => x.zone || x.terrain).length, 0, "it is neither a zone nor ground");
 });
 
 test("a placed wall on a square map: centred on the square chosen, across the caster's line by default, 5 feet wide, and a creature in it saves as it appears", () => {

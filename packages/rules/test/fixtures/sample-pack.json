@@ -1028,6 +1028,44 @@
       "tier": "auto",
       "checked": false,
       "text": "Three berries appear in the caster's hand for an hour; each is eaten as a Bonus Action for one hit point, and what is left vanishes when the spell ends."
+    },
+    {
+      "id": "hb-sample-stone-screen",
+      "name": "Stone Screen",
+      "source": "homebrew:sample",
+      "level": 4,
+      "school": "evocation",
+      "classes": [
+        "wizard"
+      ],
+      "time": "action",
+      "range": 60,
+      "components": [
+        "v",
+        "s"
+      ],
+      "duration": "1 minute",
+      "concentration": true,
+      "ritual": false,
+      "target": {
+        "area": {
+          "shape": "line",
+          "size": 30,
+          "width": 5,
+          "height": 10,
+          "placed": true
+        }
+      },
+      "effects": [
+        {
+          "wall": {
+            "panels": 3
+          }
+        }
+      ],
+      "tier": "assist",
+      "checked": false,
+      "text": "Three panels of stone rise end to end in a straight line, stop movement and sight, and come down when the spell ends unless held to its full time."
     }
   ]
 }
