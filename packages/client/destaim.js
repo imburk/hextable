@@ -1,4 +1,4 @@
-// Aiming the space of a teleport or of a chosen-space move (issue #912, DEBT T115 (1)): Misty Step, Dimension Door, Telekinesis (the target's new space, once #911 lands).
+// Aiming the space of a teleport or of a chosen-space move (issue #912, DEBT T115 (1)): Misty Step, Dimension Door, Telekinesis (the target's new space).
 // The engine takes the space in the `cast` action's `hex`. Pure: plain data in, plain data out; it decides no rule. Which spaces are offered is the engine's own answer to
 // a cast with that space on a copy of the state (`try`, the client's `dry` in app.js), each space tried once; the engine's words are shown for a space it refuses.
 import { gridOf, key as cellKey } from './shared/grid.js';
@@ -9,7 +9,7 @@ import { hasColumn } from './shared/space.js';
 export const MAX_TRIES = 300;
 
 // What a spell asks for: { kind: 'teleport', feet, see } (the caster goes), { kind: 'chosen', feet } (the target is put there, up to `feet` from it), or null.
-// `chosen` is a number of feet (or { feet }); it is undefined until #911 lands, and anything else is no ask.
+// `chosen` is a number of feet (or { feet }); anything else is no ask.
 export function destOf(sp) {
   const t = sp?.teleport?.feet, c = sp?.chosen, cf = typeof c === 'number' ? c : c?.feet;
   if (Number.isFinite(t) && t > 0) return { kind: 'teleport', feet: t, see: !!sp.teleport.see };

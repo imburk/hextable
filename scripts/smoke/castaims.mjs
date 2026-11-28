@@ -1,0 +1,166 @@
+import { sleep, scenario, wait, state, open, playSolo, tapAt, onCanvas, closePanels, panelTab, chip, spawnNear, tapDie } from './lib.mjs';
+
+// ---------- two cast aims (issue #934, DEBT T115 (1) and T116) ----------
+// Telekinesis: after the target is tapped, the spaces the engine takes are lit; a tap on one marks it, the die sends the cast with `hex`, and the cast event carries it as `to`.
+// Plant Growth: after the area is marked, a tap on a cell inside it leaves it out (unshaded), a second tap puts it back; Done sends the cast with `except`. With no tap, no `except` is sent.
+// SMOKE_SHOTS saves screenshots.
+const SIZES = [['1280x800', { viewport: { width: 1280, height: 800 } }], ['390x844 with touch', { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true }]];
+
+export default async function castaims(browser, url) {
+  for (const [name, opts] of SIZES) {
+    await scenario(`cast aims at ${name}`, async (run) => {
+      const touch = !!opts.hasTouch, ctx = await browser.newContext(opts);
+      try {
+        const page = await ctx.newPage();
+        run.watch(page);
+        const shot = async (n) => { if (process.env.SMOKE_SHOTS) await page.screenshot({ path: `${process.env.SMOKE_SHOTS}/castaims-${n}-${touch ? 'phone' : 'desktop'}.png` }); };
+        const view = () => page.evaluate(() => { const h = window.hextable, hl = (h.R.inner ?? h.R).hl; return { hint: document.getElementById('hint-text')?.textContent, die: document.getElementById('btn-menu').classList.contains('waiting'), done: (() => { const b = document.getElementById('hint-go'); return b && !b.hidden ? b.textContent : null; })(), kind: h.mode.kind, dest: h.mode.dest ?? null, except: h.mode.except ?? null, lit: hl.range?.length ?? 0, shaded: hl.area?.length ?? 0 }; });
+        const tapHex = async (h) => {
+          await page.evaluate(async (t) => {
+            const G = (await import('./shared/grid.js')).gridOf(window.hextable.state.map), R = window.hextable.R, w = G.toWorld(t);
+            R.cam.x = w.x; R.cam.z = w.z; R.cam.goal = null; R.cam.dist = 22;
+          }, h);
+          await sleep(600);
+          const pt = await page.evaluate((t) => window.hextable.R.screenOf(t), h);
+          if (!pt || !(await onCanvas(page, pt.x, pt.y))) throw new Error(`hex ${JSON.stringify(h)} is not on screen where a tap can reach it: ${JSON.stringify(pt)}`);
+          await tapAt(page, touch, pt.x, pt.y);
+        };
+        const idle = () => wait(page, () => !window.hextable.timeline.busy(), null, 20000);
+        const chars = [
+          { name: 'Ria', class: 'wizard', level: 17, spells: ['telekinesis'], at: { q: -4, r: 3, z: 0 }, abilities: { str: 8, dex: 14, con: 14, int: 20, wis: 12, cha: 10 } },
+          { name: 'Fenn', class: 'druid', level: 9, spells: ['plant-growth'], at: { q: 4, r: 3, z: 0 }, abilities: { str: 8, dex: 14, con: 14, int: 10, wis: 18, cha: 10 } },
+        ];
+        let ria, fenn, rat;       // `rat` is the creature Telekinesis moves
+
+        await run.do('an open meadow, a wizard with Telekinesis and a druid with Plant Growth', async () => {
+          await open(page, url); await playSolo(page);
+          // an open meadow with no foe: a cast at a foe in view would open a fight and wait for its turn
+          await page.evaluate(async () => {
+            const o = {}, N = 14; for (let q = -N; q <= N; q++) for (let r = Math.max(-N, -q - N); r <= Math.min(N, -q + N); r++) o[`${q},${r}`] = { t: 'grass' };
+            const { newMap } = await import('./shared/map.js');
+            await window.hextable.act({ type: 'loadMap', map: newMap({ id: 'meadow', name: 'Meadow', starts: [{ q: 0, r: 0 }, { q: 1, r: 0 }, { q: 0, r: 1 }, { q: -1, r: 1 }], levels: [{ id: 'ground', name: 'Ground', z: 0, tiles: o }] }) });
+          });
+          await wait(page, () => window.hextable.state.map.id === 'meadow');
+          await page.evaluate(async (list) => {
+            const D = await import('./shared/derive.js'), h = window.hextable;
+            for (const c of list) h.act({ type: 'addCharacter', record: D.derive({ name: c.name, class: c.class, level: c.level, abilities: c.abilities, skills: [], spells: c.spells }).record, at: c.at });
+          }, chars);
+          await wait(page, () => ['Ria', 'Fenn'].every((n) => Object.values(window.hextable.state.entities).some((e) => e.name === n)));
+          ria = await state(page, (S) => Object.values(S.entities).find((e) => e.name === 'Ria').id);
+          fenn = await state(page, (S) => Object.values(S.entities).find((e) => e.name === 'Fenn').id);
+          await closePanels(page);
+          await chip(page, 'Ria');
+        });
+
+        let cells;
+        await run.do('Plant Growth: the area is marked, taps leave two grass cells out (unshaded), a second tap puts one back', async () => {
+          await chip(page, 'Fenn');
+          // three neighbouring grass cells near Fenn
+          cells = await page.evaluate(async ([id]) => {
+            const h = window.hextable, S = h.state, G = (await import('./shared/grid.js')).gridOf(S.map), e = S.entities[id];
+            const grass = (c) => S.map.levels[0].tiles[`${c.q},${c.r}`]?.t === 'grass' && !S.map.levels[0].tiles[`${c.q},${c.r}`].overgrown && !Object.values(S.entities).some((o) => o.pos.q === c.q && o.pos.r === c.r);
+            for (const a of G.range(e.pos, 6)) {
+              if (G.dist(a, e.pos) < 2 || !grass(a)) continue;
+              const ns = G.neighbors(a).filter(grass);
+              if (ns.length >= 2 && G.dist(ns[0], e.pos) >= 2 && G.dist(ns[1], e.pos) >= 2) return [a, ns[0], ns[1]].map((c) => ({ q: c.q, r: c.r }));
+            }
+            return null;
+          }, [fenn]);
+          if (!cells) throw new Error('no three neighbouring grass cells near Fenn');
+          await panelTab(page, 'spells');
+          await page.click('#ap-spells [data-row="spell:plant-growth"]');
+          await wait(page, () => window.hextable.mode.kind === 'spell' && window.hextable.mode.id === 'plant-growth');
+          await closePanels(page);
+          await tapHex(cells[0]);                            // marks the area there
+          await wait(page, () => window.hextable.mode.pinned);
+          let v = await view();
+          if (v.done !== 'Done' || !/tap cells inside the area/.test(v.hint)) throw new Error(`marked: ${JSON.stringify(v)}`);
+          const full = v.shaded;
+          await shot('4-pg-marked');
+          await tapHex(cells[1]);                            // leaves the second cell out
+          await wait(page, () => (window.hextable.mode.except ?? []).length === 1);
+          await tapHex(cells[0]);                            // and the first, which the area was marked on
+          await wait(page, () => (window.hextable.mode.except ?? []).length === 2);
+          await tapHex(cells[2]);                            // the third out
+          await wait(page, () => (window.hextable.mode.except ?? []).length === 3);
+          await tapHex(cells[2]);                            // and back in
+          await wait(page, () => (window.hextable.mode.except ?? []).length === 2);
+          v = await view();
+          if (v.shaded !== full - 2 || !/2 cells left out/.test(v.hint) || v.done !== 'Done') throw new Error(`two out: ${JSON.stringify({ v, full })}`);
+          await shot('5-pg-left-out');
+        });
+
+        await run.do('Done sends the cast with `except`: the two cells have no overgrowth, the cell put back has', async () => {
+          await page.click('#hint-go');
+          await wait(page, () => window.hextable.state.timeline.some((e) => e.type === 'cast' && e.spell === 'plant-growth'), null, 15000);
+          await idle();
+          const r = await state(page, (S, c) => c.map((x) => S.map.levels[0].tiles[`${x.q},${x.r}`].overgrown === true), cells);
+          if (r[0] || r[1] || !r[2]) throw new Error(`overgrown at the three cells [left out, left out, put back]: ${JSON.stringify(r)}`);
+          await wait(page, () => window.hextable.mode.kind !== 'spell', null, 8000);
+          await shot('6-pg-done');
+        });
+
+        await run.do('a rat joins: the fight starts, and it is the wizard\'s turn', async () => {
+          // A harmful cast (Telekinesis has a save) outside a fight only starts one, so the cast waits for the caster's turn. The DM ends the turns before it.
+          rat = await spawnNear(page, 'rat', { near: ria, radius: 6, min: 4, sightFrom: ria, range: 50, name: 'Mote' });
+          await page.evaluate(async ([id]) => window.hextable.act({ type: 'startEncounter', center: window.hextable.state.entities[id].pos }), [ria]);
+          await wait(page, () => !!window.hextable.state.encounter);
+          for (let i = 0; i < 14; i++) {
+            await idle();
+            const cur = await page.evaluate(async () => (await import('./shared/engine.js')).current(window.hextable.state));
+            if (cur === ria) break;
+            await page.evaluate((c) => window.hextable.act({ type: 'endTurn', actor: c }), cur);
+            await wait(page, async (c) => (await import('./shared/engine.js')).current(window.hextable.state) !== c, cur, 15000);
+            await sleep(500);
+          }
+          await idle();
+          if ((await page.evaluate(async () => (await import('./shared/engine.js')).current(window.hextable.state))) !== ria) throw new Error('it did not become the wizard\'s turn');
+          await closePanels(page);
+        });
+
+        await run.do('Telekinesis: tap the rat, then the aim asks for the space and lights what the engine takes', async () => {
+          await chip(page, 'Ria');
+          await panelTab(page, 'spells');
+          await page.click('#ap-spells [data-row="spell:telekinesis"]');
+          await wait(page, () => window.hextable.mode.kind === 'spell' && window.hextable.mode.id === 'telekinesis');
+          await closePanels(page);
+          await page.evaluate(([id]) => window.hextable.R.onTap({ hex: window.hextable.state.entities[id].pos, id }), [rat]);
+          await wait(page, () => (window.hextable.mode.picked ?? []).length === 1);
+          await sleep(500);
+          const v = await view();
+          if (v.lit < 4 || v.die || v.dest || !/Telekinesis: tap where it puts Mote, up to 30 ft/.test(v.hint)) throw new Error(`armed: ${JSON.stringify(v)}`);
+          await shot('1-tk-armed');
+        });
+
+        let to, from;
+        await run.do('a tap on a lit space marks it and the die waits', async () => {
+          from = await state(page, (S, a) => ({ ...S.entities[a[0]].pos }), [rat]);
+          to = await page.evaluate(async ([id]) => {
+            const h = window.hextable, S = h.state, G = (await import('./shared/grid.js')).gridOf(S.map), sp = await import('./shared/engine.js'), t = S.entities[id];
+            return (G.range(t.pos, 2).filter((x) => G.dist(x, t.pos) === 2).find((x) => sp.apply(structuredClone(S), { type: 'cast', actor: h.state.entities && Object.values(S.entities).find((e) => e.name === 'Ria').id, spell: 'telekinesis', target: id, hex: x }, { role: 'dm' }).ok)) ?? null;
+          }, [rat]);
+          if (!to) throw new Error('no space two hexes from the rat that the engine takes');
+          await tapHex(to);
+          await wait(page, () => !!window.hextable.mode.dest);
+          const v = await view();
+          if (!v.die || !/tap the die/.test(v.hint)) throw new Error(`marked: ${JSON.stringify(v)}`);
+          await shot('2-tk-marked');
+        });
+
+        await run.do('the die sends the cast with the space: the rat stands on the space named', async () => {
+          await idle(); await sleep(400);
+          await tapDie(page, touch);
+          await wait(page, () => window.hextable.state.timeline.some((e) => e.type === 'cast' && e.spell === 'telekinesis'), null, 15000);
+          await idle();
+          // the rat's Strength save cannot reach the DC (a Strength of 2 against a level 17 wizard): it stands on the space the cast named
+          const pos = await state(page, (S, a) => ({ q: S.entities[a[0]].pos.q, r: S.entities[a[0]].pos.r }), [rat]);
+          if (pos.q !== to.q || pos.r !== to.r) throw new Error(`the rat is not on the space named: ${JSON.stringify({ pos, to, from })}`);
+          await wait(page, () => window.hextable.mode.kind !== 'spell', null, 8000);
+          await shot('3-tk-done');
+
+        });
+
+      } finally { await ctx.close(); }
+    });
+  }
+}

@@ -5,6 +5,7 @@ import { key as cellKey, col as cellCol, gridOf } from './shared/grid.js';
 import { reactionsHtml, bindReactions } from './reactionsheet.js';
 import { featuresHtml, initShortRest } from './features.js';
 import { destOf, askNow, originOf, offered, destWords } from './destaim.js';
+import { hasExcept, toggled, shaded, exceptArg, exceptWords } from './exceptaim.js';
 import { objectsFor, objectAt, objectOptions, objectWords, isObjectAim } from './objectaim.js';
 import { wallsFor, wallAt, wallOptions, stoneWords, wallArg, isWallAim, wallNeeded } from './wallpick.js';
 import { wallTap, wallToward, towardArg, wallWords, isWall, rollMode, rollWords, rollAct, rollers, isWard, wardKinds, wardToggle, wardArg, wardWords, wardOptions, reverseOptions } from './wallaim.js';
@@ -320,6 +321,7 @@ function preview(e, a) {
 }
 const SHAPE_WORDS = { column: 'in single file', pairs: 'two abreast', line: 'four across', wedge: 'in a wedge', held: 'as they stand' };
 let flick = null, closeTray = null, armed = null;
+let exceptUi = false;       // #934: Plant Growth's aim is marked and waits for its Done (hintWords)
 let owedUi = null, owedWho = [];      // what the hint bar is saying about an Opportunity Attack's movement: 'offer' (to its holder) or 'wait' (to the DM, whose auto-play waits for owedWho)
 let refreshAsk = null;   // set when the DM taps Refresh from sheet or Refresh the party: the next update says what was remade (refresh.js)
 let acted = 0;           // actions sent or armed, so a key's step can tell whether its tap sent one
@@ -857,11 +859,12 @@ function flyAim(e, hl) {
 // The hint bar's two buttons, put to the words of the movement an Opportunity Attack gave (and back to the aiming ones, 'Cast' and 'Cancel', when it is not that).
 // 44 px high, the size of a thumb: the bar's own are smaller.
 function hintWords(offer, waits) {
-  const go = $('hint-go'), cancel = $('hint-cancel'), big = owedUi || mode.kind === 'fly' ? '44px' : '';      // a thumb's size too while a flyer's column is open: Go sends a move
+  const go = $('hint-go'), cancel = $('hint-cancel'), big = owedUi || exceptUi || mode.kind === 'fly' ? '44px' : '';      // a thumb's size too while a flyer's column is open: Go sends a move
   go.style.minHeight = cancel.style.minHeight = big;
   cancel.hidden = owedUi === 'wait';
   cancel.textContent = owedUi === 'offer' ? forgoLabel : 'Cancel';
-  go.textContent = owedUi === 'offer' ? moveLabel(offer) : owedUi === 'wait' ? giveUpLabel(waits) : '';
+  go.textContent = owedUi === 'offer' ? moveLabel(offer) : owedUi === 'wait' ? giveUpLabel(waits) : exceptUi ? 'Done' : '';
+  if (exceptUi) go.hidden = false;
   if (owedUi === 'offer') go.hidden = mode.kind === 'owed';       // pressed: the next tap on a shaded place is the move
   else if (owedUi === 'wait') go.hidden = false;
 }
@@ -1072,6 +1075,7 @@ function refresh() {
   // selected creature card
   const hl = { selected: selId, turn: enc ? cur : null };
   let hint = '', go = false, multi = null;
+  exceptUi = false;
   choicesNow = e && mine(e) && !ED.on ? choicesFor() : null;
   AP.render(e, mode, { my: !!e && mine(e), full: !!e?.abil });
   breathLine(e);
@@ -1132,6 +1136,7 @@ function refresh() {
           const aimed = !!mode.aim || sp.area.shape === 'emanation';       // an emanation surrounds the caster: nothing to aim
           const wall = isWall(sp) && !!mode.aim, hexes = aimed ? areaHexes(S, e, sp, mode.aim, wall ? wallToward(mode) : undefined) : [];
           hl.area = hexes.map(cellKey);
+          if (hasExcept(sp)) { if (!aimed || !mode.pinned) mode.except = []; else { const out = (mode.except ??= []).filter((k) => hl.area.includes(k)); mode.except = out; hl.area = shaded(hl.area, out); } }       // #934: Plant Growth's cells left out are shown unshaded
           const caught = Object.values(S.entities).filter((x) => !x.dead && hl.area.includes(cellCol(x.pos)));
           const how = aimHow(sp.area, sp.range);
           // An area whose caster picks among those caught (Slow, Mass Cure Wounds): foes for a harmful one, friends for a kind one.
@@ -1142,6 +1147,8 @@ function refresh() {
           { const ask = isWard(sp) && aimed ? wardWords(sp, mode) : null; if (ask) { hint = ask; go = false; } }       // Magic Circle: at least one kind before the die confirms
           const far = reachAim(e, hl, sp.name, sp.area, sp.range);
           if (far) { hint = far; go = false; }
+          if (!far && hasExcept(sp) && aimed && mode.pinned) { hint = gridWords(exceptWords(sp.name, mode.except.length), gridOf(S.map)); exceptUi = go; }
+          if (hasExcept(sp) && aimed && mode.pinned && mode.except?.length) hl.range = [...(hl.range ?? []), ...mode.except];       // the cells left out, outlined where they sit
         } else {
           const ids = targetsFor(S, e, { spell: mode.id });
           if (!sp.harmful) hl.allies = ids.filter((id) => !hostile(S.entities[id], e));
@@ -1495,6 +1502,12 @@ let lastMove = null;
 // A spot out of reach is shown but never cast (the hint says how far it is, and Cast is hidden). A second tap straight after the first is a double tap and waits.
 let pinnedAt = 0;
 function aimTap(hex) {
+  // #934: once Plant Growth's area is marked, a tap on a cell inside it leaves that cell out (or puts it back); the cast waits for Done or the die. A tap beyond the area moves the area.
+  if (mode.kind === 'spell' && mode.pinned && mode.aim && hasExcept(SPELLS[mode.id]) && hex) {
+    const next = toggled(mode.except ?? [], hex, areaHexes(S, S.entities[selId], SPELLS[mode.id], mode.aim).map(cellKey));
+    if (next) { mode.except = next; return refresh(); }
+    mode.except = [];
+  }
   if (mode.kind === 'spell' && isWall(SPELLS[mode.id])) {
     const next = wallTap(mode.pinned ? mode : { aim: null }, hex);       // a mouse's hover has set `aim` before the tap: only a tapped spot counts
     if (next.cast && Date.now() - pinnedAt > 400 && waitFor) return confirmDie();
@@ -1664,7 +1677,8 @@ new ResizeObserver(() => document.documentElement.style.setProperty('--turn-h', 
 $('join-yes').onclick = () => { const id = S?.encounter?.id; joinNo = id ?? null; act({ type: 'joinFight' }); refresh(); };
 $('join-no').onclick = () => { joinNo = S?.encounter?.id ?? null; refresh(); };
 $('hint-cancel').onclick = () => (WT.picking() ? (WT.stop(), refresh()) : owedUi === 'offer' ? act({ type: 'forgoMove', actor: selId }) : setMode(MOVE));
-$('hint-go').onclick = () => {      // only the movement an Opportunity Attack gave (Move up to, Give it up): every other confirm is the die's (#750)
+$('hint-go').onclick = () => {
+  if (exceptUi) return void confirmDie();       // #934: Done sends the Plant Growth cast with the cells left out      // only the movement an Opportunity Attack gave (Move up to, Give it up): every other confirm is the die's (#750)
   if (owedUi === 'offer') return setMode(OWED);
   if (owedUi === 'wait') return owedWho.forEach((id) => act({ type: 'forgoMove', actor: id }));      // the DM gives it up for them; the engine lets the DM
 };
@@ -1680,7 +1694,7 @@ function castAimed() {
     const sp = SPELLS[mode.id], me = S.entities[selId];
     // A zone that spares whom the caster names (Spirit Guardians) spares the caster's side.
     const spare = sp.def.zone?.spare ? Object.values(S.entities).filter((x) => !x.dead && x.id !== selId && !hostile(x, me)).map((x) => x.id) : null;
-    act(castAct({ hex: mode.aim ?? undefined, ...(isWall(sp) ? towardArg(mode) : {}), ...(sp.area.choose ? { targets: mode.picked ?? [] } : {}), ...(spare ? { spare } : {}), ...chosen(sp) }));
+    act(castAct({ hex: mode.aim ?? undefined, ...(hasExcept(sp) ? exceptArg(mode.except ?? [], areaHexes(S, me, sp, mode.aim).map(cellKey)) : {}), ...(isWall(sp) ? towardArg(mode) : {}), ...(sp.area.choose ? { targets: mode.picked ?? [] } : {}), ...(spare ? { spare } : {}), ...chosen(sp) }));
   }
   else { const sp = SPELLS[mode.id], one = spellMost(S.entities[selId], sp) <= 1 && !imbueOf(sp); act(castAct({ ...(one ? { target: mode.picked?.[0] } : { targets: mode.picked ?? [] }), ...chosen(sp, mode.picked?.[0] ?? null), ...destArg() })); }
 }

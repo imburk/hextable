@@ -97,6 +97,7 @@ const REGISTRY = {
   bringchar: ['bringchar'],
   legendary: ['legendary'],
   destaim: ['destaim'],
+  'cast-aims': ['castaims'],
 };
 
 const only = process.env.SMOKE_ONLY;
