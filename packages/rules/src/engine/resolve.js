@@ -346,13 +346,15 @@ export function startEncounter(s, center, ev, radius = ARENA_RADIUS, walked = nu
   // Straight after it, or straight before it where its master's player chose that (`bond.order`, A1): the start of
   // a fight is a round's start, so a choice waiting in `orderNext` is taken up first.
   takeUpOrders(s);
-  const faces = {}, ids = new Set(who.map((e) => e.id)), m0 = who.filter((e) => !e.bond).map((e) => ({ id: e.id }));
+  // A creature with no turn of its own (`bond.turn: 'none'`, the Unseen Servant; docs/specs/companions.md, C10) is in the arena but has no Initiative entry.
+  const seats = who.filter((e) => e.bond?.turn !== 'none');
+  const faces = {}, ids = new Set(seats.map((e) => e.id)), m0 = seats.filter((e) => !e.bond).map((e) => ({ id: e.id }));
   const behind = (e) => (ids.has(e.bond?.to) && !s.entities[e.bond.to].bond ? joinLead(s, m0, e)?.id ?? null : null);
-  const slots = who.map((e) => (behind(e) ? { id: e.id, init: null, dex: e.abil.dex, [sideOf(e)]: behind(e) } : rollInit(s, e, faces)));
+  const slots = seats.map((e) => (behind(e) ? { id: e.id, init: null, dex: e.abil.dex, [sideOf(e)]: behind(e) } : rollInit(s, e, faces)));
   for (const o of slots) if (tieOf(o)) o.init = slots.find((x) => x.id === tieOf(o)).init;
   s.encounter.order = initiativeSort(slots);
   ev.push({ type: 'encounterStart', fight: s.encounter.id, where: s.encounter.where, center, radius, order: s.encounter.order.map((o) => ({ ...o, ...faces[o.id] })) });
-  for (const e of who) if (!behind(e)) ownCount(s, e, m0, ev);
+  for (const e of seats) if (!behind(e)) ownCount(s, e, m0, ev);
   advanceTurn(s, ev);
 }
 

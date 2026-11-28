@@ -162,10 +162,16 @@ export const steering = (s, m) => {
 const DIRECTED = new Set(['move', 'dash', 'disengage', 'dodge', 'stand', 'endTurn']);
 const RIDDEN = new Set(['move', 'dash', 'disengage', 'dodge', 'stand', 'endTurn', 'reactions', 'companion', 'react', 'stepAway', 'stepBack']);
 // Whose turn a creature moves on, and from which budget, in the fight going on: its own turn and `budget`, or, for a
-// controlled mount, its rider's turn and `budget.mount`. Null when it is not its turn to move (or there is no fight).
+// controlled mount, its rider's turn and `budget.mount`; for a creature with no turn (C10), its master's turn and `budget.servant`. Null when it is not its turn to move (or there is no fight).
 export function turnBudget(s, e) {
   const enc = s?.encounter;
   if (!enc || !enc.budget) return null;
+  // A creature with no turn of its own (`bond.turn: 'none'`, the Unseen Servant; docs/specs/companions.md, C10) moves on its master's turn, from what the
+  // master's command gave it (`budget.servant`, by its id).
+  if (e.bond?.turn === 'none') {
+    const mine = current(s) === e.bond.to && enc.budget.servant && typeof enc.budget.servant === 'object' ? enc.budget.servant[e.id] : null;
+    return mine && typeof mine === 'object' ? mine : null;
+  }
   if (current(s) === e.id) return enc.budget;                          // its own turn (a mount whose rider's turn went by)
   const r = steering(s, e);
   if (r) return current(s) === r.id && enc.budget.mount && typeof enc.budget.mount === 'object' ? enc.budget.mount : null;
