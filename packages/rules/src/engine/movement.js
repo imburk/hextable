@@ -12,7 +12,7 @@ import { CONTENT, TILES } from '../content/index.js';
 import { SIZES } from '../content/sizes.js';
 import { SIZES as SIZE_LIST } from '../content/schema.js';
 import { actTime, ARENA_RADIUS, ask, clear, control, current, ent, fail, fighters, fleetFree, fleetOf, hostile, inFight, less, living, mountOf, need, riderOf, spot, steering, turnBudget, unblocked, up } from './shared.js';
-import { circlesFor, shellSeen, shellsFor, creatureType, airspace, aloft, flies, along, beyond, footingOf, dragBlocked, draggedBy, landingFits, pullFeet, riderLanding, below, carry, fitsOn, partnerOf, byMarch, KEEP_UP, peril, captureSlots, frameOf, presetSlots, SHAPES, slotPoint, slotsFor, validSlot, walkFace, feetLeft, findable, findDC, joinEncounter, lookAround, moveOptions, NOTICE_FEET, objectName, objectZ, reveal, route, setObject, trailOf, unfollow, unhide } from './world.js';
+import { circlesFor, shellSeen, shellsFor, creatureType, airspace, aloft, flies, held, along, beyond, footingOf, dragBlocked, draggedBy, landingFits, pullFeet, riderLanding, below, carry, fitsOn, partnerOf, byMarch, KEEP_UP, peril, captureSlots, frameOf, presetSlots, SHAPES, slotPoint, slotsFor, validSlot, walkFace, feetLeft, findable, findDC, joinEncounter, lookAround, moveOptions, NOTICE_FEET, objectName, objectZ, reveal, route, setObject, trailOf, unfollow, unhide } from './world.js';
 import { abilityCheck, condition, passive } from './rolls.js';
 import { difficultAt, inShell, shellsOf } from '../terrain.js';
 import { endEffect } from '../durations.js';
@@ -592,6 +592,7 @@ function moveOn(s, a, ctx, ev, own) {
     const e = steed ?? actor;
     up(actor) || fail(`${actor.name} can't move.`);
     up(e) || fail(`${e.name} can't move.`);
+    held(s, e) && fail(`${e.name} is held aloft by Reverse Gravity and cannot move by its own power until the spell ends.`);
     (speedOf(s, e) > 0 || flies(s, e) || (speedOf(s, e, 'swim') > 0 && inWater(s, e))) || fail(`${e.name} can't move: its Speed is 0.`);
     const fighting = inFight(s, e.id);
     let bud = fighting ? turnBudget(s, e) : null;

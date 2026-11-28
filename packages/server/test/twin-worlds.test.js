@@ -2707,3 +2707,22 @@ test("reverse gravity: a hidden creature that walks into the cylinder, is lifted
     plain: (w) => { burn(w, { q: 12, r: 0 }); },
   });
 });
+
+test("reverse gravity: a hidden pressure plate beside a creature the cast lifts gives it no save to grab, so the players are sent the same as with none", () => {
+  twin({
+    players: ["Pat"],
+    setup(w) {
+      const s = w.state;
+      for (const id of Object.keys(s.entities)) if (s.entities[id].side !== "party") delete s.entities[id];
+      w.must({ type: "setting", key: "autoEngage", value: false });
+      for (const [id, q, r] of [["fighter", -3, 0], ["rogue", -3, 1], ["cleric", -4, 0], ["wizard", -3, 2]]) w.must({ type: "place", actor: id, to: { q, r } });
+      Object.assign(s.entities.wizard, { owner: w.ids.Pat, ownerName: "Pat", spells: [...s.entities.wizard.spells, "reverse-gravity"], slots: { ...s.entities.wizard.slots, 7: 1 }, slotsMax: { ...s.entities.wizard.slotsMax, 7: 1 } });
+      w.must({ type: "spawn", monster: "goblin-warrior", at: { q: 3, r: 0 }, name: "Seen" });
+      Object.assign(byName(w, "Seen"), { hp: 900, maxHp: 900, saveBonus: { dex: 100 } });
+    },
+    steps: [
+      { by: "Pat", act: { type: "cast", actor: "wizard", spell: "reverse-gravity", slot: 7, hex: { q: 0, r: 0 } } },
+      (w) => assert.equal(byName(w, "Seen").pos.z, 100, "the goblin rose whether or not the plate was there"),
+    ],
+  }, { hide: (w) => { w.state.map.objects.push({ id: "plateX", def: "pressure-plate", level: w.state.map.levels[0].id, at: { q: 3, r: 0 }, state: "hidden" }); w.must({ type: "setting", key: "engageRange", value: 30 }); }, plain: (w) => { w.must({ type: "setting", key: "engageRange", value: 30 }); } });
+});

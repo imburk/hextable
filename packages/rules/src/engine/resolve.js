@@ -11,7 +11,7 @@ import { srcOf } from '../homebrew.js';
 import { begin, CUBE_AIM_MAX, run, scaleSteps, sharedRolls, turnSteps, walk as walkSteps } from '../effects.js';
 import { breakConcentration, concentrationCheck, confusedNow, concentrationLost, damaged, effectsOf, endEffect, endWards, fightOver, holds, ON, restamp, ROUND, roundStarted, startEffect, thisTurn, turnEnded, turnKey, turnStarted, useUp } from '../durations.js';
 import { apart, concealed, footprint, FT, ground, hasColumn, landing, overlapAt, paired, STEP_FREE, STEP_MAX, submerged, surfaces, under, unseenAt, HEADROOM, WALL_HEIGHT } from '../space.js';
-import { raised, seenName, sightRule, unknown } from '../vision.js';
+import { objectKnown, raised, seenName, sightRule, unknown } from '../vision.js';
 import { concludeFight } from '../rewards.js';
 import { silentAll, silentAt } from '../terrain.js';
 import { entered, flushZones, snapshot, stepped, turnInZones } from '../zones.js';
@@ -24,7 +24,7 @@ import { canReact, instruction, reactionsOf } from '../reactions.js';
 import { conditionName, incapacitated, incapacitatedBy, judge, modifiers, speedOf, untrainedGear, warded } from '../modifiers.js';
 import { fitsHit, freeHitCasts, hitChoicesOf, hitInstruction } from '../hitchoices.js';
 import { ARENA_RADIUS, ask, blocked, unblocked, castAbilOf, current, ownerOf, dying, fail, fighters, hostile, inFight, living, mod, mountOf, partyOf, pocketOf, riderOf, rollDice, rolledOf, RUN, RuleError, spellStats, steering, tellDM, together, turnBudget, up } from './shared.js';
-import { circlesFor, cutWall, resize, sizeEnd, aloft, below, creatureType, carry, forcedStep, forcedStride, holdsOf, catchUp, riderLanding, cornerFree, fightPlace, fitsOn, followMasters, initiativeSort, joinEncounter, joinLead, lookAround, sideOf, tieOf, nearestFree, objectActor, objectName, objectStep, objectZ, isPile, sense, ownCount, pileAt, pileId, reveal, rollInit, roomAt, showPlace, unfollow, unhide } from './world.js';
+import { circlesFor, cutWall, resize, sizeEnd, aloft, below, creatureType, carry, forcedStep, forcedStride, holdsOf, catchUp, riderLanding, cornerFree, fightPlace, fitsOn, followMasters, initiativeSort, joinEncounter, joinLead, lookAround, objectShown, sideOf, tieOf, nearestFree, objectActor, objectName, objectStep, objectZ, isPile, sense, ownCount, pileAt, pileId, reveal, rollInit, roomAt, showPlace, unfollow, unhide } from './world.js';
 import { acOf, passive, attackTypes, bestSave, boundEffect, condition, grip, cure, dealt, deathSave, heal, kill, modifier, eachTurn, endSpell, arm, ward, command, confuse, COMMAND_WORDS, imbue, bestType, recharge, renew, rerollSave, rescue, resistFailure, rollMode, savingThrow, settle, slotsFor, spellOffer, tempHp } from './rolls.js';
 import { died, dispel, revive, shine, stabilise } from './rolls.js';       // `stabilize`, `light` and `dispel` steps (KIT)
 import { makeEntity, tryLand } from './sheets.js';
@@ -293,7 +293,9 @@ function fixedNear(s, t) {
   const sf = under(s.map, t.pos);
   if (!sf || (t.pos.z ?? 0) - sf.z > WALL_HEIGHT) return false;
   const G = gridOf(s.map), own = footprint(t, t.pos, G), keys = new Set([...own, ...own.flatMap((h) => G.neighbors(h))].map(col));
-  if ((s.map.objects ?? []).some((o) => o.level === sf.level.id && objectHexes(o, G).some((h) => keys.has(col(h))))) return true;
+  // A map object counts only if the party's sight rules show it (never a hidden one) and its state blocks movement: a standing statue or crate, a closed or locked door, a lowered portcullis; not a pile, an open pit, a trap, an open or broken door.
+  const rooms = sightRule(s) === 'rooms';
+  if ((s.map.objects ?? []).some((o) => o.level === sf.level.id && objectDef(o)?.states[o.state]?.blocks?.includes('move') && (rooms ? objectShown(s.map, o) : objectKnown(s, o)) && objectHexes(o, G).some((h) => keys.has(col(h))))) return true;
   return (s.map.walls ?? []).some((w) => w.level === sf.level.id && WALL_KINDS[w.kind]?.move && w.kind !== 'rail' && own.some((h) => distToSegment(G.center(h), [w.a, w.b]) <= G.cornerReach + 0.02));
 }
 function upfall(s, t, f, ev) {
@@ -318,7 +320,7 @@ function upfall(s, t, f, ev) {
     ev.push({ type: 'moved', id: t.id, path: [from, { ...t.pos }], forced: true });
     if (struck) fall(s, t, stop - z0, ev);
   }
-  if (!t.dead) fx.parts.push({ target: t.id, held: { z: t.pos.z ?? 0 } });
+  if (!t.dead) fx.parts.push({ target: t.id, held: { q: t.pos.q, r: t.pos.r, z: t.pos.z ?? 0 } });
   lookAround(s, ev, [t]);
 }
 // Out of the stone, by any ending (time, Dispel Magic, leaving, expelled): back at the space it went in from, or the nearest unoccupied one, by the

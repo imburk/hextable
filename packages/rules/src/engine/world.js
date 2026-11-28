@@ -104,8 +104,8 @@ export const dragBlocked = (s, e, step) => (draggedBy(s, e).length ? dragStep(s,
 
 // Can this creature stay up without anything under it? It needs a Fly Speed that is not 0, and
 // must not be Prone or Incapacitated unless it can hover.
-// Held up by a lasting effect (Reverse Gravity's `held` part, not ended): it hovers where the spell put it, which the gravity pass reads as staying up, and it cannot move by its own power (`flies`).
-export const held = (s, e) => !!e && (s.effects ?? []).some((fx) => fx.parts.some((p) => p.held && p.target === e.id && !p.ended));
+// Held up by a lasting effect (Reverse Gravity's `held` part, not ended, and still where the spell put it: a creature moved by any means is no longer held, and the gravity pass drops it): it hovers where the spell put it, which the gravity pass reads as staying up, and it cannot move by its own power (`flies`).
+export const held = (s, e) => !!e && (s.effects ?? []).some((fx) => fx.parts.some((p) => p.held && p.target === e.id && !p.ended && p.held.q === e.pos.q && p.held.r === e.pos.r && p.held.z === (e.pos.z ?? 0)));
 export const aloft = (s, e) => held(s, e) || (up(e) && speedOf(s, e, 'fly') > 0 && (!!e.hover || !(e.cond.prone || incapacitated(e)))) || ridesAloft(s, e);
 // Flying by its own power: `aloft` and not held.
 export const flies = (s, e) => !held(s, e) && aloft(s, e);

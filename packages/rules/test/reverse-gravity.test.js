@@ -15,17 +15,17 @@ const ok = (r) => { assert.ok(r.ok, r.error); return r; };
 const json = (x) => JSON.stringify(x);
 
 // Ground from q -16 to 30 and r -12 to 12; a roof 40 feet up over q 4 to 6, r -1 to 1; the wizard far west, outside the 50-foot cylinder cast at (0,0).
-function yard() {
+function yard(objects) {
   const tiles = {}, roof = {};
   for (let q = -16; q <= 30; q++) for (let r = -12; r <= 12; r++) tiles[`${q},${r}`] = { t: "grass" };
   for (let q = 4; q <= 6; q++) for (let r = -1; r <= 1; r++) roof[`${q},${r}`] = { t: "stone" };
   return newMap({ id: "yard", name: "Yard", starts: [{ q: -15, r: 0 }], levels: [{ id: "g", name: "G", z: 0, tiles }, { id: "roof", name: "Roof", z: 40, tiles: roof }],
-    objects: [{ id: "crate1", def: "crate", level: "g", at: { q: -5, r: 0 }, state: "standing" }] });
+    objects: objects ?? [{ id: "crate1", def: "crate", level: "g", at: { q: -5, r: 0 }, state: "standing" }] });
 }
-function game({ dc = "high" } = {}) {
+function game({ dc = "high", objects } = {}) {
   const s = newGame(7);
   for (const id of Object.keys(s.entities)) if (id !== "wizard") delete s.entities[id];
-  ok(apply(s, { type: "loadMap", map: yard() }, DM));
+  ok(apply(s, { type: "loadMap", map: yard(objects) }, DM));
   s.settings.autoEngage = false;
   const w = s.entities.wizard;
   Object.assign(w, { pos: { q: -15, r: 0, z: 0 }, slots: { 7: 2 }, slotsMax: { 7: 2 }, hp: 500, maxHp: 500 });
@@ -169,4 +169,38 @@ test("undo takes the cast back whole, and redo does it again", () => {
   assert.equal(json(s), before);
   assert.ok(h.redo(s));
   assert.equal(json(s), after);
+});
+
+test("only a seen, standing, solid map object can be grabbed: a hidden plate, a loot pile, a found pit, a broken door and a secret door are not; a statue is", () => {
+  const at = { q: -5, r: 0 };
+  const refused = {
+    "a hidden pressure plate": { def: "pressure-plate", state: "hidden", at },
+    "a loot pile": { def: "pile", state: "lying", at, contents: [{ id: "c1", name: "Rope" }] },
+    "an open pit": { def: "pit-trap", state: "found", at },
+    "a broken door": { def: "door-wooden", state: "broken", at, edge: 0 },
+    "a secret door": { def: "secret-door", state: "secret", at, edge: 0 },
+  };
+  for (const [name, o] of Object.entries(refused)) {
+    const s = game({ dc: "low", objects: [{ id: "o1", level: "g", ...o }] });
+    const id = spawn(s, { q: -6, r: 0 }, { dex: 30 });
+    const r = ok(cast(s));
+    assert.ok(!r.events.some((e) => e.type === "save" && e.id === id), `${name}: no save`);
+    assert.equal(s.entities[id].pos.z, 100, `${name}: it rises`);
+  }
+  const s = game({ dc: "low", objects: [{ id: "o1", level: "g", def: "statue", state: "standing", at }] });
+  const id = spawn(s, { q: -6, r: 0 }, { dex: 30 });
+  const r = ok(cast(s));
+  assert.ok(r.events.some((e) => e.type === "save" && e.id === id && e.success === true));
+  assert.equal(s.entities[id].pos.z, 0);
+});
+
+test("a held creature that is moved by any means is no longer held and falls; its move is refused with the reason", () => {
+  const s = game();
+  const id = spawn(s, { q: -2, r: 0 });
+  ok(cast(s));
+  const r = apply(s, { type: "move", actor: id, to: { q: -3, r: 0 } }, DM);
+  assert.equal(r.ok, false);
+  assert.match(r.error, /held aloft by Reverse Gravity/);
+  ok(apply(s, { type: "place", actor: id, to: { q: 14, r: 0 } }, DM));
+  assert.equal(s.entities[id].pos.z, 0, "placed outside the cylinder: the gravity pass brings it down");
 });
