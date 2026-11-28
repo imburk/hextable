@@ -1581,7 +1581,7 @@ function summonLines(st, at, depth, say) {
   }
   const b = st.bond;
   if (!isObj(b)) { this.bad(`Step ${at}: a summon step without a bond.`); return; }
-  this.odd(b, ['kind', 'turn', 'orders', 'range', 'at0', 'ends', 'leash', 'noAttack', 'mount', 'first'], `Step ${at}: the bond`);
+  this.odd(b, ['kind', 'turn', 'orders', 'range', 'at0', 'ends', 'leash', 'noAttack', 'mount', 'first', 'cost', 'thing'], `Step ${at}: the bond`);
   const bits = [];
   bits.push(`It is the caster's ${SUMMON_KIND_WORDS[b.kind] ?? 'companion of an unreadable kind'}.`);
   if (SUMMON_TURNS.includes(b.turn)) bits.push(SUMMON_TURN_WORDS[b.turn]); else this.bad(`Step ${at}: the bond's turn is not one the engine runs.`);
@@ -1593,7 +1593,10 @@ function summonLines(st, at, depth, say) {
   if (Array.isArray(b.ends)) { const ws = b.ends.filter((x) => SUMMON_ENDS.includes(x)).map((x) => SUMMON_END_WORDS[x]); if (ws.length) bits.push(`The bond ends ${list(ws, 'or')}.`); }
   if (isInt(b.leash)) { this.num(`${at}.bond.leash`, b.leash, 'feet'); bits.push(`It vanishes if it ends up more than ${b.leash} feet from the caster.`); }
   if (b.noAttack === true) bits.push('It cannot attack.');
-  if (b.first === 'commanded') bits.push('Made in a fight, its first turn is already commanded: the caster\'s player plays it straight after the cast, with no Bonus Action to command it.');
+  if (b.cost === 'magic') bits.push('Each command costs the caster a Magic action.');
+  if (b.thing === true) bits.push('It is not a creature: nothing can aim at it, catch it in an area or be blocked by it.');
+  if (b.first === 'commanded' && b.turn === 'none') bits.push('The cast itself is its first command: it moves and handles an object at once.');
+  else if (b.first === 'commanded') bits.push('Made in a fight, its first turn is already commanded: the caster\'s player plays it straight after the cast, with no Bonus Action to command it.');
   if (b.mount === 'controlled') bits.push('The caster can ride it as a controlled mount.');
   if (this.fx === 'spell') bits.push('It lasts as long as the spell.');
   this.line(bits.join(' '), depth + 1);

@@ -662,7 +662,7 @@ export const spells1 = [
     target: {"self": true},
     effects: [
       {"summon": "unseen-servant", "bond": {"kind": "servant", "turn": "none", "orders": "command", "range": 60, "at0": "vanish", "leash": 60, "noAttack": true}},
-      {"manual": "Unseen Servant: the servant is Invisible, which the engine does not give it: the DM sets the Invisible condition on it. The engine moves it (up to 15 feet each time the caster commands it with a Bonus Action, on the caster's turn) and ends the spell at 0 Hit Points or when it is more than 60 feet from the caster. The DM runs what it does with an object (one interaction with each command): the simple tasks a human could do, such as fetching, cleaning, mending, folding clothes, lighting fires, serving food and pouring drinks."},
+      {"manual": "Unseen Servant: the servant is Invisible, which the engine does not give it: the DM sets the Invisible condition on it. The engine moves it (up to 15 feet each time the caster commands it with a Bonus Action, on the caster's turn) and lets it use a map object once for each command and ends the spell at 0 Hit Points or when it is more than 60 feet from the caster. The DM runs the rest of what it does: the simple tasks a human could do, such as fetching, cleaning, mending, folding clothes, lighting fires, serving food and pouring drinks."},
     ],
     kinds: ["utility"],
     roll: "none",

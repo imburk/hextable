@@ -24,7 +24,7 @@ function refused(s, action, ctx, words) {
   return r;
 }
 const ABIL = { str: 10, dex: 14, con: 14, int: 16, wis: 12, cha: 16 };
-const sheet = { name: "Ven", class: "wizard", level: 5, abilities: ABIL, skills: [], weapons: ["quarterstaff"], spells: ["unseen-servant", "fireball"] };
+const sheet = { name: "Ven", class: "wizard", level: 5, abilities: ABIL, skills: [], weapons: ["quarterstaff"], spells: ["unseen-servant", "fireball", "mage-hand"] };
 function free(s, near, r, n = 0) {
   const G = gridOf(s.map), out = [];
   for (const h of G.range(near, r)) if (apply(structuredClone(s), { type: "spawn", monster: "wolf", at: h }, DM).ok) out.push(h);
@@ -195,4 +195,105 @@ test("a command that names a creature that is not the servant's master, or no co
   const { s, id } = withServant();
   refused(s, { type: "command", actor: "fighter", ids: [id] }, DM, /not .*companion/);
   refused(s, { type: "move", actor: id, to: hexAt(s, s.entities[id].pos, 1) }, { role: "player", userId: "eve" });
+});
+
+// ---------- the Mage Hand: not a creature ----------
+
+function withHand(cast = {}) {
+  const s = table(), at = free(s, s.entities.ven.pos, 2);
+  const r = ok(apply(s, { type: "cast", actor: "ven", spell: "mage-hand", slot: 0, summon: { at: [at] }, ...cast }, PAT));
+  return { s, id: r.events.find((e) => e.type === "summoned").id, at };
+}
+
+test("Mage Hand: the cast makes a hand that is a thing, with its first command given by the cast", () => {
+  const { s, id } = withHand(), e = s.entities[id];
+  assert.equal(e.bond.thing, true); assert.equal(e.bond.cost, "magic"); assert.equal(e.bond.leash, 30); assert.equal(e.speed, 30);
+  assert.equal(e.bond.commanded.at, null);
+  assert.equal(e.bond.commanded.move, 30, "the cast moves it up to 30 ft");
+  const to = costing(s, id, 30, 30) ?? costing(s, id, 25, 30);
+  ok(apply(s, { type: "move", actor: id, to }, PAT));
+  assert.ok(CONTENT.spells["mage-hand"].tier === "assist");
+});
+
+test("Mage Hand: no attack can aim at it, a Fireball's list leaves it out, it blocks nobody and nobody blocks it", () => {
+  const { s, id } = withHand();
+  const w = fight(s);
+  const hand = s.entities[id];
+  assert.ok(!s.encounter.order.some((o) => o.id === id));
+  // The wolf bites it from beside it: refused.
+  s.entities[w].pos = { ...free(s, hand.pos, 1), z: 0 };
+  while (s.encounter.order[s.encounter.turn].id !== w) ok(apply(s, { type: "endTurn", actor: s.encounter.order[s.encounter.turn].id }, DM));
+  refused(s, { type: "attack", actor: w, attack: "bite", target: id }, DM);
+  // Ven's Fireball on the hand's own hex does not touch it.
+  while (s.encounter.order[s.encounter.turn].id !== "ven") ok(apply(s, { type: "endTurn", actor: s.encounter.order[s.encounter.turn].id }, DM));
+  const hp = hand.hp;
+  const r = apply(s, { type: "cast", actor: "ven", spell: "fireball", slot: 3, hex: { q: hand.pos.q, r: hand.pos.r } }, PAT);
+  ok(r);
+  assert.ok(r.events.some((e) => e.type === "save" || e.type === "damage" || e.type === "cast"), "the Fireball went off");
+  assert.equal(s.entities[id].hp, hp);
+  assert.ok(!r.events.some((e) => (e.id === id || e.target === id) && (e.type === "save" || e.type === "damage")), "no save and no damage for the hand");
+  // Another creature may be put on its hex (it blocks nobody).
+  assert.ok(apply(structuredClone(s), { type: "spawn", monster: "wolf", at: { q: hand.pos.q, r: hand.pos.r } }, DM).ok);
+});
+
+test("Mage Hand: a fight command costs a Magic action; recast replaces; past 30 ft it vanishes", () => {
+  const { s, id } = withHand();
+  fight(s);
+  refused(s, { type: "move", actor: id, to: tooFar(s, id) ?? { q: 0, r: 0 } }, PAT);
+  const act0 = s.encounter.budget.action, bon0 = s.encounter.budget.bonus;
+  ok(command(s, [id]));
+  assert.equal(s.encounter.budget.action, act0 - 1, "a Magic action");
+  assert.equal(s.encounter.budget.bonus, bon0, "no Bonus Action");
+  assert.equal(s.encounter.budget.servant[id].move, 30);
+  refused(s, { type: "command", actor: "ven", ids: [id] }, PAT);                      // no action left
+  // Recast: the new hand replaces the old.
+  const { s: s2, id: id2 } = withHand();
+  const r = ok(apply(s2, { type: "cast", actor: "ven", spell: "mage-hand", slot: 0, summon: { at: [free(s2, s2.entities.ven.pos, 3, 2)] } }, PAT));
+  const id3 = r.events.find((e) => e.type === "summoned").id;
+  assert.ok(!s2.entities[id2], "the old hand is gone"); assert.ok(s2.entities[id3]);
+  // Leash 30 ft.
+  const { s: s3, id: id4 } = withHand();
+  const far = hexAt(s3, s3.entities[id4].pos, 7);
+  assert.ok(far);
+  assert.ok(s3.entities[id4]);
+  s3.entities.ven.pos = { q: far.q, r: far.r, z: 0 };
+  ok(apply(s3, { type: "setHp", actor: "ven", hp: s3.entities.ven.hp }, DM));
+  assert.ok(!s3.entities[id4], "the hand is more than 30 ft away");
+});
+
+test("Unseen Servant: one object handled for each command, none without one", () => {
+  const { s, id } = withServant();
+  const at = free(s, s.entities[id].pos, 1);
+  s.map.objects.push({ id: "lever1", def: "lever", level: "ground", at: { q: at.q, r: at.r }, state: "up" });
+  refused(s, { type: "use", actor: id, object: "lever1", verb: "pull" }, PAT, /no command to follow/);
+  ok(command(s, [id]));
+  ok(apply(s, { type: "use", actor: id, object: "lever1", verb: "pull" }, PAT));
+  assert.equal(s.map.objects.find((o) => o.id === "lever1").state, "down");
+  refused(s, { type: "use", actor: id, object: "lever1", verb: "push" }, PAT, /already/);
+  ok(command(s, [id]));
+  ok(apply(s, { type: "use", actor: id, object: "lever1", verb: "push" }, PAT));
+  assert.equal(s.map.objects.find((o) => o.id === "lever1").state, "up");
+});
+
+test("Unseen Servant in a fight: its use needs this turn's command, and a stale one is refused", () => {
+  const { s, id } = withServant();
+  const at = free(s, s.entities[id].pos, 1);
+  s.map.objects.push({ id: "lever1", def: "lever", level: "ground", at: { q: at.q, r: at.r }, state: "up" });
+  fight(s);
+  ok(command(s, [id]));
+  ok(apply(s, { type: "use", actor: id, object: "lever1", verb: "pull" }, PAT));
+  ok(apply(s, { type: "endTurn", actor: "ven" }, PAT));
+  while (s.encounter.order[s.encounter.turn].id !== "ven") ok(apply(s, { type: "endTurn", actor: s.encounter.order[s.encounter.turn].id }, DM));
+  refused(s, { type: "use", actor: id, object: "lever1", verb: "push" }, PAT, /no command to follow/);
+});
+test("a servant that walks out of a foe's reach provokes its Opportunity Attack", () => {
+  const { s, id } = withServant();
+  const w = fight(s);
+  s.entities[w].pos = { ...free(s, s.entities[id].pos, 1), z: 0 };
+  ok(command(s, [id]));
+  const G = gridOf(s.map);
+  const h = [...G.range(s.entities[id].pos, 3)].find((x) => G.dist(x, s.entities[w].pos) >= 3 && left(s, id, x) !== null);
+  const r = ok(apply(s, { type: "move", actor: id, to: h }, PAT));
+  assert.ok(r.events.some((e) => e.type === "reaction") && r.events.some((e) => e.type === "attack"), "the wolf took its Opportunity Attack");
+  assert.ok(!s.entities[id], "and a 1 Hit Point servant did not survive it (the spell ended)");
 });

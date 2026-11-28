@@ -780,7 +780,7 @@ export const SUMMON_ENDS = ['masterDies', 'longRest'];
 const SUMMON_STEP_KEYS = ['summon', 'forms', 'types', 'variants', 'count', 'reassert', 'on', 'over', 'one', 'bond'];
 // One per master (C5c): a new casting while the master has one of this spell's creatures of the step's kind.
 export const SUMMON_ONE = ['reform', 'replace'];
-const SUMMON_BOND_KEYS = ['kind', 'turn', 'orders', 'range', 'at0', 'ends', 'leash', 'noAttack', 'mount', 'first'];
+const SUMMON_BOND_KEYS = ['kind', 'turn', 'orders', 'range', 'at0', 'ends', 'leash', 'noAttack', 'mount', 'first', 'cost', 'thing'];
 const SUMMON_LATER = { mount: 'a controlled mount is said in its `bond` (`mount: "controlled"`)' };
 // A summon amount of creatures: a whole number from 1 to SUMMON_MOST, or { slot, base?, above? } (checked at every level in lintSpell).
 const okCount = (c) => (isInt(c) && c >= 1 && c <= SUMMON_MOST)
@@ -841,6 +841,10 @@ function lintSummonStep(st, say) {
   if (b.ends !== undefined && !(allOf(SUMMON_ENDS)(b.ends) && b.ends.length && new Set(b.ends).size === b.ends.length)) say(`a summon bond's \`ends\` lists ${SUMMON_ENDS.join(', ')}`);
   if (b.leash !== undefined && !(isInt(b.leash) && b.leash > 0 && b.leash % 5 === 0 && b.leash <= 5280)) say('a summon bond\'s `leash` is feet, a multiple of 5');
   if (b.noAttack !== undefined && b.noAttack !== true) say('`noAttack` is true or left out');
+  // `cost: 'magic'` (the Mage Hand): each command costs a Magic action, not a Bonus Action. `thing: true`: it is not a creature (nothing aims at it, catches it in an area or is blocked
+  // by it): a creature with no turn (C10).
+  if (b.cost !== undefined && !(b.cost === 'magic' && b.orders === 'command')) say('a summon bond\'s `cost` is "magic", for one that takes commands (`orders: "command"`)');
+  if (b.thing !== undefined && !(b.thing === true && b.turn === 'none')) say('a summon bond\'s `thing` is true, for one with no turn of its own (`turn: "none"`)');
   // `first: 'commanded'` (Spiritual Weapon: "you can immediately make one melee spell attack"): cast in a fight, the creature's first turn is already commanded, so its master's player plays it straight after the cast, without a Bonus Action more.
   if (b.first !== undefined && !(b.first === 'commanded' && b.orders === 'command')) say('a summon bond\'s `first` is "commanded", for one that takes commands (`orders: "command"`)');
   // `mount: 'controlled'`: the creature serves its master as a controlled mount (Find Steed: "it functions as a controlled
@@ -864,7 +868,7 @@ function lintSummonBlock(e, say) {
   const fn = findFunction(e);
   if (fn) return say(`contains a function at ${fn}; content is data only`);
   if (!ID.test(e.id ?? '')) say(`id "${e.id}" must be kebab-case`);
-  if (!(isInt(e.level) && e.level >= 1 && e.level <= 9)) say('`level` is the lowest spell level the block is cast at, 1 to 9');
+  if (!(isInt(e.level) && e.level >= 0 && e.level <= 9)) say('`level` is the lowest spell level the block is cast at, 0 (a cantrip) to 9');
   for (const k of ['variants', 'types']) if (e[k] !== undefined && !(Array.isArray(e[k]) && e[k].length >= 2 && e[k].every((x) => ID.test(x ?? '')) && new Set(e[k]).size === e[k].length)) say(`\`${k}\` lists the choices the block reads`);
   if (e.types !== undefined && !allOf(CREATURE_TYPES)(e.types)) say('`types` lists creature types');
   if (e.cr !== undefined || e.xp !== undefined) say('a summon block has no cr or xp of its own: baked, it is CR none, XP 0');
@@ -3862,7 +3866,7 @@ export const HOMEBREW_TYPES = Object.freeze({
   terrain: { difficult: 'b|s', obscured: 's', lasts: 's', silence: 'b', light: 'i', globe: 'b', shell: 'b', size: 'i' },
   reaction: { on: 's', blocks: 's[]', ac: 'i', attack: 's', manual: 's' },
   hitRider: { with: 's' },
-  bond: { kind: 's', turn: 's', orders: 's', range: 'i', at0: 's', ends: 's[]', leash: 'i', noAttack: 'b', mount: 's', first: 's' },
+  bond: { kind: 's', turn: 's', orders: 's', range: 'i', at0: 's', ends: 's[]', leash: 'i', noAttack: 'b', mount: 's', first: 's', cost: 's', thing: 'b' },
   count: { slot: 'i', base: 'i', above: 'i' },
   over: { speed: 'o' },
   forms: { type: 's', cr: 'n' },

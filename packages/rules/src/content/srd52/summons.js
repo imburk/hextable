@@ -322,6 +322,37 @@ export const summons = [
     text: "The mindless force that Unseen Servant makes: it moves only when its caster commands it, and it cannot attack.",
   },
   {
+    // Mage Hand (SRD 5.2.1, flow lines 28621-28640): "A spectral, floating hand". It has no stat block: it is a thing, not a creature (`thing` in the bond keeps it out of attacks, saves,
+    // areas, targeting, Opportunity Attacks, cover and occupancy). The linter wants a size, a type, AC, Hit Points and six scores: the engine's stand-ins are tiny, construct, AC 10, 1 Hit Point and
+    // 10s, which nothing reads. "As part of that action, you can move the hand up to 30 feet": Speed 30.
+    id: "mage-hand", name: "Mage Hand", source: "SRD 5.2.1",
+    level: 0,
+    size: "tiny",
+    type: "construct",
+    pb: { caster: "pb" },
+    ac: 10,
+    hp: 1,
+    speed: { walk: 30 },
+    abilities: { str: 10, dex: 10, con: 10, int: 10, wis: 10, cha: 10 },
+    languages: [],
+    resist: [],
+    vulnerable: [],
+    immune: [],
+    traits: [],
+    actions: [
+      {
+        id: "manipulate",
+        name: "Manipulate",
+        target: { self: true },
+        effects: [{ manual: "Mage Hand: the hand manipulates an object, opens an unlocked door or container, stows or retrieves an item from an open container, or pours out a vial. It cannot activate magic items or carry more than 10 pounds. The DM runs it." }],
+        text: "With each command the hand moves up to 30 feet and handles one object; it cannot activate magic items or carry more than 10 pounds.",
+      },
+    ],
+    tier: "assist",
+    checked: true,
+    text: "The spectral hand that Mage Hand makes: it moves only when its caster commands it, and it is not a creature.",
+  },
+  {
     // Spiritual Weapon (SRD 5.2.1, flow lines 31049-31066): "a floating, spectral force that resembles a weapon of your choice". It is a force, not a
     // creature, so the block gives it nothing to be hurt by (immune to every damage type and condition, 1 Hit Point that nothing takes) and a Speed of 20
     // feet, which is its move on a turn: "As a Bonus Action on your later turns, you can move the force up to 20 feet and repeat the attack". The attack is the

@@ -10,7 +10,7 @@
 // itself is in resolve.js, pocket and unpocket). Bonds made by spells (`fx`, `source`, `ends`, `leash`) come from the summon step;
 // a turn of none (C10, the Unseen Servant) is made by a spell only: the DM's bond refuses it. A turn straight after the
 // master's (stage C2) is kept in the fight order (world.js, initiativeSort and followMasters).
-import { BOND_MAX, companionsOf, ent, control, fail, ft, inFight, need, pocketOf, roomForCompanions, up } from './shared.js';
+import { BOND_MAX, companionsOf, ent, control, fail, fillMove, ft, inFight, need, pocketOf, roomForCompanions, up } from './shared.js';
 import { followMasters, lookAround, nearestFree, placeCreature, unfollow } from './world.js';
 import { unknown } from '../vision.js';
 import { apart, footprint, FT, gap, landing, unseenAt } from '../space.js';
@@ -19,7 +19,7 @@ import { hiddenFrom } from '../sight.js';
 import { gridOf, col } from '../grid.js';
 import { pocket, unpocket, unpocketForever, vanish } from './resolve.js';
 import { SPELLS } from '../content/index.js';
-import { incapacitatedBy, speedOf } from '../modifiers.js';
+import { incapacitatedBy } from '../modifiers.js';
 
 // What a companion is (Decision 1). A DM's bond is a `pet` unless the DM says otherwise.
 export const BOND_KINDS = ['familiar', 'steed', 'summon', 'undead', 'object', 'servant', 'pet'];
@@ -83,8 +83,6 @@ function magicAction(s, m) {
   enc.flags[`magic:${m.id}`] = true;
 }
 
-// How far a command lets a creature with no turn go: its best Speed, in feet (the Unseen Servant's 15; docs/specs/companions.md, C10).
-const speedFeet = (s, e) => Math.max(speedOf(s, e), ...Object.keys(e.speeds ?? {}).map((m) => speedOf(s, e, m)));
 // The cap and companionsOf live in shared.js, used by the DM's `bond` here and by a cast's summon (casting.js).
 export { BOND_MAX, companionsOf } from './shared.js';
 
@@ -206,19 +204,17 @@ export const handlers = {
     });
     // A Bonus Action in a fight: on the master's turn, with one left. Outside a fight it costs nothing, but the master
     // must be up and able to act.
-    need(s, m, 'bonus');
-    if (s.encounter) s.encounter.budget.bonus--;
+    // `cost: 'magic'` (the Mage Hand): a Magic action; any other, a Bonus Action. A command for both costs both.
+    const magic = list.some((e) => e.bond.cost === 'magic'), bonus = list.some((e) => e.bond.cost !== 'magic');
+    if (bonus) need(s, m, 'bonus');
+    if (magic) magicAction(s, m);
+    if (bonus && s.encounter) s.encounter.budget.bonus--;
     const at = s.encounter ? turnKey(s) : null, text = typeof order === 'string' ? order.trim() : order;
     for (const e of list) {
       e.bond.commanded = { order: text ?? null, at };
       if (order !== undefined) e.bond.standing = text;
-      // A creature with no turn of its own (the Unseen Servant, C10) moves by the command alone: its Speed in feet, from the master's
-      // budget in a fight (by its id; a second command in the turn is a fresh share) and from `commanded.move` outside one.
-      if (e.bond.turn === 'none') {
-        const feet = speedFeet(s, e);
-        if (s.encounter) (s.encounter.budget.servant ??= {})[e.id] = { move: feet, dashes: 0 };
-        else e.bond.commanded.move = feet;
-      }
+      // A creature with no turn of its own (C10) moves by the command alone, and handles one object (`use`) once.
+      if (e.bond.turn === 'none') fillMove(s, e);
     }
     ev.push({ type: 'commanded', by: m.id, ids: list.map((e) => e.id), ...(order !== undefined ? { order: text } : {}) });
   },
