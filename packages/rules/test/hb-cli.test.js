@@ -160,3 +160,21 @@ test("read: reads a pack's subclasses (the list is named \"subclasses\", not \"s
   assert.match(r.out, /Oath of the Ember/);
   assert.match(r.out, /Warm Heart/);
 });
+
+// #937: a market document is checked with the market's own check (lintMarket), not the content pack's.
+test("lint: a market document is checked as a market; read and dryrun refuse it", () => {
+  const market = { format: "hextable-market", v: 1, id: "prices", name: "Prices", version: 1, notes: "x".repeat(250),
+    lists: [{ id: "big", name: "Big", lines: Array.from({ length: 90 }, (_, i) => ({ id: `line-${i}`, name: `A long-named magic thing number ${i}`, price: "25 GP", kind: "magic", note: "Uncommon, p. 150" })) }], stores: [], loot: [] };
+  const p = file("market.json", JSON.stringify(market));
+  const r = hb("lint", p);
+  assert.equal(r.code, 0, r.err);
+  assert.match(r.out, /Prices: ok \(a market: 1 lists, 0 stores, 0 loot\)/);
+  const bad = hb("lint", file("bad-market.json", JSON.stringify({ ...market, lists: [{ id: "big", name: "Big", lines: [{ id: "x", name: "X", price: "lots" }] }] })));
+  assert.equal(bad.code, 1);
+  assert.match(bad.err, /^problem: lists\/big/m);
+  for (const cmd of ["read", "dryrun"]) {
+    const q = hb(cmd, p);
+    assert.equal(q.code, 1);
+    assert.match(q.err, /a market document/);
+  }
+});

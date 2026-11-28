@@ -1203,7 +1203,8 @@ What was settled while building `content/dryrun.js`, `scripts/hb.mjs` and `packa
 - **The CLI.** `node scripts/hb.mjs lint|read|dryrun <file> [--seed n] [--level n] [--slot n] [--runs n] [--events]` (`npm run hb -- ...`). It
   reads the one file it is given, `stat`s it first and refuses one over `HOMEBREW_LIMITS.packBytes` without opening it, then gives the
   text to `loadPack` (so the registry's checks, not copies of them, decide), then to `readEntry` or `dryRun`. Problems go to stderr as
-  `problem: ...`; exit 0 well, 1 problems, 2 wrong use. `schema` is B2.
+  `problem: ...`; exit 0 well, 1 problems, 2 wrong use. `schema` is B2. A market document (`format: "hextable-market"`,
+  `docs/specs/shops.md`) is not a pack: `lint` gives it to `lintMarket` with the table's content lookups instead, and `read` and `dryrun` refuse it (#937).
 - **The sample pack** holds 17 invented spells (16 in #388; #398 added Ashen Pulse, the ordinary area, save, half-damage and condition shape that the old work ceiling refused), one small idea each, that between them use all 20 step kinds, all six area shapes,
   five of the seven branch lists (`onHit`, `onFail`, `blocked`, `onZero`, `onKill`; `onMiss` and `onSuccess` are not used), a
   save for half, an attack roll, a condition with a repeated save, a zone, a push, healing, growth by slot, a cantrip that grows by
