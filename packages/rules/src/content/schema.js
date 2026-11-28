@@ -769,13 +769,13 @@ function lintSteps(steps, say, seen = { manual: false }, under = false, inMonste
 // ---------- the summon step and summon blocks (docs/specs/companions.md, Decisions 1, 2 and 5) ----------
 // What a bond made by a spell may say. The lists are Decision 1's (engine/companions.js keeps the same; a test
 // holds them equal). Not yet run by the engine, so refused here rather than kept and not played: a turn of
-// none (stages C5, C6), riding (C6). One per master (`one`) runs since C5c: `reform`, a new casting gives the one
+// riding (C6). A turn of none (C10, #933) runs since the Unseen Servant. One per master (`one`) runs since C5c: `reform`, a new casting gives the one
 // the master has a new form (Find Familiar), or `replace`, the new one replaces it (Find Steed). Commands with their range and corpses run since C5b
 // (#340): `on: 'corpse'` (Decision 7) with `reassert`, the most creatures a casting takes back under control
 // (Animate Dead's "up to four", two more per slot level; the C5b amendment), and a bond's `orders: 'command'`
 // with its command `range` in feet.
 export const SUMMON_KINDS = ['familiar', 'steed', 'summon', 'undead', 'object', 'servant', 'pet'];
-export const SUMMON_TURNS = ['own', 'after'];
+export const SUMMON_TURNS = ['own', 'after', 'none'];
 export const SUMMON_ENDS = ['masterDies', 'longRest'];
 const SUMMON_STEP_KEYS = ['summon', 'forms', 'types', 'variants', 'count', 'reassert', 'on', 'over', 'one', 'bond'];
 // One per master (C5c): a new casting while the master has one of this spell's creatures of the step's kind.
@@ -830,7 +830,9 @@ function lintSummonStep(st, say) {
   if (!b || typeof b !== 'object' || Array.isArray(b)) return say('a summon step needs `bond`: { kind, turn, orders?, range?, at0, ends?, leash?, noAttack? }');
   for (const k of Object.keys(b)) if (!SUMMON_BOND_KEYS.includes(k)) say(SUMMON_LATER[k] ? `a summon bond: ${SUMMON_LATER[k]}` : `a summon bond has no "${k}"`);
   if (!SUMMON_KINDS.includes(b.kind)) say(`a summon bond's kind is one of ${SUMMON_KINDS.join(', ')}`);
-  if (!SUMMON_TURNS.includes(b.turn)) say(b.turn === 'none' ? 'a summon bond with no turn of its own comes with stages C5 and C6' : `a summon bond's turn is one of ${SUMMON_TURNS.join(', ')}`);
+  if (!SUMMON_TURNS.includes(b.turn)) say(`a summon bond's turn is one of ${SUMMON_TURNS.join(', ')}`);
+  // A creature with no turn of its own (C10, #933) moves only when its master commands it.
+  if (b.turn === 'none' && b.orders !== 'command') say('a summon bond with `turn: "none"` moves only by its master\'s command: `orders: "command"`');
   if (b.orders !== undefined && !['free', 'command'].includes(b.orders)) say('a summon bond\'s orders are "free" or "command"');
   // A command reaches so many feet from the master (60 for Animate Dead, 120 for Create Undead): given with commands, and only then.
   if (b.orders === 'command' && !(isInt(b.range) && b.range > 0 && b.range % 5 === 0 && b.range <= 5280)) say('a summon bond that takes commands says how far they reach: `range` in feet, a multiple of 5');
