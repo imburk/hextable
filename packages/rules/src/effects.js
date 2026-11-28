@@ -165,6 +165,7 @@ function summarise(def) {
   if (kind === 'confuse') return { short: 'confused', long: `The target can take no Bonus Action or Reaction and acts at random on its turns for ${def.duration}${def.concentration ? ' (Concentration)' : ''}` };
   if (kind === 'arm') return { short: `${step.arm.damage} ${step.arm.type}`, long: `Gives the caster a ${step.arm.range ? `ranged spell attack within ${step.arm.range} feet` : 'melee spell attack'} for ${step.arm.damage}${step.arm.addMod ? ' plus the spellcasting modifier' : ''} ${step.arm.type} damage for as long as it lasts` };
   if (kind === 'water') return { short: step.water.mode === 'flood' ? 'flood the water' : 'part the water', long: step.water.mode === 'flood' ? `Raises the standing water in the area by up to ${step.water.by ?? 20} feet for ${def.duration}${def.concentration ? ' (Concentration)' : ''}; it comes down when the spell ends` : `Parts the water in the area to its bed for ${def.duration}${def.concentration ? ' (Concentration)' : ''}; the trench fills in when the spell ends` };
+  if (kind === 'wall') return { short: 'raise a wall', long: `Puts up to ${step.wall.panels} panels of stone on the map as walls (10 feet long and 6 inches thick, or 20 feet long and 3 inches thick), pushing the creatures they cut to a side of the caster's choice; they go when the spell ends unless it was held to its full time` };
   if (kind === 'overgrow') return { short: 'overgrow plants', long: 'Every plant in the area (grass and forest tiles) becomes thick and overgrown: a creature on foot spends 4 feet of movement for every 1 foot there, until the DM clears it from the map' };
   if (kind === 'light') return { short: `${step.light.bright} ft light`, long: `Sheds Bright Light for ${step.light.bright} feet and Dim Light for ${step.light.dim} feet more` };
   if (kind === 'cure') return { short: 'end a condition', long: `Ends ${step.cure.includes('chosen') ? 'a chosen condition' : step.cure.map((c) => (c === 'exhaustionLevel' ? 'one Exhaustion level' : c === 'curse' ? 'one curse' : c === 'curses' ? 'all curses' : c)).join(', ')}` };
@@ -390,7 +391,7 @@ export function begin(s, { steps, actor, targets, src, shared = null }) {
     : { kind: 'each', steps, t: 0, actor, targets, src, shared });
   // A `water` step (Control Water) acts once for the cast, on the cells of its area, whether or not a creature stands in the area: it has a frame of its own, run first (the stack runs the last
   // pushed), which also says the spell's `manual` steps (they are said once, the `told` marks being shared with the creatures' frames, and an area with nobody in it would say nothing).
-  if (targets !== null && steps.some((st) => 'water' in st || 'overgrow' in st || st.once === true)) {
+  if (targets !== null && steps.some((st) => 'water' in st || 'overgrow' in st || 'wall' in st || st.once === true)) {
     const told = {};
     s.stack.at(-1).told = told;
     s.stack.push({ kind: 'seq', steps, path: '', i: 0, actor, target: null, src, shared: null, told, once: true });
@@ -459,6 +460,8 @@ function exec(s, ev, kit, f, step, at) {
       crit: f.crit, mode: f.mode, half: f.half, evade: f.evade, told: f.told, hit: f.hit, weapon: f.weapon, n: f.n, ...extra });
   };
 
+  // Wall of Stone: the panels were laid by the cast itself, before the steps ran (engine/casting.js, which also refuses it whole when a panel cannot stand): nothing is left for a step to do.
+  if (kind === 'wall') return;
   // Control Water: once for the cast, on the cells of the area (a creature's frame leaves it to the frame of its own, `begin`).
   if (kind === 'water') {
     if (f.target !== null) return;

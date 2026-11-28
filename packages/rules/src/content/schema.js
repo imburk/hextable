@@ -98,7 +98,11 @@ export const STEPS = ['attack', 'save', 'damage', 'heal', 'tempHp', 'condition',
   // `overgrow: true` (Plant Growth): once for the cast, every tile of vegetation (`VEGETATION`, map.js) in the area, within 100 feet above or below where it was aimed, becomes `overgrown`: a creature on the
   // ground spends 4 feet of movement for every 1 foot it moves there (engine/world.js). It is a change of the map, as a tide is, not a lasting effect: nothing ends it but the DM's map edit. A spell aimed at a
   // sphere within range. docs/specs/rules-expansion.md, "Build notes: Plant Growth (#923)".
-  'overgrow'];
+  'overgrow',
+  // `wall: { panels: 10 }` (Wall of Stone): once for the cast, the caster's chosen straight, upright panels (`panels` of them, at most) are laid as walls on the map (map.js, a wall record with `from`, `hp`, `maxHp`, `ac`),
+  // the creatures they cut are pushed to a side, and the walls go when the lasting effect ends (they stay if it runs its whole time under Concentration). A spell that lasts under Concentration, with a range.
+  // docs/specs/rules-expansion.md, "Build notes: manual spells C2, Wall of Stone".
+  'wall'];
 // Lists of steps inside a step, run when something about it comes out a certain way.
 // `blocked`: a teleport that cannot arrive (Dimension Door). On a damage step, `onZero`: the damage
 // took its target from above 0 Hit Points to 0 (Disintegrate); `onKill`: it killed it (Cone of Cold).
@@ -697,6 +701,13 @@ function lintSteps(steps, say, seen = { manual: false }, under = false, inMonste
       seen.water = true;
     }
     if (kind === 'overgrow') { if (step.overgrow !== true) say('`overgrow` is true'); seen.overgrow = true; }
+    // `wall: { panels }` (Wall of Stone): in a spell that lasts, with a range; `panels` is how many panels the cast lays, 1 to 10.
+    if (kind === 'wall') {
+      const w = step.wall;
+      if (!(w && typeof w === 'object' && !Array.isArray(w) && Object.keys(w).length === 1 && isInt(w.panels) && w.panels >= 1 && w.panels <= 10)) say('`wall` is { panels }, `panels` the most panels a cast lays, 1 to 10');
+      if (!seen.eachOk) say('a `wall` step is for a spell that lasts: the wall goes when it ends');
+      seen.wall = true;
+    }
     if (kind === 'modifier') {
       lintModifier(step.modifier ?? {}, say, seen.rolledOk === true, true);
       if (seen.inAttack && isRolled(step.modifier?.value)) say(ROLLED_IN_ATTACK);
@@ -1064,6 +1075,7 @@ function lintSpell(e, say) {
   if (seen.water && !(e.target?.area?.shape === 'cube' && Number.isInteger(e.range) && e.range > 0)) say('a `water` step is for a spell whose target is a cube aimed at a point within its range');
   else if (seen.water) walkSteps(e.effects, (st) => { if (st.water && st.water.size !== e.target.area.size) say('`water.size` is the spell\'s own cube: the same feet a side as `target.area.size`'); });
   // An `overgrow` step works on the cells of a sphere laid out from a point within range, once, for a spell that does not last (the change is the map's, not an effect's).
+  if (seen.wall && !(Number.isInteger(e.range) && e.range > 0 && e.concentration === true)) say('a `wall` step is for a spell of Concentration with a range: the wall is laid within it and stays only while it is held');
   if (seen.overgrow && !(e.target?.area?.shape === 'sphere' && Number.isInteger(e.range) && e.range > 0 && e.duration === 'instant')) say('an `overgrow` step is for an instant spell whose target is a sphere aimed at a point within its range');
   // A spell aimed at the dead has a revive step, and a revive step is for a spell aimed at the dead (a creature that is up has nothing to revive).
   if (e.target?.creature?.dead === true && !seen.revive) say('a spell aimed at a dead creature (`target.creature.dead`) needs a `revive` step');
@@ -3321,7 +3333,7 @@ export function budgetTable(packs, limits = HOMEBREW_LIMITS) {
 const STEP_KEYS = {
   attack: ['kind', 'bonus', 'advantageIf', 'onHit', 'onMiss'], save: ['dc', 'half', 'advantageIf', 'onFail', 'onSuccess'], damage: ['type', 'times', 'onZero', 'onKill', 'withHit'],
   heal: ['addMod', 'atLeast'], tempHp: ['addMod', 'atLeast'], condition: ['ends', ...HOLD_KEYS], modifier: ['ends', 'to'], confuse: ['ends'], move: ['dir', 'largest'], fall: [], set: ['of', 'from'],
-  reveal: [], resource: [], counter: [], teleport: ['see', 'blocked', 'familiarity'], cure: [], kill: [], remains: [], endConcentration: [], imbue: [], grant: [], stabilize: [], resize: [], polymorph: ['cr', 'types', 'not', 'size', 'keep', 'early'], meld: [], light: ['replaces'], dispel: ['dc'], revive: ['within', 'unit'], eachTurn: [], endSpell: [], release: [], arm: [], endSpell: [], command: [], ward: [], sense: ['feet'], cut: [], water: [], overgrow: [],
+  reveal: [], resource: [], counter: [], teleport: ['see', 'blocked', 'familiarity'], cure: [], kill: [], remains: [], endConcentration: [], imbue: [], grant: [], stabilize: [], resize: [], polymorph: ['cr', 'types', 'not', 'size', 'keep', 'early'], meld: [], light: ['replaces'], dispel: ['dc'], revive: ['within', 'unit'], eachTurn: [], endSpell: [], release: [], arm: [], endSpell: [], command: [], ward: [], sense: ['feet'], cut: [], water: [], overgrow: [], wall: [],
   summon: SUMMON_STEP_KEYS.filter((k) => k !== 'summon'), manual: [],
 };
 // Why a key a reader might expect is not one (the sentence follows "is not something ... has").
@@ -3389,6 +3401,7 @@ const SHAPES = {
   attune: { what: 'attunement', keys: ['by', 'spellcaster'] },
   arm: { what: 'an arm step', keys: ['damage', 'type', 'addMod', 'time', 'range'] },
   water: { what: 'a water step', keys: ['mode', 'by', 'size'] },
+  wall: { what: 'a wall step', keys: ['panels'] },
   grant: { what: 'a grant step', keys: ['item', 'count'] },
   imbue: { what: 'an imbue step', keys: ['weapons', 'melee', 'nonmagical', 'abil', 'die', 'plus', 'attackAdd', 'types'] },
   base: { what: 'a base item', keys: ['weapon', 'armour'] },
@@ -3470,7 +3483,7 @@ export function lintKeys(kind, entry, say, visit) {
           if (!allowed.includes(k)) { say(`${p}: "${k}" is not something a ${kinds[0]} step has`); continue; }
           visit?.(`step.${kinds[0]}`, k, st[k], `${p}.${k}`, st);
           const child = BRANCHES.includes(k) ? 'steps' : kinds[0] === 'summon' ? { bond: 'bond', count: 'count', reassert: 'count', over: 'over', forms: Array.isArray(st.forms) ? 'open' : 'forms' }[k] ?? 'open'
-            : k === 'modifier' ? 'modifier' : k === 'imbue' ? 'imbue' : k === 'grant' ? 'grant' : k === 'arm' ? 'arm' : k === 'water' ? 'water' : k === 'ends' ? 'ends' : 'open';
+            : k === 'modifier' ? 'modifier' : k === 'imbue' ? 'imbue' : k === 'grant' ? 'grant' : k === 'arm' ? 'arm' : k === 'water' ? 'water' : k === 'wall' ? 'wall' : k === 'ends' ? 'ends' : 'open';
           stack.push([st[k], child, `${p}.${k}`]);
         }
       });
@@ -3539,7 +3552,7 @@ export const HOMEBREW_RANGES = Object.freeze({
   'spells.level': [0, 9], 'spells.range': [1, 10560000],
   'area.size': FEET, 'area.range': [5, 225],        // a monster's sphere or cylinder centred up to so far away (90 feet is the SRD's largest, the Adult Green Dragon's Noxious Miasma)
   'area.height': [5, 100], 'area.width': [5, 100], 'area.choose': [2, 20], 'area.count': [2, 20],
-  'terrain.light': [5, 120], 'terrain.size': [5, 30], 'creature.count': [1, 20], 'creature.range': [5, 1200], 'arm.range': [5, 120], 'water.by': [5, 20], 'water.size': [5, 200], 'creature.reach': [0, 120], 'creature.within': [5, 100], 'target.near': [5, 60],
+  'terrain.light': [5, 120], 'terrain.size': [5, 30], 'creature.count': [1, 20], 'creature.range': [5, 1200], 'arm.range': [5, 120], 'water.by': [5, 20], 'wall.panels': [1, 10], 'water.size': [5, 200], 'creature.reach': [0, 120], 'creature.within': [5, 100], 'target.near': [5, 60],
   'targets.#': [1, 20], 'range.#': [5, 240], 'slot.targets': [1, 20], 'slot.times': [1, 10], 'slot.value': [1, 40],
   'count.slot': [1, 9], 'count.base': [0, 30], 'count.above': [0, 30], 'reassert.slot': [1, 9], 'reassert.base': [0, 30], 'reassert.above': [0, 30],
   'bond.range': [5, 1000], 'bond.leash': [5, 150], 'freeCast.maxLevel': [1, 9],
@@ -3915,9 +3928,10 @@ export const HOMEBREW_TYPES = Object.freeze({
   'step.move': { move: 'i', dir: 's', largest: 's' }, 'step.fall': { fall: 'i|s' }, 'step.set': { set: 's', of: 's', from: 's' }, 'step.reveal': { reveal: 's' }, 'step.resource': { resource: 's' },
   'step.counter': { counter: 's' }, 'step.teleport': { teleport: 'i', see: 'b', blocked: 'a', familiarity: 's' }, 'step.cure': { cure: 's[]' }, 'step.kill': { kill: 'b' }, 'step.remains': { remains: 's' },
   'step[]': { '*': 'o' },
-  'step.endConcentration': { endConcentration: 'b' }, 'step.imbue': { imbue: 'o' }, 'step.grant': { grant: 'o' }, 'step.stabilize': { stabilize: 'b' }, 'step.resize': { resize: 's' }, 'step.polymorph': { polymorph: 's', cr: 'n', types: 's[]', not: 's[]', size: 's', keep: 's[]', early: 'b' }, 'step.light': { light: 'o', replaces: 'b' }, 'step.dispel': { dispel: 'i', dc: 'i' }, 'step.revive': { revive: 'i|s', within: 'i', unit: 's' }, 'step.eachTurn': { eachTurn: 'a' }, 'step.endSpell': { endSpell: 'b' }, 'step.release': { release: 'b' }, 'step.arm': { arm: 'o' }, 'step.command': { command: 's' }, 'step.ward': { ward: 's' }, 'step.sense': { sense: 's', feet: 'i' }, 'step.cut': { cut: 'i' }, 'step.meld': { meld: 'b' }, 'step.water': { water: 'o' }, 'step.overgrow': { overgrow: 'b' }, 'step.confuse': { confuse: 'b', ends: 'o' }, 'step.manual': { manual: 's' },
+  'step.endConcentration': { endConcentration: 'b' }, 'step.imbue': { imbue: 'o' }, 'step.grant': { grant: 'o' }, 'step.stabilize': { stabilize: 'b' }, 'step.resize': { resize: 's' }, 'step.polymorph': { polymorph: 's', cr: 'n', types: 's[]', not: 's[]', size: 's', keep: 's[]', early: 'b' }, 'step.light': { light: 'o', replaces: 'b' }, 'step.dispel': { dispel: 'i', dc: 'i' }, 'step.revive': { revive: 'i|s', within: 'i', unit: 's' }, 'step.eachTurn': { eachTurn: 'a' }, 'step.endSpell': { endSpell: 'b' }, 'step.release': { release: 'b' }, 'step.arm': { arm: 'o' }, 'step.command': { command: 's' }, 'step.ward': { ward: 's' }, 'step.sense': { sense: 's', feet: 'i' }, 'step.cut': { cut: 'i' }, 'step.meld': { meld: 'b' }, 'step.water': { water: 'o' }, 'step.overgrow': { overgrow: 'b' }, 'step.wall': { wall: 'o' }, 'step.confuse': { confuse: 'b', ends: 'o' }, 'step.manual': { manual: 's' },
   arm: { damage: 's', type: 's', addMod: 'b', time: 's', range: 'i' },
   water: { mode: 's', by: 'i', size: 'i' },
+  wall: { panels: 'i' },
   grant: { item: 'id', count: 'i' },
   imbue: { weapons: 'id[]', melee: 'b', nonmagical: 'b', abil: 's', die: 's|o', plus: 'i|o', attackAdd: 'i|o', types: 's[]' },
   'step.summon': { summon: 's', forms: 'o|s[]', types: 's[]', variants: 's[]', count: 'i|o', reassert: 'o', on: 's', over: 'o', one: 's', bond: 'o' },

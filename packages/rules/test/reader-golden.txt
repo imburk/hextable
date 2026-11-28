@@ -1265,6 +1265,25 @@ DM: Step effects.0: a plant that is not a grass or forest tile (a crop, a hedge,
 DM: "A plant the map holds no tile for is the DM's."
 DM: Whatever the description says beyond the steps above.
 
+== hb-test-stone-screen
+"Stone Screen" (level 5 evocation, 120 feet, action, 10 minutes, concentration).
+Components: Verbal and Somatic (speaking it gives away a hidden caster).
+On the spell lists of: wizard.
+Sorted under: control.
+Its roll: the entry does not say, and the steps cannot tell, so the list shows no roll for it.
+Once for the cast, up to 10 straight, upright panels the caster names (or a straight run of them, as long as the area says: 100 feet for the thick panels, laid end to end through a space toward another) are put on the map as walls that block movement and sight: 10 feet long and 6 inches thick (180 Hit Points, AC 15), or 20 feet long and 3 inches thick (90 Hit Points, AC 15). A panel must lie within the spell's range, touch an earlier one, and stand on the ground of one level; a cast whose panel crosses a door or lies in a solid object is refused and changes nothing. A creature a panel cuts through is pushed to the side the caster chooses, with no damage and no save. The panels are sent to players as ordinary walls.
+When the spell ends (Concentration broken, ended by the DM or dispelled) every panel still standing is taken off the map. If the caster holds Concentration for the whole time they stay as ordinary walls, which the DM breaks down (a panel the DM removed is not put back).
+The engine does not do this; the DM does this: "A bridge or a ramp is the DM's."
+The line is put down within 120 feet; it is a wall centred on the space the caster picks, running toward a second space the caster may name (otherwise across the line from the caster to the first), 5 feet thick and 10 feet high; it catches every creature in it, the caster too if the caster is in it; a wall between the area's origin and a creature keeps that creature out.
+It lasts up to 10 minutes. The engine times it, and when it ends, so does everything it put on creatures.
+It needs Concentration: it also ends if the caster loses Concentration or begins concentrating on another spell.
+Tier: assist. The engine applies the steps above; the DM applies the rest of the description.
+When it is cast, the DM is shown the author's description (unless a step has already handed something to the DM) to apply what the steps do not.
+Not checked against any rulebook.
+DM: Step effects.0: a panel that is not upright, a wall that must merge with existing stone (bridges and ramps), a creature the wall would enclose (its Dexterity save and Reaction to move out), a creature with no free space on either side, damage to a panel and the panels that fall when one is destroyed.
+DM: "A bridge or a ramp is the DM's."
+DM: Whatever the description says beyond the steps above.
+
 == hb-test-howling-pack
 "Howling Pack" (level 3 conjuration, 60 feet, action, 10 minutes, concentration).
 Components: Verbal and Somatic (speaking it gives away a hidden caster).
