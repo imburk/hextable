@@ -200,7 +200,7 @@ export const spells7 = [
     kinds: ["damage", "control"],
     roll: "save:dex",
     tier: "assist", checked: true,
-    text: "Gravity reverses in a 50-foot-radius, 100-foot-high cylinder, sending loose creatures and objects upward for up to a minute. A creature can make a Dexterity save (the roll shown) to grab a fixed object and avoid the fall upward.",
+    text: "Gravity reverses in a 50-foot-radius, 100-foot-high cylinder, sending loose creatures and objects upward for up to a minute. A creature can make a Dexterity save (the roll shown) to grab a fixed object and avoid the fall upward. The DM handles loose objects, fixed things the map does not show, and flyers or riders.",
   },
   {
     id: "sequester", name: "Sequester", source: "SRD 5.2.1",
