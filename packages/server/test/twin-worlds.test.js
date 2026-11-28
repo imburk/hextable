@@ -2708,8 +2708,11 @@ test("reverse gravity: a hidden creature that walks into the cylinder, is lifted
   });
 });
 
-test("reverse gravity: a hidden pressure plate beside a creature the cast lifts gives it no save to grab, so the players are sent the same as with none", () => {
-  twin({
+test("reverse gravity: a hidden secret door (its state blocks movement) beside a creature the cast lifts gives it no save to grab, so the players are sent the same as with none", () => {
+  // The sample objects that block are not hidden (a secret door is drawn to players as the wall it passes for), so a hidden plate is made to block here: only the hidden rule stands between it and a grab.
+  const was = CONTENT.objects["pressure-plate"].states.hidden.blocks;
+  CONTENT.objects["pressure-plate"].states.hidden.blocks = ["move"];
+  try { twin({
     players: ["Pat"],
     setup(w) {
       const s = w.state;
@@ -2722,7 +2725,8 @@ test("reverse gravity: a hidden pressure plate beside a creature the cast lifts 
     },
     steps: [
       { by: "Pat", act: { type: "cast", actor: "wizard", spell: "reverse-gravity", slot: 7, hex: { q: 0, r: 0 } } },
-      (w) => assert.equal(byName(w, "Seen").pos.z, 100, "the goblin rose whether or not the plate was there"),
+      (w) => assert.equal(byName(w, "Seen").pos.z, 100, "the goblin rose whether or not the object was there"),
     ],
   }, { hide: (w) => { w.state.map.objects.push({ id: "plateX", def: "pressure-plate", level: w.state.map.levels[0].id, at: { q: 3, r: 0 }, state: "hidden" }); w.must({ type: "setting", key: "engageRange", value: 30 }); }, plain: (w) => { w.must({ type: "setting", key: "engageRange", value: 30 }); } });
+ } finally { CONTENT.objects["pressure-plate"].states.hidden.blocks = was; }
 });

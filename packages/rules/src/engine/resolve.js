@@ -302,6 +302,8 @@ function upfall(s, t, f, ev) {
   const fx = f.src.fx ? effectsOf(s).find((x) => x.id === f.src.fx) : null, z = fx?.zone;
   const note = (text) => ev.push({ type: 'manual', actor: f.actor, name: f.src.name, partial: true, text });
   if (!fx || !z?.origin || !s.map) return note(`${f.src.name} turns gravity upside down, which the engine cannot place on this map. The DM lifts the creatures and works out the falls.`);
+  // A part left from a hold the creature has since lost (it was moved out of where the spell put it) ends now, so that it can be lifted again.
+  for (const q of fx.parts) if (q.held && q.target === t.id && !q.ended && !(q.held.q === t.pos.q && q.held.r === t.pos.r && q.held.z === (t.pos.z ?? 0))) q.ended = true;
   if (t.dead || t.melded || fx.parts.some((q) => q.held && q.target === t.id && !q.ended)) return;
   if (t.riding || t.rider) return note(`${t.name} is riding or being ridden and would fall upward, and the engine would part the pair. The DM lifts ${t.name}, works out the fall if it strikes a ceiling (1d6 bludgeoning for each 10 feet, up to 20d6, and Prone if that hurt), and holds it there until ${f.src.name} ends.`);
   if (fixedNear(s, t)) {

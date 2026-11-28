@@ -3,10 +3,11 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { apply, moveOptions } from "../src/engine.js";
-import { SPELLS } from "../src/content/index.js";
+import { CONTENT, SPELLS } from "../src/content/index.js";
 import { lintEntry } from "../src/content/schema.js";
 import { readEntry } from "../src/content/reader.js";
 import { newGame } from "../src/scenario.js";
+import { KIT } from "../src/engine/resolve.js";
 import { newMap } from "../src/map.js";
 import { createHistory, describeStep, mark } from "../src/history.js";
 
@@ -22,9 +23,9 @@ function yard(objects) {
   return newMap({ id: "yard", name: "Yard", starts: [{ q: -15, r: 0 }], levels: [{ id: "g", name: "G", z: 0, tiles }, { id: "roof", name: "Roof", z: 40, tiles: roof }],
     objects: objects ?? [{ id: "crate1", def: "crate", level: "g", at: { q: -5, r: 0 }, state: "standing" }] });
 }
-function game({ dc = "high", objects } = {}) {
+function game({ dc = "high", objects, keep = [] } = {}) {
   const s = newGame(7);
-  for (const id of Object.keys(s.entities)) if (id !== "wizard") delete s.entities[id];
+  for (const id of Object.keys(s.entities)) if (id !== "wizard" && !keep.includes(id)) delete s.entities[id];
   ok(apply(s, { type: "loadMap", map: yard(objects) }, DM));
   s.settings.autoEngage = false;
   const w = s.entities.wizard;
@@ -178,7 +179,7 @@ test("only a seen, standing, solid map object can be grabbed: a hidden plate, a 
     "a loot pile": { def: "pile", state: "lying", at, contents: [{ id: "c1", name: "Rope" }] },
     "an open pit": { def: "pit-trap", state: "found", at },
     "a broken door": { def: "door-wooden", state: "broken", at, edge: 0 },
-    "a secret door": { def: "secret-door", state: "secret", at, edge: 0 },
+    "a hidden secret door (its state blocks movement and sight, but is hidden)": { def: "secret-door", state: "secret", at, edge: 0 },
   };
   for (const [name, o] of Object.entries(refused)) {
     const s = game({ dc: "low", objects: [{ id: "o1", level: "g", ...o }] });
@@ -203,4 +204,57 @@ test("a held creature that is moved by any means is no longer held and falls; it
   assert.match(r.error, /held aloft by Reverse Gravity/);
   ok(apply(s, { type: "place", actor: id, to: { q: 14, r: 0 } }, DM));
   assert.equal(s.entities[id].pos.z, 0, "placed outside the cylinder: the gravity pass brings it down");
+});
+
+test("a held creature is not moved by a push (nothing under it to push along) and, moved out by a teleport (Misty Step), loses the hold and falls; an old part does not stop it being lifted again when it re-enters", () => {
+  const s = game({ dc: "high", keep: ["rogue"] });
+  const rogue = s.entities.rogue;
+  Object.assign(rogue, { pos: { q: -9, r: 0, z: 0 }, spells: ["misty-step", "thunderwave"], slots: { 1: 2, 2: 2 }, slotsMax: { 1: 2, 2: 2 }, hp: 900, maxHp: 900, castAbil: "int" });
+  rogue.abil.int = 30;
+  const pushed = spawn(s, { q: -8, r: 0 });
+  s.entities[pushed].abil.con = 1;
+  s.entities[pushed].saveBonus = { con: -50 };
+  ok(cast(s));
+  assert.equal(s.entities.rogue.pos.z, 100);
+  assert.equal(s.entities[pushed].pos.z, 100);
+  // A push finds no step for a creature that stands on nothing (`aloft`): it stays held, where it is, and nothing is half done.
+  const ev = [], before = json(s.entities[pushed].pos);
+  assert.equal(KIT.push(s, s.entities[pushed], 10, "away", s.entities.rogue.pos, ev), "aloft");
+  assert.equal(json(s.entities[pushed].pos), before);
+  assert.ok(heldParts(s).some((p) => p.target === pushed && !p.ended));
+  // A teleport: the rogue steps out by Misty Step.
+  const m = apply(s, { type: "cast", actor: "rogue", spell: "misty-step", slot: 2, hex: { q: -14, r: 0, z: 100 } }, DM);
+  assert.ok(m.ok, m.error);
+  assert.equal(s.entities.rogue.pos.z, 0, "it is on the ground again");
+  assert.equal(heldParts(s).length > 0 && heldParts(s).some((p) => p.target === "rogue" && !p.ended && s.entities.rogue.pos.z !== 0), false);
+  // Re-entry: it walks out of the cylinder and back in and is lifted again; the stale part ended.
+  ok(apply(s, { type: "place", actor: "rogue", to: { q: -12, r: 0 } }, DM));
+  ok(apply(s, { type: "move", actor: "rogue", to: { q: -10, r: 0 } }, DM));
+  assert.equal(s.entities.rogue.pos.z, 100, "lifted again");
+  assert.equal(heldParts(s).filter((p) => p.target === "rogue" && !p.ended).length, 1);
+});
+
+test("a party march with a held follower does not abort or half-move: the follower cannot keep up and stops following", () => {
+  const s = game({ keep: ["fighter", "rogue"] });
+  Object.assign(s.entities.fighter, { pos: { q: -14, r: 0, z: 0 } });
+  Object.assign(s.entities.rogue, { pos: { q: -2, r: 0, z: 0 }, follow: "fighter", march: 1 });
+  ok(cast(s));
+  assert.equal(s.entities.rogue.pos.z, 100);
+  const before = json(s.entities.rogue.pos);
+  const r = apply(s, { type: "move", actor: "fighter", to: { q: -13, r: 0 } }, DM);
+  assert.ok(r.ok, r.error);
+  assert.equal(json(s.entities.rogue.pos), before, "the held follower stays where it is");
+  assert.equal(s.entities.rogue.follow, undefined, "it could not keep up");
+});
+
+test("a hidden object whose state would block movement still offers no grab (the hidden rule, apart from the state's blocking)", () => {
+  const was = CONTENT.objects["pressure-plate"].states.hidden.blocks;
+  CONTENT.objects["pressure-plate"].states.hidden.blocks = ["move"];
+  try {
+    const s = game({ dc: "low", objects: [{ id: "o1", level: "g", def: "pressure-plate", state: "hidden", at: { q: -5, r: 0 } }] });
+    const id = spawn(s, { q: -6, r: 0 }, { dex: 30 });
+    const r = ok(cast(s));
+    assert.ok(!r.events.some((e) => e.type === "save" && e.id === id));
+    assert.equal(s.entities[id].pos.z, 100);
+  } finally { CONTENT.objects["pressure-plate"].states.hidden.blocks = was; }
 });
