@@ -129,7 +129,7 @@ test("the pack lints clean with its summon blocks; the linter catches summon amo
   assert.equal(withStep((sp, st) => { st.one = "replace"; }), "");
   assert.match(withStep((sp, st) => { st.one = "reform"; }), /`one: "reform"` gives the creature a new form: the step lists `forms`/);
   assert.match(withStep((sp, st) => { st.one = "twice"; }), /`one` is reform or replace/);
-  assert.match(withStep((sp, st) => { st.bond.turn = "none"; }), /stages C5 and C6/);
+  assert.match(withStep((sp, st) => { st.bond.turn = "none"; }), /moves only by its master.s command/);
   // Since C5b (#340) commands and corpses run: a command needs its range, and a step on corpses names corpses only
   // (companions-corpses.test.js has the rest).
   assert.match(withStep((sp, st) => { st.bond.orders = "command"; }), /how far they reach/);

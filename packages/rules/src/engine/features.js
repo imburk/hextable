@@ -477,6 +477,13 @@ export const handlers = {
       hasKey(e, o.key) || fail(`${e.name} doesn't have the key.`);
     }
     if (u.check?.tool) hasTool(e, u.check.tool) || fail(`${e.name} needs ${toolName(u.check.tool)} for that.`);
+    // A creature with no turn of its own (the Unseen Servant, the Mage Hand: C10) handles one object for each command, and nothing else costs it anything.
+    if (e.bond?.turn === 'none') {
+      const c = e.bond.commanded;
+      (c && typeof c === 'object' && (s.encounter ? c.at === turnKey(s) : c.at === null)) || fail(`${e.name} has no command to follow: ${s.entities[e.bond.to]?.name ?? 'its master'} commands it first.`);
+      !c.used || fail(`${e.name} has handled an object for this command already.`);
+      c.used = true;
+    }
     // In a fight the first thing handled on a turn is free; anything more, or anything slow, takes the action.
     if (s.encounter && inFight(s, e.id)) {
       current(s) === e.id || fail(`It isn't ${e.name}'s turn.`);
