@@ -15,7 +15,7 @@
 //          { target, turn: { steps, src } } (an `eachTurn` step: what the effect runs on the creature at the start of each of its turns, effects.js `turnSteps`;
 //          never sent to players), { target, meld: true } (a `meld` step: Meld into Stone; the creature's `melded` mark names this effect, and ending the effect
 //          brings it out of the stone: see `ON.meldEnd`), { target, light: true } (a light it gave to carry), { target, size: { was, now } } (a size it gave: Enlarge/Reduce), { target, water: { mode, map, level, cells: { key: { was, now } } } } (water a `water` step changed: Control Water; `target` is the caster, and
-//          ending the effect puts the water back, tides.js `endWater`), or { target, temp: true }, or { target, summon: true }, or { target, bond: true } (stage C5b: what keeps a
+//          ending the effect puts the water back, tides.js `endWater`), { target, held: { z } } (an `upfall` step: Reverse Gravity; the creature hovers at height `z` while the part stands, `held` in engine/world.js, and falls when the effect ends: nothing is undone here, the gravity pass drops it), or { target, temp: true }, or { target, summon: true }, or { target, bond: true } (stage C5b: what keeps a
 //          raised creature under control). `born` names the turn it was made in (turnKey).
 // A `summon` part is the creature a spell made (docs/specs/companions.md, Decision 4): its bond names the
 // effect (`bond.fx`), and once the part has ended, or the effect has, the creature vanishes ('ended'). Ending

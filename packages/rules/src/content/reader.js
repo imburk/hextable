@@ -280,7 +280,7 @@ const SPELL_KEYS = ['id', 'name', 'source', 'level', 'school', 'classes', 'time'
 const STEP_KEYS = {
   attack: ['kind', 'bonus', 'advantageIf'], save: ['half', 'dc', 'advantageIf'], damage: ['type', 'times', 'withHit'], heal: ['addMod', 'atLeast'], tempHp: ['addMod', 'atLeast'], condition: ['ends', 'escape', 'largest', 'holds', 'escapeDis', 'whileHeld'],
   modifier: ['ends', 'to'], confuse: ['ends'], move: ['dir', 'largest'], fall: [], set: ['of', 'from'], reveal: [], resource: [], counter: [], teleport: ['see', 'familiarity'], cure: [], kill: [], remains: [],
-  endConcentration: [], imbue: [], grant: [], stabilize: [], resize: [], polymorph: ['cr', 'types', 'not', 'size', 'keep', 'early'], meld: [], light: ['replaces'], dispel: ['dc'], revive: ['within', 'unit'], eachTurn: [], endSpell: [], release: [], arm: [], command: [], ward: [], sense: ['feet'], cut: [], water: [], overgrow: [], manual: [], summon: ['forms', 'types', 'variants', 'count', 'reassert', 'on', 'over', 'one', 'bond'],
+  endConcentration: [], imbue: [], grant: [], stabilize: [], resize: [], polymorph: ['cr', 'types', 'not', 'size', 'keep', 'early'], meld: [], light: ['replaces'], dispel: ['dc'], revive: ['within', 'unit'], eachTurn: [], endSpell: [], release: [], arm: [], command: [], ward: [], sense: ['feet'], cut: [], water: [], overgrow: [], upfall: [], manual: [], summon: ['forms', 'types', 'variants', 'count', 'reassert', 'on', 'over', 'one', 'bond'],
 };
 const MOD_KEYS = ['on', 'op', 'value', 'types', 'scope', 'against', 'uses', 'once', 'onFail', 'cost', 'except', 'stack', 'spell', 'from', 'magic', 'when', 'atLeast', 'fades'];
 
@@ -1336,6 +1336,12 @@ export const STEP_SENTENCES = {
     if (st.overgrow !== true) this.bad(`Step ${at}: the overgrow step is not true.`);
     say('Once for the cast, every grass and forest tile of the area (the sphere, on any level whose ground lies within 100 feet above or below the point aimed at) becomes overgrown, but for the cells the caster names as left out when casting; players are told only that the plants become thick and overgrown, the DM how many tiles changed. A creature on foot (walking or climbing) then spends 4 feet of movement for every 1 foot in an overgrown tile; this does not add to Difficult Terrain (the dearer of the two holds), a flying or swimming creature is not slowed, and Freedom of Movement does not remove it. The change is of the map, not a lasting effect: nothing ends it but the DM\'s map edit.');
     return this.dm(`Step ${at}: a plant that is not a grass or forest tile (a crop, a hedge, a tree held as an object), the caster\'s exclusions when the cast named no cells, and putting the ground back.`);
+  },
+  // resolve.js `upfall`: each creature of the area, and each that comes in, is carried up; the lasting effect holds it there (a `held` part).
+  upfall({ st, at, say }) {
+    if (st.upfall !== true) this.bad(`Step ${at}: the upfall step is not true.`);
+    say('Each creature in the area when the spell is cast, and each that enters it later, that is not anchored falls upward: a wall or a map object within reach lets it make the caster\'s Dexterity saving throw to grab it and stay where it is (with nothing in reach there is no save). One that falls rises to the top of the cylinder, or to the first ceiling above it, and takes falling damage if it strikes a ceiling; it then hovers there, held by the spell, and cannot move by its own power. A creature that is flying is carried too. When the spell ends every held creature falls down as in any fall; one that can fly does not.');
+    return this.dm(`Step ${at}: loose objects and items, a fixed thing the map does not show (a tree, a ledge) that a creature might grab, an anchored object met on the way up, a creature that rides or is ridden, and a flyer that should hold its place.`);
   },
   // engine/world.js `sense`: the DM alone is told.
   sense({ st, at, say }) {
