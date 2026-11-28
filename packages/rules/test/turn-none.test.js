@@ -369,18 +369,28 @@ function walkInto(kind) {
   return { s, id, w, trapAt };
 }
 
-test("a thing provokes no Opportunity Attack, steps on a trap without setting it off and takes nothing from Spike Growth; a servant does all three", () => {
-  for (const kind of ["hand"]) {
-    const { s, id, trapAt } = walkInto(kind);
+test("a thing provokes no Opportunity Attack and steps on a trap without setting it off; a servant is caught by both", () => {
+  // The hand: a wolf beside it, a hidden pit trap two hexes off.
+  {
+    const { s, id, trapAt } = walkInto("hand");
     ok(command(s, [id]));
     const r = ok(apply(s, { type: "move", actor: id, to: { q: trapAt.q, r: trapAt.r } }, PAT));
     const types = r.events.map((e) => e.type);
-    if (kind === "hand") {
-      assert.ok(s.entities[id], "the hand is still there");
-      assert.ok(!types.includes("reaction") && !types.includes("attack"), "no Opportunity Attack");
-      assert.ok(!types.includes("triggered"), "the trap is not set off");
-      assert.equal(s.map.objects.find((o) => o.id === "pit1").state, "hidden");
-    } else assert.ok(types.includes("triggered") || types.includes("reaction") || !s.entities[id], "a servant is a creature to the world");
+    assert.ok(s.entities[id], "the hand is still there");
+    assert.ok(!types.includes("reaction") && !types.includes("attack"), "no Opportunity Attack");
+    assert.ok(!types.includes("triggered"), "the trap is not set off");
+    assert.equal(s.map.objects.find((o) => o.id === "pit1").state, "hidden");
+  }
+  // The servant, with the wolf far off: the trap goes off (a hidden pit, found by stepping in).
+  {
+    const { s, id, w } = walkInto("servant");
+    s.entities[w].pos = { ...free(s, s.entities[id].pos, 8, 20), z: 0 };
+    s.map.objects.pop();
+    ok(command(s, [id]));
+    const G = gridOf(s.map), to = [...G.range(s.entities[id].pos, 3)].find((h) => G.dist(h, s.entities[id].pos) >= 1 && left(s, id, h) !== null);
+    s.map.objects.push({ id: "pit1", def: "pit-trap", level: "ground", at: { q: to.q, r: to.r }, state: "hidden" });
+    const r = ok(apply(s, { type: "move", actor: id, to: { q: to.q, r: to.r } }, PAT));
+    assert.ok(r.events.some((e) => e.type === "triggered" && e.id === id), "the trap went off on the servant");
   }
 });
 
@@ -401,7 +411,7 @@ test("Spike Growth does not go off on the hand that is moved into it, and does o
     assert.ok(inside.length, "a place in the zone that it can reach");
     const r = ok(apply(s, { type: "move", actor: id, to: inside[0] }, PAT));
     const hit = r.events.some((e) => (e.type === "zone" || e.type === "damage") && (e.id === id || e.target === id));
-    if (kind === "hand") { assert.ok(s.entities[id]); assert.ok(!hit, "nothing hits the hand"); } else assert.ok(hit || !s.entities[id], "the zone goes off on a servant");
+    if (kind === "hand") { assert.ok(s.entities[id]); assert.ok(!hit, "nothing hits the hand"); } else assert.ok(hit, "the zone goes off on the servant (its event names it)");
   }
 });
 
@@ -411,16 +421,26 @@ test("the hand makes no checks, searches or hides, and handles an object only wh
   for (const type of ["search", "check", "hide", "dodge", "endTurn"]) refused(s, { type, actor: id, ...(type === "check" ? { skill: "perception" } : {}) }, PAT, /not a creature/);
 });
 
-test("a foe's AI picks the servant as a target (and never the hand)", () => {
-  for (const kind of ["servant", "hand"]) {
-    const { s, id } = kind === "hand" ? withHand() : withServant();
+test("a foe's AI picks the servant as a target, and never the hand even when it is the weakest thing beside it", () => {
+  {
+    const { s, id } = withServant();
     const w = fight(s);
-    // Everyone else of the party is far away: the one hostile creature in reach is the thing.
     for (const e of Object.values(s.entities)) if (e.side === "party" && e.id !== id) e.hp = 0;
     s.entities[w].pos = { ...free(s, s.entities[id].pos, 1), z: 0 };
-    while (s.encounter.order[s.encounter.turn].id !== w) { s.encounter.turn = (s.encounter.turn + 1) % s.encounter.order.length; }
+    while (s.encounter.order[s.encounter.turn].id !== w) s.encounter.turn = (s.encounter.turn + 1) % s.encounter.order.length;
+    assert.equal(aiStep(s, w).target, id, "it bites the servant");
+  }
+  {
+    // The wolf stands beside both Ven and the hand (1 Hit Point, the weakest): it bites Ven.
+    const { s, id } = withHand();
+    const w = fight(s);
+    for (const e of Object.values(s.entities)) if (e.side === "party" && e.id !== id && e.id !== "ven") e.hp = 0;
+    const G = gridOf(s.map), at = [...G.range(s.entities.ven.pos, 1)].find((h) => G.dist(h, s.entities.ven.pos) === 1 && apply(structuredClone(s), { type: "spawn", monster: "wolf", at: h }, DM).ok);
+    s.entities[w].pos = { ...at, z: 0 };
+    const near = [...G.range(at, 1)].find((h) => G.dist(h, at) === 1 && G.dist(h, s.entities.ven.pos) >= 1 && apply(structuredClone(s), { type: "spawn", monster: "wolf", at: h }, DM).ok);
+    s.entities[id].pos = { ...near, z: 0 };
+    while (s.encounter.order[s.encounter.turn].id !== w) s.encounter.turn = (s.encounter.turn + 1) % s.encounter.order.length;
     const a = aiStep(s, w);
-    if (kind === "servant") assert.equal(a.target, id, "it bites the servant");
-    else assert.ok(a.target !== id, "never the hand");
+    assert.equal(a.type, "act"); assert.equal(a.target, "ven", "it goes for Ven, not the hand");
   }
 });
