@@ -178,6 +178,10 @@ export function lintMap(doc, extra = []) {
     if (!ids.has(w.level)) bad.push(`Wall "${w.id}" is on a level that does not exist.`);
     if (!point(w.a) || !point(w.b)) bad.push(`Wall "${w.id}" needs two points.`);
     if (!Object.hasOwn(WALL_KINDS, w.kind)) bad.push(`Wall "${w.id}" has unknown kind "${w.kind}".`);
+    // A wall a spell made (Wall of Stone) may carry the effect it belongs to and its Hit Points and AC.
+    if (w.from !== undefined && !text(w.from)) bad.push(`Wall "${w.id}" has a "from" that is not a name.`);
+    for (const f of ['hp', 'maxHp', 'ac']) if (w[f] !== undefined && !(Number.isInteger(w[f]) && w[f] >= 1)) bad.push(`Wall "${w.id}" has a ${f} that is not a whole number of 1 or more.`);
+    if (Number.isInteger(w.hp) && Number.isInteger(w.maxHp) && w.hp > w.maxHp) bad.push(`Wall "${w.id}" has more Hit Points than its maximum.`);
   }
   for (const o of doc.objects) {
     if (!o || typeof o !== 'object') { bad.push('An object is not a record.'); continue; }
@@ -336,7 +340,9 @@ export const EDITS = {
   },
   wall(map, { wall }) {
     if (!wall || typeof wall !== 'object') return 'A wall needs a record.';
-    put(map.walls, { kind: 'wall', ...structuredClone(wall), id: wall.id ?? nextId(map.walls, 'w') });
+    const rec = { kind: 'wall', ...structuredClone(wall), id: wall.id ?? nextId(map.walls, 'w') };
+    delete rec.from;                         // a DM-drawn wall never claims a lasting effect
+    put(map.walls, rec);
   },
   unwall: (map, { id }) => drop(map.walls, id, 'wall'),
   object(map, { object }) {

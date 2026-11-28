@@ -140,3 +140,16 @@ test("a player is sent no entries and no start's entry (canary)", () => {
   assert.ok(!sent.includes("CANARY"), "no entry name");
   assert.ok(!/"entr(y|ies)"/.test(sent), "no entry field anywhere");
 });
+
+// ---------- a wall a spell made (#943, Wall of Stone; docs/specs/maps-and-objects.md, "Amendment: a wall a spell made") ----------
+test("a wall may carry from, hp, maxHp and ac; lintMap checks them, and the DM's wall edit drops `from`", () => {
+  const w = { id: "w1", level: "ground", kind: "wall", a: [0, 0], b: [10, 0] };
+  const map = (extra) => field({ walls: [{ ...w, ...extra }] });
+  assert.deepEqual(lintMap(map({})), [], "a map without them reads as before");
+  assert.deepEqual(lintMap(map({ from: "fx3", hp: 180, maxHp: 180, ac: 15 })), []);
+  for (const bad of [{ from: "" }, { from: 4 }, { hp: 0 }, { hp: 1.5 }, { maxHp: -1 }, { ac: "15" }, { hp: 200, maxHp: 180 }]) assert.ok(lintMap(map(bad)).length > 0, JSON.stringify(bad));
+  const m = field();
+  assert.equal(EDITS.wall(m, { wall: { ...w, from: "fx3", hp: 90, maxHp: 90, ac: 15 } }), undefined);
+  assert.ok(!("from" in m.walls[0]), "a wall the DM draws never claims an effect");
+  assert.deepEqual([m.walls[0].hp, m.walls[0].maxHp, m.walls[0].ac], [90, 90, 15], "its Hit Points stay");
+});
