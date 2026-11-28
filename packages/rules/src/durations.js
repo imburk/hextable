@@ -14,7 +14,7 @@
 //          { target, confuse: { had } } (a `confuse` step: Confusion; `had` is what its Reaction was before),
 //          { target, turn: { steps, src } } (an `eachTurn` step: what the effect runs on the creature at the start of each of its turns, effects.js `turnSteps`;
 //          never sent to players), { target, meld: true } (a `meld` step: Meld into Stone; the creature's `melded` mark names this effect, and ending the effect
-//          brings it out of the stone: see `ON.meldEnd`), { target, light: true } (a light it gave to carry), { target, size: { was, now } } (a size it gave: Enlarge/Reduce), { target, water: { mode, map, level, cells: { key: { was, now } } } } (water a `water` step changed: Control Water; `target` is the caster, and
+//          brings it out of the stone: see `ON.meldEnd`), { target, light: true } (a light it gave to carry), { target, size: { was, now } } (a size it gave: Enlarge/Reduce), { target, wall: { map, ids, kept } } (walls a `wall` step raised: Wall of Stone; ending the effect takes the ones still standing off the map, `endWall`, and a spell held to its full time keeps them, `expire`), { target, water: { mode, map, level, cells: { key: { was, now } } } } (water a `water` step changed: Control Water; `target` is the caster, and
 //          ending the effect puts the water back, tides.js `endWater`), or { target, temp: true }, or { target, summon: true }, or { target, bond: true } (stage C5b: what keeps a
 //          raised creature under control). `born` names the turn it was made in (turnKey).
 // A `summon` part is the creature a spell made (docs/specs/companions.md, Decision 4): its bond names the
@@ -95,6 +95,8 @@ function endPart(s, ev, fx, p) {
   if (p.size && t) ON.sizeEnd?.(s, ev, t, p.size.was, p.size.now, fx.name);
   // Water it changed goes back (a `water` step: Control Water): a flood comes down, a trench fills in (tides.js).
   if (p.water) endWater(s, ev, fx, p.water);
+  // The panels of a wall it raised come down (a `wall` step: Wall of Stone), or stay as ordinary walls if it ran its whole time.
+  if (p.wall) endWall(s, ev, fx, p.wall);
   // A light it gave goes out (a `light` step: Light).
   if (p.light && t?.light?.fx === fx.id) { delete t.light; ev.push({ type: 'light', id: t.id, bright: 0, dim: 0 }); }
   // An action a spell gave it goes (an `arm` step: Flame Blade).
@@ -103,6 +105,18 @@ function endPart(s, ev, fx, p) {
   if (p.items) vanishItems(s, ev, fx);
   // Temporary Hit Points that came from this effect vanish with it (those from elsewhere since stay).
   if (p.temp && t?.tempFx === fx.id) { const lost = t.tempHp ?? 0; t.tempHp = 0; delete t.tempFx; if (lost) ev.push({ type: 'tempHp', id: t.id, amount: -lost, tempHp: 0 }); }
+}
+// The walls a `wall` part made (Wall of Stone) are taken off the map: those still standing, by id and by the effect they name (one the DM took away is skipped, and a wall the DM drew over
+// one's id is not touched, for it names no effect). `kept` (set by `expire`: the spell ran its whole time, held) leaves them, with no `from`: ordinary walls that still have their Hit Points.
+function endWall(s, ev, fx, rec) {
+  if (s.map?.id !== rec.map || !Array.isArray(s.map.walls)) {
+    if (rec.ids.length) ev?.push({ type: 'manual', actor: fx.source, name: fx.name, text: `${fx.name} ended, but the map it raised walls on is not the one in play, so the engine left them. The DM takes them down.`, partial: true });
+    return;
+  }
+  const mine = new Set(rec.ids), left = s.map.walls.filter((w) => mine.has(w.id) && w.from === fx.id);
+  if (rec.kept) { for (const w of left) delete w.from; return; }
+  if (!left.length) return;
+  s.map.walls = s.map.walls.filter((w) => !left.includes(w));
 }
 // What a `grant` step put in hands (Goodberry) vanishes with its effect, wherever it has gone: every item marked `from` this effect's id, on a character's sheet
 // (a creature's `gear` holds names only, so it cannot be marked: the DM was told at the grant), or lying in a pile, in the place in play or a parked one.
@@ -206,6 +220,8 @@ const ownTiming = (p) => !p.ended && (p.ends?.on === 'turnStart' || p.ends?.on =
 
 // An effect's time ran out: it ends, except parts that keep their own turn boundary.
 function expire(s, ev, fx) {
+  // A wall that was held to the end of its time stays for good (Wall of Stone: "If you maintain your Concentration on this spell for its full duration, the wall becomes permanent").
+  if (fx.conc) for (const p of fx.parts) if (p.wall && !p.ended) p.wall.kept = true;
   if (!fx.parts.some(ownTiming)) return endEffect(s, ev, fx, 'its time ran out');
   for (const p of fx.parts) if (!ownTiming(p)) endPart(s, ev, fx, p);
   fx.until = null; fx.bound = true;

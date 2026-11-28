@@ -1050,6 +1050,31 @@ export function editMap(s, ops, ev, { footing = true } = {}) {
   lookAround(s, ev);
 }
 
+// ---------- a wall of panels (Wall of Stone; docs/specs/rules-expansion.md, "Build notes: manual spells C2, Wall of Stone") ----------
+// A panel is a segment `{ a, b }` in map feet on one level, 10 feet high. It cuts a cell when the segment passes through it: the cell's centre lies
+// within the cell's apothem (half the 5 feet between centres) of the segment. A panel along a cell's edge cuts neither cell, and still stops a step between them.
+export const PANEL_REACH = FT / 2 - 1e-6, PANEL_HIGH = 10;
+export function panelCells(map, levelId, panels) {
+  const level = map.levels.find((l) => l.id === levelId), G = gridOf(map), seen = new Set(), out = [];
+  if (!level) return out;
+  for (const p of panels) {
+    const mid = G.cell((p.a[0] + p.b[0]) / 2, (p.a[1] + p.b[1]) / 2), reach = Math.ceil(Math.hypot(p.b[0] - p.a[0], p.b[1] - p.a[1]) / FT / 2) + 2;
+    for (const h of G.range(mid, reach)) {
+      const k = col(h);
+      if (!level.tiles[k] || seen.has(k) || distToSegment(G.center(h), [p.a, p.b]) >= PANEL_REACH) continue;
+      seen.add(k); out.push({ q: h.q, r: h.r });
+    }
+  }
+  return out;
+}
+// Does a panel run through a creature's space (any cell of it), on the level the panel stands on and within its height?
+export function panelCuts(s, levelId, panel, t) {
+  const sf = t.pos && under(s.map, t.pos);
+  if (!sf || sf.level.id !== levelId || (t.pos.z ?? 0) - sf.z >= PANEL_HIGH) return false;
+  const G = gridOf(s.map);
+  return footprint(t, t.pos, G).some((f) => distToSegment(G.center(f), [panel.a, panel.b]) < PANEL_REACH);
+}
+
 // A spell aimed at a wall (`target.wall`, Stone Shape; docs/specs/rules-expansion.md, "Build notes: wave 4 part 9"): the cast names a point in map feet,
 // `wall: { level, x, y }`, on a wall of the map (a point rather than a hex edge: a wall is a line segment of any length and place, walls.js).
 // Checked before anything is spent, in this order, and the first gives one answer: a point on no wall and a point on a wall the party does not know
