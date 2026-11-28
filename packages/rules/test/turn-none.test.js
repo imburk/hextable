@@ -11,6 +11,9 @@ import { CONTENT } from "../src/content/index.js";
 import { lintBaked } from "../src/content/schema.js";
 import { bake } from "../src/summons.js";
 import { apart, FT } from "../src/space.js";
+import { view } from "../src/view.js";
+import { partyView } from "../src/vision.js";
+import { col } from "../src/grid.js";
 
 const DM = { role: "dm", userId: "dm" };
 const PAT = { role: "player", userId: "pat" };
@@ -296,4 +299,58 @@ test("a servant that walks out of a foe's reach provokes its Opportunity Attack"
   const r = ok(apply(s, { type: "move", actor: id, to: h }, PAT));
   assert.ok(r.events.some((e) => e.type === "reaction") && r.events.some((e) => e.type === "attack"), "the wolf took its Opportunity Attack");
   assert.ok(!s.entities[id], "and a 1 Hit Point servant did not survive it (the spell ended)");
+});
+
+test("the Mage Hand is not one of the party's eyes: the party sees nothing new from where it stands (a servant's place is the control)", () => {
+  // A wall across the whole valley, with the party on one side of it.
+  const walled = () => { const s = table(); s.settings.sight = "los"; s.map.walls.push({ id: "w1", level: "ground", a: [-3, -200], b: [-3, 200], kind: "wall" }); return s; };
+  const base = walled();
+  const baseline = partyView(base).seen, G = gridOf(base.map);
+  // A place the party's own eyes do not see, that something can stand on.
+  const spot = [...G.range({ q: 0, r: 0 }, 30)].find((h) => baseline.size && !baseline.has(`ground|${col(h)}`) && base.map.levels[0].tiles[col(h)] && apply(structuredClone(base), { type: "spawn", monster: "wolf", at: h }, DM).ok);
+  assert.ok(spot, "a place nobody in the party sees");
+  const seenBy = (kind) => {
+    const s = walled();
+    const c = kind === "hand" ? { spell: "mage-hand", slot: 0 } : { spell: "unseen-servant", slot: 1 };
+    const r = ok(apply(s, { type: "cast", actor: "ven", ...c, summon: { at: [free(s, s.entities.ven.pos, 2)] } }, PAT));
+    s.entities[r.events.find((e) => e.type === "summoned").id].pos = { q: spot.q, r: spot.r, z: 0 };
+    return [...partyView(s).seen.keys()].sort().join(";");
+  };
+  const without = [...baseline.keys()].sort().join(";");
+  assert.equal(seenBy("hand"), without, "the hand shows the party nothing");
+  assert.notEqual(seenBy("servant"), without, "a creature standing there would");
+});
+
+test("a foe's attack hits the Unseen Servant in a fight, kills it (1 Hit Point) and the spell ends", () => {
+  const { s, id } = withServant();
+  const w = fight(s);
+  s.entities[w].pos = { ...free(s, s.entities[id].pos, 1), z: 0 };
+  ok(apply(s, { type: "endTurn", actor: "ven" }, PAT));
+  for (let n = 0; n < 12 && s.encounter.order[s.encounter.turn].id !== w; n++) ok(apply(s, { type: "endTurn", actor: s.encounter.order[s.encounter.turn].id }, DM));
+  let died = false;
+  for (let n = 0; n < 12 && s.entities[id]; n++) {
+    const r = ok(apply(s, { type: "attack", actor: w, attack: "bite", target: id }, DM));
+    died = !s.entities[id];
+    if (s.encounter.budget.action < 1 || died) { if (!died) { ok(apply(s, { type: "endTurn", actor: w }, DM)); while (s.encounter.order[s.encounter.turn].id !== w) ok(apply(s, { type: "endTurn", actor: s.encounter.order[s.encounter.turn].id }, DM)); } }
+    void r;
+  }
+  assert.ok(!s.entities[id], "it is gone");
+  assert.ok(!(s.effects ?? []).some((f) => f.spell === "unseen-servant" && f.parts.some((p) => !p.ended)), "the spell ended");
+});
+
+test("the hand is in its player's view, survives a fight's end, and is gone with the spell", () => {
+  const { s, id } = withHand();
+  const inView = (st) => !!view(st, PAT).entities.find?.((e) => e.id === id) || !!view(st, PAT).entities?.[id];
+  assert.ok(inView(s), "its player sees it");
+  assert.ok(inView(s) && !!view(s, { role: "player", userId: "eve" }), "view builds");
+  fight(s);
+  assert.ok(inView(s), "and in the fight");
+  ok(apply(s, { type: "endEncounter" }, DM));
+  assert.ok(s.entities[id], "the fight's end leaves it (it lasts a minute)");
+  assert.equal(s.encounter, null);
+  assert.ok(inView(s));
+  const fx = s.effects.find((f) => f.spell === "mage-hand");
+  assert.ok(fx, "its lasting effect");
+  ok(apply(s, { type: "setHp", actor: id, hp: 0 }, DM));
+  assert.ok(!s.entities[id]);
 });

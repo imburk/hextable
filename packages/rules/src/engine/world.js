@@ -311,6 +311,8 @@ export function followingChain(s, e) {
 // docs/specs/companions.md, C10) whose master is: the arena holds it and its movement is the master's command's (`budget.servant`). `inFight` stays
 // the order's, so nothing else takes it for a creature that acts.
 export const inItsFight = (s, e) => inFight(s, e.id) || (e.bond?.turn === 'none' && !!s.encounter && inFight(s, e.bond.to));
+// Can this creature be aimed at in the fight going on? One in the order can; so can a servant whose master is in it (not a `thing`: the Mage Hand is no creature).
+export const targetable = (s, t) => inFight(s, t.id) || (t.bond?.turn === 'none' && !t.bond.thing && !!s.encounter && inFight(s, t.bond.to));
 export function moveOptions(s, e, opts = {}) {
   // A rider goes where its mount goes (stage C6a): its ways are the mount's, and `move` sent for it moves the mount.
   const steed = mountOf(s, e);
