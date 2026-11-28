@@ -590,7 +590,7 @@ test("the lifted linter rules: commands with a range, corpses with reassert; wha
   assert.match(withAD((sp, st) => { st.range = 10; st.summon = "owlbear-spirit"; }), /neither a summon block nor a pack monster/);
   // Still refused until their stages: a turn of none (C6), riding (C6); `range` on the step itself. One per master runs
   // since C5c (#342), but not on corpses: the caster names them.
-  assert.match(withAD((sp, st) => { st.bond.turn = "none"; }), /stages C5 and C6/);
+  assert.equal(withAD((sp, st) => { st.bond.turn = "none"; }), "");      // a turn of none runs since C10 (#933): it needs the commands this bond has
   assert.match(withAD((sp, st) => { st.one = "replace"; }), /a summon step on corpses has no `one`/);
   // C6b: `mount` is in the bond now; one that takes commands (Animate Dead) is still refused it.
   assert.match(withAD((sp, st) => { st.bond.mount = "controlled"; }), /takes commands is never a controlled mount/);

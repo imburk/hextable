@@ -289,6 +289,70 @@ export const summons = [
     text: "The construct that Animate Objects makes of an object, its size and numbers set by the object, the slot level and its caster.",
   },
   {
+    // Unseen Servant (SRD 5.2.1, flow lines 31898-31922): "an Invisible, mindless, shapeless, Medium force ... It has AC 10, 1 Hit Point, and a Strength of 2, and it can't attack."
+    // Those are the only numbers the SRD gives. Speed 15 is the engine's way to say "move up to 15 feet" on each command (docs/specs/companions.md, C10: turn none). The
+    // linter wants all six scores and the SRD gives one: the other five are 10, the score whose modifier is +0, so that nothing is added to a roll the SRD says nothing about.
+    // The block has no creature type in the SRD ("force"); `construct` is the engine's stand-in, as for the Animated Object. It is Invisible by the spell: a block cannot say a
+    // condition it always has, so the spell's `manual` step hands that to the DM.
+    id: "unseen-servant", name: "Unseen Servant", source: "SRD 5.2.1",
+    level: 1,
+    size: "medium",
+    type: "construct",
+    pb: { caster: "pb" },
+    ac: 10,
+    hp: 1,
+    speed: { walk: 15 },
+    abilities: { str: 2, dex: 10, con: 10, int: 10, wis: 10, cha: 10 },
+    languages: [],
+    resist: [],
+    vulnerable: [],
+    immune: [],
+    traits: [],
+    actions: [
+      {
+        id: "simple-task",
+        name: "Simple Task",
+        target: { self: true },
+        effects: [{ manual: "Unseen Servant: the servant interacts with one object, a simple task a human could do (fetching, cleaning, mending, folding clothes, lighting fires, serving food, pouring drinks). The DM runs it." }],
+        text: "With each command the servant moves and interacts with one object; the DM runs the task.",
+      },
+    ],
+    tier: "assist",
+    checked: true,
+    text: "The mindless force that Unseen Servant makes: it moves only when its caster commands it, and it cannot attack.",
+  },
+  {
+    // Mage Hand (SRD 5.2.1, flow lines 28621-28640): "A spectral, floating hand". It has no stat block: it is a thing, not a creature (`thing` in the bond keeps it out of attacks, saves,
+    // areas, targeting, Opportunity Attacks, cover and occupancy). The linter wants a size, a type, AC, Hit Points and six scores: the engine's stand-ins are tiny, construct, AC 10, 1 Hit Point and
+    // 10s, which nothing reads. "As part of that action, you can move the hand up to 30 feet": Speed 30.
+    id: "mage-hand", name: "Mage Hand", source: "SRD 5.2.1",
+    level: 0,
+    size: "tiny",
+    type: "construct",
+    pb: { caster: "pb" },
+    ac: 10,
+    hp: 1,
+    speed: { walk: 30 },
+    abilities: { str: 10, dex: 10, con: 10, int: 10, wis: 10, cha: 10 },
+    languages: [],
+    resist: [],
+    vulnerable: [],
+    immune: [],
+    traits: [],
+    actions: [
+      {
+        id: "manipulate",
+        name: "Manipulate",
+        target: { self: true },
+        effects: [{ manual: "Mage Hand: the hand manipulates an object, opens an unlocked door or container, stows or retrieves an item from an open container, or pours out a vial. It cannot activate magic items or carry more than 10 pounds. The DM runs it." }],
+        text: "With each command the hand moves up to 30 feet and handles one object; it cannot activate magic items or carry more than 10 pounds.",
+      },
+    ],
+    tier: "assist",
+    checked: true,
+    text: "The spectral hand that Mage Hand makes: it moves only when its caster commands it, and it is not a creature.",
+  },
+  {
     // Spiritual Weapon (SRD 5.2.1, flow lines 31049-31066): "a floating, spectral force that resembles a weapon of your choice". It is a force, not a
     // creature, so the block gives it nothing to be hurt by (immune to every damage type and condition, 1 Hit Point that nothing takes) and a Speed of 20
     // feet, which is its move on a turn: "As a Bonus Action on your later turns, you can move the force up to 20 feet and repeat the attack". The attack is the

@@ -109,11 +109,14 @@ export const spells0 = [
     time: "action", range: 30, components: ["v", "s"],
     duration: "1 minute", concentration: false, ritual: false,
     target: { self: true },
-    effects: [{ manual: "Mage Hand: a spectral hand appears at a point in range. When cast, and with a Magic action on later turns, the caster can have it manipulate an object, open an unlocked door or container, stow or retrieve an item, or pour out a vial, moving it up to 30 feet each time. It cannot attack, activate magic items, or carry more than 10 pounds, and it vanishes if it is more than 30 feet from the caster. The DM runs the hand." }],
+    effects: [
+      { summon: "mage-hand", one: "replace", bond: { kind: "servant", turn: "none", orders: "command", range: 30, at0: "vanish", leash: 30, noAttack: true, cost: "magic", thing: true, first: "commanded" } },
+      { manual: "Mage Hand: the engine places the hand, moves it up to 30 feet each time the caster commands it (a Magic action on later turns; the cast itself is the first command), keeps it out of attacks, saves and areas, and ends it when it is more than 30 feet from the caster or the spell is cast again. The DM judges what it handles: it cannot activate magic items or carry more than 10 pounds." },
+    ],
     kinds: ["utility"],
     roll: "none",
-    tier: "manual", checked: true,
-    text: "A floating spectral hand that can do simple fetch-and-carry tasks up to 30 feet away for a minute. It cannot attack.",
+    tier: "assist", checked: true,
+    text: "A floating spectral hand that does simple fetch-and-carry tasks up to 30 feet away for a minute. It is not a creature and cannot attack; a Magic action each turn commands it. The DM judges what it carries (10 pounds at most).",
   },
   {
     id: "mending", name: "Mending", source: "SRD 5.2.1",
