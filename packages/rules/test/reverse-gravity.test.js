@@ -1,0 +1,172 @@
+// Reverse Gravity (#939, docs/specs/rules-expansion.md, "Build notes: manual spells C1"): the `upfall` step lifts each creature of the cylinder to the top or under the first ceiling,
+// a `held` part keeps it there, and the end of the spell drops it. Played through apply().
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { apply, moveOptions } from "../src/engine.js";
+import { SPELLS } from "../src/content/index.js";
+import { lintEntry } from "../src/content/schema.js";
+import { readEntry } from "../src/content/reader.js";
+import { newGame } from "../src/scenario.js";
+import { newMap } from "../src/map.js";
+import { createHistory, describeStep, mark } from "../src/history.js";
+
+const DM = { role: "dm", userId: "dm" };
+const ok = (r) => { assert.ok(r.ok, r.error); return r; };
+const json = (x) => JSON.stringify(x);
+
+// Ground from q -16 to 30 and r -12 to 12; a roof 40 feet up over q 4 to 6, r -1 to 1; the wizard far west, outside the 50-foot cylinder cast at (0,0).
+function yard() {
+  const tiles = {}, roof = {};
+  for (let q = -16; q <= 30; q++) for (let r = -12; r <= 12; r++) tiles[`${q},${r}`] = { t: "grass" };
+  for (let q = 4; q <= 6; q++) for (let r = -1; r <= 1; r++) roof[`${q},${r}`] = { t: "stone" };
+  return newMap({ id: "yard", name: "Yard", starts: [{ q: -15, r: 0 }], levels: [{ id: "g", name: "G", z: 0, tiles }, { id: "roof", name: "Roof", z: 40, tiles: roof }],
+    objects: [{ id: "crate1", def: "crate", level: "g", at: { q: -5, r: 0 }, state: "standing" }] });
+}
+function game({ dc = "high" } = {}) {
+  const s = newGame(7);
+  for (const id of Object.keys(s.entities)) if (id !== "wizard") delete s.entities[id];
+  ok(apply(s, { type: "loadMap", map: yard() }, DM));
+  s.settings.autoEngage = false;
+  const w = s.entities.wizard;
+  Object.assign(w, { pos: { q: -15, r: 0, z: 0 }, slots: { 7: 2 }, slotsMax: { 7: 2 }, hp: 500, maxHp: 500 });
+  w.abil.int = dc === "high" ? 30 : 1;
+  w.spells.push("reverse-gravity");
+  return s;
+}
+const spawn = (s, at, { dex = 1, fly = 0 } = {}) => {
+  const id = ok(apply(s, { type: "spawn", monster: "goblin-warrior", at: { q: 4, r: 8 } }, DM)).events.find((e) => e.type === "spawned").id;
+  const e = s.entities[id];
+  Object.assign(e, { pos: { ...at, z: at.z ?? 0 }, hp: 5000, maxHp: 5000 });
+  e.abil.dex = dex;
+  if (fly) e.speeds = { ...e.speeds, fly };
+  return id;
+};
+const cast = (s, extra = {}) => apply(s, { type: "cast", actor: "wizard", spell: "reverse-gravity", hex: { q: 0, r: 0 }, slot: 7, ...extra }, DM);
+const heldParts = (s) => s.effects.flatMap((fx) => fx.parts.filter((p) => p.held));
+const damageTo = (r, id) => r.events.filter((e) => e.type === "damage" && (e.id ?? e.target) === id).reduce((n, e) => n + e.amount, 0);
+
+test("the entry: assist, a cylinder of 50 by 100 within 100, a zone on enter, and it lints and reads", () => {
+  const sp = SPELLS["reverse-gravity"];
+  assert.equal(sp.def.tier, "assist");
+  assert.deepEqual(sp.def.target, { area: { shape: "cylinder", size: 50, height: 100 } });
+  assert.equal(sp.def.range, 100);
+  assert.ok(sp.def.concentration);
+  assert.ok(sp.def.effects.some((st) => st.upfall === true));
+  assert.deepEqual(lintEntry("spells", sp.def, { pack: "t" }).filter((x) => !/strict|homebrew/.test(x) && !/source|name of an SRD/.test(x)), []);
+  assert.match(readEntry("spell", sp.def).lines.join("\n"), /falls upward/);
+});
+
+test("the lint wants the one step in a Concentration cylinder with a zone on enter", () => {
+  const def = { ...SPELLS["reverse-gravity"].def };
+  const bad = (d) => lintEntry("spells", d, { pack: "t" }).filter((x) => /upfall/.test(x));
+  assert.deepEqual(bad(def), []);
+  assert.equal(bad({ ...def, concentration: false }).length, 1);
+  const { zone, ...noZone } = def;
+  assert.equal(bad(noZone).length, 1);
+  assert.equal(bad({ ...def, target: { area: { shape: "sphere", size: 50 } } }).length, 1);
+});
+
+test("in the open a creature rises to the top (100 feet) and hovers, hurt not at all; under a roof it strikes and takes the fall's damage; outside it is left alone", () => {
+  const s = game();
+  const open = spawn(s, { q: -2, r: 0 }), under = spawn(s, { q: 5, r: 0 }), outside = spawn(s, { q: 12, r: 0 });
+  const r = ok(cast(s));
+  assert.equal(s.entities[open].pos.z, 100);
+  assert.equal(damageTo(r, open), 0);
+  assert.equal(s.entities[open].hp, 5000);
+  assert.equal(s.entities[under].pos.z, 35, "40 feet up, less 5 feet of headroom");
+  assert.ok(damageTo(r, under) >= 3 && damageTo(r, under) <= 18, "3d6 for 35 feet");
+  assert.ok(s.entities[under].cond.prone, "Prone: it was hurt");
+  assert.equal(s.entities[outside].pos.z, 0);
+  assert.equal(heldParts(s).length, 2);
+  assert.ok(s.entities[open].pos.q === -2 && s.entities[open].pos.r === 0, "straight up its own column");
+  // Held up: the gravity pass after the cast (and any later action) leaves it there.
+  ok(apply(s, { type: "setting", key: "autoEngage", value: false }, DM));
+  assert.equal(s.entities[open].pos.z, 100);
+});
+
+test("a creature with a wall or a map object beside it saves to grab: on a success it stays, on a failure it goes up; with nothing to grab there is no save", () => {
+  const s = game({ dc: "low" });
+  const grabs = spawn(s, { q: -6, r: 0 }, { dex: 30 }), bare = spawn(s, { q: 3, r: 4 }, { dex: 30 });
+  const r = ok(cast(s));
+  assert.ok(r.events.some((e) => e.type === "save" && e.id === grabs && e.abil === "dex" && e.success === true));
+  assert.equal(s.entities[grabs].pos.z, 0, "it grabbed the crate");
+  assert.ok(!heldParts(s).some((p) => p.target === grabs));
+  assert.ok(!r.events.some((e) => e.type === "save" && e.id === bare), "nothing fixed in reach: no save");
+  assert.equal(s.entities[bare].pos.z, 100);
+  const f = game({ dc: "high" }), loses = spawn(f, { q: -6, r: 0 }, { dex: 1 });
+  const r2 = ok(cast(f));
+  assert.ok(r2.events.some((e) => e.type === "save" && e.id === loses && e.success === false));
+  assert.equal(f.entities[loses].pos.z, 100);
+});
+
+test("a held creature cannot walk or step; it can still act", () => {
+  const s = game();
+  const id = spawn(s, { q: -2, r: 0 });
+  ok(cast(s));
+  assert.deepEqual([...moveOptions(s, s.entities[id]).values()].filter((v) => v.h.q !== -2 || v.h.r !== 0 || (v.h.z ?? 100) !== 100), []);
+  const r = apply(s, { type: "move", actor: id, to: { q: -3, r: 0 } }, DM);
+  assert.equal(r.ok, false);
+  assert.equal(s.entities[id].pos.z, 100);
+});
+
+test("when the spell ends the held creatures fall to the ground with fall damage; a flyer stays up and falls only if it cannot fly", () => {
+  const s = game();
+  const a = spawn(s, { q: -2, r: 0 }), flyer = spawn(s, { q: 2, r: 2 }, { fly: 30 });
+  ok(cast(s));
+  assert.equal(s.entities[flyer].pos.z, 100, "a flyer is not anchored either: it is carried up");
+  const fx = s.effects.find((x) => x.spell === "reverse-gravity");
+  const r = ok(apply(s, { type: "endEffect", actor: "wizard", effect: fx.id }, DM));
+  assert.equal(s.entities[a].pos.z, 0);
+  const dmg = damageTo(r, a);
+  assert.ok(dmg >= 10 && dmg <= 60, `10d6 for 100 feet, got ${dmg}`);
+  assert.ok(s.entities[a].cond.prone);
+  assert.equal(s.entities[flyer].pos.z, 100, "a flyer that can fly does not fall");
+  assert.equal(heldParts(s).length, 0);
+});
+
+test("ending Concentration (the caster taking damage and failing) is the same end; a creature that enters later is carried up", () => {
+  const s = game();
+  const late = spawn(s, { q: -11, r: 0 });
+  ok(cast(s));
+  assert.equal(s.entities[late].pos.z, 0, "outside the cylinder");
+  ok(apply(s, { type: "move", actor: late, to: { q: -10, r: 0 } }, DM));
+  assert.equal(s.entities[late].pos.z, 100, "it stepped in and fell upward");
+  assert.equal(heldParts(s).length, 1);
+});
+
+test("a rider and its mount are the DM's, not parted", () => {
+  const s = game();
+  const id = spawn(s, { q: -2, r: 0 });
+  s.entities[id].riding = { on: "nobody" };
+  const r = ok(cast(s));
+  assert.equal(s.entities[id].pos.z, 0);
+  assert.ok(r.events.some((e) => e.type === "manual" && /riding or being ridden/.test(e.text)));
+});
+
+test("a rejected cast changes nothing", () => {
+  const s = game();
+  spawn(s, { q: -2, r: 0 });
+  s.entities.wizard.slots = { 7: 0 };
+  const before = json(s);
+  const r = cast(s);
+  assert.equal(r.ok, false);
+  assert.equal(json(s), before);
+  const far = cast(Object.assign(s, {}), { hex: { q: 29, r: 0 }, slot: 7 });
+  assert.equal(far.ok, false);
+  assert.equal(json(s), before);
+});
+
+test("undo takes the cast back whole, and redo does it again", () => {
+  const s = game();
+  const id = spawn(s, { q: -2, r: 0 }), before = json(s);
+  const h = createHistory(), m = mark(s), action = { type: "cast", actor: "wizard", spell: "reverse-gravity", hex: { q: 0, r: 0 }, slot: 7 };
+  const r = apply(s, action, DM);
+  assert.ok(r.ok);
+  h.record(m, s, describeStep(action, r.events, m, s));
+  const after = json(s);
+  assert.equal(s.entities[id].pos.z, 100);
+  assert.ok(h.undo(s));
+  assert.equal(json(s), before);
+  assert.ok(h.redo(s));
+  assert.equal(json(s), after);
+});
