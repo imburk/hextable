@@ -347,7 +347,7 @@ function spend(kind, n) {
 // Called with the events an action has written so far.
 export function checkEvents(ev) { if (meter.on && ev.length > WORK.events) throw new WorkLimit(LIMITS.events(WORK.events), meter.what, meter.who); }
 // A heal that is no roll: `{ heal: { drain } }` regains that fraction of what the damage step before it dealt.
-export const isDrain = (step) => !!step.heal && typeof step.heal === 'object';
+export const isDrain = (step) => !!step.heal && typeof step.heal === 'object' && !Array.isArray(step.heal) && 'drain' in step.heal;      // not a heal amount written as an object (a die by level)
 const diceIn = (expr) => { const m = /^\s*(\d+)d/.exec(String(expr)); return m ? +m[1] : 0; };
 const timesOf = (step) => { const n = Math.ceil(Number(step.times || 1)); return n >= 1 ? n : 0; };
 // What a list of steps may do at most for one target, counting every branch and every repeat: { steps, dice }. Used

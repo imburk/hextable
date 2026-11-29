@@ -1079,8 +1079,8 @@ export const STEP_SENTENCES = {
   },
   heal({ st, at, Who, say, o }) {
     // `heal: { drain }` (effects.js): no dice, a part of the damage the damage step before it dealt, regained by whoever dealt it.
-    if (isObj(st.heal)) {
-      if (!isObj(st.heal) || Object.keys(st.heal).length !== 1 || ![0.5, 1].includes(st.heal.drain)) this.bad(`Step ${at}: a drain heal is \`{ drain: 0.5 }\` or \`{ drain: 1 }\`.`);
+    if (isObj(st.heal) && 'drain' in st.heal) {      // a heal amount written as an object (a die by level: Monk) is read as any heal
+      if ( Object.keys(st.heal).length !== 1 || ![0.5, 1].includes(st.heal.drain)) this.bad(`Step ${at}: a drain heal is \`{ drain: 0.5 }\` or \`{ drain: 1 }\`.`);
       else { this.num(`${at}.heal.drain`, st.heal.drain, 'of the damage dealt'); if (!o.damageBefore) this.bad(`Step ${at}: a drain heal comes after a damage step in the same list.`); }
       for (const k of ['addMod', 'atLeast']) if (st[k] !== undefined) this.bad(`Step ${at}: a drain heal has no \`${k}\`.`);
       return say(`The attacker regains Hit Points equal to ${st.heal.drain === 1 ? '' : 'half '}the damage dealt (drain ${st.heal.drain}), rounded down.`);

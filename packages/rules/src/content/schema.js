@@ -628,7 +628,7 @@ function lintSteps(steps, say, seen = { manual: false }, under = false, inMonste
       }
     }
     // `heal: { drain: 0.5 | 1 }` (docs/specs/rules-expansion.md, "Healing from damage dealt"): not dice, but the actor regains that fraction of the damage the damage step before it dealt.
-    if (kind === 'heal' && step.heal && typeof step.heal === 'object' && !Array.isArray(step.heal)) {
+    if (kind === 'heal' && step.heal && typeof step.heal === 'object' && !Array.isArray(step.heal) && 'drain' in step.heal) {      // a heal amount written as an object (a die by level: Monk) is not a drain
       if (!(Object.keys(step.heal).length === 1 && DRAINS.includes(step.heal.drain))) say(`a drain heal is \`heal: { drain: ${DRAINS.join(' or ')} }\`: the fraction of the damage dealt that the creature regains`);
       if (!steps.slice(0, stepAt).some((x) => x && typeof x === 'object' && 'damage' in x)) say('a drain heal comes after a `damage` step in the same list: it regains a part of the damage that step dealt');
       for (const k of ['addMod', 'atLeast']) if (step[k] !== undefined) say(`a drain heal has no \`${k}\`: it is no roll`);

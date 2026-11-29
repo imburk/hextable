@@ -180,3 +180,10 @@ test("the later Magic action drains again, from a creature other than the first"
   assert.equal(s.entities.wizard.hp, before + healed[0].amount);
   assert.ok(id !== other);
 });
+
+test("a heal amount written as an object (the Monk's die by level) is not a drain: the engine, the linter and the reader leave it alone", async () => {
+  const { isDrain } = await import("../src/effects.js");
+  assert.equal(isDrain({ heal: { column: "martial-arts" } }), false);
+  assert.equal(isDrain({ heal: { drain: 0.5 } }), true);
+  assert.equal(isDrain({ heal: "2d6" }), false);
+});
