@@ -17,6 +17,7 @@ import { abilityCheck, condition, passive } from './rolls.js';
 import { difficultAt, inShell, shellsOf } from '../terrain.js';
 import { endEffect } from '../durations.js';
 import { partRefusal } from './attacks.js';
+import { goesOff } from './glyphs.js';
 import { checkEnd, confusedOnly, dismountOrder, engage, findFor, KIT, seesFor, sensesFor, unfind, mountAct, mountHadTurn, mountTurnBudget, objectEffects, resolveAttack, runAction, settleRide, startEncounter, strikeOption } from './resolve.js';
 
 export const ENGAGE_RANGE = 2;
@@ -41,11 +42,18 @@ function trip(s, e, prev, ev, before) {
   let fired = false;
   const G = gridOf(s.map), far = measure(s, G);                       // how far a trigger reaches: as range is measured
   if (!ground(s.map, e.pos) || e.bond?.thing) return false;            // nothing on the floor notices what is not on it, nor a thing that is no creature (the Mage Hand: C10)
-  for (const o of s.map.objects) {
+  for (const o of [...s.map.objects]) {
+    if (!s.map.objects.includes(o)) continue;                      // a glyph that went off took its other cells off the map
     const def = objectDef(o);
     if (!def.triggers?.length || Math.abs(objectZ(s, o) - e.pos.z) > STEP_MAX) continue;
     const nearest = (pos) => Math.min(...footprint(e, pos, G).map((f) => far(f, o.at)));      // any part of a big creature sets a thing off
     const was = nearest(prev), now = nearest(e.pos);
+    // A glyph a spell inscribed (engine/glyphs.js): its own trigger, from the instance (`on`, `feet`), and the spell's effect in place of the definition's.
+    if (o.glyph) {
+      const g = o.glyph, hit = (o.state === 'hidden' || o.state === 'found') && (g.on === 'enter' ? now === 0 && was > 0 : g.on === 'near' && now * FT <= g.feet && was * FT > g.feet);
+      if (hit && goesOff(s, o, e, ev, before)) fired = true;
+      continue;
+    }
     const t = def.triggers.find((x) => x.from.includes(o.state) && (x.who !== 'party' || e.side === 'party') &&
       (x.on === 'enter' ? now === 0 && was > 0 : x.on === 'leave' ? was === 0 && now > 0 : now * FT <= x.feet && was * FT > x.feet));
     if (!t) continue;

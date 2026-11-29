@@ -537,9 +537,12 @@ function shownMap(state) {
 // A lasting effect is sent to players if it comes from, or sits on, one of their own. Of what
 // it does they see everything on their own characters and, on other creatures, only the
 // conditions they could see by looking.
+const glyphKnown = (state, fx) => (state.map?.objects ?? []).some((o) => o.glyph?.fx === fx.id && o.state !== 'hidden');
 function viewEffects(state) {
   const out = [], hidden = hiddenIds(state), zones = viewZones(state), alias = zoneAliases(state);
   for (const fx of state.effects ?? []) {
+    // A glyph's effect (Glyph of Warding) is told only when the party knows of one of its objects: otherwise it would say a glyph is there (docs/specs/rules-expansion.md, C3, decision 13b).
+    if (fx.parts.some((p) => p.glyph) && !glyphKnown(state, fx)) continue;
     const src = classify(state, fx.source), zone = zones.get(fx.id);
     // An effect that is not theirs is sent only for its zone, if it has one they can see (below): as a zone and nothing else.
     if (src !== 'open' && !fx.parts.some((p) => classify(state, p.target) === 'open')) {
@@ -560,6 +563,8 @@ function viewEffects(state) {
         delete q.water;
         // `wall` names the walls a spell raised (Wall of Stone: their ids, whether they stay): the DM's record. Players are sent the walls as ordinary ones and nothing of what made them.
         delete q.wall;
+        // `glyph` names the objects a spell inscribed: the DM's record. Players are sent the objects the party knows of as ordinary ones.
+        delete q.glyph;
         if (q.ends?.who !== undefined && classify(state, q.ends.who) === 'hidden') delete q.ends.who;
         // A modifier that holds against, or not for, a creature they do not know of: that it does, never who.
         for (const k of ['against', 'except']) if (typeof q[k] === 'string' && classify(state, q[k]) === 'hidden') q[k] = 'someone';

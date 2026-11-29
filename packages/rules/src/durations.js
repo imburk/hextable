@@ -69,7 +69,7 @@ export function startEffect(s, { name, spell, source, conc, duration, level }) {
 
 // Things this module cannot do itself because they need the engine's placing and zones (engine/resolve.js sets them when it loads): a creature merged
 // with stone comes out of it (`meldEnd(s, ev, creature, melded)`), at the place it went in or the nearest one free.
-export const ON = { meldEnd: null, sizeEnd: null, breath: null };
+export const ON = { meldEnd: null, sizeEnd: null, breath: null, endGlyph: null };
 
 function endPart(s, ev, fx, p) {
   if (p.ended) return;
@@ -97,6 +97,8 @@ function endPart(s, ev, fx, p) {
   if (p.water) endWater(s, ev, fx, p.water);
   // The panels of a wall it raised come down (a `wall` step: Wall of Stone), or stay as ordinary walls if it ran its whole time.
   if (p.wall) endWall(s, ev, fx, p.wall);
+  // The glyphs a spell inscribed come off the map, those not spent (Glyph of Warding).
+  if (p.glyph) ON.endGlyph?.(s, ev, fx, p.glyph);
   // A light it gave goes out (a `light` step: Light).
   if (p.light && t?.light?.fx === fx.id) { delete t.light; ev.push({ type: 'light', id: t.id, bright: 0, dim: 0 }); }
   // An action a spell gave it goes (an `arm` step: Flame Blade).
