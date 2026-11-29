@@ -294,3 +294,14 @@ test('the DM\'s sigils: every circle of the world by place and circle name, the 
   // A player is refused by the engine, whatever a screen offers.
   assert.match(sigilPanel(s, 'fighter', dryFor(s, PAT))[0].why, /DM/);
 });
+
+test('the pack\'s warnings are shown to the DM in the linter\'s words, a few of them, and nothing when there are none', () => {
+  const { worldWarningText } = P;
+  assert.equal(worldWarningText({ t: 'world', world: {} }), null);
+  assert.equal(worldWarningText({ warnings: [] }), null);
+  assert.equal(worldWarningText(null), null);
+  assert.equal(worldWarningText({ warnings: [3, '', null] }), null);
+  assert.equal(worldWarningText({ warnings: ['Battle map "a": Entry "c" is odd.'] }), 'The world pack loaded, with a warning: Battle map "a": Entry "c" is odd.');
+  const many = worldWarningText({ warnings: ['One.', 'Two.', 'Three.', 'Four.', 'Five.'] });
+  assert.equal(many, 'The world pack loaded, with 5 warnings: One. Two. Three. (and 2 more)');
+});

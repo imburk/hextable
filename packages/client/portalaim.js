@@ -156,3 +156,11 @@ export function sigilPanel(S, id, dry) {
   }
   return [...out.filter((x) => x.has), ...out.filter((x) => !x.has)];
 }
+
+// ---------- the pack's warnings (issue #974; worldpack.js `loadWorld`) ----------
+// What the DM is told when a world pack is loaded and the linter noticed something odd (it does not stop the pack): one line for a toast, or null when there is nothing to say. The words are the linter's.
+export function worldWarningText(msg) {
+  const list = Array.isArray(msg?.warnings) ? msg.warnings.filter((w) => typeof w === 'string' && w) : [];
+  if (!list.length) return null;
+  return `The world pack loaded, with ${list.length === 1 ? 'a warning' : `${list.length} warnings`}: ${list.slice(0, 3).join(' ')}${list.length > 3 ? ` (and ${list.length - 3} more)` : ''}`;
+}
