@@ -6,7 +6,7 @@ import { reactionsHtml, bindReactions } from './reactionsheet.js';
 import { featuresHtml, initShortRest } from './features.js';
 import { destOf, askNow, originOf, offered, destWords } from './destaim.js';
 import { hasExcept, toggled, shaded, exceptArg, exceptWords } from './exceptaim.js';
-import { isPortalSpell, portalTap, portalDests, portalDest, portalArgs, portalPreview, portalWords, destOptions } from './portalaim.js';
+import { isPortalSpell, portalTap, portalDests, portalDest, portalArgs, portalPreview, portalWords, destOptions, sigilPanel, worldWarningText } from './portalaim.js';
 import { isGlyphSpell, isSymbol, symbolOptions, holdsSpell, glyphTap, closableAt, glyphArgs, glyphKeys, glyphPreview, glyphWords, onOptions, feetOptions, whoOptions, typeOptions, toggleType, storable, storedOptions, storedSlots, storedSlotOptions } from './glyphaim.js';
 import { objectsFor, objectAt, objectOptions, objectWords, isObjectAim } from './objectaim.js';
 import { wallsFor, wallAt, wallOptions, stoneWords, wallArg, isWallAim, wallNeeded } from './wallpick.js';
@@ -1348,12 +1348,23 @@ function renderSheet() {
       ${e.spells.map((id) => { const sp = SPELLS[id]; if (!sp) return `<tr class="hb-missing"><td colspan="5">${PK.isHomebrew(id) ? 'A homebrew spell this page does not have yet' : 'A spell this page does not know'}: <code>${esc(id)}</code>. It shows here when its pack arrives.</td></tr>`; return `<tr${spellAttrs(id)} tabindex="0"><td>${esc(sp.name)}${PK.isHomebrew(id) ? ` <small class="hb-tag">homebrew${PK.packOf(id) ? `: ${esc(PK.packOf(id).name)}` : ''}</small> <button type="button" class="hb-read" data-hb="${esc(id)}">Reading</button>` : ''}</td><td>${sp.level || 'Cantrip'}</td><td>${sp.time === 'bonus' ? 'Bonus Action' : sp.time === 'action' ? 'Action' : esc(sp.time)}</td><td>${sp.area ? `${sp.area.size} ft ${sp.area.shape}` : rangeAt(sp.def, e.level) === 5 ? 'Touch' : sp.range === 0 ? 'Self' : `${rangeAt(sp.def, e.level)} ft`}</td><td>${sp.heal ? `Heal ${sp.heal.dice}${sp.heal.addMod ? signed(mod(e.abil[e.castAbil])) : ''}` : esc(sp.long)}</td></tr>`; }).join('')}</table></section>` : ''}`)}
     ${sec('story', 'Story', `${story}
     ${e.gear.length ? `<section><h3>Gear</h3><div class="facts">${e.gear.map((g) => `<span>${esc(g)}</span>`).join('')}</div></section>` : ''}
+    ${sigilsHtml(e)}
     ${isDM() && e.kind === 'pc' && e.side === 'party' ? `<section id="sheet-refresh-box"><h3>Sheet</h3><div class="row"><button type="button" id="sheet-refresh">Refresh from sheet</button></div><p class="note" id="sheet-refresh-note">${esc(refreshNote(dry({ type: 'refresh', actor: e.id })))}</p></section>` : ''}`)}`;
   bindReactions($('sheet-body'), e, act); CLS.bindSheet($('sheet-body'), e);
   for (const b of $('sheet-body').querySelectorAll('[data-levelup]')) b.onclick = () => { QE.levelUp(b.dataset.levelup); };
+  for (const b of $('sheet-body').querySelectorAll('[data-sigil]')) b.onclick = () => { const r = sigilRows[Number(b.dataset.sigil)]; if (r) act(r.send); };
   if ($('sheet-refresh')) $('sheet-refresh').onclick = () => { refreshAsk = { party: false, at: Date.now() }; act({ type: 'refresh', actor: e.id }); };
   for (const b of $('sheet-body').querySelectorAll('[data-hb]')) b.onclick = () => PK.reading(b.dataset.hb);
   for (const b of $('sheet-body').querySelectorAll('[data-skill]')) b.onclick = () => act({ type: 'check', actor: e.id, skill: b.dataset.skill });
+}
+
+// #974 (portalaim.js `sigilPanel`): the DM gives a creature the sigil of a permanent circle, or takes it away, by place and circle name. Only the DM's own state (it holds the world) lists any.
+let sigilRows = [];
+function sigilsHtml(e) {
+  sigilRows = isDM() ? sigilPanel(S, e.id, dry) : [];
+  if (!sigilRows.length) return '';
+  const btn = (r, i) => `<button type="button" data-sigil="${i}"${r.why ? ` disabled title="${esc(r.why)}"` : ''}>${r.has ? 'Take' : 'Give'}: ${esc(r.circle)}, ${esc(r.place)}</button>`;
+  return `<section id="sheet-sigils"><h3>Sigils</h3><p class="note">${sigilRows.some((r) => r.has) ? `${esc(e.name)} knows ${sigilRows.filter((r) => r.has).length === 1 ? 'one circle' : `${sigilRows.filter((r) => r.has).length} circles`}. A sigil lets Teleportation Circle open to that circle.` : `${esc(e.name)} knows no circle's sigil yet. Giving one lets Teleportation Circle open to that circle.`}</p><div class="row" style="flex-wrap:wrap;gap:6px">${sigilRows.map(btn).join('')}</div></section>`;
 }
 
 function renderDM() {
@@ -2170,6 +2181,7 @@ function start(transport, map = null) {
   T = transport; S = null;
   if (!T.solo) { soloClaim?.release(); soloClaim = null; }       // a table is not a solo save: let the claim go
   $('readonly-bar').hidden = $('readonly-frame').hidden = !T.readOnly; document.body.classList.toggle('readonly', !!T.readOnly);
+  T.on.world = (msg) => { const w = isDM() ? worldWarningText(msg) : null; if (w) toast(w, false, 12000); };       // #974: the pack's warnings, once, to the DM that loaded it
   T.on.reconnected = () => NV.onReconnect();       // a table that comes back may have been redeployed meanwhile
   T.on.saveError = (msg) => toast(msg, false, 12000);          // the browser would not keep the game (review R17)
   PK.attach(T);                 // the table's homebrew packs: kept while this table is open (packmanager.js)

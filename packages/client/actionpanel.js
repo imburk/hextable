@@ -21,6 +21,7 @@ import { lightAt } from './shared/sight.js';
 import { under, apart } from './shared/space.js';
 import { reactionsHtml, bindReactions, reactionRows } from './reactionsheet.js';
 import { noObjectWhy } from './objectaim.js';
+import { studyOffers, studyRow } from './portalaim.js';
 import { noWallWhy } from './wallpick.js';
 import { gridPlan } from './accordion.js';
 import { featureRows as baseFeatureRows, CHIP } from './features.js';
@@ -146,12 +147,13 @@ const wearyParty = (S) => Object.values(S.entities).some((x) => x.side === 'part
 // an action to send (`send`), `follow` (arm a tap on a party member), `jump` (go to a row of another tab), `ritual`, `shortRest`, `check`.
 // The first four are drawn as large buttons, the rest under "More". Inputs: `dm`; `mode` (follow armed); `found`: a `noticed` or
 // `triggered` event came in the last two updates.
-export function rankExplore(S, e, { dm = false, mode = null, found = false } = {}) {
+export function rankExplore(S, e, { dm = false, mode = null, found = false, dry = null } = {}) {
   const enc = S.encounter, row = (r) => ({ sub: '', why: '', ...r });
   // 1. Objects in reach: those that can be done first.
   const uses = usesFor(S, e).map((u) => row({ id: `use:${u.object}:${u.verb}`, kind: 'use', label: u.label,
     sub: `${u.name}${enc ? (u.time === 'free' ? ' · free once a turn' : ' · Action') : ''}`, why: u.why, send: { type: 'use', actor: e.id, object: u.object, verb: u.verb } }));
-  const objects = [...uses.filter((u) => !u.why), ...uses.filter((u) => u.why)];
+  const study = studyOffers(S, e, dry).map((o) => row(studyRow(e, o)));      // #974: a circle within 5 feet whose sigil the engine would let it learn
+  const objects = [...uses.filter((u) => !u.why), ...study, ...uses.filter((u) => u.why)];
   // 1b. A hold: breaking free (nothing is spent outside a fight) and letting go come first, since a held creature can't walk.
   const holds = holdRows(S, e), hold = [...holds.escape, ...holds.letGo].map((r) => row(r));
   // 2. Following. "Lead the party" is for whoever controls `e` (a player for their own creature, the DM for anyone; this panel is only ever
@@ -574,7 +576,7 @@ export const healsRow = (r) => HEAL_ROW.test(r.id) || ((r.kind === 'spell' || r.
 export const offered = (r) => !r.why || !!r.armed;
 
 // The rows of one group for `e`, every one (greyed ones too: `groupsFor` takes them out of a fight). `o`: { mode, fly, dm, found, comp: { attacks, features, move } (companions.js), inv (an `itemRows`) }.
-export function groupRows(S, e, id, { mode = null, fly = null, dm = false, found = false, comp = null, inv = null } = {}) {
+export function groupRows(S, e, id, { mode = null, fly = null, dm = false, found = false, comp = null, inv = null, dry = null } = {}) {
   const cr = comp ?? { attacks: [], features: [], move: [] };
   const std = (...ids) => moveRows(S, e, { fly, mode }).filter((r) => ids.includes(r.id));
   const bonusStd = (...ids) => bonusRows(S, e, { mode, fly }).rows.filter((r) => ids.includes(r.id));
@@ -589,8 +591,8 @@ export function groupRows(S, e, id, { mode = null, fly = null, dm = false, found
     case 'features': return featureRows(S, e, { mode }).filter((r) => !healsRow(r));
     case 'companions': return [...cr.features, ...cr.move];
     // Out of a fight there is no Move group: a flyer finds Fly… here, among the first tiles (it is the word a player looks for); Higher and Lower are under More.
-    case 'explore': return [...std('fly').map((r) => ({ ...r, grid: true })), ...rankExplore(S, e, { dm, mode, found }), ...std('leap', 'leap-jump', 'fly-up', 'fly-down', 'fly-to')].filter((r) => r.kind !== 'jump' && r.id !== 'shortRest' && r.id !== 'longRest');
-    case 'rest': return rankExplore(S, e, { dm, mode, found }).filter((r) => r.id === 'shortRest' || r.id === 'longRest');
+    case 'explore': return [...std('fly').map((r) => ({ ...r, grid: true })), ...rankExplore(S, e, { dm, mode, found, dry }), ...std('leap', 'leap-jump', 'fly-up', 'fly-down', 'fly-to')].filter((r) => r.kind !== 'jump' && r.id !== 'shortRest' && r.id !== 'longRest');
+    case 'rest': return rankExplore(S, e, { dm, mode, found, dry }).filter((r) => r.id === 'shortRest' || r.id === 'longRest');
     case 'items': { const it = items(); return [...it.uses, ...(it.light ? [it.light] : [])]; }
     default: return [];
   }
@@ -1098,7 +1100,7 @@ export function initActionPanel(ctx) {
       const inv = itemRows(S, e, { dm, mode });
       if (picking && (picking.actor !== e.id || !inv.uses.some((r) => r.id === picking.id && !r.why && (r.targets.length || r.upTo > r.level)))) picking = null;
       const react = reactionState(S, e, { dm });
-      const G = groupsFor(S, e, ctxNow, { mode, fly, dm, found: found[0] || found[1], comp, inv, meta, react });
+      const G = groupsFor(S, e, ctxNow, { mode, fly, dm, found: found[0] || found[1], comp, inv, meta, react, dry: ctx.dry });
       groupsNow = G.shown;
       const key = `${e.id}|${ctxNow.situation}|${enc ? `${enc.round}:${enc.turn}` : ''}|${react.pending ? 'q' : ''}`;
       // The quick actions (#717). Their order is settled when the turn starts (what was used last comes first) and holds for the turn: a row does not move from under the finger when it arms.

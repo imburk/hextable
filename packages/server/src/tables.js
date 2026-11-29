@@ -462,8 +462,9 @@ export function createTables({ load = () => [], save = () => {}, loadHistory = (
   }
   // What the DM is told of the table's world: its name, version and what it holds (never the pack itself, which the DM sent).
   // Nobody else is told anything of it: players learn of places only through their view (docs/specs/travel.md, Decision 12).
-  const worldMessage = (t) => ({ t: "world", world: t.world ? worldSummary(t.world.data, t.world.hash) : null, ...(t.worldDropped ? { dropped: true } : {}) });
-  const tellWorld = (t) => { for (const m of t.members) if (m.role === "dm" && m.approved) tell(m, worldMessage(t)); };
+  // `warnings`: what the linter noticed about the pack just loaded (a circle whose starts are not within 5 feet of its object...), told once, in the reply to the load, never kept (a DM that reconnects is not sent them).
+  const worldMessage = (t, warnings) => ({ t: "world", world: t.world ? worldSummary(t.world.data, t.world.hash) : null, ...(t.worldDropped ? { dropped: true } : {}), ...(Array.isArray(warnings) && warnings.length ? { warnings: warnings.slice(0, WORLD_PROBLEMS_SHOWN).map((x) => String(x).slice(0, 300)) } : {}) });
+  const tellWorld = (t, warnings) => { for (const m of t.members) if (m.role === "dm" && m.approved) tell(m, worldMessage(t, warnings)); };
   const welcome = (t, m) => ({ t: "welcome", role: m.role, userId: m.id, name: m.name, code: t.code, token: m.token, approved: m.approved });
 
   function lobby(t) {
@@ -791,7 +792,7 @@ export function createTables({ load = () => [], save = () => {}, loadHistory = (
       save(t);
       tellUndo(t);
       broadcast(t, res.events);
-      tellWorld(t);
+      tellWorld(t, r.warnings);
     };
 
     // A member asks for the data of one pack (the client keeps packs by hash and asks only for what it lacks). Rate limited per member.

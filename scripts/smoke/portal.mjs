@@ -5,6 +5,8 @@ import { ROOT, sleep, scenario, wait, state, open, playSolo, tapAt, onCanvas, cl
 // A world of two places (the keep and the tavern, each with a permanent circle and a sigil) is built here with the rules, the game saved in the browser's solo slot, and the page started on it: the party is at the keep and the
 // wizard has been given the tavern's sigil by the DM. The spell sheet names the circle (by place and circle), two taps put the portal on two touching cells, the die casts it (the slot is spent, two portal objects stand, the
 // clock moved a minute), a member of the party walks into one and the table follows them to the tavern; the Turns screen says where the others are. SMOKE_SHOTS saves screenshots.
+// Before the cast (issue #974): the wizard stands beside the keep's circle and the Explore tab offers "Study the circle (1 minute)" (none while far from it); the tap teaches it the keep's sigil and moves the clock a minute;
+// the DM's sheet lists the sigils by place and circle name and takes the keep's away again (and gives it back), as the DM's `sigil` does.
 // (The tavern was visited before the cast, so the crossing needs no map from the world pack: solo plays no pack's maps yet, DEBT W78 (1).)
 const SIZES = [['1280x800', { viewport: { width: 1280, height: 800 } }], ['390x844 with touch', { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true }]];
 
@@ -69,6 +71,50 @@ export default async function portal(browser, url) {
           const t = await page.evaluate(() => { const e = document.getElementById('tr-split'); return { hidden: e.hidden, text: e.textContent }; });
           await closeMenu(page);
           if (!t.hidden) throw new Error(`a split line with the party together: ${JSON.stringify(t)}`);
+          await chip(page, wiz);
+        });
+
+        await run.do('far from the circle there is no study button; beside it the Explore tab offers it, and a tap studies it: the sigil is learned and a minute has passed', async () => {
+          const rows = () => page.evaluate(() => [...document.querySelectorAll('#ap-explore [data-row^="study:"]')].map((b) => b.textContent.replace(/\s+/g, ' ').trim()));
+          await panelTab(page, 'explore');
+          if ((await rows()).length) throw new Error(`a study button far from the circle: ${JSON.stringify(await rows())}`);
+          await page.evaluate(() => { const h = window.hextable, o = h.state.map.objects.find((x) => x.def === 'teleportation-circle'); return h.act({ type: 'place', actor: 'wizard', to: { q: o.at.q, r: o.at.r + 1 } }); });
+          await idle();
+          await wait(page, () => document.querySelectorAll('#ap-explore [data-row^="study:"]').length === 1, null, 10000);
+          const r = await rows();
+          if (!/^Study the circle \(1 minute\)/.test(r[0])) throw new Error(`the button: ${JSON.stringify(r)}`);
+          await shot('0-study');
+          const before = await state(page, (S) => ({ clock: S.clock, known: (S.world.sigils?.wizard ?? []).length }));
+          await page.click('#ap-explore [data-row^="study:"]');
+          await wait(page, () => (window.hextable.state.world.sigils?.wizard ?? []).length === 2, null, 15000);
+          await idle();
+          const after = await state(page, (S) => ({ clock: S.clock, known: (S.world.sigils?.wizard ?? []).length }));
+          if (after.known !== before.known + 1 || after.clock !== before.clock + 1) throw new Error(`study: ${JSON.stringify([before, after])}`);
+          await wait(page, () => document.querySelectorAll('#ap-explore [data-row^="study:"]').length === 0, null, 8000);
+        });
+
+        await run.do('the DM\'s sheet lists the sigils by place and circle; Take removes the keep\'s and Give returns it', async () => {
+          await closePanels(page);
+          await openMenu(page, 'sheet'); await waitShown(page, '#sheet-sigils'); await sleep(300);
+          const btns = () => page.evaluate(() => [...document.querySelectorAll('#sheet-sigils [data-sigil]')].map((b) => ({ t: b.textContent.replace(/\s+/g, ' ').trim(), off: b.disabled })));
+          const keep = await state(page, (S) => S.world.nodes.keep.name);
+          const list = await btns();
+          if (list.length !== 2 || !list.every((b) => /^Take: The circle, /.test(b.t) && !b.off) || /Sun over wave|Three owls/.test(JSON.stringify(list))) throw new Error(`the sigils: ${JSON.stringify(list)}`);
+          await shot('0-sigils');
+          const known = () => state(page, (S) => (S.world.sigils?.wizard ?? []).map((g) => g.node).sort().join());
+          const i = list.findIndex((b) => b.t.includes(keep));
+          await page.locator('#sheet-sigils [data-sigil]').nth(i).click();
+          await wait(page, () => (window.hextable.state.world.sigils?.wizard ?? []).length === 1, null, 10000);
+          if ((await known()) !== 'tavern') throw new Error(`after Take: ${await known()}`);
+          await wait(page, () => [...document.querySelectorAll('#sheet-sigils [data-sigil]')].some((b) => /^Give: /.test(b.textContent)), null, 8000);
+          const j = (await btns()).findIndex((b) => /^Give: /.test(b.t));
+          await page.locator('#sheet-sigils [data-sigil]').nth(j).click();
+          await wait(page, () => (window.hextable.state.world.sigils?.wizard ?? []).length === 2, null, 10000);
+          await page.locator('#sheet-sigils [data-sigil]').nth((await btns()).findIndex((b) => b.t.includes(keep))).click();
+          await wait(page, () => (window.hextable.state.world.sigils?.wizard ?? []).length === 1, null, 10000);
+          await closeMenu(page); await closePanels(page);
+          await page.evaluate(() => window.hextable.act({ type: 'place', actor: 'wizard', to: { q: -8, r: 3 } }));
+          await idle();
           await chip(page, wiz);
         });
 

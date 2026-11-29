@@ -3209,3 +3209,57 @@ test("cast time (twin 1): a hidden monster that studies the circle beside it is 
   assert.deepEqual(hidden.w.state.world.sigils[g.id], [{ node: "tavern", entry: "circle" }], "the ghost learned it");
   assert.equal(hidden.w.state.clock, 480, "the clock is where it was: a creature nobody knows of does not move it");
 });
+
+// ---- hitWall (#976, DEBT W72): a creature the party does not know of strikes a panel of a Wall of Stone ----
+// The panel at x = 20 feet is in sight (it is the line between (3,0) and (4,0)); the one at x = 50 feet (the line through (10,0)) stands in a region not yet revealed.
+// In the hidden world a creature the DM hid ("Skulker") makes the attack, for the DM; in the plain world there is none, and where the wall in sight is to go, the DM takes it out by the map's own
+// `unwall` (which is what a broken panel is told as: the same `mapEdit`). Every player is sent the same in both.
+const HITWALL = (seed = 5) => ({
+  players: ["Pat"],
+  seed,
+  setup(w) {
+    const s = w.state;
+    for (const id of Object.keys(s.entities)) if (s.entities[id].side !== "party") delete s.entities[id];
+    for (const k of Object.keys(s.map.levels[0].tiles)) s.map.levels[0].tiles[k] = { t: "grass" };
+    w.must({ type: "setting", key: "autoEngage", value: false });
+    for (const [id, q, r] of [["fighter", 3, 1], ["rogue", -8, 5], ["cleric", -8, 6], ["wizard", -8, 4]]) w.must({ type: "place", actor: id, to: { q, r } });
+    Object.assign(s.entities.fighter, { owner: w.ids.Pat, ownerName: "Pat" });
+    const keys = Object.keys(s.map.levels[0].tiles).filter((k) => Number(k.split(",")[0]) >= 8);
+    s.map.regions.push({ id: "r1", name: "Hid", level: "ground", hexes: keys, revealed: false });
+    s.map.walls.push({ id: "seen", level: "ground", kind: "wall", a: [20, -5], b: [20, 5], hp: 1, maxHp: 1, ac: 5, from: "fx9" }, { id: "dark", level: "ground", kind: "wall", a: [50, -5], b: [50, 5], hp: 1, maxHp: 1, ac: 5, from: "fx9" });
+  },
+  steps: [],
+});
+const skulk = (w, at) => { w.must({ type: "spawn", monster: "goblin-warrior", at, name: "Skulker", hidden: true }); const g = byName(w, "Skulker"); Object.assign(g, { hp: 500, maxHp: 500 }); g.actions.find((x) => x.id === "scimitar").effects[0].bonus = 100; };
+const hitFrom = (w, x, plainAct) => (byName(w, "Skulker") ? { type: "hitWall", actor: byName(w, "Skulker").id, at: { x, y: 0 }, attack: "scimitar" } : plainAct);
+const say = { by: "Pat", act: { type: "say", as: "fighter", text: "Done." } };
+test("hitWall: a creature the party does not know of breaks a panel in a region the party has not seen; the players are sent the same as with no creature and the panel standing", () => {
+  const r = twinRun({ ...HITWALL(), steps: [
+    { by: "Pat", act: { type: "hitWall", actor: "fighter", at: { x: 50, y: 0 }, attack: "longsword" }, allowError: true },        // a player's point on a wall they are not sent: the refusal is the same as for a bare point
+    { by: "dm", act: (w) => hitFrom(w, 50, { type: "hitWall", actor: "nobody", at: { x: 50, y: 0 }, attack: "x" }), allowError: true },
+    say,
+  ] }, { hide: (w) => skulk(w, { q: 9, r: 0 }), plain: (w) => burn(w, { q: 9, r: 0 }) });
+  if (r.diffs.length) assert.fail(describe(r.diffs));
+  const refusals = (world) => world.raw.Pat.filter((m) => m.t === "error").map((m) => m.error);
+  assert.deepEqual(refusals(r.hidden), ["No such wall."], "a player's point on a wall they are not sent: the same refusal as for a bare point");
+  assert.deepEqual(refusals(r.plain), ["No such wall."]);
+  assert.equal(r.hidden.w.state.map.walls.some((x) => x.id === "dark"), false, "the unseen panel is gone in the world with the creature");
+  assert.equal(r.plain.w.state.map.walls.some((x) => x.id === "dark"), true);
+});
+test("hitWall: a creature the party does not know of breaks a panel in sight; the players are told of the removal as the DM's own is, and nothing of the attacker", () => {
+  const r = twinRun({ ...HITWALL(), steps: [
+    { by: "dm", act: (w) => hitFrom(w, 20, { type: "mapEdit", ops: [{ op: "unwall", id: "seen" }] }) },
+    say,
+  ] }, { hide: (w) => skulk(w, { q: 3, r: 0 }), plain: (w) => burn(w, { q: 3, r: 0 }) });
+  if (r.diffs.length) assert.fail(describe(r.diffs));
+  for (const world of [r.hidden, r.plain]) assert.equal(world.w.state.map.walls.some((x) => x.id === "seen"), false, "the panel in sight is gone in both");
+  assert.ok(!JSON.stringify(r.hidden.raw.Pat).includes("Skulker"), "the players were told nothing of the attacker");
+});
+test("hitWall: the same attacker, known to the party and visible, is told as any attack is (the attack and the note), and the panel's Hit Points and AC are never sent", () => {
+  const r = twinRun({ ...HITWALL(), steps: [
+    { by: "Pat", act: { type: "hitWall", actor: "fighter", at: { x: 20, y: 0 }, attack: "longsword" } },
+  ] }, { hide: () => {}, plain: () => {} });
+  const sent = JSON.stringify(r.plain.raw.Pat);
+  assert.ok(/"wall":true/.test(sent) && /hits the wall|does nothing|Longsword/.test(sent), "the player is told of their own attack");
+  assert.ok(!/"maxHp":1,"ac":5/.test(sent) && !/"ac":5/.test(sent), "never the panel's Hit Points or AC");
+});

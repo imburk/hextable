@@ -24,7 +24,7 @@ import { canReact, instruction, reactionsOf } from '../reactions.js';
 import { conditionName, incapacitated, incapacitatedBy, judge, modifiers, speedOf, untrainedGear, warded } from '../modifiers.js';
 import { fitsHit, freeHitCasts, hitChoicesOf, hitInstruction } from '../hitchoices.js';
 import { ARENA_RADIUS, ask, blocked, fillMove, unblocked, castAbilOf, current, ownerOf, dying, fail, fighters, hostile, inFight, living, mod, mountOf, partyOf, pocketOf, riderOf, rollDice, rolledOf, RUN, RuleError, spellStats, steering, tellDM, together, turnBudget, up } from './shared.js';
-import { circlesFor, cutWall, resize, sizeEnd, aloft, below, creatureType, carry, forcedStep, forcedStride, holdsOf, catchUp, riderLanding, cornerFree, fightPlace, fitsOn, followMasters, initiativeSort, joinEncounter, joinLead, lookAround, objectShown, sideOf, tieOf, nearestFree, objectActor, objectName, objectStep, objectZ, isPile, sense, ownCount, pileAt, pileId, reveal, rollInit, roomAt, showPlace, unfollow, unhide } from './world.js';
+import { circlesFor, cutWall, editMap, wallActor, resize, sizeEnd, aloft, below, creatureType, carry, forcedStep, forcedStride, holdsOf, catchUp, riderLanding, cornerFree, fightPlace, fitsOn, followMasters, initiativeSort, joinEncounter, joinLead, lookAround, objectShown, sideOf, tieOf, nearestFree, objectActor, objectName, objectStep, objectZ, isPile, sense, ownCount, pileAt, pileId, reveal, rollInit, roomAt, showPlace, unfollow, unhide } from './world.js';
 import { acOf, passive, attackTypes, bestSave, boundEffect, condition, grip, cure, dealt, deathSave, heal, kill, modifier, eachTurn, endSpell, arm, ward, command, confuse, COMMAND_WORDS, imbue, bestType, recharge, renew, rerollSave, rescue, resistFailure, rollMode, savingThrow, settle, slotsFor, spellOffer, tempHp } from './rolls.js';
 import { died, dispel, revive, shine, stabilise } from './rolls.js';       // `stabilize`, `light` and `dispel` steps (KIT)
 import { makeEntity, tryLand } from './sheets.js';
@@ -1827,6 +1827,62 @@ export function resolveAttack(s, e, t, atk0, ev, extra = {}, { brutal = null, cu
   if (brutal && !t.dead) strikeEffect(s, e, t, brutal, ev);
   for (const o of paid ?? []) if (o.effects && !t.dead) strikeEffect(s, e, t, o, ev);
   hitAfter(s, e, t, casts, ev);
+}
+
+// `hitWall` (docs/specs/rules-expansion.md, C2 "Build notes (hitWall)"): one attack made at a wall of the map, after the handler (attacks.js) has picked it, checked its reach and
+// taken what the attack costs. `picked` is world.js `pickWall`. A panel (a wall with `hp` and `ac`, from Wall of Stone) is rolled against: the attacker's own Advantage, Disadvantage and
+// bonuses apply and nothing of a target does (the stand-in has no condition, trait or cover; world.js `wallActor`); a hit rolls damage as an attack does, Poison and Psychic do nothing, the
+// rest lowers `hp`, and 0 removes the wall by the map's own `unwall` edit. Any other wall has no Armor Class to roll against: the roll and the damage are made and told, the DM judges
+// it (`manual`), and the map is not changed. `more`: damage the attack deals besides `atk.damage`, [{ damage, type }]; `left`: what of the attack the engine did not apply (text for the DM).
+export function strikeWall(s, e, atk0, picked, ev, { more = [], left = [] } = {}) {
+  const w = picked.wall, panel = !!w && Number.isInteger(w.hp) && Number.isInteger(w.ac) && w.hp > 0;
+  const stand = wallActor(panel ? w : { hp: 0, maxHp: 0, ac: undefined }, e.pos);
+  endWards(s, ev, e.id, `${e.name} made an attack roll`);
+  const atk0b = armed(s, e, atk0), atk = atk0b.alt ? { ...atk0b, dtype: bestType(s, stand, [atk0b.dtype, ...atk0b.alt]) } : atk0b;
+  if (!Number.isFinite(atk.bonus)) {
+    ev.push({ type: 'manual', actor: e.id, name: atk.name, partial: true, text: `${atk.name} has no attack bonus the engine can use, so the roll at the wall was not made. The DM rolls it.` });
+    return { hit: false, crit: false };
+  }
+  const ranged = atk.type === 'ranged', sit = { attacker: e, target: stand, ranged, spell: !!atk.spell, opportunity: false, ...(atk.abil ? { str: atk.abil === 'str', ability: atk.abil } : atk.spell ? { str: false } : {}) };
+  const mine = modifiers(s, e, 'attack.roll', sit, 'attacker'), adv = [...mine.advantage], dis = [...mine.disadvantage];
+  if (ranged && picked.feet > atk.range[0]) dis.push('long range');
+  if (ranged && living(s).some((o) => up(o) && hostile(o, e) && !incapacitated(o) && apart(s, o, e) <= 1 && canSee(s, o, e) !== 'no')) dis.push('enemy within 5 ft');
+  const heavy = heavyWeak(e, atk);
+  if (heavy) dis.push(heavy);
+  const mode = adv.length && !dis.length ? 'adv' : dis.length && !adv.length ? 'dis' : 'normal';
+  unhide(s, e, ev, 'attack');                                                        // an attack roll gives away where it is
+  const r1 = die(s, 20), r2 = mode === 'normal' ? null : die(s, 20);
+  const nat = mode === 'adv' ? Math.max(r1, r2) : mode === 'dis' ? Math.min(r1, r2) : r1;
+  const extra = rollDice(s, mine.dice), bonus = atk.bonus + mine.add + extra.total;
+  const critRoll = nat === 20 || (!atk.spell && e.critOn && nat >= e.critOn);
+  let hit = panel ? nat !== 1 && (critRoll || nat + bonus >= w.ac) : undefined, lift = null;
+  if (panel && !hit && nat !== 1) { lift = rescue(s, e, 'attack.roll', w.ac - (nat + bonus), ev); if (lift?.success) hit = true; }
+  const total = nat + bonus + (lift?.add ?? 0), crit = panel ? !!(hit && critRoll) : !!critRoll;
+  ev.push({ type: 'attack', actor: e.id, target: null, wall: true, name: atk.name, rolls: r2 ? [r1, r2] : [r1], nat, total, ...(panel ? { ac: w.ac, hit, crit } : { crit }), mode,
+    why: mode === 'adv' ? adv : mode === 'dis' ? dis : [], ...(lift ? { rescued: { name: lift.name, dice: lift.dice, add: lift.add } } : {}), ...(extra.extra.length ? { extra: extra.extra } : {}),
+    dice: [...d20Faces(r1, r2, nat), ...extra.dice], bonus: atk.bonus + mine.add });
+  useUp(s, ev, mine.used);
+  if (s.encounter) s.encounter.flags[`attacked:${e.id}`] = true;
+  if (panel && !hit) return { hit, crit: false };
+  // Damage as an attack rolls it (a critical hit doubles the dice), what its features add (`dealt`), then what the wall takes.
+  const rs = [roll(s, atk.damage, { crit })];
+  if (atk.bonusOnAdv && mode === 'adv') rs.push(roll(s, atk.bonusOnAdv, { crit }));
+  const unarmed = isUnarmed(atk), r = together(...rs);
+  const parts = dealt(s, e, stand, [{ amount: r.total, type: atk.dtype, dice: r.dice, bonus: r.bonus, by: e.id }, ...more.map((m) => { const x = roll(s, m.damage, { crit }); return { amount: x.total, type: m.type, dice: x.dice, bonus: x.bonus, by: e.id }; })],
+    { hit: true, weapon: !atk.spell && !unarmed, unarmed, ranged, ...(atk.abil ? { str: atk.abil === 'str' } : {}) }, crit);
+  const told = parts.filter((p) => p.amount > 0).map((p) => `${p.amount} ${p.type}`).join(' and ') || '0';
+  if (!panel) {
+    ev.push({ type: 'manual', actor: e.id, name: atk.name, partial: true, text: `${e.name} attacked a wall with ${atk.name}: ${total} to hit${crit ? ' (a natural critical)' : ''}, ${told} damage${crit ? ', critical dice' : ''} if it hurts it. This wall has no Armor Class or Hit Points on the map, so the engine does not know what it is made of or whether the attack touches it. The DM judges it; nothing was changed.${left.length ? ` ${left.join(' ')}` : ''}` });
+    return { hit: undefined, crit };
+  }
+  const taken = parts.reduce((n, p) => n + (stand.immune.includes(p.type) ? 0 : p.amount), 0);
+  // The wall's record is replaced, never written to: `apply()` keeps the terrain (`map.walls`) by reference for its restore copy unless the action is in TERRAIN_ACTIONS (engine.js).
+  const hp = Math.max(0, w.hp - taken);
+  if (taken > 0) s.map = { ...s.map, walls: s.map.walls.map((x) => (x.id === w.id ? { ...x, hp } : x)) };
+  ev.push({ type: 'note', id: e.id, text: taken > 0 ? `${atk.name} hits the wall: ${taken} damage` : `${atk.name} hits the wall and does nothing to it` });
+  if (left.length) ev.push({ type: 'manual', actor: e.id, name: atk.name, partial: true, text: left.join(' ') });
+  if (hp <= 0) editMap(s, [{ op: 'unwall', id: w.id }], ev, { footing: false });
+  return { hit, crit };
 }
 
 // The Shove option of an Unarmed Strike (SRD "Unarmed Strike", Shove; docs/specs/grapple-shove.md, Decision 1): no attack roll, so

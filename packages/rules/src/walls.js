@@ -44,6 +44,18 @@ export function distToSegment(p, [a, b]) {
   return Math.hypot(p[0] - (a[0] + t * dx), p[1] - (a[1] + t * dy));
 }
 
+// `hitWall` (docs/specs/rules-expansion.md, C2 "Build notes (hitWall)"): the segment of a list that passes nearest a point, within `within` feet
+// (2.5 unless said): { seg, d }, or null if none does. A tie keeps the earlier one in the list. Pure: it knows nothing of who may know of a wall.
+export const HIT_ON = 2.5;
+export function nearestSegment(segs, P, within = HIT_ON) {
+  let best = null;
+  for (const x of segs) {
+    const d = distToSegment(P, [x.a, x.b]);
+    if (d <= within + 1e-9 && (!best || d < best.d - 1e-9)) best = { seg: x, d };
+  }
+  return best;
+}
+
 // What stands in the way on this map, worked out once and kept until a wall or an object changes.
 // Kept beside the map, never in it: the game state stays plain data.
 const cache = new WeakMap();

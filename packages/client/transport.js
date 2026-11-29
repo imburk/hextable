@@ -343,7 +343,7 @@ export function localTransport({ timelineCap = TIMELINE_CAP, grid, party, saveKe
       history.clear(); store.del(PINS); pinsError = null; told();
       keep();
       t.on.update(state, res.events);
-      const msg = { t: 'world', world: worldSummary(data, r.hash) };
+      const msg = { t: 'world', world: worldSummary(data, r.hash), ...(r.warnings?.length ? { warnings: r.warnings.slice(0, 20).map((x) => String(x).slice(0, 300)) } : {}) };
       t.on.world?.(msg);
       return msg;
     }

@@ -126,14 +126,17 @@ async function legendary(browser, url, dmOpts, playerOpts, label) {
         await shot(dm, 'aim-move');
         const start = await state(dm, (S, id) => S.entities[id].pos, drake);
         // A place the engine accepts for the move (the dragon is Huge: it needs room), within four hexes of the fighter (the engine judges reach) and the nearest to the dragon.
+        // #975: the camera is put on the fighter first, and only a place whose screen point is on the map (not under the legendary panel or a toast) is chosen, so the tap cannot land under an overlay.
+        await dm.evaluate(() => window.hextable.R.focus('fighter', true)); await sleep(700);
         const where = await dm.evaluate(async (id) => {
           const { apply } = await import('./shared/engine.js'), S = window.hextable.state;
           const f = S.entities.fighter.pos, d = S.entities[id].pos, dist = (a, b) => (Math.abs(a.q - b.q) + Math.abs(a.r - b.r) + Math.abs(a.q + a.r - b.q - b.r)) / 2;
           const ring = []; for (let q = -4; q <= 4; q++) for (let r = -4; r <= 4; r++) { const p = { q: f.q + q, r: f.r + r, z: f.z }; if (dist(p, f) <= 4 && dist(p, f) >= 1) ring.push(p); }      // #906: up to four hexes (a Huge dragon needs room, and the valley's trees differ each run), the nearest to the fighter first (a far stop can sit on something at another height)
           ring.sort((a, b) => (dist(a, f) > 2) - (dist(b, f) > 2) || dist(a, d) - dist(b, d));
-          return ring.find((p) => apply(structuredClone({ ...S, timeline: [] }), { type: 'legendary', actor: id, option: 'pounce', to: p, target: 'fighter' }, { role: 'dm', userId: 'dm' }).ok) ?? null;
+          const clear = (p) => { const pt = window.hextable.R.screenOf(p); return !!pt && document.elementFromPoint(pt.x, pt.y)?.id === 'gl'; };
+          return ring.find((p) => clear(p) && apply(structuredClone({ ...S, timeline: [] }), { type: 'legendary', actor: id, option: 'pounce', to: p, target: 'fighter' }, { role: 'dm', userId: 'dm' }).ok) ?? null;
         }, drake);
-        if (!where) throw new Error('no place the dragon could pounce from');
+        if (!where) throw new Error('no place the dragon could pounce from, with its screen point clear of the panel');
         await tapSpot(where, 'the destination');
         await wait(dm, () => window.hextable.mode.to);
         await wait(dm, () => /tap a target/.test(document.querySelector('#hint-text').textContent));
