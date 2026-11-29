@@ -144,22 +144,22 @@ function raiseWall(s, e, sp, fx, plan, ev) {
   };
   for (const u of living(s)) {
     if (knownTo(s, e, u) || !living(s).some((o) => o.id !== u.id && overlapAt(o, o.pos, u, u.pos, G))) continue;
-    const free = [];
-    for (let n = 1; n <= 8; n++) {
+    const free = [], own = under(s.map, u.pos)?.level.id, reach = Math.max(8, ...s.map.levels.flatMap((l) => Object.keys(l.tiles).map((k) => G.dist(u.pos, { q: +k.split(',')[0], r: +k.split(',')[1] }))));
+    for (let n = 1; n <= reach; n++) {
       const ring = G.range(u.pos, n).filter((h) => G.dist(h, u.pos) === n).sort((x, y) => x.q - y.q || x.r - y.r);
       for (const h of ring) {
         const spot = landing(s.map, { q: h.q, r: h.r }, u.pos.z);
-        if (!spot || ground(s.map, spot)?.level.id !== plan.level || cut(spot, u)) continue;
+        if (!spot || ground(s.map, spot)?.level.id !== own || cut(spot, u)) continue;      // it stays on its own level
         try { placeCreature(s, u, spot, { ignore: (o) => o.id === u.id }); if (roomAt(s, u, spot)) continue; } catch (err) { if (err instanceof RuleError) continue; throw err; }
         free.push(spot);
       }
-      if (free.some((spot) => !seenByParty(u, spot)) || n >= 8) break;
+      if (free.some((spot) => !seenByParty(u, spot))) break;
     }
     const spot = free.find((x) => !seenByParty(u, x)) ?? free[0];
     if (!spot) { note(`${u.name} shares a space with another creature after ${sp.name} and the engine found no free space near it. The DM moves one of them.`); continue; }
     u.pos = { ...spot };
     ev.push({ type: 'moved', id: u.id, path: [{ ...spot }], forced: true });
-    if (seenByParty(u, spot)) { reveal(s, u, ev); unhide(s, u, ev, 'found'); note(`${u.name} was in the way of ${sp.name} and every free space near it is in the party's sight, so it was moved there and is found.`); }
+    if (seenByParty(u, spot)) { reveal(s, u, ev); unhide(s, u, ev, 'found'); note(`${u.name} was in the way of ${sp.name} and every free space on its level is in the party's sight, so it was moved there and is found.`); }
     else note(`${u.name} was in the way of ${sp.name} (cut by a panel, or where a pushed creature landed) and was moved to the nearest free space the party cannot see.`);
   }
   entered(s, ev, KIT, zonesBefore);                                  // pushed into a zone: it goes off

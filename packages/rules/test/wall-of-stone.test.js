@@ -289,3 +289,21 @@ test("a solid object or a door the party does not know of does not refuse the ca
   const t = apply(structuredClone(s), { type: "cast", actor: "wizard", spell: "wall-of-stone", slot: 5, ...W }, P);
   assert.ok(!t.ok && /something solid/.test(t.error), "known: refused");
 });
+
+test("two unknown creatures on the landing area, and an unknown door in the path: nobody shares a space (same column and height), the cast still stands", () => {
+  const s = field(), f = s.entities.fighter;
+  onLine(s);
+  const ids = ["A", "B"].map((n, i) => ok(apply(s, { type: "spawn", monster: "goblin-warrior", at: { q: -12, r: 6 + i }, name: n, hidden: true }, DM)).events[0].id);
+  s.entities[ids[0]].pos = { q: 3, r: 0, z: 0 };      // where the fighter lands
+  s.entities[ids[1]].pos = { q: 3, r: 2, z: 0 };      // on the line, cut, and pushed toward the same area
+  ok(apply(s, { type: "mapEdit", ops: [{ op: "object", object: { id: "d9", def: "door-wooden", level: "ground", at: { q: 3, r: 5 }, seg: { a: [20, 20], b: [20, 26] } } }] }, DM));
+  s.map.regions = [{ id: "east", name: "East", level: "ground", hexes: Object.keys(s.map.levels[0].tiles).filter((k) => { const [q, r] = k.split(",").map(Number); return Math.abs(q - 3) + Math.abs(r - 5) < 5 && 5 * (q + r / 2) < 30 && r >= 3; }), revealed: false }];
+  s.entities.wizard.owner = "pat";
+  const r = apply(s, { type: "cast", actor: "wizard", spell: "wall-of-stone", slot: 5, ...W }, { role: "player", userId: "pat" });
+  ok(r);
+  assert.ok(r.events.some((e) => e.type === "manual" && e.partial && /runs through/.test(e.text)), "the unknown door: the DM is told");
+  const all = Object.values(s.entities).filter((e) => !e.dead);
+  const same = (a, b) => a.pos.q === b.pos.q && a.pos.r === b.pos.r && a.pos.z === b.pos.z;
+  assert.ok(!all.some((a) => all.some((b) => b !== a && same(a, b))), "nobody shares a space");
+  assert.ok(5 * (f.pos.q + f.pos.r / 2) < 20);
+});
