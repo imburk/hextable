@@ -24,7 +24,7 @@ test("the sample pack passes strict lint through loadPack and holds 12 to 28 spe
 
 test("the sample pack covers every step kind, every branch it can, every area shape and the named mechanics", () => {
   const steps = new Set(), branches = new Set(), shapes = new Set();
-  let half = false, attack = false, ends = false, zone = false, push = false, heal = false, slot = false, level = false, manual = 0, cantrip = false;
+  let half = false, attack = false, ends = false, zone = false, push = false, heal = false, slot = false, level = false, manual = 0, cantrip = false, again = false;
   const go = (list) => { for (const st of list) {
     steps.add(STEPS.find((k) => k in st));
     if (st.half) half = true;
@@ -39,6 +39,7 @@ test("the sample pack covers every step kind, every branch it can, every area sh
     go(sp.effects);
     if (sp.target.area) shapes.add(sp.target.area.shape);
     if (sp.zone) zone = true;
+    if (sp.again) again = true;
     if (sp.higher?.slot) slot = true;
     if (sp.higher?.level) { level = true; if (sp.level === 0) cantrip = true; }
   }
@@ -47,6 +48,7 @@ test("the sample pack covers every step kind, every branch it can, every area sh
   assert.deepEqual([...STEPS].filter((k) => k !== "imbue" && !steps.has(k)), [], "a step kind no sample spell uses");
   assert.deepEqual([...AREA_SHAPES].filter((k) => !shapes.has(k)), [], "an area shape no sample spell uses");
   for (const b of ["onHit", "onFail", "onZero", "onKill", "blocked"]) assert.ok(branches.has(b), `branch ${b}`);
+  assert.ok(again, "a sample spell with a later action (`again`)");
   assert.deepEqual({ half, attack, ends, zone, push, heal, slot, level, cantrip, manual: manual === 1 }, { half: true, attack: true, ends: true, zone: true, push: true, heal: true, slot: true, level: true, cantrip: true, manual: true });
 });
 

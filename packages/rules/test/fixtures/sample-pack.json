@@ -430,9 +430,13 @@
           ]
         }
       ],
+      "again": {
+        "time": "bonus",
+        "aim": "same"
+      },
       "tier": "auto",
       "checked": false,
-      "text": "One creature is frightened and confused; at the end of each of its turns it saves again to throw off the fear."
+      "text": "One creature is frightened and confused; at the end of each of its turns it saves again to throw off the fear. On a later turn the caster can press it again, as a Bonus Action."
     },
     {
       "id": "hb-sample-stone-hide",
