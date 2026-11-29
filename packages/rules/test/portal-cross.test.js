@@ -238,3 +238,17 @@ test("a rider and its mount cross together", () => {
   assert.deepEqual([...arrived.ids].sort(), ["fighter", horse].sort(), "the rider and its mount went together");
   assert.ok(s.entities.fighter && s.entities[horse]);
 });
+
+test("undo of the caster's act at the destination puts the parked portal back, byte for byte", () => {
+  const s = game(), h = createHistory();
+  const act = (a) => { const before = mark(s), r = ok(apply(s, a, DM)); h.record(before, s, describeStep(a, r.events, before, s)); return r; };
+  act({ type: "cast", actor: "wizard", spell: "teleportation-circle", slot: 5, node: "tavern", entry: "circle", at: { q: -9, r: 3 } });
+  act({ type: "move", actor: "wizard", to: { q: -9, r: 3 } });
+  const before = json(s);
+  assert.ok(s.parked.keep.effects.some((x) => x.portal));
+  act({ type: "search", actor: "wizard" });
+  assert.ok(!s.parked.keep.effects.some((x) => x.portal));
+  assert.ok(h.undo(s));
+  assert.equal(json(s), before);
+  assert.ok(s.parked.keep.map.objects.some((o) => o.def === "portal"));
+});

@@ -128,7 +128,10 @@ function closeParked(s, ev, action) {
     for (const fx of [...(rec?.effects ?? [])]) {
       if (!isPortalFx(fx) || fx.source !== who) continue;
       endEffect(rec, ev, fx, 'the caster did something else');
-      if (Array.isArray(rec.map?.objects)) rec.map.objects = rec.map.objects.filter((o) => o.portal?.fx !== fx.id);
+      if (Array.isArray(rec.map?.objects)) {
+        for (const o of rec.map.objects) if (o.portal?.fx === fx.id && rec.map.seen?.objects) delete rec.map.seen.objects[o.id];
+        rec.map.objects = rec.map.objects.filter((o) => o.portal?.fx !== fx.id);
+      }
     }
   }
 }

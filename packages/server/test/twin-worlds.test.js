@@ -3169,3 +3169,21 @@ test("teleportation circle (twin 7): a player's Dispel Magic aimed at a hidden p
   assert.deepEqual(hidden.raw.Sam.filter((m) => m.t === "error").map((m) => m.error), ["No such object.", "No such object."]);
   assert.ok(hidden.w.state.map.objects.some((o) => o.def === "portal") && !plain.w.state.map.objects.some((o) => o.def === "portal"));
 });
+
+// A hidden monster's portal left in a parked place (the party went on without it), the monster then acting in the place in play: the portal closes there (`closeParked`) and nobody is told.
+test("teleportation circle (twin 8): a hidden monster caster's portal in a parked place, closed when the monster acts in the place in play, is sent the same as no portal", () => {
+  const caster = (w) => { w.must({ type: "spawn", monster: "goblin-warrior", at: { q: -4, r: 3 }, name: "Caster", hidden: true }); };
+  const portalIn = (w) => {
+    const s = w.state, source = byName(w, "Caster").id;
+    const fx = startEffect(s, { name: "Teleportation Circle", spell: "teleportation-circle", source, conc: false, duration: "1 round", level: 5 });
+    const id = `po${++s.seq}`;
+    s.map.objects.push({ id, def: "portal", level: s.map.levels[0].id, at: { q: -5, r: 3 }, state: "hidden", dc: { find: 15 }, portal: { fx: fx.id } });
+    fx.portal = { node: "tavern", entry: "circle", src: "keep", clock: s.clock };
+    fx.parts.push({ target: source, portal: { map: s.map.id, ids: [id] } });
+  };
+  const { hidden } = twin(portalWorld([
+    { by: "dm", act: { type: "loadMap", node: "tavern", entry: "door" } },
+    { by: "dm", act: (w) => ({ type: "place", actor: Object.values(w.state.parked.keep.entities).find((e) => e.name === "Caster").id, node: "tavern", entry: "circle" }) },
+  ], { setup: caster }), { hide: portalIn, plain: (w) => { w.state.seq += 2; } });
+  assert.ok(!hidden.w.state.parked.keep?.map.objects.some((o) => o.def === "portal") && !hidden.w.state.effects.some((x) => x.portal), "the portal is closed");
+});
