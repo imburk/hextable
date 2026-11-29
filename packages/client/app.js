@@ -6,6 +6,7 @@ import { reactionsHtml, bindReactions } from './reactionsheet.js';
 import { featuresHtml, initShortRest } from './features.js';
 import { destOf, askNow, originOf, offered, destWords } from './destaim.js';
 import { hasExcept, toggled, shaded, exceptArg, exceptWords } from './exceptaim.js';
+import { isGlyphSpell, holdsSpell, glyphTap, closableAt, glyphArgs, glyphKeys, glyphPreview, glyphWords, onOptions, feetOptions, whoOptions, typeOptions, toggleType, storable, storedOptions, storedSlots, storedSlotOptions } from './glyphaim.js';
 import { objectsFor, objectAt, objectOptions, objectWords, isObjectAim } from './objectaim.js';
 import { wallsFor, wallAt, wallOptions, stoneWords, wallArg, isWallAim, wallNeeded } from './wallpick.js';
 import { wallTap, wallToward, towardArg, wallWords, isWall, isStone, stoneMost, panelFeet, chainTap, chainPanels, stoneArgs, panelKeys, stonePreview, panelWords, rollMode, rollWords, rollAct, rollers, isWard, wardKinds, wardToggle, wardArg, wardWords, wardOptions, reverseOptions } from './wallaim.js';
@@ -737,6 +738,7 @@ const spellMost = (e, sp) => (mode.item ? targetCount(sp.def, 1, mode.item.level
 // A spell with nothing to aim is cast on the spot, unless there is a slot to choose first: then it is armed, and the hint bar asks (Cast / Cancel).
 const selfCast = (e, id) => {
   const sp = SPELLS[id];
+  if (isGlyphSpell(sp)) return setMode({ kind: 'spell', id, aim: null, keep: false, picked: [], cells: [], within: null });       // #958: a glyph is inscribed on cells the caster taps
   if (destOf(sp) || slotMenu(e, sp) || choicesOf(sp)) return setMode({ kind: 'spell', id, aim: null, keep: false, picked: [], dest: null });
   act({ type: 'cast', actor: e.id, spell: id, ...slotArg(e, sp), ...chosen(sp) });
 };
@@ -794,6 +796,19 @@ function choicesFor() {
     groups.push({ id: 'thick', label: 'How thick?', options: [opt('thick', '6 inches: 10 ft panels, 180 Hit Points each', st.thick !== false), opt('thin', '3 inches: 20 ft panels, 90 Hit Points each', st.thick === false)] });
     groups.push({ id: 'side', label: 'Which side is a creature the wall cuts moved to?', options: [opt('near', 'Near side (yours)', st.side !== 'far'), opt('far', 'Far side', st.side === 'far')] });
   }
+  if (isGlyphSpell(sp)) {       // #958 (glyphaim.js): when it goes off, for whom, which kinds, and a stored spell
+    const st = glyphSt(), slot = slotOf(e, sp) ?? sp.level;
+    if (!st.within) groups.push({ id: 'on', label: `When does ${sp.name} go off?`, options: onOptions(st) });
+    if (!st.within && st.on === 'near') groups.push({ id: 'feet', label: 'How near?', options: feetOptions(st) });
+    groups.push({ id: 'who', label: 'For whom?', options: whoOptions(st) });
+    groups.push({ id: 'gtypes', multi: true, label: 'Only these kinds of creature (none picked: any)', options: typeOptions(st) });
+    if (holdsSpell(sp) && !mode.item) {
+      const list = storable(e, SPELLS, slot), now = list.some((x) => x.id === mode.stored) ? mode.stored : null;
+      if (list.length) groups.push({ id: 'stored', label: 'Store a spell in it (a Spell Glyph)?', options: storedOptions(list, now) });
+      const lv = now ? storedSlots(e, SPELLS[now].level, slot) : [];
+      if (lv.length) groups.push({ id: 'storedSlot', label: `Cast ${SPELLS[now].name} with which slot?`, options: storedSlotOptions(lv, lv.includes(mode.storedSlot) ? mode.storedSlot : lv[0]) });
+    }
+  }
   const list = choicesOf(sp);
   if (list) {
     const now = list.includes(mode.choice) ? mode.choice : list[0];
@@ -815,6 +830,12 @@ function chooseOption(group, value) {
   else if (group === 'laying') { aimRefusal = null; mode.laying = value === 'chain' ? 'chain' : 'straight'; mode.chain = []; mode.aim = null; mode.toward = null; mode.hoverTo = null; mode.pinned = value === 'chain'; }
   else if (group === 'thick') { aimRefusal = null; mode.thick = value !== 'thin'; mode.chain = []; }       // the panels' length changes: the ends laid so far no longer fit
   else if (group === 'side') { aimRefusal = null; mode.side = value === 'far' ? 'far' : 'near'; }
+  else if (group === 'on') { aimRefusal = null; mode.on = value === 'near' ? 'near' : 'enter'; }
+  else if (group === 'feet') { aimRefusal = null; mode.feet = +value; }
+  else if (group === 'who') { aimRefusal = null; mode.who = value === 'foes' ? 'foes' : 'any'; }
+  else if (group === 'gtypes') { aimRefusal = null; mode.gtypes = toggleType(mode.gtypes ?? [], value); }
+  else if (group === 'stored') { aimRefusal = null; mode.stored = value === 'none' ? null : String(value); mode.storedSlot = null; }
+  else if (group === 'storedSlot') { aimRefusal = null; mode.storedSlot = +value; }
   else if (group === 'ward') { aimRefusal = null; mode.wards = wardToggle(mode.wards ?? [], value); }
   else if (group === 'reverse') { aimRefusal = null; mode.reverse = !mode.reverse; }
   else if (group === 'object') { aimRefusal = null; mode.object = String(value); }
@@ -1120,7 +1141,14 @@ function refresh() {
       if (mode.kind === 'action') ({ hint, go } = actionAim(e, hl));
       if (mode.kind === 'spell') {
         const sp = SPELLS[mode.id];
-        if (sp.aim === 'self' || sp.aim === 'none') { hint = `${sp.name}: choose the ${imbueOf(sp) ? 'weapon' : 'slot'}, then tap the die`; go = true; }
+        if (isGlyphSpell(sp)) {       // #958: the cells (or the container) it is inscribed on; the preview is the engine's own answer to the cast
+          const st = glyphSt(), a = glyphArgs(st, !mode.item), pv = a ? glyphPv(castAct({ ...a, ...chosen(sp) })) : { ok: null };
+          hl.area = glyphKeys(st, S.map.objects);
+          if (pv.ok === false && hl.area.length) hl.areaBad = true;
+          hint = glyphWords(sp.name, st, pv);
+          go = !!a && pv.ok !== false;
+        }
+        else if (sp.aim === 'self' || sp.aim === 'none') { hint = `${sp.name}: choose the ${imbueOf(sp) ? 'weapon' : 'slot'}, then tap the die`; go = true; }
         else if (isObjectAim(sp)) {
           const offers = objectsFor(S, e, sp);
           if (!offers.some((o) => o.id === mode.object)) mode.object = null;       // it went out of reach, or out of view: the choice goes with it
@@ -1529,6 +1557,27 @@ function stonePv(action) {       // the engine's answer on a copy, once for each
   stoneMemo = { S, k, pv };
   return pv;
 }
+// #958 (glyphaim.js): what Glyph of Warding is being inscribed as, and the engine's answer to the cast on a copy.
+const glyphSt = () => ({ cells: mode.cells ?? [], within: mode.within ?? null, on: mode.on ?? 'enter', feet: mode.feet ?? 5, who: mode.who ?? 'any', types: mode.gtypes ?? [], stored: mode.stored ?? null, storedSlot: mode.storedSlot ?? null });
+let glyphMemo = null;
+function glyphPv(action) {
+  const k = JSON.stringify(action);
+  if (glyphMemo?.S === S && glyphMemo.k === k) return glyphMemo.pv;
+  const pv = glyphPreview(S, action, (copy, a) => apply(copy, a, { role: T.you.role, userId: T.you.userId }));
+  glyphMemo = { S, k, pv };
+  return pv;
+}
+// A tap while a glyph is aimed: a closable container is the glyph's place; any other cell is the first cell, or one touching it (added, or taken off if it was in).
+function glyphTapAt(hex) {
+  if (!hex) return;
+  aimRefusal = null;
+  const box = closableAt(S.map.objects, hex, objectDef);
+  if (box) { mode.within = mode.within === box.id ? null : box.id; mode.cells = []; return refresh(); }
+  const r = glyphTap(mode.within ? [] : mode.cells ?? [], hex, gridOf(S.map));
+  if (r.why) return toast(r.why);
+  mode.within = null; mode.cells = r.cells;
+  refresh();
+}
 function aimTap(hex) {
   if (mode.kind === 'spell' && isStone(SPELLS[mode.id]) && mode.laying === 'chain') {       // #947: tap an end, then each next end; the last end again takes it off
     const r = chainTap(mode.chain ?? [], hex, panelFeet(mode), gridOf(S.map), stoneMost(SPELLS[mode.id]));
@@ -1631,6 +1680,7 @@ R.onTap = (hit) => {
   if (mode.kind === 'spell') {
     const sp = SPELLS[mode.id];
     if (askNow(sp, mode.picked) && (sp.aim === 'self' || sp.aim === 'none' || !tapped)) return destTap(e, sp, hex);       // #912: the space a teleport or a chosen move goes to
+    if (isGlyphSpell(sp)) return glyphTapAt(hex);       // #958
     if (sp.aim === 'self' || sp.aim === 'none') return;       // armed only to choose the slot: Cast or Cancel in the hint bar
     if (isObjectAim(sp)) return objectTap(e, sp, hex);
     if (isWallAim(sp)) return stoneTap(e, sp, hex);
@@ -1718,6 +1768,7 @@ $('hint-go').onclick = () => {
 };
 function castAimed() {
   if (mode.kind === 'action') act({ type: 'act', actor: selId, action: mode.id, hex: mode.aim ?? undefined });
+  else if (isGlyphSpell(SPELLS[mode.id])) { const a = glyphArgs(glyphSt(), !mode.item); if (a) act(castAct({ ...a, ...chosen(SPELLS[mode.id]) })); else confirming = 0; }       // #958
   else if (SPELLS[mode.id].aim === 'self' || SPELLS[mode.id].aim === 'none') act(castAct({ ...chosen(SPELLS[mode.id]), ...destArg() }));
   else if (isObjectAim(SPELLS[mode.id])) act(castAct({ object: mode.object, ...chosen(SPELLS[mode.id]) }));
   else if (isWallAim(SPELLS[mode.id])) {
