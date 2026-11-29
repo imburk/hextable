@@ -19,6 +19,7 @@ import { NO_WALK, staleCheck } from './places.js';
 import { learn, translate } from './known.js';
 import { learnShops, translateShops } from './shopids.js';
 import { watch } from './engine/features.js';
+import { crossOver } from './engine/crossing.js';
 import { handlers as movement } from './engine/movement.js';
 import { handlers as attacks } from './engine/attacks.js';
 import { handlers as casting } from './engine/casting.js';
@@ -322,7 +323,7 @@ function applyInner(s, action, ctx) {
   // A companion that has dropped to 0, lost its master or strayed past its leash leaves the map (resolve.js, settleBonds);
   // a grapple whose grappler is gone, Incapacitated or out of range ends (settleHolds).
   // A joint purchase that can no longer be paid ends (engine/trade.js, settleShops: a fight, a buyer out of the shop area, stock gone).
-  try { gravity(s, ev); settleBonds(s, ev); settleHolds(s, ev); watch(s, ev); look(s, ev); staleCheck(s, ev); settleShops(s, ev); learn(s); learnShops(s); checkEvents(ev); } catch (err) {
+  try { crossOver(s, ev, action, ctx); gravity(s, ev); settleBonds(s, ev); settleHolds(s, ev); watch(s, ev); look(s, ev); staleCheck(s, ev); settleShops(s, ev); learn(s); learnShops(s); checkEvents(ev); } catch (err) {
     if (err instanceof NotBattleMap) { stopWork(); delete s.stack; if (net) thaw(s, net); return { ok: false, error: err.message, events: [] }; }
     if (err instanceof WorkLimit) { stopWork(); delete s.stack; return safe(() => overWork(s, snap, err, ev, action, was)); }
     // A refusal here is not a refusal of the action: the handler is done and has changed the game. Letting it pass would leave that half-applied

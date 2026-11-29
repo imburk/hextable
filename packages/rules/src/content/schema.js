@@ -110,7 +110,12 @@ export const STEPS = ['attack', 'save', 'damage', 'heal', 'tempHp', 'condition',
   // `glyph: 'rune'` (Glyph of Warding): the cast inscribes up to seven cell-objects of the `glyph` map definition and starts a lasting effect that holds the Explosive Rune (a Dexterity save, 5d8 of the damage type
   // the caster chose, half on a success, 1d8 more for each slot level above 3, found like a Fireball's targets) until the glyph goes off. Nothing is run when the steps run: the cast did it. A spell aimed at its caster
   // with no Concentration that lasts until dispelled, and a `choice` of damage type. `glyph: 'symbol'` (Symbol): the same inscribing, and when it goes off a 60-foot Sphere that lasts 10 minutes (a zone) with the effect the caster chose (`choice` of `symbol`). docs/specs/rules-expansion.md, "Build notes: manual spells C3, spell-laid glyphs".
-  'glyph'];
+  'glyph',
+  // `portal: true` (Teleportation Circle): the cast opens a portal of up to seven cell-objects of the `portal` map definition (a cell and the six touching it: a circle of 5 feet radius) that leads
+  // to the circle whose sigil the caster names (`node`, `entry`), and starts a lasting effect that holds it (engine/crossing.js). A creature that steps in is set down within 5 feet of that circle.
+  // Nothing is run when the steps run: the cast did it. A spell aimed at its caster, within 10 feet, with a casting time of a minute or more and a duration of 1 round, and one such step.
+  // docs/specs/rules-expansion.md, "Build notes: manual spells C4, Teleportation Circle".
+  'portal'];
 // Lists of steps inside a step, run when something about it comes out a certain way.
 // `blocked`: a teleport that cannot arrive (Dimension Door). On a damage step, `onZero`: the damage
 // took its target from above 0 Hit Points to 0 (Disintegrate); `onKill`: it killed it (Cone of Cold).
@@ -720,6 +725,8 @@ function lintSteps(steps, say, seen = { manual: false }, under = false, inMonste
     }
     // `glyph: 'rune'` (Glyph of Warding): see STEPS.
     if (kind === 'glyph') { if (step.glyph !== 'rune' && step.glyph !== 'symbol') say('`glyph` is "rune" or "symbol"'); if (!seen.eachOk) say('a `glyph` step is for a spell that lasts: the glyph goes when it ends'); seen.glyph = true; }
+    // `portal: true` (Teleportation Circle): see STEPS.
+    if (kind === 'portal') { if (step.portal !== true) say('`portal` is true'); if (!seen.eachOk) say('a `portal` step is for a spell that lasts: the portal closes when it ends'); seen.portal = true; }
     if (kind === 'modifier') {
       lintModifier(step.modifier ?? {}, say, seen.rolledOk === true, true);
       if (seen.inAttack && isRolled(step.modifier?.value)) say(ROLLED_IN_ATTACK);
@@ -1090,6 +1097,7 @@ function lintSpell(e, say) {
   // An `overgrow` step works on the cells of a sphere laid out from a point within range, once, for a spell that does not last (the change is the map's, not an effect's).
   if (seen.wall && !(Number.isInteger(e.range) && e.range > 0 && e.concentration === true)) say('a `wall` step is for a spell of Concentration with a range: the wall is laid within it and stays only while it is held');
   if (seen.glyph && !(e.target?.self === true && e.range === 'touch' && e.duration === 'until dispelled' && e.concentration === false && (e.effects.find((st) => 'glyph' in st)?.glyph === 'symbol' ? e.choice?.of === 'symbol' && e.choice.from === undefined : e.choice?.of === 'damageType' && Array.isArray(e.choice.from)) && e.effects.filter((st) => 'glyph' in st).length === 1)) say('a `glyph` step is for a spell aimed at its caster, within Touch, that lasts until dispelled with no Concentration, with a `choice` of a damage type from a list ("rune") or of a symbol ("symbol"), and has one such step');
+  if (seen.portal && !(e.target?.self === true && e.range === 10 && e.duration === '1 round' && e.concentration === false && (e.time === 'minute' || e.time === 'hour') && e.effects.filter((st) => 'portal' in st).length === 1)) say('a `portal` step is for a spell aimed at its caster, within 10 feet, with a casting time longer than a turn, a duration of 1 round and no Concentration, and has one such step');
   if (seen.overgrow && !(e.target?.area?.shape === 'sphere' && Number.isInteger(e.range) && e.range > 0 && e.duration === 'instant')) say('an `overgrow` step is for an instant spell whose target is a sphere aimed at a point within its range');
   // An `upfall` step is for a lasting spell laid out as a cylinder within range, whose zone goes off on `enter` (it takes in the creatures that come in later) and whose steps are that one step (the zone's own `effects` may say it alone, so a `manual` line is not repeated at each entry).
   if (seen.upfall && !(e.target?.area?.shape === 'cylinder' && Number.isInteger(e.range) && e.range > 0 && isDuration(e.duration) && e.duration !== 'instant' && e.concentration === true && e.zone?.on?.includes?.('enter') && (e.zone.effects === undefined || (e.zone.effects.length === 1 && e.zone.effects[0]?.upfall === true)) && e.effects.filter((st) => !(st && 'manual' in st)).length === 1)) say('an `upfall` step is the only working step (a `manual` one may stand beside it) of a Concentration spell whose target is a cylinder aimed at a point within its range, with a zone that goes off on `enter`');
@@ -3351,7 +3359,7 @@ const STEP_KEYS = {
   attack: ['kind', 'bonus', 'advantageIf', 'onHit', 'onMiss'], save: ['dc', 'half', 'advantageIf', 'onFail', 'onSuccess'], damage: ['type', 'times', 'onZero', 'onKill', 'withHit'],
   heal: ['addMod', 'atLeast'], tempHp: ['addMod', 'atLeast'], condition: ['ends', ...HOLD_KEYS], modifier: ['ends', 'to'], confuse: ['ends'], move: ['dir', 'largest'], fall: [], set: ['of', 'from'],
   reveal: [], resource: [], counter: [], teleport: ['see', 'blocked', 'familiarity'], cure: [], kill: [], remains: [], endConcentration: [], imbue: [], grant: [], stabilize: [], resize: [], polymorph: ['cr', 'types', 'not', 'size', 'keep', 'early'], meld: [], light: ['replaces'], dispel: ['dc'], revive: ['within', 'unit'], eachTurn: [], endSpell: [], release: [], arm: [], endSpell: [], command: [], ward: [], sense: ['feet'], cut: [], water: [], overgrow: [], wall: [], upfall: [],
-  summon: SUMMON_STEP_KEYS.filter((k) => k !== 'summon'), manual: [], glyph: [],
+  summon: SUMMON_STEP_KEYS.filter((k) => k !== 'summon'), manual: [], glyph: [], portal: [],
 };
 // Why a key a reader might expect is not one (the sentence follows "is not something ... has").
 const NOT_HERE = {
@@ -3420,6 +3428,7 @@ const SHAPES = {
   water: { what: 'a water step', keys: ['mode', 'by', 'size'] },
   wall: { what: 'a wall step', keys: ['panels'] },
   glyph: { what: 'a glyph step', keys: [] },
+  portal: { what: 'a portal step', keys: [] },
   grant: { what: 'a grant step', keys: ['item', 'count'] },
   imbue: { what: 'an imbue step', keys: ['weapons', 'melee', 'nonmagical', 'abil', 'die', 'plus', 'attackAdd', 'types'] },
   base: { what: 'a base item', keys: ['weapon', 'armour'] },
@@ -3946,7 +3955,7 @@ export const HOMEBREW_TYPES = Object.freeze({
   'step.move': { move: 'i', dir: 's', largest: 's' }, 'step.fall': { fall: 'i|s' }, 'step.set': { set: 's', of: 's', from: 's' }, 'step.reveal': { reveal: 's' }, 'step.resource': { resource: 's' },
   'step.counter': { counter: 's' }, 'step.teleport': { teleport: 'i', see: 'b', blocked: 'a', familiarity: 's' }, 'step.cure': { cure: 's[]' }, 'step.kill': { kill: 'b' }, 'step.remains': { remains: 's' },
   'step[]': { '*': 'o' },
-  'step.endConcentration': { endConcentration: 'b' }, 'step.imbue': { imbue: 'o' }, 'step.grant': { grant: 'o' }, 'step.stabilize': { stabilize: 'b' }, 'step.resize': { resize: 's' }, 'step.polymorph': { polymorph: 's', cr: 'n', types: 's[]', not: 's[]', size: 's', keep: 's[]', early: 'b' }, 'step.light': { light: 'o', replaces: 'b' }, 'step.dispel': { dispel: 'i', dc: 'i' }, 'step.revive': { revive: 'i|s', within: 'i', unit: 's' }, 'step.eachTurn': { eachTurn: 'a' }, 'step.endSpell': { endSpell: 'b' }, 'step.release': { release: 'b' }, 'step.arm': { arm: 'o' }, 'step.command': { command: 's' }, 'step.ward': { ward: 's' }, 'step.sense': { sense: 's', feet: 'i' }, 'step.cut': { cut: 'i' }, 'step.meld': { meld: 'b' }, 'step.water': { water: 'o' }, 'step.overgrow': { overgrow: 'b' }, 'step.wall': { wall: 'o' }, 'step.glyph': { glyph: 's' }, 'step.upfall': { upfall: 'b' }, 'step.confuse': { confuse: 'b', ends: 'o' }, 'step.manual': { manual: 's' },
+  'step.endConcentration': { endConcentration: 'b' }, 'step.imbue': { imbue: 'o' }, 'step.grant': { grant: 'o' }, 'step.stabilize': { stabilize: 'b' }, 'step.resize': { resize: 's' }, 'step.polymorph': { polymorph: 's', cr: 'n', types: 's[]', not: 's[]', size: 's', keep: 's[]', early: 'b' }, 'step.light': { light: 'o', replaces: 'b' }, 'step.dispel': { dispel: 'i', dc: 'i' }, 'step.revive': { revive: 'i|s', within: 'i', unit: 's' }, 'step.eachTurn': { eachTurn: 'a' }, 'step.endSpell': { endSpell: 'b' }, 'step.release': { release: 'b' }, 'step.arm': { arm: 'o' }, 'step.command': { command: 's' }, 'step.ward': { ward: 's' }, 'step.sense': { sense: 's', feet: 'i' }, 'step.cut': { cut: 'i' }, 'step.meld': { meld: 'b' }, 'step.water': { water: 'o' }, 'step.overgrow': { overgrow: 'b' }, 'step.wall': { wall: 'o' }, 'step.glyph': { glyph: 's' }, 'step.portal': { portal: 'b' }, 'step.upfall': { upfall: 'b' }, 'step.confuse': { confuse: 'b', ends: 'o' }, 'step.manual': { manual: 's' },
   arm: { damage: 's', type: 's', addMod: 'b', time: 's', range: 'i' },
   water: { mode: 's', by: 'i', size: 'i' },
   wall: { panels: 'i' },

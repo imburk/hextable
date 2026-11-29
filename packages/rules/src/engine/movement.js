@@ -18,6 +18,7 @@ import { difficultAt, inShell, shellsOf } from '../terrain.js';
 import { endEffect } from '../durations.js';
 import { partRefusal } from './attacks.js';
 import { goesOff } from './glyphs.js';
+import { enterPortal } from './crossing.js';
 import { checkEnd, confusedOnly, dismountOrder, engage, findFor, KIT, seesFor, sensesFor, unfind, mountAct, mountHadTurn, mountTurnBudget, objectEffects, resolveAttack, runAction, settleRide, startEncounter, strikeOption } from './resolve.js';
 
 export const ENGAGE_RANGE = 2;
@@ -52,6 +53,11 @@ function trip(s, e, prev, ev, before) {
     if (o.glyph) {
       const g = o.glyph, hit = (o.state === 'hidden' || o.state === 'found') && (g.on === 'enter' ? now === 0 && was > 0 : g.on === 'near' && now * FT <= g.feet && was * FT > g.feet);
       if (hit && goesOff(s, o, e, ev, before)) fired = true;
+      continue;
+    }
+    // A portal a spell opened (engine/crossing.js): stepping in queues the crossing, which engine.js takes through when the action is done. The walk ends there.
+    if (o.portal) {
+      if ((o.state === 'open' || o.state === 'hidden') && now === 0 && was > 0 && enterPortal(s, e, o)) fired = true;
       continue;
     }
     const t = def.triggers.find((x) => x.from.includes(o.state) && (x.who !== 'party' || e.side === 'party') &&

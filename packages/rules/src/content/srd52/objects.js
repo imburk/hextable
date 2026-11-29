@@ -388,10 +388,10 @@ export const objects = [
     // placeholder so that path-finding treats the cell as a known place of danger; the engine takes whoever steps in to the circle
     // the sigil names (Engine 2), and until that is built the DM sends them with `place`.
     id: 'portal', name: 'Portal', kind: 'thing', source: 'Hextable', tier: 'assist', checked: false,
-    states: { open: { name: 'open', blocks: [] }, closed: { name: 'closed', blocks: [] } },
-    initial: 'open', magic: true,
+    states: { hidden: { name: 'unseen', blocks: [], hidden: true }, open: { name: 'open', blocks: [] }, closed: { name: 'closed', blocks: [] } },
+    initial: 'open', find: { to: 'open' }, dc: { find: 15 }, magic: true,
     use: [],
-    triggers: [{ on: 'enter', from: ['open'], effects: [{ manual: 'A creature that steps into the portal is taken to the circle its sigil names and set down within 5 feet of it, or in the nearest unoccupied space.' }] }],
+    triggers: [{ on: 'enter', from: ['open', 'hidden'], effects: [{ manual: 'A creature that steps into the portal is taken to the circle its sigil names and set down within 5 feet of it, or in the nearest unoccupied space.' }] }],
     text: 'A shimmering disc that stands where a Teleportation Circle was cast. A creature that steps into it appears at the circle on the far side. It opens only one way.',
   },
   {

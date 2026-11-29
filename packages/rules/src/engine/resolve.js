@@ -375,6 +375,15 @@ export function startEncounter(s, center, ev, radius = ARENA_RADIUS, walked = nu
   if (!who.length) fail('Nobody is close enough to fight here.');
   if (!who.some((e) => e.side === 'party')) fail('No party creature is in range of the fight.');   // foes alone would end it at once as a defeat (#771)
   for (const e of who) { if (!opts?.keep?.has(e.id)) e.reactionUsed = confusedNow(s, e); reveal(s, e, ev); }   // nobody fights unseen
+  // A fight beginning closes every portal (Teleportation Circle, engine/crossing.js), in the place in play and in a parked one (a caster that crossed left its portal there). Those in play
+  // lose their objects after the action (crossing.js `sweep`); a parked place's are taken off its map here.
+  for (const w of [s, ...Object.values(s.parked ?? {})]) {
+    for (const fx of [...(w?.effects ?? [])]) {
+      if (!fx.portal) continue;
+      endEffect(w, ev, fx, 'a fight began');
+      if (w !== s && Array.isArray(w.map?.objects)) w.map.objects = w.map.objects.filter((o) => o.portal?.fx !== fx.id);
+    }
+  }
   s.encounter = {
     id: nextFight(s), center, radius, arena, round: 1, turn: -1, budget: null, flags: {},
     order: null, where: fightPlace(s, center), ...(opts?.owed ? { owed: structuredClone(opts.owed) } : {}),
