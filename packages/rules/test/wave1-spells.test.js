@@ -146,7 +146,7 @@ test("Heat Metal: a failed save hands the drop to the DM; a higher slot adds a d
   assert.ok(r.events.some((e) => e.type === "save" && e.id === g && !e.success));
   assert.ok(r.events.some((e) => e.type === "manual" && /drops the red-hot object/.test(e.text)), "the DM moves the object");
   assert.equal(live(s, "heat-metal").parts.length, 0, "a failed save puts no Disadvantage on the engine's books: the DM decides whether it could drop it");
-  assert.ok(r.events.some((e) => e.type === "manual" && /Bonus Action to deal the 2d8/.test(e.text)), "the repeat is the DM's");
+  assert.ok(r.events.some((e) => e.type === "manual" && /with a Bonus Action \(the again action\)/.test(e.text)), "the repeat is the caster's again action (#1009), no longer the DM's to roll");
 });
 
 // ---------- Searing Smite ----------

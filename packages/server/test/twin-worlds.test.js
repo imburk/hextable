@@ -3334,3 +3334,55 @@ test("until turn: a party effect begun on the turn of a creature the party does 
     },
   });
 });
+
+// ---- A spell's later action (`again`, #1009; docs/specs/rules-expansion.md, "A spell's later action (`again`)") ----
+// A hidden DM caster has a Call Lightning running in one world and not in the other. A player's `again` that names that effect's id is answered as an id that names nothing, as `endEffect` does,
+// and the DM's own `again` by the hidden caster, at a point nobody stands, tells the players nothing.
+const STORM = (steps) => GLYPH(steps, { setup: (w) => { Object.assign(byName(w, "Caster"), { hp: 900, maxHp: 900 }); } });
+const stormPair = {
+  hide: (w) => {
+    w.must({ type: "spawn", monster: "goblin-warrior", at: { q: 9, r: 3 }, name: "Stormcaller", hidden: true });
+    const c = byName(w, "Stormcaller");
+    Object.assign(c, { spells: ["call-lightning"], slots: { 3: 1 }, slotsMax: { 3: 1 }, level: 5 });
+    startEffect(w.state, { name: "Call Lightning", spell: "call-lightning", source: c.id, conc: true, duration: "10 minutes", level: 3 });
+  },
+  plain: (w) => { burn(w, { q: 9, r: 3 }); w.state.seq += 1; },
+};
+test("again (twin 1): a player's `again` that names a hidden caster's lasting effect is answered as an id that names nothing, and the hidden caster's own is told to nobody", () => {
+  twin(STORM([
+    { by: "Pat", act: (w) => ({ type: "again", actor: "wizard", effect: w.state.effects.find((x) => x.spell === "call-lightning")?.id ?? "fx999", hex: { q: 1, r: 1 } }), allowError: true },
+    { by: "Pat", act: { type: "again", actor: "wizard", effect: "fx999", hex: { q: 1, r: 1 } }, allowError: true },
+    { by: "dm", act: (w) => ({ type: "again", actor: byName(w, "Stormcaller")?.id ?? "nobody", effect: w.state.effects.find((x) => x.spell === "call-lightning")?.id ?? "fx999", hex: { q: 12, r: 3 } }), allowError: true },
+    { by: "Pat", act: { type: "move", actor: "wizard", to: { q: 1, r: 0 } } },
+  ]), stormPair);
+});
+
+// Heat Metal's repeat on a holder the DM has hidden since the cast (#1009; DEBT W76 (3), Symbol's precedent): the holder takes the steps, is neither refused nor revealed, and no player is told where it stands. World A: the holder is hidden where it was;
+// world B: hidden and moved elsewhere on the map (out of range and out of sight). Every player is sent the same bytes.
+const HOLDER = (far, end) => (w) => {
+  Object.assign(w.state.entities.wizard, { spells: [...w.state.entities.wizard.spells, "heat-metal"] });
+  const c = byName(w, "Caster"); Object.assign(c, { hp: 900, maxHp: 900, saveBonus: { con: -100 } });
+  w.must({ type: "startEncounter", center: { q: 0, r: 0 }, radius: 12 });
+  turnOf(w, "wizard");
+  w.must({ type: "cast", actor: "wizard", spell: "heat-metal", slot: 2, target: c.id });
+  w.must({ type: "endEncounter" });
+  w.must({ type: "reveal", actor: c.id, hidden: true });
+  if (far) c.pos = { ...c.pos, q: 14, r: 6 };
+  if (end === "dead") { c.hp = 0; c.dead = true; }
+  if (end === "removed") delete w.state.entities[c.id];
+};
+test("again (twin 2): a repeat on a holder the DM hid since the cast, in place or moved far off, is sent the same and reveals nothing", () => {
+  twin(GLYPH([
+    { by: "Pat", act: (w) => ({ type: "again", actor: "wizard", effect: w.state.effects.find((x) => x.spell === "heat-metal")?.id ?? "fx999" }), allowError: true },
+    { by: "Pat", act: { type: "move", actor: "wizard", to: { q: 1, r: 0 } } },
+  ]), { hide: HOLDER(false), plain: HOLDER(true) });
+});
+
+// The same, with the hidden holder alive, dead, or taken off the map by the DM: a player's repeat is accepted in all three and sent the same bytes (a refusal for the dead or the removed would tell the player what became of it).
+test("again (twin 3): a repeat on a hidden holder that is alive, dead or removed from the map is sent the same", () => {
+  const steps = [
+    { by: "Pat", act: (w) => ({ type: "again", actor: "wizard", effect: w.state.effects.find((x) => x.spell === "heat-metal")?.id ?? "fx999" }), allowError: true },
+    { by: "Pat", act: { type: "move", actor: "wizard", to: { q: 1, r: 0 } } },
+  ];
+  for (const end of ["dead", "removed"]) twin(GLYPH(steps), { hide: HOLDER(false, undefined), plain: HOLDER(false, end) });
+});

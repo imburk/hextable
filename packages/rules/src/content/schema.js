@@ -573,6 +573,8 @@ function lintImbue(i, say) {
   if (!['die', 'plus', 'attackAdd', 'abil', 'types'].some((k) => i[k] !== undefined)) say('an imbue changes something: die, plus, attackAdd, abil or types');
 }
 // What an `eachTurn` may hold: what a spell does to the creature at the start of its turn (heal, Temporary Hit Points, damage, a save that may end the spell) and what it hands to the DM.
+// What a drain heal may regain of the damage dealt: half (Vampiric Touch) or all of it.
+export const DRAINS = [0.5, 1];
 const EACH_TURN_KINDS = ['heal', 'tempHp', 'damage', 'save', 'endSpell', 'manual'];
 // What a save inside an `eachTurn` may do in its branches: on a failure damage (Conjure Elemental's 4d8), a note or the end of the spell; on a success the end of the spell, a release or a note.
 const EACH_TURN_BRANCH = { onFail: ['damage', 'endSpell', 'manual'], onSuccess: ['endSpell', 'release', 'manual'] };
@@ -589,7 +591,7 @@ function lintArm(a, say) {
 function lintSteps(steps, say, seen = { manual: false }, under = false, inMonster = false) {
   if (!Array.isArray(steps) || !steps.length) { say('effects must be a non-empty list'); return seen; }
   { const p = rolledIn(steps); if (p) say(p); }
-  for (const step of steps) {
+  for (const [stepAt, step] of steps.entries()) {
     const kinds = STEPS.filter((k) => k in step);
     if (kinds.length !== 1) { say(`each effect step needs exactly one of: ${STEPS.join(', ')} (found ${kinds.length ? kinds.join(' and ') : 'none'})`); continue; }
     const kind = kinds[0];
@@ -625,7 +627,12 @@ function lintSteps(steps, say, seen = { manual: false }, under = false, inMonste
         if (step.times !== undefined || step.onZero !== undefined || step.onKill !== undefined || step.type === 'chosen') say('a `withHit` damage step has no `times`, `onZero`, `onKill` or chosen type: it is one more part of the attack\'s damage');
       }
     }
-    if (kind === 'heal' && !isDice(step.heal)) say(`heal "${step.heal}" is not dice like 2d8`);
+    // `heal: { drain: 0.5 | 1 }` (docs/specs/rules-expansion.md, "Healing from damage dealt"): not dice, but the actor regains that fraction of the damage the damage step before it dealt.
+    if (kind === 'heal' && step.heal && typeof step.heal === 'object' && !Array.isArray(step.heal) && 'drain' in step.heal) {      // a heal amount written as an object (a die by level: Monk) is not a drain
+      if (!(Object.keys(step.heal).length === 1 && DRAINS.includes(step.heal.drain))) say(`a drain heal is \`heal: { drain: ${DRAINS.join(' or ')} }\`: the fraction of the damage dealt that the creature regains`);
+      if (!steps.slice(0, stepAt).some((x) => x && typeof x === 'object' && 'damage' in x)) say('a drain heal comes after a `damage` step in the same list: it regains a part of the damage that step dealt');
+      for (const k of ['addMod', 'atLeast']) if (step[k] !== undefined) say(`a drain heal has no \`${k}\`: it is no roll`);
+    } else if (kind === 'heal' && !isDice(step.heal)) say(`heal "${step.heal}" is not dice like 2d8`);
     if (kind === 'tempHp' && !isDice(step.tempHp)) say(`tempHp "${step.tempHp}" is not dice like 2d4+4`);
     if ((kind === 'heal' || kind === 'tempHp') && step.addMod !== undefined && step.addMod !== true) say('`addMod` is true or left out');
     if ((kind === 'heal' || kind === 'tempHp') && step.atLeast !== undefined && !(isInt(step.atLeast) && step.atLeast > 0)) say('`atLeast` is the fewest Hit Points a heal (or Temporary Hit Points a tempHp step: Tireless) gives');
@@ -1030,6 +1037,23 @@ function lintHit(e, say) {
   if (Array.isArray(e.effects) && withHits.some((st) => !e.effects.includes(st))) say('a `withHit` damage step is one of the spell\'s own steps, not inside a branch');
 }
 
+// `again: { time, aim? }` (docs/specs/rules-expansion.md, "A spell's later action"): on a later turn the caster may run the spell's own steps again while its lasting effect runs
+// (Call Lightning, Sunbeam, Heat Metal). `time` is the action it takes ('action': a Magic action; 'bonus'); `aim` is 'new' (a new aim of the spell's own shape, the default) or 'same' (the creatures the cast first caught).
+export const AGAIN_TIMES = ['action', 'bonus'], AGAIN_AIMS = ['new', 'same'];
+function lintAgain(e, say) {
+  const g = e.again;
+  if (g === undefined) return;
+  if (!g || typeof g !== 'object' || Array.isArray(g)) return say('`again` is { time: "action" | "bonus", aim?: "new" | "same" }');
+  for (const k of Object.keys(g)) if (!['time', 'aim'].includes(k)) say(`\`again.${k}\` is not something a later action has`);
+  if (!AGAIN_TIMES.includes(g.time)) say(`\`again.time\` is one of ${AGAIN_TIMES.join(', ')}`);
+  if (g.aim !== undefined && !AGAIN_AIMS.includes(g.aim)) say(`\`again.aim\` is one of ${AGAIN_AIMS.join(', ')}`);
+  if (!(isDuration(e.duration) && e.duration !== 'instant')) say('`again` is for a spell with a duration: the later action works while its lasting effect runs');
+  if (!Array.isArray(e.effects) || !e.effects.some((st) => st && !('manual' in st))) say('`again` runs the spell\'s own steps again, so it needs a working step (not only `manual`)');
+  if (g.aim === 'same' && !(e.target?.self || (e.target?.creature && (e.target.creature.count ?? 1) === 1 && e.higher?.targets === undefined && e.higher?.slot?.targets === undefined))) say('`again.aim` "same" is for a spell aimed at its caster or at exactly one creature (`target.creature.count` 1, no `higher.targets`): it is the creature the cast first caught');
+  if (g.aim !== 'same' && !((e.target?.area && !e.target.area.placed && !e.target.area.space) || e.target?.creature || e.target?.self)) say('`again` at a new aim is for a spell aimed at an area (not a wall or a space), at creatures or at its caster');
+  if (e.zone !== undefined) say('`again` is not for a spell with a zone (the zone runs its own steps)');
+}
+
 function lintSpell(e, say) {
   lintCommon(e, say);
   if (!(isInt(e.level) && e.level >= 0 && e.level <= 9)) say('level must be 0 to 9');
@@ -1044,6 +1068,7 @@ function lintSpell(e, say) {
   if (!Array.isArray(e.classes)) say('classes must be a list');
   lintTarget(e.target, say, false, true, Array.isArray(e.effects) && e.effects.some((st) => st && 'dispel' in st));
   lintHigher(e, say);
+  lintAgain(e, say);
   lintChoice(e, say);
   lintZone(e, say);
   lintTerrain(e, say);
@@ -3370,7 +3395,7 @@ const NOT_HERE = {
 };
 const AMOUNT_KEYS = ['perLevel', 'column', 'mod', 'min', 'die', 'byLevel', 'prof'];
 const SHAPES = {
-  spells: { what: 'a spell', keys: ['id', 'name', 'source', 'level', 'school', 'classes', 'time', 'range', 'components', 'duration', 'concentration', 'ritual', 'target', 'effects', 'higher', 'tier', 'checked', 'text', 'kinds', 'roll', 'choice', 'costly', 'terrain', 'zone', 'reaction', 'hit'] },
+  spells: { what: 'a spell', keys: ['id', 'name', 'source', 'level', 'school', 'classes', 'time', 'range', 'components', 'duration', 'concentration', 'ritual', 'target', 'effects', 'higher', 'tier', 'checked', 'text', 'kinds', 'roll', 'choice', 'costly', 'terrain', 'zone', 'reaction', 'hit', 'again'] },
   monsters: { what: 'a monster', keys: ['id', 'name', 'source', 'size', 'type', 'cr', 'xp', 'pb', 'ac', 'hp', 'speed', 'senses', 'abilities', 'initiative', 'languages', 'skills', 'resist', 'vulnerable', 'immune', 'conditionImmune', 'saves', 'hover', 'mount', 'traits', 'actions', 'legendary', 'tier', 'checked', 'text'] },
   items: { what: 'an item', keys: ['id', 'name', 'category', 'rarity', 'attune', 'wear', 'base', 'bonus', 'damageType', 'properties', 'trained', 'mithral', 'grants', 'variant', 'charges', 'activate', 'tier', 'source', 'checked', 'text'] },
   feats: { what: 'a feat', keys: ['id', 'name', 'category', 'prerequisite', 'repeatable', 'tier', 'source', 'checked', 'text', 'increase', 'proficiencies', 'spellPick', 'grants'] },
@@ -3392,6 +3417,7 @@ const SHAPES = {
   value: { what: 'a modifier value', keys: [...AMOUNT_KEYS, 'rolled', 'base', 'ability'] },
   scope: { what: 'a scope', keys: ['skill', 'ability', 'condition', 'tool', 'sense', 'surface'] },
   ends: { what: 'an ending', keys: ['on', 'of', 'by', 'save', 'at', 'dc', 'orDamaged', 'keeps'] },
+  again: { what: 'a spell\'s later action', keys: ['time', 'aim'] },
   higher: { what: 'casting higher', keys: ['level', 'targets', 'slot', 'range'] },
   slot: { what: 'casting with a higher slot', keys: ['damage', 'heal', 'tempHp', 'times', 'targets', 'value', 'hours'] },
   choice: { what: 'a choice', keys: ['of', 'from'] },
@@ -3454,7 +3480,7 @@ const SHAPES = {
 };
 // The shape of a child: by its parent's shape and its key. A list's items take the shape given for the list.
 const CHILD = {
-  spells: { target: 'target', effects: 'steps', higher: 'higher', choice: 'choice', zone: 'zone', terrain: 'terrain', reaction: 'reaction', hit: 'hitRider' },
+  spells: { target: 'target', effects: 'steps', higher: 'higher', choice: 'choice', zone: 'zone', terrain: 'terrain', reaction: 'reaction', hit: 'hitRider', again: 'again' },
   zone: { effects: 'steps', beside: 'beside' },
   beside: { modifier: 'modifier' },
   monsters: { speed: 'speedMap', senses: 'senseMap', skills: 'skillMap', saves: 'saveMap', abilities: 'abilities', traits: 'trait[]', actions: 'action[]', legendary: 'legendary' },
@@ -3600,7 +3626,7 @@ export const HOMEBREW_RANGES = Object.freeze({
   'damage.min': [0, 20], 'heal.min': [0, 20], 'tempHp.min': [0, 20], 'damage.die': [4, 12], 'heal.die': [4, 12], 'tempHp.die': [4, 12],
   // a subclass's `formOf` (#516): a Challenge Rating (a fraction of eighths, as a monster's), more Temporary Hit Points
   'formOf.maxCr': [0, 30, 8], 'formOf.typesMaxCr': [0, 30, 8], 'formOf.tempHp': [1, 100],
-  'damage.perLevel': [1, 10], 'heal.perLevel': [1, 10], 'tempHp.perLevel': [1, 10], 'damage.prof': [1, 4], 'heal.prof': [1, 4], 'tempHp.prof': [1, 4],
+  'heal.drain': [0.5, 1, 2], 'damage.perLevel': [1, 10], 'heal.perLevel': [1, 10], 'tempHp.perLevel': [1, 10], 'damage.prof': [1, 4], 'heal.prof': [1, 4], 'tempHp.prof': [1, 4],
 });
 // Where a subclass's number may go further than the range every kind has: the SRD's own Draconic Sorcerer sets a Fly Speed of 60 by a modifier (a speed).
 // (A modifier of a subclass may reach 120 here, but `lintSubclass` holds every hook but a speed to 40, as a feat's are.)
@@ -3878,7 +3904,7 @@ const fits = (spec, v) => spec.split('|').some((t) => (t === 'id' ? isId(v) : t 
   : t === 's[]' ? Array.isArray(v) && v.every((x) => typeof x === 'string') : t === 'i[]' ? Array.isArray(v) && v.every((x) => typeof x === 'number') : t === '?'));
 const describe = (spec) => spec.split('|').map((t) => WORDS[t] ?? t).join(' or ');
 export const HOMEBREW_TYPES = Object.freeze({
-  spells: { id: 's', name: 's', source: 's', level: 'i', school: 's', classes: 'id[]', time: 's', range: 'i|s', components: 'id[]', duration: 's', concentration: 'b', ritual: 'b', target: 'o', effects: 'a', higher: 'o', tier: 's', checked: 'b', text: 's', kinds: 's[]', choice: 'o', costly: 'b', terrain: 'o', zone: 'o', reaction: 'o', roll: 's', hit: 'o' },
+  spells: { id: 's', name: 's', source: 's', level: 'i', school: 's', classes: 'id[]', time: 's', range: 'i|s', components: 'id[]', duration: 's', concentration: 'b', ritual: 'b', target: 'o', effects: 'a', higher: 'o', tier: 's', checked: 'b', text: 's', kinds: 's[]', choice: 'o', costly: 'b', terrain: 'o', zone: 'o', reaction: 'o', roll: 's', hit: 'o', again: 'o' },
   monsters: { id: 's', name: 's', source: 's', size: 's', type: 's', cr: 'n', xp: 'i', pb: 'i', ac: 'i', hp: 'i', speed: 'o', senses: 'o', abilities: 'o', initiative: 'i', languages: 's[]', skills: 'o', resist: 's[]', vulnerable: 's[]', immune: 's[]', conditionImmune: 's[]', saves: 'o', hover: '?', mount: 's', traits: 'a', actions: 'a', legendary: 'o', tier: 's', checked: 'b', text: 's' },
   items: { id: 's', name: 's', category: 's', rarity: 's', attune: 'b|o', wear: 's', base: 'o', bonus: 'i', damageType: 's', properties: 's[]', trained: 'b', mithral: 'b', grants: 'o', variant: 's', charges: 'o', activate: 'a', tier: 's', source: 's', checked: 'b', text: 's' },
   feats: { id: 's', name: 's', category: 's', prerequisite: 'o', repeatable: 's|b', tier: 's', source: 's', checked: 'b', text: 's', increase: 'o', proficiencies: 'o', spellPick: 'o', grants: 'o' },
@@ -3899,6 +3925,7 @@ export const HOMEBREW_TYPES = Object.freeze({
   scope: { skill: 's', ability: 's', condition: 's', tool: 's', sense: 's', surface: 's' },
   ends: { on: 's', of: 's', by: 's', save: 's', at: 's', dc: 'i', orDamaged: 'b', keeps: 'b' },
   higher: { level: 'o', targets: 'o', slot: 'o', range: 'o' },
+  again: { time: 's', aim: 's' },
   slot: { damage: 'd', heal: 'd', tempHp: 'd', times: 'i', targets: 'i', value: 'i', hours: 'i' },
   choice: { of: 's', from: 's[]' },
   zone: { on: 's[]', once: 's', atCast: 'b', spare: 'b', budget: 'i', effects: 'a', move: 'i', seen: 'b', foes: 'b', hold: 'b', with: 's', beside: 'o', ward: 'b|s' },
@@ -3950,7 +3977,7 @@ export const HOMEBREW_TYPES = Object.freeze({
   'step.attack': { attack: 's', kind: 's', bonus: 'i', advantageIf: 's[]', onHit: 'a', onMiss: 'a' },
   'step.save': { save: 's', dc: 'i', half: 'b', advantageIf: 's[]', onFail: 'a', onSuccess: 'a' },
   'step.damage': { damage: 'd', type: 's', times: 'i', onZero: 'a', onKill: 'a', withHit: 'b' },
-  'step.heal': { heal: 'd', addMod: 'b', atLeast: 'i' }, 'step.tempHp': { tempHp: 'd', addMod: 'b', atLeast: 'i' },
+  'step.heal': { heal: 'd|o', addMod: 'b', atLeast: 'i' }, 'step.tempHp': { tempHp: 'd', addMod: 'b', atLeast: 'i' },
   'step.condition': { condition: 's', ends: 'o', escape: 'i', largest: 's', holds: 'i', escapeDis: 'b', whileHeld: 'b' }, 'step.modifier': { modifier: 'o', ends: 'o', to: 's' },
   'step.move': { move: 'i', dir: 's', largest: 's' }, 'step.fall': { fall: 'i|s' }, 'step.set': { set: 's', of: 's', from: 's' }, 'step.reveal': { reveal: 's' }, 'step.resource': { resource: 's' },
   'step.counter': { counter: 's' }, 'step.teleport': { teleport: 'i', see: 'b', blocked: 'a', familiarity: 's' }, 'step.cure': { cure: 's[]' }, 'step.kill': { kill: 'b' }, 'step.remains': { remains: 's' },

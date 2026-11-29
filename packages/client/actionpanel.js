@@ -33,6 +33,7 @@ import { classTitle } from './buildsheet.js';
 import { initSpellCards, spellAttrs } from './spellcard.js';
 import { formationWhy, leads, shapeLabel, currentShape } from './formation.js';
 import { rollers, rollMode, packReady } from './wallaim.js';
+import { againRows } from './againaim.js';
 import { leapState } from './leapui.js';
 import { wallRows } from './hitwall.js';
 import { strikeRows, holdRows, heldText, howHeldEnds } from './grapple.js';
@@ -390,7 +391,7 @@ export function spellRow(S, e, id, { mode = null } = {}) {
   const sp = SPELLS[id], what = sp.heal ? `heal ${sp.heal.dice}${sp.heal.addMod ? signed(mod(e.abil[e.castAbil])) : ''}` : sp.short;
   const reach = rangeAt(sp.def, e.level), range = sp.aim === 'self' ? 'Self' : reach > 0 ? `${reach} ft` : '';
   return { id: `spell:${id}`, kind: 'spell', spell: id, label: sp.name, sub: [sp.level ? `Level ${sp.level}` : 'Cantrip', range, sp.def.concentration ? 'Concentration' : '', sp.def.ritual ? 'Ritual' : '', what].filter(Boolean).join(' · '),
-    why: spellWhy(S, e, sp) || rangeWhy(S, e, sp), chip: CHIP[sp.time] && sp.time !== 'free' ? CHIP[sp.time] : (LONGER[sp.time] ?? sp.time), time: sp.time, armed: armedBy(mode, 'spell', id) && !mode.item,
+    why: spellWhy(S, e, sp) || rangeWhy(S, e, sp), chip: CHIP[sp.time] && sp.time !== 'free' ? CHIP[sp.time] : (LONGER[sp.time] ?? sp.time), time: sp.time, armed: armedBy(mode, 'spell', id) && !mode.item && !mode.again,
     level: sp.level, roll: sp.roll ?? null, school: sp.def.school ?? '', cast: castGroup(sp), conc: !!sp.def.concentration, ritual: !!sp.def.ritual, kinds: sp.kinds ?? [] };
 }
 
@@ -443,6 +444,7 @@ export function bonusRows(S, e, { mode = null, fly = null } = {}) {
     add({ ...base, id: `${kind}-bonus`, label: `${base.label} (Bonus)`, chip: CHIP.bonus, time: 'bonus', why: kind === 'hide' && base.kind === 'none' ? base.why : (kind === 'hide' ? (S.encounter && inFight(S, e.id) ? blocked(S, e, 'bonus') : '') || hideProblem(S, e) : blocked(S, e, 'bonus')),
       ...(base.send ? { send: { ...base.send, bonus: true } } : {}) });
   }
+  for (const r of againRows(S, e, { mode, time: 'bonus' })) add(r);       // #1011: a spell's later action (Heat Metal)
   for (const r of rollers(S, e)) if (!r.pack) add({ id: `roll:${r.id}`, kind: 'arm', label: `Roll ${r.name}`, sub: `Up to ${r.feet} ft · tap the map`, chip: CHIP.bonus, time: 'bonus', armed: !!mode && mode.kind === 'roll' && mode.effect === r.id, mode: rollMode(r) });
   const why = blocked(S, e, 'bonus');
   return { rows: rows.map((r) => (r.why || !why ? r : { ...r, why })), available: !why, why };
@@ -584,7 +586,7 @@ export function groupRows(S, e, id, { mode = null, fly = null, dm = false, found
   const items = () => inv ?? itemRows(S, e, { dm, mode });
   switch (id) {
     case 'attacks': return [...attackRows(S, e, { mode }), ...cr.attacks, ...spellRows(S, e, { mode }).filter((r) => r.roll === 'attack')];
-    case 'spells': return spellRows(S, e, { mode });
+    case 'spells': return [...spellRows(S, e, { mode }), ...againRows(S, e, { mode })];       // #1011: "<Spell> again" (Call Lightning, Sunbeam, Heat Metal)
     case 'heal': return [...stabilizeRows(S, e), ...spellRows(S, e, { mode }).filter(healsRow), ...featureRows(S, e, { mode }).filter(healsRow), ...items().uses.filter(healsRow)];
     case 'move': { const h = holdRows(S, e); return [...std('fly'), ...h.escape, ...std('dash', 'disengage', 'leap', 'leap-jump', 'fly-up', 'fly-down', 'fly-to'), ...moveRows(S, e, { fly, mode }).filter((r) => r.pack), ...bonusStd('dash-bonus', 'disengage-bonus'), ...h.letGo]; }
     case 'defend': return [...std('dodge', 'hide', 'search', 'shield'), ...bonusStd('hide-bonus')];
@@ -699,7 +701,8 @@ export function quickRows(G, { last = null, max = 3 } = {}) {
 // Everything that costs `cost` ('action', 'bonus', 'reaction'), from every group, once each (Decision 4: the turn bar filters). `G` is `groupsFor`'s answer.
 export function costRows(S, e, cost, G, { mode = null, fly = null } = {}) {
   if (cost === 'bonus') return bonusRows(S, e, { mode, fly }).rows;
-  const seen = new Set(), out = [];
+  const seen = new Set(), out = againRows(S, e, { mode, time: cost });       // a later action of a running spell comes first: it is the likeliest use of the turn (#1011)
+  for (const r of out) seen.add(r.id);
   for (const g of G.groups) for (const r of g.rows) if (r.time === cost && !seen.has(r.id)) { seen.add(r.id); out.push(r); }
   return out;
 }
@@ -854,6 +857,7 @@ export function initActionPanel(ctx) {
         return r.aimed ? ctx.armItem(e, r, null, false) : ctx.act(r.send);
       }
       case 'arm': return ctx.setMode(r.armed ? ctx.move : r.mode);
+      case 'again': return ctx.again(e, r.again, r.armed);
       case 'strike': return ctx.openAttack(e, r.attack);
       case 'spell': return ctx.castSpell(e, r.spell, r.armed);
       case 'meta': return ctx.metamagic?.(e)?.onClick();

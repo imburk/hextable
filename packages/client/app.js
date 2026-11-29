@@ -11,6 +11,7 @@ import { isGlyphSpell, isSymbol, symbolOptions, holdsSpell, glyphTap, closableAt
 import { objectsFor, objectAt, objectOptions, objectWords, isObjectAim } from './objectaim.js';
 import { wallsFor, wallAt, wallOptions, stoneWords, wallArg, isWallAim, wallNeeded } from './wallpick.js';
 import { strikeOf, isWallAttack, wallTarget, wallResult, wallFloat, wallSub, wallable, wallsToHit, wallTapped, wallHovered, hoverWords, hitWallAction, hitWords, wallOk } from './hitwall.js';
+import { againAct, againMode, againLine } from './againaim.js';
 import { wallTap, wallToward, towardArg, wallWords, isWall, isStone, stoneMost, panelFeet, chainTap, chainPanels, stoneArgs, panelKeys, stonePreview, panelWords, rollMode, rollWords, rollAct, rollers, isWard, wardKinds, wardToggle, wardArg, wardWords, wardOptions, reverseOptions } from './wallaim.js';
 import { leapState } from './leapui.js';
 import { moveOptions, acShown, current, inFight, up, hostile, targetsFor, areaHexes, areaTargets, spellStats, clockText, mod, recall, passive, aloft, FT, fromPool, attacksLeft, actionSpent, ownerOf, BOND_KINDS, apply } from './shared/engine.js';
@@ -290,7 +291,7 @@ const DICE = createDice($('dice'), prefs, () => R.cameraAngles());
 // ---------- dice: who throws, and what is thrown (docs/specs/dice.md) ----------
 // Under the table rule diceThrow 'throw' an action that rolls is armed, a tray shows its dice,
 // and it is sent at the throw: nothing is decided before it. Cancel sends nothing.
-const ROLLING = new Set(['attack', 'hitWall', 'cast', 'act', 'check', 'search', 'hide', 'secondWind']);
+const ROLLING = new Set(['attack', 'hitWall', 'cast', 'again', 'act', 'check', 'search', 'hide', 'secondWind']);
 const autoMonsters = () => prefs.get('hextable.diceMonsters') !== false;       // per device, on unless turned off
 const autoMine = () => prefs.get('hextable.diceAutoMine') === true;
 function rollsDice(a) {
@@ -315,6 +316,7 @@ function preview(e, a) {
   let what = 'Roll', sub = '';
   if (a.type === 'attack' || a.type === 'hitWall') { const x = e.attacks?.find((y) => y.id === a.attack); dice.push(20); what = x?.name ?? e.actions?.find((y) => y.id === a.attack)?.name ?? 'Attack'; if (x) { const w = imbued(S, e, x); sub = `${signed(w.bonus)} to hit, ${w.damage} ${[w.dtype, ...(w.alt ?? [])].join(' or ')} on a hit`; } }
   else if (a.type === 'act') { const def = e.actions?.find((d) => d.id === a.action), p = def ? actionProfile(def) : null; what = p?.name ?? 'Action'; if (p?.roll === 'melee' || p?.roll === 'ranged') dice.push(20); from(p?.short); sub = p?.short ?? ''; }
+  else if (a.type === 'again') { const sp = SPELLS[S.effects?.find((x) => x.id === a.effect)?.spell]; what = sp ? `${sp.name} again` : 'Spell'; from(sp?.short); sub = sp?.long ?? ''; }
   else if (a.type === 'cast') { const sp = SPELLS[a.spell]; what = sp?.name ?? 'Spell'; if (/spell attack/.test(sp?.long ?? '')) dice.push(20); from(sp?.heal ? sp.heal.dice : sp?.short); sub = sp?.long ?? ''; }
   else if (a.type === 'feature') { const f = e.feats?.find((y) => y.id === a.feature); what = f?.name ?? 'Feature'; from(JSON.stringify(f?.action?.effects ?? '')); sub = f?.text ?? ''; }
   else if (a.type === 'secondWind') { what = 'Second Wind'; dice.push(10); sub = `heal 1d10+${e.level}`; }
@@ -468,7 +470,7 @@ function words(ev) {
     case 'damage': return [`${n(ev.target)} takes ${ev.amount} ${ev.dtype} damage${ev.note ? ` (${ev.note})` : ''}.`, 'bad'];
     case 'heal': return [`${n(ev.target)} regains ${ev.amount} Hit Points.`, 'good'];
     case 'cast': return [`${n(ev.actor)} casts ${ev.name}.`];
-    case 'act': return [`${n(ev.actor)} uses ${ev.name}.`];
+    case 'act': return [againLine(ev, n(ev.actor)) ?? `${n(ev.actor)} uses ${ev.name}.`];
     case 'legendary': return [`${n(ev.actor)} takes a legendary action: ${ev.name}.`];
     case 'recharge': return [`${n(ev.id)} rolls ${ev.roll} for ${ev.name}: ${ev.ready ? 'ready again' : 'not yet'}.`];
     case 'save': {
@@ -743,12 +745,14 @@ const CP = initCompanions({ state: () => S, act: (a) => act(a), toast: (m) => to
 // Cast a spell that has nothing to aim on the spot, or arm it (or put it down again if it is armed).
 // A spell cast from an item (the Items tab arms it with `mode.item = { key, which, base, level? }`) is sent as `use` with the same aim fields; a class's own casting as `cast`.
 // An item casts at the lowest caster level, at `level` when extra charges raise it.
-const castAct = (aim) => (mode.item
+const castAct = (aim) => (mode.again
+  ? againAct(selId, mode.again, aim)       // #1011: a spell's later action: the cast's own aim, sent as `again`
+  : mode.item
   ? { type: 'use', actor: selId, item: mode.item.key, which: mode.item.which, ...(mode.item.level > mode.item.base ? { level: mode.item.level } : {}), ...aim }
   : { type: 'cast', actor: selId, spell: mode.id, ...(mode.deliver ? { deliver: mode.deliver } : {}), ...slotArg(S.entities[selId], SPELLS[mode.id]), ...aim });
 // The slot a levelled spell is cast with (issue #604): the one chosen in the hint bar while it is armed, else the lowest left at its level or above.
 // Sent as `slot` only above the spell's own level (the engine's default); a spell from an item has its own level. The engine checks it.
-const slotOf = (e, sp) => slotFor(e, sp, mode.kind === 'spell' && mode.id === sp.id && !mode.item ? mode.slot : null);
+const slotOf = (e, sp) => slotFor(e, sp, mode.kind === 'spell' && mode.id === sp.id && !mode.item && !mode.again ? mode.slot : null);
 const slotArg = (e, sp) => { const l = e && sp.level > 0 ? slotOf(e, sp) : null; return l && l > sp.level ? { slot: l } : {}; };
 const spellMost = (e, sp) => (mode.item ? targetCount(sp.def, 1, mode.item.level ?? mode.item.base) : CLS.most(e, sp, targetCount(sp.def, e.level, slotOf(e, sp) ?? sp.level), slotOf(e, sp)));
 // A spell with nothing to aim is cast on the spot, unless there is a slot to choose first: then it is armed, and the hint bar asks (Cast / Cancel).
@@ -759,6 +763,13 @@ const selfCast = (e, id) => {
   if (destOf(sp) || slotMenu(e, sp) || choicesOf(sp)) return setMode({ kind: 'spell', id, aim: null, keep: false, picked: [], dest: null });
   act({ type: 'cast', actor: e.id, spell: id, ...slotArg(e, sp), ...chosen(sp) });
 };
+// #1011: a spell's later action. Nothing to aim ('same', or a spell on its caster): one tap sends it. Otherwise the cast's own aim (area, line, creatures) is armed with `mode.again`.
+function startAgain(e, o, armed) {
+  const sp = SPELLS[o.spell];
+  if (armed) return setMode(MOVE);
+  if (o.aim !== 'new') return act(againAct(e.id, o.effect));
+  setMode(againMode(o, sp));
+}
 function startSpell(e, id, armed) {
   const sp = SPELLS[id];
   if (isSummon(id)) { if (armed) return setMode(MOVE); foldMenu(); return CP.openChooser(e, id); }       // a summon asks for its picks first (companions.js)
@@ -800,7 +811,7 @@ function choicesFor() {
   if (!S || mode.kind !== 'spell') return null;
   const e = S.entities[selId], sp = SPELLS[mode.id];
   if (!e || !sp) return null;
-  const groups = [], menu = !mode.item ? slotMenu(e, sp) : null;
+  const groups = [], menu = !mode.item && !mode.again ? slotMenu(e, sp) : null;
   if (menu) groups.push({ id: 'slot', label: `Cast ${sp.name} at which level?`, options: slotOptions(e.slots, sp.level, menu, slotOf(e, sp)) });
   if (isObjectAim(sp)) { const offers = objectsFor(S, e, sp); if (offers.length) groups.push({ id: 'object', label: `Which object does ${sp.name} work on?`, options: objectOptions(offers, mode.object ?? null) }); }
   if (isWard(sp)) {
@@ -2182,7 +2193,7 @@ const CLS = initClasses({ act, state: () => S, mine, isDM, toast,
 // The action panel (actionpanel.js): the card's head and status, and the tabs with a row for everything a creature can do.
 $('c-level').addEventListener('click', (ev) => { const b = ev.target.closest('[data-levelup]'); if (b && !b.disabled) QE.levelUp(b.dataset.levelup); });
 const AP = initActionPanel({ comp: CP, dry, canDry: () => isDM() || T.solo, prefs, choices: () => choicesNow, choose: chooseOption, state: () => S, isDM, mine, act, toast, skipping, setMode, move: MOVE, render: () => refresh(), selected: () => selId,
-  castSpell: startSpell, openSheet: () => D.open('sheet'), lead: (e) => lead(e), formation: (e) => formationFor(e), shortRest: () => { D.open('dm/creatures'); $('dm-short-rest').click(); }, hpFraction, formLabel: (e) => (formOf(e) ? formName(e) : ''),
+  castSpell: startSpell, again: startAgain, openSheet: () => D.open('sheet'), lead: (e) => lead(e), formation: (e) => formationFor(e), shortRest: () => { D.open('dm/creatures'); $('dm-short-rest').click(); }, hpFraction, formLabel: (e) => (formOf(e) ? formName(e) : ''),
   budget: (e) => ({ ...S.encounter.budget, attacksLeft: attacksLeft(S.encounter.budget) }),
   openFeature: (e, id) => { foldMenu(); CLS.openFeature(e, id); }, openAttack: (e, id) => { foldMenu(); CLS.openAttack(e, id); }, metamagic: (e) => CLS.buttons(e).find((b) => b.feature === 'metamagic') ?? null, flyInfo: (e) => { const st = flyState(S, e, shownName(S, e)); if (!st.has) return null; const row = flyRow(e); if (!aloft(S, e)) return { has: true, why: st.why, aloft: false }; const H = flyH(e); return { has: true, why: st.why || (H.can ? '' : 'No movement left.'), words: row ? stateLine(H, H.heights.find((r) => r.here) ?? row) : '', aloft: true, alt: row?.ft ?? H.here, up: row ? stepRow(H, row, 1)?.ft ?? null : null, down: row ? stepRow(H, row, -1)?.ft ?? null : null }; },
   armItem: (e, r, level, armed) => { const sp = SPELLS[r.spell]; setMode(armed ? MOVE : { kind: 'spell', id: r.spell, item: { key: r.send.item, which: r.send.which, base: r.level, ...(level ? { level } : {}) }, aim: null, keep: !!sp.area, picked: [] }); },

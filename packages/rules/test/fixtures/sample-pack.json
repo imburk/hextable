@@ -182,11 +182,16 @@
               "remains": "dust"
             }
           ]
+        },
+        {
+          "heal": {
+            "drain": 0.5
+          }
         }
       ],
       "tier": "auto",
       "checked": false,
-      "text": "A lance of grey light; a creature it drops to 0 Hit Points dies at once and leaves only dust."
+      "text": "A lance of grey light; a creature it drops to 0 Hit Points dies at once and leaves only dust. The caster regains half the damage it does to each creature."
     },
     {
       "id": "hb-sample-hollow-floor",
@@ -430,9 +435,13 @@
           ]
         }
       ],
+      "again": {
+        "time": "bonus",
+        "aim": "same"
+      },
       "tier": "auto",
       "checked": false,
-      "text": "One creature is frightened and confused; at the end of each of its turns it saves again to throw off the fear."
+      "text": "One creature is frightened and confused; at the end of each of its turns it saves again to throw off the fear. On a later turn the caster can press it again, as a Bonus Action."
     },
     {
       "id": "hb-sample-stone-hide",

@@ -276,7 +276,7 @@ export function sha256(text) {
 // ---------- the reading ----------
 // Keys the engine reads, per object; any other key is said to be unused (strict lint, task B1, refuses them).
 const SPELL_KEYS = ['id', 'name', 'source', 'level', 'school', 'classes', 'time', 'range', 'components', 'costly', 'duration', 'concentration', 'ritual', 'target', 'effects',
-  'higher', 'tier', 'checked', 'text', 'kinds', 'roll', 'choice', 'terrain', 'zone', 'reaction', 'hit'];
+  'higher', 'tier', 'checked', 'text', 'kinds', 'roll', 'choice', 'terrain', 'zone', 'reaction', 'hit', 'again'];
 const STEP_KEYS = {
   attack: ['kind', 'bonus', 'advantageIf'], save: ['half', 'dc', 'advantageIf'], damage: ['type', 'times', 'withHit'], heal: ['addMod', 'atLeast'], tempHp: ['addMod', 'atLeast'], condition: ['ends', 'escape', 'largest', 'holds', 'escapeDis', 'whileHeld'],
   modifier: ['ends', 'to'], confuse: ['ends'], move: ['dir', 'largest'], fall: [], set: ['of', 'from'], reveal: [], resource: [], counter: [], teleport: ['see', 'familiarity'], cure: [], kill: [], remains: [],
@@ -460,6 +460,7 @@ class Reading {
     this.aiming(t, aim);
     this.terrain(aim);
     this.higher();
+    this.laterAction(aim);
     this.duration();
     this.tierLine();
     this.line(d.checked === true ? 'Marked as checked against the rules text.' : 'Not checked against any rulebook.');
@@ -767,6 +768,18 @@ class Reading {
     this.line(`The area is ${list(what)} ${t.lasts === 'nextTurnEnd' ? 'until the end of the caster\'s next turn' : 'for as long as the spell lasts'}.`);
   }
 
+  // A later action (`again`, engine/casting.js): the caster runs the spell's own steps again while its effect lasts.
+  laterAction(aim) {
+    const g = this.def.again;
+    if (g === undefined) return;
+    if (!isObj(g)) return this.bad('`again` is not an object.');
+    this.odd(g, ['time', 'aim'], '`again`');
+    if (g.time !== 'action' && g.time !== 'bonus') return this.bad('`again.time` is not "action" or "bonus".');
+    if (g.aim !== undefined && g.aim !== 'new' && g.aim !== 'same') return this.bad('`again.aim` is not "new" or "same".');
+    const as = g.time === 'action' ? 'an action' : 'a Bonus Action', where = g.aim === 'same' ? 'to the creatures it first caught' : aim === 'area' ? 'at a new point' : 'at a new aim of the same kind';
+    this.line(`On a later turn, as ${as}, the caster can do this again ${where}, at the level it was cast at, while the spell lasts and the caster is its source. It is not a new casting: no slot, no components, no Counterspell, and Concentration is not made again. In a fight it spends ${as === 'an action' ? 'the Magic action' : 'the Bonus Action'}.`);
+  }
+
   // What grows with the slot or the caster's level (effects.js scaleSteps, targetCount).
   higher() {
     const h = this.def.higher;
@@ -872,7 +885,7 @@ class Reading {
     steps.forEach((st, i) => {
       const at = `${path}.${i}`;
       const prev = i > 0 && isObj(steps[i - 1]) ? STEPS.find((k) => k in steps[i - 1]) : null;
-      this.step(st, at, depth, i === 0 ? who : this.again(who), { ...o, afterDamage: prev === 'damage', afterKill: steps.slice(0, i).some((x) => isObj(x) && 'kill' in x) });
+      this.step(st, at, depth, i === 0 ? who : this.again(who), { ...o, afterDamage: prev === 'damage', afterKill: steps.slice(0, i).some((x) => isObj(x) && 'kill' in x), damageBefore: steps.slice(0, i).some((x) => isObj(x) && 'damage' in x) });
     });
   }
   // The subject of a step after the first in its list.
@@ -1064,7 +1077,14 @@ export const STEP_SENTENCES = {
     if (st.onZero !== undefined) { this.line('If this damage drops it to 0 Hit Points:', depth); this.steps(st.onZero, `${at}.onZero`, depth + 1, this.it()); }
     if (st.onKill !== undefined) { this.line('If this damage kills it:', depth); this.steps(st.onKill, `${at}.onKill`, depth + 1, this.it()); }
   },
-  heal({ st, at, Who, say }) {
+  heal({ st, at, Who, say, o }) {
+    // `heal: { drain }` (effects.js): no dice, a part of the damage the damage step before it dealt, regained by whoever dealt it.
+    if (isObj(st.heal) && 'drain' in st.heal) {      // a heal amount written as an object (a die by level: Monk) is read as any heal
+      if ( Object.keys(st.heal).length !== 1 || ![0.5, 1].includes(st.heal.drain)) this.bad(`Step ${at}: a drain heal is \`{ drain: 0.5 }\` or \`{ drain: 1 }\`.`);
+      else { this.num(`${at}.heal.drain`, st.heal.drain, 'of the damage dealt'); if (!o.damageBefore) this.bad(`Step ${at}: a drain heal comes after a damage step in the same list.`); }
+      for (const k of ['addMod', 'atLeast']) if (st[k] !== undefined) this.bad(`Step ${at}: a drain heal has no \`${k}\`.`);
+      return say(`The attacker regains Hit Points equal to ${st.heal.drain === 1 ? '' : 'half '}the damage dealt (drain ${st.heal.drain}), rounded down.`);
+    }
     const hl = this.amt(st.heal, `${at}.heal`);
     if (hl === null) this.bad(`Step ${at}: the healing is not dice.`); else if (isDice(st.heal)) this.num(`${at}.heal`, st.heal, 'dice');
     const least = isInt(st.atLeast) ? (this.num(`${at}.atLeast`, st.atLeast, 'Hit Points'), `, and at least ${st.atLeast}`) : '';

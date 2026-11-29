@@ -57,7 +57,7 @@ test("spell kinds: what a reader would expect of the plain cases", () => {
   is("spiritual-weapon", ["damage"]);
   is("wall-of-fire", ["damage", "control"]);
   is("conjure-celestial", ["damage", "healing"]);
-  is("vampiric-touch", ["damage", "healing"], "derives damage only: the healing is the DM's");
+  is("vampiric-touch", ["damage", "healing"], "derives both: its drain heals the caster");
   is("contact-other-plane", ["utility"], "derives damage, which falls on the caster");
   is("wind-wall", ["damage", "control", "utility"]);
   // The summons (fix round 1 of #378, L4): a creature that fights for the caster is damage, one that is ridden is

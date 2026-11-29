@@ -313,6 +313,7 @@ export function describeStep(action, events, before, after) {
     case 'nodeAdd': label = { label: `A place was added: ${place(ev('nodeAdded'))}`, shown: null }; break;
     case 'startEncounter': label = 'The fight began'; break;
     case 'endEncounter': label = 'The fight was ended'; break;
+    case 'again': label = `${who} used ${(events.find((e) => e.type === 'act' && e.actor === a.actor)?.name) ?? 'a spell'} again`; break;
     case 'endEffect': label = 'A lasting effect was ended'; break;
     case 'unmeld': label = `${who} left the stone`; break;
     case 'moveZone': label = `${who} rolled a lasting area to ${a.to && Number.isInteger(a.to.q) ? `${a.to.q},${a.to.r}` : 'a new place'}`; break;

@@ -681,7 +681,90 @@ export const handlers = {
     if (ctx.role !== 'dm' && fx.parts.some((p) => p.meld && !p.ended)) fail(`${fx.name} ends when its caster leaves the stone: use unmeld.`);
     endEffect(s, ev, fx, own || !src ? `${src?.name ?? 'its caster'} ended it` : 'the DM ended it');
   },
+  // A spell's later action (`again` on the spell; docs/specs/rules-expansion.md, "A spell's later action (`again`)"): the caster runs the spell's own steps again while its lasting effect runs.
+  // { type: 'again', actor, effect, ...the cast's own aim fields (hex, toward, target, targets) }
+  again(s, a, ctx, ev) { againSpell(s, a, ctx, ev); },
 };
+
+// The later action. It is not a casting: no slot, no components, no Counterspell window, no "casts a spell" trigger, and Concentration is not made again (the effect is the one already running).
+// Every refusal comes before anything is spent or changed. A player who names an effect that is not its actor's gets the answer for an id that names nothing, so nothing says whether one exists.
+function againSpell(s, a, ctx, ev) {
+  const e = ent(s, a.actor); control(s, e, ctx);
+  const fx = effectsOf(s).find((x) => x.id === a.effect);
+  if (!fx || fx.source !== e.id) fail(ctx.role === 'dm' && fx ? `${fx.name} isn't ${e.name}'s.` : 'No such effect.');
+  const sp = SPELLS[fx.spell], again = sp?.def.again;
+  again || fail(`${fx.name} has no later action.`);
+  up(e) || fail(`${e.name} is down.`);
+  able(e);
+  const time = again.time, same = again.aim === 'same';
+  const casterLevel = e.level, slot = fx.level ?? sp.level;
+  const range = typeof sp.range === 'number' ? rangeAt(sp.def, casterLevel) : sp.range;
+  const most = targetCount(sp.def, casterLevel, Math.max(slot, sp.level));
+  const globes = globesOf(s).filter((g) => Math.max(slot, sp.level) <= g.level - 1 && !inGlobe(s, g, e)), globed = (x) => globes.some((g) => inGlobe(s, g, x));
+  let targets = [], hexes = null, areaOrigin = null;
+  let skipped = 0;      // creatures aimed at that are down or gone, which a player is not told of (`aim: 'same'`)
+  const unseen = [];      // creatures of the later action the party does not know of (`aim: 'same'` only)
+  if (same) {
+    // The creatures the cast first caught, as the cast's own aim would be checked (range from the caster, sight).
+    for (const k of ['hex', 'toward', 'target', 'targets']) a[k] === undefined || fail(`${sp.name} is done again to the creatures it first caught: leave out "${k}".`);
+    sp.aim === 'self' || (sp.def.target?.creature && (sp.def.target.creature.count ?? 1) === 1 && sp.def.higher?.targets === undefined && sp.def.higher?.slot?.targets === undefined) || fail(`${sp.name} is done again to one creature only: it was aimed at several.`);
+    const aimedIds = fx.aimed ?? [], here = (id) => s.entities[id] !== undefined, live = (id) => here(id) && up(s.entities[id]);
+    const ids = aimedIds.filter(live);
+    // The DM is told exactly. A player is refused only when every creature aimed at is one the party knows of and is down: a hidden creature that has since died or been taken off the map must not tell
+    // the player how it differs from one that lives (it is accepted, spends the time, and the DM alone is told what it did to none).
+    if (ctx.role === 'dm') ids.length || fail(`${sp.name} has no creature left to work on.`);
+    else (aimedIds.length > 0 && aimedIds.every((id) => here(id) && !unknown(s, s.entities[id]) && !live(id))) && fail(`${sp.name} has no creature left to work on.`);
+    if (sp.aim === 'self') targets = [e];
+    else {
+      // A creature the party does not know of (the DM hid it since the cast) still takes the steps ("you can cause this damage again" needs no sight), as Symbol's does (DEBT W76 (3)): it is
+      // neither refused (a refusal would differ from the known case) nor checked for range or sight (where it stands is not told), nor revealed. Only the DM is told.
+      const hushed = ids.filter((id) => unknown(s, s.entities[id]));
+      const known = ids.filter((id) => !hushed.includes(id));
+      targets = known.length ? creatures(s, e, sp.name, { range, harmful: sp.harmful, repeat: sp.repeat, within: sp.within, most, spell: true, dead: sp.dead === true }, { targets: known }) : [];
+      for (const id of hushed) { unseen.push(s.entities[id]); targets.push(s.entities[id]); }
+      if (ctx.role !== 'dm') skipped = aimedIds.length - ids.length;
+    }
+  } else if (sp.aim === 'area') {
+    ({ targets, hexes, origin: areaOrigin } = aimArea(s, e, sp.name, sp.area, range, a.hex, a.toward));
+    if (globes.length) { targets = targets.filter((x) => !globed(x)); hexes = hexes.filter((h) => !globes.some((g) => g.terrain.hexes.includes(col(h)))); }
+    if (sp.area.choose) targets = chosen(e, sp.name, targets, a.targets, most);
+  } else if (sp.aim === 'creature') {
+    targets = creatures(s, e, sp.name, { range, harmful: sp.harmful, repeat: sp.repeat, within: sp.within, most, spell: true, dead: sp.dead === true }, a);
+    if (globes.length) targets = targets.filter((x) => !globed(x));
+  } else if (sp.aim === 'self') targets = [e];
+  else fail(`${sp.name} can't be done again at a new aim.`);
+  // A harmful one aimed at others outside a fight starts the fight and is not taken, as a cast does.
+  const aimed = sp.aim === 'area' || sp.aim === 'creature';
+  // (Where the fight is placed must not depend on a creature the party does not know of: with only such creatures the steps run outside a fight.)
+  const seen = targets.find((t) => !unseen.includes(t));
+  if (!s.encounter && sp.harmful && aimed && (seen || !(unseen.length || skipped))) return sp.aim === 'area' ? startEncounter(s, e.pos, ev) : engage(s, e, seen, ev);
+  if (s.encounter) {
+    need(s, e, time);
+    if (time === 'action' && s.encounter.flags[`surge:${e.id}`] && s.encounter.flags[`magic:${e.id}`]) fail('The extra action from Action Surge can\'t be used for a Magic action.');
+    if (sp.aim === 'creature') for (const t of targets) unseen.includes(t) || targetable(s, t) || fail(`${t.name} is outside the battle.`);
+    if (time === 'action') s.encounter.flags[`magic:${e.id}`] = true;
+    s.encounter.budget[time]--;
+  }
+  showPlace(s, e, ev);
+  for (const t of targets) unseen.includes(t) || reveal(s, t, ev);
+  if (unseen.length || (skipped && !targets.some((t) => !unseen.includes(t)))) ev.push({ type: 'manual', actor: e.id, name: sp.name, partial: true, text: `${sp.name} was done again${unseen.length ? ` to ${unseen.map((t) => t.name).join(' and ')}, which the party does not know of: it took the steps and was not revealed` : ' and had no creature the party knows of to work on'}${skipped ? `; ${skipped} creature${skipped === 1 ? '' : 's'} it was aimed at ${skipped === 1 ? 'is' : 'are'} down or gone, which the players are not told` : ''}. The players are told nothing of it.` });
+  const st = spellStats(e, s, sp.id), { steps, unscaled } = scaleSteps(sp.def, casterLevel, slot), healMod = mod(e.abil[castAbilOf(e, sp.id)] ?? 10);
+  ev.push({ type: 'act', actor: e.id, action: `again:${sp.id}`, name: sp.name, hexes, targets: targets.map((t) => t.id) });
+  const shared = sp.aim === 'area' || (targets.length > 1 && !sp.repeat) ? sharedRolls(s, steps, false) : null;
+  begin(s, {
+    steps, actor: e.id, targets: targets.map((t) => t.id),
+    src: { name: sp.name, dc: st.dc, attack: st.attack, range, ...(sp.level === 0 ? { cantrip: true } : {}), healMod, fx: fx.id, ...(areaOrigin ? { origin: areaOrigin } : {}), spell: sp.id, slot: Math.max(slot, sp.level) },
+    shared,
+  });
+  const from = ev.length;
+  resolve(s, ev);
+  // A `manual` step the steps hand over for a creature the party does not know of (Heat Metal's "drops the object" on a failed save) would tell the players how the save went: it is the DM's (`hush`, which `view.js` skips).
+  if (unseen.length) for (const x of ev.slice(from)) if (x.type === 'manual') x.hush = true;
+  const note = (text) => ev.push({ type: 'manual', actor: e.id, name: sp.name, text, partial: true });
+  if (unscaled) note(`Done again at level ${slot}. The engine could not add ${unscaled}; the DM does.`);
+  if (sp.def.tier !== 'auto' && !ev.some((x) => x.type === 'manual' && !x.partial)) ev.push({ type: 'manual', actor: e.id, name: sp.name, text: sp.def.text, partial: true, standing: sp.def.tier, spell: sp.id });
+  checkEnd(s, ev);
+}
 
 // Conjure Animals' pack ("when you move on your turn, you can also move the pack up to 30 feet to an unoccupied space you can see"; `zone.with: 'move'`). The ruling, in docs/specs/rules-expansion.md:
 // it costs no action; in a fight only on its caster's own turn, once a turn, and only after the caster has moved at least 5 feet that turn (outside a fight there are no turns: no limit but the distance);
