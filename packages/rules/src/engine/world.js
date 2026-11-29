@@ -12,7 +12,7 @@ import { objectKnown, regionsInSight, sightRule, tileSent, unknown } from '../vi
 import { EDITS, lintMap, OVERGROWN_COST } from '../map.js';
 import { hiddenFrom } from '../sight.js';
 import { holds, zonesOf } from '../zones.js';
-import { barriers, clipWall, distToSegment, objectDef, objectHexes, objectSegment, reachOf, SQUARE_CLIP } from '../walls.js';
+import { barriers, clipWall, distToSegment, HIT_ON, nearestSegment, objectDef, objectHexes, objectSegment, reachOf, SQUARE_CLIP } from '../walls.js';
 import { itemName } from '../derive.js';
 import { confusedNow, effectsOf, restamp } from '../durations.js';
 import { incapacitated, modifiers, speedOf, walksOn, lendCasterSight, wardsBinding, warded } from '../modifiers.js';
@@ -1097,6 +1097,43 @@ export function wallSegments(s, levelId) {
     if (seg && st?.hidden && st.blocks.includes('move') && st.blocks.includes('sight')) out.push({ id: o.id, door: true, kind: 'wall', a: seg[0], b: seg[1] });
   }
   return out;
+}
+// `hitWall` (docs/specs/rules-expansion.md, C2 "Build notes (hitWall)"): which wall an attack at a point strikes. A player names a point (`at`, feet, on `level` or the
+// actor's own); the nearest wall of kind `wall` within 2.5 feet is struck, among those the party is sent (as `aimWall`: a wall it does not know of and a point on no wall
+// are both 'No such wall.'). The DM may name a wall by `wall` (its id; a player never may, and is told one fixed thing). The wall must be within `reach` feet of the actor's
+// space, measured to the nearest point of the segment (the nearest cell's centre less half a cell, as `aimWall` measures a point). Returns { level, seg, wall }: `seg` is
+// { id, kind, a, b } and `wall` the map's record (null for an undiscovered secret door, which stands as an ordinary wall).
+export function pickWall(s, e, a, reach, ctx) {
+  const none = () => fail('No such wall.'), dm = ctx?.role === 'dm';
+  a.wall === undefined || dm || fail('Name a point on the wall, not the wall.');
+  const here = under(s.map, e.pos)?.level.id;
+  let level = a.level ?? here, seg = null;
+  if (a.wall !== undefined) {
+    (typeof a.wall === 'string') || fail('Name a wall by its id.');
+    for (const l of s.map.levels) { const x = wallSegments(s, l.id).find((y) => y.id === a.wall && y.kind === 'wall'); if (x) { seg = x; level = l.id; break; } }
+    seg || none();
+  } else {
+    (a.at && typeof a.at === 'object' && Number.isFinite(a.at.x) && Number.isFinite(a.at.y)) || fail('Pick a point on a wall: at: { x, y } in feet.');
+    const lv = s.map.levels.find((l) => l.id === level) || none(), G = gridOf(s.map), P = [a.at.x, a.at.y];
+    s.map.holding && none();
+    let list = wallSegments(s, lv.id).filter((x) => x.kind === 'wall');
+    if (!dm) {
+      // A player knows a segment only as far as it is sent (view.js clips each wall to the sent hexes): a segment counts if a sent piece of it is near the point.
+      const rule = sightRule(s), centres = G.range(G.cell(P[0], P[1]), 3).filter((h) => lv.tiles[col(h)] && tileSent(s, lv.id, h, rule)).map((h) => G.center(h));
+      list = list.filter((x) => clipWall(x, centres, reachOf(G), G.kind === 'square' ? SQUARE_CLIP : 0).some((piece) => distToSegment(P, [piece.a, piece.b]) <= HIT_ON));
+    }
+    seg = nearestSegment(list, P, HIT_ON)?.seg || none();
+  }
+  const G = gridOf(s.map);
+  const d = here === level ? Math.min(...footprint(e, e.pos, G).map((h) => distToSegment(G.center(h), [seg.a, seg.b]) - FT / 2)) : Infinity;
+  d <= reach + 1e-9 || fail(`That wall is out of reach. ${e.name}'s attack reaches ${reach} ft.`);
+  return { level, seg: { id: seg.id, kind: seg.kind, a: seg.a, b: seg.b }, wall: seg.door ? null : s.map.walls.find((w) => w.id === seg.id) ?? null, feet: Math.max(0, d) };
+}
+// A stand-in for a panel of a Wall of Stone as the thing an attack roll is made against: its Armor Class and Hit Points are the record's, and Poison and Psychic damage do
+// nothing to it ("immune to poison and psychic damage": the spell's words). No condition, trait or cover of a creature applies, since it has none. Never a creature of the game.
+export function wallActor(w, pos) {
+  return { id: null, object: true, wall: true, name: 'the wall', side: 'object', pos: { ...pos }, hp: w.hp, maxHp: w.maxHp, ac: w.ac, dead: false,
+    cond: {}, features: {}, attacks: [], gear: [], abil: { str: 10, dex: 10, con: 10, int: 10, wis: 10, cha: 10 }, prof: 0, resist: [], vuln: [], immune: ['poison', 'psychic'] };
 }
 export function aimWall(s, e, name, range, w, ctx) {
   (w && typeof w === 'object' && !Array.isArray(w) && typeof w.level === 'string' && Number.isFinite(w.x) && Number.isFinite(w.y)) || fail(`Pick a point on a wall for ${name}.`);
