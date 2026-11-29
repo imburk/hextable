@@ -20,7 +20,7 @@ import { shownTo } from './handouts.js';
 import { playerShop } from './shopids.js';
 import { playerConclusion } from './rewards.js';
 import { barriers, clipWall, objectDef, objectHexes, objectSegment, reachOf, SQUARE_CLIP } from './walls.js';
-import { hasWorld, knownOf, partyAt, playerEntry, playerNode, playerPin, playerRoute } from './known.js';
+import { hasWorld, knownOf, partyAt, playerEntry, playerNode, playerPin, playerRoute, sigilsOf, sigilText } from './known.js';
 import { acNow, controllerOf, hbId, homebrewBlock, isPile, lineName, marketEnv, marketOfShop, openContents, ownerOf, pileOpen } from './engine.js';
 import { buysOf, kindOf, listPrice } from './market.js';
 import { isOwnName } from './todo.js';
@@ -1235,7 +1235,18 @@ export function atlasView(state) {
     if (node) markers.push({ node, ...(pin ? { pin } : {}), ids: g.ids });
   }
   const here = typeof state.place === 'string' ? playerNode(state, state.place) : null;
-  return { name: state.world.name, here, nodes, routes, markers };
+  // The permanent circles the party's creatures know the sigil of (docs/specs/rules-expansion.md, C4, answer 4): the party shares what it
+  // knows, so every party player is sent the list of every party creature, in the ids they were given and only for places and circles
+  // they know. A creature that is not of the party's has none sent, and a circle of a place the party does not know is not named.
+  const sigils = {};
+  for (const [e] of partyAt(state)) {
+    const list = sigilsOf(state, e.id).flatMap((g) => {
+      const node = playerNode(state, g.node), entry = playerEntry(state, g.node, g.entry);
+      return node && entry ? [{ node, entry, sigil: sigilText(state, g) }] : [];
+    });
+    if (list.length) sigils[e.id] = list;
+  }
+  return { name: state.world.name, here, nodes, routes, markers, ...(Object.keys(sigils).length ? { sigils } : {}) };
 }
 const atlasField = (state) => { const a = hasWorld(state) ? atlasView(state) : null; return a ? { atlas: a } : {}; };
 

@@ -153,6 +153,8 @@ const SENSE2 = [
   { pre: places, a: { type: "keepPlace", node: "there" } },
   { pre: places, a: { type: "forgetPlace", node: "there" } },
   { pre: places, a: { type: "place", who: ["rogue"], node: "there" } },
+  // A sigil given (docs/specs/rules-expansion.md, C4): a permanent circle of a place of the world, to a creature.
+  { pre: (s) => { places(s); s.world.nodes.there.entries = [{ id: "ring", name: "The ring", kind: "circle", sigil: "Three owls" }]; }, a: { type: "sigil", who: "rogue", node: "there", entry: "ring" } },
   { pre: (s) => { places(s); delete s.world.nodes.there.added; }, a: (s) => ({ type: "resetPlace", node: "there", map: s.parked?.there ? structuredClone(s.parked.there.map) : null }) },  // Purses and shops (docs/specs/shops.md, P3): a market, a store shown to all with the DM trading, a loot package.
   { a: { type: "market", add: MKT } },
   { pre: (s) => apply(s, { type: "market", add: MKT }, DM), a: { type: "market", remove: "mkt" } },

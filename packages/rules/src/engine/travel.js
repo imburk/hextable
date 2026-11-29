@@ -13,6 +13,7 @@ import {
   nodeOf, parkedBattles, parkedOf, pinOf, placeName, newRecord, setPin, STALE_CHOICES, staleQuestion, TRAVEL_LIMITS,
 } from '../places.js';
 import { indexProblem } from '../worldpack.js';
+import { showPlace as makeKnown, sigilsOf, sigilText } from '../known.js';
 import { fail } from './shared.js';
 import { lookAround, unfollow } from './world.js';
 import { dawn } from './rests.js';
@@ -355,15 +356,60 @@ function worldIndex(s, a, ctx, ev) {
   count <= TRAVEL_LIMITS.nodes || fail(`With the places made or kept at this table, the world would have ${count} places; a world has at most ${TRAVEL_LIMITS.nodes}.`);
   if (old?.at) next.at = structuredClone(old.at);
   if (old?.came) next.came = structuredClone(old.came);
+  // The sigils creatures know are the table's: kept through a new pack, but only those circles the new pack still has (with a sigil).
+  const lost = [];
+  if (isRec(old?.sigils)) {
+    for (const [who, list] of Object.entries(old.sigils)) {
+      const keep = (Array.isArray(list) ? list : []).filter((g) => isRec(g) && typeof g.node === 'string' && (next.nodes[g.node]?.entries ?? []).some((en) => en.id === g.entry && typeof en.sigil === 'string'));
+      if (keep.length !== (Array.isArray(list) ? list.length : 0)) lost.push(who);
+      if (keep.length) (next.sigils ??= {})[who] = structuredClone(keep);
+    }
+  }
   s.world = next;
   const replaced = !!old?.id;
   const goneText = gone.length ? ` ${gone.map((id) => placeName(s, id)).join(', ')} ${gone.length === 1 ? 'is' : 'are'} not in it: kept as left, marked gone.` : '';
   ev.push({ type: 'worldLoaded', id: ix.id, name: ix.name, version: ix.version, ...(replaced ? { replaced: true } : {}), gone,
-    text: `${ix.name}, version ${ix.version}, was ${replaced ? 'loaded in place of the world this table had' : 'loaded'}: ${n(Object.keys(ix.nodes).length, 'place')}, ${n(ix.routes.length, 'route')}, ${n(ix.tables.length, 'encounter table')}.${goneText}` });
+    text: `${ix.name}, version ${ix.version}, was ${replaced ? 'loaded in place of the world this table had' : 'loaded'}: ${n(Object.keys(ix.nodes).length, 'place')}, ${n(ix.routes.length, 'route')}, ${n(ix.tables.length, 'encounter table')}.${goneText}${lost.length ? ` A circle the new pack lacks (or has with no sigil) was dropped from what ${lost.length === 1 ? 'one creature knows' : `${lost.length} creatures know`}.` : ''}` });
+}
+
+const isRec = (o) => !!o && typeof o === 'object' && !Array.isArray(o);
+export const SIGIL_CAP = 50;
+// Who a creature id names, in the place in play or in a parked place: the record, or null.
+function creatureAnywhere(s, id) {
+  if (own(s.entities, id)) return s.entities[id];
+  for (const rec of Object.values(s.parked ?? {})) if (own(rec?.entities, id)) return rec.entities[id];
+  return null;
+}
+// `sigil { who, node, entry, take? }`: the DM gives a creature the sigil of a permanent circle (the `sigil` of an entry of kind
+// `circle` of a battle place of the world), or takes it away. A party creature that is given one makes its place and circle known to the
+// table (so a player can name it, and is sent it in the ids they were given); a monster's is the DM's alone. Everything is checked first.
+function sigil(s, a, ctx, ev) {
+  dmOnly(ctx, 'give or take a sigil');
+  Object.keys(s.world?.nodes ?? {}).length > 0 || fail('This table has no world.');
+  typeof a.who === 'string' || fail('Name who.');
+  const e = creatureAnywhere(s, a.who) || fail('No such creature.');
+  const n = nodeNamed(s, a.node);
+  typeof a.entry === 'string' || fail('Name the circle by its entry id.');
+  const en = isBattle(n) ? (n.entries ?? []).find((x) => x.id === a.entry && x.kind === 'circle' && typeof x.sigil === 'string') : null;
+  en || fail(`${placeName(s, a.node)} has no circle with a sigil called "${String(a.entry).slice(0, 60)}".`);
+  a.take === undefined || typeof a.take === 'boolean' || fail('"take" is true or false.');
+  const have = sigilsOf(s, e.id), has = have.some((g) => g.node === a.node && g.entry === a.entry);
+  if (a.take) has || fail(`${e.name} does not know that sigil.`);
+  else {
+    !has || fail(`${e.name} already knows that sigil.`);
+    have.length < SIGIL_CAP || fail(`${e.name} knows ${SIGIL_CAP} sigils already.`);
+  }
+  const list = (own(s.world.sigils, e.id) && Array.isArray(s.world.sigils[e.id]) ? s.world.sigils[e.id] : []).filter((g) => !(isRec(g) && g.node === a.node && g.entry === a.entry));
+  if (!a.take) list.push({ node: a.node, entry: a.entry });
+  if (list.length) (s.world.sigils ??= {})[e.id] = list;
+  else if (own(s.world.sigils, e.id)) { delete s.world.sigils[e.id]; if (!Object.keys(s.world.sigils).length) delete s.world.sigils; }
+  if (!a.take && e.side === 'party') makeKnown(s, { node: a.node, entry: a.entry });
+  ev.push({ type: a.take ? 'sigilTaken' : 'sigilGiven', who: e.id, name: e.name, node: a.node, entry: a.entry, place: placeName(s, a.node), circle: en.name, sigil: sigilText(s, { node: a.node, entry: a.entry }) });
 }
 
 export const handlers = {
   worldIndex,
+  sigil,
   // { type: 'enter', pin, who?, map?, stale? }: from the navigation node in play into the place a pin leads to, at the
   // pin's entry (or that place's default). `who` defaults to the party at that pin or at no pin, or, with nobody there,
   // the whole party in the node (going between pins is `jump`, W5).

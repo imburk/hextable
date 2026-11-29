@@ -20,6 +20,9 @@ export const MAP_LIMITS = { levels: 40, tiles: 20000, walls: 5000, objects: 2000
 // What an entry is (docs/specs/travel.md, Decision 3): a named group of starts where a party arrives.
 // `near` and `far` are the two ends of a map used for a fight; a `circle` names its permanent circle object.
 export const ENTRY_KINDS = ['gate', 'dock', 'circle', 'landing', 'near', 'far', 'other'];
+// A permanent circle's sigil (docs/specs/rules-expansion.md, C4): the DM's own words, 1 to 40 letters, on a `circle` entry only.
+export const SIGIL_MAX = 40;
+export const sigilKey = (s) => String(s).trim().replace(/\s+/g, ' ').toLowerCase();
 
 export const newMap = (over = {}) => ({
   format: MAP_FORMAT, id: 'map', name: 'Untitled map', grid: 'hex', cellFeet: 5,
@@ -126,6 +129,25 @@ function tileProblem(t, k, id, nested) {
 
 // What is wrong with a map document, as a list of sentences. Empty means it can be played.
 // Later parts of the spec (walls, objects, regions) add their own checks through `extra`.
+// What is odd about a map but does not stop it loading (old maps must load): a circle entry whose starts are not all within 5 feet
+// of its circle's object, where a creature through a portal would be set down (docs/specs/rules-expansion.md, C4 decision 7).
+// Plain sentences, [] when nothing is. Reads the document and changes nothing.
+export function mapWarnings(doc) {
+  const out = [];
+  if (!doc || typeof doc !== 'object' || !Array.isArray(doc.entries) || !Array.isArray(doc.starts) || !Array.isArray(doc.objects)) return out;
+  let G;
+  try { G = gridOf(doc); } catch { return out; }
+  const feet = Number.isFinite(doc.cellFeet) ? doc.cellFeet : 5;
+  for (const en of doc.entries) {
+    if (!en || en.kind !== 'circle') continue;
+    const o = doc.objects.find((x) => x && x.id === en.object);
+    if (!o?.at) continue;
+    const starts = doc.starts.filter((st) => st && st.entry === en.id);
+    if (!starts.length || starts.some((st) => !Number.isInteger(st.q) || !Number.isInteger(st.r) || G.dist(st, o.at) * feet > 5)) out.push(`Entry "${en.id}" is a circle, and its starts are not all within 5 feet of its object "${o.id}": a creature through a portal is set down by them.`);
+  }
+  return out;
+}
+
 export function lintMap(doc, extra = []) {
   const bad = [];
   if (!doc || typeof doc !== 'object' || Array.isArray(doc)) return ['It is not a map document.'];
@@ -236,6 +258,10 @@ export function lintMap(doc, extra = []) {
     if (!ENTRY_KINDS.includes(en.kind)) bad.push(`Entry "${en.id}" has kind "${en.kind}"; it can be ${ENTRY_KINDS.join(', ')}.`);
     if (en.kind === 'circle' && !doc.objects.some((o) => o && o.id === en.object)) bad.push(`Entry "${en.id}" is a circle and names no object of the map as its circle.`);
     if (en.kind !== 'circle' && en.object !== undefined) bad.push(`Entry "${en.id}" names an object, and only a circle does.`);
+    if (en.sigil !== undefined) {
+      if (en.kind !== 'circle') bad.push(`Entry "${en.id}" has a sigil, and only a circle does.`);
+      else if (!(typeof en.sigil === 'string' && en.sigil.trim().length > 0 && [...en.sigil].length <= SIGIL_MAX)) bad.push(`Entry "${en.id}" has a sigil that is not 1 to ${SIGIL_MAX} letters.`);
+    }
     if (!doc.starts.some((st) => st.entry === en.id)) bad.push(`Entry "${en.id}" has no start.`);
   }
   for (const st of doc.starts) if (st.entry !== undefined && !entryIds.has(st.entry)) bad.push(`The start at ${st.q},${st.r} belongs to an entry that does not exist: "${st.entry}".`);

@@ -306,6 +306,7 @@ export function describeStep(action, events, before, after) {
     case 'forgetPlace': label = { label: `${place(ev('placeForgotten'))} was let go`, shown: null }; break;
     case 'keepPlace': label = { label: `${place(ev('placeKept'))} was kept as it was left`, shown: null }; break;
     case 'resetPlace': label = { label: `${place(ev('placeReset'))} was put back as prepared`, shown: null }; break;
+    case 'sigil': { const g = ev('sigilGiven') ?? ev('sigilTaken'); label = { label: `${g?.name ?? 'Someone'} ${g?.type === 'sigilTaken' ? 'lost' : 'learned'} the sigil of ${g?.circle ?? 'a circle'} at ${g?.place ?? 'a place'}`, shown: null }; break; }       // the DM's; players are told nothing, and no sigil, place or circle is in the label
     case 'nodeAdd': label = { label: `A place was added: ${place(ev('nodeAdded'))}`, shown: null }; break;
     case 'startEncounter': label = 'The fight began'; break;
     case 'endEncounter': label = 'The fight was ended'; break;

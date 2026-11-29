@@ -382,4 +382,24 @@ export const objects = [
     ],
     text: 'A glyph inscribed by a spell on the ground or inside a closable container. It waits, nearly imperceptible, until something sets it off; what it does is held by the spell that made it.',
   },
+  {
+    // The mouth of a Teleportation Circle (docs/specs/rules-expansion.md, C4). A generic Hextable definition, not SRD text: the spell lays
+    // these, one object to a cell, all naming one lasting effect. It is a gate out: nothing comes back through it. The step is a
+    // placeholder so that path-finding treats the cell as a known place of danger; the engine takes whoever steps in to the circle
+    // the sigil names (Engine 2), and until that is built the DM sends them with `place`.
+    id: 'portal', name: 'Portal', kind: 'thing', source: 'Hextable', tier: 'assist', checked: false,
+    states: { open: { name: 'open', blocks: [] }, closed: { name: 'closed', blocks: [] } },
+    initial: 'open', magic: true,
+    use: [],
+    triggers: [{ on: 'enter', from: ['open'], effects: [{ manual: 'A creature that steps into the portal is taken to the circle its sigil names and set down within 5 feet of it, or in the nearest unoccupied space.' }] }],
+    text: 'A shimmering disc that stands where a Teleportation Circle was cast. A creature that steps into it appears at the circle on the far side. It opens only one way.',
+  },
+  {
+    // A permanent circle (docs/specs/rules-expansion.md, C4): the object a `circle` entry of a map names, whose sigil the DM writes on the entry.
+    id: 'teleportation-circle', name: 'Teleportation circle', kind: 'thing', source: 'Hextable', tier: 'auto', checked: false,
+    states: { inscribed: { name: 'inscribed', blocks: [] } },
+    initial: 'inscribed', magic: true,
+    use: [],
+    text: 'A permanent circle of inscribed sigils, 5 feet in radius, that a Teleportation Circle spell can open a portal to. Its sigils are written on the map entry that names it.',
+  },
 ];
