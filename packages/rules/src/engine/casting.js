@@ -5,7 +5,7 @@ import { CONTENT, SPELLS } from '../content/index.js';
 import { BRANCHES, CHOICES } from '../content/schema.js';
 import { begin, rangeAt, scaleSteps, sharedRolls, targetCount, walk as walkSteps } from '../effects.js';
 import { breakConcentration, durationMinutes, effectsOf, endEffect, glyphKnown, endWards, ON, startEffect, thisTurn, turnKey } from '../durations.js';
-import { entered, shiftZone, snapshot, spaceOf, zonesOf } from '../zones.js';
+import { entered, holds, shiftZone, snapshot, spaceOf, zonesOf } from '../zones.js';
 import { globesOf, inGlobe, silentAt } from '../terrain.js';
 import { apart, footprint, FT, gap, ground, landing, overlapAt, sizeOf, under, unseenAt } from '../space.js';
 import { canSee, hiddenFrom, lightAt } from '../sight.js';
@@ -696,6 +696,7 @@ function againSpell(s, a, ctx, ev) {
   again || fail(`${fx.name} has no later action.`);
   up(e) || fail(`${e.name} is down.`);
   able(e);
+  if (again.move !== undefined) return againMove(s, a, ev, e, fx, sp, again);
   const time = again.time, same = again.aim === 'same';
   const casterLevel = e.level, slot = fx.level ?? sp.level;
   const range = typeof sp.range === 'number' ? rangeAt(sp.def, casterLevel) : sp.range;
@@ -762,6 +763,40 @@ function againSpell(s, a, ctx, ev) {
   if (unseen.length) for (const x of ev.slice(from)) if (x.type === 'manual') x.hush = true;
   const note = (text) => ev.push({ type: 'manual', actor: e.id, name: sp.name, text, partial: true });
   if (unscaled) note(`Done again at level ${slot}. The engine could not add ${unscaled}; the DM does.`);
+  if (sp.def.tier !== 'auto' && !ev.some((x) => x.type === 'manual' && !x.partial)) ev.push({ type: 'manual', actor: e.id, name: sp.name, text: sp.def.text, partial: true, standing: sp.def.tier, spell: sp.id });
+  checkEnd(s, ev);
+}
+
+// A zone spell's later action (`again: { time, move }`; the #1017 amendment): the area is put somewhere else, whole, up to `move` feet from where its point is, and the zone's own steps go off on every
+// creature it moves onto, as on one that enters it (Moonbeam: "you can take a Magic action on later turns to move the Cylinder up to 60 feet ... A creature also makes this save when the spell's area
+// moves into its space"). `{ type: 'again', actor, effect, hex }`. No range from the caster and no sight is asked (the SRD asks for neither, and `moveZone` asks for neither). A creature that stays inside
+// as the area moves is not caught again by the move. A creature newly in it is revealed first, as one caught in the area when the spell is cast is; a zone that leaves some creatures alone and says
+// nothing of them (`seen`, `foes`) reveals nobody. Every refusal comes before anything is spent or changed, and none depends on who stands where.
+function againMove(s, a, ev, e, fx, sp, again) {
+  const z = fx.zone;
+  (z && z.origin && !z.follows) || fail(`${fx.name} has no area to move.`);
+  for (const k of ['toward', 'target', 'targets']) a[k] === undefined || fail(`${sp.name}'s area is moved to a point: leave out "${k}".`);
+  const G = gridOf(s.map), to = a.hex, time = again.time;
+  (to && Number.isInteger(to.q) && Number.isInteger(to.r)) || fail(`Pick where ${fx.name} moves to.`);
+  const feet = G.dist(z.origin, to) * FT;
+  feet > 0 || fail(`${fx.name} is there already.`);
+  feet <= again.move || fail(`That is ${feet} ft. ${fx.name} moves ${again.move} ft.`);
+  const ground = landing(s.map, to, z.origin.z) || fail("There's nothing there for it to stand on.");      // the height is found from where the area is now, not from where the caster stands
+  const at = { q: to.q, r: to.r, z: ground.z }, lay = aimArea(s, e, fx.name, z.area, Infinity, at), origin = lay.origin ?? at;
+  lay.hexes.length > 0 || fail(`The engine cannot lay out ${fx.name} there.`);
+  if (s.encounter) {
+    need(s, e, time);
+    if (time === 'action' && s.encounter.flags[`surge:${e.id}`] && s.encounter.flags[`magic:${e.id}`]) fail('The extra action from Action Surge can\'t be used for a Magic action.');
+    if (time === 'action') s.encounter.flags[`magic:${e.id}`] = true;
+    s.encounter.budget[time]--;
+  }
+  showPlace(s, e, ev);
+  const before = snapshot(s), from = { q: z.origin.q, r: z.origin.r };
+  ev.push({ type: 'act', actor: e.id, action: `again:${sp.id}`, name: sp.name, hexes: lay.hexes, targets: [] });
+  ev.push({ type: 'zoneMoved', fx: fx.id, name: fx.name, by: e.id, from, to: { q: origin.q, r: origin.r } });
+  shiftZone(s, ev, KIT, fx, { hexes: lay.hexes, origin });
+  if (z.on.includes('enter') && !z.seen && !z.foes) for (const t of living(s)) if (holds(s, fx, t) && !before?.[t.id]?.has(fx.id)) reveal(s, t, ev);
+  entered(s, ev, KIT, before);
   if (sp.def.tier !== 'auto' && !ev.some((x) => x.type === 'manual' && !x.partial)) ev.push({ type: 'manual', actor: e.id, name: sp.name, text: sp.def.text, partial: true, standing: sp.def.tier, spell: sp.id });
   checkEnd(s, ev);
 }
@@ -921,6 +956,10 @@ function castSpell(s, a, ctx, ev, item) {
     if (!mm.has.subtle && (item ? item.comps : sp.def.components ?? []).includes('v') && silentAt(s, e.pos)) fail(`${e.name} cannot cast ${sp.name} here: it has a Verbal component and ${e.name} stands in a Sphere of Silence.`);
     // A touch its familiar delivers (`a.deliver`): reached from the familiar, for its Reaction (checked now, spent below).
     const toucher = deliverFor(s, e, sp, a);
+    // `again.open` (docs/specs/rules-expansion.md, "A spell's later action", the #1017 amendment): the cast only starts the spell. It names nothing and catches nobody, so its aim fields
+    // (`hex`, `toward`, `target`, `targets`) are not read: neither needed nor refused (a field that is never looked at can tell a player nothing). The steps are the later action's (`againSpell`).
+    const open = sp.def.again?.open === true;
+    !(open && toucher) || fail(`${sp.name} touches nobody when it is cast: its caster uses it later.`);
     // Eldritch Spear (`spellRange: { spell, add }`): that spell's range is longer by so many feet.
     const spear = (e.feats ?? []).reduce((n, f) => n + (f.spellRange?.spell === a.spell ? f.spellRange.add : 0), 0);
     // The range grown by character level (`higher.range`: Spare the Dying) is the spell's own before a Metamagic or the Spear changes it.
@@ -938,7 +977,8 @@ function castSpell(s, a, ctx, ev, item) {
     // Globe of Invulnerability: a spell of a level below the Globe's (its slot level less one; a spell cast with a higher slot "takes on the higher level for that casting", SRD, so the slot counts) cast from outside it cannot affect anything within it. A spell
     // aimed at creatures may target one inside, and has no effect on it (as an invalid target: `warded`, below); the inside is left out of the area of one aimed at an area. What the caster stands in is judged by where it stands, never by who is hidden in it.
     const globes = globesOf(s).filter((fx) => Math.max(slot, sp.level) <= fx.level - 1 && !inGlobe(s, fx, e)), globed = (x) => globes.some((fx) => inGlobe(s, fx, x));
-    if (wallStep) {
+    if (open) targets = [];      // nothing is aimed at
+    else if (wallStep) {
       plan = wallPlan(s, e, sp.name, wallStep.wall.panels, range, a, ctx.role !== 'dm');
       hexes = plan.cells;
     } else if (sp.aim === 'area') {
@@ -1008,7 +1048,7 @@ function castSpell(s, a, ctx, ev, item) {
       (Number.isInteger(slot) && slot >= sp.level && slot <= 9) || fail(`${sp.name} needs a spell slot of level ${sp.level} or higher.`);
       e.slots[slot] > 0 || fail(`${e.name} has no level ${slot} spell slots left.`);
     }
-    const aimed = sp.aim === 'area' || sp.aim === 'creature';
+    const aimed = !open && (sp.aim === 'area' || sp.aim === 'creature');      // an open cast harms nobody: it starts no fight
     // E23 as amended by #585: under the table rule `strikeFirst` ('casts' or 'all'; resolve.js strikesFirst) and no
     // fight, a harmful cast lands and then the fight starts (landThenFight, below). Otherwise (the SRD's way, and a new table's) a harmful
     // cast aimed at others outside a fight starts the fight and is not cast: the caster casts it on its turn.
@@ -1106,7 +1146,8 @@ function castSpell(s, a, ctx, ev, item) {
       fx = startEffect(s, { name: sp.name, spell: a.spell, source: e.id, conc: sp.def.concentration, duration: mm.duration ?? lasts, level: Math.max(slot, sp.level) });
       // Whom a spell aimed at creatures (or at its caster) was aimed at, less those it can do nothing to: where the engine puts no part on any of them
       // (a spell the DM applies), this is how Dispel Magic knows the spell is on them (engine/rolls.js, dispel).
-      if (sp.aim === 'creature' || sp.aim === 'self') fx.aimed = [...new Set(targets.filter((t) => !invalid.includes(t) && !wardLost.has(t.id)).map((t) => t.id))];
+      if (open) fx.aimed = [e.id];      // an open spell is on its caster
+      else if (sp.aim === 'creature' || sp.aim === 'self') fx.aimed = [...new Set(targets.filter((t) => !invalid.includes(t) && !wardLost.has(t.id)).map((t) => t.id))];
       // Extended Spell: Advantage on saves to keep Concentration on it, for as long as it lasts.
       if (mm.has.extended && sp.def.concentration) fx.parts.push({ target: e.id, modifier: { on: 'concentration', op: 'advantage' } });
       ev.push({ type: 'effectStart', fx: fx.id, name: fx.name, source: e.id, conc: fx.conc, lasts: fx.lasts, targets: lightOnly ? [] : [...new Set(targets.map((t) => t.id))] });   // as aimed: an invalid target is named like one that made its save
@@ -1168,7 +1209,7 @@ function castSpell(s, a, ctx, ev, item) {
       ev.push({ type: 'note', id: e.id, text: `${evo.empower.name}: +${evo.empower.add} damage` });
       evo.empower.done = true;
     }
-    begin(s, {
+    if (!open) begin(s, {
       steps, actor: e.id, targets: sp.aim === 'none' ? null : sp.aim === 'object' || sp.aim === 'wall' || object ? [e.id] : hit.map((t) => t.id),
       src: { name: sp.name, ...(object ? { object: object.id } : {}), ...(wall ? { wall } : {}), dc: st.dc, attack: st.attack, range, ...(sp.level === 0 ? { cantrip: true } : {}), healMod, ...(fx ? { fx: fx.id } : {}),
         ...(mm.has.careful ? { careful: [...a.careful] } : {}), ...(mm.has.heightened ? { heightened: a.heightened } : {}), ...(areaOrigin ? { origin: areaOrigin } : {}), ...(except ? { except } : {}), ...(blocked.length ? { blocked } : {}), ...(tpTo ? { to: tpTo } : {}),
@@ -1200,7 +1241,7 @@ function castSpell(s, a, ctx, ev, item) {
     if (zoneDef?.ward && fx?.zone && !shellSeen(s, e)) note(`${sp.name}: the caster is hiding, so the engine does not bar the party's creatures from it (a refusal would tell the players something is there). It holds creatures the DM plays; the DM keeps the party's creatures of the chosen types out${zoneDef.ward === 'bar' ? '' : ' (or in, if reversed)'}.`);
     const toldAlready = ev.slice(before).some((x) => x.type === 'manual' && !x.partial);
     if (sp.def.tier !== 'auto' && !toldAlready && !allLost) ev.push({ type: 'manual', actor: e.id, name: sp.name, text: sp.def.text, partial: true, standing: sp.def.tier, spell: sp.id });
-    if (unscaled) note(`Cast ${item ? `at level ${slot}` : `with a level ${slot} slot`}. The engine could not add ${unscaled}; the DM does.`);
+    if (unscaled && !open) note(`Cast ${item ? `at level ${slot}` : `with a level ${slot} slot`}. The engine could not add ${unscaled}; the DM does.`);
     if (fx?.bound) settle(s, ev, fx, targets);
     else if (fx && fx.until === null) note(`${sp.name} lasts ${sp.def.duration}. The engine cannot time that; the DM ends it.`);
     done();

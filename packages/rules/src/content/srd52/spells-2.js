@@ -488,9 +488,10 @@ export const spells2 = [
     zone: {"on": ["enter", "turnEnd"], "once": "turn", "atCast": true},
     effects: [{"save": "con", "half": true, "onFail": [{"damage": "2d10", "type": "radiant"}]}],
     higher: {"slot": {"damage": "1d10"}},
+    again: {"time": "action", "move": 60},
     roll: "save:con",
     tier: "assist", checked: true,
-    text: "A 5-foot-radius, 40-foot-high column of pale light for up to a minute of Concentration: each creature in it when it appears, and each that enters it or ends its turn there (at most once a turn), makes a Constitution save, taking 2d10 radiant damage on a failure or half on a success; damage grows with higher slots. The engine runs the column where it was placed; the DM moves it (a Magic action, up to 60 feet, which also makes those it moves onto save), reverts shape-shifters and sheds its Dim Light.",
+    text: "A 5-foot-radius, 40-foot-high column of pale light for up to a minute of Concentration: each creature in it when it appears, and each that enters it or ends its turn there (at most once a turn), makes a Constitution save, taking 2d10 radiant damage on a failure or half on a success; damage grows with higher slots. On a later turn the caster can take a Magic action to move the column up to 60 feet (the again action), and a creature it moves onto makes the save as one that enters. The DM reverts shape-shifters and sheds its Dim Light.",
   },
   {
     id: "pass-without-trace", name: "Pass without Trace", source: "SRD 5.2.1",

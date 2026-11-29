@@ -720,7 +720,7 @@ class Reading {
       return;
     }
     const when = z.on.filter((x) => Object.hasOwn(ZONE_ON_WORDS, x)).map((x) => ZONE_ON_WORDS[x]);
-    const moves = a.shape === 'emanation' ? 'It moves with the caster and never affects the caster.' : 'It stays where it was laid out.';
+    const moves = a.shape === 'emanation' ? 'It moves with the caster and never affects the caster.' : isInt(this.def.again?.move) ? 'It stays where it was laid out until its caster moves it with the later action below.' : 'It stays where it was laid out.';
     this.line(`${cap1(AREA_WORDS[a.shape](a))} stays for as long as the spell lasts. ${moves}`);
     const own = Array.isArray(z.effects) && z.effects.length > 0;
     this.line(z.atCast === true ? `As it appears, the steps ${own ? 'listed after the zone\'s own' : 'below'} run on each creature in it.` : 'As it appears it affects nobody.');
@@ -779,11 +779,25 @@ class Reading {
     const g = this.def.again;
     if (g === undefined) return;
     if (!isObj(g)) return this.bad('`again` is not an object.');
-    this.odd(g, ['time', 'aim'], '`again`');
+    this.odd(g, ['time', 'aim', 'open', 'move'], '`again`');
     if (g.time !== 'action' && g.time !== 'bonus') return this.bad('`again.time` is not "action" or "bonus".');
     if (g.aim !== undefined && g.aim !== 'new' && g.aim !== 'same') return this.bad('`again.aim` is not "new" or "same".');
+    if (g.open !== undefined && g.open !== true) return this.bad('`again.open` is not true.');
     const as = g.time === 'action' ? 'an action' : 'a Bonus Action', where = g.aim === 'same' ? 'to the creatures it first caught' : aim === 'area' ? 'at a new point' : 'at a new aim of the same kind';
-    this.line(`On a later turn, as ${as}, the caster can do this again ${where}, at the level it was cast at, while the spell lasts and the caster is its source. It is not a new casting: no slot, no components, no Counterspell, and Concentration is not made again. In a fight it spends ${as === 'an action' ? 'the Magic action' : 'the Bonus Action'}.`);
+    const not = `It is not a new casting: no slot, no components, no Counterspell, and Concentration is not made again. In a fight it spends ${as === 'an action' ? 'the Magic action' : 'the Bonus Action'}.`;
+    // A zone's later action (`move`, engine/casting.js `againMove`): the area is put somewhere else and the zone's own steps go off on what it moves onto.
+    if (g.move !== undefined || this.def.zone !== undefined) {
+      if (!isInt(g.move)) return this.bad('`again` on a spell with a zone is { time, move: feet }.');
+      if (this.def.zone === undefined) return this.bad('`again.move` is for a spell with a zone.');
+      this.num('again.move', g.move, 'feet');
+      return this.line(`On a later turn, as ${as}, the caster can move the area up to ${g.move} feet (from where its point is, to a point it names; no range from the caster and no sight is asked), while the spell lasts and the caster is its source. A creature the area moves onto has entered it${Array.isArray(this.def.zone?.on) && this.def.zone.on.includes('enter') ? ': the zone goes off on it as on one that walks in' : ', and this zone does nothing to a creature for entering'}; one that stays inside as it moves is not caught again by the move. ${not}`);
+    }
+    // `open` (engine/casting.js): the cast runs none of the steps; they are the later action's alone.
+    if (g.open === true) {
+      if (g.aim === 'same') return this.bad('`again.open` is not for `aim: "same"`.');
+      return this.line(`Casting it does none of this: the cast only starts the spell, names no target and catches nobody. While the spell lasts and the caster is its source, as ${as} (on the turn of the cast too, if that time is left), the caster can do it ${aim === 'area' ? 'at a point' : aim === 'self' ? 'to itself' : 'at an aim of this kind'}, at the level it was cast at. ${not}`);
+    }
+    this.line(`On a later turn, as ${as}, the caster can do this again ${where}, at the level it was cast at, while the spell lasts and the caster is its source. ${not}`);
   }
 
   // What grows with the slot or the caster's level (effects.js scaleSteps, targetCount).

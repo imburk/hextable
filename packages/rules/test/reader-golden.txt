@@ -1453,6 +1453,41 @@ When it is cast, the DM is shown the author's description (unless a step has alr
 Not checked against any rulebook.
 DM: Whatever the description says beyond the steps above.
 
+== hb-test-mending-aura
+"Mending Aura" (level 3 abjuration, 30 feet, action, 1 minute, concentration).
+Components: Verbal and Somatic (speaking it gives away a hidden caster).
+On the spell lists of: wizard.
+Sorted under: healing.
+Its roll: no attack roll and no saving throw.
+One creature within 30 feet regains 2d6 Hit Points.
+The caster picks the creatures, each one only once; a wall between the caster and a creature keeps it from being picked.
+Cast with a higher slot, +1d6 healing for each level above 3rd.
+Casting it does none of this: the cast only starts the spell, names no target and catches nobody. While the spell lasts and the caster is its source, as a Bonus Action (on the turn of the cast too, if that time is left), the caster can do it at an aim of this kind, at the level it was cast at. It is not a new casting: no slot, no components, no Counterspell, and Concentration is not made again. In a fight it spends the Bonus Action.
+It lasts up to 1 minute. The engine times it, and when it ends, so does everything it put on creatures.
+It needs Concentration: it also ends if the caster loses Concentration or begins concentrating on another spell.
+Tier: auto. The engine rolls and applies all of this.
+Not checked against any rulebook.
+
+== hb-test-pale-beam
+"Pale Beam" (level 2 evocation, 120 feet, action, 1 minute, concentration).
+Components: Verbal and Somatic (speaking it gives away a hidden caster).
+On the spell lists of: wizard.
+Sorted under: damage.
+Its roll: the target makes a Constitution saving throw.
+A cylinder 5 feet in radius and 40 feet high stays for as long as the spell lasts. It stays where it was laid out until its caster moves it with the later action below.
+As it appears, the steps below run on each creature in it.
+From then on, the steps below run on a creature each time it enters the area (or the area reaches it) or ends its turn there, at most once a turn for each creature. Each creature rolls its own damage.
+That creature makes a Constitution saving throw.
+On a failure it takes 2d10 radiant damage; on a success, half.
+The cylinder is centred on a point the caster picks within 120 feet; it catches every creature in it, the caster too if the caster is in it; a wall between the area's origin and a creature keeps that creature out.
+Saving throws are against the caster's spell save DC.
+Cast with a higher slot, +1d10 for each level above 2nd.
+On a later turn, as an action, the caster can move the area up to 60 feet (from where its point is, to a point it names; no range from the caster and no sight is asked), while the spell lasts and the caster is its source. A creature the area moves onto has entered it: the zone goes off on it as on one that walks in; one that stays inside as it moves is not caught again by the move. It is not a new casting: no slot, no components, no Counterspell, and Concentration is not made again. In a fight it spends the Magic action.
+It lasts up to 1 minute. The engine times it, and when it ends, so does everything it put on creatures.
+It needs Concentration: it also ends if the caster loses Concentration or begins concentrating on another spell.
+Tier: auto. The engine rolls and applies all of this.
+Not checked against any rulebook.
+
 == hb-test-life-leech
 "Life Leech" (level 3 necromancy, touch, action, 1 minute, concentration).
 Components: Verbal and Somatic (speaking it gives away a hidden caster).
