@@ -10,7 +10,7 @@ import { isPortalSpell, portalTap, portalDests, portalDest, portalArgs, portalPr
 import { isGlyphSpell, isSymbol, symbolOptions, holdsSpell, glyphTap, closableAt, glyphArgs, glyphKeys, glyphPreview, glyphWords, onOptions, feetOptions, whoOptions, typeOptions, toggleType, storable, storedOptions, storedSlots, storedSlotOptions } from './glyphaim.js';
 import { objectsFor, objectAt, objectOptions, objectWords, isObjectAim } from './objectaim.js';
 import { wallsFor, wallAt, wallOptions, stoneWords, wallArg, isWallAim, wallNeeded } from './wallpick.js';
-import { strikeOf, isWallAttack, wallTarget, wallResult, wallFloat, wallSub, wallable, wallsToHit, wallTapped, hitWallAction, hitWords, wallOk } from './hitwall.js';
+import { strikeOf, isWallAttack, wallTarget, wallResult, wallFloat, wallSub, wallable, wallsToHit, wallTapped, wallHovered, hoverWords, hitWallAction, hitWords, wallOk } from './hitwall.js';
 import { wallTap, wallToward, towardArg, wallWords, isWall, isStone, stoneMost, panelFeet, chainTap, chainPanels, stoneArgs, panelKeys, stonePreview, panelWords, rollMode, rollWords, rollAct, rollers, isWard, wardKinds, wardToggle, wardArg, wardWords, wardOptions, reverseOptions } from './wallaim.js';
 import { leapState } from './leapui.js';
 import { moveOptions, acShown, current, inFight, up, hostile, targetsFor, areaHexes, areaTargets, spellStats, clockText, mod, recall, passive, aloft, FT, fromPool, attacksLeft, actionSpent, ownerOf, BOND_KINDS, apply } from './shared/engine.js';
@@ -730,6 +730,13 @@ function hitOffers(e) {
   const atk = strikeOf(e, mode.id);
   return wallsToHit(S, e, atk, isDM() || T.solo ? wallOk(e.id, mode.id, dry) : null);
 }
+// A mouse over a space lights, apart from the other offered walls, the one wall a click there would attack (`mode.hoverWall`, as Stone Shape's pick does); the hint names it. Returns the hovered offer or null.
+function hitHover(walls, hl) {
+  const o = walls.find((x) => x.id === mode.hoverWall);
+  hl.range = walls.filter((x) => x !== o).flatMap((x) => x.hexes);
+  hl.area = o ? o.hexes : [];
+  return o ?? null;
+}
 const CP = initCompanions({ state: () => S, act: (a) => act(a), toast: (m) => toast(m), dry, setMode: (m) => setMode(m), move: MOVE, mode: () => mode, render: () => refresh(), selected: () => selId });
 
 // ---------- rendering the UI ----------
@@ -877,8 +884,8 @@ function actionAim(e, hl) {
   const def = e.actions.find((x) => x.id === mode.id), p = actionProfile(def);
   if (!p.area) {
     hl.targets = targetsFor(S, e, { action: def.id }).filter((id) => hostile(S.entities[id], e));
-    const walls = hitOffers(e);       // #986 (hitwall.js): a single weapon attack of its own may be aimed at a wall too
-    hl.range = walls.flatMap((o) => o.hexes);
+    const walls = hitOffers(e), over = hitHover(walls, hl);       // #986 (hitwall.js): a single weapon attack of its own may be aimed at a wall too
+    if (over) return { hint: hoverWords(over), go: false };
     return { hint: hl.targets.length ? `${def.name}: tap a target${coverHint(e, hl.targets)}${hitWords(def.name, walls, true)}` : walls.length ? hitWords(def.name, walls, false) : `${def.name}: nobody in reach (${p.far} ft)`, go: false };
   }
   const aimed = !!mode.aim || p.area.shape === 'emanation';
@@ -1145,10 +1152,10 @@ function refresh() {
         const bad = targetRefusals(S, e, mode.id, mode.extra, hl.targets, dry);
         if (bad.length) hl.targets = hl.targets.filter((id) => !bad.some((b) => b.id === id));
         // #981 (hitwall.js): a wall within reach is a thing to attack too, lit where the engine would take it.
-        const walls = hitOffers(e);
-        hl.range = walls.flatMap((o) => o.hexes);
+        const walls = hitOffers(e), over = hitHover(walls, hl);
         hint = hl.targets.length ? `${a.name}${mode.label ? ` with ${mode.label}` : ''}: tap a target${coverHint(e, hl.targets)}${hitWords(a.name, walls, true)}${bad.length ? ` (${bad[0].why})` : ''}`
           : bad.length ? `${a.name} with ${mode.label}: ${bad[0].why}` : walls.length ? hitWords(a.name, walls, false) : `${a.name}: nobody in reach (${a.type === 'melee' ? a.reach : a.range[1]} ft)`;
+        if (over) hint = hoverWords(over);
       }
       if (mode.kind === 'attack' && mode.flurry && hl.targets.length) hint = flurryHint(S, e, mode) || hint;
       if (mode.kind === 'feature') hint = `${mode.name}: tap a creature`;
@@ -1799,6 +1806,14 @@ R.onTap = (hit) => {
   }
 };
 R.onHover = (hex, hit) => {
+  if (wallable(mode) && S?.entities[selId]) {       // #1001: a mouse over a space lights the one wall a click there would attack
+    const k = hex ? `${hex.q},${hex.r},${hit?.id ?? ''}` : '';
+    if (k === (mode.hoverKey ?? '')) return;       // the engine is asked once for each space the pointer enters
+    mode.hoverKey = k;
+    const e = S.entities[selId], walls = hitOffers(e), o = walls.length && hex ? wallHovered(S, walls, hex, strikeOf(e, mode.id), e, gridOf(S.map), hit?.id) : null;
+    if ((o?.id ?? null) !== (mode.hoverWall ?? null)) { mode.hoverWall = o?.id ?? null; refresh(); }
+    return;
+  }
   if (mode.kind === 'spell' && isWallAim(SPELLS[mode.id]) && S?.entities[selId]) {       // a mouse over a lit wall lights that wall alone
     const sp = SPELLS[mode.id], e = S.entities[selId], over = wallAt(S, wallsFor(S, e, sp), hex)?.id ?? null;
     if (over !== (mode.hoverWall ?? null)) { mode.hoverWall = over; refresh(); }

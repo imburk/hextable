@@ -46,6 +46,14 @@ export function wallsToHit(S, e, atk, ok = null) {
 }
 // What a tap on `hex` means: the offered wall nearest it and the point of it nearest the tapped space, or null.
 export const wallTapped = (S, offers, hex, atk, e, G) => wallAt(S, offers, hex, reachOf(atk), G.center(e.pos));
+// The wall a mouse over `hex` would attack with a click: the same answer a tap gets (`wallTapped`), as the offer, or null. A creature under the pointer is what a click attacks, so it names no wall.
+export const wallHovered = (S, offers, hex, atk, e, G, over = null) => {
+  if (over && over !== e?.id) return null;
+  const got = wallTapped(S, offers, hex, atk, e, G);
+  return got ? offers.find((o) => o.id === got.id) ?? null : null;
+};
+// The hint while a mouse is over a wall the click would attack: "Click to attack this wall: 10 ft north".
+export const hoverWords = (o) => `Click to attack this wall: ${o.feet ? `${o.feet} ft${o.dir ? ` ${o.dir}` : ''}` : `beside you${o.dir ? `, ${o.dir}` : ''}`}`;
 // The action a tap sends.
 export const hitWallAction = (actor, attack, got, offers) => {
   const o = offers.find((x) => x.id === got.id);

@@ -242,6 +242,20 @@ export default async function stonewall(browser, url) {
             const v = await view();
             if (!v.lit || !/lit wall/.test(v.hint)) throw new Error(`the aim does not light the wall outside a fight: ${JSON.stringify(v)}`);
             if (go === 0) await shot('10-explore-aim');
+            if (go === 0 && !touch) {       // #1001: a mouse over the space beside the wall lights that wall alone and the hint names it; off the wall it clears; a click there attacks
+              await aim(spots.tap); await sleep(600);
+              const pt = await page.evaluate((t) => window.hextable.R.screenOf(t), spots.tap);
+              if (!pt || !(await onCanvas(page, pt.x, pt.y))) throw new Error(`hex is not on screen for the pointer: ${JSON.stringify(pt)}`);
+              await page.mouse.move(pt.x - 40, pt.y - 40); await page.mouse.move(pt.x, pt.y);
+              await wait(page, () => /^Click to attack this wall: /.test(document.getElementById('hint-text')?.textContent ?? ''), null, 5000);
+              const hv = await view();
+              if (!hv.area || !/^Click to attack this wall: (\d+ ft|beside you)/.test(hv.hint)) throw new Error(`the hover does not light the wall: ${JSON.stringify(hv)}`);
+              await shot('10b-hover');
+              await page.mouse.move(pt.x, Math.max(2, pt.y - 400)); await page.mouse.move(pt.x + 5, Math.max(2, pt.y - 405));
+              await wait(page, () => /lit wall/.test(document.getElementById('hint-text')?.textContent ?? ''), null, 5000);
+              await page.mouse.move(pt.x, pt.y);
+              await wait(page, () => /^Click to attack this wall: /.test(document.getElementById('hint-text')?.textContent ?? ''), null, 5000);
+            }
             await tapHex(spots.tap);
             await wait(page, (n) => window.hextable.state.timeline.filter((e) => e.type === 'attack' && e.wall).length > n, was, 15000);
             await idle();

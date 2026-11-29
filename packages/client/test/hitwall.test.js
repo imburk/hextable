@@ -275,3 +275,17 @@ test('a monster breaks a panel outside a fight from its action row: the row, the
   assert.ok(r.events.some(H.isWallAttack));
   assert.equal(s.encounter ?? null, null);
 });
+
+test('a mouse over a space names the one wall a click there would attack, as a tap does; over a creature, or away from every wall, it names none (#1001)', () => {
+  const s = field(), e = s.entities.fighter, G = gridOf(s.map), offers = H.wallsToHit(s, e, longsword(s)), beside = { q: 4, r: 0 };
+  const o = H.wallHovered(s, offers, beside, longsword(s), e, G);
+  assert.ok(o, 'the space beside the wall lights a wall');
+  assert.equal(o.id, H.wallTapped(s, offers, beside, longsword(s), e, G).id, 'the same wall a tap there names');
+  assert.equal(H.wallHovered(s, offers, beside, longsword(s), e, G, 'fighter')?.id, o.id, 'the attacker itself under the pointer is no target');
+  assert.equal(H.wallHovered(s, offers, beside, longsword(s), e, G, 'wizard'), null, 'another creature there is what a click attacks');
+  assert.equal(H.wallHovered(s, offers, { q: -4, r: 4 }, longsword(s), e, G), null, 'far from every wall');
+  assert.equal(H.wallHovered(s, [], beside, longsword(s), e, G), null, 'nothing offered');
+  assert.match(H.hoverWords({ feet: 10, dir: 'north' }), /^Click to attack this wall: 10 ft north$/);
+  assert.match(H.hoverWords({ feet: 0, dir: 'east' }), /beside you, east$/);
+  assert.equal(H.hoverWords({ feet: 0, dir: '' }), 'Click to attack this wall: beside you');
+});
