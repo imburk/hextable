@@ -275,7 +275,7 @@ export function localTransport({ timelineCap = TIMELINE_CAP, grid, party, saveKe
       if (sent?.type === 'setPacks') return t.on.error("A game's packs are changed with the pack message.");     // which packs there are is the browser's to say, not an action's
       if (sent?.type === 'worldIndex') return t.on.error("A game's world is loaded with the world message.");
       // The fill (as the table server does it): a map put in an action that may enter a place of the world is dropped, and the pack's put in.
-      if (!worldRead && state.world && needsMap(state, sent, null).touch) return t.on.error('The world is still being read from this browser. Try again in a moment.');
+      if (!worldRead && state.world && (needsMap(state, sent, null).touch || (state.effects ?? []).some((x) => x?.portal))) return t.on.error('The world is still being read from this browser. Try again in a moment.');
       let action;
       try { action = fillMap(state, sent, world?.data ?? null); } catch { return t.on.error("The game couldn't make sense of that action."); }
       const before = undoable(action) ? mark(state) : null;
