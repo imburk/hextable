@@ -2882,13 +2882,14 @@ test("glyph of warding (twin 6): a player's endEffect aimed at a hidden glyph's 
     { by: "dm", act: (w) => ({ type: "endEffect", effect: w.state.effects.find((x) => x.glyph)?.id ?? "fx999" }), allowError: true },
   ]), glyphPair({ source: "wizard", cells: [[3, 2]] }));
 });
-test("glyph of warding (twin 7): a visible monster really casts it through apply(), and the party walks over its cell and comes near it", () => {
+// The cast is seen in both worlds (the caster is in sight); what differs is the one hidden thing, where the glyph is: on the cell beside the party's path, or on the far side of the caster.
+test("glyph of warding (twin 7): a visible monster really casts it through apply(); where its hidden glyph lies is not told by the cast or by the party walking past", () => {
   const goblin = (w) => { const g = byName(w, "Caster"); Object.assign(g, { spells: ["glyph-of-warding"], slots: { 3: 1 }, slotsMax: { 3: 1 }, level: 5 }); };
   twin(GLYPH([
-    { by: "dm", act: (w) => ({ type: "cast", actor: byName(w, "Caster").id, spell: "glyph-of-warding", slot: 3, choice: "fire", at: { q: 5, r: 0 } }) },
+    { by: "dm", act: (w) => ({ type: "cast", actor: byName(w, "Caster").id, spell: "glyph-of-warding", slot: 3, choice: "fire", at: w.glyphAt }) },
     { by: "Pat", act: { type: "move", actor: "wizard", to: { q: 2, r: 0 } } },
     { by: "Pat", act: { type: "move", actor: "wizard", to: { q: 4, r: 0 } } },
-  ], { setup: goblin }), { hide: () => {}, plain: () => {} });
+  ], { setup: goblin }), { hide: (w) => { w.glyphAt = { q: 5, r: 0 }; }, plain: (w) => { w.glyphAt = { q: 7, r: 0 }; } });
 });
 test("glyph of warding (twin 8): an `enter` glyph set for types or foes that exclude the party creature walking over it is sent the same as a bare cell", () => {
   for (const opts of [{ types: ["aberration"] }, { who: "foes" }]) {
