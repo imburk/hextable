@@ -122,6 +122,7 @@ assist spells):**
   cantrip dice by character level.
 - Areas that last: `zone` (steps on entering or at a turn's start or end),
   `terrain` (difficult or obscured).
+- A later action the spell gives its caster while it lasts: `again: { time: 'action' | 'bonus', aim?: 'new' | 'same' }` (`docs/specs/rules-expansion.md`, "A spell's later action (`again`)"). On a later turn the caster may run the spell's own steps again, as a Magic action or a Bonus Action, at the level it was cast at: at a new aim of the spell's own shape (`new`, the default: Call Lightning's point) or against the creatures the cast first caught (`same`: Heat Metal's holder). Only on a spell with a duration and a working step, not on one with a `zone`. It is not a new casting: no slot, no components, no Counterspell, and Concentration is not made again. The action is `{ type: 'again', actor, effect, ...the cast's aim }`.
 - A choice made at casting (a skill, an ability, a damage type, a condition).
 - A reaction cast by standing instruction (`reaction: { on: hit | cast | damaged }`).
 
