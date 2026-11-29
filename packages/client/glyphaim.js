@@ -2,12 +2,14 @@
 // Glyph of Warding's cast takes `at` (the first cell) and `cells` (up to six more, each touching the first), or `within` (the id of a container that closes), and `on` ('enter', 'near' with `feet`,
 // 'use' for a container), `who` ('foes'), `types`, `choice` (the damage type) and, for a Spell Glyph, `stored` and `storedSlot`. The engine (engine/glyphs.js `planGlyph`) is the one that refuses;
 // the preview here is its own answer to the cast on a copy of the state (`glyphPreview`), shown in its words.
-import { CREATURE_TYPES } from './shared/content/schema.js';
+import { CREATURE_TYPES, SYMBOLS } from './shared/content/schema.js';
 import { key as cellKey } from './shared/grid.js';
 
 // The spell inscribes a glyph (its entry has a `glyph` step), and a Spell Glyph can be stored in it (the Explosive Rune's kind).
 export const isGlyphSpell = (sp) => (sp?.def?.effects ?? []).some((st) => st && typeof st === 'object' && 'glyph' in st);
 export const holdsSpell = (sp) => (sp?.def?.effects ?? []).some((st) => st && typeof st === 'object' && st.glyph === 'rune');
+// Symbol is the same inscribing with a `choice` of one of six effects (the engine's `SYMBOLS`); it holds no spell, and what it does when it goes off is a 60-foot Sphere that lasts 10 minutes.
+export const isSymbol = (sp) => (sp?.def?.effects ?? []).some((st) => st && typeof st === 'object' && st.glyph === 'symbol');
 export const NEAR_FEET = [5, 10, 15, 20, 25, 30];
 // A cell and the six cells touching it; on squares a 2 by 2 block.
 export const glyphMost = (G) => (G?.kind === 'square' ? 4 : 7);
@@ -65,10 +67,21 @@ export function glyphPreview(S, action, run) {
   return { ok: true, told: (r.events ?? []).filter((e) => e.type === 'manual' && e.partial).map((e) => String(e.text ?? '')) };
 }
 
+// What each of Symbol's six effects does to a creature in the Sphere that fails its save (engine/glyphs.js `SYMBOL`), in words for the sheet.
+export const SYMBOL_FACTS = {
+  death: 'Constitution save: 10d10 Necrotic, half on a success',
+  discord: 'Wisdom save or Disadvantage on attack rolls and ability checks for 1 minute',
+  fear: 'Wisdom save or Frightened for 1 minute',
+  pain: 'Constitution save or Incapacitated for 1 minute',
+  sleep: 'Wisdom save or Unconscious for 10 minutes',
+  stunning: 'Wisdom save or Stunned for 1 minute',
+};
+export const SYMBOL_LIST = SYMBOLS;
 const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
 // When it goes off, in words.
 export const goesOffWords = (st) => (st.within ? 'when the container is opened' : st.on === 'near' ? `when a creature comes within ${st.feet ?? 5} ft` : 'when a creature steps onto it');
-export function glyphWords(name, st, pv) {
+export function glyphWords(name, st, pv, effect = null) {
+  if (effect && SYMBOL_FACTS[effect]) name = `${name} (${effect.replace(/^./, (c) => c.toUpperCase())})`;
   if (pv?.ok === false && pv.why) return `${name}: ${pv.why}`;
   if (st.within) return `${name}: inscribed within the container, it goes off when it is opened. Tap the die to cast, or the container again to take it off`;
   const n = st.cells?.length ?? 0;
@@ -96,3 +109,6 @@ export function storedSlots(e, level, slot) {
   return out;
 }
 export const storedSlotOptions = (levels, now) => levels.map((l) => opt(String(l), `Level ${l} slot`, now === l));
+
+// The six effects of Symbol as the sheet's choice: each says what a failed save does. Only the names the engine's `choice` takes.
+export const symbolOptions = (now) => SYMBOLS.map((v) => opt(v, v.replace(/^./, (c) => c.toUpperCase()), v === now, SYMBOL_FACTS[v]));
