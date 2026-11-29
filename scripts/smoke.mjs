@@ -100,6 +100,7 @@ const REGISTRY = {
   'cast-aims': ['castaims'],
   stonewall: ['stonewall'],
   glyph: ['glyph'],
+  symbol: ['symbol'],
 };
 
 const only = process.env.SMOKE_ONLY;
