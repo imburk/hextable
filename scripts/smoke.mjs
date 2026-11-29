@@ -99,6 +99,7 @@ const REGISTRY = {
   destaim: ['destaim'],
   'cast-aims': ['castaims'],
   stonewall: ['stonewall'],
+  glyph: ['glyph'],
 };
 
 const only = process.env.SMOKE_ONLY;

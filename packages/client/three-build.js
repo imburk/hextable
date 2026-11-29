@@ -409,6 +409,11 @@ export function buildWalls({ map, theme: th, ceiling, floorData, cut: cutIn, doo
     const seg = objectSegment(o, G), unseen = !!objectDef(o)?.states[o.state]?.hidden;
     if (!seg) {
       const lv = map.levels.find((l) => l.id === o.level), w = G.toWorld(o.at), y = stand(map, { q: o.at.q, r: o.at.r, z: (lv?.z ?? 0) + (lv?.tiles[cellCol(o.at)]?.h ?? 0) }).y + 0.02;
+      if (o.def === 'glyph') {       // #958: a glyph the viewer was sent is a faint rune: a ring and a dot (found), fainter and grey once spent, and faintest where the DM sees one the party has not found
+        const a = o.state === 'spent' ? 0.22 : unseen ? 0.2 : 0.55, c = o.state === 'spent' ? [0.5, 0.5, 0.55] : [0.5, 0.45, 0.95];
+        b.flatHex(w.x, w.z, y, 0.36, 0.46, [...c, a]); b.flatHex(w.x, w.z, y + 0.004, 0.16, 0.22, [...c, a]); b.flatHex(w.x, w.z, y + 0.008, 0, 0.07, [...c, a]);
+        continue;
+      }
       const trap = !!objectDef(o)?.triggers?.some((t) => t.effects), c = trap ? [0.75, 0.2, 0.18] : [0.8, 0.68, 0.3];
       b.flatHex(w.x, w.z, y, 0.34, 0.5, [...c, unseen ? 0.45 : 1]);
       if (o.def === 'pit-trap' && o.state === 'open') b.flatHex(w.x, w.z, y + 0.005, 0, 0.6, [0.05, 0.05, 0.06, 1]);
