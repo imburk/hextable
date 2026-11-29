@@ -207,6 +207,11 @@ const FIXTURES = [
   base('binding-spirit', 'Binding Spirit', { level: 5, school: 'conjuration', range: 60, duration: '10 minutes', concentration: true, tier: 'assist', kinds: ['damage', 'control'], roll: 'save:dex', target: { area: { shape: 'sphere', size: 5, space: 'large' } },
     choice: { of: 'damageType', from: ['lightning', 'thunder', 'fire', 'cold'] }, zone: { on: ['enter', 'turnStart'], seen: true, foes: true, hold: true },
     effects: [{ save: 'dex', onFail: [{ damage: '8d8', type: 'chosen' }, { condition: 'restrained' }, { eachTurn: [{ save: 'dex', onFail: [{ damage: '4d8', type: 'chosen' }], onSuccess: [{ release: true }] }] }] }], higher: { slot: { damage: '1d8' } } }),
+  // A spell's later action (`again`, docs/specs/rules-expansion.md): at a new point as an action, and to the creatures first caught as a Bonus Action.
+  base('storm-call', 'Storm Call', { level: 3, school: 'conjuration', range: 120, duration: '10 minutes', concentration: true, tier: 'assist', kinds: ['damage'], roll: 'save:dex', target: { area: { shape: 'sphere', size: 5 } },
+    again: { time: 'action' }, effects: [{ save: 'dex', half: true, onFail: [{ damage: '3d10', type: 'lightning' }] }], higher: { slot: { damage: '1d10' } } }),
+  base('cinder-grip', 'Cinder Grip', { level: 2, school: 'transmutation', range: 60, duration: '1 minute', concentration: true, tier: 'assist', kinds: ['damage'], roll: 'save:con', target: { creature: { count: 1 } },
+    again: { time: 'bonus', aim: 'same' }, effects: [{ damage: '2d8', type: 'fire' }, { save: 'con', onFail: [{ condition: 'frightened', ends: { on: 'turnStart', of: 'source' } }] }] }),
   base('warding-ring', 'Warding Ring', { level: 3, school: 'abjuration', range: 10, time: 'minute', components: ['v', 's', 'm'], costly: true, duration: '1 hour', tier: 'assist', kinds: ['control', 'utility'], roll: 'none', target: { area: { shape: 'cylinder', size: 10, height: 20 } },
     choice: { of: 'ward' }, zone: { ward: true }, effects: [{ manual: 'What the engine does not judge is the DM\'s.' }], higher: { slot: { hours: 1 } } }),
 ];

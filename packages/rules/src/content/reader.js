@@ -276,7 +276,7 @@ export function sha256(text) {
 // ---------- the reading ----------
 // Keys the engine reads, per object; any other key is said to be unused (strict lint, task B1, refuses them).
 const SPELL_KEYS = ['id', 'name', 'source', 'level', 'school', 'classes', 'time', 'range', 'components', 'costly', 'duration', 'concentration', 'ritual', 'target', 'effects',
-  'higher', 'tier', 'checked', 'text', 'kinds', 'roll', 'choice', 'terrain', 'zone', 'reaction', 'hit'];
+  'higher', 'tier', 'checked', 'text', 'kinds', 'roll', 'choice', 'terrain', 'zone', 'reaction', 'hit', 'again'];
 const STEP_KEYS = {
   attack: ['kind', 'bonus', 'advantageIf'], save: ['half', 'dc', 'advantageIf'], damage: ['type', 'times', 'withHit'], heal: ['addMod', 'atLeast'], tempHp: ['addMod', 'atLeast'], condition: ['ends', 'escape', 'largest', 'holds', 'escapeDis', 'whileHeld'],
   modifier: ['ends', 'to'], confuse: ['ends'], move: ['dir', 'largest'], fall: [], set: ['of', 'from'], reveal: [], resource: [], counter: [], teleport: ['see', 'familiarity'], cure: [], kill: [], remains: [],
@@ -460,6 +460,7 @@ class Reading {
     this.aiming(t, aim);
     this.terrain(aim);
     this.higher();
+    this.laterAction(aim);
     this.duration();
     this.tierLine();
     this.line(d.checked === true ? 'Marked as checked against the rules text.' : 'Not checked against any rulebook.');
@@ -765,6 +766,18 @@ class Reading {
     }
     if (!what.length) return this.bad('`terrain` makes the area neither difficult, obscured, silent nor lit.');
     this.line(`The area is ${list(what)} ${t.lasts === 'nextTurnEnd' ? 'until the end of the caster\'s next turn' : 'for as long as the spell lasts'}.`);
+  }
+
+  // A later action (`again`, engine/casting.js): the caster runs the spell's own steps again while its effect lasts.
+  laterAction(aim) {
+    const g = this.def.again;
+    if (g === undefined) return;
+    if (!isObj(g)) return this.bad('`again` is not an object.');
+    this.odd(g, ['time', 'aim'], '`again`');
+    if (g.time !== 'action' && g.time !== 'bonus') return this.bad('`again.time` is not "action" or "bonus".');
+    if (g.aim !== undefined && g.aim !== 'new' && g.aim !== 'same') return this.bad('`again.aim` is not "new" or "same".');
+    const as = g.time === 'action' ? 'an action' : 'a Bonus Action', where = g.aim === 'same' ? 'to the creatures it first caught' : aim === 'area' ? 'at a new point' : 'at a new aim of the same kind';
+    this.line(`On a later turn, as ${as}, the caster can do this again ${where}, at the level it was cast at, while the spell lasts and the caster is its source. It is not a new casting: no slot, no components, no Counterspell, and Concentration is not made again. In a fight it spends ${as === 'an action' ? 'the Magic action' : 'the Bonus Action'}.`);
   }
 
   // What grows with the slot or the caster's level (effects.js scaleSteps, targetCount).
