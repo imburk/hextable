@@ -51,12 +51,13 @@ const anyUnder = (s) => Object.values(s.entities ?? {}).some((e) => !e.dead && s
 export const effectsOf = (s) => (s.effects ??= []);
 const inFight = (s, id) => !!s.encounter && s.encounter.order.some((o) => o.id === id);
 
-export function startEffect(s, { name, spell, source, conc, duration, level }) {
+// `here`: timed by the fight in play, whoever made it (a Symbol's zone and what it puts on a creature run from the moment it goes off, whose caster may be far away or dead).
+export function startEffect(s, { name, spell, source, conc, duration, level, here = false }) {
   const minutes = durationMinutes(duration);
   const fx = {
     id: `fx${++s.seq}`, name, spell, source, conc: !!conc, lasts: duration, parts: [], ...(Number.isInteger(level) ? { level } : {}),
     until: minutes === null ? null
-      : inFight(s, source) ? { enc: s.encounter.id, round: s.encounter.round + Math.round(minutes / ROUND) }
+      : (inFight(s, source) || (here && s.encounter)) ? { enc: s.encounter.id, round: s.encounter.round + Math.round(minutes / ROUND) }
       : { clock: s.clock + minutes },
   };
   // Made by a creature that carries a homebrew block: it is remembered, so that the effect's saves, and what is sent of it, stay told as the

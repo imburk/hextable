@@ -384,6 +384,21 @@ function ending(s, step, f, ev, t) {
   return { told: false, part: { ends: step.ends, dc, born: turnKey(s) } };
 }
 
+// What a Symbol's zone puts on a creature lasts the creature's own length (1 minute, Sleep 10), not the zone's 10: `f.src.child` ({ lasts, level }) says so, and the first thing put on
+// a creature in the frame starts a lasting effect of that length, from now, for it alone (the spell's name, its caster as source), which the later things of the same frame share.
+// docs/specs/rules-expansion.md, C3, decision 11a.
+function kid(s, t, f, ev) {
+  const c = f.src.child;
+  f.kids ??= {};
+  let fx = f.kids[t.id] ? effectsOf(s).find((x) => x.id === f.kids[t.id]) : null;
+  if (!fx) {
+    fx = startEffect(s, { name: f.src.name, spell: c.spell, source: c.source ?? f.actor ?? null, conc: false, duration: c.lasts, level: c.level, here: true });
+    f.kids[t.id] = fx.id;
+    ev.push({ type: 'effectStart', fx: fx.id, name: fx.name, source: fx.source, conc: false, lasts: fx.lasts, targets: [t.id] });
+  }
+  return fx;
+}
+
 // Put a condition on a creature. What the condition does is data (content/srd52/conditions.js).
 // `f` is the effect frame that caused it, if any, and `step` the step. If the frame belongs to
 // a lasting effect the condition is tied to it and ends when it does; otherwise only the DM
@@ -401,7 +416,7 @@ export function condition(s, t, id, ev, f = null, step = null, level = undefined
   // An instant spell's effect that exists only to hold the endings of its other steps (`bound`) cannot end a condition
   // whose step names no ending: tied to it, the condition would never end and no one would say so. It is kept off the
   // effect instead, and the DM is told below that nothing ends it (T32).
-  const held = f?.src.fx ? effectsOf(s).find((x) => x.id === f.src.fx) : null;
+  const held = f?.src.child ? kid(s, t, f, ev) : f?.src.fx ? effectsOf(s).find((x) => x.id === f.src.fx) : null;
   // The ending of a step is judged first: a repeated save with no DC is not an ending the engine can run (the DM is told here).
   const end = ending(s, step, f, ev, t);
   const fx = held && !(held.bound && step && (!step.ends || (end.told && !end.part.ends))) ? held : null;
@@ -448,7 +463,7 @@ export function grip(s, t, hold, ev) {
 // `against: 'target'` holds only against this target (Hex's extra damage). A Hit Point maximum
 // raised or lowered (`hp.max`) moves current Hit Points with it, and back when the effect ends.
 export function modifier(s, t, mod_, ev, f, step = {}) {
-  const fx = f?.src.fx ? effectsOf(s).find((x) => x.id === f.src.fx) : null;
+  const fx = f?.src.child ? kid(s, t, f, ev) : f?.src.fx ? effectsOf(s).find((x) => x.id === f.src.fx) : null;
   if (!fx) return false;
   // A bound effect (an instant spell's) holds only what ends: by its own `ends`, or by use (`uses`). Another modifier
   // would stay on forever, so it is handed to the DM (effects.js says so).
@@ -592,15 +607,21 @@ export function dispel(s, t, step, ev, f) {
   const caster = s.entities[f.actor] ?? null, name = f.src.name;
   const outright = Math.max(step.dispel, f.src.slot ?? 0);
   const live = (fx, id) => fx.parts.some((p) => !p.ended && p.target === id);
+  // Aimed at a glyph the party has found (`src.object`; Glyph of Warding, Symbol): the spell the glyph holds is the one that ends, by its level as any other. `t` is the caster.
+  const glyph = f.src.object !== undefined ? s.map?.objects.find((o) => o.id === f.src.object) : null;
+  if (f.src.object !== undefined) {
+    const gx = glyph && glyph.state !== 'spent' ? effectsOf(s).find((x) => x.id === glyph.glyph?.fx && x.glyph) : null;
+    if (!gx) return ev.push({ type: 'note', id: t.id, ...(f.actor ? { actor: f.actor } : {}), text: `${name}: no spell ends` });
+  }
   // On it: a part of the spell is, or the spell was aimed at it and the engine put no part on anyone it was aimed at (the DM applies that spell).
-  const on = effectsOf(s).filter((fx) => typeof fx.spell === 'string' && (live(fx, t.id) || (Array.isArray(fx.aimed) && fx.aimed.includes(t.id) && !fx.aimed.some((id) => live(fx, id)))));
+  const on = f.src.object !== undefined ? [effectsOf(s).find((x) => x.id === glyph.glyph.fx)] : effectsOf(s).filter((fx) => typeof fx.spell === 'string' && (live(fx, t.id) || (Array.isArray(fx.aimed) && fx.aimed.includes(t.id) && !fx.aimed.some((id) => live(fx, id)))));
   let ended = 0;
   for (const fx of on) {
     if (!effectsOf(s).includes(fx)) continue;                                 // ended with another (its caster lost Concentration)
     const level = Number.isInteger(fx.level) ? fx.level : SPELLS[fx.spell]?.level ?? 0;
     if (level > outright) {
       const ability = caster ? castAbilOf(caster, f.src.spell) : null;
-      if (!ability) { ev.push({ type: 'manual', actor: f.actor ?? t.id, name, partial: true, text: `${name}: ${fx.name} on ${t.name} is a level ${level} spell, which takes an ability check with the caster's spellcasting ability against DC ${step.dc + level}. The engine does not know that ability here: the DM rolls it and ends the spell on a success.` }); continue; }
+      if (!ability) { ev.push({ type: 'manual', actor: f.actor ?? t.id, name, partial: true, text: `${name}: ${fx.name} on ${glyph ? 'the glyph' : t.name} is a level ${level} spell, which takes an ability check with the caster's spellcasting ability against DC ${step.dc + level}. The engine does not know that ability here: the DM rolls it and ends the spell on a success.` }); continue; }
       const dc = step.dc + level, r = abilityCheck(s, caster, { ability });
       ev.push({ type: 'check', id: caster.id, ability, ...r, dc, success: r.total >= dc, what: name });
       if (r.total < dc) continue;

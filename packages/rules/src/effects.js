@@ -167,6 +167,7 @@ function summarise(def) {
   if (kind === 'arm') return { short: `${step.arm.damage} ${step.arm.type}`, long: `Gives the caster a ${step.arm.range ? `ranged spell attack within ${step.arm.range} feet` : 'melee spell attack'} for ${step.arm.damage}${step.arm.addMod ? ' plus the spellcasting modifier' : ''} ${step.arm.type} damage for as long as it lasts` };
   if (kind === 'water') return { short: step.water.mode === 'flood' ? 'flood the water' : 'part the water', long: step.water.mode === 'flood' ? `Raises the standing water in the area by up to ${step.water.by ?? 20} feet for ${def.duration}${def.concentration ? ' (Concentration)' : ''}; it comes down when the spell ends` : `Parts the water in the area to its bed for ${def.duration}${def.concentration ? ' (Concentration)' : ''}; the trench fills in when the spell ends` };
   if (kind === 'wall') return { short: 'raise a wall', long: `Puts up to ${step.wall.panels} panels of stone on the map as walls (10 feet long and 6 inches thick, or 20 feet long and 3 inches thick), pushing the creatures they cut to a side of the caster's choice; they go when the spell ends unless it was held to its full time` };
+  if (kind === 'glyph' && step.glyph === 'symbol') return { short: 'inscribe a symbol', long: 'Inscribes a symbol (up to 10 feet across) on the ground or inside a closable container; when it goes off, a 60-foot-radius Sphere of its effect (death, discord, fear, pain, sleep or stunning, as the caster chose) lasts 10 minutes and works on each creature in it, and on each that enters or ends its turn there, once per turn' };
   if (kind === 'glyph') return { short: 'inscribe a glyph', long: 'Inscribes a glyph (up to 10 feet across) on the ground or inside a closable container; when it goes off, an Explosive Rune bursts in a 20-foot-radius Sphere (a Dexterity save, the damage type the caster chose, half on a success)' };
   if (kind === 'overgrow') return { short: 'overgrow plants', long: 'Every plant in the area (grass and forest tiles) becomes thick and overgrown: a creature on foot spends 4 feet of movement for every 1 foot there, until the DM clears it from the map' };
   if (kind === 'light') return { short: `${step.light.bright} ft light`, long: `Sheds Bright Light for ${step.light.bright} feet and Dim Light for ${step.light.dim} feet more` };
@@ -260,11 +261,12 @@ export function spellProfile(def) {
   const t = def.target, tp = def.effects.find((st) => 'teleport' in st), sm = def.effects.find((st) => 'summon' in st);
   // A spell's sphere or cylinder goes off within its range (a Self one, on the caster's own hex).
   const within = t.area && ['sphere', 'cylinder'].includes(t.area.shape) ? Math.max(1, feet(def.range)) : feet(def.range);
-  const aim = t.self ? 'self' : t.object ? 'object' : t.wall ? 'wall' : t.area ? (aimable(t.area, within) ? 'area' : 'none') : 'creature';
+  const aim = t.self ? 'self' : t.object && !t.creature ? 'object' : t.wall ? 'wall' : t.area ? (aimable(t.area, within) ? 'area' : 'none') : 'creature';
   return {
     id: def.id, name: def.name, level: def.level, time: def.time, range: feet(def.range),
     aim,                                           // 'creature' | 'area' | 'self' | 'object' (a map object the cast names) | 'wall' (a point on a wall the cast names) | 'none' (nothing the engine can aim)
     ...(aim === 'area' ? { area: { ...t.area } } : {}),
+    ...(aim === 'creature' && t.object ? { orObject: true } : {}),      // Dispel Magic: the cast names a creature, or a glyph the party has found (`object`)
     ...(aim === 'creature' ? { count: t.creature.count ?? 1, ...(t.creature.repeat ? { repeat: true } : {}), ...(t.creature.within ? { within: t.creature.within } : {}),
       // The creature types it works on (Hold Person: Humanoid); one of another type is an invalid target, and the cast does nothing to it.
       ...(t.creature.types ? { types: [...t.creature.types] } : {}),
