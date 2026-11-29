@@ -383,10 +383,18 @@ export function moveOptions(s, e, opts = {}) {
   const limit = { walk: left(walk), climb: left(climbSpeed > 0 ? climbSpeed : walk), fly: fighting ? left(flySpeed) : Math.max(60, flySpeed), swim: left(swimSpeed > 0 ? swimSpeed : walk) };
   const budget = Math.max(limit.walk, limit.climb, flying ? limit.fly : 0, swimsAny && swimSpeed > 0 ? limit.swim : 0);
   // Traps this creature knows of: the party knows the ones it has spotted; everyone else knows them all.
+  // A glyph a spell inscribed (Glyph of Warding, Symbol) is known by its caster's side, and by the party once it has found one (docs/specs/rules-expansion.md, C3): a creature of another side walks it.
   const hazards = new Set();
   for (const o of map.objects) {
     const def = objectDef(o);
-    if (def.triggers?.some((t) => t.on === 'enter' && t.effects && t.from.includes(o.state)) && (e.side !== 'party' || !def.states[o.state].hidden)) hazards.add(`${o.level}|${col(o.at)}`);
+    if (!def.triggers?.some((t) => t.on === 'enter' && t.effects && t.from.includes(o.state))) continue;
+    const hidden = !!def.states[o.state].hidden;
+    let known = e.side !== 'party' || !hidden;
+    if (o.glyph) {
+      const side = (s.effects ?? []).find((x) => x.id === o.glyph.fx)?.glyph?.src?.side;      // the side it was cast for, kept when its caster is gone
+      known = side === undefined ? known : side === e.side || (e.side === 'party' && !hidden);      // its caster's side; the party once it has found a monster's; a monster never learns of the party's by itself
+    }
+    if (known) hazards.add(`${o.level}|${col(o.at)}`);
   }
   // The cheapest way found to each place, and the game as it would stand there (the approximation above).
   const dist = new Map([[key(e.pos), 0]]), layout = new Map([[key(e.pos), s]]);
@@ -1774,6 +1782,9 @@ export function peril(s, f, h) {
     const def = objectDef(o);
     if (!def.triggers?.length || def.states[o.state]?.hidden || Math.abs(objectZ(s, o) - h.z) > STEP_MAX) continue;
     const near = Math.min(...parts.map((x) => far(x, o.at)));
+    // A glyph's own distance and way of going off are the instance's (the cast's), not the definition's.
+    const g = o.glyph;
+    if (g) { if (g.on !== 'use' && def.triggers.some((t) => t.effects && t.from.includes(o.state)) && (g.on === 'enter' ? near === 0 : near * FT <= g.feet)) return true; continue; }
     if (def.triggers.some((t) => t.effects && t.from.includes(o.state) && (t.who !== 'party' || f.side === 'party') && (t.on === 'enter' ? near === 0 : t.on !== 'leave' && near * FT <= t.feet))) return true;
   }
   const there = { ...f, pos: h };
