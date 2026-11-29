@@ -3356,3 +3356,22 @@ test("again (twin 1): a player's `again` that names a hidden caster's lasting ef
     { by: "Pat", act: { type: "move", actor: "wizard", to: { q: 1, r: 0 } } },
   ]), stormPair);
 });
+
+// Heat Metal's repeat on a holder the DM has hidden since the cast (#1009; DEBT W76 (3), Symbol's precedent): the holder takes the steps, is neither refused nor revealed, and no player is told where it stands. World A: the holder is hidden where it was;
+// world B: hidden and moved elsewhere on the map (out of range and out of sight). Every player is sent the same bytes.
+const HOLDER = (far) => (w) => {
+  Object.assign(w.state.entities.wizard, { spells: [...w.state.entities.wizard.spells, "heat-metal"] });
+  const c = byName(w, "Caster"); Object.assign(c, { hp: 900, maxHp: 900, saveBonus: { con: -100 } });
+  w.must({ type: "startEncounter", center: { q: 0, r: 0 }, radius: 12 });
+  turnOf(w, "wizard");
+  w.must({ type: "cast", actor: "wizard", spell: "heat-metal", slot: 2, target: c.id });
+  w.must({ type: "endEncounter" });
+  w.must({ type: "reveal", actor: c.id, hidden: true });
+  if (far) c.pos = { ...c.pos, q: 14, r: 6 };
+};
+test("again (twin 2): a repeat on a holder the DM hid since the cast, in place or moved far off, is sent the same and reveals nothing", () => {
+  twin(GLYPH([
+    { by: "Pat", act: (w) => ({ type: "again", actor: "wizard", effect: w.state.effects.find((x) => x.spell === "heat-metal")?.id ?? "fx999" }), allowError: true },
+    { by: "Pat", act: { type: "move", actor: "wizard", to: { q: 1, r: 0 } } },
+  ]), { hide: HOLDER(false), plain: HOLDER(true) });
+});

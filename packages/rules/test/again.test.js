@@ -203,9 +203,9 @@ test("Heat Metal again with the first creature gone, dead or hidden: the refusal
   assert.equal(dead.r.error, gone.r.error); assert.equal(dead.same, true);
 });
 
-// FOUND (#1009 follow-up): a creature the DM has hidden since the cast is still struck by `again` with `aim: "same"` and is unhidden by it, where a cast aimed at it is refused ("No such creature.").
-// The fix is in `againSpell` (`engine/casting.js`: leave out of `fx.aimed` the creatures the caster's side no longer knows of, for a player), which the lead asked to be reported, not made, in this round.
-test("Heat Metal again with the first creature hidden by the DM since: a player is answered as for a creature that is gone", { todo: "#1009: again runs on a hidden creature and unhides it" }, () => {
+// Heat Metal's repeat needs no sight ("you can cause this damage again"): a creature the DM has hidden since the cast still takes it, as Symbol's does (DEBT W76 (3)). It is not refused (a refusal would
+// differ from the known case), not checked for range or sight, not revealed; the DM alone is told (`manual`, `partial`).
+test("Heat Metal again with the first creature hidden by the DM since: it takes the steps, stays hidden, and only the DM is told", () => {
   const s = field(), g = spawn(s, "goblin-warrior", 4, 0);
   fight(s); turnOf(s, "wizard");
   ok(apply(s, { type: "cast", actor: "wizard", spell: "heat-metal", target: g.id }, DM));
@@ -213,10 +213,13 @@ test("Heat Metal again with the first creature hidden by the DM since: a player 
   later(s, "wizard");
   ok(apply(s, { type: "endEncounter" }, DM));
   ok(apply(s, { type: "reveal", actor: g.id, hidden: true }, DM));
-  const before = JSON.stringify(s), r = apply(s, { type: "again", actor: "wizard", effect: id }, PAT);
-  assert.equal(r.ok, false, "refused");
-  assert.equal(r.error, "Heat Metal has no creature left to work on.");
-  assert.equal(JSON.stringify(s), before, "nothing changed, the creature still hidden");
+  const hp = g.hp;
+  g.pos = { ...g.pos, q: 30 };      // out of range as well: where it stands is not told
+  const r = ok(apply(s, { type: "again", actor: "wizard", effect: id }, PAT));
+  assert.ok(g.hp < hp, "it took the damage");
+  assert.ok(s.entities[g.id].hidden, "and is still hidden");
+  assert.ok(r.events.some((e) => e.type === "manual" && e.partial && /does not know of/.test(e.text)), "the DM is told");
+  assert.equal(r.events.some((e) => e.type === "revealed" || e.type === "unhidden"), false);
 });
 
 test("a refusal on another creature's turn in a fight changes nothing", () => {

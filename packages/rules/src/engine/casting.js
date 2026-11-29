@@ -702,13 +702,21 @@ function againSpell(s, a, ctx, ev) {
   const most = targetCount(sp.def, casterLevel, Math.max(slot, sp.level));
   const globes = globesOf(s).filter((g) => Math.max(slot, sp.level) <= g.level - 1 && !inGlobe(s, g, e)), globed = (x) => globes.some((g) => inGlobe(s, g, x));
   let targets = [], hexes = null, areaOrigin = null;
+  const unseen = [];      // creatures of the later action the party does not know of (`aim: 'same'` only)
   if (same) {
     // The creatures the cast first caught, as the cast's own aim would be checked (range from the caster, sight).
     for (const k of ['hex', 'toward', 'target', 'targets']) a[k] === undefined || fail(`${sp.name} is done again to the creatures it first caught: leave out "${k}".`);
     const ids = (fx.aimed ?? []).filter((id) => s.entities[id] && up(s.entities[id]));
     ids.length || fail(`${sp.name} has no creature left to work on.`);
     if (sp.aim === 'self') targets = [e];
-    else targets = creatures(s, e, sp.name, { range, harmful: sp.harmful, repeat: sp.repeat, within: sp.within, most, spell: true, dead: sp.dead === true }, { targets: ids });
+    else {
+      // A creature the party does not know of (the DM hid it since the cast) still takes the steps ("you can cause this damage again" needs no sight), as Symbol's does (DEBT W76 (3)): it is
+      // neither refused (a refusal would differ from the known case) nor checked for range or sight (where it stands is not told), nor revealed. Only the DM is told.
+      const hushed = ids.filter((id) => unknown(s, s.entities[id]));
+      const known = ids.filter((id) => !hushed.includes(id));
+      targets = known.length ? creatures(s, e, sp.name, { range, harmful: sp.harmful, repeat: sp.repeat, within: sp.within, most, spell: true, dead: sp.dead === true }, { targets: known }) : [];
+      for (const id of hushed) { unseen.push(s.entities[id]); targets.push(s.entities[id]); }
+    }
   } else if (sp.aim === 'area') {
     ({ targets, hexes, origin: areaOrigin } = aimArea(s, e, sp.name, sp.area, range, a.hex, a.toward));
     if (globes.length) { targets = targets.filter((x) => !globed(x)); hexes = hexes.filter((h) => !globes.some((g) => g.terrain.hexes.includes(col(h)))); }
@@ -720,16 +728,19 @@ function againSpell(s, a, ctx, ev) {
   else fail(`${sp.name} can't be done again at a new aim.`);
   // A harmful one aimed at others outside a fight starts the fight and is not taken, as a cast does.
   const aimed = sp.aim === 'area' || sp.aim === 'creature';
-  if (!s.encounter && sp.harmful && aimed) return sp.aim === 'area' ? startEncounter(s, e.pos, ev) : engage(s, e, targets[0], ev);
+  // (Where the fight is placed must not depend on a creature the party does not know of: with only such creatures the steps run outside a fight.)
+  const seen = targets.find((t) => !unseen.includes(t));
+  if (!s.encounter && sp.harmful && aimed && (seen || !unseen.length)) return sp.aim === 'area' ? startEncounter(s, e.pos, ev) : engage(s, e, seen, ev);
   if (s.encounter) {
     need(s, e, time);
     if (time === 'action' && s.encounter.flags[`surge:${e.id}`] && s.encounter.flags[`magic:${e.id}`]) fail('The extra action from Action Surge can\'t be used for a Magic action.');
-    if (sp.aim === 'creature') for (const t of targets) targetable(s, t) || fail(`${t.name} is outside the battle.`);
+    if (sp.aim === 'creature') for (const t of targets) unseen.includes(t) || targetable(s, t) || fail(`${t.name} is outside the battle.`);
     if (time === 'action') s.encounter.flags[`magic:${e.id}`] = true;
     s.encounter.budget[time]--;
   }
   showPlace(s, e, ev);
-  for (const t of targets) reveal(s, t, ev);
+  for (const t of targets) unseen.includes(t) || reveal(s, t, ev);
+  if (unseen.length) ev.push({ type: 'manual', actor: e.id, name: sp.name, partial: true, text: `${sp.name} was done again to ${unseen.map((t) => t.name).join(' and ')}, which the party does not know of: it took the steps, was not revealed, and the players are told nothing of it.` });
   const st = spellStats(e, s, sp.id), { steps, unscaled } = scaleSteps(sp.def, casterLevel, slot), healMod = mod(e.abil[castAbilOf(e, sp.id)] ?? 10);
   ev.push({ type: 'act', actor: e.id, action: `again:${sp.id}`, name: sp.name, hexes, targets: targets.map((t) => t.id) });
   const shared = sp.aim === 'area' || (targets.length > 1 && !sp.repeat) ? sharedRolls(s, steps, false) : null;
