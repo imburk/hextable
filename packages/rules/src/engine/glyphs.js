@@ -210,7 +210,7 @@ function startSymbol(s, o, fx, at, ev) {
   const zsrc = { name: src.name, object: o.id, dc: src.dc, range: 1000, ...(spec.lasts ? { child: { lasts: spec.lasts, level: src.level, spell: fx.spell, source: fx.source } } : {}) };
   const caught = startZone(s, fx, { def: { on: ['enter', 'turnEnd'], once: 'turn', atCast: true }, area: spec.area, holder: { id: null, pos: at }, hexes: lay.hexes, origin: lay.origin ?? at, spare: [], steps: spec.steps, src: zsrc }, lay.targets);
   ev.push({ type: 'manual', actor: null, name: src.name, partial: true, text: `${src.name} (${spec.effect}) went off: for ${SYMBOL_MINUTES} minutes its 60-foot-radius Sphere works on each creature in it and each that enters it or ends a turn there (once a turn), a ${spec.steps[0].save.toUpperCase()} save against DC ${src.dc}. The Sphere is Dim Light, which the engine does not shed: the DM sets the light.` });
-  for (const t of caught) reveal(s, t, ev);
+  // A creature the party does not know of, in the Sphere, is not revealed: the zone works on it as it does on one that walks in later, and the players are sent nothing of it (view.js).
   if (caught.length) {
     const steps = structuredClone(spec.steps);
     begin(s, { steps, actor: s.entities[fx.source] ? fx.source : null, targets: caught.map((t) => t.id), shared: caught.length > 1 ? sharedRolls(s, steps) : null, src: { ...structuredClone(zsrc), fx: fx.id, magic: true } });

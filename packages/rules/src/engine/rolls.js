@@ -394,7 +394,8 @@ function kid(s, t, f, ev) {
   if (!fx) {
     fx = startEffect(s, { name: f.src.name, spell: c.spell, source: c.source ?? f.actor ?? null, conc: false, duration: c.lasts, level: c.level, here: true });
     f.kids[t.id] = fx.id;
-    ev.push({ type: 'effectStart', fx: fx.id, name: fx.name, source: fx.source, conc: false, lasts: fx.lasts, targets: [t.id] });
+    fx.kid = true;
+    ev.push({ type: 'effectStart', fx: fx.id, name: fx.name, source: fx.source, conc: false, lasts: fx.lasts, targets: [t.id], kid: true });      // `kid`: view.js tells it only where the party knows of the creature it is on
   }
   return fx;
 }
