@@ -304,3 +304,8 @@ test("an object the party is not sent does not refuse a player's attack (the DM'
   const d = farField(); solid(d, "sec", 1, 0, "secret", "secret-door");
   bad(d, hit({ attack: "javelin-thrown" }), /Another wall is in the way/);
 });
+test("a line that only grazes a hex corner is not cover", () => {
+  // The javelin line runs along y = 0 from the fighter's centre; a thing in hex (1, -1) touches it only at a corner or not at all, one in (1, 0) lies on it.
+  const g = farField(); solid(g, "crate", 1, -1); ok(farHit(g));
+  const g2 = farField(); solid(g2, "crate", 2, -1); ok(farHit(g2));
+});

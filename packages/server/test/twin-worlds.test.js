@@ -3266,6 +3266,23 @@ test("hitWall: the same attacker, known to the party and visible, is told as any
   assert.ok(!/"maxHp":1,"ac":5/.test(sent) && !/"ac":5/.test(sent), "never the panel's Hit Points or AC");
 });
 
+// ---- #1003 (W86 b): a hidden solid object on the line to a wall a player strikes is not cover to the player ----
+test("hitWall: a hidden solid sight-blocking object on the line to a wall a player strikes does not refuse it; the players are sent the same as with no object", () => {
+  const r = twinRun({ ...HITWALL(), setup(w) {
+    HITWALL().setup(w);
+    w.must({ type: "place", actor: "fighter", to: { q: 0, r: 0 } });
+    Object.assign(w.state.map.walls.find((x) => x.id === "seen"), { hp: 500, maxHp: 500 });                  // the panel stands, so no map edit is made
+    Object.assign(w.state.entities.fighter.attacks.find((x) => x.id === "javelin-thrown"), { bonus: 100, damage: "+7" });
+  }, steps: [
+    { by: "Pat", act: { type: "hitWall", actor: "fighter", at: { x: 20, y: 0 }, attack: "javelin-thrown" }, allowError: true },
+    say,
+  ] }, { hide: (w) => w.state.map.objects.push({ id: "sec", def: "secret-door", level: "ground", at: { q: 1, r: 0 }, state: "secret" }), plain: () => {} });
+  if (r.diffs.length) assert.fail(describe(r.diffs));
+  const sent = JSON.stringify(r.hidden.raw.Pat);
+  assert.ok(!sent.includes("in the way"), "the player was not refused by the object");
+  assert.ok(/"wall":true/.test(sent), "the attack was made");
+});
+
 // ---- #993: a lasting effect remembers whose turn it began on (`until.turn`); that may be a creature the party does not know of ----
 test("until turn: a party effect begun on the turn of a creature the party does not know of is sent the same as one begun on a turn of a creature that is not there (`until.turn` is never sent)", () => {
   twin({
