@@ -6,7 +6,7 @@ import { reactionsHtml, bindReactions } from './reactionsheet.js';
 import { featuresHtml, initShortRest } from './features.js';
 import { destOf, askNow, originOf, offered, destWords } from './destaim.js';
 import { hasExcept, toggled, shaded, exceptArg, exceptWords } from './exceptaim.js';
-import { isGlyphSpell, holdsSpell, glyphTap, closableAt, glyphArgs, glyphKeys, glyphPreview, glyphWords, onOptions, feetOptions, whoOptions, typeOptions, toggleType, storable, storedOptions, storedSlots, storedSlotOptions } from './glyphaim.js';
+import { isGlyphSpell, isSymbol, symbolOptions, holdsSpell, glyphTap, closableAt, glyphArgs, glyphKeys, glyphPreview, glyphWords, onOptions, feetOptions, whoOptions, typeOptions, toggleType, storable, storedOptions, storedSlots, storedSlotOptions } from './glyphaim.js';
 import { objectsFor, objectAt, objectOptions, objectWords, isObjectAim } from './objectaim.js';
 import { wallsFor, wallAt, wallOptions, stoneWords, wallArg, isWallAim, wallNeeded } from './wallpick.js';
 import { wallTap, wallToward, towardArg, wallWords, isWall, isStone, stoneMost, panelFeet, chainTap, chainPanels, stoneArgs, panelKeys, stonePreview, panelWords, rollMode, rollWords, rollAct, rollers, isWard, wardKinds, wardToggle, wardArg, wardWords, wardOptions, reverseOptions } from './wallaim.js';
@@ -812,7 +812,7 @@ function choicesFor() {
   const list = choicesOf(sp);
   if (list) {
     const now = list.includes(mode.choice) ? mode.choice : list[0];
-    groups.push({ id: 'pick', label: pickLabel(sp), options: imbueOf(sp) ? weaponOptions(weaponsFor(S, S.entities[holderOf(sp)], imbueOf(sp), skipOf(sp)), now) : pickOptions(list, now, (v) => choiceLabel(sp.def.choice.of, v)) });
+    groups.push({ id: 'pick', label: pickLabel(sp), options: imbueOf(sp) ? weaponOptions(weaponsFor(S, S.entities[holderOf(sp)], imbueOf(sp), skipOf(sp)), now) : isSymbol(sp) ? symbolOptions(now) : pickOptions(list, now, (v) => choiceLabel(sp.def.choice.of, v)) });
     if (wallNeeded(sp, now)) { const offers = wallsFor(S, e, sp); if (offers.length) groups.push({ id: 'wall', label: `Which wall does ${sp.name} cut?`, options: wallOptions(offers, mode.wall?.id ?? null) }); }
   }
   return groups.length ? { key: `${selId}|${mode.id}|${mode.holder ?? ''}`, name: sp.name, groups } : null;
@@ -1145,7 +1145,7 @@ function refresh() {
           const st = glyphSt(), a = glyphArgs(st, !mode.item), pv = a ? glyphPv(castAct({ ...a, ...chosen(sp) })) : { ok: null };
           hl.area = glyphKeys(st, S.map.objects);
           if (pv.ok === false && hl.area.length) hl.areaBad = true;
-          hint = glyphWords(sp.name, st, pv);
+          hint = glyphWords(sp.name, st, pv, isSymbol(sp) ? mode.choice ?? choicesOf(sp)?.[0] : null);
           go = !!a && pv.ok !== false;
         }
         else if (sp.aim === 'self' || sp.aim === 'none') { hint = `${sp.name}: choose the ${imbueOf(sp) ? 'weapon' : 'slot'}, then tap the die`; go = true; }
