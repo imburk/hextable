@@ -204,3 +204,11 @@ test("a monster's own weapon action is made at a wall as it is at a creature: it
   assert.ok(r.events.some((e) => e.type === "manual" && /does more on a hit/.test(e.text)), "the Advantage rider is the DM's");
   bad(s, { type: "hitWall", actor: g.id, at: { x: 20, y: 1 }, attack: "nope" }, /Unknown attack|not a weapon attack/);
 });
+
+test("the hit is a copy-on-write: the walls array and the record the restore copy holds are never written to", () => {
+  const s = field(plain); sure(s);
+  const walls = s.map.walls, recs = JSON.stringify(walls);
+  ok(apply(s, hit(), DM));
+  assert.notEqual(s.map.walls, walls, "a new array");
+  assert.equal(JSON.stringify(walls), recs, "the old one is as it was");
+});
