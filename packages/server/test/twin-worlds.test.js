@@ -2807,3 +2807,68 @@ test("reverse gravity: a hidden secret door (its state blocks movement) beside a
   }, { hide: (w) => { w.state.map.objects.push({ id: "plateX", def: "pressure-plate", level: w.state.map.levels[0].id, at: { q: 3, r: 0 }, state: "hidden" }); w.must({ type: "setting", key: "engageRange", value: 30 }); }, plain: (w) => { w.must({ type: "setting", key: "engageRange", value: 30 }); } });
  } finally { CONTENT.objects["pressure-plate"].states.hidden.blocks = was; }
 });
+
+// ---- Glyph of Warding (#953, docs/specs/rules-expansion.md, C3 twins 1 to 5): a glyph the party does not know of is a bare cell to every player ----
+// The hidden thing is the glyph itself: its objects (state `hidden`) and the lasting effect that holds it, made by the setup as the cast makes them (the plain world burns the same counter).
+const glyphIn = (w, { source = "wizard", cells = [[2, 1]], state = "hidden", within, on = "enter", feet, types, dc = 40 } = {}) => {
+  const s = w.state, level = s.map.levels[0].id;
+  const fx = startEffect(s, { name: "Glyph of Warding", spell: "glyph-of-warding", source, conc: false, duration: "until dispelled", level: 3 });
+  const ids = cells.map(([q, r]) => {
+    const id = `gl${++s.seq}`;
+    s.map.objects.push({ id, def: "glyph", level, at: { q, r }, state, dc: { find: dc, save: 15 }, glyph: { fx: fx.id, on, ...(feet ? { feet } : {}), ...(types ? { types } : {}), ...(within ? { within } : {}), from: { q: cells[0][0], r: cells[0][1], z: 0 } } });
+    return id;
+  });
+  fx.glyph = { kind: "rune", steps: [{ save: "dex", half: true, onFail: [{ damage: "5d8", type: "fire" }] }], src: { dc: 15, name: "Glyph of Warding", level: 3, caster: source, side: s.entities[source]?.side ?? "foe" }, area: { shape: "sphere", size: 20 } };
+  fx.parts.push({ target: source, glyph: { map: s.map.id, ids } });
+};
+const glyphPair = (opts) => ({ hide: (w) => glyphIn(w, opts), plain: (w) => { w.state.seq += (opts?.cells ?? [[2, 1]]).length + 1; } });
+const GLYPH = (steps, extra = {}) => ({
+  players: ["Pat"],
+  setup(w) {
+    const s = w.state;
+    for (const id of Object.keys(s.entities)) if (s.entities[id].side !== "party") delete s.entities[id];
+    for (const k of Object.keys(s.map.levels[0].tiles)) s.map.levels[0].tiles[k] = { t: "grass" };
+    w.must({ type: "mapEdit", ops: [{ op: "tile", level: s.map.levels[0].id, at: { q: 0, r: 0 }, tile: { t: "grass" } }] });      // the flattened ground reaches the players' memory of the map, as an edit's would, in both worlds
+    w.must({ type: "setting", key: "autoEngage", value: false });
+    for (const [id, q, r] of [["fighter", -2, 0], ["rogue", -3, 1], ["cleric", -3, 0], ["wizard", 0, 0]]) w.must({ type: "place", actor: id, to: { q, r } });
+    Object.assign(s.entities.wizard, { owner: w.ids.Pat, ownerName: "Pat", spells: [...s.entities.wizard.spells, "misty-step"], slots: { ...s.entities.wizard.slots, 2: 2 }, slotsMax: { ...s.entities.wizard.slotsMax, 2: 2 } });
+    w.must({ type: "spawn", monster: "goblin-warrior", at: { q: 6, r: 0 }, name: "Caster" });
+    extra.setup?.(w);
+  },
+  steps,
+});
+test("glyph of warding (twin 1): a hostile caster's hidden glyph on a cell the party walks beside, its DC above passive Perception, is sent the same as a bare cell", () => {
+  twin(GLYPH([
+    { by: "Pat", act: { type: "move", actor: "wizard", to: { q: 1, r: 0 } } },
+    { by: "Pat", act: { type: "move", actor: "wizard", to: { q: 3, r: 0 } } },
+    { by: "Pat", act: { type: "move", actor: "wizard", to: { q: 2, r: -1 } } },
+  ]), glyphPair({ source: "Caster" }));
+});
+test("glyph of warding (twin 2): the party's Search that fails against the glyph, with the same dice, is sent the same as against a bare cell", () => {
+  twin(GLYPH([
+    { by: "Pat", act: { type: "move", actor: "wizard", to: { q: 1, r: 0 } } },
+    { by: "Pat", act: { type: "search", actor: "wizard" } },
+    { by: "Pat", act: { type: "search", actor: "wizard" } },
+  ]), glyphPair({ cells: [[2, 0], [2, 1]] }));
+});
+test("glyph of warding (twin 3): a glyph in a chest, set for types that exclude the party, is sent the same when the party opens the chest", () => {
+  const chest = (w) => { w.state.map.objects.push({ id: "chest1", def: "chest", level: w.state.map.levels[0].id, at: { q: 1, r: 0 }, state: "closed" }); };
+  twin(GLYPH([
+    { by: "Pat", act: { type: "use", actor: "wizard", object: "chest1", verb: "open" } },
+    { by: "Pat", act: { type: "use", actor: "wizard", object: "chest1", verb: "close" } },
+  ], { setup: chest }), { hide: (w) => glyphIn(w, { source: "Caster", cells: [[1, 0]], within: "chest1", on: "use", types: ["aberration"] }), plain: (w) => { w.state.seq += 2; } });
+});
+test("glyph of warding (twin 4): a hidden glyph held by an effect whose caster is one of the party leaves the effect list, and the cast of anything else, as sent with none", () => {
+  twin(GLYPH([
+    { by: "Pat", act: { type: "move", actor: "wizard", to: { q: 1, r: 0 } } },
+    { by: "Pat", act: { type: "cast", actor: "wizard", spell: "misty-step", slot: 2, hex: { q: -1, r: 0 } } },
+  ]), glyphPair({ source: "wizard", cells: [[3, 2]] }));
+});
+test("glyph of warding (twin 5): a creature teleported onto a hidden glyph does not set it off, and the players are sent the same as with a bare cell (the DM alone is told)", () => {
+  const { hidden } = twin(GLYPH([
+    { by: "Pat", act: { type: "cast", actor: "wizard", spell: "misty-step", slot: 2, hex: { q: 2, r: 0 } } },
+    { by: "Pat", act: { type: "move", actor: "wizard", to: { q: 1, r: 0 } } },
+  ]), glyphPair({ source: "Caster", cells: [[2, 0]] }));
+  assert.ok(/teleported onto/.test(JSON.stringify(hidden.raw.dm)), "the DM is told");
+  assert.ok(!/teleported onto/.test(JSON.stringify(hidden.raw.Pat)), "the player is not");
+});
