@@ -98,6 +98,7 @@ const REGISTRY = {
   legendary: ['legendary'],
   destaim: ['destaim'],
   'cast-aims': ['castaims'],
+  stonewall: ['stonewall'],
 };
 
 const only = process.env.SMOKE_ONLY;
