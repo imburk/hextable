@@ -509,4 +509,4 @@ Each has the default the jobs above are written to.
 
 A hit spell is aimed at its caster, but the steps that are not `withHit` run on the creature hit, and so does a top-level `save` step: the creature hit rolls it against the caster's spell save DC,
 its `onFail` conditions land on that creature, and Legendary Resistance and Magic Resistance (a spell's save) see it as any spell save. So the linter's self-save rule (`lintSelfSave`, "a spell aimed at its caster has a saving throw step") does not apply to a spell with `hit`.
-Known gap: a spell that is `instant` starts no effect, so a condition it gives cannot carry `ends` (docs/DEBT.md, T118); give such a smite a duration (no Concentration) until it is fixed.
+An `instant` hit spell starts no lasting effect of its own, but a condition it gives that carries `ends` is held by a bound effect (as an instant action's lasting parts are; `castOnHit` makes it and `hitAfter` settles it, #1003, T118), so such a smite needs no duration.
