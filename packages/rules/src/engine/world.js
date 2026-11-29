@@ -12,7 +12,7 @@ import { objectKnown, regionsInSight, sightRule, tileSent, unknown } from '../vi
 import { EDITS, lintMap, OVERGROWN_COST } from '../map.js';
 import { hiddenFrom } from '../sight.js';
 import { holds, zonesOf } from '../zones.js';
-import { barriers, clipWall, crosses, distToSegment, HIT_ON, nearestSegment, objectDef, objectHexes, objectSegment, reachOf, SQUARE_CLIP } from '../walls.js';
+import { barriers, clipWall, crosses, distToSegment, HIT_ON, nearestSegment, objectBlocks, objectDef, objectHexes, objectSegment, reachOf, SQUARE_CLIP } from '../walls.js';
 import { itemName } from '../derive.js';
 import { confusedNow, effectsOf, restamp } from '../durations.js';
 import { incapacitated, modifiers, speedOf, walksOn, lendCasterSight, wardsBinding, warded } from '../modifiers.js';
@@ -1142,6 +1142,13 @@ export function pickWall(s, e, a, reach, ctx) {
     const dx = seg.b[0] - seg.a[0], dy = seg.b[1] - seg.a[1], len = dx * dx + dy * dy, u = len ? Math.max(0, Math.min(1, ((from[0] - seg.a[0]) * dx + (from[1] - seg.a[1]) * dy) / len)) : 0, near = [seg.a[0] + u * dx, seg.a[1] + u * dy];
     const same = (p, q) => (p[0] === seg.a[0] && p[1] === seg.a[1] && q[0] === seg.b[0] && q[1] === seg.b[1]) || (q[0] === seg.a[0] && q[1] === seg.a[1] && p[0] === seg.b[0] && p[1] === seg.b[1]);
     barriers(s.map).segments(level, 'sight').some(([p, q]) => !same(p, q) && crosses(from, near, p, q) && distToSegment(near, [p, q]) > 1e-6) && fail('Another wall is in the way.');
+    // A solid object that blocks sight and fills its hex has no segment (`barriers` keeps it in `solid`, for movement only): it is Total Cover too when the line passes through its hex,
+    // not merely a corner of it. Not the attacker's own hexes nor the struck wall's. A player counts only an object it is sent (as walls are limited above); the DM counts every one.
+    const wallHexes = G.range(G.cell(near[0], near[1]), 2).filter((h) => distToSegment(G.center(h), [seg.a, seg.b]) <= G.cornerReach + 0.02), mine = footprint(e, e.pos, G);
+    const skip = (h) => mine.concat(wallHexes).some((x) => x.q === h.q && x.r === h.r), span = Math.hypot(near[0] - from[0], near[1] - from[1]), steps = Math.max(2, Math.ceil(span / 0.5));
+    const through = (h) => { for (let i = 1; i < steps; i++) { const c = G.cell(from[0] + (near[0] - from[0]) * i / steps, from[1] + (near[1] - from[1]) * i / steps); if (c.q === h.q && c.r === h.r) return true; } return false; };
+    const dmAll = ctx?.role === 'dm', rooms = sightRule(s) === 'rooms';
+    s.map.objects.some((o) => o.level === level && objectBlocks(o, 'sight') && !objectSegment(o, G) && (dmAll || (rooms ? objectShown(s.map, o) : objectKnown(s, o))) && !skip(o.at) && through(o.at)) && fail('Another wall is in the way.');
   }
   return { level, seg: { id: seg.id, kind: seg.kind, a: seg.a, b: seg.b }, wall: seg.door ? null : s.map.walls.find((w) => w.id === seg.id) ?? null, feet: Math.max(0, d) };
 }

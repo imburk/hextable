@@ -281,3 +281,31 @@ test("Rage is not renewed by an attack at a wall: it is not an enemy", () => {
   ok(apply(s, { type: "attack", actor: "fighter", target: id, attack: "javelin" }, DM));
   assert.notEqual(s.effects.find((x) => x.id === "rage-fx").parts[0].born, "stale", "but an attack at an enemy renews it");
 });
+
+// ---------- #1003, W86 (b): a solid object that blocks sight and fills its hex is Total Cover ----------
+// The fighter throws a javelin from (0,0) at the panels along x = 20 feet; a thing that fills hex (q, r), as a hidden or plain one.
+const farHit = (s, ctx = DM) => { Object.assign(s.entities.fighter.attacks.find((x) => x.id === "javelin-thrown"), { bonus: 100, damage: "+7" }); return apply(s, hit({ attack: "javelin-thrown" }), ctx); };
+const farField = () => { const s = field(plain); ok(apply(s, { type: "place", actor: "wizard", to: { q: 0, r: 3 } }, DM)); ok(apply(s, { type: "place", actor: "fighter", to: { q: 0, r: 0 } }, DM)); s.entities.fighter.owner = "u1"; return s; };
+const PL = { role: "player", userId: "u1" };
+const solid = (s, id, q, r, state = "closed", def = "door-wooden") => s.map.objects.push({ id, def, level: "ground", at: { q, r }, state });
+test("a solid sight-blocking object in a hex on the line is Total Cover; one beside the line, an open one and the attacker's own hex are not", () => {
+  ok(farHit(farField()));
+  const beside = farField(); solid(beside, "crate-a", 1, -3); ok(farHit(beside));
+  const open = farField(); solid(open, "crate-b", 1, 0, "open"); ok(farHit(open));
+  const own = farField(); solid(own, "crate-c", 0, 0); ok(farHit(own));
+  const s = farField(); solid(s, "crate", 1, 0);
+  bad(s, hit({ attack: "javelin-thrown" }), /Another wall is in the way/);
+  const p = farField(); solid(p, "crate", 1, 0);
+  bad(p, hit({ attack: "javelin-thrown" }), /Another wall is in the way/, PL);                                       // a player sent the object is refused too
+});
+test("an object the party is not sent does not refuse a player's attack (the DM's to judge); the DM is refused by it", () => {
+  const h = farField(); solid(h, "sec", 1, 0, "secret", "secret-door");
+  const r = farHit(h, PL); assert.ok(r.ok, r.error);
+  const d = farField(); solid(d, "sec", 1, 0, "secret", "secret-door");
+  bad(d, hit({ attack: "javelin-thrown" }), /Another wall is in the way/);
+});
+test("a line that only grazes a hex corner is not cover", () => {
+  // The javelin line runs along y = 0 from the fighter's centre; a thing in hex (1, -1) touches it only at a corner or not at all, one in (1, 0) lies on it.
+  const g = farField(); solid(g, "crate", 1, -1); ok(farHit(g));
+  const g2 = farField(); solid(g2, "crate", 2, -1); ok(farHit(g2));
+});

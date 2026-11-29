@@ -75,9 +75,12 @@ const flatten = (s, n) => {                      // the valley around the middle
 const spots = (sp) => {
   // Where creatures stand so the spell has something to meet: `near` first (inside the area or in reach), then a few outside.
   const at = (n) => ({ q: n, r: 0 });
-  if (sp.aim === 'area') {
-    const a = sp.area, reach = Math.max(1, Math.round(a.size / FT));
-    const fromSelf = a.shape === 'cone' || a.shape === 'line' || (a.shape === 'cube' && !(sp.range > 0));
+  // A shape the engine does not aim (a line placed at a distance, several cylinders: aim 'none') is the DM's to place; the dummies
+  // stand where such an area would plausibly lie, so the spell meets them, and the cast names no space.
+  const area = sp.aim === 'area' ? sp.area : sp.aim === 'none' ? sp.def?.target?.area : null;
+  if (area) {
+    const a = area, reach = Math.max(1, Math.round(a.size / FT));
+    const fromSelf = (a.shape === 'cone' || a.shape === 'line' || (a.shape === 'cube' && !(sp.range > 0)));
     if (a.shape === 'emanation') return { hex: undefined, list: [...ring({ q: 0, r: 0 }, 1), ...ring({ q: 0, r: 0 }, Math.min(reach, 5)), ...ring({ q: 0, r: 0 }, Math.min(reach, 5) + 2)] };
     if (fromSelf) {
       const len = Math.min(reach, 12);
@@ -94,8 +97,9 @@ const spots = (sp) => {
   }
   return { hex: undefined, list: [] };
 };
-const spotted = (sp) => { const o = spots(sp); return { ...o, list: unique(o.list) }; };
+const spotted = (sp) => { const o = spots(sp); return { ...o, hex: sp.aim === 'none' ? undefined : o.hex, list: unique(o.list) }; };
 
+class Stage extends Error { constructor() { super('could not stage this area'); } }
 function setup(sp, seed, opts) {
   const s = newGame(seed);
   for (const id of Object.keys(s.entities)) if (s.entities[id].side !== 'party') delete s.entities[id];
@@ -116,14 +120,15 @@ function setup(sp, seed, opts) {
   const { hex, list } = spotted(sp);
   const crowd = [];                              // who stands where: [id, role]
   const heal = sp.heals || !sp.harmful;
+  if ((sp.aim === 'area' || sp.aim === 'none') && !list.length) throw new Stage();
   if (sp.aim === 'self' || sp.aim === 'object' || sp.aim === 'wall') {
     // nobody needed: a self spell (a teleport wants a place to go, named below), or one aimed at an object or a wall (they are put below)
   } else {
     const most = sp.aim === 'creature' ? Math.min(sp.count ?? 1, ROSTER) : ROSTER;
-    const friends = sp.aim === 'creature' ? (heal ? Math.min(most, FRIENDS.length) : 0) : Math.min(2, FRIENDS.length);
-    const foes = sp.aim === 'creature' ? (heal ? 0 : most) : Math.min(ROSTER - friends, list.length - friends);
+    const friends = sp.aim === 'creature' ? (heal ? Math.min(most, FRIENDS.length) : 0) : Math.min(2, FRIENDS.length, list.length);
+    const foes = sp.aim === 'creature' ? (heal ? 0 : most) : Math.max(0, Math.min(ROSTER - friends, list.length - friends));
     // Friends take the first spots of an area (inside it), then foes fill the rest; a creature spell's targets stand close.
-    const order = sp.aim === 'area' ? list : list;
+    const order = list;
     let n = 0;
     for (let i = 0; i < friends; i++) { const id = FRIENDS[i], w = s.entities[id]; place(id, order[n++]); w.hp = Math.max(1, Math.ceil(w.hpMax / 2)); crowd.push([id, 'friend']); }
     for (let i = 0; i < foes; i++) {
@@ -323,7 +328,13 @@ function run(kind, entry, opts) {
     if (sp.time === 'reaction') {
       return { ok: true, ...base, ran: false, events: [], summary: { text: `${sp.name} is cast as a Reaction, in answer to something another creature does. The dry run does not stage that, so it did not run; read it with the reader instead.`, lines: [], targets: [], handedToDM: [] }, repeated: null };
     }
-    const first = castOnce(sp, seed, { slot, level, runs });
+    let first;
+    try { first = castOnce(sp, seed, { slot, level, runs }); }
+    catch (err) {
+      if (!(err instanceof Stage)) throw err;
+      const text = 'The dry run could not stage this area: no space was found to put creatures in it, so the spell was not cast.';
+      return { ok: true, ...base, ran: false, events: [], summary: { text, lines: [text], targets: [], handedToDM: [] }, repeated: null };
+    }
     if (!first.ok) {
       const text = `The engine refused the cast: ${cap(first.error)}`;
       return { ok: true, ...base, ran: false, events: [], summary: { text, lines: [text], targets: [], handedToDM: [] }, repeated: null };
