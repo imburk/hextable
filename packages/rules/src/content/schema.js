@@ -1010,7 +1010,7 @@ function lintSelfSave(e, say) {
   // A save inside an `eachTurn` is made by the creature whose turn it is (Searing Smite's target), not by the caster the spell is aimed at.
   const look = (steps) => { for (const st of Array.isArray(steps) ? steps : []) { if ('save' in st) hasSave = true; for (const b of BRANCHES) if (b !== 'eachTurn' && st[b]) look(st[b]); } };
   look(e.effects);
-  const selfSave = Boolean(e.target?.self) && hasSave;
+  const selfSave = Boolean(e.target?.self) && e.hit === undefined && hasSave; // a hit spell's saves are the creature hit's (on-hit.md)
   const exempt = Object.hasOwn(SELF_SAVE_EXCEPTIONS, e.id);
   if (selfSave && !exempt) say('a spell aimed at its caster has a saving throw step; the save belongs to the creatures it affects, so aim it at them (or list it in SELF_SAVE_EXCEPTIONS with a reason)');
   if (exempt && !selfSave) say('is in SELF_SAVE_EXCEPTIONS but is no longer a self-targeted spell with a save; remove it from the list');
