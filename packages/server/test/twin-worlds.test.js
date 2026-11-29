@@ -3192,6 +3192,8 @@ test("teleportation circle (twin 8): a hidden monster caster's portal in a parke
   const { hidden } = twin(portalWorld([
     { by: "dm", act: { type: "loadMap", node: "tavern", entry: "door" } },
     { by: "dm", act: (w) => ({ type: "place", actor: Object.values(w.state.parked.keep.entities).find((e) => e.name === "Caster").id, node: "tavern", entry: "circle" }) },
+    // The DM's `place` is not the caster acting (#995, crossing.js NOT_ACTING): the monster's own search is.
+    { by: "dm", act: (w) => ({ type: "search", actor: byName(w, "Caster").id }) },
   ], { setup: caster }), { hide: portalIn, plain: (w) => { w.state.seq += 2; } });
   assert.ok(!hidden.w.state.parked.keep?.map.objects.some((o) => o.def === "portal") && !hidden.w.state.effects.some((x) => x.portal), "the portal is closed");
 });
