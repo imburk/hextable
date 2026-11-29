@@ -2810,12 +2810,12 @@ test("reverse gravity: a hidden secret door (its state blocks movement) beside a
 
 // ---- Glyph of Warding (#953, docs/specs/rules-expansion.md, C3 twins 1 to 5): a glyph the party does not know of is a bare cell to every player ----
 // The hidden thing is the glyph itself: its objects (state `hidden`) and the lasting effect that holds it, made by the setup as the cast makes them (the plain world burns the same counter).
-const glyphIn = (w, { source = "wizard", cells = [[2, 1]], state = "hidden", within, on = "enter", feet, types, dc = 40 } = {}) => {
-  const s = w.state, level = s.map.levels[0].id;
+const glyphIn = (w, { source: named = "wizard", cells = [[2, 1]], state = "hidden", within, on = "enter", feet, types, who, dc = 40 } = {}) => {
+  const s = w.state, level = s.map.levels[0].id, source = s.entities[named] ? named : byName(w, named).id;      // a creature by its id, or by its name
   const fx = startEffect(s, { name: "Glyph of Warding", spell: "glyph-of-warding", source, conc: false, duration: "until dispelled", level: 3 });
   const ids = cells.map(([q, r]) => {
     const id = `gl${++s.seq}`;
-    s.map.objects.push({ id, def: "glyph", level, at: { q, r }, state, dc: { find: dc, save: 15 }, glyph: { fx: fx.id, on, ...(feet ? { feet } : {}), ...(types ? { types } : {}), ...(within ? { within } : {}), from: { q: cells[0][0], r: cells[0][1], z: 0 } } });
+    s.map.objects.push({ id, def: "glyph", level, at: { q, r }, state, dc: { find: dc, save: 15 }, glyph: { fx: fx.id, on, ...(feet ? { feet } : {}), ...(types ? { types } : {}), ...(who ? { who } : {}), ...(within ? { within } : {}), from: { q: cells[0][0], r: cells[0][1], z: 0 } } });
     return id;
   });
   fx.glyph = { kind: "rune", steps: [{ save: "dex", half: true, onFail: [{ damage: "5d8", type: "fire" }] }], src: { dc: 15, name: "Glyph of Warding", level: 3, caster: source, side: s.entities[source]?.side ?? "foe" }, area: { shape: "sphere", size: 20 } };
@@ -2871,4 +2871,31 @@ test("glyph of warding (twin 5): a creature teleported onto a hidden glyph does 
   ]), glyphPair({ source: "Caster", cells: [[2, 0]] }));
   assert.ok(/teleported onto/.test(JSON.stringify(hidden.raw.dm)), "the DM is told");
   assert.ok(!/teleported onto/.test(JSON.stringify(hidden.raw.Pat)), "the player is not");
+});
+
+test("glyph of warding (twin 6): a player's endEffect aimed at a hidden glyph's effect is answered as an id that names nothing; the DM ending a hidden party glyph's effect tells the players no event", () => {
+  twin(GLYPH([
+    { by: "Pat", act: (w) => ({ type: "endEffect", actor: "wizard", effect: w.state.effects.find((x) => x.glyph)?.id ?? "fx999" }), allowError: true },
+    { by: "Pat", act: { type: "endEffect", actor: "wizard", effect: "fx999" }, allowError: true },
+  ], { setup: (w) => { w.must({ type: "place", actor: byName(w, "Caster").id, to: { q: 1, r: 1 } }); } }), glyphPair({ source: "Caster", cells: [[2, 1]] }));
+  twin(GLYPH([
+    { by: "dm", act: (w) => ({ type: "endEffect", effect: w.state.effects.find((x) => x.glyph)?.id ?? "fx999" }), allowError: true },
+  ]), glyphPair({ source: "wizard", cells: [[3, 2]] }));
+});
+test("glyph of warding (twin 7): a visible monster really casts it through apply(), and the party walks over its cell and comes near it", () => {
+  const goblin = (w) => { const g = byName(w, "Caster"); Object.assign(g, { spells: ["glyph-of-warding"], slots: { 3: 1 }, slotsMax: { 3: 1 }, level: 5 }); };
+  twin(GLYPH([
+    { by: "dm", act: (w) => ({ type: "cast", actor: byName(w, "Caster").id, spell: "glyph-of-warding", slot: 3, choice: "fire", at: { q: 5, r: 0 } }) },
+    { by: "Pat", act: { type: "move", actor: "wizard", to: { q: 2, r: 0 } } },
+    { by: "Pat", act: { type: "move", actor: "wizard", to: { q: 4, r: 0 } } },
+  ], { setup: goblin }), { hide: () => {}, plain: () => {} });
+});
+test("glyph of warding (twin 8): an `enter` glyph set for types or foes that exclude the party creature walking over it is sent the same as a bare cell", () => {
+  for (const opts of [{ types: ["aberration"] }, { who: "foes" }]) {
+    twin(GLYPH([
+      { by: "Pat", act: { type: "move", actor: "wizard", to: { q: 1, r: 0 } } },
+      { by: "Pat", act: { type: "move", actor: "wizard", to: { q: 2, r: 0 } } },
+      { by: "Pat", act: { type: "move", actor: "wizard", to: { q: 3, r: 0 } } },
+    ]), glyphPair({ source: opts.who ? "wizard" : "Caster", cells: [[2, 0]], ...opts }));
+  }
 });

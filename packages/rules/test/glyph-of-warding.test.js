@@ -216,8 +216,6 @@ test("undo puts the state back byte for byte after a cast and after the trigger"
 test("players are sent a party glyph and its effect, without its record; a glyph the party does not know of sends nothing", () => {
   const s = field();
   ok(cast(s));
-  const v = view(s, { role: "player", userId: "p1" });
-  void v;
   const seen = view(s, { role: "player", userId: "nobody" });
   assert.ok(seen.map.objects.some((o) => o.def === "glyph" && o.glyph === undefined && o.dc === undefined), "the found glyph is an ordinary object");
   assert.ok(!JSON.stringify(seen.effects ?? []).includes('"glyph"'), "the effect carries no glyph record");

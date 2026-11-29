@@ -165,11 +165,14 @@ export function release(s, ev, fx, id) {
   fx.parts = fx.parts.filter((p) => p.target !== id);
 }
 
+// Does the party know of a glyph effect (Glyph of Warding)? Some object of it is not `hidden`. An effect with no glyph part is not asked.
+export const glyphKnown = (s, fx) => (s.map?.objects ?? []).some((o) => o.glyph?.fx === fx.id && o.state !== 'hidden');
 export function endEffect(s, ev, fx, why) {
   if (!effectsOf(s).includes(fx)) return;
+  const secret = fx.glyph && !glyphKnown(s, fx);          // asked before the glyph's objects come off the map: the players are not told a hidden glyph's effect ended
   s.effects = s.effects.filter((x) => x !== fx);
   for (const p of fx.parts) endPart(s, ev, fx, p);
-  ev.push({ type: 'effectEnd', fx: fx.id, name: fx.name, source: fx.source, targets: targetsOf(fx), why });
+  ev.push({ type: 'effectEnd', fx: fx.id, name: fx.name, source: fx.source, targets: targetsOf(fx), why, ...(secret ? { hiddenGlyph: true } : {}) });
 }
 // A creature finished a Long Rest: each modifier it carries from a lasting effect with `fades: 'longRest'` (Raise Dead's -4 on D20 Tests) moves 1 toward 0, and
 // its part ends at 0 (docs/specs/rules-expansion.md, "Build notes: manual spells B1"). `rested` is the set of creature ids that finished the rest.

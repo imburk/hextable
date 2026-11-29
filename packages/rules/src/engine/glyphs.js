@@ -44,7 +44,7 @@ function runeSteps(def, slot, type) {
 // Checks the cast's glyph fields and returns the plan, or null for a spell that inscribes none. Refuses (fail) before anything is spent. `slot` is the level the
 // cast spends; `ctx.role` decides what a refusal may say of things a player does not know of (a container or a door the party has not been shown is "No such object.").
 export function planGlyph(s, e, sp, a, ctx, slot, { item = null, via = null } = {}) {
-  const step = glyphStep(sp.def), mine = ['at', 'cells', 'within', 'on', 'feet', 'types', 'who', 'stored', 'storedSlot'];
+  const step = glyphStep(sp.def);
   if (!step) return null;
   const G = gridOf(s.map), far = measure(s, G), player = ctx.role !== 'dm';
   s.map && !s.map.holding || fail(`${sp.name} needs a map to inscribe a glyph on.`);
@@ -95,8 +95,7 @@ export function planGlyph(s, e, sp, a, ctx, slot, { item = null, via = null } = 
   if (a.stored !== undefined || a.storedSlot !== undefined) {
     typeof a.stored === 'string' && Object.hasOwn(CONTENT.spells, a.stored) || fail('Name the spell to store by its id (`stored`).');
     !item && !via || fail('A Spell Glyph is stored by a cast from a spell slot.');
-    const st = CONTENT.spells[a.stored], profile = sp.profile?.id === st.id ? sp.profile : null;
-    void profile;
+    const st = CONTENT.spells[a.stored];
     e.spells.includes(a.stored) || fail(`${e.name} doesn't know ${st.name}.`);
     (st.level >= 1 && st.level <= 3 && st.level <= slot) || fail(`${st.name} is level ${st.level}: a Spell Glyph holds a prepared spell of level 1 to 3, no higher than the slot ${sp.name} is cast with.`);
     !st.target.self && (st.target.creature || st.target.area) || fail(`${st.name} doesn't target a creature or an area, so it can't be stored.`);
@@ -104,7 +103,6 @@ export function planGlyph(s, e, sp, a, ctx, slot, { item = null, via = null } = 
     (e.slots[a.storedSlot] ?? 0) - (a.storedSlot === slot ? 1 : 0) > 0 || fail(`${e.name} has no level ${a.storedSlot} spell slot left for ${st.name}.`);
     stored = { spell: st.id, name: st.name, level: st.level, slot: a.storedSlot };
   }
-  void mine;
   return { cells, level, container: container?.id ?? null, on, ...(on === 'near' ? { feet: a.feet } : {}), ...(a.types ? { types: [...a.types] } : {}), ...(a.who === 'foes' ? { who: 'foes' } : {}), stored };
 }
 
@@ -121,6 +119,7 @@ export function inscribe(s, e, sp, plan, fx, { slot, dc, type }, ev) {
   }
   fx.glyph = { kind: 'rune', steps: runeSteps(sp.def, slot, type), src: { dc, name: sp.name, level: slot, caster: e.id, side: e.side }, area: { ...RUNE.area }, ...(plan.stored ? { stored: plan.stored } : {}) };
   fx.parts.push({ target: e.id, glyph: { map: s.map.id, ids } });
+  if (e.side !== 'party') for (const x of ev) if (x.type === 'effectStart' && x.fx === fx.id) x.hiddenGlyph = true;      // a hidden glyph's start is not told to players
   if (plan.stored) ev.push({ type: 'manual', actor: e.id, name: sp.name, partial: true, text: `${sp.name} holds ${plan.stored.name} (cast with a level ${plan.stored.slot} slot, spent now). When it goes off the DM casts it: it targets the creature that set the glyph off, or is centred on it.` });
   ev.push({ type: 'manual', actor: e.id, name: sp.name, partial: true, text: `${sp.name} was inscribed ${plan.container ? 'within a container' : `on ${plan.cells.length} cell${plan.cells.length === 1 ? '' : 's'}`}; ${plan.on === 'use' ? 'it goes off when the container is opened' : plan.on === 'near' ? `it goes off when a creature comes within ${plan.feet} feet` : 'it goes off when a creature steps onto it'}${plan.types ? ` (only ${plan.types.join(', ')})` : ''}${plan.who === 'foes' ? ', sparing the caster\'s side' : ''}. The diamond dust (200 gp, consumed) is for the DM to take. The engine does not make the glyph shed light, and seeing it, a password and what covers it are the DM's.` });
   return ids;

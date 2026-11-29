@@ -11,6 +11,7 @@
 // The engine never reads a view and never produces one. Design: docs/specs/hidden-information.md
 import { HEX, boxOf, gridOf, col, parse, squareAround } from './grid.js';
 import { conditionDef, visibleConditions } from './modifiers.js';
+import { glyphKnown } from './durations.js';
 import { DAMAGE_TYPES } from './content/schema.js';
 import { FT, concealed, footprint, inArea, surfaces } from './space.js';
 import { memoryOf, partyView, seenName, sightRule, tileSent } from './vision.js';
@@ -537,7 +538,6 @@ function shownMap(state) {
 // A lasting effect is sent to players if it comes from, or sits on, one of their own. Of what
 // it does they see everything on their own characters and, on other creatures, only the
 // conditions they could see by looking.
-const glyphKnown = (state, fx) => (state.map?.objects ?? []).some((o) => o.glyph?.fx === fx.id && o.state !== 'hidden');
 function viewEffects(state) {
   const out = [], hidden = hiddenIds(state), zones = viewZones(state), alias = zoneAliases(state);
   for (const fx of state.effects ?? []) {
@@ -932,6 +932,7 @@ function viewEventsOf(events, state, viewer) {
         break;
       case 'effectStart':
       case 'effectEnd': {                              // a lasting effect that involves one of ours
+        if (ev.hiddenGlyph) break;                     // a glyph the party does not know of (Glyph of Warding): nothing of its spell is told
         const targets = (ev.targets || []).filter((id) => cls(id) !== 'hidden');
         // Whose it was and why it ended (`why` names its caster: "Imp went down") only where they know of its caster.
         // Whose it was only where they know of its caster; why it ended, unless the words name a caster they do not

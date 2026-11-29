@@ -4,7 +4,7 @@ import { gridOf, col, key } from '../grid.js';
 import { CONTENT, SPELLS } from '../content/index.js';
 import { BRANCHES, CHOICES } from '../content/schema.js';
 import { begin, rangeAt, scaleSteps, sharedRolls, targetCount, walk as walkSteps } from '../effects.js';
-import { breakConcentration, durationMinutes, effectsOf, endEffect, endWards, ON, startEffect, thisTurn, turnKey } from '../durations.js';
+import { breakConcentration, durationMinutes, effectsOf, endEffect, glyphKnown, endWards, ON, startEffect, thisTurn, turnKey } from '../durations.js';
 import { entered, shiftZone, snapshot, spaceOf, zonesOf } from '../zones.js';
 import { globesOf, inGlobe, silentAt } from '../terrain.js';
 import { apart, footprint, FT, gap, ground, landing, overlapAt, sizeOf, under, unseenAt } from '../space.js';
@@ -668,6 +668,8 @@ export const handlers = {
     const src = s.entities[fx.source], who = ownerOf(s, src), own = !!who && who === ctx.userId;
     // To a player, an effect of a creature they do not know of, on nobody they know of, is nothing.
     if (ctx.role !== 'dm' && !own && (!src || unknown(s, src)) && !fx.parts.some((p) => s.entities[p.target] && !unknown(s, s.entities[p.target]))) fail('No such effect.');
+    // A glyph the party does not know of is no effect to them: the answer is the one for an id that names nothing.
+    if (ctx.role !== 'dm' && fx.glyph && !glyphKnown(s, fx)) fail('No such effect.');
     ctx.role === 'dm' || own || fail(`${fx.name} isn't yours to end.`);
     // Leaving the stone costs 5 feet of movement (`unmeld`); a player may not end the spell any cheaper.
     if (ctx.role !== 'dm' && fx.parts.some((p) => p.meld && !p.ended)) fail(`${fx.name} ends when its caster leaves the stone: use unmeld.`);
