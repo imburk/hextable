@@ -1042,7 +1042,7 @@ function lintAgain(e, say) {
   if (g.aim !== undefined && !AGAIN_AIMS.includes(g.aim)) say(`\`again.aim\` is one of ${AGAIN_AIMS.join(', ')}`);
   if (!(isDuration(e.duration) && e.duration !== 'instant')) say('`again` is for a spell with a duration: the later action works while its lasting effect runs');
   if (!Array.isArray(e.effects) || !e.effects.some((st) => st && !('manual' in st))) say('`again` runs the spell\'s own steps again, so it needs a working step (not only `manual`)');
-  if (g.aim === 'same' && !(e.target?.creature || e.target?.self)) say('`again.aim` "same" is for a spell aimed at creatures: it is the creatures the cast first caught');
+  if (g.aim === 'same' && !(e.target?.self || (e.target?.creature && (e.target.creature.count ?? 1) === 1 && e.higher?.targets === undefined && e.higher?.slot?.targets === undefined))) say('`again.aim` "same" is for a spell aimed at its caster or at exactly one creature (`target.creature.count` 1, no `higher.targets`): it is the creature the cast first caught');
   if (g.aim !== 'same' && !((e.target?.area && !e.target.area.placed && !e.target.area.space) || e.target?.creature || e.target?.self)) say('`again` at a new aim is for a spell aimed at an area (not a wall or a space), at creatures or at its caster');
   if (e.zone !== undefined) say('`again` is not for a spell with a zone (the zone runs its own steps)');
 }

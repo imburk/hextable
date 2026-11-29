@@ -29,6 +29,11 @@ test("lint: `again` takes a time and an aim from their lists, on a spell that la
   bad(spell({ duration: "instant", concentration: false, again: { time: "action" } }), /duration/);
   bad(spell({ effects: [{ manual: "Only the DM." }], again: { time: "action" } }), /working step/);
   bad(spell({ again: { time: "action", aim: "same" } }), /same/);
+  const one = { creature: { count: 1 } };
+  bad(spell({ target: { creature: { count: 2 } }, again: { time: "bonus", aim: "same" } }), /exactly one creature/);
+  bad(spell({ target: one, higher: { slot: { targets: 1 } }, again: { time: "bonus", aim: "same" } }), /exactly one creature/);
+  bad(spell({ target: one, higher: { targets: { 5: 2 } }, again: { time: "bonus", aim: "same" } }), /exactly one creature/);
+  ok(spell({ target: { self: true }, again: { time: "bonus", aim: "same" } }));
 });
 
 // ---------- the action ----------

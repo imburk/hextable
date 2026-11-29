@@ -707,6 +707,7 @@ function againSpell(s, a, ctx, ev) {
   if (same) {
     // The creatures the cast first caught, as the cast's own aim would be checked (range from the caster, sight).
     for (const k of ['hex', 'toward', 'target', 'targets']) a[k] === undefined || fail(`${sp.name} is done again to the creatures it first caught: leave out "${k}".`);
+    sp.aim === 'self' || (sp.def.target?.creature && (sp.def.target.creature.count ?? 1) === 1 && sp.def.higher?.targets === undefined && sp.def.higher?.slot?.targets === undefined) || fail(`${sp.name} is done again to one creature only: it was aimed at several.`);
     const aimedIds = fx.aimed ?? [], here = (id) => s.entities[id] !== undefined, live = (id) => here(id) && up(s.entities[id]);
     const ids = aimedIds.filter(live);
     // The DM is told exactly. A player is refused only when every creature aimed at is one the party knows of and is down: a hidden creature that has since died or been taken off the map must not tell
