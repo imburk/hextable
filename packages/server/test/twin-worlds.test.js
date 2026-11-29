@@ -3266,21 +3266,30 @@ test("hitWall: the same attacker, known to the party and visible, is told as any
   assert.ok(!/"maxHp":1,"ac":5/.test(sent) && !/"ac":5/.test(sent), "never the panel's Hit Points or AC");
 });
 
-// ---- #1003 (W86 b): a hidden solid object on the line to a wall a player strikes is not cover to the player ----
-test("hitWall: a hidden solid sight-blocking object on the line to a wall a player strikes does not refuse it; the players are sent the same as with no object", () => {
+// ---- #1006 (W86 a, and the hidden-object half of b): what stops a player's attack at a wall the party is not sent is not told ----
+// World A has a wall between the fighter and the panel in a stretch the party is not sent; world B has a secret door filling a hex of that stretch. The player's attack is accepted in both and stopped, and every
+// player is sent the same: one event of fixed words that names neither wall, door nor kind. (Before #1006 a wall refused with "Another wall is in the way." and an unseen object let the attack through.)
+test("hitWall: an unseen wall and an unseen sight-blocking object on the line are told the same: the attack is stopped by something in the way, naming neither", () => {
   const r = twinRun({ ...HITWALL(), setup(w) {
     HITWALL().setup(w);
     w.must({ type: "place", actor: "fighter", to: { q: 0, r: 0 } });
     Object.assign(w.state.map.walls.find((x) => x.id === "seen"), { hp: 500, maxHp: 500 });                  // the panel stands, so no map edit is made
     Object.assign(w.state.entities.fighter.attacks.find((x) => x.id === "javelin-thrown"), { bonus: 100, damage: "+7" });
+    const hexes = []; for (const q of [1, 2]) for (let rr = -4; rr <= 4; rr++) if (w.state.map.levels[0].tiles[`${q},${rr}`]) hexes.push(`${q},${rr}`);
+    w.state.map.regions.push({ id: "dark", name: "Dark", level: "ground", hexes, revealed: false });         // the stretch between is not sent, in both worlds
   }, steps: [
-    { by: "Pat", act: { type: "hitWall", actor: "fighter", at: { x: 20, y: 0 }, attack: "javelin-thrown" }, allowError: true },
+    { by: "Pat", act: { type: "hitWall", actor: "fighter", at: { x: 20, y: 0 }, attack: "javelin-thrown" } },
     say,
-  ] }, { hide: (w) => w.state.map.objects.push({ id: "sec", def: "secret-door", level: "ground", at: { q: 1, r: 0 }, state: "secret" }), plain: () => {} });
+  ] }, { hide: (w) => w.state.map.walls.push({ id: "mid", level: "ground", kind: "wall", a: [7.5, -5], b: [7.5, 5] }),
+    plain: (w) => w.state.map.objects.push({ id: "sec", def: "secret-door", level: "ground", at: { q: 1, r: 0 }, state: "secret" }) });
   if (r.diffs.length) assert.fail(describe(r.diffs));
-  const sent = JSON.stringify(r.hidden.raw.Pat);
-  assert.ok(!sent.includes("in the way"), "the player was not refused by the object");
-  assert.ok(/"wall":true/.test(sent), "the attack was made");
+  for (const world of [r.hidden, r.plain]) {
+    const sent = JSON.stringify(world.raw.Pat);
+    assert.ok(sent.includes("is stopped by something in the way."), "the player was told the attack was stopped");
+    assert.ok(!sent.includes("in the way.\"") || !sent.includes("Another wall"), "and not refused");
+    assert.ok(!/"mid"|"sec"|secret-door/.test(sent), "naming neither");
+    assert.ok(!sent.includes('"wall":true'), "and nothing was rolled at the wall");
+  }
 });
 
 // ---- #993: a lasting effect remembers whose turn it began on (`until.turn`); that may be a creature the party does not know of ----
