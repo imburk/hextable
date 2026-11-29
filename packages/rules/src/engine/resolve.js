@@ -10,13 +10,13 @@ import { DAMAGE_TYPES } from '../content/schema.js';
 import { srcOf } from '../homebrew.js';
 import { begin, CUBE_AIM_MAX, run, scaleSteps, sharedRolls, turnSteps, walk as walkSteps } from '../effects.js';
 import { breakConcentration, concentrationCheck, confusedNow, concentrationLost, damaged, effectsOf, endEffect, endWards, fightOver, holds, ON, restamp, ROUND, roundStarted, startEffect, thisTurn, turnEnded, turnKey, turnStarted, useUp } from '../durations.js';
-import { apart, concealed, footprint, FT, ground, hasColumn, landing, overlapAt, paired, STEP_FREE, STEP_MAX, submerged, surfaces, under, unseenAt } from '../space.js';
-import { raised, seenName, sightRule, unknown } from '../vision.js';
+import { apart, concealed, footprint, FT, ground, hasColumn, landing, overlapAt, paired, STEP_FREE, STEP_MAX, submerged, surfaces, under, unseenAt, HEADROOM, WALL_HEIGHT } from '../space.js';
+import { objectKnown, raised, seenName, sightRule, unknown } from '../vision.js';
 import { concludeFight } from '../rewards.js';
 import { silentAll, silentAt } from '../terrain.js';
 import { entered, flushZones, snapshot, stepped, turnInZones } from '../zones.js';
 import { canSee, COVER, coverOf, hiddenFrom, inViewOf } from '../sight.js';
-import { barriers, distToSegment, objectDef } from '../walls.js';
+import { barriers, distToSegment, objectDef, objectHexes, WALL_KINDS } from '../walls.js';
 import { LIGHTS } from '../content/lights.js';
 import { overgrow } from '../map.js';
 import { SIZES } from '../content/sizes.js';
@@ -24,7 +24,7 @@ import { canReact, instruction, reactionsOf } from '../reactions.js';
 import { conditionName, incapacitated, incapacitatedBy, judge, modifiers, speedOf, untrainedGear, warded } from '../modifiers.js';
 import { fitsHit, freeHitCasts, hitChoicesOf, hitInstruction } from '../hitchoices.js';
 import { ARENA_RADIUS, ask, blocked, fillMove, unblocked, castAbilOf, current, ownerOf, dying, fail, fighters, hostile, inFight, living, mod, mountOf, partyOf, pocketOf, riderOf, rollDice, rolledOf, RUN, RuleError, spellStats, steering, tellDM, together, turnBudget, up } from './shared.js';
-import { circlesFor, cutWall, resize, sizeEnd, aloft, below, creatureType, carry, forcedStep, forcedStride, holdsOf, catchUp, riderLanding, cornerFree, fightPlace, fitsOn, followMasters, initiativeSort, joinEncounter, joinLead, lookAround, sideOf, tieOf, nearestFree, objectActor, objectName, objectStep, objectZ, isPile, sense, ownCount, pileAt, pileId, reveal, rollInit, roomAt, showPlace, unfollow, unhide } from './world.js';
+import { circlesFor, cutWall, resize, sizeEnd, aloft, below, creatureType, carry, forcedStep, forcedStride, holdsOf, catchUp, riderLanding, cornerFree, fightPlace, fitsOn, followMasters, initiativeSort, joinEncounter, joinLead, lookAround, objectShown, sideOf, tieOf, nearestFree, objectActor, objectName, objectStep, objectZ, isPile, sense, ownCount, pileAt, pileId, reveal, rollInit, roomAt, showPlace, unfollow, unhide } from './world.js';
 import { acOf, passive, attackTypes, bestSave, boundEffect, condition, grip, cure, dealt, deathSave, heal, kill, modifier, eachTurn, endSpell, arm, ward, command, confuse, COMMAND_WORDS, imbue, bestType, recharge, renew, rerollSave, rescue, resistFailure, rollMode, savingThrow, settle, slotsFor, spellOffer, tempHp } from './rolls.js';
 import { died, dispel, revive, shine, stabilise } from './rolls.js';       // `stabilize`, `light` and `dispel` steps (KIT)
 import { makeEntity, tryLand } from './sheets.js';
@@ -285,6 +285,45 @@ function meldInto(s, t, f, ev) {
   fx.parts.push({ target: t.id, meld: true });
   ev.push({ type: 'note', id: t.id, text: `${t.name} steps into the stone` });
   return true;
+}
+// The `upfall` step (Reverse Gravity; docs/specs/rules-expansion.md, "Build notes: manual spells C1"): one creature of the cylinder falls upward. Something fixed within reach
+// (a wall in its hex, or a map object in or beside it, within a wall's height of the floor) lets it save to grab it; otherwise, or on a failure, it rises in its own column to the
+// top of the cylinder or the first ceiling above it, is hurt as in a fall if it struck a ceiling, and is held there by the lasting effect (a `held` part) until it ends.
+function fixedNear(s, t) {
+  const sf = under(s.map, t.pos);
+  if (!sf || (t.pos.z ?? 0) - sf.z > WALL_HEIGHT) return false;
+  const G = gridOf(s.map), own = footprint(t, t.pos, G), keys = new Set([...own, ...own.flatMap((h) => G.neighbors(h))].map(col));
+  // A map object counts only if the party's sight rules show it (never a hidden one) and its state blocks movement: a standing statue or crate, a closed or locked door, a lowered portcullis; not a pile, an open pit, a trap, an open or broken door.
+  const rooms = sightRule(s) === 'rooms';
+  if ((s.map.objects ?? []).some((o) => o.level === sf.level.id && objectDef(o)?.states[o.state]?.blocks?.includes('move') && (rooms ? objectShown(s.map, o) : objectKnown(s, o)) && objectHexes(o, G).some((h) => keys.has(col(h))))) return true;
+  return (s.map.walls ?? []).some((w) => w.level === sf.level.id && WALL_KINDS[w.kind]?.move && w.kind !== 'rail' && own.some((h) => distToSegment(G.center(h), [w.a, w.b]) <= G.cornerReach + 0.02));
+}
+function upfall(s, t, f, ev) {
+  const fx = f.src.fx ? effectsOf(s).find((x) => x.id === f.src.fx) : null, z = fx?.zone;
+  const note = (text) => ev.push({ type: 'manual', actor: f.actor, name: f.src.name, partial: true, text });
+  if (!fx || !z?.origin || !s.map) return note(`${f.src.name} turns gravity upside down, which the engine cannot place on this map. The DM lifts the creatures and works out the falls.`);
+  // A part left from a hold the creature has since lost (it was moved out of where the spell put it) ends now, so that it can be lifted again.
+  for (const q of fx.parts) if (q.held && q.target === t.id && !q.ended && !(q.held.q === t.pos.q && q.held.r === t.pos.r && q.held.z === (t.pos.z ?? 0))) q.ended = true;
+  if (t.dead || t.melded || fx.parts.some((q) => q.held && q.target === t.id && !q.ended)) return;
+  if (t.riding || t.rider) return note(`${t.name} is riding or being ridden and would fall upward, and the engine would part the pair. The DM lifts ${t.name}, works out the fall if it strikes a ceiling (1d6 bludgeoning for each 10 feet, up to 20d6, and Prone if that hurt), and holds it there until ${f.src.name} ends.`);
+  if (fixedNear(s, t)) {
+    const { used, ...sv } = savingThrow(s, t, 'dex', f.src.dc, null, f.src.origin ?? z.origin, null, null, ev, null, true);
+    const saved = { type: 'save', id: t.id, abil: 'dex', dc: f.src.dc, ...sv, against: f.src.name, ...srcOf(s, f.actor, f.src?.fx) };
+    ev.push(saved);
+    useUp(s, ev, used ?? []);
+    resistFailure(s, t, sv, { matters: true }, ev, saved);
+    if (sv.success) return ev.push({ type: 'note', id: t.id, text: `${t.name} grabs hold of something fixed and stays where it is. If it lets go, the DM carries it up` });
+  }
+  const from = { ...t.pos }, z0 = from.z ?? 0, top = z.origin.z + (z.area.height ?? 100);
+  const ceiling = surfaces(s.map, from).find((x) => x.z > z0 + HEADROOM - 1e-9), stop = ceiling ? Math.min(top, ceiling.z - HEADROOM) : top, struck = !!ceiling && ceiling.z - HEADROOM <= top;
+  if (aloft(s, t)) note(`${t.name} is flying, and gravity has no hold on a flyer's own wings, but the engine carries it up with the rest. If it should hold its place, the DM undoes the cast for it or puts it back.`);
+  if (stop > z0 + 1e-9) {
+    t.pos = { q: from.q, r: from.r, z: stop };
+    ev.push({ type: 'moved', id: t.id, path: [from, { ...t.pos }], forced: true });
+    if (struck) fall(s, t, stop - z0, ev);
+  }
+  if (!t.dead) fx.parts.push({ target: t.id, held: { q: t.pos.q, r: t.pos.r, z: t.pos.z ?? 0 } });
+  lookAround(s, ev, [t]);
 }
 // Out of the stone, by any ending (time, Dispel Magic, leaving, expelled): back at the space it went in from, or the nearest unoccupied one, by the
 // rules of any other arrival (`teleport`: a creature standing there that its side does not know of is shared with and left to the DM).
@@ -2587,5 +2626,5 @@ export function polymorph(s, t, step, f, ev) {
 // "A creature you can see" (Conjure Animals, zones.js `seen`): `c` sees `t` by the sight rules (sight.js), and `t` is not hiding from it; for a caster of the party, not a creature the DM hid or one the party does not
 // know of either (what the players could not be shown is not forced to save). Judged on what the caster's side knows, never on who is there.
 const seenBy = (s, c, t) => canSee(s, c, t) !== 'no' && !hiddenFrom(t, c) && !(c.side === 'party' && (t.hidden || unknown(s, t)));
-export const KIT = { seen: seenBy, resize, polymorph, meldInto, expelMelded, confuse, wardCheck, endWards, stabilise, shine, dispel, revive, hold, heldCondition, creatureType, whyNobody, evades, rollToHit, savingThrow, rerollSave, resistFailure, damage, dealt, heal, tempHp, condition, modifier, eachTurn, endSpell, arm, ward, command, imbue, grant: grantItems, judge, objectActor, objectStep, cutWall, sense, fall, push, reveal, renew, teleport, cure, kill, breakConcentration, summon, overgrow: overgrowTiles };
+export const KIT = { seen: seenBy, resize, polymorph, meldInto, expelMelded, confuse, wardCheck, endWards, stabilise, shine, dispel, revive, hold, heldCondition, creatureType, whyNobody, evades, rollToHit, savingThrow, rerollSave, resistFailure, damage, dealt, heal, tempHp, condition, modifier, eachTurn, endSpell, arm, ward, command, imbue, grant: grantItems, judge, objectActor, objectStep, cutWall, sense, fall, push, reveal, renew, teleport, cure, kill, breakConcentration, summon, overgrow: overgrowTiles, upfall };
 

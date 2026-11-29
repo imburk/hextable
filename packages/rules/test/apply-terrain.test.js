@@ -313,11 +313,17 @@ test("nothing in the engine writes to a level's tiles, the levels or the walls i
   const files = [];
   (function walk(d) { for (const f of readdirSync(d)) { const p = join(d, f); if (statSync(p).isDirectory()) { if (f !== "srd52" && f !== "maps") walk(p); } else if (f.endsWith(".js")) files.push(p); } })(src);
   const WRITES = [/\.tiles\[[^\]]*\]\s*=[^=]/, /delete [^;\n]*\.tiles\b/, /\.levels\.(push|splice|sort|pop|shift|unshift|reverse)\(/, /\.walls\.(push|splice|sort|pop|shift|unshift)\(/, /\.walls\s*=[^=]/, /\.walls\[[^\]]*\]\s*=[^=]/, /\.levels\s*=[^=]/, /\btile\.(t|lift)\s*=[^=]/];
-  const found = [];
+  const found = [], spell = [];
   for (const f of files) {
     const text = readFileSync(f, "utf8");
-    text.split("\n").forEach((line, i) => { if (!/^\s*\/\//.test(line) && WRITES.some((re) => re.test(line))) found.push(`${f.slice(src.length)}:${i + 1}`); });
+    text.split("\n").forEach((line, i) => {
+      if (/^\s*\/\//.test(line) || !WRITES.some((re) => re.test(line))) return;
+      // Wall of Stone (#943): the cast puts its panels on the map (engine/casting.js `raiseWall`) and the effect's end takes them off (durations.js `endWall`), in place, as the effect's own record of what it made. Exactly those two lines, and walls only.
+      if (/^(durations\.js|engine\/casting\.js)$/.test(f.slice(src.length)) && /\.walls\.push\(|\.walls = .*\.filter\(/.test(line) && !/tiles|levels/.test(line)) { spell.push(f.slice(src.length)); return; }
+      found.push(`${f.slice(src.length)}:${i + 1}`);
+    });
   }
+  assert.deepEqual(spell.sort(), ["durations.js", "engine/casting.js"], "a spell's wall is put up in one place and taken down in one");
   // map.js's EDITS (applied by `editMap` of engine/world.js, which the DM's mapEdit and Stone Shape's cut both call, to `structuredClone(s.map)`); nothing else.
   assert.ok(found.every((x) => x.startsWith("map.js:")), `writes to the terrain outside map.js: ${found.join(", ")}`);
   const users = files.filter((f) => /\bEDITS\b/.test(readFileSync(f, "utf8"))).map((f) => f.slice(src.length)).sort();

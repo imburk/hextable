@@ -104,7 +104,11 @@ export const dragBlocked = (s, e, step) => (draggedBy(s, e).length ? dragStep(s,
 
 // Can this creature stay up without anything under it? It needs a Fly Speed that is not 0, and
 // must not be Prone or Incapacitated unless it can hover.
-export const aloft = (s, e) => (up(e) && speedOf(s, e, 'fly') > 0 && (!!e.hover || !(e.cond.prone || incapacitated(e)))) || ridesAloft(s, e);
+// Held up by a lasting effect (Reverse Gravity's `held` part, not ended, and still where the spell put it: a creature moved by any means is no longer held, and the gravity pass drops it): it hovers where the spell put it, which the gravity pass reads as staying up, and it cannot move by its own power (`flies`).
+export const held = (s, e) => !!e && (s.effects ?? []).some((fx) => fx.parts.some((p) => p.held && p.target === e.id && !p.ended && p.held.q === e.pos.q && p.held.r === e.pos.r && p.held.z === (e.pos.z ?? 0)));
+export const aloft = (s, e) => held(s, e) || (up(e) && speedOf(s, e, 'fly') > 0 && (!!e.hover || !(e.cond.prone || incapacitated(e)))) || ridesAloft(s, e);
+// Flying by its own power: `aloft` and not held.
+export const flies = (s, e) => !held(s, e) && aloft(s, e);
 // A rider is held up by its mount (stage C6a): on a mount that stays up, it does not fall.
 const ridesAloft = (s, e) => { const m = mountOf(s, e); return !!m && m.pos.z === e.pos.z && m.pos.q === e.pos.q && m.pos.r === e.pos.r && !m.riding && aloft(s, m); };
 // The other of a riding pair (its rider, or the mount it rides), or null: the two share one space, so neither is in
@@ -317,7 +321,7 @@ export function moveOptions(s, e, opts = {}) {
   // A rider goes where its mount goes (stage C6a): its ways are the mount's, and `move` sent for it moves the mount.
   const steed = mountOf(s, e);
   if (steed && !steed.riding) return moveOptions(s, steed, opts);
-  const walk = e && up(e) ? speedOf(s, e) : 0, flying = !!e && aloft(s, e), flySpeed = flying ? speedOf(s, e, 'fly') : 0;
+  const walk = e && up(e) ? speedOf(s, e) : 0, flying = !!e && flies(s, e), flySpeed = flying ? speedOf(s, e, 'fly') : 0;
   // A Swim Speed alone (a fish: Speed 0, Swim 40) moves it through water and nowhere else (stage E1).
   const swimSpeed = e && up(e) ? speedOf(s, e, 'swim') : 0;
   if (!e || !up(e) || (walk === 0 && !flying && swimSpeed === 0)) return new Map();
@@ -1048,6 +1052,31 @@ export function editMap(s, ops, ev, { footing = true } = {}) {
   s.map = map;
   ev.push({ type: 'mapEdit', count: ops.length });
   lookAround(s, ev);
+}
+
+// ---------- a wall of panels (Wall of Stone; docs/specs/rules-expansion.md, "Build notes: manual spells C2, Wall of Stone") ----------
+// A panel is a segment `{ a, b }` in map feet on one level, 10 feet high. It cuts a cell when the segment passes through it: the cell's centre lies
+// within the cell's apothem (half the 5 feet between centres) of the segment. A panel along a cell's edge cuts neither cell, and still stops a step between them.
+export const PANEL_REACH = FT / 2 - 1e-6, PANEL_HIGH = 10;
+export function panelCells(map, levelId, panels) {
+  const level = map.levels.find((l) => l.id === levelId), G = gridOf(map), seen = new Set(), out = [];
+  if (!level) return out;
+  for (const p of panels) {
+    const mid = G.cell((p.a[0] + p.b[0]) / 2, (p.a[1] + p.b[1]) / 2), reach = Math.ceil(Math.hypot(p.b[0] - p.a[0], p.b[1] - p.a[1]) / FT / 2) + 2;
+    for (const h of G.range(mid, reach)) {
+      const k = col(h);
+      if (!level.tiles[k] || seen.has(k) || distToSegment(G.center(h), [p.a, p.b]) >= PANEL_REACH) continue;
+      seen.add(k); out.push({ q: h.q, r: h.r });
+    }
+  }
+  return out;
+}
+// Does a panel run through a creature's space (any cell of it), on the level the panel stands on and within its height?
+export function panelCuts(s, levelId, panel, t) {
+  const sf = t.pos && under(s.map, t.pos);
+  if (!sf || sf.level.id !== levelId || (t.pos.z ?? 0) - sf.z >= PANEL_HIGH) return false;
+  const G = gridOf(s.map);
+  return footprint(t, t.pos, G).some((f) => distToSegment(G.center(f), [panel.a, panel.b]) < PANEL_REACH);
 }
 
 // A spell aimed at a wall (`target.wall`, Stone Shape; docs/specs/rules-expansion.md, "Build notes: wave 4 part 9"): the cast names a point in map feet,

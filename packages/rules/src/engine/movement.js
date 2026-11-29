@@ -12,7 +12,7 @@ import { CONTENT, TILES } from '../content/index.js';
 import { SIZES } from '../content/sizes.js';
 import { SIZES as SIZE_LIST } from '../content/schema.js';
 import { actTime, ARENA_RADIUS, ask, clear, control, current, ent, fail, fighters, fleetFree, fleetOf, hostile, inFight, less, living, mountOf, need, riderOf, spot, steering, turnBudget, unblocked, up } from './shared.js';
-import { circlesFor, shellSeen, shellsFor, creatureType, airspace, aloft, along, beyond, footingOf, dragBlocked, draggedBy, landingFits, pullFeet, riderLanding, below, carry, fitsOn, partnerOf, byMarch, KEEP_UP, peril, captureSlots, frameOf, presetSlots, SHAPES, slotPoint, slotsFor, validSlot, walkFace, feetLeft, findable, findDC, inItsFight, joinEncounter, lookAround, moveOptions, NOTICE_FEET, objectName, objectZ, reveal, route, setObject, trailOf, unfollow, unhide } from './world.js';
+import { circlesFor, shellSeen, shellsFor, creatureType, airspace, aloft, flies, held, along, beyond, footingOf, dragBlocked, draggedBy, landingFits, pullFeet, riderLanding, below, carry, fitsOn, partnerOf, byMarch, KEEP_UP, peril, captureSlots, frameOf, presetSlots, SHAPES, slotPoint, slotsFor, validSlot, walkFace, feetLeft, findable, findDC, inItsFight, joinEncounter, lookAround, moveOptions, NOTICE_FEET, objectName, objectZ, reveal, route, setObject, trailOf, unfollow, unhide } from './world.js';
 import { abilityCheck, condition, passive } from './rolls.js';
 import { difficultAt, inShell, shellsOf } from '../terrain.js';
 import { endEffect } from '../durations.js';
@@ -241,7 +241,7 @@ function walk(s, e, reach, tk, ev, fighting, bud = s.encounter?.budget, unseen =
         // Left with no Speed by it (a Grapple: Grappled has Speed 0; a monster's attack that grapples likewise), the mover goes no further:
         // the step it was taking is not taken (docs/specs/grapple-shove.md, Decision 10; DEBT T74). The rest of the foes' Opportunity
         // Attacks were for that step, so none is made.
-        if (speedOf(s, e) <= 0 && !aloft(s, e) && !(speedOf(s, e, 'swim') > 0 && inWater(s, e))) { rooted = true; break; }
+        if (speedOf(s, e) <= 0 && !flies(s, e) && !(speedOf(s, e, 'swim') > 0 && inWater(s, e))) { rooted = true; break; }
       }
       if (!up(e)) break;
       if (rooted) {
@@ -595,7 +595,8 @@ function moveOn(s, a, ctx, ev, own) {
     const e = steed ?? actor;
     up(actor) || fail(`${actor.name} can't move.`);
     up(e) || fail(`${e.name} can't move.`);
-    (speedOf(s, e) > 0 || aloft(s, e) || (speedOf(s, e, 'swim') > 0 && inWater(s, e))) || fail(`${e.name} can't move: its Speed is 0.`);
+    held(s, e) && fail(`${e.name} is held aloft by Reverse Gravity and cannot move by its own power until the spell ends.`);
+    (speedOf(s, e) > 0 || flies(s, e) || (speedOf(s, e, 'swim') > 0 && inWater(s, e))) || fail(`${e.name} can't move: its Speed is 0.`);
     // A creature with no turn of its own (the Unseen Servant, C10) moves only by its master's command: in the fight from `budget.servant`, outside it from
     // what the command left on its bond (`commanded.move`, feet).
     const noTurn = e.bond?.turn === 'none', fighting = inItsFight(s, e);
@@ -727,7 +728,7 @@ function leapOn(s, a, ctx, ev) {
   e.bond?.turn !== 'none' || fail(`${e.name} only moves as its master commands: it does not leap.`);
   up(e) || fail(`${e.name} can't move.`);
   (speedOf(s, e) > 0) || fail(`${e.name} can't move: its Speed is 0.`);
-  aloft(s, e) && fail(`${e.name} is flying: it moves, it does not leap.`);
+  flies(s, e) && fail(`${e.name} is flying: it moves, it does not leap.`);
   e.cond.prone && fail(`${e.name} is Prone: stand up first.`);
   draggedBy(s, e).length && fail(`${e.name} can't leap while it holds a creature.`);
   const str = e.abil?.str;

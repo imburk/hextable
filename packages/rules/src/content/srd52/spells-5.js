@@ -470,11 +470,14 @@ export const spells5 = [
     level: 5, school: "evocation", classes: ["druid","sorcerer","wizard"],
     time: "action", range: 120, components: ["v","s","m"],
     duration: "10 minutes", concentration: true, ritual: false,
-    target: {"self":true},
-    effects: [{"manual":"Wall of Stone: a nonmagical stone wall appears at a point in range for up to 10 minutes: ten contiguous 10-by-10-foot panels 6 inches thick, or 10-by-20-foot panels 3 inches thick. A creature the wall cuts through is pushed to a side of the caster's choice, and one that would be fully enclosed can make a Dexterity save to use its Reaction to move out. It can take any shape but must merge with and be supported by existing stone; panels of a span over 20 feet must be halved for supports. Each panel has AC 15, 30 Hit Points per inch of thickness and Immunity to Poison and Psychic damage; at 0 Hit Points it is destroyed. If the caster concentrates for the full duration the wall becomes permanent. The DM places the wall and tracks its panels."}],
+    target: {"area": {"shape": "line", "size": 100, "width": 5, "height": 10, "placed": true}},
+    effects: [
+      {"wall": {"panels": 10}},
+      {"manual": "Wall of Stone: the engine puts up to ten straight, upright panels on the map as walls (each 10 feet long and 6 inches thick with 180 Hit Points, or 20 feet long and 3 inches thick with 90; AC 15; Immune to Poison and Psychic damage), pushes a creature a panel cuts to a side of the wall the caster chose, and takes the panels down when the spell ends. If the caster holds Concentration for the full 10 minutes the panels stay as ordinary walls. The DM does the rest: a wall that is not upright (a bridge or a ramp), one that must merge with and rest on existing stone, a span over 20 feet that needs its panels halved for supports, a creature the wall would enclose (it makes a Dexterity save and on a success uses its Reaction to move up to its Speed out), damage to a panel (take a destroyed one off the map) and any panels that collapse with it, and a permanent wall that cannot be dispelled."}
+    ],
     kinds: ["control", "utility"],
     roll: "none",
-    tier: "manual", checked: true,
-    text: "A solid stone wall of ten 10-foot panels that can be shaped; it becomes permanent if the caster concentrates for the full 10 minutes. A creature the wall would trap can make a Dexterity save.",
+    tier: "assist", checked: true,
+    text: "A nonmagical wall of ten 10-foot stone panels, laid straight and upright, that blocks movement and sight; each panel can be broken. A creature a panel cuts is pushed to the side the caster picks. It becomes permanent if the caster concentrates for the full 10 minutes. The DM runs bridges and ramps, merging with stone, and a creature the wall would enclose.",
   },
 ];

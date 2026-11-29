@@ -622,7 +622,7 @@ repo; no test, smoke run or browser was run.
 | teleportation-circle | 5 | manual | Movement and travel |
 | tree-stride | 5 | manual | Movement and travel |
 | wall-of-force | 5 | manual | Objects, walls, terrain |
-| wall-of-stone | 5 | manual | Objects, walls, terrain |
+| wall-of-stone | 5 | assist | Objects, walls, terrain |
 | blade-barrier | 6 | manual | Objects, walls, terrain |
 | chain-lightning | 6 | assist | Objects, walls, terrain |
 | conjure-fey | 6 | manual | Summons and things that act |
@@ -667,7 +667,7 @@ repo; no test, smoke run or browser was run.
 | project-image | 7 | manual | Illusions |
 | regenerate | 7 | assist | Follow-up each turn or a later action |
 | resurrection | 7 | manual | Revive, restore, dispel |
-| reverse-gravity | 7 | manual | Inside an area, or an area that moves |
+| reverse-gravity | 7 | assist | Loose objects, fixed things the map does not show, flyers and riders |
 | sequester | 7 | manual | A condition or state the engine lacks |
 | simulacrum | 7 | manual | Summons and things that act |
 | symbol | 7 | manual | Objects, walls, terrain |
