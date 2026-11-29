@@ -3286,7 +3286,7 @@ test("hitWall: an unseen wall and an unseen sight-blocking object on the line ar
   for (const world of [r.hidden, r.plain]) {
     const sent = JSON.stringify(world.raw.Pat);
     assert.ok(sent.includes("is stopped by something in the way."), "the player was told the attack was stopped");
-    assert.ok(!sent.includes("in the way.\"") || !sent.includes("Another wall"), "and not refused");
+    assert.ok(!sent.includes("Another wall"), "and not refused");
     assert.ok(!/"mid"|"sec"|secret-door/.test(sent), "naming neither");
     assert.ok(!sent.includes('"wall":true'), "and nothing was rolled at the wall");
   }

@@ -78,3 +78,64 @@ test("in a fight the stopped attack costs the action; the events name no wall, o
   assert.equal(note.text, FIXED);
   assert.ok(!/sec|door|wall/i.test(note.text.replace("something in the way", "")), "fixed words, naming nothing");
 });
+
+// ---- a wall sent only in part ----
+// The wall stands at x = 7.5 from y = -10 to 10. A region of the far side (rows -4 to -2) is not sent, so the wall is sent in part; the line to the panel runs along y = 0.
+const farSide = (s) => { const hexes = []; for (const q of [0, 1, 2, 3]) for (let r = -4; r <= -2; r++) if (s.map.levels[0].tiles[`${q},${r}`]) hexes.push(`${q},${r}`); s.map.regions.push({ id: "far", name: "Far", level: "ground", hexes, revealed: false }); };
+test("a wall sent in part whose sent piece crosses the line refuses a player; one whose unsent part alone crosses it stops the attack", () => {
+  const sentPart = field(); wall(sentPart); farSide(sentPart);
+  bad(sentPart, hit(), /Another wall is in the way/, PL);
+  // The same wall short of the line's sent stretch: it runs from y = -10 to -1 along a stretch no sent hex is near the line, so only an unsent part crosses.
+  const hiddenPart = field(); unseen(hiddenPart); hiddenPart.map.walls.push({ id: "mid", level: "ground", kind: "wall", a: [7.5, -10], b: [7.5, 10] });
+  const before = hps(hiddenPart), r = ok(apply(hiddenPart, hit(), PL));
+  assert.equal(hps(hiddenPart), before);
+  assert.ok(r.events.some((e) => e.type === "note" && e.text === FIXED));
+});
+
+// ---- what a stopped attack does and does not do ----
+test("a stopped attack makes no attack roll: a hiding attacker stays hidden and a Sanctuary ward stays", () => {
+  const warded = (s) => s.effects.some((fx) => fx.parts.some((p) => p.ward && p.target === "fighter" && !p.ended));
+  const s = field(); secret(s);
+  s.entities.fighter.hiding = { dc: 30 };
+  const r = ok(apply(s, hit(), PL));
+  assert.ok(r.events.some((e) => e.type === "note" && e.text === FIXED));
+  assert.ok(s.entities.fighter.hiding, "still hiding");
+  const w = field(); secret(w);
+  Object.assign(w.entities.cleric, { slots: { 1: 4 }, slotsMax: { 1: 4 } }); w.entities.cleric.spells.push("sanctuary");
+  ok(apply(w, { type: "cast", actor: "cleric", spell: "sanctuary", target: "fighter" }, DM));
+  assert.ok(warded(w), "warded before");
+  const r2 = ok(apply(w, hit(), PL));
+  assert.ok(r2.events.some((e) => e.type === "note" && e.text === FIXED));
+  assert.ok(warded(w), "still warded");
+  // An attack that is made does end the ward, so the check above can fail.
+  const x = field(); Object.assign(x.entities.cleric, { slots: { 1: 4 }, slotsMax: { 1: 4 } }); x.entities.cleric.spells.push("sanctuary");
+  ok(apply(x, { type: "cast", actor: "cleric", spell: "sanctuary", target: "fighter" }, DM));
+  ok(apply(x, hit(), PL));
+  assert.ok(!warded(x), "an attack roll at the wall ends it");
+});
+
+const fightOf = (s) => {
+  const id = ok(apply(s, { type: "spawn", monster: "goblin-warrior", at: { q: 9, r: 0 } }, DM)).events.find((e) => e.type === "spawned").id;
+  Object.assign(s.entities[id], { hp: 5000, maxHp: 5000 });
+  ok(apply(s, { type: "startEncounter", center: { q: 0, r: 0 }, radius: 12 }, DM));
+  for (let i = 0; i < 60 && s.encounter.order[s.encounter.turn ?? 0]?.id !== "fighter"; i++) ok(apply(s, { type: "endTurn", actor: s.encounter.order[s.encounter.turn ?? 0].id }, DM));
+};
+test("a stopped attack spends Extra Attack as an unstopped one does; outside a fight it costs nothing and the note is sent", () => {
+  const run = (stopFirst) => {
+    const s = field(); s.entities.fighter.features.extraAttack = 1;
+    if (stopFirst) secret(s);
+    fightOf(s);
+    ok(apply(s, hit(), PL));
+    const mid = JSON.stringify(s.encounter.budget);
+    if (stopFirst) s.map.objects = s.map.objects.filter((o) => o.id !== "sec");
+    ok(apply(s, hit(), PL));
+    return [mid, JSON.stringify(s.encounter.budget)];
+  };
+  const [stoppedMid, stoppedEnd] = run(true), [plainMid, plainEnd] = run(false);
+  assert.equal(stoppedMid, plainMid, "the action is spent and one attack is left, as for an attack that was made");
+  assert.equal(stoppedEnd, plainEnd, "and none after the second");
+  const o = field(); secret(o);
+  assert.ok(!o.encounter, "no fight, no budget");
+  const r = ok(apply(o, hit(), PL));
+  assert.ok(r.events.some((e) => e.type === "note" && e.text === FIXED));
+});
