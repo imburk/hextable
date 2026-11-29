@@ -145,7 +145,7 @@ function summarise(def) {
     return { short: dmg(step.onFail) ?? `${step.save.toUpperCase()} save`, long: `${what}, ${step.save.toUpperCase()} save${step.half ? ' for half' : ''}` };
   }
   if (kind === 'damage') return { short: dmg([step]), long: `${dmg([step])}, always hits` };
-  if (kind === 'maxHp') return { short: 'drain max', long: `Lowers the Hit Point maximum by the ${step.of ? `${step.of} ` : ''}damage taken` };
+  if (kind === 'maxHp') return { short: 'drain max', long: `Lowers the Hit Point maximum by the ${step.maxHp.of ? `${step.maxHp.of} ` : ''}damage taken` };
   if (kind === 'heal' && isDrain(step)) return { short: 'drain', long: `Regain ${step.heal.drain === 1 ? 'all' : 'half'} the damage dealt` };
   if (kind === 'heal') return { short: `heal ${step.heal}`, long: `Heal ${step.heal}` };
   if (kind === 'tempHp') return { short: `${step.tempHp} temp HP`, long: `${step.tempHp} Temporary Hit Points` };
@@ -666,7 +666,7 @@ function exec(s, ev, kit, f, step, at) {
   }
   // `maxHp: { drain: 1, of? }`: the target's Hit Point maximum goes down by the damage (of that type, with `of`) the damage step before it dealt to it. A maximum of 0 kills it.
   if (kind === 'maxHp') {
-    const n = step.of ? f.dealtBy?.[step.of] ?? 0 : f.dealt ?? 0;
+    const n = step.maxHp.of ? f.dealtBy?.[step.maxHp.of] ?? 0 : f.dealt ?? 0;
     if (!(n > 0) || t.dead) return;
     const was = t.maxHp;
     t.maxHp = Math.max(0, t.maxHp - n);
