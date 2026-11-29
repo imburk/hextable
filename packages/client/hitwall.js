@@ -7,8 +7,33 @@ import { wallsWithin, wallAt } from './wallpick.js';
 const MOST = 12;
 // What an attack record reaches, in feet: a melee attack its reach, a ranged one its long range.
 export const reachOf = (atk) => (!atk ? 0 : atk.type === 'melee' ? atk.reach ?? 5 : atk.range?.[1] ?? 0);
-// An attack that may be aimed at a wall from the aim: a plain attack, with no option chosen (a Shove, a Grapple, a Cunning Strike or Brutal Strike goes with a creature: the engine refuses them).
-export const wallable = (mode) => !!mode && mode.kind === 'attack' && !mode.extra;
+// An attack that may be aimed at a wall from the aim: a plain attack, with no option chosen (a Shove, a Grapple, a Cunning Strike or Brutal Strike goes with a creature: the engine refuses them),
+// or a monster's own action that is one weapon attack (#986; an area, a save or a Multiattack is not).
+export const wallable = (mode) => !!mode && ((mode.kind === 'attack' && !mode.extra) || (mode.kind === 'action' && !mode.area));
+// The attack record `hitWall` makes of `id` for `e`, as the engine reads it (attacks.js `wallStrike`): one of its own actions whose first step is a weapon attack roll with damage (a Scimitar), else
+// one of its attack records. Only what reach needs is kept: { id, name, type, reach | range }; null if the engine would refuse it.
+export function strikeOf(e, id) {
+  const def = e?.actions?.find((x) => x.id === id && !x.multiattack);
+  if (!def) return e?.attacks?.find((x) => x.id === id) ?? null;
+  const st = def.effects?.[0], hits = Array.isArray(st?.onHit) ? st.onHit : [], c = def.target?.creature;
+  if (!(st && 'attack' in st && st.kind === 'weapon' && Number.isFinite(st.bonus) && c)) return null;
+  if (!hits.some((x) => 'damage' in x && !x.when?.length)) return null;
+  return { id: def.id, name: def.name, type: st.attack, ...(st.attack === 'melee' ? { reach: c.reach ?? 5 } : { range: c.range ?? [80, 320] }) };
+}
+// The Explore tab's rows (#986): "Attack a wall" for each attack record of `e` with a wall in reach, at most two. `dry` (the DM's and a solo screen) is the engine's answer on a copy; without it
+// (an online player's) a wall within reach is enough and the table refuses after Send. Nothing is spent outside a fight, so the rows are for one (the Attack group has the aim there).
+export function wallRows(S, e, { dry = null, mode = null } = {}) {
+  if (!S?.map || !e?.pos || S.encounter || e.bond?.noAttack || e.dead || e.hp <= 0) return [];
+  const rows = [];
+  for (const atk of e.attacks ?? []) {
+    const walls = wallsToHit(S, e, atk, dry ? wallOk(e.id, atk.id, dry) : null);
+    if (!walls.length) continue;
+    const w = walls[0], armed = mode?.kind === 'attack' && mode.id === atk.id;
+    rows.push({ id: `hitwall:${atk.id}`, kind: 'arm', label: 'Attack a wall', sub: `${atk.name} \u00b7 ${w.feet ? `${w.feet} ft` : 'beside you'}${w.dir ? ` ${w.dir}` : ''}`, why: '', armed, mode: { kind: 'attack', id: atk.id } });
+    if (rows.length === 2) break;
+  }
+  return rows;
+}
 
 // The walls to offer: [{ id, level, a, b, feet, near, dir, length, hexes }] nearest first, at most MOST; `ok(o)` is false for a wall the engine would refuse (left out).
 export function wallsToHit(S, e, atk, ok = null) {
