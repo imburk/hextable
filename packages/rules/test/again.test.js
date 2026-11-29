@@ -53,6 +53,7 @@ const fight = (s) => ok(apply(s, { type: "startEncounter", center: { q: 0, r: 0 
 const turnOf = (s, id) => { for (let i = 0; i < 40 && current(s) !== id; i++) ok(apply(s, { type: "endTurn", actor: current(s) }, DM)); assert.equal(current(s), id); };
 const later = (s, id) => { ok(apply(s, { type: "endTurn", actor: current(s) }, DM)); turnOf(s, id); };
 const fxOf = (s, name) => s.effects.find((x) => x.name === name);
+const dice = (events, id) => events.filter((e) => e.type === "damage" && e.target === id).flatMap((e) => e.dice ?? []);
 const hurt = (events, id) => events.filter((e) => e.type === "damage" && e.target === id);
 const saves = (events, id) => events.filter((e) => e.type === "save" && e.id === id);
 
@@ -151,4 +152,84 @@ test("again outside a fight is free; a harmful one at others starts the fight in
   ok(apply(s, { type: "again", actor: "wizard", effect: id, hex: { q: 6, r: 0 } }, DM));
   assert.ok(s.encounter, "the fight begins");
   assert.equal(g.hp, hp0, "nothing was called down yet");
+});
+
+test("again runs at the level the spell was cast at: dice are counted, so a base-level run fails", () => {
+  const s = field(), h = spawn(s, "goblin-warrior", 6, 0);
+  fight(s); turnOf(s, "wizard");
+  const first = ok(apply(s, { type: "cast", actor: "wizard", spell: "call-lightning", slot: 4, hex: { q: 6, r: 0 } }, DM));
+  assert.equal(dice(first.events, h.id).length, 4, "the cast itself is 4d10");
+  const id = fxOf(s, "Call Lightning").id;
+  later(s, "wizard");
+  const r = ok(apply(s, { type: "again", actor: "wizard", effect: id, hex: { q: 6, r: 0 } }, DM));
+  assert.equal(dice(r.events, h.id).length, 4, "4d10 again, not the base 3d10");
+  assert.ok(dice(r.events, h.id).every((d) => d.sides === 10));
+});
+
+test("Heat Metal again: 2d8 from a level 2 cast, 3d8 from a level 3 one", () => {
+  for (const [slot, n] of [[2, 2], [3, 3]]) {
+    const s = field(), g = spawn(s, "goblin-warrior", 4, 0);
+    fight(s); turnOf(s, "wizard");
+    const first = ok(apply(s, { type: "cast", actor: "wizard", spell: "heat-metal", slot, target: g.id }, DM));
+    assert.equal(dice(first.events, g.id).length, n);
+    const id = fxOf(s, "Heat Metal").id;
+    later(s, "wizard");
+    const r = ok(apply(s, { type: "again", actor: "wizard", effect: id }, DM));
+    assert.equal(dice(r.events, g.id).length, n, `${n}d8 at slot ${slot}`);
+    assert.ok(dice(r.events, g.id).every((d) => d.sides === 8));
+  }
+});
+
+test("Heat Metal again with the first creature gone, dead or hidden: the refusal, and what a player is told", () => {
+  const setup = () => {
+    const s = field(), g = spawn(s, "goblin-warrior", 4, 0), o = spawn(s, "goblin-warrior", 9, 3);
+    fight(s); turnOf(s, "wizard");
+    ok(apply(s, { type: "cast", actor: "wizard", spell: "heat-metal", target: g.id }, DM));
+    const id = fxOf(s, "Heat Metal").id;
+    later(s, "wizard");
+    return { s, g, id };
+  };
+  const tryIt = (s, id, ctx) => { const before = JSON.stringify(s), r = apply(s, { type: "again", actor: "wizard", effect: id }, ctx); return { r, same: JSON.stringify(s) === before }; };
+  // Gone: removed from the game.
+  let { s, g, id } = setup();
+  delete s.entities[g.id]; s.encounter.order = s.encounter.order.filter((o) => o.id !== g.id);
+  const gone = tryIt(s, id, PAT);
+  assert.equal(gone.r.ok, false); assert.equal(gone.same, true);
+  assert.equal(gone.r.error, "Heat Metal has no creature left to work on.");
+  // Dead.
+  ({ s, g, id } = setup());
+  g.hp = 0; g.dead = true;
+  const dead = tryIt(s, id, PAT);
+  assert.equal(dead.r.error, gone.r.error); assert.equal(dead.same, true);
+});
+
+// FOUND (#1009 follow-up): a creature the DM has hidden since the cast is still struck by `again` with `aim: "same"` and is unhidden by it, where a cast aimed at it is refused ("No such creature.").
+// The fix is in `againSpell` (`engine/casting.js`: leave out of `fx.aimed` the creatures the caster's side no longer knows of, for a player), which the lead asked to be reported, not made, in this round.
+test("Heat Metal again with the first creature hidden by the DM since: a player is answered as for a creature that is gone", { todo: "#1009: again runs on a hidden creature and unhides it" }, () => {
+  const s = field(), g = spawn(s, "goblin-warrior", 4, 0);
+  fight(s); turnOf(s, "wizard");
+  ok(apply(s, { type: "cast", actor: "wizard", spell: "heat-metal", target: g.id }, DM));
+  const id = fxOf(s, "Heat Metal").id;
+  later(s, "wizard");
+  ok(apply(s, { type: "endEncounter" }, DM));
+  ok(apply(s, { type: "reveal", actor: g.id, hidden: true }, DM));
+  const before = JSON.stringify(s), r = apply(s, { type: "again", actor: "wizard", effect: id }, PAT);
+  assert.equal(r.ok, false, "refused");
+  assert.equal(r.error, "Heat Metal has no creature left to work on.");
+  assert.equal(JSON.stringify(s), before, "nothing changed, the creature still hidden");
+});
+
+test("a refusal on another creature's turn in a fight changes nothing", () => {
+  const s = field(), g = spawn(s, "goblin-warrior", 6, 0);
+  fight(s); turnOf(s, "wizard");
+  ok(apply(s, { type: "cast", actor: "wizard", spell: "call-lightning", hex: { q: 6, r: 0 } }, DM));
+  const id = fxOf(s, "Call Lightning").id;
+  later(s, "fighter");
+  assert.notEqual(current(s), "wizard");
+  const before = JSON.stringify(s);
+  for (const ctx of [DM, PAT]) {
+    const r = apply(s, { type: "again", actor: "wizard", effect: id, hex: { q: 6, r: 0 } }, ctx);
+    assert.equal(r.ok, false); assert.match(r.error, /isn't .*turn/);
+    assert.equal(JSON.stringify(s), before);
+  }
 });
