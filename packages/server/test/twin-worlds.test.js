@@ -3359,7 +3359,7 @@ test("again (twin 1): a player's `again` that names a hidden caster's lasting ef
 
 // Heat Metal's repeat on a holder the DM has hidden since the cast (#1009; DEBT W76 (3), Symbol's precedent): the holder takes the steps, is neither refused nor revealed, and no player is told where it stands. World A: the holder is hidden where it was;
 // world B: hidden and moved elsewhere on the map (out of range and out of sight). Every player is sent the same bytes.
-const HOLDER = (far) => (w) => {
+const HOLDER = (far, end) => (w) => {
   Object.assign(w.state.entities.wizard, { spells: [...w.state.entities.wizard.spells, "heat-metal"] });
   const c = byName(w, "Caster"); Object.assign(c, { hp: 900, maxHp: 900, saveBonus: { con: -100 } });
   w.must({ type: "startEncounter", center: { q: 0, r: 0 }, radius: 12 });
@@ -3368,10 +3368,21 @@ const HOLDER = (far) => (w) => {
   w.must({ type: "endEncounter" });
   w.must({ type: "reveal", actor: c.id, hidden: true });
   if (far) c.pos = { ...c.pos, q: 14, r: 6 };
+  if (end === "dead") { c.hp = 0; c.dead = true; }
+  if (end === "removed") delete w.state.entities[c.id];
 };
 test("again (twin 2): a repeat on a holder the DM hid since the cast, in place or moved far off, is sent the same and reveals nothing", () => {
   twin(GLYPH([
     { by: "Pat", act: (w) => ({ type: "again", actor: "wizard", effect: w.state.effects.find((x) => x.spell === "heat-metal")?.id ?? "fx999" }), allowError: true },
     { by: "Pat", act: { type: "move", actor: "wizard", to: { q: 1, r: 0 } } },
   ]), { hide: HOLDER(false), plain: HOLDER(true) });
+});
+
+// The same, with the hidden holder alive, dead, or taken off the map by the DM: a player's repeat is accepted in all three and sent the same bytes (a refusal for the dead or the removed would tell the player what became of it).
+test("again (twin 3): a repeat on a hidden holder that is alive, dead or removed from the map is sent the same", () => {
+  const steps = [
+    { by: "Pat", act: (w) => ({ type: "again", actor: "wizard", effect: w.state.effects.find((x) => x.spell === "heat-metal")?.id ?? "fx999" }), allowError: true },
+    { by: "Pat", act: { type: "move", actor: "wizard", to: { q: 1, r: 0 } } },
+  ];
+  for (const end of ["dead", "removed"]) twin(GLYPH(steps), { hide: HOLDER(false, undefined), plain: HOLDER(false, end) });
 });

@@ -193,14 +193,19 @@ test("Heat Metal again with the first creature gone, dead or hidden: the refusal
   // Gone: removed from the game.
   let { s, g, id } = setup();
   delete s.entities[g.id]; s.encounter.order = s.encounter.order.filter((o) => o.id !== g.id);
+  // A creature taken off the map cannot be told from a hidden one taken off it (the record holds nothing of whether the party knew it), so a player's repeat is accepted and spends the time,
+  // as for a hidden creature that lives; the DM alone is told. The DM is refused exactly.
+  const dmGone = tryIt(s, id, DM);
+  assert.equal(dmGone.r.error, "Heat Metal has no creature left to work on."); assert.equal(dmGone.same, true);
   const gone = tryIt(s, id, PAT);
-  assert.equal(gone.r.ok, false); assert.equal(gone.same, true);
-  assert.equal(gone.r.error, "Heat Metal has no creature left to work on.");
+  assert.equal(gone.r.ok, true);
+  assert.ok(gone.r.events.some((e) => e.type === "manual" && e.partial && /down or gone/.test(e.text)), "the DM is told");
   // Dead.
   ({ s, g, id } = setup());
   g.hp = 0; g.dead = true;
   const dead = tryIt(s, id, PAT);
-  assert.equal(dead.r.error, gone.r.error); assert.equal(dead.same, true);
+  assert.equal(dead.r.error, "Heat Metal has no creature left to work on."); assert.equal(dead.same, true, "a creature the party knows of that is down: refused, nothing changes");
+  assert.equal(tryIt(s, id, DM).r.error, dead.r.error);
 });
 
 // Heat Metal's repeat needs no sight ("you can cause this damage again"): a creature the DM has hidden since the cast still takes it, as Symbol's does (DEBT W76 (3)). It is not refused (a refusal would
