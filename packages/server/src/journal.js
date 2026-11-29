@@ -126,7 +126,7 @@ export function createJournal({ dir, enabled = true, fileMax = FILE_MAX_BYTES, k
   // Which files go: a table keeps its last `keep`; and over the server's total the oldest closed files of any table go.
   const drop = (e) => {
     pairs.delete(`${e.code} ${e.n}`); total -= e.bytes;
-    for (const path of [join(dir, journalName(e.code, e.n)), join(dir, snapshotName(e.code, e.n)), join(dir, snapshotName(e.code, e.n) + ".tmp")]) enqueue({ op: "unlink", code: e.code, file: gone, path, text: "" });
+    for (const path of [join(dir, journalName(e.code, e.n)), join(dir, snapshotName(e.code, e.n)), join(dir, snapshotName(e.code, e.n) + ".tmp"), join(dir, snapshotName(e.code, e.n) + ".sync.tmp")]) enqueue({ op: "unlink", code: e.code, file: gone, path, text: "" });
   };
   const prune = (code, n) => {
     for (const e of [...pairs.values()]) if (e.code === code && !e.live && e.n <= n - keep) drop(e);
@@ -268,7 +268,11 @@ export function createJournal({ dir, enabled = true, fileMax = FILE_MAX_BYTES, k
       for (const job of jobs) {
         if (job.file.failed || dead.has(job.file)) continue;
         try {
-          if (job.op === "snapshot") { writeFileSync(job.path + ".tmp", job.text); renameSync(job.path + ".tmp", job.path); }
+          // A temporary name of its own (#1005): the async write in flight may still be writing or renaming `.tmp`, and sharing it lost
+          // the race both ways (its rename took our file away before ours, which then failed and dropped every line after it; or its
+          // truncating open emptied the inode ours had just renamed into place). Both writers hold the same text, so whichever rename
+          // lands last leaves the same snapshot.
+          if (job.op === "snapshot") { writeFileSync(job.path + ".sync.tmp", job.text); renameSync(job.path + ".sync.tmp", job.path); }
           else if (job.op === "append") appendFileSync(job.path, job.text);
           else if (job.op === "unlink") { try { unlinkSync(job.path); } catch { /* already gone */ } }
         } catch (err) { dead.add(job.file); try { log(JSON.stringify({ event: "journal-error", table: job.code, op: job.op, error: String(err?.code ?? err?.message).slice(0, 80) })); } catch { /* going down anyway */ } }

@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
 import { main as replayMain, replayGame } from "../../../scripts/replay.mjs";
-import { createJournal, hashState, journalFromEnv } from "../src/journal.js";
+import { createJournal, hashState, journalFromEnv, snapshotName } from "../src/journal.js";
 import { createTables } from "../src/tables.js";
 
 const dirs = [];
@@ -193,6 +193,36 @@ test("flushSync writes what is still waiting", () => {
   assert.equal(JSON.parse(readFileSync(join(c.dir, snap), "utf8")).table, c.code);
 });
 
+test("flushSync does not share the in-flight write's temporary file (#1005): a .tmp it cannot use loses no lines", async () => {
+  // The async snapshot write and flushSync both used `<snapshot>.tmp`: when the async rename took it away between flushSync's write and
+  // its rename, flushSync's rename failed and every line after it was dropped (the end-to-end test below saw no journal file). A folder
+  // squatting on `.tmp` makes that failure certain under the old code, and harmless under the new.
+  const c = setup({}, tmp(), []);
+  mkdirSync(join(c.dir, snapshotName(c.code, 1) + ".tmp"));
+  c.dm.say({ t: "act", action: { type: "chronicle", title: "x" } });
+  c.journal.flushSync();
+  const [name] = files(c.dir, c.code, ".jsonl"), [snap] = files(c.dir, c.code, ".snapshot.json");
+  assert.ok(name, "the journal file was written");
+  assert.equal(lines(c.dir, name).filter((l) => l.k === "act").length, 1);
+  assert.equal(JSON.parse(readFileSync(join(c.dir, snap), "utf8")).table, c.code);
+  await c.journal.idle();                       // the async write fails afterwards (its .tmp is a folder): the flushed files stay whole
+  assert.equal(JSON.parse(readFileSync(join(c.dir, snap), "utf8")).table, c.code);
+  assert.deepEqual(readdirSync(c.dir).filter((n) => n.endsWith(".sync.tmp")), [], "flushSync leaves no temporary file");
+});
+
+test("flushSync racing the async writer, many times: the snapshot always reads whole and the action is there once", async () => {
+  for (let i = 0; i < 40; i++) {
+    const c = setup();
+    c.dm.say({ t: "act", action: { type: "chronicle", title: `x${i}` } });
+    if (i % 2) await new Promise((r) => setImmediate(r));       // half the time the async write has had a moment to start
+    c.journal.flushSync();
+    await c.journal.idle();                                       // and then let it finish: it writes the same text
+    const [name] = files(c.dir, c.code, ".jsonl"), [snap] = files(c.dir, c.code, ".snapshot.json");
+    assert.equal(JSON.parse(readFileSync(join(c.dir, snap), "utf8")).table, c.code, `round ${i}`);
+    assert.equal(new Set(lines(c.dir, name).filter((l) => l.k === "act").map((l) => l.n)).size, 1, `round ${i}`);
+  }
+});
+
 test("end to end: the real server writes the journal beside the table save, flushes it on SIGTERM, and the files replay", async () => {
   const { startServer, stopAll } = await import("./helpers.js");
   const s = await startServer({ stderr: "pipe" });
@@ -212,7 +242,8 @@ test("end to end: the real server writes the journal beside the table save, flus
     const jf = files(s.data, code, ".jsonl"), sf = files(s.data, code, ".snapshot.json");
     assert.equal(jf.length, 1);
     assert.equal(replayMain([join(s.data, sf[0]), join(s.data, jf[0]), "--quiet"], () => {}, (e) => assert.fail(e)), 0);
-    assert.equal(lines(s.data, jf[0]).filter((l) => l.k === "act").length, 1);
+    // A line in flight at SIGTERM is written again by flushSync (a repeat of the same `n`, which replay skips): count actions by `n`.
+    assert.equal(new Set(lines(s.data, jf[0]).filter((l) => l.k === "act").map((l) => l.n)).size, 1);
   } finally { await stopAll(); }
 });
 
