@@ -10,6 +10,7 @@ import { isPortalSpell, portalTap, portalDests, portalDest, portalArgs, portalPr
 import { isGlyphSpell, isSymbol, symbolOptions, holdsSpell, glyphTap, closableAt, glyphArgs, glyphKeys, glyphPreview, glyphWords, onOptions, feetOptions, whoOptions, typeOptions, toggleType, storable, storedOptions, storedSlots, storedSlotOptions } from './glyphaim.js';
 import { objectsFor, objectAt, objectOptions, objectWords, isObjectAim } from './objectaim.js';
 import { wallsFor, wallAt, wallOptions, stoneWords, wallArg, isWallAim, wallNeeded } from './wallpick.js';
+import { isWallAttack, wallTarget, wallResult, wallFloat, wallSub, wallable, wallsToHit, wallTapped, hitWallAction, hitWords, wallOk } from './hitwall.js';
 import { wallTap, wallToward, towardArg, wallWords, isWall, isStone, stoneMost, panelFeet, chainTap, chainPanels, stoneArgs, panelKeys, stonePreview, panelWords, rollMode, rollWords, rollAct, rollers, isWard, wardKinds, wardToggle, wardArg, wardWords, wardOptions, reverseOptions } from './wallaim.js';
 import { leapState } from './leapui.js';
 import { moveOptions, acShown, current, inFight, up, hostile, targetsFor, areaHexes, areaTargets, spellStats, clockText, mod, recall, passive, aloft, FT, fromPool, attacksLeft, actionSpent, ownerOf, BOND_KINDS, apply } from './shared/engine.js';
@@ -289,7 +290,7 @@ const DICE = createDice($('dice'), prefs, () => R.cameraAngles());
 // ---------- dice: who throws, and what is thrown (docs/specs/dice.md) ----------
 // Under the table rule diceThrow 'throw' an action that rolls is armed, a tray shows its dice,
 // and it is sent at the throw: nothing is decided before it. Cancel sends nothing.
-const ROLLING = new Set(['attack', 'cast', 'act', 'check', 'search', 'hide', 'secondWind']);
+const ROLLING = new Set(['attack', 'hitWall', 'cast', 'act', 'check', 'search', 'hide', 'secondWind']);
 const autoMonsters = () => prefs.get('hextable.diceMonsters') !== false;       // per device, on unless turned off
 const autoMine = () => prefs.get('hextable.diceAutoMine') === true;
 function rollsDice(a) {
@@ -312,7 +313,7 @@ const colorOf = (state, id) => { const e = state?.entities[id]; return !e ? '#8a
 function preview(e, a) {
   const dice = [], from = (text) => { for (const m of String(text ?? '').matchAll(/(\d+)d(\d+)/g)) for (let i = 0; i < Math.min(+m[1], 6); i++) dice.push(+m[2]); };
   let what = 'Roll', sub = '';
-  if (a.type === 'attack') { const x = e.attacks?.find((y) => y.id === a.attack); dice.push(20); what = x?.name ?? 'Attack'; if (x) { const w = imbued(S, e, x); sub = `${signed(w.bonus)} to hit, ${w.damage} ${[w.dtype, ...(w.alt ?? [])].join(' or ')} on a hit`; } }
+  if (a.type === 'attack' || a.type === 'hitWall') { const x = e.attacks?.find((y) => y.id === a.attack); dice.push(20); what = x?.name ?? 'Attack'; if (x) { const w = imbued(S, e, x); sub = `${signed(w.bonus)} to hit, ${w.damage} ${[w.dtype, ...(w.alt ?? [])].join(' or ')} on a hit`; } }
   else if (a.type === 'act') { const def = e.actions?.find((d) => d.id === a.action), p = def ? actionProfile(def) : null; what = p?.name ?? 'Action'; if (p?.roll === 'melee' || p?.roll === 'ranged') dice.push(20); from(p?.short); sub = p?.short ?? ''; }
   else if (a.type === 'cast') { const sp = SPELLS[a.spell]; what = sp?.name ?? 'Spell'; if (/spell attack/.test(sp?.long ?? '')) dice.push(20); from(sp?.heal ? sp.heal.dice : sp?.short); sub = sp?.long ?? ''; }
   else if (a.type === 'feature') { const f = e.feats?.find((y) => y.id === a.feature); what = f?.name ?? 'Feature'; from(JSON.stringify(f?.action?.effects ?? '')); sub = f?.text ?? ''; }
@@ -359,7 +360,7 @@ function throwsOf(state, events) {
     const who = ev.type === 'attack' ? ev.actor : ['damage', 'heal', 'tempHp'].includes(ev.type) ? (ev.by !== undefined ? ev.by : actor) : ev.id;
     const g = { type: ev.type, side: state.entities[who]?.side ?? null, dice: ev.dice, color: colorOf(state, who), from: state.entities[who]?.side === 'party' ? 'bottom' : 'top', label: titleOf(ev, state, was, isDM()) || 'The dice' };
     switch (ev.type) {
-      case 'attack': g.label += behalf(ev.opportunity ? who : null); g.sub = `${ev.total}${ev.ac !== undefined ? ` vs AC ${ev.ac}` : ''} · ${ev.crit ? 'Critical hit!' : ev.hit ? 'Hit' : 'Miss'}`; g.mark = ev.crit ? 'crit' : ev.nat === 1 ? 'fumble' : null; break;
+      case 'attack': g.label += behalf(ev.opportunity ? who : null); g.sub = wallSub(ev); g.mark = ev.crit ? 'crit' : ev.nat === 1 ? 'fumble' : null; break;
       case 'damage': g.sub = `${ev.rolled ?? ev.amount} ${ev.dtype}`; g.key = JSON.stringify([ev.dice, ev.bonus, ev.dtype]); g.to = nm(ev.target); break;
       case 'heal': g.sub = `${ev.rolled ?? ev.amount} Hit Points`; g.key = JSON.stringify([ev.dice, ev.bonus, 'heal']); g.to = nm(ev.target); break;
       case 'tempHp': g.sub = `${ev.rolled ?? ev.amount}`; break;
@@ -457,8 +458,8 @@ function words(ev) {
     case 'awayTurn': return ev.how === 'standIn' ? [`${n(ev.id)} is played by the stand-in.`] : null;
     case 'joined': return [`${n(ev.id)} joins the fight${ev.init === undefined ? '' : ` (initiative ${ev.init})`}.`];
     case 'attack': {
-      const how = `${ev.actor === null ? `The ${ev.name.toLowerCase()}` : n(ev.actor)} ${ev.opportunity ? 'makes an Opportunity Attack on' : 'attacks'} ${n(ev.target)}${behind(ev.cover)}${ev.actor === null ? '' : ` with ${ev.name}`}`;
-      const result = ev.crit ? 'Critical hit!' : ev.hit ? 'Hit.' : 'Miss.';
+      const how = `${ev.actor === null ? `The ${ev.name.toLowerCase()}` : n(ev.actor)} ${ev.opportunity ? 'makes an Opportunity Attack on' : 'attacks'} ${ev.wall ? wallTarget(ev) : n(ev.target)}${behind(ev.cover)}${ev.actor === null ? '' : ` with ${ev.name}`}`;
+      const result = ev.wall ? wallResult(ev) : ev.crit ? 'Critical hit!' : ev.hit ? 'Hit.' : 'Miss.';       // #981: an attack at a wall has no `target`
       // A monster's roll stays behind the DM's screen: players get the outcome only.
       if (!ev.rolls) return [`${how}${ev.mode === 'adv' ? ' with Advantage' : ev.mode === 'dis' ? ' with Disadvantage' : ''}. ${result}`];
       const dice = ev.rolls.length > 1 ? `${ev.rolls.join(' / ')} with ${ev.mode === 'adv' ? 'Advantage' : 'Disadvantage'} (${ev.why.join(', ')})` : `${ev.nat}`;
@@ -584,6 +585,7 @@ function words(ev) {
 }
 // The floating text an event throws, as [id, text, class], or null.
 function floatOf(ev) {
+  if (isWallAttack(ev)) return wallFloat(ev);
   if (ev.type === 'attack') return !ev.hit ? [ev.target, 'Miss', 'miss'] : ev.crit ? [ev.target, 'Critical!', 'crit'] : null;
   if (ev.type === 'damage') return [ev.target, ev.amount ? `−${ev.amount}` : 'Immune', 'dmg'];
   if (ev.type === 'heal') return [ev.target, `+${ev.amount}`, 'heal'];
@@ -721,6 +723,12 @@ function dry(action) {
   try { const r = apply(structuredClone({ ...S, timeline: [] }), action, { role: T.you.role, userId: T.you.userId }); why = r.ok ? '' : r.error; } catch { why = ''; }
   dryCache.set(k, why);
   return why;
+}
+// #981 (hitwall.js): the walls an armed attack could be aimed at. The DM's screen and a solo one ask the engine on a copy of the state (`dry`); an online player's holds no dice, so the table refuses after Send.
+function hitOffers(e) {
+  if (!wallable(mode)) return [];
+  const atk = e.attacks?.find((x) => x.id === mode.id);
+  return wallsToHit(S, e, atk, isDM() || T.solo ? wallOk(e.id, mode.id, dry) : null);
 }
 const CP = initCompanions({ state: () => S, act: (a) => act(a), toast: (m) => toast(m), dry, setMode: (m) => setMode(m), move: MOVE, mode: () => mode, render: () => refresh(), selected: () => selId });
 
@@ -1134,8 +1142,11 @@ function refresh() {
         // Grapple, Shove and Punch and Grab: a target the engine would refuse (too big, no hand free) is not offered, and the hint says why (grapple.js).
         const bad = targetRefusals(S, e, mode.id, mode.extra, hl.targets, dry);
         if (bad.length) hl.targets = hl.targets.filter((id) => !bad.some((b) => b.id === id));
-        hint = hl.targets.length ? `${a.name}${mode.label ? ` with ${mode.label}` : ''}: tap a target${coverHint(e, hl.targets)}${bad.length ? ` (${bad[0].why})` : ''}`
-          : bad.length ? `${a.name} with ${mode.label}: ${bad[0].why}` : `${a.name}: nobody in reach (${a.type === 'melee' ? a.reach : a.range[1]} ft)`;
+        // #981 (hitwall.js): a wall within reach is a thing to attack too, lit where the engine would take it.
+        const walls = hitOffers(e);
+        hl.range = walls.flatMap((o) => o.hexes);
+        hint = hl.targets.length ? `${a.name}${mode.label ? ` with ${mode.label}` : ''}: tap a target${coverHint(e, hl.targets)}${hitWords(a.name, walls, true)}${bad.length ? ` (${bad[0].why})` : ''}`
+          : bad.length ? `${a.name} with ${mode.label}: ${bad[0].why}` : walls.length ? hitWords(a.name, walls, false) : `${a.name}: nobody in reach (${a.type === 'melee' ? a.reach : a.range[1]} ft)`;
       }
       if (mode.kind === 'attack' && mode.flurry && hl.targets.length) hint = flurryHint(S, e, mode) || hint;
       if (mode.kind === 'feature') hint = `${mode.name}: tap a creature`;
@@ -1710,7 +1721,12 @@ R.onTap = (hit) => {
   if (mode.kind === 'fly' && e) return flyTap(e, hit);
   if (mode.kind === 'leap' && e) { const m = mode; setMode(MOVE); return hex ? act({ type: 'leap', actor: selId, to: hex, ...(m.spell ? { spell: true } : {}) }) : undefined; }      // #818
   if (mode.kind === 'roll') { const m = mode; setMode(MOVE); return e && hex ? act(rollAct(selId, m, hex)) : undefined; }
-  if (mode.kind === 'attack') return tapped && tapped.id !== selId ? act({ type: 'attack', actor: selId, target: id, attack: mode.id, ...(mode.extra ?? {}) }) : setMode(MOVE);
+  if (mode.kind === 'attack') {
+    if (tapped && tapped.id !== selId) return act({ type: 'attack', actor: selId, target: id, attack: mode.id, ...(mode.extra ?? {}) });
+    const walls = e && hex ? hitOffers(e) : [], got = walls.length ? wallTapped(S, walls, hex, e.attacks.find((x) => x.id === mode.id), e, gridOf(S.map)) : null;       // #981: a tap beside a lit wall attacks it
+    if (got) { const m = mode; setMode(MOVE); return act(hitWallAction(selId, m.id, got, walls)); }
+    return setMode(MOVE);
+  }
   if (mode.kind === 'feature') { const f = mode.id, mode0 = mode; setMode(MOVE); return tapped ? act({ type: 'feature', actor: selId, feature: f, target: id, ...(mode0.extra ?? {}) }) : undefined; }
   if (mode.kind === 'action') {
     if (mode.area) return aimTap(hex);

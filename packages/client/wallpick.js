@@ -35,9 +35,14 @@ function hexesAlong(G, level, [a, b]) {
 // The walls `e` could aim `sp` at: [{ id, level, a, b, feet, near: [x, y], dir, length, hexes }], nearest first. `feet` is the distance the engine measures (from the edge of the caster's space).
 export function wallsFor(S, e, sp) {
   if (!S?.map || !e?.pos || !isWallAim(sp) || e.cond?.blinded) return [];
+  return wallsWithin(S, e, rangeAt(sp.def, e.level));
+}
+// The same list for any reach in feet (an attack at a wall, hitwall.js): the walls of kind `wall` on the creature's level within `range` of the edge of its space.
+export function wallsWithin(S, e, range) {
+  if (!S?.map || !e?.pos) return [];
   const G = gridOf(S.map), mine = under(S.map, e.pos);
   if (!mine) return [];
-  const range = rangeAt(sp.def, e.level), spots = footprint(e, e.pos, G).map((h) => G.center(h)), out = [];
+  const spots = footprint(e, e.pos, G).map((h) => G.center(h)), out = [];
   const reach = (P) => Math.min(...spots.map((c) => Math.hypot(c[0] - P[0], c[1] - P[1]) - FT / 2));
   const from = G.center(e.pos);
   for (const w of S.map.walls ?? []) {
