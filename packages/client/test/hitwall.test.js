@@ -243,3 +243,35 @@ test('an action that is not one weapon attack offers no wall', () => {
   const odd = { ...g, actions: [{ id: 'cloud', name: 'Cloud', target: { creature: {} }, effects: [{ save: 'dex' }] }, ...g.actions] };
   assert.equal(H.strikeOf(odd, 'cloud'), null);
 });
+
+test('a monster\'s Explore tab offers "Attack a wall" for its weapon action, after the attack records, two rows at most', () => {
+  const s = field(), g = goblin(s), def = g.actions.find((x) => /scimitar/i.test(x.name));
+  const rows = H.wallRows(s, g, { dry: real(s) });
+  const row = rows.find((r) => r.id === `hitwall:${def.id}`);
+  assert.ok(row, 'the Scimitar has a row');
+  assert.equal(row.label, 'Attack a wall');
+  assert.deepEqual(row.mode, { kind: 'action', id: def.id, area: false, aim: null });
+  assert.match(row.sub, /^Scimitar · /);
+  assert.ok(rows.length <= 2);
+  assert.equal(H.wallRows(s, g, { dry: real(s), mode: row.mode }).find((r) => r.id === row.id).armed, true);
+  assert.equal(H.wallRows(s, g, { dry: real(s), mode: { kind: 'attack', id: def.id } }).find((r) => r.id === row.id).armed, false, 'an attack mode is not the action');
+  assert.deepEqual(H.wallRows(s, g, { dry: () => 'No.' }), [], 'the engine would refuse: no row');
+  assert.ok(H.wallRows(s, g).some((r) => r.id === row.id), 'an online player is offered it by reach alone');
+  const multi = { ...g, attacks: [], actions: g.actions.filter((x) => x.multiattack || !/scimitar/i.test(x.name)) };
+  assert.ok(!H.wallRows(s, multi, { dry: real(s) }).some((r) => r.id === row.id), 'no Scimitar, no row');
+  const many = { ...g, attacks: [{ id: 'a1', name: 'A1', type: 'melee', reach: 5 }, { id: 'a2', name: 'A2', type: 'melee', reach: 5 }] };
+  assert.deepEqual(H.wallRows(s, many).map((r) => r.id), ['hitwall:a1', 'hitwall:a2'], 'attack records first, two rows in all');
+  s.encounter = { order: [], turn: 0 };
+  assert.deepEqual(H.wallRows(s, g), [], 'in a fight the Attack group has the aim');
+});
+
+test('a monster breaks a panel outside a fight from its action row: the row, the tap and the engine agree', () => {
+  const s = field(), g = goblin(s), def = g.actions.find((x) => /scimitar/i.test(x.name)), row = H.wallRows(s, g, { dry: real(s) }).find((r) => r.mode.id === def.id);
+  assert.ok(row);
+  const atk = H.strikeOf(g, row.mode.id), offers = H.wallsToHit(s, g, atk, H.wallOk(g.id, row.mode.id, real(s)));
+  const got = H.wallTapped(s, offers, { q: 4, r: 0 }, atk, g, gridOf(s.map));
+  assert.ok(got);
+  const r = ok(apply(s, H.hitWallAction(g.id, row.mode.id, got, offers), DM));
+  assert.ok(r.events.some(H.isWallAttack));
+  assert.equal(s.encounter ?? null, null);
+});

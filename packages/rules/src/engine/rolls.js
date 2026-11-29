@@ -240,12 +240,29 @@ export function grantOf(a, ctx) {
 // A grant for the attack rolls one creature makes while a handler runs (rollMode reads it). Cleared however the handler ends, a refusal included.
 // Said to the DM if no attack roll was made to use it (a Shove has none), never dropped quietly.
 let GRANT = null;
+// The DM's grant for this creature's roll now, if one is running: marks it used. { mode, label } or null.
+export function grantNow(e) {
+  if (!GRANT || GRANT.who !== e.id) return null;
+  GRANT.used = true;
+  return { mode: GRANT.mode, label: GRANTS[GRANT.mode] };
+}
 export function withGrant(s, e, mode, ev, fn) {
   if (!mode) return fn();
   const own = { who: e.id, mode, used: false };
   GRANT = own;
   try { fn(); } finally { GRANT = null; }
   if (!own.used) ev.push({ type: 'manual', actor: e.id, name: GRANTS[mode], partial: true, text: `${GRANTS[mode]} on ${e.name}'s attack, but no attack roll was made, so it was not applied.` });
+}
+
+// SRD "Underwater Combat", Impeded Weapons, as one rule for `rollMode` and a blow at a wall (resolve.js `strikeWall`; a wall has no "under" of its own, so `otherWet` is false for it).
+// Returns { dis, miss }: the reason for Disadvantage, or the reason the attack automatically misses, or neither. `d` is the distance in cells.
+export function underwaterWeapon(s, e, atk, d, otherWet = false) {
+  const none = { dis: null, miss: null }, ranged = atk.type === 'ranged';
+  if (atk.spell || e.object || atk.id === 'unarmed-strike' || atk.id === 'unarmed-strike-bonus') return none;
+  const types = atk.dtypes ?? (atk.dtype ? [atk.dtype] : []);
+  if (!ranged) return submerged(s, e) && speedOf(s, e, 'swim') <= 0 && types.length && !types.includes('piercing') ? { dis: 'weapon underwater', miss: null } : none;
+  if (!(submerged(s, e) || otherWet)) return none;
+  return Array.isArray(atk.range) && d * FT > atk.range[0] ? { dis: null, miss: 'beyond normal range underwater' } : { dis: 'ranged weapon underwater', miss: null };
 }
 
 // Advantage and Disadvantage for an attack, with the reasons. Any of each cancels to a normal roll.
@@ -264,12 +281,9 @@ export function rollMode(s, e, t, atk) {
   // "Build notes (E2)"): a melee attack is judged by where the attacker is (the SRD speaks of the one who makes it), a ranged one by where either end is; a spell attack and an
   // Unarmed Strike are not weapon attacks; a creature's own attack counts as one (its stat block calls it a weapon attack), by the damage types it deals, and one that names none is
   // left as it is. "Under" is below the surface (space.js `submerged`).
-  let miss = null;
-  if (!atk.spell && !e.object && atk.id !== 'unarmed-strike' && atk.id !== 'unarmed-strike-bonus') {
-    const types = atk.dtypes ?? (atk.dtype ? [atk.dtype] : []);
-    if (!ranged) { if (submerged(s, e) && speedOf(s, e, 'swim') <= 0 && types.length && !types.includes('piercing')) dis.push('weapon underwater'); }
-    else if (submerged(s, e) || submerged(s, t)) { if (Array.isArray(atk.range) && d * FT > atk.range[0]) miss = 'beyond normal range underwater'; else dis.push('ranged weapon underwater'); }
-  }
+  const water = underwaterWeapon(s, e, atk, d, submerged(s, t));
+  const miss = water.miss;
+  if (water.dis) dis.push(water.dis);
   if (GRANT && GRANT.who === e.id) { GRANT.used = true; (GRANT.mode === 'advantage' ? adv : dis).push(GRANTS[GRANT.mode]); }
   // SRD Ranged Attacks in Close Combat: only an enemy within 5 feet who can see the attacker and is not Incapacitated counts.
   if (ranged && !e.object && living(s).some((o) => up(o) && hostile(o, e) && !incapacitated(o) && apart(s, o, e) <= 1 && canSee(s, o, e) !== 'no')) dis.push('enemy within 5 ft');

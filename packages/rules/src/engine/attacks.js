@@ -496,7 +496,7 @@ const base = {
   // and is refused as `attack` is, and for a wall out of reach or none near the point; what the hit does to a panel or an ordinary wall is resolve.js `strikeWall`.
   hitWall(s, a, ctx, ev) {
     const e = ent(s, a.actor); control(s, e, ctx);
-    for (const k of ['target', 'familiar', 'option', 'shove', 'grab', 'use', 'onHit', 'brutal', 'cunning', 'prey', 'adv']) a[k] === undefined || fail(`${k} goes with an attack at a creature, not at a wall.`);
+    for (const k of ['target', 'familiar', 'option', 'shove', 'grab', 'use', 'onHit', 'brutal', 'cunning', 'prey']) a[k] === undefined || fail(`${k} goes with an attack at a creature, not at a wall.`);
     !e.bond?.noAttack || fail(`${e.name} can't attack.`);
     confusedFoe(s, e) === null || fail(`${e.name} is Confused: its attack this turn is at the creature the dice chose.`);
     const { atk, def, more, left } = wallStrike(e, a.attack);
@@ -632,4 +632,4 @@ const granted = (fn) => (s, a, ctx, ev) => {
   a.familiar === undefined || fail("A familiar's attack takes no Advantage or Disadvantage from the DM.");
   return withGrant(s, ent(s, a.actor), mode, ev, () => fn(s, a, ctx, ev));
 };
-export const handlers = { ...base, attack: granted(base.attack), act: granted(base.act) };
+export const handlers = { ...base, attack: granted(base.attack), act: granted(base.act), hitWall: granted(base.hitWall) };
