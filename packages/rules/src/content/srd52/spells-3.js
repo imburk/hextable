@@ -145,7 +145,7 @@ export const spells3 = [
     kinds: ["utility"],
     roll: "none",
     tier: "assist", checked: true,
-    text: "Ends ongoing spells on one creature in range: every one of level 3 or lower, or no higher than the slot used; for each higher one the caster makes a spellcasting ability check against DC 10 plus that spell's level and ends it on a success. The engine does this for a creature and the spells it tracks on it, each ending whole. Aimed at a glyph the party has found (Glyph of Warding, Symbol), it ends the spell the glyph holds by the same rule. Aimed at any other object or at a magical effect that is on no creature (a zone, changed ground), or at magic that is not a spell the engine cast, the DM ends it.",
+    text: "Ends ongoing spells on one creature in range: every one of level 3 or lower, or no higher than the slot used; for each higher one the caster makes a spellcasting ability check against DC 10 plus that spell's level and ends it on a success. The engine does this for a creature and the spells it tracks on it, and for a glyph the party has found, each ending whole. Aimed at any other object, a zone or changed ground, or at magic the engine did not cast, the DM ends it.",
   },
   {
     id: "fear", name: "Fear", source: "SRD 5.2.1",

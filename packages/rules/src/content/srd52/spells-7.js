@@ -237,7 +237,7 @@ export const spells7 = [
     kinds: ["damage", "control"],
     roll: "save:wis",
     tier: "assist", checked: true,
-    text: "A nearly imperceptible harmful glyph, up to 10 feet across, on the ground or inside a closable container, lasting until dispelled or set off. Its trigger is the caster's: stepping on it, coming near, or opening the container. When it goes off it fills a 60-foot-radius sphere for 10 minutes with the effect the caster chose (death, discord, fear, pain, sleep or stunning), which works on each creature in it and on each that enters or ends its turn there, once per turn. Discord, fear, sleep and stunning call for a Wisdom save (the roll shown); death and pain for a Constitution save.",
+    text: "A nearly imperceptible harmful glyph, up to 10 feet across, on the ground or in a closable container, until dispelled or set off by the caster's trigger (stepping on it, coming near, opening the container). It then fills a 60-foot-radius sphere for 10 minutes with the effect chosen (death, discord, fear, pain, sleep or stunning), which works on each creature in it and on each that enters or ends its turn there, once per turn. Wisdom saves, but Constitution for death and pain. The Dim Light is the DM's.",
   },
   {
     id: "teleport", name: "Teleport", source: "SRD 5.2.1",
