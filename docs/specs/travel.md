@@ -742,10 +742,15 @@ The four spells:
   last party creature in the place goes through, the table goes with it** (the destination becomes
   the place in play); if the portal closes with the party split, the table stays where it is and
   the DM can `goTo` the others. **Permanent circles** are objects of the generic definition
-  `teleportation-circle` with a `sigil` field the DM writes, the target of an entry of kind
-  `circle`. Sigils known are `s.world.sigils[entityId]`: two given by the DM when the spell is
-  learned (`sigil`), and one learned by studying a circle for 1 minute (a `use` on the object, time
-  `1 minute`, outside a fight). The 365 days to make a permanent circle are the DM's.
+  `teleportation-circle`; the `sigil` is a field of the map's entry of kind `circle` that names it
+  (the DM's own words, 1 to 40 letters, unique across the pack), carried into the index's
+  `node.entries`. Sigils known are `s.world.sigils[entityId]: [{ node, entry }]`, **built (#961)**:
+  the DM's `sigil { who, node, entry, take? }` gives or takes one (the two a caster has on gaining
+  the spell are given this way); a party creature's list is sent to every party player in the ids
+  they were given, a monster's is the DM's; `worldIndex` carries the lists through a new pack. The
+  cast, the portal object and the crossing are C4 Engine 2; studying a circle for 1 minute is not
+  built (see `docs/specs/rules-expansion.md`, C4 "Build notes (as built, #961)"). The 365 days to
+  make a permanent circle are the DM's.
 - **Word of Recall**: `cast { designate: true }` in a place records `s.world.sanctuary[casterId] =
   { node, at }` (the slot is spent: designating is a casting); a later cast takes the caster and
   up to five willing creatures within 5 feet to the nearest unoccupied space to that spot, through

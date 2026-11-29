@@ -51,6 +51,17 @@ export function knowPlace(s, id) {
   return true;
 }
 
+// ---------- sigils (docs/specs/rules-expansion.md, C4) ----------
+// `s.world.sigils: { [creature id]: [{ node, entry }] }`: the permanent circles a creature knows the sigil of, the DM's to give.
+// A party creature's list is the party's knowledge (sent to every party player in the ids they were given, `sigilsView` in view.js); a
+// creature that is not of the party's is the DM's alone. A creature knows a circle only if the world has it: an entry the world no
+// longer has, or has with no sigil, is not read.
+export const sigilsOf = (s, id) => {
+  const all = isRec(s?.world?.sigils) && own(s.world.sigils, id) && Array.isArray(s.world.sigils[id]) ? s.world.sigils[id] : [];
+  return all.filter((g) => isRec(g) && typeof g.node === 'string' && typeof g.entry === 'string' && typeof (nodeOf(s, g.node)?.entries ?? []).find((en) => en?.id === g.entry)?.sigil === 'string');
+};
+export const sigilText = (s, g) => (nodeOf(s, g.node)?.entries ?? []).find((en) => en?.id === g.entry)?.sigil;
+
 // Every party creature and the place it is in: the place in play's, then each parked place's.
 export function* partyAt(s) {
   const here = typeof s.place === 'string' ? s.place : null;
@@ -62,7 +73,9 @@ export function* partyAt(s) {
 export function learn(s) {
   if (!hasWorld(s)) return;
   if (!isRec(s.known) && ![...partyAt(s)].some(([, where]) => where !== null && nodeOf(s, where))) return;      // nothing known yet, and nothing to learn: the table keeps no record
-  const k = record(s), standing = new Map();                    // standing: place -> the pins a party creature stands at
+  const k = record(s), standing = new Map();
+  // A circle whose sigil a party creature knows is a place and an entry the table knows (a different pack, which starts the record again, keeps it so).
+  for (const [e] of partyAt(s)) for (const g of sigilsOf(s, e.id)) if (knowPlace(s, g.node)) addTo(k.entries, g.node, g.entry);                    // standing: place -> the pins a party creature stands at
   for (const [e, where] of partyAt(s)) {
     if (where === null || !knowPlace(s, where)) continue;
     const pin = own(s.world.at, e.id) ? s.world.at[e.id] : null;

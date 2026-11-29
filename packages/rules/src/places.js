@@ -170,6 +170,9 @@ export function effectFate(fx, movers, here) {
   const ids = [...new Set([fx.source, ...live])].filter((id) => own(here, id));
   const going = ids.filter((id) => movers.has(id));
   if (!going.length) return 'stay';
+  // A portal (Teleportation Circle, C4) is laid on the place and stays with it, though its one part names the caster: a caster who
+  // steps through does not carry it off, and it closes at its time with nobody there.
+  if (fx.portal) return 'stay';
   const laid = !!fx.terrain || (!!fx.zone && !fx.zone.follows);
   if (laid) return live.some((t) => movers.has(t)) || (fx.conc && movers.has(fx.source)) ? 'end' : 'stay';
   return going.length === ids.length ? 'go' : 'end';

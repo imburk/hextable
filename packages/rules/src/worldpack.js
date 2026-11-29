@@ -14,7 +14,7 @@
 //   assetBytesOf(data)                   the bytes of an embedded picture (base64), for the transport that uploads them
 //
 // Pure: no I/O, no clock, no randomness. Nothing here reads the table record: the transport hands it in.
-import { lintMap, migrateMap, MAP_LIMITS, ENTRY_KINDS } from './map.js';
+import { lintMap, mapWarnings, migrateMap, MAP_LIMITS, ENTRY_KINDS, SIGIL_MAX, sigilKey } from './map.js';
 import { canonical, sha256 } from './content/packs.js';
 import { MONSTERS } from './content/index.js';
 import { STOCK_MAPS } from './content/maps/index.js';
@@ -429,6 +429,18 @@ export function lintWorld(doc, { monster = defaultMonster } = {}) {
       }
     }
   }
+  // Sigils (docs/specs/rules-expansion.md, C4): each names one circle, so no two circles of the world share one (a map used by two
+  // places would give its sigil twice).
+  const sigils = new Map();
+  for (const n of byId.values()) {
+    const m = (n.kind === 'map' || n.kind === 'vessel') && typeof n.map === 'string' && own(maps, n.map) && isRec(maps[n.map]) ? maps[n.map] : null;
+    for (const en of Array.isArray(m?.entries) ? m.entries : []) {
+      if (!isRec(en) || typeof en.sigil !== 'string' || !en.sigil.trim()) continue;
+      const k = sigilKey(en.sigil);
+      if (sigils.has(k)) say(`The sigil ${quote(en.sigil)} is used twice: by ${sigils.get(k)} and by entry ${quote(en.id)} of place ${quote(n.id)}. A sigil names one circle.`);
+      else sigils.set(k, `entry ${quote(en.id)} of place ${quote(n.id)}`);
+    }
+  }
   for (const k of Object.keys(assets)) if (!used.assets.has(k)) say(`Picture ${quote(k)} is used by no place and no map; leave it out.`);
   for (const k of Object.keys(maps)) if (!used.maps.has(k)) say(`Battle map ${quote(k)} is used by no place, pin or route; leave it out.`);
   return bad;
@@ -451,7 +463,9 @@ export function loadWorld(input, opts = {}) {
   if (problems.length) return { ok: false, problems };
   let hash;
   try { hash = sha256(canonical(data)); } catch { return { ok: false, problems: ['It could not be hashed: it is not plain data.'] }; }
-  return { ok: true, pack: data, hash };
+  // What is odd and does not stop the pack loading (a circle whose starts are not beside its object).
+  const warnings = Object.entries(isRec(data.maps) ? data.maps : {}).flatMap(([k, m]) => mapWarnings(m).map((w) => `Battle map ${quote(k)}: ${w}`));
+  return { ok: true, pack: data, hash, ...(warnings.length ? { warnings } : {}) };
 }
 
 // The pack as a table keeps it (`table.world.data`, Decision 2): the bytes of its pictures are in the table's asset store,
@@ -486,7 +500,7 @@ export function indexOf(stored, hash) {
     if (x.scale === undefined) delete x.scale;
     for (const k of ['parent', 'image', 'size', 'miles', 'feet', 'terrain', 'battle', 'map', 'vessel']) if (n[k] !== undefined) x[k] = structuredClone(n[k]);
     if (n.kind === 'nav') x.pins = structuredClone(n.pins ?? []);
-    if (m) x.entries = (m.entries ?? []).map((en) => ({ id: en.id, name: en.name, kind: en.kind }));
+    if (m) x.entries = (m.entries ?? []).map((en) => ({ id: en.id, name: en.name, kind: en.kind, ...(typeof en.sigil === 'string' && en.sigil.trim() ? { sigil: en.sigil } : {}) }));
     nodes[n.id] = x;
   }
   return { id: stored.world.id, name: stored.world.name, version: stored.world.version, hash, root: stored.world.root,
@@ -513,7 +527,7 @@ export function indexProblem(ix) {
     if (!ID.test(id) || !isRec(n) || n.id !== id || !WORLD_KINDS.includes(n.kind)) return `Place "${id.slice(0, 60)}" of the index is not a place.`;
     if (n.parent !== undefined && !own(ix.nodes, n.parent)) return `Place "${id}" is under a place the index does not have.`;
     if (n.pins !== undefined && !(Array.isArray(n.pins) && n.pins.length <= WORLD_LIMITS.pins && n.pins.every((p) => isRec(p) && typeof p.id === 'string' && (p.to === undefined || own(ix.nodes, p.to))))) return `Place "${id}" has pins that are not pins.`;
-    if (n.entries !== undefined && !(Array.isArray(n.entries) && n.entries.length <= MAP_LIMITS.entries && n.entries.every((en) => isRec(en) && typeof en.id === 'string' && ENTRY_KINDS.includes(en.kind)))) return `Place "${id}" has entries that are not entries.`;
+    if (n.entries !== undefined && !(Array.isArray(n.entries) && n.entries.length <= MAP_LIMITS.entries && n.entries.every((en) => isRec(en) && typeof en.id === 'string' && ENTRY_KINDS.includes(en.kind) && (en.sigil === undefined || (en.kind === 'circle' && typeof en.sigil === 'string' && en.sigil.trim().length > 0 && [...en.sigil].length <= SIGIL_MAX))))) return `Place "${id}" has entries that are not entries.`;
     if (n.added !== undefined || n.gone !== undefined || n.edited !== undefined) return `Place "${id}" carries a mark only the table makes.`;
     let depth = 0;
     for (let at = id, seen = new Set(); at !== undefined; at = ix.nodes[at].parent) {

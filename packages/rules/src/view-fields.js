@@ -101,6 +101,7 @@ export const ZONE_AREA_FIELDS = ['shape', 'size', 'height', 'width', 'space', 'p
 // A field of the state that only the DM is sent. `playerView` (view.js) is built from named parts, so a field not named there is not sent anyway; this
 // says so in one place, and `test/portable-admit.test.js` fails if it is sent.
 export const STATE_FIELDS = {
+  'world.sigils': 'withheld',  // the permanent circles each creature knows the sigil of, `s.world.sigils` (known.js), raw: pack ids. `atlasView` (view.js) sends every party player the party creatures' lists alone, as the ids they were given; a monster's is the DM's
   offers: 'withheld',          // characters players have offered and the DM has not answered (engine/characters.js, offer): a sheet is the player's and the DM's until it is admitted
 };
 

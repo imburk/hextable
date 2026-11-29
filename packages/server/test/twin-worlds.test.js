@@ -2960,3 +2960,82 @@ test("symbol (twin 11): one seen creature in the Sphere and a hidden one in the 
     plain: (w) => { burn(w, { q: -2, r: 1 }); },
   });
 });
+
+// ---- travel: sigils (#961, C4 Engine 1): a creature the party does not know of that knows the sigil of a circle at a place the party does not know ----
+// The hidden thing is the monster's own knowledge: in one world it knows the sigil of the vault's circle, in the other of the cellar's (both places are in
+// both packs and neither is known to the party). The party's own list (the wizard's, a circle at the tavern the party knows) is sent in both.
+function sigilPack() {
+  const p = riverPack();
+  const circle = (m, sigil) => {
+    const at = m.starts[0];
+    m.objects.push({ id: "ring", def: "teleportation-circle", at: { q: at.q, r: at.r }, level: "ground", state: "inscribed" });
+    m.entries.push({ id: "circle", name: "The circle", kind: "circle", object: "ring", sigil });
+    m.starts.push({ q: at.q, r: at.r, level: "ground", entry: "circle" });
+  };
+  circle(p.maps["tavern-map"], "Sun over wave");
+  for (const [id, name, sigil] of [["vault", "Hidden Vault", "SECRET-VAULT-SIGIL"], ["cellar", "Plain Cellar", "PLAIN-CELLAR-SIGIL"]]) {
+    p.maps[`${id}-map`] = { ...structuredClone(p.maps["tavern-map"]), id: `${id}-map`, name };
+    p.maps[`${id}-map`].entries = p.maps[`${id}-map`].entries.filter((e) => e.id !== "circle");
+    p.maps[`${id}-map`].objects = p.maps[`${id}-map`].objects.filter((o) => o.id !== "ring");
+    p.maps[`${id}-map`].starts = p.maps[`${id}-map`].starts.filter((s) => s.entry !== "circle");
+    circle(p.maps[`${id}-map`], sigil);
+    p.nodes.push({ id, kind: "map", scale: "tactical", parent: "continent", map: `${id}-map`, name });
+  }
+  return p;
+}
+test("sigils: a monster's sigil to a place the party does not know is in nothing any player is sent, and the party's own list is", () => {
+  const dir = mkdtempSync(join(tmpdir(), "hextable-twin-"));
+  dirs.push(dir);
+  const { plain, hidden } = twin({
+    tables: () => worldAssets(() => createAssets({ dir })),
+    mask: (w) => Object.values(w.t.world?.assets ?? {}).map((a) => a.id),
+    setup(w) {
+      w.dm.say({ t: "world", pack: sigilPack() });
+      assert.equal(w.last("dm", "error")?.error, undefined);
+      for (const id of ["fighter", "rogue"]) w.state.entities[id].owner = w.ids.Pat;
+      for (const id of ["cleric", "wizard"]) w.state.entities[id].owner = w.ids.Sam;
+      w.must({ type: "loadMap", node: "keep", entry: "gate" });
+      w.must({ type: "spawn", monster: "goblin-warrior", at: { q: 5, r: 0 }, name: "Ghost", hidden: true });
+    },
+    steps: [
+      { by: "dm", act: { type: "sigil", who: "wizard", node: "tavern", entry: "circle" } },
+      { by: "dm", act: (w) => ({ type: "sigil", who: byName(w, "Ghost").id, node: w.variant === "hidden" ? "vault" : "cellar", entry: "circle" }) },
+      { by: "Pat", act: { type: "sigil", who: "fighter", node: "tavern", entry: "circle" } },       // a player cannot: refused the same
+      { by: "dm", act: { type: "advanceTime", minutes: 5 } },
+      { by: "Sam", send: { t: "history", types: ["sigil"] } },
+    ],
+  }, () => {});
+  for (const who of ["Pat", "Sam"]) for (const world of [plain, hidden]) {
+    const sent = JSON.stringify(world.raw[who]);
+    for (const raw of ["SECRET-VAULT-SIGIL", "PLAIN-CELLAR-SIGIL", "Hidden Vault", "Plain Cellar", "vault", "cellar"]) assert.ok(!sent.includes(raw), `${who} was sent ${raw}`);
+    assert.ok(sent.includes("Sun over wave"), `${who} is sent the party's own sigil`);
+  }
+  assert.ok(JSON.stringify(hidden.raw.dm).includes("SECRET-VAULT-SIGIL"), "the DM is told of the monster's sigil");
+});
+
+// The same, where the monster's circle is at a place the party knows (the tavern, once the wizard has its sigil): only the party creatures' lists may be sent.
+test("sigils: a hidden monster given the sigil of a circle at a place the party knows is sent to no player (the party's own list is)", () => {
+  const dir = mkdtempSync(join(tmpdir(), "hextable-twin-"));
+  dirs.push(dir);
+  const { plain, hidden } = twin({
+    tables: () => worldAssets(() => createAssets({ dir })),
+    mask: (w) => Object.values(w.t.world?.assets ?? {}).map((a) => a.id),
+    setup(w) {
+      w.dm.say({ t: "world", pack: sigilPack() });
+      assert.equal(w.last("dm", "error")?.error, undefined);
+      for (const id of ["fighter", "rogue"]) w.state.entities[id].owner = w.ids.Pat;
+      for (const id of ["cleric", "wizard"]) w.state.entities[id].owner = w.ids.Sam;
+      w.must({ type: "loadMap", node: "keep", entry: "gate" });
+      w.must({ type: "spawn", monster: "goblin-warrior", at: { q: 5, r: 0 }, name: "Ghost", hidden: true });
+    },
+    steps: [
+      { by: "dm", act: { type: "sigil", who: "wizard", node: "tavern", entry: "circle" } },
+      { by: "dm", act: (w) => ({ type: "sigil", who: byName(w, "Ghost").id, node: w.variant === "hidden" ? "tavern" : "cellar", entry: "circle" }) },
+      { by: "dm", act: { type: "advanceTime", minutes: 5 } },
+    ],
+  }, () => {});
+  for (const who of ["Pat", "Sam"]) {
+    const sent = JSON.stringify(hidden.raw[who]);
+    assert.ok(!sent.includes(`${hidden.w.state.entities ? byName(hidden.w, "Ghost").id : "x"}":[`), `${who} was sent the monster's list`);
+  }
+});
