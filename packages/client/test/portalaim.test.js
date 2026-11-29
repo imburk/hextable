@@ -204,7 +204,7 @@ test('the tracker shows the split line and hides it when the party is together',
 });
 
 // ---------- studying a circle (issue #974) ----------
-const { studyOffers, studyRow, NO_WORLD } = P;
+const { studyOffers, studyRow, NO_WORLD, sigilPanel } = P;
 const { rankExplore, groupsFor, panelContext } = await imp('actionpanel.js');
 const ring = (s) => s.map.objects.find((o) => o.def === 'teleportation-circle');
 // The wizard beside the keep's circle; `dryFor` is app.js's `dry`: the engine's answer on a copy, as the viewer.
@@ -270,4 +270,27 @@ test('study: the Explore tab lists it with the objects in reach, only when asked
   assert.ok(!rankExplore(far, far.entities.wizard, { dm: true, dry: dryFor(far, DM) }).some((r) => r.id.startsWith('study:')));
   const G = groupsFor(s, e, panelContext(s, e, { mine: true, dm: true }), { dm: true, dry: dryFor(s, DM) });
   assert.ok(G.groups.find((g) => g.id === 'explore').rows.some((r) => r.id.startsWith('study:')));
+});
+
+test('the DM\'s sigils: every circle of the world by place and circle name, the known first, the engine\'s refusals as the reason, nothing for a player', () => {
+  const s = game(), dry = dryFor(s, DM);
+  let list = sigilPanel(s, 'fighter', dry);
+  assert.deepEqual(list.map((r) => [r.node, r.entry, r.has, r.why]), [['keep', 'circle', false, ''], ['tavern', 'circle', false, '']]);
+  assert.ok(list.every((r) => r.place && r.circle === 'The circle' && !JSON.stringify(r).includes('Sun over wave')));
+  assert.deepEqual(list[0].send, { type: 'sigil', who: 'fighter', node: 'keep', entry: 'circle' });
+  // The wizard knows the tavern's: it comes first and the button takes it.
+  list = sigilPanel(s, 'wizard', dry);
+  assert.deepEqual(list.map((r) => [r.node, r.has]), [['tavern', true], ['keep', false]]);
+  assert.deepEqual(list[0].send, { type: 'sigil', who: 'wizard', node: 'tavern', entry: 'circle', take: true });
+  ok(apply(s, list[0].send, DM));
+  assert.equal(sigilPanel(s, 'wizard', dry).filter((r) => r.has).length, 0);
+  // A refusal is the engine's: a creature that is not there.
+  assert.match(sigilPanel(s, 'nobody', dry)[0].why, /No such creature/);
+  // A player's view holds no world; a state with none lists none; nothing to ask lists none.
+  const v = view(s, PAT);
+  assert.deepEqual(sigilPanel(v, 'wizard', dryFor(v, PAT)), []);
+  assert.deepEqual(sigilPanel(s, 'wizard', null), []);
+  assert.deepEqual(sigilPanel(newGame({ seed: 1 }), 'wizard', dry), []);
+  // A player is refused by the engine, whatever a screen offers.
+  assert.match(sigilPanel(s, 'fighter', dryFor(s, PAT))[0].why, /DM/);
 });

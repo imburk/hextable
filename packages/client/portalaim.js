@@ -6,6 +6,7 @@
 // the table knows), a DM's or a solo game's state as `world.sigils[creature id]` (`[{ node, entry }]`, the pack's own ids). Both are named the same way: the place's name and the circle's name.
 // The sigil's runes are not shown, nor anything about the far place that the table has not been sent.
 import { glyphTap, glyphMost, glyphPreview } from './glyphaim.js';
+import { isBattle } from './shared/places.js';
 import { nearObject, objectName, objectShown } from './shared/engine.js';
 
 // The spell opens a portal (its entry has a `portal` step).
@@ -135,3 +136,23 @@ function unknownHere(S, id) {
 }
 // The button's row (actionpanel.js row shape).
 export const studyRow = (e, o) => ({ id: `study:${o.object}`, kind: 'send', label: 'Study the circle (1 minute)', sub: `${o.name} \u00b7 learn its sigil, so a Teleportation Circle can open to it`, why: '', send: { type: 'study', actor: e.id, object: o.object } });
+
+// ---------- the DM's sigil (issue #974; the DM's `sigil { who, node, entry, take? }`) ----------
+// What the DM may give or take for creature `id`: every permanent circle of the world (an entry of kind `circle` with a sigil, of a place with a map), by place and circle name, the ones it knows first.
+// [{ node, entry, place, circle, has, why, send }]: `has` says the creature knows it (the button takes it away), `why` is the engine's refusal on a copy (`dry`, as for studying), '' if it would take it.
+// The state is the DM's or a solo game's (it holds the world); a player's view holds none, and there is nothing to list. The runes are not shown.
+export function sigilPanel(S, id, dry) {
+  const w = S?.world;
+  if (!rec(w?.nodes) || typeof id !== 'string' || typeof dry !== 'function') return [];
+  const has = new Set((Array.isArray(w.sigils?.[id]) ? w.sigils[id] : []).filter((g) => g && typeof g.node === 'string').map((g) => `${g.node}\u0000${g.entry}`));
+  const out = [];
+  for (const [node, n] of Object.entries(w.nodes)) {
+    if (!isBattle(n)) continue;
+    for (const en of Array.isArray(n.entries) ? n.entries : []) {
+      if (en?.kind !== 'circle' || typeof en.sigil !== 'string' || typeof en.id !== 'string') continue;
+      const known = has.has(`${node}\u0000${en.id}`), send = { type: 'sigil', who: id, node, entry: en.id, ...(known ? { take: true } : {}) };
+      out.push({ node, entry: en.id, place: nameOf(n.name, node), circle: nameOf(en.name, en.id), has: known, why: dry(send), send });
+    }
+  }
+  return [...out.filter((x) => x.has), ...out.filter((x) => !x.has)];
+}
