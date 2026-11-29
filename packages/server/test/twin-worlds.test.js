@@ -2951,3 +2951,12 @@ test("dispel magic at a glyph (twin 10): a player aimed at a hidden glyph's cell
     (w) => assert.equal(w.state.entities.cleric.slots[7], 1, "nothing was spent"),
   ], { setup: (w) => { w.must({ type: "place", actor: "cleric", to: { q: -5, r: 1 } }); } }), glyphPair({ source: "wizard", cells: [[-6, 1]] }));
 });
+test("symbol (twin 11): one seen creature in the Sphere and a hidden one in the hidden world only roll Death's dice the same (always shared)", () => {
+  twin(SYMBOL_WORLD([
+    { by: "Pat", act: { type: "cast", actor: "wizard", spell: "symbol", slot: 7, choice: "death", at: { q: -6, r: 0 } } },
+    { by: "Pat", act: { type: "move", actor: "wizard", to: { q: -6, r: 0 } } },
+  ], { setup: (w) => { w.must({ type: "place", actor: "fighter", to: { q: 11, r: 0 } }); w.must({ type: "place", actor: "rogue", to: { q: 11, r: 1 } }); } }), {
+    hide: (w) => { symbolGhost("Inside", { q: -2, r: 1 })(w); },
+    plain: (w) => { burn(w, { q: -2, r: 1 }); },
+  });
+});

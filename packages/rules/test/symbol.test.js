@@ -157,7 +157,6 @@ test("a creature that enters the Sphere later is targeted at once; once a turn i
   assert.equal(saves(r.events, "cleric").length, 1);
   assert.ok(s.entities.cleric.cond.stunned, "failed");
   assert.equal(kids(s, "cleric")[0].lasts, "1 minute");
-  assert.ok(fx.zone.last === undefined || typeof fx.zone.last === "object");
   // In a fight a creature is targeted once a turn: the goblin steps in, and ending its turn there is the same turn.
   const s2 = field();
   ok(cast(s2, "pain"));

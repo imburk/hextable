@@ -184,7 +184,7 @@ export function goesOff(s, o, e, ev, before = () => {}) {
       for (const t of caught) reveal(s, t, ev);
       const steps = structuredClone(spec.steps);
       if (caught.length) {
-        begin(s, { steps, actor: null, targets: caught.map((t) => t.id), shared: caught.length > 1 ? sharedRolls(s, steps) : null, src: { name: src.name, object: o.id, dc: src.dc, range: 1000, magic: true } });
+        begin(s, { steps, actor: null, targets: caught.map((t) => t.id), shared: sharedRolls(s, steps), src: { name: src.name, object: o.id, dc: src.dc, range: 1000, magic: true } });
         resolve(s, ev);
       }
     }
@@ -212,8 +212,8 @@ function startSymbol(s, o, fx, at, ev) {
   ev.push({ type: 'manual', actor: null, name: src.name, partial: true, text: `${src.name} (${spec.effect}) went off: for ${SYMBOL_MINUTES} minutes its 60-foot-radius Sphere works on each creature in it and each that enters it or ends a turn there (once a turn), a ${spec.steps[0].save.toUpperCase()} save against DC ${src.dc}. The Sphere is Dim Light, which the engine does not shed: the DM sets the light.` });
   // A creature the party does not know of, in the Sphere, is not revealed: the zone works on it as it does on one that walks in later, and the players are sent nothing of it (view.js).
   if (caught.length) {
-    const steps = structuredClone(spec.steps);
-    begin(s, { steps, actor: s.entities[fx.source] ? fx.source : null, targets: caught.map((t) => t.id), shared: caught.length > 1 ? sharedRolls(s, steps) : null, src: { ...structuredClone(zsrc), fx: fx.id, magic: true } });
+    const steps = structuredClone(spec.steps);      // the roll is always shared, as an area spell's is: a creature the party does not know of, caught or not, must not change the dice players see
+    begin(s, { steps, actor: s.entities[fx.source] ? fx.source : null, targets: caught.map((t) => t.id), shared: sharedRolls(s, steps), src: { ...structuredClone(zsrc), fx: fx.id, magic: true } });
     resolve(s, ev);
   }
   return true;
