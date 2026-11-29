@@ -7,7 +7,8 @@
 //   level: for a spell, the level it was cast at (the slot's, or the spell's own; 0 for a cantrip): what Dispel Magic reads (state version 31).
 //          A spell's effect without one (a bound effect, one from before version 31 the migration could not read) counts at the spell's own level.
 //   until: null (only the DM ends it) | { clock } (world time, in minutes)
-//          | { enc, round } (in a fight: the start of the source's turn in that round)
+//          | { enc, round, turn? } (in a fight: the start of `turn`'s turn in that round, the creature whose turn it was when the effect began,
+//            or the source's when there is no `turn`: an effect saved before #993; `turn` is not sent to players, view.js)
 //   parts: what it put on creatures, so ending it takes exactly that off again:
 //          { target, cond, ends?, dc?, born? }, { target, modifier, ends?, dc?, born?, against? }
 //          { target, items: { item, name } } (a `grant` step: the items it handed out carry `from: <this effect's id>` and vanish when it ends, wherever they are, `vanishItems`),
@@ -51,13 +52,16 @@ const anyUnder = (s) => Object.values(s.entities ?? {}).some((e) => !e.dead && s
 export const effectsOf = (s) => (s.effects ??= []);
 const inFight = (s, id) => !!s.encounter && s.encounter.order.some((o) => o.id === id);
 
+// Whose turn it is, kept with a fight's time so that the effect ends at the start of THAT creature's turn (the one it began on), not its source's (#993). Nothing when no one is up (a legendary window between turns).
+const turnOfFight = (enc) => { const id = enc.order[enc.turn]?.id; return id === undefined ? {} : { turn: id }; };
+
 // `here`: timed by the fight in play, whoever made it (a Symbol's zone and what it puts on a creature run from the moment it goes off, whose caster may be far away or dead).
 export function startEffect(s, { name, spell, source, conc, duration, level, here = false }) {
   const minutes = durationMinutes(duration);
   const fx = {
     id: `fx${++s.seq}`, name, spell, source, conc: !!conc, lasts: duration, parts: [], ...(Number.isInteger(level) ? { level } : {}),
     until: minutes === null ? null
-      : (inFight(s, source) || (here && s.encounter)) ? { enc: s.encounter.id, round: s.encounter.round + Math.round(minutes / ROUND) }
+      : (inFight(s, source) || (here && s.encounter)) ? { enc: s.encounter.id, round: s.encounter.round + Math.round(minutes / ROUND), ...turnOfFight(s.encounter) }
       : { clock: s.clock + minutes },
   };
   // Made by a creature that carries a homebrew block: it is remembered, so that the effect's saves, and what is sent of it, stay told as the
@@ -268,7 +272,7 @@ const whose = (fx, p) => (p.ends.of === 'source' ? fx.source : p.ends.who ?? p.t
 function boundary(s, ev, e, kit, when) {
   const enc = s.encounter, now = turnKey(s);
   for (const fx of [...effectsOf(s)]) {
-    if (when === 'turnStart' && fx.until?.enc === enc?.id && fx.source === e.id && enc.round >= fx.until.round) { expire(s, ev, fx); if (!effectsOf(s).includes(fx)) continue; }
+    if (when === 'turnStart' && fx.until?.enc === enc?.id && e.id === (fx.until.turn ?? fx.source) && enc.round >= fx.until.round) { expire(s, ev, fx); if (!effectsOf(s).includes(fx)) continue; }
     for (const p of fx.parts) {
       if (p.ended || !p.ends) continue;
       if (p.ends.on === when && whose(fx, p) === e.id && !(when === 'turnEnd' && thisTurn(s, p.born))) endPart(s, ev, fx, p);

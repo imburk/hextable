@@ -3263,3 +3263,46 @@ test("hitWall: the same attacker, known to the party and visible, is told as any
   assert.ok(/"wall":true/.test(sent) && /hits the wall|does nothing|Longsword/.test(sent), "the player is told of their own attack");
   assert.ok(!/"maxHp":1,"ac":5/.test(sent) && !/"ac":5/.test(sent), "never the panel's Hit Points or AC");
 });
+
+// ---- #993: a lasting effect remembers whose turn it began on (`until.turn`); that may be a creature the party does not know of ----
+test("until turn: a party effect begun on the turn of a creature the party does not know of is sent the same as one begun on a turn of a creature that is not there (`until.turn` is never sent)", () => {
+  twin({
+    players: ["Pat"],
+    setup(w) {
+      const s = w.state;
+      for (const id of Object.keys(s.entities)) if (s.entities[id].side !== "party") delete s.entities[id];
+      for (const k of Object.keys(s.map.levels[0].tiles)) s.map.levels[0].tiles[k] = { t: "grass" };
+      w.must({ type: "setting", key: "autoEngage", value: false });
+      for (const [id, q, r] of [["fighter", 0, 0], ["rogue", -8, 0], ["cleric", -8, 1], ["wizard", -8, 2]]) w.must({ type: "place", actor: id, to: { q, r } });
+      Object.assign(s.entities.fighter, { owner: w.ids.Pat, ownerName: "Pat" });
+      w.must({ type: "spawn", monster: "goblin-warrior", at: { q: 2, r: 0 }, name: "Seen" });
+      Object.assign(byName(w, "Seen"), { hp: 500, maxHp: 500 });
+      w.must({ type: "startEncounter", center: { q: 0, r: 0 }, radius: 3 });
+      w.putIn();
+    },
+    steps: [
+      { by: "Pat", act: { type: "say", as: "fighter", text: "Ready." } },
+      { by: "Pat", act: (w) => ({ type: "endTurn", actor: current(w.state) }), allowError: true },
+      { by: "Pat", act: (w) => ({ type: "endTurn", actor: current(w.state) }), allowError: true },
+    ],
+  }, {
+    // The effect is begun, by `startEffect`, while the turn is the creature's (the creature is outside the arena: a hidden one that joined the fight would be revealed).
+    hide: (w) => {
+      w.must({ type: "spawn", monster: "goblin-warrior", at: { q: 5, r: 0 }, name: "Ghost", hidden: true });
+      const ghost = byName(w, "Ghost").id, enc = w.state.encounter, was = enc.order[enc.turn].id;
+      enc.order[enc.turn].id = ghost;
+      const fx = startEffect(w.state, { name: "Ward", spell: "ward", source: "fighter", duration: "1 minute" });
+      enc.order[enc.turn].id = was;
+      fx.parts.push({ target: "fighter", modifier: { on: "attack", op: "advantage" } });
+      assert.equal(fx.until.turn, ghost);
+    },
+    plain: (w) => {
+      burn(w, { q: 5, r: 0 });
+      const enc = w.state.encounter, was = enc.order[enc.turn].id;
+      enc.order[enc.turn].id = `e${w.state.seq}`;
+      const fx = startEffect(w.state, { name: "Ward", spell: "ward", source: "fighter", duration: "1 minute" });
+      enc.order[enc.turn].id = was;
+      fx.parts.push({ target: "fighter", modifier: { on: "attack", op: "advantage" } });
+    },
+  });
+});

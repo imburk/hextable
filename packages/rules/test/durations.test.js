@@ -70,7 +70,7 @@ test("a lasting spell becomes an effect that holds its condition, and takes it o
   const res = cast(s, id, { target: goblin.id });
   assert.deepEqual(types(res), ["cast", "effectStart", "save", "cond"]);
   const [fx] = s.effects;
-  assert.deepEqual([fx.name, fx.source, fx.conc, fx.lasts, fx.until], ["Fire Bolt", "wizard", true, "1 minute", { enc: s.encounter.id, round: s.encounter.round + 10 }]);
+  assert.deepEqual([fx.name, fx.source, fx.conc, fx.lasts, fx.until], ["Fire Bolt", "wizard", true, "1 minute", { enc: s.encounter.id, round: s.encounter.round + 10, turn: current(s) }]);
   assert.deepEqual(fx.parts, [{ target: goblin.id, cond: "restrained" }]);
   assert.deepEqual(goblin.cond.restrained, { source: "wizard", effect: fx.id });
   assert.equal(speedOf(s, goblin), 0);
