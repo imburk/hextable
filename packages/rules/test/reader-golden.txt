@@ -1501,13 +1501,13 @@ On a hit:
 It makes a Constitution saving throw.
 On a failure:
   It takes 2d6 necrotic damage.
-  The target's Hit Point maximum decreases by the damage taken.
+  The target's Hit Point maximum decreases by the damage taken. After a save for half damage it is lowered on a success too, by the halved damage taken (the one step after the damage that a success does not skip). At a maximum of 0 the creature dies.
   The attacker regains Hit Points equal to the damage dealt (drain 1), rounded down.
 It makes a Constitution saving throw.
 On a failure:
   It takes 1d6 piercing damage.
   It takes 2d6 necrotic damage. It lands together with the damage before it, as one instance of damage.
-  The target's Hit Point maximum decreases by the Necrotic damage taken.
+  The target's Hit Point maximum decreases by the Necrotic damage taken. After a save for half damage it is lowered on a success too, by the halved damage taken (the one step after the damage that a success does not skip). At a maximum of 0 the creature dies.
   The attacker regains Hit Points equal to the Necrotic damage dealt (drain 1), rounded down.
 The caster picks the creatures, each one only once; none of them can be the caster, since the spell does harm; a wall between the caster and a creature keeps it from being picked.
 Saving throws are against the caster's spell save DC.

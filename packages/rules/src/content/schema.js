@@ -592,7 +592,9 @@ function lintArm(a, say) {
 function lintOf(of, steps, stepAt, say, who) {
   if (of === undefined) return;
   if (!DAMAGE_TYPES.includes(of)) return say(`${who}'s \`of\` is a damage type: ${DAMAGE_TYPES.join(', ')}`);
-  if (!steps.slice(0, stepAt).some((x) => x && typeof x === 'object' && 'damage' in x && x.type === of)) say(`${who}'s \`of: '${of}'\` needs a \`damage\` step of that type before it in the same list`);
+  // The damage it counts is the last that landed before it: the run of `damage` steps nearest above it (they land together, effects.js), not any earlier one.
+  const isDmg = (x) => x && typeof x === 'object' && 'damage' in x, last = steps.slice(0, stepAt).findLastIndex(isDmg), first = steps.slice(0, last + 1).findLastIndex((x) => !isDmg(x)) + 1;
+  if (!steps.slice(first, last + 1).some((x) => x.type === of)) say(`${who}'s \`of: '${of}'\` needs a \`damage\` step of that type before it in the same list, among the damage steps nearest above it`);
 }
 function lintSteps(steps, say, seen = { manual: false }, under = false, inMonster = false) {
   if (!Array.isArray(steps) || !steps.length) { say('effects must be a non-empty list'); return seen; }

@@ -905,7 +905,7 @@ class Reading {
     steps.forEach((st, i) => {
       const at = `${path}.${i}`;
       const prev = i > 0 && isObj(steps[i - 1]) ? STEPS.find((k) => k in steps[i - 1]) : null;
-      this.step(st, at, depth, i === 0 ? who : this.again(who), { ...o, afterDamage: prev === 'damage', afterKill: steps.slice(0, i).some((x) => isObj(x) && 'kill' in x), damageBefore: steps.slice(0, i).some((x) => isObj(x) && 'damage' in x), damageTypes: steps.slice(0, i).filter((x) => isObj(x) && 'damage' in x).map((x) => x.type) });
+      this.step(st, at, depth, i === 0 ? who : this.again(who), { ...o, afterDamage: prev === 'damage', afterKill: steps.slice(0, i).some((x) => isObj(x) && 'kill' in x), damageBefore: steps.slice(0, i).some((x) => isObj(x) && 'damage' in x), damageTypes: (() => { const d = (x) => isObj(x) && 'damage' in x, last = steps.slice(0, i).findLastIndex(d), first = steps.slice(0, last + 1).findLastIndex((x) => !d(x)) + 1; return steps.slice(first, last + 1).map((x) => x.type); })() });
     });
   }
   // The subject of a step after the first in its list.
@@ -1268,7 +1268,7 @@ export const STEP_SENTENCES = {
     this.num(`${at}.maxHp.drain`, m.drain, 'of the damage taken');
     if (!o.damageBefore) this.bad(`Step ${at}: a \`maxHp\` step comes after a damage step in the same list.`);
     this.drainOf(m.of, at, o);
-    say(`The target's Hit Point maximum decreases by the ${DAMAGE_TYPES.includes(m.of) ? `${cap1(m.of)} ` : ''}damage taken.`);
+    say(`The target's Hit Point maximum decreases by the ${DAMAGE_TYPES.includes(m.of) ? `${cap1(m.of)} ` : ''}damage taken. After a save for half damage it is lowered on a success too, by the halved damage taken (the one step after the damage that a success does not skip). At a maximum of 0 the creature dies.`);
   },
   endConcentration({ Who, say }) { say(`${Who} loses Concentration on whatever it is concentrating on.`); },
   // engine/rolls.js `stabilise`.

@@ -12,7 +12,7 @@
 import { BRANCHES, SIZES, SPELL_KINDS, SPELL_ROLLS, STEPS } from './content/schema.js';
 import { roll } from './rng.js';
 import { srcOf } from './homebrew.js';
-import { effectsOf, release, useUp } from './durations.js';
+import { effectsOf, lowerMaxHp, release, useUp } from './durations.js';
 import { controlWater } from './tides.js';
 
 // A target above a step's `largest` (#495). The note about it names the creature that acted (`actor`), so the player's view keeps it only where it
@@ -646,6 +646,14 @@ function exec(s, ev, kit, f, step, at) {
     f.src.countered = true;
     return;
   }
+  // `maxHp: { drain: 1, of? }`: the target's Hit Point maximum goes down by the damage (of that type, with `of`) the damage step before it dealt to it. A maximum of 0 kills it (durations.js `lowerMaxHp`).
+  // It comes before the rule below: it runs on a half-damage success too, by the halved damage the creature took (the Succubus's Draining Kiss: "Failure or Success: The target's Hit Point maximum
+  // decreases by an amount equal to the damage taken"); a save with no `half` never comes here on a success.
+  if (kind === 'maxHp') {
+    const n = step.maxHp.of ? f.dealtBy?.[step.maxHp.of] ?? 0 : f.dealt ?? 0;
+    if (!(n > 0) || t.dead) return;
+    return void lowerMaxHp(s, ev, t, n, true);
+  }
   if (f.half) return;                                                 // a successful save halves damage and skips the rest
   // Creatures made in the spaces the cast named, bound to the caster (docs/specs/companions.md, Decision 2).
   // The spell is aimed at its caster, so the target is the caster; the cast checked every choice and space.
@@ -663,21 +671,6 @@ function exec(s, ev, kit, f, step, at) {
     const n = Math.floor((step.heal.of ? f.dealtBy?.[step.heal.of] ?? 0 : f.dealt ?? 0) * step.heal.drain), who = f.actor ? s.entities[f.actor] : null;
     if (!(n > 0) || !who || who.dead) return;
     return kit.heal(s, who, n, ev, { by: f.actor }, f);
-  }
-  // `maxHp: { drain: 1, of? }`: the target's Hit Point maximum goes down by the damage (of that type, with `of`) the damage step before it dealt to it. A maximum of 0 kills it.
-  if (kind === 'maxHp') {
-    const n = step.maxHp.of ? f.dealtBy?.[step.maxHp.of] ?? 0 : f.dealt ?? 0;
-    if (!(n > 0) || t.dead) return;
-    const was = t.maxHp;
-    t.maxHp = Math.max(0, t.maxHp - n);
-    t.maxLost = (t.maxLost ?? 0) + (was - t.maxHp);
-    t.hp = Math.min(t.hp, t.maxHp);
-    ev.push({ type: 'maxHp', id: t.id, maxHp: t.maxHp, hp: t.hp });
-    if (t.maxHp <= 0) {                                              // "A creature dies if its Hit Point maximum reaches 0."
-      t.dead = true; t.hp = 0; kit.died(s, t); ev.push({ type: 'died', id: t.id });
-      kit.breakConcentration(s, ev, t.id, `${t.name} died`);
-    }
-    return;
   }
   if (kind === 'heal' || kind === 'tempHp') {
     // `src.maxTemp`: Temporary Hit Point dice at their highest, none rolled (Fiendish Vigor).
