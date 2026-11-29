@@ -2646,6 +2646,8 @@ Spec only; no code. **Teleportation Circle** (level 5, `manual`) goes to **assis
 7. **Other files touched**, beyond the issue's list, because the step needed them: `effects.js` (the step's description and its no-op), `content/dryrun.js` (a dry run of a portal spell gets a world with a circle the caster knows), `content/srd52/objects.js` (the hidden state), `AGENTS.md` (the layout line `guides.test.js` wants), `scripts/smoke/homebrew.mjs` (the sample pack's counts).
 8. **Twins** 1 to 7 are in `twin-worlds.test.js`; each was run without its guard (2: a refusal that reads `parked`; 3: the crossing's failure thrown instead of told to the DM; 4 and 7: the portal not hidden, or its definition not hidden; 1 and 6: a count of creatures leaked after `arrive`) and failed. Twin 5's guard is `known.js` `translate`, which this job did not change.
 
+**Build notes (as built, #995)**: only the caster's own doing closes the portal; the DM tools and sheet edits that name the caster in `actor` (`NOT_ACTING` in `engine/crossing.js`, checked against `dm.js` and `characters.js` by `portal-close.test.js`) do not, in the place in play and in a parked one.
+
 **Build notes (as built, #968)** (the first visit):
 
 1. **`ctx.nodeMap`.** `worldpack.js` `nodeMapOf(state, node, stored)` is the pack's map of a place, prepared as `fillMap` prepares one for a first `goTo` (it asks `needsMap`, so a place in play, parked, gone or made at the table gets none), as a copy. The table server (`tables.js`) and the solo transport (`transport.js`) pass `(id) => nodeMapOf(state, id, world data)` in the apply ctx of every action, because any action may end in a crossing.
