@@ -104,7 +104,11 @@ export const dragBlocked = (s, e, step) => (draggedBy(s, e).length ? dragStep(s,
 
 // Can this creature stay up without anything under it? It needs a Fly Speed that is not 0, and
 // must not be Prone or Incapacitated unless it can hover.
-export const aloft = (s, e) => (up(e) && speedOf(s, e, 'fly') > 0 && (!!e.hover || !(e.cond.prone || incapacitated(e)))) || ridesAloft(s, e);
+// Held up by a lasting effect (Reverse Gravity's `held` part, not ended, and still where the spell put it: a creature moved by any means is no longer held, and the gravity pass drops it): it hovers where the spell put it, which the gravity pass reads as staying up, and it cannot move by its own power (`flies`).
+export const held = (s, e) => !!e && (s.effects ?? []).some((fx) => fx.parts.some((p) => p.held && p.target === e.id && !p.ended && p.held.q === e.pos.q && p.held.r === e.pos.r && p.held.z === (e.pos.z ?? 0)));
+export const aloft = (s, e) => held(s, e) || (up(e) && speedOf(s, e, 'fly') > 0 && (!!e.hover || !(e.cond.prone || incapacitated(e)))) || ridesAloft(s, e);
+// Flying by its own power: `aloft` and not held.
+export const flies = (s, e) => !held(s, e) && aloft(s, e);
 // A rider is held up by its mount (stage C6a): on a mount that stays up, it does not fall.
 const ridesAloft = (s, e) => { const m = mountOf(s, e); return !!m && m.pos.z === e.pos.z && m.pos.q === e.pos.q && m.pos.r === e.pos.r && !m.riding && aloft(s, m); };
 // The other of a riding pair (its rider, or the mount it rides), or null: the two share one space, so neither is in
@@ -317,7 +321,7 @@ export function moveOptions(s, e, opts = {}) {
   // A rider goes where its mount goes (stage C6a): its ways are the mount's, and `move` sent for it moves the mount.
   const steed = mountOf(s, e);
   if (steed && !steed.riding) return moveOptions(s, steed, opts);
-  const walk = e && up(e) ? speedOf(s, e) : 0, flying = !!e && aloft(s, e), flySpeed = flying ? speedOf(s, e, 'fly') : 0;
+  const walk = e && up(e) ? speedOf(s, e) : 0, flying = !!e && flies(s, e), flySpeed = flying ? speedOf(s, e, 'fly') : 0;
   // A Swim Speed alone (a fish: Speed 0, Swim 40) moves it through water and nowhere else (stage E1).
   const swimSpeed = e && up(e) ? speedOf(s, e, 'swim') : 0;
   if (!e || !up(e) || (walk === 0 && !flying && swimSpeed === 0)) return new Map();

@@ -191,6 +191,8 @@ const FIXTURES = [
   // #943: a wall of panels (`wall`) a spell raises on the map and takes down when it ends.
   base('stone-screen', 'Stone Screen', { level: 5, school: 'evocation', range: 120, duration: '10 minutes', concentration: true, target: { area: { shape: 'line', size: 100, width: 5, height: 10, placed: true } }, tier: 'assist', kinds: ['control'],
     effects: [{ wall: { panels: 10 } }, { manual: 'A bridge or a ramp is the DM\'s.' }] }),
+  base('upward-fall', 'Upward Fall', { level: 7, school: 'transmutation', range: 100, duration: '1 minute', concentration: true, tier: 'assist', kinds: ['control'], roll: 'save:dex', target: { area: { shape: 'cylinder', size: 50, height: 100 } },
+    zone: { on: ['enter'], atCast: true, effects: [{ upfall: true }] }, effects: [{ upfall: true }, { manual: 'A loose object is the DM\'s.' }] }),
   // Wave 5 part 3: an area laid out from a space (`area.space`) with a zone that goes off on foes the caster sees, moves with its caster and gives it a modifier beside it; and a circle (`zone.ward`, a choice of `ward`, `higher.slot.hours`).
   base('howling-pack', 'Howling Pack', { level: 3, school: 'conjuration', range: 60, duration: '10 minutes', concentration: true, tier: 'assist', kinds: ['damage'], roll: 'save:dex', target: { area: { shape: 'sphere', size: 10, space: 'large' } },
     zone: { on: ['enter', 'turnEnd'], once: 'turn', spare: true, seen: true, foes: true, move: 30, with: 'move', beside: { feet: 5, modifier: { on: 'save.str', op: 'advantage' } } },

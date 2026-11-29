@@ -1284,6 +1284,29 @@ DM: Step effects.0: a panel that is not upright, a wall that must merge with exi
 DM: "A bridge or a ramp is the DM's."
 DM: Whatever the description says beyond the steps above.
 
+== hb-test-upward-fall
+"Upward Fall" (level 7 transmutation, 100 feet, action, 1 minute, concentration).
+Components: Verbal and Somatic (speaking it gives away a hidden caster).
+On the spell lists of: wizard.
+Sorted under: control.
+Its roll: the target makes a Dexterity saving throw.
+A cylinder 50 feet in radius and 100 feet high stays for as long as the spell lasts. It stays where it was laid out.
+As it appears, the steps listed after the zone's own run on each creature in it.
+From then on, the zone's own steps, listed next, run on a creature each time it enters the area (or the area reaches it).
+Each creature in the area when the spell is cast, and each that enters it later, that is not anchored falls upward: a wall or a map object within reach lets it make the caster's Dexterity saving throw to grab it and stay where it is (with nothing in reach there is no save). One that falls rises to the top of the cylinder, or to the first ceiling above it, and takes falling damage if it strikes a ceiling; it then hovers there, held by the spell, and cannot move by its own power. A creature that is flying is carried too. When the spell ends every held creature falls down as in any fall; one that can fly does not.
+Each creature in the area when the spell is cast, and each that enters it later, that is not anchored falls upward: a wall or a map object within reach lets it make the caster's Dexterity saving throw to grab it and stay where it is (with nothing in reach there is no save). One that falls rises to the top of the cylinder, or to the first ceiling above it, and takes falling damage if it strikes a ceiling; it then hovers there, held by the spell, and cannot move by its own power. A creature that is flying is carried too. When the spell ends every held creature falls down as in any fall; one that can fly does not.
+The engine does not do this; the DM does this: "A loose object is the DM's."
+The cylinder is centred on a point the caster picks within 100 feet; it catches every creature in it, the caster too if the caster is in it; a wall between the area's origin and a creature keeps that creature out.
+It lasts up to 1 minute. The engine times it, and when it ends, so does everything it put on creatures.
+It needs Concentration: it also ends if the caster loses Concentration or begins concentrating on another spell.
+Tier: assist. The engine applies the steps above; the DM applies the rest of the description.
+When it is cast, the DM is shown the author's description (unless a step has already handed something to the DM) to apply what the steps do not.
+Not checked against any rulebook.
+DM: Step zone.effects.0: loose objects and items, a fixed thing the map does not show (a tree, a ledge) that a creature might grab, an anchored object met on the way up, a creature that rides or is ridden, and a flyer that should hold its place.
+DM: Step effects.0: loose objects and items, a fixed thing the map does not show (a tree, a ledge) that a creature might grab, an anchored object met on the way up, a creature that rides or is ridden, and a flyer that should hold its place.
+DM: "A loose object is the DM's."
+DM: Whatever the description says beyond the steps above.
+
 == hb-test-howling-pack
 "Howling Pack" (level 3 conjuration, 60 feet, action, 10 minutes, concentration).
 Components: Verbal and Somatic (speaking it gives away a hidden caster).

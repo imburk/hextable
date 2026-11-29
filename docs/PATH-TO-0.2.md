@@ -667,7 +667,7 @@ repo; no test, smoke run or browser was run.
 | project-image | 7 | manual | Illusions |
 | regenerate | 7 | assist | Follow-up each turn or a later action |
 | resurrection | 7 | manual | Revive, restore, dispel |
-| reverse-gravity | 7 | manual | Inside an area, or an area that moves |
+| reverse-gravity | 7 | assist | Loose objects, fixed things the map does not show, flyers and riders |
 | sequester | 7 | manual | A condition or state the engine lacks |
 | simulacrum | 7 | manual | Summons and things that act |
 | symbol | 7 | manual | Objects, walls, terrain |

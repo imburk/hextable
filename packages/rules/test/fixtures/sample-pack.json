@@ -1030,6 +1030,51 @@
       "text": "Three berries appear in the caster's hand for an hour; each is eaten as a Bonus Action for one hit point, and what is left vanishes when the spell ends."
     },
     {
+      "id": "hb-sample-upward-fall",
+      "name": "Upward Fall",
+      "source": "homebrew:sample",
+      "level": 7,
+      "school": "transmutation",
+      "classes": [
+        "wizard"
+      ],
+      "time": "action",
+      "range": 100,
+      "components": [
+        "v",
+        "s"
+      ],
+      "duration": "1 minute",
+      "concentration": true,
+      "ritual": false,
+      "target": {
+        "area": {
+          "shape": "cylinder",
+          "size": 50,
+          "height": 100
+        }
+      },
+      "zone": {
+        "on": [
+          "enter"
+        ],
+        "atCast": true,
+        "effects": [
+          {
+            "upfall": true
+          }
+        ]
+      },
+      "effects": [
+        {
+          "upfall": true
+        }
+      ],
+      "tier": "assist",
+      "checked": false,
+      "text": "Creatures in a tall cylinder fall upward and hover at the top until the spell ends, then fall."
+    },
+    {
       "id": "hb-sample-stone-screen",
       "name": "Stone Screen",
       "source": "homebrew:sample",
