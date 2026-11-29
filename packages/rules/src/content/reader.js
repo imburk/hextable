@@ -406,7 +406,7 @@ class Reading {
   // `addMod: "wis"` on a step of a subclass: the modifier is added where derive.js bakes the step.
   plusMod(st) { return this.sub && typeof st.addMod === 'string' && ABILITY_WORDS[st.addMod] ? ` plus the ${ABILITY_WORDS[st.addMod]} modifier` : ''; }
   // The subject of a step inside a branch.
-  it() { return this.aim === 'self' ? this.actor : 'it'; }
+  it() { return this.aim === 'self' && !isObj(this.def.hit) ? this.actor : 'it'; }          // a hit spell's steps work on the creature hit
   result(hash) {
     if (this.cut) this.lines.push(`… and ${this.cut} more lines not shown.`);
     const d = this.def;
@@ -571,7 +571,7 @@ class Reading {
   // Who the first step speaks of.
   subject(t) {
     if (!t || this.aim === 'none') return 'each creature affected';
-    if (t.self) return 'the caster';
+    if (t.self) return isObj(this.def.hit) ? 'the creature that was hit' : 'the caster';          // a hit spell is aimed at its caster, but its steps work on the creature hit (on-hit.md)
     if (t.object && !t.creature) return `the object ${typeof this.def.range === 'number' ? `within ${this.def.range} feet` : 'in range'} that the cast names`;
     if (t.wall) return 'the wall at the point the cast names';
     if (t.area) return `each creature in ${AREA_WORDS[t.area.shape](t.area)}`;
@@ -653,7 +653,7 @@ class Reading {
     if (t.object && t.creature) this.line(`Instead of a creature the cast may name (\`object\`) a glyph the party has found (Glyph of Warding, Symbol) within ${typeof d.range === 'number' ? `${d.range} feet` : 'range'} in a clear line, the caster not Blinded: the spell the glyph holds ends by the same rule, by the level it was cast at, and the glyph comes off the map. A glyph the party does not know of is refused as an object that is not there, and a glyph that has gone off is the DM's.`);
     else if (t.object) this.line(`It is aimed at one map object that the cast names (\`object\`): the caster must not be Blinded, some part of the object must be within ${typeof d.range === 'number' ? `${d.range} feet` : 'range'} in a clear line, and it must be a thing that can be locked (an object with an unlock use). A player cannot name an object the party does not know of: the refusal is the same as for an object that is not there. Nothing is spent if the cast is refused.`);
     if (t.wall) this.line(`It is aimed at a point on a wall of the map that the cast names (\`wall\`: level, x, y in feet): the caster must not be Blinded, the point must be within the caster's reach (${d.range === 'touch' ? 'touch, 5 feet' : `${d.range} feet`}) and on a wall, not a window, a rail or a curtain. A player cannot name a wall the party does not know of: the refusal is the same as for a point on no wall. Nothing is spent if the cast is refused.`);
-    if (t.self && d.zone === undefined && !this.def.effects?.some?.((st) => isObj(st) && 'summon' in st)) this.line('It is aimed at the caster alone.');
+    if (t.self && !isObj(d.hit) && d.zone === undefined && !this.def.effects?.some?.((st) => isObj(st) && 'summon' in st)) this.line('It is aimed at the caster alone.');
     if (this.anySave(true)) this.line('Saving throws are against the caster\'s spell save DC.');
     if (this.anyAttack()) this.line('Spell attack rolls use the caster\'s spell attack bonus; a ranged one reaches as far as the spell\'s range, a melee one 5 feet. A Critical Hit doubles the damage dice behind it.');
   }

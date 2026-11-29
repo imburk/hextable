@@ -219,7 +219,7 @@ test("in a fight the minutes are rounds: the child effect ends after ten rounds 
   ok(walk(s, "fighter", -6));
   const fx = fxOf(s), kid = kids(s, "fighter")[0], round = s.encounter.round;
   assert.deepEqual(fx.until, { enc: s.encounter.id, round: round + 100 });
-  assert.deepEqual(kid.until, { enc: s.encounter.id, round: round + 10 });
+  assert.deepEqual(kid.until, { enc: s.encounter.id, round: round + 10, turn: "fighter" });
   assert.ok(g);
 });
 

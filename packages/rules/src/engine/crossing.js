@@ -109,6 +109,16 @@ export function crossOver(s, ev, action, ctx) {
   sweep(s);
 }
 
+// Action types that name a creature in `actor` but are not that creature acting: the DM's tools (`engine/dm.js`) and the sheet edits (`engine/characters.js`) that carry `actor`, read from those handler
+// tables (#995; `portal-close.test.js` checks the list against them, so a new one is a decision). Anything else with an `actor` is the creature doing something, whoever sends it (the DM runs
+// monsters, a solo player runs everyone), so a master directing its familiar (`companionOrder`, `command`, `dismiss`, `recall`) acts too, while `bond`, `legendarySet` and the `companion` auto-play toggle are settings; so a new creature action closes the portal by default, the safe side.
+export const NOT_ACTING = new Set([
+  'place', 'remove', 'reveal', 'setLight', 'condition', 'setHp', 'harm', 'mend', 'setAc',
+  'rollHp', 'rerollHp', 'setSpeed', 'editCharacter', 'setSheet', 'refresh', 'levelUp', 'setSize', 'give',
+  'bond', 'legendarySet', 'companion',
+]);
+const acts = (action, who) => typeof action?.actor === 'string' && action.actor === who && !NOT_ACTING.has(action.type);
+
 // Outside a fight a portal closes at the caster's next action that is not a move into it, and when the clock moves. (The cast itself, which made it, is neither.)
 function close(s, ev, action, queue) {
   for (const fx of [...s.effects]) {
@@ -116,14 +126,14 @@ function close(s, ev, action, queue) {
     if (fx.portal.fresh) { delete fx.portal.fresh; continue; }
     const entering = queue.some((q) => q.fx === fx.id && q.id === fx.source);
     if (fx.portal.clock !== s.clock) endEffect(s, ev, fx, 'time passed');
-    else if (typeof action?.actor === 'string' && action.actor === fx.source && !entering) endEffect(s, ev, fx, 'the caster did something else');
+    else if (acts(action, fx.source) && !entering) endEffect(s, ev, fx, 'the caster did something else');
   }
 }
 
 // A caster that crossed and then acts where it is closes the portal it left behind in a parked place, as it would have in the place it was laid.
 function closeParked(s, ev, action) {
   const who = action?.actor;
-  if (typeof who !== 'string' || !Object.hasOwn(s.entities, who)) return;
+  if (typeof who !== 'string' || !Object.hasOwn(s.entities, who) || !acts(action, who)) return;
   for (const rec of Object.values(s.parked ?? {})) {
     for (const fx of [...(rec?.effects ?? [])]) {
       if (!isPortalFx(fx) || fx.source !== who) continue;

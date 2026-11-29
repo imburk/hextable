@@ -504,3 +504,9 @@ Each has the default the jobs above are written to.
 - **Tiers.** Shillelagh and Magic Weapon `auto`; Sacred Weapon `assist` (its light stays the DM's, a `manual` step).
 - **Client.** The Attacks tab and the sheet show the imbued numbers; a cast that changes a weapon asks which when more than one fits; Sacred Weapon is chosen with the attack on
   the strike card, and its Features row says so.
+
+## A hit spell's saves are the creature hit's (#997)
+
+A hit spell is aimed at its caster, but the steps that are not `withHit` run on the creature hit, and so does a top-level `save` step: the creature hit rolls it against the caster's spell save DC,
+its `onFail` conditions land on that creature, and Legendary Resistance and Magic Resistance (a spell's save) see it as any spell save. So the linter's self-save rule (`lintSelfSave`, "a spell aimed at its caster has a saving throw step") does not apply to a spell with `hit`.
+Known gap: a spell that is `instant` starts no effect, so a condition it gives cannot carry `ends` (docs/DEBT.md, T118); give such a smite a duration (no Concentration) until it is fixed.
