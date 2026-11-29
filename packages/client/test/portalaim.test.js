@@ -202,3 +202,72 @@ test('the tracker shows the split line and hides it when the party is together',
   assert.equal(root._q['#tr-split'].hidden, false);
   assert.match(root._q['#tr-split'].textContent, /3 of the party are at/);
 });
+
+// ---------- studying a circle (issue #974) ----------
+const { studyOffers, studyRow, NO_WORLD } = P;
+const { rankExplore, groupsFor, panelContext } = await imp('actionpanel.js');
+const ring = (s) => s.map.objects.find((o) => o.def === 'teleportation-circle');
+// The wizard beside the keep's circle; `dryFor` is app.js's `dry`: the engine's answer on a copy, as the viewer.
+function beside(who = 'wizard') {
+  const s = game(), o = ring(s);
+  ok(apply(s, { type: 'place', actor: who, to: { q: o.at.q, r: o.at.r + 1 } }, DM));
+  return s;
+}
+const dryFor = (S, ctx) => (a) => { const r = apply(structuredClone({ ...S, timeline: [] }), a, ctx); return r.ok ? '' : r.error; };
+
+test('study: offered beside a circle with a sigil the creature has not learned, as the DM and in a solo game', () => {
+  const s = beside();
+  const o = ring(s), list = studyOffers(s, s.entities.wizard, dryFor(s, DM));
+  assert.deepEqual(list, [{ object: o.id, name: 'Teleportation circle' }]);
+  const r = studyRow(s.entities.wizard, list[0]);
+  assert.equal(r.label, 'Study the circle (1 minute)');
+  assert.deepEqual(r.send, { type: 'study', actor: 'wizard', object: o.id });
+  assert.equal(r.why, '');
+  assert.ok(ok(apply(structuredClone(s), r.send, DM)).events.some((e) => e.type === 'studied'), 'the row sends what the engine takes');
+});
+
+test('study: not offered where the engine would refuse (far, in a fight, down, already known, no sigil, no world, not the viewer\'s creature)', () => {
+  const s = beside(), dry = (S) => dryFor(S, DM);
+  assert.equal(studyOffers(s, s.entities.fighter, dry(s)).length, 0, 'the fighter stands elsewhere');
+  const far = structuredClone(s); ok(apply(far, { type: 'place', actor: 'wizard', to: { q: -8, r: 3 } }, DM));
+  assert.equal(studyOffers(far, far.entities.wizard, dry(far)).length, 0);
+  const fight = structuredClone(s); fight.encounter = { id: 'x', order: [], round: 1, turn: 0 };
+  assert.equal(studyOffers(fight, fight.entities.wizard, dry(fight)).length, 0);
+  const down = structuredClone(s); down.entities.wizard.hp = 0;
+  assert.equal(studyOffers(down, down.entities.wizard, dry(down)).length, 0);
+  const known = structuredClone(s); ok(apply(known, { type: 'sigil', who: 'wizard', node: 'keep', entry: 'circle' }, DM));
+  assert.equal(studyOffers(known, known.entities.wizard, dry(known)).length, 0, 'already known');
+  const bare = structuredClone(s); delete bare.world.nodes.keep.entries.find((x) => x.id === 'circle').sigil;
+  assert.equal(studyOffers(bare, bare.entities.wizard, dry(bare)).length, 0, 'no sigil to learn');
+  assert.equal(studyOffers(s, s.entities.wizard, null).length, 0, 'no engine to ask');
+  assert.equal(studyOffers(null, s.entities.wizard, dry(s)).length, 0);
+  // Not Pat's creature: the engine's own refusal.
+  const other = dryFor(s, { role: 'player', userId: 'sam' });
+  assert.equal(studyOffers(s, s.entities.wizard, other).length, 0);
+});
+
+test('study: a player\'s view holds no world, so the copy answers "no world" and the atlas decides whether a circle is left to learn', () => {
+  const s = beside(), v = view(s, PAT), dry = dryFor(v, PAT);
+  assert.equal(dry({ type: 'study', actor: 'wizard', object: ring(s).id }), NO_WORLD);
+  assert.equal(studyOffers(v, v.entities.wizard, dry).length, 1);
+  // After studying (the engine's own, on the full state) the atlas lists the sigil: nothing is left to learn here.
+  ok(apply(s, { type: 'study', actor: 'wizard', object: ring(s).id }, PAT));
+  const after = view(s, PAT);
+  assert.equal(studyOffers(after, after.entities.wizard, dryFor(after, PAT)).length, 0);
+  // A fight and another player's creature are the engine's own refusals, ahead of the world's.
+  const fight = structuredClone(v); fight.encounter = { id: 'x', order: [], round: 1, turn: 0 };
+  assert.equal(studyOffers(fight, fight.entities.wizard, dryFor(fight, PAT)).length, 0);
+  assert.equal(studyOffers(v, v.entities.wizard, dryFor(v, { role: 'player', userId: 'sam' })).length, 0);
+});
+
+test('study: the Explore tab lists it with the objects in reach, only when asked with the engine\'s answer', () => {
+  const s = beside(), e = s.entities.wizard;
+  const rows = rankExplore(s, e, { dm: true, dry: dryFor(s, DM) });
+  const row = rows.find((r) => r.id.startsWith('study:'));
+  assert.ok(row && row.label === 'Study the circle (1 minute)' && !row.why);
+  assert.ok(!rankExplore(s, e, { dm: true }).some((r) => r.id.startsWith('study:')), 'with no engine to ask nothing is offered');
+  const far = structuredClone(s); ok(apply(far, { type: 'place', actor: 'wizard', to: { q: -8, r: 3 } }, DM));
+  assert.ok(!rankExplore(far, far.entities.wizard, { dm: true, dry: dryFor(far, DM) }).some((r) => r.id.startsWith('study:')));
+  const G = groupsFor(s, e, panelContext(s, e, { mine: true, dm: true }), { dm: true, dry: dryFor(s, DM) });
+  assert.ok(G.groups.find((g) => g.id === 'explore').rows.some((r) => r.id.startsWith('study:')));
+});
