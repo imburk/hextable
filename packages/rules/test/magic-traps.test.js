@@ -33,9 +33,9 @@ const saveOf = (def, resistant) => {
   return { save: r.events.find((e) => e.type === "save"), notes: r.events.filter((e) => e.type === "manual" && e.unsure !== undefined) };
 };
 
-test("the Fire-Casting Statue is marked magical, and no other sample trap is (but the glyph a spell inscribes, #953)", () => {
+test("the Fire-Casting Statue is marked magical, and no other sample trap is (but the objects spells make: the glyph, #953; the circles, #961)", () => {
   assert.equal(CONTENT.objects["fire-casting-statue"].magic, true);
-  assert.deepEqual(Object.values(CONTENT.objects).filter((o) => o.magic).map((o) => o.id), ["fire-casting-statue", "glyph"]);      // #953: a glyph is a spell's effect, so Magic Resistance helps against its rune
+  assert.deepEqual(Object.values(CONTENT.objects).filter((o) => o.magic).map((o) => o.id), ["fire-casting-statue", "glyph", "portal", "teleportation-circle"]);      // #953: a glyph is a spell's effect, so Magic Resistance helps against its rune; #961: a portal and a permanent circle are magic
   assert.deepEqual(lintPack(PACKS[0]), []);
 });
 
