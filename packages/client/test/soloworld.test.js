@@ -168,3 +168,18 @@ test('solo: a party that steps into a portal to a place nobody has visited arriv
   assert.equal(state.place, 'tavern');
   assert.ok(state.parked.keep);
 });
+
+test('solo: the pack\'s warnings come back with the load, once, and a clean pack has none', async () => {
+  const { t, seen } = await open();
+  const p = riverPack(), m = p.maps['keep-map'], at = m.starts[0];
+  m.objects.push({ id: 'ring', def: 'teleportation-circle', at: { q: at.q, r: at.r }, level: 'ground', state: 'inscribed' });
+  m.entries.push({ id: 'circle', name: 'The circle', kind: 'circle', object: 'ring', sigil: 'Three owls' });
+  m.starts.push({ q: at.q + 4, r: at.r, level: 'ground', entry: 'circle' });
+  const msg = await t.worldOp(p);
+  assert.equal(msg.warnings.length, 1);
+  assert.match(msg.warnings[0], /^Battle map "keep-map": Entry "circle" is a circle, and its starts are not all within 5 feet/);
+  assert.deepEqual(seen.world.at(-1).warnings, msg.warnings);
+  const v2 = riverPack(); v2.world.version = 2;
+  const clean = await t.worldOp(v2);
+  assert.equal(clean.warnings, undefined);
+});

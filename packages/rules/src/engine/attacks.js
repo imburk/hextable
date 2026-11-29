@@ -7,13 +7,13 @@ import { checkHitChoices } from '../hitchoices.js';
 import { canReact, checkInstructions, instruction, reactionsOf, underEffect } from '../reactions.js';
 import { able, ask, control, current, ent, fail, featOf, ft, hostile, inFight, need, RuleError, steering, tellDM, unblocked, up, walled } from './shared.js';
 import { grantOf, rollMode, withGrant } from './rolls.js';
-import { targetable, aimAction, holdsOf, shellRefusal, showPlace } from './world.js';
+import { targetable, aimAction, holdsOf, pickWall, shellRefusal, showPlace } from './world.js';
 import { SIZES } from '../content/schema.js';
 import { CONTENT, SPELLS } from '../content/index.js';
 import { attackRefusal, freshAction, handsFull, isLoading, isUnarmed, steadiest } from '../weapons.js';
 import { canSee } from '../sight.js';
 import { conditionName, speedOf } from '../modifiers.js';
-import { advanceTurn, checkEnd, confusedFoe, confusedOnly, damage, engage, findFor, finishTurn, heavyWeak, hitNamed, mountAct, resolveAttack, runAction, seesFor, sensesFor, startEncounter, strikeOption, strikesFirst, strikeStart, thenFight, unfind } from './resolve.js';
+import { advanceTurn, checkEnd, confusedFoe, confusedOnly, damage, engage, findFor, finishTurn, heavyWeak, hitNamed, mountAct, resolveAttack, runAction, seesFor, strikeWall, sensesFor, startEncounter, strikeOption, strikesFirst, strikeStart, thenFight, unfind } from './resolve.js';
 import { unknown } from '../vision.js';
 import { roll } from '../rng.js';
 import { handlers as featureHandlers } from './features.js';
@@ -372,6 +372,21 @@ function grabFor(s, e, pooled, flurry, bonusTime) {
   return true;
 }
 
+// `hitWall`: the attack record an attack at a wall is made with. `id` names one of the creature's attack records, or one of its own actions whose first step is a weapon attack roll
+// (a monster's Scimitar): its damage steps with no `when` tag are its damage and anything else it does on a hit is left, and told to the DM. Returns { atk, def, more, left }.
+function wallStrike(e, id) {
+  typeof id === 'string' || fail('Choose an attack.');
+  const def = e.actions?.find((x) => x.id === id && !x.multiattack);
+  if (!def) return { atk: e.attacks.find((x) => x.id === id) || fail('Unknown attack.'), def: null, more: [], left: [] };
+  const st = def.effects?.[0], hits = Array.isArray(st?.onHit) ? st.onHit : [];
+  (st && 'attack' in st && st.kind === 'weapon' && Number.isFinite(st.bonus) && def.target?.creature) || fail(`${def.name} is not a weapon attack the engine can make at a wall: the DM judges it.`);
+  const dmg = hits.filter((x) => 'damage' in x && !x.when?.length), left = hits.filter((x) => !('damage' in x) || x.when?.length);
+  dmg.length || fail(`${def.name} deals no damage the engine can roll at a wall: the DM judges it.`);
+  const c = def.target.creature, melee = st.attack === 'melee';
+  const atk = { id: def.id, name: def.name, type: st.attack, bonus: st.bonus, damage: dmg[0].damage, dtype: dmg[0].type, ...(melee ? { reach: c.reach ?? 5 } : { range: c.range ?? [80, 320] }) };
+  return { atk, def, more: dmg.slice(1).map((x) => ({ damage: x.damage, type: x.type })), left: left.length ? [`${def.name} does more on a hit than the engine applied to a wall (${left.map((x) => ('damage' in x ? `${x.damage} ${x.type} ${x.when.join(', ')}` : Object.keys(x)[0])).join('; ')}): the DM applies it if it matters.`] : [] };
+}
+
 const base = {
 
   // { type: 'attack', actor, target, attack }. A creature with actions (made from a pack
@@ -474,6 +489,55 @@ const base = {
       ev.push({ type: 'note', id: e.id, text: `${prey.f.name}: ${prey.mod.value} ${type} to ${prey.o.name}` });
       damage(s, prey.o, [{ amount: r.total, type, dice: r.dice, bonus: r.bonus, by: e.id }], null, ev);
     }
+    checkEnd(s, ev);
+  },
+
+  // { type: 'hitWall', actor, at: { x, y }, level?, attack, wall? }: one attack at the wall nearest a point (docs/specs/rules-expansion.md, C2 "Build notes (hitWall)"). It costs what one `attack` costs
+  // and is refused as `attack` is, and for a wall out of reach or none near the point; what the hit does to a panel or an ordinary wall is resolve.js `strikeWall`.
+  hitWall(s, a, ctx, ev) {
+    const e = ent(s, a.actor); control(s, e, ctx);
+    for (const k of ['target', 'familiar', 'option', 'shove', 'grab', 'use', 'onHit', 'brutal', 'cunning', 'prey', 'adv']) a[k] === undefined || fail(`${k} goes with an attack at a creature, not at a wall.`);
+    !e.bond?.noAttack || fail(`${e.name} can't attack.`);
+    confusedFoe(s, e) === null || fail(`${e.name} is Confused: its attack this turn is at the creature the dice chose.`);
+    const { atk, def, more, left } = wallStrike(e, a.attack);
+    up(e) || fail(`${e.name} is down.`);
+    able(e);
+    if (!def) { const early = attackRefusal(s, e, atk); if (early) fail(early); }
+    const picked = pickWall(s, e, a, atk.type === 'melee' ? atk.reach : atk.range[1], ctx);       // refused before anything is spent
+    if (s.encounter) {
+      const b = s.encounter.budget;
+      if (def) {
+        const why = actionSpent(e, def);
+        if (why) fail(why);
+        const time = def.time ?? 'action', pooled = time === 'action' && fromPool(b, def.id);
+        need(s, e, pooled ? null : time);
+        if (pooled) fromPool(b, def.id, true); else b[time]--;
+        if (def.recharge) (e.spent ??= {})[def.id] = true;
+        if (def.uses) (e.charges ??= {})[def.id] = (e.charges[def.id] ?? def.uses.n) - 1;
+      } else {
+        const flurry = b.bonusAttacks?.with === atk.id && b.bonusAttacks.left > 0, bonusTime = !flurry && atk.time === 'bonus';
+        let pooled = !flurry && !bonusTime && fromPool(b, atk.id);
+        const refusal = attackRefusal(s, e, atk, pooled);
+        if (refusal) fail(refusal);
+        const surged = pooled && isLoading(atk) && b.loaded?.includes(`action:${atk.id}`) && freshAction(b);
+        if (surged) pooled = false;
+        const slot = flurry || bonusTime ? 'bonus' : 'action';
+        need(s, e, flurry || pooled ? null : bonusTime ? 'bonus' : 'action');
+        if (flurry) { if (--b.bonusAttacks.left <= 0) delete b.bonusAttacks; }
+        else if (bonusTime) b.bonus--;
+        else if (pooled) fromPool(b, atk.id, true);
+        else {
+          b.action--;
+          if (b.loaded) { b.loaded = b.loaded.filter((k) => !k.startsWith('action:')); if (!b.loaded.length) delete b.loaded; }
+          if (e.features.extraAttack) b.attacks = [[{ action: null, left: e.features.extraAttack + (surged ? b.attacks[0][0].left : 0) }]];
+          attackActionTaken(s, e, ev);
+        }
+        if (isLoading(atk)) (b.loaded ??= []).push(`${slot}:${atk.id}`);
+      }
+      if (!reactToAttacker(s, e, ev)) return checkEnd(s, ev);
+    }
+    // No `showPlace`: an attack at a creature shows where both stand (the fight is theirs); a blow at a wall takes nobody's place from the party, so a creature in a region the party has not seen stays there.
+    strikeWall(s, e, atk, picked, ev, { more, left });
     checkEnd(s, ev);
   },
 

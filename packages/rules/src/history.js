@@ -282,6 +282,7 @@ export function describeStep(action, events, before, after) {
     case 'shield': label = ev('shield')?.on === false ? 'Shield away' : 'Shield up'; break;
     // An Unarmed Strike's Grapple and Shove options are named for what they are (docs/specs/grapple-shove.md).
     case 'attack': label = `${who} ${a.option === 'grapple' ? 'grappled' : a.option === 'shove' ? 'shoved' : 'attacked'} ${name(a.target)}`; break;
+    case 'hitWall': label = `${who} attacked a wall`; break;
     case 'letGo': label = `${who} let go of ${name(a.target)}`; break;
     case 'cast': {
       // Its own cast, not a reaction cast against it (Counterspell). A spell that was countered

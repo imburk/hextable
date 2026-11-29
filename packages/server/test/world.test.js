@@ -364,3 +364,30 @@ test("over a real WebSocket: a seated DM may send a world pack larger than a map
   stranger.send({ t: "world", pack: p });
   assert.equal(await closed, 1009);
 });
+
+test("the pack's warnings (a circle whose starts are not within 5 feet of its object) are in the DM's reply to the load, once, and no player is sent anything", () => {
+  const { tables } = server();
+  const { dm, player, code } = seated(tables);
+  const p = riverPack(), m = p.maps["keep-map"], at = m.starts[0];
+  m.objects.push({ id: "ring", def: "teleportation-circle", at: { q: at.q, r: at.r }, level: "ground", state: "inscribed" });
+  m.entries.push({ id: "circle", name: "The circle", kind: "circle", object: "ring", sigil: "Three owls" });
+  m.starts.push({ q: at.q + 4, r: at.r, level: "ground", entry: "circle" });          // four cells away: not within 5 feet
+  dm.say({ t: "world", pack: p });
+  assert.equal(dm.last("error")?.world, undefined, dm.last("error")?.error);
+  const w = dm.last("world");
+  assert.equal(w.world.name, "The river country");
+  assert.equal(w.warnings.length, 1);
+  assert.match(w.warnings[0], /^Battle map "keep-map": Entry "circle" is a circle, and its starts are not all within 5 feet/);
+  assert.equal(player.count("world"), 0, "a player is told nothing of the world");
+  assert.deepEqual(leaks(player), []);
+  assert.ok(!player.raw.some((x) => x.includes("starts are not all") || x.includes("\"warnings\":[\"Battle")));
+  // Told once: a DM who sits down again is sent the summary and no warnings.
+  const back = client(tables);
+  back.say({ t: "resume", code, token: dm.last("welcome").token });
+  assert.equal(back.last("world").world.name, "The river country");
+  assert.equal(back.last("world").warnings, undefined);
+  // A pack with nothing odd has no `warnings` field at all.
+  const clean = seated(server().tables);
+  clean.dm.say({ t: "world", pack: riverPack() });
+  assert.equal(clean.dm.last("world").warnings, undefined);
+});
