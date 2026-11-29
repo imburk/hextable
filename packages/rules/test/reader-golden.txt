@@ -1108,7 +1108,7 @@ Not checked against any rulebook.
 == hb-test-steed-call
 "Steed Call" (level 2 conjuration, 30 feet, 10 minutes, until dispelled).
 Components: Verbal and Somatic (speaking it gives away a hidden caster).
-It is marked as a ritual. The engine has no ritual casting: casting it as a ritual is the DM's.
+It is marked as a ritual: it can be cast as a Ritual (10 minutes longer, with no spell slot) from a prepared spell, outside a fight.
 On the spell lists of: wizard.
 Sorted under: utility.
 Its roll: no attack roll and no saving throw (read from its steps, since the entry does not say).
