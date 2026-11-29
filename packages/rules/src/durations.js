@@ -8,7 +8,8 @@
 //          A spell's effect without one (a bound effect, one from before version 31 the migration could not read) counts at the spell's own level.
 //   until: null (only the DM ends it) | { clock } (world time, in minutes)
 //          | { enc, round, turn? } (in a fight: the start of `turn`'s turn in that round, the creature whose turn it was when the effect began,
-//            or the source's when there is no `turn`: an effect saved before #993; `turn` is not sent to players, view.js)
+//            or the source's when there is no `turn`: an effect saved before #993; `turn` is not sent to players, view.js.
+//            A cast that lands first and starts the fight (strikeFirst) is made before the fight exists: it is timed by { clock }, with no `turn`)
 //   parts: what it put on creatures, so ending it takes exactly that off again:
 //          { target, cond, ends?, dc?, born? }, { target, modifier, ends?, dc?, born?, against? }
 //          { target, items: { item, name } } (a `grant` step: the items it handed out carry `from: <this effect's id>` and vanish when it ends, wherever they are, `vanishItems`),

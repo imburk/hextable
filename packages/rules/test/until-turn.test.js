@@ -5,6 +5,8 @@ import { apply, current } from "../src/engine.js";
 import { startEffect, effectsOf } from "../src/durations.js";
 import { newGame } from "../src/scenario.js";
 import { view } from "../src/view.js";
+import { CONTENT, SPELLS } from "../src/content/index.js";
+import { spellProfile } from "../src/effects.js";
 
 const DM = { role: "dm", userId: "dm" };
 function fight() {
@@ -103,3 +105,27 @@ test("players are sent `until` without `turn`", () => {
   assert.ok(sent, "the effect is sent");
   assert.deepEqual(Object.keys(sent.until).sort(), ["enc", "round"]);
 });
+
+test("a cast that lands first and then starts the fight (strikeFirst 'casts') is timed by the world clock, not the fight: no `turn`, and the fight does not change its end", () => {
+  const s = newGame(5);
+  for (const id of Object.keys(s.entities)) if (s.entities[id].side !== "party") delete s.entities[id];
+  for (const k of Object.keys(s.map.levels[0].tiles)) s.map.levels[0].tiles[k] = { t: "grass" };
+  apply(s, { type: "place", actor: "wizard", to: { q: 0, r: 0 } }, DM);
+  const g = s.entities[apply(s, { type: "spawn", monster: "goblin-warrior", at: { q: 2, r: 0 } }, DM).events[0].id];
+  Object.assign(g, { hp: 500, maxHp: 500 });
+  const w = s.entities.wizard;
+  for (const a of Object.keys(w.abil)) w.abil[a] = 1;
+  w.saveProf = [];
+  const def = { ...structuredClone(CONTENT.spells["fire-bolt"]), id: "t-slow993", higher: undefined, roll: undefined, level: 1, range: 60, duration: "1 minute", concentration: true,
+    effects: [{ save: "wis", onFail: [{ condition: "restrained" }] }] };
+  SPELLS[def.id] = spellProfile(def);
+  Object.assign(g, { slots: { 1: 9 }, slotsMax: { 1: 9 }, spells: [def.id] });
+  s.settings.strikeFirst = "casts";
+  assert.equal(s.encounter, null);
+  const clock = s.clock;
+  const r = apply(s, { type: "cast", actor: g.id, spell: def.id, target: "wizard" }, DM);
+  assert.ok(r.ok, r.error);
+  assert.ok(s.encounter, "the cast started the fight");
+  const [fx] = effectsOf(s);
+  assert.deepEqual(fx.until, { clock: clock + 1 });
+}  );
