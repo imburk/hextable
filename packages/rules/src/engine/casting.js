@@ -24,7 +24,8 @@ import { layPortal, planPortal } from './crossing.js';
 import { weaponsFor } from '../imbue.js';
 import { incapacitatedBy, speedOf, untrainedGear } from '../modifiers.js';
 
-// A casting time longer than a turn (a spell's `time`: the SRD's "1 minute", "1 hour"...), in minutes. A ritual's extra 10 minutes is not modelled (the engine has no ritual cast), so it adds nothing.
+// A casting time longer than a turn (a spell's `time`: the SRD's "1 minute", "1 hour"...), in minutes. A ritual's extra 10 minutes (`cast { ritual: true }`, RITUAL_MINUTES) is added to it at the cast.
+export const RITUAL_MINUTES = 10;
 export const CAST_MINUTES = { minute: 1, '10 minutes': 10, hour: 60, '8 hours': 480, '12 hours': 720, '24 hours': 1440 };
 
 // ---------- Wall of Stone (docs/specs/rules-expansion.md, "Build notes: manual spells C2, Wall of Stone") ----------
@@ -775,6 +776,17 @@ function castSpell(s, a, ctx, ev, item) {
       if (fc.dark) lightAt(s, e.pos) !== 'bright' || fail(`${via.name} works only while ${e.name} is in Dim Light or Darkness.`);
     } else if (!item) (sp && e.spells.includes(a.spell)) || fail(`${e.name} doesn't know that spell.`);
     else sp || fail(`${item.name} casts a spell the engine does not know.`);
+    // Ritual casting (docs/specs/rules-expansion.md, "Ritual casting (as built)"): no slot, ten minutes longer. Every refusal is here, before anything is spent or changed.
+    (a.ritual === undefined || typeof a.ritual === 'boolean') || fail('`ritual` is true or false.');
+    const ritual = a.ritual === true;
+    if (ritual) {
+      sp.def.ritual === true || fail(`${sp.name} is not a Ritual spell.`);
+      !via || fail(`${via.name} casts a spell without a slot already: a Ritual is cast the ordinary way.`);
+      s.encounter === null || s.encounter === undefined || fail(`${sp.name} can't be cast as a Ritual during a fight: it takes ${RITUAL_MINUTES} minutes longer than normal.`);
+      (a.slot === undefined || a.slot === sp.level) || fail(`A Ritual is cast at the spell's own level (${sp.level}): leave out the slot or name that level.`);
+      for (const k of ['metamagic', 'empower', 'overchannel', 'repel']) a[k] === undefined || fail(k === 'metamagic' ? 'Metamagic cannot be used on a Ritual.' : `"${k}" is not for a Ritual.`);
+      e.spells.includes(a.spell) || fail(`${e.name} doesn't have ${sp.name} prepared: a Ritual is cast from a prepared spell.`);
+    }
     // A companion that can't attack (a familiar) makes no attack roll by a spell either (review of #313, M3).
     if (e.bond?.noAttack) { let roll = false; walkSteps(sp.def.effects ?? [], (st) => { if ('attack' in st) roll = true; }); !roll || fail(`${e.name} can't attack, and ${sp.name} makes an attack roll.`); }
     // A spell cast right after a hit is a choice made at the hit (engine/resolve.js, castOnHit), never cast by hand (docs/specs/on-hit.md, Decision 2).
@@ -818,7 +830,7 @@ function castSpell(s, a, ctx, ev, item) {
       (Array.isArray(a.spare) && a.spare.length <= 100 && a.spare.every((id) => typeof id === 'string' && s.entities[id])) || fail('Name the creatures it spares.');
     }
     // Who or what it is aimed at. A spell aimed at creatures takes `target` (one) or `targets`.
-    const slot = item ? item.level : sp.level > 0 ? (a.slot ?? sp.level) : 0;
+    const slot = item ? item.level : ritual ? sp.level : sp.level > 0 ? (a.slot ?? sp.level) : 0;
     const casterLevel = item ? 1 : e.level;           // an item casts at the lowest caster level
     if (item?.self) [a.target, ...(a.targets ?? [])].every((id) => id === undefined || id === e.id) || fail(`${sp.name} from ${item.name} targets ${e.name} only.`);
     const mm = metamagicFor(s, e, sp, a, slot);
@@ -909,7 +921,7 @@ function castSpell(s, a, ctx, ev, item) {
     const portal = planPortal(s, e, sp, a, ctx);
 
     // What it costs.
-    if (sp.level > 0 && (!via || paysSlot) && !item) {
+    if (sp.level > 0 && (!via || paysSlot) && !item && !ritual) {
       (Number.isInteger(slot) && slot >= sp.level && slot <= 9) || fail(`${sp.name} needs a spell slot of level ${sp.level} or higher.`);
       e.slots[slot] > 0 || fail(`${e.name} has no level ${slot} spell slots left.`);
     }
@@ -917,11 +929,11 @@ function castSpell(s, a, ctx, ev, item) {
     // E23 as amended by #585: under the table rule `strikeFirst` ('casts' or 'all'; resolve.js strikesFirst) and no
     // fight, a harmful cast lands and then the fight starts (landThenFight, below). Otherwise (the SRD's way, and a new table's) a harmful
     // cast aimed at others outside a fight starts the fight and is not cast: the caster casts it on its turn.
-    const lands = !s.encounter && sp.harmful && aimed && strikesFirst(s, e, targets, 'cast', ctx) ? { ...strikeStart(s, ev), time, slotted: sp.level > 0 && (!via || paysSlot) && !item } : null;
+    const lands = !s.encounter && sp.harmful && aimed && strikesFirst(s, e, targets, 'cast', ctx) ? { ...strikeStart(s, ev), time, slotted: sp.level > 0 && (!via || paysSlot) && !item && !ritual } : null;
     if (!s.encounter && sp.harmful && aimed && !lands) return sp.aim === 'area' ? startEncounter(s, e.pos, ev) : engage(s, e, targets[0], ev);
     const done = () => { if (lands) landThenFight(s, e, sp, targets, ev, lands); checkEnd(s, ev); };
     const slotFlag = s.encounter ? s.encounter.flags.slot : undefined;
-    const slotted = sp.level > 0 && (!via || paysSlot) && !item;
+    const slotted = sp.level > 0 && (!via || paysSlot) && !item && !ritual;
     if (mm.has.quickened) time = 'bonus';
     if (lands) lands.time = time;
     if (s.encounter) {
@@ -960,9 +972,10 @@ function castSpell(s, a, ctx, ev, item) {
     endWards(s, ev, e.id, `${e.name} cast a spell`);                    // Sanctuary: the warded creature casts a spell
     // A casting of a minute or longer moves the clock (C3 decision 12, C4 decision 5), before the spell's own time is counted. The clock is public, so a creature the party does not know of (one the DM hid,
     // one out of sight) would show itself by moving it: its casting takes its time off the clock, and the DM, who is told, moves the clock with `advanceTime` if the story needs it.
-    if (!s.encounter && CAST_MINUTES[time]) {
-      if (!unknown(s, e)) timePasses(s, ev, CAST_MINUTES[time]);
-      else ev.push({ type: 'manual', actor: e.id, name: sp.name, partial: true, text: `${e.name}'s casting of ${sp.name} takes ${sp.def.time === 'hour' ? 'an hour' : sp.def.time === 'minute' ? 'a minute' : sp.def.time}. The party does not know of ${e.name}, so the engine left the clock where it is (it is public): the DM moves it with advanceTime if the time matters.` });
+    const castMinutes = (CAST_MINUTES[time] ?? 0) + (ritual ? RITUAL_MINUTES : 0);
+    if (!s.encounter && castMinutes) {
+      if (!unknown(s, e)) timePasses(s, ev, castMinutes);
+      else ev.push({ type: 'manual', actor: e.id, name: sp.name, partial: true, text: `${e.name}'s casting of ${sp.name}${ritual ? ' as a Ritual' : ''} takes ${ritual ? `${castMinutes} minutes` : sp.def.time === 'hour' ? 'an hour' : sp.def.time === 'minute' ? 'a minute' : sp.def.time}. The party does not know of ${e.name}, so the engine left the clock where it is (it is public): the DM moves it with advanceTime if the time matters.` });
     }
     const counteredBy = mm.has.subtle && !(sp.def.costly && !noMaterial) ? null : counterWindow(s, e, sp, ev, comps);
     if (counteredBy) {
@@ -990,7 +1003,7 @@ function castSpell(s, a, ctx, ev, item) {
     // Repelling Blast: a hit with the spell's attack pushes a Large or smaller target so many feet away.
     if (repel) walkSteps(steps, (x) => { if ('attack' in x) (x.onHit ??= []).push({ move: repel, dir: 'away', largest: 'large' }); });
     if (mm.has.transmuted) walkSteps(steps, (st) => { if ('damage' in st && TRANSMUTE.includes(st.type)) st.type = a.transmute; });
-    ev.push({ type: 'cast', actor: e.id, spell: a.spell, name: sp.name, hexes, targets: targets.map((t) => t.id), ...(object ? { object: object.id } : {}), ...(wall ? { wall: { level: wall.level, x: wall.x, y: wall.y } } : {}), ...(slot > sp.level ? { slot } : {}), ...(pick && !glyph ? { choice: a.choice } : {}), ...(via ? { via: via.name } : {}), ...(item ? { item: item.name } : {}) });
+    ev.push({ type: 'cast', actor: e.id, spell: a.spell, name: sp.name, hexes, targets: targets.map((t) => t.id), ...(object ? { object: object.id } : {}), ...(wall ? { wall: { level: wall.level, x: wall.x, y: wall.y } } : {}), ...(slot > sp.level ? { slot } : {}), ...(ritual ? { ritual: true } : {}), ...(pick && !glyph ? { choice: a.choice } : {}), ...(via ? { via: via.name } : {}), ...(item ? { item: item.name } : {}) });
     if (toucher) ev.push({ type: 'delivered', id: toucher.id, by: e.id, spell: a.spell });
     // A target may answer the spell with a reaction that keeps its damage off (Shield against Magic Missile).
     const blocked = sp.harmful && sp.aim === 'creature' ? blockSpell(s, e, a.spell, targets, ev) : [];
