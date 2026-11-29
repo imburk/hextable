@@ -6,6 +6,7 @@ import { reactionsHtml, bindReactions } from './reactionsheet.js';
 import { featuresHtml, initShortRest } from './features.js';
 import { destOf, askNow, originOf, offered, destWords } from './destaim.js';
 import { hasExcept, toggled, shaded, exceptArg, exceptWords } from './exceptaim.js';
+import { isPortalSpell, portalTap, portalDests, portalDest, portalArgs, portalPreview, portalWords, destOptions } from './portalaim.js';
 import { isGlyphSpell, isSymbol, symbolOptions, holdsSpell, glyphTap, closableAt, glyphArgs, glyphKeys, glyphPreview, glyphWords, onOptions, feetOptions, whoOptions, typeOptions, toggleType, storable, storedOptions, storedSlots, storedSlotOptions } from './glyphaim.js';
 import { objectsFor, objectAt, objectOptions, objectWords, isObjectAim } from './objectaim.js';
 import { wallsFor, wallAt, wallOptions, stoneWords, wallArg, isWallAim, wallNeeded } from './wallpick.js';
@@ -738,6 +739,7 @@ const spellMost = (e, sp) => (mode.item ? targetCount(sp.def, 1, mode.item.level
 // A spell with nothing to aim is cast on the spot, unless there is a slot to choose first: then it is armed, and the hint bar asks (Cast / Cancel).
 const selfCast = (e, id) => {
   const sp = SPELLS[id];
+  if (isPortalSpell(sp)) return setMode({ kind: 'spell', id, aim: null, keep: false, picked: [], cells: [], pdest: null });       // #967: a portal is drawn on cells the caster taps, to a circle it names
   if (isGlyphSpell(sp)) return setMode({ kind: 'spell', id, aim: null, keep: false, picked: [], cells: [], within: null });       // #958: a glyph is inscribed on cells the caster taps
   if (destOf(sp) || slotMenu(e, sp) || choicesOf(sp)) return setMode({ kind: 'spell', id, aim: null, keep: false, picked: [], dest: null });
   act({ type: 'cast', actor: e.id, spell: id, ...slotArg(e, sp), ...chosen(sp) });
@@ -796,6 +798,7 @@ function choicesFor() {
     groups.push({ id: 'thick', label: 'How thick?', options: [opt('thick', '6 inches: 10 ft panels, 180 Hit Points each', st.thick !== false), opt('thin', '3 inches: 20 ft panels, 90 Hit Points each', st.thick === false)] });
     groups.push({ id: 'side', label: 'Which side is a creature the wall cuts moved to?', options: [opt('near', 'Near side (yours)', st.side !== 'far'), opt('far', 'Far side', st.side === 'far')] });
   }
+  if (isPortalSpell(sp)) { const list = portalDests(S, selId); if (list.length) groups.push({ id: 'dest', label: `Which circle does ${sp.name} open to?`, options: destOptions(list, portalDest(list, mode.pdest)) }); }       // #967 (portalaim.js)
   if (isGlyphSpell(sp)) {       // #958 (glyphaim.js): when it goes off, for whom, which kinds, and a stored spell
     const st = glyphSt(), slot = slotOf(e, sp) ?? sp.level;
     if (!st.within) groups.push({ id: 'on', label: `When does ${sp.name} go off?`, options: onOptions(st) });
@@ -830,6 +833,7 @@ function chooseOption(group, value) {
   else if (group === 'laying') { aimRefusal = null; mode.laying = value === 'chain' ? 'chain' : 'straight'; mode.chain = []; mode.aim = null; mode.toward = null; mode.hoverTo = null; mode.pinned = value === 'chain'; }
   else if (group === 'thick') { aimRefusal = null; mode.thick = value !== 'thin'; mode.chain = []; }       // the panels' length changes: the ends laid so far no longer fit
   else if (group === 'side') { aimRefusal = null; mode.side = value === 'far' ? 'far' : 'near'; }
+  else if (group === 'dest') { const d = portalDests(S, selId)[+value]; if (!d || d.here) return toast('That circle is in this place: pick one in another place.'); aimRefusal = null; mode.pdest = { node: d.node, entry: d.entry }; }
   else if (group === 'on') { aimRefusal = null; mode.on = value === 'near' ? 'near' : 'enter'; }
   else if (group === 'feet') { aimRefusal = null; mode.feet = +value; }
   else if (group === 'who') { aimRefusal = null; mode.who = value === 'foes' ? 'foes' : 'any'; }
@@ -1141,7 +1145,14 @@ function refresh() {
       if (mode.kind === 'action') ({ hint, go } = actionAim(e, hl));
       if (mode.kind === 'spell') {
         const sp = SPELLS[mode.id];
-        if (isGlyphSpell(sp)) {       // #958: the cells (or the container) it is inscribed on; the preview is the engine's own answer to the cast
+        if (isPortalSpell(sp)) {       // #967: the circle and the cells; the preview is the engine's own answer to the cast
+          const list = portalDests(S, selId), dest = portalDest(list, mode.pdest), a = portalArgs(dest, mode.cells), pv = a ? portalPv(castAct({ ...a, ...chosen(sp) })) : { ok: null };
+          hl.area = (mode.cells ?? []).map(cellKey);
+          if (pv.ok === false && hl.area.length) hl.areaBad = true;
+          hint = portalWords(sp.name, list, dest, mode.cells, pv);
+          go = !!a && pv.ok !== false;
+        }
+        else if (isGlyphSpell(sp)) {       // #958: the cells (or the container) it is inscribed on; the preview is the engine's own answer to the cast
           const st = glyphSt(), a = glyphArgs(st, !mode.item), pv = a ? glyphPv(castAct({ ...a, ...chosen(sp) })) : { ok: null };
           hl.area = glyphKeys(st, S.map.objects);
           if (pv.ok === false && hl.area.length) hl.areaBad = true;
@@ -1567,6 +1578,23 @@ function glyphPv(action) {
   glyphMemo = { S, k, pv };
   return pv;
 }
+// #967 (portalaim.js): the engine's answer to a Teleportation Circle cast on a copy, and a tap on a cell while it is aimed (the first cell, or one touching it).
+let portalMemo = null;
+function portalPv(action) {
+  const k = JSON.stringify(action);
+  if (portalMemo?.S === S && portalMemo.k === k) return portalMemo.pv;
+  const pv = portalPreview(S, action, (copy, a) => apply(copy, a, { role: T.you.role, userId: T.you.userId }));
+  portalMemo = { S, k, pv };
+  return pv;
+}
+function portalTapAt(hex) {
+  if (!hex) return;
+  aimRefusal = null;
+  const r = portalTap(mode.cells ?? [], hex, gridOf(S.map));
+  if (r.why) return toast(r.why);
+  mode.cells = r.cells;
+  refresh();
+}
 // A tap while a glyph is aimed: a closable container is the glyph's place; any other cell is the first cell, or one touching it (added, or taken off if it was in).
 function glyphTapAt(hex) {
   if (!hex) return;
@@ -1680,6 +1708,7 @@ R.onTap = (hit) => {
   if (mode.kind === 'spell') {
     const sp = SPELLS[mode.id];
     if (askNow(sp, mode.picked) && (sp.aim === 'self' || sp.aim === 'none' || !tapped)) return destTap(e, sp, hex);       // #912: the space a teleport or a chosen move goes to
+    if (isPortalSpell(sp)) return portalTapAt(hex);       // #967
     if (isGlyphSpell(sp)) return glyphTapAt(hex);       // #958
     if (sp.aim === 'self' || sp.aim === 'none') return;       // armed only to choose the slot: Cast or Cancel in the hint bar
     if (isObjectAim(sp)) return objectTap(e, sp, hex);
@@ -1768,6 +1797,7 @@ $('hint-go').onclick = () => {
 };
 function castAimed() {
   if (mode.kind === 'action') act({ type: 'act', actor: selId, action: mode.id, hex: mode.aim ?? undefined });
+  else if (isPortalSpell(SPELLS[mode.id])) { const a = portalArgs(portalDest(portalDests(S, selId), mode.pdest), mode.cells); if (a) act(castAct({ ...a, ...chosen(SPELLS[mode.id]) })); else confirming = 0; }       // #967
   else if (isGlyphSpell(SPELLS[mode.id])) { const a = glyphArgs(glyphSt(), !mode.item); if (a) act(castAct({ ...a, ...chosen(SPELLS[mode.id]) })); else confirming = 0; }       // #958
   else if (SPELLS[mode.id].aim === 'self' || SPELLS[mode.id].aim === 'none') act(castAct({ ...chosen(SPELLS[mode.id]), ...destArg() }));
   else if (isObjectAim(SPELLS[mode.id])) act(castAct({ object: mode.object, ...chosen(SPELLS[mode.id]) }));
