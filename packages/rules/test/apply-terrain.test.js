@@ -155,6 +155,8 @@ const SENSE2 = [
   { pre: places, a: { type: "place", who: ["rogue"], node: "there" } },
   // A sigil given (docs/specs/rules-expansion.md, C4): a permanent circle of a place of the world, to a creature.
   { pre: (s) => { places(s); s.world.nodes.there.entries = [{ id: "ring", name: "The ring", kind: "circle", sigil: "Three owls" }]; }, a: { type: "sigil", who: "rogue", node: "there", entry: "ring" } },
+  // Studying a circle for a minute (#972): an object of a circle's definition beside the fighter, named by an entry of the map in play that has a sigil in the world's node of the place.
+  { pre: (s) => { places(s); const at = s.entities.fighter.pos; s.map.objects.push({ id: "ring", def: "teleportation-circle", at: { q: at.q, r: at.r }, level: s.map.levels[0].id, state: "inscribed" }); (s.map.entries ??= []).push({ id: "ring", name: "The ring", kind: "circle", object: "ring", sigil: "Three owls" }); (s.world.nodes[s.place].entries ??= []).push({ id: "ring", name: "The ring", kind: "circle", sigil: "Three owls" }); }, a: { type: "study", actor: "fighter", object: "ring" } },
   { pre: (s) => { places(s); delete s.world.nodes.there.added; }, a: (s) => ({ type: "resetPlace", node: "there", map: s.parked?.there ? structuredClone(s.parked.there.map) : null }) },  // Purses and shops (docs/specs/shops.md, P3): a market, a store shown to all with the DM trading, a loot package.
   { a: { type: "market", add: MKT } },
   { pre: (s) => apply(s, { type: "market", add: MKT }, DM), a: { type: "market", remove: "mkt" } },

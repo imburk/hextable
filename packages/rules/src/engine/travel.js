@@ -14,9 +14,11 @@ import {
 } from '../places.js';
 import { indexProblem } from '../worldpack.js';
 import { showPlace as makeKnown, sigilsOf, sigilText } from '../known.js';
-import { fail } from './shared.js';
-import { lookAround, unfollow } from './world.js';
+import { unknown } from '../vision.js';
+import { able, control, ent, fail, up } from './shared.js';
+import { lookAround, nearObject, objectOf, unfollow } from './world.js';
 import { dawn } from './rests.js';
+import { deathSavesOver } from './rolls.js';
 import { endHold } from './resolve.js';
 
 const dmOnly = (ctx, what) => ctx.role === 'dm' || fail(`Only the DM can ${what}.`);
@@ -407,9 +409,55 @@ function sigil(s, a, ctx, ev) {
   ev.push({ type: a.take ? 'sigilTaken' : 'sigilGiven', who: e.id, name: e.name, node: a.node, entry: a.entry, place: placeName(s, a.node), circle: en.name, sigil: sigilText(s, { node: a.node, entry: a.entry }) });
 }
 
+// Time that passes while a creature does something that takes minutes outside a fight (a long casting, studying a circle): the clock moves on as an hour's rest or the DM's
+// `advanceTime` moves it (the dying roll their saves, the dawns pass, what ran out ends). It is here, not in casting.js, because both import this module and neither imports the other.
+export function timePasses(s, ev, minutes) {
+  if (!Number.isFinite(s.clock)) return;
+  const from = s.clock;
+  deathSavesOver(s, minutes, ev);
+  s.clock += minutes;
+  ev.push({ type: 'time', minutes });
+  dawn(s, from, ev);
+  tick(s, ev);
+}
+
+// The circle a creature may study: the object `id` of the place in play, of the `teleportation-circle` definition, within 5 feet of the creature, that a `circle` entry of the place names and gives a sigil.
+// A player is told "No such object." of anything it cannot see (`objectOf`).
+function circleStudied(s, e, id, ctx) {
+  const o = objectOf(s, id, ctx);
+  o.def === 'teleportation-circle' || fail(`There is nothing about the ${String(o.def).replace(/-/g, ' ')} to study.`);
+  nearObject(s, e, o) || fail(`${e.name} is too far from the circle: studying it takes standing within 5 feet.`);
+  // The map in play says which entry names the object; the world's entry of that id carries the sigil (known.js reads it there).
+  const entryOf = (s.map.entries ?? []).find((x) => x?.kind === 'circle' && x.object === o.id), en = (nodeOf(s, s.place)?.entries ?? []).find((x) => entryOf && x?.id === entryOf.id && x.kind === 'circle' && typeof x.sigil === 'string');
+  en || fail('This circle has no sigil to learn.');
+  return en;
+}
+// `study { actor, object }`: a creature within 5 feet of a permanent circle studies it for 1 minute (outside a fight) and learns its sigil, as the DM's `sigil` gives it (a party creature
+// makes the place and circle known to the table; a monster's learning is the DM's alone). Everything is checked first; the minute passes after.
+function study(s, a, ctx, ev) {
+  const e = ent(s, a.actor); control(s, e, ctx);
+  !s.encounter || fail('A circle takes a minute to study: there is no time for it in a fight.');
+  up(e) || fail(`${e.name} is down.`);
+  able(e);
+  Object.keys(s.world?.nodes ?? {}).length > 0 || fail('This table has no world.');
+  const en = circleStudied(s, e, a.object, ctx), node = s.place;
+  const have = sigilsOf(s, e.id);
+  !have.some((g) => g.node === node && g.entry === en.id) || fail(`${e.name} already knows that sigil.`);
+  have.length < SIGIL_CAP || fail(`${e.name} knows ${SIGIL_CAP} sigils already.`);
+  // The clock is public: a creature the party does not know of would show itself by moving it, so its minute is left off the clock (the DM is told, and moves it if the time matters).
+  if (!unknown(s, e)) timePasses(s, ev, 1);
+  else ev.push({ type: 'manual', actor: e.id, name: 'Study', partial: true, text: `${e.name} studied the circle for a minute. The party does not know of ${e.name}, so the engine left the clock where it is (it is public): the DM moves it with advanceTime if the time matters.` });
+  const list = (own(s.world.sigils, e.id) && Array.isArray(s.world.sigils[e.id]) ? s.world.sigils[e.id] : []).filter((g) => !(isRec(g) && g.node === node && g.entry === en.id));
+  list.push({ node, entry: en.id });
+  (s.world.sigils ??= {})[e.id] = list;
+  if (e.side === 'party') makeKnown(s, { node, entry: en.id });
+  ev.push({ type: 'studied', who: e.id, name: e.name, node, entry: en.id, place: placeName(s, node), circle: en.name, sigil: sigilText(s, { node, entry: en.id }) });
+}
+
 export const handlers = {
   worldIndex,
   sigil,
+  study,
   // { type: 'enter', pin, who?, map?, stale? }: from the navigation node in play into the place a pin leads to, at the
   // pin's entry (or that place's default). `who` defaults to the party at that pin or at no pin, or, with nobody there,
   // the whole party in the node (going between pins is `jump`, W5).

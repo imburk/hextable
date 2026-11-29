@@ -3195,3 +3195,17 @@ test("teleportation circle (twin 8): a hidden monster caster's portal in a parke
   ], { setup: caster }), { hide: portalIn, plain: (w) => { w.state.seq += 2; } });
   assert.ok(!hidden.w.state.parked.keep?.map.objects.some((o) => o.def === "portal") && !hidden.w.state.effects.some((x) => x.portal), "the portal is closed");
 });
+
+// ---- Casting and studying take time (#972): the clock is public, so a creature the party does not know of must not move it (the cast side is pinned in companions-pocket.test.js: a hidden foe wizard's Find Familiar, an hour, is sent as with none) ----
+// A hidden monster studies a circle of the place in play: it learns the sigil for the DM alone, the table learns nothing, and the clock does not move for the players.
+test("cast time (twin 1): a hidden monster that studies the circle beside it is sent as with none: no sigil, no place, no minute", () => {
+  const ghost = (w) => { w.must({ type: "spawn", monster: "goblin-warrior", at: { q: 6, r: 0 }, name: "Ghost", hidden: true }); };
+  const { hidden } = twin(portalWorld([
+    { by: "dm", act: { type: "loadMap", node: "tavern", entry: "circle" } },
+    (w) => { const g = Object.values(w.state.entities).find((e) => e.name === "Ghost"); if (g) { const o = w.state.map.objects.find((x) => x.def === "teleportation-circle"); g.pos = { ...g.pos, q: o.at.q + 1, r: o.at.r }; w.must({ type: "study", actor: g.id, object: o.id }); } },
+    { by: "Sam", act: { type: "search", actor: "wizard" } },
+  ], { setup: () => {} }), { hide: (w) => { ghost(w); }, plain: burnTwin, at: 1 });
+  const g = Object.values(hidden.w.state.entities).find((e) => e.name === "Ghost");
+  assert.deepEqual(hidden.w.state.world.sigils[g.id], [{ node: "tavern", entry: "circle" }], "the ghost learned it");
+  assert.equal(hidden.w.state.clock, 480, "the clock is where it was: a creature nobody knows of does not move it");
+});

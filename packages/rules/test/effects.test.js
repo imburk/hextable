@@ -224,8 +224,9 @@ test("casting time: reactions are refused, long rituals only outside a fight, an
 
   const out = cast(s, ritual);
   assert.ok(out.ok, out.error);
-  assert.deepEqual(out.events.map((e) => e.type), ["cast", "effectStart", "manual"]);
-  assert.deepEqual([out.events[1].lasts, out.events[1].conc], ["8 hours", false]);
+  // A minute's casting outside a fight moves the clock first (#972): the `time` event comes before the cast's own.
+  assert.deepEqual(out.events.map((e) => e.type), ["time", "cast", "effectStart", "manual"]);
+  assert.deepEqual([out.events[2].lasts, out.events[2].conc], ["8 hours", false]);
   add(s, "goblin-warrior", { q: 2, r: 0 }); fight(s); wizardsTurn(s);
   assert.match(cast(s, ritual).error, /longer than a turn/);
   const res = cast(s, bless);
