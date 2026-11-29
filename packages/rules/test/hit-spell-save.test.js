@@ -7,6 +7,7 @@ import { newGame } from "../src/scenario.js";
 import { lintPack } from "../src/content/schema.js";
 import { CONTENT } from "../src/content/index.js";
 import { loadPack, overlayOf, using } from "../src/content/registry.js";
+import { readEntry } from "../src/content/reader.js";
 import { RESISTANCE } from "../src/reactions.js";
 
 const DM = { role: "dm", userId: "dm" };
@@ -141,4 +142,17 @@ test("an instant smite's `ends: save` repeats too", { todo: "DEBT: castOnHit sta
     }
     assert.fail("never failed the save");
   });
+});
+
+test("the reader words a hit spell's damage, save and condition as the creature hit's, not the caster's", () => {
+  const r = readEntry("spells", smite());
+  const text = r.lines.join("\n");
+  assert.match(text, /The creature that was hit takes 1d6 thunder damage/);
+  assert.match(text, /\nIt makes a Wisdom saving throw\./);
+  assert.match(text, /On a failure:\n  It has the Frightened condition/);
+  assert.doesNotMatch(text, /The caster (takes|makes|has)/);
+  assert.doesNotMatch(text, /aimed at the caster alone/);
+  // A spell that is not a hit spell keeps its words.
+  const { hit, ...plain } = smite();
+  assert.match(readEntry("spells", { ...plain, effects: [{ damage: "1d6", type: "thunder" }] }).lines.join("\n"), /The caster takes 1d6 thunder damage/);
 });
