@@ -1,10 +1,8 @@
 // A DM tool that names the caster is not the caster acting, so it leaves a Teleportation Circle open (#995, DEBT W78 (8)); the caster's own doing closes it.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { readFileSync } from "node:fs";
+import { readFileSync, readdirSync } from "node:fs";
 import { apply } from "../src/engine.js";
-import { handlers as dmHandlers } from "../src/engine/dm.js";
-import { handlers as charHandlers } from "../src/engine/characters.js";
 import { NOT_ACTING } from "../src/engine/crossing.js";
 import { game } from "./portal-cross.test.js";
 
@@ -63,27 +61,38 @@ test("a parked place's portal is left open by a DM tool and closed by the caster
   assert.ok(!s.parked.keep.effects.some((x) => x.portal));
 });
 
-// Every handler of dm.js and characters.js that reads `a.actor` is either in NOT_ACTING or named here as the creature acting. A new DM tool must be placed in one of the two.
-const CREATURE_ACTS = new Set(["stepAway", "stepBack", "attune", "equip", "shield", "drop", "pickUp", "pass"]);
+// Every handler under src/engine/ that reads `a.actor` is either in NOT_ACTING or named here as the creature acting. A new tool must be placed in one of the two.
+const CREATURE_ACTS = new Set([
+  "stepAway", "stepBack", "attune", "equip", "shield", "drop", "pickUp", "pass",
+  "act", "attack", "dodge", "endTurn", "hitChoices", "hitWall", "reactions", "moveZone", "unmeld",
+  "companionOrder", "command", "dismiss", "recall",
+  "check", "escape", "feature", "hide", "letGo", "search", "secondWind", "stabilize", "use", "legendary",
+  "dash", "disengage", "dismount", "follow", "forgoMove", "mount", "move", "stand", "buy", "chipIn", "sell", "take",
+]);
+const FILES = readdirSync(new URL("../src/engine/", import.meta.url)).filter((f) => f.endsWith(".js")).map((f) => f.slice(0, -3));
 function actorKeyed(file) {
-  const src = readFileSync(new URL(`../src/engine/${file}`, import.meta.url), "utf8");
+  const src = readFileSync(new URL(`../src/engine/${file}.js`, import.meta.url), "utf8");
   const out = new Set();
   let name = null;
   for (const line of src.split("\n")) {
     const m = /^  ([A-Za-z]+)\(s, a/.exec(line);
     if (m) name = m[1];
+    else if (/^(export )?(function|const)/.test(line)) name = null;
     if (name && /a\.actor/.test(line)) out.add(name);
   }
   return out;
 }
-test("every actor-keyed handler of dm.js and characters.js is classified", () => {
-  for (const [file, table] of [["dm.js", dmHandlers], ["characters.js", charHandlers]]) {
-    const names = actorKeyed(file);
-    assert.ok(names.size > 5, `${file}: found the actor-keyed handlers`);
-    for (const n of names) {
-      assert.ok(Object.hasOwn(table, n), `${file}: ${n} is a handler`);
-      assert.ok(NOT_ACTING.has(n) !== CREATURE_ACTS.has(n), `${file}: ${n} must be in exactly one of NOT_ACTING (crossing.js) and CREATURE_ACTS (this test)`);
+test("every actor-keyed handler under engine/ is classified", async () => {
+  const table = {};
+  for (const f of FILES) Object.assign(table, (await import(`../src/engine/${f}.js`)).handlers ?? {});
+  let seen = 0;
+  for (const f of FILES) {
+    for (const n of actorKeyed(f)) {
+      seen++;
+      assert.ok(Object.hasOwn(table, n), `${f}.js: ${n} is a handler`);
+      assert.ok(NOT_ACTING.has(n) !== CREATURE_ACTS.has(n), `${f}.js: ${n} must be in exactly one of NOT_ACTING (crossing.js) and CREATURE_ACTS (this test)`);
     }
   }
-  for (const n of NOT_ACTING) assert.ok(Object.hasOwn(dmHandlers, n) || Object.hasOwn(charHandlers, n), `${n} is a handler`);
+  assert.ok(seen > 40, "found the actor-keyed handlers");
+  for (const n of NOT_ACTING) assert.ok(Object.hasOwn(table, n), `${n} is a handler`);
 });
