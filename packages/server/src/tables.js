@@ -22,7 +22,7 @@ import { forPlayers as packFilteredCopy, packForPlayer, packsMatch, PLAYER_PACK_
 import { installed, overlayOf, PackError, using } from "../../rules/src/content/registry.js";
 import { HOMEBREW_LIMITS } from "../../rules/src/content/schema.js";
 import { assetRefs } from "../../rules/src/handouts.js";
-import { exportFirst, fillMap, indexOf, loadWorld, picturesShown, storedWorld, WORLD_LIMITS, worldPictures, worldSummary } from "../../rules/src/worldpack.js";
+import { exportFirst, fillMap, indexOf, nodeMapOf, loadWorld, picturesShown, storedWorld, WORLD_LIMITS, worldPictures, worldSummary } from "../../rules/src/worldpack.js";
 import { LIMIT_MESSAGE } from "./limits.js";
 
 // A table's world as the server writes it beside the state: { id, version, hash, data, assets }, `data` the pack with its
@@ -612,8 +612,12 @@ export function createTables({ load = () => [], save = () => {}, loadHistory = (
         const ticket = journal.before(table);        // never throws, never waits for the disk
         const was = mark(table.state), before = undoable(filled) ? was : null;
         const pingWas = action.type === "ping" ? JSON.stringify(was.tree) : null;
+        // A crossing into a place nobody has visited (spec C4, decision 7) asks `ctx.nodeMap` for the pack's map of it, any action may end in
+        // one. The maps lent are kept with the journal line, so a replay is lent the same ones (journal.js, `maps`) and the record is exact.
+        const lent = {};
+        const nodeMap = (id) => { const m = nodeMapOf(table.state, id, table.world?.data ?? null); if (m !== undefined) lent[id] = structuredClone(m); return m; };
         try {
-          res = engine.apply(table, table.state, filled, { role: me.role, userId: me.id });
+          res = engine.apply(table, table.state, filled, { role: me.role, userId: me.id, nodeMap });
         } catch (err) {
           putBack(table.state, was);
           crashed(table.code, filled?.type, me.role, err, { table, me, action: filled });
@@ -628,7 +632,7 @@ export function createTables({ load = () => [], save = () => {}, loadHistory = (
           dirtyHistory.add(table.code);
         }
         // Journalled after the timeline is capped, so its hash is of the state the table now holds. A ping that changed nothing is not journalled.
-        if (action.type !== "ping" || JSON.stringify(mark(table.state).tree) !== pingWas) journal.accepted(ticket, { role: me.role, uid: me.id, action: filled });
+        if (action.type !== "ping" || JSON.stringify(mark(table.state).tree) !== pingWas) journal.accepted(ticket, { role: me.role, uid: me.id, action: filled, ...(Object.keys(lent).length && { maps: lent }) });
         // A ping is no activity that keeps a table awake and nothing of it is kept, so it is neither touched nor saved, unless the passes that
         // follow every action changed the game (a tile made out under the light rule, say): then it is saved like any other change.
         if (action.type !== "ping" || JSON.stringify({ ...table.state, timeline: null }) !== pingWas) { touch(table); save(table); }

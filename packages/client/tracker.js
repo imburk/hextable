@@ -10,6 +10,7 @@ import { barFor } from './three-build.js';
 import { MONSTERS } from './shared/content/index.js';
 import { rowDotHTML } from './linkdot.js';
 import { countsText } from './legendary.js';
+import { splitLine } from './portalaim.js';
 
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const WORD = { dead: 'Dead', down: 'Down', bloodied: 'Bloodied', healthy: 'Healthy' };
@@ -145,6 +146,7 @@ export function createTracker(ctx) {
   const ticked = new Set();
   let lastKey = '';
   root.innerHTML = `<div class="tr-head"><div><strong id="tr-title"></strong><span id="tr-turn"></span><span id="tr-clock"></span></div><button type="button" id="tr-edit" aria-pressed="false" hidden>Edit</button></div>
+    <p class="tr-split" id="tr-split" hidden></p>
     <div class="tr-dm" id="tr-dm" hidden><input id="tr-amt" type="number" inputmode="numeric" min="0" placeholder="Amount" aria-label="Hit Points amount">
       <button type="button" data-all="dmg">Damage ticked</button><button type="button" data-all="heal">Heal ticked</button></div>
     <ol id="tr-list"></ol>`;
@@ -168,6 +170,7 @@ export function createTracker(ctx) {
     const dm = ctx.isDM(), enc = S.encounter, rs = trackerRows(S, { dm });
     q('tr-title').textContent = enc ? `Round ${enc.round}` : 'The party';
     q('tr-turn').textContent = turnLine(S);
+    { const sp = splitLine(S); q('tr-split').textContent = sp ?? ''; q('tr-split').hidden = !sp; }      // #967: the party is split across places (what this viewer was sent: the atlas's markers, the DM's parked places)
     q('tr-clock').textContent = clockText(S.clock);      // the clock left the top bar: it is the header of Turns now
     q('tr-dm').hidden = !dm; q('tr-edit').hidden = !dm;      // the button shows on a phone only (style.css)
     for (const id of [...ticked]) if (!S.entities[id]) ticked.delete(id);

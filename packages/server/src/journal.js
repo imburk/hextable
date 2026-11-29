@@ -17,7 +17,9 @@
 // no email, no address, never the join token), the dice counter before and after (`d0`, `d1`), the state version (`sv`), the line's number in
 // the file (`n`) and a hash of the state after it (`h`: everything but the timeline in full, and of the timeline its length and first and last entry). The one place a name could ride in is an action's `userName` (a claim, a
 // spoken line, a ping); it is replaced by `{ "$member": id }` and the name is kept in the snapshot's `members`, which is a file of the
-// same kind as the table save. Nothing is journalled that the action itself does not carry.
+// same kind as the table save. Nothing is journalled that the action itself does not carry, but for `maps`: a crossing into a place nobody
+// has visited takes that place's map from the world pack (`ctx.nodeMap`, #968), which is not in the snapshot, so the line holds the maps
+// that were lent, `{ placeId: map }`, and a replay lends the same (scripts/replay.mjs). A line without `maps` lent none.
 //
 // A write never fails an action and never waits for the disk. Lines go to a queue that one worker writes to the file in order, and every
 // error is caught, logged as one JSON line (`journal-error`, like the engine's crash log) and answered by closing that file: the next
@@ -205,13 +207,13 @@ export function createJournal({ dir, enabled = true, fileMax = FILE_MAX_BYTES, k
       }, t?.code);
     },
     // Call after the server has capped the timeline: the hash is of the state the table now holds.
-    accepted(ticket, { role, uid, action }) {
+    accepted(ticket, { role, uid, action, maps }) {
       if (!ticket) return;
       guard(() => {
         const { t, f } = ticket;
         if (f.failed || open.get(t.code) !== f) return;        // the file was closed or failed in between: no line is better than a line out of order
         const s = scrub(t, action);
-        write(t.code, f, JSON.stringify({ k: "act", n: ++f.lines, at: new Date(now()).toISOString(), role, uid, action: s.action, ...(s.lossy && { lossy: s.lossy }), d0: ticket.d0, d1: diceOf(t.state), sv: t.state.version ?? null, h: hashState(t.state) }) + "\n");
+        write(t.code, f, JSON.stringify({ k: "act", n: ++f.lines, at: new Date(now()).toISOString(), role, uid, action: s.action, ...(maps && { maps }), ...(s.lossy && { lossy: s.lossy }), d0: ticket.d0, d1: diceOf(t.state), sv: t.state.version ?? null, h: hashState(t.state) }) + "\n");
       }, ticket?.t?.code);
     },
     // Undo, redo and rewind put an earlier tree back; they are not actions the engine can run again. A line says which and where the dice

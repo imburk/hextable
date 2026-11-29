@@ -414,6 +414,11 @@ export function buildWalls({ map, theme: th, ceiling, floorData, cut: cutIn, doo
         b.flatHex(w.x, w.z, y, 0.36, 0.46, [...c, a]); b.flatHex(w.x, w.z, y + 0.004, 0.16, 0.22, [...c, a]); b.flatHex(w.x, w.z, y + 0.008, 0, 0.07, [...c, a]);
         continue;
       }
+      if (o.def === 'portal' || o.def === 'teleportation-circle') {       // #967: a portal is a bright ring with a dark middle and a dot (a swirl: open ground that leads away); a permanent circle is the same in gold and fainter
+        const gate = o.def === 'portal', a = unseen ? 0.35 : gate ? 0.8 : 0.5, c = gate ? [0.25, 0.85, 0.95] : [0.85, 0.7, 0.3];
+        b.flatHex(w.x, w.z, y, 0.34, 0.5, [...c, a]); b.flatHex(w.x, w.z, y + 0.004, 0, 0.3, [0.05, 0.08, 0.2, gate ? 0.85 : 0.35]); b.flatHex(w.x, w.z, y + 0.008, 0, 0.1, [...c, a]);
+        continue;
+      }
       const trap = !!objectDef(o)?.triggers?.some((t) => t.effects), c = trap ? [0.75, 0.2, 0.18] : [0.8, 0.68, 0.3];
       b.flatHex(w.x, w.z, y, 0.34, 0.5, [...c, unseen ? 0.45 : 1]);
       if (o.def === 'pit-trap' && o.state === 'open') b.flatHex(w.x, w.z, y + 0.005, 0, 0.6, [0.05, 0.05, 0.06, 1]);

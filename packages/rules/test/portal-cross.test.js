@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { apply } from "../src/engine.js";
 import { newGame } from "../src/scenario.js";
-import { loadWorld, indexOf, storedWorld } from "../src/worldpack.js";
+import { loadWorld, indexOf, nodeMapOf, storedWorld } from "../src/worldpack.js";
 import { createHistory, describeStep, mark } from "../src/history.js";
 import { view } from "../src/view.js";
 import { playerEntry, playerNode } from "../src/known.js";
@@ -251,4 +251,45 @@ test("undo of the caster's act at the destination puts the parked portal back, b
   assert.ok(h.undo(s));
   assert.equal(json(s), before);
   assert.ok(s.parked.keep.map.objects.some((o) => o.def === "portal"));
+});
+
+test("a place nobody has visited is crossed into with the map the transport lends (ctx.nodeMap), and asked for only when it is needed (#968)", () => {
+  const stored = storedWorld(loadWorld(pack()).pack, {}), asked = [];
+  const nodeMap = (id) => { asked.push(id); return nodeMapOf(s, id, stored); };
+  const s = game();
+  ok(cast(s));
+  delete s.parked.tavern;           // nobody has visited it
+  const o = portals(s)[0];
+  ok(apply(s, { type: "place", actor: "fighter", to: { q: o.at.q - 1, r: o.at.r } }, DM));
+  const r = ok(apply(s, { type: "move", actor: "fighter", to: o.at }, { ...DM, nodeMap }));
+  assert.equal(s.place, "tavern");
+  assert.deepEqual(asked, ["tavern"]);
+  assert.ok(!r.events.some((e) => e.type === "manual" && e.partial));
+  assert.equal(s.crossing, undefined);
+  // A parked place is not asked for: its own record is the place.
+  const t = game();
+  ok(cast(t));
+  const q = [], o2 = portals(t)[0];
+  ok(apply(t, { type: "place", actor: "fighter", to: { q: o2.at.q - 1, r: o2.at.r } }, DM));
+  ok(apply(t, { type: "move", actor: "fighter", to: o2.at }, { ...DM, nodeMap: (id) => { q.push(id); return undefined; } }));
+  assert.equal(t.place, "tavern");
+  assert.deepEqual(q, []);
+});
+
+test("a move that was held for a reaction answer and finished by `react` crosses into a place nobody has visited with the react call's nodeMap (#968)", () => {
+  const stored = storedWorld(loadWorld(pack()).pack, {});
+  const s = game();
+  ok(cast(s));
+  delete s.parked.tavern;
+  const o = portals(s)[0];
+  ok(apply(s, { type: "place", actor: "fighter", to: { q: o.at.q - 1, r: o.at.r } }, DM));
+  // A question waiting under the move, as the engine leaves one when a reactor may answer (the walk is run again from its start when it is answered).
+  s.asked = 1;
+  s.pending = { n: 1, action: { type: "move", actor: "fighter", to: { ...o.at } }, ctx: { role: "dm", userId: "dm" }, answers: [], ask: { reactor: "wizard", options: [] } };
+  const asked = [];
+  const r = ok(apply(s, { type: "react", prompt: 1, take: null }, { ...DM, nodeMap: (id) => { asked.push(id); return nodeMapOf(s, id, stored); } }));
+  assert.equal(s.place, "tavern");
+  assert.deepEqual(asked, ["tavern"]);
+  assert.ok(!r.events.some((e) => e.type === "manual" && e.partial));
+  assert.equal(s.pending, undefined);
 });
