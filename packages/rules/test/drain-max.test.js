@@ -5,6 +5,7 @@ import { test } from "node:test";
 import { lintEntry } from "../src/content/schema.js";
 import { CONTENT } from "../src/content/index.js";
 import { apply, current } from "../src/engine.js";
+import { carryPlay } from "../src/engine/sheets.js";
 import { newGame } from "../src/scenario.js";
 
 const DM = { role: "dm", userId: "dm" };
@@ -152,4 +153,24 @@ test("lint: maxHp is { drain: 1, of? } after a damage step of its list; `of` is 
   bad(spell([P, { heal: { drain: 1, of: "necrotic" } }]), /of: 'necrotic'/);
   bad(spell([N, { heal: { drain: 1, of: "fire" } }]), /of: 'fire'/);
   bad(spell([N, { maxHp: { drain: 1, of: "mauve" } }]), /damage type/);
+});
+
+// ---------- a creature remade from its sheet keeps the reduction ----------
+test("remaking a creature (levelling, gear) keeps its lowered maximum: the new maximum less what was lost", () => {
+  const s = newGame(7), e = s.entities.fighter;
+  Object.assign(e, { maxHp: 30, hp: 25, maxLost: 8 });
+  const fresh = structuredClone(e); fresh.maxHp = 50; delete fresh.maxLost;
+  carryPlay(e, fresh, {});
+  assert.equal(fresh.maxHp, 42);
+  assert.equal(fresh.maxLost, 8);
+  assert.equal(fresh.hp, 37, "the damage it had taken (5) stays");
+  // A reduction as big as the new maximum leaves 1.
+  const small = structuredClone(e); small.maxHp = 4; delete small.maxLost;
+  carryPlay(e, small, {});
+  assert.equal(small.maxHp, 1);
+  assert.equal(small.maxLost, 3);
+  // Nothing lost: no field.
+  const plain = structuredClone(s.entities.rogue); const fresh2 = structuredClone(plain);
+  carryPlay(plain, fresh2, {});
+  assert.equal(fresh2.maxLost, undefined);
 });
