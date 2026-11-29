@@ -2675,3 +2675,26 @@ test("goodberry: berries a hidden creature holds, and a pile it left, vanishing 
   assert.ok(!JSON.stringify(hidden.raw.Pat).includes("oodberry"), "Pat was told nothing of them");
   assert.ok(JSON.stringify(hidden.raw.dm).includes("Goodberry"), "the DM's own stream has the effect's end, so the check above is not empty");
 });
+
+// ---- the DM's map edits in a region the party has not explored (#945) ----
+// Preparing a room tells the players nothing. The party stands far from it: a mapEdit ends in `lookAround` (engine/world.js, editMap), as a
+// move does, so a party that already stands beside an unrevealed room it has not yet "looked" into (the DM's `place` does not look) is shown
+// the room by any edit at all, wherever the edit is. That is the party's sight, the same in both worlds once they have looked, not the edit's.
+const prepEdits = {
+  statue: { op: "object", object: { id: "st1", def: "statue", level: "ground", at: { q: 10, r: 0 } } },
+  paint: { op: "tile", level: "ground", at: { q: 10, r: 0 }, tile: { t: "stone" } },
+  wall: { op: "wall", wall: { id: "pw", level: "ground", kind: "wall", a: [70, -1.4433756729740645], b: [70, 1.4433756729740645] } },
+};
+const prepTwin = (edit, away) => twinRun({ ...STONE(), setup(w) { STONE().setup(w); if (away) w.must({ type: "place", actor: "wizard", to: { q: -8, r: 7 } }); unexploredEast(w); },
+  steps: [{ by: "Pat", act: { type: "move", actor: "fighter", to: { q: -7, r: 4 } } }, { by: "Pat", act: { type: "say", as: "wizard", text: "Done." } }] },
+{ hide: (w) => { w.must({ type: "mapEdit", ops: [edit] }); }, plain: () => {} });
+for (const [name, edit] of Object.entries(prepEdits)) test(`mapEdit ${name} inside an unexplored region is sent to no player (#945)`, () => {
+  const r = prepTwin(edit, true);
+  assert.equal(r.hidden.w.state.map.regions.find((x) => x.id === "r1").revealed, false, "the region stayed unrevealed");
+  noDiffs(r);
+});
+test("mapEdit beside a party that has not yet looked into the room it stands by shows the room, wherever the edit is (#945: the party's sight, not the edit's)", () => {
+  const r = prepTwin(prepEdits.statue, false);
+  assert.equal(r.plain.w.state.map.regions.find((x) => x.id === "r1").revealed, false);
+  assert.equal(r.hidden.w.state.map.regions.find((x) => x.id === "r1").revealed, true, "editMap's lookAround (world.js) revealed it");
+});
