@@ -4,6 +4,7 @@ import { test } from "node:test";
 import { lintEntry } from "../src/content/schema.js";
 import { readEntry } from "../src/content/reader.js";
 import { SPELLS } from "../src/content/index.js";
+import { dryRun } from "../src/content/dryrun.js";
 import { apply, current } from "../src/engine.js";
 import { newGame } from "../src/scenario.js";
 
@@ -97,11 +98,11 @@ test("Immunity: no damage dealt, so no healing and no heal event", () => {
   assert.equal(s.entities.wizard.hp, 100);
 });
 
-test("a target with few Hit Points left: no more than it had to lose", () => {
+test("a target with few Hit Points left: the damage it was told it took is what heals (no cap)", () => {
   const { hurt, healed } = touch((foe) => { foe.hp = 3; });
-  assert.ok(hurt[0].amount >= 3, "the roll was more than it had left");
+  assert.ok(hurt[0].amount > 3, "the roll was more than it had left");
   assert.equal(healed.length, 1);
-  assert.equal(healed[0].amount, 1, "half of 3, rounded down");
+  assert.equal(healed[0].amount, Math.floor(hurt[0].amount / 2), "half of what the log says it took");
 });
 
 test("Temporary Hit Points it soaked were lost, so they were dealt", () => {
@@ -122,10 +123,46 @@ test("the heal goes through the heal path: it stops at the caster's maximum", ()
   assert.equal(s.entities.wizard.hp, 300);
 });
 
-test("a miss heals nothing", () => {
-  const { hurt, healed } = touch((foe) => { foe.ac = 500; });
-  assert.equal(healed.length, hurt.length ? 1 : 0, "it heals only when it hit");
-  assert.equal(hurt.length, 0, "this seed's attack roll misses");
+test("a miss heals nothing (every seed: a heal if and only if damage)", () => {
+  let misses = 0;
+  for (let seed = 1; seed <= 6; seed++) {
+    const { hurt, healed } = touch((foe) => { foe.ac = 500; }, seed);
+    assert.equal(healed.length, hurt.length ? 1 : 0, `seed ${seed}: it heals only when it hit`);
+    if (!hurt.length) misses++;
+  }
+  assert.ok(misses >= 1, "at least one seed misses an AC of 500");
+});
+
+const area = (effects, over = {}) => ({
+  id: "hb-drain-wave", name: "Drain Wave", source: SRC, level: 3, school: "necromancy", classes: ["wizard"], time: "action", range: 60,
+  components: ["v", "s"], duration: "instant", concentration: false, ritual: false, target: { area: { shape: "sphere", size: 60 } },
+  effects, tier: "auto", checked: false, text: "A wave that feeds on each creature it touches.", ...over,
+});
+
+test("two targets: the caster regains from each one's own damage, in its own heal", () => {
+  const r = dryRun("spell", area([{ damage: "2d4", type: "necrotic" }, { heal: { drain: 0.5 } }]), { seed: 3 });
+  assert.ok(r.ok && r.ran, JSON.stringify(r.problems ?? r.summary));
+  const hurt = r.events.filter((e) => e.type === "damage"), healed = r.events.filter((e) => e.type === "heal");
+  assert.ok(new Set(hurt.map((e) => e.target)).size >= 2, "more than one creature was hurt");
+  const want = hurt.map((e) => Math.floor(e.amount / 2)).filter((n) => n > 0);
+  assert.deepEqual(healed.map((e) => e.amount), want);
+  assert.ok(new Set(hurt.map((e) => e.amount)).size > 1 || want.length >= 2);
+});
+
+test("a damage step that did not run leaves 0 for the drain after it, whatever an earlier damage step dealt", () => {
+  const steps = (when) => [{ damage: "3d6", type: "necrotic" }, { condition: "poisoned" }, { damage: "1d4", type: "necrotic", ...(when ? { when: ["target.prone"] } : {}) }, { heal: { drain: 0.5 } }];
+  const one = (effects) => dryRun("spell", { ...area(effects), target: { creature: { count: 1 } }, range: 30 }, { seed: 3 });
+  const ran = one(steps(false)), skipped = one(steps(true));
+  assert.ok(ran.ok && skipped.ok, JSON.stringify([ran.problems, skipped.problems]));
+  const heals = (r) => r.events.filter((e) => e.type === "heal");
+  assert.equal(skipped.events.filter((e) => e.type === "damage").length, 1, "the step with the failing `when` dealt nothing");
+  assert.equal(heals(skipped).length, 0, "so the drain after it heals 0 and says nothing");
+  const last = ran.events.filter((e) => e.type === "damage").at(-1);
+  assert.equal(heals(ran).reduce((n, e) => n + e.amount, 0), Math.floor(last.amount / 2), "run, it heals from that damage step alone");
+});
+
+test("a drain is 0.5 or 1 and nothing else: not 2, not 0", () => {
+  for (const d of [2, 0, 0.75]) assert.match(JSON.stringify(problems(spell([D, { heal: { drain: d } }]))), /drain/);
 });
 
 test("the later Magic action drains again, from a creature other than the first", () => {

@@ -499,7 +499,7 @@ export const spells3 = [
     kinds: ["damage", "healing"],
     roll: "attack",
     tier: "auto", checked: true,
-    text: "A melee spell attack for 3d6 necrotic damage, with more from higher slots; on a hit the caster regains half the damage dealt (after Resistance, and no more than the target had left to lose), rounded down. On each later turn of the minute of Concentration the caster can make the attack again as a Magic action, at the same creature or another. The SRD gives the range as Self; it is entered as touch so the engine can reach a creature within reach.",
+    text: "A melee spell attack for 3d6 necrotic damage, with more from higher slots; on a hit the caster regains half the damage dealt (after Resistance), rounded down. On each later turn of the minute of Concentration the caster can make the attack again as a Magic action, at the same creature or another. The SRD gives the range as Self; it is entered as touch so the engine can reach a creature within reach.",
   },
   {
     id: "water-breathing", name: "Water Breathing", source: "SRD 5.2.1",
