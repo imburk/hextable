@@ -167,6 +167,7 @@ function summarise(def) {
   if (kind === 'arm') return { short: `${step.arm.damage} ${step.arm.type}`, long: `Gives the caster a ${step.arm.range ? `ranged spell attack within ${step.arm.range} feet` : 'melee spell attack'} for ${step.arm.damage}${step.arm.addMod ? ' plus the spellcasting modifier' : ''} ${step.arm.type} damage for as long as it lasts` };
   if (kind === 'water') return { short: step.water.mode === 'flood' ? 'flood the water' : 'part the water', long: step.water.mode === 'flood' ? `Raises the standing water in the area by up to ${step.water.by ?? 20} feet for ${def.duration}${def.concentration ? ' (Concentration)' : ''}; it comes down when the spell ends` : `Parts the water in the area to its bed for ${def.duration}${def.concentration ? ' (Concentration)' : ''}; the trench fills in when the spell ends` };
   if (kind === 'wall') return { short: 'raise a wall', long: `Puts up to ${step.wall.panels} panels of stone on the map as walls (10 feet long and 6 inches thick, or 20 feet long and 3 inches thick), pushing the creatures they cut to a side of the caster's choice; they go when the spell ends unless it was held to its full time` };
+  if (kind === 'glyph') return { short: 'inscribe a glyph', long: 'Inscribes a glyph (up to 10 feet across) on the ground or inside a closable container; when it goes off, an Explosive Rune bursts in a 20-foot-radius Sphere (a Dexterity save, the damage type the caster chose, half on a success)' };
   if (kind === 'overgrow') return { short: 'overgrow plants', long: 'Every plant in the area (grass and forest tiles) becomes thick and overgrown: a creature on foot spends 4 feet of movement for every 1 foot there, until the DM clears it from the map' };
   if (kind === 'light') return { short: `${step.light.bright} ft light`, long: `Sheds Bright Light for ${step.light.bright} feet and Dim Light for ${step.light.dim} feet more` };
   if (kind === 'cure') return { short: 'end a condition', long: `Ends ${step.cure.includes('chosen') ? 'a chosen condition' : step.cure.map((c) => (c === 'exhaustionLevel' ? 'one Exhaustion level' : c === 'curse' ? 'one curse' : c === 'curses' ? 'all curses' : c)).join(', ')}` };
@@ -463,6 +464,8 @@ function exec(s, ev, kit, f, step, at) {
 
   // Wall of Stone: the panels were laid by the cast itself, before the steps ran (engine/casting.js, which also refuses it whole when a panel cannot stand): nothing is left for a step to do.
   if (kind === 'wall') return;
+  // Glyph of Warding: the glyphs and their lasting effect were made by the cast itself (engine/glyphs.js, `inscribe`), before the steps ran.
+  if (kind === 'glyph') return;
   // Control Water: once for the cast, on the cells of the area (a creature's frame leaves it to the frame of its own, `begin`).
   if (kind === 'water') {
     if (f.target !== null) return;

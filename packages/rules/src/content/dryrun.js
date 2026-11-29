@@ -159,6 +159,7 @@ function castOf(sp, game, opts) {
   if (sp.aim === 'creature') a.targets = ids.slice(0, Math.max(1, Math.min(ids.length, sp.count ?? 1)));
   else if (sp.aim === 'area' && game.hex) a.hex = game.hex;
   else if (sp.aim === 'object') a.object = 'dryrun-chest';
+  else if (sp.aim === 'self' && sp.def.effects.some((st) => 'glyph' in st)) a.at = { q: 1, r: 0 };
   else if (sp.aim === 'wall') a.wall = { level: game.s.map.levels[0].id, x: 2.5, y: 0 };
   else if (sp.aim === 'self' && sp.teleport) a.hex = { q: Math.max(1, Math.min(Math.floor(sp.teleport.feet / FT / 2), 6)), r: 0 };
   const pick = sp.def.choice;
@@ -175,6 +176,8 @@ function castOnce(sp, seed, opts) {
   const action = castOf(sp, game, opts);
   const names = Object.fromEntries(Object.entries(game.s.entities).map(([id, e]) => [id, e.name]));
   const before = Object.fromEntries(Object.entries(game.s.entities).map(([id, e]) => [id, { hp: e.hp, temp: e.tempHp ?? 0 }]));
+  // A spell that takes longer than a turn can't be cast in a fight (a glyph's hour): the dummy fight is over before it is cast.
+  if (!sp.turn && sp.time !== 'reaction' && game.s.encounter) apply(game.s, { type: 'endEncounter' }, DM);
   const r = apply(game.s, action, DM);
   return { ok: r.ok, error: r.ok ? null : r.error, events: r.ok ? r.events : [], names, before, crowd: game.crowd, action, state: game.s };
 }

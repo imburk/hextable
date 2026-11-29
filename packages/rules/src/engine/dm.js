@@ -1,6 +1,7 @@
 // The DM's tools and the map (engine.js): claiming characters, starting and ending fights, spawning
 // and placing creatures, regions, objects, map edits and loading, light, conditions and Hit Points,
 // handouts and scenes, and table settings.
+import { glyphFx, glyphsBroken, isGlyph } from './glyphs.js';
 import { gridOf, col } from '../grid.js';
 import { CONTENT, MONSTERS, SPELLS, summonTemplate } from '../content/index.js';
 import { effectsOf, endEffect, useUp } from '../durations.js';
@@ -190,6 +191,8 @@ export const handlers = {
     Object.hasOwn(objectDef(o).states, a.state) || fail(`The ${objectName(o).toLowerCase()} has no such state.`);
     o.state !== a.state || fail(`The ${objectName(o).toLowerCase()} is already ${objectDef(o).states[a.state].name}.`);
     setObject(s, o, a.state, ev);
+    // Silencing a glyph (the DM's one tool for it) ends the spell that holds it.
+    if (a.state === 'spent' && isGlyph(o)) { const fx = glyphFx(s, o); if (fx) endEffect(s, ev, fx, 'the DM spent the glyph'); }
   },
   // Change the map in play: tiles, levels, walls, objects. { type: 'mapEdit', ops: [{ op, ... }] }
   // The changes are made to a copy and the copy is checked whole, so a bad edit changes nothing.
@@ -198,6 +201,7 @@ export const handlers = {
     !s.map?.holding || fail('This is not a battle map: there is nothing to edit here.');
     (Array.isArray(a.ops) && a.ops.length > 0 && a.ops.length <= 2000) || fail('Nothing to change.');
     editMap(s, a.ops, ev);                              // the DM's map edit and Stone Shape's cut are one path (engine/world.js)
+    glyphsBroken(s, ev);                                // a glyph whose surface or container moved more than 10 feet from the cast point is broken
   },
   // Change the water of some cells, now or as a tide that moves each round of a fight (tides.js; docs/specs/fly-swim-control.md, E3).
   // { type: 'water', level, cells | region, surface | by, bed?, rise?: { by, to } } or { type: 'water', tide, stop: true }

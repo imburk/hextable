@@ -364,4 +364,22 @@ export const objects = [
     initial: 'lying', use: [],
     text: 'Things lying on the ground. Anyone beside them can pick them up; in a fight that is an object interaction.',
   },
+  {
+    // A glyph a spell inscribed (Glyph of Warding; docs/specs/rules-expansion.md, "Build notes: manual spells C3"). One definition for every glyph: what it does, its DC, how near it goes off and for whom are the
+    // instance's (`glyph`, `dc`), set by the cast, and the effect is held by the lasting effect the instance names (`glyph.fx`). The triggers below are only for the path-finding that reads them (`trip` runs the
+    // spell's own effect instead of these steps); `near` here stands for the nearest a glyph can be set to.
+    id: 'glyph', name: 'Glyph', kind: 'thing', source: 'Hextable', tier: 'assist', checked: false,
+    states: {
+      hidden: { name: 'unseen', blocks: [], hidden: true },
+      found: { name: 'spotted', blocks: [] },
+      spent: { name: 'spent', blocks: [] },
+    },
+    initial: 'hidden', find: { to: 'found' }, dc: { find: 15, save: 15 }, magic: true,
+    use: [],
+    triggers: [
+      { on: 'enter', from: ['hidden', 'found'], to: 'spent', effects: [{ manual: 'The glyph goes off: what it does is the spell that inscribed it.' }] },
+      { on: 'near', feet: 5, from: ['hidden', 'found'], to: 'spent', effects: [{ manual: 'The glyph goes off: what it does is the spell that inscribed it.' }] },
+    ],
+    text: 'A glyph inscribed by a spell on the ground or inside a closable container. It waits, nearly imperceptible, until something sets it off; what it does is held by the spell that made it.',
+  },
 ];

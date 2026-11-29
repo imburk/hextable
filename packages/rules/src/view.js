@@ -11,6 +11,7 @@
 // The engine never reads a view and never produces one. Design: docs/specs/hidden-information.md
 import { HEX, boxOf, gridOf, col, parse, squareAround } from './grid.js';
 import { conditionDef, visibleConditions } from './modifiers.js';
+import { glyphKnown } from './durations.js';
 import { DAMAGE_TYPES } from './content/schema.js';
 import { FT, concealed, footprint, inArea, surfaces } from './space.js';
 import { memoryOf, partyView, seenName, sightRule, tileSent } from './vision.js';
@@ -540,6 +541,8 @@ function shownMap(state) {
 function viewEffects(state) {
   const out = [], hidden = hiddenIds(state), zones = viewZones(state), alias = zoneAliases(state);
   for (const fx of state.effects ?? []) {
+    // A glyph's effect (Glyph of Warding) is told only when the party knows of one of its objects: otherwise it would say a glyph is there (docs/specs/rules-expansion.md, C3, decision 13b).
+    if (fx.parts.some((p) => p.glyph) && !glyphKnown(state, fx)) continue;
     const src = classify(state, fx.source), zone = zones.get(fx.id);
     // An effect that is not theirs is sent only for its zone, if it has one they can see (below): as a zone and nothing else.
     if (src !== 'open' && !fx.parts.some((p) => classify(state, p.target) === 'open')) {
@@ -560,6 +563,8 @@ function viewEffects(state) {
         delete q.water;
         // `wall` names the walls a spell raised (Wall of Stone: their ids, whether they stay): the DM's record. Players are sent the walls as ordinary ones and nothing of what made them.
         delete q.wall;
+        // `glyph` names the objects a spell inscribed: the DM's record. Players are sent the objects the party knows of as ordinary ones.
+        delete q.glyph;
         if (q.ends?.who !== undefined && classify(state, q.ends.who) === 'hidden') delete q.ends.who;
         // A modifier that holds against, or not for, a creature they do not know of: that it does, never who.
         for (const k of ['against', 'except']) if (typeof q[k] === 'string' && classify(state, q[k]) === 'hidden') q[k] = 'someone';
@@ -927,6 +932,7 @@ function viewEventsOf(events, state, viewer) {
         break;
       case 'effectStart':
       case 'effectEnd': {                              // a lasting effect that involves one of ours
+        if (ev.hiddenGlyph) break;                     // a glyph the party does not know of (Glyph of Warding): nothing of its spell is told
         const targets = (ev.targets || []).filter((id) => cls(id) !== 'hidden');
         // Whose it was and why it ended (`why` names its caster: "Imp went down") only where they know of its caster.
         // Whose it was only where they know of its caster; why it ended, unless the words name a caster they do not

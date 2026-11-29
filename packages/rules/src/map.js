@@ -3,6 +3,7 @@
 import { col, gridOf } from './grid.js';
 import { TILES, WATER_DEPTH, depthOk } from './content/terrain.js';
 import { CONTENT } from './content/index.js';
+import { CREATURE_TYPES } from './content/schema.js';
 import { WALL_KINDS } from './walls.js';
 import { AMBIENT } from './content/lights.js';
 
@@ -213,6 +214,14 @@ export function lintMap(doc, extra = []) {
         if (!doc.levels.some((l) => l !== level && l.tiles?.[col(o.at)] && l.z + (l.tiles[col(o.at)].h ?? 0) <= z - 10 && l.z + (l.tiles[col(o.at)].h ?? 0) >= z - o.fall)) bad.push(`Object "${o.id}" is a pit ${o.fall} feet deep with no floor within ${o.fall} feet below it.`);
       }
     }
+    // A glyph a spell inscribed (engine/glyphs.js): the effect it belongs to, how it is set off, for whom, and the cast point.
+    if (o.glyph !== undefined) {
+      const g = o.glyph, ok = g && typeof g === 'object' && !Array.isArray(g) && o.def === 'glyph' && typeof g.fx === 'string' && ['enter', 'near', 'use'].includes(g.on)
+        && (g.on === 'near' ? Number.isInteger(g.feet) && g.feet >= 5 && g.feet <= 30 && g.feet % 5 === 0 : g.feet === undefined)
+        && (g.types === undefined || (Array.isArray(g.types) && g.types.length >= 1 && g.types.every((x) => CREATURE_TYPES.includes(x))))
+        && (g.who === undefined || g.who === 'foes') && (g.within === undefined || typeof g.within === 'string') && g.from && Number.isInteger(g.from.q) && Number.isInteger(g.from.r);
+      if (!ok) bad.push(`Object "${o.id}" has a glyph record that is not well formed.`);
+    }
     if (o.dc !== undefined && !(o.dc && typeof o.dc === 'object' && Object.values(o.dc).every((n) => Number.isInteger(n) && n > 0 && n <= 40))) bad.push(`Object "${o.id}" has DCs that are not whole numbers.`);
   }
   // Entries (docs/specs/travel.md, Decision 3): unique ids, each with a start, every start's entry known,
@@ -350,7 +359,11 @@ export const EDITS = {
   object(map, { object }) {
     if (!object || typeof object !== 'object') return 'An object needs a record.';
     const def = Object.hasOwn(CONTENT.objects, object.def) ? CONTENT.objects[object.def] : null;
-    put(map.objects, { ...structuredClone(object), id: object.id ?? nextId(map.objects, 'o'), state: object.state ?? def?.initial });
+    const rec = { ...structuredClone(object), id: object.id ?? nextId(map.objects, 'o'), state: object.state ?? def?.initial };
+    // A DM-drawn object never claims a spell's effect; a glyph a spell inscribed, posted again in the same place (a state edit), keeps its record so that the effect can still take it away.
+    const had = map.objects.find((x) => x.id === rec.id);
+    if (!(had?.glyph !== undefined && had.level === rec.level && had.at?.q === rec.at?.q && had.at?.r === rec.at?.r)) delete rec.glyph; else rec.glyph = structuredClone(had.glyph);
+    put(map.objects, rec);
   },
   unobject: (map, { id }) => drop(map.objects, id, 'object'),
   // A region claims its hexes: any other region on that level gives them up.

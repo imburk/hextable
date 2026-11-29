@@ -33,9 +33,9 @@ const saveOf = (def, resistant) => {
   return { save: r.events.find((e) => e.type === "save"), notes: r.events.filter((e) => e.type === "manual" && e.unsure !== undefined) };
 };
 
-test("the Fire-Casting Statue is marked magical, and no other sample trap is", () => {
+test("the Fire-Casting Statue is marked magical, and no other sample trap is (but the glyph a spell inscribes, #953)", () => {
   assert.equal(CONTENT.objects["fire-casting-statue"].magic, true);
-  assert.deepEqual(Object.values(CONTENT.objects).filter((o) => o.magic).map((o) => o.id), ["fire-casting-statue"]);
+  assert.deepEqual(Object.values(CONTENT.objects).filter((o) => o.magic).map((o) => o.id), ["fire-casting-statue", "glyph"]);      // #953: a glyph is a spell's effect, so Magic Resistance helps against its rune
   assert.deepEqual(lintPack(PACKS[0]), []);
 });
 

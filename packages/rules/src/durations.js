@@ -69,7 +69,7 @@ export function startEffect(s, { name, spell, source, conc, duration, level }) {
 
 // Things this module cannot do itself because they need the engine's placing and zones (engine/resolve.js sets them when it loads): a creature merged
 // with stone comes out of it (`meldEnd(s, ev, creature, melded)`), at the place it went in or the nearest one free.
-export const ON = { meldEnd: null, sizeEnd: null, breath: null };
+export const ON = { meldEnd: null, sizeEnd: null, breath: null, endGlyph: null };
 
 function endPart(s, ev, fx, p) {
   if (p.ended) return;
@@ -97,6 +97,8 @@ function endPart(s, ev, fx, p) {
   if (p.water) endWater(s, ev, fx, p.water);
   // The panels of a wall it raised come down (a `wall` step: Wall of Stone), or stay as ordinary walls if it ran its whole time.
   if (p.wall) endWall(s, ev, fx, p.wall);
+  // The glyphs a spell inscribed come off the map, those not spent (Glyph of Warding).
+  if (p.glyph) ON.endGlyph?.(s, ev, fx, p.glyph);
   // A light it gave goes out (a `light` step: Light).
   if (p.light && t?.light?.fx === fx.id) { delete t.light; ev.push({ type: 'light', id: t.id, bright: 0, dim: 0 }); }
   // An action a spell gave it goes (an `arm` step: Flame Blade).
@@ -163,11 +165,14 @@ export function release(s, ev, fx, id) {
   fx.parts = fx.parts.filter((p) => p.target !== id);
 }
 
+// Does the party know of a glyph effect (Glyph of Warding)? Some object of it is not `hidden`. An effect with no glyph part is not asked.
+export const glyphKnown = (s, fx) => (s.map?.objects ?? []).some((o) => o.glyph?.fx === fx.id && o.state !== 'hidden');
 export function endEffect(s, ev, fx, why) {
   if (!effectsOf(s).includes(fx)) return;
+  const secret = fx.glyph && !glyphKnown(s, fx);          // asked before the glyph's objects come off the map: the players are not told a hidden glyph's effect ended
   s.effects = s.effects.filter((x) => x !== fx);
   for (const p of fx.parts) endPart(s, ev, fx, p);
-  ev.push({ type: 'effectEnd', fx: fx.id, name: fx.name, source: fx.source, targets: targetsOf(fx), why });
+  ev.push({ type: 'effectEnd', fx: fx.id, name: fx.name, source: fx.source, targets: targetsOf(fx), why, ...(secret ? { hiddenGlyph: true } : {}) });
 }
 // A creature finished a Long Rest: each modifier it carries from a lasting effect with `fades: 'longRest'` (Raise Dead's -4 on D20 Tests) moves 1 toward 0, and
 // its part ends at 0 (docs/specs/rules-expansion.md, "Build notes: manual spells B1"). `rested` is the set of creature ids that finished the rest.
