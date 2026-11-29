@@ -258,8 +258,26 @@ test("another wall between the attacker and the struck wall: refused as Total Co
   bad(s, hit(), /Another wall is in the way/);
 });
 
-test("Sneak Attack is not applied to a wall: it is not a creature", () => {
-  const s = field(plain); sure(s); s.entities.fighter.features.sneak = "1d6";
-  const r = ok(apply(s, hit({ adv: "advantage" }), DM));
+test("Sneak Attack is not applied to a wall: it is not a creature (a finesse attack with Advantage, which would add it at a creature)", () => {
+  const mk = () => { const s = field(plain); Object.assign(s.entities.fighter.features, { sneak: "1d6" }); s.entities.fighter.attacks.push({ id: "rapier", name: "Rapier", type: "melee", reach: 5, bonus: 100, damage: "+7", dtype: "piercing", finesse: true }); return s; };
+  const s = mk(), r = ok(apply(s, hit({ attack: "rapier", adv: "advantage" }), DM));
+  assert.equal(att(r).mode, "adv");
   assert.ok(r.events.some((e) => e.type === "note" && /: 7 damage/.test(e.text)), "7 and no more");
+  assert.deepEqual(panels(s).map((w) => w.hp).sort((x, y) => x - y), [173, ...Array(9).fill(180)]);
+});
+
+test("Rage is not renewed by an attack at a wall: it is not an enemy", () => {
+  const s = field(plain); sure(s);
+  const id = ok(apply(s, { type: "spawn", monster: "goblin-warrior", at: { q: 7, r: 0 } }, DM)).events.find((e) => e.type === "spawned").id;
+  Object.assign(s.entities[id], { hp: 5000, maxHp: 5000 });
+  ok(apply(s, { type: "startEncounter", center: { q: 3, r: 0 }, radius: 12 }, DM));
+  for (let i = 0; i < 60 && s.encounter.order[s.encounter.turn ?? 0]?.id !== "fighter"; i++) ok(apply(s, { type: "endTurn", actor: s.encounter.order[s.encounter.turn ?? 0].id }, DM));
+  const fx = { id: "rage-fx", name: "Rage", source: "fighter", renew: true, conc: false, parts: [{ target: "fighter", ends: { on: "turnEnd" }, born: "stale" }] };
+  s.effects.push(fx);
+  ok(apply(s, hit(), DM));
+  assert.equal(s.effects.find((x) => x.id === "rage-fx").parts[0].born, "stale", "not renewed");
+  // The same effect is renewed by an attack at an enemy, so the check above can fail.
+  Object.assign(s.entities[id], { pos: { q: 2, r: 0, z: 0 } }); s.encounter.budget.action = 1;
+  ok(apply(s, { type: "attack", actor: "fighter", target: id, attack: "javelin" }, DM));
+  assert.notEqual(s.effects.find((x) => x.id === "rage-fx").parts[0].born, "stale", "but an attack at an enemy renews it");
 });
