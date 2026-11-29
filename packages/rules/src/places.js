@@ -115,16 +115,19 @@ export function arrivalSpots(map, count, entryId = null, taken = new Set()) {
   const walkable = (p) => p && TILES[ground(map, p).tile.t].cost < Infinity;
   // A start's height (P18): its own `z`, else its level's, else the ground's.
   const zOf = (st) => st.z ?? map.levels.find((l) => l.id === st.level)?.z ?? 0;
-  const mine = entry ? map.starts.filter((st) => st.entry === entry.id)
+  // A circle (Teleportation Circle, C4): they are set down within 5 feet of its object, on the entry's starts that are, else the cells round it, else the nearest free ones.
+  const ring = entry?.kind === 'circle' ? (map.objects ?? []).find((o) => o?.id === entry.object && o.at) : null;
+  const near = (st) => !ring || (st.level === undefined || st.level === ring.level) && gridOf(map).dist(st, ring.at) <= 1;
+  const mine = ring ? map.starts.filter((st) => st.entry === entry.id && near(st)) : entry ? map.starts.filter((st) => st.entry === entry.id)
     : map.starts.some((st) => st.entry === undefined) ? map.starts.filter((st) => st.entry === undefined)
     : map.starts.filter((st) => st.entry === entries[0]?.id);
-  const first = mine[0] ?? parse(Object.keys(map.levels[0].tiles)[0]);
+  const first = ring && !mine.length ? { q: ring.at.q, r: ring.at.r, level: ring.level } : mine[0] ?? parse(Object.keys(map.levels[0].tiles)[0]);
   const start = landing(map, first, zOf(first));
   const spots = [], used = new Set(taken);
   const take = (p) => { spots.push(p); used.add(key(p)); };
   const B = barriers(map), G = gridOf(map);
   const standing = (st) => { const p = landing(map, st, zOf(st)), level = p && ground(map, p)?.level; return walkable(p) && level && !B.solid(level.id, p) ? p : null; };
-  if (entry && !mine.some(standing)) return { problem: `Nobody can stand at ${entry.name}.` };
+  if (entry && !ring && !mine.some(standing)) return { problem: `Nobody can stand at ${entry.name}.` };
   for (const st of mine) {
     if (spots.length >= count) break;
     const p = standing(st);

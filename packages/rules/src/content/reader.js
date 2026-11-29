@@ -280,7 +280,7 @@ const SPELL_KEYS = ['id', 'name', 'source', 'level', 'school', 'classes', 'time'
 const STEP_KEYS = {
   attack: ['kind', 'bonus', 'advantageIf'], save: ['half', 'dc', 'advantageIf'], damage: ['type', 'times', 'withHit'], heal: ['addMod', 'atLeast'], tempHp: ['addMod', 'atLeast'], condition: ['ends', 'escape', 'largest', 'holds', 'escapeDis', 'whileHeld'],
   modifier: ['ends', 'to'], confuse: ['ends'], move: ['dir', 'largest'], fall: [], set: ['of', 'from'], reveal: [], resource: [], counter: [], teleport: ['see', 'familiarity'], cure: [], kill: [], remains: [],
-  endConcentration: [], imbue: [], grant: [], stabilize: [], resize: [], polymorph: ['cr', 'types', 'not', 'size', 'keep', 'early'], meld: [], glyph: [], light: ['replaces'], dispel: ['dc'], revive: ['within', 'unit'], eachTurn: [], endSpell: [], release: [], arm: [], command: [], ward: [], sense: ['feet'], cut: [], water: [], overgrow: [], wall: [], upfall: [], manual: [], summon: ['forms', 'types', 'variants', 'count', 'reassert', 'on', 'over', 'one', 'bond'],
+  endConcentration: [], imbue: [], grant: [], stabilize: [], resize: [], polymorph: ['cr', 'types', 'not', 'size', 'keep', 'early'], meld: [], glyph: [], portal: [], light: ['replaces'], dispel: ['dc'], revive: ['within', 'unit'], eachTurn: [], endSpell: [], release: [], arm: [], command: [], ward: [], sense: ['feet'], cut: [], water: [], overgrow: [], wall: [], upfall: [], manual: [], summon: ['forms', 'types', 'variants', 'count', 'reassert', 'on', 'over', 'one', 'bond'],
 };
 const MOD_KEYS = ['on', 'op', 'value', 'types', 'scope', 'against', 'uses', 'once', 'onFail', 'cost', 'except', 'stack', 'spell', 'from', 'magic', 'when', 'atLeast', 'fades'];
 
@@ -1363,6 +1363,14 @@ export const STEP_SENTENCES = {
     return this.dm(`Step ${at}: a Spell Glyph\'s stored spell (its slot is spent at the cast; what it does is the DM\'s), the diamond dust, a glyph seen or opened by a password, one covered by another object, a surface moved or destroyed other than by the DM\'s map edit, a creature that flies near it, a creature moved onto it by force, a book or carried chest.`);
   },
 
+  // engine/crossing.js `planPortal`, `layPortal`, `crossOver`: map objects of the `portal` definition and a lasting effect that holds the way through; once for the cast.
+  portal({ st, at, say }) {
+    if (st.portal !== true) this.bad(`Step ${at}: the portal step is not true.`);
+    if (!this.fx || this.fx === 'bound' || this.obj) this.bad(`Step ${at}: a portal step is for a spell that lasts.`);
+    say('Once for the cast (it takes a minute, and so cannot be cast in a fight), up to seven cells of the ground within 10 feet (a cell and the cells touching it: a circle of 5 feet radius) become a portal to the permanent circle whose sigil the caster names; the caster must know that sigil, and the circle must be at another place of the world. The cast moves the clock on by a minute.');
+    this.line('A creature that walks into the portal is set down within 5 feet of the far circle, or in the nearest unoccupied space, with the companions and riders that go with it; nothing comes back through it. Outside a fight the portal closes at the caster\'s next action that is not a move into it, when the clock moves, when a fight begins, when it is dispelled, or when the DM ends it.');
+    return this.dm(`Step ${at}: the 50 gp of inks (consumed), the 365 days of casting in one place that make a circle permanent, a creature that is pushed, teleported or flies onto the portal, a destination on another plane, and a place of the world the engine cannot build.`);
+  },
   // resolve.js `upfall`: each creature of the area, and each that comes in, is carried up; the lasting effect holds it there (a `held` part).
   upfall({ st, at, say }) {
     if (st.upfall !== true) this.bad(`Step ${at}: the upfall step is not true.`);

@@ -19,6 +19,7 @@ import { boundEffect, settle, slotsFor, spellOffer } from './rolls.js';
 import { beastWhy, castReaction, CORPSE, checkEnd, confusedOnly, KIT, counterWindow, seesFor, damage, wardCheck, engage, oneOf, reactAgainst, resolve, startEncounter, strikesFirst, strikeStart, summonCount, summonMade, thenFight } from './resolve.js';
 import { roll } from '../rng.js';
 import { glyphStep, inscribe, planGlyph } from './glyphs.js';
+import { layPortal, minutePasses, planPortal } from './crossing.js';
 import { weaponsFor } from '../imbue.js';
 import { incapacitatedBy, speedOf, untrainedGear } from '../modifiers.js';
 
@@ -900,6 +901,8 @@ function castSpell(s, a, ctx, ev, item) {
     const weapon = imbueFor(s, e, sp, a, targets, ctx);
     // Glyph of Warding: the cell or container, the trigger and the stored spell, all checked now, before anything is spent.
     const glyph = planGlyph(s, e, sp, a, ctx, slot, { item, via });
+    // Teleportation Circle: the circle named, the cells it is drawn on, all checked now, before anything is spent.
+    const portal = planPortal(s, e, sp, a, ctx);
 
     // What it costs.
     if (sp.level > 0 && (!via || paysSlot) && !item) {
@@ -951,6 +954,7 @@ function castSpell(s, a, ctx, ev, item) {
     // does not count as the one slot this turn.
     // Subtle Spell: nothing to see being cast, unless a Material component with a cost or one the spell consumes is left.
     endWards(s, ev, e.id, `${e.name} cast a spell`);                    // Sanctuary: the warded creature casts a spell
+    if (portal) minutePasses(s, ev);                                    // the casting takes a minute: the clock moves before the portal's time is counted
     const counteredBy = mm.has.subtle && !(sp.def.costly && !noMaterial) ? null : counterWindow(s, e, sp, ev, comps);
     if (counteredBy) {
       if (glyph?.stored) e.slots[glyph.stored.slot]++;
@@ -1047,6 +1051,7 @@ function castSpell(s, a, ctx, ev, item) {
       if (ter.shell && !shellSeen(s, e)) ev.push({ type: 'manual', actor: e.id, name: sp.name, partial: true, text: `${sp.name}: the caster is hiding, so the engine does not enforce the aura (a refusal would tell the players something is there). The DM keeps creatures other than Constructs and Undead from passing into it or reaching through it.` });
     }
     if (plan && fx) raiseWall(s, e, sp, fx, plan, ev);
+    if (portal && fx) layPortal(s, e, portal, fx, st.dc);
     if (glyph && fx) inscribe(s, e, sp, glyph, fx, { slot: Math.max(slot, sp.level), dc: st.dc, type: a.choice }, ev);
     const before = ev.length;
     const shared = sp.aim === 'area' || (hit.length > 1 && !sp.repeat) ? sharedRolls(s, steps, !!evo.overchannel) : null;

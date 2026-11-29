@@ -565,6 +565,8 @@ function viewEffects(state) {
         delete q.wall;
         // `glyph` names the objects a spell inscribed: the DM's record. Players are sent the objects the party knows of as ordinary ones.
         delete q.glyph;
+        // `portal` names the objects a Teleportation Circle opened, and the place they are on: the DM's record, never sent.
+        delete q.portal;
         if (q.ends?.who !== undefined && classify(state, q.ends.who) === 'hidden') delete q.ends.who;
         // A modifier that holds against, or not for, a creature they do not know of: that it does, never who.
         for (const k of ['against', 'except']) if (typeof q[k] === 'string' && classify(state, q[k]) === 'hidden') q[k] = 'someone';

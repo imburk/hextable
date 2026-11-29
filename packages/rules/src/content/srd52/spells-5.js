@@ -435,10 +435,10 @@ export const spells5 = [
     time: "minute", range: 10, components: ["v","m"], costly: true,
     duration: "1 round", concentration: false, ritual: false,
     target: {"self":true},
-    effects: [{"manual":"Teleportation Circle: the caster draws a 5-foot-radius circle linked to a permanent teleportation circle whose sigil sequence the caster knows on the same plane. A portal stays open in it until the end of the caster's next turn, and a creature entering appears within 5 feet of the destination circle. The caster knows two Material Plane sigil sequences when first able to cast it and can learn more, committing a new one to memory by studying it for 1 minute. Casting it in the same place every day for 365 days makes a permanent circle. The DM moves the creatures."}],
+    effects: [{"portal":true},{"manual":"Teleportation Circle: the engine opens the portal and takes whoever walks into it, with their companions and riders, to the circle whose sigil the caster named; it closes at the caster's next action that is not a move into it, when time passes or when a fight begins. The DM takes the 50 gp of inks (consumed), keeps the 365 days of casting in one place that make a circle permanent, and moves a creature that is pushed, teleported or flying onto the portal."}],
     kinds: ["utility"],
     roll: "none",
-    tier: "manual", checked: true,
+    tier: "assist", checked: true,
     text: "Draws a circle that opens a brief portal to a known permanent teleportation circle on the same plane.",
   },
   {
