@@ -5308,9 +5308,6 @@ export const monsters = [
                 maxHp: {
                   drain: 1
                 }
-              },
-              {
-                manual: "On a successful save the target's Hit Point maximum also decreases, by the halved damage it took: the engine lowers it only on a failure, so the DM lowers it by the damage a successful save took."
               }
             ]
           }

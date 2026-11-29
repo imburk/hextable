@@ -127,6 +127,48 @@ test("0 damage taken (Immunity) lowers nothing and sends nothing", () => {
   assert.equal(maxHps.length, 0);
 });
 
+// ---------- review of #1016 ----------
+test("the Succubus's Draining Kiss lowers the maximum on a failure and on a success alike (SRD: \"Failure or Success\"), by the damage taken", () => {
+  assert.equal(steps("succubus", "draining-kiss")[0].onFail.some((x) => "manual" in x), false, "no manual line is left");
+  for (const pass of [false, true]) {
+    const { w, r, maxHps } = bite({ monster: "succubus", action: "draining-kiss", pass });
+    const sv = r.events.find((e) => e.type === "save" && e.id === "wizard");
+    assert.equal(sv.success, pass);
+    const taken = r.events.filter((e) => e.type === "damage" && e.target === "wizard").reduce((n, e) => n + e.amount, 0);
+    assert.ok(taken > 0, "half of 3d8 is at least 1");
+    assert.equal(w.maxHp, 300 - taken, pass ? "a success: the halved damage" : "a failure: all of it");
+    assert.equal(w.maxLost, taken);
+    assert.equal(maxHps.length, 1);
+    assert.equal(r.events.some((e) => e.type === "manual" && /successful save/.test(e.text ?? "")), false);
+  }
+});
+
+test("Aid ending on a creature a drain has brought below Aid's own points: the maximum stops at 0 and the creature dies, never below 0", () => {
+  // The wizard: maximum 8, Aid makes it 13, a bite drains it; when Aid ends, 5 comes off what is left.
+  const aided = (base) => bite({ prep: (w, foe, s) => {
+    Object.assign(w, { maxHp: base, hp: base, tempHp: 1000 });      // the temporary points soak the bite, so only the maximum moves
+    const c = s.entities.cleric; c.slots = { ...c.slots, 2: 2 }; c.slotsMax = { ...c.slotsMax, 2: 2 };
+    for (const k of ["prepared", "spells"]) if (!c[k]?.includes("aid")) (c[k] ??= []).push("aid");
+    ok(apply(s, { type: "place", actor: "cleric", to: { q: -1, r: 0 } }, DM));
+    ok(apply(s, { type: "cast", actor: "cleric", spell: "aid", targets: ["wizard"], slot: 2 }, DM));
+    assert.equal(w.maxHp, base + 5);
+  } });
+  const probe = aided(100), n = probe.necrotic;      // the same seed and setup: the same bite
+  assert.ok(n > 5);
+  for (const [left, dies] of [[3, true], [5, true], [6, false]]) {      // what the maximum is after the bite, with Aid still on
+    const { s, w, necrotic } = aided(n + left - 5);
+    assert.equal(necrotic, n);
+    assert.deepEqual([w.maxHp, w.dead ?? false], [left, false]);
+    const r = ok(apply(s, { type: "endEffect", effect: s.effects.find((x) => x.spell === "aid").id }, DM));
+    assert.equal(w.maxHp, Math.max(0, left - 5), "never below 0");
+    assert.ok(w.hp >= 0 && w.hp <= w.maxHp);
+    assert.equal(w.dead === true, dies, `left ${left}`);
+    assert.equal(r.events.some((e) => e.type === "died" && e.id === "wizard"), dies);
+    assert.deepEqual(r.events.filter((e) => e.type === "maxHp" && e.id === "wizard").map((e) => e.maxHp), [Math.max(0, left - 5)]);
+    if (dies) assert.equal(w.hp, 0);
+  }
+});
+
 // ---------- the lint ----------
 const SRC = "homebrew:drainmax";
 const spell = (effects) => ({
@@ -153,6 +195,11 @@ test("lint: maxHp is { drain: 1, of? } after a damage step of its list; `of` is 
   bad(spell([P, { heal: { drain: 1, of: "necrotic" } }]), /of: 'necrotic'/);
   bad(spell([N, { heal: { drain: 1, of: "fire" } }]), /of: 'fire'/);
   bad(spell([N, { maxHp: { drain: 1, of: "mauve" } }]), /damage type/);
+  // `of` is counted from the damage steps nearest above it (the run that lands together), not from any earlier one.
+  const C = { condition: "prone" };
+  bad(spell([N, C, P, { maxHp: { drain: 1, of: "necrotic" } }]), /of: 'necrotic'/);
+  bad(spell([N, C, P, { heal: { drain: 1, of: "necrotic" } }]), /of: 'necrotic'/);
+  assert.deepEqual(problems(spell([P, C, P, N, { maxHp: { drain: 1, of: "necrotic" } }])), []);
 });
 
 // ---------- a creature remade from its sheet keeps the reduction ----------

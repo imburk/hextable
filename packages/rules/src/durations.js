@@ -77,13 +77,33 @@ export function startEffect(s, { name, spell, source, conc, duration, level, her
 // with stone comes out of it (`meldEnd(s, ev, creature, melded)`), at the place it went in or the nearest one free.
 export const ON = { meldEnd: null, sizeEnd: null, breath: null, endGlyph: null };
 
+// A Hit Point maximum goes down by `n`: never below 0, current Hit Points stay within it, and at 0 the creature dies (SRD, "Hit Point Maximum of 0. A creature dies if its Hit Point
+// maximum reaches 0."), whatever kind it is and whatever wards it has: this is the rule, not an effect that kills. One path for the `maxHp` step (effects.js; `drained`: the loss is kept as
+// `maxLost`, which a Long Rest gives back) and for a lasting effect that raised the maximum and ends (`endPart`: Aid ending on a creature a drain has since brought below Aid's own points).
+export function lowerMaxHp(s, ev, t, n, drained = false) {
+  const was = t.maxHp;
+  t.maxHp = Math.max(0, t.maxHp - n);
+  if (drained && was > t.maxHp) t.maxLost = (t.maxLost ?? 0) + (was - t.maxHp);
+  t.hp = Math.min(t.hp, t.maxHp);
+  ev.push({ type: 'maxHp', id: t.id, maxHp: t.maxHp, hp: t.hp });
+  if (t.maxHp > 0) return;
+  t.dead = true; t.hp = 0;
+  if (Number.isFinite(s.clock)) t.diedAt = s.clock; else delete t.diedAt;      // as engine/rolls.js `died` (which imports this file, so it is not called from here)
+  ev.push({ type: 'died', id: t.id });
+  concentrationLost(s, ev, t, `${t.name} died`);
+}
+
 function endPart(s, ev, fx, p) {
   if (p.ended) return;
   p.ended = true;
   const t = s.entities[p.target];
   if (p.cond && t?.cond[p.cond]?.effect === fx.id) { delete t.cond[p.cond]; ev.push({ type: 'condEnd', id: t.id, cond: p.cond }); }
   // A Hit Point maximum it raised comes down again; current Hit Points stay within it.
-  if (p.hpMax && t && !t.dead) { t.maxHp -= p.hpMax; t.hp = Math.min(t.hp, t.maxHp); ev.push({ type: 'maxHp', id: t.id, maxHp: t.maxHp, hp: t.hp }); }
+  // A maximum a drain has lowered since (`maxLost`) may reach 0 here, and then the creature dies (`lowerMaxHp`).
+  if (p.hpMax && t && !t.dead) {
+    if (p.hpMax > 0) lowerMaxHp(s, ev, t, p.hpMax);
+    else { t.maxHp -= p.hpMax; t.hp = Math.min(t.hp, t.maxHp); ev.push({ type: 'maxHp', id: t.id, maxHp: t.maxHp, hp: t.hp }); }
+  }
   // A form it held ends: what the form replaced is put back (forms.js).
   if (p.form && t?.form?.fx === fx.id) {
     // The size the form puts back (`form.kept.size`) already carries every change of size made under it or before it (engine/world.js `resize`); those changes are in the creature's own size from now on.

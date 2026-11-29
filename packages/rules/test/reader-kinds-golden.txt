@@ -202,7 +202,7 @@ Action "Gloom Bolt": an action. In a fight it spends the creature's action.
       It dies, even a character at 0 Hit Points.
     If this damage kills it:
       What is left of its body is a pile of dust.
-    The target's Hit Point maximum decreases by the Cold damage taken.
+    The target's Hit Point maximum decreases by the Cold damage taken. After a save for half damage it is lowered on a success too, by the halved damage taken (the one step after the damage that a success does not skip). At a maximum of 0 the creature dies.
     The attacker regains Hit Points equal to half the Cold damage dealt (drain 0.5), rounded down.
   On a miss:
     It has the Invisible condition. (The engine does nothing for a creature that already has it, is at 0 Hit Points, or is immune to it.)
