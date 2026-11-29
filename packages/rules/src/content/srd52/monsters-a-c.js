@@ -3687,7 +3687,10 @@ export const monsters = [
                 type: "acid"
               },
               {
-                manual: "The target's Hit Point maximum is reduced by the acid damage taken."
+                maxHp: {
+                  drain: 1,
+                  of: "acid"
+                }
               }
             ]
           }

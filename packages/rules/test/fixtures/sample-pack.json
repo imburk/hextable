@@ -184,14 +184,21 @@
           ]
         },
         {
+          "maxHp": {
+            "drain": 1,
+            "of": "necrotic"
+          }
+        },
+        {
           "heal": {
-            "drain": 0.5
+            "drain": 0.5,
+            "of": "necrotic"
           }
         }
       ],
       "tier": "auto",
       "checked": false,
-      "text": "A lance of grey light; a creature it drops to 0 Hit Points dies at once and leaves only dust. The caster regains half the damage it does to each creature."
+      "text": "A lance of grey light; a creature it drops to 0 Hit Points dies at once and leaves only dust. Each creature's Hit Point maximum drops by the damage it takes, and the caster regains half the damage it does to each creature."
     },
     {
       "id": "hb-sample-hollow-floor",

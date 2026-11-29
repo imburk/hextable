@@ -170,6 +170,8 @@ export function carryPlay(e, fresh, record, sheet) {
   // A creature at 0 Hit Points, or dead, stays at 0 (and `dead` is carried below): a new maximum does not stand it up. One above 0 keeps
   // its damage, and at least 1.
   const lost = e.maxHp - e.hp;
+  // A Hit Point maximum lowered by a drain (`maxHp` step: `maxLost`) stays lowered: the new maximum less the reduction, at least 1; a Long Rest gives it back (rests.js).
+  if (e.maxLost > 0) { fresh.maxLost = Math.min(e.maxLost, Math.max(0, fresh.maxHp - 1)); fresh.maxHp -= fresh.maxLost; if (!fresh.maxLost) delete fresh.maxLost; }
   fresh.hp = e.hp > 0 && !e.dead ? Math.max(1, fresh.maxHp - lost) : 0;
   // `riding` and `rider` (companions.md, Decision 8): a creature remade on its mount (or under its rider) rides on (DEBT W13). `coins`, the purse
   // (docs/specs/shops.md, Decision 5), is kept as `xp` is.

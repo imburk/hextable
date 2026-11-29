@@ -3916,7 +3916,9 @@ export const monsters = [
                 type: "necrotic"
               },
               {
-                manual: "If the target is a creature, its Hit Point maximum decreases by the damage taken."
+                maxHp: {
+                  drain: 1
+                }
               }
             ]
           }
@@ -5303,7 +5305,12 @@ export const monsters = [
                 type: "psychic"
               },
               {
-                manual: "Whether the save succeeds or fails, the target's Hit Point maximum decreases by an amount equal to the damage taken."
+                maxHp: {
+                  drain: 1
+                }
+              },
+              {
+                manual: "On a successful save the target's Hit Point maximum also decreases, by the halved damage it took: the engine lowers it only on a failure, so the DM lowers it by the damage a successful save took."
               }
             ]
           }
@@ -6419,7 +6426,19 @@ export const monsters = [
                 type: "necrotic"
               },
               {
-                manual: "The target must be willing or Grappled, Incapacitated or Restrained. Its Hit Point maximum decreases by the necrotic damage taken, and the vampire regains Hit Points equal to that amount."
+                maxHp: {
+                  drain: 1,
+                  of: "necrotic"
+                }
+              },
+              {
+                heal: {
+                  drain: 1,
+                  of: "necrotic"
+                }
+              },
+              {
+                manual: "The target must be willing or Grappled, Incapacitated or Restrained."
               }
             ]
           }
@@ -6580,7 +6599,19 @@ export const monsters = [
                 type: "necrotic"
               },
               {
-                manual: "The target must be willing or Grappled, Incapacitated or Restrained. Its Hit Point maximum decreases by the necrotic damage taken, and the vampire regains Hit Points equal to that amount. A Humanoid reduced to 0 Hit Points by this damage and then buried rises the next sunset as a Vampire Spawn under the vampire's control. Usable in bat or vampire form only."
+                maxHp: {
+                  drain: 1,
+                  of: "necrotic"
+                }
+              },
+              {
+                heal: {
+                  drain: 1,
+                  of: "necrotic"
+                }
+              },
+              {
+                manual: "The target must be willing or Grappled, Incapacitated or Restrained. A Humanoid reduced to 0 Hit Points by this damage and then buried rises the next sunset as a Vampire Spawn under the vampire's control. Usable in bat or vampire form only."
               }
             ]
           }
@@ -8157,7 +8188,12 @@ export const monsters = [
                 type: "necrotic"
               },
               {
-                manual: "The target's Hit Point maximum decreases by the damage taken. A Humanoid slain by this attack rises 24 hours later as a Zombie under the wight's control, unless it is restored to life or its body is destroyed. The wight can control at most twelve zombies at a time."
+                maxHp: {
+                  drain: 1
+                }
+              },
+              {
+                manual: "A Humanoid slain by this attack rises 24 hours later as a Zombie under the wight's control, unless it is restored to life or its body is destroyed. The wight can control at most twelve zombies at a time."
               }
             ]
           }
@@ -8528,7 +8564,9 @@ export const monsters = [
                 type: "necrotic"
               },
               {
-                manual: "If the target is a creature, its Hit Point maximum decreases by the damage taken."
+                maxHp: {
+                  drain: 1
+                }
               }
             ]
           }

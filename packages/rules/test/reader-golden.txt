@@ -1466,11 +1466,18 @@ On a hit:
 It makes a Constitution saving throw.
 On a failure:
   It takes 2d6 necrotic damage.
+  The target's Hit Point maximum decreases by the damage taken.
   The attacker regains Hit Points equal to the damage dealt (drain 1), rounded down.
+It makes a Constitution saving throw.
+On a failure:
+  It takes 1d6 piercing damage.
+  It takes 2d6 necrotic damage. It lands together with the damage before it, as one instance of damage.
+  The target's Hit Point maximum decreases by the Necrotic damage taken.
+  The attacker regains Hit Points equal to the Necrotic damage dealt (drain 1), rounded down.
 The caster picks the creatures, each one only once; none of them can be the caster, since the spell does harm; a wall between the caster and a creature keeps it from being picked.
 Saving throws are against the caster's spell save DC.
 Spell attack rolls use the caster's spell attack bonus; a ranged one reaches as far as the spell's range, a melee one 5 feet. A Critical Hit doubles the damage dice behind it.
-Cast with a higher slot, +1d6 for each level above 3rd. It grows only the first damage step (3d6 necrotic); the other 1 stays as written.
+Cast with a higher slot, +1d6 for each level above 3rd. It grows only the first damage step (3d6 necrotic); the other 3 stay as written.
 On a later turn, as an action, the caster can do this again at a new aim of the same kind, at the level it was cast at, while the spell lasts and the caster is its source. It is not a new casting: no slot, no components, no Counterspell, and Concentration is not made again. In a fight it spends the Magic action.
 It lasts up to 1 minute. The engine times it, and when it ends, so does everything it put on creatures.
 It needs Concentration: it also ends if the caster loses Concentration or begins concentrating on another spell.
