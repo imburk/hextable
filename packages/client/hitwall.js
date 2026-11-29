@@ -20,18 +20,21 @@ export function strikeOf(e, id) {
   if (!hits.some((x) => 'damage' in x && !x.when?.length)) return null;
   return { id: def.id, name: def.name, type: st.attack, ...(st.attack === 'melee' ? { reach: c.reach ?? 5 } : { range: c.range ?? [80, 320] }) };
 }
-// The Explore tab's rows (#986): "Attack a wall" for each attack record of `e` with a wall in reach, at most two. `dry` (the DM's and a solo screen) is the engine's answer on a copy; without it
-// (an online player's) a wall within reach is enough and the table refuses after Send. Nothing is spent outside a fight, so the rows are for one (the Attack group has the aim there).
+// The Explore tab's rows (#986, #990): "Attack a wall" for each attack record of `e` with a wall in reach, then for each of its own actions that is one weapon attack (`strikeOf`: a monster's Scimitar), at most two
+// in all. `dry` (the DM's and a solo screen) is the engine's answer on a copy; without it (an online player's) a wall within reach is enough and the table refuses after Send. Nothing is spent outside a fight,
+// so the rows are for one (the Attack group has the aim there).
 export function wallRows(S, e, { dry = null, mode = null } = {}) {
   if (!S?.map || !e?.pos || S.encounter || e.bond?.noAttack || e.dead || e.hp <= 0) return [];
-  const rows = [];
-  for (const atk of e.attacks ?? []) {
-    const walls = wallsToHit(S, e, atk, dry ? wallOk(e.id, atk.id, dry) : null);
-    if (!walls.length) continue;
-    const w = walls[0], armed = mode?.kind === 'attack' && mode.id === atk.id;
-    rows.push({ id: `hitwall:${atk.id}`, kind: 'arm', label: 'Attack a wall', sub: `${atk.name} \u00b7 ${w.feet ? `${w.feet} ft` : 'beside you'}${w.dir ? ` ${w.dir}` : ''}`, why: '', armed, mode: { kind: 'attack', id: atk.id } });
-    if (rows.length === 2) break;
-  }
+  const rows = [], mine = (e.actions ?? []).filter((x) => !x.multiattack && strikeOf(e, x.id)), ids = new Set(mine.map((x) => x.id));
+  const add = (id, atk, kind) => {
+    const walls = wallsToHit(S, e, atk, dry ? wallOk(e.id, id, dry) : null);
+    if (!walls.length) return;
+    const w = walls[0], armed = mode?.kind === kind && mode.id === id;
+    rows.push({ id: `hitwall:${id}`, kind: 'arm', label: 'Attack a wall', sub: `${atk.name} \u00b7 ${w.feet ? `${w.feet} ft` : 'beside you'}${w.dir ? ` ${w.dir}` : ''}`, why: '', armed, mode: kind === 'action' ? { kind, id, area: false, aim: null } : { kind, id } });
+  };
+  // an attack record whose id is also a weapon action of the creature is that action to the engine (it reads the action first), and a monster aims it as one: its row is the action's, below
+  for (const atk of e.attacks ?? []) { if (rows.length === 2) break; if (!ids.has(atk.id)) add(atk.id, atk, 'attack'); }
+  for (const def of mine) { if (rows.length === 2) break; add(def.id, strikeOf(e, def.id), 'action'); }
   return rows;
 }
 

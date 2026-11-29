@@ -12,7 +12,7 @@ import { objectKnown, regionsInSight, sightRule, tileSent, unknown } from '../vi
 import { EDITS, lintMap, OVERGROWN_COST } from '../map.js';
 import { hiddenFrom } from '../sight.js';
 import { holds, zonesOf } from '../zones.js';
-import { barriers, clipWall, distToSegment, HIT_ON, nearestSegment, objectDef, objectHexes, objectSegment, reachOf, SQUARE_CLIP } from '../walls.js';
+import { barriers, clipWall, crosses, distToSegment, HIT_ON, nearestSegment, objectDef, objectHexes, objectSegment, reachOf, SQUARE_CLIP } from '../walls.js';
 import { itemName } from '../derive.js';
 import { confusedNow, effectsOf, restamp } from '../durations.js';
 import { incapacitated, modifiers, speedOf, walksOn, lendCasterSight, wardsBinding, warded } from '../modifiers.js';
@@ -1135,6 +1135,14 @@ export function pickWall(s, e, a, reach, ctx) {
   const G = gridOf(s.map);
   const d = here === level ? Math.min(...footprint(e, e.pos, G).map((h) => distToSegment(G.center(h), [seg.a, seg.b]) - FT / 2)) : Infinity;
   d <= reach + 1e-9 || fail(`That wall is out of reach. ${e.name}'s attack reaches ${reach} ft.`);
+  // Total Cover (SRD "Cover"): another wall, a shut door or an object that blocks sight on the level, across the line from the attacker's nearest cell centre to the nearest point of the
+  // struck segment, means the wall can't be targeted directly. The struck segment itself, and one that only touches the line at its end, do not count.
+  if (here === level) {
+    const from = footprint(e, e.pos, G).map((h) => G.center(h)).reduce((m, c) => (distToSegment(c, [seg.a, seg.b]) < distToSegment(m, [seg.a, seg.b]) ? c : m));
+    const dx = seg.b[0] - seg.a[0], dy = seg.b[1] - seg.a[1], len = dx * dx + dy * dy, u = len ? Math.max(0, Math.min(1, ((from[0] - seg.a[0]) * dx + (from[1] - seg.a[1]) * dy) / len)) : 0, near = [seg.a[0] + u * dx, seg.a[1] + u * dy];
+    const same = (p, q) => (p[0] === seg.a[0] && p[1] === seg.a[1] && q[0] === seg.b[0] && q[1] === seg.b[1]) || (q[0] === seg.a[0] && q[1] === seg.a[1] && p[0] === seg.b[0] && p[1] === seg.b[1]);
+    barriers(s.map).segments(level, 'sight').some(([p, q]) => !same(p, q) && crosses(from, near, p, q) && distToSegment(near, [p, q]) > 1e-6) && fail('Another wall is in the way.');
+  }
   return { level, seg: { id: seg.id, kind: seg.kind, a: seg.a, b: seg.b }, wall: seg.door ? null : s.map.walls.find((w) => w.id === seg.id) ?? null, feet: Math.max(0, d) };
 }
 // A stand-in for a panel of a Wall of Stone as the thing an attack roll is made against: its Armor Class and Hit Points are the record's, and Poison and Psychic damage do

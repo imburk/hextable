@@ -290,6 +290,42 @@ export default async function stonewall(browser, url) {
           if (!evs.length || evs.some((n) => n !== 'Scimitar')) throw new Error(`the goblin's attacks: ${JSON.stringify(evs)}`);
           await wait(page, () => window.hextable.mode.kind === 'move', null, 5000);
         });
+
+        // #990 (DEBT W85): a monster's own Explore tab, outside a fight: the Scimitar's row arms the action, the wall is lit, a tap breaks the panel.
+        await run.do('outside a fight: a goblin\'s Explore tab offers Attack a wall with its Scimitar, the aim lights the wall, a tap breaks the panel', async () => {
+          await page.evaluate(() => window.hextable.act({ type: 'endEncounter' }));
+          await wait(page, () => !window.hextable.state.encounter, null, 15000);
+          await idle();
+          await page.evaluate(() => window.hextable.act({ type: 'mapEdit', ops: [{ op: 'wall', wall: { ...window.__w2, id: 'monster-row', hp: 1 } }] }));
+          await wait(page, () => window.hextable.state.map.walls.some((x) => x.id === 'monster-row'), null, 10000);
+          spots = await beside('monster-row');
+          await page.evaluate((at) => window.hextable.act({ type: 'spawn', monster: 'goblin-warrior', at, name: 'Gob3' }), spots.stand);
+          await wait(page, () => Object.values(window.hextable.state.entities).some((e) => e.name === 'Gob3'), null, 10000);
+          const gob = await state(page, (S) => Object.values(S.entities).find((e) => e.name === 'Gob3').id);
+          for (let go = 0; go < 12; go++) {
+            const was = await walls();
+            await closePanels(page); await openChar(page); await page.evaluate((g) => window.hextable.select(g), gob); await sleep(300);
+            await panelTab(page, 'explore');
+            const row = '#ap-explore [data-row="hitwall:scimitar"]';
+            await wait(page, (q) => !!document.querySelector(q), row, 8000);
+            if (go === 0) await shot('13-monster-row');
+            await page.click(row);
+            await wait(page, () => window.hextable.mode.kind === 'action' && window.hextable.mode.id === 'scimitar');
+            await sleep(400);
+            const v = await view();
+            if (!v.lit || !/lit wall/.test(v.hint)) throw new Error(`the monster's aim does not light the wall outside a fight: ${JSON.stringify(v)}`);
+            if (go === 0) await shot('14-monster-aim');
+            await tapHex(spots.tap);
+            await wait(page, (n) => window.hextable.state.timeline.filter((e) => e.type === 'attack' && e.wall).length > n, was, 15000);
+            await idle();
+            if (!(await standing('monster-row'))) break;
+          }
+          if (await standing('monster-row')) throw new Error('twelve swings from the Explore tab and the panel stands');
+          if (await state(page, (S) => !!S.encounter)) throw new Error('an attack at a wall started a fight');
+          const evs = await state(page, (S, g) => S.timeline.filter((e) => e.type === 'attack' && e.wall && e.actor === g).map((e) => e.name), gob);
+          if (!evs.length || evs.some((n) => n !== 'Scimitar')) throw new Error(`the goblin's attacks: ${JSON.stringify(evs)}`);
+          await wait(page, () => window.hextable.mode.kind === 'move', null, 5000);
+        });
       } finally { await ctx.close(); }
     });
   }

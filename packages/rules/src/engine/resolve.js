@@ -25,7 +25,7 @@ import { conditionName, incapacitated, incapacitatedBy, judge, modifiers, speedO
 import { fitsHit, freeHitCasts, hitChoicesOf, hitInstruction } from '../hitchoices.js';
 import { ARENA_RADIUS, ask, blocked, fillMove, unblocked, castAbilOf, current, ownerOf, dying, fail, fighters, hostile, inFight, living, mod, mountOf, partyOf, pocketOf, riderOf, rollDice, rolledOf, RUN, RuleError, spellStats, steering, tellDM, together, turnBudget, up } from './shared.js';
 import { circlesFor, cutWall, editMap, wallActor, resize, sizeEnd, aloft, below, creatureType, carry, forcedStep, forcedStride, holdsOf, catchUp, riderLanding, cornerFree, fightPlace, fitsOn, followMasters, initiativeSort, joinEncounter, joinLead, lookAround, objectShown, sideOf, tieOf, nearestFree, objectActor, objectName, objectStep, objectZ, isPile, sense, ownCount, pileAt, pileId, reveal, rollInit, roomAt, showPlace, unfollow, unhide } from './world.js';
-import { acOf, passive, attackTypes, bestSave, boundEffect, condition, grip, cure, dealt, deathSave, heal, kill, modifier, eachTurn, endSpell, arm, ward, command, confuse, COMMAND_WORDS, imbue, bestType, recharge, renew, rerollSave, rescue, resistFailure, rollMode, savingThrow, settle, slotsFor, spellOffer, tempHp } from './rolls.js';
+import { acOf, passive, attackTypes, bestSave, boundEffect, condition, grip, cure, dealt, deathSave, heal, kill, modifier, eachTurn, endSpell, arm, ward, command, confuse, COMMAND_WORDS, imbue, bestType, recharge, renew, rerollSave, rescue, resistFailure, rollMode, savingThrow, settle, slotsFor, spellOffer, tempHp, underwaterWeapon, grantNow } from './rolls.js';
 import { died, dispel, revive, shine, stabilise } from './rolls.js';       // `stabilize`, `light` and `dispel` steps (KIT)
 import { makeEntity, tryLand } from './sheets.js';
 import { grantItems } from './characters.js';
@@ -1847,22 +1847,28 @@ export function strikeWall(s, e, atk0, picked, ev, { more = [], left = [] } = {}
   const mine = modifiers(s, e, 'attack.roll', sit, 'attacker'), adv = [...mine.advantage], dis = [...mine.disadvantage];
   if (ranged && picked.feet > atk.range[0]) dis.push('long range');
   if (ranged && living(s).some((o) => up(o) && hostile(o, e) && !incapacitated(o) && apart(s, o, e) <= 1 && canSee(s, o, e) !== 'no')) dis.push('enemy within 5 ft');
+  // Underwater Combat (rolls.js `underwaterWeapon`): judged by the attacker alone; a wall is under nothing.
+  const water = underwaterWeapon(s, e, atk, picked.feet / FT, false), miss = water.miss;
+  if (water.dis) dis.push(water.dis);
   const heavy = heavyWeak(e, atk);
   if (heavy) dis.push(heavy);
+  const grant = grantNow(e);                                                         // the DM's `adv` (rolls.js `withGrant`)
+  if (grant) (grant.mode === 'advantage' ? adv : dis).push(grant.label);
   const mode = adv.length && !dis.length ? 'adv' : dis.length && !adv.length ? 'dis' : 'normal';
   unhide(s, e, ev, 'attack');                                                        // an attack roll gives away where it is
   const r1 = die(s, 20), r2 = mode === 'normal' ? null : die(s, 20);
   const nat = mode === 'adv' ? Math.max(r1, r2) : mode === 'dis' ? Math.min(r1, r2) : r1;
   const extra = rollDice(s, mine.dice), bonus = atk.bonus + mine.add + extra.total;
   const critRoll = nat === 20 || (!atk.spell && e.critOn && nat >= e.critOn);
-  let hit = panel ? nat !== 1 && (critRoll || nat + bonus >= w.ac) : undefined, lift = null;
-  if (panel && !hit && nat !== 1) { lift = rescue(s, e, 'attack.roll', w.ac - (nat + bonus), ev); if (lift?.success) hit = true; }
-  const total = nat + bonus + (lift?.add ?? 0), crit = panel ? !!(hit && critRoll) : !!critRoll;
+  let hit = panel ? !miss && nat !== 1 && (critRoll || nat + bonus >= w.ac) : undefined, lift = null;
+  if (panel && !hit && !miss && nat !== 1) { lift = rescue(s, e, 'attack.roll', w.ac - (nat + bonus), ev); if (lift?.success) hit = true; }
+  const total = nat + bonus + (lift?.add ?? 0), crit = miss ? false : panel ? !!(hit && critRoll) : !!critRoll;
   ev.push({ type: 'attack', actor: e.id, target: null, wall: true, name: atk.name, rolls: r2 ? [r1, r2] : [r1], nat, total, ...(panel ? { ac: w.ac, hit, crit } : { crit }), mode,
-    why: mode === 'adv' ? adv : mode === 'dis' ? dis : [], ...(lift ? { rescued: { name: lift.name, dice: lift.dice, add: lift.add } } : {}), ...(extra.extra.length ? { extra: extra.extra } : {}),
+    why: miss ? [miss] : mode === 'adv' ? adv : mode === 'dis' ? dis : [], ...(lift ? { rescued: { name: lift.name, dice: lift.dice, add: lift.add } } : {}), ...(extra.extra.length ? { extra: extra.extra } : {}),
     dice: [...d20Faces(r1, r2, nat), ...extra.dice], bonus: atk.bonus + mine.add });
   useUp(s, ev, mine.used);
   if (s.encounter) s.encounter.flags[`attacked:${e.id}`] = true;
+  if (miss) return { hit: panel ? false : undefined, crit: false };                  // under water, beyond the weapon's normal range: no roll can hit
   if (panel && !hit) return { hit, crit: false };
   // Damage as an attack rolls it (a critical hit doubles the dice), what its features add (`dealt`), then what the wall takes.
   const rs = [roll(s, atk.damage, { crit })];
