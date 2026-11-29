@@ -341,7 +341,9 @@ export const EDITS = {
   wall(map, { wall }) {
     if (!wall || typeof wall !== 'object') return 'A wall needs a record.';
     const rec = { kind: 'wall', ...structuredClone(wall), id: wall.id ?? nextId(map.walls, 'w') };
-    delete rec.from;                         // a DM-drawn wall never claims a lasting effect
+    // A DM-drawn wall never claims a lasting effect; a panel a spell made, posted again in the same place (a Hit Points edit), keeps the claim so that the effect can still take it down.
+    const had = map.walls.find((w) => w.id === rec.id), same = had?.from !== undefined && had.level === rec.level && JSON.stringify(had.a) === JSON.stringify(rec.a) && JSON.stringify(had.b) === JSON.stringify(rec.b);
+    if (same) rec.from = had.from; else delete rec.from;
     put(map.walls, rec);
   },
   unwall: (map, { id }) => drop(map.walls, id, 'wall'),

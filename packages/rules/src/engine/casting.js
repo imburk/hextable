@@ -9,11 +9,11 @@ import { entered, shiftZone, snapshot, spaceOf, zonesOf } from '../zones.js';
 import { globesOf, inGlobe, silentAt } from '../terrain.js';
 import { apart, footprint, FT, gap, ground, landing, overlapAt, sizeOf, under, unseenAt } from '../space.js';
 import { canSee, hiddenFrom, lightAt } from '../sight.js';
-import { seenName, unknown } from '../vision.js';
+import { objectKnown, seenName, sightRule, tileSent, unknown } from '../vision.js';
 import { canReact, instruction, reactionsOf } from '../reactions.js';
 import { able, ask, BOND_MAX, castAbilOf, control, current, ent, ownerOf, fail, mountOf, riderOf, RuleError, featOf, ft, hostile, inFight, living, mod, need, roomForCompanions, spellStats, tellDM, turnBudget, unblocked, up } from './shared.js';
-import { targetable, aimArea, aimObject, aimWall, areaHexes, below, feetLeft, creatureType, creatures, lookAround, panelCells, panelCuts, shellSeen, fitsOn, placeCreature, reveal, roomAt, showPlace, summonCaster, unhide } from './world.js';
-import { barriers, crosses, objectDef, objectSegment } from '../walls.js';
+import { targetable, aimArea, aimObject, aimWall, areaHexes, below, feetLeft, creatureType, creatures, lookAround, objectShown, panelCells, panelCuts, shellSeen, fitsOn, placeCreature, reveal, roomAt, showPlace, summonCaster, unhide } from './world.js';
+import { barriers, crosses, objectBlocks, objectDef, objectSegment } from '../walls.js';
 import { lintMap, MAP_LIMITS } from '../map.js';
 import { boundEffect, settle, slotsFor, spellOffer } from './rolls.js';
 import { beastWhy, castReaction, CORPSE, checkEnd, confusedOnly, KIT, counterWindow, seesFor, damage, wardCheck, engage, oneOf, reactAgainst, resolve, startEncounter, strikesFirst, strikeStart, summonCount, summonMade, thenFight } from './resolve.js';
@@ -43,7 +43,7 @@ export function layPanels(s, e, feet, most, hex, toward) {
 // What a Wall of Stone cast needs to be true, before anything is spent: { level, panels, thick, hp, cells (the cells its panels run through), side }.
 // Refused (nothing changes): panels that are too many or too long, that do not touch, that cross one another, that reach farther than the range or off the map, a level the map does not have,
 // a panel across a door or any object that stands on a line, or one in a hex a solid object fills. A panel may cross a map wall (merging with the stone is the DM's, and a secret door is a wall).
-export function wallPlan(s, e, name, most, range, a) {
+export function wallPlan(s, e, name, most, range, a, player = false) {
   !s.map.holding || fail(`${name} needs a battle map.`);
   const G = gridOf(s.map), thick = a.thick === undefined ? true : a.thick, kind = thick ? PANEL.thick : PANEL.thin, wantSide = a.side === undefined ? 'near' : a.side;
   typeof thick === 'boolean' || fail(`Say whether ${name} is the thick wall (true) or the thin one (false).`);
@@ -77,14 +77,17 @@ export function wallPlan(s, e, name, most, range, a) {
     }
   });
   // A door (or anything else that stands on a line: a traced door is the same) and a hex a solid object fills are in the way. An undiscovered door stands as a wall and is not.
+  // A player is refused only for an object the party knows of: a refusal for one in a place not yet shown would tell them it is there. The wall stands through such an object and the DM is told (`through`).
+  const cells = panelCells(s.map, level.id, panels), inCells = new Set(cells.map(col)), aware = (o) => !player || (sightRule(s) === 'rooms' ? objectShown(s.map, o) : objectKnown(s, o)), through = [];
   for (const o of s.map.objects) {
     if (o.level !== level.id) continue;
     const seg = objectSegment(o, G), st = objectDef(o)?.states[o.state];
-    if (seg && !st?.hidden && panels.some((p) => crosses(p.a, p.b, seg[0], seg[1]))) fail(`${name} can't be raised through a door.`);
+    const door = seg && !st?.hidden && panels.some((p) => crosses(p.a, p.b, seg[0], seg[1])), solid = !seg && objectBlocks(o, 'move') && inCells.has(col(o.at));
+    if (!door && !solid) continue;
+    if (aware(o)) fail(door ? `${name} can't be raised through a door.` : `${name} can't be raised where something solid stands.`);
+    through.push(o.name ?? objectDef(o).name);
   }
-  const cells = panelCells(s.map, level.id, panels), B = barriers(s.map);
-  if (cells.some((h) => B.solid(level.id, h))) fail(`${name} can't be raised where something solid stands.`);
-  return { level: level.id, panels, thick, hp: kind.hp, cells, side: wantSide };
+  return { level: level.id, panels, thick, hp: kind.hp, cells, side: wantSide, through };
 }
 
 // The wall goes up (after the lasting effect exists, before the steps run): every panel is a map wall that carries the effect's id and its Hit Points; the creatures it cuts are pushed to a side
@@ -101,7 +104,7 @@ function raiseWall(s, e, sp, fx, plan, ev) {
   if (problems.length) throw new Error(`Wall of Stone made a map that does not pass its own checks: ${problems[0]}`);
   fx.parts.push({ target: e.id, wall: { map: s.map.id, ids, kept: false } });
   const cut = (pos, t) => plan.panels.some((p) => panelCuts(s, plan.level, p, { ...t, pos }));
-  const casterAt = G.center(e.pos), told = [], stuck = [], unknownHere = [];
+  const casterAt = G.center(e.pos), told = [], stuck = [];
   const zonesBefore = snapshot(s), moved = [];
   for (const t of living(s)) {
     const first = plan.panels.find((p) => panelCuts(s, plan.level, p, t));
@@ -128,18 +131,43 @@ function raiseWall(s, e, sp, fx, plan, ev) {
       if (to) break;
     }
     if (!to) { stuck.push(t); continue; }
-    if (living(s).some((o) => o.id !== t.id && !knownTo(s, e, o) && overlapAt(o, o.pos, t, to, G))) unknownHere.push(t);
     t.pos = { ...to };
     moved.push(t);
     ev.push({ type: 'moved', id: t.id, path: [{ ...to }], forced: true });
     if (other) note(`${t.name} was pushed to the other side of the wall: there was no room on the side the caster chose.`);
+  }
+  // A creature the caster's side does not know of may now share a space with one that was pushed (the landing was chosen blind to it, so that where a seen creature lands tells nothing), or with
+  // another such creature. Nobody is left in one space: the unknown one moves to the nearest free cell, one the party cannot see if there is any (nothing is told), else the nearest, and is found there.
+  const seenByParty = (t, h) => {
+    const at = { q: h.q, r: h.r, z: t.pos.z };
+    return footprint(t, at, G).some((f) => tileSent(s, plan.level, f)) && living(s).some((p) => p.side === 'party' && !p.dead && canSee(s, p, spotOf(t, at)) !== 'no');
+  };
+  for (const u of living(s)) {
+    if (knownTo(s, e, u) || !living(s).some((o) => o.id !== u.id && overlapAt(o, o.pos, u, u.pos, G))) continue;
+    const free = [];
+    for (let n = 1; n <= 8; n++) {
+      const ring = G.range(u.pos, n).filter((h) => G.dist(h, u.pos) === n).sort((x, y) => x.q - y.q || x.r - y.r);
+      for (const h of ring) {
+        const spot = landing(s.map, { q: h.q, r: h.r }, u.pos.z);
+        if (!spot || ground(s.map, spot)?.level.id !== plan.level || cut(spot, u)) continue;
+        try { placeCreature(s, u, spot, { ignore: (o) => o.id === u.id }); if (roomAt(s, u, spot)) continue; } catch (err) { if (err instanceof RuleError) continue; throw err; }
+        free.push(spot);
+      }
+      if (free.some((spot) => !seenByParty(u, spot)) || n >= 8) break;
+    }
+    const spot = free.find((x) => !seenByParty(u, x)) ?? free[0];
+    if (!spot) { note(`${u.name} shares a space with another creature after ${sp.name} and the engine found no free space near it. The DM moves one of them.`); continue; }
+    u.pos = { ...spot };
+    ev.push({ type: 'moved', id: u.id, path: [{ ...spot }], forced: true });
+    if (seenByParty(u, spot)) { reveal(s, u, ev); unhide(s, u, ev, 'found'); note(`${u.name} was in the way of ${sp.name} and every free space near it is in the party's sight, so it was moved there and is found.`); }
+    else note(`${u.name} was in the way of ${sp.name} (cut by a panel, or where a pushed creature landed) and was moved to the nearest free space the party cannot see.`);
   }
   entered(s, ev, KIT, zonesBefore);                                  // pushed into a zone: it goes off
   if (moved.length) lookAround(s, ev, moved);
   else lookAround(s, ev);
   for (const t of stuck) note(`${t.name} is cut by ${sp.name} and has no room on either side to be pushed to, so the engine left it where it is. The DM decides what happens to it: if it is surrounded, it makes a Dexterity saving throw, and on a success uses its Reaction to move up to its Speed out of the enclosure.`);
   for (const t of told) note(`${t.name} is cut by ${sp.name} but is riding or being ridden, which the engine does not move. The DM pushes it to a side of the wall.`);
-  for (const t of unknownHere) note(`${t.name} was pushed into a space where a creature the caster's side does not know of stands. The DM decides where it goes.`);
+  for (const name of plan.through) note(`${sp.name}: a panel runs through ${name}, which the party does not know of (a refusal would have told them it is there). The DM decides what becomes of it.`);
   note(`${sp.name}: ${plan.panels.length} panel${plan.panels.length === 1 ? '' : 's'} of stone (AC ${PANEL.ac}, ${plan.hp} Hit Points each, Immune to Poison and Psychic damage) now stand on the map. They are 10 feet high and are not broken by the engine: the DM takes a destroyed panel off the map.`);
 }
 
@@ -808,7 +836,7 @@ function castSpell(s, a, ctx, ev, item) {
     // aimed at creatures may target one inside, and has no effect on it (as an invalid target: `warded`, below); the inside is left out of the area of one aimed at an area. What the caster stands in is judged by where it stands, never by who is hidden in it.
     const globes = globesOf(s).filter((fx) => Math.max(slot, sp.level) <= fx.level - 1 && !inGlobe(s, fx, e)), globed = (x) => globes.some((fx) => inGlobe(s, fx, x));
     if (wallStep) {
-      plan = wallPlan(s, e, sp.name, wallStep.wall.panels, range, a);
+      plan = wallPlan(s, e, sp.name, wallStep.wall.panels, range, a, ctx.role !== 'dm');
       hexes = plan.cells;
     } else if (sp.aim === 'area') {
       // A wall (a placed Line) may say which way it runs: `toward`, a space on its line (absent, it runs across the line from the caster to `hex`).

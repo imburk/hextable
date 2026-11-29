@@ -2690,7 +2690,7 @@ const stoneWorld = (extra = {}) => ({
     for (const [id, q, r] of [["fighter", 4, 0], ["rogue", -6, 1], ["wizard", 0, 0], ["cleric", -6, 2]]) w.must({ type: "place", actor: id, to: { q, r } });
     Object.assign(s.entities.wizard, { owner: w.ids.Pat, ownerName: "Pat", spells: [...s.entities.wizard.spells, "wall-of-stone"], slots: { ...s.entities.wizard.slots, 5: 2 }, slotsMax: { ...s.entities.wizard.slotsMax, 5: 2 } });
     if (extra.region) {
-      const east = Object.keys(s.map.levels[0].tiles).filter((k) => { const [q, r] = k.split(",").map(Number); return 5 * (q + r / 2) > 21; });
+      const east = Object.keys(s.map.levels[0].tiles).filter((k) => { const [q, r] = k.split(",").map(Number); return 5 * (q + r / 2) > 19; });
       s.map.regions = [{ id: "east", name: "East", level: "ground", hexes: east, revealed: false }];
     }
   },
@@ -2710,8 +2710,19 @@ test("wall of stone: a hidden creature cut by the wall, and one standing where t
     plain: (w) => { burn(w, { q: -9, r: -3 }); burn(w, { q: -9, r: -3 }); },
   });
   assert.ok(/does not know of/.test(JSON.stringify(hidden.raw.dm)) || /Wall of Stone/.test(JSON.stringify(hidden.raw.dm)), "the DM is told");
-  const f = hidden.w.state.entities[Object.keys(hidden.w.state.entities).find((id) => hidden.w.state.entities[id].name === hidden.w.state.entities.fighter.name)];
+  const st = hidden.w.state, f = st.entities.fighter;
   assert.ok(5 * (f.pos.q + f.pos.r / 2) < 20, "the seen creature was pushed to the caster's side");
+  const all = Object.values(st.entities).filter((e) => !e.dead);
+  assert.ok(!all.some((a) => all.some((b) => b !== a && a.pos.q === b.pos.q && a.pos.r === b.pos.r)), "nobody shares a space: the unknown creatures were moved");
+  assert.ok(all.filter((e) => e.hidden).length === 2, "and stayed hidden: the spaces they went to are out of the party's sight");
+});
+test("wall of stone: a solid object in a region the party has not been shown does not refuse a player's cast, in the world with it or without; the DM is told", () => {
+  const { hidden } = twin(stoneWorld({ region: true }), {
+    hide: (w) => { w.state.map.objects.push({ id: "stat", def: "statue", level: "ground", at: { q: 5, r: -2 }, state: "standing" }); },
+    plain: () => {},
+  });
+  assert.ok(/runs through/.test(JSON.stringify(hidden.raw.dm)), "the DM is told");
+  assert.equal(hidden.w.state.map.walls.filter((x) => x.from).length, 0, "the wall was taken down again at the end of the script");
 });
 test("wall of stone: panels across a region not yet shown, with a hidden creature in it, are sent as ordinary walls clipped to what the party knows", () => {
   twin(stoneWorld({ region: true }), {

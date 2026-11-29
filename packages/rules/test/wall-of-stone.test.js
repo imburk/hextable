@@ -204,17 +204,20 @@ test("held to its full 10 minutes the walls stay, without `from`, with their Hit
   assert.equal(t.map.walls.length, 0);
 });
 
-test("the DM's unwall takes a panel down, and the walls of an ended effect skip it and a wall drawn over its id", () => {
+test("the DM's unwall takes a panel down, and the walls of an ended effect skip it and a wall drawn over its id elsewhere; an hp edit in place keeps the panel the effect's", () => {
   const s = field();
-  ok(cast(s, { hex: { q: 4, r: 0 } }));
-  const [first, second] = mine(s);
+  ok(cast(s, W));
+  const [first, second, third] = mine(s);
   ok(apply(s, { type: "mapEdit", ops: [{ op: "unwall", id: first.id }] }, DM));
   assert.equal(s.map.walls.length, 9);
-  // The DM draws a wall of its own over a panel's id: it is the DM's now (its `from` is dropped) and stays.
-  ok(apply(s, { type: "mapEdit", ops: [{ op: "wall", wall: { ...second, from: second.from } }] }, DM));
+  // An hp edit (the same panel, in the same place): it is still the effect's.
+  ok(apply(s, { type: "mapEdit", ops: [{ op: "wall", wall: { ...third, hp: 100 } }] }, DM));
+  assert.deepEqual([s.map.walls.find((w) => w.id === third.id).hp, s.map.walls.find((w) => w.id === third.id).from], [100, third.from]);
+  // The DM draws another wall over a panel's id, moved: it is the DM's now (its `from` is dropped) and stays.
+  ok(apply(s, { type: "mapEdit", ops: [{ op: "wall", wall: { ...second, b: [second.b[0] + 1, second.b[1]] } }] }, DM));
   assert.ok(!("from" in s.map.walls.find((w) => w.id === second.id)));
   ok(apply(s, { type: "endEffect", effect: fxOf(s).id }, DM));
-  assert.deepEqual(s.map.walls.map((w) => w.id), [second.id], "only the one the DM took over is left");
+  assert.deepEqual(s.map.walls.map((w) => w.id), [second.id], "the edited panel came down with the effect; only the one the DM took over is left");
 });
 
 test("players are sent an ordinary wall: nothing of hp, ac, from or the effect's walls; the DM is sent the whole record", () => {
@@ -242,4 +245,47 @@ test("the cast event names the cells the panels run through, and a wall in a fig
   assert.ok(ev.hexes.length >= 10 && ev.hexes.every((h) => Number.isInteger(h.q)));
   assert.equal(s.encounter.budget.action, 0);
   assert.equal(mine(s).length, 10);
+});
+
+test("a pushed creature never shares a space with one the party does not know of: the unknown one moves to a free space the party cannot see, else it is found there", () => {
+  const unseen = (s) => { for (const [id, q, r] of [["rogue", -9, 5], ["cleric", -9, 6]]) ok(apply(s, { type: "place", actor: id, to: { q, r } }, DM)); };
+  // The fighter is cut at (4,0) and lands on (3,0), where a hidden goblin stands; so does a second hidden goblin, cut on the line at (3,2), onto another hidden one.
+  const s = field(), f = s.entities.fighter;
+  onLine(s); unseen(s);
+  const g = ok(apply(s, { type: "spawn", monster: "goblin-warrior", at: { q: -12, r: 6 }, name: "Lurker", hidden: true }, DM)).events[0].id;
+  s.entities[g].pos = { q: 3, r: 0, z: 0 };
+  const r = ok(cast(s, W));
+  const here = (a, b) => a.pos.q === b.pos.q && a.pos.r === b.pos.r;
+  assert.ok(!Object.values(s.entities).some((a) => !a.dead && Object.values(s.entities).some((b) => b !== a && !b.dead && here(a, b))), "nobody shares a space");
+  assert.deepEqual([f.pos.q, f.pos.r], [3, 0], "the seen creature lands where it would with nobody there");
+  assert.ok(s.entities[g].hidden, "the goblin is still hidden if a space out of the party's sight was found");
+  assert.ok(r.events.some((e) => e.type === "manual" && e.partial && /Lurker|Goblin/.test(e.text) && /cannot see|sight/.test(e.text)));
+});
+
+test("when every free space near the unknown creature is in the party's sight it is found there, and the DM is told; nobody shares a space", () => {
+  const s = field(), f = s.entities.fighter;
+  onLine(s);
+  const g = ok(apply(s, { type: "spawn", monster: "goblin-warrior", at: { q: -12, r: 6 }, name: "Lurker", hidden: true }, DM)).events[0].id;
+  s.entities[g].pos = { q: 3, r: 0, z: 0 };
+  rock(s, (x) => x > 20);             // the far side of the wall (which the party could not see) cannot be stood on: every free space is in sight
+  for (const k of Object.keys(s.map.levels[0].tiles)) { const [q, r] = k.split(",").map(Number); if (5 * (q + r / 2) > 20 && s.map.levels[0].tiles[k].t !== "rock") s.map.levels[0].tiles[k] = { t: "rock" }; }
+  const r = ok(cast(s, W));
+  const u = s.entities[g];
+  assert.ok(!(u.pos.q === f.pos.q && u.pos.r === f.pos.r), "no shared space");
+  assert.ok(!u.hidden, "found");
+  assert.ok(r.events.some((e) => e.type === "revealed" && e.id === g) && r.events.some((e) => e.type === "manual" && e.partial && /found/.test(e.text)));
+});
+
+test("a solid object or a door the party does not know of does not refuse the cast for a player: the wall stands and the DM is told; the DM's own cast, or one over a known object, is refused", () => {
+  const mk = () => { const s = field(); s.entities.wizard.owner = "pat"; return s; };
+  const s = mk();
+  ok(apply(s, { type: "mapEdit", ops: [{ op: "object", object: { id: "st", def: "statue", level: "ground", at: { q: 5, r: -2 }, state: "standing" } }] }, DM));
+  s.map.regions = [{ id: "east", name: "East", level: "ground", hexes: ["5,-2"], revealed: false }];
+  const P = { role: "player", userId: "pat" };
+  const r = apply(s, { type: "cast", actor: "wizard", spell: "wall-of-stone", slot: 5, ...W }, P);
+  ok(r);
+  assert.ok(r.events.some((e) => e.type === "manual" && e.partial && /runs through/.test(e.text)));
+  s.map.regions[0].revealed = true;
+  const t = apply(structuredClone(s), { type: "cast", actor: "wizard", spell: "wall-of-stone", slot: 5, ...W }, P);
+  assert.ok(!t.ok && /something solid/.test(t.error), "known: refused");
 });
