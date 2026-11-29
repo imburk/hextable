@@ -51,10 +51,13 @@ async function run(browser, url, label, opts) {
         await sleep(700);
         const v = await page.evaluate(async ([i]) => {
           const h = window.hextable, R = h.R.inner ?? h.R, a = R.actors.get(i), G = (await import('./shared/grid.js')).gridOf(h.state.map), w = G.toWorld(h.state.entities[i].pos);
-          return { melded: !!a.melded, dx: Math.hypot(a.x - w.x, a.z - w.z), y: a.y, label: a.el.textContent, op: a.el.style.opacity, cls: a.el.classList.contains('melded') };
+          // the wall point may lie in the next cell, whose ground can stand higher than the cleric's on a random map: the marker sinks below the ground of the cell it is drawn in
+          const m = h.state.entities[i].melded, c = G.cell(m.x, m.y), lv = h.state.map.levels.find((l) => l.id === m.level), { stand } = await import('./three-build.js');
+          const ground = stand(h.state.map, { q: c.q, r: c.r, z: lv?.z ?? h.state.entities[i].pos.z }).y;
+          return { melded: !!a.melded, dx: Math.hypot(a.x - w.x, a.z - w.z), y: a.y, ground, label: a.el.textContent, op: a.el.style.opacity, cls: a.el.classList.contains('melded') };
         }, [id]);
         if (!v.melded || !v.cls) throw new Error(`not drawn as melded: ${JSON.stringify(v)}`);
-        if (!(v.y < before - 0.3)) throw new Error(`the token did not sink: ${before} -> ${v.y}`);
+        if (!(v.y < v.ground - 0.3)) throw new Error(`the token did not sink: ground ${v.ground}, drawn at ${v.y} (it stood at ${before})`);
         if (!(v.dx > 0.3)) throw new Error(`the marker is still at the old space (${v.dx})`);
         if (!/in the stone/.test(v.label) || Number(v.op) >= 1) throw new Error(`label ${JSON.stringify(v)}`);
         await shot('melded');
