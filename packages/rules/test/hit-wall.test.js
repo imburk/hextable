@@ -129,7 +129,7 @@ test("refused, and nothing changes: no wall near the point, out of reach, an unk
   bad(s, hit({ at: { x: -30, y: 5 } }), /No such wall/);                                  // a window is not a wall
   bad(s, hit({ target: "rogue" }), /not at a wall/);
   bad(s, hit({ option: "grapple" }), /not at a wall/);
-  bad(s, hit({ adv: "advantage" }), /not at a wall/);
+  bad(s, hit({ adv: "advantage" }), /Only the DM grants/, player);                        // a player's `adv` is refused as `attack` refuses it
   bad(s, hit({ wall: panels(s)[0].id }), /not the wall/, player);                           // a player never names a wall by id
   bad(s, hit({ wall: "no-such" }), /No such wall/);                                         // the DM may, and is refused for one that is not there
   ok(apply(s, hit({ at: undefined, wall: panels(s)[5].id }), DM));                          // but is reached from here? the fighter is 5 feet from every panel's line
@@ -211,4 +211,55 @@ test("the hit is a copy-on-write: the walls array and the record the restore cop
   ok(apply(s, hit(), DM));
   assert.notEqual(s.map.walls, walls, "a new array");
   assert.equal(JSON.stringify(walls), recs, "the old one is as it was");
+});
+
+// ---------- #989: the DM's adv, underwater weapons, another wall in the way ----------
+const att = (r) => r.events.find((e) => e.type === "attack");
+const wet = (s, z = -10) => { for (const k of Object.keys(s.map.levels[0].tiles)) s.map.levels[0].tiles[k] = { t: "water", depth: 40 }; s.entities.fighter.pos = { ...s.entities.fighter.pos, z }; };
+
+test("the DM's adv applies to the roll at a wall (two dice, the reason told); a bad value is refused; no roll made is told, not dropped", () => {
+  const s = field(plain); sure(s);
+  const a = att(ok(apply(s, hit({ adv: "advantage" }), DM)));
+  assert.equal(a.mode, "adv"); assert.deepEqual(a.why, ["DM grants Advantage"]); assert.equal(a.rolls.length, 2);
+  const d = att(ok(apply(field(plain), hit({ adv: "disadvantage" }), DM)));
+  assert.equal(d.mode, "dis"); assert.deepEqual(d.why, ["DM grants Disadvantage"]);
+  bad(field(plain), hit({ adv: "lots" }), /'advantage' or 'disadvantage'/);
+  const s2 = field(plain); s2.entities.fighter.attacks.find((x) => x.id === "longsword").bonus = null;
+  const r = ok(apply(s2, hit({ adv: "advantage" }), DM));
+  assert.ok(r.events.some((e) => e.type === "manual" && /no attack roll was made/.test(e.text)));
+});
+
+test("under water: a melee weapon without Piercing has Disadvantage; a Swim Speed, a Piercing weapon, an Unarmed Strike or dry land do not", () => {
+  const why = (setup, id = "longsword") => { const s = field(plain); sure(s); wet(s); setup?.(s); return att(ok(apply(s, hit({ attack: id }), DM))); };
+  assert.deepEqual(why().why, ["weapon underwater"]); assert.equal(why().mode, "dis");
+  assert.equal(why((s) => { s.entities.fighter.speeds = { ...s.entities.fighter.speeds, swim: 30 }; }).mode, "normal", "a Swim Speed");
+  assert.equal(why(null, "javelin").mode, "normal", "Piercing");
+  assert.equal(why(null, "unarmed-strike").mode, "normal", "an Unarmed Strike is no weapon attack");
+  const s = field(plain); sure(s); assert.equal(att(ok(apply(s, hit(), DM))).mode, "normal", "dry land");
+});
+
+test("under water: a ranged weapon attack has Disadvantage within normal range and automatically misses beyond it, a panel unharmed", () => {
+  const s = field(plain); wet(s);
+  const f = s.entities.fighter, jav = f.attacks.find((x) => x.id === "javelin-thrown");
+  Object.assign(jav, { bonus: 100, damage: "+7" });
+  const a = att(ok(apply(s, hit({ attack: "javelin-thrown" }), DM)));
+  assert.deepEqual([a.mode, a.why], ["dis", ["ranged weapon underwater"]]);
+  const s2 = field(plain); wet(s2); Object.assign(s2.entities.fighter.attacks.find((x) => x.id === "javelin-thrown"), { bonus: 100, damage: "+7", range: [1, 60] });
+  const r = ok(apply(s2, hit({ attack: "javelin-thrown" }), DM)), m = att(r);
+  assert.deepEqual(m.why, ["beyond normal range underwater"]); assert.equal(m.hit, false); assert.equal(m.crit, false);
+  assert.ok(panels(s2).every((w) => w.hp === 180), "nothing hurt");
+});
+
+test("another wall between the attacker and the struck wall: refused as Total Cover, nothing changes; a wall that only touches the end, or a window, does not", () => {
+  const s = field(plain); sure(s);
+  s.map.walls.push({ id: "win", level: "ground", kind: "window", a: [17.5, -10], b: [17.5, 10] });
+  ok(apply(structuredClone(s), hit(), DM));                                                          // a window blocks no sight: not cover
+  s.map.walls.push({ id: "block", level: "ground", kind: "wall", a: [17.5, -10], b: [17.5, 10] });
+  bad(s, hit(), /Another wall is in the way/);
+});
+
+test("Sneak Attack is not applied to a wall: it is not a creature", () => {
+  const s = field(plain); sure(s); s.entities.fighter.features.sneak = "1d6";
+  const r = ok(apply(s, hit({ adv: "advantage" }), DM));
+  assert.ok(r.events.some((e) => e.type === "note" && /: 7 damage/.test(e.text)), "7 and no more");
 });
