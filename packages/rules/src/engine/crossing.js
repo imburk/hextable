@@ -104,6 +104,7 @@ export function crossOver(s, ev, action, ctx) {
   const queue = Array.isArray(s.crossing) ? s.crossing : [];
   delete s.crossing;
   if ((s.effects ?? []).some(isPortalFx)) close(s, ev, action, queue);
+  closeParked(s, ev, action);
   if (queue.length) takeThrough(s, ev, queue, ctx);
   sweep(s);
 }
@@ -116,6 +117,19 @@ function close(s, ev, action, queue) {
     const entering = queue.some((q) => q.fx === fx.id && q.id === fx.source);
     if (fx.portal.clock !== s.clock) endEffect(s, ev, fx, 'time passed');
     else if (typeof action?.actor === 'string' && action.actor === fx.source && !entering) endEffect(s, ev, fx, 'the caster did something else');
+  }
+}
+
+// A caster that crossed and then acts where it is closes the portal it left behind in a parked place, as it would have in the place it was laid.
+function closeParked(s, ev, action) {
+  const who = action?.actor;
+  if (typeof who !== 'string' || !Object.hasOwn(s.entities, who)) return;
+  for (const rec of Object.values(s.parked ?? {})) {
+    for (const fx of [...(rec?.effects ?? [])]) {
+      if (!isPortalFx(fx) || fx.source !== who) continue;
+      endEffect(rec, ev, fx, 'the caster did something else');
+      if (Array.isArray(rec.map?.objects)) rec.map.objects = rec.map.objects.filter((o) => o.portal?.fx !== fx.id);
+    }
   }
 }
 

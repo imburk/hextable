@@ -108,7 +108,7 @@ test("stepping in takes the whole party to the circle, with the table", () => {
   assert.ok(Math.max(Math.abs(f.pos.q - ring.at.q), Math.abs(f.pos.r - ring.at.r)) <= 2);
 });
 
-test("a companion goes with its master, and a rider with its mount", () => {
+test("a companion goes with its master", () => {
   const s = game();
   ok(cast(s));
   const o = portals(s)[0];
@@ -201,7 +201,40 @@ test("a player is sent the portal object and nothing of where it leads", () => {
   ok(cast(s, { node: playerNode(s, "tavern"), entry: playerEntry(s, "tavern", "circle") }, PAT));
   const v = json(view(s, { role: "player", userId: "pat" }));
   assert.ok(v.includes('"def":"portal"'), "the party sees its own portal");
-  assert.ok(!v.includes("Sun over wave") || true);
+  assert.ok(!json(view(s, { role: "player", userId: "pat" }).effects).includes("tavern"), "no effect names the place");
   assert.ok(!/"portal":\{[^}]*"(map|ids|node)"/.test(v), "no part of the effect names its place");
   assert.ok(!v.includes('"crossing"'));
+});
+
+test("a caster that crossed closes the portal it left behind by acting at the destination; a stayer then does not cross", () => {
+  const s = game();
+  ok(cast(s));
+  const at = portals(s)[0].at;
+  ok(apply(s, { type: "place", actor: "fighter", to: { q: at.q - 1, r: at.r } }, DM));
+  ok(apply(s, { type: "move", actor: "wizard", to: at }, DM));
+  assert.equal(s.place, "tavern");
+  assert.ok(s.parked.keep.effects.some((x) => x.portal), "still open for a stayer");
+  ok(apply(s, { type: "search", actor: "wizard" }, DM));
+  assert.ok(!s.parked.keep.effects.some((x) => x.portal));
+  assert.ok(!s.parked.keep.map.objects.some((o) => o.def === "portal"));
+  assert.ok(s.parked.keep.entities.fighter);
+  ok(apply(s, { type: "goTo", node: "keep" }, DM));
+  ok(apply(s, { type: "move", actor: "fighter", to: at }, DM));
+  assert.equal(s.place, "keep", "the stayer did not cross");
+});
+
+test("a rider and its mount cross together", () => {
+  const s = game();
+  ok(cast(s));
+  const at = portals(s)[0].at;
+  const r = ok(apply(s, { type: "spawn", monster: "warhorse", at: { q: at.q - 1, r: at.r } }, DM));
+  const horse = r.events.find((e) => e.type === "spawned").id;
+  s.entities[horse].side = "party";
+  ok(apply(s, { type: "place", actor: "fighter", to: { q: at.q - 2, r: at.r } }, DM));
+  // Mounting the Large horse puts the rider where the horse's space touches the portal: the pair is taken through as one.
+  const out = ok(apply(s, { type: "mount", actor: "fighter", mount: horse }, DM));
+  assert.equal(s.place, "tavern");
+  const arrived = out.events.find((e) => e.type === "arrived");
+  assert.deepEqual([...arrived.ids].sort(), ["fighter", horse].sort(), "the rider and its mount went together");
+  assert.ok(s.entities.fighter && s.entities[horse]);
 });

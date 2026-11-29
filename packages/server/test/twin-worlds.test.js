@@ -3080,6 +3080,8 @@ function ghostAtCircle(n, name = "Ghost") {
   };
 }
 const burnTwin = (w) => { w.state.seq += 1; };
+// The hidden creature stands on a cell of the far circle that the party never takes (the sixth of seven; one creature crosses). A hidden creature on a cell the party would take shifts where it lands
+// (`arrivalSpots` counts it as occupying its cell): accepted by spec 10c, as `loadMap` does today, and not something a byte-for-byte twin can pin.
 test("teleportation circle (twin 1): a hidden creature standing at the far circle, on a cell the party does not take, is sent the same as none when the party crosses", () => {
   const { hidden } = twin(portalWorld([
     castPortal(),
