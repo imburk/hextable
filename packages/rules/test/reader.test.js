@@ -194,6 +194,9 @@ const FIXTURES = [
   // #953: a glyph (`glyph`) a spell inscribes on the map and takes off when it ends.
   base('warding-mark', 'Warding Mark', { level: 3, school: 'abjuration', range: 'touch', duration: 'until dispelled', target: { self: true }, costly: true, components: ['v', 's', 'm'], time: 'hour', tier: 'assist', kinds: ['damage'], roll: 'save:dex',
     choice: { of: 'damageType', from: ['acid', 'fire'] }, effects: [{ glyph: 'rune' }, { manual: 'A glyph that is seen or answered with a password is the DM\'s.' }], higher: { slot: { damage: '1d8' } } }),
+  // #963: a portal (`portal`) a spell opens on the ground to a far circle, closed when it ends.
+  base('way-gate', 'Way Gate', { level: 5, school: 'conjuration', range: 10, duration: '1 round', target: { self: true }, costly: true, components: ['v', 'm'], time: 'minute', tier: 'assist', kinds: ['utility'],
+    effects: [{ portal: true }, { manual: 'The inks and a creature moved onto the portal by force are the DM\'s.' }] }),
   base('upward-fall', 'Upward Fall', { level: 7, school: 'transmutation', range: 100, duration: '1 minute', concentration: true, tier: 'assist', kinds: ['control'], roll: 'save:dex', target: { area: { shape: 'cylinder', size: 50, height: 100 } },
     zone: { on: ['enter'], atCast: true, effects: [{ upfall: true }] }, effects: [{ upfall: true }, { manual: 'A loose object is the DM\'s.' }] }),
   // Wave 5 part 3: an area laid out from a space (`area.space`) with a zone that goes off on foes the caster sees, moves with its caster and gives it a modifier beside it; and a circle (`zone.ward`, a choice of `ward`, `higher.slot.hours`).

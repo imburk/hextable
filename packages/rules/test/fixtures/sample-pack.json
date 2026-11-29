@@ -1155,6 +1155,37 @@
       "tier": "assist",
       "checked": false,
       "text": "A mark scratched on the floor or inside a chest that bursts when it is trodden on or opened."
+    },
+    {
+      "id": "hb-sample-way-gate",
+      "name": "Way Gate",
+      "source": "homebrew:sample",
+      "level": 5,
+      "school": "conjuration",
+      "classes": [
+        "wizard"
+      ],
+      "time": "minute",
+      "range": 10,
+      "components": [
+        "v",
+        "m"
+      ],
+      "costly": true,
+      "duration": "1 round",
+      "concentration": false,
+      "ritual": false,
+      "target": {
+        "self": true
+      },
+      "effects": [
+        {
+          "portal": true
+        }
+      ],
+      "tier": "assist",
+      "checked": false,
+      "text": "Draws a circle on the ground that opens a brief way to a far circle whose mark the caster knows."
     }
   ]
 }

@@ -110,7 +110,7 @@ function setup(sp, seed, opts) {
   wiz.spells.push(sp.id);
   // A portal spell needs a world with a circle the caster knows the sigil of (the dummy game stands in a place of it).
   if (sp.def?.effects?.some((st) => 'portal' in st)) {
-    s.world = { id: 'dryrun', version: 1, hash: 'dryrun', root: 'here', nodes: { here: { id: 'here', kind: 'map', name: 'Here' }, there: { id: 'there', kind: 'map', name: 'There', entries: [{ id: 'ring', name: 'Ring', kind: 'circle', sigil: 'Dry run' }] } }, routes: [], tables: [], sigils: { [CASTER]: [{ node: 'there', entry: 'ring' }] } };
+    s.world = { id: 'dryrun', version: 1, hash: 'dryrun', root: 'here', nodes: { here: { id: 'here', kind: 'map', name: 'Here' }, there: { id: 'there', kind: 'map', name: 'There', entries: [{ id: 'ring', name: 'Ring', kind: 'circle', sigil: 'Dry run' }] } }, routes: [], tables: [], sigils: { [CASTER]: [{ 'node': 'there', entry: 'ring' }] } };
     s.place = 'here';
   }
   const { hex, list } = spotted(sp);
@@ -165,7 +165,7 @@ function castOf(sp, game, opts) {
   else if (sp.aim === 'area' && game.hex) a.hex = game.hex;
   else if (sp.aim === 'object') a.object = 'dryrun-chest';
   else if (sp.aim === 'self' && sp.def.effects.some((st) => 'glyph' in st)) a.at = { q: 1, r: 0 };
-  else if (sp.aim === 'self' && sp.def.effects.some((st) => 'portal' in st)) Object.assign(a, { at: { q: 1, r: 0 }, node: 'there', entry: 'ring' });
+  else if (sp.aim === 'self' && sp.def.effects.some((st) => 'portal' in st)) Object.assign(a, { at: { q: 1, r: 0 }, 'node': 'there', entry: 'ring' });
   else if (sp.aim === 'wall') a.wall = { level: game.s.map.levels[0].id, x: 2.5, y: 0 };
   else if (sp.aim === 'self' && sp.teleport) a.hex = { q: Math.max(1, Math.min(Math.floor(sp.teleport.feet / FT / 2), 6)), r: 0 };
   const pick = sp.def.choice;

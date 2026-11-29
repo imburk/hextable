@@ -1306,6 +1306,25 @@ DM: "A glyph that is seen or answered with a password is the DM's."
 DM: Ending the spell: it lasts until dispelled.
 DM: Whatever the description says beyond the steps above.
 
+== hb-test-way-gate
+"Way Gate" (level 5 conjuration, 10 feet, 1 minute, 1 round).
+Components: Verbal and Material (speaking it gives away a hidden caster); the Material component has a cost or is used up, so Subtle Spell cannot hide the casting.
+On the spell lists of: wizard.
+Sorted under: utility.
+Its roll: the entry does not say, and the steps cannot tell, so the list shows no roll for it.
+It takes 1 minute to cast, so it cannot be cast during a fight.
+Once for the cast (it takes a minute, and so cannot be cast in a fight), up to seven cells of the ground within 10 feet (a cell and the cells touching it: a circle of 5 feet radius) become a portal to the permanent circle whose sigil the caster names; the caster must know that sigil, and the circle must be at another place of the world. The cast moves the clock on by a minute.
+A creature that walks into the portal is set down within 5 feet of the far circle, or in the nearest unoccupied space, with the companions and riders that go with it; nothing comes back through it. Outside a fight the portal closes at the caster's next action that is not a move into it, when the clock moves, when a fight begins, when it is dispelled, or when the DM ends it.
+The engine does not do this; the DM does this: "The inks and a creature moved onto the portal by force are the DM's."
+It is aimed at the caster alone.
+It lasts up to 1 round. The engine times it, and when it ends, so does everything it put on creatures.
+Tier: assist. The engine applies the steps above; the DM applies the rest of the description.
+When it is cast, the DM is shown the author's description (unless a step has already handed something to the DM) to apply what the steps do not.
+Not checked against any rulebook.
+DM: Step effects.0: the 50 gp of inks (consumed), the 365 days of casting in one place that make a circle permanent, a creature that is pushed, teleported or flies onto the portal, a destination on another plane, and a place of the world the engine cannot build.
+DM: "The inks and a creature moved onto the portal by force are the DM's."
+DM: Whatever the description says beyond the steps above.
+
 == hb-test-upward-fall
 "Upward Fall" (level 7 transmutation, 100 feet, action, 1 minute, concentration).
 Components: Verbal and Somatic (speaking it gives away a hidden caster).

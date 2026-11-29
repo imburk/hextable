@@ -218,6 +218,7 @@ test("no action type outside TERRAIN_ACTIONS changes the terrain: every type pla
         if (err instanceof TypeError && WRITE.test(err.message)) bad.push(`${type}: wrote to the terrain in place (${err.message})`);
         continue;
       }
+      if (s.crossing !== undefined) bad.push(`${type}: left a queued crossing (s.crossing) after apply`);      // #963: the queue a step into a portal makes is empty between actions
       if (r.ok) accepted.set(type, (accepted.get(type) ?? 0) + 1); 
       if (terrain(s) !== before && !TERRAIN_ACTIONS.has(type) && !COPY_ON_WRITE.has(type)) bad.push(`${type}: the terrain changed`);
     }

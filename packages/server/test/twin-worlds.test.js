@@ -3039,3 +3039,131 @@ test("sigils: a hidden monster given the sigil of a circle at a place the party 
     assert.ok(!sent.includes(`${hidden.w.state.entities ? byName(hidden.w, "Ghost").id : "x"}":[`), `${who} was sent the monster's list`);
   }
 });
+
+// ---- Teleportation Circle (#963, C4 Engine 2): the cast, the portal, the crossing ----
+// The party is at the keep, the tavern (circle "Sun over wave") is the far place, and the wizard (Sam's) knows its sigil. The hidden thing is in or about the far place, or is a caster's.
+import { arrivalSpots } from "../../rules/src/places.js";
+const PORTAL_AT = { q: -9, r: 3 };
+function portalWorld(steps, extra = {}) {
+  const dir = mkdtempSync(join(tmpdir(), "hextable-twin-"));
+  dirs.push(dir);
+  return {
+    tables: () => worldAssets(() => createAssets({ dir })),
+    mask: (w) => Object.values(w.t.world?.assets ?? {}).map((a) => a.id),
+    setup(w) {
+      w.dm.say({ t: "world", pack: extra.pack?.(w) ?? sigilPack() });
+      assert.equal(w.last("dm", "error")?.error, undefined);
+      for (const id of ["fighter", "rogue"]) w.state.entities[id].owner = w.ids.Pat;
+      for (const id of ["cleric", "wizard"]) w.state.entities[id].owner = w.ids.Sam;
+      w.must({ type: "setting", key: "autoEngage", value: false });
+      if (extra.visit !== false) { w.must({ type: "loadMap", node: "tavern", entry: "door" }); }
+      w.must({ type: "loadMap", node: "keep", entry: "gate" });
+      Object.assign(w.state.entities.wizard, { level: 9, spells: [...w.state.entities.wizard.spells, "teleportation-circle"], slots: { ...w.state.entities.wizard.slots, 5: 2 }, slotsMax: { ...w.state.entities.wizard.slotsMax, 5: 2 } });
+      if (!extra.noSigil) w.must({ type: "sigil", who: "wizard", node: "tavern", entry: "circle" });
+      w.must({ type: "place", actor: "wizard", to: { q: -8, r: 3 } });
+      w.must({ type: "place", actor: "fighter", to: { q: -10, r: 3 } });
+      extra.setup?.(w);
+    },
+    steps,
+  };
+}
+const castPortal = (w, by = "Sam") => ({ by, act: (x) => ({ type: "cast", actor: "wizard", spell: "teleportation-circle", slot: 5, node: playerNodeOf(x.state, "tavern"), entry: playerEntryOf(x.state, "tavern", "circle"), at: PORTAL_AT }) });
+import { playerEntry as playerEntryOf, playerNode as playerNodeOf } from "../../rules/src/known.js";
+// A creature the party does not know of, put into the parked far place at its cell number `n` round the circle.
+function ghostAtCircle(n, name = "Ghost") {
+  return (w) => {
+    w.must({ type: "spawn", monster: "goblin-warrior", at: { q: 6, r: 0 }, name, hidden: true });
+    const g = byName(w, name);
+    w.must({ type: "place", actor: g.id, node: "tavern", entry: "circle" });
+    const rec = w.state.parked.tavern, spots = arrivalSpots(rec.map, 7, "circle").spots;
+    rec.entities[g.id].pos = { ...spots[n] };
+  };
+}
+const burnTwin = (w) => { w.state.seq += 1; };
+test("teleportation circle (twin 1): a hidden creature standing at the far circle, on a cell the party does not take, is sent the same as none when the party crosses", () => {
+  const { hidden } = twin(portalWorld([
+    castPortal(),
+    { by: "Pat", act: { type: "move", actor: "fighter", to: PORTAL_AT } },
+  ]), { hide: ghostAtCircle(5), plain: burnTwin });
+  assert.equal(hidden.w.state.place, "tavern", "the party crossed");
+});
+// The far place has been visited in one world and not in the other (its record is gone: nobody has been there, no map comes with the action): the cast, the time it takes and
+// the closing are sent the same, because a refusal or a result of the cast never depends on it (the crossing's failures are the DM's alone).
+test("teleportation circle (twin 2): a cast toward a far place that is parked and one that nobody has visited is sent the same, with its closing", () => {
+  twin(portalWorld([
+    castPortal(),
+    { by: "Sam", act: { type: "search", actor: "wizard" } },
+    { by: "dm", act: { type: "advanceTime", minutes: 1 } },
+  ]), { hide: (w) => { delete w.state.parked.tavern; }, plain: () => {} });
+});
+// Sixteen places parked against none: a crossing that cannot be made is told to the DM alone. The far place is one nobody has visited in both worlds, so the party is not moved in either.
+test("teleportation circle (twin 3): a party that steps into a portal that cannot take it (the cap of parked places, no map) is sent the same as one with room; the DM alone is told", () => {
+  const fill = (w) => { const rec = w.state.parked.tavern; delete w.state.parked.tavern; for (let i = 0; i < 15; i++) w.state.parked[`filler${i}`] = structuredClone(rec); };
+  const { hidden } = twin(portalWorld([
+    castPortal(),
+    { by: "Pat", act: { type: "move", actor: "fighter", to: PORTAL_AT } },
+    { by: "Sam", act: { type: "search", actor: "wizard" } },
+  ], { setup: (w) => { w.putIn(); } }), { hide: fill, plain: (w) => { delete w.state.parked.tavern; } });
+  assert.ok(/could not be taken through/.test(JSON.stringify(hidden.raw.dm)), "the DM is told");
+  assert.ok(!/could not be taken through/.test(JSON.stringify(hidden.raw.Pat)) && !/could not be taken through/.test(JSON.stringify(hidden.raw.Sam)), "no player is");
+});
+// A monster casts it (the DM sends the cast): its portal is hidden, and where it lies is told to nobody; the party walks past in both worlds.
+test("teleportation circle (twin 4): a visible monster casts it through apply(); where its hidden portal lies is not told by the cast or by the party walking past", () => {
+  const goblin = (w) => {
+    w.must({ type: "spawn", monster: "goblin-warrior", at: { q: -4, r: 3 }, name: "Caster" });
+    const g = byName(w, "Caster");
+    Object.assign(g, { spells: ["teleportation-circle"], slots: { 5: 1 }, slotsMax: { 5: 1 }, level: 9 });
+    w.must({ type: "sigil", who: g.id, node: "tavern", entry: "circle" });
+  };
+  twin(portalWorld([
+    { by: "dm", act: (w) => ({ type: "cast", actor: byName(w, "Caster").id, spell: "teleportation-circle", slot: 5, node: "tavern", entry: "circle", at: w.portalAt }) },
+    { by: "Sam", act: { type: "move", actor: "wizard", to: { q: -7, r: 3 } } },
+    { by: "Sam", act: { type: "move", actor: "wizard", to: { q: -6, r: 2 } } },
+    { by: "Sam", act: { type: "move", actor: "wizard", to: { q: -5, r: 2 } } },
+  ], { setup: goblin }), { hide: (w) => { w.portalAt = { q: -6, r: 3 }; }, plain: (w) => { w.portalAt = { q: -2, r: 3 }; } });
+});
+// A player names a place they were not given, a pack id, and a place they were given whose sigil they do not know: the same refusals in both worlds, whether or not the pack has the place.
+test("teleportation circle (twin 5): the cast naming a place the party was not given, or one whose sigil it does not know, is refused the same in both worlds", () => {
+  const { hidden } = twin(portalWorld([
+    { by: "Sam", act: { type: "cast", actor: "wizard", spell: "teleportation-circle", slot: 5, node: "pl9", entry: "ent1", at: PORTAL_AT }, allowError: true },
+    { by: "Sam", act: { type: "cast", actor: "wizard", spell: "teleportation-circle", slot: 5, node: "vault", entry: "circle", at: PORTAL_AT }, allowError: true },
+    { by: "dm", act: { type: "sigil", who: "cleric", node: "tavern", entry: "circle" } },       // the cleric knows it: the table knows the place and the circle, the wizard still does not know the sigil
+    { by: "Sam", act: (w) => ({ type: "cast", actor: "wizard", spell: "teleportation-circle", slot: 5, node: playerNodeOf(w.state, "tavern"), entry: playerEntryOf(w.state, "tavern", "circle"), at: PORTAL_AT }), allowError: true },
+  ], { noSigil: true, pack: (w) => { const p = sigilPack(); if (w.variant !== "hidden") { p.nodes = p.nodes.filter((n) => n.id !== "vault"); delete p.maps["vault-map"]; } return p; } }), {});
+  const errs = hidden.raw.Sam.filter((m) => m.t === "error").map((m) => m.error);
+  assert.deepEqual(errs.slice(0, 2), ["There is no such place.", "There is no such place."]);
+  assert.match(errs[2], /does not know the sigil/);
+});
+// The caster crosses alone; the others stay in a place with a creature the party does not know of.
+test("teleportation circle (twin 6): the caster crossing alone, the stayers' place with a hidden creature in it is sent the same as without", () => {
+  const { hidden } = twin(portalWorld([
+    castPortal(),
+    { by: "Sam", act: { type: "move", actor: "wizard", to: PORTAL_AT } },
+    { by: "dm", act: { type: "advanceTime", minutes: 5 } },
+  ]), { hide: (w) => { w.must({ type: "spawn", monster: "goblin-warrior", at: { q: -3, r: 4 }, name: "Ghost", hidden: true }); }, plain: burnTwin });
+  assert.equal(hidden.w.state.place, "tavern");
+  assert.ok(hidden.w.state.parked.keep.entities.fighter, "the stayers are parked");
+});
+// Dispel Magic aimed at a hidden portal's cell is answered as for an id that names nothing.
+test("teleportation circle (twin 7): a player's Dispel Magic aimed at a hidden portal's cell is answered as for an id that names nothing, with the portal and without", () => {
+  const caster = (w) => {
+    w.must({ type: "spawn", monster: "goblin-warrior", at: { q: -4, r: 3 }, name: "Caster" });
+    Object.assign(w.state.entities.cleric, { level: 9, spells: [...w.state.entities.cleric.spells, "dispel-magic"], slots: { ...w.state.entities.cleric.slots, 3: 2 }, slotsMax: { ...w.state.entities.cleric.slotsMax, 3: 2 } });
+    w.must({ type: "place", actor: "cleric", to: { q: -7, r: 3 } });
+  };
+  // The portal a monster's cast made, put in directly (no events): its objects hidden, its effect held by the caster.
+  const portalIn = (w) => {
+    const s = w.state, source = byName(w, "Caster").id;
+    const fx = startEffect(s, { name: "Teleportation Circle", spell: "teleportation-circle", source, conc: false, duration: "1 round", level: 5 });
+    w.pid = `po${++s.seq}`;
+    s.map.objects.push({ id: w.pid, def: "portal", level: s.map.levels[0].id, at: { q: -5, r: 3 }, state: "hidden", dc: { find: 15 }, portal: { fx: fx.id } });
+    fx.portal = { node: "tavern", entry: "circle", src: "keep", clock: s.clock };
+    fx.parts.push({ target: source, portal: { map: s.map.id, ids: [w.pid] } });
+  };
+  const { hidden, plain } = twin(portalWorld([
+    { by: "Sam", act: (w) => ({ type: "cast", actor: "cleric", spell: "dispel-magic", slot: 3, object: w.pid }), allowError: true },
+    { by: "Sam", act: { type: "cast", actor: "cleric", spell: "dispel-magic", slot: 3, object: "po999" }, allowError: true },
+  ], { setup: caster }), { hide: portalIn, plain: (w) => { w.pid = `po${w.state.seq + 2}`; w.state.seq += 2; } });
+  assert.deepEqual(hidden.raw.Sam.filter((m) => m.t === "error").map((m) => m.error), ["No such object.", "No such object."]);
+  assert.ok(hidden.w.state.map.objects.some((o) => o.def === "portal") && !plain.w.state.map.objects.some((o) => o.def === "portal"));
+});
