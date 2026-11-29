@@ -14,9 +14,11 @@ import { dryRun } from "../packages/rules/src/content/dryrun.js";
 import { READ_KINDS, readEntry } from "../packages/rules/src/content/reader.js";
 import { loadPack } from "../packages/rules/src/content/registry.js";
 import { HOMEBREW_LIMITS } from "../packages/rules/src/content/schema.js";
+import { MARKET_FORMAT, lintMarket } from "../packages/rules/src/market.js";
+import { marketEnv } from "../packages/rules/src/engine.js";
 
 const USAGE = `Usage:
-  node scripts/hb.mjs lint   <pack.json>     check a pack with the table's own checks
+  node scripts/hb.mjs lint   <pack.json>     check a pack (or a market document) with the table's own checks
   node scripts/hb.mjs read   <pack.json>     say in words what each entry of a pack does (spells, monsters, items, feats,
                                              weapons, armour and objects)
   node scripts/hb.mjs dryrun <pack.json> [--seed n] [--level n] [--slot n] [--runs n] [--events]
@@ -36,6 +38,11 @@ function load(path) {
   catch (e) { return { problems: [`${path}: cannot be read (${e.code ?? e.message})`] }; }
   if (size > HOMEBREW_LIMITS.packBytes) return { problems: [`${path}: is ${size} bytes; a pack may be at most ${HOMEBREW_LIMITS.packBytes} bytes`] };
   try { return { text: readFileSync(path, "utf8") }; } catch (e) { return { problems: [`${path}: cannot be read (${e.code ?? e.message})`] }; }
+}
+
+// The file as a market document, if it says it is one; otherwise null (and the pack check reads it).
+function marketOf(text) {
+  try { const d = JSON.parse(text); return d && typeof d === "object" && !Array.isArray(d) && d.format === MARKET_FORMAT ? d : null; } catch { return null; }
 }
 
 function options(args) {
@@ -62,6 +69,16 @@ export function main(argv) {
   if (cmd !== "dryrun" && Object.keys(o).length) return usage(`${cmd} takes no options`);
   const f = load(files[0]);
   if (f.problems) return problems(f.problems);
+  // A market document (docs/specs/shops.md: `format: "hextable-market"`) is not a content pack: it has its own check, the one the table runs on import (#937).
+  const market = marketOf(f.text);
+  if (market) {
+    if (cmd !== "lint") { err(`problem: this is a market document: \`lint\` checks it; \`${cmd}\` reads content packs only`); return 1; }
+    const bad = lintMarket(market, marketEnv());
+    if (bad.length) return problems(bad);
+    const n = (k) => (Array.isArray(market[k]) ? market[k].length : 0);
+    out(`${market.name ?? market.id}: ok (a market: ${n("lists")} lists, ${n("stores")} stores, ${n("loot")} loot)`);
+    return 0;
+  }
   const checked = loadPack(f.text);                       // the registry's check: budget, strict lint, ids, the work ceiling
   if (!checked.ok) return problems(checked.problems);
   const pack = JSON.parse(f.text), spells = Array.isArray(pack.spells) ? pack.spells : [];
