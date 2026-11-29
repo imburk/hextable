@@ -4,7 +4,7 @@ import { sleep, scenario, wait, state, open, playSolo, tapAt, onCanvas, closePan
 // A level 17 wizard with Wall of Stone in an open meadow, the party standing on the starting hexes where the first panel will run. The spell's choices (how it is laid, how thick, which side) are on the sheet. In chain mode: a tap is
 // an end, each next tap a panel of 10 ft from the last (the thin form, 20 ft, clears the chain), a tap that turns back on the chain is the engine's refusal in its own words, a tap on the last end takes it off; the
 // preview lists the ally the wall would push; the die casts `panels`: two walls stand, the creatures it named have moved. Then the DM's Properties tool shows a panel's Hit Points and sets them (the wall keeps its `from`).
-// SMOKE_SHOTS saves screenshots.
+// Last, a fighter breaks a panel from the screen with the attack aim (issue #981, DEBT W84 (1)). SMOKE_SHOTS saves screenshots.
 const SIZES = [['1280x800', { viewport: { width: 1280, height: 800 } }], ['390x844 with touch', { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true }]];
 
 export default async function stonewall(browser, url) {
@@ -15,7 +15,7 @@ export default async function stonewall(browser, url) {
         const page = await ctx.newPage();
         run.watch(page);
         const shot = async (n) => { if (process.env.SMOKE_SHOTS) await page.screenshot({ path: `${process.env.SMOKE_SHOTS}/stonewall-${n}-${touch ? 'phone' : 'desktop'}.png` }); };
-        const view = () => page.evaluate(() => { const h = window.hextable, hl = (h.R.inner ?? h.R).hl; return { hint: document.getElementById('hint-text')?.textContent, die: document.getElementById('btn-menu').classList.contains('waiting'), mode: h.mode.kind, chain: (h.mode.chain ?? []).length, area: hl.area?.length ?? 0, targets: hl.targets ?? [], bad: !!hl.areaBad }; });
+        const view = () => page.evaluate(() => { const h = window.hextable, hl = (h.R.inner ?? h.R).hl; return { hint: document.getElementById('hint-text')?.textContent, die: document.getElementById('btn-menu').classList.contains('waiting'), mode: h.mode.kind, chain: (h.mode.chain ?? []).length, area: hl.area?.length ?? 0, lit: hl.range?.length ?? 0, targets: hl.targets ?? [], bad: !!hl.areaBad }; });
         const aim = (h) => page.evaluate(async (t) => {
           const G = (await import('./shared/grid.js')).gridOf(window.hextable.state.map), R = window.hextable.R, w = G.toWorld(t);
           R.cam.x = w.x; R.cam.z = w.z; R.cam.goal = null; R.cam.dist = 22;
@@ -31,7 +31,7 @@ export default async function stonewall(browser, url) {
         const choose = (group, v) => page.evaluate(([g, x]) => { const b = document.querySelector(`#ap-choices [data-ch="${g}"][data-v="${x}"]`); if (!b) throw new Error(`no option ${g}/${x}`); b.click(); }, [group, v]);
         const casts = () => state(page, (S) => S.timeline.filter((e) => e.type === 'cast' && e.spell === 'wall-of-stone').length);
         const idle = () => wait(page, () => !window.hextable.timeline.busy(), null, 20000);
-        let ria, pushed = [];
+        let ria, pushed = [], panel = null, brann = null;
 
         await run.do('an open meadow, a wizard with Wall of Stone, the party on the first panel\'s line', async () => {
           await open(page, url); await playSolo(page);
@@ -135,6 +135,73 @@ export default async function stonewall(browser, url) {
           const w = await state(page, (S, id) => S.map.walls.find((x) => x.id === id), spot.id);
           if (w.from !== spot.from || w.maxHp !== 180) throw new Error(`the edit lost the spell's hold: ${JSON.stringify(w)}`);
           await page.click('#ed-done'); await sleep(500);
+          panel = spot.id;
+        });
+
+        // #981 (DEBT W84 (1)): a fighter breaks a panel from the screen. The panel is left with 1 Hit Point (a DM edit), the fighter stands beside it, the Longsword is armed, the walls in reach are lit, and a tap on the space
+        // across the panel sends `hitWall`; the log reads it as an attack at the wall. A miss is tried again (the dice are the game's own); when it hits, the panel is gone and the walls are drawn again.
+        await run.do('a fighter beside a panel with 1 Hit Point: the Longsword lights the wall, a tap on it attacks it, the log and the dice say so, a hit takes the panel away', async () => {
+          await page.evaluate(async (id) => {
+            const D = await import('./shared/derive.js'), { gridOf } = await import('./shared/grid.js'), h = window.hextable, S = h.state, G = gridOf(S.map), w = S.map.walls.find((x) => x.id === id);
+            await h.act({ type: 'mapEdit', ops: [{ op: 'wall', wall: { ...w, hp: 1 } }] });
+            const mid = [(w.a[0] + w.b[0]) / 2, (w.a[1] + w.b[1]) / 2], c = G.cell(mid[0], mid[1]), taken = new Set(Object.values(S.entities).map((e) => `${e.pos.q},${e.pos.r}`));
+            const free = G.range(c, 2).filter((x) => !taken.has(`${x.q},${x.r}`) && S.map.levels[0].tiles[`${x.q},${x.r}`]);
+            const dist = (x) => { const p = G.center(x), dx = w.b[0] - w.a[0], dy = w.b[1] - w.a[1], t = Math.max(0, Math.min(1, ((p[0] - w.a[0]) * dx + (p[1] - w.a[1]) * dy) / (dx * dx + dy * dy))); return Math.hypot(p[0] - (w.a[0] + t * dx), p[1] - (w.a[1] + t * dy)); };
+            const near = free.filter((x) => dist(x) <= 5).sort((x, y) => dist(x) - dist(y));
+            if (near.length < 2) throw new Error(`no two free spaces beside the panel: ${JSON.stringify(near)}`);
+            window.__spots = { stand: near[0], tap: near[1] };
+            h.act({ type: 'addCharacter', record: D.derive({ name: 'Brann', class: 'fighter', level: 5, abilities: { str: 18, dex: 12, con: 14, int: 10, wis: 10, cha: 10 }, skills: [] }).record, at: { ...near[0], z: 0 } });
+          }, panel);
+          await wait(page, () => Object.values(window.hextable.state.entities).some((e) => e.name === 'Brann'));
+          await wait(page, (id) => window.hextable.state.map.walls.find((x) => x.id === id)?.hp === 1, panel);
+          brann = await state(page, (S) => Object.values(S.entities).find((e) => e.name === 'Brann').id);
+          // The attack aim is armed from the Attack group, which a fight opens (outside one the screen has no attack row): a goblin out of reach, a fight, and Brann's turn.
+          await page.evaluate(() => { document.getElementById('dm-auto').checked = false; });
+          const at = await page.evaluate(() => window.__spots.stand);
+          await page.evaluate(async (c) => { const h = window.hextable; await h.act({ type: 'spawn', monster: 'goblin-warrior', at: { q: c.q - 7, r: c.r + 4 }, name: 'Gob' }); await h.act({ type: 'startEncounter', center: c, radius: 9 }); }, at);
+          await wait(page, () => !!window.hextable.state.encounter, null, 15000);
+          for (let k = 0; k < 30; k++) {
+            const cur = await state(page, (S) => S.encounter.order[S.encounter.turn].id);
+            if (cur === brann) break;
+            await page.evaluate((c) => window.hextable.act({ type: 'endTurn', actor: c }), cur); await idle();
+          }
+          if ((await state(page, (S) => S.encounter.order[S.encounter.turn].id)) !== brann) throw new Error('it never became Brann\'s turn');
+          await closePanels(page);
+          await chip(page, 'Brann');
+          const before = await page.evaluate(() => (window.hextable.R.inner ?? window.hextable.R).terrainKey ?? null);
+          for (let go = 0; go < 10; go++) {
+            const was = await state(page, (S) => S.timeline.filter((e) => e.type === 'attack' && e.wall).length);
+            await panelTab(page, 'attacks');
+            await page.click('#ap-attacks [data-row^="atk:"]');
+            await wait(page, () => window.hextable.mode.kind === 'attack');
+            await sleep(400);
+            const v = await view();
+            if (!v.lit || !/lit wall/.test(v.hint)) throw new Error(`the aim does not light the wall: ${JSON.stringify(v)}`);
+            if (go === 0) await shot('7-aim');
+            const spot = await page.evaluate(() => window.__spots.tap);
+            await tapHex(spot);
+            await wait(page, (n) => window.hextable.state.timeline.filter((e) => e.type === 'attack' && e.wall).length > n, was, 15000);
+            await idle();
+            if (go === 0) await shot('8-attacked');
+            const gone = await state(page, (S, id) => !S.map.walls.some((x) => x.id === id), panel);
+            if (gone) break;
+            for (let k = 0; k < 30; k++) {         // a swing is the Action: the round goes round to Brann again
+              const cur = await state(page, (S) => S.encounter.order[S.encounter.turn].id);
+              if (cur === brann && (await state(page, (S) => S.encounter.budget.action)) > 0) break;
+              await page.evaluate((c) => window.hextable.act({ type: 'endTurn', actor: c }), cur); await idle();
+            }
+            await closePanels(page); await chip(page, 'Brann');
+          }
+          const r = await state(page, (S, id) => ({ gone: !S.map.walls.some((x) => x.id === id), evs: S.timeline.filter((e) => e.type === 'attack' && e.wall).map((e) => ({ target: e.target, actor: e.actor, hit: e.hit, ac: e.ac })) }), panel);
+          if (!r.evs.length || r.evs.some((e) => e.target !== null || e.actor !== brann || e.ac !== 15)) throw new Error(`the attacks: ${JSON.stringify(r)}`);
+          if (!r.gone) throw new Error(`ten swings and the panel stands: ${JSON.stringify(r)}`);
+          const lines = await page.evaluate(() => window.hextable.state.timeline.filter((e) => e.type === 'attack' && e.wall).map((e) => window.hextable.describe(e)));
+          if (lines.some((l) => !/^Brann attacks the wall with .*vs AC 15\. (Hit|Miss|Critical hit)/.test(l))) throw new Error(`the log's words: ${JSON.stringify(lines)}`);
+          // the renderer draws the walls again once the state reaches it (a slow frame may come after the beats): its own copy of the map loses the panel and its terrain key changes
+          await wait(page, (n) => { const r = window.hextable.R.inner ?? window.hextable.R; return !r.state || r.state.map.walls.length === n; }, await state(page, (S) => S.map.walls.length), 20000);
+          const after = await page.evaluate(() => (window.hextable.R.inner ?? window.hextable.R).terrainKey ?? null);
+          if (before !== null && after === before) throw new Error(`the walls were not drawn again after the panel went: ${before} / ${after}`);
+          await wait(page, () => window.hextable.mode.kind === 'move', null, 5000);
         });
       } finally { await ctx.close(); }
     });

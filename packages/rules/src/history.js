@@ -289,7 +289,7 @@ export function describeStep(action, events, before, after) {
       // is named only for the DM: players are told whose spell failed, not which.
       const own = events.find((e) => e.type === 'cast' && e.actor === a.actor && !e.reaction), lost = ev('countered');
       if (lost) { label = { label: `${who}'s ${lost.name} was countered`, shown: `${who}'s spell was countered` }; break; }
-      label = `${who} cast ${own?.name ?? 'a spell'}`; break;
+      label = `${who} cast ${own?.name ?? 'a spell'}${own?.ritual ? ' as a Ritual' : ''}`; break;
     }
     case 'spawn': label = `${name(ev('spawned')?.id)} was added`; break;
     case 'addCharacter': label = `${name(ev('spawned')?.id ?? ev('placed')?.id)} joined the party`; break;
