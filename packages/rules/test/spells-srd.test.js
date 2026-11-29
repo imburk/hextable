@@ -85,7 +85,7 @@ test("all SRD 5.2.1 3rd-level spells are present", () => {
 test("2nd and 3rd-level spells: only the vocabulary, and an honest tier", () => {
   for (const s of [...spells2, ...spells3]) {
     assert.ok(s.classes.length > 0, s.id);
-    assert.ok(Object.keys(s.target).length === 1, s.id);
+    assert.ok(Object.keys(s.target).length === 1 || (s.id === "dispel-magic" && Object.keys(s.target).sort().join() === "creature,object"), s.id);      // Dispel Magic names a creature or a glyph (#957)
     if (s.tier === "auto") assert.ok(!JSON.stringify(s.effects).includes("manual"), s.id);
     if (s.tier === "assist") assert.ok(s.effects.some((x) => !("manual" in x)) || s.terrain || s.zone?.ward, `${s.id}: an assist spell needs at least one real step (or terrain the engine lays out: Silence, or a circle's barrier)`);
   }

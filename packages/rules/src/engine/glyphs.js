@@ -1,4 +1,4 @@
-// Glyph of Warding (docs/specs/rules-expansion.md, "Build notes: manual spells C3, spell-laid glyphs"; #953, Engine 1).
+// Glyph of Warding and Symbol (docs/specs/rules-expansion.md, "Build notes: manual spells C3, spell-laid glyphs"; #953, Engine 1; #957, Engine 2).
 //
 // The cast inscribes up to seven map objects of the `glyph` definition (one cell each, objects.js) and starts one lasting effect, `until dispelled`, that keeps what the
 // cast chose: `fx.glyph = { kind: 'rune', steps, src, area }` and a part `{ target: caster, glyph: { map, ids } }`. Each object's own `glyph` field names the effect
@@ -9,12 +9,15 @@
 //  - `goesOff` is what happens when something sets a glyph off: the other cells are spent, the effect ends ("triggered"), and one Explosive Rune goes off, found as a
 //    Fireball finds its targets (world.js `aimArea`), by the glyph's own numbers (a dead caster's glyph still goes off).
 //  - `openedWithin` is the container's opening; `glyphsBroken` is the DM's map edit moving a container or cell more than 10 feet from the cast point.
+//  - Symbol is the same inscribing (`fx.glyph.kind` is 'symbol'). When it goes off its effect is not ended: it becomes a 60-foot Sphere zone for 10 minutes (`startSymbol`, zones.js) that
+//    works at once on every creature in it and on each that enters it or ends a turn in it later, once a turn; what it puts on a creature is a child lasting effect of its own length.
 // What players are sent is decided by view.js (an effect with a `glyph` part is withheld unless the party knows one of its objects) and the object's own state.
 import { gridOf, col } from '../grid.js';
 import { CONTENT } from '../content/index.js';
 import { CREATURE_TYPES } from '../content/schema.js';
 import { begin, sharedRolls } from '../effects.js';
-import { effectsOf, endEffect, ON } from '../durations.js';
+import { startZone } from '../zones.js';
+import { effectsOf, endEffect, ON, ROUND } from '../durations.js';
 import { FT, footprint, measure, STEP_MAX, surfaces } from '../space.js';
 import { objectDef, objectHexes } from '../walls.js';
 import { fail } from './shared.js';
@@ -26,6 +29,20 @@ export const GLYPH_CELLS = 7;                        // a cell and the six cells
 export const GLYPH_BREAK = 10;                       // feet: a surface or container moved further than this from where the spell was cast breaks the glyph
 export const NEAR_FEET = [5, 10, 15, 20, 25, 30];
 const RUNE = { dice: 5, die: 8, area: { shape: 'sphere', size: 20 } };
+const SYMBOL_AREA = { shape: 'sphere', size: 60 };
+export const SYMBOL_MINUTES = 10;                    // the Sphere lasts this long from the moment the symbol goes off
+// What each Symbol does to a creature in its Sphere: the save, and what a failure puts on it, with how long that lasts (a minute; Sleep, ten). The Dim Light, Fear's flight, Discord's talk and Sleep's waking are the DM's.
+const SYMBOL = {
+  death: { steps: [{ save: 'con', half: true, onFail: [{ damage: '10d10', type: 'necrotic' }] }] },
+  discord: { lasts: '1 minute', steps: [{ save: 'wis', onFail: [{ modifier: { on: 'attack.roll', op: 'disadvantage' } }, { modifier: { on: 'check', op: 'disadvantage' } },
+    { manual: 'Symbol (Discord): the creature argues with the creatures around it, friend or foe, for 1 minute. The engine gives it Disadvantage on attack rolls and ability checks; the arguing is the DM\'s.' }] }] },
+  fear: { lasts: '1 minute', steps: [{ save: 'wis', onFail: [{ condition: 'frightened' },
+    { manual: 'Symbol (Fear): the creature must, on each of its turns for 1 minute, move at least 30 feet away from the symbol, if it can. The engine does not move it: the DM does.' }] }] },
+  pain: { lasts: '1 minute', steps: [{ save: 'con', onFail: [{ condition: 'incapacitated' }] }] },
+  sleep: { lasts: '10 minutes', steps: [{ save: 'wis', onFail: [{ condition: 'unconscious' },
+    { manual: 'Symbol (Sleep): the creature is Unconscious for 10 minutes. It wakes if it takes damage or if another creature takes an action to shake it awake: the engine does not wake it, the DM does.' }] }] },
+  stunning: { lasts: '1 minute', steps: [{ save: 'wis', onFail: [{ condition: 'stunned' }] }] },
+};
 const isHex = (h) => !!h && typeof h === 'object' && Number.isInteger(h.q) && Number.isInteger(h.r);
 
 export const glyphStep = (def) => (def?.effects ?? []).find((st) => st && 'glyph' in st) ?? null;
@@ -93,6 +110,7 @@ export function planGlyph(s, e, sp, a, ctx, slot, { item = null, via = null } = 
   // A Spell Glyph: a prepared spell of level 3 or lower (and no higher than the slot) that targets a creature or an area, cast as part of making the glyph, so its slot is spent now.
   let stored = null;
   if (a.stored !== undefined || a.storedSlot !== undefined) {
+    step.glyph === 'rune' || fail(`${sp.name} stores no spell.`);
     typeof a.stored === 'string' && Object.hasOwn(CONTENT.spells, a.stored) || fail('Name the spell to store by its id (`stored`).');
     !item && !via || fail('A Spell Glyph is stored by a cast from a spell slot.');
     const st = CONTENT.spells[a.stored];
@@ -117,11 +135,13 @@ export function inscribe(s, e, sp, plan, fx, { slot, dc, type }, ev) {
       glyph: { fx: fx.id, on: plan.on, ...(plan.feet ? { feet: plan.feet } : {}), ...(plan.types ? { types: [...plan.types] } : {}), ...(plan.who ? { who: plan.who } : {}), ...(plan.container ? { within: plan.container } : {}),
         from: { q: plan.cells[0].q, r: plan.cells[0].r, z: z(plan.cells[0]) } } });
   }
-  fx.glyph = { kind: 'rune', steps: runeSteps(sp.def, slot, type), src: { dc, name: sp.name, level: slot, caster: e.id, side: e.side }, area: { ...RUNE.area }, ...(plan.stored ? { stored: plan.stored } : {}) };
+  const symbol = glyphStep(sp.def).glyph === 'symbol';
+  fx.glyph = { kind: symbol ? 'symbol' : 'rune', steps: symbol ? structuredClone(SYMBOL[type].steps) : runeSteps(sp.def, slot, type), src: { dc, name: sp.name, level: slot, caster: e.id, side: e.side }, area: { ...(symbol ? SYMBOL_AREA : RUNE.area) },
+    ...(symbol ? { effect: type, ...(SYMBOL[type].lasts ? { lasts: SYMBOL[type].lasts } : {}) } : {}), ...(plan.stored ? { stored: plan.stored } : {}) };
   fx.parts.push({ target: e.id, glyph: { map: s.map.id, ids } });
   if (e.side !== 'party') for (const x of ev) if (x.type === 'effectStart' && x.fx === fx.id) x.hiddenGlyph = true;      // a hidden glyph's start is not told to players
   if (plan.stored) ev.push({ type: 'manual', actor: e.id, name: sp.name, partial: true, text: `${sp.name} holds ${plan.stored.name} (cast with a level ${plan.stored.slot} slot, spent now). When it goes off the DM casts it: it targets the creature that set the glyph off, or is centred on it.` });
-  ev.push({ type: 'manual', actor: e.id, name: sp.name, partial: true, text: `${sp.name} was inscribed ${plan.container ? 'within a container' : `on ${plan.cells.length} cell${plan.cells.length === 1 ? '' : 's'}`}; ${plan.on === 'use' ? 'it goes off when the container is opened' : plan.on === 'near' ? `it goes off when a creature comes within ${plan.feet} feet` : 'it goes off when a creature steps onto it'}${plan.types ? ` (only ${plan.types.join(', ')})` : ''}${plan.who === 'foes' ? ', sparing the caster\'s side' : ''}. The diamond dust (200 gp, consumed) is for the DM to take. The engine does not make the glyph shed light, and seeing it, a password and what covers it are the DM's.` });
+  ev.push({ type: 'manual', actor: e.id, name: sp.name, partial: true, text: `${sp.name} was inscribed ${plan.container ? 'within a container' : `on ${plan.cells.length} cell${plan.cells.length === 1 ? '' : 's'}`}; ${plan.on === 'use' ? 'it goes off when the container is opened' : plan.on === 'near' ? `it goes off when a creature comes within ${plan.feet} feet` : 'it goes off when a creature steps onto it'}${plan.types ? ` (only ${plan.types.join(', ')})` : ''}${plan.who === 'foes' ? ', sparing the caster\'s side' : ''}. ${symbol ? 'The diamond (1,000 gp, consumed) is for the DM to take' : 'The diamond dust (200 gp, consumed) is for the DM to take'}. The engine does not make the glyph shed light, and seeing it, a password and what covers it are the DM's.` });
   return ids;
 }
 
@@ -153,6 +173,7 @@ export function goesOff(s, o, e, ev, before = () => {}) {
     if (x && x.state !== 'spent') setObject(s, x, 'spent', ev);
   }
   const at = { q: o.at.q, r: o.at.r, z: objectZ(s, o) }, spec = fx.glyph;
+  if (spec.kind === 'symbol') return startSymbol(s, o, fx, at, ev);
   endEffect(s, ev, fx, 'triggered');
   // The Explosive Rune: every creature in the Sphere centred on the glyph, found as a Fireball's targets are (height and total cover count).
   if (spec.kind === 'rune') {
@@ -163,12 +184,38 @@ export function goesOff(s, o, e, ev, before = () => {}) {
       for (const t of caught) reveal(s, t, ev);
       const steps = structuredClone(spec.steps);
       if (caught.length) {
-        begin(s, { steps, actor: null, targets: caught.map((t) => t.id), shared: caught.length > 1 ? sharedRolls(s, steps) : null, src: { name: src.name, object: o.id, dc: src.dc, range: 1000, magic: true } });
+        begin(s, { steps, actor: null, targets: caught.map((t) => t.id), shared: sharedRolls(s, steps), src: { name: src.name, object: o.id, dc: src.dc, range: 1000, magic: true } });
         resolve(s, ev);
       }
     }
   }
   if (spec.stored) ev.push({ type: 'manual', actor: null, name: src.name, partial: true, text: `The Spell Glyph went off for ${e.name}: ${spec.stored.name} (level ${spec.stored.slot}, the caster's save DC ${src.dc}) targets ${e.name} or is centred on it. The DM casts it.` });
+  return true;
+}
+
+// A Symbol has gone off (its objects are spent; `o` is the one that was set off): its lasting effect is not ended but becomes a 60-foot Sphere zone for 10 minutes from now, centred on
+// the glyph, that works at once on every creature in it (found as a Fireball's are) and on each that enters it or ends a turn in it, once a turn (zones.js `startZone` with `atCast`).
+// What a failed save puts on a creature is a child lasting effect of its own length (rolls.js `kid`, `src.child`). The caster may be dead or gone: `src` holds the numbers, `fx.source` the id.
+function startSymbol(s, o, fx, at, ev) {
+  const spec = fx.glyph, src = spec.src;
+  fx.lasts = `${SYMBOL_MINUTES} minutes`;
+  fx.until = s.encounter ? { enc: s.encounter.id, round: s.encounter.round + Math.round(SYMBOL_MINUTES / ROUND) } : { clock: s.clock + SYMBOL_MINUTES };
+  let lay = null;
+  try { lay = aimArea(s, { ...objectActor(s, o.id), size: 'medium' }, src.name, spec.area, 1000, at); } catch (err) { if (err?.name !== 'RuleError') throw err; }
+  if (!lay) {
+    ev.push({ type: 'manual', actor: null, name: src.name, partial: true, text: `${src.name} went off, but the engine could not lay out its Sphere there. The DM runs it: a ${spec.effect} symbol, DC ${src.dc}, in a 60-foot-radius Sphere for ${SYMBOL_MINUTES} minutes.` });
+    endEffect(s, ev, fx, 'triggered');
+    return true;
+  }
+  const zsrc = { name: src.name, object: o.id, dc: src.dc, range: 1000, ...(spec.lasts ? { child: { lasts: spec.lasts, level: src.level, spell: fx.spell, source: fx.source } } : {}) };
+  const caught = startZone(s, fx, { def: { on: ['enter', 'turnEnd'], once: 'turn', atCast: true }, area: spec.area, holder: { id: null, pos: at }, hexes: lay.hexes, origin: lay.origin ?? at, spare: [], steps: spec.steps, src: zsrc }, lay.targets);
+  ev.push({ type: 'manual', actor: null, name: src.name, partial: true, text: `${src.name} (${spec.effect}) went off: for ${SYMBOL_MINUTES} minutes its 60-foot-radius Sphere works on each creature in it and each that enters it or ends a turn there (once a turn), a ${spec.steps[0].save.toUpperCase()} save against DC ${src.dc}. The Sphere is Dim Light, which the engine does not shed: the DM sets the light.` });
+  // A creature the party does not know of, in the Sphere, is not revealed: the zone works on it as it does on one that walks in later, and the players are sent nothing of it (view.js).
+  if (caught.length) {
+    const steps = structuredClone(spec.steps);      // the roll is always shared, as an area spell's is: a creature the party does not know of, caught or not, must not change the dice players see
+    begin(s, { steps, actor: s.entities[fx.source] ? fx.source : null, targets: caught.map((t) => t.id), shared: sharedRolls(s, steps), src: { ...structuredClone(zsrc), fx: fx.id, magic: true } });
+    resolve(s, ev);
+  }
   return true;
 }
 

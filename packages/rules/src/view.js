@@ -572,6 +572,8 @@ function viewEffects(state) {
       }
       else if (c === 'seen' && p.cond && conditionDef(p.cond)?.visible) parts.push({ target: p.target, cond: p.cond, ...(p.ended ? { ended: true } : {}) });
     }
+    // What a Symbol's Sphere put on a creature (engine/rolls.js `kid`) is told only where the party knows of the creature: with no part of it to send, the effect is not.
+    if (fx.kid && !parts.length) continue;
     // A zone of a caster they do not know of is told as such whatever it holds of theirs: no concentration, no end, an id of its own.
     out.push({ id: alias.get(fx.id) ?? fx.id, name: fx.name, spell: fx.spell, ...(src === 'hidden' ? {} : { source: fx.source }), ...(alias.has(fx.id) ? { conc: false, lasts: null, until: null } : { conc: fx.conc, lasts: fx.lasts, until: fx.until ? { ...fx.until } : null }), parts, ...(zone ? { zone: zone.zone } : {}) });
   }
@@ -934,6 +936,7 @@ function viewEventsOf(events, state, viewer) {
       case 'effectEnd': {                              // a lasting effect that involves one of ours
         if (ev.hiddenGlyph) break;                     // a glyph the party does not know of (Glyph of Warding): nothing of its spell is told
         const targets = (ev.targets || []).filter((id) => cls(id) !== 'hidden');
+        if (ev.kid && !targets.length) break;            // what a Symbol's Sphere put on a creature (engine/rolls.js `kid`): told only where the party knows of the creature, whoever cast it
         // Whose it was and why it ended (`why` names its caster: "Imp went down") only where they know of its caster.
         // Whose it was only where they know of its caster; why it ended, unless the words name a caster they do not
         // know of ("Imp went down"): then only that it ended (rounds 2 and 3 of the review of #313).

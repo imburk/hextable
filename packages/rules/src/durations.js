@@ -51,12 +51,13 @@ const anyUnder = (s) => Object.values(s.entities ?? {}).some((e) => !e.dead && s
 export const effectsOf = (s) => (s.effects ??= []);
 const inFight = (s, id) => !!s.encounter && s.encounter.order.some((o) => o.id === id);
 
-export function startEffect(s, { name, spell, source, conc, duration, level }) {
+// `here`: timed by the fight in play, whoever made it (a Symbol's zone and what it puts on a creature run from the moment it goes off, whose caster may be far away or dead).
+export function startEffect(s, { name, spell, source, conc, duration, level, here = false }) {
   const minutes = durationMinutes(duration);
   const fx = {
     id: `fx${++s.seq}`, name, spell, source, conc: !!conc, lasts: duration, parts: [], ...(Number.isInteger(level) ? { level } : {}),
     until: minutes === null ? null
-      : inFight(s, source) ? { enc: s.encounter.id, round: s.encounter.round + Math.round(minutes / ROUND) }
+      : (inFight(s, source) || (here && s.encounter)) ? { enc: s.encounter.id, round: s.encounter.round + Math.round(minutes / ROUND) }
       : { clock: s.clock + minutes },
   };
   // Made by a creature that carries a homebrew block: it is remembered, so that the effect's saves, and what is sent of it, stay told as the
@@ -172,7 +173,7 @@ export function endEffect(s, ev, fx, why) {
   const secret = fx.glyph && !glyphKnown(s, fx);          // asked before the glyph's objects come off the map: the players are not told a hidden glyph's effect ended
   s.effects = s.effects.filter((x) => x !== fx);
   for (const p of fx.parts) endPart(s, ev, fx, p);
-  ev.push({ type: 'effectEnd', fx: fx.id, name: fx.name, source: fx.source, targets: targetsOf(fx), why, ...(secret ? { hiddenGlyph: true } : {}) });
+  ev.push({ type: 'effectEnd', fx: fx.id, name: fx.name, source: fx.source, targets: targetsOf(fx), why, ...(secret ? { hiddenGlyph: true } : {}), ...(fx.kid ? { kid: true } : {}) });
 }
 // A creature finished a Long Rest: each modifier it carries from a lasting effect with `fades: 'longRest'` (Raise Dead's -4 on D20 Tests) moves 1 toward 0, and
 // its part ends at 0 (docs/specs/rules-expansion.md, "Build notes: manual spells B1"). `rested` is the set of creature ids that finished the rest.
