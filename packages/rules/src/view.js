@@ -546,7 +546,7 @@ function viewEffects(state) {
     const src = classify(state, fx.source), zone = zones.get(fx.id);
     // An effect that is not theirs is sent only for its zone, if it has one they can see (below): as a zone and nothing else.
     if (src !== 'open' && !fx.parts.some((p) => classify(state, p.target) === 'open')) {
-      if (zone) out.push({ id: zone.id, name: fx.name, spell: fx.spell, ...(src === 'hidden' ? { conc: false, lasts: null, until: null } : { source: fx.source, conc: fx.conc, lasts: fx.lasts, until: fx.until ? { ...fx.until } : null }), parts: [], zone: zone.zone });
+      if (zone) out.push({ id: zone.id, name: fx.name, spell: fx.spell, ...(src === 'hidden' ? { conc: false, lasts: null, until: null } : { source: fx.source, conc: fx.conc, lasts: fx.lasts, until: fx.until ? (({ turn, ...u }) => u)(fx.until) : null }), parts: [], zone: zone.zone });
       continue;
     }
     const parts = [];
@@ -577,7 +577,7 @@ function viewEffects(state) {
     // What a Symbol's Sphere put on a creature (engine/rolls.js `kid`) is told only where the party knows of the creature: with no part of it to send, the effect is not.
     if (fx.kid && !parts.length) continue;
     // A zone of a caster they do not know of is told as such whatever it holds of theirs: no concentration, no end, an id of its own.
-    out.push({ id: alias.get(fx.id) ?? fx.id, name: fx.name, spell: fx.spell, ...(src === 'hidden' ? {} : { source: fx.source }), ...(alias.has(fx.id) ? { conc: false, lasts: null, until: null } : { conc: fx.conc, lasts: fx.lasts, until: fx.until ? { ...fx.until } : null }), parts, ...(zone ? { zone: zone.zone } : {}) });
+    out.push({ id: alias.get(fx.id) ?? fx.id, name: fx.name, spell: fx.spell, ...(src === 'hidden' ? {} : { source: fx.source }), ...(alias.has(fx.id) ? { conc: false, lasts: null, until: null } : { conc: fx.conc, lasts: fx.lasts, until: fx.until ? (({ turn, ...u }) => u)(fx.until) : null }), parts, ...(zone ? { zone: zone.zone } : {}) });
   }
   return out;
 }
