@@ -68,9 +68,10 @@ export const spells3 = [
     target: {"area": {"shape": "sphere", "size": 5}},
     effects: [{"save": "dex", "half": true, "onFail": [{"damage": "3d10", "type": "lightning"}]}],
     higher: {"slot": {"damage": "1d10"}},
+    again: {"time": "action"},
     roll: "save:dex",
     tier: "assist", checked: true,
-    text: "A storm cloud gathers above and a lightning bolt strikes a point under it: each creature within 5 feet makes a Dexterity save, taking 3d10 lightning damage on a failure or half on a success; damage grows with higher slots. The DM handles calling down the bolt again each turn with a Magic action (up to 10 minutes of Concentration), and the extra 1d10 in a storm.",
+    text: "A storm cloud gathers above and a lightning bolt strikes a point under it: each creature within 5 feet makes a Dexterity save, taking 3d10 lightning damage on a failure or half on a success; damage grows with higher slots. On a later turn the caster can take a Magic action to call the bolt down again at the same point or a new one (the again action, up to 10 minutes of Concentration). The DM handles the storm: the extra 1d10 when the caster is outdoors in a storm.",
   },
   {
     id: "clairvoyance", name: "Clairvoyance", source: "SRD 5.2.1",

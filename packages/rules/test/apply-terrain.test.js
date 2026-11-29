@@ -141,6 +141,8 @@ const SENSE2 = [
   { pre: (s) => { apply(s, { type: "bond", actor: GOB, to: "wizard", kind: "familiar" }, DM); apply(s, { type: "dismiss", actor: "wizard", id: GOB }, DM); }, a: { type: "recall", actor: "wizard", id: GOB } },
   { pre: (s) => apply(s, { type: "bond", actor: GOB, to: "wizard", kind: "familiar" }, DM), a: { type: "companion", actor: GOB, auto: true } },
   { pre: (s) => apply(s, { type: "cast", actor: "wizard", spell: "moonbeam", hex: { q: 3, r: -1 } }, DM), a: (s) => ({ type: "endEffect", effect: lasting(s) }) },
+  // A spell's later action (#1009): a Call Lightning running, its action taken again at a new point (the action is given back after the cast so that it can be taken in a fight).
+  { pre: (s) => { const f = s.entities.fighter; f.spells = [...(f.spells ?? []), "call-lightning"]; f.slots = { 3: 2 }; f.slotsMax = { 3: 2 }; apply(s, { type: "cast", actor: "fighter", spell: "call-lightning", hex: { q: 3, r: -1 } }, DM); if (s.encounter) s.encounter.budget.action = 1; }, a: (s) => ({ type: "again", actor: "fighter", effect: lasting(s), hex: { q: 2, r: 0 } }) },
   { pre: (s) => apply(s, { type: "scene", scene: { title: "S" } }, DM), a: { type: "endScene" } },
   // A leap (the Long Jump, #813): 10 ft over the ground beside the fighter, so it is reached by a script.
   { a: (s) => ({ type: "leap", actor: "fighter", to: { q: s.entities.fighter.pos.q - 2, r: s.entities.fighter.pos.r } }) },

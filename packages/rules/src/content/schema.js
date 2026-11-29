@@ -1043,6 +1043,7 @@ function lintAgain(e, say) {
   if (!(isDuration(e.duration) && e.duration !== 'instant')) say('`again` is for a spell with a duration: the later action works while its lasting effect runs');
   if (!Array.isArray(e.effects) || !e.effects.some((st) => st && !('manual' in st))) say('`again` runs the spell\'s own steps again, so it needs a working step (not only `manual`)');
   if (g.aim === 'same' && !(e.target?.creature || e.target?.self)) say('`again.aim` "same" is for a spell aimed at creatures: it is the creatures the cast first caught');
+  if (g.aim !== 'same' && !((e.target?.area && !e.target.area.placed && !e.target.area.space) || e.target?.creature || e.target?.self)) say('`again` at a new aim is for a spell aimed at an area (not a wall or a space), at creatures or at its caster');
   if (e.zone !== undefined) say('`again` is not for a spell with a zone (the zone runs its own steps)');
 }
 
