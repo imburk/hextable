@@ -2901,6 +2901,66 @@ test("glyph of warding (twin 8): an `enter` glyph set for types or foes that exc
   }
 });
 
+// ---- Symbol and dispelling a glyph (#957, docs/specs/rules-expansion.md, C3 twins 6 and 7, numbered after Glyph of Warding's eight) ----
+// The party's wizard really casts Symbol through apply(); a hidden creature stands in the Sphere when the fighter sets it off, and another walks in after. The ghosts are made last and their saves come
+// after every seen creature's, so the dice and the ids the players are sent are the same in a world with none (the plain world burns the ids a ghost costs the setup).
+const SYMBOL_WORLD = (steps, extra = {}) => ({
+  players: ["Pat"],
+  setup(w) {
+    const s = w.state;
+    for (const id of Object.keys(s.entities)) if (s.entities[id].side !== "party") delete s.entities[id];
+    for (const k of Object.keys(s.map.levels[0].tiles)) s.map.levels[0].tiles[k] = { t: "grass" };
+    w.must({ type: "mapEdit", ops: [{ op: "tile", level: s.map.levels[0].id, at: { q: 0, r: 0 }, tile: { t: "grass" } }] });      // the flattened ground reaches the players' memory of the map, as an edit's would, in both worlds
+    w.must({ type: "setting", key: "autoEngage", value: false });
+    for (const [id, q, r] of [["wizard", -7, 0], ["fighter", -3, 0], ["rogue", -4, 4], ["cleric", 10, 0]]) w.must({ type: "place", actor: id, to: { q, r } });
+    Object.assign(s.entities.wizard, { owner: w.ids.Pat, ownerName: "Pat", level: 13, spells: [...s.entities.wizard.spells, "symbol"], slots: { 7: 1 }, slotsMax: { 7: 1 } });
+    Object.assign(s.entities.fighter, { owner: w.ids.Pat, ownerName: "Pat" });
+    Object.assign(s.entities.cleric, { owner: w.ids.Pat, ownerName: "Pat", level: 13, spells: [...s.entities.cleric.spells, "dispel-magic"], slots: { 3: 2, 7: 1 }, slotsMax: { 3: 2, 7: 1 } });
+    for (const e of Object.values(s.entities)) { e.hp = e.maxHp = 900; e.abil.wis = 1; }
+    extra.setup?.(w);
+  },
+  steps,
+});
+const symbolGhost = (name, at) => (w) => { w.must({ type: "spawn", monster: "goblin-warrior", at, name, hidden: true }); Object.assign(byName(w, name), { hp: 900, maxHp: 900, saveBonus: { wis: -100, con: -100 } }); };
+test("symbol (twin 9): a hidden creature in the Sphere when it goes off, and another that walks in after, are stunned and sent the same as a world with neither", () => {
+  for (const choice of ["stunning", "death"]) {
+    const { hidden } = twin(SYMBOL_WORLD([
+      { by: "Pat", act: { type: "cast", actor: "wizard", spell: "symbol", slot: 7, choice, at: { q: -6, r: 0 } } },
+      { by: "Pat", act: { type: "move", actor: "fighter", to: { q: -6, r: 0 } } },
+      { by: "dm", act: (w) => ({ type: "move", actor: byName(w, "Later")?.id ?? "none", to: { q: 5, r: 0 } }), allowError: true },
+      (w) => {
+        const inside = byName(w, "Inside"), later = byName(w, "Later");
+        if (!inside) return;
+        if (choice === "stunning") { assert.ok(inside.cond.stunned, "the ghost in the Sphere is stunned"); assert.ok(later.cond.stunned, "the ghost that walked in is stunned"); }
+        else { assert.ok(inside.hp < 900, "and hurt"); assert.ok(later.hp < 900); }
+        assert.ok(inside.hidden && later.hidden, "and stayed hidden");
+      },
+      { by: "Pat", act: { type: "endTurn", actor: "fighter" }, allowError: true },
+    ]), {
+      hide: (w) => { symbolGhost("Inside", { q: -2, r: 1 })(w); symbolGhost("Later", { q: 12, r: 0 })(w); },
+      plain: (w) => { burn(w, { q: -2, r: 1 }); burn(w, { q: 12, r: 0 }); },
+    });
+    assert.ok(/went off/.test(JSON.stringify(hidden.raw.dm)), "the DM is told the Sphere is up");
+  }
+});
+test("dispel magic at a glyph (twin 10): a player aimed at a hidden glyph's cell is answered as for an id that names nothing, in a world with the glyph and in one without", () => {
+  twin(SYMBOL_WORLD([
+    { by: "Pat", act: (w) => ({ type: "cast", actor: "cleric", spell: "dispel-magic", slot: 7, object: w.state.map.objects.find((o) => o.def === "glyph")?.id ?? "gl9999" }), allowError: true },
+    { by: "Pat", act: { type: "cast", actor: "cleric", spell: "dispel-magic", slot: 7, object: "gl9999" }, allowError: true },
+    { by: "Pat", act: { type: "move", actor: "fighter", to: { q: -5, r: 0 } } },
+    (w) => assert.equal(w.state.entities.cleric.slots[7], 1, "nothing was spent"),
+  ], { setup: (w) => { w.must({ type: "place", actor: "cleric", to: { q: -5, r: 1 } }); } }), glyphPair({ source: "wizard", cells: [[-6, 1]] }));
+});
+test("symbol (twin 11): one seen creature in the Sphere and a hidden one in the hidden world only roll Death's dice the same (always shared)", () => {
+  twin(SYMBOL_WORLD([
+    { by: "Pat", act: { type: "cast", actor: "wizard", spell: "symbol", slot: 7, choice: "death", at: { q: -6, r: 0 } } },
+    { by: "Pat", act: { type: "move", actor: "wizard", to: { q: -6, r: 0 } } },
+  ], { setup: (w) => { w.must({ type: "place", actor: "fighter", to: { q: 11, r: 0 } }); w.must({ type: "place", actor: "rogue", to: { q: 11, r: 1 } }); } }), {
+    hide: (w) => { symbolGhost("Inside", { q: -2, r: 1 })(w); },
+    plain: (w) => { burn(w, { q: -2, r: 1 }); },
+  });
+});
+
 // ---- travel: sigils (#961, C4 Engine 1): a creature the party does not know of that knows the sigil of a circle at a place the party does not know ----
 // The hidden thing is the monster's own knowledge: in one world it knows the sigil of the vault's circle, in the other of the cellar's (both places are in
 // both packs and neither is known to the party). The party's own list (the wizard's, a circle at the tavern the party knows) is sent in both.

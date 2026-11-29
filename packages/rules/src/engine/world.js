@@ -1018,7 +1018,7 @@ export const findDC = (o) => o.dc?.find ?? objectDef(o).dc.find;
 // (an undiscovered secret door, a place not yet shown) are both 'No such object.', so a refusal never tells a player a thing is there. Then it must be seen:
 // the caster not Blinded, some hex of the object within `range` feet and in the clear line from the caster (`clear`, as `findable` judges a hidden thing).
 // Last, that it is a thing that can be locked (a use named `unlock`), so Knock is not cast at a lever or a torch. Returns the object.
-export function aimObject(s, e, name, range, id, ctx) {
+export function aimObject(s, e, name, range, id, ctx, what = 'lock') {
   typeof id === 'string' || fail(`Pick an object for ${name}.`);
   const o = objectOf(s, id, ctx);
   !e.cond?.blinded || fail(`${e.name} is Blinded and can't see the ${objectName(o).toLowerCase()}.`);
@@ -1028,6 +1028,7 @@ export function aimObject(s, e, name, range, id, ctx) {
   const d = m(near, e.pos) * FT;
   d <= range || fail(`The ${objectName(o).toLowerCase()} is ${d} ft away. ${name} reaches ${range} ft.`);
   clear(s, e.pos, { q: near.q, r: near.r, z: level.z + (level.tiles[col(near)].h ?? 0) }) || fail(`${e.name} can't see the ${objectName(o).toLowerCase()} from here.`);
+  if (what === 'glyph') { o.glyph && o.state !== 'spent' || fail(`${name} ends a glyph, and the ${objectName(o).toLowerCase()} is none.`); return o; }
   objectDef(o).use?.some((u) => u.id === 'unlock') || fail(`${name} opens a lock, and the ${objectName(o).toLowerCase()} has none.`);
   return o;
 }
