@@ -1,4 +1,4 @@
-import { sleep, scenario, wait, state, open, playSolo, tapAt, onCanvas, closePanels, panelTab, chip, tapDie, openTab, waitShown } from './lib.mjs';
+import { sleep, scenario, wait, state, open, playSolo, tapAt, onCanvas, closePanels, panelTab, chip, tapDie, openTab, waitShown, openChar } from './lib.mjs';
 
 // ---------- Wall of Stone, client (issue #947, spec C2) ----------
 // A level 17 wizard with Wall of Stone in an open meadow, the party standing on the starting hexes where the first panel will run. The spell's choices (how it is laid, how thick, which side) are on the sheet. In chain mode: a tap is
@@ -201,6 +201,93 @@ export default async function stonewall(browser, url) {
           await wait(page, (n) => { const r = window.hextable.R.inner ?? window.hextable.R; return !r.state || r.state.map.walls.length === n; }, await state(page, (S) => S.map.walls.length), 20000);
           const after = await page.evaluate(() => (window.hextable.R.inner ?? window.hextable.R).terrainKey ?? null);
           if (before !== null && after === before) throw new Error(`the walls were not drawn again after the panel went: ${before} / ${after}`);
+          await wait(page, () => window.hextable.mode.kind === 'move', null, 5000);
+        });
+
+        // #986 (DEBT W85): the same from the Explore tab outside a fight, and with a monster's own Scimitar on the DM's screen. A fresh panel at 1 Hit Point, a creature on a free space beside it, a tap on the space across it.
+        // `beside(id, hp)` leaves the panel at `hp` and returns { stand, tap }: two free spaces within 5 feet of it, the nearest first.
+        const beside = (id) => page.evaluate(async (wid) => {
+          const { gridOf } = await import('./shared/grid.js'), h = window.hextable, S = h.state, G = gridOf(S.map), w = S.map.walls.find((x) => x.id === wid);
+          await h.act({ type: 'mapEdit', ops: [{ op: 'wall', wall: { ...w, hp: 1 } }] });
+          const mid = [(w.a[0] + w.b[0]) / 2, (w.a[1] + w.b[1]) / 2], c = G.cell(mid[0], mid[1]), taken = new Set(Object.values(S.entities).map((e) => `${e.pos.q},${e.pos.r}`));
+          const free = G.range(c, 2).filter((x) => !taken.has(`${x.q},${x.r}`) && S.map.levels[0].tiles[`${x.q},${x.r}`]);
+          const dist = (x) => { const p = G.center(x), dx = w.b[0] - w.a[0], dy = w.b[1] - w.a[1], t = Math.max(0, Math.min(1, ((p[0] - w.a[0]) * dx + (p[1] - w.a[1]) * dy) / (dx * dx + dy * dy))); return Math.hypot(p[0] - (w.a[0] + t * dx), p[1] - (w.a[1] + t * dy)); };
+          const near = free.filter((x) => dist(x) <= 5).sort((x, y) => dist(x) - dist(y));
+          if (near.length < 2) throw new Error(`no two free spaces beside the panel: ${JSON.stringify(near)}`);
+          return { stand: { q: near[0].q, r: near[0].r }, tap: { q: near[1].q, r: near[1].r } };
+        }, id);
+        const walls = () => state(page, (S) => S.timeline.filter((e) => e.type === 'attack' && e.wall).length);
+        const standing = (id) => state(page, (S, wid) => S.map.walls.some((x) => x.id === wid), id);
+        let second = null, spots = null;
+
+        await run.do('outside a fight: the Explore tab offers Attack a wall, the aim lights the wall, a tap breaks the panel and no fight starts', async () => {
+          await page.evaluate(() => window.hextable.act({ type: 'endEncounter' }));
+          await wait(page, () => !window.hextable.state.encounter, null, 15000);
+          await idle();
+          second = await state(page, (S, was) => S.map.walls.find((x) => x.from && x.id !== was).id, panel);
+          await page.evaluate((id) => { window.__w2 = structuredClone(window.hextable.state.map.walls.find((x) => x.id === id)); }, second);       // the spell laid two panels: the goblin's is a copy of this one, put up again
+          spots = await beside(second);
+          await page.evaluate((a) => window.hextable.act({ type: 'place', actor: a.id, to: a.to }), { id: brann, to: spots.stand });
+          await wait(page, (a) => { const p = window.hextable.state.entities[a.id].pos; return p.q === a.to.q && p.r === a.to.r; }, { id: brann, to: spots.stand });
+          await closePanels(page); await chip(page, 'Brann');
+          for (let go = 0; go < 10; go++) {
+            const was = await walls();
+            await panelTab(page, 'explore');
+            const row = '#ap-explore [data-row^="hitwall:"]';
+            await wait(page, (q) => !!document.querySelector(q), row, 8000);
+            if (go === 0) await shot('9-explore-row');
+            await page.click(row);
+            await wait(page, () => window.hextable.mode.kind === 'attack');
+            await sleep(400);
+            const v = await view();
+            if (!v.lit || !/lit wall/.test(v.hint)) throw new Error(`the aim does not light the wall outside a fight: ${JSON.stringify(v)}`);
+            if (go === 0) await shot('10-explore-aim');
+            await tapHex(spots.tap);
+            await wait(page, (n) => window.hextable.state.timeline.filter((e) => e.type === 'attack' && e.wall).length > n, was, 15000);
+            await idle();
+            if (!(await standing(second))) break;
+            await closePanels(page); await chip(page, 'Brann');
+          }
+          if (await standing(second)) throw new Error('ten swings outside a fight and the panel stands');
+          if (await state(page, (S) => !!S.encounter)) throw new Error('an attack at a wall started a fight');
+          await wait(page, () => window.hextable.mode.kind === 'move', null, 5000);
+        });
+
+        await run.do('the DM: a goblin\'s Scimitar on the Attacks tab lights the wall, a tap sends hitWall with the action, a hit takes the panel away', async () => {
+          const third = 'stand-in';
+          await page.evaluate(() => window.hextable.act({ type: 'mapEdit', ops: [{ op: 'wall', wall: { ...window.__w2, id: 'stand-in', hp: 1 } }] }));
+          await wait(page, () => window.hextable.state.map.walls.some((x) => x.id === 'stand-in'), null, 10000);
+          spots = await beside(third);
+          await page.evaluate((at) => window.hextable.act({ type: 'spawn', monster: 'goblin-warrior', at, name: 'Gob2' }), spots.stand);
+          await wait(page, () => Object.values(window.hextable.state.entities).some((e) => e.name === 'Gob2'), null, 10000);
+          const gob = await state(page, (S) => Object.values(S.entities).find((e) => e.name === 'Gob2').id);
+          await page.evaluate(async (c) => { const h = window.hextable; await h.act({ type: 'startEncounter', center: c, radius: 9 }); }, spots.stand);
+          await wait(page, () => !!window.hextable.state.encounter, null, 15000);
+          for (let go = 0; go < 12; go++) {
+            for (let k = 0; k < 30; k++) {
+              const cur = await state(page, (S) => S.encounter?.order[S.encounter.turn]?.id ?? null);
+              if (!cur) throw new Error(`no turn: ${JSON.stringify(await state(page, (S) => ({ enc: !!S.encounter, ents: Object.values(S.entities).map((e) => [e.name, e.hp, e.pos]), last: S.timeline.slice(-4).map((e) => e.type) })))}`);
+              if (cur === gob && (await state(page, (S) => S.encounter.budget.action)) > 0) break;
+              await page.evaluate((c) => window.hextable.act({ type: 'endTurn', actor: c }), cur); await idle();
+            }
+            await closePanels(page); await openChar(page); await page.evaluate((g) => window.hextable.select(g), gob); await sleep(300);
+            const was = await walls();
+            await panelTab(page, 'attacks');
+            await page.click('#ap-attacks [data-row="act:scimitar"]');
+            await wait(page, () => window.hextable.mode.kind === 'action');
+            await sleep(400);
+            const v = await view();
+            if (!v.lit || !/lit wall/.test(v.hint)) throw new Error(`the action does not light the wall: ${JSON.stringify(v)}`);
+            if (go === 0) await shot('11-action-aim');
+            await tapHex(spots.tap);
+            await wait(page, (n) => window.hextable.state.timeline.filter((e) => e.type === 'attack' && e.wall).length > n, was, 15000);
+            await idle();
+            if (go === 0) await shot('12-action-attacked');
+            if (!(await standing(third))) break;
+          }
+          if (await standing(third)) throw new Error('twelve Scimitar swings and the panel stands');
+          const evs = await state(page, (S, g) => S.timeline.filter((e) => e.type === 'attack' && e.wall && e.actor === g).map((e) => e.name), gob);
+          if (!evs.length || evs.some((n) => n !== 'Scimitar')) throw new Error(`the goblin's attacks: ${JSON.stringify(evs)}`);
           await wait(page, () => window.hextable.mode.kind === 'move', null, 5000);
         });
       } finally { await ctx.close(); }

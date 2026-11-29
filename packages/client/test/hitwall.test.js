@@ -179,3 +179,67 @@ test('an online player is offered only what the table sent them, and the table r
   sure(s);
   ok(apply(s, H.hitWallAction('fighter', 'longsword', got, offers), player));
 });
+
+// ---------- #986: outside a fight, and a monster's own weapon action ----------
+const goblin = (s) => {
+  const r = ok(apply(s, { type: 'spawn', monster: 'goblin-warrior', at: { q: 3, r: 1 } }, DM));
+  return s.entities[r.events.find((e) => e.id)?.id ?? Object.keys(s.entities).find((k) => s.entities[k].name?.startsWith('Goblin'))];
+};
+const real = (s) => (a) => { const r = apply(structuredClone(s), a, DM); return r.ok ? '' : r.error; };
+
+test('the Explore tab offers "Attack a wall" for each attack record with a wall in reach, outside a fight only', () => {
+  const s = field(), e = s.entities.fighter;
+  const rows = H.wallRows(s, e, { dry: real(s) });
+  assert.ok(rows.length >= 1 && rows.length <= 2);
+  assert.equal(rows[0].label, 'Attack a wall');
+  assert.equal(rows[0].kind, 'arm');
+  assert.ok(rows.every((r) => r.mode.kind === 'attack' && r.id === `hitwall:${r.mode.id}` && /ft|beside/.test(r.sub)));
+  assert.equal(H.wallRows(s, e, { dry: real(s), mode: rows[0].mode })[0].armed, true, 'the armed row can be tapped to put the aim down');
+  assert.deepEqual(H.wallRows(s, { ...s.entities.rogue, attacks: s.entities.rogue.attacks.filter((a) => a.type === 'melee') }, { dry: real(s) }), [], 'no wall in reach of a sword: no row');
+  assert.deepEqual(H.wallRows(s, e, { dry: () => 'No.' }), [], 'the engine would refuse: no row');
+  assert.ok(H.wallRows(s, e).length >= 1, 'an online player is offered it by reach alone');
+  s.encounter = { order: [], turn: 0 };
+  assert.deepEqual(H.wallRows(s, e), [], 'in a fight the Attack group has the aim');
+});
+
+test('a player breaks a panel outside a fight from the row: the aim, the tap and the engine agree', () => {
+  const s = field(), e = s.entities.fighter, row = H.wallRows(s, e, { dry: real(s) }).find((r) => r.mode.id === 'longsword');
+  assert.ok(row);
+  sure(s);
+  const atk = e.attacks.find((a) => a.id === row.mode.id), offers = H.wallsToHit(s, e, atk, H.wallOk('fighter', atk.id, real(s)));
+  const got = H.wallTapped(s, offers, { q: 4, r: 0 }, atk, e, gridOf(s.map));
+  assert.ok(got);
+  const r = ok(apply(s, H.hitWallAction('fighter', atk.id, got, offers), DM));
+  assert.ok(r.events.some(H.isWallAttack));
+  assert.equal(s.encounter ?? null, null, 'nothing started a fight');
+});
+
+test('a monster\'s single weapon action is read as the engine reads it, and aimed at a wall', () => {
+  const s = field(), g = goblin(s), def = g.actions.find((x) => /scimitar/i.test(x.name));
+  assert.ok(def, 'the goblin has a Scimitar');
+  const atk = H.strikeOf(g, def.id);
+  assert.equal(atk.type, 'melee');
+  assert.equal(atk.reach, 5);
+  assert.equal(H.reachOf(atk), 5);
+  assert.equal(H.strikeOf(g, 'no-such'), null);
+  assert.equal(H.strikeOf(g, g.actions.find((x) => x.multiattack)?.id ?? 'x'), null, 'a Multiattack is not a weapon attack');
+  assert.equal(H.wallable({ kind: 'action', id: def.id, area: false }), true);
+  assert.equal(H.wallable({ kind: 'action', id: def.id, area: true }), false);
+  assert.equal(H.wallable({ kind: 'attack', id: 'x', extra: { option: 'shove' } }), false);
+  const offers = H.wallsToHit(s, g, atk, H.wallOk(g.id, def.id, real(s)));
+  assert.ok(offers.length >= 1, 'the engine takes the action at the wall beside it');
+  const got = H.wallTapped(s, offers, { q: 4, r: 0 }, atk, g, gridOf(s.map));
+  assert.ok(got);
+  const a = H.hitWallAction(g.id, def.id, got, offers);
+  assert.equal(a.attack, def.id);
+  const r = ok(apply(s, a, DM));
+  const ev = r.events.find(H.isWallAttack);
+  assert.ok(ev, 'a wall attack event');
+  assert.equal(ev.actor, g.id);
+});
+
+test('an action that is not one weapon attack offers no wall', () => {
+  const s = field(), g = goblin(s);
+  const odd = { ...g, actions: [{ id: 'cloud', name: 'Cloud', target: { creature: {} }, effects: [{ save: 'dex' }] }, ...g.actions] };
+  assert.equal(H.strikeOf(odd, 'cloud'), null);
+});
