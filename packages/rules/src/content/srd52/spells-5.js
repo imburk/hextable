@@ -439,7 +439,7 @@ export const spells5 = [
     kinds: ["utility"],
     roll: "none",
     tier: "assist", checked: true,
-    text: "Draws a circle that opens a brief portal to a known permanent teleportation circle on the same plane.",
+    text: "Draws a circle that opens a brief portal to a known permanent teleportation circle on the same plane. The DM takes the inks and keeps a circle made permanent.",
   },
   {
     id: "tree-stride", name: "Tree Stride", source: "SRD 5.2.1",
