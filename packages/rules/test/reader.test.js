@@ -188,6 +188,9 @@ const FIXTURES = [
     effects: [{ meld: true }, { modifier: { on: 'check', op: 'disadvantage', scope: { skill: 'perception' } } }, { manual: 'Whether the wall is stone is the DM\'s.' }] }),
   base('thick-growth', 'Thick Growth', { level: 3, school: 'transmutation', range: 150, duration: 'instant', target: { area: { shape: 'sphere', size: 100 } }, tier: 'assist', kinds: ['control'],
     effects: [{ overgrow: true }, { manual: 'A plant the map holds no tile for is the DM\'s.' }] }),
+  // #943: a wall of panels (`wall`) a spell raises on the map and takes down when it ends.
+  base('stone-screen', 'Stone Screen', { level: 5, school: 'evocation', range: 120, duration: '10 minutes', concentration: true, target: { area: { shape: 'line', size: 100, width: 5, height: 10, placed: true } }, tier: 'assist', kinds: ['control'],
+    effects: [{ wall: { panels: 10 } }, { manual: 'A bridge or a ramp is the DM\'s.' }] }),
   base('upward-fall', 'Upward Fall', { level: 7, school: 'transmutation', range: 100, duration: '1 minute', concentration: true, tier: 'assist', kinds: ['control'], roll: 'save:dex', target: { area: { shape: 'cylinder', size: 50, height: 100 } },
     zone: { on: ['enter'], atCast: true, effects: [{ upfall: true }] }, effects: [{ upfall: true }, { manual: 'A loose object is the DM\'s.' }] }),
   // Wave 5 part 3: an area laid out from a space (`area.space`) with a zone that goes off on foes the caster sees, moves with its caster and gives it a modifier beside it; and a circle (`zone.ward`, a choice of `ward`, `higher.slot.hours`).

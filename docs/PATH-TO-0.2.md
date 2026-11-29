@@ -622,7 +622,7 @@ repo; no test, smoke run or browser was run.
 | teleportation-circle | 5 | manual | Movement and travel |
 | tree-stride | 5 | manual | Movement and travel |
 | wall-of-force | 5 | manual | Objects, walls, terrain |
-| wall-of-stone | 5 | manual | Objects, walls, terrain |
+| wall-of-stone | 5 | assist | Objects, walls, terrain |
 | blade-barrier | 6 | manual | Objects, walls, terrain |
 | chain-lightning | 6 | assist | Objects, walls, terrain |
 | conjure-fey | 6 | manual | Summons and things that act |
