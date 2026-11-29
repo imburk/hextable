@@ -1453,6 +1453,30 @@ When it is cast, the DM is shown the author's description (unless a step has alr
 Not checked against any rulebook.
 DM: Whatever the description says beyond the steps above.
 
+== hb-test-life-leech
+"Life Leech" (level 3 necromancy, touch, action, 1 minute, concentration).
+Components: Verbal and Somatic (speaking it gives away a hidden caster).
+On the spell lists of: wizard.
+Sorted under: damage and healing.
+Its roll: the caster makes a spell attack roll.
+The caster makes a melee spell attack roll against one creature the caster touches.
+On a hit:
+  It takes 3d6 necrotic damage.
+  The attacker regains Hit Points equal to half the damage dealt (drain 0.5), rounded down.
+It makes a Constitution saving throw.
+On a failure:
+  It takes 2d6 necrotic damage.
+  The attacker regains Hit Points equal to the damage dealt (drain 1), rounded down.
+The caster picks the creatures, each one only once; none of them can be the caster, since the spell does harm; a wall between the caster and a creature keeps it from being picked.
+Saving throws are against the caster's spell save DC.
+Spell attack rolls use the caster's spell attack bonus; a ranged one reaches as far as the spell's range, a melee one 5 feet. A Critical Hit doubles the damage dice behind it.
+Cast with a higher slot, +1d6 for each level above 3rd. It grows only the first damage step (3d6 necrotic); the other 1 stays as written.
+On a later turn, as an action, the caster can do this again at a new aim of the same kind, at the level it was cast at, while the spell lasts and the caster is its source. It is not a new casting: no slot, no components, no Counterspell, and Concentration is not made again. In a fight it spends the Magic action.
+It lasts up to 1 minute. The engine times it, and when it ends, so does everything it put on creatures.
+It needs Concentration: it also ends if the caster loses Concentration or begins concentrating on another spell.
+Tier: auto. The engine rolls and applies all of this.
+Not checked against any rulebook.
+
 == hb-test-warding-ring
 "Warding Ring" (level 3 abjuration, 10 feet, 1 minute, 1 hour).
 Components: Verbal, Somatic and Material (speaking it gives away a hidden caster); the Material component has a cost or is used up, so Subtle Spell cannot hide the casting.

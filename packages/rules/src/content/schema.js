@@ -573,6 +573,8 @@ function lintImbue(i, say) {
   if (!['die', 'plus', 'attackAdd', 'abil', 'types'].some((k) => i[k] !== undefined)) say('an imbue changes something: die, plus, attackAdd, abil or types');
 }
 // What an `eachTurn` may hold: what a spell does to the creature at the start of its turn (heal, Temporary Hit Points, damage, a save that may end the spell) and what it hands to the DM.
+// What a drain heal may regain of the damage dealt: half (Vampiric Touch) or all of it.
+export const DRAINS = [0.5, 1];
 const EACH_TURN_KINDS = ['heal', 'tempHp', 'damage', 'save', 'endSpell', 'manual'];
 // What a save inside an `eachTurn` may do in its branches: on a failure damage (Conjure Elemental's 4d8), a note or the end of the spell; on a success the end of the spell, a release or a note.
 const EACH_TURN_BRANCH = { onFail: ['damage', 'endSpell', 'manual'], onSuccess: ['endSpell', 'release', 'manual'] };
@@ -589,7 +591,7 @@ function lintArm(a, say) {
 function lintSteps(steps, say, seen = { manual: false }, under = false, inMonster = false) {
   if (!Array.isArray(steps) || !steps.length) { say('effects must be a non-empty list'); return seen; }
   { const p = rolledIn(steps); if (p) say(p); }
-  for (const step of steps) {
+  for (const [stepAt, step] of steps.entries()) {
     const kinds = STEPS.filter((k) => k in step);
     if (kinds.length !== 1) { say(`each effect step needs exactly one of: ${STEPS.join(', ')} (found ${kinds.length ? kinds.join(' and ') : 'none'})`); continue; }
     const kind = kinds[0];
@@ -625,7 +627,12 @@ function lintSteps(steps, say, seen = { manual: false }, under = false, inMonste
         if (step.times !== undefined || step.onZero !== undefined || step.onKill !== undefined || step.type === 'chosen') say('a `withHit` damage step has no `times`, `onZero`, `onKill` or chosen type: it is one more part of the attack\'s damage');
       }
     }
-    if (kind === 'heal' && !isDice(step.heal)) say(`heal "${step.heal}" is not dice like 2d8`);
+    // `heal: { drain: 0.5 | 1 }` (docs/specs/rules-expansion.md, "Healing from damage dealt"): not dice, but the actor regains that fraction of the damage the damage step before it dealt.
+    if (kind === 'heal' && step.heal && typeof step.heal === 'object' && !Array.isArray(step.heal)) {
+      if (!(Object.keys(step.heal).length === 1 && DRAINS.includes(step.heal.drain))) say(`a drain heal is \`heal: { drain: ${DRAINS.join(' or ')} }\`: the fraction of the damage dealt that the creature regains`);
+      if (!steps.slice(0, stepAt).some((x) => x && typeof x === 'object' && 'damage' in x)) say('a drain heal comes after a `damage` step in the same list: it regains a part of the damage that step dealt');
+      for (const k of ['addMod', 'atLeast']) if (step[k] !== undefined) say(`a drain heal has no \`${k}\`: it is no roll`);
+    } else if (kind === 'heal' && !isDice(step.heal)) say(`heal "${step.heal}" is not dice like 2d8`);
     if (kind === 'tempHp' && !isDice(step.tempHp)) say(`tempHp "${step.tempHp}" is not dice like 2d4+4`);
     if ((kind === 'heal' || kind === 'tempHp') && step.addMod !== undefined && step.addMod !== true) say('`addMod` is true or left out');
     if ((kind === 'heal' || kind === 'tempHp') && step.atLeast !== undefined && !(isInt(step.atLeast) && step.atLeast > 0)) say('`atLeast` is the fewest Hit Points a heal (or Temporary Hit Points a tempHp step: Tireless) gives');
@@ -3619,7 +3626,7 @@ export const HOMEBREW_RANGES = Object.freeze({
   'damage.min': [0, 20], 'heal.min': [0, 20], 'tempHp.min': [0, 20], 'damage.die': [4, 12], 'heal.die': [4, 12], 'tempHp.die': [4, 12],
   // a subclass's `formOf` (#516): a Challenge Rating (a fraction of eighths, as a monster's), more Temporary Hit Points
   'formOf.maxCr': [0, 30, 8], 'formOf.typesMaxCr': [0, 30, 8], 'formOf.tempHp': [1, 100],
-  'damage.perLevel': [1, 10], 'heal.perLevel': [1, 10], 'tempHp.perLevel': [1, 10], 'damage.prof': [1, 4], 'heal.prof': [1, 4], 'tempHp.prof': [1, 4],
+  'heal.drain': [0.5, 1, 2], 'damage.perLevel': [1, 10], 'heal.perLevel': [1, 10], 'tempHp.perLevel': [1, 10], 'damage.prof': [1, 4], 'heal.prof': [1, 4], 'tempHp.prof': [1, 4],
 });
 // Where a subclass's number may go further than the range every kind has: the SRD's own Draconic Sorcerer sets a Fly Speed of 60 by a modifier (a speed).
 // (A modifier of a subclass may reach 120 here, but `lintSubclass` holds every hook but a speed to 40, as a feat's are.)
@@ -3970,7 +3977,7 @@ export const HOMEBREW_TYPES = Object.freeze({
   'step.attack': { attack: 's', kind: 's', bonus: 'i', advantageIf: 's[]', onHit: 'a', onMiss: 'a' },
   'step.save': { save: 's', dc: 'i', half: 'b', advantageIf: 's[]', onFail: 'a', onSuccess: 'a' },
   'step.damage': { damage: 'd', type: 's', times: 'i', onZero: 'a', onKill: 'a', withHit: 'b' },
-  'step.heal': { heal: 'd', addMod: 'b', atLeast: 'i' }, 'step.tempHp': { tempHp: 'd', addMod: 'b', atLeast: 'i' },
+  'step.heal': { heal: 'd|o', addMod: 'b', atLeast: 'i' }, 'step.tempHp': { tempHp: 'd', addMod: 'b', atLeast: 'i' },
   'step.condition': { condition: 's', ends: 'o', escape: 'i', largest: 's', holds: 'i', escapeDis: 'b', whileHeld: 'b' }, 'step.modifier': { modifier: 'o', ends: 'o', to: 's' },
   'step.move': { move: 'i', dir: 's', largest: 's' }, 'step.fall': { fall: 'i|s' }, 'step.set': { set: 's', of: 's', from: 's' }, 'step.reveal': { reveal: 's' }, 'step.resource': { resource: 's' },
   'step.counter': { counter: 's' }, 'step.teleport': { teleport: 'i', see: 'b', blocked: 'a', familiarity: 's' }, 'step.cure': { cure: 's[]' }, 'step.kill': { kill: 'b' }, 'step.remains': { remains: 's' },

@@ -212,6 +212,9 @@ const FIXTURES = [
     again: { time: 'action' }, effects: [{ save: 'dex', half: true, onFail: [{ damage: '3d10', type: 'lightning' }] }], higher: { slot: { damage: '1d10' } } }),
   base('cinder-grip', 'Cinder Grip', { level: 2, school: 'transmutation', range: 60, duration: '1 minute', concentration: true, tier: 'assist', kinds: ['damage'], roll: 'save:con', target: { creature: { count: 1 } },
     again: { time: 'bonus', aim: 'same' }, effects: [{ damage: '2d8', type: 'fire' }, { save: 'con', onFail: [{ condition: 'frightened', ends: { on: 'turnStart', of: 'source' } }] }] }),
+  // Healing from damage dealt (`heal: { drain }`, docs/specs/rules-expansion.md): half of it, and all of it, after a damage step of the same list.
+  base('life-leech', 'Life Leech', { level: 3, school: 'necromancy', range: 'touch', duration: '1 minute', concentration: true, tier: 'auto', kinds: ['damage', 'healing'], roll: 'attack', target: { creature: { count: 1 } },
+    again: { time: 'action' }, effects: [{ attack: 'melee', kind: 'spell', onHit: [{ damage: '3d6', type: 'necrotic' }, { heal: { drain: 0.5 } }] }, { save: 'con', onFail: [{ damage: '2d6', type: 'necrotic' }, { heal: { drain: 1 } }] }], higher: { slot: { damage: '1d6' } } }),
   base('warding-ring', 'Warding Ring', { level: 3, school: 'abjuration', range: 10, time: 'minute', components: ['v', 's', 'm'], costly: true, duration: '1 hour', tier: 'assist', kinds: ['control', 'utility'], roll: 'none', target: { area: { shape: 'cylinder', size: 10, height: 20 } },
     choice: { of: 'ward' }, zone: { ward: true }, effects: [{ manual: 'What the engine does not judge is the DM\'s.' }], higher: { slot: { hours: 1 } } }),
 ];

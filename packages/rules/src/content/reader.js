@@ -885,7 +885,7 @@ class Reading {
     steps.forEach((st, i) => {
       const at = `${path}.${i}`;
       const prev = i > 0 && isObj(steps[i - 1]) ? STEPS.find((k) => k in steps[i - 1]) : null;
-      this.step(st, at, depth, i === 0 ? who : this.again(who), { ...o, afterDamage: prev === 'damage', afterKill: steps.slice(0, i).some((x) => isObj(x) && 'kill' in x) });
+      this.step(st, at, depth, i === 0 ? who : this.again(who), { ...o, afterDamage: prev === 'damage', afterKill: steps.slice(0, i).some((x) => isObj(x) && 'kill' in x), damageBefore: steps.slice(0, i).some((x) => isObj(x) && 'damage' in x) });
     });
   }
   // The subject of a step after the first in its list.
@@ -1077,7 +1077,14 @@ export const STEP_SENTENCES = {
     if (st.onZero !== undefined) { this.line('If this damage drops it to 0 Hit Points:', depth); this.steps(st.onZero, `${at}.onZero`, depth + 1, this.it()); }
     if (st.onKill !== undefined) { this.line('If this damage kills it:', depth); this.steps(st.onKill, `${at}.onKill`, depth + 1, this.it()); }
   },
-  heal({ st, at, Who, say }) {
+  heal({ st, at, Who, say, o }) {
+    // `heal: { drain }` (effects.js): no dice, a part of the damage the damage step before it dealt, regained by whoever dealt it.
+    if (isObj(st.heal)) {
+      if (!isObj(st.heal) || Object.keys(st.heal).length !== 1 || ![0.5, 1].includes(st.heal.drain)) this.bad(`Step ${at}: a drain heal is \`{ drain: 0.5 }\` or \`{ drain: 1 }\`.`);
+      else { this.num(`${at}.heal.drain`, st.heal.drain, 'of the damage dealt'); if (!o.damageBefore) this.bad(`Step ${at}: a drain heal comes after a damage step in the same list.`); }
+      for (const k of ['addMod', 'atLeast']) if (st[k] !== undefined) this.bad(`Step ${at}: a drain heal has no \`${k}\`.`);
+      return say(`The attacker regains Hit Points equal to ${st.heal.drain === 1 ? '' : 'half '}the damage dealt (drain ${st.heal.drain}), rounded down.`);
+    }
     const hl = this.amt(st.heal, `${at}.heal`);
     if (hl === null) this.bad(`Step ${at}: the healing is not dice.`); else if (isDice(st.heal)) this.num(`${at}.heal`, st.heal, 'dice');
     const least = isInt(st.atLeast) ? (this.num(`${at}.atLeast`, st.atLeast, 'Hit Points'), `, and at least ${st.atLeast}`) : '';

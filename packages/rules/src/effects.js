@@ -145,6 +145,7 @@ function summarise(def) {
     return { short: dmg(step.onFail) ?? `${step.save.toUpperCase()} save`, long: `${what}, ${step.save.toUpperCase()} save${step.half ? ' for half' : ''}` };
   }
   if (kind === 'damage') return { short: dmg([step]), long: `${dmg([step])}, always hits` };
+  if (kind === 'heal' && isDrain(step)) return { short: 'drain', long: `Regain ${step.heal.drain === 1 ? 'all' : 'half'} the damage dealt` };
   if (kind === 'heal') return { short: `heal ${step.heal}`, long: `Heal ${step.heal}` };
   if (kind === 'tempHp') return { short: `${step.tempHp} temp HP`, long: `${step.tempHp} Temporary Hit Points` };
   if (kind === 'condition') return { short: step.condition, long: `Target is ${step.condition}` };
@@ -256,7 +257,7 @@ export function spellProfile(def) {
     // A save asked only of a creature on another side than the caster's (`when: ['target.enemy']`: Enlarge/Reduce, "if the target is unwilling") is not an attack by itself: the spell is a buff first, and casting it outside a fight starts none.
     if (k === 'attack' || (k === 'save' && !(st.when ?? []).includes('target.enemy')) || k === 'damage' || k === 'fall' || (k === 'condition' && !BENEFICIAL_CONDITIONS.includes(st.condition))) harmful = true;
     if (k === 'modifier' && st.modifier.against) harmful = true;     // a mark or curse that works only against its target (Hex, Hunter's Mark) is cast at a foe
-    if (k === 'heal') { heals = true; healStep ??= st; }
+    if (k === 'heal' && !isDrain(st)) { heals = true; healStep ??= st; }
   });
   let mv = null; walk(def.effects, (st) => { if (!mv && 'move' in st && st.dir === 'chosen') mv = st; });      // a move step to a space the cast names (Telekinesis)
   const t = def.target, tp = def.effects.find((st) => 'teleport' in st), sm = def.effects.find((st) => 'summon' in st);
@@ -345,6 +346,8 @@ function spend(kind, n) {
 }
 // Called with the events an action has written so far.
 export function checkEvents(ev) { if (meter.on && ev.length > WORK.events) throw new WorkLimit(LIMITS.events(WORK.events), meter.what, meter.who); }
+// A heal that is no roll: `{ heal: { drain } }` regains that fraction of what the damage step before it dealt.
+export const isDrain = (step) => !!step.heal && typeof step.heal === 'object';
 const diceIn = (expr) => { const m = /^\s*(\d+)d/.exec(String(expr)); return m ? +m[1] : 0; };
 const timesOf = (step) => { const n = Math.ceil(Number(step.times || 1)); return n >= 1 ? n : 0; };
 // What a list of steps may do at most for one target, counting every branch and every repeat: { steps, dice }. Used
@@ -618,7 +621,11 @@ function exec(s, ev, kit, f, step, at) {
     const cut = f.cut;
     if (cut?.less !== undefined) delete f.cut;                             // a reduction is taken off the attack's damage once
     const wasUp = !t.dead && t.hp > 0, wasAlive = !t.dead;
+    // What this damage dealt, for a drain heal after it (`heal: { drain }`): what the target took after Resistance, Immunity and Vulnerability (Temporary Hit Points it
+    // soaked included: the damage was dealt, and the SRD's "lose Temporary Hit Points first" says those points were lost), and no more than the points it had to lose.
+    const reach = (wasUp ? t.hp : 0) + (t.tempHp ?? 0), at0 = ev.length;
     kit.damage(s, t, kit.dealt(s, e, t, parts, { hit: !!f.hit, weapon: !!f.weapon, cantrip: !!f.src.cantrip, ...(f.src.spell ? { spellId: f.src.spell } : {}) }, !!f.crit), null, ev, { crit: !!f.crit, ...(cut ? { cut } : {}) });
+    f.dealt = Math.min(reach, ev.slice(at0).reduce((n, x) => n + (x.type === 'damage' && x.target === t.id ? x.amount : 0), 0));
     // What this damage does to a creature it brought to 0 Hit Points (`onZero`) or killed
     // (`onKill`), whatever the save did to the amount. The stack runs the last pushed first.
     for (const [name, now] of [['onKill', wasAlive && t.dead], ['onZero', wasUp && t.hp <= 0]]) {
@@ -644,6 +651,13 @@ function exec(s, ev, kit, f, step, at) {
     if (!f.src.to) return handOver(`${f.src.name} names no destination, so the engine cannot teleport ${t.name}. The DM moves it, up to ${step.teleport} ft${step.see ? ' to a space it can see' : ''}.`);
     if (!kit.teleport(s, t, step, f.src.to, ev, f.actor === t.id)) branch('blocked');
     return;
+  }
+  // A drain heal (`heal: { drain }`): the acting creature regains that part of the damage the damage step before it dealt to this target, rounded down; 0 is nothing, and no event.
+  // It is healing as any is (engine/rolls.js `heal`), for the one who dealt the damage, not for the target.
+  if (kind === 'heal' && isDrain(step)) {
+    const n = Math.floor((f.dealt ?? 0) * step.heal.drain), who = f.actor ? s.entities[f.actor] : null;
+    if (!(n > 0) || !who || who.dead) return;
+    return kit.heal(s, who, n, ev, { by: f.actor }, f);
   }
   if (kind === 'heal' || kind === 'tempHp') {
     // `src.maxTemp`: Temporary Hit Point dice at their highest, none rolled (Fiendish Vigor).
