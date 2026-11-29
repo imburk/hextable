@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { apply, current, moveOptions } from "../src/engine.js";
-import { peril } from "../src/engine/world.js";
+import { objectZ, peril } from "../src/engine/world.js";
 import { aiStep } from "../src/ai.js";
 import { newGame } from "../src/scenario.js";
 import { col } from "../src/grid.js";
@@ -31,7 +31,7 @@ const spawn = (s, monster, q, extra = {}) => { const id = ok(apply(s, { type: "s
 function partyGlyph(state, more = {}) {
   const s = corridor();
   ok(apply(s, { type: "cast", actor: "wizard", spell: "glyph-of-warding", slot: 3, choice: "fire", at: { q: 1, r: 0 }, ...more }, DM));
-  for (const o of globs(s)) o.state = state;
+  if (state !== "found") for (const o of globs(s)) o.state = state;      // a party cast is `found` by itself
   ok(apply(s, { type: "place", actor: "wizard", to: { q: -3, r: 0 } }, DM));
   return s;
 }
@@ -50,8 +50,9 @@ function turn(s, id) {
 }
 const fight = (s, id) => { ok(apply(s, { type: "startEncounter", center: { q: 0, r: 0 }, radius: 12 }, DM)); turnOf(s, id); };
 
-test("a monster the AI steers walks onto the party's hidden glyph and sets it off", () => {
-  const s = partyGlyph("hidden");
+test("a monster the AI steers walks onto the party's glyph, as the engine makes it, and sets it off", () => {
+  const s = partyGlyph("found");
+  assert.ok(globs(s).every((o) => o.state === "found"), "the party knows its own glyph");
   const z = spawn(s, "zombie", 6);
   fight(s, z);
   const evs = turn(s, z);
@@ -60,8 +61,9 @@ test("a monster the AI steers walks onto the party's hidden glyph and sets it of
   assert.ok(s.entities[z].pos.q <= 1, "the zombie walked onto it");
 });
 
-test("the same glyph once found is avoided: the zombie stops short of it", () => {
+test("a glyph of the zombie's own side that has been found is avoided: the zombie stops short of it", () => {
   const s = partyGlyph("found");
+  s.effects.find((x) => x.glyph).glyph.src.side = "foe";
   const z = spawn(s, "zombie", 6);
   fight(s, z);
   const evs = turn(s, z);
@@ -94,8 +96,8 @@ test("a party creature avoids its own party's glyph", () => {
 
 test("peril reads the instance's distance of a near glyph", () => {
   const s = partyGlyph("found", { on: "near", feet: 10 });
-  const f = s.entities.fighter, z = s.map.levels[0].z ?? 0;
-  const at = (q) => ({ q, r: 0, z: globs(s)[0] ? (s.map.levels[0].z + (s.map.levels[0].tiles[col({ q, r: 0 })].h ?? 0)) : z });
+  const f = s.entities.fighter;
+  const at = (q) => ({ q, r: 0, z: objectZ(s, globs(s)[0]) });
   assert.equal(peril(s, f, at(1 - 2)), true, "10 feet from it");
   assert.equal(peril(s, f, at(1 - 3)), false, "15 feet from it");
   assert.equal(peril(s, f, at(1)), true, "on it");

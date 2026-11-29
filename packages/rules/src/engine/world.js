@@ -383,17 +383,16 @@ export function moveOptions(s, e, opts = {}) {
   const limit = { walk: left(walk), climb: left(climbSpeed > 0 ? climbSpeed : walk), fly: fighting ? left(flySpeed) : Math.max(60, flySpeed), swim: left(swimSpeed > 0 ? swimSpeed : walk) };
   const budget = Math.max(limit.walk, limit.climb, flying ? limit.fly : 0, swimsAny && swimSpeed > 0 ? limit.swim : 0);
   // Traps this creature knows of: the party knows the ones it has spotted; everyone else knows them all.
-  // A glyph a spell inscribed (Glyph of Warding, Symbol) is known by its caster's side and by everyone once found (docs/specs/rules-expansion.md, C3): a creature of another side walks a hidden one.
+  // A glyph a spell inscribed (Glyph of Warding, Symbol) is known by its caster's side, and by the party once it has found one (docs/specs/rules-expansion.md, C3): a creature of another side walks it.
   const hazards = new Set();
-  let fxs = null;
   for (const o of map.objects) {
     const def = objectDef(o);
     if (!def.triggers?.some((t) => t.on === 'enter' && t.effects && t.from.includes(o.state))) continue;
     const hidden = !!def.states[o.state].hidden;
     let known = e.side !== 'party' || !hidden;
     if (o.glyph) {
-      const side = (fxs ??= effectsOf(s)).find((x) => x.id === o.glyph.fx)?.glyph?.src?.side;      // the side it was cast for, kept when its caster is gone
-      known = !hidden || side === undefined || side === e.side;
+      const side = (s.effects ?? []).find((x) => x.id === o.glyph.fx)?.glyph?.src?.side;      // the side it was cast for, kept when its caster is gone
+      known = side === undefined ? known : side === e.side || (e.side === 'party' && !hidden);      // its caster's side; the party once it has found a monster's; a monster never learns of the party's by itself
     }
     if (known) hazards.add(`${o.level}|${col(o.at)}`);
   }
