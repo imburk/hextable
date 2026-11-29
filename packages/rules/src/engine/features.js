@@ -1,5 +1,6 @@
 // Class features and ability checks (engine.js): secondWind, feature (with Font of Magic and
 // Wild Shape), use (objects, and magic items: E18), check, search and hide, and watching for hidden creatures.
+import { openedWithin } from './glyphs.js';
 import { gridOf, col } from '../grid.js';
 import { d20Faces, die, roll } from '../rng.js';
 import { CONTENT, MONSTER_ACTIONS, MONSTERS, SPELLS } from '../content/index.js';
@@ -497,6 +498,7 @@ export const handlers = {
     }
     if (u.to) setObject(s, o, u.to, ev, e, u.id);
     if (u.effects) objectEffects(s, o, u.effects, [e], ev);
+    if (u.id === 'open') openedWithin(s, o, e, ev);        // a glyph inscribed within it goes off (glyphs.js)
   },
 
   // Roll an ability check. { type: 'check', actor, skill | ability, dc? } Only the DM may set a DC,

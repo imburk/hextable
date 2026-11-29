@@ -1111,6 +1111,50 @@
       "tier": "assist",
       "checked": false,
       "text": "Three panels of stone rise end to end in a straight line, stop movement and sight, and come down when the spell ends unless held to its full time."
+    },
+    {
+      "id": "hb-sample-warding-mark",
+      "name": "Warding Mark",
+      "source": "homebrew:sample",
+      "level": 3,
+      "school": "abjuration",
+      "classes": [
+        "wizard"
+      ],
+      "time": "hour",
+      "range": "touch",
+      "components": [
+        "v",
+        "s",
+        "m"
+      ],
+      "costly": true,
+      "duration": "until dispelled",
+      "concentration": false,
+      "ritual": false,
+      "target": {
+        "self": true
+      },
+      "choice": {
+        "of": "damageType",
+        "from": [
+          "acid",
+          "fire"
+        ]
+      },
+      "effects": [
+        {
+          "glyph": "rune"
+        }
+      ],
+      "higher": {
+        "slot": {
+          "damage": "1d8"
+        }
+      },
+      "tier": "assist",
+      "checked": false,
+      "text": "A mark scratched on the floor or inside a chest that bursts when it is trodden on or opened."
     }
   ]
 }
