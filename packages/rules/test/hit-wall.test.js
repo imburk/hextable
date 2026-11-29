@@ -298,9 +298,10 @@ test("a solid sight-blocking object in a hex on the line is Total Cover; one bes
   const p = farField(); solid(p, "crate", 1, 0);
   bad(p, hit({ attack: "javelin-thrown" }), /Another wall is in the way/, PL);                                       // a player sent the object is refused too
 });
-test("an object the party is not sent does not refuse a player's attack (the DM's to judge); the DM is refused by it", () => {
+test("an object the party is not sent does not refuse a player's attack, it stops it (#1006: nothing is rolled at the wall); the DM is refused by it", () => {
   const h = farField(); solid(h, "sec", 1, 0, "secret", "secret-door");
   const r = farHit(h, PL); assert.ok(r.ok, r.error);
+  assert.ok(!r.events.some((e) => e.type === "attack"), "stopped by the object: no roll at the wall");
   const d = farField(); solid(d, "sec", 1, 0, "secret", "secret-door");
   bad(d, hit({ attack: "javelin-thrown" }), /Another wall is in the way/);
 });

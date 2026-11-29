@@ -536,6 +536,12 @@ const base = {
       }
       if (!reactToAttacker(s, e, ev)) return checkEnd(s, ev);
     }
+    // Total Cover the party is not sent (world.js `pickWall`, #1006): the attack was made and cost what it costs, and nothing is rolled at the wall. Everyone is told one fixed thing; the DM alone, what it was.
+    if (picked.stopped) {
+      ev.push({ type: 'note', id: e.id, text: `${e.name}'s attack is stopped by something in the way.` });
+      ev.push({ type: 'manual', actor: e.id, name: e.name, partial: true, text: `${e.name}'s attack at the wall was stopped by ${picked.by}, which the party is not sent. Nothing was rolled and the wall took nothing.` });
+      return checkEnd(s, ev);
+    }
     // No `showPlace`: an attack at a creature shows where both stand (the fight is theirs); a blow at a wall takes nobody's place from the party, so a creature in a region the party has not seen stays there.
     strikeWall(s, e, atk, picked, ev, { more, left });
     checkEnd(s, ev);

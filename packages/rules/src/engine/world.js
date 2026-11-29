@@ -1,7 +1,7 @@
 // Where things are (engine.js): flying and fitting, where a creature can move, regions shown and
 // objects set, hidden creatures revealed, joining a fight, finding hidden things, aiming areas and
 // choosing creatures, and the party walking in marching order.
-import { HEX, gridOf, col, key, pathTo, reachable, boxMiddle, boxOf, squareAlong, squareAround, squareBlock, squareCone, squareDisc, squareStrip } from '../grid.js';
+import { HEX, gridOf, col, key, parse, pathTo, reachable, boxMiddle, boxOf, squareAlong, squareAround, squareBlock, squareCone, squareDisc, squareStrip } from '../grid.js';
 import { d20Faces, die } from '../rng.js';
 import { CONTENT, SPELLS, TILES } from '../content/index.js';
 import { actionProfile, CUBE_AIM_MAX, loadOf, rangeAt, scaleSteps, targetCount, WORK } from '../effects.js';
@@ -1135,22 +1135,33 @@ export function pickWall(s, e, a, reach, ctx) {
   const G = gridOf(s.map);
   const d = here === level ? Math.min(...footprint(e, e.pos, G).map((h) => distToSegment(G.center(h), [seg.a, seg.b]) - FT / 2)) : Infinity;
   d <= reach + 1e-9 || fail(`That wall is out of reach. ${e.name}'s attack reaches ${reach} ft.`);
+  let stopped = null;
   // Total Cover (SRD "Cover"): another wall, a shut door or an object that blocks sight on the level, across the line from the attacker's nearest cell centre to the nearest point of the
   // struck segment, means the wall can't be targeted directly. The struck segment itself, and one that only touches the line at its end, do not count.
   if (here === level) {
     const from = footprint(e, e.pos, G).map((h) => G.center(h)).reduce((m, c) => (distToSegment(c, [seg.a, seg.b]) < distToSegment(m, [seg.a, seg.b]) ? c : m));
     const dx = seg.b[0] - seg.a[0], dy = seg.b[1] - seg.a[1], len = dx * dx + dy * dy, u = len ? Math.max(0, Math.min(1, ((from[0] - seg.a[0]) * dx + (from[1] - seg.a[1]) * dy) / len)) : 0, near = [seg.a[0] + u * dx, seg.a[1] + u * dy];
     const same = (p, q) => (p[0] === seg.a[0] && p[1] === seg.a[1] && q[0] === seg.b[0] && q[1] === seg.b[1]) || (q[0] === seg.a[0] && q[1] === seg.a[1] && p[0] === seg.b[0] && p[1] === seg.b[1]);
-    barriers(s.map).segments(level, 'sight').some(([p, q]) => !same(p, q) && crosses(from, near, p, q) && distToSegment(near, [p, q]) > 1e-6) && fail('Another wall is in the way.');
+    const crossing = barriers(s.map).segments(level, 'sight').filter(([p, q]) => !same(p, q) && crosses(from, near, p, q) && distToSegment(near, [p, q]) > 1e-6);
     // A solid object that blocks sight and fills its hex has no segment (`barriers` keeps it in `solid`, for movement only): it is Total Cover too when the line passes through its hex,
-    // not merely a corner of it. Not the attacker's own hexes nor the struck wall's. A player counts only an object it is sent (as walls are limited above); the DM counts every one.
+    // not merely a corner of it. Not the attacker's own hexes nor the struck wall's.
     const wallHexes = G.range(G.cell(near[0], near[1]), 2).filter((h) => distToSegment(G.center(h), [seg.a, seg.b]) <= G.cornerReach + 0.02), mine = footprint(e, e.pos, G);
     const skip = (h) => mine.concat(wallHexes).some((x) => x.q === h.q && x.r === h.r), span = Math.hypot(near[0] - from[0], near[1] - from[1]), steps = Math.max(2, Math.ceil(span / 0.5));
     const through = (h) => { for (let i = 1; i < steps; i++) { const c = G.cell(from[0] + (near[0] - from[0]) * i / steps, from[1] + (near[1] - from[1]) * i / steps); if (c.q === h.q && c.r === h.r) return true; } return false; };
-    const dmAll = ctx?.role === 'dm', rooms = sightRule(s) === 'rooms';
-    s.map.objects.some((o) => o.level === level && objectBlocks(o, 'sight') && !objectSegment(o, G) && (dmAll || (rooms ? objectShown(s.map, o) : objectKnown(s, o))) && !skip(o.at) && through(o.at)) && fail('Another wall is in the way.');
+    const rooms = sightRule(s) === 'rooms', filling = s.map.objects.filter((o) => o.level === level && objectBlocks(o, 'sight') && !objectSegment(o, G) && !skip(o.at) && through(o.at));
+    if (dm) { (crossing.length || filling.length) && fail('Another wall is in the way.'); }
+    else {
+      // A player judges Total Cover in two passes (docs/specs/rules-expansion.md, C2 "Build notes (hitWall)", #1006). A barrier the party is sent crosses the line: a sent piece of the segment (clipped to the
+      // sent hexes, as the struck one is) or an object it knows of. That is refused. Otherwise a barrier it is not sent that crosses the line does not refuse (a refusal costs nothing and would betray it):
+      // the attack is made and stopped, and the handler takes its cost and rolls nothing at the wall (`stopped`).
+      const lv = s.map.levels.find((l) => l.id === level), rule = sightRule(s);
+      const centres = Object.keys(lv.tiles).map(parse).filter((h) => tileSent(s, level, h, rule)).map((h) => G.center(h));
+      const sentSeg = (p, q) => clipWall({ a: p, b: q }, centres, reachOf(G), G.kind === 'square' ? SQUARE_CLIP : 0).some((x) => crosses(from, near, x.a, x.b) && distToSegment(near, [x.a, x.b]) > 1e-6);
+      (crossing.some(([p, q]) => sentSeg(p, q)) || filling.some((o) => (rooms ? objectShown(s.map, o) : objectKnown(s, o)))) && fail('Another wall is in the way.');
+      if (crossing.length || filling.length) stopped = [...crossing.map(([p, q]) => `a wall from ${p.join(', ')} to ${q.join(', ')}`), ...filling.map((o) => `the ${objectName(o).toLowerCase()} ${o.id}`)].join('; ');
+    }
   }
-  return { level, seg: { id: seg.id, kind: seg.kind, a: seg.a, b: seg.b }, wall: seg.door ? null : s.map.walls.find((w) => w.id === seg.id) ?? null, feet: Math.max(0, d) };
+  return { level, seg: { id: seg.id, kind: seg.kind, a: seg.a, b: seg.b }, wall: seg.door ? null : s.map.walls.find((w) => w.id === seg.id) ?? null, feet: Math.max(0, d), ...(stopped ? { stopped: true, by: stopped } : {}) };
 }
 // A stand-in for a panel of a Wall of Stone as the thing an attack roll is made against: its Armor Class and Hit Points are the record's, and Poison and Psychic damage do
 // nothing to it ("immune to poison and psychic damage": the spell's words). No condition, trait or cover of a creature applies, since it has none. Never a creature of the game.
