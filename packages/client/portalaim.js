@@ -6,6 +6,8 @@
 // the table knows), a DM's or a solo game's state as `world.sigils[creature id]` (`[{ node, entry }]`, the pack's own ids). Both are named the same way: the place's name and the circle's name.
 // The sigil's runes are not shown, nor anything about the far place that the table has not been sent.
 import { glyphTap, glyphMost, glyphPreview } from './glyphaim.js';
+import { isBattle } from './shared/places.js';
+import { nearObject, objectName, objectShown } from './shared/engine.js';
 
 // The spell opens a portal (its entry has a `portal` step).
 export const isPortalSpell = (sp) => (sp?.def?.effects ?? []).some((st) => st && typeof st === 'object' && 'portal' in st);
@@ -106,4 +108,59 @@ export function splitLine(S) {
 function lineOf(list) {
   if (!list.length) return null;
   return list.map(({ n, name }) => `${n} of the party ${n === 1 ? 'is' : 'are'} at ${name}`).join('; ');
+}
+
+// ---------- studying a circle (issue #974; engine/travel.js `study`) ----------
+// The circles creature `e` could study now: [{ object, name }]. A circle is an object of the `teleportation-circle` definition within 5 feet of `e`. The engine is the one that refuses: `dry` is its answer to the
+// `study` on a copy ('' if it would take it, else its words; app.js `dry`). A DM's or a solo game's state holds the world, so the answer is the whole one. A player's view holds none, and the copy answers "This table has no world."
+// to a study that is otherwise allowed (every refusal that comes before that one, such as a fight or a creature that is down, is its own words): then the circle is offered only while the place has a circle `e` does not yet
+// know (the atlas lists those the party has seen), and the table's own refusal is shown if the circle has no sigil to learn.
+export const NO_WORLD = 'This table has no world.';
+export function studyOffers(S, e, dry) {
+  if (!S?.map || !e?.pos || S.encounter || typeof dry !== 'function') return [];
+  const out = [];
+  for (const o of S.map.objects ?? []) {
+    if (o?.def !== 'teleportation-circle' || !objectShown(S.map, o) || !nearObject(S, e, o)) continue;
+    const why = dry({ type: 'study', actor: e.id, object: o.id });
+    if (why && !(why === NO_WORLD && !S.world && unknownHere(S, e.id))) continue;
+    out.push({ object: o.id, name: objectName(o) });
+  }
+  return out;
+}
+// A player's view: the place has a circle entry (the atlas lists the ones the party has seen) that `id` does not know the sigil of.
+function unknownHere(S, id) {
+  const a = S.atlas;
+  if (!rec(a) || typeof a.here !== 'string') return false;
+  const known = (Array.isArray(a.sigils?.[id]) ? a.sigils[id] : []).filter((g) => g?.node === a.here).map((g) => g.entry);
+  return (Array.isArray(a.nodes?.[a.here]?.entries) ? a.nodes[a.here].entries : []).some((en) => en?.kind === 'circle' && !known.includes(en.id));
+}
+// The button's row (actionpanel.js row shape).
+export const studyRow = (e, o) => ({ id: `study:${o.object}`, kind: 'send', label: 'Study the circle (1 minute)', sub: `${o.name} \u00b7 learn its sigil, so a Teleportation Circle can open to it`, why: '', send: { type: 'study', actor: e.id, object: o.object } });
+
+// ---------- the DM's sigil (issue #974; the DM's `sigil { who, node, entry, take? }`) ----------
+// What the DM may give or take for creature `id`: every permanent circle of the world (an entry of kind `circle` with a sigil, of a place with a map), by place and circle name, the ones it knows first.
+// [{ node, entry, place, circle, has, why, send }]: `has` says the creature knows it (the button takes it away), `why` is the engine's refusal on a copy (`dry`, as for studying), '' if it would take it.
+// The state is the DM's or a solo game's (it holds the world); a player's view holds none, and there is nothing to list. The runes are not shown.
+export function sigilPanel(S, id, dry) {
+  const w = S?.world;
+  if (!rec(w?.nodes) || typeof id !== 'string' || typeof dry !== 'function') return [];
+  const has = new Set((Array.isArray(w.sigils?.[id]) ? w.sigils[id] : []).filter((g) => g && typeof g.node === 'string').map((g) => `${g.node}\u0000${g.entry}`));
+  const out = [];
+  for (const [node, n] of Object.entries(w.nodes)) {
+    if (!isBattle(n)) continue;
+    for (const en of Array.isArray(n.entries) ? n.entries : []) {
+      if (en?.kind !== 'circle' || typeof en.sigil !== 'string' || typeof en.id !== 'string') continue;
+      const known = has.has(`${node}\u0000${en.id}`), send = { type: 'sigil', who: id, node, entry: en.id, ...(known ? { take: true } : {}) };
+      out.push({ node, entry: en.id, place: nameOf(n.name, node), circle: nameOf(en.name, en.id), has: known, why: dry(send), send });
+    }
+  }
+  return [...out.filter((x) => x.has), ...out.filter((x) => !x.has)];
+}
+
+// ---------- the pack's warnings (issue #974; worldpack.js `loadWorld`) ----------
+// What the DM is told when a world pack is loaded and the linter noticed something odd (it does not stop the pack): one line for a toast, or null when there is nothing to say. The words are the linter's.
+export function worldWarningText(msg) {
+  const list = Array.isArray(msg?.warnings) ? msg.warnings.filter((w) => typeof w === 'string' && w) : [];
+  if (!list.length) return null;
+  return `The world pack loaded, with ${list.length === 1 ? 'a warning' : `${list.length} warnings`}: ${list.slice(0, 3).join(' ')}${list.length > 3 ? ` (and ${list.length - 3} more)` : ''}`;
 }
