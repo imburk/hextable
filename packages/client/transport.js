@@ -23,7 +23,7 @@ import { HOMEBREW_LIMITS } from './shared/content/schema.js';
 import { PackError } from './shared/content/registry.js';
 import { cleanPacks, inUse, packsMatch, vetAdd, vetPacks, vetUpdate } from './shared/content/packs.js';
 import { localAssets, serverAssets } from './assets.js';
-import { assetBytesOf, exportFirst, fillMap, indexOf, loadWorld, needsMap, picturesShown, storedWorld, worldSummary } from './shared/worldpack.js';
+import { assetBytesOf, exportFirst, fillMap, indexOf, loadWorld, needsMap, nodeMapOf, picturesShown, storedWorld, worldSummary } from './shared/worldpack.js';
 import { sessionKeeper } from './windowseat.js';
 import { LINK, LINK_FAST, start as linkStart, step as linkStep, explain as linkExplain, average as linkAverage } from './linkquality.js';
 
@@ -279,7 +279,7 @@ export function localTransport({ timelineCap = TIMELINE_CAP, grid, party, saveKe
       let action;
       try { action = fillMap(state, sent, world?.data ?? null); } catch { return t.on.error("The game couldn't make sense of that action."); }
       const before = undoable(action) ? mark(state) : null;
-      const res = apply(state, action, { role: 'dm', userId: 'local' });
+      const res = apply(state, action, { role: 'dm', userId: 'local', nodeMap: (id) => nodeMapOf(state, id, world?.data ?? null) });   // a crossing into a place nobody has visited reads the pack's map (spec C4, decision 7)
       if (!res.ok) return t.on.error(res.error);
       if (before) {
         history.record(before, state, describeStep(action, res.events, before, state), capTimeline(state.timeline, timelineCap));

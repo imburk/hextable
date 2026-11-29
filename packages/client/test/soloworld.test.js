@@ -138,3 +138,33 @@ test('solo: a New game started while a world is loading refuses that world, take
   assert.equal(dbs.get('hextable-world').get('world').rows.get('current'), undefined);
   assert.deepEqual(files(), [], 'the pictures stored for it were taken back out');
 });
+
+test('solo: a party that steps into a portal to a place nobody has visited arrives there with the pack\'s map (ctx.nodeMap, #968)', async () => {
+  const { t } = await open();
+  let state = null;
+  t.on.update = (s) => { state = s; };
+  t.start();
+  const p = riverPack();
+  for (const [node, sigil] of [['tavern', 'Sun over wave'], ['keep', 'Three owls']]) {
+    const m = p.maps[p.nodes.find((n) => n.id === node).map], at = m.starts[0];
+    m.objects.push({ id: 'ring', def: 'teleportation-circle', at: { q: at.q, r: at.r }, level: 'ground', state: 'inscribed' });
+    m.entries.push({ id: 'circle', name: 'The circle', kind: 'circle', object: 'ring', sigil });
+    m.starts.push({ q: at.q, r: at.r, level: 'ground', entry: 'circle' });
+  }
+  await t.worldOp(p);
+  const errors = [];
+  t.on.error = (e) => errors.push(e);
+  const send = (a) => { t.send(a); assert.deepEqual(errors, [], `${a.type}: ${errors[0]}`); };
+  const w = state.entities.wizard;
+  Object.assign(w, { level: 9, spells: [...w.spells, 'teleportation-circle'], slots: { 5: 2 }, slotsMax: { 5: 2 } });
+  send({ type: 'setting', key: 'autoEngage', value: false });
+  send({ type: 'loadMap', node: 'keep', entry: 'gate' });
+  send({ type: 'sigil', who: 'wizard', node: 'tavern', entry: 'circle' });
+  send({ type: 'place', actor: 'wizard', to: { q: -8, r: 3 } });
+  send({ type: 'place', actor: 'fighter', to: { q: -10, r: 3 } });
+  send({ type: 'cast', actor: 'wizard', spell: 'teleportation-circle', slot: 5, node: 'tavern', entry: 'circle', at: { q: -9, r: 3 } });
+  assert.ok(!state.parked?.tavern, 'nobody has visited the tavern');
+  send({ type: 'move', actor: 'fighter', to: { q: -9, r: 3 } });
+  assert.equal(state.place, 'tavern');
+  assert.ok(state.parked.keep);
+});
