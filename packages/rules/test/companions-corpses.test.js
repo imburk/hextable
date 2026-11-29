@@ -293,7 +293,7 @@ for (const grid of [null, "square"]) {
 
   test(`slot and action economy: no Concentration is touched; not in a fight (a minute to cast); a companion can't cast it${on}`, () => {
     const s = table(grid), c = corpse(s, "bandit", 5);
-    const bless = startEffect(s, { name: "Bless", spell: "bless", source: "nia", conc: true, duration: "1 minute" });
+    const bless = startEffect(s, { name: "Bless", spell: "bless", source: "nia", conc: true, duration: "1 hour" });      // an hour, not Bless's minute: Animate Dead's own minute of casting (#972) now runs a minute out
     const fx = s.effects.length;
     ok(raise(s, [c], { slot: 5 }));
     assert.equal(s.entities.nia.slots[5], 1, "a level 5 slot spent (two at level 17)");

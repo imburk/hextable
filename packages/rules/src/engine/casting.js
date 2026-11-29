@@ -16,12 +16,16 @@ import { targetable, aimArea, aimObject, aimWall, areaHexes, below, feetLeft, cr
 import { barriers, crosses, objectBlocks, objectDef, objectSegment } from '../walls.js';
 import { lintMap, MAP_LIMITS } from '../map.js';
 import { boundEffect, settle, slotsFor, spellOffer } from './rolls.js';
+import { timePasses } from './travel.js';
 import { beastWhy, castReaction, CORPSE, checkEnd, confusedOnly, KIT, counterWindow, seesFor, damage, wardCheck, engage, oneOf, reactAgainst, resolve, startEncounter, strikesFirst, strikeStart, summonCount, summonMade, thenFight } from './resolve.js';
 import { roll } from '../rng.js';
 import { glyphStep, inscribe, planGlyph } from './glyphs.js';
-import { layPortal, minutePasses, planPortal } from './crossing.js';
+import { layPortal, planPortal } from './crossing.js';
 import { weaponsFor } from '../imbue.js';
 import { incapacitatedBy, speedOf, untrainedGear } from '../modifiers.js';
+
+// A casting time longer than a turn (a spell's `time`: the SRD's "1 minute", "1 hour"...), in minutes. A ritual's extra 10 minutes is not modelled (the engine has no ritual cast), so it adds nothing.
+export const CAST_MINUTES = { minute: 1, '10 minutes': 10, hour: 60, '8 hours': 480, '12 hours': 720, '24 hours': 1440 };
 
 // ---------- Wall of Stone (docs/specs/rules-expansion.md, "Build notes: manual spells C2, Wall of Stone") ----------
 // A wall step's panels: 10 feet long and 6 inches thick (180 Hit Points), or, with `thick: false`, 20 feet long and 3 inches thick (90). Each has AC 15 (SRD: 30 Hit Points per inch).
@@ -954,7 +958,12 @@ function castSpell(s, a, ctx, ev, item) {
     // does not count as the one slot this turn.
     // Subtle Spell: nothing to see being cast, unless a Material component with a cost or one the spell consumes is left.
     endWards(s, ev, e.id, `${e.name} cast a spell`);                    // Sanctuary: the warded creature casts a spell
-    if (portal) minutePasses(s, ev);                                    // the casting takes a minute: the clock moves before the portal's time is counted
+    // A casting of a minute or longer moves the clock (C3 decision 12, C4 decision 5), before the spell's own time is counted. The clock is public, so a creature the party does not know of (one the DM hid,
+    // one out of sight) would show itself by moving it: its casting takes its time off the clock, and the DM, who is told, moves the clock with `advanceTime` if the story needs it.
+    if (!s.encounter && CAST_MINUTES[time]) {
+      if (!unknown(s, e)) timePasses(s, ev, CAST_MINUTES[time]);
+      else ev.push({ type: 'manual', actor: e.id, name: sp.name, partial: true, text: `${e.name}'s casting of ${sp.name} takes ${sp.def.time === 'hour' ? 'an hour' : sp.def.time === 'minute' ? 'a minute' : sp.def.time}. The party does not know of ${e.name}, so the engine left the clock where it is (it is public): the DM moves it with advanceTime if the time matters.` });
+    }
     const counteredBy = mm.has.subtle && !(sp.def.costly && !noMaterial) ? null : counterWindow(s, e, sp, ev, comps);
     if (counteredBy) {
       if (glyph?.stored) e.slots[glyph.stored.slot]++;
