@@ -1,0 +1,142 @@
+import { sleep, scenario, wait, state, open, playSolo, tapAt, onCanvas, closePanels, panelTab, chip, tapDie, openTab, waitShown } from './lib.mjs';
+
+// ---------- Wall of Stone, client (issue #947, spec C2) ----------
+// A level 17 wizard with Wall of Stone in an open meadow, the party standing on the starting hexes where the first panel will run. The spell's choices (how it is laid, how thick, which side) are on the sheet. In chain mode: a tap is
+// an end, each next tap a panel of 10 ft from the last (the thin form, 20 ft, clears the chain), a tap that turns back on the chain is the engine's refusal in its own words, a tap on the last end takes it off; the
+// preview lists the ally the wall would push; the die casts `panels`: two walls stand, the creatures it named have moved. Then the DM's Properties tool shows a panel's Hit Points and sets them (the wall keeps its `from`).
+// SMOKE_SHOTS saves screenshots.
+const SIZES = [['1280x800', { viewport: { width: 1280, height: 800 } }], ['390x844 with touch', { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true }]];
+
+export default async function stonewall(browser, url) {
+  for (const [name, opts] of SIZES) {
+    await scenario(`Wall of Stone at ${name}`, async (run) => {
+      const touch = !!opts.hasTouch, ctx = await browser.newContext(opts);
+      try {
+        const page = await ctx.newPage();
+        run.watch(page);
+        const shot = async (n) => { if (process.env.SMOKE_SHOTS) await page.screenshot({ path: `${process.env.SMOKE_SHOTS}/stonewall-${n}-${touch ? 'phone' : 'desktop'}.png` }); };
+        const view = () => page.evaluate(() => { const h = window.hextable, hl = (h.R.inner ?? h.R).hl; return { hint: document.getElementById('hint-text')?.textContent, die: document.getElementById('btn-menu').classList.contains('waiting'), mode: h.mode.kind, chain: (h.mode.chain ?? []).length, area: hl.area?.length ?? 0, targets: hl.targets ?? [], bad: !!hl.areaBad }; });
+        const aim = (h) => page.evaluate(async (t) => {
+          const G = (await import('./shared/grid.js')).gridOf(window.hextable.state.map), R = window.hextable.R, w = G.toWorld(t);
+          R.cam.x = w.x; R.cam.z = w.z; R.cam.goal = null; R.cam.dist = 22;
+        }, h);
+        const tapHex = async (h) => {
+          await aim(h);
+          await sleep(600);
+          const pt = await page.evaluate((t) => window.hextable.R.screenOf(t), h);
+          if (!pt || !(await onCanvas(page, pt.x, pt.y))) throw new Error(`hex ${JSON.stringify(h)} is not on screen where a tap can reach it: ${JSON.stringify(pt)}`);
+          await tapAt(page, touch, pt.x, pt.y);
+        };
+        // the choices are on the sheet: a tap on an option
+        const choose = (group, v) => page.evaluate(([g, x]) => { const b = document.querySelector(`#ap-choices [data-ch="${g}"][data-v="${x}"]`); if (!b) throw new Error(`no option ${g}/${x}`); b.click(); }, [group, v]);
+        const casts = () => state(page, (S) => S.timeline.filter((e) => e.type === 'cast' && e.spell === 'wall-of-stone').length);
+        const idle = () => wait(page, () => !window.hextable.timeline.busy(), null, 20000);
+        let ria, pushed = [];
+
+        await run.do('an open meadow, a wizard with Wall of Stone, the party on the first panel\'s line', async () => {
+          await open(page, url); await playSolo(page);
+          await page.evaluate(async () => {
+            const o = {}, N = 14; for (let q = -N; q <= N; q++) for (let r = Math.max(-N, -q - N); r <= Math.min(N, -q + N); r++) o[`${q},${r}`] = { t: 'grass' };
+            const { newMap } = await import('./shared/map.js');
+            await window.hextable.act({ type: 'loadMap', map: newMap({ id: 'meadow', name: 'Meadow', starts: [{ q: 0, r: 0 }, { q: 1, r: 0 }, { q: 0, r: 1 }, { q: -1, r: 1 }], levels: [{ id: 'ground', name: 'Ground', z: 0, tiles: o }] }) });
+          });
+          await wait(page, () => window.hextable.state.map.id === 'meadow');
+          await page.evaluate(async () => {
+            const D = await import('./shared/derive.js'), h = window.hextable;
+            const ab = { str: 8, dex: 14, con: 14, int: 20, wis: 12, cha: 10 };
+            h.act({ type: 'addCharacter', record: D.derive({ name: 'Ria', class: 'wizard', level: 17, abilities: ab, skills: [], spells: ['wall-of-stone'] }).record, at: { q: -4, r: 3, z: 0 } });
+          });
+          await wait(page, () => ['Ria'].every((n) => Object.values(window.hextable.state.entities).some((e) => e.name === n)));
+          ria = await state(page, (S) => Object.values(S.entities).find((e) => e.name === 'Ria').id);
+          await closePanels(page);
+          await chip(page, 'Ria');
+        });
+
+        await run.do('Wall of Stone armed: the sheet offers how it is laid, how thick and which side', async () => {
+          await panelTab(page, 'spells');
+          await page.click('#ap-spells [data-row="spell:wall-of-stone"]');
+          await wait(page, () => window.hextable.mode.kind === 'spell' && window.hextable.mode.id === 'wall-of-stone');
+          await sleep(400);
+          const g = await page.evaluate(() => Object.fromEntries(['laying', 'thick', 'side'].map((k) => [k, [...document.querySelectorAll(`#ap-choices [data-ch="${k}"]`)].map((b) => b.dataset.v)])));
+          if (g.laying.join() !== 'straight,chain' || g.thick.join() !== 'thick,thin' || g.side.join() !== 'near,far') throw new Error(`choices: ${JSON.stringify(g)}`);
+          await shot('1-choices');
+          await choose('laying', 'chain');
+          await wait(page, () => window.hextable.mode.laying === 'chain');
+          await choose('thick', 'thin');                // the choice is made on the sheet before the aim: the die casts once an aim is laid
+          await wait(page, () => window.hextable.mode.thick === false);
+          await choose('thick', 'thick');
+          await wait(page, () => window.hextable.mode.thick === true);
+          await closePanels(page);
+        });
+
+        await run.do('chain: a tap is an end, the next a panel of 10 ft, the preview lists the creatures it pushes, and the die waits', async () => {
+          await tapHex({ q: 0, r: 0 });
+          await wait(page, () => window.hextable.mode.chain?.length === 1);
+          let v = await view();
+          if (v.die || !/tap the far end/.test(v.hint)) throw new Error(`one end: ${JSON.stringify(v)}`);
+          await tapHex({ q: 2, r: 0 });
+          await wait(page, () => window.hextable.mode.chain?.length === 2);
+          v = await view();
+          if (!v.die || !/1 panel \(10 ft\)/.test(v.hint) || !v.targets.length || !/It moves .* to the near side/.test(v.hint) || v.area < 2) throw new Error(`one panel: ${JSON.stringify(v)}`);
+          const len = await page.evaluate(() => { const c = window.hextable.mode.chain; return Math.hypot(c[1][0] - c[0][0], c[1][1] - c[0][1]); });
+          if (Math.abs(len - 10) > 0.01) throw new Error(`panel length ${len}`);
+          pushed = await state(page, (S, ids) => ids.map((id) => ({ id, ...S.entities[id].pos })), v.targets);
+          if (await casts()) throw new Error('a cast went out on the first panel');
+          await shot('2-one-panel');
+        });
+
+        await run.do('a tap that turns back on the chain shows the engine\'s words; a tap on the last end takes it off', async () => {
+          await tapHex({ q: 0, r: 0 });
+          await wait(page, () => window.hextable.mode.chain?.length === 3);
+          let v = await view();
+          if (v.die || !/Wall of Stone: .*(cross|overlap)/.test(v.hint) || !v.bad) throw new Error(`refused: ${JSON.stringify(v)}`);
+          if (await casts()) throw new Error('a cast went out on the refused chain');
+          await shot('3-refused');
+          await tapHex({ q: 0, r: 0 });                // the last end's own cell
+          await wait(page, () => window.hextable.mode.chain?.length === 2);
+          v = await view();
+          if (!v.die) throw new Error(`taken off: ${JSON.stringify(v)}`);
+        });
+
+        await run.do('two panels laid, the die casts them', async () => {
+          await tapHex({ q: 2, r: 3 }); await wait(page, () => window.hextable.mode.chain?.length === 3);
+          const v = await view();
+          if (!v.die || !/2 panels \(20 ft\)/.test(v.hint)) throw new Error(`two panels: ${JSON.stringify(v)}`);
+          await shot('4-two-panels');
+          await idle();
+          await tapDie(page, touch);
+          await wait(page, () => window.hextable.state.timeline.some((e) => e.type === 'cast' && e.spell === 'wall-of-stone'), null, 15000);
+          await idle();
+          const r = await state(page, (S, id) => ({ walls: S.map.walls.filter((w) => w.from).map((w) => ({ hp: w.hp, ac: w.ac })), at: id.map((p) => S.entities[p.id].pos) }), pushed);
+          if (r.walls.length !== 2 || r.walls.some((w) => w.hp !== 180 || w.ac !== 15)) throw new Error(`walls: ${JSON.stringify(r)}`);
+          if (r.at.some((p, i) => p.q === pushed[i].q && p.r === pushed[i].r)) throw new Error(`a creature the preview named was not moved: ${JSON.stringify({ pushed, at: r.at })}`);
+          await wait(page, () => window.hextable.mode.kind !== 'spell', null, 8000);
+          await shot('5-cast');
+        });
+
+        await run.do('the DM\'s Properties tool shows a panel\'s Hit Points and sets them; the panel keeps its spell', async () => {
+          await openTab(page, 'dm'); await waitShown(page, '#dm');
+          await page.click('#dm-edit'); await waitShown(page, '#editor');
+          await page.click('#ed-tools [data-tool="props"]');
+          await sleep(500);
+          const spot = await state(page, (S) => { const w = S.map.walls.find((x) => x.from); return { id: w.id, from: w.from }; });
+          for (let i = 0; i < 3; i++) { await aim({ q: 1, r: 0 }); await sleep(300); }
+          // the editor covers part of the screen: bring the hex into the clear part
+          await page.evaluate(() => { const R = window.hextable.R, s = R.screenOf({ q: 1, r: 0, z: 0 }), ed = document.querySelector('#editor'), top = ed && !ed.hidden ? ed.getBoundingClientRect().top : innerHeight; const a = R.planePoint(s.x, s.y, 0), b = R.planePoint(innerWidth / 2, Math.min(top, innerHeight) / 2, 0); R.cam.x += (a[0] - b[0]) * Math.sqrt(3) / 5; R.cam.z += (a[1] - b[1]) * Math.sqrt(3) / 5; R.cam.goal = null; });
+          await sleep(500);
+          const pt = await page.evaluate(() => window.hextable.R.screenOf({ q: 1, r: 0, z: 0 }));
+          await tapAt(page, touch, pt.x, pt.y);
+          await waitShown(page, '#ed-panelhp');
+          if (!/180 of 180 Hit Points, AC 15/.test(await page.textContent('#ed-panelnote'))) throw new Error(`words: ${await page.textContent('#ed-panelnote')}`);
+          await shot('6-panel');
+          await page.fill('#ed-panelhp', '120');
+          await page.click('#ed-panelset');
+          await wait(page, (id) => window.hextable.state.map.walls.find((w) => w.id === id)?.hp === 120, spot.id);
+          const w = await state(page, (S, id) => S.map.walls.find((x) => x.id === id), spot.id);
+          if (w.from !== spot.from || w.maxHp !== 180) throw new Error(`the edit lost the spell's hold: ${JSON.stringify(w)}`);
+          await page.click('#ed-done'); await sleep(500);
+        });
+      } finally { await ctx.close(); }
+    });
+  }
+}

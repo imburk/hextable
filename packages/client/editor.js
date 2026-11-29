@@ -26,7 +26,7 @@ const HINTS = {
   region: 'Pick or name a room, then tap or drag across hexes to add them to it or take them out. Wall it in uses the kind chosen under Walls.',
   height: 'Tap a tile to raise or lower it by 2.5 ft. A rise of up to 2.5 ft per hex walks freely, up to 5 ft is Difficult Terrain, more is a climb.',
   stairs: 'Tap the hex at the bottom, then the hex at the top, in a straight line. The tiles between become even steps. They can be on different levels.',
-  props: 'Tap a door or thing to set its state, name, key, DCs and links; tap overgrown ground to clear it.',
+  props: 'Tap a door or thing to set its state, name, key, DCs and links; tap overgrown ground to clear it; tap a stone panel to set its Hit Points.',
   start: 'Tap the hex where the party starts.',
   level: 'Add a level above or below, or pick which one to edit at the top. A background picture is the floor of its level: set its scale, then trace the walls over it.',
   file: 'Start a blank map or one of the stock maps, save this one to a file, or open one. Import reads a Universal VTT file (.dd2vtt, .df2vtt, .uvtt) from a map maker: its picture, walls and doors.',
@@ -57,7 +57,7 @@ export class Editor {
     const tell = ctx.toast;
     this.toast = (m, quiet) => tell(this.say(m), quiet);
     this.on = false;
-    this.tool = 'paint'; this.terrain = 'stone'; this.wdepth = WATER_DEPTH.default; this.wtile = null; this.brush = 0; this.kind = 'wall';
+    this.tool = 'paint'; this.terrain = 'stone'; this.wdepth = WATER_DEPTH.default; this.wtile = null; this.panel = null; this.brush = 0; this.kind = 'wall';
     this.def = Object.keys(CONTENT.objects)[0]; this.region = ''; this.levelId = null; this.showAll = false;
     this.pending = null;          // the first hex of a two-tap edit: { q, r, level }
     this.armed = null;            // a button that needs a second tap
@@ -143,6 +143,7 @@ export class Editor {
     $('ed-wdepthnote').textContent = `Depth ${this.wdepth} ft (to the bed)`;
     if ($('ed-wdepthsel').value !== String(this.wdepth)) $('ed-wdepthsel').value = String(this.wdepth);
     this.#syncWaterTile();
+    this.#syncPanel();
     $('ed-notes').hidden = this.tool !== 'file' || !this.uvtt;
     const d = CONTENT.objects[this.def];
     const hint = this.tool === 'object' ? (d.kind === 'door' ? 'door' : d.connects ? 'ladder' : 'thing') : this.tool;
@@ -381,7 +382,10 @@ export class Editor {
       if (!o) return this.toast('Tap another door or thing to link to.');
       this.#readForm(); P.target = o.id; P.pick = null; return this.#renderForm();
     }
+    this.panel = null;
     if (!found.length) {
+      const pw = this.#panelAt(h, l);       // #947: a panel of Wall of Stone (a map wall with Hit Points): its Hit Points and AC
+      if (pw) { this.props = null; $('ed-form').innerHTML = ''; this.wtile = null; this.panel = pw.id; return this.refresh(); }
       const t = l.tiles[Gr.col(h)];
       if (t?.t === 'water' || t?.overgrown === true) { this.props = null; $('ed-form').innerHTML = ''; this.wtile = { level: l.id, q: h.q, r: h.r }; return this.refresh(); }     // a water tile has a Depth of its own to change; an overgrown one (Plant Growth) can be cleared
       return this.toast('There is no door or thing on that hex.', true);
@@ -392,6 +396,34 @@ export class Editor {
     this.#renderForm();
   }
   // The panel of a water tile picked with the Properties tool: its Depth, changed with a `tile` op that carries the tile with its new depth.
+  // The wall panel nearest the hex, if one with Hit Points passes through it (within the hex's apothem of its centre).
+  #panelAt(h, l) {
+    const c = this.G.center(h);
+    let best = null, bd = 2.5 + 1e-9;
+    for (const w of this.S.map.walls) {
+      if (w.level !== l.id || w.hp === undefined) continue;
+      const dx = w.b[0] - w.a[0], dy = w.b[1] - w.a[1], n = dx * dx + dy * dy, t = n ? Math.max(0, Math.min(1, ((c[0] - w.a[0]) * dx + (c[1] - w.a[1]) * dy) / n)) : 0;
+      const d = Math.hypot(c[0] - (w.a[0] + t * dx), c[1] - (w.a[1] + t * dy));
+      if (d <= bd) { best = w; bd = d; }
+    }
+    return best;
+  }
+  // The panel picked with the Properties tool: its Hit Points (the DM edits them: a `wall` edit that re-posts the same panel keeps the spell's hold on it), its largest number and its AC.
+  #syncPanel() {
+    const box = $('ed-wpanel'), w = this.panel && this.S.map.walls.find((x) => x.id === this.panel);
+    if (this.tool !== 'props' || !w) { this.panel = null; box.hidden = true; box.dataset.sig = ''; box.textContent = ''; return; }
+    box.hidden = false;
+    const sg = `${w.id}|${w.hp}|${w.maxHp}|${w.ac}`;
+    if (box.dataset.sig === sg) return;
+    box.dataset.sig = sg;
+    box.innerHTML = `<strong>Stone panel ${esc(w.id)}</strong><label>Hit Points <input id="ed-panelhp" type="number" min="1" max="${w.maxHp ?? w.hp}" step="1" value="${w.hp}" aria-label="Hit Points of this panel"></label><span class="ed-note" id="ed-panelnote">${w.hp} of ${w.maxHp ?? w.hp} Hit Points, AC ${w.ac ?? '?'}</span><button type="button" id="ed-panelset">Set</button><button type="button" id="ed-panelgone">Remove the panel</button>`;
+    $('ed-panelset').onclick = () => {
+      const n = Number($('ed-panelhp').value);
+      if (!Number.isInteger(n) || n < 1 || n > (w.maxHp ?? w.hp)) return this.toast(`Hit Points are a whole number from 1 to ${w.maxHp ?? w.hp}. To destroy the panel, remove it.`, true);
+      this.edit([{ op: 'wall', wall: { ...w, hp: n } }]);
+    };
+    $('ed-panelgone').onclick = () => { this.panel = null; this.edit([{ op: 'unwall', id: w.id }]); };
+  }
   #syncWaterTile() {
     const box = $('ed-wtile'), w = this.wtile, l = w && this.S.map.levels.find((x) => x.id === w.level), t = l?.tiles[Gr.col(w)];
     if (this.tool !== 'props' || (t?.t !== 'water' && t?.overgrown !== true)) { this.wtile = null; box.hidden = true; box.dataset.sig = ''; box.textContent = ''; return; }
@@ -1097,6 +1129,7 @@ export class Editor {
         <div class="ed-row" data-for="paint" id="ed-terrain">${Object.keys(TILES).map((t) => `<button type="button" data-t="${t}"><i class="sw sw-${t}"></i>${t[0].toUpperCase()}${t.slice(1)}</button>`).join('')}</div>
         <div class="ed-row" data-for="paint" id="ed-wdepth"><label>Depth <select id="ed-wdepthsel" aria-label="Depth of the water painted">${depthOptions(this.wdepth)}</select></label><span class="ed-note" id="ed-wdepthnote"></span></div>
         <div class="ed-row" data-for="props" id="ed-wtile" hidden></div>
+        <div class="ed-row" data-for="props" id="ed-wpanel" hidden></div>
         <div class="ed-row" data-for="paint erase region" id="ed-brush"><button type="button" data-b="0">1 hex</button><button type="button" data-b="1">7 hexes</button></div>
         <div class="ed-row" data-for="wall trace" data-tm="wall" id="ed-kinds">${Object.keys(WALL_KINDS).map((k) => `<button type="button" data-k="${k}">${k[0].toUpperCase()}${k.slice(1)}</button>`).join('')}</div>
         <div class="ed-row" data-for="wall"><button type="button" id="ed-outline">Wall around this level</button></div>
