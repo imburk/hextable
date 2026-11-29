@@ -101,6 +101,7 @@ const REGISTRY = {
   stonewall: ['stonewall'],
   glyph: ['glyph'],
   symbol: ['symbol'],
+  portal: ['portal'],
 };
 
 const only = process.env.SMOKE_ONLY;
