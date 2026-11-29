@@ -1684,7 +1684,7 @@ function castOnHit(s, e, t, sp, way, ev) {
     if (sp.def.concentration) breakConcentration(s, ev, e.id, `${e.name} began concentrating on ${sp.name}`);
     fx = startEffect(s, { name: sp.name, spell: sp.id, source: e.id, conc: sp.def.concentration, duration: sp.def.duration, level: Math.max(slot || 0, sp.level) });
     ev.push({ type: 'effectStart', fx: fx.id, name: fx.name, source: e.id, conc: fx.conc, lasts: fx.lasts, targets: [t.id] });
-  }
+  } else fx = boundEffect(s, sp.name, e.id, steps, sp.id);      // an instant spell's timed parts (T118): a bound effect holds them, and `hitAfter` settles it
   return { sp, slot: slot || sp.level, steps, unscaled, fx };
 }
 
@@ -1757,6 +1757,7 @@ function hitAfter(s, e, t, casts, ev) {
       begin(s, { steps: rest, actor: e.id, targets: [t.id], src: { name: k.sp.name, dc: st.dc, attack: st.attack, range: k.sp.range, healMod: mod(e.abil[castAbilOf(e, k.sp.id)] ?? 10), ...(k.fx ? { fx: k.fx.id } : {}), spell: k.sp.id, slot: k.slot } });
       run(s, ev, KIT, depth);
     }
+    if (k.fx?.bound) settle(s, ev, k.fx, [t]);
     if (k.sp.def.tier !== 'auto') ev.push({ type: 'manual', actor: e.id, name: k.sp.name, text: k.sp.def.text, partial: true });
     if (k.unscaled) ev.push({ type: 'manual', actor: e.id, name: k.sp.name, partial: true, text: `Cast with a level ${k.slot} slot. The engine could not add ${k.unscaled}; the DM does.` });
   }

@@ -124,8 +124,8 @@ test("Magic Resistance gives Advantage on the hit spell's save (the spell is mag
 });
 
 // Found by #997: an instant hit spell makes no effect (resolve.js, castOnHit: only a spell that lasts starts one), so a condition it gives has nothing to hold its ending:
-// `ends` is dropped and the DM is told "Nothing ends it yet". The issue forbids patching resolve.js; see docs/DEBT.md.
-test("an instant smite's `ends: save` repeats too", { todo: "DEBT: castOnHit starts no effect for an instant hit spell, so a condition's ending has nothing to hold it" }, () => {
+// `ends` is dropped and the DM is told "Nothing ends it yet". Fixed (T118): castOnHit gives it a bound effect, as an instant action's lasting parts have.
+test("an instant smite's `ends: save` repeats too", () => {
   withPack(() => {
     for (let seed = 1; seed < 60; seed++) {
       const s = ready({ seed });
