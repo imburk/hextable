@@ -29,6 +29,70 @@ export const wallWords = (name, st, caught) => {
     : `${hit}. Tap another space for the way it runs, or this spot again to cast it straight across`;
 };
 
+// ---------- Wall of Stone (issue #947, spec C2): a chain of panels ----------
+// The cast takes `panels` (up to 10 of { a: [x, y], b: [x, y] } in feet), or `hex` + `toward` for a straight wall (the tap pair above), plus `thick: false` (the thin form) and `side: 'far'`.
+// The chain mode: tap an end, then each next end; each panel runs from the last end toward the tapped hex, snapped to the panel's length, so each touches the one before. Pure: it decides no rule;
+// the preview is the engine's own answer to the cast on a copy of the state (`stonePreview`), and its refusal is shown in its own words.
+export const isStone = (sp) => (sp?.def?.effects ?? []).some((st) => st && typeof st === 'object' && 'wall' in st);
+export const stoneMost = (sp) => (sp?.def?.effects ?? []).find((st) => st && typeof st === 'object' && 'wall' in st)?.wall?.panels ?? 10;
+export const PANEL_FT = { thick: 10, thin: 20 };
+export const panelFeet = (st) => (st.thick === false ? PANEL_FT.thin : PANEL_FT.thick);
+const r3 = (n) => Math.round(n * 1000) / 1000;
+// The chain after a tap on `hex`. `chain` is the list of ends in feet. The first tap is an end (the centre of the hex); a tap on the cell the last end is in takes that end back off;
+// any other adds the next end `feet` from the last toward the hex. `why` says why a tap changed nothing.
+export function chainTap(chain, hex, feet, G, most = 10) {
+  const c = G.center(hex);
+  if (!chain.length) return { chain: [[r3(c[0]), r3(c[1])]], why: '' };
+  const last = chain[chain.length - 1];
+  if (same(G.cell(last[0], last[1]), hex)) return { chain: chain.slice(0, -1), why: '' };
+  if (chain.length - 1 >= most) return { chain, why: `${most} panels is all it lays. Tap the last end to take one off, or cast it` };
+  const dx = c[0] - last[0], dy = c[1] - last[1], len = Math.hypot(dx, dy);
+  if (!(len > 0)) return { chain, why: 'Tap a space away from the last end.' };
+  return { chain: [...chain, [r3(last[0] + (dx / len) * feet), r3(last[1] + (dy / len) * feet)]], why: '' };
+}
+export const chainPanels = (chain) => chain.slice(1).map((b, i) => ({ a: [chain[i][0], chain[i][1]], b: [b[0], b[1]] }));
+// The cast's own fields, or null when there is nothing to cast yet. `st` is { laying: 'straight' | 'chain', chain, aim, toward, thick, side }; default fields (thick, near) are left off.
+export function stoneArgs(st) {
+  const base = { ...(st.thick === false ? { thick: false } : {}), ...(st.side === 'far' ? { side: 'far' } : {}) };
+  if (st.laying === 'chain') return (st.chain ?? []).length >= 2 ? { ...base, panels: chainPanels(st.chain) } : null;
+  return st.aim ? { ...base, hex: { q: st.aim.q, r: st.aim.r }, ...towardArg(st) } : null;
+}
+// The cells a list of panels runs through, as "q,r" keys (to light them).
+export function panelKeys(panels, G) {
+  const out = new Set();
+  for (const p of panels) {
+    const n = Math.max(1, Math.ceil(Math.hypot(p.b[0] - p.a[0], p.b[1] - p.a[1])));
+    for (let i = 0; i <= n; i++) { const h = G.cell(p.a[0] + ((p.b[0] - p.a[0]) * i) / n, p.a[1] + ((p.b[1] - p.a[1]) * i) / n); out.add(cellKey(h)); }
+  }
+  return [...out];
+}
+// The engine's answer to the cast on a copy of the state: { ok: true, panels, moved: [{ id, from, to }], told } (the walls it would raise, the creatures it pushes, what it hands the DM),
+// { ok: false, why } (its refusal, in its words), or { ok: null } when the copy cannot be run (a player's view holds no dice): then no answer is shown and the engine decides on the cast.
+// `run(copy, action)` is `apply` with the viewer's role.
+export function stonePreview(S, action, run) {
+  if (!S || !action) return { ok: null };
+  let copy, r;
+  try { copy = structuredClone({ ...S, timeline: [] }); r = run(copy, action); } catch { return { ok: null }; }
+  if (!r?.ok) return { ok: false, why: String(r?.error ?? '') };
+  const had = new Set((S.map?.walls ?? []).map((w) => w.id));
+  const panels = (copy.map?.walls ?? []).filter((w) => w.from && !had.has(w.id)).map((w) => ({ a: [...w.a], b: [...w.b] }));
+  const moved = Object.values(copy.entities ?? {}).filter((x) => S.entities[x.id] && x.pos && S.entities[x.id].pos && (x.pos.q !== S.entities[x.id].pos.q || x.pos.r !== S.entities[x.id].pos.r)).map((x) => ({ id: x.id, from: { ...S.entities[x.id].pos }, to: { ...x.pos } }));
+  const told = (r.events ?? []).filter((e) => e.type === 'manual' && e.partial).map((e) => String(e.text ?? ''));
+  return { ok: true, panels, moved, told };
+}
+// The aim bar's words. `names(id)` gives a creature's name.
+export function panelWords(name, st, pv, names = (id) => id, most = 10) {
+  const feet = panelFeet(st), n = st.laying === 'chain' ? Math.max(0, (st.chain ?? []).length - 1) : 0;
+  if (pv?.ok === false && pv.why) return `${name}: ${pv.why}`;
+  const push = pv?.ok && pv.moved.length ? ` It moves ${pv.moved.map((m) => names(m.id)).join(', ')} to the ${st.side === 'far' ? 'far' : 'near'} side.` : pv?.ok ? ' It moves nobody.' : '';
+  if (st.laying === 'chain') {
+    if (!(st.chain ?? []).length) return `${name}: tap where the first panel starts (each panel is ${feet} ft, up to ${most})`;
+    if (n === 0) return `${name}: tap the far end of the first panel (${feet} ft)`;
+    return `${name}: ${n} panel${n === 1 ? '' : 's'} (${n * feet} ft).${push} Tap the next end, the last end to take it off, or the die to cast`;
+  }
+  return st.aim ? `${name}: ${st.toward ? 'tap that space again to cast, or another to turn it' : 'tap another space for the way it runs, or this spot again to cast it straight across'}.${push}` : `${name}: tap the middle of the wall`;
+}
+
 // A lasting zone of the creature's that can be rolled: [{ id, name, feet, pack }]. The view does not send a zone's shape, so it is read from the spell's own entry.
 // `pack` (Conjure Animals, `zone.with: 'move'`): not rolled with a Bonus Action but moved when its caster moves (the Move tab).
 export function rollers(S, e) {

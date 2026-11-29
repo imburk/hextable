@@ -8,7 +8,7 @@ import { destOf, askNow, originOf, offered, destWords } from './destaim.js';
 import { hasExcept, toggled, shaded, exceptArg, exceptWords } from './exceptaim.js';
 import { objectsFor, objectAt, objectOptions, objectWords, isObjectAim } from './objectaim.js';
 import { wallsFor, wallAt, wallOptions, stoneWords, wallArg, isWallAim, wallNeeded } from './wallpick.js';
-import { wallTap, wallToward, towardArg, wallWords, isWall, rollMode, rollWords, rollAct, rollers, isWard, wardKinds, wardToggle, wardArg, wardWords, wardOptions, reverseOptions } from './wallaim.js';
+import { wallTap, wallToward, towardArg, wallWords, isWall, isStone, stoneMost, panelFeet, chainTap, chainPanels, stoneArgs, panelKeys, stonePreview, panelWords, rollMode, rollWords, rollAct, rollers, isWard, wardKinds, wardToggle, wardArg, wardWords, wardOptions, reverseOptions } from './wallaim.js';
 import { leapState } from './leapui.js';
 import { moveOptions, acShown, current, inFight, up, hostile, targetsFor, areaHexes, areaTargets, spellStats, clockText, mod, recall, passive, aloft, FT, fromPool, attacksLeft, actionSpent, ownerOf, BOND_KINDS, apply } from './shared/engine.js';
 import { actionProfile, rangeAt, targetCount } from './shared/effects.js';
@@ -788,6 +788,12 @@ function choicesFor() {
     groups.push({ id: 'ward', multi: true, label: `Which kinds of creature does ${sp.name} work against? (one or more)`, options: wardOptions(wardKinds(sp), mode.wards ?? []) });
     if (sp.def.zone?.ward !== 'bar') groups.push({ id: 'reverse', multi: true, label: 'Which way round?', options: reverseOptions(mode.reverse) });      // Hallow's ward has no reverse
   }
+  if (isStone(sp)) {       // #947: how the wall is laid, how thick, and which side a creature it cuts is pushed to
+    const opt = (value, label, on) => ({ value, label, sub: '', on, why: '' }), st = stoneSt(false);
+    groups.push({ id: 'laying', label: `How is ${sp.name} laid?`, options: [opt('straight', 'Straight (two taps)', st.laying === 'straight'), opt('chain', `Chain of panels (up to ${stoneMost(sp)})`, st.laying === 'chain')] });
+    groups.push({ id: 'thick', label: 'How thick?', options: [opt('thick', '6 inches: 10 ft panels, 180 Hit Points each', st.thick !== false), opt('thin', '3 inches: 20 ft panels, 90 Hit Points each', st.thick === false)] });
+    groups.push({ id: 'side', label: 'Which side is a creature the wall cuts moved to?', options: [opt('near', 'Near side (yours)', st.side !== 'far'), opt('far', 'Far side', st.side === 'far')] });
+  }
   const list = choicesOf(sp);
   if (list) {
     const now = list.includes(mode.choice) ? mode.choice : list[0];
@@ -806,6 +812,9 @@ function openChoices() {
 function chooseOption(group, value) {
   if (group === 'slot') mode.slot = +value;
   else if (group === 'pick') mode.choice = value;
+  else if (group === 'laying') { aimRefusal = null; mode.laying = value === 'chain' ? 'chain' : 'straight'; mode.chain = []; mode.aim = null; mode.toward = null; mode.hoverTo = null; mode.pinned = value === 'chain'; }
+  else if (group === 'thick') { aimRefusal = null; mode.thick = value !== 'thin'; mode.chain = []; }       // the panels' length changes: the ends laid so far no longer fit
+  else if (group === 'side') { aimRefusal = null; mode.side = value === 'far' ? 'far' : 'near'; }
   else if (group === 'ward') { aimRefusal = null; mode.wards = wardToggle(mode.wards ?? [], value); }
   else if (group === 'reverse') { aimRefusal = null; mode.reverse = !mode.reverse; }
   else if (group === 'object') { aimRefusal = null; mode.object = String(value); }
@@ -1131,6 +1140,15 @@ function refresh() {
             hint = stoneWords(sp.name, offers, mode.wall?.id);
             go = !!mode.wall;
           }
+        }
+        else if (isStone(sp)) {       // #947: Wall of Stone, a straight wall or a chain of panels; the preview is the engine's own answer to the cast
+          const st = stoneSt(true), a = stoneArgs(st), pv = a ? stonePv(castAct(a)) : { ok: null }, G = gridOf(S.map);
+          const drawn = pv.ok ? pv.panels : st.laying === 'chain' ? chainPanels(st.chain) : [];
+          hl.area = drawn.length ? panelKeys(drawn, G) : st.laying === 'chain' && st.chain.length ? panelKeys([{ a: st.chain[0], b: st.chain[0] }], G) : [];
+          if (pv.ok === false && drawn.length) hl.areaBad = true;
+          hl.targets = pv.ok ? pv.moved.map((m) => m.id) : [];
+          hint = panelWords(sp.name, st, pv, name, stoneMost(sp));
+          go = !!a && pv.ok !== false;
         }
         else if (sp.area) {
           const aimed = !!mode.aim || sp.area.shape === 'emanation';       // an emanation surrounds the caster: nothing to aim
@@ -1501,7 +1519,23 @@ let lastMove = null;
 // A tap while aiming an area: the first puts the area there (on touch there is no hover, so this is the preview); a second on the same spot casts, as the Cast button does.
 // A spot out of reach is shown but never cast (the hint says how far it is, and Cast is hidden). A second tap straight after the first is a double tap and waits.
 let pinnedAt = 0;
+// #947 (wallaim.js): what Wall of Stone is being laid as. `preview` takes the direction a mouse hovers over; the cast takes only the one tapped.
+const stoneSt = (preview) => ({ laying: mode.laying ?? 'straight', chain: mode.chain ?? [], aim: mode.aim, toward: preview ? wallToward(mode) : mode.toward, thick: mode.thick, side: mode.side });
+let stoneMemo = null;
+function stonePv(action) {       // the engine's answer on a copy, once for each state and action
+  const k = JSON.stringify(action);
+  if (stoneMemo?.S === S && stoneMemo.k === k) return stoneMemo.pv;
+  const pv = stonePreview(S, action, (copy, a) => apply(copy, a, { role: T.you.role, userId: T.you.userId }));
+  stoneMemo = { S, k, pv };
+  return pv;
+}
 function aimTap(hex) {
+  if (mode.kind === 'spell' && isStone(SPELLS[mode.id]) && mode.laying === 'chain') {       // #947: tap an end, then each next end; the last end again takes it off
+    const r = chainTap(mode.chain ?? [], hex, panelFeet(mode), gridOf(S.map), stoneMost(SPELLS[mode.id]));
+    mode.pinned = true;
+    if (r.why) toast(r.why); else mode.chain = r.chain;
+    return refresh();
+  }
   // #934: once Plant Growth's area is marked, a tap on a cell inside it leaves that cell out (or puts it back); the cast waits for Done or the die. A tap beyond the area moves the area.
   if (mode.kind === 'spell' && mode.pinned && mode.aim && hasExcept(SPELLS[mode.id]) && hex) {
     const next = toggled(mode.except ?? [], hex, areaHexes(S, S.entities[selId], SPELLS[mode.id], mode.aim).map(cellKey));
@@ -1690,6 +1724,7 @@ function castAimed() {
     const sp = SPELLS[mode.id], pick = chosen(sp), o = wallNeeded(sp, pick.choice) && mode.wall ? wallsFor(S, S.entities[selId], sp).find((x) => x.id === mode.wall.id) : null;
     act(castAct({ ...(o ? wallArg(o, mode.wall.point) : {}), ...pick }));
   }
+  else if (isStone(SPELLS[mode.id])) { const a = stoneArgs(stoneSt(false)); if (a) act(castAct({ ...a, ...chosen(SPELLS[mode.id]) })); else confirming = 0; }       // #947
   else if (SPELLS[mode.id].area) {
     const sp = SPELLS[mode.id], me = S.entities[selId];
     // A zone that spares whom the caster names (Spirit Guardians) spares the caster's side.
