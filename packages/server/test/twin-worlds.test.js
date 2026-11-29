@@ -3089,25 +3089,33 @@ test("teleportation circle (twin 1): a hidden creature standing at the far circl
   ]), { hide: ghostAtCircle(5), plain: burnTwin });
   assert.equal(hidden.w.state.place, "tavern", "the party crossed");
 });
-// The far place has been visited in one world and not in the other (its record is gone: nobody has been there, no map comes with the action): the cast, the time it takes and
-// the closing are sent the same, because a refusal or a result of the cast never depends on it (the crossing's failures are the DM's alone).
-test("teleportation circle (twin 2): a cast toward a far place that is parked and one that nobody has visited is sent the same, with its closing", () => {
-  twin(portalWorld([
-    castPortal(),
-    { by: "Sam", act: { type: "search", actor: "wizard" } },
-    { by: "dm", act: { type: "advanceTime", minutes: 1 } },
-  ]), { hide: (w) => { delete w.state.parked.tavern; }, plain: () => {} });
-});
-// Sixteen places parked against none: a crossing that cannot be made is told to the DM alone. The far place is one nobody has visited in both worlds, so the party is not moved in either.
-test("teleportation circle (twin 3): a party that steps into a portal that cannot take it (the cap of parked places, no map) is sent the same as one with room; the DM alone is told", () => {
-  const fill = (w) => { const rec = w.state.parked.tavern; delete w.state.parked.tavern; for (let i = 0; i < 15; i++) w.state.parked[`filler${i}`] = structuredClone(rec); };
-  const { hidden } = twin(portalWorld([
+// The far place is parked in one world, as the pack has it, and has never been visited in the other (the crossing takes the pack's map of it, `ctx.nodeMap`, #968): the cast, the time it takes,
+// the crossing itself and the closing are sent the same. (A place the party has seen is a different thing: the party remembers it, and its regions are not announced again.)
+test("teleportation circle (twin 2): a party that crosses into a far place that is parked and into one that nobody has visited is sent the same, with the cast and its closing", () => {
+  const { hidden, plain } = twin(portalWorld([
     castPortal(),
     { by: "Pat", act: { type: "move", actor: "fighter", to: PORTAL_AT } },
     { by: "Sam", act: { type: "search", actor: "wizard" } },
-  ], { setup: (w) => { w.putIn(); } }), { hide: fill, plain: (w) => { delete w.state.parked.tavern; } });
-  assert.ok(/could not be taken through/.test(JSON.stringify(hidden.raw.dm)), "the DM is told");
+    { by: "dm", act: { type: "advanceTime", minutes: 1 } },
+  ], { visit: true }), { hide: (w) => { delete w.state.parked.tavern; }, plain: (w) => { w.state.parked.tavern.map = structuredClone(w.t.world.data.maps["tavern-map"]); } });
+  assert.equal(hidden.w.state.place, "tavern", "the party crossed into the place nobody had visited");
+  assert.equal(plain.w.state.place, "tavern", "and into the one parked");
+});
+// Sixteen places parked against none: the crossing that cannot be made is told to the DM alone. The place is one nobody has visited in both worlds, and the pack has its map in the hidden
+// world (so the only thing that stops the party is the cap, and nothing a player is sent says so) and has none in the plain one (so the party is stopped there too, as it was before #968).
+test("teleportation circle (twin 3): a party that steps into a portal that cannot take it (the cap of parked places) is sent the same as one stopped for want of a map; the DM alone is told", () => {
+  const fill = (w) => { const rec = w.state.parked.tavern; delete w.state.parked.tavern; for (let i = 0; i < 16; i++) w.state.parked[`filler${i}`] = structuredClone(rec); };
+  const noMap = (w) => { delete w.state.parked.tavern; for (const k of Object.keys(w.t.world.data.maps)) if (k === "tavern-map") delete w.t.world.data.maps[k]; };
+  const { hidden, plain } = twin(portalWorld([
+    castPortal(),
+    { by: "Pat", act: { type: "move", actor: "fighter", to: PORTAL_AT } },
+    { by: "Sam", act: { type: "search", actor: "wizard" } },
+  ], { setup: (w) => { w.putIn(); } }), { hide: fill, plain: noMap });
+  assert.equal(hidden.w.state.place, "keep", "the cap stopped the party");
+  assert.equal(plain.w.state.place, "keep", "the missing map stopped it too");
+  assert.ok(/could not be taken through/.test(JSON.stringify(hidden.raw.dm)) && /could not be taken through/.test(JSON.stringify(plain.raw.dm)), "the DM is told in both");
   assert.ok(!/could not be taken through/.test(JSON.stringify(hidden.raw.Pat)) && !/could not be taken through/.test(JSON.stringify(hidden.raw.Sam)), "no player is");
+  assert.ok(/Sixteen places hold changes/.test(JSON.stringify(hidden.raw.dm)) && !/Sixteen places/.test(JSON.stringify(hidden.raw.Pat) + JSON.stringify(hidden.raw.Sam)), "the cap is what stopped it, and the DM alone is told so");
 });
 // A monster casts it (the DM sends the cast): its portal is hidden, and where it lies is told to nobody; the party walks past in both worlds.
 test("teleportation circle (twin 4): a visible monster casts it through apply(); where its hidden portal lies is not told by the cast or by the party walking past", () => {

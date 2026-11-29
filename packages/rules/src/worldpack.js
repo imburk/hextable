@@ -10,6 +10,7 @@
 //   storedWorld(pack, ids)               the pack as a table keeps it: picture bytes out, references rewritten to the store's ids
 //   indexOf(stored, hash)                the index the state keeps: no maps, no pictures
 //   indexProblem(index)                  the sentence a `worldIndex` action's index is refused with, or null
+//   nodeMapOf(state, node, stored)                           the pack's map of a place a crossing goes into for the first time
 //   needsMap(state, action) / fillMap(state, action, stored)   which pack map an action needs, and the action with it put in
 //   assetBytesOf(data)                   the bytes of an embedded picture (base64), for the transport that uploads them
 //
@@ -575,6 +576,15 @@ export function fillMap(s, a, stored) {
   if (!need.touch) return a;
   const { map, ...rest } = a;
   return need.key ? { ...rest, map: structuredClone(stored.maps[need.key]) } : rest;
+}
+// The pack's map of a place a crossing goes into that nobody has visited (`ctx.nodeMap`, engine/crossing.js; spec C4 decision 7),
+// prepared as `fillMap` prepares one for a first `goTo`: the same test of what is kept, gone or made at the table, and a copy the
+// engine may keep. `undefined` where the pack has none or the place is in play or parked. Pure: the table server and the solo
+// transport each lend `(id) => nodeMapOf(state, id, stored)` as `ctx.nodeMap`.
+export function nodeMapOf(s, id, stored) {
+  if (typeof id !== 'string') return undefined;
+  const { key } = needsMap(s, { type: 'goTo', node: id }, stored);
+  return key ? structuredClone(stored.maps[key]) : undefined;
 }
 
 // ---------- the pictures a world uses ----------

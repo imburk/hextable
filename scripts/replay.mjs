@@ -11,6 +11,7 @@
 // state we hold is not the one it begins from, the script starts again from that snapshot (found beside the file) and says so.
 // What the hash does not check: the state in full, but of the timeline only its length, its first entry and its last 20 entries, so a change
 // in the middle of a long timeline that leaves those alone goes unseen (the engine only appends to it).
+// A line's `maps` are the pack maps the server lent a crossing into a place nobody had visited (#968); the replay lends the same.
 // The timeline is cut to the cap in a file's header after each action that can be undone, as the server does.
 // A last line cut short by a crash is a note, not a failure. `--strict` also fails (exit 1) when a file starts again from its own snapshot
 // because lines were lost (the journal's own write failed: its header says `lost`), which a replay cannot otherwise tell from an undo.
@@ -90,7 +91,7 @@ export function replayGame(snapshot, journals) {
         }
         if (line.lossy) notes.push(`${j.name} line ${line.n}: ${line.lossy.join(", ")} was not journalled; the result may differ for that reason`);
         let res;
-        try { res = using(overlay, () => apply(state, action, { role: line.role, userId: line.uid })); }
+        try { res = using(overlay, () => apply(state, action, { role: line.role, userId: line.uid, ...(line.maps && { nodeMap: (id) => (Object.hasOwn(line.maps, id) ? structuredClone(line.maps[id]) : undefined) }) })); }
         catch (err) { return stop(j.name, line.n, `apply() threw: ${err.message}`, { type: action?.type }); }
         if (!res.ok) return stop(j.name, line.n, `apply() refused an action the server accepted: ${res.error}`, { type: action?.type });
         applied++;

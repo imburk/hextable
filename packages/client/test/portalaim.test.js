@@ -1,0 +1,204 @@
+// Teleportation Circle from the spell sheet (issue #967): the list of circles, the taps, what the cast carries, the engine's own answer on a copy, the portal's mark and the split-party line.
+import { test, after } from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtempSync, cpSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, dirname } from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+
+const here = dirname(fileURLToPath(import.meta.url)), tmp = mkdtempSync(join(tmpdir(), 'portalaim-'));
+cpSync(join(here, '../../rules/src'), join(tmp, 'shared'), { recursive: true });
+cpSync(join(here, '..'), tmp, { recursive: true, filter: (p) => !/[\\/](vendor|test)$/.test(p) });
+after(() => rmSync(tmp, { recursive: true, force: true }));
+const imp = (f) => import(pathToFileURL(join(tmp, f)));
+const P = await imp('portalaim.js');
+const { isPortalSpell, portalTap, portalDests, portalDest, portalArgs, portalPreview, portalWords, destOptions, splitLine } = P;
+const { SPELLS } = await imp('shared/content/index.js');
+const { apply } = await imp('shared/engine.js');
+const { gridOf } = await imp('shared/grid.js');
+const { newGame } = await imp('shared/scenario.js');
+const { view } = await imp('shared/view.js');
+const { loadWorld, indexOf, storedWorld } = await imp('shared/worldpack.js');
+const B = await imp('three-build.js');
+const { riverPack } = await import(pathToFileURL(join(here, '../../rules/test/fixtures/world-pack.js')));
+const { createTracker } = await imp('tracker.js');
+
+const DM = { role: 'dm', userId: 'dm' }, PAT = { role: 'player', userId: 'pat' };
+const ok = (r) => { assert.ok(r.ok, r.error); return r; };
+// The party at the keep with the tavern parked behind it, the wizard (Pat's) knowing the tavern's circle (as rules/test/portal-cross.test.js).
+function game() {
+  const p = riverPack();
+  for (const [node, sigil] of [['tavern', 'Sun over wave'], ['keep', 'Three owls']]) {
+    const m = p.maps[p.nodes.find((n) => n.id === node).map], at = m.starts[0];
+    m.objects.push({ id: 'ring', def: 'teleportation-circle', at: { q: at.q, r: at.r }, level: 'ground', state: 'inscribed' });
+    m.entries.push({ id: 'circle', name: 'The circle', kind: 'circle', object: 'ring', sigil });
+    m.starts.push({ q: at.q, r: at.r, level: 'ground', entry: 'circle' });
+  }
+  const r = loadWorld(p);
+  assert.ok(r.ok, r.problems?.join(' | '));
+  const s = newGame({ seed: 3 });
+  ok(apply(s, { type: 'worldIndex', index: indexOf(storedWorld(r.pack, {}), r.hash) }, DM));
+  ok(apply(s, { type: 'setting', key: 'autoEngage', value: false }, DM));
+  ok(apply(s, { type: 'loadMap', node: 'tavern', entry: 'door', map: structuredClone(p.maps['tavern-map']) }, DM));
+  ok(apply(s, { type: 'loadMap', node: 'keep', entry: 'gate', map: structuredClone(p.maps['keep-map']) }, DM));
+  Object.assign(s.entities.wizard, { owner: 'pat', level: 9, spells: [...s.entities.wizard.spells, 'teleportation-circle'], slots: { ...s.entities.wizard.slots, 5: 2 }, slotsMax: { ...s.entities.wizard.slotsMax, 5: 2 } });
+  ok(apply(s, { type: 'sigil', who: 'wizard', node: 'tavern', entry: 'circle' }, DM));
+  ok(apply(s, { type: 'place', actor: 'wizard', to: { q: -8, r: 3 } }, DM));
+  return s;
+}
+const run = (copy, a) => apply(copy, a, DM);
+const cast = (s, a, ctx = DM) => apply(s, { type: 'cast', actor: 'wizard', spell: 'teleportation-circle', slot: 5, ...a }, ctx);
+
+test('only a spell with a portal step opens one', () => {
+  assert.ok(isPortalSpell(SPELLS['teleportation-circle']));
+  for (const id of ['glyph-of-warding', 'misty-step', 'fireball']) assert.ok(!isPortalSpell(SPELLS[id]), id);
+  assert.ok(!isPortalSpell(undefined));
+});
+
+test('the circles the caster knows are listed by place and circle name: from the DM state in the pack ids, from a player view in the ids the player was given', () => {
+  const s = game();
+  const dm = portalDests(s, 'wizard');
+  assert.equal(dm.length, 1);
+  assert.deepEqual({ node: dm[0].node, entry: dm[0].entry, here: dm[0].here }, { node: 'tavern', entry: 'circle', here: false });
+  assert.ok(dm[0].place && dm[0].circle === 'The circle');
+  const v = view(s, PAT), pl = portalDests(v, 'wizard');
+  assert.equal(pl.length, 1);
+  assert.equal(pl[0].place, dm[0].place);
+  assert.notEqual(pl[0].node, 'tavern', 'a player is sent the id the table gave them');
+  assert.match(pl[0].node, /^pl\d+$/);
+  assert.ok(!JSON.stringify(pl).includes('Sun over wave'), 'the runes are not shown');
+  assert.deepEqual(portalDests(v, 'fighter'), []);
+  assert.deepEqual(portalDests(null, 'wizard'), []);
+  assert.deepEqual(portalDests(s, undefined), []);
+});
+
+test('a circle in the place in play is listed but cannot be named; a lone circle is chosen for the caster', () => {
+  const s = game();
+  ok(apply(s, { type: 'sigil', who: 'wizard', node: 'keep', entry: 'circle' }, DM));
+  const list = portalDests(s, 'wizard');
+  assert.equal(list.length, 2);
+  assert.deepEqual(list.map((d) => d.here), [false, true]);
+  const here = list[1];
+  assert.equal(portalDest(list, null).node, 'tavern', 'the only circle that can be named');
+  assert.equal(portalDest(list, { node: here.node, entry: here.entry })?.node, 'tavern');
+  assert.equal(portalDest([], null), null);
+  const opts = destOptions(list, portalDest(list, null));
+  assert.deepEqual(opts.map((o) => [o.value, o.on, !!o.why]), [['0', true, false], ['1', false, true]]);
+  const two = [...list, { ...list[0], node: 'x', entry: 'y', here: false }];
+  assert.equal(portalDest(two, null), null, 'two to choose from: none until one is chosen');
+  assert.equal(portalDest(two, { node: 'x', entry: 'y' }).node, 'x');
+});
+
+test('taps: the first is the cell, a touching cell is added or taken off, up to seven, the words say portal', () => {
+  const G = gridOf(newGame(5).map);
+  let c = portalTap([], { q: 1, r: 0 }, G).cells;
+  c = portalTap(c, { q: 1, r: -1 }, G).cells;
+  assert.deepEqual(c.map((h) => `${h.q},${h.r}`), ['1,0', '1,-1']);
+  c = portalTap(c, { q: 1, r: -1 }, G).cells;
+  assert.equal(c.length, 1);
+  for (const [q, r] of [[2, 0], [2, -1], [1, -1], [0, 0], [0, 1], [1, 1]]) c = portalTap(c, { q, r }, G).cells;
+  assert.equal(c.length, 7);
+  const full = portalTap(c, { q: 0, r: 0 }, G);
+  assert.equal(full.cells.length, 6, 'a cell already in is taken off');
+  const sq = { kind: 'square', dist: (a, b) => Math.max(Math.abs(a.q - b.q), Math.abs(a.r - b.r)) };
+  const w = portalTap([{ q: 0, r: 0 }, { q: 1, r: 0 }], { q: -1, r: 0 }, sq);
+  assert.match(w.why, /portal is a block of two by two/);
+  assert.doesNotMatch(w.why, /glyph/);
+});
+
+test('the cast carries node, entry, at and cells as the engine reads them; with no circle or no cell there is nothing to send', () => {
+  const d = { node: 'tavern', entry: 'circle' };
+  assert.equal(portalArgs(null, [{ q: 1, r: 0 }]), null);
+  assert.equal(portalArgs(d, []), null);
+  assert.deepEqual(portalArgs(d, [{ q: 1, r: 0 }]), { node: 'tavern', entry: 'circle', at: { q: 1, r: 0 } });
+  assert.deepEqual(portalArgs(d, [{ q: 1, r: 0 }, { q: 2, r: 0 }, { q: 1, r: 1 }]), { node: 'tavern', entry: 'circle', at: { q: 1, r: 0 }, cells: [{ q: 2, r: 0 }, { q: 1, r: 1 }] });
+});
+
+test('a cast the aim builds is the cast the engine takes, as the DM and as the player with the ids the player was given', () => {
+  const s = game(), p = s.entities.wizard.pos, at = { q: p.q - 1, r: p.r };
+  const a = portalArgs(portalDests(s, 'wizard')[0], [at, { q: p.q - 2, r: p.r }]);
+  const pv = portalPreview(s, { type: 'cast', actor: 'wizard', spell: 'teleportation-circle', slot: 5, ...a }, run);
+  assert.equal(pv.ok, true);
+  assert.equal(s.effects.length, 0, 'the preview ran on a copy');
+  // the player's list, sent as the view has it, names the circle in ids the server turns back
+  const t = game(), v = view(t, PAT), pa = portalArgs(portalDests(v, 'wizard')[0], [at]);
+  ok(cast(t, pa, PAT));
+  assert.equal(t.map.objects.filter((o) => o.def === 'portal').length, 1);
+});
+
+test('the engine refuses in its own words, and they are the preview', () => {
+  const s = game(), p = s.entities.wizard.pos, d = portalDests(s, 'wizard')[0];
+  const far = portalArgs(d, [{ q: p.q - 7, r: p.r }]);
+  const pv = portalPreview(s, { type: 'cast', actor: 'wizard', spell: 'teleportation-circle', slot: 5, ...far }, run);
+  assert.equal(pv.ok, false);
+  assert.match(pv.why, /out of reach|no ground/i);
+  assert.match(portalWords('Teleportation Circle', [d], d, [{ q: 1, r: 0 }], pv), new RegExp(pv.why.slice(0, 20).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')));
+  // the same circle in this place: refused by name
+  ok(apply(s, { type: 'sigil', who: 'wizard', node: 'keep', entry: 'circle' }, DM));
+  const here = portalArgs({ node: 'keep', entry: 'circle' }, [{ q: p.q - 1, r: p.r }]);
+  assert.match(portalPreview(s, { type: 'cast', actor: 'wizard', spell: 'teleportation-circle', slot: 5, ...here }, run).why, /in this place/);
+});
+
+test('a player view holds no world: nothing is judged on the copy, and the table\'s refusal is what is shown', () => {
+  const s = game(), v = view(s, PAT);
+  assert.equal(v.world, undefined);
+  assert.deepEqual(portalPreview(v, { type: 'cast', actor: 'wizard', spell: 'teleportation-circle' }, run), { ok: null });
+  assert.deepEqual(portalPreview(null, {}, run), { ok: null });
+});
+
+test('the hint says what is missing, in order', () => {
+  const n = 'Teleportation Circle', d = { node: 'a', entry: 'b', place: 'The Tavern', circle: 'The circle', here: false };
+  assert.match(portalWords(n, [], null, [], null), /nobody here knows the sigil/);
+  assert.match(portalWords(n, [{ ...d, here: true }], null, [], null), /only circle known is in this place/);
+  assert.match(portalWords(n, [d, { ...d, entry: 'c' }], null, [], null), /choose which circle/);
+  assert.match(portalWords(n, [d], d, [], null), /The circle, The Tavern: tap the cell/);
+  assert.match(portalWords(n, [d], d, [{ q: 1, r: 0 }, { q: 2, r: 0 }], { ok: true, told: [] }), /2 cells.*then the die/);
+  assert.match(portalWords(n, [d], d, [{ q: 1, r: 0 }], { ok: false, why: 'Too far.' }), /Too far\.$/);
+});
+
+test('the party split across places: a line from the DM state, the same from the player view; none while together', () => {
+  const s = game();
+  assert.equal(splitLine(s), null);
+  assert.equal(splitLine(view(s, PAT)), null);
+  assert.equal(splitLine(null), null);
+  ok(cast(s, { node: 'tavern', entry: 'circle', at: { q: s.entities.wizard.pos.q - 1, r: s.entities.wizard.pos.r } }));
+  const o = s.map.objects.find((x) => x.def === 'portal');
+  ok(apply(s, { type: 'place', actor: 'fighter', to: { q: o.at.q - 1, r: o.at.r } }, DM));
+  ok(apply(s, { type: 'move', actor: 'fighter', to: o.at }, DM));
+  assert.equal(s.place, 'tavern');
+  const dm = splitLine(s), pl = splitLine(view(s, PAT));
+  assert.match(dm, /^3 of the party are at /);
+  assert.equal(pl, dm, 'a player is sent no more than the DM line says, the same words');
+  assert.ok(!/keep/i.test(pl) || /keep/i.test(dm));
+});
+
+test('the portal gets a mark of its own on the map (more than the generic marker, drawn once found or not), and a permanent circle one too', () => {
+  const s = game(), theme = {};
+  const draw = (map) => { const w = B.buildWalls({ map, theme, ceiling: Infinity, floorData: [], cut: null, doors: new Map() }); return w.b.count; };
+  const base = draw(s.map);                 // the circle of the keep is already an object
+  ok(cast(s, { node: 'tavern', entry: 'circle', at: { q: s.entities.wizard.pos.q - 1, r: s.entities.wizard.pos.r } }));
+  const o = s.map.objects.find((x) => x.def === 'portal');
+  assert.equal(o.state, 'open');
+  const withPortal = draw(s.map);
+  assert.ok(withPortal > base, 'the portal is drawn');
+  const generic = structuredClone(s.map); generic.objects.find((x) => x.def === 'portal').def = 'chest';
+  assert.notEqual(draw(generic), withPortal, 'and not as a plain marker');
+  const hid = structuredClone(s.map); hid.objects.find((x) => x.def === 'portal').state = 'hidden';
+  assert.ok(draw(hid) > 0);
+});
+
+test('the tracker shows the split line and hides it when the party is together', () => {
+  const s = game();
+  const root = { hidden: false, classList: { toggle() {}, contains: () => false }, innerHTML: '', _q: {}, querySelector(sel) { return (this._q[sel] ??= { textContent: '', hidden: false, innerHTML: '', scrollTop: 0, addEventListener() {}, setAttribute() {}, querySelector: () => null, classList: { toggle() {}, contains: () => false } }); }, addEventListener() {} };
+  let S = s;
+  const tr = createTracker({ root, state: () => S, isDM: () => true, mine: () => false, act() {}, pick() {}, openSheet() {}, toast() {}, link: () => null });
+  tr.render();
+  assert.equal(root._q['#tr-split'].hidden, true);
+  ok(cast(s, { node: 'tavern', entry: 'circle', at: { q: s.entities.wizard.pos.q - 1, r: s.entities.wizard.pos.r } }));
+  const o = s.map.objects.find((x) => x.def === 'portal');
+  ok(apply(s, { type: 'place', actor: 'fighter', to: { q: o.at.q - 1, r: o.at.r } }, DM));
+  ok(apply(s, { type: 'move', actor: 'fighter', to: o.at }, DM));
+  S = s; tr.render();
+  assert.equal(root._q['#tr-split'].hidden, false);
+  assert.match(root._q['#tr-split'].textContent, /3 of the party are at/);
+});
