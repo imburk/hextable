@@ -121,3 +121,12 @@ test("a portal stays with its place, though its one part names the caster who st
   assert.equal(effectFate(fx, new Set(["c", "f"]), here), "stay");
   assert.equal(effectFate({ ...fx, portal: undefined }, new Set(["c"]), here), "go", "without the portal mark the effect goes with its only creature");
 });
+test("a monster's sigil to a place the party knows is still not sent: only party creatures' lists are", () => {
+  const s = game();
+  apply(s, { type: "sigil", who: "wizard", node: "tavern", entry: "circle" }, DM);
+  const mon = Object.values(s.entities).find((e) => e.side !== "party");
+  assert.ok(apply(s, { type: "sigil", who: mon.id, node: "tavern", entry: "circle" }, DM).ok);
+  const sent = view(s, PAT).atlas.sigils;
+  assert.deepEqual(Object.keys(sent), ["wizard"]);
+  assert.ok(!JSON.stringify(view(s, PAT)).includes(mon.id + '":['), "the monster's id keys no list");
+});
