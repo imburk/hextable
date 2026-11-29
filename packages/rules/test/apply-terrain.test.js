@@ -98,6 +98,10 @@ function places(s) {
 const SENSE2 = [
   // A ping on the fighter's own cell, so it is reached by a script and not only by a lucky fuzz payload.
   { a: (s) => ({ type: "ping", at: { q: s.entities.fighter.pos.q, r: s.entities.fighter.pos.r } }) },
+  // hitWall (#976): the fighter at (-4,0) strikes a panel of a Wall of Stone with 1 Hit Point on the line x = -15 (it breaks), one with more (it is lowered), and a wall with no Hit Points.
+  { pre: (s) => { s.map.walls.push({ id: "pn", level: "ground", kind: "wall", a: [-15, -5], b: [-15, 5], hp: 1, maxHp: 1, ac: 1 }); }, a: { type: "hitWall", actor: "fighter", at: { x: -15, y: 0 }, attack: "longsword" } },
+  { pre: (s) => { s.map.walls.push({ id: "pn", level: "ground", kind: "wall", a: [-15, -5], b: [-15, 5], hp: 500, maxHp: 500, ac: 1 }); }, a: { type: "hitWall", actor: "fighter", at: { x: -15, y: 0 }, attack: "longsword" } },
+  { pre: (s) => { s.map.walls.push({ id: "pw", level: "ground", kind: "wall", a: [-15, -5], b: [-15, 5] }); }, a: { type: "hitWall", actor: "fighter", at: { x: -15, y: 0 }, attack: "longsword" } },
   // A hold (docs/specs/grapple-shove.md, stage G2): the fighter holds the goblin, or the goblin the fighter, with a range no base passes.
   { pre: (s) => { s.entities[GOB].cond.grappled = { source: "fighter", holds: [{ by: "fighter", with: "hand", escape: 10, range: 300 }] }; }, a: { type: "letGo", actor: "fighter", target: GOB } },
   { pre: (s) => { s.entities.fighter.cond.grappled = { source: GOB, holds: [{ by: GOB, with: "hand", escape: 10, range: 300 }] }; }, a: { type: "escape", actor: "fighter" } },
@@ -188,7 +192,8 @@ const POOL = {
 const KEYS = Object.keys(POOL);
 // `water` (tides.js, #849) changes the terrain, but only by putting a new `map` with new `levels` in whole (the frozen terrain here proves it writes nothing in place), so
 // the restore copy that holds the old terrain by reference is still sound. Listing it in engine.js's TERRAIN_ACTIONS (which the issue did not allow) is the lead's call.
-const COPY_ON_WRITE = new Set(["water"]);
+// `hitWall` (#976) lowers a panel's Hit Points by putting a new `walls` array with a new record in `map`, and removes a broken panel with `editMap` (a clone): nothing is written in place.
+const COPY_ON_WRITE = new Set(["water", "hitWall"]);
 
 // Fuzz: for each type, many payloads built from the pools.
 function payloads(type, n, R) {

@@ -536,7 +536,7 @@ const base = {
       }
       if (!reactToAttacker(s, e, ev)) return checkEnd(s, ev);
     }
-    showPlace(s, e, ev);
+    // No `showPlace`: an attack at a creature shows where both stand (the fight is theirs); a blow at a wall takes nobody's place from the party, so a creature in a region the party has not seen stays there.
     strikeWall(s, e, atk, picked, ev, { more, left });
     checkEnd(s, ev);
   },

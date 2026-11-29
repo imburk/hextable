@@ -1876,11 +1876,12 @@ export function strikeWall(s, e, atk0, picked, ev, { more = [], left = [] } = {}
     return { hit: undefined, crit };
   }
   const taken = parts.reduce((n, p) => n + (stand.immune.includes(p.type) ? 0 : p.amount), 0);
-  const rec = s.map.walls.find((x) => x.id === w.id);
-  rec.hp = Math.max(0, rec.hp - taken);
+  // The wall's record is replaced, never written to: `apply()` keeps the terrain (`map.walls`) by reference for its restore copy unless the action is in TERRAIN_ACTIONS (engine.js).
+  const hp = Math.max(0, w.hp - taken);
+  if (taken > 0) s.map = { ...s.map, walls: s.map.walls.map((x) => (x.id === w.id ? { ...x, hp } : x)) };
   ev.push({ type: 'note', id: e.id, text: taken > 0 ? `${atk.name} hits the wall: ${taken} damage` : `${atk.name} hits the wall and does nothing to it` });
   if (left.length) ev.push({ type: 'manual', actor: e.id, name: atk.name, partial: true, text: left.join(' ') });
-  if (rec.hp <= 0) editMap(s, [{ op: 'unwall', id: rec.id }], ev, { footing: false });
+  if (hp <= 0) editMap(s, [{ op: 'unwall', id: w.id }], ev, { footing: false });
   return { hit, crit };
 }
 
