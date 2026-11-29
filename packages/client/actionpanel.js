@@ -701,7 +701,8 @@ export function quickRows(G, { last = null, max = 3 } = {}) {
 // Everything that costs `cost` ('action', 'bonus', 'reaction'), from every group, once each (Decision 4: the turn bar filters). `G` is `groupsFor`'s answer.
 export function costRows(S, e, cost, G, { mode = null, fly = null } = {}) {
   if (cost === 'bonus') return bonusRows(S, e, { mode, fly }).rows;
-  const seen = new Set(), out = [];
+  const seen = new Set(), out = againRows(S, e, { mode, time: cost });       // a later action of a running spell comes first: it is the likeliest use of the turn (#1011)
+  for (const r of out) seen.add(r.id);
   for (const g of G.groups) for (const r of g.rows) if (r.time === cost && !seen.has(r.id)) { seen.add(r.id); out.push(r); }
   return out;
 }
