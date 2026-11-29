@@ -98,3 +98,84 @@ test('a panel\'s removal changes what the walls are drawn from (the renderer reb
     assert.ok(r.events.some((e) => e.type === 'mapEdit'), 'and the map edit is an event, which makes the renderer snap');
   }
 });
+
+// ---------- the aim ----------
+const longsword = (s) => s.entities.fighter.attacks.find((a) => a.id === 'longsword');
+const centreOf = (s, hex) => gridOf(s.map).center(hex);
+
+test('which walls are offered: panels within the attack\'s reach on the creature\'s level, nearest first; a javelin reaches further than a sword', () => {
+  const s = field(), e = s.entities.fighter;
+  assert.equal(H.reachOf(longsword(s)), 5);
+  assert.equal(H.reachOf(e.attacks.find((a) => a.id === 'javelin-thrown')), e.attacks.find((a) => a.id === 'javelin-thrown').range[1]);
+  assert.equal(H.reachOf(undefined), 0);
+  const near = H.wallsToHit(s, e, longsword(s));
+  assert.ok(near.length >= 1 && near.length <= 3, 'the panel beside the fighter and its neighbours, not the whole wall');
+  assert.ok(near.every((o) => o.feet <= 5 && o.hexes.length));
+  assert.deepEqual(near.map((o) => o.feet), [...near.map((o) => o.feet)].sort((a, b) => a - b), 'nearest first');
+  const far = H.wallsToHit(s, e, e.attacks.find((a) => a.id === 'javelin-thrown'));
+  assert.ok(far.length > near.length, 'a thrown javelin reaches more of the wall');
+  assert.ok(far.length <= 12, 'and the list is kept short');
+  assert.deepEqual(H.wallsToHit(s, e, null), []);
+  s.entities.rogue.pos = { q: -4, r: 4 };
+  assert.deepEqual(H.wallsToHit(s, s.entities.rogue, s.entities.rogue.attacks[0]), [], 'a creature a long way off is offered nothing');
+});
+
+test('the engine\'s own refusal leaves a wall out (the DM\'s and solo screens); with none, every wall in reach is offered (an online player)', () => {
+  const s = field(), e = s.entities.fighter, asked = [];
+  const dry = (a) => { asked.push(a); return a.attack === 'longsword' ? '' : 'No.'; };
+  assert.ok(H.wallsToHit(s, e, longsword(s), H.wallOk('fighter', 'longsword', dry)).length >= 1);
+  assert.ok(asked.every((a) => a.type === 'hitWall' && a.actor === 'fighter' && a.level && Number.isFinite(a.at.x) && Number.isFinite(a.at.y)));
+  assert.deepEqual(H.wallsToHit(s, e, longsword(s), H.wallOk('fighter', 'longsword', () => 'No.')), []);
+  // A real answer: apply on a copy, as app.js `dry` does. Out of reach and on someone else's turn are the engine's, not this module's.
+  const real = (a) => { const r = apply(structuredClone(s), a, DM); return r.ok ? '' : r.error; };
+  const live = H.wallsToHit(s, e, longsword(s), H.wallOk('fighter', 'longsword', real));
+  assert.ok(live.length >= 1);
+  assert.equal(H.wallsToHit(s, e, longsword(s), H.wallOk('fighter', 'no-such-attack', real)).length, 0, 'an attack the engine does not know offers nothing');
+});
+
+test('a tap beside a wall names it and the point of it nearest the tap; a tap away from every wall names none; what is sent is the engine\'s action', () => {
+  const s = field(), e = s.entities.fighter, G = gridOf(s.map), offers = H.wallsToHit(s, e, longsword(s));
+  const beside = { q: 4, r: 0 };       // the space between the fighter and the line x = 20
+  const got = H.wallTapped(s, offers, beside, longsword(s), e, G);
+  assert.ok(got, 'the space beside the wall is on it');
+  assert.equal(got.point[0], 20, 'on the line the wall runs down');
+  assert.equal(H.wallTapped(s, offers, { q: -4, r: 4 }, longsword(s), e, G), null, 'far from every wall');
+  assert.equal(H.wallTapped(s, [], beside, longsword(s), e, G), null, 'nothing offered');
+  const action = H.hitWallAction('fighter', 'longsword', got, offers);
+  assert.deepEqual(Object.keys(action).sort(), ['actor', 'at', 'attack', 'level', 'type']);
+  assert.equal(action.type, 'hitWall');
+  assert.equal(action.level, s.map.levels[0].id);
+  assert.deepEqual(action.at, { x: got.point[0], y: got.point[1] });
+  sure(s);
+  const r = ok(apply(s, action, DM));
+  assert.ok(r.events.some((ev) => ev.type === 'attack' && ev.wall), 'the engine takes exactly what the aim sends');
+});
+
+test('an attack with an option (Shove, Grapple, a Cunning Strike) is not aimed at a wall; a plain one is', () => {
+  assert.ok(H.wallable({ kind: 'attack', id: 'longsword' }));
+  assert.ok(H.wallable({ kind: 'attack', id: 'longsword', flurry: true }));
+  assert.ok(!H.wallable({ kind: 'attack', id: 'unarmed-strike', extra: { option: 'shove', shove: 'push' } }));
+  assert.ok(!H.wallable({ kind: 'move' }));
+  assert.ok(!H.wallable(null));
+});
+
+test('the hint says there is a wall to tap, beside the targets or alone, and nothing when there is none', () => {
+  const s = field(), offers = H.wallsToHit(s, s.entities.fighter, longsword(s));
+  assert.match(H.hitWords('Longsword', offers, true), /^, or tap (the|a) lit wall$/);
+  assert.match(H.hitWords('Longsword', offers, false), /^Longsword: tap (the|a) lit wall to attack it$/);
+  assert.equal(H.hitWords('Longsword', [], true), '');
+  assert.equal(H.hitWords('Longsword', [], false), 'Longsword: nobody in reach');
+  assert.match(H.hitWords('Longsword', [offers[0]], false), /the lit wall/);
+});
+
+test('an online player is offered only what the table sent them, and the table refuses the rest after Send', () => {
+  const s = field(), player = { role: 'player', userId: 'u1' };
+  s.entities.fighter.owner = 'u1';
+  const seen = view(s, player), e = seen.entities.fighter;
+  const offers = H.wallsToHit(seen, e, e.attacks.find((a) => a.id === 'longsword'));
+  assert.ok(offers.length >= 1, 'the player\'s own view holds the wall beside their fighter');
+  assert.ok(offers.every((o) => seen.map.walls.some((w) => w.id === o.id)), 'only walls the view holds');
+  const got = H.wallTapped(seen, offers, { q: 4, r: 0 }, e.attacks.find((a) => a.id === 'longsword'), e, gridOf(seen.map));
+  sure(s);
+  ok(apply(s, H.hitWallAction('fighter', 'longsword', got, offers), player));
+});
