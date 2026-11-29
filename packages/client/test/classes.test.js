@@ -384,3 +384,11 @@ test('what the swap chooser sends is what the engine takes, and a bard has the r
   be.uses['bardic-inspiration'] = 0;
   assert.equal(C.swapWhy(b, be, feat(b, 'font-of-inspiration'), feat(b, 'font-of-inspiration').swap[0]), '');
 });
+
+test('Twinned Spell counts one more target than the chosen slot gives, as the engine does (#624)', () => {
+  const sp = SPELLS['hold-person'];
+  const at2 = C.twinnedMost(sp, 5, null), at2b = C.twinnedMost(sp, 5, 2), at4 = C.twinnedMost(sp, 5, 4);
+  assert.equal(at2, at2b, 'no slot chosen counts as the spell\'s own level');
+  assert.ok(at4 > at2, `a level 4 slot takes more twinned targets than a level 2 one (${at4} vs ${at2})`);
+  assert.equal(C.twinnedMost(sp, 5, 1), at2, 'a slot below the spell level is read as the spell level');
+});

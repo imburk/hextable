@@ -225,6 +225,8 @@ export function evokerSpells(e) {
   return out.sort((a, b) => a.sp.level - b.sp.level || a.sp.name.localeCompare(b.sp.name));
 }
 // The slot levels a spell may be cast at: its own up to `top`, with a slot left.
+// Twinned Spell's target count: one more than the slot it is cast with gives (never below the spell's own level), as casting.js counts it (#624).
+export const twinnedMost = (sp, level, slot = null) => targetCount(sp.def, level, Math.max(slot ?? sp.level, sp.level) + 1);
 export const slotsFor = (e, sp, top = 9) => Object.keys(e.slotsMax ?? {}).map(Number).filter((l) => l >= sp.level && l <= top && (e.slots?.[l] ?? 0) > 0).sort((a, b) => a - b);
 
 // ---------- Superior Hunter's Prey (#232): chosen with an attack ----------
@@ -951,8 +953,9 @@ export function initClasses({ act, state, mine, isDM, toast, arm, armAttack, cas
     askCure(e) { const c = e && e.abil && mine(e) && curable(e); if (!c || c.list.length < 2) return false; show(curePanel(e)); return true; },
     // Opens the chooser of a feature (the panel's Features row, and the sheet's Use button).
     openFeature(e, id) { const f = (e.feats ?? []).find((x) => x.id === id); if (f && needsChoice(f)) show(panelOf(e, f)); }, sheetBanner, pickable, chosenFor,
-    // A spell armed with Metamagic that needs more targets (Twinned): the most it may take now.
-    most(e, sp, n) { return chosenFor(e, sp.id)?.twinned ? targetCount(sp.def, e.level, sp.level + 1) : n; },
+    // A spell armed with Metamagic that needs more targets (Twinned): the most it may take now, one more than the chosen slot gives
+    // (the engine's own count, casting.js: `Math.max(slot, sp.level) + 1`; #624).
+    most(e, sp, n, slot = null) { return chosenFor(e, sp.id)?.twinned ? twinnedMost(sp, e.level, slot) : n; },
     hint(e, spellId) { const p = chosenFor(e, spellId); return p?.label ? ` · ${p.label}` : ''; },
     // Called on every redraw: a choice for a spell that is no longer armed is forgotten.
     sync(mode) {
