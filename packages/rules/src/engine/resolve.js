@@ -286,6 +286,26 @@ function meldInto(s, t, f, ev) {
   ev.push({ type: 'note', id: t.id, text: `${t.name} steps into the stone` });
   return true;
 }
+// The `banish` step (Banishment; docs/specs/rules-expansion.md, "Build notes: #1078"): the target is sent to a harmless demiplane for as long as the spell's effect lasts. It is kept
+// as meld keeps a creature: in `state.entities`, with the `melded` mark ({ fx, banish: true, at }: the effect that holds it, and the space it left), so every place that asks "who is
+// there" through `living` already leaves it out (it fills no space, is not seen, targeted, caught in an area or found, and sees nothing: a creature of the party gives the party no sight).
+// What it may do is refused in `control` (shared.js): only ending its turn. The effect's part (`banish: { home }`) brings it back when the effect ends, by whatever means (`ON.banishEnd`
+// below), or sends it away for good (`melded.gone`, settled after the action by `settleBonds`). The note told as `banish` names the creature as `who`, not `id`: the record marks every event that names a creature the party cannot know of (engine.js, `record`),
+// and this one is already melded when it is made; it carries whether the party knew of it just before (`seen`) and whether it is theirs (`party`), since view.js can no longer tell from the state. False when there is no effect to hang it on.
+function banishFrom(s, t, step, f, ev) {
+  const fx = f.src.fx ? effectsOf(s).find((x) => x.id === f.src.fx) : null;
+  if (!fx || t.melded || t.dead) return false;
+  const seen = !unknown(s, t), party = t.side === 'party', name = party ? t.name : seenName(t);
+  const parted = teleportApart(s, t, ev);                                // a rider and its mount part: the ride ends (the rider is set down where the mount stands)
+  delete t.hiding;
+  if (t.follow) unfollow(s, t, ev);
+  for (const x of Object.values(s.entities)) if (x.follow === t.id) unfollow(s, x, ev);
+  t.melded = { fx: fx.id, banish: true, at: { q: t.pos.q, r: t.pos.r, z: t.pos.z } };
+  fx.parts.push({ target: t.id, banish: { home: Array.isArray(step.home) ? [...step.home] : [] } });
+  ev.push({ type: 'note', who: t.id, text: `${name} is sent to a harmless demiplane`, banish: true, ...(seen ? { seen: true } : {}), ...(party ? { party: true } : {}) });
+  parted?.();
+  return true;
+}
 // The `upfall` step (Reverse Gravity; docs/specs/rules-expansion.md, "Build notes: manual spells C1"): one creature of the cylinder falls upward. Something fixed within reach
 // (a wall in its hex, or a map object in or beside it, within a wall's height of the floor) lets it save to grab it; otherwise, or on a failure, it rises in its own column to the
 // top of the cylinder or the first ceiling above it, is hurt as in a fall if it struck a ceiling, and is held there by the lasting effect (a `held` part) until it ends.
@@ -333,6 +353,20 @@ ON.meldEnd = (s, ev, t, m) => {
   const hush = t.side !== 'party' && (t.hidden || unknown(s, t));
   teleport(s, t, { said: 'came out of the stone into', name: 'Meld into Stone', noJoin: hush }, m.at, ev);
   if (hush && s.encounter && !inFight(s, t.id)) ev.push({ type: 'manual', actor: null, name: 'Meld into Stone', partial: true, text: `${t.name} came out of the stone unseen, and is not in the fight's order: joining it would tell the players it is there. The DM adds it (joinFight) when it shows itself.` });
+};
+// Out of the demiplane (a `banish` part, durations.js): at the space it left or the nearest unoccupied one, by the rules of any other arrival (as `meldEnd`). A creature whose type the step
+// names in `home` (Aberration, Celestial, Elemental, Fey, Fiend) does not come back when the effect ran its whole time (`b.full`: it was held to its end, not broken or dispelled): it is marked
+// `melded.gone`, still unseen and unreachable, and `settleBonds` removes it as any creature that vanishes is removed, after the action. The DM is told where the SRD sends it.
+ON.banishEnd = (s, ev, t, m, b) => {
+  if (b.full === true && (b.home ?? []).includes(creatureType(t))) {
+    t.melded = { ...m, gone: true };
+    ev.push({ type: 'manual', actor: null, name: 'Banishment', partial: true, text: `${t.name} is a creature of a type that does not return from the demiplane when the spell lasts its full time. The engine removes it from the game; the SRD sends it to a random location on a plane associated with its type, the DM's choice. If it should be met again, the DM adds it back where it was sent.` });
+    return;
+  }
+  ev.push({ type: 'note', id: t.id, text: `${t.name} returns from the demiplane` });
+  const hush = t.side !== 'party' && (t.hidden || unknown(s, t));
+  teleport(s, t, { said: 'returned from the demiplane into', name: 'Banishment', noJoin: hush }, m.at, ev);
+  if (hush && s.encounter && !inFight(s, t.id)) ev.push({ type: 'manual', actor: null, name: 'Banishment', partial: true, text: `${t.name} returned from the demiplane unseen, and is not in the fight's order: joining it would tell the players it is there. The DM adds it (joinFight) when it shows itself.` });
 };
 // A cut of the wall (Stone Shape's `cut` step; `cut` is the stretch taken out, `{ level, a, b }`): a creature merged with the stone within 2.5 feet of
 // it is expelled: the spell ends, it comes out at the nearest unoccupied space, takes 6d6 Force damage and is Prone. Any other damage or destruction of
@@ -2406,6 +2440,8 @@ export function settleImbue(s, ev) {
 export function settleBonds(s, ev) {
   settleImbue(s, ev);                                                  // a weapon no longer held is no longer imbued (imbue.js)
   settleRiders(s, ev);
+  // A creature banished for good (ON.banishEnd): out of the demiplane's reach and out of the game, as any creature that vanishes goes.
+  for (const e of Object.values(s.entities).filter((x) => x.melded?.gone === true)) { delete e.melded; vanish(s, e, 'banished', ev); }
   const n = ev.length;
   for (const e of Object.values(s.entities).filter((x) => x.bond)) {
     if (!Object.hasOwn(s.entities, e.id) || e.vanished) continue;      // gone already (vanishUnseen)
@@ -2877,5 +2913,5 @@ export function polymorph(s, t, step, f, ev) {
 // "A creature you can see" (Conjure Animals, zones.js `seen`): `c` sees `t` by the sight rules (sight.js), and `t` is not hiding from it; for a caster of the party, not a creature the DM hid or one the party does not
 // know of either (what the players could not be shown is not forced to save). Judged on what the caster's side knows, never on who is there.
 const seenBy = (s, c, t) => canSee(s, c, t) !== 'no' && !hiddenFrom(t, c) && !(c.side === 'party' && (t.hidden || unknown(s, t)));
-export const KIT = { seen: seenBy, resize, polymorph, meldInto, expelMelded, confuse, wardCheck, endWards, stabilise, shine, dispel, revive, hold, heldCondition, creatureType, whyNobody, evades, rollToHit, savingThrow, rerollSave, resistFailure, damage, dealt: dealtHit, heal, tempHp, condition, modifier, eachTurn, endSpell, arm, ward, command, imbue, grant: grantItems, judge, objectActor, objectStep, cutWall, sense, fall, push, reveal, renew, teleport, cure, kill, breakConcentration, summon, overgrow: overgrowTiles, upfall };
+export const KIT = { seen: seenBy, resize, polymorph, meldInto, banishFrom, expelMelded, confuse, wardCheck, endWards, stabilise, shine, dispel, revive, hold, heldCondition, creatureType, whyNobody, evades, rollToHit, savingThrow, rerollSave, resistFailure, damage, dealt: dealtHit, heal, tempHp, condition, modifier, eachTurn, endSpell, arm, ward, command, imbue, grant: grantItems, judge, objectActor, objectStep, cutWall, sense, fall, push, reveal, renew, teleport, cure, kill, breakConcentration, summon, overgrow: overgrowTiles, upfall };
 

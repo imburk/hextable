@@ -99,6 +99,10 @@ export const STEPS = ['attack', 'save', 'damage', 'heal', 'tempHp', 'condition',
   // ground spends 4 feet of movement for every 1 foot it moves there (engine/world.js). It is a change of the map, as a tide is, not a lasting effect: nothing ends it but the DM's map edit. A spell aimed at a
   // sphere within range. docs/specs/rules-expansion.md, "Build notes: Plant Growth (#923)".
   'overgrow',
+  // `banish: true, home?: [creature types]` (Banishment): the creature it works on is sent to a harmless demiplane for as long as the lasting effect it is part of runs
+  // (a spell that lasts): off the map, unseen, out of every space, untargetable, taking no action, in the fight's order. When the effect ends it returns to the space it left, or the nearest unoccupied one.
+  // `home` lists creature types that do not return if the effect ran its whole time: they are removed from the game. docs/specs/rules-expansion.md, "Build notes: #1078".
+  'banish',
   // `upfall: true` (Reverse Gravity): for each creature of the area (and each that enters it): if a wall or a map object stands within reach it saves (the caster's DC, Dexterity) to grab it and stay; if not, or if it fails, it falls upward
   // to the top of the cylinder or the first ceiling, hurt as in a fall if it strikes one, and is held there by the lasting effect until the spell ends (a `held` part). A spell that lasts, a cylinder with a range and a zone that goes off on `enter`.
   // docs/specs/rules-expansion.md, "Build notes: manual spells C1, Reverse Gravity (#939)".
@@ -816,6 +820,11 @@ function lintSteps(steps, say, seen = { manual: false }, under = false, inMonste
       seen.water = true;
     }
     if (kind === 'overgrow') { if (step.overgrow !== true) say('`overgrow` is true'); seen.overgrow = true; }
+    if (kind === 'banish') {
+      if (step.banish !== true) say('`banish` is true');
+      if (!seen.eachOk) say('a `banish` step is for a spell that lasts: the creature comes back when the lasting effect ends');
+      if (step.home !== undefined && !(Array.isArray(step.home) && step.home.length >= 1 && step.home.every((x) => CREATURE_TYPES.includes(x)) && new Set(step.home).size === step.home.length)) say('`home` lists the creature types that do not return when the spell lasts its full time, each once');
+    }
     if (kind === 'upfall') { if (step.upfall !== true) say('`upfall` is true'); seen.upfall = true; }
     // `wall: { panels }` (Wall of Stone): in a spell that lasts, with a range; `panels` is how many panels the cast lays, 1 to 10.
     if (kind === 'wall') {
@@ -1143,7 +1152,7 @@ export const AGAIN_TIMES = ['action', 'bonus'], AGAIN_AIMS = ['new', 'same'];
 // attack bonus and level are the cast's. The three come together; `aim`, `open` and `move` are not for this form.
 const AGAIN_OWN = ['target', 'range', 'effects', 'higher'];
 // Steps a later action of its own may not hold: what a cast makes itself before its steps run, or needs named in the cast (engine/casting.js reads those from the `cast` action, and `again` has none of them).
-const LATER_NOT = [...CAST_MADE, 'counter', 'water', 'overgrow', 'upfall', 'cut', 'meld', 'revive'];
+const LATER_NOT = [...CAST_MADE, 'counter', 'water', 'overgrow', 'upfall', 'banish', 'cut', 'meld', 'revive'];
 // The later action as a spell record of its own: the spell's identity and level, the later action's aim, range, steps and growth, and nothing else of the spell (no zone, no choice, no hit).
 // effects.js `laterOf` builds the same record for the engine.
 const laterDef = (e, g) => ({ id: e.id, level: e.level, time: g.time, range: g.range, target: g.target, effects: g.effects, ...(g.higher !== undefined ? { higher: g.higher } : {}), duration: 'instant', concentration: false, tier: e.tier });
@@ -3716,7 +3725,7 @@ export function budgetTable(packs, limits = HOMEBREW_LIMITS) {
 const STEP_KEYS = {
   attack: ['kind', 'bonus', 'advantageIf', 'onHit', 'onMiss'], save: ['dc', 'half', 'advantageIf', 'types', 'onFail', 'onSuccess'], damage: ['type', 'times', 'onZero', 'onKill', 'withHit'],
   heal: ['addMod', 'atLeast'], tempHp: ['addMod', 'atLeast'], condition: ['ends', ...HOLD_KEYS], modifier: ['ends', 'to'], confuse: ['ends'], move: ['dir', 'largest'], fall: [], set: ['of', 'from'],
-  reveal: [], resource: [], counter: [], teleport: ['see', 'blocked', 'familiarity'], cure: [], kill: [], remains: [], endConcentration: [], maxHp: [], imbue: [], grant: [], stabilize: [], resize: [], polymorph: ['cr', 'types', 'not', 'size', 'keep', 'early'], meld: [], light: ['replaces'], dispel: ['dc'], revive: ['within', 'unit'], eachTurn: [], afterEnd: [], extraAction: [], endSpell: [], release: [], arm: [], endSpell: [], command: [], ward: [], sense: ['feet'], cut: [], water: [], overgrow: [], wall: [], upfall: [],
+  reveal: [], resource: [], counter: [], teleport: ['see', 'blocked', 'familiarity'], cure: [], kill: [], remains: [], endConcentration: [], maxHp: [], imbue: [], grant: [], stabilize: [], resize: [], polymorph: ['cr', 'types', 'not', 'size', 'keep', 'early'], meld: [], banish: ['home'], light: ['replaces'], dispel: ['dc'], revive: ['within', 'unit'], eachTurn: [], afterEnd: [], extraAction: [], endSpell: [], release: [], arm: [], endSpell: [], command: [], ward: [], sense: ['feet'], cut: [], water: [], overgrow: [], wall: [], upfall: [],
   summon: SUMMON_STEP_KEYS.filter((k) => k !== 'summon'), manual: [], glyph: [], portal: [],
 };
 // Why a key a reader might expect is not one (the sentence follows "is not something ... has").
@@ -4017,7 +4026,7 @@ export const HOMEBREW_LENGTHS = Object.freeze({
   // a species: 12 features, a lineage of 12 options with 6 features each (species.md, question Q9); its sizes (small, medium) and the abilities its spells may use
   'action.acts': 8, 'action.modes': 8, 'cut.add': 4, 'innate.spells': 10, 'skills.from': 18, 'species.features': 12, 'lineage.options': 12, 'options.features': 6, 'species.sizes': 2, 'species.ability': 6,
   'objects.use': 12, 'reaction.blocks': 8, 'reaction.of': 14, 'spellPick.abilities': 6, 'spellPick.lists': 8, 'spells.classes': 8, 'spells.components': 3, 'spells.kinds': 4, 'step.advantageIf': 4,
-  'step.cure': 14, 'step.eachTurn': 4, 'step.afterEnd': 3, 'step.extraAction': 5, 'step.forms': 40, 'step.ifChoice': 9, 'step.types': 14, 'step.not': 14, 'step.keep': 8, 'step.variants': 14, 'step.when': 4, 'trait.modifier': 8, 'trigger.from': 20, 'use.from': 20, 'weapons.properties': 9, 'weapons.range': 2, 'zone.on': 4, 'zone.caster': 4,
+  'step.cure': 14, 'step.eachTurn': 4, 'step.afterEnd': 3, 'step.extraAction': 5, 'step.forms': 40, 'step.ifChoice': 9, 'step.types': 14, 'step.home': 14, 'step.not': 14, 'step.keep': 8, 'step.variants': 14, 'step.when': 4, 'trait.modifier': 8, 'trigger.from': 20, 'use.from': 20, 'weapons.properties': 9, 'weapons.range': 2, 'zone.on': 4, 'zone.caster': 4,
 });
 const GRANTS_LEN = 30;
 // The work one use of an entry may cause (see workOf): the most steps run, the creatures a table is taken to have, and the
@@ -4361,7 +4370,7 @@ export const HOMEBREW_TYPES = Object.freeze({
   'step.move': { move: 'i', dir: 's', largest: 's' }, 'step.fall': { fall: 'i|s' }, 'step.set': { set: 's', of: 's', from: 's' }, 'step.reveal': { reveal: 's' }, 'step.resource': { resource: 's' },
   'step.counter': { counter: 's' }, 'step.teleport': { teleport: 'i', see: 'b', blocked: 'a', familiarity: 's' }, 'step.cure': { cure: 's[]' }, 'step.kill': { kill: 'b' }, 'step.remains': { remains: 's' },
   'step[]': { '*': 'o' },
-  'step.endConcentration': { endConcentration: 'b' }, 'step.imbue': { imbue: 'o' }, 'step.grant': { grant: 'o' }, 'step.stabilize': { stabilize: 'b' }, 'step.resize': { resize: 's' }, 'step.polymorph': { polymorph: 's', cr: 'n', types: 's[]', not: 's[]', size: 's', keep: 's[]', early: 'b' }, 'step.light': { light: 'o', replaces: 'b' }, 'step.dispel': { dispel: 'i', dc: 'i' }, 'step.revive': { revive: 'i|s', within: 'i', unit: 's' }, 'step.eachTurn': { eachTurn: 'a' }, 'step.afterEnd': { afterEnd: 'a' }, 'step.extraAction': { extraAction: 'a' }, 'step.endSpell': { endSpell: 'b' }, 'step.release': { release: 'b' }, 'step.arm': { arm: 'o' }, 'step.command': { command: 's' }, 'step.ward': { ward: 's' }, 'step.sense': { sense: 's', feet: 'i' }, 'step.cut': { cut: 'i' }, 'step.meld': { meld: 'b' }, 'step.water': { water: 'o' }, 'step.overgrow': { overgrow: 'b' }, 'step.wall': { wall: 'o' }, 'step.glyph': { glyph: 's' }, 'step.portal': { portal: 'b' }, 'step.upfall': { upfall: 'b' }, 'step.confuse': { confuse: 'b', ends: 'o' }, 'step.manual': { manual: 's' },
+  'step.endConcentration': { endConcentration: 'b' }, 'step.imbue': { imbue: 'o' }, 'step.grant': { grant: 'o' }, 'step.stabilize': { stabilize: 'b' }, 'step.resize': { resize: 's' }, 'step.polymorph': { polymorph: 's', cr: 'n', types: 's[]', not: 's[]', size: 's', keep: 's[]', early: 'b' }, 'step.light': { light: 'o', replaces: 'b' }, 'step.dispel': { dispel: 'i', dc: 'i' }, 'step.revive': { revive: 'i|s', within: 'i', unit: 's' }, 'step.eachTurn': { eachTurn: 'a' }, 'step.afterEnd': { afterEnd: 'a' }, 'step.extraAction': { extraAction: 'a' }, 'step.endSpell': { endSpell: 'b' }, 'step.release': { release: 'b' }, 'step.arm': { arm: 'o' }, 'step.command': { command: 's' }, 'step.ward': { ward: 's' }, 'step.sense': { sense: 's', feet: 'i' }, 'step.cut': { cut: 'i' }, 'step.meld': { meld: 'b' }, 'step.banish': { banish: 'b', home: 's[]' }, 'step.water': { water: 'o' }, 'step.overgrow': { overgrow: 'b' }, 'step.wall': { wall: 'o' }, 'step.glyph': { glyph: 's' }, 'step.portal': { portal: 'b' }, 'step.upfall': { upfall: 'b' }, 'step.confuse': { confuse: 'b', ends: 'o' }, 'step.manual': { manual: 's' },
   arm: { damage: 's', type: 's', addMod: 'b', time: 's', range: 'i' },
   water: { mode: 's', by: 'i', size: 'i' },
   wall: { panels: 'i' },

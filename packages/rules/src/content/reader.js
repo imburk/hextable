@@ -288,7 +288,7 @@ const SPELL_KEYS = ['id', 'name', 'source', 'level', 'school', 'classes', 'time'
 const STEP_KEYS = {
   attack: ['kind', 'bonus', 'advantageIf'], save: ['half', 'dc', 'advantageIf', 'types'], damage: ['type', 'times', 'withHit'], heal: ['addMod', 'atLeast'], tempHp: ['addMod', 'atLeast'], condition: ['ends', 'escape', 'largest', 'holds', 'escapeDis', 'whileHeld'],
   modifier: ['ends', 'to'], confuse: ['ends'], move: ['dir', 'largest'], fall: [], set: ['of', 'from'], reveal: [], resource: [], counter: [], teleport: ['see', 'familiarity'], cure: [], kill: [], remains: [],
-  endConcentration: [], maxHp: [], imbue: [], grant: [], stabilize: [], resize: [], polymorph: ['cr', 'types', 'not', 'size', 'keep', 'early'], meld: [], glyph: [], portal: [], light: ['replaces'], dispel: ['dc'], revive: ['within', 'unit'], eachTurn: [], afterEnd: [], extraAction: [], endSpell: [], release: [], arm: [], command: [], ward: [], sense: ['feet'], cut: [], water: [], overgrow: [], wall: [], upfall: [], manual: [], summon: ['forms', 'types', 'variants', 'count', 'reassert', 'on', 'over', 'one', 'bond'],
+  endConcentration: [], maxHp: [], imbue: [], grant: [], stabilize: [], resize: [], polymorph: ['cr', 'types', 'not', 'size', 'keep', 'early'], meld: [], banish: ['home'], glyph: [], portal: [], light: ['replaces'], dispel: ['dc'], revive: ['within', 'unit'], eachTurn: [], afterEnd: [], extraAction: [], endSpell: [], release: [], arm: [], command: [], ward: [], sense: ['feet'], cut: [], water: [], overgrow: [], wall: [], upfall: [], manual: [], summon: ['forms', 'types', 'variants', 'count', 'reassert', 'on', 'over', 'one', 'bond'],
 };
 const MOD_KEYS = ['on', 'op', 'value', 'types', 'scope', 'against', 'uses', 'once', 'onFail', 'cost', 'except', 'stack', 'spell', 'from', 'magic', 'when', 'atLeast', 'fades'];
 
@@ -1545,6 +1545,14 @@ export const STEP_SENTENCES = {
     if (st.upfall !== true) this.bad(`Step ${at}: the upfall step is not true.`);
     say('Each creature in the area when the spell is cast, and each that enters it later, that is not anchored falls upward: a wall or a map object within reach lets it make the caster\'s Dexterity saving throw to grab it and stay where it is (with nothing in reach there is no save). One that falls rises to the top of the cylinder, or to the first ceiling above it, and takes falling damage if it strikes a ceiling; it then hovers there, held by the spell, and cannot move by its own power. A creature that is flying is carried too. When the spell ends every held creature falls down as in any fall; one that can fly does not.');
     return this.dm(`Step ${at}: loose objects and items, a fixed thing the map does not show (a tree, a ledge) that a creature might grab, an anchored object met on the way up, a creature that rides or is ridden, and a flyer that should hold its place.`);
+  },
+  // resolve.js `banishFrom`, `ON.banishEnd`: a lasting state held on the creature (`melded`, with `banish: true`), a part of the cast's effect.
+  banish({ st, at, Who, say }) {
+    if (st.banish !== true) this.bad(`Step ${at}: the banish step is not true.`);
+    const home = Array.isArray(st.home) ? st.home : [];
+    if (st.home !== undefined && !home.length) this.bad(`Step ${at}: the banish step's home lists no creature type.`);
+    say(`${Who} is sent to a harmless demiplane for as long as the spell lasts (the effect it makes). While it is there it is off the map and fills no space (others may stand where it stood), is not seen by any creature, so it cannot be targeted, attacked, caught in an area or found, and sees nothing. It takes no action, move or reaction: it keeps its place in the fight's order, and its turn passes. The players are told only what they saw happen. When the spell ends, by whatever means (Concentration broken, dispelled, time out), it reappears in the space it left, or the nearest unoccupied space.${home.length ? ` A creature of type ${home.join(', ')} does not return if the spell lasts its full time: the engine removes it from the game, as any creature that vanishes goes, and tells the DM.` : ''}`);
+    return home.length ? this.dm(`Step ${at}: the plane a creature of that type is sent to (the rules leave it to the DM: a random location on a plane of its type).`) : undefined;
   },
   // engine/world.js `sense`: the DM alone is told.
   sense({ st, at, say }) {

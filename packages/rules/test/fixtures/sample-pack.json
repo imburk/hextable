@@ -1327,6 +1327,50 @@
       "tier": "auto",
       "checked": false,
       "text": "Cinders wreathe the caster, who sheds light and shrugs off cold, and burn any creature that comes close or ends its turn beside the caster, for as long as the spell lasts."
+    },
+    {
+      "id": "hb-sample-far-shelf",
+      "name": "Far Shelf",
+      "source": "homebrew:sample",
+      "level": 4,
+      "school": "abjuration",
+      "classes": [
+        "wizard"
+      ],
+      "time": "action",
+      "range": 30,
+      "components": [
+        "v",
+        "s"
+      ],
+      "duration": "1 minute",
+      "concentration": true,
+      "ritual": false,
+      "target": {
+        "creature": {
+          "count": 1
+        }
+      },
+      "effects": [
+        {
+          "save": "cha",
+          "onFail": [
+            {
+              "condition": "incapacitated"
+            },
+            {
+              "banish": true,
+              "home": [
+                "fey",
+                "fiend"
+              ]
+            }
+          ]
+        }
+      ],
+      "tier": "assist",
+      "checked": false,
+      "text": "One creature that fails a Charisma save is put out of reach on a shelf of nowhere, helpless, until the spell ends; a fey or a fiend that is kept there the whole minute is not seen again."
     }
   ]
 }
