@@ -112,6 +112,7 @@ export const OP_WORDS = {
   floor: (v, h) => `any d20 roll lower than ${v} counting as ${v} on ${h}`,
   proficient: (v, h) => `proficiency on ${h}`,
   critDie: (v, h) => `${v} added to ${h}`,
+  mul: (v, h) => `${h} multiplied by ${v}`,
   baseAc: (v, h) => `${h} worked out from a base of ${v}, in place of its own base if that is better (it uses one way of working it out, and a Shield and bonuses still add). The engine puts it only on a built character that wears no armor; for any other creature it tells the DM, who decides and sets the number`,
 };
 // Situations the engine tests (`when`, `advantageIf`).
@@ -1630,6 +1631,11 @@ function modPhrase(m, at) {
     // Addition F: the number the damage step just before it rolled (effects.js: the same roll, not another).
     else if (isObj(val) && val.rolled === true && op === 'add') return `an addition to ${noun} equal to the number the damage step just before it rolled (the same roll, not a new one)`;
     else { this.bad(`${at}: the modifier's value is not a number${op === 'add' ? ' or dice' : ''}.`); v = '(an unreadable amount)'; }
+  }
+  if (op === 'mul') {      // Haste: a Speed doubled
+    if (hook !== 'speed' || m.value !== 2) { this.bad(`${at}: \`mul\` is on speed and doubles it (value 2).`); return 'a Speed the reader cannot read'; }
+    this.num(`${at}.value`, 2, 'times the Speed');
+    return 'every Speed doubled (after anything added to it)';
   }
   if (op === 'critDie') {      // #1042: more of the weapon's own die on a Critical Hit
     const n = m.value;

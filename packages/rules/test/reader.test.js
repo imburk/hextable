@@ -133,6 +133,8 @@ const FIXTURES = [
       { modifier: { on: 'ac', op: 'min', value: 16 } },
       { modifier: { on: 'ac', op: 'max', value: 20, when: ['target.halfCover', 'target.threeQuartersCover'] } },
       { modifier: { on: 'speed', op: 'add', value: 10 } },
+      // #1062: Haste's doubled Speed.
+      { modifier: { on: 'speed', op: 'mul', value: 2 } },
       { modifier: { on: 'initiative', op: 'advantage' } },
       { modifier: { on: 'save.str', op: 'autoFail' } }, { modifier: { on: 'save.dex', op: 'autoSucceed' } }, { modifier: { on: 'save.con', op: 'disadvantage' } },
       { modifier: { on: 'save.int', op: 'add', value: { perLevel: -1 } } }, { modifier: { on: 'save.wis', op: 'advantage', uses: 1 } }, { modifier: { on: 'save.cha', op: 'advantage', stack: false } },

@@ -165,7 +165,9 @@ export const OPS = ['add', 'set', 'min', 'max', 'advantage', 'disadvantage', 'au
   'proficient',
   // `critDie` (#1042: the 2014 Half-Orc's Savage Attacks): on `damage.dealt`, `value` more of the weapon's own damage die, rolled once and not doubled, added to a Critical Hit's damage.
   // `when` must hold `attack.weapon`; `melee` makes it a melee weapon's. engine/resolve.js `resolveAttack` reads it through modifiers.js.
-  'critDie'];
+  'critDie',
+  // `mul` (Haste: "the target's Speed is doubled"): only `{ on: 'speed', op: 'mul', value: 2 }`, a modifier step. A Speed is worked out as its own number, plus what is added (or what is set), and then multiplied; modifiers.js `speedOf`.
+  'mul'];
 // Situations the engine knows how to test. All tags in a `when` list must hold.
 export const TAGS = ['within5', 'beyond5', 'ranged', 'melee', 'attack.advantage', 'attack.disadvantage', 'target.prone', 'target.unconscious',
   'attacker.unseen', 'target.unseen', 'target.seen', 'ally.adjacentToTarget', 'enemy.adjacent', 'long.range', 'target.halfCover', 'target.threeQuartersCover',
@@ -288,6 +290,8 @@ function lintModifier(m, say, rolledOk = false, stepOk = false) {      // `rolle
   if (m.on === 'invisible' &&!(m.op === 'immune' && Object.keys(m).length === 2)) say('a modifier on invisible is `{ on: "invisible", op: "immune" }`: the creature sees Invisible creatures and objects as if they were visible');
   // `leap` (Jump): only a modifier step `{ on: 'leap', op: 'set', value: <5 to 40 feet, a multiple of 5> }`.
   if (m.on === 'leap' && !(stepOk && m.op === 'set' && Number.isInteger(m.value) && m.value >= 5 && m.value <= 40 && m.value % 5 === 0 && Object.keys(m).length === 3)) say('a modifier on leap is a modifier step `{ on: "leap", op: "set", value: <5 to 40 feet, a multiple of 5> }`: once on each of its turns the creature may leap that far for 10 feet of movement');
+  // `mul` (Haste): only a modifier step `{ on: 'speed', op: 'mul', value: 2 }`: every Speed the creature has is doubled for as long as the effect lasts.
+  if (m.op === 'mul' && !(stepOk && m.on === 'speed' && m.value === 2 && Object.keys(m).length === 3)) say('a `mul` modifier is a modifier step `{ on: "speed", op: "mul", value: 2 }`: the creature\'s Speed is doubled');
   // `magic: true` (Freedom of Movement): on the condition hook, the immunity holds only against a condition a spell gives; on `speed` with op `immune`, the creature's Speed is not reduced by the lasting effect of a spell.
   // On a saving throw (Magic Resistance): `{ on: 'save' | 'save.<ability>', op: 'advantage', magic: true }`, Advantage on a save whose source is magical (a spell, a magic item's effect); engine/rolls.js `savingThrow` says which.
   const magicSave = m.on === 'save' || (typeof m.on === 'string' && m.on.startsWith('save.'));

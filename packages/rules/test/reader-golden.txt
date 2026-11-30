@@ -741,6 +741,8 @@ The caster gets its Armor Class of at most 20.
   It lasts as long as the spell.
 The caster gets +10 feet to its Speed.
   It lasts as long as the spell.
+The caster gets every Speed doubled (after anything added to it).
+  It lasts as long as the spell.
 The caster gets Advantage on its Initiative.
   It lasts as long as the spell.
 The caster gets automatic failure on Strength saving throws.
