@@ -445,3 +445,119 @@ test("a list feature without Expertise still infers from proficiency 1, and says
   // An SRD sheet says nothing of the kind.
   assert.ok(!importFgxml(fixture("cleric")).report.features.some((x) => /inferred/.test(x.why)));
 });
+
+// ---------- the species, mapped by name (SP8, docs/specs/species.md Decision 6) ----------
+// The cleric fixture with another race, Speed, size and, where wanted, species traits and innate spells.
+const asRace = (race, { speed, size, traits = [], innate = [] } = {}) => {
+  let x = fixture("cleric").replace('<race type="string">Human</race>', `<race type="string">${race}</race>`);
+  if (speed) x = x.replace('<base type="number">30</base><total type="number">30</total>', `<base type="number">${speed}</base><total type="number">${speed}</total>`);
+  if (size) x = x.replace('<size type="string">Medium</size>', `<size type="string">${size}</size>`);
+  if (traits.length) x = x.replace("</traitlist>", `${traits.map((t, i) => `<id-0010${i}><name type="string">${t}</name></id-0010${i}>`).join("")}</traitlist>`);
+  if (innate.length) x = x.replace("</powers>", `${innate.map((n, i) => `<id-0020${i}><name type="string">${n}</name><group type="string">Innate Spells</group><level type="number">0</level><school type="string">Evocation</school></id-0020${i}>`).join("")}</powers>`);
+  return x;
+};
+const SCORES = { str: 14, dex: 10, con: 14, int: 10, wis: 16, cha: 12 };
+const SCORES_LINE = "2014 species give ability score increases; 5.2 gives them through the background. The scores were imported as they stand on the sheet.";
+
+test("a sheet naming 'Wood Elf' gets the Elf, its Wood Elf lineage and no typed Speed (SP8)", () => {
+  const { character, report } = importFgxml(asRace("Wood Elf", { speed: 35, traits: ["Darkvision", "Fey Ancestry", "Keen Senses", "Trance", "Mask of the Wild"] }));
+  assert.equal(report.loadable, true, report.problems.join("; "));
+  assert.equal(character.species.id, "elf");
+  assert.equal(character.species.lineage, "wood-elf");
+  assert.equal(character.species.ability, "wis", "the highest of Intelligence, Wisdom and Charisma on the sheet");
+  assert.deepEqual(character.species.choices, { "keen-senses": "insight" }, "a proficiency the sheet shows, which the choice allows");
+  assert.equal(character.speed, undefined, "the species sets the Speed");
+  assert.equal(character.senses, undefined, "Darkvision 60 is the species' own");
+  assert.ok(![...character.skills, ...(character.extraSkills ?? [])].includes("insight"), "Insight is Keen Senses', not the background's");
+  assert.deepEqual(validate(character), []);
+  assert.deepEqual(character.abilities, SCORES, "scores stay as they stand (Q6)");
+  assert.equal(report.ruleDifferences.filter((d) => d.why === SCORES_LINE).length, 1);
+  assert.deepEqual(report.imported.species, { id: "elf", name: "Elf", lineage: "wood-elf", homebrew: false });
+  // Traits the species has are not notes; one it has not is, said so; the Speed the file has is compared, not typed.
+  assert.deepEqual(names(report.species).filter((n) => n !== "Wood Elf"), ["Keen Senses", "Resourceful", "Mask of the Wild"], "the pick is told; the Human's Resourceful and the invented trait are not the Elf's");
+  assert.match(report.species.find((n) => n.name === "Mask of the Wild").why, /not a 5\.2 trait of this species/);
+  assert.ok(report.adjustments.some((a) => a.what === "Species spellcasting ability"));
+  const r = derive(character).record;
+  assert.equal(r.speed, 35);
+  assert.ok(apply(newGame(7), { type: "setSheet", sheet: character }, DM).ok);
+});
+
+test("a 2014 name the 5.2 species lacks a lineage for is dropped with a note; a sheet with no lineage gets a stand-in or its innate spells' one (SP8)", () => {
+  const hill = importFgxml(asRace("Hill Dwarf", { speed: 25 }));
+  assert.equal(hill.character.species.id, "dwarf");
+  assert.equal(hill.character.species.lineage, undefined);
+  assert.equal(hill.character.speed, undefined);
+  assert.match(hill.report.species.map((n) => n.why).join("\n"), /"hill" is a 2014 subrace or variant that 5\.2 does not have for the Dwarf/);
+  assert.deepEqual(hill.report.numbers.filter((n) => n.what === "Speed").map((n) => [n.sheet, n.engine]), [[25, 30]]);
+  const none = importFgxml(asRace("Tiefling"));
+  assert.equal(none.character.species.lineage, "abyssal", "the first, as a stand-in");
+  assert.ok(none.report.adjustments.some((a) => a.what === "Fiendish Legacy" && /stand-in/.test(a.why)));
+  const innate = importFgxml(asRace("Tiefling", { innate: ["Chill Touch"] }));
+  assert.equal(innate.character.species.lineage, "chthonic");
+  assert.ok(!names(innate.report.species).includes("Chill Touch (innate spell)"), "a spell the lineage gives is not a note");
+  assert.ok(names(importFgxml(asRace("Tiefling", { innate: ["Chill Touch", "Mage Hand"] })).report.species).includes("Mage Hand (innate spell)"));
+  const drag = importFgxml(asRace("Red Dragonborn"));
+  assert.deepEqual([drag.character.species.id, drag.character.species.lineage], ["dragonborn", "red"]);
+  const gnome = importFgxml(asRace("Rock Gnome", { size: "Small" }));
+  assert.deepEqual([gnome.character.species.lineage, gnome.character.size, gnome.report.loadable], ["rock-gnome", undefined, true], gnome.report.problems.join("; "));
+  assert.deepEqual(gnome.report.adjustments.filter((a) => a.what === "size"), []);
+  const big = importFgxml(asRace("Gnome", { size: "Medium" }));
+  assert.ok(big.report.adjustments.some((a) => a.what === "size" && a.to === "small"), "the sheet's size must be one the species allows");
+  assert.equal(big.report.loadable, true, big.report.problems.join("; "));
+});
+
+test("a 2014 mixed heritage or an unknown name stays a note, with the sheet's own Speed (SP8)", () => {
+  for (const race of ["Half-Elf", "Half-Orc", "Aarakocra"]) {
+    const { character, report } = importFgxml(asRace(race, { speed: 25, traits: ["Flight"] }));
+    assert.equal(character.species, undefined, race);
+    assert.equal(character.speed, 25, "no species sets it: the sheet's own Speed stands");
+    assert.equal(report.imported.species, undefined);
+    assert.match(report.species.find((n) => n.name === race).why, /^Not an SRD 5\.2 species/);
+    assert.ok(report.species.some((n) => n.name === "Flight"));
+    assert.equal(report.ruleDifferences.filter((d) => d.why === SCORES_LINE).length, 1);
+    assert.deepEqual(character.abilities, SCORES);
+  }
+});
+
+test("a human sheet still loads, with Skillful's skill counted among the sheet's (SP8)", () => {
+  const { character, report } = importFgxml(fixture("cleric"));
+  assert.equal(character.species.id, "human");
+  assert.equal(report.loadable, true, report.problems.join("; "));
+  assert.deepEqual([...character.skills, ...character.extraSkills].sort(), ["history", "insight", "medicine", "religion"]);
+});
+
+// A table's homebrew species, invented here, inside `using`.
+const spDoc = (pack, entries) => hbPack(hbDoc(pack, { species: entries }));
+const hbSpecies = (pack, name, over = {}) => ({ id: `hb-${pack}-${name.toLowerCase().replace(/ /g, "-")}`, name, source: `homebrew:${pack}`, checked: false, tier: "auto", type: "humanoid", sizes: ["medium"], speed: 25,
+  text: "Invented for a test.", features: [{ id: `hb-${pack}-dim-sight`, name: "Dim Sight", level: 1, tier: "auto", checked: false, text: "You see in the dark out to 60 feet.", grants: { senses: { darkvision: 60 } } }], ...over });
+const ASHEN = spDoc("ash-folk", [hbSpecies("ash-folk", "Ash Dwarf")]);
+
+test("a homebrew species of the table matches by name inside `using`, before the SRD species whose word it holds (SP8, Q4)", () => {
+  const { character, report } = using(overlayOf([ASHEN]), () => importFgxml(asRace("Ash Dwarf", { speed: 25 })));
+  assert.equal(character.species.id, "hb-ash-folk-ash-dwarf");
+  assert.equal(character.speed, undefined);
+  assert.equal(report.loadable, true, report.problems.join("; "));
+  assert.deepEqual(report.imported.species, { id: "hb-ash-folk-ash-dwarf", name: "Ash Dwarf", lineage: null, homebrew: true });
+  assert.match(report.species.find((n) => n.name === "Ash Dwarf").why, /^Matched the table's homebrew species Ash Dwarf \(pack ash-folk\)/);
+  assert.deepEqual(report.numbers.filter((n) => n.what === "Speed"), [], "25 on the sheet, 25 in the species");
+  assert.equal(report.ruleDifferences.filter((d) => d.why === SCORES_LINE).length, 1);
+  assert.deepEqual(character.abilities, SCORES);
+  using(overlayOf([ASHEN]), () => { assert.deepEqual(validate(character), []); assert.ok(apply(newGame(7), { type: "setSheet", sheet: character }, DM).ok); });
+});
+
+test("without the pack, or with `homebrewSpecies: false`, the same name is the SRD Dwarf (SP8)", () => {
+  const xml = asRace("Ash Dwarf");
+  assert.equal(importFgxml(xml).character.species.id, "dwarf");
+  assert.equal(using(overlayOf([ASHEN]), () => importFgxml(xml, { homebrewSpecies: false })).character.species.id, "dwarf");
+  assert.equal(using(overlayOf([ASHEN]), () => importFgxml(asRace("Dwarf"))).character.species.id, "dwarf", "a name that is only the SRD's");
+});
+
+test("two homebrew species that match give none and a note naming both (SP8)", () => {
+  const other = spDoc("kiln-folk", [hbSpecies("kiln-folk", "Ash")]);
+  const { character, report } = using(overlayOf([ASHEN, other]), () => importFgxml(asRace("Ash Dwarf")));
+  assert.equal(character.species, undefined);
+  assert.equal(character.speed, undefined, "the base 30 is the default");
+  const why = report.species.map((n) => n.why).join("\n");
+  assert.match(why, /More than one homebrew species of this table matches it \(Ash Dwarf, pack ash-folk; Ash, pack kiln-folk\)/);
+  assert.equal(report.loadable, true, report.problems.join("; "));
+});

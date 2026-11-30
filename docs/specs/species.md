@@ -729,3 +729,29 @@ Built to S11 and S12 of Decision 4, on top of SP5: the last engine stage. What w
   table: SP8 (the importer) and SP9 (the species picker).
 - **Existing tests changed:** none but `reader-items.test.js`'s table of one sample for each grant (two rows).
 - **State shape: no change, no version bump.**
+
+## Build notes: SP8, the importer maps a species by name (#1036)
+
+Built to Decision 6, questions Q4 and Q6 on their defaults, in `import-fgxml.js` alone (no engine file). What was settled:
+
+- **Where.** The match is made right after the abilities are read and before the skills, so the species' own skill (Skillful's) is counted with the
+  sheet's and a Keen Senses pick comes out of the proficiencies before the class takes its picks. `sheet.species` is `{ id, lineage?, ability?,
+  choices?, spells? }` and nothing else; `speciesFeatures` (derive.js) is the importer's only new import.
+- **Name.** A homebrew species of `CONTENT.species` (an id with the `hb-` prefix, present only inside `using`) matches when `nameKey` of its name is the
+  race's, or its name is a whole-word part of the race ("Ash Dwarf" in "Ash Dwarf Wanderer"); never the reverse, so a table's "Ash Dwarf" does not take the
+  race "Dwarf". One match is used, two give none and a note naming both (and no SRD fallback); then an SRD species named by a word of the race, `drow`
+  standing for the Elf, a `half` name for none. `options.homebrewSpecies === false` skips the homebrew match.
+- **Lineage** by the option's name or id as whole words of the race ("Wood Elf", "Red", "Rock Gnome"); more than one option named gives none. With none:
+  the option whose spells the file's innate spells name, else the first, always an `adjustments` line. A name with words beyond the species' (and a
+  lineage's) and no lineage to take them ("Hill Dwarf") is told as dropped. The **ability** is the highest allowed score (an adjustment).
+- **Choices.** A species feature's skill list is filled from the sheet's proficiencies, off the class's list first and from it only when the class
+  keeps enough for its own picks; the skill leaves `extraSkills`. The importer's old "picks inferred" rule skips species features (it wrote to the
+  sheet's `choices`; a species' go under `species.choices`), and so does its option resolver. A feature with options takes the one the sheet names, else the first (adjustment);
+  `innate.pick` takes the innate spell of the file that fits the list and level.
+- **Speed, size, senses.** A sheet with a species has no `speed` (compared under `numbers`, as before); its `size` only when the species allows it and
+  it is not the species' first size; a sense only where farther than the species'.
+- **Traits and innate spells** the species has stop being notes; others say "not a 5.2 trait of this species". With no species the trait note says none was mapped.
+- **Scores (Q6)** are untouched; the `ruleDifferences` line is written for every race, SRD or not, once. The SRD match also keeps its "5.2 differs" line.
+- **Report.** A `species` note says how it was mapped, with `species` and `lineage` ids; `imported.species` is `{ id, name, lineage, homebrew }`.
+- **Existing tests changed:** none. The cleric fixture (a Human) now imports with `species: { id: 'human' }`; its skills are the same set.
+- **Not built.** The client's panel text (SP9), a species in a character file's bundle (Q5). DEBT T124.
