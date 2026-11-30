@@ -83,6 +83,10 @@
         {
           "save": "dex",
           "half": true,
+          "types": {
+            "construct": "disadvantage",
+            "undead": "succeed"
+          },
           "onFail": [
             {
               "damage": "6d6",
@@ -93,7 +97,7 @@
       ],
       "tier": "auto",
       "checked": false,
-      "text": "Cold bursts in a sphere; creatures in it take half damage if they save. A higher slot adds dice.",
+      "text": "Cold bursts in a sphere; creatures in it take half damage if they save; a Construct has Disadvantage on the save and an Undead automatically succeeds. A higher slot adds dice.",
       "higher": {
         "slot": {
           "damage": "1d6"

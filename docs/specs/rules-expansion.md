@@ -2881,3 +2881,14 @@ Haste's "additional action on each of its turns ... only the Attack (one attack 
 6. **Client.** `actionpanel.js`: the Dash, Disengage, Hide, Utilize (Shield) and attack rows pass their kind to `blocked`, so they are offered when only the extra action is left; the status line shows an "Extra action" pill while one is unused.
 
 Pins moved: the sample pack's Stone Hide gained an `extraAction` step (`homebrew-subclass.test.js`: both hashes), the reader's golden (`reader.test.js`, `reader-golden.txt`) and `reader-kinds.test.js` (no golden monster uses it). `todo.test.js`: Haste was the example of an assist spell that leaves the DM a card; it makes none now, and Charm Person stays the example. Tests: `packages/rules/test/haste-action.test.js`; client: `packages/client/test/actionpanel.test.js`.
+
+## Build notes: a save by creature type (#1072, DEBT T132)
+
+"A Construct has Disadvantage on the save" (Shatter), "A Plant creature automatically fails the save" (Blight), "Constructs automatically succeed on the save" (Flesh to Stone) are the engine's now; those three spells keep `assist` for what is left (loose objects, a plant that is not a creature, Flesh to Stone's later saves).
+
+1. **`types` on a `save` step.** `types: { <creature type>: "advantage" | "disadvantage" | "fail" | "succeed" }` (`schema.js` `SAVE_BY_TYPE`, the linter, `STEP_KEYS` and `HOMEBREW_TYPES` `step.save`). No number in it, so no `HOMEBREW_RANGES` entry.
+2. **Read.** `effects.js`, the save step: the target's type is `kit.creatureType(t)` (a pack monster's `type`, else a character is a Humanoid; a form, Wild Shape or Polymorph, does not change it: DEBT T132). Advantage and Disadvantage go in as the step's own (Disadvantage shares the slot Heightened Spell uses; Heightened wins, and both are Disadvantage); `fail` and `succeed` roll nothing: the save event has `roll: 0`, `auto: <type>` and the DC as the total on a success, then Legendary Resistance has its word on a failure (an automatic `fail` or `succeed` skips `savingThrow`, so one-use save modifiers such as Bless are not spent and Evasion does not apply), and a success takes the `half` or `onSuccess` branch as a rolled one does. A target whose type is null (no `tpl` type, not a character) is handed to the DM with a `manual` event and rolls as normal.
+3. **Reader.** One line for each type: "A Construct has Disadvantage on the save."
+4. **Content.** Shatter (Construct disadvantage), Blight (Plant fail), Flesh to Stone (Construct succeed). The other SRD clauses of the same kind are in magic items and monsters (Mirror of Life Trapping, Sword of Life Stealing, the sprite's Heart Sight, the Talisman of Ultimate Evil's Celestial clause); none was changed, DEBT T132.
+5. **Pins moved.** The sample pack's Frost Burst save gained `types` (`homebrew-subclass.test.js`: both hashes). The new test is `save-by-type.test.js`.
+

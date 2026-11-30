@@ -57,11 +57,11 @@ export const spells4 = [
     time: "action", range: 30, components: ["v","s"],
     duration: "instant", concentration: false, ritual: false,
     target: {"creature":{"count":1}},
-    effects: [{"save":"con","half":true,"onFail":[{"damage":"8d8","type":"necrotic"}]}],
+    effects: [{"save":"con","half":true,"types":{"plant":"fail"},"onFail":[{"damage":"8d8","type":"necrotic"}]}],
     higher: {"slot":{"damage":"1d8"}},
     roll: "save:con",
     tier: "assist", checked: true,
-    text: "One creature makes a Constitution save, taking necrotic damage on a failure or half on a success; damage grows with higher slots. A Plant creature automatically fails the save, and a nonmagical plant that is not a creature simply withers and dies with no save; the DM applies those two cases.",
+    text: "One creature makes a Constitution save, taking necrotic damage on a failure or half on a success; damage grows with higher slots. A Plant creature automatically fails the save. A nonmagical plant that is not a creature simply withers and dies with no save; the DM applies that case.",
   },
   {
     id: "charm-monster", name: "Charm Monster", source: "SRD 5.2.1",

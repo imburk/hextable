@@ -285,7 +285,7 @@ export function sha256(text) {
 const SPELL_KEYS = ['id', 'name', 'source', 'level', 'school', 'classes', 'time', 'range', 'components', 'costly', 'duration', 'concentration', 'ritual', 'target', 'effects',
   'higher', 'tier', 'checked', 'text', 'kinds', 'roll', 'choice', 'terrain', 'zone', 'reaction', 'hit', 'again'];
 const STEP_KEYS = {
-  attack: ['kind', 'bonus', 'advantageIf'], save: ['half', 'dc', 'advantageIf'], damage: ['type', 'times', 'withHit'], heal: ['addMod', 'atLeast'], tempHp: ['addMod', 'atLeast'], condition: ['ends', 'escape', 'largest', 'holds', 'escapeDis', 'whileHeld'],
+  attack: ['kind', 'bonus', 'advantageIf'], save: ['half', 'dc', 'advantageIf', 'types'], damage: ['type', 'times', 'withHit'], heal: ['addMod', 'atLeast'], tempHp: ['addMod', 'atLeast'], condition: ['ends', 'escape', 'largest', 'holds', 'escapeDis', 'whileHeld'],
   modifier: ['ends', 'to'], confuse: ['ends'], move: ['dir', 'largest'], fall: [], set: ['of', 'from'], reveal: [], resource: [], counter: [], teleport: ['see', 'familiarity'], cure: [], kill: [], remains: [],
   endConcentration: [], maxHp: [], imbue: [], grant: [], stabilize: [], resize: [], polymorph: ['cr', 'types', 'not', 'size', 'keep', 'early'], meld: [], glyph: [], portal: [], light: ['replaces'], dispel: ['dc'], revive: ['within', 'unit'], eachTurn: [], afterEnd: [], extraAction: [], endSpell: [], release: [], arm: [], command: [], ward: [], sense: ['feet'], cut: [], water: [], overgrow: [], wall: [], upfall: [], manual: [], summon: ['forms', 'types', 'variants', 'count', 'reassert', 'on', 'over', 'one', 'bond'],
 };
@@ -1109,6 +1109,11 @@ function saveSentence({ st, at, depth, Who, say }) {
     const un = tags.filter((t) => !JUDGED_ADVANTAGE_IF.includes(t));
     this.line(`It has Advantage on this save if ${list(tags.map((t) => TAG_WORDS[t]))}${un.length ? `. The engine cannot tell whether ${list(un.map((t) => TAG_WORDS[t]))}: it rolls the save without that Advantage and tells the DM, who decides` : ''}.`, depth);
     if (un.length) this.dm(`Deciding Advantage on the save of step ${at}.`);
+  }
+  // `types`: what the target's creature type does to this save (engine: effects.js, the save step).
+  if (st.types && typeof st.types === 'object' && !Array.isArray(st.types)) {
+    const BY = { advantage: 'has Advantage on the save', disadvantage: 'has Disadvantage on the save', fail: 'automatically fails the save', succeed: 'automatically succeeds on the save' };
+    for (const [ty, how] of Object.entries(st.types)) if (CREATURE_TYPES.includes(ty) && Object.hasOwn(BY, how)) this.line(`A ${ty[0].toUpperCase()}${ty.slice(1)} ${BY[how]}.`, depth);
   }
   const fail = Array.isArray(st.onFail) ? st.onFail : null, succ = st.onSuccess;
   const half = st.half === true && fail;
