@@ -2040,15 +2040,20 @@ export function strikeWall(s, e, atk0, picked, ev, { more = [], left = [] } = {}
     dice: [...d20Faces(r1, r2, nat), ...extra.dice], bonus: atk.bonus + mine.add });
   useUp(s, ev, mine.used);
   if (s.encounter) s.encounter.flags[`attacked:${e.id}`] = true;
-  if (miss) return { hit: panel ? false : undefined, crit: false };                  // under water, beyond the weapon's normal range: no roll can hit
-  if (panel && !hit) return { hit, crit: false };
+  // An imbued weapon's extra dice (imbue.js `extrasOf`) and their uses, as a hit on a creature has them (#1054, T128 (2)). A wall with no Armor Class is never rolled against, so its damage is rolled and counts as a hit.
+  const boost = spendExtras(s, e, atk0, miss ? false : panel ? !!hit : true, ev);
+  if (miss) { useUp(s, ev, boost.spent); return { hit: panel ? false : undefined, crit: false }; }                  // under water, beyond the weapon's normal range: no roll can hit
+  if (panel && !hit) { useUp(s, ev, boost.spent); return { hit, crit: false }; }
   // Damage as an attack rolls it (a critical hit doubles the dice), what its features add (`dealt`), then what the wall takes.
   const rs = [roll(s, atk.damage, { crit })];
   if (atk.bonusOnAdv && mode === 'adv') rs.push(roll(s, atk.bonusOnAdv, { crit }));
   const unarmed = isUnarmed(atk), r = together(...rs);
-  const parts = dealt(s, e, stand, [{ amount: r.total, type: atk.dtype, dice: r.dice, bonus: r.bonus, by: e.id }, ...more.map((m) => { const x = roll(s, m.damage, { crit }); return { amount: x.total, type: m.type, dice: x.dice, bonus: x.bonus, by: e.id }; })],
+  const extras = boost.used.map((x) => { const y = roll(s, x.dice, { crit }); return { amount: y.total, type: x.type, dice: y.dice, bonus: y.bonus, by: e.id }; });
+  if (boost.used.length) ev.push({ type: 'note', id: e.id, text: boost.used.map((x) => `${x.name}: +${x.dice} ${x.type}${x.uses !== undefined ? ` (${Math.max(0, boost.left(x))} left)` : ''}`).join(', ') });
+  const parts = dealt(s, e, stand, [{ amount: r.total, type: atk.dtype, dice: r.dice, bonus: r.bonus, by: e.id }, ...extras, ...more.map((m) => { const x = roll(s, m.damage, { crit }); return { amount: x.total, type: m.type, dice: x.dice, bonus: x.bonus, by: e.id }; })],
     { hit: true, weapon: !atk.spell && !unarmed, unarmed, ranged, ...(atk.abil ? { str: atk.abil === 'str' } : {}) }, crit);
   const told = parts.filter((p) => p.amount > 0).map((p) => `${p.amount} ${p.type}`).join(' and ') || '0';
+  useUp(s, ev, boost.spent);                                                         // the last use of an imbue's extra dice is spent with this hit
   if (!panel) {
     ev.push({ type: 'manual', actor: e.id, name: atk.name, partial: true, text: `${e.name} attacked a wall with ${atk.name}: ${total} to hit${crit ? ' (a natural critical)' : ''}, ${told} damage${crit ? ', critical dice' : ''} if it hurts it. This wall has no Armor Class or Hit Points on the map, so the engine does not know what it is made of or whether the attack touches it. The DM judges it; nothing was changed.${left.length ? ` ${left.join(' ')}` : ''}` });
     return { hit: undefined, crit };
