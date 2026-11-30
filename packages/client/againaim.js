@@ -3,12 +3,22 @@
 // what the state holds: a running effect whose `source` is the creature, and the spell's `again` in the content. The engine has the last word (`{ type: 'again', actor, effect, ...aim }`).
 // This file is pure: the page's aim (the cast's own area highlight and target pick) is app.js's, and takes `mode.again`.
 import { SPELLS } from './shared/content/index.js';
-import { blocked } from './shared/engine.js';
+import { blocked, areaHexes, FT } from './shared/engine.js';
+import { gridOf, key as cellKey } from './shared/grid.js';
+import { landing, hasColumn, unseenAt } from './shared/space.js';
 
-// How the later action is aimed: 'same' (the creatures the cast first caught: one tap sends it), 'self' (nothing to aim: one tap sends it) or 'new' (the cast's own aim: an area or creatures).
+// #1019: a spell whose cast only opens its later action (`again.open`). The cast names nothing (the engine reads no aim), so the Cast group sends it at once, with the slot choice
+// as for a spell on its caster; the spell's own `target` is the later action's, which the row aims.
+export const isOpen = (sp) => !!sp?.def?.again?.open;
+// Is there nothing to aim when this spell is cast (`again`: the mode is its later action's, not the cast's)?
+export const castsUnaimed = (sp, again = false) => !!sp && (sp.aim === 'self' || sp.aim === 'none' || (isOpen(sp) && !again));
+
+// How the later action is aimed: 'same' (the creatures the cast first caught: one tap sends it), 'self' (nothing to aim: one tap sends it), 'new' (the cast's own aim: an area or creatures;
+// an open spell's too) or 'move' (#1019: a zone's area is put somewhere else, `again.move` feet from where it is).
 export function againAim(sp) {
   const again = sp?.def?.again;
   if (!again) return null;
+  if (again.move) return 'move';
   if (again.aim === 'same') return 'same';
   return sp.aim === 'self' || sp.aim === 'none' ? 'self' : 'new';
 }
@@ -19,11 +29,12 @@ export function againOffers(S, e) {
   for (const fx of S?.effects ?? []) {
     if (fx.source !== e.id) continue;
     const sp = SPELLS[fx.spell], aim = againAim(sp);
+    if (aim === 'move' && !moveOf(S, fx.id)) continue;       // its area is not on the map the client holds (or it moves with a creature): nothing to move
     if (aim) out.push({ effect: fx.id, spell: sp.id, name: sp.name, time: sp.def.again.time === 'bonus' ? 'bonus' : 'action', aim });
   }
   return out;
 }
-const WORDS = { same: 'no aim: one tap', self: 'no aim: one tap', new: 'tap the map' };
+const WORDS = { same: 'no aim: one tap', self: 'no aim: one tap', new: 'tap the map', move: 'tap where the area moves to' };
 // The rows for the Action and Bonus tabs (`time` filters to one). `mode`: the page's mode, so the row that is being aimed shows armed.
 export function againRows(S, e, { mode = null, time = null } = {}) {
   return againOffers(S, e).filter((o) => !time || o.time === time).map((o) => ({
@@ -37,6 +48,58 @@ export const againAct = (actor, effect, aim = {}) => {
   for (const k of ['hex', 'toward', 'target', 'targets']) if (aim[k] !== undefined) out[k] = aim[k];
   return out;
 };
+// ---------- a zone's move (#1019; engine `againMove`, docs/specs/rules-expansion.md, the #1017 amendment) ----------
+// What the move of a running zone is, from the state the client holds: { name, feet, from, area }, or null if it has no area that can be put elsewhere. `from` is the area's point now:
+// the reach is counted from it, never from the caster.
+export function moveOf(S, effect) {
+  const fx = (S?.effects ?? []).find((x) => x.id === effect), sp = SPELLS[fx?.spell], feet = sp?.def?.again?.move, z = fx?.zone;
+  if (!feet || !z?.origin || z.follows) return null;
+  const area = z.area?.size ? z.area : sp.area;       // a player is not sent the size of a zone some of whose cells they are not sent: the spell's own area then
+  return area ? { name: fx.name ?? sp.name, feet, from: z.origin, area } : null;
+}
+// How far a point is from where the area is, in feet, as the engine counts it (the grid's distance, no height).
+export const moveFeet = (S, m, hex) => gridOf(S.map).dist(m.from, hex) * FT;
+// The place the area would be laid out at: the surface found from the height the area is at now, or null where there is none.
+export function moveSpot(S, m, hex) { const g = hex ? landing(S.map, hex, m.from.z) : null; return g ? { q: hex.q, r: hex.r, z: g.z } : null; }
+// The cells the area would cover there (no range from the caster is asked).
+export function moveHexes(S, e, m, hex) { const at = moveSpot(S, m, hex); return at ? areaHexes(S, e, { area: m.area, range: Infinity }, at) : []; }
+const unseen = (S, m, h) => unseenAt(S.map, landing(S.map, h, m.from.z) ?? { q: h.q, r: h.r, z: m.from.z });
+// Why the area cannot be moved to `hex` ('' if it can), in the engine's order. `player`: someone who is not the DM may put it only where the party has seen, the point and every cell.
+export function moveWhy(S, e, m, hex, { player = false } = {}) {
+  if (!hex) return '';
+  const feet = moveFeet(S, m, hex);
+  if (!(feet > 0)) return `${m.name} is there already.`;
+  if (feet > m.feet) return `That is ${feet} ft from where ${m.name} is. It moves ${m.feet} ft.`;
+  if (player && (!hasColumn(S.map, hex) || unseen(S, m, hex))) return `Pick a place the party has seen for ${m.name}.`;
+  if (!moveSpot(S, m, hex)) return "There's nothing there for it to stand on.";
+  const hexes = moveHexes(S, e, m, hex);
+  if (!hexes.length) return `${m.name} cannot be laid out there.`;
+  if (player && hexes.some((h) => unseen(S, m, h))) return `Pick a place the party has seen for ${m.name}: part of its area would lie where the party has not been.`;
+  return '';
+}
+let memo = null;
+// The edge of where the point may go: the cells within `feet` of the area's point (not the caster's reach) that have a neighbour on the map beyond it, as "q,r" keys.
+// For a player only cells the party has seen count, so the outline stops where the explored map does.
+export function moveEdge(S, m, { player = false } = {}) {
+  const G = gridOf(S.map), id = `${m.from.q},${m.from.r},${m.from.z ?? 0}|${m.feet}|${player}`;
+  if (memo && memo.map === S.map && memo.id === id) return memo.edge;
+  const inside = new Set(), on = (h) => hasColumn(S.map, h) && !(player && unseen(S, m, h));
+  for (const h of G.range(m.from, Math.floor(m.feet / FT))) if (on(h) && G.dist(m.from, h) * FT <= m.feet) inside.add(cellKey(h));
+  const edge = [];
+  for (const k of inside) {
+    const [q, r] = k.split(',').map(Number);
+    if (G.neighbors({ q, r }).some((n) => !inside.has(cellKey(n)) && hasColumn(S.map, n))) edge.push(k);
+  }
+  memo = { map: S.map, id, edge };
+  return edge;
+}
+// The words in the hint bar while the area's new place is aimed. `names`: the creatures that would be in it; `tail`: how to confirm.
+export const moveWords = (m, { aimed = false, names = [], tail = '' } = {}) => (aimed
+  ? `${m.name} moves here, onto ${names.length ? names.join(', ') : 'nobody'}${tail ? `. ${tail}` : ''}`
+  : `${m.name}: tap where the area moves to (up to ${m.feet} ft from where it is)`);
+// The action a zone's move sends: the point alone.
+export const moveAct = (actor, effect, hex) => againAct(actor, effect, { hex: { q: hex.q, r: hex.r } });
+
 // The mode that aims it (the cast's own, so its area highlight and target pick are reused): app.js's `castAct` reads `again` from it.
 export const againMode = (o, sp) => ({ kind: 'spell', id: o.spell, again: o.effect, aim: null, keep: !!sp.area, picked: [] });
 // The words of the log line for an `act` event of a later action ('again:<spell id>'), or null.
