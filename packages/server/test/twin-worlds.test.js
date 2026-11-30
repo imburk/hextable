@@ -522,6 +522,53 @@ test("creatures: a fight's number does not tell how many hidden creatures there 
   }, (w) => w.must({ type: "spawn", monster: "goblin-warrior", at: { q: 8, r: -6 }, name: "Ghost", hidden: true }));
 });
 
+// A later action with steps and an aim of its own (`again: { time, target, range, effects }`, #1021): Pat's wizard wears a homebrew mantle whose later action is a burst at a point within 60 feet,
+// and a creature stands in a region the party has not explored in one world, none there in the other (alive at the point, alive where the burst's edge would reach, dead at the point). A player may
+// name a point only where the party has seen, so both aims are refused in both worlds with the same words, no die is rolled for the creature, and the next check rolls the same. Without that
+// refusal the creature saved and was hurt, the players were sent its save, and the next roll differed.
+const MANTLE_PACK = { format: "hextable-pack", v: 1, pack: { id: "mantle", name: "The mantle pack", version: 1, license: "CC0, by the author", attribution: "Written for a test." },
+  spells: [{ id: "hb-mantle-storm", name: "Storm Mantle", source: "homebrew:mantle", level: 2, school: "transmutation", classes: ["wizard"], time: "action", range: "self", components: ["v", "s"],
+    duration: "10 minutes", concentration: true, ritual: false, target: { self: true }, effects: [{ modifier: { on: "ac", op: "add", value: 1 } }],
+    again: { time: "action", range: 60, target: { area: { shape: "sphere", size: 10 } }, effects: [{ save: "dex", half: true, onFail: [{ damage: "3d6", type: "lightning" }] }] },
+    tier: "auto", checked: false, text: "A mantle of storm: a burst of lightning at a point as an action." }] };
+const mantleFx = (w) => w.state.effects.find((x) => x.spell === "hb-mantle-storm")?.id ?? "fx999";
+const MANTLE_SCRIPT = {
+  players: ["Pat"],
+  setup(w) {
+    const s = w.state;
+    for (const id of Object.keys(s.entities)) if (s.entities[id].side !== "party") delete s.entities[id];
+    for (const k of Object.keys(s.map.levels[0].tiles)) s.map.levels[0].tiles[k] = { t: "grass" };
+    w.must({ type: "setting", key: "autoEngage", value: false });
+    w.say("dm", { t: "pack", op: "add", pack: MANTLE_PACK });
+    assert.equal(w.last("dm", "error"), undefined);
+    for (const [id, q, r] of [["wizard", 0, 0], ["fighter", -2, 0], ["rogue", -2, 1], ["cleric", -2, 2]]) w.must({ type: "place", actor: id, to: { q, r } });
+    Object.assign(s.entities.wizard, { owner: w.ids.Pat, ownerName: "Pat", spells: [...s.entities.wizard.spells, "hb-mantle-storm"], slots: { 2: 3 }, slotsMax: { 2: 3 } });
+    // In a fight, on the wizard's turn after the cast: outside one a harmful later action starts the fight and is not taken, so nothing would be rolled for anyone and the twin would prove nothing.
+    w.must({ type: "spawn", monster: "goblin-warrior", at: { q: 3, r: 0 }, name: "Seen" });
+    w.must({ type: "startEncounter", center: { q: 0, r: 0 }, radius: 6 });
+    turnOf(w, "wizard");
+    w.must({ type: "cast", actor: "wizard", spell: "hb-mantle-storm" });
+    w.must({ type: "endTurn", actor: "wizard" });
+    turnOf(w, "wizard");
+    s.map.regions.push({ id: "r1", name: "Hid", level: s.map.levels[0].id, hexes: Object.keys(s.map.levels[0].tiles).filter((k) => Number(k.split(",")[0]) >= 9), revealed: false });
+    w.putIn();
+  },
+  steps: [
+    { by: "Pat", act: (w) => ({ type: "again", actor: "wizard", effect: mantleFx(w), hex: { q: 10, r: -3 } }), allowError: true },      // the point is unexplored
+    { by: "Pat", act: (w) => ({ type: "again", actor: "wizard", effect: mantleFx(w), hex: { q: 8, r: -3 } }), allowError: true },       // the point is explored, the burst's edge is not
+    { by: "Pat", act: { type: "check", actor: "wizard", skill: "athletics" } },
+    { by: "Pat", act: (w) => ({ type: "again", actor: "wizard", effect: mantleFx(w), hex: { q: 3, r: 0 } }), allowError: true },        // explored, on the goblin the party sees: taken
+    { by: "Pat", act: { type: "check", actor: "wizard", skill: "athletics" } },
+  ],
+};
+test("again with its own aim (twin): a player's burst named at a creature in an unexplored region is refused the same as with none there, and no die is rolled for it", () => {
+  const lurk = (q, r, dead) => (w) => {
+    w.must({ type: "spawn", monster: "goblin-warrior", at: { q, r }, name: "Lurker" });
+    if (dead) { const foe = byName(w, "Lurker"); foe.hp = 0; foe.dead = true; }
+    assert.ok(w.state.effects.some((x) => x.spell === "hb-mantle-storm"), "the mantle runs");
+  };
+  for (const [q, r, dead] of [[10, -3, false], [9, -3, false], [10, -3, true]]) twin(MANTLE_SCRIPT, { hide: lurk(q, r, dead), plain: (w) => burn(w, { q, r }) });
+});
 // ---- homebrew monsters: one in the DM's pack, and one the DM hid on the map (was packs.test.js) ----
 const HB_NAME = "Zorblax Quillwraith", HB_TEXT = "Gazeblight spoor of the Quillwraith", HB_NOTE = "Secret plan: ambush at the ford", HB_ATTACK = "Gazeblight Claw", WRAITH = "hb-ember-folk-quillwraith";
 const hbSpell = { id: "hb-ember-folk-cinder-lash", name: "Cinder Lash", source: "homebrew:ember-folk", level: 1, school: "evocation", classes: ["wizard"], time: "action", range: 60,

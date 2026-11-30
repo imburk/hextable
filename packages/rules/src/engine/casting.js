@@ -3,7 +3,7 @@
 import { gridOf, col, key } from '../grid.js';
 import { CONTENT, SPELLS } from '../content/index.js';
 import { BRANCHES, CHOICES } from '../content/schema.js';
-import { begin, rangeAt, scaleSteps, sharedRolls, targetCount, walk as walkSteps } from '../effects.js';
+import { begin, laterOf, rangeAt, scaleSteps, sharedRolls, targetCount, walk as walkSteps } from '../effects.js';
 import { breakConcentration, durationMinutes, effectsOf, endEffect, glyphKnown, endWards, ON, startEffect, thisTurn, turnKey } from '../durations.js';
 import { entered, shiftZone, snapshot, spaceOf, zonesOf } from '../zones.js';
 import { globesOf, inGlobe, silentAt } from '../terrain.js';
@@ -692,12 +692,17 @@ function againSpell(s, a, ctx, ev) {
   const e = ent(s, a.actor); control(s, e, ctx);
   const fx = effectsOf(s).find((x) => x.id === a.effect);
   if (!fx || fx.source !== e.id) fail(ctx.role === 'dm' && fx ? `${fx.name} isn't ${e.name}'s.` : 'No such effect.');
-  const sp = SPELLS[fx.spell], again = sp?.def.again;
+  let sp = SPELLS[fx.spell];
+  const again = sp?.def.again;
   again || fail(`${fx.name} has no later action.`);
   up(e) || fail(`${e.name} is down.`);
   able(e);
   if (again.move !== undefined) return againMove(s, a, ctx, ev, e, fx, sp, again);
-  const time = again.time, same = again.aim === 'same';
+  // Steps and an aim of its own (`again: { time, target, range, effects, higher? }`, #1021): the later action is aimed, judged harmful and scaled from its own record (`laterOf`), and everything below reads
+  // that record as `sp`. The spell's id and name, its save DC and attack bonus, its level (`fx.level`) and its effect are the cast's (`cast`). The cast's own steps are not run again.
+  const cast = sp, own = laterOf(cast.def);
+  if (own) sp = own;
+  const time = again.time, same = !own && again.aim === 'same';
   const casterLevel = e.level, slot = fx.level ?? sp.level;
   const range = typeof sp.range === 'number' ? rangeAt(sp.def, casterLevel) : sp.range;
   const most = targetCount(sp.def, casterLevel, Math.max(slot, sp.level));
@@ -726,7 +731,15 @@ function againSpell(s, a, ctx, ev) {
       if (ctx.role !== 'dm') skipped = aimedIds.length - ids.length;
     }
   } else if (sp.aim === 'area') {
+    // A later action of its own at a point a player names (a sphere, a cylinder or a cube laid out within range): the point and every cell of the area there must be cells the party has explored, as for
+    // `again.move`. It costs no slot, so a blast thrown into rooms nobody has seen would roll dice for whoever stands in them, as often as wanted. Asked before the area is laid out and before any creature
+    // is looked at, so the answer never depends on who is there. An area that starts from the caster (a cone, a line, an Emanation) is not held to it, as a cast's is not; nor is the DM.
+    const pointed = own && ctx.role !== 'dm' && !(sp.area.shape === 'cone' || sp.area.shape === 'line' || sp.area.shape === 'emanation' || (sp.area.shape === 'cube' && !(range > 0)));
+    const dark = (h, z) => unseenAt(s.map, landing(s.map, h, z) ?? { q: h.q, r: h.r, z });
+    if (pointed && a.hex && Number.isInteger(a.hex.q) && Number.isInteger(a.hex.r) && dark(a.hex, a.hex.z ?? e.pos.z)) fail(`Pick a place the party has seen for ${sp.name}.`);
+    if (pointed) for (const k of ['toward', 'target']) a[k] === undefined || fail(`${sp.name} is done at a point: leave out "${k}".`);
     ({ targets, hexes, origin: areaOrigin } = aimArea(s, e, sp.name, sp.area, range, a.hex, a.toward));
+    if (pointed && hexes.some((h) => dark(h, areaOrigin?.z ?? e.pos.z))) fail(`Pick a place the party has seen for ${sp.name}: part of its area would lie where the party has not been.`);
     if (globes.length) { targets = targets.filter((x) => !globed(x)); hexes = hexes.filter((h) => !globes.some((g) => g.terrain.hexes.includes(col(h)))); }
     if (sp.area.choose) targets = chosen(e, sp.name, targets, a.targets, most);
   } else if (sp.aim === 'creature') {
@@ -749,6 +762,7 @@ function againSpell(s, a, ctx, ev) {
   showPlace(s, e, ev);
   for (const t of targets) unseen.includes(t) || reveal(s, t, ev);
   if (unseen.length || (skipped && !targets.some((t) => !unseen.includes(t)))) ev.push({ type: 'manual', actor: e.id, name: sp.name, partial: true, text: `${sp.name} was done again${unseen.length ? ` to ${unseen.map((t) => t.name).join(' and ')}, which the party does not know of: it took the steps and was not revealed` : ' and had no creature the party knows of to work on'}${skipped ? `; ${skipped} creature${skipped === 1 ? '' : 's'} it was aimed at ${skipped === 1 ? 'is' : 'are'} down or gone, which the players are not told` : ''}. The players are told nothing of it.` });
+  // The save DC, the attack bonus and the spellcasting modifier are the caster's for the spell (`sp.id` is the spell's id for a later action of its own too); the steps are scaled for the slot the spell was cast with.
   const st = spellStats(e, s, sp.id), { steps, unscaled } = scaleSteps(sp.def, casterLevel, slot), healMod = mod(e.abil[castAbilOf(e, sp.id)] ?? 10);
   ev.push({ type: 'act', actor: e.id, action: `again:${sp.id}`, name: sp.name, hexes, targets: targets.map((t) => t.id) });
   const shared = sp.aim === 'area' || (targets.length > 1 && !sp.repeat) ? sharedRolls(s, steps, false) : null;
@@ -763,7 +777,7 @@ function againSpell(s, a, ctx, ev) {
   if (unseen.length) for (const x of ev.slice(from)) if (x.type === 'manual') x.hush = true;
   const note = (text) => ev.push({ type: 'manual', actor: e.id, name: sp.name, text, partial: true });
   if (unscaled) note(`Done again at level ${slot}. The engine could not add ${unscaled}; the DM does.`);
-  if (sp.def.tier !== 'auto' && !ev.some((x) => x.type === 'manual' && !x.partial)) ev.push({ type: 'manual', actor: e.id, name: sp.name, text: sp.def.text, partial: true, standing: sp.def.tier, spell: sp.id });
+  if (cast.def.tier !== 'auto' && !ev.some((x) => x.type === 'manual' && !x.partial)) ev.push({ type: 'manual', actor: e.id, name: sp.name, text: cast.def.text, partial: true, standing: cast.def.tier, spell: sp.id });
   checkEnd(s, ev);
 }
 
