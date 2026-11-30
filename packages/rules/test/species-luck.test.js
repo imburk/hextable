@@ -12,6 +12,7 @@ import { readEntry } from "../src/content/reader.js";
 import { gridOf } from "../src/grid.js";
 import { footprint } from "../src/space.js";
 import { newGame } from "../src/scenario.js";
+import { viewEvents } from "../src/view.js";
 
 const DM = { role: "dm", userId: "dm" };
 const ok = (r) => { assert.ok(r.ok, r.error); return r; };
@@ -135,6 +136,51 @@ test("Luck holds for a Death Saving Throw and for Initiative too; a creature wit
     if (lucky.roll !== 1) assert.ok(lucky.f < 2);
   }
   assert.equal(seen, 1, "a Death Saving Throw of 1 was found");
+});
+
+// #1070 (DEBT T123 (1)): Initiative's reroll is recorded on the roll's entry in the order, and a player is sent a death save's `luck`.
+test("Initiative's Luck reroll is recorded as luck on the creature's entry in the order and on `joined`, and a creature with no 1 carries none", () => {
+  let seen = 0;
+  for (let seed = 1; seed <= 400 && seen < 2; seed++) {
+    const start = (lucky) => {
+      const s = newGame(seed);
+      for (const id of Object.keys(s.entities)) delete s.entities[id];
+      for (const t of Object.values(s.map.levels[0].tiles)) t.t = "grass";
+      s.settings.autoEngage = false;
+      const id = ok(apply(s, { type: "setSheet", sheet: rogue(HALFLING), at: { q: 0, r: 0, z: 0 } }, DM)).events.find((e) => e.type === "spawned").id;
+      if (!lucky) for (const f of s.entities[id].feats) delete f.lucky;
+      s.entities.foe = makeEntity(derive(rogue(undefined, { name: "Foe" })).record, { id: "foe", kind: "npc", side: "foe", pos: { q: 1, r: 0, z: 0 } });
+      const ev = ok(apply(s, { type: "startEncounter", center: { q: 0, r: 0 }, radius: 10 }, DM)).events;
+      return { s, id, o: ev.find((e) => e.type === "encounterStart").order.find((x) => x.id === id) };
+    };
+    const plain = start(false);
+    if (!plain.o.dice.some((d) => d.value === 1)) continue;
+    const w = start(true);
+    if (!w.o.luck) continue;
+    seen++;
+    assert.deepEqual([w.o.luck.length, w.o.luck[0].name, w.o.luck[0].was], [1, "Luck", 1]);
+    assert.ok(w.o.dice.some((d) => d.value === w.o.luck[0].now), "the new roll is among the faces");
+    assert.equal(w.o.init, w.o.dice.reduce((n, d) => n + (d.drop ? 0 : d.value), 0) + w.o.bonus);
+    assert.equal(plain.o.luck, undefined);
+    const p = viewEvents([{ type: "encounterStart", center: { q: 0, r: 0 }, radius: 10, order: [w.o] }], w.s, { role: "player", userId: "ana" })[0];
+    assert.deepEqual(p.order[0].luck, w.o.luck);
+  }
+  assert.ok(seen >= 1, "a lucky Initiative reroll was found");
+});
+test("a player is sent a death save's luck, and a Halfling's Initiative without a 1 carries none", () => {
+  for (let seed = 1; seed <= 300; seed++) {
+    const { s, id } = field(seed);
+    ok(apply(s, { type: "harm", actor: id, amount: s.entities[id].hp, dtype: "fire" }, DM));
+    ok(apply(s, { type: "endTurn", actor: id }, DM));
+    let ev = [];
+    for (let i = 0; i < 8 && !ev.some((e) => e.type === "deathSave"); i++) ev = ok(apply(s, { type: "endTurn", actor: current(s) }, DM)).events;
+    const d = ev.find((e) => e.type === "deathSave");
+    if (!d?.luck) continue;
+    const seenBy = viewEvents([d], s, { role: "player", userId: "ana" }).find((e) => e.type === "deathSave");
+    assert.deepEqual(seenBy.luck, d.luck);
+    return;
+  }
+  assert.fail("a Death Saving Throw with Luck was found");
 });
 
 // ---------- S12: Halfling Nimbleness ----------

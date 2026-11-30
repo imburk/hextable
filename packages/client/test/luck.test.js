@@ -29,6 +29,11 @@ test('the line keeps its class and kind and gains the sentence, for an attack, a
 });
 test('the log reads every line through withLuck', () => {
   const app = readFileSync(join(here, '../app.js'), 'utf8');
-  assert.match(app, /import \{ withLuck \} from '\.\/luck\.js'/);
+  assert.match(app, /import \{ luckWords, withLuck \} from '\.\/luck\.js'/);
   assert.match(app, /return d \? withLuck\(\[d\[0\], d\[1\] \|\| '', kindOf\(ev\)\], ev\) : null;/);
+});
+test("the start of a fight says each creature's Luck by name, from its entry in the order (#1070)", () => {
+  const app = readFileSync(join(here, '../app.js'), 'utf8');
+  assert.match(app, /ev\.order\.filter\(\(o\) => luckWords\(o\)\)\.map\(\(o\) => ` \$\{n\(o\.id\)\}: \$\{luckWords\(o\)\}`\)/);
+  assert.equal(luckWords({ id: 'a', init: 15, luck: [{ name: 'Luck', was: 1, now: 12 }] }), 'Luck: rolled 1, rerolled 12.');
 });
