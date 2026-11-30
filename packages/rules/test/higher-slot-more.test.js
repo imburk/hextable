@@ -7,6 +7,7 @@ import { lintEntry } from "../src/content/schema.js";
 import { readEntry } from "../src/content/reader.js";
 import { scaleSteps, durationAt, areaAt } from "../src/effects.js";
 import { apply, current, makeEntity } from "../src/engine.js";
+import { castReaction, castOnHit } from "../src/engine/resolve.js";
 import { derive } from "../src/derive.js";
 import { newGame } from "../src/scenario.js";
 
@@ -197,4 +198,29 @@ test("the reader says each new key in words", () => {
 test("the six entries: tiers and what they now say", () => {
   const tier = Object.fromEntries(["hunters-mark", "dominate-beast", "dominate-monster", "fog-cloud", "confusion", "flame-strike"].map((id) => [id, SPELLS[id].def.tier]));
   assert.deepEqual(tier, { "hunters-mark": "assist", "dominate-beast": "assist", "dominate-monster": "assist", "fog-cloud": "assist", confusion: "assist", "flame-strike": "auto" });
+});
+
+// ---------- the other two ways a spell is cast: as a Reaction, and with a hit (engine/resolve.js) ----------
+test("a spell with higher.duration cast as a Reaction or with a hit takes the duration of its slot", () => {
+  for (const [slot, want] of [[1, "1 hour"], [3, "8 hours"], [5, "24 hours"]]) {
+    const s = field(); const f = foe(s); fight(s);
+    const e = s.entities.cleric, ev = [];
+    castReaction(s, e, SPELLS["hunters-mark"], slot, "test", undefined, ev, [f.id]);
+    assert.equal(lasts(s, "Hunter's Mark"), want, `reaction, slot ${slot}`);
+    const t = field(); const g = foe(t); fight(t);
+    castOnHit(t, t.entities.cleric, g, SPELLS["hunters-mark"], { slot }, []);
+    assert.equal(lasts(t, "Hunter's Mark"), want, `on a hit, slot ${slot}`);
+  }
+});
+
+// ---------- the lint agrees with the engine ----------
+test("higher.slot.size is refused where it would not grow the area (an Emanation of difficult ground); allDamage counts a zone's steps too", () => {
+  const fc = SPELLS["fog-cloud"].def;
+  const p = lint({ ...fc, terrain: { difficult: "foes", size: 15 }, higher: { slot: { size: 5 } } });
+  assert.ok(p.some((x) => /does not grow the Emanation/.test(x)), p.join(" | "));
+  const fs = SPELLS["flame-strike"].def;
+  const one = { ...fs, effects: [{ save: "dex", half: true, onFail: [{ damage: "5d6", type: "fire" }] }], zone: { on: ["enter"], effects: [{ save: "dex", half: true, onFail: [{ damage: "5d6", type: "radiant" }] }] } };
+  assert.ok(!lint(one).some((x) => /two or more damage steps/.test(x)), "one step in the spell and one in its zone are two");
+  const odd = { ...one, zone: { on: ["enter"], effects: [{ save: "dex", half: true, onFail: [{ damage: "5d8", type: "radiant" }] }] } };
+  assert.ok(lint(odd).some((x) => /same size/.test(x)), "a zone's step of other dice is refused");
 });

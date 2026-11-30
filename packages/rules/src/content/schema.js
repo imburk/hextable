@@ -1320,6 +1320,7 @@ function lintHigher(e, say) {
     if (h.slot.size !== undefined) {
       const a = e.target?.area;
       if (!a || !isInt(a.size) || a.space !== undefined || a.count !== undefined || a.placed === true) say('`higher.slot.size` is for a spell with one area of a size (a sphere, cylinder, cube, cone, line or Emanation), not a space of its own or several shapes');
+      else if (e.terrain?.difficult === 'foes' || e.terrain?.difficult === 'others') say('`higher.slot.size` does not grow the Emanation of `terrain.difficult` (it has its own `terrain.size`): leave it out');
       else if (isInt(h.slot.size) && h.slot.size > 0) {
         if (h.slot.size % 5 !== 0) say('`higher.slot.size` is a whole number of feet, a multiple of 5');
         if (isInt(e.level) && e.level >= 1 && e.level < 9 && a.size + h.slot.size * (9 - e.level) > 1000) say('`higher.slot.size` makes the area over 1,000 feet at a 9th-level slot');
@@ -1331,7 +1332,7 @@ function lintHigher(e, say) {
       else if (h.slot.damage === undefined) say('`higher.slot.allDamage` says that `higher.slot.damage` grows every damage step: it needs `damage`');
       else if (isDice(h.slot.damage)) {
         const steps = [], collect = (list) => { for (const st of Array.isArray(list) ? list : []) { if (!st || typeof st !== 'object') continue; if ('damage' in st) steps.push(st); for (const b of BRANCHES) if (b !== 'eachTurn') collect(st[b]); } };
-        collect(e.effects);
+        collect(e.effects); collect(e.zone?.effects);      // a zone's own steps grow too (casting.js runs scaleSteps on them)
         const side = /^\d+d(\d+)$/.exec(h.slot.damage)?.[1];
         if (steps.length < 2) say('`higher.slot.allDamage` is for a spell with two or more damage steps (one grows by `damage` alone)');
         else if (!side || steps.some((st) => !(typeof st.damage === 'string' && new RegExp(`^\\d+d${side}$`).test(st.damage)))) say('`higher.slot.allDamage` adds `damage` to each damage step, so each must be plain dice (like 5d6) of the same size as the dice added');
