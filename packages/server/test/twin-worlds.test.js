@@ -78,7 +78,7 @@ test("death ward: damage the DM does to a hidden warded creature, enough to drop
     steps: [
       (w) => {                                                    // a player's own hostile area would reveal it (by design), so the DM does the harm
         const g = byName(w, "Ghost");
-        if (!g) return;
+        if (!g || g.dead) return;                                  // a dead one is caught by nothing: that twin is the dead state
         w.must({ type: "harm", actor: g.id, amount: 50, dtype: "fire" });
         assert.equal([g.hp, g.dead, w.state.effects.some((fx) => fx.parts.some((p) => !p.ended))].join(), "1,false,false", "the ward held and ended");
       },
@@ -200,6 +200,13 @@ const faerieFire = (state) => twin({
   },
   steps: [
     { by: "Pat", act: { type: "cast", actor: "cleric", spell: "faerie-fire", slot: 1, hex: { q: 4, r: 0 } } },
+    (w) => {                                                     // in the world with the creature: it really is outlined and denied, so the twin is not vacuous
+      const g = byName(w, "Ghost");
+      if (!g || g.dead) return;                                  // a dead one is caught by nothing: that twin is the dead state
+      const fx = w.state.effects.find((x) => x.spell === "faerie-fire");
+      assert.ok(fx.parts.some((p) => p.target === g.id && p.modifier?.on === "invisible" && p.modifier.op === "deny"), "Ghost carries the deny part");
+      assert.ok(g.cond.invisible, "and keeps the condition");
+    },
     { by: "Pat", act: (w) => ({ type: "endTurn", actor: current(w.state) }), allowError: true },
     { by: "Pat", act: (w) => ({ type: "endTurn", actor: current(w.state) }), allowError: true },
     { by: "Pat", act: (w) => ({ type: "endTurn", actor: current(w.state) }), allowError: true },
@@ -208,7 +215,7 @@ const faerieFire = (state) => twin({
   hide: (w) => {
     w.must({ type: "spawn", monster: "goblin-warrior", at: { q: 6, r: 0 }, name: "Ghost" });
     const g = byName(w, "Ghost");
-    g.abil.dex = 1;                                             // the save fails: it is outlined, so it is denied the Invisible condition it has
+    w.must({ type: "condition", actor: g.id, condition: "paralyzed" });      // an automatic failure on a Dexterity save: whatever is rolled it is outlined, and so denied the Invisible condition it has
     w.must({ type: "condition", actor: g.id, condition: "invisible" });
     if (state === "dead") Object.assign(g, { hp: 0, dead: true });
   },
