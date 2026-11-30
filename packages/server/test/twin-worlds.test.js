@@ -3552,6 +3552,38 @@ for (const how of ["always", "ask"]) {
   });
 }
 
+// Hellish Rebuke through a feature's free cast (#1046, DEBT T127 (1)): a party Tiefling with the spell from its lineage, set to always or ask, takes damage from a creature the party does not
+// know of. The free cast is a use of the feature and no slot, but what it tells is what a slot's cast tells: the creature is within the spell's 60 feet (12 hexes) in one world, where it could be
+// answered, and beyond in the other, where it never could; the use, the Reaction and the question are the party's own, and every player is sent the same bytes.
+const REBUKE_SCRIPT = (how) => ({
+  players: ["Pat"],
+  setup(w) {
+    const s = w.state;
+    w.must({ type: "loadMap", map: newMap({ id: "flat", name: "Flat", starts: [{ q: 0, r: 0 }], levels: [{ id: "ground", name: "Ground", z: 0, tiles: Object.fromEntries(H.range({ q: 0, r: 0 }, 20).map((h) => [H.col(h), { t: "grass" }])) }] }) });
+    for (const id of Object.keys(s.entities)) if (s.entities[id].side !== "party") delete s.entities[id];
+    w.must({ type: "setting", key: "autoEngage", value: false });
+    for (const [id, q, r] of [["fighter", -3, 0], ["rogue", -5, 0], ["cleric", -5, 1], ["wizard", -5, 2]]) w.must({ type: "place", actor: id, to: { q, r } });
+    const sheet = { name: "Brann", class: "fighter", level: 5, subclass: "champion", abilities: { str: 18, dex: 12, con: 14, int: 10, wis: 12, cha: 14 }, skills: ["athletics", "perception"],
+      choices: { "fighting-style": "defense" }, armour: "chain-mail", weapons: ["longsword"], species: { id: "tiefling", lineage: "infernal", ability: "cha" } };
+    const g = makeEntity(derive(sheet).record, { id: "fighter", kind: "pc", side: "party", pos: { ...s.entities.fighter.pos } });
+    Object.assign(g, { owner: w.ids.Pat, ownerName: "Pat", hp: 500, maxHp: 500, abil: { ...g.abil, dex: -100 }, slots: {}, slotsMax: {} });
+    s.entities.fighter = g;
+    assert.ok(g.feats.some((f) => f.freeCast?.spells?.includes("hellish-rebuke")), "the Tiefling has the free cast");
+    w.must({ type: "reactions", actor: "fighter", set: { "hellish-rebuke": how } });
+    w.putIn();
+  },
+  steps: [
+    { by: "Pat", act: { type: "move", actor: "fighter", to: { q: -1, r: 0 } } },
+    (w) => { const f = w.state.entities.fighter; assert.ok(f.hp < 500, "the zone hurt the Tiefling"); },
+    { by: "Pat", act: { type: "move", actor: "fighter", to: { q: -3, r: 0 } } },
+  ],
+});
+for (const how of ["always", "ask"]) {
+  test(`hellish rebuke by a free cast (twin, ${how}): damage from a creature the party does not know of, within 60 feet or beyond, answers nothing and is sent the same`, () => {
+    twin(REBUKE_SCRIPT(how), { hide: STORM_GHOST(5), plain: STORM_GHOST(16) });
+  });
+}
+
 // Luck (SP6, #1032; docs/specs/species.md S11): a creature with `lucky` rolls a natural 1 on a d20 again and tells the roll in a `luck` list on the attack, save or check event. A Halfling the party does not
 // know of rolls many d20s (the DM calls a saving throw from it and an ability check), and the seed is one on which natural 1s that Luck rerolled occur in both. (Its attack is not twinned: an attack outside a fight starts the fight, and a creature in a fight is seen, so no attack of an unseen creature is told to anyone.) (the
 // script checks, in the hidden world, that the DM was told of them). The Halfling is then left alive, dead, or taken off the map, and the party moves. Every player is sent the same bytes as in a world with no such
