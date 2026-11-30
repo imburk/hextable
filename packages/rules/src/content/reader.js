@@ -3423,7 +3423,7 @@ class SpeciesReading extends SubclassReading {
     const speed = isInt(d.speed) ? d.speed : null;
     if (speed === null) this.bad('`speed` is not a whole number of feet.'); else this.num('speed', speed, 'feet');
     this.line(`${this.titleQ()}, a species: ${type ? `${aAn(type)} ${cap1(type)}` : 'a creature of a type the reader cannot read'}, ${sizes ? list(sizes.map(cap1), 'or') : 'of a size the reader cannot read'}, Speed ${speed ?? '?'} feet.`);
-    this.line('A character names it on its sheet. Its traits come in at the character level (the sum of the character\'s class levels), and their numbers go by that level and by the character\'s Proficiency Bonus.');
+    this.line('A character names it on its sheet. Its traits come in at the character level (its levels in every class, added up), and their numbers go by that level and by the character\'s Proficiency Bonus.');
     if (sizes && sizes.length > 1) this.line(`The sheet picks the size: ${list(sizes.map(cap1), 'or')} (${cap1(sizes[0])} when it names none).`);
     if (speed !== null) this.line(`The character's Speed is ${speed} feet from the species: a sheet that also gives a Speed of its own is refused.`);
     if (type && type !== 'humanoid') this.line(`The character is ${aAn(type)} ${cap1(type)}, not a Humanoid: a spell or an effect that takes only Humanoids does not take it.`);

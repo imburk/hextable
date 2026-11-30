@@ -1,6 +1,6 @@
 == species hb-ember-folk-ash-born
 "Ash-born", a species: a Humanoid, Medium, Speed 25 feet.
-A character names it on its sheet. Its traits come in at the character level (the sum of the character's character levels), and their numbers go by that level and by the character's Proficiency Bonus.
+A character names it on its sheet. Its traits come in at the character level (its levels in every class, added up), and their numbers go by that level and by the character's Proficiency Bonus.
 The character's Speed is 25 feet from the species: a sheet that also gives a Speed of its own is refused.
 5 traits, in the order of the character level at which each comes in:
 Level 1: "Ash Sight" (tier auto: the engine plays all of it).
@@ -50,7 +50,7 @@ DM: "Ember Tongue": "You can speak with a fire that has burned for a day; the DM
 
 == species hb-ember-folk-lampwing
 "Lampwing", a species: a Fey, Small or Medium, Speed 30 feet.
-A character names it on its sheet. Its traits come in at the character level (the sum of the character's character levels), and their numbers go by that level and by the character's Proficiency Bonus.
+A character names it on its sheet. Its traits come in at the character level (its levels in every class, added up), and their numbers go by that level and by the character's Proficiency Bonus.
 The sheet picks the size: Small or Medium (Small when it names none).
 The character's Speed is 30 feet from the species: a sheet that also gives a Speed of its own is refused.
 The character is a Fey, not a Humanoid: a spell or an effect that takes only Humanoids does not take it.
