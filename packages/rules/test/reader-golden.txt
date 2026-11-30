@@ -1286,6 +1286,58 @@ Tier: auto, but the engine hands the parts listed for the DM to the DM.
 Not checked against any rulebook.
 DM: Step effects.0.onZero.0: what is left of a body that is not dead.
 
+== hb-test-long-watch
+"Long Watch" (level 2 evocation, 60 feet, action, 10 minutes, concentration).
+Components: Verbal and Somatic (speaking it gives away a hidden caster).
+On the spell lists of: wizard.
+Sorted under: control.
+Its roll: no attack roll and no saving throw (read from its steps, since the entry does not say).
+One creature within 60 feet has the Charmed condition. (The engine does nothing for a creature that already has it, is at 0 Hit Points, or is immune to it.)
+  It lasts as long as the spell.
+  The engine applies part of what Charmed does; the DM applies the rest.
+The caster picks the creatures, each one only once; none of them can be the caster, since the spell does harm; a wall between the caster and a creature keeps it from being picked.
+Cast with a higher slot, it lasts longer: 1 hour from a slot of level 4 and 8 hours from a slot of level 6 (the longest entry at or below the slot cast; a lower slot lasts as written). The engine times it so.
+It lasts up to 10 minutes. The engine times it, and when it ends, so does everything it put on creatures.
+It needs Concentration: it also ends if the caster loses Concentration or begins concentrating on another spell.
+Tier: auto. The engine rolls and applies all of this.
+Not checked against any rulebook.
+
+== hb-test-wide-mist
+"Wide Mist" (level 1 evocation, 120 feet, action, 1 hour, concentration).
+Components: Verbal and Somatic (speaking it gives away a hidden caster).
+On the spell lists of: wizard.
+Sorted under: control.
+Its roll: the entry does not say, and the steps cannot tell, so the list shows no roll for it.
+It is aimed at each creature in a 20-foot sphere.
+The engine does not do this; the DM does this: "Wide Mist: the DM disperses it."
+The sphere is centred on a point the caster picks within 120 feet; it catches every creature in it, the caster too if the caster is in it; a wall between the area's origin and a creature keeps that creature out.
+The area is Heavily Obscured for as long as the spell lasts.
+Cast with a higher slot, the area's size (20 feet) grows by 10 feet for each level above 1st, and so does what it leaves behind where it lies.
+It lasts up to 1 hour. The engine times it, and when it ends, so does everything it put on creatures.
+It needs Concentration: it also ends if the caster loses Concentration or begins concentrating on another spell.
+Tier: assist. The engine applies the steps above; the DM applies the rest of the description.
+When it is cast, the DM is shown the author's description (unless a step has already handed something to the DM) to apply what the steps do not.
+Not checked against any rulebook.
+DM: "Wide Mist: the DM disperses it."
+DM: Whatever the description says beyond the steps above.
+
+== hb-test-twin-pillar
+"Twin Pillar" (level 5 evocation, 60 feet, action, instant).
+Components: Verbal and Somatic (speaking it gives away a hidden caster).
+On the spell lists of: wizard.
+Sorted under: damage.
+Its roll: the target makes a Dexterity saving throw (read from its steps, since the entry does not say).
+Each creature in a cylinder 10 feet in radius and 40 feet high makes a Dexterity saving throw.
+On a failure it takes 5d6 fire damage and 5d6 radiant damage; on a success, half.
+A creature with Evasion (and not Incapacitated) takes none on a success and half on a failure.
+The cylinder is centred on a point the caster picks within 60 feet; it catches every creature in it, the caster too if the caster is in it; a wall between the area's origin and a creature keeps that creature out.
+Damage that is not behind an attack roll is rolled once, and every creature caught takes the same roll.
+Saving throws are against the caster's spell save DC.
+Cast with a higher slot, +1d6 damage for each level above 5th, to every damage step, not only the first (5d6 fire and 5d6 radiant).
+It is instant: nothing it does is kept as a lasting effect.
+Tier: auto. The engine rolls and applies all of this.
+Not checked against any rulebook.
+
 == hb-test-stray-hour
 "Stray Hour" (level 1 evocation, 60 feet, 1 hour, 12 hours).
 Components: Verbal and Somatic (speaking it gives away a hidden caster).

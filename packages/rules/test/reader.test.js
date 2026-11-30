@@ -199,6 +199,10 @@ const FIXTURES = [
   base('mixed-dice', 'Mixed Dice', { target: { creature: {} }, effects: [{ damage: '2d6', type: 'chosen' }, { heal: '1d4+2' }], choice: { of: 'damageType' }, higher: { slot: { damage: '1d8', heal: '1d4' }, level: { 5: '3d6' } } }),
   base('dawn-roar', 'Dawn Roar', { level: 9, time: '24 hours', duration: '30 days', target: { creature: { count: 3, repeat: true } }, costly: true, components: ['v', 's', 'm'],
     effects: [{ damage: '4d4', type: 'slashing', onZero: [{ remains: 'frozen-statue' }] }, { damage: '+2', type: 'piercing' }], higher: { targets: { 5: 4, 11: 5 } } }),
+  // #1060: a duration by slot level, an area that grows with the slot, and dice that grow every damage step.
+  base('long-watch', 'Long Watch', { level: 2, duration: '10 minutes', concentration: true, target: { creature: { count: 1 } }, tier: 'auto', effects: [{ condition: 'charmed' }], higher: { duration: { 4: '1 hour', 6: '8 hours' } } }),
+  base('wide-mist', 'Wide Mist', { level: 1, range: 120, duration: '1 hour', concentration: true, target: { area: { shape: 'sphere', size: 20 } }, tier: 'assist', terrain: { obscured: 'heavy' }, effects: [{ manual: 'Wide Mist: the DM disperses it.' }], higher: { slot: { size: 10 } } }),
+  base('twin-pillar', 'Twin Pillar', { level: 5, range: 60, target: { area: { shape: 'cylinder', size: 10, height: 40 } }, tier: 'auto', effects: [{ save: 'dex', half: true, onFail: [{ damage: '5d6', type: 'fire' }, { damage: '5d6', type: 'radiant' }] }], higher: { slot: { damage: '1d6', allDamage: true } } }),
   base('stray-hour', 'Stray Hour', { time: 'hour', duration: '12 hours', target: { self: true }, effects: [{ tempHp: '10' }] }),
   base('long-casts', 'Long Casts', { time: '12 hours', duration: '7 days', target: { self: true }, effects: [{ heal: '1d4' }] }),
   base('wall-gap', 'Wall Gap', { level: 4, school: 'transmutation', range: 'touch', target: { wall: {} }, tier: 'assist', choice: { of: 'shape' }, kinds: ['utility'],
@@ -367,7 +371,7 @@ test('a manual spell quotes its manual text and says the DM does this', () => {
 
 // ---------- every SRD spell ----------
 // Every number the entry holds, found without the reader: numeric leaves, strings with a digit (dice, "10 minutes"),
-// and the character levels that key `higher.level` and `higher.targets`. Ids and author text are not numbers.
+// and the character levels that key `higher.level` and `higher.targets` (and the slot levels of `higher.duration`). Ids and author text are not numbers.
 const NOT_NUMBERS = ['id', 'name', 'source', 'text', 'manual', 'summon', 'variants', 'blocks', 'set', 'spell', 'cost', 'classes', 'kinds', 'checked', 'resource', 'on'];   // "on" names a hook: d20 is not a number (Raise Dead's penalty, #899)
 function numbersIn(v, path, out) {
   if (typeof v === 'number') out.push(`${path}=${v}`);
@@ -377,7 +381,7 @@ function numbersIn(v, path, out) {
   else if (v && typeof v === 'object') for (const [k, x] of Object.entries(v)) {
     if (NOT_NUMBERS.includes(k)) continue;
     const at = path ? `${path}.${k}` : k;
-    if (/^higher\.(level|targets|range)$/.test(path)) out.push(`${at}:key=${+k}`);
+    if (/^higher\.(level|targets|range|duration)$/.test(path)) out.push(`${at}:key=${+k}`);
     numbersIn(x, at, out);
   }
   return out;

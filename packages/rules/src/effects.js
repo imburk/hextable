@@ -89,7 +89,17 @@ export function scaleSteps(def, casterLevel = 0, slot = def.level) {
   }
   const up = slot - def.level, bySlot = def.higher?.slot;
   if (up > 0 && bySlot) {
+    // `allDamage` (Flame Strike): the damage dice grow every damage step outside an `eachTurn` (those are grown below), not only the first.
+    const grownAll = new Set();
+    if (bySlot.allDamage === true && bySlot.damage) {
+      walk(steps, (st, at) => {
+        if (!('damage' in st) || String(at).includes('eachTurn')) return;
+        const sum = addDice(st.damage, bySlot.damage, up);
+        if (sum) { st.damage = sum; grownAll.add(st); } else unscaled = `the extra ${bySlot.damage} per slot level above ${def.level} on the ${st.type ?? ''} damage`.replace('  ', ' ');
+      });
+    }
     for (const key of ['damage', 'heal', 'tempHp']) {
+      if (key === 'damage' && grownAll.size) continue;
       if (!bySlot[key]) continue;
       // An attack the spell gives its caster (`arm`: Flame Blade) grows like a damage step of its own.
       const st = first(key) ?? (key === 'damage' ? first('arm')?.arm : null), sum = st && addDice(st[key], bySlot[key], up);
@@ -108,7 +118,7 @@ export function scaleSteps(def, casterLevel = 0, slot = def.level) {
         // The damage at the start of a turn is a step of the list, or one in the failure of a save in it (Conjure Elemental's 4d8).
         let inner = st.eachTurn.find((x) => 'damage' in x);
         if (!inner) walk(st.eachTurn, (x) => { if (!inner && 'damage' in x) inner = x; });
-        if (!inner || inner === lead) return;
+        if (!inner || inner === lead || grownAll.has(inner)) return;
         const sum = addDice(inner.damage, bySlot.damage, up);
         if (sum) inner.damage = sum; else unscaled = `the extra ${bySlot.damage} per slot level above ${def.level} on the damage at the start of each turn`;
       });
@@ -140,6 +150,24 @@ export function targetCount(def, casterLevel = 0, slot = def.level) {
   const up = slot - def.level;
   if (up > 0 && def.higher?.slot?.targets) n += def.higher.slot.targets * up;
   return n;
+}
+
+// A spell's duration for this slot (`higher.duration`: a table by slot level, Hunter's Mark's 8 hours from a level 3 slot and 24 from level 5): the entry at the highest level that is no higher than the slot, else the spell's own.
+// `higher.slot.hours` (Magic Circle) adds its hours for each level above the spell's own instead.
+export function durationAt(def, slot = def.level) {
+  const table = def.higher?.duration;
+  if (table && slot > def.level) {
+    const reached = Object.keys(table).map(Number).filter((l) => l <= slot).sort((x, y) => y - x)[0];
+    if (reached !== undefined) return table[reached];
+  }
+  const hours = def.higher?.slot?.hours;
+  return hours && slot > def.level ? `${parseInt(def.duration, 10) + hours * (slot - def.level)} hours` : def.duration;
+}
+
+// A spell's area as cast with this slot: `higher.slot.size` feet more of `size` for each slot level above the spell's own (Fog Cloud's 20-foot radius is 40 at level 2). The area is a copy; the spell's own is not changed.
+export function areaAt(def, area, slot = def.level) {
+  const up = slot - def.level, more = def.higher?.slot?.size;
+  return area && more && up > 0 ? { ...area, size: area.size + more * up } : area;
 }
 
 const feet = (range) => (range === 'self' ? 0 : range === 'touch' ? 5 : range);

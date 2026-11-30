@@ -3,7 +3,7 @@
 import { gridOf, col, key } from '../grid.js';
 import { CONTENT, SPELLS } from '../content/index.js';
 import { BRANCHES, CHOICES } from '../content/schema.js';
-import { begin, laterOf, rangeAt, run, scaleSteps, sharedRolls, targetCount, walk as walkSteps } from '../effects.js';
+import { areaAt, begin, durationAt, laterOf, rangeAt, run, scaleSteps, sharedRolls, targetCount, walk as walkSteps } from '../effects.js';
 import { breakConcentration, durationMinutes, effectsOf, endEffect, glyphKnown, endWards, LEAVING, ON, startEffect, thisTurn, turnKey } from '../durations.js';
 import { entered, shiftZone, snapshot, spaceOf, zonesOf } from '../zones.js';
 import { globesOf, inGlobe, silentAt } from '../terrain.js';
@@ -356,7 +356,7 @@ function metamagicFor(s, e, sp, a, slot) {
     out.range = r === 'touch' ? 30 : typeof r === 'number' && r >= 5 ? rangeAt(sp.def, e.level) * 2 : fail('Distant Spell is for a spell with a range of Touch or of 5 feet or more.');
   }
   if (has.extended) {
-    const m = durationMinutes(sp.def.duration);
+    const m = durationMinutes(durationAt(sp.def, slot));
     (m !== null && m >= 1) || fail('Extended Spell is for a spell that lasts 1 minute or longer.');
     const twice = Math.min(1440, m * 2);
     out.duration = twice % 60 === 0 ? `${twice / 60} hour${twice === 60 ? '' : 's'}` : `${twice} minutes`;
@@ -924,7 +924,7 @@ function imbueFor(s, e, sp, a, targets, ctx) {
 function castSpell(s, a, ctx, ev, item) {
     const e = ent(s, a.actor); control(s, e, ctx);
     confusedOnly(s, e, 'cast a spell');
-    const sp = SPELLS[a.spell];
+    let sp = SPELLS[a.spell];
     if (item) for (const k of ['via', 'slot', 'metamagic', 'empower', 'overchannel', 'repel', 'ritual']) a[k] === undefined || fail(`"${k}" is not for a spell cast from ${item.name}.`);
     // Cast through a feature (`a.via`, a feature with `freeCast`: Divine Intervention): any spell
     // of its list up to its level, prepared or not, with no slot, as part of the feature's action,
@@ -1015,6 +1015,8 @@ function castSpell(s, a, ctx, ev, item) {
     // Who or what it is aimed at. A spell aimed at creatures takes `target` (one) or `targets`.
     const slot = item ? item.level : ritual ? sp.level : sp.level > 0 ? (via?.freeCast.level ?? a.slot ?? sp.level) : 0;      // a free cast at a level (`freeCast.level`) is as from a slot of it
     const casterLevel = item ? 1 : e.level;           // an item casts at the lowest caster level
+    // `higher.slot.size` (Fog Cloud, Confusion): the area is larger for each slot level above the spell's own, for the cells laid out, the zone and the terrain alike (all read `sp.area`).
+    if (sp.area && sp.def.higher?.slot?.size) sp = { ...sp, area: areaAt(sp.def, sp.area, slot) };
     if (item?.self) [a.target, ...(a.targets ?? [])].every((id) => id === undefined || id === e.id) || fail(`${sp.name} from ${item.name} targets ${e.name} only.`);
     const mm = metamagicFor(s, e, sp, a, slot);
     // Silence: no sound can be made inside its sphere, so a spell with a Verbal component cannot be cast from there (Subtle Spell leaves the component out).
@@ -1206,8 +1208,8 @@ function castSpell(s, a, ctx, ev, item) {
     let fx = null;
     if (sp.def.duration !== 'instant' && !allLost) {
       if (sp.def.concentration) breakConcentration(s, ev, e.id, `${e.name} began concentrating on ${sp.name}`);
-      // `higher.slot.hours` (Magic Circle): so many more hours for each slot level above the spell's own.
-      const lasts = sp.def.higher?.slot?.hours && slot > sp.level ? `${parseInt(sp.def.duration, 10) + sp.def.higher.slot.hours * (slot - sp.level)} hours` : sp.def.duration;
+      // `higher.slot.hours` (Magic Circle) adds hours for each slot level above the spell's own; `higher.duration` (Hunter's Mark) gives it by slot level (effects.js, `durationAt`).
+      const lasts = durationAt(sp.def, slot);
       fx = startEffect(s, { name: sp.name, spell: a.spell, source: e.id, conc: sp.def.concentration, duration: mm.duration ?? lasts, level: Math.max(slot, sp.level) });
       // Whom a spell aimed at creatures (or at its caster) was aimed at, less those it can do nothing to: where the engine puts no part on any of them
       // (a spell the DM applies), this is how Dispel Magic knows the spell is on them (engine/rolls.js, dispel).
@@ -1314,7 +1316,7 @@ function castSpell(s, a, ctx, ev, item) {
     if (sp.def.tier !== 'auto' && !toldAlready && !allLost) ev.push({ type: 'manual', actor: e.id, name: sp.name, text: sp.def.text, partial: true, standing: sp.def.tier, spell: sp.id });
     if (unscaled && !open) note(`Cast ${item ? `at level ${slot}` : `with a level ${slot} slot`}. The engine could not add ${unscaled}; the DM does.`);
     if (fx?.bound) settle(s, ev, fx, targets);
-    else if (fx && fx.until === null) note(`${sp.name} lasts ${sp.def.duration}. The engine cannot time that; the DM ends it.`);
+    else if (fx && fx.until === null) note(`${sp.name} lasts ${durationAt(sp.def, slot)}. The engine cannot time that; the DM ends it.`);
     done();
 }
 

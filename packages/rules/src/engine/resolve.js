@@ -8,7 +8,7 @@ import { CONTENT, MONSTERS, MONSTER_ACTIONS, SPELLS, summonTemplate, TILES } fro
 import { leaveForm, takeForm } from '../forms.js';
 import { DAMAGE_TYPES } from '../content/schema.js';
 import { srcOf } from '../homebrew.js';
-import { begin, chooseDamageType, CUBE_AIM_MAX, run, scaleSteps, sharedRolls, turnSteps, walk as walkSteps } from '../effects.js';
+import { begin, chooseDamageType, CUBE_AIM_MAX, durationAt, run, scaleSteps, sharedRolls, turnSteps, walk as walkSteps } from '../effects.js';
 import { breakConcentration, concentrationCheck, confusedNow, concentrationLost, damaged, effectsOf, endEffect, endWards, LEAVING, fightOver, holds, ON, restamp, ROUND, roundStarted, startEffect, thisTurn, turnEnded, turnKey, turnStarted, useUp } from '../durations.js';
 import { apart, concealed, footprint, FT, ground, hasColumn, landing, overlapAt, paired, STEP_FREE, STEP_MAX, submerged, surfaces, under, unseenAt, HEADROOM, WALL_HEIGHT } from '../space.js';
 import { objectKnown, raised, seenName, sightRule, unknown } from '../vision.js';
@@ -1647,7 +1647,7 @@ export function castReaction(s, e, sp, slot, trigger, against, ev, targets = [e.
   if (dtype) chooseDamageType(steps, dtype);                // a Reaction to damage of a type (`reaction.of`): "chosen" is the type taken
   let fx = null;
   if (sp.def.duration !== 'instant') {
-    fx = startEffect(s, { name: sp.name, spell: sp.id, source: e.id, conc: sp.def.concentration, duration: sp.def.duration, level: Math.max(slot || 0, sp.level) });
+    fx = startEffect(s, { name: sp.name, spell: sp.id, source: e.id, conc: sp.def.concentration, duration: durationAt(sp.def, slot || sp.level), level: Math.max(slot || 0, sp.level) });
     ev.push({ type: 'effectStart', fx: fx.id, name: fx.name, source: e.id, conc: fx.conc, lasts: fx.lasts, targets: [...targets] });
   }
   const st = spellStats(e, s, sp.id), depth = s.stack?.length ?? 0;
@@ -1816,7 +1816,7 @@ export function hitNamed(s, e, atk, list, spare = 0) {
 // Pay for and cast hit spell `sp` on `t`, `e`'s attack having hit: the Bonus Action, and a slot of level `slot` or a use of the feature `via`. A foe who sees it
 // may Counterspell it: that wastes the Bonus Action, keeps the slot (as `castSpell` does) and leaves the attack's own damage. Otherwise returns what the cast
 // adds: its scaled `steps`, to be rolled with the damage (`withHit`) or run after it. A lasting spell starts its effect (Concentration replaces the old).
-function castOnHit(s, e, t, sp, way, ev) {
+export function castOnHit(s, e, t, sp, way, ev) {
   const slotFlag = s.encounter.flags.slot, slot = way.via ? 0 : way.slot;
   s.encounter.budget.bonus--;
   if (way.via) e.uses[way.via.id]--;
@@ -1833,7 +1833,7 @@ function castOnHit(s, e, t, sp, way, ev) {
   let fx = null;
   if (sp.def.duration !== 'instant') {
     if (sp.def.concentration) breakConcentration(s, ev, e.id, `${e.name} began concentrating on ${sp.name}`);
-    fx = startEffect(s, { name: sp.name, spell: sp.id, source: e.id, conc: sp.def.concentration, duration: sp.def.duration, level: Math.max(slot || 0, sp.level) });
+    fx = startEffect(s, { name: sp.name, spell: sp.id, source: e.id, conc: sp.def.concentration, duration: durationAt(sp.def, slot || sp.level), level: Math.max(slot || 0, sp.level) });
     ev.push({ type: 'effectStart', fx: fx.id, name: fx.name, source: e.id, conc: fx.conc, lasts: fx.lasts, targets: [t.id] });
   } else fx = boundEffect(s, sp.name, e.id, steps, sp.id);      // an instant spell's timed parts (T118): a bound effect holds them, and `hitAfter` settles it
   return { sp, slot: slot || sp.level, steps, unscaled, fx };
