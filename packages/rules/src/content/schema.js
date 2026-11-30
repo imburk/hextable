@@ -2081,7 +2081,7 @@ function lintGrants(g, cls, say, owner = null) {
     if (s && typeof s === 'object' && Array.isArray(s.from)) {
       if (cls === FEAT_CLASS && !IN_SPECIES) say('a feat or an item cannot give skills from a list: only a feature of a subclass can');
       else if (IN_SPECIES && s.expertise !== undefined) say('a species\' skills from a list give proficiency only: `expertise` is a subclass feature\'s');
-      else if (!(isInt(s.n) && s.n > 0 && s.n <= 5 && Object.keys(s).every((k) => ['n', 'from', 'expertise'].includes(k)) && allOf(Object.keys(SKILLS))(s.from) && new Set(s.from).size === s.from.length && s.from.length >= 1 && s.n <= s.from.length)) say('skills from a list is { n, from: [skills], expertise? }: n is 1 to 5, the list has 1 or more different skills and at least n of them (n as long as the list gives them with no choice)');
+      else if (!(isInt(s.n) && s.n > 0 && s.n <= 5 && Object.keys(s).every((k) => ['n', 'from', 'expertise'].includes(k)) && allOf(Object.keys(SKILLS))(s.from) && new Set(s.from).size === s.from.length && s.from.length >= (IN_SPECIES ? 1 : 2) && s.n <= s.from.length)) say('skills from a list is { n, from: [skills], expertise? }: n is 1 to 5, the list has 2 or more different skills (a species may give one) and at least n of them (n as long as the list gives them with no choice)');
       else if (s.expertise !== undefined && s.expertise !== true) say('skills.expertise is true or left out');
     } else if (!(s && isInt(s.n) && s.n > 0 && ['class', 'any'].includes(s.from))) say('skills is { n, from: class | any }, or { n, from: [skills] }');
     else if (s.expertise !== undefined) say('skills.expertise is for skills chosen from a list');
