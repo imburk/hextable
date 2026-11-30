@@ -557,7 +557,7 @@ async function solo(browser, url, label0, opts, tag) {
         await shot(page, `homebrew-solo-monster-${tag}`);
         await choose('sample-pack.json', SAMPLE);
         const n = await page.$$eval('#pm-review .pm-entry[data-entry]', (l) => l.length);
-        if (n !== 29) throw new Error(`${n} entries`);
+        if (n !== 30) throw new Error(`${n} entries`);
         const t2 = await page.textContent('#pm-review');
         if (!/19 auto, 10 assist, 1 manual/.test(t2) || !/Add to this game/.test(await page.textContent('#pm-go'))) throw new Error(t2.slice(0, 300));
         await page.evaluate(() => { const d = document.querySelector('#pm-review .pm-entry[data-entry]'); d.open = true; d.querySelector('.pm-try-btn').click(); });
