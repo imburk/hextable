@@ -242,7 +242,7 @@ test("Moonbeam moved onto a creature the DM hid: it is found, as one caught when
   assert.equal(of(r.events, "save").filter((e) => e.id === lurker.id).length, 1);
 });
 
-test("a zone's later action: only its caster's, a player is told nothing of another's; outside a fight it is free and starts none", () => {
+test("a zone's later action: only its caster's; outside a fight a move onto a known creature starts the fight and is not taken, and an empty point is free", () => {
   const s = field(), b = spawn(s, "goblin-warrior", 12, 0);
   s.entities.cleric.owner = "ben";
   fight(s); turnOf(s, "wizard");
@@ -252,7 +252,31 @@ test("a zone's later action: only its caster's, a player is told nothing of anot
   bad(apply(s, { type: "again", actor: "cleric", effect: fx.id, hex: { q: 12, r: 0 } }, BEN), /No such effect/);
   ok(apply(s, { type: "endEncounter" }, DM));
   assert.ok(fxOf(s, "Moonbeam"), "still running");
+  // An empty point: free, no fight.
+  const r0 = ok(apply(s, { type: "again", actor: "wizard", effect: fx.id, hex: { q: 9, r: 0 } }, PAT));
+  assert.equal(s.encounter, null);
+  assert.equal(of(r0.events, "zoneMoved").length, 1);
+  // Onto a creature the party knows of: the fight starts and the area stays where it was, however often it is tried (no free sweep).
   const r = ok(apply(s, { type: "again", actor: "wizard", effect: fx.id, hex: { q: 12, r: 0 } }, PAT));
-  assert.equal(s.encounter, null, "as a creature walking into a zone starts none");
-  assert.equal(of(r.events, "zone").filter((e) => e.id === b.id).length, 1);
+  assert.ok(s.encounter, "the fight starts");
+  assert.equal(of(r.events, "zoneMoved").length + of(r.events, "zone").length + of(r.events, "save").length, 0, "and the action is not taken");
+  assert.deepEqual([fx.zone.origin.q, fx.zone.origin.r], [9, 0]);
+  assert.equal(b.hp, 300);
+  turnOf(s, "wizard");
+  const r2 = ok(apply(s, { type: "again", actor: "wizard", effect: fx.id, hex: { q: 12, r: 0 } }, PAT));
+  assert.equal(of(r2.events, "zone").filter((e) => e.id === b.id).length, 1, "on its turn in the fight it is");
+});
+
+test("a player may move the area only where the party has seen; the DM anywhere", () => {
+  const s = field(); spawn(s, "goblin-warrior", 3, 3);
+  fight(s); turnOf(s, "wizard");
+  ok(apply(s, { type: "cast", actor: "wizard", spell: "moonbeam", hex: { q: 6, r: 0 } }, PAT));
+  const fx = fxOf(s, "Moonbeam");
+  s.map.regions.push({ id: "r1", name: "Hid", level: s.map.levels[0].id, hexes: Object.keys(s.map.levels[0].tiles).filter((k) => Number(k.split(",")[0]) >= 10), revealed: false });
+  later(s, "wizard");
+  const before = JSON.stringify(s);
+  bad(apply(s, { type: "again", actor: "wizard", effect: fx.id, hex: { q: 12, r: 0 } }, PAT), /place the party has seen/);
+  bad(apply(s, { type: "again", actor: "wizard", effect: fx.id, hex: { q: 9, r: 0 } }, PAT), /place the party has seen/, "its edge would reach in");
+  assert.equal(JSON.stringify(s), before);
+  ok(apply(s, { type: "again", actor: "wizard", effect: fx.id, hex: { q: 12, r: 0 } }, DM));
 });

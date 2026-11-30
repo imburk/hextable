@@ -166,6 +166,8 @@ test("Aid ending on a creature a drain has brought below Aid's own points: the m
     assert.equal(r.events.some((e) => e.type === "died" && e.id === "wizard"), dies);
     assert.deepEqual(r.events.filter((e) => e.type === "maxHp" && e.id === "wizard").map((e) => e.maxHp), [Math.max(0, left - 5)]);
     if (dies) assert.equal(w.hp, 0);
+    // What Aid's end could not take (the maximum stopped at 0) had been taken by the drain: it comes off `maxLost`, so the two still add up to the sheet's own maximum.
+    assert.equal(w.maxHp + (w.maxLost ?? 0), n + left - 5, `left ${left}: the maximum and what a Long Rest gives back make the creature's own maximum`);
   }
 });
 

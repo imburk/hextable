@@ -1060,7 +1060,7 @@ function lintHit(e, say) {
 // `open: true` (#1017): the cast runs none of the steps and names nothing; it only starts the spell, and the steps are the later action's alone ("until the spell ends, you can take a Bonus Action to ...").
 // `move: feet` (#1017), on a spell with a `zone` and only there: the later action moves the area up to so many feet, and the zone's own steps go off on a creature it moves onto, as on one that enters (Moonbeam).
 // The steps an open cast would make before its steps run (engine/casting.js): none of them may be in an open spell.
-const CAST_MADE = ['summon', 'wall', 'glyph', 'portal', 'imbue', 'teleport'];
+const CAST_MADE = ['summon', 'wall', 'glyph', 'portal', 'imbue', 'teleport', 'polymorph'];
 export const AGAIN_TIMES = ['action', 'bonus'], AGAIN_AIMS = ['new', 'same'];
 function lintAgain(e, say) {
   const g = e.again;

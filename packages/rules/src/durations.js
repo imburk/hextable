@@ -84,6 +84,8 @@ export function lowerMaxHp(s, ev, t, n, drained = false) {
   const was = t.maxHp;
   t.maxHp = Math.max(0, t.maxHp - n);
   if (drained && was > t.maxHp) t.maxLost = (t.maxLost ?? 0) + (was - t.maxHp);
+  // An effect's own points that could not be taken (the maximum stopped at 0) were taken by a drain before: they come off `maxLost`, or a Long Rest after a revival would give back more than the sheet has.
+  else if (!drained && t.maxLost && n > was - t.maxHp) { t.maxLost = Math.max(0, t.maxLost - (n - (was - t.maxHp))); if (!t.maxLost) delete t.maxLost; }
   t.hp = Math.min(t.hp, t.maxHp);
   ev.push({ type: 'maxHp', id: t.id, maxHp: t.maxHp, hp: t.hp });
   if (t.maxHp > 0) return;

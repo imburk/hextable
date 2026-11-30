@@ -790,7 +790,7 @@ class Reading {
       if (!isInt(g.move)) return this.bad('`again` on a spell with a zone is { time, move: feet }.');
       if (this.def.zone === undefined) return this.bad('`again.move` is for a spell with a zone.');
       this.num('again.move', g.move, 'feet');
-      return this.line(`On a later turn, as ${as}, the caster can move the area up to ${g.move} feet (from where its point is, to a point it names; no range from the caster and no sight is asked), while the spell lasts and the caster is its source. A creature the area moves onto has entered it${Array.isArray(this.def.zone?.on) && this.def.zone.on.includes('enter') ? ': the zone goes off on it as on one that walks in' : ', and this zone does nothing to a creature for entering'}; one that stays inside as it moves is not caught again by the move. ${not}`);
+      return this.line(`On a later turn, as ${as}, the caster can move the area up to ${g.move} feet (from where its point is, to a point it names where the party has seen; no range from the caster and no line of sight is asked), while the spell lasts and the caster is its source. A creature the area moves onto has entered it${Array.isArray(this.def.zone?.on) && this.def.zone.on.includes('enter') ? ': the zone goes off on it as on one that walks in' : ', and this zone does nothing to a creature for entering'}; one that stays inside as it moves is not caught again by the move. Outside a fight, a harmful area moved onto a creature the caster's side knows of starts the fight instead, and is not moved. ${not}`);
     }
     // `open` (engine/casting.js): the cast runs none of the steps; they are the later action's alone.
     if (g.open === true) {

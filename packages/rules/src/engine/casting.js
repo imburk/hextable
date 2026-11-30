@@ -5,7 +5,7 @@ import { CONTENT, SPELLS } from '../content/index.js';
 import { BRANCHES, CHOICES } from '../content/schema.js';
 import { begin, rangeAt, scaleSteps, sharedRolls, targetCount, walk as walkSteps } from '../effects.js';
 import { breakConcentration, durationMinutes, effectsOf, endEffect, glyphKnown, endWards, ON, startEffect, thisTurn, turnKey } from '../durations.js';
-import { entered, holds, shiftZone, snapshot, spaceOf, zonesOf } from '../zones.js';
+import { entered, shiftZone, snapshot, spaceOf, zonesOf } from '../zones.js';
 import { globesOf, inGlobe, silentAt } from '../terrain.js';
 import { apart, footprint, FT, gap, ground, landing, overlapAt, sizeOf, under, unseenAt } from '../space.js';
 import { canSee, hiddenFrom, lightAt } from '../sight.js';
@@ -696,7 +696,7 @@ function againSpell(s, a, ctx, ev) {
   again || fail(`${fx.name} has no later action.`);
   up(e) || fail(`${e.name} is down.`);
   able(e);
-  if (again.move !== undefined) return againMove(s, a, ev, e, fx, sp, again);
+  if (again.move !== undefined) return againMove(s, a, ctx, ev, e, fx, sp, again);
   const time = again.time, same = again.aim === 'same';
   const casterLevel = e.level, slot = fx.level ?? sp.level;
   const range = typeof sp.range === 'number' ? rangeAt(sp.def, casterLevel) : sp.range;
@@ -769,10 +769,12 @@ function againSpell(s, a, ctx, ev) {
 
 // A zone spell's later action (`again: { time, move }`; the #1017 amendment): the area is put somewhere else, whole, up to `move` feet from where its point is, and the zone's own steps go off on every
 // creature it moves onto, as on one that enters it (Moonbeam: "you can take a Magic action on later turns to move the Cylinder up to 60 feet ... A creature also makes this save when the spell's area
-// moves into its space"). `{ type: 'again', actor, effect, hex }`. No range from the caster and no sight is asked (the SRD asks for neither, and `moveZone` asks for neither). A creature that stays inside
-// as the area moves is not caught again by the move. A creature newly in it is revealed first, as one caught in the area when the spell is cast is; a zone that leaves some creatures alone and says
-// nothing of them (`seen`, `foes`) reveals nobody. Every refusal comes before anything is spent or changed, and none depends on who stands where.
-function againMove(s, a, ev, e, fx, sp, again) {
+// moves into its space"). `{ type: 'again', actor, effect, hex }`. No range from the caster and no line of sight is asked (the SRD asks for neither, and `moveZone` asks for neither), but a player may
+// put it only where the party has seen: every cell of the area there must be one the party has explored (else a beam swept through unexplored rooms would roll dice for whoever stands in them).
+// A creature that stays inside as the area moves is not caught again by the move. A creature the DM hid that the zone goes off on is revealed, as one caught in the area when the spell is cast is.
+// Outside a fight a harmful zone moved onto a creature its caster's side knows of starts the fight and is not moved, as `again` at a new aim and a cast do: decided on known creatures only, so the
+// answer never depends on a hidden one. Every refusal comes before anything is spent or changed, and none depends on a creature the party does not know of.
+function againMove(s, a, ctx, ev, e, fx, sp, again) {
   const z = fx.zone;
   (z && z.origin && !z.follows) || fail(`${fx.name} has no area to move.`);
   for (const k of ['toward', 'target', 'targets']) a[k] === undefined || fail(`${sp.name}'s area is moved to a point: leave out "${k}".`);
@@ -781,9 +783,16 @@ function againMove(s, a, ev, e, fx, sp, again) {
   const feet = G.dist(z.origin, to) * FT;
   feet > 0 || fail(`${fx.name} is there already.`);
   feet <= again.move || fail(`That is ${feet} ft. ${fx.name} moves ${again.move} ft.`);
+  const player = ctx.role !== 'dm';
+  // A player is told nothing about a place the party has not seen, not even whether there is ground there.
+  if (player && unseenAt(s.map, landing(s.map, to, z.origin.z) ?? { q: to.q, r: to.r, z: z.origin.z })) fail(`Pick a place the party has seen for ${fx.name}.`);
   const ground = landing(s.map, to, z.origin.z) || fail("There's nothing there for it to stand on.");      // the height is found from where the area is now, not from where the caster stands
   const at = { q: to.q, r: to.r, z: ground.z }, lay = aimArea(s, e, fx.name, z.area, Infinity, at), origin = lay.origin ?? at;
   lay.hexes.length > 0 || fail(`The engine cannot lay out ${fx.name} there.`);
+  if (player && lay.hexes.some((h) => unseenAt(s.map, landing(s.map, h, origin.z) ?? { q: h.q, r: h.r, z: origin.z }))) fail(`Pick a place the party has seen for ${fx.name}: part of its area would lie where the party has not been.`);
+  const zoneBefore = snapshot(s);
+  const onto = !s.encounter && sp.harmful ? lay.targets.find((t) => t.side !== e.side && knownTo(s, e, t) && !zoneBefore?.[t.id]?.has(fx.id)) : null;
+  if (onto) return engage(s, e, onto, ev);      // the fight is with the one it would land on, wherever that is
   if (s.encounter) {
     need(s, e, time);
     if (time === 'action' && s.encounter.flags[`surge:${e.id}`] && s.encounter.flags[`magic:${e.id}`]) fail('The extra action from Action Surge can\'t be used for a Magic action.');
@@ -791,12 +800,14 @@ function againMove(s, a, ev, e, fx, sp, again) {
     s.encounter.budget[time]--;
   }
   showPlace(s, e, ev);
-  const before = snapshot(s), from = { q: z.origin.q, r: z.origin.r };
+  const before = zoneBefore, from = { q: z.origin.q, r: z.origin.r };
   ev.push({ type: 'act', actor: e.id, action: `again:${sp.id}`, name: sp.name, hexes: lay.hexes, targets: [] });
   ev.push({ type: 'zoneMoved', fx: fx.id, name: fx.name, by: e.id, from, to: { q: origin.q, r: origin.r } });
   shiftZone(s, ev, KIT, fx, { hexes: lay.hexes, origin });
-  if (z.on.includes('enter') && !z.seen && !z.foes) for (const t of living(s)) if (holds(s, fx, t) && !before?.[t.id]?.has(fx.id)) reveal(s, t, ev);
-  entered(s, ev, KIT, before);
+  // Those the zone went off on are revealed, and the players are told of them before what happened to them (the `revealed` events are put ahead of the zone's own).
+  const evAt = ev.length, found = [];
+  for (const id of entered(s, ev, KIT, before)) if (s.entities[id]) reveal(s, s.entities[id], found);
+  ev.splice(evAt, 0, ...found);
   if (sp.def.tier !== 'auto' && !ev.some((x) => x.type === 'manual' && !x.partial)) ev.push({ type: 'manual', actor: e.id, name: sp.name, text: sp.def.text, partial: true, standing: sp.def.tier, spell: sp.id });
   checkEnd(s, ev);
 }
