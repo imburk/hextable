@@ -60,7 +60,7 @@ test("Flame Arrows: +1d6 fire on a bow's hits, a use spent by every shot, hit or
   assert.equal(part().uses, 3);
   assert.equal(extrasOf(s, s.entities.hero, s.entities.hero.attacks.find((a) => a.id === "longbow")).length, 1);
   assert.deepEqual(extrasOf(s, s.entities.hero, s.entities.hero.attacks.find((a) => a.id === "longsword")), [], "not the sword");
-  assert.equal(armedOf(s, "longbow").magic, true, "an imbue with only extra dice still makes the bow magical");
+  assert.ok(armedOf(s, "longbow").imbued?.length, "an imbued bow: its damage counts as magical (resolve.js, `attack.nonmagical`), though it is no magic weapon for Magic Weapon");
   assert.equal(armedOf(s, "longsword").magic, undefined);
   const left = [];
   for (let i = 0; i < 3; i++) {
@@ -86,7 +86,7 @@ test("a use spent per hit is not spent by a miss", () => {
   assert.ok(misses > 0, "some shots missed");
 });
 
-test("Elemental Weapon: the chosen type, more dice with a higher slot, and the weapon counts as magic", () => {
+test("Elemental Weapon: the chosen type, more dice with a higher slot, and its damage counts as magical", () => {
   for (const [slot, dice] of [[3, "1d4"], [5, "2d4"]]) {
     const s = field();
     ok(apply(s, { type: "cast", actor: "hero", spell: "hb-elemental-weapon", target: "hero", slot, weapon: "longsword", choice: "cold" }, DM));
@@ -95,7 +95,7 @@ test("Elemental Weapon: the chosen type, more dice with a higher slot, and the w
     const ev = ok(apply(s, { type: "attack", actor: "hero", target: "m1", attack: "longsword" }, DM)).events;
     if (ev.find((e) => e.type === "attack").hit) assert.deepEqual(types(ev), ["slashing", "cold"]);
     assert.equal(imbues(s).length, 1, "no uses: it stays");
-    assert.equal(armedOf(s).magic, true, "the weapon counts as magic: the imbue changed it");
+    assert.ok(armedOf(s).imbued?.length, "imbued: its damage counts as magical");
   }
 });
 

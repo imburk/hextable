@@ -1992,7 +1992,7 @@ export function resolveAttack(s, e, t, atk0, ev, extra = {}, { brutal = null, cu
   // An Unarmed Strike is a melee attack made with the body, not "an attack with a weapon" (SRD, Unarmed Strike): `weapon` is false for it, and
   // `unarmed` says so, so a rider the SRD gives to "a weapon or an Unarmed Strike" can still tell it from a spell (`attack.weaponOrUnarmed`).
   const unarmed = isUnarmed(atk);
-  damage(s, t, dealtHit(s, e, t, [{ amount: r.total, type: atk.dtype, dice: r.dice, bonus: r.bonus, by: e.id }, ...extras, ...hitParts(s, e, t, casts, crit)], { hit: true, weapon: !atk.spell && !unarmed, unarmed, ranged: atk.type === 'ranged', ...(atk.abil ? { str: atk.abil === 'str' } : {}) }, crit), null, ev, { crit, ...(cut ? { cut } : {}), source: { weapon: !atk.spell && !unarmed, magical: !!atk.spell || atk.magic === true } });
+  damage(s, t, dealtHit(s, e, t, [{ amount: r.total, type: atk.dtype, dice: r.dice, bonus: r.bonus, by: e.id }, ...extras, ...hitParts(s, e, t, casts, crit)], { hit: true, weapon: !atk.spell && !unarmed, unarmed, ranged: atk.type === 'ranged', ...(atk.abil ? { str: atk.abil === 'str' } : {}) }, crit), null, ev, { crit, ...(cut ? { cut } : {}), source: { weapon: !atk.spell && !unarmed, magical: !!atk.spell || atk.magic === true || !!atk.imbued?.length } });
   useUp(s, ev, boost.spent);                                      // the last use of an imbue's extra dice is spent with this hit (imbue.js)
   if (atk.onHit === 'prone') condition(s, t, 'prone', ev);
   if (brutal && !t.dead) strikeEffect(s, e, t, brutal, ev);
