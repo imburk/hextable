@@ -318,7 +318,8 @@ test('a step\'s reading says whether the engine can tell each tag, and is consis
 test('a modifier\'s reading says "the engine never applies this" for exactly the tags that cannot take effect at its hook', () => {
   for (const hook of HOOKS.filter((h) => !['hp.max', 'carry'].includes(h))) for (const tag of TAGS) {
     const r = readSpell([{ modifier: { on: hook, op: 'add', value: 1, when: [tag] }, ends: { on: 'turnEnd' } }]);
-    const dead = !(JUDGED_ON[hook].includes(tag)) || (NEVER_TRUE[hook] ?? []).includes(tag);
+    // #1054 (T128 (1)): a tag judged only for a character's own attack (JUDGED_SOMETIMES) is not "never" in a spell either: the spell's lasting effect sits on a character, whose attack from its sheet is judged.
+    const dead = !(JUDGED_ON[hook].includes(tag) || (JUDGED_SOMETIMES[hook] ?? []).includes(tag)) || (NEVER_TRUE[hook] ?? []).includes(tag);
     assert.equal(has(r, /The engine never applies this/), dead, `${hook} ${tag}: ${r.lines.join(' / ')}`);
     assert.equal(has(r, /^Tier: auto, but the engine never applies the parts said above never to take effect/), dead, `${hook} ${tag}: the tier sentence`);
     if (!dead) assert.equal(has(r, /^Tier: auto\. The engine rolls and applies all of this/) || has(r, /only for (a character's attack|the damage of an attack a character makes)/), true, `${hook} ${tag}`);

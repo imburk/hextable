@@ -683,7 +683,7 @@ The caster gets proficiency with the tool thieves tools.
   While the effect lasts, a check with that skill or tool adds the Proficiency Bonus, once, if the creature is not proficient in it already (Expertise included, which is not doubled again), and counts as a check that uses a proficiency; the creature's sheet is not changed.
   It lasts as long as the spell.
 The caster gets on a Critical Hit with a weapon, one more of the weapon's damage dice rolled once (not doubled) and added to the damage it deals.
-  It holds only when it is a melee attack and the attack is made with a weapon (an Unarmed Strike is not). The engine never applies this: at the damage it deals it cannot tell whether it is a melee attack, and it skips a modifier it cannot be sure of, without telling anyone.
+  It holds only when it is a melee attack and the attack is made with a weapon (an Unarmed Strike is not). The engine can tell whether it is a melee attack only for the damage of an attack a character makes from its own sheet; for the damage of a spell or of a creature's action it cannot, and there it skips the modifier without telling anyone.
   It lasts as long as the spell.
 The caster gets on a Critical Hit with a weapon, 2 more of the weapon's damage dice rolled once (not doubled) and added to the damage it deals.
   It holds only when the attack is made with a weapon (an Unarmed Strike is not).
@@ -1130,14 +1130,14 @@ Its roll: no attack roll and no saving throw (read from its steps, since the ent
 It is cast as a Reaction, by the caster's standing instruction for it (never, always, or ask; the default is never, so nothing happens until the player sets it), when the caster takes damage of one of these types, from any source, before it lands (the type taken is the spell's chosen damage type; with damage of more than one of them at once the engine does not cast it, and the DM is told); it is aimed at the caster: fire, cold or thunder.
 The damage type is not chosen by hand: it is the type of the damage that set the Reaction off, and each step below that says "chosen" uses it.
 The caster gets +1d6 damage of the chosen type added to the damage it deals.
-  The first roll it applies to uses it up. It holds only when the damage comes from an attack roll that hit and it is a melee attack. The engine never applies this: at the damage it deals it cannot tell whether it is a melee attack, and it skips a modifier it cannot be sure of, without telling anyone.
+  The first roll it applies to uses it up. It holds only when the damage comes from an attack roll that hit and it is a melee attack. The engine can tell whether it is a melee attack only for the damage of an attack a character makes from its own sheet; for the damage of a spell or of a creature's action it cannot, and there it skips the modifier without telling anyone.
   It ends at the start of its next turn, or when the fight ends, even if the spell's time runs out first; ending the spell early ends it too.
 The caster gets Resistance to damage of the chosen type.
   It ends at the start of its next turn, or when the fight ends, even if the spell's time runs out first; ending the spell early ends it too.
 It is aimed at the caster alone.
 Cast with a higher slot, +1d6 for each level above 1st.
 It lasts up to 1 round. The engine times it, and when it ends, so does everything it put on creatures.
-Tier: auto, but the engine never applies the parts said above never to take effect, and tells nobody.
+Tier: auto. The engine rolls and applies all of this.
 Not checked against any rulebook.
 
 == hb-test-unmake
