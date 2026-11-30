@@ -561,3 +561,16 @@ test("two homebrew species that match give none and a note naming both (SP8)", (
   assert.match(why, /More than one homebrew species of this table matches it \(Ash Dwarf, pack ash-folk; Ash, pack kiln-folk\)/);
   assert.equal(report.loadable, true, report.problems.join("; "));
 });
+
+// Issue #1042 part 1: a species feature that gives one skill outright (the 2014 Half-Orc's Menacing) is no choice: the sheet's proficiency is the species', not a class or background pick.
+test("a homebrew species that gives a fixed skill takes it off the sheet's list with no choice and no note (#1042)", () => {
+  const menace = hbSpecies("grit-folk", "Grit Dwarf", { features: [{ id: "hb-grit-folk-menace", name: "Menace", level: 1, tier: "auto", checked: false, text: "You are trained in one skill.", grants: { skills: { n: 1, from: ["insight"] } } }] });
+  const ON = overlayOf([spDoc("grit-folk", [menace])]);
+  const { character, report } = using(ON, () => importFgxml(asRace("Grit Dwarf", { speed: 25 })));
+  assert.equal(report.loadable, true, report.problems.join("; "));
+  assert.equal(character.species.choices, undefined, "nothing was picked");
+  assert.ok(![...character.skills, ...(character.extraSkills ?? [])].includes("insight"), "Insight is the species', so the sheet does not list it");
+  assert.deepEqual([...character.skills, ...character.extraSkills].sort(), ["history", "medicine", "religion"]);
+  assert.ok(!report.adjustments.some((a) => a.what === "Menace"), "no 'choose' adjustment for it");
+  using(ON, () => { assert.deepEqual(validate(character), []); assert.ok(derive(character).record.skills.includes("insight")); });
+});

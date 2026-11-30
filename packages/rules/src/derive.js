@@ -340,9 +340,12 @@ function weaponTrained(w, words) {
 // them. `got` is what counts: the skills named that are on the list, each once, at most n. A feature's option never gives one (the gate refuses it).
 // A species' feature may give one too (docs/specs/species.md, S3: Keen Senses); its pick is in the sheet's `species.choices`, by the feature's own id.
 const pickedFor = (sheet, x) => (x.species ? (sheet.species?.choices && typeof sheet.species.choices === 'object' && Object.hasOwn(sheet.species.choices, x.key) ? sheet.species.choices[x.key] : undefined) : sheet.choices?.[x.f.id]);
+// A list as long as `n` (the 2014 Half-Orc's Menacing: `{ n: 1, from: ['intimidation'] }`) is a fixed grant: every skill on it, no pick on the sheet.
+export const fixedSkills = (g) => Array.isArray(g?.from) && g.n === g.from.length;
 function skillPicks(sheet, cf) {
   return cf.filter((x) => !x.option && Array.isArray(x.f.grants?.skills?.from)).map((x) => {
     const g = x.f.grants.skills, got = [];
+    if (fixedSkills(g)) return { x, g, got: [...g.from] };
     for (const k of listOf([pickedFor(sheet, x)].flat())) if (g.from.includes(k) && !got.includes(k) && got.length < g.n) got.push(k);
     return { x, g, got };
   });
@@ -879,7 +882,12 @@ export function validate(sheet) {
   // (from its class, its background, a feat or another feature) may be named: it gives no second proficiency, and `expertise: true` still gives the Expertise (a sheet imported from
   // another system lists every skill the character has, the feature's among them).
   for (const { x, g } of picks) {
-    const f = x.f, raw = pickedFor(sheet, x), named = typeof raw === 'string' ? [raw] : Array.isArray(raw) ? raw : raw === undefined ? [] : null;
+    const f = x.f;
+    if (fixedSkills(g)) {                                           // no pick: the skills are given; only a background listing it again is told
+      if (x.species) for (const k of g.from) if (Array.isArray(sheet.extraSkills) && sheet.extraSkills.includes(k)) say(`${nice(k)} comes from ${f.name}: take it out of the background's skills.`);
+      continue;
+    }
+    const raw = pickedFor(sheet, x), named = typeof raw === 'string' ? [raw] : Array.isArray(raw) ? raw : raw === undefined ? [] : null;
     if (named === null || named.some((k) => typeof k !== 'string')) continue;                       // "Its choices name options." says so
     const names = g.from.map(nice).join(', '), plural = g.n === 1 ? '' : 's', seen = new Set();
     for (const k of named) {
@@ -993,7 +1001,7 @@ function checkSpecies(sheet, sp, say) {
     else if (!sp.ability.includes(s.ability)) say(`The ${sp.name}'s spells use ${names}; "${String(s.ability).slice(0, 20)}" is not one of them.`);
   } else if (s.ability !== undefined) say(`The ${sp.name} has no spellcasting ability to choose.`);
   if (s.choices !== undefined) {
-    const lin = lineageOf(sp, sheet), open = new Set([...sp.features, ...(lin ? lin.features : [])].filter((f) => f.options || Array.isArray(f.grants?.skills?.from)).map((f) => f.id));
+    const lin = lineageOf(sp, sheet), open = new Set([...sp.features, ...(lin ? lin.features : [])].filter((f) => f.options || (Array.isArray(f.grants?.skills?.from) && !fixedSkills(f.grants.skills))).map((f) => f.id));
     if (!(s.choices && typeof s.choices === 'object' && !Array.isArray(s.choices) && Object.values(s.choices).every((v) => typeof v === 'string' || (Array.isArray(v) && v.length <= 10 && v.every((x) => typeof x === 'string'))))) say('Its species\' choices name options.');
     else for (const k of Object.keys(s.choices)) if (!open.has(k)) say(`The ${sp.name}${lin ? ` (${lin.name})` : ''} has no feature "${k.slice(0, 60)}" with options to choose.`);
   }

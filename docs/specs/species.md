@@ -781,3 +781,12 @@ Built to Decision 7 in the client alone (`buildsheet.js`, `importfg.js`, `quicke
   species after a pack is added). Existing tests changed: none.
 - **Not built.** A `pick` feature of a species with more than the integer limit (no entry has one); a spell pick of a feature of the lineage that is only reached at a later
   level is asked from that level. DEBT T125.
+
+## Build notes: #1042, a fixed skill
+
+- `grants.skills: { n, from: [skills] }` with `n` equal to the length of `from` is a **fixed grant**: every skill on the list is given and
+  the sheet names nothing (the 2014 Half-Orc's Menacing is `{ n: 1, from: ['intimidation'] }`). It reuses the list shape rather than a new
+  key, so the linter, the reader and the sheet have one rule: a list as long as `n` has nothing left to pick. The list may now hold one
+  skill (it needed two). `derive.js` `fixedSkills(g)` is the test; `species.choices` for such a feature is refused ("has no feature ... with
+  options to choose"); a background that lists the skill again is told to take it out, as for Keen Senses. The importer takes the skill off
+  the sheet's proficiencies before the class and the background take their picks, and writes no choice and no adjustment.

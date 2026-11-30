@@ -2597,6 +2597,11 @@ export const GRANT_WORDS = {
       // From a short list (#544): picked on the sheet's choices for this feature, and the Expertise is in the same skills.
       const names = v.from.filter((k) => typeof k === 'string' && Object.hasOwn(SKILLS, k)).slice(0, 20).map((k) => cap1(k.replace(/-/g, ' ')));
       if (!names.length) return this.bad(`${at}.from is not a list of skills.`);
+      if (v.n === v.from.length) {      // as many as the list: given outright, nothing to choose (the 2014 Half-Orc's Menacing)
+        this.line(`Proficiency in ${list(names)}, with nothing to choose.`, 1);
+        if (v.expertise === true) this.line(`The holder has Expertise in ${v.n === 1 ? 'it' : 'them'}: the Proficiency Bonus is doubled for checks with ${v.n === 1 ? 'that skill' : 'those skills'}.`, 1);
+        return;
+      }
       this.line(`${v.n} skill${v.n === 1 ? '' : 's'}, chosen on the holder's sheet from ${list(names, 'or')}; ${this.kind === 'species' ? 'a sheet that lists the chosen skill among its background\'s skills too is told to take it out' : 'one the holder already has may be chosen, and gives no second proficiency'}.`, 1);
       if (v.expertise === true) this.line(`The holder has Expertise in ${v.n === 1 ? 'it' : 'them'}: the Proficiency Bonus is doubled for checks with ${v.n === 1 ? 'that skill' : 'those skills'}.`, 1);
       return;

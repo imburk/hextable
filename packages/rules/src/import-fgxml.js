@@ -12,7 +12,7 @@
 // subclass at level 3, an option of a feature), the stand-in is listed under `adjustments`.
 import { CONTENT, SPELLS } from './content/index.js';
 import { ABILITIES, SKILLS, lintRecord, nameKey } from './content/schema.js';
-import { derive, featSlots, featuresOf, itemName, mod, proficiencyFor, speciesFeatures, validate } from './derive.js';
+import { derive, featSlots, featuresOf, fixedSkills, itemName, mod, proficiencyFor, speciesFeatures, validate } from './derive.js';
 
 // ---------- a small XML reader ----------
 // Elements, attributes, text, comments, CDATA, processing instructions. A DOCTYPE is skipped unless it has an
@@ -485,7 +485,9 @@ function build(root, ch, options) {
     const choices = {};
     for (const x of speciesFeatures(sheet).filter((y) => !y.option)) {
       const f = x.f, g = f.grants?.skills;
-      if (Array.isArray(g?.from)) {
+      if (fixedSkills(g)) {                                  // given outright (Menacing): the sheet's proficiency is the species', not a pick and not the class's
+        for (const k of g.from) if (!spTaken.includes(k)) spTaken.push(k);
+      } else if (Array.isArray(g?.from)) {
         const got = [];
         for (let i = 0; i < g.n; i++) {
           const free = g.from.filter((k) => !got.includes(k) && !spTaken.includes(k));
