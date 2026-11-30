@@ -11,7 +11,7 @@ import { isGlyphSpell, isSymbol, symbolOptions, holdsSpell, glyphTap, closableAt
 import { objectsFor, objectAt, objectOptions, objectWords, isObjectAim } from './objectaim.js';
 import { wallsFor, wallAt, wallOptions, stoneWords, wallArg, isWallAim, wallNeeded } from './wallpick.js';
 import { strikeOf, isWallAttack, wallTarget, wallResult, wallFloat, wallSub, wallable, wallsToHit, wallTapped, wallHovered, hoverWords, hitWallAction, hitWords, wallOk } from './hitwall.js';
-import { againAct, againMode, againLine } from './againaim.js';
+import { againAct, againMode, againLine, castsUnaimed, moveOf, moveHexes, moveWhy, moveEdge, moveWords, moveAct } from './againaim.js';
 import { wallTap, wallToward, towardArg, wallWords, isWall, isStone, stoneMost, panelFeet, chainTap, chainPanels, stoneArgs, panelKeys, stonePreview, panelWords, rollMode, rollWords, rollAct, rollers, isWard, wardKinds, wardToggle, wardArg, wardWords, wardOptions, reverseOptions } from './wallaim.js';
 import { leapState } from './leapui.js';
 import { moveOptions, acShown, current, inFight, up, hostile, targetsFor, areaHexes, areaTargets, spellStats, clockText, mod, recall, passive, aloft, FT, fromPool, attacksLeft, actionSpent, ownerOf, BOND_KINDS, apply } from './shared/engine.js';
@@ -763,17 +763,21 @@ const selfCast = (e, id) => {
   if (destOf(sp) || slotMenu(e, sp) || choicesOf(sp)) return setMode({ kind: 'spell', id, aim: null, keep: false, picked: [], dest: null });
   act({ type: 'cast', actor: e.id, spell: id, ...slotArg(e, sp), ...chosen(sp) });
 };
+// A spell with nothing to aim when it is cast: one on its caster, or (#1019) one whose cast only opens its later action (`again.open`: the engine reads no aim), unless the mode is that later action's.
+const unaimed = (sp) => castsUnaimed(sp, !!mode.again);
 // #1011: a spell's later action. Nothing to aim ('same', or a spell on its caster): one tap sends it. Otherwise the cast's own aim (area, line, creatures) is armed with `mode.again`.
+// The zone move being aimed (#1019), or null: { name, feet, from, area } of the running effect `mode.again`, read from the state each time (the area may have moved).
+const zoneMove = () => (mode.kind === 'spell' && mode.again && SPELLS[mode.id]?.def.again?.move ? moveOf(S, mode.again) : null);
 function startAgain(e, o, armed) {
   const sp = SPELLS[o.spell];
   if (armed) return setMode(MOVE);
-  if (o.aim !== 'new') return act(againAct(e.id, o.effect));
-  setMode(againMode(o, sp));
+  if (o.aim !== 'new' && o.aim !== 'move') return act(againAct(e.id, o.effect));
+  setMode(againMode(o, sp));       // 'move' (#1019): the same mode; the hint, the highlight and the action sent are the zone's move (`zoneMove`)
 }
 function startSpell(e, id, armed) {
   const sp = SPELLS[id];
   if (isSummon(id)) { if (armed) return setMode(MOVE); foldMenu(); return CP.openChooser(e, id); }       // a summon asks for its picks first (companions.js)
-  if (sp.aim === 'self' || sp.aim === 'none') { if (armed) setMode(MOVE); else selfCast(e, id); }
+  if (castsUnaimed(sp)) { if (armed) setMode(MOVE); else selfCast(e, id); }
   else setMode(armed ? MOVE : { kind: 'spell', id, aim: null, keep: !!sp.area, picked: [], ...(isWard(sp) ? { wards: [], reverse: false } : {}) });
 }
 // A choice made in casting (Guidance's skill, Resistance's damage type): a menu beside the hint.
@@ -782,7 +786,7 @@ const choiceLabel = (of, v) => (of === 'ability' ? v.toUpperCase() : v.replace(/
 const imbueOf = (sp) => (sp?.def.effects ?? []).find((st) => st.imbue)?.imbue ?? null;
 // `holder`: the creature whose weapon it changes: the caster for a spell on itself, else the creature tapped (`mode.holder`), whose weapons are listed, not the caster's.
 const weaponsOf = (e, sp) => { const spec = imbueOf(sp); return e && spec ? fitting(S, e, spec, skipOf(sp)) : []; };
-const holderOf = (sp) => (sp.aim === 'self' || sp.aim === 'none' ? selId : mode.holder ?? null);
+const holderOf = (sp) => (unaimed(sp) ? selId : mode.holder ?? null);
 const choicesOf = (sp) => {
   if (imbueOf(sp)) { const h = holderOf(sp), list = h ? weaponsOf(S.entities[h], sp) : []; return list.length > 1 ? list.map((a) => a.id) : null; }
   if (isWard(sp)) return null;       // Magic Circle's kinds are a list kept in `mode.wards`, not one pick (wallaim.js)
@@ -1190,7 +1194,17 @@ function refresh() {
           hint = glyphWords(sp.name, st, pv, isSymbol(sp) ? mode.choice ?? choicesOf(sp)?.[0] : null);
           go = !!a && pv.ok !== false;
         }
-        else if (sp.aim === 'self' || sp.aim === 'none') { hint = `${sp.name}: choose the ${imbueOf(sp) ? 'weapon' : 'slot'}, then tap the die`; go = true; }
+        else if (unaimed(sp)) { hint = `${sp.name}: choose the ${imbueOf(sp) ? 'weapon' : choicesOf(sp) && !slotMenu(e, sp) ? 'option' : 'slot'}, then tap the die`; go = true; }
+        else if (zoneMove()) {       // #1019: a zone's later action puts its area somewhere else: the reach is from where the area is, and a player is offered only what the party has seen
+          const m = zoneMove(), player = !isDM(), why = mode.aim ? moveWhy(S, e, m, mode.aim, { player }) : '';
+          hl.range = moveEdge(S, m, { player });
+          hl.area = (mode.aim ? moveHexes(S, e, m, mode.aim) : []).map(cellKey);
+          if (mode.aim && !hl.area.length) hl.area = [cellKey(mode.aim)];       // nothing can be laid out there: the spot itself is shown refused
+          if (why) hl.areaBad = true;
+          const caught = why ? [] : Object.values(S.entities).filter((x) => !x.dead && hl.area.includes(cellCol(x.pos)));
+          hint = why ? `${sp.name}: ${why}` : gridWords(moveWords(m, { aimed: !!mode.aim, names: caught.map((x) => name(x.id)), tail: mode.pinned ? aimedWords(gridOf(S.map)) : '' }), gridOf(S.map));
+          go = !!mode.aim && !why;
+        }
         else if (isObjectAim(sp)) {
           const offers = objectsFor(S, e, sp);
           if (!offers.some((o) => o.id === mode.object)) mode.object = null;       // it went out of reach, or out of view: the choice goes with it
@@ -1757,10 +1771,10 @@ R.onTap = (hit) => {
   }
   if (mode.kind === 'spell') {
     const sp = SPELLS[mode.id];
-    if (askNow(sp, mode.picked) && (sp.aim === 'self' || sp.aim === 'none' || !tapped)) return destTap(e, sp, hex);       // #912: the space a teleport or a chosen move goes to
+    if (askNow(sp, mode.picked) && (unaimed(sp) || !tapped)) return destTap(e, sp, hex);       // #912: the space a teleport or a chosen move goes to
     if (isPortalSpell(sp)) return portalTapAt(hex);       // #967
     if (isGlyphSpell(sp)) return glyphTapAt(hex);       // #958
-    if (sp.aim === 'self' || sp.aim === 'none') return;       // armed only to choose the slot: Cast or Cancel in the hint bar
+    if (unaimed(sp)) return;       // armed only to choose the slot: Cast or Cancel in the hint bar
     if (isObjectAim(sp)) return objectTap(e, sp, hex);
     if (isWallAim(sp)) return stoneTap(e, sp, hex);
     if (sp.area) return aimTap(hex);
@@ -1857,7 +1871,8 @@ function castAimed() {
   if (mode.kind === 'action') act({ type: 'act', actor: selId, action: mode.id, hex: mode.aim ?? undefined });
   else if (isPortalSpell(SPELLS[mode.id])) { const a = portalArgs(portalDest(portalDests(S, selId), mode.pdest), mode.cells); if (a) act(castAct({ ...a, ...chosen(SPELLS[mode.id]) })); else confirming = 0; }       // #967
   else if (isGlyphSpell(SPELLS[mode.id])) { const a = glyphArgs(glyphSt(), !mode.item); if (a) act(castAct({ ...a, ...chosen(SPELLS[mode.id]) })); else confirming = 0; }       // #958
-  else if (SPELLS[mode.id].aim === 'self' || SPELLS[mode.id].aim === 'none') act(castAct({ ...chosen(SPELLS[mode.id]), ...destArg() }));
+  else if (unaimed(SPELLS[mode.id])) act(castAct({ ...chosen(SPELLS[mode.id]), ...destArg() }));
+  else if (zoneMove()) { if (mode.aim) act(moveAct(selId, mode.again, mode.aim)); else confirming = 0; }       // #1019: the point alone
   else if (isObjectAim(SPELLS[mode.id])) act(castAct({ object: mode.object, ...chosen(SPELLS[mode.id]) }));
   else if (isWallAim(SPELLS[mode.id])) {
     const sp = SPELLS[mode.id], pick = chosen(sp), o = wallNeeded(sp, pick.choice) && mode.wall ? wallsFor(S, S.entities[selId], sp).find((x) => x.id === mode.wall.id) : null;
@@ -2188,7 +2203,7 @@ function syncCards() {
 const CLS = initClasses({ act, state: () => S, mine, isDM, toast,
   arm: (m) => setMode({ kind: 'feature', ...m }),
   armAttack: (m) => setMode({ kind: 'attack', ...m }),
-  castSpell: (e, id) => { const sp = SPELLS[id]; if (isSummon(id)) { foldMenu(); CP.openChooser(e, id); } else if (sp.aim === 'self' || sp.aim === 'none') selfCast(e, id); else setMode({ kind: 'spell', id, aim: null, keep: !!sp.area, picked: [] }); } });
+  castSpell: (e, id) => { const sp = SPELLS[id]; if (isSummon(id)) { foldMenu(); CP.openChooser(e, id); } else if (castsUnaimed(sp)) selfCast(e, id); else setMode({ kind: 'spell', id, aim: null, keep: !!sp.area, picked: [] }); } });
 
 // The action panel (actionpanel.js): the card's head and status, and the tabs with a row for everything a creature can do.
 $('c-level').addEventListener('click', (ev) => { const b = ev.target.closest('[data-levelup]'); if (b && !b.disabled) QE.levelUp(b.dataset.levelup); });

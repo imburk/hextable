@@ -33,7 +33,7 @@ import { classTitle } from './buildsheet.js';
 import { initSpellCards, spellAttrs } from './spellcard.js';
 import { formationWhy, leads, shapeLabel, currentShape } from './formation.js';
 import { rollers, rollMode, packReady } from './wallaim.js';
-import { againRows } from './againaim.js';
+import { againRows, isOpen } from './againaim.js';
 import { leapState } from './leapui.js';
 import { wallRows } from './hitwall.js';
 import { strikeRows, holdRows, heldText, howHeldEnds } from './grapple.js';
@@ -384,7 +384,7 @@ const rangeWhy = (S, e, sp) => {
   const reach = rangeAt(sp.def, e.level);
   if (sp.aim === 'object') return noObjectWhy(S, e, sp);
   if (sp.aim === 'wall') return noWallWhy(S, e, sp);
-  if (sp.aim !== 'creature' || !(reach > 0)) return '';
+  if (sp.aim !== 'creature' || !(reach > 0) || isOpen(sp)) return '';       // #1019: an open spell's cast names nobody, so nobody need be in range
   try { return targetsFor(S, e, { spell: sp.id }).length ? '' : `Nobody within ${reach} ft.`; } catch { return ''; }
 };
 export function spellRow(S, e, id, { mode = null } = {}) {
