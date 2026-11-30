@@ -193,7 +193,6 @@ const faerieFire = (state) => twin({
     w.must({ type: "setting", key: "autoEngage", value: false });
     for (const [id, q, r] of [["fighter", -8, 0], ["rogue", -8, 1], ["cleric", 0, 0], ["wizard", -8, 2]]) w.must({ type: "place", actor: id, to: { q, r } });
     Object.assign(s.entities.cleric, { owner: w.ids.Pat, ownerName: "Pat", spells: [...s.entities.cleric.spells, "faerie-fire"] });
-    w.must({ type: "spawn", monster: "goblin-warrior", at: { q: 4, r: 1 }, name: "Seen" });          // a foe in plain view inside the cube: the spell has a target (and its manual note for the objects is sent) in both worlds, and the fight goes on. Without it the note is sent only in the world with the unknown creature: that leak is #1075, not part of this test
     w.putIn();
     w.must({ type: "startEncounter", center: { q: 0, r: 0 }, radius: 3 });
     turnOf(w, "cleric");
