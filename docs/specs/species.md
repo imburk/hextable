@@ -755,3 +755,29 @@ Built to Decision 6, questions Q4 and Q6 on their defaults, in `import-fgxml.js`
 - **Report.** A `species` note says how it was mapped, with `species` and `lineage` ids; `imported.species` is `{ id, name, lineage, homebrew }`.
 - **Existing tests changed:** none. The cleric fixture (a Human) now imports with `species: { id: 'human' }`; its skills are the same set.
 - **Not built.** The client's panel text (SP9), a species in a character file's bundle (Q5). DEBT T124.
+
+## Build notes: SP9, the species picker (#1038)
+
+Built to Decision 7 in the client alone (`buildsheet.js`, `importfg.js`, `quickentry.css`; no engine file). What was settled:
+
+- **Where.** A `Species` section of the build accordion, right after Who. The species is `b.keep.species` (the sheet's `species`, already in `KEEP`), so a saved
+  sheet, a draft, a class change and a level-up carry it with no new state. The screen decides nothing: its sentences are `validate`'s, shown in the problems list.
+- **Controls, in one column at 390 x 844.** A select `#qb-species`: "None (typed in)", the SRD nine by name, then the table's homebrew ones marked "(this table's)"
+  (`CONTENT.species` holds them while the page's overlay is installed), and a last line for an id the sheet names that is not loaded here. Under it, the species'
+  note (a homebrew one gives its pack and its own text). A size chip row only for a species of two sizes (the first size is stored as no `size`, as the importer does);
+  the lineage as radio rows (name, a line, an `i` button); the spell ability as chips; each feature that asks (an option, skills from a list, a spell to pick) as radio rows,
+  chips or a select per spell. Every target is 44 px, checked with touch.
+- **The traits.** Every trait of the species and the chosen lineage, with a tier chip that says `auto`, `assist` or `manual` in words (a manual one adds "The DM applies
+  it."), and a `level N` chip for a trait the character has not reached. Then `why.species`. On a wide screen the live sheet names the species too.
+- **What a change takes out.** `speciesTidy` drops a lineage, an ability, a pick or a spell pick that the species or the level no longer has, when the player changes
+  the species, the lineage or the level, and never on a sheet that was loaded. Choosing a species takes out the typed `speed` and says so once; a loaded sheet
+  that has both shows the refusal and a button "Take the typed Speed out". A size the species does not allow is taken out. `senses` and `extraSkills` stay.
+  Choosing a species that has no Origin feat place drops a feat taken at the species' place; the feat section's place for the Human is `featChoices`' own.
+- **What is still to choose** is `speciesNeeds`, listed on the section's bar and in the Save line, beside the engine's sentences.
+- **The import panel** shows `Species: Elf, Wood Elf` (or `(this table's)`) in its summary and the saved report from `report.imported.species`; the heading
+  "Species are not in the pack." is replaced by "How the species was mapped, and the traits of the file the species does not have."
+- **Tests.** `packages/client/test/speciespicker.test.js` (the list and its marks, what is asked, what a change takes out, the traits' tiers, a Tiefling and an Elf
+  validating step by step, the import line); the smoke pass `species` (both sizes with touch: a Tiefling's legacy, ability and size, Add to the table, a homebrew
+  species after a pack is added). Existing tests changed: none.
+- **Not built.** A `pick` feature of a species with more than the integer limit (no entry has one); a spell pick of a feature of the lineage that is only reached at a later
+  level is asked from that level. DEBT T125.

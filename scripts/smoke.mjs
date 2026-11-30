@@ -103,6 +103,7 @@ const REGISTRY = {
   symbol: ['symbol'],
   portal: ['portal'],
   again: ['again'],
+  species: ['species'],
 };
 
 const only = process.env.SMOKE_ONLY;

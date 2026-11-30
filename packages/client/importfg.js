@@ -10,6 +10,7 @@
 // Only the DM can import: setSheet is a DM action.
 import { importEntry } from './tablecontrols.js';
 import { importFgxml, XML_LIMITS } from './shared/import-fgxml.js';
+import { CONTENT } from './shared/content/index.js';
 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 const MAX_BYTES = 6_000_000;               // the importer reads 4,000,000 characters at most; this only stops a huge file being read at all
@@ -31,6 +32,16 @@ export const subclassShown = (rep, id) => {
   return hb ? hb.name : cap(String(id).replace(/-/g, ' '));
 };
 
+// The species the importer mapped (`report.imported.species`: { id, name, lineage?, homebrew }, docs/specs/species.md, Decision 6): "Elf, Wood Elf" or "Ash-born (this table's)", '' when none was.
+// The importer's own name is used; the lineage by its name in the species entry loaded here, else its id as words. Anything that is not the importer's shape gives ''.
+export function speciesShown(rep) {
+  const x = rep?.imported?.species;
+  if (!x || typeof x !== 'object' || typeof x.name !== 'string' || !x.name) return '';
+  const named = typeof x.lineage === 'string' && Object.hasOwn(CONTENT.species, x.id) ? CONTENT.species[x.id].lineage?.options?.find((o) => o.id === x.lineage)?.name : '';
+  const lin = typeof named === 'string' && named ? named : typeof x.lineage === 'string' && x.lineage ? cap(x.lineage.replace(/-/g, ' ')) : '';
+  return `${x.name}${lin && lin.toLowerCase() !== x.name.toLowerCase() ? `, ${lin}` : ''}${x.homebrew === true ? ' (this table\'s)' : ''}`;
+}
+
 // The lists of what was not mapped, in the order they are shown: [key, heading, what it holds].
 const LISTS = [
   ['multiclass', 'Other classes', 'Only one class is built; these levels are not on the sheet.'],
@@ -39,7 +50,7 @@ const LISTS = [
   ['features', 'Features not entered', 'Class features that are not in the pack, or not automatic.'],
   ['spells', 'Spells not entered', 'Not in the pack, not on the class list, or over the limit.'],
   ['magicItems', 'Magic items', 'The engine has no magic items; they do nothing on the sheet.'],
-  ['species', 'Species', 'Species are not in the pack.'],
+  ['species', 'Species', 'How the species was mapped, and the traits of the file the species does not have.'],
   ['background', 'Background', 'Backgrounds are not in the pack.'],
   ['gear', 'Gear not entered', 'Weapons, armour and other entries that were not imported.'],
   ['proficiencies', 'Proficiencies not entered', 'Tool entries that are choices or not tools.'],
@@ -52,6 +63,7 @@ export function reportText(rep, sheet) {
   if (sheet) L.push(`Built as: level ${sheet.level} ${sheet.class}${sheet.subclass ? ` (${subclassShown(rep, sheet.subclass)})` : ''}.`);
   const im = rep.imported ?? {};
   for (const l of homebrewSubclassLines(rep)) L.push(`Homebrew subclass: ${l}`);
+  if (speciesShown(rep)) L.push(`Species: ${speciesShown(rep)}.`);
   if (im.class) L.push(`Imported: ${[`${im.skills ?? 0} skills`, im.armour && `armour ${im.armour}`, im.shield && 'shield', im.weapons?.length && `weapons ${im.weapons.join(', ')}`, im.cantrips && `${im.cantrips} cantrips`, im.prepared && `${im.prepared} prepared spells`].filter(Boolean).join('; ')}.`);
   if (rep.adjustments?.length) { L.push('', 'ADJUSTMENTS (set so the sheet loads; the DM should check these):'); for (const a of rep.adjustments) L.push(`- ${a.what}${a.from !== undefined ? `: ${a.from} to ${a.to}` : `: ${a.to}`}. ${a.why}`); }
   for (const [k, head] of LISTS) if (rep[k]?.length) { L.push('', `${head.toUpperCase()} (${rep[k].length}):`); for (const x of rep[k]) L.push(`- ${x.name}${x.level !== undefined ? ` (level ${x.level})` : ''}: ${x.why}${x.items?.length ? ` [${x.items.join(', ')}]` : ''}`); }
@@ -128,6 +140,7 @@ export function initImport({ act, toast, getState, getSelected, id = 'fgi' }) {
       ${mode ? '<p class="note" id="fgi-bring-note">This keeps the character in My characters on this device and offers it to the DM, who reads the sheet and lets it in or not. The file stays on this device.</p>' : '<p class="note" id="fgi-dm-only">Only the DM can import a character: the table refuses a sheet from anyone else.</p>'}`,
       `<section class="fgi-sum" id="fgi-summary"><h3>What will be set up</h3>
         <p><b>${esc(sh.name)}</b>, level ${esc(sh.level)} ${esc(cap(String(sh.class)))}${sh.subclass ? ` (${esc(subclassShown(rep, sh.subclass))})` : ''}</p>
+        ${speciesShown(rep) ? `<p id="fgi-species">Species: <b>${esc(speciesShown(rep))}</b></p>` : ''}
         ${hbLines.length ? `<ul class="fgi-list" id="fgi-homebrew-subclass">${hbLines.map((l) => `<li>${esc(l)}</li>`).join('')}</ul>` : ''}
         <p class="note">Mapped: ${esc(imported.join(' · ') || 'nothing besides class, level and ability scores')}.${spellTiers ? ` Spells by how far the engine plays them: ${esc(spellTiers)}.` : ''} The engine works out Hit Points, Armor Class and the rest from this sheet; they are not copied from the file.</p>
         ${rep.loadable ? '' : `<p class="fgi-error" role="alert">This sheet cannot be played yet: ${esc((rep.problems ?? []).join(' '))}</p>`}</section>`,

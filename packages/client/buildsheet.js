@@ -27,7 +27,7 @@ export const PALETTE = [['#c8553d', 'Red'], ['#d9a441', 'Gold'], ['#4a7c59', 'Gr
 export const hexOf = (text) => { const m = /^#?([0-9a-fA-F]{6})$/.exec(String(text ?? '').trim()); return m ? `#${m[1].toLowerCase()}` : ''; };
 // Fields of a sheet this screen has no control for: kept as they were when a sheet is edited.
 // (`scoreBonus` is the DM's score bonus, e.g. from an import; this screen does not show it yet, DEBT C20. `species` is the sheet's species,
-// docs/specs/species.md: kept whole, its id and choices, until the species picker (SP9) gives it a control.)
+// docs/specs/species.md: kept whole, its id and choices; the Species section edits it in place.)
 export const KEEP = ['extraSkills', 'size', 'speed', 'senses', 'tools', 'gear', 'items', 'attuning', 'shieldStowed', 'scoreBonus', 'species', 'hpRolls'];
 // The DM's score bonus as a line ("DM bonus: +2 Charisma"), or '' when there is none; and a kept-fields object without it.
 export const bonusText = (sb) => { const l = ABILITIES.filter((a) => Number.isInteger(sb?.[a]) && sb[a] > 0).map((a) => `+${sb[a]} ${ABIL_NAME[a]}`); return l.length ? `DM bonus: ${l.join(', ')}` : ''; };
@@ -221,6 +221,74 @@ export function missingText(e) {
   return gone.map((m) => `${e.name}: its subclass "${m.id}" is not loaded at this table, so its subclass features and spells are absent until its pack is added again. Refresh from sheet brings them back then.`).join(' ');
 }
 
+// ---------- species (docs/specs/species.md, Decision 7) ----------
+// The Species list: "None (typed in)" for a sheet made before species, the SRD's, then the table's homebrew ones marked "(this table's)" (CONTENT.species holds them
+// while the page's overlay is installed). `current` is the id the sheet names: if the list lacks it, it is kept as a last line saying it is not loaded here.
+// Pure reading of content: which species a sheet may name is `validate`'s word. Names are put on the page as text.
+export const speciesHomebrew = (sp) => typeof sp?.id === 'string' && sp.id.startsWith('hb-');
+export function speciesChoices(current) {
+  const all = Object.values(CONTENT.species).sort((a, b) => a.name.localeCompare(b.name));
+  const list = [['', 'None (typed in)'], ...all.filter((x) => !speciesHomebrew(x)).map((x) => [x.id, x.name]), ...all.filter(speciesHomebrew).map((x) => [x.id, `${x.name} (this table's)`])];
+  if (typeof current === 'string' && current && !list.some(([v]) => v === current)) list.push([current, `${current.slice(0, 60)} (not loaded at this table)`]);
+  return list;
+}
+// The species a sheet's `species` names, if it is loaded here; else null.
+export const speciesOfSpec = (spec) => (typeof spec?.id === 'string' && Object.hasOwn(CONTENT.species, spec.id) ? CONTENT.species[spec.id] : null);
+// What to say under the list: the pack's own line for a loaded homebrew species, the plain fact for one that is not loaded, a line for an SRD one; '' for none.
+export function speciesNote(spec) {
+  if (typeof spec?.id !== 'string' || !spec.id) return '';
+  const sp = speciesOfSpec(spec);
+  if (sp && speciesHomebrew(sp)) return `Homebrew species of this table${typeof sp.source === 'string' && sp.source.startsWith('homebrew:') ? `, from the pack ${sp.source.slice(9)}` : ''}.${typeof sp.text === 'string' && sp.text ? ` ${sp.text}` : ''}`;
+  if (sp) return sp.text ?? '';
+  return spec.id.startsWith('hb-') ? 'This species is not loaded at this table. The sheet keeps it, and the character plays without its traits until its pack is added again.' : '';
+}
+// The lineage option the sheet picked, and every feature the species has at present (its own, then the lineage's), each with where it comes from.
+export const speciesLineage = (sp, spec) => (sp?.lineage && typeof spec?.lineage === 'string' ? sp.lineage.options.find((o) => o.id === spec.lineage) ?? null : null);
+export const speciesTraits = (sp, spec) => [...sp.features.map((f) => ({ f, from: '' })), ...(speciesLineage(sp, spec)?.features ?? []).map((f) => ({ f, from: speciesLineage(sp, spec).name }))];
+// The features that ask for something on the sheet, up to the character's level: an option (`species.choices`), skills from a list (`species.choices`), a spell left to pick (`species.spells`).
+export function speciesAsks(sp, spec, level) {
+  const out = [];
+  for (const { f } of speciesTraits(sp, spec)) {
+    if (f.level > level) continue;
+    if (Array.isArray(f.options) && f.options.length) out.push({ f, kind: 'option' });
+    if (Array.isArray(f.grants?.skills?.from)) out.push({ f, kind: 'skills' });
+    if (f.grants?.innate?.pick && !f.options) out.push({ f, kind: 'spell' });
+  }
+  return out;
+}
+// The spells a spell pick may take: the list's spells of the level, by name.
+export const speciesSpellList = (p) => Object.values(CONTENT.spells).filter((d) => d.level === p.level && (d.classes ?? []).includes(p.list)).sort((a, b) => a.name.localeCompare(b.name));
+const asList = (v) => (v === undefined ? [] : [v].flat());
+// What is still to choose for the species, in words (the same facts `validate` reads; its sentence decides Save).
+export function speciesNeeds(spec, level) {
+  const sp = speciesOfSpec(spec);
+  if (!sp) return [];
+  const out = [];
+  if (sp.lineage && !speciesLineage(sp, spec)) out.push(`the ${sp.lineage.name}`);
+  if (sp.ability && !sp.ability.includes(spec.ability)) out.push('the spell ability');
+  for (const { f, kind } of speciesAsks(sp, spec, level)) {
+    if (kind === 'option') { if (!f.pick && !asList(spec.choices?.[f.id]).length) out.push(f.name); }
+    else if (kind === 'skills') { if (asList(spec.choices?.[f.id]).length < f.grants.skills.n) out.push(f.name); }
+    else if (asList(spec.spells?.[f.id]).length < f.grants.innate.pick.n) out.push(`${f.name} (a spell)`);
+  }
+  return out;
+}
+// The species with what no longer applies taken out (a lineage the species has not, an ability it does not offer, a pick for a feature that is gone or not yet reached): the same
+// object if nothing changes. Used where the player changes the species, the lineage or the level, never to hide a sheet that was loaded.
+export function speciesTidy(spec, level) {
+  const sp = speciesOfSpec(spec);
+  if (!sp) return spec;
+  const out = { id: spec.id };
+  const lin = speciesLineage(sp, spec);
+  if (lin) out.lineage = lin.id;
+  if (sp.ability && sp.ability.includes(spec.ability)) out.ability = spec.ability;
+  const asks = speciesAsks(sp, spec, level), keep = (map, kinds) => Object.fromEntries(Object.entries(map ?? {}).filter(([k]) => asks.some((x) => x.f.id === k && kinds.includes(x.kind))));
+  const choices = keep(spec.choices, ['option', 'skills']), spells = keep(spec.spells, ['spell']);
+  if (Object.keys(choices).length) out.choices = choices;
+  if (Object.keys(spells).length) out.spells = spells;
+  return out;
+}
+
 // The build screen is one panel for the page. `openBuild` opens it for My characters (mycharacters.js, #308): no game is attached, and
 // Save hands the sheet to `onSave(sheet)`, which returns '' when it kept it or the reason it could not. { mode: 'mine', sheet?, onSave }
 let current = null;
@@ -339,6 +407,7 @@ export function initBuild({ act, toast, getState, getSelected, importButton, me 
     const n = L.skills - b.skills.length;
     if (n > 0) out.push({ sec: 'skills', t: `${n} skill${n === 1 ? '' : 's'}` });
     for (const x of L.feats.filter((y) => y.f.options && !y.option && !y.f.pick && !b.choices[y.f.id])) out.push({ sec: 'choices', t: x.f.name });
+    if (b.keep.species) for (const t of speciesNeeds(b.keep.species, b.level)) out.push({ sec: 'species', t });
     for (const sl of featChoices(s)) if (sl.taken && sl.open.length) out.push({ sec: 'feats', t: `${CONTENT.feats[sl.taken.id]?.name ?? sl.taken.id}: ${sl.open.join(', ')}` });
     return out;
   }
@@ -362,6 +431,7 @@ export function initBuild({ act, toast, getState, getSelected, importButton, me 
     const list = [];
     if (mode === 'levelup') list.push({ id: 'gain', title: `Level ${base?.level ?? ''} to ${b.level}`, tip: 'What this level brings', render: () => gainedBox() });
     list.push({ id: 'who', title: 'Who', tip: `${b.name.trim() || 'Unnamed'} · ${c.name} ${b.level}${sub ? ` · ${sub}` : b.subclass === c.subclass.id ? ` · ${c.subclass.name}` : ''}`, need: needOf(nd, 'who'), render: () => whoSection(c, locked) });
+    list.push({ id: 'species', title: 'Species', tip: speciesTip(), need: needOf(nd, 'species'), render: () => speciesSection(d?.why?.species) });
     if (hpShown()) list.push({ id: 'hp', title: 'Hit points', tip: `${rollsPending() ? 'Rolled by the game' : 'Rolled at this table'} · d${c.hitDie} + Constitution a level`, render: () => hpSection(c) });
     list.push({ id: 'scores', title: 'Ability scores', tip: ABILITIES.map((a) => `${a.toUpperCase()} ${Number.isInteger(s.abilities[a]) ? s.abilities[a] : '–'}`).join(' · '), need: needOf(nd, 'scores'), render: () => scoresSection(c, locked) });
     list.push({ id: 'skills', title: 'Skills', tip: `${b.skills.length ? b.skills.map(nice).join(', ') : 'None chosen yet'} · ${b.skills.length} of ${L.skills}`, need: needOf(nd, 'skills'), render: () => skillsSection(L) });
@@ -427,10 +497,97 @@ export function initBuild({ act, toast, getState, getSelected, importButton, me 
         const keepB = { name: b.name, color: b.color, abilities: b.abilities, abilText: b.abilText, hand: b.hand, sc: b.sc, level: b.level, keep: b.keep };   // a new class starts with no feats
         b = Object.assign(fresh(v), keepB); autoSubclass(); build();
       }, locked || mode === 'edit'),
-      mk('Level', 'levelsel', Array.from({ length: 20 }, (_, i) => [String(i + 1), String(i + 1)]), String(b.level), (v) => { b.level = +v; autoSubclass(); build(); }, locked),
+      mk('Level', 'levelsel', Array.from({ length: 20 }, (_, i) => [String(i + 1), String(i + 1)]), String(b.level), (v) => { b.level = +v; autoSubclass(); if (b.keep.species) b.keep.species = speciesTidy(b.keep.species, b.level); build(); }, locked),
       mk('Subclass', 'subclass', subclassChoices(c, b.level, b.subclass), b.subclass ?? '', (v) => { b.subclass = v || undefined; build(); }, false, true),
       el('div', { class: 'qe-f wide', role: 'group', 'aria-labelledby': 'qb-color-label' }, el('span', { id: 'qb-color-label', text: 'Colour' }), colourField())),
       ...(subclassNote(c, b.subclass) ? [el('p', { class: 'note', id: 'qb-subclass-note', text: subclassNote(c, b.subclass) })] : []));
+    return sec;
+  }
+
+
+  // ---------- Species (docs/specs/species.md, Decision 7) ----------
+  // The sheet's `species` is { id, lineage?, ability?, choices?, spells? } and lives in `b.keep.species`; this section writes it, `validate` judges it. Choosing a species takes
+  // out a typed Speed (the species' is used) and a size it does not allow, and says so; senses and background skills stay.
+  let speedGone = null;                         // the typed Speed taken out when a species was chosen, said once under the list
+  const spOf = () => speciesOfSpec(b.keep.species);
+  function speciesTip() {
+    const sp = spOf(), spec = b.keep.species;
+    if (!spec) return 'None, typed in';
+    if (!sp) return `${String(spec.id).slice(0, 40)} (not loaded)`;
+    return `${sp.name}${speciesLineage(sp, spec) ? ` · ${speciesLineage(sp, spec).name}` : ''}${sp.sizes.length > 1 ? ` · ${nice(b.keep.size ?? sp.sizes[0])}` : ''}`;
+  }
+  function setSpecies(id) {
+    const was = b.keep.species;
+    speedGone = null;
+    if (!id) delete b.keep.species;
+    else if (was?.id !== id) {
+      b.keep.species = { id };
+      const sp = CONTENT.species[id];
+      if (b.keep.size !== undefined && sp && !sp.sizes.includes(b.keep.size)) delete b.keep.size;
+      if (sp && b.keep.speed !== undefined) { speedGone = b.keep.speed; delete b.keep.speed; }
+      if (!featChoices(sheet()).some((sl) => sl.at === 'species')) b.feats = b.feats.filter((x) => x.at !== 'species');       // only the Human has the species' Origin feat place
+    }
+    build();
+  }
+  function speciesSection(why) {
+    const sec = el('section', { class: 'qb-species' }), spec = b.keep.species, sp = spOf();
+    const pick = el('select', { id: 'qb-species' }, ...speciesChoices(spec?.id).map(([v, t]) => el('option', { value: v, text: t })));
+    pick.value = spec?.id ?? ''; pick.onchange = () => setSpecies(pick.value);
+    sec.append(el('div', { class: 'qe-grid' }, el('label', { class: 'qe-f wide' }, el('span', { text: 'Species' }), pick)));
+    const note = speciesNote(spec);
+    if (note) sec.append(el('p', { class: 'note', id: 'qb-species-note', text: note }));
+    if (!spec) { sec.append(el('p', { class: 'pk-lead', id: 'qb-species-none', text: 'No species: the size, Speed and senses are typed on the sheet, as before species were entered.' })); return sec; }
+    if (!sp) return sec;
+    const change = (patch) => { b.keep.species = speciesTidy({ ...b.keep.species, ...patch }, b.level); build(); };
+    if (speedGone !== null) sec.append(el('p', { class: 'note', id: 'qb-species-speed', text: `The typed Speed (${speedGone} ft) was taken out: Speed comes from the species (${sp.speed} ft).` }));
+    else if (b.keep.speed !== undefined) sec.append(el('div', { class: 'row', id: 'qb-species-speed' }, el('p', { class: 'note', text: `Speed comes from the species (${sp.speed} ft); the sheet's own ${b.keep.speed} ft is refused.` }),
+      el('button', { type: 'button', id: 'qb-species-speed-drop', text: 'Take the typed Speed out', onclick: () => { delete b.keep.speed; build(); } })));
+    if (sp.sizes.length > 1) sec.append(chipRadios('qb-sp-size', 'Size', sp.sizes.map((z) => [z, nice(z)]), b.keep.size ?? sp.sizes[0], (v) => { if (v === sp.sizes[0]) delete b.keep.size; else b.keep.size = v; build(); }));
+    else sec.append(el('p', { class: 'pk-lead', id: 'qb-sp-size-fixed', text: `Size: ${nice(sp.sizes[0])}. Speed: ${sp.speed} ft.` }));
+    if (sp.lineage) {
+      const box = el('div', { class: 'qb-pick', id: 'qb-sp-lineage' }, groupHead(sp.lineage.name, 'choose one'));
+      for (const o of sp.lineage.options) {
+        const row = pickRow({ id: `qb-lineage--${o.id}`, kind: 'radio', name: 'qb-lineage', checked: spec.lineage === o.id, title: o.name, summary: firstSentence(o.text), info: { title: o.name, sub: sp.lineage.name, text: o.text }, onchange: () => change({ lineage: o.id }) });
+        row.dataset.option = o.id; box.append(row);
+      }
+      sec.append(box);
+    }
+    if (sp.ability) sec.append(chipRadios('qb-sp-ability', 'Ability its spells use', sp.ability.map((a) => [a, ABIL_NAME[a]]), spec.ability ?? '', (v) => change({ ability: v })));
+    for (const { f, kind } of speciesAsks(sp, spec, b.level)) {
+      const box = el('div', { class: 'qb-pick', id: `qb-sp-ask-${f.id}` });
+      if (kind === 'option') {
+        const lim = f.pick ? (Number.isInteger(f.pick) ? f.pick : 1) : 1, mine = asList(spec.choices?.[f.id]);
+        box.append(groupHead(f.name, f.pick ? `choose up to ${lim}` : 'choose one'));
+        for (const o of f.options) {
+          const on = mine.includes(o.id), row = pickRow({ id: `qb-sp-${f.id}--${o.id}`, kind: f.pick ? 'check' : 'radio', name: `qb-sp-${f.id}`, checked: on, disabled: !!f.pick && !on && mine.length >= lim, title: o.name, summary: firstSentence(o.text), info: { title: o.name, sub: f.name, text: o.text },
+            onchange: (c) => { const next = f.pick ? (c ? [...mine, o.id] : mine.filter((i) => i !== o.id)) : o.id; change({ choices: { ...spec.choices, [f.id]: next } }); } });
+          row.dataset.option = o.id; box.append(row);
+        }
+      } else if (kind === 'skills') {
+        const g = f.grants.skills, mine = asList(spec.choices?.[f.id]);
+        box.append(groupHead(f.name, `choose ${g.n}`), el('div', { class: 'chipset', role: 'group', 'aria-label': f.name }, ...g.from.map((k) => el('label', {}, el('input', { type: 'checkbox', id: `qb-sp-skill-${f.id}--${k}`, checked: mine.includes(k), disabled: !mine.includes(k) && mine.length >= g.n,
+          onchange: (ev) => { const next = ev.target.checked ? [...mine, k] : mine.filter((i) => i !== k); change({ choices: { ...spec.choices, [f.id]: next } }); } }), el('span', { text: `${nice(k)} (${SKILLS[k]?.toUpperCase?.() ?? ''})` })))));
+      } else {
+        const p = f.grants.innate.pick, mine = asList(spec.spells?.[f.id]), list = speciesSpellList(p);
+        box.append(groupHead(f.name, `choose ${p.n} ${p.level === 0 ? 'cantrip' : 'spell'}${p.n === 1 ? '' : 's'} of the ${CONTENT.classes[p.list]?.name ?? nice(p.list)} list`));
+        for (let i = 0; i < p.n; i++) {
+          const s2 = el('select', { id: `qb-sp-spell-${f.id}-${i}`, 'aria-label': `${f.name}: spell ${i + 1}` }, el('option', { value: '', text: 'Choose a spell' }), ...list.map((d) => el('option', { value: d.id, text: d.name, disabled: mine.includes(d.id) && mine[i] !== d.id })));
+          s2.value = mine[i] ?? '';
+          s2.onchange = () => { const next = mine.slice(); next[i] = s2.value; const kept = next.filter(Boolean), val = p.n === 1 ? kept[0] : kept; const spells = { ...spec.spells }; if (kept.length) spells[f.id] = val; else delete spells[f.id]; change({ spells }); };
+          box.append(el('label', { class: 'qe-f' }, s2));
+        }
+      }
+      sec.append(box);
+    }
+    // The traits with their tiers: the species' own, then the chosen lineage's. A trait of a higher level is marked with it.
+    const traits = el('div', { class: 'qb-traits', id: 'qb-sp-traits' }, groupHead('Traits', 'and how far the engine plays each'));
+    for (const { f, from } of speciesTraits(sp, spec)) {
+      const hold = f.level > b.level;
+      traits.append(pickRow({ id: `qb-trait-${f.id}`, kind: 'none', title: f.name, chips: [chip('tier', f.tier, `t-${f.tier}`), ...(hold ? [chip('when', `level ${f.level}`)] : [])], summary: firstSentence(f.text),
+        also: [from, f.tier === 'manual' ? 'The DM applies it.' : f.tier === 'assist' ? 'The engine helps; the DM finishes it.' : ''].filter(Boolean).join(' · '), info: { title: f.name, sub: `${from ? `${from} · ` : ''}${f.tier}`, text: f.text } }));
+    }
+    sec.append(traits);
+    if (why?.length) sec.append(el('p', { class: 'note', id: 'qb-species-why', text: why.join(' · ') }));
     return sec;
   }
 
@@ -914,7 +1071,7 @@ export function initBuild({ act, toast, getState, getSelected, importButton, me 
     const warn = heads.length ? el('div', { class: 'heads', id: 'qb-heads' }, el('ul', {}, ...heads.map((t) => el('li', { text: t })))) : null;
     const note = c && L.feats.some((x) => x.f.grants?.extraAttack) ? 'more than one per Attack action' : '1 per Attack action';
     if (wide()) {
-      D.append(el('h3', { class: 'live-name', text: b.name.trim() || 'Unnamed' }), el('p', { class: 'sub', text: `${c.name} ${r.level}. This sheet follows every choice.` }), chips,
+      D.append(el('h3', { class: 'live-name', text: b.name.trim() || 'Unnamed' }), el('p', { class: 'sub', text: `${c.name} ${r.level}. This sheet follows every choice.` }), ...(d.why.species?.[0] ? [el('p', { class: 'sub', id: 'qb-live-species', text: d.why.species[0] })] : []), chips,
         el('p', { class: 'acwhy', id: 'qb-why', text: `AC ${r.ac} = ${d.why.ac.join(', ')}. HP ${r.hp}: ${d.why.hp.join(', ')}.` }));
       if (res[0]) D.append(el('h4', { text: res[0].title }), el('div', { class: 'chips' }, el('span', { class: 'stat key' }, el('b', { text: String(res[0].max) }), ` of ${res[0].max} `, dots(res[0].max)), el('span', { class: 'stat', text: `back on ${REST[res[0].recharge]}` })),
         el('p', { class: 'acwhy', text: `Spent on ${res[0].spenders.map((f) => f.name).join(', ')}.` }));
