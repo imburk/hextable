@@ -10,6 +10,7 @@ import { isPortalSpell, portalTap, portalDests, portalDest, portalArgs, portalPr
 import { isGlyphSpell, isSymbol, symbolOptions, holdsSpell, glyphTap, closableAt, glyphArgs, glyphKeys, glyphPreview, glyphWords, onOptions, feetOptions, whoOptions, typeOptions, toggleType, storable, storedOptions, storedSlots, storedSlotOptions } from './glyphaim.js';
 import { objectsFor, objectAt, objectOptions, objectWords, isObjectAim } from './objectaim.js';
 import { wallsFor, wallAt, wallOptions, stoneWords, wallArg, isWallAim, wallNeeded } from './wallpick.js';
+import { withLuck } from './luck.js';
 import { strikeOf, isWallAttack, wallTarget, wallResult, wallFloat, wallSub, wallable, wallsToHit, wallTapped, wallHovered, hoverWords, hitWallAction, hitWords, wallOk } from './hitwall.js';
 import { againAct, againChoice, againChoiceWhy, againMode, againLine, castsUnaimed, aimSpell, laterSpell, laterTargets, laterWhy, exploredOnly, moveOf, moveHexes, moveWhy, moveEdge, moveWords, moveAct } from './againaim.js';
 import { wallTap, wallToward, towardArg, wallWords, isWall, isStone, stoneMost, panelFeet, chainTap, chainPanels, stoneArgs, panelKeys, stonePreview, panelWords, rollMode, rollWords, rollAct, rollers, isWard, wardKinds, wardToggle, wardArg, wardWords, wardOptions, reverseOptions } from './wallaim.js';
@@ -443,7 +444,7 @@ const behind = (c) => (COVER_NAME[c] ? ` behind ${COVER_NAME[c]}` : '');
 // The log's line for an event: [text, class, kind], kind being what the log filters by (logview.js). null when the event says nothing.
 function describe(ev) {
   const d = words(ev);
-  return d ? [d[0], d[1] || '', kindOf(ev)] : null;
+  return d ? withLuck([d[0], d[1] || '', kindOf(ev)], ev) : null;
 }
 function words(ev) {
   const n = name;
