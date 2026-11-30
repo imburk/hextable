@@ -165,10 +165,10 @@ export const spells4 = [
     time: "action", range: 500, components: ["v"],
     duration: "instant", concentration: false, ritual: false,
     target: {"self":true},
-    effects: [{"teleport":500,"blocked":[{"damage":"4d6","type":"force"}]},{"manual":"Dimension Door: the caster may bring one willing creature that was within 5 feet; it arrives in a space within 5 feet of the destination. If it would arrive in a space occupied by a creature or completely filled by objects, the caster and it each take 4d6 Force damage and the teleportation fails. The engine moves only the caster; the DM moves the companion and applies that."}],
+    effects: [{"teleport":500,"bring":{"count":1,"within":5},"blocked":[{"damage":"4d6","type":"force"}]},{"manual":"Dimension Door: the engine moves the caster and the one willing creature the cast names, who was within 5 feet of the caster and arrives in a space within 5 feet of the destination. If either would arrive in a space occupied by a creature, the caster and the companion each take 4d6 Force damage (rolled for each) and the teleportation fails. A space completely filled by objects, a destination the cast does not name as a space on this map, and a creature the DM judges unwilling are the DM's."}],
     roll: "none",
     tier: "assist", checked: true,
-    text: "The caster teleports up to 500 feet to the place named when it is cast, taking 4d6 force damage and staying put if a creature it did not know of stands there. The DM moves a willing companion within 5 feet, if one comes, and applies the same rule to it.",
+    text: "The caster teleports up to 500 feet to the place named when it is cast, and may bring one willing creature (on its side) that was within 5 feet, named in the cast, to a space within 5 feet of the destination. If either would arrive in a space taken by a creature, both take 4d6 force damage, rolled for each, and neither moves. The DM judges a space filled by objects and a destination off the map.",
   },
   {
     id: "divination", name: "Divination", source: "SRD 5.2.1",

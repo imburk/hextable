@@ -324,7 +324,7 @@ export function spellProfile(def) {
     kinds: spellKinds(def),                        // what it is for: damage, healing, control, utility
     roll: spellRoll(def),                          // what it turns on: 'attack', 'save:dex' and so on, 'none', or null when not known
     // A teleport: the `cast` action names the destination in `hex` (docs/specs/rules-expansion.md).
-    ...(tp ? { teleport: { feet: tp.teleport, see: !!tp.see } } : {}),
+    ...(tp ? { teleport: { feet: tp.teleport, see: !!tp.see, ...(tp.bring ? { bring: { ...tp.bring } } : {}) } } : {}),
     // A move to a chosen space: the `cast` action names it in `hex`, and the cast is refused unless the creature can be put there (engine/casting.js `chosenSpot`).
     ...(mv ? { chosen: mv.move } : {}),
     // A summon: the `cast` action names its choices and a space for each creature in `summon` (engine/casting.js).
@@ -557,6 +557,11 @@ function exec(s, ev, kit, f, step, at) {
       crit: f.crit, mode: f.mode, half: f.half, evade: f.evade, told: f.told, hit: f.hit, weapon: f.weapon, n: f.n, ...extra });
   };
 
+  // A teleport that carries willing creatures (`bring`; the cast named and placed them, engine/casting.js): the ones still up. [{ c, at }]
+  const group = kind === 'teleport' && step.bring && f.src.bring ? f.src.bring.map((x) => ({ c: s.entities[x.id], at: x.at })).filter((x) => x.c && !x.c.dead && x.c.id !== f.actor) : [];
+  // The steps a teleport says for an arrival that fails (Dimension Door's 4d6 Force) run on the caster and on each traveller, rolled for each; the caster's first.
+  const blockedAll = (who) => { for (const x of [...who].reverse()) branch('blocked', { target: x.c.id }); branch('blocked'); };
+
   // Wall of Stone: the panels were laid by the cast itself, before the steps ran (engine/casting.js, which also refuses it whole when a panel cannot stand): nothing is left for a step to do.
   if (kind === 'wall') return;
   // Glyph of Warding: the glyphs and their lasting effect were made by the cast itself (engine/glyphs.js, `inscribe`), before the steps ran.
@@ -576,7 +581,7 @@ function exec(s, ev, kit, f, step, at) {
   // Teleport (the Teleportation Outcome table): the engine rolls 1d100 for the familiarity the caster chose. A Mishap (3d10 Force damage to the caster, then a new roll) is applied;
   // Similar Area and Off Target are told to the DM alone (Off Target with its distance and direction rolled), who places the caster; On Target goes to the space the cast named.
   // What the roll was reaches no player: the note is partial. The other travellers are the DM's (the spell's own manual step says so).
-  const teleportRolled = () => {
+  const teleportRolled = (group) => {
     const row = TELEPORT_TABLE[step.familiarity], tell = (text) => ev.push({ type: 'manual', actor: f.actor, name: f.src.name, partial: true, text });
     if (!row) return handOver(`${f.src.name} names a familiarity the engine does not know. The DM rolls the Teleportation Outcome table.`);
     let mishaps = 0, r = 0, outcome = 'mishap';
@@ -585,18 +590,23 @@ function exec(s, ev, kit, f, step, at) {
       outcome = r <= row[0] ? 'mishap' : r <= row[1] ? 'similar' : r <= row[2] ? 'off' : 'on';
       if (outcome === 'mishap') {
         mishaps++;
+        // Each traveller takes the Mishap's damage, rolled for each (the frame runs on the creature it names).
+        for (const x of [...group].reverse()) s.stack.push({ kind: 'seq', steps: [{ damage: '3d10', type: 'force' }], path: `${at}.mishap${mishaps}.${x.c.id}.`, i: 0, actor: f.actor, target: x.c.id, src: f.src, shared: f.shared, told: f.told });
         s.stack.push({ kind: 'seq', steps: [{ damage: '3d10', type: 'force' }], path: `${at}.mishap${mishaps}.`, i: 0, actor: f.actor, target: f.target, src: f.src, shared: f.shared, told: f.told });
       }
     }
-    const row_ = step.familiarity.replace(/-/g, ' '), hurt = mishaps ? ` ${mishaps === 1 ? 'A Mishap' : `${mishaps} Mishaps`}: ${t.name} took 3d10 Force damage ${mishaps === 1 ? '' : 'each time '}(the engine rolled it), and every other traveller takes the same, rolled for each.` : '';
+    const row_ = step.familiarity.replace(/-/g, ' '), hurt = mishaps ? ` ${mishaps === 1 ? 'A Mishap' : `${mishaps} Mishaps`}: ${t.name} took 3d10 Force damage ${mishaps === 1 ? '' : 'each time '}(the engine rolled it), and ${group.length ? `so did ${group.map((x) => x.c.name).join(', ')} (rolled for each); every other traveller takes the same, rolled for each` : 'every other traveller takes the same, rolled for each'}.` : '';
     if (outcome === 'on') {
       if (!f.src.to) return tell(`Teleport (${row_}): on target.${hurt} The cast named no space, so the engine cannot move ${t.name}. The DM moves the caster and the travellers to the destination.`);
-      if (!kit.teleport(s, t, step, f.src.to, ev, f.actor === t.id)) { tell(`Teleport (${row_}): on target.${hurt} The space named was taken, so the spell's own steps for that ran instead.`); return branch('blocked'); }      // only a step with `blocked` (a homebrew teleport) comes here: an unknown creature there is shared (resolve.js `teleport`)
-      return tell(`Teleport (${row_}): on target.${hurt} ${t.name} arrived at the space named. The DM moves the other travellers there.`);
+      if (group.length && step.blocked && kit.bringClash(s, t, group)) { tell(`Teleport (${row_}): on target.${hurt} A traveller would arrive in a space taken by a creature, so the spell's own steps for that ran instead.`); return blockedAll(group); }
+      const here = JSON.stringify(t.pos);
+      if (!kit.teleport(s, t, step, f.src.to, ev, f.actor === t.id)) { tell(`Teleport (${row_}): on target.${hurt} The space named was taken, so the spell's own steps for that ran instead.`); return blockedAll(group); }      // only a step with `blocked` (a homebrew teleport) comes here: an unknown creature there is shared (resolve.js `teleport`)
+      const went = JSON.stringify(t.pos) !== here, brought = went && group.length ? (kit.bringAlong(s, t, { ...step, name: f.src.name }, group, ev), group) : [];
+      return tell(`Teleport (${row_}): on target.${hurt} ${t.name} arrived at the space named${brought.length ? `, with ${brought.map((x) => x.c.name).join(', ')} beside it` : ''}. The DM moves ${brought.length ? 'any other traveller (and an object, if one was taken)' : 'the other travellers'} there.`);
     }
-    if (outcome === 'similar') return tell(`Teleport (${row_}): Similar Area.${hurt} The caster and the travellers appear in the closest place that is visually or thematically similar to the destination. ${t.name} has not been moved: the DM places the whole group.`);
+    if (outcome === 'similar') return tell(`Teleport (${row_}): Similar Area.${hurt} The caster and the travellers appear in the closest place that is visually or thematically similar to the destination. ${t.name}${group.length ? ` and ${group.map((x) => x.c.name).join(', ')} have` : ' has'} not been moved: the DM places the whole group.`);
     const miles = roll(s, '2d12').total, dir = COMPASS[roll(s, '1d8').total - 1];
-    return tell(`Teleport (${row_}): Off Target.${hurt} The caster and the travellers appear ${miles} miles ${dir} of the destination. ${t.name} has not been moved: the DM places the whole group.`);
+    return tell(`Teleport (${row_}): Off Target.${hurt} The caster and the travellers appear ${miles} miles ${dir} of the destination. ${t.name}${group.length ? ` and ${group.map((x) => x.c.name).join(', ')} have` : ' has'} not been moved: the DM places the whole group.`);
   };
 
   if (kind === 'manual') {
@@ -769,9 +779,13 @@ function exec(s, ev, kit, f, step, at) {
   if (kind === 'summon') return kit.summon ? kit.summon(s, t, step, f.src, ev) : handOver(`${f.src.name} summons a creature, which the engine cannot make here. The DM adds it.`);
   // Teleport the target (the caster) to the place the cast named, checked when it was cast.
   if (kind === 'teleport') {
-    if (step.familiarity !== undefined) return teleportRolled();
+    if (step.familiarity !== undefined) return teleportRolled(group);
     if (!f.src.to) return handOver(`${f.src.name} names no destination, so the engine cannot teleport ${t.name}. The DM moves it, up to ${step.teleport} ft${step.see ? ' to a space it can see' : ''}.`);
-    if (!kit.teleport(s, t, step, f.src.to, ev, f.actor === t.id)) branch('blocked');
+    // A traveller that would arrive in a space taken by a creature: nobody goes, and each takes the `blocked` steps (Dimension Door: "the teleportation fails").
+    if (group.length && step.blocked && kit.bringClash(s, t, group)) { ev.push({ type: 'note', id: t.id, text: `${f.src.name} fails: a traveller would arrive in a space taken by a creature` }); return blockedAll(group); }
+    const here = JSON.stringify(t.pos);
+    if (!kit.teleport(s, t, step, f.src.to, ev, f.actor === t.id)) return blockedAll(group);
+    if (group.length && JSON.stringify(t.pos) !== here) kit.bringAlong(s, t, { ...step, name: f.src.name }, group, ev);
     return;
   }
   // A drain heal (`heal: { drain }`): the acting creature regains that part of the damage the damage step before it dealt to this target, rounded down; 0 is nothing, and no event.

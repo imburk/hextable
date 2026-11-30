@@ -16,7 +16,7 @@ import { barriers, clipWall, crosses, distToSegment, HIT_ON, nearestSegment, obj
 import { itemName } from '../derive.js';
 import { confusedNow, effectsOf, restamp } from '../durations.js';
 import { denied, incapacitated, modifiers, speedOf, walksOn, lendCasterSight, wardsBinding, warded } from '../modifiers.js';
-import { castAbilOf, clear, current, ent, EXPLORE_BUDGET, fail, FLY_CEILING, ft, hostile, inFight, less, living, mod, mountOf, riderOf, RuleError, spellStats, steering, turnBudget, unblocked, up, walled } from './shared.js';
+import { castAbilOf, clear, current, ent, EXPLORE_BUDGET, fail, FLY_CEILING, ft, hostile, inFight, less, living, mod, mountOf, riderOf, RuleError, spellStats, steering, turnBudget, unblocked, up, walled, willing } from './shared.js';
 
 // ---------- grapples ----------
 // The holds `e` has on others (docs/specs/grapple-shove.md, Decision 2): each lives on the held creature's `cond.grappled.holds`,
@@ -1544,6 +1544,44 @@ export function creatures(s, e, name, { range, harmful, repeat, within, most, sp
     walled(s, e, t);
   }
   if (within) for (const t of out.slice(1)) apart(s, out[0], t) * FT <= within || fail(`${t.name} is more than ${within} ft from ${out[0].name}.`);
+  return out;
+}
+
+// Who a teleport carries (a `bring` on a teleport step: Dimension Door's one willing creature, Teleport's eight; docs/specs/rules-expansion.md, "Build notes: #1083"), checked when the spell is cast, before
+// anything is spent. `ids` are the creatures the cast names (its `targets`), `w` is the step's `bring` (`count`, `within`, `size`), `to` the space the caster arrives in. Each must be willing (`willing`, shared.js: on the
+// caster's side, or run by its player), within `w.within` feet of the caster, not dead, and no larger than `w.size` ('caster': its own size). Each is given the nearest space around the destination that fits it and
+// that no creature the caster's side knows of stands in, no further from it than `w.within` feet, the first found on each ring: a creature the side does not know of is never counted, so that neither a refusal nor
+// where the companion goes tells a player something is there (resolve.js `carry` settles a space that turns out taken). A space for each is needed: with none, the cast is refused. Returns [{ id, at }]; nothing is changed.
+export function carryPlan(s, e, name, w, ids, to, player = false) {
+  if (ids === undefined || ids === null || (Array.isArray(ids) && !ids.length)) return [];
+  Array.isArray(ids) || fail(`Pick who ${name} brings.`);
+  to || fail(`Name the destination to bring someone with ${name}.`);
+  ids.length <= w.count || fail(`${name} brings ${w.count === 1 ? 'one creature' : `up to ${w.count} creatures`}.`);
+  new Set(ids).size === ids.length || fail(`${name} can't bring the same creature twice.`);
+  const ents = ids.map((id) => ent(s, id));
+  for (const c of ents) c.id !== e.id || fail(`${e.name} goes without being named.`);
+  const comps = creatures(s, e, name, { range: w.within, harmful: false, most: w.count }, { targets: ids }), G = gridOf(s.map);
+  const top = w.size === 'caster' ? e.size : w.size, order = Object.keys(SIZES);
+  for (const c of comps) {
+    willing(s, e, c) || fail(`${c.name} is not willing to go with ${e.name}.`);
+    if (top && order.indexOf(c.size ?? 'medium') > order.indexOf(top)) fail(`${c.name} is too large for ${name} to bring${w.size === 'caster' ? ` (no larger than ${e.name})` : ` (${w.size} or smaller)`}.`);
+  }
+  const knows = (o) => !hiddenFrom(o, e) && !(e.side === 'party' && (o.hidden || unknown(s, o)));
+  const going = new Set([e.id, ...comps.map((c) => c.id)]), out = [], rings = Math.max(1, Math.floor(w.within / FT));
+  const body = (c, at) => ({ c, at });
+  const placed = [body(e, to)];
+  for (const c of comps) {
+    let at = null;
+    for (let n = 1; n <= rings && !at; n++) for (const h of G.range(to, n).filter((x) => G.dist(x, to) === n)) {
+      const p = landing(s.map, h, to.z);
+      if (!p || Math.abs(p.z - to.z) > STEP_MAX || roomAt(s, c, p)) continue;
+      if (placed.some((x) => overlapAt(x.c, x.at, c, p, G))) continue;
+      if (living(s).some((o) => !going.has(o.id) && knows(o) && overlapAt(o, o.pos, c, p, G))) continue;
+      at = p; break;
+    }
+    at || fail(`There is no room beside the destination for ${c.name}.`);
+    placed.push(body(c, at)); out.push({ id: c.id, at });
+  }
   return out;
 }
 

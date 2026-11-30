@@ -686,6 +686,11 @@
         {
           "teleport": 30,
           "see": true,
+          "bring": {
+            "count": 1,
+            "within": 5,
+            "size": "caster"
+          },
           "blocked": [
             {
               "damage": "2d6",
@@ -696,7 +701,7 @@
       ],
       "tier": "auto",
       "checked": false,
-      "text": "The caster steps through folded space to a place it can see within 30 feet; if it is occupied, the caster is hurt."
+      "text": "The caster steps through folded space to a place it can see within 30 feet, and may bring one willing creature no larger than itself that stood within 5 feet; if a space is occupied, the caster and the companion are hurt."
     },
     {
       "id": "hb-sample-quiet-word",
