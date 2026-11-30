@@ -204,7 +204,7 @@ export function rankExplore(S, e, { dm = false, mode = null, found = false, dry 
   const hideTime = e.features?.nimbleEscape ? 'bonus' : 'action';
   const hide = e.hiding ? row({ id: 'hide', kind: 'none', armed: true, label: 'Hidden', sub: `Stealth ${e.hiding.dc} to find`, why: 'Already hidden: an attack, a spoken spell or a noise gives it away.' })
     : row({ id: 'hide', kind: 'send', label: 'Hide', sub: `${enc ? (hideTime === 'bonus' ? 'Bonus · ' : 'Action · ') : ''}Stealth ${signed(skillBonus(S, e, 'stealth'))} · DC 15`,
-      why: (enc && inFight(S, e.id) ? blocked(S, e, hideTime) : '') || hideProblem(S, e), send: { type: 'hide', actor: e.id } });
+      why: (enc && inFight(S, e.id) ? blocked(S, e, hideTime, 'hide') : '') || hideProblem(S, e), send: { type: 'hide', actor: e.id } });
   // 8. Rituals: cast like any spell today (ritual casting is an engine item, E15).
   const rituals = (e.spells ?? []).filter((id) => SPELLS[id]?.def.ritual).map((id) => {
     const sp = SPELLS[id], armed = mode?.kind === 'spell' && mode.id === id;
@@ -275,6 +275,8 @@ const armedBy = (mode, kind, id) => !!mode && mode.kind === kind && mode.id === 
 
 // The attack record as it stands under a spell or feature that changes the weapon (imbue.js): a new record, or the same one.
 export const imbuedAttack = (S, e, a) => armed(S, e, a);
+// Haste's extra action takes one plain attack: not a Multiattack, not an action that recharges or has uses (engine/attacks.js `takeAction`).
+const plainAttack = (def, p, time) => time === 'action' && !def.multiattack && !def.recharge && !def.uses && (p.roll === 'melee' || p.roll === 'ranged');
 // Attacks: a character's `attacks`, or a monster's `actions` (Multiattack, recharge, uses a day).
 export function attackRows(S, e, { mode = null } = {}) {
   const b = S.encounter?.budget, mineTurn = !!b && current(S) === e.id, rows = [];
@@ -284,7 +286,7 @@ export function attackRows(S, e, { mode = null } = {}) {
       if (e.bond?.noAttack && (def.multiattack || p.roll === 'melee' || p.roll === 'ranged')) continue;      // a familiar can't attack: the engine would refuse the row (companions.md, Decision 1)
       const armed = armedBy(mode, 'action', def.id), time = p.time === 'bonus' ? 'bonus' : 'action';
       const pooled = mineTurn && !!b.attacks && fromPool(b, def.id);
-      const why = (pooled ? blocked(S, e, null) : blocked(S, e, time)) || actionSpent(e, def) || (def.multiattack && !S.encounter ? `${def.name} is for a fight. Use one of its attacks to start one.` : '');
+      const why = (pooled ? blocked(S, e, null) : blocked(S, e, time, plainAttack(def, p, time) ? 'attack' : null)) || actionSpent(e, def) || (def.multiattack && !S.encounter ? `${def.name} is for a fight. Use one of its attacks to start one.` : '');
       const reach = p.reach ? `reach ${p.reach} ft` : p.range ? `range ${p.range[0]}/${p.range[1]} ft` : '';
       const sub = [p.short, p.bonus !== undefined ? signed(p.bonus) : '', p.dc ? `DC ${p.dc}` : '', reach, p.recharge ? `recharge ${p.recharge[0]}–6${e.spent?.[def.id] ? ' (not yet)' : ''}` : '', p.uses ? `${e.charges?.[def.id] ?? p.uses.n}/day left` : ''].filter(Boolean).join(' · ');
       const sends = p.aim === 'multi' || p.aim === 'self' || p.aim === 'none';
@@ -300,7 +302,7 @@ export function attackRows(S, e, { mode = null } = {}) {
     const time = flurry || pooled ? null : bonusTime ? 'bonus' : 'action';
     const reach = a.type === 'melee' ? `reach ${a.reach ?? 5} ft` : a.range ? `range ${a.range[0]}/${a.range[1]} ft` : '';
     const w = imbuedAttack(S, e, a);       // a weapon a spell or feature has changed shows its changed numbers (imbue.js)
-    const row = { id: `atk:${a.id}`, kind: 'arm', label: a.name, sub: [`${signed(w.bonus)} to hit`, `${w.damage} ${[w.dtype, ...(w.alt ?? [])].join(' or ')}`, reach, ...(w.imbued ?? [])].filter(Boolean).join(' · '), why: blocked(S, e, time),
+    const row = { id: `atk:${a.id}`, kind: 'arm', label: a.name, sub: [`${signed(w.bonus)} to hit`, `${w.damage} ${[w.dtype, ...(w.alt ?? [])].join(' or ')}`, reach, ...(w.imbued ?? [])].filter(Boolean).join(' · '), why: blocked(S, e, time, 'attack'),
       chip: flurry ? `Flurry: ${b.bonusAttacks.left} left` : pooled ? 'Extra Attack' : CHIP[time], time: flurry || pooled ? null : time, armed: armed && !mode.extra, arm: { kind: 'attack', id: a.id }, mode: { kind: 'attack', id: a.id } };
     rows.push(row);
     const strike = strikeRow(S, e, a, row, mode);
@@ -317,9 +319,9 @@ export function moveRows(S, e, { fly = null, mode = null } = {}) {
   if (fly?.has) rows.push(row({ id: 'fly', kind: 'flyOpen', label: 'Fly\u2026', sub: fly.words ?? 'Pick a height, then a place', armed: mode?.kind === 'fly', time: null, std: false, why: fly.why ?? '' }));
   // The same move without the picture: a list of the places in reach, nearest first, in words (Accessibility).
   if (fly?.has && !fly.why) rows.push(row({ id: 'fly-to', kind: 'flyOpen', list: true, label: 'Fly to\u2026', sub: 'A list of the places in reach, nearest first', time: null, std: false }));
-  rows.push(row({ id: 'dash', kind: 'send', label: 'Dash', sub: 'Double your move', chip: CHIP.action, time: 'action', why: blocked(S, e, 'action'), send: { type: 'dash', actor: e.id } }));
+  rows.push(row({ id: 'dash', kind: 'send', label: 'Dash', sub: 'Double your move', chip: CHIP.action, time: 'action', why: blocked(S, e, 'action', 'dash'), send: { type: 'dash', actor: e.id } }));
   const dt = nimble ? 'bonus' : 'action';
-  rows.push(row({ id: 'disengage', kind: 'send', label: 'Disengage', sub: 'No Opportunity Attacks', chip: CHIP[dt], time: dt, why: blocked(S, e, dt), send: { type: 'disengage', actor: e.id } }));
+  rows.push(row({ id: 'disengage', kind: 'send', label: 'Disengage', sub: 'No Opportunity Attacks', chip: CHIP[dt], time: dt, why: blocked(S, e, dt, 'disengage'), send: { type: 'disengage', actor: e.id } }));
   rows.push(row({ id: 'dodge', kind: 'send', label: 'Dodge', sub: 'Attackers roll with Disadvantage', chip: CHIP.action, time: 'action', why: blocked(S, e, 'action'), send: { type: 'dodge', actor: e.id } }));
   // Leap (#818): arm it, then a tap on a hex sends `leap`; "Use Jump" is the same with `spell: true`, only for a creature with a Jump effect it has not used this turn.
   { const L = leapState(S, e), lm = mode?.kind === 'leap';
@@ -356,12 +358,12 @@ export function shieldRow(S, e, row = (r) => r) {
   if (on && !(plain && sheet.shieldStowed === true)) send.item = mags.find((y) => y.equipped !== true)?.id;      // a magic Shield to take up; a stowed sheet Shield needs no name
   if (send.item === undefined) delete send.item;
   return row({ id: 'shield', kind: 'send', label: on ? 'Take up Shield' : 'Put Shield away', sub: on ? 'Back in hand: its Armor Class bonus returns' : 'A hand free for a Two-Handed weapon; loses its Armor Class bonus',
-    chip: fight ? CHIP.action : CHIP.free, time: fight ? 'action' : 'free', why: fight ? blocked(S, e, 'action') : '', send });
+    chip: fight ? CHIP.action : CHIP.free, time: fight ? 'action' : 'free', why: fight ? blocked(S, e, 'action', 'utilize') : '', send });
 }
 const hideRow = (S, e, row = (r) => r) => {
   const enc = S.encounter, time = e.features?.nimbleEscape ? 'bonus' : 'action';
   return e.hiding ? row({ id: 'hide', kind: 'none', armed: true, label: 'Hidden', sub: `Stealth ${e.hiding.dc} to find`, why: 'Already hidden: an attack, a spoken spell or a noise gives it away.', time: null })
-    : row({ id: 'hide', kind: 'send', label: 'Hide', sub: `Stealth ${signed(skillBonus(S, e, 'stealth'))} · DC 15`, chip: CHIP[time], time, why: (enc && inFight(S, e.id) ? blocked(S, e, time) : '') || hideProblem(S, e), send: { type: 'hide', actor: e.id } });
+    : row({ id: 'hide', kind: 'send', label: 'Hide', sub: `Stealth ${signed(skillBonus(S, e, 'stealth'))} · DC 15`, chip: CHIP[time], time, why: (enc && inFight(S, e.id) ? blocked(S, e, time, 'hide') : '') || hideProblem(S, e), send: { type: 'hide', actor: e.id } });
 };
 // Feet of movement as shown: on a square map the engine keeps fractions (a diagonal is 5 x √2 ft) and the table sees the whole
 // feet left, rounded down, as the engine's own messages say them (`feetLeft`); hex maps show the number as it is.
@@ -741,6 +743,8 @@ export function howItEnds(S, e, key, { mine = false } = {}) {
   return null;
 }
 
+// A lasting effect gives the creature an extra action (Haste: a part with `extra`, engine/shared.js `extraLeft`).
+const hasExtra = (S, e) => (S.effects ?? []).some((fx) => (fx.parts ?? []).some((p) => p.target === e.id && Array.isArray(p.extra)));
 // The pills of a creature: { html } for the status line. `full`: we were sent its whole record; `myTurn`: the turn budget is shown.
 export function statusHtml(S, e, { mine = false, full = false, formLabel = '', budget = null, open = '' } = {}) {
   const enc = S.encounter, b = budget;
@@ -754,7 +758,7 @@ export function statusHtml(S, e, { mine = false, full = false, formLabel = '', b
     const left = untilText(S, fx), label = `${esc(fx.name)}${fx.conc ? ' (C)' : ''}${left ? ` · ${esc(left.replace(' left', '').replace(/^until /, 'until '))}` : ''}`;
     return pill(`fx:${fx.id}`, label, 'fx');
   }).join('');
-  return (b ? pip('Action', b.action > 0, 'action') + (b.attacks ? pip(`Attacks left ${b.attacksLeft}`, true) : '') + pip('Bonus Action', b.bonus > 0, 'bonus') + pip(`Move ${feetShown(S, b.move)} ft`, b.move >= 5, 'move') : '') +
+  return (b ? pip('Action', b.action > 0, 'action') + (hasExtra(S, e) ? pip('Extra action', !b.extraUsed, 'action') : '') + (b.attacks ? pip(`Attacks left ${b.attacksLeft}`, true) : '') + pip('Bonus Action', b.bonus > 0, 'bonus') + pip(`Move ${feetShown(S, b.move)} ft`, b.move >= 5, 'move') : '') +
     (full && enc && inFight(S, e.id) ? pip('Reaction', !e.reactionUsed, 'reaction') : '') +
     Object.keys(e.slotsMax || {}).map((l) => pip(`Level ${l} slots ${e.slots[l]}/${e.slotsMax[l]}`, e.slots[l] > 0)).join('') +
     (e.melded && !e.dead ? `<span class="stone">Melded into stone${meldedLeft(S, e) ? ` · ${esc(meldedLeft(S, e))}` : ''}</span>` : '') + plain + (formLabel ? `<b class="form">${esc(formLabel)} form</b>` : '') + (dying ? pill('dying', esc(dying)) : '') + (e.hidden ? '<span>Hidden from players</span>' : '') +

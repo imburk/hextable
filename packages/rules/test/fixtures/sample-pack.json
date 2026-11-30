@@ -542,6 +542,15 @@
               }
             }
           ]
+        },
+        {
+          "extraAction": [
+            "attack",
+            "dash",
+            "disengage",
+            "hide",
+            "utilize"
+          ]
         }
       ],
       "tier": "auto",

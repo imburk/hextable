@@ -10,7 +10,7 @@ import { partyView, sightRule, unknown } from '../vision.js';
 import { SIZES } from '../content/sizes.js';
 import { barriers } from '../walls.js';
 import { attuneMax, attuneProblem, classesOf, derive, heldItems, itemName, levelOf, shieldEntry, validate } from '../derive.js';
-import { able, control, current, ent, fail, hostile, hpOpts, inFight, living, need, ownerOf, RuleError, up, walled } from './shared.js';
+import { able, control, current, ent, fail, hostile, hpOpts, inFight, living, need, ownerOf, payAction, extraLeft, RuleError, up, walled } from './shared.js';
 import { contentName, fitsOn, isPile, joinEncounter, lookAround, nearObject, objectName, objectOf, objectShown, openContents, pileAt, pileContents, pileId, PILE_MAX } from './world.js';
 import { cure } from './rolls.js';
 import { carryPlay, donned, landItem, makeEntity, newProblems, noteSpeed, putSpeed, refreshOne, remake, resheet, tellMissing, tryLand } from './sheets.js';
@@ -418,7 +418,7 @@ export const handlers = {
     typeof e.sheet.shield !== 'string' || shieldEntry(e.sheet) || fail("That Shield's entry is not loaded at this table.");
     (a.item === undefined || typeof a.item === 'string') || fail('Item is the key of a magic Shield on the sheet.');
     const fight = !!s.encounter && inFight(s, e.id);
-    if (fight) need(s, e, 'action');
+    if (fight) need(s, e, 'action', 'utilize');
     else { up(e) || fail(`${e.name} is down.`); able(e); }
     const sheet = structuredClone(e.sheet), on = a.on;
     const items = (sheet.items ?? []).filter((y) => CONTENT.items[y?.item]?.wear === 'shield');
@@ -441,7 +441,7 @@ export const handlers = {
       }
     }
     resheet(s, e, sheet, ev);
-    if (fight) s.encounter.budget.action--;
+    if (fight) payAction(s, e, 'utilize');
     ev.push({ type: 'shield', id: e.id, on, ...(key !== undefined ? { key, item: name } : {}) });
   },
   // Attune to a magic item, or end an Attunement, during the next Short Rest (SRD "Attunement": a Short Rest
@@ -570,15 +570,15 @@ export function interactionOf(s, e) {
   if (!s.encounter || !inFight(s, e.id)) return { why: '', time: null };
   if (current(s) !== e.id) return { why: `It isn't ${e.name}'s turn.`, time: null };
   if (!s.encounter.flags.interact) return { why: '', time: 'free' };
-  return { why: s.encounter.budget.action < 1 ? `${e.name} has already handled one thing this turn and used an action.` : '', time: 'action' };
+  return { why: s.encounter.budget.action < 1 && !extraLeft(s, e, 'utilize') ? `${e.name} has already handled one thing this turn and used an action.` : '', time: 'action' };
 }
 function interaction(s, e) {
   const { why, time } = interactionOf(s, e);
   if (why) fail(why);
-  if (time === 'action') need(s, e, 'action');
+  if (time === 'action') need(s, e, 'action', 'utilize');
   return time;
 }
-const pay = (s, time) => { if (time === 'free') s.encounter.flags.interact = true; else if (time === 'action') s.encounter.budget.action--; };
+const pay = (s, e, time) => { if (time === 'free') s.encounter.flags.interact = true; else if (time === 'action') payAction(s, e, 'utilize'); };
 
 // Run `fn`; if it is refused part way (a sheet that can't take the item), these creatures and the events are put
 // back as they were, so a refused action changes nothing.
@@ -689,7 +689,7 @@ Object.assign(handlers, {
     roomFor(t, [thing]);
     const time = interaction(s, e);
     const [got] = together(s, ev, [e.id, t.id], () => { takeOut(s, e.id, h, ev); return putIn(s, t.id, [thing], ev); });
-    pay(s, time);
+    pay(s, e, time);
     ev.push(gearEv(e.id, h, 'pass', { ...(h.key ? { key: h.key } : {}), with: t.id, taken: true, ...(h.attuned ? { unattuned: true } : {}) }));
     leaves(s, e, h, ev);
     ev.push(gearEv(t.id, h, 'pass', { ...got, with: e.id }));
@@ -716,7 +716,7 @@ Object.assign(handlers, {
     const lit = carriesLit(e, h);
     const time = interaction(s, e);
     together(s, ev, [e.id], () => takeOut(s, e.id, h, ev));
-    pay(s, time);
+    pay(s, e, time);
     let o = there;
     if (!o) {
       o = { id: pileId(s, sf.level.id, e.pos, by), def: 'pile', level: sf.level.id, at: { q: e.pos.q, r: e.pos.r }, state: CONTENT.objects.pile.initial, contents: [], ...(by ? { by } : {}) };
@@ -759,7 +759,7 @@ Object.assign(handlers, {
     roomFor(e, things);
     const time = interaction(s, e);
     const got = together(s, ev, [e.id], () => putIn(s, e.id, things, ev));
-    pay(s, time);
+    pay(s, e, time);
     // Could the party see the pile before this? Then they are told of it even if it is gone after (view.js reads
     // `seen`, since the pile is no longer on the map to look at).
     const seen = seesPile(s, o);

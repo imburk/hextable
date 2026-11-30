@@ -12,7 +12,7 @@ import { apart, FT, ground, overlapAt } from '../space.js';
 import { canSee, coverOf, hiddenFrom, sees } from '../sight.js';
 import { barriers, objectDef } from '../walls.js';
 import { conditionName, conditionPhrase, incapacitatedBy, modifiers, speedOf } from '../modifiers.js';
-import { able, actTime, castAbilOf, control, current, dying, ent, fail, featOf, fleetFree, hostile, inFight, living, mod, need, rollDice, RuleError, spellStats, up, walled } from './shared.js';
+import { able, actTime, castAbilOf, control, current, dying, ent, fail, featOf, fleetFree, hostile, inFight, living, mod, need, payAction, extraLeft, rollDice, RuleError, spellStats, up, walled } from './shared.js';
 import { instruction, reactionsOf } from '../reactions.js';
 import { unknown } from '../vision.js';
 import { dawn } from './rests.js';
@@ -39,7 +39,7 @@ export function usesFor(s, e) {
       if (stopped) why = `${e.name} is ${stopped} and can't act.`;
       else if (s.encounter && inFight(s, e.id)) {
         if (current(s) !== e.id) why = `It isn't ${e.name}'s turn.`;
-        else if (!(u.time === 'free' && !s.encounter.flags.interact) && s.encounter.budget.action < 1) why = `${e.name} has already used an action this turn.`;
+        else if (!(u.time === 'free' && !s.encounter.flags.interact) && s.encounter.budget.action < 1 && !extraLeft(s, e, 'utilize')) why = `${e.name} has already used an action this turn.`;
       }
       if (!why && u.key && !hasKey(e, o.key)) why = `${e.name} doesn't have the key.`;
       out.push({ object: o.id, name: objectName(o), verb: u.id, label: u.name, time: u.time, why });
@@ -509,7 +509,7 @@ export const handlers = {
     if (s.encounter && inFight(s, e.id)) {
       current(s) === e.id || fail(`It isn't ${e.name}'s turn.`);
       if (u.time === 'free' && !s.encounter.flags.interact) s.encounter.flags.interact = true;
-      else { need(s, e, 'action'); s.encounter.budget.action--; }
+      else { need(s, e, 'action', 'utilize'); payAction(s, e, 'utilize'); }
     }
     if (u.check) {
       const c = u.check, dc = o.dc?.[u.id] ?? c.dc, r = abilityCheck(s, e, c);
@@ -626,7 +626,7 @@ export const handlers = {
     able(e);
     const why = hideProblem(s, e);
     if (why) fail(why);
-    if (s.encounter && inFight(s, e.id)) { const time = actTime(e, 'hide', a); need(s, e, time); s.encounter.budget[time]--; }
+    if (s.encounter && inFight(s, e.id)) { const time = actTime(e, 'hide', a); need(s, e, time, 'hide'); if (time === 'action') payAction(s, e, 'hide'); else s.encounter.budget[time]--; }
     const r = abilityCheck(s, e, { skill: 'stealth' }), success = r.total >= HIDE_DC;
     ev.push({ type: 'check', id: e.id, ability: 'dex', skill: 'stealth', ...r, hide: true, success });
     stealthGearNote(e, ev);

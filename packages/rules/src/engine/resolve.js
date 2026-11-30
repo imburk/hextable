@@ -609,7 +609,7 @@ function commandsOn(s, e, ev) {
     if (p.ended || p.target !== e.id || !p.command || thisTurn(s, p.born)) continue;
     const by = s.entities[fx.source], caster = by?.name ?? 'the caster', what = COMMAND_WORDS[p.command];
     if (p.command === 'grovel') condition(s, e, 'prone', ev, { actor: fx.source, src: { name: fx.name } });
-    if (['halt', 'grovel', 'drop'].includes(p.command)) { b.move = 0; b.action = 0; b.bonus = 0; }
+    if (['halt', 'grovel', 'drop'].includes(p.command)) { b.move = 0; b.action = 0; b.extraUsed = true; b.bonus = 0; }
     ev.push({ type: 'manual', actor: fx.source, name: fx.name, partial: true, text: `${e.name} ${p.command === 'halt' ? 'does not move and takes no action or Bonus Action this turn' : `must ${what} on this turn`}.` });   // for the DM alone (a note would name a creature the players may not see)
     if (p.command === 'approach') ev.push({ type: 'manual', actor: fx.source, name: fx.name, partial: true, text: `${e.name} moves toward ${caster} by the shortest, most direct route, and its turn ends if it moves within 5 feet of ${caster}. The engine does not walk it: the DM moves it.` });
     if (p.command === 'flee') ev.push({ type: 'manual', actor: fx.source, name: fx.name, partial: true, text: `${e.name} spends its turn moving away from ${caster} by the fastest means it has (it may Dash). The engine does not walk it: the DM moves it.` });
@@ -645,20 +645,20 @@ function confusedOn(s, e, ev) {
     const tell = (text, plain) => { ev.push({ type: 'manual', actor: fx.source, name, partial: true, text }); if (e.side === 'party') ev.push({ type: 'note', id: e.id, text: `${e.name} is Confused and rolled ${r} on the d10: ${plain}` }); };
     if (r === 1) {
       const way = COMPASS[die(s, 4) - 1], feet = b.move;
-      b.move = 0; b.action = 0;
+      b.move = 0; b.action = 0; b.extraUsed = true;
       return tell(`${e.name} is Confused and rolled 1 on the d10: it takes no action and uses all its movement (${feet} feet) to move ${way}. The engine has taken its movement and action; it does not steer a creature on a compass heading, so the DM moves it ${way}, as far as it can go.`, `it takes no action and uses all its movement to move ${way}; the DM moves it.`);
     }
     if (r <= 6) {
-      b.move = 0; b.action = 0;
+      b.move = 0; b.action = 0; b.extraUsed = true;
       return tell(`${e.name} is Confused and rolled ${r} on the d10: it does not move and takes no action (the engine has taken its movement, action and Bonus Action).`, 'it does not move and takes no action.');
     }
     if (r <= 8) {
-      b.move = 0;
+      b.move = 0; b.extraUsed = true;                                    // its one attack is the Attack action's: no extra action beside it
       enc.flags[`confused:${e.id}`] = true;
       const reach = Math.max(FT, ...(e.attacks ?? []).filter((a) => a.type === 'melee').map((a) => a.reach ?? FT), ...(e.actions ?? []).map((a) => a.target?.creature?.reach ?? 0));
       const pool = living(s).filter((o) => o.id !== e.id && !o.object && inFight(s, o.id) && !unknown(s, o) && apart(s, e, o) * FT <= reach && unblocked(s, e, o)).sort((x, y) => (x.id < y.id ? -1 : 1));
       const v = pool.length ? pool[Math.min(pool.length - 1, Math.floor(draw * pool.length))] : null;
-      if (v) enc.flags[`confusedFoe:${e.id}:${v.id}`] = true; else b.action = 0;       // nobody it may attack: it takes no action
+      if (v) enc.flags[`confusedFoe:${e.id}:${v.id}`] = true; else { b.action = 0; b.extraUsed = true; }       // nobody it may attack: it takes no action
       return tell(`${e.name} is Confused and rolled ${r} on the d10: it does not move, and takes the Attack action to make one melee attack against a random creature within reach. ${v ? `The engine picked ${v.name} from the ${pool.length} within ${reach} feet that the party knows of, and allows that one attack at it only; no spell or other action. The DM adds any creature the party does not know of to the pool and, if one is picked instead, makes the attack by hand.` : `No creature the party knows of is within ${reach} feet, so the engine has taken its action; if the DM finds one the party does not know of, the DM makes its one attack by hand.`}`, v ? `it does not move, and its one action is a single melee attack at ${v.name}; nothing else.` : 'it does not move and takes no action.');
     }
     return tell(`${e.name} is Confused and rolled ${r} on the d10: it chooses its behavior this turn, with no Bonus Action and no Reaction.`, 'it chooses what to do, with no Bonus Action and no Reaction.');

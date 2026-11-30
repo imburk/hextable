@@ -216,10 +216,10 @@ export const spells3 = [
     time: "action", range: 30, components: ["v", "s", "m"],
     duration: "1 minute", concentration: true, ritual: false,
     target: {"creature": {"count": 1}},
-    effects: [{"modifier": {"on": "speed", "op": "mul", "value": 2}}, {"modifier": {"on": "ac", "op": "add", "value": 2}}, {"modifier": {"on": "save.dex", "op": "advantage"}}, {"afterEnd": [{"condition": "incapacitated", "ends": {"on": "turnEnd"}}, {"modifier": {"on": "speed", "op": "set", "value": 0}, "ends": {"on": "turnEnd"}}]}],
+    effects: [{"modifier": {"on": "speed", "op": "mul", "value": 2}}, {"modifier": {"on": "ac", "op": "add", "value": 2}}, {"modifier": {"on": "save.dex", "op": "advantage"}}, {"extraAction": ["attack", "dash", "disengage", "hide", "utilize"]}, {"afterEnd": [{"condition": "incapacitated", "ends": {"on": "turnEnd"}}, {"modifier": {"on": "speed", "op": "set", "value": 0}, "ends": {"on": "turnEnd"}}]}],
     roll: "none",
-    tier: "assist", checked: true,
-    text: "A willing creature has its Speed doubled, +2 to AC and Advantage on Dexterity saves for up to a minute of Concentration, and when the spell ends, however it ends, it is Incapacitated with Speed 0 until the end of its next turn: the engine applies all of these. The DM gives it an extra action each turn (one attack, Dash, Disengage, Hide or Utilize).",
+    tier: "auto", checked: true,
+    text: "A willing creature has its Speed doubled, +2 to AC and Advantage on Dexterity saves for up to a minute of Concentration. It also has one extra action on each of its turns, only for one attack (the Attack action), Dash, Disengage, Hide or Utilize; an unused one is lost at the turn's end. When the spell ends, however it ends, it is Incapacitated with Speed 0 until the end of its next turn. The engine applies all of these.",
   },
   {
     id: "hypnotic-pattern", name: "Hypnotic Pattern", source: "SRD 5.2.1",

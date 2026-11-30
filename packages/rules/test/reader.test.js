@@ -136,6 +136,8 @@ const FIXTURES = [
       // #1062: Haste's doubled Speed, and its wave of lethargy when it ends.
       { modifier: { on: 'speed', op: 'mul', value: 2 } },
       { afterEnd: [{ condition: 'incapacitated', ends: { on: 'turnEnd' } }, { modifier: { on: 'speed', op: 'set', value: 0 }, ends: { on: 'turnEnd' } }] },
+      // #1066: Haste's extra action.
+      { extraAction: ['attack', 'dash', 'disengage', 'hide', 'utilize'] },
       { modifier: { on: 'initiative', op: 'advantage' } },
       { modifier: { on: 'save.str', op: 'autoFail' } }, { modifier: { on: 'save.dex', op: 'autoSucceed' } }, { modifier: { on: 'save.con', op: 'disadvantage' } },
       { modifier: { on: 'save.int', op: 'add', value: { perLevel: -1 } } }, { modifier: { on: 'save.wis', op: 'advantage', uses: 1 } }, { modifier: { on: 'save.cha', op: 'advantage', stack: false } },
