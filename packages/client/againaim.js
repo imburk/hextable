@@ -3,6 +3,7 @@
 // what the state holds: a running effect whose `source` is the creature, and the spell's `again` in the content. The engine has the last word (`{ type: 'again', actor, effect, ...aim }`).
 // This file is pure: the page's aim (the cast's own area highlight and target pick) is app.js's, and takes `mode.again`.
 import { SPELLS } from './shared/content/index.js';
+import { CHOICES } from './shared/content/schema.js';
 import { blocked, areaHexes, living, unblocked, FT } from './shared/engine.js';
 import { laterOf } from './shared/effects.js';
 import { gridOf, key as cellKey } from './shared/grid.js';
@@ -50,11 +51,16 @@ export function againRows(S, e, { mode = null, time = null } = {}) {
   }));
 }
 // The action sent: the effect, and the cast's own aim fields (`hex`, `toward`, `target`, `targets`) when it is aimed at a new place or creatures.
-export const againAct = (actor, effect, aim = {}) => {
+export const againAct = (actor, effect, aim = {}, withChoice = false) => {
   const out = { type: 'again', actor, effect };
   for (const k of ['hex', 'toward', 'target', 'targets']) if (aim[k] !== undefined) out[k] = aim[k];
+  if (withChoice && aim.choice) out.choice = aim.choice;       // #1052: only a spell that asks for one (`againChoice`) is sent it
   return out;
 };
+// #1052: a choice the cast made (Eyebite's effect) is made again with each later action: `choice` on the `again` action, from the cast's own list. Null for a later action with steps of its own, a ward and a spell with none.
+export const againChoice = (sp) => { const c = sp?.def?.choice; return c && !laterSpell(sp) && c.of !== 'ward' ? c.from ?? CHOICES[c.of] ?? null : null; };
+// Why a later action may not be sent yet ('' if it may): it asks for a choice and none is made. The cast's picker starts on its first option; this one starts on none, so a sleeper is never put under the wrong spell by a tap.
+export const againChoiceWhy = (sp, choice) => { const list = againChoice(sp); return list && !list.includes(choice) ? `Choose an option for ${sp.name} first.` : ''; };
 // ---------- a zone's move (#1019; engine `againMove`, docs/specs/rules-expansion.md, the #1017 amendment) ----------
 // What the move of a running zone is, from the state the client holds: { name, feet, from, area }, or null if it has no area that can be put elsewhere. `from` is the area's point now:
 // the reach is counted from it, never from the caster.
@@ -108,7 +114,7 @@ export const moveWords = (m, { aimed = false, names = [], tail = '' } = {}) => (
 export const moveAct = (actor, effect, hex) => againAct(actor, effect, { hex: { q: hex.q, r: hex.r } });
 
 // The mode that aims it (the cast's own, so its area highlight and target pick are reused): app.js's `castAct` reads `again` from it.
-export const againMode = (o, sp) => ({ kind: 'spell', id: o.spell, again: o.effect, aim: null, keep: !!aimSpell(sp, true).area, picked: [] });
+export const againMode = (o, sp) => ({ kind: 'spell', id: o.spell, again: o.effect, aim: null, keep: !!aimSpell(sp, true).area, picked: [], choice: null });
 // The words of the log line for an `act` event of a later action ('again:<spell id>'), or null.
 export const againLine = (ev, name) => (typeof ev?.action === 'string' && ev.action.startsWith('again:') ? `${name} uses ${ev.name} again.` : null);
 
