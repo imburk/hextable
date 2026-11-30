@@ -265,7 +265,7 @@ export const spells1 = [
     effects: [
       {"save": "dex", "onFail": [
         {"modifier": {"on": "attack.received", "op": "advantage", "when": ["target.seen"]}},
-        {"modifier": {"on": "condition", "op": "immune", "scope": {"condition": "invisible"}}},
+        {"modifier": {"on": "invisible", "op": "deny"}},
         {"light": {"bright": 0, "dim": 10}},
       ]},
       {"manual": "Faerie Fire: objects in the cube, not only creatures, are outlined in blue, green or violet light (the caster's choice). Each outlined object sheds Dim Light in a 10-foot radius and attack rolls against it have Advantage if the attacker can see it. The engine outlines the creatures that fail the save; the DM handles the objects."},
@@ -273,7 +273,7 @@ export const spells1 = [
     kinds: ["control"],
     roll: "save:dex",
     tier: "assist", checked: true,
-    text: "Coloured light outlines creatures that fail a Dexterity save in a 20-foot cube: while the spell lasts they shed Dim Light in a 10-foot radius, cannot benefit from Invisible, and attack rolls against them have Advantage when the attacker can see them. The engine does the creatures; the DM does the objects in the cube.",
+    text: "Coloured light outlines creatures that fail a Dexterity save in a 20-foot cube: while the spell lasts they shed Dim Light in a 10-foot radius, get no benefit from the Invisible condition (they keep it, and are seen), and attack rolls against them have Advantage when the attacker can see them. The engine does the creatures; the DM does the objects in the cube.",
   },
   {
     id: "false-life", name: "False Life", source: "SRD 5.2.1",

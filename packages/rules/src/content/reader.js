@@ -113,6 +113,7 @@ export const OP_WORDS = {
   proficient: (v, h) => `proficiency on ${h}`,
   critDie: (v, h) => `${v} added to ${h}`,
   mul: (v, h) => `${h} multiplied by ${v}`,
+  deny: (v, h) => `no benefit from ${h}`,
   baseAc: (v, h) => `${h} worked out from a base of ${v}, in place of its own base if that is better (it uses one way of working it out, and a Shield and bonuses still add). The engine puts it only on a built character that wears no armor; for any other creature it tells the DM, who decides and sets the number`,
 };
 // Situations the engine tests (`when`, `advantageIf`).
@@ -1625,6 +1626,8 @@ function modPhrase(m, at) {
   // Freedom of Movement (world.js `moveOptions`, modifiers.js `speedOf`).
   if (hook === 'terrain' && !(op === 'immune' && Object.keys(m).length === 2)) { this.bad(`${at}: a modifier on terrain is { on: "terrain", op: "immune" }.`); return 'an immunity the reader cannot read'; }
   // See Invisibility (sight.js `sees`).
+  // Faerie Fire, Starry Wisp, Shining Smite (modifiers.js `denied`, sight.js `sees`, engine/world.js `rollInit`): the condition stays, its benefits do not.
+  if (hook === 'invisible' && op === 'deny') { if (Object.keys(m).length !== 2) { this.bad(`${at}: a modifier on invisible that denies is { on: "invisible", op: "deny" }.`); return 'a denial the reader cannot read'; } return 'no benefit from the Invisible condition while this lasts: the creature keeps the condition, but is seen as if it were not Invisible, and Advantage on its attacks, Disadvantage on attacks against it, Advantage on its Initiative and hiding from it (Invisible against its enemies) give it nothing'; }
   if (hook === 'invisible' && !(op === 'immune' && Object.keys(m).length === 2)) { this.bad(`${at}: a modifier on invisible is { on: "invisible", op: "immune" }.`); return 'an immunity the reader cannot read'; }
   if (hook === 'invisible') return 'sight that sees creatures and objects with the Invisible condition as if they were visible';
   // True Seeing (modifiers.js `sensesOf`): a sense lent for as long as the effect lasts.

@@ -282,12 +282,13 @@ export const spells0 = [
     target: { creature: { count: 1 } },
     effects: [{ attack: "ranged", kind: "spell", onHit: [
       { damage: "1d8", type: "radiant" },
-      { manual: "Starry Wisp: until the end of the caster's next turn the target sheds Dim Light in a 10-foot radius and cannot benefit from the Invisible condition." },
+      { modifier: { on: "invisible", op: "deny" }, ends: { on: "turnEnd", of: "source" } },
+      { manual: "Starry Wisp: until the end of the caster's next turn the target also sheds Dim Light in a 10-foot radius (the engine has no light to hang on a cantrip that does not last). The DM applies the light and puts it out." },
     ] }],
     higher: { level: { 5: "2d8", 11: "3d8", 17: "4d8" } },
     roll: "attack",
     tier: "assist", checked: true,
-    text: "A ranged spell attack for radiant damage, growing at higher character levels. A target that is hit glows faintly and cannot benefit from being invisible until the end of the caster's next turn; the DM applies that.",
+    text: "A ranged spell attack for radiant damage, growing at higher character levels. A target that is hit gets no benefit from the Invisible condition until the end of the caster's next turn (it keeps the condition, and is seen). It also sheds Dim Light in a 10-foot radius for that time, which the DM applies.",
   },
   {
     id: "thaumaturgy", name: "Thaumaturgy", source: "SRD 5.2.1",

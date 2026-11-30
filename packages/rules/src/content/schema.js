@@ -150,7 +150,8 @@ export const HOOKS = ['check', 'save', 'attack.roll', 'attack.received', 'damage
   // docs/specs/rules-expansion.md, "Build notes: wave 3a part 2".
   'terrain',
   // `invisible`: `{ on: 'invisible', op: 'immune' }`, the creature sees creatures and objects that have the Invisible condition as if they were visible (See Invisibility), as Truesight does (sight.js `sees`).
-  // docs/specs/rules-expansion.md, "Build notes: wave 3a part 3".
+  // docs/specs/rules-expansion.md, "Build notes: wave 3a part 3". `{ on: 'invisible', op: 'deny' }`, a modifier step: the creature it is put on keeps the condition but gets none of its benefits while the effect lasts (modifiers.js `denied`;
+  // Faerie Fire, Starry Wisp, Shining Smite), "Build notes: #1074".
   'invisible',
   // `senses`: `{ on: 'senses', op: 'set', value: <feet>, scope: { sense } }`, a sense a lasting effect lends for a while (True Seeing: truesight 120); sight.js and vision.js read it through `sensesOf`.
   // docs/specs/rules-expansion.md, "Build notes: wave 4 part 3".
@@ -176,7 +177,9 @@ export const OPS = ['add', 'set', 'min', 'max', 'advantage', 'disadvantage', 'au
   // `when` must hold `attack.weapon`; `melee` makes it a melee weapon's. engine/resolve.js `resolveAttack` reads it through modifiers.js.
   'critDie',
   // `mul` (Haste: "the target's Speed is doubled"): only `{ on: 'speed', op: 'mul', value: 2 }`, a modifier step. A Speed is worked out as its own number, plus what is added (or what is set), and then multiplied; modifiers.js `speedOf`.
-  'mul'];
+  'mul',
+  // `deny` (#1074): only `{ on: 'invisible', op: 'deny' }`, a modifier step: "can't benefit from the Invisible condition" (modifiers.js `denied`).
+  'deny'];
 // Situations the engine knows how to test. All tags in a `when` list must hold.
 export const TAGS = ['within5', 'beyond5', 'ranged', 'melee', 'attack.advantage', 'attack.disadvantage', 'target.prone', 'target.unconscious',
   'attacker.unseen', 'target.unseen', 'target.seen', 'ally.adjacentToTarget', 'enemy.adjacent', 'long.range', 'target.halfCover', 'target.threeQuartersCover',
@@ -298,7 +301,9 @@ function lintModifier(m, say, rolledOk = false, stepOk = false) {      // `rolle
   // `invisible` (See Invisibility): only `{ on: 'invisible', op: 'immune' }`, from a spell's lasting effect or a creature's trait (it sees the Invisible).
   // `senses` (True Seeing): only a modifier step `{ on: 'senses', op: 'set', value: <5 to 240 feet>, scope: { sense } }`.
   if (m.on === 'senses' && !(stepOk && m.op === 'set' && Number.isInteger(m.value) && m.value >= 5 && m.value <= 240 && m.value % 5 === 0 && m.scope?.sense !== undefined && Object.keys(m).length === 4)) say('a modifier on senses is a modifier step `{ on: "senses", op: "set", value: <5 to 240 feet, a multiple of 5>, scope: { sense } }`');
-  if (m.on === 'invisible' &&!(m.op === 'immune' && Object.keys(m).length === 2)) say('a modifier on invisible is `{ on: "invisible", op: "immune" }`: the creature sees Invisible creatures and objects as if they were visible');
+  // `deny` (Faerie Fire, Starry Wisp, Shining Smite: "can't benefit from the Invisible condition"): only `{ on: 'invisible', op: 'deny' }`, as a modifier step, on the creature that is denied.
+  if (m.on === 'invisible' && !((m.op === 'immune' && Object.keys(m).length === 2) || (m.op === 'deny' && stepOk && Object.keys(m).length === 2))) say('a modifier on invisible is `{ on: "invisible", op: "immune" }` (the creature sees Invisible creatures and objects as if they were visible) or, as a modifier step, `{ on: "invisible", op: "deny" }` (the creature gets no benefit from the Invisible condition while the effect lasts)');
+  if (m.op === 'deny' && m.on !== 'invisible') say('`deny` is for the hook invisible: `{ on: "invisible", op: "deny" }`');
   // `leap` (Jump): only a modifier step `{ on: 'leap', op: 'set', value: <5 to 40 feet, a multiple of 5> }`.
   if (m.on === 'leap' && !(stepOk && m.op === 'set' && Number.isInteger(m.value) && m.value >= 5 && m.value <= 40 && m.value % 5 === 0 && Object.keys(m).length === 3)) say('a modifier on leap is a modifier step `{ on: "leap", op: "set", value: <5 to 40 feet, a multiple of 5> }`: once on each of its turns the creature may leap that far for 10 feet of movement');
   // `mul` (Haste): only a modifier step `{ on: 'speed', op: 'mul', value: 2 }`: every Speed the creature has is doubled for as long as the effect lasts.

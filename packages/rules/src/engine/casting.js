@@ -1285,7 +1285,7 @@ function castSpell(s, a, ctx, ev, item) {
         ...(summoning ? { summon: { ...summoning, slot: Math.max(slot, sp.level), caster: summonCaster(s, e, sp.id) } } : {}), ...(toucher ? { via: toucher.id } : {}) },
       // Damage from one effect that several creatures save against at once is rolled once (SRD
       // "Damage against Multiple Targets"); rays, darts and beams each roll their own.
-      shared,
+      shared, whole: !allLost,           // #1075: a cast lost whole to Sanctuary runs nothing, its note included
     });
     // `zone.caster` (#1040): the steps the zone's lasting effect puts on its own caster (a modifier, a light), run as a spell aimed at the caster runs them, on the same effect, so they end with the zone.
     if (!open && fx && zoneDef?.caster && fx.zone) {

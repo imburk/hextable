@@ -22,7 +22,7 @@ function field() {
 const spawn = (s, q, r) => { const e = s.entities[ok(apply(s, { type: "spawn", monster: "goblin-warrior", at: { q, r } }, DM)).events[0].id]; e.hp = e.maxHp = 300; return e; };
 const turnOf = (s, id) => { for (let i = 0; i < 60 && current(s) !== id; i++) ok(apply(s, { type: "endTurn", actor: current(s) }, DM)); assert.equal(current(s), id); };
 
-test("Shining Smite: assist, with the damage and the Advantage run by the engine and the trigger and the light left to the DM", () => {
+test("Shining Smite: assist, with the damage, the Advantage, the Bright Light and the loss of Invisible run by the engine and only the trigger left to the DM", () => {
   const d = SPELLS["shining-smite"].def;
   assert.deepEqual([d.tier, d.checked, d.level, d.time, d.concentration, d.duration], ["assist", true, 2, "bonus", true, "1 minute"]);
   assert.deepEqual(d.higher, { slot: { damage: "1d6" } });
@@ -38,7 +38,10 @@ test("Shining Smite: 2d6 radiant to the target, a level 2 slot spent, and attack
   assert.equal(dmg.dtype, "radiant");
   assert.ok(hp0 - g.hp >= 2 && hp0 - g.hp <= 12, `2d6 is 2 to 12 (took ${hp0 - g.hp})`);
   assert.equal(w.slots[2], 2, "one level 2 slot spent");
-  assert.ok(r.events.some((e) => e.type === "manual" && /Bright Light/.test(e.text)), "the DM is told about the light and Invisible");
+  // #1074: the Bright Light (5 feet) and "can't benefit from the Invisible condition" are the engine's now (deny-invisible.test.js plays them); the trigger, a hit first, is still the DM's.
+  assert.deepEqual([g.light?.bright, g.light?.dim], [5, 0], "the target sheds Bright Light");
+  assert.ok(s.effects.some((fx) => fx.parts.some((p) => p.target === g.id && p.modifier?.on === "invisible" && p.modifier.op === "deny")), "and gets no benefit from Invisible");
+  assert.ok(r.events.some((e) => e.type === "manual" && /trigger/.test(e.text)), "the DM is told the hit that must come first is theirs to hold the caster to");
   const m = modifiers(s, g, "attack.received", { attacker: w });
   assert.ok(m.advantage, "attacks against the target have Advantage");
 });
