@@ -22,7 +22,7 @@ export function reactionRows(S, e) {
 }
 
 // What a `free` instruction waits for (#230): not a trigger of a Reaction, a moment of the fight.
-const FREE_ON = { initiative: 'when you roll Initiative', reroll: 'when you fail a saving throw' };
+const FREE_ON = { initiative: 'when you roll Initiative', reroll: 'when you fail a saving throw', damagingHit: 'when your hit deals damage (in a fight)' };       // damagingHit: a species' rider (Fire's Burn, Frost's Chill, Hill's Tumble; T122 (7))
 
 // `panel`: drawn in the action panel (ids are prefixed, so the sheet's own copy keeps its ids, and it has no heading or long note).
 // The `free` instructions (Persistent Rage, Uncanny Metabolism, Indomitable, Disciplined Survivor) are not Reactions: they are listed apart, under their own heading,
