@@ -22,7 +22,9 @@
 // Played since SP5: the Giant Ancestry riders on a hit that deals damage (`after: "damagingHit"`, S9: Fire's Burn, Frost's
 // Chill, Hill's Tumble) and its Reactions to damage (`reaction: { on: "damaged", cut | within and effects }`, S10: Stone's
 // Endurance, Storm's Thunder), each by standing instruction and for a use.
-// Waiting on the amendments of docs/specs/species.md: Luck (S11) and Halfling Nimbleness (S12).
+// Played since SP6: Luck (`lucky`, S11: a 1 on the d20 of a D20 Test is rolled again) and Halfling Nimbleness (`nimble`,
+// S12: through a larger creature's space, never stopping there). Every amendment of docs/specs/species.md is built; what
+// is still `manual` has its reason in its text (the spec's Decision 4, last paragraph).
 export const species = [
   // ---------- Dragonborn (19608-19698) ----------
   {
@@ -246,10 +248,10 @@ export const species = [
     features: [
       { id: "brave", name: "Brave", level: 1, tier: "auto", checked: true, text: "Advantage on saves to avoid or end the Frightened condition.",
         grants: { modifiers: [{ on: "save", op: "advantage", scope: { condition: "frightened" } }] } },
-      { id: "halfling-nimbleness", name: "Halfling Nimbleness", level: 1, tier: "manual", checked: true,
-        text: "You can move through the space of any creature a size larger than you, but you can't end your move there. The engine's movement does not allow this yet; the DM moves you through." },
-      { id: "luck", name: "Luck", level: 1, tier: "manual", checked: true,
-        text: "When you roll a 1 on the d20 of a D20 Test (an attack roll, an ability check or a saving throw), you can reroll the die and must use the second roll. The engine keeps the 1; the DM has the die rolled again and applies that result." },
+      { id: "halfling-nimbleness", name: "Halfling Nimbleness", level: 1, tier: "auto", checked: true,
+        text: "You can move through the space of any creature a size larger than you, but you can't end your move there.", grants: { nimble: true } },
+      { id: "luck", name: "Luck", level: 1, tier: "auto", checked: true,
+        text: "When you roll a 1 on the d20 of a D20 Test (an attack roll, an ability check or a saving throw), the die is rolled again and the second roll is used.", grants: { lucky: true } },
       { id: "naturally-stealthy", name: "Naturally Stealthy", level: 1, tier: "manual", checked: true,
         text: "You can take the Hide action when the only thing obscuring you is a creature at least one size larger than you. The engine's Hide works out being obscured by its own rules, which do not know this exception; the DM allows it." },
     ],

@@ -106,7 +106,7 @@ export const SAMPLES = {
   proficiency: { weapons: ['martial'], armour: ['heavy'] }, recover: { levels: 'half-up', max: 5 }, resist: ['fire'], critOn: 19, spellLists: ['wizard'], setAbility: { str: 19 }, bareAc: 1, senseRange: { darkvision: 30 },
   moveWith: { of: 'rage' }, brutal: { after: 'reckless-attack', dice: '1d10', options: [{ id: 'shove', name: 'Shove', effects: [{ condition: 'prone' }] }] }, relentless: { while: 'rage', dc: 10, step: 5, hp: 5 },
   initiative: { regain: 'rage', upTo: 2, heal: 5 }, persist: { of: 'rage', endsOn: 'unconscious' }, reroll: { cost: 'indomitable', add: 3 }, missed: { modifier: { on: 'attack.roll', op: 'advantage' }, ends: { on: 'turnEnd' } },
-  evasion: true, surfaces: true, selfCure: { conditions: ['charmed'] }, allTypes: { of: 'deflect-attacks' }, fleet: { of: 'step-of-the-wind' },
+  evasion: true, surfaces: true, lucky: true, nimble: true, selfCure: { conditions: ['charmed'] }, allTypes: { of: 'deflect-attacks' }, fleet: { of: 'step-of-the-wind' },
   cunning: { max: 2, options: [{ id: 'trip', name: 'Trip', cost: 1, effects: [{ condition: 'prone' }] }] }, attune: 4, empowered: { school: 'evocation', list: 'wizard', ability: 'int' },
   overchannel: { list: 'wizard', maxSlot: 5, die: 12 }, afterHit: { modifier: { on: 'attack.roll', op: 'disadvantage' } }, markSpread: { spell: 'hunters-mark', range: 30 }, steadfast: { spell: 'hunters-mark' },
   restExhaustion: 'short', spellRange: { spell: 'eldritch-blast', perLevel: 5 }, repel: { spell: 'eldritch-blast', feet: 10 },

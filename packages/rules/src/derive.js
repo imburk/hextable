@@ -655,7 +655,7 @@ export function derive(sheet, opts = {}) {
     }
     if (g.reroll) out.reroll = { cost: g.reroll.cost, ...(g.reroll.add !== undefined ? { add: amount(g.reroll.add, c, level, abil) } : {}) };
     if (g.missed) out.missed = structuredClone(g.missed);
-    for (const k of ['evasion', 'surfaces']) if (g[k]) out[k] = true;
+    for (const k of ['evasion', 'surfaces', 'lucky', 'nimble']) if (g[k]) out[k] = true;      // `lucky`, `nimble`: species.md, S11 and S12
     if (g.selfCure) out.selfCure = { conditions: [...g.selfCure.conditions] };
     if (g.fleet) out.fleet = { ...g.fleet };
     for (const k of ['empowered', 'overchannel', 'markSpread', 'steadfast']) if (g[k]) out[k] = { ...g[k] };      // since #232: the Evoker, the Hunter

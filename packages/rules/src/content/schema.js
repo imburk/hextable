@@ -1626,6 +1626,8 @@ export const GRANTS = ['modifiers', 'aura', 'cure', 'freeCast', 'innate', 'condi
   // its turns (Self-Restoration); another feature's reaction against any damage type (Deflect Energy);
   // another feature used without a Bonus Action after a different one (Fleet Step).
   'evasion', 'surfaces', 'selfCure', 'allTypes', 'fleet',
+  // Since docs/specs/species.md, S11 and S12: a 1 on the d20 of a D20 Test rolled again (Luck), and moving through a larger creature's space (Halfling Nimbleness).
+  'lucky', 'nimble',
   // Sneak Attack dice traded for effects (Cunning Strike and the features that add to it), and how many
   // magic items it may be attuned to (Use Magic Device).
   'cunning', 'attune',
@@ -2144,6 +2146,9 @@ function lintGrants(g, cls, say, owner = null) {
   // `evasion: true`: an effect that lets it make a Dexterity save for half damage does none on a
   // success and half on a failure, while it is not Incapacitated (Evasion).
   if (g.evasion !== undefined && g.evasion !== true) say('evasion is true');
+  // `lucky: true` (species.md, S11): a natural 1 on the d20 of its creature's D20 Test (an attack roll, an ability check, a saving throw) is rolled again, once, and the
+  // new roll is used. `nimble: true` (S12): its creature may move through the space of a creature at least one size larger, and may not end its move there.
+  for (const k of ['lucky', 'nimble']) if (g[k] !== undefined && g[k] !== true) say(`${k} is true`);
   // `surfaces: true`: while it wears no armour and holds no Shield, it moves across water without
   // falling in, and may not stop there (Acrobatic Movement; vertical surfaces are the DM's).
   if (g.surfaces !== undefined && g.surfaces !== true) say('surfaces is true');
@@ -3163,7 +3168,7 @@ const FEAT_FIELDS = ['id', 'name', 'tier', 'text', 'uses', 'modifiers', 'action'
   'moveWith', 'brutal', 'relentless', 'initiative', 'reroll', 'missed', 'evasion', 'surfaces', 'selfCure', 'fleet', 'cunning',
   'empowered', 'overchannel', 'afterHit', 'markSpread', 'steadfast', 'restExhaustion', 'spellRange', 'repel', 'forgoAttack', 'invest', 'triggers',
   // `endure` (docs/specs/species.md, S7): what derive() makes of `relentless: { hp }`, the kind that spends the feature's own uses and makes no save (Relentless Endurance).
-  'endure'];
+  'endure', 'lucky', 'nimble'];
 // A feature's swaps: { id, give, get, onlyEmpty?, per? }. `give` is { slot: true } or { resource, n? }; `get` is { slot: level } or { resource, n? }.
 // `per: 'turn'` is once on each of the creature's turns; `per: 'use'` spends one use of the feature itself (it must have uses).
 export function swapProblems(list, uses = true) {
@@ -3243,7 +3248,7 @@ function lintFeat(f, say) {
   if (f.relentless !== undefined && !(f.relentless && ID.test(f.relentless.while ?? '') && isInt(f.relentless.dc) && isInt(f.relentless.step) && isInt(f.relentless.hp) && f.relentless.hp > 0 && f.relentless.hp <= 100)) sub('its relentless is { while, dc, step, hp }.');
   if (f.initiative !== undefined && !(f.initiative && ID.test(f.initiative.regain ?? '') && (f.initiative.upTo === undefined || isInt(f.initiative.upTo))
     && (f.initiative.heal === undefined || isDice(f.initiative.heal)) && (f.initiative.unless === undefined || ID.test(f.initiative.unless)))) sub('its initiative is { regain, upTo?, heal?, unless? }.');
-  for (const k of ['evasion', 'surfaces']) if (f[k] !== undefined && f[k] !== true) sub(`its ${k} is true.`);
+  for (const k of ['evasion', 'surfaces', 'lucky', 'nimble']) if (f[k] !== undefined && f[k] !== true) sub(`its ${k} is true.`);
   if (f.cunning !== undefined) {
     const x = f.cunning;
     if (!(x && (x.max === undefined || (isInt(x.max) && x.max >= 1 && x.max <= 3)) && (x.options === undefined || (Array.isArray(x.options) && x.options.length <= 10 && x.options.every((o) => o && ID.test(o.id ?? '') && isText(o.name) && isInt(o.cost)))))) sub('its cunning is { max?, options? }.');

@@ -703,3 +703,29 @@ Built to S9 and S10 of Decision 4, question Q7 on its default, on top of SP4. Wh
   feature whose uses a Reaction or `relentless: { hp }` spends no longer says "using it spends one use ... the DM applies it" (the `feature`
   action refuses both): the SP4 golden's Orc and its invented species lost that line.
 - **State shape: no change, no version bump.** A fight's turn flags may hold `dhit:<creature>` while a creature with a rider is in it.
+
+## Build notes: SP6, Luck and Halfling Nimbleness (#1032)
+
+Built to S11 and S12 of Decision 4, on top of SP5: the last engine stage. What was settled, and what differs from the sketch:
+
+- **Where.** `content/schema.js`: the grants `lucky` and `nimble` (each `true`), and the record's fields. `engine/rolls.js`: `d20(s, e, luck)` and
+  `luckOf`; saving throws (and the new d20 of a reroll such as Indomitable's), Death Saving Throws and ability checks roll through it.
+  `engine/resolve.js`: the attack roll, and an attack at a wall. `content/srd52/species.js`: the Halfling's two traits. `content/reader.js`: words.
+  **Beyond the row's files, one line each:** `engine/world.js` (`rollInit`: Initiative is a Dexterity check; `moveOptions`: the pass rule, see
+  below) and `derive.js` (the two flags reach the record as `evasion` does).
+- **S11.** A d20 that shows a 1, on a D20 Test of a creature with a feature that is `lucky`, is rolled again once from the game's seeded dice,
+  and the new roll is used whatever it shows (a second 1 stands). With Advantage or Disadvantage each d20 that shows a 1 is rolled again. It is
+  not asked. A creature without the trait draws exactly the dice it drew before, so no pinned replay moves. The event says what happened:
+  `luck: [{ name, was: 1, now }]` on the `attack`, `save`, `check` and `deathSave` events (an Initiative roll's is not told). A player is sent
+  it where they are sent the roll itself (their own creature's), and nowhere else: the views pick the fields of anyone else's roll by name.
+- **S12.** The spec's row named `engine/movement.js`; the rule for passing creatures ("W6") is `passable` in `engine/world.js` `moveOptions`,
+  which every walk, the AI and the client's reach all read. A creature with a feature that is `nimble` also passes through the space of any
+  creature at least one size larger, hostile or not. Nothing else changes: nobody ends a move in an occupied space, and a hostile creature's
+  space is Difficult Terrain.
+- **Tiers.** Luck and Halfling Nimbleness are `auto`. Naturally Stealthy stays `manual` (Decision 4), so **the Halfling stays `manual`**.
+  Lines compared again: 19890-19895.
+- **After SP3 to SP7** every amendment S2 to S12 is built. `auto`: Dragonborn, Orc, Tiefling. `manual` by one trait each: Dwarf (Stonecunning),
+  Elf (Trance), Gnome (clockwork devices), Goliath (Cloud's Jaunt, T102), Halfling (Naturally Stealthy), Human (Resourceful). Left of the Jobs
+  table: SP8 (the importer) and SP9 (the species picker).
+- **Existing tests changed:** none but `reader-items.test.js`'s table of one sample for each grant (two rows).
+- **State shape: no change, no version bump.**

@@ -1,0 +1,43 @@
+== species hb-ember-folk-quickfoot
+"Quickfoot", a species: a Humanoid, Small, Speed 30 feet.
+A character names it on its sheet. Its traits come in at the character level (its levels in every class, added up), and their numbers go by that level and by the character's Proficiency Bonus.
+The character's Speed is 30 feet from the species: a sheet that also gives a Speed of its own is refused.
+2 traits, in the order of the character level at which each comes in:
+Level 1: "Charmed Life" (tier auto: the engine plays all of it).
+  The character gets what follows (the engine makes these a feature of the character, as for a class's own features).
+  When a d20 the holder rolls for an attack roll, an ability check (Initiative is one) or a saving throw (a Death Saving Throw is one) shows a 1, it is rolled again, once, and the new roll is used whatever it shows. Nobody is asked: a new roll is never worse than a 1. With Advantage or Disadvantage each d20 that shows a 1 is rolled again.
+Level 1: "Underfoot" (tier auto: the engine plays all of it).
+  The character gets what follows (the engine makes these a feature of the character, as for a class's own features).
+  The holder may move through the space of any creature at least one size larger than itself, whoever it is. It may not end its move there (nobody ends a move in another creature's space), and a hostile creature's space still costs twice the movement.
+2 of 2 features are played entirely by the engine (2 auto, 0 assist, 0 manual).
+Tier: auto (the engine plays every trait). It is the lowest tier among its traits, every lineage option's counted.
+Not checked against any rulebook.
+If the pack is not at the table, a character that names this species keeps the name and has none of its traits; the DM is told.
+
+== species halfling
+"Halfling", a species: a Humanoid, Small, Speed 30 feet.
+A character names it on its sheet. Its traits come in at the character level (its levels in every class, added up), and their numbers go by that level and by the character's Proficiency Bonus.
+The character's Speed is 30 feet from the species: a sheet that also gives a Speed of its own is refused.
+4 traits, in the order of the character level at which each comes in:
+Level 1: "Brave" (tier auto: the engine plays all of it).
+  It claims to be checked against the rules text. A table refuses that: only the DM marks content as checked.
+  The character gets what follows (the engine makes these a feature of the character, as for a class's own features).
+  Changes to rolls and numbers:
+  Advantage on saving throws to avoid or end the Frightened condition.
+Level 1: "Halfling Nimbleness" (tier auto: the engine plays all of it).
+  It claims to be checked against the rules text. A table refuses that: only the DM marks content as checked.
+  The character gets what follows (the engine makes these a feature of the character, as for a class's own features).
+  The holder may move through the space of any creature at least one size larger than itself, whoever it is. It may not end its move there (nobody ends a move in another creature's space), and a hostile creature's space still costs twice the movement.
+Level 1: "Luck" (tier auto: the engine plays all of it).
+  It claims to be checked against the rules text. A table refuses that: only the DM marks content as checked.
+  The character gets what follows (the engine makes these a feature of the character, as for a class's own features).
+  When a d20 the holder rolls for an attack roll, an ability check (Initiative is one) or a saving throw (a Death Saving Throw is one) shows a 1, it is rolled again, once, and the new roll is used whatever it shows. Nobody is asked: a new roll is never worse than a 1. With Advantage or Disadvantage each d20 that shows a 1 is rolled again.
+Level 1: "Naturally Stealthy" (tier manual: the DM plays it, and the engine only shows its text).
+  It claims to be checked against the rules text. A table refuses that: only the DM marks content as checked.
+  It is always on. The engine applies nothing for it.
+  The engine does not do this; the DM does this: "You can take the Hide action when the only thing obscuring you is a creature at least one size larger than you. The engine's Hide works out being obscured by its own rules, which do not know this exception; the DM allows it."
+3 of 4 features are played entirely by the engine (3 auto, 0 assist, 1 manual).
+Tier: manual (at least one trait is the DM's to play; each trait says which). It is the lowest tier among its traits, every lineage option's counted.
+Marked as checked against the rules text.
+If the pack is not at the table, a character that names this species keeps the name and has none of its traits; the DM is told.
+DM: "Naturally Stealthy": "You can take the Hide action when the only thing obscuring you is a creature at least one size larger than you. The engine's Hide works out being obscured by its own rules, which do not know this exception; the DM allows it."
