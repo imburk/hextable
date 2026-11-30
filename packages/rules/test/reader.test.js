@@ -96,6 +96,11 @@ const FIXTURES = [
   // A weapon that changes (O4, #666): a die and a bonus that depend on the caster, a type, an ability.
   base('honed-edge', 'Honed Edge', { level: 2, range: 'touch', duration: '1 hour', target: { creature: { count: 1 } }, tier: 'auto',
     effects: [{ imbue: { weapons: ['club', 'quarterstaff'], melee: true, nonmagical: true, abil: 'spell', die: { byLevel: { 1: '1d8', 5: '1d10' } }, plus: { bySlot: { 2: 1, 3: 2 } }, attackAdd: { mod: 'cha', min: 1 }, types: ['force'] } }] }),
+  // #1048: extra dice of a damage type on each hit (a type the caster picks, more dice with a higher slot), and a count of uses.
+  base('kindled-edge', 'Kindled Edge', { level: 3, range: 'touch', duration: '1 hour', target: { creature: { count: 1 } }, tier: 'auto', choice: { of: 'damageType' },
+    effects: [{ imbue: { melee: true, plus: { bySlot: { 3: 1, 5: 2 } }, extra: { bySlot: { 3: '1d4', 5: '2d4' } }, extraType: 'chosen' } }] }),
+  base('ember-quiver', 'Ember Quiver', { level: 3, range: 'touch', duration: '1 hour', target: { creature: { count: 1 } }, tier: 'auto',
+    effects: [{ imbue: { weapons: ['shortbow', 'longbow'], extra: '1d6', extraType: 'fire', uses: 12, per: 'attack' } }, { imbue: { extra: '1d4', extraType: 'cold', uses: 5 } }] }),
   base('dull-curse', 'Dull Curse', { target: { creature: {} }, effects: [{ modifier: { on: 'ac', op: 'add', value: -1 } }, { condition: 'deafened' }] }),
   base('stinging-mark', 'Stinging Mark', { target: { creature: {} },
     effects: [{ condition: 'grappled', ends: { on: 'turnEnd' } }, { condition: 'stunned' }, { modifier: { on: 'speed', op: 'set', value: 0 } }] }),

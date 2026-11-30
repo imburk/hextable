@@ -2805,4 +2805,13 @@ Vampiric Touch ("you regain Hit Points equal to half the amount of Necrotic dama
   an area) is judged by neither tag: a modifier that asks for one never applies to it, never a guess. A modifier with neither tag resists every source, as before.
 - The source is one for the whole instance of damage: a rider of another type that lands with a weapon's hit is resisted by its own type, not by the weapon's.
 - For: the older Blade Ward (`types` B/P/S, `when: ['attack.weapon']`), Investiture of Stone (`when: ['attack.nonmagical']`). An Unarmed Strike is not "a weapon" here (`attack.weapon`).
-  SRD 5.2.1 has no creature or spell that needs the tags: its Resistance to nonmagical damage is a monster's own `resist` list.
+  SRD 5.2.1 has no spell or monster that needs the tags (no "nonmagical attacks" Resistance in its text, nor Elemental Weapon or Flame Arrows); a monster that resists only nonmagical damage would need them.
+
+## Build notes: #1048, part 2: an imbue with extra dice and a count of uses
+
+- `imbue.extra` (dice such as `1d6`, or `{ bySlot: { 3: '1d4', 5: '2d4' } }`) and `imbue.extraType` (a damage type, or `chosen`, filled from the cast's `choice: { of: 'damageType' }` as a damage step's type is):
+  each hit with the imbued weapon adds a part of that dice and type (doubled on a Critical Hit, resisted by its own type). `imbue.uses` (1 to 100, with `extra`) and `imbue.per`
+  (`hit`, the default, or `attack`) count how many hits, or attacks hit or miss, the extra dice last for; the last one ends the imbue (`useUp`), after its own damage is dealt.
+  The count is kept on the part (`imbue.uses`), which a player is sent only for a creature they see (a hidden creature's effect is not sent at all: `twin-worlds.test.js`, "imbue extra dice").
+- `imbue.js` `extrasOf` reads them; `engine/resolve.js` `spendExtras` rolls and spends them in `resolveAttack`. An attack at a wall (`hitWall`) does not add them or spend a use.
+- Nothing in SRD 5.2.1 uses it (no Elemental Weapon or Flame Arrows in the SRD text): the tests and the reader goldens carry invented spells, and the party's own are entered in the private pack.

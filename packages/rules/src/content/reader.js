@@ -1301,6 +1301,12 @@ export const STEP_SENTENCES = {
     if (i.die !== undefined) { does.push(typeof i.die === 'string' ? `its damage die is ${i.die}` : `its damage die grows with the caster's level (${Object.entries(i.die.byLevel ?? {}).map(([l, d]) => `${d} from level ${l}`).join(', ')})`); if (isObj(i.die)) deepNums(this, i.die, `${at}.imbue.die`, 'level'); }
     if (i.plus !== undefined) { does.push(typeof i.plus === 'number' ? `it gets +${i.plus} to attack and damage rolls and counts as magic` : `it gets a bonus to attack and damage rolls that grows with the spell slot (${Object.entries(i.plus.bySlot ?? {}).map(([l, n]) => `+${n} from a level ${l} slot`).join(', ')}), and counts as magic`); if (isObj(i.plus)) deepNums(this, i.plus, `${at}.imbue.plus`, 'amount'); }
     if (i.attackAdd !== undefined) { does.push(isObj(i.attackAdd) ? `its attack rolls add the holder's ${shown(i.attackAdd.mod)} modifier${isInt(i.attackAdd.min) ? ` (at least ${i.attackAdd.min})` : ''}` : `its attack rolls add ${i.attackAdd}`); if (isObj(i.attackAdd)) deepNums(this, i.attackAdd, `${at}.imbue.attackAdd`, 'amount'); }
+    if (i.extra !== undefined) {
+      const dice = (d) => (typeof d === 'string' && MOD_DICE.test(d) ? d : 'unreadable dice'), type = i.extraType === 'chosen' ? 'damage of a type the caster chooses' : DAMAGE_TYPES.includes(i.extraType) ? `${i.extraType} damage` : 'damage of an unreadable type';
+      does.push(typeof i.extra === 'string' ? `each hit with it deals ${dice(i.extra)} more ${type}` : `each hit with it deals extra ${type}, in dice that grow with the spell slot (${Object.entries(isObj(i.extra) && isObj(i.extra.bySlot) ? i.extra.bySlot : {}).map(([l, d]) => `${dice(d)} from a level ${l} slot`).join(', ')})`);
+      deepNums(this, i.extra, `${at}.imbue.extra`, 'slot');
+      if (i.uses !== undefined) { this.num(`${at}.imbue.uses`, i.uses, i.per === 'attack' ? 'attacks' : 'hits'); does.push(`the extra dice last for ${i.uses} ${i.per === 'attack' ? 'attacks, hit or miss' : 'hits'}, and the change ends with the last`); }
+    }
     if (Array.isArray(i.types)) does.push(`its damage may be ${i.types.map(shown).join(' or ')} instead of its own type (the engine takes the one that hurts the target most)`);
     say(`${Who} changes ${bits.length ? bits.join(', ') : 'a weapon it holds'}, named when it is cast or used, for as long as the effect lasts: ${does.join('; ') || 'nothing the engine reads'}. The change ends if it is cast or used again, or the weapon is no longer held.`);
   },

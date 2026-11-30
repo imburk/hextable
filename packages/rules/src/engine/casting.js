@@ -268,6 +268,7 @@ function chooseIn(steps, of, value) {
     if (m?.scope && of !== 'damageType') for (const k of ['skill', 'ability']) if (m.scope[k] === 'chosen' && (k === of || (of === 'curse' && k === 'ability'))) m.scope[k] = value;
     if (m?.types && of === 'damageType') m.types = m.types.map((t) => (t === 'chosen' ? value : t));
     if ('damage' in st && st.type === 'chosen' && of === 'damageType') st.type = value;
+    if (st.imbue?.extraType === 'chosen' && of === 'damageType') st.imbue.extraType = value;
     if (Array.isArray(st.cure) && of === 'condition') st.cure = st.cure.map((c) => (c === 'chosen' ? value : c));
     if (st.command === 'chosen' && of === 'command') st.command = value;
     if (st.polymorph === 'chosen' && of === 'beast') st.polymorph = value;

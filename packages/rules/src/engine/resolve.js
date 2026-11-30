@@ -29,7 +29,7 @@ import { acOf, passive, attackTypes, bestSave, boundEffect, condition, grip, cur
 import { d20, died, dispel, revive, shine, stabilise } from './rolls.js';       // `stabilize`, `light` and `dispel` steps (KIT)
 import { makeEntity, tryLand } from './sheets.js';
 import { grantItems } from './characters.js';
-import { armed, weaponKey } from '../imbue.js';
+import { armed, extrasOf, weaponKey } from '../imbue.js';
 import { handsFull, heavyWeak, isUnarmed, steadiest } from '../weapons.js';
 import { investIn } from '../summons.js';
 import { nextFight } from '../shopids.js';
@@ -1909,6 +1909,17 @@ export function wardCheck(s, e, t, ev, what = 'attack') {
   return false;
 }
 
+// The extra dice an imbued weapon adds to a hit (imbue.js `extrasOf`: Elemental Weapon, Flame Arrows), and the uses they spend. A use is spent by a hit, or (`per: 'attack'`) by every attack, hit or miss.
+// Returns the parts the hit adds and the parts that ran out of uses, which the caller ends once the damage is dealt.
+function spendExtras(s, e, atk0, hit, ev) {
+  const spent = [], used = [];
+  for (const x of extrasOf(s, e, atk0)) {
+    if (x.uses !== undefined) { if (!hit && x.per !== 'attack') continue; x.p.imbue.uses--; if (x.p.imbue.uses <= 0) spent.push(x.p); }
+    if (hit) used.push(x);
+  }
+  return { used, spent, left: (x) => x.p.imbue.uses };
+}
+
 export function resolveAttack(s, e, t, atk0, ev, extra = {}, { brutal = null, cunning = null, onHit = null } = {}) {
   if (wardCheck(s, e, t, ev, 'attack')) return;
   endWards(s, ev, e.id, `${e.name} made an attack roll`);
@@ -1916,11 +1927,13 @@ export function resolveAttack(s, e, t, atk0, ev, extra = {}, { brutal = null, cu
   const atk0b = armed(s, e, atk0), atk = atk0b.alt ? { ...atk0b, dtype: bestType(s, t, [atk0b.dtype, ...atk0b.alt]) } : atk0b;
   const keepHidden = !!e.hiding && !!cunning?.some((o) => o.keepHidden);
   const { hit, crit, mode, cut } = rollToHit(s, e, t, atk, ev, extra, { forgo: !!brutal, keepHidden });
-  if (!hit) { if (keepHidden) unhide(s, e, ev, 'attack'); return; }
+  const boost = spendExtras(s, e, atk0, hit, ev);
+  if (!hit) { if (keepHidden) unhide(s, e, ev, 'attack'); useUp(s, ev, boost.spent); return; }
   // What its creature may do now that the hit is settled, before any damage is rolled: a smite (docs/specs/on-hit.md, Decision 3, step 3).
   const casts = extra.opportunity || extra.reaction ? [] : hitStage(s, e, t, atk, crit, ev, onHit);
   const rs = [roll(s, atk.damage, { crit })];
   const notes = [];
+  const extras = boost.used.map((x) => { const r = roll(s, x.dice, { crit }); notes.push(`${x.name}: +${x.dice} ${x.type}${x.uses !== undefined ? ` (${Math.max(0, boost.left(x))} left)` : ''}`); return { amount: r.total, type: x.type, dice: r.dice, bonus: r.bonus, by: e.id }; });
   if (brutal) { rs.push(roll(s, brutal.dice, { crit })); notes.push(`Brutal Strike: ${brutal.name}`); }
   // `critDie` (the 2014 Half-Orc's Savage Attacks): on a Critical Hit with a weapon, more of the weapon's own damage die, rolled once each (not doubled), added to the extra damage.
   if (crit && !atk.spell) {
@@ -1948,7 +1961,8 @@ export function resolveAttack(s, e, t, atk0, ev, extra = {}, { brutal = null, cu
   // An Unarmed Strike is a melee attack made with the body, not "an attack with a weapon" (SRD, Unarmed Strike): `weapon` is false for it, and
   // `unarmed` says so, so a rider the SRD gives to "a weapon or an Unarmed Strike" can still tell it from a spell (`attack.weaponOrUnarmed`).
   const unarmed = isUnarmed(atk);
-  damage(s, t, dealtHit(s, e, t, [{ amount: r.total, type: atk.dtype, dice: r.dice, bonus: r.bonus, by: e.id }, ...hitParts(s, e, t, casts, crit)], { hit: true, weapon: !atk.spell && !unarmed, unarmed, ranged: atk.type === 'ranged', ...(atk.abil ? { str: atk.abil === 'str' } : {}) }, crit), null, ev, { crit, ...(cut ? { cut } : {}), source: { weapon: !atk.spell && !unarmed, magical: !!atk.spell || atk.magic === true } });
+  damage(s, t, dealtHit(s, e, t, [{ amount: r.total, type: atk.dtype, dice: r.dice, bonus: r.bonus, by: e.id }, ...extras, ...hitParts(s, e, t, casts, crit)], { hit: true, weapon: !atk.spell && !unarmed, unarmed, ranged: atk.type === 'ranged', ...(atk.abil ? { str: atk.abil === 'str' } : {}) }, crit), null, ev, { crit, ...(cut ? { cut } : {}), source: { weapon: !atk.spell && !unarmed, magical: !!atk.spell || atk.magic === true } });
+  useUp(s, ev, boost.spent);                                      // the last use of an imbue's extra dice is spent with this hit (imbue.js)
   if (atk.onHit === 'prone') condition(s, t, 'prone', ev);
   if (brutal && !t.dead) strikeEffect(s, e, t, brutal, ev);
   for (const o of paid ?? []) if (o.effects && !t.dead) strikeEffect(s, e, t, o, ev);

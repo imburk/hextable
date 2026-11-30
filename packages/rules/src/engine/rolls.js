@@ -615,7 +615,12 @@ export function imbue(s, t, step, f, ev) {
   const die = typeof spec.die === 'string' ? spec.die : spec.die ? reach(spec.die.byLevel, level) : null;
   const plus = typeof spec.plus === 'number' ? spec.plus : spec.plus ? reach(spec.plus.bySlot, f.src.slot ?? 0) : null;
   const abil = spec.abil === 'spell' ? castAbilOf(caster, f.src.spell) : null;
+  // Extra dice of a damage type on each hit (Elemental Weapon, Flame Arrows): by the slot the cast was made with. A type "chosen" that the cast never filled in gives none, and the DM is told.
+  const extra = typeof spec.extra === 'string' ? spec.extra : spec.extra ? reach(spec.extra.bySlot, f.src.slot ?? 0) : null;
+  const extraOk = !!extra && DAMAGE_TYPES.includes(spec.extraType);
+  if (extra && !extraOk) ev.push({ type: 'manual', actor: f.actor, name: f.src.name, partial: true, text: `${f.src.name} adds ${extra} damage to the weapon's hits, but its type was not chosen: the DM applies it.` });
   fx.parts.push({ target: t.id, imbue: { weapon: key, name: f.src.name, ...(abil ? { abil } : {}), ...(die ? { die } : {}), ...(plus ? { plus } : {}),
+    ...(extraOk ? { extra, extraType: spec.extraType, ...(spec.uses ? { uses: spec.uses, per: spec.per ?? 'hit' } : {}) } : {}),
     ...(spec.attackAdd !== undefined ? { attackAdd: typeof spec.attackAdd === 'number' ? spec.attackAdd : Math.max(spec.attackAdd.min ?? -Infinity, mod(caster.abil?.[spec.attackAdd.mod] ?? 10)) } : {}),
     ...(spec.types ? { types: [...spec.types] } : {}) } });
   if (!baked(rec)) ev.push({ type: 'manual', actor: f.actor, name: f.src.name, partial: true, text: `${t.name}'s ${rec.name} was made before the engine could change a weapon, so ${f.src.name} does not change its numbers yet (they change at its next remake: equipping, resting or levelling). The DM applies ${f.src.name} to ${rec.name} until then.` });

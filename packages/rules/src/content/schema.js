@@ -488,6 +488,7 @@ function lintChoice(e, say) {
     if (m.scope?.ability === 'chosen') used.add(c?.of === 'curse' ? 'curse' : 'ability');
     if (m.types?.includes('chosen')) used.add('damageType');
   });
+  walkSteps(e.effects, (st) => { if (st.imbue?.extraType === 'chosen') used.add('damageType'); });
   walkSteps(e.effects, (st) => { if ('damage' in st && st.type === 'chosen' || st.glyph === 'rune') used.add('damageType'); if (st.glyph === 'symbol') used.add('symbol'); if (Array.isArray(st.cure) && st.cure.includes('chosen')) used.add('condition'); if (st.command === 'chosen') used.add('command'); if (st.polymorph === 'chosen') used.add(Array.isArray(st.not) ? 'form' : 'beast'); if (st.familiarity === 'chosen') used.add('familiarity'); });
   if (e.zone?.ward === true || e.zone?.ward === 'bar') used.add('ward');
   if (c !== undefined) {
@@ -582,8 +583,8 @@ export function nearProblem(steps) {
 }
 const byKey = (x, ok) => x && typeof x === 'object' && !Array.isArray(x) && Object.keys(x).length > 0 && Object.entries(x).every(([l, v]) => isInt(+l) && +l >= 0 && +l <= 20 && ok(v));
 function lintImbue(i, say) {
-  if (!i || typeof i !== 'object' || Array.isArray(i)) return say('`imbue` is { weapons?, melee?, nonmagical?, abil?, die?, plus?, attackAdd?, types? }');
-  for (const k of Object.keys(i)) if (!['weapons', 'melee', 'nonmagical', 'abil', 'die', 'plus', 'attackAdd', 'types'].includes(k)) say(`imbue: "${k}" is not something an imbue has`);
+  if (!i || typeof i !== 'object' || Array.isArray(i)) return say('`imbue` is { weapons?, melee?, nonmagical?, abil?, die?, plus?, attackAdd?, types?, extra?, extraType?, uses?, per? }');
+  for (const k of Object.keys(i)) if (!['weapons', 'melee', 'nonmagical', 'abil', 'die', 'plus', 'attackAdd', 'types', 'extra', 'extraType', 'uses', 'per'].includes(k)) say(`imbue: "${k}" is not something an imbue has`);
   if (i.weapons !== undefined && !(Array.isArray(i.weapons) && i.weapons.length && i.weapons.length <= 20 && i.weapons.every((w) => typeof w === 'string' && ID.test(w)))) say('imbue.weapons lists weapon ids');
   for (const k of ['melee', 'nonmagical']) if (i[k] !== undefined && i[k] !== true) say(`imbue.${k} is true or left out`);
   if (i.abil !== undefined && i.abil !== 'spell') say('imbue.abil is "spell" (the spellcasting ability) or left out');
@@ -592,7 +593,14 @@ function lintImbue(i, say) {
   const a = i.attackAdd;
   if (a !== undefined && !(isInt(a) || (a && typeof a === 'object' && Object.keys(a).every((k) => ['mod', 'min'].includes(k)) && ABILITIES.includes(a.mod) && (a.min === undefined || isInt(a.min))))) say('imbue.attackAdd is a number, or { mod: ability, min? }');
   if (i.types !== undefined && !(Array.isArray(i.types) && i.types.length && i.types.every((x) => DAMAGE_TYPES.includes(x)))) say('imbue.types lists damage types');
-  if (!['die', 'plus', 'attackAdd', 'abil', 'types'].some((k) => i[k] !== undefined)) say('an imbue changes something: die, plus, attackAdd, abil or types');
+  // `extra` (#1048: Elemental Weapon, Flame Arrows): a die of `extraType` added to each of the weapon's hits, with more dice for a higher slot; `uses` is how many hits (or, with `per: 'attack'`, how many
+  // attacks, hit or miss) it lasts for: at 0 the imbue ends.
+  if (i.extra !== undefined && !((isDice(i.extra) && !/[+-]/.test(i.extra) && /d/.test(i.extra)) || (i.extra && typeof i.extra === 'object' && Object.keys(i.extra).length === 1 && byKey(i.extra.bySlot, (v) => isDice(v) && !/[+-]/.test(v) && /d/.test(v))))) say('imbue.extra is dice like 1d6, or { bySlot: { slot level: dice } }');
+  if (i.extraType !== undefined && !(DAMAGE_TYPES.includes(i.extraType) || i.extraType === 'chosen')) say('imbue.extraType is a damage type, or "chosen" (the caster\'s choice)');
+  if ((i.extra === undefined) !== (i.extraType === undefined)) say('imbue.extra and imbue.extraType go together: the dice and their damage type');
+  if (i.uses !== undefined && !(isInt(i.uses) && i.uses >= 1 && i.uses <= 100 && i.extra !== undefined)) say('imbue.uses is a whole number from 1 to 100, with `extra`: the hits (or attacks) the extra dice last for');
+  if (i.per !== undefined && !((i.per === 'hit' || i.per === 'attack') && i.uses !== undefined)) say('imbue.per is "hit" or "attack", with `uses`');
+  if (!['die', 'plus', 'attackAdd', 'abil', 'types', 'extra'].some((k) => i[k] !== undefined)) say('an imbue changes something: die, plus, attackAdd, abil, types or extra');
 }
 // What an `eachTurn` may hold: what a spell does to the creature at the start of its turn (heal, Temporary Hit Points, damage, a save that may end the spell) and what it hands to the DM.
 // What a drain heal may regain of the damage dealt: half (Vampiric Touch) or all of it.
@@ -3689,7 +3697,7 @@ const SHAPES = {
   glyph: { what: 'a glyph step', keys: [] },
   portal: { what: 'a portal step', keys: [] },
   grant: { what: 'a grant step', keys: ['item', 'count'] },
-  imbue: { what: 'an imbue step', keys: ['weapons', 'melee', 'nonmagical', 'abil', 'die', 'plus', 'attackAdd', 'types'] },
+  imbue: { what: 'an imbue step', keys: ['weapons', 'melee', 'nonmagical', 'abil', 'die', 'plus', 'attackAdd', 'types', 'extra', 'extraType', 'uses', 'per'] },
   base: { what: 'a base item', keys: ['weapon', 'armour'] },
   charges: { what: 'charges', keys: ['max', 'regain'] },
   prerequisite: { what: 'a prerequisite', keys: ['level', 'abilities', 'feature'] },
@@ -3844,7 +3852,7 @@ export const HOMEBREW_RANGES = Object.freeze({
   // legendary actions (docs/specs/legendary.md, Decision 1); `lair.xp` is about twice the SRD's largest (41,000)
   'legendary.uses': [1, 5], 'options.cost': [1, 3], 'resistance.day': [1, 10], 'lair.uses': [1, 5], 'lair.resistance': [1, 10], 'lair.xp': [0, 100000],
   // an imbue step (docs/specs/on-hit.md, Decision 8): a magic bonus, a bonus to attack rolls, and the levels and slot levels they are given by
-  'grant.count': [1, 20], 'imbue.plus': [1, 3], 'imbue.attackAdd': [-5, 10], 'imbue.min': [-5, 10], 'attackAdd.min': [-5, 10], 'bySlot.*': [1, 3],
+  'grant.count': [1, 20], 'imbue.plus': [1, 3], 'imbue.uses': [1, 100], 'imbue.attackAdd': [-5, 10], 'imbue.min': [-5, 10], 'attackAdd.min': [-5, 10], 'bySlot.*': [1, 3],
   // spells
   'spells.level': [0, 9], 'spells.range': [1, 10560000],
   'area.size': FEET, 'area.range': [5, 225],        // a monster's sphere or cylinder centred up to so far away (90 feet is the SRD's largest, the Adult Green Dragon's Noxious Miasma)
@@ -4252,7 +4260,7 @@ export const HOMEBREW_TYPES = Object.freeze({
   water: { mode: 's', by: 'i', size: 'i' },
   wall: { panels: 'i' },
   grant: { item: 'id', count: 'i' },
-  imbue: { weapons: 'id[]', melee: 'b', nonmagical: 'b', abil: 's', die: 's|o', plus: 'i|o', attackAdd: 'i|o', types: 's[]' },
+  imbue: { weapons: 'id[]', melee: 'b', nonmagical: 'b', abil: 's', die: 's|o', plus: 'i|o', attackAdd: 'i|o', types: 's[]', extra: 's|o', extraType: 's', uses: 'i', per: 's' },
   'step.summon': { summon: 's', forms: 'o|s[]', types: 's[]', variants: 's[]', count: 'i|o', reassert: 'o', on: 's', over: 'o', one: 's', bond: 'o' },
 });
 // The check a key gets while the key lists are walked: its type, in words, or null.
