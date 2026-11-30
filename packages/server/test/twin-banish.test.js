@@ -63,7 +63,7 @@ test("banishment: a hidden creature that comes back when the DM ends the spell (
 test("banishment: a hidden Fey that is gone for good when the minute is out (removed after the action, no word of it) is sent the same as with no creature there", () => {
   twin(scenario([
     patMoves,
-    (w) => { w.must({ type: "advanceTime", minutes: 2 }); const g = byName(w, "Ghost"); if (g) assert.ok(g.vanished, "gone: a husk the players are never sent"); },
+    (w) => { w.must({ type: "advanceTime", minutes: 2 }); const g = byName(w, "Ghost"); if (byName(w, "Hexer")) { assert.ok(g, "the hidden world has its husk"); assert.ok(g.vanished, "gone: a husk the players are never sent"); } },
     { by: "Pat", act: { type: "move", actor: "fighter", to: { q: -6, r: 0 } } },
   ]), hideBanished("goblin-warrior"));
 });
@@ -81,4 +81,15 @@ test("banishment: a creature the DM did not hide, in an unexplored region, away,
   const back = (w) => { const h = byName(w, "Hexer"); if (h) w.must({ type: "endEffect", actor: h.id, effect: w.state.effects.find((x) => x.parts.some((p) => p.banish)).id }); };
   for (const mid of [(w) => { w.must({ type: "advanceTime", minutes: 0.5 }); }, back, (w) => { w.must({ type: "advanceTime", minutes: 2 }); }])
     twin(scenario([patMoves, mid, { by: "Pat", act: { type: "move", actor: "fighter", to: { q: -6, r: 0 } } }], { vault: true }), hideBanished("goblin-warrior", { dmHidden: false, at: { q: 8, r: 0 } }));
+});
+
+// The leak the review found: the region is explored while the creature is away, so at the end of the minute the party could see where it stood; it must still go as the unseen creature it was.
+test("banishment: a Fey banished unseen, with its region revealed before the minute is out, is gone for good and sent the same as with no creature there", () => {
+  twin(scenario([
+    patMoves,
+    (w) => { w.must({ type: "advanceTime", minutes: 0.5 }); const g = byName(w, "Ghost"); if (g) assert.ok(g.melded?.banish, "still away"); },
+    (w) => { const v = w.state.map.regions.find((x) => x.id === "vault"); v.revealed = true; },
+    (w) => { w.must({ type: "advanceTime", minutes: 2 }); if (byName(w, "Hexer")) { const g = byName(w, "Ghost"); assert.ok(g?.vanished, "gone, as an unseen creature goes"); assert.equal(g.melded, undefined); } },
+    { by: "Pat", act: { type: "move", actor: "fighter", to: { q: -6, r: 0 } } },
+  ], { vault: true }), hideBanished("goblin-warrior", { dmHidden: false, at: { q: 8, r: 0 } }));
 });

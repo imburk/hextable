@@ -300,7 +300,7 @@ function banishFrom(s, t, step, f, ev) {
   delete t.hiding;
   if (t.follow) unfollow(s, t, ev);
   for (const x of Object.values(s.entities)) if (x.follow === t.id) unfollow(s, x, ev);
-  t.melded = { fx: fx.id, banish: true, at: { q: t.pos.q, r: t.pos.r, z: t.pos.z } };
+  t.melded = { fx: fx.id, banish: true, known: seen, at: { q: t.pos.q, r: t.pos.r, z: t.pos.z } };
   fx.parts.push({ target: t.id, banish: { home: Array.isArray(step.home) ? [...step.home] : [] } });
   ev.push({ type: 'note', who: t.id, text: `${name} is sent to a harmless demiplane`, banish: true, ...(seen ? { seen: true } : {}), ...(party ? { party: true } : {}) });
   parted?.();
@@ -2345,8 +2345,9 @@ export function settleHolds(s, ev) {
 // it leaves the fight order (its own turn, if it is going on, passes); what it carried stays behind; the
 // record goes. `vanished { id, name, why }` carries `seen` when the party knew of it just before and
 // `party` when it was the party's, since view.js can no longer look it up (hidden-information.md).
-export function vanish(s, e, why, ev) {
-  const seen = !unknown(s, e), party = e.side === 'party', name = e.name;
+// `knew` false: the party did not know of it when it was last in play (a creature banished unseen), so it goes as an unseen one goes whatever it could be seen as now.
+export function vanish(s, e, why, ev, knew = true) {
+  const seen = knew && !unknown(s, e), party = e.side === 'party', name = e.name;
   if (!seen) return vanishUnseen(s, e, why, ev);
   const shown = seenName(e);                          // what players were shown of it, for the fight's rewards (A3)
   settleSeen(s, e, ev);
@@ -2441,7 +2442,7 @@ export function settleBonds(s, ev) {
   settleImbue(s, ev);                                                  // a weapon no longer held is no longer imbued (imbue.js)
   settleRiders(s, ev);
   // A creature banished for good (ON.banishEnd): out of the demiplane's reach and out of the game, as any creature that vanishes goes.
-  for (const e of Object.values(s.entities).filter((x) => x.melded?.gone === true)) { delete e.melded; vanish(s, e, 'banished', ev); }
+  for (const e of Object.values(s.entities).filter((x) => x.melded?.gone === true)) { const knew = e.melded.known !== false; delete e.melded; vanish(s, e, 'banished', ev, knew); }
   const n = ev.length;
   for (const e of Object.values(s.entities).filter((x) => x.bond)) {
     if (!Object.hasOwn(s.entities, e.id) || e.vanished) continue;      // gone already (vanishUnseen)
