@@ -651,10 +651,28 @@ function exec(s, ev, kit, f, step, at) {
       if (holds.includes(null)) handOver(`${t.name} may have Advantage on this save against ${f.src.name} ("${step.advantageIf.join('", "')}"), which the engine cannot judge. The DM decides.`);
       else if (holds.every(Boolean)) adv = 'fighting the caster\'s side';
     }
+    // `types` (a save by creature type: Shatter's Construct, Blight's Plant): Advantage, Disadvantage, an automatic failure or success for a target of that type. A target whose type the engine cannot tell is the DM's call.
+    let byType = null, typeDis = null;
+    if (step.types) {
+      const ty = kit.creatureType(t), how = ty ? step.types[ty] : undefined;
+      if (ty === null) handOver(`${f.src.name} treats ${Object.keys(step.types).join(' or ')} creatures differently on this ${step.save.toUpperCase()} save, and ${t.name} has no creature type the engine knows. The DM decides whether it is one.`);
+      else if (how === 'advantage') adv = adv ?? `${t.name} is a ${ty}`;
+      else if (how === 'disadvantage') typeDis = `${t.name} is a ${ty}`;
+      else if (how === 'fail' || how === 'succeed') byType = how;
+    }
+    if (byType) {
+      const success = byType === 'succeed';
+      const saved = { type: 'save', id: t.id, abil: step.save, dc, roll: 0, total: success ? dc : 0, success, auto: kit.creatureType(t), ...srcOf(s, f.actor, f.src?.fx) };
+      ev.push(saved);
+      if (!success) kit.resistFailure?.(s, t, saved, { onFail: step.onFail, half: !!step.half }, ev, saved);
+      if (saved.success) keepSaved(s, f, t);
+      if (!saved.success) return branch('onFail', { half: false });
+      return step.half && step.onFail ? branch('onFail', { half: true }) : branch('onSuccess', { half: false });
+    }
     // Is the save against magic (Magic Resistance)? A spell's steps say so (`src.spell`, `src.magic`, or the lasting effect or zone they belong to); a thing on the map that no spell made (a trap, a lever) says it is not;
     // a creature's own action or a feature does not say, so it stays unknown and the DM is told (rolls.js `savingThrow`).
     const magical = f.src.magic ?? (f.src.spell || (f.src.fx && effectsOf(s).find((x) => x.id === f.src.fx)?.spell) ? true : f.src.object !== undefined ? false : undefined);
-    let { used, ...sv } = kit.savingThrow(s, t, step.save, dc, null, f.src.origin ?? e, f.src.heightened === t.id ? 'Heightened Spell' : null, adv, ev, about, magical);      // cover is judged from where the effect starts
+    let { used, ...sv } = kit.savingThrow(s, t, step.save, dc, null, f.src.origin ?? e, f.src.heightened === t.id ? 'Heightened Spell' : typeDis, adv, ev, about, magical);      // cover is judged from where the effect starts
     let saved = { type: 'save', id: t.id, abil: step.save, dc, ...sv, ...srcOf(s, f.actor, f.src?.fx) };
     ev.push(saved);
     useUp(s, ev, used ?? []);                                            // a single-use modifier the save took ends now, after it
