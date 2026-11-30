@@ -29,6 +29,8 @@
 // of your next turn" outlasts a spell's "1 round" (Guiding Bolt), and the effect stays until it
 // ends. A spell with no duration of its own whose parts carry such an ending (Ray of Frost) gets
 // an effect anyway, `bound`, that ends when its parts do.
+//   after: [{ target, steps }]  (an `afterEnd` step: Haste's lethargy) what is run on the creature when the effect ends, however it ends (`endEffect`, ON.after in engine/resolve.js); on the effect, not a part, so that
+//          it is never sent to players (view.js sends an effect's parts).
 // Ending an effect removes its parts. Design: docs/specs/rules-expansion.md.
 import { has, incapacitated } from './modifiers.js';
 import { submerged } from './space.js';
@@ -75,7 +77,11 @@ export function startEffect(s, { name, spell, source, conc, duration, level, her
 
 // Things this module cannot do itself because they need the engine's placing and zones (engine/resolve.js sets them when it loads): a creature merged
 // with stone comes out of it (`meldEnd(s, ev, creature, melded)`), at the place it went in or the nearest one free.
-export const ON = { meldEnd: null, sizeEnd: null, breath: null, endGlyph: null };
+export const ON = { meldEnd: null, sizeEnd: null, breath: null, endGlyph: null, after: null };
+// The creature whose turn is just starting, while its turn-start endings are run (`boundary`): an effect that ends then has ended at the start of that turn (`afterEnd`: "until the end of its next turn" is this one).
+let starting = null;
+// Creatures that are leaving the game or the map while their effects are ended (DM `remove`, `settleSeen`): an `afterEnd` step is not run on one (it would start an effect on a creature about to be gone).
+export const LEAVING = new Set();
 
 // A Hit Point maximum goes down by `n`: never below 0, current Hit Points stay within it, and at 0 the creature dies (SRD, "Hit Point Maximum of 0. A creature dies if its Hit Point
 // maximum reaches 0."), whatever kind it is and whatever wards it has: this is the rule, not an effect that kills. One path for the `maxHp` step (effects.js; `drained`: the loss is kept as
@@ -201,6 +207,8 @@ export function endEffect(s, ev, fx, why) {
   s.effects = s.effects.filter((x) => x !== fx);
   for (const p of fx.parts) endPart(s, ev, fx, p);
   ev.push({ type: 'effectEnd', fx: fx.id, name: fx.name, source: fx.source, targets: targetsOf(fx), why, ...(secret ? { hiddenGlyph: true } : {}), ...(fx.kid ? { kid: true } : {}) });
+  // What the spell does when it ends, to the creatures it marked (an `afterEnd` step: Haste's lethargy), once the effect is gone: however it ended.
+  for (const m of fx.after ?? []) ON.after?.(s, ev, fx, m, starting === m.target);
 }
 // A creature finished a Long Rest: each modifier it carries from a lasting effect with `fades: 'longRest'` (Raise Dead's -4 on D20 Tests) moves 1 toward 0, and
 // its part ends at 0 (docs/specs/rules-expansion.md, "Build notes: manual spells B1"). `rested` is the set of creature ids that finished the rest.
@@ -293,6 +301,11 @@ export function roundStarted(s, ev) {
 const whose = (fx, p) => (p.ends.of === 'source' ? fx.source : p.ends.who ?? p.target);
 
 function boundary(s, ev, e, kit, when) {
+  const was = starting;
+  starting = when === 'turnStart' ? e.id : null;
+  try { boundaryRun(s, ev, e, kit, when); } finally { starting = was; }
+}
+function boundaryRun(s, ev, e, kit, when) {
   const enc = s.encounter, now = turnKey(s);
   for (const fx of [...effectsOf(s)]) {
     if (when === 'turnStart' && fx.until?.enc === enc?.id && e.id === (fx.until.turn ?? fx.source) && enc.round >= fx.until.round) { expire(s, ev, fx); if (!effectsOf(s).includes(fx)) continue; }

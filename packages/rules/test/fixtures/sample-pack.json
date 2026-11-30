@@ -515,6 +515,33 @@
         },
         {
           "polymorph": "chosen"
+        },
+        {
+          "modifier": {
+            "on": "speed",
+            "op": "mul",
+            "value": 2
+          }
+        },
+        {
+          "afterEnd": [
+            {
+              "condition": "incapacitated",
+              "ends": {
+                "on": "turnEnd"
+              }
+            },
+            {
+              "modifier": {
+                "on": "speed",
+                "op": "set",
+                "value": 0
+              },
+              "ends": {
+                "on": "turnEnd"
+              }
+            }
+          ]
         }
       ],
       "tier": "auto",

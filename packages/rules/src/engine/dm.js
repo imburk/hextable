@@ -4,7 +4,7 @@
 import { glyphFx, glyphsBroken, isGlyph } from './glyphs.js';
 import { gridOf, col } from '../grid.js';
 import { CONTENT, MONSTERS, SPELLS, summonTemplate } from '../content/index.js';
-import { effectsOf, endEffect, useUp } from '../durations.js';
+import { effectsOf, endEffect, LEAVING, useUp } from '../durations.js';
 import { FT, landing, overlapAt, regionAt, SQUARE_RANGES, surfaces, under } from '../space.js';
 import { LIGHTS } from '../content/lights.js';
 import { copyPacks, packsProblem } from '../content/packs.js';
@@ -218,7 +218,8 @@ export const handlers = {
     // A familiar in its pocket dimension (companions.md, stage C5c) would go with its master's record, unseen and untold.
     const held = pocketOf(e);
     !held.length || fail(`${e.name} has ${held.map((x) => x.name).join(', ')} in a pocket dimension. Recall ${held.length > 1 ? 'them' : 'it'} or dismiss ${held.length > 1 ? 'them' : 'it'} forever first (dismiss with forever: true).`);
-    for (const fx of [...effectsOf(s)]) if (fx.source === e.id || fx.parts.some((p) => p.target === e.id)) endEffect(s, ev, fx, `${e.name} left`);
+    LEAVING.add(e.id);
+    try { for (const fx of [...effectsOf(s)]) if (fx.source === e.id || fx.parts.some((p) => p.target === e.id)) endEffect(s, ev, fx, `${e.name} left`); } finally { LEAVING.delete(e.id); }
     // Its companions stay, freed: on their side, the DM's.
     for (const x of Object.values(s.entities)) if (x.bond?.to === e.id) { delete x.bond; ev.push({ type: 'unbonded', id: x.id, from: e.id }); }
     // Whether the party knew of it, for view.js, which can no longer look it up (as `vanished`; review of #313).
@@ -265,11 +266,14 @@ export const handlers = {
     const r = arrivalSpots(map, party.length, a.entry ?? null);
     const spots = r.spots ?? fail(r.problem);
     const leaving = new Set(Object.values(s.entities).filter((e) => e.side !== 'party').map((e) => e.id));
-    for (const fx of [...effectsOf(s)]) if (leaving.has(fx.source) || fx.parts.some((p) => leaving.has(p.target))) endEffect(s, ev, fx, 'the party moved on');
+    for (const id of leaving) LEAVING.add(id);      // they are about to be deleted: no `afterEnd` runs on them
+    try {
+      for (const fx of [...effectsOf(s)]) if (leaving.has(fx.source) || fx.parts.some((p) => leaving.has(p.target))) endEffect(s, ev, fx, 'the party moved on');
     // E8 (docs/specs/square-grid.md, Decision 4): a lasting area laid on the old map's cells, a zone
     // (Moonbeam, Web) or changed ground (Grease, Fog Cloud), is left behind with them. A zone that
     // moves with a creature of the party (Spirit Guardians) goes with it.
     for (const fx of [...effectsOf(s)]) if (fx.terrain || (fx.zone && !fx.zone.follows)) endEffect(s, ev, fx, 'the party moved on');
+    } finally { for (const id of leaving) LEAVING.delete(id); }
     for (const id of leaving) delete s.entities[id];
     s.map = map;
     party.forEach((e, i) => { e.pos = spots[i]; setPin(s, e.id, null); });
