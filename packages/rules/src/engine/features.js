@@ -183,6 +183,10 @@ export const handlers = {
     (!f.freeCast || f.action) || fail(`${f.name} casts a spell: cast the spell through it (cast with via "${f.id}").`);
     // A feature used on rolling Initiative (Persistent Rage) is spent then, never by hand.
     (!f.initiative || f.action) || fail(`${f.name} is used when ${e.name} rolls Initiative.`);
+    // A rider on a hit (`after: 'damagingHit'`; docs/specs/species.md, S9) is taken at the hit, by its creature's standing instruction, never by hand.
+    f.action?.after !== 'damagingHit' || fail(`${f.name} goes with a hit that deals damage: set ${e.name}'s instruction for it (reactions) to always, and it is taken at the hit.`);
+    // A Reaction that spends its feature's uses (Stone's Endurance, Storm's Thunder; species.md, S10) is taken at its trigger, never by hand.
+    (!(f.reaction && f.uses) || f.action) || fail(`${f.name} is a Reaction, taken by ${e.name}'s standing instruction for it.`);
     // A feature that keeps its creature up at 0 Hit Points (`endure`: Relentless Endurance) is spent then, never by hand.
     (!f.endure || f.action) || fail(`${f.name} is used when ${e.name} drops to 0 Hit Points.`);
     const act = f.action ?? (f.uses ? { time: 'free', target: { self: true }, effects: [{ manual: `${f.name}: ${f.text}` }] } : null);

@@ -19,8 +19,10 @@
 // Played since SP4: Breath Weapon (a mode aimed by a target of its own, S5, in place of one attack of the Attack action,
 // `inAttack`, S6), Relentless Endurance (`relentless: { hp }` on a feature with uses, S7) and Draconic Flight (a Fly Speed
 // of `{ speed: 1 }`, the creature's own Speed, S8).
-// Waiting on the amendments of docs/specs/species.md: the Giant Ancestry riders and Reactions (S9, S10), Luck (S11) and
-// Halfling Nimbleness (S12).
+// Played since SP5: the Giant Ancestry riders on a hit that deals damage (`after: "damagingHit"`, S9: Fire's Burn, Frost's
+// Chill, Hill's Tumble) and its Reactions to damage (`reaction: { on: "damaged", cut | within and effects }`, S10: Stone's
+// Endurance, Storm's Thunder), each by standing instruction and for a use.
+// Waiting on the amendments of docs/specs/species.md: Luck (S11) and Halfling Nimbleness (S12).
 export const species = [
   // ---------- Dragonborn (19608-19698) ----------
   {
@@ -215,20 +217,26 @@ export const species = [
           grants: { action: { time: "bonus", target: { self: true }, cost: { resource: "clouds-jaunt" },
             effects: [{ manual: "Cloud's Jaunt: the creature teleports up to 30 feet to an unoccupied space it can see. The DM moves it." }] } } }] },
       { id: "fire", name: "Fire's Burn (Fire Giant)", text: "Fire damage added to a damaging hit.", features: [
-        { id: "fires-burn", name: "Fire's Burn", level: 1, tier: "manual", checked: true, uses: { max: { prof: 1 }, recharge: "long" },
-          text: "When you hit a target with an attack roll and deal damage to it, you may also deal it 1d10 Fire damage. Uses equal to your Proficiency Bonus, all back on a Long Rest. The engine does not offer this on a hit yet: using this feature spends a use and tells the DM, who rolls and applies the damage." }] },
+        { id: "fires-burn", name: "Fire's Burn", level: 1, tier: "auto", checked: true, uses: { max: { prof: 1 }, recharge: "long" },
+          text: "When you hit a target with an attack roll and deal damage to it, you also deal it 1d10 Fire damage. Uses equal to your Proficiency Bonus, all back on a Long Rest. Set by standing instruction (never until you set it to always): then each such hit in a fight spends a use, while uses last.",
+          grants: { action: { time: "free", after: "damagingHit", target: { creature: {} }, effects: [{ damage: "1d10", type: "fire" }] } } }] },
       { id: "frost", name: "Frost's Chill (Frost Giant)", text: "Cold damage and a slowed target on a damaging hit.", features: [
-        { id: "frosts-chill", name: "Frost's Chill", level: 1, tier: "manual", checked: true, uses: { max: { prof: 1 }, recharge: "long" },
-          text: "When you hit a target with an attack roll and deal damage to it, you may also deal it 1d6 Cold damage, and its Speed is 10 feet lower until the start of your next turn. Uses equal to your Proficiency Bonus, all back on a Long Rest. The engine does not offer this on a hit yet: using this feature spends a use and tells the DM, who applies the damage and the slowing." }] },
+        { id: "frosts-chill", name: "Frost's Chill", level: 1, tier: "auto", checked: true, uses: { max: { prof: 1 }, recharge: "long" },
+          text: "When you hit a target with an attack roll and deal damage to it, you also deal it 1d6 Cold damage, and its Speed is 10 feet lower until the start of your next turn. Uses equal to your Proficiency Bonus, all back on a Long Rest. Set by standing instruction (never until you set it to always): then each such hit in a fight spends a use, while uses last.",
+          grants: { action: { time: "free", after: "damagingHit", target: { creature: {} },
+            effects: [{ damage: "1d6", type: "cold" }, { modifier: { on: "speed", op: "add", value: -10 }, ends: { on: "turnStart", of: "source" } }] } } }] },
       { id: "hill", name: "Hill's Tumble (Hill Giant)", text: "A damaging hit knocks a Large or smaller creature Prone.", features: [
-        { id: "hills-tumble", name: "Hill's Tumble", level: 1, tier: "manual", checked: true, uses: { max: { prof: 1 }, recharge: "long" },
-          text: "When you hit a Large or smaller creature with an attack roll and deal damage to it, you may give it the Prone condition. Uses equal to your Proficiency Bonus, all back on a Long Rest. The engine does not offer this on a hit yet: using this feature spends a use and tells the DM, who applies the condition." }] },
+        { id: "hills-tumble", name: "Hill's Tumble", level: 1, tier: "auto", checked: true, uses: { max: { prof: 1 }, recharge: "long" },
+          text: "When you hit a Large or smaller creature with an attack roll and deal damage to it, it has the Prone condition. Uses equal to your Proficiency Bonus, all back on a Long Rest. Set by standing instruction (never until you set it to always): then each such hit in a fight spends a use, while uses last.",
+          grants: { action: { time: "free", after: "damagingHit", largest: "large", target: { creature: {} }, effects: [{ condition: "prone" }] } } }] },
       { id: "stone", name: "Stone's Endurance (Stone Giant)", text: "A Reaction that lessens damage taken.", features: [
-        { id: "stones-endurance", name: "Stone's Endurance", level: 1, tier: "manual", checked: true, uses: { max: { prof: 1 }, recharge: "long" },
-          text: "When you take damage, you may take a Reaction to roll 1d12, add your Constitution modifier, and reduce the damage by the total. Uses equal to your Proficiency Bonus, all back on a Long Rest. The engine does not take this Reaction yet: using this feature spends a use and tells the DM, who rolls, gives back the Hit Points and counts the Reaction as taken." }] },
+        { id: "stones-endurance", name: "Stone's Endurance", level: 1, tier: "auto", checked: true, uses: { max: { prof: 1 }, recharge: "long" },
+          text: "When you take damage, you take a Reaction to reduce it by 1d12 plus your Constitution modifier. Uses equal to your Proficiency Bonus, all back on a Long Rest. Taken by standing instruction (never until you set it to always or to ask).",
+          grants: { reaction: { on: "damaged", cut: { dice: "1d12", add: [{ mod: "con" }] } } } }] },
       { id: "storm", name: "Storm's Thunder (Storm Giant)", text: "A Reaction that strikes back with thunder.", features: [
-        { id: "storms-thunder", name: "Storm's Thunder", level: 1, tier: "manual", checked: true, uses: { max: { prof: 1 }, recharge: "long" },
-          text: "When a creature within 60 feet of you deals you damage, you may take a Reaction to deal it 1d8 Thunder damage. Uses equal to your Proficiency Bonus, all back on a Long Rest. The engine does not take this Reaction yet: using this feature spends a use and tells the DM, who rolls and applies the damage and counts the Reaction as taken." }] },
+        { id: "storms-thunder", name: "Storm's Thunder", level: 1, tier: "auto", checked: true, uses: { max: { prof: 1 }, recharge: "long" },
+          text: "When you take damage from a creature within 60 feet of you, you take a Reaction to deal it 1d8 Thunder damage. Uses equal to your Proficiency Bonus, all back on a Long Rest. Taken by standing instruction (never until you set it to always or to ask).",
+          grants: { reaction: { on: "damaged", within: 60, effects: [{ damage: "1d8", type: "thunder" }] } } }] },
     ] },
   },
   // ---------- Halfling (19881-19899) ----------

@@ -1,0 +1,118 @@
+== species hb-ember-folk-galekin
+"Galekin", a species: a Humanoid, Medium, Speed 30 feet.
+A character names it on its sheet. Its traits come in at the character level (its levels in every class, added up), and their numbers go by that level and by the character's Proficiency Bonus.
+The character's Speed is 30 feet from the species: a sheet that also gives a Speed of its own is refused.
+3 traits, in the order of the character level at which each comes in:
+Level 1: "Gale Strike" (tier auto: the engine plays all of it).
+  It has 2 uses, which all come back on a Short Rest or a Long Rest.
+  The character gets what follows (the engine makes these a feature of the character, as for a class's own features).
+  Gives the holder a rider on its hits. It is not used by hand and takes no action: the holder's standing instruction for it decides ("never" until it is set to "always").
+    In a fight, when the holder hits a creature with an attack roll and deals damage to it, and the instruction is "always", a use is spent and what follows happens to that creature at once, if it is Medium or smaller (a larger creature spends nothing): once for the hit, as often as uses last. On a critical hit its damage dice are rolled twice. Nothing happens to a creature the hit put down.
+    The target takes 1d4 thunder damage.
+Level 1: "Squall Guard" (tier auto: the engine plays all of it).
+  It has 2 uses, which all come back on a Long Rest.
+  The character gets what follows (the engine makes these a feature of the character, as for a class's own features).
+  A Reaction, taken by a standing instruction ("never" until it is set to "always" or "ask"): when the holder takes damage, of any kind and from anything, and the feature has a use left, the use and the Reaction are spent and the damage is reduced by 1d6 plus 1 times the Proficiency Bonus, before Resistance is counted.
+Level 3: "Backlash" (tier auto: the engine plays all of it).
+  It has 1 use, which all come back on a Long Rest.
+  The character gets what follows (the engine makes these a feature of the character, as for a class's own features).
+  A Reaction, taken by a standing instruction ("never" until it is set to "always" or "ask"): when the holder takes damage from a creature within 30 feet and is still up, and the feature has a use left, the use and the Reaction are spent and what follows happens to that creature. A creature of the party does not answer one the party does not know is there.
+    That creature makes a Constitution saving throw against the holder's own DC for this trait: 8 plus the Proficiency Bonus plus the Constitution modifier.
+    On a failure:
+      It takes 1d6 lightning damage.
+3 of 3 features are played entirely by the engine (3 auto, 0 assist, 0 manual).
+Tier: auto (the engine plays every trait). It is the lowest tier among its traits, every lineage option's counted.
+Not checked against any rulebook.
+If the pack is not at the table, a character that names this species keeps the name and has none of its traits; the DM is told.
+
+== species goliath
+"Goliath", a species: a Humanoid, Medium, Speed 35 feet.
+A character names it on its sheet. Its traits come in at the character level (its levels in every class, added up), and their numbers go by that level and by the character's Proficiency Bonus.
+The character's Speed is 35 feet from the species: a sheet that also gives a Speed of its own is refused.
+2 traits, in the order of the character level at which each comes in:
+Level 1: "Powerful Build" (tier assist: the engine plays what is listed here, and the DM plays the rest).
+  It claims to be checked against the rules text. A table refuses that: only the DM marks content as checked.
+  The character gets what follows (the engine makes these a feature of the character, as for a class's own features).
+  Changes to rolls and numbers:
+  Advantage on ability checks.
+    It holds only when the check is made to escape a grapple.
+  Beyond the lines above, the DM does this: "Advantage on ability checks to end the Grappled condition, and you count as one size larger for your carrying capacity. The engine gives the Advantage on a check to escape a grapple; it does not track carrying capacity, which is the DM's."
+Level 5: "Large Form" (tier assist: the engine plays what is listed here, and the DM plays the rest).
+  It claims to be checked against the rules text. A table refuses that: only the DM marks content as checked.
+  It has 1 use, which all come back on a Long Rest.
+  The character gets what follows (the engine makes these a feature of the character, as for a class's own features).
+  Gives the holder an action to use with the feature action. It takes a Bonus Action.
+    It spends 1 use of the holder's feature "large-form". Only a holder who has the feature "large-form" gets anything from this.
+    What it does lasts up to 10 minutes.
+    The holder gets Advantage on Strength checks.
+      It lasts as long as the action.
+    It gets +10 feet to its Speed.
+      It lasts as long as the action.
+    The engine does not do this; the DM does this: "Large Form: the creature becomes Large if it is in a big enough space (it may not use the trait otherwise). The engine does not change a creature's size; the DM does, and sets it back when the effect ends."
+  Beyond the lines above, the DM does this: "Once per Long Rest, as a Bonus Action, if there is room, you become Large for 10 minutes or until you end it (no action): Advantage on Strength checks and 10 feet more Speed. The engine gives the Advantage and the Speed for 10 minutes but does not change a size, so the DM makes you Large and checks the room."
+
+"Giant Ancestry": the sheet picks one of 6, once, and the character has that one's traits beside the species' own. A sheet that does not pick is refused.
+
+  "Cloud's Jaunt (Cloud Giant)": 1 trait.
+  Level 1: "Cloud's Jaunt" (tier manual: the DM plays it, and the engine only shows its text).
+    It claims to be checked against the rules text. A table refuses that: only the DM marks content as checked.
+    It has 1 times the Proficiency Bonus uses, which all come back on a Long Rest.
+    The character gets what follows (the engine makes these a feature of the character, as for a class's own features).
+    Gives the holder an action to use with the feature action. It takes a Bonus Action.
+      It spends 1 use of the holder's feature "clouds-jaunt". Only a holder who has the feature "clouds-jaunt" gets anything from this.
+      The engine does not do this; the DM does this: "Cloud's Jaunt: the creature teleports up to 30 feet to an unoccupied space it can see. The DM moves it."
+    The engine does not do this; the DM does this: "As a Bonus Action, teleport up to 30 feet to an unoccupied space you can see. Uses equal to your Proficiency Bonus, all back on a Long Rest. Using it spends the Bonus Action and a use; the engine cannot take a destination for a species' teleport yet, so the DM moves you."
+
+  "Fire's Burn (Fire Giant)": 1 trait.
+  Level 1: "Fire's Burn" (tier auto: the engine plays all of it).
+    It claims to be checked against the rules text. A table refuses that: only the DM marks content as checked.
+    It has 1 times the Proficiency Bonus uses, which all come back on a Long Rest.
+    The character gets what follows (the engine makes these a feature of the character, as for a class's own features).
+    Gives the holder a rider on its hits. It is not used by hand and takes no action: the holder's standing instruction for it decides ("never" until it is set to "always").
+      In a fight, when the holder hits a creature with an attack roll and deals damage to it, and the instruction is "always", a use is spent and what follows happens to that creature at once: once for the hit, as often as uses last. On a critical hit its damage dice are rolled twice. Nothing happens to a creature the hit put down.
+      The target takes 1d10 fire damage.
+
+  "Frost's Chill (Frost Giant)": 1 trait.
+  Level 1: "Frost's Chill" (tier auto: the engine plays all of it).
+    It claims to be checked against the rules text. A table refuses that: only the DM marks content as checked.
+    It has 1 times the Proficiency Bonus uses, which all come back on a Long Rest.
+    The character gets what follows (the engine makes these a feature of the character, as for a class's own features).
+    Gives the holder a rider on its hits. It is not used by hand and takes no action: the holder's standing instruction for it decides ("never" until it is set to "always").
+      In a fight, when the holder hits a creature with an attack roll and deals damage to it, and the instruction is "always", a use is spent and what follows happens to that creature at once: once for the hit, as often as uses last. On a critical hit its damage dice are rolled twice. Nothing happens to a creature the hit put down.
+      The target takes 1d6 cold damage.
+      The target gets -10 feet to its Speed.
+        It ends at the start of the holder's next turn, or when the fight ends.
+
+  "Hill's Tumble (Hill Giant)": 1 trait.
+  Level 1: "Hill's Tumble" (tier auto: the engine plays all of it).
+    It claims to be checked against the rules text. A table refuses that: only the DM marks content as checked.
+    It has 1 times the Proficiency Bonus uses, which all come back on a Long Rest.
+    The character gets what follows (the engine makes these a feature of the character, as for a class's own features).
+    Gives the holder a rider on its hits. It is not used by hand and takes no action: the holder's standing instruction for it decides ("never" until it is set to "always").
+      In a fight, when the holder hits a creature with an attack roll and deals damage to it, and the instruction is "always", a use is spent and what follows happens to that creature at once, if it is Large or smaller (a larger creature spends nothing): once for the hit, as often as uses last. On a critical hit its damage dice are rolled twice. Nothing happens to a creature the hit put down.
+      The target has the Prone condition. (The engine does nothing for a creature that already has it, is at 0 Hit Points, or is immune to it.)
+        It ends when the creature stands up, as Prone always does.
+
+  "Stone's Endurance (Stone Giant)": 1 trait.
+  Level 1: "Stone's Endurance" (tier auto: the engine plays all of it).
+    It claims to be checked against the rules text. A table refuses that: only the DM marks content as checked.
+    It has 1 times the Proficiency Bonus uses, which all come back on a Long Rest.
+    The character gets what follows (the engine makes these a feature of the character, as for a class's own features).
+    A Reaction, taken by a standing instruction ("never" until it is set to "always" or "ask"): when the holder takes damage, of any kind and from anything, and the feature has a use left, the use and the Reaction are spent and the damage is reduced by 1d12 plus the Constitution modifier, before Resistance is counted.
+
+  "Storm's Thunder (Storm Giant)": 1 trait.
+  Level 1: "Storm's Thunder" (tier auto: the engine plays all of it).
+    It claims to be checked against the rules text. A table refuses that: only the DM marks content as checked.
+    It has 1 times the Proficiency Bonus uses, which all come back on a Long Rest.
+    The character gets what follows (the engine makes these a feature of the character, as for a class's own features).
+    A Reaction, taken by a standing instruction ("never" until it is set to "always" or "ask"): when the holder takes damage from a creature within 60 feet and is still up, and the feature has a use left, the use and the Reaction are spent and what follows happens to that creature. A creature of the party does not answer one the party does not know is there.
+      That creature takes 1d8 thunder damage.
+5 of 8 features are played entirely by the engine (5 auto, 2 assist, 1 manual).
+Tier: manual (at least one trait is the DM's to play; each trait says which). It is the lowest tier among its traits, every lineage option's counted.
+Marked as checked against the rules text.
+If the pack is not at the table, a character that names this species keeps the name and has none of its traits; the DM is told.
+DM: "Powerful Build": "Advantage on ability checks to end the Grappled condition, and you count as one size larger for your carrying capacity. The engine gives the Advantage on a check to escape a grapple; it does not track carrying capacity, which is the DM's."
+DM: "Large Form: the creature becomes Large if it is in a big enough space (it may not use the trait otherwise). The engine does not change a creature's size; the DM does, and sets it back when the effect ends."
+DM: "Large Form": "Once per Long Rest, as a Bonus Action, if there is room, you become Large for 10 minutes or until you end it (no action): Advantage on Strength checks and 10 feet more Speed. The engine gives the Advantage and the Speed for 10 minutes but does not change a size, so the DM makes you Large and checks the room."
+DM: "Cloud's Jaunt: the creature teleports up to 30 feet to an unoccupied space it can see. The DM moves it."
+DM: "Cloud's Jaunt": "As a Bonus Action, teleport up to 30 feet to an unoccupied space you can see. Uses equal to your Proficiency Bonus, all back on a Long Rest. Using it spends the Bonus Action and a use; the engine cannot take a destination for a species' teleport yet, so the DM moves you."

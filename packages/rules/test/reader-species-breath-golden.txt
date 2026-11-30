@@ -22,11 +22,10 @@ Level 1: "Ember Breath" (tier auto: the engine plays all of it).
     On a failure:
       It takes 1d8 from character level 1 and 2d8 from character level 5 fire damage.
     On a success, the failure steps run at half: their damage is halved, a roll among them is still made, and nothing else in them happens.
-Level 1: "Last Ember" (tier auto, but the engine hands the parts listed for the DM to the DM).
+Level 1: "Last Ember" (tier auto: the engine plays all of it).
   It has 1 use, which all come back on a Long Rest.
   The character gets what follows (the engine makes these a feature of the character, as for a class's own features).
   When the holder drops to 0 Hit Points without being killed outright, and this feature has a use left, the use is spent and the holder is left with 1 Hit Point instead. No save is made and nobody is asked; with no use left nothing happens.
-  Using it spends one use. It has no action of its own, so the engine sends its text to the DM, who applies it.
 Level 3: "Ash Wings" (tier auto: the engine plays all of it).
   It has 1 use, which all come back on a Short Rest or a Long Rest.
   The character gets what follows (the engine makes these a feature of the character, as for a class's own features).
@@ -35,11 +34,10 @@ Level 3: "Ash Wings" (tier auto: the engine plays all of it).
     What it does lasts up to 1 minute.
     The holder gets its Fly Speed set to the holder's own Speed, as its sheet gives it when the character is made (a change to its Speed in play does not change this number).
       It lasts as long as the action.
-2 of 3 features are played entirely by the engine (3 auto, 0 assist, 0 manual).
+3 of 3 features are played entirely by the engine (3 auto, 0 assist, 0 manual).
 Tier: auto (the engine plays every trait). It is the lowest tier among its traits, every lineage option's counted.
 Not checked against any rulebook.
 If the pack is not at the table, a character that names this species keeps the name and has none of its traits; the DM is told.
-DM: Applying "Last Ember" when it is used.
 
 == species orc
 "Orc", a species: a Humanoid, Medium, Speed 30 feet.
@@ -58,14 +56,12 @@ Level 1: "Darkvision" (tier auto: the engine plays all of it).
   It claims to be checked against the rules text. A table refuses that: only the DM marks content as checked.
   The character gets what follows (the engine makes these a feature of the character, as for a class's own features).
   Senses: darkvision 120 feet; a sense the holder already has at a longer range stays as it is.
-Level 1: "Relentless Endurance" (tier auto, but the engine hands the parts listed for the DM to the DM).
+Level 1: "Relentless Endurance" (tier auto: the engine plays all of it).
   It claims to be checked against the rules text. A table refuses that: only the DM marks content as checked.
   It has 1 use, which all come back on a Long Rest.
   The character gets what follows (the engine makes these a feature of the character, as for a class's own features).
   When the holder drops to 0 Hit Points without being killed outright, and this feature has a use left, the use is spent and the holder is left with 1 Hit Point instead. No save is made and nobody is asked; with no use left nothing happens.
-  Using it spends one use. It has no action of its own, so the engine sends its text to the DM, who applies it.
-2 of 3 features are played entirely by the engine (3 auto, 0 assist, 0 manual).
+3 of 3 features are played entirely by the engine (3 auto, 0 assist, 0 manual).
 Tier: auto (the engine plays every trait). It is the lowest tier among its traits, every lineage option's counted.
 Marked as checked against the rules text.
 If the pack is not at the table, a character that names this species keeps the name and has none of its traits; the DM is told.
-DM: Applying "Relentless Endurance" when it is used.

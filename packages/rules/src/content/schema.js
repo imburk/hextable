@@ -1858,14 +1858,25 @@ function lintGrants(g, cls, say, owner = null) {
   if (g.action !== undefined && !(g.action && typeof g.action === 'object' && !Array.isArray(g.action))) say('action is { time, target, effects, ... }');
   else if (g.action !== undefined) {
     const a = g.action;
-    for (const k of Object.keys(a ?? {})) if (!['time', 'target', 'effects', 'duration', 'cost', 'renew', 'noSpells', 'gain', 'pool', 'firstAttack', 'unless', 'endsWhenIncapacitated', 'cure', 'modes', 'form', 'orCost', 'acts', 'after', 'orSlot', 'zone', 'inForm', 'choice', 'withAttack', 'inAttack'].includes(k)) say(`action: "${k}" is not something a feature's action has`);
+    for (const k of Object.keys(a ?? {})) if (!['time', 'target', 'effects', 'duration', 'cost', 'renew', 'noSpells', 'gain', 'pool', 'firstAttack', 'unless', 'endsWhenIncapacitated', 'cure', 'modes', 'form', 'orCost', 'acts', 'after', 'orSlot', 'zone', 'inForm', 'choice', 'withAttack', 'inAttack', 'largest'].includes(k)) say(`action: "${k}" is not something a feature's action has`);
     // `inAttack` (docs/specs/species.md, S6): the action takes the place of one attack of the Attack action on its creature's turn (a Breath Weapon): it spends one of the
     // attacks the Attack action has left, or, as its first attack, the action itself. Its time is `action`; it has steps to run (`effects` or `modes`).
     if (a?.inAttack !== undefined && !(a.inAttack === true && a.time === 'action' && (Array.isArray(a.effects) || Array.isArray(a.modes)) && ['gain', 'pool', 'form', 'renew', 'withAttack', 'firstAttack', 'zone', 'acts'].every((k) => a[k] === undefined))) say('action inAttack is true, on an action of time "action" with effects or modes (and no gain, pool, form, renew, withAttack, firstAttack, zone or acts): it takes the place of one attack of the Attack action');
     // `after: 'hit'`: used on a creature its creature hit with an attack roll this turn, once a turn; `orSlot`: with
     // its uses spent, a spell slot (a Pact Magic slot for a Warlock) restores one (Hurl Through Hell; addition E of docs/specs/homebrew-subclasses.md for any caster).
     // `after: 'weaponHit'` (addition F): the same, after a hit with a weapon (a spell attack and an Unarmed Strike are not one).
-    if (a?.after !== undefined && !(['hit', 'weaponHit'].includes(a.after) && a.target?.creature)) say('action after is "hit" or "weaponHit", on a creature');
+    if (a?.after !== undefined && !(['hit', 'weaponHit', 'damagingHit'].includes(a.after) && a.target?.creature)) say('action after is "hit", "weaponHit" or "damagingHit", on a creature');
+    // `after: 'damagingHit'` (docs/specs/species.md, S9): a rider on a hit. When its creature hits a creature with an attack roll and deals damage to it, the action's steps
+    // run on that creature at once, as often as uses allow, by its creature's standing instruction for it (`always` or `never`: reactions.js); it is never used by hand.
+    // It is free, has plain `effects`, spends a use (its feature's own, or a `cost`), and its target is the creature hit: `{ creature: {} }`, with nothing to aim.
+    // `largest` on the action: the creature hit is no larger than this size (Hill's Tumble: Large or smaller); a larger one is not one it works on, and spends nothing.
+    if (a?.after === 'damagingHit') {
+      if (!(a.time === 'free' && Array.isArray(a.effects) && a.effects.length && ['modes', 'gain', 'pool', 'form', 'renew', 'orSlot', 'orCost', 'zone', 'duration', 'acts', 'firstAttack', 'withAttack', 'inAttack', 'choice', 'inForm'].every((k) => a[k] === undefined))) say('an action after "damagingHit" is free, with plain `effects` and nothing else but a `cost` and its target: it rides on a hit that dealt damage');
+      const c = a.target?.creature;
+      if (c && typeof c === 'object' && Object.keys(c).length) say('an action after "damagingHit" is aimed at the creature hit: its target is `{ creature: {} }`, with no reach or range to aim by');
+      if (a.largest !== undefined && !SIZES.includes(a.largest)) say(`action largest is a size (${SIZES.join(', ')}): the largest creature a rider on a hit works on`);
+      if (!(owner?.uses || (a.cost && typeof a.cost === 'object' && a.cost.resource !== undefined))) say('an action after "damagingHit" spends a use each time: its feature needs `uses`, or the action a `cost` (an option cannot carry it)');
+    } else if (a?.largest !== undefined) say('action largest is for an action after "damagingHit" (a rider on a hit)');
     // A feature's `after` is a hit on the creature the action is aimed at: a pool of healing or an extra action (`pool`, `gain`) has no creature to have hit.
     if (a?.after !== undefined && (a.pool !== undefined || a.gain !== undefined)) say('an action with `after` follows a hit on the creature it is aimed at, and cannot also have `pool` or `gain`: neither has a creature to have hit');
     if (a?.orSlot !== undefined && !(a.orSlot === true)) say('action orSlot is true or left out');
@@ -1966,6 +1977,20 @@ function lintGrants(g, cls, say, owner = null) {
       if (!(allOf(CONDITIONS)(r.conditions) && r.conditions.length && isInt(r.range) && r.range > 0 && r.range % 5 === 0 && Object.keys(r).length === 3)) say('a saveFailed reaction is { on, conditions, range }');
     // Or `{ on: 'damaged', attack: 'melee', within }`: it takes damage from a hostile creature within
     // `within` feet, and makes one melee attack against it (Retaliation).
+    // Or (docs/specs/species.md, S10) `{ on: 'damaged', cut: { dice, add? } }`: it takes any damage (not only a hit's) and reduces it by the dice and what `add` lists
+    // (Stone's Endurance: 1d12 plus the Constitution modifier); or `{ on: 'damaged', within, effects }`: it takes damage from a creature within `within` feet, and the
+    // steps run on that creature (Storm's Thunder). Either spends one of its feature's uses and the Reaction, by its standing instruction.
+    } else if (r?.on === 'damaged' && (r.cut !== undefined || r.effects !== undefined)) {
+      if (!Object.keys(r).every((k) => ['on', 'cut', 'within', 'effects'].includes(k)) || (r.cut !== undefined) === (r.effects !== undefined)) say('a damaged reaction that spends a use is { on, cut: { dice, add? } } or { on, within, effects }');
+      else if (r.cut !== undefined) {
+        if (!(r.cut && typeof r.cut === 'object' && !Array.isArray(r.cut) && isDice(r.cut.dice) && Object.keys(r.cut).every((k) => ['dice', 'add'].includes(k)) && r.within === undefined)) say('a damaged reaction that cuts is { on, cut: { dice, add? } }');
+        else if (r.cut.add !== undefined) { if (!Array.isArray(r.cut.add)) say('reaction.cut.add is a list'); else for (const x of r.cut.add) lintAmount(x, cls, say, 'reaction.cut.add'); }
+      } else {
+        if (!(isInt(r.within) && r.within > 0 && r.within % 5 === 0 && r.within <= 300)) say('a damaged reaction with effects is { on, within, effects }: `within` is feet, a multiple of 5, up to 300');
+        if (!(Array.isArray(r.effects) && r.effects.length)) say('reaction.effects lists the steps that run on the creature that dealt the damage');
+        else { const seen = lintSteps(bakeValues(r.effects, cls, say), say, { manual: false, rolledOk: false }); if (seen.counter || seen.summons || seen.teleport) say('the steps of a damaged reaction run on the creature that dealt the damage: a counter, summon or teleport step cannot be one of them'); }
+      }
+      if (!owner?.uses) say('a damaged reaction that cuts or strikes back spends one of its feature\'s uses: the feature needs `uses` (an option cannot carry it)');
     } else if (r?.on === 'damaged' && r.resist !== undefined) {
       // Or `{ on: 'damaged', resist: true }`: it takes damage, and gains Resistance to that type to the end of the turn (Superior Hunter's Defense).
       if (!(r.resist === true && Object.keys(r).length === 2)) say('a damaged reaction that resists is { on, resist: true }');
@@ -3179,6 +3204,7 @@ function lintFeat(f, say) {
         && (fm.tempHp === undefined || (isInt(fm.tempHp) && fm.tempHp >= 0 && fm.tempHp <= 100)))) sub('its form is { types, maxCr, fly, hours, tempHp? }.');
     } else if (!a.gain && !a.pool) {
       lintTarget(a.target, sub, true);
+      if (a.largest !== undefined && !(a.after === 'damagingHit' && SIZES.includes(a.largest))) sub('its action\'s `largest` is a size, on an action after "damagingHit".');
       // An action that takes other actions may have no steps left for this character (Patient Defense below level 10).
       if (a.modes === undefined) { if (!(a.acts && Array.isArray(a.effects) && !a.effects.length)) lintSteps(a.effects, sub, { manual: false, rolledOk: true }); }
       else if (!(Array.isArray(a.modes) && a.modes.length >= 2 && a.modes.length <= 10 && a.modes.every((m) => m && ID.test(m.id ?? '') && isText(m.name)))) sub('its modes are a list of { id, name, effects, target?, cost?, free? }.');
@@ -3242,6 +3268,9 @@ function lintFeat(f, say) {
   if (f.reaction?.on === 'saveFailed') {
     const r = f.reaction;
     if (!(allOf(CONDITIONS)(r.conditions) && r.conditions.length && isInt(r.range) && r.range > 0 && r.range <= 300)) sub('its saveFailed reaction is { on, conditions, range }.');
+  } else if (f.reaction?.on === 'damaged' && (f.reaction.cut !== undefined || f.reaction.effects !== undefined)) {
+    const r = f.reaction;
+    if (!(f.uses && ((r.cut && isDice(r.cut.dice) && Object.keys(r.cut).length === 1 && Object.keys(r).length === 2) || (Array.isArray(r.effects) && r.effects.length && isInt(r.within) && r.within > 0 && r.within <= 300 && Object.keys(r).length === 3)))) sub('its damaged reaction that spends a use is { on, cut: { dice } } or { on, within, effects }, on a feature with uses.');
   } else if (f.reaction?.on === 'damaged' && f.reaction.resist !== undefined) {
     if (!(f.reaction.resist === true && Object.keys(f.reaction).length === 2)) sub('its damaged reaction that resists is { on, resist: true }.');
   } else if (f.reaction?.on === 'damaged') {
@@ -3809,7 +3838,7 @@ export const HOMEBREW_RANGES = Object.freeze({
   // a subclass's `formOf` (#516): a Challenge Rating (a fraction of eighths, as a monster's), more Temporary Hit Points
   'formOf.maxCr': [0, 30, 8], 'formOf.typesMaxCr': [0, 30, 8], 'formOf.tempHp': [1, 100],
   // a species' Speed in feet (species.md, Decision 1): a sheet's is 5 to 60
-  'pick.level': [0, 9], 'pick.n': [1, 4], 'value.speed': [1, 1], 'relentless.hp': [1, 100],
+  'pick.level': [0, 9], 'pick.n': [1, 4], 'value.speed': [1, 1], 'relentless.hp': [1, 100], 'reaction.within': [5, 150],
   'species.speed': [5, 60], 'speciesFeatures.level': [1, 20], 'speciesFeatures.pick': [2, 12], 'hp.perLevel': [1, 10],
   'heal.drain': [0.5, 1, 2], 'maxHp.drain': [1, 1], 'damage.perLevel': [1, 10], 'heal.perLevel': [1, 10], 'tempHp.perLevel': [1, 10], 'damage.prof': [1, 4], 'heal.prof': [1, 4], 'tempHp.prof': [1, 4],
 });
@@ -3841,7 +3870,7 @@ export const HOMEBREW_LENGTHS = Object.freeze({
   // a subclass: 12 features, 13 options to a feature (the SRD's own Fiendish Resilience has 12), 5 spells at a class level (homebrew-subclasses.md, question 2)
   'subclasses.features': 12, 'features.options': 13, 'spells.#': 5,
   // a species: 12 features, a lineage of 12 options with 6 features each (species.md, question Q9); its sizes (small, medium) and the abilities its spells may use
-  'action.acts': 8, 'action.modes': 8, 'innate.spells': 10, 'skills.from': 18, 'species.features': 12, 'lineage.options': 12, 'options.features': 6, 'species.sizes': 2, 'species.ability': 6,
+  'action.acts': 8, 'action.modes': 8, 'cut.add': 4, 'innate.spells': 10, 'skills.from': 18, 'species.features': 12, 'lineage.options': 12, 'options.features': 6, 'species.sizes': 2, 'species.ability': 6,
   'objects.use': 12, 'reaction.blocks': 8, 'spellPick.abilities': 6, 'spellPick.lists': 8, 'spells.classes': 8, 'spells.components': 3, 'spells.kinds': 4, 'step.advantageIf': 4,
   'step.cure': 14, 'step.eachTurn': 4, 'step.forms': 40, 'step.ifChoice': 9, 'step.types': 14, 'step.not': 14, 'step.keep': 8, 'step.variants': 14, 'step.when': 4, 'trait.modifier': 8, 'trigger.from': 20, 'use.from': 20, 'weapons.properties': 9, 'weapons.range': 2, 'zone.on': 4,
 });

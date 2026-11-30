@@ -1128,6 +1128,8 @@ export function damage(s, t, amount, dtype, ev, { crit = false, raw = false, cut
   const braced = pierce || raw ? null : braceAgainst(s, t, parts, m, ev);     // not a DM setting Hit Points (`raw`)
   // A familiar's master's Reaction that gives it Resistance to this damage (Investment of the Chain Master; C9c).
   const warded = pierce || raw ? false : wardFor(s, t, parts, m, ev);
+  // A Reaction that reduces any damage being taken (Stone's Endurance; docs/specs/species.md, S10), where no reaction to the hit has cut it already.
+  if (!cut && !pierce && !raw) cut = lessenDamage(s, t, parts, ev);
   const dying = t.hp <= 0, before = t.hp;
   // Amounts added to or taken off the damage (the Resistance cantrip's 1d4) come first, then
   // Resistance and Vulnerability (SRD "Order of Application"). Each applies once to the
@@ -1189,7 +1191,9 @@ export function damage(s, t, amount, dtype, ev, { crit = false, raw = false, cut
     const kept = concentrationCheck(s, ev, t, total, KIT);
     // Taking damage from a creature it can see may set off a reaction (Hellish Rebuke).
     const by = parts.find((p) => typeof p.by === 'string')?.by;
-    if (by) reactAgainst(s, t, s.entities[by], 'damaged', ev, `${t.name} takes damage from ${s.entities[by]?.name ?? 'someone'}.`);
+    // A rider on the hit that dealt this damage (species.md, S9), before anything else answers it.
+    if (by && parts.some((p) => p.hit === true)) hitRiders(s, s.entities[by], t, ev, crit);
+    if (by && t.hp > 0 && !t.dead && !strikeSource(s, t, s.entities[by], ev)) reactAgainst(s, t, s.entities[by], 'damaged', ev, `${t.name} takes damage from ${s.entities[by]?.name ?? 'someone'}.`);
     return kept;
   }
   if (t.kind === 'pc' && lost - before < t.maxHp) {       // otherwise: instant death from massive damage
@@ -1197,6 +1201,95 @@ export function damage(s, t, amount, dtype, ev, { crit = false, raw = false, cut
     ev.push({ type: 'down', id: t.id });
   } else { t.dead = true; died(s, t); ev.push({ type: 'died', id: t.id }); }
   concentrationLost(s, ev, t, `${t.name} went down`);
+}
+
+// A feature reaction `{ on: 'damaged', cut: { dice } }` (docs/specs/species.md, S10: Stone's Endurance): when its creature takes damage, of any kind and from
+// anything, it may take its Reaction and spend a use of the feature to reduce the damage by the dice rolled (derive.js has put the modifier into them). Its instruction
+// decides (never, always, or ask its player). Returns the cut for `damage`, or null. Not for damage that is nothing, nor with no use left.
+function lessenDamage(s, t, parts, ev) {
+  if (t.object || !canReact(t) || !parts.some((p) => p.amount > 0)) return null;
+  const r = reactionsOf(t).find((x) => x.kind === 'feature' && x.on === 'damaged' && x.reaction.cut && (t.uses?.[x.id] ?? 0) > 0);
+  if (!r || !/^\d+d\d+([+-]\d+)?$/.test(r.reaction.cut.dice ?? '')) return null;
+  const w = instruction(t, r);
+  if (w === 'never') return null;
+  if (w === 'ask') {
+    const by = parts.find((p) => typeof p.by === 'string')?.by, src = by ? s.entities[by] : null;
+    const a = ask(s, t, { trigger: 'damaged', ...(src && seesFor(s, t, src) ? { by: src.id } : {}) }, [{ reaction: r.id, name: r.name }]);
+    if (a === null) { tellDM(t, r, `${t.name} takes damage.`, ev); return null; }
+    if (a.take !== r.id) return null;
+  }
+  t.reactionUsed = true;
+  t.uses[r.id]--;
+  ev.push({ type: 'reaction', id: t.id, reaction: r.id, name: r.name, trigger: 'damaged' });
+  const rr = roll(s, r.reaction.cut.dice);
+  return { less: Math.max(0, rr.total), name: r.name, dice: rr.dice, bonus: rr.bonus };
+}
+
+// A feature reaction `{ on: 'damaged', within, effects }` (species.md, S10: Storm's Thunder): `t` took damage from `e`, a creature within `within` feet, and may take
+// its Reaction and spend a use of the feature to run the steps on `e`. Its instruction decides. A party creature never answers a creature the party does not know of
+// (`unknown`: one the DM has hidden, one in a place not yet revealed), as for every reaction; nothing else is asked of sight or of sides: the rule says "a creature".
+// Returns true if it was taken.
+function strikeSource(s, t, e, ev) {
+  if (!canReact(t) || t.object || !e || e.object || e.dead || e.id === t.id) return false;
+  if (t.side === 'party' && unknown(s, e)) return false;
+  for (const r of reactionsOf(t)) {
+    if (r.kind !== 'feature' || r.on !== 'damaged' || !Array.isArray(r.reaction.effects) || !((t.uses?.[r.id] ?? 0) > 0)) continue;
+    if (!(Number.isInteger(r.reaction.within) && apart(s, t, e) * FT <= r.reaction.within)) continue;
+    const w = instruction(t, r);
+    if (w === 'never') continue;
+    if (w === 'ask') {
+      const a = ask(s, t, { trigger: 'damaged', by: e.id }, [{ reaction: r.id, name: r.name }]);
+      if (a === null) { tellDM(t, r, `${t.name} takes damage from ${e.name}.`, ev); continue; }
+      if (a.take !== r.id) return false;
+    }
+    t.reactionUsed = true;
+    t.uses[r.id]--;
+    ev.push({ type: 'reaction', id: t.id, reaction: r.id, name: r.name, trigger: 'damaged', against: e.id });
+    runOn(s, t, e, r.name, r.reaction.effects, ev);
+    return true;
+  }
+  return false;
+}
+// The steps of a feature run on one creature, from inside whatever is going on (a hit's damage): a bound effect holds what lasts (a Speed lowered until a turn starts).
+// `crit`: the hit they ride on was a critical hit, so their damage dice are rolled twice, as the attack's own are (the frame says so, as a step under an attack's hit does).
+function runOn(s, actor, target, name, effects, ev, crit = false) {
+  const steps = structuredClone(effects), depth = s.stack?.length ?? 0, fx = boundEffect(s, name, actor.id, steps);
+  const st = actor.castAbil ? spellStats(actor, s) : null, src = { name, ...(st ? { dc: st.dc, attack: st.attack } : {}), ...(fx ? { fx: fx.id } : {}) };
+  if (crit) (s.stack ??= []).push({ kind: 'seq', steps, path: '', i: 0, actor: actor.id, n: 0, target: target.id, src, shared: null, told: {}, crit: true });
+  else begin(s, { steps, actor: actor.id, targets: [target.id], src });
+  run(s, ev, KIT, depth);
+  if (fx?.bound) settle(s, ev, fx, [target]);
+}
+
+// A rider on a hit (species.md, S9; `action.after: 'damagingHit'`: Fire's Burn, Frost's Chill, Hill's Tumble): `e` hit `t` with an attack roll and dealt damage to it.
+// Each such feature of `e` whose standing instruction is `always` (reactions.js; `never` until set) and that has a use left spends one, and its steps run on `t`, once
+// for the hit (the mark `dhit:` is put where the attack is rolled and taken here), in a fight, as often as uses allow. A creature larger than the action's `largest`
+// is not one it works on: nothing is spent. Nothing runs on a creature the hit put down.
+function hitRiders(s, e, t, ev, crit = false) {
+  const enc = s.encounter;
+  if (!enc || !e || e.object || enc.flags[`dhit:${e.id}`] !== t.id) return;
+  delete enc.flags[`dhit:${e.id}`];
+  if (e.dead || !(e.hp > 0) || incapacitated(e) || t.dead || !(t.hp > 0)) return;
+  for (const r of reactionsOf(e)) {
+    if (r.on !== 'damagingHit' || instruction(e, r) !== 'always') continue;
+    const f = (e.feats ?? []).find((x) => x.id === r.id), a = f?.action;
+    if (!a || !Array.isArray(a.effects) || !a.effects.length) continue;
+    const pool = a.cost?.resource ?? f.id, n = a.cost?.n ?? 1;
+    if (!((e.uses?.[pool] ?? 0) >= n)) continue;
+    const most = a.largest;
+    if (most !== undefined && rank(t) > rank({ size: most })) continue;
+    e.uses[pool] -= n;
+    ev.push({ type: 'std', id: e.id, action: f.name });
+    runOn(s, e, t, f.name, a.effects, ev, crit);
+    if (f.tier !== 'auto') ev.push({ type: 'manual', actor: e.id, name: f.name, text: f.text, partial: true });
+    if (t.dead || !(t.hp > 0)) return;
+  }
+}
+// The damage of an attack that hit, as `dealt` works it out (rolls.js), with its first part marked as a hit's (`hit`): what a rider on a damaging hit goes by (above).
+function dealtHit(s, e, t, parts, sit, crit) {
+  const out = dealt(s, e, t, parts, sit, crit);
+  if (!sit?.hit || !e || e.object || !out.length) return out;
+  return out.map((p, i) => (i === 0 ? { ...p, hit: true } : p));
 }
 
 // A feature reaction `{ on: 'damaged', resist: true }` (Superior Hunter's Defense): when its creature
@@ -1401,6 +1494,9 @@ function rollToHit(s, e, t, atk, ev, extra = {}, { forgo = false, keepHidden = f
   else afterHit(s, e, t, ev);
   if (s.encounter) s.encounter.flags[`attacked:${e.id}`] = true;           // Reckless Attack is decided before the first attack roll of a turn
   if (hit && s.encounter && !e.object) s.encounter.flags[`hit:${e.id}:${t.id}`] = true;     // a feature that follows a hit this turn (Hurl Through Hell)
+  // A rider on this hit, if it deals damage (`after: 'damagingHit'`; species.md, S9): the mark names the creature hit, and is taken when the hit's damage lands (`hitRiders`).
+  // (Only for a creature that has such a rider: a fight without one keeps no mark, so its state is what it always was.)
+  if (s.encounter && !e.object && (e.feats ?? []).some((f) => f.action?.after === 'damagingHit')) { if (hit) s.encounter.flags[`dhit:${e.id}`] = t.id; else delete s.encounter.flags[`dhit:${e.id}`]; }
   // A feature that follows a hit with a weapon (`after: 'weaponHit'`, addition F of docs/specs/homebrew-subclasses.md): a spell attack and an Unarmed Strike are not one (`weapon` of `resolveAttack`, below).
   if (hit && s.encounter && !e.object && !atk.spell && !isUnarmed(atk)) s.encounter.flags[`whit:${e.id}:${t.id}`] = true;
   renew(s, e, t);
@@ -1835,7 +1931,7 @@ export function resolveAttack(s, e, t, atk0, ev, extra = {}, { brutal = null, cu
   // An Unarmed Strike is a melee attack made with the body, not "an attack with a weapon" (SRD, Unarmed Strike): `weapon` is false for it, and
   // `unarmed` says so, so a rider the SRD gives to "a weapon or an Unarmed Strike" can still tell it from a spell (`attack.weaponOrUnarmed`).
   const unarmed = isUnarmed(atk);
-  damage(s, t, dealt(s, e, t, [{ amount: r.total, type: atk.dtype, dice: r.dice, bonus: r.bonus, by: e.id }, ...hitParts(s, e, t, casts, crit)], { hit: true, weapon: !atk.spell && !unarmed, unarmed, ranged: atk.type === 'ranged', ...(atk.abil ? { str: atk.abil === 'str' } : {}) }, crit), null, ev, { crit, ...(cut ? { cut } : {}) });
+  damage(s, t, dealtHit(s, e, t, [{ amount: r.total, type: atk.dtype, dice: r.dice, bonus: r.bonus, by: e.id }, ...hitParts(s, e, t, casts, crit)], { hit: true, weapon: !atk.spell && !unarmed, unarmed, ranged: atk.type === 'ranged', ...(atk.abil ? { str: atk.abil === 'str' } : {}) }, crit), null, ev, { crit, ...(cut ? { cut } : {}) });
   if (atk.onHit === 'prone') condition(s, t, 'prone', ev);
   if (brutal && !t.dead) strikeEffect(s, e, t, brutal, ev);
   for (const o of paid ?? []) if (o.effects && !t.dead) strikeEffect(s, e, t, o, ev);
@@ -2710,5 +2806,5 @@ export function polymorph(s, t, step, f, ev) {
 // "A creature you can see" (Conjure Animals, zones.js `seen`): `c` sees `t` by the sight rules (sight.js), and `t` is not hiding from it; for a caster of the party, not a creature the DM hid or one the party does not
 // know of either (what the players could not be shown is not forced to save). Judged on what the caster's side knows, never on who is there.
 const seenBy = (s, c, t) => canSee(s, c, t) !== 'no' && !hiddenFrom(t, c) && !(c.side === 'party' && (t.hidden || unknown(s, t)));
-export const KIT = { seen: seenBy, resize, polymorph, meldInto, expelMelded, confuse, wardCheck, endWards, stabilise, shine, dispel, revive, hold, heldCondition, creatureType, whyNobody, evades, rollToHit, savingThrow, rerollSave, resistFailure, damage, dealt, heal, tempHp, condition, modifier, eachTurn, endSpell, arm, ward, command, imbue, grant: grantItems, judge, objectActor, objectStep, cutWall, sense, fall, push, reveal, renew, teleport, cure, kill, breakConcentration, summon, overgrow: overgrowTiles, upfall };
+export const KIT = { seen: seenBy, resize, polymorph, meldInto, expelMelded, confuse, wardCheck, endWards, stabilise, shine, dispel, revive, hold, heldCondition, creatureType, whyNobody, evades, rollToHit, savingThrow, rerollSave, resistFailure, damage, dealt: dealtHit, heal, tempHp, condition, modifier, eachTurn, endSpell, arm, ward, command, imbue, grant: grantItems, judge, objectActor, objectStep, cutWall, sense, fall, push, reveal, renew, teleport, cure, kill, breakConcentration, summon, overgrow: overgrowTiles, upfall };
 

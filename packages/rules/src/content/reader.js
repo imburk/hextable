@@ -2508,6 +2508,19 @@ export const GRANT_WORDS = {
       if (isInt(v.range)) this.num(`${at}.range`, v.range, 'feet');
       return this.line(`A Reaction, taken by a standing instruction: when the holder or an ally within ${isInt(v.range) ? v.range : '?'} feet fails a saving throw against an effect that would apply ${conds(v.conditions)}, the save is rolled again with Advantage.`, 1);
     }
+    // A Reaction to damage that spends a use of its feature (docs/specs/species.md, S10; engine/resolve.js `lessenDamage`, `strikeSource`).
+    if (v.on === 'damaged' && v.cut !== undefined) {
+      if (!isObj(v.cut) || !isDice(v.cut.dice)) return this.bad(`${at}.cut is not { dice, add }.`);
+      this.num(`${at}.cut.dice`, v.cut.dice, 'dice');
+      if (Array.isArray(v.cut.add)) v.cut.add.forEach((x, j) => amountNums(this, x, `${at}.cut.add.${j}`, 'amount'));
+      const add = Array.isArray(v.cut.add) && v.cut.add.length ? ` plus ${list(v.cut.add.map((x) => (isObj(x) && typeof x.mod === 'string' && ABILITY_WORDS[x.mod] ? `the ${ABILITY_WORDS[x.mod]} modifier` : amountWord(x))), 'and')}` : '';
+      return this.line(`A Reaction, taken by a standing instruction ("never" until it is set to "always" or "ask"): when the holder takes damage, of any kind and from anything, and the feature has a use left, the use and the Reaction are spent and the damage is reduced by ${v.cut.dice}${add}, before Resistance is counted.`, 1);
+    }
+    if (v.on === 'damaged' && v.effects !== undefined) {
+      if (isInt(v.within)) this.num(`${at}.within`, v.within, 'feet'); else this.bad(`${at}.within is not a whole number of feet.`);
+      this.line(`A Reaction, taken by a standing instruction ("never" until it is set to "always" or "ask"): when the holder takes damage from a creature within ${isInt(v.within) ? v.within : '?'} feet and is still up, and the feature has a use left, the use and the Reaction are spent and what follows happens to that creature. A creature of the party does not answer one the party does not know is there.`, 1);
+      return this.stepsUnder(v.effects, `${at}.effects`, 'that creature', undefined, 2);
+    }
     if (v.on === 'damaged' && v.resist === true) return this.line('A Reaction, taken by a standing instruction: when the holder takes damage, it gains Resistance to that type of damage to the end of the turn.', 1);
     if (v.on === 'damaged') {
       if (isInt(v.within)) this.num(`${at}.within`, v.within, 'feet');
@@ -2840,8 +2853,16 @@ class GrantReading extends Reading {
   // `action`: a use the feature gives (engine/features.js, `feature`).
   actionLines(v, at) {
     if (!isObj(v)) return this.bad(`${at} is not an action.`);
-    this.odd(v, ['time', 'target', 'effects', 'duration', 'cost', 'renew', 'noSpells', 'gain', 'pool', 'firstAttack', 'unless', 'endsWhenIncapacitated', 'cure', 'modes', 'form', 'orCost', 'acts', 'after', 'orSlot', 'zone', 'inForm', 'choice', 'withAttack', 'inAttack'], 'The action');
+    this.odd(v, ['time', 'target', 'effects', 'duration', 'cost', 'renew', 'noSpells', 'gain', 'pool', 'firstAttack', 'unless', 'endsWhenIncapacitated', 'cure', 'modes', 'form', 'orCost', 'acts', 'after', 'orSlot', 'zone', 'inForm', 'choice', 'withAttack', 'inAttack', 'largest'], 'The action');
+    if (v.largest !== undefined && v.after !== 'damagingHit') this.bad(`${at}.largest is only for a rider on a hit.`);
     if (!ACTION_TIMES.includes(v.time)) this.bad(`${at}.time is not one the engine knows.`);
+    // A rider on a hit that deals damage (docs/specs/species.md, S9; engine/resolve.js `hitRiders`, reactions.js): never used by hand.
+    if (v.after === 'damagingHit') {
+      const most = v.largest;
+      if (most !== undefined && !Object.hasOwn(SIZE_WORDS, most)) this.bad(`${at}.largest is not a size.`);
+      this.line('Gives the holder a rider on its hits. It is not used by hand and takes no action: the holder\'s standing instruction for it decides ("never" until it is set to "always").', 1);
+      this.line(`In a fight, when the holder hits a creature with an attack roll and deals damage to it, and the instruction is "always", a use is spent and what follows happens to that creature at once${most !== undefined ? `, if it is ${Object.hasOwn(SIZE_WORDS, most) ? cap1(most) : 'of a size the reader cannot read'} or smaller (a larger creature spends nothing)` : ''}: once for the hit, as often as uses last. On a critical hit its damage dice are rolled twice. Nothing happens to a creature the hit put down.`, 2);
+    } else
     this.line(`Gives the holder an action to use with the feature action. It takes ${ACTION_TIME_WORDS[v.time] ?? 'an unreadable time'}${v.time === 'reaction' ? '; the engine does not take Reactions from features, so using it is refused and the DM applies it' : ''}.`, 1);
     if (isObj(v.cost)) {
       if (isInt(v.cost.n)) this.num(`${at}.cost.n`, v.cost.n, 'uses');
@@ -3300,7 +3321,8 @@ class SubclassReading extends GrantReading {
     const g = f.grants;
     if (g !== undefined) this.sGrants(g, `${at}.grants`);
     // A feature with uses and no action of its own is spent by hand (engine/features.js, `feature`): its text goes to the DM.
-    if (isObj(f.uses) && !(isObj(g) && ['action', 'freeCast', 'initiative', 'exchange', 'swap'].some((k) => g[k] !== undefined))) {
+    // (Not one whose uses a Reaction spends, or that keeps its creature up at 0 Hit Points: the `feature` action refuses those; species.md, S7 and S10.)
+    if (isObj(f.uses) && !(isObj(g) && (['action', 'freeCast', 'initiative', 'exchange', 'swap', 'reaction'].some((k) => g[k] !== undefined) || (isObj(g.relentless) && g.relentless.while === undefined)))) {
       this.line('Using it spends one use. It has no action of its own, so the engine sends its text to the DM, who applies it.', 1);
       this.dm(`Applying ${name} when it is used.`);
     }

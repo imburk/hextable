@@ -667,3 +667,39 @@ Built to S5 to S8 of Decision 4, on top of SP3. What was settled, and what diffe
   tell the DM), `homebrew-subclass-near.test.js` (a mode with a creature target of its own was the refusal's example; it is now accepted, and the
   sentence for `near` beside another key is reworded).
 - **State shape: no change, no version bump.** A record's feature may carry `endure`.
+
+## Build notes: SP5, the Giant Ancestry boons (#1030)
+
+Built to S9 and S10 of Decision 4, question Q7 on its default, on top of SP4. What was settled, and what differs from the sketch:
+
+- **Where.** `content/schema.js`: `after: "damagingHit"`, `largest` on such an action, `reaction: { on: "damaged", cut }` and
+  `{ on: "damaged", within, effects }`. `reactions.js`: the two kinds of instruction. `engine/resolve.js`: `hitRiders`, `lessenDamage`,
+  `strikeSource`, `runOn`, `dealtHit`. `content/srd52/species.js`: five boons. `content/reader.js`: their words. One line in `derive.js` (a
+  Reaction's steps are baked) and two in `engine/features.js` (a rider, and a Reaction that spends uses, are not used by hand).
+- **With #492's `after: "weaponHit"`.** That value is on main (addition F) and is unchanged: a free action its creature uses by hand, once a
+  turn, on a creature it hit with a weapon this turn. `damagingHit` shares the key and the linter's sentence and nothing else: it is never used
+  by hand.
+- **S9, `after: "damagingHit"`.** A free action with plain `effects`, a target of `{ creature: {} }` (the creature hit: nothing is aimed), a use
+  of its feature (or a `cost`) each time, and optionally `largest: <size>` **on the action** (the spec said "on its target"; a key of the shared
+  creature target would have been a key every monster's target may carry, which the reader's tests hold each kind to). In a fight, when its
+  creature hits with an attack roll (a weapon's, an Unarmed Strike's or a spell's) and the hit deals damage after Resistance and Immunity, each
+  such feature whose instruction is `always` spends a use and its steps run on the creature hit, once for the hit, before any Reaction to the
+  damage. On a critical hit its damage dice are doubled, as the attack's own are. A creature larger than `largest` spends nothing; nothing runs
+  on a creature the hit put down. The instruction is `never` or `always` (`reactionsOf`, kind `free`, on `damagingHit`), `never` until set.
+  A step that lasts (Frost's Chill's Speed, until the start of the Goliath's next turn) is held by a bound effect, as an instant spell's is.
+- **How the hit is known.** `rollToHit` marks the hit for a creature that has a rider (`flags["dhit:<attacker>"] = <target>`; a fight without
+  such a creature keeps no mark, so the pinned replays are unchanged), `dealtHit` marks the hit's first damage part, and `damage` takes the mark
+  when that part's damage lands. A second damage step of one spell attack finds the mark gone.
+- **S10.** `reaction: { on: "damaged", cut: { dice, add? } }`: on any damage (a hit's, a spell's, a fall's, the DM's `harm`; not `setHp`), where
+  no reaction to the hit has cut it already, the Reaction and a use are spent and the damage is reduced by the dice, before Resistance (the
+  order Deflect Attacks' cut has). `reaction: { on: "damaged", within, effects }`: on damage from a creature within `within` feet, while its
+  creature is still up, the Reaction and a use are spent and the steps run on that creature; neither sight nor sides are asked (the rule says "a
+  creature"), but a party creature never answers a creature the party does not know of. Both need `uses` on the feature, take `never`, `always`
+  or `ask`, and are **`never` until set** (they spend a limited use, as a reaction that spends a spell slot does; other feature reactions stay
+  `always`).
+- **Tiers.** Fire's Burn, Frost's Chill, Hill's Tumble, Stone's Endurance and Storm's Thunder are `auto`, their text saying they go by standing
+  instruction, as Indomitable's does. Cloud's Jaunt stays `manual` (T102), so **the Goliath stays `manual`**. Lines compared again: 19839-19866.
+- **Existing tests changed:** `homebrew-subclass-rolled.test.js` (the linter's sentence for `after` names the third value). The reading of a
+  feature whose uses a Reaction or `relentless: { hp }` spends no longer says "using it spends one use ... the DM applies it" (the `feature`
+  action refuses both): the SP4 golden's Orc and its invented species lost that line.
+- **State shape: no change, no version bump.** A fight's turn flags may hold `dhit:<creature>` while a creature with a rider is in it.
