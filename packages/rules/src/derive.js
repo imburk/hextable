@@ -291,6 +291,13 @@ export function amount(x, c, level, abil, pb = proficiencyFor(level)) {
 export const pickFor = (f, c, level) => (typeof f.pick === 'number' ? f.pick : amount(f.pick, c, level, {}) ?? 0);
 const isAmount = (v) => !!v && typeof v === 'object' && ['column', 'mod', 'perLevel', 'byLevel', 'prof'].some((k) => v[k] !== undefined);
 // A class feature's modifiers and steps with their numbers put in.
+// A modifier value of `{ speed: n }` in a list of steps (and in their branches) becomes n times the Speed given (species.md, S8).
+function ownSpeed(list, speed) {
+  for (const x of Array.isArray(list) ? list : []) {
+    for (const m of [x, x?.modifier]) if (m && m.value && typeof m.value === 'object' && Number.isInteger(m.value.speed)) m.value = m.value.speed * speed;
+    for (const b of ['onHit', 'onMiss', 'onFail', 'onSuccess']) ownSpeed(x?.[b], speed);
+  }
+}
 function bakeAt(list, c, level, abil, pb = proficiencyFor(level)) {
   return structuredClone(list).map((x) => {
     const fix = (m) => { if (m && isAmount(m.value)) m.value = amount(m.value, c, level, abil, pb); };
@@ -607,7 +614,7 @@ export function derive(sheet, opts = {}) {
       const rest = typeof f.uses.recharge === 'string' ? f.uses.recharge : Object.entries(f.uses.recharge).filter(([l]) => +l <= level).sort((a, b) => b[0] - a[0])[0][1];
       out.uses = { max: amount(f.uses.max, c, level, abil), recharge: rest, ...(f.uses.short && rest === 'long' ? { short: f.uses.short } : {}) };
     }
-    if (g.modifiers) out.modifiers = bake(g.modifiers);
+    if (g.modifiers) { out.modifiers = bake(g.modifiers); ownSpeed(out.modifiers, speed); }
     if (g.action) {
       const a = structuredClone(g.action);
       const held = new Set(feats.map((y) => y.f.id));
@@ -617,6 +624,8 @@ export function derive(sheet, opts = {}) {
       if (a.form) for (const k of ['maxCr', 'fly', 'hours', 'tempHp']) if (isAmount(a.form[k])) a.form[k] = amount(a.form[k], c, level, abil);
       if (isAmount(a.target?.creature?.count)) a.target.creature.count = amount(a.target.creature.count, c, level, abil);
       if (a.gain?.attacks) a.gain.attacks.n = amount(a.gain.attacks.n, c, level, abil);
+      // `{ speed: 1 }` (species.md, S8): a modifier's value that is the creature's own Speed, as this record has it (Draconic Flight: a Fly Speed equal to Speed).
+      ownSpeed(a.effects, speed); for (const m of a.modes ?? []) ownSpeed(m.effects, speed);
       out.action = a;
     }
     if (g.recover) out.recover = { ...g.recover };
@@ -635,7 +644,10 @@ export function derive(sheet, opts = {}) {
     // Hit Points, and what happens on rolling Initiative, with their class numbers put in.
     if (g.moveWith) out.moveWith = { ...g.moveWith };
     if (g.brutal) out.brutal = { ...(g.brutal.after ? { after: g.brutal.after, dice: g.brutal.dice } : {}), options: g.brutal.options.map((o) => ({ ...o, effects: bake(o.effects) })) };
-    if (g.relentless) out.relentless = { ...g.relentless, hp: amount(g.relentless.hp, c, level, abil) };
+    // `relentless: { hp }` alone (species.md, S7: Relentless Endurance) spends the feature's own uses and makes no save: it is `endure` in the record, so that nothing
+    // written for Relentless Rage's count of saves (rests, a remade creature) takes its uses for that count.
+    if (g.relentless && g.relentless.while === undefined) out.endure = { hp: amount(g.relentless.hp, c, level, abil) };
+    else if (g.relentless) out.relentless = { ...g.relentless, hp: amount(g.relentless.hp, c, level, abil) };
     if (g.initiative) {
       const { addLevel, heal, ...rest } = g.initiative;
       out.initiative = { ...rest, ...(heal !== undefined ? { heal: addLevel ? dice(amount(heal, c, level, abil), level) : amount(heal, c, level, abil) } : {}) };

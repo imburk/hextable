@@ -142,8 +142,10 @@ test("the gate refuses `near` where it is not allowed, a sentence for each", () 
   assert.match(one(modes2({ id: "b", name: "B", target: { near: 5 }, effects: [{ condition: "prone" }] })), /its first step is not a damage step/);
   // a mode's own target
   assert.match(one(modes2({ id: "b", name: "B", target: { near: 7 }, effects: [STEP] })), /mode b: near is feet, a multiple of 5/);
-  assert.match(one(modes2({ id: "b", name: "B", target: { creature: aim.creature }, effects: [STEP] })), /mode b: a mode's target is \{ near \}, and nothing else: who the action is aimed at is the action's/);
-  assert.match(one(modes2({ id: "b", name: "B", target: { near: 5, self: true }, effects: [STEP] })), /a mode's target is \{ near \}, and nothing else/);
+  // Since SP4 of docs/specs/species.md (S5) a mode may be aimed by a target of its own, in place of the action's; `near` beside one is still refused.
+  assert.equal(one(modes2({ id: "b", name: "B", target: { creature: aim.creature }, effects: [STEP] })), "");
+  assert.match(one(modes2({ id: "b", name: "B", target: { near: 5, self: true }, effects: [STEP] })), /mode b: a mode's target is \{ near \} alone, or a target of its own without `near`/);
+  assert.match(one(modes2({ id: "b", name: "B", target: 5, effects: [STEP] })), /mode b: a mode's target is \{ near \}, or a target of its own/);
   assert.match(one({ action: { ...modes2({ id: "b", name: "B", target: { near: 5 }, effects: [STEP] }).action, target: { ...aim, near: 5 } } }), /`near` is said on the action or on its modes, not both/);
   assert.match(one({ action: { ...modes2({ id: "b", name: "B", target: { near: 5 }, effects: [STEP] }).action, target: { self: true } } }), /needs a creature to be the first/, "a mode's near on an action of the holder alone");
   // a zone is an area, and near needs a creature

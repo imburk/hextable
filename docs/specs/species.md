@@ -630,3 +630,40 @@ Built to S2, S3 and S4 of Decision 4, questions Q3 and Q10 on their defaults, on
   skill, a place for a feat is an `auto` trait with no grants, a lineage spell is cast through its feature, records checked with the game's spells),
   `homebrew-species.test.js` (one sentence), `reader-items.test.js` (a sample for `innate`).
 - **State shape: no change, no version bump.** The sheet's `species` gains the optional `spells`.
+
+## Build notes: SP4, Breath Weapon, Relentless Endurance, Draconic Flight (#1028)
+
+Built to S5 to S8 of Decision 4, on top of SP3. What was settled, and what differs from the sketch:
+
+- **Where.** `content/schema.js`: a mode's own `target`, `inAttack` on an action, `relentless: { hp }`, a modifier value of `{ speed: 1 }`, the
+  record field `endure`, and a species' limits. `engine/features.js`: the mode's target is what is aimed, the `inAttack` seat, a by-hand use of
+  `endure` refused. `engine/attacks.js`: what the seat costs (`attackSeat`). `engine/resolve.js`: `relentless` tries the feature with uses after
+  Relentless Rage's save. `derive.js`: `endure`, `ownSpeed`. `content/srd52/species.js`: the three traits. `content/reader.js`: their words.
+- **S5.** A mode's `target` was `{ near }` alone (addition G of the subclass note). It may now be a whole target of its own (`area`, `creature`,
+  `self`), linted as an action's; `near` beside one is refused. The action keeps its own `target`, which a mode without one uses: the Breath
+  Weapon's action is aimed at a 15-foot Cone and its Line mode at `{ area: { shape: "line", size: 30, width: 5 } }`.
+- **S6, `inAttack: true`.** On an action of time `action` with `effects` or `modes`. In a fight, on its creature's turn, the `feature` action
+  spends one attack of the Attack action's pool (`budget.attacks`, an entry for any attack) or, with none, the action itself as a first attack
+  does: Extra Attack's other attacks are then left in the pool and "when you take the Attack action" (`triggers.attackAction`) is set off. So a
+  level 5 Fighter breathes and attacks, attacks and breathes, or breathes twice. Refused off its turn, and with no action and no attack left
+  (the sentence is the action's own: "no action left"). Outside a fight nothing of a turn is spent. **How it is wired:** `attacks.js` imports
+  `features.js`, so `features.js` cannot import the pool; `features.js` exports `attackSeat = { has, take }` and `attacks.js` fills it in when
+  it loads. No new action type: the Breath Weapon is used with `{ type: "feature", feature, mode: "cone" | "line", hex }`.
+- **S7.** `relentless: { hp }` alone, on a feature with `uses` (never an option). `derive` writes it to the record as **`endure: { hp }`**, not
+  `relentless`: `rests.js` and `carryPlay` clear and carry `uses[<id>]` of a feature with `relentless` as Relentless Rage's count of saves, which
+  would have wiped a use-limited feature's uses on every rest (neither file is this job's). In play: after Relentless Rage's save (if the creature
+  has it and is raging), a creature still at 0 Hit Points and not killed outright spends a use and is left at `hp`; with no use left nothing
+  happens. It is a rule, not asked. The `feature` action refuses to spend it by hand.
+- **S8.** `value: { speed: 1 }` on `speed.fly` with op `set`, accepted only where `derive` bakes values (a class's, a species', a feat's or an
+  item's feature; a monster's trait is refused). `derive` puts in the Speed the record has (the species', its `speed` grants, armor's penalty).
+  The spec's `speed.swim` and `speed.climb` wait for those hooks. Draconic Flight is `auto`: retracting the wings is the owner's `endEffect`.
+- **Tiers.** Breath Weapon (each of the ten), Draconic Flight and Relentless Endurance are `auto`; **the Dragonborn and the Orc are `auto`**.
+  Lines compared again: 19664-19678 (Breath Weapon), 19688-19698 (Draconic Flight), 19926-19929 (Relentless Endurance).
+- **A species' limits in a homebrew pack (differs from Decision 5, "the step and depth limits as for every entry").** The SRD's own Dragonborn,
+  made homebrew, nests 17 levels (a lineage holds its features three containers deeper than a subclass) and holds 41 effect steps (ten Breath
+  Weapons of two modes). A species may therefore nest `depth + 3` and hold twice the steps (80); its bytes stay 16 KB (the Dragonborn is 15.0 KB,
+  which leaves little room: a question for the owner if a table's species needs more). The work and dice of one use are held as for any entry.
+- **Existing tests changed:** `species-content.test.js` (the tiers; Relentless Endurance and the Breath Weapon are no longer spent by hand to
+  tell the DM), `homebrew-subclass-near.test.js` (a mode with a creature target of its own was the refusal's example; it is now accepted, and the
+  sentence for `near` beside another key is reworded).
+- **State shape: no change, no version bump.** A record's feature may carry `endure`.

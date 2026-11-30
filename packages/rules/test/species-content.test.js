@@ -42,7 +42,8 @@ test("the nine SRD species are entered, lint clean, checked, Humanoid, with the 
     for (const f of allFeatures(s)) assert.equal(f.checked, true, `${s.id} ${f.id}`);
   }
   // A species is no higher than its lowest feature. Since SP3 (S2 to S4) every trait of the Tiefling plays; each other species still has one the engine cannot.
-  assert.deepEqual(Object.fromEntries(species.map((s) => [s.id, s.tier])), { dragonborn: "manual", dwarf: "manual", elf: "manual", gnome: "manual", goliath: "manual", halfling: "manual", human: "manual", orc: "manual", tiefling: "auto" });
+  // Since SP4 (S5 to S8) the Dragonborn and the Orc play whole too.
+  assert.deepEqual(Object.fromEntries(species.map((s) => [s.id, s.tier])), { dragonborn: "auto", dwarf: "manual", elf: "manual", gnome: "manual", goliath: "manual", halfling: "manual", human: "manual", orc: "auto", tiefling: "auto" });
 });
 
 test("the Draconic Ancestors table: each dragon's Breath Weapon and Resistance carry its damage type", () => {
@@ -159,20 +160,22 @@ test("in play: a manual Bonus Action trait spends the Bonus Action and a use and
   no(apply(s, { type: "feature", actor: id, feature: "species-stonecunning" }, DM), /Bonus Action/);
 });
 
-test("in play: Adrenaline Rush Dashes and gives Temporary Hit Points; Relentless Endurance and a Breath Weapon spend their uses and tell the DM", () => {
+// Since SP4 Relentless Endurance and the Breath Weapon are played by the engine (species-breath.test.js), not handed to the DM: neither is spent by hand any more.
+test("in play: Adrenaline Rush Dashes and gives Temporary Hit Points; Relentless Endurance is spent at 0 Hit Points and a Breath Weapon needs its shape", () => {
   const { s, id } = field(fighter(5, { id: "orc" }));
   const move = s.encounter.budget.move;
   ok(apply(s, { type: "feature", actor: id, feature: "species-adrenaline-rush" }, DM));
   assert.equal(s.entities[id].tempHp, 3);
   assert.equal(s.entities[id].uses["species-adrenaline-rush"], 2);
   assert.equal(s.encounter.budget.move, move + 30);
-  const re = ok(apply(s, { type: "feature", actor: id, feature: "species-relentless-endurance" }, DM));
-  assert.match(told(re), /the DM sets the Hit Points to 1/);
+  no(apply(s, { type: "feature", actor: id, feature: "species-relentless-endurance" }, DM), /is used when Brann drops to 0 Hit Points/);
+  assert.equal(s.entities[id].uses["species-relentless-endurance"], 1);
+  ok(apply(s, { type: "harm", actor: id, amount: s.entities[id].hp + s.entities[id].tempHp + 3, dtype: "slashing" }, DM));
+  assert.equal(s.entities[id].hp, 1);
   assert.equal(s.entities[id].uses["species-relentless-endurance"], 0);
-  no(apply(s, { type: "feature", actor: id, feature: "species-relentless-endurance" }, DM));
   const db = field(fighter(5, { id: "dragonborn", lineage: "green" }));
-  const bw = ok(apply(db.s, { type: "feature", actor: db.id, feature: "species-green-breath-weapon" }, DM));
-  assert.match(told(bw), /1d10 Poison damage/);
+  const bw = ok(apply(db.s, { type: "feature", actor: db.id, feature: "species-green-breath-weapon", mode: "cone", hex: { q: 3, r: 0 } }, DM));
+  assert.ok(bw.events.some((e) => e.type === "save" && e.id === "foe" && e.abil === "dex"), "the foe in the Cone saves");
   assert.equal(db.s.entities[db.id].uses["species-green-breath-weapon"], 2);
 });
 

@@ -1293,7 +1293,19 @@ function warded0(s, t, ev) {
 // names has its effect going: a Constitution save, DC `dc` plus `step` for each use since its last
 // rest (counted in its `uses` under the feature's id; rests.js clears it), and on a success its Hit
 // Points become `hp`.
+// Then, if it is still at 0, a feature with `endure` (docs/specs/species.md, S7: Relentless Endurance) and a use left spends one: no effect need be going
+// and no save is made, and its Hit Points become `hp`. It is a rule, not a choice asked: dropping to 1 Hit Point is never worse than 0. With no use left it does nothing.
 function relentless(s, t, ev) {
+  relentlessSave(s, t, ev);
+  if (t.hp > 0) return;
+  const g = (t.feats ?? []).find((x) => x.endure && x.uses && (t.uses?.[x.id] ?? 0) > 0);
+  if (!g || !Number.isInteger(g.endure.hp) || g.endure.hp < 1) return;
+  t.uses[g.id]--;
+  t.hp = Math.min(t.maxHp, g.endure.hp);
+  ev.push({ type: 'std', id: t.id, action: g.name });
+  ev.push({ type: 'heal', target: t.id, amount: t.hp, hp: t.hp });
+}
+function relentlessSave(s, t, ev) {
   const f = (t.feats ?? []).find((x) => x.relentless);
   if (!f || !effectsOf(s).some((fx) => fx.source === t.id && fx.feature === f.relentless.while)) return;
   const r = f.relentless, n = t.uses?.[f.id] ?? 0, dc = r.dc + r.step * n;

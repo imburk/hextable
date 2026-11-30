@@ -1678,6 +1678,11 @@ function bakeValues(list, cls, say) {
   if (!Array.isArray(list)) return list;                  // not a list of steps: the step linter says so (a species' features reach here from untrusted data)
   const out = structuredClone(list);
   const fix = (m) => {
+    // `{ speed: 1 }` (docs/specs/species.md, S8): the creature's own Speed, which derive() puts in when the record is made: a Fly Speed equal to Speed.
+    if (m && m.value && typeof m.value === 'object' && !Array.isArray(m.value) && 'speed' in m.value) {
+      if (!(m.value.speed === 1 && Object.keys(m.value).length === 1 && m.on === 'speed.fly' && m.op === 'set')) say('a modifier value of `{ speed: 1 }` is the creature\'s own Speed: on `speed.fly` with op `set` (a Fly Speed equal to its Speed)');
+      m.value = 30; return;
+    }
     if (!m || !amountish(m.value)) return;
     lintAmount(m.value, cls, say, 'modifier value', m.op === 'add');
     m.value = m.value.byLevel && Object.values(m.value.byLevel).some((v) => typeof v === 'string') ? '1d6' : 1;
@@ -1777,8 +1782,15 @@ function lintModeOwn(m, a, say) {
   }
   if (m.free === true && m.cost !== undefined) say(`${at}a mode costs nothing (\`free\`) or has a price of its own (\`cost\`), not both`);
   if ((m.free !== undefined || m.cost !== undefined) && (a.orCost !== undefined || a.orSlot !== undefined)) say(`${at}a mode with a price of its own (or none) cannot be on an action with \`orCost\` or \`orSlot\`: those are about the action's own price`);
-  if (m.target !== undefined && !(m.target && typeof m.target === 'object' && !Array.isArray(m.target) && Object.keys(m.target).length === 1 && 'near' in m.target)) say(`${at}a mode's target is { near }, and nothing else: who the action is aimed at is the action's`);
-  else if (m.target !== undefined && !isNearFeet(m.target.near)) say(`${at}near is feet, a multiple of 5, 5 to 60`);
+  // A mode's `target` is `{ near }` (addition G: a second creature near the first), or (docs/specs/species.md, S5) a target of its own, which that mode is aimed at
+  // in place of the action's (a Breath Weapon's Cone or Line). Without one, the mode uses the action's.
+  if (m.target !== undefined && !(m.target && typeof m.target === 'object' && !Array.isArray(m.target))) say(`${at}a mode's target is { near }, or a target of its own`);
+  else if (m.target !== undefined && 'near' in m.target && Object.keys(m.target).length > 1) say(`${at}a mode's target is { near } alone, or a target of its own without \`near\``);
+  else if (m.target !== undefined && 'near' in m.target) { if (!isNearFeet(m.target.near)) say(`${at}near is feet, a multiple of 5, 5 to 60`); }
+  else if (m.target !== undefined) {
+    lintTarget(m.target, (x) => say(`${at}${x}`), false);
+    if (a.zone !== undefined || a.pool !== undefined || a.gain !== undefined || a.form !== undefined) say(`${at}a mode with a target of its own is for an action of plain steps, not one with a zone, a pool, a form or a gain`);
+  }
 }
 // `near` (addition G), on the action's `target` or on a mode's: the second creature takes the damage the action begins with. One place for every refusal of it.
 function lintNear(a, cls, say) {
@@ -1846,7 +1858,10 @@ function lintGrants(g, cls, say, owner = null) {
   if (g.action !== undefined && !(g.action && typeof g.action === 'object' && !Array.isArray(g.action))) say('action is { time, target, effects, ... }');
   else if (g.action !== undefined) {
     const a = g.action;
-    for (const k of Object.keys(a ?? {})) if (!['time', 'target', 'effects', 'duration', 'cost', 'renew', 'noSpells', 'gain', 'pool', 'firstAttack', 'unless', 'endsWhenIncapacitated', 'cure', 'modes', 'form', 'orCost', 'acts', 'after', 'orSlot', 'zone', 'inForm', 'choice', 'withAttack'].includes(k)) say(`action: "${k}" is not something a feature's action has`);
+    for (const k of Object.keys(a ?? {})) if (!['time', 'target', 'effects', 'duration', 'cost', 'renew', 'noSpells', 'gain', 'pool', 'firstAttack', 'unless', 'endsWhenIncapacitated', 'cure', 'modes', 'form', 'orCost', 'acts', 'after', 'orSlot', 'zone', 'inForm', 'choice', 'withAttack', 'inAttack'].includes(k)) say(`action: "${k}" is not something a feature's action has`);
+    // `inAttack` (docs/specs/species.md, S6): the action takes the place of one attack of the Attack action on its creature's turn (a Breath Weapon): it spends one of the
+    // attacks the Attack action has left, or, as its first attack, the action itself. Its time is `action`; it has steps to run (`effects` or `modes`).
+    if (a?.inAttack !== undefined && !(a.inAttack === true && a.time === 'action' && (Array.isArray(a.effects) || Array.isArray(a.modes)) && ['gain', 'pool', 'form', 'renew', 'withAttack', 'firstAttack', 'zone', 'acts'].every((k) => a[k] === undefined))) say('action inAttack is true, on an action of time "action" with effects or modes (and no gain, pool, form, renew, withAttack, firstAttack, zone or acts): it takes the place of one attack of the Attack action');
     // `after: 'hit'`: used on a creature its creature hit with an attack roll this turn, once a turn; `orSlot`: with
     // its uses spent, a spell slot (a Pact Magic slot for a Warlock) restores one (Hurl Through Hell; addition E of docs/specs/homebrew-subclasses.md for any caster).
     // `after: 'weaponHit'` (addition F): the same, after a hit with a weapon (a spell attack and an Unarmed Strike are not one).
@@ -2063,7 +2078,11 @@ function lintGrants(g, cls, say, owner = null) {
   // since its last rest; on a success its Hit Points become `hp` (Relentless Rage).
   if (g.relentless !== undefined) {
     const r = g.relentless;
-    if (!(r && ID.test(r.while ?? '') && isInt(r.dc) && r.dc > 0 && isInt(r.step) && r.step >= 0 && r.hp !== undefined && Object.keys(r).length === 4)) say('relentless is { while, dc, step, hp }');
+    // Or (docs/specs/species.md, S7) `{ hp }` alone: no effect need be going and no save is made; it spends one of its feature's uses (Relentless Endurance).
+    if (r && typeof r === 'object' && !Array.isArray(r) && Object.keys(r).length === 1 && r.hp !== undefined) {
+      lintAmount(r.hp, cls, say, 'relentless.hp');
+      if (!owner?.uses) say('relentless of `{ hp }` alone spends one of its feature\'s uses: the feature needs `uses` (an option cannot carry it)');
+    } else if (!(r && ID.test(r.while ?? '') && isInt(r.dc) && r.dc > 0 && isInt(r.step) && r.step >= 0 && r.hp !== undefined && Object.keys(r).length === 4)) say('relentless is { while, dc, step, hp }, or { hp } on a feature with uses');
     else lintAmount(r.hp, cls, say, 'relentless.hp');
   }
   // `initiative`: when the creature rolls Initiative, the feature named in `regain` gets back all its
@@ -3117,7 +3136,9 @@ const ATTACK_FIELDS = ['id', 'name', 'type', 'bonus', 'damage', 'dtype', 'reach'
 // A feature in a record: what derive() made of a class feature, its numbers put in.
 const FEAT_FIELDS = ['id', 'name', 'tier', 'text', 'uses', 'modifiers', 'action', 'recover', 'reaction', 'aura', 'freeCast', 'metamagic', 'metamagicMax', 'exchange', 'swap', 'restore',
   'moveWith', 'brutal', 'relentless', 'initiative', 'reroll', 'missed', 'evasion', 'surfaces', 'selfCure', 'fleet', 'cunning',
-  'empowered', 'overchannel', 'afterHit', 'markSpread', 'steadfast', 'restExhaustion', 'spellRange', 'repel', 'forgoAttack', 'invest', 'triggers'];
+  'empowered', 'overchannel', 'afterHit', 'markSpread', 'steadfast', 'restExhaustion', 'spellRange', 'repel', 'forgoAttack', 'invest', 'triggers',
+  // `endure` (docs/specs/species.md, S7): what derive() makes of `relentless: { hp }`, the kind that spends the feature's own uses and makes no save (Relentless Endurance).
+  'endure'];
 // A feature's swaps: { id, give, get, onlyEmpty?, per? }. `give` is { slot: true } or { resource, n? }; `get` is { slot: level } or { resource, n? }.
 // `per: 'turn'` is once on each of the creature's turns; `per: 'use'` spends one use of the feature itself (it must have uses).
 export function swapProblems(list, uses = true) {
@@ -3192,6 +3213,7 @@ function lintFeat(f, say) {
       && b.options.every((o) => o && ID.test(o.id ?? '') && isText(o.name)))) sub('its brutal is { after?, dice?, options }.');
     else for (const o of b.options) lintSteps(o.effects, sub);
   }
+  if (f.endure !== undefined && !(f.endure && typeof f.endure === 'object' && Object.keys(f.endure).length === 1 && isInt(f.endure.hp) && f.endure.hp > 0 && f.endure.hp <= 100 && f.uses)) sub('its endure is { hp }, on a feature with uses.');
   if (f.relentless !== undefined && !(f.relentless && ID.test(f.relentless.while ?? '') && isInt(f.relentless.dc) && isInt(f.relentless.step) && isInt(f.relentless.hp) && f.relentless.hp > 0 && f.relentless.hp <= 100)) sub('its relentless is { while, dc, step, hp }.');
   if (f.initiative !== undefined && !(f.initiative && ID.test(f.initiative.regain ?? '') && (f.initiative.upTo === undefined || isInt(f.initiative.upTo))
     && (f.initiative.heal === undefined || isDice(f.initiative.heal)) && (f.initiative.unless === undefined || ID.test(f.initiative.unless)))) sub('its initiative is { regain, upTo?, heal?, unless? }.');
@@ -3456,6 +3478,11 @@ function scan(root, level, limits, say, room, base = '') {
 
 // The most bytes one entry of a kind may be: a subclass holds many features, so it has twice the room of the others.
 const entryBytesOf = (kind, L) => (kind === 'subclasses' ? L.subclassBytes : kind === 'species' ? L.speciesBytes : L.entryBytes);
+// A species' lineage holds its features three containers deeper than a subclass holds its own (`lineage`, `options`, the option), so a feature there may nest as deep as
+// a subclass's does: the SRD's own Dragonborn (a Breath Weapon with two modes, a save and dice by level, in each ancestry) reaches 17.
+const SPECIES_DEPTH = 3;
+// And its steps are counted over every lineage option's features, of which a sheet plays one: twice the room, as its bytes have (the Dragonborn's ten Breath Weapons hold 41).
+const limitsOf = (kind, L) => (kind === 'species' ? { ...L, depth: L.depth + SPECIES_DEPTH, steps: L.steps * 2 } : L);
 // The budget of one homebrew pack document (a parsed object). Returns plain sentences, [] when it is within every limit.
 export function budget(doc, limits = HOMEBREW_LIMITS) {
   const L = { ...HOMEBREW_LIMITS, ...limits }, problems = [], MOST = 20;
@@ -3480,10 +3507,10 @@ export function budget(doc, limits = HOMEBREW_LIMITS) {
     for (const e of v) {
       const label = `${k}/${shortId(e)}`;
       const most = entryBytesOf(k, L);
-      const r = scan(e, 3, L, (m) => push(`${label}: ${m}`), Math.min(L.packBytes - bytes, most));
+      const r = scan(e, 3, limitsOf(k, L), (m) => push(`${label}: ${m}`), Math.min(L.packBytes - bytes, most));
       bytes += r.bytes;
       if (r.bytes > most) push(`${label}: it is over ${thousands(most)} bytes as JSON; the most for one entry is ${thousands(most)}`);
-      if (r.steps > L.steps) push(`${label}: it has ${r.steps} effect steps; the most for one entry is ${L.steps}`);
+      if (r.steps > limitsOf(k, L).steps) push(`${label}: it has ${r.steps} effect steps; the most for one entry is ${limitsOf(k, L).steps}`);
       if (bytes > L.packBytes) { stop = true; break; }
     }
     if (stop) break;
@@ -3495,9 +3522,9 @@ export function budget(doc, limits = HOMEBREW_LIMITS) {
 export function budgetEntry(kind, entry, limits = HOMEBREW_LIMITS) {
   const L = { ...HOMEBREW_LIMITS, ...limits }, problems = [], label = `${kind}/${shortId(entry)}`;
   const most = entryBytesOf(kind, L);
-  const r = scan(entry, 3, L, (m) => { if (problems.length < 20) problems.push(`${label}: ${m}`); }, most);
+  const r = scan(entry, 3, limitsOf(kind, L), (m) => { if (problems.length < 20) problems.push(`${label}: ${m}`); }, most);
   if (r.bytes > most) problems.push(`${label}: it is over ${thousands(most)} bytes as JSON; the most for one entry is ${thousands(most)}`);
-  if (r.steps > L.steps) problems.push(`${label}: it has ${r.steps} effect steps; the most for one entry is ${L.steps}`);
+  if (r.steps > limitsOf(kind, L).steps) problems.push(`${label}: it has ${r.steps} effect steps; the most for one entry is ${limitsOf(kind, L).steps}`);
   return problems;
 }
 // How many packs a table may have: `packs` is the table's list after the change.
@@ -3558,7 +3585,7 @@ const SHAPES = {
   area: { what: 'an area', keys: ['shape', 'size', 'range', 'width', 'height', 'exceptCaster', 'types', 'choose', 'count', 'placed', 'space'] },
   creature: { what: 'a creature target', keys: ['count', 'repeat', 'within', 'reach', 'range', 'types', 'dead'] },
   modifier: { what: 'a modifier', keys: ['on', 'op', 'value', 'types', 'scope', 'against', 'uses', 'once', 'onFail', 'cost', 'except', 'stack', 'spell', 'from', 'magic', 'when', 'atLeast', 'fades'] },
-  value: { what: 'a modifier value', keys: [...AMOUNT_KEYS, 'rolled', 'base', 'ability'] },
+  value: { what: 'a modifier value', keys: [...AMOUNT_KEYS, 'rolled', 'base', 'ability', 'speed'] },
   scope: { what: 'a scope', keys: ['skill', 'ability', 'condition', 'tool', 'sense', 'surface'] },
   ends: { what: 'an ending', keys: ['on', 'of', 'by', 'save', 'at', 'dc', 'orDamaged', 'keeps'] },
   again: { what: 'a spell\'s later action', keys: ['time', 'aim', 'open', 'move', 'target', 'range', 'effects', 'higher'] },
@@ -3782,7 +3809,7 @@ export const HOMEBREW_RANGES = Object.freeze({
   // a subclass's `formOf` (#516): a Challenge Rating (a fraction of eighths, as a monster's), more Temporary Hit Points
   'formOf.maxCr': [0, 30, 8], 'formOf.typesMaxCr': [0, 30, 8], 'formOf.tempHp': [1, 100],
   // a species' Speed in feet (species.md, Decision 1): a sheet's is 5 to 60
-  'pick.level': [0, 9], 'pick.n': [1, 4],
+  'pick.level': [0, 9], 'pick.n': [1, 4], 'value.speed': [1, 1], 'relentless.hp': [1, 100],
   'species.speed': [5, 60], 'speciesFeatures.level': [1, 20], 'speciesFeatures.pick': [2, 12], 'hp.perLevel': [1, 10],
   'heal.drain': [0.5, 1, 2], 'maxHp.drain': [1, 1], 'damage.perLevel': [1, 10], 'heal.perLevel': [1, 10], 'tempHp.perLevel': [1, 10], 'damage.prof': [1, 4], 'heal.prof': [1, 4], 'tempHp.prof': [1, 4],
 });
@@ -3814,7 +3841,7 @@ export const HOMEBREW_LENGTHS = Object.freeze({
   // a subclass: 12 features, 13 options to a feature (the SRD's own Fiendish Resilience has 12), 5 spells at a class level (homebrew-subclasses.md, question 2)
   'subclasses.features': 12, 'features.options': 13, 'spells.#': 5,
   // a species: 12 features, a lineage of 12 options with 6 features each (species.md, question Q9); its sizes (small, medium) and the abilities its spells may use
-  'action.acts': 8, 'innate.spells': 10, 'skills.from': 18, 'species.features': 12, 'lineage.options': 12, 'options.features': 6, 'species.sizes': 2, 'species.ability': 6,
+  'action.acts': 8, 'action.modes': 8, 'innate.spells': 10, 'skills.from': 18, 'species.features': 12, 'lineage.options': 12, 'options.features': 6, 'species.sizes': 2, 'species.ability': 6,
   'objects.use': 12, 'reaction.blocks': 8, 'spellPick.abilities': 6, 'spellPick.lists': 8, 'spells.classes': 8, 'spells.components': 3, 'spells.kinds': 4, 'step.advantageIf': 4,
   'step.cure': 14, 'step.eachTurn': 4, 'step.forms': 40, 'step.ifChoice': 9, 'step.types': 14, 'step.not': 14, 'step.keep': 8, 'step.variants': 14, 'step.when': 4, 'trait.modifier': 8, 'trigger.from': 20, 'use.from': 20, 'weapons.properties': 9, 'weapons.range': 2, 'zone.on': 4,
 });
@@ -3953,9 +3980,10 @@ export function workOf(kind, e) {
       const grown = slot && steps === a.effects ? grownEffects : steps;
       // A second creature near the first (addition G) takes the damage steps the action begins with, on top of the first target's work (the roll is shared: no dice more).
       const mode = Array.isArray(a.modes) ? a.modes.find((m) => m?.effects === steps) : null, near = mode?.target?.near ?? a.target?.near;
+      const aim = mode?.target && typeof mode.target === 'object' && !('near' in mode.target) ? mode.target : a.target;      // a mode aimed by a target of its own (species.md, S5)
       const second = near !== undefined ? listWork(grown?.slice?.(0, nearRun(grown)), slot && steps === a.effects && isN(slot.hs.times) ? slot.up * slot.hs.times : 0) : 0;
-      take(targetsOf(a.target) * listWork(grown, slot && steps === a.effects && isN(slot.hs.times) ? slot.up * slot.hs.times : 0) + second, `action of the feature "${shortId(f)}"`);
-      takeDice(diceFor(grown, targetsOf(a.target), !!a.target?.area), `action of the feature "${shortId(f)}"`);
+      take(targetsOf(aim) * listWork(grown, slot && steps === a.effects && isN(slot.hs.times) ? slot.up * slot.hs.times : 0) + second, `action of the feature "${shortId(f)}"`);
+      takeDice(diceFor(grown, targetsOf(aim), !!aim?.area), `action of the feature "${shortId(f)}"`);
     }
     // A zone goes off for one creature at a time, as a spell's does (above): one that moves into it, or two ticks in one end of turn.
     if (a.zone && typeof a.zone === 'object' && Array.isArray(a.effects)) takeDice((Array.isArray(a.zone.on) && a.zone.on.includes('enter') ? HOMEBREW_WORK.creatures : 2) * diceFor(grownEffects, 1, false), `zone of the feature "${shortId(f)}", going off`);
@@ -4096,7 +4124,7 @@ export const HOMEBREW_TYPES = Object.freeze({
   area: { shape: 's', size: 'i', range: 'i', width: 'i', height: 'i', exceptCaster: 'b', types: 's[]', choose: 'i', count: 'i', placed: 'b', space: 's' },
   creature: { count: 'i', repeat: 'b', within: 'i', reach: 'i', range: 'i[]', types: 's[]', dead: 'b' },
   modifier: { on: 's', op: 's', value: 'i|s|o', types: 's[]', scope: 'o', against: 's', uses: 'i', once: 's', onFail: 'b', cost: 's', except: 's', stack: 'b', spell: 's', from: 's[]', magic: 'b', when: 's[]', atLeast: 'i', fades: 's' },
-  value: { perLevel: 'i', column: 's', mod: 's', min: 'i', die: 's', byLevel: 'o', prof: 'i', base: 'i', ability: 's' },
+  value: { perLevel: 'i', column: 's', mod: 's', min: 'i', die: 's', byLevel: 'o', prof: 'i', base: 'i', ability: 's', speed: 'i' },
   scope: { skill: 's', ability: 's', condition: 's', tool: 's', sense: 's', surface: 's' },
   ends: { on: 's', of: 's', by: 's', save: 's', at: 's', dc: 'i', orDamaged: 'b', keeps: 'b' },
   higher: { level: 'o', targets: 'o', slot: 'o', range: 'o' },

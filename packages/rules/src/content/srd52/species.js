@@ -16,61 +16,94 @@
 // Played since SP3: species spells (`innate`, S2: known outside every class's count, cast with the sheet's `species.ability`;
 // a level 3 or 5 spell's casting without a slot is its feature's `freeCast` and uses), a skill from a short list (S3) and the
 // Origin feat place (`feat: "origin"`, S4).
-// Waiting on the amendments of docs/specs/species.md: Breath Weapon (S5, S6), Relentless Endurance (S7), a Fly Speed equal
-// to Speed (S8), the Giant Ancestry riders and Reactions (S9, S10), Luck (S11) and Halfling Nimbleness (S12).
+// Played since SP4: Breath Weapon (a mode aimed by a target of its own, S5, in place of one attack of the Attack action,
+// `inAttack`, S6), Relentless Endurance (`relentless: { hp }` on a feature with uses, S7) and Draconic Flight (a Fly Speed
+// of `{ speed: 1 }`, the creature's own Speed, S8).
+// Waiting on the amendments of docs/specs/species.md: the Giant Ancestry riders and Reactions (S9, S10), Luck (S11) and
+// Halfling Nimbleness (S12).
 export const species = [
   // ---------- Dragonborn (19608-19698) ----------
   {
-    id: "dragonborn", name: "Dragonborn", source: "SRD 5.2.1", checked: true, tier: "manual", type: "humanoid", sizes: ["medium"], speed: 30,
+    id: "dragonborn", name: "Dragonborn", source: "SRD 5.2.1", checked: true, tier: "auto", type: "humanoid", sizes: ["medium"], speed: 30,
     text: "Descendants of dragons, with a breath weapon, a resistance and later spectral wings of their ancestor's kind.",
     features: [
       { id: "darkvision", name: "Darkvision", level: 1, tier: "auto", checked: true, text: "You see in the dark out to 60 feet.", grants: { senses: { darkvision: 60 } } },
-      { id: "draconic-flight", name: "Draconic Flight", level: 5, tier: "manual", checked: true,
-        text: "Once per Long Rest, as a Bonus Action, spectral wings give you a Fly Speed equal to your Speed for 10 minutes, until you retract them (no action) or until you have the Incapacitated condition. Using it spends the Bonus Action and the use; the engine does not give a Fly Speed equal to Speed yet, so the DM gives it and ends it.",
+      { id: "draconic-flight", name: "Draconic Flight", level: 5, tier: "auto", checked: true,
+        text: "Once per Long Rest, as a Bonus Action, spectral wings give you a Fly Speed equal to your Speed for 10 minutes, until you retract them (no action: end the effect) or until you have the Incapacitated condition.",
         uses: { max: 1, recharge: "long" },
-        grants: { action: { time: "bonus", target: { self: true }, cost: { resource: "draconic-flight" },
-          effects: [{ manual: "Draconic Flight: the creature has a Fly Speed equal to its Speed for 10 minutes, until it retracts the wings (no action) or has the Incapacitated condition. The engine does not give a Fly Speed equal to Speed yet; the DM sets it and ends it." }] } } },
+        grants: { action: { time: "bonus", target: { self: true }, cost: { resource: "draconic-flight" }, duration: "10 minutes", endsWhenIncapacitated: true,
+          effects: [{ modifier: { on: "speed.fly", op: "set", value: { speed: 1 } } }] } } },
     ],
     lineage: { name: "Draconic Ancestry", options: [
       { id: "black", name: "Black", text: "A black dragon ancestor: Acid.", features: [
-        { id: "breath-weapon", name: "Breath Weapon (Acid)", level: 1, tier: "manual", checked: true, uses: { max: { prof: 1 }, recharge: "long" },
-          text: "In place of one attack of the Attack action on your turn, exhale a 15-foot Cone or a 30-foot Line 5 feet wide (chosen each time): each creature there makes a Dexterity save (DC 8 + Constitution modifier + Proficiency Bonus), taking 1d10 Acid damage on a failure and half on a success; 2d10 from character level 5, 3d10 from 11, 4d10 from 17. Uses equal to your Proficiency Bonus, all back on a Long Rest. The engine does not play it in place of an attack yet: using this feature spends a use and tells the DM, who rolls the saves and the damage." },
+        { id: "breath-weapon", name: "Breath Weapon (Acid)", level: 1, tier: "auto", checked: true, uses: { max: { prof: 1 }, recharge: "long" },
+          text: "In place of one attack of the Attack action on your turn, exhale a 15-foot Cone or a 30-foot Line 5 feet wide (chosen each time): each creature there makes a Dexterity save (DC 8 + Constitution modifier + Proficiency Bonus), taking 1d10 Acid damage on a failure and half on a success; 2d10 from character level 5, 3d10 from 11, 4d10 from 17. Uses equal to your Proficiency Bonus, all back on a Long Rest.",
+          grants: { action: { time: "action", inAttack: true, cost: { resource: "breath-weapon" }, target: { area: { shape: "cone", size: 15 } }, modes: [
+            { id: "cone", name: "15-foot Cone", effects: [{ save: "dex", dc: "con", half: true, onFail: [{ damage: { byLevel: { 1: "1d10", 5: "2d10", 11: "3d10", 17: "4d10" } }, type: "acid" }] }] },
+            { id: "line", name: "30-foot Line", target: { area: { shape: "line", size: 30, width: 5 } }, effects: [{ save: "dex", dc: "con", half: true, onFail: [{ damage: { byLevel: { 1: "1d10", 5: "2d10", 11: "3d10", 17: "4d10" } }, type: "acid" }] }] }] } } },
         { id: "damage-resistance", name: "Damage Resistance (Acid)", level: 1, tier: "auto", checked: true, text: "Resistance to Acid damage.", grants: { resist: ["acid"] } }] },
       { id: "blue", name: "Blue", text: "A blue dragon ancestor: Lightning.", features: [
-        { id: "breath-weapon", name: "Breath Weapon (Lightning)", level: 1, tier: "manual", checked: true, uses: { max: { prof: 1 }, recharge: "long" },
-          text: "In place of one attack of the Attack action on your turn, exhale a 15-foot Cone or a 30-foot Line 5 feet wide (chosen each time): each creature there makes a Dexterity save (DC 8 + Constitution modifier + Proficiency Bonus), taking 1d10 Lightning damage on a failure and half on a success; 2d10 from character level 5, 3d10 from 11, 4d10 from 17. Uses equal to your Proficiency Bonus, all back on a Long Rest. The engine does not play it in place of an attack yet: using this feature spends a use and tells the DM, who rolls the saves and the damage." },
+        { id: "breath-weapon", name: "Breath Weapon (Lightning)", level: 1, tier: "auto", checked: true, uses: { max: { prof: 1 }, recharge: "long" },
+          text: "In place of one attack of the Attack action on your turn, exhale a 15-foot Cone or a 30-foot Line 5 feet wide (chosen each time): each creature there makes a Dexterity save (DC 8 + Constitution modifier + Proficiency Bonus), taking 1d10 Lightning damage on a failure and half on a success; 2d10 from character level 5, 3d10 from 11, 4d10 from 17. Uses equal to your Proficiency Bonus, all back on a Long Rest.",
+          grants: { action: { time: "action", inAttack: true, cost: { resource: "breath-weapon" }, target: { area: { shape: "cone", size: 15 } }, modes: [
+            { id: "cone", name: "15-foot Cone", effects: [{ save: "dex", dc: "con", half: true, onFail: [{ damage: { byLevel: { 1: "1d10", 5: "2d10", 11: "3d10", 17: "4d10" } }, type: "lightning" }] }] },
+            { id: "line", name: "30-foot Line", target: { area: { shape: "line", size: 30, width: 5 } }, effects: [{ save: "dex", dc: "con", half: true, onFail: [{ damage: { byLevel: { 1: "1d10", 5: "2d10", 11: "3d10", 17: "4d10" } }, type: "lightning" }] }] }] } } },
         { id: "damage-resistance", name: "Damage Resistance (Lightning)", level: 1, tier: "auto", checked: true, text: "Resistance to Lightning damage.", grants: { resist: ["lightning"] } }] },
       { id: "brass", name: "Brass", text: "A brass dragon ancestor: Fire.", features: [
-        { id: "breath-weapon", name: "Breath Weapon (Fire)", level: 1, tier: "manual", checked: true, uses: { max: { prof: 1 }, recharge: "long" },
-          text: "In place of one attack of the Attack action on your turn, exhale a 15-foot Cone or a 30-foot Line 5 feet wide (chosen each time): each creature there makes a Dexterity save (DC 8 + Constitution modifier + Proficiency Bonus), taking 1d10 Fire damage on a failure and half on a success; 2d10 from character level 5, 3d10 from 11, 4d10 from 17. Uses equal to your Proficiency Bonus, all back on a Long Rest. The engine does not play it in place of an attack yet: using this feature spends a use and tells the DM, who rolls the saves and the damage." },
+        { id: "breath-weapon", name: "Breath Weapon (Fire)", level: 1, tier: "auto", checked: true, uses: { max: { prof: 1 }, recharge: "long" },
+          text: "In place of one attack of the Attack action on your turn, exhale a 15-foot Cone or a 30-foot Line 5 feet wide (chosen each time): each creature there makes a Dexterity save (DC 8 + Constitution modifier + Proficiency Bonus), taking 1d10 Fire damage on a failure and half on a success; 2d10 from character level 5, 3d10 from 11, 4d10 from 17. Uses equal to your Proficiency Bonus, all back on a Long Rest.",
+          grants: { action: { time: "action", inAttack: true, cost: { resource: "breath-weapon" }, target: { area: { shape: "cone", size: 15 } }, modes: [
+            { id: "cone", name: "15-foot Cone", effects: [{ save: "dex", dc: "con", half: true, onFail: [{ damage: { byLevel: { 1: "1d10", 5: "2d10", 11: "3d10", 17: "4d10" } }, type: "fire" }] }] },
+            { id: "line", name: "30-foot Line", target: { area: { shape: "line", size: 30, width: 5 } }, effects: [{ save: "dex", dc: "con", half: true, onFail: [{ damage: { byLevel: { 1: "1d10", 5: "2d10", 11: "3d10", 17: "4d10" } }, type: "fire" }] }] }] } } },
         { id: "damage-resistance", name: "Damage Resistance (Fire)", level: 1, tier: "auto", checked: true, text: "Resistance to Fire damage.", grants: { resist: ["fire"] } }] },
       { id: "bronze", name: "Bronze", text: "A bronze dragon ancestor: Lightning.", features: [
-        { id: "breath-weapon", name: "Breath Weapon (Lightning)", level: 1, tier: "manual", checked: true, uses: { max: { prof: 1 }, recharge: "long" },
-          text: "In place of one attack of the Attack action on your turn, exhale a 15-foot Cone or a 30-foot Line 5 feet wide (chosen each time): each creature there makes a Dexterity save (DC 8 + Constitution modifier + Proficiency Bonus), taking 1d10 Lightning damage on a failure and half on a success; 2d10 from character level 5, 3d10 from 11, 4d10 from 17. Uses equal to your Proficiency Bonus, all back on a Long Rest. The engine does not play it in place of an attack yet: using this feature spends a use and tells the DM, who rolls the saves and the damage." },
+        { id: "breath-weapon", name: "Breath Weapon (Lightning)", level: 1, tier: "auto", checked: true, uses: { max: { prof: 1 }, recharge: "long" },
+          text: "In place of one attack of the Attack action on your turn, exhale a 15-foot Cone or a 30-foot Line 5 feet wide (chosen each time): each creature there makes a Dexterity save (DC 8 + Constitution modifier + Proficiency Bonus), taking 1d10 Lightning damage on a failure and half on a success; 2d10 from character level 5, 3d10 from 11, 4d10 from 17. Uses equal to your Proficiency Bonus, all back on a Long Rest.",
+          grants: { action: { time: "action", inAttack: true, cost: { resource: "breath-weapon" }, target: { area: { shape: "cone", size: 15 } }, modes: [
+            { id: "cone", name: "15-foot Cone", effects: [{ save: "dex", dc: "con", half: true, onFail: [{ damage: { byLevel: { 1: "1d10", 5: "2d10", 11: "3d10", 17: "4d10" } }, type: "lightning" }] }] },
+            { id: "line", name: "30-foot Line", target: { area: { shape: "line", size: 30, width: 5 } }, effects: [{ save: "dex", dc: "con", half: true, onFail: [{ damage: { byLevel: { 1: "1d10", 5: "2d10", 11: "3d10", 17: "4d10" } }, type: "lightning" }] }] }] } } },
         { id: "damage-resistance", name: "Damage Resistance (Lightning)", level: 1, tier: "auto", checked: true, text: "Resistance to Lightning damage.", grants: { resist: ["lightning"] } }] },
       { id: "copper", name: "Copper", text: "A copper dragon ancestor: Acid.", features: [
-        { id: "breath-weapon", name: "Breath Weapon (Acid)", level: 1, tier: "manual", checked: true, uses: { max: { prof: 1 }, recharge: "long" },
-          text: "In place of one attack of the Attack action on your turn, exhale a 15-foot Cone or a 30-foot Line 5 feet wide (chosen each time): each creature there makes a Dexterity save (DC 8 + Constitution modifier + Proficiency Bonus), taking 1d10 Acid damage on a failure and half on a success; 2d10 from character level 5, 3d10 from 11, 4d10 from 17. Uses equal to your Proficiency Bonus, all back on a Long Rest. The engine does not play it in place of an attack yet: using this feature spends a use and tells the DM, who rolls the saves and the damage." },
+        { id: "breath-weapon", name: "Breath Weapon (Acid)", level: 1, tier: "auto", checked: true, uses: { max: { prof: 1 }, recharge: "long" },
+          text: "In place of one attack of the Attack action on your turn, exhale a 15-foot Cone or a 30-foot Line 5 feet wide (chosen each time): each creature there makes a Dexterity save (DC 8 + Constitution modifier + Proficiency Bonus), taking 1d10 Acid damage on a failure and half on a success; 2d10 from character level 5, 3d10 from 11, 4d10 from 17. Uses equal to your Proficiency Bonus, all back on a Long Rest.",
+          grants: { action: { time: "action", inAttack: true, cost: { resource: "breath-weapon" }, target: { area: { shape: "cone", size: 15 } }, modes: [
+            { id: "cone", name: "15-foot Cone", effects: [{ save: "dex", dc: "con", half: true, onFail: [{ damage: { byLevel: { 1: "1d10", 5: "2d10", 11: "3d10", 17: "4d10" } }, type: "acid" }] }] },
+            { id: "line", name: "30-foot Line", target: { area: { shape: "line", size: 30, width: 5 } }, effects: [{ save: "dex", dc: "con", half: true, onFail: [{ damage: { byLevel: { 1: "1d10", 5: "2d10", 11: "3d10", 17: "4d10" } }, type: "acid" }] }] }] } } },
         { id: "damage-resistance", name: "Damage Resistance (Acid)", level: 1, tier: "auto", checked: true, text: "Resistance to Acid damage.", grants: { resist: ["acid"] } }] },
       { id: "gold", name: "Gold", text: "A gold dragon ancestor: Fire.", features: [
-        { id: "breath-weapon", name: "Breath Weapon (Fire)", level: 1, tier: "manual", checked: true, uses: { max: { prof: 1 }, recharge: "long" },
-          text: "In place of one attack of the Attack action on your turn, exhale a 15-foot Cone or a 30-foot Line 5 feet wide (chosen each time): each creature there makes a Dexterity save (DC 8 + Constitution modifier + Proficiency Bonus), taking 1d10 Fire damage on a failure and half on a success; 2d10 from character level 5, 3d10 from 11, 4d10 from 17. Uses equal to your Proficiency Bonus, all back on a Long Rest. The engine does not play it in place of an attack yet: using this feature spends a use and tells the DM, who rolls the saves and the damage." },
+        { id: "breath-weapon", name: "Breath Weapon (Fire)", level: 1, tier: "auto", checked: true, uses: { max: { prof: 1 }, recharge: "long" },
+          text: "In place of one attack of the Attack action on your turn, exhale a 15-foot Cone or a 30-foot Line 5 feet wide (chosen each time): each creature there makes a Dexterity save (DC 8 + Constitution modifier + Proficiency Bonus), taking 1d10 Fire damage on a failure and half on a success; 2d10 from character level 5, 3d10 from 11, 4d10 from 17. Uses equal to your Proficiency Bonus, all back on a Long Rest.",
+          grants: { action: { time: "action", inAttack: true, cost: { resource: "breath-weapon" }, target: { area: { shape: "cone", size: 15 } }, modes: [
+            { id: "cone", name: "15-foot Cone", effects: [{ save: "dex", dc: "con", half: true, onFail: [{ damage: { byLevel: { 1: "1d10", 5: "2d10", 11: "3d10", 17: "4d10" } }, type: "fire" }] }] },
+            { id: "line", name: "30-foot Line", target: { area: { shape: "line", size: 30, width: 5 } }, effects: [{ save: "dex", dc: "con", half: true, onFail: [{ damage: { byLevel: { 1: "1d10", 5: "2d10", 11: "3d10", 17: "4d10" } }, type: "fire" }] }] }] } } },
         { id: "damage-resistance", name: "Damage Resistance (Fire)", level: 1, tier: "auto", checked: true, text: "Resistance to Fire damage.", grants: { resist: ["fire"] } }] },
       { id: "green", name: "Green", text: "A green dragon ancestor: Poison.", features: [
-        { id: "breath-weapon", name: "Breath Weapon (Poison)", level: 1, tier: "manual", checked: true, uses: { max: { prof: 1 }, recharge: "long" },
-          text: "In place of one attack of the Attack action on your turn, exhale a 15-foot Cone or a 30-foot Line 5 feet wide (chosen each time): each creature there makes a Dexterity save (DC 8 + Constitution modifier + Proficiency Bonus), taking 1d10 Poison damage on a failure and half on a success; 2d10 from character level 5, 3d10 from 11, 4d10 from 17. Uses equal to your Proficiency Bonus, all back on a Long Rest. The engine does not play it in place of an attack yet: using this feature spends a use and tells the DM, who rolls the saves and the damage." },
+        { id: "breath-weapon", name: "Breath Weapon (Poison)", level: 1, tier: "auto", checked: true, uses: { max: { prof: 1 }, recharge: "long" },
+          text: "In place of one attack of the Attack action on your turn, exhale a 15-foot Cone or a 30-foot Line 5 feet wide (chosen each time): each creature there makes a Dexterity save (DC 8 + Constitution modifier + Proficiency Bonus), taking 1d10 Poison damage on a failure and half on a success; 2d10 from character level 5, 3d10 from 11, 4d10 from 17. Uses equal to your Proficiency Bonus, all back on a Long Rest.",
+          grants: { action: { time: "action", inAttack: true, cost: { resource: "breath-weapon" }, target: { area: { shape: "cone", size: 15 } }, modes: [
+            { id: "cone", name: "15-foot Cone", effects: [{ save: "dex", dc: "con", half: true, onFail: [{ damage: { byLevel: { 1: "1d10", 5: "2d10", 11: "3d10", 17: "4d10" } }, type: "poison" }] }] },
+            { id: "line", name: "30-foot Line", target: { area: { shape: "line", size: 30, width: 5 } }, effects: [{ save: "dex", dc: "con", half: true, onFail: [{ damage: { byLevel: { 1: "1d10", 5: "2d10", 11: "3d10", 17: "4d10" } }, type: "poison" }] }] }] } } },
         { id: "damage-resistance", name: "Damage Resistance (Poison)", level: 1, tier: "auto", checked: true, text: "Resistance to Poison damage.", grants: { resist: ["poison"] } }] },
       { id: "red", name: "Red", text: "A red dragon ancestor: Fire.", features: [
-        { id: "breath-weapon", name: "Breath Weapon (Fire)", level: 1, tier: "manual", checked: true, uses: { max: { prof: 1 }, recharge: "long" },
-          text: "In place of one attack of the Attack action on your turn, exhale a 15-foot Cone or a 30-foot Line 5 feet wide (chosen each time): each creature there makes a Dexterity save (DC 8 + Constitution modifier + Proficiency Bonus), taking 1d10 Fire damage on a failure and half on a success; 2d10 from character level 5, 3d10 from 11, 4d10 from 17. Uses equal to your Proficiency Bonus, all back on a Long Rest. The engine does not play it in place of an attack yet: using this feature spends a use and tells the DM, who rolls the saves and the damage." },
+        { id: "breath-weapon", name: "Breath Weapon (Fire)", level: 1, tier: "auto", checked: true, uses: { max: { prof: 1 }, recharge: "long" },
+          text: "In place of one attack of the Attack action on your turn, exhale a 15-foot Cone or a 30-foot Line 5 feet wide (chosen each time): each creature there makes a Dexterity save (DC 8 + Constitution modifier + Proficiency Bonus), taking 1d10 Fire damage on a failure and half on a success; 2d10 from character level 5, 3d10 from 11, 4d10 from 17. Uses equal to your Proficiency Bonus, all back on a Long Rest.",
+          grants: { action: { time: "action", inAttack: true, cost: { resource: "breath-weapon" }, target: { area: { shape: "cone", size: 15 } }, modes: [
+            { id: "cone", name: "15-foot Cone", effects: [{ save: "dex", dc: "con", half: true, onFail: [{ damage: { byLevel: { 1: "1d10", 5: "2d10", 11: "3d10", 17: "4d10" } }, type: "fire" }] }] },
+            { id: "line", name: "30-foot Line", target: { area: { shape: "line", size: 30, width: 5 } }, effects: [{ save: "dex", dc: "con", half: true, onFail: [{ damage: { byLevel: { 1: "1d10", 5: "2d10", 11: "3d10", 17: "4d10" } }, type: "fire" }] }] }] } } },
         { id: "damage-resistance", name: "Damage Resistance (Fire)", level: 1, tier: "auto", checked: true, text: "Resistance to Fire damage.", grants: { resist: ["fire"] } }] },
       { id: "silver", name: "Silver", text: "A silver dragon ancestor: Cold.", features: [
-        { id: "breath-weapon", name: "Breath Weapon (Cold)", level: 1, tier: "manual", checked: true, uses: { max: { prof: 1 }, recharge: "long" },
-          text: "In place of one attack of the Attack action on your turn, exhale a 15-foot Cone or a 30-foot Line 5 feet wide (chosen each time): each creature there makes a Dexterity save (DC 8 + Constitution modifier + Proficiency Bonus), taking 1d10 Cold damage on a failure and half on a success; 2d10 from character level 5, 3d10 from 11, 4d10 from 17. Uses equal to your Proficiency Bonus, all back on a Long Rest. The engine does not play it in place of an attack yet: using this feature spends a use and tells the DM, who rolls the saves and the damage." },
+        { id: "breath-weapon", name: "Breath Weapon (Cold)", level: 1, tier: "auto", checked: true, uses: { max: { prof: 1 }, recharge: "long" },
+          text: "In place of one attack of the Attack action on your turn, exhale a 15-foot Cone or a 30-foot Line 5 feet wide (chosen each time): each creature there makes a Dexterity save (DC 8 + Constitution modifier + Proficiency Bonus), taking 1d10 Cold damage on a failure and half on a success; 2d10 from character level 5, 3d10 from 11, 4d10 from 17. Uses equal to your Proficiency Bonus, all back on a Long Rest.",
+          grants: { action: { time: "action", inAttack: true, cost: { resource: "breath-weapon" }, target: { area: { shape: "cone", size: 15 } }, modes: [
+            { id: "cone", name: "15-foot Cone", effects: [{ save: "dex", dc: "con", half: true, onFail: [{ damage: { byLevel: { 1: "1d10", 5: "2d10", 11: "3d10", 17: "4d10" } }, type: "cold" }] }] },
+            { id: "line", name: "30-foot Line", target: { area: { shape: "line", size: 30, width: 5 } }, effects: [{ save: "dex", dc: "con", half: true, onFail: [{ damage: { byLevel: { 1: "1d10", 5: "2d10", 11: "3d10", 17: "4d10" } }, type: "cold" }] }] }] } } },
         { id: "damage-resistance", name: "Damage Resistance (Cold)", level: 1, tier: "auto", checked: true, text: "Resistance to Cold damage.", grants: { resist: ["cold"] } }] },
       { id: "white", name: "White", text: "A white dragon ancestor: Cold.", features: [
-        { id: "breath-weapon", name: "Breath Weapon (Cold)", level: 1, tier: "manual", checked: true, uses: { max: { prof: 1 }, recharge: "long" },
-          text: "In place of one attack of the Attack action on your turn, exhale a 15-foot Cone or a 30-foot Line 5 feet wide (chosen each time): each creature there makes a Dexterity save (DC 8 + Constitution modifier + Proficiency Bonus), taking 1d10 Cold damage on a failure and half on a success; 2d10 from character level 5, 3d10 from 11, 4d10 from 17. Uses equal to your Proficiency Bonus, all back on a Long Rest. The engine does not play it in place of an attack yet: using this feature spends a use and tells the DM, who rolls the saves and the damage." },
+        { id: "breath-weapon", name: "Breath Weapon (Cold)", level: 1, tier: "auto", checked: true, uses: { max: { prof: 1 }, recharge: "long" },
+          text: "In place of one attack of the Attack action on your turn, exhale a 15-foot Cone or a 30-foot Line 5 feet wide (chosen each time): each creature there makes a Dexterity save (DC 8 + Constitution modifier + Proficiency Bonus), taking 1d10 Cold damage on a failure and half on a success; 2d10 from character level 5, 3d10 from 11, 4d10 from 17. Uses equal to your Proficiency Bonus, all back on a Long Rest.",
+          grants: { action: { time: "action", inAttack: true, cost: { resource: "breath-weapon" }, target: { area: { shape: "cone", size: 15 } }, modes: [
+            { id: "cone", name: "15-foot Cone", effects: [{ save: "dex", dc: "con", half: true, onFail: [{ damage: { byLevel: { 1: "1d10", 5: "2d10", 11: "3d10", 17: "4d10" } }, type: "cold" }] }] },
+            { id: "line", name: "30-foot Line", target: { area: { shape: "line", size: 30, width: 5 } }, effects: [{ save: "dex", dc: "con", half: true, onFail: [{ damage: { byLevel: { 1: "1d10", 5: "2d10", 11: "3d10", 17: "4d10" } }, type: "cold" }] }] }] } } },
         { id: "damage-resistance", name: "Damage Resistance (Cold)", level: 1, tier: "auto", checked: true, text: "Resistance to Cold damage.", grants: { resist: ["cold"] } }] },
     ] },
   },
@@ -227,7 +260,7 @@ export const species = [
   },
   // ---------- Orc (19913-19930) ----------
   {
-    id: "orc", name: "Orc", source: "SRD 5.2.1", checked: true, tier: "manual", type: "humanoid", sizes: ["medium"], speed: 30,
+    id: "orc", name: "Orc", source: "SRD 5.2.1", checked: true, tier: "auto", type: "humanoid", sizes: ["medium"], speed: 30,
     text: "Tough, driven people who surge forward in a fight and are hard to put down.",
     features: [
       { id: "adrenaline-rush", name: "Adrenaline Rush", level: 1, tier: "auto", checked: true,
@@ -235,8 +268,9 @@ export const species = [
         uses: { max: { prof: 1 }, recharge: "short" },
         grants: { action: { time: "bonus", target: { self: true }, cost: { resource: "adrenaline-rush" }, acts: ["dash"], effects: [{ tempHp: { prof: 1 } }] } } },
       { id: "darkvision", name: "Darkvision", level: 1, tier: "auto", checked: true, text: "You see in the dark out to 120 feet.", grants: { senses: { darkvision: 120 } } },
-      { id: "relentless-endurance", name: "Relentless Endurance", level: 1, tier: "manual", checked: true, uses: { max: 1, recharge: "long" },
-        text: "When you are reduced to 0 Hit Points but not killed outright, you can drop to 1 Hit Point instead; once per Long Rest. The engine does not do this yet: the DM sets the Hit Points to 1, and using this feature spends the use." },
+      { id: "relentless-endurance", name: "Relentless Endurance", level: 1, tier: "auto", checked: true, uses: { max: 1, recharge: "long" },
+        text: "When you are reduced to 0 Hit Points but not killed outright, you drop to 1 Hit Point instead; once per Long Rest.",
+        grants: { relentless: { hp: 1 } } },
     ],
   },
   // ---------- Tiefling (19931-19993) ----------

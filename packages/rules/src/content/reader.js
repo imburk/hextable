@@ -1601,6 +1601,8 @@ function modPhrase(m, at) {
     else if (isObj(val) && typeof val.mod === 'string' && ABILITIES.includes(val.mod)) { if (isInt(val.min)) this.num(`${at}.value.min`, val.min, 'least'); v = `the ${ABILITY_WORDS[val.mod]} modifier${isInt(val.min) ? ` (at least ${val.min})` : ''}`; }
     else if (isObj(val) && isObj(val.byLevel)) { for (const [l, x] of Object.entries(val.byLevel)) if (typeof x === 'number' || isDice(x)) this.num(`${at}.value.byLevel.${l}`, x, 'by class level'); v = `an amount that grows with the class level (${list(Object.entries(val.byLevel).slice(0, 20).map(([l, x]) => `${x} from level ${l}`))})`; }
     else if (isObj(val) && typeof val.column === 'string') v = 'an amount from the class table';
+    // `{ speed: 1 }` (docs/specs/species.md, S8; derive.js `ownSpeed`): the creature's own Speed, put in when its record is made.
+    else if (isObj(val) && val.speed === 1 && hook === 'speed.fly' && op === 'set') { this.num(`${at}.value.speed`, 1, 'times its Speed'); v = 'the holder\'s own Speed, as its sheet gives it when the character is made (a change to its Speed in play does not change this number)'; }
     // Addition F: the number the damage step just before it rolled (effects.js: the same roll, not another).
     else if (isObj(val) && val.rolled === true && op === 'add') return `an addition to ${noun} equal to the number the damage step just before it rolled (the same roll, not a new one)`;
     else { this.bad(`${at}: the modifier's value is not a number${op === 'add' ? ' or dice' : ''}.`); v = '(an unreadable amount)'; }
@@ -2644,6 +2646,11 @@ export const GRANT_WORDS = {
     this.line(`Gives a hit one more effect: ${v.after !== undefined ? `once a turn, after the feature ${shown(v.after)} was used that turn, the holder may give up Advantage on one Strength attack roll; on a hit it deals ${isDice(v.dice) ? v.dice : '(unreadable dice)'} more damage of the attack's type and` : 'the holder may add to the options of its Brutal Strike:'} one of ${list(names, 'or')} happens to the target. The engine runs it only for a holder who has that feature.`, 1);
   },
   relentless(v, at) {
+    // `{ hp }` alone (docs/specs/species.md, S7; engine/resolve.js `relentless`): no effect need be going and no save is made; it spends a use of its feature.
+    if (isObj(v) && Object.keys(v).length === 1 && v.hp !== undefined) {
+      amountNums(this, v.hp, `${at}.hp`, 'Hit Points');
+      return this.line(`When the holder drops to 0 Hit Points without being killed outright, and this feature has a use left, the use is spent and the holder is left with ${amountWord(v.hp)} Hit Point${v.hp === 1 ? '' : 's'} instead. No save is made and nobody is asked; with no use left nothing happens.`, 1);
+    }
     if (!isObj(v) || !isInt(v.dc) || !isInt(v.step)) return this.bad(`${at} is not { while, dc, step, hp }.`);
     this.num(`${at}.dc`, v.dc, 'DC'); this.num(`${at}.step`, v.step, 'DC');
     amountNums(this, v.hp, `${at}.hp`, 'Hit Points');
@@ -2833,7 +2840,7 @@ class GrantReading extends Reading {
   // `action`: a use the feature gives (engine/features.js, `feature`).
   actionLines(v, at) {
     if (!isObj(v)) return this.bad(`${at} is not an action.`);
-    this.odd(v, ['time', 'target', 'effects', 'duration', 'cost', 'renew', 'noSpells', 'gain', 'pool', 'firstAttack', 'unless', 'endsWhenIncapacitated', 'cure', 'modes', 'form', 'orCost', 'acts', 'after', 'orSlot', 'zone', 'inForm', 'choice', 'withAttack'], 'The action');
+    this.odd(v, ['time', 'target', 'effects', 'duration', 'cost', 'renew', 'noSpells', 'gain', 'pool', 'firstAttack', 'unless', 'endsWhenIncapacitated', 'cure', 'modes', 'form', 'orCost', 'acts', 'after', 'orSlot', 'zone', 'inForm', 'choice', 'withAttack', 'inAttack'], 'The action');
     if (!ACTION_TIMES.includes(v.time)) this.bad(`${at}.time is not one the engine knows.`);
     this.line(`Gives the holder an action to use with the feature action. It takes ${ACTION_TIME_WORDS[v.time] ?? 'an unreadable time'}${v.time === 'reaction' ? '; the engine does not take Reactions from features, so using it is refused and the DM applies it' : ''}.`, 1);
     if (isObj(v.cost)) {
@@ -2842,12 +2849,22 @@ class GrantReading extends Reading {
       if (v.cost.slot !== undefined) this.slotCost(v, at);
     }
     if (v.withAttack === true) this.line('It is used when the holder takes the Attack action: it is named on the attack, which it changes the weapon of.', 2);
+    // `inAttack` (docs/specs/species.md, S6; engine/features.js and attacks.js, `attackSeat`).
+    if (v.inAttack !== undefined) {
+      if (v.inAttack === true && v.time === 'action') this.line('In a fight it takes the place of one attack of the Attack action, on the holder\'s own turn: it spends one of the attacks the Attack action has left this turn, or, with none left, the action itself, as a first attack does (the Attack action\'s other attacks are then left to make). Off the holder\'s turn, or with no action and no such attack left, it is refused.', 2);
+      else this.bad(`${at}.inAttack is not true on an action of time "action".`);
+    }
     if (v.orSlot === true) this.line('With its uses spent, the holder may spend a spell slot instead (a Pact Magic slot for a Warlock), and the use comes back.', 2);
     if (v.duration !== undefined) { if (isDuration(v.duration)) { this.line(`What it does lasts ${v.duration === 'instant' ? 'no time' : `up to ${v.duration}`}.`, 2); if (/^\d/.test(v.duration)) this.num(`${at}.duration`, v.duration, 'duration'); } else this.bad(`${at}.duration is not a duration.`); }
     for (const k of ['form', 'gain', 'pool', 'modes', 'orCost', 'acts', 'after', 'orSlot', 'cure', 'unless', 'renew', 'noSpells', 'firstAttack', 'endsWhenIncapacitated']) if (v[k] !== undefined) deepNums(this, v[k], `${at}.${k}`, 'amount');
     if (v.form !== undefined) this.line('It lets the holder take the shape of a creature of the pack, as the entry limits it.', 2);
     if (v.gain !== undefined) this.line('It gives the holder an extra action, or extra attacks, as the entry says.', 2);
     if (v.pool === true) this.line('It spends points from a pool of healing on a creature.', 2);
+    // Where a mode is aimed by a target of its own (species.md, S5), the action's own target is said too: it is what the other modes use.
+    if (Array.isArray(v.modes) && v.modes.some((m) => isObj(m) && isObj(m.target) && m.target.near === undefined) && isObj(v.target)) {
+      if (isObj(v.target.area)) deepNums(this, v.target.area, `${at}.target.area`, 'feet');
+      this.line(`It is aimed at ${targetWords(v.target)}, unless the way picked has a target of its own.`, 2);
+    }
     if (Array.isArray(v.modes)) this.line(`It does one of ${v.modes.length} things, picked when it is used.`, 2);
     // Addition G of docs/specs/homebrew-subclasses.md: a mode may have a price of its own, or none, and a second creature near the first may take the damage.
     if (Array.isArray(v.modes)) for (const m of v.modes) {
@@ -2855,6 +2872,8 @@ class GrantReading extends Reading {
       const nm = typeof m.name === 'string' && m.name.trim() ? qt(m.name, 60) : 'a mode';
       if (m.free === true) this.line(`The ${nm} way costs nothing: it spends no use of anything, whatever the action costs otherwise.`, 3);
       else if (isObj(m.cost)) this.line(`The ${nm} way spends ${isInt(m.cost.n) ? m.cost.n : 1} use${m.cost.n > 1 ? 's' : ''} of the holder's feature ${shown(m.cost.resource)} instead of what the action costs otherwise. ${featureNote(m.cost.resource)}`, 3);
+      // A mode aimed by a target of its own (docs/specs/species.md, S5; engine/features.js).
+      if (isObj(m.target) && m.target.near === undefined) this.line(`In the ${nm} way it is aimed by a target of its own, not the action's: ${targetWords(m.target)}.`, 2);
       if (isObj(m.target) && m.target.near !== undefined) this.nearLine(m.target.near, `${at}.modes.${v.modes.indexOf(m)}.target.near`, `In the ${nm} way, `);
     }
     if (isObj(v.target) && v.target.near !== undefined) this.nearLine(v.target.near, `${at}.target.near`, '');
@@ -3406,6 +3425,14 @@ class SubclassReading extends GrantReading {
   }
 }
 const aAn = (w) => (/^[aeiou]/i.test(w) ? 'an' : 'a');
+// A target in a few words, for a mode's own (the numbers are read out where the mode's are: `deepNums`).
+function targetWords(t) {
+  if (t.self === true) return 'the holder itself';
+  const a = t.area, c = t.creature;
+  if (isObj(a)) return `${AREA_SHAPES.includes(a.shape) ? `${aAn(a.shape)} ${cap1(a.shape)}` : 'an area of an unreadable shape'}${isInt(a.size) ? ` of ${a.size} feet` : ''}${isInt(a.width) ? `, ${a.width} feet wide` : ''}${isInt(a.range) ? `, placed within ${a.range} feet` : ''}`;
+  if (isObj(c)) return `${isInt(c.count) && c.count > 1 ? `${c.count} creatures` : 'one creature'}${isInt(c.reach) ? ` within ${c.reach} feet` : Array.isArray(c.range) && isInt(c.range[0]) ? ` within ${c.range[0]} feet` : ''}`;
+  return 'a target the reader cannot read';
+}
 
 // ====================================================================================================
 // Species (docs/specs/species.md, Decisions 1, 3 and 5; stage SP7). A species holds a creature type, the sizes a sheet picks from, a Speed, the
@@ -3432,7 +3459,7 @@ class SpeciesReading extends SubclassReading {
   // The sentence makers a species shares with a class's features speak of the class level; a species' features go by the character level (derive.js,
   // `SPECIES_CLASS`: its level is the sum of the class levels). Never inside quotes: that is the author's own text.
   voice(text) {
-    return super.voice(text).split(/("[^"]*")/).map((part, i) => (i % 2 ? part : part.replace(/for each level of the class/g, 'for each character level').replace(/\bclass level/g, 'character level'))).join('');
+    return super.voice(text).split(/("[^"]*")/).map((part, i) => (i % 2 ? part : part.replace(/for each level of the class/g, 'for each character level').replace(/\bclass level/g, 'character level').replace(/own DC for this class/g, 'own DC for this trait'))).join('');
   }
   num(at, value, unit) { super.num(at, value, typeof unit === 'string' ? unit.replace(/\bclass level/g, 'character level') : unit); }
   species() {

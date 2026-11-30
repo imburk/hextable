@@ -145,6 +145,12 @@ const slug = (x) => String(x).toLowerCase().replace(/['’]/g, '').replace(/[^a-
 const hasTool = (e, tool) => e.gear.some((g) => slug(g) === tool);
 const toolName = (tool) => (tool === 'thieves-tools' ? "Thieves' Tools" : tool.split('-').map((w) => w[0].toUpperCase() + w.slice(1)).join(' '));
 
+// The Attack action's seat for a feature's action that takes the place of one of its attacks (`inAttack`; docs/specs/species.md, S6). attacks.js, which sits above this
+// module and holds the turn's pool of attacks and what taking the Attack action sets off, fills it in when it loads; this module cannot import it (no cycle in engine/).
+//   has(s, e)       'pool' when an attack of the Attack action is left to make this turn, else 'action' (the action itself is needed, as for a first attack)
+//   take(s, e, ev)  spends it: one attack of the pool, or the action, leaving the Attack action's other attacks (Extra Attack) to make
+export const attackSeat = { has: null, take: null };
+
 export const handlers = {
   secondWind(s, a, ctx, ev) {
     const e = ent(s, a.actor); control(s, e, ctx);
@@ -177,6 +183,8 @@ export const handlers = {
     (!f.freeCast || f.action) || fail(`${f.name} casts a spell: cast the spell through it (cast with via "${f.id}").`);
     // A feature used on rolling Initiative (Persistent Rage) is spent then, never by hand.
     (!f.initiative || f.action) || fail(`${f.name} is used when ${e.name} rolls Initiative.`);
+    // A feature that keeps its creature up at 0 Hit Points (`endure`: Relentless Endurance) is spent then, never by hand.
+    (!f.endure || f.action) || fail(`${f.name} is used when ${e.name} drops to 0 Hit Points.`);
     const act = f.action ?? (f.uses ? { time: 'free', target: { self: true }, effects: [{ manual: `${f.name}: ${f.text}` }] } : null);
     act || fail(`${f.name} is always on; there is nothing to use.`);
     up(e) || fail(`${e.name} is down.`);
@@ -186,7 +194,12 @@ export const handlers = {
     !via || act.withAttack || fail(`${f.name} is not used with the Attack action.`);
     act.time !== 'reaction' || fail(f.reaction ? `${f.name} is a Reaction, taken by ${e.name}'s standing instruction for it.` : `${f.name} is a Reaction. The engine does not take that reaction yet; the DM applies it.`);
     if (act.form && (a.form !== undefined || e.form)) return shapeShift(s, e, f, act, a, ev);
-    const enc = s.encounter, fighting = !!enc && inFight(s, e.id), time = act.time === 'free' ? null : act.time;
+    const enc = s.encounter, fighting = !!enc && inFight(s, e.id);
+    // `inAttack` (docs/specs/species.md, S6): the action takes the place of one attack of the Attack action on its creature's turn. It spends one of the attacks the
+    // Attack action has left this turn or, with none left, the action itself, as the Attack action's first attack would (leaving its other attacks to make). What it
+    // costs is asked of the Attack action's own module (`attackSeat`, filled in by attacks.js), and paid with the rest, below. Outside a fight nothing of a turn is spent.
+    const seat = act.inAttack === true && fighting ? (current(s) === e.id || fail(`${f.name} takes the place of an attack of the Attack action, on ${e.name}'s own turn.`), attackSeat.has?.(s, e) ?? 'action') : null;
+    const time = act.time === 'free' || seat === 'pool' ? null : act.time;
     // `after` follows a hit on the creature the action is aimed at; a pool of healing or an extra action has none (the gate says so; data that skipped it is refused here, before anything is paid).
     if (act.after !== undefined && (act.gain || act.pool)) fail(`${f.name} follows a hit on the creature it is aimed at, but its data also gives ${act.pool ? 'a pool of healing' : 'an extra action'}, which has no creature to have hit. The DM can apply it.`);
     if (act.unless === 'heavy' && e.armour === 'heavy') fail(`${e.name} can't use ${f.name} while wearing Heavy armor.`);
@@ -309,7 +322,9 @@ export const handlers = {
     }
     // No mode named on an action whose modes may aim a second creature: the DM is handed it (`byHand`), and a second creature cannot be named.
     if (act.modes && !mode && !act.pool && !act.gain && !act.form && act.modes.some((m) => m?.target?.near !== undefined) && (a.targets?.length ?? 0) > 1) fail(`Choose what ${f.name} does before naming a second creature: ${act.modes.map((m) => m.name).join(', ')}.`);
-    const aimed = act.gain || act.pool ? null : aimAction(s, e, { name: f.name, target: act.target, effects: byHand ?? (mode ? mode.effects : act.effects) }, ask);
+    // A mode may be aimed by a target of its own (docs/specs/species.md, S5: a Breath Weapon's Cone or Line); `{ near }` alone is not one (above).
+    const aimAt = mode?.target && typeof mode.target === 'object' && !('near' in mode.target) ? mode.target : act.target;
+    const aimed = act.gain || act.pool ? null : aimAction(s, e, { name: f.name, target: aimAt, effects: byHand ?? (mode ? mode.effects : act.effects) }, ask);
     if (aimed?.targets && fighting) for (const t of aimed.targets) inFight(s, t.id) || fail(`${t.name} is outside the battle.`);
     let near = null;
     if (nearId !== null) {
@@ -384,7 +399,8 @@ export const handlers = {
     }
 
     // Paid for: from here it happens.
-    if (time && fighting) { if (free) enc.flags[`fleet:${e.id}`] = true; else enc.budget[time]--; if (time === 'bonus') enc.flags[`used:${f.id}:${e.id}`] = true; }
+    if (seat && attackSeat.take) attackSeat.take(s, e, ev);            // one attack of the Attack action (or the action, as its first attack: its other attacks wait in the budget)
+    else if (time && fighting) { if (free) enc.flags[`fleet:${e.id}`] = true; else enc.budget[time]--; if (time === 'bonus') enc.flags[`used:${f.id}:${e.id}`] = true; }
     if (res) e.uses[res] -= act.pool ? amount + cures.length * (act.cure?.cost ?? 0) : n;
     if (slotPaid !== null) { e.slots[slotPaid]--; ev.push({ type: 'std', id: e.id, action: `${f.name}: restored with a level ${slotPaid} ${slotWord} slot` }); }
     if (slotSpent !== null) { e.slots[slotSpent]--; ev.push({ type: 'std', id: e.id, action: `${f.name}: spent a level ${slotSpent} ${slotWord} slot` }); }
