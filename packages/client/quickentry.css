@@ -47,3 +47,7 @@
 .fgi-keep .row { margin-top: 6px; } .fgi-keep .check input { width: 22px; height: 22px; }
 .fgi .qe-foot .row button { flex: 1 1 140px; }
 .qb-bonus { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; } .qb-bonus-remove { min-height: 44px; min-width: 44px; }
+/* the species picker of the build screen (docs/specs/species.md, SP9): the selects stack in one column, the tier of each trait is a chip that says it in words */
+.qb-species .qe-f select { width: 100%; min-height: 44px; } .qb-species .qb-pick, .qb-species .abpick, .qb-species .qb-traits { margin: 8px 0; }
+.qb-species .chip.tier { text-transform: lowercase; } .qb-species .chip.t-auto { border-color: var(--good); } .qb-species .chip.t-assist { border: 2px solid var(--accent); } .qb-species .chip.t-manual { border-style: dashed; border-color: var(--bad); }
+.qb-species .row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; } .qb-species .row button { min-height: 44px; }
