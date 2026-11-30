@@ -1,4 +1,4 @@
-import { sleep, scenario, wait, state, open, playSolo, tapAt, onCanvas, closePanels, closeMenu, openTab, waitShown, panelTab, chip, spawnNear, waitDie } from './lib.mjs';
+import { sleep, scenario, shown, wait, state, open, playSolo, tapAt, onCanvas, closePanels, closeMenu, openTab, waitShown, panelTab, chip, spawnNear, waitDie } from './lib.mjs';
 
 // ---------- a spell's later action (issue #1011, engine #1009) ----------
 // A level 5 druid casts Call Lightning (set up through `act`). On her next turn the Action tab has "Call Lightning again": a tap arms the cast's own aim, a tap on the map marks the point
@@ -226,11 +226,12 @@ export default async function again(browser, url) {
         });
 
         await run.do('Fenn casts Moonbeam a little way from the ogre (set up through act)', async () => {
-          // A point the engine takes (asked of a copy of the game), 2 or 3 cells from the ogre, so the move onto it is a real one and nobody is in the beam at the cast.
+          // A point the engine takes (asked of a copy of the game), 3 or 4 cells from the ogre, so the move onto it is a real one and nobody is in the beam at the cast. The ogre is
+          // Large: its space reaches a cell past its own, so a beam 2 cells off could already hold it, and a beam moved onto a creature already in it sets nothing off (casting.js `entered`).
           from = await page.evaluate(async ([f, t]) => {
             const h = window.hextable, S = h.state, { apply } = await import('./shared/engine.js'), G = (await import('./shared/grid.js')).gridOf(S.map);
             const at = S.entities[t].pos, me = S.entities[f].pos, busy = Object.values(S.entities).filter((e) => !e.dead).map((e) => e.pos);
-            const cells = G.range(at, 3).filter((c) => G.dist(c, at) >= 2 && busy.every((b) => G.dist(b, c) > 1)).sort((a, b) => G.dist(a, me) - G.dist(b, me));
+            const cells = G.range(at, 4).filter((c) => G.dist(c, at) >= 3 && busy.every((b) => G.dist(b, c) > 2)).sort((a, b) => G.dist(a, me) - G.dist(b, me));
             for (const c of cells) if (apply(structuredClone(S), { type: 'cast', actor: f, spell: 'moonbeam', hex: { q: c.q, r: c.r } }, { role: 'dm', userId: 'smoke' }).ok) return { q: c.q, r: c.r };
             return null;
           }, [fenn, target]);
@@ -366,13 +367,14 @@ export default async function again(browser, url) {
           await shot('12-own-armed');
         });
 
+        // The cone may catch one of the party too (random maps: Brenna stood beside the ogre in #1053's CI), so the hint is read for the ogre among those caught.
         await run.do('a tap on the ogre lights the cone over it, the hint names it and the die waits', async () => {
           await closePanels(page);
           await tapHex(spot);
           await wait(page, () => window.hextable.mode.pinned);
           await sleep(300);
           const v = await view();
-          if (!v.die || !v.area || v.again !== fx || !/Granite Mantle catches Target/.test(v.hint ?? '')) throw new Error(`marked: ${JSON.stringify(v)}`);
+          if (!v.die || !v.area || v.again !== fx || !/Granite Mantle catches (.+, )?Target\b/.test(v.hint ?? '')) throw new Error(`marked: ${JSON.stringify(v)}`);
           before = await state(page, (S) => ({ n: S.timeline.length, cast: S.timeline.filter((e) => e.type === 'cast').length, effects: S.effects.length }));
           await shot('13-own-marked');
         });
@@ -395,6 +397,126 @@ export default async function again(browser, url) {
           if (!got.dmg.length || !/takes \d+ bludgeoning damage/.test(got.dmg[0])) throw new Error(`no damage line: ${JSON.stringify(got)}`);
           if (got.casts !== before.cast || got.effects !== before.effects || got.action !== 0) throw new Error(`a second casting, or the Action not spent: ${JSON.stringify([got, before])}`);
           await shot('14-own-sent');
+        });
+      } finally { await ctx.close(); }
+    });
+  }
+
+  // #1052 (DEBT W87 (2)): a later action that takes its own choice. A level 11 wizard casts Eyebite at one goblin with Sickened (the cast's picker), and on her next turn "Eyebite again" aims at another
+  // goblin: a tap on the goblin without a choice is refused in words and sends nothing; with Asleep picked it sends `{ type: 'again', effect, target, choice: 'unconscious' }`.
+  for (const [name, opts] of SIZES) {
+    await scenario(`Eyebite's choice again at ${name}`, async (run) => {
+      const touch = !!opts.hasTouch, ctx = await browser.newContext(opts);
+      try {
+        const page = await ctx.newPage();
+        run.watch(page);
+        const shot = async (n) => { if (process.env.SMOKE_SHOTS) await page.screenshot({ path: `${process.env.SMOKE_SHOTS}/again-${n}-${touch ? 'phone' : 'desktop'}.png` }); };
+        const { view, tapHex, idle, turn } = tools(page, touch);
+        const note = () => page.evaluate(() => document.getElementById('aim-note')?.textContent ?? '');
+        const pick = async (v) => { await page.click(`#ap-choices [data-ch="pick"][data-v="${v}"]`); await sleep(200); };
+        // a creature pick is confirmed by the die (a second tap on the creature picks it again, not sends)
+        const confirm = async () => { await idle(); await sleep(500); await waitDie(page); if (touch) await page.locator('#btn-menu').tap(); else await page.locator('#btn-menu').click(); };
+        let wren, g1, g2, p1, p2, fx, before;
+
+        await run.do('a level 11 wizard with Eyebite, two goblins in sight, a fight on her turn', async () => {
+          await open(page, url); await playSolo(page);
+          await page.evaluate(async () => {
+            const D = await import('./shared/derive.js'), h = window.hextable;
+            const rec = D.derive({ name: 'Wren', class: 'wizard', level: 11, abilities: { str: 8, dex: 14, con: 14, int: 20, wis: 10, cha: 10 }, skills: [], spells: ['eyebite'] }).record;
+            h.act({ type: 'addCharacter', record: rec, at: { q: -4, r: 3, z: 0 } });
+          });
+          await wait(page, () => Object.values(window.hextable.state.entities).some((e) => e.name === 'Wren'));
+          wren = await state(page, (S) => Object.values(S.entities).find((e) => e.name === 'Wren').id);
+          g1 = await spawnNear(page, 'goblin-warrior', { near: wren, radius: 7, min: 3, sightFrom: wren, name: 'First' });
+          g2 = await spawnNear(page, 'goblin-warrior', { near: wren, radius: 7, min: 3, sightFrom: wren, name: 'Second' });
+          [p1, p2] = await state(page, (S, ids) => ids.map((i) => S.entities[i].pos), [g1, g2]);
+          await page.evaluate((t) => { document.getElementById('dm-auto').checked = false; window.hextable.act({ type: 'startEncounter', center: window.hextable.state.entities[t].pos, radius: 14 }); }, g1);
+          await wait(page, () => window.hextable.state.encounter, null, 8000);
+          await idle();
+          for (let i = 0; i < 40; i++) {
+            const cur = await turn();
+            if (cur === wren && (await state(page, (S) => S.encounter.budget.action)) > 0) break;
+            await page.evaluate((x) => window.hextable.act({ type: 'endTurn', actor: x }), cur);
+            await idle();
+          }
+          if ((await turn()) !== wren) throw new Error('it never became Wren\'s turn');
+        });
+
+        await run.do('the cast: Eyebite is armed, its picker lists the three options, a tap on the first goblin and Sickened then the die casts it', async () => {
+          await closePanels(page);
+          await chip(page, 'Wren');
+          await panelTab(page, 'spells');
+          await page.click('#ap-spells [data-row="spell:eyebite"]');
+          await wait(page, () => window.hextable.mode.kind === 'spell' && window.hextable.mode.id === 'eyebite');
+          await waitShown(page, '#ap-choices');
+          const n = await page.evaluate(() => document.querySelectorAll('#ap-choices [data-ch="pick"]').length);
+          if (n !== 3) throw new Error(`the cast's picker has ${n} options`);
+          await shot('15-eyebite-picker');
+          await pick('poisoned');
+          await closePanels(page);
+          await tapHex(p1);
+          await wait(page, () => window.hextable.mode.picked?.length === 1 || window.hextable.mode.pinned);
+          before = await state(page, (S) => S.timeline.length);
+          await confirm();
+          await wait(page, (n0) => window.hextable.state.effects.some((x) => x.spell === 'eyebite'), before, 15000);
+          await idle();
+          fx = await state(page, (S) => S.effects.find((x) => x.spell === 'eyebite').id);
+        });
+
+        await run.do('on her next turn the Action tab offers "Eyebite again"; a tap arms it and the picker asks, with nothing chosen', async () => {
+          for (let i = 0; i < 40; i++) {
+            const cur = await turn();
+            if (cur === wren && (await state(page, (S) => S.encounter.budget.action)) > 0 && cur !== undefined && (await state(page, (S) => S.timeline.length)) > before) break;
+            await page.evaluate((x) => window.hextable.act({ type: 'endTurn', actor: x }), cur);
+            await idle();
+          }
+          if ((await turn()) !== wren) throw new Error('it never became Wren\'s turn again');
+          await closePanels(page);
+          await chip(page, 'Wren');
+          await panelTab(page, 'cost:action');
+          const row = await page.evaluate((f) => { const r = document.querySelector(`#ap-cost [data-row="again:${f}"]`); return r ? { text: r.textContent, off: r.classList.contains('off') } : null; }, fx);
+          if (!row || !/Eyebite again/.test(row.text) || row.off) throw new Error(`no usable row: ${JSON.stringify(row)}`);
+          await idle();
+          await page.click(`#ap-cost [data-row="again:${fx}"]`);
+          await wait(page, (f) => window.hextable.mode.kind === 'spell' && window.hextable.mode.again === f, fx);
+          await waitShown(page, '#ap-choices');
+          const got = await page.evaluate(() => ({ on: document.querySelectorAll('#ap-choices [data-ch="pick"].on, #ap-choices [data-ch="pick"][aria-pressed="true"], #ap-choices [data-ch="pick"][aria-checked="true"]').length, choice: window.hextable.mode.choice, n: document.querySelectorAll('#ap-choices [data-ch="pick"]').length }));
+          if (got.n !== 3 || got.choice) throw new Error(`the picker: ${JSON.stringify(got)}`);
+          await shot('16-again-picker');
+        });
+
+        await run.do('a tap on the second goblin and the die without a choice: refused in words, nothing sent', async () => {
+          await closePanels(page);
+          await tapHex(p2);
+          await wait(page, () => window.hextable.mode.picked?.length === 1 || window.hextable.mode.pinned);
+          const sent = await state(page, (S) => S.timeline.filter((e) => e.type === 'act' && e.action === 'again:eyebite').length);
+          await confirm();
+          await sleep(600);
+          const t = await note(), n = await state(page, (S) => S.timeline.filter((e) => e.type === 'act' && e.action === 'again:eyebite').length);
+          if (n !== sent) throw new Error('it was sent without a choice');
+          if (!/Choose an option for Eyebite/.test(t)) throw new Error(`the note says: ${JSON.stringify(t)}`);
+          if ((await view()).again !== fx) throw new Error('the aim was put down');
+          await shot('17-again-refused');
+        });
+
+        await run.do('Asleep picked, the die sends it: one `again` event, no second casting, the second goblin is under it', async () => {
+          await page.evaluate(() => window.hextable.drawer.open('sheet'));      // the choices are on the character's sheet
+          await waitShown(page, '#ap-choices');
+          await pick('unconscious');
+          await closePanels(page);
+          await sleep(300);
+          before = await state(page, (S) => ({ n: S.timeline.length, cast: S.timeline.filter((e) => e.type === 'cast').length }));
+          await confirm();
+          await wait(page, (n) => window.hextable.state.timeline.slice(n).some((e) => e.type === 'act' && e.action === 'again:eyebite'), before.n, 15000);
+          await idle();
+          const got = await page.evaluate(([n, a, b]) => {
+            const S = window.hextable.state, ev = S.timeline.slice(n), cond = (id) => Object.keys(S.entities[id].cond ?? {});
+            return { again: ev.filter((e) => e.type === 'act' && e.action === 'again:eyebite').length, casts: S.timeline.filter((e) => e.type === 'cast').length, saves: ev.filter((e) => e.type === 'save').length, failed: ev.some((e) => e.type === 'save' && e.id === b && !e.success), first: cond(a), second: cond(b) };
+          }, [before.n, g1, g2]);
+          if (got.again !== 1 || got.casts !== before.cast || !got.saves) throw new Error(`what happened: ${JSON.stringify(got)}`);
+          if (got.failed && !got.second.includes('unconscious')) throw new Error(`the save failed but the goblin is not Unconscious (the choice sent): ${JSON.stringify(got)}`);       // a saved goblin shows nothing: the sent choice is then unit-tested only
+          await wait(page, () => window.hextable.mode.kind !== 'spell', null, 8000);
+          await shot('18-again-sent');
         });
       } finally { await ctx.close(); }
     });
