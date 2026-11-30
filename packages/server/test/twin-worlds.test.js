@@ -3508,3 +3508,45 @@ test("again.move (twin): a player's Moonbeam moved toward a creature in an unexp
   const lurk = (q, r) => (w) => { w.must({ type: "spawn", monster: "goblin-warrior", at: { q, r }, name: "Lurker" }); assert.ok(w.state.effects.some((x) => x.spell === "moonbeam"), "the beam runs"); };
   for (const [q, r] of [[10, -3], [9, -3]]) twin(BEAM_SCRIPT, { hide: lurk(q, r), plain: (w) => burn(w, { q, r }) });
 });
+
+// Storm's Thunder (Giant Ancestry, docs/specs/species.md S10): a party Goliath with the boon set to always or ask takes damage from a creature the party does not know of. The Reaction
+// answers a creature "within 60 feet", but never one the party does not know of (`unknown`): it is not asked, spends no use and no Reaction, and runs nothing. In one world the unseen
+// source is within 60 feet (where the boon would answer it), in the other beyond (where it never could); every player is sent the same bytes. The mark of a rider on a hit
+// (`dhit:`) is put in the same state: a Goliath with no rider has none, and one that has it never has its target's id in what a player is sent (view test in view.test.js).
+const STORMS_T = "species-storm-storms-thunder";
+const STORM_SCRIPT = (how) => ({
+  players: ["Pat"],
+  setup(w) {
+    const s = w.state;
+    w.must({ type: "loadMap", map: newMap({ id: "flat", name: "Flat", starts: [{ q: 0, r: 0 }], levels: [{ id: "ground", name: "Ground", z: 0, tiles: Object.fromEntries(H.range({ q: 0, r: 0 }, 20).map((h) => [H.col(h), { t: "grass" }])) }] }) });
+    for (const id of Object.keys(s.entities)) if (s.entities[id].side !== "party") delete s.entities[id];
+    w.must({ type: "setting", key: "autoEngage", value: false });
+    for (const [id, q, r] of [["fighter", -3, 0], ["rogue", -5, 0], ["cleric", -5, 1], ["wizard", -5, 2]]) w.must({ type: "place", actor: id, to: { q, r } });
+    const sheet = { name: "Brann", class: "fighter", level: 5, subclass: "champion", abilities: { str: 18, dex: 12, con: 14, int: 10, wis: 12, cha: 8 }, skills: ["athletics", "perception"],
+      choices: { "fighting-style": "defense" }, armour: "chain-mail", weapons: ["longsword"], species: { id: "goliath", lineage: "storm" } };
+    const g = makeEntity(derive(sheet).record, { id: "fighter", kind: "pc", side: "party", pos: { ...s.entities.fighter.pos } });
+    Object.assign(g, { owner: w.ids.Pat, ownerName: "Pat", hp: 500, maxHp: 500, abil: { ...g.abil, dex: -100 } });
+    s.entities.fighter = g;
+    w.must({ type: "reactions", actor: "fighter", set: { [STORMS_T]: how } });
+    w.putIn();
+  },
+  steps: [
+    { by: "Pat", act: { type: "move", actor: "fighter", to: { q: -1, r: 0 } } },     // into the hidden caster's Moonbeam: its damage is the Goliath's, and the caster's
+    (w) => { const f = w.state.entities.fighter; assert.ok(f.hp < 500, "the zone hurt the Goliath"); },
+    { by: "Pat", act: { type: "move", actor: "fighter", to: { q: -3, r: 0 } } },
+  ],
+});
+// A Moonbeam of a creature the party does not know of, over the hexes round (-1, 0). The caster stands at `q`: within 60 feet (12 hexes) of the Goliath, or beyond.
+const STORM_GHOST = (q) => (w) => {
+  w.must({ type: "spawn", monster: "goblin-warrior", at: { q, r: 0 }, name: "Ghost", hidden: true });
+  const g = byName(w, "Ghost");
+  Object.assign(g, { hp: 500, maxHp: 500 });
+  const fx = startEffect(w.state, { name: "Moonbeam", spell: "moonbeam", source: g.id, conc: true, duration: "1 minute", level: 2 });
+  fx.zone = { on: ["enter", "turnEnd"], spare: [], steps: [{ save: "dex", dc: 30, half: false, onFail: [{ damage: "4", type: "radiant" }] }], src: { name: "Moonbeam", dc: 30, range: 60 }, last: {},
+    area: { shape: "cylinder", size: 5, height: 40 }, hexes: H.range({ q: -1, r: 0 }, 0).map(H.col), origin: { q: -1, r: 0, z: 0 } };
+};
+for (const how of ["always", "ask"]) {
+  test(`storm's thunder (twin, ${how}): damage from a creature the party does not know of, within 60 feet or beyond, answers nothing and is sent the same`, () => {
+    twin(STORM_SCRIPT(how), { hide: STORM_GHOST(5), plain: STORM_GHOST(16) });
+  });
+}

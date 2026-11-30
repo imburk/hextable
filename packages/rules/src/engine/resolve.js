@@ -1123,6 +1123,10 @@ export function awayTurn(s, e, ev) {
 export function damage(s, t, amount, dtype, ev, { crit = false, raw = false, cut = null, pierce = false } = {}) {
   if (t.dead) return;                                      // a dart or ray that lands after an earlier one killed it (Magic Missile's darts strike together): nothing left to hurt
   const parts = Array.isArray(amount) ? amount : [{ amount, type: dtype }];
+  // The mark of a rider on a hit (`dhit:<attacker>:<target>`, set where the attack is rolled) is taken here whatever comes of the damage; `riding` says it was there.
+  const hitBy = parts.find((p) => typeof p.by === 'string' && p.hit === true)?.by, markKey = hitBy ? `dhit:${hitBy}:${t.id}` : null;
+  const riding = !!(markKey && s.encounter?.flags[markKey]);
+  if (markKey && s.encounter) delete s.encounter.flags[markKey];
   const m = modifiers(s, t, 'damage.taken', { target: t });
   // A Reaction that gives Resistance to the damage being taken (Superior Hunter's Defense): the type it resists now.
   const braced = pierce || raw ? null : braceAgainst(s, t, parts, m, ev);     // not a DM setting Hit Points (`raw`)
@@ -1192,7 +1196,7 @@ export function damage(s, t, amount, dtype, ev, { crit = false, raw = false, cut
     // Taking damage from a creature it can see may set off a reaction (Hellish Rebuke).
     const by = parts.find((p) => typeof p.by === 'string')?.by;
     // A rider on the hit that dealt this damage (species.md, S9), before anything else answers it.
-    if (by && parts.some((p) => p.hit === true)) hitRiders(s, s.entities[by], t, ev, crit);
+    if (by && parts.some((p) => p.hit === true)) { if (riding) hitRiders(s, s.entities[by], t, ev, crit); }
     if (by && t.hp > 0 && !t.dead && !strikeSource(s, t, s.entities[by], ev)) reactAgainst(s, t, s.entities[by], 'damaged', ev, `${t.name} takes damage from ${s.entities[by]?.name ?? 'someone'}.`);
     return kept;
   }
@@ -1266,9 +1270,9 @@ function runOn(s, actor, target, name, effects, ev, crit = false) {
 // for the hit (the mark `dhit:` is put where the attack is rolled and taken here), in a fight, as often as uses allow. A creature larger than the action's `largest`
 // is not one it works on: nothing is spent. Nothing runs on a creature the hit put down.
 function hitRiders(s, e, t, ev, crit = false) {
+  // (The mark is taken at the top of `damage`, on every path, so it never outlives the hit's damage.)
   const enc = s.encounter;
-  if (!enc || !e || e.object || enc.flags[`dhit:${e.id}`] !== t.id) return;
-  delete enc.flags[`dhit:${e.id}`];
+  if (!enc || !e || e.object) return;
   if (e.dead || !(e.hp > 0) || incapacitated(e) || t.dead || !(t.hp > 0)) return;
   for (const r of reactionsOf(e)) {
     if (r.on !== 'damagingHit' || instruction(e, r) !== 'always') continue;
@@ -1494,9 +1498,9 @@ function rollToHit(s, e, t, atk, ev, extra = {}, { forgo = false, keepHidden = f
   else afterHit(s, e, t, ev);
   if (s.encounter) s.encounter.flags[`attacked:${e.id}`] = true;           // Reckless Attack is decided before the first attack roll of a turn
   if (hit && s.encounter && !e.object) s.encounter.flags[`hit:${e.id}:${t.id}`] = true;     // a feature that follows a hit this turn (Hurl Through Hell)
-  // A rider on this hit, if it deals damage (`after: 'damagingHit'`; species.md, S9): the mark names the creature hit, and is taken when the hit's damage lands (`hitRiders`).
+  // A rider on this hit, if it deals damage (`after: 'damagingHit'`; species.md, S9): the mark `dhit:<attacker>:<target>` names the creature hit in its key (a view leaves out a key with a creature the party does not know of), and is taken when the hit's damage lands (`hitRiders`).
   // (Only for a creature that has such a rider: a fight without one keeps no mark, so its state is what it always was.)
-  if (s.encounter && !e.object && (e.feats ?? []).some((f) => f.action?.after === 'damagingHit')) { if (hit) s.encounter.flags[`dhit:${e.id}`] = t.id; else delete s.encounter.flags[`dhit:${e.id}`]; }
+  if (s.encounter && !e.object && (e.feats ?? []).some((f) => f.action?.after === 'damagingHit')) { const k = `dhit:${e.id}:${t.id}`; if (hit) s.encounter.flags[k] = true; else delete s.encounter.flags[k]; }
   // A feature that follows a hit with a weapon (`after: 'weaponHit'`, addition F of docs/specs/homebrew-subclasses.md): a spell attack and an Unarmed Strike are not one (`weapon` of `resolveAttack`, below).
   if (hit && s.encounter && !e.object && !atk.spell && !isUnarmed(atk)) s.encounter.flags[`whit:${e.id}:${t.id}`] = true;
   renew(s, e, t);
