@@ -3,15 +3,20 @@
 // what the state holds: a running effect whose `source` is the creature, and the spell's `again` in the content. The engine has the last word (`{ type: 'again', actor, effect, ...aim }`).
 // This file is pure: the page's aim (the cast's own area highlight and target pick) is app.js's, and takes `mode.again`.
 import { SPELLS } from './shared/content/index.js';
-import { blocked, areaHexes, FT } from './shared/engine.js';
+import { blocked, areaHexes, living, unblocked, FT } from './shared/engine.js';
+import { laterOf } from './shared/effects.js';
 import { gridOf, key as cellKey } from './shared/grid.js';
 import { landing, hasColumn, unseenAt } from './shared/space.js';
 
 // #1019: a spell whose cast only opens its later action (`again.open`). The cast names nothing (the engine reads no aim), so the Cast group sends it at once, with the slot choice
 // as for a spell on its caster; the spell's own `target` is the later action's, which the row aims.
+// #1034: a later action with an aim of its own (`again: { target, range, effects }`, #1021) is aimed by that target and range, not the spell's. `laterSpell` is its profile (the spell's id and name, the
+// later action's aim, area, range and steps), or null for a spell whose later action runs the cast's own steps. `aimSpell(sp, again)` is what the aim code reads: the later action's when it is aimed.
+export const laterSpell = (sp) => (sp?.def?.again?.target ? laterOf(sp.def) : null);
+export const aimSpell = (sp, again = false) => (again ? laterSpell(sp) ?? sp : sp);
 export const isOpen = (sp) => !!sp?.def?.again?.open;
 // Is there nothing to aim when this spell is cast (`again`: the mode is its later action's, not the cast's)?
-export const castsUnaimed = (sp, again = false) => !!sp && (sp.aim === 'self' || sp.aim === 'none' || (isOpen(sp) && !again));
+export const castsUnaimed = (sp, again = false) => { const a = aimSpell(sp, again); return !!a && (a.aim === 'self' || a.aim === 'none' || (isOpen(sp) && !again)); };
 
 // How the later action is aimed: 'same' (the creatures the cast first caught: one tap sends it), 'self' (nothing to aim: one tap sends it), 'new' (the cast's own aim: an area or creatures;
 // an open spell's too) or 'move' (#1019: a zone's area is put somewhere else, `again.move` feet from where it is).
@@ -19,6 +24,8 @@ export function againAim(sp) {
   const again = sp?.def?.again;
   if (!again) return null;
   if (again.move) return 'move';
+  const own = laterSpell(sp);
+  if (own) return own.aim === 'area' || own.aim === 'creature' ? 'new' : 'self';       // #1034: the later action's own aim (the engine ignores `aim: 'same'` beside it)
   if (again.aim === 'same') return 'same';
   return sp.aim === 'self' || sp.aim === 'none' ? 'self' : 'new';
 }
@@ -101,6 +108,28 @@ export const moveWords = (m, { aimed = false, names = [], tail = '' } = {}) => (
 export const moveAct = (actor, effect, hex) => againAct(actor, effect, { hex: { q: hex.q, r: hex.r } });
 
 // The mode that aims it (the cast's own, so its area highlight and target pick are reused): app.js's `castAct` reads `again` from it.
-export const againMode = (o, sp) => ({ kind: 'spell', id: o.spell, again: o.effect, aim: null, keep: !!sp.area, picked: [] });
+export const againMode = (o, sp) => ({ kind: 'spell', id: o.spell, again: o.effect, aim: null, keep: !!aimSpell(sp, true).area, picked: [] });
 // The words of the log line for an `act` event of a later action ('again:<spell id>'), or null.
 export const againLine = (ev, name) => (typeof ev?.action === 'string' && ev.action.startsWith('again:') ? `${name} uses ${ev.name} again.` : null);
+
+// ---------- the aim of a later action of its own (#1034) ----------
+// The creatures a later action of its own could be aimed at: the living (the dead, for one aimed at the dead) in sight of the caster and within its range, as the engine's `targetsFor` lists them for a cast.
+// A preview only: the engine's own check refuses what it refuses.
+export function laterTargets(S, e, later) {
+  if (!S || !e || !later || later.aim !== 'creature') return [];
+  const G = gridOf(S.map), reach = later.range ?? 0, pool = later.dead ? Object.values(S.entities).filter((x) => x.dead && !x.vanished && !x.remains) : living(S);
+  return pool.filter((t) => unblocked(S, e, t) && (later.harmful ? t.id !== e.id : true) && G.dist(e.pos, t.pos) * FT <= reach).map((t) => t.id);
+}
+// An area of the later action laid out at a point is the point of a pointed one: not a cone, a line or an Emanation, nor a cube that starts from the caster (the engine's `pointed`).
+export const pointedLater = (later) => !!later && later.aim === 'area' && !(later.area.shape === 'cone' || later.area.shape === 'line' || later.area.shape === 'emanation' || (later.area.shape === 'cube' && !(later.range > 0)));
+const dark = (S, h, z) => unseenAt(S.map, landing(S.map, h, z) ?? { q: h.q, r: h.r, z });
+// Why a player may not put the later action's area at `hex` ('' if they may): the point and every cell of the area must be cells the party has explored (the DM is held to nothing).
+export function laterWhy(S, e, later, hex, { player = false } = {}) {
+  if (!player || !hex || !pointedLater(later)) return '';
+  const z = hex.z ?? e.pos.z;
+  if (dark(S, hex, z)) return `Pick a place the party has seen for ${later.name}.`;
+  const from = landing(S.map, hex, z);
+  return areaHexes(S, e, later, hex).some((h) => dark(S, h, from?.z ?? e.pos.z)) ? `Pick a place the party has seen for ${later.name}: part of its area would lie where the party has not been.` : '';
+}
+// The cells of the reach outline a player is offered for a point aim: only explored ones ("q,r" keys in, "q,r" keys out).
+export const exploredOnly = (S, e, keys) => keys.filter((k) => { const [q, r] = k.split(',').map(Number); return !dark(S, { q, r }, e.pos.z); });

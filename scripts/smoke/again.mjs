@@ -1,4 +1,4 @@
-import { sleep, scenario, wait, state, open, playSolo, tapAt, onCanvas, closePanels, panelTab, chip, spawnNear, waitDie } from './lib.mjs';
+import { sleep, scenario, wait, state, open, playSolo, tapAt, onCanvas, closePanels, closeMenu, openTab, waitShown, panelTab, chip, spawnNear, waitDie } from './lib.mjs';
 
 // ---------- a spell's later action (issue #1011, engine #1009) ----------
 // A level 5 druid casts Call Lightning (set up through `act`). On her next turn the Action tab has "Call Lightning again": a tap arms the cast's own aim, a tap on the map marks the point
@@ -7,6 +7,14 @@ import { sleep, scenario, wait, state, open, playSolo, tapAt, onCanvas, closePan
 // #1019 (DEBT W88 (1)), a second scenario at each size: Heat Metal's row in the Bonus tab sends on one tap (`aim: 'same'`: nothing is armed), and Moonbeam's row moves the area: the
 // outline is of where the area's point may go (60 ft from where it is, not the caster's range), the tapped point lights the area there, one confirm sends `{ type: 'again', effect, hex }`,
 // the zone is at the new point and has gone off on the creature it moved onto.
+// #1034 (DEBT W91 (1)), a third scenario at each size: a later action with an aim of its own (`again: { time, target, range, effects }`, #1021). A homebrew mantle on its caster (Granite Mantle: "Self", the cast has nothing
+// to aim) throws a 15-foot cone as its later action. The pack is added in the pack manager; on her next turn the Action tab offers "Granite Mantle again"; a tap arms the cone (the hint is the cone's, "tap a hex to aim",
+// not the cast's one tap), a tap on an ogre two or three hexes off lights the cone over it, the die (touch) or a second tap sends `{ type: 'again', effect, hex }`; a damage line follows and no second casting.
+// The creature form (a pick within the later action's range) is covered in packages/client/test/againaim-own.test.js: this pass has the one scenario.
+const GRANITE = JSON.stringify({ format: 'hextable-pack', v: 1, pack: { id: 'granite', name: 'Granite', version: 1, license: 'CC0, by the author', attribution: 'Written for the smoke test.' }, spells: [{
+  id: 'hb-granite-mantle', name: 'Granite Mantle', source: 'homebrew:granite', level: 2, school: 'abjuration', classes: ['wizard'], time: 'action', range: 'self', components: ['v', 's'], duration: '1 minute', concentration: true, ritual: false,
+  target: { self: true }, effects: [{ modifier: { on: 'ac', op: 'add', value: 1 } }], tier: 'auto', checked: false, text: 'Stone grows over the caster; on later turns an action throws a cone of grit.',
+  again: { time: 'action', range: 'self', target: { area: { shape: 'cone', size: 15 } }, effects: [{ save: 'dex', half: true, onFail: [{ damage: '2d6', type: 'bludgeoning' }] }] } }] });
 const SIZES = [['1280x800', { viewport: { width: 1280, height: 800 } }], ['390x844 with touch', { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true }]];
 
 // What both scenarios use: what the page shows of the aim, a tap on a cell (the camera is brought over it first), waiting for the beats, whose turn it is.
@@ -292,6 +300,101 @@ export default async function again(browser, url) {
           if (got.casts !== before.cast || got.effects !== before.effects || got.action !== 0) throw new Error(`a second casting, or the Action not spent: ${JSON.stringify([got, before])}`);
           await closePanels(page);
           await shot('10-beam-moved');
+        });
+      } finally { await ctx.close(); }
+    });
+
+    await scenario(`a later action with an aim of its own at ${name}`, async (run) => {
+      const touch = !!opts.hasTouch, ctx = await browser.newContext(opts);
+      try {
+        const page = await ctx.newPage();
+        run.watch(page);
+        const shot = async (n) => { if (process.env.SMOKE_SHOTS) await page.screenshot({ path: `${process.env.SMOKE_SHOTS}/again-${n}-${touch ? 'phone' : 'desktop'}.png` }); };
+        const { view, tapHex, idle, turn } = tools(page, touch);
+        let wren, target, spot, fx, before;
+
+        await run.do('the pack is added; a level 5 wizard with Granite Mantle, an ogre two or three hexes off, a fight on her turn', async () => {
+          await open(page, url); await playSolo(page);
+          await openTab(page, 'dm'); await waitShown(page, '#pm-open'); await page.click('#pm-open'); await waitShown(page, '#pm');
+          await page.setInputFiles('#pm-file', { name: 'granite.json', mimeType: 'application/json', buffer: Buffer.from(GRANITE) }); await waitShown(page, '#pm-review');
+          await page.click('#pm-go'); await waitShown(page, '.pm-pack[data-pack="granite"]');
+          await page.click('#pm .pm-close'); await waitShown(page, '#pm', false); await closeMenu(page);
+          await page.evaluate(async () => {
+            const D = await import('./shared/derive.js'), h = window.hextable;
+            const rec = D.derive({ name: 'Wren', class: 'wizard', level: 5, abilities: { str: 8, dex: 14, con: 14, int: 18, wis: 10, cha: 10 }, skills: [], spells: ['hb-granite-mantle'] }).record;
+            h.act({ type: 'addCharacter', record: rec, at: { q: -4, r: 3, z: 0 } });
+          });
+          await wait(page, () => Object.values(window.hextable.state.entities).some((e) => e.name === 'Wren'));
+          wren = await state(page, (S) => Object.values(S.entities).find((e) => e.name === 'Wren').id);
+          target = await spawnNear(page, 'ogre', { near: wren, radius: 3, min: 2, sightFrom: wren, name: 'Target' });
+          spot = await state(page, (S, id) => S.entities[id].pos, target);
+          await page.evaluate((t) => { document.getElementById('dm-auto').checked = false; window.hextable.act({ type: 'startEncounter', center: window.hextable.state.entities[t].pos, radius: 14 }); }, target);
+          await wait(page, () => window.hextable.state.encounter, null, 8000);
+          await idle();
+          for (let i = 0; i < 40 && (await turn()) !== wren; i++) { await page.evaluate((x) => window.hextable.act({ type: 'endTurn', actor: x }), await turn()); await idle(); }
+          if ((await turn()) !== wren) throw new Error('it never became Wren\'s turn');
+        });
+
+        await run.do('Wren casts Granite Mantle (set up through act); it runs and the Action is spent', async () => {
+          await page.evaluate((f) => window.hextable.act({ type: 'cast', actor: f, spell: 'hb-granite-mantle' }), wren);
+          await wait(page, () => window.hextable.state.effects.some((x) => x.spell === 'hb-granite-mantle'), null, 10000);
+          await idle();
+          fx = await state(page, (S) => S.effects.find((x) => x.spell === 'hb-granite-mantle').id);
+        });
+
+        await run.do('on her next turn the Action tab offers "Granite Mantle again": the tap arms the cone, not a one-tap send', async () => {
+          for (let i = 0; i < 40; i++) {
+            const cur = await turn();
+            if (cur === wren && (await state(page, (S) => S.encounter.budget.action)) > 0) break;
+            await page.evaluate((x) => window.hextable.act({ type: 'endTurn', actor: x }), cur);
+            await idle();
+          }
+          if ((await turn()) !== wren) throw new Error('it never became Wren\'s turn again');
+          await closePanels(page);
+          await chip(page, 'Wren');
+          await panelTab(page, 'cost:action');
+          const row = await page.evaluate((f) => { const r = document.querySelector(`#ap-cost [data-row="again:${f}"]`); return r ? { text: r.textContent, off: r.classList.contains('off') } : null; }, fx);
+          if (!row || !/Granite Mantle again/.test(row.text) || !/tap the map/.test(row.text) || row.off) throw new Error(`no usable row: ${JSON.stringify(row)}`);
+          await shot('11-own-row');
+          await idle();
+          await page.click(`#ap-cost [data-row="again:${fx}"]`);
+          await wait(page, (f) => window.hextable.mode.kind === 'spell' && window.hextable.mode.again === f, fx);
+          await sleep(300);
+          const v = await view();
+          if (v.die || !/Granite Mantle: tap a hex to aim the 15 ft cone/.test(v.hint ?? '')) throw new Error(`armed: ${JSON.stringify(v)}`);
+          if (await state(page, (S) => S.timeline.filter((e) => e.type === 'act' && e.action === 'again:hb-granite-mantle').length)) throw new Error('it was sent on the tap');
+          await shot('12-own-armed');
+        });
+
+        await run.do('a tap on the ogre lights the cone over it, the hint names it and the die waits', async () => {
+          await closePanels(page);
+          await tapHex(spot);
+          await wait(page, () => window.hextable.mode.pinned);
+          await sleep(300);
+          const v = await view();
+          if (!v.die || !v.area || v.again !== fx || !/Granite Mantle catches Target/.test(v.hint ?? '')) throw new Error(`marked: ${JSON.stringify(v)}`);
+          before = await state(page, (S) => ({ n: S.timeline.length, cast: S.timeline.filter((e) => e.type === 'cast').length, effects: S.effects.length }));
+          await shot('13-own-marked');
+        });
+
+        await run.do(touch ? 'the die sends it' : 'a second tap on the point sends it', async () => {
+          await idle(); await sleep(500);
+          if (touch) { await waitDie(page); await page.locator('#btn-menu').tap(); } else await tapHex(spot);
+          await wait(page, (n) => window.hextable.state.timeline.slice(n).some((e) => e.type === 'act' && e.action === 'again:hb-granite-mantle'), before.n, 15000);
+          await idle();
+        });
+
+        await run.do('a damage line in words on the ogre; no second casting; the Action is spent and the aim is put down', async () => {
+          await wait(page, () => window.hextable.mode.kind !== 'spell', null, 8000);
+          const got = await page.evaluate(([n, t]) => {
+            const h = window.hextable, S = h.state, ev = S.timeline.slice(n);
+            return { act: ev.filter((e) => e.type === 'act' && e.action === 'again:hb-granite-mantle').map((e) => h.describe(e)), dmg: ev.filter((e) => e.type === 'damage' && e.target === t).map((e) => h.describe(e)),
+              casts: S.timeline.filter((e) => e.type === 'cast').length, effects: S.effects.length, action: S.encounter.budget.action };
+          }, [before.n, target]);
+          if (got.act.length !== 1 || !/uses Granite Mantle again\./.test(got.act[0])) throw new Error(`the log line: ${JSON.stringify(got)}`);
+          if (!got.dmg.length || !/takes \d+ bludgeoning damage/.test(got.dmg[0])) throw new Error(`no damage line: ${JSON.stringify(got)}`);
+          if (got.casts !== before.cast || got.effects !== before.effects || got.action !== 0) throw new Error(`a second casting, or the Action not spent: ${JSON.stringify([got, before])}`);
+          await shot('14-own-sent');
         });
       } finally { await ctx.close(); }
     });
