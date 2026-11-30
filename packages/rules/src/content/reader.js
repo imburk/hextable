@@ -860,7 +860,7 @@ class Reading {
     const h = this.def.higher;
     if (h === undefined) return;
     if (!isObj(h)) return this.bad('`higher` is not an object.');
-    this.odd(h, ['level', 'targets', 'slot', 'range'], '`higher`');
+    this.odd(h, ['level', 'targets', 'slot', 'range', 'duration'], '`higher`');
     const firstOf = (key) => { let f = null; this.walk((st, at) => { if (!f && key in st) f = { st, at }; }); return f; };
     const lvl = this.def.level;
     if (isObj(h.level)) {
@@ -891,10 +891,23 @@ class Reading {
       }
       if (parts.length) this.line(`As the caster gains levels, the range becomes ${list(parts)}.`);
     } else if (h.range !== undefined) this.bad('`higher.range` is not a table by level.');
+    // `duration` (Hunter's Mark): the duration by slot level, the entry at the highest level no higher than the slot (effects.js `durationAt`).
+    if (h.duration !== undefined) {
+      if (!isObj(h.duration)) this.bad('`higher.duration` is not a table by slot level.');
+      else {
+        const keys = Object.keys(h.duration).filter((x) => /^\d+$/.test(x)).sort((a, b) => a - b), parts = [];
+        for (const l of keys) {
+          this.num(`higher.duration.${l}:key`, +l, 'slot level');
+          const v = h.duration[l];
+          if (isDuration(v) && v !== 'instant') { this.num(`higher.duration.${l}`, v, 'duration'); parts.push(`${v} from a slot of level ${l}`); } else this.bad(`\`higher.duration.${l}\` is not a duration.`);
+        }
+        if (parts.length) this.line(`Cast with a higher slot, it lasts longer: ${list(parts)} (the longest entry at or below the slot cast; a lower slot lasts as written). The engine times it so.`);
+      }
+    }
     if (h.slot !== undefined) {
       const s = h.slot;
       if (!isObj(s)) return this.bad('`higher.slot` is not an object.');
-      this.odd(s, ['damage', 'heal', 'tempHp', 'times', 'targets', 'value', 'hours'], '`higher.slot`');
+      this.odd(s, ['damage', 'heal', 'tempHp', 'times', 'targets', 'value', 'hours', 'size', 'allDamage'], '`higher.slot`');
       const above = isInt(lvl) ? (lvl === 0 ? 'above 0' : `above ${ordinal(lvl)}`) : 'above its own';
       const per = `for each level ${above}`;
       for (const key of ['damage', 'heal', 'tempHp']) {
@@ -910,10 +923,25 @@ class Reading {
         const ok = !sides(f.st[key]) || !sides(s[key]) || sides(f.st[key]) === sides(s[key]);
         // What an `eachTurn` does at the start of a turn grows with the slot as well (effects.js `scaleSteps`): it is not one of the steps left as written.
         let steps = 0, turns = 0; this.walk((st, at) => { if (key in st) { if (key === 'damage' && String(at).includes('eachTurn')) turns++; else steps++; } });
-        const only = steps > 1 ? ` It grows only the first ${key === 'damage' ? 'damage' : key === 'heal' ? 'healing' : 'Temporary Hit Points'} step (${f.st[key]}${key === 'damage' && DAMAGE_TYPES.includes(f.st.type) ? ` ${f.st.type}` : ''}); the other ${steps - 1} stay${steps === 2 ? 's' : ''} as written.` : '';
+        // `allDamage` (Flame Strike): every damage step outside an `eachTurn` grows (effects.js `scaleSteps`), so the others do not stay as written.
+        const every = key === 'damage' && s.allDamage === true;
+        let all = []; if (every) this.walk((st, at) => { if ('damage' in st && !String(at).includes('eachTurn')) all.push(st); });
+        const allOk = every && all.length >= 2 && all.every((st) => typeof st.damage === 'string' && sides(st.damage) === sides(s.damage));
+        const only = allOk ? '' : steps > 1 ? ` It grows only the first ${key === 'damage' ? 'damage' : key === 'heal' ? 'healing' : 'Temporary Hit Points'} step (${f.st[key]}${key === 'damage' && DAMAGE_TYPES.includes(f.st.type) ? ` ${f.st.type}` : ''}); the other ${steps - 1} stay${steps === 2 ? 's' : ''} as written.` : '';
         const turn = turns && ok ? ' The damage it does at the start of a turn grows by the same dice.' : '';
-        if (ok) this.line(`Cast with a higher slot, ${signed(s[key])}${key === 'heal' ? ' healing' : key === 'tempHp' ? ' Temporary Hit Points' : ''} ${per}.${only}${turn}`);
+        if (ok && allOk) this.line(`Cast with a higher slot, ${signed(s[key])} damage ${per}, to every damage step, not only the first (${list(all.map((st) => `${st.damage}${DAMAGE_TYPES.includes(st.type) ? ` ${st.type}` : ''}`))}).${turn}`);
+        else if (ok) this.line(`Cast with a higher slot, ${signed(s[key])}${key === 'heal' ? ' healing' : key === 'tempHp' ? ' Temporary Hit Points' : ''} ${per}.${only}${turn}${every ? ' `allDamage` is set, but the entry has no two damage steps of plain dice of this size: only the first grows.' : ''}`);
         else { this.line(`Cast with a higher slot, the entry adds ${s[key]} per slot level to ${f.st[key]}, but those are different dice: the engine does not add them, the DM does.`); this.dm(`The extra ${s[key]} per slot level: different dice from ${f.st[key]}.`); }
+      }
+      if (s.allDamage !== undefined && (s.allDamage !== true || s.damage === undefined)) this.bad('`higher.slot.allDamage` is true, and goes with `higher.slot.damage`.');
+      if (s.size !== undefined) {
+        if (!isInt(s.size)) this.bad('`higher.slot.size` is not a whole number.');
+        else {
+          this.num('higher.slot.size', s.size, 'feet');
+          const a = this.def.target?.area;
+          if (isObj(a) && isInt(a.size)) this.line(`Cast with a higher slot, the area's size (${a.size} feet) grows by ${s.size} feet ${per}${this.def.zone || this.def.terrain ? ', and so does what it leaves behind where it lies' : ''}.`);
+          else this.line(`The entry grows an area by ${s.size} feet per slot level, but it has no sized area: nothing grows.`);
+        }
       }
       if (s.times !== undefined) { if (isInt(s.times)) { this.num('higher.slot.times', s.times, 'rolls'); this.line(`Cast with a higher slot, the first damage step is rolled ${s.times} more time${s.times > 1 ? 's' : ''} ${per}.`); } else this.bad('`higher.slot.times` is not a whole number.'); }
       if (s.hours !== undefined) { if (isInt(s.hours)) { this.num('higher.slot.hours', s.hours, 'hours'); this.line(`Cast with a higher slot, it lasts ${s.hours} more hour${s.hours > 1 ? 's' : ''} ${per}.`); } else this.bad('`higher.slot.hours` is not a whole number.'); }

@@ -1300,7 +1300,7 @@ function lintHigher(e, say) {
   const h = e.higher;
   if (h === undefined) return;
   if (!h || typeof h !== 'object') return say('`higher` must be an object');
-  for (const k of Object.keys(h)) if (!['level', 'targets', 'slot', 'range'].includes(k)) say(`\`higher.${k}\` is not something a spell can grow by`);
+  for (const k of Object.keys(h)) if (!['level', 'targets', 'slot', 'range', 'duration'].includes(k)) say(`\`higher.${k}\` is not something a spell can grow by`);
   const byLevel = (x, ok) => x && typeof x === 'object' && Object.entries(x).every(([l, v]) => isInt(+l) && +l >= 1 && +l <= 20 && ok(v));
   if (h.level !== undefined && !byLevel(h.level, isDice)) say('`higher.level` gives dice by character level');
   if (h.targets !== undefined && !byLevel(h.targets, (v) => isInt(v) && v >= 1 && v <= 20)) say('`higher.targets` gives a number of targets by character level');
@@ -1309,12 +1309,54 @@ function lintHigher(e, say) {
   if (h.range !== undefined && !byLevel(h.range, (v) => isInt(v) && v % 5 === 0 && v > (typeof e.range === 'number' ? e.range : 0) && v <= 1000)) say('`higher.range` gives a range in feet (a multiple of 5, longer than the spell\'s own) by character level');
   if (h.range !== undefined && typeof e.range !== 'number') say('`higher.range` is for a spell with a range in feet');
   if (h.slot !== undefined) {
-    for (const k of Object.keys(h.slot ?? {})) if (!['damage', 'heal', 'tempHp', 'times', 'targets', 'value', 'hours'].includes(k)) say(`\`higher.slot.${k}\` is not something a spell can grow by`);
+    for (const k of Object.keys(h.slot ?? {})) if (!['damage', 'heal', 'tempHp', 'times', 'targets', 'value', 'hours', 'size', 'allDamage'].includes(k)) say(`\`higher.slot.${k}\` is not something a spell can grow by`);
     for (const k of ['damage', 'heal', 'tempHp']) if (h.slot[k] !== undefined && !isDice(h.slot[k])) say(`\`higher.slot.${k}\` must be dice`);
-    for (const k of ['times', 'targets', 'value', 'hours']) if (h.slot[k] !== undefined && !(isInt(h.slot[k]) && h.slot[k] > 0)) say(`\`higher.slot.${k}\` must be a positive whole number`);
+    for (const k of ['times', 'targets', 'value', 'hours', 'size']) if (h.slot[k] !== undefined && !(isInt(h.slot[k]) && h.slot[k] > 0)) say(`\`higher.slot.${k}\` must be a positive whole number`);
     // `hours` (Magic Circle: "The duration increases by 1 hour for each spell slot level above 3"): hours of duration added for each slot level above the spell's own, on a spell that lasts a whole number of hours.
     if (h.slot.hours !== undefined && !(/^\d+ hours?$/.test(e.duration) && e.zone?.ward === true)) say('`higher.slot.hours` is for a spell whose duration is a number of hours, and a circle (`zone.ward`)');
     if (h.slot.targets !== undefined && !e.target?.creature && !e.target?.area?.choose) say('`higher.slot.targets` is for a spell aimed at creatures');
+    // `size` (Fog Cloud, Confusion: "the radius increases by 20 feet for each slot level above 1"): feet added to the area's `size` (and to the zone, the terrain and the cells laid out from it) for each slot level above the spell's own.
+    // A multiple of 5, on a spell with a sized area that the engine lays out (not a space of its own, not several shapes), whose size at a 9th-level slot is still one an area may have.
+    if (h.slot.size !== undefined) {
+      const a = e.target?.area;
+      if (!a || !isInt(a.size) || a.space !== undefined || a.count !== undefined || a.placed === true) say('`higher.slot.size` is for a spell with one area of a size (a sphere, cylinder, cube, cone, line or Emanation), not a space of its own or several shapes');
+      else if (e.terrain?.difficult === 'foes' || e.terrain?.difficult === 'others') say('`higher.slot.size` does not grow the Emanation of `terrain.difficult` (it has its own `terrain.size`): leave it out');
+      else if (isInt(h.slot.size) && h.slot.size > 0) {
+        if (h.slot.size % 5 !== 0) say('`higher.slot.size` is a whole number of feet, a multiple of 5');
+        if (isInt(e.level) && e.level >= 1 && e.level < 9 && a.size + h.slot.size * (9 - e.level) > 1000) say('`higher.slot.size` makes the area over 1,000 feet at a 9th-level slot');
+      }
+    }
+    // `allDamage` (Flame Strike: "The Fire damage and the Radiant damage increase by 1d6"): `damage` is added to every damage step of the spell, not only the first. It needs `damage`, a spell with two or more damage steps, and plain dice of the same size in each.
+    if (h.slot.allDamage !== undefined) {
+      if (h.slot.allDamage !== true) say('`higher.slot.allDamage` is true, or left out');
+      else if (h.slot.damage === undefined) say('`higher.slot.allDamage` says that `higher.slot.damage` grows every damage step: it needs `damage`');
+      else if (isDice(h.slot.damage)) {
+        const steps = [], collect = (list) => { for (const st of Array.isArray(list) ? list : []) { if (!st || typeof st !== 'object') continue; if ('damage' in st) steps.push(st); for (const b of BRANCHES) if (b !== 'eachTurn') collect(st[b]); } };
+        collect(e.effects); collect(e.zone?.effects);      // a zone's own steps grow too (casting.js runs scaleSteps on them)
+        const side = /^\d+d(\d+)$/.exec(h.slot.damage)?.[1];
+        if (steps.length < 2) say('`higher.slot.allDamage` is for a spell with two or more damage steps (one grows by `damage` alone)');
+        else if (!side || steps.some((st) => !(typeof st.damage === 'string' && new RegExp(`^\\d+d${side}$`).test(st.damage)))) say('`higher.slot.allDamage` adds `damage` to each damage step, so each must be plain dice (like 5d6) of the same size as the dice added');
+      }
+    }
+  }
+  // `duration` (Hunter's Mark, Dominate Beast, Dominate Monster): a table by slot level of the duration that level and every one above it gives, until the next entry. Each key is a slot level above the spell's own (to 9), each duration is a
+  // plain one longer than the one before it (the spell's own first), and the spell is one that lasts. Not with `slot.hours`, which also lengthens the duration.
+  if (h.duration !== undefined) {
+    const d = h.duration, DUR = /^[1-9]\d* (round|minute|hour|day)s?$/;
+    if (!d || typeof d !== 'object' || Array.isArray(d) || !Object.keys(d).length) say('`higher.duration` is a table by slot level: { "5": "10 minutes" }');
+    else if (!DUR.test(e.duration)) say('`higher.duration` is for a spell that lasts a number of rounds, minutes, hours or days');
+    else {
+      if (h.slot?.hours !== undefined) say('`higher.duration` and `higher.slot.hours` both lengthen the duration: use one');
+      const minutes = (x) => { const m = /^(\d+) (round|minute|hour|day)s?$/.exec(x); return m ? +m[1] * { round: 0.1, minute: 1, hour: 60, day: 1440 }[m[2]] : null; };
+      let before = minutes(e.duration);
+      for (const l of Object.keys(d).sort((x, y) => x - y)) {
+        const m = DUR.test(d[l]) ? minutes(d[l]) : null;
+        if (!(/^[1-9]$/.test(l) && +l > e.level)) say(`\`higher.duration.${l}\` is not a slot level above the spell's own (${e.level}) up to 9`);
+        else if (m === null) say(`\`higher.duration.${l}\` is a duration like "10 minutes"`);
+        else if (before !== null && m <= before) say(`\`higher.duration.${l}\` (${d[l]}) is not longer than the duration before it`);
+        if (m !== null) before = m;
+      }
+    }
   }
 }
 const SENSES = ['darkvision', 'blindsight', 'tremorsense', 'truesight'];
@@ -3676,8 +3718,8 @@ const SHAPES = {
   scope: { what: 'a scope', keys: ['skill', 'ability', 'condition', 'tool', 'sense', 'surface'] },
   ends: { what: 'an ending', keys: ['on', 'of', 'by', 'save', 'at', 'dc', 'orDamaged', 'keeps'] },
   again: { what: 'a spell\'s later action', keys: ['time', 'aim', 'open', 'move', 'unsaved', 'target', 'range', 'effects', 'higher'] },
-  higher: { what: 'casting higher', keys: ['level', 'targets', 'slot', 'range'] },
-  slot: { what: 'casting with a higher slot', keys: ['damage', 'heal', 'tempHp', 'times', 'targets', 'value', 'hours'] },
+  higher: { what: 'casting higher', keys: ['level', 'targets', 'slot', 'range', 'duration'] },
+  slot: { what: 'casting with a higher slot', keys: ['damage', 'heal', 'tempHp', 'times', 'targets', 'value', 'hours', 'size', 'allDamage'] },
   choice: { what: 'a choice', keys: ['of', 'from'] },
   zone: { what: 'a zone', keys: ['on', 'once', 'atCast', 'spare', 'budget', 'effects', 'move', 'seen', 'foes', 'hold', 'with', 'beside', 'ward', 'caster', 'still'] },
   beside: { what: 'what a zone gives its caster beside it', keys: ['feet', 'modifier'] },
@@ -3733,7 +3775,7 @@ const SHAPES = {
   formCost: { what: 'the price of a form', keys: ['resource', 'n'] },
   map: { what: 'a map', keys: null },
   speedMap: { what: 'speeds', keys: null }, senseMap: { what: 'senses', keys: null }, skillMap: { what: 'skills', keys: null }, saveMap: { what: 'saves', keys: null },
-  abilityMap: { what: 'ability scores', keys: null }, levelMap: { what: 'a table by level', keys: null },
+  abilityMap: { what: 'ability scores', keys: null }, levelMap: { what: 'a table by level', keys: null }, durationMap: { what: 'a table of durations by slot level', keys: null },
   open: { what: 'a value', keys: null },
 };
 // The shape of a child: by its parent's shape and its key. A list's items take the shape given for the list.
@@ -3761,7 +3803,7 @@ const CHILD = {
   target: { creature: 'creature', area: 'area' },
   modifier: { value: 'value', scope: 'scope' },
   value: { byLevel: 'levelMap' },
-  higher: { level: 'levelMap', targets: 'levelMap', slot: 'slot', range: 'levelMap' },
+  higher: { level: 'levelMap', targets: 'levelMap', slot: 'slot', range: 'levelMap', duration: 'durationMap' },
   trait: { modifiers: 'modifier[]', reaction: 'reaction' },
   action: { target: 'target', effects: 'steps', uses: 'uses', multiattack: 'multiattack' },
   state: { light: 'light' },
@@ -3881,7 +3923,7 @@ export const HOMEBREW_RANGES = Object.freeze({
   // steps and modifiers
   'step.bonus': [-10, 40], 'step.dc': [1, 50], 'step.dispel': [0, 9], 'step.revive': [1, 2], 'step.within': [1, 500], 'step.feet': [5, 240], 'step.escape': [1, 40], 'step.holds': [1, 20], 'step.times': [1, 10], 'step.atLeast': [1, 100], 'step.move': [5, 120], 'step.fall': [1, 100], 'step.teleport': [5, 1000], 'step.cut': [5, 10], 'step.cr': [0, 4, 8],
   'modifier.value': [-40, 40], 'modifier.atLeast': [1, 20], 'speedModifier.value': [-120, 300], 'senseModifier.value': [5, 240], 'modifier.uses': [1, 1], 'value.perLevel': [1, 10], 'value.min': [0, 20], 'value.prof': [1, 4], 'value.base': [1, 26], 'byLevel.#': [-40, 40],
-  'ends.dc': [1, 50], 'zone.budget': [1, 120], 'zone.move': [5, 60], 'again.move': [5, 120], 'again.range': [5, 1200], 'beside.feet': [5, 30], 'slot.hours': [1, 8],
+  'ends.dc': [1, 50], 'zone.budget': [1, 120], 'zone.move': [5, 60], 'again.move': [5, 120], 'again.range': [5, 1200], 'beside.feet': [5, 30], 'slot.hours': [1, 8], 'slot.size': [5, 40],
   // items, feats, objects, weapons, armour
   'items.bonus': [1, 3], 'charges.max': [1, 50], 'activate.cost': [1, 20], 'activate.dc': [5, 30], 'activate.level': [1, 9], 'activate.upTo': [1, 9],
   'increase.max': [20, 30], 'increase.points': [1, 2], 'prerequisite.level': [1, 20], 'proficiencies.n': [1, 5], 'spellPick.cantrips': [0, 4], 'spellPick.level1': [0, 2],
@@ -4118,6 +4160,8 @@ function scaledSteps(e, up) {
   const hs = e.higher?.slot && typeof e.higher.slot === 'object' ? e.higher.slot : null;
   if (up > 0 && hs) {
     for (const k of ['damage', 'heal', 'tempHp']) { const st = typeof hs[k] === 'string' ? first(steps, k) : null; if (st) st[k] = `${diceCount(st[k]) + diceCount(hs[k]) * up}d6`; }
+    // `allDamage`: every damage step grows, not only the first.
+    if (hs.allDamage === true && typeof hs.damage === 'string') { const grow = (list) => { for (const st of list) { if (!st || typeof st !== 'object') continue; if (typeof st.damage === 'string') st.damage = `${diceCount(st.damage) + diceCount(hs.damage) * up}d6`; for (const b of BRANCHES) if (b !== 'eachTurn' && Array.isArray(st[b])) grow(st[b]); } }; grow(steps); }
     const st = isN(hs.times) ? first(steps, 'damage') : null;
     if (st) st.times = (isN(st.times) ? st.times : 1) + hs.times * up;
   }
@@ -4214,9 +4258,9 @@ export const HOMEBREW_TYPES = Object.freeze({
   value: { perLevel: 'i', column: 's', mod: 's', min: 'i', die: 's', byLevel: 'o', prof: 'i', base: 'i', ability: 's', speed: 'i' },
   scope: { skill: 's', ability: 's', condition: 's', tool: 's', sense: 's', surface: 's' },
   ends: { on: 's', of: 's', by: 's', save: 's', at: 's', dc: 'i', orDamaged: 'b', keeps: 'b' },
-  higher: { level: 'o', targets: 'o', slot: 'o', range: 'o' },
+  higher: { level: 'o', targets: 'o', slot: 'o', range: 'o', duration: 'o' },
   again: { time: 's', aim: 's', open: 'b', move: 'i', unsaved: 'b', target: 'o', range: 'i|s', effects: 'a', higher: 'o' },
-  slot: { damage: 'd', heal: 'd', tempHp: 'd', times: 'i', targets: 'i', value: 'i', hours: 'i' },
+  slot: { damage: 'd', heal: 'd', tempHp: 'd', times: 'i', targets: 'i', value: 'i', hours: 'i', size: 'i', allDamage: 'b' },
   choice: { of: 's', from: 's[]' },
   zone: { on: 's[]', once: 's', atCast: 'b', spare: 'b', budget: 'i', effects: 'a', move: 'i', seen: 'b', foes: 'b', hold: 'b', with: 's', beside: 'o', ward: 'b|s', caster: 'a', still: 'b' },
   beside: { feet: 'i', modifier: 'o' },
@@ -4262,7 +4306,7 @@ export const HOMEBREW_TYPES = Object.freeze({
   formCost: { resource: 'id', n: 'i' },
   grants: { modifiers: 'a', aura: 'o', abilityBonus: 'o', setAbility: 'o', senses: 'o', senseRange: 'o', speeds: 'o|s[]', resist: 's[]', conditionImmune: 's[]', armouredAc: 'i', bareAc: 'i', rangedAttack: 'i', spells: 's[]', bonusActs: 's[]', saves: 's|s[]' },
   aura: { range: 'i|o', modifiers: 'a', immune: 's[]' },
-  speedMap: { '*': 'i' }, senseMap: { '*': 'i' }, skillMap: { '*': 'i' }, saveMap: { '*': 'i' }, abilityMap: { '*': 'i' }, levelMap: { '*': 'i|d' },
+  speedMap: { '*': 'i' }, senseMap: { '*': 'i' }, skillMap: { '*': 'i' }, saveMap: { '*': 'i' }, abilityMap: { '*': 'i' }, levelMap: { '*': 'i|d' }, durationMap: { '*': 's' },
   states: { '*': 'o' }, 'trait[]': { '*': 'o' }, 'legendaryOption[]': { '*': 'o' }, 'action[]': { '*': 'o' }, 'modifier[]': { '*': 'o' }, 'trigger[]': { '*': 'o' }, 'use[]': { '*': 'o' }, 'activate[]': { '*': 'o' }, 'attackEntry[]': { '*': 'o' }, 'feature[]': { '*': 'o' }, 'option[]': { '*': 'o' }, 'speciesFeature[]': { '*': 'o' }, 'speciesOption[]': { '*': 'o' }, 'lineageOption[]': { '*': 'o' },
   'step.attack': { attack: 's', kind: 's', bonus: 'i', advantageIf: 's[]', onHit: 'a', onMiss: 'a' },
   'step.save': { save: 's', dc: 'i', half: 'b', advantageIf: 's[]', onFail: 'a', onSuccess: 'a' },

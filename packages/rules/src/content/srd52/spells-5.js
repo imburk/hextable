@@ -195,10 +195,10 @@ export const spells5 = [
     duration: "instant", concentration: false, ritual: false,
     target: {"area":{"shape":"cylinder","size":10,"height":40}},
     effects: [{"save":"dex","half":true,"onFail":[{"damage":"5d6","type":"fire"},{"damage":"5d6","type":"radiant"}]}],
-    higher: {"slot":{"damage":"1d6"}},
+    higher: {"slot":{"damage":"1d6","allDamage":true}},
     roll: "save:dex",
-    tier: "assist", checked: true,
-    text: "A column of fire in a 10-foot-radius, 40-foot-high cylinder. Each creature there makes a Dexterity save, taking fire and radiant damage on a failure or half on a success. The engine adds the extra 1d6 per slot level above 5 to the fire damage only; the DM adds the same extra to the radiant damage.",
+    tier: "auto", checked: true,
+    text: "A column of fire in a 10-foot-radius, 40-foot-high cylinder. Each creature there makes a Dexterity save, taking fire and radiant damage on a failure or half on a success. Cast with a higher slot, the fire damage and the radiant damage each grow by 1d6 for every slot level above 5.",
   },
   {
     id: "geas", name: "Geas", source: "SRD 5.2.1",
