@@ -176,6 +176,9 @@ const FIXTURES = [
   base('hardy-shield', 'Hardy Shield', { time: 'reaction', range: 'self', duration: '1 round', target: { self: true }, reaction: { on: 'hit', blocks: ['magic-missile', 'hb-test-unknown'] },
     effects: [{ modifier: { on: 'ac', op: 'add', value: 5 }, ends: { on: 'turnStart' } }] }),
   base('rebuke', 'Rebuke', { time: 'reaction', target: { creature: {} }, reaction: { on: 'damaged' }, effects: [{ save: 'dex', half: true, onFail: [{ damage: '2d10', type: 'fire' }] }, { condition: 'invisible' }] }),
+  // #1048: a Reaction to damage of some types from any source, aimed at its caster, the type taken being the spell's chosen type; its die grows with the slot.
+  base('soak-up', 'Soak Up', { time: 'reaction', range: 'self', duration: '1 round', target: { self: true }, reaction: { on: 'damaged', of: ['fire', 'cold', 'thunder'] }, choice: { of: 'damageType' }, higher: { slot: { damage: '1d6' } },
+    effects: [{ modifier: { on: 'damage.dealt', op: 'add', value: '1d6', types: ['chosen'], uses: 1, when: ['attack.hit', 'melee'] }, ends: { on: 'turnStart' } }, { modifier: { on: 'damage.taken', op: 'resist', types: ['chosen'] }, ends: { on: 'turnStart' } }] }),
   base('unmake', 'Unmake', { level: 3, school: 'abjuration', time: 'reaction', target: { creature: {} }, reaction: { on: 'cast' }, effects: [{ counter: 'spell' }] }),
   base('loose-reaction', 'Loose Reaction', { time: 'reaction', target: { self: true }, effects: [{ tempHp: '2d4' }] }),
   base('call-beast', 'Call Beast', { level: 2, school: 'conjuration', range: 30, duration: '1 hour', concentration: true, target: { self: true },

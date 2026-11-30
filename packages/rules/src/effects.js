@@ -65,6 +65,15 @@ export function addDice(base, extra, n = 1) {
   return `${count ? `${count}d${sides}` : ''}${bonus ? (bonus > 0 && count ? `+${bonus}` : `${bonus}`) : ''}` || '0';
 }
 
+// Put a damage type where a spell's steps say "chosen" (a modifier's `types`, a damage step's `type`, an imbue's `extraType`): for a Reaction the engine casts for a type of damage taken (`reaction.of`).
+export function chooseDamageType(steps, value) {
+  walk(steps, (st) => {
+    if (st.modifier?.types) st.modifier.types = st.modifier.types.map((t) => (t === 'chosen' ? value : t));
+    if ('damage' in st && st.type === 'chosen') st.type = value;
+    if (st.imbue?.extraType === 'chosen') st.imbue.extraType = value;
+  });
+}
+
 // The steps as they apply to this caster and this slot: cantrips grow with character level,
 // levelled spells with the slot spent. Returns { steps, unscaled } where `unscaled` says in
 // words what could not be worked out, so the DM is told instead of the engine guessing.
@@ -85,7 +94,9 @@ export function scaleSteps(def, casterLevel = 0, slot = def.level) {
       // An attack the spell gives its caster (`arm`: Flame Blade) grows like a damage step of its own.
       const st = first(key) ?? (key === 'damage' ? first('arm')?.arm : null), sum = st && addDice(st[key], bySlot[key], up);
       // A spell with no damage step whose extra damage is a `damage.dealt` modifier of plain dice (Conjure Minor Elementals, #916) grows those dice.
-      const mod = !st && key === 'damage' ? first('modifier') : null, mst = mod && mod.modifier.on === 'damage.dealt' && /^\d+d\d+$/.test(mod.modifier.value) ? mod.modifier : null, msum = mst && addDice(mst.value, bySlot[key], up);
+      // (The first modifier step that adds dice to the damage it deals, wherever it stands among the steps: Absorb Elements' comes after its Resistance.)
+      let mod = null; if (!st && key === 'damage') walk(steps, (x) => { if (!mod && x.modifier?.on === 'damage.dealt' && /^\d+d\d+$/.test(x.modifier.value)) mod = x; });
+      const mst = mod ? mod.modifier : null, msum = mst && addDice(mst.value, bySlot[key], up);
       if (msum) mst.value = msum;
       else if (sum) st[key] = sum; else unscaled = `the extra ${bySlot[key]} per slot level above ${def.level}`;
     }

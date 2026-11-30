@@ -132,7 +132,7 @@ export function reactionsOf(e) {
     const sp = SPELLS[id], r = sp?.def.reaction;
     if (!r) continue;
     const ac = acGain(sp.def);
-    out.push({ id, name: sp.name, kind: 'spell', on: r.on, options: ['never', ...(ac ? ['miss'] : []), 'always', 'ask'], dflt: 'never', ac, ...(r.blocks ? { blocks: [...r.blocks] } : {}) });
+    out.push({ id, name: sp.name, kind: 'spell', on: r.on, options: ['never', ...(ac ? ['miss'] : []), 'always', 'ask'], dflt: 'never', ac, ...(r.blocks ? { blocks: [...r.blocks] } : {}), ...(r.of ? { of: [...r.of] } : {}) });
   }
   for (const t of CONTENT.monsters[e.tpl]?.traits ?? []) {
     const r = t.reaction;

@@ -52,6 +52,8 @@ export const AREA_PLACE = {
   emanation: () => 'reaches out from the caster all round',
 };
 export const REMAINS_WORDS = { 'frozen-statue': 'a frozen statue', dust: 'a pile of dust' };
+// `reaction.of` (#1048): a reaction to damage of some types, from anything, aimed at the caster itself.
+export const REACTION_OF_WORDS = 'when the caster takes damage of one of these types, from any source, before it lands (the type taken is the spell\'s chosen damage type; with damage of more than one of them at once the engine does not cast it, and the DM is told); it is aimed at the caster';
 export const REACTION_WORDS = {
   hit: 'when an attack roll hits the caster',
   cast: 'when the caster sees a hostile creature within the spell\'s range casting a spell; it is aimed at that creature',
@@ -522,9 +524,11 @@ class Reading {
         this.line('It is cast as a Reaction, but it names nothing that sets it off. The engine does not cast it; the DM applies it.');
         return this.dm('Casting it: a Reaction with nothing named to set it off.');
       }
-      this.odd(r, ['on', 'blocks'], 'The reaction');
+      this.odd(r, ['on', 'blocks', 'of'], 'The reaction');
       if (!REACTION_TRIGGERS.includes(r.on)) return this.bad('The reaction names no trigger the engine knows.');
-      this.line(`It is cast as a Reaction, by the caster's standing instruction for it (never, always, or ask${this.acGain() ? ', or only when it turns a hit into a miss' : ''}; the default is never, so nothing happens until the player sets it), ${REACTION_WORDS[r.on]}.`);
+      const types = Array.isArray(r.of) && r.of.length && r.of.every((x) => DAMAGE_TYPES.includes(x)) ? r.of : null;
+      if (r.of !== undefined && !types) return this.bad('The reaction\'s `of` is not a list of damage types.');
+      this.line(`It is cast as a Reaction, by the caster's standing instruction for it (never, always, or ask${this.acGain() ? ', or only when it turns a hit into a miss' : ''}; the default is never, so nothing happens until the player sets it), ${types ? `${REACTION_OF_WORDS}: ${list(types, 'or')}` : REACTION_WORDS[r.on]}.`);
       if (Array.isArray(r.blocks) && r.blocks.length) this.line(`Being aimed at by ${list(r.blocks.slice(0, 10).map((x) => nameOf('spells', x)), 'or')} also sets it off, and while it lasts that spell does the caster no damage.`);
       return;
     }
@@ -698,6 +702,7 @@ class Reading {
     if (c === undefined) return;
     if (!isObj(c) || !Object.hasOwn(CHOICES, c.of)) return this.bad('The choice is not of a skill, an ability, a damage type, a condition, a command or a curse.');
     this.odd(c, ['of', 'from'], 'The choice');
+    if (c.of === 'damageType' && isObj(this.def.reaction) && Array.isArray(this.def.reaction.of)) return this.line('The damage type is not chosen by hand: it is the type of the damage that set the Reaction off, and each step below that says "chosen" uses it.');
     const from = Array.isArray(c.from) ? c.from.filter((x) => CHOICES[c.of].includes(x)) : null;
     const word = (x) => (c.of === 'ability' ? ABILITY_WORDS[x] : c.of === 'condition' ? cond(x) : c.of === 'skill' ? x.replace(/-/g, ' ') : c.of === 'curse' ? (ABILITIES.includes(x) ? `${ABILITY_WORDS[x]} checks and saves` : CURSE_WORDS[x]) : c.of === 'affliction' ? AFFLICTION_WORDS[x] : c.of === 'shape' ? SHAPE_WORDS[x] : c.of === 'resize' ? RESIZE_WORDS[x] : c.of === 'water' ? WATER_WORDS[x] : x);
     const opts = from ? ` (${list(from.map(word), 'or')})` : c.of === 'shape' ? ` (${list(STONE_SHAPES.map((x) => SHAPE_WORDS[x]), 'or')})` : c.of === 'resize' ? ` (${list(RESIZES.map(word), 'or')})` : c.of === 'water' ? ` (${list(WATERS.map(word), 'or')})` : c.of === 'curse' ? ` (${list(CURSES.map(word), 'or')})` : c.of === 'affliction' ? ` (${list(AFFLICTIONS.map(word), 'or')})` : c.of === 'ward' ? ` (${list((from ?? WARDS).map(word), 'and')})` : c.of === 'beast' && !from ? ' (any Beast the game has)' : c.of === 'symbol' ? ` (${list(CHOICES.symbol, 'or')})` : '';

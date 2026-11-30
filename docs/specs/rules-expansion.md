@@ -2815,3 +2815,16 @@ Vampiric Touch ("you regain Hit Points equal to half the amount of Necrotic dama
   The count is kept on the part (`imbue.uses`), which a player is sent only for a creature they see (a hidden creature's effect is not sent at all: `twin-worlds.test.js`, "imbue extra dice").
 - `imbue.js` `extrasOf` reads them; `engine/resolve.js` `spendExtras` rolls and spends them in `resolveAttack`. An attack at a wall (`hitWall`) does not add them or spend a use.
 - Nothing in SRD 5.2.1 uses it (no Elemental Weapon or Flame Arrows in the SRD text): the tests and the reader goldens carry invented spells, and the party's own are entered in the private pack.
+
+## Build notes: #1048, part 3: a Reaction to taking damage of some types (Absorb Elements)
+
+- `reaction: { on: 'damaged', of: [damage types] }` on a spell with `target: { self: true }` and `choice: { of: 'damageType' }`. It is set off by the caster taking damage of one of those types from any
+  source (`engine/resolve.js` `absorbAgainst`, at the top of `damage()`, before Resistance is worked out), and is cast by the caster's standing instruction like Shield: `never` by default, `always`, or `ask` (the
+  damage waits, the question names the type, the answer's slot pays). The type taken is the cast's choice: `effects.js` `chooseDamageType` puts it where the steps say `chosen` (a modifier's `types`, a damage
+  type, an imbue's `extraType`). So the Resistance step (`{ on: 'damage.taken', op: 'resist', types: ['chosen'], ... ends: { on: 'turnStart' } }`) holds for the very damage that set it off, and until the start of the
+  caster's next turn. `reactAgainst` (Hellish Rebuke's way, aimed at the creature that did it) skips a spell with `of`.
+- Damage of more than one listed type at once is the player's pick, as Superior Hunter's Defense: the DM is told and nothing is cast. Damage from the DM's `raw` Hit Point setting, or that pierces (Overchannel), sets nothing off.
+- The extra die on the next melee hit is a `damage.dealt` modifier with `uses: 1`: `dealt()` (engine/rolls.js) now spends a `uses: 1` modifier it applied (before, only rolls that asked for `used` did). `scaleSteps` grows the dice of the first
+  `damage.dealt` dice modifier among the steps by `higher.slot.damage`, wherever it stands (it read only the first modifier step).
+- No twin: the reaction is aimed at its caster and tells no source (no `by`, no `against`), so a hidden attacker adds nothing to what the players are sent beyond the damage they take.
+- Known: the reader says the engine "never applies" a `melee` tag in a spell's `damage.dealt` modifier (it is judged only for a character's attack from its sheet, which is where Absorb Elements' hit is made).

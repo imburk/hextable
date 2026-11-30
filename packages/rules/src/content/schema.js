@@ -1193,10 +1193,18 @@ function lintSpell(e, say) {
     // one set off by another creature (`cast`, `damaged`) is aimed at that one creature.
     const r = e.reaction;
     if (e.time !== 'reaction') say('`reaction` is for a spell cast as a Reaction');
-    if (!r || typeof r !== 'object' || !Object.keys(r).every((k) => ['on', 'blocks'].includes(k)) || !REACTION_TRIGGERS.includes(r.on)) say(`\`reaction\` is { on: ${REACTION_TRIGGERS.join(' | ')}, blocks? }`);
+    if (!r || typeof r !== 'object' || !Object.keys(r).every((k) => ['on', 'blocks', 'of'].includes(k)) || !REACTION_TRIGGERS.includes(r.on)) say(`\`reaction\` is { on: ${REACTION_TRIGGERS.join(' | ')}, blocks?, of? }`);
+    // `of` (#1048, Absorb Elements): on `damaged`, the damage types that set it off when the caster takes them from any source; it is aimed at its caster, and the type taken is the cast's
+    // `choice` (a `choice: { of: 'damageType' }` the engine fills in, so "chosen" in its steps is that type).
+    if (r?.of !== undefined) {
+      if (!(Array.isArray(r.of) && r.of.length >= 1 && new Set(r.of).size === r.of.length && r.of.every((x) => DAMAGE_TYPES.includes(x)))) say('`reaction.of` lists damage types');
+      if (r.on !== 'damaged') say('`reaction.of` is for a spell set off by `damaged`');
+      if (!e.target?.self) say('a reaction spell set off by taking damage of chosen types is aimed at its caster (`target: { self: true }`)');
+      if (!(e.choice?.of === 'damageType' && e.choice.from === undefined)) say('a reaction spell with `reaction.of` has `choice: { of: "damageType" }`, which the engine fills in with the type taken');
+    }
     if (r?.blocks !== undefined && !(Array.isArray(r.blocks) && r.blocks.length && r.blocks.every((x) => ID.test(x)))) say('`reaction.blocks` lists spell ids');
     if (r?.on === 'hit' && !e.target?.self) say('a reaction spell set off by a hit is aimed at its caster');
-    if (r && r.on !== 'hit') {
+    if (r && r.on !== 'hit' && !(r.of !== undefined && e.target?.self)) {
       const most = r.on === 'fall' ? 5 : 1;
       if (!(e.target?.creature && (e.target.creature.count ?? 1) >= 1 && (e.target.creature.count ?? 1) <= most)) say(most === 1 ? `a reaction spell set off by \`${r.on}\` is aimed at the one creature that set it off` : `a reaction spell set off by \`${r.on}\` is aimed at up to ${most} creatures`);
       if (r.blocks !== undefined) say('`reaction.blocks` is for a spell set off by a hit');
@@ -3665,7 +3673,7 @@ const SHAPES = {
   zone: { what: 'a zone', keys: ['on', 'once', 'atCast', 'spare', 'budget', 'effects', 'move', 'seen', 'foes', 'hold', 'with', 'beside', 'ward', 'caster', 'still'] },
   beside: { what: 'what a zone gives its caster beside it', keys: ['feet', 'modifier'] },
   terrain: { what: 'terrain', keys: ['difficult', 'obscured', 'lasts', 'silence', 'light', 'globe', 'shell', 'size'] },
-  reaction: { what: 'a reaction', keys: ['on', 'blocks', 'ac', 'attack', 'manual'] },
+  reaction: { what: 'a reaction', keys: ['on', 'blocks', 'of', 'ac', 'attack', 'manual'] },
   bond: { what: 'a summon bond', keys: SUMMON_BOND_KEYS },
   count: { what: 'a summon count', keys: ['slot', 'base', 'above'] },
   over: { what: 'what a summon replaces', keys: ['speed'] },
@@ -3912,7 +3920,7 @@ export const HOMEBREW_LENGTHS = Object.freeze({
   'subclasses.features': 12, 'features.options': 13, 'spells.#': 5,
   // a species: 12 features, a lineage of 12 options with 6 features each (species.md, question Q9); its sizes (small, medium) and the abilities its spells may use
   'action.acts': 8, 'action.modes': 8, 'cut.add': 4, 'innate.spells': 10, 'skills.from': 18, 'species.features': 12, 'lineage.options': 12, 'options.features': 6, 'species.sizes': 2, 'species.ability': 6,
-  'objects.use': 12, 'reaction.blocks': 8, 'spellPick.abilities': 6, 'spellPick.lists': 8, 'spells.classes': 8, 'spells.components': 3, 'spells.kinds': 4, 'step.advantageIf': 4,
+  'objects.use': 12, 'reaction.blocks': 8, 'reaction.of': 14, 'spellPick.abilities': 6, 'spellPick.lists': 8, 'spells.classes': 8, 'spells.components': 3, 'spells.kinds': 4, 'step.advantageIf': 4,
   'step.cure': 14, 'step.eachTurn': 4, 'step.forms': 40, 'step.ifChoice': 9, 'step.types': 14, 'step.not': 14, 'step.keep': 8, 'step.variants': 14, 'step.when': 4, 'trait.modifier': 8, 'trigger.from': 20, 'use.from': 20, 'weapons.properties': 9, 'weapons.range': 2, 'zone.on': 4, 'zone.caster': 4,
 });
 const GRANTS_LEN = 30;
@@ -4204,7 +4212,7 @@ export const HOMEBREW_TYPES = Object.freeze({
   zone: { on: 's[]', once: 's', atCast: 'b', spare: 'b', budget: 'i', effects: 'a', move: 'i', seen: 'b', foes: 'b', hold: 'b', with: 's', beside: 'o', ward: 'b|s', caster: 'a', still: 'b' },
   beside: { feet: 'i', modifier: 'o' },
   terrain: { difficult: 'b|s', obscured: 's', lasts: 's', silence: 'b', light: 'i', globe: 'b', shell: 'b', size: 'i' },
-  reaction: { on: 's', blocks: 's[]', ac: 'i', attack: 's', manual: 's' },
+  reaction: { on: 's', blocks: 's[]', of: 's[]', ac: 'i', attack: 's', manual: 's' },
   hitRider: { with: 's' },
   bond: { kind: 's', turn: 's', orders: 's', range: 'i', at0: 's', ends: 's[]', leash: 'i', noAttack: 'b', mount: 's', first: 's', cost: 's', thing: 'b' },
   count: { slot: 'i', base: 'i', above: 'i' },

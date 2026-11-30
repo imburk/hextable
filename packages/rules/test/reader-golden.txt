@@ -1106,6 +1106,25 @@ Tier: auto, but the engine hands the parts listed for the DM to the DM.
 Not checked against any rulebook.
 DM: Removing the Invisible condition that step effects.1 puts on.
 
+== hb-test-soak-up
+"Soak Up" (level 1 evocation, self, Reaction, 1 round).
+Components: Verbal and Somatic (speaking it gives away a hidden caster).
+On the spell lists of: wizard.
+Sorted under: damage and utility.
+Its roll: no attack roll and no saving throw (read from its steps, since the entry does not say).
+It is cast as a Reaction, by the caster's standing instruction for it (never, always, or ask; the default is never, so nothing happens until the player sets it), when the caster takes damage of one of these types, from any source, before it lands (the type taken is the spell's chosen damage type; with damage of more than one of them at once the engine does not cast it, and the DM is told); it is aimed at the caster: fire, cold or thunder.
+The damage type is not chosen by hand: it is the type of the damage that set the Reaction off, and each step below that says "chosen" uses it.
+The caster gets +1d6 damage of the chosen type added to the damage it deals.
+  The first roll it applies to uses it up. It holds only when the damage comes from an attack roll that hit and it is a melee attack. The engine never applies this: at the damage it deals it cannot tell whether it is a melee attack, and it skips a modifier it cannot be sure of, without telling anyone.
+  It ends at the start of its next turn, or when the fight ends, even if the spell's time runs out first; ending the spell early ends it too.
+The caster gets Resistance to damage of the chosen type.
+  It ends at the start of its next turn, or when the fight ends, even if the spell's time runs out first; ending the spell early ends it too.
+It is aimed at the caster alone.
+Cast with a higher slot, +1d6 for each level above 1st.
+It lasts up to 1 round. The engine times it, and when it ends, so does everything it put on creatures.
+Tier: auto, but the engine never applies the parts said above never to take effect, and tells nobody.
+Not checked against any rulebook.
+
 == hb-test-unmake
 "Unmake" (level 3 abjuration, 60 feet, Reaction, instant).
 Components: Verbal and Somatic (speaking it gives away a hidden caster).

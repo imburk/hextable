@@ -8,7 +8,7 @@ import { CONTENT, MONSTERS, MONSTER_ACTIONS, SPELLS, summonTemplate, TILES } fro
 import { leaveForm, takeForm } from '../forms.js';
 import { DAMAGE_TYPES } from '../content/schema.js';
 import { srcOf } from '../homebrew.js';
-import { begin, CUBE_AIM_MAX, run, scaleSteps, sharedRolls, turnSteps, walk as walkSteps } from '../effects.js';
+import { begin, chooseDamageType, CUBE_AIM_MAX, run, scaleSteps, sharedRolls, turnSteps, walk as walkSteps } from '../effects.js';
 import { breakConcentration, concentrationCheck, confusedNow, concentrationLost, damaged, effectsOf, endEffect, endWards, fightOver, holds, ON, restamp, ROUND, roundStarted, startEffect, thisTurn, turnEnded, turnKey, turnStarted, useUp } from '../durations.js';
 import { apart, concealed, footprint, FT, ground, hasColumn, landing, overlapAt, paired, STEP_FREE, STEP_MAX, submerged, surfaces, under, unseenAt, HEADROOM, WALL_HEIGHT } from '../space.js';
 import { objectKnown, raised, seenName, sightRule, unknown } from '../vision.js';
@@ -1129,6 +1129,8 @@ export function damage(s, t, amount, dtype, ev, { crit = false, raw = false, cut
   const hitBy = parts.find((p) => typeof p.by === 'string' && p.hit === true)?.by, markKey = hitBy ? `dhit:${hitBy}:${t.id}` : null;
   const riding = !!(markKey && s.encounter?.flags[markKey]);
   if (markKey && s.encounter) delete s.encounter.flags[markKey];
+  // A Reaction spell cast for damage of some types taken (Absorb Elements): its Resistance is in force before the damage is worked out.
+  if (!pierce && !raw) absorbAgainst(s, t, parts, ev);
   const m = modifiers(s, t, 'damage.taken', { target: t, ...(source ?? {}) });
   // A Reaction that gives Resistance to the damage being taken (Superior Hunter's Defense): the type it resists now.
   const braced = pierce || raw ? null : braceAgainst(s, t, parts, m, ev);     // not a DM setting Hit Points (`raw`)
@@ -1207,6 +1209,34 @@ export function damage(s, t, amount, dtype, ev, { crit = false, raw = false, cut
     ev.push({ type: 'down', id: t.id });
   } else { t.dead = true; died(s, t); ev.push({ type: 'died', id: t.id }); }
   concentrationLost(s, ev, t, `${t.name} went down`);
+}
+
+// A Reaction spell with `reaction: { on: 'damaged', of: [types] }` (#1048, Absorb Elements): its creature is about to take damage of one of those types, from any source it need not see, and may
+// cast the spell on itself for a slot first. Its instruction decides, or its player when it says `ask`; the type taken is the spell's chosen damage type, so its Resistance (and the die it adds to the
+// next melee hit) are of that type. Damage of more than one of its types at once is the player's pick: the DM is told and nothing is cast. A creature with no free Reaction, no slot, or that
+// is Incapacitated casts nothing. Returns true when it was cast.
+function absorbAgainst(s, t, parts, ev) {
+  if (t.object || t.dead || !canReact(t) || !parts.some((p) => p.amount > 0)) return false;
+  for (const r of reactionsOf(t)) {
+    if (r.kind !== 'spell' || r.on !== 'damaged' || !r.of) continue;
+    const types = [...new Set(parts.filter((p) => p.amount > 0 && r.of.includes(p.type)).map((p) => p.type))];
+    if (!types.length) continue;
+    const w = instruction(t, r);
+    if (w === 'never') continue;
+    const sp = SPELLS[r.id], slots = slotsFor(s, t, sp);
+    if (!slots.length) continue;
+    if (types.length > 1) { ev.push({ type: 'manual', actor: t.id, name: r.name, partial: true, text: `${t.name} takes ${types.join(' and ')} damage at once. ${r.name} takes one type, which the player picks; if cast, the DM applies it and spends the Reaction and the slot.` }); continue; }
+    let slot = slots[0];
+    if (w === 'ask') {
+      const a = ask(s, t, { trigger: 'damaged', dtype: types[0] }, [spellOffer(r, slots)]);
+      if (a === null) { tellDM(t, r, `${t.name} takes ${types[0]} damage.`, ev); continue; }
+      if (a.take !== r.id) continue;
+      slot = a.slot ?? slot;
+    }
+    castReaction(s, t, sp, slot, 'damaged', null, ev, [t.id], types[0]);
+    return true;
+  }
+  return false;
 }
 
 // A feature reaction `{ on: 'damaged', cut: { dice } }` (docs/specs/species.md, S10: Stone's Endurance): when its creature takes damage, of any kind and from
@@ -1599,7 +1629,7 @@ export function counterWindow(s, e, sp, ev, comps = sp.def.components ?? []) {
 // it off), inside whatever action set it off (on the effect stack, above the frames already there,
 // which carry on afterwards). Returns the source its steps ran with: a Counterspell that worked
 // marks it `countered`.
-export function castReaction(s, e, sp, slot, trigger, against, ev, targets = [e.id]) {
+export function castReaction(s, e, sp, slot, trigger, against, ev, targets = [e.id], dtype = null) {
   e.reactionUsed = true;
   // A leveled spell cast with `slot` 0 is a feature's free use (rolls.js, freeReaction): one of its uses and no slot, at `freeCast.level` or the spell's own.
   const via = sp.level > 0 && slot === 0 ? freeReaction(e, sp) : null;
@@ -1614,6 +1644,7 @@ export function castReaction(s, e, sp, slot, trigger, against, ev, targets = [e.
   if (sp.def.components?.includes('v')) unhide(s, e, ev, 'spell');
   ev.push({ type: 'cast', actor: e.id, spell: sp.id, name: sp.name, hexes: null, targets: [...targets], reaction: true, ...(slot > sp.level ? { slot } : {}) });
   const { steps, unscaled } = scaleSteps(sp.def, e.level, slot || sp.level);
+  if (dtype) chooseDamageType(steps, dtype);                // a Reaction to damage of a type (`reaction.of`): "chosen" is the type taken
   let fx = null;
   if (sp.def.duration !== 'instant') {
     fx = startEffect(s, { name: sp.name, spell: sp.id, source: e.id, conc: sp.def.concentration, duration: sp.def.duration, level: Math.max(slot || 0, sp.level) });
@@ -1698,7 +1729,7 @@ export function reactAgainst(s, t, e, on, ev, why) {
   for (const r of reactionsOf(t)) {
     if (r.on !== on) continue;
     if (r.kind === 'feature' && r.reaction.attack) { if (strikeBack(s, t, e, r, ev, why)) return {}; continue; }
-    if (r.kind !== 'spell') continue;
+    if (r.kind !== 'spell' || r.of) continue;                                      // (`of`: set off by the damage itself, absorbAgainst)
     const w = instruction(t, r);
     if (w === 'never') continue;
     const sp = SPELLS[r.id], slots = slotsFor(s, t, sp);

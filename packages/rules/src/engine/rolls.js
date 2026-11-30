@@ -742,6 +742,8 @@ export function dealt(s, e, t, parts, sit, crit) {
   }
   // "This can't reduce the damage below 1": the first part ends at least at 1 (or at what it was, if that was less), whatever order the adds came in. A critical hit doubles the dice of the -1d4 as it does any damage dice.
   if (floor && out.length) out[0].amount = Math.max(out[0].amount, Math.min(floor, first));
+  // A rider with one use (`uses: 1`: Absorb Elements' extra die on its next melee hit) is spent by the damage it added to.
+  if (m.used.length) useUp(s, [], m.used);
   return out;
 }
 
