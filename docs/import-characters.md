@@ -49,7 +49,8 @@ replaced by `[a long entry, N characters]`.
 |---|---|
 | `multiclass` | the classes not built (not SRD 5.2) |
 | `subclass` | a subclass that is not SRD 5.2 |
-| `species`, `background` | names; the pack has no species or backgrounds. Species traits and innate spells are listed |
+| `species` | the race name: how it was mapped (`Mapped to the SRD 5.2 ...` or `Matched the table's homebrew species ...`, with `species` and `lineage` ids), or `Not an SRD 5.2 species` when nothing matched (the sheet's Speed, size and senses are then carried and its traits are not); a species trait the species does not have ("not a 5.2 trait of this species"); an innate spell it does not give; a pick taken from the sheet's proficiencies; a 2014 subrace dropped. See "Species" |
+| `background` | names; the pack has no backgrounds |
 | `magicItems` | every magic item: mapped to the pack (`item`, `tier`, worn and attuned as imported), or why not |
 | `feats` | every feat on the sheet. One the pack holds (by name) is put on the sheet's `feats` at the first place it can be taken (an Origin feat at the background's place first) with its choices left open, and carries `feat`, `at` and `tier`; any other is a name-only note. An SRD feat whose 2014 namesake had other rules (Alert, Grappler, Magic Initiate, Savage Attacker, Great Weapon Fighting) is also listed in `ruleDifferences` as "5.2 version". Places for a feat left open are one `ruleDifferences` entry |
 | `features` | class features on the sheet that are not auto in the pack: `tier` `manual` or `assist` where the pack has them, none where it does not (a subclass or 2014 feature) |
@@ -62,6 +63,22 @@ replaced by `[a long entry, N characters]`.
 | `adjustments` | everything done so the sheet loads (see below) |
 
 `report.spellTiers` and `report.builtFeatures` count what was imported by tier (`auto`, `assist`, `manual`).
+
+## Species
+
+The race name is matched to a species, and the sheet gets `species: { id, lineage?, ability?, choices?, spells? }` (docs/specs/species.md, Decision 6):
+
+1. **Name.** First a species of the table's homebrew packs whose name is the whole race name, or whose name is a whole-word part of it ("Ash Dwarf"
+   is a homebrew species before it is the SRD's Dwarf). The match is on what the table's packs hold when `importFgxml` runs, so a client calls it inside `using`
+   (registry.js). Exactly one homebrew match is used; two give none and a note naming both. Else an SRD species whose name is a word of the race ("Wood Elf" is the Elf; "Drow" is the Elf).
+   A 2014 mixed heritage ("Half-Elf", "Half-Orc") matches none. `options.homebrewSpecies === false` turns the homebrew match off. A name that matches nothing stays a note and the sheet keeps its own Speed, size and senses.
+2. **Lineage.** The race name's lineage word ("Wood Elf", "Rock Gnome", "Red Dragonborn"); else, for a species that needs one, the lineage whose spells the file's innate spells name, else the first, listed under `adjustments` as a stand-in. A 2014 subrace for a species with no lineage ("Hill Dwarf") is dropped, with a note.
+3. **Spell ability**: the highest of the abilities the species allows, listed under `adjustments`.
+4. **Choices**: a skill the species lets the character pick (Keen Senses) is taken from the sheet's proficiencies (off the class's list first) and taken out of `extraSkills`; else the first allowed, under `adjustments`. A spell a trait leaves to pick is the innate spell of the file that fits.
+5. **Speed, size, senses.** With a species the sheet's Speed is not typed (the species sets it; the file's Speed is compared with the engine's under `numbers`). A size the species does not allow is replaced (`adjustments`). A sense is kept only where it is farther than the species'.
+6. **Traits** the species has are not notes; the others are, as "not a 5.2 trait of this species".
+
+**Scores.** A 2014 species raised ability scores; in 5.2 the background does. The file does not say which points came from the species, so the scores stay as they stand on the sheet, and `ruleDifferences` carries the line "2014 species give ability score increases; 5.2 gives them through the background. The scores were imported as they stand on the sheet." for every race. `report.imported.species` is `{ id, name, lineage, homebrew }`.
 
 ## Prepared spells
 
@@ -139,7 +156,7 @@ with a DM bonus of +2 (the file does not say what raised it, so the DM is told).
   follow the file (`carried` 2, `attune` 1); if the sheet refuses that (a fourth attuned item, two cloaks), the item is
   kept attuned-off, then carried, and the report says why. An item whose damage type the file does not give (Ring of
   Resistance) is a note. Potions and scrolls keep their count, up to 10.
-- Non-SRD magic items, non-SRD feats, species, backgrounds and non-SRD subclasses are never given stats. A table that wants them needs a
+- Non-SRD magic items, non-SRD feats, backgrounds and non-SRD subclasses are never given stats; a species outside the SRD is mapped only if the table's own pack holds it. A table that wants them needs a
   private, table-local form (a name-only note or a custom entry the DM types); they cannot enter the repo.
 
 ## For a client

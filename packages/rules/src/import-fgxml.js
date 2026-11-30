@@ -12,7 +12,7 @@
 // subclass at level 3, an option of a feature), the stand-in is listed under `adjustments`.
 import { CONTENT, SPELLS } from './content/index.js';
 import { ABILITIES, SKILLS, lintRecord, nameKey } from './content/schema.js';
-import { derive, featSlots, featuresOf, itemName, mod, proficiencyFor, validate } from './derive.js';
+import { derive, featSlots, featuresOf, itemName, mod, proficiencyFor, speciesFeatures, validate } from './derive.js';
 
 // ---------- a small XML reader ----------
 // Elements, attributes, text, comments, CDATA, processing instructions. A DOCTYPE is skipped unless it has an
@@ -315,6 +315,58 @@ function build(root, ch, options) {
     sheet.abilities[a] = v;
   }
 
+  // Species (docs/specs/species.md, Decision 6). The race name is matched to a species of the table's packs (the whole name first: a homebrew
+  // "Ash Dwarf" beats the SRD's Dwarf, question Q4), else to an SRD species named by one of its words; a 2014 mixed-heritage name matches none.
+  // The scores are not touched (question Q6). Set before the skills are read, so a species' own skill (Skillful) is counted with the sheet's.
+  const race = txt(ch, 'race'), rk = norm(race);
+  const isHb = (x) => String(x.id).startsWith('hb-');
+  let sp = null, spLineage = null;
+  const spSenses = {};
+  if (race) {
+    const hbAll = options.homebrewSpecies === false ? [] : Object.values(CONTENT.species).filter((x) => isHb(x) && typeof x.name === 'string' && nameKey(x.name) !== '');
+    const hbMatches = hbAll.filter((x) => nameKey(x.name) === nameKey(race) || ` ${rk} `.includes(` ${norm(x.name)} `));
+    const packOf = (x) => String(x.source ?? '').replace(/^homebrew:/, '') || 'unknown';
+    if (hbMatches.length === 1) sp = hbMatches[0];
+    else if (hbMatches.length > 1) note('species', race, `More than one homebrew species of this table matches it (${hbMatches.map((x) => `${x.name}, pack ${packOf(x)}`).join('; ')}), so none was taken: the DM edits the sheet's species to name one.`);
+    else {
+      const rWords = rk.split(' '), alias = { drow: 'elf' };
+      const srd = /\bhalf\b/i.test(race) ? undefined : SRD_SPECIES.find((x) => rWords.includes(x)) ?? rWords.map((w) => alias[w]).find(Boolean);
+      if (srd && CONTENT.species[srd]) sp = CONTENT.species[srd];
+    }
+  }
+  if (sp) {
+    const at = { id: sp.id };
+    sheet.species = at;
+    const rWords = new Set(rk.split(' '));
+    if (sp.lineage) {
+      const opts = sp.lineage.options, hit = (o) => ` ${rk} `.includes(` ${norm(o.name)} `) || ` ${rk} `.includes(` ${norm(o.id)} `) || (norm(o.id).split(' ').length > 1 && norm(o.id).split(' ').every((w) => rWords.has(w)));
+      let named = opts.filter(hit);
+      if (named.length > 1) named = [];
+      if (named.length === 1) spLineage = named[0];
+      else {
+        // The sheet names no lineage (a 2014 Tiefling, Goliath or Dragonborn): the one whose spells the file's innate spells name, else the first.
+        const innateNames = kids(kid(ch, 'powers')).filter((g) => /innate/i.test(txt(g, 'group'))).map((g) => spellKey(txt(g, 'name')));
+        const score = (o) => o.features.flatMap((f) => f.grants?.innate?.spells ?? []).filter((id) => innateNames.includes(norm(CONTENT.spells[id]?.name ?? ''))).length;
+        const ranked = opts.map((o) => [score(o), o]).sort((a, b) => b[0] - a[0]);
+        const bySpell = ranked[0][0] > 0 && ranked[0][0] > (ranked[1]?.[0] ?? 0) ? ranked[0][1] : null;
+        spLineage = bySpell ?? opts[0];
+        adjust(sp.lineage.name, undefined, spLineage.name, bySpell ? `The sheet names no ${sp.lineage.name} in its race; its innate spells are the ones the ${spLineage.name} gives, so that was taken. The DM should check.`
+          : `The sheet names no ${sp.lineage.name} that 5.2 has (a 2014 sheet does not have the choice): ${spLineage.name} is a stand-in so the sheet loads. The DM should choose.`);
+      }
+      at.lineage = spLineage.id;
+    }
+    if (sp.ability) {
+      at.ability = [...sp.ability].sort((a, b) => sheet.abilities[b] - sheet.abilities[a])[0];
+      adjust('Species spellcasting ability', undefined, ABILITY_WORDS[at.ability], `The sheet does not say which ability the ${sp.name}'s spells use; the highest of ${sp.ability.map((a) => ABILITY_WORDS[a]).join(', ')} was taken. The DM should check.`);
+    }
+    // Words of the name that are neither the species' nor its lineage's: a 2014 subrace or variant that 5.2 does not have.
+    const known = new Set([...norm(sp.name).split(' '), ...(spLineage ? [...norm(spLineage.name).split(' '), ...norm(spLineage.id).split(' ')] : []), 'of', 'the']);
+    const dropped = [...rWords].filter((w) => !known.has(w));
+    if (dropped.length && !spLineage) note('species', race, `"${dropped.join(' ')}" is a 2014 subrace or variant that 5.2 does not have for the ${sp.name}; it was dropped.`);
+    const out = speciesFeatures({ ...sheet, species: at });
+    for (const x of out) for (const [k, v] of Object.entries(x.f.grants?.senses ?? {})) spSenses[k] = Math.max(spSenses[k] ?? 0, v);
+  }
+
   // Skills. A sheet lists the class's picks in `skills` (the exact number the class and its features allow) and any other
   // proficiency in `extraSkills`; their union is what the character is proficient in.
   const profs = [], expert = [];
@@ -351,7 +403,7 @@ function build(root, ch, options) {
   };
   const resolveChoices = () => {
     for (let pass = 0; pass < 12; pass++) {
-      const ask = featuresOf(sheet).filter((x) => x.f.options && !x.option && !sheet.choices?.[x.f.id] && !unpicked.has(x.f.id));
+      const ask = featuresOf(sheet).filter((x) => !x.species && x.f.options && !x.option && !sheet.choices?.[x.f.id] && !unpicked.has(x.f.id));
       if (!ask.length) return;
       const x = ask[0], f = x.f;
       if (f.pick) { resolvePick(f); continue; }
@@ -426,15 +478,50 @@ function build(root, ch, options) {
 
   // The sheet's choices (fighting style and the like), then skills, which the choices can change.
   resolveChoices();
-  const classPicks = profs.filter(onList).slice(0, wantClass());
-  const anyPicks = profs.filter((k) => !classPicks.includes(k)).slice(0, wantAny());
+  // The species' own choices (Keen Senses' skill, a homebrew feature's option, a spell left to pick): a proficiency the sheet shows that the choice
+  // allows is taken for it, off the class list first so the class keeps its picks; else the first allowed, as an adjustment.
+  const spTaken = [];
+  if (sp) {
+    const choices = {};
+    for (const x of speciesFeatures(sheet).filter((y) => !y.option)) {
+      const f = x.f, g = f.grants?.skills;
+      if (Array.isArray(g?.from)) {
+        const got = [];
+        for (let i = 0; i < g.n; i++) {
+          const free = g.from.filter((k) => !got.includes(k) && !spTaken.includes(k));
+          const shown = free.filter((k) => profs.includes(k));
+          const spare = profs.filter(onList).length - spTaken.filter(onList).length;
+          const pick = shown.find((k) => !onList(k)) ?? (spare > wantClass() ? shown.find(onList) : undefined);
+          if (pick) { got.push(pick); spTaken.push(pick); note('species', f.name, `Picked from the sheet's proficiencies: ${show(pick)}. Check it.`); continue; }
+          const stand = free.find((k) => !profs.includes(k)) ?? free[0] ?? g.from[0];
+          got.push(stand); if (!profs.includes(stand) && !spTaken.includes(stand)) spTaken.push(stand);
+          adjust(f.name, undefined, stand, `A 5.2 choice with no counterpart on a 2014 sheet (the sheet shows no proficiency the ${sp.name}'s ${f.name} could have given). ${stand} was set so the sheet loads: the DM should choose.`);
+        }
+        choices[x.key] = g.n === 1 ? got[0] : got;
+      } else if (f.options && !f.pick) {
+        const named = f.options.find((o) => o.name && names.some((n) => ` ${n} `.includes(` ${norm(o.name)} `))), pick = named ?? f.options[0];
+        choices[x.key] = pick.id;
+        if (!named) adjust(f.name, undefined, pick.name, `A 5.2 choice with no counterpart on a 2014 sheet. ${pick.name} was set so the sheet loads: the DM should choose.`);
+      }
+      const pk = f.grants?.innate?.pick;
+      if (pk) {
+        const want = kids(kid(ch, 'powers')).filter((q) => /innate/i.test(txt(q, 'group'))).map((q) => spellKey(txt(q, 'name')));
+        const list = Object.values(CONTENT.spells).filter((d) => d.level === pk.level && (d.classes ?? []).includes(pk.list) && want.includes(norm(d.name))).map((d) => d.id).slice(0, pk.n);
+        if (list.length === pk.n) (sheet.species.spells ??= {})[x.key] = pk.n === 1 ? list[0] : list;
+      }
+    }
+    if (Object.keys(choices).length) sheet.species.choices = choices;
+  }
+  const pool = profs.filter((k) => !spTaken.includes(k));
+  const classPicks = pool.filter(onList).slice(0, wantClass());
+  const anyPicks = pool.filter((k) => !classPicks.includes(k)).slice(0, wantAny());
   sheet.skills = [...classPicks, ...anyPicks];
-  const extra = profs.filter((k) => !sheet.skills.includes(k));
+  const extra = pool.filter((k) => !sheet.skills.includes(k));
   if (extra.length) sheet.extraSkills = extra;
   // A feature that gives skills from a short list (#544): where the sheet's proficiencies already hold exactly its `n` of them, those are its picks (the sheet records them under the feature's id).
   // The picks are a guess, so the report says so (#548). A feature that gives Expertise reads only the skills the sheet marks at proficiency 2: a proficiency-1 skill would gain Expertise the sheet never had. Short of `n`, nothing is written and `validate` asks.
   for (const x of featuresOf(sheet)) {
-    const g = x.f.grants?.skills, from = Array.isArray(g?.from) ? g.from.filter((k) => (g.expertise ? expert : profs).includes(k)) : [];
+    const g = x.f.grants?.skills, from = !x.species && Array.isArray(g?.from) ? g.from.filter((k) => (g.expertise ? expert : profs).includes(k)) : [];
     if (!from.length || from.length !== g.n) continue;
     sheet.choices = { ...(sheet.choices ?? {}), [x.f.id]: from };
     note('features', x.f.name, `Picks inferred: ${from.map((k) => k.split('-').map((w) => w[0].toUpperCase() + w.slice(1)).join(' ')).join(', ')} \u2014 check them.`, { level: x.f.level });
@@ -537,30 +624,47 @@ function build(root, ch, options) {
   const toolList = tools.filter((t, k) => tools.indexOf(t) === k && t !== classTool && !(classTool.includes(t) && classTool)).filter((t) => c.tools !== "Thieves' Tools" || t !== 'thieves-tools');
   if (toolList.length) sheet.tools = toolList;
   const size = norm(txt(ch, 'size'));
-  if (size === 'small' || size === 'medium') { if (size !== 'medium') sheet.size = size; } else if (size) { adjust('size', txt(ch, 'size'), 'medium', 'A sheet is Small or Medium.'); }
+  if (sp) {
+    // The species sets the size and the Speed (Decision 2): the sheet's size is kept only where the species allows it, and its Speed is not typed
+    // (it is compared with the species' under `numbers`).
+    if (size === 'small' || size === 'medium') { if (sp.sizes.includes(size)) { if (size !== sp.sizes[0]) sheet.size = size; } else adjust('size', txt(ch, 'size'), sp.sizes[0], `A ${sp.name} is ${sp.sizes.map((z) => z[0].toUpperCase() + z.slice(1)).join(' or ')}; the species' size was taken.`); }
+    else if (size) adjust('size', txt(ch, 'size'), sp.sizes[0], 'A sheet is Small or Medium.');
+  } else {
+    if (size === 'small' || size === 'medium') { if (size !== 'medium') sheet.size = size; } else if (size) { adjust('size', txt(ch, 'size'), 'medium', 'A sheet is Small or Medium.'); }
+  }
   const base = int(kid(ch, 'speed'), 'base');
-  if (base !== null && base >= 5 && base <= 60 && base % 5 === 0) { if (base !== 30) sheet.speed = base; } else if (base !== null) adjust('speed', base, 30, 'A sheet\'s Speed is a multiple of 5 feet from 5 to 60.');
+  if (!sp) { if (base !== null && base >= 5 && base <= 60 && base % 5 === 0) { if (base !== 30) sheet.speed = base; } else if (base !== null) adjust('speed', base, 30, 'A sheet\'s Speed is a multiple of 5 feet from 5 to 60.'); }
   const senses = {};
   for (const m of txt(ch, 'senses').matchAll(/([A-Za-z]+)\s*(\d{1,3})/g)) {
     const k = m[1].toLowerCase(), v = +m[2];
-    if (SENSE_NAMES.includes(k) && v % 5 === 0 && v > 0) senses[k] = v;
+    if (SENSE_NAMES.includes(k) && v % 5 === 0 && v > 0 && v > (spSenses[k] ?? 0)) senses[k] = v;
   }
   if (Object.keys(senses).length) sheet.senses = senses;
 
-  // Species and background: no species or background data in the pack, only names.
-  const race = txt(ch, 'race');
+  // Species and background: the species is on the sheet when its name matched (above); what did not is a name-only note.
+  const spellsGiven = new Set(sp ? speciesFeatures(sheet).flatMap((x) => [...(x.f.grants?.innate?.spells ?? []), ...[sheet.species.spells?.[x.key] ?? []].flat()]).map((id) => norm(CONTENT.spells[id]?.name ?? '')) : []);
+  const traitNames = new Set(sp ? speciesFeatures(sheet).filter((x) => !x.option).flatMap((x) => [norm(x.f.name), norm(x.f.name.replace(/\([^)]*\)/g, ' '))]) : []);
   if (race) {
-    const srd = /\bhalf\b/i.test(race) ? undefined : SRD_SPECIES.find((s) => norm(race).split(' ').includes(s));
-    note('species', race, srd ? `${srd[0].toUpperCase()}${srd.slice(1)} is an SRD 5.2 species, but the pack holds no species; speed, size and senses are carried, its traits are not.` : `Not an SRD 5.2 species (${race}); the pack holds no species. Speed, size and senses are carried, its traits are not.`);
-    if (srd) R.ruleDifferences.push({ name: race, why: `The 5.2 ${srd} differs from the 2014 one: species give no ability score bonuses any more, and its traits are rewritten.` });
-    else R.ruleDifferences.push({ name: race, why: '2014 species give ability score increases; 5.2 gives them through the background. The scores were imported as they stand on the sheet.' });
+    const srdWord = !!sp && !String(sp.id).startsWith('hb-');
+    if (sp) {
+      const pack = String(sp.source ?? '').replace(/^homebrew:/, '') || 'unknown';
+      const what = srdWord ? `Mapped to the SRD 5.2 ${sp.name}${spLineage ? ` (${spLineage.name})` : ''}` : `Matched the table's homebrew species ${sp.name} (pack ${pack})${spLineage ? `, ${spLineage.name}` : ''}`;
+      note('species', race, `${what}. Its Speed, size and traits come from the species; the sheet's own senses are kept only where they are farther.`, { species: sp.id, ...(spLineage ? { lineage: spLineage.id } : {}) });
+      if (srdWord) R.ruleDifferences.push({ name: race, why: `The 5.2 ${sp.id} differs from the 2014 one: species give no ability score bonuses any more, and its traits are rewritten.` });
+    } else if (!R.species.some((x) => x.name === show(race))) {
+      note('species', race, /\bhalf\b/i.test(race) ? `Not an SRD 5.2 species (${race}, a 2014 mixed heritage); no species of the game or of this table has that name. Speed, size and senses are carried, its traits are not.` : `Not an SRD 5.2 species (${race}); no species of the game or of this table has that name. Speed, size and senses are carried, its traits are not.`);
+    }
+    // 2014 species raised ability scores and 5.2's background does; the sheet's scores already hold the increase, so they stay as they are (Q6).
+    R.ruleDifferences.push({ name: race, why: '2014 species give ability score increases; 5.2 gives them through the background. The scores were imported as they stand on the sheet.' });
   }
   for (const t of kids(kid(ch, 'traitlist'))) {
     const n = txt(t, 'name');
-    if (n && !SPECIES_TRAITS_MAPPED.includes(norm(n))) note('species', n, 'A species trait; the engine has no species traits.');
+    if (!n || SPECIES_TRAITS_MAPPED.includes(norm(n))) continue;
+    if (!sp) note('species', n, 'A species trait; no species was mapped, so the engine has none of it.');
+    else if (!traitNames.has(norm(n)) && !traitNames.has(norm(n.replace(/\([^)]*\)/g, ' ')))) note('species', n, `A trait of the 2014 ${race}; not a 5.2 trait of this species.`);
   }
   for (const g of kids(kid(ch, 'powers'))) {
-    if (/innate/i.test(txt(g, 'group')) && txt(g, 'name')) note('species', `${txt(g, 'name')} (innate spell)`, 'A spell a species grants; not on the sheet.');
+    if (/innate/i.test(txt(g, 'group')) && txt(g, 'name') && !spellsGiven.has(spellKey(txt(g, 'name')))) note('species', `${txt(g, 'name')} (innate spell)`, 'A spell a species grants; not on the sheet.');
   }
   const bg = txt(ch, 'background');
   if (bg) {
@@ -821,6 +925,7 @@ function build(root, ch, options) {
     cantrips: spellsOnSheet.filter((s) => s.level === 0).length, prepared: spellsOnSheet.filter((s) => s.level > 0).length,
     proficiencyBonus: proficiencyFor(level),
     ...(hbTaken.length ? { homebrewSubclasses: hbTaken } : {}),
+    ...(sheet.species ? { species: { id: sheet.species.id, name: sp.name, lineage: sheet.species.lineage ?? null, homebrew: String(sp.id).startsWith('hb-') } } : {}),
   };
   return { character: sheet, report: count(R) };
 }
