@@ -1057,19 +1057,39 @@ function lintHit(e, say) {
 
 // `again: { time, aim? }` (docs/specs/rules-expansion.md, "A spell's later action"): on a later turn the caster may run the spell's own steps again while its lasting effect runs
 // (Call Lightning, Sunbeam, Heat Metal). `time` is the action it takes ('action': a Magic action; 'bonus'); `aim` is 'new' (a new aim of the spell's own shape, the default) or 'same' (the creatures the cast first caught).
+// `open: true` (#1017): the cast runs none of the steps and names nothing; it only starts the spell, and the steps are the later action's alone ("until the spell ends, you can take a Bonus Action to ...").
+// `move: feet` (#1017), on a spell with a `zone` and only there: the later action moves the area up to so many feet, and the zone's own steps go off on a creature it moves onto, as on one that enters (Moonbeam).
+// The steps an open cast would make before its steps run (engine/casting.js): none of them may be in an open spell.
+const CAST_MADE = ['summon', 'wall', 'glyph', 'portal', 'imbue', 'teleport', 'polymorph'];
 export const AGAIN_TIMES = ['action', 'bonus'], AGAIN_AIMS = ['new', 'same'];
 function lintAgain(e, say) {
   const g = e.again;
   if (g === undefined) return;
-  if (!g || typeof g !== 'object' || Array.isArray(g)) return say('`again` is { time: "action" | "bonus", aim?: "new" | "same" }');
-  for (const k of Object.keys(g)) if (!['time', 'aim'].includes(k)) say(`\`again.${k}\` is not something a later action has`);
+  if (!g || typeof g !== 'object' || Array.isArray(g)) return say('`again` is { time: "action" | "bonus", aim?: "new" | "same", open?: true } or, on a spell with a zone, { time, move: feet }');
+  for (const k of Object.keys(g)) if (!['time', 'aim', 'open', 'move'].includes(k)) say(`\`again.${k}\` is not something a later action has`);
   if (!AGAIN_TIMES.includes(g.time)) say(`\`again.time\` is one of ${AGAIN_TIMES.join(', ')}`);
   if (g.aim !== undefined && !AGAIN_AIMS.includes(g.aim)) say(`\`again.aim\` is one of ${AGAIN_AIMS.join(', ')}`);
   if (!(isDuration(e.duration) && e.duration !== 'instant')) say('`again` is for a spell with a duration: the later action works while its lasting effect runs');
   if (!Array.isArray(e.effects) || !e.effects.some((st) => st && !('manual' in st))) say('`again` runs the spell\'s own steps again, so it needs a working step (not only `manual`)');
   if (g.aim === 'same' && !(e.target?.self || (e.target?.creature && (e.target.creature.count ?? 1) === 1 && e.higher?.targets === undefined && e.higher?.slot?.targets === undefined))) say('`again.aim` "same" is for a spell aimed at its caster or at exactly one creature (`target.creature.count` 1, no `higher.targets`): it is the creature the cast first caught');
   if (g.aim !== 'same' && !((e.target?.area && !e.target.area.placed && !e.target.area.space) || e.target?.creature || e.target?.self)) say('`again` at a new aim is for a spell aimed at an area (not a wall or a space), at creatures or at its caster');
-  if (e.zone !== undefined) say('`again` is not for a spell with a zone (the zone runs its own steps)');
+  // A spell with a zone: its later action moves the area (`move`), and nothing else. Which steps would run again beside a zone, the cast's or the zone's, has one answer in the SRD (the zone's, where the area moves to).
+  if (e.zone !== undefined) {
+    const a = e.target?.area;
+    if (g.move === undefined) say('`again` on a spell with a zone is { time, move: feet }: the later action moves the area, and the zone\'s own steps go off where it moves to. Running the cast\'s steps again beside a zone is not built');
+    else if (!(isInt(g.move) && g.move >= 5 && g.move <= 120 && g.move % 5 === 0)) say('`again.move` is feet, 5 to 120, a multiple of 5');
+    if (g.aim !== undefined || g.open !== undefined) say('`again` with `move` has no `aim` and no `open`: it moves the zone\'s area');
+    if (!(a && ['sphere', 'cylinder', 'cube'].includes(a.shape) && !a.placed && !a.space)) say('`again.move` is for a zone laid out at a point (a sphere, a cylinder or a cube; not an Emanation, a wall or an area laid out from a space)');
+    if (e.zone?.move !== undefined) say('a zone has `zone.move` (the moveZone action rolls it) or `again.move` (the later action puts it somewhere else), not both');
+    if (e.zone?.ward !== undefined) say('`again.move` is not for a ward: a circle stays where it was drawn');
+  } else if (g.move !== undefined) say('`again.move` is for a spell with a `zone`: it moves the zone\'s area');
+  // `open`: the cast does nothing but start the spell.
+  if (g.open !== undefined) {
+    if (g.open !== true) say('`again.open` is true or left out');
+    if (g.aim === 'same') say('`again.open` is not for `aim: "same"`: an open cast catches no creature to do it to again');
+    for (const k of ['terrain', 'choice', 'reaction']) if (e[k] !== undefined) say(`\`again.open\` is not for a spell with \`${k}\`: the cast does nothing but start the spell`);
+    if (Array.isArray(e.effects)) { const made = new Set(); walkSteps(e.effects, (st) => { for (const k of CAST_MADE) if (st && typeof st === 'object' && k in st) made.add(k); }); for (const k of made) say(`\`again.open\` is not for a spell with a \`${k}\` step: the cast makes that itself, and an open cast does nothing`); }
+  }
 }
 
 function lintSpell(e, say) {
@@ -3435,7 +3455,7 @@ const SHAPES = {
   value: { what: 'a modifier value', keys: [...AMOUNT_KEYS, 'rolled', 'base', 'ability'] },
   scope: { what: 'a scope', keys: ['skill', 'ability', 'condition', 'tool', 'sense', 'surface'] },
   ends: { what: 'an ending', keys: ['on', 'of', 'by', 'save', 'at', 'dc', 'orDamaged', 'keeps'] },
-  again: { what: 'a spell\'s later action', keys: ['time', 'aim'] },
+  again: { what: 'a spell\'s later action', keys: ['time', 'aim', 'open', 'move'] },
   higher: { what: 'casting higher', keys: ['level', 'targets', 'slot', 'range'] },
   slot: { what: 'casting with a higher slot', keys: ['damage', 'heal', 'tempHp', 'times', 'targets', 'value', 'hours'] },
   choice: { what: 'a choice', keys: ['of', 'from'] },
@@ -3630,7 +3650,7 @@ export const HOMEBREW_RANGES = Object.freeze({
   // steps and modifiers
   'step.bonus': [-10, 40], 'step.dc': [1, 50], 'step.dispel': [0, 9], 'step.revive': [1, 2], 'step.within': [1, 500], 'step.feet': [5, 240], 'step.escape': [1, 40], 'step.holds': [1, 20], 'step.times': [1, 10], 'step.atLeast': [1, 100], 'step.move': [5, 120], 'step.fall': [1, 100], 'step.teleport': [5, 1000], 'step.cut': [5, 10], 'step.cr': [0, 4, 8],
   'modifier.value': [-40, 40], 'modifier.atLeast': [1, 20], 'speedModifier.value': [-120, 300], 'senseModifier.value': [5, 240], 'modifier.uses': [1, 1], 'value.perLevel': [1, 10], 'value.min': [0, 20], 'value.prof': [1, 4], 'value.base': [1, 26], 'byLevel.#': [-40, 40],
-  'ends.dc': [1, 50], 'zone.budget': [1, 120], 'zone.move': [5, 60], 'beside.feet': [5, 30], 'slot.hours': [1, 8],
+  'ends.dc': [1, 50], 'zone.budget': [1, 120], 'zone.move': [5, 60], 'again.move': [5, 120], 'beside.feet': [5, 30], 'slot.hours': [1, 8],
   // items, feats, objects, weapons, armour
   'items.bonus': [1, 3], 'charges.max': [1, 50], 'activate.cost': [1, 20], 'activate.dc': [5, 30], 'activate.level': [1, 9], 'activate.upTo': [1, 9],
   'increase.max': [20, 30], 'increase.points': [1, 2], 'prerequisite.level': [1, 20], 'proficiencies.n': [1, 5], 'spellPick.cantrips': [0, 4], 'spellPick.level1': [0, 2],
@@ -3943,7 +3963,7 @@ export const HOMEBREW_TYPES = Object.freeze({
   scope: { skill: 's', ability: 's', condition: 's', tool: 's', sense: 's', surface: 's' },
   ends: { on: 's', of: 's', by: 's', save: 's', at: 's', dc: 'i', orDamaged: 'b', keeps: 'b' },
   higher: { level: 'o', targets: 'o', slot: 'o', range: 'o' },
-  again: { time: 's', aim: 's' },
+  again: { time: 's', aim: 's', open: 'b', move: 'i' },
   slot: { damage: 'd', heal: 'd', tempHp: 'd', times: 'i', targets: 'i', value: 'i', hours: 'i' },
   choice: { of: 's', from: 's[]' },
   zone: { on: 's[]', once: 's', atCast: 'b', spare: 'b', budget: 'i', effects: 'a', move: 'i', seen: 'b', foes: 'b', hold: 'b', with: 's', beside: 'o', ward: 'b|s' },

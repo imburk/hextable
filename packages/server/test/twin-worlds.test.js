@@ -3428,3 +3428,36 @@ test("maxHp drain (twin 2): a hidden creature drained to a maximum of 0 (dead) i
   const dead = (lost) => (w) => { const foe = byName(w, "Drained"); UNDRAINED(w); if (lost) { foe.maxLost = foe.maxHp; foe.maxHp = 0; } foe.hp = 0; foe.dead = true; };
   twin(DRAIN_SCRIPT, { hide: dead(true), plain: dead(false) });
 });
+
+// A zone spell's later action (`again.move`, #1017): Pat's own Moonbeam, and a creature in a region the party has not explored in one world, none there in the other. A player may put the
+// area only where the party has seen, so the move toward that creature (onto it, and beside it with the area's edge reaching in) is refused in both worlds with the same words, nothing is
+// rolled for it, and the dice the next check rolls are the same. Without that refusal the creature saved and was hurt outside a fight, and the next roll differed.
+const BEAM_SCRIPT = {
+  players: ["Pat"],
+  setup(w) {
+    const s = w.state;
+    for (const id of Object.keys(s.entities)) if (s.entities[id].side !== "party") delete s.entities[id];
+    for (const k of Object.keys(s.map.levels[0].tiles)) s.map.levels[0].tiles[k] = { t: "grass" };
+    w.must({ type: "setting", key: "autoEngage", value: false });
+    for (const [id, q, r] of [["wizard", 0, 0], ["fighter", -2, 0], ["rogue", -2, 1], ["cleric", -2, 2]]) w.must({ type: "place", actor: id, to: { q, r } });
+    Object.assign(s.entities.wizard, { owner: w.ids.Pat, ownerName: "Pat", spells: [...s.entities.wizard.spells, "moonbeam"], slots: { 2: 3 }, slotsMax: { 2: 3 } });
+    w.must({ type: "spawn", monster: "goblin-warrior", at: { q: 3, r: 0 }, name: "Seen" });
+    w.must({ type: "startEncounter", center: { q: 0, r: 0 }, radius: 6 });
+    turnOf(w, "wizard");
+    w.must({ type: "cast", actor: "wizard", spell: "moonbeam", hex: { q: 6, r: -3 } });
+    w.must({ type: "endEncounter" });
+    s.map.regions.push({ id: "r1", name: "Hid", level: s.map.levels[0].id, hexes: Object.keys(s.map.levels[0].tiles).filter((k) => Number(k.split(",")[0]) >= 9), revealed: false });
+    w.putIn();
+  },
+  steps: [
+    { by: "Pat", act: (w) => ({ type: "again", actor: "wizard", effect: w.state.effects.find((x) => x.spell === "moonbeam")?.id ?? "fx999", hex: { q: 10, r: -3 } }), allowError: true },
+    { by: "Pat", act: (w) => ({ type: "again", actor: "wizard", effect: w.state.effects.find((x) => x.spell === "moonbeam")?.id ?? "fx999", hex: { q: 8, r: -3 } }), allowError: true },
+    { by: "Pat", act: { type: "check", actor: "wizard", skill: "athletics" } },
+    { by: "Pat", act: (w) => ({ type: "again", actor: "wizard", effect: w.state.effects.find((x) => x.spell === "moonbeam")?.id ?? "fx999", hex: { q: 7, r: -3 } }), allowError: true },
+    { by: "Pat", act: { type: "check", actor: "wizard", skill: "athletics" } },
+  ],
+};
+test("again.move (twin): a player's Moonbeam moved toward a creature in an unexplored region is refused the same as with none there, and no die is rolled for it", () => {
+  const lurk = (q, r) => (w) => { w.must({ type: "spawn", monster: "goblin-warrior", at: { q, r }, name: "Lurker" }); assert.ok(w.state.effects.some((x) => x.spell === "moonbeam"), "the beam runs"); };
+  for (const [q, r] of [[10, -3], [9, -3]]) twin(BEAM_SCRIPT, { hide: lurk(q, r), plain: (w) => burn(w, { q, r }) });
+});
