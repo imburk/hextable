@@ -484,6 +484,13 @@ function controlWaterStep(s, ev, f, step, handOver) {
 // What a damage step's damage comes from, for `damage.taken` modifiers that ask `attack.weapon` or `attack.nonmagical` (modifiers.js): a spell's damage is magical; a weapon attack of a creature's
 // own action is not; a spell's weapon attack (Booming Blade) uses whatever weapon the caster holds, which the engine does not know here, so it says nothing of magic.
 const sourceOf = (f) => ({ source: { weapon: !!f.weapon, ...(f.src.spell && !f.weapon ? { magical: true } : f.weapon && !f.src.spell ? { magical: false } : {}) } });
+// `again.unsaved` (Eyebite): the spell's lasting effect keeps the ids of the creatures that succeeded on a save against this casting (`fx.saved`), and the later action refuses them. A field of the
+// state's effect that view.js does not name, so a player is never sent it (it can hold the id of a creature the party does not know of).
+function keepSaved(s, f, t) {
+  if (f.src.unsaved !== true || f.src.fx === undefined) return;
+  const fx = effectsOf(s).find((x) => x.id === f.src.fx);
+  if (fx && !(fx.saved ??= []).includes(t.id)) fx.saved.push(t.id);
+}
 function exec(s, ev, kit, f, step, at) {
   const t = f.target === null ? null : s.entities[f.target];
   const kind = stepKind(step);
@@ -578,10 +585,12 @@ function exec(s, ev, kit, f, step, at) {
     // `sure`: creatures that succeed on this effect's saves without rolling (Contact Patron: its caster).
     if (f.src.sure?.includes(t.id)) {
       ev.push({ type: 'save', id: t.id, abil: step.save, dc, success: true, sure: true, ...srcOf(s, f.actor, f.src?.fx) });
+      keepSaved(s, f, t);
       return step.half ? branch('onFail', { half: true }) : branch('onSuccess', { half: false });
     }
     if (f.src.careful?.includes(t.id)) {
       ev.push({ type: 'save', id: t.id, abil: step.save, dc, success: true, careful: true, ...srcOf(s, f.actor, f.src?.fx) });
+      keepSaved(s, f, t);
       return step.half ? undefined : branch('onSuccess', { half: false });
     }
     // The conditions a failure would bring, for a modifier on saves to avoid one (Protection from Poison).
@@ -607,6 +616,7 @@ function exec(s, ev, kit, f, step, at) {
     }
     // Legendary Resistance (engine/rolls.js): the last word on the save, after every reroll; a resisted one goes on as a success.
     kit.resistFailure?.(s, t, sv, { onFail: step.onFail, half: !!step.half }, ev, saved);
+    if (sv.success) keepSaved(s, f, t);                                  // `again.unsaved` (Eyebite): a creature that succeeded is remembered, after Legendary Resistance has had its word
 
     // Evasion: a Dexterity save for half damage does none on a success and half on a failure (the
     // failure's other effects still happen).

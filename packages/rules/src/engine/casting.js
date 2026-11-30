@@ -258,11 +258,15 @@ function blockSpell(s, caster, spellId, targets, ev) {
   return out;
 }
 
+// What a refused choice says (a cast's, and a later action's: `choice` on the `again` action).
+function chooseWords(pick, name) {
+  return `Choose ${pick.of === 'condition' && pick.from ? `a condition (${pick.from.join(', ')})` : pick.of === 'damageType' ? 'a damage type' : pick.of === 'command' ? `a command (${CHOICES.command.join(', ')})` : pick.of === 'shape' ? `a shape (${(pick.from ?? CHOICES.shape).join(', ')})` : pick.of === 'resize' ? `enlarge or reduce` : pick.of === 'symbol' ? `an effect (${CHOICES.symbol.join(', ')})` : pick.of === 'beast' ? `a Beast of the SRD pack (its id, such as "wolf")` : pick.of === 'affliction' ? `an affliction to end (${(pick.from ?? CHOICES.affliction).join(', ')})` : `a${pick.of === 'ability' ? 'n' : ''} ${pick.of}`} for ${name}.`;
+}
 // Put the caster's choice where a spell's steps say "chosen".
 function chooseIn(steps, of, value) {
   const visit = (list) => {
     // Bestow Curse, Greater Restoration: a step for another value is no part of this cast (`ifChoice`), and one that is keeps nothing of the key.
-    if (of === 'curse' || of === 'affliction' || of === 'shape' || of === 'resize' || of === 'water') for (let i = list.length - 1; i >= 0; i--) { if (list[i].ifChoice !== undefined && !list[i].ifChoice.includes(value)) list.splice(i, 1); else { delete list[i].ifChoice; if (of === 'water') list[i].once = true; } }      // Control Water: what the choice kept is said once for the cast (effects.js `begin`)
+    if (of === 'curse' || of === 'affliction' || of === 'shape' || of === 'resize' || of === 'water' || of === 'condition') for (let i = list.length - 1; i >= 0; i--) { if (list[i].ifChoice !== undefined && !list[i].ifChoice.includes(value)) list.splice(i, 1); else { delete list[i].ifChoice; if (of === 'water') list[i].once = true; } }      // Control Water: what the choice kept is said once for the cast (effects.js `begin`)
     for (const st of list) {
     const m = st.modifier;
     if (m?.scope && of !== 'damageType') for (const k of ['skill', 'ability']) if (m.scope[k] === 'chosen' && (k === of || (of === 'curse' && k === 'ability'))) m.scope[k] = value;
@@ -703,6 +707,9 @@ function againSpell(s, a, ctx, ev) {
   // that record as `sp`. The spell's id and name, its save DC and attack bonus, its level (`fx.level`) and its effect are the cast's (`cast`). The cast's own steps are not run again.
   const cast = sp, own = laterOf(cast.def);
   if (own) sp = own;
+  // A choice the cast made (Eyebite's effect) is made again each time: `choice` on the later action, checked as a cast's is, before anything is spent. A later action with steps of its own has none.
+  const pick = own ? undefined : cast.def.choice;
+  if (pick && pick.of !== 'ward') (pick.from ?? CHOICES[pick.of]).includes(a.choice) || fail(chooseWords(pick, cast.name));
   const time = again.time, same = !own && again.aim === 'same';
   const casterLevel = e.level, slot = fx.level ?? sp.level;
   const range = typeof sp.range === 'number' ? rangeAt(sp.def, casterLevel) : sp.range;
@@ -748,6 +755,12 @@ function againSpell(s, a, ctx, ev) {
     if (globes.length) targets = targets.filter((x) => !globed(x));
   } else if (sp.aim === 'self') targets = [e];
   else fail(`${sp.name} can't be done again at a new aim.`);
+  // `again.unsaved` (Eyebite): not a creature that succeeded on a save against this casting, nor one it still holds ("another creature"). A player names only creatures the party knows of (apply() has refused any
+  // other already), so the name given is one they know; what the effect remembers (`fx.saved`) is never sent.
+  if (again.unsaved === true && !own && !same) for (const t of targets) {
+    (fx.saved ?? []).includes(t.id) && fail(`${t.name} succeeded on a saving throw against this ${fx.name}: it can't be targeted by it again.`);
+    fx.parts.some((p) => p.target === t.id && !p.ended) && fail(`${t.name} is already held by this ${fx.name}: pick another creature.`);
+  }
   // A harmful one aimed at others outside a fight starts the fight and is not taken, as a cast does.
   const aimed = sp.aim === 'area' || sp.aim === 'creature';
   // (Where the fight is placed must not depend on a creature the party does not know of: with only such creatures the steps run outside a fight.)
@@ -765,11 +778,12 @@ function againSpell(s, a, ctx, ev) {
   if (unseen.length || (skipped && !targets.some((t) => !unseen.includes(t)))) ev.push({ type: 'manual', actor: e.id, name: sp.name, partial: true, text: `${sp.name} was done again${unseen.length ? ` to ${unseen.map((t) => t.name).join(' and ')}, which the party does not know of: it took the steps and was not revealed` : ' and had no creature the party knows of to work on'}${skipped ? `; ${skipped} creature${skipped === 1 ? '' : 's'} it was aimed at ${skipped === 1 ? 'is' : 'are'} down or gone, which the players are not told` : ''}. The players are told nothing of it.` });
   // The save DC, the attack bonus and the spellcasting modifier are the caster's for the spell (`sp.id` is the spell's id for a later action of its own too); the steps are scaled for the slot the spell was cast with.
   const st = spellStats(e, s, sp.id), { steps, unscaled } = scaleSteps(sp.def, casterLevel, slot), healMod = mod(e.abil[castAbilOf(e, sp.id)] ?? 10);
+  if (pick) chooseIn(steps, pick.of, a.choice);
   ev.push({ type: 'act', actor: e.id, action: `again:${sp.id}`, name: sp.name, hexes, targets: targets.map((t) => t.id) });
   const shared = sp.aim === 'area' || (targets.length > 1 && !sp.repeat) ? sharedRolls(s, steps, false) : null;
   begin(s, {
     steps, actor: e.id, targets: targets.map((t) => t.id),
-    src: { name: sp.name, dc: st.dc, attack: st.attack, range, ...(sp.level === 0 ? { cantrip: true } : {}), healMod, fx: fx.id, ...(areaOrigin ? { origin: areaOrigin } : {}), spell: sp.id, slot: Math.max(slot, sp.level) },
+    src: { name: sp.name, dc: st.dc, attack: st.attack, range, ...(sp.level === 0 ? { cantrip: true } : {}), healMod, fx: fx.id, ...(areaOrigin ? { origin: areaOrigin } : {}), spell: sp.id, slot: Math.max(slot, sp.level), ...(again.unsaved === true ? { unsaved: true } : {}) },
     shared,
   });
   const from = ev.length;
@@ -968,7 +982,7 @@ function castSpell(s, a, ctx, ev, item) {
       (a.reverse === undefined || typeof a.reverse === 'boolean') || fail('`reverse` is true or false.');
       (sp.def.zone?.ward !== 'bar' || a.reverse !== true) || fail(`${sp.name} has nothing to reverse.`);
     } else a.reverse === undefined || fail(`${sp.name} has nothing to reverse.`);
-    if (pick && pick.of !== 'ward') (pick.from ?? CHOICES[pick.of]).includes(a.choice) || fail(`Choose ${pick.of === 'damageType' ? 'a damage type' : pick.of === 'command' ? `a command (${CHOICES.command.join(', ')})` : pick.of === 'shape' ? `a shape (${(pick.from ?? CHOICES.shape).join(', ')})` : pick.of === 'resize' ? `enlarge or reduce` : pick.of === 'symbol' ? `an effect (${CHOICES.symbol.join(', ')})` : pick.of === 'beast' ? `a Beast of the SRD pack (its id, such as "wolf")` : pick.of === 'affliction' ? `an affliction to end (${(pick.from ?? CHOICES.affliction).join(', ')})` : `a${pick.of === 'ability' ? 'n' : ''} ${pick.of}`} for ${sp.name}.`);
+    if (pick && pick.of !== 'ward') (pick.from ?? CHOICES[pick.of]).includes(a.choice) || fail(chooseWords(pick, sp.name));
     // A zone may spare creatures the caster names (Spirit Guardians): `a.spare`.
     const zoneDef = sp.def.zone;
     if (a.spare !== undefined) {
@@ -1242,7 +1256,7 @@ function castSpell(s, a, ctx, ev, item) {
       src: { name: sp.name, ...(object ? { object: object.id } : {}), ...(wall ? { wall } : {}), dc: st.dc, attack: st.attack, range, ...(sp.level === 0 ? { cantrip: true } : {}), healMod, ...(fx ? { fx: fx.id } : {}),
         ...(mm.has.careful ? { careful: [...a.careful] } : {}), ...(mm.has.heightened ? { heightened: a.heightened } : {}), ...(areaOrigin ? { origin: areaOrigin } : {}), ...(except ? { except } : {}), ...(blocked.length ? { blocked } : {}), ...(tpTo ? { to: tpTo } : {}),
         ...(evo.overchannel ? { max: true } : {}), ...(evo.empower && !evo.empower.done ? { empower: evo.empower } : {}),
-        spell: sp.id, slot: Math.max(slot, sp.level), ...(wardDone ? { wardDone: true } : {}), ...(weapon ? { weapon } : {}), ...(via?.freeCast.sureSave ? { sure: [e.id] } : {}), ...(via?.freeCast.maxTemp ? { maxTemp: true } : {}),
+        spell: sp.id, slot: Math.max(slot, sp.level), ...(wardDone ? { wardDone: true } : {}), ...(weapon ? { weapon } : {}), ...(sp.def.again?.unsaved === true && fx ? { unsaved: true } : {}), ...(via?.freeCast.sureSave ? { sure: [e.id] } : {}), ...(via?.freeCast.maxTemp ? { maxTemp: true } : {}),
         ...(summoning ? { summon: { ...summoning, slot: Math.max(slot, sp.level), caster: summonCaster(s, e, sp.id) } } : {}), ...(toucher ? { via: toucher.id } : {}) },
       // Damage from one effect that several creatures save against at once is rolled once (SRD
       // "Damage against Multiple Targets"); rays, darts and beams each roll their own.

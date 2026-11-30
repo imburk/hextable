@@ -1677,3 +1677,27 @@ When it is cast, the DM is shown the author's description (unless a step has alr
 Not checked against any rulebook.
 DM: "What the engine does not judge is the DM's."
 DM: Whatever the description says beyond the steps above.
+
+== hb-test-dread-gaze
+"Dread Gaze" (level 6 necromancy, 60 feet, action, 1 minute, concentration).
+Components: Verbal and Somatic (speaking it gives away a hidden caster).
+On the spell lists of: wizard.
+Sorted under: control.
+Its roll: the target makes a Wisdom saving throw.
+When casting it, the caster chooses a condition (Unconscious or Poisoned); a step below that is for one of them is part of the cast only for the one chosen.
+One creature within 60 feet makes a Wisdom saving throw.
+On a failure:
+  It has the Unconscious condition. (The engine does nothing for a creature that already has it, is at 0 Hit Points, or is immune to it.) This is part of the cast only if the caster chose Unconscious.
+    It ends when it takes damage, or with the spell. The spell itself goes on after it ends.
+    The engine applies part of what Unconscious does; the DM applies the rest.
+  It has the Poisoned condition. (The engine does nothing for a creature that already has it, is at 0 Hit Points, or is immune to it.) This is part of the cast only if the caster chose Poisoned.
+    It lasts as long as the spell.
+The caster picks the creatures, each one only once; none of them can be the caster, since the spell does harm; a wall between the caster and a creature keeps it from being picked.
+Saving throws are against the caster's spell save DC.
+On a later turn, as an action, the caster can do this again at a new aim of the same kind, at the level it was cast at, while the spell lasts and the caster is its source. The choice the cast makes is made again each time. It cannot be aimed at a creature that succeeded on a saving throw against this casting (the spell remembers each one), nor at one this casting still holds. It is not a new casting: no slot, no components, no Counterspell, and Concentration is not made again. In a fight it spends the Magic action.
+It lasts up to 1 minute. The engine times it, and when it ends, so does everything it put on creatures.
+It needs Concentration: it also ends if the caster loses Concentration or begins concentrating on another spell.
+Tier: assist. The engine applies the steps above; the DM applies the rest of the description.
+When it is cast, the DM is shown the author's description (unless a step has already handed something to the DM) to apply what the steps do not.
+Not checked against any rulebook.
+DM: Whatever the description says beyond the steps above.

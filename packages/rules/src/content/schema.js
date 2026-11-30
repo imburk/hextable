@@ -482,7 +482,7 @@ function lintTerrain(e, say) {
 function lintChoice(e, say) {
   const used = new Set(), c = e.choice;
   walkSteps(e.effects, (st) => {
-    if (st.ifChoice !== undefined) used.add(c?.of === 'affliction' ? 'affliction' : c?.of === 'shape' ? 'shape' : c?.of === 'resize' ? 'resize' : c?.of === 'water' ? 'water' : 'curse');
+    if (st.ifChoice !== undefined) used.add(c?.of === 'affliction' ? 'affliction' : c?.of === 'shape' ? 'shape' : c?.of === 'resize' ? 'resize' : c?.of === 'water' ? 'water' : c?.of === 'condition' ? 'condition' : 'curse');
     const m = st.modifier;
     if (!m) return;
     if (m.scope?.skill === 'chosen') used.add('skill');
@@ -503,7 +503,7 @@ function lintChoice(e, say) {
     if (st.ifChoice === undefined) return;
     const list = c?.from ?? (c ? CHOICES[c.of] : []);
     if (!(Array.isArray(st.ifChoice) && st.ifChoice.length >= 1 && st.ifChoice.length <= 9 && new Set(st.ifChoice).size === st.ifChoice.length && st.ifChoice.every((x) => list.includes(x)))) say('`ifChoice` lists one or more different values of the spell\'s choice');
-    if (c?.of !== 'curse' && c?.of !== 'affliction' && c?.of !== 'shape' && c?.of !== 'resize' && c?.of !== 'water') say('`ifChoice` is for a spell whose choice is of a curse, an affliction, a shape, a resize or a water effect');
+    if (c?.of !== 'curse' && c?.of !== 'affliction' && c?.of !== 'shape' && c?.of !== 'resize' && c?.of !== 'water' && c?.of !== 'condition') say('`ifChoice` is for a spell whose choice is of a curse, an affliction, a shape, a resize, a water effect or a condition');
   });
 }
 const seenCounter = (actions) => { let n = false; for (const a of actions ?? []) walkSteps(a.effects, (st) => { if (st && 'counter' in st) n = true; }); return n; };
@@ -635,7 +635,7 @@ function lintSteps(steps, say, seen = { manual: false }, under = false, inMonste
     if (kinds.length !== 1) { say(`each effect step needs exactly one of: ${STEPS.join(', ')} (found ${kinds.length ? kinds.join(' and ') : 'none'})`); continue; }
     const kind = kinds[0];
     lintWhen(step.when, say, true);
-    if (step.ifChoice !== undefined && !seen.choiceOk) say('`ifChoice` is for a step of a spell whose choice is of a curse, an affliction, a shape, a resize or a water effect');
+    if (step.ifChoice !== undefined && !seen.choiceOk) say('`ifChoice` is for a step of a spell whose choice is of a curse, an affliction, a shape, a resize, a water effect or a condition');
     if (kind === 'attack') {
       if (!['melee', 'ranged'].includes(step.attack)) say('attack must be "melee" or "ranged"');
       if (!['weapon', 'spell'].includes(step.kind)) say('an attack step needs kind "weapon" or "spell"');
@@ -704,8 +704,8 @@ function lintSteps(steps, say, seen = { manual: false }, under = false, inMonste
         if (ends?.of !== undefined && !['target', 'source'].includes(ends.of)) say('`ends.of` must be target or source');
         // `orDamaged: true`: it also ends when its creature takes any damage (Knock Out: a repeated save, or damage).
         if (ends?.orDamaged !== undefined && !(ends.orDamaged === true && ends.on === 'save')) say('`ends.orDamaged` is true, on an ending on a save');
-        // `keeps: true` (Heat Metal): when this part ends, the spell it is part of goes on, though nothing is left on any creature. Only on a turn boundary.
-        if (ends?.keeps !== undefined && !(ends.keeps === true && ['turnStart', 'turnEnd'].includes(ends.on))) say('`ends.keeps` is true, on an ending at a turn boundary (turnStart or turnEnd)');
+        // `keeps: true` (Heat Metal, Eyebite): when this part ends, the spell it is part of goes on, though nothing is left on any creature. Only on a turn boundary or on damage.
+        if (ends?.keeps !== undefined && !(ends.keeps === true && ['turnStart', 'turnEnd', 'damaged'].includes(ends.on))) say('`ends.keeps` is true, on an ending at a turn boundary (turnStart or turnEnd) or on damage (Eyebite\'s Asleep: the spell goes on after the creature wakes)');
       }
     }
     // `eachTurn: [steps]` (Heroism, Regenerate): heal, tempHp and manual steps only, a few of them, in a spell that lasts (checked with the spell); not inside one another.
@@ -1106,7 +1106,7 @@ function lintLater(e, g, say) {
   const sub = (m) => say(`in \`again\`: ${m}`);
   const missing = ['target', 'range', 'effects'].filter((k) => g[k] === undefined);
   if (missing.length) say(`\`again\` with steps or an aim of its own has \`target\`, \`range\` and \`effects\`, all three (${missing.map((k) => `\`${k}\``).join(' and ')} ${missing.length === 1 ? 'is' : 'are'} missing): its own steps at the spell's aim, or the spell's steps at another aim, are not built`);
-  for (const k of ['aim', 'open', 'move']) if (g[k] !== undefined) say(`\`again.${k}\` is not for a later action with steps and an aim of its own (\`target\`, \`range\`, \`effects\`): it is aimed anew each time, at its own target`);
+  for (const k of ['aim', 'open', 'move', 'unsaved']) if (g[k] !== undefined) say(`\`again.${k}\` is not for a later action with steps and an aim of its own (\`target\`, \`range\`, \`effects\`): it is aimed anew each time, at its own target`);
   for (const k of ['hit', 'reaction']) if (e[k] !== undefined) say(`a later action with steps and an aim of its own is not for a spell with \`${k}\``);
   if (missing.length) return;
   const d = laterDef(e, g), t = g.target;
@@ -1141,7 +1141,7 @@ function lintAgain(e, say) {
   const g = e.again;
   if (g === undefined) return;
   if (!g || typeof g !== 'object' || Array.isArray(g)) return say('`again` is { time: "action" | "bonus", aim?: "new" | "same", open?: true }, or { time, target, range, effects, higher? } for steps and an aim of its own, or, on a spell with a zone, { time, move: feet }');
-  for (const k of Object.keys(g)) if (!['time', 'aim', 'open', 'move', ...AGAIN_OWN].includes(k)) say(`\`again.${k}\` is not something a later action has`);
+  for (const k of Object.keys(g)) if (!['time', 'aim', 'open', 'move', 'unsaved', ...AGAIN_OWN].includes(k)) say(`\`again.${k}\` is not something a later action has`);
   if (!AGAIN_TIMES.includes(g.time)) say(`\`again.time\` is one of ${AGAIN_TIMES.join(', ')}`);
   if (g.aim !== undefined && !AGAIN_AIMS.includes(g.aim)) say(`\`again.aim\` is one of ${AGAIN_AIMS.join(', ')}`);
   if (!(isDuration(e.duration) && e.duration !== 'instant')) say('`again` is for a spell with a duration: the later action works while its lasting effect runs');
@@ -1150,6 +1150,14 @@ function lintAgain(e, say) {
   if (AGAIN_OWN.some((k) => g[k] !== undefined)) return lintLater(e, g, say);
   if (g.aim === 'same' && !(e.target?.self || (e.target?.creature && (e.target.creature.count ?? 1) === 1 && e.higher?.targets === undefined && e.higher?.slot?.targets === undefined))) say('`again.aim` "same" is for a spell aimed at its caster or at exactly one creature (`target.creature.count` 1, no `higher.targets`): it is the creature the cast first caught');
   if (g.aim !== 'same' && !((e.target?.area && !e.target.area.placed && !e.target.area.space) || e.target?.creature || e.target?.self)) say('`again` at a new aim is for a spell aimed at an area (not a wall or a space), at creatures or at its caster');
+  // `unsaved: true` (Eyebite): the later action may not be aimed at a creature that succeeded on a save against this casting, nor at one that still has a part of it on it ("target another creature").
+  // The engine keeps the ids of the creatures that saved on the spell's lasting effect (`fx.saved`, never sent to a player).
+  if (g.unsaved !== undefined) {
+    if (g.unsaved !== true) say('`again.unsaved` is true or left out');
+    if (g.aim === 'same' || g.open !== undefined || g.move !== undefined) say('`again.unsaved` is for a later action at a new aim (not `aim: "same"`, `open` or `move`)');
+    let saves = false; walkSteps(e.effects, (st) => { if (st && typeof st === 'object' && 'save' in st) saves = true; });
+    if (!(e.target?.creature && !e.target.area && saves)) say('`again.unsaved` is for a spell aimed at creatures that calls for a saving throw: it is those that succeeded on one it keeps from being aimed at again');
+  }
   // A spell with a zone whose later action has no steps of its own (those return above, #1044): it moves the area (`move`), and nothing else. Which steps would run again beside a zone, the cast's or the zone's, has one answer in the SRD (the zone's, where the area moves to).
   if (e.zone !== undefined) {
     const a = e.target?.area;
@@ -1236,7 +1244,7 @@ function lintSpell(e, say) {
       else if (!attack && saves.size && !saves.has(e.roll)) say(`its steps make ${words.join(' and ')} when it is cast, so \`roll\` is ${[...saves].map((x) => `"${x}"`).join(' or ')}`);
     }
   }
-  const seen = lintSteps(e.effects, say, { manual: false, choiceOk: e.choice?.of === 'curse' || e.choice?.of === 'affliction' || e.choice?.of === 'shape' || e.choice?.of === 'resize' || e.choice?.of === 'water', hitOk: e.hit !== undefined, reviveOk: true, cutOk: e.target?.wall !== undefined, commandOk: true, eachOk: isDuration(e.duration) && e.duration !== 'instant' });
+  const seen = lintSteps(e.effects, say, { manual: false, choiceOk: e.choice?.of === 'curse' || e.choice?.of === 'affliction' || e.choice?.of === 'shape' || e.choice?.of === 'resize' || e.choice?.of === 'water' || e.choice?.of === 'condition', hitOk: e.hit !== undefined, reviveOk: true, cutOk: e.target?.wall !== undefined, commandOk: true, eachOk: isDuration(e.duration) && e.duration !== 'instant' });
   lintHit(e, say);
   if (seen.counter && e.reaction?.on !== 'cast') say('a `counter` step is for a spell cast as a Reaction to a spell being cast');
   // A `water` step works on the cells of a cube laid out from a point within range: the spell is aimed at a cube, with a range.
@@ -3667,7 +3675,7 @@ const SHAPES = {
   value: { what: 'a modifier value', keys: [...AMOUNT_KEYS, 'rolled', 'base', 'ability', 'speed'] },
   scope: { what: 'a scope', keys: ['skill', 'ability', 'condition', 'tool', 'sense', 'surface'] },
   ends: { what: 'an ending', keys: ['on', 'of', 'by', 'save', 'at', 'dc', 'orDamaged', 'keeps'] },
-  again: { what: 'a spell\'s later action', keys: ['time', 'aim', 'open', 'move', 'target', 'range', 'effects', 'higher'] },
+  again: { what: 'a spell\'s later action', keys: ['time', 'aim', 'open', 'move', 'unsaved', 'target', 'range', 'effects', 'higher'] },
   higher: { what: 'casting higher', keys: ['level', 'targets', 'slot', 'range'] },
   slot: { what: 'casting with a higher slot', keys: ['damage', 'heal', 'tempHp', 'times', 'targets', 'value', 'hours'] },
   choice: { what: 'a choice', keys: ['of', 'from'] },
@@ -4207,7 +4215,7 @@ export const HOMEBREW_TYPES = Object.freeze({
   scope: { skill: 's', ability: 's', condition: 's', tool: 's', sense: 's', surface: 's' },
   ends: { on: 's', of: 's', by: 's', save: 's', at: 's', dc: 'i', orDamaged: 'b', keeps: 'b' },
   higher: { level: 'o', targets: 'o', slot: 'o', range: 'o' },
-  again: { time: 's', aim: 's', open: 'b', move: 'i', target: 'o', range: 'i|s', effects: 'a', higher: 'o' },
+  again: { time: 's', aim: 's', open: 'b', move: 'i', unsaved: 'b', target: 'o', range: 'i|s', effects: 'a', higher: 'o' },
   slot: { damage: 'd', heal: 'd', tempHp: 'd', times: 'i', targets: 'i', value: 'i', hours: 'i' },
   choice: { of: 's', from: 's[]' },
   zone: { on: 's[]', once: 's', atCast: 'b', spare: 'b', budget: 'i', effects: 'a', move: 'i', seen: 'b', foes: 'b', hold: 'b', with: 's', beside: 'o', ward: 'b|s', caster: 'a', still: 'b' },
