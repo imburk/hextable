@@ -94,12 +94,13 @@ export const spells4 = [
     target: {"area": {"shape": "sphere", "size": 10}},
     effects: [
       {"save": "wis", "onFail": [{"confuse": true, "ends": {"on": "save", "save": "wis", "at": "turnEnd"}}]},
-      {"manual": "Confusion: the engine puts the effect on each creature in the Sphere that fails its save: no Bonus Actions or Reactions, a d10 rolled at the start of each of its turns, and a Wisdom save at the end of each of its turns that ends it on that creature. The roll is told to the DM alone. On a 1 the engine takes the creature's movement and action; the DM walks it in the direction rolled (1d4: north, east, south, west). On a 7 or 8 the engine picks the creature within reach that is attacked, from those the party knows of, and allows only that one attack at it; the DM adds any creature the party does not know of to the pool, and keeps the creature from casting or taking another action. The Sphere's radius grows 5 feet for each slot level above 4: the engine keeps the 10 feet, so the DM catches the others."}
+      {"manual": "Confusion: the engine puts the effect on each creature in the Sphere that fails its save: no Bonus Actions or Reactions, a d10 rolled at the start of each of its turns, and a Wisdom save at the end of each of its turns that ends it on that creature. The roll is told to the DM alone. On a 1 the engine takes the creature's movement and action; the DM walks it in the direction rolled (1d4: north, east, south, west). On a 7 or 8 the engine picks the creature within reach that is attacked, from those the party knows of, and allows only that one attack at it; the DM adds any creature the party does not know of to the pool, and keeps the creature from casting or taking another action. The Sphere's radius grows 5 feet for each slot level above 4, which the engine applies."}
     ],
+    higher: {"slot": {"size": 5}},
     kinds: ["control"],
     roll: "save:wis",
     tier: "assist", checked: true,
-    text: "Creatures in a 10-foot-radius sphere make a Wisdom save or, for up to a minute of Concentration, can take no Bonus Actions or Reactions and act at random: a d10 each turn gives either a walk in a random direction, doing nothing, one melee attack at a random creature in reach, or its own choice. It repeats the save at the end of each of its turns. The engine rolls the d10, takes away what each roll forbids and picks the creature a 7 or 8 attacks; the DM walks a creature on a 1, handles creatures the party does not know of, and widens the sphere for a higher slot (5 feet per level above 4).",
+    text: "Creatures in a 10-foot-radius sphere make a Wisdom save or, for up to a minute of Concentration, can take no Bonus Actions or Reactions and act at random: a d10 each turn gives either a walk in a random direction, doing nothing, one melee attack at a random creature in reach, or its own choice. It repeats the save at the end of each of its turns. The engine rolls the d10, takes away what each roll forbids and picks the creature a 7 or 8 attacks; the DM walks a creature on a 1 and handles creatures the party does not know of. A higher slot widens the sphere by 5 feet for each level above 4.",
   },
   {
     id: "conjure-minor-elementals", name: "Conjure Minor Elementals", source: "SRD 5.2.1",
@@ -188,9 +189,10 @@ export const spells4 = [
     duration: "1 minute", concentration: true, ritual: false,
     target: {"creature":{"count":1,"types":["beast"]}},
     effects: [{"save":"wis","advantageIf":["target.fought"],"onFail":[{"condition":"charmed","ends":{"on":"save","save":"wis","at":"damaged"}}]}],
+    higher: {"duration": {"5": "10 minutes", "6": "1 hour", "7": "8 hours"}},
     roll: "save:wis",
     tier: "assist", checked: true,
-    text: "One visible Beast makes a Wisdom save, with Advantage if the caster or an ally is fighting it, or is charmed while the caster concentrates. It repeats the save whenever it takes damage, ending the spell on itself on a success. The engine applies the Beast limit (the spell does nothing to any other creature), the save, the Advantage, the charm and the repeat saves; the DM handles the telepathic commands, and the longer duration from higher slots (10 minutes at 5, 1 hour at 6, 8 hours at 7 or more).",
+    text: "One visible Beast makes a Wisdom save, with Advantage if the caster or an ally is fighting it, or is charmed while the caster concentrates. It repeats the save whenever it takes damage, ending the spell on itself on a success. The engine applies the Beast limit (the spell does nothing to any other creature), the save, the Advantage, the charm and the repeat saves; the engine times the longer Concentration of a higher slot (10 minutes at 5, 1 hour at 6, 8 hours at 7 or more); the DM handles the telepathic commands.",
   },
   {
     id: "fabricate", name: "Fabricate", source: "SRD 5.2.1",
