@@ -87,6 +87,7 @@ export function holds(s, fx, t) {
   return true;
 }
 
+const where = (t) => `${t.pos.q},${t.pos.r},${t.pos.z}`;
 // Which zones hold each living creature now: { id: Set(fx ids) }. Taken before something moves,
 // to compare with after.
 export function snapshot(s) {
@@ -94,7 +95,11 @@ export function snapshot(s) {
   if (!zones.length) return null;
   const out = {};
   // `fxN/body`: it is in the spirit's own cells (a hold zone: only entering those goes off on entering).
-  for (const t of Object.values(s.entities)) if (!t.dead && !t.bond?.thing) out[t.id] = new Set(zones.flatMap((fx) => [...(holds(s, fx, t) ? [fx.id] : []), ...(bodyRule(fx) && inBody(s, fx, t) ? [`${fx.id}/body`] : [])]));
+  for (const t of Object.values(s.entities)) if (!t.dead && !t.bond?.thing) {
+    const was = new Set(zones.flatMap((fx) => [...(holds(s, fx, t) ? [fx.id] : []), ...(bodyRule(fx) && inBody(s, fx, t) ? [`${fx.id}/body`] : [])]));
+    was.at = where(t);                                 // where it stood: a `still` zone counts only a creature that has moved since
+    out[t.id] = was;
+  }
   return out;
 }
 
@@ -109,6 +114,8 @@ export function entered(s, ev, kit, before, pre = () => {}) {
       if (t.dead || t.bond?.thing || !holds(s, fx, t)) continue;      // the Mage Hand is no creature: no zone goes off on it (C10)
       // A hold zone with the spirit's own cells: entering the spirit's own space is what goes off, not entering its reach.
       if (bodyRule(fx) ? before[t.id]?.has(`${fx.id}/body`) || !inBody(s, fx, t) : before[t.id]?.has(fx.id)) continue;
+      // `still` (Investiture of Flame): a creature that stands where it stood, which the area has come to hold, has not moved into it.
+      if (fx.zone.still && before[t.id]?.at === where(t)) continue;
       if (trigger(s, ev, kit, fx, t, 'enter', pre)) hit.push(t.id);
     }
   }

@@ -1198,7 +1198,7 @@ function castSpell(s, a, ctx, ev, item) {
     if (zoneDef && fx && hexes) {
       const spare = a.spare ?? [];
       fx.zone = { area: { ...sp.area }, on: [...(zoneDef.on ?? [])], ...(zoneDef.once ? { once: zoneDef.once } : {}),
-        ...(zoneDef.seen ? { seen: true } : {}), ...(zoneDef.foes ? { foes: true } : {}), ...(zoneDef.with ? { with: zoneDef.with } : {}), ...(zoneDef.beside ? { beside: structuredClone(zoneDef.beside) } : {}), ...(spaceBody ? { body: spaceBody.map(col) } : {}),
+        ...(zoneDef.seen ? { seen: true } : {}), ...(zoneDef.foes ? { foes: true } : {}), ...(zoneDef.with ? { with: zoneDef.with } : {}), ...(zoneDef.still ? { still: true } : {}), ...(zoneDef.beside ? { beside: structuredClone(zoneDef.beside) } : {}), ...(spaceBody ? { body: spaceBody.map(col) } : {}),
         ...(zoneDef.ward ? { ward: { types: [...a.choice], reverse: a.reverse === true, ...(zoneDef.ward === 'bar' ? { bar: true } : {}) } } : {}),
         ...(sp.area.shape === 'emanation' ? { follows: e.id } : { hexes: hexes.map(col), origin: { ...(areaOrigin ?? e.pos) } }),
         spare, ...(zoneDef.budget ? { budget: zoneDef.budget, spent: 0 } : {}), ...(zoneDef.move ? { move: zoneDef.move } : {}),

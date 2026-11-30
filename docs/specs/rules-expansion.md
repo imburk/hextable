@@ -2779,3 +2779,12 @@ Vampiric Touch ("you regain Hit Points equal to half the amount of Necrotic dama
 - **Not done: a Reaction spell through a free cast.** `casting.js` still refuses a Reaction spell cast by hand (`sp.time === 'reaction'`), and `reactions.js` offers only a slot's
   cast as a standing instruction, so the Tiefling's Hellish Rebuke cannot be taken through its free cast at any level (DEBT T127). `freeCast.level` is built and played on a spell
   with a casting time of its own.
+
+## Build notes: #1042, a zone that goes off only when a creature moves
+
+- `zone.still: true`, on the zone of a spell whose area is an Emanation and that goes off on `enter`. SRD 5.2.1's Spirit Guardians says "whenever the Emanation enters a
+  creature's space and whenever a creature enters the Emanation", so a zone without `still` keeps counting a creature the Emanation comes to hold as having entered. With
+  `still`, `zones.js` `entered` passes over a creature that stands where it stood before the move: the caster walking up to it does nothing; the creature's own move
+  (or a push, a teleport, a fall) is entering. Ending a turn in the area is unchanged. The zone record keeps `still` (the spell cast builds it, as `with` and `foes`),
+  withheld from players in `view-fields.js` `ZONE_FIELDS`: that one line is the only file outside the issue's list, and a test (`view-fields.test.js`) fails without it.
+- Not for a feature's action zone (its keys are `on`, `once`, `atCast`, `spare`), nor a sphere that is rolled: only the Emanation follows its caster onto a creature.

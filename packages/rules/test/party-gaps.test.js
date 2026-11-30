@@ -147,3 +147,66 @@ test("3: a free cast at level 3 scales as from a level 3 slot, spends no slot, a
   });
   using(withImp(), () => assert.match(ray().cast({ slot: 3 }).error, /at level 3, without a slot/));
 });
+
+// ---------- 4. a zone that goes off only when a creature moves ----------
+import { SPELLS } from "../src/content/index.js";
+const AURA = hb("still-aura");
+const aura = (zone = {}) => {
+  const d = structuredClone(SPELLS["spirit-guardians"].def);
+  return { ...d, id: AURA, name: "Still Aura", source: SRC, checked: false, tier: "assist", classes: ["wizard"], text: "A ring of spirits in a 15-foot Emanation. Invented for a test.", zone: { ...d.zone, ...zone } };
+};
+const auraPack = (zone) => doc({ spells: [aura(zone)] });
+const withAura = (zone) => overlayOf([loaded(auraPack(zone))]);
+
+test("4: zone.still lints (an Emanation that goes off on enter) and reads in plain words", () => {
+  assert.deepEqual(strict("spells", aura({ still: true })), []);
+  assert.match(strict("spells", aura({ still: false })).join("\n"), /zone.still/);
+  assert.match(strict("spells", aura({ still: true, on: ["turnEnd"], once: "turn" })).join("\n"), /`zone.still` is true/);
+  const sphere = aura({ still: true }); sphere.target = { area: { shape: "sphere", size: 10 } };
+  assert.match(strict("spells", sphere).join("\n"), /`zone.still` is true/);
+  assert.match(JSON.stringify(readEntry("spell", aura({ still: true }))), /only if the creature itself moves/);
+  assert.doesNotMatch(JSON.stringify(readEntry("spell", aura())), /only if the creature itself moves/);
+  assert.ok(!("still" in SPELLS["spirit-guardians"].def.zone), "Spirit Guardians keeps the SRD's rule: the Emanation entering a creature's space counts");
+});
+
+function aurafield() {
+  const s = newGame(5);
+  for (const id of Object.keys(s.entities)) if (s.entities[id].side !== "party") delete s.entities[id];
+  for (const k of Object.keys(s.map.levels[0].tiles)) s.map.levels[0].tiles[k] = { t: "grass" };
+  s.settings.autoEngage = false;
+  for (const [id, q, r] of [["wizard", 0, 0], ["fighter", -4, 0], ["rogue", -4, 4], ["cleric", -5, 1]]) ok(apply(s, { type: "place", actor: id, to: { q, r } }, DM));
+  Object.assign(s.entities.wizard, { slots: { 1: 4, 2: 3, 3: 9 }, slotsMax: { 1: 4, 2: 3, 3: 9 } });
+  s.entities.wizard.spells.push(AURA);
+  for (const e of Object.values(s.entities)) e.hp = e.maxHp = 300;
+  const g = s.entities[ok(apply(s, { type: "spawn", monster: "goblin-warrior", at: { q: 5, r: 0 } }, DM)).events[0].id];
+  g.hp = g.maxHp = 300;
+  ok(apply(s, { type: "startEncounter", center: { q: 0, r: 0 }, radius: 12 }, DM));
+  const turnOf = (id) => { for (let i = 0; i < 40 && current(s) !== id; i++) ok(apply(s, { type: "endTurn", actor: current(s) }, DM)); assert.equal(current(s), id); };
+  turnOf("wizard");
+  ok(apply(s, { type: "cast", actor: "wizard", spell: AURA, slot: 3, choice: "radiant" }, DM));
+  return { s, g, turnOf };
+}
+const wentOff = (ev, id) => ev.some((e) => e.type === "zone" && e.id === id && e.why === "enter");
+
+test("4: with still, the caster walking up to a creature does not set the aura off on it; the creature walking in does", () => {
+  using(withAura({ still: true }), () => {
+    const { s, g, turnOf } = aurafield();
+    const m = ok(apply(s, { type: "move", actor: "wizard", to: { q: 3, r: 0 } }, DM));
+    assert.equal(wentOff(m.events, g.id), false, "the Emanation came to it: not entered");
+    assert.equal(g.hp, 300);
+    turnOf(g.id);
+    ok(apply(s, { type: "move", actor: g.id, to: { q: 8, r: 0 } }, DM));         // out of the 15 feet
+    const away = ok(apply(s, { type: "move", actor: g.id, to: { q: 5, r: 0 } }, DM));
+    assert.equal(wentOff(away.events, g.id), true, "its own move into the area is entering it");
+    assert.ok(g.hp < 300);
+  });
+});
+
+test("4: without still, the same walk sets the aura off, as Spirit Guardians does (the SRD: whenever the Emanation enters a creature's space)", () => {
+  using(withAura({}), () => {
+    const { s, g } = aurafield();
+    const m = ok(apply(s, { type: "move", actor: "wizard", to: { q: 3, r: 0 } }, DM));
+    assert.equal(wentOff(m.events, g.id), true);
+    assert.ok(g.hp < 300);
+  });
+});
