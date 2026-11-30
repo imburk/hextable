@@ -80,6 +80,8 @@ export function startEffect(s, { name, spell, source, conc, duration, level, her
 export const ON = { meldEnd: null, sizeEnd: null, breath: null, endGlyph: null, after: null };
 // The creature whose turn is just starting, while its turn-start endings are run (`boundary`): an effect that ends then has ended at the start of that turn (`afterEnd`: "until the end of its next turn" is this one).
 let starting = null;
+// Creatures that are leaving the game or the map while their effects are ended (DM `remove`, `settleSeen`): an `afterEnd` step is not run on one (it would start an effect on a creature about to be gone).
+export const LEAVING = new Set();
 
 // A Hit Point maximum goes down by `n`: never below 0, current Hit Points stay within it, and at 0 the creature dies (SRD, "Hit Point Maximum of 0. A creature dies if its Hit Point
 // maximum reaches 0."), whatever kind it is and whatever wards it has: this is the rule, not an effect that kills. One path for the `maxHp` step (effects.js; `drained`: the loss is kept as

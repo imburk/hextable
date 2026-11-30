@@ -5,7 +5,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { derive } from "../src/derive.js";
-import { apply, makeEntity, current } from "../src/engine.js";
+import { apply, makeEntity, current, vanish } from "../src/engine.js";
 import { speedOf } from "../src/modifiers.js";
 import { newGame } from "../src/scenario.js";
 import { view } from "../src/view.js";
@@ -146,4 +146,24 @@ test("nothing of the lethargy to come is sent to a player: only the effect's par
   const seen = JSON.stringify(view(s, { role: "player", userId: "p" }).effects ?? []);
   assert.ok(seen.includes("Haste"), "the effect itself is sent");
   assert.equal(seen.includes("afterEnd") || seen.includes('"after"') || seen.includes("incapacitated"), false);
+});
+
+const nothingOn = (s, id) => assert.deepEqual(s.effects.filter((x) => x.parts.some((p) => p.target === id)), [], "no effect is left on a creature that is gone");
+
+test("a creature the DM removes gets no lethargy, and none is left on it", () => {
+  const s = table();
+  haste(s);
+  ok(apply(s, { type: "remove", actor: "ur" }, DM));
+  assert.equal(s.entities.ur, undefined);
+  nothingOn(s, "ur");
+  assert.equal(s.effects.length, 0);
+});
+
+test("a creature that vanishes (a companion's bond ends) gets no lethargy either", () => {
+  const s = table();
+  haste(s);
+  const ev = [];
+  vanish(s, s.entities.ur, "ended", ev);
+  assert.equal(s.entities.ur, undefined);
+  nothingOn(s, "ur");
 });

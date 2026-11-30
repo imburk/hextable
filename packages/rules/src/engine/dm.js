@@ -4,7 +4,7 @@
 import { glyphFx, glyphsBroken, isGlyph } from './glyphs.js';
 import { gridOf, col } from '../grid.js';
 import { CONTENT, MONSTERS, SPELLS, summonTemplate } from '../content/index.js';
-import { effectsOf, endEffect, useUp } from '../durations.js';
+import { effectsOf, endEffect, LEAVING, useUp } from '../durations.js';
 import { FT, landing, overlapAt, regionAt, SQUARE_RANGES, surfaces, under } from '../space.js';
 import { LIGHTS } from '../content/lights.js';
 import { copyPacks, packsProblem } from '../content/packs.js';
@@ -218,7 +218,8 @@ export const handlers = {
     // A familiar in its pocket dimension (companions.md, stage C5c) would go with its master's record, unseen and untold.
     const held = pocketOf(e);
     !held.length || fail(`${e.name} has ${held.map((x) => x.name).join(', ')} in a pocket dimension. Recall ${held.length > 1 ? 'them' : 'it'} or dismiss ${held.length > 1 ? 'them' : 'it'} forever first (dismiss with forever: true).`);
-    for (const fx of [...effectsOf(s)]) if (fx.source === e.id || fx.parts.some((p) => p.target === e.id)) endEffect(s, ev, fx, `${e.name} left`);
+    LEAVING.add(e.id);
+    try { for (const fx of [...effectsOf(s)]) if (fx.source === e.id || fx.parts.some((p) => p.target === e.id)) endEffect(s, ev, fx, `${e.name} left`); } finally { LEAVING.delete(e.id); }
     // Its companions stay, freed: on their side, the DM's.
     for (const x of Object.values(s.entities)) if (x.bond?.to === e.id) { delete x.bond; ev.push({ type: 'unbonded', id: x.id, from: e.id }); }
     // Whether the party knew of it, for view.js, which can no longer look it up (as `vanished`; review of #313).

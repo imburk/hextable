@@ -4,7 +4,7 @@ import { gridOf, col, key } from '../grid.js';
 import { CONTENT, SPELLS } from '../content/index.js';
 import { BRANCHES, CHOICES } from '../content/schema.js';
 import { begin, laterOf, rangeAt, run, scaleSteps, sharedRolls, targetCount, walk as walkSteps } from '../effects.js';
-import { breakConcentration, durationMinutes, effectsOf, endEffect, glyphKnown, endWards, ON, startEffect, thisTurn, turnKey } from '../durations.js';
+import { breakConcentration, durationMinutes, effectsOf, endEffect, glyphKnown, endWards, LEAVING, ON, startEffect, thisTurn, turnKey } from '../durations.js';
 import { entered, shiftZone, snapshot, spaceOf, zonesOf } from '../zones.js';
 import { globesOf, inGlobe, silentAt } from '../terrain.js';
 import { apart, footprint, FT, gap, ground, landing, overlapAt, sizeOf, under, unseenAt } from '../space.js';
@@ -29,7 +29,7 @@ import { incapacitatedBy, speedOf, untrainedGear } from '../modifiers.js';
 // `atStart`: the effect ran out as this creature's turn began, and that turn is its next turn: its parts are not made "in" that turn (`born`), so the turn's end ends them.
 ON.after = (s, ev, fx, mark, atStart) => {
   const t = s.entities[mark.target];
-  if (!t || t.dead) return;
+  if (!t || t.dead || LEAVING.has(t.id)) return;
   const steps = structuredClone(mark.steps), fight = !!s.encounter && inFight(s, t.id);
   let nfx;
   if (fight) nfx = boundEffect(s, fx.name, fx.source, steps, fx.spell);

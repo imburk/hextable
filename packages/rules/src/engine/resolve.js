@@ -9,7 +9,7 @@ import { leaveForm, takeForm } from '../forms.js';
 import { DAMAGE_TYPES } from '../content/schema.js';
 import { srcOf } from '../homebrew.js';
 import { begin, chooseDamageType, CUBE_AIM_MAX, run, scaleSteps, sharedRolls, turnSteps, walk as walkSteps } from '../effects.js';
-import { breakConcentration, concentrationCheck, confusedNow, concentrationLost, damaged, effectsOf, endEffect, endWards, fightOver, holds, ON, restamp, ROUND, roundStarted, startEffect, thisTurn, turnEnded, turnKey, turnStarted, useUp } from '../durations.js';
+import { breakConcentration, concentrationCheck, confusedNow, concentrationLost, damaged, effectsOf, endEffect, endWards, LEAVING, fightOver, holds, ON, restamp, ROUND, roundStarted, startEffect, thisTurn, turnEnded, turnKey, turnStarted, useUp } from '../durations.js';
 import { apart, concealed, footprint, FT, ground, hasColumn, landing, overlapAt, paired, STEP_FREE, STEP_MAX, submerged, surfaces, under, unseenAt, HEADROOM, WALL_HEIGHT } from '../space.js';
 import { objectKnown, raised, seenName, sightRule, unknown } from '../vision.js';
 import { concludeFight } from '../rewards.js';
@@ -2199,13 +2199,16 @@ function leaveGear(s, e, ev, unseen, went = 'vanished') {
 // is told it is theirs to end (L3).
 function settleSeen(s, e, ev, went = 'vanished') {
   const name = e.name, its = (p) => !p.ended && (p.target === e.id || p.ends?.who === e.id);
-  for (const fx of [...effectsOf(s)]) {
-    if (fx.source === e.id) { endEffect(s, ev, fx, `${name} ${went}`); continue; }
-    const on = fx.parts.filter(its);
-    if (!on.length) continue;
-    if (fx.parts.every((p) => p.ended || its(p))) endEffect(s, ev, fx, `${name} ${went}`);
-    else useUp(s, ev, on);
-  }
+  LEAVING.add(e.id);
+  try {
+    for (const fx of [...effectsOf(s)]) {
+      if (fx.source === e.id) { endEffect(s, ev, fx, `${name} ${went}`); continue; }
+      const on = fx.parts.filter(its);
+      if (!on.length) continue;
+      if (fx.parts.every((p) => p.ended || its(p))) endEffect(s, ev, fx, `${name} ${went}`);
+      else useUp(s, ev, on);
+    }
+  } finally { LEAVING.delete(e.id); }
   for (const x of Object.values(s.entities)) {
     if (x.id === e.id || !x.cond) continue;
     for (const [c, v] of Object.entries(x.cond)) {
