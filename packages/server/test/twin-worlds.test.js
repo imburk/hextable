@@ -181,6 +181,42 @@ test("guardian of faith: a player's cast of it with a hidden creature in the are
   });
 });
 
+// ---- Faerie Fire (#1074): "can't benefit from the Invisible condition" makes an Invisible creature seen; one the party does not know of must stay unknown ----
+// The party does not know of what stands in an unexplored region (a creature the DM hid is revealed by a spell that catches it, by design), so the Invisible creature stands in one, inside the cube.
+const faerieFire = (state) => twin({
+  players: ["Pat"],
+  setup(w) {
+    const s = w.state;
+    for (const id of Object.keys(s.entities)) if (s.entities[id].side !== "party") delete s.entities[id];
+    for (const k of Object.keys(s.map.levels[0].tiles)) s.map.levels[0].tiles[k] = { t: "grass" };
+    s.map.regions.push({ id: "vault", name: "The vault", level: s.map.levels[0].id, hexes: Object.keys(s.map.levels[0].tiles).filter((k) => Number(k.split(",")[0]) >= 5), revealed: false });
+    w.must({ type: "setting", key: "autoEngage", value: false });
+    for (const [id, q, r] of [["fighter", -8, 0], ["rogue", -8, 1], ["cleric", 0, 0], ["wizard", -8, 2]]) w.must({ type: "place", actor: id, to: { q, r } });
+    Object.assign(s.entities.cleric, { owner: w.ids.Pat, ownerName: "Pat", spells: [...s.entities.cleric.spells, "faerie-fire"] });
+    w.must({ type: "spawn", monster: "goblin-warrior", at: { q: 4, r: 1 }, name: "Seen" });          // a foe in plain view inside the cube: the spell has a target (and its manual note for the objects is sent) in both worlds, and the fight goes on. Without it the note is sent only in the world with the unknown creature: that leak is #1075, not part of this test
+    w.putIn();
+    w.must({ type: "startEncounter", center: { q: 0, r: 0 }, radius: 3 });
+    turnOf(w, "cleric");
+  },
+  steps: [
+    { by: "Pat", act: { type: "cast", actor: "cleric", spell: "faerie-fire", slot: 1, hex: { q: 4, r: 0 } } },
+    { by: "Pat", act: (w) => ({ type: "endTurn", actor: current(w.state) }), allowError: true },
+    { by: "Pat", act: (w) => ({ type: "endTurn", actor: current(w.state) }), allowError: true },
+    { by: "Pat", act: (w) => ({ type: "endTurn", actor: current(w.state) }), allowError: true },
+  ],
+}, {
+  hide: (w) => {
+    w.must({ type: "spawn", monster: "goblin-warrior", at: { q: 6, r: 0 }, name: "Ghost" });
+    const g = byName(w, "Ghost");
+    g.abil.dex = 1;                                             // the save fails: it is outlined, so it is denied the Invisible condition it has
+    w.must({ type: "condition", actor: g.id, condition: "invisible" });
+    if (state === "dead") Object.assign(g, { hp: 0, dead: true });
+  },
+  plain: (w) => { burn(w, { q: 6, r: 0 }); },
+});
+test("faerie fire: an Invisible creature in a region the party has not explored, in the area, outlined and denied the condition, changes nothing a player is sent, sent the same as with no creature there", () => { faerieFire("alive"); });
+test("faerie fire: an Invisible creature that is dead in a region the party has not explored, in the area, changes nothing a player is sent", () => { faerieFire("dead"); });
+
 // ---- Flaming Sphere (#786 wave 2): a zone that rolls, and a placed wall's hexes, are never sent ----
 test("flaming sphere: a player's cast with a hidden creature in the area, and the sphere rolled away, are sent the same as with no creature there", () => {
   twin({

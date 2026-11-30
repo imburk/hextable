@@ -15,7 +15,7 @@ import { holds, zonesOf } from '../zones.js';
 import { barriers, clipWall, crosses, distToSegment, HIT_ON, nearestSegment, objectBlocks, objectDef, objectHexes, objectSegment, reachOf, SQUARE_CLIP } from '../walls.js';
 import { itemName } from '../derive.js';
 import { confusedNow, effectsOf, restamp } from '../durations.js';
-import { incapacitated, modifiers, speedOf, walksOn, lendCasterSight, wardsBinding, warded } from '../modifiers.js';
+import { denied, incapacitated, modifiers, speedOf, walksOn, lendCasterSight, wardsBinding, warded } from '../modifiers.js';
 import { castAbilOf, clear, current, ent, EXPLORE_BUDGET, fail, FLY_CEILING, ft, hostile, inFight, less, living, mod, mountOf, riderOf, RuleError, spellStats, steering, turnBudget, unblocked, up, walled } from './shared.js';
 
 // ---------- grapples ----------
@@ -959,7 +959,7 @@ export function followMasters(s, now) {
 // `faces`, if given, gets the dice of the roll under the creature's id, for the event.
 export function rollInit(s, e, faces = null) {
   const m = modifiers(s, e, 'initiative');
-  if (e.hiding) m.advantage.push('hidden');                             // hidden is Invisible, and Invisible rolls Initiative with Advantage
+  if (e.hiding && !denied(s, e)) m.advantage.push('hidden');           // hidden is Invisible, and Invisible rolls Initiative with Advantage (not one that cannot benefit from it: Faerie Fire)
   const two = (m.advantage.length > 0) !== (m.disadvantage.length > 0);
   // Luck (docs/specs/species.md, S11; engine/rolls.js `d20`, which this module does not import): Initiative is a Dexterity check, so a 1 on its d20 is rolled again.
   // Each die rolled again is recorded as `luck: [{ name, was, now }]` on the roll's faces (no die is rolled for the record).

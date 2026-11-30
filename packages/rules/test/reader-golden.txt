@@ -396,6 +396,25 @@ It lasts up to 1 hour. The engine times it, and when it ends, so does everything
 Tier: auto. The engine rolls and applies all of this.
 Not checked against any rulebook.
 
+== hb-test-bright-outline
+"Bright Outline" (level 2 evocation, 60 feet, action, 1 minute, concentration).
+Components: Verbal and Somatic (speaking it gives away a hidden caster).
+On the spell lists of: wizard.
+Sorted under: utility.
+Its roll: the target makes a Dexterity saving throw (read from its steps, since the entry does not say).
+One creature within 60 feet makes a Dexterity saving throw.
+On a failure:
+  It gets no benefit from the Invisible condition while this lasts: the creature keeps the condition, but is seen as if it were not Invisible, and Advantage on its attacks, Disadvantage on attacks against it, Advantage on its Initiative and hiding from it (Invisible against its enemies) give it nothing.
+    It lasts as long as the spell.
+  It carries a light: Bright Light in a 5-foot radius and Dim Light for 0 feet more.
+    It goes out when the spell ends. A creature carries one light for the engine: one it already carries is not replaced, and the engine tells the DM.
+The caster picks the creatures, each one only once; none of them can be the caster, since the spell does harm; a wall between the caster and a creature keeps it from being picked.
+Saving throws are against the caster's spell save DC.
+It lasts up to 1 minute. The engine times it, and when it ends, so does everything it put on creatures.
+It needs Concentration: it also ends if the caster loses Concentration or begins concentrating on another spell.
+Tier: auto. The engine rolls and applies all of this.
+Not checked against any rulebook.
+
 == hb-test-far-eyes
 "Far Eyes" (level 6 evocation, touch, action, 1 hour).
 Components: Verbal and Somatic (speaking it gives away a hidden caster).

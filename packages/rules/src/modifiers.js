@@ -175,6 +175,11 @@ const spellImmune = (s, e, giver = undefined, unrestricted = true, magic = false
   }
   return out;
 };
+// A creature that gets nothing from the Invisible condition for a while (Faerie Fire, Starry Wisp, Shining Smite: "can't benefit from the Invisible condition"): a lasting effect's part
+// `{ on: 'invisible', op: 'deny' }` on it. It keeps the condition (and a spell that ends on losing it is unchanged), and the condition's modifiers are left out in `sources`, so no Advantage on its
+// attacks, no Disadvantage on attacks against it and none on Initiative; sight.js `sees` shows it to everyone, and hiding (Invisible against its enemies) hides nothing. Read straight from the parts,
+// not through `modifiers`, which is where this is asked from.
+export const denied = (s, e) => !!e && (s?.effects ?? []).some((fx) => fx.parts.some((p) => !p.ended && p.target === e.id && p.modifier?.on === 'invisible' && p.modifier.op === 'deny'));
 // A creature's type, as far as the engine can tell (a pack monster's, its own, or Humanoid for a player character); null when it cannot say.
 // A form never changes it: SRD 5.2.1 Wild Shape and Polymorph both say the creature retains its creature type.
 export const typeOf = (t) => (t ? t.type ?? CONTENT.monsters[t.tpl]?.type ?? CONTENT.summons?.[t.tpl]?.type ?? (t.kind === 'pc' ? 'humanoid' : null) : null);
@@ -215,11 +220,11 @@ function* sources(s, e) {
     const G = gridOf(s.map), n = b.feet / FT, z0 = fx.zone.origin.z ?? 0, mine = footprint(e, e.pos, G);
     if (mine.some((f) => fx.zone.body.some((k) => { const [q, r] = k.split(',').map(Number); return gap(s, f, { q, r, z: z0 }) <= n; }))) yield { name: fx.name, modifiers: [b.modifier], level: 1, key: fx.id };
   }
-  const auras = aurasOn(s, e), spelled = spellImmune(s, e);
+  const auras = aurasOn(s, e), spelled = spellImmune(s, e), noInvisible = denied(s, e);
   for (const [id, inst] of conditionsOf(e)) {
     const def = conditionDef(id);
     // A condition an aura makes it immune to has no effect while it is in the aura (Aura of Courage); nor one a spell makes it immune to while the spell lasts (Heroism).
-    if (def && !auras.some((a) => a.immune.includes(id)) && !spelled.includes(id)) yield { name: def.name, modifiers: def.modifiers, level: inst.level ?? 1, condition: id };
+    if (def && !auras.some((a) => a.immune.includes(id)) && !spelled.includes(id) && !(noInvisible && id === 'invisible')) yield { name: def.name, modifiers: def.modifiers, level: inst.level ?? 1, condition: id };
   }
   for (const a of auras) if (a.modifiers.length) yield { name: a.name, modifiers: a.modifiers, level: 1 };
   for (const trait of CONTENT.monsters[e.tpl]?.traits ?? []) yield { name: trait.name, modifiers: trait.modifiers, level: 1 };

@@ -76,6 +76,8 @@ const FIXTURES = [
   base('quiet-ground', 'Quiet Ground', { level: 2, range: 120, duration: '10 minutes', concentration: true, target: { area: { shape: 'sphere', size: 20 } }, terrain: { silence: true }, tier: 'assist',
     effects: [{ manual: 'Sound made within or through the sphere.' }] }),
   base('clear-eyes', 'Clear Eyes', { level: 2, range: 'self', duration: '1 hour', target: { self: true }, tier: 'auto', effects: [{ modifier: { on: 'invisible', op: 'immune' } }] }),
+  base('bright-outline', 'Bright Outline', { level: 2, range: 60, duration: '1 minute', concentration: true, target: { creature: { count: 1 } }, tier: 'auto',
+    effects: [{ save: 'dex', onFail: [{ modifier: { on: 'invisible', op: 'deny' } }, { light: { bright: 5, dim: 0 } }] }] }),
   base('far-eyes', 'Far Eyes', { level: 6, range: 'touch', duration: '1 hour', target: { creature: { count: 1 } }, tier: 'auto', effects: [{ modifier: { on: 'senses', op: 'set', value: 120, scope: { sense: 'truesight' } } }] }),
   base('dry-feet', 'Dry Feet', { level: 3, range: 30, duration: '1 hour', target: { creature: { count: 10 } }, tier: 'assist', effects: [{ modifier: { on: 'surface', op: 'immune', scope: { surface: 'water' } } }] }),
   base('gill-breath', 'Gill Breath', { level: 3, range: 30, duration: '24 hours', target: { creature: { count: 10 } }, tier: 'auto', effects: [{ modifier: { on: 'breath', op: 'immune' } }] }),

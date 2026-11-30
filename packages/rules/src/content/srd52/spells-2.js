@@ -608,12 +608,14 @@ export const spells2 = [
     effects: [
       {"damage": "2d6", "type": "radiant"},
       {"modifier": {"on": "attack.received", "op": "advantage"}},
-      {"manual": "Shining Smite: it is cast right after the caster hits the target with a Melee weapon or an Unarmed Strike, and the engine does not check that hit. Until the spell ends the target also sheds Bright Light in a 5-foot radius and cannot benefit from the Invisible condition. The DM holds the caster to the trigger and applies the light and the Invisible rule."},
+      {"modifier": {"on": "invisible", "op": "deny"}},
+      {"light": {"bright": 5, "dim": 0}},
+      {"manual": "Shining Smite: it is cast right after the caster hits the target with a Melee weapon or an Unarmed Strike, and the engine does not check that hit. The DM holds the caster to that trigger."},
     ],
     higher: {"slot": {"damage": "1d6"}},
     roll: "none",
     tier: "assist", checked: true,
-    text: "Cast as a Bonus Action right after a Melee weapon or Unarmed Strike hit: the target takes 2d6 extra radiant damage (more with higher slots) and, while the caster concentrates, attack rolls against it have Advantage. The SRD gives the range as Self; it is entered as touch so the engine can reach the creature just hit. The DM checks that a hit came first and applies the Bright Light and the loss of Invisible.",
+    text: "Cast as a Bonus Action right after a Melee weapon or Unarmed Strike hit: the target takes 2d6 extra radiant damage (more with higher slots) and, while the caster concentrates, attack rolls against it have Advantage. The SRD gives the range as Self; it is entered as touch so the engine can reach the creature just hit. While the caster concentrates the target also sheds Bright Light in a 5-foot radius and gets no benefit from the Invisible condition (it keeps the condition, and is seen). The DM checks that a hit came first.",
   },
   {
     id: "silence", name: "Silence", source: "SRD 5.2.1",
