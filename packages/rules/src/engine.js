@@ -71,7 +71,7 @@ const handlers = buildHandlers([movement, attacks, casting, features, characters
     let answer = { reactor: t.id, take: null };
     if (a.take !== null && a.take !== undefined) {
       const o = p.ask.options.find((x) => x.reaction === a.take) || fail(`${t.name} can't answer with that.`);
-      if (a.slot !== undefined) (o.slots?.includes(a.slot)) || fail(o.slots ? `${o.name} can be cast with a level ${o.slots.join(', ')} slot.` : `${o.name} uses no spell slot.`);
+      if (a.slot !== undefined) (o.slots?.includes(a.slot)) || fail(o.slots ? `${o.name} can be cast ${o.slots.includes(0) ? 'with its free use (slot 0)' + (o.slots.some((l) => l > 0) ? ' or ' : '') : ''}${o.slots.some((l) => l > 0) ? `with a level ${o.slots.filter((l) => l > 0).join(', ')} slot` : ''}.` : `${o.name} uses no spell slot.`);
       answer = { reactor: t.id, take: o.reaction, ...(a.slot !== undefined ? { slot: a.slot } : {}) };
     } else if (a.slot !== undefined) fail('A slot is chosen only with a reaction to take.');
     const { action, ctx: was, answers } = p;

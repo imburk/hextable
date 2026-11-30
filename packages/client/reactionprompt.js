@@ -42,7 +42,8 @@ export function initReactionPrompt({ act, state, isDM }) {
   // What set it off, as far as the view says, in words. `me` is the creature asked.
   const trigger = (q, whom) => triggerText(q, whom, nameOf);
 
-  const cost = (o) => [o.slots?.length ? (o.slots.length === 1 ? `Spends a level ${o.slots[0]} spell slot` : `Spends a spell slot (level ${o.slots[0]} to ${o.slots.at(-1)})`) : '', o.ac !== undefined ? `Adds ${o.ac} to Armor Class` : '', o.kind === 'spell' ? `Uses your Bonus Action${o.free ? ' and one use of the feature' : ''}${o.ends ? `; ends your Concentration on ${o.ends}` : ''}` : 'Uses your Reaction'].filter(Boolean).join(' · ');
+  const lv = (l) => (l === 0 ? 'Free use' : `Level ${l}`);      // slot 0 is the feature's own free cast (engine/rolls.js, slotsFor)
+  const cost = (o) => [o.slots?.includes(0) ? `Uses a free cast of the feature${o.slots.length > 1 ? `, or spends a spell slot (level ${o.slots[1]}${o.slots.length > 2 ? ` to ${o.slots.at(-1)}` : ''})` : ' (no spell slot)'}` : o.slots?.length ? (o.slots.length === 1 ? `Spends a level ${o.slots[0]} spell slot` : `Spends a spell slot (level ${o.slots[0]} to ${o.slots.at(-1)})`) : '', o.ac !== undefined ? `Adds ${o.ac} to Armor Class` : '', o.kind === 'spell' ? `Uses your Bonus Action${o.free ? ' and one use of the feature' : ''}${o.ends ? `; ends your Concentration on ${o.ends}` : ''}` : 'Uses your Reaction'].filter(Boolean).join(' · ');
 
   function answer(n, take, slot) {
     if (sent || performance.now() < armedAt) return;
@@ -71,9 +72,9 @@ export function initReactionPrompt({ act, state, isDM }) {
     if (q.trigger === 'save') return lrCard(q, who, dm);
     const opts = q.options.map((o, i) => {
       const slots = o.slots ?? [], pick = slots.includes(slotPick[`${q.n}:${o.reaction}`]) ? slotPick[`${q.n}:${o.reaction}`] : slots[0];
-      const pickers = slots.length > 1 ? `<div class="rp-slots" role="group" aria-label="Spell slot level">${slots.map((l) => `<button type="button" data-slot="${l}" data-for="${esc(o.reaction)}" aria-pressed="${l === pick}">Level ${l}</button>`).join('')}</div>` : '';
+      const pickers = slots.length > 1 ? `<div class="rp-slots" role="group" aria-label="Spell slot level">${slots.map((l) => `<button type="button" data-slot="${l}" data-for="${esc(o.reaction)}" aria-pressed="${l === pick}">${lv(l)}</button>`).join('')}</div>` : '';
       return `<div class="rp-opt" data-option="${esc(o.reaction)}"><div class="rp-name">${esc(o.name)}</div><div class="rp-cost">${esc(cost(o))}</div>${pickers}
-        <button type="button" class="rp-take" data-take="${esc(o.reaction)}"${pick !== undefined ? ` data-slot-now="${pick}"` : ''}${sent ? ' disabled' : ''}>${dm ? 'Use' : 'Use'} ${esc(o.name)}${pick !== undefined && slots.length ? ` (level ${pick})` : ''}</button></div>`;
+        <button type="button" class="rp-take" data-take="${esc(o.reaction)}"${pick !== undefined ? ` data-slot-now="${pick}"` : ''}${sent ? ' disabled' : ''}>${dm ? 'Use' : 'Use'} ${esc(o.name)}${pick !== undefined && slots.length ? ` (${pick === 0 ? 'free use' : `level ${pick}`})` : ''}</button></div>`;
     }).join('');
     return `<div class="rp-card" role="alertdialog" aria-modal="${dm ? 'false' : 'true'}" aria-labelledby="rp-title" aria-describedby="rp-why">
       <h2 id="rp-title">${q.trigger === 'ownHit' ? (dm ? `${esc(who)} may smite` : 'Add a smite?') : dm ? `${esc(who)} can use a reaction` : 'Use a reaction?'}</h2>

@@ -328,22 +328,30 @@ export function rerollSave(s, t, abil, dc, onFail, from, ev, magic = undefined) 
   return null;
 }
 
+// The feature that casts Reaction spell `sp` for `e` with no slot, for one of its uses (the SRD Tiefling's Hellish Rebuke: `freeCast.spells`, once a
+// Long Rest; `freeCast.level` says the level it is cast at), or null: it names the spell, has a use left (or is at will), and asks nothing the
+// reaction cannot give (a slot or a use to pay with, a casting time of its own, the dark, a self-only cast of a spell aimed at others).
+export function freeReaction(e, sp) {
+  if (!sp?.def.reaction || sp.level < 1) return null;
+  return (e.feats ?? []).find((f) => { const c = f.freeCast; return c?.spells?.includes(sp.id) && !c.cost && !c.list && !c.time && !c.dark && (!c.self || sp.aim === 'self') && (c.atWill || (e.uses?.[f.id] ?? 0) > 0); }) ?? null;
+}
 // The spell slot levels this creature could cast this reaction spell with now: it knows it, is
 // not barred from spells (Rage), and has not spent a spell slot already this turn (SRD: one a
-// turn). A cantrip needs none: [0]. Empty if it cannot.
+// turn). A cantrip needs none: [0]. Empty if it cannot. A leveled spell its feature casts without a slot (`freeReaction`) is `0` first in the list:
+// a free use costs no slot, so the turn's one slot does not bar it, and it is what an instruction of `always` takes.
 export function slotsFor(s, e, sp) {
   if (e.form?.whole) return [];                                // a whole form (Polymorph) can't speak or cast spells
   if (untrainedGear(e).length) return [];                      // armour worn without training bars spellcasting (SRD "Armor Training")
   if (effectsOf(s).some((fx) => fx.source === e.id && fx.noSpells)) return [];
   if (sp.def.components?.includes('v') && silentAt(s, e.pos)) return [];       // Silence: no Verbal component can be spoken in the sphere (a reaction spell is neither offered nor cast)
   if (sp.level === 0) return [0];
-  if (s.encounter && (current(s) === e.id ? s.encounter.flags.slot : s.encounter.flags[`slot:${e.id}`])) return [];
-  const out = [];
+  const out = freeReaction(e, sp) ? [0] : [];
+  if (s.encounter && (current(s) === e.id ? s.encounter.flags.slot : s.encounter.flags[`slot:${e.id}`])) return out;
   for (let l = sp.level; l <= 9; l++) if ((e.slots?.[l] ?? 0) > 0) out.push(l);
   return out;
 }
-// What a player is offered for a reaction spell: its id and name, and the slot levels it can use.
-export const spellOffer = (r, slots, extra = {}) => ({ reaction: r.id, name: r.name, ...extra, ...(slots[0] > 0 ? { slots } : {}) });
+// What a player is offered for a reaction spell: its id and name, and the slot levels it can use (`0`: the feature's free use).
+export const spellOffer = (r, slots, extra = {}) => ({ reaction: r.id, name: r.name, ...extra, ...(slots[0] > 0 || (slots.length && SPELLS[r.id]?.level > 0) ? { slots } : {}) });
 
 // The damage types an attack deals, as far as its data says.
 export function attackTypes(atk) { return atk.dtypes ?? (atk.dtype ? [atk.dtype] : []); }

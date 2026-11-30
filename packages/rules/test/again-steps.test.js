@@ -30,8 +30,21 @@ const pyre = () => mantle({ id: "hb-againsteps-pyre", name: "Pyre Mantle", targe
 const slow = () => mantle({ id: "hb-againsteps-slow", name: "Mire Mantle", again: { time: "action", range: 30, target: { creature: { count: 1 } }, effects: [{ save: "str", onFail: [{ condition: "restrained" }] }] }, text: "A mantle of mire: one creature is held fast for as long as the spell lasts." });
 const flame = () => mantle({ id: "hb-againsteps-flame", name: "Hand Flame", level: 0, concentration: false, effects: [{ light: { bright: 20, dim: 20 } }],
   again: { time: "action", range: 60, target: { creature: { count: 1 } }, effects: [{ attack: "ranged", kind: "spell", onHit: [{ damage: "1d8", type: "fire" }] }], higher: { level: { 5: "2d8", 11: "3d8", 17: "4d8" } } }, text: "A flame in the hand that can be hurled." });
+// The party's Investiture shape (#1044): an Emanation aura that stays on its caster (`zone.caster`, `zone.still`) and a line of fire as a later action with its own steps and aim.
+const blaze = (over = {}) => mantle({ id: "hb-againsteps-blaze", name: "Blaze Mantle", target: { area: { shape: "emanation", size: 5 } },
+  zone: { on: ["enter", "turnEnd"], still: true, caster: [{ modifier: { on: "ac", op: "add", value: 1 } }] }, effects: [{ save: "dex", half: true, onFail: [{ damage: "1d10", type: "fire" }] }],
+  again: { time: "action", range: "self", target: { area: { shape: "line", size: 15, width: 5 } }, effects: [{ save: "dex", half: true, onFail: [{ damage: "4d8", type: "fire" }] }] },
+  text: "A ring of flame about the caster, who can throw a line of fire as an action.", ...over });
 const problems = (e) => lintEntry("spells", e, { strict: true, pack: "againsteps" });
 const clean = (e) => { const x = structuredClone(e); for (const k of Object.keys(x)) if (x[k] === undefined) delete x[k]; return x; };
+
+test("lint: an again with its own aim and steps stands beside a zone with `caster` and `still`; one with only `aim` or `open` does not (#1044)", () => {
+  assert.deepEqual(problems(clean(blaze())), []);
+  const bad = (e) => assert.match(JSON.stringify(problems(clean(e))), /again/);
+  bad(blaze({ again: { time: "action", aim: "new" } }));
+  bad(blaze({ again: { time: "action", open: true } }));
+  bad(blaze({ again: { time: "action", move: 30 } }));
+});
 
 test("lint: the form is { time, target, range, effects, higher? }, all three together, checked as a spell's own are", () => {
   const good = (e) => assert.deepEqual(problems(clean(e)), []);
@@ -104,6 +117,7 @@ test("no SRD spell uses the form (#1021's survey), and the reader says it", () =
   assert.match(read(dart()).lines.join("\n"), /as a Bonus Action/);
   assert.deepEqual(read(dart()).problems, []);
   assert.deepEqual(read(pyre()).problems, []);
+  assert.deepEqual(read(blaze()).problems, []);
   // every number of the later action is in the reader's list
   const at = r.numbers.map((n) => n.at);
   assert.ok(at.includes("again.target.area.size"), at.join(" "));
@@ -116,7 +130,7 @@ test("no SRD spell uses the form (#1021's survey), and the reader says it", () =
 const DM = { role: "dm", userId: "dm" }, PAT = { role: "player", userId: "pat" }, BEN = { role: "player", userId: "ben" };
 const ok = (r) => { assert.ok(r.ok, r.error); return r; };
 const bad = (r, re) => { assert.equal(r.ok, false, "should be refused"); assert.match(r.error, re); };
-const ALL = [mantle(), orb(), dart(), balm(), pyre(), slow(), flame()].map(clean);
+const ALL = [mantle(), orb(), dart(), balm(), pyre(), blaze(), slow(), flame()].map(clean);
 const PACK = { format: "hextable-pack", v: 1, pack: { id: "againsteps", name: "againsteps", version: 1, license: "CC0, by the author", attribution: "Written for a test." }, spells: ALL };
 const withPack = (fn) => { const loaded = loadPack(PACK); assert.ok(loaded.ok, JSON.stringify(loaded.problems)); return using(overlayOf([loaded.pack]), fn); };
 function field(seed = 5) {
@@ -301,6 +315,21 @@ test("a point aim: within the later action's own range from the caster, and a pl
   s.map.regions[s.map.regions.length - 1].revealed = false;
   const dm = ok(apply(s, { type: "again", actor: "wizard", effect: fx.id, hex: { q: 10, r: 0 } }, DM)).events;
   assert.ok(dm.find((x) => x.type === "act").targets.includes(lurker.id));
+}));
+
+test("beside a zone with `caster` and `still` (#1044): the line goes out from the caster and the aura stays", () => withPack(() => {
+  const s = field();
+  const foe = spawn(s, "goblin-warrior", 3, 0);
+  fight(s); turnOf(s, "wizard");
+  ok(apply(s, { type: "cast", actor: "wizard", spell: "hb-againsteps-blaze" }, PAT));
+  const fx = fxOf(s, "hb-againsteps-blaze");
+  assert.ok(fx.zone, "the cast laid the zone");
+  next(s, "wizard");
+  const before = s.entities[foe.id].hp;
+  const ev = ok(apply(s, { type: "again", actor: "wizard", effect: fx.id, hex: { q: 3, r: 0 } }, PAT)).events;
+  assert.ok(ev.some((x) => x.type === "save" && x.abil === "dex"), "the line's own save");
+  assert.ok(s.entities[foe.id].hp <= before);
+  assert.ok(fxOf(s, "hb-againsteps-blaze").zone, "the zone is still there");
 }));
 
 test("beside a zone: the mantle's own area still goes off at the end of a turn, and the later action is the cone", () => withPack(() => {

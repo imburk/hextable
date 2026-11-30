@@ -125,7 +125,10 @@ export function reactionsOf(e) {
   // A companion that can't attack (a familiar) makes no Opportunity Attack and no attack as a Reaction.
   const strikes = !e.bond?.noAttack;
   if (opportunityAttack(e)) out.push({ id: OPPORTUNITY, name: 'Opportunity Attack', kind: 'attack', on: 'leave', options: ['always', 'never', 'ask'], dflt: 'always' });
-  for (const id of e.spells ?? []) {
+  // A Reaction spell held only through a feature's `freeCast.spells` (the owner's 2014 Tiefling's Hellish Rebuke) is a reaction too; the SRD Tiefling's is also an innate spell.
+  const held = new Set(e.spells ?? []);
+  for (const f of e.feats ?? []) for (const id of f.freeCast?.spells ?? []) if (SPELLS[id]?.def.reaction && !f.freeCast.cost) held.add(id);
+  for (const id of held) {
     const sp = SPELLS[id], r = sp?.def.reaction;
     if (!r) continue;
     const ac = acGain(sp.def);
