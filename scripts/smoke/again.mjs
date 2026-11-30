@@ -226,11 +226,12 @@ export default async function again(browser, url) {
         });
 
         await run.do('Fenn casts Moonbeam a little way from the ogre (set up through act)', async () => {
-          // A point the engine takes (asked of a copy of the game), 2 or 3 cells from the ogre, so the move onto it is a real one and nobody is in the beam at the cast.
+          // A point the engine takes (asked of a copy of the game), 3 or 4 cells from the ogre, so the move onto it is a real one and nobody is in the beam at the cast. The ogre is
+          // Large: its space reaches a cell past its own, so a beam 2 cells off could already hold it, and a beam moved onto a creature already in it sets nothing off (casting.js `entered`).
           from = await page.evaluate(async ([f, t]) => {
             const h = window.hextable, S = h.state, { apply } = await import('./shared/engine.js'), G = (await import('./shared/grid.js')).gridOf(S.map);
             const at = S.entities[t].pos, me = S.entities[f].pos, busy = Object.values(S.entities).filter((e) => !e.dead).map((e) => e.pos);
-            const cells = G.range(at, 3).filter((c) => G.dist(c, at) >= 2 && busy.every((b) => G.dist(b, c) > 1)).sort((a, b) => G.dist(a, me) - G.dist(b, me));
+            const cells = G.range(at, 4).filter((c) => G.dist(c, at) >= 3 && busy.every((b) => G.dist(b, c) > 2)).sort((a, b) => G.dist(a, me) - G.dist(b, me));
             for (const c of cells) if (apply(structuredClone(S), { type: 'cast', actor: f, spell: 'moonbeam', hex: { q: c.q, r: c.r } }, { role: 'dm', userId: 'smoke' }).ok) return { q: c.q, r: c.r };
             return null;
           }, [fenn, target]);
@@ -366,13 +367,14 @@ export default async function again(browser, url) {
           await shot('12-own-armed');
         });
 
+        // The cone may catch one of the party too (random maps: Brenna stood beside the ogre in #1053's CI), so the hint is read for the ogre among those caught.
         await run.do('a tap on the ogre lights the cone over it, the hint names it and the die waits', async () => {
           await closePanels(page);
           await tapHex(spot);
           await wait(page, () => window.hextable.mode.pinned);
           await sleep(300);
           const v = await view();
-          if (!v.die || !v.area || v.again !== fx || !/Granite Mantle catches Target/.test(v.hint ?? '')) throw new Error(`marked: ${JSON.stringify(v)}`);
+          if (!v.die || !v.area || v.again !== fx || !/Granite Mantle catches (.+, )?Target\b/.test(v.hint ?? '')) throw new Error(`marked: ${JSON.stringify(v)}`);
           before = await state(page, (S) => ({ n: S.timeline.length, cast: S.timeline.filter((e) => e.type === 'cast').length, effects: S.effects.length }));
           await shot('13-own-marked');
         });
