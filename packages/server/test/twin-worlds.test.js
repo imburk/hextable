@@ -3386,3 +3386,45 @@ test("again (twin 3): a repeat on a hidden holder that is alive, dead or removed
   ];
   for (const end of ["dead", "removed"]) twin(GLYPH(steps), { hide: HOLDER(false, undefined), plain: HOLDER(false, end) });
 });
+
+// A Hit Point maximum drained (`maxHp` step, #1015): a Wight drains a second creature, then the DM hides both and the party does not know of either. In one world
+// the hidden creature carries the drain (`maxLost`, a lowered maximum, or dead at a maximum of 0); in the other it was never drained. The fight itself is in both
+// worlds (a creature in a fight is seen), so the hidden thing is the state of the creature, and what is sent about it, not a counter. Every player is sent the same bytes.
+const DRAIN_SCRIPT = {
+  players: ["Pat"],
+  setup(w) {
+    const s = w.state;
+    for (const id of Object.keys(s.entities)) if (s.entities[id].side !== "party") delete s.entities[id];
+    for (const k of Object.keys(s.map.levels[0].tiles)) s.map.levels[0].tiles[k] = { t: "grass" };
+    w.must({ type: "setting", key: "autoEngage", value: false });
+    for (const [id, q, r] of [["fighter", 0, 0], ["rogue", -2, 0], ["cleric", -2, 1], ["wizard", -2, 2]]) w.must({ type: "place", actor: id, to: { q, r } });
+    Object.assign(s.entities.fighter, { owner: w.ids.Pat, ownerName: "Pat" });
+    w.must({ type: "spawn", monster: "wight", at: { q: 3, r: 0 }, name: "Drainer" });
+    w.must({ type: "spawn", monster: "goblin-warrior", at: { q: 4, r: 0 }, name: "Drained" });
+    const wight = byName(w, "Drainer"), foe = byName(w, "Drained");
+    Object.assign(foe, { hp: 40, maxHp: 40 });
+    foe.abil.con = -100;
+    w.must({ type: "startEncounter", center: { q: 0, r: 0 }, radius: 8 });
+    turnOf(w, wight.id);
+    w.must({ type: "act", actor: wight.id, action: "life-drain", target: foe.id });
+    assert.ok(foe.maxLost > 0, "the drain landed");
+    w.must({ type: "endEncounter" });
+    w.must({ type: "reveal", actor: wight.id, hidden: true });
+    w.must({ type: "reveal", actor: foe.id, hidden: true });
+    w.putIn();
+  },
+  steps: [
+    { by: "Pat", act: { type: "move", actor: "fighter", to: { q: 1, r: 0 } } },
+    { by: "dm", act: (w) => ({ type: "harm", actor: byName(w, "Drained").id, amount: 1, dtype: "fire" }), allowError: true },      // refused for the dead one, in both worlds alike
+    { by: "Pat", act: { type: "move", actor: "fighter", to: { q: 0, r: 0 } } },
+  ],
+};
+// `drained`: how the hidden creature stands in the world that has the drain; the other world has the creature as it was before the drain.
+const UNDRAINED = (w) => { const foe = byName(w, "Drained"); foe.maxHp += foe.maxLost; foe.hp = 40; delete foe.maxLost; };
+test("maxHp drain (twin): a hidden creature whose maximum was lowered is sent the same as one that was never drained", () => {
+  twin(DRAIN_SCRIPT, { hide: () => {}, plain: UNDRAINED });
+});
+test("maxHp drain (twin 2): a hidden creature drained to a maximum of 0 (dead) is sent the same as one that died undrained", () => {
+  const dead = (lost) => (w) => { const foe = byName(w, "Drained"); UNDRAINED(w); if (lost) { foe.maxLost = foe.maxHp; foe.maxHp = 0; } foe.hp = 0; foe.dead = true; };
+  twin(DRAIN_SCRIPT, { hide: dead(true), plain: dead(false) });
+});

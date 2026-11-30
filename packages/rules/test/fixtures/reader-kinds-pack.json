@@ -671,6 +671,18 @@
                       "remains": "dust"
                     }
                   ]
+                },
+                {
+                  "maxHp": {
+                    "drain": 1,
+                    "of": "cold"
+                  }
+                },
+                {
+                  "heal": {
+                    "drain": 0.5,
+                    "of": "cold"
+                  }
                 }
               ],
               "onMiss": [

@@ -12,7 +12,7 @@
 import { BRANCHES, SIZES, SPELL_KINDS, SPELL_ROLLS, STEPS } from './content/schema.js';
 import { roll } from './rng.js';
 import { srcOf } from './homebrew.js';
-import { effectsOf, release, useUp } from './durations.js';
+import { effectsOf, lowerMaxHp, release, useUp } from './durations.js';
 import { controlWater } from './tides.js';
 
 // A target above a step's `largest` (#495). The note about it names the creature that acted (`actor`), so the player's view keeps it only where it
@@ -145,6 +145,7 @@ function summarise(def) {
     return { short: dmg(step.onFail) ?? `${step.save.toUpperCase()} save`, long: `${what}, ${step.save.toUpperCase()} save${step.half ? ' for half' : ''}` };
   }
   if (kind === 'damage') return { short: dmg([step]), long: `${dmg([step])}, always hits` };
+  if (kind === 'maxHp') return { short: 'drain max', long: `Lowers the Hit Point maximum by the ${step.maxHp.of ? `${step.maxHp.of} ` : ''}damage taken` };
   if (kind === 'heal' && isDrain(step)) return { short: 'drain', long: `Regain ${step.heal.drain === 1 ? 'all' : 'half'} the damage dealt` };
   if (kind === 'heal') return { short: `heal ${step.heal}`, long: `Heal ${step.heal}` };
   if (kind === 'tempHp') return { short: `${step.tempHp} temp HP`, long: `${step.tempHp} Temporary Hit Points` };
@@ -522,8 +523,8 @@ function exec(s, ev, kit, f, step, at) {
   if (t === null) return handOver(`The engine has nobody to apply this part of ${f.src.name} to. ${kit.whyNobody?.(f.src) ?? ''}The DM applies it.`);
   for (const tag of step.when ?? []) {
     const ok = kit.judge(tag, { attacker: e, target: t, mode: f.mode }, s);
-    if (ok === null) { if (kind === 'damage') f.dealt = 0; return handOver(`Part of ${f.src.name} depends on "${tag}", which the engine cannot judge yet. The DM applies it if it holds.`); }
-    if (!ok) { if (kind === 'damage') f.dealt = 0; return; }       // a damage step that did not run dealt nothing, whatever an earlier one did (a drain after it heals 0)
+    if (ok === null) { if (kind === 'damage') { f.dealt = 0; f.dealtBy = {}; } return handOver(`Part of ${f.src.name} depends on "${tag}", which the engine cannot judge yet. The DM applies it if it holds.`); }
+    if (!ok) { if (kind === 'damage') { f.dealt = 0; f.dealtBy = {}; } return; }       // a damage step that did not run dealt nothing, whatever an earlier one did (a drain after it heals 0)
   }
 
   if (kind === 'attack') {
@@ -617,7 +618,7 @@ function exec(s, ev, kit, f, step, at) {
       f.i++;
     }
     // A spell a reaction blocks does it no damage (Shield against Magic Missile).
-    f.dealt = 0;
+    f.dealt = 0; f.dealtBy = {};
     if (f.src.blocked?.includes(t.id)) return;
     const cut = f.cut;
     if (cut?.less !== undefined) delete f.cut;                             // a reduction is taken off the attack's damage once
@@ -627,6 +628,9 @@ function exec(s, ev, kit, f, step, at) {
     const at0 = ev.length;
     kit.damage(s, t, kit.dealt(s, e, t, parts, { hit: !!f.hit, weapon: !!f.weapon, cantrip: !!f.src.cantrip, ...(f.src.spell ? { spellId: f.src.spell } : {}) }, !!f.crit), null, ev, { crit: !!f.crit, ...(cut ? { cut } : {}) });
     f.dealt = (ev.slice(at0).reduce((n, x) => n + (x.type === 'damage' && x.target === t.id ? x.amount : 0), 0));
+    // The same amount by damage type (`of` on a drain or a `maxHp` step): the Vampire's Bite takes its Necrotic part, not the Piercing that lands with it.
+    f.dealtBy = {};
+    for (const x of ev.slice(at0)) if (x.type === 'damage' && x.target === t.id) f.dealtBy[x.dtype] = (f.dealtBy[x.dtype] ?? 0) + x.amount;
     // What this damage does to a creature it brought to 0 Hit Points (`onZero`) or killed
     // (`onKill`), whatever the save did to the amount. The stack runs the last pushed first.
     for (const [name, now] of [['onKill', wasAlive && t.dead], ['onZero', wasUp && t.hp <= 0]]) {
@@ -642,6 +646,14 @@ function exec(s, ev, kit, f, step, at) {
     f.src.countered = true;
     return;
   }
+  // `maxHp: { drain: 1, of? }`: the target's Hit Point maximum goes down by the damage (of that type, with `of`) the damage step before it dealt to it. A maximum of 0 kills it (durations.js `lowerMaxHp`).
+  // It comes before the rule below: it runs on a half-damage success too, by the halved damage the creature took (the Succubus's Draining Kiss: "Failure or Success: The target's Hit Point maximum
+  // decreases by an amount equal to the damage taken"); a save with no `half` never comes here on a success.
+  if (kind === 'maxHp') {
+    const n = step.maxHp.of ? f.dealtBy?.[step.maxHp.of] ?? 0 : f.dealt ?? 0;
+    if (!(n > 0) || t.dead) return;
+    return void lowerMaxHp(s, ev, t, n, true);
+  }
   if (f.half) return;                                                 // a successful save halves damage and skips the rest
   // Creatures made in the spaces the cast named, bound to the caster (docs/specs/companions.md, Decision 2).
   // The spell is aimed at its caster, so the target is the caster; the cast checked every choice and space.
@@ -656,7 +668,7 @@ function exec(s, ev, kit, f, step, at) {
   // A drain heal (`heal: { drain }`): the acting creature regains that part of the damage the damage step before it dealt to this target, rounded down; 0 is nothing, and no event.
   // It is healing as any is (engine/rolls.js `heal`), for the one who dealt the damage, not for the target.
   if (kind === 'heal' && isDrain(step)) {
-    const n = Math.floor((f.dealt ?? 0) * step.heal.drain), who = f.actor ? s.entities[f.actor] : null;
+    const n = Math.floor((step.heal.of ? f.dealtBy?.[step.heal.of] ?? 0 : f.dealt ?? 0) * step.heal.drain), who = f.actor ? s.entities[f.actor] : null;
     if (!(n > 0) || !who || who.dead) return;
     return kit.heal(s, who, n, ev, { by: f.actor }, f);
   }

@@ -280,7 +280,7 @@ const SPELL_KEYS = ['id', 'name', 'source', 'level', 'school', 'classes', 'time'
 const STEP_KEYS = {
   attack: ['kind', 'bonus', 'advantageIf'], save: ['half', 'dc', 'advantageIf'], damage: ['type', 'times', 'withHit'], heal: ['addMod', 'atLeast'], tempHp: ['addMod', 'atLeast'], condition: ['ends', 'escape', 'largest', 'holds', 'escapeDis', 'whileHeld'],
   modifier: ['ends', 'to'], confuse: ['ends'], move: ['dir', 'largest'], fall: [], set: ['of', 'from'], reveal: [], resource: [], counter: [], teleport: ['see', 'familiarity'], cure: [], kill: [], remains: [],
-  endConcentration: [], imbue: [], grant: [], stabilize: [], resize: [], polymorph: ['cr', 'types', 'not', 'size', 'keep', 'early'], meld: [], glyph: [], portal: [], light: ['replaces'], dispel: ['dc'], revive: ['within', 'unit'], eachTurn: [], endSpell: [], release: [], arm: [], command: [], ward: [], sense: ['feet'], cut: [], water: [], overgrow: [], wall: [], upfall: [], manual: [], summon: ['forms', 'types', 'variants', 'count', 'reassert', 'on', 'over', 'one', 'bond'],
+  endConcentration: [], maxHp: [], imbue: [], grant: [], stabilize: [], resize: [], polymorph: ['cr', 'types', 'not', 'size', 'keep', 'early'], meld: [], glyph: [], portal: [], light: ['replaces'], dispel: ['dc'], revive: ['within', 'unit'], eachTurn: [], endSpell: [], release: [], arm: [], command: [], ward: [], sense: ['feet'], cut: [], water: [], overgrow: [], wall: [], upfall: [], manual: [], summon: ['forms', 'types', 'variants', 'count', 'reassert', 'on', 'over', 'one', 'bond'],
 };
 const MOD_KEYS = ['on', 'op', 'value', 'types', 'scope', 'against', 'uses', 'once', 'onFail', 'cost', 'except', 'stack', 'spell', 'from', 'magic', 'when', 'atLeast', 'fades'];
 
@@ -374,6 +374,12 @@ class Reading {
   }
   bad(text) { if (this.problems.length < READER_LIMITS.problems) this.problems.push(cap(text, READER_LIMITS.line)); }
   num(at, value, unit) { if (this.numbers.length < READER_LIMITS.numbers) this.numbers.push({ at, value, unit }); }
+  // `of` on a drain heal or a `maxHp` step: a damage type of the closed list that a damage step before it in the same list has.
+  drainOf(of, at, o) {
+    if (of === undefined) return;
+    if (!DAMAGE_TYPES.includes(of)) this.bad(`Step ${at}: \`of\` is a damage type.`);
+    else if (!(o.damageTypes ?? []).includes(of)) this.bad(`Step ${at}: \`of: '${of}'\` needs a damage step of that type before it in the same list.`);
+  }
   odd(obj, known, where) {
     for (const k of Object.keys(obj)) if (!known.includes(k)) this.bad(`${where} has a key ${shown(k)} the engine does not use.`);
   }
@@ -885,7 +891,7 @@ class Reading {
     steps.forEach((st, i) => {
       const at = `${path}.${i}`;
       const prev = i > 0 && isObj(steps[i - 1]) ? STEPS.find((k) => k in steps[i - 1]) : null;
-      this.step(st, at, depth, i === 0 ? who : this.again(who), { ...o, afterDamage: prev === 'damage', afterKill: steps.slice(0, i).some((x) => isObj(x) && 'kill' in x), damageBefore: steps.slice(0, i).some((x) => isObj(x) && 'damage' in x) });
+      this.step(st, at, depth, i === 0 ? who : this.again(who), { ...o, afterDamage: prev === 'damage', afterKill: steps.slice(0, i).some((x) => isObj(x) && 'kill' in x), damageBefore: steps.slice(0, i).some((x) => isObj(x) && 'damage' in x), damageTypes: (() => { const d = (x) => isObj(x) && 'damage' in x, last = steps.slice(0, i).findLastIndex(d), first = steps.slice(0, last + 1).findLastIndex((x) => !d(x)) + 1; return steps.slice(first, last + 1).map((x) => x.type); })() });
     });
   }
   // The subject of a step after the first in its list.
@@ -1080,10 +1086,11 @@ export const STEP_SENTENCES = {
   heal({ st, at, Who, say, o }) {
     // `heal: { drain }` (effects.js): no dice, a part of the damage the damage step before it dealt, regained by whoever dealt it.
     if (isObj(st.heal) && 'drain' in st.heal) {      // a heal amount written as an object (a die by level: Monk) is read as any heal
-      if ( Object.keys(st.heal).length !== 1 || ![0.5, 1].includes(st.heal.drain)) this.bad(`Step ${at}: a drain heal is \`{ drain: 0.5 }\` or \`{ drain: 1 }\`.`);
-      else { this.num(`${at}.heal.drain`, st.heal.drain, 'of the damage dealt'); if (!o.damageBefore) this.bad(`Step ${at}: a drain heal comes after a damage step in the same list.`); }
+      if (!Object.keys(st.heal).every((k) => ['drain', 'of'].includes(k)) || ![0.5, 1].includes(st.heal.drain)) this.bad(`Step ${at}: a drain heal is \`{ drain: 0.5 }\` or \`{ drain: 1 }\`, with an optional damage type \`of\`.`);
+      else { this.num(`${at}.heal.drain`, st.heal.drain, 'of the damage dealt'); if (!o.damageBefore) this.bad(`Step ${at}: a drain heal comes after a damage step in the same list.`); this.drainOf(st.heal.of, at, o); }
       for (const k of ['addMod', 'atLeast']) if (st[k] !== undefined) this.bad(`Step ${at}: a drain heal has no \`${k}\`.`);
-      return say(`The attacker regains Hit Points equal to ${st.heal.drain === 1 ? '' : 'half '}the damage dealt (drain ${st.heal.drain}), rounded down.`);
+      const ofT = DAMAGE_TYPES.includes(st.heal.of) ? `${cap1(st.heal.of)} ` : '';
+      return say(`The attacker regains Hit Points equal to ${st.heal.drain === 1 ? '' : 'half '}the ${ofT}damage dealt (drain ${st.heal.drain}), rounded down.`);
     }
     const hl = this.amt(st.heal, `${at}.heal`);
     if (hl === null) this.bad(`Step ${at}: the healing is not dice.`); else if (isDice(st.heal)) this.num(`${at}.heal`, st.heal, 'dice');
@@ -1239,6 +1246,15 @@ export const STEP_SENTENCES = {
     if (i.attackAdd !== undefined) { does.push(isObj(i.attackAdd) ? `its attack rolls add the holder's ${shown(i.attackAdd.mod)} modifier${isInt(i.attackAdd.min) ? ` (at least ${i.attackAdd.min})` : ''}` : `its attack rolls add ${i.attackAdd}`); if (isObj(i.attackAdd)) deepNums(this, i.attackAdd, `${at}.imbue.attackAdd`, 'amount'); }
     if (Array.isArray(i.types)) does.push(`its damage may be ${i.types.map(shown).join(' or ')} instead of its own type (the engine takes the one that hurts the target most)`);
     say(`${Who} changes ${bits.length ? bits.join(', ') : 'a weapon it holds'}, named when it is cast or used, for as long as the effect lasts: ${does.join('; ') || 'nothing the engine reads'}. The change ends if it is cast or used again, or the weapon is no longer held.`);
+  },
+  // `maxHp: { drain: 1, of? }` (effects.js): the target's Hit Point maximum goes down by the damage the damage step before it dealt (of that type, with `of`).
+  maxHp({ st, at, say, o }) {
+    const m = st.maxHp;
+    if (!isObj(m) || !Object.keys(m).every((k) => ['drain', 'of'].includes(k)) || m.drain !== 1) return this.bad(`Step ${at}: \`maxHp\` is \`{ drain: 1 }\` or \`{ drain: 1, of: <damage type> }\`.`);
+    this.num(`${at}.maxHp.drain`, m.drain, 'of the damage taken');
+    if (!o.damageBefore) this.bad(`Step ${at}: a \`maxHp\` step comes after a damage step in the same list.`);
+    this.drainOf(m.of, at, o);
+    say(`The target's Hit Point maximum decreases by the ${DAMAGE_TYPES.includes(m.of) ? `${cap1(m.of)} ` : ''}damage taken. After a save for half damage it is lowered on a success too, by the halved damage taken (the one step after the damage that a success does not skip). At a maximum of 0 the creature dies.`);
   },
   endConcentration({ Who, say }) { say(`${Who} loses Concentration on whatever it is concentrating on.`); },
   // engine/rolls.js `stabilise`.
