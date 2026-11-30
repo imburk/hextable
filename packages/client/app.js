@@ -25,7 +25,7 @@ import { autoPlays } from './shared/ai.js';
 import { aiAction } from './standin.js';
 import { conditionName, conditionPhrase } from './shared/modifiers.js';
 import { holdWords, heldEndText, noteText, previewState, targetRefusals } from './grapple.js';
-import { slotMenu, slotFor } from './upcast.js';
+import { slotMenu, slotFor, sizedAt } from './upcast.js';
 import { inReach, aimFeet, reachEdge, farWords } from './aimrange.js';
 import { offerOf, offers, waitingFor, reachOf, moveLabel, forgoLabel, offerWords, waitWords, giveUpLabel } from './allowance.js';
 import { initSpawnFind } from './spawnfind.js';
@@ -766,7 +766,8 @@ const selfCast = (e, id) => {
 // A spell with nothing to aim when it is cast: one on its caster, or (#1019) one whose cast only opens its later action (`again.open`: the engine reads no aim), unless the mode is that later action's.
 const unaimed = (sp) => castsUnaimed(sp, !!mode.again);
 // #1034: the spell the aim reads: the later action's own record when the mode is a later action with an aim of its own (its target and range), else the spell.
-const aimOf = () => aimSpell(SPELLS[mode.id], !!mode.again);
+// #1064: the area is laid out at the slot picked (or the item's level), as the engine casts it; a later action of a running spell has its own area.
+const aimOf = () => { const sp = aimSpell(SPELLS[mode.id], !!mode.again); return mode.again ? sp : sizedAt(sp, mode.item ? mode.item.level ?? mode.item.base : slotOf(S.entities[selId], sp)); };
 // Who a spell mode may be aimed at, as the engine lists them (a later action of its own: by its own range).
 const spellTargets = (e, sp) => (mode.again && laterSpell(SPELLS[mode.id]) ? laterTargets(S, e, sp) : targetsFor(S, e, { spell: mode.id }));
 // #1011: a spell's later action. Nothing to aim ('same', or a spell on its caster): one tap sends it. Otherwise the cast's own aim (area, line, creatures) is armed with `mode.again`.

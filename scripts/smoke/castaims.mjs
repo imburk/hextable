@@ -28,6 +28,7 @@ export default async function castaims(browser, url) {
         const idle = () => wait(page, () => !window.hextable.timeline.busy(), null, 20000);
         const chars = [
           { name: 'Ria', class: 'wizard', level: 17, spells: ['telekinesis'], at: { q: -4, r: 3, z: 0 }, abilities: { str: 8, dex: 14, con: 14, int: 20, wis: 12, cha: 10 } },
+          { name: 'Mira', class: 'wizard', level: 5, spells: ['fog-cloud'], at: { q: 0, r: -5, z: 0 }, abilities: { str: 8, dex: 14, con: 14, int: 18, wis: 12, cha: 10 } },
           { name: 'Fenn', class: 'druid', level: 9, spells: ['plant-growth'], at: { q: 4, r: 3, z: 0 }, abilities: { str: 8, dex: 14, con: 14, int: 10, wis: 18, cha: 10 } },
         ];
         let ria, fenn, rat;       // `rat` is the creature Telekinesis moves
@@ -45,7 +46,7 @@ export default async function castaims(browser, url) {
             const D = await import('./shared/derive.js'), h = window.hextable;
             for (const c of list) h.act({ type: 'addCharacter', record: D.derive({ name: c.name, class: c.class, level: c.level, abilities: c.abilities, skills: [], spells: c.spells }).record, at: c.at });
           }, chars);
-          await wait(page, () => ['Ria', 'Fenn'].every((n) => Object.values(window.hextable.state.entities).some((e) => e.name === n)));
+          await wait(page, () => ['Ria', 'Mira', 'Fenn'].every((n) => Object.values(window.hextable.state.entities).some((e) => e.name === n)));
           ria = await state(page, (S) => Object.values(S.entities).find((e) => e.name === 'Ria').id);
           fenn = await state(page, (S) => Object.values(S.entities).find((e) => e.name === 'Fenn').id);
           await closePanels(page);
@@ -98,6 +99,34 @@ export default async function castaims(browser, url) {
           if (r[0] || r[1] || !r[2]) throw new Error(`overgrown at the three cells [left out, left out, put back]: ${JSON.stringify(r)}`);
           await wait(page, () => window.hextable.mode.kind !== 'spell', null, 8000);
           await shot('6-pg-done');
+        });
+
+        await run.do('Fog Cloud (#1064): the lit area grows from level 1 to level 3, and picking the slot again redraws it', async () => {
+          await chip(page, 'Mira');
+          const mira = await state(page, (S) => Object.values(S.entities).find((e) => e.name === 'Mira').id);
+          await panelTab(page, 'spells');
+          await page.click('#ap-spells [data-row="spell:fog-cloud"]');
+          await wait(page, () => window.hextable.mode.kind === 'spell' && window.hextable.mode.id === 'fog-cloud');
+          // the sheet stays up at its slot choices; the aim is marked on the renderer's own tap, which does not close it
+          const spot = await state(page, (S, i) => { const p = S.entities[i].pos; return { q: p.q, r: p.r + 5, z: p.z }; }, mira);
+          await page.evaluate((h) => window.hextable.R.onTap({ hex: h }), spot);
+          await wait(page, () => window.hextable.mode.aim);
+          await sleep(400);
+          const small = await view();
+          if (small.shaded < 7 || !/Fog Cloud catches/.test(small.hint ?? '')) throw new Error(`level 1: ${JSON.stringify(small)}`);
+          await shot('7-fog-1');
+          await page.click('#ap-choices [data-ch="slot"][data-v="3"]');
+          await wait(page, () => window.hextable.mode.slot === 3);
+          await sleep(400);
+          const big = await view();
+          if (big.shaded <= small.shaded * 3) throw new Error(`the area did not grow with the slot: level 1 ${small.shaded} cells, level 3 ${big.shaded}`);
+          await shot('8-fog-3');
+          await page.click('#ap-choices [data-ch="slot"][data-v="1"]');
+          await wait(page, () => window.hextable.mode.slot === 1);
+          await sleep(400);
+          const back = await view();
+          if (back.shaded !== small.shaded) throw new Error(`level 1 again: ${back.shaded} cells, was ${small.shaded}`);
+          await closePanels(page);
         });
 
         await run.do('a rat joins: the fight starts, and it is the wizard\'s turn', async () => {

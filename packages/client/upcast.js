@@ -1,7 +1,7 @@
 // Casting a levelled spell with a higher slot (issue #604): which slots may pay for it, which is the default, and what each one adds.
 // Preview only. The engine checks `cast.slot` (engine/casting.js) and scales the spell (scaleSteps, targetCount); this module only reads
 // the same data to say it in words, with the same helpers, so what the menu promises is what the engine does.
-import { targetCount } from './shared/effects.js';
+import { areaAt, targetCount } from './shared/effects.js';
 import { slotLevels, higherText } from './classes.js';
 
 // The slot levels that may pay for the spell, lowest first (the creature's `slots`, a Warlock's being Pact Magic's: one level). A cantrip needs none.
@@ -51,3 +51,7 @@ export function slotMenu(e, sp) {
   if (!rows.some((r) => r.adds)) return null;
   return { levels: rows, def: levels[0] };
 }
+
+// #1064: the spell as the aim lays it out at the slot to be cast with: `higher.slot.size` (Fog Cloud, Confusion) makes its area larger, as the engine's cast does (`areaAt`).
+// The same spell record when its area does not grow (or the level is not known); otherwise a copy with the area at that level.
+export const sizedAt = (sp, level) => (sp?.area && sp.def?.higher?.slot?.size && level ? { ...sp, area: areaAt(sp.def, sp.area, level) } : sp);

@@ -112,6 +112,7 @@ export const OP_WORDS = {
   floor: (v, h) => `any d20 roll lower than ${v} counting as ${v} on ${h}`,
   proficient: (v, h) => `proficiency on ${h}`,
   critDie: (v, h) => `${v} added to ${h}`,
+  mul: (v, h) => `${h} multiplied by ${v}`,
   baseAc: (v, h) => `${h} worked out from a base of ${v}, in place of its own base if that is better (it uses one way of working it out, and a Shield and bonuses still add). The engine puts it only on a built character that wears no armor; for any other creature it tells the DM, who decides and sets the number`,
 };
 // Situations the engine tests (`when`, `advantageIf`).
@@ -286,7 +287,7 @@ const SPELL_KEYS = ['id', 'name', 'source', 'level', 'school', 'classes', 'time'
 const STEP_KEYS = {
   attack: ['kind', 'bonus', 'advantageIf'], save: ['half', 'dc', 'advantageIf'], damage: ['type', 'times', 'withHit'], heal: ['addMod', 'atLeast'], tempHp: ['addMod', 'atLeast'], condition: ['ends', 'escape', 'largest', 'holds', 'escapeDis', 'whileHeld'],
   modifier: ['ends', 'to'], confuse: ['ends'], move: ['dir', 'largest'], fall: [], set: ['of', 'from'], reveal: [], resource: [], counter: [], teleport: ['see', 'familiarity'], cure: [], kill: [], remains: [],
-  endConcentration: [], maxHp: [], imbue: [], grant: [], stabilize: [], resize: [], polymorph: ['cr', 'types', 'not', 'size', 'keep', 'early'], meld: [], glyph: [], portal: [], light: ['replaces'], dispel: ['dc'], revive: ['within', 'unit'], eachTurn: [], endSpell: [], release: [], arm: [], command: [], ward: [], sense: ['feet'], cut: [], water: [], overgrow: [], wall: [], upfall: [], manual: [], summon: ['forms', 'types', 'variants', 'count', 'reassert', 'on', 'over', 'one', 'bond'],
+  endConcentration: [], maxHp: [], imbue: [], grant: [], stabilize: [], resize: [], polymorph: ['cr', 'types', 'not', 'size', 'keep', 'early'], meld: [], glyph: [], portal: [], light: ['replaces'], dispel: ['dc'], revive: ['within', 'unit'], eachTurn: [], afterEnd: [], endSpell: [], release: [], arm: [], command: [], ward: [], sense: ['feet'], cut: [], water: [], overgrow: [], wall: [], upfall: [], manual: [], summon: ['forms', 'types', 'variants', 'count', 'reassert', 'on', 'over', 'one', 'bond'],
 };
 const MOD_KEYS = ['on', 'op', 'value', 'types', 'scope', 'against', 'uses', 'once', 'onFail', 'cost', 'except', 'stack', 'spell', 'from', 'magic', 'when', 'atLeast', 'fades'];
 
@@ -1061,7 +1062,7 @@ class Reading {
       return 'Nothing in the engine ends it: the DM removes it.';
     }
     if (!ends) text = this.fx === 'spell' ? 'It lasts as long as the spell.' : 'Nothing ends it on its own: the DM ends it.';
-    else if (ends.on === 'turnStart' || ends.on === 'turnEnd') text = `It ends at the ${ends.on === 'turnStart' ? 'start' : 'end'} of ${whose} next turn, or when the fight ends${this.fx === 'spell' ? ', even if the spell\'s time runs out first; ending the spell early ends it too' : ''}.${ends.keeps === true && this.fx === 'spell' ? ' The spell itself goes on after it ends.' : ''}`;
+    else if (ends.on === 'turnStart' || ends.on === 'turnEnd') text = `It ends at the ${ends.on === 'turnStart' ? 'start' : 'end'} of ${whose} next turn, or when the fight ends${this.inAfter ? '' : this.fx === 'spell' ? ', even if the spell\'s time runs out first; ending the spell early ends it too' : ''}.${ends.keeps === true && this.fx === 'spell' ? ' The spell itself goes on after it ends.' : ''}`;
     else if (ends.on === 'save') {
       const ab = ABILITY_WORDS[ends.save] ?? 'unreadable';
       const atw = ends.at === 'turnStart' ? 'at the start of each of its turns' : ends.at === 'turnEnd' ? 'at the end of each of its turns' : ends.at === 'damaged' ? 'each time it takes damage' : 'at an unreadable time';
@@ -1382,6 +1383,19 @@ export const STEP_SENTENCES = {
     }
     this.line('A creature that is down or dying gets them before its Death Saving Throw. Temporary Hit Points they give belong to the creature, and stay after the spell ends. Outside a fight there are no turns, so the engine runs nothing then.', depth + 1);
   },
+  // engine/rolls.js `afterEnd`, durations.js `endEffect`, engine/resolve.js `ON.after` (Haste's lethargy).
+  afterEnd({ st, at, depth, who, say }) {
+    if (!Array.isArray(st.afterEnd) || !st.afterEnd.length || st.afterEnd.some((x) => !isObj(x) || !['condition', 'modifier'].includes(STEPS.find((k) => k in x)) || x.ends?.on !== 'turnEnd')) this.bad(`Step ${at}: an afterEnd step lists condition or modifier steps that end at the end of the turn.`);
+    say(`When the spell ends, however it ends (its time runs out, Concentration is lost, it is dispelled), the engine runs these steps on ${who}, if it is still standing, as an effect of the spell's name:`);
+    const was = this.inAfter;
+    this.inAfter = true;      // these steps are an effect of their own: the spell's ending does not end them
+    try { this.steps(Array.isArray(st.afterEnd) ? st.afterEnd : [], `${at}.afterEnd`, depth + 1, this.it()); } finally { this.inAfter = was; }
+    if (!this.fx || this.fx === 'bound' || this.obj || this.itm || this.mon) {
+      this.line('The spell does not last, so the engine has nothing to hang this on: the DM applies it.', depth + 1);
+      return this.dm(`Step ${at}: what it does when it ends, since the spell does not last.`);
+    }
+    this.line('The end of its next turn is the end of the turn it starts as the spell runs out, if that is its own turn. Outside a fight there are no turns, so they last 6 seconds of the game clock instead.', depth + 1);
+  },
   // engine/rolls.js `endSpell`, inside an `eachTurn`.
   endSpell({ st, at, say }) {
     if (st.endSpell !== true) this.bad(`Step ${at}: \`endSpell\` is true.`);
@@ -1658,6 +1672,11 @@ function modPhrase(m, at) {
     // Addition F: the number the damage step just before it rolled (effects.js: the same roll, not another).
     else if (isObj(val) && val.rolled === true && op === 'add') return `an addition to ${noun} equal to the number the damage step just before it rolled (the same roll, not a new one)`;
     else { this.bad(`${at}: the modifier's value is not a number${op === 'add' ? ' or dice' : ''}.`); v = '(an unreadable amount)'; }
+  }
+  if (op === 'mul') {      // Haste: a Speed doubled
+    if (hook !== 'speed' || m.value !== 2) { this.bad(`${at}: \`mul\` is on speed and doubles it (value 2).`); return 'a Speed the reader cannot read'; }
+    this.num(`${at}.value`, 2, 'times the Speed');
+    return 'every Speed doubled (after anything added to it)';
   }
   if (op === 'critDie') {      // #1042: more of the weapon's own die on a Critical Hit
     const n = m.value;

@@ -5,7 +5,7 @@
 //
 // Every action here is the DM's (players moving their own group under `atlasMoves` is W5, with the player ids of W4),
 // is refused in a fight, and checks everything before it changes anything.
-import { effectsOf, endEffect, tick } from '../durations.js';
+import { effectsOf, endEffect, LEAVING, tick } from '../durations.js';
 import { holdingMap, lintMap, migrateMap } from '../map.js';
 import { key } from '../grid.js';
 import {
@@ -243,19 +243,29 @@ export function arrive(s, a, ev, { to, ids, entry = null, pin = null, portal = f
   const parking = from !== null && (!s.map.holding || stays.size > 0 || !!s.scene);
   capCheck(s, { parkingFrom: parking && !s.map.holding, unparking: battleRecord(t.rec), adding: false });   // the place arrived at is in play, not parked
   // Nothing has changed so far. Now: out of the place in play,
-  const out = split(s, going, ev);
+  // A map that is not a place of the world is thrown away with whoever stays on it: no `afterEnd` runs on them as their effects end here.
+  const thrown = from === null ? Object.keys(s.entities).filter((x) => !going.has(x)) : [];
+  for (const x of thrown) LEAVING.add(x);
+  let out;
+  try { out = split(s, going, ev); } finally { for (const x of thrown) LEAVING.delete(x); }
   if (from === null) {
     // a map that is not a place of the world is thrown away, as `loadMap` does (the creatures of the old place stay
     // behind with it, and so do its lasting effects).
-    for (const fx of [...effectsOf(s)]) endEffect(s, ev, fx, 'the party moved on');
-    for (const x of Object.keys(s.entities)) delete s.entities[x];
+    const gone = Object.keys(s.entities);
+    for (const x of gone) LEAVING.add(x);      // they are about to be deleted: no `afterEnd` runs on them
+    try { for (const fx of [...effectsOf(s)]) endEffect(s, ev, fx, 'the party moved on'); } finally { for (const x of gone) LEAVING.delete(x); }
+    for (const x of gone) delete s.entities[x];
   }
   // the stale answer, the place parked and the target brought into play (a parked one catches up),
   const rec = t.rec;
   if (answer) answerStale(s, to, rec, answer, plan, ev);
   if (rec) delete s.parked[to];
   if (parking) park(s, from, ev);
-  else for (const fx of [...effectsOf(s)]) endEffect(s, ev, fx, 'the party moved on');   // a navigation or scene node nobody stays at is let go; what was left of its effects ends
+  else {
+    const left = Object.keys(s.entities);
+    for (const x of left) LEAVING.add(x);      // bring() replaces them: no `afterEnd` runs on them
+    try { for (const fx of [...effectsOf(s)]) endEffect(s, ev, fx, 'the party moved on'); } finally { for (const x of left) LEAVING.delete(x); }
+  }   // a navigation or scene node nobody stays at is let go; what was left of its effects ends
   bring(s, to, rec ? unparked(rec) : { map: t.map, entities: {}, effects: [], scene: null });
   if (rec) catchUp(s, rec, Object.values(rec.entities), ev);
   // and the movers set down.

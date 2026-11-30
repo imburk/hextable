@@ -270,7 +270,7 @@ export function armourWorn(e) {
 }
 
 // Everything that applies to creature `e` at `hook` in this situation, added up:
-//   { add, set, advantage: [reasons], disadvantage: [reasons], autoFail, autoSucceed, crit,
+//   { add, mul (what a Speed is multiplied by), set, advantage: [reasons], disadvantage: [reasons], autoFail, autoSucceed, crit,
 //     resist, vulnerable, immune,   (the last three: true for all damage, or a list of types)
 //     dice: [{ dice, name }],       dice to roll and add when the roll is made
 //     min, max,                     the least and the most the number may be (Barkskin: AC at least 17)
@@ -289,7 +289,7 @@ export function armourWorn(e) {
 // The hooks a plain number on `d20` is added at: the D20 Tests. A death save and a Concentration save ask for `save` as well.
 const D20_TESTS = ['attack.roll', 'check', 'save', 'initiative'];
 export function modifiers(s, e, hook, sit = {}, side = 'attacker') {
-  const out = { add: 0, set: null, advantage: [], disadvantage: [], autoFail: false, autoSucceed: false, crit: false, critDie: 0,
+  const out = { add: 0, mul: 1, set: null, advantage: [], disadvantage: [], autoFail: false, autoSucceed: false, crit: false, critDie: 0,
     resist: [], vulnerable: [], immune: [], dice: [], taken: [], dealt: [], min: null, max: null, used: [], rescue: [], floor: null, floorBy: null, lent: [], baseAc: null, from: [], unsure: [] };
   // Proficiency for a time (addition C): found first, so that a modifier that asks `check.proficient` (Reliable Talent) counts it, whichever comes first.
   if (hook === 'check') {
@@ -338,6 +338,7 @@ export function modifiers(s, e, hook, sit = {}, side = 'attacker') {
       else if (m.op === 'add' && typeof value === 'string') out.dice.push({ dice: value, name: src.name });
       else if (m.op === 'add') out.add += value;
       else if (m.op === 'set') out.set = out.set === null ? value : Math.min(out.set, value);
+      else if (m.op === 'mul') out.mul *= value;                              // a Speed doubled (Haste)
       else if (m.op === 'min') out.min = out.min === null ? value : Math.max(out.min, value);
       else if (m.op === 'max') out.max = out.max === null ? value : Math.min(out.max, value);
       else if (m.op === 'floor') { if (value > (out.floor ?? 0)) { out.floor = value; out.floorBy = src.name; } }
@@ -415,5 +416,5 @@ export function speedOf(s, e, mode = 'walk') {
   let m = modifiers(s, e, 'speed');
   // Freedom of Movement (`{ on: 'speed', op: 'immune', magic: true }`): what the lasting effect of a spell takes off the Speed is left out.
   if (m.immune === true) m = modifiers(s, e, 'speed', { keepSpeed: true });
-  return base > 0 ? Math.max(0, bounded(m, m.set !== null ? m.set : base + m.add)) : 0;
+  return base > 0 ? Math.max(0, bounded(m, (m.set !== null ? m.set : base + m.add) * m.mul)) : 0;
 }
