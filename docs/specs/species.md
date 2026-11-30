@@ -720,7 +720,7 @@ Built to S11 and S12 of Decision 4, on top of SP5: the last engine stage. What w
   it where they are sent the roll itself (their own creature's), and nowhere else: the views pick the fields of anyone else's roll by name.
 - **S12.** The spec's row named `engine/movement.js`; the rule for passing creatures ("W6") is `passable` in `engine/world.js` `moveOptions`,
   which every walk, the AI and the client's reach all read. A creature with a feature that is `nimble` also passes through the space of any
-  creature at least one size larger, hostile or not. Nothing else changes: nobody ends a move in an occupied space, and a hostile creature's
+  creature at least one size larger, hostile or not (the SRD says "a size larger"; the engine reads it as any larger size, a Huge creature's space too: `rank(o) > rank(e)`). Nothing else changes: nobody ends a move in an occupied space, and a hostile creature's
   space is Difficult Terrain.
 - **Tiers.** Luck and Halfling Nimbleness are `auto`. Naturally Stealthy stays `manual` (Decision 4), so **the Halfling stays `manual`**.
   Lines compared again: 19890-19895.

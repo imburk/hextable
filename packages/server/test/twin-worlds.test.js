@@ -23,6 +23,7 @@ import { describe, diffStreams, twin, twinRun } from "./twin.js";
 const dirs = [];
 after(() => { for (const d of dirs) rmSync(d, { recursive: true, force: true }); });
 const turnOf = (w, id) => { for (let i = 0; i < 30 && current(w.state) !== id; i++) w.must({ type: "endTurn", actor: current(w.state) }); };
+
 // What a hidden creature costs a world that has none: the ids and the fight's number come from one counter (DEBT T11, issue #630),
 // so the plain world makes one and drops it, and the twin tests what else a hidden creature does.
 const burn = (w, at = { q: 8, r: -6 }) => { w.must({ type: "spawn", monster: "goblin-warrior", at, name: "Burnt", hidden: true }); delete w.state.entities[byName(w, "Burnt").id]; };
@@ -3548,5 +3549,47 @@ const STORM_GHOST = (q) => (w) => {
 for (const how of ["always", "ask"]) {
   test(`storm's thunder (twin, ${how}): damage from a creature the party does not know of, within 60 feet or beyond, answers nothing and is sent the same`, () => {
     twin(STORM_SCRIPT(how), { hide: STORM_GHOST(5), plain: STORM_GHOST(16) });
+  });
+}
+
+// Luck (SP6, #1032; docs/specs/species.md S11): a creature with `lucky` rolls a natural 1 on a d20 again and tells the roll in a `luck` list on the attack, save or check event. A Halfling the party does not
+// know of rolls many d20s (the DM calls a saving throw from it and an ability check), and the seed is one on which natural 1s that Luck rerolled occur in both. (Its attack is not twinned: an attack outside a fight starts the fight, and a creature in a fight is seen, so no attack of an unseen creature is told to anyone.) (the
+// script checks, in the hidden world, that the DM was told of them). The Halfling is then left alive, dead, or taken off the map, and the party moves. Every player is sent the same bytes as in a world with no such
+// creature: no `luck` entry, no line of the log, no id. (A creature in a fight is seen, so the rolls are out of one, and nothing the party rolls comes after them: their dice would shift.)
+const LUCK_SEED = 1;
+const LUCK_N = 14;
+const LUCK_SCRIPT = (end) => ({
+  players: ["Pat"],
+  seed: LUCK_SEED,
+  setup(w) {
+    const s = w.state;
+    for (const id of Object.keys(s.entities)) if (s.entities[id].side !== "party") delete s.entities[id];
+    for (const k of Object.keys(s.map.levels[0].tiles)) s.map.levels[0].tiles[k] = { t: "grass" };
+    w.must({ type: "setting", key: "autoEngage", value: false });
+    for (const [id, q, r] of [["fighter", 0, 0], ["rogue", -8, 0], ["cleric", -8, 1], ["wizard", -8, 2]]) w.must({ type: "place", actor: id, to: { q, r } });
+    Object.assign(s.entities.fighter, { owner: w.ids.Pat, ownerName: "Pat" });
+    w.putIn();
+  },
+  steps: [
+    ...Array.from({ length: LUCK_N }, () => ({ by: "dm", act: (w) => { const g = byName(w, "Ghost"); return g ? { type: "save", who: [g.id], ability: "dex", dc: 10 } : { type: "setting", key: "autoEngage", value: false }; } })),
+    ...Array.from({ length: LUCK_N }, () => ({ by: "dm", act: (w) => { const g = byName(w, "Ghost"); return g ? { type: "check", actor: g.id, skill: "stealth" } : { type: "setting", key: "autoEngage", value: false }; } })),
+    (w) => {
+      if (w.variant !== "hidden") return;
+      const evs = w.raw.dm.filter((m) => m.t === "update").flatMap((m) => m.events ?? []);
+      for (const type of ["save", "check"]) assert.ok(evs.some((e) => e.type === type && e.luck?.some((l) => l.was === 1)), `the dice gave the hidden Halfling a natural 1 that Luck rerolled in a ${type}`);
+      const g = byName(w, "Ghost");
+      if (end === "dead") { g.hp = 0; g.dead = true; } else if (end === "removed") delete w.state.entities[g.id];
+    },
+    { by: "Pat", act: { type: "move", actor: "fighter", to: { q: -1, r: 0 } } },
+    { by: "Pat", act: { type: "move", actor: "fighter", to: { q: 0, r: 0 } } },
+  ],
+});
+const LUCK_GHOST = (w) => {
+  w.must({ type: "spawn", monster: "goblin-warrior", at: { q: 6, r: 2 }, name: "Ghost", hidden: true });
+  Object.assign(byName(w, "Ghost"), { hp: 500, maxHp: 500, size: "small", feats: [{ id: "luck", name: "Luck", lucky: true }] });
+};
+for (const end of ["alive", "dead", "removed"]) {
+  test(`luck (twin, ${end}): a natural 1 rerolled by a Halfling the party does not know of, in a save and a check, is sent the same as with no such creature`, () => {
+    twin(LUCK_SCRIPT(end), { hide: LUCK_GHOST, plain: burn });
   });
 }
