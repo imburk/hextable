@@ -181,12 +181,21 @@ test("a kind the part does not name is refused", () => {
   assert.notEqual(why(s, "hide"), "");
 });
 
-test("the part is sent to players, and a hidden creature's is not", () => {
+test("players are sent a hasted party member's part; a hidden hasted foe has no effect entry and its turn's budget carries no extraUsed", () => {
   const s = hasted();
-  const v = view(s, { role: "player", userId: "p" });
-  void v;
-  const mine = s.effects.find((x) => x.spell === "haste").parts.find((p) => p.extra);
-  assert.deepEqual(Object.keys(mine).sort(), ["extra", "target"]);
+  const PAT = { role: "player", userId: "p" };
+  const mine = view(s, PAT).effects.find((x) => x.spell === "haste");
+  assert.deepEqual(mine.parts.find((p) => p.extra), { target: "ur", extra: ["attack", "dash", "disengage", "hide", "utilize"] });
+  // A foe the party does not know of, hasted by a hidden source, on its own turn.
+  const g = s.foe;
+  s.entities[g].hidden = true;
+  s.effects.push({ id: "fxh", name: "Haste", spell: "haste", source: g, conc: false, lasts: "", until: null, parts: [{ target: g, extra: ["attack", "dash"] }] });
+  toTurn(s, g);
+  s.entities[g].hidden = true;
+  const v = view(s, PAT);
+  assert.ok(!v.effects.some((x) => x.id === "fxh"), "no effect entry for the hidden foe");
+  assert.ok(!JSON.stringify(v).includes("extraUsed"), "the budget carries no extraUsed");
+  assert.ok(!JSON.stringify(v.effects).includes('"extra"') || v.effects.every((x) => x.parts.every((p) => p.target !== g)));
 });
 
 test("the monster AI uses a hasted monster's extra action: one more attack", () => {
@@ -203,7 +212,7 @@ test("the monster AI uses a hasted monster's extra action: one more attack", () 
     const p = aiStep(s, g);
     if (!p || p.type === "endTurn") break;
     const r = apply(s, p, DM);
-    if (!r.ok) break;
+    assert.ok(r.ok, r.error);
     hits += r.events.filter((e) => e.type === "attack" && e.actor === g).length;
   }
   const plain = (() => { const t = table(); const mm = t.entities[t.foe]; mm.side = "foe"; toTurn(t, t.foe); let n = 0; for (let i = 0; i < 12 && current(t) === t.foe; i++) { const p = aiStep(t, t.foe); if (!p || (p).type === "endTurn") break; const r = apply(t, p, DM); if (!r.ok) break; n += r.events.filter((e) => e.type === "attack" && e.actor === t.foe).length; } return n; })();
@@ -222,7 +231,8 @@ test("the monster AI Dashes with the extra action when it cannot reach", () => {
     const a = p;
     if (!a || a.type === "endTurn") break;
     seen.push(a.type);
-    if (!apply(s, a, DM).ok) break;
+    const r = apply(s, a, DM);
+    assert.ok(r.ok, r.error);
   }
   assert.ok(seen.includes("dash"), seen.join(","));
   assert.equal(s.encounter.budget.extraUsed, true, "the Dash was the extra action");

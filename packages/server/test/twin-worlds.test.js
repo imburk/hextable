@@ -3711,3 +3711,35 @@ test("imbue extra dice (twin 1): a hidden archer with Flame Arrows on its bow, u
 test("imbue extra dice (twin 2): a hidden archer that died with Flame Arrows on its bow is sent the same as one that died without", () => {
   twin(flameScript(true), { hide: () => {}, plain: noFlame });
 });
+
+// ---- Haste's extra action (#1066): a hidden hasted monster the party does not know of ----
+// A hidden creature that is in the fight is revealed by design (it takes a place in the turn order, which a patch sends), so it cannot take a turn here without
+// the two worlds differing for that reason; it stays outside the arena, as in the Regenerate test above. This pins that the hasted part, and the budget flag, send nothing.
+test("haste: a hidden hasted monster outside the arena, with the fight's turns going round, is sent the same as with no monster there", () => {
+  twin({
+    players: ["Pat"],
+    setup(w) {
+      const s = w.state;
+      for (const id of Object.keys(s.entities)) if (s.entities[id].side !== "party") delete s.entities[id];
+      for (const k of Object.keys(s.map.levels[0].tiles)) s.map.levels[0].tiles[k] = { t: "grass" };
+      w.must({ type: "setting", key: "autoEngage", value: false });
+      for (const [id, q, r] of [["fighter", 0, 0], ["rogue", -8, 0], ["cleric", -8, 1], ["wizard", -8, 2]]) w.must({ type: "place", actor: id, to: { q, r } });
+      Object.assign(s.entities.fighter, { owner: w.ids.Pat, ownerName: "Pat" });
+      w.putIn();
+      w.must({ type: "startEncounter", center: { q: 0, r: 0 }, radius: 3 });
+    },
+    steps: [
+      { by: "Pat", act: (w) => ({ type: "dash", actor: current(w.state) }), allowError: true },
+      { by: "Pat", act: (w) => ({ type: "endTurn", actor: current(w.state) }), allowError: true },
+      { by: "Pat", act: (w) => ({ type: "endTurn", actor: current(w.state) }), allowError: true },
+      { by: "Pat", act: (w) => ({ type: "endTurn", actor: current(w.state) }), allowError: true },
+    ],
+  }, {
+    hide: (w) => {
+      w.must({ type: "spawn", monster: "zombie", at: { q: 5, r: 0 }, name: "Ghost", hidden: true });
+      const g = byName(w, "Ghost");
+      startEffect(w.state, { name: "Haste", spell: "haste", source: g.id, duration: "1 minute" }).parts.push({ target: g.id, extra: ["attack", "dash", "disengage", "hide", "utilize"] });
+    },
+    plain: (w) => { burn(w, { q: 5, r: 0 }); w.state.seq++; },
+  });
+});

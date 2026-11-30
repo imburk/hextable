@@ -293,11 +293,10 @@ export function tellDM(t, r, what, ev) {
 // The extra action a lasting effect gives (Haste: `extraAction`, a part `{ target, extra: [kinds] }`; docs/specs/rules-expansion.md, build notes #1066). It is worked out when asked, not added to
 // `budget.action`: one is left on the creature's own turn while it has such a part and `budget.extraUsed` is not set (the budget is made afresh each turn, so an unused one is lost; one given by a
 // cast in the creature's own turn is there at once, and ends with the effect). Only the kinds the part names may use it: the Attack action (one attack), Dash, Disengage, Hide, Utilize.
-export const EXTRA_KINDS = ['attack', 'dash', 'disengage', 'hide', 'utilize'];
 export function extraLeft(s, e, kind) {
   const b = s.encounter?.budget;
   if (!b || b.extraUsed || !kind || !up(e) || current(s) !== e.id) return false;
-  return effectsOf(s).some((fx) => fx.parts.some((p) => p.target === e.id && Array.isArray(p.extra) && p.extra.includes(kind)));
+  return effectsOf(s).some((fx) => fx.parts.some((p) => !p.ended && p.target === e.id && Array.isArray(p.extra) && p.extra.includes(kind)));
 }
 // Spend the action for `kind`: Dash, Disengage, Hide and Utilize use the extra action first (it can be used for nothing else); the Attack action uses the main action first, since the extra one
 // has no Extra Attack (the extra Attack action makes one attack only). True if it was the extra action.
