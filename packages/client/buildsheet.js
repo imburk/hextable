@@ -5,7 +5,7 @@
 import { ABILITIES, SKILLS } from './shared/content/schema.js';
 import { CONTENT } from './shared/content/index.js';
 import { startBar, loadDraft, saveDraft, keepBuild, dropBuild, whenLine } from './startflow.js';
-import { derive, validate, classesOf, featuresOf, classOf, mod, proficiencyFor, pickFor, featChoices, missingOf } from './shared/derive.js';
+import { derive, validate, classesOf, featuresOf, classOf, mod, proficiencyFor, pickFor, featChoices, missingOf, fixedSkills } from './shared/derive.js';
 import { trimRolls } from './shared/hitpoints.js';
 import { STANDARD_ARRAY, POINT_COST, POINT_BUDGET, BACKGROUNDS, ARRAY_BY_CLASS, DEFAULT_RULE, BELOW, cleanRule, ruleText, pointsSpent, pointsLeft, rollScores, rollScore, mayReroll, rerollWhy, rerollOpen, topThree, tableRule,
   standing, applyBackground, checkScores, scoresLine, dmLine, setText, dayText } from './shared/scores.js';
@@ -251,7 +251,7 @@ export function speciesAsks(sp, spec, level) {
   for (const { f } of speciesTraits(sp, spec)) {
     if (f.level > level) continue;
     if (Array.isArray(f.options) && f.options.length) out.push({ f, kind: 'option' });
-    if (Array.isArray(f.grants?.skills?.from)) out.push({ f, kind: 'skills' });
+    if (Array.isArray(f.grants?.skills?.from) && !fixedSkills(f.grants.skills)) out.push({ f, kind: 'skills' });
     if (f.grants?.innate?.pick && !f.options) out.push({ f, kind: 'spell' });
   }
   return out;
