@@ -790,3 +790,18 @@ Built to Decision 7 in the client alone (`buildsheet.js`, `importfg.js`, `quicke
   skill (it needed two). `derive.js` `fixedSkills(g)` is the test; `species.choices` for such a feature is refused ("has no feature ... with
   options to choose"); a background that lists the skill again is told to take it out, as for Keen Senses. The importer takes the skill off
   the sheet's proficiencies before the class and the background take their picks, and writes no choice and no adjustment.
+
+## Build notes: a Reaction spell through a free cast (#1046)
+
+- **What.** A Reaction spell a feature casts with `freeCast` (the Tiefling's Hellish Rebuke, once a Long Rest; the 2014 Tiefling's at `freeCast.level: 2`)
+  is a reaction like any other: `reactionsOf` lists it even when only the feature holds it (`freeCast.spells`, no `cost`), and the standing instruction
+  is `never` until set. `freeReaction(e, sp)` (`engine/rolls.js`) is the feature, if it has a use left (or is `atWill`) and asks nothing a reaction cannot give
+  (`cost`, `list`, `time`, `dark`; `self` only for a spell aimed at its caster).
+- **The offer.** `slotsFor` puts `0` first in the list of levels: slot 0 is the free use. A cantrip's `[0]` is unchanged; a leveled spell never had a 0. So the
+  `react` answer needs no new field: `slot: 0` is in the offer's `slots` or it is refused (the message names the free use), and `always` or an unanswered
+  `ask` takes the free use before a slot. The turn's one slot spell does not bar it. `castReaction` spends the feature's use and casts at `freeCast.level`
+  (else the spell's own), with no slot and without marking the turn's slot spent.
+- **What a player is told** is what a slot's cast tells (`reaction`, `cast` with `slot` above the spell's level, the steps' events); the view's `slots` for the
+  prompt now may hold 0. The client prompt names it "Free use". Twin: `hellish rebuke by a free cast` in `twin-worlds.test.js`.
+- **Not built.** The cast ability of a spell held only through a feature (`castAbilOf`) is the creature's own; a 2014 sheet should name it. No event field
+  says "free", so the log shows the cast like a slot's.
