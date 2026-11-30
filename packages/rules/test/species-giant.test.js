@@ -14,6 +14,7 @@ import { effectsOf } from "../src/durations.js";
 import { speedOf } from "../src/modifiers.js";
 import { reactionsOf } from "../src/reactions.js";
 import { newGame } from "../src/scenario.js";
+import { view } from "../src/view.js";
 
 const DM = { role: "dm", userId: "dm" };
 const ok = (r) => { assert.ok(r.ok, r.error); return r; };
@@ -41,6 +42,30 @@ const set = (s, id, k, v) => ok(apply(s, { type: "reactions", actor: id, set: { 
 const hits = (r) => r.events.filter((e) => e.type === "attack" && e.hit).length;
 const dmg = (r, target, dtype) => r.events.filter((e) => e.type === "damage" && e.target === target && (dtype === undefined || e.dtype === dtype));
 const goliath = (lineage) => ({ id: "goliath", lineage });
+
+// The mark of a rider on a hit never outlives the hit, and never says in its value whom it was put on (a view filters a flag by its key: a creature the party does not know of is left out of it).
+test("the mark of a rider on a hit is taken whatever comes of the hit, and a view leaves out one that names a creature the party does not know of", () => {
+  const FB = "species-fire-fires-burn", marks = (s) => Object.keys(s.encounter?.flags ?? {}).filter((k) => k.startsWith("dhit:"));
+  // A hit that puts the foe down: no rider, and no mark.
+  const k = field(fighter(5, goliath("fire")), { foeMore: { hp: 1, maxHp: 1 } });
+  set(k.s, k.id, FB, "always");
+  const r = ok(apply(k.s, { type: "attack", actor: k.id, attack: "longsword", target: "foe" }, DM));
+  assert.equal(hits(r), 1); assert.ok(k.s.entities.foe.dead || k.s.entities.foe.hp <= 0); assert.deepEqual(marks(k.s), []);
+  // A hit that deals nothing (an immune foe) leaves no mark, so a view of the foe when hidden afterwards has nothing of it.
+  const im = field(fighter(5, goliath("fire")), { foeMore: { immune: ["slashing"] } });
+  set(im.s, im.id, FB, "always");
+  assert.equal(hits(ok(apply(im.s, { type: "attack", actor: im.id, attack: "longsword", target: "foe" }, DM))), 1);
+  im.s.entities.foe.hidden = true;
+  assert.ok(!JSON.stringify(view(im.s, { role: "player", userId: "pat" }).encounter.flags).includes("foe"), "no flag names the hidden foe");
+  // The mark is in the key, the value is only true; and the view drops it when the target is hidden.
+  const v = field(fighter(5, goliath("fire")));
+  v.s.entities.foe.hidden = true;
+  v.s.encounter.flags[`dhit:${v.id}:foe`] = true;
+  v.s.encounter.flags["dhit:other:" + v.id] = true;
+  const seen = view(v.s, { role: "player", userId: "pat" }).encounter.flags;
+  assert.ok(!Object.keys(seen).some((x) => x.includes("foe")), JSON.stringify(seen));
+  assert.ok(!JSON.stringify(seen).includes('"foe"'), "and no value names it");
+});
 
 // ---------- S9: the riders ----------
 test("Fire's Burn: never until set; set to always, each hit that deals damage spends a use and adds 1d10 Fire, once a hit, while uses last", () => {
@@ -94,6 +119,7 @@ test("a miss, and a hit that deals no damage, spend nothing; a critical hit doub
   set(z.s, z.id, FB, "always");
   const r = ok(apply(z.s, { type: "attack", actor: z.id, attack: "longsword", target: "foe" }, DM));
   assert.equal(hits(r), 1); assert.equal(dmg(r, "foe", "fire").length, 0); assert.equal(z.s.entities[z.id].uses[FB], 3, "no damage dealt, so no rider");
+  assert.deepEqual(Object.keys(z.s.encounter.flags).filter((k) => k.startsWith("dhit:")), [], "and the hit's mark is not left behind");
   // A critical hit: the rider rolls two dice. Seeds are tried until a critical hit comes (the dice are seeded, so this replays).
   let seen = false;
   for (let seed = 1; seed <= 60 && !seen; seed++) {
