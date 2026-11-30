@@ -21,10 +21,10 @@ export const spells9 = [
     time: "minute", range: "touch", components: ["v","s","m"],
     duration: "8 hours", concentration: false, ritual: false,
     target: {"creature":{"count":1}},
-    effects: [{"modifier":{"on":"attack.roll","op":"advantage"}},{"modifier":{"on":"check","op":"advantage"}},{"modifier":{"on":"save.str","op":"advantage"}},{"modifier":{"on":"save.dex","op":"advantage"}},{"modifier":{"on":"save.con","op":"advantage"}},{"modifier":{"on":"save.int","op":"advantage"}},{"modifier":{"on":"save.wis","op":"advantage"}},{"modifier":{"on":"save.cha","op":"advantage"}},{"modifier":{"on":"save.death","op":"advantage"}},{"modifier":{"on":"attack.received","op":"disadvantage"}}],
+    effects: [{"modifier":{"on":"attack.roll","op":"advantage"}},{"modifier":{"on":"check","op":"advantage"}},{"modifier":{"on":"save.str","op":"advantage"}},{"modifier":{"on":"save.dex","op":"advantage"}},{"modifier":{"on":"save.con","op":"advantage"}},{"modifier":{"on":"save.int","op":"advantage"}},{"modifier":{"on":"save.wis","op":"advantage"}},{"modifier":{"on":"save.cha","op":"advantage"}},{"modifier":{"on":"save.death","op":"advantage"}},{"modifier":{"on":"attack.received","op":"disadvantage"}},{"modifier":{"on":"initiative","op":"advantage"}}],
     roll: "none",
     tier: "assist", checked: true,
-    text: "A touched willing creature has Advantage on d20 tests (attack rolls, ability checks, saving throws and death saves) and other creatures have Disadvantage on attack rolls against it, for 8 hours; the engine applies all of that. The DM ends the spell early if the caster casts it again, and applies the Advantage to a d20 test the engine does not route through those hooks, such as initiative.",
+    text: "A touched willing creature has Advantage on d20 tests (attack rolls, ability checks, saving throws and death saves, and Initiative) and other creatures have Disadvantage on attack rolls against it, for 8 hours; the engine applies all of that. The DM ends the spell early if the caster casts it again.",
   },
   {
     id: "gate", name: "Gate", source: "SRD 5.2.1",

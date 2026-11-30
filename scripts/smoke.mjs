@@ -104,6 +104,7 @@ const REGISTRY = {
   portal: ['portal'],
   again: ['again'],
   species: ['species'],
+  speciesplay: ['speciesplay'],
 };
 
 const only = process.env.SMOKE_ONLY;

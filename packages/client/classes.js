@@ -9,7 +9,7 @@
 // It shows only what the view gives; a creature's controller and the DM see these controls.
 import { CONTENT, SPELLS, rollLabel } from './shared/content/index.js';
 import { targetCount } from './shared/effects.js';
-import { blocked, current, FT, checkBonus, inFight } from './shared/engine.js';
+import { blocked, current, FT, checkBonus, inFight, fromPool } from './shared/engine.js';
 import { SKILLS, CHOICES } from './shared/content/schema.js';
 import { gridOf } from './shared/grid.js';
 import { conditionName, modifiers } from './shared/modifiers.js';
@@ -58,6 +58,12 @@ export function kindOf(f) {
   return null;
 }
 export const needsChoice = (f) => kindOf(f) !== null;
+// What a mode of a feature is aimed at (T121 (1)): the mode's own target if it has one (Breath Weapon's Line), else the action's (its Cone). { area } for a shape on the map (the tap puts it
+// there and one more sends `hex`), { creature: true } for a creature, null for nothing to aim.
+export function modeAim(f, m) {
+  const t = m?.target ?? f?.action?.target;
+  return t?.area ? { area: t.area } : t?.creature ? { creature: true } : null;
+}
 // What is left of the thing a feature spends: its own uses, or those of the resource it names (Divine Spark spends Channel Divinity); null if it spends none.
 export const usesLeft = (e, f) => (f.uses ? e.uses?.[f.id] ?? 0 : f.action?.cost?.resource ? e.uses?.[f.action.cost.resource] ?? 0 : null);
 export const usesName = (f) => (f.uses ? '' : f.action?.cost?.resource ? ` ${nice(f.action.cost.resource)}` : '');
@@ -180,7 +186,9 @@ export function chooserButtons(st, e) {
       const now = formOf(e);
       label = now ? `${f.name}: ${formName(e)}` : f.name; sub = now ? `${TIME[a.time]} · leave or change` : `${TIME[a.time]} · ${left} left`; cls = `${cls} ${now ? 'armed' : ''}`;
     }
-    if (time) why = blocked(st, e, time) || '';
+    // `inAttack` (a Breath Weapon, docs/specs/species.md S6): in place of one attack of the Attack action, so with an attack left to make it needs no action of its own (the engine's `attackSeat`).
+    const pooled = a?.inAttack === true && !!st.encounter && fromPool(st.encounter.budget, null);
+    if (time) why = blocked(st, e, pooled ? null : time) || '';
     if (kind === 'slot') why ||= slotWhy(e, f);
     if (kind === 'modes' || kind === 'pool' || kind === 'choice') { const cost = a.cost?.n ?? 1; if (left !== null && !a.pool && left < cost) why ||= `${e.name} has no uses of ${f.name} left.`; if (a.pool && left < 1) why ||= `${f.name} has no Hit Points left.`; }
     out.push({ label, sub, cls, why: kind === 'exchange' || kind === 'free' ? '' : why, feature: f.id, kind, time: a ? a.time : null, f });
@@ -413,14 +421,15 @@ export function initClasses({ act, state, mine, isDM, toast, arm, armAttack, cas
   const choiceExtra = (st) => (st.choice ? { choice: st.choice } : {});
 
   function modesPanel(e, f) {
-    const a = f.action, aimed = !!a.target?.creature || !!a.target?.area, st = mem(`${e.id}:${f.id}`, () => ({ choice: null })), draw = () => show(modesPanel(e, f));
+    const a = f.action, st = mem(`${e.id}:${f.id}`, () => ({ choice: null })), draw = () => show(modesPanel(e, f));
     const field = a.choice ? choiceField(e, f, st, draw) : null, wait = !!a.choice && !st.choice;
     return {
       key: `${e.id}:${f.id}`, title: f.name, note: `${[TIME[a.time], usesLeft(e, f) !== null ? `${usesLeft(e, f)}${usesName(f)} left` : ''].filter(Boolean).join(' · ')}. ${f.text}`,
       body: [field, wait ? h('p', { class: 'cp-note', id: 'cp-choice-note', text: `Choose a ${a.choice.of} first, then the mode.` }) : null,
         h('div', { class: 'cp-modes', role: 'group', 'aria-label': `${f.name}: choose` }, ...a.modes.map((m) => h('button', { type: 'button', class: 'cp-mode', 'data-mode': m.id, text: m.name, disabled: wait,
         onclick: () => {
-          if (aimed) { close(); arm({ id: f.id, name: `${f.name} (${m.name})`, extra: { mode: m.id, ...choiceExtra(st) } }); }
+          const aim = modeAim(f, m);
+          if (aim) { close(); arm({ id: f.id, name: `${f.name} (${m.name})`, ...(aim.area ? { area: aim.area, aim: null, pinned: false } : {}), extra: { mode: m.id, ...choiceExtra(st) } }); }
           else go(null, { send: { type: 'feature', actor: e.id, feature: f.id, mode: m.id, ...choiceExtra(st) } });
         } })))],
       buttons: [],
