@@ -31,18 +31,47 @@ const fightOver = (page) => page.evaluate(() => !window.hextable.state.encounter
 const ACTED = /Tavin (casts|attacks|moves|uses|dashes)/;
 const STAND = /Tavin is played by the stand-in\./, ASIDE = /Tavin steps away: the stand-in plays Tavin's turns\./;
 
+// The DM tends the party for as long as the page is open, so a long fight does not lose it: this pass is about who plays Tavin, not about surviving zombies.
+// It is done in the DM's page, on a short timer of its own, because it must come before the next step of the monster that struck: a zombie's blow can take
+// all 8 of Tavin's Hit Points, and the engine takes the turn of a creature at 0 itself (a Death Saving Throw, then the next creature's turn; a dead one has
+// none), so a Tavin not mended before the zombie's turn ends never has "its turn" for the pass to wait for. The auto-play sends a monster's next step 800 ms
+// after the blow is shown; a mend sent from this script between two waits raced that (it lost once on main, 213be88: 150 s of rounds without Tavin's turn).
+// The page's timer comes due first and is on the same socket, so the table always has the mend before the step. A blow that kills outright (a critical hit
+// of 16 or more) is undone the same way with the DM's `setHp`, which brings the dead back. Asked again only if the table has not answered in a while.
+const tend = (dm) => dm.evaluate(() => {
+  if (window.__tend) return;
+  const asked = {};
+  window.__tend = setInterval(() => {
+    const h = window.hextable, S = h?.state;
+    if (!S?.encounter) return;
+    for (const e of Object.values(S.entities)) {
+      if (e.kind !== 'pc' || !(e.dead || e.hp < e.maxHp)) { if (e.kind === 'pc') delete asked[e.id]; continue; }
+      if (asked[e.id] && Date.now() - asked[e.id] < 1500) continue;
+      asked[e.id] = Date.now();
+      h.act(e.dead ? { type: 'setHp', actor: e.id, hp: e.maxHp } : { type: 'mend', actor: e.id, amount: e.maxHp });
+    }
+  }, 40);
+});
+// Nobody of the party is down or hurt, as the table has it: what `tend` keeps true, waited for before a turn is ended by hand (ending a turn is what would pass a dying Tavin by).
+const whole = (dm, ms = 8000) => wait(dm, () => Object.values(window.hextable.state.entities).every((e) => e.kind !== 'pc' || (!e.dead && e.hp >= e.maxHp)), null, ms);
+
 // Ends the turn of every character that is not the one we wait for (the DM's Skip turn), until it is `id`'s turn; monsters play themselves. Returns when it is.
 async function toTurn(dm, id, all = false) {
+  await tend(dm);
   // Monsters play at 800 ms a step, so a round takes a while: wait by the clock, not by the count.
   for (const t0 = Date.now(); Date.now() - t0 < 150000;) {
     await calm(dm, 20000);
-    // The DM tends the party between turns so a long fight does not lose it: this pass is about who plays Tavin, not about surviving zombies.
-    await dm.evaluate(() => { const h = window.hextable; for (const e of Object.values(h.state.entities)) if (e.kind === 'pc' && !e.dead && e.hp < e.maxHp) h.act({ type: 'mend', actor: e.id, amount: e.maxHp }); });
-    const cur = await turnOf(dm);
+    const at = await dm.evaluate(() => { const E = window.hextable.state.encounter; return E ? { cur: E.order[E.turn].id, round: E.round } : null; });
+    const cur = at?.cur ?? null;
     if (cur === id) return;
     // A character that is not `id` and is not set aside is ended by the DM's hand; monsters and stand-ins play themselves (`all`: with auto-play off, everyone's is).
-    if (cur && (await dm.evaluate(([c, every]) => { const e = window.hextable.state.entities[c]; return every || (e.kind === 'pc' && !e.away); }, [cur, all]))) await dm.evaluate((c) => window.hextable.act({ type: 'endTurn', actor: c }), cur);
-    else await sleep(400);
+    if (cur && (await dm.evaluate(([c, every]) => { const e = window.hextable.state.entities[c]; return every || (e.kind === 'pc' && !e.away); }, [cur, all]))) {
+      await whole(dm);
+      await dm.evaluate((c) => window.hextable.act({ type: 'endTurn', actor: c }), cur);
+      // The table's answer, not the clock: the same turn read again before the answer came was ended twice, and the second was refused ("It isn't Odessa's turn.").
+      // A turn that could not be ended yet is asked again on the next pass, as before.
+      await dm.waitForFunction(([c, r]) => { const E = window.hextable.state.encounter; return !E || E.order[E.turn].id !== c || E.round !== r; }, [cur, at.round], { timeout: 5000 }).catch(() => {});
+    } else await sleep(400);
   }
   const why = await dm.evaluate(() => { const S = window.hextable.state, c = S.encounter?.order[S.encounter.turn].id, e = S.entities[c]; return JSON.stringify({ c, hp: e?.hp, hidden: e?.hidden, pending: S.pending ? Object.keys(S.pending) : null, prompt: !!document.querySelector('#prompt:not([hidden])'), auto: document.getElementById('dm-auto').checked, waiting: window.hextable.waiting, busy: window.hextable.timeline.busy(), budget: S.encounter?.budget, toast: document.getElementById('toast')?.textContent, log: window.hextable.played.slice(-6).map((x) => x.type) }); });
   throw new Error(`it did not become ${id}'s turn (it is ${await turnOf(dm)}'s): ${why}`);
@@ -144,7 +173,7 @@ async function hosted(browser, url) {
       const sent = { host: [], phone: [] };
       const track = (page, who) => page.on('websocket', (ws) => ws.on('framesent', (f) => { try { const m = JSON.parse(String(f.payload)); if (m.t === 'act') sent[who].push(m.action); } catch { /* not JSON */ } }));
       track(host, 'host'); track(phone, 'phone');
-      const forTavin = (who) => sent[who].filter((a) => a.actor === 'wizard' && a.type !== 'stepAway' && a.type !== 'stepBack' && a.type !== 'mend');
+      const forTavin = (who) => sent[who].filter((a) => a.actor === 'wizard' && a.type !== 'stepAway' && a.type !== 'stepBack' && a.type !== 'mend' && a.type !== 'setHp');
       let code;
       await run.do('the DM hosts, the phone joins and plays Tavin', async () => {
         await open(host, url);
