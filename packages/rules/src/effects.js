@@ -655,7 +655,7 @@ function exec(s, ev, kit, f, step, at) {
     let byType = null, typeDis = null;
     if (step.types) {
       const ty = kit.creatureType(t), how = ty ? step.types[ty] : undefined;
-      if (ty === null) handOver(`${f.src.name} treats ${Object.keys(step.types).join(' or ')} creatures differently on this ${step.save.toUpperCase()} save, and ${t.name} has no creature type the engine knows. The DM decides whether it is one.`);
+      if (ty === null) ev.push({ type: 'manual', actor: f.actor, name: f.src.name, partial: true, text: `${f.src.name} treats ${Object.keys(step.types).join(' or ')} creatures differently on this ${step.save.toUpperCase()} save, and ${t.name} has no creature type the engine knows. The DM decides whether it is one.` });
       else if (how === 'advantage') adv = adv ?? `${t.name} is a ${ty}`;
       else if (how === 'disadvantage') typeDis = `${t.name} is a ${ty}`;
       else if (how === 'fail' || how === 'succeed') byType = how;
