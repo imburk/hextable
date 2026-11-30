@@ -1141,10 +1141,10 @@ function lintAgain(e, say) {
   if (AGAIN_OWN.some((k) => g[k] !== undefined)) return lintLater(e, g, say);
   if (g.aim === 'same' && !(e.target?.self || (e.target?.creature && (e.target.creature.count ?? 1) === 1 && e.higher?.targets === undefined && e.higher?.slot?.targets === undefined))) say('`again.aim` "same" is for a spell aimed at its caster or at exactly one creature (`target.creature.count` 1, no `higher.targets`): it is the creature the cast first caught');
   if (g.aim !== 'same' && !((e.target?.area && !e.target.area.placed && !e.target.area.space) || e.target?.creature || e.target?.self)) say('`again` at a new aim is for a spell aimed at an area (not a wall or a space), at creatures or at its caster');
-  // A spell with a zone: its later action moves the area (`move`), and nothing else. Which steps would run again beside a zone, the cast's or the zone's, has one answer in the SRD (the zone's, where the area moves to).
+  // A spell with a zone whose later action has no steps of its own (those return above, #1044): it moves the area (`move`), and nothing else. Which steps would run again beside a zone, the cast's or the zone's, has one answer in the SRD (the zone's, where the area moves to).
   if (e.zone !== undefined) {
     const a = e.target?.area;
-    if (g.move === undefined) say('`again` on a spell with a zone is { time, move: feet }: the later action moves the area, and the zone\'s own steps go off where it moves to. Running the cast\'s steps again beside a zone is not built');
+    if (g.move === undefined) say('`again` on a spell with a zone is { time, move: feet }: the later action moves the area, and the zone\'s own steps go off where it moves to. Running the cast\'s steps again beside a zone is not built; a later action with steps and an aim of its own (`target`, `range`, `effects`) stands beside a zone as it does without one');
     else if (!(isInt(g.move) && g.move >= 5 && g.move <= 120 && g.move % 5 === 0)) say('`again.move` is feet, 5 to 120, a multiple of 5');
     if (g.aim !== undefined || g.open !== undefined) say('`again` with `move` has no `aim` and no `open`: it moves the zone\'s area');
     if (!(a && ['sphere', 'cylinder', 'cube'].includes(a.shape) && !a.placed && !a.space)) say('`again.move` is for a zone laid out at a point (a sphere, a cylinder or a cube; not an Emanation, a wall or an area laid out from a space)');
