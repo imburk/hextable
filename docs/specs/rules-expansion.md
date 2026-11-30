@@ -2769,3 +2769,13 @@ Vampiric Touch ("you regain Hit Points equal to half the amount of Necrotic dama
   dice; Brutal Strike adds a die on a hit), so no SRD entry uses it. A monster's trait may not carry it: a creature's own attack is its action's steps, and rolls no weapon die.
 - The reader said "never applies" for a `melee` or `ranged` tag on `damage.dealt` even in a character's trait, which can judge it from the sheet's attack; it now says
   only what the spell case says (judged for a character's own attack, not for a spell or a creature's action).
+
+## Build notes: #1042, an innate spell cast at a fixed level
+
+- `freeCast.level` (1 to 9), on a freeCast of named spells (`{ spells, level }`): every spell it names is cast as if from a slot of that level, with no slot spent, so its
+  dice, targets and duration scale as the spell's `higher` says (the 2014 Tiefling's Hellish Rebuke "as a 2nd-level spell"). Linted: no lower than the level of each spell it
+  names (species and subclass features by `ctx.spell`, a homebrew feat's against the SRD's spells, a pack spell in its own pack's linter), not a cantrip, and not beside `cost`
+  (a cost that pays a slot casts at that slot's level). `engine/casting.js` sets the cast's `slot` from it and refuses a spell outside that range at the cast.
+- **Not done: a Reaction spell through a free cast.** `casting.js` still refuses a Reaction spell cast by hand (`sp.time === 'reaction'`), and `reactions.js` offers only a slot's
+  cast as a standing instruction, so the Tiefling's Hellish Rebuke cannot be taken through its free cast at any level (DEBT T127). `freeCast.level` is built and played on a spell
+  with a casting time of its own.

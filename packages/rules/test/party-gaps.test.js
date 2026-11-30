@@ -95,3 +95,55 @@ test("2: a Critical Hit with a melee weapon rolls one more of its die, once; a p
   using(withSavage({ ...CRIT_DIE, value: 2 }), () => assert.deepEqual(dmg(swing("longsword", { crit: true })).map((e) => e.dice.length), [4]));
   using(withSavage({ ...CRIT_DIE, when: ["attack.weapon"] }), () => assert.deepEqual(dmg(swing("longbow", { crit: true })).map((e) => e.dice.length), [3], "without `melee`, a ranged weapon's too"));
 });
+
+// ---------- 3. an innate spell cast at a fixed level ----------
+const IMP = hb("imp-blood"), SICK = "ray-of-sickness";
+const impBlood = (fc = { spells: [SICK], level: 3 }) => ({ id: IMP, name: "Imp-blood", source: SRC, checked: false, tier: "auto", type: "humanoid", sizes: ["medium"], speed: 30, text: "Marked by an old bargain.", ability: ["cha"],
+  features: [{ id: hb("sickly-ray"), name: "Sickly Ray", level: 1, tier: "auto", checked: false, text: "A ray, once a Long Rest, with no slot, as a spell of a higher level.", uses: { max: 1, recharge: "long" },
+    grants: { innate: { spells: [SICK] }, freeCast: fc } }] });
+const withImp = (fc) => overlayOf([loaded(doc({ species: [impBlood(fc)] }))]);
+
+test("3: freeCast.level lints: 1 to 9, no lower than each spell, not a cantrip, not beside a cost", () => {
+  assert.deepEqual(strict("species", impBlood()), []);
+  assert.match(strict("species", impBlood({ spells: [SICK], level: 10 })).join("\n"), /freeCast.level: 10 is not allowed/);
+  assert.match(strict("species", impBlood({ spells: [SICK], level: 0 })).join("\n"), /freeCast.level: 0 is not allowed/);
+  assert.match(strict("species", impBlood({ spells: [SICK, "darkness"], level: 1 })).join("\n"), /level 1 is lower than the level of "darkness" \(2\)/);
+  assert.match(strict("species", impBlood({ spells: ["fire-bolt"], level: 2 })).join("\n"), /"fire-bolt" is a cantrip/);
+  assert.match(strict("species", impBlood({ spells: [SICK], level: 2, cost: { slot: true, uses: "x" } })).join("\n"), /cost and level are two answers/);
+  const read = JSON.stringify(readEntry("species", impBlood()));
+  assert.match(read, /level 3/i);
+});
+
+// The hero casts through the species' feature at the foe; the spell's dice tell the level it scaled from (Ray of Sickness: 2d8, and 1d8 more for each slot level above 1).
+function ray(fc, { hit = true } = {}) {
+  const s = newGame(7);
+  for (const id of Object.keys(s.entities)) if (!["rogue", "m1"].includes(id)) delete s.entities[id];
+  for (const t of Object.values(s.map.levels[0].tiles)) t.t = "grass";
+  s.settings.autoEngage = false;
+  const sheet = fighter({ species: { id: IMP, ability: "cha" }, level: 1 });
+  s.entities.hero = makeEntity(derive(sheet).record, { id: "hero", kind: "pc", side: "party", pos: { q: 0, r: 0, z: 0 }, owner: "pat" });
+  ok(apply(s, { type: "place", actor: "rogue", to: { q: -3, r: 0 } }, DM));
+  ok(apply(s, { type: "place", actor: "m1", to: { q: 1, r: 0 } }, DM));
+  Object.assign(s.entities.m1, { hp: 500, maxHp: 500 });
+  ok(apply(s, { type: "startEncounter", center: { q: 0, r: 0 }, radius: 8 }, DM));
+  for (let i = 0; i < 20 && current(s) !== "hero"; i++) ok(apply(s, { type: "endTurn", actor: current(s) }, DM));
+  return { s, cast: (more = {}) => apply(s, { type: "cast", actor: "hero", spell: SICK, via: `species-${hb("sickly-ray")}`, target: "m1", ...more }, PAT) };
+}
+
+test("3: a free cast at level 3 scales as from a level 3 slot, spends no slot, and spends the feature's one use", () => {
+  using(withImp(), () => {
+    const { s, cast } = ray();
+    const r = ok(cast());
+    const hurt = r.events.filter((e) => e.type === "damage" && e.target === "m1");
+    assert.ok(hurt.length === 0 || hurt.every((e) => e.dice.length === 4), "a failed save halves 4d8: Ray of Sickness at level 3 is 2d8 and 2d8 more");
+    assert.equal(r.events.find((e) => e.type === "cast")?.slot, 3, "the cast event says the level it was cast at");
+    assert.equal(s.entities.hero.uses[`species-${hb("sickly-ray")}`], 0);
+    assert.deepEqual(s.entities.hero.slots ?? {}, {}, "no slot was ever there to spend");
+    assert.match(apply(s, { type: "cast", actor: "hero", spell: SICK, via: `species-${hb("sickly-ray")}`, target: "m1" }, PAT).error, /no uses of Sickly Ray left|not your turn|already/i);
+  });
+  using(withImp({ spells: [SICK] }), () => {
+    const { cast } = ray();
+    assert.equal(ok(cast()).events.find((e) => e.type === "cast")?.slot, undefined, "without a level the event names none: it is the spell's own");
+  });
+  using(withImp(), () => assert.match(ray().cast({ slot: 3 }).error, /at level 3, without a slot/));
+});

@@ -2394,7 +2394,8 @@ export const GRANTS_CLASS_ONLY = ['attune', 'spells', 'spellLists', 'cantrips'];
 export const FREECAST_WORDS = {
   list: (v, fc) => `Any spell on the ${CONTENT.classes?.[v]?.name ?? shown(v)} spell list${isInt(fc?.maxLevel) ? `, of level ${fc.maxLevel} or lower` : ''}, prepared or not, with no slot; it is cast as a Magic action.`,
   maxLevel: (v) => `The highest spell level is ${v}.`,
-  spells: (v) => `Only ${list((Array.isArray(v) ? v : []).slice(0, 30).map((x) => nameOf('spells', x)), 'or')}, each at its own level and its own casting time, with no slot.`,
+  spells: (v, fc) => `Only ${list((Array.isArray(v) ? v : []).slice(0, 30).map((x) => nameOf('spells', x)), 'or')}, each at ${isInt(fc?.level) ? `level ${fc.level}` : 'its own level'} and its own casting time, with no slot.`,
+  level: (v) => `The spell is cast as if from a slot of level ${isInt(v) ? v : '?'} (#1042): whatever grows with the slot's level (damage dice, targets, duration) is that level's, and no slot is spent. It is never lower than the spell's own level.`,
   atWill: () => 'Nothing is spent: it can be cast as often as the holder likes.',
   cost: (v) => `Each cast spends either a spell slot, as an ordinary cast would (the caster says which), or one use of the holder's feature ${shown(v?.uses)}. With none of those uses left, only the slot is left.`,
   self: () => 'It can be cast on the holder alone.',
@@ -2850,7 +2851,8 @@ class GrantReading extends Reading {
       if (v[k] === undefined) continue;
       if (k === 'maxLevel') continue;                                            // said with the list
       if (k === 'list') { this.line(FREECAST_WORDS.list(v.list, v), 2); continue; }
-      if (k === 'spells') { this.line(FREECAST_WORDS.spells(v.spells), 2); continue; }
+      if (k === 'spells') { this.line(FREECAST_WORDS.spells(v.spells, v), 2); continue; }
+      if (k === 'level') { if (isInt(v.level)) { this.num(`${at}.level`, v.level, 'spell level'); this.line(FREECAST_WORDS.level(v.level), 2); } else this.bad(`${at}.level is not a spell level.`); continue; }
       if (k === 'cost') { if (isObj(v.cost)) { this.odd(v.cost, FREECAST_COST_FIELDS, 'The freeCast cost'); this.line(FREECAST_WORDS.cost(v.cost), 2); } else this.bad(`${at}.cost is not { slot, uses }.`); continue; }
       if (k === 'forms' || k === 'types' || k === 'ends') { if (!Array.isArray(v[k])) this.bad(`${at}.${k} is not a list.`); else this.line(FREECAST_WORDS[k](v[k]), 2); continue; }
       this.line(FREECAST_WORDS[k](v[k]), 2);

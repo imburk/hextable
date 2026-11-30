@@ -298,7 +298,8 @@ It has no prerequisite.
 It can be taken only once.
 The feat gives its holder what follows (the engine makes these a feature of the holder).
   Lets the holder cast spells without a slot, through this feat, with the cast action naming it (a "via" cast). The save DC and attack bonus are the holder's own spellcasting ones; a holder with no spellcasting uses a modifier of 0.
-    Only "Find Familiar", each at its own level and its own casting time, with no slot.
+    Only "Find Familiar", each at level 2 and its own casting time, with no slot.
+    The spell is cast as if from a slot of level 2 (#1042): whatever grows with the slot's level (damage dice, targets, duration) is that level's, and no slot is spent. It is never lower than the spell's own level.
     Nothing is spent: it can be cast as often as the holder likes.
     It is cast as a Magic action, whatever its own casting time.
     The holder may also choose "Imp" or "Quasit" as a form for a creature the spell makes.

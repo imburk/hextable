@@ -2337,6 +2337,8 @@ function innateProblems(x, cls) {
 const FC_WHAT = {
   forms: 'is a list of 1 to 20 pack monster ids, no repeats', types: 'is a list of 1 to 14 different creature types', ends: 'is a list of masterDies and/or longRest, no repeats',
   cost: 'is { slot: true, uses: <feature id> }', components: 'is "none"', time: 'is "action"',
+  // `level` (#1042: the 2014 Tiefling's Hellish Rebuke "as a 2nd-level spell"): the level every spell of the free cast is cast at, from the spell's own level to 9; it scales as from a slot of that level.
+  level: 'is a whole number from 1 to 9, and no lower than the level of each spell it names',
 };
 function freeCastProblems(x) {
   const base = 'freeCast is { list, maxLevel } or { spells }';
@@ -2352,9 +2354,11 @@ function freeCastProblems(x) {
     else if (Object.hasOwn(FREE_CAST_LISTS, k)) { if (!FREE_CAST_LISTS[k](v)) out.push(`freeCast ${k} ${FC_WHAT[k]}`); }
     else if (k === 'cost') { if (!validFreeCastCost(v)) out.push(`freeCast ${k} ${FC_WHAT[k]}`); }
     else if (k === 'components') { if (v !== 'none') out.push(`freeCast ${k} ${FC_WHAT[k]}`); }
+    else if (k === 'level') { if (!(isInt(v) && v >= 1 && v <= 9)) out.push(`freeCast ${k} ${FC_WHAT[k]}`); }
     else out.push(`freeCast has no "${k}"`);
   }
   if (x.cost !== undefined && x.atWill !== undefined) out.push('freeCast cost and atWill are two answers to what the cast spends: say one');
+  if (x.cost !== undefined && x.level !== undefined) out.push('freeCast cost and level are two answers to the level it is cast at: a cost that pays a slot casts at that slot\'s level');
   return out;
 }
 const validFreeCast = (x) => freeCastProblems(x).length === 0;
@@ -2835,6 +2839,7 @@ function lintSpeciesCore(e, say, ctx) {
       const fc = g.freeCast, inn = g.innate;
       if (fc !== undefined && !(fc && Array.isArray(fc.spells) && inn && Array.isArray(inn.spells) && fc.spells.every((id) => inn.spells.includes(id)) && fc.list === undefined)) fs('a species\' free cast is of spells the same feature gives: `freeCast: { spells }` beside `innate: { spells }` that names them');
       for (const id of [...(Array.isArray(inn?.spells) ? inn.spells : []), ...(Array.isArray(fc?.spells) ? fc.spells : [])]) if (typeof id === 'string' && ID.test(id) && ctx.spell?.(id) === null) fs(`"${id}" is not a spell of the SRD or of this pack`);
+      if (fc?.level !== undefined && Array.isArray(fc.spells)) for (const id of fc.spells) { const sd = typeof id === 'string' && ID.test(id) ? ctx.spell?.(id) : undefined; if (sd && typeof sd.level === 'number' && (sd.level === 0 || sd.level > fc.level)) fs(sd.level === 0 ? `freeCast.level is for a spell of level 1 or more: "${id}" is a cantrip` : `freeCast.level ${fc.level} is lower than the level of "${id}" (${sd.level})`); }
       if (inn?.pick && typeof inn.pick === 'object' && typeof inn.pick.list === 'string' && ctx.list && ctx.list(inn.pick.list) === false) fs(`innate.pick names the spell list "${inn.pick.list.slice(0, 40)}", which is not a class of the SRD`);
       if (inn !== undefined && e.ability === undefined) fs('innate spells need the abilities they may be cast with: `ability` on the species');
     }
@@ -3121,6 +3126,7 @@ function lintPackCore(doc, opts) {
       const steps = [];
       for (const id of fc.spells) walkSteps(spells.find((x) => x.id === id)?.effects, (st) => { if (st && typeof st === 'object' && 'summon' in st) steps.push(st); });
       if (fc.types !== undefined && !steps.some((st) => Array.isArray(st.types) && fc.types.some((x) => st.types.includes(x)))) say('a freeCast with `types` needs a spell with a summon step that offers one of them');
+      if (fc.level !== undefined) for (const id of fc.spells) { const lv = spells.find((x) => x.id === id)?.level; if (isInt(lv) && (lv === 0 || lv > fc.level)) say(lv === 0 ? `freeCast.level is for a spell of level 1 or more: "${id}" is a cantrip` : `freeCast.level ${fc.level} is lower than the level of "${id}" (${lv})`); }
       if (fc.cost !== undefined && !pools.has(fc.cost.uses)) say(`a freeCast cost names "${fc.cost.uses}", which is not a feature with uses`);
       if (fc.ends !== undefined && !steps.some((st) => st.bond)) say('a freeCast with `ends` needs a spell with a summon step that has a bond');
       if (fc.forms !== undefined) {
@@ -3680,7 +3686,7 @@ const SHAPES = {
   proficiencies: { what: 'proficiencies', keys: ['n'] },
   spellPick: { what: 'a spell pick', keys: ['lists', 'abilities', 'cantrips', 'level1'] },
   grants: { what: 'grants', keys: GRANTS },
-  freeCast: { what: 'a freeCast', keys: ['list', 'maxLevel', 'spells', ...FREE_CAST_FLAGS, 'time', ...Object.keys(FREE_CAST_LISTS), 'cost', 'components'] },
+  freeCast: { what: 'a freeCast', keys: ['list', 'maxLevel', 'spells', ...FREE_CAST_FLAGS, 'time', ...Object.keys(FREE_CAST_LISTS), 'cost', 'components', 'level'] },
   freeCastCost: { what: 'a freeCast cost', keys: ['slot', 'uses'] },
   aura: { what: 'an aura', keys: ['range', 'modifiers', 'immune'] },
   formOf: { what: 'a form grant', keys: FORM_OF_KEYS },
@@ -3834,7 +3840,7 @@ export const HOMEBREW_RANGES = Object.freeze({
   'terrain.light': [5, 120], 'terrain.size': [5, 30], 'creature.count': [1, 20], 'creature.range': [5, 1200], 'arm.range': [5, 120], 'water.by': [5, 20], 'wall.panels': [1, 10], 'water.size': [5, 200], 'creature.reach': [0, 120], 'creature.within': [5, 100], 'target.near': [5, 60],
   'targets.#': [1, 20], 'range.#': [5, 240], 'slot.targets': [1, 20], 'slot.times': [1, 10], 'slot.value': [1, 40],
   'count.slot': [1, 9], 'count.base': [0, 30], 'count.above': [0, 30], 'reassert.slot': [1, 9], 'reassert.base': [0, 30], 'reassert.above': [0, 30],
-  'bond.range': [5, 1000], 'bond.leash': [5, 150], 'freeCast.maxLevel': [1, 9],
+  'bond.range': [5, 1000], 'bond.leash': [5, 150], 'freeCast.maxLevel': [1, 9], 'freeCast.level': [1, 9],
   // steps and modifiers
   'step.bonus': [-10, 40], 'step.dc': [1, 50], 'step.dispel': [0, 9], 'step.revive': [1, 2], 'step.within': [1, 500], 'step.feet': [5, 240], 'step.escape': [1, 40], 'step.holds': [1, 20], 'step.times': [1, 10], 'step.atLeast': [1, 100], 'step.move': [5, 120], 'step.fall': [1, 100], 'step.teleport': [5, 1000], 'step.cut': [5, 10], 'step.cr': [0, 4, 8],
   'modifier.value': [-40, 40], 'modifier.atLeast': [1, 20], 'speedModifier.value': [-120, 300], 'senseModifier.value': [5, 240], 'modifier.uses': [1, 1], 'value.perLevel': [1, 10], 'value.min': [0, 20], 'value.prof': [1, 4], 'value.base': [1, 26], 'byLevel.#': [-40, 40],
@@ -4212,7 +4218,7 @@ export const HOMEBREW_TYPES = Object.freeze({
   increase: { from: 's[]', points: 'i', max: 'i' },
   proficiencies: { n: 'i' },
   spellPick: { lists: 's[]', abilities: 's[]', cantrips: 'i', level1: 'i' },
-  freeCast: { list: 'id', maxLevel: 'i', spells: 'id[]', atWill: 'b', self: 'b', dark: 'b', sureSave: 'b', maxTemp: 'b', time: 's', forms: 'id[]', types: 's[]', ends: 's[]', cost: 'o', components: 's' },
+  freeCast: { list: 'id', maxLevel: 'i', spells: 'id[]', atWill: 'b', self: 'b', dark: 'b', sureSave: 'b', maxTemp: 'b', time: 's', forms: 'id[]', types: 's[]', ends: 's[]', cost: 'o', components: 's', level: 'i' },
   freeCastCost: { slot: 't', uses: 'id' },
   triggers: { attackAction: 'o', opportunityHit: 'o' }, attackTrigger: { modifiers: 'a' }, hitTrigger: { move: 's' },
   formOf: { of: 'id', maxCr: 'n|o', types: 's[]', typesMaxCr: 'n|o', forms: 'id[]', tempHp: 'i|o', cost: 'o' },
@@ -4338,6 +4344,9 @@ function lintRules(kind, e, say, { homebrew, pack, srd }) {
   // A freeCast's cost names a feature that has uses: one of the SRD's (a homebrew feat has none of its own).
   const cu = e.grants?.freeCast?.cost?.uses;
   if (kind === 'feats' && typeof cu === 'string' && !(ref?.classes && srdPools(ref.classes).has(cu))) say(`its freeCast cost names "${cu}", which is not a feature with uses in the SRD`);
+  // `freeCast.level` (#1042) is no lower than the level of each SRD spell it names (a spell of the pack is held to it in its own linter, where the pack's spells are known).
+  const fcl = e.grants?.freeCast;
+  if (kind === 'feats' && isInt(fcl?.level) && Array.isArray(fcl.spells)) for (const id of fcl.spells) { const sd = typeof id === 'string' && ID.test(id) ? spellLookup(ref, pack, new Map())(id) : undefined; if (sd && typeof sd.level === 'number' && (sd.level === 0 || sd.level > fcl.level)) say(sd.level === 0 ? `freeCast.level is for a spell of level 1 or more: "${id}" is a cantrip` : `freeCast.level ${fcl.level} is lower than the level of "${id}" (${sd.level})`); }
   const prefix = `hb-${pack}-`;
   // The SRD's subclasses live inside its classes, so its reference for them is read from the classes (and never holds a homebrew id).
   const table = kind === 'subclasses' ? subclassReference(ref) : ref?.[kind];

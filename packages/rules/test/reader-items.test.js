@@ -39,7 +39,7 @@ const EXTRA_FEATS = [
     category: 'general', prerequisite: { feature: 'fighting-style' },
     grants: { freeCast: { spells: ['find-familiar'], cost: { slot: true, uses: 'wild-shape' }, components: 'none', time: 'action', types: ['fey'], ends: ['longRest'] } } },
   { ...base('chain-pact', 'Chain Pact', 'assist', 'A bargain with small things. Invented for the reader tests: loadPack refuses extra forms.'),
-    category: 'general', grants: { freeCast: { spells: ['find-familiar'], atWill: true, time: 'action', forms: ['imp', 'quasit'] } } },
+    category: 'general', grants: { freeCast: { spells: ['find-familiar'], atWill: true, time: 'action', forms: ['imp', 'quasit'], level: 2 } } },
 ];
 const items = () => [...PACK.items, ...EXTRA_ITEMS];
 const feats = () => [...PACK.feats, ...EXTRA_FEATS, CONTENT.feats['magic-initiate'], CONTENT.feats.skilled];

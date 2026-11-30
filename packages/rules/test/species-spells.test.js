@@ -207,7 +207,8 @@ test("a table's own species: innate spells of the SRD and of its own pack, a ski
   assert.match(bad((e) => { e.features[0].grants.innate = { pick: { list: "wizard", level: 12, n: 1 } }; }), /level: 12 is not allowed|innate.pick is \{ list, level, n \}/);
   assert.match(bad((e) => { e.features[0].grants.innate = {}; }), /innate names spells, a pick, or both/);
   assert.match(bad((e) => { e.features[3].feat = "any"; }), /feat is "origin" in a species/);
-  assert.match(bad((e) => { e.features[2].grants.skills.from = ["nature"]; }), /skills from a list is \{ n, from: \[skills\], expertise\? \}/);
+  // A list of one skill with n 1 is a fixed grant since #1042 (party-gaps.test.js); what is still refused is a list shorter than n.
+  assert.match(bad((e) => { e.features[2].grants.skills.from = ["nature"]; e.features[2].grants.skills.n = 2; }), /skills from a list is \{ n, from: \[skills\], expertise\? \}/);
   // Outside a species: a class's or a feat's feature names its ability, and nothing picks.
   const ft = (innate) => lintEntry("feats", { id: "t", name: "T", category: "general", tier: "auto", source: "x", checked: false, text: "x", grants: { innate } }, { strict: false }).join(" | ");
   assert.equal(ft({ spells: ["light"], ability: "wis" }), "");
