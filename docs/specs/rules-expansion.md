@@ -2764,3 +2764,34 @@ Vampiric Touch ("you regain Hit Points equal to half the amount of Necrotic dama
 4. **What the engine does when the caster moves** (reported, not changed): the Emanation moves with the caster, and `entered` compares who was in a zone before a move with who is after it, so a creature the caster walks up to **has entered** the aura and the zone goes off on it, as it does for Spirit Guardians today. A rule such as the Investiture's "not when you are the one who moves" is not kept by the engine; `zone-caster.test.js` pins what it does. The owner's pack should keep that sentence in a `manual` step or accept the difference; a rule for it is a change to emanation movement and is not in this job.
 5. **State**: no new field on the state (`fx.parts` and `fx.zone` as before), so no migration and no version bump; a saved game with the aura round-trips (`zone-caster.test.js`). Players are sent nothing new (the parts on the caster are as any self spell's), so no `twin()`.
 6. **Content**: the reader (`content/reader.js` `zone`) says "the caster gets the steps listed next, and they last with the zone". The sample pack gained Cinder Mantle (resists cold, sheds light, 1d6 fire on a creature that enters or ends its turn within 5 feet): the pinned hashes in `homebrew-subclass.test.js` moved (player 13ca709b3c to db4c043b5d, DM 91cf9ee561 to 87abf18baf), the smoke's counts moved (29 entries, 19 auto), and `dryrun.test.js` and `hb-cli.test.js` count 29 spells. `reader.test.js` has a fixture (Ember Mantle) and `reader-golden.txt` grew by its 20 lines. No SRD spell needed it (read in `srd52-flow.txt`: Spirit Guardians' aura changes nothing about its caster, and Aura of Life and Holy Aura give their modifiers to creatures in the Emanation, not a zone's steps to foes). Test: `packages/rules/test/zone-caster.test.js`.
+## Build notes: #1042, more of the weapon's die on a Critical Hit
+
+- The op `critDie` (schema.js `OPS`), on `damage.dealt`: `{ on: 'damage.dealt', op: 'critDie', value: 1 to 3, when: ['melee', 'attack.weapon'] }`.
+  A Critical Hit with a weapon rolls `value` more of the weapon's own damage die (the first die of its damage, say the d8 of a longsword), each once,
+  not doubled, and adds them to the damage (the 2014 Half-Orc's Savage Attacks). `when` must hold `attack.weapon` (an Unarmed Strike and a spell's attack
+  roll are not a weapon's); `melee` is the author's to add. `modifiers.js` totals it as `out.critDie`; `engine/resolve.js` `resolveAttack` rolls it where the
+  Brutal Strike die is rolled. No state field and no record field: a feature's modifier is what already carries it, so the view needs nothing new.
+- `crit` and `critOn` are not it: the op `crit` (on `attack.received`) makes a hit against the creature a Critical Hit; `critOn` (a record field) lowers the
+  d20 roll that is one. Neither adds a die. The SRD has no feature that is exactly this (5.2 has no Brutal Critical; Savage Attacker rerolls the weapon's
+  dice; Brutal Strike adds a die on a hit), so no SRD entry uses it. A monster's trait may not carry it: a creature's own attack is its action's steps, and rolls no weapon die.
+- The reader said "never applies" for a `melee` or `ranged` tag on `damage.dealt` even in a character's trait, which can judge it from the sheet's attack; it now says
+  only what the spell case says (judged for a character's own attack, not for a spell or a creature's action).
+
+## Build notes: #1042, an innate spell cast at a fixed level
+
+- `freeCast.level` (1 to 9), on a freeCast of named spells (`{ spells, level }`): every spell it names is cast as if from a slot of that level, with no slot spent, so its
+  dice, targets and duration scale as the spell's `higher` says (the 2014 Tiefling's Hellish Rebuke "as a 2nd-level spell"). Linted: no lower than the level of each spell it
+  names (species and subclass features by `ctx.spell`, a homebrew feat's against the SRD's spells, a pack spell in its own pack's linter), not a cantrip, and not beside `cost`
+  (a cost that pays a slot casts at that slot's level). `engine/casting.js` sets the cast's `slot` from it and refuses a spell outside that range at the cast.
+- **Not done: a Reaction spell through a free cast.** `casting.js` still refuses a Reaction spell cast by hand (`sp.time === 'reaction'`), and `reactions.js` offers only a slot's
+  cast as a standing instruction, so the Tiefling's Hellish Rebuke cannot be taken through its free cast at any level (DEBT T127). `freeCast.level` is built and played on a spell
+  with a casting time of its own.
+
+## Build notes: #1042, a zone that goes off only when a creature moves
+
+- `zone.still: true`, on the zone of a spell whose area is an Emanation and that goes off on `enter`. SRD 5.2.1's Spirit Guardians says "whenever the Emanation enters a
+  creature's space and whenever a creature enters the Emanation", so a zone without `still` keeps counting a creature the Emanation comes to hold as having entered. With
+  `still`, `zones.js` `entered` passes over a creature that stands where it stood before the move: the caster walking up to it does nothing; the creature's own move
+  (or a push, a teleport, a fall) is entering. Ending a turn in the area is unchanged. The zone record keeps `still` (the spell cast builds it, as `with` and `foes`),
+  withheld from players in `view-fields.js` `ZONE_FIELDS`: that one line is the only file outside the issue's list, and a test (`view-fields.test.js`) fails without it.
+- Not for a feature's action zone (its keys are `on`, `once`, `atCast`, `spare`), nor a sphere that is rolled: only the Emanation follows its caster onto a creature.

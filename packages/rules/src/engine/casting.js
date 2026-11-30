@@ -913,8 +913,10 @@ function castSpell(s, a, ctx, ev, item) {
       } else {
         a.pay === undefined || fail(`${via.name} spends nothing that could be chosen: leave out "pay".`);
         (fc.atWill || (e.uses[via.id] ?? 0) > 0) || fail(`${e.name} has no uses of ${via.name} left.`);
-        a.slot === undefined || fail(`${via.name} casts a spell at its own level, without a slot.`);
+        a.slot === undefined || fail(`${via.name} casts a spell ${fc.level !== undefined ? `at level ${fc.level}` : 'at its own level'}, without a slot.`);
       }
+      // `freeCast.level` (#1042): every spell it names is cast as from a slot of that level, with no slot spent. It is not for a cantrip, and not below the spell's own level (the linter holds that too).
+      if (fc.level !== undefined) (sp.level >= 1 && sp.level <= fc.level) || fail(`${via.name} casts ${sp.name} at level ${fc.level}, which a ${sp.level === 0 ? 'cantrip' : `level ${sp.level} spell`} cannot be.`);
       if (fc.self) [a.target, ...(a.targets ?? [])].every((id) => id === undefined || id === e.id) || fail(`${via.name} casts ${sp.name} on ${e.name} only.`);
       if (fc.dark) lightAt(s, e.pos) !== 'bright' || fail(`${via.name} works only while ${e.name} is in Dim Light or Darkness.`);
     } else if (!item) (sp && e.spells.includes(a.spell)) || fail(`${e.name} doesn't know that spell.`);
@@ -973,7 +975,7 @@ function castSpell(s, a, ctx, ev, item) {
       (Array.isArray(a.spare) && a.spare.length <= 100 && a.spare.every((id) => typeof id === 'string' && s.entities[id])) || fail('Name the creatures it spares.');
     }
     // Who or what it is aimed at. A spell aimed at creatures takes `target` (one) or `targets`.
-    const slot = item ? item.level : ritual ? sp.level : sp.level > 0 ? (a.slot ?? sp.level) : 0;
+    const slot = item ? item.level : ritual ? sp.level : sp.level > 0 ? (via?.freeCast.level ?? a.slot ?? sp.level) : 0;      // a free cast at a level (`freeCast.level`) is as from a slot of it
     const casterLevel = item ? 1 : e.level;           // an item casts at the lowest caster level
     if (item?.self) [a.target, ...(a.targets ?? [])].every((id) => id === undefined || id === e.id) || fail(`${sp.name} from ${item.name} targets ${e.name} only.`);
     const mm = metamagicFor(s, e, sp, a, slot);
@@ -1196,7 +1198,7 @@ function castSpell(s, a, ctx, ev, item) {
     if (zoneDef && fx && hexes) {
       const spare = a.spare ?? [];
       fx.zone = { area: { ...sp.area }, on: [...(zoneDef.on ?? [])], ...(zoneDef.once ? { once: zoneDef.once } : {}),
-        ...(zoneDef.seen ? { seen: true } : {}), ...(zoneDef.foes ? { foes: true } : {}), ...(zoneDef.with ? { with: zoneDef.with } : {}), ...(zoneDef.beside ? { beside: structuredClone(zoneDef.beside) } : {}), ...(spaceBody ? { body: spaceBody.map(col) } : {}),
+        ...(zoneDef.seen ? { seen: true } : {}), ...(zoneDef.foes ? { foes: true } : {}), ...(zoneDef.with ? { with: zoneDef.with } : {}), ...(zoneDef.still ? { still: true } : {}), ...(zoneDef.beside ? { beside: structuredClone(zoneDef.beside) } : {}), ...(spaceBody ? { body: spaceBody.map(col) } : {}),
         ...(zoneDef.ward ? { ward: { types: [...a.choice], reverse: a.reverse === true, ...(zoneDef.ward === 'bar' ? { bar: true } : {}) } } : {}),
         ...(sp.area.shape === 'emanation' ? { follows: e.id } : { hexes: hexes.map(col), origin: { ...(areaOrigin ?? e.pos) } }),
         spare, ...(zoneDef.budget ? { budget: zoneDef.budget, spent: 0 } : {}), ...(zoneDef.move ? { move: zoneDef.move } : {}),

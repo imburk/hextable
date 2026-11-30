@@ -109,6 +109,7 @@ export const OP_WORDS = {
   crit: (v, h) => `a Critical Hit on every hit, among ${h}`,
   floor: (v, h) => `any d20 roll lower than ${v} counting as ${v} on ${h}`,
   proficient: (v, h) => `proficiency on ${h}`,
+  critDie: (v, h) => `${v} added to ${h}`,
   baseAc: (v, h) => `${h} worked out from a base of ${v}, in place of its own base if that is better (it uses one way of working it out, and a Shield and bonuses still add). The engine puts it only on a built character that wears no armor; for any other creature it tells the DM, who decides and sets the number`,
 };
 // Situations the engine tests (`when`, `advantageIf`).
@@ -703,7 +704,7 @@ class Reading {
   zone(aim) {
     const z = this.def.zone;
     if (!isObj(z) || (z.ward !== true && z.ward !== 'bar' && !Array.isArray(z.on))) return this.bad('The zone is not an object with a list `on`.');
-    this.odd(z, ['on', 'once', 'atCast', 'spare', 'budget', 'effects', 'move', 'seen', 'foes', 'hold', 'with', 'beside', 'ward', 'caster'], 'The zone');
+    this.odd(z, ['on', 'once', 'atCast', 'spare', 'budget', 'effects', 'move', 'seen', 'foes', 'hold', 'with', 'beside', 'ward', 'caster', 'still'], 'The zone');
     if (z.move !== undefined && !isInt(z.move)) this.bad('The zone\'s `move` is not a whole number of feet.');
     if (z.budget !== undefined && !isInt(z.budget)) this.bad('The zone\'s `budget` is not a whole number.');
     const a = this.def.target?.area;
@@ -732,6 +733,7 @@ class Reading {
     if (Array.isArray(z.caster) && z.caster.length) { this.line('As it appears, the caster gets the steps listed next, and they last with the zone: they end when it does, and the caster is never made to take the zone\'s own steps.'); this.steps(z.caster, 'zone.caster', 0, 'the caster', { top: true }); }
     if (z.spare === true) this.line('When casting it, the caster may name creatures the area leaves alone.');
     if (z.foes === true) this.line('It never goes off on a creature on the caster\'s side (the caster would not force it), whether it was there when the spell was cast or came later; a creature that is not on the caster\'s side, newcomers included, is made to save unless the caster named it as spared.');
+    if (z.still === true) this.line('A creature counts as having entered it only if the creature itself moves (or is moved) into it. One the area comes to hold, because the area moves with its caster onto it, is not entered into it: the steps wait for the creature\'s own turn there, or its own next move.');
     if (z.seen === true) this.line('It goes off only on a creature the caster can see: not one that is Invisible to the caster, hiding from it, out of its sight, or one the DM has hidden. Nothing is rolled, said or sent of a creature it leaves alone.');
     if (z.hold === true) this.line('While a creature is Restrained by the spell it goes off on no one else: the steps wait until that creature is let go (or dies). A creature it Restrained and let go is the zone\'s no more, and the zone may take another.');
     if (isInt(z.move) && z.with === 'move') { this.num('zone.move', z.move, 'feet'); this.line(`The area is not rolled with an action: when the caster has moved at least 5 feet on its own turn, it may move the area up to ${z.move} feet, once that turn, to an unoccupied space it can see (outside a fight there is no turn: only the distance limits it). The area goes there at once. A creature newly inside it as it moves is made to save as one that entered it; one already inside is not made to save again by the move.`); }
@@ -1608,6 +1610,12 @@ function modPhrase(m, at) {
     else if (isObj(val) && val.rolled === true && op === 'add') return `an addition to ${noun} equal to the number the damage step just before it rolled (the same roll, not a new one)`;
     else { this.bad(`${at}: the modifier's value is not a number${op === 'add' ? ' or dice' : ''}.`); v = '(an unreadable amount)'; }
   }
+  if (op === 'critDie') {      // #1042: more of the weapon's own die on a Critical Hit
+    const n = m.value;
+    if (!isInt(n) || n < 1 || n > 3) { this.bad(`${at}: critDie is 1 to 3 more dice.`); return 'an unreadable number of extra weapon dice'; }
+    this.num(`${at}.value`, n, 'extra weapon dice');
+    return `on a Critical Hit with a weapon, ${n === 1 ? 'one more of the weapon\'s damage dice' : `${n} more of the weapon's damage dice`} rolled once (not doubled) and added to the damage it deals`;
+  }
   if (op === 'add' && hook.startsWith('damage') && Array.isArray(m.types) && hook === 'damage.dealt') return `${v} ${list(m.types.map((t) => (t === 'chosen' ? 'damage of the chosen type' : `${t} damage`)), 'or')} added to the damage it deals`;
   // Magic Resistance (engine/rolls.js `savingThrow`): only a save against a spell or another magical effect.
   if (m.magic === true && op === 'advantage' && (hook === 'save' || hook.startsWith('save.'))) { if (Object.keys(m).length !== 3) this.bad(`${at}: a magic modifier on a saving throw is { on: "save", op: "advantage", magic: true }.`); return `${OP_WORDS[op](v, noun)} against spells and other magical effects`; }
@@ -1658,7 +1666,7 @@ function modExtras(m, at, toCaster) {
       // `attack.str`: known only when the attack says which ability it uses (a character's) or is a spell's. A creature's own attack never does.
       const sometimes = (JUDGED_SOMETIMES[hook] ?? []).filter((t) => tags.includes(t));
       const dead = tags.filter((t) => (NEVER_TRUE[hook] ?? []).includes(t));
-      const never = tags.filter((t) => !near(t) && (!judged.includes(t) || (sometimes.includes(t) && this.mon && this.inTrait)));
+      const never = tags.filter((t) => !near(t) && (!judged.includes(t) || (sometimes.includes(t) && this.mon && this.inTrait)) && !(sometimes.includes(t) && this.inTrait && !this.mon));      // a tag judged for a character's own attack (melee at damage.dealt) holds in a trait of a character: #1042
       if (dead.length) {
         this.never++;
         bits.push(`the engine never applies this: a creature making a Death Saving Throw is at 0 Hit Points, so ${list(dead.map(word))} cannot hold`);
@@ -1666,7 +1674,7 @@ function modExtras(m, at, toCaster) {
       if (never.length) {
         this.never++;
         bits.push(`the engine never applies this: at ${HOOK_WORDS[hook]} it cannot tell whether ${list(never.map(word))}, and it skips a modifier it cannot be sure of, without telling anyone`);
-      } else if (sometimes.length && !this.inTrait) {
+      } else if (sometimes.length && !(this.inTrait && this.mon)) {
         bits.push(hook === 'damage.dealt'
           ? `the engine can tell whether ${list(sometimes.map(word))} only for the damage of an attack a character makes from its own sheet; for the damage of a spell or of a creature's action it cannot, and there it skips the modifier without telling anyone`
           : `the engine can tell whether ${list(sometimes.map(word))} only for a character's attack (which names its ability) and a spell's attack roll; for a creature's own action it cannot, and there it skips the modifier without telling anyone`);
@@ -2388,7 +2396,8 @@ export const GRANTS_CLASS_ONLY = ['attune', 'spells', 'spellLists', 'cantrips'];
 export const FREECAST_WORDS = {
   list: (v, fc) => `Any spell on the ${CONTENT.classes?.[v]?.name ?? shown(v)} spell list${isInt(fc?.maxLevel) ? `, of level ${fc.maxLevel} or lower` : ''}, prepared or not, with no slot; it is cast as a Magic action.`,
   maxLevel: (v) => `The highest spell level is ${v}.`,
-  spells: (v) => `Only ${list((Array.isArray(v) ? v : []).slice(0, 30).map((x) => nameOf('spells', x)), 'or')}, each at its own level and its own casting time, with no slot.`,
+  spells: (v, fc) => `Only ${list((Array.isArray(v) ? v : []).slice(0, 30).map((x) => nameOf('spells', x)), 'or')}, each at ${isInt(fc?.level) ? `level ${fc.level}` : 'its own level'} and its own casting time, with no slot.`,
+  level: (v) => `The spell is cast as if from a slot of level ${isInt(v) ? v : '?'} (#1042): whatever grows with the slot's level (damage dice, targets, duration) is that level's, and no slot is spent. It is never lower than the spell's own level.`,
   atWill: () => 'Nothing is spent: it can be cast as often as the holder likes.',
   cost: (v) => `Each cast spends either a spell slot, as an ordinary cast would (the caster says which), or one use of the holder's feature ${shown(v?.uses)}. With none of those uses left, only the slot is left.`,
   self: () => 'It can be cast on the holder alone.',
@@ -2598,6 +2607,11 @@ export const GRANT_WORDS = {
       // From a short list (#544): picked on the sheet's choices for this feature, and the Expertise is in the same skills.
       const names = v.from.filter((k) => typeof k === 'string' && Object.hasOwn(SKILLS, k)).slice(0, 20).map((k) => cap1(k.replace(/-/g, ' ')));
       if (!names.length) return this.bad(`${at}.from is not a list of skills.`);
+      if (v.n === v.from.length) {      // as many as the list: given outright, nothing to choose (the 2014 Half-Orc's Menacing)
+        this.line(`Proficiency in ${list(names)}, with nothing to choose.`, 1);
+        if (v.expertise === true) this.line(`The holder has Expertise in ${v.n === 1 ? 'it' : 'them'}: the Proficiency Bonus is doubled for checks with ${v.n === 1 ? 'that skill' : 'those skills'}.`, 1);
+        return;
+      }
       this.line(`${v.n} skill${v.n === 1 ? '' : 's'}, chosen on the holder's sheet from ${list(names, 'or')}; ${this.kind === 'species' ? 'a sheet that lists the chosen skill among its background\'s skills too is told to take it out' : 'one the holder already has may be chosen, and gives no second proficiency'}.`, 1);
       if (v.expertise === true) this.line(`The holder has Expertise in ${v.n === 1 ? 'it' : 'them'}: the Proficiency Bonus is doubled for checks with ${v.n === 1 ? 'that skill' : 'those skills'}.`, 1);
       return;
@@ -2839,7 +2853,8 @@ class GrantReading extends Reading {
       if (v[k] === undefined) continue;
       if (k === 'maxLevel') continue;                                            // said with the list
       if (k === 'list') { this.line(FREECAST_WORDS.list(v.list, v), 2); continue; }
-      if (k === 'spells') { this.line(FREECAST_WORDS.spells(v.spells), 2); continue; }
+      if (k === 'spells') { this.line(FREECAST_WORDS.spells(v.spells, v), 2); continue; }
+      if (k === 'level') { if (isInt(v.level)) { this.num(`${at}.level`, v.level, 'spell level'); this.line(FREECAST_WORDS.level(v.level), 2); } else this.bad(`${at}.level is not a spell level.`); continue; }
       if (k === 'cost') { if (isObj(v.cost)) { this.odd(v.cost, FREECAST_COST_FIELDS, 'The freeCast cost'); this.line(FREECAST_WORDS.cost(v.cost), 2); } else this.bad(`${at}.cost is not { slot, uses }.`); continue; }
       if (k === 'forms' || k === 'types' || k === 'ends') { if (!Array.isArray(v[k])) this.bad(`${at}.${k} is not a list.`); else this.line(FREECAST_WORDS[k](v[k]), 2); continue; }
       this.line(FREECAST_WORDS[k](v[k]), 2);

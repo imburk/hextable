@@ -162,7 +162,10 @@ export const OPS = ['add', 'set', 'min', 'max', 'advantage', 'disadvantage', 'au
   'baseAc',
   // `proficient` (addition C of docs/specs/homebrew-subclasses.md): proficiency with the one skill or tool its `scope` names, for as long as the lasting effect it is part of
   // holds; the Proficiency Bonus, once, on a check that is not already proficient. Only a modifier step of a subclass feature's action may have it.
-  'proficient'];
+  'proficient',
+  // `critDie` (#1042: the 2014 Half-Orc's Savage Attacks): on `damage.dealt`, `value` more of the weapon's own damage die, rolled once and not doubled, added to a Critical Hit's damage.
+  // `when` must hold `attack.weapon`; `melee` makes it a melee weapon's. engine/resolve.js `resolveAttack` reads it through modifiers.js.
+  'critDie'];
 // Situations the engine knows how to test. All tags in a `when` list must hold.
 export const TAGS = ['within5', 'beyond5', 'ranged', 'melee', 'attack.advantage', 'attack.disadvantage', 'target.prone', 'target.unconscious',
   'attacker.unseen', 'target.unseen', 'target.seen', 'ally.adjacentToTarget', 'enemy.adjacent', 'long.range', 'target.halfCover', 'target.threeQuartersCover',
@@ -372,6 +375,13 @@ function lintModifier(m, say, rolledOk = false, stepOk = false) {      // `rolle
     if (!(v && typeof v === 'object' && !Array.isArray(v) && Object.keys(v).length === 2 && isInt(v.base) && v.base >= 1 && v.base <= 26 && ABILITIES.includes(v.ability))) say('`baseAc` needs a `value` of { base: a whole number, ability: an ability }');
     for (const k of Object.keys(m)) if (!['on', 'op', 'value'].includes(k)) say(`\`baseAc\` has no \`${k}\`: it sets the base Armor Class and nothing else`);
   }
+  // `critDie` (#1042): `{ on: 'damage.dealt', op: 'critDie', value: 1 to 3, when: ['attack.weapon', ...] }`, and nothing else: more of the weapon's die on a Critical Hit.
+  if (m.op === 'critDie') {
+    if (m.on !== 'damage.dealt') say('`critDie` is on damage.dealt');
+    if (!(isInt(m.value) && m.value >= 1 && m.value <= 3)) say('`critDie` needs a `value` of 1 to 3: how many more of the weapon\'s damage dice are rolled on a Critical Hit');
+    if (!(Array.isArray(m.when) && m.when.includes('attack.weapon'))) say('`critDie` needs `when` to hold `attack.weapon` (add `melee` for a melee weapon\'s): it is the weapon\'s own die');
+    for (const k of Object.keys(m)) if (!['on', 'op', 'value', 'when'].includes(k)) say(`\`critDie\` has no \`${k}\`: it adds the weapon's die on a Critical Hit and nothing else`);
+  }
   lintWhen(m.when, say, false, m.on === 'damage.dealt');
 }
 // A zone: the spell's area stays for its duration and its steps go off on a creature that enters
@@ -384,7 +394,7 @@ function lintZone(e, say, action = false) {
   const z = e.zone;
   if (z === undefined) return;
   if (!z || typeof z !== 'object' || Array.isArray(z)) return say('`zone` must be an object');
-  for (const k of Object.keys(z)) if (!['on', 'once', 'atCast', 'spare', 'budget', 'effects', 'move', 'seen', 'foes', 'hold', 'with', 'beside', 'ward', 'caster'].includes(k)) say(`\`zone.${k}\` is not something a zone has`);
+  for (const k of Object.keys(z)) if (!['on', 'once', 'atCast', 'spare', 'budget', 'effects', 'move', 'seen', 'foes', 'hold', 'with', 'beside', 'ward', 'caster', 'still'].includes(k)) say(`\`zone.${k}\` is not something a zone has`);
   // `ward: true` (Magic Circle): the zone is a barrier, not something that goes off: it has no `on`, and the cast's `choice` is the types it works against (docs/specs/rules-expansion.md, "Build notes: wave 5 part 3").
   // `ward: 'bar'` (Hallow): a barrier only: the chosen kinds cannot willingly enter (teleporting in is refused with no save) or give a target inside the Charmed or Frightened condition; no Disadvantage on attack rolls, and it has no reverse. A sphere or a cylinder.
   if (z.ward !== undefined && !((z.ward === true ? e.target?.area?.shape === 'cylinder' : z.ward === 'bar' && ['sphere', 'cylinder'].includes(e.target?.area?.shape)) && !action && e.choice?.of === 'ward' && z.on === undefined && Object.keys(z).length === 1)) say('`zone.ward` is true (a cylinder) or "bar" (a sphere or a cylinder), alone, on a spell whose `choice` is of `ward`');
@@ -419,6 +429,9 @@ function lintZone(e, say, action = false) {
   if (z.budget !== undefined && !(isInt(z.budget) && z.budget >= 1 && z.budget <= 120 && !action)) say('`zone.budget` is a whole number of damage, 1 to 120, on a spell\'s zone');
   if (z.ward === undefined && !(Array.isArray(z.on) && z.on.length && z.on.every((x) => ['enter', 'step', 'turnStart', 'turnEnd'].includes(x)) && new Set(z.on).size === z.on.length)) say('`zone.on` lists enter, turnStart and/or turnEnd, or step (each 5 feet walked within the area)');
   if (z.once !== undefined && !['turn', 'enter'].includes(z.once)) say('`zone.once` is "turn" or left out (or "enter": only entering is held to once a turn)');
+  // `still: true` (#1042, Investiture of Flame: "not when you are the one who moves"): a creature entering the zone counts only if it moved itself (or was moved); one the area comes to hold, as an
+  // Emanation follows its caster or a sphere is rolled, does not. A spell's zone that goes off on `enter`, whose area is an Emanation (it follows its caster onto creatures).
+  if (z.still !== undefined && !(z.still === true && !action && z.on?.includes?.('enter') && e.target?.area?.shape === 'emanation')) say('`zone.still` is true, on the zone of a spell whose area is an Emanation (which follows its caster onto creatures) and that goes off on `enter`');
   if (z.once === 'enter' && !z.on?.includes?.('enter')) say('`zone.once: "enter"` limits the entering, so the zone goes off on `enter`');
   // `move: n` (Flaming Sphere: "As a Bonus Action, you can move the sphere up to 30 feet"): the caster may roll the zone up to `n` feet as a Bonus Action (the action `moveZone`). A spell's zone, laid out as a sphere.
   if (z.move !== undefined && !(isInt(z.move) && z.move >= 5 && z.move <= 60 && z.move % 5 === 0 && !action && e.target?.area?.shape === 'sphere')) say('`zone.move` is feet (a multiple of 5, up to 60), on the zone of a spell whose area is a sphere');
@@ -1316,7 +1329,7 @@ function lintMonster(e, say, baked = false) {
     if (!ID.test(t.id ?? '')) sub('id must be kebab-case');
     if (!isText(t.name) || !isText(t.text)) sub('needs a name and text');
     if (!Array.isArray(t.modifiers)) sub('needs a modifiers list (it may be empty)');
-    else for (const m of t.modifiers) lintModifier(m, sub);
+    else for (const m of t.modifiers) { lintModifier(m, sub); if (m.op === 'critDie') sub('`critDie` is for a character\'s weapon attack (a creature\'s own attack is its action\'s steps, which roll no weapon die of their own to add to)'); }
     // A Reaction the engine takes by standing instruction: { on: 'hit', ac, attack?, manual? }.
     // `ac` is added to its Armor Class against the attack that hit (Parry); `attack` limits it to
     // melee or ranged attack rolls; `manual` is the rest of it, told to the DM when it is taken.
@@ -2068,7 +2081,7 @@ function lintGrants(g, cls, say, owner = null) {
     if (s && typeof s === 'object' && Array.isArray(s.from)) {
       if (cls === FEAT_CLASS && !IN_SPECIES) say('a feat or an item cannot give skills from a list: only a feature of a subclass can');
       else if (IN_SPECIES && s.expertise !== undefined) say('a species\' skills from a list give proficiency only: `expertise` is a subclass feature\'s');
-      else if (!(isInt(s.n) && s.n > 0 && s.n <= 5 && Object.keys(s).every((k) => ['n', 'from', 'expertise'].includes(k)) && allOf(Object.keys(SKILLS))(s.from) && new Set(s.from).size === s.from.length && s.from.length >= 2 && s.n <= s.from.length)) say('skills from a list is { n, from: [skills], expertise? }: n is 1 to 5, the list has 2 or more different skills and at least n of them');
+      else if (!(isInt(s.n) && s.n > 0 && s.n <= 5 && Object.keys(s).every((k) => ['n', 'from', 'expertise'].includes(k)) && allOf(Object.keys(SKILLS))(s.from) && new Set(s.from).size === s.from.length && s.from.length >= (IN_SPECIES ? 1 : 2) && s.n <= s.from.length)) say('skills from a list is { n, from: [skills], expertise? }: n is 1 to 5, the list has 2 or more different skills (a species may give one) and at least n of them (n as long as the list gives them with no choice)');
       else if (s.expertise !== undefined && s.expertise !== true) say('skills.expertise is true or left out');
     } else if (!(s && isInt(s.n) && s.n > 0 && ['class', 'any'].includes(s.from))) say('skills is { n, from: class | any }, or { n, from: [skills] }');
     else if (s.expertise !== undefined) say('skills.expertise is for skills chosen from a list');
@@ -2336,6 +2349,8 @@ function innateProblems(x, cls) {
 const FC_WHAT = {
   forms: 'is a list of 1 to 20 pack monster ids, no repeats', types: 'is a list of 1 to 14 different creature types', ends: 'is a list of masterDies and/or longRest, no repeats',
   cost: 'is { slot: true, uses: <feature id> }', components: 'is "none"', time: 'is "action"',
+  // `level` (#1042: the 2014 Tiefling's Hellish Rebuke "as a 2nd-level spell"): the level every spell of the free cast is cast at, from the spell's own level to 9; it scales as from a slot of that level.
+  level: 'is a whole number from 1 to 9, and no lower than the level of each spell it names',
 };
 function freeCastProblems(x) {
   const base = 'freeCast is { list, maxLevel } or { spells }';
@@ -2351,9 +2366,11 @@ function freeCastProblems(x) {
     else if (Object.hasOwn(FREE_CAST_LISTS, k)) { if (!FREE_CAST_LISTS[k](v)) out.push(`freeCast ${k} ${FC_WHAT[k]}`); }
     else if (k === 'cost') { if (!validFreeCastCost(v)) out.push(`freeCast ${k} ${FC_WHAT[k]}`); }
     else if (k === 'components') { if (v !== 'none') out.push(`freeCast ${k} ${FC_WHAT[k]}`); }
+    else if (k === 'level') { if (!(isInt(v) && v >= 1 && v <= 9)) out.push(`freeCast ${k} ${FC_WHAT[k]}`); }
     else out.push(`freeCast has no "${k}"`);
   }
   if (x.cost !== undefined && x.atWill !== undefined) out.push('freeCast cost and atWill are two answers to what the cast spends: say one');
+  if (x.cost !== undefined && x.level !== undefined) out.push('freeCast cost and level are two answers to the level it is cast at: a cost that pays a slot casts at that slot\'s level');
   return out;
 }
 const validFreeCast = (x) => freeCastProblems(x).length === 0;
@@ -2834,6 +2851,7 @@ function lintSpeciesCore(e, say, ctx) {
       const fc = g.freeCast, inn = g.innate;
       if (fc !== undefined && !(fc && Array.isArray(fc.spells) && inn && Array.isArray(inn.spells) && fc.spells.every((id) => inn.spells.includes(id)) && fc.list === undefined)) fs('a species\' free cast is of spells the same feature gives: `freeCast: { spells }` beside `innate: { spells }` that names them');
       for (const id of [...(Array.isArray(inn?.spells) ? inn.spells : []), ...(Array.isArray(fc?.spells) ? fc.spells : [])]) if (typeof id === 'string' && ID.test(id) && ctx.spell?.(id) === null) fs(`"${id}" is not a spell of the SRD or of this pack`);
+      if (fc?.level !== undefined && Array.isArray(fc.spells)) for (const id of fc.spells) { const sd = typeof id === 'string' && ID.test(id) ? ctx.spell?.(id) : undefined; if (sd && typeof sd.level === 'number' && (sd.level === 0 || sd.level > fc.level)) fs(sd.level === 0 ? `freeCast.level is for a spell of level 1 or more: "${id}" is a cantrip` : `freeCast.level ${fc.level} is lower than the level of "${id}" (${sd.level})`); }
       if (inn?.pick && typeof inn.pick === 'object' && typeof inn.pick.list === 'string' && ctx.list && ctx.list(inn.pick.list) === false) fs(`innate.pick names the spell list "${inn.pick.list.slice(0, 40)}", which is not a class of the SRD`);
       if (inn !== undefined && e.ability === undefined) fs('innate spells need the abilities they may be cast with: `ability` on the species');
     }
@@ -3120,6 +3138,7 @@ function lintPackCore(doc, opts) {
       const steps = [];
       for (const id of fc.spells) walkSteps(spells.find((x) => x.id === id)?.effects, (st) => { if (st && typeof st === 'object' && 'summon' in st) steps.push(st); });
       if (fc.types !== undefined && !steps.some((st) => Array.isArray(st.types) && fc.types.some((x) => st.types.includes(x)))) say('a freeCast with `types` needs a spell with a summon step that offers one of them');
+      if (fc.level !== undefined) for (const id of fc.spells) { const lv = spells.find((x) => x.id === id)?.level; if (isInt(lv) && (lv === 0 || lv > fc.level)) say(lv === 0 ? `freeCast.level is for a spell of level 1 or more: "${id}" is a cantrip` : `freeCast.level ${fc.level} is lower than the level of "${id}" (${lv})`); }
       if (fc.cost !== undefined && !pools.has(fc.cost.uses)) say(`a freeCast cost names "${fc.cost.uses}", which is not a feature with uses`);
       if (fc.ends !== undefined && !steps.some((st) => st.bond)) say('a freeCast with `ends` needs a spell with a summon step that has a bond');
       if (fc.forms !== undefined) {
@@ -3635,7 +3654,7 @@ const SHAPES = {
   higher: { what: 'casting higher', keys: ['level', 'targets', 'slot', 'range'] },
   slot: { what: 'casting with a higher slot', keys: ['damage', 'heal', 'tempHp', 'times', 'targets', 'value', 'hours'] },
   choice: { what: 'a choice', keys: ['of', 'from'] },
-  zone: { what: 'a zone', keys: ['on', 'once', 'atCast', 'spare', 'budget', 'effects', 'move', 'seen', 'foes', 'hold', 'with', 'beside', 'ward', 'caster'] },
+  zone: { what: 'a zone', keys: ['on', 'once', 'atCast', 'spare', 'budget', 'effects', 'move', 'seen', 'foes', 'hold', 'with', 'beside', 'ward', 'caster', 'still'] },
   beside: { what: 'what a zone gives its caster beside it', keys: ['feet', 'modifier'] },
   terrain: { what: 'terrain', keys: ['difficult', 'obscured', 'lasts', 'silence', 'light', 'globe', 'shell', 'size'] },
   reaction: { what: 'a reaction', keys: ['on', 'blocks', 'ac', 'attack', 'manual'] },
@@ -3679,7 +3698,7 @@ const SHAPES = {
   proficiencies: { what: 'proficiencies', keys: ['n'] },
   spellPick: { what: 'a spell pick', keys: ['lists', 'abilities', 'cantrips', 'level1'] },
   grants: { what: 'grants', keys: GRANTS },
-  freeCast: { what: 'a freeCast', keys: ['list', 'maxLevel', 'spells', ...FREE_CAST_FLAGS, 'time', ...Object.keys(FREE_CAST_LISTS), 'cost', 'components'] },
+  freeCast: { what: 'a freeCast', keys: ['list', 'maxLevel', 'spells', ...FREE_CAST_FLAGS, 'time', ...Object.keys(FREE_CAST_LISTS), 'cost', 'components', 'level'] },
   freeCastCost: { what: 'a freeCast cost', keys: ['slot', 'uses'] },
   aura: { what: 'an aura', keys: ['range', 'modifiers', 'immune'] },
   formOf: { what: 'a form grant', keys: FORM_OF_KEYS },
@@ -3833,7 +3852,7 @@ export const HOMEBREW_RANGES = Object.freeze({
   'terrain.light': [5, 120], 'terrain.size': [5, 30], 'creature.count': [1, 20], 'creature.range': [5, 1200], 'arm.range': [5, 120], 'water.by': [5, 20], 'wall.panels': [1, 10], 'water.size': [5, 200], 'creature.reach': [0, 120], 'creature.within': [5, 100], 'target.near': [5, 60],
   'targets.#': [1, 20], 'range.#': [5, 240], 'slot.targets': [1, 20], 'slot.times': [1, 10], 'slot.value': [1, 40],
   'count.slot': [1, 9], 'count.base': [0, 30], 'count.above': [0, 30], 'reassert.slot': [1, 9], 'reassert.base': [0, 30], 'reassert.above': [0, 30],
-  'bond.range': [5, 1000], 'bond.leash': [5, 150], 'freeCast.maxLevel': [1, 9],
+  'bond.range': [5, 1000], 'bond.leash': [5, 150], 'freeCast.maxLevel': [1, 9], 'freeCast.level': [1, 9],
   // steps and modifiers
   'step.bonus': [-10, 40], 'step.dc': [1, 50], 'step.dispel': [0, 9], 'step.revive': [1, 2], 'step.within': [1, 500], 'step.feet': [5, 240], 'step.escape': [1, 40], 'step.holds': [1, 20], 'step.times': [1, 10], 'step.atLeast': [1, 100], 'step.move': [5, 120], 'step.fall': [1, 100], 'step.teleport': [5, 1000], 'step.cut': [5, 10], 'step.cr': [0, 4, 8],
   'modifier.value': [-40, 40], 'modifier.atLeast': [1, 20], 'speedModifier.value': [-120, 300], 'senseModifier.value': [5, 240], 'modifier.uses': [1, 1], 'value.perLevel': [1, 10], 'value.min': [0, 20], 'value.prof': [1, 4], 'value.base': [1, 26], 'byLevel.#': [-40, 40],
@@ -4174,7 +4193,7 @@ export const HOMEBREW_TYPES = Object.freeze({
   again: { time: 's', aim: 's', open: 'b', move: 'i', target: 'o', range: 'i|s', effects: 'a', higher: 'o' },
   slot: { damage: 'd', heal: 'd', tempHp: 'd', times: 'i', targets: 'i', value: 'i', hours: 'i' },
   choice: { of: 's', from: 's[]' },
-  zone: { on: 's[]', once: 's', atCast: 'b', spare: 'b', budget: 'i', effects: 'a', move: 'i', seen: 'b', foes: 'b', hold: 'b', with: 's', beside: 'o', ward: 'b|s', caster: 'a' },
+  zone: { on: 's[]', once: 's', atCast: 'b', spare: 'b', budget: 'i', effects: 'a', move: 'i', seen: 'b', foes: 'b', hold: 'b', with: 's', beside: 'o', ward: 'b|s', caster: 'a', still: 'b' },
   beside: { feet: 'i', modifier: 'o' },
   terrain: { difficult: 'b|s', obscured: 's', lasts: 's', silence: 'b', light: 'i', globe: 'b', shell: 'b', size: 'i' },
   reaction: { on: 's', blocks: 's[]', ac: 'i', attack: 's', manual: 's' },
@@ -4211,7 +4230,7 @@ export const HOMEBREW_TYPES = Object.freeze({
   increase: { from: 's[]', points: 'i', max: 'i' },
   proficiencies: { n: 'i' },
   spellPick: { lists: 's[]', abilities: 's[]', cantrips: 'i', level1: 'i' },
-  freeCast: { list: 'id', maxLevel: 'i', spells: 'id[]', atWill: 'b', self: 'b', dark: 'b', sureSave: 'b', maxTemp: 'b', time: 's', forms: 'id[]', types: 's[]', ends: 's[]', cost: 'o', components: 's' },
+  freeCast: { list: 'id', maxLevel: 'i', spells: 'id[]', atWill: 'b', self: 'b', dark: 'b', sureSave: 'b', maxTemp: 'b', time: 's', forms: 'id[]', types: 's[]', ends: 's[]', cost: 'o', components: 's', level: 'i' },
   freeCastCost: { slot: 't', uses: 'id' },
   triggers: { attackAction: 'o', opportunityHit: 'o' }, attackTrigger: { modifiers: 'a' }, hitTrigger: { move: 's' },
   formOf: { of: 'id', maxCr: 'n|o', types: 's[]', typesMaxCr: 'n|o', forms: 'id[]', tempHp: 'i|o', cost: 'o' },
@@ -4337,6 +4356,9 @@ function lintRules(kind, e, say, { homebrew, pack, srd }) {
   // A freeCast's cost names a feature that has uses: one of the SRD's (a homebrew feat has none of its own).
   const cu = e.grants?.freeCast?.cost?.uses;
   if (kind === 'feats' && typeof cu === 'string' && !(ref?.classes && srdPools(ref.classes).has(cu))) say(`its freeCast cost names "${cu}", which is not a feature with uses in the SRD`);
+  // `freeCast.level` (#1042) is no lower than the level of each SRD spell it names (a spell of the pack is held to it in its own linter, where the pack's spells are known).
+  const fcl = e.grants?.freeCast;
+  if (kind === 'feats' && isInt(fcl?.level) && Array.isArray(fcl.spells)) for (const id of fcl.spells) { const sd = typeof id === 'string' && ID.test(id) ? spellLookup(ref, pack, new Map())(id) : undefined; if (sd && typeof sd.level === 'number' && (sd.level === 0 || sd.level > fcl.level)) say(sd.level === 0 ? `freeCast.level is for a spell of level 1 or more: "${id}" is a cantrip` : `freeCast.level ${fcl.level} is lower than the level of "${id}" (${sd.level})`); }
   const prefix = `hb-${pack}-`;
   // The SRD's subclasses live inside its classes, so its reference for them is read from the classes (and never holds a homebrew id).
   const table = kind === 'subclasses' ? subclassReference(ref) : ref?.[kind];

@@ -107,6 +107,8 @@ const FIXTURES = [
       { modifier: { on: 'check', op: 'floor', value: 10, when: ['check.proficient'] } },
       // The reader reads the whole vocabulary: a spell may not carry `proficient` (only a modifier step of a subclass feature's action may; homebrew-subclass-proficient.test.js), but its reading is held here.
       { modifier: { on: 'check', op: 'proficient', scope: { skill: 'chosen' } } }, { modifier: { on: 'check', op: 'proficient', scope: { tool: 'thieves-tools' } } },
+      // #1042: more of a weapon's die on a Critical Hit (a character's weapon attack; the linter refuses it in a monster's trait).
+      { modifier: { on: 'damage.dealt', op: 'critDie', value: 1, when: ['melee', 'attack.weapon'] } }, { modifier: { on: 'damage.dealt', op: 'critDie', value: 2, when: ['attack.weapon'] } },
       { modifier: { on: 'check', op: 'advantage', when: ['check.escape'] } },
       { modifier: { on: 'check', op: 'add', value: 1, when: ['check.unskilled'] } },
       { modifier: { on: 'attack.roll', op: 'disadvantage', when: ['target.notGrappler'] } }, { modifier: { on: 'attack.roll', op: 'advantage', when: ['target.grappledBySelf'] } },

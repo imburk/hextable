@@ -85,6 +85,7 @@ export const ZONE_FIELDS = {
   seen: 'withheld',            // whom its caster can make it work on
   foes: 'withheld',            // likewise
   with: 'withheld',            // whether it moves with its caster's move
+  still: 'withheld',           // whether only a creature that moves itself sets it off (not the area coming to it)
   beside: 'withheld',          // a modifier its caster has near it
   spare: 'withheld',           // the creatures its caster spares: ids that may name creatures the party does not know of
   steps: 'withheld',           // the spell's effect steps, its numbers and its caster's choices
