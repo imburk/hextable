@@ -50,12 +50,13 @@ export function armed(s, e, atk, skip = null) {
   const key = weaponKey(atk), on = imbuesOn(s, e).filter((x) => !skip?.(x)).map((x) => x.p.imbue).filter((i) => i.weapon === key);
   if (!on.length) return atk;
   const was = mod(e.abil?.[atk.abil]);
-  let now = was, die = atk.die, plus = 0, add = 0;
+  let now = was, die = atk.die, plus = 0, add = 0, magical = false;
   const alt = [], names = [];
   for (const i of on) {
     if (i.abil && e.abil && mod(e.abil[i.abil]) > now) now = mod(e.abil[i.abil]);
     if (i.die && average(i.die) >= average(die)) die = i.die;
     plus += i.plus ?? 0;
+    if (i.plus || i.die || i.abil || i.extra) magical = true;      // an imbue that changes the weapon's die, ability, bonus or damage makes it a magic weapon (Sacred Weapon, which only adds to attack rolls and picks a type, does not)
     add += addOf(e, i.attackAdd);
     for (const t of i.types ?? []) if (t !== atk.dtype && !alt.includes(t)) alt.push(t);
     if (!names.includes(i.name)) names.push(i.name);
@@ -66,7 +67,7 @@ export function armed(s, e, atk, skip = null) {
     bonus: atk.bonus + (now - was) + plus + add,
     damage: /^\d+$/.test(die) ? signed(+die + flat) : dice(die, flat),
     ...(alt.length ? { alt } : {}),
-    ...(plus > 0 ? { magic: true } : {}),
+    ...(plus > 0 || magical ? { magic: true } : {}),
     imbued: names,
   };
 }

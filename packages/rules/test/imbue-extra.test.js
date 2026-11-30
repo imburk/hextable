@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { apply, current, makeEntity } from "../src/engine.js";
 import { derive } from "../src/derive.js";
-import { extrasOf } from "../src/imbue.js";
+import { armed, extrasOf } from "../src/imbue.js";
 import { CONTENT, SPELLS } from "../src/content/index.js";
 import { lintPack } from "../src/content/schema.js";
 import { spellProfile } from "../src/effects.js";
@@ -37,6 +37,7 @@ const imbues = (s) => (s.effects ?? []).filter((fx) => fx.parts.some((p) => p.im
 const bow = (s, a = "longbow") => ok(apply(s, { type: "attack", actor: "hero", target: "m1", attack: a }, DM)).events;
 const freshTurn = (s) => { for (let i = 0; i < 20; i++) { ok(apply(s, { type: "endTurn", actor: current(s) }, DM)); if (current(s) === "hero") return; } assert.fail("no turn"); };
 // A shot: tried again for a nat-1-free run: AC 1 means only a natural 1 misses.
+const armedOf = (s, id = "longsword") => armed(s, s.entities.hero, s.entities.hero.attacks.find((a) => a.id === id));
 const types = (ev) => ev.filter((e) => e.type === "damage").map((e) => e.dtype);
 
 test("lint: extra and extraType go together, uses needs extra, per needs uses", () => {
@@ -59,6 +60,8 @@ test("Flame Arrows: +1d6 fire on a bow's hits, a use spent by every shot, hit or
   assert.equal(part().uses, 3);
   assert.equal(extrasOf(s, s.entities.hero, s.entities.hero.attacks.find((a) => a.id === "longbow")).length, 1);
   assert.deepEqual(extrasOf(s, s.entities.hero, s.entities.hero.attacks.find((a) => a.id === "longsword")), [], "not the sword");
+  assert.equal(armedOf(s, "longbow").magic, true, "an imbue with only extra dice still makes the bow magical");
+  assert.equal(armedOf(s, "longsword").magic, undefined);
   const left = [];
   for (let i = 0; i < 3; i++) {
     if (i) freshTurn(s);
@@ -92,15 +95,30 @@ test("Elemental Weapon: the chosen type, more dice with a higher slot, and the w
     const ev = ok(apply(s, { type: "attack", actor: "hero", target: "m1", attack: "longsword" }, DM)).events;
     if (ev.find((e) => e.type === "attack").hit) assert.deepEqual(types(ev), ["slashing", "cold"]);
     assert.equal(imbues(s).length, 1, "no uses: it stays");
+    assert.equal(armedOf(s).magic, true, "the weapon counts as magic: the imbue changed it");
   }
 });
 
-test("a critical hit doubles the extra dice, and a target that resists the type takes half", () => {
+test("a critical hit doubles the extra dice (the dice rolled, not the bonus), and a target that resists the type takes half", () => {
+  const rolled = (crit) => {
+    for (let seed = 1; seed < 400; seed++) {
+      const s = field(seed);
+      ok(apply(s, { type: "cast", actor: "hero", spell: "hb-elemental-weapon", target: "hero", slot: 5, weapon: "longsword", choice: "cold" }, DM));
+      const ev = ok(apply(s, { type: "attack", actor: "hero", target: "m1", attack: "longsword" }, DM)).events;
+      const a = ev.find((e) => e.type === "attack");
+      if (!a.hit || !!a.crit !== crit) continue;
+      const d = ev.find((e) => e.type === "damage" && e.dtype === "cold");
+      return d.dice?.length ?? d.rolled?.length ?? null;
+    }
+    assert.fail("no such hit");
+  };
+  assert.equal(rolled(false), 2, "2d4 on a hit");
+  assert.equal(rolled(true), 4, "4d4 on a critical hit");
   const s = field(11);
   ok(apply(s, { type: "cast", actor: "hero", spell: "hb-elemental-weapon", target: "hero", slot: 5, weapon: "longsword", choice: "cold" }, DM));
   s.entities.m1.resist = ["cold"];
   let seen = null;
-  for (let i = 0; i < 60 && !seen; i++) { if (i) freshTurn(s); const ev = ok(apply(s, { type: "attack", actor: "hero", target: "m1", attack: "longsword" }, DM)).events; const a = ev.find((e) => e.type === "attack"); if (a.hit) { const d = ev.find((e) => e.type === "damage" && e.dtype === "cold"); if (d.note === "resisted") seen = d; } }
+  for (let i = 0; i < 60 && !seen; i++) { if (i) freshTurn(s); const ev = ok(apply(s, { type: "attack", actor: "hero", target: "m1", attack: "longsword" }, DM)).events; if (ev.find((e) => e.type === "attack").hit) { const d = ev.find((e) => e.type === "damage" && e.dtype === "cold"); if (d.note === "resisted") seen = d; } }
   assert.ok(seen, "the cold damage was resisted");
 });
 

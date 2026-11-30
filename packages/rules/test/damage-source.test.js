@@ -9,6 +9,7 @@ import { newGame } from "../src/scenario.js";
 const DM = { role: "dm", userId: "dm" };
 const ok = (r) => { assert.ok(r.ok, r.error); return r; };
 const A = { str: 16, dex: 14, con: 14, int: 10, wis: 12, cha: 14 };
+const DRUID = { name: "Ven", class: "druid", level: 1, abilities: { str: 10, dex: 14, con: 14, int: 12, wis: 16, cha: 10 }, skills: ["nature", "perception"], choices: { "primal-order": "warden" }, armour: "leather-armor", weapons: ["quarterstaff", "club"], spells: ["shillelagh"] };
 const FIGHTER = { name: "Fi", class: "fighter", level: 3, subclass: "champion", abilities: A, skills: ["athletics", "perception"], armour: "chain-mail", weapons: ["longsword"] };
 const BPS = ["bludgeoning", "piercing", "slashing"];
 const wear = (e, when, types = BPS) => { e.feats = [...(e.feats ?? []), { name: "Probe ward", modifiers: [{ on: "damage.taken", op: "resist", types, when }] }]; };
@@ -64,4 +65,37 @@ test("the linter takes the tag on a damage.taken modifier, and the reader says w
   assert.ok(TAGS.includes("attack.nonmagical"));
   assert.match(TAG_WORDS["attack.nonmagical"], /not magical/);
   assert.deepEqual(JUDGED_ON["damage.taken"].filter((x) => x.startsWith("attack.")), ["attack.weapon", "attack.nonmagical"]);
+});
+
+// A hit by the hero with `attack` after `cast` (a real spell cast), on a goblin that resists B/P/S from nonmagical attacks.
+function castThenSwing(sheet, spell, weapon, attack, extra = {}) {
+  for (let seed = 1; seed < 40; seed++) {
+    const s = newGame(seed);
+    for (const id of Object.keys(s.entities)) delete s.entities[id];
+    for (const tl of Object.values(s.map.levels[0].tiles)) tl.t = "grass";
+    s.settings.autoEngage = false;
+    const hero = s.entities.hero = makeEntity(derive(sheet).record, { id: "hero", kind: "pc", side: "party", pos: { q: 0, r: 0, z: 0 } });
+    if (spell === "magic-weapon") { hero.spells.push("magic-weapon"); hero.slots = { 2: 2 }; hero.slotsMax = { 2: 2 }; }
+    const foe = ok(apply(s, { type: "spawn", monster: "goblin-warrior", at: { q: 1, r: 0 } }, DM)).events[0].id;
+    Object.assign(s.entities[foe], { hp: 900, maxHp: 900, ac: 1, resist: [], immune: [], vuln: [] });
+    wear(s.entities[foe], ["attack.nonmagical"]);
+    ok(apply(s, { type: "startEncounter", center: { q: 0, r: 0 }, radius: 8 }, DM));
+    for (let i = 0; i < 8 && current(s) !== "hero"; i++) ok(apply(s, { type: "endTurn", actor: current(s) }, DM));
+    if (spell) ok(apply(s, { type: "cast", actor: "hero", spell, weapon, ...extra }, DM));
+    const r = ok(apply(s, { type: "attack", actor: "hero", target: foe, attack }, DM));
+    if (!r.events.find((e) => e.type === "attack")?.hit) continue;
+    return r.events.filter((e) => e.type === "damage").map((d) => ({ type: d.dtype, note: d.note }));
+  }
+  assert.fail("no hit");
+}
+
+test("a Shillelagh hit is magical (the spell changes the weapon): attack.nonmagical Resistance does not apply; a plain quarterstaff is resisted", () => {
+  assert.deepEqual(castThenSwing(DRUID, null, null, "quarterstaff-two-handed"), [{ type: "bludgeoning", note: "resisted" }], "no spell: nonmagical");
+  const hit = castThenSwing(DRUID, "shillelagh", "quarterstaff", "quarterstaff-two-handed");
+  assert.equal(hit[0].note, undefined, "Shillelagh: not resisted");
+});
+
+test("a Magic Weapon hit is magical; Resistance from nonmagical attacks does not apply", () => {
+  const FI = { ...FIGHTER, level: 3 };
+  assert.equal(castThenSwing(FI, "magic-weapon", "longsword", "longsword", { target: "hero" })[0].note, undefined);
 });
