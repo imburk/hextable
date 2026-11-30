@@ -245,6 +245,10 @@ const FIXTURES = [
     again: { time: 'action' }, effects: [{ attack: 'melee', kind: 'spell', onHit: [{ damage: '3d6', type: 'necrotic' }, { heal: { drain: 0.5 } }] }, { save: 'con', onFail: [{ damage: '2d6', type: 'necrotic' }, { maxHp: { drain: 1 } }, { heal: { drain: 1 } }] }, { save: 'con', onFail: [{ damage: '1d6', type: 'piercing' }, { damage: '2d6', type: 'necrotic' }, { maxHp: { drain: 1, of: 'necrotic' } }, { heal: { drain: 1, of: 'necrotic' } }] }], higher: { slot: { damage: '1d6' } } }),
   base('warding-ring', 'Warding Ring', { level: 3, school: 'abjuration', range: 10, time: 'minute', components: ['v', 's', 'm'], costly: true, duration: '1 hour', tier: 'assist', kinds: ['control', 'utility'], roll: 'none', target: { area: { shape: 'cylinder', size: 10, height: 20 } },
     choice: { of: 'ward' }, zone: { ward: true }, effects: [{ manual: 'What the engine does not judge is the DM\'s.' }], higher: { slot: { hours: 1 } } }),
+  // #1050: a choice of condition per target (`ifChoice`), a condition that ends on damage and leaves the spell standing (`ends.keeps`), and a later action that never goes back to a creature that saved (`again.unsaved`).
+  base('dread-gaze', 'Dread Gaze', { level: 6, school: 'necromancy', duration: '1 minute', concentration: true, tier: 'assist', kinds: ['control'], roll: 'save:wis', target: { creature: { count: 1 } },
+    choice: { of: 'condition', from: ['unconscious', 'poisoned'] }, again: { time: 'action', aim: 'new', unsaved: true },
+    effects: [{ save: 'wis', onFail: [{ condition: 'unconscious', ends: { on: 'damaged', keeps: true }, ifChoice: ['unconscious'] }, { condition: 'poisoned', ifChoice: ['poisoned'] }] }] }),
 ];
 
 const readingOf = (e) => { const r = readEntry('spell', e); return [`== ${e.id}`, ...r.lines, ...r.doesNot.map((x) => `DM: ${x}`), ...r.problems.map((x) => `PROBLEM: ${x}`), ''].join('\n'); };

@@ -700,13 +700,14 @@ class Reading {
   choice() {
     const c = this.def.choice;
     if (c === undefined) return;
+    let ifs = false; this.walk((st) => { if (st.ifChoice !== undefined) ifs = true; });
     if (!isObj(c) || !Object.hasOwn(CHOICES, c.of)) return this.bad('The choice is not of a skill, an ability, a damage type, a condition, a command or a curse.');
     this.odd(c, ['of', 'from'], 'The choice');
     if (c.of === 'damageType' && isObj(this.def.reaction) && Array.isArray(this.def.reaction.of)) return this.line('The damage type is not chosen by hand: it is the type of the damage that set the Reaction off, and each step below that says "chosen" uses it.');
     const from = Array.isArray(c.from) ? c.from.filter((x) => CHOICES[c.of].includes(x)) : null;
     const word = (x) => (c.of === 'ability' ? ABILITY_WORDS[x] : c.of === 'condition' ? cond(x) : c.of === 'skill' ? x.replace(/-/g, ' ') : c.of === 'curse' ? (ABILITIES.includes(x) ? `${ABILITY_WORDS[x]} checks and saves` : CURSE_WORDS[x]) : c.of === 'affliction' ? AFFLICTION_WORDS[x] : c.of === 'shape' ? SHAPE_WORDS[x] : c.of === 'resize' ? RESIZE_WORDS[x] : c.of === 'water' ? WATER_WORDS[x] : x);
     const opts = from ? ` (${list(from.map(word), 'or')})` : c.of === 'shape' ? ` (${list(STONE_SHAPES.map((x) => SHAPE_WORDS[x]), 'or')})` : c.of === 'resize' ? ` (${list(RESIZES.map(word), 'or')})` : c.of === 'water' ? ` (${list(WATERS.map(word), 'or')})` : c.of === 'curse' ? ` (${list(CURSES.map(word), 'or')})` : c.of === 'affliction' ? ` (${list(AFFLICTIONS.map(word), 'or')})` : c.of === 'ward' ? ` (${list((from ?? WARDS).map(word), 'and')})` : c.of === 'beast' && !from ? ' (any Beast the game has)' : c.of === 'symbol' ? ` (${list(CHOICES.symbol, 'or')})` : '';
-    this.line(`When casting it, the caster chooses ${CHOICE_WORDS[c.of]}${opts}; ${c.of === 'curse' ? 'a step below that names a curse is part of the cast only for the one chosen, and each that says "chosen" uses it' : c.of === 'affliction' ? 'a step below that names an affliction is part of the cast only for the one chosen' : c.of === 'shape' ? 'a step below that names a shape is part of the cast only for the one chosen' : c.of === 'resize' || c.of === 'water' ? 'a step below that is for one of them is part of the cast only for the one chosen' : c.of === 'ward' ? (this.def.zone?.ward === 'bar' ? 'the kinds are the types of creature the ward works against; it cannot be reversed' : 'the kinds are the types of creature the circle works against, and the caster also says whether to reverse it') : c.of === 'beast' ? 'a step below that says "chosen" uses that Beast' : c.of === 'symbol' ? 'the symbol bears it, and does that when it goes off' : 'each step below that says "chosen" uses that choice'}.`);
+    this.line(`When casting it, the caster chooses ${CHOICE_WORDS[c.of]}${opts}; ${c.of === 'curse' ? 'a step below that names a curse is part of the cast only for the one chosen, and each that says "chosen" uses it' : c.of === 'affliction' ? 'a step below that names an affliction is part of the cast only for the one chosen' : c.of === 'shape' ? 'a step below that names a shape is part of the cast only for the one chosen' : c.of === 'resize' || c.of === 'water' ? 'a step below that is for one of them is part of the cast only for the one chosen' : c.of === 'condition' && ifs ? 'a step below that is for one of them is part of the cast only for the one chosen' : c.of === 'ward' ? (this.def.zone?.ward === 'bar' ? 'the kinds are the types of creature the ward works against; it cannot be reversed' : 'the kinds are the types of creature the circle works against, and the caster also says whether to reverse it') : c.of === 'beast' ? 'a step below that says "chosen" uses that Beast' : c.of === 'symbol' ? 'the symbol bears it, and does that when it goes off' : 'each step below that says "chosen" uses that choice'}.`);
   }
 
   zone(aim) {
@@ -795,7 +796,7 @@ class Reading {
     const g = this.def.again;
     if (g === undefined) return;
     if (!isObj(g)) return this.bad('`again` is not an object.');
-    this.odd(g, ['time', 'aim', 'open', 'move', 'target', 'range', 'effects', 'higher'], '`again`');
+    this.odd(g, ['time', 'aim', 'open', 'move', 'unsaved', 'target', 'range', 'effects', 'higher'], '`again`');
     if (g.time !== 'action' && g.time !== 'bonus') return this.bad('`again.time` is not "action" or "bonus".');
     if (['target', 'range', 'effects', 'higher'].some((k) => g[k] !== undefined)) return this.laterOwn(g);
     if (g.aim !== undefined && g.aim !== 'new' && g.aim !== 'same') return this.bad('`again.aim` is not "new" or "same".');
@@ -814,7 +815,11 @@ class Reading {
       if (g.aim === 'same') return this.bad('`again.open` is not for `aim: "same"`.');
       return this.line(`Casting it does none of this: the cast only starts the spell, names no target and catches nobody. While the spell lasts and the caster is its source, as ${as} (on the turn of the cast too, if that time is left), the caster can do it ${aim === 'area' ? 'at a point' : aim === 'self' ? 'to itself' : 'at an aim of this kind'}, at the level it was cast at. ${not}`);
     }
-    this.line(`On a later turn, as ${as}, the caster can do this again ${where}, at the level it was cast at, while the spell lasts and the caster is its source. ${not}`);
+    if (g.unsaved !== undefined && g.unsaved !== true) return this.bad('`again.unsaved` is not true.');
+    // `unsaved` (engine/casting.js `againSpell`, effects.js `keepSaved`): the creatures that succeeded on a save against this casting are remembered and not aimed at again.
+    const again = isObj(this.def.choice) ? ' The choice the cast makes is made again each time.' : '';
+    const memory = again + (g.unsaved === true ? ' It cannot be aimed at a creature that succeeded on a saving throw against this casting (the spell remembers each one), nor at one this casting still holds.' : '');
+    this.line(`On a later turn, as ${as}, the caster can do this again ${where}, at the level it was cast at, while the spell lasts and the caster is its source.${memory} ${not}`);
   }
 
   // A later action with steps and an aim of its own (`again: { time, target, range, effects, higher? }`, #1021; engine/casting.js `againSpell`, effects.js `laterOf`): read as a spell of its own is
@@ -984,8 +989,8 @@ class Reading {
   choiceOf(v, at) {
     if (v === undefined) return '';
     const c = this.def?.choice;
-    const words = isObj(c) && c.of === 'affliction' ? AFFLICTION_WORDS : isObj(c) && c.of === 'shape' ? SHAPE_WORDS : isObj(c) && c.of === 'resize' ? RESIZE_WORDS : isObj(c) && c.of === 'water' ? WATER_WORDS : CURSE_WORDS;
-    if (!Array.isArray(v) || !v.length || v.some((x) => typeof x !== 'string' || !Object.hasOwn(words, x)) || new Set(v).size !== v.length || !isObj(c) || (c.of !== 'curse' && c.of !== 'affliction' && c.of !== 'shape' && c.of !== 'resize' && c.of !== 'water')) { this.bad(`Step ${at}: \`ifChoice\` lists values of a curse, affliction, shape, resize or water choice, in a spell that has one.`); return ' (with an unreadable choice)'; }
+    const words = isObj(c) && c.of === 'condition' ? Object.fromEntries(CONDITIONS.map((x) => [x, cond(x)])) : isObj(c) && c.of === 'affliction' ? AFFLICTION_WORDS : isObj(c) && c.of === 'shape' ? SHAPE_WORDS : isObj(c) && c.of === 'resize' ? RESIZE_WORDS : isObj(c) && c.of === 'water' ? WATER_WORDS : CURSE_WORDS;
+    if (!Array.isArray(v) || !v.length || v.some((x) => typeof x !== 'string' || !Object.hasOwn(words, x)) || new Set(v).size !== v.length || !isObj(c) || (c.of !== 'curse' && c.of !== 'affliction' && c.of !== 'shape' && c.of !== 'resize' && c.of !== 'water' && c.of !== 'condition')) { this.bad(`Step ${at}: \`ifChoice\` lists values of a curse, affliction, shape, resize, water or condition choice, in a spell that has one.`); return ' (with an unreadable choice)'; }
     return ` This is part of the cast only if the caster chose ${list(v.map((x) => words[x]), 'or')}.`;
   }
   // A step's `when` (effects.js exec): every tag must hold, or the step is skipped; one the engine cannot judge hands the step to the DM.
@@ -1055,7 +1060,7 @@ class Reading {
       text = `It ends early if its creature dons armor${this.fx === 'spell' ? ', or with the spell' : ''}.`;
       if (this.fx === 'bound') text += ' Nothing else ends it: it stays through the end of a fight and a rest until then, or until the DM ends it.';
     } else {
-      text = `It ends when it takes damage${ends.by === 'source' ? ' from the caster or the caster\'s side' : ''}${this.fx === 'spell' ? ', or with the spell' : ''}.`;
+      text = `It ends when it takes damage${ends.by === 'source' ? ' from the caster or the caster\'s side' : ''}${this.fx === 'spell' ? ', or with the spell' : ''}.${ends.keeps === true && this.fx === 'spell' ? ' The spell itself goes on after it ends.' : ''}`;
       if (this.fx === 'bound') text += ' Nothing else ends it: it stays through the end of a fight and a rest until then, or until the DM ends it.';
     }
     return text;
