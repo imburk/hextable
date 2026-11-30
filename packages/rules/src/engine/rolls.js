@@ -415,7 +415,7 @@ function ending(s, step, f, ev, t) {
     ev.push({ type: 'manual', actor: f?.actor ?? t.id, name: f?.src.name ?? t.name, partial: true, text: `${t.name}'s ${step.ends.save?.toUpperCase()} save to end this has no DC entered, so the engine does not roll it. The DM ends it${dmg ? ' (any damage it takes still ends it)' : ''}.` });
     return { told: true, part: dmg ? { ends: { on: 'damaged', ...(step.ends.by !== undefined ? { by: step.ends.by } : {}) }, born: turnKey(s) } : {} };
   }
-  return { told: false, part: { ends: step.ends, dc, born: turnKey(s) } };
+  return { told: false, part: { ends: step.ends, dc, ...(f?.src.reborn ? {} : { born: turnKey(s) }) } };      // `reborn`: made as a turn starts, for "until the end of its next turn" to mean that turn (`afterEnd`)
 }
 
 // What a Symbol's zone puts on a creature lasts the creature's own length (1 minute, Sleep 10), not the zone's 10: `f.src.child` ({ lasts, level }) says so, and the first thing put on
@@ -536,6 +536,16 @@ export function eachTurn(s, t, step, f, ev) {
   const fx = f?.src.fx ? effectsOf(s).find((x) => x.id === f.src.fx) : null;
   if (!fx || fx.bound || t.dead) return false;
   fx.parts.push({ target: t.id, turn: { steps: structuredClone(step.eachTurn), src: { name: f.src.name, ...(f.src.healMod !== undefined ? { healMod: f.src.healMod } : {}), ...(f.src.spell ? { spell: f.src.spell } : {}), ...(f.src.magic ? { magic: true } : {}), ...(f.src.dc !== undefined ? { dc: f.src.dc } : {}) } } });
+  void ev;
+  return true;
+}
+
+// The `afterEnd` step (Haste): the creature is marked on the lasting effect with the steps to run on it when the effect ends, however it ends (durations.js `endEffect`, which calls `ON.after`; resolve.js `afterEnd`
+// runs them). Kept on the effect itself, not on a part: players are sent an effect's parts, and never what it will do at its end. False when there is no lasting effect to hang it on, and the step is handed to the DM.
+export function afterEnd(s, t, step, f, ev) {
+  const fx = f?.src.fx ? effectsOf(s).find((x) => x.id === f.src.fx) : null;
+  if (!fx || fx.bound || t.dead) return false;
+  (fx.after ??= []).push({ target: t.id, steps: structuredClone(step.afterEnd) });
   void ev;
   return true;
 }

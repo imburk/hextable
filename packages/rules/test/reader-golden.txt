@@ -743,6 +743,13 @@ The caster gets +10 feet to its Speed.
   It lasts as long as the spell.
 The caster gets every Speed doubled (after anything added to it).
   It lasts as long as the spell.
+When the spell ends, however it ends (its time runs out, Concentration is lost, it is dispelled), the engine runs these steps on the caster, if it is still standing, as an effect of the spell's name:
+  The caster has the Incapacitated condition. (The engine does nothing for a creature that already has it, is at 0 Hit Points, or is immune to it.)
+    It ends at the end of its next turn, or when the fight ends.
+    The engine applies part of what Incapacitated does; the DM applies the rest.
+  The caster gets its Speed set to 0 feet.
+    It ends at the end of its next turn, or when the fight ends.
+  The end of its next turn is the end of the turn it starts as the spell runs out, if that is its own turn. Outside a fight there are no turns, so they last 6 seconds of the game clock instead.
 The caster gets Advantage on its Initiative.
   It lasts as long as the spell.
 The caster gets automatic failure on Strength saving throws.

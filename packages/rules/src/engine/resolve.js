@@ -25,7 +25,7 @@ import { conditionName, incapacitated, incapacitatedBy, judge, modifiers, speedO
 import { fitsHit, freeHitCasts, hitChoicesOf, hitInstruction } from '../hitchoices.js';
 import { ARENA_RADIUS, ask, blocked, fillMove, unblocked, castAbilOf, current, ownerOf, dying, fail, fighters, hostile, inFight, living, mod, mountOf, partyOf, pocketOf, riderOf, rollDice, rolledOf, RUN, RuleError, spellStats, steering, tellDM, together, turnBudget, up } from './shared.js';
 import { circlesFor, cutWall, editMap, wallActor, resize, sizeEnd, aloft, below, creatureType, carry, forcedStep, forcedStride, holdsOf, catchUp, riderLanding, cornerFree, fightPlace, fitsOn, followMasters, initiativeSort, joinEncounter, joinLead, lookAround, objectShown, sideOf, tieOf, nearestFree, objectActor, objectName, objectStep, objectZ, isPile, sense, ownCount, pileAt, pileId, reveal, rollInit, roomAt, showPlace, unfollow, unhide } from './world.js';
-import { acOf, passive, attackTypes, bestSave, boundEffect, condition, grip, cure, dealt, deathSave, heal, kill, modifier, eachTurn, endSpell, arm, ward, command, confuse, COMMAND_WORDS, imbue, bestType, recharge, renew, rerollSave, rescue, resistFailure, rollMode, savingThrow, settle, freeReaction, slotsFor, spellOffer, tempHp, underwaterWeapon, grantNow } from './rolls.js';
+import { acOf, passive, attackTypes, bestSave, boundEffect, condition, grip, cure, dealt, deathSave, heal, kill, modifier, eachTurn, afterEnd, endSpell, arm, ward, command, confuse, COMMAND_WORDS, imbue, bestType, recharge, renew, rerollSave, rescue, resistFailure, rollMode, savingThrow, settle, freeReaction, slotsFor, spellOffer, tempHp, underwaterWeapon, grantNow } from './rolls.js';
 import { d20, died, dispel, revive, shine, stabilise } from './rolls.js';       // `stabilize`, `light` and `dispel` steps (KIT)
 import { makeEntity, tryLand } from './sheets.js';
 import { grantItems } from './characters.js';
@@ -325,6 +325,27 @@ function upfall(s, t, f, ev) {
   if (!t.dead) fx.parts.push({ target: t.id, held: { q: t.pos.q, r: t.pos.r, z: t.pos.z ?? 0 } });
   lookAround(s, ev, [t]);
 }
+// A lasting effect ended, and had marked a creature with `afterEnd` steps (Haste: Incapacitated and no Speed until the end of its next turn): they are run on it now, by the effect's source, as an effect of their own
+// (the spell's name), if the creature is still alive. In a fight those steps end at the end of its turn (`ends: turnEnd`); out of one there are no turns, and they last a round of the clock (6 seconds) instead.
+// `atStart`: the effect ran out as this creature's turn began, and that turn is its next turn (the part is not made "in" it: engine/rolls.js `ending`).
+ON.after = (s, ev, fx, mark, atStart) => {
+  const t = s.entities[mark.target];
+  if (!t || t.dead) return;
+  const steps = structuredClone(mark.steps), fight = !!s.encounter && inFight(s, t.id);
+  let nfx;
+  if (fight) nfx = boundEffect(s, fx.name, fx.source, steps, fx.spell);
+  else {
+    for (const st of steps) delete st.ends;
+    nfx = startEffect(s, { name: fx.name, spell: fx.spell, source: fx.source, conc: false, duration: '1 round' });
+  }
+  if (!nfx) return;
+  const floor = s.stack?.length ?? 0;
+  begin(s, { steps, actor: s.entities[fx.source] ? fx.source : t.id, targets: [t.id], src: { name: fx.name, ...(fx.spell ? { spell: fx.spell, magic: true } : {}), fx: nfx.id, ...(atStart && fight ? { reborn: true } : {}) } });
+  run(s, ev, KIT, floor);
+  if (!effectsOf(s).includes(nfx)) return;
+  if (!nfx.parts.length) { s.effects = effectsOf(s).filter((x) => x !== nfx); return; }
+  ev.push({ type: 'effectStart', fx: nfx.id, name: nfx.name, source: nfx.source, conc: false, lasts: fight ? 'until its parts end' : nfx.lasts, targets: [t.id] });
+};
 // Out of the stone, by any ending (time, Dispel Magic, leaving, expelled): back at the space it went in from, or the nearest unoccupied one, by the
 // rules of any other arrival (`teleport`: a creature standing there that its side does not know of is shared with and left to the DM).
 ON.meldEnd = (s, ev, t, m) => {
@@ -2874,5 +2895,5 @@ export function polymorph(s, t, step, f, ev) {
 // "A creature you can see" (Conjure Animals, zones.js `seen`): `c` sees `t` by the sight rules (sight.js), and `t` is not hiding from it; for a caster of the party, not a creature the DM hid or one the party does not
 // know of either (what the players could not be shown is not forced to save). Judged on what the caster's side knows, never on who is there.
 const seenBy = (s, c, t) => canSee(s, c, t) !== 'no' && !hiddenFrom(t, c) && !(c.side === 'party' && (t.hidden || unknown(s, t)));
-export const KIT = { seen: seenBy, resize, polymorph, meldInto, expelMelded, confuse, wardCheck, endWards, stabilise, shine, dispel, revive, hold, heldCondition, creatureType, whyNobody, evades, rollToHit, savingThrow, rerollSave, resistFailure, damage, dealt: dealtHit, heal, tempHp, condition, modifier, eachTurn, endSpell, arm, ward, command, imbue, grant: grantItems, judge, objectActor, objectStep, cutWall, sense, fall, push, reveal, renew, teleport, cure, kill, breakConcentration, summon, overgrow: overgrowTiles, upfall };
+export const KIT = { seen: seenBy, resize, polymorph, meldInto, expelMelded, confuse, wardCheck, endWards, stabilise, shine, dispel, revive, hold, heldCondition, creatureType, whyNobody, evades, rollToHit, savingThrow, rerollSave, resistFailure, damage, dealt: dealtHit, heal, tempHp, condition, modifier, eachTurn, afterEnd, endSpell, arm, ward, command, imbue, grant: grantItems, judge, objectActor, objectStep, cutWall, sense, fall, push, reveal, renew, teleport, cure, kill, breakConcentration, summon, overgrow: overgrowTiles, upfall };
 
