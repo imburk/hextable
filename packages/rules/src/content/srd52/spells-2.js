@@ -305,10 +305,11 @@ export const spells2 = [
     time: "action", range: "self", components: ["v", "s", "m"],
     duration: "1 minute", concentration: true, ritual: false,
     target: {"area": {"shape": "line", "size": 60, "width": 10}},
+    zone: {"on": ["turnEnd"], "atCast": true},
     effects: [{"save": "str", "onFail": [{"move": 15, "dir": "away"}]}],
     roll: "save:str",
     tier: "assist", checked: true,
-    text: "A 60-foot-long, 10-foot-wide line of wind: each creature in it makes a Strength save or is pushed 15 feet away from the caster. The engine lays out the line and resolves the first save; the DM repeats the save for creatures ending a turn there, and handles the extra movement toward the caster, the flames and gas, and changes of direction.",
+    text: "A 60-foot-long, 10-foot-wide line of wind: each creature in it makes a Strength save or is pushed 15 feet away from the caster, and a creature that ends its turn in the line makes the same save. The engine lays out the line and runs both saves; the DM handles the double movement cost toward the caster, the flames and gas, and the caster's Bonus Action to change the line's direction.",
   },
   {
     id: "heat-metal", name: "Heat Metal", source: "SRD 5.2.1",

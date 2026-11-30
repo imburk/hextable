@@ -1687,7 +1687,7 @@ function modExtras(m, at, toCaster) {
       // `attack.str`: known only when the attack says which ability it uses (a character's) or is a spell's. A creature's own attack never does.
       const sometimes = (JUDGED_SOMETIMES[hook] ?? []).filter((t) => tags.includes(t));
       const dead = tags.filter((t) => (NEVER_TRUE[hook] ?? []).includes(t));
-      const never = tags.filter((t) => !near(t) && (!judged.includes(t) || (sometimes.includes(t) && this.mon && this.inTrait)) && !(sometimes.includes(t) && this.inTrait && !this.mon));      // a tag judged for a character's own attack (melee at damage.dealt) holds in a trait of a character: #1042
+      const never = tags.filter((t) => !near(t) && !judged.includes(t) && !(sometimes.includes(t) && !this.mon));      // a tag judged for a character's own attack (melee at damage.dealt) holds in a trait of a character (#1042) and in a spell's lasting effect on one (#1054, T128 (1)); not in a creature's action
       if (dead.length) {
         this.never++;
         bits.push(`the engine never applies this: a creature making a Death Saving Throw is at 0 Hit Points, so ${list(dead.map(word))} cannot hold`);
@@ -1695,7 +1695,7 @@ function modExtras(m, at, toCaster) {
       if (never.length) {
         this.never++;
         bits.push(`the engine never applies this: at ${HOOK_WORDS[hook]} it cannot tell whether ${list(never.map(word))}, and it skips a modifier it cannot be sure of, without telling anyone`);
-      } else if (sometimes.length && !(this.inTrait && this.mon)) {
+      } else if (sometimes.length && !this.mon) {
         bits.push(hook === 'damage.dealt'
           ? `the engine can tell whether ${list(sometimes.map(word))} only for the damage of an attack a character makes from its own sheet; for the damage of a spell or of a creature's action it cannot, and there it skips the modifier without telling anyone`
           : `the engine can tell whether ${list(sometimes.map(word))} only for a character's attack (which names its ability) and a spell's attack roll; for a creature's own action it cannot, and there it skips the modifier without telling anyone`);
