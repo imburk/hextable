@@ -384,7 +384,7 @@ function lintZone(e, say, action = false) {
   const z = e.zone;
   if (z === undefined) return;
   if (!z || typeof z !== 'object' || Array.isArray(z)) return say('`zone` must be an object');
-  for (const k of Object.keys(z)) if (!['on', 'once', 'atCast', 'spare', 'budget', 'effects', 'move', 'seen', 'foes', 'hold', 'with', 'beside', 'ward'].includes(k)) say(`\`zone.${k}\` is not something a zone has`);
+  for (const k of Object.keys(z)) if (!['on', 'once', 'atCast', 'spare', 'budget', 'effects', 'move', 'seen', 'foes', 'hold', 'with', 'beside', 'ward', 'caster'].includes(k)) say(`\`zone.${k}\` is not something a zone has`);
   // `ward: true` (Magic Circle): the zone is a barrier, not something that goes off: it has no `on`, and the cast's `choice` is the types it works against (docs/specs/rules-expansion.md, "Build notes: wave 5 part 3").
   // `ward: 'bar'` (Hallow): a barrier only: the chosen kinds cannot willingly enter (teleporting in is refused with no save) or give a target inside the Charmed or Frightened condition; no Disadvantage on attack rolls, and it has no reverse. A sphere or a cylinder.
   if (z.ward !== undefined && !((z.ward === true ? e.target?.area?.shape === 'cylinder' : z.ward === 'bar' && ['sphere', 'cylinder'].includes(e.target?.area?.shape)) && !action && e.choice?.of === 'ward' && z.on === undefined && Object.keys(z).length === 1)) say('`zone.ward` is true (a cylinder) or "bar" (a sphere or a cylinder), alone, on a spell whose `choice` is of `ward`');
@@ -396,6 +396,15 @@ function lintZone(e, say, action = false) {
     const b = z.beside;
     if (!(b && typeof b === 'object' && !Array.isArray(b) && Object.keys(b).every((k) => ['feet', 'modifier'].includes(k)) && isInt(b.feet) && b.feet >= 5 && b.feet <= 30 && b.feet % 5 === 0 && b.modifier && typeof b.modifier === 'object' && !action && e.target?.area?.space !== undefined)) say('`zone.beside` is { feet: 5 to 30, a multiple of 5, modifier: a modifier }, on a spell whose area is laid out from a space (`area.space`)');
     else { lintModifier(b.modifier, (m) => say(`in \`zone.beside\`: ${m}`), false, true); if (!(b.modifier.on?.startsWith('save') || b.modifier.on === 'check' || b.modifier.on === 'attack.roll')) say('`zone.beside.modifier` is on a save, a check or an attack roll'); }
+  }
+  // `caster: [steps]` (#1040, Investiture of Flame): steps applied to the caster as part of the same lasting effect as the zone, so they end with it. Only what a spell aimed at its caster
+  // hangs on its lasting effect without a creature to aim at: a `modifier` or a `light`. An Emanation (the caster's own aura), on a spell's zone.
+  if (z.caster !== undefined) {
+    if (!(Array.isArray(z.caster) && z.caster.length && !action && e.target?.area?.shape === 'emanation' && z.ward === undefined)) say('`zone.caster` is a list of steps, on the zone of a spell whose area is an Emanation');
+    else {
+      lintSteps(z.caster, (m) => say(`in \`zone.caster\`: ${m}`), { manual: false });
+      for (const st of z.caster) if (st && typeof st === 'object' && !('modifier' in st || 'light' in st)) say('`zone.caster` has only `modifier` and `light` steps (what a spell aimed at its caster keeps on its lasting effect)');
+    }
   }
   // `hold: true` (Conjure Elemental: "if the spirit has no creature Restrained"): the zone goes off only while no creature is Restrained by this lasting effect (a part of it with the `restrained` condition that has not ended). It is for a zone whose steps
   // Restrain a creature and let it go (a `release` step in an `eachTurn`), and those steps are for such a zone alone. A spell's zone only. The engine reads it from the `release` step (zones.js `holding`), as the zone record has no key for it.
@@ -3626,7 +3635,7 @@ const SHAPES = {
   higher: { what: 'casting higher', keys: ['level', 'targets', 'slot', 'range'] },
   slot: { what: 'casting with a higher slot', keys: ['damage', 'heal', 'tempHp', 'times', 'targets', 'value', 'hours'] },
   choice: { what: 'a choice', keys: ['of', 'from'] },
-  zone: { what: 'a zone', keys: ['on', 'once', 'atCast', 'spare', 'budget', 'effects', 'move', 'seen', 'foes', 'hold', 'with', 'beside', 'ward'] },
+  zone: { what: 'a zone', keys: ['on', 'once', 'atCast', 'spare', 'budget', 'effects', 'move', 'seen', 'foes', 'hold', 'with', 'beside', 'ward', 'caster'] },
   beside: { what: 'what a zone gives its caster beside it', keys: ['feet', 'modifier'] },
   terrain: { what: 'terrain', keys: ['difficult', 'obscured', 'lasts', 'silence', 'light', 'globe', 'shell', 'size'] },
   reaction: { what: 'a reaction', keys: ['on', 'blocks', 'ac', 'attack', 'manual'] },
@@ -3686,7 +3695,7 @@ const SHAPES = {
 // The shape of a child: by its parent's shape and its key. A list's items take the shape given for the list.
 const CHILD = {
   spells: { target: 'target', effects: 'steps', higher: 'higher', choice: 'choice', zone: 'zone', terrain: 'terrain', reaction: 'reaction', hit: 'hitRider', again: 'again' },
-  zone: { effects: 'steps', beside: 'beside' },
+  zone: { effects: 'steps', caster: 'steps', beside: 'beside' },
   again: { target: 'target', effects: 'steps', higher: 'higher' },
   beside: { modifier: 'modifier' },
   monsters: { speed: 'speedMap', senses: 'senseMap', skills: 'skillMap', saves: 'saveMap', abilities: 'abilities', traits: 'trait[]', actions: 'action[]', legendary: 'legendary' },
@@ -3877,7 +3886,7 @@ export const HOMEBREW_LENGTHS = Object.freeze({
   // a species: 12 features, a lineage of 12 options with 6 features each (species.md, question Q9); its sizes (small, medium) and the abilities its spells may use
   'action.acts': 8, 'action.modes': 8, 'cut.add': 4, 'innate.spells': 10, 'skills.from': 18, 'species.features': 12, 'lineage.options': 12, 'options.features': 6, 'species.sizes': 2, 'species.ability': 6,
   'objects.use': 12, 'reaction.blocks': 8, 'spellPick.abilities': 6, 'spellPick.lists': 8, 'spells.classes': 8, 'spells.components': 3, 'spells.kinds': 4, 'step.advantageIf': 4,
-  'step.cure': 14, 'step.eachTurn': 4, 'step.forms': 40, 'step.ifChoice': 9, 'step.types': 14, 'step.not': 14, 'step.keep': 8, 'step.variants': 14, 'step.when': 4, 'trait.modifier': 8, 'trigger.from': 20, 'use.from': 20, 'weapons.properties': 9, 'weapons.range': 2, 'zone.on': 4,
+  'step.cure': 14, 'step.eachTurn': 4, 'step.forms': 40, 'step.ifChoice': 9, 'step.types': 14, 'step.not': 14, 'step.keep': 8, 'step.variants': 14, 'step.when': 4, 'trait.modifier': 8, 'trigger.from': 20, 'use.from': 20, 'weapons.properties': 9, 'weapons.range': 2, 'zone.on': 4, 'zone.caster': 4,
 });
 const GRANTS_LEN = 30;
 // The work one use of an entry may cause (see workOf): the most steps run, the creatures a table is taken to have, and the
@@ -4165,7 +4174,7 @@ export const HOMEBREW_TYPES = Object.freeze({
   again: { time: 's', aim: 's', open: 'b', move: 'i', target: 'o', range: 'i|s', effects: 'a', higher: 'o' },
   slot: { damage: 'd', heal: 'd', tempHp: 'd', times: 'i', targets: 'i', value: 'i', hours: 'i' },
   choice: { of: 's', from: 's[]' },
-  zone: { on: 's[]', once: 's', atCast: 'b', spare: 'b', budget: 'i', effects: 'a', move: 'i', seen: 'b', foes: 'b', hold: 'b', with: 's', beside: 'o', ward: 'b|s' },
+  zone: { on: 's[]', once: 's', atCast: 'b', spare: 'b', budget: 'i', effects: 'a', move: 'i', seen: 'b', foes: 'b', hold: 'b', with: 's', beside: 'o', ward: 'b|s', caster: 'a' },
   beside: { feet: 'i', modifier: 'o' },
   terrain: { difficult: 'b|s', obscured: 's', lasts: 's', silence: 'b', light: 'i', globe: 'b', shell: 'b', size: 'i' },
   reaction: { on: 's', blocks: 's[]', ac: 'i', attack: 's', manual: 's' },

@@ -947,6 +947,27 @@ It needs Concentration: it also ends if the caster loses Concentration or begins
 Tier: auto. The engine rolls and applies all of this.
 Not checked against any rulebook.
 
+== hb-test-ember-mantle
+"Ember Mantle" (level 3 evocation, self, action, 10 minutes, concentration).
+Components: Verbal and Somatic (speaking it gives away a hidden caster).
+On the spell lists of: wizard.
+Sorted under: damage.
+Its roll: no attack roll and no saving throw (read from its steps, since the entry does not say).
+A 5-foot emanation stays for as long as the spell lasts. It moves with the caster and never affects the caster.
+As it appears it affects nobody.
+From then on, the steps below run on a creature each time it enters the area (or the area reaches it) or ends its turn there, at most once a turn for each creature. Each creature rolls its own damage.
+As it appears, the caster gets the steps listed next, and they last with the zone: they end when it does, and the caster is never made to take the zone's own steps.
+The caster gets Resistance to cold damage.
+  It lasts as long as the spell.
+The caster carries a light: Bright Light in a 10-foot radius and Dim Light for 10 feet more.
+  It goes out when the spell ends. A creature carries one light for the engine: one it already carries is not replaced, and the engine tells the DM.
+That creature takes 1d6 fire damage.
+The emanation reaches out from the caster all round; it catches every creature in it except the caster; a wall between the area's origin and a creature keeps that creature out.
+It lasts up to 10 minutes. The engine times it, and when it ends, so does everything it put on creatures.
+It needs Concentration: it also ends if the caster loses Concentration or begins concentrating on another spell.
+Tier: auto. The engine rolls and applies all of this.
+Not checked against any rulebook.
+
 == hb-test-turning-ring
 "Turning Ring" (level 3 evocation, self, action, 10 minutes, concentration).
 Components: Verbal and Somatic (speaking it gives away a hidden caster).
