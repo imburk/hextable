@@ -177,6 +177,8 @@ const FIXTURES = [
     effects: [{ modifier: { on: 'ac', op: 'add', value: 5 }, ends: { on: 'turnStart' } }] }),
   base('rebuke', 'Rebuke', { time: 'reaction', target: { creature: {} }, reaction: { on: 'damaged' }, effects: [{ save: 'dex', half: true, onFail: [{ damage: '2d10', type: 'fire' }] }, { condition: 'invisible' }] }),
   // #1048: a Reaction to damage of some types from any source, aimed at its caster, the type taken being the spell's chosen type; its die grows with the slot.
+  // #1048: the ground is Difficult Terrain for everyone but its caster (Emanation that follows it).
+  base('rime-ground', 'Rime Ground', { level: 6, school: 'transmutation', range: 'self', duration: '10 minutes', concentration: true, target: { self: true }, terrain: { difficult: 'others', size: 15 }, effects: [{ modifier: { on: 'ac', op: 'add', value: 1 } }] }),
   base('soak-up', 'Soak Up', { time: 'reaction', range: 'self', duration: '1 round', target: { self: true }, reaction: { on: 'damaged', of: ['fire', 'cold', 'thunder'] }, choice: { of: 'damageType' }, higher: { slot: { damage: '1d6' } },
     effects: [{ modifier: { on: 'damage.dealt', op: 'add', value: '1d6', types: ['chosen'], uses: 1, when: ['attack.hit', 'melee'] }, ends: { on: 'turnStart' } }, { modifier: { on: 'damage.taken', op: 'resist', types: ['chosen'] }, ends: { on: 'turnStart' } }] }),
   base('unmake', 'Unmake', { level: 3, school: 'abjuration', time: 'reaction', target: { creature: {} }, reaction: { on: 'cast' }, effects: [{ counter: 'spell' }] }),

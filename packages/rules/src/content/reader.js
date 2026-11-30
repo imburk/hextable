@@ -759,10 +759,12 @@ class Reading {
     if (t === undefined) return;
     if (!isObj(t)) return this.bad('`terrain` is not an object.');
     this.odd(t, ['difficult', 'obscured', 'lasts', 'silence', 'light', 'globe', 'shell', 'size'], 'The terrain');
-    if (t.difficult === 'foes') {
-      if (!isInt(t.size)) return this.bad('`terrain.difficult: "foes"` needs its `size`, the Emanation in feet.');
+    if (t.difficult === 'foes' || t.difficult === 'others') {
+      if (!isInt(t.size)) return this.bad(`\`terrain.difficult: "${t.difficult}"\` needs its \`size\`, the Emanation in feet.`);
       this.num('terrain.size', t.size, 'feet');
-      this.line(`A ${t.size}-foot Emanation moves with the caster for as long as the spell lasts, and the ground in it is Difficult Terrain for creatures hostile to the caster (each foot of movement there costs 1 extra foot, as in any Difficult Terrain; an ally of the caster pays nothing extra). A creature the engine cannot tell is hostile, or a caster the party does not know of, is left to the DM.`);
+      this.line(t.difficult === 'others'
+        ? `A ${t.size}-foot Emanation moves with the caster for as long as the spell lasts, and the ground in it is Difficult Terrain for every creature except the caster, allies of the caster included (each foot of movement there costs 1 extra foot, as in any Difficult Terrain). A caster the party does not know of is left to the DM.`
+        : `A ${t.size}-foot Emanation moves with the caster for as long as the spell lasts, and the ground in it is Difficult Terrain for creatures hostile to the caster (each foot of movement there costs 1 extra foot, as in any Difficult Terrain; an ally of the caster pays nothing extra). A creature the engine cannot tell is hostile, or a caster the party does not know of, is left to the DM.`);
       return;
     }
     if (t.globe === true || t.shell === true) {

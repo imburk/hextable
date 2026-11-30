@@ -2828,3 +2828,9 @@ Vampiric Touch ("you regain Hit Points equal to half the amount of Necrotic dama
   `damage.dealt` dice modifier among the steps by `higher.slot.damage`, wherever it stands (it read only the first modifier step).
 - No twin: the reaction is aimed at its caster and tells no source (no `by`, no `against`), so a hidden attacker adds nothing to what the players are sent beyond the damage they take.
 - Known: the reader says the engine "never applies" a `melee` tag in a spell's `damage.dealt` modifier (it is judged only for a character's attack from its sheet, which is where Absorb Elements' hit is made).
+
+## Build notes: #1048, part 4: ground that is difficult for everyone but its caster
+
+- `terrain: { difficult: 'others', size: 15 }`: the Emanation of `difficult: 'foes'` (Conjure Minor Elementals), made Difficult Terrain for every creature except its caster, allies included
+  (Investiture of Ice). The same rules for the lint (a size, nothing else, a lasting spell aimed at its caster), the layout (`casting.js`) and the hidden caster (`terrain.js` `difficultAt`: a party
+  creature's walk cost does not tell of a caster the party does not know of, and the DM is told). Nothing else in `terrain` changes.

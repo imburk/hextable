@@ -1106,6 +1106,21 @@ Tier: auto, but the engine hands the parts listed for the DM to the DM.
 Not checked against any rulebook.
 DM: Removing the Invisible condition that step effects.1 puts on.
 
+== hb-test-rime-ground
+"Rime Ground" (level 6 transmutation, self, action, 10 minutes, concentration).
+Components: Verbal and Somatic (speaking it gives away a hidden caster).
+On the spell lists of: wizard.
+Sorted under: control and utility.
+Its roll: no attack roll and no saving throw (read from its steps, since the entry does not say).
+The caster gets +1 to its Armor Class.
+  It lasts as long as the spell.
+It is aimed at the caster alone.
+A 15-foot Emanation moves with the caster for as long as the spell lasts, and the ground in it is Difficult Terrain for every creature except the caster, allies of the caster included (each foot of movement there costs 1 extra foot, as in any Difficult Terrain). A caster the party does not know of is left to the DM.
+It lasts up to 10 minutes. The engine times it, and when it ends, so does everything it put on creatures.
+It needs Concentration: it also ends if the caster loses Concentration or begins concentrating on another spell.
+Tier: auto. The engine rolls and applies all of this.
+Not checked against any rulebook.
+
 == hb-test-soak-up
 "Soak Up" (level 1 evocation, self, Reaction, 1 round).
 Components: Verbal and Somatic (speaking it gives away a hidden caster).

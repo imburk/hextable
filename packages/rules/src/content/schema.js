@@ -461,19 +461,20 @@ function lintTerrain(e, say) {
   if (t === undefined) return;
   if (!t || typeof t !== 'object' || !Object.keys(t).length) return say('`terrain` must be an object');
   for (const k of Object.keys(t)) if (!['difficult', 'obscured', 'lasts', 'silence', 'light', 'globe', 'shell', 'size'].includes(k)) say(`\`terrain.${k}\` is not something terrain has`);
-  if (t.difficult !== undefined && t.difficult !== true && t.difficult !== 'foes') say('`terrain.difficult` is true, "foes" or left out');
+  if (t.difficult !== undefined && t.difficult !== true && t.difficult !== 'foes' && t.difficult !== 'others') say('`terrain.difficult` is true, "foes", "others" or left out');
+  // `difficult: "others"` (#1048, Investiture of Ice: "Difficult Terrain except for you"): the same Emanation that moves with its caster, Difficult Terrain for every creature but the caster.
   // `difficult: "foes"` (Conjure Minor Elementals, #916): an Emanation that moves with its caster and is Difficult Terrain only for creatures hostile to it. It is the whole of its terrain, on a lasting spell.
   // Its `size` is the Emanation's, in feet; the spell itself is aimed at its caster, so the steps it carries (the caster's own modifier) run once, whoever is or is not in the Emanation.
-  if (t.difficult === 'foes' && !(Object.keys(t).length === 2 && Number.isInteger(t.size) && t.size >= 5 && t.size <= 30 && t.size % 5 === 0 && e.duration !== 'instant' && e.target?.self === true && e.target.area === undefined)) say('`terrain.difficult: "foes"` comes with its `size` (feet, a multiple of 5 up to 30) and nothing else, on a lasting spell aimed at its caster: the Emanation moves with the caster');
-  if (t.size !== undefined && t.difficult !== 'foes') say('`terrain.size` is for `difficult: "foes"`');
+  if ((t.difficult === 'foes' || t.difficult === 'others') && !(Object.keys(t).length === 2 && Number.isInteger(t.size) && t.size >= 5 && t.size <= 30 && t.size % 5 === 0 && e.duration !== 'instant' && e.target?.self === true && e.target.area === undefined)) say('`terrain.difficult: "foes"` or "others"` comes with its `size` (feet, a multiple of 5 up to 30) and nothing else, on a lasting spell aimed at its caster: the Emanation moves with the caster');
+  if (t.size !== undefined && t.difficult !== 'foes' && t.difficult !== 'others') say('`terrain.size` is for `difficult: "foes"` or "others"');
   if (t.obscured !== undefined && !['heavy', 'light'].includes(t.obscured)) say('`terrain.obscured` is "heavy" or "light"');
   if (t.silence !== undefined && !(t.silence === true && e.duration !== 'instant' && e.target?.area?.shape === 'sphere')) say('`terrain.silence` is true, on a lasting spell whose area is a sphere');
-  const barrier = t.globe !== undefined || t.shell !== undefined || t.difficult === 'foes';
+  const barrier = t.globe !== undefined || t.shell !== undefined || t.difficult === 'foes' || t.difficult === 'others';
   for (const k of ['globe', 'shell']) if (t[k] !== undefined && !(t[k] === true && e.duration !== 'instant' && e.target?.area?.shape === 'emanation' && Object.keys(t).length === 1)) say(`\`terrain.${k}\` is true, alone, on a lasting spell whose area is an Emanation`);
   if (t.globe !== undefined && t.shell !== undefined) say('`terrain` is a globe or a shell, not both');
   if (t.light !== undefined && !(Number.isInteger(t.light) && t.light >= 5 && t.light <= 120 && t.light % 5 === 0 && e.duration !== 'instant' && e.target?.area?.shape === 'sphere')) say('`terrain.light` is the feet of Dim Light beyond the area (5 to 120, a multiple of 5), on a lasting spell whose area is a sphere: the area itself is Bright Light');
   if (!t.difficult && !t.obscured && !t.silence && t.light === undefined && !barrier) say('`terrain` makes the area difficult, obscured, silent, lit, a globe or a shell');
-  if (t.difficult !== 'foes' && (!e.target?.area || e.target.area.count || e.target.area.choose || (e.target.area.shape === 'emanation' && !barrier))) say('`terrain` needs a single area that stays where it is laid out');
+  if (t.difficult !== 'foes' && t.difficult !== 'others' && (!e.target?.area || e.target.area.count || e.target.area.choose || (e.target.area.shape === 'emanation' && !barrier))) say('`terrain` needs a single area that stays where it is laid out');
   if (e.duration === 'instant' ? t.lasts !== 'nextTurnEnd' : t.lasts !== undefined) say('`terrain.lasts` is "nextTurnEnd", for an instant spell only (otherwise it lasts as the spell does)');
 }
 
