@@ -345,6 +345,15 @@ function upfall(s, t, f, ev) {
   if (!t.dead) fx.parts.push({ target: t.id, held: { q: t.pos.q, r: t.pos.r, z: t.pos.z ?? 0 } });
   lookAround(s, ev, [t]);
 }
+// A counted repeat save (`ends.tally`, durations.js `tallied`) reached its failures: the ending's `onFails` condition steps are run on the creature as part of the same lasting effect, by the spell's
+// caster, so they end with it. `stays` marks what they put on it, to be kept if the spell runs its whole time under Concentration (durations.js `expire`).
+ON.tallyFail = (s, ev, fx, p, t) => {
+  if (t.dead) return;
+  const steps = structuredClone(p.ends.onFails), floor = s.stack?.length ?? 0, had = fx.parts.length;
+  begin(s, { steps, actor: s.entities[fx.source] ? fx.source : t.id, targets: [t.id], src: { name: fx.name, ...(fx.spell ? { spell: fx.spell, magic: true } : {}), ...(Number.isFinite(p.dc) ? { dc: p.dc } : {}), fx: fx.id } });
+  run(s, ev, KIT, floor);
+  if (p.ends.stays === true) for (const q of fx.parts.slice(had)) q.stays = true;
+};
 // Out of the stone, by any ending (time, Dispel Magic, leaving, expelled): back at the space it went in from, or the nearest unoccupied one, by the
 // rules of any other arrival (`teleport`: a creature standing there that its side does not know of is shared with and left to the DM).
 ON.meldEnd = (s, ev, t, m) => {

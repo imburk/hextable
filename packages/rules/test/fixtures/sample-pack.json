@@ -1371,6 +1371,55 @@
       "tier": "assist",
       "checked": false,
       "text": "One creature that fails a Charisma save is put out of reach on a shelf of nowhere, helpless, until the spell ends; a fey or a fiend that is kept there the whole minute is not seen again."
+    },
+    {
+      "id": "hb-sample-grey-creep",
+      "name": "Grey Creep",
+      "source": "homebrew:sample",
+      "level": 5,
+      "school": "transmutation",
+      "classes": [
+        "wizard"
+      ],
+      "time": "action",
+      "range": 30,
+      "components": [
+        "v",
+        "s"
+      ],
+      "duration": "1 minute",
+      "concentration": true,
+      "ritual": false,
+      "target": {
+        "creature": {
+          "count": 1
+        }
+      },
+      "effects": [
+        {
+          "save": "con",
+          "onFail": [
+            {
+              "condition": "restrained",
+              "ends": {
+                "on": "save",
+                "save": "con",
+                "at": "turnEnd",
+                "tally": 3,
+                "onFails": [
+                  {
+                    "condition": "petrified"
+                  }
+                ],
+                "stays": true
+              }
+            }
+          ]
+        }
+      ],
+      "tier": "auto",
+      "checked": false,
+      "text": "One creature that fails a Constitution save is held fast and saves again at the end of each of its turns: three successes free it, three failures turn it to stone."
     }
   ]
 }
