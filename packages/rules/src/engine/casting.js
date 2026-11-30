@@ -1245,6 +1245,12 @@ function castSpell(s, a, ctx, ev, item) {
       // "Damage against Multiple Targets"); rays, darts and beams each roll their own.
       shared,
     });
+    // `zone.caster` (#1040): the steps the zone's lasting effect puts on its own caster (a modifier, a light), run as a spell aimed at the caster runs them, on the same effect, so they end with the zone.
+    if (!open && fx && zoneDef?.caster && fx.zone) {
+      const csteps = scaleSteps({ ...sp.def, effects: zoneDef.caster }, casterLevel, slot).steps;
+      if (pick) chooseIn(csteps, pick.of, a.choice);
+      begin(s, { steps: csteps, actor: e.id, targets: [e.id], src: { name: sp.name, dc: st.dc, attack: st.attack, range, healMod, fx: fx.id, spell: sp.id, slot: Math.max(slot, sp.level) } });
+    }
     resolve(s, ev);
     // Overchannel after the first use since a Long Rest: Necrotic damage to the caster, right after the spell.
     if (evo.overchannel) {
