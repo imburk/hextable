@@ -11,7 +11,7 @@ import { isGlyphSpell, isSymbol, symbolOptions, holdsSpell, glyphTap, closableAt
 import { objectsFor, objectAt, objectOptions, objectWords, isObjectAim } from './objectaim.js';
 import { wallsFor, wallAt, wallOptions, stoneWords, wallArg, isWallAim, wallNeeded } from './wallpick.js';
 import { strikeOf, isWallAttack, wallTarget, wallResult, wallFloat, wallSub, wallable, wallsToHit, wallTapped, wallHovered, hoverWords, hitWallAction, hitWords, wallOk } from './hitwall.js';
-import { againAct, againMode, againLine, castsUnaimed, moveOf, moveHexes, moveWhy, moveEdge, moveWords, moveAct } from './againaim.js';
+import { againAct, againMode, againLine, castsUnaimed, aimSpell, laterSpell, laterTargets, laterWhy, exploredOnly, moveOf, moveHexes, moveWhy, moveEdge, moveWords, moveAct } from './againaim.js';
 import { wallTap, wallToward, towardArg, wallWords, isWall, isStone, stoneMost, panelFeet, chainTap, chainPanels, stoneArgs, panelKeys, stonePreview, panelWords, rollMode, rollWords, rollAct, rollers, isWard, wardKinds, wardToggle, wardArg, wardWords, wardOptions, reverseOptions } from './wallaim.js';
 import { leapState } from './leapui.js';
 import { moveOptions, acShown, current, inFight, up, hostile, targetsFor, areaHexes, areaTargets, spellStats, clockText, mod, recall, passive, aloft, FT, fromPool, attacksLeft, actionSpent, ownerOf, BOND_KINDS, apply } from './shared/engine.js';
@@ -765,6 +765,10 @@ const selfCast = (e, id) => {
 };
 // A spell with nothing to aim when it is cast: one on its caster, or (#1019) one whose cast only opens its later action (`again.open`: the engine reads no aim), unless the mode is that later action's.
 const unaimed = (sp) => castsUnaimed(sp, !!mode.again);
+// #1034: the spell the aim reads: the later action's own record when the mode is a later action with an aim of its own (its target and range), else the spell.
+const aimOf = () => aimSpell(SPELLS[mode.id], !!mode.again);
+// Who a spell mode may be aimed at, as the engine lists them (a later action of its own: by its own range).
+const spellTargets = (e, sp) => (mode.again && laterSpell(SPELLS[mode.id]) ? laterTargets(S, e, sp) : targetsFor(S, e, { spell: mode.id }));
 // #1011: a spell's later action. Nothing to aim ('same', or a spell on its caster): one tap sends it. Otherwise the cast's own aim (area, line, creatures) is armed with `mode.again`.
 // The zone move being aimed (#1019), or null: { name, feet, from, area } of the running effect `mode.again`, read from the state each time (the area may have moved).
 const zoneMove = () => (mode.kind === 'spell' && mode.again && SPELLS[mode.id]?.def.again?.move ? moveOf(S, mode.again) : null);
@@ -1179,7 +1183,7 @@ function refresh() {
       if (mode.kind === 'roll') hint = rollWords(mode.name, rollers(S, e).find((r) => r.id === mode.effect)?.feet ?? 30, !!mode.pack);
       if (mode.kind === 'action') ({ hint, go } = actionAim(e, hl));
       if (mode.kind === 'spell') {
-        const sp = SPELLS[mode.id];
+        const sp = aimOf();
         if (isPortalSpell(sp)) {       // #967: the circle and the cells; the preview is the engine's own answer to the cast
           const list = portalDests(S, selId), dest = portalDest(list, mode.pdest), a = portalArgs(dest, mode.cells), pv = a ? portalPv(castAct({ ...a, ...chosen(sp) })) : { ok: null };
           hl.area = (mode.cells ?? []).map(cellKey);
@@ -1249,10 +1253,15 @@ function refresh() {
           { const ask = isWard(sp) && aimed ? wardWords(sp, mode) : null; if (ask) { hint = ask; go = false; } }       // Magic Circle: at least one kind before the die confirms
           const far = reachAim(e, hl, sp.name, sp.area, sp.range);
           if (far) { hint = far; go = false; }
+          if (mode.again && laterSpell(SPELLS[mode.id]) && sp.area.shape !== 'emanation') {       // #1034: a player is offered only cells the party has seen for a point aim, as the engine holds them to
+            const player = !isDM(), why = laterWhy(S, e, sp, mode.aim, { player });
+            if (player && hl.range) hl.range = exploredOnly(S, e, hl.range);
+            if (why) { hint = why; go = false; hl.areaBad = true; }
+          }
           if (!far && hasExcept(sp) && aimed && mode.pinned) { hint = gridWords(exceptWords(sp.name, mode.except.length), gridOf(S.map)); exceptUi = go; }
           if (hasExcept(sp) && aimed && mode.pinned && mode.except?.length) hl.range = [...(hl.range ?? []), ...mode.except];       // the cells left out, outlined where they sit
         } else {
-          const ids = targetsFor(S, e, { spell: mode.id });
+          const ids = spellTargets(e, sp);
           if (!sp.harmful) hl.allies = ids.filter((id) => !hostile(S.entities[id], e));
           else hl.targets = ids.filter((id) => hostile(S.entities[id], e));
           // Several targets (Magic Missile's darts, Bless): each tap adds one until there are enough, or Cast.
@@ -1663,19 +1672,19 @@ function glyphTapAt(hex) {
   refresh();
 }
 function aimTap(hex) {
-  if (mode.kind === 'spell' && isStone(SPELLS[mode.id]) && mode.laying === 'chain') {       // #947: tap an end, then each next end; the last end again takes it off
-    const r = chainTap(mode.chain ?? [], hex, panelFeet(mode), gridOf(S.map), stoneMost(SPELLS[mode.id]));
+  if (mode.kind === 'spell' && isStone(aimOf()) && mode.laying === 'chain') {       // #947: tap an end, then each next end; the last end again takes it off
+    const r = chainTap(mode.chain ?? [], hex, panelFeet(mode), gridOf(S.map), stoneMost(aimOf()));
     mode.pinned = true;
     if (r.why) toast(r.why); else mode.chain = r.chain;
     return refresh();
   }
   // #934: once Plant Growth's area is marked, a tap on a cell inside it leaves that cell out (or puts it back); the cast waits for Done or the die. A tap beyond the area moves the area.
-  if (mode.kind === 'spell' && mode.pinned && mode.aim && hasExcept(SPELLS[mode.id]) && hex) {
-    const next = toggled(mode.except ?? [], hex, areaHexes(S, S.entities[selId], SPELLS[mode.id], mode.aim).map(cellKey));
+  if (mode.kind === 'spell' && mode.pinned && mode.aim && hasExcept(aimOf()) && hex) {
+    const next = toggled(mode.except ?? [], hex, areaHexes(S, S.entities[selId], aimOf(), mode.aim).map(cellKey));
     if (next) { mode.except = next; return refresh(); }
     mode.except = [];
   }
-  if (mode.kind === 'spell' && isWall(SPELLS[mode.id])) {
+  if (mode.kind === 'spell' && isWall(aimOf())) {
     const next = wallTap(mode.pinned ? mode : { aim: null }, hex);       // a mouse's hover has set `aim` before the tap: only a tapped spot counts
     if (next.cast && Date.now() - pinnedAt > 400 && waitFor) return confirmDie();
     if (next.cast) return;       // a double tap straight after the last waits
@@ -1770,7 +1779,7 @@ R.onTap = (hit) => {
     return setMode(MOVE);
   }
   if (mode.kind === 'spell') {
-    const sp = SPELLS[mode.id];
+    const sp = aimOf();
     if (askNow(sp, mode.picked) && (unaimed(sp) || !tapped)) return destTap(e, sp, hex);       // #912: the space a teleport or a chosen move goes to
     if (isPortalSpell(sp)) return portalTapAt(hex);       // #967
     if (isGlyphSpell(sp)) return glyphTapAt(hex);       // #958
@@ -1779,7 +1788,7 @@ R.onTap = (hit) => {
     if (isWallAim(sp)) return stoneTap(e, sp, hex);
     if (sp.area) return aimTap(hex);
     if (!tapped) return setMode(MOVE);
-    if (!mode.deliver && !targetsFor(S, e, { spell: mode.id }).includes(id)) return toast(`${sp.name} can't reach ${tapped.name}.`);
+    if (!mode.deliver && !spellTargets(e, sp).includes(id)) return toast(`${sp.name} can't reach ${tapped.name}.`);
     const most = spellMost(e, sp);
     // A spell that changes a weapon, aimed at a creature with more than one it could change: the menu lists that creature's weapons, and Cast follows the choice.
     if (imbueOf(sp) && most <= 1 && mode.holder !== id && weaponsOf(S.entities[id], sp).length > 1) { mode.holder = id; mode.choice = null; mode.picked = [id]; return refresh(); }
@@ -1851,7 +1860,7 @@ R.onHover = (hex, hit) => {
     return;
   }
   if (mode.kind === 'spell' && isWall(SPELLS[mode.id]) && mode.pinned && mode.aim && !mode.toward && hex && (!mode.hoverTo || cellKey(mode.hoverTo) !== cellKey(hex))) { mode.hoverTo = hex; refresh(); return; }
-  if (((mode.kind === 'spell' && SPELLS[mode.id].area) || (mode.kind === 'action' && mode.area)) && hex && !mode.pinned && cellKey(hex) !== (mode.aim && cellKey(mode.aim))) { mode.aim = hex; refresh(); } };
+  if (((mode.kind === 'spell' && aimOf().area) || (mode.kind === 'action' && mode.area)) && hex && !mode.pinned && cellKey(hex) !== (mode.aim && cellKey(mode.aim))) { mode.aim = hex; refresh(); } };
 
 // ---------- controls ----------
 const endTurn = (id) => { if (CLS.askCure(S.entities[id])) return; act({ type: 'endTurn', actor: id }); };       // Self-Restoration with a choice asks first
@@ -1879,13 +1888,13 @@ function castAimed() {
     act(castAct({ ...(o ? wallArg(o, mode.wall.point) : {}), ...pick }));
   }
   else if (isStone(SPELLS[mode.id])) { const a = stoneArgs(stoneSt(false)); if (a) act(castAct({ ...a, ...chosen(SPELLS[mode.id]) })); else confirming = 0; }       // #947
-  else if (SPELLS[mode.id].area) {
-    const sp = SPELLS[mode.id], me = S.entities[selId];
+  else if (aimOf().area) {
+    const sp = aimOf(), me = S.entities[selId];
     // A zone that spares whom the caster names (Spirit Guardians) spares the caster's side.
     const spare = sp.def.zone?.spare ? Object.values(S.entities).filter((x) => !x.dead && x.id !== selId && !hostile(x, me)).map((x) => x.id) : null;
     act(castAct({ hex: mode.aim ?? undefined, ...(hasExcept(sp) ? exceptArg(mode.except ?? [], areaHexes(S, me, sp, mode.aim).map(cellKey)) : {}), ...(isWall(sp) ? towardArg(mode) : {}), ...(sp.area.choose ? { targets: mode.picked ?? [] } : {}), ...(spare ? { spare } : {}), ...chosen(sp) }));
   }
-  else { const sp = SPELLS[mode.id], one = spellMost(S.entities[selId], sp) <= 1 && !imbueOf(sp); act(castAct({ ...(one ? { target: mode.picked?.[0] } : { targets: mode.picked ?? [] }), ...chosen(sp, mode.picked?.[0] ?? null), ...destArg() })); }
+  else { const sp = aimOf(), one = spellMost(S.entities[selId], sp) <= 1 && !imbueOf(sp); act(castAct({ ...(one ? { target: mode.picked?.[0] } : { targets: mode.picked ?? [] }), ...chosen(sp, mode.picked?.[0] ?? null), ...destArg() })); }
 }
 // The die (or Enter, or the second tap on an aimed spot) confirms what waits (#750). Nothing is sent before this. The action is the one the Cast button sent. The aim stays up until
 // the table has answered: a refusal leaves the choices where they were, with the reason in the note (T.on.error); an update ends it. Returns whether the tap was the confirm's.
