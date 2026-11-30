@@ -12,7 +12,7 @@ cpSync(join(here, '..'), tmp, { recursive: true, filter: (p) => !/[\\/](vendor|t
 after(() => rmSync(tmp, { recursive: true, force: true }));
 const imp = (f) => import(pathToFileURL(join(tmp, f)));
 await imp('shared/engine.js');       // the rules' own import cycles want the engine first, as the app's imports give it
-const { slotChoices, defaultSlot, slotFor, slotMenu, addsText } = await imp('upcast.js');
+const { slotChoices, defaultSlot, slotFor, slotMenu, addsText, sizedAt } = await imp('upcast.js');
 const { SPELLS } = await imp('shared/content/index.js');
 
 const wiz = (slots, extra = {}) => ({ level: 5, slots, ...extra });
@@ -51,4 +51,18 @@ test('one level to choose from, or a level that adds nothing, gives no menu', ()
   // Pact Magic: every slot is one level, so there is nothing to choose
   assert.equal(slotMenu(wiz({ 3: 2 }, { pact: true }), SPELLS['burning-hands']), null);
   assert.equal(defaultSlot(wiz({ 3: 2 }, { pact: true }), SPELLS['burning-hands']), 3);
+});
+
+test('#1064: the aim lays out the area at the slot picked: Fog Cloud 20 ft at level 1, 60 at level 3; a spell whose area does not grow is the same record', () => {
+  const fog = SPELLS['fog-cloud'], fire = SPELLS['fireball'];
+  assert.equal(sizedAt(fog, 1).area.size, 20);
+  assert.equal(sizedAt(fog, 2).area.size, 40);
+  assert.equal(sizedAt(fog, 3).area.size, 60);
+  assert.equal(fog.area.size, 20, 'the spell itself is not changed');
+  assert.equal(sizedAt(fog, 3).def, fog.def);
+  assert.equal(sizedAt(fog, null), fog, 'no level known: as it is');
+  assert.equal(sizedAt(fire, 5), fire, 'Fireball names no area growth here');
+  assert.equal(sizedAt(SPELLS['magic-missile'], 3), SPELLS['magic-missile']);
+  const conf = SPELLS['confusion'];
+  assert.equal(sizedAt(conf, 5).area.size, conf.area.size + 5);
 });
