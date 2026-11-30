@@ -120,6 +120,8 @@ const FIXTURES = [
       { modifier: { on: 'damage.dealt', op: 'add', value: '1d6', types: ['radiant'], once: 'turn', when: ['attack.hit', 'spell.cantrip', 'attack.spell'] } },
       { modifier: { on: 'damage.dealt', op: 'add', value: 2, spell: 'fire-bolt' } },
       { modifier: { on: 'damage.taken', op: 'resist', types: ['fire', 'cold'] } },
+      // #1048: Resistance to what a weapon deals (the older Blade Ward), and to a nonmagical attack's (Investiture of Stone).
+      { modifier: { on: 'damage.taken', op: 'resist', types: ['bludgeoning', 'piercing', 'slashing'], when: ['attack.weapon'] } }, { modifier: { on: 'damage.taken', op: 'resist', types: ['bludgeoning', 'piercing', 'slashing'], when: ['attack.nonmagical'] } },
       { modifier: { on: 'damage.taken', op: 'vulnerable', types: ['thunder'] } },
       { modifier: { on: 'damage.taken', op: 'immune', types: ['poison'] } },
       { modifier: { on: 'damage.taken', op: 'add', value: -3, once: 'turn' } },

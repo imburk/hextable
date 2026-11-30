@@ -67,6 +67,7 @@ export function judge(tag, sit, s) {
     case 'attack.hit': return sit.hit === undefined ? null : sit.hit;              // the damage comes from an attack roll that hit
     case 'attack.weapon': return sit.weapon === undefined ? null : sit.weapon;     // ... made with a weapon (not an Unarmed Strike)
     case 'attack.weaponOrUnarmed': return sit.weapon === undefined ? null : sit.weapon || sit.unarmed === true;   // ... made with a weapon or an Unarmed Strike (Radiant Strikes)
+    case 'attack.nonmagical': return sit.magical === undefined ? null : !sit.magical;   // the attack is not magical: no spell, no `+n` or magic item or imbue that made the weapon magic (damage.taken: Investiture of Stone)
     case 'attack.str': return sit.str === undefined ? null : sit.str;              // an attack using Strength (Rage, Reckless Attack)
     case 'attack.spell': return sit.spell === undefined ? null : sit.spell;        // the attack roll of a spell (Innate Sorcery)
     case 'spell.cantrip': return sit.cantrip === undefined ? null : sit.cantrip;   // damage from a cantrip (Potent Spellcasting)

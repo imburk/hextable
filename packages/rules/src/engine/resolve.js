@@ -1120,14 +1120,16 @@ export function awayTurn(s, e, ev) {
 // `cut` is a reaction that cuts this damage (Uncanny Dodge: { half }, Deflect Attacks: { less }),
 // taken with the other adjustments, before Resistance (SRD "Order of Application").
 // `pierce`: the damage ignores Resistance and Immunity (Overchannel's Necrotic damage to its caster).
-export function damage(s, t, amount, dtype, ev, { crit = false, raw = false, cut = null, pierce = false } = {}) {
+// `source`: what dealt it, where the engine knows: `{ weapon, magical }`, the attack was made with a weapon and was magical (a spell, or a magic weapon). A `damage.taken` modifier whose
+// `when` asks `attack.weapon` or `attack.nonmagical` (Blade Ward, Investiture of Stone) applies only to damage whose source says so; damage with no source is judged by neither.
+export function damage(s, t, amount, dtype, ev, { crit = false, raw = false, cut = null, pierce = false, source = null } = {}) {
   if (t.dead) return;                                      // a dart or ray that lands after an earlier one killed it (Magic Missile's darts strike together): nothing left to hurt
   const parts = Array.isArray(amount) ? amount : [{ amount, type: dtype }];
   // The mark of a rider on a hit (`dhit:<attacker>:<target>`, set where the attack is rolled) is taken here whatever comes of the damage; `riding` says it was there.
   const hitBy = parts.find((p) => typeof p.by === 'string' && p.hit === true)?.by, markKey = hitBy ? `dhit:${hitBy}:${t.id}` : null;
   const riding = !!(markKey && s.encounter?.flags[markKey]);
   if (markKey && s.encounter) delete s.encounter.flags[markKey];
-  const m = modifiers(s, t, 'damage.taken', { target: t });
+  const m = modifiers(s, t, 'damage.taken', { target: t, ...(source ?? {}) });
   // A Reaction that gives Resistance to the damage being taken (Superior Hunter's Defense): the type it resists now.
   const braced = pierce || raw ? null : braceAgainst(s, t, parts, m, ev);     // not a DM setting Hit Points (`raw`)
   // A familiar's master's Reaction that gives it Resistance to this damage (Investment of the Chain Master; C9c).
@@ -1946,7 +1948,7 @@ export function resolveAttack(s, e, t, atk0, ev, extra = {}, { brutal = null, cu
   // An Unarmed Strike is a melee attack made with the body, not "an attack with a weapon" (SRD, Unarmed Strike): `weapon` is false for it, and
   // `unarmed` says so, so a rider the SRD gives to "a weapon or an Unarmed Strike" can still tell it from a spell (`attack.weaponOrUnarmed`).
   const unarmed = isUnarmed(atk);
-  damage(s, t, dealtHit(s, e, t, [{ amount: r.total, type: atk.dtype, dice: r.dice, bonus: r.bonus, by: e.id }, ...hitParts(s, e, t, casts, crit)], { hit: true, weapon: !atk.spell && !unarmed, unarmed, ranged: atk.type === 'ranged', ...(atk.abil ? { str: atk.abil === 'str' } : {}) }, crit), null, ev, { crit, ...(cut ? { cut } : {}) });
+  damage(s, t, dealtHit(s, e, t, [{ amount: r.total, type: atk.dtype, dice: r.dice, bonus: r.bonus, by: e.id }, ...hitParts(s, e, t, casts, crit)], { hit: true, weapon: !atk.spell && !unarmed, unarmed, ranged: atk.type === 'ranged', ...(atk.abil ? { str: atk.abil === 'str' } : {}) }, crit), null, ev, { crit, ...(cut ? { cut } : {}), source: { weapon: !atk.spell && !unarmed, magical: !!atk.spell || atk.magic === true } });
   if (atk.onHit === 'prone') condition(s, t, 'prone', ev);
   if (brutal && !t.dead) strikeEffect(s, e, t, brutal, ev);
   for (const o of paid ?? []) if (o.effects && !t.dead) strikeEffect(s, e, t, o, ev);

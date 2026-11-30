@@ -695,6 +695,12 @@ The caster gets +2 to the damage it deals.
   It lasts as long as the spell.
 The caster gets Resistance to fire or cold damage.
   It lasts as long as the spell.
+The caster gets Resistance to bludgeoning, piercing or slashing damage.
+  It holds only when the attack is made with a weapon (an Unarmed Strike is not).
+  It lasts as long as the spell.
+The caster gets Resistance to bludgeoning, piercing or slashing damage.
+  It holds only when the attack is not magical (not a spell, and not a magic weapon).
+  It lasts as long as the spell.
 The caster gets Vulnerability to thunder damage.
   It lasts as long as the spell.
 The caster gets Immunity to poison damage.

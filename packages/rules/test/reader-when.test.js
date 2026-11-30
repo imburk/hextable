@@ -185,7 +185,7 @@ function play(hook, tag, withMod, how = {}) {
   }
   // The rest are rolls made against or by `holder`, with the goblin acting on it.
   turnOf(s, M.id); setUp();
-  const act = hook === 'ac' ? { action: how.ranged ? 'shortbow' : 'scimitar' } : hook === 'damage.taken' ? { action: 'probe-hit' } : { action: `probe-${hook.startsWith('save.') ? hook.slice(5) : 'wis'}` };
+  const act = hook === 'ac' ? { action: how.ranged ? 'shortbow' : 'scimitar' } : hook === 'damage.taken' ? { action: ['attack.weapon', 'attack.nonmagical'].includes(tag) ? 'scimitar' : 'probe-hit' } : { action: `probe-${hook.startsWith('save.') ? hook.slice(5) : 'wis'}` };
   const r = apply(s, { type: 'act', actor: M.id, target: holder.id, ...act }, DM);
   if (!r.ok) return `refused: ${r.error}`;
   if (hook === 'ac') return r.events.find((e) => e.type === 'attack').ac;

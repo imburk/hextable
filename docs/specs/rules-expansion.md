@@ -2795,3 +2795,14 @@ Vampiric Touch ("you regain Hit Points equal to half the amount of Necrotic dama
   (or a push, a teleport, a fall) is entering. Ending a turn in the area is unchanged. The zone record keeps `still` (the spell cast builds it, as `with` and `foes`),
   withheld from players in `view-fields.js` `ZONE_FIELDS`: that one line is the only file outside the issue's list, and a test (`view-fields.test.js`) fails without it.
 - Not for a feature's action zone (its keys are `on`, `once`, `atCast`, `spare`), nor a sphere that is rolled: only the Emanation follows its caster onto a creature.
+
+## Build notes: #1048, four vocabulary additions for a party (part 1: what dealt the damage)
+
+- `when: ['attack.weapon']` and the new tag `attack.nonmagical` are judged at `damage.taken`. `damage()` (`engine/resolve.js`) takes `source: { weapon, magical }` and gives it to the
+  `damage.taken` gather; `resolveAttack` says `weapon` (not a spell, not an Unarmed Strike) and `magical` (a spell, or a record with `magic: true`: a magic item, or an imbue with
+  `plus` that `armed` read); a damage step of `effects.js` says `weapon` (its attack's `kind`), and `magical` true for a spell's own damage, false for a creature's own weapon attack,
+  and nothing for a spell's weapon attack (Booming Blade: the weapon is the caster's, and the engine does not know it there). Damage with no source (the DM's `harm`, a fall, a trap,
+  an area) is judged by neither tag: a modifier that asks for one never applies to it, never a guess. A modifier with neither tag resists every source, as before.
+- The source is one for the whole instance of damage: a rider of another type that lands with a weapon's hit is resisted by its own type, not by the weapon's.
+- For: the older Blade Ward (`types` B/P/S, `when: ['attack.weapon']`), Investiture of Stone (`when: ['attack.nonmagical']`). An Unarmed Strike is not "a weapon" here (`attack.weapon`).
+  SRD 5.2.1 has no creature or spell that needs the tags: its Resistance to nonmagical damage is a monster's own `resist` list.
