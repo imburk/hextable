@@ -571,6 +571,44 @@ test("again with its own aim (twin): a player's burst named at a creature in an 
   };
   for (const [q, r, dead] of [[10, -3, false], [9, -3, false], [10, -3, true]]) twin(MANTLE_SCRIPT, { hide: lurk(q, r, dead), plain: (w) => burn(w, { q, r }) });
 });
+// Eyebite's memory of who saved (`again.unsaved`, #1050): the spell's lasting effect keeps the ids of the creatures that succeeded on a save against the casting (`fx.saved`). A creature that saved and
+// is one the party does not know of now (it hid, or the DM hid it) must not show in what Pat is sent: the effect, the patches, the refusals and the next roll. The hidden world gives the memory a hidden
+// creature's id (alive and saved, dead, or gone); the plain world has none there. Pat's wizard is refused on a creature it holds and on the id of the hidden one alike, and takes another.
+const eyeLurker = (state) => (w) => {
+  w.must({ type: "spawn", monster: "goblin-warrior", at: { q: 8, r: -6 }, name: "Lurker", hidden: true });
+  const foe = byName(w, "Lurker"); w.lurker = foe.id;
+  const fx = w.state.effects.find((x) => x.spell === "eyebite");
+  (fx.saved ??= []).push(foe.id);
+  if (state === "dead") { foe.hp = 0; foe.dead = true; } else if (state === "gone") delete w.state.entities[foe.id];
+};
+const eyebiteScript = {
+  players: ["Pat"],
+  setup(w) {
+    const s = w.state;
+    for (const id of Object.keys(s.entities)) if (s.entities[id].side !== "party") delete s.entities[id];
+    for (const k of Object.keys(s.map.levels[0].tiles)) s.map.levels[0].tiles[k] = { t: "grass" };
+    w.must({ type: "setting", key: "autoEngage", value: false });
+    for (const [id, q, r] of [["wizard", 0, 0], ["fighter", -2, 0], ["rogue", -2, 1], ["cleric", -2, 2]]) w.must({ type: "place", actor: id, to: { q, r } });
+    Object.assign(s.entities.wizard, { owner: w.ids.Pat, ownerName: "Pat", spells: [...s.entities.wizard.spells, "eyebite"], slots: { 6: 2 }, slotsMax: { 6: 2 } });
+    for (const [name, q, r] of [["Seen", 3, 0], ["Other", 4, 1]]) { w.must({ type: "spawn", monster: "goblin-warrior", at: { q, r }, name }); Object.assign(byName(w, name), { hp: 300, maxHp: 300 }); byName(w, name).abil.wis = -100; }
+    w.must({ type: "startEncounter", center: { q: 0, r: 0 }, radius: 6 });
+    turnOf(w, "wizard");
+    w.must({ type: "cast", actor: "wizard", spell: "eyebite", slot: 6, target: byName(w, "Seen").id, choice: "poisoned" });
+    w.must({ type: "endTurn", actor: "wizard" });
+    turnOf(w, "wizard");
+    w.putIn();
+  },
+  steps: [
+    { by: "Pat", act: (w) => ({ type: "again", actor: "wizard", effect: w.state.effects.find((x) => x.spell === "eyebite").id, target: byName(w, "Seen").id, choice: "frightened" }), allowError: true },     // held already
+    { by: "Pat", act: (w) => ({ type: "again", actor: "wizard", effect: w.state.effects.find((x) => x.spell === "eyebite").id, target: w.lurker ?? "e999", choice: "frightened" }), allowError: true },   // not a creature it knows
+    { by: "Pat", act: { type: "check", actor: "wizard", skill: "athletics" } },
+    { by: "Pat", act: (w) => ({ type: "again", actor: "wizard", effect: w.state.effects.find((x) => x.spell === "eyebite").id, target: byName(w, "Other").id, choice: "unconscious" }) },
+    { by: "Pat", act: { type: "check", actor: "wizard", skill: "athletics" } },
+  ],
+};
+test("eyebite memory (twin): a creature that saved against the casting and is hidden from the party is in nothing Pat is sent, alive, dead or gone", () => {
+  for (const state of ["alive", "dead", "gone"]) twin(eyebiteScript, { hide: eyeLurker(state), plain: (w) => { burn(w); } });
+});
 // ---- homebrew monsters: one in the DM's pack, and one the DM hid on the map (was packs.test.js) ----
 const HB_NAME = "Zorblax Quillwraith", HB_TEXT = "Gazeblight spoor of the Quillwraith", HB_NOTE = "Secret plan: ambush at the ford", HB_ATTACK = "Gazeblight Claw", WRAITH = "hb-ember-folk-quillwraith";
 const hbSpell = { id: "hb-ember-folk-cinder-lash", name: "Cinder Lash", source: "homebrew:ember-folk", level: 1, school: "evocation", classes: ["wizard"], time: "action", range: 60,
