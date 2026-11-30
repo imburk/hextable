@@ -217,6 +217,13 @@ const FIXTURES = [
     again: { time: 'bonus', open: true }, effects: [{ heal: '2d6' }], higher: { slot: { heal: '1d6' } } }),
   base('pale-beam', 'Pale Beam', { level: 2, school: 'evocation', range: 120, duration: '1 minute', concentration: true, tier: 'auto', kinds: ['damage'], roll: 'save:con', target: { area: { shape: 'cylinder', size: 5, height: 40 } },
     zone: { on: ['enter', 'turnEnd'], once: 'turn', atCast: true }, again: { time: 'action', move: 60 }, effects: [{ save: 'con', half: true, onFail: [{ damage: '2d10', type: 'radiant' }] }], higher: { slot: { damage: '1d10' } } }),
+  // #1021: a later action with steps and an aim of its own (`again: { time, target, range, effects, higher? }`): a cone from the caster, and one creature within a range of its own.
+  base('ember-mantle', 'Ember Mantle', { level: 3, school: 'transmutation', range: 'self', duration: '10 minutes', concentration: true, tier: 'auto', kinds: ['utility'], roll: 'none', target: { self: true },
+    effects: [{ modifier: { on: 'ac', op: 'add', value: 2 } }],
+    again: { time: 'action', range: 'self', target: { area: { shape: 'cone', size: 15 } }, effects: [{ save: 'dex', half: true, onFail: [{ damage: '4d8', type: 'fire' }] }], higher: { slot: { damage: '1d8' } } } }),
+  base('storm-mantle', 'Storm Mantle', { level: 2, school: 'transmutation', range: 'self', duration: '1 minute', concentration: true, tier: 'auto', kinds: ['utility'], roll: 'none', target: { self: true },
+    effects: [{ modifier: { on: 'speed', op: 'add', value: 10 } }],
+    again: { time: 'bonus', range: 60, target: { area: { shape: 'sphere', size: 10 } }, effects: [{ save: 'dex', onFail: [{ damage: '2d6', type: 'lightning' }] }] } }),
   // Healing from damage dealt (`heal: { drain }`, docs/specs/rules-expansion.md): half of it, and all of it, after a damage step of the same list.
   base('life-leech', 'Life Leech', { level: 3, school: 'necromancy', range: 'touch', duration: '1 minute', concentration: true, tier: 'auto', kinds: ['damage', 'healing'], roll: 'attack', target: { creature: { count: 1 } },
     again: { time: 'action' }, effects: [{ attack: 'melee', kind: 'spell', onHit: [{ damage: '3d6', type: 'necrotic' }, { heal: { drain: 0.5 } }] }, { save: 'con', onFail: [{ damage: '2d6', type: 'necrotic' }, { maxHp: { drain: 1 } }, { heal: { drain: 1 } }] }, { save: 'con', onFail: [{ damage: '1d6', type: 'piercing' }, { damage: '2d6', type: 'necrotic' }, { maxHp: { drain: 1, of: 'necrotic' } }, { heal: { drain: 1, of: 'necrotic' } }] }], higher: { slot: { damage: '1d6' } } }),

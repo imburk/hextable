@@ -1488,6 +1488,52 @@ It needs Concentration: it also ends if the caster loses Concentration or begins
 Tier: auto. The engine rolls and applies all of this.
 Not checked against any rulebook.
 
+== hb-test-ember-mantle
+"Ember Mantle" (level 3 transmutation, self, action, 10 minutes, concentration).
+Components: Verbal and Somatic (speaking it gives away a hidden caster).
+On the spell lists of: wizard.
+Sorted under: utility.
+Its roll: no attack roll and no saving throw.
+The caster gets +2 to its Armor Class.
+  It lasts as long as the spell.
+It is aimed at the caster alone.
+While the spell lasts and the caster is its source, as an action, the caster can do something else than the cast did: the steps below, at an aim of their own. The cast's own steps above are not run again.
+  Each creature in a 15-foot cone makes a Dexterity saving throw.
+  On a failure it takes 4d8 fire damage; on a success, half.
+  A creature with Evasion (and not Incapacitated) takes none on a success and half on a failure.
+  The cone spreads from the caster in a direction the caster picks; it catches every creature in it, the caster too if the caster is in it; a wall between the area's origin and a creature keeps that creature out.
+  Damage that is not behind an attack roll is rolled once, and every creature caught takes the same roll.
+  Saving throws are against the caster's spell save DC.
+  Cast with a higher slot, +1d8 for each level above 3rd.
+The spell's save DC, attack bonus and level are the cast's: the later action is done at the level the spell was cast at, and what grows above is its own. What its steps put on a creature is part of the spell and ends with it. It is not a new casting: no slot, no components, no Counterspell, and Concentration is not made again. In a fight it spends the Magic action; outside a fight, one that does harm and is aimed at others starts the fight instead and is not taken.
+It lasts up to 10 minutes. The engine times it, and when it ends, so does everything it put on creatures.
+It needs Concentration: it also ends if the caster loses Concentration or begins concentrating on another spell.
+Tier: auto. The engine rolls and applies all of this.
+Not checked against any rulebook.
+
+== hb-test-storm-mantle
+"Storm Mantle" (level 2 transmutation, self, action, 1 minute, concentration).
+Components: Verbal and Somatic (speaking it gives away a hidden caster).
+On the spell lists of: wizard.
+Sorted under: utility.
+Its roll: no attack roll and no saving throw.
+The caster gets +10 feet to its Speed.
+  It lasts as long as the spell.
+It is aimed at the caster alone.
+While the spell lasts and the caster is its source, as a Bonus Action, the caster can do something else than the cast did: the steps below, at an aim of their own. The cast's own steps above are not run again.
+  Each creature in a 10-foot sphere makes a Dexterity saving throw.
+  On a failure:
+    It takes 2d6 lightning damage.
+  The sphere is centred on a point the caster picks within 60 feet; it catches every creature in it, the caster too if the caster is in it; a wall between the area's origin and a creature keeps that creature out.
+  Damage that is not behind an attack roll is rolled once, and every creature caught takes the same roll.
+  Saving throws are against the caster's spell save DC.
+  A player may name a point only where the party has seen: the point and every cell of the area there must be explored. The DM is not held to that.
+The spell's save DC, attack bonus and level are the cast's: the later action is done at the level the spell was cast at. What its steps put on a creature is part of the spell and ends with it. It is not a new casting: no slot, no components, no Counterspell, and Concentration is not made again. In a fight it spends the Bonus Action; outside a fight, one that does harm and is aimed at others starts the fight instead and is not taken.
+It lasts up to 1 minute. The engine times it, and when it ends, so does everything it put on creatures.
+It needs Concentration: it also ends if the caster loses Concentration or begins concentrating on another spell.
+Tier: auto. The engine rolls and applies all of this.
+Not checked against any rulebook.
+
 == hb-test-life-leech
 "Life Leech" (level 3 necromancy, touch, action, 1 minute, concentration).
 Components: Verbal and Somatic (speaking it gives away a hidden caster).

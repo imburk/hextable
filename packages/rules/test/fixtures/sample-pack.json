@@ -519,9 +519,36 @@
       ],
       "tier": "auto",
       "checked": false,
-      "text": "The caster's skin hardens: +2 Armor Class, 1d4 temporary hit points and a 1d6 stone fist each turn, and a creature that targets it with an attack roll or damaging spell makes a Wisdom save or loses it. A Constitution save each turn may end the spell.",
+      "text": "The caster's skin hardens: +2 Armor Class, 1d4 temporary hit points and a 1d6 stone fist each turn, and attackers make a Wisdom save or lose the attack. A Constitution save each turn may end it; until then an action throws a 15-foot cone of grit (2d6, Dexterity save for half).",
       "choice": {
         "of": "beast"
+      },
+      "again": {
+        "time": "action",
+        "range": "self",
+        "target": {
+          "area": {
+            "shape": "cone",
+            "size": 15
+          }
+        },
+        "effects": [
+          {
+            "save": "dex",
+            "half": true,
+            "onFail": [
+              {
+                "damage": "2d6",
+                "type": "bludgeoning"
+              }
+            ]
+          }
+        ],
+        "higher": {
+          "slot": {
+            "damage": "1d6"
+          }
+        }
       }
     },
     {
