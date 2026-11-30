@@ -65,6 +65,15 @@ export function addDice(base, extra, n = 1) {
   return `${count ? `${count}d${sides}` : ''}${bonus ? (bonus > 0 && count ? `+${bonus}` : `${bonus}`) : ''}` || '0';
 }
 
+// Put a damage type where a spell's steps say "chosen" (a modifier's `types`, a damage step's `type`, an imbue's `extraType`): for a Reaction the engine casts for a type of damage taken (`reaction.of`).
+export function chooseDamageType(steps, value) {
+  walk(steps, (st) => {
+    if (st.modifier?.types) st.modifier.types = st.modifier.types.map((t) => (t === 'chosen' ? value : t));
+    if ('damage' in st && st.type === 'chosen') st.type = value;
+    if (st.imbue?.extraType === 'chosen') st.imbue.extraType = value;
+  });
+}
+
 // The steps as they apply to this caster and this slot: cantrips grow with character level,
 // levelled spells with the slot spent. Returns { steps, unscaled } where `unscaled` says in
 // words what could not be worked out, so the DM is told instead of the engine guessing.
@@ -85,7 +94,9 @@ export function scaleSteps(def, casterLevel = 0, slot = def.level) {
       // An attack the spell gives its caster (`arm`: Flame Blade) grows like a damage step of its own.
       const st = first(key) ?? (key === 'damage' ? first('arm')?.arm : null), sum = st && addDice(st[key], bySlot[key], up);
       // A spell with no damage step whose extra damage is a `damage.dealt` modifier of plain dice (Conjure Minor Elementals, #916) grows those dice.
-      const mod = !st && key === 'damage' ? first('modifier') : null, mst = mod && mod.modifier.on === 'damage.dealt' && /^\d+d\d+$/.test(mod.modifier.value) ? mod.modifier : null, msum = mst && addDice(mst.value, bySlot[key], up);
+      // (The first modifier step that adds dice to the damage it deals, wherever it stands among the steps: Absorb Elements' comes after its Resistance.)
+      let mod = null; if (!st && key === 'damage') walk(steps, (x) => { if (!mod && x.modifier?.on === 'damage.dealt' && /^\d+d\d+$/.test(x.modifier.value)) mod = x; });
+      const mst = mod ? mod.modifier : null, msum = mst && addDice(mst.value, bySlot[key], up);
       if (msum) mst.value = msum;
       else if (sum) st[key] = sum; else unscaled = `the extra ${bySlot[key]} per slot level above ${def.level}`;
     }
@@ -470,6 +481,9 @@ function controlWaterStep(s, ev, f, step, handOver) {
   else if (r.skipped) ev.push({ type: 'manual', actor: f.actor, name: f.src.name, text: `${r.skipped} cell${r.skipped === 1 ? '' : 's'} of water in the area of ${f.src.name} could not be changed (the water would be deeper than the deepest there is, or the bed is off the 5-foot steps). The DM changes ${r.skipped === 1 ? 'it' : 'them'} if it should.`, partial: true });
 }
 
+// What a damage step's damage comes from, for `damage.taken` modifiers that ask `attack.weapon` or `attack.nonmagical` (modifiers.js): a spell's damage is magical; a weapon attack of a creature's
+// own action is not; a spell's weapon attack (Booming Blade) uses whatever weapon the caster holds, which the engine does not know here, so it says nothing of magic.
+const sourceOf = (f) => ({ source: { weapon: !!f.weapon, ...(f.src.spell && !f.weapon ? { magical: true } : f.weapon && !f.src.spell ? { magical: false } : {}) } });
 function exec(s, ev, kit, f, step, at) {
   const t = f.target === null ? null : s.entities[f.target];
   const kind = stepKind(step);
@@ -637,7 +651,7 @@ function exec(s, ev, kit, f, step, at) {
     // What this damage dealt, for a drain heal after it (`heal: { drain }`): the amount its `damage` events report, what the target took after Resistance, Immunity and
     // Vulnerability, Temporary Hit Points it soaked included (the log's "takes 10" and the heal agree). Not capped at the Hit Points it had: the SRD has no such cap.
     const at0 = ev.length;
-    kit.damage(s, t, kit.dealt(s, e, t, parts, { hit: !!f.hit, weapon: !!f.weapon, cantrip: !!f.src.cantrip, ...(f.src.spell ? { spellId: f.src.spell } : {}) }, !!f.crit), null, ev, { crit: !!f.crit, ...(cut ? { cut } : {}) });
+    kit.damage(s, t, kit.dealt(s, e, t, parts, { hit: !!f.hit, weapon: !!f.weapon, cantrip: !!f.src.cantrip, ...(f.src.spell ? { spellId: f.src.spell } : {}) }, !!f.crit), null, ev, { crit: !!f.crit, ...(cut ? { cut } : {}), ...sourceOf(f) });
     f.dealt = (ev.slice(at0).reduce((n, x) => n + (x.type === 'damage' && x.target === t.id ? x.amount : 0), 0));
     // The same amount by damage type (`of` on a drain or a `maxHp` step): the Vampire's Bite takes its Necrotic part, not the Piercing that lands with it.
     f.dealtBy = {};

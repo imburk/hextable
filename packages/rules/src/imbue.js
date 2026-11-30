@@ -71,6 +71,19 @@ export function armed(s, e, atk, skip = null) {
   };
 }
 
+// The extra dice a creature's imbued weapon adds to each hit (`extra`, `extraType`: Elemental Weapon, Flame Arrows), with the part they sit on and what is left of their `uses`:
+// [{ p, name, dice, type, uses?, per? }]. A part whose uses are spent has ended and is not here. The engine (resolve.js `extrasFor`) rolls them and takes the uses off.
+export function extrasOf(s, e, atk) {
+  if (!isWeapon(atk) || !baked(atk)) return [];
+  const key = weaponKey(atk), out = [];
+  for (const { p } of imbuesOn(s, e)) {
+    const i = p.imbue;
+    if (i.weapon !== key || typeof i.extra !== 'string' || !i.extraType || (i.uses !== undefined && !(i.uses > 0))) continue;
+    out.push({ p, name: i.name, dice: i.extra, type: i.extraType, ...(i.uses !== undefined ? { uses: i.uses, per: i.per ?? 'hit' } : {}) });
+  }
+  return out;
+}
+
 // The weapon attack records a spell or feature's `imbue` may be put on, one for each weapon (its first record, as derive.js makes them):
 // those that fit its `weapons`, `melee` (a Melee weapon, whichever way it is used) and `nonmagical` (as it stands now). Each is [record, why-not or ''].
 // `skip` leaves out the parts it says yes to: the caster's own earlier cast, which this one replaces, does not make the weapon magic.

@@ -52,6 +52,8 @@ export const AREA_PLACE = {
   emanation: () => 'reaches out from the caster all round',
 };
 export const REMAINS_WORDS = { 'frozen-statue': 'a frozen statue', dust: 'a pile of dust' };
+// `reaction.of` (#1048): a reaction to damage of some types, from anything, aimed at the caster itself.
+export const REACTION_OF_WORDS = 'when the caster takes damage of one of these types, from any source, before it lands (the type taken is the spell\'s chosen damage type; with damage of more than one of them at once the engine does not cast it, and the DM is told); it is aimed at the caster';
 export const REACTION_WORDS = {
   hit: 'when an attack roll hits the caster',
   cast: 'when the caster sees a hostile creature within the spell\'s range casting a spell; it is aimed at that creature',
@@ -119,7 +121,7 @@ export const TAG_WORDS = {
   'target.unconscious': 'the target is Unconscious', 'attacker.unseen': 'the target cannot see the attacker', 'target.unseen': 'the attacker cannot see the target', 'target.seen': 'the attacker can see the target', 'target.enemy': 'the target is on another side than the caster',
   'ally.adjacentToTarget': 'an ally of the attacker who can act (is not Incapacitated) is within 5 feet of the target', 'enemy.adjacent': 'an enemy is within 5 feet of the attacker',
   'long.range': 'the attack is at long range', 'target.halfCover': 'the target has Half Cover', 'target.threeQuartersCover': 'the target has Three-Quarters Cover',
-  'target.seesSource': 'the target can see the caster', 'attack.hit': 'the damage comes from an attack roll that hit', 'attack.weapon': 'the attack is made with a weapon (an Unarmed Strike is not)', 'attack.weaponOrUnarmed': 'the attack is made with a weapon or is an Unarmed Strike',
+  'target.seesSource': 'the target can see the caster', 'attack.hit': 'the damage comes from an attack roll that hit', 'attack.weapon': 'the attack is made with a weapon (an Unarmed Strike is not)', 'attack.weaponOrUnarmed': 'the attack is made with a weapon or is an Unarmed Strike', 'attack.nonmagical': 'the attack is not magical (not a spell, and not a magic weapon)',
   'attack.str': 'the attack uses Strength', 'attack.spell': 'it is a spell\'s attack roll', 'self.notIncapacitated': 'it is not Incapacitated',
   'spell.cantrip': 'the damage is a cantrip\'s', 'target.fought': 'the caster\'s side is fighting the target', 'check.proficient': 'the check uses one of its proficiencies', 'check.unskilled': 'the check uses a skill and none of its proficiencies',
   'attack.opportunity': 'it is an Opportunity Attack', 'target.notFiend': 'the target is not a Fiend', 'target.fiendOrUndead': 'the target is a Fiend or an Undead',
@@ -151,13 +153,16 @@ export const JUDGED_ADVANTAGE_IF = WHERE;
 const SEES = ['target.prone', 'target.unconscious', 'attacker.unseen', 'target.unseen', 'target.seen', 'target.enemy', 'target.ally', 'ally.adjacentToTarget', 'enemy.adjacent', 'target.fought', 'target.notFiend', 'target.fiendOrUndead', 'target.notGrappler', 'target.grappledBySelf', 'within5', 'beyond5', 'self.notIncapacitated'];
 export const ATTACK_HOOKS = ['attack.roll', 'attack.received'];
 export const DAMAGE_HOOKS = ['damage.dealt'];
-export const HOLDER_HOOKS = ['check', 'save', 'save.str', 'save.dex', 'save.con', 'save.int', 'save.wis', 'save.cha', 'save.death', 'concentration', 'd20', 'ac', 'damage.taken', 'hp.zero', 'condition', 'terrain', 'invisible', 'senses', 'surface', 'breath'];
+export const HOLDER_HOOKS = ['check', 'save', 'save.str', 'save.dex', 'save.con', 'save.int', 'save.wis', 'save.cha', 'save.death', 'concentration', 'd20', 'ac', 'hp.zero', 'condition', 'terrain', 'invisible', 'senses', 'surface', 'breath'];
+// `damage.taken` is judged for what dealt the damage where the engine knows it: an attack with a weapon (`attack.weapon`) and whether it was magical (`attack.nonmagical`); other damage knows neither.
+export const TAKEN_HOOKS = ['damage.taken'];
 export const BARE_HOOKS = ['speed', 'speed.fly', 'initiative', 'spell.dc', 'spell.attack', 'opportunity'];
 // Hooks nothing calls `modifiers()` for: a trait's modifier there changes nothing (`hp.max` is applied by the step that puts it on, whatever its `when` says).
 export const UNREAD_HOOKS = ['hp.max', 'carry'];
 export const JUDGED_ON = {
   ...Object.fromEntries(ATTACK_HOOKS.map((h) => [h, [...SEES, 'ranged', 'melee', 'attack.spell', 'attack.opportunity', 'attack.str']])),
   ...Object.fromEntries(DAMAGE_HOOKS.map((h) => [h, [...SEES, 'attack.hit', 'attack.weapon', 'attack.weaponOrUnarmed', 'spell.cantrip']])),
+  ...Object.fromEntries(TAKEN_HOOKS.map((h) => [h, ['target.prone', 'target.unconscious', 'target.notFiend', 'target.fiendOrUndead', 'self.notIncapacitated', 'attack.weapon', 'attack.nonmagical']])),
   ...Object.fromEntries(HOLDER_HOOKS.map((h) => [h, ['target.prone', 'target.unconscious', 'target.notFiend', 'target.fiendOrUndead', 'self.notIncapacitated', ...(h === 'check' ? ['check.proficient', 'check.unskilled', 'check.escape'] : [])]])),
   ...Object.fromEntries(BARE_HOOKS.map((h) => [h, ['self.notIncapacitated']])),
   ...Object.fromEntries(UNREAD_HOOKS.map((h) => [h, []])),
@@ -519,9 +524,11 @@ class Reading {
         this.line('It is cast as a Reaction, but it names nothing that sets it off. The engine does not cast it; the DM applies it.');
         return this.dm('Casting it: a Reaction with nothing named to set it off.');
       }
-      this.odd(r, ['on', 'blocks'], 'The reaction');
+      this.odd(r, ['on', 'blocks', 'of'], 'The reaction');
       if (!REACTION_TRIGGERS.includes(r.on)) return this.bad('The reaction names no trigger the engine knows.');
-      this.line(`It is cast as a Reaction, by the caster's standing instruction for it (never, always, or ask${this.acGain() ? ', or only when it turns a hit into a miss' : ''}; the default is never, so nothing happens until the player sets it), ${REACTION_WORDS[r.on]}.`);
+      const types = Array.isArray(r.of) && r.of.length && r.of.every((x) => DAMAGE_TYPES.includes(x)) ? r.of : null;
+      if (r.of !== undefined && !types) return this.bad('The reaction\'s `of` is not a list of damage types.');
+      this.line(`It is cast as a Reaction, by the caster's standing instruction for it (never, always, or ask${this.acGain() ? ', or only when it turns a hit into a miss' : ''}; the default is never, so nothing happens until the player sets it), ${types ? `${REACTION_OF_WORDS}: ${list(types, 'or')}` : REACTION_WORDS[r.on]}.`);
       if (Array.isArray(r.blocks) && r.blocks.length) this.line(`Being aimed at by ${list(r.blocks.slice(0, 10).map((x) => nameOf('spells', x)), 'or')} also sets it off, and while it lasts that spell does the caster no damage.`);
       return;
     }
@@ -695,6 +702,7 @@ class Reading {
     if (c === undefined) return;
     if (!isObj(c) || !Object.hasOwn(CHOICES, c.of)) return this.bad('The choice is not of a skill, an ability, a damage type, a condition, a command or a curse.');
     this.odd(c, ['of', 'from'], 'The choice');
+    if (c.of === 'damageType' && isObj(this.def.reaction) && Array.isArray(this.def.reaction.of)) return this.line('The damage type is not chosen by hand: it is the type of the damage that set the Reaction off, and each step below that says "chosen" uses it.');
     const from = Array.isArray(c.from) ? c.from.filter((x) => CHOICES[c.of].includes(x)) : null;
     const word = (x) => (c.of === 'ability' ? ABILITY_WORDS[x] : c.of === 'condition' ? cond(x) : c.of === 'skill' ? x.replace(/-/g, ' ') : c.of === 'curse' ? (ABILITIES.includes(x) ? `${ABILITY_WORDS[x]} checks and saves` : CURSE_WORDS[x]) : c.of === 'affliction' ? AFFLICTION_WORDS[x] : c.of === 'shape' ? SHAPE_WORDS[x] : c.of === 'resize' ? RESIZE_WORDS[x] : c.of === 'water' ? WATER_WORDS[x] : x);
     const opts = from ? ` (${list(from.map(word), 'or')})` : c.of === 'shape' ? ` (${list(STONE_SHAPES.map((x) => SHAPE_WORDS[x]), 'or')})` : c.of === 'resize' ? ` (${list(RESIZES.map(word), 'or')})` : c.of === 'water' ? ` (${list(WATERS.map(word), 'or')})` : c.of === 'curse' ? ` (${list(CURSES.map(word), 'or')})` : c.of === 'affliction' ? ` (${list(AFFLICTIONS.map(word), 'or')})` : c.of === 'ward' ? ` (${list((from ?? WARDS).map(word), 'and')})` : c.of === 'beast' && !from ? ' (any Beast the game has)' : c.of === 'symbol' ? ` (${list(CHOICES.symbol, 'or')})` : '';
@@ -751,10 +759,12 @@ class Reading {
     if (t === undefined) return;
     if (!isObj(t)) return this.bad('`terrain` is not an object.');
     this.odd(t, ['difficult', 'obscured', 'lasts', 'silence', 'light', 'globe', 'shell', 'size'], 'The terrain');
-    if (t.difficult === 'foes') {
-      if (!isInt(t.size)) return this.bad('`terrain.difficult: "foes"` needs its `size`, the Emanation in feet.');
+    if (t.difficult === 'foes' || t.difficult === 'others') {
+      if (!isInt(t.size)) return this.bad(`\`terrain.difficult: "${t.difficult}"\` needs its \`size\`, the Emanation in feet.`);
       this.num('terrain.size', t.size, 'feet');
-      this.line(`A ${t.size}-foot Emanation moves with the caster for as long as the spell lasts, and the ground in it is Difficult Terrain for creatures hostile to the caster (each foot of movement there costs 1 extra foot, as in any Difficult Terrain; an ally of the caster pays nothing extra). A creature the engine cannot tell is hostile, or a caster the party does not know of, is left to the DM.`);
+      this.line(t.difficult === 'others'
+        ? `A ${t.size}-foot Emanation moves with the caster for as long as the spell lasts, and the ground in it is Difficult Terrain for every creature except the caster, allies of the caster included (each foot of movement there costs 1 extra foot, as in any Difficult Terrain). A caster the party does not know of is left to the DM.`
+        : `A ${t.size}-foot Emanation moves with the caster for as long as the spell lasts, and the ground in it is Difficult Terrain for creatures hostile to the caster (each foot of movement there costs 1 extra foot, as in any Difficult Terrain; an ally of the caster pays nothing extra). A creature the engine cannot tell is hostile, or a caster the party does not know of, is left to the DM.`);
       return;
     }
     if (t.globe === true || t.shell === true) {
@@ -1298,6 +1308,12 @@ export const STEP_SENTENCES = {
     if (i.die !== undefined) { does.push(typeof i.die === 'string' ? `its damage die is ${i.die}` : `its damage die grows with the caster's level (${Object.entries(i.die.byLevel ?? {}).map(([l, d]) => `${d} from level ${l}`).join(', ')})`); if (isObj(i.die)) deepNums(this, i.die, `${at}.imbue.die`, 'level'); }
     if (i.plus !== undefined) { does.push(typeof i.plus === 'number' ? `it gets +${i.plus} to attack and damage rolls and counts as magic` : `it gets a bonus to attack and damage rolls that grows with the spell slot (${Object.entries(i.plus.bySlot ?? {}).map(([l, n]) => `+${n} from a level ${l} slot`).join(', ')}), and counts as magic`); if (isObj(i.plus)) deepNums(this, i.plus, `${at}.imbue.plus`, 'amount'); }
     if (i.attackAdd !== undefined) { does.push(isObj(i.attackAdd) ? `its attack rolls add the holder's ${shown(i.attackAdd.mod)} modifier${isInt(i.attackAdd.min) ? ` (at least ${i.attackAdd.min})` : ''}` : `its attack rolls add ${i.attackAdd}`); if (isObj(i.attackAdd)) deepNums(this, i.attackAdd, `${at}.imbue.attackAdd`, 'amount'); }
+    if (i.extra !== undefined) {
+      const dice = (d) => (typeof d === 'string' && MOD_DICE.test(d) ? d : 'unreadable dice'), type = i.extraType === 'chosen' ? 'damage of a type the caster chooses' : DAMAGE_TYPES.includes(i.extraType) ? `${i.extraType} damage` : 'damage of an unreadable type';
+      does.push(typeof i.extra === 'string' ? `each hit with it deals ${dice(i.extra)} more ${type}` : `each hit with it deals extra ${type}, in dice that grow with the spell slot (${Object.entries(isObj(i.extra) && isObj(i.extra.bySlot) ? i.extra.bySlot : {}).map(([l, d]) => `${dice(d)} from a level ${l} slot`).join(', ')})`);
+      deepNums(this, i.extra, `${at}.imbue.extra`, 'slot');
+      if (i.uses !== undefined) { this.num(`${at}.imbue.uses`, i.uses, i.per === 'attack' ? 'attacks' : 'hits'); does.push(`the extra dice last for ${i.uses} ${i.per === 'attack' ? 'attacks, hit or miss' : 'hits'}, and the change ends with the last`); }
+    }
     if (Array.isArray(i.types)) does.push(`its damage may be ${i.types.map(shown).join(' or ')} instead of its own type (the engine takes the one that hurts the target most)`);
     say(`${Who} changes ${bits.length ? bits.join(', ') : 'a weapon it holds'}, named when it is cast or used, for as long as the effect lasts: ${does.join('; ') || 'nothing the engine reads'}. The change ends if it is cast or used again, or the weapon is no longer held.`);
   },

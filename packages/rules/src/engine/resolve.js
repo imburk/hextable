@@ -8,7 +8,7 @@ import { CONTENT, MONSTERS, MONSTER_ACTIONS, SPELLS, summonTemplate, TILES } fro
 import { leaveForm, takeForm } from '../forms.js';
 import { DAMAGE_TYPES } from '../content/schema.js';
 import { srcOf } from '../homebrew.js';
-import { begin, CUBE_AIM_MAX, run, scaleSteps, sharedRolls, turnSteps, walk as walkSteps } from '../effects.js';
+import { begin, chooseDamageType, CUBE_AIM_MAX, run, scaleSteps, sharedRolls, turnSteps, walk as walkSteps } from '../effects.js';
 import { breakConcentration, concentrationCheck, confusedNow, concentrationLost, damaged, effectsOf, endEffect, endWards, fightOver, holds, ON, restamp, ROUND, roundStarted, startEffect, thisTurn, turnEnded, turnKey, turnStarted, useUp } from '../durations.js';
 import { apart, concealed, footprint, FT, ground, hasColumn, landing, overlapAt, paired, STEP_FREE, STEP_MAX, submerged, surfaces, under, unseenAt, HEADROOM, WALL_HEIGHT } from '../space.js';
 import { objectKnown, raised, seenName, sightRule, unknown } from '../vision.js';
@@ -29,7 +29,7 @@ import { acOf, passive, attackTypes, bestSave, boundEffect, condition, grip, cur
 import { d20, died, dispel, revive, shine, stabilise } from './rolls.js';       // `stabilize`, `light` and `dispel` steps (KIT)
 import { makeEntity, tryLand } from './sheets.js';
 import { grantItems } from './characters.js';
-import { armed, weaponKey } from '../imbue.js';
+import { armed, extrasOf, weaponKey } from '../imbue.js';
 import { handsFull, heavyWeak, isUnarmed, steadiest } from '../weapons.js';
 import { investIn } from '../summons.js';
 import { nextFight } from '../shopids.js';
@@ -1120,14 +1120,18 @@ export function awayTurn(s, e, ev) {
 // `cut` is a reaction that cuts this damage (Uncanny Dodge: { half }, Deflect Attacks: { less }),
 // taken with the other adjustments, before Resistance (SRD "Order of Application").
 // `pierce`: the damage ignores Resistance and Immunity (Overchannel's Necrotic damage to its caster).
-export function damage(s, t, amount, dtype, ev, { crit = false, raw = false, cut = null, pierce = false } = {}) {
+// `source`: what dealt it, where the engine knows: `{ weapon, magical }`, the attack was made with a weapon and was magical (a spell, or a magic weapon). A `damage.taken` modifier whose
+// `when` asks `attack.weapon` or `attack.nonmagical` (Blade Ward, Investiture of Stone) applies only to damage whose source says so; damage with no source is judged by neither.
+export function damage(s, t, amount, dtype, ev, { crit = false, raw = false, cut = null, pierce = false, source = null } = {}) {
   if (t.dead) return;                                      // a dart or ray that lands after an earlier one killed it (Magic Missile's darts strike together): nothing left to hurt
   const parts = Array.isArray(amount) ? amount : [{ amount, type: dtype }];
   // The mark of a rider on a hit (`dhit:<attacker>:<target>`, set where the attack is rolled) is taken here whatever comes of the damage; `riding` says it was there.
   const hitBy = parts.find((p) => typeof p.by === 'string' && p.hit === true)?.by, markKey = hitBy ? `dhit:${hitBy}:${t.id}` : null;
   const riding = !!(markKey && s.encounter?.flags[markKey]);
   if (markKey && s.encounter) delete s.encounter.flags[markKey];
-  const m = modifiers(s, t, 'damage.taken', { target: t });
+  // A Reaction spell cast for damage of some types taken (Absorb Elements): its Resistance is in force before the damage is worked out.
+  if (!pierce && !raw) absorbAgainst(s, t, parts, ev);
+  const m = modifiers(s, t, 'damage.taken', { target: t, ...(source ?? {}) });
   // A Reaction that gives Resistance to the damage being taken (Superior Hunter's Defense): the type it resists now.
   const braced = pierce || raw ? null : braceAgainst(s, t, parts, m, ev);     // not a DM setting Hit Points (`raw`)
   // A familiar's master's Reaction that gives it Resistance to this damage (Investment of the Chain Master; C9c).
@@ -1205,6 +1209,34 @@ export function damage(s, t, amount, dtype, ev, { crit = false, raw = false, cut
     ev.push({ type: 'down', id: t.id });
   } else { t.dead = true; died(s, t); ev.push({ type: 'died', id: t.id }); }
   concentrationLost(s, ev, t, `${t.name} went down`);
+}
+
+// A Reaction spell with `reaction: { on: 'damaged', of: [types] }` (#1048, Absorb Elements): its creature is about to take damage of one of those types, from any source it need not see, and may
+// cast the spell on itself for a slot first. Its instruction decides, or its player when it says `ask`; the type taken is the spell's chosen damage type, so its Resistance (and the die it adds to the
+// next melee hit) are of that type. Damage of more than one of its types at once is the player's pick: the DM is told and nothing is cast. A creature with no free Reaction, no slot, or that
+// is Incapacitated casts nothing. Returns true when it was cast.
+function absorbAgainst(s, t, parts, ev) {
+  if (t.object || t.dead || !canReact(t) || !parts.some((p) => p.amount > 0)) return false;
+  for (const r of reactionsOf(t)) {
+    if (r.kind !== 'spell' || r.on !== 'damaged' || !r.of) continue;
+    const types = [...new Set(parts.filter((p) => p.amount > 0 && r.of.includes(p.type)).map((p) => p.type))];
+    if (!types.length) continue;
+    const w = instruction(t, r);
+    if (w === 'never') continue;
+    const sp = SPELLS[r.id], slots = slotsFor(s, t, sp);
+    if (!slots.length) continue;
+    if (types.length > 1) { ev.push({ type: 'manual', actor: t.id, name: r.name, partial: true, text: `${t.name} takes ${types.join(' and ')} damage at once. ${r.name} takes one type, which the player picks; if cast, the DM applies it and spends the Reaction and the slot.` }); continue; }
+    let slot = slots[0];
+    if (w === 'ask') {
+      const a = ask(s, t, { trigger: 'damaged', dtype: types[0] }, [spellOffer(r, slots)]);
+      if (a === null) { tellDM(t, r, `${t.name} takes ${types[0]} damage.`, ev); continue; }
+      if (a.take !== r.id) continue;
+      slot = a.slot ?? slot;
+    }
+    castReaction(s, t, sp, slot, 'damaged', null, ev, [t.id], types[0]);
+    return true;
+  }
+  return false;
 }
 
 // A feature reaction `{ on: 'damaged', cut: { dice } }` (docs/specs/species.md, S10: Stone's Endurance): when its creature takes damage, of any kind and from
@@ -1597,7 +1629,7 @@ export function counterWindow(s, e, sp, ev, comps = sp.def.components ?? []) {
 // it off), inside whatever action set it off (on the effect stack, above the frames already there,
 // which carry on afterwards). Returns the source its steps ran with: a Counterspell that worked
 // marks it `countered`.
-export function castReaction(s, e, sp, slot, trigger, against, ev, targets = [e.id]) {
+export function castReaction(s, e, sp, slot, trigger, against, ev, targets = [e.id], dtype = null) {
   e.reactionUsed = true;
   // A leveled spell cast with `slot` 0 is a feature's free use (rolls.js, freeReaction): one of its uses and no slot, at `freeCast.level` or the spell's own.
   const via = sp.level > 0 && slot === 0 ? freeReaction(e, sp) : null;
@@ -1612,6 +1644,7 @@ export function castReaction(s, e, sp, slot, trigger, against, ev, targets = [e.
   if (sp.def.components?.includes('v')) unhide(s, e, ev, 'spell');
   ev.push({ type: 'cast', actor: e.id, spell: sp.id, name: sp.name, hexes: null, targets: [...targets], reaction: true, ...(slot > sp.level ? { slot } : {}) });
   const { steps, unscaled } = scaleSteps(sp.def, e.level, slot || sp.level);
+  if (dtype) chooseDamageType(steps, dtype);                // a Reaction to damage of a type (`reaction.of`): "chosen" is the type taken
   let fx = null;
   if (sp.def.duration !== 'instant') {
     fx = startEffect(s, { name: sp.name, spell: sp.id, source: e.id, conc: sp.def.concentration, duration: sp.def.duration, level: Math.max(slot || 0, sp.level) });
@@ -1696,7 +1729,7 @@ export function reactAgainst(s, t, e, on, ev, why) {
   for (const r of reactionsOf(t)) {
     if (r.on !== on) continue;
     if (r.kind === 'feature' && r.reaction.attack) { if (strikeBack(s, t, e, r, ev, why)) return {}; continue; }
-    if (r.kind !== 'spell') continue;
+    if (r.kind !== 'spell' || r.of) continue;                                      // (`of`: set off by the damage itself, absorbAgainst)
     const w = instruction(t, r);
     if (w === 'never') continue;
     const sp = SPELLS[r.id], slots = slotsFor(s, t, sp);
@@ -1907,6 +1940,17 @@ export function wardCheck(s, e, t, ev, what = 'attack') {
   return false;
 }
 
+// The extra dice an imbued weapon adds to a hit (imbue.js `extrasOf`: Elemental Weapon, Flame Arrows), and the uses they spend. A use is spent by a hit, or (`per: 'attack'`) by every attack, hit or miss.
+// Returns the parts the hit adds and the parts that ran out of uses, which the caller ends once the damage is dealt.
+function spendExtras(s, e, atk0, hit, ev) {
+  const spent = [], used = [];
+  for (const x of extrasOf(s, e, atk0)) {
+    if (x.uses !== undefined) { if (!hit && x.per !== 'attack') continue; x.p.imbue.uses--; if (x.p.imbue.uses <= 0) spent.push(x.p); }
+    if (hit) used.push(x);
+  }
+  return { used, spent, left: (x) => x.p.imbue.uses };
+}
+
 export function resolveAttack(s, e, t, atk0, ev, extra = {}, { brutal = null, cunning = null, onHit = null } = {}) {
   if (wardCheck(s, e, t, ev, 'attack')) return;
   endWards(s, ev, e.id, `${e.name} made an attack roll`);
@@ -1914,11 +1958,13 @@ export function resolveAttack(s, e, t, atk0, ev, extra = {}, { brutal = null, cu
   const atk0b = armed(s, e, atk0), atk = atk0b.alt ? { ...atk0b, dtype: bestType(s, t, [atk0b.dtype, ...atk0b.alt]) } : atk0b;
   const keepHidden = !!e.hiding && !!cunning?.some((o) => o.keepHidden);
   const { hit, crit, mode, cut } = rollToHit(s, e, t, atk, ev, extra, { forgo: !!brutal, keepHidden });
-  if (!hit) { if (keepHidden) unhide(s, e, ev, 'attack'); return; }
+  const boost = spendExtras(s, e, atk0, hit, ev);
+  if (!hit) { if (keepHidden) unhide(s, e, ev, 'attack'); useUp(s, ev, boost.spent); return; }
   // What its creature may do now that the hit is settled, before any damage is rolled: a smite (docs/specs/on-hit.md, Decision 3, step 3).
   const casts = extra.opportunity || extra.reaction ? [] : hitStage(s, e, t, atk, crit, ev, onHit);
   const rs = [roll(s, atk.damage, { crit })];
   const notes = [];
+  const extras = boost.used.map((x) => { const r = roll(s, x.dice, { crit }); notes.push(`${x.name}: +${x.dice} ${x.type}${x.uses !== undefined ? ` (${Math.max(0, boost.left(x))} left)` : ''}`); return { amount: r.total, type: x.type, dice: r.dice, bonus: r.bonus, by: e.id }; });
   if (brutal) { rs.push(roll(s, brutal.dice, { crit })); notes.push(`Brutal Strike: ${brutal.name}`); }
   // `critDie` (the 2014 Half-Orc's Savage Attacks): on a Critical Hit with a weapon, more of the weapon's own damage die, rolled once each (not doubled), added to the extra damage.
   if (crit && !atk.spell) {
@@ -1946,7 +1992,8 @@ export function resolveAttack(s, e, t, atk0, ev, extra = {}, { brutal = null, cu
   // An Unarmed Strike is a melee attack made with the body, not "an attack with a weapon" (SRD, Unarmed Strike): `weapon` is false for it, and
   // `unarmed` says so, so a rider the SRD gives to "a weapon or an Unarmed Strike" can still tell it from a spell (`attack.weaponOrUnarmed`).
   const unarmed = isUnarmed(atk);
-  damage(s, t, dealtHit(s, e, t, [{ amount: r.total, type: atk.dtype, dice: r.dice, bonus: r.bonus, by: e.id }, ...hitParts(s, e, t, casts, crit)], { hit: true, weapon: !atk.spell && !unarmed, unarmed, ranged: atk.type === 'ranged', ...(atk.abil ? { str: atk.abil === 'str' } : {}) }, crit), null, ev, { crit, ...(cut ? { cut } : {}) });
+  damage(s, t, dealtHit(s, e, t, [{ amount: r.total, type: atk.dtype, dice: r.dice, bonus: r.bonus, by: e.id }, ...extras, ...hitParts(s, e, t, casts, crit)], { hit: true, weapon: !atk.spell && !unarmed, unarmed, ranged: atk.type === 'ranged', ...(atk.abil ? { str: atk.abil === 'str' } : {}) }, crit), null, ev, { crit, ...(cut ? { cut } : {}), source: { weapon: !atk.spell && !unarmed, magical: !!atk.spell || atk.magic === true || !!atk.imbued?.length } });
+  useUp(s, ev, boost.spent);                                      // the last use of an imbue's extra dice is spent with this hit (imbue.js)
   if (atk.onHit === 'prone') condition(s, t, 'prone', ev);
   if (brutal && !t.dead) strikeEffect(s, e, t, brutal, ev);
   for (const o of paid ?? []) if (o.effects && !t.dead) strikeEffect(s, e, t, o, ev);

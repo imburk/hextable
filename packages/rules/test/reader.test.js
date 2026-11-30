@@ -96,6 +96,11 @@ const FIXTURES = [
   // A weapon that changes (O4, #666): a die and a bonus that depend on the caster, a type, an ability.
   base('honed-edge', 'Honed Edge', { level: 2, range: 'touch', duration: '1 hour', target: { creature: { count: 1 } }, tier: 'auto',
     effects: [{ imbue: { weapons: ['club', 'quarterstaff'], melee: true, nonmagical: true, abil: 'spell', die: { byLevel: { 1: '1d8', 5: '1d10' } }, plus: { bySlot: { 2: 1, 3: 2 } }, attackAdd: { mod: 'cha', min: 1 }, types: ['force'] } }] }),
+  // #1048: extra dice of a damage type on each hit (a type the caster picks, more dice with a higher slot), and a count of uses.
+  base('kindled-edge', 'Kindled Edge', { level: 3, range: 'touch', duration: '1 hour', target: { creature: { count: 1 } }, tier: 'auto', choice: { of: 'damageType' },
+    effects: [{ imbue: { melee: true, plus: { bySlot: { 3: 1, 5: 2 } }, extra: { bySlot: { 3: '1d4', 5: '2d4' } }, extraType: 'chosen' } }] }),
+  base('ember-quiver', 'Ember Quiver', { level: 3, range: 'touch', duration: '1 hour', target: { creature: { count: 1 } }, tier: 'auto',
+    effects: [{ imbue: { weapons: ['shortbow', 'longbow'], extra: '1d6', extraType: 'fire', uses: 12, per: 'attack' } }, { imbue: { extra: '1d4', extraType: 'cold', uses: 5 } }] }),
   base('dull-curse', 'Dull Curse', { target: { creature: {} }, effects: [{ modifier: { on: 'ac', op: 'add', value: -1 } }, { condition: 'deafened' }] }),
   base('stinging-mark', 'Stinging Mark', { target: { creature: {} },
     effects: [{ condition: 'grappled', ends: { on: 'turnEnd' } }, { condition: 'stunned' }, { modifier: { on: 'speed', op: 'set', value: 0 } }] }),
@@ -120,6 +125,8 @@ const FIXTURES = [
       { modifier: { on: 'damage.dealt', op: 'add', value: '1d6', types: ['radiant'], once: 'turn', when: ['attack.hit', 'spell.cantrip', 'attack.spell'] } },
       { modifier: { on: 'damage.dealt', op: 'add', value: 2, spell: 'fire-bolt' } },
       { modifier: { on: 'damage.taken', op: 'resist', types: ['fire', 'cold'] } },
+      // #1048: Resistance to what a weapon deals (the older Blade Ward), and to a nonmagical attack's (Investiture of Stone).
+      { modifier: { on: 'damage.taken', op: 'resist', types: ['bludgeoning', 'piercing', 'slashing'], when: ['attack.weapon'] } }, { modifier: { on: 'damage.taken', op: 'resist', types: ['bludgeoning', 'piercing', 'slashing'], when: ['attack.nonmagical'] } },
       { modifier: { on: 'damage.taken', op: 'vulnerable', types: ['thunder'] } },
       { modifier: { on: 'damage.taken', op: 'immune', types: ['poison'] } },
       { modifier: { on: 'damage.taken', op: 'add', value: -3, once: 'turn' } },
@@ -169,6 +176,11 @@ const FIXTURES = [
   base('hardy-shield', 'Hardy Shield', { time: 'reaction', range: 'self', duration: '1 round', target: { self: true }, reaction: { on: 'hit', blocks: ['magic-missile', 'hb-test-unknown'] },
     effects: [{ modifier: { on: 'ac', op: 'add', value: 5 }, ends: { on: 'turnStart' } }] }),
   base('rebuke', 'Rebuke', { time: 'reaction', target: { creature: {} }, reaction: { on: 'damaged' }, effects: [{ save: 'dex', half: true, onFail: [{ damage: '2d10', type: 'fire' }] }, { condition: 'invisible' }] }),
+  // #1048: a Reaction to damage of some types from any source, aimed at its caster, the type taken being the spell's chosen type; its die grows with the slot.
+  // #1048: the ground is Difficult Terrain for everyone but its caster (Emanation that follows it).
+  base('rime-ground', 'Rime Ground', { level: 6, school: 'transmutation', range: 'self', duration: '10 minutes', concentration: true, target: { self: true }, terrain: { difficult: 'others', size: 15 }, effects: [{ modifier: { on: 'ac', op: 'add', value: 1 } }] }),
+  base('soak-up', 'Soak Up', { time: 'reaction', range: 'self', duration: '1 round', target: { self: true }, reaction: { on: 'damaged', of: ['fire', 'cold', 'thunder'] }, choice: { of: 'damageType' }, higher: { slot: { damage: '1d6' } },
+    effects: [{ modifier: { on: 'damage.dealt', op: 'add', value: '1d6', types: ['chosen'], uses: 1, when: ['attack.hit', 'melee'] }, ends: { on: 'turnStart' } }, { modifier: { on: 'damage.taken', op: 'resist', types: ['chosen'] }, ends: { on: 'turnStart' } }] }),
   base('unmake', 'Unmake', { level: 3, school: 'abjuration', time: 'reaction', target: { creature: {} }, reaction: { on: 'cast' }, effects: [{ counter: 'spell' }] }),
   base('loose-reaction', 'Loose Reaction', { time: 'reaction', target: { self: true }, effects: [{ tempHp: '2d4' }] }),
   base('call-beast', 'Call Beast', { level: 2, school: 'conjuration', range: 30, duration: '1 hour', concentration: true, target: { self: true },

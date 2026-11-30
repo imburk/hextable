@@ -23,14 +23,16 @@ function inside(s, t, pos) {
   return true;
 }
 // Is this place Difficult Terrain because of a spell? (It is or it is not: it does not stack.)
+// `difficult: "others"` (#1048) is the same Emanation, difficult for every creature but the caster.
 // `difficult: "foes"` (Conjure Minor Elementals, #916) is an Emanation that follows its caster and is difficult only for a creature hostile to the caster: it needs `mover`, the creature that
 // would stand at `pos`, and `seen(s, caster)`, which says the party may know of the caster (a hidden foe's aura must not show itself in what a party creature's walk costs).
 export function difficultAt(s, pos, mover, seen = () => true) {
   for (const fx of terrainsOf(s)) {
     const t = fx.terrain;
-    if (t.difficult === 'foes') {
+    if (t.difficult === 'foes' || t.difficult === 'others') {
+      // `others` (Investiture of Ice): difficult for every creature but the caster, its allies too.
       const c = s.entities[t.follows];
-      if (mover && c && !c.dead && c.id !== mover.id && c.side !== mover.side && (mover.side !== 'party' || seen(s, c)) && inShell(s, fx, mover, pos)) return true;
+      if (mover && c && !c.dead && c.id !== mover.id && (t.difficult === 'others' || c.side !== mover.side) && (mover.side !== 'party' || seen(s, c)) && inShell(s, fx, mover, pos)) return true;
     } else if (t.difficult && inside(s, t, pos)) return true;
   }
   return false;

@@ -9,7 +9,8 @@ import { join } from "node:path";
 import { after, test } from "node:test";
 import * as H from "../../rules/src/hex.js";
 import { newMap } from "../../rules/src/map.js";
-import { CONTENT } from "../../rules/src/content/index.js";
+import { CONTENT, SPELLS } from "../../rules/src/content/index.js";
+import { spellProfile } from "../../rules/src/effects.js";
 import { riverPack } from "../../rules/test/fixtures/world-pack.js";
 import { createAssets } from "../src/assets.js";
 import { worldAssets } from "../src/tables.js";
@@ -3625,3 +3626,50 @@ for (const end of ["alive", "dead", "removed"]) {
     twin(LUCK_SCRIPT(end), { hide: LUCK_GHOST, plain: burn });
   });
 }
+
+// ---- imbue with extra dice and uses (#1048): a creature the party does not know of, with Flame Arrows on its bow ----
+// A creature in a fight is seen, so the archer shoots in the setup of both worlds, a visible fight; then the fight ends and it is hidden. The hidden thing is what it keeps: its bow imbued with uses
+// left (in the other world the effect is gone), or the archer dead with whatever the engine leaves of the effect. Every player is sent the same bytes.
+const ARCHER = { name: "Archer", class: "paladin", level: 9, subclass: "devotion", abilities: { str: 16, dex: 14, con: 14, int: 8, wis: 12, cha: 16 }, skills: ["athletics", "religion"],
+  choices: { "fighting-style": "defense" }, armour: "chain-mail", weapons: ["longsword", "longbow"] };
+const FLAME_ARROWS = { ...structuredClone(CONTENT.spells["magic-weapon"]), id: "twin-flame-arrows", name: "Twin Flame Arrows", level: 3, classes: ["paladin"], range: "touch", duration: "1 hour", concentration: false, tier: "auto", checked: false,
+  effects: [{ imbue: { weapons: ["longbow"], extra: "1d6", extraType: "fire", uses: 3, per: "attack" } }] };
+delete FLAME_ARROWS.higher;
+const flameScript = (dies) => ({
+  players: ["Pat"],
+  setup(w) {
+    const s = w.state;
+    SPELLS[FLAME_ARROWS.id] = spellProfile(FLAME_ARROWS);
+    for (const id of Object.keys(s.entities)) if (s.entities[id].side !== "party") delete s.entities[id];
+    for (const k of Object.keys(s.map.levels[0].tiles)) s.map.levels[0].tiles[k] = { t: "grass" };
+    w.must({ type: "setting", key: "autoEngage", value: false });
+    for (const [id, q, r] of [["fighter", 0, 0], ["rogue", -2, 0], ["cleric", -2, 1], ["wizard", -2, 2]]) w.must({ type: "place", actor: id, to: { q, r } });
+    Object.assign(s.entities.fighter, { owner: w.ids.Pat, ownerName: "Pat" });
+    const archer = s.entities.archer = makeEntity(derive(ARCHER).record, { id: "archer", kind: "monster", side: "foe", pos: { q: 6, r: 0, z: 0 } });
+    archer.spells.push(FLAME_ARROWS.id);
+    w.must({ type: "spawn", monster: "goblin-warrior", at: { q: 9, r: 0 }, name: "Mark" });
+    Object.assign(byName(w, "Mark"), { hp: 900, maxHp: 900, ac: 1 });
+    w.must({ type: "startEncounter", center: { q: 0, r: 0 }, radius: 12 });
+    turnOf(w, "archer");
+    w.must({ type: "cast", actor: "archer", spell: FLAME_ARROWS.id, target: "archer", weapon: "longbow", slot: 3 });
+    w.must({ type: "attack", actor: "archer", target: byName(w, "Mark").id, attack: "longbow" });
+    assert.ok(s.effects.some((fx) => fx.parts.some((p) => p.imbue && !p.ended)), "the imbue is on");
+    if (dies) w.must({ type: "harm", actor: "archer", amount: 9999, dtype: "force" });
+    w.must({ type: "endEncounter" });
+    w.must({ type: "reveal", actor: "archer", hidden: true });
+    w.must({ type: "reveal", actor: byName(w, "Mark").id, hidden: true });
+    w.putIn();
+  },
+  steps: [
+    { by: "Pat", act: { type: "move", actor: "fighter", to: { q: 1, r: 0 } } },
+    { by: "dm", act: { type: "harm", actor: "archer", amount: 1, dtype: "fire" }, allowError: true },
+    { by: "Pat", act: { type: "move", actor: "fighter", to: { q: 0, r: 0 } } },
+  ],
+});
+const noFlame = (w) => { w.state.effects = (w.state.effects ?? []).filter((fx) => !fx.parts.some((p) => p.imbue)); };
+test("imbue extra dice (twin 1): a hidden archer with Flame Arrows on its bow, uses left, is sent the same as one whose effect is gone", () => {
+  twin(flameScript(false), { hide: () => {}, plain: noFlame });
+});
+test("imbue extra dice (twin 2): a hidden archer that died with Flame Arrows on its bow is sent the same as one that died without", () => {
+  twin(flameScript(true), { hide: () => {}, plain: noFlame });
+});
