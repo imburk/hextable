@@ -11,7 +11,7 @@ import { isGlyphSpell, isSymbol, symbolOptions, holdsSpell, glyphTap, closableAt
 import { objectsFor, objectAt, objectOptions, objectWords, isObjectAim } from './objectaim.js';
 import { wallsFor, wallAt, wallOptions, stoneWords, wallArg, isWallAim, wallNeeded } from './wallpick.js';
 import { strikeOf, isWallAttack, wallTarget, wallResult, wallFloat, wallSub, wallable, wallsToHit, wallTapped, wallHovered, hoverWords, hitWallAction, hitWords, wallOk } from './hitwall.js';
-import { againAct, againMode, againLine, castsUnaimed, aimSpell, laterSpell, laterTargets, laterWhy, exploredOnly, moveOf, moveHexes, moveWhy, moveEdge, moveWords, moveAct } from './againaim.js';
+import { againAct, againChoice, againChoiceWhy, againMode, againLine, castsUnaimed, aimSpell, laterSpell, laterTargets, laterWhy, exploredOnly, moveOf, moveHexes, moveWhy, moveEdge, moveWords, moveAct } from './againaim.js';
 import { wallTap, wallToward, towardArg, wallWords, isWall, isStone, stoneMost, panelFeet, chainTap, chainPanels, stoneArgs, panelKeys, stonePreview, panelWords, rollMode, rollWords, rollAct, rollers, isWard, wardKinds, wardToggle, wardArg, wardWords, wardOptions, reverseOptions } from './wallaim.js';
 import { leapState } from './leapui.js';
 import { moveOptions, acShown, current, inFight, up, hostile, targetsFor, areaHexes, areaTargets, spellStats, clockText, mod, recall, passive, aloft, FT, fromPool, attacksLeft, actionSpent, ownerOf, BOND_KINDS, apply } from './shared/engine.js';
@@ -746,7 +746,7 @@ const CP = initCompanions({ state: () => S, act: (a) => act(a), toast: (m) => to
 // A spell cast from an item (the Items tab arms it with `mode.item = { key, which, base, level? }`) is sent as `use` with the same aim fields; a class's own casting as `cast`.
 // An item casts at the lowest caster level, at `level` when extra charges raise it.
 const castAct = (aim) => (mode.again
-  ? againAct(selId, mode.again, aim)       // #1011: a spell's later action: the cast's own aim, sent as `again`
+  ? againAct(selId, mode.again, aim, !!againChoice(SPELLS[mode.id]))       // #1011: a spell's later action: the cast's own aim, sent as `again`
   : mode.item
   ? { type: 'use', actor: selId, item: mode.item.key, which: mode.item.which, ...(mode.item.level > mode.item.base ? { level: mode.item.level } : {}), ...aim }
   : { type: 'cast', actor: selId, spell: mode.id, ...(mode.deliver ? { deliver: mode.deliver } : {}), ...slotArg(S.entities[selId], SPELLS[mode.id]), ...aim });
@@ -807,6 +807,7 @@ function chosen(sp, holder = null) {
   }
   const list = choicesOf(sp);
   if (!list) return {};
+  if (mode.again) return list.includes(mode.choice) ? { choice: mode.choice } : {};       // #1052: a later action's choice is made each time, never defaulted (castAimed refuses without it)
   if (!list.includes(mode.choice)) mode.choice = list[0];
   return { choice: mode.choice };
 }
@@ -848,7 +849,7 @@ function choicesFor() {
   }
   const list = choicesOf(sp);
   if (list) {
-    const now = list.includes(mode.choice) ? mode.choice : list[0];
+    const now = list.includes(mode.choice) ? mode.choice : mode.again ? null : list[0];
     groups.push({ id: 'pick', label: pickLabel(sp), options: imbueOf(sp) ? weaponOptions(weaponsFor(S, S.entities[holderOf(sp)], imbueOf(sp), skipOf(sp)), now) : isSymbol(sp) ? symbolOptions(now) : pickOptions(list, now, (v) => choiceLabel(sp.def.choice.of, v)) });
     if (wallNeeded(sp, now)) { const offers = wallsFor(S, e, sp); if (offers.length) groups.push({ id: 'wall', label: `Which wall does ${sp.name} cut?`, options: wallOptions(offers, mode.wall?.id ?? null) }); }
   }
@@ -1292,6 +1293,7 @@ function refresh() {
     { const row = flyRow(e); hl.move = reachOf(S, e, (v) => inRow(S.map, row, v.h)); }
   } else if (!hint && mode === MOVE && waits.length) { owedUi = 'wait'; owedWho = waits.map((w) => w.id); hint = waitWords(waits); }
   if (hint && mode.kind === 'spell' && S.entities[selId]) hint += CLS.hint(S.entities[selId], mode.id);
+  if (hint && mode.kind === 'spell' && mode.again && againChoiceWhy(SPELLS[mode.id], mode.choice)) hint += ` (choose an option on the sheet first)`;       // #1052
   if (WT.picking() && isDM()) hint = WT.hint();
   if (mode.kind === 'spawn') hint = gridWords(`Tap a hex to add a ${MONSTERS[mode.monster].name}`, gridOf(S.map));
   if (mode.kind === 'place') hint = gridWords(`Tap a hex to place ${name(selId)}`, gridOf(S.map));
@@ -1905,6 +1907,7 @@ function confirmDie() {
   if (isOffline()) { toast(OFFLINE_WHY); return true; }
   aimRefusal = null;
   if (mode.kind === 'fly') { flyGo(); return true; }
+  if (mode.kind === 'spell' && mode.again) { const why = againChoiceWhy(SPELLS[mode.id], mode.choice); if (why) { aimRefusal = why; toast(why); refresh(); return true; } }       // #1052: the later action's choice, made first
   confirming = Date.now();
   castAimed();
   if (armed) { confirming = 0; mode = MOVE; refresh(); }       // a throw waits in the dice tray: the aim is done, the tray sends it
