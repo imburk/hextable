@@ -1608,7 +1608,7 @@ function lintArmour(e, say) {
 export const RESTS = ['short', 'long'];
 export const ACTION_TIMES = ['action', 'bonus', 'reaction', 'free'];
 export const BONUS_ACTS = ['dash', 'disengage', 'hide'];
-export const GRANTS = ['modifiers', 'aura', 'cure', 'freeCast', 'conditionImmune', 'metamagic', 'metamagicMax', 'exchange', 'swap', 'restore', 'action', 'reaction', 'ac', 'armouredAc', 'speed', 'speeds', 'senses', 'saves', 'extraAttack', 'sneak', 'rangedAttack', 'spells',
+export const GRANTS = ['modifiers', 'aura', 'cure', 'freeCast', 'innate', 'conditionImmune', 'metamagic', 'metamagicMax', 'exchange', 'swap', 'restore', 'action', 'reaction', 'ac', 'armouredAc', 'speed', 'speeds', 'senses', 'saves', 'extraAttack', 'sneak', 'rangedAttack', 'spells',
   'martialArts', 'hp', 'bonusActs', 'expertise', 'skills', 'abilityBonus', 'cantrips', 'proficiency', 'recover', 'resist', 'critOn', 'spellLists',
   // Since the magic items (#189): a score that becomes a number unless already as high (Amulet of Health), a bonus to
   // Armor Class while wearing no armour and holding no Shield (Bracers of Defense), a sense gained or its range increased
@@ -1626,6 +1626,8 @@ export const GRANTS = ['modifiers', 'aura', 'cure', 'freeCast', 'conditionImmune
   // its turns (Self-Restoration); another feature's reaction against any damage type (Deflect Energy);
   // another feature used without a Bonus Action after a different one (Fleet Step).
   'evasion', 'surfaces', 'selfCure', 'allTypes', 'fleet',
+  // Since docs/specs/species.md, S11 and S12: a 1 on the d20 of a D20 Test rolled again (Luck), and moving through a larger creature's space (Halfling Nimbleness).
+  'lucky', 'nimble',
   // Sneak Attack dice traded for effects (Cunning Strike and the features that add to it), and how many
   // magic items it may be attuned to (Use Magic Device).
   'cunning', 'attune',
@@ -1675,13 +1677,20 @@ const amountish = (v) => !!v && typeof v === 'object' && ['column', 'mod', 'perL
 // modifier ({ mod, min }); derive() puts in the number. For the linter it stands for a number.
 // A heal or tempHp step may add the class level (`addLevel`), which derive() also bakes in.
 function bakeValues(list, cls, say) {
+  if (!Array.isArray(list)) return list;                  // not a list of steps: the step linter says so (a species' features reach here from untrusted data)
   const out = structuredClone(list);
   const fix = (m) => {
+    // `{ speed: 1 }` (docs/specs/species.md, S8): the creature's own Speed, which derive() puts in when the record is made: a Fly Speed equal to Speed.
+    if (m && m.value && typeof m.value === 'object' && !Array.isArray(m.value) && 'speed' in m.value) {
+      if (!(m.value.speed === 1 && Object.keys(m.value).length === 1 && m.on === 'speed.fly' && m.op === 'set')) say('a modifier value of `{ speed: 1 }` is the creature\'s own Speed: on `speed.fly` with op `set` (a Fly Speed equal to its Speed)');
+      m.value = 30; return;
+    }
     if (!m || !amountish(m.value)) return;
     lintAmount(m.value, cls, say, 'modifier value', m.op === 'add');
     m.value = m.value.byLevel && Object.values(m.value.byLevel).some((v) => typeof v === 'string') ? '1d6' : 1;
   };
   for (const x of out) {
+    if (!x || typeof x !== 'object') continue;
     fix(x); fix(x.modifier);
     if (x.addLevel !== undefined && x.addLevel !== true) say('addLevel is true or left out');
     // A heal or tempHp step may roll a die from the class table ({ column }) and add an ability's
@@ -1775,8 +1784,15 @@ function lintModeOwn(m, a, say) {
   }
   if (m.free === true && m.cost !== undefined) say(`${at}a mode costs nothing (\`free\`) or has a price of its own (\`cost\`), not both`);
   if ((m.free !== undefined || m.cost !== undefined) && (a.orCost !== undefined || a.orSlot !== undefined)) say(`${at}a mode with a price of its own (or none) cannot be on an action with \`orCost\` or \`orSlot\`: those are about the action's own price`);
-  if (m.target !== undefined && !(m.target && typeof m.target === 'object' && !Array.isArray(m.target) && Object.keys(m.target).length === 1 && 'near' in m.target)) say(`${at}a mode's target is { near }, and nothing else: who the action is aimed at is the action's`);
-  else if (m.target !== undefined && !isNearFeet(m.target.near)) say(`${at}near is feet, a multiple of 5, 5 to 60`);
+  // A mode's `target` is `{ near }` (addition G: a second creature near the first), or (docs/specs/species.md, S5) a target of its own, which that mode is aimed at
+  // in place of the action's (a Breath Weapon's Cone or Line). Without one, the mode uses the action's.
+  if (m.target !== undefined && !(m.target && typeof m.target === 'object' && !Array.isArray(m.target))) say(`${at}a mode's target is { near }, or a target of its own`);
+  else if (m.target !== undefined && 'near' in m.target && Object.keys(m.target).length > 1) say(`${at}a mode's target is { near } alone, or a target of its own without \`near\``);
+  else if (m.target !== undefined && 'near' in m.target) { if (!isNearFeet(m.target.near)) say(`${at}near is feet, a multiple of 5, 5 to 60`); }
+  else if (m.target !== undefined) {
+    lintTarget(m.target, (x) => say(`${at}${x}`), false);
+    if (a.zone !== undefined || a.pool !== undefined || a.gain !== undefined || a.form !== undefined) say(`${at}a mode with a target of its own is for an action of plain steps, not one with a zone, a pool, a form or a gain`);
+  }
 }
 // `near` (addition G), on the action's `target` or on a mode's: the second creature takes the damage the action begins with. One place for every refusal of it.
 function lintNear(a, cls, say) {
@@ -1844,11 +1860,25 @@ function lintGrants(g, cls, say, owner = null) {
   if (g.action !== undefined && !(g.action && typeof g.action === 'object' && !Array.isArray(g.action))) say('action is { time, target, effects, ... }');
   else if (g.action !== undefined) {
     const a = g.action;
-    for (const k of Object.keys(a ?? {})) if (!['time', 'target', 'effects', 'duration', 'cost', 'renew', 'noSpells', 'gain', 'pool', 'firstAttack', 'unless', 'endsWhenIncapacitated', 'cure', 'modes', 'form', 'orCost', 'acts', 'after', 'orSlot', 'zone', 'inForm', 'choice', 'withAttack'].includes(k)) say(`action: "${k}" is not something a feature's action has`);
+    for (const k of Object.keys(a ?? {})) if (!['time', 'target', 'effects', 'duration', 'cost', 'renew', 'noSpells', 'gain', 'pool', 'firstAttack', 'unless', 'endsWhenIncapacitated', 'cure', 'modes', 'form', 'orCost', 'acts', 'after', 'orSlot', 'zone', 'inForm', 'choice', 'withAttack', 'inAttack', 'largest'].includes(k)) say(`action: "${k}" is not something a feature's action has`);
+    // `inAttack` (docs/specs/species.md, S6): the action takes the place of one attack of the Attack action on its creature's turn (a Breath Weapon): it spends one of the
+    // attacks the Attack action has left, or, as its first attack, the action itself. Its time is `action`; it has steps to run (`effects` or `modes`).
+    if (a?.inAttack !== undefined && !(a.inAttack === true && a.time === 'action' && (Array.isArray(a.effects) || Array.isArray(a.modes)) && ['gain', 'pool', 'form', 'renew', 'withAttack', 'firstAttack', 'zone', 'acts'].every((k) => a[k] === undefined))) say('action inAttack is true, on an action of time "action" with effects or modes (and no gain, pool, form, renew, withAttack, firstAttack, zone or acts): it takes the place of one attack of the Attack action');
     // `after: 'hit'`: used on a creature its creature hit with an attack roll this turn, once a turn; `orSlot`: with
     // its uses spent, a spell slot (a Pact Magic slot for a Warlock) restores one (Hurl Through Hell; addition E of docs/specs/homebrew-subclasses.md for any caster).
     // `after: 'weaponHit'` (addition F): the same, after a hit with a weapon (a spell attack and an Unarmed Strike are not one).
-    if (a?.after !== undefined && !(['hit', 'weaponHit'].includes(a.after) && a.target?.creature)) say('action after is "hit" or "weaponHit", on a creature');
+    if (a?.after !== undefined && !(['hit', 'weaponHit', 'damagingHit'].includes(a.after) && a.target?.creature)) say('action after is "hit", "weaponHit" or "damagingHit", on a creature');
+    // `after: 'damagingHit'` (docs/specs/species.md, S9): a rider on a hit. When its creature hits a creature with an attack roll and deals damage to it, the action's steps
+    // run on that creature at once, as often as uses allow, by its creature's standing instruction for it (`always` or `never`: reactions.js); it is never used by hand.
+    // It is free, has plain `effects`, spends a use (its feature's own, or a `cost`), and its target is the creature hit: `{ creature: {} }`, with nothing to aim.
+    // `largest` on the action: the creature hit is no larger than this size (Hill's Tumble: Large or smaller); a larger one is not one it works on, and spends nothing.
+    if (a?.after === 'damagingHit') {
+      if (!(a.time === 'free' && Array.isArray(a.effects) && a.effects.length && ['modes', 'gain', 'pool', 'form', 'renew', 'orSlot', 'orCost', 'zone', 'duration', 'acts', 'firstAttack', 'withAttack', 'inAttack', 'choice', 'inForm'].every((k) => a[k] === undefined))) say('an action after "damagingHit" is free, with plain `effects` and nothing else but a `cost` and its target: it rides on a hit that dealt damage');
+      const c = a.target?.creature;
+      if (c && typeof c === 'object' && Object.keys(c).length) say('an action after "damagingHit" is aimed at the creature hit: its target is `{ creature: {} }`, with no reach or range to aim by');
+      if (a.largest !== undefined && !SIZES.includes(a.largest)) say(`action largest is a size (${SIZES.join(', ')}): the largest creature a rider on a hit works on`);
+      if (!(owner?.uses || (a.cost && typeof a.cost === 'object' && a.cost.resource !== undefined))) say('an action after "damagingHit" spends a use each time: its feature needs `uses`, or the action a `cost` (an option cannot carry it)');
+    } else if (a?.largest !== undefined) say('action largest is for an action after "damagingHit" (a rider on a hit)');
     // A feature's `after` is a hit on the creature the action is aimed at: a pool of healing or an extra action (`pool`, `gain`) has no creature to have hit.
     if (a?.after !== undefined && (a.pool !== undefined || a.gain !== undefined)) say('an action with `after` follows a hit on the creature it is aimed at, and cannot also have `pool` or `gain`: neither has a creature to have hit');
     if (a?.orSlot !== undefined && !(a.orSlot === true)) say('action orSlot is true or left out');
@@ -1949,6 +1979,20 @@ function lintGrants(g, cls, say, owner = null) {
       if (!(allOf(CONDITIONS)(r.conditions) && r.conditions.length && isInt(r.range) && r.range > 0 && r.range % 5 === 0 && Object.keys(r).length === 3)) say('a saveFailed reaction is { on, conditions, range }');
     // Or `{ on: 'damaged', attack: 'melee', within }`: it takes damage from a hostile creature within
     // `within` feet, and makes one melee attack against it (Retaliation).
+    // Or (docs/specs/species.md, S10) `{ on: 'damaged', cut: { dice, add? } }`: it takes any damage (not only a hit's) and reduces it by the dice and what `add` lists
+    // (Stone's Endurance: 1d12 plus the Constitution modifier); or `{ on: 'damaged', within, effects }`: it takes damage from a creature within `within` feet, and the
+    // steps run on that creature (Storm's Thunder). Either spends one of its feature's uses and the Reaction, by its standing instruction.
+    } else if (r?.on === 'damaged' && (r.cut !== undefined || r.effects !== undefined)) {
+      if (!Object.keys(r).every((k) => ['on', 'cut', 'within', 'effects'].includes(k)) || (r.cut !== undefined) === (r.effects !== undefined)) say('a damaged reaction that spends a use is { on, cut: { dice, add? } } or { on, within, effects }');
+      else if (r.cut !== undefined) {
+        if (!(r.cut && typeof r.cut === 'object' && !Array.isArray(r.cut) && isDice(r.cut.dice) && Object.keys(r.cut).every((k) => ['dice', 'add'].includes(k)) && r.within === undefined)) say('a damaged reaction that cuts is { on, cut: { dice, add? } }');
+        else if (r.cut.add !== undefined) { if (!Array.isArray(r.cut.add)) say('reaction.cut.add is a list'); else for (const x of r.cut.add) lintAmount(x, cls, say, 'reaction.cut.add'); }
+      } else {
+        if (!(isInt(r.within) && r.within > 0 && r.within % 5 === 0 && r.within <= 300)) say('a damaged reaction with effects is { on, within, effects }: `within` is feet, a multiple of 5, up to 300');
+        if (!(Array.isArray(r.effects) && r.effects.length)) say('reaction.effects lists the steps that run on the creature that dealt the damage');
+        else { const seen = lintSteps(bakeValues(r.effects, cls, say), say, { manual: false, rolledOk: false }); if (seen.counter || seen.summons || seen.teleport) say('the steps of a damaged reaction run on the creature that dealt the damage: a counter, summon or teleport step cannot be one of them'); }
+      }
+      if (!owner?.uses) say('a damaged reaction that cuts or strikes back spends one of its feature\'s uses: the feature needs `uses` (an option cannot carry it)');
     } else if (r?.on === 'damaged' && r.resist !== undefined) {
       // Or `{ on: 'damaged', resist: true }`: it takes damage, and gains Resistance to that type to the end of the turn (Superior Hunter's Defense).
       if (!(r.resist === true && Object.keys(r).length === 2)) say('a damaged reaction that resists is { on, resist: true }');
@@ -1972,6 +2016,11 @@ function lintGrants(g, cls, say, owner = null) {
   // `freeCast`: for one of the feature's uses, cast a spell with no slot as a Magic action: any
   // spell of a class's list up to a level ({ list, maxLevel }), or one of these ({ spells }).
   if (g.freeCast !== undefined) for (const m of freeCastProblems(g.freeCast)) say(m);
+  // `innate` (docs/specs/species.md, S2): spells the character knows and always has ready, outside every class's count, cast with the ability the
+  // sheet chose for its species (or, on a class's feature, the ability `innate.ability` names): `{ spells?: [ids], pick?: { list, level, n }, ability? }`.
+  // `pick` leaves a choice to the sheet (`species.spells`, by the feature's id): n spells of that level from that class's list; with `spells`
+  // beside it, the listed spells are what the character has until the sheet picks (the High Elf's cantrip).
+  if (g.innate !== undefined) for (const m of innateProblems(g.innate, cls)) say(m);
   // `metamagic`: a Metamagic option known, by its id, its cost from a pool (engine/casting.js, metamagicFor);
   // `metamagicMax`: so many options a spell while the feature `while` names has its effect going.
   if (g.metamagic !== undefined && !(g.metamagic && ['careful', 'distant', 'empowered', 'extended', 'heightened', 'quickened', 'seeking', 'subtle', 'transmuted', 'twinned'].includes(g.metamagic.id)
@@ -1989,7 +2038,8 @@ function lintGrants(g, cls, say, owner = null) {
   if (g.cure !== undefined && !(g.cure && ID.test(g.cure.of ?? '') && allOf(CONDITIONS)(g.cure.conditions) && g.cure.conditions.length && Object.keys(g.cure).length === 2)) say('cure is { of: feature id, conditions }');
   if (g.ac !== undefined && !(g.ac && isInt(g.ac.base) && allOf(ABILITIES)(g.ac.abilities) && typeof g.ac.shield === 'boolean')) say('ac is { base, abilities, shield }');
   for (const k of ['armouredAc', 'rangedAttack', 'extraAttack', 'expertise', 'cantrips']) if (g[k] !== undefined && !(isInt(g[k]) && g[k] > 0 && g[k] <= 5)) say(`${k} is a small whole number`);
-  if (g.speed !== undefined) { lintAmount(g.speed.add, cls, say, 'speed.add'); if (!['heavy', 'armour', undefined].includes(g.speed.unless)) say('speed.unless is heavy or armour'); }
+  if (g.speed !== undefined && !(g.speed && typeof g.speed === 'object')) say('speed is { add, unless? }');
+  else if (g.speed !== undefined) { lintAmount(g.speed.add, cls, say, 'speed.add'); if (!['heavy', 'armour', undefined].includes(g.speed.unless)) say('speed.unless is heavy or armour'); }
   // `speeds`: climb and/or swim equal to Speed, or feet for climb, swim or fly ({ swim: 40 }: Ring of Swimming).
   if (g.speeds !== undefined && !(Array.isArray(g.speeds) ? allOf(['climb', 'swim'])(g.speeds) && g.speeds.length
     : g.speeds && typeof g.speeds === 'object' && Object.keys(g.speeds).length && Object.entries(g.speeds).every(([m, v]) => ['climb', 'swim', 'fly'].includes(m) && isInt(v) && v > 0 && v % 5 === 0 && v <= 300))) say('speeds lists climb and/or swim (equal to Speed), or gives feet for climb, swim or fly');
@@ -2007,7 +2057,8 @@ function lintGrants(g, cls, say, owner = null) {
   if (g.skills !== undefined) {
     const s = g.skills;
     if (s && typeof s === 'object' && Array.isArray(s.from)) {
-      if (cls === FEAT_CLASS) say('a feat or an item cannot give skills from a list: only a feature of a subclass can');
+      if (cls === FEAT_CLASS && !IN_SPECIES) say('a feat or an item cannot give skills from a list: only a feature of a subclass can');
+      else if (IN_SPECIES && s.expertise !== undefined) say('a species\' skills from a list give proficiency only: `expertise` is a subclass feature\'s');
       else if (!(isInt(s.n) && s.n > 0 && s.n <= 5 && Object.keys(s).every((k) => ['n', 'from', 'expertise'].includes(k)) && allOf(Object.keys(SKILLS))(s.from) && new Set(s.from).size === s.from.length && s.from.length >= 2 && s.n <= s.from.length)) say('skills from a list is { n, from: [skills], expertise? }: n is 1 to 5, the list has 2 or more different skills and at least n of them');
       else if (s.expertise !== undefined && s.expertise !== true) say('skills.expertise is true or left out');
     } else if (!(s && isInt(s.n) && s.n > 0 && ['class', 'any'].includes(s.from))) say('skills is { n, from: class | any }, or { n, from: [skills] }');
@@ -2054,7 +2105,11 @@ function lintGrants(g, cls, say, owner = null) {
   // since its last rest; on a success its Hit Points become `hp` (Relentless Rage).
   if (g.relentless !== undefined) {
     const r = g.relentless;
-    if (!(r && ID.test(r.while ?? '') && isInt(r.dc) && r.dc > 0 && isInt(r.step) && r.step >= 0 && r.hp !== undefined && Object.keys(r).length === 4)) say('relentless is { while, dc, step, hp }');
+    // Or (docs/specs/species.md, S7) `{ hp }` alone: no effect need be going and no save is made; it spends one of its feature's uses (Relentless Endurance).
+    if (r && typeof r === 'object' && !Array.isArray(r) && Object.keys(r).length === 1 && r.hp !== undefined) {
+      lintAmount(r.hp, cls, say, 'relentless.hp');
+      if (!owner?.uses) say('relentless of `{ hp }` alone spends one of its feature\'s uses: the feature needs `uses` (an option cannot carry it)');
+    } else if (!(r && ID.test(r.while ?? '') && isInt(r.dc) && r.dc > 0 && isInt(r.step) && r.step >= 0 && r.hp !== undefined && Object.keys(r).length === 4)) say('relentless is { while, dc, step, hp }, or { hp } on a feature with uses');
     else lintAmount(r.hp, cls, say, 'relentless.hp');
   }
   // `initiative`: when the creature rolls Initiative, the feature named in `regain` gets back all its
@@ -2091,6 +2146,9 @@ function lintGrants(g, cls, say, owner = null) {
   // `evasion: true`: an effect that lets it make a Dexterity save for half damage does none on a
   // success and half on a failure, while it is not Incapacitated (Evasion).
   if (g.evasion !== undefined && g.evasion !== true) say('evasion is true');
+  // `lucky: true` (species.md, S11): a natural 1 on the d20 of its creature's D20 Test (an attack roll, an ability check, a saving throw) is rolled again, once, and the
+  // new roll is used. `nimble: true` (S12): its creature may move through the space of a creature at least one size larger, and may not end its move there.
+  for (const k of ['lucky', 'nimble']) if (g[k] !== undefined && g[k] !== true) say(`${k} is true`);
   // `surfaces: true`: while it wears no armour and holds no Shield, it moves across water without
   // falling in, and may not stop there (Acrobatic Movement; vertical surfaces are the DM's).
   if (g.surfaces !== undefined && g.surfaces !== true) say('surfaces is true');
@@ -2245,6 +2303,26 @@ const FREE_CAST_LISTS = {
   forms: (v) => Array.isArray(v) && v.length >= 1 && v.length <= 20 && v.every((id) => typeof id === 'string' && ID.test(id)) && new Set(v).size === v.length,
 };
 const validFreeCastCost = (c) => !!c && typeof c === 'object' && !Array.isArray(c) && Object.keys(c).length === 2 && c.slot === true && typeof c.uses === 'string' && ID.test(c.uses);
+// What is wrong with an `innate` grant, one sentence for each thing (never throws, whatever it is given). `IN_SPECIES` is set while a species'
+// features are linted: there the ability is the sheet's (`species.ability`) and a pick is allowed; a class's or a feat's feature names its ability and picks
+// nothing; an item cannot carry one.
+let IN_SPECIES = false;
+function innateProblems(x, cls) {
+  if (!x || typeof x !== 'object' || Array.isArray(x)) return ['innate is { spells?, pick?, ability? }'];
+  const out = [];
+  for (const k of Object.keys(x)) if (!['spells', 'pick', 'ability'].includes(k)) out.push(`innate has no "${typeof k === 'string' ? k.slice(0, 30) : '?'}"`);
+  if (x.spells === undefined && x.pick === undefined) out.push('innate names spells, a pick, or both');
+  if (x.spells !== undefined && !(Array.isArray(x.spells) && x.spells.length && x.spells.length <= 10 && x.spells.every((id) => typeof id === 'string' && ID.test(id)) && new Set(x.spells).size === x.spells.length)) out.push('innate.spells lists spell ids, each once (10 at most)');
+  if (x.pick !== undefined) {
+    const p = x.pick;
+    if (!IN_SPECIES) out.push('innate.pick is for a species feature: the pick is kept on the sheet\'s species');
+    else if (!(p && typeof p === 'object' && !Array.isArray(p) && Object.keys(p).length === 3 && typeof p.list === 'string' && ID.test(p.list) && isInt(p.level) && p.level >= 0 && p.level <= 9 && isInt(p.n) && p.n >= 1 && p.n <= 4)) out.push('innate.pick is { list, level, n }: a class\'s spell list, a spell level from 0 (a cantrip) to 9, and how many (1 to 4)');
+    else if (Array.isArray(x.spells) && x.spells.length !== p.n) out.push('innate.spells beside a pick are what the pick replaces: as many as the pick chooses');
+  }
+  if (IN_SPECIES) { if (x.ability !== undefined) out.push('innate.ability is not for a species: the sheet chooses the ability with the species (`ability` on the species entry)'); }
+  else if (!ABILITIES.includes(x.ability)) out.push(`innate.ability is the ability the spells are cast with (${ABILITIES.join(', ')})`);
+  return out;
+}
 // What is wrong with a freeCast, one sentence for each thing, naming the key (never throws, whatever it is given).
 const FC_WHAT = {
   forms: 'is a list of 1 to 20 pack monster ids, no repeats', types: 'is a list of 1 to 14 different creature types', ends: 'is a list of masterDies and/or longRest, no repeats',
@@ -2295,7 +2373,9 @@ function lintFeature(f, cls, say, ids) {
   // `feat: "any"`: the feature is a place for a feat of the player's choice, of any category, whose
   // prerequisites the character meets (Ability Score Improvement, Epic Boon). The feat is the sheet's
   // (derive.js, sheet `feats`); the feature grants nothing itself.
-  if (f.feat !== undefined && !(f.feat === 'any' && f.grants === undefined && f.options === undefined && f.uses === undefined)) sub('feat is "any", on a feature that grants nothing else');
+  // `feat: "origin"` (docs/specs/species.md, S4): a species' feature that is a place for an Origin feat (the Human's Versatile), at `species` on the sheet.
+  if (f.feat !== undefined && IN_SPECIES) { if (!(f.feat === 'origin' && f.grants === undefined && f.options === undefined && f.uses === undefined)) sub('feat is "origin" in a species (a place for an Origin feat), on a feature that grants nothing else'); }
+  else if (f.feat !== undefined && !(f.feat === 'any' && f.grants === undefined && f.options === undefined && f.uses === undefined)) sub('feat is "any", on a feature that grants nothing else');
   // `pick`: so many different options are chosen (Metamagic: 2), as a list; otherwise one.
   // Or a column of the class table (Eldritch Invocations: `{ column: 'invocations' }`), each level's count below the options'.
   if (f.pick !== undefined && !(Array.isArray(f.options) && (isInt(f.pick) ? f.pick >= 2 && f.pick < f.options.length
@@ -2307,6 +2387,7 @@ function lintFeature(f, cls, say, ids) {
       if (!ID.test(o?.id ?? '') || !isText(o.name) || !isText(o.text) || !TIERS.includes(o.tier)) os('needs an id, a name, text and a tier');
       if (o?.grants !== undefined) lintGrants(o.grants, cls, os);
       if (Array.isArray(o?.grants?.skills?.from)) os('an option cannot give skills from a list: the sheet\'s one choice for the feature is the option');
+      if (o?.grants?.innate?.pick !== undefined) os('an option cannot leave a spell to pick: `innate.pick` is a feature\'s');
       // `requires` (#232): a class level, another option of this feature, or a spell the character knows (an Eldritch
       // Invocation's prerequisite). `uses`: the option's own uses, as a feature's (Gift of the Depths' Water Breathing).
       if (o?.requires !== undefined && !(o.requires && typeof o.requires === 'object' && Object.keys(o.requires).length && Object.keys(o.requires).every((k) => ['level', 'option', 'spell'].includes(k))
@@ -2325,7 +2406,7 @@ function lintFeature(f, cls, say, ids) {
   // A feature whose whole effect is an aura's range growing at its level (Aura Expansion) grants nothing itself.
   if (f.tier === 'auto' && !f.grants && !f.options && !f.uses && !f.feat && !['spellcasting', 'pact-magic'].includes(f.id) && !withRefs(cls).has(f.id) && !byLevelAt(cls).has(f.level)) sub('marked auto but grants nothing');
   // A manual feature may still have its cost enforced: an action whose only steps are manual.
-  const costOnly = (g) => Object.keys(g).length === 1 && g.action?.effects?.every((st) => 'manual' in st);
+  const costOnly = (g) => Object.keys(g).length === 1 && Array.isArray(g.action?.effects) && g.action.effects.every((st) => !!st && typeof st === 'object' && 'manual' in st);
   if (f.tier === 'manual' && f.grants && !costOnly(f.grants)) sub('marked manual but grants something');
 }
 // The class levels at which an aura's range grows (`{ byLevel }`): a feature there may be that change (Aura Expansion).
@@ -2703,16 +2784,19 @@ const SPECIES_KEYS = ['id', 'name', 'source', 'checked', 'tier', 'text', 'type',
 const LINEAGE_KEYS = ['name', 'options'], LINEAGE_OPTION_KEYS = ['id', 'name', 'text', 'features'];
 // The grants a species' feature may not carry yet, and why (each is a later job of the spec, or a class's alone).
 const SPECIES_NOT_YET = {
-  spells: 'a species\' spells wait on innate spells (S2): `spells` adds to a class\'s prepared list, which a species has not',
-  cantrips: 'a species\' cantrips wait on innate spells (S2): `cantrips` adds to a class\'s count, which a species has not',
-  spellLists: 'a species\' spells wait on innate spells (S2): `spellLists` widens a class\'s list, which a species has not',
-  freeCast: 'a species\' free casting waits on innate spells (S2): the spell would not be one the character knows',
+  spells: 'a species gives spells with `innate` (S2): `spells` adds to a class\'s prepared list, which a species has not',
+  cantrips: 'a species gives cantrips with `innate` (S2): `cantrips` adds to a class\'s count, which a species has not',
+  spellLists: 'a species gives spells with `innate` (S2): `spellLists` widens a class\'s list, which a species has not',
   triggers: '`triggers` are a class\'s or a subclass\'s feature\'s only',
   formOf: '`formOf` changes a feature of the same class, which a species has not',
   attune: 'more Attunement from a species is not read by the engine yet',
 };
 const TIER_RANK = { auto: 2, assist: 1, manual: 0 };
-function lintSpecies(e, say) {
+function lintSpecies(e, say, ctx = {}) {
+  IN_SPECIES = true;
+  try { lintSpeciesCore(e, say, ctx); } finally { IN_SPECIES = false; }
+}
+function lintSpeciesCore(e, say, ctx) {
   if (!ID.test(e.id ?? '') || !isText(e.name) || !isText(e.source) || !isText(e.text)) say('needs a kebab-case id, a name, a source and text');
   for (const k of Object.keys(e)) if (!SPECIES_KEYS.includes(k)) say(`"${k}" is not something a species has`);
   if (typeof e.checked !== 'boolean') say('needs `checked`');
@@ -2732,11 +2816,17 @@ function lintSpecies(e, say) {
     if (TIERS.includes(f.tier)) lows.push(f.tier);
     for (const o of Array.isArray(f.options) ? f.options : []) if (TIERS.includes(o?.tier)) lows.push(o.tier);      // an option chosen is played as a feature of its own tier
     const fs = (m) => sub(`feature ${typeof f.id === 'string' ? f.id : '(without an id)'}: ${m}`);
-    if (f.feat !== undefined) fs('a place for a feat in a species waits on the Origin feat place (S4)');
     for (const g of [f.grants, ...(Array.isArray(f.options) ? f.options.map((o) => o?.grants) : [])]) {
       if (!g || typeof g !== 'object') continue;
       for (const [k, why] of Object.entries(SPECIES_NOT_YET)) if (g[k] !== undefined) fs(why);
-      if (g.skills?.from === 'class') fs('a species has no class list: its skills are `from: "any"`');
+      if (g.skills?.from === 'class') fs('a species has no class list: its skills are `from: "any"` or a list of skills');
+      // A free cast in a species is of spells the same feature gives (`innate`): else the spell would not be one the character knows. And its spells are spells
+      // of the SRD or of the same pack (`ctx.spell`, as a subclass's).
+      const fc = g.freeCast, inn = g.innate;
+      if (fc !== undefined && !(fc && Array.isArray(fc.spells) && inn && Array.isArray(inn.spells) && fc.spells.every((id) => inn.spells.includes(id)) && fc.list === undefined)) fs('a species\' free cast is of spells the same feature gives: `freeCast: { spells }` beside `innate: { spells }` that names them');
+      for (const id of [...(Array.isArray(inn?.spells) ? inn.spells : []), ...(Array.isArray(fc?.spells) ? fc.spells : [])]) if (typeof id === 'string' && ID.test(id) && ctx.spell?.(id) === null) fs(`"${id}" is not a spell of the SRD or of this pack`);
+      if (inn?.pick && typeof inn.pick === 'object' && typeof inn.pick.list === 'string' && ctx.list && ctx.list(inn.pick.list) === false) fs(`innate.pick names the spell list "${inn.pick.list.slice(0, 40)}", which is not a class of the SRD`);
+      if (inn !== undefined && e.ability === undefined) fs('innate spells need the abilities they may be cast with: `ability` on the species');
     }
     for (const o of Array.isArray(f.options) ? f.options : []) if (o?.requires?.spell !== undefined) fs(`option ${o.id}: a species option cannot require a spell (it has no class whose spells it reads)`);
   };
@@ -2837,7 +2927,7 @@ function lintItem(e, say, ctx = {}) {
   if (e.charges !== undefined && !(e.charges && isInt(e.charges.max) && e.charges.max > 0 && e.charges.max <= 50 && Object.keys(e.charges).every((k) => ['max', 'regain'].includes(k)) && (e.charges.regain === undefined || isDice(e.charges.regain)))) say('charges is { max, regain? }');
   if (e.grants !== undefined) {
     lintGrants(e.grants, FEAT_CLASS, say);
-    for (const k of Object.keys(e.grants ?? {})) if (['action', 'reaction', 'extraAttack', 'sneak', 'martialArts', 'freeCast', 'metamagic', 'metamagicMax', 'exchange', 'swap', 'restore', 'recover', 'cure', 'skills', 'expertise', 'cantrips', 'spellLists', 'spells', 'proficiency', 'hp', 'formOf', 'triggers'].includes(k)) say(`an item does not grant "${k}" (a class feature's)`);
+    for (const k of Object.keys(e.grants ?? {})) if (['action', 'reaction', 'extraAttack', 'sneak', 'martialArts', 'freeCast', 'metamagic', 'metamagicMax', 'exchange', 'swap', 'restore', 'recover', 'cure', 'skills', 'expertise', 'cantrips', 'spellLists', 'spells', 'proficiency', 'hp', 'formOf', 'triggers', 'innate'].includes(k)) say(`an item does not grant "${k}" (a class feature's)`);
     const chosen = JSON.stringify(e.grants).includes('"chosen"');
     if (chosen !== (e.variant === 'damageType' && !!e.grants)) say('a modifier\'s "chosen" damage type goes with variant "damageType"');
   }
@@ -2937,9 +3027,14 @@ function lintPackCore(doc, opts) {
   // What a subclass reads of the pack and of the SRD: a spell id is a spell of this pack (with its level) or of the SRD.
   const subclassCtx = { srd: opts.srd, feat: featLookup(pack?.id, Array.isArray(feats) ? feats : []), weapon: weaponLookup(opts.srd ?? SRD_REF, pack?.id, new Set((Array.isArray(weapons) ? weapons : []).filter((w) => w && typeof w === 'object').map((w) => w.id))), spell: spellLookup(opts.srd ?? SRD_REF, pack?.id, new Map((Array.isArray(spells) ? spells : []).filter((x) => x && typeof x === 'object').map((x) => [x.id, x]))),
     monster: monsterLookup(opts.srd ?? SRD_REF, pack?.id, new Map((Array.isArray(monsters) ? monsters : []).filter((x) => x && typeof x === 'object').map((x) => [x.id, x]))) };
+  // What a species reads of the pack and of the SRD: a spell id (the pack's own spells when the pack has any, as the SRD pack does; else the SRD's) and a class's spell list.
+  const ownSpells = new Map((Array.isArray(spells) ? spells : []).filter((x) => x && typeof x === 'object').map((x) => [x.id, x])), ownClasses = new Set((Array.isArray(classes) ? classes : []).map((c) => c?.id));
+  const srdRef = opts.srd ?? SRD_REF;
+  const speciesCtx = { spell: (id) => (ownSpells.has(id) ? ownSpells.get(id) : opts.strict || !ownSpells.size ? spellLookup(srdRef, pack?.id, ownSpells)(id) : null),
+    list: (id) => (ownClasses.has(id) ? true : classTableOf(srdRef) ? Object.hasOwn(classTableOf(srdRef), id) : undefined) };
   const itemCtx = { weapons: new Set(weapons.map((w) => w.id)), armour: new Set(armour.filter((a) => a.category !== 'shield').map((a) => a.id)), spells: spells.length ? new Set(spells.map((x) => x.id)) : null };
   for (const [kind, list, lint] of [['spells', spells, lintSpell], ['monsters', monsters, lintMonster], ['summons', summons ?? [], lintSummonBlock], ['conditions', conditions, lintCondition], ['objects', objects, lintObject], ['classes', classes, lintClass], ['weapons', weapons, lintWeapon], ['armour', armour, lintArmour], ['feats', feats ?? [], lintFeatDef], ['items', items ?? [], (e, say) => lintItem(e, say, itemCtx)],
-    ['subclasses', subclasses ?? [], (e, say) => lintSubclass(e, say, subclassCtx)], ['species', species ?? [], lintSpecies]]) {
+    ['subclasses', subclasses ?? [], (e, say) => lintSubclass(e, say, subclassCtx)], ['species', species ?? [], (e, say) => lintSpecies(e, say, speciesCtx)]]) {
     const seen = new Set();
     for (const e of list) {
       const say = (m) => problems.push(`${kind}/${shortId(e)}: ${m}`);
@@ -2955,7 +3050,7 @@ function lintPackCore(doc, opts) {
   // A feature or an option id is used once in the pack: not by another feature or option of any subclass, and not by any entry of the pack (a spell, a feat,
   // an item, a subclass ...): an id names one thing, and a feature's uses and a feat's free casts are kept by id.
   const taken = new Map();
-  for (const [kind, list] of [['spells', spells], ['monsters', monsters], ['items', items ?? []], ['feats', feats ?? []], ['objects', objects], ['weapons', weapons], ['armour', armour], ['subclasses', subclasses ?? []]]) {
+  for (const [kind, list] of [['spells', spells], ['monsters', monsters], ['items', items ?? []], ['feats', feats ?? []], ['objects', objects], ['weapons', weapons], ['armour', armour], ['subclasses', subclasses ?? []], ['species', species ?? []]]) {
     for (const x of Array.isArray(list) ? list : []) if (x && typeof x === 'object' && typeof x.id === 'string' && !taken.has(x.id)) taken.set(x.id, `${kind}/${x.id}`);
   }
   const ownedBy = new Map();
@@ -3071,7 +3166,9 @@ const ATTACK_FIELDS = ['id', 'name', 'type', 'bonus', 'damage', 'dtype', 'reach'
 // A feature in a record: what derive() made of a class feature, its numbers put in.
 const FEAT_FIELDS = ['id', 'name', 'tier', 'text', 'uses', 'modifiers', 'action', 'recover', 'reaction', 'aura', 'freeCast', 'metamagic', 'metamagicMax', 'exchange', 'swap', 'restore',
   'moveWith', 'brutal', 'relentless', 'initiative', 'reroll', 'missed', 'evasion', 'surfaces', 'selfCure', 'fleet', 'cunning',
-  'empowered', 'overchannel', 'afterHit', 'markSpread', 'steadfast', 'restExhaustion', 'spellRange', 'repel', 'forgoAttack', 'invest', 'triggers'];
+  'empowered', 'overchannel', 'afterHit', 'markSpread', 'steadfast', 'restExhaustion', 'spellRange', 'repel', 'forgoAttack', 'invest', 'triggers',
+  // `endure` (docs/specs/species.md, S7): what derive() makes of `relentless: { hp }`, the kind that spends the feature's own uses and makes no save (Relentless Endurance).
+  'endure', 'lucky', 'nimble'];
 // A feature's swaps: { id, give, get, onlyEmpty?, per? }. `give` is { slot: true } or { resource, n? }; `get` is { slot: level } or { resource, n? }.
 // `per: 'turn'` is once on each of the creature's turns; `per: 'use'` spends one use of the feature itself (it must have uses).
 export function swapProblems(list, uses = true) {
@@ -3112,6 +3209,7 @@ function lintFeat(f, say) {
         && (fm.tempHp === undefined || (isInt(fm.tempHp) && fm.tempHp >= 0 && fm.tempHp <= 100)))) sub('its form is { types, maxCr, fly, hours, tempHp? }.');
     } else if (!a.gain && !a.pool) {
       lintTarget(a.target, sub, true);
+      if (a.largest !== undefined && !(a.after === 'damagingHit' && SIZES.includes(a.largest))) sub('its action\'s `largest` is a size, on an action after "damagingHit".');
       // An action that takes other actions may have no steps left for this character (Patient Defense below level 10).
       if (a.modes === undefined) { if (!(a.acts && Array.isArray(a.effects) && !a.effects.length)) lintSteps(a.effects, sub, { manual: false, rolledOk: true }); }
       else if (!(Array.isArray(a.modes) && a.modes.length >= 2 && a.modes.length <= 10 && a.modes.every((m) => m && ID.test(m.id ?? '') && isText(m.name)))) sub('its modes are a list of { id, name, effects, target?, cost?, free? }.');
@@ -3146,10 +3244,11 @@ function lintFeat(f, say) {
       && b.options.every((o) => o && ID.test(o.id ?? '') && isText(o.name)))) sub('its brutal is { after?, dice?, options }.');
     else for (const o of b.options) lintSteps(o.effects, sub);
   }
+  if (f.endure !== undefined && !(f.endure && typeof f.endure === 'object' && Object.keys(f.endure).length === 1 && isInt(f.endure.hp) && f.endure.hp > 0 && f.endure.hp <= 100 && f.uses)) sub('its endure is { hp }, on a feature with uses.');
   if (f.relentless !== undefined && !(f.relentless && ID.test(f.relentless.while ?? '') && isInt(f.relentless.dc) && isInt(f.relentless.step) && isInt(f.relentless.hp) && f.relentless.hp > 0 && f.relentless.hp <= 100)) sub('its relentless is { while, dc, step, hp }.');
   if (f.initiative !== undefined && !(f.initiative && ID.test(f.initiative.regain ?? '') && (f.initiative.upTo === undefined || isInt(f.initiative.upTo))
     && (f.initiative.heal === undefined || isDice(f.initiative.heal)) && (f.initiative.unless === undefined || ID.test(f.initiative.unless)))) sub('its initiative is { regain, upTo?, heal?, unless? }.');
-  for (const k of ['evasion', 'surfaces']) if (f[k] !== undefined && f[k] !== true) sub(`its ${k} is true.`);
+  for (const k of ['evasion', 'surfaces', 'lucky', 'nimble']) if (f[k] !== undefined && f[k] !== true) sub(`its ${k} is true.`);
   if (f.cunning !== undefined) {
     const x = f.cunning;
     if (!(x && (x.max === undefined || (isInt(x.max) && x.max >= 1 && x.max <= 3)) && (x.options === undefined || (Array.isArray(x.options) && x.options.length <= 10 && x.options.every((o) => o && ID.test(o.id ?? '') && isText(o.name) && isInt(o.cost)))))) sub('its cunning is { max?, options? }.');
@@ -3174,6 +3273,9 @@ function lintFeat(f, say) {
   if (f.reaction?.on === 'saveFailed') {
     const r = f.reaction;
     if (!(allOf(CONDITIONS)(r.conditions) && r.conditions.length && isInt(r.range) && r.range > 0 && r.range <= 300)) sub('its saveFailed reaction is { on, conditions, range }.');
+  } else if (f.reaction?.on === 'damaged' && (f.reaction.cut !== undefined || f.reaction.effects !== undefined)) {
+    const r = f.reaction;
+    if (!(f.uses && ((r.cut && isDice(r.cut.dice) && Object.keys(r.cut).length === 1 && Object.keys(r).length === 2) || (Array.isArray(r.effects) && r.effects.length && isInt(r.within) && r.within > 0 && r.within <= 300 && Object.keys(r).length === 3)))) sub('its damaged reaction that spends a use is { on, cut: { dice } } or { on, within, effects }, on a feature with uses.');
   } else if (f.reaction?.on === 'damaged' && f.reaction.resist !== undefined) {
     if (!(f.reaction.resist === true && Object.keys(f.reaction).length === 2)) sub('its damaged reaction that resists is { on, resist: true }.');
   } else if (f.reaction?.on === 'damaged') {
@@ -3307,7 +3409,8 @@ export function featureCoverage(classes) {
 
 // The kinds a homebrew pack may hold (Decision 1), in the order a pack lists them.
 // `subclasses`: a subclass of an SRD class (docs/specs/homebrew-subclasses.md, Decision 1, stage B1).
-export const HOMEBREW_ENTRY_KINDS = ['spells', 'monsters', 'items', 'feats', 'objects', 'weapons', 'armour', 'subclasses'];
+// `species`: a species in the shape of the SRD's (docs/specs/species.md, Decision 5, stage SP7).
+export const HOMEBREW_ENTRY_KINDS = ['spells', 'monsters', 'items', 'feats', 'objects', 'weapons', 'armour', 'subclasses', 'species'];
 // The owner's limits (Decision 2; confirmed in #380). `packs` is per table, the rest per pack.
 export const HOMEBREW_LIMITS = Object.freeze({
   packs: 4,                 // packs on one table
@@ -3315,6 +3418,7 @@ export const HOMEBREW_LIMITS = Object.freeze({
   entries: 200,             // entries in one pack, all kinds together
   entryBytes: 8 * 1024,     // one entry, as JSON
   subclassBytes: 16 * 1024, // one subclass, as JSON: it holds up to 12 features (the largest SRD subclass is under 4 KB; homebrew-subclasses.md, question 2)
+  speciesBytes: 16 * 1024,  // one species, as JSON: a lineage of up to 12 options, each with its own features (the largest SRD species, the Dragonborn, is over 8 KB; species.md, question Q9)
   text: 1500,               // letters of a `text` (and of a manual step's text)
   name: 60,                 // letters of a `name`
   string: 200,              // letters of any other string, keys included
@@ -3407,7 +3511,12 @@ function scan(root, level, limits, say, room, base = '') {
 }
 
 // The most bytes one entry of a kind may be: a subclass holds many features, so it has twice the room of the others.
-const entryBytesOf = (kind, L) => (kind === 'subclasses' ? L.subclassBytes : L.entryBytes);
+const entryBytesOf = (kind, L) => (kind === 'subclasses' ? L.subclassBytes : kind === 'species' ? L.speciesBytes : L.entryBytes);
+// A species' lineage holds its features three containers deeper than a subclass holds its own (`lineage`, `options`, the option), so a feature there may nest as deep as
+// a subclass's does: the SRD's own Dragonborn (a Breath Weapon with two modes, a save and dice by level, in each ancestry) reaches 17.
+const SPECIES_DEPTH = 3;
+// And its steps are counted over every lineage option's features, of which a sheet plays one: twice the room, as its bytes have (the Dragonborn's ten Breath Weapons hold 41).
+const limitsOf = (kind, L) => (kind === 'species' ? { ...L, depth: L.depth + SPECIES_DEPTH, steps: L.steps * 2 } : L);
 // The budget of one homebrew pack document (a parsed object). Returns plain sentences, [] when it is within every limit.
 export function budget(doc, limits = HOMEBREW_LIMITS) {
   const L = { ...HOMEBREW_LIMITS, ...limits }, problems = [], MOST = 20;
@@ -3432,10 +3541,10 @@ export function budget(doc, limits = HOMEBREW_LIMITS) {
     for (const e of v) {
       const label = `${k}/${shortId(e)}`;
       const most = entryBytesOf(k, L);
-      const r = scan(e, 3, L, (m) => push(`${label}: ${m}`), Math.min(L.packBytes - bytes, most));
+      const r = scan(e, 3, limitsOf(k, L), (m) => push(`${label}: ${m}`), Math.min(L.packBytes - bytes, most));
       bytes += r.bytes;
       if (r.bytes > most) push(`${label}: it is over ${thousands(most)} bytes as JSON; the most for one entry is ${thousands(most)}`);
-      if (r.steps > L.steps) push(`${label}: it has ${r.steps} effect steps; the most for one entry is ${L.steps}`);
+      if (r.steps > limitsOf(k, L).steps) push(`${label}: it has ${r.steps} effect steps; the most for one entry is ${limitsOf(k, L).steps}`);
       if (bytes > L.packBytes) { stop = true; break; }
     }
     if (stop) break;
@@ -3447,9 +3556,9 @@ export function budget(doc, limits = HOMEBREW_LIMITS) {
 export function budgetEntry(kind, entry, limits = HOMEBREW_LIMITS) {
   const L = { ...HOMEBREW_LIMITS, ...limits }, problems = [], label = `${kind}/${shortId(entry)}`;
   const most = entryBytesOf(kind, L);
-  const r = scan(entry, 3, L, (m) => { if (problems.length < 20) problems.push(`${label}: ${m}`); }, most);
+  const r = scan(entry, 3, limitsOf(kind, L), (m) => { if (problems.length < 20) problems.push(`${label}: ${m}`); }, most);
   if (r.bytes > most) problems.push(`${label}: it is over ${thousands(most)} bytes as JSON; the most for one entry is ${thousands(most)}`);
-  if (r.steps > L.steps) problems.push(`${label}: it has ${r.steps} effect steps; the most for one entry is ${L.steps}`);
+  if (r.steps > limitsOf(kind, L).steps) problems.push(`${label}: it has ${r.steps} effect steps; the most for one entry is ${limitsOf(kind, L).steps}`);
   return problems;
 }
 // How many packs a table may have: `packs` is the table's list after the change.
@@ -3476,6 +3585,10 @@ const NOT_HERE = {
   'subclasses.subclass': 'a subclass is of an SRD class, and has no subclass of its own',
   'feature.feat': 'a subclass has no feat slot (a feat of the player\'s choice is a class feature)',
   'feature.casting': 'a subclass cannot give its class spellcasting',
+  'species.languages': 'the engine keeps no languages',
+  'species.abilities': 'in SRD 5.2 a background raises ability scores, not a species; `ability` lists the abilities its spells may use',
+  'species.size': 'a species lists the sizes a sheet may pick from: `sizes`',
+  'speciesOption.feat': 'an option of a species feature is not a feat',
 };
 const AMOUNT_KEYS = ['perLevel', 'column', 'mod', 'min', 'die', 'byLevel', 'prof'];
 const SHAPES = {
@@ -3490,6 +3603,14 @@ const SHAPES = {
   subclasses: { what: 'a subclass', keys: ['id', 'name', 'class', 'source', 'checked', 'text', 'spells', 'features', 'dmNotes'] },
   feature: { what: 'a subclass feature', keys: ['id', 'name', 'level', 'tier', 'checked', 'text', 'uses', 'grants', 'options', 'pick', 'dmNotes'] },
   option: { what: 'an option of a subclass feature', keys: ['id', 'name', 'text', 'tier', 'grants', 'requires', 'uses', 'feat'] },
+  // A species (docs/specs/species.md, Decisions 1 and 5): its features are class features, and its lineage's options hold features of their own.
+  species: { what: 'a species', keys: SPECIES_KEYS },
+  lineage: { what: 'a lineage', keys: LINEAGE_KEYS },
+  lineageOption: { what: 'a lineage option', keys: LINEAGE_OPTION_KEYS },
+  speciesFeature: { what: 'a species feature', keys: ['id', 'name', 'level', 'tier', 'checked', 'text', 'uses', 'grants', 'options', 'pick', 'feat', 'dmNotes'] },
+  innate: { what: 'innate spells', keys: ['spells', 'pick', 'ability'] },
+  innatePick: { what: 'a pick of innate spells', keys: ['list', 'level', 'n'] },
+  speciesOption: { what: 'an option of a species feature', keys: ['id', 'name', 'text', 'tier', 'grants', 'requires', 'uses'] },
   featureUses: { what: 'a feature\'s uses', keys: ['max', 'recharge', 'short'] },
   requires: { what: 'what an option requires', keys: ['level', 'option', 'spell'] },
   spellMap: { what: 'spells by class level', keys: null },
@@ -3498,7 +3619,7 @@ const SHAPES = {
   area: { what: 'an area', keys: ['shape', 'size', 'range', 'width', 'height', 'exceptCaster', 'types', 'choose', 'count', 'placed', 'space'] },
   creature: { what: 'a creature target', keys: ['count', 'repeat', 'within', 'reach', 'range', 'types', 'dead'] },
   modifier: { what: 'a modifier', keys: ['on', 'op', 'value', 'types', 'scope', 'against', 'uses', 'once', 'onFail', 'cost', 'except', 'stack', 'spell', 'from', 'magic', 'when', 'atLeast', 'fades'] },
-  value: { what: 'a modifier value', keys: [...AMOUNT_KEYS, 'rolled', 'base', 'ability'] },
+  value: { what: 'a modifier value', keys: [...AMOUNT_KEYS, 'rolled', 'base', 'ability', 'speed'] },
   scope: { what: 'a scope', keys: ['skill', 'ability', 'condition', 'tool', 'sense', 'surface'] },
   ends: { what: 'an ending', keys: ['on', 'of', 'by', 'save', 'at', 'dc', 'orDamaged', 'keeps'] },
   again: { what: 'a spell\'s later action', keys: ['time', 'aim', 'open', 'move', 'target', 'range', 'effects', 'higher'] },
@@ -3576,6 +3697,11 @@ const CHILD = {
   feats: { prerequisite: 'prerequisite', increase: 'increase', proficiencies: 'proficiencies', spellPick: 'spellPick', grants: 'grants' },
   objects: { states: 'states', find: 'find', dc: 'objectDc', triggers: 'trigger[]', use: 'use[]' },
   subclasses: { spells: 'spellMap', features: 'feature[]' },
+  species: { features: 'speciesFeature[]', lineage: 'lineage' },
+  lineage: { options: 'lineageOption[]' },
+  lineageOption: { features: 'speciesFeature[]' },
+  speciesFeature: { uses: 'featureUses', grants: 'grants', options: 'speciesOption[]' },
+  speciesOption: { grants: 'grants', requires: 'requires', uses: 'featureUses' },
   feature: { uses: 'featureUses', grants: 'grants', options: 'option[]' },
   option: { grants: 'grants', requires: 'requires', uses: 'featureUses' },
   featureUses: { max: 'value' },
@@ -3588,7 +3714,8 @@ const CHILD = {
   state: { light: 'light' },
   trigger: { effects: 'steps' }, use: { check: 'check', effects: 'steps' }, activate: { effects: 'steps' },
   prerequisite: { abilities: 'anyAbility' },
-  grants: { modifiers: 'modifier[]', aura: 'aura', abilityBonus: 'abilityMap', setAbility: 'abilityMap', senses: 'senseMap', senseRange: 'senseMap', freeCast: 'freeCast', formOf: 'formOf', triggers: 'triggers' },
+  grants: { modifiers: 'modifier[]', aura: 'aura', abilityBonus: 'abilityMap', setAbility: 'abilityMap', senses: 'senseMap', senseRange: 'senseMap', freeCast: 'freeCast', innate: 'innate', formOf: 'formOf', triggers: 'triggers' },
+  innate: { pick: 'innatePick' },
   triggers: { attackAction: 'attackTrigger', opportunityHit: 'hitTrigger' },
   attackTrigger: { modifiers: 'modifier[]' },
   freeCast: { cost: 'freeCastCost' },
@@ -3645,6 +3772,10 @@ export function lintKeys(kind, entry, say, visit) {
     }
   }
 }
+// Every feature of a species: its own, then each lineage option's.
+const speciesFeaturesOf = (e) => [...(Array.isArray(e?.features) ? e.features : []), ...(Array.isArray(e?.lineage?.options) ? e.lineage.options.flatMap((o) => (Array.isArray(o?.features) ? o.features : [])) : [])];
+// The features of an entry that holds class features: a subclass's, or a species' with its lineage options'.
+const featuresIn = (kind, e) => (kind === 'species' ? speciesFeaturesOf(e) : Array.isArray(e?.features) ? e.features : []);
 // Values the linter above leaves unchecked because the SRD pack's are known good; a homebrew pack's are not.
 function lintUnchecked(kind, e, say) {
   const size = (n) => n === undefined || (typeof n === 'number' && Number.isFinite(n) && n >= 0 && n <= 10000);
@@ -3658,7 +3789,7 @@ function lintUnchecked(kind, e, say) {
   const steps = [];
   const lists = kind === 'spells' ? [e.effects] : kind === 'monsters' ? [...(e.actions ?? []), ...(Array.isArray(e.legendary?.actions?.options) ? e.legendary.actions.options : [])].map((a) => a?.effects)
     : kind === 'objects' ? [...(e.use ?? []), ...(e.triggers ?? [])].map((u) => u?.effects) : kind === 'items' ? (e.activate ?? []).map((u) => u?.effects)
-    : kind === 'subclasses' ? grantsOf(Array.isArray(e.features) ? e.features : []).flatMap((g) => [g.action?.effects, ...(Array.isArray(g.action?.modes) ? g.action.modes.map((m) => m?.effects) : [])]) : [];
+    : kind === 'subclasses' || kind === 'species' ? grantsOf(featuresIn(kind, e)).flatMap((g) => [g.action?.effects, ...(Array.isArray(g.action?.modes) ? g.action.modes.map((m) => m?.effects) : [])]) : [];
   for (const l of lists) walkSteps(l, (st) => { if (st && typeof st === 'object') steps.push(st); });
   for (const st of steps) {
     if (st.half !== undefined && typeof st.half !== 'boolean') say('a save step\'s `half` is true or false');
@@ -3711,11 +3842,16 @@ export const HOMEBREW_RANGES = Object.freeze({
   'damage.min': [0, 20], 'heal.min': [0, 20], 'tempHp.min': [0, 20], 'damage.die': [4, 12], 'heal.die': [4, 12], 'tempHp.die': [4, 12],
   // a subclass's `formOf` (#516): a Challenge Rating (a fraction of eighths, as a monster's), more Temporary Hit Points
   'formOf.maxCr': [0, 30, 8], 'formOf.typesMaxCr': [0, 30, 8], 'formOf.tempHp': [1, 100],
+  // a species' Speed in feet (species.md, Decision 1): a sheet's is 5 to 60
+  'pick.level': [0, 9], 'pick.n': [1, 4], 'value.speed': [1, 1], 'relentless.hp': [1, 100], 'reaction.within': [5, 150],
+  'species.speed': [5, 60], 'speciesFeatures.level': [1, 20], 'speciesFeatures.pick': [2, 12], 'hp.perLevel': [1, 10],
   'heal.drain': [0.5, 1, 2], 'maxHp.drain': [1, 1], 'damage.perLevel': [1, 10], 'heal.perLevel': [1, 10], 'tempHp.perLevel': [1, 10], 'damage.prof': [1, 4], 'heal.prof': [1, 4], 'tempHp.prof': [1, 4],
 });
 // Where a subclass's number may go further than the range every kind has: the SRD's own Draconic Sorcerer sets a Fly Speed of 60 by a modifier (a speed).
 // (A modifier of a subclass may reach 120 here, but `lintSubclass` holds every hook but a speed to 40, as a feat's are.)
 const SUBCLASS_RANGES = Object.freeze({ 'modifier.value': [-120, 120] });
+// A species' features come at character levels 1 to 20 (a subclass's from class level 3), and its Speed is a sheet's: 5 to 60 feet.
+const SPECIES_RANGES = Object.freeze({ 'requires.level': [1, 20] });
 const SPEED_HOOKS = ['speed', 'speed.fly'];
 // A Challenge Rating of a subclass's `formOf` by level (`byLevel` takes whole numbers elsewhere) may be a fraction of eighths, as the plain one's is (`formOf.maxCr`).
 const FORM_CR = Object.freeze([0, 30, 8]), FORM_CR_PATH = /\.formOf\.(maxCr|typesMaxCr)\.byLevel\.\d+$/;
@@ -3738,6 +3874,8 @@ export const HOMEBREW_LENGTHS = Object.freeze({
   'modifier.when': 8, 'modifier.from': 14, 'monsters.conditionImmune': 14, 'monsters.immune': 13, 'monsters.languages': 10, 'monsters.resist': 13, 'monsters.vulnerable': 13, 'objects.trigger': 6,
   // a subclass: 12 features, 13 options to a feature (the SRD's own Fiendish Resilience has 12), 5 spells at a class level (homebrew-subclasses.md, question 2)
   'subclasses.features': 12, 'features.options': 13, 'spells.#': 5,
+  // a species: 12 features, a lineage of 12 options with 6 features each (species.md, question Q9); its sizes (small, medium) and the abilities its spells may use
+  'action.acts': 8, 'action.modes': 8, 'cut.add': 4, 'innate.spells': 10, 'skills.from': 18, 'species.features': 12, 'lineage.options': 12, 'options.features': 6, 'species.sizes': 2, 'species.ability': 6,
   'objects.use': 12, 'reaction.blocks': 8, 'spellPick.abilities': 6, 'spellPick.lists': 8, 'spells.classes': 8, 'spells.components': 3, 'spells.kinds': 4, 'step.advantageIf': 4,
   'step.cure': 14, 'step.eachTurn': 4, 'step.forms': 40, 'step.ifChoice': 9, 'step.types': 14, 'step.not': 14, 'step.keep': 8, 'step.variants': 14, 'step.when': 4, 'trait.modifier': 8, 'trigger.from': 20, 'use.from': 20, 'weapons.properties': 9, 'weapons.range': 2, 'zone.on': 4,
 });
@@ -3765,7 +3903,8 @@ export function numbersOf(kind, entry) {
     if (typeof v === 'number') out.push([`${owner}.${nameOf(key)}`, v, path, g, owner, nameOf(key)]);
     else if (Array.isArray(v)) v.forEach((x, i) => stack.push([x, owner, key, `${path}[${i}]`, g]));
     // A modifier on a speed (Fly's Fly Speed of 60) is held to the speeds' range, not the 40 of every other modifier.
-    else if (v && typeof v === 'object') { const own = nameOf(key) === 'modifier' && SPEED_HOOKS.includes(v.on) ? 'speedModifier' : nameOf(key) === 'modifier' && v.on === 'senses' ? 'senseModifier' : ownerOf(owner, key); for (const k of Object.keys(v)) stack.push([v[k], own, k, `${path}.${k}`, g || key === 'grants']); }
+    // A species' features come at character levels from 1 (a subclass's from class level 3), so their numbers have ranges of their own ("speciesFeatures.level").
+    else if (v && typeof v === 'object') { const own = nameOf(key) === 'modifier' && SPEED_HOOKS.includes(v.on) ? 'speedModifier' : nameOf(key) === 'modifier' && v.on === 'senses' ? 'senseModifier' : kind === 'species' && key === 'features' ? 'speciesFeatures' : ownerOf(owner, key); for (const k of Object.keys(v)) stack.push([v[k], own, k, `${path}.${k}`, g || key === 'grants']); }
   }
   return out;
 }
@@ -3865,7 +4004,7 @@ export function workOf(kind, e) {
   }
   else if (kind === 'items') for (const u of Array.isArray(e.activate) ? e.activate : []) { take(listWork(u?.effects), 'use'); takeDice(diceFor(u?.effects, 1, false), 'use'); }
   // A subclass: each action of each feature and option (and each mode of one), as a creature's action is.
-  else if (kind === 'subclasses') for (const f of Array.isArray(e.features) ? e.features : []) for (const g of [f?.grants, ...(Array.isArray(f?.options) ? f.options.map((o) => o?.grants) : [])]) {
+  else if (kind === 'subclasses' || kind === 'species') for (const f of featuresIn(kind, e)) for (const g of [f?.grants, ...(Array.isArray(f?.options) ? f.options.map((o) => o?.grants) : [])]) {
     const a = g && typeof g === 'object' ? g.action : null;
     if (!a || typeof a !== 'object') continue;
     // A slot that pays for it (addition E): estimated at a 9th-level slot, as a spell's is, so a use the gate admits at the lowest level cannot pass the ceiling at the highest.
@@ -3875,9 +4014,10 @@ export function workOf(kind, e) {
       const grown = slot && steps === a.effects ? grownEffects : steps;
       // A second creature near the first (addition G) takes the damage steps the action begins with, on top of the first target's work (the roll is shared: no dice more).
       const mode = Array.isArray(a.modes) ? a.modes.find((m) => m?.effects === steps) : null, near = mode?.target?.near ?? a.target?.near;
+      const aim = mode?.target && typeof mode.target === 'object' && !('near' in mode.target) ? mode.target : a.target;      // a mode aimed by a target of its own (species.md, S5)
       const second = near !== undefined ? listWork(grown?.slice?.(0, nearRun(grown)), slot && steps === a.effects && isN(slot.hs.times) ? slot.up * slot.hs.times : 0) : 0;
-      take(targetsOf(a.target) * listWork(grown, slot && steps === a.effects && isN(slot.hs.times) ? slot.up * slot.hs.times : 0) + second, `action of the feature "${shortId(f)}"`);
-      takeDice(diceFor(grown, targetsOf(a.target), !!a.target?.area), `action of the feature "${shortId(f)}"`);
+      take(targetsOf(aim) * listWork(grown, slot && steps === a.effects && isN(slot.hs.times) ? slot.up * slot.hs.times : 0) + second, `action of the feature "${shortId(f)}"`);
+      takeDice(diceFor(grown, targetsOf(aim), !!aim?.area), `action of the feature "${shortId(f)}"`);
     }
     // A zone goes off for one creature at a time, as a spell's does (above): one that moves into it, or two ticks in one end of turn.
     if (a.zone && typeof a.zone === 'object' && Array.isArray(a.effects)) takeDice((Array.isArray(a.zone.on) && a.zone.on.includes('enter') ? HOMEBREW_WORK.creatures : 2) * diceFor(grownEffects, 1, false), `zone of the feature "${shortId(f)}", going off`);
@@ -3966,7 +4106,7 @@ function lintNumbers(kind, e, say) {
     else if (!long && Number.isInteger(st.within) && st.within > 2) say(`a revive's reach of ${st.within} minutes is too long; the most is 2 (or days, in a spell of level 5 or more)`);
   }
   for (const [ctx, v, path, g, owner, key] of numbersOf(kind, e)) {
-    const r = (kind === 'subclasses' && (FORM_CR_PATH.test(path) ? FORM_CR : SUBCLASS_RANGES[`${owner}.${key}`])) || rangeOf(owner, key, g);
+    const r = (kind === 'subclasses' && (FORM_CR_PATH.test(path) ? FORM_CR : SUBCLASS_RANGES[`${owner}.${key}`])) || (kind === 'species' && SPECIES_RANGES[`${owner}.${key}`]) || rangeOf(owner, key, g);
     if (!r) { say(`${path}: a number is not allowed here (no range is set for "${ctx}")`); continue; }
     const [lo, hi, frac] = r;
     if (!(frac ? Number.isInteger(v * frac) : Number.isInteger(v)) || v < lo || v > hi) say(`${path}: ${v} is not allowed; ${frac ? 'a number' : 'a whole number'} from ${thousands(lo)} to ${thousands(hi)}`);
@@ -4005,6 +4145,12 @@ export const HOMEBREW_TYPES = Object.freeze({
   subclasses: { id: 's', name: 's', class: 's', source: 's', checked: 'b', text: 's', spells: 'o', features: 'a', dmNotes: 's' },
   feature: { id: 's', name: 's', level: 'i', tier: 's', checked: 'b', text: 's', uses: 'o', grants: 'o', options: 'a', pick: 'i|o', dmNotes: 's' },
   option: { id: 's', name: 's', text: 's', tier: 's', grants: 'o', requires: 'o', uses: 'o', feat: 's' },
+  species: { id: 's', name: 's', source: 's', checked: 'b', tier: 's', text: 's', type: 's', sizes: 's[]', speed: 'i', ability: 's[]', features: 'a', lineage: 'o', dmNotes: 's' },
+  lineage: { name: 's', options: 'a' },
+  lineageOption: { id: 's', name: 's', text: 's', features: 'a' },
+  speciesFeature: { id: 's', name: 's', level: 'i', tier: 's', checked: 'b', text: 's', uses: 'o', grants: 'o', options: 'a', pick: 'i|o', feat: 's', dmNotes: 's' },
+  innate: { spells: 'id[]', pick: 'o', ability: 's' }, innatePick: { list: 'id', level: 'i', n: 'i' },
+  speciesOption: { id: 's', name: 's', text: 's', tier: 's', grants: 'o', requires: 'o', uses: 'o' },
   featureUses: { max: 'i|o', recharge: 's|o', short: 'i' },
   requires: { level: 'i', option: 's', spell: 's' },
   spellMap: { '*': 's[]' },
@@ -4012,7 +4158,7 @@ export const HOMEBREW_TYPES = Object.freeze({
   area: { shape: 's', size: 'i', range: 'i', width: 'i', height: 'i', exceptCaster: 'b', types: 's[]', choose: 'i', count: 'i', placed: 'b', space: 's' },
   creature: { count: 'i', repeat: 'b', within: 'i', reach: 'i', range: 'i[]', types: 's[]', dead: 'b' },
   modifier: { on: 's', op: 's', value: 'i|s|o', types: 's[]', scope: 'o', against: 's', uses: 'i', once: 's', onFail: 'b', cost: 's', except: 's', stack: 'b', spell: 's', from: 's[]', magic: 'b', when: 's[]', atLeast: 'i', fades: 's' },
-  value: { perLevel: 'i', column: 's', mod: 's', min: 'i', die: 's', byLevel: 'o', prof: 'i', base: 'i', ability: 's' },
+  value: { perLevel: 'i', column: 's', mod: 's', min: 'i', die: 's', byLevel: 'o', prof: 'i', base: 'i', ability: 's', speed: 'i' },
   scope: { skill: 's', ability: 's', condition: 's', tool: 's', sense: 's', surface: 's' },
   ends: { on: 's', of: 's', by: 's', save: 's', at: 's', dc: 'i', orDamaged: 'b', keeps: 'b' },
   higher: { level: 'o', targets: 'o', slot: 'o', range: 'o' },
@@ -4064,7 +4210,7 @@ export const HOMEBREW_TYPES = Object.freeze({
   grants: { modifiers: 'a', aura: 'o', abilityBonus: 'o', setAbility: 'o', senses: 'o', senseRange: 'o', speeds: 'o|s[]', resist: 's[]', conditionImmune: 's[]', armouredAc: 'i', bareAc: 'i', rangedAttack: 'i', spells: 's[]', bonusActs: 's[]', saves: 's|s[]' },
   aura: { range: 'i|o', modifiers: 'a', immune: 's[]' },
   speedMap: { '*': 'i' }, senseMap: { '*': 'i' }, skillMap: { '*': 'i' }, saveMap: { '*': 'i' }, abilityMap: { '*': 'i' }, levelMap: { '*': 'i|d' },
-  states: { '*': 'o' }, 'trait[]': { '*': 'o' }, 'legendaryOption[]': { '*': 'o' }, 'action[]': { '*': 'o' }, 'modifier[]': { '*': 'o' }, 'trigger[]': { '*': 'o' }, 'use[]': { '*': 'o' }, 'activate[]': { '*': 'o' }, 'attackEntry[]': { '*': 'o' }, 'feature[]': { '*': 'o' }, 'option[]': { '*': 'o' },
+  states: { '*': 'o' }, 'trait[]': { '*': 'o' }, 'legendaryOption[]': { '*': 'o' }, 'action[]': { '*': 'o' }, 'modifier[]': { '*': 'o' }, 'trigger[]': { '*': 'o' }, 'use[]': { '*': 'o' }, 'activate[]': { '*': 'o' }, 'attackEntry[]': { '*': 'o' }, 'feature[]': { '*': 'o' }, 'option[]': { '*': 'o' }, 'speciesFeature[]': { '*': 'o' }, 'speciesOption[]': { '*': 'o' }, 'lineageOption[]': { '*': 'o' },
   'step.attack': { attack: 's', kind: 's', bonus: 'i', advantageIf: 's[]', onHit: 'a', onMiss: 'a' },
   'step.save': { save: 's', dc: 'i', half: 'b', advantageIf: 's[]', onFail: 'a', onSuccess: 'a' },
   'step.damage': { damage: 'd', type: 's', times: 'i', onZero: 'a', onKill: 'a', withHit: 'b' },
@@ -4163,11 +4309,12 @@ function lintShape(kind, e, say, { homebrew }) {
     if (shape === 'spellMap' && !/^(?:[3-9]|1\d|20)$/.test(String(key))) { bad++; say(`spells: "${String(key).slice(0, 20)}" is not a class level from ${SUBCLASS_FIRST} to ${LEVELS}`); return; }
     // A subclass's damage, healing or Temporary Hit Points may be an amount of its class (`{ column: 'bardic-die' }`, `{ mod, min, die }`): the feature linter checks it
     // against the class's table. Nothing else may carry one: the engine reads dice there.
-    if (kind === 'subclasses' && (shape === 'step.damage' || shape === 'step.heal' || shape === 'step.tempHp') && key === shape.slice(5) && value && typeof value === 'object' && !Array.isArray(value)) return;
+    const featured = kind === 'subclasses' || kind === 'species';      // a species' features are class features too (species.md, Decision 1): the feature linter checks its amounts
+    if (featured && (shape === 'step.damage' || shape === 'step.heal' || shape === 'step.tempHp') && key === shape.slice(5) && value && typeof value === 'object' && !Array.isArray(value)) return;
     // And a save step's DC may be an ability of the class (`dc: 'wis'`: 8 + Proficiency Bonus + its modifier), which the feature linter checks.
-    if (kind === 'subclasses' && shape === 'step.save' && key === 'dc' && typeof value === 'string') return;
+    if (featured && shape === 'step.save' && key === 'dc' && typeof value === 'string') return;
     // A heal or Temporary Hit Points step may add an ability's modifier (`addMod: 'wis'`), as a class feature's may.
-    if (kind === 'subclasses' && (shape === 'step.heal' || shape === 'step.tempHp') && key === 'addMod' && typeof value === 'string') return;
+    if (featured && (shape === 'step.heal' || shape === 'step.tempHp') && key === 'addMod' && typeof value === 'string') return;
     const t = typeProblem(shape, key, value); if (t) { bad++; say(`${path} ${t}`); }
   });
   if (homebrew && !bad) lintNumbers(kind, e, (m) => { bad++; say(m); });
@@ -4190,6 +4337,15 @@ function lintRules(kind, e, say, { homebrew, pack, srd }) {
     if (f && typeof f === 'object' && typeof f.id === 'string' && wrong(f.id)) say(`feature ${shortId(f)}: a feature id is "${prefix}" followed by a kebab-case name, so it can never be the id of a class feature (whose uses and choices it would share)`);
     for (const o of Array.isArray(f?.options) ? f.options : []) if (o && typeof o === 'object' && o.feat === undefined && wrong(o.id)) say(`feature ${shortId(f)}: option ${shortId(o)}: an option id is "${prefix}" followed by a kebab-case name`);
   }
+  // A species (species.md, Decision 5): the id, every feature id and every lineage option id carry the prefix, and no feature claims to be checked.
+  if (kind === 'species') {
+    const wrong = (x) => typeof x !== 'string' || !x.startsWith(prefix) || !ID.test(x.slice(prefix.length));
+    for (const o of Array.isArray(e.lineage?.options) ? e.lineage.options : []) if (o && typeof o === 'object' && wrong(o.id)) say(`lineage ${shortId(o)}: a lineage option id is "${prefix}" followed by a kebab-case name`);
+    for (const f of speciesFeaturesOf(e)) {
+      if (f && typeof f === 'object' && f.checked !== false && typeof f.checked === 'boolean') say(`feature ${shortId(f)}: homebrew is not checked against any rulebook: \`checked\` must be false`);
+      if (f && typeof f === 'object' && typeof f.id === 'string' && wrong(f.id)) say(`feature ${shortId(f)}: a feature id is "${prefix}" followed by a kebab-case name, so it can never be the id of an SRD species' feature`);
+    }
+  }
   if (typeof e.id !== 'string' || !e.id.startsWith(prefix) || !ID.test(e.id.slice(prefix.length))) {
     const taken = typeof e.id === 'string' && table && Object.hasOwn(table, e.id);
     say(taken ? `"${e.id}" is the id of an SRD entry, and homebrew cannot replace it: give it an id that starts "${prefix}"`
@@ -4197,7 +4353,7 @@ function lintRules(kind, e, say, { homebrew, pack, srd }) {
   }
   if (e.checked !== false) say('homebrew is not checked against any rulebook: `checked` must be false');
   if (e.source !== `homebrew:${pack}`) say(`its source must be "homebrew:${pack}"`);
-  if (typeof e.name === 'string' && table && srdNames(table).has(nameKey(e.name))) say(`the name "${e.name}" is the name of an SRD ${kind === 'armour' ? 'armour' : kind === 'subclasses' ? 'subclass' : kind.replace(/s$/, '')}: give it a name of its own, so nobody takes it for the SRD's`);
+  if (typeof e.name === 'string' && table && srdNames(table).has(nameKey(e.name))) say(`the name "${e.name}" is the name of an SRD ${kind === 'armour' ? 'armour' : kind === 'subclasses' ? 'subclass' : kind === 'species' ? 'species' : kind.replace(/s$/, '')}: give it a name of its own, so nobody takes it for the SRD's`);
 }
 
 // One entry of one kind, by the linter of its kind (Decision 6). Strict by default: then the entry's budget first (and
@@ -4209,6 +4365,7 @@ function lintRules(kind, e, say, { homebrew, pack, srd }) {
 const ENTRY_LINTERS = {
   spells: lintSpell, monsters: (e, say) => lintMonster(e, say), summons: lintSummonBlock, conditions: lintCondition, objects: lintObject, classes: lintClass,
   weapons: lintWeapon, armour: lintArmour, feats: lintFeatDef, items: lintItem,
+  species: (e, say, c) => lintSpecies(e, say, { spell: spellLookup(c?.srd ?? SRD_REF, c?.pack, c?.spells), list: (id) => (classTableOf(c?.srd ?? SRD_REF) ? Object.hasOwn(classTableOf(c?.srd ?? SRD_REF), id) : undefined) }),
   subclasses: (e, say, c) => lintSubclass(e, say, { srd: c?.srd, feat: featLookup(c?.pack, c?.feats), weapon: weaponLookup(c?.srd ?? SRD_REF, c?.pack, c?.weapons), spell: spellLookup(c?.srd ?? SRD_REF, c?.pack, c?.spells), monster: monsterLookup(c?.srd ?? SRD_REF, c?.pack, undefined) }),
 };
 const asSet = (x) => (x === undefined || x === null ? undefined : x instanceof Set ? x : new Set(x));

@@ -1,0 +1,64 @@
+== species hb-ember-folk-ash-born
+"Ash-born", a species: a Humanoid, Medium, Speed 25 feet.
+A character names it on its sheet. Its traits come in at the character level (its levels in every class, added up), and their numbers go by that level and by the character's Proficiency Bonus.
+The character's Speed is 25 feet from the species: a sheet that also gives a Speed of its own is refused.
+5 traits, in the order of the character level at which each comes in:
+Level 1: "Ash Sight" (tier auto: the engine plays all of it).
+  The character gets what follows (the engine makes these a feature of the character, as for a class's own features).
+  Senses: darkvision 60 feet; a sense the holder already has at a longer range stays as it is.
+Level 1: "Cold Blood" (tier auto: the engine plays all of it).
+  The character gets what follows (the engine makes these a feature of the character, as for a class's own features).
+  Changes to rolls and numbers:
+  Advantage on saving throws to avoid or end the Frightened condition.
+  Resistance to cold damage: such damage is halved.
+Level 1: "Hearth Vigour" (tier auto: the engine plays all of it).
+  The character gets what follows (the engine makes these a feature of the character, as for a class's own features).
+  1 for each character level Hit Points added to the holder's maximum.
+Level 1: "Kindle Step" (tier auto: the engine plays all of it).
+  It has 1 times the Proficiency Bonus uses, which all come back on a Short Rest or a Long Rest.
+  The character gets what follows (the engine makes these a feature of the character, as for a class's own features).
+  Gives the holder an action to use with the feature action. It takes a Bonus Action.
+    It spends 1 use of the holder's feature "hb-ember-folk-kindle-step". Only a holder who has the feature "hb-ember-folk-kindle-step" gets anything from this.
+    It also takes the actions named in the entry.
+    The holder gains a number equal to the Proficiency Bonus of Temporary Hit Points; they replace what it has only if they are more.
+Level 1: "Ember Tongue" (tier manual: the DM plays it, and the engine only shows its text).
+  It is always on. The engine applies nothing for it.
+  The engine does not do this; the DM does this: "You can speak with a fire that has burned for a day; the DM says what it knows."
+
+"Hearth": the sheet picks one of 2, once, and the character has that one's traits beside the species' own. A sheet that does not pick is refused.
+
+  "Banked": 1 trait.
+  Level 3: "Banked Coal" (tier auto: the engine plays all of it).
+    The character gets what follows (the engine makes these a feature of the character, as for a class's own features).
+    Resistance to fire damage: such damage is halved.
+
+  "Flaring": 2 traits.
+  Level 3: "Flare Sight" (tier auto: the engine plays all of it).
+    The character gets what follows (the engine makes these a feature of the character, as for a class's own features).
+    Senses: darkvision 120 feet; a sense the holder already has at a longer range stays as it is.
+  Level 5: "Flare" (tier auto: the engine plays all of it).
+    It has 1 use, which all come back on a Long Rest.
+    The character gets what follows (the engine makes these a feature of the character, as for a class's own features).
+    Gives the holder an action to use with the feature action. It takes a Bonus Action.
+      It spends 1 use of the holder's feature "hb-ember-folk-flare". Only a holder who has the feature "hb-ember-folk-flare" gets anything from this.
+      The holder gains +5 Temporary Hit Points; they replace what it has only if they are more.
+7 of 8 features are played entirely by the engine (7 auto, 0 assist, 1 manual).
+Tier: manual (at least one trait is the DM's to play; each trait says which). It is the lowest tier among its traits, every lineage option's counted.
+Not checked against any rulebook.
+If the pack is not at the table, a character that names this species keeps the name and has none of its traits; the DM is told.
+DM: "Ember Tongue": "You can speak with a fire that has burned for a day; the DM says what it knows."
+
+== species hb-ember-folk-lampwing
+"Lampwing", a species: a Fey, Small or Medium, Speed 30 feet.
+A character names it on its sheet. Its traits come in at the character level (its levels in every class, added up), and their numbers go by that level and by the character's Proficiency Bonus.
+The sheet picks the size: Small or Medium (Small when it names none).
+The character's Speed is 30 feet from the species: a sheet that also gives a Speed of its own is refused.
+The character is a Fey, not a Humanoid: a spell or an effect that takes only Humanoids does not take it.
+1 trait, in the order of the character level at which each comes in:
+Level 1: "Glow Sight" (tier auto: the engine plays all of it).
+  The character gets what follows (the engine makes these a feature of the character, as for a class's own features).
+  Senses: darkvision 30 feet; a sense the holder already has at a longer range stays as it is.
+1 of 1 feature is played entirely by the engine (1 auto, 0 assist, 0 manual).
+Tier: auto (the engine plays every trait). It is the lowest tier among its traits, every lineage option's counted.
+Not checked against any rulebook.
+If the pack is not at the table, a character that names this species keeps the name and has none of its traits; the DM is told.

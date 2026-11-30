@@ -298,7 +298,7 @@ export function readEntry(kind, entry, ctx = {}) {
     return { kind: (typeof kind === 'string' && Object.hasOwn(KIND_NAMES, kind) ? KIND_NAMES[kind] : typeof kind === 'string' ? kind.slice(0, 20) : ''), title: '(unreadable entry)', tier: null, lines: ['The reader could not read this entry. It cannot be approved.'], doesNot: [], numbers: [], text: null, problems: ['The entry could not be read.'], hash: null, refused: null, refusals: [] };
   }
 }
-const PLURAL = { spell: 'spells', monster: 'monsters', item: 'items', feat: 'feats', weapon: 'weapons', armour: 'armour', object: 'objects', subclass: 'subclasses' };
+const PLURAL = { spell: 'spells', monster: 'monsters', item: 'items', feat: 'feats', weapon: 'weapons', armour: 'armour', object: 'objects', subclass: 'subclasses', species: 'species' };
 // Would a table load this entry? Strict mode's answer (schema.js `lintEntry`), asked for homebrew only.
 function refusal(kind, entry, ctx, r) {
   r.refused = null; r.refusals = [];
@@ -317,9 +317,9 @@ function refusal(kind, entry, ctx, r) {
 
 // The kinds of entry (the pack's list names, and the singular) and which of them are read so far.
 export const KIND_NAMES = { spell: 'spell', spells: 'spell', monster: 'monster', monsters: 'monster', item: 'item', items: 'item', feat: 'feat', feats: 'feat',
-  weapon: 'weapon', weapons: 'weapon', armour: 'armour', armor: 'armour', object: 'object', objects: 'object', subclass: 'subclass', subclasses: 'subclass' };
-export const READ_KINDS = ['spell', 'monster', 'item', 'feat', 'weapon', 'armour', 'object', 'subclass'];
-const IS_THE = { spell: 'a spell', monster: 'a monster', item: 'an item', feat: 'a feat', weapon: 'a weapon', armour: 'an armour', object: 'an object', subclass: 'a subclass' };
+  weapon: 'weapon', weapons: 'weapon', armour: 'armour', armor: 'armour', object: 'object', objects: 'object', subclass: 'subclass', subclasses: 'subclass', species: 'species' };
+export const READ_KINDS = ['spell', 'monster', 'item', 'feat', 'weapon', 'armour', 'object', 'subclass', 'species'];
+const IS_THE = { spell: 'a spell', monster: 'a monster', item: 'an item', feat: 'a feat', weapon: 'a weapon', armour: 'an armour', object: 'an object', subclass: 'a subclass', species: 'a species' };
 
 function readOrThrow(kind, entry) {
   const problems = [];
@@ -333,7 +333,7 @@ function readOrThrow(kind, entry) {
     const why = over ? 'This entry is too large or too deeply nested to read. It cannot be approved.' : `This is not ${IS_THE[k]} entry (it is not an object). It cannot be approved.`;
     return { kind: k, title: '(unreadable entry)', tier: null, lines: [why], doesNot: [], numbers: [], text: null, problems: [...problems, why], hash: null, refused: null, refusals: [] };
   }
-  const MAKE = { monster: MonsterReading, item: ItemReading, feat: FeatReading, weapon: WeaponReading, armour: ArmourReading, object: ObjectReading, subclass: SubclassReading };
+  const MAKE = { monster: MonsterReading, item: ItemReading, feat: FeatReading, weapon: WeaponReading, armour: ArmourReading, object: ObjectReading, subclass: SubclassReading, species: SpeciesReading };
   const R = new (MAKE[k] ?? Reading)(e, problems);
   R[MAKE[k] ? k : 'spell']();
   return R.result(sha256(canonical(e)));
@@ -405,8 +405,11 @@ class Reading {
     if (typeof v.column === 'string') return `the die the class table gives in its column ${shown(v.column)} at the class level`;
     if (isObj(v.byLevel) && Object.keys(v.byLevel).length && Object.values(v.byLevel).every(isDice)) {
       for (const [l, x] of Object.entries(v.byLevel)) this.num(`${at}.byLevel.${l}`, x, 'dice');
-      return list(Object.entries(v.byLevel).sort((a, b) => a[0] - b[0]).map(([l, x]) => `${x} from class level ${l}`));
+      return list(Object.entries(v.byLevel).sort((a, b) => a[0] - b[0]).map(([l, x]) => `${x} from ${this.lvWord ?? 'class level'} ${l}`));
     }
+    // A flat amount by the Proficiency Bonus or by level (derive.js bakes it to a number: a species' Bonus Action that gives Temporary Hit Points equal to the Proficiency Bonus).
+    if (isInt(v.prof) && Object.keys(v).length === 1) { this.num(`${at}.prof`, v.prof, 'times the Proficiency Bonus'); return `a number equal to ${v.prof === 1 ? '' : `${v.prof} times `}the Proficiency Bonus of`; }
+    if (isInt(v.perLevel) && Object.keys(v).length === 1) { this.num(`${at}.perLevel`, v.perLevel, `for each ${this.lvWord === 'character level' ? 'character level' : 'class level'}`); return `${v.perLevel} for each ${this.lvWord === 'character level' ? 'character level' : 'class level'} of`; }
     return null;
   }
   // `addMod: "wis"` on a step of a subclass: the modifier is added where derive.js bakes the step.
@@ -1598,6 +1601,8 @@ function modPhrase(m, at) {
     else if (isObj(val) && typeof val.mod === 'string' && ABILITIES.includes(val.mod)) { if (isInt(val.min)) this.num(`${at}.value.min`, val.min, 'least'); v = `the ${ABILITY_WORDS[val.mod]} modifier${isInt(val.min) ? ` (at least ${val.min})` : ''}`; }
     else if (isObj(val) && isObj(val.byLevel)) { for (const [l, x] of Object.entries(val.byLevel)) if (typeof x === 'number' || isDice(x)) this.num(`${at}.value.byLevel.${l}`, x, 'by class level'); v = `an amount that grows with the class level (${list(Object.entries(val.byLevel).slice(0, 20).map(([l, x]) => `${x} from level ${l}`))})`; }
     else if (isObj(val) && typeof val.column === 'string') v = 'an amount from the class table';
+    // `{ speed: 1 }` (docs/specs/species.md, S8; derive.js `ownSpeed`): the creature's own Speed, put in when its record is made.
+    else if (isObj(val) && val.speed === 1 && hook === 'speed.fly' && op === 'set') { this.num(`${at}.value.speed`, 1, 'times its Speed'); v = 'the holder\'s own Speed, as its sheet gives it when the character is made (a change to its Speed in play does not change this number)'; }
     // Addition F: the number the damage step just before it rolled (effects.js: the same roll, not another).
     else if (isObj(val) && val.rolled === true && op === 'add') return `an addition to ${noun} equal to the number the damage step just before it rolled (the same roll, not a new one)`;
     else { this.bad(`${at}: the modifier's value is not a number${op === 'add' ? ' or dice' : ''}.`); v = '(an unreadable amount)'; }
@@ -2373,7 +2378,7 @@ export const FEAT_TIER_WORDS = {
 };
 // The keys the item linter refuses in an item's `grants` (a class's own: lintItem). A test holds this equal to the linter's refusals.
 export const ITEM_NO_GRANTS = ['action', 'reaction', 'extraAttack', 'sneak', 'martialArts', 'freeCast', 'metamagic', 'metamagicMax', 'exchange', 'swap', 'restore', 'recover', 'cure', 'skills', 'expertise', 'cantrips',
-  'spellLists', 'spells', 'proficiency', 'hp', 'formOf', 'triggers'];
+  'spellLists', 'spells', 'proficiency', 'hp', 'formOf', 'triggers', 'innate'];
 // Where the engine looks for a grant, apart from what a feature does for a class: features of a class only (derive.js reads them through `classFeatures`, or by the class a feature belongs to,
 // and a feat's or an item's feature belongs to none), so a feat or an item that holds the key changes nothing. A test runs derive to hold this to the engine.
 export const GRANTS_CLASS_ONLY = ['attune', 'spells', 'spellLists', 'cantrips'];
@@ -2443,6 +2448,24 @@ export const GRANT_WORDS = {
     this.line(`Adds ${conds(v.conditions)} to what the holder's pool of healing ${shown(v.of)} can remove, at that pool's own cost. ${featureNote(v.of)}`, 1);
   },
   freeCast(v, at) { this.freeCastLines(v, at); },
+  // `innate` (docs/specs/species.md, S2; derive.js, `innateOf`): spells known outside every class's count, cast with the ability the sheet chose for the species
+  // (or the one a class's feature names); `pick` leaves a choice to the sheet.
+  innate(v, at) {
+    if (!isObj(v)) return this.bad(`${at} is not { spells, pick, ability }.`);
+    this.odd(v, ['spells', 'pick', 'ability'], 'The innate spells');
+    const ids = Array.isArray(v.spells) && v.spells.every((x) => typeof x === 'string') ? v.spells.slice(0, 10) : null;
+    if (v.spells !== undefined && !ids) this.bad(`${at}.spells is not a list of spell ids.`);
+    const how = this.kind === 'species' ? 'the ability the sheet chose for the species' : Object.hasOwn(ABILITY_WORDS, v.ability) ? ABILITY_WORDS[v.ability] : null;
+    if (!how) { this.bad(`${at}.ability is not an ability.`); this.dm('Saying which ability these spells are cast with: the engine cannot tell, and gives none of them.'); }
+    const p = v.pick;
+    if (p !== undefined && !(isObj(p) && typeof p.list === 'string' && isInt(p.level) && isInt(p.n))) return this.bad(`${at}.pick is not { list, level, n }.`);
+    if (p) { this.num(`${at}.pick.level`, p.level, 'spell level'); this.num(`${at}.pick.n`, p.n, 'spells'); }
+    const what = p ? `${p.n} ${p.level === 0 ? `cantrip${p.n === 1 ? '' : 's'}` : `level ${p.level} spell${p.n === 1 ? '' : 's'}`} of the ${nameOf('classes', p.list)} list` : null;
+    if (ids?.length) this.line(`The holder knows ${list(ids.map((x) => nameOf('spells', x)), 'and')} and always has ${ids.length === 1 ? 'it' : 'them'} ready, cast with ${how ?? 'an ability the reader cannot read'}. ${ids.length === 1 ? 'It counts' : 'They count'} against no class's cantrips or prepared spells; a spell the table does not have is left out.`, 1);
+    if (p) this.line(ids?.length ? `The sheet may name ${what} in ${ids.length === 1 ? 'its' : 'their'} place; until it does, the spell${ids.length === 1 ? '' : 's'} above stand${ids.length === 1 ? 's' : ''}. The engine does not change the pick in play: the DM sets it on the sheet.`
+      : `The sheet names ${what}, known and always ready, cast with ${how ?? 'an ability the reader cannot read'}; a sheet that names none is refused. The engine does not change the pick in play: the DM sets it on the sheet.`, 1);
+    if (!ids?.length && !p) this.bad(`${at} names no spells and no pick.`);
+  },
   conditionImmune(v) {
     if (!Array.isArray(v) || !v.length || !v.every((c) => CONDITIONS.includes(c))) return this.bad('`conditionImmune` is not a list of conditions.');
     this.line(`Immune to ${conds(v)}: the engine never gives the holder ${v.length > 1 ? 'any of them' : 'that condition'}.`, 1);
@@ -2484,6 +2507,19 @@ export const GRANT_WORDS = {
     if (v.on === 'saveFailed') {
       if (isInt(v.range)) this.num(`${at}.range`, v.range, 'feet');
       return this.line(`A Reaction, taken by a standing instruction: when the holder or an ally within ${isInt(v.range) ? v.range : '?'} feet fails a saving throw against an effect that would apply ${conds(v.conditions)}, the save is rolled again with Advantage.`, 1);
+    }
+    // A Reaction to damage that spends a use of its feature (docs/specs/species.md, S10; engine/resolve.js `lessenDamage`, `strikeSource`).
+    if (v.on === 'damaged' && v.cut !== undefined) {
+      if (!isObj(v.cut) || !isDice(v.cut.dice)) return this.bad(`${at}.cut is not { dice, add }.`);
+      this.num(`${at}.cut.dice`, v.cut.dice, 'dice');
+      if (Array.isArray(v.cut.add)) v.cut.add.forEach((x, j) => amountNums(this, x, `${at}.cut.add.${j}`, 'amount'));
+      const add = Array.isArray(v.cut.add) && v.cut.add.length ? ` plus ${list(v.cut.add.map((x) => (isObj(x) && typeof x.mod === 'string' && ABILITY_WORDS[x.mod] ? `the ${ABILITY_WORDS[x.mod]} modifier` : amountWord(x))), 'and')}` : '';
+      return this.line(`A Reaction, taken by a standing instruction ("never" until it is set to "always" or "ask"): when the holder takes damage, of any kind and from anything, and the feature has a use left, the use and the Reaction are spent and the damage is reduced by ${v.cut.dice}${add}, before Resistance is counted.`, 1);
+    }
+    if (v.on === 'damaged' && v.effects !== undefined) {
+      if (isInt(v.within)) this.num(`${at}.within`, v.within, 'feet'); else this.bad(`${at}.within is not a whole number of feet.`);
+      this.line(`A Reaction, taken by a standing instruction ("never" until it is set to "always" or "ask"): when the holder takes damage from a creature within ${isInt(v.within) ? v.within : '?'} feet and is still up, and the feature has a use left, the use and the Reaction are spent and what follows happens to that creature. A creature of the party does not answer one the party does not know is there.`, 1);
+      return this.stepsUnder(v.effects, `${at}.effects`, 'that creature', undefined, 2);
     }
     if (v.on === 'damaged' && v.resist === true) return this.line('A Reaction, taken by a standing instruction: when the holder takes damage, it gains Resistance to that type of damage to the end of the turn.', 1);
     if (v.on === 'damaged') {
@@ -2561,7 +2597,7 @@ export const GRANT_WORDS = {
       // From a short list (#544): picked on the sheet's choices for this feature, and the Expertise is in the same skills.
       const names = v.from.filter((k) => typeof k === 'string' && Object.hasOwn(SKILLS, k)).slice(0, 20).map((k) => cap1(k.replace(/-/g, ' ')));
       if (!names.length) return this.bad(`${at}.from is not a list of skills.`);
-      this.line(`${v.n} skill${v.n === 1 ? '' : 's'}, chosen on the holder's sheet from ${list(names, 'or')}; one the holder already has may be chosen, and gives no second proficiency.`, 1);
+      this.line(`${v.n} skill${v.n === 1 ? '' : 's'}, chosen on the holder's sheet from ${list(names, 'or')}; ${this.kind === 'species' ? 'a sheet that lists the chosen skill among its background\'s skills too is told to take it out' : 'one the holder already has may be chosen, and gives no second proficiency'}.`, 1);
       if (v.expertise === true) this.line(`The holder has Expertise in ${v.n === 1 ? 'it' : 'them'}: the Proficiency Bonus is doubled for checks with ${v.n === 1 ? 'that skill' : 'those skills'}.`, 1);
       return;
     }
@@ -2623,6 +2659,11 @@ export const GRANT_WORDS = {
     this.line(`Gives a hit one more effect: ${v.after !== undefined ? `once a turn, after the feature ${shown(v.after)} was used that turn, the holder may give up Advantage on one Strength attack roll; on a hit it deals ${isDice(v.dice) ? v.dice : '(unreadable dice)'} more damage of the attack's type and` : 'the holder may add to the options of its Brutal Strike:'} one of ${list(names, 'or')} happens to the target. The engine runs it only for a holder who has that feature.`, 1);
   },
   relentless(v, at) {
+    // `{ hp }` alone (docs/specs/species.md, S7; engine/resolve.js `relentless`): no effect need be going and no save is made; it spends a use of its feature.
+    if (isObj(v) && Object.keys(v).length === 1 && v.hp !== undefined) {
+      amountNums(this, v.hp, `${at}.hp`, 'Hit Points');
+      return this.line(`When the holder drops to 0 Hit Points without being killed outright, and this feature has a use left, the use is spent and the holder is left with ${amountWord(v.hp)} Hit Point${v.hp === 1 ? '' : 's'} instead. No save is made and nobody is asked; with no use left nothing happens.`, 1);
+    }
     if (!isObj(v) || !isInt(v.dc) || !isInt(v.step)) return this.bad(`${at} is not { while, dc, step, hp }.`);
     this.num(`${at}.dc`, v.dc, 'DC'); this.num(`${at}.step`, v.step, 'DC');
     amountNums(this, v.hp, `${at}.hp`, 'Hit Points');
@@ -2688,6 +2729,9 @@ export const GRANT_WORDS = {
   },
   missed(v) { this.line(`When the holder misses with an attack roll, it gets a modifier against that target only, until the ${isObj(v) && isObj(v.ends) && v.ends.on === 'turnStart' ? 'start' : 'end'} of its next turn: ${isObj(v) && isObj(v.modifier) && HOOKS.includes(v.modifier.on) && OPS.includes(v.modifier.op) ? modPhrase.call(this, v.modifier, 'grants.missed.modifier') : 'a change the reader cannot read'}.`, 1); },
   evasion() { this.line('A Dexterity save for half damage does no damage on a success and half on a failure, while the holder is not Incapacitated.', 1); },
+  // Luck and Halfling Nimbleness (docs/specs/species.md, S11 and S12; engine/rolls.js `d20`, engine/world.js `moveOptions`).
+  lucky(v, at) { if (v !== true) return this.bad(`${at} is not true.`); this.line('When a d20 the holder rolls for an attack roll, an ability check (Initiative is one) or a saving throw (a Death Saving Throw is one) shows a 1, it is rolled again, once, and the new roll is used whatever it shows. Nobody is asked: a new roll is never worse than a 1. With Advantage or Disadvantage each d20 that shows a 1 is rolled again.', 1); },
+  nimble(v, at) { if (v !== true) return this.bad(`${at} is not true.`); this.line('The holder may move through the space of any creature at least one size larger than itself, whoever it is. It may not end its move there (nobody ends a move in another creature\'s space), and a hostile creature\'s space still costs twice the movement.', 1); },
   surfaces() { this.line('While the holder wears no armor and holds no Shield, it moves across water without falling in, and may not stop there. Vertical surfaces are the DM\'s.', 1); this.dm('Letting the holder run up a vertical surface.'); },
   selfCure(v) { this.line(`At the end of each of the holder's turns, one of ${conds(isObj(v) ? v.conditions : [])} it has ends (the first of the list).`, 1); },
   allTypes(v) { this.line(`The Reaction of the feature ${shown(v?.of)} is taken against an attack of any damage type. ${featureNote(v?.of)}`, 1); },
@@ -2788,7 +2832,7 @@ class GrantReading extends Reading {
     if (!named && !byList) return this.bad(`${at} names neither a list of spells nor a spell list with a highest level.`);
     if (named && byList) this.bad(`${at} names both a spell list and spells.`);
     if (isInt(v.maxLevel)) this.num(`${at}.maxLevel`, v.maxLevel, 'spell level'); else if (byList) this.bad(`${at}.maxLevel is not a spell level.`);
-    this.line(`Lets the holder cast spells without a slot, through this ${this.kind === 'subclass' ? 'feature' : this.kind}, with the cast action naming it (a "via" cast). The save DC and attack bonus are the holder's own spellcasting ones; a holder with no spellcasting uses a modifier of 0.`, 1);
+    this.line(`Lets the holder cast spells without a slot, through this ${this.kind === 'subclass' || this.kind === 'species' ? 'feature' : this.kind}, with the cast action naming it (a "via" cast). The save DC and attack bonus are the holder's own spellcasting ones; a holder with no spellcasting uses a modifier of 0.`, 1);
     const asAction = byList || v.time === 'action';
     for (const k of Object.keys(FREECAST_WORDS)) {
       if (v[k] === undefined) continue;
@@ -2812,8 +2856,16 @@ class GrantReading extends Reading {
   // `action`: a use the feature gives (engine/features.js, `feature`).
   actionLines(v, at) {
     if (!isObj(v)) return this.bad(`${at} is not an action.`);
-    this.odd(v, ['time', 'target', 'effects', 'duration', 'cost', 'renew', 'noSpells', 'gain', 'pool', 'firstAttack', 'unless', 'endsWhenIncapacitated', 'cure', 'modes', 'form', 'orCost', 'acts', 'after', 'orSlot', 'zone', 'inForm', 'choice', 'withAttack'], 'The action');
+    this.odd(v, ['time', 'target', 'effects', 'duration', 'cost', 'renew', 'noSpells', 'gain', 'pool', 'firstAttack', 'unless', 'endsWhenIncapacitated', 'cure', 'modes', 'form', 'orCost', 'acts', 'after', 'orSlot', 'zone', 'inForm', 'choice', 'withAttack', 'inAttack', 'largest'], 'The action');
+    if (v.largest !== undefined && v.after !== 'damagingHit') this.bad(`${at}.largest is only for a rider on a hit.`);
     if (!ACTION_TIMES.includes(v.time)) this.bad(`${at}.time is not one the engine knows.`);
+    // A rider on a hit that deals damage (docs/specs/species.md, S9; engine/resolve.js `hitRiders`, reactions.js): never used by hand.
+    if (v.after === 'damagingHit') {
+      const most = v.largest;
+      if (most !== undefined && !Object.hasOwn(SIZE_WORDS, most)) this.bad(`${at}.largest is not a size.`);
+      this.line('Gives the holder a rider on its hits. It is not used by hand and takes no action: the holder\'s standing instruction for it decides ("never" until it is set to "always").', 1);
+      this.line(`In a fight, when the holder hits a creature with an attack roll and deals damage to it, and the instruction is "always", a use is spent and what follows happens to that creature at once${most !== undefined ? `, if it is ${Object.hasOwn(SIZE_WORDS, most) ? cap1(most) : 'of a size the reader cannot read'} or smaller (a larger creature spends nothing)` : ''}: once for the hit, as often as uses last. On a critical hit its damage dice are rolled twice. Nothing happens to a creature the hit put down.`, 2);
+    } else
     this.line(`Gives the holder an action to use with the feature action. It takes ${ACTION_TIME_WORDS[v.time] ?? 'an unreadable time'}${v.time === 'reaction' ? '; the engine does not take Reactions from features, so using it is refused and the DM applies it' : ''}.`, 1);
     if (isObj(v.cost)) {
       if (isInt(v.cost.n)) this.num(`${at}.cost.n`, v.cost.n, 'uses');
@@ -2821,12 +2873,22 @@ class GrantReading extends Reading {
       if (v.cost.slot !== undefined) this.slotCost(v, at);
     }
     if (v.withAttack === true) this.line('It is used when the holder takes the Attack action: it is named on the attack, which it changes the weapon of.', 2);
+    // `inAttack` (docs/specs/species.md, S6; engine/features.js and attacks.js, `attackSeat`).
+    if (v.inAttack !== undefined) {
+      if (v.inAttack === true && v.time === 'action') this.line('In a fight it takes the place of one attack of the Attack action, on the holder\'s own turn: it spends one of the attacks the Attack action has left this turn, or, with none left, the action itself, as a first attack does (the Attack action\'s other attacks are then left to make). Off the holder\'s turn, or with no action and no such attack left, it is refused.', 2);
+      else this.bad(`${at}.inAttack is not true on an action of time "action".`);
+    }
     if (v.orSlot === true) this.line('With its uses spent, the holder may spend a spell slot instead (a Pact Magic slot for a Warlock), and the use comes back.', 2);
     if (v.duration !== undefined) { if (isDuration(v.duration)) { this.line(`What it does lasts ${v.duration === 'instant' ? 'no time' : `up to ${v.duration}`}.`, 2); if (/^\d/.test(v.duration)) this.num(`${at}.duration`, v.duration, 'duration'); } else this.bad(`${at}.duration is not a duration.`); }
     for (const k of ['form', 'gain', 'pool', 'modes', 'orCost', 'acts', 'after', 'orSlot', 'cure', 'unless', 'renew', 'noSpells', 'firstAttack', 'endsWhenIncapacitated']) if (v[k] !== undefined) deepNums(this, v[k], `${at}.${k}`, 'amount');
     if (v.form !== undefined) this.line('It lets the holder take the shape of a creature of the pack, as the entry limits it.', 2);
     if (v.gain !== undefined) this.line('It gives the holder an extra action, or extra attacks, as the entry says.', 2);
     if (v.pool === true) this.line('It spends points from a pool of healing on a creature.', 2);
+    // Where a mode is aimed by a target of its own (species.md, S5), the action's own target is said too: it is what the other modes use.
+    if (Array.isArray(v.modes) && v.modes.some((m) => isObj(m) && isObj(m.target) && m.target.near === undefined) && isObj(v.target)) {
+      if (isObj(v.target.area)) deepNums(this, v.target.area, `${at}.target.area`, 'feet');
+      this.line(`It is aimed at ${targetWords(v.target)}, unless the way picked has a target of its own.`, 2);
+    }
     if (Array.isArray(v.modes)) this.line(`It does one of ${v.modes.length} things, picked when it is used.`, 2);
     // Addition G of docs/specs/homebrew-subclasses.md: a mode may have a price of its own, or none, and a second creature near the first may take the damage.
     if (Array.isArray(v.modes)) for (const m of v.modes) {
@@ -2834,6 +2896,8 @@ class GrantReading extends Reading {
       const nm = typeof m.name === 'string' && m.name.trim() ? qt(m.name, 60) : 'a mode';
       if (m.free === true) this.line(`The ${nm} way costs nothing: it spends no use of anything, whatever the action costs otherwise.`, 3);
       else if (isObj(m.cost)) this.line(`The ${nm} way spends ${isInt(m.cost.n) ? m.cost.n : 1} use${m.cost.n > 1 ? 's' : ''} of the holder's feature ${shown(m.cost.resource)} instead of what the action costs otherwise. ${featureNote(m.cost.resource)}`, 3);
+      // A mode aimed by a target of its own (docs/specs/species.md, S5; engine/features.js).
+      if (isObj(m.target) && m.target.near === undefined) this.line(`In the ${nm} way it is aimed by a target of its own, not the action's: ${targetWords(m.target)}.`, 2);
       if (isObj(m.target) && m.target.near !== undefined) this.nearLine(m.target.near, `${at}.modes.${v.modes.indexOf(m)}.target.near`, `In the ${nm} way, `);
     }
     if (isObj(v.target) && v.target.near !== undefined) this.nearLine(v.target.near, `${at}.target.near`, '');
@@ -3192,6 +3256,7 @@ class SubclassReading extends GrantReading {
   constructor(def, problems) {
     super(def, problems);
     this.kind = 'subclass'; this.fields = SUBCLASS_FIELDS; this.sub = true;
+    this.lvWord = 'class level';                // what a feature's level counts: a species' is the character's (SpeciesReading)
     this.tally = { auto: 0, assist: 0, manual: 0, played: 0, all: 0 };
     this.cls = null;
   }
@@ -3244,12 +3309,11 @@ class SubclassReading extends GrantReading {
     return `${tier}: ${SUBCLASS_TIER_WORDS[tier]}`;
   }
   // One feature: what it is, its uses, what it grants, its options, and (assist or manual) what the DM does.
-  sFeature(f, i) {
-    const at = `features.${i}`;
+  sFeature(f, i, at = `features.${i}`) {
     if (!isObj(f)) { this.bad(`${at} is not a feature.`); return this.line('(A feature the reader cannot read.)', 1); }
-    this.odd(f, SUBCLASS_FEATURE_FIELDS, `Feature ${i + 1}`);
+    this.odd(f, this.kind === 'species' ? [...SUBCLASS_FEATURE_FIELDS, 'feat'] : SUBCLASS_FEATURE_FIELDS, `Feature ${i + 1}`);
     const lv = isInt(f.level) ? f.level : null;
-    if (lv === null) this.bad(`${at}.level is not a whole number.`); else this.num(`${at}.level`, lv, 'class level');
+    if (lv === null) this.bad(`${at}.level is not a whole number.`); else this.num(`${at}.level`, lv, this.lvWord);
     if (!TIERS.includes(f.tier)) this.bad(`${at}.tier is not auto, assist or manual.`);
     const name = typeof f.name === 'string' && f.name.trim() ? qt(f.name, 60) : '(no name)';
     const head = this.lines.length;
@@ -3260,13 +3324,18 @@ class SubclassReading extends GrantReading {
     const g = f.grants;
     if (g !== undefined) this.sGrants(g, `${at}.grants`);
     // A feature with uses and no action of its own is spent by hand (engine/features.js, `feature`): its text goes to the DM.
-    if (isObj(f.uses) && !(isObj(g) && ['action', 'freeCast', 'initiative', 'exchange', 'swap'].some((k) => g[k] !== undefined))) {
+    // (Not one whose uses a Reaction spends, or that keeps its creature up at 0 Hit Points: the `feature` action refuses those; species.md, S7 and S10.)
+    if (isObj(f.uses) && !(isObj(g) && (['action', 'freeCast', 'initiative', 'exchange', 'swap', 'reaction'].some((k) => g[k] !== undefined) || (isObj(g.relentless) && g.relentless.while === undefined)))) {
       this.line('Using it spends one use. It has no action of its own, so the engine sends its text to the DM, who applies it.', 1);
       this.dm(`Applying ${name} when it is used.`);
     }
     if (f.options !== undefined) this.sOptions(f, at);
     else if (f.pick !== undefined) this.bad(`${at}.pick is given without options.`);
-    if (g === undefined && f.options === undefined && f.uses === undefined) this.line(f.tier === 'auto' ? 'It grants nothing, so the engine has nothing to apply: it should not be auto.' : 'It is always on. The engine applies nothing for it.', 1);
+    // A species' feature that is a place for an Origin feat (docs/specs/species.md, S4; derive.js, `originSlots`).
+    if (this.kind === 'species' && f.feat !== undefined) {
+      if (f.feat === 'origin') this.line('It is a place for an Origin feat: the sheet takes one feat of the Origin category there (the place "species"), and the engine plays that feat as any other. A species without such a trait has no such place.', 1);
+      else this.bad(`${at}.feat is not "origin".`);
+    } else if (g === undefined && f.options === undefined && f.uses === undefined) this.line(f.tier === 'auto' ? 'It grants nothing, so the engine has nothing to apply: it should not be auto.' : 'It is always on. The engine applies nothing for it.', 1);
     if (f.tier === 'assist' || f.tier === 'manual') {
       const text = typeof f.text === 'string' && f.text.trim() ? plain(f.text, READER_LIMITS.quote) : null;
       if (!text) this.bad(`${at}.text is missing.`);
@@ -3277,7 +3346,7 @@ class SubclassReading extends GrantReading {
       this.tally[f.tier]++; this.tally.all++;
       if (f.tier === 'auto' && this.doesNot.length === dm0 && this.never === never0) this.tally.played++;
     }
-    if (this.lines.length > head) this.lines[head] = `${lv === null ? 'Level ?' : `Level ${lv}`}: ${name} (tier ${TIERS.includes(f.tier) ? this.tierWords(f.tier, dm0, never0) : 'unreadable'}).`;
+    if (this.lines.length > head) this.lines[head] = `${'  '.repeat(this.base)}${lv === null ? 'Level ?' : `Level ${lv}`}: ${name} (tier ${TIERS.includes(f.tier) ? this.tierWords(f.tier, dm0, never0) : 'unreadable'}).`;
   }
   // `uses`: { max, recharge, short? } (derive.js builds the count; engine/rests.js brings it back).
   sUses(u, at, depth) {
@@ -3290,8 +3359,8 @@ class SubclassReading extends GrantReading {
     let back;
     if (typeof r === 'string' && Object.hasOwn(SUBCLASS_RECHARGE_WORDS, r)) back = SUBCLASS_RECHARGE_WORDS[r];
     else if (isObj(r) && Object.keys(r).length && Object.entries(r).every(([l, x]) => isInt(+l) && Object.hasOwn(SUBCLASS_RECHARGE_WORDS, x))) {
-      back = `${list(Object.entries(r).sort((a, b) => a[0] - b[0]).map(([l, x]) => `${SUBCLASS_RECHARGE_WORDS[x]} from class level ${l}`), 'and')} (the engine takes the last one the class has reached)`;
-      for (const l of Object.keys(r)) this.num(`${at}.recharge.${l}`, +l, 'class level');
+      back = `${list(Object.entries(r).sort((a, b) => a[0] - b[0]).map(([l, x]) => `${SUBCLASS_RECHARGE_WORDS[x]} from ${this.lvWord} ${l}`), 'and')} (the engine takes the last one the ${this.lvWord === 'class level' ? 'class' : 'character'} has reached)`;
+      for (const l of Object.keys(r)) this.num(`${at}.recharge.${l}`, +l, this.lvWord);
     } else { this.bad(`${at}.recharge is not short, long or a rest for each class level.`); back = 'at a time the reader cannot read'; }
     this.line(`It has ${n}, which all come back ${back}.`, depth);
     if (u.short !== undefined) { if (isInt(u.short)) { this.num(`${at}.short`, u.short, 'uses'); this.line(r === 'short' ? `Its "short" number, ${u.short}, is not used: all of its uses come back on a Short Rest anyway.` : `Where they come back on a Long Rest, ${u.short} of them also come${u.short === 1 ? 's' : ''} back on a Short Rest.`, depth + 1); } else this.bad(`${at}.short is not a whole number.`); }
@@ -3324,8 +3393,8 @@ class SubclassReading extends GrantReading {
     if (!TIERS.includes(o.tier)) this.bad(`${at}.tier is not auto, assist or manual.`);
     const head = this.lines.length;
     this.line('', 1);
-    const dm0 = this.doesNot.length, never0 = this.never;
-    this.base = 1;
+    const dm0 = this.doesNot.length, never0 = this.never, b0 = this.base;      // `b0`: a lineage option's features sit one deeper (SpeciesReading)
+    this.base = b0 + 1;
     try {
       if (o.requires !== undefined) this.sRequires(o.requires, `${at}.requires`, listed, siblings);
       if (o.uses !== undefined) this.sUses(o.uses, `${at}.uses`, 1);
@@ -3347,17 +3416,18 @@ class SubclassReading extends GrantReading {
         this.line(`${o.tier === 'manual' ? 'The engine does not do this; the DM does this' : 'Beyond the lines above, the DM does this'}: "${text ?? '(no text)'}"`, 1);
         this.dm(`${name}: "${text ?? '(no text)'}"`);
       }
-    } finally { this.base = 0; }
-    if (this.lines.length > head) this.lines[head] = `  Option ${name} (tier ${TIERS.includes(o.tier) ? this.tierWords(o.tier, dm0, never0) : 'unreadable'}):`;
+    } finally { this.base = b0; }
+    if (this.lines.length > head) this.lines[head] = `${'  '.repeat(b0)}  Option ${name} (tier ${TIERS.includes(o.tier) ? this.tierWords(o.tier, dm0, never0) : 'unreadable'}):`;
   }
   // An option's prerequisite: checked by `validate` only for a feature whose player picks a list (derive.js).
   sRequires(q, at, listed, siblings = []) {
     if (!isObj(q)) return this.bad(`${at} is not { level, option, spell }.`);
     this.odd(q, SUBCLASS_REQUIRES_FIELDS, 'The prerequisite');
     const bits = [];
-    if (isInt(q.level)) { this.num(`${at}.level`, q.level, 'class level'); bits.push(`class level ${q.level}`); } else if (q.level !== undefined) this.bad(`${at}.level is not a whole number.`);
+    if (isInt(q.level)) { this.num(`${at}.level`, q.level, this.lvWord); bits.push(`${this.lvWord} ${q.level}`); } else if (q.level !== undefined) this.bad(`${at}.level is not a whole number.`);
     if (q.option !== undefined) { const sib = siblings.find((x) => isObj(x) && x.id === q.option); bits.push(`the option ${sib && typeof sib.name === 'string' && sib.name.trim() ? qt(sib.name, 60) : shown(q.option)} chosen with it`); }
     if (q.spell !== undefined) bits.push(`the spell ${nameOf('spells', q.spell)} among the spells the class knows`);
+    if (q.spell !== undefined && this.kind === 'species') this.bad(`${at}.spell: a species option cannot require a spell.`);
     this.line(`Needs ${bits.length ? list(bits) : 'something the reader cannot read'}.${listed ? ' A sheet that picks it without that is refused.' : ' The engine checks this only for a feature whose player picks a list, so for a single choice the DM sees to it.'}`, 1);
     if (!listed) this.dm('Seeing that the option is chosen only by a character that meets its prerequisite.');
   }
@@ -3380,6 +3450,112 @@ class SubclassReading extends GrantReading {
   }
 }
 const aAn = (w) => (/^[aeiou]/i.test(w) ? 'an' : 'a');
+// A target in a few words, for a mode's own (the numbers are read out where the mode's are: `deepNums`).
+function targetWords(t) {
+  if (t.self === true) return 'the holder itself';
+  const a = t.area, c = t.creature;
+  if (isObj(a)) return `${AREA_SHAPES.includes(a.shape) ? `${aAn(a.shape)} ${cap1(a.shape)}` : 'an area of an unreadable shape'}${isInt(a.size) ? ` of ${a.size} feet` : ''}${isInt(a.width) ? `, ${a.width} feet wide` : ''}${isInt(a.range) ? `, placed within ${a.range} feet` : ''}`;
+  if (isObj(c)) return `${isInt(c.count) && c.count > 1 ? `${c.count} creatures` : 'one creature'}${isInt(c.reach) ? ` within ${c.reach} feet` : Array.isArray(c.range) && isInt(c.range[0]) ? ` within ${c.range[0]} feet` : ''}`;
+  return 'a target the reader cannot read';
+}
+
+// ====================================================================================================
+// Species (docs/specs/species.md, Decisions 1, 3 and 5; stage SP7). A species holds a creature type, the sizes a sheet picks from, a Speed, the
+// abilities its spells may use, features in the vocabulary of a class's own (read by the subclass reader's sentence makers, at the CHARACTER
+// level) and at most one lineage, whose options bring features of their own. Read from what `derive.js` does with it (`speciesFeatures`: the
+// species' features, then the chosen lineage's, each from its level, each chosen option; the Speed and the size; `checkSpecies`: the lineage,
+// the ability and the choices a sheet must name) and `engine/sheets.js` (a species whose pack is not loaded).
+// ====================================================================================================
+export const SPECIES_FIELDS = { id: 'skip', name: 'skip', source: 'skip', checked: 'sChecked', tier: 'spTier', text: 'skip', type: 'header', sizes: 'header', speed: 'header', ability: 'spAbility', features: 'spFeatures', lineage: 'spLineage', dmNotes: 'skip' };
+export const SPECIES_LINEAGE_FIELDS = ['name', 'options'];
+export const SPECIES_LINEAGE_OPTION_FIELDS = ['id', 'name', 'text', 'features'];
+export const SPECIES_TIER_WORDS = {
+  auto: 'the engine plays every trait',
+  assist: 'the engine plays what is listed here, and the DM plays the rest',
+  manual: 'at least one trait is the DM\'s to play; each trait says which',
+};
+const LINEAGE_OPTIONS_SHOWN = 12;
+
+class SpeciesReading extends SubclassReading {
+  constructor(def, problems) {
+    super(def, problems);
+    this.kind = 'species'; this.fields = SPECIES_FIELDS; this.lvWord = 'character level';
+  }
+  // The sentence makers a species shares with a class's features speak of the class level; a species' features go by the character level (derive.js,
+  // `SPECIES_CLASS`: its level is the sum of the class levels). Never inside quotes: that is the author's own text.
+  voice(text) {
+    return super.voice(text).split(/("[^"]*")/).map((part, i) => (i % 2 ? part : part.replace(/for each level of the class/g, 'for each character level').replace(/\bclass level/g, 'character level').replace(/own DC for this class/g, 'own DC for this trait'))).join('');
+  }
+  num(at, value, unit) { super.num(at, value, typeof unit === 'string' ? unit.replace(/\bclass level/g, 'character level') : unit); }
+  species() {
+    const d = this.def;
+    this.odd(d, Object.keys(SPECIES_FIELDS), 'The species');
+    const type = typeof d.type === 'string' && CREATURE_TYPES.includes(d.type) ? d.type : null;
+    if (!type) this.bad('The species\' creature type is not one the engine knows.');
+    const sizes = Array.isArray(d.sizes) && d.sizes.length && d.sizes.every((x) => x === 'small' || x === 'medium') ? d.sizes : null;
+    if (!sizes) this.bad('`sizes` is not a list of small, medium or both.');
+    const speed = isInt(d.speed) ? d.speed : null;
+    if (speed === null) this.bad('`speed` is not a whole number of feet.'); else this.num('speed', speed, 'feet');
+    this.line(`${this.titleQ()}, a species: ${type ? `${aAn(type)} ${cap1(type)}` : 'a creature of a type the reader cannot read'}, ${sizes ? list(sizes.map(cap1), 'or') : 'of a size the reader cannot read'}, Speed ${speed ?? '?'} feet.`);
+    this.line('A character names it on its sheet. Its traits come in at the character level (its levels in every class, added up), and their numbers go by that level and by the character\'s Proficiency Bonus.');
+    if (sizes && sizes.length > 1) this.line(`The sheet picks the size: ${list(sizes.map(cap1), 'or')} (${cap1(sizes[0])} when it names none).`);
+    if (speed !== null) this.line(`The character's Speed is ${speed} feet from the species: a sheet that also gives a Speed of its own is refused.`);
+    if (type && type !== 'humanoid') this.line(`The character is ${aAn(type)} ${cap1(type)}, not a Humanoid: a spell or an effect that takes only Humanoids does not take it.`);
+    this.spAbility();
+    this.spFeatures();
+    this.spLineage();
+    this.sTiers();
+    this.spTier();
+    this.sChecked();
+    this.line('If the pack is not at the table, a character that names this species keeps the name and has none of its traits; the DM is told.');
+  }
+  spAbility() {
+    const a = this.def.ability;
+    if (a === undefined) return;
+    if (!Array.isArray(a) || !a.length || !a.every((x) => Object.hasOwn(ABILITY_WORDS, x))) return this.bad('`ability` is not a list of abilities.');
+    this.line(`The sheet picks the ability its species' spells use: ${abilList(a)}. A sheet that does not pick is refused.`);
+  }
+  // A list of features, in level order: the species' own, or one lineage option's.
+  spList(fs, at, depth) {
+    const order = fs.map((f, i) => [f, i]).slice(0, SUBCLASS_FEATURES_SHOWN).sort((a, b) => (isInt(a[0]?.level) ? a[0].level : 99) - (isInt(b[0]?.level) ? b[0].level : 99));
+    if (fs.length > SUBCLASS_FEATURES_SHOWN) { this.bad(`${at} has ${fs.length} features; the reader shows ${SUBCLASS_FEATURES_SHOWN}.`); this.line(`Only the first ${SUBCLASS_FEATURES_SHOWN} are shown here.`, depth); }
+    this.base = depth;
+    try { for (const [f, i] of order) this.sFeature(f, i, `${at}.${i}`); } finally { this.base = 0; }
+  }
+  spFeatures() {
+    const fs = this.def.features;
+    if (!Array.isArray(fs)) return this.bad('`features` is not a list of features.');
+    if (!fs.length) return this.line('It has no traits of its own beyond its type, size and Speed.');
+    this.line(`${fs.length} trait${fs.length === 1 ? '' : 's'}, in the order of the character level at which each comes in:`);
+    this.spList(fs, 'features', 0);
+  }
+  spLineage() {
+    const lin = this.def.lineage;
+    if (lin === undefined) return;
+    if (!isObj(lin) || !Array.isArray(lin.options) || lin.options.length < 2) return this.bad('`lineage` is not { name, options } with two or more options.');
+    this.odd(lin, SPECIES_LINEAGE_FIELDS, 'The lineage');
+    const name = typeof lin.name === 'string' && lin.name.trim() ? qt(lin.name, 60) : '(no name)';
+    this.line('');
+    this.line(`${name}: the sheet picks one of ${lin.options.length}, once, and the character has that one's traits beside the species' own. A sheet that does not pick is refused.`);
+    if (lin.options.length > LINEAGE_OPTIONS_SHOWN) this.bad(`The lineage has ${lin.options.length} options; the reader shows ${LINEAGE_OPTIONS_SHOWN}.`);
+    lin.options.slice(0, LINEAGE_OPTIONS_SHOWN).forEach((o, j) => {
+      const at = `lineage.options.${j}`;
+      if (!isObj(o)) { this.bad(`${at} is not a lineage option.`); return this.line('(A lineage option the reader cannot read.)', 1); }
+      this.odd(o, SPECIES_LINEAGE_OPTION_FIELDS, 'The lineage option');
+      const on = typeof o.name === 'string' && o.name.trim() ? qt(o.name, 60) : '(no name)';
+      this.line('');
+      if (!Array.isArray(o.features)) { this.bad(`${at}.features is not a list of features.`); return this.line(`${on}: (traits the reader cannot read.)`, 1); }
+      this.line(`${on}: ${o.features.length ? `${o.features.length} trait${o.features.length === 1 ? '' : 's'}` : 'no traits of its own'}.`, 1);
+      this.spList(o.features, `${at}.features`, 1);
+    });
+  }
+  // The entry's tier: no higher than its lowest trait, counting every lineage option's (the linter holds it to that).
+  spTier() {
+    const t = this.def.tier;
+    if (!TIERS.includes(t)) return this.bad('`tier` is not auto, assist or manual.');
+    this.line(`Tier: ${t} (${SPECIES_TIER_WORDS[t]}). It is the lowest tier among its traits, every lineage option's counted.`);
+  }
+}
 
 // ====================================================================================================
 // Weapons, armour and objects (task B13, third part; docs/specs/homebrew.md, #419). Read from what the engine does with them:

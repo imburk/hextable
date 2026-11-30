@@ -17,7 +17,16 @@ const P = "x", SRC = "homebrew:x";
 const strict = (kind, e) => lintEntry(kind, e, { pack: P, srd: CONTENT });
 const refused = (problems, re) => { assert.ok(problems.length, "refused"); assert.match(problems.join("\n"), re); };
 // An SRD entry made homebrew: an id, a source, unchecked and a name of its own.
-const homebrew = (kind, e) => ({ ...structuredClone(e), id: `hb-${P}-${e.id}`, source: SRC, checked: false, name: `Zz ${String(e.name).slice(0, 40)}` });
+// A species made homebrew (docs/specs/species.md, Decision 5): its feature ids and lineage option ids take the prefix too (a cost that names a feature with them), and no feature is checked.
+function homebrewSpecies(e) {
+  const out = structuredClone(e), all = [...out.features, ...(out.lineage?.options ?? []).flatMap((o) => o.features)], ids = new Set(all.map((f) => f.id));
+  const walk = (v) => { if (Array.isArray(v)) v.forEach(walk); else if (v && typeof v === "object") for (const k of Object.keys(v)) { if ((k === "resource" || k === "with" || k === "uses") && typeof v[k] === "string" && ids.has(v[k])) v[k] = `hb-${P}-${v[k]}`; else walk(v[k]); } };
+  for (const f of all) walk(f.grants), (f.options ?? []).forEach((o) => walk(o.grants));
+  for (const f of all) { f.id = `hb-${P}-${f.id}`; f.checked = false; }
+  for (const o of out.lineage?.options ?? []) o.id = `hb-${P}-${o.id}`;
+  return out;
+}
+const homebrew = (kind, e) => ({ ...(kind === "species" ? homebrewSpecies(e) : structuredClone(e)), id: `hb-${P}-${e.id}`, source: SRC, checked: false, name: `Zz ${String(e.name).slice(0, 40)}` });
 const doc = (lists) => ({ format: "hextable-pack", v: 1, pack: { id: P, name: "X", version: 1, license: "CC0", attribution: "Test." }, ...lists });
 const spell = (over = {}) => ({
   id: "hb-x-boom", name: "Boom", source: SRC, level: 1, school: "evocation", classes: ["wizard"], time: "action", range: 60, components: ["v", "s"], duration: "instant",

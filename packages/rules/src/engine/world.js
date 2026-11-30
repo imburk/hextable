@@ -345,7 +345,9 @@ export function moveOptions(s, e, opts = {}) {
   // larger or smaller can be passed through; any other creature's space but a Tiny one or an ally's
   // is Difficult Terrain. Nobody ends a move in an occupied space (canStop, below).
   const rank = (x) => SIZE_ORDER.indexOf(x.size ?? 'medium');
-  const passable = (o) => !hostile(o, e) || !up(o) || incapacitated(o) || o.size === 'tiny' || Math.abs(rank(o) - rank(e)) >= 2;
+  // Halfling Nimbleness (`nimble`; docs/specs/species.md, S12): it also passes through the space of any creature at least one size larger. It may not stop there, as nobody may.
+  const nimble = (e.feats ?? []).some((f) => f.nimble === true);
+  const passable = (o) => !hostile(o, e) || !up(o) || incapacitated(o) || o.size === 'tiny' || Math.abs(rank(o) - rank(e)) >= 2 || (nimble && rank(o) > rank(e));
   const blocks = (h) => inWay(h, (o) => !passable(o)), crowded = (h) => inWay(h, (o) => hostile(o, e) && o.size !== 'tiny');
   // Ground a spell made Difficult Terrain (terrain.js: Ice Storm, Grease). Walking only: a flyer is not on the ground.
   const spelled = terrainsOf(s).length ? (h) => difficultAt(s, h, e, shellSeen) : () => false;
@@ -959,7 +961,9 @@ export function rollInit(s, e, faces = null) {
   const m = modifiers(s, e, 'initiative');
   if (e.hiding) m.advantage.push('hidden');                             // hidden is Invisible, and Invisible rolls Initiative with Advantage
   const two = (m.advantage.length > 0) !== (m.disadvantage.length > 0);
-  const r1 = die(s, 20), r2 = two ? die(s, 20) : null;
+  // Luck (docs/specs/species.md, S11; engine/rolls.js `d20`, which this module does not import): Initiative is a Dexterity check, so a 1 on its d20 is rolled again.
+  const lucky = (e.feats ?? []).some((f) => f.lucky === true), d20 = () => { const r = die(s, 20); return r === 1 && lucky ? die(s, 20) : r; };
+  const r1 = d20(), r2 = two ? d20() : null;
   const d = !two ? r1 : m.advantage.length ? Math.max(r1, r2) : Math.min(r1, r2);
   // A monster's stat block gives its Initiative modifier outright (`initBonus`); anyone else adds their Dexterity modifier.
   const bonus = (e.initBonus ?? mod(e.abil.dex)) + m.add;

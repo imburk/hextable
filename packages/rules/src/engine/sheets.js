@@ -164,6 +164,19 @@ function keepAway(e, fresh, sheet) {
     const own = new Set(CONTENT.subclasses[id].features.flatMap((f) => [f.id, ...(f.options ?? []).map((o) => `${f.id}-${o.id}`)]));
     for (const f of fresh.feats ?? []) if (f.uses && own.has(f.id) && Object.hasOwn(spent, f.id)) fresh.uses[f.id] = Math.max(0, f.uses.max - spent[f.id]);
   }
+  // A homebrew species whose pack is not loaded (docs/specs/species.md, Decision 5) likewise: what its features had spent waits under the species' id, by the
+  // feature's id in the record (`species-...`; a sheet has one species, so every such feature is its own), and comes back when the species is loaded again.
+  const goneSp = missingSpeciesOf(sheet).map((m) => m.id), spId = typeof sheet.species?.id === 'string' ? sheet.species.id : null;
+  for (const id of goneSp) {
+    if (had[id]) out[id] = { ...had[id] };
+    for (const f of e.feats ?? []) {
+      const spent = f.uses && f.id.startsWith('species-') && !now.has(f.id) ? Math.max(0, f.uses.max - Math.max(0, e.uses?.[f.id] ?? 0)) : 0;
+      if (spent > 0) (out[id] ??= {})[f.id] = spent;
+    }
+  }
+  if (spId !== null && !goneSp.length && had[spId] && Object.hasOwn(CONTENT.species, spId)) {
+    for (const f of fresh.feats ?? []) if (f.uses && f.id.startsWith('species-') && Object.hasOwn(had[spId], f.id)) fresh.uses[f.id] = Math.max(0, f.uses.max - had[spId][f.id]);
+  }
   if (Object.keys(out).length) fresh.usesAway = out;
 }
 export function carryPlay(e, fresh, record, sheet) {

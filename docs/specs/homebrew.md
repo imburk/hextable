@@ -838,7 +838,7 @@ schema export and the brief's vocabulary list agree.
 | Tool server (stdio) | Small to medium (stretch) | Needs care and tests |
 | In-app model call | Not planned (outside the game for now) | Keys, privacy, cost; a later offering of the official server, if ever |
 | **Homebrew subclasses of SRD classes** | Large; engine | `derive`, `validate`, `lintClass`, `classOf`, the build screen and the importer assume one subclass per class |
-| **Homebrew species and backgrounds** | Large; engine | No such content kind and no sheet field |
+| **Homebrew species and backgrounds** | Large; engine | Species: built (`docs/specs/species.md`, SP1 the kind and the sheet's field, SP7 the kind in a table's pack). Backgrounds: no such content kind and no sheet field |
 | **New conditions or damage types** | Large; engine | The closed lists are read in many places |
 | **Pack-declared table rules** (Decision 8 of `rules-expansion.md`) | Medium to large; engine | Rule points read an option; none does |
 | **Vocabulary growth** for what makes spells manual: a `summon` step, an AC formula in `modifier`, an "on weapon hit" trigger, an ability modifier in damage | Each an engine job with a spec amendment | Not decided here; the 208-spell gap is the evidence of where the weight is |

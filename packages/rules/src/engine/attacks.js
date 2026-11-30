@@ -16,7 +16,7 @@ import { conditionName, speedOf } from '../modifiers.js';
 import { advanceTurn, checkEnd, confusedFoe, confusedOnly, damage, engage, findFor, finishTurn, heavyWeak, hitNamed, mountAct, resolveAttack, runAction, seesFor, strikeWall, sensesFor, startEncounter, strikeOption, strikesFirst, strikeStart, thenFight, unfind } from './resolve.js';
 import { unknown } from '../vision.js';
 import { roll } from '../rng.js';
-import { handlers as featureHandlers } from './features.js';
+import { attackSeat, handlers as featureHandlers } from './features.js';
 import { isWeapon, weaponKey } from '../imbue.js';
 
 function checkRange(s, e, t, atk) {
@@ -48,6 +48,19 @@ export function fromPool(b, id, spend = false) {
 }
 // How many attacks are left this turn (the most any alternative still allows).
 export const attacksLeft = (b) => (b?.attacks ? Math.max(0, ...b.attacks.map((alt) => alt.reduce((n, x) => n + x.left, 0))) : 0);
+
+// A feature's action that takes the place of one attack of the Attack action (`inAttack`: a Breath Weapon; docs/specs/species.md, S6). features.js asks here what it
+// costs and has it spent: an attack the Attack action has left this turn (any attack: an entry of the pool that names its attacks, a monster's Multiattack, is not one),
+// or the action itself, as a first attack spends it, with Extra Attack's other attacks left to make and "when you take the Attack action" set off.
+attackSeat.has = (s) => (fromPool(s.encounter.budget, null) ? 'pool' : 'action');
+attackSeat.take = (s, e, ev) => {
+  const b = s.encounter.budget;
+  if (fromPool(b, null)) return void fromPool(b, null, true);
+  b.action--;
+  if (b.loaded) { b.loaded = b.loaded.filter((k) => !k.startsWith('action:')); if (!b.loaded.length) delete b.loaded; }      // a new action loads afresh
+  if (e.features?.extraAttack) b.attacks = [[{ action: null, left: e.features.extraAttack }]];
+  attackActionTaken(s, e, ev);
+};
 
 // Can this action be used now, as far as its recharge and uses go? '' if so.
 export function actionSpent(e, def) {

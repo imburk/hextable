@@ -98,7 +98,7 @@ test('the keys the linters themselves list for an item and a feat are the ones t
 
 // A value for every grants key that the feat linter takes, so each key's words are run on the least a key can hold.
 export const SAMPLES = {
-  modifiers: [{ on: 'ac', op: 'add', value: 1 }], aura: { range: 10, immune: ['charmed'] }, cure: { of: 'lay-on-hands', conditions: ['poisoned'] }, freeCast: { spells: ['shield'], atWill: true },
+  modifiers: [{ on: 'ac', op: 'add', value: 1 }], aura: { range: 10, immune: ['charmed'] }, cure: { of: 'lay-on-hands', conditions: ['poisoned'] }, freeCast: { spells: ['shield'], atWill: true }, innate: { spells: ['light'], ability: 'wis' },
   conditionImmune: ['charmed'], metamagic: { id: 'quickened', cost: 2, pool: 'sorcery-points' }, metamagicMax: { n: 2, while: 'innate-sorcery' }, exchange: { costs: { 1: 2, 2: 3 }, minLevel: { 1: 2, 2: 3 } },
   restore: { of: 'rage', max: 2 }, action: { time: 'bonus', target: { self: true }, effects: [{ modifier: { on: 'ac', op: 'add', value: 1 }, ends: { on: 'turnEnd' } }], duration: '1 minute', cost: { resource: 'rage', n: 1 } },
   reaction: { on: 'hit', cut: 'half' }, ac: { base: 13, abilities: ['dex'], shield: true }, armouredAc: 1, speed: { add: 10 }, speeds: { climb: 20 }, senses: { darkvision: 60 }, saves: ['dex'], extraAttack: 1, sneak: 2,
@@ -106,7 +106,7 @@ export const SAMPLES = {
   proficiency: { weapons: ['martial'], armour: ['heavy'] }, recover: { levels: 'half-up', max: 5 }, resist: ['fire'], critOn: 19, spellLists: ['wizard'], setAbility: { str: 19 }, bareAc: 1, senseRange: { darkvision: 30 },
   moveWith: { of: 'rage' }, brutal: { after: 'reckless-attack', dice: '1d10', options: [{ id: 'shove', name: 'Shove', effects: [{ condition: 'prone' }] }] }, relentless: { while: 'rage', dc: 10, step: 5, hp: 5 },
   initiative: { regain: 'rage', upTo: 2, heal: 5 }, persist: { of: 'rage', endsOn: 'unconscious' }, reroll: { cost: 'indomitable', add: 3 }, missed: { modifier: { on: 'attack.roll', op: 'advantage' }, ends: { on: 'turnEnd' } },
-  evasion: true, surfaces: true, selfCure: { conditions: ['charmed'] }, allTypes: { of: 'deflect-attacks' }, fleet: { of: 'step-of-the-wind' },
+  evasion: true, surfaces: true, lucky: true, nimble: true, selfCure: { conditions: ['charmed'] }, allTypes: { of: 'deflect-attacks' }, fleet: { of: 'step-of-the-wind' },
   cunning: { max: 2, options: [{ id: 'trip', name: 'Trip', cost: 1, effects: [{ condition: 'prone' }] }] }, attune: 4, empowered: { school: 'evocation', list: 'wizard', ability: 'int' },
   overchannel: { list: 'wizard', maxSlot: 5, die: 12 }, afterHit: { modifier: { on: 'attack.roll', op: 'disadvantage' } }, markSpread: { spell: 'hunters-mark', range: 30 }, steadfast: { spell: 'hunters-mark' },
   restExhaustion: 'short', spellRange: { spell: 'eldritch-blast', perLevel: 5 }, repel: { spell: 'eldritch-blast', feet: 10 },

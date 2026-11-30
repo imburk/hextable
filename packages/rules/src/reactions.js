@@ -26,6 +26,10 @@
 //            some conditions (Countercharm: rolled again with Advantage; by instruction only)
 //   attacks  a hostile creature under a lasting effect the holder's feature made makes an attack (#537, addition I of docs/specs/homebrew-subclasses.md:
 //            `reaction: { on: 'attacks', of, attack: 'melee' }`, Soul of Vengeance); one melee weapon attack against it, before its roll (engine/attacks.js, `reactToAttacker`)
+//            Since docs/specs/species.md, S10: a feature's `reaction: { on: 'damaged', cut }` reduces any damage its creature takes (Stone's Endurance), and
+//            `{ on: 'damaged', within, effects }` runs steps on the creature that dealt it, within so many feet (Storm's Thunder); each spends a use of its feature.
+//   damagingHit  not a Reaction: its creature hits with an attack roll and deals damage, and a feature's rider goes with it (species.md, S9: `action.after:
+//            'damagingHit'`, the Giant Ancestry boons); a choice made in advance (`always` or `never`), spending a use each time, as often as uses allow.
 //   familiarDamaged  its familiar takes damage (Investment of the Chain Master: Resistance to it; #464, from `invest.ward`)
 // Shield's "targeted by Magic Missile" is the spell's `blocks` list, checked when a spell is cast.
 // Pure: no I/O, no randomness here.
@@ -138,6 +142,8 @@ export function reactionsOf(e) {
   // Focus Point, so, like a reaction that spends a spell slot (Shield), it is `never` until its
   // player says otherwise.
   for (const f of e.feats ?? []) if (f.initiative && f.uses) out.push({ id: f.id, name: f.name, kind: 'free', on: 'initiative', options: ['never', 'always'], dflt: 'never' });
+  // A rider on a hit that deals damage (species.md, S9: Fire's Burn, Frost's Chill, Hill's Tumble), likewise: `never` until its player says otherwise (question Q7).
+  for (const f of e.feats ?? []) if (f.action?.after === 'damagingHit') out.push({ id: f.id, name: f.name, kind: 'free', on: 'damagingHit', options: ['never', 'always'], dflt: 'never' });
   // A failed save rolled again for a use (Indomitable, Disciplined Survivor), likewise.
   for (const f of e.feats ?? []) if (f.reroll) out.push({ id: f.id, name: f.name, kind: 'free', on: 'reroll', options: ['never', 'always'], dflt: 'never' });
   // Legendary Resistance (a creature with a `legendary.resistance` block): a choice made in advance, not a Reaction (`free`), taken at a failed save while a use is left.
@@ -146,7 +152,10 @@ export function reactionsOf(e) {
   for (const f of e.feats ?? []) {
     if (!f.reaction) continue;
     // A reroll of an ally's failed save (Countercharm) is taken by instruction only: no prompt is built for it.
-    out.push({ id: f.id, name: f.name, kind: 'feature', on: f.reaction.on, options: f.reaction.on === 'saveFailed' ? ['never', 'always'] : ['never', 'always', 'ask'], dflt: 'always', reaction: f.reaction, tier: f.tier, text: f.text });
+    // A Reaction to damage that spends one of its feature's uses (species.md, S10: Stone's Endurance, Storm's Thunder) is `never` until set, as a reaction that
+    // spends a spell slot is: nothing is spent that nobody chose to spend.
+    const spends = f.reaction.on === 'damaged' && !!f.uses && (f.reaction.cut !== undefined || f.reaction.effects !== undefined);
+    out.push({ id: f.id, name: f.name, kind: 'feature', on: f.reaction.on, options: f.reaction.on === 'saveFailed' ? ['never', 'always'] : ['never', 'always', 'ask'], dflt: spends ? 'never' : 'always', reaction: f.reaction, tier: f.tier, text: f.text });
   }
   // Investment of the Chain Master's Resistance (`invest.ward`; docs/specs/companions.md, C9c): its master's Reaction when its
   // familiar made by `spell` takes damage (engine/resolve.js, wardFor). It costs only the Reaction, but a familiar is hit nearly every

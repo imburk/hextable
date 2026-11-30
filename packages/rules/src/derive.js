@@ -154,14 +154,22 @@ function classFeatures(sheet) {
 // (Magic Initiate). A choice left out adds nothing, so the scores typed on the sheet stand for it: a
 // sheet's `abilities` are its scores before the feats it lists.
 const FEAT_CLASS = { id: 'feat', name: 'Feat', table: {}, features: [], subclass: { id: null, features: [] } };
-const ORIGIN_SLOTS = [{ at: 'background', name: 'Background: Origin feat' }, { at: 'species', name: 'Species: Origin feat (Human)' }];
+// The places for an Origin feat (docs/specs/species.md, S4): the background's, and the species' when its species has a feature that is one (`feat: 'origin'`:
+// the Human's Versatile). A sheet that names no species (one made before species were entered), or a homebrew one whose pack is not loaded here, keeps the
+// place it always had, so the feat it took there still plays (question Q3); a loaded species without such a feature has no place.
+function originSlots(sheet) {
+  const out = [{ at: 'background', name: 'Background: Origin feat' }], sp = speciesOf(sheet);
+  if (!sp) out.push({ at: 'species', name: 'Species: Origin feat (Human)' });
+  else if ([...sp.features, ...(lineageOf(sp, sheet)?.features ?? [])].some((f) => f.feat === 'origin' && f.level <= levelOf(sheet))) out.push({ at: 'species', name: `Species: Origin feat (${sp.name})` });
+  return out;
+}
 // The places this sheet has for a feat, in the order they are gained: { at, name, category, level }.
 // `level` is the character level the place comes at, for a feat's level prerequisite: the class level
 // for a character with one class; with several, the character's level now (the order the levels were
 // taken in is not recorded).
 export function featSlots(sheet, cf = classFeatures(sheet)) {
   const multi = multiclassed(sheet), total = levelOf(sheet);
-  return [...ORIGIN_SLOTS.map((o) => ({ ...o, category: 'origin', level: 1 })),
+  return [...originSlots(sheet).map((o) => ({ ...o, category: 'origin', level: 1 })),
     ...cf.filter((x) => x.f.feat && !x.option).map((x) => ({ at: x.f.id, name: multi ? `${x.f.name} (${x.cls.c.name} ${x.f.level})` : `${x.f.name} (level ${x.f.level})`, category: x.f.feat, level: multi ? total : x.f.level }))];
 }
 // The sheet's feats that name a feat of the pack and a place the sheet has, in the order of the places,
@@ -283,6 +291,13 @@ export function amount(x, c, level, abil, pb = proficiencyFor(level)) {
 export const pickFor = (f, c, level) => (typeof f.pick === 'number' ? f.pick : amount(f.pick, c, level, {}) ?? 0);
 const isAmount = (v) => !!v && typeof v === 'object' && ['column', 'mod', 'perLevel', 'byLevel', 'prof'].some((k) => v[k] !== undefined);
 // A class feature's modifiers and steps with their numbers put in.
+// A modifier value of `{ speed: n }` in a list of steps (and in their branches) becomes n times the Speed given (species.md, S8).
+function ownSpeed(list, speed) {
+  for (const x of Array.isArray(list) ? list : []) {
+    for (const m of [x, x?.modifier]) if (m && m.value && typeof m.value === 'object' && Number.isInteger(m.value.speed)) m.value = m.value.speed * speed;
+    for (const b of ['onHit', 'onMiss', 'onFail', 'onSuccess']) ownSpeed(x?.[b], speed);
+  }
+}
 function bakeAt(list, c, level, abil, pb = proficiencyFor(level)) {
   return structuredClone(list).map((x) => {
     const fix = (m) => { if (m && isAmount(m.value)) m.value = amount(m.value, c, level, abil, pb); };
@@ -323,14 +338,34 @@ function weaponTrained(w, words) {
 }
 // The skills a class feature gives from a short list (`grants.skills: { n, from: [skills], expertise? }`, a subclass's feature): the sheet's `choices` for the feature names
 // them. `got` is what counts: the skills named that are on the list, each once, at most n. A feature's option never gives one (the gate refuses it).
+// A species' feature may give one too (docs/specs/species.md, S3: Keen Senses); its pick is in the sheet's `species.choices`, by the feature's own id.
+const pickedFor = (sheet, x) => (x.species ? (sheet.species?.choices && typeof sheet.species.choices === 'object' && Object.hasOwn(sheet.species.choices, x.key) ? sheet.species.choices[x.key] : undefined) : sheet.choices?.[x.f.id]);
 function skillPicks(sheet, cf) {
   return cf.filter((x) => !x.option && Array.isArray(x.f.grants?.skills?.from)).map((x) => {
     const g = x.f.grants.skills, got = [];
-    for (const k of listOf([sheet.choices?.[x.f.id]].flat())) if (g.from.includes(k) && !got.includes(k) && got.length < g.n) got.push(k);
+    for (const k of listOf([pickedFor(sheet, x)].flat())) if (g.from.includes(k) && !got.includes(k) && got.length < g.n) got.push(k);
     return { x, g, got };
   });
 }
 const grantsOf = (feats) => feats.map((x) => x.f.grants).filter(Boolean);
+// The innate spells of a list of features (`grants.innate`, S2): for each feature that gives some, the ability they are cast with and their ids. A species'
+// feature uses the sheet's `species.ability`; a pick the feature leaves open (`innate.pick`) is the sheet's `species.spells`, by the feature's own id, when it
+// names exactly as many spells of that list and level as the pick asks; otherwise the spells the feature lists stand. `picked` is what the sheet named.
+function innateOf(sheet, feats) {
+  const out = [];
+  for (const x of feats) {
+    const inn = x.f.grants?.innate;
+    if (!inn) continue;
+    const ab = x.species ? sheet.species?.ability : inn.ability;
+    if (!ABILITIES.includes(ab)) continue;                          // validate says so
+    const raw = x.species && inn.pick && !x.option && sheet.species.spells && typeof sheet.species.spells === 'object' && Object.hasOwn(sheet.species.spells, x.key) ? sheet.species.spells[x.key] : undefined;
+    const picked = raw === undefined ? null : listOf([raw].flat());
+    const fits = (id) => CONTENT.spells[id]?.level === inn.pick.level && (CONTENT.spells[id].classes ?? []).includes(inn.pick.list);
+    const good = picked && picked.length === inn.pick.n && new Set(picked).size === picked.length && picked.every(fits);
+    out.push({ x, ab, inn, picked, ids: good ? picked : [...(inn.spells ?? [])] });
+  }
+  return out;
+}
 
 // Everything the sheet's classes and features add up to, before the record is assembled. A class
 // taken after the first gives only its multiclass training (SRD, each class's "As a Multiclass
@@ -359,7 +394,7 @@ function gather(sheet) {
   // Skills and tools a feat gives (Skilled).
   const featSkills = chosen.flatMap((y) => (y.def.proficiencies ? listOf(y.x.skills).filter((k) => Object.hasOwn(SKILLS, k)) : []));
   const featTools = chosen.flatMap((y) => (y.def.proficiencies ? listOf(y.x.tools) : []));
-  return { ks, c, level, cf, chosen, before, typed, feats, G, abil, abilBase, armourWords, weaponWords, featSkills, featTools, held, suit, shieldItem, trainedSuit, picks: skillPicks(sheet, cf), pb: proficiencyFor(level) };
+  return { ks, c, level, cf, chosen, before, typed, feats, G, abil, abilBase, armourWords, weaponWords, featSkills, featTools, held, suit, shieldItem, trainedSuit, picks: skillPicks(sheet, [...feats.filter((x) => x.species), ...cf]), pb: proficiencyFor(level) };
 }
 
 // ---------- the record ----------
@@ -553,6 +588,17 @@ export function derive(sheet, opts = {}) {
       else if (mod(abil[ab]) > mod(abil[spellAbil[id] ?? firstAbil])) { if (ab === firstAbil) delete spellAbil[id]; else spellAbil[id] = ab; }
     }
   }
+  // Innate spells (docs/specs/species.md, S2): spells a feature gives outside every class's count, cast with the ability the sheet chose for its species
+  // (or the ability a class's feature names). One a class also prepares uses the better ability, as a feat's does.
+  for (const { x, ab, ids } of innateOf(sheet, feats)) {
+    firstAbil ??= ab;
+    for (const id of ids) {
+      if (!CONTENT.spells[id]) continue;
+      featCast.push(`${CONTENT.spells[id].name} (${x.f.name}, ${nice(ab)})`);
+      if (!spells.includes(id)) { spells.push(id); if (ab !== firstAbil) spellAbil[id] = ab; }
+      else if (mod(abil[ab]) > mod(abil[spellAbil[id] ?? firstAbil])) { if (ab === firstAbil) delete spellAbil[id]; else spellAbil[id] = ab; }
+    }
+  }
   const cast = casters.length > 0 || featCast.length > 0;
 
   // Features the engine plays: their uses, modifiers and actions, with the numbers put in.
@@ -568,7 +614,7 @@ export function derive(sheet, opts = {}) {
       const rest = typeof f.uses.recharge === 'string' ? f.uses.recharge : Object.entries(f.uses.recharge).filter(([l]) => +l <= level).sort((a, b) => b[0] - a[0])[0][1];
       out.uses = { max: amount(f.uses.max, c, level, abil), recharge: rest, ...(f.uses.short && rest === 'long' ? { short: f.uses.short } : {}) };
     }
-    if (g.modifiers) out.modifiers = bake(g.modifiers);
+    if (g.modifiers) { out.modifiers = bake(g.modifiers); ownSpeed(out.modifiers, speed); }
     if (g.action) {
       const a = structuredClone(g.action);
       const held = new Set(feats.map((y) => y.f.id));
@@ -578,6 +624,8 @@ export function derive(sheet, opts = {}) {
       if (a.form) for (const k of ['maxCr', 'fly', 'hours', 'tempHp']) if (isAmount(a.form[k])) a.form[k] = amount(a.form[k], c, level, abil);
       if (isAmount(a.target?.creature?.count)) a.target.creature.count = amount(a.target.creature.count, c, level, abil);
       if (a.gain?.attacks) a.gain.attacks.n = amount(a.gain.attacks.n, c, level, abil);
+      // `{ speed: 1 }` (species.md, S8): a modifier's value that is the creature's own Speed, as this record has it (Draconic Flight: a Fly Speed equal to Speed).
+      ownSpeed(a.effects, speed); for (const m of a.modes ?? []) ownSpeed(m.effects, speed);
       out.action = a;
     }
     if (g.recover) out.recover = { ...g.recover };
@@ -590,20 +638,24 @@ export function derive(sheet, opts = {}) {
     if (g.reaction) {
       const r = structuredClone(g.reaction);
       if (r.cut?.add) { r.cut = { dice: dice(r.cut.dice, r.cut.add.reduce((n, x) => n + amount(x, c, level, abil), 0)) }; }
+      if (Array.isArray(r.effects)) r.effects = bake(r.effects);                 // a damaged Reaction's own steps (species.md, S10: Storm's Thunder)
       out.reaction = r;
     }
     // Since #224: movement with another feature's action, Brutal Strike's options, Relentless Rage's
     // Hit Points, and what happens on rolling Initiative, with their class numbers put in.
     if (g.moveWith) out.moveWith = { ...g.moveWith };
     if (g.brutal) out.brutal = { ...(g.brutal.after ? { after: g.brutal.after, dice: g.brutal.dice } : {}), options: g.brutal.options.map((o) => ({ ...o, effects: bake(o.effects) })) };
-    if (g.relentless) out.relentless = { ...g.relentless, hp: amount(g.relentless.hp, c, level, abil) };
+    // `relentless: { hp }` alone (species.md, S7: Relentless Endurance) spends the feature's own uses and makes no save: it is `endure` in the record, so that nothing
+    // written for Relentless Rage's count of saves (rests, a remade creature) takes its uses for that count.
+    if (g.relentless && g.relentless.while === undefined) out.endure = { hp: amount(g.relentless.hp, c, level, abil) };
+    else if (g.relentless) out.relentless = { ...g.relentless, hp: amount(g.relentless.hp, c, level, abil) };
     if (g.initiative) {
       const { addLevel, heal, ...rest } = g.initiative;
       out.initiative = { ...rest, ...(heal !== undefined ? { heal: addLevel ? dice(amount(heal, c, level, abil), level) : amount(heal, c, level, abil) } : {}) };
     }
     if (g.reroll) out.reroll = { cost: g.reroll.cost, ...(g.reroll.add !== undefined ? { add: amount(g.reroll.add, c, level, abil) } : {}) };
     if (g.missed) out.missed = structuredClone(g.missed);
-    for (const k of ['evasion', 'surfaces']) if (g[k]) out[k] = true;
+    for (const k of ['evasion', 'surfaces', 'lucky', 'nimble']) if (g[k]) out[k] = true;      // `lucky`, `nimble`: species.md, S11 and S12
     if (g.selfCure) out.selfCure = { conditions: [...g.selfCure.conditions] };
     if (g.fleet) out.fleet = { ...g.fleet };
     for (const k of ['empowered', 'overchannel', 'markSpread', 'steadfast']) if (g[k]) out[k] = { ...g[k] };      // since #232: the Evoker, the Hunter
@@ -725,6 +777,8 @@ export function derive(sheet, opts = {}) {
     why.species = [`${sp.name}${lin ? ` (${sp.lineage.name}: ${lin.name})` : ''}`, `${nice(record.size)}, Speed ${sp.speed} ft`,
       ...(sp.type !== 'humanoid' ? [`Creature type: ${nice(sp.type)}`] : []), ...(ab ? [`Spellcasting ability for its spells: ${ABILITY_NAMES[ab]}`] : [])];
   } else if (spGone.length) why.species = [`Species "${spGone[0].id.slice(0, 60)}": its entry is not loaded at this table, so it gives no traits.`];
+  // A sheet made before species were entered that took an Origin feat at the species' place keeps it (S4, question Q3), and says so.
+  else if (Array.isArray(sheet.feats) && sheet.feats.some((x) => x && typeof x === 'object' && x.at === 'species')) why.species = ['No species is named on the sheet: the Origin feat taken at the species\' place is kept until one is.'];
   return { record, why, unrolledHp, missing: [...missingOf(sheet), ...spGone] };
 }
 
@@ -825,7 +879,7 @@ export function validate(sheet) {
   // (from its class, its background, a feat or another feature) may be named: it gives no second proficiency, and `expertise: true` still gives the Expertise (a sheet imported from
   // another system lists every skill the character has, the feature's among them).
   for (const { x, g } of picks) {
-    const f = x.f, raw = sheet.choices?.[f.id], named = typeof raw === 'string' ? [raw] : Array.isArray(raw) ? raw : raw === undefined ? [] : null;
+    const f = x.f, raw = pickedFor(sheet, x), named = typeof raw === 'string' ? [raw] : Array.isArray(raw) ? raw : raw === undefined ? [] : null;
     if (named === null || named.some((k) => typeof k !== 'string')) continue;                       // "Its choices name options." says so
     const names = g.from.map(nice).join(', '), plural = g.n === 1 ? '' : 's', seen = new Set();
     for (const k of named) {
@@ -836,6 +890,8 @@ export function validate(sheet) {
     }
     if (named.length > g.n) say(`${f.name} gives ${g.n} skill${plural}; ${named.length} are chosen.`);
     else if (named.length < g.n) say(`Choose ${g.n} skill${plural} for ${f.name}: ${names}; ${named.length ? `${named.length} ${named.length === 1 ? 'is' : 'are'} chosen` : 'none is chosen'}.`);
+    // A species' skill is the species' own (Decision 2): listed again among the background's, it is told.
+    if (x.species) for (const k of named) if (g.from.includes(k) && Array.isArray(sheet.extraSkills) && sheet.extraSkills.includes(k)) say(`${nice(k)} comes from ${f.name}: take it out of the background's skills.`);
   }
 
   // Choices a feature asks for.
@@ -913,13 +969,13 @@ export function validate(sheet) {
 }
 
 // ---------- a species on a sheet ----------
-const SPECIES_ENTRY = ['id', 'lineage', 'ability', 'choices'];
+const SPECIES_ENTRY = ['id', 'lineage', 'ability', 'choices', 'spells'];
 const article = (name) => (/^[AEIOU]/.test(name) ? 'An' : 'A');
 // The sheet's `species` (Decision 2): its shape, then, for a loaded species, its lineage, its ability and its choices. A homebrew id whose pack is
 // not loaded here is kept (Decision 5: the character must still load) and nothing in it is checked against a species it cannot see.
 function checkSpecies(sheet, sp, say) {
   const s = sheet.species;
-  if (!s || typeof s !== 'object' || Array.isArray(s) || typeof s.id !== 'string' || Object.keys(s).some((k) => !SPECIES_ENTRY.includes(k))) return say('Its species is { id, lineage?, ability?, choices? }: the species, its lineage, the ability its spells use, and its features\' choices.');
+  if (!s || typeof s !== 'object' || Array.isArray(s) || typeof s.id !== 'string' || Object.keys(s).some((k) => !SPECIES_ENTRY.includes(k))) return say('Its species is { id, lineage?, ability?, choices?, spells? }: the species, its lineage, the ability its spells use, its features\' choices, and the spells a feature leaves to pick.');
   if (!sp) {
     if (HB_ID.test(s.id)) return;
     const known = Object.values(CONTENT.species).map((x) => `${x.name} (${x.id})`);
@@ -937,10 +993,32 @@ function checkSpecies(sheet, sp, say) {
     else if (!sp.ability.includes(s.ability)) say(`The ${sp.name}'s spells use ${names}; "${String(s.ability).slice(0, 20)}" is not one of them.`);
   } else if (s.ability !== undefined) say(`The ${sp.name} has no spellcasting ability to choose.`);
   if (s.choices !== undefined) {
-    const lin = lineageOf(sp, sheet), open = new Set([...sp.features, ...(lin ? lin.features : [])].filter((f) => f.options).map((f) => f.id));
+    const lin = lineageOf(sp, sheet), open = new Set([...sp.features, ...(lin ? lin.features : [])].filter((f) => f.options || Array.isArray(f.grants?.skills?.from)).map((f) => f.id));
     if (!(s.choices && typeof s.choices === 'object' && !Array.isArray(s.choices) && Object.values(s.choices).every((v) => typeof v === 'string' || (Array.isArray(v) && v.length <= 10 && v.every((x) => typeof x === 'string'))))) say('Its species\' choices name options.');
     else for (const k of Object.keys(s.choices)) if (!open.has(k)) say(`The ${sp.name}${lin ? ` (${lin.name})` : ''} has no feature "${k.slice(0, 60)}" with options to choose.`);
   }
+  // `spells` (S2): the spells a feature leaves to pick (`innate.pick`), by the feature's own id: exactly as many as the pick asks, each once, each of its list and level.
+  if (s.spells !== undefined) {
+    const lin = lineageOf(sp, sheet), total = levelOf(sheet), open = new Map([...sp.features, ...(lin ? lin.features : [])].filter((f) => f.grants?.innate?.pick && f.level <= total).map((f) => [f.id, f]));
+    if (!(s.spells && typeof s.spells === 'object' && !Array.isArray(s.spells) && Object.keys(s.spells).length <= 12 && Object.values(s.spells).every((v) => typeof v === 'string' || (Array.isArray(v) && v.length <= 4 && v.every((x) => typeof x === 'string'))))) say('Its species\' spells name the spells picked for a feature: { featureId: spell or [spells] }.');
+    else for (const [k, v] of Object.entries(s.spells)) {
+      const f = open.get(k);
+      if (!f) { say(`The ${sp.name}${lin ? ` (${lin.name})` : ''} has no feature "${k.slice(0, 60)}" with a spell to pick.`); continue; }
+      const p = f.grants.innate.pick, list = [v].flat(), what = `${p.level === 0 ? 'cantrip' : `level ${p.level} spell`}${p.n === 1 ? '' : 's'} of the ${CONTENT.classes[p.list]?.name ?? nice(p.list)} list`;
+      if (list.length !== p.n || new Set(list).size !== list.length) say(`${f.name}: pick ${p.n} ${what}.`);
+      for (const id of list) {
+        const d = CONTENT.spells[id];
+        if (!d) say(`${f.name}: "${id.slice(0, 60)}" is not a spell in the game.`);
+        else if (d.level !== p.level || !(d.classes ?? []).includes(p.list)) say(`${f.name}: ${d.name} is not a ${p.level === 0 ? 'cantrip' : `level ${p.level} spell`} of the ${CONTENT.classes[p.list]?.name ?? nice(p.list)} list.`);
+      }
+    }
+  }
+  // A feature that leaves a pick open and lists no spell to stand until then needs the pick.
+  { const lin = lineageOf(sp, sheet), total = levelOf(sheet);
+    for (const f of [...sp.features, ...(lin ? lin.features : [])]) {
+      const inn = f.grants?.innate;
+      if (inn?.pick && !inn.spells && f.level <= total && !(s.spells && typeof s.spells === 'object' && Object.hasOwn(s.spells, f.id))) say(`Pick ${inn.pick.n} ${inn.pick.level === 0 ? 'cantrip' : `level ${inn.pick.level} spell`}${inn.pick.n === 1 ? '' : 's'} of the ${CONTENT.classes[inn.pick.list]?.name ?? nice(inn.pick.list)} list for ${f.name} (the sheet's species spells).`);
+    } }
 }
 
 // ---------- feats on a sheet ----------
@@ -959,6 +1037,8 @@ function checkFeats(sheet, { cf, chosen, before, skills }, say) {
     const def = CONTENT.feats[x.id];
     if (!def) { say(`There is no feat "${String(x.id)}" in the game.`); continue; }
     const slot = slots.find((sl) => sl.at === x.at);
+    const spHere = x.at === 'species' ? speciesOf(sheet) : null;
+    if (!slot && spHere) { say(`${def.name}: ${article(spHere.name).toLowerCase()} ${spHere.name} has no place for an Origin feat (a species has one only with a trait that gives it, as the Human's Versatile does). Take the feat at "species" out, or take it at another place.`); continue; }
     if (!slot) { say(`${def.name}: "${String(x.at)}" is not a place this character has for a feat (${slots.map((sl) => sl.at).join(', ')}).`); continue; }
     if (used.has(slot.at)) say(`Two feats are taken at ${slot.name}.`);
     used.add(slot.at);

@@ -1,0 +1,67 @@
+== species hb-ember-folk-cinderkin
+"Cinderkin", a species: a Humanoid, Medium, Speed 30 feet.
+A character names it on its sheet. Its traits come in at the character level (its levels in every class, added up), and their numbers go by that level and by the character's Proficiency Bonus.
+The character's Speed is 30 feet from the species: a sheet that also gives a Speed of its own is refused.
+3 traits, in the order of the character level at which each comes in:
+Level 1: "Ember Breath" (tier auto: the engine plays all of it).
+  It has 1 times the Proficiency Bonus uses, which all come back on a Long Rest.
+  The character gets what follows (the engine makes these a feature of the character, as for a class's own features).
+  Gives the holder an action to use with the feature action. It takes an action.
+    It spends 1 use of the holder's feature "hb-ember-folk-ember-breath". Only a holder who has the feature "hb-ember-folk-ember-breath" gets anything from this.
+    In a fight it takes the place of one attack of the Attack action, on the holder's own turn: it spends one of the attacks the Attack action has left this turn, or, with none left, the action itself, as a first attack does (the Attack action's other attacks are then left to make). Off the holder's turn, or with no action and no such attack left, it is refused.
+    It is aimed at a Cone of 15 feet, unless the way picked has a target of its own.
+    It does one of 2 things, picked when it is used.
+    In the "Line" way it is aimed by a target of its own, not the action's: a Line of 30 feet, 5 feet wide.
+    The target makes a Dexterity saving throw against the holder's own DC for this trait: 8 plus the Proficiency Bonus plus the Constitution modifier.
+    A creature with Evasion (and not Incapacitated) takes none of that damage on a success and half of it on a failure; whatever else a failure does still happens.
+    On a failure:
+      It takes 1d8 from character level 1 and 2d8 from character level 5 fire damage.
+    On a success, the failure steps run at half: their damage is halved, a roll among them is still made, and nothing else in them happens.
+    The target makes a Dexterity saving throw against the holder's own DC for this trait: 8 plus the Proficiency Bonus plus the Constitution modifier.
+    A creature with Evasion (and not Incapacitated) takes none of that damage on a success and half of it on a failure; whatever else a failure does still happens.
+    On a failure:
+      It takes 1d8 from character level 1 and 2d8 from character level 5 fire damage.
+    On a success, the failure steps run at half: their damage is halved, a roll among them is still made, and nothing else in them happens.
+Level 1: "Last Ember" (tier auto: the engine plays all of it).
+  It has 1 use, which all come back on a Long Rest.
+  The character gets what follows (the engine makes these a feature of the character, as for a class's own features).
+  When the holder drops to 0 Hit Points without being killed outright, and this feature has a use left, the use is spent and the holder is left with 1 Hit Point instead. No save is made and nobody is asked; with no use left nothing happens.
+Level 3: "Ash Wings" (tier auto: the engine plays all of it).
+  It has 1 use, which all come back on a Short Rest or a Long Rest.
+  The character gets what follows (the engine makes these a feature of the character, as for a class's own features).
+  Gives the holder an action to use with the feature action. It takes a Bonus Action.
+    It spends 1 use of the holder's feature "hb-ember-folk-ash-wings". Only a holder who has the feature "hb-ember-folk-ash-wings" gets anything from this.
+    What it does lasts up to 1 minute.
+    The holder gets its Fly Speed set to the holder's own Speed, as its sheet gives it when the character is made (a change to its Speed in play does not change this number).
+      It lasts as long as the action.
+3 of 3 features are played entirely by the engine (3 auto, 0 assist, 0 manual).
+Tier: auto (the engine plays every trait). It is the lowest tier among its traits, every lineage option's counted.
+Not checked against any rulebook.
+If the pack is not at the table, a character that names this species keeps the name and has none of its traits; the DM is told.
+
+== species orc
+"Orc", a species: a Humanoid, Medium, Speed 30 feet.
+A character names it on its sheet. Its traits come in at the character level (its levels in every class, added up), and their numbers go by that level and by the character's Proficiency Bonus.
+The character's Speed is 30 feet from the species: a sheet that also gives a Speed of its own is refused.
+3 traits, in the order of the character level at which each comes in:
+Level 1: "Adrenaline Rush" (tier auto: the engine plays all of it).
+  It claims to be checked against the rules text. A table refuses that: only the DM marks content as checked.
+  It has 1 times the Proficiency Bonus uses, which all come back on a Short Rest or a Long Rest.
+  The character gets what follows (the engine makes these a feature of the character, as for a class's own features).
+  Gives the holder an action to use with the feature action. It takes a Bonus Action.
+    It spends 1 use of the holder's feature "adrenaline-rush". Only a holder who has the feature "adrenaline-rush" gets anything from this.
+    It also takes the actions named in the entry.
+    The holder gains a number equal to the Proficiency Bonus of Temporary Hit Points; they replace what it has only if they are more.
+Level 1: "Darkvision" (tier auto: the engine plays all of it).
+  It claims to be checked against the rules text. A table refuses that: only the DM marks content as checked.
+  The character gets what follows (the engine makes these a feature of the character, as for a class's own features).
+  Senses: darkvision 120 feet; a sense the holder already has at a longer range stays as it is.
+Level 1: "Relentless Endurance" (tier auto: the engine plays all of it).
+  It claims to be checked against the rules text. A table refuses that: only the DM marks content as checked.
+  It has 1 use, which all come back on a Long Rest.
+  The character gets what follows (the engine makes these a feature of the character, as for a class's own features).
+  When the holder drops to 0 Hit Points without being killed outright, and this feature has a use left, the use is spent and the holder is left with 1 Hit Point instead. No save is made and nobody is asked; with no use left nothing happens.
+3 of 3 features are played entirely by the engine (3 auto, 0 assist, 0 manual).
+Tier: auto (the engine plays every trait). It is the lowest tier among its traits, every lineage option's counted.
+Marked as checked against the rules text.
+If the pack is not at the table, a character that names this species keeps the name and has none of its traits; the DM is told.

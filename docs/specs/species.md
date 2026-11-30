@@ -548,3 +548,184 @@ legacy table runs past the row's 19975, to 19993. What was settled:
   they now use a made-up id ("no-such-species") for the unknown-species sentence, expect the nine in its list of choices, and pin the nine.
   `scripts/content-report.mjs`: `npm run content` passes the species to `coverage` (9, all manual) and prints a table of each species' tier
   and its features by tier, every lineage option's counted. `docs/DEBT.md`: row T102.
+
+## Build notes: SP7, homebrew species (#1024)
+
+Built to Decision 5, questions Q5 and Q9 on their defaults. It needs only SP1, and was built before SP3 to SP6 because the owner's party has
+species the SRD does not. What was settled:
+
+- **Where.** `content/schema.js`: `species` in `HOMEBREW_ENTRY_KINDS`; `HOMEBREW_LIMITS.speciesBytes` (16 KB); the strict shapes `species`,
+  `lineage`, `lineageOption`, `speciesFeature` and `speciesOption` with their types; the lengths (12 features, a lineage of 12 options with 6
+  features each, `sizes` 2, `ability` 6); the ranges (`species.speed` 5 to 60, `speciesFeatures.level` 1 to 20, `hp.perLevel`); the homebrew rules
+  for a species in `lintRules`; `lintEntry('species', ...)`; the work and dice of a species feature's action counted as a subclass's is.
+  `content/index.js`: `HOMEBREW_LOOKUPS.species` is `CONTENT.species` itself (the spec's row says `registry.js`; the table lives in `index.js`,
+  and `registry.js` needed no change: its kinds are that table's keys). `content/packs.js`: `PLAYER_PACK_KINDS`. `content/reader.js`:
+  `SpeciesReading`. `engine/sheets.js`: `keepAway` keeps what an absent species' features had spent.
+- **A table's species go into `CONTENT.species` beside the SRD's nine** while the table's packs are lent (`using`), so `derive`, `validate` and the
+  importer find them by id with no change. A feature of a homebrew species is `species-hb-<pack>-<name>` in the record.
+- **The prefix** is on the species' id, every feature id (the lineage options' features too) and every lineage option id, as Decision 5 says. A
+  feature's own `options` (Keen Senses' kind of choice) keep plain ids: in the record they follow their feature's id, and a sheet's
+  `species.choices` names them under it, so they cannot collide. `checked` is false on the entry and on every feature.
+- **A species feature's level is a character level, 1 to 20**, where a subclass's is a class level from 3. The two share the key `features`, so a
+  species' numbers are found under their own name (`speciesFeatures.level`); a test holds every number of every SRD species inside its range.
+- **What strict mode says of a species is what `lintSpecies` says** (SP1), after the key lists and the numbers: a grant a species cannot carry yet
+  (`spells`, `freeCast`, `feat`: S2 and S4) is refused in a homebrew species with the same sentence, so a table's species gains each as its job lands.
+- **The SRD's nine pass the gate** made homebrew (ids prefixed, unchecked, renamed): the Dragonborn is 11 KB, inside 16 KB and over the 8 KB of
+  other kinds. Three places in the feature linter that threw on a malformed value now say a sentence (`bakeValues` on steps that are not a list,
+  `costOnly`, `speed`): the SRD's species are the first class-shaped features the hostile-value tests reach.
+- **What a player is sent.** A pack's `species`, without `dmNotes` at any depth; the key is sent only when the pack has species, so the hash of
+  every pack made before is what it was (the rule `subclasses` follows). A twin test (`packages/server/test/species-pack.test.js`) plays a
+  character of an invented species in two worlds whose packs differ only in the DM's notes.
+- **The reading** (`readEntry('species', e)`): type, sizes and Speed, the ability its spells use, each trait in level order by the subclass
+  reader's sentence makers (said at the character level), the lineage and each option's traits, the tiers, and the line about an absent pack.
+  A step amount of `{ prof }` or `{ perLevel }` (SP1 bakes them) now has words. Every number of the entry is in the reading at its path, and
+  every number the reading gives is the entry's (a test, over the invented species and the SRD's nine). Golden text: `reader-species-golden.txt`.
+- **An absent pack.** As SP1 built it (the id kept, no traits, `why.species`, `missing`, one DM-only event). New here: the spent uses of the absent
+  species' features wait on the creature (`usesAway`, under the species' id) and come back spent when the pack returns, as a subclass's do
+  (DEBT T99 (3)); a Long Rest clears them. `inUse` already blocks the DM's removal of a pack a sheet's species names.
+- **Beyond the row's files.** `content/index.js` (the lookup table), `packages/client/packmanager.js` (`species` in its list of kinds, so the pack
+  manager counts and reads a pack's species; not checked in a browser) and `scripts/hb.mjs` (`read` finds the `species` list: the plural of the
+  word is itself).
+- **Not built.** The species picker (SP9: a homebrew species is named on a sheet by `setSheet` or the importer), the importer's match by name
+  (SP8), a species in a character file's bundle (Q5), and a twin for the missing-species event beyond SP1's own test.
+- **State shape: no change, no version bump.** `usesAway` gains entries keyed by a species id.
+
+## Build notes: SP3, species spells, skill lists and the Origin feat place (#1026)
+
+Built to S2, S3 and S4 of Decision 4, questions Q3 and Q10 on their defaults, on top of SP7. What was settled, and what differs from the sketch:
+
+- **Where.** `content/schema.js`: the grant `innate` (in `GRANTS`, `innateProblems`), a species' `skills.from` list, `feat: "origin"` on a species'
+  feature, the species' cross-checks (its spells are spells of the SRD or of the same pack, a free cast is of spells the same feature gives, innate
+  spells need the species' `ability`), the strict shapes `innate` and `innatePick`. `derive.js`: `innateOf`, `originSlots`, a species' skill pick in
+  `skillPicks`, the sheet's `species.spells`, the `why` lines. `content/srd52/species.js`: the re-tiered traits. `content/reader.js`: words for
+  `innate` and for the place (a reading must have words for every grant: `reader-items.test.js`).
+- **S2, `grants.innate: { spells?, pick?, ability? }`.** The spells go into `record.spells`, each cast with the sheet's `species.ability` through
+  `spellAbil` exactly as a feat's spells are (Magic Initiate): the first casting class's ability stays `castAbil`, and a character with no class that
+  casts takes `castAbil` from the species. They are not in any class's `spells` on the sheet, so they count against no cantrips and no prepared
+  spells; one a class also prepares is cast with the better ability. **`ability` on the grant is for a class's or a feat's feature** (the spec's
+  "outside a species, the ability its feature names"); in a species it is refused, and an item may not carry `innate` at all.
+- **`pick: { list, level, n }` beside `spells` means "these, until the sheet names others".** The High Elf's trait is
+  `innate: { spells: ["prestidigitation"], pick: { list: "wizard", level: 0, n: 1 } }`: the character has Prestidigitation unless the sheet's
+  `species.spells` names one Wizard cantrip under the feature's id (`{ prestidigitation: "fire-bolt" }`). A pick with no `spells` beside it must be
+  made (a sheet that names none is refused). A pick that is not valid changes nothing in `derive` (the listed spells stand) and `validate` says
+  why. `pick` is a species feature's alone, never an option's. The swap on a Long Rest is the DM's `setSheet`: the trait is `assist`.
+- **The free casting** is the existing `freeCast: { spells }` with the feature's `uses`, cast with `cast ... via: "species-<lineage>-<feature>"`; with a
+  spell slot the spell is cast as any spell the character knows. A species' `freeCast` must name spells the same feature's `innate` gives, so a
+  species can never cast without a slot a spell the character does not know.
+- **Tiers.** A spell trait is `auto` when the engine gives the spell and its free casting; how the spell plays is the spell's own tier. Now `auto`:
+  every lineage cantrip and spell of the Elf, the Gnome and the Tiefling, Otherworldly Presence, Keen Senses and Versatile; `assist`: the High Elf's
+  cantrip. **The Tiefling is `auto`** (every trait plays). The Elf (Trance), the Gnome (the clockwork devices) and the Human (Resourceful) stay
+  `manual` by their one remaining trait.
+- **S3.** `skills: { n, from: [skills] }` was built for subclasses (#544); a species' feature may now carry it (never with `expertise`). The pick is
+  `species.choices[<feature id>]`. Differs from a subclass's list: a species' skill named again in `extraSkills` is told ("Insight comes from Keen
+  Senses: take it out of the background's skills."), as Decision 2 says. Skillful (`from: "any"`) is unchanged: one more of the sheet's `skills`.
+- **S4.** `feat: "origin"` on a species' feature that grants nothing else. `featSlots` gives the place `{ at: "species" }` to a sheet whose loaded
+  species has such a feature (named "Species: Origin feat (<species>)"), and, by question Q3, to a sheet that names no species or one whose pack is
+  not loaded (the name it always had), with a line in `why.species` when a feat is taken there. A loaded species without the trait has no place, and
+  a feat at `species` is refused with a sentence that names the species. `feat: "any"` stays a class feature's.
+- **Lines compared again** with `reference/srd52/srd52-flow.txt` for the traits re-entered: 19733-19740 and the Elven Lineages table, 19783 (Keen
+  Senses), 19799-19812 (Gnomish Lineage), 19908-19911 (Skillful, Versatile), 19940-19955 and the Fiendish Legacies table (through 19993).
+- **Existing tests changed** (each because the trait now plays): `species.test.js` (the sentences for `spells`, `cantrips`, `freeCast`, `feat` and a
+  skill list in a species; the shape sentence of the sheet's `species`), `species-content.test.js` (the tiers, the Elf's sheets name Keen Senses'
+  skill, a place for a feat is an `auto` trait with no grants, a lineage spell is cast through its feature, records checked with the game's spells),
+  `homebrew-species.test.js` (one sentence), `reader-items.test.js` (a sample for `innate`).
+- **State shape: no change, no version bump.** The sheet's `species` gains the optional `spells`.
+
+## Build notes: SP4, Breath Weapon, Relentless Endurance, Draconic Flight (#1028)
+
+Built to S5 to S8 of Decision 4, on top of SP3. What was settled, and what differs from the sketch:
+
+- **Where.** `content/schema.js`: a mode's own `target`, `inAttack` on an action, `relentless: { hp }`, a modifier value of `{ speed: 1 }`, the
+  record field `endure`, and a species' limits. `engine/features.js`: the mode's target is what is aimed, the `inAttack` seat, a by-hand use of
+  `endure` refused. `engine/attacks.js`: what the seat costs (`attackSeat`). `engine/resolve.js`: `relentless` tries the feature with uses after
+  Relentless Rage's save. `derive.js`: `endure`, `ownSpeed`. `content/srd52/species.js`: the three traits. `content/reader.js`: their words.
+- **S5.** A mode's `target` was `{ near }` alone (addition G of the subclass note). It may now be a whole target of its own (`area`, `creature`,
+  `self`), linted as an action's; `near` beside one is refused. The action keeps its own `target`, which a mode without one uses: the Breath
+  Weapon's action is aimed at a 15-foot Cone and its Line mode at `{ area: { shape: "line", size: 30, width: 5 } }`.
+- **S6, `inAttack: true`.** On an action of time `action` with `effects` or `modes`. In a fight, on its creature's turn, the `feature` action
+  spends one attack of the Attack action's pool (`budget.attacks`, an entry for any attack) or, with none, the action itself as a first attack
+  does: Extra Attack's other attacks are then left in the pool and "when you take the Attack action" (`triggers.attackAction`) is set off. So a
+  level 5 Fighter breathes and attacks, attacks and breathes, or breathes twice. Refused off its turn, and with no action and no attack left
+  (the sentence is the action's own: "no action left"). Outside a fight nothing of a turn is spent. **How it is wired:** `attacks.js` imports
+  `features.js`, so `features.js` cannot import the pool; `features.js` exports `attackSeat = { has, take }` and `attacks.js` fills it in when
+  it loads. No new action type: the Breath Weapon is used with `{ type: "feature", feature, mode: "cone" | "line", hex }`.
+- **S7.** `relentless: { hp }` alone, on a feature with `uses` (never an option). `derive` writes it to the record as **`endure: { hp }`**, not
+  `relentless`: `rests.js` and `carryPlay` clear and carry `uses[<id>]` of a feature with `relentless` as Relentless Rage's count of saves, which
+  would have wiped a use-limited feature's uses on every rest (neither file is this job's). In play: after Relentless Rage's save (if the creature
+  has it and is raging), a creature still at 0 Hit Points and not killed outright spends a use and is left at `hp`; with no use left nothing
+  happens. It is a rule, not asked. The `feature` action refuses to spend it by hand.
+- **S8.** `value: { speed: 1 }` on `speed.fly` with op `set`, accepted only where `derive` bakes values (a class's, a species', a feat's or an
+  item's feature; a monster's trait is refused). `derive` puts in the Speed the record has (the species', its `speed` grants, armor's penalty).
+  The spec's `speed.swim` and `speed.climb` wait for those hooks. Draconic Flight is `auto`: retracting the wings is the owner's `endEffect`.
+- **Tiers.** Breath Weapon (each of the ten), Draconic Flight and Relentless Endurance are `auto`; **the Dragonborn and the Orc are `auto`**.
+  Lines compared again: 19664-19678 (Breath Weapon), 19688-19698 (Draconic Flight), 19926-19929 (Relentless Endurance).
+- **A species' limits in a homebrew pack (differs from Decision 5, "the step and depth limits as for every entry").** The SRD's own Dragonborn,
+  made homebrew, nests 17 levels (a lineage holds its features three containers deeper than a subclass) and holds 41 effect steps (ten Breath
+  Weapons of two modes). A species may therefore nest `depth + 3` and hold twice the steps (80); its bytes stay 16 KB (the Dragonborn is 15.0 KB,
+  which leaves little room: a question for the owner if a table's species needs more). The work and dice of one use are held as for any entry.
+- **Existing tests changed:** `species-content.test.js` (the tiers; Relentless Endurance and the Breath Weapon are no longer spent by hand to
+  tell the DM), `homebrew-subclass-near.test.js` (a mode with a creature target of its own was the refusal's example; it is now accepted, and the
+  sentence for `near` beside another key is reworded).
+- **State shape: no change, no version bump.** A record's feature may carry `endure`.
+
+## Build notes: SP5, the Giant Ancestry boons (#1030)
+
+Built to S9 and S10 of Decision 4, question Q7 on its default, on top of SP4. What was settled, and what differs from the sketch:
+
+- **Where.** `content/schema.js`: `after: "damagingHit"`, `largest` on such an action, `reaction: { on: "damaged", cut }` and
+  `{ on: "damaged", within, effects }`. `reactions.js`: the two kinds of instruction. `engine/resolve.js`: `hitRiders`, `lessenDamage`,
+  `strikeSource`, `runOn`, `dealtHit`. `content/srd52/species.js`: five boons. `content/reader.js`: their words. One line in `derive.js` (a
+  Reaction's steps are baked) and two in `engine/features.js` (a rider, and a Reaction that spends uses, are not used by hand).
+- **With #492's `after: "weaponHit"`.** That value is on main (addition F) and is unchanged: a free action its creature uses by hand, once a
+  turn, on a creature it hit with a weapon this turn. `damagingHit` shares the key and the linter's sentence and nothing else: it is never used
+  by hand.
+- **S9, `after: "damagingHit"`.** A free action with plain `effects`, a target of `{ creature: {} }` (the creature hit: nothing is aimed), a use
+  of its feature (or a `cost`) each time, and optionally `largest: <size>` **on the action** (the spec said "on its target"; a key of the shared
+  creature target would have been a key every monster's target may carry, which the reader's tests hold each kind to). In a fight, when its
+  creature hits with an attack roll (a weapon's, an Unarmed Strike's or a spell's) and the hit deals damage after Resistance and Immunity, each
+  such feature whose instruction is `always` spends a use and its steps run on the creature hit, once for the hit, before any Reaction to the
+  damage. On a critical hit its damage dice are doubled, as the attack's own are. A creature larger than `largest` spends nothing; nothing runs
+  on a creature the hit put down. The instruction is `never` or `always` (`reactionsOf`, kind `free`, on `damagingHit`), `never` until set.
+  A step that lasts (Frost's Chill's Speed, until the start of the Goliath's next turn) is held by a bound effect, as an instant spell's is.
+- **How the hit is known.** `rollToHit` marks the hit for a creature that has a rider (`flags["dhit:<attacker>"] = <target>`; a fight without
+  such a creature keeps no mark, so the pinned replays are unchanged), `dealtHit` marks the hit's first damage part, and `damage` takes the mark
+  when that part's damage lands. A second damage step of one spell attack finds the mark gone.
+- **S10.** `reaction: { on: "damaged", cut: { dice, add? } }`: on any damage (a hit's, a spell's, a fall's, the DM's `harm`; not `setHp`), where
+  no reaction to the hit has cut it already, the Reaction and a use are spent and the damage is reduced by the dice, before Resistance (the
+  order Deflect Attacks' cut has). `reaction: { on: "damaged", within, effects }`: on damage from a creature within `within` feet, while its
+  creature is still up, the Reaction and a use are spent and the steps run on that creature; neither sight nor sides are asked (the rule says "a
+  creature"), but a party creature never answers a creature the party does not know of. Both need `uses` on the feature, take `never`, `always`
+  or `ask`, and are **`never` until set** (they spend a limited use, as a reaction that spends a spell slot does; other feature reactions stay
+  `always`).
+- **Tiers.** Fire's Burn, Frost's Chill, Hill's Tumble, Stone's Endurance and Storm's Thunder are `auto`, their text saying they go by standing
+  instruction, as Indomitable's does. Cloud's Jaunt stays `manual` (T102), so **the Goliath stays `manual`**. Lines compared again: 19839-19866.
+- **Existing tests changed:** `homebrew-subclass-rolled.test.js` (the linter's sentence for `after` names the third value). The reading of a
+  feature whose uses a Reaction or `relentless: { hp }` spends no longer says "using it spends one use ... the DM applies it" (the `feature`
+  action refuses both): the SP4 golden's Orc and its invented species lost that line.
+- **State shape: no change, no version bump.** A fight's turn flags may hold `dhit:<creature>` while a creature with a rider is in it.
+
+## Build notes: SP6, Luck and Halfling Nimbleness (#1032)
+
+Built to S11 and S12 of Decision 4, on top of SP5: the last engine stage. What was settled, and what differs from the sketch:
+
+- **Where.** `content/schema.js`: the grants `lucky` and `nimble` (each `true`), and the record's fields. `engine/rolls.js`: `d20(s, e, luck)` and
+  `luckOf`; saving throws (and the new d20 of a reroll such as Indomitable's), Death Saving Throws and ability checks roll through it.
+  `engine/resolve.js`: the attack roll, and an attack at a wall. `content/srd52/species.js`: the Halfling's two traits. `content/reader.js`: words.
+  **Beyond the row's files, one line each:** `engine/world.js` (`rollInit`: Initiative is a Dexterity check; `moveOptions`: the pass rule, see
+  below) and `derive.js` (the two flags reach the record as `evasion` does).
+- **S11.** A d20 that shows a 1, on a D20 Test of a creature with a feature that is `lucky`, is rolled again once from the game's seeded dice,
+  and the new roll is used whatever it shows (a second 1 stands). With Advantage or Disadvantage each d20 that shows a 1 is rolled again. It is
+  not asked. A creature without the trait draws exactly the dice it drew before, so no pinned replay moves. The event says what happened:
+  `luck: [{ name, was: 1, now }]` on the `attack`, `save`, `check` and `deathSave` events (an Initiative roll's is not told). A player is sent
+  it where they are sent the roll itself (their own creature's), and nowhere else: the views pick the fields of anyone else's roll by name.
+- **S12.** The spec's row named `engine/movement.js`; the rule for passing creatures ("W6") is `passable` in `engine/world.js` `moveOptions`,
+  which every walk, the AI and the client's reach all read. A creature with a feature that is `nimble` also passes through the space of any
+  creature at least one size larger, hostile or not (the SRD says "a size larger"; the engine reads it as any larger size, a Huge creature's space too: `rank(o) > rank(e)`). Nothing else changes: nobody ends a move in an occupied space, and a hostile creature's
+  space is Difficult Terrain.
+- **Tiers.** Luck and Halfling Nimbleness are `auto`. Naturally Stealthy stays `manual` (Decision 4), so **the Halfling stays `manual`**.
+  Lines compared again: 19890-19895.
+- **After SP3 to SP7** every amendment S2 to S12 is built. `auto`: Dragonborn, Orc, Tiefling. `manual` by one trait each: Dwarf (Stonecunning),
+  Elf (Trance), Gnome (clockwork devices), Goliath (Cloud's Jaunt, T102), Halfling (Naturally Stealthy), Human (Resourceful). Left of the Jobs
+  table: SP8 (the importer) and SP9 (the species picker).
+- **Existing tests changed:** none but `reader-items.test.js`'s table of one sample for each grant (two rows).
+- **State shape: no change, no version bump.**

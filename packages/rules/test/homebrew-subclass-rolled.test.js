@@ -140,8 +140,9 @@ test("where `{ rolled: true }` may not be: a feat, an item, a trait's modifier, 
   assert.match(one({ action: zone }), /a modifier of `\{ rolled: true \}` cannot be one of them/);
   // after
   assert.equal(one(acts({ after: "weaponHit" })), "");
-  assert.match(one(acts({ after: "weapon" })), /action after is "hit" or "weaponHit", on a creature/);
-  assert.match(one(acts({ after: "weaponHit", target: { self: true } })), /action after is "hit" or "weaponHit", on a creature/);
+  // (The sentence names `damagingHit` too since SP5 of docs/specs/species.md, S9.)
+  assert.match(one(acts({ after: "weapon" })), /action after is "hit", "weaponHit" or "damagingHit", on a creature/);
+  assert.match(one(acts({ after: "weaponHit", target: { self: true } })), /action after is "hit", "weaponHit" or "damagingHit", on a creature/);
 });
 
 // ---------- derive, the record and what players are sent ----------

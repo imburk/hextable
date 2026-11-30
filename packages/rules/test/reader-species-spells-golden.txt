@@ -1,0 +1,164 @@
+== species hb-ember-folk-lampwing
+"Lampwing", a species: a Fey, Small, Speed 30 feet.
+A character names it on its sheet. Its traits come in at the character level (its levels in every class, added up), and their numbers go by that level and by the character's Proficiency Bonus.
+The character's Speed is 30 feet from the species: a sheet that also gives a Speed of its own is refused.
+The character is a Fey, not a Humanoid: a spell or an effect that takes only Humanoids does not take it.
+The sheet picks the ability its species' spells use: Intelligence or Charisma. A sheet that does not pick is refused.
+4 traits, in the order of the character level at which each comes in:
+Level 1: "Glow" (tier auto: the engine plays all of it).
+  The character gets what follows (the engine makes these a feature of the character, as for a class's own features).
+  The holder knows "Light" and "hb-ember-folk-spark" and always has them ready, cast with the ability the sheet chose for the species. They count against no class's cantrips or prepared spells; a spell the table does not have is left out.
+Level 1: "Lamp Lore" (tier auto: the engine plays all of it).
+  The character gets what follows (the engine makes these a feature of the character, as for a class's own features).
+  1 skill, chosen on the holder's sheet from Nature, Stealth or Survival; a sheet that lists the chosen skill among its background's skills too is told to take it out.
+Level 1: "Gift" (tier auto: the engine plays all of it).
+  It is a place for an Origin feat: the sheet takes one feat of the Origin category there (the place "species"), and the engine plays that feat as any other. A species without such a trait has no such place.
+Level 3: "Wing Step" (tier auto: the engine plays all of it).
+  It has 1 use, which all come back on a Long Rest.
+  The character gets what follows (the engine makes these a feature of the character, as for a class's own features).
+  Lets the holder cast spells without a slot, through this feature, with the cast action naming it (a "via" cast). The save DC and attack bonus are the holder's own spellcasting ones; a holder with no spellcasting uses a modifier of 0.
+    Only "Misty Step", each at its own level and its own casting time, with no slot.
+    A spell that takes longer than a turn to cast cannot be cast in a fight, and a Reaction spell is cast only by the holder's standing instruction for it.
+    Each cast spends one use of the feature itself.
+  The holder knows "Misty Step" and always has it ready, cast with the ability the sheet chose for the species. It counts against no class's cantrips or prepared spells; a spell the table does not have is left out.
+4 of 4 features are played entirely by the engine (4 auto, 0 assist, 0 manual).
+Tier: auto (the engine plays every trait). It is the lowest tier among its traits, every lineage option's counted.
+Not checked against any rulebook.
+If the pack is not at the table, a character that names this species keeps the name and has none of its traits; the DM is told.
+
+== species elf
+"Elf", a species: a Humanoid, Medium, Speed 30 feet.
+A character names it on its sheet. Its traits come in at the character level (its levels in every class, added up), and their numbers go by that level and by the character's Proficiency Bonus.
+The character's Speed is 30 feet from the species: a sheet that also gives a Speed of its own is refused.
+The sheet picks the ability its species' spells use: Intelligence, Wisdom or Charisma. A sheet that does not pick is refused.
+4 traits, in the order of the character level at which each comes in:
+Level 1: "Darkvision" (tier auto: the engine plays all of it).
+  It claims to be checked against the rules text. A table refuses that: only the DM marks content as checked.
+  The character gets what follows (the engine makes these a feature of the character, as for a class's own features).
+  Senses: darkvision 60 feet; a sense the holder already has at a longer range stays as it is.
+Level 1: "Fey Ancestry" (tier auto: the engine plays all of it).
+  It claims to be checked against the rules text. A table refuses that: only the DM marks content as checked.
+  The character gets what follows (the engine makes these a feature of the character, as for a class's own features).
+  Changes to rolls and numbers:
+  Advantage on saving throws to avoid or end the Charmed condition.
+Level 1: "Keen Senses" (tier auto: the engine plays all of it).
+  It claims to be checked against the rules text. A table refuses that: only the DM marks content as checked.
+  The character gets what follows (the engine makes these a feature of the character, as for a class's own features).
+  1 skill, chosen on the holder's sheet from Insight, Perception or Survival; a sheet that lists the chosen skill among its background's skills too is told to take it out.
+Level 1: "Trance" (tier manual: the DM plays it, and the engine only shows its text).
+  It claims to be checked against the rules text. A table refuses that: only the DM marks content as checked.
+  It is always on. The engine applies nothing for it.
+  The engine does not do this; the DM does this: "You don't need sleep and magic can't put you to sleep; a Long Rest can be finished in 4 hours of trance, during which you stay conscious. The engine does not track sleep or the length of a rest; the DM applies it."
+
+"Elven Lineage": the sheet picks one of 3, once, and the character has that one's traits beside the species' own. A sheet that does not pick is refused.
+
+  "Drow": 4 traits.
+  Level 1: "Drow Darkvision" (tier auto: the engine plays all of it).
+    It claims to be checked against the rules text. A table refuses that: only the DM marks content as checked.
+    The character gets what follows (the engine makes these a feature of the character, as for a class's own features).
+    Senses: darkvision 120 feet; a sense the holder already has at a longer range stays as it is.
+  Level 1: "Dancing Lights" (tier auto: the engine plays all of it).
+    It claims to be checked against the rules text. A table refuses that: only the DM marks content as checked.
+    The character gets what follows (the engine makes these a feature of the character, as for a class's own features).
+    The holder knows "Dancing Lights" and always has it ready, cast with the ability the sheet chose for the species. It counts against no class's cantrips or prepared spells; a spell the table does not have is left out.
+  Level 3: "Faerie Fire" (tier auto: the engine plays all of it).
+    It claims to be checked against the rules text. A table refuses that: only the DM marks content as checked.
+    It has 1 use, which all come back on a Long Rest.
+    The character gets what follows (the engine makes these a feature of the character, as for a class's own features).
+    Lets the holder cast spells without a slot, through this feature, with the cast action naming it (a "via" cast). The save DC and attack bonus are the holder's own spellcasting ones; a holder with no spellcasting uses a modifier of 0.
+      Only "Faerie Fire", each at its own level and its own casting time, with no slot.
+      A spell that takes longer than a turn to cast cannot be cast in a fight, and a Reaction spell is cast only by the holder's standing instruction for it.
+      Each cast spends one use of the feature itself.
+    The holder knows "Faerie Fire" and always has it ready, cast with the ability the sheet chose for the species. It counts against no class's cantrips or prepared spells; a spell the table does not have is left out.
+  Level 5: "Darkness" (tier auto: the engine plays all of it).
+    It claims to be checked against the rules text. A table refuses that: only the DM marks content as checked.
+    It has 1 use, which all come back on a Long Rest.
+    The character gets what follows (the engine makes these a feature of the character, as for a class's own features).
+    Lets the holder cast spells without a slot, through this feature, with the cast action naming it (a "via" cast). The save DC and attack bonus are the holder's own spellcasting ones; a holder with no spellcasting uses a modifier of 0.
+      Only "Darkness", each at its own level and its own casting time, with no slot.
+      A spell that takes longer than a turn to cast cannot be cast in a fight, and a Reaction spell is cast only by the holder's standing instruction for it.
+      Each cast spends one use of the feature itself.
+    The holder knows "Darkness" and always has it ready, cast with the ability the sheet chose for the species. It counts against no class's cantrips or prepared spells; a spell the table does not have is left out.
+
+  "High Elf": 3 traits.
+  Level 1: "Prestidigitation" (tier assist: the engine plays what is listed here, and the DM plays the rest).
+    It claims to be checked against the rules text. A table refuses that: only the DM marks content as checked.
+    The character gets what follows (the engine makes these a feature of the character, as for a class's own features).
+    The holder knows "Prestidigitation" and always has it ready, cast with the ability the sheet chose for the species. It counts against no class's cantrips or prepared spells; a spell the table does not have is left out.
+    The sheet may name 1 cantrip of the "Wizard" list in its place; until it does, the spell above stands. The engine does not change the pick in play: the DM sets it on the sheet.
+    Beyond the lines above, the DM does this: "You know the Prestidigitation cantrip, cast with the ability chosen for your lineage; when you finish a Long Rest you may replace it with another cantrip of the Wizard list. The engine gives the cantrip the sheet names (Prestidigitation until it names another) but does not change the pick on a rest: the player says which cantrip, and the DM sets it on the sheet."
+  Level 3: "Detect Magic" (tier auto: the engine plays all of it).
+    It claims to be checked against the rules text. A table refuses that: only the DM marks content as checked.
+    It has 1 use, which all come back on a Long Rest.
+    The character gets what follows (the engine makes these a feature of the character, as for a class's own features).
+    Lets the holder cast spells without a slot, through this feature, with the cast action naming it (a "via" cast). The save DC and attack bonus are the holder's own spellcasting ones; a holder with no spellcasting uses a modifier of 0.
+      Only "Detect Magic", each at its own level and its own casting time, with no slot.
+      A spell that takes longer than a turn to cast cannot be cast in a fight, and a Reaction spell is cast only by the holder's standing instruction for it.
+      Each cast spends one use of the feature itself.
+    The holder knows "Detect Magic" and always has it ready, cast with the ability the sheet chose for the species. It counts against no class's cantrips or prepared spells; a spell the table does not have is left out.
+  Level 5: "Misty Step" (tier auto: the engine plays all of it).
+    It claims to be checked against the rules text. A table refuses that: only the DM marks content as checked.
+    It has 1 use, which all come back on a Long Rest.
+    The character gets what follows (the engine makes these a feature of the character, as for a class's own features).
+    Lets the holder cast spells without a slot, through this feature, with the cast action naming it (a "via" cast). The save DC and attack bonus are the holder's own spellcasting ones; a holder with no spellcasting uses a modifier of 0.
+      Only "Misty Step", each at its own level and its own casting time, with no slot.
+      A spell that takes longer than a turn to cast cannot be cast in a fight, and a Reaction spell is cast only by the holder's standing instruction for it.
+      Each cast spends one use of the feature itself.
+    The holder knows "Misty Step" and always has it ready, cast with the ability the sheet chose for the species. It counts against no class's cantrips or prepared spells; a spell the table does not have is left out.
+
+  "Wood Elf": 4 traits.
+  Level 1: "Wood Elf Speed" (tier auto: the engine plays all of it).
+    It claims to be checked against the rules text. A table refuses that: only the DM marks content as checked.
+    The character gets what follows (the engine makes these a feature of the character, as for a class's own features).
+    5 feet added to the holder's Speed.
+  Level 1: "Druidcraft" (tier auto: the engine plays all of it).
+    It claims to be checked against the rules text. A table refuses that: only the DM marks content as checked.
+    The character gets what follows (the engine makes these a feature of the character, as for a class's own features).
+    The holder knows "Druidcraft" and always has it ready, cast with the ability the sheet chose for the species. It counts against no class's cantrips or prepared spells; a spell the table does not have is left out.
+  Level 3: "Longstrider" (tier auto: the engine plays all of it).
+    It claims to be checked against the rules text. A table refuses that: only the DM marks content as checked.
+    It has 1 use, which all come back on a Long Rest.
+    The character gets what follows (the engine makes these a feature of the character, as for a class's own features).
+    Lets the holder cast spells without a slot, through this feature, with the cast action naming it (a "via" cast). The save DC and attack bonus are the holder's own spellcasting ones; a holder with no spellcasting uses a modifier of 0.
+      Only "Longstrider", each at its own level and its own casting time, with no slot.
+      A spell that takes longer than a turn to cast cannot be cast in a fight, and a Reaction spell is cast only by the holder's standing instruction for it.
+      Each cast spends one use of the feature itself.
+    The holder knows "Longstrider" and always has it ready, cast with the ability the sheet chose for the species. It counts against no class's cantrips or prepared spells; a spell the table does not have is left out.
+  Level 5: "Pass without Trace" (tier auto: the engine plays all of it).
+    It claims to be checked against the rules text. A table refuses that: only the DM marks content as checked.
+    It has 1 use, which all come back on a Long Rest.
+    The character gets what follows (the engine makes these a feature of the character, as for a class's own features).
+    Lets the holder cast spells without a slot, through this feature, with the cast action naming it (a "via" cast). The save DC and attack bonus are the holder's own spellcasting ones; a holder with no spellcasting uses a modifier of 0.
+      Only "Pass without Trace", each at its own level and its own casting time, with no slot.
+      A spell that takes longer than a turn to cast cannot be cast in a fight, and a Reaction spell is cast only by the holder's standing instruction for it.
+      Each cast spends one use of the feature itself.
+    The holder knows "Pass without Trace" and always has it ready, cast with the ability the sheet chose for the species. It counts against no class's cantrips or prepared spells; a spell the table does not have is left out.
+13 of 15 features are played entirely by the engine (13 auto, 1 assist, 1 manual).
+Tier: manual (at least one trait is the DM's to play; each trait says which). It is the lowest tier among its traits, every lineage option's counted.
+Marked as checked against the rules text.
+If the pack is not at the table, a character that names this species keeps the name and has none of its traits; the DM is told.
+DM: "Trance": "You don't need sleep and magic can't put you to sleep; a Long Rest can be finished in 4 hours of trance, during which you stay conscious. The engine does not track sleep or the length of a rest; the DM applies it."
+DM: "Prestidigitation": "You know the Prestidigitation cantrip, cast with the ability chosen for your lineage; when you finish a Long Rest you may replace it with another cantrip of the Wizard list. The engine gives the cantrip the sheet names (Prestidigitation until it names another) but does not change the pick on a rest: the player says which cantrip, and the DM sets it on the sheet."
+
+== species human
+"Human", a species: a Humanoid, Medium or Small, Speed 30 feet.
+A character names it on its sheet. Its traits come in at the character level (its levels in every class, added up), and their numbers go by that level and by the character's Proficiency Bonus.
+The sheet picks the size: Medium or Small (Medium when it names none).
+The character's Speed is 30 feet from the species: a sheet that also gives a Speed of its own is refused.
+3 traits, in the order of the character level at which each comes in:
+Level 1: "Resourceful" (tier manual: the DM plays it, and the engine only shows its text).
+  It claims to be checked against the rules text. A table refuses that: only the DM marks content as checked.
+  It is always on. The engine applies nothing for it.
+  The engine does not do this; the DM does this: "You gain Heroic Inspiration whenever you finish a Long Rest. The engine has no Heroic Inspiration yet; the DM keeps track of it."
+Level 1: "Skillful" (tier auto: the engine plays all of it).
+  It claims to be checked against the rules text. A table refuses that: only the DM marks content as checked.
+  The character gets what follows (the engine makes these a feature of the character, as for a class's own features).
+  1 more skill, chosen on the holder's sheet from any skill.
+Level 1: "Versatile" (tier auto: the engine plays all of it).
+  It claims to be checked against the rules text. A table refuses that: only the DM marks content as checked.
+  It is a place for an Origin feat: the sheet takes one feat of the Origin category there (the place "species"), and the engine plays that feat as any other. A species without such a trait has no such place.
+2 of 3 features are played entirely by the engine (2 auto, 0 assist, 1 manual).
+Tier: manual (at least one trait is the DM's to play; each trait says which). It is the lowest tier among its traits, every lineage option's counted.
+Marked as checked against the rules text.
+If the pack is not at the table, a character that names this species keeps the name and has none of its traits; the DM is told.
+DM: "Resourceful": "You gain Heroic Inspiration whenever you finish a Long Rest. The engine has no Heroic Inspiration yet; the DM keeps track of it."

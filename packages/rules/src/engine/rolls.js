@@ -136,13 +136,25 @@ export function breathe(s, ev, e, secs = 0, turnEnd = false) {
 // The clock moved `secs` seconds: everyone under water holds its breath through it.
 ON.breath = (s, ev, e, secs, turnEnd) => { if (e) breathe(s, ev, e, secs, turnEnd); else for (const x of Object.values(s.entities)) breathe(s, ev, x, secs); };
 
+// Luck (docs/specs/species.md, S11; `grants.lucky`, the Halfling's): a 1 on the d20 of its creature's D20 Test (an attack roll, an ability check, a saving throw) is rolled
+// again, once, and the new roll is used, whatever it shows. It is a rule, not a choice asked: a new roll is never worse than a 1. Each d20 of a roll with Advantage or
+// Disadvantage that shows a 1 is rolled again. The dice come from the game's seed, so a game replays; a creature without the trait rolls exactly as before.
+// `d20(s, e, luck)`: one d20 for `e`; `luck`, if given, gets `{ name, was: 1, now }` for each die rolled again, for the event.
+export const luckOf = (e) => (e?.feats ?? []).find((f) => f.lucky === true) ?? null;
+export function d20(s, e, luck = null) {
+  const r = die(s, 20), f = r === 1 ? luckOf(e) : null;
+  if (!f) return r;
+  const now = die(s, 20);
+  luck?.push({ name: f.name, was: 1, now });
+  return now;
+}
 // A Death Saving Throw: a d20, with what modifiers add to saves (`save.death`, and `save` for any
 // saving throw, such as Bless). A 1 or a 20 on the die counts as itself whatever is added.
 export function deathSave(s, e, ev) {
   const m = modifiers(s, e, 'save.death', { target: e }, ''), all = modifiers(s, e, 'save', { target: e }, '');
   const adv = [...m.advantage, ...all.advantage], dis = [...m.disadvantage, ...all.disadvantage];
   const mode = adv.length && !dis.length ? 'adv' : dis.length && !adv.length ? 'dis' : 'normal';
-  const r1 = die(s, 20), r2 = mode === 'normal' ? null : die(s, 20);
+  const luck = [], r1 = d20(s, e, luck), r2 = mode === 'normal' ? null : d20(s, e, luck);
   const d = mode === 'adv' ? Math.max(r1, r2) : mode === 'dis' ? Math.min(r1, r2) : r1;
   const more = rollDice(s, [...m.dice, ...all.dice]), total = d + m.add + all.add + more.total;
   if (d === 20) { e.hp = 1; delete e.cond.unconscious; e.death = { s: 0, f: 0 }; }
@@ -151,7 +163,7 @@ export function deathSave(s, e, ev) {
   else e.death.f++;
   if (e.death.f >= 3) { e.dead = true; died(s, e); }
   else if (e.death.s >= 3) { e.cond.stable = {}; e.death = { s: 0, f: 0 }; }   // both counts reset on becoming Stable
-  ev.push({ type: 'deathSave', id: e.id, roll: d, ...(total !== d ? { total } : {}), ...(r2 === null ? {} : { rolls: [r1, r2], mode }), ...(more.extra.length ? { extra: more.extra } : {}),
+  ev.push({ type: 'deathSave', id: e.id, roll: d, ...(total !== d ? { total } : {}), ...(luck.length ? { luck } : {}), ...(r2 === null ? {} : { rolls: [r1, r2], mode }), ...(more.extra.length ? { extra: more.extra } : {}),
     dice: [...d20Faces(r1, r2, d), ...more.dice], bonus: m.add + all.add, s: e.death.s, f: e.death.f, dead: e.dead, stable: !!e.cond.stable, hp: e.hp });
 }
 
@@ -780,7 +792,7 @@ export function savingThrow(s, t, abil, dc, extra = null, from = null, dis = nul
   if (m.autoFail) return { roll: 0, total: 0, success: false, used };
   if (m.autoSucceed) return { roll: 0, total: dc, success: true, used };
   const mode = m.advantage.length && !m.disadvantage.length ? 'adv' : m.disadvantage.length && !m.advantage.length ? 'dis' : 'normal';
-  const r1 = die(s, 20), r2 = mode === 'normal' ? null : die(s, 20);
+  const luck = [], r1 = d20(s, t, luck), r2 = mode === 'normal' ? null : d20(s, t, luck);
   const r = mode === 'adv' ? Math.max(r1, r2) : mode === 'dis' ? Math.min(r1, r2) : r1;
   const more = rollDice(s, m.dice);
   // A monster's stat block gives its save outright (`saveBonus`); anyone else adds Proficiency to the modifier for a saving throw they are proficient in.
@@ -796,7 +808,7 @@ export function savingThrow(s, t, abil, dc, extra = null, from = null, dis = nul
       && 20 + base + m.add + more.total + (x.reroll.add ?? 0) >= dc);
     if (f) {
       t.uses[f.reroll.cost]--;
-      const n1 = die(s, 20), n2 = mode === 'normal' ? null : die(s, 20), n = mode === 'adv' ? Math.max(n1, n2) : mode === 'dis' ? Math.min(n1, n2) : n1, add = f.reroll.add ?? 0;
+      const n1 = d20(s, t, luck), n2 = mode === 'normal' ? null : d20(s, t, luck), n = mode === 'adv' ? Math.max(n1, n2) : mode === 'dis' ? Math.min(n1, n2) : n1, add = f.reroll.add ?? 0;
       again = { name: f.name, was: r, ...(add ? { add } : {}), n, rolls: n2 === null ? null : [n1, n2] };
       total = n + base + m.add + more.total + add;
       faces = d20Faces(n1, n2, n);
@@ -806,7 +818,7 @@ export function savingThrow(s, t, abil, dc, extra = null, from = null, dis = nul
   const lift = ev && total < dc ? rescue(s, t, 'save', dc - total, ev) : null;
   if (lift) total += lift.add;
   const { n: rolled = r, rolls: rolledTwo = r2 === null ? null : [r1, r2], ...rerolled } = again ?? {};
-  return { roll: rolled, total, success: total >= dc, ...(again ? { reroll: rerolled } : {}), ...(lift ? { rescued: { name: lift.name, dice: lift.dice, add: lift.add } } : {}), dice: [...faces, ...more.dice], bonus: base + m.add, ...(cover !== 'none' && cover !== 'total' ? { cover } : {}), ...(rolledTwo === null ? {} : { rolls: rolledTwo, mode, why: mode === 'adv' ? m.advantage : m.disadvantage }), ...(more.extra.length ? { extra: more.extra } : {}), used };
+  return { roll: rolled, total, success: total >= dc, ...(luck.length ? { luck } : {}), ...(again ? { reroll: rerolled } : {}), ...(lift ? { rescued: { name: lift.name, dice: lift.dice, add: lift.add } } : {}), dice: [...faces, ...more.dice], bonus: base + m.add, ...(cover !== 'none' && cover !== 'total' ? { cover } : {}), ...(rolledTwo === null ? {} : { rolls: rolledTwo, mode, why: mode === 'adv' ? m.advantage : m.disadvantage }), ...(more.extra.length ? { extra: more.extra } : {}), used };
 }
 
 // ---------- Legendary Resistance (docs/specs/legendary.md, Decisions 6 and 7; stage L2a) ----------
@@ -930,14 +942,14 @@ export function abilityCheck(s, e, what, dimToo = false, dis = [], adv = []) {
   const mode = m.advantage.length && !m.disadvantage.length ? 'adv' : m.disadvantage.length && !m.advantage.length ? 'dis' : 'normal';
   const dimMode = !dimToo ? 'normal' : m.advantage.length ? 'normal' : 'dis';
   // Reliable Talent: each d20 under its `floor` counts as it.
-  const lift = (d) => (d !== null && m.floor !== null ? Math.max(d, m.floor) : d), raw1 = die(s, 20), raw2 = mode === 'normal' && dimMode === 'normal' ? null : die(s, 20);
+  const luck = [], lift = (d) => (d !== null && m.floor !== null ? Math.max(d, m.floor) : d), raw1 = d20(s, e, luck), raw2 = mode === 'normal' && dimMode === 'normal' ? null : d20(s, e, luck);
   const r1 = lift(raw1), r2 = lift(raw2), floored = m.floor !== null && (raw1 < m.floor || (raw2 !== null && raw2 < m.floor));
   const pickOf = (md) => (md === 'adv' ? Math.max(r1, r2) : md === 'dis' ? Math.min(r1, r2) : r1), r = pickOf(mode);
   const more = rollDice(s, m.dice);
   if (m.used.length) useUp(s, [], m.used);
   // The dice are the faces rolled; `roll` is the d20 as it counts, and `floor.was` what it showed.
   const shown = pickOf(mode) === r1 ? raw1 : raw2;
-  return { roll: r, total: r + bonus + more.total, bonus, dice: [...d20Faces(raw1, mode === 'normal' ? null : raw2, shown), ...more.dice], ...(floored ? { floor: { name: m.floorBy, value: m.floor, was: shown } } : {}), ...(mode === 'normal' ? {} : { rolls: [r1, r2], mode, why: mode === 'adv' ? m.advantage : m.disadvantage }), ...(more.extra.length ? { extra: more.extra } : {}),
+  return { roll: r, total: r + bonus + more.total, bonus, ...(luck.length ? { luck } : {}), dice: [...d20Faces(raw1, mode === 'normal' ? null : raw2, shown), ...more.dice], ...(floored ? { floor: { name: m.floorBy, value: m.floor, was: shown } } : {}), ...(mode === 'normal' ? {} : { rolls: [r1, r2], mode, why: mode === 'adv' ? m.advantage : m.disadvantage }), ...(more.extra.length ? { extra: more.extra } : {}),
     ...(dimToo ? { dimTotal: pickOf(dimMode) + bonus + more.total } : {}) };
 }
 // A passive score: 10 plus the bonus, 5 more with Advantage, 5 less with Disadvantage.
