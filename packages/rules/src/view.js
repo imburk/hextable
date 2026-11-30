@@ -1156,7 +1156,7 @@ function viewEventsOf(events, state, viewer) {
       // A number about a creature (its Speed, a death save's roll) is not told of a homebrew creature that is not the viewer's.
       case 'speed':
       case 'deathSave':
-        if (!theirs(ev.id)) out.push(structuredClone(pick(ev, ev.type === 'speed' ? ['type', 'id', 'mode', 'feet'] : ['type', 'id', 'roll', 'total', 'rolls', 'mode', 'extra', 'dice', 'bonus', 's', 'f', 'dead', 'stable', 'hp'])));
+        if (!theirs(ev.id)) out.push(structuredClone(pick(ev, ev.type === 'speed' ? ['type', 'id', 'mode', 'feet'] : ['type', 'id', 'roll', 'total', 'luck', 'rolls', 'mode', 'extra', 'dice', 'bonus', 's', 'f', 'dead', 'stable', 'hp'])));
         break;
       default:
         if (AS_IS.has(ev.type)) out.push(structuredClone(ev));

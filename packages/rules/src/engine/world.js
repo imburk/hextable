@@ -962,12 +962,13 @@ export function rollInit(s, e, faces = null) {
   if (e.hiding) m.advantage.push('hidden');                             // hidden is Invisible, and Invisible rolls Initiative with Advantage
   const two = (m.advantage.length > 0) !== (m.disadvantage.length > 0);
   // Luck (docs/specs/species.md, S11; engine/rolls.js `d20`, which this module does not import): Initiative is a Dexterity check, so a 1 on its d20 is rolled again.
-  const lucky = (e.feats ?? []).some((f) => f.lucky === true), d20 = () => { const r = die(s, 20); return r === 1 && lucky ? die(s, 20) : r; };
+  // Each die rolled again is recorded as `luck: [{ name, was, now }]` on the roll's faces (no die is rolled for the record).
+  const lucky = (e.feats ?? []).find((f) => f.lucky === true), luck = [], d20 = () => { const r = die(s, 20); if (r !== 1 || !lucky) return r; const now = die(s, 20); luck.push({ name: lucky.name, was: 1, now }); return now; };
   const r1 = d20(), r2 = two ? d20() : null;
   const d = !two ? r1 : m.advantage.length ? Math.max(r1, r2) : Math.min(r1, r2);
   // A monster's stat block gives its Initiative modifier outright (`initBonus`); anyone else adds their Dexterity modifier.
   const bonus = (e.initBonus ?? mod(e.abil.dex)) + m.add;
-  if (faces) faces[e.id] = { dice: d20Faces(r1, r2, d), bonus };
+  if (faces) faces[e.id] = { dice: d20Faces(r1, r2, d), bonus, ...(luck.length ? { luck } : {}) };
   return { id: e.id, init: d + bonus, dex: e.abil.dex };
 }
 
