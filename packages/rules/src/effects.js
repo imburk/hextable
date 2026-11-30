@@ -294,6 +294,17 @@ export function spellProfile(def) {
   };
 }
 
+// A spell's later action with steps and an aim of its own (`again: { time, target, range, effects, higher? }`; docs/specs/rules-expansion.md, "a later action with steps and an aim of its own", #1021),
+// as a spell profile of its own: the spell's id, name and level, and the later action's aim, range, steps and growth. Nothing else of the spell is in it (no zone, no choice, no duration: what its steps
+// make joins the effect the cast began). null for a spell whose later action runs the spell's own steps. The engine aims and scales the later action from it as it does a cast from the spell's profile.
+const LATER = new WeakMap();
+export function laterOf(def) {
+  const g = def?.again;
+  if (!g || typeof g !== 'object' || !Array.isArray(g.effects) || !g.target) return null;
+  if (!LATER.has(g)) LATER.set(g, spellProfile({ id: def.id, name: def.name, level: def.level, time: g.time, range: g.range, target: g.target, effects: g.effects, ...(g.higher ? { higher: g.higher } : {}), duration: 'instant', concentration: false, tier: def.tier, text: def.text }));
+  return LATER.get(g);
+}
+
 // Everything the engine, the AI and the UI need to know about a creature's action (a monster's
 // Bite, a dragon's breath, its Multiattack), worked out from its data.
 export function actionProfile(a) {

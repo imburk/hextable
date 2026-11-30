@@ -779,8 +779,9 @@ class Reading {
     const g = this.def.again;
     if (g === undefined) return;
     if (!isObj(g)) return this.bad('`again` is not an object.');
-    this.odd(g, ['time', 'aim', 'open', 'move'], '`again`');
+    this.odd(g, ['time', 'aim', 'open', 'move', 'target', 'range', 'effects', 'higher'], '`again`');
     if (g.time !== 'action' && g.time !== 'bonus') return this.bad('`again.time` is not "action" or "bonus".');
+    if (['target', 'range', 'effects', 'higher'].some((k) => g[k] !== undefined)) return this.laterOwn(g);
     if (g.aim !== undefined && g.aim !== 'new' && g.aim !== 'same') return this.bad('`again.aim` is not "new" or "same".');
     if (g.open !== undefined && g.open !== true) return this.bad('`again.open` is not true.');
     const as = g.time === 'action' ? 'an action' : 'a Bonus Action', where = g.aim === 'same' ? 'to the creatures it first caught' : aim === 'area' ? 'at a new point' : 'at a new aim of the same kind';
@@ -798,6 +799,39 @@ class Reading {
       return this.line(`Casting it does none of this: the cast only starts the spell, names no target and catches nobody. While the spell lasts and the caster is its source, as ${as} (on the turn of the cast too, if that time is left), the caster can do it ${aim === 'area' ? 'at a point' : aim === 'self' ? 'to itself' : 'at an aim of this kind'}, at the level it was cast at. ${not}`);
     }
     this.line(`On a later turn, as ${as}, the caster can do this again ${where}, at the level it was cast at, while the spell lasts and the caster is its source. ${not}`);
+  }
+
+  // A later action with steps and an aim of its own (`again: { time, target, range, effects, higher? }`, #1021; engine/casting.js `againSpell`, effects.js `laterOf`): read as a spell of its own is
+  // (its steps, its aim, what grows), under one heading, with the numbers at `again.…`. What is the cast's (the save DC, the attack bonus, the level, the effect) is said after it.
+  laterOwn(g) {
+    for (const k of ['aim', 'open', 'move']) if (g[k] !== undefined) return this.bad(`\`again.${k}\` is not for a later action with steps and an aim of its own.`);
+    const t = isObj(g.target) ? g.target : null, steps = Array.isArray(g.effects) && g.effects.length ? g.effects : null;
+    if (!t || !steps || !(g.range === 'self' || g.range === 'touch' || (typeof g.range === 'number' && g.range > 0))) return this.bad('`again` with steps or an aim of its own needs `target`, `range` and `effects`, all three.');
+    if (t.object !== undefined || t.wall !== undefined || (isObj(t.creature) && (t.creature.types !== undefined || t.creature.dead !== undefined)) || (isObj(t.area) && ['placed', 'space', 'count'].some((k) => t.area[k] !== undefined))) return this.bad('`again.target` is the caster, creatures or one area the engine lays out: nothing else is built for a later action.');
+    const as = g.time === 'action' ? 'an action' : 'a Bonus Action', d = this.def;
+    const saved = { def: this.def, aim: this.aim, fx: this.fx, lasting: this.lasting, pre: this.pre, base: this.base, noneWhy: this.noneWhy };
+    this.line(`While the spell lasts and the caster is its source, as ${as}, the caster can do something else than the cast did: the steps below, at an aim of their own. The cast's own steps above are not run again.`);
+    if (typeof g.range === 'number') this.num('again.range', g.range, 'feet');
+    this.def = { id: d.id, name: d.name, level: d.level, time: g.time, range: g.range, target: t, effects: steps, ...(g.higher !== undefined ? { higher: g.higher } : {}), duration: d.duration, concentration: d.concentration, tier: d.tier };
+    this.pre = 'again.'; this.base = saved.base + 1;
+    const mark = this.numbers.length;
+    try {
+      const aim = this.aimOf(t);
+      this.aim = aim;
+      if (aim === 'none') { this.bad(`\`again.target\` is an area the engine cannot lay out (${this.noneWhy ?? 'it is unreadable'}).`); return; }
+      let who = this.subject(t);
+      const first = steps[0], silent = isObj(first) && (['manual', 'set', 'resource'].some((x) => x in first) || ('reveal' in first && first.reveal !== 'target') || ('modifier' in first && first.to === 'caster'));
+      if (who !== 'the caster' && silent) { this.line(`It is aimed at ${who}.`); who = who.startsWith('each ') ? 'each of them' : 'the target'; }
+      this.steps(steps, 'again.effects', 0, who, { top: true });
+      this.aiming(t, aim);
+      this.higher();
+      if (aim === 'area' && ['sphere', 'cylinder'].includes(t.area.shape) || (aim === 'area' && t.area.shape === 'cube' && typeof g.range === 'number')) this.line('A player may name a point only where the party has seen: the point and every cell of the area there must be explored. The DM is not held to that.');
+    } finally {
+      Object.assign(this, saved);
+      // The sentences shared with a spell name their numbers from the spell's root (`higher.slot.damage`, `target.creature.count`): here they are the later action's.
+      for (const n of this.numbers.slice(mark)) if (!n.at.startsWith('again.')) n.at = `again.${n.at}`;
+    }
+    this.line(`The spell's save DC, attack bonus and level are the cast's: the later action is done at the level the spell was cast at${isObj(g.higher) ? ', and what grows above is its own' : ''}. What its steps put on a creature is part of the spell and ends with it. It is not a new casting: no slot, no components, no Counterspell, and Concentration is not made again. In a fight it spends ${g.time === 'action' ? 'the Magic action' : 'the Bonus Action'}; outside a fight, one that does harm and is aimed at others starts the fight instead and is not taken.`);
   }
 
   // What grows with the slot or the caster's level (effects.js scaleSteps, targetCount).

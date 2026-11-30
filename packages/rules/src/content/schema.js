@@ -1062,15 +1062,61 @@ function lintHit(e, say) {
 // The steps an open cast would make before its steps run (engine/casting.js): none of them may be in an open spell.
 const CAST_MADE = ['summon', 'wall', 'glyph', 'portal', 'imbue', 'teleport', 'polymorph'];
 export const AGAIN_TIMES = ['action', 'bonus'], AGAIN_AIMS = ['new', 'same'];
+// `again: { time, target, range, effects, higher? }` (#1021; docs/specs/rules-expansion.md, "a later action with steps and an aim of its own"): the later action runs steps of its own at an aim of its own
+// (a mantle of fire whose caster may throw a Cone of flame as an action). `target`, `range`, `effects` and `higher` are written as a spell's own are and get the checks a spell's own get; the spell's save DC,
+// attack bonus and level are the cast's. The three come together; `aim`, `open` and `move` are not for this form.
+const AGAIN_OWN = ['target', 'range', 'effects', 'higher'];
+// Steps a later action of its own may not hold: what a cast makes itself before its steps run, or needs named in the cast (engine/casting.js reads those from the `cast` action, and `again` has none of them).
+const LATER_NOT = [...CAST_MADE, 'counter', 'water', 'overgrow', 'upfall', 'cut', 'meld', 'revive'];
+// The later action as a spell record of its own: the spell's identity and level, the later action's aim, range, steps and growth, and nothing else of the spell (no zone, no choice, no hit).
+// effects.js `laterOf` builds the same record for the engine.
+const laterDef = (e, g) => ({ id: e.id, level: e.level, time: g.time, range: g.range, target: g.target, effects: g.effects, ...(g.higher !== undefined ? { higher: g.higher } : {}), duration: 'instant', concentration: false, tier: e.tier });
+function lintLater(e, g, say) {
+  const sub = (m) => say(`in \`again\`: ${m}`);
+  const missing = ['target', 'range', 'effects'].filter((k) => g[k] === undefined);
+  if (missing.length) say(`\`again\` with steps or an aim of its own has \`target\`, \`range\` and \`effects\`, all three (${missing.map((k) => `\`${k}\``).join(' and ')} ${missing.length === 1 ? 'is' : 'are'} missing): its own steps at the spell's aim, or the spell's steps at another aim, are not built`);
+  for (const k of ['aim', 'open', 'move']) if (g[k] !== undefined) say(`\`again.${k}\` is not for a later action with steps and an aim of its own (\`target\`, \`range\`, \`effects\`): it is aimed anew each time, at its own target`);
+  for (const k of ['hit', 'reaction']) if (e[k] !== undefined) say(`a later action with steps and an aim of its own is not for a spell with \`${k}\``);
+  if (missing.length) return;
+  const d = laterDef(e, g), t = g.target;
+  if (!(g.range === 'self' || g.range === 'touch' || g.range > 0)) sub('range must be "self", "touch" or a number of feet');
+  lintTarget(t, sub, false, true, false);
+  if (t && typeof t === 'object') {
+    if (t.object !== undefined || t.wall !== undefined) sub('a later action is aimed at its caster, at creatures or at an area: a map object or a wall is not built');
+    if (t.creature && typeof t.creature === 'object') for (const k of ['types', 'dead']) if (t.creature[k] !== undefined) sub(`\`target.creature.${k}\` is not built for a later action (a cast leaves an invalid target out and judges a body; the later action does neither)`);
+    if (t.area && typeof t.area === 'object') {
+      for (const k of ['placed', 'space', 'count']) if (t.area[k] !== undefined) sub(`\`target.area.${k}\` is not for a later action: its area is one shape the engine lays out, from the caster or at a point`);
+      if (t.area.shape === 'line' && g.range !== 'self') sub('a Line starts from the caster: its `range` is "self"');
+    }
+  }
+  lintHigher(d, sub);
+  if (d.higher?.slot?.hours !== undefined) sub('`higher.slot.hours` is the spell\'s (a duration), not the later action\'s');
+  lintChoice(d, sub);
+  lintSelfSave(d, sub);
+  const seen = lintSteps(g.effects, sub, { manual: false });
+  if (!Array.isArray(g.effects)) return;
+  if (!g.effects.some((st) => st && typeof st === 'object' && !('manual' in st))) sub('needs a working step (not only `manual`): it is what the later action does');
+  const not = new Set();
+  walkSteps(g.effects, (st) => {
+    if (!st || typeof st !== 'object') return;
+    for (const k of LATER_NOT) if (k in st) not.add(`a \`${k}\` step`);
+    if ('move' in st && st.dir === 'chosen') not.add('a `move` to a chosen space');
+    if (st.withHit !== undefined) not.add('a `withHit` step');
+  });
+  for (const k of not) sub(`${k} is not for a later action: a cast makes it, or names what it needs, and the later action is not a cast`);
+  if (e.tier === 'auto' && seen.manual) sub('the spell is marked auto but its later action has a manual step');
+}
 function lintAgain(e, say) {
   const g = e.again;
   if (g === undefined) return;
-  if (!g || typeof g !== 'object' || Array.isArray(g)) return say('`again` is { time: "action" | "bonus", aim?: "new" | "same", open?: true } or, on a spell with a zone, { time, move: feet }');
-  for (const k of Object.keys(g)) if (!['time', 'aim', 'open', 'move'].includes(k)) say(`\`again.${k}\` is not something a later action has`);
+  if (!g || typeof g !== 'object' || Array.isArray(g)) return say('`again` is { time: "action" | "bonus", aim?: "new" | "same", open?: true }, or { time, target, range, effects, higher? } for steps and an aim of its own, or, on a spell with a zone, { time, move: feet }');
+  for (const k of Object.keys(g)) if (!['time', 'aim', 'open', 'move', ...AGAIN_OWN].includes(k)) say(`\`again.${k}\` is not something a later action has`);
   if (!AGAIN_TIMES.includes(g.time)) say(`\`again.time\` is one of ${AGAIN_TIMES.join(', ')}`);
   if (g.aim !== undefined && !AGAIN_AIMS.includes(g.aim)) say(`\`again.aim\` is one of ${AGAIN_AIMS.join(', ')}`);
   if (!(isDuration(e.duration) && e.duration !== 'instant')) say('`again` is for a spell with a duration: the later action works while its lasting effect runs');
   if (!Array.isArray(e.effects) || !e.effects.some((st) => st && !('manual' in st))) say('`again` runs the spell\'s own steps again, so it needs a working step (not only `manual`)');
+  // Steps and an aim of its own (#1021): everything else about the form is `lintLater`'s.
+  if (AGAIN_OWN.some((k) => g[k] !== undefined)) return lintLater(e, g, say);
   if (g.aim === 'same' && !(e.target?.self || (e.target?.creature && (e.target.creature.count ?? 1) === 1 && e.higher?.targets === undefined && e.higher?.slot?.targets === undefined))) say('`again.aim` "same" is for a spell aimed at its caster or at exactly one creature (`target.creature.count` 1, no `higher.targets`): it is the creature the cast first caught');
   if (g.aim !== 'same' && !((e.target?.area && !e.target.area.placed && !e.target.area.space) || e.target?.creature || e.target?.self)) say('`again` at a new aim is for a spell aimed at an area (not a wall or a space), at creatures or at its caster');
   // A spell with a zone: its later action moves the area (`move`), and nothing else. Which steps would run again beside a zone, the cast's or the zone's, has one answer in the SRD (the zone's, where the area moves to).
@@ -3455,7 +3501,7 @@ const SHAPES = {
   value: { what: 'a modifier value', keys: [...AMOUNT_KEYS, 'rolled', 'base', 'ability'] },
   scope: { what: 'a scope', keys: ['skill', 'ability', 'condition', 'tool', 'sense', 'surface'] },
   ends: { what: 'an ending', keys: ['on', 'of', 'by', 'save', 'at', 'dc', 'orDamaged', 'keeps'] },
-  again: { what: 'a spell\'s later action', keys: ['time', 'aim', 'open', 'move'] },
+  again: { what: 'a spell\'s later action', keys: ['time', 'aim', 'open', 'move', 'target', 'range', 'effects', 'higher'] },
   higher: { what: 'casting higher', keys: ['level', 'targets', 'slot', 'range'] },
   slot: { what: 'casting with a higher slot', keys: ['damage', 'heal', 'tempHp', 'times', 'targets', 'value', 'hours'] },
   choice: { what: 'a choice', keys: ['of', 'from'] },
@@ -3520,6 +3566,7 @@ const SHAPES = {
 const CHILD = {
   spells: { target: 'target', effects: 'steps', higher: 'higher', choice: 'choice', zone: 'zone', terrain: 'terrain', reaction: 'reaction', hit: 'hitRider', again: 'again' },
   zone: { effects: 'steps', beside: 'beside' },
+  again: { target: 'target', effects: 'steps', higher: 'higher' },
   beside: { modifier: 'modifier' },
   monsters: { speed: 'speedMap', senses: 'senseMap', skills: 'skillMap', saves: 'saveMap', abilities: 'abilities', traits: 'trait[]', actions: 'action[]', legendary: 'legendary' },
   legendary: { actions: 'legendaryActions', resistance: 'legendaryResistance', lair: 'legendaryLair' },
@@ -3650,7 +3697,7 @@ export const HOMEBREW_RANGES = Object.freeze({
   // steps and modifiers
   'step.bonus': [-10, 40], 'step.dc': [1, 50], 'step.dispel': [0, 9], 'step.revive': [1, 2], 'step.within': [1, 500], 'step.feet': [5, 240], 'step.escape': [1, 40], 'step.holds': [1, 20], 'step.times': [1, 10], 'step.atLeast': [1, 100], 'step.move': [5, 120], 'step.fall': [1, 100], 'step.teleport': [5, 1000], 'step.cut': [5, 10], 'step.cr': [0, 4, 8],
   'modifier.value': [-40, 40], 'modifier.atLeast': [1, 20], 'speedModifier.value': [-120, 300], 'senseModifier.value': [5, 240], 'modifier.uses': [1, 1], 'value.perLevel': [1, 10], 'value.min': [0, 20], 'value.prof': [1, 4], 'value.base': [1, 26], 'byLevel.#': [-40, 40],
-  'ends.dc': [1, 50], 'zone.budget': [1, 120], 'zone.move': [5, 60], 'again.move': [5, 120], 'beside.feet': [5, 30], 'slot.hours': [1, 8],
+  'ends.dc': [1, 50], 'zone.budget': [1, 120], 'zone.move': [5, 60], 'again.move': [5, 120], 'again.range': [5, 1200], 'beside.feet': [5, 30], 'slot.hours': [1, 8],
   // items, feats, objects, weapons, armour
   'items.bonus': [1, 3], 'charges.max': [1, 50], 'activate.cost': [1, 20], 'activate.dc': [5, 30], 'activate.level': [1, 9], 'activate.upTo': [1, 9],
   'increase.max': [20, 30], 'increase.points': [1, 2], 'prerequisite.level': [1, 20], 'proficiencies.n': [1, 5], 'spellPick.cantrips': [0, 4], 'spellPick.level1': [0, 2],
@@ -3790,6 +3837,12 @@ export function workOf(kind, e) {
     // A zone goes off for one creature at a time, rolling for each: a creature that moves into it (as many as the table has
     // when the zone itself moves onto them), or two ticks in one end of turn (the end of one creature's, the start of the next).
     if (e.zone && typeof e.zone === 'object') takeDice((Array.isArray(e.zone.on) && e.zone.on.includes('enter') ? HOMEBREW_WORK.creatures : 2) * diceFor(steps, 1, false), 'zone, going off');
+    // A later action with steps and an aim of its own (`again.effects`, #1021) is a use of its own: counted as a cast of that aim and those steps at the highest slot, and the dearer of the two is the spell's.
+    const g = e.again;
+    if (g && typeof g === 'object' && Array.isArray(g.effects) && g.target && typeof g.target === 'object') {
+      const later = workOf('spells', laterDef(e, g));
+      take(later.work, 'its later action, cast at its highest level'); takeDice(later.dice, 'its later action, cast at its highest level');
+    }
   }
   else if (kind === 'monsters' && Array.isArray(e.actions)) {
     const byId = new Map(e.actions.filter((a) => a && typeof a.id === 'string').map((a) => [a.id, a]));
@@ -3963,7 +4016,7 @@ export const HOMEBREW_TYPES = Object.freeze({
   scope: { skill: 's', ability: 's', condition: 's', tool: 's', sense: 's', surface: 's' },
   ends: { on: 's', of: 's', by: 's', save: 's', at: 's', dc: 'i', orDamaged: 'b', keeps: 'b' },
   higher: { level: 'o', targets: 'o', slot: 'o', range: 'o' },
-  again: { time: 's', aim: 's', open: 'b', move: 'i' },
+  again: { time: 's', aim: 's', open: 'b', move: 'i', target: 'o', range: 'i|s', effects: 'a', higher: 'o' },
   slot: { damage: 'd', heal: 'd', tempHp: 'd', times: 'i', targets: 'i', value: 'i', hours: 'i' },
   choice: { of: 's', from: 's[]' },
   zone: { on: 's[]', once: 's', atCast: 'b', spare: 'b', budget: 'i', effects: 'a', move: 'i', seen: 'b', foes: 'b', hold: 'b', with: 's', beside: 'o', ward: 'b|s' },
