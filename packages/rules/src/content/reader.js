@@ -287,7 +287,7 @@ const SPELL_KEYS = ['id', 'name', 'source', 'level', 'school', 'classes', 'time'
 const STEP_KEYS = {
   attack: ['kind', 'bonus', 'advantageIf'], save: ['half', 'dc', 'advantageIf'], damage: ['type', 'times', 'withHit'], heal: ['addMod', 'atLeast'], tempHp: ['addMod', 'atLeast'], condition: ['ends', 'escape', 'largest', 'holds', 'escapeDis', 'whileHeld'],
   modifier: ['ends', 'to'], confuse: ['ends'], move: ['dir', 'largest'], fall: [], set: ['of', 'from'], reveal: [], resource: [], counter: [], teleport: ['see', 'familiarity'], cure: [], kill: [], remains: [],
-  endConcentration: [], maxHp: [], imbue: [], grant: [], stabilize: [], resize: [], polymorph: ['cr', 'types', 'not', 'size', 'keep', 'early'], meld: [], glyph: [], portal: [], light: ['replaces'], dispel: ['dc'], revive: ['within', 'unit'], eachTurn: [], afterEnd: [], endSpell: [], release: [], arm: [], command: [], ward: [], sense: ['feet'], cut: [], water: [], overgrow: [], wall: [], upfall: [], manual: [], summon: ['forms', 'types', 'variants', 'count', 'reassert', 'on', 'over', 'one', 'bond'],
+  endConcentration: [], maxHp: [], imbue: [], grant: [], stabilize: [], resize: [], polymorph: ['cr', 'types', 'not', 'size', 'keep', 'early'], meld: [], glyph: [], portal: [], light: ['replaces'], dispel: ['dc'], revive: ['within', 'unit'], eachTurn: [], afterEnd: [], extraAction: [], endSpell: [], release: [], arm: [], command: [], ward: [], sense: ['feet'], cut: [], water: [], overgrow: [], wall: [], upfall: [], manual: [], summon: ['forms', 'types', 'variants', 'count', 'reassert', 'on', 'over', 'one', 'bond'],
 };
 const MOD_KEYS = ['on', 'op', 'value', 'types', 'scope', 'against', 'uses', 'once', 'onFail', 'cost', 'except', 'stack', 'spell', 'from', 'magic', 'when', 'atLeast', 'fades'];
 
@@ -1382,6 +1382,16 @@ export const STEP_SENTENCES = {
       return this.dm(`Step ${at}: what it does at the start of each turn, since the spell does not last.`);
     }
     this.line('A creature that is down or dying gets them before its Death Saving Throw. Temporary Hit Points they give belong to the creature, and stay after the spell ends. Outside a fight there are no turns, so the engine runs nothing then.', depth + 1);
+  },
+  // effects.js `extraAction`, engine/shared.js `extraLeft` and `payAction` (Haste's extra action).
+  extraAction({ st, at, depth, who, say }) {
+    const ks = Array.isArray(st.extraAction) ? st.extraAction : [];
+    if (!ks.length || ks.some((k) => !['attack', 'dash', 'disengage', 'hide', 'utilize'].includes(k))) this.bad(`Step ${at}: an extraAction step lists attack, dash, disengage, hide or utilize.`);
+    say(`${cap1(who)} gets one extra action on each of its turns for as long as the effect lasts, to take only ${list(ks.map((k) => (k === 'attack' ? 'the Attack action (one attack only, with no Extra Attack or Multiattack)' : `the ${cap1(k)} action`)))}. It is worked out, not added to the turn's action: Dash, Disengage, Hide and Utilize use it first, the Attack action uses the turn's own action first; an unused one is lost when the turn ends, and one given during its own turn can be used at once. A Magic action, Dodge, Search, Help, Ready and the rest cannot use it, and a creature that loses its action (Command's Halt, Confusion) loses it too.`);
+    if (!this.fx || this.fx === 'bound' || this.obj || this.itm || this.mon) {
+      this.line('The spell does not last, so the engine has nothing to hang this on: the DM allows it.', depth + 1);
+      return this.dm(`Step ${at}: the extra action, since the spell does not last.`);
+    }
   },
   // engine/rolls.js `afterEnd`, durations.js `endEffect`, engine/resolve.js `ON.after` (Haste's lethargy).
   afterEnd({ st, at, depth, who, say }) {

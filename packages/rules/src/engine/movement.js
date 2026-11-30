@@ -11,7 +11,7 @@ import { flyby, incapacitated, incapacitatedBy, leapOf, modifiers, speedOf, ward
 import { CONTENT, TILES } from '../content/index.js';
 import { SIZES } from '../content/sizes.js';
 import { SIZES as SIZE_LIST } from '../content/schema.js';
-import { actTime, ARENA_RADIUS, ask, clear, control, current, ent, fail, fighters, fleetFree, fleetOf, hostile, inFight, less, living, mountOf, need, riderOf, spot, steering, turnBudget, unblocked, up } from './shared.js';
+import { actTime, ARENA_RADIUS, ask, clear, control, current, ent, fail, fighters, fleetFree, fleetOf, hostile, inFight, less, living, mountOf, need, payAction, riderOf, spot, steering, turnBudget, unblocked, up } from './shared.js';
 import { circlesFor, shellSeen, shellsFor, creatureType, airspace, aloft, flies, held, along, beyond, footingOf, dragBlocked, draggedBy, landingFits, pullFeet, riderLanding, below, carry, fitsOn, partnerOf, byMarch, KEEP_UP, peril, captureSlots, frameOf, presetSlots, SHAPES, slotPoint, slotsFor, validSlot, walkFace, feetLeft, findable, findDC, inItsFight, joinEncounter, lookAround, moveOptions, NOTICE_FEET, objectName, objectZ, reveal, route, setObject, trailOf, unfollow, unhide } from './world.js';
 import { abilityCheck, condition, passive } from './rolls.js';
 import { difficultAt, inShell, shellsOf } from '../terrain.js';
@@ -874,8 +874,8 @@ export const handlers = {
     const time = actTime(e, 'dash', a);
     // A monk's Dash as a Bonus Action is Step of the Wind; with Fleet Step it may follow another Bonus Action.
     const sotw = time === 'bonus' ? fleetOf(e) : null, free = !!sotw && fleetFree(s, e, sotw);
-    need(s, e, free ? null : time);
-    if (free) s.encounter.flags[`fleet:${e.id}`] = true; else s.encounter.budget[time]--;
+    need(s, e, free ? null : time, 'dash');
+    if (free) s.encounter.flags[`fleet:${e.id}`] = true; else if (time === 'action') payAction(s, e, 'dash'); else s.encounter.budget[time]--;
     if (sotw) s.encounter.flags[`used:${sotw}:${e.id}`] = true;
     s.encounter.budget.move += speedOf(s, e); s.encounter.budget.dashes = (s.encounter.budget.dashes | 0) + 1;
     ev.push({ type: 'std', id: e.id, action: 'Dash' });
@@ -912,8 +912,9 @@ export const handlers = {
     confusedOnly(s, e, 'Disengage');
     if (steering(s, e)) return mountAct(s, e, a, 'Disengage', ev);
     const time = actTime(e, 'disengage', a);
-    need(s, e, time);
-    s.encounter.budget[time]--; e.cond.disengaged = {};
+    need(s, e, time, 'disengage');
+    if (time === 'action') payAction(s, e, 'disengage'); else s.encounter.budget[time]--;
+    e.cond.disengaged = {};
     ev.push({ type: 'std', id: e.id, action: 'Disengage' });
   },
 

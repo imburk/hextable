@@ -5,7 +5,7 @@ import { FT } from '../space.js';
 import { coverOf, inSight } from '../sight.js';
 import { bounded, incapacitatedBy, modifiers, speedOf } from '../modifiers.js';
 import { SUMMON_MOST } from '../content/schema.js';
-import { turnKey } from '../durations.js';
+import { effectsOf, turnKey } from '../durations.js';
 import { hbId, homebrewBlock } from '../homebrew.js';
 
 export const ARENA_RADIUS = 6;       // hexes locked around the start of a fight
@@ -290,17 +290,33 @@ export function tellDM(t, r, what, ev) {
 // ---------- whether a creature can act ----------
 
 // Why this creature can't take an action/bonus action right now ('' if it can).
-export function blocked(s, e, time = 'action') {
+// The extra action a lasting effect gives (Haste: `extraAction`, a part `{ target, extra: [kinds] }`; docs/specs/rules-expansion.md, build notes #1066). It is worked out when asked, not added to
+// `budget.action`: one is left on the creature's own turn while it has such a part and `budget.extraUsed` is not set (the budget is made afresh each turn, so an unused one is lost; one given by a
+// cast in the creature's own turn is there at once, and ends with the effect). Only the kinds the part names may use it: the Attack action (one attack), Dash, Disengage, Hide, Utilize.
+export function extraLeft(s, e, kind) {
+  const b = s.encounter?.budget;
+  if (!b || b.extraUsed || !kind || !up(e) || current(s) !== e.id) return false;
+  return effectsOf(s).some((fx) => fx.parts.some((p) => !p.ended && p.target === e.id && Array.isArray(p.extra) && p.extra.includes(kind)));
+}
+// Spend the action for `kind`: Dash, Disengage, Hide and Utilize use the extra action first (it can be used for nothing else); the Attack action uses the main action first, since the extra one
+// has no Extra Attack (the extra Attack action makes one attack only). True if it was the extra action.
+export function payAction(s, e, kind) {
+  const b = s.encounter.budget;
+  if (kind === 'attack' ? b.action < 1 : extraLeft(s, e, kind)) { b.extraUsed = true; return true; }
+  b.action--;
+  return false;
+}
+export function blocked(s, e, time = 'action', kind = null) {
   if (!up(e)) return `${e.name} is down.`;
   const stopped = incapacitatedBy(e);
   if (stopped) return `${e.name} is ${stopped} and can't act.`;
   if (!s.encounter) return '';
   if (!inFight(s, e.id)) return `${e.name} is outside the battle. Move into the arena to join.`;
   if (current(s) !== e.id) return `It isn't ${e.name}'s turn.`;
-  if (time && s.encounter.budget[time] < 1) return `${e.name} has already used ${time === 'bonus' ? 'a Bonus Action' : 'an action'} this turn.`;
+  if (time && s.encounter.budget[time] < 1 && !(time === 'action' && extraLeft(s, e, kind))) return `${e.name} has already used ${time === 'bonus' ? 'a Bonus Action' : 'an action'} this turn.`;
   return '';
 }
-export const need = (s, e, time) => { const why = blocked(s, e, time); if (why) fail(why); };
+export const need = (s, e, time, kind = null) => { const why = blocked(s, e, time, kind); if (why) fail(why); };
 // Refuse if a condition stops this creature acting at all, in or out of a fight.
 export const able = (e) => { const by = incapacitatedBy(e); if (by) fail(`${e.name} is ${by} and can't act.`); };
 

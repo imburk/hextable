@@ -5,7 +5,7 @@
 // It is called again after each action until it ends the turn. It is simple and deterministic:
 // the same state always gives the same answer. Whoever calls it ends the turn if the engine
 // refuses what it returns, so a refusal can never loop.
-import { moveOptions as ways, holdsOf, current, up, hostile, inFight, unblocked, FT, fromPool, actionSpent, partRefusal, areaTargets, aimArea, castAbilOf, dying, mod, hideProblem, ownerOf, awayHow, commandedNow, steering, opportunityAttack, shelledReach, apply } from './engine.js';
+import { moveOptions as ways, holdsOf, current, up, hostile, inFight, unblocked, FT, fromPool, actionSpent, partRefusal, areaTargets, aimArea, castAbilOf, dying, mod, hideProblem, ownerOf, awayHow, commandedNow, steering, opportunityAttack, shelledReach, apply, blocked } from './engine.js';
 import { attackRefusal, spareStrike, steadiest } from './weapons.js';
 import { SPELLS } from './content/index.js';
 import { actionProfile, scaleSteps, stepKind, targetCount, walk } from './effects.js';
@@ -198,7 +198,19 @@ function withActions(s, e, foes, lim = {}) {
   // A Bonus Action (a gaze, a nimbus) when it would catch two or more; then the turn goes on.
   const quick = areas.find((z) => z.x.p.time === 'bonus' && z.at.n >= 2);
   if (quick) return act(quick.x, quick.at.extra);
-  if (b.action < 1) return end;
+  if (b.action < 1) {
+    // Haste's extra action: one more plain attack (not a Multiattack, not an action that recharges or has uses), or a Dash when nothing reaches.
+    if (lim.noAttack) return end;
+    const plain = all.filter((x) => x.p.time === 'action' && x.p.aim === 'creature' && (x.p.roll === 'melee' || x.p.roll === 'ranged') && !x.def.multiattack && !x.def.recharge && !x.def.uses);
+    if (!blocked(s, e, 'action', 'attack')) {
+      const mv = closeIn(plain);
+      if (mv) return mv;
+      const hit = strike(plain);
+      if (hit) return hit;
+    }
+    if (!blocked(s, e, 'action', 'dash') && meleeIn(plain) && b.move < FT && !order.some((t) => plain.some((x) => x.p.roll === 'melee' && reaches(x, t)))) return { type: 'dash', actor: id };
+    return end;
+  }
   const main = (list) => list.filter((x) => x.p.time === 'action');
   // Held, and nothing to hit from here: it gets out (escaping).
   const freed = escaping(s, e, order.some((t) => main(all).some((x) => x.p.aim === 'creature' && reaches(x, t))) || areas.some((z) => z.x.p.time === 'action'));
@@ -246,7 +258,9 @@ function withAttacks(s, e, foes, lim = {}) {
   const d = apart(s, e, target);
   // With none, it punches a foe beside it (and does not walk in to punch: that is the Dodge it took before).
   if (!melee && !ranged && d <= 1 && open(target)) melee = e.attacks.find((a) => spare(a) && allowed(a));
-  const can = b.action > 0 || !!b.attacks;
+  // Haste's extra action (engine/shared.js `extraLeft`): one more attack, or a Dash when it cannot reach. `blocked` says whether the engine would allow it.
+  const xAttack = !blocked(s, e, 'action', 'attack'), xDash = !blocked(s, e, 'action', 'dash');
+  const can = b.action > 0 || !!b.attacks || xAttack;
   // A party spellcaster that has cast this turn does not walk toward foes afterwards: it keeps the range it cast from (ai-casting.md, amendment 2).
   const flags = s.encounter.flags ?? {}, cast1 = e.side === 'party' && !!e.spells?.length && !!(flags.slot || flags[`magic:${id}`]);
   // Held, with nothing to hit from here: it gets out (escaping).
@@ -259,7 +273,7 @@ function withAttacks(s, e, foes, lim = {}) {
   if (can && melee && d <= 1 && open(target) && !shelledReach(s, e, target, melee.reach)) return { type: 'attack', actor: id, target: target.id, attack: melee.id };
   if (melee && d > 1 && b.move >= FT && !cast1) { const mv = approach(s, e, foes); if (mv) return mv; }
   if (can && ranged && d * FT <= ranged.range[1] && open(target)) return { type: 'attack', actor: id, target: target.id, attack: ranged.id };
-  if (b.action > 0 && melee && d > 1 && b.move < FT && !cast1) return { type: 'dash', actor: id };
+  if ((b.action > 0 || xDash) && melee && d > 1 && b.move < FT && !cast1) return { type: 'dash', actor: id };
   return end;
 }
 

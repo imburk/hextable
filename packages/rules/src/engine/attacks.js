@@ -5,7 +5,7 @@ import { effectsOf, startEffect } from '../durations.js';
 import { apart, FT } from '../space.js';
 import { checkHitChoices } from '../hitchoices.js';
 import { canReact, checkInstructions, instruction, reactionsOf, underEffect } from '../reactions.js';
-import { able, ask, control, current, ent, fail, featOf, ft, hostile, inFight, need, RuleError, steering, tellDM, unblocked, up, walled } from './shared.js';
+import { able, ask, control, current, ent, fail, featOf, ft, hostile, inFight, need, payAction, RuleError, steering, tellDM, unblocked, up, walled } from './shared.js';
 import { grantOf, rollMode, withGrant } from './rolls.js';
 import { targetable, aimAction, holdsOf, pickWall, shellRefusal, showPlace } from './world.js';
 import { SIZES } from '../content/schema.js';
@@ -152,9 +152,11 @@ function takeAction(s, e, def, a, ev, ctx = null, free = false) {
   }
   if (s.encounter) {
     const b = s.encounter.budget, time = def.time ?? 'action', pooled = !free && time === 'action' && fromPool(b, def.id);
-    if (!free) need(s, e, pooled ? null : time);                  // a legendary action (`free`) is paid in legendary uses, not in the turn's action
+    // Haste's extra action takes one plain attack (the Attack action: not a Multiattack, not one that recharges or has uses), through `need` and `payAction` (engine/shared.js).
+    const kind = time === 'action' && !def.multiattack && !def.recharge && !def.uses && isAttack(def) ? 'attack' : null;
+    if (!free) need(s, e, pooled ? null : time, kind);            // a legendary action (`free`) is paid in legendary uses, not in the turn's action
     if (def.target.creature) for (const t of targets) targetable(s, t) || fail(`${t.name} is outside the battle.`);
-    if (free) { /* nothing of the turn is spent */ } else if (pooled) fromPool(b, def.id, true); else b[time]--;
+    if (free) { /* nothing of the turn is spent */ } else if (pooled) fromPool(b, def.id, true); else if (kind) payAction(s, e, kind); else b[time]--;
   }
   if (def.recharge) (e.spent ??= {})[def.id] = true;
   if (def.uses) (e.charges ??= {})[def.id] = (e.charges[def.id] ?? def.uses.n) - 1;
@@ -460,7 +462,7 @@ const base = {
     const surged = pooled && isLoading(atk) && b.loaded?.includes(`action:${atk.id}`) && freshAction(b);
     if (surged) pooled = false;
     const slot = flurry || bonusTime ? 'bonus' : 'action';
-    need(s, e, flurry || pooled ? null : bonusTime ? 'bonus' : 'action');
+    need(s, e, flurry || pooled ? null : bonusTime ? 'bonus' : 'action', 'attack');
     targetable(s, t) || fail(`${t.name} is outside the battle.`);
     const using = a.use === undefined ? null : useWithAttack(s, e, a, atk, option, flurry, bonusTime, pooled);
     const named = hitNamed(s, e, atk, a.onHit, bonusTime ? 1 : 0);      // what to do if it hits (on-hit.md, Decision 1): checked before anything is spent
@@ -472,10 +474,10 @@ const base = {
     else if (bonusTime) b.bonus--;
     else if (pooled) fromPool(b, atk.id, true);
     else {
-      b.action--;
+      const extra = payAction(s, e, 'attack');                        // the main action first; Haste's extra Attack action only when it is spent (one attack, no Extra Attack)
       if (b.loaded) { b.loaded = b.loaded.filter((k) => !k.startsWith('action:')); if (!b.loaded.length) delete b.loaded; }      // a new action loads afresh
       // Extra Attack: the Attack action makes more than one attack. The rest wait in the budget.
-      if (e.features.extraAttack) b.attacks = [[{ action: null, left: e.features.extraAttack + (surged ? b.attacks[0][0].left : 0) }]];
+      if (e.features.extraAttack && !extra) b.attacks = [[{ action: null, left: e.features.extraAttack + (surged ? b.attacks[0][0].left : 0) }]];
       attackActionTaken(s, e, ev);
     }
     // Sacred Weapon and the like: "When you take the Attack action", paid and imbued before the roll, so this first attack has it.
@@ -535,14 +537,14 @@ const base = {
         const surged = pooled && isLoading(atk) && b.loaded?.includes(`action:${atk.id}`) && freshAction(b);
         if (surged) pooled = false;
         const slot = flurry || bonusTime ? 'bonus' : 'action';
-        need(s, e, flurry || pooled ? null : bonusTime ? 'bonus' : 'action');
+        need(s, e, flurry || pooled ? null : bonusTime ? 'bonus' : 'action', 'attack');
         if (flurry) { if (--b.bonusAttacks.left <= 0) delete b.bonusAttacks; }
         else if (bonusTime) b.bonus--;
         else if (pooled) fromPool(b, atk.id, true);
         else {
-          b.action--;
+          const extra = payAction(s, e, 'attack');
           if (b.loaded) { b.loaded = b.loaded.filter((k) => !k.startsWith('action:')); if (!b.loaded.length) delete b.loaded; }
-          if (e.features.extraAttack) b.attacks = [[{ action: null, left: e.features.extraAttack + (surged ? b.attacks[0][0].left : 0) }]];
+          if (e.features.extraAttack && !extra) b.attacks = [[{ action: null, left: e.features.extraAttack + (surged ? b.attacks[0][0].left : 0) }]];
           attackActionTaken(s, e, ev);
         }
         if (isLoading(atk)) (b.loaded ??= []).push(`${slot}:${atk.id}`);

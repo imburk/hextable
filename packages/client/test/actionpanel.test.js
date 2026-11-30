@@ -187,6 +187,20 @@ test('Attacks: a monster lists its actions, Multiattack, recharge and uses a day
   assert.match(attackRows(s, spent)[0].sub, /recharge 5–6/);
 });
 
+test('Haste (#1066): with only the extra action left, Dash, Disengage and an attack are offered; Dodge and Search are not; the status shows the extra action', () => {
+  const s = newGame(7), e = inFightAs(s, 'fighter');
+  s.effects.push({ id: 'fxh', name: 'Haste', spell: 'haste', source: e.id, conc: true, lasts: '1 minute', until: null, parts: [{ target: e.id, extra: ['attack', 'dash', 'disengage', 'hide', 'utilize'] }] });
+  ok(apply(s, { type: 'dodge', actor: e.id }, DM));
+  assert.equal(s.encounter.budget.action, 0);
+  const rows = moveRows(s, e);
+  for (const id of ['dash', 'disengage']) assert.equal(rows.find((r) => r.id === id).why, '');
+  for (const id of ['dodge', 'search']) assert.match(rows.find((r) => r.id === id).why, /already used an action/);
+  assert.equal(attackRows(s, e).find((r) => r.id.startsWith('atk:')).why, '');
+  assert.match(statusHtml(s, e, { mine: true, full: true, budget: { ...s.encounter.budget } }), /Extra action/);
+  ok(apply(s, { type: 'dash', actor: e.id }, DM));
+  assert.match(moveRows(s, e).find((r) => r.id === 'dash').why, /already used an action/);
+});
+
 test('Move: Dash, Disengage, Dodge, Hide, Search and the objects in reach, each with its cost and its reason; the meter is the speed left', () => {
   const s = newGame(7), e = inFightAs(s, 'fighter');
   door(s, e.pos); const rows = moveRows(s, e);

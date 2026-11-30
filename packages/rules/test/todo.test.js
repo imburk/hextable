@@ -215,12 +215,11 @@ function caster(spells) {
   return s;
 }
 
-test("an assist spell with work left for the DM and no manual step (Haste, Charm Person) makes a card, and its caster does not wait; Mage Armor and Light make none", () => {
+test("an assist spell with work left for the DM and no manual step (Charm Person) makes a card, and its caster does not wait; Haste (auto since #1066), Mage Armor and Light make none", () => {
   const h = caster(["haste", "mage-armor", "light"]);
   ok(apply(h, { type: "cast", actor: "wyn", spell: "haste", targets: ["wyn"] }, DM));
   const hc = cards(h).filter((c) => c.name === "Haste");
-  assert.equal(hc.length, 1, "Haste leaves the lethargy to the DM");
-  assert.ok(!hc[0].waits);
+  assert.equal(hc.length, 0, "Haste is applied whole since #1066 (its extra action is the engine's): nothing is left for the DM");        // it was the example while its extra action was the DM's (#1062)
   assert.equal(view(h, PAT).waiting, undefined);
   // Charm Person: Hold Person was the example until #727 made it `auto` (its Humanoid limit is applied), so it leaves the DM nothing.
   const p = caster(["charm-person"]);
