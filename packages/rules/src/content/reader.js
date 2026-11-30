@@ -298,7 +298,7 @@ export function readEntry(kind, entry, ctx = {}) {
     return { kind: (typeof kind === 'string' && Object.hasOwn(KIND_NAMES, kind) ? KIND_NAMES[kind] : typeof kind === 'string' ? kind.slice(0, 20) : ''), title: '(unreadable entry)', tier: null, lines: ['The reader could not read this entry. It cannot be approved.'], doesNot: [], numbers: [], text: null, problems: ['The entry could not be read.'], hash: null, refused: null, refusals: [] };
   }
 }
-const PLURAL = { spell: 'spells', monster: 'monsters', item: 'items', feat: 'feats', weapon: 'weapons', armour: 'armour', object: 'objects', subclass: 'subclasses' };
+const PLURAL = { spell: 'spells', monster: 'monsters', item: 'items', feat: 'feats', weapon: 'weapons', armour: 'armour', object: 'objects', subclass: 'subclasses', species: 'species' };
 // Would a table load this entry? Strict mode's answer (schema.js `lintEntry`), asked for homebrew only.
 function refusal(kind, entry, ctx, r) {
   r.refused = null; r.refusals = [];
@@ -317,9 +317,9 @@ function refusal(kind, entry, ctx, r) {
 
 // The kinds of entry (the pack's list names, and the singular) and which of them are read so far.
 export const KIND_NAMES = { spell: 'spell', spells: 'spell', monster: 'monster', monsters: 'monster', item: 'item', items: 'item', feat: 'feat', feats: 'feat',
-  weapon: 'weapon', weapons: 'weapon', armour: 'armour', armor: 'armour', object: 'object', objects: 'object', subclass: 'subclass', subclasses: 'subclass' };
-export const READ_KINDS = ['spell', 'monster', 'item', 'feat', 'weapon', 'armour', 'object', 'subclass'];
-const IS_THE = { spell: 'a spell', monster: 'a monster', item: 'an item', feat: 'a feat', weapon: 'a weapon', armour: 'an armour', object: 'an object', subclass: 'a subclass' };
+  weapon: 'weapon', weapons: 'weapon', armour: 'armour', armor: 'armour', object: 'object', objects: 'object', subclass: 'subclass', subclasses: 'subclass', species: 'species' };
+export const READ_KINDS = ['spell', 'monster', 'item', 'feat', 'weapon', 'armour', 'object', 'subclass', 'species'];
+const IS_THE = { spell: 'a spell', monster: 'a monster', item: 'an item', feat: 'a feat', weapon: 'a weapon', armour: 'an armour', object: 'an object', subclass: 'a subclass', species: 'a species' };
 
 function readOrThrow(kind, entry) {
   const problems = [];
@@ -333,7 +333,7 @@ function readOrThrow(kind, entry) {
     const why = over ? 'This entry is too large or too deeply nested to read. It cannot be approved.' : `This is not ${IS_THE[k]} entry (it is not an object). It cannot be approved.`;
     return { kind: k, title: '(unreadable entry)', tier: null, lines: [why], doesNot: [], numbers: [], text: null, problems: [...problems, why], hash: null, refused: null, refusals: [] };
   }
-  const MAKE = { monster: MonsterReading, item: ItemReading, feat: FeatReading, weapon: WeaponReading, armour: ArmourReading, object: ObjectReading, subclass: SubclassReading };
+  const MAKE = { monster: MonsterReading, item: ItemReading, feat: FeatReading, weapon: WeaponReading, armour: ArmourReading, object: ObjectReading, subclass: SubclassReading, species: SpeciesReading };
   const R = new (MAKE[k] ?? Reading)(e, problems);
   R[MAKE[k] ? k : 'spell']();
   return R.result(sha256(canonical(e)));
@@ -405,8 +405,11 @@ class Reading {
     if (typeof v.column === 'string') return `the die the class table gives in its column ${shown(v.column)} at the class level`;
     if (isObj(v.byLevel) && Object.keys(v.byLevel).length && Object.values(v.byLevel).every(isDice)) {
       for (const [l, x] of Object.entries(v.byLevel)) this.num(`${at}.byLevel.${l}`, x, 'dice');
-      return list(Object.entries(v.byLevel).sort((a, b) => a[0] - b[0]).map(([l, x]) => `${x} from class level ${l}`));
+      return list(Object.entries(v.byLevel).sort((a, b) => a[0] - b[0]).map(([l, x]) => `${x} from ${this.lvWord ?? 'class level'} ${l}`));
     }
+    // A flat amount by the Proficiency Bonus or by level (derive.js bakes it to a number: a species' Bonus Action that gives Temporary Hit Points equal to the Proficiency Bonus).
+    if (isInt(v.prof) && Object.keys(v).length === 1) { this.num(`${at}.prof`, v.prof, 'times the Proficiency Bonus'); return `a number equal to ${v.prof === 1 ? '' : `${v.prof} times `}the Proficiency Bonus of`; }
+    if (isInt(v.perLevel) && Object.keys(v).length === 1) { this.num(`${at}.perLevel`, v.perLevel, `for each ${this.lvWord === 'character level' ? 'character level' : 'class level'}`); return `${v.perLevel} for each ${this.lvWord === 'character level' ? 'character level' : 'class level'} of`; }
     return null;
   }
   // `addMod: "wis"` on a step of a subclass: the modifier is added where derive.js bakes the step.
@@ -3192,6 +3195,7 @@ class SubclassReading extends GrantReading {
   constructor(def, problems) {
     super(def, problems);
     this.kind = 'subclass'; this.fields = SUBCLASS_FIELDS; this.sub = true;
+    this.lvWord = 'class level';                // what a feature's level counts: a species' is the character's (SpeciesReading)
     this.tally = { auto: 0, assist: 0, manual: 0, played: 0, all: 0 };
     this.cls = null;
   }
@@ -3244,12 +3248,11 @@ class SubclassReading extends GrantReading {
     return `${tier}: ${SUBCLASS_TIER_WORDS[tier]}`;
   }
   // One feature: what it is, its uses, what it grants, its options, and (assist or manual) what the DM does.
-  sFeature(f, i) {
-    const at = `features.${i}`;
+  sFeature(f, i, at = `features.${i}`) {
     if (!isObj(f)) { this.bad(`${at} is not a feature.`); return this.line('(A feature the reader cannot read.)', 1); }
     this.odd(f, SUBCLASS_FEATURE_FIELDS, `Feature ${i + 1}`);
     const lv = isInt(f.level) ? f.level : null;
-    if (lv === null) this.bad(`${at}.level is not a whole number.`); else this.num(`${at}.level`, lv, 'class level');
+    if (lv === null) this.bad(`${at}.level is not a whole number.`); else this.num(`${at}.level`, lv, this.lvWord);
     if (!TIERS.includes(f.tier)) this.bad(`${at}.tier is not auto, assist or manual.`);
     const name = typeof f.name === 'string' && f.name.trim() ? qt(f.name, 60) : '(no name)';
     const head = this.lines.length;
@@ -3277,7 +3280,7 @@ class SubclassReading extends GrantReading {
       this.tally[f.tier]++; this.tally.all++;
       if (f.tier === 'auto' && this.doesNot.length === dm0 && this.never === never0) this.tally.played++;
     }
-    if (this.lines.length > head) this.lines[head] = `${lv === null ? 'Level ?' : `Level ${lv}`}: ${name} (tier ${TIERS.includes(f.tier) ? this.tierWords(f.tier, dm0, never0) : 'unreadable'}).`;
+    if (this.lines.length > head) this.lines[head] = `${'  '.repeat(this.base)}${lv === null ? 'Level ?' : `Level ${lv}`}: ${name} (tier ${TIERS.includes(f.tier) ? this.tierWords(f.tier, dm0, never0) : 'unreadable'}).`;
   }
   // `uses`: { max, recharge, short? } (derive.js builds the count; engine/rests.js brings it back).
   sUses(u, at, depth) {
@@ -3290,8 +3293,8 @@ class SubclassReading extends GrantReading {
     let back;
     if (typeof r === 'string' && Object.hasOwn(SUBCLASS_RECHARGE_WORDS, r)) back = SUBCLASS_RECHARGE_WORDS[r];
     else if (isObj(r) && Object.keys(r).length && Object.entries(r).every(([l, x]) => isInt(+l) && Object.hasOwn(SUBCLASS_RECHARGE_WORDS, x))) {
-      back = `${list(Object.entries(r).sort((a, b) => a[0] - b[0]).map(([l, x]) => `${SUBCLASS_RECHARGE_WORDS[x]} from class level ${l}`), 'and')} (the engine takes the last one the class has reached)`;
-      for (const l of Object.keys(r)) this.num(`${at}.recharge.${l}`, +l, 'class level');
+      back = `${list(Object.entries(r).sort((a, b) => a[0] - b[0]).map(([l, x]) => `${SUBCLASS_RECHARGE_WORDS[x]} from ${this.lvWord} ${l}`), 'and')} (the engine takes the last one the ${this.lvWord === 'class level' ? 'class' : 'character'} has reached)`;
+      for (const l of Object.keys(r)) this.num(`${at}.recharge.${l}`, +l, this.lvWord);
     } else { this.bad(`${at}.recharge is not short, long or a rest for each class level.`); back = 'at a time the reader cannot read'; }
     this.line(`It has ${n}, which all come back ${back}.`, depth);
     if (u.short !== undefined) { if (isInt(u.short)) { this.num(`${at}.short`, u.short, 'uses'); this.line(r === 'short' ? `Its "short" number, ${u.short}, is not used: all of its uses come back on a Short Rest anyway.` : `Where they come back on a Long Rest, ${u.short} of them also come${u.short === 1 ? 's' : ''} back on a Short Rest.`, depth + 1); } else this.bad(`${at}.short is not a whole number.`); }
@@ -3324,8 +3327,8 @@ class SubclassReading extends GrantReading {
     if (!TIERS.includes(o.tier)) this.bad(`${at}.tier is not auto, assist or manual.`);
     const head = this.lines.length;
     this.line('', 1);
-    const dm0 = this.doesNot.length, never0 = this.never;
-    this.base = 1;
+    const dm0 = this.doesNot.length, never0 = this.never, b0 = this.base;      // `b0`: a lineage option's features sit one deeper (SpeciesReading)
+    this.base = b0 + 1;
     try {
       if (o.requires !== undefined) this.sRequires(o.requires, `${at}.requires`, listed, siblings);
       if (o.uses !== undefined) this.sUses(o.uses, `${at}.uses`, 1);
@@ -3347,17 +3350,18 @@ class SubclassReading extends GrantReading {
         this.line(`${o.tier === 'manual' ? 'The engine does not do this; the DM does this' : 'Beyond the lines above, the DM does this'}: "${text ?? '(no text)'}"`, 1);
         this.dm(`${name}: "${text ?? '(no text)'}"`);
       }
-    } finally { this.base = 0; }
-    if (this.lines.length > head) this.lines[head] = `  Option ${name} (tier ${TIERS.includes(o.tier) ? this.tierWords(o.tier, dm0, never0) : 'unreadable'}):`;
+    } finally { this.base = b0; }
+    if (this.lines.length > head) this.lines[head] = `${'  '.repeat(b0)}  Option ${name} (tier ${TIERS.includes(o.tier) ? this.tierWords(o.tier, dm0, never0) : 'unreadable'}):`;
   }
   // An option's prerequisite: checked by `validate` only for a feature whose player picks a list (derive.js).
   sRequires(q, at, listed, siblings = []) {
     if (!isObj(q)) return this.bad(`${at} is not { level, option, spell }.`);
     this.odd(q, SUBCLASS_REQUIRES_FIELDS, 'The prerequisite');
     const bits = [];
-    if (isInt(q.level)) { this.num(`${at}.level`, q.level, 'class level'); bits.push(`class level ${q.level}`); } else if (q.level !== undefined) this.bad(`${at}.level is not a whole number.`);
+    if (isInt(q.level)) { this.num(`${at}.level`, q.level, this.lvWord); bits.push(`${this.lvWord} ${q.level}`); } else if (q.level !== undefined) this.bad(`${at}.level is not a whole number.`);
     if (q.option !== undefined) { const sib = siblings.find((x) => isObj(x) && x.id === q.option); bits.push(`the option ${sib && typeof sib.name === 'string' && sib.name.trim() ? qt(sib.name, 60) : shown(q.option)} chosen with it`); }
     if (q.spell !== undefined) bits.push(`the spell ${nameOf('spells', q.spell)} among the spells the class knows`);
+    if (q.spell !== undefined && this.kind === 'species') this.bad(`${at}.spell: a species option cannot require a spell.`);
     this.line(`Needs ${bits.length ? list(bits) : 'something the reader cannot read'}.${listed ? ' A sheet that picks it without that is refused.' : ' The engine checks this only for a feature whose player picks a list, so for a single choice the DM sees to it.'}`, 1);
     if (!listed) this.dm('Seeing that the option is chosen only by a character that meets its prerequisite.');
   }
@@ -3380,6 +3384,104 @@ class SubclassReading extends GrantReading {
   }
 }
 const aAn = (w) => (/^[aeiou]/i.test(w) ? 'an' : 'a');
+
+// ====================================================================================================
+// Species (docs/specs/species.md, Decisions 1, 3 and 5; stage SP7). A species holds a creature type, the sizes a sheet picks from, a Speed, the
+// abilities its spells may use, features in the vocabulary of a class's own (read by the subclass reader's sentence makers, at the CHARACTER
+// level) and at most one lineage, whose options bring features of their own. Read from what `derive.js` does with it (`speciesFeatures`: the
+// species' features, then the chosen lineage's, each from its level, each chosen option; the Speed and the size; `checkSpecies`: the lineage,
+// the ability and the choices a sheet must name) and `engine/sheets.js` (a species whose pack is not loaded).
+// ====================================================================================================
+export const SPECIES_FIELDS = { id: 'skip', name: 'skip', source: 'skip', checked: 'sChecked', tier: 'spTier', text: 'skip', type: 'header', sizes: 'header', speed: 'header', ability: 'spAbility', features: 'spFeatures', lineage: 'spLineage', dmNotes: 'skip' };
+export const SPECIES_LINEAGE_FIELDS = ['name', 'options'];
+export const SPECIES_LINEAGE_OPTION_FIELDS = ['id', 'name', 'text', 'features'];
+export const SPECIES_TIER_WORDS = {
+  auto: 'the engine plays every trait',
+  assist: 'the engine plays what is listed here, and the DM plays the rest',
+  manual: 'at least one trait is the DM\'s to play; each trait says which',
+};
+const LINEAGE_OPTIONS_SHOWN = 12;
+
+class SpeciesReading extends SubclassReading {
+  constructor(def, problems) {
+    super(def, problems);
+    this.kind = 'species'; this.fields = SPECIES_FIELDS; this.lvWord = 'character level';
+  }
+  // The sentence makers a species shares with a class's features speak of the class level; a species' features go by the character level (derive.js,
+  // `SPECIES_CLASS`: its level is the sum of the class levels). Never inside quotes: that is the author's own text.
+  voice(text) {
+    return super.voice(text).split(/("[^"]*")/).map((part, i) => (i % 2 ? part : part.replace(/for each level of the class/g, 'for each character level').replace(/\bclass level/g, 'character level'))).join('');
+  }
+  num(at, value, unit) { super.num(at, value, typeof unit === 'string' ? unit.replace(/\bclass level/g, 'character level') : unit); }
+  species() {
+    const d = this.def;
+    this.odd(d, Object.keys(SPECIES_FIELDS), 'The species');
+    const type = typeof d.type === 'string' && CREATURE_TYPES.includes(d.type) ? d.type : null;
+    if (!type) this.bad('The species\' creature type is not one the engine knows.');
+    const sizes = Array.isArray(d.sizes) && d.sizes.length && d.sizes.every((x) => x === 'small' || x === 'medium') ? d.sizes : null;
+    if (!sizes) this.bad('`sizes` is not a list of small, medium or both.');
+    const speed = isInt(d.speed) ? d.speed : null;
+    if (speed === null) this.bad('`speed` is not a whole number of feet.'); else this.num('speed', speed, 'feet');
+    this.line(`${this.titleQ()}, a species: ${type ? `${aAn(type)} ${cap1(type)}` : 'a creature of a type the reader cannot read'}, ${sizes ? list(sizes.map(cap1), 'or') : 'of a size the reader cannot read'}, Speed ${speed ?? '?'} feet.`);
+    this.line('A character names it on its sheet. Its traits come in at the character level (the sum of the character\'s class levels), and their numbers go by that level and by the character\'s Proficiency Bonus.');
+    if (sizes && sizes.length > 1) this.line(`The sheet picks the size: ${list(sizes.map(cap1), 'or')} (${cap1(sizes[0])} when it names none).`);
+    if (speed !== null) this.line(`The character's Speed is ${speed} feet from the species: a sheet that also gives a Speed of its own is refused.`);
+    if (type && type !== 'humanoid') this.line(`The character is ${aAn(type)} ${cap1(type)}, not a Humanoid: a spell or an effect that takes only Humanoids does not take it.`);
+    this.spAbility();
+    this.spFeatures();
+    this.spLineage();
+    this.sTiers();
+    this.spTier();
+    this.sChecked();
+    this.line('If the pack is not at the table, a character that names this species keeps the name and has none of its traits; the DM is told.');
+  }
+  spAbility() {
+    const a = this.def.ability;
+    if (a === undefined) return;
+    if (!Array.isArray(a) || !a.length || !a.every((x) => Object.hasOwn(ABILITY_WORDS, x))) return this.bad('`ability` is not a list of abilities.');
+    this.line(`The sheet picks the ability its species' spells use: ${abilList(a)}. A sheet that does not pick is refused.`);
+  }
+  // A list of features, in level order: the species' own, or one lineage option's.
+  spList(fs, at, depth) {
+    const order = fs.map((f, i) => [f, i]).slice(0, SUBCLASS_FEATURES_SHOWN).sort((a, b) => (isInt(a[0]?.level) ? a[0].level : 99) - (isInt(b[0]?.level) ? b[0].level : 99));
+    if (fs.length > SUBCLASS_FEATURES_SHOWN) { this.bad(`${at} has ${fs.length} features; the reader shows ${SUBCLASS_FEATURES_SHOWN}.`); this.line(`Only the first ${SUBCLASS_FEATURES_SHOWN} are shown here.`, depth); }
+    this.base = depth;
+    try { for (const [f, i] of order) this.sFeature(f, i, `${at}.${i}`); } finally { this.base = 0; }
+  }
+  spFeatures() {
+    const fs = this.def.features;
+    if (!Array.isArray(fs)) return this.bad('`features` is not a list of features.');
+    if (!fs.length) return this.line('It has no traits of its own beyond its type, size and Speed.');
+    this.line(`${fs.length} trait${fs.length === 1 ? '' : 's'}, in the order of the character level at which each comes in:`);
+    this.spList(fs, 'features', 0);
+  }
+  spLineage() {
+    const lin = this.def.lineage;
+    if (lin === undefined) return;
+    if (!isObj(lin) || !Array.isArray(lin.options) || lin.options.length < 2) return this.bad('`lineage` is not { name, options } with two or more options.');
+    this.odd(lin, SPECIES_LINEAGE_FIELDS, 'The lineage');
+    const name = typeof lin.name === 'string' && lin.name.trim() ? qt(lin.name, 60) : '(no name)';
+    this.line('');
+    this.line(`${name}: the sheet picks one of ${lin.options.length}, once, and the character has that one's traits beside the species' own. A sheet that does not pick is refused.`);
+    if (lin.options.length > LINEAGE_OPTIONS_SHOWN) this.bad(`The lineage has ${lin.options.length} options; the reader shows ${LINEAGE_OPTIONS_SHOWN}.`);
+    lin.options.slice(0, LINEAGE_OPTIONS_SHOWN).forEach((o, j) => {
+      const at = `lineage.options.${j}`;
+      if (!isObj(o)) { this.bad(`${at} is not a lineage option.`); return this.line('(A lineage option the reader cannot read.)', 1); }
+      this.odd(o, SPECIES_LINEAGE_OPTION_FIELDS, 'The lineage option');
+      const on = typeof o.name === 'string' && o.name.trim() ? qt(o.name, 60) : '(no name)';
+      this.line('');
+      if (!Array.isArray(o.features)) { this.bad(`${at}.features is not a list of features.`); return this.line(`${on}: (traits the reader cannot read.)`, 1); }
+      this.line(`${on}: ${o.features.length ? `${o.features.length} trait${o.features.length === 1 ? '' : 's'}` : 'no traits of its own'}.`, 1);
+      this.spList(o.features, `${at}.features`, 1);
+    });
+  }
+  // The entry's tier: no higher than its lowest trait, counting every lineage option's (the linter holds it to that).
+  spTier() {
+    const t = this.def.tier;
+    if (!TIERS.includes(t)) return this.bad('`tier` is not auto, assist or manual.');
+    this.line(`Tier: ${t} (${SPECIES_TIER_WORDS[t]}). It is the lowest tier among its traits, every lineage option's counted.`);
+  }
+}
 
 // ====================================================================================================
 // Weapons, armour and objects (task B13, third part; docs/specs/homebrew.md, #419). Read from what the engine does with them:

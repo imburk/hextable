@@ -139,6 +139,8 @@ export const HOMEBREW_LOOKUPS = {
   weapons: [[CONTENT.weapons, same]],
   armour: [[CONTENT.armour, same]],
   subclasses: [[CONTENT.subclasses, same]],
+  // A table's own species go beside the SRD's nine (docs/specs/species.md, Decision 5): `derive` finds a sheet's species by id in this one lookup.
+  species: [[CONTENT.species, same]],
 };
 // The SRD pack's id: a homebrew pack may not take it.
 export const SRD_PACK_ID = pack.id;

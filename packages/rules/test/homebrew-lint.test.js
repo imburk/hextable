@@ -35,7 +35,13 @@ const weapon = (over = {}) => ({ id: hb("ember-whip"), name: "Ember whip", categ
 const armour = (over = {}) => ({ id: hb("ember-mail"), name: "Ember mail", category: "medium", ac: 14, dex: 2, weight: 20, cost: "50 GP", source: SRC, checked: false, ...over });
 const subclass = (over = {}) => ({ id: hb("oath-of-the-ember"), name: "Oath of the Ember", class: "paladin", source: SRC, checked: false, text: "Paladins sworn to keep a hearth-fire burning.",
   features: [{ id: hb("ash-memory"), name: "Ash Memory", level: 15, tier: "manual", checked: false, text: "Ask the DM one question about what the fire saw.", uses: { max: 1, recharge: "long" } }], ...over });
-const ENTRY = { spells: spell, monsters: monster, items: item, feats: feat, objects: object, weapons: weapon, armour, subclasses: subclass };
+// An invented species (docs/specs/species.md, Decision 5): its id, its feature ids and its lineage option ids carry the pack's prefix.
+const species = (over = {}) => ({ id: hb("ash-born"), name: "Ash-born", source: SRC, checked: false, tier: "manual", type: "humanoid", sizes: ["medium"], speed: 30, text: "People of the cold hearths.",
+  features: [{ id: hb("ash-sight"), name: "Ash Sight", level: 1, tier: "auto", checked: false, text: "You see in the dark out to 60 feet.", grants: { senses: { darkvision: 60 } } }],
+  lineage: { name: "Hearth", options: [
+    { id: hb("banked"), name: "Banked", text: "Slow-burning.", features: [{ id: hb("banked-coal"), name: "Banked Coal", level: 3, tier: "auto", checked: false, text: "From level 3, Resistance to Cold damage.", grants: { resist: ["cold"] } }] },
+    { id: hb("flaring"), name: "Flaring", text: "Quick to flare.", features: [{ id: hb("flare"), name: "Flare", level: 5, tier: "manual", checked: false, text: "Once per Long Rest the DM lets a spark leap to a creature within 10 feet.", uses: { max: 1, recharge: "long" } }] }] }, ...over });
+const ENTRY = { spells: spell, monsters: monster, items: item, feats: feat, objects: object, weapons: weapon, armour, subclasses: subclass, species };
 const doc = (lists, head = {}) => ({ format: "hextable-pack", v: 1, pack: { id: P, name: "Ember Folk", version: 1, license: "CC0, by the author", attribution: "Written for a test.", ...head }, ...lists });
 const EMBER = doc(Object.fromEntries(HOMEBREW_ENTRY_KINDS.map((k) => [k, [ENTRY[k]()]])));
 const strict = (kind, e) => lintEntry(kind, e, { pack: P, srd: CONTENT });

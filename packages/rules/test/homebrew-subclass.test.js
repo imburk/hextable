@@ -52,7 +52,7 @@ const feature = (n, over = {}) => ({ id: hb(`f-${n}`), name: `Feature ${n}`, lev
 
 // ---------- the kind and the example ----------
 test("subclasses is a homebrew kind, found by the registry and sent to players; the SRD's own subclasses stay inside their classes", () => {
-  assert.equal(HOMEBREW_ENTRY_KINDS.at(-1), "subclasses");
+  assert.deepEqual(HOMEBREW_ENTRY_KINDS.slice(-2), ["subclasses", "species"]);      // species came after (docs/specs/species.md, SP7)
   assert.deepEqual(HOMEBREW_KINDS, HOMEBREW_ENTRY_KINDS, "the registry and the linter agree on the kinds");
   assert.deepEqual(Object.keys(CONTENT.subclasses), [], "empty for the SRD");
   assert.equal(HOMEBREW_LOOKUPS.subclasses.length, 1);

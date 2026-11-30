@@ -548,3 +548,44 @@ legacy table runs past the row's 19975, to 19993. What was settled:
   they now use a made-up id ("no-such-species") for the unknown-species sentence, expect the nine in its list of choices, and pin the nine.
   `scripts/content-report.mjs`: `npm run content` passes the species to `coverage` (9, all manual) and prints a table of each species' tier
   and its features by tier, every lineage option's counted. `docs/DEBT.md`: row T102.
+
+## Build notes: SP7, homebrew species (#1024)
+
+Built to Decision 5, questions Q5 and Q9 on their defaults. It needs only SP1, and was built before SP3 to SP6 because the owner's party has
+species the SRD does not. What was settled:
+
+- **Where.** `content/schema.js`: `species` in `HOMEBREW_ENTRY_KINDS`; `HOMEBREW_LIMITS.speciesBytes` (16 KB); the strict shapes `species`,
+  `lineage`, `lineageOption`, `speciesFeature` and `speciesOption` with their types; the lengths (12 features, a lineage of 12 options with 6
+  features each, `sizes` 2, `ability` 6); the ranges (`species.speed` 5 to 60, `speciesFeatures.level` 1 to 20, `hp.perLevel`); the homebrew rules
+  for a species in `lintRules`; `lintEntry('species', ...)`; the work and dice of a species feature's action counted as a subclass's is.
+  `content/index.js`: `HOMEBREW_LOOKUPS.species` is `CONTENT.species` itself (the spec's row says `registry.js`; the table lives in `index.js`,
+  and `registry.js` needed no change: its kinds are that table's keys). `content/packs.js`: `PLAYER_PACK_KINDS`. `content/reader.js`:
+  `SpeciesReading`. `engine/sheets.js`: `keepAway` keeps what an absent species' features had spent.
+- **A table's species go into `CONTENT.species` beside the SRD's nine** while the table's packs are lent (`using`), so `derive`, `validate` and the
+  importer find them by id with no change. A feature of a homebrew species is `species-hb-<pack>-<name>` in the record.
+- **The prefix** is on the species' id, every feature id (the lineage options' features too) and every lineage option id, as Decision 5 says. A
+  feature's own `options` (Keen Senses' kind of choice) keep plain ids: in the record they follow their feature's id, and a sheet's
+  `species.choices` names them under it, so they cannot collide. `checked` is false on the entry and on every feature.
+- **A species feature's level is a character level, 1 to 20**, where a subclass's is a class level from 3. The two share the key `features`, so a
+  species' numbers are found under their own name (`speciesFeatures.level`); a test holds every number of every SRD species inside its range.
+- **What strict mode says of a species is what `lintSpecies` says** (SP1), after the key lists and the numbers: a grant a species cannot carry yet
+  (`spells`, `freeCast`, `feat`: S2 and S4) is refused in a homebrew species with the same sentence, so a table's species gains each as its job lands.
+- **The SRD's nine pass the gate** made homebrew (ids prefixed, unchecked, renamed): the Dragonborn is 11 KB, inside 16 KB and over the 8 KB of
+  other kinds. Three places in the feature linter that threw on a malformed value now say a sentence (`bakeValues` on steps that are not a list,
+  `costOnly`, `speed`): the SRD's species are the first class-shaped features the hostile-value tests reach.
+- **What a player is sent.** A pack's `species`, without `dmNotes` at any depth; the key is sent only when the pack has species, so the hash of
+  every pack made before is what it was (the rule `subclasses` follows). A twin test (`packages/server/test/species-pack.test.js`) plays a
+  character of an invented species in two worlds whose packs differ only in the DM's notes.
+- **The reading** (`readEntry('species', e)`): type, sizes and Speed, the ability its spells use, each trait in level order by the subclass
+  reader's sentence makers (said at the character level), the lineage and each option's traits, the tiers, and the line about an absent pack.
+  A step amount of `{ prof }` or `{ perLevel }` (SP1 bakes them) now has words. Every number of the entry is in the reading at its path, and
+  every number the reading gives is the entry's (a test, over the invented species and the SRD's nine). Golden text: `reader-species-golden.txt`.
+- **An absent pack.** As SP1 built it (the id kept, no traits, `why.species`, `missing`, one DM-only event). New here: the spent uses of the absent
+  species' features wait on the creature (`usesAway`, under the species' id) and come back spent when the pack returns, as a subclass's do
+  (DEBT T99 (3)); a Long Rest clears them. `inUse` already blocks the DM's removal of a pack a sheet's species names.
+- **Beyond the row's files.** `content/index.js` (the lookup table), `packages/client/packmanager.js` (`species` in its list of kinds, so the pack
+  manager counts and reads a pack's species; not checked in a browser) and `scripts/hb.mjs` (`read` finds the `species` list: the plural of the
+  word is itself).
+- **Not built.** The species picker (SP9: a homebrew species is named on a sheet by `setSheet` or the importer), the importer's match by name
+  (SP8), a species in a character file's bundle (Q5), and a twin for the missing-species event beyond SP1's own test.
+- **State shape: no change, no version bump.** `usesAway` gains entries keyed by a species id.

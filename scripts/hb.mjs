@@ -88,9 +88,9 @@ export function main(argv) {
     return 0;
   }
   // `read` reads every kind of entry a pack can hold, in the order of READ_KINDS (a pack names armour "armour", subclasses "subclasses", the rest with an s).
-  const listOf = (k) => (k === "armour" ? "armour" : k.endsWith("s") ? `${k}es` : `${k}s`);
+  const listOf = (k) => (k === "armour" || k === "species" ? k : k.endsWith("s") ? `${k}es` : `${k}s`);
   const readable = READ_KINDS.flatMap((k) => (Array.isArray(pack[listOf(k)]) ? pack[listOf(k)].map((e) => [k, e]) : []));
-  if (cmd === "read" ? !readable.length : !spells.length) { err("problem: the pack has no " + (cmd === "read" ? "spells, monsters, items, feats, weapons, armour, objects or subclasses to read" : "spells to try")); return 1; }
+  if (cmd === "read" ? !readable.length : !spells.length) { err("problem: the pack has no " + (cmd === "read" ? "spells, monsters, items, feats, weapons, armour, objects, subclasses or species to read" : "spells to try")); return 1; }
   let bads = 0;
   if (cmd === "read") {
     for (const [kind, e] of readable) {
