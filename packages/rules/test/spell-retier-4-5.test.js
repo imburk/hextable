@@ -24,7 +24,8 @@ const fight = (s) => ok(apply(s, { type: "startEncounter", center: { q: 0, r: 0 
 
 test("tiers", () => {
   for (const id of ["conjure-woodland-beings", "fire-shield", "mislead"]) assert.equal(SPELLS[id].def.tier, "assist", id);
-  for (const id of ["black-tentacles", "insect-plague"]) assert.deepEqual([SPELLS[id].def.tier, SPELLS[id].def.zone.on, SPELLS[id].def.zone.atCast], ["assist", ["enter", "turnEnd"], true], id);
+  // Insect Plague moved to auto (#1058): its Lightly Obscured, Difficult Terrain area is now said by `terrain`.
+  for (const [id, tier] of [["black-tentacles", "assist"], ["insect-plague", "auto"]]) assert.deepEqual([SPELLS[id].def.tier, SPELLS[id].def.zone.on, SPELLS[id].def.zone.atCast], [tier, ["enter", "turnEnd"], true], id);
 });
 
 test("Conjure Woodland Beings: an emanation that moves with the caster; a save on entering or ending a turn inside, force damage", () => {
