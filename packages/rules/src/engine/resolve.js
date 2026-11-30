@@ -1915,6 +1915,11 @@ export function resolveAttack(s, e, t, atk0, ev, extra = {}, { brutal = null, cu
   const rs = [roll(s, atk.damage, { crit })];
   const notes = [];
   if (brutal) { rs.push(roll(s, brutal.dice, { crit })); notes.push(`Brutal Strike: ${brutal.name}`); }
+  // `critDie` (the 2014 Half-Orc's Savage Attacks): on a Critical Hit with a weapon, more of the weapon's own damage die, rolled once each (not doubled), added to the extra damage.
+  if (crit && !atk.spell) {
+    const more = modifiers(s, e, 'damage.dealt', { attacker: e, target: t, hit: true, weapon: !isUnarmed(atk), unarmed: isUnarmed(atk), ranged: atk.type === 'ranged', ...(atk.abil ? { str: atk.abil === 'str' } : {}) }, 'attacker'), die_ = /(\d+)d(\d+)/.exec(atk.damage ?? '');
+    if (more.critDie > 0 && die_) { rs.push(roll(s, `${more.critDie}d${die_[2]}`)); notes.push('extra weapon die on a Critical Hit'); }
+  }
   if (atk.bonusOnAdv && mode === 'adv') rs.push(roll(s, atk.bonusOnAdv, { crit }));
   const sneakKey = `sneak:${e.id}`;
   let paid = null;

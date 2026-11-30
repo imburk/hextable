@@ -109,6 +109,7 @@ export const OP_WORDS = {
   crit: (v, h) => `a Critical Hit on every hit, among ${h}`,
   floor: (v, h) => `any d20 roll lower than ${v} counting as ${v} on ${h}`,
   proficient: (v, h) => `proficiency on ${h}`,
+  critDie: (v, h) => `${v} added to ${h}`,
   baseAc: (v, h) => `${h} worked out from a base of ${v}, in place of its own base if that is better (it uses one way of working it out, and a Shield and bonuses still add). The engine puts it only on a built character that wears no armor; for any other creature it tells the DM, who decides and sets the number`,
 };
 // Situations the engine tests (`when`, `advantageIf`).
@@ -1607,6 +1608,12 @@ function modPhrase(m, at) {
     else if (isObj(val) && val.rolled === true && op === 'add') return `an addition to ${noun} equal to the number the damage step just before it rolled (the same roll, not a new one)`;
     else { this.bad(`${at}: the modifier's value is not a number${op === 'add' ? ' or dice' : ''}.`); v = '(an unreadable amount)'; }
   }
+  if (op === 'critDie') {      // #1042: more of the weapon's own die on a Critical Hit
+    const n = m.value;
+    if (!isInt(n) || n < 1 || n > 3) { this.bad(`${at}: critDie is 1 to 3 more dice.`); return 'an unreadable number of extra weapon dice'; }
+    this.num(`${at}.value`, n, 'extra weapon dice');
+    return `on a Critical Hit with a weapon, ${n === 1 ? 'one more of the weapon\'s damage dice' : `${n} more of the weapon's damage dice`} rolled once (not doubled) and added to the damage it deals`;
+  }
   if (op === 'add' && hook.startsWith('damage') && Array.isArray(m.types) && hook === 'damage.dealt') return `${v} ${list(m.types.map((t) => (t === 'chosen' ? 'damage of the chosen type' : `${t} damage`)), 'or')} added to the damage it deals`;
   // Magic Resistance (engine/rolls.js `savingThrow`): only a save against a spell or another magical effect.
   if (m.magic === true && op === 'advantage' && (hook === 'save' || hook.startsWith('save.'))) { if (Object.keys(m).length !== 3) this.bad(`${at}: a magic modifier on a saving throw is { on: "save", op: "advantage", magic: true }.`); return `${OP_WORDS[op](v, noun)} against spells and other magical effects`; }
@@ -1657,7 +1664,7 @@ function modExtras(m, at, toCaster) {
       // `attack.str`: known only when the attack says which ability it uses (a character's) or is a spell's. A creature's own attack never does.
       const sometimes = (JUDGED_SOMETIMES[hook] ?? []).filter((t) => tags.includes(t));
       const dead = tags.filter((t) => (NEVER_TRUE[hook] ?? []).includes(t));
-      const never = tags.filter((t) => !near(t) && (!judged.includes(t) || (sometimes.includes(t) && this.mon && this.inTrait)));
+      const never = tags.filter((t) => !near(t) && (!judged.includes(t) || (sometimes.includes(t) && this.mon && this.inTrait)) && !(sometimes.includes(t) && this.inTrait && !this.mon));      // a tag judged for a character's own attack (melee at damage.dealt) holds in a trait of a character: #1042
       if (dead.length) {
         this.never++;
         bits.push(`the engine never applies this: a creature making a Death Saving Throw is at 0 Hit Points, so ${list(dead.map(word))} cannot hold`);
@@ -1665,7 +1672,7 @@ function modExtras(m, at, toCaster) {
       if (never.length) {
         this.never++;
         bits.push(`the engine never applies this: at ${HOOK_WORDS[hook]} it cannot tell whether ${list(never.map(word))}, and it skips a modifier it cannot be sure of, without telling anyone`);
-      } else if (sometimes.length && !this.inTrait) {
+      } else if (sometimes.length && !(this.inTrait && this.mon)) {
         bits.push(hook === 'damage.dealt'
           ? `the engine can tell whether ${list(sometimes.map(word))} only for the damage of an attack a character makes from its own sheet; for the damage of a spell or of a creature's action it cannot, and there it skips the modifier without telling anyone`
           : `the engine can tell whether ${list(sometimes.map(word))} only for a character's attack (which names its ability) and a spell's attack roll; for a creature's own action it cannot, and there it skips the modifier without telling anyone`);

@@ -44,3 +44,54 @@ test("1: the sheet gets the proficiency with no choice, and is refused if it lis
     assert.match(validate(fighter({ species: { id: GRIT } })).join("\n"), /Choose 1 skill for Menace/, "a longer list is still a pick");
   });
 });
+
+// ---------- 2. an extra weapon die on a Critical Hit with a melee weapon ----------
+import { apply, current, makeEntity } from "../src/engine.js";
+import { newGame } from "../src/scenario.js";
+const DM = { role: "dm", userId: "dm" }, PAT = { role: "player", userId: "pat" };
+const ok = (r) => { assert.ok(r.ok, r.error); return r; };
+const SAV = hb("savage");
+const savage = (mod) => ({ id: SAV, name: "Savage", source: SRC, checked: false, tier: "auto", type: "humanoid", sizes: ["medium"], speed: 30, text: "Fierce folk.",
+  features: [{ id: hb("savage-blow"), name: "Savage Blow", level: 1, tier: "auto", checked: false, text: "A Critical Hit with a melee weapon rolls one more weapon die.", grants: { modifiers: [mod] } }] });
+const CRIT_DIE = { on: "damage.dealt", op: "critDie", value: 1, when: ["melee", "attack.weapon"] };
+const withSavage = (mod = CRIT_DIE) => overlayOf([loaded(doc({ species: [savage(mod)] }))]);
+
+test("2: critDie lints (damage.dealt, 1 to 3, a weapon's) and reads in plain words", () => {
+  assert.deepEqual(strict("species", savage(CRIT_DIE)), []);
+  assert.match(strict("species", savage({ ...CRIT_DIE, value: 4 })).join("\n"), /`critDie` needs a `value` of 1 to 3/);
+  assert.match(strict("species", savage({ ...CRIT_DIE, on: "damage.taken" })).join("\n"), /critDie` is on damage.dealt/);
+  assert.match(strict("species", savage({ ...CRIT_DIE, when: ["melee"] })).join("\n"), /attack.weapon/);
+  assert.match(strict("species", savage({ ...CRIT_DIE, types: ["fire"] })).join("\n"), /has no `types`/);
+  const text = JSON.stringify(readEntry("species", savage(CRIT_DIE)));
+  assert.match(text, /On a Critical Hit with a weapon, one more of the weapon's damage dice rolled once \(not doubled\)/);
+});
+
+// A fighter of the invented species beside a goblin it cannot miss; `crit` makes every hit a Critical Hit.
+function swing(weapon, { crit, species = SAV, seed = 7 }) {
+  const s = newGame(seed);
+  for (const id of Object.keys(s.entities)) if (!["rogue", "m1"].includes(id)) delete s.entities[id];
+  for (const t of Object.values(s.map.levels[0].tiles)) t.t = "grass";
+  s.settings.autoEngage = false;
+  s.entities.hero = makeEntity(derive(fighter({ species: { id: species }, weapons: ["longsword", "longbow"] })).record, { id: "hero", kind: "pc", side: "party", pos: { q: 0, r: 0, z: 0 }, owner: "pat" });
+  if (crit) s.entities.hero.critOn = 2;
+  ok(apply(s, { type: "place", actor: "rogue", to: { q: -3, r: 0 } }, DM));
+  ok(apply(s, { type: "place", actor: "m1", to: { q: 1, r: 0 } }, DM));
+  Object.assign(s.entities.m1, { hp: 500, maxHp: 500, ac: 1 });
+  ok(apply(s, { type: "startEncounter", center: { q: 0, r: 0 }, radius: 8 }, DM));
+  for (let i = 0; i < 20 && current(s) !== "hero"; i++) ok(apply(s, { type: "endTurn", actor: current(s) }, DM));
+  return ok(apply(s, { type: "attack", actor: "hero", target: "m1", attack: weapon }, PAT)).events;
+}
+const dmg = (ev) => ev.filter((e) => e.type === "damage" && e.target === "m1");
+
+test("2: a Critical Hit with a melee weapon rolls one more of its die, once; a plain hit or a ranged weapon does not", () => {
+  using(withSavage(), () => {
+    const plain = dmg(swing("longsword", { crit: false }));
+    assert.ok(plain.length && plain.every((e) => e.dice.length === 1), "a hit: one d8");
+    const mel = dmg(swing("longsword", { crit: true }));
+    assert.deepEqual(mel.map((e) => e.dice.length), [3], "a Critical Hit: the d8 doubled, and one more d8 (3 dice)");
+    const far = dmg(swing("longbow", { crit: true }));
+    assert.deepEqual(far.map((e) => e.dice.length), [2], "a ranged weapon's Critical Hit is only doubled");
+  });
+  using(withSavage({ ...CRIT_DIE, value: 2 }), () => assert.deepEqual(dmg(swing("longsword", { crit: true })).map((e) => e.dice.length), [4]));
+  using(withSavage({ ...CRIT_DIE, when: ["attack.weapon"] }), () => assert.deepEqual(dmg(swing("longbow", { crit: true })).map((e) => e.dice.length), [3], "without `melee`, a ranged weapon's too"));
+});

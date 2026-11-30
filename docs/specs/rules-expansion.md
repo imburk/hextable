@@ -2756,3 +2756,16 @@ Vampiric Touch ("you regain Hit Points equal to half the amount of Necrotic dama
 
 **Build notes (as built, #1015).** Test: `packages/rules/test/drain-max.test.js` (the Bite on a failed save: only the Necrotic heals and lowers the maximum, Resistance, Temporary Hit Points, a passed save, a maximum of 0, a Long Rest, two bites, the Clay Golem's Acid, Immunity, the lint, a remake). The sample pack's pinned hashes in `homebrew-subclass.test.js` moved (player 9655a4e49b to 9ea8ea2517, DM 77b3775c90 to 3695e02000); the smoke's counts did not (no entry was added). Open points: DEBT W90.
 
+
+## Build notes: #1042, more of the weapon's die on a Critical Hit
+
+- The op `critDie` (schema.js `OPS`), on `damage.dealt`: `{ on: 'damage.dealt', op: 'critDie', value: 1 to 3, when: ['melee', 'attack.weapon'] }`.
+  A Critical Hit with a weapon rolls `value` more of the weapon's own damage die (the first die of its damage, say the d8 of a longsword), each once,
+  not doubled, and adds them to the damage (the 2014 Half-Orc's Savage Attacks). `when` must hold `attack.weapon` (an Unarmed Strike and a spell's attack
+  roll are not a weapon's); `melee` is the author's to add. `modifiers.js` totals it as `out.critDie`; `engine/resolve.js` `resolveAttack` rolls it where the
+  Brutal Strike die is rolled. No state field and no record field: a feature's modifier is what already carries it, so the view needs nothing new.
+- `crit` and `critOn` are not it: the op `crit` (on `attack.received`) makes a hit against the creature a Critical Hit; `critOn` (a record field) lowers the
+  d20 roll that is one. Neither adds a die. The SRD has no feature that is exactly this (5.2 has no Brutal Critical; Savage Attacker rerolls the weapon's
+  dice; Brutal Strike adds a die on a hit), so no SRD entry uses it. A monster's trait may not carry it: a creature's own attack is its action's steps, and rolls no weapon die.
+- The reader said "never applies" for a `melee` or `ranged` tag on `damage.dealt` even in a character's trait, which can judge it from the sheet's attack; it now says
+  only what the spell case says (judged for a character's own attack, not for a spell or a creature's action).

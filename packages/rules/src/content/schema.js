@@ -162,7 +162,10 @@ export const OPS = ['add', 'set', 'min', 'max', 'advantage', 'disadvantage', 'au
   'baseAc',
   // `proficient` (addition C of docs/specs/homebrew-subclasses.md): proficiency with the one skill or tool its `scope` names, for as long as the lasting effect it is part of
   // holds; the Proficiency Bonus, once, on a check that is not already proficient. Only a modifier step of a subclass feature's action may have it.
-  'proficient'];
+  'proficient',
+  // `critDie` (#1042: the 2014 Half-Orc's Savage Attacks): on `damage.dealt`, `value` more of the weapon's own damage die, rolled once and not doubled, added to a Critical Hit's damage.
+  // `when` must hold `attack.weapon`; `melee` makes it a melee weapon's. engine/resolve.js `resolveAttack` reads it through modifiers.js.
+  'critDie'];
 // Situations the engine knows how to test. All tags in a `when` list must hold.
 export const TAGS = ['within5', 'beyond5', 'ranged', 'melee', 'attack.advantage', 'attack.disadvantage', 'target.prone', 'target.unconscious',
   'attacker.unseen', 'target.unseen', 'target.seen', 'ally.adjacentToTarget', 'enemy.adjacent', 'long.range', 'target.halfCover', 'target.threeQuartersCover',
@@ -371,6 +374,13 @@ function lintModifier(m, say, rolledOk = false, stepOk = false) {      // `rolle
     if (!stepOk) say('the op `baseAc` is for a modifier step (a spell\'s, a creature\'s action, an item\'s): a trait, a grant or an aura cannot work an Armor Class out of a number the engine holds only for a creature a spell touched');
     if (!(v && typeof v === 'object' && !Array.isArray(v) && Object.keys(v).length === 2 && isInt(v.base) && v.base >= 1 && v.base <= 26 && ABILITIES.includes(v.ability))) say('`baseAc` needs a `value` of { base: a whole number, ability: an ability }');
     for (const k of Object.keys(m)) if (!['on', 'op', 'value'].includes(k)) say(`\`baseAc\` has no \`${k}\`: it sets the base Armor Class and nothing else`);
+  }
+  // `critDie` (#1042): `{ on: 'damage.dealt', op: 'critDie', value: 1 to 3, when: ['attack.weapon', ...] }`, and nothing else: more of the weapon's die on a Critical Hit.
+  if (m.op === 'critDie') {
+    if (m.on !== 'damage.dealt') say('`critDie` is on damage.dealt');
+    if (!(isInt(m.value) && m.value >= 1 && m.value <= 3)) say('`critDie` needs a `value` of 1 to 3: how many more of the weapon\'s damage dice are rolled on a Critical Hit');
+    if (!(Array.isArray(m.when) && m.when.includes('attack.weapon'))) say('`critDie` needs `when` to hold `attack.weapon` (add `melee` for a melee weapon\'s): it is the weapon\'s own die');
+    for (const k of Object.keys(m)) if (!['on', 'op', 'value', 'when'].includes(k)) say(`\`critDie\` has no \`${k}\`: it adds the weapon's die on a Critical Hit and nothing else`);
   }
   lintWhen(m.when, say, false, m.on === 'damage.dealt');
 }
@@ -1307,7 +1317,7 @@ function lintMonster(e, say, baked = false) {
     if (!ID.test(t.id ?? '')) sub('id must be kebab-case');
     if (!isText(t.name) || !isText(t.text)) sub('needs a name and text');
     if (!Array.isArray(t.modifiers)) sub('needs a modifiers list (it may be empty)');
-    else for (const m of t.modifiers) lintModifier(m, sub);
+    else for (const m of t.modifiers) { lintModifier(m, sub); if (m.op === 'critDie') sub('`critDie` is for a character\'s weapon attack (a creature\'s own attack is its action\'s steps, which roll no weapon die of their own to add to)'); }
     // A Reaction the engine takes by standing instruction: { on: 'hit', ac, attack?, manual? }.
     // `ac` is added to its Armor Class against the attack that hit (Parry); `attack` limits it to
     // melee or ranged attack rolls; `manual` is the rest of it, told to the DM when it is taken.

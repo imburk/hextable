@@ -288,7 +288,7 @@ export function armourWorn(e) {
 // The hooks a plain number on `d20` is added at: the D20 Tests. A death save and a Concentration save ask for `save` as well.
 const D20_TESTS = ['attack.roll', 'check', 'save', 'initiative'];
 export function modifiers(s, e, hook, sit = {}, side = 'attacker') {
-  const out = { add: 0, set: null, advantage: [], disadvantage: [], autoFail: false, autoSucceed: false, crit: false,
+  const out = { add: 0, set: null, advantage: [], disadvantage: [], autoFail: false, autoSucceed: false, crit: false, critDie: 0,
     resist: [], vulnerable: [], immune: [], dice: [], taken: [], dealt: [], min: null, max: null, used: [], rescue: [], floor: null, floorBy: null, lent: [], baseAc: null, from: [], unsure: [] };
   // Proficiency for a time (addition C): found first, so that a modifier that asks `check.proficient` (Reliable Talent) counts it, whichever comes first.
   if (hook === 'check') {
@@ -345,6 +345,7 @@ export function modifiers(s, e, hook, sit = {}, side = 'attacker') {
       else if (m.op === 'autoFail') out.autoFail = true;
       else if (m.op === 'autoSucceed') out.autoSucceed = true;
       else if (m.op === 'crit') out.crit = true;
+      else if (m.op === 'critDie') out.critDie += value;                    // more of the weapon's die on a Critical Hit (resolveAttack)
       else if (m.op === 'resist' || m.op === 'vulnerable' || m.op === 'immune') {
         if (!m.types) out[m.op] = true; else if (out[m.op] !== true) out[m.op].push(...m.types);
       }
