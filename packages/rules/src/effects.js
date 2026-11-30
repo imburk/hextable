@@ -447,7 +447,7 @@ export function sharedRolls(s, steps, max = false) {
 
 // Begin resolving `steps` from `actor` against each of `targets` in turn. `src` is
 // { name, dc, attack, healMod } for events and rolls; `shared` comes from sharedRolls().
-export function begin(s, { steps, actor, targets, src, shared = null }) {
+export function begin(s, { steps, actor, targets, src, shared = null, whole = false }) {
   (s.stack ??= []).push(targets === null
     ? { kind: 'seq', steps, path: '', i: 0, actor, target: null, src, shared }       // nothing to aim at: the DM applies it
     : { kind: 'each', steps, t: 0, actor, targets, src, shared });
@@ -457,6 +457,12 @@ export function begin(s, { steps, actor, targets, src, shared = null }) {
     const told = {};
     s.stack.at(-1).told = told;
     s.stack.push({ kind: 'seq', steps, path: '', i: 0, actor, target: null, src, shared: null, told, once: true });
+  } else if (whole && targets !== null && targets.length === 0 && steps.some((st) => 'manual' in st)) {
+    // A whole-cast `manual` step (Faerie Fire's objects in the cube) is said once for the cast, also when nobody was caught: a note said only when someone was caught would tell the players that
+    // something unseen is in the area (#1075). Run last (pushed under the creatures' frames), so a cast that caught someone says it where it always did, and `told` keeps it to once.
+    const told = {};
+    s.stack.at(-1).told = told;
+    s.stack.splice(s.stack.length - 1, 0, { kind: 'seq', steps, path: '', i: 0, actor, target: null, src, shared: null, told, once: true });
   }
 }
 
