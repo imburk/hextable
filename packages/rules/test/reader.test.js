@@ -157,6 +157,8 @@ const FIXTURES = [
   base('self-cube', 'Self Cube', { range: 'self', target: { area: { shape: 'cube', size: 15, types: ['undead', 'fiend'] } }, effects: [{ damage: '2d8', type: 'radiant' }] }),
   base('guarding-ring', 'Guarding Ring', { level: 3, range: 'self', duration: '10 minutes', concentration: true, target: { area: { shape: 'emanation', size: 10 } },
     zone: { on: ['turnStart', 'enter'], atCast: true, spare: true, once: 'turn' }, effects: [{ save: 'con', onFail: [{ damage: '2d8', type: 'psychic' }], onSuccess: [{ condition: 'incapacitated', ends: { on: 'turnEnd' } }] }] }),
+  base('ember-mantle', 'Ember Mantle', { level: 3, range: 'self', duration: '10 minutes', concentration: true, target: { area: { shape: 'emanation', size: 5 } },
+    zone: { on: ['enter', 'turnEnd'], once: 'turn', caster: [{ modifier: { on: 'damage.taken', op: 'resist', types: ['cold'] } }, { light: { bright: 10, dim: 10 } }] }, effects: [{ damage: '1d6', type: 'fire' }] }),
   base('turning-ring', 'Turning Ring', { level: 3, range: 'self', duration: '10 minutes', concentration: true, target: { area: { shape: 'emanation', size: 10, types: ['undead'] } },
     zone: { on: ['enter'] }, effects: [{ save: 'wis', onFail: [{ damage: '2d8', type: 'radiant' }] }] }),
   base('mire', 'Mire', { level: 2, range: 120, duration: '1 hour', target: { area: { shape: 'sphere', size: 15 } }, zone: { on: ['turnEnd'] }, terrain: { obscured: 'light' },
