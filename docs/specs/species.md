@@ -589,3 +589,44 @@ species the SRD does not. What was settled:
 - **Not built.** The species picker (SP9: a homebrew species is named on a sheet by `setSheet` or the importer), the importer's match by name
   (SP8), a species in a character file's bundle (Q5), and a twin for the missing-species event beyond SP1's own test.
 - **State shape: no change, no version bump.** `usesAway` gains entries keyed by a species id.
+
+## Build notes: SP3, species spells, skill lists and the Origin feat place (#1026)
+
+Built to S2, S3 and S4 of Decision 4, questions Q3 and Q10 on their defaults, on top of SP7. What was settled, and what differs from the sketch:
+
+- **Where.** `content/schema.js`: the grant `innate` (in `GRANTS`, `innateProblems`), a species' `skills.from` list, `feat: "origin"` on a species'
+  feature, the species' cross-checks (its spells are spells of the SRD or of the same pack, a free cast is of spells the same feature gives, innate
+  spells need the species' `ability`), the strict shapes `innate` and `innatePick`. `derive.js`: `innateOf`, `originSlots`, a species' skill pick in
+  `skillPicks`, the sheet's `species.spells`, the `why` lines. `content/srd52/species.js`: the re-tiered traits. `content/reader.js`: words for
+  `innate` and for the place (a reading must have words for every grant: `reader-items.test.js`).
+- **S2, `grants.innate: { spells?, pick?, ability? }`.** The spells go into `record.spells`, each cast with the sheet's `species.ability` through
+  `spellAbil` exactly as a feat's spells are (Magic Initiate): the first casting class's ability stays `castAbil`, and a character with no class that
+  casts takes `castAbil` from the species. They are not in any class's `spells` on the sheet, so they count against no cantrips and no prepared
+  spells; one a class also prepares is cast with the better ability. **`ability` on the grant is for a class's or a feat's feature** (the spec's
+  "outside a species, the ability its feature names"); in a species it is refused, and an item may not carry `innate` at all.
+- **`pick: { list, level, n }` beside `spells` means "these, until the sheet names others".** The High Elf's trait is
+  `innate: { spells: ["prestidigitation"], pick: { list: "wizard", level: 0, n: 1 } }`: the character has Prestidigitation unless the sheet's
+  `species.spells` names one Wizard cantrip under the feature's id (`{ prestidigitation: "fire-bolt" }`). A pick with no `spells` beside it must be
+  made (a sheet that names none is refused). A pick that is not valid changes nothing in `derive` (the listed spells stand) and `validate` says
+  why. `pick` is a species feature's alone, never an option's. The swap on a Long Rest is the DM's `setSheet`: the trait is `assist`.
+- **The free casting** is the existing `freeCast: { spells }` with the feature's `uses`, cast with `cast ... via: "species-<lineage>-<feature>"`; with a
+  spell slot the spell is cast as any spell the character knows. A species' `freeCast` must name spells the same feature's `innate` gives, so a
+  species can never cast without a slot a spell the character does not know.
+- **Tiers.** A spell trait is `auto` when the engine gives the spell and its free casting; how the spell plays is the spell's own tier. Now `auto`:
+  every lineage cantrip and spell of the Elf, the Gnome and the Tiefling, Otherworldly Presence, Keen Senses and Versatile; `assist`: the High Elf's
+  cantrip. **The Tiefling is `auto`** (every trait plays). The Elf (Trance), the Gnome (the clockwork devices) and the Human (Resourceful) stay
+  `manual` by their one remaining trait.
+- **S3.** `skills: { n, from: [skills] }` was built for subclasses (#544); a species' feature may now carry it (never with `expertise`). The pick is
+  `species.choices[<feature id>]`. Differs from a subclass's list: a species' skill named again in `extraSkills` is told ("Insight comes from Keen
+  Senses: take it out of the background's skills."), as Decision 2 says. Skillful (`from: "any"`) is unchanged: one more of the sheet's `skills`.
+- **S4.** `feat: "origin"` on a species' feature that grants nothing else. `featSlots` gives the place `{ at: "species" }` to a sheet whose loaded
+  species has such a feature (named "Species: Origin feat (<species>)"), and, by question Q3, to a sheet that names no species or one whose pack is
+  not loaded (the name it always had), with a line in `why.species` when a feat is taken there. A loaded species without the trait has no place, and
+  a feat at `species` is refused with a sentence that names the species. `feat: "any"` stays a class feature's.
+- **Lines compared again** with `reference/srd52/srd52-flow.txt` for the traits re-entered: 19733-19740 and the Elven Lineages table, 19783 (Keen
+  Senses), 19799-19812 (Gnomish Lineage), 19908-19911 (Skillful, Versatile), 19940-19955 and the Fiendish Legacies table (through 19993).
+- **Existing tests changed** (each because the trait now plays): `species.test.js` (the sentences for `spells`, `cantrips`, `freeCast`, `feat` and a
+  skill list in a species; the shape sentence of the sheet's `species`), `species-content.test.js` (the tiers, the Elf's sheets name Keen Senses'
+  skill, a place for a feat is an `auto` trait with no grants, a lineage spell is cast through its feature, records checked with the game's spells),
+  `homebrew-species.test.js` (one sentence), `reader-items.test.js` (a sample for `innate`).
+- **State shape: no change, no version bump.** The sheet's `species` gains the optional `spells`.

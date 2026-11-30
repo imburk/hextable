@@ -98,7 +98,7 @@ test('the keys the linters themselves list for an item and a feat are the ones t
 
 // A value for every grants key that the feat linter takes, so each key's words are run on the least a key can hold.
 export const SAMPLES = {
-  modifiers: [{ on: 'ac', op: 'add', value: 1 }], aura: { range: 10, immune: ['charmed'] }, cure: { of: 'lay-on-hands', conditions: ['poisoned'] }, freeCast: { spells: ['shield'], atWill: true },
+  modifiers: [{ on: 'ac', op: 'add', value: 1 }], aura: { range: 10, immune: ['charmed'] }, cure: { of: 'lay-on-hands', conditions: ['poisoned'] }, freeCast: { spells: ['shield'], atWill: true }, innate: { spells: ['light'], ability: 'wis' },
   conditionImmune: ['charmed'], metamagic: { id: 'quickened', cost: 2, pool: 'sorcery-points' }, metamagicMax: { n: 2, while: 'innate-sorcery' }, exchange: { costs: { 1: 2, 2: 3 }, minLevel: { 1: 2, 2: 3 } },
   restore: { of: 'rage', max: 2 }, action: { time: 'bonus', target: { self: true }, effects: [{ modifier: { on: 'ac', op: 'add', value: 1 }, ends: { on: 'turnEnd' } }], duration: '1 minute', cost: { resource: 'rage', n: 1 } },
   reaction: { on: 'hit', cut: 'half' }, ac: { base: 13, abilities: ['dex'], shield: true }, armouredAc: 1, speed: { add: 10 }, speeds: { climb: 20 }, senses: { darkvision: 60 }, saves: ['dex'], extraAttack: 1, sneak: 2,

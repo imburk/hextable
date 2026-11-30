@@ -2376,7 +2376,7 @@ export const FEAT_TIER_WORDS = {
 };
 // The keys the item linter refuses in an item's `grants` (a class's own: lintItem). A test holds this equal to the linter's refusals.
 export const ITEM_NO_GRANTS = ['action', 'reaction', 'extraAttack', 'sneak', 'martialArts', 'freeCast', 'metamagic', 'metamagicMax', 'exchange', 'swap', 'restore', 'recover', 'cure', 'skills', 'expertise', 'cantrips',
-  'spellLists', 'spells', 'proficiency', 'hp', 'formOf', 'triggers'];
+  'spellLists', 'spells', 'proficiency', 'hp', 'formOf', 'triggers', 'innate'];
 // Where the engine looks for a grant, apart from what a feature does for a class: features of a class only (derive.js reads them through `classFeatures`, or by the class a feature belongs to,
 // and a feat's or an item's feature belongs to none), so a feat or an item that holds the key changes nothing. A test runs derive to hold this to the engine.
 export const GRANTS_CLASS_ONLY = ['attune', 'spells', 'spellLists', 'cantrips'];
@@ -2446,6 +2446,24 @@ export const GRANT_WORDS = {
     this.line(`Adds ${conds(v.conditions)} to what the holder's pool of healing ${shown(v.of)} can remove, at that pool's own cost. ${featureNote(v.of)}`, 1);
   },
   freeCast(v, at) { this.freeCastLines(v, at); },
+  // `innate` (docs/specs/species.md, S2; derive.js, `innateOf`): spells known outside every class's count, cast with the ability the sheet chose for the species
+  // (or the one a class's feature names); `pick` leaves a choice to the sheet.
+  innate(v, at) {
+    if (!isObj(v)) return this.bad(`${at} is not { spells, pick, ability }.`);
+    this.odd(v, ['spells', 'pick', 'ability'], 'The innate spells');
+    const ids = Array.isArray(v.spells) && v.spells.every((x) => typeof x === 'string') ? v.spells.slice(0, 10) : null;
+    if (v.spells !== undefined && !ids) this.bad(`${at}.spells is not a list of spell ids.`);
+    const how = this.kind === 'species' ? 'the ability the sheet chose for the species' : Object.hasOwn(ABILITY_WORDS, v.ability) ? ABILITY_WORDS[v.ability] : null;
+    if (!how) { this.bad(`${at}.ability is not an ability.`); this.dm('Saying which ability these spells are cast with: the engine cannot tell, and gives none of them.'); }
+    const p = v.pick;
+    if (p !== undefined && !(isObj(p) && typeof p.list === 'string' && isInt(p.level) && isInt(p.n))) return this.bad(`${at}.pick is not { list, level, n }.`);
+    if (p) { this.num(`${at}.pick.level`, p.level, 'spell level'); this.num(`${at}.pick.n`, p.n, 'spells'); }
+    const what = p ? `${p.n} ${p.level === 0 ? `cantrip${p.n === 1 ? '' : 's'}` : `level ${p.level} spell${p.n === 1 ? '' : 's'}`} of the ${nameOf('classes', p.list)} list` : null;
+    if (ids?.length) this.line(`The holder knows ${list(ids.map((x) => nameOf('spells', x)), 'and')} and always has ${ids.length === 1 ? 'it' : 'them'} ready, cast with ${how ?? 'an ability the reader cannot read'}. ${ids.length === 1 ? 'It counts' : 'They count'} against no class's cantrips or prepared spells; a spell the table does not have is left out.`, 1);
+    if (p) this.line(ids?.length ? `The sheet may name ${what} in ${ids.length === 1 ? 'its' : 'their'} place; until it does, the spell${ids.length === 1 ? '' : 's'} above stand${ids.length === 1 ? 's' : ''}. The engine does not change the pick in play: the DM sets it on the sheet.`
+      : `The sheet names ${what}, known and always ready, cast with ${how ?? 'an ability the reader cannot read'}; a sheet that names none is refused. The engine does not change the pick in play: the DM sets it on the sheet.`, 1);
+    if (!ids?.length && !p) this.bad(`${at} names no spells and no pick.`);
+  },
   conditionImmune(v) {
     if (!Array.isArray(v) || !v.length || !v.every((c) => CONDITIONS.includes(c))) return this.bad('`conditionImmune` is not a list of conditions.');
     this.line(`Immune to ${conds(v)}: the engine never gives the holder ${v.length > 1 ? 'any of them' : 'that condition'}.`, 1);
@@ -2564,7 +2582,7 @@ export const GRANT_WORDS = {
       // From a short list (#544): picked on the sheet's choices for this feature, and the Expertise is in the same skills.
       const names = v.from.filter((k) => typeof k === 'string' && Object.hasOwn(SKILLS, k)).slice(0, 20).map((k) => cap1(k.replace(/-/g, ' ')));
       if (!names.length) return this.bad(`${at}.from is not a list of skills.`);
-      this.line(`${v.n} skill${v.n === 1 ? '' : 's'}, chosen on the holder's sheet from ${list(names, 'or')}; one the holder already has may be chosen, and gives no second proficiency.`, 1);
+      this.line(`${v.n} skill${v.n === 1 ? '' : 's'}, chosen on the holder's sheet from ${list(names, 'or')}; ${this.kind === 'species' ? 'a sheet that lists the chosen skill among its background\'s skills too is told to take it out' : 'one the holder already has may be chosen, and gives no second proficiency'}.`, 1);
       if (v.expertise === true) this.line(`The holder has Expertise in ${v.n === 1 ? 'it' : 'them'}: the Proficiency Bonus is doubled for checks with ${v.n === 1 ? 'that skill' : 'those skills'}.`, 1);
       return;
     }
@@ -2791,7 +2809,7 @@ class GrantReading extends Reading {
     if (!named && !byList) return this.bad(`${at} names neither a list of spells nor a spell list with a highest level.`);
     if (named && byList) this.bad(`${at} names both a spell list and spells.`);
     if (isInt(v.maxLevel)) this.num(`${at}.maxLevel`, v.maxLevel, 'spell level'); else if (byList) this.bad(`${at}.maxLevel is not a spell level.`);
-    this.line(`Lets the holder cast spells without a slot, through this ${this.kind === 'subclass' ? 'feature' : this.kind}, with the cast action naming it (a "via" cast). The save DC and attack bonus are the holder's own spellcasting ones; a holder with no spellcasting uses a modifier of 0.`, 1);
+    this.line(`Lets the holder cast spells without a slot, through this ${this.kind === 'subclass' || this.kind === 'species' ? 'feature' : this.kind}, with the cast action naming it (a "via" cast). The save DC and attack bonus are the holder's own spellcasting ones; a holder with no spellcasting uses a modifier of 0.`, 1);
     const asAction = byList || v.time === 'action';
     for (const k of Object.keys(FREECAST_WORDS)) {
       if (v[k] === undefined) continue;
@@ -3250,7 +3268,7 @@ class SubclassReading extends GrantReading {
   // One feature: what it is, its uses, what it grants, its options, and (assist or manual) what the DM does.
   sFeature(f, i, at = `features.${i}`) {
     if (!isObj(f)) { this.bad(`${at} is not a feature.`); return this.line('(A feature the reader cannot read.)', 1); }
-    this.odd(f, SUBCLASS_FEATURE_FIELDS, `Feature ${i + 1}`);
+    this.odd(f, this.kind === 'species' ? [...SUBCLASS_FEATURE_FIELDS, 'feat'] : SUBCLASS_FEATURE_FIELDS, `Feature ${i + 1}`);
     const lv = isInt(f.level) ? f.level : null;
     if (lv === null) this.bad(`${at}.level is not a whole number.`); else this.num(`${at}.level`, lv, this.lvWord);
     if (!TIERS.includes(f.tier)) this.bad(`${at}.tier is not auto, assist or manual.`);
@@ -3269,7 +3287,11 @@ class SubclassReading extends GrantReading {
     }
     if (f.options !== undefined) this.sOptions(f, at);
     else if (f.pick !== undefined) this.bad(`${at}.pick is given without options.`);
-    if (g === undefined && f.options === undefined && f.uses === undefined) this.line(f.tier === 'auto' ? 'It grants nothing, so the engine has nothing to apply: it should not be auto.' : 'It is always on. The engine applies nothing for it.', 1);
+    // A species' feature that is a place for an Origin feat (docs/specs/species.md, S4; derive.js, `originSlots`).
+    if (this.kind === 'species' && f.feat !== undefined) {
+      if (f.feat === 'origin') this.line('It is a place for an Origin feat: the sheet takes one feat of the Origin category there (the place "species"), and the engine plays that feat as any other. A species without such a trait has no such place.', 1);
+      else this.bad(`${at}.feat is not "origin".`);
+    } else if (g === undefined && f.options === undefined && f.uses === undefined) this.line(f.tier === 'auto' ? 'It grants nothing, so the engine has nothing to apply: it should not be auto.' : 'It is always on. The engine applies nothing for it.', 1);
     if (f.tier === 'assist' || f.tier === 'manual') {
       const text = typeof f.text === 'string' && f.text.trim() ? plain(f.text, READER_LIMITS.quote) : null;
       if (!text) this.bad(`${at}.text is missing.`);

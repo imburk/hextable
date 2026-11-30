@@ -13,9 +13,11 @@
 //
 // What the vocabulary cannot say yet is a `manual` feature whose text tells the DM what to apply. Where the trait has
 // uses, the feature keeps them, so using it spends one (and, for a Bonus Action, the Bonus Action) and tells the DM.
-// Waiting on the amendments of docs/specs/species.md: species spells (S2), a skill from a short list (S3), the Origin
-// feat place (S4), Breath Weapon (S5, S6), Relentless Endurance (S7), a Fly Speed equal to Speed (S8), the Giant
-// Ancestry riders and Reactions (S9, S10), Luck (S11) and Halfling Nimbleness (S12).
+// Played since SP3: species spells (`innate`, S2: known outside every class's count, cast with the sheet's `species.ability`;
+// a level 3 or 5 spell's casting without a slot is its feature's `freeCast` and uses), a skill from a short list (S3) and the
+// Origin feat place (`feat: "origin"`, S4).
+// Waiting on the amendments of docs/specs/species.md: Breath Weapon (S5, S6), Relentless Endurance (S7), a Fly Speed equal
+// to Speed (S8), the Giant Ancestry riders and Reactions (S9, S10), Luck (S11) and Halfling Nimbleness (S12).
 export const species = [
   // ---------- Dragonborn (19608-19698) ----------
   {
@@ -96,35 +98,42 @@ export const species = [
       { id: "darkvision", name: "Darkvision", level: 1, tier: "auto", checked: true, text: "You see in the dark out to 60 feet.", grants: { senses: { darkvision: 60 } } },
       { id: "fey-ancestry", name: "Fey Ancestry", level: 1, tier: "auto", checked: true, text: "Advantage on saves to avoid or end the Charmed condition.",
         grants: { modifiers: [{ on: "save", op: "advantage", scope: { condition: "charmed" } }] } },
-      { id: "keen-senses", name: "Keen Senses", level: 1, tier: "manual", checked: true,
-        text: "Proficiency in one of Insight, Perception or Survival. The engine cannot yet offer a species skill from a short list: enter the chosen skill among the sheet's extra skills, and the DM checks that it is one of the three." },
+      { id: "keen-senses", name: "Keen Senses", level: 1, tier: "auto", checked: true, text: "Proficiency in one of Insight, Perception or Survival, chosen on the sheet.",
+        grants: { skills: { n: 1, from: ["insight", "perception", "survival"] } } },
       { id: "trance", name: "Trance", level: 1, tier: "manual", checked: true,
         text: "You don't need sleep and magic can't put you to sleep; a Long Rest can be finished in 4 hours of trance, during which you stay conscious. The engine does not track sleep or the length of a rest; the DM applies it." },
     ],
     lineage: { name: "Elven Lineage", options: [
       { id: "drow", name: "Drow", text: "Darkvision out to 120 feet and Dancing Lights; Faerie Fire at level 3 and Darkness at level 5.", features: [
         { id: "superior-darkvision", name: "Drow Darkvision", level: 1, tier: "auto", checked: true, text: "Your Darkvision reaches 120 feet.", grants: { senses: { darkvision: 120 } } },
-        { id: "dancing-lights", name: "Dancing Lights", level: 1, tier: "manual", checked: true,
-          text: "You know the Dancing Lights cantrip, cast with the ability chosen for your lineage. The engine does not give species spells yet: when you cast it, the DM applies it." },
-        { id: "faerie-fire", name: "Faerie Fire", level: 3, tier: "manual", checked: true, uses: { max: 1, recharge: "long" },
-          text: "You always have Faerie Fire prepared, cast with your lineage's ability: once without a spell slot (back on a Long Rest), or with any slot of a fitting level. The engine does not give species spells yet: using this feature spends the casting without a slot and tells the DM, who applies the spell; a casting with a slot is the DM's too." },
-        { id: "darkness", name: "Darkness", level: 5, tier: "manual", checked: true, uses: { max: 1, recharge: "long" },
-          text: "You always have Darkness prepared, cast with your lineage's ability: once without a spell slot (back on a Long Rest), or with any slot of a fitting level. The engine does not give species spells yet: using this feature spends the casting without a slot and tells the DM, who applies the spell; a casting with a slot is the DM's too." }] },
+        { id: "dancing-lights", name: "Dancing Lights", level: 1, tier: "auto", checked: true, text: "You know the Dancing Lights cantrip, cast with the ability chosen for your lineage.",
+          grants: { innate: { spells: ["dancing-lights"] } } },
+        { id: "faerie-fire", name: "Faerie Fire", level: 3, tier: "auto", checked: true, uses: { max: 1, recharge: "long" },
+          text: "You always have Faerie Fire prepared, cast with your lineage's ability: once without a spell slot (back on a Long Rest), or with any spell slot of a fitting level.",
+          grants: { innate: { spells: ["faerie-fire"] }, freeCast: { spells: ["faerie-fire"] } } },
+        { id: "darkness", name: "Darkness", level: 5, tier: "auto", checked: true, uses: { max: 1, recharge: "long" },
+          text: "You always have Darkness prepared, cast with your lineage's ability: once without a spell slot (back on a Long Rest), or with any spell slot of a fitting level.",
+          grants: { innate: { spells: ["darkness"] }, freeCast: { spells: ["darkness"] } } }] },
       { id: "high-elf", name: "High Elf", text: "Prestidigitation, which may be swapped on a Long Rest; Detect Magic at level 3 and Misty Step at level 5.", features: [
-        { id: "prestidigitation", name: "Prestidigitation", level: 1, tier: "manual", checked: true,
-          text: "You know the Prestidigitation cantrip, cast with the ability chosen for your lineage; when you finish a Long Rest you may replace it with another cantrip of the Wizard list. The engine does not give species spells yet: when you cast it, the DM applies it, and the DM notes a swap." },
-        { id: "detect-magic", name: "Detect Magic", level: 3, tier: "manual", checked: true, uses: { max: 1, recharge: "long" },
-          text: "You always have Detect Magic prepared, cast with your lineage's ability: once without a spell slot (back on a Long Rest), or with any slot of a fitting level. The engine does not give species spells yet: using this feature spends the casting without a slot and tells the DM, who applies the spell; a casting with a slot is the DM's too." },
-        { id: "misty-step", name: "Misty Step", level: 5, tier: "manual", checked: true, uses: { max: 1, recharge: "long" },
-          text: "You always have Misty Step prepared, cast with your lineage's ability: once without a spell slot (back on a Long Rest), or with any slot of a fitting level. The engine does not give species spells yet: using this feature spends the casting without a slot and tells the DM, who applies the spell; a casting with a slot is the DM's too." }] },
+        { id: "prestidigitation", name: "Prestidigitation", level: 1, tier: "assist", checked: true,
+          text: "You know the Prestidigitation cantrip, cast with the ability chosen for your lineage; when you finish a Long Rest you may replace it with another cantrip of the Wizard list. The engine gives the cantrip the sheet names (Prestidigitation until it names another) but does not change the pick on a rest: the player says which cantrip, and the DM sets it on the sheet.",
+          grants: { innate: { spells: ["prestidigitation"], pick: { list: "wizard", level: 0, n: 1 } } } },
+        { id: "detect-magic", name: "Detect Magic", level: 3, tier: "auto", checked: true, uses: { max: 1, recharge: "long" },
+          text: "You always have Detect Magic prepared, cast with your lineage's ability: once without a spell slot (back on a Long Rest), or with any spell slot of a fitting level.",
+          grants: { innate: { spells: ["detect-magic"] }, freeCast: { spells: ["detect-magic"] } } },
+        { id: "misty-step", name: "Misty Step", level: 5, tier: "auto", checked: true, uses: { max: 1, recharge: "long" },
+          text: "You always have Misty Step prepared, cast with your lineage's ability: once without a spell slot (back on a Long Rest), or with any spell slot of a fitting level.",
+          grants: { innate: { spells: ["misty-step"] }, freeCast: { spells: ["misty-step"] } } }] },
       { id: "wood-elf", name: "Wood Elf", text: "Speed 35 feet and Druidcraft; Longstrider at level 3 and Pass without Trace at level 5.", features: [
         { id: "fleet", name: "Wood Elf Speed", level: 1, tier: "auto", checked: true, text: "Your Speed is 35 feet.", grants: { speed: { add: 5 } } },
-        { id: "druidcraft", name: "Druidcraft", level: 1, tier: "manual", checked: true,
-          text: "You know the Druidcraft cantrip, cast with the ability chosen for your lineage. The engine does not give species spells yet: when you cast it, the DM applies it." },
-        { id: "longstrider", name: "Longstrider", level: 3, tier: "manual", checked: true, uses: { max: 1, recharge: "long" },
-          text: "You always have Longstrider prepared, cast with your lineage's ability: once without a spell slot (back on a Long Rest), or with any slot of a fitting level. The engine does not give species spells yet: using this feature spends the casting without a slot and tells the DM, who applies the spell; a casting with a slot is the DM's too." },
-        { id: "pass-without-trace", name: "Pass without Trace", level: 5, tier: "manual", checked: true, uses: { max: 1, recharge: "long" },
-          text: "You always have Pass without Trace prepared, cast with your lineage's ability: once without a spell slot (back on a Long Rest), or with any slot of a fitting level. The engine does not give species spells yet: using this feature spends the casting without a slot and tells the DM, who applies the spell; a casting with a slot is the DM's too." }] },
+        { id: "druidcraft", name: "Druidcraft", level: 1, tier: "auto", checked: true, text: "You know the Druidcraft cantrip, cast with the ability chosen for your lineage.",
+          grants: { innate: { spells: ["druidcraft"] } } },
+        { id: "longstrider", name: "Longstrider", level: 3, tier: "auto", checked: true, uses: { max: 1, recharge: "long" },
+          text: "You always have Longstrider prepared, cast with your lineage's ability: once without a spell slot (back on a Long Rest), or with any spell slot of a fitting level.",
+          grants: { innate: { spells: ["longstrider"] }, freeCast: { spells: ["longstrider"] } } },
+        { id: "pass-without-trace", name: "Pass without Trace", level: 5, tier: "auto", checked: true, uses: { max: 1, recharge: "long" },
+          text: "You always have Pass without Trace prepared, cast with your lineage's ability: once without a spell slot (back on a Long Rest), or with any spell slot of a fitting level.",
+          grants: { innate: { spells: ["pass-without-trace"] }, freeCast: { spells: ["pass-without-trace"] } } }] },
     ] },
   },
   // ---------- Gnome (19789-19831) ----------
@@ -138,13 +147,14 @@ export const species = [
     ],
     lineage: { name: "Gnomish Lineage", options: [
       { id: "forest-gnome", name: "Forest Gnome", text: "Minor Illusion, and Speak with Animals always prepared.", features: [
-        { id: "minor-illusion", name: "Minor Illusion", level: 1, tier: "manual", checked: true,
-          text: "You know the Minor Illusion cantrip, cast with the ability chosen for your lineage. The engine does not give species spells yet: when you cast it, the DM applies it." },
-        { id: "speak-with-animals", name: "Speak with Animals", level: 1, tier: "manual", checked: true, uses: { max: { prof: 1 }, recharge: "long" },
-          text: "You always have Speak with Animals prepared, cast with your lineage's ability: without a spell slot a number of times equal to your Proficiency Bonus (all back on a Long Rest), or with any spell slot. The engine does not give species spells yet: using this feature spends one casting without a slot and tells the DM, who applies the spell; a casting with a slot is the DM's too." }] },
+        { id: "minor-illusion", name: "Minor Illusion", level: 1, tier: "auto", checked: true, text: "You know the Minor Illusion cantrip, cast with the ability chosen for your lineage.",
+          grants: { innate: { spells: ["minor-illusion"] } } },
+        { id: "speak-with-animals", name: "Speak with Animals", level: 1, tier: "auto", checked: true, uses: { max: { prof: 1 }, recharge: "long" },
+          text: "You always have Speak with Animals prepared, cast with your lineage's ability: without a spell slot a number of times equal to your Proficiency Bonus (all back on a Long Rest), or with any spell slot.",
+          grants: { innate: { spells: ["speak-with-animals"] }, freeCast: { spells: ["speak-with-animals"] } } }] },
       { id: "rock-gnome", name: "Rock Gnome", text: "Mending and Prestidigitation, and small clockwork devices.", features: [
-        { id: "cantrips", name: "Mending and Prestidigitation", level: 1, tier: "manual", checked: true,
-          text: "You know the Mending and Prestidigitation cantrips, cast with the ability chosen for your lineage. The engine does not give species spells yet: when you cast one, the DM applies it." },
+        { id: "cantrips", name: "Mending and Prestidigitation", level: 1, tier: "auto", checked: true, text: "You know the Mending and Prestidigitation cantrips, cast with the ability chosen for your lineage.",
+          grants: { innate: { spells: ["mending", "prestidigitation"] } } },
         { id: "clockwork-device", name: "Clockwork Devices", level: 1, tier: "manual", checked: true,
           text: "Spending 10 minutes casting Prestidigitation, you build a Tiny clockwork device (AC 5, 1 HP) that makes one Prestidigitation effect, picked when it is built (one choice within that effect), whenever a creature touches it as a Bonus Action. At most three exist at a time; each falls apart after 8 hours, or when you take it apart with a touch as a Utilize action. The engine does not make these devices; the DM keeps track of them." }] },
     ] },
@@ -211,8 +221,8 @@ export const species = [
       { id: "resourceful", name: "Resourceful", level: 1, tier: "manual", checked: true,
         text: "You gain Heroic Inspiration whenever you finish a Long Rest. The engine has no Heroic Inspiration yet; the DM keeps track of it." },
       { id: "skillful", name: "Skillful", level: 1, tier: "auto", checked: true, text: "Proficiency in one skill of your choice.", grants: { skills: { n: 1, from: "any" } } },
-      { id: "versatile", name: "Versatile", level: 1, tier: "assist", checked: true,
-        text: "An Origin feat of your choice (Skilled is suggested). Take it in the sheet's place \"Species: Origin feat (Human)\", and the engine plays it as any feat. The engine does not tie that place to this trait yet (it is on every sheet, whatever its species), so the DM checks that only a Human fills it." },
+      { id: "versatile", name: "Versatile", level: 1, tier: "auto", checked: true, feat: "origin",
+        text: "An Origin feat of your choice (Skilled is suggested), taken in the sheet's place for the species' Origin feat." },
     ],
   },
   // ---------- Orc (19913-19930) ----------
@@ -231,38 +241,44 @@ export const species = [
   },
   // ---------- Tiefling (19931-19993) ----------
   {
-    id: "tiefling", name: "Tiefling", source: "SRD 5.2.1", checked: true, tier: "manual", type: "humanoid", sizes: ["medium", "small"], speed: 30, ability: ["int", "wis", "cha"],
+    id: "tiefling", name: "Tiefling", source: "SRD 5.2.1", checked: true, tier: "auto", type: "humanoid", sizes: ["medium", "small"], speed: 30, ability: ["int", "wis", "cha"],
     text: "People marked by a fiendish legacy that gives them a resistance and spells, Medium or Small.",
     features: [
       { id: "darkvision", name: "Darkvision", level: 1, tier: "auto", checked: true, text: "You see in the dark out to 60 feet.", grants: { senses: { darkvision: 60 } } },
-      { id: "otherworldly-presence", name: "Otherworldly Presence", level: 1, tier: "manual", checked: true,
-        text: "You know the Thaumaturgy cantrip, cast with the ability chosen for your Fiendish Legacy. The engine does not give species spells yet: when you cast it, the DM applies it." },
+      { id: "otherworldly-presence", name: "Otherworldly Presence", level: 1, tier: "auto", checked: true, text: "You know the Thaumaturgy cantrip, cast with the ability chosen for your Fiendish Legacy.",
+        grants: { innate: { spells: ["thaumaturgy"] } } },
     ],
     lineage: { name: "Fiendish Legacy", options: [
       { id: "abyssal", name: "Abyssal", text: "Resistance to Poison and Poison Spray; Ray of Sickness at level 3 and Hold Person at level 5.", features: [
         { id: "resistance", name: "Abyssal Resistance", level: 1, tier: "auto", checked: true, text: "Resistance to Poison damage.", grants: { resist: ["poison"] } },
-        { id: "poison-spray", name: "Poison Spray", level: 1, tier: "manual", checked: true,
-          text: "You know the Poison Spray cantrip, cast with the ability chosen for your legacy. The engine does not give species spells yet: when you cast it, the DM applies it." },
-        { id: "ray-of-sickness", name: "Ray of Sickness", level: 3, tier: "manual", checked: true, uses: { max: 1, recharge: "long" },
-          text: "You always have Ray of Sickness prepared, cast with your legacy's ability: once without a spell slot (back on a Long Rest), or with any slot of a fitting level. The engine does not give species spells yet: using this feature spends the casting without a slot and tells the DM, who applies the spell; a casting with a slot is the DM's too." },
-        { id: "hold-person", name: "Hold Person", level: 5, tier: "manual", checked: true, uses: { max: 1, recharge: "long" },
-          text: "You always have Hold Person prepared, cast with your legacy's ability: once without a spell slot (back on a Long Rest), or with any slot of a fitting level. The engine does not give species spells yet: using this feature spends the casting without a slot and tells the DM, who applies the spell; a casting with a slot is the DM's too." }] },
+        { id: "poison-spray", name: "Poison Spray", level: 1, tier: "auto", checked: true, text: "You know the Poison Spray cantrip, cast with the ability chosen for your lineage.",
+          grants: { innate: { spells: ["poison-spray"] } } },
+        { id: "ray-of-sickness", name: "Ray of Sickness", level: 3, tier: "auto", checked: true, uses: { max: 1, recharge: "long" },
+          text: "You always have Ray of Sickness prepared, cast with your lineage's ability: once without a spell slot (back on a Long Rest), or with any spell slot of a fitting level.",
+          grants: { innate: { spells: ["ray-of-sickness"] }, freeCast: { spells: ["ray-of-sickness"] } } },
+        { id: "hold-person", name: "Hold Person", level: 5, tier: "auto", checked: true, uses: { max: 1, recharge: "long" },
+          text: "You always have Hold Person prepared, cast with your lineage's ability: once without a spell slot (back on a Long Rest), or with any spell slot of a fitting level.",
+          grants: { innate: { spells: ["hold-person"] }, freeCast: { spells: ["hold-person"] } } }] },
       { id: "chthonic", name: "Chthonic", text: "Resistance to Necrotic and Chill Touch; False Life at level 3 and Ray of Enfeeblement at level 5.", features: [
         { id: "resistance", name: "Chthonic Resistance", level: 1, tier: "auto", checked: true, text: "Resistance to Necrotic damage.", grants: { resist: ["necrotic"] } },
-        { id: "chill-touch", name: "Chill Touch", level: 1, tier: "manual", checked: true,
-          text: "You know the Chill Touch cantrip, cast with the ability chosen for your legacy. The engine does not give species spells yet: when you cast it, the DM applies it." },
-        { id: "false-life", name: "False Life", level: 3, tier: "manual", checked: true, uses: { max: 1, recharge: "long" },
-          text: "You always have False Life prepared, cast with your legacy's ability: once without a spell slot (back on a Long Rest), or with any slot of a fitting level. The engine does not give species spells yet: using this feature spends the casting without a slot and tells the DM, who applies the spell; a casting with a slot is the DM's too." },
-        { id: "ray-of-enfeeblement", name: "Ray of Enfeeblement", level: 5, tier: "manual", checked: true, uses: { max: 1, recharge: "long" },
-          text: "You always have Ray of Enfeeblement prepared, cast with your legacy's ability: once without a spell slot (back on a Long Rest), or with any slot of a fitting level. The engine does not give species spells yet: using this feature spends the casting without a slot and tells the DM, who applies the spell; a casting with a slot is the DM's too." }] },
+        { id: "chill-touch", name: "Chill Touch", level: 1, tier: "auto", checked: true, text: "You know the Chill Touch cantrip, cast with the ability chosen for your lineage.",
+          grants: { innate: { spells: ["chill-touch"] } } },
+        { id: "false-life", name: "False Life", level: 3, tier: "auto", checked: true, uses: { max: 1, recharge: "long" },
+          text: "You always have False Life prepared, cast with your lineage's ability: once without a spell slot (back on a Long Rest), or with any spell slot of a fitting level.",
+          grants: { innate: { spells: ["false-life"] }, freeCast: { spells: ["false-life"] } } },
+        { id: "ray-of-enfeeblement", name: "Ray of Enfeeblement", level: 5, tier: "auto", checked: true, uses: { max: 1, recharge: "long" },
+          text: "You always have Ray of Enfeeblement prepared, cast with your lineage's ability: once without a spell slot (back on a Long Rest), or with any spell slot of a fitting level.",
+          grants: { innate: { spells: ["ray-of-enfeeblement"] }, freeCast: { spells: ["ray-of-enfeeblement"] } } }] },
       { id: "infernal", name: "Infernal", text: "Resistance to Fire and Fire Bolt; Hellish Rebuke at level 3 and Darkness at level 5.", features: [
         { id: "resistance", name: "Infernal Resistance", level: 1, tier: "auto", checked: true, text: "Resistance to Fire damage.", grants: { resist: ["fire"] } },
-        { id: "fire-bolt", name: "Fire Bolt", level: 1, tier: "manual", checked: true,
-          text: "You know the Fire Bolt cantrip, cast with the ability chosen for your legacy. The engine does not give species spells yet: when you cast it, the DM applies it." },
-        { id: "hellish-rebuke", name: "Hellish Rebuke", level: 3, tier: "manual", checked: true, uses: { max: 1, recharge: "long" },
-          text: "You always have Hellish Rebuke prepared, cast with your legacy's ability: once without a spell slot (back on a Long Rest), or with any slot of a fitting level. The engine does not give species spells yet: using this feature spends the casting without a slot and tells the DM, who applies the spell; a casting with a slot is the DM's too." },
-        { id: "darkness", name: "Darkness", level: 5, tier: "manual", checked: true, uses: { max: 1, recharge: "long" },
-          text: "You always have Darkness prepared, cast with your legacy's ability: once without a spell slot (back on a Long Rest), or with any slot of a fitting level. The engine does not give species spells yet: using this feature spends the casting without a slot and tells the DM, who applies the spell; a casting with a slot is the DM's too." }] },
+        { id: "fire-bolt", name: "Fire Bolt", level: 1, tier: "auto", checked: true, text: "You know the Fire Bolt cantrip, cast with the ability chosen for your lineage.",
+          grants: { innate: { spells: ["fire-bolt"] } } },
+        { id: "hellish-rebuke", name: "Hellish Rebuke", level: 3, tier: "auto", checked: true, uses: { max: 1, recharge: "long" },
+          text: "You always have Hellish Rebuke prepared, cast with your lineage's ability: once without a spell slot (back on a Long Rest), or with any spell slot of a fitting level.",
+          grants: { innate: { spells: ["hellish-rebuke"] }, freeCast: { spells: ["hellish-rebuke"] } } },
+        { id: "darkness", name: "Darkness", level: 5, tier: "auto", checked: true, uses: { max: 1, recharge: "long" },
+          text: "You always have Darkness prepared, cast with your lineage's ability: once without a spell slot (back on a Long Rest), or with any spell slot of a fitting level.",
+          grants: { innate: { spells: ["darkness"] }, freeCast: { spells: ["darkness"] } } }] },
     ] },
   },
 ];

@@ -109,7 +109,7 @@ test("strict mode refuses an unknown key, an SRD id, an id without the prefix, a
   refused(bad((e) => { e.sizes = ["large"]; }), /sizes lists small, medium or both/);
   refused(bad((e) => { e.type = "elf"; }), /type is a creature type/);
   // What a species cannot say yet is refused with its reason (SP1), in strict mode too.
-  refused(bad((e) => { e.features[0].grants.spells = ["light"]; }), /a species' spells wait on innate spells/);
+  refused(bad((e) => { e.features[0].grants.spells = ["light"]; }), /a species gives spells with `innate`/);
   refused(bad((e) => { e.features[2].grants.hp = { column: "x" }; }), /no column "x" in the class table/);
   // A cost names a feature with uses of this species.
   refused(bad((e) => { e.features[3].grants.action.cost.resource = "second-wind"; }), /a cost names "second-wind", which is not a feature with uses of this species/);

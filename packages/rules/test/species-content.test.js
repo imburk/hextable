@@ -6,7 +6,7 @@ import { test } from "node:test";
 import { apply, current, makeEntity } from "../src/engine.js";
 import { derive, validate } from "../src/derive.js";
 import { lintPack, lintRecord } from "../src/content/schema.js";
-import { CONTENT, PACKS } from "../src/content/index.js";
+import { CONTENT, PACKS, SPELLS } from "../src/content/index.js";
 import { species } from "../src/content/srd52/species.js";
 import { modifiers, speedOf } from "../src/modifiers.js";
 import { newGame } from "../src/scenario.js";
@@ -41,8 +41,8 @@ test("the nine SRD species are entered, lint clean, checked, Humanoid, with the 
     assert.equal(s.source, "SRD 5.2.1");
     for (const f of allFeatures(s)) assert.equal(f.checked, true, `${s.id} ${f.id}`);
   }
-  // Every species has a trait the engine cannot play yet, so every one is manual (a species is no higher than its lowest feature).
-  assert.deepEqual(species.map((s) => s.tier), Array(9).fill("manual"));
+  // A species is no higher than its lowest feature. Since SP3 (S2 to S4) every trait of the Tiefling plays; each other species still has one the engine cannot.
+  assert.deepEqual(Object.fromEntries(species.map((s) => [s.id, s.tier])), { dragonborn: "manual", dwarf: "manual", elf: "manual", gnome: "manual", goliath: "manual", halfling: "manual", human: "manual", orc: "manual", tiefling: "auto" });
 });
 
 test("the Draconic Ancestors table: each dragon's Breath Weapon and Resistance carry its damage type", () => {
@@ -63,7 +63,7 @@ test("the Draconic Ancestors table: each dragon's Breath Weapon and Resistance c
 });
 
 test("what each species derives: Darkvision, Resistances, save Advantage, Hit Points, Speed and size", () => {
-  const d = (sp, level = 5, more) => { const sh = fighter(level, sp, more); assert.deepEqual(validate(sh), [], sp.id); const out = derive(sh); assert.deepEqual(lintRecord(out.record), []); return out; };
+  const d = (sp, level = 5, more) => { const sh = fighter(level, sp, more); assert.deepEqual(validate(sh), [], sp.id); const out = derive(sh); assert.deepEqual(lintRecord(out.record, { spells: SPELLS }), []); return out; };      // a species gives spells since SP3: the record is checked with the game's spells, as `remake` checks it
   const plain = derive(fighter(5, undefined)).record;
   // Dwarf: 120 ft, Poison, Advantage against Poisoned, +1 Hit Point a level.
   const dw = d({ id: "dwarf" });
@@ -74,9 +74,10 @@ test("what each species derives: Darkvision, Resistances, save Advantage, Hit Po
   assert.deepEqual(feat(dw.record, "species-dwarven-resilience").modifiers, [{ on: "save", op: "advantage", scope: { condition: "poisoned" } }]);
   assert.equal(d({ id: "dwarf" }, 1).record.hp, derive(fighter(1, undefined)).record.hp + 1);
   // Elf: 60 ft, a Drow's 120; a Wood Elf's 35 ft; Fey Ancestry.
-  assert.deepEqual(d({ id: "elf", lineage: "high-elf", ability: "int" }).record.senses, { darkvision: 60 });
-  assert.deepEqual(d({ id: "elf", lineage: "drow", ability: "cha" }).record.senses, { darkvision: 120 });
-  const wood = d({ id: "elf", lineage: "wood-elf", ability: "wis" });
+  const keen = { choices: { "keen-senses": "insight" } };      // since SP3 (S3) Keen Senses' skill is chosen on the sheet
+  assert.deepEqual(d({ id: "elf", lineage: "high-elf", ability: "int", ...keen }).record.senses, { darkvision: 60 });
+  assert.deepEqual(d({ id: "elf", lineage: "drow", ability: "cha", ...keen }).record.senses, { darkvision: 120 });
+  const wood = d({ id: "elf", lineage: "wood-elf", ability: "wis", ...keen });
   assert.equal(wood.record.speed, 35);
   assert.deepEqual(feat(wood.record, "species-fey-ancestry").modifiers, [{ on: "save", op: "advantage", scope: { condition: "charmed" } }]);
   // Gnome: Small, Advantage on Intelligence, Wisdom and Charisma saves.
@@ -119,7 +120,8 @@ test("what each species derives: Darkvision, Resistances, save Advantage, Hit Po
 
 test("no manual trait claims what the engine does: each tells the DM, grants nothing but a cost-only action, and an assist trait names its manual part", () => {
   for (const s of species) for (const f of allFeatures(s)) {
-    if (f.tier === "auto") { assert.ok(f.grants, `${s.id} ${f.id} plays`); continue; }
+    if (f.tier === "auto") { assert.ok(f.grants || f.feat === "origin", `${s.id} ${f.id} plays`); continue; }      // a place for an Origin feat (S4) grants nothing itself
+    if (f.tier === "assist" && f.grants?.innate) { assert.match(f.text, /\bDM\b/); assert.match(f.text, /\bengine\b[^.]*\bnot\b/); continue; }
     assert.match(f.text, /\bDM\b/, `${s.id} ${f.id} says what the DM does`);
     assert.match(f.text, /\bengine\b[^.]*\b(not|no|cannot|keeps the 1)\b/, `${s.id} ${f.id} says what the engine does not do`);
     if (f.tier === "manual" && f.grants) {
@@ -189,15 +191,14 @@ test("in play: Large Form gives Advantage on Strength checks and 10 feet of Spee
   assert.deepEqual(modifiers(s, s.entities[id], "check", { ability: "dex" }).advantage, []);
 });
 
-test("in play: a lineage spell's casting without a slot is spent once a Long Rest, and the DM is told", () => {
-  const { s, id } = field(fighter(5, { id: "elf", lineage: "high-elf", ability: "int" }));
-  const r = ok(apply(s, { type: "feature", actor: id, feature: "species-high-elf-misty-step" }, DM));
-  assert.match(told(r), /Misty Step/);
+// Since SP3 (S2) a lineage spell is cast as a spell, through its feature (`via`), not handed to the DM by the `feature` action.
+test("in play: a lineage spell's casting without a slot is spent once a Long Rest, by a cast through its feature", () => {
+  const { s, id } = field(fighter(5, { id: "elf", lineage: "high-elf", ability: "int", choices: { "keen-senses": "insight" } }));
+  assert.ok(s.entities[id].spells.includes("misty-step") && s.entities[id].spells.includes("prestidigitation"));
+  ok(apply(s, { type: "cast", actor: id, spell: "misty-step", via: "species-high-elf-misty-step", hex: { q: 0, r: 2 } }, DM));
   assert.equal(s.entities[id].uses["species-high-elf-misty-step"], 0);
-  no(apply(s, { type: "feature", actor: id, feature: "species-high-elf-misty-step" }, DM));
+  no(apply(s, { type: "cast", actor: id, spell: "misty-step", via: "species-high-elf-misty-step", hex: { q: 0, r: 0 } }, DM), /no uses of Misty Step left|Bonus Action/);
   ok(apply(s, { type: "endEncounter" }, DM));
   ok(apply(s, { type: "rest" }, DM));
   assert.equal(s.entities[id].uses["species-high-elf-misty-step"], 1);
-  // A cantrip feature has no uses: there is nothing to spend.
-  no(apply(s, { type: "feature", actor: id, feature: "species-high-elf-prestidigitation" }, DM), /always on/);
 });

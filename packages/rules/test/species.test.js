@@ -74,12 +74,15 @@ test("lintSpecies: the invented species pass; each refusal has its sentence", ()
   // A species has no class table: an amount by column is refused.
   assert.match(bad((s) => { s.features[2].grants.hp = { column: "x" }; }), /feature deep-toughness: hp: no column "x" in the class table/);
   // What derive could not play for a species is refused, not dropped.
-  assert.match(bad((s) => { s.features[0].grants.spells = ["light"]; }), /feature darkvision: a species' spells wait on innate spells \(S2\)/);
-  assert.match(bad((s) => { s.features[0].grants.cantrips = 1; }), /a species' cantrips wait on innate spells/);
-  assert.match(bad((s) => { s.features[0].grants.freeCast = { spells: ["light"] }; s.features[0].uses = { max: 1, recharge: "long" }; }), /free casting waits on innate spells/);
+  assert.match(bad((s) => { s.features[0].grants.spells = ["light"]; }), /feature darkvision: a species gives spells with `innate` \(S2\)/);
+  assert.match(bad((s) => { s.features[0].grants.cantrips = 1; }), /a species gives cantrips with `innate`/);
+  // Since SP3 (S2) a species casts without a slot only what the same feature gives it to know.
+  assert.match(bad((s) => { s.features[0].grants.freeCast = { spells: ["light"] }; s.features[0].uses = { max: 1, recharge: "long" }; }), /a species' free cast is of spells the same feature gives/);
   assert.match(bad((s) => { s.features[0].grants.skills = { n: 1, from: "class" }; }), /a species has no class list/);
-  assert.match(bad((s) => { s.features[0] = { id: "versatile", name: "Versatile", level: 1, tier: "auto", checked: false, text: "A feat.", feat: "any" }; }), /waits on the Origin feat place \(S4\)/);
-  assert.match(bad((s) => { s.features[0].grants.skills = { n: 1, from: ["insight", "perception"] }; }), /a species cannot give skills from a list/);
+  assert.match(bad((s) => { s.features[0] = { id: "versatile", name: "Versatile", level: 1, tier: "auto", checked: false, text: "A feat.", feat: "any" }; }), /feat is "origin" in a species \(a place for an Origin feat\)/);      // since SP3 (S4) a species' place is for an Origin feat
+  // Since SP3 (S3) a species' feature may give a skill from a short list (Keen Senses); Expertise with it stays a subclass feature's.
+  assert.equal(bad((s) => { s.features[0].grants.skills = { n: 1, from: ["insight", "perception"] }; }), "");
+  assert.match(bad((s) => { s.features[0].grants.skills = { n: 1, from: ["insight", "perception"], expertise: true }; }), /a species' skills from a list give proficiency only/);
   assert.match(bad((s) => { s.features[3].grants.action.cost.resource = "nothing"; }), /feature surge: a cost names "nothing", which is not a feature with uses of this species/);
   assert.match(bad((s) => { s.features.push({ ...s.features[0] }); }), /feature darkvision: needs a kebab-case id used once in the species/);
   assert.match(bad((s) => { s.features[0].tier = "manual"; delete s.features[0].grants; }), /tier is auto, but a feature is manual: a species is no higher than its lowest feature/);
@@ -216,8 +219,9 @@ test("validate: the species' sentences", () => {
     assert.ok(v({ id: "stonefolk", lineage: "granite", choices: { "old-craft": "lore" } }, { size: "small" }).includes("A Stonefolk is Medium."));
     assert.ok(v({ id: "stonefolk", lineage: "granite", choices: { "old-craft": "lore" } }, { speed: 30 }).includes("Speed comes from the species: a Stonefolk has 25 ft. Take the sheet's own Speed out."));
     // The shape, an unknown id, and a homebrew id of the wrong shape.
-    assert.ok(v("stonefolk").includes("Its species is { id, lineage?, ability?, choices? }: the species, its lineage, the ability its spells use, and its features' choices."));
-    assert.ok(v({ id: "stonefolk", lineage: "granite", spells: [] }).some((p) => p.startsWith("Its species is { id")));
+    assert.ok(v("stonefolk").includes("Its species is { id, lineage?, ability?, choices?, spells? }: the species, its lineage, the ability its spells use, its features' choices, and the spells a feature leaves to pick."));
+    assert.ok(v({ id: "stonefolk", lineage: "granite", spells: [] }).some((p) => p.startsWith("Its species' spells name the spells picked for a feature")), "since SP3 (S2) `spells` is a field of the sheet's species, and a list is not its shape");
+    assert.ok(v({ id: "stonefolk", lineage: "granite", colour: "red" }).some((p) => p.startsWith("Its species is { id")));
     assert.ok(v({ id: "no-such-species" }).includes("There is no species \"no-such-species\" in the game: choose Dragonborn (dragonborn), Dwarf (dwarf), Elf (elf), Gnome (gnome), Goliath (goliath), Halfling (halfling), Human (human), Orc (orc), Tiefling (tiefling), Stonefolk (stonefolk), Glimmerkin (glimmerkin)."));
     assert.ok(v({ id: "hb-Bad" }).some((p) => p.startsWith("Its species is not the id of a homebrew species")));
   });
