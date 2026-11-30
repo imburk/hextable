@@ -92,6 +92,7 @@ export const spells6 = [
   {
     id: "eyebite", name: "Eyebite", source: "SRD 5.2.1",
     level: 6, school: "necromancy", classes: ["bard","sorcerer","warlock","wizard"],
+    // The SRD says Range: Self; 60 is the aim range, "within 60 feet of you" (the engine measures the target from the caster).
     time: "action", range: 60, components: ["v","s"],
     duration: "1 minute", concentration: true, ritual: false,
     target: {"creature": {"count": 1}},

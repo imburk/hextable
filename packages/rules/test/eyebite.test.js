@@ -7,6 +7,8 @@ import { SPELLS } from "../src/content/index.js";
 import { readEntry } from "../src/content/reader.js";
 import { apply, current } from "../src/engine.js";
 import { newGame } from "../src/scenario.js";
+import { breakConcentration } from "../src/durations.js";
+import { RESISTANCE } from "../src/reactions.js";
 
 const DM = { role: "dm", userId: "dm" }, PAT = { role: "player", userId: "pat" };
 const ok = (r) => { assert.ok(r.ok, r.error); return r; };
@@ -140,4 +142,47 @@ test("the later action's choice is checked before anything is spent", () => {
   bad(again(s, h.id, "charmed"), /Choose a condition \(unconscious, frightened, poisoned\) for Eyebite/);
   bad(again(s, h.id), /Choose a condition/);
   assert.equal(JSON.stringify(s), before);
+});
+
+test("a failed save turned into a success by Legendary Resistance is remembered, and refused later", () => {
+  const s = field();
+  ok(apply(s, { type: "spawn", monster: "adult-green-dragon", at: { q: 4, r: 0 }, name: "Verdigris" }, DM));
+  const d = Object.values(s.entities).find((e) => e.name === "Verdigris");
+  d.abil.wis = -100; d.hp = d.maxHp = 500;
+  ok(apply(s, { type: "setting", key: "legendaryWindows", value: false }, DM));
+  ok(apply(s, { type: "reactions", actor: d.id, set: { [RESISTANCE]: "always" } }, DM));
+  fight(s); turnOf(s, "wizard");
+  const r = ok(cast(s, d.id, "frightened"));
+  assert.ok(r.events.some((e) => e.type === "save" && e.id === d.id && e.success), "the failed roll became a success");
+  assert.ok(!d.cond.frightened);
+  assert.deepEqual(fxOf(s).saved, [d.id], "remembered after Legendary Resistance had its word");
+  later(s, "wizard");
+  bad(again(s, d.id, "poisoned"), /succeeded on a saving throw against this Eyebite/);
+});
+
+test("Careful Spell's success is remembered too (the `sure` branch is the caster's own free cast, which Eyebite cannot aim at itself)", () => {
+  const s = field(), g = weak(s, 3, 0);
+  Object.assign(s.entities.wizard, { feats: [...(s.entities.wizard.feats ?? []), { id: "metamagic-careful", name: "Careful Spell", metamagic: { id: "careful", cost: 1, pool: "sorcery" } }], uses: { ...(s.entities.wizard.uses ?? {}), sorcery: 0 } });
+  s.entities.wizard.abil.cha = 14;
+  fight(s); turnOf(s, "wizard");
+  const r = apply(s, { type: "cast", actor: "wizard", spell: "eyebite", slot: 6, target: g.id, choice: "poisoned", metamagic: ["careful"], careful: [g.id] }, DM);
+  if (!r.ok) { assert.match(r.error, /Sorcery|Metamagic/, r.error); s.entities.wizard.uses.sorcery = 5; }
+  const r2 = r.ok ? r : ok(apply(s, { type: "cast", actor: "wizard", spell: "eyebite", slot: 6, target: g.id, choice: "poisoned", metamagic: ["careful"], careful: [g.id] }, DM));
+  assert.ok(r2.events.some((e) => e.type === "save" && e.id === g.id && e.careful), "protected by Careful Spell");
+  assert.deepEqual(fxOf(s).saved, [g.id]);
+  assert.ok(!g.cond.poisoned);
+});
+
+test("when the spell ends, by Concentration or by the DM, every creature it held is freed", () => {
+  for (const how of ["concentration", "endEffect"]) {
+    const s = field(), g = weak(s, 3, 0), h = weak(s, 4, 1), k = weak(s, 5, 0);
+    fight(s); turnOf(s, "wizard");
+    ok(cast(s, g.id, "unconscious"));
+    later(s, "wizard"); ok(again(s, h.id, "frightened"));
+    later(s, "wizard"); ok(again(s, k.id, "poisoned"));
+    assert.ok(g.cond.unconscious && h.cond.frightened && k.cond.poisoned);
+    if (how === "concentration") breakConcentration(s, [], "wizard", "test"); else ok(apply(s, { type: "endEffect", effect: fxOf(s).id }, DM));
+    assert.equal(fxOf(s), undefined, how);
+    for (const x of [g, h, k]) assert.deepEqual(Object.keys(x.cond).filter((c) => x.cond[c]), [], `${how}: ${x.name} is free`);
+  }
 });
