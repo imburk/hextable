@@ -551,7 +551,7 @@ function exec(s, ev, kit, f, step, at) {
   const t = f.target === null ? null : s.entities[f.target];
   const kind = stepKind(step);
   if (f.once && kind !== 'water' && kind !== 'overgrow' && kind !== 'manual') return;      // the once-only frame of `begin`: the rest is for the creatures
-  const handOver = (text) => ev.push({ type: 'manual', actor: f.actor, name: f.src.name, text });
+  const handOver = (text, partial) => ev.push({ type: 'manual', actor: f.actor, name: f.src.name, text, ...(partial ? { partial: true } : {}) });
   const branch = (name, extra = {}) => {
     if (step[name]) s.stack.push({ kind: 'seq', steps: step[name], path: `${at}.${name}.`, i: 0, actor: f.actor, target: f.target, src: f.src, shared: f.shared,
       crit: f.crit, mode: f.mode, half: f.half, evade: f.evade, told: f.told, hit: f.hit, weapon: f.weapon, n: f.n, ...extra });
@@ -655,7 +655,7 @@ function exec(s, ev, kit, f, step, at) {
     let adv = null;
     if (step.advantageIf) {
       const holds = step.advantageIf.map((tag) => kit.judge(tag, { attacker: e, target: t }, s));
-      if (holds.includes(null)) handOver(`${t.name} may have Advantage on this save against ${f.src.name} ("${step.advantageIf.join('", "')}"), which the engine cannot judge. The DM decides.`);
+      if (holds.includes(null)) handOver(`${t.name} may have Advantage on this save against ${f.src.name} ("${step.advantageIf.join('", "')}"), which the engine cannot judge. The DM decides.`, true);   // DM-only (DEBT T133): the note names the target, who may be unseen
       else if (holds.every(Boolean)) adv = 'fighting the caster\'s side';
     }
     // `types` (a save by creature type: Shatter's Construct, Blight's Plant): Advantage, Disadvantage, an automatic failure or success for a target of that type. A target whose type the engine cannot tell is the DM's call.
