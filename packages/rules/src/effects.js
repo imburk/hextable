@@ -431,6 +431,15 @@ export function begin(s, { steps, actor, targets, src, shared = null }) {
   }
 }
 
+// The `afterEnd` step (Haste): the creature is marked on the lasting effect with the steps to run on it when the effect ends, however it ends (durations.js `endEffect` calls `ON.after`; engine/casting.js
+// runs them). Kept on the effect itself, not on a part: players are sent an effect's parts, and never what it will do at its end. False when there is no lasting effect to hang it on, and the step is handed to the DM.
+function afterEnd(s, t, step, f) {
+  const fx = f?.src.fx ? effectsOf(s).find((x) => x.id === f.src.fx) : null;
+  if (!fx || fx.bound || t.dead) return false;
+  (fx.after ??= []).push({ target: t.id, steps: structuredClone(step.afterEnd) });
+  return true;
+}
+
 // A creature's turn starts: the steps its lasting effects run then (an `eachTurn` step put a part on it: Heroism, Regenerate; engine/rolls.js `eachTurn`),
 // run on it by the effect's source, with the numbers the cast had. A creature that is dead has none. Run on top of whatever is on the stack, as a reaction is.
 export function turnSteps(s, ev, kit, e) {
@@ -741,7 +750,7 @@ function exec(s, ev, kit, f, step, at) {
   if (kind === 'arm') return kit.arm(s, t, step, f, ev) || handOver(`${f.src.name} gives ${t.name} an attack for as long as it lasts, which the engine has no lasting effect to hang on (or no spell attack bonus to give it). The DM resolves the attack: a melee spell attack for ${step.arm.damage}${step.arm.addMod ? ' plus the spellcasting modifier' : ''} ${step.arm.type} damage.`);
   if (kind === 'confuse') return kit.confuse(s, t, step, f, ev) || handOver(`${f.src.name} confuses ${t.name}, which the engine has no lasting effect to hang on. The DM runs it: no Bonus Actions or Reactions, and a d10 for its behaviour at the start of each of its turns.`);
   if (kind === 'command') return kit.command(s, t, step, f, ev) || handOver(`${f.src.name} gives ${t.name} a command for its next turn, which the engine has no lasting effect to hang on. The DM applies it: ${step.command}.`);
-  if (kind === 'afterEnd') return kit.afterEnd(s, t, step, f, ev) || handOver(`${f.src.name} does something to ${t.name} when it ends, but it has no lasting effect for the engine to hang that on. The DM applies it when the spell ends.`);
+  if (kind === 'afterEnd') return afterEnd(s, t, step, f) || handOver(`${f.src.name} does something to ${t.name} when it ends, but it has no lasting effect for the engine to hang that on. The DM applies it when the spell ends.`);
   if (kind === 'ward') return kit.ward(s, t, step, f, ev) || handOver(`${f.src.name} wards ${t.name}, which the engine has no lasting effect or save DC to hang on. The DM runs it: a creature that targets the warded creature with an attack roll or a damaging spell makes a ${step.ward.toUpperCase()} save or loses it.`);
   if (kind === 'eachTurn') return kit.eachTurn(s, t, step, f, ev) || handOver(`${f.src.name} does something at the start of each of the creature's turns, but it has no lasting effect for the engine to hang that on. The DM applies it on each turn.`);
   if (kind === 'light') return kit.shine(s, t, step, ev, f) || handOver(`${f.src.name} makes a light, but there is no lasting effect for the engine to hang it on. The DM hands it out with setLight and puts it out.`);

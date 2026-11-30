@@ -3,7 +3,7 @@
 import { gridOf, col, key } from '../grid.js';
 import { CONTENT, SPELLS } from '../content/index.js';
 import { BRANCHES, CHOICES } from '../content/schema.js';
-import { begin, laterOf, rangeAt, scaleSteps, sharedRolls, targetCount, walk as walkSteps } from '../effects.js';
+import { begin, laterOf, rangeAt, run, scaleSteps, sharedRolls, targetCount, walk as walkSteps } from '../effects.js';
 import { breakConcentration, durationMinutes, effectsOf, endEffect, glyphKnown, endWards, ON, startEffect, thisTurn, turnKey } from '../durations.js';
 import { entered, shiftZone, snapshot, spaceOf, zonesOf } from '../zones.js';
 import { globesOf, inGlobe, silentAt } from '../terrain.js';
@@ -23,6 +23,29 @@ import { glyphStep, inscribe, planGlyph } from './glyphs.js';
 import { layPortal, planPortal } from './crossing.js';
 import { weaponsFor } from '../imbue.js';
 import { incapacitatedBy, speedOf, untrainedGear } from '../modifiers.js';
+
+// A lasting effect ended, and had marked a creature with `afterEnd` steps (Haste: Incapacitated and no Speed until the end of its next turn): they are run on it now, by the effect's source, as an effect of their own
+// (the spell's name), if the creature is still alive (durations.js `endEffect`). In a fight those steps end at the end of its turn (`ends: turnEnd`); out of one there are no turns, and they last a round of the clock (6 seconds).
+// `atStart`: the effect ran out as this creature's turn began, and that turn is its next turn: its parts are not made "in" that turn (`born`), so the turn's end ends them.
+ON.after = (s, ev, fx, mark, atStart) => {
+  const t = s.entities[mark.target];
+  if (!t || t.dead) return;
+  const steps = structuredClone(mark.steps), fight = !!s.encounter && inFight(s, t.id);
+  let nfx;
+  if (fight) nfx = boundEffect(s, fx.name, fx.source, steps, fx.spell);
+  else {
+    for (const st of steps) delete st.ends;
+    nfx = startEffect(s, { name: fx.name, spell: fx.spell, source: fx.source, conc: false, duration: '1 round' });
+  }
+  if (!nfx) return;
+  const floor = s.stack?.length ?? 0;
+  begin(s, { steps, actor: s.entities[fx.source] ? fx.source : t.id, targets: [t.id], src: { name: fx.name, ...(fx.spell ? { spell: fx.spell, magic: true } : {}), fx: nfx.id } });
+  run(s, ev, KIT, floor);
+  if (!effectsOf(s).includes(nfx)) return;
+  if (!nfx.parts.length) { s.effects = effectsOf(s).filter((x) => x !== nfx); return; }
+  if (atStart && fight) for (const p of nfx.parts) delete p.born;
+  ev.push({ type: 'effectStart', fx: nfx.id, name: nfx.name, source: nfx.source, conc: false, lasts: fight ? 'until its parts end' : nfx.lasts, targets: [t.id] });
+};
 
 // A casting time longer than a turn (a spell's `time`: the SRD's "1 minute", "1 hour"...), in minutes. A ritual's extra 10 minutes (`cast { ritual: true }`, RITUAL_MINUTES) is added to it at the cast.
 export const RITUAL_MINUTES = 10;

@@ -8,6 +8,7 @@ import { derive } from "../src/derive.js";
 import { apply, makeEntity, current } from "../src/engine.js";
 import { speedOf } from "../src/modifiers.js";
 import { newGame } from "../src/scenario.js";
+import { view } from "../src/view.js";
 
 const DM = { role: "dm", userId: "dm" };
 const ok = (r) => { assert.ok(r.ok, r.error); return r; };
@@ -136,4 +137,13 @@ test("a fight ending takes the lethargy off, as it does anything that waits for 
   ok(apply(s, { type: "endEncounter" }, DM));
   assert.equal(s.encounter, null);
   assert.equal(s.entities.ur.cond.incapacitated, undefined);
+});
+
+test("nothing of the lethargy to come is sent to a player: only the effect's parts are", () => {
+  const s = table();
+  haste(s);
+  assert.ok(hasteFx(s).after, "the DM's state has it");
+  const seen = JSON.stringify(view(s, { role: "player", userId: "p" }).effects ?? []);
+  assert.ok(seen.includes("Haste"), "the effect itself is sent");
+  assert.equal(seen.includes("afterEnd") || seen.includes('"after"') || seen.includes("incapacitated"), false);
 });
