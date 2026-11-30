@@ -5,7 +5,7 @@
 // The top half of this module is pure (no page, no storage) so a test can run it; `initMyCharacters` is the part that draws.
 import { validate, classesOf, levelOf, derive, mod } from './shared/derive.js';
 import { scoresLine } from './shared/scores.js';
-import { PREGENS } from './shared/content/index.js';
+import { PREGENS, CONTENT } from './shared/content/index.js';
 import { pack } from './shared/content/srd52/pack.js';
 import { openBuild } from './buildsheet.js';
 import { startBar } from './startflow.js';
@@ -51,7 +51,12 @@ export const levelLine = (f) => `${classLine(f.sheet)}${f.born.level === levelOf
 export function readSheet(sheet) {
   const lines = [['Class', classLine(sheet) || '?']];
   let r = null; try { r = derive(sheet).record; } catch { /* a sheet derive cannot work out is read from what it holds */ }
-  if (sheet.species) lines.push(['Species', String(sheet.species)]);
+  // A species is `{ id, lineage?, ... }` since SP1 (an old sheet may hold a plain name): its name, and its lineage's (#1038, DEBT T125).
+  if (sheet.species) {
+    const at = typeof sheet.species === 'string' ? { id: sheet.species } : sheet.species, sp = CONTENT.species?.[at.id];
+    const lin = at.lineage ? sp?.lineage?.options?.find((o) => o.id === at.lineage)?.name ?? at.lineage : null;
+    lines.push(['Species', `${sp?.name ?? at.id}${lin ? ` (${lin})` : ''}`]);
+  }
   if (sheet.background) lines.push(['Background', String(sheet.background)]);
   if (r) lines.push(['The numbers', `${r.hp} Hit Points, Armor Class ${r.ac}, Speed ${r.speed} ft`]);
   const a = r?.abil ?? sheet.abilities;
