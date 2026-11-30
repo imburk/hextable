@@ -266,11 +266,14 @@ export const handlers = {
     const r = arrivalSpots(map, party.length, a.entry ?? null);
     const spots = r.spots ?? fail(r.problem);
     const leaving = new Set(Object.values(s.entities).filter((e) => e.side !== 'party').map((e) => e.id));
-    for (const fx of [...effectsOf(s)]) if (leaving.has(fx.source) || fx.parts.some((p) => leaving.has(p.target))) endEffect(s, ev, fx, 'the party moved on');
+    for (const id of leaving) LEAVING.add(id);      // they are about to be deleted: no `afterEnd` runs on them
+    try {
+      for (const fx of [...effectsOf(s)]) if (leaving.has(fx.source) || fx.parts.some((p) => leaving.has(p.target))) endEffect(s, ev, fx, 'the party moved on');
     // E8 (docs/specs/square-grid.md, Decision 4): a lasting area laid on the old map's cells, a zone
     // (Moonbeam, Web) or changed ground (Grease, Fog Cloud), is left behind with them. A zone that
     // moves with a creature of the party (Spirit Guardians) goes with it.
     for (const fx of [...effectsOf(s)]) if (fx.terrain || (fx.zone && !fx.zone.follows)) endEffect(s, ev, fx, 'the party moved on');
+    } finally { for (const id of leaving) LEAVING.delete(id); }
     for (const id of leaving) delete s.entities[id];
     s.map = map;
     party.forEach((e, i) => { e.pos = spots[i]; setPin(s, e.id, null); });

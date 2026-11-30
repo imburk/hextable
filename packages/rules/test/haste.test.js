@@ -167,3 +167,35 @@ test("a creature that vanishes (a companion's bond ends) gets no lethargy either
   assert.equal(s.entities.ur, undefined);
   nothingOn(s, "ur");
 });
+
+// A hasted goblin close to the wizard, out of any fight.
+function hastedFoe() {
+  const s = table();
+  const foe = ok(apply(s, { type: "spawn", monster: "goblin-warrior", at: { q: 3, r: 0 } }, DM)).events.find((e) => e.type === "spawned").id;
+  haste(s, foe);
+  assert.ok(hasteFx(s).after, "the foe is marked");
+  return { s, foe };
+}
+
+test("a creature left behind when the DM loads another map gets no lethargy, and none is left on it", () => {
+  const { s, foe } = hastedFoe();
+  ok(apply(s, { type: "loadMap", map: structuredClone(s.map) }, DM));
+  assert.equal(s.entities[foe], undefined);
+  nothingOn(s, foe);
+  assert.equal(s.effects.length, 0);
+});
+
+test("a creature left behind with the map thrown away on a journey to a place of the world gets none either", () => {
+  const { s, foe } = hastedFoe();
+  s.world = { id: "w", version: 1, hash: null, root: "continent", routes: [], tables: [], nodes: {
+    continent: { id: "continent", kind: "nav", scale: "world", name: "The continent", pins: [{ id: "p-cave", at: [200, 200], name: "The cave", to: "cave" }] },
+    cave: { id: "cave", kind: "map", scale: "tactical", parent: "continent", name: "The cave" },
+  } };
+  s.place = null; s.parked = {}; s.journey = null;
+  const r = ok(apply(s, { type: "loadMap", node: "cave", map: structuredClone(s.map) }, DM));
+  assert.equal(s.place, "cave");
+  assert.equal(r.events.some((e) => e.type === "effectStart" && e.targets?.includes(foe)), false, "no effect is started on a creature that is being thrown away (the new place's effects replace the old, so none would be left to find)");
+  assert.equal(s.entities[foe], undefined);
+  nothingOn(s, foe);
+  assert.equal(s.effects.length, 0);
+});
