@@ -759,8 +759,42 @@ function waveWane(s, ev, fx) {
   if (!left) z.steps = [];
   if (z.area.height <= 0) endEffect(s, ev, fx, 'the wave has spent itself');
 }
+// ---------- a zone of its caster's turns (Earthquake, Storm of Vengeance; `zone.on: ['casterTurnStart' | 'casterTurnEnd']` and `zone.phases`, docs/specs/rules-expansion.md, "Build notes: #1115, caster-turn zones") ----------
+// At the start (`casterTurnStart`) or the end (`casterTurnEnd`) of each of its caster's turns in a fight the zone's steps go off on every creature in its area at once (as an area spell's do: the dice rolled once for
+// all), whoever's turn it is that they are standing through. With `phases`, a start of turn runs the steps of the phase that holds that turn instead (`zone.turn` counts them: 1 is the turn it was cast on, the first start
+// after it is 2), says the phase's `manual` text to the DM once, and from a phase with `terrain` on, the area is that terrain for as long as the spell lasts (it is `fx.terrain`, which ends with the effect). Out of a fight there are no
+// turns, so nothing goes off and nothing is counted: the first turn start of a fight after the cast is turn 2.
+function casterTurn(s, ev, e, fx, when) {
+  const z = fx.zone, key = when === 'start' ? 'casterTurnStart' : 'casterTurnEnd';
+  if (!z.on.includes(key) || e.dead) return;
+  let steps = z.steps;
+  if (when === 'start' && z.phases) {
+    z.turn = (z.turn ?? 1) + 1;
+    const ph = z.phases.find((p) => z.turn >= p.from && z.turn <= (p.to ?? p.from));
+    steps = ph?.effects ?? [];
+    if (ph?.terrain) {
+      const was = fx.terrain, t = ph.terrain;
+      if (!was) {
+        fx.terrain = { area: { ...z.area }, hexes: [...z.hexes], origin: { ...z.origin }, ...(t.difficult ? { difficult: true } : {}), ...(t.obscured ? { obscured: t.obscured } : {}) };
+        ev.push({ type: 'manual', actor: e.id, name: fx.name, partial: true, text: `${fx.name}: from caster turn ${z.turn} the area is ${[t.difficult ? 'Difficult Terrain' : '', t.obscured ? `${t.obscured === 'heavy' ? 'Heavily' : 'Lightly'} Obscured` : ''].filter(Boolean).join(' and ')} until the spell ends.` });
+      } else {
+        if (t.difficult) was.difficult = true;
+        if (t.obscured && was.obscured !== 'heavy') was.obscured = t.obscured;
+      }
+    }
+    if (ph?.manual) ev.push({ type: 'manual', actor: e.id, name: fx.name, text: ph.manual });
+  }
+  if (!steps.length) return;
+  const targets = Object.values(s.entities).filter((t) => !t.dead && !t.bond?.thing && t.pos && holds(s, fx, t));
+  if (!targets.length) return;
+  for (const t of targets) ev.push({ type: 'zone', fx: fx.id, name: fx.name, id: t.id, why: key });
+  const floor = s.stack?.length ?? 0;
+  begin(s, { steps: structuredClone(steps), actor: s.entities[fx.source] ? fx.source : null, targets: targets.map((t) => t.id), src: { ...structuredClone(z.src), fx: fx.id, ...(fx.spell ? { magic: true } : {}) }, shared: sharedRolls(s, steps) });
+  if (floor) run(s, ev, KIT, floor); else resolve(s, ev);
+}
 HOOKS.drift = (s, ev, e, when) => {
   if (!s.encounter) return;
+  for (const fx of [...zonesOf(s)]) if (fx.source === e.id && effectsOf(s).includes(fx) && fx.zone.on.some((x) => x === 'casterTurnStart' || x === 'casterTurnEnd')) casterTurn(s, ev, e, fx, when);
   for (const fx of zonesOf(s)) {
     const z = fx.zone;
     if (fx.source !== e.id || !z.drift || !z.origin || z.follows) continue;
@@ -1460,6 +1494,7 @@ function castSpell(s, a, ctx, ev, item) {
         ...(zoneDef.ward ? { ward: { types: [...a.choice], reverse: a.reverse === true, ...(zoneDef.ward === 'bar' ? { bar: true } : {}) } } : {}),
         ...(sp.area.shape === 'emanation' ? { follows: e.id } : { hexes: hexes.map(col), origin: { ...(areaOrigin ?? e.pos) } }),
         spare, ...(zoneDef.budget ? { budget: zoneDef.budget, spent: 0 } : {}), ...(zoneDef.move ? { move: zoneDef.move } : {}), ...(zoneDef.drift ? { drift: { ...zoneDef.drift } } : {}), ...(zoneDef.wane ? { wane: { ...zoneDef.wane } } : {}),
+        ...(zoneDef.phases ? { phases: zoneDef.phases.map((p) => ({ ...structuredClone(p), ...(p.effects ? { effects: scaleSteps({ ...sp.def, effects: p.effects }, casterLevel, slot).steps } : {}) })), turn: 1 } : {}),
         // The steps it runs later: the zone's own `effects` if it has them (grown by the slot as the spell's are), else the cast's.
         steps: structuredClone(zoneDef.effects ? scaleSteps({ ...sp.def, effects: zoneDef.effects }, casterLevel, slot).steps : steps), src: { name: sp.name, dc: st.dc, attack: st.attack, range: sp.range, ...(sp.area.types ? { types: [...sp.area.types] } : {}), ...(sp.level === 0 ? { cantrip: true } : {}), healMod }, last: {} };
       hit = zoneDef.atCast ? targets.filter((t) => !spare.includes(t.id)) : [];

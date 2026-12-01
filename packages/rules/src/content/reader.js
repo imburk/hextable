@@ -727,7 +727,7 @@ class Reading {
   zone(aim) {
     const z = this.def.zone;
     if (!isObj(z) || (z.ward !== true && z.ward !== 'bar' && !Array.isArray(z.on))) return this.bad('The zone is not an object with a list `on`.');
-    this.odd(z, ['on', 'once', 'atCast', 'spare', 'budget', 'effects', 'move', 'seen', 'foes', 'hold', 'with', 'beside', 'ward', 'caster', 'still', 'drift', 'wane'], 'The zone');
+    this.odd(z, ['on', 'once', 'atCast', 'spare', 'budget', 'effects', 'move', 'seen', 'foes', 'hold', 'with', 'beside', 'ward', 'caster', 'still', 'drift', 'wane', 'phases'], 'The zone');
     if (z.move !== undefined && !isInt(z.move)) this.bad('The zone\'s `move` is not a whole number of feet.');
     if (z.budget !== undefined && !isInt(z.budget)) this.bad('The zone\'s `budget` is not a whole number.');
     const a = this.def.target?.area;
@@ -753,7 +753,11 @@ class Reading {
     const own = Array.isArray(z.effects) && z.effects.length > 0;
     this.line(z.atCast === true ? `As it appears, the steps ${own ? 'listed after the zone\'s own' : 'below'} run on each creature in it.` : 'As it appears it affects nobody.');
     if (carry) this.line(`From then on, ${own ? 'the zone\'s own steps, listed next,' : 'the steps below'} run on a creature only when the area moves (below), at most once a round for each creature.${this.damageOutside() ? ' Each creature rolls its own damage.' : ''}`);
-    else this.line(`From then on, ${own ? 'the zone\'s own steps, listed next,' : 'the steps below'} run on a creature each time it ${list(when, 'or')}${z.once === 'turn' ? ', at most once a turn for each creature' : z.once === 'enter' ? ', entering at most once a turn for each creature (the end of a turn is its own)' : ''}.${this.damageOutside() ? ' Each creature rolls its own damage.' : ''}`);
+    else if (z.on.some((x) => x === 'casterTurnStart' || x === 'casterTurnEnd')) {
+      const at = [z.on.includes('casterTurnStart') ? 'start' : null, z.on.includes('casterTurnEnd') ? 'end' : null].filter(Boolean);
+      const phased = Array.isArray(z.phases) && z.phases.length > 0;
+      this.line(`In a fight, at the ${list(at, 'and')} of each of the caster's turns ${phased ? 'the zone runs the steps of the phase that holds that turn (below)' : `${own ? 'the zone\'s own steps, listed next,' : 'the steps below'} run`} on every creature in the area at once, whoever's turn it is, the dice rolled once for all${phased ? '' : ' (the turn it is cast on counts: the opening run is as it appears)'}. Out of a fight there are no turns, so it goes off on nobody.`);
+    } else this.line(`From then on, ${own ? 'the zone\'s own steps, listed next,' : 'the steps below'} run on a creature each time it ${list(when, 'or')}${z.once === 'turn' ? ', at most once a turn for each creature' : z.once === 'enter' ? ', entering at most once a turn for each creature (the end of a turn is its own)' : ''}.${this.damageOutside() ? ' Each creature rolls its own damage.' : ''}`);
     if (own) this.steps(z.effects, 'zone.effects', 0, 'that creature', { top: true });
     if (Array.isArray(z.caster) && z.caster.length) { this.line('As it appears, the caster gets the steps listed next, and they last with the zone: they end when it does, and the caster is never made to take the zone\'s own steps.'); this.steps(z.caster, 'zone.caster', 0, 'the caster', { top: true }); }
     if (z.spare === true) this.line('When casting it, the caster may name creatures the area leaves alone.');
@@ -778,6 +782,23 @@ class Reading {
       const w = isObj(z.wane) ? z.wane : {};
       if (!isInt(w.height) || !isInt(w.dice)) this.bad('The zone\'s `wane` has no whole number of feet and dice.');
       else { this.num('zone.wane.height', w.height, 'feet'); this.num('zone.wane.dice', w.dice, 'dice'); this.line(`At the end of the caster's turn on which the area moved, its height drops by ${w.height} feet and the damage dice of the zone's own steps by ${w.dice} (a plain "NdS" loses ${w.dice} from N; with none left the area deals no damage); when its height reaches 0 the spell ends.`); }
+    }
+    if (z.phases !== undefined) {
+      if (!Array.isArray(z.phases) || !z.phases.length) this.bad('The zone\'s `phases` is not a list of phases.');
+      else {
+        this.line('The caster\'s turns are counted from the turn it was cast on, which is turn 1: the first start of the caster\'s turn after it is turn 2. A turn that no phase holds does nothing. Ground a phase lays stays until the spell ends.');
+        z.phases.forEach((p, i) => {
+          if (!isObj(p) || !isInt(p.from)) return this.bad(`Phase ${i + 1} of the zone has no turn \`from\`.`);
+          this.odd(p, ['from', 'to', 'effects', 'terrain', 'manual'], `Phase ${i + 1} of the zone`);
+          const to = p.to === undefined ? p.from : p.to;
+          if (!isInt(to)) return this.bad(`Phase ${i + 1} of the zone has a \`to\` that is not a whole number.`);
+          this.num(`zone.phases.${i}.from`, p.from, 'turn'); if (p.to !== undefined) this.num(`zone.phases.${i}.to`, p.to, 'turn');
+          this.line(`At the start of the caster's ${to === p.from ? `turn ${p.from}` : `turns ${p.from} to ${to}`}:`);
+          if (Array.isArray(p.effects) && p.effects.length) this.steps(p.effects, `zone.phases.${i}.effects`, 0, 'each creature in the area', { top: true });
+          if (isObj(p.terrain)) this.line(`From then on until the spell ends the whole area is ${[p.terrain.difficult === true ? 'Difficult Terrain' : null, p.terrain.obscured === 'heavy' ? 'Heavily Obscured' : p.terrain.obscured === 'light' ? 'Lightly Obscured' : null].filter(Boolean).join(' and ')}.`);
+          if (typeof p.manual === 'string' && p.manual) this.dm(`At the start of the caster's ${to === p.from ? `turn ${p.from}` : `turns ${p.from} to ${to}`}, the engine tells the DM: ${p.manual}`);
+        });
+      }
     }
     if (z.beside !== undefined && isObj(z.beside)) {
       const b = z.beside, m = isObj(b.modifier) ? b.modifier : {};

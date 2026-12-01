@@ -99,13 +99,13 @@ export const spells1 = [
     choice: {"of": "command"},
     effects: [
       {"save": "wis", "onFail": [{"command": "chosen"}]},
-      {"manual": "Command: the caster speaks one word to a creature it can see. On a failed save the engine holds the chosen command for the creature's next turn and carries out what it can at the start of that turn: Halt, Grovel and Drop take its movement, action and Bonus Action (Grovel also makes it Prone). The DM moves the creature for Approach (toward the caster by the shortest, most direct route; its turn ends if it comes within 5 feet) and Flee (away from the caster by the fastest means), puts down what it holds for Drop, and decides whether a creature that cannot understand the word follows it: the SRD text says nothing about that. One more creature per slot level above 1: name each."}
+      {"manual": "Command: the caster speaks one word to a creature it can see. On a failed save the engine holds the chosen command for the creature's next turn and carries out what it can at the start of that turn: Halt, Grovel and Drop take its movement, action and Bonus Action (Grovel also makes it Prone). The engine walks the creature for Approach (toward the caster by the shortest, most direct route it can take with its Speed; its turn ends if it comes within 5 feet, and otherwise it keeps its action) and Flee (it Dashes and walks, flies or swims as far from the caster as it can, and its turn ends), by the ordinary walking rules; the DM moves a creature the engine cannot walk (one that rides or is ridden, or is held aloft) or that has a quicker means than its Speed (a teleport), puts down what it holds for Drop, and decides whether a creature that cannot understand the word follows it: the SRD text says nothing about that. One more creature per slot level above 1: name each."}
     ],
     higher: {"slot": {"targets": 1}},
     kinds: ["control"],
     roll: "save:wis",
     tier: "assist", checked: true,
-    text: "One creature makes a Wisdom save or follows a one-word command on its next turn: Approach, Drop, Flee, Grovel or Halt. The engine takes the turn away for Halt, Grovel (Prone) and Drop; the DM moves the creature for Approach and Flee. One more creature per slot level above 1.",
+    text: "One creature makes a Wisdom save or follows a one-word command on its next turn: Approach, Drop, Flee, Grovel or Halt. The engine takes the turn away for Halt, Grovel (Prone) and Drop, and walks the creature for Approach and Flee; the DM puts down what a creature drops and judges one that cannot understand the word. One more creature per slot level above 1.",
   },
   {
     id: "comprehend-languages", name: "Comprehend Languages", source: "SRD 5.2.1",
