@@ -47,11 +47,12 @@ test("the entry: aim area, ten cubes, objects step, lints and reads", () => {
   assert.match(r.lines.join(" "), /names up to 10 cubes/);
 });
 
-test("the linter: count is for a cube", () => {
+// Lead after #1110: `count` on another shape stays allowed (a homebrew pack's pillars, dryrun-areas.test.js); only a ranged cube is laid out from `cubes`.
+test("the linter: count on another shape stays allowed and the DM arranges those shapes", () => {
   const d = structuredClone(SPELLS["fire-storm"].def);
   d.target.area = { shape: "sphere", size: 20, count: 3 }; d.effects = d.effects.filter((st) => !("objects" in st));
-  const m = lintEntry("spells", { ...d, id: "hb-t-x", name: "X", source: "homebrew:t", checked: false }, { strict: true, pack: "t" }).join("|");
-  assert.match(m, /`count` is for cubes/);
+  const m = lintEntry("spells", { ...d, id: "hb-t-x", name: "X", source: "homebrew:t", checked: false }, { strict: true, pack: "t" });
+  assert.deepEqual(m ?? [], []);
 });
 
 test("a cast needs its cubes; a guessed single cube is refused and nothing changes", () => {
