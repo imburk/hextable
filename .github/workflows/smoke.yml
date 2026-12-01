@@ -1,8 +1,9 @@
 name: Smoke
 
 # Browser smoke passes (scripts/smoke.mjs) in headless Chromium with SwiftShader.
-# One matrix entry per pass name. Names must be keys of REGISTRY in scripts/smoke.mjs.
-# To add a pass: append its name to `matrix.pass` below.
+# The passes are packed into about a dozen jobs (`matrix.include` below): one job is one `npm run smoke` with several names, so the server is built and
+# Chromium started once. Names must be keys of REGISTRY in scripts/smoke.mjs; packages/client/test/smoke-matrix.test.js checks that each runs in exactly one job.
+# To add a pass: add its name to the `passes` of the bin with the fewest planned minutes (and add its minutes to that bin's `minutes`).
 
 on:
   push:
@@ -23,7 +24,7 @@ on:
       - 'package.json'
       - '.github/workflows/smoke.yml'
 
-# A newer push to a pull request cancels that pull request's older smoke run (52 jobs on a free plan's 20 runners). A run on main is never cancelled.
+# A newer push to a pull request cancels that pull request's older smoke run (about a dozen smoke jobs, with ci.yml's, on a free plan's 20 runners). A run on main is never cancelled.
 concurrency:
   group: smoke-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
@@ -33,39 +34,68 @@ permissions:
 
 jobs:
   smoke:
-    name: smoke (${{ matrix.pass }})
+    name: smoke (${{ matrix.group }})
     runs-on: ubuntu-latest
-    # homebrew reloads the page many times and takes about 11 minutes on main; the models (R12) add to what each load and frame costs in SwiftShader.
-    # companions takes about 12 minutes on a free runner and went past 15 on a busy one (24 Nov, #735).
-    # drawer's pass takes about 12.5 minutes on main; on #800 (26 Nov) a slow Chromium install (2:26, usually 0:17) pushed the job past 15 twice.
-    timeout-minutes: ${{ (matrix.pass == 'homebrew' || matrix.pass == 'companions') && 30 || matrix.pass == 'drawer' && 22 || 15 }}
+    # `minutes` is the bin's planned time: the sum of its passes' median minutes over 3 days of successful jobs (/home/claude/smoke-timings.json, 1 Dec, #1128)
+    # plus 0.5 for the job's own overhead. The homebrew parts' minutes are the old pass's 21.05 shared by the size of each part's code (they were not measured apart).
+    # `timeout` is 1.5 times that and 5 more: the worst runs of a pass were 1.3 to 1.5 times its median.
+    timeout-minutes: ${{ matrix.timeout }}
     strategy:
       fail-fast: false
       matrix:
-        pass: [base, timeline, drawer, three, pinch, ping, newgame, actionpanel, dice, paneltabs, link, square, three-parity, maps, import, feedback, keys, companions, homebrew, reactions, prompt, armed, aimrange, objectaim, placeaim, dieconfirm, spellcard, upcast, imbue, beats, scenes, controls, classes, interface, defeat, rewards, log, items, formation, mychars, grapple, standin, slotforms, models, allowance, windows, newversion, rolledhp, strikefirst, undobar, todo, spawnfind, levelup, followfight, fly, menuclose, menushift, editorbar, seating, bringchar, swapstab, walls, healthbars, pitdepth, waterdepth, overgrowth, leap, wallpick, meld, circle, water, breath, legendary, destaim, bring, cast-aims, stonewall, glyph, symbol, portal, again, species, speciesplay, drift, wallshape, cubes]
+        include:
+      - {group: g01, minutes: 20.2, timeout: 36, passes: 'base allowance feedback levelup scenes cubes editorbar followfight'}
+      - {group: g02, minutes: 20.1, timeout: 36, passes: 'menuclose standin upcast cast-aims newgame spawnfind aimrange seating'}
+      - {group: g03, minutes: 20, timeout: 35, passes: 'homebrew-table leap three-parity rewards species import spellcard'}
+      - {group: g04, minutes: 20, timeout: 35, passes: 'slotforms legendary wallshape formation defeat dieconfirm wallpick overgrowth'}
+      - {group: g05, minutes: 20, timeout: 35, passes: 'grapple armed square reactions drift rolledhp glyph waterdepth'}
+      - {group: g06, minutes: 20, timeout: 35, passes: 'mychars actionpanel maps prompt walls bringchar ping strikefirst'}
+      - {group: g07, minutes: 20, timeout: 35, passes: 'paneltabs items homebrew-choice three water menushift pitdepth'}
+      - {group: g08, minutes: 19.9, timeout: 35, passes: 'homebrew-solo stonewall log windows timeline controls breath interface'}
+      - {group: g09, minutes: 19.9, timeout: 35, passes: 'companions todo undobar link placeaim newversion'}
+      - {group: g10, minutes: 19.9, timeout: 35, passes: 'classes speciesplay swapstab portal fly objectaim pinch'}
+      - {group: g11, minutes: 19.8, timeout: 35, passes: 'drawer imbue healthbars meld keys symbol beats'}
+      - {group: g12, minutes: 19.7, timeout: 35, passes: 'again homebrew-subclass circle dice bring models destaim'}
+    env:
+      # The runner image has Google Chrome and the libraries it needs; the browser is not downloaded and nothing is installed with apt.
+      # The next step unsets this if the image has no Chrome.
+      SMOKE_CHROME: /usr/bin/google-chrome
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      # Fail fast, before the browser install, if the name is not a key of REGISTRY.
-      # (An unknown SMOKE_ONLY also exits 1 in scripts/smoke.mjs itself, but only after the install.)
-      - name: Check the pass name is in the registry
+      # Fail fast, before anything is installed, if a name is not a key of REGISTRY.
+      # (An unknown SMOKE_ONLY also exits 1 in scripts/smoke.mjs itself.)
+      - name: Check the pass names are in the registry
         run: |
-          grep -Eq "^  '?${{ matrix.pass }}'?: \[" scripts/smoke.mjs
+          for name in ${{ matrix.passes }}; do
+            grep -Eq "^  '?${name}'?: \[" scripts/smoke.mjs || { echo "not in the registry: ${name}"; exit 1; }
+          done
       - run: npm i -g playwright
-      - run: npx playwright install --with-deps chromium
+      # The usual path: the image's Chrome. Only if it is missing, fall back to Playwright's own Chromium (the old way, with the apt install).
+      - name: Find the browser
+        run: |
+          if [ -x "$SMOKE_CHROME" ]; then
+            "$SMOKE_CHROME" --version
+          else
+            echo "::warning::no Chrome at $SMOKE_CHROME; installing Playwright's Chromium"
+            echo "SMOKE_CHROME=" >> "$GITHUB_ENV"
+            npx playwright install --with-deps chromium
+          fi
       # scripts/smoke.mjs skips with exit 0 when playwright is not found; in CI that would be a false green.
       - name: Check playwright is found
         run: node -e "require(require('child_process').execSync('npm root -g').toString().trim() + '/playwright')"
-      - name: Run the pass
+      # Every pass in the bin runs even if an earlier one failed; the log ends with `smoke: FAILED in <pass>: <step>` for each failure.
+      - name: Run the passes
         run: |
           mkdir -p "$RUNNER_TEMP/smoke-shots"
-          SMOKE_VERBOSE=1 SMOKE_SHOTS="$RUNNER_TEMP/smoke-shots" SMOKE_ONLY=${{ matrix.pass }} npm run smoke
+          SMOKE_VERBOSE=1 SMOKE_SHOTS="$RUNNER_TEMP/smoke-shots" SMOKE_ONLY='${{ matrix.passes }}' npm run smoke
+      # One artifact per job; a folder for each pass in it.
       - name: Upload screenshots
         if: failure()
         uses: actions/upload-artifact@v4
         with:
-          name: smoke-${{ matrix.pass }}
+          name: smoke-${{ matrix.group }}
           path: ${{ runner.temp }}/smoke-shots
           if-no-files-found: ignore
