@@ -45,6 +45,61 @@ test("every registry entry runs in exactly one job, and the jobs run nothing els
   assert.deepEqual(reg.filter((n) => !seen.has(n)), [], "a pass runs in no job");
 });
 
+test("companions, classes and drawer are each alone; meld, legendary, wallpick, bring and standin share only short bins", () => {
+  const b = bins();
+  const binOf = (n) => b.find((x) => x.passes.includes(n));
+  for (const n of ["companions", "classes", "drawer"]) assert.deepEqual(binOf(n).passes, [n], `${n} is not alone in its bin`);
+  const shortNames = ["meld", "legendary", "wallpick", "bring", "standin"];
+  const shortBins = new Set(shortNames.map((n) => binOf(n).group));
+  assert.ok(shortBins.size <= 2, "the short passes are in more than two bins");
+  for (const g of shortBins) {
+    const bin = b.find((x) => x.group === g);
+    assert.ok(bin.passes.every((n) => shortNames.includes(n)), `${g} holds a pass that is not a short one`);
+    assert.ok(bin.minutes <= 10, `${g} is not short`);
+  }
+});
+
+test("the bins are 10 to 12 minutes of passes (a bin is `minutes` less 0.5 overhead): none over 16, and only a lone pass is over 12", () => {
+  for (const x of bins()) assert.ok(x.minutes <= 16 && (x.minutes <= 12.5 || x.passes.length === 1), `${x.group}: ${x.minutes} minutes for ${x.passes.length} passes`);
+});
+
+test("smoke.yml and ci.yml skip a tree already tested: a `tree` job gates the smoke, stress and rest jobs, and `check` still requires the rest", () => {
+  const smoke = readFileSync(root(".github/workflows/smoke.yml"), "utf8");
+  const ci = readFileSync(root(".github/workflows/ci.yml"), "utf8");
+  for (const [name, src] of [["smoke.yml", smoke], ["ci.yml", ci]]) {
+    assert.match(src, /^  tree:\n(?:.*\n)*?    outputs:\n      tested: /m, `${name}: no tree job with a tested output`);
+    assert.match(src, /fetch-depth: 2/, `${name}: the tree job needs fetch-depth: 2`);
+    assert.match(src, /HEAD\^\{tree\}/, `${name}: HEAD's tree is not read`);
+    assert.match(src, /HEAD\^2\^\{tree\}/, `${name}: the second parent's tree is not read`);
+  }
+  const gate = "if: needs.tree.outputs.tested != 'true'";
+  assert.equal(smoke.split(gate).length - 1, 1, "smoke.yml: the smoke job is not gated");
+  assert.equal(ci.split(gate).length - 1, 2, "ci.yml: stress and rest are not both gated");
+  assert.match(ci, /^  build:\n    runs-on/m, "build must not be gated");
+  assert.match(ci, /^  check:\n    name: check\n    if: always\(\)\n    needs: \[tree, stress, rest, build\]/m, "check keeps its name, always() and needs the tree job");
+  for (const f of ["docker.yml", "pages.yml"]) assert.ok(!/needs\.tree/.test(readFileSync(root(".github/workflows/" + f), "utf8")), `${f} must not depend on the tree job`);
+});
+
+// There is no YAML parser here (no dependencies), so check the shape that a mistake breaks: it is read as text, per workflow file.
+test("every workflow file has the shape GitHub needs: no tabs, one jobs: block, jobs indented under it, each needs: naming a job of the file", () => {
+  const dir = root(".github/workflows");
+  const files = readdirSync(dir).filter((f) => f.endsWith(".yml"));
+  assert.ok(files.length >= 5, "workflow files not found");
+  for (const f of files) {
+    const src = readFileSync(dir + "/" + f, "utf8");
+    assert.ok(!/\t/.test(src), `${f}: a tab`);
+    assert.equal(src.split("\n").filter((l) => /^jobs:\s*$/.test(l)).length, 1, `${f}: not exactly one top-level jobs:`);
+    const body = src.split(/^jobs:\s*$/m)[1];
+    const ids = [...body.matchAll(/^  ([\w-]+):\s*$/gm)].map((m) => m[1]);
+    assert.ok(ids.length > 0, `${f}: no job indented two spaces under jobs:`);
+    for (const l of body.split("\n")) if (/^\S/.test(l) && !/^#/.test(l)) assert.fail(`${f}: a line at the left edge after jobs: (${l.slice(0, 40)})`);
+    for (const m of body.matchAll(/^    needs:\s*(.*)$/gm)) {
+      for (const n of m[1].replace(/[\[\]]/g, "").split(",").map((x) => x.trim()).filter(Boolean)) assert.ok(ids.includes(n), `${f}: needs: ${n} is not a job`);
+    }
+    for (const m of body.matchAll(/^( *)- \{group: /gm)) assert.ok(m[1].length >= 10, `${f}: a matrix entry is not indented under include:`);
+  }
+});
+
 test("the jobs are named once and their timeouts leave room for the planned minutes", () => {
   const b = bins();
   assert.equal(new Set(b.map((x) => x.group)).size, b.length, "a group name is used twice");
