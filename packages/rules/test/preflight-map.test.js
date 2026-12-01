@@ -84,3 +84,9 @@ test("failuresOf keeps names and the first line of an error, nothing more", () =
   const tap = ["not ok 1 - the thing", "  ---", "  failureType: 'testCodeFailure'", "  error: |-", "    Expected values to be strictly equal:", "    + actual", "  ---", "ok 2 - fine"].join("\n");
   assert.deepEqual(failuresOf(tap), ["the thing: Expected values to be strictly equal:"]);
 });
+
+test("a spell file or ai.js picks the casting AI's pinned list; a workflow file picks the shape check", () => {
+  for (const f of ["packages/rules/src/content/srd52/spells-3.js", "packages/rules/src/ai.js"]) assert.ok(picked([f]).tests.has("packages/rules/test/ai-casting.test.js"), f);
+  assert.ok(picked([".github/workflows/ci.yml"]).tests.has("packages/client/test/smoke-matrix.test.js"));
+  assert.ok(!picked(["packages/rules/src/content/srd52/monsters-1.js"]).tests.has("packages/rules/test/ai-casting.test.js"));
+});
