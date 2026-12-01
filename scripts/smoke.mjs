@@ -98,6 +98,7 @@ const REGISTRY = {
   bringchar: ['bringchar'],
   legendary: ['legendary'],
   destaim: ['destaim'],
+  bring: ['bring'],
   'cast-aims': ['castaims'],
   stonewall: ['stonewall'],
   glyph: ['glyph'],

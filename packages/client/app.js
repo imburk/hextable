@@ -5,6 +5,7 @@ import { key as cellKey, col as cellCol, gridOf } from './shared/grid.js';
 import { reactionsHtml, bindReactions } from './reactionsheet.js';
 import { featuresHtml, initShortRest } from './features.js';
 import { destOf, askNow, originOf, offered, destWords } from './destaim.js';
+import { bringOf, offers as bringOffers, toggled as bringToggled, bringWords, bringLabel } from './bringaim.js';
 import { hasExcept, toggled, shaded, exceptArg, exceptWords } from './exceptaim.js';
 import { isPortalSpell, portalTap, portalDests, portalDest, portalArgs, portalPreview, portalWords, destOptions, sigilPanel, worldWarningText } from './portalaim.js';
 import { isGlyphSpell, isSymbol, symbolOptions, holdsSpell, glyphTap, closableAt, glyphArgs, glyphKeys, glyphPreview, glyphWords, onOptions, feetOptions, whoOptions, typeOptions, toggleType, storable, storedOptions, storedSlots, storedSlotOptions } from './glyphaim.js';
@@ -328,6 +329,7 @@ function preview(e, a) {
 }
 const SHAPE_WORDS = { column: 'in single file', pairs: 'two abreast', line: 'four across', wedge: 'in a wedge', held: 'as they stand' };
 let flick = null, closeTray = null, armed = null;
+let bringUi = false;       // #1088: the teleport's destination is marked and waits for who comes (Done / Bring nobody, hintWords)
 let exceptUi = false;       // #934: Plant Growth's aim is marked and waits for its Done (hintWords)
 let owedUi = null, owedWho = [];      // what the hint bar is saying about an Opportunity Attack's movement: 'offer' (to its holder) or 'wait' (to the DM, whose auto-play waits for owedWho)
 let refreshAsk = null;   // set when the DM taps Refresh from sheet or Refresh the party: the next update says what was remade (refresh.js)
@@ -945,12 +947,12 @@ function flyAim(e, hl) {
 // The hint bar's two buttons, put to the words of the movement an Opportunity Attack gave (and back to the aiming ones, 'Cast' and 'Cancel', when it is not that).
 // 44 px high, the size of a thumb: the bar's own are smaller.
 function hintWords(offer, waits) {
-  const go = $('hint-go'), cancel = $('hint-cancel'), big = owedUi || exceptUi || mode.kind === 'fly' ? '44px' : '';      // a thumb's size too while a flyer's column is open: Go sends a move
+  const go = $('hint-go'), cancel = $('hint-cancel'), big = owedUi || exceptUi || bringUi || mode.kind === 'fly' ? '44px' : '';      // a thumb's size too while a flyer's column is open: Go sends a move
   go.style.minHeight = cancel.style.minHeight = big;
   cancel.hidden = owedUi === 'wait';
   cancel.textContent = owedUi === 'offer' ? forgoLabel : 'Cancel';
-  go.textContent = owedUi === 'offer' ? moveLabel(offer) : owedUi === 'wait' ? giveUpLabel(waits) : exceptUi ? 'Done' : '';
-  if (exceptUi) go.hidden = false;
+  go.textContent = owedUi === 'offer' ? moveLabel(offer) : owedUi === 'wait' ? giveUpLabel(waits) : exceptUi ? 'Done' : bringUi ? bringLabel(mode.bring?.length ?? 0) : '';
+  if (exceptUi || bringUi) go.hidden = false;
   if (owedUi === 'offer') go.hidden = mode.kind === 'owed';       // pressed: the next tap on a shaded place is the move
   else if (owedUi === 'wait') go.hidden = false;
 }
@@ -1161,7 +1163,7 @@ function refresh() {
   // selected creature card
   const hl = { selected: selId, turn: enc ? cur : null };
   let hint = '', go = false, multi = null;
-  exceptUi = false;
+  exceptUi = false; bringUi = false;
   choicesNow = e && mine(e) && !ED.on ? choicesFor() : null;
   AP.render(e, mode, { my: !!e && mine(e), full: !!e?.abil });
   breathLine(e);
@@ -1305,6 +1307,14 @@ function refresh() {
           hl.area = mode.dest ? [cellKey(mode.dest)] : [];
           hint = gridWords(destWords(sp.name, d, { chosen: !!mode.dest, who: name(mode.picked?.[0]), tried: spots.tried, none: spots.why }), G);
           go = !!mode.dest; multi = null;
+          const b = bringOf(sp);
+          if (b && mode.dest) {       // #1088: Dimension Door and Teleport: who comes along, named after the space
+            const list = bringList(e, sp, b), ok = list.filter((x) => !x.why).map((x) => x.id);
+            mode.bring = (mode.bring ?? []).filter((id) => ok.includes(id));
+            hl.allies = ok.filter((id) => !mode.bring.includes(id)); hl.targets = mode.bring.slice();
+            hint = gridWords(bringWords(sp.name, b, mode.bring.map(name), { none: !ok.length }), G);
+            bringUi = true;
+          }
         }
       }
     }
@@ -1726,7 +1736,17 @@ function aimTap(hex) {
 }
 // #912 (destaim.js): the space a teleport (Misty Step) or a chosen-space move (Telekinesis) goes to. A tap on a space the engine would refuse says its words and keeps the aim; a tap on the space
 // already marked (a moment later) confirms, as an area's does. `destAct` is the cast with a space, the one `dry` asks the engine about.
-const destArg = () => (mode.kind === 'spell' && mode.dest && destOf(SPELLS[mode.id]) ? { hex: { q: mode.dest.q, r: mode.dest.r } } : {});
+const destArg = () => (mode.kind === 'spell' && mode.dest && destOf(SPELLS[mode.id]) ? { hex: { q: mode.dest.q, r: mode.dest.r }, ...(bringOf(SPELLS[mode.id]) && mode.bring?.length ? { targets: mode.bring.slice() } : {}) } : {});
+// #1088 (bringaim.js): the creatures a teleport could bring, each asked of the engine with the cast naming it and the marked space (a player's screen holds no dice: the rules are read there too).
+const bringList = (e, sp, b) => bringOffers(S, e, b, { dm: isDM(), ask: (id) => dry(castAct({ hex: { q: mode.dest.q, r: mode.dest.r }, targets: [id], ...chosen(sp) })) });
+function bringTap(e, sp, c) {
+  const b = bringOf(sp), got = bringList(e, sp, b).find((x) => x.id === c.id);
+  if (!got || got.why) return toast(got?.why || `${c.name} cannot come.`);
+  const now = bringToggled(mode.bring ?? [], c.id, b.count);
+  if (now.full) return toast(`${b.count} chosen. Tap one again to take it off, or Done.`);
+  aimRefusal = null; mode.bring = now;
+  refresh();
+}
 const destAct = (sp, hex) => castAct({ ...(sp.aim === 'creature' ? { target: mode.picked?.[0] } : {}), hex: { q: hex.q, r: hex.r }, ...chosen(sp, mode.picked?.[0] ?? null) });
 let destMemo = null;
 function destSpots(e, sp) {
@@ -1742,7 +1762,7 @@ function destTap(e, sp, hex) {
   if (why) return toast(why);
   aimRefusal = null;
   const same = mode.dest && cellKey(mode.dest) === cellKey(hex);
-  if (same && Date.now() - pinnedAt > 400 && waitFor) return confirmDie();
+  if (same && Date.now() - pinnedAt > 400 && waitFor && !bringOf(sp)) return confirmDie();       // #1088: a teleport that brings others waits for Done
   if (!same) pinnedAt = Date.now();
   mode.dest = { q: hex.q, r: hex.r };
   refresh();
@@ -1819,6 +1839,7 @@ R.onTap = (hit) => {
   }
   if (mode.kind === 'spell') {
     const sp = aimOf();
+    if (askNow(sp, mode.picked) && bringOf(sp) && mode.dest && tapped) return bringTap(e, sp, tapped);       // #1088: a tap on a creature names who comes
     if (askNow(sp, mode.picked) && (unaimed(sp) || !tapped)) return destTap(e, sp, hex);       // #912: the space a teleport or a chosen move goes to
     if (isPortalSpell(sp)) return portalTapAt(hex);       // #967
     if (isGlyphSpell(sp)) return glyphTapAt(hex);       // #958
@@ -1912,7 +1933,7 @@ $('join-yes').onclick = () => { const id = S?.encounter?.id; joinNo = id ?? null
 $('join-no').onclick = () => { joinNo = S?.encounter?.id ?? null; refresh(); };
 $('hint-cancel').onclick = () => (WT.picking() ? (WT.stop(), refresh()) : owedUi === 'offer' ? act({ type: 'forgoMove', actor: selId }) : setMode(MOVE));
 $('hint-go').onclick = () => {
-  if (exceptUi) return void confirmDie();       // #934: Done sends the Plant Growth cast with the cells left out      // only the movement an Opportunity Attack gave (Move up to, Give it up): every other confirm is the die's (#750)
+  if (exceptUi || bringUi) return void confirmDie();       // #934: Done sends the Plant Growth cast with the cells left out      // only the movement an Opportunity Attack gave (Move up to, Give it up): every other confirm is the die's (#750)
   if (owedUi === 'offer') return setMode(OWED);
   if (owedUi === 'wait') return owedWho.forEach((id) => act({ type: 'forgoMove', actor: id }));      // the DM gives it up for them; the engine lets the DM
 };
