@@ -16,6 +16,7 @@ import { wallsFor, wallAt, wallOptions, stoneWords, wallArg, isWallAim, wallNeed
 import { luckWords, withLuck } from './luck.js';
 import { strikeOf, isWallAttack, wallTarget, wallResult, wallFloat, wallSub, wallable, wallsToHit, wallTapped, wallHovered, hoverWords, hitWallAction, hitWords, wallOk } from './hitwall.js';
 import { againAct, againChoice, againChoiceWhy, againMode, againLine, castsUnaimed, aimSpell, laterSpell, laterTargets, laterWhy, exploredOnly, moveOf, moveHexes, moveWhy, moveEdge, moveWords, moveAct } from './againaim.js';
+import { isCubes, cubeMost, cubeTap, looseCubes, cubeArgs, cubeWords } from './cubeaim.js';
 import { wallTap, wallToward, towardArg, wallWords, isWall, isPathWall, hasRing, isRing, pathMost, pathTap, ringCells, shapeArgs, pathWords, ringWords, shapeOptions, isStone, stoneMost, panelFeet, chainTap, chainPanels, stoneArgs, panelKeys, stonePreview, panelWords, rollMode, rollWords, rollAct, rollers, isWard, wardKinds, wardToggle, wardArg, wardWords, wardOptions, reverseOptions } from './wallaim.js';
 import { leapState } from './leapui.js';
 import { moveOptions, acShown, current, inFight, up, hostile, targetsFor, areaHexes, areaTargets, aimArea, spellStats, clockText, mod, recall, passive, aloft, FT, fromPool, attacksLeft, actionSpent, ownerOf, BOND_KINDS, apply } from './shared/engine.js';
@@ -1266,21 +1267,32 @@ function refresh() {
           go = !!a && pv.ok !== false;
         }
         else if (sp.area) {
-          const aimed = !!mode.aim || sp.area.shape === 'emanation' || isPathWall(sp);       // an emanation surrounds the caster: nothing to aim
+          const cubes = isCubes(sp);       // #1111: Fire Storm's cubes, a tap on a space for each
+          const aimed = !!mode.aim || sp.area.shape === 'emanation' || isPathWall(sp) || cubes;       // an emanation surrounds the caster: nothing to aim
           const path = isPathWall(sp), ring = isRing(sp, mode), wall = isWall(sp) && !path && !ring && !!mode.aim;
           const form = path ? { path: mode.path ?? [] } : ring ? { ring: true } : null;       // #1107: the wall the caster shapes; the engine is asked on a copy and says why it would refuse
           let shown = null, shapeWhy = '';
           if (form && (path ? form.path.length : mode.aim)) { try { shown = aimArea(S, e, sp.name, sp.area, sp.range, mode.aim ?? undefined, undefined, { ...form, player: !isDM() }); } catch (err) { shapeWhy = String(err?.message ?? err); } }
-          const hexes = path ? (mode.path ?? []) : ring ? (shown?.hexes ?? (mode.aim ? ringCells(mode.aim, sp.area.ring.size, gridOf(S.map)) : [])) : aimed ? areaHexes(S, e, sp, mode.aim, wall ? wallToward(mode) : undefined) : [];
+          let cubeSt = null;
+          if (cubes) {       // each cube is laid out as the engine would, alone; the whole is asked of it on a copy, and a cube that touches no other is warned about, not blocked
+            const list = mode.cubes ?? [], one = { ...sp.area, count: undefined }, G = gridOf(S.map), lays = [];
+            for (const c of list) { try { lays.push(aimArea(S, e, sp.name, one, sp.range, c, undefined, { player: !isDM() }).hexes); } catch { lays.push([]); } }
+            let all = null, why = '';
+            if (list.length) { try { all = aimArea(S, e, sp.name, sp.area, sp.range, undefined, undefined, { cubes: list, player: !isDM() }); } catch (err) { why = String(err?.message ?? err); } }
+            const loose = looseCubes(lays, G), touch = /must touch another/.test(why);
+            cubeSt = { lays, all, loose: loose.length, why: touch ? '' : why, bad: !!why && !touch, hexes: [...new Map(lays.flat().map((h) => [cellKey(h), h])).values()] };
+          }
+          const hexes = cubes ? cubeSt.hexes : path ? (mode.path ?? []) : ring ? (shown?.hexes ?? (mode.aim ? ringCells(mode.aim, sp.area.ring.size, gridOf(S.map)) : [])) : aimed ? areaHexes(S, e, sp, mode.aim, wall ? wallToward(mode) : undefined) : [];
           hl.area = hexes.map(cellKey);
           if (hasExcept(sp)) { if (!aimed || !mode.pinned) mode.except = []; else { const out = (mode.except ??= []).filter((k) => hl.area.includes(k)); mode.except = out; hl.area = shaded(hl.area, out); } }       // #934: Plant Growth's cells left out are shown unshaded
-          const caught = shown ? shown.targets : Object.values(S.entities).filter((x) => !x.dead && hl.area.includes(cellCol(x.pos)));
+          const caught = cubeSt?.all ? cubeSt.all.targets : shown ? shown.targets : Object.values(S.entities).filter((x) => !x.dead && hl.area.includes(cellCol(x.pos)));
           const how = aimHow(sp.area, sp.range);
           // An area whose caster picks among those caught (Slow, Mass Cure Wounds): foes for a harmful one, friends for a kind one.
           if (sp.area.choose && aimed) mode.picked = caught.filter((x) => hostile(x, e) === sp.harmful).slice(0, spellMost(e, sp)).map((x) => x.id);
           const named = sp.area.choose ? (mode.picked ?? []).map(name) : caught.map((x) => x.name);
-          hint = path ? pathWords(sp.name, hexes.length, pathMost(sp), mode.pathWhy || shapeWhy) : ring ? (shapeWhy ? `${sp.name}: ${shapeWhy}` : ringWords(sp.name, named)) : wall ? wallWords(sp.name, mode, named) : aimed ? `${sp.name} ${sp.area.choose ? 'affects' : 'catches'} ${named.length ? named.join(', ') : 'nobody'}${mode.pinned ? `. ${aimedWords(gridOf(S.map))}` : ''}` : `${sp.name}: ${how}`;
-          go = aimed && hexes.length > 0 && !((path || ring) && shapeWhy);
+          hint = cubes ? cubeWords(sp.name, (mode.cubes ?? []).length, cubeMost(sp), caught.map((x) => x.name), { why: cubeSt.why, loose: cubeSt.loose }) : path ? pathWords(sp.name, hexes.length, pathMost(sp), mode.pathWhy || shapeWhy) : ring ? (shapeWhy ? `${sp.name}: ${shapeWhy}` : ringWords(sp.name, named)) : wall ? wallWords(sp.name, mode, named) : aimed ? `${sp.name} ${sp.area.choose ? 'affects' : 'catches'} ${named.length ? named.join(', ') : 'nobody'}${mode.pinned ? `. ${aimedWords(gridOf(S.map))}` : ''}` : `${sp.name}: ${how}`;
+          go = aimed && hexes.length > 0 && !((path || ring) && shapeWhy) && !(cubes && cubeSt.bad);
+          if (cubes && cubeSt.bad) hl.areaBad = true;
           if (path && shapeWhy) hl.areaBad = true;
           { const ask = isWard(sp) && aimed ? wardWords(sp, mode) : null; if (ask) { hint = ask; go = false; } }       // Magic Circle: at least one kind before the die confirms
           const far = reachAim(e, hl, sp.name, sp.area, sp.range);
@@ -1734,6 +1746,13 @@ function aimTap(hex) {
     if (next) { mode.except = next; return refresh(); }
     mode.except = [];
   }
+  if (mode.kind === 'spell' && isCubes(aimOf())) {       // #1111: Fire Storm's cubes: a tap puts one down (the engine says if it is out of reach), a tap on a placed one takes it off
+    const sp = aimOf(), list = mode.cubes ?? [], r = cubeTap(list, hex, cubeMost(sp));
+    aimRefusal = null; mode.pinned = true;
+    if (!r.why && r.cubes.length > list.length) { try { aimArea(S, S.entities[selId], sp.name, sp.area, sp.range, undefined, undefined, { cubes: [hex], player: !isDM() }); } catch (err) { r.why = String(err?.message ?? err); } }
+    if (r.why) toast(r.why); else mode.cubes = r.cubes;
+    return refresh();
+  }
   if (mode.kind === 'spell' && isPathWall(aimOf())) {       // #1107: Wind Wall is drawn, a tap on each cell beside the last (taps only: no drag)
     const sp = aimOf(), r = pathTap(mode.path ?? [], hex, gridOf(S.map), pathMost(sp));
     aimRefusal = null; mode.pinned = true;
@@ -1945,6 +1964,7 @@ R.onHover = (hex, hit) => {
     return;
   }
   if (mode.kind === 'spell' && isPathWall(SPELLS[mode.id])) return;       // #1107: the path is drawn by taps
+  if (mode.kind === 'spell' && isCubes(SPELLS[mode.id])) return;       // #1111: the cubes are put down by taps
   if (mode.kind === 'spell' && isWall(SPELLS[mode.id]) && !isRing(SPELLS[mode.id], mode) && mode.pinned && mode.aim && !mode.toward && hex && (!mode.hoverTo || cellKey(mode.hoverTo) !== cellKey(hex))) { mode.hoverTo = hex; refresh(); return; }
   if (((mode.kind === 'spell' && aimOf().area) || ((mode.kind === 'action' || mode.kind === 'feature') && mode.area)) && hex && !mode.pinned && cellKey(hex) !== (mode.aim && cellKey(mode.aim))) { mode.aim = hex; refresh(); } };
 
@@ -1979,6 +1999,7 @@ function castAimed() {
     const sp = aimOf(), me = S.entities[selId];
     // A zone that spares whom the caster names (Spirit Guardians) spares the caster's side.
     const spare = sp.def.zone?.spare ? Object.values(S.entities).filter((x) => !x.dead && x.id !== selId && !hostile(x, me)).map((x) => x.id) : null;
+    if (isCubes(sp)) { const a = cubeArgs(mode); if (!a) return void (confirming = 0); return act(castAct({ ...a, ...chosen(sp) })); }       // #1111: Fire Storm's cubes
     const shape = shapeArgs(sp, mode);       // #1107: Wind Wall's path, a ring's `ring: true`
     if (!shape) return void (confirming = 0);
     act(castAct({ hex: mode.aim ?? undefined, ...(hasExcept(sp) ? exceptArg(mode.except ?? [], areaHexes(S, me, sp, mode.aim).map(cellKey)) : {}), ...(isWall(sp) && !isRing(sp, mode) && !isPathWall(sp) ? towardArg(mode) : {}), ...shape, ...(sp.area.choose ? { targets: mode.picked ?? [] } : {}), ...(spare ? { spare } : {}), ...chosen(sp) }));
