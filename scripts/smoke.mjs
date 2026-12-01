@@ -148,6 +148,9 @@ try {
   browser.newContext = async (opts, { pace = 'instant' } = {}) => {
     const c = await newContext(opts);
     await seeded(c);                                              // SMOKE_SEED=<n> replays a solo valley (lib.mjs)
+    // Google Chrome (CI's SMOKE_CHROME) asks for /favicon.ico on a context's first page, unlike Playwright's Chromium; the game has none, and the
+    // 404 is a console error that failed the first scenario of every job on #1129's first run. Answer it empty.
+    await c.route('**/favicon.ico', (r) => r.fulfill({ status: 204, body: '' }));
     await c.addInitScript((p) => { try { localStorage.setItem('hextable.pace', JSON.stringify(p)); } catch { /* storage unavailable */ } }, pace);
     return c;
   };
