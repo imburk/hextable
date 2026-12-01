@@ -3928,6 +3928,7 @@ const DARK_LURK = (at, hex, state = "alive") => (w) => {
   if (state === "dead") { g.hp = 0; g.dead = true; }
   if (state === "gone") delete w.state.entities[g.id];
 };
+// What this guards: a sphere behind a wall changes no light memory and no creature's visibility for the party (`lightAt`, `seesPlace`, the view's seen cells), whatever the hidden caster's state.
 for (const state of ["alive", "dead", "gone"]) {
   test(`darkness of a hidden creature out of the party's sight (twin, ${state}): sent the same as with none there`, () => {
     const r = twin(DARK_SCRIPT, { hide: DARK_LURK({ q: 9, r: 2 }, { q: 10, r: 0 }, state), plain: (w) => { burn(w, { q: 9, r: 2 }); w.state.seq++; } });

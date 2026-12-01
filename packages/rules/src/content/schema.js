@@ -480,7 +480,7 @@ function lintZone(e, say, action = false) {
 // `lasts: 'nextTurnEnd'` (until the end of the caster's next turn: Ice Storm). An Emanation that
 // moves with its caster cannot carry those. `silence: true` (Silence): a Sphere of Silence: a creature in it cannot cast a spell with a Verbal component, and one entirely inside takes no
 // Thunder damage (terrain.js `silentAt`, `silentAll`). `light: <feet>` (Daylight): the sphere is Bright Light and sheds Dim Light that many feet beyond it, as a light held at the point it was laid out round (sight.js `lightSources`). A lasting spell's area only. docs/specs/rules-expansion.md, "Build notes: wave 3a part 3".
-// `dark: true` (Darkness, #1095): magical Darkness fills the sphere: it is Heavily Obscured, Darkvision does not see through it and nonmagical light does not light it (terrain.js `darkAt`); alone, on a lasting spell whose area is a sphere.
+// `dark: true` (Darkness, #1095): magical Darkness fills the sphere: it is Heavily Obscured, Darkvision does not see through it and nonmagical light does not light it (the engine puts out all light there; terrain.js `darkAt`); alone, on a lasting spell whose area is a sphere.
 // `globe: true` (Globe of Invulnerability): an Emanation that stays where it went off; a spell of a lower level than the spell's own slot, cast from outside it, cannot affect anything within.
 // `shell: true` (Antilife Shell): an Emanation that moves with its caster; creatures other than Constructs and Undead cannot move into it from outside or make a reach attack through it.
 // Both are the whole of their terrain (nothing else with them) and need a lasting spell whose area is an Emanation. "Build notes: wave 3b part 1".

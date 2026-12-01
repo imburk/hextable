@@ -138,3 +138,14 @@ test("Daylight over a cast Darkness of level 3 or lower ends it, end to end with
   ok(cast(s, "pia", "sunburst", { hex: at(7, 1), slot: 8 }));
   assert.equal(s.effects.filter((x) => x.spell === "darkness").length, 0, "Sunburst ends it whatever its level");
 });
+
+test("the light map is shared: a cell in the sphere that a Truesight party member sees reads dark, and that member sees what is in it", () => {
+  const s = table();
+  const inside = mob(s, "Inside", at(8, 0));
+  ok(cast(s, "pia", "darkness", { hex: at(8, 0), slot: 2 }));
+  s.entities.wyn.senses = { truesight: 120 };
+  assert.equal(seesPlace(s, s.entities.wyn, at(8, 0), "light"), true);
+  assert.equal(canSee(s, s.entities.wyn, inside), "yes", "Truesight sees the creature in it");
+  assert.equal(lightAt(s, at(8, 0)), "dark", "the place itself is dark, for every viewer");
+  assert.equal(canSee(s, s.entities.pia, inside), "no", "another party member, with no such sense, does not");
+});

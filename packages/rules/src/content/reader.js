@@ -786,7 +786,7 @@ class Reading {
       if (!what.length) return;
     }
     if (t.dark === true) {
-      this.line('Magical Darkness fills the area for as long as the spell lasts: it is Heavily Obscured, a creature with Darkvision cannot see into it (one with Blindsight or Truesight in range can), and light does not light it (the engine cannot tell a magical light from another, so it puts them all out there).');
+      this.line('Magical Darkness fills the area for as long as the spell lasts: it is Heavily Obscured, a creature with Darkvision cannot see into it (one with Blindsight or Truesight in range can), and nonmagical light does not light it (the engine cannot tell a magical light from another, so it puts all light out there).');
       return;
     }
     if (t.light !== undefined) {
