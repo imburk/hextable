@@ -44,6 +44,9 @@ test("the three entries are assist, checked, lint clean and say what stays the D
     const m = def.effects.find((x) => "manual" in x);
     // Tsunami's waves after the first are the engine's since #1113 (tsunami.test.js): what is left to the DM is swimming, the fall and Gargantuan creatures.
     if (id === "tsunami") { assert.ok(m && /Athletics/.test(m.manual) && /Gargantuan/.test(m.manual), id); assert.match(def.text, /The DM runs/, id); continue; }
+    // Earthquake's saves at the end of the caster's turns and Storm of Vengeance's later turns are the engine's since #1115 (caster-turn-zones.test.js): what is left to the DM is the fissures and structures, and the six bolts, objects and wind.
+    if (id === "earthquake") { assert.ok(m && /fissures/.test(m.manual) && /structures/.test(m.manual), id); assert.match(def.text, /fissures and the collapsing structures/, id); continue; }
+    if (id === "storm-of-vengeance") { assert.ok(m && /six bolts/.test(m.manual) && /strong wind/.test(m.manual), id); assert.match(def.text, /six lightning bolts of turn 3/, id); continue; }
     assert.ok(m && /only the (opening|first)/i.test(m.manual), id);
     assert.match(def.text, /Only that/, id);
   }
