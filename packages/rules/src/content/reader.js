@@ -112,6 +112,7 @@ export const OP_WORDS = {
   floor: (v, h) => `any d20 roll lower than ${v} counting as ${v} on ${h}`,
   proficient: (v, h) => `proficiency on ${h}`,
   critDie: (v, h) => `${v} added to ${h}`,
+  retort: (v, h) => `${v} dealt to the attacker of a hit among ${h}`,
   mul: (v, h) => `${h} multiplied by ${v}`,
   deny: (v, h) => `no benefit from ${h}`,
   baseAc: (v, h) => `${h} worked out from a base of ${v}, in place of its own base if that is better (it uses one way of working it out, and a Shield and bonuses still add). The engine puts it only on a built character that wears no armor; for any other creature it tells the DM, who decides and sets the number`,
@@ -290,7 +291,7 @@ const STEP_KEYS = {
   modifier: ['ends', 'to'], confuse: ['ends'], move: ['dir', 'largest'], fall: [], set: ['of', 'from'], reveal: [], resource: [], counter: [], teleport: ['see', 'familiarity', 'bring'], cure: [], kill: [], remains: [],
   endConcentration: [], maxHp: [], imbue: [], grant: [], stabilize: [], resize: [], polymorph: ['cr', 'types', 'not', 'size', 'keep', 'early'], meld: [], banish: ['home', 'forever'], glyph: [], portal: [], light: ['replaces'], dispel: ['dc', 'zones'], revive: ['within', 'unit'], eachTurn: ['atZero'], afterEnd: [], extraAction: [], bonusAct: [], endSpell: [], release: [], arm: [], command: [], ward: [], sense: ['feet'], cut: [], cut: [], water: [], overgrow: [], objects: [], wall: [], upfall: [], manual: [], summon: ['forms', 'types', 'variants', 'count', 'reassert', 'on', 'over', 'one', 'bond'],
 };
-const MOD_KEYS = ['on', 'op', 'value', 'types', 'scope', 'against', 'uses', 'once', 'onFail', 'cost', 'except', 'stack', 'spell', 'from', 'magic', 'when', 'atLeast', 'fades', 'inZone'];
+const MOD_KEYS = ['on', 'op', 'value', 'types', 'scope', 'against', 'uses', 'once', 'onFail', 'cost', 'except', 'stack', 'spell', 'from', 'magic', 'when', 'atLeast', 'fades', 'inZone', 'opposite'];
 
 //   ctx (all optional):
 //     pack     the id of the homebrew pack the entry belongs to. With it (or, without it, an id in the entry's own `source`, "homebrew:<pack>", or an id
@@ -1821,6 +1822,13 @@ function modPhrase(m, at) {
     if (hook !== 'speed' || m.value !== 2) { this.bad(`${at}: \`mul\` is on speed and doubles it (value 2).`); return 'a Speed the reader cannot read'; }
     this.num(`${at}.value`, 2, 'times the Speed');
     return 'every Speed doubled (after anything added to it)';
+  }
+  if (op === 'retort') {      // #1132: Fire Shield, damage to the attacker of a hit
+    const ty = Array.isArray(m.types) && m.types.length === 1 ? m.types[0] : null;
+    if (hook !== 'attack.received' || typeof m.value !== 'string' || !MOD_DICE.test(m.value) || !(ty === 'chosen' || DAMAGE_TYPES.includes(ty)) || (m.opposite !== undefined && m.opposite !== true)) { this.bad(`${at}: retort is on attack.received, with dice and one damage type (or "chosen"), and \`opposite\` true or left out.`); return 'a retaliation the reader cannot read'; }
+    this.num(`${at}.value`, m.value, 'dice');
+    const kind = ty === 'chosen' ? 'the chosen type' : ty;
+    return `${m.value} damage dealt to a creature whose attack roll hits it, of ${m.opposite === true ? `the type that answers ${kind} (Cold is answered with Fire, Fire with Cold)` : kind}, with no Reaction, save or attack roll`;
   }
   if (op === 'critDie') {      // #1042: more of the weapon's own die on a Critical Hit
     const n = m.value;

@@ -1663,7 +1663,22 @@ function rollToHit(s, e, t, atk, ev, extra = {}, { forgo = false, keepHidden = f
   // A feature that follows a hit with a weapon (`after: 'weaponHit'`, addition F of docs/specs/homebrew-subclasses.md): a spell attack and an Unarmed Strike are not one (`weapon` of `resolveAttack`, below).
   if (hit && s.encounter && !e.object && !atk.spell && !isUnarmed(atk)) s.encounter.flags[`whit:${e.id}:${t.id}`] = true;
   renew(s, e, t);
+  if (hit) retort(s, e, from, t, atk, ev);
   return { hit, crit, mode, ...(cut ? { cut } : {}) };
+}
+
+// A shield that answers a hit (`retort` on attack.received, Fire Shield; docs/specs/rules-expansion.md, "Build notes: #1132"): once an attack roll against `t` is a hit,
+// the attacker takes the dice of each such modifier `t` has, as damage of the type it names. `from` is the attacker as the attack is made from (a familiar's space for a
+// touch it delivers). No Reaction, no save, no attack roll, no critical hit; the damage is a spell's. Nothing is done for a thing on the map or a creature that is not up.
+function retort(s, e, from, t, atk, ev) {
+  if (e.object || e.dead || e.melded || t.dead) return;
+  const { retort: list } = modifiers(s, t, 'attack.received', { attacker: from, target: t, ranged: atk.type === 'ranged', hit: true }, 'target');
+  for (const r of list) {
+    if (e.dead) return;                                                 // an earlier shield killed it: nothing more is dealt to it
+    const x = roll(s, r.dice);
+    ev.push({ type: 'note', id: t.id, text: `${r.name} erupts` });
+    damage(s, e, [{ amount: x.total, type: r.type, dice: x.dice, bonus: x.bonus, by: t.id }], null, ev, { source: { weapon: false, magical: true } });
+  }
 }
 
 // ---------- reactions (asking a player is ask() in shared.js) ----------

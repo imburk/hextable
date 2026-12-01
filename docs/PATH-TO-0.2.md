@@ -576,7 +576,7 @@ repo; no test, smoke run or browser was run.
 | dominate-beast | 4 | assist | Forced behaviour and orders |
 | fabricate | 4 | manual | Objects, walls, terrain |
 | faithful-hound | 4 | manual | Summons and things that act |
-| fire-shield | 4 | assist | A trigger with no hook |
+| fire-shield | 4 | assist | ~~A trigger with no hook~~ (built, #1132: `retort` on attack.received); the light is the DM's |
 | freedom-of-movement | 4 | manual | A condition or state the engine lacks |
 | guardian-of-faith | 4 | manual | Summons and things that act |
 | hallucinatory-terrain | 4 | manual | Illusions |

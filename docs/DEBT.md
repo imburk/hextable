@@ -231,7 +231,7 @@ no longer in the table.) Stinking Cloud stays: a Poisoned that also bars actions
 **Levels 4 and 5** (#110): 3 moved from manual to assist: Conjure Woodland Beings (an emanation zone that
 moves with the caster, spares the caster's side, a Wisdom save for force damage on entering or ending a
 turn there), Fire Shield (the damage type resisted is the choice: Cold for the warm shield, Fire for the
-chill one; the retaliation and the light stay with the DM) and Mislead (the caster is Invisible; the DM ends
+chill one; ~~the retaliation~~ (built, #1132: `retort` on attack.received) and the light stay with the DM: now the light only) and Mislead (the caster is Invisible; the DM ends
 it and runs the double). Black Tentacles and Insect Plague stay assist but are now zones, so the save on
 entering or ending a turn in the area is run by the engine (they were first-save only). Level 4 was 2 auto,
 9 assist, 23 manual and is now 2 / 11 / 21; level 5 was 2 / 9 / 27 and is now 2 / 10 / 26. Considered and left:

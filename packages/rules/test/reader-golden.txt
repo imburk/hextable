@@ -1876,3 +1876,23 @@ Tier: assist. The engine applies the steps above; the DM applies the rest of the
 When it is cast, the DM is shown the author's description (unless a step has already handed something to the DM) to apply what the steps do not.
 Not checked against any rulebook.
 DM: Whatever the description says beyond the steps above.
+
+== hb-test-answering-flame
+"Answering Flame" (level 4 evocation, 60 feet, action, 10 minutes).
+Components: Verbal and Somatic (speaking it gives away a hidden caster).
+On the spell lists of: wizard.
+Sorted under: utility.
+Its roll: no attack roll and no saving throw (read from its steps, since the entry does not say).
+When casting it, the caster chooses a damage type (cold or fire); each step below that says "chosen" uses that choice.
+The caster gets Resistance to damage of the chosen type.
+  It lasts as long as the spell.
+The caster gets 2d8 damage dealt to a creature whose attack roll hits it, of the type that answers the chosen type (Cold is answered with Fire, Fire with Cold), with no Reaction, save or attack roll.
+  It holds only when the two are within 5 feet of each other and it is a melee attack.
+  It lasts as long as the spell.
+The caster gets 1d6 damage dealt to a creature whose attack roll hits it, of lightning, with no Reaction, save or attack roll.
+  It holds only when it is a melee attack.
+  It lasts as long as the spell.
+It is aimed at the caster alone.
+It lasts up to 10 minutes. The engine times it, and when it ends, so does everything it put on creatures.
+Tier: auto. The engine rolls and applies all of this.
+Not checked against any rulebook.

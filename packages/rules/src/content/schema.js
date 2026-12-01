@@ -191,6 +191,8 @@ export const OPS = ['add', 'set', 'min', 'max', 'advantage', 'disadvantage', 'au
   // `critDie` (#1042: the 2014 Half-Orc's Savage Attacks): on `damage.dealt`, `value` more of the weapon's own damage die, rolled once and not doubled, added to a Critical Hit's damage.
   // `when` must hold `attack.weapon`; `melee` makes it a melee weapon's. engine/resolve.js `resolveAttack` reads it through modifiers.js.
   'critDie',
+  // `retort` (#1132, Fire Shield): on `attack.received`, the attacker of a hit takes `value` dice of damage of `types[0]` (turned round to Fire or Cold by `opposite`). engine/resolve.js `retort`.
+  'retort',
   // `mul` (Haste: "the target's Speed is doubled"): only `{ on: 'speed', op: 'mul', value: 2 }`, a modifier step. A Speed is worked out as its own number, plus what is added (or what is set), and then multiplied; modifiers.js `speedOf`.
   'mul',
   // `deny` (#1074): only `{ on: 'invisible', op: 'deny' }`, a modifier step: "can't benefit from the Invisible condition" (modifiers.js `denied`).
@@ -422,6 +424,17 @@ function lintModifier(m, say, rolledOk = false, stepOk = false) {      // `rolle
     if (!(Array.isArray(m.when) && m.when.includes('attack.weapon'))) say('`critDie` needs `when` to hold `attack.weapon` (add `melee` for a melee weapon\'s): it is the weapon\'s own die');
     for (const k of Object.keys(m)) if (!['on', 'op', 'value', 'when'].includes(k)) say(`\`critDie\` has no \`${k}\`: it adds the weapon's die on a Critical Hit and nothing else`);
   }
+  // `retort` (#1132, Fire Shield): `{ on: 'attack.received', op: 'retort', value: '2d8', types: ['chosen'], opposite: true, when: ['within5', 'melee'] }`, as a modifier step: the attacker of a melee hit takes the dice.
+  if (m.op === 'retort') {
+    if (m.on !== 'attack.received') say('`retort` is on attack.received');
+    if (!stepOk) say('`retort` is for a modifier step of a spell (it is gone with the spell\'s lasting effect)');
+    if (!(typeof m.value === 'string' && /^[1-9]\d?d\d{1,2}$/.test(m.value))) say('`retort` needs `value` of dice such as "2d8"');
+    if (!(Array.isArray(m.types) && m.types.length === 1 && (DAMAGE_TYPES.includes(m.types[0]) || m.types[0] === 'chosen'))) say('`retort` needs `types` of one damage type, or "chosen"');
+    if (m.opposite !== undefined && !(m.opposite === true && (m.types?.[0] === 'chosen' || ['cold', 'fire'].includes(m.types?.[0])))) say('`opposite` is true, on a retort of Cold, Fire or the chosen type (a spell whose choice is only Cold and Fire): it answers Cold with Fire and Fire with Cold');
+    if (!(Array.isArray(m.when) && m.when.includes('melee'))) say('`retort` needs `when` to hold `melee`: it answers a melee attack roll (add `within5` for "within 5 feet")');
+    for (const k of Object.keys(m)) if (!['on', 'op', 'value', 'types', 'opposite', 'when'].includes(k)) say(`\`retort\` has no \`${k}\`: it deals its dice to the attacker of a hit and nothing else`);
+  }
+  if (m.opposite !== undefined && m.op !== 'retort') say('`opposite` is for a `retort`');
   lintWhen(m.when, say, false, m.on === 'damage.dealt');
 }
 // A zone: the spell's area stays for its duration and its steps go off on a creature that enters
@@ -600,6 +613,8 @@ function lintChoice(e, say) {
     if (m.types?.includes('chosen')) used.add('damageType');
   });
   walkSteps(e.effects, (st) => { if (st.imbue?.extraType === 'chosen') used.add('damageType'); });
+  // A `retort` that turns the chosen type round (`opposite`) knows an opposite only for Cold and Fire: the cast offers no other (#1132).
+  walkSteps(e.effects, (st) => { if (st.modifier?.op === 'retort' && st.modifier.opposite === true && st.modifier.types?.[0] === 'chosen' && !(c?.of === 'damageType' && Array.isArray(c.from) && c.from.length && c.from.every((x) => x === 'cold' || x === 'fire'))) say('a `retort` with `opposite` and a chosen type needs `choice: { of: "damageType", from: [...] }` of Cold and Fire only'); });
   walkSteps(e.effects, (st) => { if ('damage' in st && st.type === 'chosen' || st.glyph === 'rune') used.add('damageType'); if (st.glyph === 'symbol') used.add('symbol'); if (Array.isArray(st.cure) && st.cure.includes('chosen')) used.add('condition'); if (st.command === 'chosen') used.add('command'); if (st.polymorph === 'chosen') used.add(Array.isArray(st.not) ? 'form' : 'beast'); if (st.familiarity === 'chosen') used.add('familiarity'); });
   if (e.zone?.ward === true || e.zone?.ward === 'bar') used.add('ward');
   if (c !== undefined) {
