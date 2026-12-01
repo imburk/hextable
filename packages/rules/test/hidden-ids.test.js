@@ -28,7 +28,8 @@ function base(fight) {
   for (const id of ["wizard", "cleric"]) { s.entities[id].owner = "u1"; s.entities[id].ownerName = "Pat"; }
   const cl = s.entities.cleric;
   cl.spells.push("spirit-guardians", "bless"); cl.slots[3] = 1; cl.slotsMax = { ...cl.slotsMax, 3: 1 };
-  s.entities.wizard.spells.push("sleep");
+  s.entities.wizard.spells.push("sleep", "dimension-door");
+  s.entities.wizard.slots[4] = 1; s.entities.wizard.slotsMax = { ...s.entities.wizard.slotsMax, 4: 1 };      // #1083: a teleport that carries the creatures named in `targets`
   // In a fight the hidden ones are outside the arena, which is laid out first.
   if (fight) ok(apply(s, { type: "startEncounter", center: { q: -7, r: 2 }, radius: 3 }, DM));
   const ogre = ok(apply(s, { type: "spawn", monster: "ogre", name: "Grak the Ambusher", at: fight ? { q: -1, r: 3 } : { q: -4, r: 3 }, hidden: true }, DM)).events[0].id;
@@ -45,6 +46,7 @@ const TEMPLATES = [
   { type: "cast", actor: "wizard", spell: "fire-bolt", target: null },
   { type: "cast", actor: "wizard", spell: "sleep", hex: { q: -6, r: 3 } },
   { type: "cast", actor: "wizard", spell: "burning-hands", hex: { q: -7, r: 3 } },
+  { type: "cast", actor: "wizard", spell: "dimension-door", slot: 4, hex: { q: -6, r: 2 }, targets: ["cleric"] },
   { type: "cast", actor: "cleric", spell: "spirit-guardians", slot: 3, spare: [] },
   { type: "cast", actor: "cleric", spell: "bless", targets: ["wizard"] },
   { type: "cast", actor: "cleric", spell: "sacred-flame", target: null },

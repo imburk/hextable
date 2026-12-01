@@ -259,6 +259,17 @@ function teleport(s, t, step, to, ev, own = true) {
   return true;
 }
 
+// A teleport that carries willing creatures (`bring`; docs/specs/rules-expansion.md, "Build notes: #1083"). `group` is [{ c, at }]: each traveller and the space the cast gave it (world.js `carryPlan`).
+// Would any of them arrive in a space a creature that is not travelling stands in? Judged on every creature, one the party does not know of too, as the caster's own arrival is (`teleport`, `blocked`).
+export function bringClash(s, t, group) {
+  const G = gridOf(s.map), going = new Set([t.id, ...group.map((x) => x.c.id)]);
+  return group.some(({ c, at }) => living(s).some((o) => !going.has(o.id) && overlapAt(o, o.pos, c, at, G)));
+}
+// The travellers arrive, each as one teleported by another's effect (`own` false: a Magic Circle bars a creature that teleports itself, not one carried). Each one's arrival is the same as a caster's.
+export function bringAlong(s, t, step, group, ev) {
+  for (const { c, at } of group) teleport(s, c, { teleport: step.teleport, name: step.name ?? 'Teleport', said: 'was carried into' }, at, ev, false);
+}
+
 // ---------- Meld into Stone (docs/specs/rules-expansion.md, "Build notes: wave 4 part 10") ----------
 // The `overgrow` step (Plant Growth), once for the cast: the grass and forest tiles of the sphere the cast event names become overgrown (map.js `overgrow`), but for the cells the cast spared
 // (`f.src.except`, checked at the cast). A change of the map, as a tide is: no lasting effect holds it, so nothing undoes it but the DM's map edit. Every table is told the same words whatever the
@@ -2923,5 +2934,5 @@ export function polymorph(s, t, step, f, ev) {
 // "A creature you can see" (Conjure Animals, zones.js `seen`): `c` sees `t` by the sight rules (sight.js), and `t` is not hiding from it; for a caster of the party, not a creature the DM hid or one the party does not
 // know of either (what the players could not be shown is not forced to save). Judged on what the caster's side knows, never on who is there.
 const seenBy = (s, c, t) => canSee(s, c, t) !== 'no' && !hiddenFrom(t, c) && !(c.side === 'party' && (t.hidden || unknown(s, t)));
-export const KIT = { seen: seenBy, resize, polymorph, meldInto, banishFrom, expelMelded, confuse, wardCheck, endWards, stabilise, shine, dispel, revive, hold, heldCondition, creatureType, whyNobody, evades, rollToHit, savingThrow, rerollSave, resistFailure, damage, dealt: dealtHit, heal, tempHp, condition, modifier, eachTurn, endSpell, arm, ward, command, imbue, grant: grantItems, judge, objectActor, objectStep, cutWall, sense, fall, push, reveal, renew, teleport, cure, kill, breakConcentration, summon, overgrow: overgrowTiles, upfall };
+export const KIT = { seen: seenBy, resize, polymorph, meldInto, banishFrom, expelMelded, confuse, wardCheck, endWards, stabilise, shine, dispel, revive, hold, heldCondition, creatureType, whyNobody, evades, rollToHit, savingThrow, rerollSave, resistFailure, damage, dealt: dealtHit, heal, tempHp, condition, modifier, eachTurn, endSpell, arm, ward, command, imbue, grant: grantItems, judge, objectActor, objectStep, cutWall, sense, fall, push, reveal, renew, teleport, bringAlong, bringClash, cure, kill, breakConcentration, summon, overgrow: overgrowTiles, upfall };
 
