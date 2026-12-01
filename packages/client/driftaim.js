@@ -1,7 +1,7 @@
 // Making a cloud's drift (issue #1103, DEBT T143 (7), engine #1101): Incendiary Cloud moves "in a direction you choose" at the start of its caster's turn. The engine marks the zone `due`
 // and the caster sends `{ type: 'moveZone', actor, effect, to, drift: true }`: no Bonus Action, `to` exactly `zone.drift.feet` from the cloud's centre and no nearer the caster. Pure: plain data in,
 // plain data out; it decides no rule. It only lights the spaces the engine would accept (the same grid distances); the engine refuses a wrong one in its own words.
-// `due` and `drift` are withheld from a player's view (view-fields.js), so the control is the DM's and solo's; a player's own caster is not offered it until the view sends the flag.
+// A player is sent `due` and `drift` for a party caster's cloud (#1102), but under an alias and without `source`, so for now the control is the DM's and solo's (DEBT T143 (8)).
 import { key as cellKey } from './shared/grid.js';
 
 const FT = 5;
