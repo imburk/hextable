@@ -173,8 +173,15 @@ function main() {
   for (const d of ['dist', 'dist/shared', 'dist/shared/content']) if (existsSync(join(ROOT, d))) for (const n of readdirSync(join(ROOT, d))) if (n.endsWith('.js')) dist.push(`${d}/${n}`);
   const badDist = dist.filter((f) => spawnSync('node', ['--check', f], { cwd: ROOT }).status !== 0);
   if (!stage(`node --check dist (${dist.length} files)`, dist.length > 0 && !badDist.length, null, badDist.map((f) => `bad: ${f}`))) stop('dist check');
+  // Google Fonts unreachable (a Claude cloud workspace's proxy) fails the first smoke scenario: stub them, unless SMOKE_STUB_FONTS is already set.
+  let stubFonts = process.env.SMOKE_STUB_FONTS;
+  if (withSmoke && smoke.size && stubFonts === undefined) {
+    const probe = spawnSync('curl', ['-sS', '-o', '/dev/null', '-m', '3', 'https://fonts.googleapis.com/'], { stdio: 'ignore' });
+    stubFonts = probe.error ? '' : probe.status !== 0 ? '1' : '';   // no curl: cannot tell, leave the fonts alone
+    if (stubFonts === '1') console.log('note: fonts.googleapis.com unreachable within 3s; smoke runs with SMOKE_STUB_FONTS=1');
+  }
   if (withSmoke) for (const p of smoke.keys()) {
-    r = run('npm', ['run', 'smoke', '--silent'], { SMOKE_ONLY: p });
+    r = run('npm', ['run', 'smoke', '--silent'], { SMOKE_ONLY: p, ...(stubFonts ? { SMOKE_STUB_FONTS: stubFonts } : {}) });
     const tail = (r.stdout || '').trim().split('\n').slice(-3).map((l) => clip(l));
     if (!stage(`smoke ${p}`, r.status === 0, r.secs, r.status === 0 ? [] : tail)) stop(`smoke ${p}`);
   }

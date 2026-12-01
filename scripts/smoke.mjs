@@ -14,7 +14,7 @@
 // scripts/smoke/lib.mjs. SMOKE_ONLY=<name> runs one registry entry alone; SMOKE_ONLY='a,b c' runs several (comma or space separated), in the
 // order given, with one server and one browser; an unknown name exits 1 and lists the names. Each pass runs even if an earlier one failed or threw;
 // the log ends with `smoke: FAILED in <pass>: <step>` for each failure. SMOKE_CHROME=<path> launches that Chrome (CI sets it) instead of Playwright's
-// own Chromium. With SMOKE_SHOTS=<dir>, a pass's screenshots go in <dir>/<pass>/.
+// own Chromium. SMOKE_STUB_FONTS=1 answers Google Fonts locally (for a machine that cannot reach them). With SMOKE_SHOTS=<dir>, a pass's screenshots go in <dir>/<pass>/.
 // A pass that is split (homebrew) has one registry entry per part, each runnable alone; its shared code is in scripts/smoke/homebrew.mjs.
 //
 // To add a pass:
@@ -151,6 +151,12 @@ try {
     // Google Chrome (CI's SMOKE_CHROME) asks for /favicon.ico on a context's first page, unlike Playwright's Chromium; the game has none, and the
     // 404 is a console error that failed the first scenario of every job on #1129's first run. Answer it empty.
     await c.route('**/favicon.ico', (r) => r.fulfill({ status: 204, body: '' }));
+    // SMOKE_STUB_FONTS=1 answers Google Fonts locally (an empty stylesheet, an empty font), for a machine that cannot reach them (a Claude cloud
+    // workspace's proxy: ERR_TUNNEL_CONNECTION_FAILED, a console error that fails the first scenario). Off by default, so CI is unchanged.
+    if (process.env.SMOKE_STUB_FONTS === '1') {
+      await c.route('https://fonts.googleapis.com/**', (r) => r.fulfill({ status: 200, contentType: 'text/css', body: '' }));
+      await c.route('https://fonts.gstatic.com/**', (r) => r.fulfill({ status: 204, body: '' }));
+    }
     await c.addInitScript((p) => { try { localStorage.setItem('hextable.pace', JSON.stringify(p)); } catch { /* storage unavailable */ } }, pace);
     return c;
   };
