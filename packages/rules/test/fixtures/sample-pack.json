@@ -560,6 +560,12 @@
             "hide",
             "utilize"
           ]
+        },
+        {
+          "bonusAct": [
+            "dash",
+            "hide"
+          ]
         }
       ],
       "tier": "auto",

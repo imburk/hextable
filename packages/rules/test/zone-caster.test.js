@@ -35,12 +35,14 @@ const turnOf = (s, id) => { for (let i = 0; i < 40 && current(s) !== id; i++) ok
 const A = (s, a) => apply(s, a, DM);
 const mantle = (s) => s.effects.find((x) => x.name === "Cinder Mantle");
 
-test("lint: zone.caster takes modifier and light steps on an Emanation, and nothing else", () => {
+test("lint: zone.caster takes modifier, light and bonusAct steps on an Emanation, and nothing else", () => {
   using(ON, () => {
     assert.deepEqual(lintEntry("spells", MANTLE, { strict: true, pack: "sample" }) ?? [], []);
   });
   const bad = (more, re) => { const e = structuredClone(MANTLE); e.zone = { ...e.zone, ...more.zone }; if (more.target) e.target = more.target; const p = lintEntry("spells", e, { strict: true, pack: "sample" }).join("\n"); assert.match(p, re); };
-  bad({ zone: { caster: [{ damage: "1d6", type: "fire" }] } }, /only `modifier` and `light`/);
+  bad({ zone: { caster: [{ damage: "1d6", type: "fire" }] } }, /only `modifier`, `light` and `bonusAct`/);
+  // #1099: a `bonusAct` step is allowed there (Conjure Woodland Beings).
+  { const e = structuredClone(MANTLE); e.zone = { ...e.zone, caster: [...e.zone.caster, { bonusAct: ["disengage"] }] }; assert.deepEqual(lintEntry("spells", e, { strict: true, pack: "sample" }) ?? [], []); }
   bad({ zone: { caster: [] } }, /zone\.caster/);
   bad({ zone: { caster: [{ light: { bright: 10, dim: 10 } }] }, target: { area: { shape: "sphere", size: 10 } } }, /Emanation/);
 });

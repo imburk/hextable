@@ -23,7 +23,9 @@ const turnOf = (s, id) => { for (let i = 0; i < 60 && current(s) !== id; i++) ok
 const fight = (s) => ok(apply(s, { type: "startEncounter", center: { q: 0, r: 0 }, radius: 14 }, DM));
 
 test("tiers", () => {
-  for (const id of ["conjure-woodland-beings", "fire-shield", "mislead"]) assert.equal(SPELLS[id].def.tier, "assist", id);
+  for (const id of ["fire-shield", "mislead"]) assert.equal(SPELLS[id].def.tier, "assist", id);
+  // Conjure Woodland Beings moved to auto (#1099): its Disengage as a Bonus Action is a `bonusAct` step on the zone's caster.
+  assert.equal(SPELLS["conjure-woodland-beings"].def.tier, "auto");
   // Insect Plague moved to auto (#1058): its Lightly Obscured, Difficult Terrain area is now said by `terrain`.
   for (const [id, tier] of [["black-tentacles", "assist"], ["insect-plague", "auto"]]) assert.deepEqual([SPELLS[id].def.tier, SPELLS[id].def.zone.on, SPELLS[id].def.zone.atCast], [tier, ["enter", "turnEnd"], true], id);
 });

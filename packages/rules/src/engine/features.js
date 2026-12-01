@@ -626,7 +626,7 @@ export const handlers = {
     able(e);
     const why = hideProblem(s, e);
     if (why) fail(why);
-    if (s.encounter && inFight(s, e.id)) { const time = actTime(e, 'hide', a); need(s, e, time, 'hide'); if (time === 'action') payAction(s, e, 'hide'); else s.encounter.budget[time]--; }
+    if (s.encounter && inFight(s, e.id)) { const time = actTime(e, 'hide', a, s); need(s, e, time, 'hide'); if (time === 'action') payAction(s, e, 'hide'); else s.encounter.budget[time]--; }
     const r = abilityCheck(s, e, { skill: 'stealth' }), success = r.total >= HIDE_DC;
     ev.push({ type: 'check', id: e.id, ability: 'dex', skill: 'stealth', ...r, hide: true, success });
     stealthGearNote(e, ev);

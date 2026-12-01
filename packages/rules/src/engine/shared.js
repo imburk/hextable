@@ -327,11 +327,19 @@ export const need = (s, e, time, kind = null) => { const why = blocked(s, e, tim
 // Refuse if a condition stops this creature acting at all, in or out of a fight.
 export const able = (e) => { const by = incapacitatedBy(e); if (by) fail(`${e.name} is ${by} and can't act.`); };
 
+// The Bonus Actions this creature may take Dash, Disengage or Hide as: its own (`bonusActs`, Cunning Action) and every kind a live lasting effect lends it (`bonusAct`, a part `{ target, bonusActs: [kinds] }`;
+// Conjure Woodland Beings; docs/specs/rules-expansion.md, build notes #1099). Worked out when asked, never stored on the creature, so it ends with the effect however that ends. `s` may be null.
+export function bonusActsOf(s, e) {
+  const own = e.bonusActs ?? [];
+  if (!s?.effects) return own;
+  const lent = effectsOf(s).flatMap((fx) => fx.parts.filter((p) => !p.ended && p.target === e.id && Array.isArray(p.bonusActs)).flatMap((p) => p.bonusActs));
+  return lent.length ? [...new Set([...own, ...lent])] : own;
+}
 // Which part of a turn Dash, Disengage or Hide takes: a Bonus Action when asked for (`a.bonus`) by a
 // creature that may (Cunning Action, `bonusActs`); Nimble Escape makes Disengage and Hide one always.
-export function actTime(e, kind, a) {
+export function actTime(e, kind, a, s = null) {
   const nimble = !!e.features?.nimbleEscape && kind !== 'dash';
-  if (a.bonus) { (nimble || e.bonusActs?.includes(kind)) || fail(`${e.name} can't take that as a Bonus Action.`); return 'bonus'; }
+  if (a.bonus) { (nimble || bonusActsOf(s, e).includes(kind)) || fail(`${e.name} can't take that as a Bonus Action.`); return 'bonus'; }
   return nimble ? 'bonus' : 'action';
 }
 // Fleet Step (`fleet: { of }`): the feature it names (Step of the Wind) taken without a Bonus Action,

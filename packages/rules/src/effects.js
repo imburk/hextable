@@ -205,6 +205,7 @@ function summarise(def) {
   if (kind === 'dispel') return { short: 'end spells', long: `Ends spells of level ${step.dispel} or lower on it; a check against DC ${step.dc} plus the level for each higher one` };
   if (kind === 'eachTurn') return { short: 'each turn', long: `At the start of each of its turns for ${def.duration}${def.concentration ? ' (Concentration)' : ''}: ${step.eachTurn.map((x) => ('heal' in x ? `heal ${x.heal}${x.addMod ? ' + the spellcasting modifier' : ''}` : 'tempHp' in x ? `${x.tempHp}${x.addMod ? ' + the spellcasting modifier' : ''} Temporary Hit Points` : 'damage' in x ? `${x.damage} ${x.type} damage` : 'save' in x ? `a ${x.save.toUpperCase()} save` : 'the DM applies a part')).join(', ')}` };
   if (kind === 'extraAction') return { short: 'extra action', long: `An additional action on each of its turns, for ${def.duration}${def.concentration ? ' (Concentration)' : ''}: only ${step.extraAction.map((k) => (k === 'attack' ? 'the Attack action (one attack only)' : cap(k))).join(', ')}` };
+  if (kind === 'bonusAct') return { short: 'Bonus Action', long: `The ${step.bonusAct.map(cap).join(' or ')} action as a Bonus Action, for ${def.duration}${def.concentration ? ' (Concentration)' : ''}` };
   if (kind === 'afterEnd') return { short: 'when it ends', long: `When the spell ends, the target is ${step.afterEnd.map((x) => ('condition' in x ? cap(x.condition) : `${x.modifier.on} ${x.modifier.op === 'set' ? 'set to' : x.modifier.op} ${x.modifier.value ?? ''}`.trim())).join(' and ')} until the end of its next turn` };
   if (kind === 'ward') return { short: 'ward', long: `Attackers and damaging spells aimed at the target need a ${step.ward.toUpperCase()} save first; the ward ends when the target attacks, casts a spell or deals damage` };
   if (kind === 'command') return { short: 'command', long: 'The target follows a one-word command on its next turn' };
@@ -484,6 +485,15 @@ function extraAction(s, t, step, f) {
   const fx = f?.src.fx ? effectsOf(s).find((x) => x.id === f.src.fx) : null;
   if (!fx || fx.bound || t.dead) return false;
   fx.parts.push({ target: t.id, extra: [...step.extraAction] });
+  return true;
+}
+
+// The `bonusAct` step (Conjure Woodland Beings): a part on the lasting effect that lets the creature take the kinds the step names as a Bonus Action (engine/shared.js `bonusActsOf` works it out when it is asked).
+// It goes when the effect does. False when there is no lasting effect to hang it on, and the step is handed to the DM.
+function bonusAct(s, t, step, f) {
+  const fx = f?.src.fx ? effectsOf(s).find((x) => x.id === f.src.fx) : null;
+  if (!fx || fx.bound || t.dead) return false;
+  fx.parts.push({ target: t.id, bonusActs: [...step.bonusAct] });
   return true;
 }
 
@@ -842,6 +852,7 @@ function exec(s, ev, kit, f, step, at) {
   if (kind === 'confuse') return kit.confuse(s, t, step, f, ev) || handOver(`${f.src.name} confuses ${t.name}, which the engine has no lasting effect to hang on. The DM runs it: no Bonus Actions or Reactions, and a d10 for its behaviour at the start of each of its turns.`);
   if (kind === 'command') return kit.command(s, t, step, f, ev) || handOver(`${f.src.name} gives ${t.name} a command for its next turn, which the engine has no lasting effect to hang on. The DM applies it: ${step.command}.`);
   if (kind === 'extraAction') return extraAction(s, t, step, f) || handOver(`${f.src.name} gives ${t.name} an extra action each turn (${step.extraAction.join(', ')}), but it has no lasting effect for the engine to hang that on. The DM allows it.`);
+  if (kind === 'bonusAct') return bonusAct(s, t, step, f) || handOver(`${f.src.name} lets ${t.name} take ${step.bonusAct.join(' or ')} as a Bonus Action, but it has no lasting effect for the engine to hang that on. The DM allows it.`);
   if (kind === 'afterEnd') return afterEnd(s, t, step, f) || handOver(`${f.src.name} does something to ${t.name} when it ends, but it has no lasting effect for the engine to hang that on. The DM applies it when the spell ends.`);
   if (kind === 'ward') return kit.ward(s, t, step, f, ev) || handOver(`${f.src.name} wards ${t.name}, which the engine has no lasting effect or save DC to hang on. The DM runs it: a creature that targets the warded creature with an attack roll or a damaging spell makes a ${step.ward.toUpperCase()} save or loses it.`);
   if (kind === 'eachTurn') return kit.eachTurn(s, t, step, f, ev) || handOver(`${f.src.name} does something at the start of each of the creature's turns, but it has no lasting effect for the engine to hang that on. The DM applies it on each turn.`);
