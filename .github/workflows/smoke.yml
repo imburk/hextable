@@ -1,9 +1,23 @@
 name: Smoke
 
 # Browser smoke passes (scripts/smoke.mjs) in headless Chromium with SwiftShader.
-# The passes are packed into about a dozen jobs (`matrix.include` below): one job is one `npm run smoke` with several names, so the server is built and
-# Chromium started once. Names must be keys of REGISTRY in scripts/smoke.mjs; packages/client/test/smoke-matrix.test.js checks that each runs in exactly one job.
-# To add a pass: add its name to the `passes` of the bin with the fewest planned minutes (and add its minutes to that bin's `minutes`).
+# The passes are packed into bins of about 10 minutes (`matrix.include` below): one job is one `npm run smoke` with several names, so the server is built and
+# Chromium started once. Names must be keys of REGISTRY in scripts/smoke.mjs; packages/client/test/smoke-matrix.test.js checks that each runs in exactly one job,
+# and that `companions`, `classes` and `drawer` are each alone in their bin and `meld legendary wallpick bring standin` share only the two `short` bins (a flake there costs a short re-run).
+# To add a pass: add its name to the bin with the fewest planned minutes (and add its minutes to that bin's `minutes`).
+#
+# Minutes per pass used for the bins (1 Dec, #1134): the time from a pass's first scenario to the next pass's first scenario in the log of main's run 46705727633
+# (commit 45d7b0db, all 12 jobs green; a pass is found by its scenario labels). Every pass has a time from that run, so the medians of
+# hextable-ops reports/flow-2026-12-01.passes.json (`passMed`, 3 days) were not needed; they run 10 to 40 percent lower than this one run. Re-bin from a newer run when the bins drift.
+# actionpanel 5.2, again 11.8, aimrange 1.2, allowance 4.5, armed 3.9, base 5.4, beats 0.2, breath 0.8, bring 2.0, bringchar 1.8, cast-aims 3.7, circle
+# 3.0, classes 9.6, companions 14.6, controls 0.6, cubes 1.6, defeat 2.1, destaim 0.9, dice 2.3, dieconfirm 1.9, drawer 10.4, drift 2.9, editorbar 1.0,
+# feedback 3.2, fly 1.1, followfight 0.9, formation 2.7, glyph 1.0, grapple 5.5, healthbars 2.1, homebrew-choice 2.6, homebrew-solo 7.8, homebrew-subclass 5.8, homebrew-table 6.7, imbue 2.5, import 1.0, interface 0.4, items 3.6, keys 1.2, leap 3.4, legendary 5.3, levelup 2.4, link 1.8, log 1.8,
+# maps 3.2, meld 1.8, menuclose 7.6, menushift 1.3, models 1.4, mychars 6.5, newgame 2.8, newversion 0.5, objectaim 0.7, overgrowth 0.6, paneltabs 10.7,
+# pinch 0.1, ping 1.3, pitdepth 0.5, placeaim 1.2, portal 1.5, prompt 2.5, reactions 2.4, rewards 2.0, rolledhp 1.6, scenes 2.3, seating 1.1, slotforms
+# 5.7, spawnfind 2.5, species 1.7, speciesplay 2.3, spellcard 0.6, square 2.5, standin 5.0, stonewall 5.2, strikefirst 0.6, swapstab 1.6, symbol 0.9,
+# three 2.2, three-parity 2.0, timeline 2.4, todo 2.5, undobar 2.3, upcast 3.6, wallpick 1.0, walls 2.2, wallshape 2.6, water 1.7, waterdepth 0.6,
+# windows 1.2
+# A bin's `minutes` is the sum of its passes plus 0.5 for the job's own overhead; the sums are in the matrix below.
 
 on:
   push:
@@ -24,7 +38,7 @@ on:
       - 'package.json'
       - '.github/workflows/smoke.yml'
 
-# A newer push to a pull request cancels that pull request's older smoke run (about a dozen smoke jobs, with ci.yml's, on a free plan's 20 runners). A run on main is never cancelled.
+# A newer push to a pull request cancels that pull request's older smoke run (the smoke jobs, with ci.yml's, on a free plan's 20 runners (the queue is longer than the runners)). A run on main is never cancelled.
 concurrency:
   group: smoke-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
@@ -33,29 +47,72 @@ permissions:
   contents: read
 
 jobs:
+  # On a push to main whose merge commit has the same tree as its second parent (the branch that was merged), that tree was already tested by the pull request's run:
+  # `tested` is then true and the smoke job below is skipped (a skipped job shows grey "skipped" in the run). Pull requests and any other push: `tested` is false.
+  tree:
+    name: tree (already tested?)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      tested: ${{ steps.same.outputs.tested }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+      - id: same
+        shell: bash
+        run: |
+          tested=false
+          if [ "$GITHUB_EVENT_NAME" = push ] && [ "$GITHUB_REF" = refs/heads/main ] && git rev-parse -q --verify 'HEAD^2' >/dev/null; then
+            a="$(git rev-parse 'HEAD^{tree}')"; b="$(git rev-parse 'HEAD^2^{tree}')"
+            echo "tree of HEAD:   $a"; echo "tree of HEAD^2: $b"
+            if [ "$a" = "$b" ]; then tested=true; fi
+          fi
+          echo "tested=$tested" >> "$GITHUB_OUTPUT"
+          if [ "$tested" = true ]; then
+            echo "::notice title=Smoke skipped::this merge commit has the tree of its second parent, already tested by the pull request; the smoke jobs are skipped"
+            echo "Smoke skipped: HEAD and HEAD^2 have the same tree ($a), already tested by the pull request's run." >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "Smoke runs: not a merge commit on main with the tree of its second parent." >> "$GITHUB_STEP_SUMMARY"
+          fi
+
   smoke:
     name: smoke (${{ matrix.group }})
+    needs: tree
+    if: needs.tree.outputs.tested != 'true'
     runs-on: ubuntu-latest
-    # `minutes` is the bin's planned time: the sum of its passes' median minutes over 3 days of successful jobs (/home/claude/smoke-timings.json, 1 Dec, #1128)
-    # plus 0.5 for the job's own overhead. The homebrew parts' minutes are the old pass's 21.05 shared by the size of each part's code (they were not measured apart).
-    # `timeout` is 1.5 times that and 5 more: the worst runs of a pass were 1.3 to 1.5 times its median.
+    # `minutes` is the bin's planned time (see the top of this file); `timeout` is 1.5 times that and 5 more: the worst runs of a pass were 1.3 to 1.5 times its median.
     timeout-minutes: ${{ matrix.timeout }}
     strategy:
       fail-fast: false
       matrix:
         include:
-          - {group: g01, minutes: 20.2, timeout: 36, passes: 'base allowance feedback levelup scenes cubes editorbar followfight'}
-          - {group: g02, minutes: 20.1, timeout: 36, passes: 'menuclose standin upcast cast-aims newgame spawnfind aimrange seating'}
-          - {group: g03, minutes: 20, timeout: 35, passes: 'homebrew-table leap three-parity rewards species import spellcard'}
-          - {group: g04, minutes: 20, timeout: 35, passes: 'slotforms legendary wallshape formation defeat dieconfirm wallpick overgrowth'}
-          - {group: g05, minutes: 20, timeout: 35, passes: 'grapple armed square reactions drift rolledhp glyph waterdepth'}
-          - {group: g06, minutes: 20, timeout: 35, passes: 'mychars actionpanel maps prompt walls bringchar ping strikefirst'}
-          - {group: g07, minutes: 20, timeout: 35, passes: 'paneltabs items homebrew-choice three water menushift pitdepth'}
-          - {group: g08, minutes: 19.9, timeout: 35, passes: 'homebrew-solo stonewall log windows timeline controls breath interface'}
-          - {group: g09, minutes: 19.9, timeout: 35, passes: 'companions todo undobar link placeaim newversion'}
-          - {group: g10, minutes: 19.9, timeout: 35, passes: 'classes speciesplay swapstab portal fly objectaim pinch'}
-          - {group: g11, minutes: 19.8, timeout: 35, passes: 'drawer imbue healthbars meld keys symbol beats'}
-          - {group: g12, minutes: 19.7, timeout: 35, passes: 'again homebrew-subclass circle dice bring models destaim'}
+          - {group: companions, minutes: 15.1, timeout: 28, passes: 'companions'}
+          - {group: classes, minutes: 10.1, timeout: 21, passes: 'classes'}
+          - {group: drawer, minutes: 10.9, timeout: 22, passes: 'drawer'}
+          - {group: short1, minutes: 8.6, timeout: 18, passes: 'legendary wallpick meld'}
+          - {group: short2, minutes: 7.5, timeout: 17, passes: 'standin bring'}
+          - {group: g01, minutes: 12.3, timeout: 24, passes: 'again'}
+          - {group: g02, minutes: 11.2, timeout: 22, passes: 'paneltabs'}
+          - {group: g03, minutes: 10.5, timeout: 21, passes: 'homebrew-solo walls'}
+          - {group: g04, minutes: 10.5, timeout: 21, passes: 'menuclose reactions'}
+          - {group: g05, minutes: 10.5, timeout: 21, passes: 'homebrew-table maps pinch'}
+          - {group: g06, minutes: 10.4, timeout: 21, passes: 'mychars leap'}
+          - {group: g07, minutes: 10.2, timeout: 21, passes: 'homebrew-subclass armed'}
+          - {group: g08, minutes: 10.5, timeout: 21, passes: 'slotforms cast-aims spellcard'}
+          - {group: g09, minutes: 10.5, timeout: 21, passes: 'grapple allowance'}
+          - {group: g10, minutes: 10.5, timeout: 21, passes: 'base upcast import'}
+          - {group: g11, minutes: 10.5, timeout: 21, passes: 'actionpanel items aimrange'}
+          - {group: g12, minutes: 10.5, timeout: 21, passes: 'stonewall feedback swapstab'}
+          - {group: g13, minutes: 10.5, timeout: 21, passes: 'circle drift newgame ping'}
+          - {group: g14, minutes: 10.5, timeout: 21, passes: 'formation homebrew-choice wallshape healthbars'}
+          - {group: g15, minutes: 10.5, timeout: 21, passes: 'imbue prompt square todo'}
+          - {group: g16, minutes: 10.5, timeout: 21, passes: 'spawnfind timeline levelup dice interface'}
+          - {group: g17, minutes: 10.5, timeout: 21, passes: 'scenes undobar speciesplay three followfight'}
+          - {group: g18, minutes: 10.5, timeout: 21, passes: 'defeat rewards three-parity dieconfirm log beats'}
+          - {group: g19, minutes: 10.5, timeout: 21, passes: 'link bringchar water species rolledhp models'}
+          - {group: g20, minutes: 10.5, timeout: 21, passes: 'cubes portal menushift placeaim keys windows fly destaim'}
+          - {group: g21, minutes: 9.4, timeout: 20, passes: 'seating editorbar glyph symbol breath objectaim controls waterdepth overgrowth strikefirst pitdepth newversion'}
     env:
       # The runner image has Google Chrome and the libraries it needs; the browser is not downloaded and nothing is installed with apt.
       # The next step unsets this if the image has no Chrome.
