@@ -1248,7 +1248,52 @@ export function awayTurn(s, e, ev) {
 // `pierce`: the damage ignores Resistance and Immunity (Overchannel's Necrotic damage to its caster).
 // `source`: what dealt it, where the engine knows: `{ weapon, magical }`, the attack was made with a weapon and was magical (a spell, or a magic weapon). A `damage.taken` modifier whose
 // `when` asks `attack.weapon` or `attack.nonmagical` (Blade Ward, Investiture of Stone) applies only to damage whose source says so; damage with no source is judged by neither.
-export function damage(s, t, amount, dtype, ev, { crit = false, raw = false, cut = null, pierce = false, source = null } = {}) {
+// `chain`: the creatures a Warding Bond's share has been dealt through (`share`), so that a share is not dealt back round to one of them.
+export function damage(s, t, amount, dtype, ev, o = {}) {
+  if (t.dead) return;
+  if (!o.raw) bondHolds(s, ev, t);                         // a Warding Bond whose caster is down or too far away ends before it gives Resistance
+  const landed = [];
+  const r = hurt(s, t, amount, dtype, ev, o, landed);
+  if (!o.raw && landed.length) share(s, t, landed, ev, o.chain);
+  return r;
+}
+
+// Warding Bond (`mirror` on damage.taken; docs/specs/rules-expansion.md, "Build notes: #1148"). The effects that carry one: [{ fx, part, caster }].
+const bondsOn = (s, id) => effectsOf(s).flatMap((fx) => fx.parts.filter((p) => !p.ended && p.modifier?.op === 'mirror' && (id === undefined || p.target === id)).map((part) => ({ fx, part, caster: s.entities[fx.source] })));
+// Why a bond is over: its caster is at 0 Hit Points (or gone), or the two are more than `within` feet apart. Null while it holds, or when the engine cannot measure (no place for one of them).
+function bondWhy({ fx, part, caster }, s) {
+  const w = s.entities[part.target];
+  if (!caster || caster.dead || caster.hp <= 0) return `${caster?.name ?? 'The caster'} is at 0 Hit Points`;
+  if (w && !w.dead && caster.pos && w.pos && Number.isFinite(part.modifier.within) && apart(s, caster, w) * FT > part.modifier.within) return `${caster.name} and ${w.name} are more than ${part.modifier.within} feet apart`;
+  return null;
+}
+// The bonds on creature `t` (or all, with none), each ended that is over.
+function bondHolds(s, ev, t) {
+  for (const b of bondsOn(s, t?.id)) { const why = bondWhy(b, s); if (why) endEffect(s, ev, b.fx, why); }
+}
+// Each damage part that landed on the warded creature `t` is dealt to the caster of its bond, of the same type, as one instance; the caster's own defences apply. Magical, from no attack, no save and no creature (`by`), so no Reaction is
+// asked and no rider or ward is touched. Nothing is dealt to a caster already in the chain, so a ring of bonds does not run round. A caster the share brings to 0 Hit Points ends the bond.
+function share(s, t, landed, ev, chain) {
+  const parts = landed.filter((p) => p.amount > 0).map((p) => ({ amount: p.amount, type: p.type }));
+  if (!parts.length) return;
+  const { mirror: list } = modifiers(s, t, 'damage.taken', { target: t });
+  for (const b of list) {
+    const c = s.entities[b.by], seen = chain ?? [t.id];
+    if (!c || c.dead || seen.includes(c.id)) continue;
+    const fx = effectsOf(s).find((x) => x.id === b.fx);
+    if (!fx) continue;
+    if (c.hp <= 0) { endEffect(s, ev, fx, `${c.name} is at 0 Hit Points`); continue; }
+    if (!c.pos || !t.pos) { ev.push({ type: 'manual', actor: c.id, name: b.name, partial: true, text: `${t.name} took damage and ${c.name} takes the same: ${parts.map((p) => `${p.amount} ${p.type}`).join(' and ')}. The engine cannot measure ${b.within} feet with no place on the map, so the DM applies it.` }); continue; }
+    if (apart(s, c, t) * FT > b.within) { endEffect(s, ev, fx, `${c.name} and ${t.name} are more than ${b.within} feet apart`); continue; }
+    ev.push({ type: 'note', id: c.id, actor: t.id, text: `${b.name}: ${c.name} takes the same damage as ${t.name}` });
+    damage(s, c, parts, null, ev, { source: { weapon: false, magical: true }, chain: [...seen, c.id] });
+    if (c.hp <= 0 && effectsOf(s).includes(fx)) endEffect(s, ev, fx, `${c.name} is at 0 Hit Points`);
+  }
+}
+// After every action: a bond whose caster is down or too far from the warded creature ends (settleBonds).
+export function settleWards(s, ev) { bondHolds(s, ev, null); }
+
+function hurt(s, t, amount, dtype, ev, { crit = false, raw = false, cut = null, pierce = false, source = null } = {}, landed = []) {
   if (t.dead) return;                                      // a dart or ray that lands after an earlier one killed it (Magic Missile's darts strike together): nothing left to hurt
   const parts = Array.isArray(amount) ? amount : [{ amount, type: dtype }];
   // The mark of a rider on a hit (`dhit:<attacker>:<target>`, set where the attack is rolled) is taken here whatever comes of the damage; `riding` says it was there.
@@ -1296,6 +1341,7 @@ export function damage(s, t, amount, dtype, ev, { crit = false, raw = false, cut
     const ref = cut ? base[pi] : p.amount;                 // after a reaction's cut, Resistance is judged against what was left
     const note = n === 0 && ref > 0 ? 'immune' : resisted && vulnerable && ref > 0 ? 'resisted and vulnerable' : n < ref ? 'resisted' : n > ref ? 'vulnerable' : undefined;
     total += n;
+    landed.push({ amount: n, type: p.type });
     const soak = raw ? 0 : Math.min(t.tempHp ?? 0, n);
     if (soak) t.tempHp -= soak;
     lost += n - soak;
@@ -2546,6 +2592,7 @@ export function settleImbue(s, ev) {
 // holds), one whose bond ends when its master dies and whose master is dead, and one farther than its leash
 // from its master, leave the map (vanish). In the order the creatures are kept, so it replays exactly.
 export function settleBonds(s, ev) {
+  settleWards(s, ev);                                                  // a Warding Bond whose caster is down or too far away (`bondHolds`)
   settleImbue(s, ev);                                                  // a weapon no longer held is no longer imbued (imbue.js)
   settleRiders(s, ev);
   // A creature banished for good (ON.banishEnd): out of the demiplane's reach and out of the game, as any creature that vanishes goes.

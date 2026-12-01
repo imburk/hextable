@@ -112,6 +112,7 @@ export const OP_WORDS = {
   floor: (v, h) => `any d20 roll lower than ${v} counting as ${v} on ${h}`,
   proficient: (v, h) => `proficiency on ${h}`,
   critDie: (v, h) => `${v} added to ${h}`,
+  mirror: (v, h) => `the caster takes the same damage, among ${h}`,
   retort: (v, h) => `${v} dealt to the attacker of a hit among ${h}`,
   mul: (v, h) => `${h} multiplied by ${v}`,
   deny: (v, h) => `no benefit from ${h}`,
@@ -291,7 +292,7 @@ const STEP_KEYS = {
   modifier: ['ends', 'to'], confuse: ['ends'], move: ['dir', 'largest'], fall: [], set: ['of', 'from'], reveal: [], resource: [], counter: [], teleport: ['see', 'familiarity', 'bring'], cure: [], kill: [], remains: [],
   endConcentration: [], maxHp: [], imbue: [], grant: [], stabilize: [], resize: [], polymorph: ['cr', 'types', 'not', 'size', 'keep', 'early'], meld: [], banish: ['home', 'forever'], glyph: [], portal: [], light: ['replaces'], dispel: ['dc', 'zones'], revive: ['within', 'unit'], eachTurn: ['atZero'], afterEnd: [], extraAction: [], bonusAct: [], endSpell: [], release: [], arm: [], command: [], ward: [], sense: ['feet'], cut: [], cut: [], water: [], overgrow: [], objects: [], wall: [], upfall: [], manual: [], summon: ['forms', 'types', 'variants', 'count', 'reassert', 'on', 'over', 'one', 'bond'],
 };
-const MOD_KEYS = ['on', 'op', 'value', 'types', 'scope', 'against', 'uses', 'once', 'onFail', 'cost', 'except', 'stack', 'spell', 'from', 'magic', 'when', 'atLeast', 'fades', 'inZone', 'opposite'];
+const MOD_KEYS = ['on', 'op', 'value', 'types', 'scope', 'against', 'uses', 'once', 'onFail', 'cost', 'except', 'stack', 'spell', 'from', 'magic', 'when', 'atLeast', 'fades', 'inZone', 'opposite', 'within'];
 
 //   ctx (all optional):
 //     pack     the id of the homebrew pack the entry belongs to. With it (or, without it, an id in the entry's own `source`, "homebrew:<pack>", or an id
@@ -1829,6 +1830,11 @@ function modPhrase(m, at) {
     this.num(`${at}.value`, m.value, 'dice');
     const kind = ty === 'chosen' ? 'the chosen type' : ty;
     return `${m.value} damage dealt to a creature whose attack roll hits it, of ${m.opposite === true ? `the type that answers ${kind} (Cold is answered with Fire, Fire with Cold)` : kind}, with no Reaction, save or attack roll`;
+  }
+  if (op === 'mirror') {      // #1148: Warding Bond, the damage shared with the caster
+    if (hook !== 'damage.taken' || !isInt(m.within) || m.within < 5 || m.within > 120) { this.bad(`${at}: mirror is on damage.taken, with \`within\` feet (5 to 120).`); return 'a shared damage the reader cannot read'; }
+    this.num(`${at}.within`, m.within, 'feet');
+    return `each time the creature takes damage (after its own Resistance and the rest), the spell's caster takes the same amount, of the same type and through its own defences; the spell ends when the two are more than ${m.within} feet apart or the caster is at 0 Hit Points`;
   }
   if (op === 'critDie') {      // #1042: more of the weapon's own die on a Critical Hit
     const n = m.value;
