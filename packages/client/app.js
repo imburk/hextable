@@ -754,7 +754,7 @@ const CP = initCompanions({ state: () => S, act: (a) => act(a), toast: (m) => to
 // A spell cast from an item (the Items tab arms it with `mode.item = { key, which, base, level? }`) is sent as `use` with the same aim fields; a class's own casting as `cast`.
 // An item casts at the lowest caster level, at `level` when extra charges raise it.
 const castAct = (aim) => (mode.again
-  ? againAct(selId, mode.again, aim, !!againChoice(SPELLS[mode.id]))       // #1011: a spell's later action: the cast's own aim, sent as `again`
+  ? againAct(selId, mode.again, aim, !!againChoice(SPELLS[mode.id]), !!mode.other)       // #1011: a spell's later action: the cast's own aim, sent as `again`
   : mode.item
   ? { type: 'use', actor: selId, item: mode.item.key, which: mode.item.which, ...(mode.item.level > mode.item.base ? { level: mode.item.level } : {}), ...aim }
   : { type: 'cast', actor: selId, spell: mode.id, ...(mode.deliver ? { deliver: mode.deliver } : {}), ...slotArg(S.entities[selId], SPELLS[mode.id]), ...aim });
@@ -772,19 +772,19 @@ const selfCast = (e, id) => {
   act({ type: 'cast', actor: e.id, spell: id, ...slotArg(e, sp), ...chosen(sp) });
 };
 // A spell with nothing to aim when it is cast: one on its caster, or (#1019) one whose cast only opens its later action (`again.open`: the engine reads no aim), unless the mode is that later action's.
-const unaimed = (sp) => castsUnaimed(sp, !!mode.again);
+const unaimed = (sp) => castsUnaimed(sp, !!mode.again, !!mode.other);
 // #1034: the spell the aim reads: the later action's own record when the mode is a later action with an aim of its own (its target and range), else the spell.
 // #1064: the area is laid out at the slot picked (or the item's level), as the engine casts it; a later action of a running spell has its own area.
-const aimOf = () => { const sp = aimSpell(SPELLS[mode.id], !!mode.again); return mode.again ? sp : sizedAt(sp, mode.item ? mode.item.level ?? mode.item.base : slotOf(S.entities[selId], sp)); };
+const aimOf = () => { const sp = aimSpell(SPELLS[mode.id], !!mode.again, !!mode.other); return mode.again ? sp : sizedAt(sp, mode.item ? mode.item.level ?? mode.item.base : slotOf(S.entities[selId], sp)); };
 // Who a spell mode may be aimed at, as the engine lists them (a later action of its own: by its own range).
-const spellTargets = (e, sp) => (mode.again && laterSpell(SPELLS[mode.id]) ? laterTargets(S, e, sp) : targetsFor(S, e, { spell: mode.id }));
+const spellTargets = (e, sp) => (mode.again && laterSpell(SPELLS[mode.id], !!mode.other) ? laterTargets(S, e, sp) : targetsFor(S, e, { spell: mode.id }));
 // #1011: a spell's later action. Nothing to aim ('same', or a spell on its caster): one tap sends it. Otherwise the cast's own aim (area, line, creatures) is armed with `mode.again`.
 // The zone move being aimed (#1019), or null: { name, feet, from, area } of the running effect `mode.again`, read from the state each time (the area may have moved).
-const zoneMove = () => (mode.kind === 'spell' && mode.again && SPELLS[mode.id]?.def.again?.move ? moveOf(S, mode.again) : null);
+const zoneMove = () => (mode.kind === 'spell' && mode.again && !mode.other && SPELLS[mode.id]?.def.again?.move ? moveOf(S, mode.again) : null);
 function startAgain(e, o, armed) {
   const sp = SPELLS[o.spell];
   if (armed) return setMode(MOVE);
-  if (o.aim !== 'new' && o.aim !== 'move') return act(againAct(e.id, o.effect));
+  if (o.aim !== 'new' && o.aim !== 'move') return act(againAct(e.id, o.effect, {}, false, !!o.other));
   setMode(againMode(o, sp));       // 'move' (#1019): the same mode; the hint, the highlight and the action sent are the zone's move (`zoneMove`)
 }
 function startSpell(e, id, armed) {
@@ -1297,7 +1297,7 @@ function refresh() {
           { const ask = isWard(sp) && aimed ? wardWords(sp, mode) : null; if (ask) { hint = ask; go = false; } }       // Magic Circle: at least one kind before the die confirms
           const far = reachAim(e, hl, sp.name, sp.area, sp.range);
           if (far) { hint = far; go = false; }
-          if (mode.again && laterSpell(SPELLS[mode.id]) && sp.area.shape !== 'emanation') {       // #1034: a player is offered only cells the party has seen for a point aim, as the engine holds them to
+          if (mode.again && laterSpell(SPELLS[mode.id], !!mode.other) && sp.area.shape !== 'emanation') {       // #1034: a player is offered only cells the party has seen for a point aim, as the engine holds them to
             const player = !isDM(), why = laterWhy(S, e, sp, mode.aim, { player });
             if (player && hl.range) hl.range = exploredOnly(S, e, hl.range);
             if (why) { hint = why; go = false; hl.areaBad = true; }

@@ -11,7 +11,7 @@ cpSync(join(here, '../../rules/src'), join(tmp, 'shared'), { recursive: true });
 cpSync(join(here, '..'), tmp, { recursive: true, filter: (p) => !/[\\/](vendor|test)$/.test(p) });
 after(() => rmSync(tmp, { recursive: true, force: true }));
 const imp = (f) => import(pathToFileURL(join(tmp, f)));
-const { againAim, againOffers, againRows, againAct, againMode, againLine } = await imp('againaim.js');
+const { againAim, againOffers, againRows, againAct, againMode, againLine, laterSpell } = await imp('againaim.js');
 const { bonusRows, groupRows } = await imp('actionpanel.js');
 const { SPELLS } = await imp('shared/content/index.js');
 const { apply, current } = await imp('shared/engine.js');
@@ -97,4 +97,29 @@ test('what is sent: the effect, and only the cast\'s own aim fields', () => {
 test('the log line', () => {
   assert.equal(againLine({ type: 'act', action: 'again:call-lightning', name: 'Call Lightning' }, 'Mira'), 'Mira uses Call Lightning again.');
   assert.equal(againLine({ type: 'act', action: 'dodge', name: 'Dodge' }, 'Mira'), null);
+});
+
+test('a spell with a second form (Dispel Evil and Good) has two rows, named by what each does, and the second sends other: true (#1121)', () => {
+  const s = game();
+  s.entities.wizard.spells.push('dispel-evil-and-good');
+  fight(s);
+  ok(apply(s, { type: 'cast', actor: 'wizard', spell: 'dispel-evil-and-good', slot: 5 }, DM));
+  const fx = s.effects.find((x) => x.spell === 'dispel-evil-and-good');
+  assert.ok(fx, 'the spell runs');
+  const rows = againRows(s, s.entities.wizard);
+  assert.deepEqual(rows.map((r) => r.label), ['Dispel Evil and Good: send home', 'Dispel Evil and Good: free from enchantment']);
+  assert.notEqual(rows[0].id, rows[1].id);
+  assert.equal(rows[0].again.other, undefined);
+  assert.equal(rows[1].again.other, true);
+  assert.equal(againAim(SPELLS['dispel-evil-and-good'], true), 'new');
+  const m = againMode(rows[1].again, SPELLS['dispel-evil-and-good']);
+  assert.equal(m.other, true);
+  assert.equal(againMode(rows[0].again, SPELLS['dispel-evil-and-good']).other, undefined);
+  assert.equal(laterSpell(SPELLS['dispel-evil-and-good'], true).aim, 'creature');
+  assert.notEqual(laterSpell(SPELLS['dispel-evil-and-good'], true), laterSpell(SPELLS['dispel-evil-and-good']));
+  assert.equal(laterSpell(SPELLS['dispel-evil-and-good'], true), laterSpell(SPELLS['dispel-evil-and-good'], true), 'one record each time');
+  assert.deepEqual(againAct('wizard', fx.id, { target: 'x' }, false, true), { type: 'again', actor: 'wizard', effect: fx.id, other: true, target: 'x' });
+  assert.deepEqual(againAct('wizard', fx.id, { target: 'x' }), { type: 'again', actor: 'wizard', effect: fx.id, target: 'x' });
+  assert.equal(laterSpell(SPELLS['call-lightning'], true), null, 'a spell without `other` has no second form');
+  assert.equal(againRows(game(), game().entities.wizard).length, 0);
 });

@@ -1,4 +1,4 @@
-import { sleep, scenario, shown, wait, state, open, playSolo, tapAt, onCanvas, closePanels, closeMenu, openTab, waitShown, panelTab, chip, spawnNear, waitDie } from './lib.mjs';
+import { sleep, scenario, shown, wait, state, open, playSolo, tapAt, onCanvas, closePanels, closeMenu, openTab, waitShown, panelTab, chip, spawnNear, waitDie, tapGuarded } from './lib.mjs';
 
 // ---------- a spell's later action (issue #1011, engine #1009) ----------
 // A level 5 druid casts Call Lightning (set up through `act`). On her next turn the Action tab has "Call Lightning again": a tap arms the cast's own aim, a tap on the map marks the point
@@ -517,6 +517,128 @@ export default async function again(browser, url) {
           if (got.failed && !got.second.includes('unconscious')) throw new Error(`the save failed but the goblin is not Unconscious (the choice sent): ${JSON.stringify(got)}`);       // a saved goblin shows nothing: the sent choice is then unit-tested only
           await wait(page, () => window.hextable.mode.kind !== 'spell', null, 8000);
           await shot('18-again-sent');
+        });
+      } finally { await ctx.close(); }
+    });
+  }
+
+  // #1121 (DEBT T149 (4)): a spell with a second later action (`again.other`, engine #1119): Dispel Evil and Good. A level 10 cleric casts it (set up through `act`); on her next turn the Action tab has two rows,
+  // "Dispel Evil and Good: send home" (Dismissal) and "...: free from enchantment" (Break Enchantment). The second arms with `mode.other`, aims at a touched creature (a charmed ally, charmed by an imp),
+  // and its tap sends `other: true`: no save is rolled and the ally is free. The spell ended with the action, so she casts it again and the first row, aimed at an imp within 5 feet, makes it save (Dismissal).
+  for (const [name, opts] of SIZES) {
+    await scenario(`Dispel Evil and Good's two functions at ${name}`, async (run) => {
+      const touch = !!opts.hasTouch, ctx = await browser.newContext(opts);
+      try {
+        const page = await ctx.newPage();
+        run.watch(page);
+        const shot = async (n) => { if (process.env.SMOKE_SHOTS) await page.screenshot({ path: `${process.env.SMOKE_SHOTS}/again-${n}-${touch ? 'phone' : 'desktop'}.png` }); };
+        const { view, tapHex, idle, turn } = tools(page, touch);
+        const confirm = async () => { await idle(); await sleep(500); await waitDie(page); if (touch) await page.locator('#btn-menu').tap(); else await page.locator('#btn-menu').click(); };
+        let sera, ally, imp1, imp2, fx;
+        const myTurn = async (what) => {
+          for (let i = 0; i < 60; i++) {
+            const cur = await turn();
+            if (cur === sera && (await state(page, (S) => S.encounter.budget.action)) > 0 && !(await page.evaluate(() => window.hextable.timeline.busy()))) return;
+            await page.evaluate((x) => window.hextable.act({ type: 'endTurn', actor: x }), cur);
+            await idle();
+          }
+          throw new Error(`it never became Sera's turn ${what}`);
+        };
+        const cast = async () => {
+          await page.evaluate((f) => window.hextable.act({ type: 'cast', actor: f, spell: 'dispel-evil-and-good', slot: 5 }), sera);
+          await wait(page, () => window.hextable.state.effects.some((x) => x.spell === 'dispel-evil-and-good'), null, 10000);
+          await idle();
+          fx = await state(page, (S) => S.effects.find((x) => x.spell === 'dispel-evil-and-good').id);
+        };
+        const rows = async () => {
+          await closePanels(page); await chip(page, 'Sera'); await panelTab(page, 'cost:action');
+          return page.evaluate((f) => ['', ':other'].map((k) => { const r = document.querySelector(`#ap-cost [data-row="again:${f}${k}"]`); return r ? { text: r.textContent, off: r.classList.contains('off') } : null; }), fx);
+        };
+
+        await run.do('a level 10 cleric with Dispel Evil and Good, a charmed ally and two imps beside her, a fight', async () => {
+          await open(page, url); await playSolo(page);
+          await page.evaluate(async () => {
+            const D = await import('./shared/derive.js'), h = window.hextable;
+            const rec = D.derive({ name: 'Sera', class: 'cleric', level: 10, abilities: { str: 10, dex: 12, con: 14, int: 10, wis: 18, cha: 12 }, skills: [], spells: ['dispel-evil-and-good'] }).record;
+            h.act({ type: 'addCharacter', record: rec, at: { q: -4, r: 3, z: 0 } });
+          });
+          await wait(page, () => Object.values(window.hextable.state.entities).some((e) => e.name === 'Sera'));
+          sera = await state(page, (S) => Object.values(S.entities).find((e) => e.name === 'Sera').id);
+          imp1 = await spawnNear(page, 'imp', { near: sera, radius: 1, min: 1, name: 'ImpOne' });
+          imp2 = await spawnNear(page, 'imp', { near: sera, radius: 1, min: 1, name: 'ImpTwo' });
+          ally = await state(page, (S, me) => Object.values(S.entities).find((e) => e.side === 'party' && e.id !== me).id, sera);
+          const at = await state(page, (S, [me, a, b]) => {
+            const near = (p) => [{ q: p.q + 1, r: p.r }, { q: p.q - 1, r: p.r }, { q: p.q, r: p.r + 1 }, { q: p.q, r: p.r - 1 }, { q: p.q + 1, r: p.r - 1 }, { q: p.q - 1, r: p.r + 1 }];
+            const taken = new Set(Object.values(S.entities).map((e) => `${e.pos.q},${e.pos.r}`));
+            return near(S.entities[me].pos).filter((h) => !taken.has(`${h.q},${h.r}`));
+          }, [sera, imp1, imp2]);
+          for (const h of at) {
+            await page.evaluate(([a, to]) => window.hextable.act({ type: 'place', actor: a, to }), [ally, h]);
+            await sleep(400);
+            const p = await state(page, (S, a) => S.entities[a].pos, ally);
+            if (p.q === h.q && p.r === h.r) break;
+          }
+          const d = await state(page, (S, [me, a, i1, i2]) => [a, i1, i2].map((x) => { const A = S.entities[me].pos, B = S.entities[x].pos; return Math.max(Math.abs(A.q - B.q), Math.abs(A.r - B.r), Math.abs(A.q + A.r - B.q - B.r)); }), [sera, ally, imp1, imp2]);
+          if (d.some((x) => x > 1)) throw new Error(`not all within 5 ft: ${JSON.stringify(d)}`);
+          await page.evaluate((t) => { document.getElementById('dm-auto').checked = false; window.hextable.act({ type: 'startEncounter', center: window.hextable.state.entities[t].pos, radius: 14 }); }, imp1);
+          await wait(page, () => window.hextable.state.encounter, null, 8000);
+          await idle();
+          await myTurn('to cast');
+        });
+
+        await run.do('Sera casts it (through act); the ally is charmed by an imp', async () => {
+          await cast();
+          await page.evaluate((a) => window.hextable.act({ type: 'condition', actor: a, condition: 'charmed', on: true }), ally);
+          await wait(page, (a) => window.hextable.state.entities[a].cond.charmed, ally);
+          await page.evaluate(([a, i]) => { window.hextable.state.entities[a].cond.charmed.source = i; }, [ally, imp1]);       // who gave it: a DM's condition has no giver
+          const src = await state(page, (S, a) => S.entities[a].cond.charmed.source, ally);
+          if (src !== imp1) throw new Error('the charm giver could not be set on the page\'s engine');
+        });
+
+        await run.do('on her next turn the Action tab has both rows, named by what they do', async () => {
+          await myTurn('with the spell running');
+          const r = await rows();
+          if (!r[0] || !r[1] || r[0].off || r[1].off) throw new Error(`rows: ${JSON.stringify(r)}`);
+          if (!/Dispel Evil and Good: send home/.test(r[0].text) || !/Dispel Evil and Good: free from enchantment/.test(r[1].text)) throw new Error(`names: ${JSON.stringify(r)}`);
+          await shot('19-two-rows');
+        });
+
+        await run.do('Break Enchantment: the second row arms the second form, a tap on the charmed ally and the die send it: no save, the charm is gone, the spell ends', async () => {
+          await page.click(`#ap-cost [data-row="again:${fx}:other"]`);
+          await wait(page, (f) => window.hextable.mode.kind === 'spell' && window.hextable.mode.again === f && window.hextable.mode.other === true, fx);
+          await closePanels(page);
+          await tapGuarded(page, touch, ally);
+          await wait(page, () => window.hextable.mode.picked?.length === 1 || window.hextable.mode.pinned);
+          await shot('20-break-aimed');
+          const n0 = await state(page, (S) => S.timeline.length);
+          await confirm();
+          await wait(page, (n) => window.hextable.state.timeline.slice(n).some((e) => e.type === 'act' && e.action === 'again:dispel-evil-and-good'), n0, 15000);
+          await idle();
+          const got = await page.evaluate(([n, a]) => { const S = window.hextable.state, ev = S.timeline.slice(n); return { saves: ev.filter((e) => e.type === 'save').length, charmed: !!S.entities[a].cond.charmed, running: S.effects.some((x) => x.spell === 'dispel-evil-and-good') }; }, [n0, ally]);
+          if (got.saves || got.charmed || got.running) throw new Error(`Break Enchantment did not do what it says: ${JSON.stringify(got)}`);
+          await wait(page, () => window.hextable.mode.kind !== 'spell', null, 8000);
+          await shot('21-break-sent');
+        });
+
+        await run.do('cast again; the first row, aimed at an imp, is Dismissal: the imp makes a save (and may be sent home)', async () => {
+          await myTurn('to cast again');
+          await cast();
+          await myTurn('with the spell running again');
+          const r = await rows();
+          if (!r[0] || !r[1]) throw new Error(`rows: ${JSON.stringify(r)}`);
+          await page.click(`#ap-cost [data-row="again:${fx}"]`);
+          await wait(page, (f) => window.hextable.mode.kind === 'spell' && window.hextable.mode.again === f && !window.hextable.mode.other, fx);
+          await closePanels(page);
+          await tapGuarded(page, touch, imp2);       // a pawn stands between the camera and the imp: the tap must land on the imp itself
+          await wait(page, () => window.hextable.mode.picked?.length === 1 || window.hextable.mode.pinned);
+          await shot('22-dismissal-aimed');
+          const n0 = await state(page, (S) => S.timeline.length);
+          await confirm();
+          await wait(page, (n) => window.hextable.state.timeline.slice(n).some((e) => e.type === 'act' && e.action === 'again:dispel-evil-and-good'), n0, 15000);
+          await idle();
+          const got = await page.evaluate(([n, i]) => { const S = window.hextable.state, ev = S.timeline.slice(n); return { save: ev.some((e) => e.type === 'save' && e.id === i), gone: !S.entities[i] || !!S.entities[i].vanished || !!S.entities[i].melded }; }, [n0, imp2]);
+          if (!got.save && !got.gone) throw new Error(`Dismissal rolled nothing: ${JSON.stringify(got)}`);
+          await shot('23-dismissal-sent');
         });
       } finally { await ctx.close(); }
     });
