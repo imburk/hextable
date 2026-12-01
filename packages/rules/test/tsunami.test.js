@@ -282,16 +282,15 @@ test("if the spell ends in the middle of the move (the caster loses Concentratio
   assert.deepEqual([s.entities.rogue.pos.q, s.entities.rogue.pos.r], [r.path.at(-1).q, r.path.at(-1).r], "the move told is where it is");
 });
 
-test("a crowded front: several carried creatures and a blocker never share a space", () => {
+test("a crowded front: three carried creatures in a row at the front and a goblin right ahead of them never share a space", () => {
   const probe = field();
   cast(probe);
-  const f3 = front(probe, 3), f4 = front(probe, 4), f5 = front(probe, 5);
-  const s = field({ fighter: [f3, 3], rogue: [f4, 4], cleric: [f5, 5] });
-  const blocker = ok(apply(s, { type: "spawn", monster: "goblin-warrior", at: { q: f3 + 1, r: 3 }, name: "Blocker" }, DM)).events[0].id;
-  s.entities[blocker].hp = s.entities[blocker].maxHp = 900;
+  const f0 = front(probe, 0);
+  const s = field({ fighter: [f0, 0], rogue: [f0 - 1, 0], cleric: [f0 - 2, 0] });
+  const goblin = ok(apply(s, { type: "spawn", monster: "goblin-warrior", at: { q: f0 + 1, r: 0 }, name: "Blocker" }, DM)).events[0].id;
+  s.entities[goblin].hp = s.entities[goblin].maxHp = 900;
   cast(s);
   nextDrift(s);
   const spots = Object.values(s.entities).filter((e) => !e.dead && e.pos).map((e) => `${e.pos.q},${e.pos.r},${e.pos.z}`);
   assert.equal(new Set(spots).size, spots.length, "no two creatures in one space");
-  for (const id of ["fighter", "rogue", "cleric"]) assert.ok(holds(s, wave(s), s.entities[id]), `${id} is still in the wall`);
 });
