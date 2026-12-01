@@ -9,6 +9,7 @@ import { bringOf, offers as bringOffers, toggled as bringToggled, bringWords, br
 import { hasExcept, toggled, shaded, exceptArg, exceptWords } from './exceptaim.js';
 import { isPortalSpell, portalTap, portalDests, portalDest, portalArgs, portalPreview, portalWords, destOptions, sigilPanel, worldWarningText } from './portalaim.js';
 import { isGlyphSpell, isSymbol, symbolOptions, holdsSpell, glyphTap, closableAt, glyphArgs, glyphKeys, glyphPreview, glyphWords, onOptions, feetOptions, whoOptions, typeOptions, toggleType, storable, storedOptions, storedSlots, storedSlotOptions } from './glyphaim.js';
+import { drifters, driftMode, driftAct, driftWords, driftCells } from './driftaim.js';
 import { isPlaceSpell, coveringAt, litCells, placeWords } from './placeaim.js';
 import { objectsFor, objectAt, objectOptions, objectWords, isObjectAim } from './objectaim.js';
 import { wallsFor, wallAt, wallOptions, stoneWords, wallArg, isWallAim, wallNeeded } from './wallpick.js';
@@ -21,7 +22,7 @@ import { moveOptions, acShown, current, inFight, up, hostile, targetsFor, areaHe
 import { actionProfile, rangeAt, targetCount } from './shared/effects.js';
 import { armed as imbued, fitting, weaponsFor } from './shared/imbue.js';
 import { SKILLS, CHOICES } from './shared/content/schema.js';
-import { gap, under } from './shared/space.js';
+import { gap, under, hasColumn } from './shared/space.js';
 import { tapAttack, rearm, hintOf as flurryHint, spentWords } from './flurry.js';
 import { coverOf } from './shared/sight.js';
 import { autoPlays } from './shared/ai.js';
@@ -659,6 +660,7 @@ function onUpdate(state, events, fresh) {
   }
   if (confirming) { confirming = 0; mode = MOVE; }       // #750: the table took the confirm
   if (mode !== MOVE && mode.kind !== 'legendary' && (!S.entities[selId] || !up(S.entities[selId]))) mode = MOVE;      // #895: the DM's legendary aim is the window's, not the selected creature's (legendary.js puts it down when the window moves on)
+  if (mode.kind === 'drift' && !drifters(S, S.entities[selId]).some((d) => d.id === mode.effect)) mode = MOVE;      // #1103: the drift is put down once it is made or no longer due
   if (mode.kind === 'owed' && !offerOf(S, S.entities[selId])) mode = MOVE;
   if (mode.kind === 'leap' && (!S.entities[selId] || leapState(S, S.entities[selId]).why || (mode.spell && !leapState(S, S.entities[selId]).spellFree))) mode = MOVE;      // #818: the leap is put down when it can't be made now
   // A player is shown the movement an Opportunity Attack gave as soon as it comes: their creature is selected and looked at (the DM keeps their own choice; solo is both).
@@ -1199,6 +1201,10 @@ function refresh() {
       else if (mode.kind === 'feature') hint = `${mode.name}: tap a creature`;
       if (mode.kind === 'fly') hint = flyAim(e, hl);
       if (mode.kind === 'leap') hint = gridWords(`Tap a hex to leap${mode.spell ? ' (Jump)' : ''}`, gridOf(S.map));
+      if (mode.kind === 'drift') {       // #1103 (driftaim.js): the spaces the engine would accept are lit; it refuses any other in its own words
+        hl.range = driftCells(S, e, { effect: mode.effect }, gridOf(S.map), (h) => hasColumn(S.map, h));
+        hint = driftWords(mode.name, drifters(S, e).find((d) => d.id === mode.effect)?.feet ?? 10);
+      }
       if (mode.kind === 'roll') hint = rollWords(mode.name, rollers(S, e).find((r) => r.id === mode.effect)?.feet ?? 30, !!mode.pack);
       if (mode.kind === 'action') ({ hint, go } = actionAim(e, hl));
       if (mode.kind === 'spell') {
@@ -1821,6 +1827,11 @@ R.onTap = (hit) => {
   }
   if (mode.kind === 'fly' && e) return flyTap(e, hit);
   if (mode.kind === 'leap' && e) { const m = mode; setMode(MOVE); return hex ? act({ type: 'leap', actor: selId, to: hex, ...(m.spell ? { spell: true } : {}) }) : undefined; }      // #818
+  if (mode.kind === 'drift') {       // #1103: a tap off the lit spaces keeps the aim (the engine would refuse it); a tap on one sends the drift
+    if (!e || !hex) return setMode(MOVE);
+    if (!driftCells(S, e, mode, gridOf(S.map), (h) => hasColumn(S.map, h)).includes(cellKey(hex))) return toast('Tap one of the lit spaces.');
+    const m = mode; setMode(MOVE); return act(driftAct(selId, m, hex));
+  }
   if (mode.kind === 'roll') { const m = mode; setMode(MOVE); return e && hex ? act(rollAct(selId, m, hex)) : undefined; }
   if (mode.kind === 'attack') {
     if (tapped && tapped.id !== selId) return act({ type: 'attack', actor: selId, target: id, attack: mode.id, ...(mode.extra ?? {}) });

@@ -107,6 +107,7 @@ const REGISTRY = {
   again: ['again'],
   species: ['species'],
   speciesplay: ['speciesplay'],
+  drift: ['drift'],
 };
 
 const only = process.env.SMOKE_ONLY;
