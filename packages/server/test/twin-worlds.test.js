@@ -4086,7 +4086,7 @@ const holdFor = (w, hp) => {
   w.state.entities.fighter.cond.restrained = { source: by.id, effect: fx.id };
   Object.assign(by, { hp, saveBonus: { con: 100 } });      // its Constitution save holds the spell whatever the damage; only dropping to 0 ends it
 };
-const shieldCase = (label, hide, plain, guard = true) => (guard ? test : test.todo)(`fire shield: a hiding attacker that ${label} and hits the caster in melee with Stealth Attack is sent the same as when it was not`, () => {
+const shieldCase = (label, hide, plain, todo = false) => test(`fire shield: a hiding attacker that ${label} and hits the caster in melee with Stealth Attack is sent the same as when it was not`, todo ? { todo } : {}, () => {
   const { hidden } = twin({ players: ["Pat"], seed: 7, setup: shielded, steps: shieldSteps }, { hide, plain });
   const g = byName(hidden.w, "Ghost");
   assert.ok(g.hp < 900 || g.dead, "the hidden case happened: the shield's damage was dealt to it");
@@ -4096,4 +4096,4 @@ const shieldCase = (label, hide, plain, guard = true) => (guard ? test : test.to
 // Without `actor` on the shield's note (engine/resolve.js `retort`) the first two fail: the note names the caster and tells the party something hit it from a creature they cannot see.
 shieldCase("survives the shield", (w) => { byName(w, "Ghost").hp = 800; }, (w) => { byName(w, "Ghost").hp = 900; });
 shieldCase("the shield kills", (w) => { byName(w, "Ghost").hp = 1; }, (w) => { byName(w, "Ghost").hp = 900; });
-shieldCase("concentrates on a spell holding the fighter", (w) => holdFor(w, 1), (w) => holdFor(w, 900), false);   // todo: the party is sent the spell ending (condEnd, effectEnd) when its hidden concentrator is killed; a durations/view change outside #1132 (the lead files the issue)
+shieldCase("concentrates on a spell holding the fighter", (w) => holdFor(w, 1), (w) => holdFor(w, 900), "#1133 the party is sent the spell ending (condEnd, effectEnd) when its hidden concentrator is killed");
