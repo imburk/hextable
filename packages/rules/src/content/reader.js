@@ -288,7 +288,7 @@ const SPELL_KEYS = ['id', 'name', 'source', 'level', 'school', 'classes', 'time'
 const STEP_KEYS = {
   attack: ['kind', 'bonus', 'advantageIf'], save: ['half', 'dc', 'advantageIf', 'types'], damage: ['type', 'times', 'withHit'], heal: ['addMod', 'atLeast'], tempHp: ['addMod', 'atLeast'], condition: ['ends', 'escape', 'largest', 'holds', 'escapeDis', 'whileHeld'],
   modifier: ['ends', 'to'], confuse: ['ends'], move: ['dir', 'largest'], fall: [], set: ['of', 'from'], reveal: [], resource: [], counter: [], teleport: ['see', 'familiarity', 'bring'], cure: [], kill: [], remains: [],
-  endConcentration: [], maxHp: [], imbue: [], grant: [], stabilize: [], resize: [], polymorph: ['cr', 'types', 'not', 'size', 'keep', 'early'], meld: [], banish: ['home'], glyph: [], portal: [], light: ['replaces'], dispel: ['dc', 'zones'], revive: ['within', 'unit'], eachTurn: ['atZero'], afterEnd: [], extraAction: [], bonusAct: [], endSpell: [], release: [], arm: [], command: [], ward: [], sense: ['feet'], cut: [], cut: [], water: [], overgrow: [], objects: [], wall: [], upfall: [], manual: [], summon: ['forms', 'types', 'variants', 'count', 'reassert', 'on', 'over', 'one', 'bond'],
+  endConcentration: [], maxHp: [], imbue: [], grant: [], stabilize: [], resize: [], polymorph: ['cr', 'types', 'not', 'size', 'keep', 'early'], meld: [], banish: ['home', 'forever'], glyph: [], portal: [], light: ['replaces'], dispel: ['dc', 'zones'], revive: ['within', 'unit'], eachTurn: ['atZero'], afterEnd: [], extraAction: [], bonusAct: [], endSpell: [], release: [], arm: [], command: [], ward: [], sense: ['feet'], cut: [], cut: [], water: [], overgrow: [], objects: [], wall: [], upfall: [], manual: [], summon: ['forms', 'types', 'variants', 'count', 'reassert', 'on', 'over', 'one', 'bond'],
 };
 const MOD_KEYS = ['on', 'op', 'value', 'types', 'scope', 'against', 'uses', 'once', 'onFail', 'cost', 'except', 'stack', 'spell', 'from', 'magic', 'when', 'atLeast', 'fades', 'inZone'];
 
@@ -832,9 +832,18 @@ class Reading {
     const g = this.def.again;
     if (g === undefined) return;
     if (!isObj(g)) return this.bad('`again` is not an object.');
-    this.odd(g, ['time', 'aim', 'open', 'move', 'unsaved', 'target', 'range', 'effects', 'higher'], '`again`');
+    this.odd(g, ['time', 'aim', 'open', 'move', 'unsaved', 'target', 'range', 'effects', 'higher', 'ends', 'other'], '`again`');
     if (g.time !== 'action' && g.time !== 'bonus') return this.bad('`again.time` is not "action" or "bonus".');
-    if (['target', 'range', 'effects', 'higher'].some((k) => g[k] !== undefined)) return this.laterOwn(g);
+    if (['target', 'range', 'effects', 'higher'].some((k) => g[k] !== undefined)) {
+      if (g.ends !== undefined && g.ends !== true) return this.bad('`again.ends` is not true.');
+      if (g.other !== undefined && !isObj(g.other)) return this.bad('`again.other` is not an object.');
+      this.laterOwn(g);
+      // The second function (`again.other`, engine/casting.js: the action's `other: true`), read as the first is, under its own heading.
+      if (isObj(g.other)) { this.odd(g.other, ['target', 'range', 'effects', 'higher'], '`again.other`'); this.laterOwn({ time: g.time, ...g.other }, 'again.other'); }
+      if (g.ends === true) this.line(`${isObj(g.other) ? 'Doing either of the two later actions' : 'The later action'} ends the spell: once it is done the spell is over (its Concentration with it, and everything it put on a creature).`);
+      return;
+    }
+    if (g.ends !== undefined || g.other !== undefined) return this.bad('`again.ends` and `again.other` are for a later action with steps and an aim of its own.');
     if (g.aim !== undefined && g.aim !== 'new' && g.aim !== 'same') return this.bad('`again.aim` is not "new" or "same".');
     if (g.open !== undefined && g.open !== true) return this.bad('`again.open` is not true.');
     const as = g.time === 'action' ? 'an action' : 'a Bonus Action', where = g.aim === 'same' ? 'to the creatures it first caught' : aim === 'area' ? 'at a new point' : 'at a new aim of the same kind';
@@ -860,33 +869,33 @@ class Reading {
 
   // A later action with steps and an aim of its own (`again: { time, target, range, effects, higher? }`, #1021; engine/casting.js `againSpell`, effects.js `laterOf`): read as a spell of its own is
   // (its steps, its aim, what grows), under one heading, with the numbers at `again.…`. What is the cast's (the save DC, the attack bonus, the level, the effect) is said after it.
-  laterOwn(g) {
-    for (const k of ['aim', 'open', 'move']) if (g[k] !== undefined) return this.bad(`\`again.${k}\` is not for a later action with steps and an aim of its own.`);
+  laterOwn(g, key = 'again') {
+    for (const k of ['aim', 'open', 'move']) if (g[k] !== undefined) return this.bad(`\`${key}.${k}\` is not for a later action with steps and an aim of its own.`);
     const t = isObj(g.target) ? g.target : null, steps = Array.isArray(g.effects) && g.effects.length ? g.effects : null;
-    if (!t || !steps || !(g.range === 'self' || g.range === 'touch' || (typeof g.range === 'number' && g.range > 0))) return this.bad('`again` with steps or an aim of its own needs `target`, `range` and `effects`, all three.');
-    if (t.object !== undefined || t.wall !== undefined || (isObj(t.creature) && (t.creature.types !== undefined || t.creature.dead !== undefined)) || (isObj(t.area) && ['placed', 'space', 'count', 'path', 'ring'].some((k) => t.area[k] !== undefined))) return this.bad('`again.target` is the caster, creatures or one area the engine lays out: nothing else is built for a later action.');
+    if (!t || !steps || !(g.range === 'self' || g.range === 'touch' || (typeof g.range === 'number' && g.range > 0))) return this.bad(`\`${key}\` with steps or an aim of its own needs \`target\`, \`range\` and \`effects\`, all three.`);
+    if (t.object !== undefined || t.wall !== undefined || (isObj(t.creature) && t.creature.dead !== undefined) || (isObj(t.area) && ['placed', 'space', 'count', 'path', 'ring'].some((k) => t.area[k] !== undefined))) return this.bad(`\`${key}.target\` is the caster, creatures or one area the engine lays out: nothing else is built for a later action.`);
     const as = g.time === 'action' ? 'an action' : 'a Bonus Action', d = this.def;
     const saved = { def: this.def, aim: this.aim, fx: this.fx, lasting: this.lasting, pre: this.pre, base: this.base, noneWhy: this.noneWhy };
-    this.line(`While the spell lasts and the caster is its source, as ${as}, the caster can do something else than the cast did: the steps below, at an aim of their own. The cast's own steps above are not run again.`);
-    if (typeof g.range === 'number') this.num('again.range', g.range, 'feet');
+    this.line(key === 'again' ? `While the spell lasts and the caster is its source, as ${as}, the caster can do something else than the cast did: the steps below, at an aim of their own. The cast's own steps above are not run again.` : `Or, as the spell's second function, as ${as}, with the same rules: the steps below, at an aim of their own.`);
+    if (typeof g.range === 'number') this.num(`${key}.range`, g.range, 'feet');
     this.def = { id: d.id, name: d.name, level: d.level, time: g.time, range: g.range, target: t, effects: steps, ...(g.higher !== undefined ? { higher: g.higher } : {}), duration: d.duration, concentration: d.concentration, tier: d.tier };
-    this.pre = 'again.'; this.base = saved.base + 1;
+    this.pre = `${key}.`; this.base = saved.base + 1;
     const mark = this.numbers.length;
     try {
       const aim = this.aimOf(t);
       this.aim = aim;
-      if (aim === 'none') { this.bad(`\`again.target\` is an area the engine cannot lay out (${this.noneWhy ?? 'it is unreadable'}).`); return; }
+      if (aim === 'none') { this.bad(`\`${key}.target\` is an area the engine cannot lay out (${this.noneWhy ?? 'it is unreadable'}).`); return; }
       let who = this.subject(t);
       const first = steps[0], silent = isObj(first) && (['manual', 'set', 'resource'].some((x) => x in first) || ('reveal' in first && first.reveal !== 'target') || ('modifier' in first && first.to === 'caster'));
       if (who !== 'the caster' && silent) { this.line(`It is aimed at ${who}.`); who = who.startsWith('each ') ? 'each of them' : 'the target'; }
-      this.steps(steps, 'again.effects', 0, who, { top: true });
+      this.steps(steps, `${key}.effects`, 0, who, { top: true });
       this.aiming(t, aim);
       this.higher();
       if (aim === 'area' && ['sphere', 'cylinder'].includes(t.area.shape) || (aim === 'area' && t.area.shape === 'cube' && typeof g.range === 'number')) this.line('A player may name a point only where the party has seen: the point and every cell of the area there must be explored. The DM is not held to that.');
     } finally {
       Object.assign(this, saved);
       // The sentences shared with a spell name their numbers from the spell's root (`higher.slot.damage`, `target.creature.count`): here they are the later action's.
-      for (const n of this.numbers.slice(mark)) if (!n.at.startsWith('again.')) n.at = `again.${n.at}`;
+      for (const n of this.numbers.slice(mark)) if (!n.at.startsWith(`${key}.`)) n.at = `${key}.${n.at}`;
     }
     this.line(`The spell's save DC, attack bonus and level are the cast's: the later action is done at the level the spell was cast at${isObj(g.higher) ? ', and what grows above is its own' : ''}. What its steps put on a creature is part of the spell and ends with it. It is not a new casting: no slot, no components, no Counterspell, and Concentration is not made again. In a fight it spends ${g.time === 'action' ? 'the Magic action' : 'the Bonus Action'}; outside a fight, one that does harm and is aimed at others starts the fight instead and is not taken.`);
   }
@@ -1358,7 +1367,7 @@ export const STEP_SENTENCES = {
   },
   cure({ st, at, Who, say }) {
     const ids = Array.isArray(st.cure) ? st.cure : [];
-    const names = ids.map((c) => (c === 'chosen' ? 'the condition chosen when casting' : c === 'exhaustionLevel' ? 'one level of Exhaustion' : c === 'curse' ? 'one of the lasting curses the engine keeps, the oldest (a curse the engine does not keep is the DM\'s)' : c === 'curses' ? 'all the lasting curses the engine keeps (a curse the engine does not keep is the DM\'s)' : CONDITIONS.includes(c) ? `the ${cond(c)} condition` : null));
+    const names = ids.map((c) => (c === 'chosen' ? 'the condition chosen when casting' : c === 'exhaustionLevel' ? 'one level of Exhaustion' : c === 'curse' ? 'one of the lasting curses the engine keeps, the oldest (a curse the engine does not keep is the DM\'s)' : c === 'curses' ? 'all the lasting curses the engine keeps (a curse the engine does not keep is the DM\'s)' : c === 'outsiderEnchantments' ? 'the Charmed and Frightened conditions that a Celestial, an Elemental, a Fey, a Fiend or an Undead gave it (one from any other creature stays; possession is the DM\'s)' : CONDITIONS.includes(c) ? `the ${cond(c)} condition` : null));
     if (!ids.length || names.includes(null)) this.bad(`Step ${at}: \`cure\` is not a list of conditions.`);
     say(`${Who} is rid of ${list(names.filter(Boolean)) || 'no condition the reader can read'}.`);
   },
@@ -1622,6 +1631,13 @@ export const STEP_SENTENCES = {
     if (st.banish !== true) this.bad(`Step ${at}: the banish step is not true.`);
     const home = Array.isArray(st.home) ? st.home : [];
     if (st.home !== undefined && !home.length) this.bad(`Step ${at}: the banish step's home lists no creature type.`);
+    if (st.forever !== undefined && st.forever !== true) this.bad(`Step ${at}: the banish step's forever is not true.`);
+    // engine/resolve.js `banishFrom` with `forever`: no lasting effect, no return; the removal is the one a creature that did not return from Banishment goes by (`melded.gone`, `settleBonds`).
+    if (st.forever === true) {
+      if (!home.length) this.bad(`Step ${at}: a banish step with forever lists no creature type.`);
+      say(`If ${Who} is of the type ${list(home.map((x) => x[0].toUpperCase() + x.slice(1)), 'or')}, it is sent home for good: the engine removes it from the game, whatever Hit Points it has left (it is gone as a creature that vanishes is: out of the fight's order, its own effects ended, and a foe that was the last one ends the fight). Any other creature is not affected. The players are told only what they saw happen. The engine does not keep the plane it is sent to, or when, if ever, it may come back: the DM is told.`);
+      return this.dm(`Step ${at}: the plane the creature is sent to, and whether it may come back (the rules leave that to the DM).`);
+    }
     say(`${Who} is sent to a harmless demiplane for as long as the spell lasts (the effect it makes). While it is there it is off the map and fills no space (others may stand where it stood), is not seen by any creature, so it cannot be targeted, attacked, caught in an area or found, and sees nothing. It takes no action, move or reaction: it keeps its place in the fight's order, and its turn passes. The players are told only what they saw happen. When the spell ends, by whatever means (Concentration broken, dispelled, time out), it reappears in the space it left, or the nearest unoccupied space.${home.length ? ` A creature of type ${home.join(', ')} does not return if the spell lasts its full time: the engine removes it from the game, as any creature that vanishes goes, and tells the DM.` : ''}`);
     return home.length ? this.dm(`Step ${at}: the plane a creature of that type is sent to (the rules leave it to the DM: a random location on a plane of its type).`) : undefined;
   },

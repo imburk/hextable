@@ -6,7 +6,7 @@ import { areaCells } from '../zones.js';
 import { col } from '../grid.js';
 import { unknown } from '../vision.js';
 import { d20Faces, die, negate, roll } from '../rng.js';
-import { ABILITIES, COMMANDS, DAMAGE_TYPES, SKILLS, STEPS } from '../content/schema.js';
+import { ABILITIES, COMMANDS, DAMAGE_TYPES, OUTSIDERS, SKILLS, STEPS } from '../content/schema.js';
 import { CONTENT, SPELLS } from '../content/index.js';
 import { walk as walkSteps } from '../effects.js';
 import { concentrationLost, effectsOf, endEffect, ON, startEffect, turnKey, useUp } from '../durations.js';
@@ -23,7 +23,7 @@ import { baked, weaponKey } from '../imbue.js';
 export function died(s, t) { if (Number.isFinite(s.clock)) t.diedAt = s.clock; else delete t.diedAt; }
 // A `kill` step: the creature dies, a character at 0 Hit Points as well (Disintegrate).
 export function kill(s, t, ev) {
-  if (t.dead) return;
+  if (t.dead || t.melded?.gone === true) return;               // one sent home for good this action (`banish` with `forever`) is not killed on its way out: whatever its Hit Points, it went
   // Death Ward (a modifier on `hp.zero`): "an effect that would kill it instantly without dealing damage ... is negated against the target, and the spell ends".
   const z = modifiers(s, t, 'hp.zero', { target: t });
   if (z.min !== null) {
@@ -41,6 +41,8 @@ export function kill(s, t, ev) {
 // curse on `t` and `curses` (Remove Curse) every one of them (a lasting effect of a spell whose choice is of a curse, Bestow Curse, that has a part on `t`), whole, taking off all it put on anyone; a curse the engine does not keep is the DM's, whose `manual` step says so.
 // The oldest lasting effect of a spell whose choice is of a curse (Bestow Curse) that has a part on `t`, if any.
 const cursedBy = (s, t) => effectsOf(s).find((x) => SPELLS[x.spell]?.def.choice?.of === 'curse' && x.parts.some((p) => !p.ended && p.target === t.id));
+// The creature type of the one who gave a condition (world.js `creatureType`, which this layer cannot import): a stat block's, a character is a Humanoid, any other is not known.
+const typeOfGiver = (e) => e.type ?? CONTENT.monsters[e.tpl]?.type ?? (e.kind === 'pc' ? 'humanoid' : null);
 export function cure(s, t, list, ev) {
   for (const c of list) {
     if (c === 'exhaustionLevel') {
@@ -59,6 +61,14 @@ export function cure(s, t, list, ev) {
     if (c === 'curses') {
       // Remove Curse: every one of them, each ended whole as `endEffect` does (the loop re-reads the list: ending one may end a caster's Concentration on another).
       for (let fx = cursedBy(s, t); fx; fx = cursedBy(s, t)) endEffect(s, ev, fx, `${t.name} was freed of the curse`);
+      continue;
+    }
+    if (c === 'outsiderEnchantments') {
+      // Break Enchantment: Charmed and Frightened that a creature of an outsider's type gave (`source` is the creature that put the condition on). One from another creature, or whose giver the engine does not know (the DM's, or one that has left the game), stays.
+      for (const k of ['charmed', 'frightened']) {
+        const by = t.cond[k]?.source !== undefined ? s.entities[t.cond[k].source] : undefined;
+        if (by && OUTSIDERS.includes(typeOfGiver(by))) cure(s, t, [k], ev);
+      }
       continue;
     }
     if (!t.cond[c]) continue;
@@ -444,7 +454,7 @@ function kid(s, t, f, ev) {
 // `ended`: a grapple's hold (`grip`): the engine ends it and runs what `also` hands the DM for a Grappled condition with no hold
 // (the Disadvantage is a modifier for a hold; a holder drags what it holds when it walks, movement.js), so the DM is told neither.
 export function condition(s, t, id, ev, f = null, step = null, level = undefined, ended = false) {
-  if (!up(t) || t.cond[id]) return;
+  if (!up(t) || t.cond[id] || t.melded?.gone === true) return;      // not a creature sent home for good this action (`banish` with `forever`): it is already on its way out of the game
   const giver = f?.actor !== undefined ? s.entities[f.actor] : undefined;
   if (immuneTo(s, t, id, giver, f?.src?.spell !== undefined)) {
     // Magic Circle (modifiers.js `wardName`): said with its name, and carrying the giver as `actor`, so the players are told nothing of a giver they cannot see (view.js drops an event whose actor is hidden).

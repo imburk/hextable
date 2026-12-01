@@ -878,6 +878,9 @@ export const handlers = {
   again(s, a, ctx, ev) { againSpell(s, a, ctx, ev); },
 };
 
+// A spell's second later action (`again.other`, #1119): the same kind of record as the first, with the spell's time. Kept so `laterOf` (effects.js), which remembers a record by the object it was made from, finds it again.
+const OTHER = new WeakMap();
+const otherOf = (g) => { if (!OTHER.has(g.other)) OTHER.set(g.other, { time: g.time, ...g.other }); return OTHER.get(g.other); };
 // The later action. It is not a casting: no slot, no components, no Counterspell window, no "casts a spell" trigger, and Concentration is not made again (the effect is the one already running).
 // Every refusal comes before anything is spent or changed. A player who names an effect that is not its actor's gets the answer for an id that names nothing, so nothing says whether one exists.
 function againSpell(s, a, ctx, ev) {
@@ -892,7 +895,10 @@ function againSpell(s, a, ctx, ev) {
   if (again.move !== undefined) return againMove(s, a, ctx, ev, e, fx, sp, again);
   // Steps and an aim of its own (`again: { time, target, range, effects, higher? }`, #1021): the later action is aimed, judged harmful and scaled from its own record (`laterOf`), and everything below reads
   // that record as `sp`. The spell's id and name, its save DC and attack bonus, its level (`fx.level`) and its effect are the cast's (`cast`). The cast's own steps are not run again.
-  const cast = sp, own = laterOf(cast.def);
+  // The second function (`other: true`, Dispel Evil and Good's Break Enchantment) is a later action of its own record; without `again.other` the field is refused, with nothing spent.
+  a.other === undefined || a.other === true || fail('"other" is true or left out.');
+  (a.other !== true || (again.other && typeof again.other === 'object')) || fail(`${fx.name} has no second function.`);
+  const cast = sp, own = laterOf(a.other === true ? { ...cast.def, again: otherOf(again) } : cast.def);
   if (own) sp = own;
   // A choice the cast made (Eyebite's effect) is made again each time: `choice` on the later action, checked as a cast's is, before anything is spent. A later action with steps of its own has none.
   const pick = own ? undefined : cast.def.choice;
@@ -967,14 +973,29 @@ function againSpell(s, a, ctx, ev) {
   const st = spellStats(e, s, sp.id), { steps, unscaled } = scaleSteps(sp.def, casterLevel, slot), healMod = mod(e.abil[castAbilOf(e, sp.id)] ?? 10);
   if (pick) chooseIn(steps, pick.of, a.choice);
   ev.push({ type: 'act', actor: e.id, action: `again:${sp.id}`, name: sp.name, hexes, targets: targets.map((t) => t.id) });
-  const shared = sp.aim === 'area' || (targets.length > 1 && !sp.repeat) ? sharedRolls(s, steps, false) : null;
-  begin(s, {
-    steps, actor: e.id, targets: targets.map((t) => t.id),
+  // `target.creature.types` of a later action of its own (#1119, Dismissal): a creature of another type is an invalid target, as a cast's is (SRD, "Invalid Targets"): the action is taken and spent as aimed, the creature appears to
+  // have succeeded on its save with no die rolled (or the spell does nothing to it), and it is left out of the steps. One whose type the engine cannot tell is treated as one, and the DM is told.
+  const invalid = own && sp.aim === 'creature' && sp.types ? targets.filter((t) => { const ty = creatureType(t); return ty !== null && !sp.types.includes(ty); }) : [];
+  const untyped = own && sp.aim === 'creature' && sp.types ? targets.filter((t) => creatureType(t) === null) : [];
+  if (invalid.length) {
+    const first = steps[0], asSave = first && 'save' in first && !first.half && !(first.onSuccess ?? []).length;
+    for (const t of invalid) {
+      if (asSave) ev.push({ type: 'save', id: t.id, abil: first.save, dc: first.dc ?? st.dc, success: true, invalid: true });
+      else ev.push({ type: 'note', id: t.id, text: `${sp.name} does nothing to ${t.name}.` });
+    }
+  }
+  for (const t of untyped) ev.push({ type: 'manual', actor: e.id, name: sp.name, partial: true, text: `${sp.name} works only on ${typeWords(sp.types)}, and the engine cannot tell what kind of creature ${t.name} is. It was treated as one; if it is not, the DM undoes what the spell did to it.` });
+  const run_ = invalid.length ? targets.filter((t) => !invalid.includes(t)) : targets;
+  const shared = sp.aim === 'area' || (run_.length > 1 && !sp.repeat) ? sharedRolls(s, steps, false) : null;
+  if (run_.length || !invalid.length) begin(s, {
+    steps, actor: e.id, targets: run_.map((t) => t.id),
     src: { name: sp.name, dc: st.dc, attack: st.attack, range, ...(sp.level === 0 ? { cantrip: true } : {}), healMod, fx: fx.id, ...(areaOrigin ? { origin: areaOrigin } : {}), spell: sp.id, slot: Math.max(slot, sp.level), ...(again.unsaved === true ? { unsaved: true } : {}) },
     shared,
   });
   const from = ev.length;
   resolve(s, ev);
+  // `again.ends` (#1119, Dispel Evil and Good: "you can end the spell early by using either of the following special functions"): the later action done, the spell ends, with what it put on anyone and its Concentration.
+  if (again.ends === true) { const live = effectsOf(s).find((x) => x.id === fx.id); if (live) endEffect(s, ev, live, `${e.name} used ${sp.name}`); }
   // A `manual` step the steps hand over for a creature the party does not know of (Heat Metal's "drops the object" on a failed save) would tell the players how the save went: it is the DM's (`hush`, which `view.js` skips).
   if (unseen.length) for (const x of ev.slice(from)) if (x.type === 'manual') x.hush = true;
   const note = (text) => ev.push({ type: 'manual', actor: e.id, name: sp.name, text, partial: true });
