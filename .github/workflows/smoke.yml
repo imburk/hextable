@@ -44,18 +44,18 @@ jobs:
       fail-fast: false
       matrix:
         include:
-      - {group: g01, minutes: 20.2, timeout: 36, passes: 'base allowance feedback levelup scenes cubes editorbar followfight'}
-      - {group: g02, minutes: 20.1, timeout: 36, passes: 'menuclose standin upcast cast-aims newgame spawnfind aimrange seating'}
-      - {group: g03, minutes: 20, timeout: 35, passes: 'homebrew-table leap three-parity rewards species import spellcard'}
-      - {group: g04, minutes: 20, timeout: 35, passes: 'slotforms legendary wallshape formation defeat dieconfirm wallpick overgrowth'}
-      - {group: g05, minutes: 20, timeout: 35, passes: 'grapple armed square reactions drift rolledhp glyph waterdepth'}
-      - {group: g06, minutes: 20, timeout: 35, passes: 'mychars actionpanel maps prompt walls bringchar ping strikefirst'}
-      - {group: g07, minutes: 20, timeout: 35, passes: 'paneltabs items homebrew-choice three water menushift pitdepth'}
-      - {group: g08, minutes: 19.9, timeout: 35, passes: 'homebrew-solo stonewall log windows timeline controls breath interface'}
-      - {group: g09, minutes: 19.9, timeout: 35, passes: 'companions todo undobar link placeaim newversion'}
-      - {group: g10, minutes: 19.9, timeout: 35, passes: 'classes speciesplay swapstab portal fly objectaim pinch'}
-      - {group: g11, minutes: 19.8, timeout: 35, passes: 'drawer imbue healthbars meld keys symbol beats'}
-      - {group: g12, minutes: 19.7, timeout: 35, passes: 'again homebrew-subclass circle dice bring models destaim'}
+          - {group: g01, minutes: 20.2, timeout: 36, passes: 'base allowance feedback levelup scenes cubes editorbar followfight'}
+          - {group: g02, minutes: 20.1, timeout: 36, passes: 'menuclose standin upcast cast-aims newgame spawnfind aimrange seating'}
+          - {group: g03, minutes: 20, timeout: 35, passes: 'homebrew-table leap three-parity rewards species import spellcard'}
+          - {group: g04, minutes: 20, timeout: 35, passes: 'slotforms legendary wallshape formation defeat dieconfirm wallpick overgrowth'}
+          - {group: g05, minutes: 20, timeout: 35, passes: 'grapple armed square reactions drift rolledhp glyph waterdepth'}
+          - {group: g06, minutes: 20, timeout: 35, passes: 'mychars actionpanel maps prompt walls bringchar ping strikefirst'}
+          - {group: g07, minutes: 20, timeout: 35, passes: 'paneltabs items homebrew-choice three water menushift pitdepth'}
+          - {group: g08, minutes: 19.9, timeout: 35, passes: 'homebrew-solo stonewall log windows timeline controls breath interface'}
+          - {group: g09, minutes: 19.9, timeout: 35, passes: 'companions todo undobar link placeaim newversion'}
+          - {group: g10, minutes: 19.9, timeout: 35, passes: 'classes speciesplay swapstab portal fly objectaim pinch'}
+          - {group: g11, minutes: 19.8, timeout: 35, passes: 'drawer imbue healthbars meld keys symbol beats'}
+          - {group: g12, minutes: 19.7, timeout: 35, passes: 'again homebrew-subclass circle dice bring models destaim'}
     env:
       # The runner image has Google Chrome and the libraries it needs; the browser is not downloaded and nothing is installed with apt.
       # The next step unsets this if the image has no Chrome.

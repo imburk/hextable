@@ -27,6 +27,11 @@ function bins() {
     out.push({ group: m[1], minutes: Number(m[2]), timeout: Number(m[3]), passes: m[4].split(/\s+/).filter(Boolean) });
   }
   assert.ok(out.length > 0, "no bins (matrix.include) found in smoke.yml");
+  // The file is read as text, so check the one YAML shape that text matching cannot see: each bin is indented under `include:`
+  // (a bin at or left of `include:` is a YAML error that GitHub reports only when the workflow runs).
+  const inc = src.match(/^( *)include:\s*$/m);
+  assert.ok(inc, "matrix.include not found in smoke.yml");
+  for (const m of src.matchAll(/^( *)- \{group: /gm)) assert.ok(m[1].length > inc[1].length, "a bin is not indented under include:");
   return out;
 }
 
