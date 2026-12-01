@@ -5,7 +5,7 @@
 // It is called again after each action until it ends the turn. It is simple and deterministic:
 // the same state always gives the same answer. Whoever calls it ends the turn if the engine
 // refuses what it returns, so a refusal can never loop.
-import { moveOptions as ways, holdsOf, current, up, hostile, inFight, unblocked, FT, fromPool, actionSpent, partRefusal, areaTargets, aimArea, castAbilOf, dying, mod, hideProblem, ownerOf, awayHow, commandedNow, steering, opportunityAttack, shelledReach, apply, blocked } from './engine.js';
+import { moveOptions as ways, holdsOf, current, up, hostile, inFight, unblocked, FT, fromPool, actionSpent, partRefusal, areaTargets, aimArea, castAbilOf, dying, mod, hideProblem, ownerOf, awayHow, commandedNow, steering, opportunityAttack, shelledReach, apply, blocked, bonusActsOf } from './engine.js';
 import { attackRefusal, spareStrike, steadiest } from './weapons.js';
 import { SPELLS } from './content/index.js';
 import { actionProfile, scaleSteps, stepKind, targetCount, walk } from './effects.js';
@@ -57,10 +57,44 @@ export function aiStep(s, id, opts) {
   const foes = Object.values(k.entities).filter((o) => up(o) && !o.melded && hostile(o, e) && targetable(k, o) && aware(k, e, o));      // a creature merged with stone is never picked
   // One whose stat block has Stealth may open the fight by hiding, if it is somewhere it can.
   const b = k.encounter.budget;
-  if (k.encounter.round === 1 && !e.hiding && e.skillBonus?.stealth !== undefined && (e.features?.nimbleEscape ? b.bonus > 0 : b.action > 0) && !hideProblem(k, e)) return { type: 'hide', actor: id };
+  const hid = openHide(k, e);
+  if (hid) return hid;
   if (!foes.length) return end;
   return e.actions ? withActions(k, e, foes) : withAttacks(k, e, foes);
 }
+
+// ---------- Bonus Actions it holds (#1123, DEBT T142): Nimble Escape's, Cunning Action's, and one a spell lends (`bonusActsOf`) ----------
+// A Bonus Action of `kind` (dash, disengage, hide) the creature may take now, as the payload to add to the action, or null. Nothing is
+// spent that the brain already uses the Bonus Action for: a creature with a harmful action that takes one keeps it (a caster's own bonus spells
+// are tried first, by `casterStep`, so what it does not cast is free).
+const keepsBonus = (e) => !!e.actions && profiled(e.actions).some((x) => x.p.harmful && x.p.time === 'bonus');
+function bonusFor(s, e, kind) {
+  const nimble = !!e.features?.nimbleEscape && kind !== 'dash';
+  if (s.encounter?.budget.bonus < 1 || (!nimble && !bonusActsOf(s, e).includes(kind)) || keepsBonus(e) || blocked(s, e, 'bonus', kind)) return null;
+  return { bonus: true };
+}
+// Round one: a creature whose stat block has Stealth opens by hiding (as a Bonus Action if it has one for it: Nimble Escape, Cunning Action, a spell).
+function openHide(k, e) {
+  const b = k.encounter.budget;
+  if (k.encounter.round !== 1 || e.hiding || e.skillBonus?.stealth === undefined) return null;
+  const nimble = !!e.features?.nimbleEscape, lent = nimble ? null : bonusFor(k, e, 'hide');
+  // One that holds Hide as a Bonus Action tries it that once: a failed check leaves it unhidden, and it does not try again with the action it needs to attack.
+  const holds = nimble || bonusActsOf(k, e).includes('hide');
+  if (!(nimble ? b.bonus > 0 : lent || (b.action > 0 && !holds)) || hideProblem(k, e)) return null;
+  return { type: 'hide', actor: e.id, ...(lent ?? {}) };
+}
+// A step that leaves a foe's reach provokes its Opportunity Attack: with a Bonus Action to Disengage it takes that first (the step follows on the next call).
+// Judged from where it stands now, for the foes it knows of, as `guard` does; a step through another foe's reach is not looked for. The brain walks away from a foe
+// only in a caster's steps (to Touch a downed friend, to a spell's reach) and in `guard`: a melee creature's approach never starts beside a foe (`approach` moves only to get nearer).
+function disengaging(s, e, foes, mv) {
+  if (mv?.type !== 'move' || e.cond?.disengaged || flyby(s, e)) return mv;
+  const dis = bonusFor(s, e, 'disengage');
+  if (!dis) return mv;
+  const leaves = foes.some((f) => apart(s, e, f) <= 1 && apartAt(s, e, mv.to, f, f.pos) > 1 && opportunityAttack(f, s) && !incapacitatedBy(f) && canSee(s, f, e) !== 'no' && unblocked(s, f, e));
+  return leaves ? { type: 'disengage', actor: e.id, ...dis } : mv;
+}
+// The Dash that gets it in reach when its movement is spent: a Bonus Action if it has one for it, so the action is still its own.
+const dashing = (s, e) => ({ type: 'dash', actor: e.id, ...(bonusFor(s, e, 'dash') ?? {}) });
 
 // One melee attack at the creature Confusion chose, from the action it has left (`confusedFoe:<id>:<foe>` in the fight's flags); otherwise its turn ends. A refusal ends the turn too, as it does for every step of the brain.
 function confusedStep(s, e) {
@@ -235,7 +269,7 @@ function withActions(s, e, foes, lim = {}) {
   if (big) return act(big.x, big.at.extra);
   const other = strike(main(all).filter((x) => x.p.aim === 'creature'));
   if (other) return other;
-  if (meleeIn(weapons) && b.move < FT) return { type: 'dash', actor: id };
+  if (meleeIn(weapons) && b.move < FT) return dashing(s, e);
   return end;
 }
 
@@ -273,7 +307,7 @@ function withAttacks(s, e, foes, lim = {}) {
   if (can && melee && d <= 1 && open(target) && !shelledReach(s, e, target, melee.reach)) return { type: 'attack', actor: id, target: target.id, attack: melee.id };
   if (melee && d > 1 && b.move >= FT && !cast1) { const mv = approach(s, e, foes); if (mv) return mv; }
   if (can && ranged && d * FT <= ranged.range[1] && open(target)) return { type: 'attack', actor: id, target: target.id, attack: ranged.id };
-  if ((b.action > 0 || xDash) && melee && d > 1 && b.move < FT && !cast1) return { type: 'dash', actor: id };
+  if ((b.action > 0 || xDash) && melee && d > 1 && b.move < FT && !cast1) return dashing(s, e);
   return end;
 }
 
@@ -473,7 +507,7 @@ export function casterStep(s, e, foes, lim = {}) {
         const there = { ...e, pos: v.h };
         if (apartAt(s, e, v.h, t, t.pos) * FT <= touch.sp.range && unblocked(s, there, t) && canSee(s, there, t) !== 'no' && (!go || v.cost < go.cost)) go = { cost: v.cost, h: v.h };
       }
-      if (go) return { type: 'move', actor: id, to: go.h };
+      if (go) return disengaging(s, e, foes, { type: 'move', actor: id, to: go.h });
     }
   }
 
@@ -504,7 +538,7 @@ export function casterStep(s, e, foes, lim = {}) {
           const far = Math.min(...order.map((f) => apartAt(s, e, v.h, f, f.pos)));
           if (!go || far > go.far || (far === go.far && v.cost < go.cost)) go = { o, far, cost: v.cost, h: v.h };
         }
-        if (go) free.push({ ...go.o, action: { type: 'move', actor: id, to: go.h } });
+        if (go) free.push({ ...go.o, action: disengaging(s, e, foes, { type: 'move', actor: id, to: go.h }) });
       }
     }
     const bestFree = Math.max(weapon, ...free.map((o) => o.score));
@@ -659,11 +693,12 @@ export function companionStep(s, id, opts = {}) {
   // A creature it holds goes where it goes (docs/specs/grapple-shove.md, Decision 6): stepping away from it is no escape, so it is
   // not a foe to step away from. Read from the true state: it knows what it holds. It still walks, paying the cost, for any other.
   const held = new Set(holdsOf(s, e).map((x) => x.t.id)), others = foes.filter((f) => !held.has(f.id));
-  if (mode === 'guard') return guard(k, e, others, leash);
+  if (mode === 'guard') return guard(k, e, others, leash, true);              // a creature with no command takes only the Dodge action and moves (engine/shared.js, `UNLOCKED`): no Disengage
   if (mode === 'protect') return protect(k, e, m, foes);
   // 'free': as a monster plays, but never an attack for one that can't attack.
   const end = { type: 'endTurn', actor: id }, b = k.encounter.budget, noAttack = e.bond.noAttack === true;
-  if (k.encounter.round === 1 && !e.hiding && e.skillBonus?.stealth !== undefined && (e.features?.nimbleEscape ? b.bonus > 0 : b.action > 0) && !hideProblem(k, e)) return { type: 'hide', actor: id };
+  const hid = openHide(k, e);
+  if (hid) return hid;
   if (!foes.length) return end;
   const a = e.actions ? withActions(k, e, foes, { noAttack }) : withAttacks(k, e, foes, { noAttack });
   return noAttack && a.type === 'endTurn' ? guard(k, e, others, leash) : a;
@@ -681,23 +716,36 @@ const rolled = (p) => p.roll === 'melee' || p.roll === 'ranged' || p.aim === 'mu
 // (re-review of #368, N4). Where a step is no harm it goes to the cheapest place out of 5 feet of every foe it knows of
 // (then the farthest from them, then the order moveOptions lists places in); where none is, it stays and Dodges. It
 // never goes past its leash (it would vanish).
-function guard(s, e, foes, leash) {
+function guard(s, e, foes, leash, locked = false) {
   const id = e.id, b = s.encounter.budget, end = { type: 'endTurn', actor: id };
   if (b.action > 0 && !e.cond?.dodging && !incapacitatedBy(e)) return { type: 'dodge', actor: id };
   if (!foes.some((f) => apart(s, e, f) <= 1)) return end;
-  const threats = flyby(s, e) ? [] : foes.filter((f) => opportunityAttack(f, s) && !incapacitatedBy(f) && canSee(s, f, e) !== 'no');
-  const safe = (pos) => !threats.some((f) => apartAt(s, e, pos, f, f.pos) <= 1);
-  if (!safe(e.pos)) return end;                                     // any step away from it would provoke
+  // Disengaged already (or flying past): no foe's reach is a danger to leave. Otherwise a foe that could strike as it goes is one to keep clear of, as above.
+  const threats = flyby(s, e) || e.cond?.disengaged ? [] : foes.filter((f) => opportunityAttack(f, s) && !incapacitatedBy(f) && canSee(s, f, e) !== 'no');
   const near = (pos) => Math.min(...foes.map((f) => apartAt(s, e, pos, f, f.pos)));
   const reach = moveOptions(s, e);
-  const wayIsSafe = (v) => { for (let x = v; x; x = x.prev !== undefined && x.prev !== null ? reach.get(x.prev) : null) if (!safe(x.h)) return false; return true; };
-  let best = null;
-  for (const [, v] of reach) {
-    if (!v.canStop || (leash && apartAt(s, e, v.h, leash.m, leash.m.pos) * FT > leash.feet)) continue;
-    const d = near(v.h);
-    if (d > 1 && (!best || v.cost < best.cost || (v.cost === best.cost && d > best.d)) && wayIsSafe(v)) best = { d, cost: v.cost, h: v.h };
+  const search = (list) => {
+    const safe = (pos) => !list.some((f) => apartAt(s, e, pos, f, f.pos) <= 1);
+    if (!safe(e.pos)) return null;                                    // any step away from it would provoke
+    const wayIsSafe = (v) => { for (let x = v; x; x = x.prev !== undefined && x.prev !== null ? reach.get(x.prev) : null) if (!safe(x.h)) return false; return true; };
+    let best = null;
+    for (const [, v] of reach) {
+      if (!v.canStop || (leash && apartAt(s, e, v.h, leash.m, leash.m.pos) * FT > leash.feet)) continue;
+      const d = near(v.h);
+      if (d > 1 && (!best || v.cost < best.cost || (v.cost === best.cost && d > best.d)) && wayIsSafe(v)) best = { d, cost: v.cost, h: v.h };
+    }
+    return best;
+  };
+  const best = search(threats);
+  if (best) return { type: 'move', actor: id, to: best.h };
+  // Nowhere it could go unhurt: a Disengage it holds (a Bonus Action a spell lends, Nimble Escape's, or Haste's extra action; #1123) opens the way, and the step follows.
+  // Not for `locked`: a creature with no command to follow takes only the Dodge action and moves, and the engine refuses it anything else.
+  if (!locked && threats.length && search([])) {
+    const dis = bonusFor(s, e, 'disengage');
+    if (dis) return { type: 'disengage', actor: id, ...dis };
+    if (b.action < 1 && !blocked(s, e, 'action', 'disengage')) return { type: 'disengage', actor: id };
   }
-  return best ? { type: 'move', actor: id, to: best.h } : end;
+  return end;
 }
 
 // Find Steed with its master Incapacitated: to its master's side if it is not there, placed to reach a foe beside her if
@@ -707,9 +755,11 @@ function guard(s, e, foes, leash) {
 function protect(s, e, m, foes) {
   const id = e.id, b = s.encounter.budget, end = { type: 'endTurn', actor: id };
   const close = foes.filter((f) => apart(s, m, f) <= 1).sort((x, y) => apart(s, e, x) - apart(s, e, y) || byHp(e, x, y) || (x.id < y.id ? -1 : 1));
-  const moves = profiled(e.actions ?? []).filter((x) => x.p.harmful && x.p.time === 'action' && x.p.aim === 'creature' && !actionSpent(e, x.def));
+  // With its action spent, Haste's extra action (#1123, DEBT T131) is one more plain attack: not a Multiattack, not one that recharges or has uses.
+  const extra = b.action < 1 && !b.attacks && !blocked(s, e, 'action', 'attack');
+  const moves = profiled(e.actions ?? []).filter((x) => x.p.harmful && x.p.time === 'action' && x.p.aim === 'creature' && !actionSpent(e, x.def) && (!extra || (!x.def.multiattack && !x.def.recharge && !x.def.uses)));
   const reach = Math.max(FT, ...moves.filter((x) => x.p.roll === 'melee').map((x) => x.p.far));
-  if (b.action > 0) {
+  if (b.action > 0 || extra) {
     for (const t of close) {
       const x = moves.find((x) => x.p.roll === 'melee' && apart(s, e, t) * FT <= x.p.far && unblocked(s, e, t) && !shelledReach(s, e, t, x.p.far)) ?? moves.find((x) => x.p.roll !== 'melee' && apart(s, e, t) * FT <= x.p.far && unblocked(s, e, t));
       if (x) return { type: 'act', actor: id, action: x.def.id, target: t.id };
