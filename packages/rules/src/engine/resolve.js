@@ -260,10 +260,13 @@ function teleport(s, t, step, to, ev, own = true) {
 }
 
 // A teleport that carries willing creatures (`bring`; docs/specs/rules-expansion.md, "Build notes: #1083"). `group` is [{ c, at }]: each traveller and the space the cast gave it (world.js `carryPlan`).
-// Would any of them arrive in a space a creature that is not travelling stands in? Judged on every creature, one the party does not know of too, as the caster's own arrival is (`teleport`, `blocked`).
+// Would any of them arrive in a space a creature that is not travelling stands in, which the caster's side knows of? A companion's space is the engine's pick (world.js `carryPlan`), not the caster's, and it avoids every
+// creature the side knows of; so only one the side does not know of can be there, and it is not counted: the SRD collision would tell the players it stands there (#1085). The companion lands sharing the space and the DM alone
+// is told (`teleport`, a step without `blocked`). The caster's own space is the caster's choice, and keeps the collision (`teleport`, `blocked`).
 export function bringClash(s, t, group) {
   const G = gridOf(s.map), going = new Set([t.id, ...group.map((x) => x.c.id)]);
-  return group.some(({ c, at }) => living(s).some((o) => !going.has(o.id) && overlapAt(o, o.pos, c, at, G)));
+  const knows = (o) => !hiddenFrom(o, t) && !(t.side === 'party' && (o.hidden || unknown(s, o)));
+  return group.some(({ c, at }) => living(s).some((o) => !going.has(o.id) && knows(o) && overlapAt(o, o.pos, c, at, G)));
 }
 // The travellers arrive, each as one teleported by another's effect (`own` false: a Magic Circle bars a creature that teleports itself, not one carried). Each one's arrival is the same as a caster's.
 export function bringAlong(s, t, step, group, ev) {

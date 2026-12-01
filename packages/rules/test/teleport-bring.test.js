@@ -114,21 +114,7 @@ test("a known creature in every space beside the destination leaves no room: ref
   ok(apply(s, { type: "cast", actor: "wizard", spell: "dimension-door", slot: 4, hex: { q: 8, r: 0 } }, DM));
 });
 
-test("Dimension Door's collision: the companion would arrive where a creature the party does not know of stands: nobody moves, each takes 4d6 force", () => {
-  const s = field();
-  const ring = [[1, 0], [-1, 0], [0, 1], [0, -1], [1, -1]];
-  for (const [dq, dr] of ring) goblin(s, 8 + dq, dr);
-  const ghost = goblin(s, 7, 1, { hidden: true, name: "Ghost" });
-  const r = ok(door(s));
-  assert.deepEqual({ q: s.entities.wizard.pos.q, r: s.entities.wizard.pos.r }, { q: 0, r: 0 }, "the caster stays");
-  assert.deepEqual({ q: s.entities.fighter.pos.q, r: s.entities.fighter.pos.r }, { q: 1, r: 0 }, "and so does the companion");
-  assert.ok(!r.events.some((e) => e.type === "moved"));
-  const dw = hurt(r, "wizard"), df = hurt(r, "fighter");
-  assert.equal(dw.length, 1); assert.equal(df.length, 1);
-  assert.equal(dw[0].dtype, "force"); assert.equal(dw[0].dice.length, 4);
-  assert.ok(s.entities[ghost], "the hidden creature is where it was");
-});
-
+// #1085: this was the SRD collision (nobody moves, each takes 4d6); a companion's space is the engine's pick, so it now shares the space and the DM is told (dd-companion-landing.test.js).
 test("the caster's own destination taken (a creature it does not know of): the companion takes the 4d6 too, and neither moves", () => {
   const s = field();
   goblin(s, 8, 0, { hidden: true, name: "Ghost" });
