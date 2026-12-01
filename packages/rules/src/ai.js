@@ -78,7 +78,9 @@ function openHide(k, e) {
   const b = k.encounter.budget;
   if (k.encounter.round !== 1 || e.hiding || e.skillBonus?.stealth === undefined) return null;
   const nimble = !!e.features?.nimbleEscape, lent = nimble ? null : bonusFor(k, e, 'hide');
-  if (!(nimble ? b.bonus > 0 : lent || b.action > 0) || hideProblem(k, e)) return null;
+  // One that holds Hide as a Bonus Action tries it that once: a failed check leaves it unhidden, and it does not try again with the action it needs to attack.
+  const holds = nimble || bonusActsOf(k, e).includes('hide');
+  if (!(nimble ? b.bonus > 0 : lent || (b.action > 0 && !holds)) || hideProblem(k, e)) return null;
   return { type: 'hide', actor: e.id, ...(lent ?? {}) };
 }
 // A step that leaves a foe's reach provokes its Opportunity Attack: with a Bonus Action to Disengage it takes that first (the step follows on the next call).

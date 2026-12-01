@@ -195,3 +195,25 @@ test("the same rogue without Cunning Action Dashes with its action and cannot at
   assert.ok(dash && dash.a.bonus === undefined);
   assert.ok(!sent.some((x) => x.a.type === "attack" && x.a.target === gob));
 });
+
+// ---------- a failed Hide is not tried again with the action ----------
+function hider(how) {
+  const { s, gob, e } = runner(true);
+  e.pos = { q: 4, r: 3, z: 0 };                                     // the foe is in reach: it attacks if it still has its action
+  e.skillBonus = { stealth: -50 };                                  // the check fails
+  if (how === "nimble") { e.features = { ...e.features, nimbleEscape: true }; delete e.bonusActs; }
+  if (how === "lent") { delete e.bonusActs; lend(s, "rae", ["hide"]); }
+  e.cond = { ...e.cond, blinded: {} };                                // it sees no enemy, so nothing stops it trying (hideProblem)
+  return { s, gob };
+}
+for (const how of ["cunning", "nimble", "lent"]) {
+  test(`${how}: a failed Hide taken as a Bonus Action is not retried with the action, which makes the attack`, () => {
+    const { s, gob } = hider(how);
+    turnOf(s, "rae");
+    const sent = autoTurn(s, "rae");
+    const t = types(sent);
+    assert.equal(t.filter((x) => x === "hide").length, 1, json(t));
+    assert.ok(!s.entities.rae.hiding, "the check failed");
+    assert.ok(sent.some((x) => x.a.type === "attack" && x.a.target === gob), `it attacked: ${json(t)}`);
+  });
+}
