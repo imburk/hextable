@@ -788,6 +788,13 @@ function viewEventsOf(events, state, viewer) {
       if (ev.seen === true && !was?.includes(ev.id)) out.push({ type: 'vanished', id: ev.id, ...(ev.party === true ? pick(ev, ['name', 'why']) : {}) });
       continue;
     }
+    // The `banish` note (Banishment): that a creature the party knew of just before went to a demiplane, in the words the engine gave it (the name it is known by, not its own), and not whom it is
+    // (`who`, which is why the note is not caught by the creatures the party cannot know of: the creature is out of the state's reach now). It says nothing of one the party did not know. Its other events
+    // (the save, the condition) are those of a creature now unknown, and are left out as any such creature's are.
+    if (ev.type === 'note' && ev.banish === true) {
+      if (ev.seen === true) out.push(pick(ev, ['type', 'text']));
+      continue;
+    }
     // A familiar dismissed to its master's pocket dimension (Decision 10; stage C5c), also gone from the state: to players
     // who know of the master, where it went; to those who only saw it, that it disappeared, as any creature that vanishes.
     if (ev.type === 'pocketed') {

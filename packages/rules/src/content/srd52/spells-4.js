@@ -33,11 +33,11 @@ export const spells4 = [
     time: "action", range: 30, components: ["v","s","m"],
     duration: "1 minute", concentration: true, ritual: false,
     target: {"creature":{"count":1}},
-    effects: [{"save":"cha","onFail":[{"condition":"incapacitated"}]}],
+    effects: [{"save":"cha","onFail":[{"condition":"incapacitated"},{"banish":true,"home":["aberration","celestial","elemental","fey","fiend"]}]}],
     higher: {"slot": {"targets": 1}},
     roll: "save:cha",
     tier: "assist", checked: true,
-    text: "One creature makes a Charisma save or is sent to a harmless demiplane, Incapacitated, for up to a minute; one more creature per slot level above 4. The engine applies the save and the condition; the DM removes the creature from the map and returns it, and sends an Aberration, Celestial, Elemental, Fey or Fiend away for good if the spell lasts the full minute.",
+    text: "One creature makes a Charisma save or is sent to a harmless demiplane, Incapacitated, for up to a minute of Concentration; one more creature per slot level above 4. The engine takes it off the map and returns it to its space (or the nearest free one) when the spell ends, and removes an Aberration, Celestial, Elemental, Fey or Fiend for good if the spell lasts the full minute. The DM chooses the plane it is sent to.",
   },
   {
     id: "black-tentacles", name: "Black Tentacles", source: "SRD 5.2.1",

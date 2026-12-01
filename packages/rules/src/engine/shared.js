@@ -118,6 +118,8 @@ export const commandedNow = (s, e) => {
 const UNLOCKED = new Set(['move', 'dodge', 'endTurn', 'stand', 'follow', 'reactions', 'companion', 'react', 'stepAway', 'stepBack']);
 // What a creature merged with stone (Meld into Stone) may still send: a spell (aimed at itself: casting.js), leaving, ending its turn, the
 // checks it makes and its standing instructions. Everything else is refused in `control`, with one message.
+// Banished to a demiplane (Banishment, `melded.banish`): it is Incapacitated and out of reach, and ends its turn when it comes; the table's standing instructions may still be set.
+const BANISHED_MAY = new Set(['endTurn', 'reactions', 'react']);
 const MELDED_MAY = new Set(['cast', 'unmeld', 'endTurn', 'check', 'reactions', 'react', 'companion']);
 // What a thing that is no creature (the Mage Hand) may be sent: its moves and an object handled. It makes no checks, searches, hides or casts.
 const THING_MAY = new Set(['move', 'use']);
@@ -136,6 +138,7 @@ export const control = (s, e, ctx) => {
     (!!who && who === ctx.userId) || (acting && DIRECTED.has(type) && !!r && ownerOf(s, r) === ctx.userId) || fail(`${e.name} isn't yours to control.`);
   }
   if (acting && e.bond?.thing && !THING_MAY.has(type)) fail(`${e.name} is not a creature: it moves and handles an object when it is commanded, and does nothing else.`);
+  if (acting && e.melded?.banish && !BANISHED_MAY.has(type)) fail(`${e.name} is in a demiplane and can do nothing there but wait.`);
   if (acting && e.melded && !MELDED_MAY.has(type)) fail(`${e.name} is merged with the stone and can do nothing but cast a spell on itself or leave the stone (unmeld).`);
   if (acting && !UNLOCKED.has(type) && commandLock(s, e)) fail(`${e.name} has no command to follow, so it only takes the Dodge action and moves to avoid harm.`);
   if (acting && steering(s, e)) {

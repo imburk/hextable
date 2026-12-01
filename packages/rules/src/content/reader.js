@@ -288,7 +288,7 @@ const SPELL_KEYS = ['id', 'name', 'source', 'level', 'school', 'classes', 'time'
 const STEP_KEYS = {
   attack: ['kind', 'bonus', 'advantageIf'], save: ['half', 'dc', 'advantageIf', 'types'], damage: ['type', 'times', 'withHit'], heal: ['addMod', 'atLeast'], tempHp: ['addMod', 'atLeast'], condition: ['ends', 'escape', 'largest', 'holds', 'escapeDis', 'whileHeld'],
   modifier: ['ends', 'to'], confuse: ['ends'], move: ['dir', 'largest'], fall: [], set: ['of', 'from'], reveal: [], resource: [], counter: [], teleport: ['see', 'familiarity'], cure: [], kill: [], remains: [],
-  endConcentration: [], maxHp: [], imbue: [], grant: [], stabilize: [], resize: [], polymorph: ['cr', 'types', 'not', 'size', 'keep', 'early'], meld: [], glyph: [], portal: [], light: ['replaces'], dispel: ['dc'], revive: ['within', 'unit'], eachTurn: [], afterEnd: [], extraAction: [], endSpell: [], release: [], arm: [], command: [], ward: [], sense: ['feet'], cut: [], water: [], overgrow: [], wall: [], upfall: [], manual: [], summon: ['forms', 'types', 'variants', 'count', 'reassert', 'on', 'over', 'one', 'bond'],
+  endConcentration: [], maxHp: [], imbue: [], grant: [], stabilize: [], resize: [], polymorph: ['cr', 'types', 'not', 'size', 'keep', 'early'], meld: [], banish: ['home'], glyph: [], portal: [], light: ['replaces'], dispel: ['dc'], revive: ['within', 'unit'], eachTurn: [], afterEnd: [], extraAction: [], endSpell: [], release: [], arm: [], command: [], ward: [], sense: ['feet'], cut: [], water: [], overgrow: [], wall: [], upfall: [], manual: [], summon: ['forms', 'types', 'variants', 'count', 'reassert', 'on', 'over', 'one', 'bond'],
 };
 const MOD_KEYS = ['on', 'op', 'value', 'types', 'scope', 'against', 'uses', 'once', 'onFail', 'cost', 'except', 'stack', 'spell', 'from', 'magic', 'when', 'atLeast', 'fades'];
 
@@ -1046,7 +1046,7 @@ class Reading {
     const e = st.ends;
     if (e !== undefined && !isObj(e)) this.bad(`Step ${at}: \`ends\` is not an object.`);
     const ends = isObj(e) && ENDS_ON.includes(e.on) ? e : null;
-    if (isObj(e)) this.odd(e, ['on', 'of', 'save', 'at', 'by', 'orDamaged', 'keeps', ...(this.mon || this.itm ? ['dc'] : [])], `Step ${at}: \`ends\``);
+    if (isObj(e)) this.odd(e, ['on', 'of', 'save', 'at', 'by', 'orDamaged', 'keeps', 'tally', 'onFails', 'stays', ...(this.mon || this.itm ? ['dc'] : [])], `Step ${at}: \`ends\``);
     if (isObj(e) && (this.mon || this.itm) && e.dc !== undefined) { if (isInt(e.dc)) this.num(`${at}.ends.dc`, e.dc, 'DC'); else this.bad(`Step ${at}: the ending's DC is not a whole number.`); }
     if (!this.fx) {
       if (what === 'modifier') return null;
@@ -1083,6 +1083,12 @@ class Reading {
           return `${base}, and a success would end it${more}. But no DC is entered for that save: the engine tells the DM when the condition is put on, and the DM ends it. The engine does not roll that save.`;
         }
         return `${base}, against DC ${dc} (${own !== null ? 'the entry\'s own DC for it' : 'the DC of the save that put it on'}); a success ends it${more}.`;
+      }
+      if (e.tally !== undefined) {
+        // durations.js `tallied`: successes and failures are counted on the part; engine/resolve.js `ON.tallyFail` runs `onFails`.
+        const n = e.tally, fails = (Array.isArray(e.onFails) ? e.onFails : []).map((x) => (isObj(x) && typeof x.condition === 'string' ? `the ${cap1(x.condition)} condition` : 'something unreadable'));
+        if (!isInt(n) || n < 2 || n > 5) this.bad(`Step ${at}: the tally of an ending is a whole number from 2 to 5.`); else this.num(`${at}.ends.tally`, n, 'tally');
+        return `It makes ${/^[AEIOU]/.test(ab) ? 'an' : 'a'} ${ab} saving throw ${atw}, against the caster's spell save DC, and the engine counts the successes and the failures (they need not be in a row). ${n} successes end it, and everything the spell put on that creature with it. ${n} failures stop the saves${fails.length ? ` and put ${list(fails)} on it, with the spell` : ''}${e.stays === true ? '; what they put on it stays after the spell if it ran its whole time under Concentration, until magic like Greater Restoration ends it' : ''}${fails.length ? '' : ', and what it holds goes on until the spell ends'}. Players are shown the count only for a creature of their own.`;
       }
       text = `It makes ${/^[AEIOU]/.test(ab) ? 'an' : 'a'} ${ab} saving throw ${atw}, against the caster's spell save DC; a success ends it${ends.orDamaged === true ? '. Any damage it takes also ends it' : ''}${this.fx === 'spell' ? '. It also ends with the spell' : ''}.`;
     } else if (ends.on === 'armour') {
@@ -1545,6 +1551,14 @@ export const STEP_SENTENCES = {
     if (st.upfall !== true) this.bad(`Step ${at}: the upfall step is not true.`);
     say('Each creature in the area when the spell is cast, and each that enters it later, that is not anchored falls upward: a wall or a map object within reach lets it make the caster\'s Dexterity saving throw to grab it and stay where it is (with nothing in reach there is no save). One that falls rises to the top of the cylinder, or to the first ceiling above it, and takes falling damage if it strikes a ceiling; it then hovers there, held by the spell, and cannot move by its own power. A creature that is flying is carried too. When the spell ends every held creature falls down as in any fall; one that can fly does not.');
     return this.dm(`Step ${at}: loose objects and items, a fixed thing the map does not show (a tree, a ledge) that a creature might grab, an anchored object met on the way up, a creature that rides or is ridden, and a flyer that should hold its place.`);
+  },
+  // resolve.js `banishFrom`, `ON.banishEnd`: a lasting state held on the creature (`melded`, with `banish: true`), a part of the cast's effect.
+  banish({ st, at, Who, say }) {
+    if (st.banish !== true) this.bad(`Step ${at}: the banish step is not true.`);
+    const home = Array.isArray(st.home) ? st.home : [];
+    if (st.home !== undefined && !home.length) this.bad(`Step ${at}: the banish step's home lists no creature type.`);
+    say(`${Who} is sent to a harmless demiplane for as long as the spell lasts (the effect it makes). While it is there it is off the map and fills no space (others may stand where it stood), is not seen by any creature, so it cannot be targeted, attacked, caught in an area or found, and sees nothing. It takes no action, move or reaction: it keeps its place in the fight's order, and its turn passes. The players are told only what they saw happen. When the spell ends, by whatever means (Concentration broken, dispelled, time out), it reappears in the space it left, or the nearest unoccupied space.${home.length ? ` A creature of type ${home.join(', ')} does not return if the spell lasts its full time: the engine removes it from the game, as any creature that vanishes goes, and tells the DM.` : ''}`);
+    return home.length ? this.dm(`Step ${at}: the plane a creature of that type is sent to (the rules leave it to the DM: a random location on a plane of its type).`) : undefined;
   },
   // engine/world.js `sense`: the DM alone is told.
   sense({ st, at, say }) {

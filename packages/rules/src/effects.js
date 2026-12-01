@@ -192,6 +192,7 @@ function summarise(def) {
   if (kind === 'summon' && step.on === 'corpse') return { short: 'summon', long: `Raises ${step.count && step.count !== 1 ? 'corpses' : 'a corpse'} as undead under the caster's control for 24 hours` };
   if (kind === 'summon') return { short: 'summon', long: `Summons ${step.count && step.count !== 1 ? 'creatures' : 'a creature'} for ${def.duration === 'instant' ? 'as long as it lasts' : `up to ${def.duration}`}${def.concentration ? ', Concentration' : ''}` };
   if (kind === 'upfall') return { short: 'fall upward', long: 'Creatures in the area that are not anchored fall upward to the top of the area or the first ceiling (a Dexterity save to grab something fixed within reach), take falling damage if they strike a ceiling, and hover there held by the spell until it ends; then they fall' };
+  if (kind === 'banish') return { short: 'banish', long: `The target is sent to a harmless demiplane for as long as the spell lasts (unseen, out of every space, taking no action) and returns to the space it left${Array.isArray(step.home) ? `; a ${step.home.join(', ')} stays away if the spell lasts its full time` : ''}` };
   if (kind === 'meld') return { short: 'meld into stone', long: 'The caster steps into the wall it aimed at and is held there: unseen, out of every space, sensing nothing, until it leaves (5 feet of movement), the spell ends, or a cut of the wall expels it' };
   if (kind === 'cut') return { short: `cut ${step.cut} ft`, long: `Takes ${step.cut} feet out of the wall it is aimed at (the DM is told, and undoes it if the wall is not stone)` };
   if (kind === 'sense') return { short: `sense ${step.sense}`, long: `Senses ${step.sense === 'traps' ? 'traps' : 'magic'} within ${step.feet} feet (the DM is told, and tells the player)` };
@@ -803,6 +804,7 @@ function exec(s, ev, kit, f, step, at) {
   if (kind === 'resize') return kit.resize(s, t, step, ev, f) || handOver(`${f.src.name} changes ${t.name}'s size, which the engine has no lasting effect to hang on. The DM applies it with setSize and puts it back.`);
   if (kind === 'cut') { const cut = kit.cutWall(s, f.src.wall, step.cut, f, ev); if (cut) kit.expelMelded(s, cut, f, ev); return; }      // a creature merged with stone near the cut is thrown out of it
   if (kind === 'upfall') return kit.upfall(s, t, f, ev);
+  if (kind === 'banish') return kit.banishFrom(s, t, step, f, ev) || handOver(`${f.src.name} sends ${t.name} to another plane, which the engine has no lasting effect to hang on. The DM takes ${t.name} off the map, and brings it back when the spell ends.`);
   if (kind === 'meld') return kit.meldInto(s, t, f, ev) || handOver(`${f.src.name} merges the caster with the stone, which the engine has no lasting effect or wall to hang on. The DM applies it: the caster is out of sight and out of every space until it leaves.`);
   if (kind === 'sense') return kit.sense(s, t, step, f, ev);
   if (kind === 'dispel') return kit.dispel(s, t, step, ev, f);

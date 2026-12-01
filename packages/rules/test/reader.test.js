@@ -213,6 +213,9 @@ const FIXTURES = [
     effects: [{ cut: 5, ifChoice: ['passage'] }, { manual: 'Any other shape is the DM\'s.', ifChoice: ['other'] }] }),
   base('stone-hide', 'Stone Hide', { level: 3, school: 'transmutation', range: 'touch', duration: '8 hours', target: { wall: {} }, tier: 'assist', kinds: ['utility'],
     effects: [{ meld: true }, { modifier: { on: 'check', op: 'disadvantage', scope: { skill: 'perception' } } }, { manual: 'Whether the wall is stone is the DM\'s.' }] }),
+  // #1078: a creature sent to a demiplane (`banish`) for as long as the spell lasts, with the types that do not return when it ran its whole time.
+  base('far-sending', 'Far Sending', { level: 4, school: 'abjuration', range: 30, duration: '1 minute', concentration: true, tier: 'assist', kinds: ['control'], roll: 'save:cha', target: { creature: { count: 1 } },
+    effects: [{ save: 'cha', onFail: [{ condition: 'incapacitated' }, { banish: true, home: ['fey', 'fiend'] }] }] }),
   base('thick-growth', 'Thick Growth', { level: 3, school: 'transmutation', range: 150, duration: 'instant', target: { area: { shape: 'sphere', size: 100 } }, tier: 'assist', kinds: ['control'],
     effects: [{ overgrow: true }, { manual: 'A plant the map holds no tile for is the DM\'s.' }] }),
   // #943: a wall of panels (`wall`) a spell raises on the map and takes down when it ends.

@@ -11,11 +11,11 @@
 //            or the source's when there is no `turn`: an effect saved before #993; `turn` is not sent to players, view.js.
 //            A cast that lands first and starts the fight (strikeFirst) is made before the fight exists: it is timed by { clock }, with no `turn`)
 //   parts: what it put on creatures, so ending it takes exactly that off again:
-//          { target, cond, ends?, dc?, born? }, { target, modifier, ends?, dc?, born?, against? }
+//          { target, cond, ends?, dc?, born?, tally?: { ok, bad, done? } (a counted repeat save, `ends.tally`), stays? (put on by its failures, kept if the spell runs its whole time) }, { target, modifier, ends?, dc?, born?, against? }
 //          { target, items: { item, name } } (a `grant` step: the items it handed out carry `from: <this effect's id>` and vanish when it ends, wherever they are, `vanishItems`),
 //          { target, confuse: { had } } (a `confuse` step: Confusion; `had` is what its Reaction was before),
 //          { target, turn: { steps, src } } (an `eachTurn` step: what the effect runs on the creature at the start of each of its turns, effects.js `turnSteps`;
-//          never sent to players), { target, meld: true } (a `meld` step: Meld into Stone; the creature's `melded` mark names this effect, and ending the effect
+//          never sent to players), { target, banish: { home, full? } } (a `banish` step: Banishment; the creature's `melded` mark, with `banish: true`, names this effect; ending the effect brings it back, see `ON.banishEnd`; `home` lists the creature types that stay away when the effect ran its whole time, `full` is set when it did), { target, meld: true } (a `meld` step: Meld into Stone; the creature's `melded` mark names this effect, and ending the effect
 //          brings it out of the stone: see `ON.meldEnd`), { target, light: true } (a light it gave to carry), { target, size: { was, now } } (a size it gave: Enlarge/Reduce), { target, wall: { map, ids, kept } } (walls a `wall` step raised: Wall of Stone; ending the effect takes the ones still standing off the map, `endWall`, and a spell held to its full time keeps them, `expire`), { target, water: { mode, map, level, cells: { key: { was, now } } } } (water a `water` step changed: Control Water; `target` is the caster, and
 //          ending the effect puts the water back, tides.js `endWater`), { target, wall: { map, ids, kept } } (walls a `wall` step raised: Wall of Stone; ending the effect takes the ones still standing off the map, `endWall`, and a spell held to its full time keeps them, `expire`), { target, held: { q, r, z } } (an `upfall` step: Reverse Gravity; the creature hovers at that place while the part stands and it is still there, `held` in engine/world.js, and falls when the effect ends: nothing is undone here, the gravity pass drops it), or { target, temp: true }, or { target, summon: true }, or { target, bond: true } (stage C5b: what keeps a
 //          raised creature under control). `born` names the turn it was made in (turnKey).
@@ -76,8 +76,9 @@ export function startEffect(s, { name, spell, source, conc, duration, level, her
 }
 
 // Things this module cannot do itself because they need the engine's placing and zones (engine/resolve.js sets them when it loads): a creature merged
-// with stone comes out of it (`meldEnd(s, ev, creature, melded)`), at the place it went in or the nearest one free.
-export const ON = { meldEnd: null, sizeEnd: null, breath: null, endGlyph: null, after: null };
+// with stone comes out of it (`meldEnd(s, ev, creature, melded)`), at the place it went in or the nearest one free; a creature sent to a demiplane (a `banish` step) comes back the same way
+// (`banishEnd(s, ev, creature, melded, part.banish)`).
+export const ON = { tallyFail: null, meldEnd: null, banishEnd: null, sizeEnd: null, breath: null, endGlyph: null, after: null };
 // The creature whose turn is just starting, while its turn-start endings are run (`boundary`): an effect that ends then has ended at the start of that turn (`afterEnd`: "until the end of its next turn" is this one).
 let starting = null;
 // Creatures that are leaving the game or the map while their effects are ended (DM `remove`, `settleSeen`): an `afterEnd` step is not run on one (it would start an effect on a creature about to be gone).
@@ -125,6 +126,8 @@ function endPart(s, ev, fx, p) {
   if (p.confuse && t && !t.dead && !effectsOf(s).some((x) => x.parts.some((q) => q !== p && q.confuse && !q.ended && q.target === t.id))) t.reactionUsed = !!p.confuse.had;
   // The stone lets go of a creature merged with it (a `meld` step: Meld into Stone): its mark goes, and it comes out where it went in.
   if (p.meld && t?.melded?.fx === fx.id) { const m = t.melded; delete t.melded; if (!t.dead) ON.meldEnd?.(s, ev, t, m); }
+  // The demiplane lets go of a banished creature (a `banish` step: Banishment): its mark goes, and it comes back where it left, or does not, for a type the step names when the spell ran its whole time.
+  if (p.banish && t?.melded?.fx === fx.id) { const m = t.melded; delete t.melded; if (!t.dead) ON.banishEnd?.(s, ev, t, m, p.banish); }
   // A size it gave goes back (a `resize` step: Enlarge/Reduce): what it was, if the creature is still the size the effect left it; engine/world.js `sizeEnd` says whether there is room.
   if (p.size && t) ON.sizeEnd?.(s, ev, t, p.size.was, p.size.now, fx.name);
   // Water it changed goes back (a `water` step: Control Water): a flood comes down, a trench fills in (tides.js).
@@ -263,6 +266,11 @@ const ownTiming = (p) => !p.ended && (p.ends?.on === 'turnStart' || p.ends?.on =
 function expire(s, ev, fx) {
   // A wall that was held to the end of its time stays for good (Wall of Stone: "If you maintain your Concentration on this spell for its full duration, the wall becomes permanent").
   if (fx.conc) for (const p of fx.parts) if (p.wall && !p.ended) p.wall.kept = true;
+  // A creature banished for the spell's whole time (a `banish` part) is one that "doesn't return" if its type is among those the step names (the effect's time ran out, not Concentration broken or a dispel).
+  for (const p of fx.parts) if (p.banish && !p.ended) p.banish.full = true;
+  // What a counted save's failures put on a creature stays if the spell ran its whole time under Concentration (Flesh to Stone: "the target is Petrified until ... Greater Restoration"):
+  // the condition is let go of the effect, which then ends without taking it away.
+  if (fx.conc) for (const p of fx.parts) if (p.stays && !p.ended) { const t = s.entities[p.target], c = t?.cond[p.cond]; if (c?.effect === fx.id) { delete c.effect; ev.push({ type: 'note', id: t.id, text: `${t.name} stays ${p.cond} until a spell like Greater Restoration frees it` }); } p.ended = true; }
   if (!fx.parts.some(ownTiming)) return endEffect(s, ev, fx, 'its time ran out');
   for (const p of fx.parts) if (!ownTiming(p)) endPart(s, ev, fx, p);
   fx.until = null; fx.bound = true;
@@ -286,6 +294,19 @@ export function tick(s, ev) {
     if (fx) endEffect(s, ev, fx, `${e.name} has no Temporary Hit Points left`);
   }
   for (const fx of [...effectsOf(s)]) if (fx.until?.clock !== undefined && fx.until.clock <= s.clock + EPS) expire(s, ev, fx);
+}
+
+// A counted repeat save (`ends.tally`: Flesh to Stone, Contagion): the part keeps `tally: { ok, bad }`, the successes and the failures, which need not be consecutive. The save that brings
+// successes to the tally ends the part (and the spell, if nothing else of it is left); the save that brings failures to it stops the saves (`done`) and runs the ending's `onFails` on the creature.
+// Players are sent the tally only of a creature of their own (view.js sends a seen creature's condition alone, and nothing of an unknown one).
+function tallied(s, ev, fx, p, t, success) {
+  const n = p.ends.tally, c = (p.tally ??= { ok: 0, bad: 0 });
+  c[success ? 'ok' : 'bad']++;
+  // "The spell ends on the target": everything the effect put on this creature ends (its condition, a modifier with it), the spell goes on for any other creature; the effect ends when nothing is left (`spent`).
+  if (c.ok >= n) { for (const q of fx.parts) if (q.target === t.id) endPart(s, ev, fx, q); return; }
+  if (c.bad < n) return;
+  c.done = true;
+  if (p.ends.onFails) ON.tallyFail?.(s, ev, fx, p, t);
 }
 
 // A new round began. Effects timed in rounds normally end on their source's turn; this catches
@@ -312,13 +333,14 @@ function boundaryRun(s, ev, e, kit, when) {
     for (const p of fx.parts) {
       if (p.ended || !p.ends) continue;
       if (p.ends.on === when && whose(fx, p) === e.id && !(when === 'turnEnd' && thisTurn(s, p.born))) endPart(s, ev, fx, p);
-      else if (p.ends.on === 'save' && p.ends.at === when && p.target === e.id) {
+      else if (p.ends.on === 'save' && p.ends.at === when && p.target === e.id && !p.tally?.done) {
         const { used, ...sv } = kit.savingThrow(s, e, p.ends.save, p.dc, null, null, null, null, null, p.cond ? [p.cond] : null, fx.spell ? true : undefined);      // a spell's repeated save is magical; another's source is not known
         const saved = { type: 'save', id: e.id, abil: p.ends.save, dc: p.dc, ...sv, against: fx.name, ...srcOf(s, fx.source, fx.id) };
         ev.push(saved);
         useUp(s, ev, used ?? []);
         kit.resistFailure?.(s, e, sv, { matters: true }, ev, saved);          // Legendary Resistance: keeping what holds it is what it would lose (engine/rolls.js)
-        if (sv.success) endPart(s, ev, fx, p);
+        if (p.ends.tally === undefined) { if (sv.success) endPart(s, ev, fx, p); }
+        else tallied(s, ev, fx, p, e, sv.success);
       }
     }
     if (spent(fx)) endEffect(s, ev, fx, 'nothing is left of it');

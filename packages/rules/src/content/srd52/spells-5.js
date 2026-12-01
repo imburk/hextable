@@ -133,10 +133,10 @@ export const spells5 = [
     time: "action", range: "touch", components: ["v","s"],
     duration: "7 days", concentration: false, ritual: false,
     target: {"creature":{"count":1}},
-    effects: [{"save":"con","onFail":[{"damage":"11d8","type":"necrotic"},{"condition":"poisoned"}]}],
+    effects: [{"save":"con","onFail":[{"damage":"11d8","type":"necrotic"},{"condition":"poisoned","ends":{"on":"save","save":"con","at":"turnEnd","tally":3}}]}],
     roll: "save:con",
     tier: "assist", checked: true,
-    text: "A touched creature makes a Constitution save or takes necrotic damage and is poisoned. The DM handles the rest: the caster picks one ability and the target has Disadvantage on saves with it while poisoned, the target repeats the Constitution save at the end of each of its turns until it has three successes (the spell ends) or three failures (it lasts 7 days), and effects that would end the poisoned condition need a Constitution save to work.",
+    text: "A touched creature makes a Constitution save or takes necrotic damage and is poisoned. It saves again at the end of each of its turns, counting successes and failures: three successes end the spell on it, three failures stop the saves and the spell lasts its 7 days. The DM handles the rest: the caster picks one ability and the target has Disadvantage on saves with it while poisoned, and effects that would end the poisoned condition need a Constitution save to work.",
   },
   {
     id: "creation", name: "Creation", source: "SRD 5.2.1",

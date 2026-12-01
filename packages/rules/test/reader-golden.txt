@@ -1422,6 +1422,28 @@ DM: Step effects.0: whether the wall is stone, large enough to hold the caster a
 DM: "Whether the wall is stone is the DM's."
 DM: Whatever the description says beyond the steps above.
 
+== hb-test-far-sending
+"Far Sending" (level 4 abjuration, 30 feet, action, 1 minute, concentration).
+Components: Verbal and Somatic (speaking it gives away a hidden caster).
+On the spell lists of: wizard.
+Sorted under: control.
+Its roll: the target makes a Charisma saving throw.
+One creature within 30 feet makes a Charisma saving throw.
+On a failure:
+  It has the Incapacitated condition. (The engine does nothing for a creature that already has it, is at 0 Hit Points, or is immune to it.)
+    It lasts as long as the spell.
+    The engine applies part of what Incapacitated does; the DM applies the rest.
+  It is sent to a harmless demiplane for as long as the spell lasts (the effect it makes). While it is there it is off the map and fills no space (others may stand where it stood), is not seen by any creature, so it cannot be targeted, attacked, caught in an area or found, and sees nothing. It takes no action, move or reaction: it keeps its place in the fight's order, and its turn passes. The players are told only what they saw happen. When the spell ends, by whatever means (Concentration broken, dispelled, time out), it reappears in the space it left, or the nearest unoccupied space. A creature of type fey, fiend does not return if the spell lasts its full time: the engine removes it from the game, as any creature that vanishes goes, and tells the DM.
+The caster picks the creatures, each one only once; none of them can be the caster, since the spell does harm; a wall between the caster and a creature keeps it from being picked.
+Saving throws are against the caster's spell save DC.
+It lasts up to 1 minute. The engine times it, and when it ends, so does everything it put on creatures.
+It needs Concentration: it also ends if the caster loses Concentration or begins concentrating on another spell.
+Tier: assist. The engine applies the steps above; the DM applies the rest of the description.
+When it is cast, the DM is shown the author's description (unless a step has already handed something to the DM) to apply what the steps do not.
+Not checked against any rulebook.
+DM: Step effects.0.onFail.1: the plane a creature of that type is sent to (the rules leave it to the DM: a random location on a plane of its type).
+DM: Whatever the description says beyond the steps above.
+
 == hb-test-thick-growth
 "Thick Growth" (level 3 transmutation, 150 feet, action, instant).
 Components: Verbal and Somatic (speaking it gives away a hidden caster).

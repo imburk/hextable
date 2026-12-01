@@ -127,10 +127,10 @@ export const spells6 = [
     time: "action", range: 60, components: ["v","s","m"],
     duration: "1 minute", concentration: true, ritual: false,
     target: {"creature":{"count":1}},
-    effects: [{"save":"con","types":{"construct":"succeed"},"onFail":[{"condition":"restrained"}]}],
+    effects: [{"save":"con","types":{"construct":"succeed"},"onSuccess":[{"modifier":{"on":"speed","op":"set","value":0},"ends":{"on":"turnStart","of":"source"}}],"onFail":[{"condition":"restrained","ends":{"on":"save","save":"con","at":"turnEnd","tally":3,"onFails":[{"condition":"petrified"}],"stays":true}}]}],
     roll: "save:con",
-    tier: "assist", checked: true,
-    text: "One creature makes a Constitution save or is restrained while the caster concentrates; a Construct automatically succeeds. The DM handles the rest: on a success its Speed is 0 until the start of the caster's next turn, a restrained target saves again at the end of each of its turns (three successes in total end the spell, three failures turn it to stone, Petrified, counting non-consecutive saves), and the stone stays if the caster concentrates for the whole minute.",
+    tier: "auto", checked: true,
+    text: "One creature makes a Constitution save; a Construct automatically succeeds. On a success its Speed is 0 until the start of the caster's next turn. On a failure it is restrained for as long as the caster concentrates, and at the end of each of its turns it saves again: three successes in all (not necessarily in a row) end the spell on it, three failures turn it to stone, Petrified. The stone stays after the spell if the caster concentrated for the whole minute; Greater Restoration frees it.",
   },
   {
     id: "forbiddance", name: "Forbiddance", source: "SRD 5.2.1",
