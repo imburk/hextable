@@ -30,9 +30,24 @@ async function bring(browser, url, label, opts, bringTom) {
         await page.evaluate(async () => {
           const D = await import('./shared/derive.js'), h = window.hextable;
           const mk = (name, cls, level, spells) => D.derive({ name, class: cls, level, abilities: { str: 14, dex: 14, con: 14, int: 17, wis: 12, cha: 10 }, skills: [], spells }).record;
-          h.act({ type: 'addCharacter', record: mk('Ria', 'wizard', 7, ['dimension-door']), at: { q: -4, r: 3, z: 0 } });
-          h.act({ type: 'addCharacter', record: mk('Tom', 'fighter', 7, []), at: { q: -3, r: 3, z: 0 } });
-          h.act({ type: 'addCharacter', record: mk('Far', 'fighter', 7, []), at: { q: 2, r: 3, z: 0 } });
+          // The valley is random: a fixed hex may be rock or water, and the engine then stands the creature on the nearest open one, which can leave Tom two hexes from Ria. So look for the
+          // trio first (on a copy of the game): Ria on a hex, Tom on a hex beside her, Far on one 30 ft off, each placed exactly where asked; nearest to the old spot first.
+          const G = (await import('./shared/grid.js')).gridOf(h.state.map), sp = await import('./shared/engine.js'), S0 = h.state;
+          const recs = [mk('Ria', 'wizard', 7, ['dimension-door']), mk('Tom', 'fighter', 7, []), mk('Far', 'fighter', 7, [])];
+          const open = (x) => !!S0.map.levels[0].tiles[`${x.q},${x.r}`];
+          const placed = (S, i, x) => { const e = Object.values(S.entities).find((c) => c.name === recs[i].name); return !!e && e.pos.q === x.q && e.pos.r === x.r && (e.pos.z ?? 0) === 0; };
+          const tries = (G.range({ q: -4, r: 3 }, 12)).filter(open).sort((a, b) => G.dist(a, { q: -4, r: 3 }) - G.dist(b, { q: -4, r: 3 }));
+          let trio = null;
+          for (const a of tries) {
+            for (const t of G.range(a, 1).filter((x) => open(x) && G.dist(x, a) === 1)) for (const f of G.range(a, 6).filter((x) => open(x) && G.dist(x, a) === 6 && G.dist(x, t) > 1)) {
+              const S = structuredClone(S0); let ok = true;
+              for (const [i, x] of [a, t, f].entries()) { const r = sp.apply(S, { type: 'addCharacter', record: recs[i], at: { ...x, z: 0 } }, { role: 'dm' }); if (!r.ok || !placed(r.state ?? S, i, x)) { ok = false; break; } }
+              if (ok) { trio = [a, t, f]; break; }
+            }
+            if (trio) break;
+          }
+          if (!trio) throw new Error('no open ground on this map for a wizard, a fighter beside her and one 30 ft away');
+          for (const [i, x] of trio.entries()) h.act({ type: 'addCharacter', record: recs[i], at: { ...x, z: 0 } });
         });
         await wait(page, () => ['Ria', 'Tom', 'Far'].every((n) => Object.values(window.hextable.state.entities).some((e) => e.name === n)));
         [ria, tom, far] = await state(page, (S) => ['Ria', 'Tom', 'Far'].map((n) => Object.values(S.entities).find((e) => e.name === n).id));
