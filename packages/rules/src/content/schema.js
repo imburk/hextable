@@ -1172,7 +1172,7 @@ function lintTarget(target, say, nearOk = false, typesOk = false, dispelOk = fal
     if (target.area.types !== undefined && !(allOf(CREATURE_TYPES)(target.area.types) && target.area.types.length)) say('`types` lists creature types');
     // `choose`: up to so many creatures of the caster's choice in the area. `count`: so many of
     // these shapes, which the caster arranges (Fire Storm's ten cubes: the cast names them in `cubes`, each touching another). Only a cube with a range takes it.
-    if (target.area.count !== undefined && target.area.shape !== 'cube') say('`count` is for cubes the caster joins: the area is a cube');
+    // Only a cube with a range is laid out from `cubes` (#1109); `count` on another shape stays allowed and the DM arranges those shapes (a homebrew pack's pillars, lead after #1110).
     for (const k of ['choose', 'count']) if (target.area[k] !== undefined && !(isInt(target.area[k]) && target.area[k] > 1 && target.area[k] <= 20)) say(`\`${k}\` is a whole number from 2 to 20`);
   }
   if (target.creature) {

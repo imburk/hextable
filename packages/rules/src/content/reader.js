@@ -641,7 +641,7 @@ class Reading {
         if (!isObj(r) || !isInt(r.size)) this.bad('`ring` has no size in feet.');
         else { this.num(`${this.pre}target.area.ring.size`, r.size, 'feet'); if (isInt(r.height)) this.num(`${this.pre}target.area.ring.height`, r.height, 'feet'); else if (r.height !== undefined) this.bad('`ring.height` is not feet.'); }
       }
-      if (a.count !== undefined) { if (isInt(a.count) && a.count > 1 && a.shape === 'cube') this.num(`${this.pre}target.area.count`, a.count, 'shapes'); else this.bad('`count` is for several cubes the caster joins.'); }
+      if (a.count !== undefined) { if (isInt(a.count) && a.count > 1) this.num(`${this.pre}target.area.count`, a.count, 'shapes'); else this.bad('`count` is a whole number above 1.'); }
       if (a.width !== undefined) { if (isInt(a.width)) this.num(`${this.pre}target.area.width`, a.width, 'feet'); else this.bad('`width` is not feet.'); }
       if (a.space !== undefined && !(a.shape === 'sphere' && ['large', 'huge', 'gargantuan'].includes(a.space))) this.bad('`space` is large, huge or gargantuan, on a sphere.');
       const range = typeof d.range === 'number' ? d.range : d.range === 'touch' ? 5 : 0;      // touch is 5 feet (Hallow's point)
