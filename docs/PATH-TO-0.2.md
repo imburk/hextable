@@ -126,7 +126,7 @@ or a new idea in the turn; **large** is a new kind of thing on the map or in the
 | A trigger the engine has no hook for | 6 | 4 / 2 | 3 | medium | `reactions.js`, `engine/resolve.js` | Feather Fall, Mirror Image, Death Ward |
 | An area the engine cannot lay out | 4 | 0 / 4 | 2 | medium | `engine/world.js` (`layout`) | Fire Storm, Wind Wall |
 | Extra actions or turn limits | 4 | 1 / 3 | 2 | medium | `engine/shared.js` (budgets), `engine/attacks.js` | Haste, Slow |
-| Dice wording (exploding dice, a leap, a burst) | 3 | 1 / 2 | 3 | small | `rng.js`, `effects.js` | Sorcerous Burst, Chromatic Orb, Ice Knife |
+| Dice wording (exploding dice, a leap, ~~a burst~~ built for Ice Knife, #1131) | 3 | 1 / 2 | 3 | small | `rng.js`, `effects.js` | Sorcerous Burst, Chromatic Orb, ~~Ice Knife~~ |
 | Growth by slot level the format cannot say | 1 | 0 / 1 | 0 | small | `effects.js` | Flame Strike |
 | **Total** | **292** | **200 / 92** | **146** | | | |
 
@@ -457,7 +457,7 @@ repo; no test, smoke run or browser was run.
 | hex | 1 | assist | Follow-up each turn or a later action |
 | hideous-laughter | 1 | assist | A condition or state the engine lacks |
 | hunters-mark | 1 | assist | Follow-up each turn or a later action |
-| ice-knife | 1 | assist | Dice wording |
+| ice-knife | 1 | auto | ~~Dice wording~~ (built, #1131: `around` on a save step) |
 | identify | 1 | manual | Information or small utility |
 | illusory-script | 1 | manual | Illusions |
 | jump | 1 | manual | Movement and travel |

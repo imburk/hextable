@@ -14,6 +14,7 @@ import { roll } from './rng.js';
 import { srcOf } from './homebrew.js';
 import { effectsOf, lowerMaxHp, release, useUp } from './durations.js';
 import { controlWater } from './tides.js';
+import { apart, FT } from './space.js';
 
 // A target above a step's `largest` (#495). The note about it names the creature that acted (`actor`), so the player's view keeps it only where it
 // keeps that creature's own events (view.js drops an event whose actor the party cannot see, as it drops the attack): a hidden wolf's Bite says nothing.
@@ -81,7 +82,11 @@ export function chooseDamageType(steps, value) {
 export function scaleSteps(def, casterLevel = 0, slot = def.level) {
   const steps = structuredClone(def.effects);
   let unscaled = null;
-  const first = (key) => { let found = null; walk(steps, (st) => { if (!found && key in st) found = st; }); return found; };
+  // In a spell with a burst around its target (a save step with `around`: Ice Knife), the damage that grows with the slot is the burst's, not the attack's.
+  const first = (key) => {
+    if (key === 'damage') { let burst = null; walk(steps, (st) => { if (!burst && 'save' in st && st.around !== undefined) burst = st; }); if (burst) { let found = null; walk(burst.onFail ?? [], (st) => { if (!found && 'damage' in st) found = st; }); if (found) return found; } }
+    let found = null; walk(steps, (st) => { if (!found && key in st) found = st; }); return found;
+  };
   const byLevel = def.higher?.level;
   if (byLevel) {
     const reached = Object.keys(byLevel).map(Number).filter((l) => l <= casterLevel).sort((x, y) => y - x)[0];
@@ -667,6 +672,15 @@ function exec(s, ev, kit, f, step, at) {
     // `cut`: a reaction cut this attack's damage (Uncanny Dodge). It holds for the damage steps
     // right under the hit, not for those under a save the hit calls for.
     return branch(r.hit ? 'onHit' : 'onMiss', { crit: r.crit, mode: r.mode, half: false, hit: r.hit, weapon: step.kind === 'weapon', ...(r.cut ? { cut: r.cut } : {}) });
+  }
+  if (kind === 'save' && step.around !== undefined) {
+    // A burst around the target (`around`, Ice Knife; docs/specs/rules-expansion.md, "Build notes: #1131"): the target and every creature within `around` feet of it make the save, each in a frame of its own,
+    // with the damage rolled once for all. The step is run as a save without the key, so nothing below knows of the burst; cover is judged from the target's space. A target the attack killed is not caught.
+    const { around, ...plain } = step, reach = around / FT;
+    const caught = Object.values(s.entities).filter((c) => !c.dead && !c.melded && !c.bond?.thing && c.pos && (c.id === t.id || (t.pos && apart(s, t, c) <= reach)));
+    caught.sort((a, b) => (a.id === t.id ? -1 : b.id === t.id ? 1 : 0));
+    (s.stack ??= []).push({ kind: 'each', steps: [plain], t: 0, actor: f.actor, targets: caught.map((c) => c.id), src: t.pos ? { ...f.src, origin: { q: t.pos.q, r: t.pos.r, z: t.pos.z ?? 0 } } : f.src, shared: sharedRolls(s, [plain], !!f.src.max) });
+    return;
   }
   if (kind === 'save') {
     const dc = step.dc ?? f.src.dc;

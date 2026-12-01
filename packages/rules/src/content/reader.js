@@ -286,7 +286,7 @@ export function sha256(text) {
 const SPELL_KEYS = ['id', 'name', 'source', 'level', 'school', 'classes', 'time', 'range', 'components', 'costly', 'duration', 'concentration', 'ritual', 'target', 'effects',
   'higher', 'tier', 'checked', 'text', 'kinds', 'roll', 'choice', 'terrain', 'zone', 'reaction', 'hit', 'again'];
 const STEP_KEYS = {
-  attack: ['kind', 'bonus', 'advantageIf'], save: ['half', 'dc', 'advantageIf', 'types'], damage: ['type', 'times', 'withHit'], heal: ['addMod', 'atLeast'], tempHp: ['addMod', 'atLeast'], condition: ['ends', 'escape', 'largest', 'holds', 'escapeDis', 'whileHeld'],
+  attack: ['kind', 'bonus', 'advantageIf'], save: ['half', 'dc', 'around', 'advantageIf', 'types'], damage: ['type', 'times', 'withHit'], heal: ['addMod', 'atLeast'], tempHp: ['addMod', 'atLeast'], condition: ['ends', 'escape', 'largest', 'holds', 'escapeDis', 'whileHeld'],
   modifier: ['ends', 'to'], confuse: ['ends'], move: ['dir', 'largest'], fall: [], set: ['of', 'from'], reveal: [], resource: [], counter: [], teleport: ['see', 'familiarity', 'bring'], cure: [], kill: [], remains: [],
   endConcentration: [], maxHp: [], imbue: [], grant: [], stabilize: [], resize: [], polymorph: ['cr', 'types', 'not', 'size', 'keep', 'early'], meld: [], banish: ['home', 'forever'], glyph: [], portal: [], light: ['replaces'], dispel: ['dc', 'zones'], revive: ['within', 'unit'], eachTurn: ['atZero'], afterEnd: [], extraAction: [], bonusAct: [], endSpell: [], release: [], arm: [], command: [], ward: [], sense: ['feet'], cut: [], cut: [], water: [], overgrow: [], objects: [], wall: [], upfall: [], manual: [], summon: ['forms', 'types', 'variants', 'count', 'reassert', 'on', 'over', 'one', 'bond'],
 };
@@ -927,7 +927,12 @@ class Reading {
     if (h === undefined) return;
     if (!isObj(h)) return this.bad('`higher` is not an object.');
     this.odd(h, ['level', 'targets', 'slot', 'range', 'duration'], '`higher`');
-    const firstOf = (key) => { let f = null; this.walk((st, at) => { if (!f && key in st) f = { st, at }; }); return f; };
+    // In a spell with a burst around its target (a save step with `around`), the damage that grows with the slot is the burst's (effects.js `scaleSteps`).
+    const firstOf = (key) => {
+      let f = null;
+      if (key === 'damage') { let b = null; this.walk((st, at) => { if (!b && isObj(st) && 'save' in st && st.around !== undefined) b = { st, at }; }); if (b && Array.isArray(b.st.onFail)) { const x = b.st.onFail.findIndex((y) => isObj(y) && 'damage' in y); if (x >= 0) return { st: b.st.onFail[x], at: `${b.at}.onFail.${x}` }; } }
+      this.walk((st, at) => { if (!f && key in st) f = { st, at }; }); return f;
+    };
     const lvl = this.def.level;
     if (isObj(h.level)) {
       const dmg = firstOf('damage'), keys = Object.keys(h.level).filter((x) => /^\d+$/.test(x)).sort((a, b) => a - b);
@@ -1173,6 +1178,11 @@ function saveSentence({ st, at, depth, Who, say }) {
   let dc = '';
   if (st.dc !== undefined) { if (isInt(st.dc)) { this.num(`${at}.dc`, st.dc, 'DC'); dc = ` against DC ${st.dc}`; } else if (this.sub && typeof st.dc === 'string' && Object.hasOwn(ABILITY_WORDS, st.dc)) dc = ` against the holder's own DC for this class: 8 plus the Proficiency Bonus plus the ${ABILITY_WORDS[st.dc]} modifier`; else this.bad(`Step ${at}: the save's DC is not a whole number.`); }
   say(`${Who} makes ${ab ? `${/^[AEIOU]/.test(ab) ? 'an' : 'a'} ${ab} saving throw` : 'a saving throw of an unreadable ability'}${dc}.`);
+  // `around` (Ice Knife): the target and every creature within that many feet of it make the save.
+  if (st.around !== undefined) {
+    if (isInt(st.around)) { this.num(`${at}.around`, st.around, 'feet'); this.line(`The save is made by the target and by each creature within ${st.around} feet of it (the caster too, if close enough), not only by the target. The damage is rolled once for all of them.`, depth); }
+    else this.bad(`Step ${at}: \`around\` is feet.`);
+  }
   if (this.obj && st.dc === undefined) this.line(`No DC is written in for this save, so the engine uses the thing's own save DC: the one the DM set where it was placed, else ${isInt(this.objDc) ? `its entry's ${this.objDc}` : 'its entry has none, so 10'}.`, depth);
   if (this.itm && st.dc === undefined) { this.line('No DC is written in for this save, and an item\'s own steps have no spell save DC: the engine does not roll it, it tells the DM, who applies it.', depth); this.dm(`The save of step ${at}: it has no DC.`); }
   if (st.advantageIf !== undefined) {
