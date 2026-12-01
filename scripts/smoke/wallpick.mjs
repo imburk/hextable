@@ -108,7 +108,11 @@ async function aim(browser, url, label, opts) {
         for (const h of north) if (!(await stops(h))) { open = h; break; }
         if (!open) throw new Error('no hex across the wall is open to her after the cast');
         await page.evaluate(([i, t]) => window.hextable.act({ type: 'move', actor: i, to: t }), [ria, open]);
-        await wait(page, ([i, t]) => { const p = window.hextable.state.entities[i].pos; return p.q === t.q && p.r === t.r; }, [ria, open], 10000);
+        // If she does not arrive, say why: the wait's own message does not show a move the engine refused (CI flake #1138: no `move` event followed, nothing says whether it was sent, dropped or rejected).
+        await wait(page, ([i, t]) => { const p = window.hextable.state.entities[i].pos; return p.q === t.q && p.r === t.r; }, [ria, open], 10000).catch(async (err) => {
+          const why = await page.evaluate(([i, t]) => { const h = window.hextable, S = h.state, e = S.entities[i]; return JSON.stringify({ toast: document.getElementById('toast')?.textContent ?? null, at: e.pos, to: t, moved: e.movement ?? e.moved ?? null, conditions: e.conditions ?? null, armed: !!h.armed, mode: h.mode.kind, log: S.timeline.slice(-4).map((x) => x.type) }); }, [ria, open]).catch(() => 'unknown');
+          throw new Error(`${err.message}; after the move: ${why}`);
+        });
         await shot('3-cast');
       });
     } finally { await ctx.close(); }
