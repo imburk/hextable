@@ -3050,3 +3050,5 @@ Group 6 of the party assist survey, second part. SRD 5.2.1, read in `srd52-flow.
 4. **The cast event** is as before (`hexes` is the union); no new event field, no new hidden state, so no twin. `history.js` needed no change (the label of a `cast` names the spell); `apply-terrain.test.js` is unchanged.
 5. **The reader** says what a ranged cube with a `count` lets the caster do. **The AI** (`ai.js` `castShape`) does not cast a spell whose area has a `count`.
 6. **Tests.** `fire-storm.test.js`. Existing tests changed: `areas.test.js` (Fire Storm is `area`, not `none`), `area-objects.test.js` (Fire Storm now has the step; the lint accepts ten cubes with a range, and refuses `count` on other shapes or with a Self range), `reader.test.js` and its golden `reader-golden.txt` (the ten-cubes fixture is laid out now).
+
+Lead's fix after #1110's full test: `count` stays allowed on any area shape (a homebrew pack's pillars; the owner's pack uses it). Only a cube with a range is laid out from `cubes`; on any other shape the spell's aim stays `none` and the DM arranges the shapes, as before #1109.
