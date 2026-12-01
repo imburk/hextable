@@ -4141,5 +4141,22 @@ const bondCase = (label, hide, plain, check = () => {}) => test(`warding bond: a
   check(hidden, pl);
 });
 bondCase("takes the share", (w) => {}, (w) => { byName(w, "Ghost").hp = 900; byName(w, "Ghost").immune = ["fire"]; });
-// (A caster the share kills, or one too far away, ends the bond on the fighter in one world and not in the other, and the fighter's Resistance with it: that the party sees, as it sees any spell of its creature end, and it is told "it ended", with no name and no reason (view.js).
-// The twin has no stand-in world for that, so it is not made one.)
+// The caster is killed by the share, in both worlds (1 Hit Point against 5; the share is 20): the bond ends in both, at the same moment, and the party is told only that its creature's spell ended.
+bondCase("is killed by the share (1 hp or 5 hp, dead in both worlds)", (w) => { byName(w, "Ghost").hp = 1; }, (w) => { byName(w, "Ghost").hp = 5; }, (hidden, plain) => {
+  for (const world of [hidden, plain]) {
+    assert.ok(byName(world.w, "Ghost").hp <= 0 && !world.w.state.effects.some((x) => x.spell === "warding-bond"), "the caster is down and the bond has ended");
+    const told = world.raw.Pat.flatMap((m) => (m.events ?? []).filter((e) => e.type === "effectEnd"));
+    assert.equal(told.length, 1, "the party is told its creature lost the spell");
+    assert.ok(!JSON.stringify(world.raw.Pat).includes("Ghost"), "and nothing names the caster");
+  }
+});
+// The caster is more than 60 feet away in both worlds (placed by hand, so nothing has settled it): the bond ends at the damage, before any Resistance, in both, and nothing is shared. With the range checks gone the 1-Hit-Point Ghost is killed by a share and the 900-Hit-Point one is not.
+const farGhost = (hp) => (w) => { Object.assign(byName(w, "Ghost"), { hp, pos: { q: 20, r: 0 } }); };
+test("warding bond: a hidden caster beyond 60 feet (1 hp or 900 hp) is sent the same as when it was not, and the bond has ended in both", () => {
+  const { hidden, plain } = twin({ players: ["Pat"], seed: 7, setup: bonded, steps: bondSteps }, { hide: farGhost(1), plain: farGhost(900) });
+  for (const world of [hidden, plain]) {
+    assert.ok(!world.w.state.effects.some((x) => x.spell === "warding-bond"), "the bond ended at the damage");
+    assert.equal(world.w.state.entities.fighter.hp, 460, "no Resistance: the bond was over before the damage was worked out");
+  }
+  assert.equal(byName(hidden.w, "Ghost").hp, 1, "nothing was shared with it");
+});
