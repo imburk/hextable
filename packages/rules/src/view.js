@@ -642,6 +642,8 @@ function zoneRecord(state, fx, seen) {
       if (origin) rec.origin = seen.has(col(origin)) ? { q: origin.q, r: origin.r, z: origin.z ?? 0 } : { z: surfaces(state.map, parse(hexes[0]))[0]?.z ?? 0 };
     }
     else if (k === 'body') { if (z.body) rec.body = z.body.filter((x) => seen.has(x)); }
+    // A drift (Cloudkill, Incendiary Cloud) only for a zone of the party's own creature, known to them: its player chooses the way (#1103). Of anyone else's it would say whose turn moves it.
+    else if (k === 'drift' || k === 'due') { if (z[k] !== undefined && state.entities[fx.source]?.side === 'party' && classify(state, fx.source) !== 'hidden') rec[k] = structuredClone(z[k]); }
     else if (z[k] !== undefined) rec[k] = structuredClone(z[k]);
   }
   rec.look = zoneLook(z.steps) ?? 'neutral';

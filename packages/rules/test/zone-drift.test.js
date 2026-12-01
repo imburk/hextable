@@ -189,3 +189,41 @@ test("the party's view is the same cached as built fresh after a cloud drifts on
   const fresh = partyView(structuredClone(s)).creatures, cached = partyView(s).creatures;
   assert.deepEqual([cached.has(left.id), cached.has(onto.id)], [fresh.has(left.id), fresh.has(onto.id)]);
 });
+
+// Review of #1102: a drift left due when the fight ends is gone with it, and `moveZone drift` is only for the caster's turn in a fight.
+test("a due drift goes with the fight, and moveZone drift is refused out of a fight", () => {
+  const s = field();
+  spawn(s, "goblin-warrior", 11, 0);
+  fight(s); turnOf(s, "wizard");
+  ok(apply(s, { type: "cast", actor: "wizard", spell: "incendiary-cloud", slot: 8, hex: { q: 5, r: 0 } }, DM));
+  ok(apply(s, { type: "endTurn", actor: "wizard" }, DM));
+  turnOf(s, "wizard");
+  const fx = cloud(s, "Incendiary Cloud");
+  assert.equal(fx.zone.due, true);
+  ok(apply(s, { type: "endEncounter" }, DM));
+  assert.equal(s.encounter, null);
+  assert.equal(fx.zone.due, undefined, "the due drift ended with the fight");
+  fx.zone.due = true;          // even a stray flag is not a licence out of a fight
+  assert.match(apply(s, { type: "moveZone", actor: "wizard", drift: true, to: { q: 7, r: 0 } }, DM).error, /in a fight/);
+});
+
+// #1103: a player is sent a drift (and that it is due) only for a zone of the party's own creature, so its player can choose; of a monster's, never.
+test("players are sent drift and due for a party caster's cloud only", async () => {
+  const { view } = await import("../src/view.js");
+  const s = field();
+  s.settings.sight = "rooms";
+  const gob = spawn(s, "goblin-warrior", 11, 0);
+  gob.spells = [...(gob.spells ?? []), "incendiary-cloud"];
+  fight(s); turnOf(s, "wizard");
+  ok(apply(s, { type: "cast", actor: "wizard", spell: "incendiary-cloud", slot: 8, hex: { q: 5, r: 0 } }, DM));
+  ok(apply(s, { type: "endTurn", actor: "wizard" }, DM));
+  turnOf(s, "wizard");
+  const mine = cloud(s, "Incendiary Cloud");
+  // A monster's cloud, laid by hand beside it, due as well.
+  const theirs = structuredClone(mine); theirs.id = "fx-gob"; theirs.source = gob.id; theirs.parts = []; s.effects.push(theirs);
+  const v = view(s, { role: "player", userId: s.entities.wizard.owner ?? "p1" });
+  const zones = JSON.stringify(v);
+  assert.ok(zones.includes('"due":true'), "the party caster's due drift is sent");
+  const records = (v.effects ?? v.zones ?? []).filter((z) => z.zone);
+  assert.equal(records.filter((z) => z.zone.due).length, 1, "only one: the party's");
+});
