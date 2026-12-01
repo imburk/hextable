@@ -579,7 +579,7 @@ class Reading {
     if (t.creature) { if (!isObj(t.creature)) { this.bad('`target.creature` is not an object.'); t.creature = {}; } return 'creature'; }
     const a = t.area;
     if (!isObj(a) || !AREA_SHAPES.includes(a.shape) || !(typeof a.size === 'number' && a.size > 0)) { this.bad('The area has no shape the engine knows, or no size in feet.'); this.noneWhy = 'its shape or size is unreadable'; return 'none'; }
-    this.odd(a, ['shape', 'size', 'height', 'width', 'exceptCaster', 'types', 'choose', 'count', ...(this.mon ? ['range'] : ['placed', 'space'])], 'The area');
+    this.odd(a, ['shape', 'size', 'height', 'width', 'exceptCaster', 'types', 'choose', 'count', ...(this.mon ? ['range'] : ['placed', 'space', 'path', 'ring'])], 'The area');
     const range = feetOf(this.def.range);
     // A spell's sphere is centred within its range, at least 1 foot; a creature's action goes off only where its own `range` says.
     const within = !this.mon && ['sphere', 'cylinder'].includes(a.shape) ? Math.max(1, typeof range === 'number' ? range : 0) : range;
@@ -634,11 +634,20 @@ class Reading {
       this.num(`${this.pre}target.area.size`, a.size, 'feet');
       if (a.height !== undefined) { if ((a.shape === 'cylinder' || (a.shape === 'line' && a.placed === true)) && typeof a.height === 'number') this.num(`${this.pre}target.area.height`, a.height, 'feet'); else this.bad('`height` is for a cylinder or a placed line, in feet.'); }
       if (a.placed !== undefined && !(a.placed === true && a.shape === 'line')) this.bad('`placed` is true, on a line.');
+      if (a.path !== undefined && !(a.path === true && a.shape === 'line' && a.placed === true)) this.bad('`path` is true, on a placed line.');
+      if (a.ring !== undefined) {
+        const r = a.ring;
+        if (!(a.shape === 'line' && a.placed === true) || a.path !== undefined) this.bad('`ring` is for a placed line with no `path`.');
+        if (!isObj(r) || !isInt(r.size)) this.bad('`ring` has no size in feet.');
+        else { this.num(`${this.pre}target.area.ring.size`, r.size, 'feet'); if (isInt(r.height)) this.num(`${this.pre}target.area.ring.height`, r.height, 'feet'); else if (r.height !== undefined) this.bad('`ring.height` is not feet.'); }
+      }
       if (a.width !== undefined) { if (isInt(a.width)) this.num(`${this.pre}target.area.width`, a.width, 'feet'); else this.bad('`width` is not feet.'); }
       if (a.space !== undefined && !(a.shape === 'sphere' && ['large', 'huge', 'gargantuan'].includes(a.space))) this.bad('`space` is large, huge or gargantuan, on a sphere.');
       const range = typeof d.range === 'number' ? d.range : d.range === 'touch' ? 5 : 0;      // touch is 5 feet (Hallow's point)
       const bits = [`The ${a.shape} ${a.placed === true && a.shape === 'line' ? `is put down within ${range} feet` : AREA_PLACE[a.shape](range)}`];
       if (a.placed === true && a.shape === 'line') bits.push(`it is a wall centred on the space the caster picks, running toward a second space the caster may name (otherwise across the line from the caster to the first), ${a.width ?? 5} feet thick and ${isInt(a.height) ? a.height : 5} feet high`);
+      if (a.path === true && a.shape === 'line' && a.placed === true) bits.push(`the caster may instead name the wall's cells in order, up to ${isInt(a.size) ? a.size / 5 : '?'} of them, each beside the one before, none twice, all with ground under them, the first within ${range} feet; the wall is then those cells, one cell thick`);
+      if (isObj(a.ring) && isInt(a.ring.size) && a.shape === 'line' && a.placed === true) bits.push(`the caster may instead ask for a ring: the cells ${a.ring.size / 2} feet from the space picked, a circle ${a.ring.size} feet across, ${isInt(a.ring.height) ? a.ring.height : isInt(a.height) ? a.height : 5} feet high`);
       bits.push(a.exceptCaster === true || (d.zone !== undefined && a.shape === 'emanation') ? 'it catches every creature in it except the caster' : 'it catches every creature in it, the caster too if the caster is in it');
       if (typeof a.space === 'string') bits.push(`it is not a point's sphere: it is laid out from a ${a.space} space (the footprint of a ${a.space} creature, anchored on the space picked), and is that space and every space within ${a.size} feet of it (on hexes, the hexes within ${isInt(a.size) ? a.size / 5 : '?'} of any of its hexes; on squares, the table rule for areas rounds the squares out from the space's box)`);
       bits.push('a wall between the area\'s origin and a creature keeps that creature out');
@@ -845,7 +854,7 @@ class Reading {
     for (const k of ['aim', 'open', 'move']) if (g[k] !== undefined) return this.bad(`\`again.${k}\` is not for a later action with steps and an aim of its own.`);
     const t = isObj(g.target) ? g.target : null, steps = Array.isArray(g.effects) && g.effects.length ? g.effects : null;
     if (!t || !steps || !(g.range === 'self' || g.range === 'touch' || (typeof g.range === 'number' && g.range > 0))) return this.bad('`again` with steps or an aim of its own needs `target`, `range` and `effects`, all three.');
-    if (t.object !== undefined || t.wall !== undefined || (isObj(t.creature) && (t.creature.types !== undefined || t.creature.dead !== undefined)) || (isObj(t.area) && ['placed', 'space', 'count'].some((k) => t.area[k] !== undefined))) return this.bad('`again.target` is the caster, creatures or one area the engine lays out: nothing else is built for a later action.');
+    if (t.object !== undefined || t.wall !== undefined || (isObj(t.creature) && (t.creature.types !== undefined || t.creature.dead !== undefined)) || (isObj(t.area) && ['placed', 'space', 'count', 'path', 'ring'].some((k) => t.area[k] !== undefined))) return this.bad('`again.target` is the caster, creatures or one area the engine lays out: nothing else is built for a later action.');
     const as = g.time === 'action' ? 'an action' : 'a Bonus Action', d = this.def;
     const saved = { def: this.def, aim: this.aim, fx: this.fx, lasting: this.lasting, pre: this.pre, base: this.base, noneWhy: this.noneWhy };
     this.line(`While the spell lasts and the caster is its source, as ${as}, the caster can do something else than the cast did: the steps below, at an aim of their own. The cast's own steps above are not run again.`);
@@ -1918,7 +1927,7 @@ export const MONSTER_FIELDS = {
 export const TRAIT_FIELDS = { id: 'skip', name: 'skip', text: 'skip', modifiers: 'modifiers', reaction: 'reaction', dragFree: 'dragFree', flyby: 'flyby' };
 export const ACTION_FIELDS = { id: 'skip', name: 'skip', text: 'skip', time: 'head', target: 'aim', effects: 'steps', uses: 'limits', recharge: 'limits', multiattack: 'multi' };
 export const CREATURE_FIELDS = ['count', 'repeat', 'within', 'reach', 'range', 'types', 'dead'];
-export const AREA_FIELDS = ['shape', 'size', 'range', 'width', 'height', 'exceptCaster', 'types', 'choose', 'count', 'placed', 'space'];
+export const AREA_FIELDS = ['shape', 'size', 'range', 'width', 'height', 'exceptCaster', 'types', 'choose', 'count', 'placed', 'space', 'path', 'ring'];
 export const MONSTER_TIER_WORDS = {
   auto: 'Tier: auto. The engine runs every trait and action of this creature as listed above.',
   assist: 'Tier: assist. The engine runs what is listed above as run by the engine; the DM runs the rest.',

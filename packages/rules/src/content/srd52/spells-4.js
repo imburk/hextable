@@ -429,7 +429,7 @@ export const spells4 = [
     level: 4, school: "evocation", classes: ["druid","sorcerer","wizard"],
     time: "action", range: 120, components: ["v","s","m"],
     duration: "1 minute", concentration: true, ritual: false,
-    target: {"area": {"shape": "line", "size": 60, "width": 5, "height": 20, "placed": true}},
+    target: {"area": {"shape": "line", "size": 60, "width": 5, "height": 20, "placed": true, "ring": {"size": 20, "height": 20}}},
     zone: {"on": ["enter", "turnEnd"], "once": "enter", "atCast": true, "effects": [{"damage": "5d8", "type": "fire"}]},
     terrain: {"obscured": "heavy"},
     effects: [{"save": "dex", "half": true, "onFail": [{"damage": "5d8", "type": "fire"}]}],
@@ -437,6 +437,6 @@ export const spells4 = [
     kinds: ["damage", "control"],
     roll: "save:dex",
     tier: "assist", checked: true,
-    text: "An opaque wall of fire, up to 60 feet long, 20 feet high and 1 foot thick, for up to a minute of Concentration. Each creature in it as it appears makes a Dexterity save, taking 5d8 fire damage on a failure or half on a success. After that a creature takes 5d8 fire damage, no save, when it enters the wall for the first time on a turn or ends its turn in it; leaving it costs nothing. More damage with higher slots. The DM runs the chosen side's 10 feet (creatures ending a turn beside it) and the ringed form.",
+    text: "An opaque wall of fire, up to 60 feet long, 20 feet high and 1 foot thick, for up to a minute of Concentration. Each creature in it as it appears makes a Dexterity save, taking 5d8 fire damage on a failure or half on a success. After that a creature takes 5d8 fire damage, no save, when it enters the wall for the first time on a turn or ends its turn in it; leaving it costs nothing. More damage with higher slots. The caster may make it a ring 20 feet across instead. The DM runs the chosen side's 10 feet (creatures ending a turn beside it).",
   },
 ];

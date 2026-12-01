@@ -1141,7 +1141,26 @@ function castSpell(s, a, ctx, ev, item) {
     } else if (sp.aim === 'area') {
       // A wall (a placed Line) may say which way it runs: `toward`, a space on its line (absent, it runs across the line from the caster to `hex`).
       a.toward === undefined || (sp.area.placed && a.toward && Number.isInteger(a.toward.q) && Number.isInteger(a.toward.r)) || fail(sp.area.placed ? `Name a space ${sp.name} runs toward.` : `${sp.name} is not a wall: it has no direction to choose.`);
-      ({ targets, hexes, origin: areaOrigin } = aimArea(s, e, sp.name, sp.area, range, a.hex, a.toward));
+      // A wall the caster shapes (#1105): `path` (Wind Wall), the wall's cells in order, or `ring: true` (Wall of Thorns, Wall of Fire), the cells round the space aimed at. Only where the spell's entry allows it; the old straight wall is
+      // what a cast with neither gets. Everything about the cells is checked in `aimArea` (`shapedWall`), before anything is spent.
+      let form;
+      if (a.path !== undefined || a.ring !== undefined) {
+        (a.path === undefined || a.ring === undefined) || fail(`Name a path or a ring for ${sp.name}, not both.`);
+        a.toward === undefined || fail(`${sp.name} is shaped by its ${a.path !== undefined ? 'path' : 'ring'}: leave out "toward".`);
+        if (a.path !== undefined) {
+          sp.area.path || fail(`${sp.name} is not shaped along a path.`);
+          a.hex === undefined || fail(`Name the cells of ${sp.name}'s path, or a place for a straight wall, not both.`);
+          (Array.isArray(a.path) && a.path.length <= 100 && a.path.every((c) => c && Number.isInteger(c.q) && Number.isInteger(c.r))) || fail(`Name ${sp.name}'s path as a list of { q, r } spaces.`);
+          a.path.length >= 1 || fail(`Name at least one space for ${sp.name}.`);
+          a.path.length <= sp.area.size / FT || fail(`${sp.name} is up to ${sp.area.size} feet long: at most ${sp.area.size / FT} spaces.`);
+          form = { path: a.path, player: ctx.role !== 'dm' };
+        } else {
+          (sp.area.ring && a.ring === true) || fail(sp.area.ring ? '`ring` is true, for a ringed wall.' : `${sp.name} cannot be a ring.`);
+          form = { ring: true, player: ctx.role !== 'dm' };
+          if (sp.area.ring.height !== undefined) sp = { ...sp, area: { ...sp.area, height: sp.area.ring.height } };      // the zone and the terrain keep the area they were cast with: a ring's own height
+        }
+      }
+      ({ targets, hexes, origin: areaOrigin } = aimArea(s, e, sp.name, sp.area, range, a.hex, a.toward, form));
       if (globes.length) { targets = targets.filter((x) => !globed(x)); hexes = hexes.filter((h) => !globes.some((fx) => fx.terrain.hexes.includes(col(h)))); }
       // A zone that rolls (Flaming Sphere) is a thing on the ground: "an unoccupied space", so not one a creature stands in.
       // A creature the caster does not know of does not count (as in a teleport's landing): the error must not tell a player it is there.

@@ -1531,9 +1531,47 @@ export function mayBeHeavy(s, a) {
   }
 }
 
+// A wall the caster shapes (docs/specs/rules-expansion.md, "Build notes: #1105"): a placed Line laid out as the cells of a `path` (Wind Wall) or as a ring round the space aimed at
+// (Wall of Thorns, Wall of Fire). `form` is { path } (a list of { q, r }, the cast's own, already known to be a list of whole-number pairs) or { ring: true }, and `player` says
+// the caster is a player's. Everything is checked here, before anything is changed. A player may name only cells the party has seen, and that is judged before the ground is,
+// so a refusal says nothing of a place the party has not been to. The wall's cells are one cell thick; its height is the area's (a ring's own `ring.height` if it has one), from the
+// surface at each cell. Returns the same { hexes, origin, high, from } as layout().
+function shapedWall(s, e, name, area, aim, form) {
+  const G = gridOf(s.map), square = G.kind === 'square', tall = form.ring ? area.ring.height ?? area.height ?? FT : area.height ?? FT;
+  const flat = (c) => ({ q: c.q, r: c.r });
+  let cells;
+  if (form.path) {
+    cells = form.path.map(flat);
+    cells.length >= 1 || fail(`Name at least one space for ${name}.`);
+    cells.length <= area.size / FT || fail(`${name} is up to ${area.size} feet long: at most ${area.size / FT} spaces.`);
+    if (form.player) for (const c of cells) if (unseenAt(s.map, landing(s.map, c, e.pos.z) ?? { q: c.q, r: c.r, z: e.pos.z })) fail(`Pick a place the party has seen for ${name}.`);
+    const seen = new Set();
+    cells.forEach((c, i) => {
+      seen.has(col(c)) && fail(`${name} cannot use the same space twice.`);
+      seen.add(col(c));
+      i === 0 || G.dist(cells[i - 1], c) === 1 || fail(`Each space of ${name} must be next to the one before it.`);
+    });
+  } else {
+    const n = area.ring.size / (2 * FT);
+    cells = G.range(aim, n).filter((c) => G.dist(aim, c) === n).map(flat);
+    if (form.player) for (const c of cells) if (hasColumn(s.map, c) && unseenAt(s.map, landing(s.map, c, e.pos.z) ?? { q: c.q, r: c.r, z: e.pos.z })) fail(`Pick a place the party has seen for ${name}: part of its ring would lie where the party has not been.`);
+  }
+  const zs = new Map();
+  for (const c of cells) {
+    const at = landing(s.map, c, form.path ? e.pos.z : aim.z ?? e.pos.z);
+    if (at && hasColumn(s.map, at)) zs.set(col(c), at.z);
+    else if (form.path) fail("There's nothing there to stand on.");
+  }
+  const first = form.path ? cells[0] : aim, aimZ = zs.get(col(first)) ?? aim?.z ?? landing(s.map, first, e.pos.z)?.z ?? e.pos.z;
+  const origin = { q: first.q, r: first.r, z: aimZ };
+  const high = (t, f) => (f ? [f] : footprint(t, t.pos, G)).some((c) => { const z = zs.get(col(c)); return z !== undefined && t.pos.z < z + tall && t.pos.z + sizeOf(t).height > z; });
+  return { hexes: cells, origin, high, ...(square ? { from: [origin] } : {}) };
+}
+
 // Who an area catches when `e` aims it at `hex`: { targets, hexes, origin }. See layout().
-// `origin` is null when the area starts from `e` itself.
-export function aimArea(s, e, name, area, range, hex, toward) {
+// `origin` is null when the area starts from `e` itself. `form` ({ path } or { ring: true }, with `player`) shapes a wall (shapedWall); the monster AI and every other caller leave it out and get the straight wall.
+export function aimArea(s, e, name, area, range, hex0, toward, form) {
+  const hex = form?.path ? form.path[0] : hex0;
   const shape = area.shape, fromSelf = shape === 'cone' || (shape === 'line' && !area.placed) || (shape === 'cube' && !(range > 0));
   if (fromSelf) (hex && gridOf(s.map).dist(hex, e.pos) > 0) || fail(`Pick a direction for ${name}.`);
   else if (shape !== 'emanation') {
@@ -1543,7 +1581,7 @@ export function aimArea(s, e, name, area, range, hex, toward) {
     const d = G.kind === 'square' ? Math.min(...footprint(e, e.pos, G).map((f) => gap(s, at, f))) : gap(s, at, e.pos);
     if (d * FT > range) fail(`That is ${ft(d)} away. ${name} reaches ${range} ft.`);
   }
-  const l = layout(s, e, area, range, hex, toward) || fail(`The engine cannot lay out ${name} there.`);
+  const l = (form && shapedWall(s, e, name, area, hex, form)) || layout(s, e, area, range, hex, toward) || fail(`The engine cannot lay out ${name} there.`);
   const hexes = l.hexes.filter((h) => hasColumn(s.map, h)), keys = new Set(hexes.map(key)), origin = l.origin, G = gridOf(s.map);
   const targets = G.kind === 'square'
     ? living(s).filter((t) => (!area.exceptCaster || t.id !== e.id) && footprint(t, t.pos, G).some((f) => keys.has(col(f)) && l.high(t, f)) && footprint(t, t.pos, G).some((f) => l.from.some((o) => clear(s, o, f))))

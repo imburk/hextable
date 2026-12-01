@@ -1135,6 +1135,19 @@ function lintTarget(target, say, nearOk = false, typesOk = false, dispelOk = fal
     if (target.area.exceptCaster !== undefined && target.area.exceptCaster !== true) say('`exceptCaster` is true or left out');
     // `placed`: a Line that is a wall put down within the spell's range, centred on the space chosen (the wall spells); `width` is its thickness, `height` how high it stands.
     if (target.area.placed !== undefined && !(target.area.placed === true && target.area.shape === 'line')) say('`placed` is true, on a line');
+    // `path: true` (Wind Wall: "any way you choose so long as it makes one continuous path along the ground"): the cast may name the wall's cells in order (`path`). `ring: { size, height? }` (Wall of Thorns, Wall of Fire: "a circle that has a 20-foot diameter"): the cast may ask for the cells round the space aimed at (`ring: true`), `size` feet across (a multiple of 10).
+    if (target.area.path !== undefined && !(target.area.path === true && target.area.shape === 'line' && target.area.placed === true)) say('`path` is true, on a placed line');
+    if (target.area.ring !== undefined) {
+      const r = target.area.ring;
+      if (!(target.area.shape === 'line' && target.area.placed === true)) say('`ring` is for a placed line');
+      else if (target.area.path !== undefined) say('a wall has a `path` or a `ring`, not both');
+      if (!isObj(r)) say('`ring` is { size, height? }');
+      else {
+        for (const k of Object.keys(r)) if (!['size', 'height'].includes(k)) say(`\`ring.${k}\` is not something a ring has`);
+        if (!(isInt(r.size) && r.size >= 10 && r.size % 10 === 0)) say('`ring.size` is the diameter in feet, a multiple of 10');
+        if (r.height !== undefined && !(isInt(r.height) && r.height > 0 && r.height % 5 === 0)) say('`ring.height` is feet, a multiple of 5');
+      }
+    }
     // `space: 'large'` (Conjure Animals: "every space within 10 feet of the pack"): a sphere laid out from the footprint of a space of that size at the point aimed at, not from a point. A spell's zone only.
     if (target.area.space !== undefined && !(typesOk && target.area.shape === 'sphere' && ['large', 'huge', 'gargantuan'].includes(target.area.space))) say('`space` is large, huge or gargantuan, on a sphere in a spell: the sphere is every space within `size` feet of a space of that size');
     // `types`: only creatures of these types in the area are affected (Turn Undead's Undead).
@@ -1233,7 +1246,7 @@ function lintLater(e, g, say) {
     if (t.object !== undefined || t.wall !== undefined) sub('a later action is aimed at its caster, at creatures or at an area: a map object or a wall is not built');
     if (t.creature && typeof t.creature === 'object') for (const k of ['types', 'dead']) if (t.creature[k] !== undefined) sub(`\`target.creature.${k}\` is not built for a later action (a cast leaves an invalid target out and judges a body; the later action does neither)`);
     if (t.area && typeof t.area === 'object') {
-      for (const k of ['placed', 'space', 'count']) if (t.area[k] !== undefined) sub(`\`target.area.${k}\` is not for a later action: its area is one shape the engine lays out, from the caster or at a point`);
+      for (const k of ['placed', 'space', 'count', 'path', 'ring']) if (t.area[k] !== undefined) sub(`\`target.area.${k}\` is not for a later action: its area is one shape the engine lays out, from the caster or at a point`);
       if (t.area.shape === 'line' && g.range !== 'self') sub('a Line starts from the caster: its `range` is "self"');
     }
   }
@@ -3833,7 +3846,8 @@ const SHAPES = {
   spellMap: { what: 'spells by class level', keys: null },
   hitRider: { what: 'a hit rider', keys: ['with'] },
   target: { what: 'a target', keys: ['self', 'creature', 'area', 'near', 'object', 'wall'] },
-  area: { what: 'an area', keys: ['shape', 'size', 'range', 'width', 'height', 'exceptCaster', 'types', 'choose', 'count', 'placed', 'space'] },
+  area: { what: 'an area', keys: ['shape', 'size', 'range', 'width', 'height', 'exceptCaster', 'types', 'choose', 'count', 'placed', 'space', 'path', 'ring'] },
+  ring: { what: 'the ring a wall may be', keys: ['size', 'height'] },
   creature: { what: 'a creature target', keys: ['count', 'repeat', 'within', 'reach', 'range', 'types', 'dead'] },
   modifier: { what: 'a modifier', keys: ['on', 'op', 'value', 'types', 'scope', 'against', 'uses', 'once', 'onFail', 'cost', 'except', 'stack', 'spell', 'from', 'magic', 'when', 'atLeast', 'fades', 'inZone'] },
   value: { what: 'a modifier value', keys: [...AMOUNT_KEYS, 'rolled', 'base', 'ability', 'speed'] },
@@ -3925,6 +3939,7 @@ const CHILD = {
   option: { grants: 'grants', requires: 'requires', uses: 'featureUses' },
   featureUses: { max: 'value' },
   target: { creature: 'creature', area: 'area' },
+  area: { ring: 'ring' },
   modifier: { value: 'value', scope: 'scope' },
   value: { byLevel: 'levelMap' },
   higher: { level: 'levelMap', targets: 'levelMap', slot: 'slot', range: 'levelMap', duration: 'durationMap' },
@@ -4047,7 +4062,7 @@ export const HOMEBREW_RANGES = Object.freeze({
   // steps and modifiers
   'step.bonus': [-10, 40], 'step.dc': [1, 50], 'step.dispel': [0, 9], 'step.revive': [1, 2], 'step.within': [1, 500], 'step.feet': [5, 240], 'step.escape': [1, 40], 'step.holds': [1, 20], 'step.times': [1, 10], 'step.atLeast': [1, 100], 'step.move': [5, 120], 'step.fall': [1, 100], 'step.teleport': [5, 1000], 'step.cut': [5, 10], 'step.cr': [0, 4, 8],
   'modifier.value': [-40, 40], 'modifier.atLeast': [1, 20], 'speedModifier.value': [-120, 300], 'senseModifier.value': [5, 240], 'modifier.uses': [1, 1], 'value.perLevel': [1, 10], 'value.min': [0, 20], 'value.prof': [1, 4], 'value.base': [1, 26], 'byLevel.#': [-40, 40],
-  'ends.dc': [1, 50], 'ends.tally': [2, 5], 'zone.budget': [1, 120], 'zone.move': [5, 60], 'drift.feet': [5, 25], 'again.move': [5, 120], 'again.range': [5, 1200], 'beside.feet': [5, 30], 'slot.hours': [1, 8], 'slot.size': [5, 40],
+  'ends.dc': [1, 50], 'ends.tally': [2, 5], 'zone.budget': [1, 120], 'zone.move': [5, 60], 'drift.feet': [5, 25], 'ring.size': [10, 50], 'ring.height': [5, 50], 'again.move': [5, 120], 'again.range': [5, 1200], 'beside.feet': [5, 30], 'slot.hours': [1, 8], 'slot.size': [5, 40],
   // items, feats, objects, weapons, armour
   'items.bonus': [1, 3], 'charges.max': [1, 50], 'activate.cost': [1, 20], 'activate.dc': [5, 30], 'activate.level': [1, 9], 'activate.upTo': [1, 9],
   'increase.max': [20, 30], 'increase.points': [1, 2], 'prerequisite.level': [1, 20], 'proficiencies.n': [1, 5], 'spellPick.cantrips': [0, 4], 'spellPick.level1': [0, 2],
@@ -4376,7 +4391,8 @@ export const HOMEBREW_TYPES = Object.freeze({
   requires: { level: 'i', option: 's', spell: 's' },
   spellMap: { '*': 's[]' },
   target: { self: 'b', creature: 'o', area: 'o', near: 'i', object: 'o', wall: 'o' },
-  area: { shape: 's', size: 'i', range: 'i', width: 'i', height: 'i', exceptCaster: 'b', types: 's[]', choose: 'i', count: 'i', placed: 'b', space: 's' },
+  area: { shape: 's', size: 'i', range: 'i', width: 'i', height: 'i', exceptCaster: 'b', types: 's[]', choose: 'i', count: 'i', placed: 'b', space: 's', path: 'b', ring: 'o' },
+  ring: { size: 'i', height: 'i' },
   creature: { count: 'i', repeat: 'b', within: 'i', reach: 'i', range: 'i[]', types: 's[]', dead: 'b' },
   modifier: { on: 's', op: 's', value: 'i|s|o', types: 's[]', scope: 'o', against: 's', uses: 'i', once: 's', onFail: 'b', cost: 's', except: 's', stack: 'b', spell: 's', from: 's[]', magic: 'b', when: 's[]', atLeast: 'i', fades: 's', inZone: 'b' },
   value: { perLevel: 'i', column: 's', mod: 's', min: 'i', die: 's', byLevel: 'o', prof: 'i', base: 'i', ability: 's', speed: 'i' },
