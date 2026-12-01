@@ -871,7 +871,7 @@ export const handlers = {
     s.encounter || fail('Dash only matters in a fight. Just move.');
     confusedOnly(s, e, 'Dash');
     if (steering(s, e)) return mountAct(s, e, a, 'Dash', ev);
-    const time = actTime(e, 'dash', a);
+    const time = actTime(e, 'dash', a, s);
     // A monk's Dash as a Bonus Action is Step of the Wind; with Fleet Step it may follow another Bonus Action.
     const sotw = time === 'bonus' ? fleetOf(e) : null, free = !!sotw && fleetFree(s, e, sotw);
     need(s, e, free ? null : time, 'dash');
@@ -911,7 +911,7 @@ export const handlers = {
     s.encounter || fail('Disengage only matters in a fight.');
     confusedOnly(s, e, 'Disengage');
     if (steering(s, e)) return mountAct(s, e, a, 'Disengage', ev);
-    const time = actTime(e, 'disengage', a);
+    const time = actTime(e, 'disengage', a, s);
     need(s, e, time, 'disengage');
     if (time === 'action') payAction(s, e, 'disengage'); else s.encounter.budget[time]--;
     e.cond.disengaged = {};

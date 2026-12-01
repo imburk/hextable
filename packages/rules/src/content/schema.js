@@ -132,7 +132,11 @@ export const STEPS = ['attack', 'save', 'damage', 'heal', 'tempHp', 'condition',
   // `extraAction: [kinds]` (Haste: "an additional action on each of its turns. That action can be used to take only the Attack (one attack only), Dash, Disengage, Hide, or Utilize action"): the creature
   // it works on gets a part that lends it one extra action each of its turns for as long as the lasting effect lasts, for those kinds only (EXTRA_ACTION_KINDS). It is not added to the turn's action:
   // the engine works it out when asked (engine/shared.js `extraLeft`). Only in a spell that lasts. docs/specs/rules-expansion.md, "Build notes: #1066, Haste's extra action".
-  'extraAction'];
+  'extraAction',
+  // `bonusAct: [kinds]` (Conjure Woodland Beings: "you can take the Disengage action as a Bonus Action"): the creature it works on may take those of Dash, Disengage and Hide (BONUS_ACTS) as a Bonus Action for as long
+  // as the lasting effect lasts. A part `{ target, bonusActs }` on the effect; the engine works it out when asked (engine/shared.js `bonusActsOf`). A spell that lasts, or the zone's `caster` steps.
+  // docs/specs/rules-expansion.md, "Build notes: #1099, a Bonus Action a spell lends".
+  'bonusAct'];
 export const EXTRA_ACTION_KINDS = ['attack', 'dash', 'disengage', 'hide', 'utilize'];
 // Lists of steps inside a step, run when something about it comes out a certain way.
 // `blocked`: a teleport that cannot arrive (Dimension Door). On a damage step, `onZero`: the damage
@@ -444,8 +448,8 @@ function lintZone(e, say, action = false) {
   if (z.caster !== undefined) {
     if (!(Array.isArray(z.caster) && z.caster.length && !action && e.target?.area?.shape === 'emanation' && z.ward === undefined)) say('`zone.caster` is a list of steps, on the zone of a spell whose area is an Emanation');
     else {
-      lintSteps(z.caster, (m) => say(`in \`zone.caster\`: ${m}`), { manual: false });
-      for (const st of z.caster) if (st && typeof st === 'object' && !('modifier' in st || 'light' in st)) say('`zone.caster` has only `modifier` and `light` steps (what a spell aimed at its caster keeps on its lasting effect)');
+      lintSteps(z.caster, (m) => say(`in \`zone.caster\`: ${m}`), { manual: false, eachOk: true });
+      for (const st of z.caster) if (st && typeof st === 'object' && !('modifier' in st || 'light' in st || 'bonusAct' in st)) say('`zone.caster` has only `modifier`, `light` and `bonusAct` steps (what a spell aimed at its caster keeps on its lasting effect)');
     }
   }
   // `hold: true` (Conjure Elemental: "if the spirit has no creature Restrained"): the zone goes off only while no creature is Restrained by this lasting effect (a part of it with the `restrained` condition that has not ended). It is for a zone whose steps
@@ -776,6 +780,13 @@ function lintSteps(steps, say, seen = { manual: false }, under = false, inMonste
       if (!seen.eachOk) say('an `extraAction` step is for a spell that lasts: the extra action goes when the spell ends');
       if (!(ks.length >= 1 && ks.length <= EXTRA_ACTION_KINDS.length && new Set(ks).size === ks.length && ks.every((k) => EXTRA_ACTION_KINDS.includes(k)))) say(`\`extraAction\` lists each kind the extra action may take once, from: ${EXTRA_ACTION_KINDS.join(', ')}`);
       if (step.when !== undefined) say('an `extraAction` step has no `when`: the spell\'s target is the creature that gets it');
+    }
+    // `bonusAct: [kinds]` (Conjure Woodland Beings): one to three of the Bonus Actions a spell may lend, each once, in a spell that lasts; no `when` (the spell's target is who gets it).
+    if (kind === 'bonusAct') {
+      const ks = Array.isArray(step.bonusAct) ? step.bonusAct : [];
+      if (!seen.eachOk) say('a `bonusAct` step is for a spell that lasts: the Bonus Action goes when the spell ends');
+      if (!(ks.length >= 1 && new Set(ks).size === ks.length && ks.every((k) => BONUS_ACTS.includes(k)))) say(`\`bonusAct\` lists each Bonus Action once, from: ${BONUS_ACTS.join(', ')}`);
+      if (step.when !== undefined) say('a `bonusAct` step has no `when`: the spell\'s target is the creature that gets it');
     }
     // `eachTurn: [steps]` (Heroism, Regenerate): heal, tempHp and manual steps only, a few of them, in a spell that lasts (checked with the spell); not inside one another.
     if (kind === 'eachTurn') {
@@ -3774,7 +3785,7 @@ export function budgetTable(packs, limits = HOMEBREW_LIMITS) {
 const STEP_KEYS = {
   attack: ['kind', 'bonus', 'advantageIf', 'onHit', 'onMiss'], save: ['dc', 'half', 'advantageIf', 'types', 'onFail', 'onSuccess'], damage: ['type', 'times', 'onZero', 'onKill', 'withHit'],
   heal: ['addMod', 'atLeast'], tempHp: ['addMod', 'atLeast'], condition: ['ends', ...HOLD_KEYS], modifier: ['ends', 'to'], confuse: ['ends'], move: ['dir', 'largest'], fall: [], set: ['of', 'from'],
-  reveal: [], resource: [], counter: [], teleport: ['see', 'blocked', 'familiarity', 'bring'], cure: [], kill: [], remains: [], endConcentration: [], maxHp: [], imbue: [], grant: [], stabilize: [], resize: [], polymorph: ['cr', 'types', 'not', 'size', 'keep', 'early'], meld: [], banish: ['home'], light: ['replaces'], dispel: ['dc', 'zones'], revive: ['within', 'unit'], eachTurn: ['atZero'], afterEnd: [], extraAction: [], endSpell: [], release: [], arm: [], endSpell: [], command: [], ward: [], sense: ['feet'], cut: [], water: [], overgrow: [], objects: [], wall: [], upfall: [],
+  reveal: [], resource: [], counter: [], teleport: ['see', 'blocked', 'familiarity', 'bring'], cure: [], kill: [], remains: [], endConcentration: [], maxHp: [], imbue: [], grant: [], stabilize: [], resize: [], polymorph: ['cr', 'types', 'not', 'size', 'keep', 'early'], meld: [], banish: ['home'], light: ['replaces'], dispel: ['dc', 'zones'], revive: ['within', 'unit'], eachTurn: ['atZero'], afterEnd: [], extraAction: [], bonusAct: [], endSpell: [], release: [], arm: [], endSpell: [], command: [], ward: [], sense: ['feet'], cut: [], water: [], overgrow: [], objects: [], wall: [], upfall: [],
   summon: SUMMON_STEP_KEYS.filter((k) => k !== 'summon'), manual: [], glyph: [], portal: [],
 };
 // Why a key a reader might expect is not one (the sentence follows "is not something ... has").
@@ -4076,7 +4087,7 @@ export const HOMEBREW_LENGTHS = Object.freeze({
   // a species: 12 features, a lineage of 12 options with 6 features each (species.md, question Q9); its sizes (small, medium) and the abilities its spells may use
   'action.acts': 8, 'action.modes': 8, 'cut.add': 4, 'innate.spells': 10, 'skills.from': 18, 'species.features': 12, 'lineage.options': 12, 'options.features': 6, 'species.sizes': 2, 'species.ability': 6,
   'objects.use': 12, 'reaction.blocks': 8, 'reaction.of': 14, 'spellPick.abilities': 6, 'spellPick.lists': 8, 'spells.classes': 8, 'spells.components': 3, 'spells.kinds': 4, 'step.advantageIf': 4,
-  'step.cure': 14, 'step.eachTurn': 4, 'step.afterEnd': 3, 'ends.onFails': 2, 'step.extraAction': 5, 'step.forms': 40, 'step.ifChoice': 9, 'step.types': 14, 'step.zones': 10, 'step.home': 14, 'step.not': 14, 'step.keep': 8, 'step.variants': 14, 'step.when': 4, 'trait.modifier': 8, 'trigger.from': 20, 'use.from': 20, 'weapons.properties': 9, 'weapons.range': 2, 'zone.on': 4, 'zone.caster': 4,
+  'step.cure': 14, 'step.eachTurn': 4, 'step.afterEnd': 3, 'ends.onFails': 2, 'step.extraAction': 5, 'step.bonusAct': 3, 'caster.bonusAct': 3, 'step.forms': 40, 'step.ifChoice': 9, 'step.types': 14, 'step.zones': 10, 'step.home': 14, 'step.not': 14, 'step.keep': 8, 'step.variants': 14, 'step.when': 4, 'trait.modifier': 8, 'trigger.from': 20, 'use.from': 20, 'weapons.properties': 9, 'weapons.range': 2, 'zone.on': 4, 'zone.caster': 4,
 });
 const GRANTS_LEN = 30;
 // The work one use of an entry may cause (see workOf): the most steps run, the creatures a table is taken to have, and the
@@ -4420,7 +4431,7 @@ export const HOMEBREW_TYPES = Object.freeze({
   'step.move': { move: 'i', dir: 's', largest: 's' }, 'step.fall': { fall: 'i|s' }, 'step.set': { set: 's', of: 's', from: 's' }, 'step.reveal': { reveal: 's' }, 'step.resource': { resource: 's' },
   'step.counter': { counter: 's' }, 'step.teleport': { teleport: 'i', see: 'b', blocked: 'a', familiarity: 's', bring: 'o' }, 'step.cure': { cure: 's[]' }, 'step.kill': { kill: 'b' }, 'step.remains': { remains: 's' },
   'step[]': { '*': 'o' },
-  'step.endConcentration': { endConcentration: 'b' }, 'step.imbue': { imbue: 'o' }, 'step.grant': { grant: 'o' }, 'step.stabilize': { stabilize: 'b' }, 'step.resize': { resize: 's' }, 'step.polymorph': { polymorph: 's', cr: 'n', types: 's[]', not: 's[]', size: 's', keep: 's[]', early: 'b' }, 'step.light': { light: 'o', replaces: 'b' }, 'step.dispel': { dispel: 'i', dc: 'i', zones: 'id[]' }, 'step.revive': { revive: 'i|s', within: 'i', unit: 's' }, 'step.eachTurn': { eachTurn: 'a', atZero: 'b' }, 'step.afterEnd': { afterEnd: 'a' }, 'step.extraAction': { extraAction: 'a' }, 'step.endSpell': { endSpell: 'b' }, 'step.release': { release: 'b' }, 'step.arm': { arm: 'o' }, 'step.command': { command: 's' }, 'step.ward': { ward: 's' }, 'step.sense': { sense: 's', feet: 'i' }, 'step.cut': { cut: 'i' }, 'step.meld': { meld: 'b' }, 'step.banish': { banish: 'b', home: 's[]' }, 'step.water': { water: 'o' }, 'step.overgrow': { overgrow: 'b' }, 'step.objects': { objects: 'o' }, 'step.wall': { wall: 'o' }, 'step.glyph': { glyph: 's' }, 'step.portal': { portal: 'b' }, 'step.upfall': { upfall: 'b' }, 'step.confuse': { confuse: 'b', ends: 'o' }, 'step.manual': { manual: 's' },
+  'step.endConcentration': { endConcentration: 'b' }, 'step.imbue': { imbue: 'o' }, 'step.grant': { grant: 'o' }, 'step.stabilize': { stabilize: 'b' }, 'step.resize': { resize: 's' }, 'step.polymorph': { polymorph: 's', cr: 'n', types: 's[]', not: 's[]', size: 's', keep: 's[]', early: 'b' }, 'step.light': { light: 'o', replaces: 'b' }, 'step.dispel': { dispel: 'i', dc: 'i', zones: 'id[]' }, 'step.revive': { revive: 'i|s', within: 'i', unit: 's' }, 'step.eachTurn': { eachTurn: 'a', atZero: 'b' }, 'step.afterEnd': { afterEnd: 'a' }, 'step.extraAction': { extraAction: 'a' }, 'step.bonusAct': { bonusAct: 's[]' }, 'step.endSpell': { endSpell: 'b' }, 'step.release': { release: 'b' }, 'step.arm': { arm: 'o' }, 'step.command': { command: 's' }, 'step.ward': { ward: 's' }, 'step.sense': { sense: 's', feet: 'i' }, 'step.cut': { cut: 'i' }, 'step.meld': { meld: 'b' }, 'step.banish': { banish: 'b', home: 's[]' }, 'step.water': { water: 'o' }, 'step.overgrow': { overgrow: 'b' }, 'step.objects': { objects: 'o' }, 'step.wall': { wall: 'o' }, 'step.glyph': { glyph: 's' }, 'step.portal': { portal: 'b' }, 'step.upfall': { upfall: 'b' }, 'step.confuse': { confuse: 'b', ends: 'o' }, 'step.manual': { manual: 's' },
   arm: { damage: 's', type: 's', addMod: 'b', time: 's', range: 'i' },
   water: { mode: 's', by: 'i', size: 'i' },
   wall: { panels: 'i' },

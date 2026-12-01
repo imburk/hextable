@@ -239,6 +239,18 @@ test('Bonus: the Bonus Action things from every kind, and the reason when there 
   assert.equal(bonusRows(r, re).rows.find((x) => x.id === 'dash-bonus').send.bonus, true);
 });
 
+test('Bonus tab: a spell that lends a Bonus Action (Conjure Woodland Beings) offers Disengage while it lasts, and not after', () => {
+  const w = newGame(7); w.entities.wizard.spells.push('conjure-woodland-beings'); w.entities.wizard.slots[4] = 1; w.entities.wizard.slotsMax[4] = 1;
+  const we = inFightAs(w, 'wizard');
+  assert.deepEqual(ids(bonusRows(w, we).rows).filter((x) => x.endsWith('-bonus')), []);
+  ok(apply(w, { type: 'cast', actor: 'wizard', spell: 'conjure-woodland-beings', spare: [] }, DM));
+  const row = bonusRows(w, we).rows.find((x) => x.id === 'disengage-bonus');
+  assert.ok(row, 'Disengage (Bonus) is offered'); assert.equal(row.send.bonus, true);
+  assert.deepEqual(ids(bonusRows(w, we).rows).filter((x) => x.endsWith('-bonus')), ['disengage-bonus']);
+  ok(apply(w, { type: 'endEffect', actor: 'wizard', effect: w.effects.find((x) => x.name === 'Conjure Woodland Beings').id }, DM));
+  assert.equal(bonusRows(w, we).rows.some((x) => x.id === 'disengage-bonus'), false);
+});
+
 test('Features: pips from what is left, how it comes back, a reason when none is left or it is not your turn', () => {
   const s = hero(fighter(5)), e = s.entities.hero;
   let rows = featureRows(s, e);

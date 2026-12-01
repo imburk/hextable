@@ -9,7 +9,7 @@
 // decides a rule: what can be done, and why not, is `usesFor`, `blocked`, `hideProblem` and `reactionsOf`; a tap sends the same
 // action the bar sends.
 import { gridOf, col as cellCol } from './shared/grid.js';
-import { acShown, unblocked, inFight, current, up, blocked, targetsFor, usesFor, itemUsesFor, hideProblem, passTargets, pickUpsFor, interactionOf, clockText, mod, aloft, FT, fromPool, attacksLeft, actionSpent } from './shared/engine.js';
+import { acShown, unblocked, inFight, current, up, blocked, bonusActsOf, targetsFor, usesFor, itemUsesFor, hideProblem, passTargets, pickUpsFor, interactionOf, clockText, mod, aloft, FT, fromPool, attacksLeft, actionSpent } from './shared/engine.js';
 import { actionProfile, rangeAt } from './shared/effects.js';
 import { armed } from './shared/imbue.js';
 import { heldItems, itemName, attuneMax, attuneProblem } from './shared/derive.js';
@@ -430,7 +430,7 @@ export function sortSpells(rows, sort = 'level') {
 }
 
 // Everything that costs a Bonus Action, from every kind (Decision 6): spells with `time: 'bonus'`, features whose action is a Bonus Action, the standard actions that are
-// one for this creature (Nimble Escape: Disengage and Hide; Cunning Action, `bonusActs`: Dash, Disengage, Hide), a monster's bonus actions and a bonus attack.
+// one for this creature (Nimble Escape: Disengage and Hide; Cunning Action, `bonusActs`, or a spell's `bonusAct` part: Dash, Disengage, Hide), a monster's bonus actions and a bonus attack.
 // Returns { rows, available, why }: `available` is whether a Bonus Action is left, `why` the engine's reason when it is not.
 export function bonusRows(S, e, { mode = null, fly = null } = {}) {
   const rows = [], seen = new Set(), add = (r) => { if (!seen.has(r.id)) { seen.add(r.id); rows.push(r); } };
@@ -439,7 +439,7 @@ export function bonusRows(S, e, { mode = null, fly = null } = {}) {
   for (const id of e.spells ?? []) if (SPELLS[id]?.time === 'bonus') add(spellRow(S, e, id, { mode }));
   const std = moveRows(S, e, { fly }), nimble = !!e.features?.nimbleEscape;
   for (const r of std) if (r.std && r.time === 'bonus') add(r);
-  for (const kind of e.bonusActs ?? []) {
+  for (const kind of bonusActsOf(S, e)) {
     if (nimble && kind !== 'dash') continue;                                                      // already a Bonus Action row above
     const base = std.find((r) => r.id === kind);
     if (!base) continue;

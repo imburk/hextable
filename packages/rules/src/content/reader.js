@@ -288,7 +288,7 @@ const SPELL_KEYS = ['id', 'name', 'source', 'level', 'school', 'classes', 'time'
 const STEP_KEYS = {
   attack: ['kind', 'bonus', 'advantageIf'], save: ['half', 'dc', 'advantageIf', 'types'], damage: ['type', 'times', 'withHit'], heal: ['addMod', 'atLeast'], tempHp: ['addMod', 'atLeast'], condition: ['ends', 'escape', 'largest', 'holds', 'escapeDis', 'whileHeld'],
   modifier: ['ends', 'to'], confuse: ['ends'], move: ['dir', 'largest'], fall: [], set: ['of', 'from'], reveal: [], resource: [], counter: [], teleport: ['see', 'familiarity', 'bring'], cure: [], kill: [], remains: [],
-  endConcentration: [], maxHp: [], imbue: [], grant: [], stabilize: [], resize: [], polymorph: ['cr', 'types', 'not', 'size', 'keep', 'early'], meld: [], banish: ['home'], glyph: [], portal: [], light: ['replaces'], dispel: ['dc', 'zones'], revive: ['within', 'unit'], eachTurn: ['atZero'], afterEnd: [], extraAction: [], endSpell: [], release: [], arm: [], command: [], ward: [], sense: ['feet'], cut: [], cut: [], water: [], overgrow: [], objects: [], wall: [], upfall: [], manual: [], summon: ['forms', 'types', 'variants', 'count', 'reassert', 'on', 'over', 'one', 'bond'],
+  endConcentration: [], maxHp: [], imbue: [], grant: [], stabilize: [], resize: [], polymorph: ['cr', 'types', 'not', 'size', 'keep', 'early'], meld: [], banish: ['home'], glyph: [], portal: [], light: ['replaces'], dispel: ['dc', 'zones'], revive: ['within', 'unit'], eachTurn: ['atZero'], afterEnd: [], extraAction: [], bonusAct: [], endSpell: [], release: [], arm: [], command: [], ward: [], sense: ['feet'], cut: [], cut: [], water: [], overgrow: [], objects: [], wall: [], upfall: [], manual: [], summon: ['forms', 'types', 'variants', 'count', 'reassert', 'on', 'over', 'one', 'bond'],
 };
 const MOD_KEYS = ['on', 'op', 'value', 'types', 'scope', 'against', 'uses', 'once', 'onFail', 'cost', 'except', 'stack', 'spell', 'from', 'magic', 'when', 'atLeast', 'fades', 'inZone'];
 
@@ -1423,6 +1423,16 @@ export const STEP_SENTENCES = {
     if (!this.fx || this.fx === 'bound' || this.obj || this.itm || this.mon) {
       this.line('The spell does not last, so the engine has nothing to hang this on: the DM allows it.', depth + 1);
       return this.dm(`Step ${at}: the extra action, since the spell does not last.`);
+    }
+  },
+  // effects.js `bonusAct`, engine/shared.js `bonusActsOf` (Conjure Woodland Beings: a Bonus Action a spell lends).
+  bonusAct({ st, at, depth, who, say }) {
+    const ks = Array.isArray(st.bonusAct) ? st.bonusAct : [];
+    if (!ks.length || ks.some((k) => !BONUS_ACTS.includes(k))) this.bad(`Step ${at}: a bonusAct step lists dash, disengage or hide.`);
+    say(`${cap1(who)} may take ${list(ks.map((k) => `the ${cap1(k)} action`), 'or')} as a Bonus Action for as long as the effect lasts. It is worked out when asked, not kept on the creature, and ends with the effect, however that ends.`);
+    if (!this.fx || this.fx === 'bound' || this.obj || this.itm || this.mon) {
+      this.line('The spell does not last, so the engine has nothing to hang this on: the DM allows it.', depth + 1);
+      return this.dm(`Step ${at}: the Bonus Action, since the spell does not last.`);
     }
   },
   // engine/rolls.js `afterEnd`, durations.js `endEffect`, engine/resolve.js `ON.after` (Haste's lethargy).

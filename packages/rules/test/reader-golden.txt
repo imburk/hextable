@@ -804,6 +804,7 @@ When the spell ends, however it ends (its time runs out, Concentration is lost, 
     It ends at the end of its next turn, or when the fight ends.
   The end of its next turn is the end of the turn it starts as the spell runs out, if that is its own turn. Outside a fight there are no turns, so they last 6 seconds of the game clock instead.
 The caster gets one extra action on each of its turns for as long as the effect lasts, to take only the Attack action (one attack only, with no Extra Attack or Multiattack), the Dash action, the Disengage action, the Hide action and the Utilize action. It is worked out, not added to the turn's action: Dash, Disengage, Hide and Utilize use it first, the Attack action uses the turn's own action first; an unused one is lost when the turn ends, and one given during its own turn can be used at once. A Magic action, Dodge, Search, Help, Ready and the rest cannot use it, and a creature that loses its action (Command's Halt, Confusion) loses it too.
+The caster may take the Dash action or the Hide action as a Bonus Action for as long as the effect lasts. It is worked out when asked, not kept on the creature, and ends with the effect, however that ends.
 The caster gets Advantage on its Initiative.
   It lasts as long as the spell.
 The caster gets automatic failure on Strength saving throws.
