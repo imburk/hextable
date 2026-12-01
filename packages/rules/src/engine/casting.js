@@ -713,24 +713,27 @@ function waveMove(s, ev, e, fx) {
   ev.push({ type: 'zoneMoved', fx: fx.id, name: fx.name, by: e.id, from: { q: z.origin.q, r: z.origin.r }, to: { q: last.q, r: last.r } });
   // One go of the wave on one creature (`once: 'round'` is the zone's own): a Gargantuan one is left alone and the DM told; a hidden one it reaches is revealed, as in any area.
   const hit = (t, inside = true) => {
-    if (!effectsOf(s).includes(fx) || t.dead || !s.entities[t.id] || (inside && !holds(s, fx, t))) return;
+    if (!effectsOf(s).includes(fx) || !z.steps.length || t.dead || !s.entities[t.id] || (inside && !holds(s, fx, t))) return;
     if ((t.size ?? 'medium') === 'gargantuan') { if (!left.has(t.id)) { left.add(t.id); ev.push({ type: 'manual', actor: fx.source, name: fx.name, partial: true, text: `${t.name} is Gargantuan: ${fx.name}'s wave is for Huge or smaller creatures, so the engine did not make it save. It was in the wall.` }); } return; }
     const evAt = ev.length, found = [];
     if (waveHit(s, ev, KIT, fx, t)) { reveal(s, t, found); ev.splice(evAt, 0, ...found); }
   };
   let at = { q: z.origin.q, r: z.origin.r };
   for (const next of path) {
-    if (!effectsOf(s).includes(fx)) return;
+    if (!effectsOf(s).includes(fx)) break;      // it ended (a creature it caught lost the caster its Concentration): those already carried are told of below, and it stops
     const dq = next.q - at.q, dr = next.r - at.r, before = snapshot(s);
     const carried = Object.values(s.entities).filter((t) => !t.dead && !t.bond?.thing && t.pos && holds(s, fx, t));
     const hexes = z.hexes.map((k) => { const h = parse(k); return { q: h.q + dq, r: h.r + dr }; }).filter((h) => hasColumn(s.map, h));
     shiftZone(s, ev, KIT, fx, { hexes, origin: { q: next.q, r: next.r, z: landing(s.map, next, z.origin.z)?.z ?? z.origin.z } });
+    // Front first (farthest along the step), so a creature is placed or left before the one behind it looks for a space: `moving` is those not yet dealt with, and a creature placed or left counts as standing where it is.
+    const G = gridOf(s.map), ahead = (t) => { const c = G.center(t.pos), c0 = G.center(at), c1 = G.center(next); return (c[0] - c0[0]) * (c1[0] - c0[0]) + (c[1] - c0[1]) * (c1[1] - c0[1]); };
+    carried.sort((a, b) => ahead(b) - ahead(a));
     const moving = new Set(carried.map((t) => t.id));
     for (const t of carried) {
       touched.add(t.id);
+      moving.delete(t.id);
       const p = carryTo(s, t, dq, dr, moving);
       if (!p) {
-        moving.delete(t.id);
         if (!stuck.has(t.id)) { stuck.add(t.id); ev.push({ type: 'manual', actor: fx.source, name: fx.name, partial: true, text: `${fx.name} could not carry ${t.name} along (the arena of its fight is locked, there is nothing to stand on, or no free space). It stays where it is; the DM places it if it should go.` }); }
         continue;
       }
@@ -743,13 +746,17 @@ function waveMove(s, ev, e, fx) {
   for (const [id, p] of walked) ev.push({ type: 'moved', id, path: p, forced: true });
   lookAround(s, ev, [...walked.keys()].map((id) => s.entities[id]).filter(Boolean));
   // Each creature that was in the wall as it moved (carried, or left behind where it could not go) takes its go, once a round: the ones it caught on the way have had it.
-  for (const id of touched) if (s.entities[id]) hit(s.entities[id], false);
+  // In the order the creatures are kept in, not the order they were carried in (that follows where they stand, which would let a creature the party does not know of change the dice the party's own saves are rolled from).
+  for (const t of Object.values(s.entities)) if (touched.has(t.id)) hit(t, false);
 }
 // At the end of the turn the wall moved on, it shrinks: its height drops, and so do the dice its own steps deal; at no height the spell ends.
 function waveWane(s, ev, fx) {
   const z = fx.zone, w = z.wane;
   z.area.height = (z.area.height ?? 0) - w.height;
-  walkSteps(z.steps, (st) => { const m = typeof st.damage === 'string' ? /^(\d+)d(\d+)$/.exec(st.damage) : null; if (m) st.damage = `${Math.max(1, +m[1] - w.dice)}d${m[2]}`; });
+  // 5d10, 4d10 ... 1d10, then none: with no dice left the wave deals nothing and the zone has no steps to run (`waveMove` skips a go with no steps).
+  let left = false;
+  walkSteps(z.steps, (st) => { const m = typeof st.damage === 'string' ? /^(\d+)d(\d+)$/.exec(st.damage) : null; if (m) { const n = Math.max(0, +m[1] - w.dice); st.damage = `${n}d${m[2]}`; if (n > 0) left = true; } });
+  if (!left) z.steps = [];
   if (z.area.height <= 0) endEffect(s, ev, fx, 'the wave has spent itself');
 }
 HOOKS.drift = (s, ev, e, when) => {

@@ -8,6 +8,7 @@ import { readEntry } from "../src/content/reader.js";
 import { apply, current } from "../src/engine.js";
 import { newGame } from "../src/scenario.js";
 import { holds } from "../src/zones.js";
+import { HOOKS } from "../src/engine/resolve.js";
 
 const DM = { role: "dm", userId: "dm" };
 const ok = (r) => { assert.ok(r.ok, r.error); return r; };
@@ -187,12 +188,14 @@ test("at the end of the turn it moved on the wall loses 50 feet and 1d10; each l
   const sizes = [];
   for (let n = 4; n >= 0; n--) {
     ev = nextDrift(s);
-    sizes.push(dmg(ev, "fighter")[0]?.dice.length);
+    sizes.push(dmg(ev, "fighter")[0]?.dice.length ?? 0);
+    if (n === 0) assert.equal(zoneEvents(ev, "fighter").length, 0, "the sixth wave has no dice: no go at all");
     const r = endOwnTurn(s);
-    if (n > 0) assert.equal(wave(s).zone.steps[0].onFail[0].damage, `${Math.max(1, n - 1)}d10`);
+    if (n > 1) assert.equal(wave(s).zone.steps[0].onFail[0].damage, `${n - 1}d10`);
+    else if (n === 1) assert.deepEqual(wave(s).zone.steps, [], "no dice left: the zone has nothing to run");
     else assert.ok(r.events.some((e) => e.type === "effectEnd" && e.fx === fx.id), "the spell ends at 0 feet");
   }
-  assert.deepEqual(sizes, [4, 3, 2, 1, 1], "the dice of each later wave, never below one die");
+  assert.deepEqual(sizes, [4, 3, 2, 1, 0], "the dice of each later wave: with the first move's 5d10, 5, 4, 3, 2, 1 and none; the cast's 6d10 before them");
   assert.equal(wave(s), undefined);
   assert.ok(!(s.effects ?? []).some((x) => x.zone && x.spell === "tsunami"), "no wall left");
 });
@@ -258,4 +261,37 @@ test("a creature above the wall's height is not in it", () => {
   assert.ok(holds(s, wave(s), f), "the wall is 300 feet high");
   wave(s).zone.area.height = 250;
   assert.ok(!holds(s, wave(s), f), "and 50 feet lower a turn later");
+});
+
+test("if the spell ends in the middle of the move (the caster loses Concentration to a creature the wall entered), those already carried are told of, and the move stops", () => {
+  // The wall's own geometry never brings it onto its caster, so the case is made: the fighter, which stands ahead of the wall, is made the caster after the cast, and the wave is made to end Concentration (an
+  // `endConcentration` step in the zone's own steps). The drift is asked for as the fighter's turn would, from a place west of the wall (the fighter's own place is ahead of it).
+  const s = field({ fighter: [12, 3], rogue: [6, 6] });
+  cast(s);
+  const fx = wave(s);
+  fx.source = "fighter";
+  fx.zone.steps = [{ endConcentration: true }];
+  const west = { ...s.entities.fighter, pos: { q: -20, r: 3, z: 0 } };
+  const ev = [];
+  HOOKS.drift(s, ev, west, "start");
+  assert.equal(wave(s), undefined, "the spell ended in the middle of the move");
+  assert.ok(ev.some((e) => e.type === "effectEnd"));
+  const moved = ev.filter((e) => e.type === "moved" && e.forced);
+  const r = moved.find((m) => m.id === "rogue");
+  assert.ok(r && r.path.length >= 2 && r.path.length < 10, "the rogue, carried before it ended, is told of, with the steps it made");
+  assert.deepEqual([s.entities.rogue.pos.q, s.entities.rogue.pos.r], [r.path.at(-1).q, r.path.at(-1).r], "the move told is where it is");
+});
+
+test("a crowded front: several carried creatures and a blocker never share a space", () => {
+  const probe = field();
+  cast(probe);
+  const f3 = front(probe, 3), f4 = front(probe, 4), f5 = front(probe, 5);
+  const s = field({ fighter: [f3, 3], rogue: [f4, 4], cleric: [f5, 5] });
+  const blocker = ok(apply(s, { type: "spawn", monster: "goblin-warrior", at: { q: f3 + 1, r: 3 }, name: "Blocker" }, DM)).events[0].id;
+  s.entities[blocker].hp = s.entities[blocker].maxHp = 900;
+  cast(s);
+  nextDrift(s);
+  const spots = Object.values(s.entities).filter((e) => !e.dead && e.pos).map((e) => `${e.pos.q},${e.pos.r},${e.pos.z}`);
+  assert.equal(new Set(spots).size, spots.length, "no two creatures in one space");
+  for (const id of ["fighter", "rogue", "cleric"]) assert.ok(holds(s, wave(s), s.entities[id]), `${id} is still in the wall`);
 });

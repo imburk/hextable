@@ -777,7 +777,7 @@ class Reading {
     if (z.wane !== undefined) {
       const w = isObj(z.wane) ? z.wane : {};
       if (!isInt(w.height) || !isInt(w.dice)) this.bad('The zone\'s `wane` has no whole number of feet and dice.');
-      else { this.num('zone.wane.height', w.height, 'feet'); this.num('zone.wane.dice', w.dice, 'dice'); this.line(`At the end of the caster's turn on which the area moved, its height drops by ${w.height} feet and the damage dice of the zone's own steps by ${w.dice} (a plain "NdS" loses ${w.dice} from N, never below 1); when its height reaches 0 the spell ends.`); }
+      else { this.num('zone.wane.height', w.height, 'feet'); this.num('zone.wane.dice', w.dice, 'dice'); this.line(`At the end of the caster's turn on which the area moved, its height drops by ${w.height} feet and the damage dice of the zone's own steps by ${w.dice} (a plain "NdS" loses ${w.dice} from N; with none left the area deals no damage); when its height reaches 0 the spell ends.`); }
     }
     if (z.beside !== undefined && isObj(z.beside)) {
       const b = z.beside, m = isObj(b.modifier) ? b.modifier : {};
