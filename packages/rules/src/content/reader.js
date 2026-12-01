@@ -762,7 +762,7 @@ class Reading {
     const t = this.def.terrain;
     if (t === undefined) return;
     if (!isObj(t)) return this.bad('`terrain` is not an object.');
-    this.odd(t, ['difficult', 'obscured', 'lasts', 'silence', 'light', 'globe', 'shell', 'size'], 'The terrain');
+    this.odd(t, ['difficult', 'obscured', 'lasts', 'silence', 'light', 'dark', 'globe', 'shell', 'size'], 'The terrain');
     if (t.difficult === 'foes' || t.difficult === 'others') {
       if (!isInt(t.size)) return this.bad(`\`terrain.difficult: "${t.difficult}"\` needs its \`size\`, the Emanation in feet.`);
       this.num('terrain.size', t.size, 'feet');
@@ -784,6 +784,10 @@ class Reading {
     if (t.silence === true) {
       this.line('The area is a Sphere of Silence for as long as the spell lasts: a creature in it cannot cast a spell with a Verbal component (the cast is refused), and a creature entirely inside takes no Thunder damage.');
       if (!what.length) return;
+    }
+    if (t.dark === true) {
+      this.line('Magical Darkness fills the area for as long as the spell lasts: it is Heavily Obscured, a creature with Darkvision cannot see into it (one with Blindsight or Truesight in range can), and light does not light it (the engine cannot tell a magical light from another, so it puts them all out there).');
+      return;
     }
     if (t.light !== undefined) {
       this.num('terrain.light', t.light, 'feet');

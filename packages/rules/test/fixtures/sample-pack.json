@@ -1513,6 +1513,47 @@
       "tier": "assist",
       "checked": false,
       "text": "A wash of dawn light fills a sphere and ends any Gloom Snare of level 3 or lower whose area it overlaps. A Gloom Snare that keeps no area is left to the DM to end."
+    },
+    {
+      "id": "hb-sample-dusk-veil",
+      "name": "Dusk Veil",
+      "source": "homebrew:sample",
+      "level": 2,
+      "school": "evocation",
+      "classes": [
+        "wizard"
+      ],
+      "time": "action",
+      "range": 60,
+      "components": [
+        "v"
+      ],
+      "duration": "10 minutes",
+      "concentration": true,
+      "ritual": false,
+      "target": {
+        "area": {
+          "shape": "sphere",
+          "size": 15
+        }
+      },
+      "terrain": {
+        "dark": true
+      },
+      "effects": [
+        {
+          "save": "con",
+          "onFail": [
+            {
+              "damage": "1d6",
+              "type": "cold"
+            }
+          ]
+        }
+      ],
+      "tier": "auto",
+      "checked": false,
+      "text": "A sphere of magical dusk that chills whoever breathes it as it falls, and that Darkvision cannot see into and no ordinary light lights."
     }
   ]
 }

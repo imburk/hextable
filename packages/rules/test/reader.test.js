@@ -209,6 +209,8 @@ const FIXTURES = [
   // #1060: a duration by slot level, an area that grows with the slot, and dice that grow every damage step.
   base('long-watch', 'Long Watch', { level: 2, duration: '10 minutes', concentration: true, target: { creature: { count: 1 } }, tier: 'auto', effects: [{ condition: 'charmed' }], higher: { duration: { 4: '1 hour', 6: '8 hours' } } }),
   base('wide-mist', 'Wide Mist', { level: 1, range: 120, duration: '1 hour', concentration: true, target: { area: { shape: 'sphere', size: 20 } }, tier: 'assist', terrain: { obscured: 'heavy' }, effects: [{ manual: 'Wide Mist: the DM disperses it.' }], higher: { slot: { size: 10 } } }),
+  // #1095: magical Darkness the engine keeps (terrain.dark).
+  base('deep-gloom', 'Deep Gloom', { level: 2, range: 60, duration: '10 minutes', concentration: true, target: { area: { shape: 'sphere', size: 15 } }, tier: 'assist', terrain: { dark: true }, effects: [{ manual: 'Deep Gloom: the DM judges a light that should show through.' }] }),
   base('twin-pillar', 'Twin Pillar', { level: 5, range: 60, target: { area: { shape: 'cylinder', size: 10, height: 40 } }, tier: 'auto', effects: [{ save: 'dex', half: true, onFail: [{ damage: '5d6', type: 'fire' }, { damage: '5d6', type: 'radiant' }] }], higher: { slot: { damage: '1d6', allDamage: true } } }),
   base('stray-hour', 'Stray Hour', { time: 'hour', duration: '12 hours', target: { self: true }, effects: [{ tempHp: '10' }] }),
   base('long-casts', 'Long Casts', { time: '12 hours', duration: '7 days', target: { self: true }, effects: [{ heal: '1d4' }] }),
