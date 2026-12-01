@@ -42,6 +42,8 @@ test("the three entries are assist, checked, lint clean and say what stays the D
     assert.equal(def.tier, "assist", id); assert.equal(def.checked, true, id);
     assert.deepEqual(lint(def), [], id);
     const m = def.effects.find((x) => "manual" in x);
+    // Tsunami's waves after the first are the engine's since #1113 (tsunami.test.js): what is left to the DM is swimming, the fall and Gargantuan creatures.
+    if (id === "tsunami") { assert.ok(m && /Athletics/.test(m.manual) && /Gargantuan/.test(m.manual), id); assert.match(def.text, /The DM runs/, id); continue; }
     assert.ok(m && /only the (opening|first)/i.test(m.manual), id);
     assert.match(def.text, /Only that/, id);
   }
@@ -130,5 +132,5 @@ test("Tsunami: a creature in the wall takes 6d10 Bludgeoning, exactly half on a 
   assert.ok(saved && saved.success !== false, JSON.stringify(saved));
   assert.ok(!dmg(out.id) && out.hp === 500, "outside the wall");
   assert.ok(fxOf(s, "tsunami").conc);
-  assert.match(SPELLS.tsunami.def.text, /100 feet high/); assert.match(SPELLS.tsunami.def.effects.find((x) => x.manual).manual, /100 feet high/);
+  assert.equal(SPELLS.tsunami.def.target.area.height, 300, "the SRD's 300 feet (#1113 raised the cap on `area.height` to take it)");
 });

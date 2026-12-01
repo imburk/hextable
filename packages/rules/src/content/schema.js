@@ -430,7 +430,7 @@ function lintZone(e, say, action = false) {
   const z = e.zone;
   if (z === undefined) return;
   if (!z || typeof z !== 'object' || Array.isArray(z)) return say('`zone` must be an object');
-  for (const k of Object.keys(z)) if (!['on', 'once', 'atCast', 'spare', 'budget', 'effects', 'move', 'seen', 'foes', 'hold', 'with', 'beside', 'ward', 'caster', 'still', 'drift'].includes(k)) say(`\`zone.${k}\` is not something a zone has`);
+  for (const k of Object.keys(z)) if (!['on', 'once', 'atCast', 'spare', 'budget', 'effects', 'move', 'seen', 'foes', 'hold', 'with', 'beside', 'ward', 'caster', 'still', 'drift', 'wane'].includes(k)) say(`\`zone.${k}\` is not something a zone has`);
   // `ward: true` (Magic Circle): the zone is a barrier, not something that goes off: it has no `on`, and the cast's `choice` is the types it works against (docs/specs/rules-expansion.md, "Build notes: wave 5 part 3").
   // `ward: 'bar'` (Hallow): a barrier only: the chosen kinds cannot willingly enter (teleporting in is refused with no save) or give a target inside the Charmed or Frightened condition; no Disadvantage on attack rolls, and it has no reverse. A sphere or a cylinder.
   if (z.ward !== undefined && !((z.ward === true ? e.target?.area?.shape === 'cylinder' : z.ward === 'bar' && ['sphere', 'cylinder'].includes(e.target?.area?.shape)) && !action && e.choice?.of === 'ward' && z.on === undefined && Object.keys(z).length === 1)) say('`zone.ward` is true (a cylinder) or "bar" (a sphere or a cylinder), alone, on a spell whose `choice` is of `ward`');
@@ -463,8 +463,9 @@ function lintZone(e, say, action = false) {
   if (e.target?.area?.space !== undefined && !(z.on !== undefined && (z.move !== undefined || z.hold === true))) say('an area laid out from a space (`area.space`) is the zone of a spell with `zone.move` (or one that `hold`s a creature, which does not move)');
   // `budget: n` (Guardian of Faith: "vanishes when it has dealt a total of 60 damage"): the zone's lasting effect ends once the damage its steps have dealt adds up to `n`. A spell's zone only.
   if (z.budget !== undefined && !(isInt(z.budget) && z.budget >= 1 && z.budget <= 120 && !action)) say('`zone.budget` is a whole number of damage, 1 to 120, on a spell\'s zone');
-  if (z.ward === undefined && !(Array.isArray(z.on) && z.on.length && z.on.every((x) => ['enter', 'step', 'turnStart', 'turnEnd'].includes(x)) && new Set(z.on).size === z.on.length)) say('`zone.on` lists enter, turnStart and/or turnEnd, or step (each 5 feet walked within the area)');
-  if (z.once !== undefined && !['turn', 'enter'].includes(z.once)) say('`zone.once` is "turn" or left out (or "enter": only entering is held to once a turn)');
+  if (z.ward === undefined && !(z.drift?.carry === true && Array.isArray(z.on) && z.on.length === 0) && !(Array.isArray(z.on) && z.on.length && z.on.every((x) => ['enter', 'step', 'turnStart', 'turnEnd'].includes(x)) && new Set(z.on).size === z.on.length)) say('`zone.on` lists enter, turnStart and/or turnEnd, or step (each 5 feet walked within the area)');
+  if (z.once !== undefined && !['turn', 'enter', 'round'].includes(z.once)) say('`zone.once` is "turn" or left out (or "enter": only entering is held to once a turn; or "round", for the wave of a zone that carries, once a round)');
+  if (z.once === 'round' && z.drift?.carry !== true) say('`zone.once: "round"` is for the zone of a wall that drifts and carries (`zone.drift.carry`): each creature the wave hits is hit once a round');
   // `still: true` (#1042, Investiture of Flame: "not when you are the one who moves"): a creature entering the zone counts only if it moved itself (or was moved); one the area comes to hold, as an
   // Emanation follows its caster or a sphere is rolled, does not. A spell's zone that goes off on `enter`, whose area is an Emanation (it follows its caster onto creatures).
   if (z.still !== undefined && !(z.still === true && !action && z.on?.includes?.('enter') && e.target?.area?.shape === 'emanation')) say('`zone.still` is true, on the zone of a spell whose area is an Emanation (which follows its caster onto creatures) and that goes off on `enter`');
@@ -474,10 +475,27 @@ function lintZone(e, say, action = false) {
   // `drift: { feet, choose? }` (Cloudkill: "The Sphere moves 10 feet away from you at the start of each of your turns"; Incendiary Cloud: "in a direction you choose"): the zone moves `feet` away from its caster at the start
   // of each of the caster's turns, in a fight (no turns out of one), and the spell's terrain with it. `choose`: the caster picks the way with `moveZone { drift: true }` during the turn, else it goes straight away at the turn's end.
   // A spell's zone, laid out as a sphere at a point, that goes off on `enter`; not one that rolls (`move`), moves with its caster (`with`), guards (`ward`) or holds (`hold`).
+  // `drift.carry: true` (Tsunami: "the wall, along with any creatures in it, moves 50 feet away from you"): a placed Line, a wall; the whole wall moves the same steps (its shape is kept) and takes every creature in it along, to the space the same step
+  // lands it on (or the nearest free one). It goes off, by the zone's own steps, on each creature inside it after the move or whose space it enters (once a round: `once: "round"`), and on nothing else: `on` is an empty list, since walking into a wall
+  // that is not moving does nothing. `wane: { height, dice }` (docs/specs/rules-expansion.md, "Build notes: #1113"): at the end of the caster's turn on which the wall moved, its height drops by `height` feet and the damage of the zone's own steps by `dice`
+  // dice of their die; at no height the effect ends.
   if (z.drift !== undefined) {
-    const d = z.drift;
-    if (!(d && typeof d === 'object' && !Array.isArray(d) && Object.keys(d).every((k) => ['feet', 'choose'].includes(k)) && isInt(d.feet) && d.feet >= 5 && d.feet <= 25 && d.feet % 5 === 0 && (d.choose === undefined || d.choose === true))) say('`zone.drift` is { feet: 5 to 25, a multiple of 5, choose?: true }');
-    if (action || e.target?.area?.shape !== 'sphere' || e.target.area.space !== undefined || e.target.area.placed || !Array.isArray(z.on) || !z.on.includes('enter') || z.move !== undefined || z.with !== undefined || z.ward !== undefined || z.hold !== undefined || e.again?.move !== undefined || e.duration === 'instant') say('`zone.drift` is for the zone of a lasting spell whose area is a sphere at a point, that goes off on `enter`, and that does not roll (`move`), move with its caster (`with`), guard (`ward`) or hold (`hold`) or move by a later action (`again.move`)');
+    const d = z.drift, carry = !!d && typeof d === 'object' && d.carry === true, area = e.target?.area;
+    if (!(d && typeof d === 'object' && !Array.isArray(d) && Object.keys(d).every((k) => ['feet', 'choose', 'carry'].includes(k)) && isInt(d.feet) && d.feet >= 5 && d.feet <= 50 && d.feet % 5 === 0 && (d.choose === undefined || d.choose === true) && (d.carry === undefined || d.carry === true) && !(d.choose && d.carry))) say('`zone.drift` is { feet: 5 to 50, a multiple of 5, choose?: true, carry?: true }, not both `choose` and `carry`');
+    else if (!carry && d.feet > 25) say('`zone.drift.feet` is 5 to 25 for a cloud: more is for a wall that carries (`carry`)');
+    if (carry) {
+      if (action || area?.shape !== 'line' || area.placed !== true || !Array.isArray(z.on) || z.on.length !== 0 || z.move !== undefined || z.with !== undefined || z.ward !== undefined || z.hold !== undefined || e.again?.move !== undefined || e.duration === 'instant' || e.terrain !== undefined) say('`zone.drift.carry` is for the zone of a lasting spell whose area is a placed Line (a wall), with `on: []` (it goes off on the wave alone), and that does not roll (`move`), move with its caster (`with`), guard (`ward`) or hold (`hold`), move by a later action (`again.move`) or change the ground (`terrain`)');
+    } else if (action || area?.shape !== 'sphere' || area.space !== undefined || area.placed || !Array.isArray(z.on) || !z.on.includes('enter') || z.move !== undefined || z.with !== undefined || z.ward !== undefined || z.hold !== undefined || e.again?.move !== undefined || e.duration === 'instant') say('`zone.drift` is for the zone of a lasting spell whose area is a sphere at a point, that goes off on `enter`, and that does not roll (`move`), move with its caster (`with`), guard (`ward`) or hold (`hold`) or move by a later action (`again.move`)');
+  }
+  if (z.wane !== undefined) {
+    const w = z.wane;
+    if (!(w && typeof w === 'object' && !Array.isArray(w) && Object.keys(w).every((k) => ['height', 'dice'].includes(k)) && isInt(w.height) && w.height >= 5 && w.height <= 100 && w.height % 5 === 0 && isInt(w.dice) && w.dice >= 1 && w.dice <= 3)) say('`zone.wane` is { height: 5 to 100, a multiple of 5, dice: 1 to 3 }');
+    if (z.drift?.carry !== true) say('`zone.wane` is for a zone that drifts and carries (`zone.drift.carry`): the wall shrinks on the turn it moves');
+    else {
+      let plain = false;
+      if (Array.isArray(z.effects)) walkSteps(z.effects, (st) => { if (st && typeof st === 'object' && typeof st.damage === 'string' && /^\d+d\d+$/.test(st.damage)) plain = true; });
+      if (!plain) say('`zone.wane` takes dice off the damage of the zone\'s own steps (`zone.effects`): one of them is a damage step of plain dice, like "5d10"');
+    }
   }
   // `effects`: the steps the zone runs on a creature later, when they are not the steps the cast runs as it appears (Wall of Fire: a Dexterity save as it appears, flat damage after;
   // Wall of Thorns: Piercing as it appears, Slashing after). The spell's own `effects` are the cast's. A spell's zone only; a higher slot grows both alike.
@@ -3858,8 +3876,9 @@ const SHAPES = {
   higher: { what: 'casting higher', keys: ['level', 'targets', 'slot', 'range', 'duration'] },
   slot: { what: 'casting with a higher slot', keys: ['damage', 'heal', 'tempHp', 'times', 'targets', 'value', 'hours', 'size', 'allDamage'] },
   choice: { what: 'a choice', keys: ['of', 'from'] },
-  zone: { what: 'a zone', keys: ['on', 'once', 'atCast', 'spare', 'budget', 'effects', 'move', 'seen', 'foes', 'hold', 'with', 'beside', 'ward', 'caster', 'still', 'drift'] },
-  drift: { what: 'how a zone drifts', keys: ['feet', 'choose'] },
+  zone: { what: 'a zone', keys: ['on', 'once', 'atCast', 'spare', 'budget', 'effects', 'move', 'seen', 'foes', 'hold', 'with', 'beside', 'ward', 'caster', 'still', 'drift', 'wane'] },
+  drift: { what: 'how a zone drifts', keys: ['feet', 'choose', 'carry'] },
+  wane: { what: 'how a wall wanes', keys: ['height', 'dice'] },
   beside: { what: 'what a zone gives its caster beside it', keys: ['feet', 'modifier'] },
   terrain: { what: 'terrain', keys: ['difficult', 'obscured', 'lasts', 'silence', 'light', 'dark', 'globe', 'shell', 'size'] },
   reaction: { what: 'a reaction', keys: ['on', 'blocks', 'of', 'ac', 'attack', 'manual'] },
@@ -3920,7 +3939,7 @@ const SHAPES = {
 // The shape of a child: by its parent's shape and its key. A list's items take the shape given for the list.
 const CHILD = {
   spells: { target: 'target', effects: 'steps', higher: 'higher', choice: 'choice', zone: 'zone', terrain: 'terrain', reaction: 'reaction', hit: 'hitRider', again: 'again' },
-  zone: { effects: 'steps', caster: 'steps', beside: 'beside', drift: 'drift' },
+  zone: { effects: 'steps', caster: 'steps', beside: 'beside', drift: 'drift', wane: 'wane' },
   again: { target: 'target', effects: 'steps', higher: 'higher' },
   beside: { modifier: 'modifier' },
   monsters: { speed: 'speedMap', senses: 'senseMap', skills: 'skillMap', saves: 'saveMap', abilities: 'abilities', traits: 'trait[]', actions: 'action[]', legendary: 'legendary' },
@@ -4055,7 +4074,7 @@ export const HOMEBREW_RANGES = Object.freeze({
   // spells
   'spells.level': [0, 9], 'spells.range': [1, 10560000],
   'area.size': FEET, 'area.range': [5, 225],        // a monster's sphere or cylinder centred up to so far away (90 feet is the SRD's largest, the Adult Green Dragon's Noxious Miasma)
-  'area.height': [5, 100], 'area.width': [5, 100], 'area.choose': [2, 20], 'area.count': [2, 20],
+  'area.height': [5, 300], 'area.width': [5, 100], 'area.choose': [2, 20], 'area.count': [2, 20],
   'terrain.light': [5, 120], 'terrain.size': [5, 30], 'creature.count': [1, 20], 'creature.range': [5, 1200], 'arm.range': [5, 120], 'water.by': [5, 20], 'wall.panels': [1, 10], 'bring.count': [1, 16], 'bring.within': [5, 25], 'water.size': [5, 200], 'creature.reach': [0, 120], 'creature.within': [5, 100], 'target.near': [5, 60],
   'targets.#': [1, 20], 'range.#': [5, 240], 'slot.targets': [1, 20], 'slot.times': [1, 10], 'slot.value': [1, 40],
   'count.slot': [1, 9], 'count.base': [0, 30], 'count.above': [0, 30], 'reassert.slot': [1, 9], 'reassert.base': [0, 30], 'reassert.above': [0, 30],
@@ -4063,7 +4082,7 @@ export const HOMEBREW_RANGES = Object.freeze({
   // steps and modifiers
   'step.bonus': [-10, 40], 'step.dc': [1, 50], 'step.dispel': [0, 9], 'step.revive': [1, 2], 'step.within': [1, 500], 'step.feet': [5, 240], 'step.escape': [1, 40], 'step.holds': [1, 20], 'step.times': [1, 10], 'step.atLeast': [1, 100], 'step.move': [5, 120], 'step.fall': [1, 100], 'step.teleport': [5, 1000], 'step.cut': [5, 10], 'step.cr': [0, 4, 8],
   'modifier.value': [-40, 40], 'modifier.atLeast': [1, 20], 'speedModifier.value': [-120, 300], 'senseModifier.value': [5, 240], 'modifier.uses': [1, 1], 'value.perLevel': [1, 10], 'value.min': [0, 20], 'value.prof': [1, 4], 'value.base': [1, 26], 'byLevel.#': [-40, 40],
-  'ends.dc': [1, 50], 'ends.tally': [2, 5], 'zone.budget': [1, 120], 'zone.move': [5, 60], 'drift.feet': [5, 25], 'ring.size': [10, 50], 'ring.height': [5, 50], 'again.move': [5, 120], 'again.range': [5, 1200], 'beside.feet': [5, 30], 'slot.hours': [1, 8], 'slot.size': [5, 40],
+  'ends.dc': [1, 50], 'ends.tally': [2, 5], 'zone.budget': [1, 120], 'zone.move': [5, 60], 'drift.feet': [5, 50], 'wane.height': [5, 100], 'wane.dice': [1, 3], 'ring.size': [10, 50], 'ring.height': [5, 50], 'again.move': [5, 120], 'again.range': [5, 1200], 'beside.feet': [5, 30], 'slot.hours': [1, 8], 'slot.size': [5, 40],
   // items, feats, objects, weapons, armour
   'items.bonus': [1, 3], 'charges.max': [1, 50], 'activate.cost': [1, 20], 'activate.dc': [5, 30], 'activate.level': [1, 9], 'activate.upTo': [1, 9],
   'increase.max': [20, 30], 'increase.points': [1, 2], 'prerequisite.level': [1, 20], 'proficiencies.n': [1, 5], 'spellPick.cantrips': [0, 4], 'spellPick.level1': [0, 2],
@@ -4403,8 +4422,9 @@ export const HOMEBREW_TYPES = Object.freeze({
   again: { time: 's', aim: 's', open: 'b', move: 'i', unsaved: 'b', target: 'o', range: 'i|s', effects: 'a', higher: 'o' },
   slot: { damage: 'd', heal: 'd', tempHp: 'd', times: 'i', targets: 'i', value: 'i', hours: 'i', size: 'i', allDamage: 'b' },
   choice: { of: 's', from: 's[]' },
-  zone: { on: 's[]', once: 's', atCast: 'b', spare: 'b', budget: 'i', effects: 'a', move: 'i', seen: 'b', foes: 'b', hold: 'b', with: 's', beside: 'o', ward: 'b|s', caster: 'a', still: 'b', drift: 'o' },
-  drift: { feet: 'i', choose: 'b' },
+  zone: { on: 's[]', once: 's', atCast: 'b', spare: 'b', budget: 'i', effects: 'a', move: 'i', seen: 'b', foes: 'b', hold: 'b', with: 's', beside: 'o', ward: 'b|s', caster: 'a', still: 'b', drift: 'o', wane: 'o' },
+  drift: { feet: 'i', choose: 'b', carry: 'b' },
+  wane: { height: 'i', dice: 'i' },
   beside: { feet: 'i', modifier: 'o' },
   terrain: { difficult: 'b|s', obscured: 's', lasts: 's', silence: 'b', light: 'i', dark: 'b', globe: 'b', shell: 'b', size: 'i' },
   reaction: { on: 's', blocks: 's[]', of: 's[]', ac: 'i', attack: 's', manual: 's' },

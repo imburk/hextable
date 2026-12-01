@@ -1,11 +1,11 @@
 // Casting (engine.js): the cast action, Metamagic, Counterspell and other spells that answer a
 // spell, teleport destinations, and ending a lasting effect.
-import { gridOf, col, key } from '../grid.js';
+import { gridOf, col, key, parse } from '../grid.js';
 import { CONTENT, SPELLS } from '../content/index.js';
 import { BRANCHES, CHOICES } from '../content/schema.js';
 import { areaAt, begin, durationAt, laterOf, rangeAt, run, scaleSteps, sharedRolls, targetCount, walk as walkSteps } from '../effects.js';
 import { breakConcentration, durationMinutes, effectsOf, endEffect, glyphKnown, endWards, LEAVING, ON, startEffect, thisTurn, turnKey } from '../durations.js';
-import { entered, shiftZone, snapshot, spaceOf, zonesOf } from '../zones.js';
+import { entered, holds, shiftZone, snapshot, spaceOf, waveHit, zonesOf } from '../zones.js';
 import { globesOf, inGlobe, silentAt } from '../terrain.js';
 import { apart, footprint, FT, gap, ground, hasColumn, landing, overlapAt, sizeOf, under, unseenAt } from '../space.js';
 import { canSee, hiddenFrom, lightAt } from '../sight.js';
@@ -690,11 +690,78 @@ function driftMove(s, ev, e, fx, path) {
     ev.splice(evAt, 0, ...found);
   }
 }
+// ---------- a wall that drifts and carries (Tsunami; `zone.drift.carry` and `zone.wane`, docs/specs/rules-expansion.md, "Build notes: #1113") ----------
+// At the start of each of its caster's turns in a fight the wall moves `feet` away from the caster, one 5-foot step at a time (the way a cloud's steps go: `driftPath`), every cell by the same step, so its shape is kept (cells that
+// would be off the map are dropped). Each creature in it goes along: to the space the same step lands it on (the nearest free space where that one is taken or will not hold it), and its wave goes off, as a zone's own steps, on each
+// creature that was not in the wall and is now (the wall entered its space), and at the end of the move on each one inside it, once a round (`once: 'round'`). Nothing else sets it off: `on` is empty. The engine does not tell a creature of
+// Gargantuan size from a smaller one in a save, so it leaves one alone and tells the DM (the SRD wave is for "Huge or smaller"). `zone.movedOn` is the turn it moved on: at the end of that turn (`wane`) its height drops and so do its dice.
+function carryTo(s, t, dq, dr, moving) {
+  const G = gridOf(s.map), aloft = !ground(s.map, t.pos);
+  const taken = (p) => living(s).some((o) => o.id !== t.id && !moving.has(o.id) && overlapAt(o, o.pos, t, p, G));
+  const at = (h) => (aloft ? { q: h.q, r: h.r, z: t.pos.z } : landing(s.map, h, t.pos.z));
+  const base = { q: t.pos.q + dq, r: t.pos.r + dr }, want = at(base);
+  if (!want || roomAt(s, t, want)) return null;               // nothing there to hold it, or the arena of its fight is locked: it is left behind
+  if (!taken(want)) return want;
+  for (let n = 1; n <= 6; n++) for (const h of G.range(base, n).filter((x) => G.dist(x, base) === n)) { const p = at(h); if (p && !roomAt(s, t, p) && !taken(p)) return p; }
+  return null;
+}
+function waveMove(s, ev, e, fx) {
+  const z = fx.zone, path = driftPath(s, e, fx, z.drift.feet / FT);
+  z.movedOn = turnKey(s);
+  if (!path.length) return;
+  const last = path[path.length - 1], walked = new Map(), left = new Set(), stuck = new Set(), touched = new Set();
+  ev.push({ type: 'zoneMoved', fx: fx.id, name: fx.name, by: e.id, from: { q: z.origin.q, r: z.origin.r }, to: { q: last.q, r: last.r } });
+  // One go of the wave on one creature (`once: 'round'` is the zone's own): a Gargantuan one is left alone and the DM told; a hidden one it reaches is revealed, as in any area.
+  const hit = (t, inside = true) => {
+    if (!effectsOf(s).includes(fx) || t.dead || !s.entities[t.id] || (inside && !holds(s, fx, t))) return;
+    if ((t.size ?? 'medium') === 'gargantuan') { if (!left.has(t.id)) { left.add(t.id); ev.push({ type: 'manual', actor: fx.source, name: fx.name, partial: true, text: `${t.name} is Gargantuan: ${fx.name}'s wave is for Huge or smaller creatures, so the engine did not make it save. It was in the wall.` }); } return; }
+    const evAt = ev.length, found = [];
+    if (waveHit(s, ev, KIT, fx, t)) { reveal(s, t, found); ev.splice(evAt, 0, ...found); }
+  };
+  let at = { q: z.origin.q, r: z.origin.r };
+  for (const next of path) {
+    if (!effectsOf(s).includes(fx)) return;
+    const dq = next.q - at.q, dr = next.r - at.r, before = snapshot(s);
+    const carried = Object.values(s.entities).filter((t) => !t.dead && !t.bond?.thing && t.pos && holds(s, fx, t));
+    const hexes = z.hexes.map((k) => { const h = parse(k); return { q: h.q + dq, r: h.r + dr }; }).filter((h) => hasColumn(s.map, h));
+    shiftZone(s, ev, KIT, fx, { hexes, origin: { q: next.q, r: next.r, z: landing(s.map, next, z.origin.z)?.z ?? z.origin.z } });
+    const moving = new Set(carried.map((t) => t.id));
+    for (const t of carried) {
+      touched.add(t.id);
+      const p = carryTo(s, t, dq, dr, moving);
+      if (!p) {
+        moving.delete(t.id);
+        if (!stuck.has(t.id)) { stuck.add(t.id); ev.push({ type: 'manual', actor: fx.source, name: fx.name, partial: true, text: `${fx.name} could not carry ${t.name} along (the arena of its fight is locked, there is nothing to stand on, or no free space). It stays where it is; the DM places it if it should go.` }); }
+        continue;
+      }
+      t.pos = { ...p };
+      (walked.get(t.id) ?? walked.set(t.id, []).get(t.id)).push({ ...p });
+    }
+    for (const t of Object.values(s.entities)) if (!t.dead && !t.bond?.thing && t.pos && !moving.has(t.id) && !before?.[t.id]?.has(fx.id) && holds(s, fx, t)) { touched.add(t.id); hit(t); }
+    at = next;
+  }
+  for (const [id, p] of walked) ev.push({ type: 'moved', id, path: p, forced: true });
+  lookAround(s, ev, [...walked.keys()].map((id) => s.entities[id]).filter(Boolean));
+  // Each creature that was in the wall as it moved (carried, or left behind where it could not go) takes its go, once a round: the ones it caught on the way have had it.
+  for (const id of touched) if (s.entities[id]) hit(s.entities[id], false);
+}
+// At the end of the turn the wall moved on, it shrinks: its height drops, and so do the dice its own steps deal; at no height the spell ends.
+function waveWane(s, ev, fx) {
+  const z = fx.zone, w = z.wane;
+  z.area.height = (z.area.height ?? 0) - w.height;
+  walkSteps(z.steps, (st) => { const m = typeof st.damage === 'string' ? /^(\d+)d(\d+)$/.exec(st.damage) : null; if (m) st.damage = `${Math.max(1, +m[1] - w.dice)}d${m[2]}`; });
+  if (z.area.height <= 0) endEffect(s, ev, fx, 'the wave has spent itself');
+}
 HOOKS.drift = (s, ev, e, when) => {
   if (!s.encounter) return;
   for (const fx of zonesOf(s)) {
     const z = fx.zone;
     if (fx.source !== e.id || !z.drift || !z.origin || z.follows) continue;
+    if (z.drift.carry) {
+      if (when === 'start') waveMove(s, ev, e, fx);
+      else if (z.wane && thisTurn(s, z.movedOn)) waveWane(s, ev, fx);
+      continue;
+    }
     if (when === 'start') {
       if (z.drift.choose) z.due = true;
       else driftMove(s, ev, e, fx, driftPath(s, e, fx, z.drift.feet / FT));
@@ -1364,7 +1431,7 @@ function castSpell(s, a, ctx, ev, item) {
         ...(zoneDef.seen ? { seen: true } : {}), ...(zoneDef.foes ? { foes: true } : {}), ...(zoneDef.with ? { with: zoneDef.with } : {}), ...(zoneDef.still ? { still: true } : {}), ...(zoneDef.beside ? { beside: structuredClone(zoneDef.beside) } : {}), ...(spaceBody ? { body: spaceBody.map(col) } : {}),
         ...(zoneDef.ward ? { ward: { types: [...a.choice], reverse: a.reverse === true, ...(zoneDef.ward === 'bar' ? { bar: true } : {}) } } : {}),
         ...(sp.area.shape === 'emanation' ? { follows: e.id } : { hexes: hexes.map(col), origin: { ...(areaOrigin ?? e.pos) } }),
-        spare, ...(zoneDef.budget ? { budget: zoneDef.budget, spent: 0 } : {}), ...(zoneDef.move ? { move: zoneDef.move } : {}), ...(zoneDef.drift ? { drift: { ...zoneDef.drift } } : {}),
+        spare, ...(zoneDef.budget ? { budget: zoneDef.budget, spent: 0 } : {}), ...(zoneDef.move ? { move: zoneDef.move } : {}), ...(zoneDef.drift ? { drift: { ...zoneDef.drift } } : {}), ...(zoneDef.wane ? { wane: { ...zoneDef.wane } } : {}),
         // The steps it runs later: the zone's own `effects` if it has them (grown by the slot as the spell's are), else the cast's.
         steps: structuredClone(zoneDef.effects ? scaleSteps({ ...sp.def, effects: zoneDef.effects }, casterLevel, slot).steps : steps), src: { name: sp.name, dc: st.dc, attack: st.attack, range: sp.range, ...(sp.area.types ? { types: [...sp.area.types] } : {}), ...(sp.level === 0 ? { cantrip: true } : {}), healMod }, last: {} };
       hit = zoneDef.atCast ? targets.filter((t) => !spare.includes(t.id)) : [];

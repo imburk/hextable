@@ -95,6 +95,7 @@ export const ZONE_FIELDS = {
   spent: 'withheld',           // and how much it has dealt
   drift: 'scrubbed',           // only for a zone of a party creature the party knows (view.js zoneRecord), so its player can choose the drift; how far it drifts at the start of its caster's turns, and whether the caster picks the way (Cloudkill, Incendiary Cloud)
   due: 'scrubbed',             // as `drift`: that the caster has a drift to make this turn
+  wane: 'withheld',            // how a wall shrinks each turn it moves (Tsunami)
   movedOn: 'withheld',         // the turn it was last rolled on
 };
 // What the zone's steps look like, for a tint: the first kind of damage they deal, or nothing.
