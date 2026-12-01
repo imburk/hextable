@@ -596,7 +596,7 @@ export function areaObjects(s, caster, { hexes, origin, area }) {
 }
 // Put an object into a state, and whatever it is linked to into theirs. The whole chain is
 // worked out and checked before anything changes.
-export function setObject(s, o, state, ev, by = null, verb = null) {
+export function objectPlan(s, o, state) {
   const plan = [[o, state]];
   for (let i = 0; i < plan.length && i < 50; i++) {
     const [x, st] = plan[i];
@@ -605,6 +605,20 @@ export function setObject(s, o, state, ev, by = null, verb = null) {
       if (l.when === st && other && !plan.some(([y]) => y === other) && other.state !== l.sets) plan.push([other, l.sets]);
     }
   }
+  return plan;
+}
+// Why a plan cannot be carried out (or null): an object in it is not found yet (changing it would show it), has no such state, or would shut a creature in. Checked before anything changes.
+export function planBlocker(s, plan) {
+  for (const [x, st] of plan) {
+    const def = objectDef(x);
+    if (def.states[x.state]?.hidden) return 'hidden';
+    if (!Object.hasOwn(def.states, st)) return 'unknown';
+    if (!objectSegment(x, gridOf(s.map)) && def.states[st].blocks.includes('move')) return 'blocks';
+  }
+  return null;
+}
+export function setObject(s, o, state, ev, by = null, verb = null) {
+  const plan = objectPlan(s, o, state);
   for (const [x, st] of plan) {
     if (objectSegment(x, gridOf(s.map)) || !objectDef(x).states[st].blocks.includes('move')) continue;
     !living(s).some((c) => col(c.pos) === col(x.at) && c.pos.z === objectZ(s, x)) || fail(`Someone is standing where the ${objectName(x).toLowerCase()} would be.`);

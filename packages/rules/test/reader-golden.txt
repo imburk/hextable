@@ -1475,8 +1475,11 @@ The sphere is centred on a point the caster picks within 150 feet; it catches ev
 Damage that is not behind an attack roll is rolled once, and every creature caught takes the same roll.
 Saving throws are against the caster's spell save DC.
 It is instant: nothing it does is kept as a lasting effect.
-Tier: auto. The engine rolls and applies all of this.
+Tier: assist. The engine applies the steps above; the DM applies the rest of the description.
+When it is cast, the DM is shown the author's description (unless a step has already handed something to the DM) to apply what the steps do not.
 Not checked against any rulebook.
+DM: Step effects.1: any object in the area without a burning state (the engine cannot tell whether a door, a chest or a crate is flammable: the DM is named them and decides), an object not found yet or linked to one, and anything worn or carried.
+DM: Whatever the description says beyond the steps above.
 
 == hb-test-stone-screen
 "Stone Screen" (level 5 evocation, 120 feet, action, 10 minutes, concentration).

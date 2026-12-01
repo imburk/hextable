@@ -24,7 +24,7 @@ import { canReact, instruction, reactionsOf } from '../reactions.js';
 import { conditionName, incapacitated, incapacitatedBy, judge, modifiers, speedOf, untrainedGear, warded } from '../modifiers.js';
 import { fitsHit, freeHitCasts, hitChoicesOf, hitInstruction } from '../hitchoices.js';
 import { ARENA_RADIUS, ask, blocked, fillMove, unblocked, castAbilOf, current, ownerOf, dying, fail, fighters, hostile, inFight, living, mod, mountOf, partyOf, pocketOf, riderOf, rollDice, rolledOf, RUN, RuleError, spellStats, steering, tellDM, together, turnBudget, up } from './shared.js';
-import { circlesFor, cutWall, editMap, wallActor, resize, sizeEnd, aloft, below, creatureType, carry, forcedStep, forcedStride, holdsOf, catchUp, riderLanding, cornerFree, fightPlace, fitsOn, followMasters, initiativeSort, joinEncounter, joinLead, lookAround, objectShown, sideOf, tieOf, nearestFree, objectActor, objectName, objectStep, objectZ, isPile, sense, ownCount, pileAt, pileId, reveal, rollInit, roomAt, showPlace, unfollow, unhide, areaObjects, setObject } from './world.js';
+import { circlesFor, cutWall, editMap, wallActor, resize, sizeEnd, aloft, below, creatureType, carry, forcedStep, forcedStride, holdsOf, catchUp, riderLanding, cornerFree, fightPlace, fitsOn, followMasters, initiativeSort, joinEncounter, joinLead, lookAround, objectShown, sideOf, tieOf, nearestFree, objectActor, objectName, objectStep, objectZ, isPile, sense, ownCount, pileAt, pileId, reveal, rollInit, roomAt, showPlace, unfollow, unhide, areaObjects, setObject, objectPlan, planBlocker } from './world.js';
 import { acOf, passive, attackTypes, bestSave, boundEffect, condition, grip, cure, dealt, deathSave, heal, kill, modifier, eachTurn, endSpell, arm, ward, command, confuse, COMMAND_WORDS, imbue, bestType, recharge, renew, rerollSave, rescue, resistFailure, rollMode, savingThrow, settle, freeReaction, slotsFor, spellOffer, tempHp, underwaterWeapon, grantNow } from './rolls.js';
 import { d20, died, dispel, revive, shine, stabilise } from './rolls.js';       // `stabilize`, `light` and `dispel` steps (KIT)
 import { makeEntity, tryLand } from './sheets.js';
@@ -271,23 +271,27 @@ export function bringAlong(s, t, step, group, ev) {
 }
 
 // The `objects` step (`{ ignite: true }`: Burning Hands, Fireball), once for the cast: every map object in the area that has a `lit` state is put in it (`setObject`: its light follows, and what a lit object is linked to).
-// The area is the one the cast event names (its cells) with the heights the spell's shape reaches (world.js `areaObjects`). The guard for the players: an object whose state is `hidden` (not found yet) is left as it is,
-// whatever it is, so that nothing they are sent depends on one being there (a lit object would show itself, its light and its line in the log); the DM alone is told how many were left, which says what the DM may do.
-// An object whose `lit` state would block movement is left to the DM too (setObject refuses to shut a creature in). A spell that lights nothing says nothing.
+// The area is the one the cast event names (its cells) with the heights the spell's shape reaches (world.js `areaObjects`). Objects carry no mark for what is flammable, so only a `lit` state counts; the others the
+// area reaches (a door, a chest) are named to the DM in one note, who judges them. Before anything changes, each object's whole plan (itself and what its links would change) is checked (world.js `planBlocker`):
+// one that is not found yet, or would shut a creature in or block a way, is left to the DM with all of its plan, and nothing is half done. The guard for the players: an object whose state is `hidden` is left as it
+// is (a lit object would show itself, its light and its line in the log); the DM alone is told. A spell that reaches no object says nothing.
 function igniteObjects(s, ev, f, handOver) {
   const cast = ev.findLast((x) => x.type === 'cast' && x.actor === f.actor && x.spell === f.src.spell), caster = s.entities[f.actor], area = SPELLS[f.src.spell]?.area;
   if (!cast?.hexes || !caster || !area || !s.map || s.map.holding) return handOver(`${f.src.name} sets flammable objects in its area alight, which the engine cannot find on this map. The DM puts them in their burning state.`);
-  const lit = [], left = [], blocked = [];
+  const lit = [], left = [], other = [];
   for (const o of areaObjects(s, caster, { hexes: cast.hexes, origin: f.src.origin ?? null, area })) {
     const d = objectDef(o);
-    if (!Object.hasOwn(d.states, 'lit') || o.state === 'lit') continue;
-    if (d.states[o.state]?.hidden) left.push(o);
-    else if (d.states.lit.blocks.includes('move')) blocked.push(o);
+    if (d.states[o.state]?.hidden) { if (Object.hasOwn(d.states, 'lit')) left.push(o); continue; }
+    if (!Object.hasOwn(d.states, 'lit')) { other.push(o); continue; }
+    if (o.state === 'lit') continue;
+    const plan = objectPlan(s, o, 'lit');
+    if (planBlocker(s, plan)) left.push(o);
     else lit.push(o);
   }
-  for (const o of lit) if (o.state !== 'lit') setObject(s, o, 'lit', ev);
-  if (left.length) ev.push({ type: 'manual', actor: f.actor, name: f.src.name, partial: true, text: `${f.src.name}: ${left.length} flammable object${left.length === 1 ? '' : 's'} in the area ${left.length === 1 ? 'is' : 'are'} not found yet (${left.map(objectName).join(', ')}) and ${left.length === 1 ? 'was' : 'were'} left as ${left.length === 1 ? 'it was' : 'they were'}. The DM sets ${left.length === 1 ? 'it' : 'them'} alight if the fire would reach.` });
-  if (blocked.length) ev.push({ type: 'manual', actor: f.actor, name: f.src.name, partial: true, text: `${f.src.name}: ${blocked.map(objectName).join(', ')} would burn, and burning blocks movement, so the DM sets ${blocked.length === 1 ? 'it' : 'them'} alight.` });
+  for (const o of lit) if (o.state !== 'lit') setObject(s, o, 'lit', ev);       // an earlier one's links may have lit it already
+  const names = (xs) => xs.map(objectName).join(', ');
+  if (left.length) ev.push({ type: 'manual', actor: f.actor, name: f.src.name, partial: true, text: `${f.src.name}: ${names(left)} could burn but the engine left ${left.length === 1 ? 'it' : 'them'} as ${left.length === 1 ? 'it was' : 'they were'} (not found yet, or linked to something that is, or setting ${left.length === 1 ? 'it' : 'them'} alight would change a way through or shut a creature in). The DM sets ${left.length === 1 ? 'it' : 'them'} alight if the fire would reach.` });
+  if (other.length) ev.push({ type: 'manual', actor: f.actor, name: f.src.name, partial: true, text: `${f.src.name}: ${names(other)} in the area ${other.length === 1 ? 'has' : 'have'} no burning state. The DM says whether ${other.length === 1 ? 'it is' : 'they are'} flammable and starts ${other.length === 1 ? 'it' : 'them'} burning.` });
 }
 
 // ---------- Meld into Stone (docs/specs/rules-expansion.md, "Build notes: wave 4 part 10") ----------

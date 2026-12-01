@@ -47,8 +47,8 @@ export const spells = [
     effects: [{ save: "dex", half: true, onFail: [{ damage: "3d6", type: "fire" }] }, { objects: { ignite: true } }],
     higher: { slot: { damage: "1d6" } },
     roll: "save:dex",
-    tier: "auto", checked: true,
-    text: "Each creature in a 15-foot cone makes a Dexterity save, taking fire damage on a failure or half as much on a success. An object on the map in the cone that can burn (a torch, a brazier, a campfire) catches fire.",
+    tier: "assist", checked: true,
+    text: "Each creature in a 15-foot cone makes a Dexterity save, taking fire damage on a failure or half as much on a success. The engine sets alight the objects on the map in the cone that have a burning state (a torch, a brazier, a campfire). The DM decides which other objects in the cone are flammable and not worn or carried, and sets them burning.",
   },
   {
     id: "cure-wounds", name: "Cure Wounds", source: "SRD 5.2.1",

@@ -168,8 +168,8 @@ export const spells3 = [
     effects: [{"save": "dex", "half": true, "onFail": [{"damage": "8d6", "type": "fire"}]}, {"objects": {"ignite": true}}],
     higher: {"slot": {"damage": "1d6"}},
     roll: "save:dex",
-    tier: "auto", checked: true,
-    text: "A burst of fire: each creature in a 20-foot-radius sphere makes a Dexterity save, taking 8d6 fire damage on a failure or half on a success; damage grows with higher slots. An object on the map in the sphere that can burn (a torch, a brazier, a campfire) catches fire and sheds its light; an object the party has not found yet is left alone and the DM is told.",
+    tier: "assist", checked: true,
+    text: "A burst of fire: each creature in a 20-foot-radius sphere makes a Dexterity save, taking 8d6 fire damage on a failure or half on a success; damage grows with higher slots. The engine sets alight the objects on the map in the sphere that have a burning state (a torch, a brazier, a campfire), which then shed light. The DM decides which other objects there are flammable and not worn or carried, and sets them burning; an object the party has not found yet is left as it was for the DM.",
   },
   {
     id: "fly", name: "Fly", source: "SRD 5.2.1",

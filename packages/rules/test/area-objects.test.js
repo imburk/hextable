@@ -40,15 +40,17 @@ const state = (s, id) => s.map.objects.find((o) => o.id === id).state;
 const ball = (s, q = 4, r = 0) => apply(s, { type: "cast", actor: "wizard", spell: "fireball", hex: { q, r }, slot: 3 }, DM);
 const hands = (s, q = 3, r = 0) => apply(s, { type: "cast", actor: "wizard", spell: "burning-hands", hex: { q, r }, slot: 1 }, DM);
 const lines = (r) => r.events.filter((e) => e.type === "object");
+const mine = (r) => r.events.filter((e) => e.type === "manual" && e.partial && /no burning state|could burn/.test(e.text));      // the DM notes of the step (not the spell text said at the end)
 
-test("the entries: Burning Hands and Fireball carry the step, lint and read, and Fireball is auto now", () => {
+test("the entries: Burning Hands and Fireball carry the step, lint and read, and both are assist (only a burning state is known to the engine)", () => {
   for (const id of ["burning-hands", "fireball"]) {
     const sp = SPELLS[id];
     assert.ok(sp.def.effects.some((st) => st.objects?.ignite === true), id);
     const r = readEntry("spells", { ...structuredClone(sp.def), id: `hb-t-${id}`, name: `T ${id}`, source: "homebrew:t", checked: false }, { pack: "t" });
     assert.ok(r.lines.join(" ").includes("flammable objects in the area"), id);
   }
-  assert.equal(SPELLS.fireball.def.tier, "auto");
+  assert.equal(SPELLS.fireball.def.tier, "assist");
+  assert.equal(SPELLS["burning-hands"].def.tier, "assist");
 });
 
 test("Fireball puts the burning objects of its sphere alight: a brazier and a campfire that were out, not one already lit, not a lever, not one beyond the sphere", () => {
@@ -60,14 +62,19 @@ test("Fireball puts the burning objects of its sphere alight: a brazier and a ca
   assert.equal(state(s, "lv"), "up");
   assert.equal(state(s, "far"), "out", "20 feet is 4 cells: 7 away is beyond it");
   assert.deepEqual(lines(r).map((e) => [e.object, e.state]).sort(), [["b1", "lit"], ["c1", "lit"]], "one line for each, none for the one already burning");
-  assert.ok(!r.events.some((e) => e.type === "manual" && /alight|burn/.test(e.text)), "nothing for the DM to do");
+  const notes = mine(r);
+  assert.equal(notes.length, 1, "one note for the DM: the lever");
+  assert.ok(notes[0].partial && /Lever/.test(notes[0].text) && /no burning state/.test(notes[0].text) && !/Brazier|Campfire/.test(notes[0].text));
 });
 
 test("a Fireball with no burning object in it says and does nothing more than before", () => {
   const plain = ok(ball(yard()));
   const withLever = ok(ball(yard([obj("lv", "lever", 4, 0, "up")])));
-  assert.deepEqual(withLever.events.map((e) => e.type), plain.events.map((e) => e.type));
-  assert.equal(plain.events.filter((e) => e.type === "object" || e.type === "manual").length, 0);
+  assert.deepEqual(withLever.events.map((e) => e.type), ["cast", "manual", ...plain.events.map((e) => e.type).slice(1)], "only the DM's note about what has no burning state");
+  assert.equal(mine(withLever).length, 1);
+  assert.equal(plain.events.filter((e) => e.type === "object").length + mine(plain).length, 0);
+  const alone = ok(ball(yard([obj("b", "brazier", 4, 0, "lit")])));
+  assert.equal(alone.events.filter((e) => e.type === "object").length + mine(alone).length, 0, "a brazier already burning");
 });
 
 test("Burning Hands: the cone, not behind the caster; Fireball's height: a sphere reaches 20 feet up, not 30", () => {
@@ -127,3 +134,35 @@ test("Thunderwave and Fire Storm are unchanged: the DM still moves the objects a
   assert.ok(!SPELLS["fire-storm"].def.effects.some((st) => "objects" in st));
   assert.match(SPELLS.thunderwave.def.text, /the DM moves the objects/);
 });
+
+const GATE = { id: "test-gate", name: "Gate", kind: "thing", source: "Hextable", tier: "auto", checked: false, initial: "open", use: [], text: "A gate that fills its hex when shut.", states: { open: { name: "open", blocks: [] }, shut: { name: "shut", blocks: ["move"] } } };
+test("linked objects: a torch linked to something not found, or to a door that would shut, is left to the DM with its whole plan; one linked to something harmless is lit with it", () => {
+  CONTENT.objects["test-gate"] = GATE;
+  try { linked(); } finally { delete CONTENT.objects["test-gate"]; }
+});
+function linked() {
+  const link = (to, sets) => ({ links: [{ object: to, when: "lit", sets }] });
+  const s = yard([
+    { ...obj("t1", "brazier", 4, 1, "out"), ...link("sd", "open") },
+    obj("sd", "secret-door", 4, 2, "secret"),
+    { ...obj("t2", "brazier", 5, 0, "out"), ...link("dr", "shut") },
+    obj("dr", "test-gate", 5, -1, "open"),
+    { ...obj("t3", "brazier", 3, 0, "out"), ...link("lv", "down") },
+    obj("lv", "lever", 3, 1, "up"),
+  ]);
+  const id = ok(apply(s, { type: "spawn", monster: "goblin-warrior", at: { q: 5, r: -1 } }, DM)).events.find((e) => e.type === "spawned").id;
+  Object.assign(s.entities[id], { hp: 5000, maxHp: 5000, pos: { q: 5, r: -1, z: 0 } });
+  const before = JSON.stringify([s.map.objects.find((o) => o.id === "sd"), s.map.objects.find((o) => o.id === "dr")]);
+  s.map.objects.find((o) => o.id === "t3").links[0].when = "lit";
+  const r = ok(ball(s));
+  assert.equal(state(s, "t1"), "out", "its link would show a hidden door");
+  assert.equal(state(s, "sd"), "secret");
+  assert.equal(state(s, "t2"), "out", "its link would shut a door on a creature");
+  assert.equal(state(s, "dr"), "open");
+  assert.equal(JSON.stringify([s.map.objects.find((o) => o.id === "sd"), s.map.objects.find((o) => o.id === "dr")]), before);
+  assert.equal(state(s, "t3"), "lit");
+  assert.equal(state(s, "lv"), "down", "and what it is linked to went with it");
+  const told = r.events.find((e) => e.type === "manual" && e.partial && /could burn/.test(e.text));
+  assert.ok(told && /Brazier/.test(told.text));
+  assert.deepEqual(lines(r).map((e) => e.object).sort(), ["lv", "t3"]);
+}

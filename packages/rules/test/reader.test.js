@@ -219,7 +219,7 @@ const FIXTURES = [
   base('thick-growth', 'Thick Growth', { level: 3, school: 'transmutation', range: 150, duration: 'instant', target: { area: { shape: 'sphere', size: 100 } }, tier: 'assist', kinds: ['control'],
     effects: [{ overgrow: true }, { manual: 'A plant the map holds no tile for is the DM\'s.' }] }),
   // #1093: map objects in the area that can burn are set alight (`objects`).
-  base('kindled-burst', 'Kindled Burst', { level: 3, school: 'evocation', range: 150, duration: 'instant', target: { area: { shape: 'sphere', size: 20 } }, tier: 'auto', kinds: ['damage'], roll: 'save:dex',
+  base('kindled-burst', 'Kindled Burst', { level: 3, school: 'evocation', range: 150, duration: 'instant', target: { area: { shape: 'sphere', size: 20 } }, tier: "assist", kinds: ["damage"], roll: "save:dex",
     effects: [{ save: 'dex', half: true, onFail: [{ damage: '8d6', type: 'fire' }] }, { objects: { ignite: true } }] }),
   // #943: a wall of panels (`wall`) a spell raises on the map and takes down when it ends.
   base('stone-screen', 'Stone Screen', { level: 5, school: 'evocation', range: 120, duration: '10 minutes', concentration: true, target: { area: { shape: 'line', size: 100, width: 5, height: 10, placed: true } }, tier: 'assist', kinds: ['control'],
