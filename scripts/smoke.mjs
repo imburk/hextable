@@ -11,13 +11,18 @@
 // skipped with exit 0 (CI has no browser).
 //
 // This file is only the runner. Each pass is one file under scripts/smoke/, shared helpers are in
-// scripts/smoke/lib.mjs. SMOKE_ONLY=<name> runs one registry entry alone; an unknown name exits 1 and lists the names.
+// scripts/smoke/lib.mjs. SMOKE_ONLY=<name> runs one registry entry alone; SMOKE_ONLY='a,b c' runs several (comma or space separated), in the
+// order given, with one server and one browser; an unknown name exits 1 and lists the names. Each pass runs even if an earlier one failed or threw;
+// the log ends with `smoke: FAILED in <pass>: <step>` for each failure. SMOKE_CHROME=<path> launches that Chrome (CI sets it) instead of Playwright's
+// own Chromium. With SMOKE_SHOTS=<dir>, a pass's screenshots go in <dir>/<pass>/.
+// A pass that is split (homebrew) has one registry entry per part, each runnable alone; its shared code is in scripts/smoke/homebrew.mjs.
 //
 // To add a pass:
 //   1. Create scripts/smoke/<name>.mjs. It imports what it needs from ./lib.mjs and does
 //      `export default async function (browser, url) { ... }`, calling scenario(label, fn) for each run it makes
 //      (see scripts/smoke/maps.mjs for a small one). A helper only your pass uses stays in your file.
 //   2. Add one line to REGISTRY below: `name: ['<file>', ...]`. Order is the order of a full run.
+import { mkdirSync } from 'node:fs';
 import { execSync } from 'node:child_process';
 import { createRequire } from 'node:module';
 import { ARGS, startServer, stopServer, failures, seeded } from './smoke/lib.mjs';
@@ -71,7 +76,10 @@ const REGISTRY = {
   companions: ['companions'],
   feedback: ['feedback'],
   keys: ['keys'],
-  homebrew: ['homebrew'],
+  'homebrew-solo': ['homebrew-solo'],
+  'homebrew-table': ['homebrew-table'],
+  'homebrew-subclass': ['homebrew-subclass'],
+  'homebrew-choice': ['homebrew-choice'],
   grapple: ['grapple'],
   standin: ['standin'],
   slotforms: ['slotforms'],
@@ -112,9 +120,10 @@ const REGISTRY = {
   cubes: ['cubes'],
 };
 
-const only = process.env.SMOKE_ONLY;
-if (only && !Object.hasOwn(REGISTRY, only)) {
-  console.log(`smoke: unknown SMOKE_ONLY name "${only}". Valid names: ${Object.keys(REGISTRY).join(', ')}`);
+const only = (process.env.SMOKE_ONLY ?? '').split(/[,\s]+/).filter(Boolean);
+const unknown = only.filter((n) => !Object.hasOwn(REGISTRY, n));
+if (unknown.length) {
+  console.log(`smoke: unknown SMOKE_ONLY name ${unknown.map((n) => `"${n}"`).join(', ')}. Valid names: ${Object.keys(REGISTRY).join(', ')}`);
   process.exit(1);
 }
 
@@ -128,28 +137,38 @@ try {
 }
 
 let browser = null;
+const failedIn = [];
 try {
   console.log('smoke: building and starting the table server');
   const url = await startServer();
-  browser = await chromium.launch({ args: ARGS });
+  browser = await chromium.launch({ args: ARGS, ...(process.env.SMOKE_CHROME ? { executablePath: process.env.SMOKE_CHROME } : {}) });
   // Every page plays at pace `instant` (docs/specs/renderer.md, decision 3), so the passes that are not about pacing need not wait for
   // beats. A pass about pacing asks for another pace: browser.newContext(opts, { pace: 'wait' }).
   const newContext = browser.newContext.bind(browser);
   browser.newContext = async (opts, { pace = 'instant' } = {}) => {
     const c = await newContext(opts);
     await seeded(c);                                              // SMOKE_SEED=<n> replays a solo valley (lib.mjs)
+    // Google Chrome (CI's SMOKE_CHROME) asks for /favicon.ico on a context's first page, unlike Playwright's Chromium; the game has none, and the
+    // 404 is a console error that failed the first scenario of every job on #1129's first run. Answer it empty.
+    await c.route('**/favicon.ico', (r) => r.fulfill({ status: 204, body: '' }));
     await c.addInitScript((p) => { try { localStorage.setItem('hextable.pace', JSON.stringify(p)); } catch { /* storage unavailable */ } }, pace);
     return c;
   };
-  for (const [name, files] of Object.entries(REGISTRY)) {
-    if (only && only !== name) continue;
-    for (const file of files) await (await import(`./smoke/${file}.mjs`)).default(browser, url);
+  const shotsBase = process.env.SMOKE_SHOTS;
+  const names = only.length ? [...new Set(only)] : Object.keys(REGISTRY);
+  for (const name of names) {
+    if (shotsBase) { process.env.SMOKE_SHOTS = `${shotsBase}/${name}`; mkdirSync(process.env.SMOKE_SHOTS, { recursive: true }); }
+    const before = failures.length;
+    try { for (const file of REGISTRY[name]) await (await import(`./smoke/${file}.mjs`)).default(browser, url); }
+    catch (err) { failures.push(`pass threw: ${err.message}`); }
+    for (const f of failures.slice(before)) failedIn.push(`smoke: FAILED in ${name}: ${f.replace(/^FAIL /, '')}`);
   }
+  if (shotsBase) process.env.SMOKE_SHOTS = shotsBase;
 } catch (err) {
   failures.push(`smoke could not run: ${err.message}`);
 } finally {
   await browser?.close().catch(() => {});
   stopServer();
 }
-if (failures.length) { console.log(`\nsmoke: FAILED\n${failures.map((f) => '  ' + f).join('\n')}`); process.exit(1); }
+if (failures.length) { console.log(`\nsmoke: FAILED\n${failures.map((f) => '  ' + f).join('\n')}`); if (failedIn.length) console.log(`\n${failedIn.join('\n')}`); process.exit(1); }
 console.log('\nsmoke: all steps passed');
