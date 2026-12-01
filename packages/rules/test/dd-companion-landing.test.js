@@ -36,7 +36,7 @@ test("a hidden creature on the companion's landing: the companion lands sharing 
   assert.match(m[0].text, /Ghost/);
 });
 
-test("a known creature on a space: the companion is not given it (the caster's side avoids it), and the spell lands", () => {
+test("known creatures on five of the six spaces: carryPlan gives the companion the free one (bringClash is not reached), and the spell lands", () => {
   const s = field();
   for (const [dq, dr] of ring) goblin(s, 8 + dq, dr);   // the sixth space is free
   const r = ok(door(s));
