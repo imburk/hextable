@@ -3949,3 +3949,74 @@ for (const state of ["alive", "gone"]) {
     assert.ok(r.hidden.raw.dm.some((m) => JSON.stringify(m).includes("effectEnd") && JSON.stringify(m).includes("Darkness")), "the DM sees it end");
   });
 }
+
+// ---- Area spells reach map objects (#1093): a Fireball over an object the party has not found. The hidden thing is the object itself (its state `hidden`, with a burning state a lit torch would take): the spell sets
+// alight what has one, and leaves a torch that is not found as it is, so the players are sent the same as with none there (a lit torch would show itself, its light and its line in the log). ----
+const HIDDEN_TORCH = { id: "twin-hidden-torch", name: "Torch", kind: "thing", source: "Hextable", tier: "auto", checked: false, initial: "hidden", find: { to: "out" }, use: [], text: "A torch the party has not found.",
+  states: { hidden: { name: "unnoticed", blocks: [], hidden: true }, out: { name: "out", blocks: [] }, lit: { name: "burning", blocks: [], light: { bright: 20, dim: 20 } } } };
+test("area objects: a Fireball over an unfound torch (and over a brazier the party can see) is sent the same as with only the brazier, and the torch stays unfound", () => {
+  CONTENT.objects[HIDDEN_TORCH.id] = HIDDEN_TORCH;
+  try {
+    const brazier = (w) => { w.state.map.objects.push({ id: "br1", def: "brazier", level: w.state.map.levels[0].id, at: { q: 4, r: -1 }, state: "out" }); w.must({ type: "setting", key: "engageRange", value: 30 }); };
+    const { hidden, plain } = twin({
+      players: ["Pat"],
+      setup(w) {
+        const s = w.state;
+        for (const id of Object.keys(s.entities)) if (s.entities[id].side !== "party") delete s.entities[id];
+        for (const k of Object.keys(s.map.levels[0].tiles)) s.map.levels[0].tiles[k] = { t: "grass" };
+        w.must({ type: "setting", key: "autoEngage", value: false });
+        for (const [id, q, r] of [["fighter", -3, 0], ["rogue", -3, 1], ["cleric", -4, 0], ["wizard", -3, 2]]) w.must({ type: "place", actor: id, to: { q, r } });
+        Object.assign(s.entities.wizard, { owner: w.ids.Pat, ownerName: "Pat", spells: [...s.entities.wizard.spells, "fireball"], slots: { ...s.entities.wizard.slots, 3: 2 }, slotsMax: { ...s.entities.wizard.slotsMax, 3: 2 }, hp: 900, maxHp: 900 });
+        w.must({ type: "spawn", monster: "goblin-warrior", at: { q: 3, r: 0 }, name: "Seen" });
+        Object.assign(byName(w, "Seen"), { hp: 900, maxHp: 900, saveBonus: { dex: 100 } });
+        w.must({ type: "startEncounter", center: { q: 0, r: 0 }, radius: 10 });
+        turnOf(w, "wizard");
+      },
+      steps: [
+        { by: "Pat", act: { type: "cast", actor: "wizard", spell: "fireball", slot: 3, hex: { q: 4, r: 0 } } },
+        (w) => assert.equal(w.state.map.objects.find((o) => o.id === "br1").state, "lit", "the brazier the party can see was lit, in both worlds"),
+        (w) => { const t = w.state.map.objects.find((o) => o.id === "ht"); if (t) assert.equal(t.state, "hidden", "the torch nobody found was left as it was"); },
+      ],
+    }, {
+      hide: (w) => { brazier(w); w.state.map.objects.push({ id: "ht", def: HIDDEN_TORCH.id, level: w.state.map.levels[0].id, at: { q: 4, r: 1 }, state: "hidden" }); },
+      plain: brazier,
+    });
+    assert.equal(hidden.w.state.map.objects.find((o) => o.id === "ht")?.state, "hidden", "the hidden case happened");
+    assert.equal(plain.w.state.map.objects.find((o) => o.id === "ht"), undefined);
+  } finally { delete CONTENT.objects[HIDDEN_TORCH.id]; }
+});
+
+// A brazier in a part of the map the party has not explored, in the cone of a party Burning Hands: the object is not hidden, but the party has not seen its room, so what they are sent must not tell it was there or lit.
+// The rooms rule (the default) is where an unexplored room is told by the DM's regions; under `los` and `light` the cone simply sees it (no wall), so there is no unseen cell to test.
+test("area objects: a brazier in an unexplored room, in a party's Burning Hands cone, is sent the same as with none", () => {
+  const explored = (w) => { w.must({ type: "setting", key: "engageRange", value: 30 }); };
+  const { hidden, plain } = twin({
+    players: ["Pat"],
+    setup(w) {
+      const s = w.state;
+      for (const id of Object.keys(s.entities)) if (s.entities[id].side !== "party") delete s.entities[id];
+      for (const k of Object.keys(s.map.levels[0].tiles)) s.map.levels[0].tiles[k] = { t: "grass" };
+      w.must({ type: "setting", key: "autoEngage", value: false });
+      for (const [id, q, r] of [["fighter", -3, 0], ["rogue", -3, 1], ["cleric", -4, 0], ["wizard", 0, 0]]) w.must({ type: "place", actor: id, to: { q, r } });
+      Object.assign(s.entities.wizard, { owner: w.ids.Pat, ownerName: "Pat", spells: [...s.entities.wizard.spells, "burning-hands"], slots: { ...s.entities.wizard.slots, 1: 3 }, slotsMax: { ...s.entities.wizard.slotsMax, 1: 3 }, hp: 900, maxHp: 900 });
+      const keys = Object.keys(s.map.levels[0].tiles).filter((k) => Number(k.split(",")[0]) >= 2);
+      s.map.regions.push({ id: "r1", name: "Hid", level: s.map.levels[0].id, hexes: keys, revealed: false });
+      w.must({ type: "spawn", monster: "goblin-warrior", at: { q: -6, r: 5 }, name: "Far" });
+      Object.assign(byName(w, "Far"), { hp: 900, maxHp: 900 });
+      w.must({ type: "startEncounter", center: { q: 0, r: 0 }, radius: 10 });
+      turnOf(w, "wizard");
+    },
+    steps: [
+      { by: "Pat", act: { type: "cast", actor: "wizard", spell: "burning-hands", slot: 1, hex: { q: 3, r: 0 } }, allowError: true },
+    ],
+  }, {
+    hide: (w) => { w.state.map.objects.push({ id: "br9", def: "brazier", level: w.state.map.levels[0].id, at: { q: 2, r: 0 }, state: "out" }); explored(w); },
+    plain: explored,
+  });
+  const cast = (world) => world.w.state.entities.wizard.slots[1];
+  assert.equal(cast(hidden), cast(plain));
+  assert.equal(hidden.w.state.map.objects.find((o) => o.id === "br9")?.state, "lit", "the brazier in the room the party has not seen was lit: the burning is the world's, and nothing the players are sent tells it");
+  assert.equal(hidden.w.state.map.regions[0].revealed, false, "the room stays unexplored in both worlds");
+  assert.equal(plain.w.state.map.regions[0].revealed, false);
+  assert.equal(cast(hidden), 2, "and the cast happened");
+});

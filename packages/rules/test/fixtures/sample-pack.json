@@ -277,11 +277,16 @@
               "type": "fire"
             }
           ]
+        },
+        {
+          "objects": {
+            "ignite": true
+          }
         }
       ],
       "tier": "auto",
       "checked": false,
-      "text": "A tall column of flame; the ground in it is hard to cross until the end of the caster's next turn.",
+      "text": "A tall column of flame; the ground in it is hard to cross until the end of the caster's next turn, and a torch, brazier or campfire on the map in it catches fire.",
       "terrain": {
         "difficult": true,
         "lasts": "nextTurnEnd"

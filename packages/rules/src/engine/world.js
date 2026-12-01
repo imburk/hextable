@@ -580,9 +580,23 @@ export const objectOf = (s, id, ctx = null) => {
 };
 export const objectName = (o) => o.name ?? objectDef(o).name;
 export const objectZ = (s, o) => { const level = s.map.levels.find((l) => l.id === o.level); return level.z + (level.tiles[col(o.at)]?.h ?? 0); };
+// The map objects an area reaches (an `objects` step: Burning Hands, Fireball): those whose cell is one of the cast's `hexes` (as the creatures it catches are), on any level, within the heights the shape reaches, and with no wall between
+// them and where the area starts (as a creature behind a wall is spared). An object has no height of its own here: it fills the 5 feet above its floor. `area` is the spell's own (shape and size), `origin` where it was aimed (null for
+// what starts from the caster, a cone or a cube from Self), `caster` the creature casting.
+export function areaObjects(s, caster, { hexes, origin, area }) {
+  const cells = new Set(hexes.map(col)), from = origin ?? caster.pos, n = area.size / FT;
+  return s.map.objects.filter((o) => {
+    if (!cells.has(col(o.at)) || objectSegment(o, gridOf(s.map))) return false;
+    const pos = { q: o.at.q, r: o.at.r, z: objectZ(s, o) };
+    const high = area.shape === 'cube' ? pos.z < from.z + area.size && pos.z + FT > from.z
+      : area.shape === 'cylinder' ? pos.z > from.z - FT / 2 && pos.z <= from.z + (area.height ?? area.size)
+      : gap(s, from, pos) <= n;
+    return high && clear(s, from, pos);
+  });
+}
 // Put an object into a state, and whatever it is linked to into theirs. The whole chain is
 // worked out and checked before anything changes.
-export function setObject(s, o, state, ev, by = null, verb = null) {
+export function objectPlan(s, o, state) {
   const plan = [[o, state]];
   for (let i = 0; i < plan.length && i < 50; i++) {
     const [x, st] = plan[i];
@@ -591,6 +605,20 @@ export function setObject(s, o, state, ev, by = null, verb = null) {
       if (l.when === st && other && !plan.some(([y]) => y === other) && other.state !== l.sets) plan.push([other, l.sets]);
     }
   }
+  return plan;
+}
+// Why a plan cannot be carried out (or null): an object in it is not found yet (changing it would show it), has no such state, or would shut a creature in. Checked before anything changes.
+export function planBlocker(s, plan) {
+  for (const [x, st] of plan) {
+    const def = objectDef(x);
+    if (def.states[x.state]?.hidden) return 'hidden';
+    if (!Object.hasOwn(def.states, st)) return 'unknown';
+    if (!objectSegment(x, gridOf(s.map)) && def.states[st].blocks.includes('move')) return 'blocks';
+  }
+  return null;
+}
+export function setObject(s, o, state, ev, by = null, verb = null) {
+  const plan = objectPlan(s, o, state);
   for (const [x, st] of plan) {
     if (objectSegment(x, gridOf(s.map)) || !objectDef(x).states[st].blocks.includes('move')) continue;
     !living(s).some((c) => col(c.pos) === col(x.at) && c.pos.z === objectZ(s, x)) || fail(`Someone is standing where the ${objectName(x).toLowerCase()} would be.`);

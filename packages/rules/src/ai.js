@@ -320,7 +320,7 @@ function castShape(sp) {
     walk(d.effects, (st) => {
       const kind = stepKind(st);
       if (kind === 'dispel' && st.zones !== undefined) return;       // Sunburst's dispelling of Darkness (#1091) runs on its own and changes nothing the AI scores
-      if (!['attack', 'save', 'damage', 'heal', 'modifier', 'condition', 'move'].includes(kind)) plain = false;
+      if (!['attack', 'save', 'damage', 'heal', 'modifier', 'condition', 'move', 'objects'].includes(kind)) plain = false;
       if (kind === 'damage') dmg = true;
       if (kind === 'heal') heal = true;
       if (kind === 'attack') attack = true;
