@@ -207,12 +207,11 @@ function fromHolds(s, e, m, hook, sit) {
 }
 // Is `e` inside the Emanation of `feet` that the spell of effect `fx` keeps round its caster (#1086)? The caster is in its own; the aura goes with the caster, so it is judged where both stand now,
 // as `aurasOn` judges an aura: within `feet` of the caster as an attack measures, and not past total cover. Nobody is in the aura of a caster who is gone or dead (the spell ends with them).
-// A creature of the party is judged in the aura of a caster the party does not know of as in it (`casterSeen`): its roll would otherwise tell the players where something they cannot see stands.
+// A caster that is merged with stone or banished (`melded`) holds nobody in its aura. A hidden caster's aura works as it is: its effect on a creature is the spell's own, as a hidden caster's Fireball is.
 function inAuraOf(s, fx, e, feet) {
   const c = s.entities?.[fx.source];
-  if (!c || c.dead || !c.pos || !e.pos) return false;
+  if (!c || c.dead || c.melded || e.melded || !c.pos || !e.pos) return false;
   if (c.id === e.id) return true;
-  if (e.side === 'party' && c.side !== 'party' && !casterSeen(s, c)) return true;
   return apart(s, c, e) * FT <= feet && coverOf(s, c, e) !== 'total';
 }
 const value_ = (m, src) => (typeof m.value === 'object' && m.value !== null ? m.value.perLevel * src.level : m.value);

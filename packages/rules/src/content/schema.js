@@ -505,7 +505,6 @@ function lintTerrain(e, say) {
   if (e.duration === 'instant' ? t.lasts !== 'nextTurnEnd' : t.lasts !== undefined) say('`terrain.lasts` is "nextTurnEnd", for an instant spell only (otherwise it lasts as the spell does)');
 }
 
-// Every "chosen" in a spell's steps needs a `choice` of the right kind.
 // `inZone` modifier steps (#1086): the spell's area is a lasting Emanation of a fixed size, with no zone of its own to say the same thing twice.
 function lintInZone(e, say) {
   let any = false;
@@ -515,6 +514,7 @@ function lintInZone(e, say) {
   if (!(a?.shape === 'emanation' && !a.count && e.duration !== 'instant' && e.zone === undefined && e.higher?.slot?.size === undefined && e.higher?.level?.size === undefined)) say('`inZone` is for a spell that lasts, whose area is an Emanation of one size (no `zone`, no `higher` that grows the area)');
   walkSteps(e.effects, (st) => { if (st.modifier?.inZone === true && st.to === 'caster') say('`inZone` is for the creatures the aura is put on: the caster is always in its own Emanation'); });
 }
+// Every "chosen" in a spell's steps needs a `choice` of the right kind.
 function lintChoice(e, say) {
   const used = new Set(), c = e.choice;
   walkSteps(e.effects, (st) => {

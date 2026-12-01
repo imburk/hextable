@@ -81,6 +81,14 @@ test("Aura of Life: a downed ally that starts its turn in the aura regains 1 Hit
   }
 });
 
+test("Pass without Trace: a banished caster's aura holds nobody", () => {
+  const s = field(), f = s.entities.fighter;
+  ok(apply(s, { type: "cast", actor: "wizard", spell: "pass-without-trace", targets: [f.id] }, DM));
+  assert.equal(stealth(s, f), 10);
+  s.entities.wizard.melded = { banish: true };
+  assert.equal(stealth(s, f), 0);
+});
+
 test("Aura of Life: an enemy of the caster in the aura is not healed, though it is at 0 Hit Points", () => {
   const s = field(), f = s.entities.fighter, g = s.entities[ok(apply(s, { type: "spawn", monster: "goblin-warrior", at: { q: 2, r: 1 } }, DM)).events[0].id];
   ok(apply(s, { type: "cast", actor: "wizard", spell: "aura-of-life", targets: [f.id] }, DM));
