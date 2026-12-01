@@ -697,6 +697,7 @@ function commandsOn(s, e, ev) {
     ev.push({ type: 'manual', actor: fx.source, name: fx.name, partial: true, text: `${e.name} ${p.command === 'halt' ? 'does not move and takes no action or Bonus Action this turn' : `must ${what} on this turn`}.` });   // for the DM alone (a note would name a creature the players may not see)
     if (p.command === 'approach' || p.command === 'flee') {
       const near = p.command === 'approach', w = by && !by.dead ? HOOKS.walk?.(s, e, near ? { mode: 'toward', of: by } : { mode: 'away', from: by }, ev) : null;
+      if (!w && !near && by && !by.dead) { b.move = 0; b.action = 0; b.extraUsed = true; b.bonus = 0; }       // Flee spends its turn moving: one the engine cannot walk (Speed 0, grappled) has spent it, and the DM moves it if it can
       if (!w) ev.push({ type: 'manual', actor: fx.source, name: fx.name, partial: true, text: near
         ? `${e.name} moves toward ${caster} by the shortest, most direct route, and its turn ends if it moves within 5 feet of ${caster}. The engine could not walk it (it is ridden or riding, held aloft, has no Speed, or ${caster} is gone): the DM moves it.`
         : `${e.name} spends its turn moving away from ${caster} by the fastest means it has (it may Dash). The engine could not walk it (it is ridden or riding, held aloft, has no Speed, or ${caster} is gone): the DM moves it.` });
@@ -704,7 +705,7 @@ function commandsOn(s, e, ev) {
         // Approach: its turn ends only if it moved within 5 feet of the caster (the SRD's words; short of that it keeps its action). Flee: the turn is spent moving, so it ends.
         const ends = near ? w.near && w.steps > 0 : true;
         if (ends && w.alive) { b.move = 0; b.action = 0; b.extraUsed = true; b.bonus = 0; }
-        const way = near ? `walked ${w.steps} step${w.steps === 1 ? '' : 's'} (${w.feet} ft) toward ${caster}${w.near ? ' and is within 5 feet of it, so its turn ends' : w.steps ? ', and is not within 5 feet of it, so it keeps its action' : w.alive ? ': it could get no closer, so it keeps its action' : ''}`
+        const way = near && w.near && !w.steps ? `is already within 5 feet of ${caster}, so it does not move and keeps its action` : near ? `walked ${w.steps} step${w.steps === 1 ? '' : 's'} (${w.feet} ft) toward ${caster}${w.near ? ' and is within 5 feet of it, so its turn ends' : w.steps ? ', and is not within 5 feet of it, so it keeps its action' : w.alive ? ': it could get no closer, so it keeps its action' : ''}`
           : `Dashed and moved ${w.steps} step${w.steps === 1 ? '' : 's'} (${w.feet} ft) away from ${caster}, and its turn ends. The engine walks, flies or swims it by its best Speed; if it has a quicker means (a teleport, say), the DM moves it instead`;
         ev.push({ type: 'manual', actor: fx.source, name: fx.name, partial: true, text: `${e.name} ${way}.${w.alive ? '' : ` ${e.name} did not live to finish the walk.`}` });
       }

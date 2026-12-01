@@ -192,3 +192,18 @@ test("a forced walk that provokes an Opportunity Attack its owner is asked about
   assert.deepEqual(at(s.entities[g.id]), { q: -1, r: 0 }, "and it walked on, to beside the caster");
   assert.equal(current(s), g.id);
 });
+
+test("Command, Approach: a creature already within 5 feet does not move, keeps its action, and the DM is told that (not that its turn ends)", () => {
+  const { s, g, events } = commanded("approach", { g: [1, 0] });
+  assert.deepEqual(at(g), { q: 1, r: 0 });
+  assert.ok(s.encounter.budget.action > 0 && s.encounter.budget.move > 0);
+  const text = told(events).map((e) => e.text).join(" ");
+  assert.match(text, /already within 5 feet/);
+  assert.doesNotMatch(text, /walked 0|turn ends/);
+});
+
+test("Command, Flee: a creature with no Speed cannot be walked, but it has spent its turn trying; the DM is told", () => {
+  const { s, events } = commanded("flee", { edit: (s2, g) => { g.cond.grappled = {}; g.speed = { walk: 0 }; } });
+  assert.deepEqual([s.encounter.budget.move, s.encounter.budget.action], [0, 0]);
+  assert.match(told(events).map((e) => e.text).join(" "), /DM moves it/);
+});
