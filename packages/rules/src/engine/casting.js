@@ -1144,7 +1144,14 @@ function castSpell(s, a, ctx, ev, item) {
       // A wall the caster shapes (#1105): `path` (Wind Wall), the wall's cells in order, or `ring: true` (Wall of Thorns, Wall of Fire), the cells round the space aimed at. Only where the spell's entry allows it; the old straight wall is
       // what a cast with neither gets. Everything about the cells is checked in `aimArea` (`shapedWall`), before anything is spent.
       let form;
-      if (a.path !== undefined || a.ring !== undefined) {
+      // Fire Storm's cubes (#1109): `cubes`, 1 to `count` spaces, each the near face of a 10-foot cube; checked in `aimArea`, before anything is spent. A spell with a `count` takes nothing else, and no other spell takes `cubes`.
+      if (sp.area.count > 1) {
+        a.cubes !== undefined || fail(`Name the cubes of ${sp.name}: a list of { q, r } spaces, one for each cube.`);
+        (a.path === undefined && a.ring === undefined && a.hex === undefined && a.toward === undefined) || fail(`${sp.name} is laid out by its cubes: leave out "hex", "toward", "path" and "ring".`);
+        (Array.isArray(a.cubes) && a.cubes.length >= 1 && a.cubes.length <= sp.area.count && a.cubes.every((c) => c && Number.isInteger(c.q) && Number.isInteger(c.r))) || fail(`Name ${sp.name}'s cubes as a list of 1 to ${sp.area.count} { q, r } spaces.`);
+        form = { cubes: a.cubes.map((c) => ({ q: c.q, r: c.r })), player: ctx.role !== 'dm' };
+      } else if (a.cubes !== undefined) fail(`${sp.name} is not laid out in cubes.`);
+      else if (a.path !== undefined || a.ring !== undefined) {
         (a.path === undefined || a.ring === undefined) || fail(`Name a path or a ring for ${sp.name}, not both.`);
         a.toward === undefined || fail(`${sp.name} is shaped by its ${a.path !== undefined ? 'path' : 'ring'}: leave out "toward".`);
         if (a.path !== undefined) {

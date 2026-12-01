@@ -583,7 +583,7 @@ class Reading {
     const range = feetOf(this.def.range);
     // A spell's sphere is centred within its range, at least 1 foot; a creature's action goes off only where its own `range` says.
     const within = !this.mon && ['sphere', 'cylinder'].includes(a.shape) ? Math.max(1, typeof range === 'number' ? range : 0) : range;
-    if (aimable(a, within)) return 'area';
+    if (aimable(a, within) && !(this.mon && a.count > 1)) return 'area';
     this.noneWhy = a.count > 1 ? `the caster arranges ${a.count} of these shapes` : a.shape === 'line' ? 'a line placed at a distance is the DM\'s to place'
       : this.mon && ['sphere', 'cylinder'].includes(a.shape) ? `a ${a.shape} goes off at a point within its range, and this one names no range` : a.shape === 'cube' ? 'a cube that large cannot be placed by the engine' : 'it cannot be aimed with this range';
     return 'none';
@@ -641,6 +641,7 @@ class Reading {
         if (!isObj(r) || !isInt(r.size)) this.bad('`ring` has no size in feet.');
         else { this.num(`${this.pre}target.area.ring.size`, r.size, 'feet'); if (isInt(r.height)) this.num(`${this.pre}target.area.ring.height`, r.height, 'feet'); else if (r.height !== undefined) this.bad('`ring.height` is not feet.'); }
       }
+      if (a.count !== undefined) { if (isInt(a.count) && a.count > 1 && a.shape === 'cube') this.num(`${this.pre}target.area.count`, a.count, 'shapes'); else this.bad('`count` is for several cubes the caster joins.'); }
       if (a.width !== undefined) { if (isInt(a.width)) this.num(`${this.pre}target.area.width`, a.width, 'feet'); else this.bad('`width` is not feet.'); }
       if (a.space !== undefined && !(a.shape === 'sphere' && ['large', 'huge', 'gargantuan'].includes(a.space))) this.bad('`space` is large, huge or gargantuan, on a sphere.');
       const range = typeof d.range === 'number' ? d.range : d.range === 'touch' ? 5 : 0;      // touch is 5 feet (Hallow's point)
@@ -648,6 +649,7 @@ class Reading {
       if (a.placed === true && a.shape === 'line') bits.push(`it is a wall centred on the space the caster picks, running toward a second space the caster may name (otherwise across the line from the caster to the first), ${a.width ?? 5} feet thick and ${isInt(a.height) ? a.height : 5} feet high`);
       if (a.path === true && a.shape === 'line' && a.placed === true) bits.push(`the caster may instead name the wall's cells in order, up to ${isInt(a.size) ? a.size / 5 : '?'} of them, each beside the one before, none twice, all with ground under them, the first within ${range} feet; the wall is then those cells, one cell thick`);
       if (isObj(a.ring) && isInt(a.ring.size) && a.shape === 'line' && a.placed === true) bits.push(`the caster may instead ask for a ring: the cells ${a.ring.size / 2} feet from the space picked, a circle ${a.ring.size} feet across, ${isInt(a.ring.height) ? a.ring.height : isInt(a.height) ? a.height : 5} feet high`);
+      if (isInt(a.count) && a.count > 1 && a.shape === 'cube') bits.push(`the caster names up to ${a.count} cubes, each by the space it starts from within ${range} feet (each is laid out as a cube with a range is); every cube must touch at least one other (a single cube is fine), and the area is all of them together: a creature in it is caught once`);
       bits.push(a.exceptCaster === true || (d.zone !== undefined && a.shape === 'emanation') ? 'it catches every creature in it except the caster' : 'it catches every creature in it, the caster too if the caster is in it');
       if (typeof a.space === 'string') bits.push(`it is not a point's sphere: it is laid out from a ${a.space} space (the footprint of a ${a.space} creature, anchored on the space picked), and is that space and every space within ${a.size} feet of it (on hexes, the hexes within ${isInt(a.size) ? a.size / 5 : '?'} of any of its hexes; on squares, the table rule for areas rounds the squares out from the space's box)`);
       bits.push('a wall between the area\'s origin and a creature keeps that creature out');

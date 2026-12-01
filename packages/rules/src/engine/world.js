@@ -1571,6 +1571,22 @@ function shapedWall(s, e, name, area, aim, form) {
 // Who an area catches when `e` aims it at `hex`: { targets, hexes, origin }. See layout().
 // `origin` is null when the area starts from `e` itself. `form` ({ path } or { ring: true }, with `player`) shapes a wall (shapedWall); the monster AI and every other caller leave it out and get the straight wall.
 export function aimArea(s, e, name, area, range, hex0, toward, form) {
+  // Several cubes the caster joins (Fire Storm, #1109): each is laid out and judged as a ranged cube of its own (range, and for a player the seen-ground rule), then each must touch another. Nothing lays a guessed cube: a counted area with no `cubes` is refused.
+  if (area.count > 1) {
+    form?.cubes || fail(`Name the cubes of ${name}.`);
+    const one = { ...area, count: undefined }, G = gridOf(s.map), keys = new Set(), got = [], seen = new Set();
+    for (const c of form.cubes) { seen.has(col(c)) && fail(`${name} cannot put two cubes at the same space.`); seen.add(col(c)); }
+    const lays = form.cubes.map((c) => aimArea(s, e, name, one, range, c, undefined, { player: form.player }));
+    lays.forEach((l, i) => lays.length === 1 || lays.some((m, j) => j !== i && l.hexes.some((h) => m.hexes.some((k) => G.dist(h, k) <= 1))) || fail(`Each cube of ${name} must touch another.`));
+    const hexes = [], targets = [];
+    for (const l of lays) {
+      for (const h of l.hexes) if (!keys.has(key(h))) { keys.add(key(h)); hexes.push(h); }
+      for (const t of l.targets) if (!got.includes(t)) { got.push(t); targets.push(t); }
+    }
+    const order = living(s);
+    targets.sort((x, y) => order.indexOf(x) - order.indexOf(y));
+    return { targets, hexes, origin: lays[0].origin };
+  }
   const hex = form?.path ? form.path[0] : hex0;
   const shape = area.shape, fromSelf = shape === 'cone' || (shape === 'line' && !area.placed) || (shape === 'cube' && !(range > 0));
   // A player's shaped wall: an unseen or groundless first space (or ring centre; a player cannot tell the two apart) is refused before the range is measured from its ground (review of #1106).
@@ -1583,7 +1599,7 @@ export function aimArea(s, e, name, area, range, hex0, toward, form) {
     const d = G.kind === 'square' ? Math.min(...footprint(e, e.pos, G).map((f) => gap(s, at, f))) : gap(s, at, e.pos);
     if (d * FT > range) fail(`That is ${ft(d)} away. ${name} reaches ${range} ft.`);
   }
-  const l = (form && shapedWall(s, e, name, area, hex, form)) || layout(s, e, area, range, hex, toward) || fail(`The engine cannot lay out ${name} there.`);
+  const l = ((form?.path || form?.ring) && shapedWall(s, e, name, area, hex, form)) || layout(s, e, area, range, hex, toward) || fail(`The engine cannot lay out ${name} there.`);
   const hexes = l.hexes.filter((h) => hasColumn(s.map, h)), keys = new Set(hexes.map(key)), origin = l.origin, G = gridOf(s.map);
   const targets = G.kind === 'square'
     ? living(s).filter((t) => (!area.exceptCaster || t.id !== e.id) && footprint(t, t.pos, G).some((f) => keys.has(col(f)) && l.high(t, f)) && footprint(t, t.pos, G).some((f) => l.from.some((o) => clear(s, o, f))))

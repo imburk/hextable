@@ -88,10 +88,10 @@ export const spells7 = [
     time: "action", range: 150, components: ["v","s"],
     duration: "instant", concentration: false, ritual: false,
     target: {"area":{"shape":"cube","size":10,"count":10}},
-    effects: [{"save":"dex","half":true,"onFail":[{"damage":"7d10","type":"fire"}]}],
+    effects: [{"save":"dex","half":true,"onFail":[{"damage":"7d10","type":"fire"}]},{"objects":{"ignite":true}}],
     roll: "save:dex",
     tier: "assist", checked: true,
-    text: "Up to ten contiguous 10-foot cubes, arranged as the caster likes, burst into flame. Each creature in them makes a Dexterity save, taking fire damage on a failure or half on a success. The engine cannot lay out cubes, so the DM arranges them and picks who is caught. The DM also sets fire to flammable objects in the area that are not worn or carried.",
+    text: "The caster names up to ten 10-foot cubes, each touching at least one other, and the engine lays them out. Each creature in them makes one Dexterity save, taking fire damage on a failure or half on a success. The engine sets alight the objects on the map in the area that have a burning state (a torch, a brazier, a campfire). The DM decides which other objects in the area are flammable and not worn or carried, and sets them burning.",
   },
   {
     id: "forcecage", name: "Forcecage", source: "SRD 5.2.1",

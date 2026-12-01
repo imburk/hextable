@@ -441,8 +441,9 @@ test('the reading says what the engine hands to the DM', () => {
   has(r1, /of the creatures caught, only those are affected/); assert.equal(r1.doesNot.length, 0);
   const r1z = dm(FIXTURES.find((f) => f.id === 'hb-test-turning-ring'));
   has(r1z, /enters the area later, or starts or ends its turn there, is left alone/); assert.equal(r1z.doesNot.length, 0);
-  // A line with a range, ten cubes: no layout, every step to the DM.
-  for (const id of ['hb-test-far-line', 'hb-test-ten-cubes']) { const r = dm(FIXTURES.find((f) => f.id === id)); has(r, /cannot lay out this area/); }
+  // A line with a range: no layout, every step to the DM. Ten cubes with a range are laid out from the cubes the cast names (#1109).
+  has(dm(FIXTURES.find((f) => f.id === 'hb-test-far-line')), /cannot lay out this area/);
+  has(dm(FIXTURES.find((f) => f.id === 'hb-test-ten-cubes')), /names up to 10 cubes/);
   // An instant spell made lasting by one step's ending (here, damage) keeps only what ends: the engine says so for the rest.
   const r2 = dm(FIXTURES.find((f) => f.id === 'hb-test-quick-curse'));
   has(r2, /does not keep it: the DM applies it and ends it/); has(r2, /Nothing in the engine ends it: the DM removes it/); has(r2, /It ends when it takes damage\./);
