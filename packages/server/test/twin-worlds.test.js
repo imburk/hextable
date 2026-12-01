@@ -3842,3 +3842,57 @@ test("haste: a hidden hasted monster outside the arena, with the fight's turns g
     plain: (w) => { burn(w, { q: 5, r: 0 }); w.state.seq++; },
   });
 });
+
+// ---- Dispel at zones and changed ground (#1091): Dispel Magic named at a place, Daylight over a Darkness ----
+// A lasting spell of a creature the party does not know of, whose changed ground (no zone, nothing the players are sent) covers the place Pat's wizard names. Ending it, or leaving it for a check, must tell
+// the players what a bare cast says and nothing more: no "1 spell ends", no check roll (a die only this world would spend), no count. What the DM is told may differ.
+const DISPEL_FIELD = (w) => {
+  const s = w.state;
+  for (const id of Object.keys(s.entities)) if (s.entities[id].side !== "party") delete s.entities[id];
+  for (const k of Object.keys(s.map.levels[0].tiles)) s.map.levels[0].tiles[k] = { t: "grass" };
+  w.must({ type: "setting", key: "autoEngage", value: false });
+  for (const [id, q, r] of [["wizard", 0, 0], ["fighter", -2, 0], ["rogue", -2, 1], ["cleric", -2, 2]]) w.must({ type: "place", actor: id, to: { q, r } });
+  Object.assign(s.entities.wizard, { owner: w.ids.Pat, ownerName: "Pat", spells: [...s.entities.wizard.spells, "dispel-magic", "daylight"], slots: { 3: 3 }, slotsMax: { 3: 3 } });
+};
+const DISPEL_AT = (spell, hex) => ({
+  players: ["Pat"], setup: DISPEL_FIELD,
+  steps: [
+    { by: "Pat", act: { type: "cast", actor: "wizard", spell, hex, slot: 3 } },
+    { by: "Pat", act: { type: "check", actor: "wizard", skill: "athletics" } },
+    { by: "dm", act: { type: "advanceTime", minutes: 1 } },
+    { by: "Pat", act: { type: "say", as: "fighter", text: "Anything?" } },
+  ],
+});
+// A hidden goblin, with a lasting spell of `level` on the ground round (4,0): difficult ground (not sent to a player), or a Darkness the engine kept an area for, or one that kept none.
+const LURK = (name, spell, level, shape, state = "alive") => (w) => {
+  w.must({ type: "spawn", monster: "goblin-warrior", at: { q: -6, r: 8 }, name: "Lurker", hidden: true });
+  const g = byName(w, "Lurker");
+  Object.assign(g, { hp: 500, maxHp: 500 });
+  const fx = startEffect(w.state, { name, spell, source: g.id, conc: false, duration: "10 minutes", level });
+  if (shape === "ground") {
+    const hexes = []; for (let q = 2; q <= 6; q++) for (let r = -3; r <= 3; r++) hexes.push(`${q},${r}`);
+    fx.terrain = { area: { shape: "sphere", size: 20 }, hexes, origin: { q: 4, r: 0, z: 0 }, difficult: true };
+  }
+  if (state === "dead") { g.hp = 0; g.dead = true; }
+  if (state === "gone") delete w.state.entities[g.id];
+};
+const TWIN_LEVELS = [["a 1st-level spell: ended outright", 1], ["a 4th-level spell: a check Dispel Magic would roll, handed to the DM alone", 4]];
+for (const [what, level] of TWIN_LEVELS) for (const state of ["alive", "dead", "gone"]) {
+  test(`dispel at a place (twin): changed ground of a caster the party does not know of (${state}), ${what}, is sent the same as with none there`, () => {
+    const r = twin(DISPEL_AT("dispel-magic", { q: 4, r: 0 }), { hide: LURK("Grease", "grease", level, "ground", state), plain: (w) => burn(w, { q: -6, r: 8 }) });
+    const sent = JSON.stringify(r.hidden.raw.Pat);
+    assert.ok(!sent.includes('"name":"Grease"') && !sent.includes("Lurker"), "Pat is told nothing of it");
+    assert.ok(!sent.includes('"type":"check","id":"wizard","ability"') || r.plain.raw.Pat.length === r.hidden.raw.Pat.length, "no check roll that only one world made");
+  });
+}
+test("dispel at a place (twin): the spell really ends in the hidden world (the DM's record), and the guard is what keeps the players' bytes equal", () => {
+  const r = twin(DISPEL_AT("dispel-magic", { q: 4, r: 0 }), { hide: (w) => { LURK("Grease", "grease", 1, "ground")(w); assert.ok(w.state.effects.some((x) => x.spell === "grease"), "the spell is there"); }, plain: (w) => burn(w, { q: -6, r: 8 }) });
+  assert.ok(r.hidden.raw.dm.some((m) => JSON.stringify(m).includes("effectEnd") && JSON.stringify(m).includes("Grease")), "the DM sees it end");
+});
+for (const shape of ["area", "none"]) for (const state of ["alive", "gone"]) {
+  test(`daylight over a Darkness of a caster the party does not know of (twin, ${shape === "area" ? "its area kept" : "no area kept"}, ${state}): sent the same as with none there`, () => {
+    const r = twin(DISPEL_AT("daylight", { q: 6, r: 0 }), { hide: LURK("Darkness", "darkness", 2, shape === "area" ? "ground" : "none", state), plain: (w) => { burn(w, { q: -6, r: 8 }); w.state.seq++; } });      // the hidden world's effect takes a number from the counter Daylight's own effect comes from (T11)
+    const sent = JSON.stringify(r.hidden.raw.Pat);
+    assert.ok(!sent.includes('"name":"Darkness"') && !sent.includes("Lurker"), "Pat is told nothing of it");
+  });
+}

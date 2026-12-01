@@ -703,7 +703,7 @@ function dispelArea(s, step, ev, f) {
     cells = new Set(cast.hexes.map(col));
   }
   const party = caster?.side === 'party';
-  const known = (fx) => !party || ((x) => !x || !(x.hidden || unknown(s, x)))(s.entities[fx.source]);
+  const known = (fx) => !party || ((x) => !!x && !(x.hidden || unknown(s, x)))(s.entities[fx.source]);      // an effect whose caster is not on the table is judged unknown: nothing may be said of it
   let ended = 0;
   for (const fx of [...effectsOf(s)]) {
     if (!effectsOf(s).includes(fx) || fx.glyph || fx.id === f.src.fx || typeof fx.spell !== 'string') continue;
