@@ -727,7 +727,7 @@ class Reading {
   zone(aim) {
     const z = this.def.zone;
     if (!isObj(z) || (z.ward !== true && z.ward !== 'bar' && !Array.isArray(z.on))) return this.bad('The zone is not an object with a list `on`.');
-    this.odd(z, ['on', 'once', 'atCast', 'spare', 'budget', 'effects', 'move', 'seen', 'foes', 'hold', 'with', 'beside', 'ward', 'caster', 'still', 'drift'], 'The zone');
+    this.odd(z, ['on', 'once', 'atCast', 'spare', 'budget', 'effects', 'move', 'seen', 'foes', 'hold', 'with', 'beside', 'ward', 'caster', 'still', 'drift', 'wane'], 'The zone');
     if (z.move !== undefined && !isInt(z.move)) this.bad('The zone\'s `move` is not a whole number of feet.');
     if (z.budget !== undefined && !isInt(z.budget)) this.bad('The zone\'s `budget` is not a whole number.');
     const a = this.def.target?.area;
@@ -747,11 +747,13 @@ class Reading {
       return;
     }
     const when = z.on.filter((x) => Object.hasOwn(ZONE_ON_WORDS, x)).map((x) => ZONE_ON_WORDS[x]);
-    const moves = a.shape === 'emanation' ? 'It moves with the caster and never affects the caster.' : isInt(this.def.again?.move) ? 'It stays where it was laid out until its caster moves it with the later action below.' : 'It stays where it was laid out.';
+    const carry = isObj(z.drift) && z.drift.carry === true;
+    const moves = carry ? 'It does not stay where it was laid out: it moves, as said below.' : a.shape === 'emanation' ? 'It moves with the caster and never affects the caster.' : isInt(this.def.again?.move) ? 'It stays where it was laid out until its caster moves it with the later action below.' : 'It stays where it was laid out.';
     this.line(`${cap1(AREA_WORDS[a.shape](a))} stays for as long as the spell lasts. ${moves}`);
     const own = Array.isArray(z.effects) && z.effects.length > 0;
     this.line(z.atCast === true ? `As it appears, the steps ${own ? 'listed after the zone\'s own' : 'below'} run on each creature in it.` : 'As it appears it affects nobody.');
-    this.line(`From then on, ${own ? 'the zone\'s own steps, listed next,' : 'the steps below'} run on a creature each time it ${list(when, 'or')}${z.once === 'turn' ? ', at most once a turn for each creature' : z.once === 'enter' ? ', entering at most once a turn for each creature (the end of a turn is its own)' : ''}.${this.damageOutside() ? ' Each creature rolls its own damage.' : ''}`);
+    if (carry) this.line(`From then on, ${own ? 'the zone\'s own steps, listed next,' : 'the steps below'} run on a creature only when the area moves (below), at most once a round for each creature.${this.damageOutside() ? ' Each creature rolls its own damage.' : ''}`);
+    else this.line(`From then on, ${own ? 'the zone\'s own steps, listed next,' : 'the steps below'} run on a creature each time it ${list(when, 'or')}${z.once === 'turn' ? ', at most once a turn for each creature' : z.once === 'enter' ? ', entering at most once a turn for each creature (the end of a turn is its own)' : ''}.${this.damageOutside() ? ' Each creature rolls its own damage.' : ''}`);
     if (own) this.steps(z.effects, 'zone.effects', 0, 'that creature', { top: true });
     if (Array.isArray(z.caster) && z.caster.length) { this.line('As it appears, the caster gets the steps listed next, and they last with the zone: they end when it does, and the caster is never made to take the zone\'s own steps.'); this.steps(z.caster, 'zone.caster', 0, 'the caster', { top: true }); }
     if (z.spare === true) this.line('When casting it, the caster may name creatures the area leaves alone.');
@@ -766,10 +768,16 @@ class Reading {
       if (!isInt(d.feet)) this.bad('The zone\'s `drift` has no whole number of feet.');
       else {
         this.num('zone.drift.feet', d.feet, 'feet');
-        this.line(d.choose === true
+        if (d.carry === true) this.line(`In a fight, at the start of each of the caster's turns after it appears the whole area moves ${d.feet} feet away from the caster, one 5-foot step at a time, each to the space farthest from the caster; every cell moves by the same step, so its shape is kept (a cell that would go off the map is dropped). Every creature in it goes along, to the space the same step lands it on (the nearest free space where that one is taken). Each creature inside the area after the move, or whose space it enters as it moves, is made to take the zone's steps, once a round (a Gargantuan creature is left alone, and the DM is told: the engine's wave is for Huge or smaller creatures). Out of a fight there are no turns, so it does not move. Nothing else sets it off.`);
+        else this.line(d.choose === true
           ? `In a fight, at the start of each of the caster's turns the area is marked due to move ${d.feet} feet: the caster may make that move during the turn, once, to a space exactly ${d.feet} feet from where the area is and no nearer the caster (it costs no action), or, if it is still due when the caster's turn ends, the engine moves it ${d.feet} feet straight away from the caster and tells the DM. A creature newly inside as it moves is made to save as one that entered it. Out of a fight there are no turns, so it does not move.`
           : `In a fight, at the start of each of the caster's turns the area moves ${d.feet} feet away from the caster, one 5-foot step at a time, each to the space farthest from the caster. A creature newly inside as it moves is made to save as one that entered it. Out of a fight there are no turns, so it does not move.`);
       }
+    }
+    if (z.wane !== undefined) {
+      const w = isObj(z.wane) ? z.wane : {};
+      if (!isInt(w.height) || !isInt(w.dice)) this.bad('The zone\'s `wane` has no whole number of feet and dice.');
+      else { this.num('zone.wane.height', w.height, 'feet'); this.num('zone.wane.dice', w.dice, 'dice'); this.line(`At the end of the caster's turn on which the area moved, its height drops by ${w.height} feet and the damage dice of the zone's own steps by ${w.dice} (a plain "NdS" loses ${w.dice} from N; with none left the area deals no damage); when its height reaches 0 the spell ends.`); }
     }
     if (z.beside !== undefined && isObj(z.beside)) {
       const b = z.beside, m = isObj(b.modifier) ? b.modifier : {};

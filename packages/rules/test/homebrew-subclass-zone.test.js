@@ -107,7 +107,7 @@ test("the gate refuses a zone that is not whole, each with a sentence", () => {
   assert.match(one(AURA({ zone: { on: [] } })), /`zone.on` lists enter, turnStart and\/or turnEnd/);
   assert.match(one(AURA({ zone: { on: ["enter", "enter"] } })), /`zone.on` lists enter, turnStart and\/or turnEnd/);
   assert.match(one(AURA({ zone: { on: ["leave"] } })), /`zone.on` lists enter, turnStart and\/or turnEnd/);
-  assert.match(one(AURA({ zone: { on: ["enter"], once: "round" } })), /`zone.once` is "turn" or left out/);
+  assert.match(one(AURA({ zone: { on: ["enter"], once: "round" } })), /`zone.once` is "turn" or left out|`zone.once: "round"` is for the zone of a wall that drifts/);       // #1113: "round" is refused first by the general zone rule
   assert.match(one(AURA({ zone: { on: ["enter"], atCast: false } })), /`zone.atCast` is true or left out/);
   assert.match(one(AURA({ zone: { on: ["enter"], spare: 1 } })), /zone.spare.* true/);
   assert.match(one(AURA({ zone: { on: ["enter"], follows: "hero" } })), /"follows" is not something a zone has/);

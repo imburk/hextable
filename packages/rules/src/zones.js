@@ -157,6 +157,10 @@ export function turnInZones(s, ev, kit, e, when) {
   for (const fx of zonesOf(s)) if (fx.zone.on.includes(when) && holds(s, fx, e)) trigger(s, ev, kit, fx, e, when);
 }
 
+// The wave of a wall that drifts and carries (`zone.drift.carry`, Tsunami) goes off on a creature it now holds, or whose space it entered: the zone's own steps, at most once a round (`once: 'round'`). It
+// goes off on no other event (`on` is empty). Returns whether it did.
+export const waveHit = (s, ev, kit, fx, t) => trigger(s, ev, kit, fx, t, 'rolled');
+
 // A zone that `hold`s one creature (`zone.hold`, Conjure Elemental: "if the spirit has no creature Restrained"): its steps Restrain a creature and a `release` step lets it go. The zone record has no key
 // for it (view-fields.js says what every key of it is to a player), so it is read from the steps.
 const holding = (fx) => { let yes = false; walk(fx.zone.steps, (st) => { if ('release' in st) yes = true; }); return yes; };
@@ -189,11 +193,17 @@ function trigger(s, ev, kit, fx, t, why, pre = () => {}) {
     ev.push({ type: 'manual', actor: fx.source, name: fx.name, partial: true, text: `${fx.name} already holds ${h.name}, so by the rules it would not have forced ${t.name} to save. The engine did, because the party does not know of ${h.name}; undo it if you want the rule kept.` });
   }
   if (z.once === 'turn' && now !== null && thisTurn(s, z.last[t.id])) return false;
+  // `once: 'round'` (Tsunami: "A creature can take this damage only once per round"): the round is the stamp, so the creature's own turn does not matter.
+  if (z.once === 'round' && s.encounter) {
+    const round = `${s.encounter.id}:${s.encounter.round}`;
+    if (z.last[`${t.id}/round`] === round) return false;
+    z.last[`${t.id}/round`] = round;
+  }
   // `once: 'enter'` (Wall of Fire: "when it enters the wall for the first time on a turn or ends its turn there"): only entering is held to the one go; the end of a turn is its own.
   if (z.once === 'enter' && why === 'enter') {
     if (now !== null && thisTurn(s, z.last[`${t.id}/enter`])) return false;
     if (now !== null) z.last[`${t.id}/enter`] = now;
-  } else if (now !== null && z.once !== 'enter') z.last[t.id] = now;
+  } else if (now !== null && z.once !== 'enter' && z.once !== 'round') z.last[t.id] = now;
   if (s.stack?.length) { (s.zoneQueue ??= []).push({ fx: fx.id, id: t.id, why }); return true; }
   pre();
   fire(s, ev, kit, fx, t, why);
