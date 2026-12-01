@@ -71,3 +71,97 @@ test("cloudkill drift, control: a caster on the other side of the cloud sends it
   });
   assert.ok(r.diffs.length > 0, "the worlds differ in where the cloud went");
 });
+
+// ---------- #1113: Tsunami's wall that moves, carries and wanes (`zone.drift.carry`, `zone.wane`) ----------
+// The wall is put in as a cast leaves it (a hidden creature cannot cast in a fight without being told of): a wall of the Invisible caster's, east of a party creature (the fighter, which the wall carries),
+// drifting west, away from the caster, at each of the caster's turns, hitting what is in it, shrinking at each turn's end until it is gone. As above, which creature the caster is, its id and its place (the same side) differ between
+// the worlds; the party must be sent the same bytes: the wall's cells, the move, the fighter carried, its save, the shrinking, and the end of the spell.
+const WAVE = [{ save: "str", onFail: [{ damage: "5d10", type: "bludgeoning" }] }];
+const wallOf = (w, name, monster, at) => {
+  for (const a of [{ type: "spawn", monster, at, name }]) { const r = apply(w.state, a, DM); assert.ok(r.ok, r.error); }
+  const g = byName(w, name);
+  Object.assign(g, { hp: 500, maxHp: 500 });
+  { const c = apply(w.state, { type: "condition", actor: g.id, condition: "invisible" }, DM); assert.ok(c.ok, c.error); }
+  const fx = startEffect(w.state, { name: "Tsunami", spell: "tsunami", source: g.id, conc: true, duration: "6 rounds", level: 8 });
+  const hexes = [];
+  for (let q = 4; q <= 8; q++) for (let r = -4; r <= 4; r++) hexes.push(H.col({ q, r }));
+  fx.zone = { area: { shape: "line", size: 45, width: 25, height: 100, placed: true }, on: [], once: "round", drift: { feet: 50, carry: true }, wane: { height: 50, dice: 1 }, spare: [], hexes, origin: { q: 6, r: 0, z: 0 }, steps: structuredClone(WAVE), src: { name: "Tsunami", dc: 14, range: 5280 }, last: {} };
+  return g;
+};
+const wallScenario = (decoy = false) => ({
+  players: ["Pat"],
+  setup(w) {
+    const s = w.state;
+    for (const id of Object.keys(s.entities)) if (s.entities[id].side !== "party") delete s.entities[id];
+    for (const k of Object.keys(s.map.levels[0].tiles)) s.map.levels[0].tiles[k] = { t: "grass" };
+    w.must({ type: "setting", key: "autoEngage", value: false });
+    w.must({ type: "setting", key: "sight", value: "light" });
+    for (const [id, q, r] of [["fighter", 6, 1], ["rogue", -8, 1], ["cleric", -8, 2], ["wizard", -8, 3]]) w.must({ type: "place", actor: id, to: { q, r } });
+    Object.assign(s.entities.fighter, { owner: w.ids.Pat, ownerName: "Pat", hp: 500, maxHp: 500, saveBonus: { str: -50 } });
+    if (decoy) { w.must({ type: "spawn", monster: "goblin-warrior", at: { q: -12, r: 0 }, name: "Decoy" }); Object.assign(byName(w, "Decoy"), { hp: 500, maxHp: 500 }); }      // a foe in both worlds, so the fight goes on
+    w.putIn();
+    w.must({ type: "startEncounter", center: { q: 0, r: 0 }, radius: 14 });
+  },
+  steps: [toCaster, toCaster, toCaster],
+});
+const wallAt = (w) => { const fx = w.state.effects.find((x) => x.name === "Tsunami"); return fx && [fx.zone.origin.q, fx.zone.origin.r, fx.zone.area.height]; };
+
+test("tsunami: a hidden caster's wall moving, carrying a party creature and shrinking away is sent the same whichever hidden caster it is", () => {
+  const r = twin(wallScenario(), {
+    hide: (w) => { wallOf(w, "Ghost", "goblin-warrior", { q: 12, r: 0 }); },
+    plain: (w) => { burn(w); wallOf(w, "Other", "owl", { q: 11, r: 0 }); },
+  });
+  // Its height is 100 and it loses 50 at the end of each turn it moves: moved twice, it is gone at the end of the second (the spell ends with it).
+  for (const world of [r.hidden, r.plain]) assert.equal(wallAt(world.w), undefined, "the wall shrank away and the spell ended");
+  assert.ok(r.hidden.w.state.entities.fighter.pos.q < 6 && r.hidden.w.state.entities.fighter.pos.q === r.plain.w.state.entities.fighter.pos.q, "it was carried west, with the wall, in both worlds");
+  const moved = r.hidden.raw.Pat.flatMap((m) => (m.events ?? []).filter((e) => e.type === "zoneMoved"));
+  assert.ok(moved.length >= 1, "the players were told the wall moved");
+  for (const m of moved) assert.ok(m.by === undefined && m.met === undefined, `the caster is not named: ${JSON.stringify(m)}`);
+  const carried = r.hidden.raw.Pat.flatMap((m) => (m.events ?? []).filter((e) => e.type === "moved" && e.id === "fighter" && e.forced));
+  assert.ok(carried.length >= 1, "the party's creature in the wall was carried, and the players saw it");
+  const text = JSON.stringify(r.hidden.raw.Pat);
+  for (const k of ["Ghost", "Other", "\"owl\""]) assert.ok(!text.includes(k), `nothing of whose it is: ${k}`);
+});
+
+test("tsunami, control: a caster on the other side of the wall sends it the other way, which players who see the cells are sent (so the twin above is not empty)", () => {
+  const r = twinRun(wallScenario(), {
+    hide: (w) => { wallOf(w, "Ghost", "goblin-warrior", { q: 12, r: 0 }); },
+    plain: (w) => { burn(w); wallOf(w, "Other", "owl", { q: -1, r: 0 }); },
+  });
+  assert.ok(r.diffs.length > 0, "the worlds differ in where the wall went");
+});
+
+// A creature the party does not know of, inside a wall the party can see (its caster is the party's own wizard), is carried and hit by it: the party is told nothing of it. The worlds differ in that creature alone
+// (an Invisible goblin in the wall, or none): the wall's cells, the party's fighter carried with it, and its save are sent alike.
+const ownWall = (w) => {
+  const fx = startEffect(w.state, { name: "Tsunami", spell: "tsunami", source: "wizard", conc: true, duration: "6 rounds", level: 8 });
+  const hexes = [];
+  for (let q = 4; q <= 8; q++) for (let r = -4; r <= 4; r++) hexes.push(H.col({ q, r }));
+  fx.zone = { area: { shape: "line", size: 45, width: 25, height: 100, placed: true }, on: [], once: "round", drift: { feet: 50, carry: true }, wane: { height: 50, dice: 1 }, spare: [], hexes, origin: { q: 6, r: 0, z: 0 }, steps: structuredClone(WAVE), src: { name: "Tsunami", dc: 14, range: 5280 }, last: {} };
+};
+const lurker = (w, name, monster, at) => {
+  const r = apply(w.state, { type: "spawn", monster, at, name }, DM); assert.ok(r.ok, r.error);
+  const g = byName(w, name);
+  Object.assign(g, { hp: 500, maxHp: 500, saveBonus: { str: -50 } });
+  { const c = apply(w.state, { type: "condition", actor: g.id, condition: "invisible" }, DM); assert.ok(c.ok, c.error); }
+  return g;
+};
+const lurkScenario = () => {
+  const sc = wallScenario(true);
+  const setup = sc.setup;
+  sc.setup = (w) => { setup(w); ownWall(w); };
+  sc.steps = [(w) => { w.must({ type: "endTurn", actor: current(w.state) }); for (let i = 0; i < 30 && current(w.state) !== "wizard"; i++) w.must({ type: "endTurn", actor: current(w.state) }); }, (w) => { for (let i = 0; i < 30; i++) { w.must({ type: "endTurn", actor: current(w.state) }); if (current(w.state) === "wizard") break; } }];
+  return sc;
+};
+
+test("tsunami: an Invisible creature the wall carries and hits is not told to the party", () => {
+  // Both worlds have an Invisible creature in the fight's order (the party is told of "someone" taking a turn, as ever); it is in the wall in both (a creature that is hit rolls a save, and the dice are one stream), another kind of creature, with another id, in another space of it, in the other.
+  const r = twin(lurkScenario(), { hide: (w) => { lurker(w, "Lurker", "goblin-warrior", { q: 6, r: -2 }); }, plain: (w) => { lurker(w, "Other", "owl", { q: 7, r: 3 }); } });
+  const fighter = r.hidden.w.state.entities.fighter;
+  assert.ok(fighter.pos.q > 6 && fighter.pos.q === r.plain.w.state.entities.fighter.pos.q, "the party's fighter was carried east in both worlds");
+  const l = Object.values(r.hidden.w.state.entities).find((e) => e.name === "Lurker");
+  assert.ok(l && l.hp < 500 && l.pos.q > 6, "the hidden creature was carried and hit by the wave in the hidden world (the twin is not empty)");
+  const o = Object.values(r.plain.w.state.entities).find((e) => e.name === "Other");
+  assert.ok(o && o.hp < 500 && o.pos.q > 6, "and so was the other, in the plain world");
+  for (const k of ["Lurker", "Other", "\"owl\""]) assert.ok(!JSON.stringify(r.hidden.raw.Pat).includes(k), `nothing of it: ${k}`);
+});
