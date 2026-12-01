@@ -213,15 +213,16 @@ test("a Magic action in a fight is spent by either function, and not twice", () 
   assert.ok(gone(s, fiend));
 });
 
-test("Divine Word: a Fiend that fails is sent home whatever its Hit Points (a few, a great many); a Humanoid with a great many is left alone; a Fiend that makes the save stays", () => {
+test("Divine Word: a Fiend that fails is sent home whatever its Hit Points (a great many; with 20 or fewer it dies first and stays dead); a Humanoid with a great many is left alone; a Fiend that makes the save stays", () => {
   const { s, ids: [few, many, man, safe] } = game({ foes: [{ monster: "quasit", at: { q: -6, r: 3 } }, { monster: "quasit", at: { q: -5, r: 3 } }, { monster: "bandit", at: { q: -4, r: 3 } }, { monster: "imp", at: { q: -3, r: 3 } }], fight: true });
-  s.entities[few].hp = 15;                            // would be killed: it is sent home instead
+  s.entities[few].hp = 15;                            // the Hit Point effect applies first: it dies where it fell, and is not sent home
   s.entities[many].hp = s.entities[many].maxHp = 400;
   s.entities[man].hp = s.entities[man].maxHp = 400;
   winning(s, safe);
   const r = ok(word(s));
-  assert.ok(gone(s, few), "15 Hit Points: sent home, not killed");
-  assert.ok(!r.events.some((e) => e.type === "died" && e.id === few), "not killed on its way out");
+  assert.ok(s.entities[few].dead && !s.entities[few].vanished, "15 Hit Points: killed, and a dead one stays where it fell");
+  assert.ok(r.events.some((e) => e.type === "died" && e.id === few), "killed by the Hit Point effect");
+  assert.ok(!r.events.some((e) => e.type === "vanished" && e.id === few), "and not sent home as well");
   assert.ok(gone(s, many), "400 Hit Points: sent home all the same");
   assert.ok(!gone(s, man), "a Humanoid with more than 50 Hit Points is not affected");
   assert.equal(Object.keys(s.entities[man].cond).length, 0);
@@ -289,4 +290,12 @@ test("a step after a send home for good does nothing: no damage, no death, no se
   } finally { SPELLS["dispel-evil-and-good"].def.again.effects[0].onFail = saved; }
   // A condition, a kill or a manual step may follow (Divine Word), and the SRD's own entries lint clean.
   assert.deepEqual(lint(SPELLS["divine-word"].def), []);
+});
+
+test("Divine Word: a Fiend with 40 Hit Points gets the Hit Point effect, and is then sent home; nothing runs on it once it has gone", () => {
+  const { s, ids: [mid] } = game({ foes: [{ monster: "quasit", at: { q: -6, r: 3 } }, { monster: "goblin-warrior", at: { q: -5, r: 3 } }] });
+  s.entities[mid].hp = s.entities[mid].maxHp = 40;
+  const r = ok(word(s));
+  assert.ok(gone(s, mid));
+  assert.ok(!r.events.some((e) => e.type === "died" && e.id === mid));
 });

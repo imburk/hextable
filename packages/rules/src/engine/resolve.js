@@ -356,7 +356,7 @@ function setAside(s, t, mark, said, ev) {
 // party never knew of, bonds, and a fight that loses its last foe. A creature of another type is not affected; one whose type the engine cannot tell is the DM's call. Always true: there is nothing for the DM to take over
 // unless the type is unknown, and that is told here.
 function sendHome(s, t, step, f, ev) {
-  if (t.dead || t.melded) return true;
+  if (t.dead || t.melded) return true;                 // a creature the Hit Point effect killed stays dead where it fell: nothing is sent, nothing is told
   const home = Array.isArray(step.home) ? step.home : [], ty = creatureType(t);
   if (ty === null) {
     ev.push({ type: 'manual', actor: f.actor, name: f.src.name, partial: true, text: `${f.src.name} sends only ${home.join(', ')} creatures home, and the engine cannot tell what kind of creature ${t.name} is. The DM decides whether it is one, and takes it off the map if it is.` });
