@@ -1419,7 +1419,7 @@ test("teleport with a companion: hidden creatures in every space beside the dest
   assert.ok(!JSON.stringify(hidden.raw.Pat).includes("Ghost"));
 });
 // #1085: Dimension Door's `blocked` rule: a hidden creature on the companion's landing space fails the spell and hurts both, which the players are sent; the plain world lands. Written so it fails until the issue is settled.
-test("dimension door with a companion: a hidden creature on the companion's landing changes nothing the player is sent", { todo: "#1085: the collision tells the players what stands on the companion's landing" }, () => {
+test("dimension door with a companion: a hidden creature on the companion's landing changes nothing the player is sent", () => {
   const ring = [[1, 0], [-1, 0], [0, 1], [0, -1], [1, -1], [-1, 1]];
   const sides = {
     hide: (w) => ring.forEach(([dq, dr], i) => w.must({ type: "spawn", monster: "goblin-warrior", at: { q: 6 + dq, r: dr }, name: `Ghost${i}`, hidden: true })),
