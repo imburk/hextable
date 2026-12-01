@@ -129,16 +129,17 @@ test("Command, Grovel: it is Prone and its turn is over at once; it can stand on
   assert.ok(!g.cond.prone, "it stood up (half its movement)");
 });
 
-test("Command, Drop: its turn is over (the DM puts down what it held); Approach and Flee leave the movement to the DM, who is told", () => {
+test("Command, Drop: its turn is over (the DM puts down what it held); Approach and Flee are walked by the engine (#1117), and the DM is told", () => {
   const drop = commanded("drop"); ok(drop.cast);
   turnOf(drop.s, drop.g.id);
   assert.deepEqual([drop.s.encounter.budget.move, drop.s.encounter.budget.action], [0, 0]);
   for (const word of ["approach", "flee"]) {
     const { s, g, cast } = commanded(word); ok(cast);
+    const from = { ...g.pos };
     let told = false;
-    for (let i = 0; i < 40 && current(s) !== g.id; i++) { const r = ok(apply(s, { type: "endTurn", actor: current(s) }, DM)); if (current(s) === g.id) told = r.events.some((e) => e.type === "manual" && e.name === "Command" && /DM moves it/.test(e.text)); }
-    assert.ok(told, `${word}: the DM is told`);
-    assert.ok(s.encounter.budget.move > 0 && s.encounter.budget.action > 0, `${word}: the engine does not take its turn`);
+    for (let i = 0; i < 40 && current(s) !== g.id; i++) { const r = ok(apply(s, { type: "endTurn", actor: current(s) }, DM)); if (current(s) === g.id) told = r.events.some((e) => e.type === "manual" && e.name === "Command" && /walked|Dashed/.test(e.text)); }
+    assert.ok(told, `${word}: the DM is told what the engine walked`);
+    assert.notDeepEqual({ q: g.pos.q, r: g.pos.r }, { q: from.q, r: from.r }, `${word}: the engine walked it`);
   }
 });
 

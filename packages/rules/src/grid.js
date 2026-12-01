@@ -81,8 +81,17 @@ function cellsIn(x0, y0, x1, y1) {
   return out;
 }
 
+// The compass on this grid (forced walks: Confusion's 1d4 heading, #1117). `way` is 'north' (up the map, toward smaller r), 'east', 'south' or 'west'; `i` is how many steps of the walk
+// have been taken. It gives the [dq, dr] of step `i`. Squares: the four side neighbours. Hexes are pointy-top, so east and west are neighbours; north and south are not, and a
+// walk alternates the two hexes that lean that way, so that it goes straight up or down the map: north is north-east, north-west, north-east...; south is south-east, south-west...
+const COMPASS_SQ = Object.freeze({ east: [1, 0], north: [0, -1], west: [-1, 0], south: [0, 1] });
+const COMPASS_HEX = Object.freeze({ east: [[1, 0]], west: [[-1, 0]], north: [[1, -1], [0, -1]], south: [[0, 1], [-1, 1]] });
+const compassHex = (way, i) => { const l = COMPASS_HEX[way]; return l ? l[i % l.length] : null; };
+const compassSq = (way) => COMPASS_SQ[way] ?? null;
+
 export const HEX = Object.freeze({
   kind: 'hex',
+  compass: compassHex,
   word: Object.freeze({ one: 'hex', many: 'hexes' }),
   DIRS: H.DIRS,
   EDGES: 6,
@@ -228,6 +237,7 @@ function sqCellsIn(x0, y0, x1, y1) {
 
 export const SQUARE = Object.freeze({
   kind: 'square',
+  compass: compassSq,
   word: Object.freeze({ one: 'square', many: 'squares' }),
   DIRS: SQ_DIRS,
   EDGES: 4,

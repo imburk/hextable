@@ -581,7 +581,7 @@ export function checkEnd(s, ev) {
 
 // The window for legendary actions (engine/legendary.js, docs/specs/legendary.md, Decision 3) is opened from here, but it is made in a module
 // above this one (it plays turns, so it imports advanceTurn): it hands its opener over when it loads (engine.js imports it), so no import cycle.
-export const HOOKS = { window: null, drift: null };      // `drift` (casting.js): a drifting zone of the creature whose turn starts or ends moves (docs/specs/rules-expansion.md, "Build notes: #1101")
+export const HOOKS = { window: null, drift: null, walk: null };      // `drift` (casting.js): a drifting zone of the creature whose turn starts or ends moves (docs/specs/rules-expansion.md, "Build notes: #1101")
 // `taken` is the creature whose turn has just been taken (ended by `endTurn`, played for it as set aside, or a death save rolled): the table may then
 // stop for a legendary creature (HOOKS.window, which sets `enc.between` and says so), and goes on from where it stopped when the DM closes the window
 // (legendary.js calls this again, with nothing taken). A fight with no legendary creature that could act goes by exactly as it did.
@@ -681,11 +681,12 @@ function beginTurn(s, e, ev, stepped = false) {
     ev.push({ type: 'stood', id: e.id });
   }
   commandsOn(s, e, ev);                                                // Command: what it was told to do on this turn
+  if (!s.encounter) return;                                            // a forced walk may have ended the fight
   confusedOn(s, e, ev);                                                // Confusion: no Bonus Action, no Reaction, and a d10 for what it does
 }
 
 // Command (the `command` step, rolls.js): at the start of the creature's turn, the commands put on it before this turn are carried out. Halt, Grovel and Drop leave it no movement, no action and no Bonus Action (its Reaction is its own);
-// Grovel also makes it Prone (after it has stood up, as it would have). Approach and Flee are its movement, which the engine cannot steer, and what a Drop lets go of is not kept: the DM does those, told here.
+// Grovel also makes it Prone (after it has stood up, as it would have). Approach and Flee are walked by the engine (movement.js, `HOOKS.walk`: the ordinary walk, #1117; the DM walks one the engine cannot), and what a Drop lets go of is not kept: the DM does that, told here.
 function commandsOn(s, e, ev) {
   const b = s.encounter.budget;
   for (const fx of [...effectsOf(s)]) for (const p of fx.parts) {
@@ -694,14 +695,26 @@ function commandsOn(s, e, ev) {
     if (p.command === 'grovel') condition(s, e, 'prone', ev, { actor: fx.source, src: { name: fx.name } });
     if (['halt', 'grovel', 'drop'].includes(p.command)) { b.move = 0; b.action = 0; b.extraUsed = true; b.bonus = 0; }
     ev.push({ type: 'manual', actor: fx.source, name: fx.name, partial: true, text: `${e.name} ${p.command === 'halt' ? 'does not move and takes no action or Bonus Action this turn' : `must ${what} on this turn`}.` });   // for the DM alone (a note would name a creature the players may not see)
-    if (p.command === 'approach') ev.push({ type: 'manual', actor: fx.source, name: fx.name, partial: true, text: `${e.name} moves toward ${caster} by the shortest, most direct route, and its turn ends if it moves within 5 feet of ${caster}. The engine does not walk it: the DM moves it.` });
-    if (p.command === 'flee') ev.push({ type: 'manual', actor: fx.source, name: fx.name, partial: true, text: `${e.name} spends its turn moving away from ${caster} by the fastest means it has (it may Dash). The engine does not walk it: the DM moves it.` });
+    if (p.command === 'approach' || p.command === 'flee') {
+      const near = p.command === 'approach', w = by && !by.dead ? HOOKS.walk?.(s, e, near ? { mode: 'toward', of: by } : { mode: 'away', from: by }, ev) : null;
+      if (!w) ev.push({ type: 'manual', actor: fx.source, name: fx.name, partial: true, text: near
+        ? `${e.name} moves toward ${caster} by the shortest, most direct route, and its turn ends if it moves within 5 feet of ${caster}. The engine could not walk it (it is ridden or riding, held aloft, has no Speed, or ${caster} is gone): the DM moves it.`
+        : `${e.name} spends its turn moving away from ${caster} by the fastest means it has (it may Dash). The engine could not walk it (it is ridden or riding, held aloft, has no Speed, or ${caster} is gone): the DM moves it.` });
+      else {
+        // Approach: its turn ends only if it moved within 5 feet of the caster (the SRD's words; short of that it keeps its action). Flee: the turn is spent moving, so it ends.
+        const ends = near ? w.near && w.steps > 0 : true;
+        if (ends && w.alive) { b.move = 0; b.action = 0; b.extraUsed = true; b.bonus = 0; }
+        const way = near ? `walked ${w.steps} step${w.steps === 1 ? '' : 's'} (${w.feet} ft) toward ${caster}${w.near ? ' and is within 5 feet of it, so its turn ends' : w.steps ? ', and is not within 5 feet of it, so it keeps its action' : w.alive ? ': it could get no closer, so it keeps its action' : ''}`
+          : `Dashed and moved ${w.steps} step${w.steps === 1 ? '' : 's'} (${w.feet} ft) away from ${caster}, and its turn ends. The engine walks, flies or swims it by its best Speed; if it has a quicker means (a teleport, say), the DM moves it instead`;
+        ev.push({ type: 'manual', actor: fx.source, name: fx.name, partial: true, text: `${e.name} ${way}.${w.alive ? '' : ` ${e.name} did not live to finish the walk.`}` });
+      }
+    }
     if (p.command === 'drop') ev.push({ type: 'manual', actor: fx.source, name: fx.name, partial: true, text: `${e.name} drops whatever it is holding, then its turn ends (the engine has taken its movement, action and Bonus Action). The DM puts what it held on the ground.` });
   }
 }
 
 // Confusion (the `confuse` step, rolls.js): at the start of the creature's turn it has no Bonus Action and (its Reaction marked spent again, as the turn gave it back) no Reaction, and the engine rolls 1d10 for its behavior.
-// 1: it uses all its movement to move in a direction (1d4: north, east, south, west) and takes no action: the engine takes the movement and the action, and the DM walks it (the engine does not steer a creature on a compass heading).
+// 1: it uses all its movement to move in a direction (1d4: north, east, south, west) and takes no action: the engine takes the action and walks it that way as far as its movement goes (`HOOKS.walk`, movement.js, #1117: `grid.compass` says which hexes or squares are north; on hexes it alternates the two that lean that way).
 // 2 to 6: it neither moves nor acts: the engine takes the movement and the action. 7 and 8: it does not move, and it takes the Attack action for one melee attack against a random creature within reach: the engine takes the movement and
 // picks the creature (one draw, whatever the number of creatures, so the dice do not depend on who is near) from those in its longest melee reach that the party knows of (never one hidden from it: a pick must not tell a player of a creature it
 // cannot see; the DM adds any it hides to the pool), and the attack handler allows the one attack at that creature only (`confusedFoe`, attacks.js). 9 and 10: it chooses. All told to the DM alone (`partial` manual: a note would name a creature).
@@ -728,8 +741,13 @@ function confusedOn(s, e, ev) {
     const tell = (text, plain) => { ev.push({ type: 'manual', actor: fx.source, name, partial: true, text }); if (e.side === 'party') ev.push({ type: 'note', id: e.id, text: `${e.name} is Confused and rolled ${r} on the d10: ${plain}` }); };
     if (r === 1) {
       const way = COMPASS[die(s, 4) - 1], feet = b.move;
-      b.move = 0; b.action = 0; b.extraUsed = true;
-      return tell(`${e.name} is Confused and rolled 1 on the d10: it takes no action and uses all its movement (${feet} feet) to move ${way}. The engine has taken its movement and action; it does not steer a creature on a compass heading, so the DM moves it ${way}, as far as it can go.`, `it takes no action and uses all its movement to move ${way}; the DM moves it.`);
+      b.action = 0; b.extraUsed = true;
+      const w = HOOKS.walk?.(s, e, { mode: 'compass', way }, ev);        // the d4 is rolled first, and rolled for a creature that cannot walk too (one stream of dice)
+      b.move = 0;
+      if (!w) return tell(`${e.name} is Confused and rolled 1 on the d10: it takes no action and uses all its movement (${feet} feet) to move ${way}. The engine has taken its movement and action; it could not walk it (it is ridden or riding, held aloft, or has no Speed), so the DM moves it ${way}, as far as it can go.`, `it takes no action and uses all its movement to move ${way}; the DM moves it.`);
+      const far = `${w.steps} step${w.steps === 1 ? '' : 's'} (${w.feet} ft)`;
+      return tell(`${e.name} is Confused and rolled 1 on the d10: it takes no action and uses all its movement to move ${way}. The engine walked it ${w.steps ? far : 'no distance'} ${way}${w.alive ? ', as far as it could go' : ` and it did not live to finish`}.`,
+        w.steps ? `it takes no action and uses all its movement to move ${way}.` : `it takes no action and would use all its movement to move ${way}, but it cannot go that way.`);
     }
     if (r <= 6) {
       b.move = 0; b.action = 0; b.extraUsed = true;
