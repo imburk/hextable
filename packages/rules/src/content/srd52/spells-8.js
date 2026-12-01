@@ -143,10 +143,12 @@ export const spells8 = [
     time: "action", range: 150, components: ["v","s"],
     duration: "1 minute", concentration: true, ritual: false,
     target: {"area":{"shape":"sphere","size":20}},
+    zone: {"on": ["enter", "turnEnd"], "once": "turn", "atCast": true, "drift": {"feet": 10, "choose": true}},
+    terrain: {"obscured": "heavy"},
     effects: [{"save":"dex","half":true,"onFail":[{"damage":"10d8","type":"fire"}]}],
     roll: "save:dex",
     tier: "assist", checked: true,
-    text: "A cloud of embers fills a 20-foot-radius sphere. Each creature in it makes a Dexterity save, taking fire damage on a failure or half on a success. The DM handles the rest: the area is Heavily Obscured, the cloud moves 10 feet in a direction the caster chooses at the start of each of the caster's turns, creatures save again when it moves into them or when they enter or end a turn in it (once per turn), and strong wind disperses it.",
+    text: "A 20-foot-radius cloud of embers, Heavily Obscured. Each creature in it makes a Dexterity save (fire damage on a failure, half on a success), and again when the cloud moves into its space or when it enters or ends its turn there, once a turn. In a fight, at the start of each of the caster's turns its 10-foot move is due: the caster makes it that turn (moveZone with drift, exactly 10 feet away and no nearer the caster) or it goes straight away from the caster at the turn's end. The DM ends it in a strong wind such as Gust of Wind.",
   },
   {
     id: "maze", name: "Maze", source: "SRD 5.2.1",

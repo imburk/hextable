@@ -580,7 +580,7 @@ export function checkEnd(s, ev) {
 
 // The window for legendary actions (engine/legendary.js, docs/specs/legendary.md, Decision 3) is opened from here, but it is made in a module
 // above this one (it plays turns, so it imports advanceTurn): it hands its opener over when it loads (engine.js imports it), so no import cycle.
-export const HOOKS = { window: null };
+export const HOOKS = { window: null, drift: null };      // `drift` (casting.js): a drifting zone of the creature whose turn starts or ends moves (docs/specs/rules-expansion.md, "Build notes: #1101")
 // `taken` is the creature whose turn has just been taken (ended by `endTurn`, played for it as set aside, or a death save rolled): the table may then
 // stop for a legendary creature (HOOKS.window, which sets `enc.between` and says so), and goes on from where it stopped when the DM closes the window
 // (legendary.js calls this again, with nothing taken). A fight with no legendary creature that could act goes by exactly as it did.
@@ -646,6 +646,7 @@ function beginTurn(s, e, ev, stepped = false) {
   enc.flags = {};
   const prompt = takeCommand(s, e);                                    // a commanded creature's turn is its master's player's (A2)
   turnStarted(s, ev, e, KIT);                                          // what ends "at the start of its turn" ends before it acts
+  HOOKS.drift?.(s, ev, e, 'start');                                    // a cloud of its own drifts (Cloudkill), or is marked due (Incendiary Cloud)
   turnInZones(s, ev, KIT, e, 'turnStart');                            // a zone it starts its turn in (Web)
   if (!stepped) turnSteps(s, ev, KIT, e);                              // what its lasting effects do each turn (Heroism, Regenerate); already done if it was down
   const speed = speedOf(s, e), can = incapacitated(e) ? 0 : 1;        // an incapacitated creature gets its turn but cannot act
@@ -778,6 +779,7 @@ export function finishTurn(s, e, ev, pick = undefined) {
     if (c) { ev.push({ type: 'std', id: e.id, action: sc.name }); cure(s, e, [c], ev); }
     else ev.push({ type: 'manual', actor: e.id, name: sc.name, text: `${e.name} is ${can.map(conditionName).join(' and ')}. ${sc.name} ends one of them at the end of its turn, its player's choice; none was sent, so the DM removes the one the player picks.` });
   }
+  HOOKS.drift?.(s, ev, e, 'end');                                      // a cloud it was to move and did not (Incendiary Cloud) moves now
   turnInZones(s, ev, KIT, e, 'turnEnd');                              // a zone it ends its turn in (Moonbeam, Spirit Guardians)
   // A controlled mount's turn is its rider's (stage C6a): its Disengage ends, and what ends at the end of its turn ends.
   const m = ridden(s, e);

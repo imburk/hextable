@@ -316,7 +316,7 @@ export function describeStep(action, events, before, after) {
     case 'again': label = `${who} used ${(events.find((e) => e.type === 'act' && e.actor === a.actor)?.name) ?? 'a spell'} again`; break;
     case 'endEffect': label = 'A lasting effect was ended'; break;
     case 'unmeld': label = `${who} left the stone`; break;
-    case 'moveZone': label = `${who} rolled a lasting area to ${a.to && Number.isInteger(a.to.q) ? `${a.to.q},${a.to.r}` : 'a new place'}`; break;
+    case 'moveZone': label = a.drift === true ? `${who} moved a drifting cloud to ${a.to && Number.isInteger(a.to.q) ? `${a.to.q},${a.to.r}` : 'a new place'}` : `${who} rolled a lasting area to ${a.to && Number.isInteger(a.to.q) ? `${a.to.q},${a.to.r}` : 'a new place'}`; break;
     case 'rest': label = 'The long rest'; break;
     case 'advanceTime': label = `${a.minutes} minutes passed`; break;
     case 'chronicle': label = `Chronicle: ${String(a.title ?? '').trim().slice(0, 40)}`; break;

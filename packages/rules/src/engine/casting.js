@@ -17,7 +17,7 @@ import { barriers, crosses, objectBlocks, objectDef, objectSegment } from '../wa
 import { lintMap, MAP_LIMITS } from '../map.js';
 import { boundEffect, settle, slotsFor, spellOffer } from './rolls.js';
 import { timePasses } from './travel.js';
-import { beastWhy, castReaction, CORPSE, checkEnd, confusedOnly, KIT, counterWindow, seesFor, damage, wardCheck, engage, oneOf, reactAgainst, resolve, startEncounter, strikesFirst, strikeStart, summonCount, summonMade, thenFight } from './resolve.js';
+import { beastWhy, castReaction, CORPSE, checkEnd, confusedOnly, HOOKS, KIT, counterWindow, seesFor, damage, wardCheck, engage, oneOf, reactAgainst, resolve, startEncounter, strikesFirst, strikeStart, summonCount, summonMade, thenFight } from './resolve.js';
 import { roll } from '../rng.js';
 import { glyphStep, inscribe, planGlyph } from './glyphs.js';
 import { layPortal, planPortal } from './crossing.js';
@@ -654,6 +654,80 @@ function corpsesFor(s, e, sp, step, p, slot, range, ctx) {
 // was interrupted: SRD "Spell Scroll").
 export const castFromItem = (s, a, ctx, ev, item) => castSpell(s, a, ctx, ev, item);
 
+// ---------- a zone that drifts (Cloudkill, Incendiary Cloud; `zone.drift`, docs/specs/rules-expansion.md, "Build notes: #1101") ----------
+// At the start of each of its caster's turns (resolve.js `HOOKS.drift`) the zone moves `feet`, one 5-foot step at a time, each to the neighbouring space farthest from the caster (the first found on a
+// tie). With `choose` (Incendiary Cloud) the move is marked due instead, and the caster makes it with `moveZone { drift: true, to }` during the turn; one still due when the turn ends is made then, straight
+// away from the caster, and the DM is told. The zone, and the terrain of the same spell, move through `shiftZone`; a creature newly inside a step's area is made to save as one that entered (once a turn: the
+// zone's own rule), as `againMove` does. Out of a fight there are no turns, so nothing drifts.
+// Farthest from the caster first (the grid's own distance); of those the one most in line with the way from the caster to the zone's centre, so a cloud goes straight and not slantwise (on a grid many neighbours are
+// equally far); the first found on a full tie.
+function awayFrom(G, from, at) {
+  const c0 = G.center(from), c1 = G.center(at), v = [c1[0] - c0[0], c1[1] - c0[1]], vl = Math.hypot(v[0], v[1]);
+  const line = (h) => { const c = G.center(h), w = [c[0] - c1[0], c[1] - c1[1]], wl = Math.hypot(w[0], w[1]); return vl && wl ? Math.round(1e6 * (v[0] * w[0] + v[1] * w[1]) / (vl * wl)) : 0; };
+  return G.range(at, 1).filter((h) => G.dist(h, at) === 1).map((h) => ({ h, d: G.dist(h, from), l: line(h) })).sort((p, q) => q.d - p.d || q.l - p.l).map((x) => x.h);
+}
+function driftPath(s, e, fx, steps) {
+  const G = gridOf(s.map), path = [];
+  let at = { q: fx.zone.origin.q, r: fx.zone.origin.r };
+  for (let i = 0; i < steps; i++) {
+    const next = awayFrom(G, e.pos, at).find((h) => hasColumn(s.map, h));
+    if (!next) break;
+    at = { q: next.q, r: next.r }; path.push(at);
+  }
+  return path;
+}
+function driftMove(s, ev, e, fx, path) {
+  if (!path.length) return;
+  const z = fx.zone, from = { q: z.origin.q, r: z.origin.r }, last = path[path.length - 1];
+  ev.push({ type: 'zoneMoved', fx: fx.id, name: fx.name, by: e.id, from, to: { q: last.q, r: last.r } });
+  for (const at of path) {
+    if (!effectsOf(s).includes(fx)) return;      // a creature it caught died and Concentration went with it
+    const origin = { q: at.q, r: at.r, z: landing(s.map, at, z.origin.z)?.z ?? z.origin.z };
+    const hexes = areaHexes(s, e, { area: z.area, range: 1 }, origin), before = snapshot(s);
+    shiftZone(s, ev, KIT, fx, { hexes, origin });
+    const evAt = ev.length, found = [];
+    for (const id of entered(s, ev, KIT, before)) if (s.entities[id]) reveal(s, s.entities[id], found);
+    ev.splice(evAt, 0, ...found);
+  }
+}
+HOOKS.drift = (s, ev, e, when) => {
+  if (!s.encounter) return;
+  for (const fx of zonesOf(s)) {
+    const z = fx.zone;
+    if (fx.source !== e.id || !z.drift || !z.origin || z.follows) continue;
+    if (when === 'start') {
+      if (z.drift.choose) z.due = true;
+      else driftMove(s, ev, e, fx, driftPath(s, e, fx, z.drift.feet / FT));
+    } else if (z.due) {
+      delete z.due;
+      driftMove(s, ev, e, fx, driftPath(s, e, fx, z.drift.feet / FT));
+      ev.push({ type: 'manual', actor: e.id, name: fx.name, partial: true, text: `${e.name} did not move ${fx.name} during its turn, so at the turn's end it moved ${z.drift.feet} feet straight away from ${e.name}. Undo it and use moveZone with drift if the caster chose another way.` });
+    }
+  }
+};
+// { type: 'moveZone', actor, effect?, to, drift: true }: the caster makes the drift of a cloud that is due (`zone.drift.choose`), once, on its own turn. `to` is exactly the drift's distance from the cloud's centre
+// and no nearer the caster than the centre is now. No Bonus Action. Every refusal comes before anything changes.
+function driftChosen(s, a, ctx, ev, e) {
+  const fx = zonesOf(s).find((x) => x.source === e.id && x.zone.drift?.choose && (a.effect === undefined || x.id === a.effect)) || fail(`${e.name} has no cloud to move.`);
+  const z = fx.zone, G = gridOf(s.map), to = a.to;
+  z.due || fail(`${fx.name} has no move due: it moves at the start of ${e.name}'s turn.`);
+  (to && Number.isInteger(to.q) && Number.isInteger(to.r)) || fail(`Pick where ${fx.name} moves to.`);
+  const feet = G.dist(z.origin, to) * FT;
+  feet === z.drift.feet || fail(`That is ${feet} ft. ${fx.name} moves exactly ${z.drift.feet} ft.`);
+  G.dist(to, e.pos) >= G.dist(z.origin, e.pos) || fail(`${fx.name} moves away from ${e.name}, not toward.`);
+  if (ctx.role !== 'dm' && unseenAt(s.map, landing(s.map, to, z.origin.z) ?? { q: to.q, r: to.r, z: z.origin.z })) fail(`Pick a place the party has seen for ${fx.name}.`);
+  hasColumn(s.map, to) || fail("There's nothing there for it to move over.");
+  delete z.due;
+  const path = [];
+  let at = { q: z.origin.q, r: z.origin.r };
+  while (G.dist(at, to) > 0) {
+    const step = G.range(at, 1).filter((h) => G.dist(h, at) === 1 && hasColumn(s.map, h)).sort((p, q) => G.dist(p, to) - G.dist(q, to))[0];
+    at = { q: step.q, r: step.r }; path.push(at);
+  }
+  driftMove(s, ev, e, fx, path);
+  checkEnd(s, ev);
+}
+
 export const handlers = {
 
   // { type: 'cast', actor, spell, target? | hex?, slot? }
@@ -664,6 +738,8 @@ export const handlers = {
   moveZone(s, a, ctx, ev) {
     const e = ent(s, a.actor); control(s, e, ctx);
     up(e) || fail(`${e.name} is down.`);
+    a.drift === undefined || a.drift === true || fail('`drift` is true, to make the drift of a cloud that is due.');
+    if (a.drift === true) return driftChosen(s, a, ctx, ev, e);
     const fx = zonesOf(s).find((x) => x.source === e.id && x.zone.move && (a.effect === undefined || x.id === a.effect)) || fail(`${e.name} has nothing to roll.`);
     if (fx.zone.with === 'move') return movePack(s, a, ev, e, fx);
     const z = fx.zone, G = gridOf(s.map), to = a.to;
@@ -1261,7 +1337,7 @@ function castSpell(s, a, ctx, ev, item) {
         ...(zoneDef.seen ? { seen: true } : {}), ...(zoneDef.foes ? { foes: true } : {}), ...(zoneDef.with ? { with: zoneDef.with } : {}), ...(zoneDef.still ? { still: true } : {}), ...(zoneDef.beside ? { beside: structuredClone(zoneDef.beside) } : {}), ...(spaceBody ? { body: spaceBody.map(col) } : {}),
         ...(zoneDef.ward ? { ward: { types: [...a.choice], reverse: a.reverse === true, ...(zoneDef.ward === 'bar' ? { bar: true } : {}) } } : {}),
         ...(sp.area.shape === 'emanation' ? { follows: e.id } : { hexes: hexes.map(col), origin: { ...(areaOrigin ?? e.pos) } }),
-        spare, ...(zoneDef.budget ? { budget: zoneDef.budget, spent: 0 } : {}), ...(zoneDef.move ? { move: zoneDef.move } : {}),
+        spare, ...(zoneDef.budget ? { budget: zoneDef.budget, spent: 0 } : {}), ...(zoneDef.move ? { move: zoneDef.move } : {}), ...(zoneDef.drift ? { drift: { ...zoneDef.drift } } : {}),
         // The steps it runs later: the zone's own `effects` if it has them (grown by the slot as the spell's are), else the cast's.
         steps: structuredClone(zoneDef.effects ? scaleSteps({ ...sp.def, effects: zoneDef.effects }, casterLevel, slot).steps : steps), src: { name: sp.name, dc: st.dc, attack: st.attack, range: sp.range, ...(sp.area.types ? { types: [...sp.area.types] } : {}), ...(sp.level === 0 ? { cantrip: true } : {}), healMod }, last: {} };
       hit = zoneDef.atCast ? targets.filter((t) => !spare.includes(t.id)) : [];

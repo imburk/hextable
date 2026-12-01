@@ -716,7 +716,7 @@ class Reading {
   zone(aim) {
     const z = this.def.zone;
     if (!isObj(z) || (z.ward !== true && z.ward !== 'bar' && !Array.isArray(z.on))) return this.bad('The zone is not an object with a list `on`.');
-    this.odd(z, ['on', 'once', 'atCast', 'spare', 'budget', 'effects', 'move', 'seen', 'foes', 'hold', 'with', 'beside', 'ward', 'caster', 'still'], 'The zone');
+    this.odd(z, ['on', 'once', 'atCast', 'spare', 'budget', 'effects', 'move', 'seen', 'foes', 'hold', 'with', 'beside', 'ward', 'caster', 'still', 'drift'], 'The zone');
     if (z.move !== undefined && !isInt(z.move)) this.bad('The zone\'s `move` is not a whole number of feet.');
     if (z.budget !== undefined && !isInt(z.budget)) this.bad('The zone\'s `budget` is not a whole number.');
     const a = this.def.target?.area;
@@ -750,6 +750,16 @@ class Reading {
     if (z.hold === true) this.line('While a creature is Restrained by the spell it goes off on no one else: the steps wait until that creature is let go (or dies). A creature it Restrained and let go is the zone\'s no more, and the zone may take another.');
     if (isInt(z.move) && z.with === 'move') { this.num('zone.move', z.move, 'feet'); this.line(`The area is not rolled with an action: when the caster has moved at least 5 feet on its own turn, it may move the area up to ${z.move} feet, once that turn, to an unoccupied space it can see (outside a fight there is no turn: only the distance limits it). The area goes there at once. A creature newly inside it as it moves is made to save as one that entered it; one already inside is not made to save again by the move.`); }
     else if (isInt(z.move)) { this.num('zone.move', z.move, 'feet'); this.line(`As a Bonus Action the caster may roll the area up to ${z.move} feet along the ground. It stops in the first space a creature stands in, and the steps run on that creature at once.`); }
+    if (z.drift !== undefined) {
+      const d = isObj(z.drift) ? z.drift : {};
+      if (!isInt(d.feet)) this.bad('The zone\'s `drift` has no whole number of feet.');
+      else {
+        this.num('zone.drift.feet', d.feet, 'feet');
+        this.line(d.choose === true
+          ? `In a fight, at the start of each of the caster's turns the area is marked due to move ${d.feet} feet: the caster may make that move during the turn, once, to a space exactly ${d.feet} feet from where the area is and no nearer the caster (it costs no action), or, if it is still due when the caster's turn ends, the engine moves it ${d.feet} feet straight away from the caster and tells the DM. A creature newly inside as it moves is made to save as one that entered it. Out of a fight there are no turns, so it does not move.`
+          : `In a fight, at the start of each of the caster's turns the area moves ${d.feet} feet away from the caster, one 5-foot step at a time, each to the space farthest from the caster. A creature newly inside as it moves is made to save as one that entered it. Out of a fight there are no turns, so it does not move.`);
+      }
+    }
     if (z.beside !== undefined && isObj(z.beside)) {
       const b = z.beside, m = isObj(b.modifier) ? b.modifier : {};
       if (isInt(b.feet)) this.num('zone.beside.feet', b.feet, 'feet');
