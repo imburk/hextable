@@ -1155,7 +1155,7 @@ function castSpell(s, a, ctx, ev, item) {
           a.path.length <= sp.area.size / FT || fail(`${sp.name} is up to ${sp.area.size} feet long: at most ${sp.area.size / FT} spaces.`);
           form = { path: a.path, player: ctx.role !== 'dm' };
         } else {
-          (sp.area.ring && a.ring === true) || fail(sp.area.ring ? '`ring` is true, for a ringed wall.' : `${sp.name} cannot be a ring.`);
+          (sp.area.ring && a.ring === true) || fail(sp.area.ring ? '`ring` is true or left out: true lays the wall as a ring.' : `${sp.name} cannot be a ring.`);
           form = { ring: true, player: ctx.role !== 'dm' };
           if (sp.area.ring.height !== undefined) sp = { ...sp, area: { ...sp.area, height: sp.area.ring.height } };      // the zone and the terrain keep the area they were cast with: a ring's own height
         }
