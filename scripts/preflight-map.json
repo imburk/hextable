@@ -1,0 +1,116 @@
+[
+  {
+    "when": ["packages/rules/src/engine.js", "packages/rules/src/engine/**", "packages/rules/src/history.js"],
+    "tests": ["packages/rules/test/history.test.js", "packages/rules/test/hidden-ids.test.js", "packages/rules/test/apply-terrain.test.js", "packages/client/test/feedback.test.js"],
+    "smoke": [],
+    "why": "a new action type needs a history.js label, an UNLOCKED entry, a client LINE_KINDS entry; hidden-ids and apply-terrain play every type"
+  },
+  {
+    "when": ["packages/rules/src/view.js", "packages/rules/src/view-fields.js", "packages/server/src/tables.js"],
+    "tests": ["packages/rules/test/view-fields.test.js", "packages/rules/test/view.test.js", "packages/rules/test/hidden-ids.test.js", "packages/server/test/twin-harness.test.js"],
+    "smoke": [],
+    "why": "a new field in the party's state is sent, scrubbed or withheld (view-fields.js); hidden things get a twin() test"
+  },
+  {
+    "when": ["packages/rules/src/content/schema.js", "packages/rules/src/content/reader.js", "packages/rules/src/effects.js", "packages/rules/src/zones.js", "packages/rules/src/engine/casting.js", "packages/rules/src/content/dryrun.js"],
+    "tests": ["packages/rules/test/zone-caster.test.js", "packages/rules/test/dryrun-areas.test.js", "packages/rules/test/homebrew-subclass-zone.test.js"],
+    "smoke": [],
+    "why": "linter and schema wording and zone or area options are pinned by zone-caster, dryrun-areas and homebrew-subclass-zone"
+  },
+  {
+    "when": ["packages/rules/src/content/schema.js", "packages/rules/src/content/reader.js", "packages/rules/src/effects.js", "packages/rules/src/engine/**", "packages/rules/src/content/srd52/**"],
+    "tests": ["packages/rules/test/reader.test.js", "packages/rules/test/reader-kinds.test.js", "packages/rules/test/reader-when.test.js"],
+    "smoke": [],
+    "why": "reader goldens pin every hook, step, target and action kind"
+  },
+  {
+    "when": ["packages/rules/src/effects.js", "packages/rules/src/content/schema.js", "packages/rules/src/content/dryrun.js", "packages/rules/test/fixtures/sample-pack.json"],
+    "tests": ["packages/rules/test/dryrun.test.js", "packages/rules/test/homebrew-subclass.test.js"],
+    "smoke": [],
+    "why": "a new effect step must be used by a sample-pack spell (dryrun.test.js), which moves the hashes pinned in homebrew-subclass.test.js"
+  },
+  {
+    "when": ["packages/rules/test/fixtures/sample-pack.json", "scripts/smoke/homebrew*.mjs"],
+    "tests": ["packages/rules/test/dryrun.test.js", "packages/rules/test/homebrew-subclass.test.js"],
+    "smoke": ["homebrew-solo", "homebrew-table", "homebrew-subclass", "homebrew-choice"],
+    "why": "a new sample-pack entry moves the counts and the tier line pinned in the homebrew smoke pass"
+  },
+  {
+    "when": ["packages/rules/src/content/schema.js", "packages/rules/src/content/srd52/**"],
+    "tests": ["packages/rules/test/homebrew-values.test.js"],
+    "smoke": [],
+    "why": "a new number in SRD data must fit HOMEBREW_RANGES, and each ceiling stays within 2.5 times the SRD's largest value"
+  },
+  {
+    "when": ["packages/rules/src/content/srd52/spells-*.js", "packages/rules/src/effects.js", "packages/rules/src/zones.js", "packages/rules/src/engine/casting.js"],
+    "tests": ["packages/rules/test/homebrew-dice.test.js"],
+    "smoke": [],
+    "why": "homebrew-dice pins the SRD's dearest spell: a big zone or area spell moves it"
+  },
+  {
+    "when": ["packages/rules/src/content/srd52/spells-*.js"],
+    "tests": ["packages/rules/test/hp-gates.test.js"],
+    "smoke": [],
+    "why": "a spell gated by creature type or Hit Points runs hp-gates (and its own spell-wave test)"
+  },
+  {
+    "when": ["packages/rules/src/migrate.js", "packages/rules/src/scenario.js", "packages/rules/src/engine.js", "packages/rules/src/patch.js"],
+    "tests": ["packages/rules/test/no-world-golden.test.js", "packages/rules/test/starters-built-golden.test.js"],
+    "smoke": [],
+    "why": "a state version bump or a new hashed state field moves no-world-golden and starters-built-golden"
+  },
+  {
+    "when": ["packages/rules/src/map.js", "packages/rules/src/grid.js", "packages/rules/src/hex.js", "packages/rules/src/walls.js", "packages/rules/src/space.js", "packages/rules/src/ai.js", "packages/rules/src/scenario.js", "packages/rules/src/engine/movement.js", "packages/rules/src/engine/world.js", "packages/rules/src/content/maps/**", "packages/rules/src/content/srd52/spells-*.js", "packages/rules/src/content/srd52/monsters*.js", "packages/rules/src/content/srd52/classes/**"],
+    "tests": ["packages/rules/test/e23-replay.test.js", "packages/rules/test/companions-brain-replay.test.js", "packages/rules/test/companions-brain-history.test.js", "packages/rules/test/starters-built-golden.test.js", "packages/rules/test/items-between.test.js", "packages/rules/test/summons-385.test.js"],
+    "smoke": [],
+    "why": "replays are pinned to main: the map, movement, a spell's tier or the monster AI change them"
+  },
+  {
+    "when": ["packages/rules/src/content/srd52/classes/**", "packages/rules/src/derive.js"],
+    "tests": ["packages/rules/test/e23-replay.test.js"],
+    "smoke": [],
+    "why": "class feature text is hashed in e23-replay"
+  },
+  {
+    "when": ["packages/rules/src/engine/rolls.js", "packages/rules/src/engine/resolve.js", "packages/rules/src/engine/legendary.js", "packages/rules/src/effects.js"],
+    "tests": ["packages/rules/test/legendary-resistance.test.js"],
+    "smoke": [],
+    "why": "a new save site moves the census in legendary-resistance"
+  },
+  {
+    "when": ["packages/rules/src/effects.js", "packages/rules/src/engine/casting.js", "packages/rules/src/engine/resolve.js"],
+    "tests": ["packages/rules/test/effects.test.js"],
+    "smoke": [],
+    "why": "effects.test pins cast events"
+  },
+  {
+    "when": ["packages/rules/src/**/*.js", "docs/DESIGN.md", "docs/ROADMAP.md", "docs/specs/**", "AGENTS.md"],
+    "tests": ["packages/rules/test/guides.test.js"],
+    "smoke": [],
+    "why": "the guides (AGENTS.md layout, DESIGN, ROADMAP, specs index) are tested against the rules modules and specs"
+  },
+  {
+    "when": ["packages/rules/src/**/*.js"],
+    "tests": ["packages/rules/test/imports.test.js", "packages/rules/test/grid.test.js"],
+    "smoke": [],
+    "why": "no new import cycle (imports.test) and no rules module imports hex.js (grid.test)"
+  },
+  {
+    "when": ["scripts/smoke.mjs", ".github/workflows/smoke.yml"],
+    "tests": ["packages/client/test/smoke-matrix.test.js"],
+    "smoke": [],
+    "why": "a new smoke pass goes in both scripts/smoke.mjs and smoke.yml (smoke-matrix.test.js)"
+  },
+  {
+    "when": ["scripts/smoke/lib.mjs"],
+    "tests": [],
+    "smoke": ["base"],
+    "why": "the helpers every smoke pass shares; the base pass is the quickest user of them"
+  },
+  {
+    "when": ["packages/client/*.js"],
+    "tests": [],
+    "smoke": ["base"],
+    "why": "a client change runs the base smoke pass (add the pass that covers your change by hand)"
+  }
+]
