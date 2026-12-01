@@ -908,13 +908,23 @@ export async function subclassTable(browser, url, label, hostOpts, playerOpts, t
   });
 }
 
-export default async function (browser, url) {
-  await solo(browser, url, 'homebrew solo: on a phone, with touch', PHONE, 'phone');
-  await solo(browser, url, 'homebrew solo: at desktop size', DESKTOP, 'desktop');
-  await table(browser, url, 'homebrew: the DM at desktop size, a phone player', DESKTOP, PHONE, 'desktop');
-  await table(browser, url, 'homebrew: the DM on a phone, a desktop player', PHONE, DESKTOP, 'phone');
-  await subclassTable(browser, url, 'homebrew subclasses: the DM at desktop size, a phone player', DESKTOP, PHONE, 'desktop');
-  await subclassTable(browser, url, 'homebrew subclasses: the DM on a phone, a desktop player', PHONE, DESKTOP, 'phone');
-  await choiceSolo(browser, url, 'a feature that asks for a skill or a tool: on a phone, with touch', PHONE, 'phone');
-  await choiceSolo(browser, url, 'a feature that asks for a skill or a tool: at desktop size', DESKTOP, 'desktop');
-}
+// The pass is split into four parts, each its own registry entry in scripts/smoke.mjs (homebrew-solo, -table, -subclass, -choice) with a small file of its own
+// that calls one of these. Each part makes both of its runs (phone and desktop); nothing is shared between parts but the code in this file.
+export const parts = {
+  solo: async (browser, url) => {
+    await solo(browser, url, 'homebrew solo: on a phone, with touch', PHONE, 'phone');
+    await solo(browser, url, 'homebrew solo: at desktop size', DESKTOP, 'desktop');
+  },
+  table: async (browser, url) => {
+    await table(browser, url, 'homebrew: the DM at desktop size, a phone player', DESKTOP, PHONE, 'desktop');
+    await table(browser, url, 'homebrew: the DM on a phone, a desktop player', PHONE, DESKTOP, 'phone');
+  },
+  subclass: async (browser, url) => {
+    await subclassTable(browser, url, 'homebrew subclasses: the DM at desktop size, a phone player', DESKTOP, PHONE, 'desktop');
+    await subclassTable(browser, url, 'homebrew subclasses: the DM on a phone, a desktop player', PHONE, DESKTOP, 'phone');
+  },
+  choice: async (browser, url) => {
+    await choiceSolo(browser, url, 'a feature that asks for a skill or a tool: on a phone, with touch', PHONE, 'phone');
+    await choiceSolo(browser, url, 'a feature that asks for a skill or a tool: at desktop size', DESKTOP, 'desktop');
+  },
+};
