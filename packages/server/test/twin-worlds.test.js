@@ -19,6 +19,7 @@ import { derive } from "../../rules/src/derive.js";
 import { aiStep } from "../../rules/src/ai.js";
 import { submerged } from "../../rules/src/space.js";
 import { startEffect } from "../../rules/src/durations.js";
+import { rand } from "../../rules/src/rng.js";
 import { describe, diffStreams, twin, twinRun } from "./twin.js";
 
 const dirs = [];
@@ -4079,21 +4080,39 @@ const shieldSteps = [
   { by: "dm", act: (w) => ({ type: "attack", actor: byName(w, "Ghost").id, attack: "dagger", target: "wizard", cunning: ["stealth-attack"] }) },
   (w) => assert.ok(byName(w, "Ghost").hiding, "it is still hiding after its attack"),
 ];
-// The effect the attacker concentrates on, holding the fighter, in both worlds: in one the shield kills the attacker (the spell ends with it), in the other it does not.
-const holdFor = (w, hp) => {
+// The effect the attacker concentrates on, holding the fighter, in both worlds. `con` is its Constitution save bonus: +100 holds the spell whatever the damage (only dropping to 0 ends it), -100 fails it.
+const holdFor = (w, hp, con = 100) => {
   const by = byName(w, "Ghost"), fx = startEffect(w.state, { name: "Hold", spell: "hold-person", source: by.id, conc: true, duration: "1 minute" });
   fx.parts.push({ target: "fighter", cond: "restrained" });
   w.state.entities.fighter.cond.restrained = { source: by.id, effect: fx.id };
-  Object.assign(by, { hp, saveBonus: { con: 100 } });      // its Constitution save holds the spell whatever the damage; only dropping to 0 ends it
+  Object.assign(by, { hp, saveBonus: { con } });
 };
-const shieldCase = (label, hide, plain, todo = false) => test(`fire shield: a hiding attacker that ${label} and hits the caster in melee with Stealth Attack is sent the same as when it was not`, todo ? { todo } : {}, () => {
-  const { hidden } = twin({ players: ["Pat"], seed: 7, setup: shielded, steps: shieldSteps }, { hide, plain });
+const shieldCase = (label, hide, plain, todo = false, steps = shieldSteps, also = () => {}) => test(`fire shield: a hiding attacker that ${label} and hits the caster in melee with Stealth Attack is sent the same as when it was not`, todo ? { todo } : {}, () => {
+  const { hidden, plain: pl } = twin({ players: ["Pat"], seed: 7, setup: shielded, steps }, { hide, plain });
   const g = byName(hidden.w, "Ghost");
   assert.ok(g.hp < 900 || g.dead, "the hidden case happened: the shield's damage was dealt to it");
   assert.ok(!JSON.stringify(hidden.raw.Pat).includes("erupts"), "the shield's note names the attacker as its actor, so a player is not told it went off at a creature they cannot see");
   assert.ok(!JSON.stringify(hidden.raw.Pat).includes('"dtype":"fire"'), "nor the damage the shield dealt it");
+  also(hidden, pl);
 });
 // Without `actor` on the shield's note (engine/resolve.js `retort`) the first two fail: the note names the caster and tells the party something hit it from a creature they cannot see.
 shieldCase("survives the shield", (w) => { byName(w, "Ghost").hp = 800; }, (w) => { byName(w, "Ghost").hp = 900; });
 shieldCase("the shield kills", (w) => { byName(w, "Ghost").hp = 1; }, (w) => { byName(w, "Ghost").hp = 900; });
-shieldCase("concentrates on a spell holding the fighter", (w) => holdFor(w, 1), (w) => holdFor(w, 900), "#1133 the party is sent the spell ending (condEnd, effectEnd) when its hidden concentrator is killed");
+
+// #1133: a hidden creature concentrating on a spell that holds a party creature. The party is meant to see the hold end (that is the rules,
+// and a player must notice it), at the same point and in the same words, whether the hidden creature was killed by the shield or lived
+// and lost Concentration on a failed save: nothing of it (its id, its name, how it came to lose the spell) may be told. A world where
+// the hold does not end cannot be the twin of one where it does, so these two are each other's. The killed one rolls no save, so the
+// script burns the die in it that the other's save rolls, or the dice after it would differ and tell the worlds apart.
+const holdSteps = [(w) => { if (byName(w, "Ghost").hp <= 1) rand(w.state); }, ...shieldSteps];
+const holdEnded = (hidden, plain) => {
+  for (const world of [hidden, plain]) {
+    assert.ok(!world.w.state.entities.fighter.cond.restrained, "the hold on the fighter ended in the world");
+    const ghost = byName(world.w, "Ghost");
+    const told = world.raw.Pat.flatMap((m) => (m.events ?? []).filter((e) => e.type === "condEnd" || e.type === "effectEnd"));      // (the party was told of the creature when it was added, before it hid: only these events are in question)
+    assert.deepEqual(told.map((e) => e.type), ["condEnd", "effectEnd"], "the party is told the hold ended, once");
+    for (const secret of [ghost.id, "Ghost", "lost Concentration", "died"]) assert.ok(!JSON.stringify(told).includes(secret), `and not ${secret}`);
+  }
+  assert.ok(byName(hidden.w, "Ghost").dead && !byName(plain.w, "Ghost").dead, "one world's concentrator died, the other's lived");
+};
+shieldCase("concentrates on a spell holding the fighter, and dies or loses it", (w) => holdFor(w, 1), (w) => holdFor(w, 900, -100), false, holdSteps, holdEnded);
