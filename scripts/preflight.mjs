@@ -2,7 +2,7 @@
 //   node scripts/preflight.mjs [--list] [--base <ref>] [--head <ref>] [--smoke]
 // --list prints the picks and which map line or rule made each, and runs nothing. Without --head the change is the
 // working tree (committed, uncommitted and untracked) against the merge base with --base (default origin/main).
-// The map is scripts/preflight-map.json (data only). Output is short on purpose: a failing test file shows only the
+// The map is scripts/preflight-map.json (data only); a line may carry `pattern` (regex or list) matched against the added diff lines. Output is short on purpose: a failing test file shows only the
 // names of its failing tests and the first line of each error, never a golden's expected/actual.
 import { spawnSync } from 'node:child_process';
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
@@ -44,8 +44,33 @@ export function parseRegistry(src) {
   return out;
 }
 
+// ---- added lines of a unified diff (-U0), per file: Map file -> lines starting with `+`, not `+++` ----
+export function addedLines(diff) {
+  const out = new Map();
+  let file = null;
+  for (const l of diff.split('\n')) {
+    const m = l.match(/^\+\+\+ (?:b\/(.*)|\/dev\/null)$/);
+    if (m) { file = m[1] ?? null; if (file && !out.has(file)) out.set(file, []); continue; }
+    if (file && l.startsWith('+') && !l.startsWith('+++')) out.get(file).push(l.slice(1));
+  }
+  return out;
+}
+
+// a map line's optional `pattern` (a string or a list of them): the first one found in the added lines of the files hit, or null.
+// Without `pattern` the line fires as it always did (returns ''). With `added` unknown (null) it fires too: never narrow blind.
+export function patternFired(line, hit, added) {
+  if (line.pattern == null) return '';
+  const pats = [].concat(line.pattern);
+  if (!added) return `/${pats[0]}/`;
+  for (const p of pats) {
+    const re = new RegExp(p);
+    if (hit.some((f) => (added.get(f) || []).some((l) => re.test(l)))) return `/${p}/`;
+  }
+  return null;
+}
+
 // ---- the picks. changed: repo-relative files. refs: Map test file -> files it refers to. ----
-export function pick(changed, { map, registry, refs }) {
+export function pick(changed, { map, registry, refs, added = null }) {
   const tests = new Map(), smoke = new Map(), hubs = new Map();
   const add = (m, k, why) => { if (!m.has(k)) m.set(k, []); if (!m.get(k).includes(why)) m.get(k).push(why); };
   const isTest = (f) => /^packages\/[^/]+\/test\/[^/]+\.test\.js$/.test(f);
@@ -57,7 +82,9 @@ export function pick(changed, { map, registry, refs }) {
   map.forEach((line, i) => {
     const hit = changed.filter((f) => line.when.some((g) => globMatch(g, f)));
     if (!hit.length) return;
-    const why = `map line ${i + 1}`;
+    const fired = patternFired(line, hit.filter((f) => line.when.some((g) => globMatch(g, f))), added);
+    if (fired === null) return;
+    const why = `map line ${i + 1}${fired ? ` ${fired}` : ''}`;
     for (const t of line.tests || []) add(tests, t, why);
     for (const s of line.smoke || []) add(smoke, s, why);
   });
@@ -84,6 +111,17 @@ function changedFiles(base, head) {
   if (mb.status !== 0) throw new Error(`no merge base with ${base}: fetch it first (git fetch --depth=80 origin main)`);
   const a = git(['diff', '--name-only', mb.stdout.trim()]), b = git(['ls-files', '--others', '--exclude-standard']);
   return [...new Set([...a.stdout.split('\n'), ...b.stdout.split('\n')].filter(Boolean))];
+}
+
+function addedOf(base, head) {
+  const mb = head ? `${base}...${head}` : git(['merge-base', base, 'HEAD']).stdout.trim();
+  const r = git(['diff', '-U0', '--no-color', '--no-ext-diff', mb]);
+  if (r.status !== 0) return null;
+  const out = addedLines(r.stdout);
+  if (!head) for (const f of git(['ls-files', '--others', '--exclude-standard']).stdout.split('\n').filter(Boolean)) {
+    try { out.set(f, readFileSync(join(ROOT, f), 'utf8').split('\n')); } catch { /* unreadable: no lines */ }
+  }
+  return out;
 }
 
 function testRefs() {
@@ -140,7 +178,7 @@ function main() {
   const registry = parseRegistry(readFileSync(join(ROOT, 'scripts/smoke.mjs'), 'utf8'));
   let changed;
   try { changed = changedFiles(base, head); } catch (e) { console.log('preflight: ' + e.message); process.exit(2); }
-  const { tests, smoke, hubs } = pick(changed, { map, registry, refs: testRefs() });
+  const { tests, smoke, hubs } = pick(changed, { map, registry, refs: testRefs(), added: map.some((l) => l.pattern != null) ? addedOf(base, head) : null });
   console.log(`changed: ${changed.length} files (${base}...${head || 'working tree'})`);
   const byWhy = new Map();
   for (const [t, whys] of tests) { const k = whys.join('; '); if (!byWhy.has(k)) byWhy.set(k, []); byWhy.get(k).push(t.replace(/^packages\/(\w+)\/test\//, '$1/')); }
