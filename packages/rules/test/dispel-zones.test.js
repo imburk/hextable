@@ -175,3 +175,20 @@ test("Daylight with nobody in the sphere still ends the Darkness, and the party 
   assert.ok(r.events.some((e) => e.type === "effectEnd" && e.name === "Darkness"));
   void view;
 });
+
+test("Daylight cast with a higher slot keeps its own ceiling (level 3): the slot raises only Dispel Magic's", () => {
+  const s = table();
+  Object.assign(s.entities.wyn, { slots: { ...s.entities.wyn.slots, 5: 2 } });
+  const high = darkness(s, { q: 6, r: 1 }, 4);
+  ok(cast(s, "wyn", "daylight", { hex: { q: 8, r: 0 }, slot: 5 }));
+  assert.ok(s.effects.includes(high), "a level 4 Darkness stands under a Daylight cast with a 5th-level slot");
+});
+
+test("Dispel Magic naming both an object and a place is refused, and nothing changes", () => {
+  const s = table();
+  const fog = darkness(s, { q: 6, r: 0 }, 1);
+  const r = cast(s, "wyn", "dispel-magic", { hex: { q: 6, r: 0 }, object: "nothing" });
+  assert.equal(r.ok, false);
+  assert.match(r.error, /not both/);
+  assert.ok(s.effects.includes(fog));
+});

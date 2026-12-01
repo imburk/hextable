@@ -1087,7 +1087,8 @@ function castSpell(s, a, ctx, ev, item) {
         a.except.every((c) => inside.has(col(c))) || fail(`${sp.name} can only leave out cells within its area.`);
         except = [...new Set(a.except.map(col))];
       }
-    } else if (sp.aim === 'creature' && sp.orObject && a.hex !== undefined && a.object === undefined) {
+    } else if (sp.aim === 'creature' && sp.orObject && a.hex !== undefined) {
+      a.object === undefined || fail(`Name an object or a place for ${sp.name}, not both.`);
       // Dispel Magic aimed at a place (`hex`): the lasting spells whose zone or changed ground covers it end (rolls.js `dispelArea`). No creature is named; the point is within range and seen.
       a.target === undefined && a.targets === undefined || fail(`Name a creature or a place for ${sp.name}, not both.`);
       point = aimPoint(s, e, sp.name, range, a.hex, ctx.role !== 'dm');

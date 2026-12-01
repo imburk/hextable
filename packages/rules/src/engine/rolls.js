@@ -674,7 +674,7 @@ export function dispel(s, t, step, ev, f) {
 // `quiet` (an effect the party does not know of, dispelled by one of the party): no die is rolled and nothing is told to a player, since a roll that happens only where such a spell
 // stands would tell them it is there (and take a die from the seed the other world keeps); a check it needs is handed to the DM alone.
 function dispelOne(s, step, ev, f, fx, where, id, quiet = false) {
-  const caster = s.entities[f.actor] ?? null, name = f.src.name, outright = Math.max(step.dispel, f.src.slot ?? 0);
+  const caster = s.entities[f.actor] ?? null, name = f.src.name, outright = step.zones !== undefined ? step.dispel : Math.max(step.dispel, f.src.slot ?? 0);      // the slot raises Dispel Magic's ceiling only: Daylight and Sunburst name theirs
   const level = Number.isInteger(fx.level) ? fx.level : SPELLS[fx.spell]?.level ?? 0;
   if (level > outright) {
     if (step.zones !== undefined) return false;                                 // Daylight and Sunburst end what they name by level, with no check: a higher one stands
