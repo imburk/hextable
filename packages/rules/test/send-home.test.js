@@ -102,7 +102,7 @@ test("Dismissal: a Fiend within 5 feet that fails the Charisma save is gone for 
   assert.equal(s.effects.some((fx) => fx.id === fxId), false, "the spell ended");
   assert.ok(r.events.some((e) => e.type === "effectEnd" && e.fx === fxId));
   assert.ok(r.events.some((e) => e.type === "manual" && e.partial && /home plane/.test(e.text)), "the DM is told where the engine leaves it");
-  assert.equal(s.encounter?.budget?.action ?? 0, 0, "the Magic action was spent (the cast's was the first)".length ? s.encounter?.budget?.action ?? 0 : 0);
+  assert.ok(!s.encounter, "the last foe went: the fight is over (the Magic action it took is spent in the test below)");
   // The spell is over: another try is refused.
   assert.equal(again(s, { target: fiend }).ok, false);
 });
@@ -269,4 +269,24 @@ test("what the party is told: a creature the party saw sent home is a note in th
   const note = told.find((e) => e.type === "note" && /home plane/.test(e.text ?? ""));
   assert.ok(note, JSON.stringify(told.map((e) => e.type)));
   assert.ok(!told.some((e) => e.type === "manual" && e.partial), "the DM's notes are not sent");
+});
+
+test("a step after a send home for good does nothing: no damage, no death, no second send; and the lint says the list ends there", () => {
+  const { s, ids: [q] } = game({ foes: ["quasit"] });
+  s.entities[q].hp = 3;
+  const probe = structuredClone(SPELLS["dispel-evil-and-good"].def);
+  probe.again.effects[0].onFail = [{ banish: true, forever: true, home: ["fiend"] }, { damage: "4d6", type: "fire" }, { banish: true, forever: true, home: ["fiend"] }];
+  assert.ok(lint(probe).some((m) => /last step of its list/.test(m)), JSON.stringify(lint(probe)));
+  // The engine on data that skipped the lint: the creature goes, is not damaged or killed.
+  const saved = SPELLS["dispel-evil-and-good"].def.again.effects[0].onFail;
+  SPELLS["dispel-evil-and-good"].def.again.effects[0].onFail = probe.again.effects[0].onFail;
+  try {
+    dispel(s);
+    const r = ok(again(s, { target: q }));
+    assert.ok(gone(s, q));
+    assert.ok(!r.events.some((e) => e.type === "died" || (e.type === "damage" && e.id === q)), "no damage and no death on the way out");
+    assert.equal(r.events.filter((e) => e.type === "vanished").length, 1);
+  } finally { SPELLS["dispel-evil-and-good"].def.again.effects[0].onFail = saved; }
+  // A condition, a kill or a manual step may follow (Divine Word), and the SRD's own entries lint clean.
+  assert.deepEqual(lint(SPELLS["divine-word"].def), []);
 });

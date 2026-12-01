@@ -901,6 +901,8 @@ function lintSteps(steps, say, seen = { manual: false }, under = false, inMonste
     if (kind === 'banish') {
       if (step.banish !== true) say('`banish` is true');
       if (step.forever !== undefined && step.forever !== true) say('`forever` is true or left out');
+      // The creature has left the game when a `forever` step has run, and the engine skips every step after it (effects.js). A list that goes on with a step that works on the creature (damage, a save, a heal) says something that never happens, so it is refused: only a condition, a kill or a manual step may follow (Divine Word puts the send first so the Hit Points rule for the other outsiders' conditions reads in order).
+      if (step.forever === true) for (const later of steps.slice(stepAt + 1)) if (!later || typeof later !== 'object' || !['condition', 'kill', 'manual'].some((k) => k in later)) { say('a `banish` with `forever` is the last step of its list, or is followed only by `condition`, `kill` and `manual` steps: nothing else works on a creature that has left the game'); break; }
       if (step.forever === true && !(Array.isArray(step.home) && step.home.length >= 1)) say('a `banish` step with `forever` names the creature types it sends home (`home`): any other is not affected');
       if (!seen.eachOk && step.forever !== true) say('a `banish` step is for a spell that lasts: the creature comes back when the lasting effect ends (or it is `forever`, a send that never returns)');
       if (step.home !== undefined && !(Array.isArray(step.home) && step.home.length >= 1 && step.home.every((x) => CREATURE_TYPES.includes(x)) && new Set(step.home).size === step.home.length)) say('`home` lists the creature types that do not return when the spell lasts its full time, each once');
