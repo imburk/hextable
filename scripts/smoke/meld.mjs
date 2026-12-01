@@ -67,6 +67,8 @@ async function run(browser, url, label, opts) {
         const other = await state(page, (S, i) => Object.values(S.entities).find((e) => e.side === 'party' && e.id !== i).id, id);
         await page.evaluate((o) => window.hextable.select(o), other);
         await closePanels(page);
+        // Selecting the other creature follows the camera to it; on a phone the marker at the wall point can then lie off the canvas (CI: x -31). Bring the camera to the marker first.
+        await page.evaluate((i) => { const R = window.hextable.R, a = (R.inner ?? R).actors.get(i), c = (R.inner ?? R).cam; c.x = a.x; c.z = a.z; c.goal = null; }, id);
         await viewStill(page);
         const pt = await page.evaluate((i) => { const R = window.hextable.R.inner ?? window.hextable.R; return R.screenOfPawn(i, 0.4); }, id);
         if (!pt || !(await onCanvas(page, pt.x, pt.y))) throw new Error(`the marker is not on the canvas: ${JSON.stringify(pt)}`);
