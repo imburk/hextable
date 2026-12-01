@@ -28,6 +28,7 @@ const REGISTRY = {
   armed: ['armed'],
   aimrange: ['aimrange'],
   objectaim: ['objectaim'],
+  placeaim: ['placeaim'],
   walls: ['walls'],
   circle: ['circle'],
   healthbars: ['healthbars'],
