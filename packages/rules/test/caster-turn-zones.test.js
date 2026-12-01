@@ -90,6 +90,8 @@ test("the lint is as tight as its neighbours: phases are in order, whole, inside
   assert.match(bad(q, (d) => { d.zone.on = ["casterTurnMiddle"]; }), /zone.on/);
   assert.match(bad(q, (d) => { d.zone.once = "turn"; }), /zone.on/);
   assert.match(bad(q, (d) => { d.zone.phases = [{ from: 2, effects: [{ damage: "1d6", type: "cold" }] }]; }), /phases/);
+  assert.match(bad(q, (d) => { d.zone.effects.push({ manual: "said once per creature" }); }), /no `manual` step/);
+  assert.match(bad(q, (d) => { d.zone.effects[0].onFail.push({ manual: "x" }); }), /no `manual` step/);
   assert.equal(bad(q, () => {}), "");
 });
 

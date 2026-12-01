@@ -535,6 +535,7 @@ function lintZone(e, say, action = false) {
     if (action) say('`zone.effects` is for a spell\'s zone: an action\'s zone runs its own `effects`');
     else if (!Array.isArray(z.effects) || !z.effects.length) say('`zone.effects` is a list of steps');
     else lintSteps(z.effects, (m) => say(`in \`zone.effects\`: ${m}`), { manual: false });
+    if (casterOn && Array.isArray(z.effects)) walkSteps(z.effects, (st) => { if (st && typeof st === 'object' && 'manual' in st) say('`zone.effects` of a zone that goes off at its caster\'s turns has no `manual` step (it would be said once for each creature each turn)'); });
   }
   for (const k of ['atCast', 'spare']) if (z[k] !== undefined && z[k] !== true) say(`\`zone.${k}\` is true or left out`);
   if (!e.target?.area || e.target.area.count || e.target.area.choose) say('a zone needs a single area to lay out');
