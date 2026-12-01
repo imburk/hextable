@@ -710,6 +710,7 @@ HOOKS.drift = (s, ev, e, when) => {
 function driftChosen(s, a, ctx, ev, e) {
   const fx = zonesOf(s).find((x) => x.source === e.id && x.zone.drift?.choose && (a.effect === undefined || x.id === a.effect)) || fail(`${e.name} has no cloud to move.`);
   const z = fx.zone, G = gridOf(s.map), to = a.to;
+  (s.encounter && current(s) === e.id) || fail(`${fx.name} moves only on ${e.name}'s turn in a fight.`);      // review of #1102: never out of a fight, never another's turn
   z.due || fail(`${fx.name} has no move due: it moves at the start of ${e.name}'s turn.`);
   (to && Number.isInteger(to.q) && Number.isInteger(to.r)) || fail(`Pick where ${fx.name} moves to.`);
   const feet = G.dist(z.origin, to) * FT;
