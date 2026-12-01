@@ -1740,7 +1740,7 @@ for (const rule of ["los", "light"]) test(`meld into stone: under the ${rule} si
   const sc = meldTwin();
   sc.steps = sc.steps.filter((s) => typeof s !== "function");
   const setup = sc.setup;
-  sc.setup = (w) => { setup(w); };
+  sc.setup = (w) => { setup(w); w.must({ type: "setting", key: "sight", value: rule }); };
   twin(sc, { hide: (w) => meldFoe(w, { seen: true }), plain: (w) => { w.state.seq += MELDED_FOE_SEQ; } });
 });
 
