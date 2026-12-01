@@ -1676,7 +1676,7 @@ function retort(s, e, from, t, atk, ev) {
   for (const r of list) {
     if (e.dead) return;                                                 // an earlier shield killed it: nothing more is dealt to it
     const x = roll(s, r.dice);
-    ev.push({ type: 'note', id: t.id, text: `${r.name} erupts` });
+    ev.push({ type: 'note', id: t.id, actor: e.id, text: `${r.name} erupts` });      // `actor` is the attacker: a player's view keeps the note only where it keeps that creature's own events (a creature the party cannot see says nothing)      // `actor` is the attacker: a player's view keeps the note only where it keeps that creature's own events (a creature the party cannot see says nothing)
     damage(s, e, [{ amount: x.total, type: r.type, dice: x.dice, bonus: x.bonus, by: t.id }], null, ev, { source: { weapon: false, magical: true } });
   }
 }

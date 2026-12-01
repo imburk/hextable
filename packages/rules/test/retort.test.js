@@ -137,3 +137,14 @@ test("a creature with Resistance to the answer takes half, one immune takes none
   assert.equal(none.sc.by.A.hp, 900);
   assert.equal(burned(none.ev, none.sc.by.A.id)[0]?.amount ?? 0, 0);
 });
+
+test("an Opportunity Attack against the caster as it walks out of reach is a melee hit from 5 feet: the shield answers it", () => {
+  const { ev, sc } = find("cold", [["A", "goblin-warrior", 1, 0], ["Z", "goblin-warrior", 3, 5]], {}, (c) => {
+    ok(apply(c.s, { type: "startEncounter", center: { q: 0, r: 0 }, radius: 16 }, DM));
+    for (let i = 0; i < 40 && current(c.s) !== "wizard"; i++) ok(apply(c.s, { type: "endTurn", actor: current(c.s) }, DM));
+    return ok(apply(c.s, { type: "move", actor: "wizard", to: { q: -2, r: 0 } }, DM)).events;
+  }, (e) => e.some((x) => x.type === "attack" && x.hit && x.tag?.opportunity !== undefined || x.type === "attack" && x.hit && x.opportunity));
+  const hurt = burned(ev, sc.by.A.id);
+  assert.equal(hurt.length, 1, "the goblin's Opportunity Attack hit from the square it stood in, 5 feet away: the shield answered");
+  assert.equal(hurt[0].dtype, "fire");
+});
