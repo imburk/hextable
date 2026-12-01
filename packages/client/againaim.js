@@ -5,7 +5,7 @@
 import { SPELLS } from './shared/content/index.js';
 import { CHOICES } from './shared/content/schema.js';
 import { blocked, areaHexes, living, unblocked, FT } from './shared/engine.js';
-import { laterOf } from './shared/effects.js';
+import { laterOf, stepKind } from './shared/effects.js';
 import { gridOf, key as cellKey } from './shared/grid.js';
 import { landing, hasColumn, unseenAt } from './shared/space.js';
 
@@ -13,22 +13,39 @@ import { landing, hasColumn, unseenAt } from './shared/space.js';
 // as for a spell on its caster; the spell's own `target` is the later action's, which the row aims.
 // #1034: a later action with an aim of its own (`again: { target, range, effects }`, #1021) is aimed by that target and range, not the spell's. `laterSpell` is its profile (the spell's id and name, the
 // later action's aim, area, range and steps), or null for a spell whose later action runs the cast's own steps. `aimSpell(sp, again)` is what the aim code reads: the later action's when it is aimed.
-export const laterSpell = (sp) => (sp?.def?.again?.target ? laterOf(sp.def) : null);
-export const aimSpell = (sp, again = false) => (again ? laterSpell(sp) ?? sp : sp);
+// #1121: a spell's second later action (`again.other`, #1119: Dispel Evil and Good's Break Enchantment) is a record of its own, made as the engine's `otherOf` (casting.js) makes it, and kept by the
+// object it came from so `laterOf` finds it again. `other` (false for the first form) picks it.
+const OTHER = new WeakMap();
+const otherDef = (def) => { const g = def.again; if (!OTHER.has(g.other)) OTHER.set(g.other, { ...def, again: { time: g.time, ...g.other } }); return OTHER.get(g.other); };
+export const hasOther = (sp) => !!sp?.def?.again?.other && typeof sp.def.again.other === 'object';
+export const laterSpell = (sp, other = false) => (other ? (hasOther(sp) && sp.def.again.other.target ? laterOf(otherDef(sp.def)) : null) : sp?.def?.again?.target ? laterOf(sp.def) : null);
+export const aimSpell = (sp, again = false, other = false) => (again ? laterSpell(sp, other) ?? sp : sp);
 export const isOpen = (sp) => !!sp?.def?.again?.open;
 // Is there nothing to aim when this spell is cast (`again`: the mode is its later action's, not the cast's)?
-export const castsUnaimed = (sp, again = false) => { const a = aimSpell(sp, again); return !!a && (a.aim === 'self' || a.aim === 'none' || (isOpen(sp) && !again)); };
+export const castsUnaimed = (sp, again = false, other = false) => { const a = aimSpell(sp, again, other); return !!a && (a.aim === 'self' || a.aim === 'none' || (isOpen(sp) && !again)); };
 
 // How the later action is aimed: 'same' (the creatures the cast first caught: one tap sends it), 'self' (nothing to aim: one tap sends it), 'new' (the cast's own aim: an area or creatures;
 // an open spell's too) or 'move' (#1019: a zone's area is put somewhere else, `again.move` feet from where it is).
-export function againAim(sp) {
+export function againAim(sp, other = false) {
   const again = sp?.def?.again;
   if (!again) return null;
+  if (other) { const own = laterSpell(sp, true); return own ? (own.aim === 'area' || own.aim === 'creature' ? 'new' : 'self') : null; }
   if (again.move) return 'move';
   const own = laterSpell(sp);
   if (own) return own.aim === 'area' || own.aim === 'creature' ? 'new' : 'self';       // #1034: the later action's own aim (the engine ignores `aim: 'same'` beside it)
   if (again.aim === 'same') return 'same';
   return sp.aim === 'self' || sp.aim === 'none' ? 'self' : 'new';
+}
+// #1121: what a form of a later action does, in a few words, from its first step by kind (a save is read through its `onFail`): a send home, an end of enchantments, else the profile's own short words.
+// Only used to tell the two forms of a spell apart; never special-cased by spell.
+export function formWords(sp, other = false) {
+  const own = laterSpell(sp, other);
+  let step = (own ? (other ? sp.def.again.other : sp.def.again).effects : sp?.def?.effects)?.[0];
+  for (let i = 0; i < 3 && step && stepKind(step) === 'save' && Array.isArray(step.onFail) && step.onFail.length; i++) step = step.onFail[0];
+  const kind = step ? stepKind(step) : null;
+  if (kind === 'banish') return step.forever ? 'send home' : 'banish';
+  if (kind === 'cure') return step.cure.includes('outsiderEnchantments') ? 'free from enchantment' : 'end a condition';
+  return (kind && own?.short) || (other ? 'second form' : 'first form');
 }
 // The later actions `e` may take, one per running effect of its own whose spell has `again`: [{ effect, spell, name, time, aim }].
 export function againOffers(S, e) {
@@ -38,7 +55,9 @@ export function againOffers(S, e) {
     if (fx.source !== e.id) continue;
     const sp = SPELLS[fx.spell], aim = againAim(sp);
     if (aim === 'move' && !moveOf(S, fx.id)) continue;       // its area is not on the map the client holds (or it moves with a creature): nothing to move
-    if (aim) out.push({ effect: fx.id, spell: sp.id, name: sp.name, time: sp.def.again.time === 'bonus' ? 'bonus' : 'action', aim });
+    const two = hasOther(sp) && laterSpell(sp, true);          // #1121: two forms, two rows, each named by what it does
+    if (aim) out.push({ effect: fx.id, spell: sp.id, name: sp.name, time: sp.def.again.time === 'bonus' ? 'bonus' : 'action', aim, ...(two ? { words: formWords(sp) } : {}) });
+    if (two) out.push({ effect: fx.id, spell: sp.id, name: sp.name, time: sp.def.again.time === 'bonus' ? 'bonus' : 'action', aim: againAim(sp, true), other: true, words: formWords(sp, true) });
   }
   return out;
 }
@@ -46,13 +65,13 @@ const WORDS = { same: 'no aim: one tap', self: 'no aim: one tap', new: 'tap the 
 // The rows for the Action and Bonus tabs (`time` filters to one). `mode`: the page's mode, so the row that is being aimed shows armed.
 export function againRows(S, e, { mode = null, time = null } = {}) {
   return againOffers(S, e).filter((o) => !time || o.time === time).map((o) => ({
-    id: `again:${o.effect}`, kind: 'again', label: `${o.name} again`, sub: `Later action of ${o.name} · ${WORDS[o.aim]}`, chip: o.time === 'bonus' ? 'Bonus' : 'Action', time: o.time,
-    why: blocked(S, e, o.time) || '', armed: !!mode && mode.kind === 'spell' && mode.again === o.effect, again: o,
+    id: `again:${o.effect}${o.other ? ':other' : ''}`, kind: 'again', label: o.words ? `${o.name}: ${o.words}` : `${o.name} again`, sub: `Later action of ${o.name}${o.words ? ` (${o.words})` : ''} · ${WORDS[o.aim]}`, chip: o.time === 'bonus' ? 'Bonus' : 'Action', time: o.time,
+    why: blocked(S, e, o.time) || '', armed: !!mode && mode.kind === 'spell' && mode.again === o.effect && !!mode.other === !!o.other, again: o,
   }));
 }
 // The action sent: the effect, and the cast's own aim fields (`hex`, `toward`, `target`, `targets`) when it is aimed at a new place or creatures.
-export const againAct = (actor, effect, aim = {}, withChoice = false) => {
-  const out = { type: 'again', actor, effect };
+export const againAct = (actor, effect, aim = {}, withChoice = false, other = false) => {
+  const out = { type: 'again', actor, effect, ...(other ? { other: true } : {}) };
   for (const k of ['hex', 'toward', 'target', 'targets']) if (aim[k] !== undefined) out[k] = aim[k];
   if (withChoice && aim.choice) out.choice = aim.choice;       // #1052: only a spell that asks for one (`againChoice`) is sent it
   return out;
@@ -114,7 +133,7 @@ export const moveWords = (m, { aimed = false, names = [], tail = '' } = {}) => (
 export const moveAct = (actor, effect, hex) => againAct(actor, effect, { hex: { q: hex.q, r: hex.r } });
 
 // The mode that aims it (the cast's own, so its area highlight and target pick are reused): app.js's `castAct` reads `again` from it.
-export const againMode = (o, sp) => ({ kind: 'spell', id: o.spell, again: o.effect, aim: null, keep: !!aimSpell(sp, true).area, picked: [], choice: null });
+export const againMode = (o, sp) => ({ kind: 'spell', id: o.spell, again: o.effect, ...(o.other ? { other: true } : {}), aim: null, keep: !!aimSpell(sp, true, !!o.other).area, picked: [], choice: null });
 // The words of the log line for an `act` event of a later action ('again:<spell id>'), or null.
 export const againLine = (ev, name) => (typeof ev?.action === 'string' && ev.action.startsWith('again:') ? `${name} uses ${ev.name} again.` : null);
 
