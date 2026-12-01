@@ -165,3 +165,92 @@ test("tsunami: an Invisible creature the wall carries and hits is not told to th
   assert.ok(o && o.hp < 500 && o.pos.q > 6, "and so was the other, in the plain world");
   for (const k of ["Lurker", "Other", "\"owl\""]) assert.ok(!JSON.stringify(r.hidden.raw.Pat).includes(k), `nothing of it: ${k}`);
 });
+
+// ---------- #1125: a player makes the drift of its own caster's Incendiary Cloud (DEBT T143 (8)) ----------
+// The party's wizard (Pat's) casts Incendiary Cloud in a fight. At the start of each of its turns the cloud is due and Pat chooses the way: `moveZone { effect, to, drift: true }` through the table server.
+// The cloud's cells are sent as any zone's, and Pat is sent `source`, `due` and `drift` for it (the caster is the party's own). A creature the party does not know of inside it takes the cloud's fire and
+// is carried by nothing; the worlds differ in that creature alone: the party must be sent the same bytes whether it is there alive, there dead, or not there at all.
+const FIRE = [{ save: "dex", dc: 14, half: true, onFail: [{ damage: "10d8", type: "fire" }] }];
+const SLOTS = { 1: 4, 2: 3, 3: 3, 4: 3, 5: 3, 6: 2, 7: 1, 8: 2 };
+const toTurn = (id) => (w) => { for (let i = 0; i < 30 && current(w.state) !== id; i++) w.must({ type: "endTurn", actor: current(w.state) }); assert.equal(current(w.state), id); };
+const cloudFx = (w) => w.state.effects.find((x) => x.spell === "incendiary-cloud");
+// The cloud as a cast leaves it (a cast through the table would roll the damage of the real spell on a hidden creature: the dice are one stream): centred on (0, 3), two hexes more east at each drift.
+const layCloud = (w) => {
+  const fx = startEffect(w.state, { name: "Incendiary Cloud", spell: "incendiary-cloud", source: "wizard", conc: true, duration: "1 minute", level: 8 });
+  const hexes = H.range({ q: 0, r: 3 }, 4).map(H.col), origin = { q: 0, r: 3, z: 0 };
+  fx.zone = { area: { shape: "sphere", size: 20 }, on: ["enter", "turnEnd"], once: "turn", drift: { feet: 10, choose: true }, spare: [], hexes, origin: { ...origin }, steps: structuredClone(FIRE), src: { name: "Incendiary Cloud", dc: 14, range: 150 }, last: {} };
+  fx.terrain = { area: { shape: "sphere", size: 20 }, hexes: [...hexes], origin: { ...origin }, obscured: "heavy" };
+};
+const driftTo = (w) => { const o = cloudFx(w).zone.origin; return { type: "moveZone", actor: "wizard", effect: cloudFx(w).id, to: { q: o.q + 2, r: o.r }, drift: true }; };
+const ownCloud = () => ({
+  players: ["Pat"],
+  setup(w) {
+    const s = w.state;
+    for (const id of Object.keys(s.entities)) if (s.entities[id].side !== "party") delete s.entities[id];
+    for (const k of Object.keys(s.map.levels[0].tiles)) s.map.levels[0].tiles[k] = { t: "grass" };
+    w.must({ type: "setting", key: "autoEngage", value: false });
+    w.must({ type: "setting", key: "sight", value: "light" });
+    for (const [id, q, r] of [["fighter", -8, 0], ["rogue", -8, 1], ["cleric", -8, 2], ["wizard", -8, 3]]) w.must({ type: "place", actor: id, to: { q, r } });
+    Object.assign(s.entities.wizard, { owner: w.ids.Pat, ownerName: "Pat", hp: 500, maxHp: 500, slots: { ...SLOTS }, slotsMax: { ...SLOTS } });
+    w.must({ type: "spawn", monster: "goblin-warrior", at: { q: -12, r: 0 }, name: "Decoy" }); Object.assign(byName(w, "Decoy"), { hp: 500, maxHp: 500 });      // a foe in both worlds, so the fight goes on
+    w.putIn();
+    w.must({ type: "startEncounter", center: { q: 0, r: 0 }, radius: 14 });
+    toTurn("wizard")(w);
+    layCloud(w);
+  },
+  steps: [toTurn("wizard"), toTurn("wizard"), { by: "Pat", act: driftTo }, toTurn("wizard"), toTurn("wizard"), { by: "Pat", act: driftTo }],
+});
+// The first `toTurn` ends the wizard's own turn and comes round to the next (the cloud is due at its start); the second finds it already there, so the drift is made on that turn.
+const ownSteps = () => [(w) => { w.must({ type: "endTurn", actor: "wizard" }); toTurn("wizard")(w); }, { by: "Pat", act: driftTo }, (w) => { w.must({ type: "endTurn", actor: "wizard" }); toTurn("wizard")(w); }, { by: "Pat", act: driftTo }];
+const ownCloudSc = () => ({ ...ownCloud(), steps: ownSteps() });
+const lurkIn = (w, name, monster, at) => {
+  const r = apply(w.state, { type: "spawn", monster, at, name }, DM); assert.ok(r.ok, r.error);
+  const g = byName(w, name);
+  Object.assign(g, { hp: 500, maxHp: 500, saveBonus: { dex: -50 } });
+  { const c = apply(w.state, { type: "condition", actor: g.id, condition: "invisible" }, DM); assert.ok(c.ok, c.error); }
+  return g;
+};
+const driftsSent = (r) => r.raw.Pat.flatMap((m) => (m.events ?? []).filter((e) => e.type === "zoneMoved"));
+const checkDrifted = (r) => {
+  for (const world of [r.hidden, r.plain]) { const o = cloudFx(world.w).zone.origin; assert.deepEqual([o.q, o.r], [4, 3], "Pat drifted the cloud 2 hexes east twice"); }
+  assert.ok(driftsSent(r.hidden).length >= 2, "Pat was told the cloud moved");
+  const full = r.hidden.raw.Pat.findLast((m) => m.t === "full" || m.t === "view" || m.state);
+  const text = JSON.stringify(r.hidden.raw.Pat);
+  assert.ok(text.includes('"due":true'), "the party's caster's due drift was sent");
+  assert.ok(full, "Pat was sent a full view");
+  for (const k of ["Lurker", "Other", "\"owl\""]) assert.ok(!text.includes(k), `nothing of the hidden creature: ${k}`);
+};
+
+test("a player's own cloud: Pat drifts it through the table, the same bytes whether a creature the party does not know of is in it (alive)", () => {
+  const r = twin(ownCloudSc(), { hide: (w) => { lurkIn(w, "Lurker", "goblin-warrior", { q: 0, r: 2 }); }, plain: (w) => { lurkIn(w, "Other", "owl", { q: 1, r: 4 }); } });
+  checkDrifted(r);
+  for (const world of [r.hidden, r.plain]) assert.ok(Object.values(world.w.state.entities).some((e) => e.hidden !== undefined || e.cond?.invisible || e.name === "Lurker" || e.name === "Other"), "the hidden creature is there");
+});
+
+// The creature the party does not know of, dead and not there at all (each state of the hidden thing): dead, it is a body in the cloud; gone, the plain world has none (and burns the id it would have had).
+test("a player's own cloud: the same bytes whether the creature in it is dead", () => {
+  const r = twin(ownCloudSc(), { hide: (w) => { const g = lurkIn(w, "Lurker", "goblin-warrior", { q: 0, r: 2 }); Object.assign(g, { hp: 0, dead: true }); }, plain: (w) => { burn(w); } });
+  checkDrifted(r);
+});
+test("a player's own cloud: the same bytes whether the creature is in it or standing outside", () => {
+  const r = twin(ownCloudSc(), { hide: (w) => { lurkIn(w, "Lurker", "goblin-warrior", { q: 0, r: 4 }); }, plain: (w) => { lurkIn(w, "Lurker", "goblin-warrior", { q: -11, r: 3 }); } });
+  checkDrifted(r);
+  assert.ok(r.hidden.w.state.entities[Object.keys(r.hidden.w.state.entities).find((k) => r.hidden.w.state.entities[k].name === "Lurker")].hp < 500, "it was in the fire in the hidden world");
+});
+
+// The guard: `due` and `drift` go only to the player of a party caster the party knows (view.js zoneRecord). Whether a cloud's drift is due is what the control below sends, and what the twin
+// above it must not: a hidden caster's cloud that is due in one world and not in the other is sent the same bytes (the flag is not sent), while the party's own caster's is not (so the twin sees it,
+// and a view that sent `due` of a hidden caster's cloud would fail the first).
+const chooser = (w) => { const fx = w.state.effects.find((x) => x.spell === "cloudkill"); fx.zone.drift = { feet: 10, choose: true }; return fx; };
+test("a hidden caster's cloud being due is not sent (the guard of the drift's fields)", () => {
+  const r = twin({ ...scenario(), steps: [() => {}] }, {
+    hide: (w) => { cloudOf(w, "Ghost", "goblin-warrior", { q: 12, r: 0 }); chooser(w).zone.due = true; },
+    plain: (w) => { burn(w); cloudOf(w, "Other", "owl", { q: 11, r: 0 }); chooser(w); },
+  });
+  assert.ok(r.hidden.w.state.effects.find((x) => x.spell === "cloudkill").zone.due === true, "the flag was set in the hidden world");
+  assert.ok(!JSON.stringify(r.hidden.raw.Pat).includes('"due"'), "and Pat was not sent it");
+});
+test("control: the party's own caster's cloud being due is sent, so the twin above can tell", () => {
+  const r = twinRun({ ...ownCloud(), steps: [(w) => { if (w.variant === "hidden") cloudFx(w).zone.due = true; else delete cloudFx(w).zone.due; }] }, { hide: () => {}, plain: () => {} });
+  assert.ok(r.diffs.length > 0, "the worlds differ in the due flag, which the player of the caster is sent");
+});
