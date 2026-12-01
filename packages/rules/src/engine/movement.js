@@ -19,7 +19,7 @@ import { endEffect } from '../durations.js';
 import { partRefusal } from './attacks.js';
 import { goesOff } from './glyphs.js';
 import { enterPortal } from './crossing.js';
-import { checkEnd, confusedOnly, dismountOrder, engage, findFor, KIT, seesFor, sensesFor, unfind, mountAct, mountHadTurn, mountTurnBudget, objectEffects, resolveAttack, runAction, settleRide, startEncounter, strikeOption } from './resolve.js';
+import { checkEnd, confusedOnly, HOOKS, dismountOrder, engage, findFor, KIT, seesFor, sensesFor, unfind, mountAct, mountHadTurn, mountTurnBudget, objectEffects, resolveAttack, runAction, settleRide, startEncounter, strikeOption } from './resolve.js';
 
 export const ENGAGE_RANGE = 2;
 // The answer to an Opportunity Attack prompt that makes it against the rider of the mount that provoked it (stage C6b).
@@ -840,6 +840,66 @@ export function legendaryStop(s, e, bud, to) {
     .sort((x, y) => Math.abs(x.h.z - e.pos.z) - Math.abs(y.h.z - e.pos.z))[0];
   return column ? column.h : null;
 }
+
+
+// ---------- forced walks (#1117) ----------
+// A walk the engine takes for a creature at the start of its turn: Command's Approach and Flee, and Confusion's 1 (resolve.js, `HOOKS.walk`: resolve.js sits below this module, so it is lent the walk here).
+// It is the ordinary walk: the reach `moveOptions` lays out from the turn's budget, then `walk` (difficult terrain, occupied spaces, Opportunity Attacks, falls, traps, zones, noticing). A party creature's
+// route is laid out on what the party knows, as `move` does (`walkKnown`), so a walk never tells the players of a creature they do not know of; what players are sent of the walk is the `moved` events the
+// ordinary walk gives. `how`: { mode: 'toward', of: creature } | { mode: 'away', from: creature } | { mode: 'compass', way }. Returns { steps, feet, near } (`near`: it ended within 5 feet of the creature
+// it was walking toward), or null where the engine does not walk it (a rider, a creature held aloft or a Speed of 0): the caller then leaves the walk to the DM.
+function forcedWalk(s, e, how, ev) {
+  const enc = s.encounter, bud = enc?.budget;
+  if (!enc || !bud || !up(e) || current(s) !== e.id || riderOf(s, e) || mountOf(s, e) || held(s, e)) return null;
+  if (!(speedOf(s, e) > 0 || flies(s, e) || (speedOf(s, e, 'swim') > 0 && inWater(s, e)))) return null;
+  const G = gridOf(s.map), party = e.side === 'party', start = ev.length;
+  let feet0 = bud.move;
+  const unseen = (o) => (hiddenFrom(o, e) || (party && sightRule(s) !== 'rooms' && unknown(s, o))) && hostile(o, e);
+  const lurkers = () => (party ? living(s).filter((o) => o.id !== e.id && unseen(o)) : []);
+  const options = (lk) => (lk.length ? knownWays(s, e, lk) : moveOptions(s, e, { through: true }));
+  // One walk to the place `tk` of `reach`; false if nothing was walked or the fight or the creature is gone.
+  const go = (reach, tk, lk) => {
+    if (lk.length) walkKnown(s, e, tk, ev, true, bud, unseen, reach, lk); else walk(s, e, reach, tk, ev, true, bud, null);
+    return !!s.encounter && up(e);
+  };
+  if (how.mode === 'compass') {
+    for (let i = 0; i < 400; i++) {                                    // a bound: a step costs at least some movement, so it is never reached
+      const d = G.compass(how.way, i);
+      if (!d || !(bud.move > 0)) break;
+      const lk = lurkers(), reach = options(lk), want = { q: e.pos.q + d[0], r: e.pos.r + d[1] };
+      const node = [...reach.values()].filter((n) => col(n.h) === col(want) && n.canStop && route(reach, key(n.h)).length === 1)
+        .sort((x, y) => Math.abs(x.h.z - e.pos.z) - Math.abs(y.h.z - e.pos.z))[0];
+      if (!node) break;
+      if (lk.some((o) => overlapAt(o, o.pos, e, node.h, G))) { bumped(s, lk.find((o) => overlapAt(o, o.pos, e, node.h, G)), e, ev); break; }   // a creature it does not know of stops it, and is found
+      if (!go(reach, key(node.h), lk) || key(e.pos) !== key(node.h)) break;      // something stopped the step (a trap, an Opportunity Attack, a notice): the walk ends
+    }
+  } else {
+    const other = how.mode === 'toward' ? how.of : how.from;
+    if (how.mode === 'away') {                                          // it Dashes (the Dash action's own effect), then walks, flies or swims by the best way its movement has
+      bud.move += speedOf(s, e); feet0 = bud.move; bud.dashes = (bud.dashes | 0) + 1;
+      ev.push({ type: 'std', id: e.id, action: 'Dash' });
+    }
+    if (other && !other.dead && other.pos) {
+      const lk = lurkers(), reach = options(lk), here = apart(s, e, other);
+      const at = (n) => apartAt(s, e, n.h, other, other.pos, G);
+      // Toward: the nearest place it can stop at, the cheapest way among equals (within 5 feet of it if it can get there). Away: the farthest, the cheapest way among equals. A tie in both is broken by key.
+      const sign = how.mode === 'toward' ? 1 : -1;
+      const best = [...reach.entries()].filter(([k, n]) => n.canStop && k !== key(e.pos) && sign * (at(n) - here) < 0 && !lk.some((o) => overlapAt(o, o.pos, e, n.h, G)))
+        .sort(([ka, a], [kb, b]) => sign * (at(a) - at(b)) || a.cost - b.cost || (ka < kb ? -1 : 1))[0];
+      if (best) go(reach, best[0], lk);
+    }
+  }
+  // One `moved` event for what was one walk (a step at a time in a compass walk): the path joins up from event to event.
+  for (let i = start; i < ev.length - 1;) {
+    if (ev[i].type === 'moved' && ev[i + 1].type === 'moved' && ev[i].id === ev[i + 1].id && !ev[i].rider) { ev[i] = { ...ev[i], path: [...ev[i].path, ...ev[i + 1].path] }; ev.splice(i + 1, 1); } else i++;
+  }
+  const moved = ev.slice(start).filter((x) => x.type === 'moved' && x.id === e.id).reduce((n, x) => n + x.path.length, 0);
+  checkEnd(s, ev);
+  const alive = !!s.encounter && up(e);
+  const other = how.mode === 'toward' ? how.of : null;
+  return { steps: moved, feet: Math.max(0, feet0 - bud.move), alive, near: !!other && alive && !other.dead && apart(s, e, other) <= 1 };
+}
+HOOKS.walk = forcedWalk;
 
 export const handlers = {
   leap(s, a, ctx, ev) { leapOn(s, a, ctx, ev); },

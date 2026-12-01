@@ -161,13 +161,13 @@ test("Confusion: only a creature that fails the Wisdom save is confused, only in
   assert.equal(a.reactionUsed, true, "still no Reaction on its turn");
 });
 
-test("Confusion: a 1 takes its movement and action and names a direction for the DM to walk it", () => {
+test("Confusion: a 1 takes its movement and action and the engine walks it in the direction named (#1117)", () => {
   const { s, sk } = confused();
   const { s: t, events, roll } = withRoll(s, sk.id, (r) => r === 1);
   assert.equal(roll, 1);
   assert.deepEqual({ ...t.encounter.budget, dashes: 0 }, { move: 0, action: 0, bonus: 0, dashes: 0, extraUsed: true });   // #1066: a creature that loses its action loses Haste's extra action too
   const m = events.find((e) => e.type === "manual" && e.partial && /rolled 1 on the d10/.test(e.text));
-  assert.match(m.text, /move (north|east|south|west)\b/); assert.match(m.text, /DM moves it/);
+  assert.match(m.text, /move (north|east|south|west)\b/); assert.match(m.text, /The engine walked it/);
   assert.ok(!Object.keys(t.encounter.flags).some((k) => k.startsWith("confused")));
 });
 
