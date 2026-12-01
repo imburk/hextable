@@ -2,6 +2,9 @@
 // Disadvantage, saving throws, conditions and modifiers, damage parts, checks, death saves, and the
 // lasting effects an action leaves behind.
 import { silentAt } from '../terrain.js';
+import { areaCells } from '../zones.js';
+import { col } from '../grid.js';
+import { unknown } from '../vision.js';
 import { d20Faces, die, negate, roll } from '../rng.js';
 import { ABILITIES, COMMANDS, DAMAGE_TYPES, SKILLS, STEPS } from '../content/schema.js';
 import { CONTENT, SPELLS } from '../content/index.js';
@@ -645,34 +648,77 @@ export function stabilise(s, t, ev, f = null) {
 // part of its lasting effect is (a condition, a modifier, a light, Temporary Hit Points, a form, the bond of a creature a spell made), or if it was aimed at
 // `t` and the engine put no part on anyone it was aimed at (`fx.aimed`: a spell the DM applies, such as a `manual` one); its level is the
 // one it was cast at (`fx.level`), else the spell's own. The spell ends whole, on every creature it is on, as the SRD's words say. What is not a spell's
-// (a feature's effect, a creature's action) is left, and so is a spell with nothing on a creature (a zone, changed ground): those are the DM's.
+// (a feature's effect, a creature's action) is left. A spell with nothing on a creature (a zone, changed ground) is dispelled by a place, not a creature: `dispelArea`, below.
 export function dispel(s, t, step, ev, f) {
-  const caster = s.entities[f.actor] ?? null, name = f.src.name;
-  const outright = Math.max(step.dispel, f.src.slot ?? 0);
-  const live = (fx, id) => fx.parts.some((p) => !p.ended && p.target === id);
+  if (t === null) return dispelArea(s, step, ev, f);
+  const name = f.src.name;
   // Aimed at a glyph the party has found (`src.object`; Glyph of Warding, Symbol): the spell the glyph holds is the one that ends, by its level as any other. `t` is the caster.
   const glyph = f.src.object !== undefined ? s.map?.objects.find((o) => o.id === f.src.object) : null;
   if (f.src.object !== undefined) {
     const gx = glyph && glyph.state !== 'spent' ? effectsOf(s).find((x) => x.id === glyph.glyph?.fx && x.glyph) : null;
     if (!gx) return ev.push({ type: 'note', id: t.id, ...(f.actor ? { actor: f.actor } : {}), text: `${name}: no spell ends` });
   }
+  const live = (fx, id) => fx.parts.some((p) => !p.ended && p.target === id);
   // On it: a part of the spell is, or the spell was aimed at it and the engine put no part on anyone it was aimed at (the DM applies that spell).
   const on = f.src.object !== undefined ? [effectsOf(s).find((x) => x.id === glyph.glyph.fx)] : effectsOf(s).filter((fx) => typeof fx.spell === 'string' && (live(fx, t.id) || (Array.isArray(fx.aimed) && fx.aimed.includes(t.id) && !fx.aimed.some((id) => live(fx, id)))));
   let ended = 0;
   for (const fx of on) {
     if (!effectsOf(s).includes(fx)) continue;                                 // ended with another (its caster lost Concentration)
-    const level = Number.isInteger(fx.level) ? fx.level : SPELLS[fx.spell]?.level ?? 0;
-    if (level > outright) {
-      const ability = caster ? castAbilOf(caster, f.src.spell) : null;
-      if (!ability) { ev.push({ type: 'manual', actor: f.actor ?? t.id, name, partial: true, text: `${name}: ${fx.name} on ${glyph ? 'the glyph' : t.name} is a level ${level} spell, which takes an ability check with the caster's spellcasting ability against DC ${step.dc + level}. The engine does not know that ability here: the DM rolls it and ends the spell on a success.` }); continue; }
-      const dc = step.dc + level, r = abilityCheck(s, caster, { ability });
-      ev.push({ type: 'check', id: caster.id, ability, ...r, dc, success: r.total >= dc, what: name });
-      if (r.total < dc) continue;
-    }
-    endEffect(s, ev, fx, 'it was dispelled');
-    ended++;
+    if (dispelOne(s, step, ev, f, fx, glyph ? 'the glyph' : t.name, t.id)) ended++;
   }
   ev.push({ type: 'note', id: t.id, ...(f.actor ? { actor: f.actor } : {}), text: `${name}: ${ended === 0 ? 'no spell ends' : ended === 1 ? '1 spell ends' : `${ended} spells end`}` });
+}
+
+// One ongoing spell met by a dispel: a level `step.dispel` or lower, or no higher than the slot used, ends outright; a higher one by the caster's spellcasting ability check
+// against `step.dc` plus its level. Returns true if it ended. `where` is how the table is told what it is on ("Bree", "the glyph", "that place"); `id` the creature the notes are about.
+// `quiet` (an effect the party does not know of, dispelled by one of the party): no die is rolled and nothing is told to a player, since a roll that happens only where such a spell
+// stands would tell them it is there (and take a die from the seed the other world keeps); a check it needs is handed to the DM alone.
+function dispelOne(s, step, ev, f, fx, where, id, quiet = false) {
+  const caster = s.entities[f.actor] ?? null, name = f.src.name, outright = step.zones !== undefined ? step.dispel : Math.max(step.dispel, f.src.slot ?? 0);      // the slot raises Dispel Magic's ceiling only: Daylight and Sunburst name theirs
+  const level = Number.isInteger(fx.level) ? fx.level : SPELLS[fx.spell]?.level ?? 0;
+  if (level > outright) {
+    if (step.zones !== undefined) return false;                                 // Daylight and Sunburst end what they name by level, with no check: a higher one stands
+    if (quiet) { ev.push({ type: 'manual', actor: f.actor ?? id, name, partial: true, text: `${name}: ${fx.name} (level ${level}, cast by ${s.entities[fx.source]?.name ?? 'someone'}) is in the way, and the party does not know of it. It takes an ability check with the caster's spellcasting ability against DC ${step.dc + level}: the engine rolled nothing, so as to tell the players nothing. The DM rolls it and ends the spell with endEffect on a success.` }); return false; }
+    const ability = caster ? castAbilOf(caster, f.src.spell) : null;
+    if (!ability) { ev.push({ type: 'manual', actor: f.actor ?? id, name, partial: true, text: `${name}: ${fx.name} on ${where} is a level ${level} spell, which takes an ability check with the caster's spellcasting ability against DC ${step.dc + level}. The engine does not know that ability here: the DM rolls it and ends the spell on a success.` }); return false; }
+    const dc = step.dc + level, r = abilityCheck(s, caster, { ability });
+    ev.push({ type: 'check', id: caster.id, ability, ...r, dc, success: r.total >= dc, what: name });
+    if (r.total < dc) return false;
+  }
+  endEffect(s, ev, fx, 'it was dispelled');
+  return true;
+}
+
+// A dispel with no creature to aim at (`t` is null), run once for the cast: Dispel Magic aimed at a place (`src.at`: every lasting spell whose zone or changed ground covers it) and a
+// step with `zones` (Daylight, Sunburst: the lasting spells it names, of the level it names or lower, whose area overlaps the cast's own, which the cast event lists). A spell that keeps
+// no area (Darkness is a spell whose steps the DM applies) cannot be judged to overlap: the DM is told, alone. What the party does not know of (an effect of a creature it does not
+// know of) is dispelled, or left, without a word to the players and without a die (`dispelOne`), and is not counted in what they are told.
+function dispelArea(s, step, ev, f) {
+  const caster = s.entities[f.actor] ?? null, name = f.src.name, at = f.src.at;
+  let cells;
+  if (at) cells = new Set([col(at)]);
+  else {
+    const cast = ev.findLast((x) => x.type === 'cast' && x.actor === f.actor && x.spell === f.src.spell);
+    if (!Array.isArray(cast?.hexes)) return ev.push({ type: 'manual', actor: f.actor, name, text: `${name} ends spells whose area overlaps its own, which the engine cannot find here. The DM ends them with endEffect.` });
+    cells = new Set(cast.hexes.map(col));
+  }
+  const party = caster?.side === 'party';
+  const known = (fx) => !party || ((x) => !!x && !(x.hidden || unknown(s, x)))(s.entities[fx.source]);      // an effect whose caster is not on the table is judged unknown: nothing may be said of it
+  let ended = 0;
+  for (const fx of [...effectsOf(s)]) {
+    if (!effectsOf(s).includes(fx) || fx.glyph || fx.id === f.src.fx || typeof fx.spell !== 'string') continue;
+    if (step.zones !== undefined && !step.zones.includes(fx.spell)) continue;
+    const area = areaCells(s, fx);
+    if (!area) {
+      // A lasting spell of the kind the step names that keeps no area: the engine cannot tell whether it overlaps.
+      if (step.zones !== undefined && (Number.isInteger(fx.level) ? fx.level : SPELLS[fx.spell]?.level ?? 0) <= step.dispel) ev.push({ type: 'manual', actor: f.actor, name, partial: true, text: `${name}: ${fx.name} (cast by ${s.entities[fx.source]?.name ?? 'someone'}) is still going, and the engine keeps no area for it, so it cannot tell whether it overlaps ${name}. If it does, the DM ends it with endEffect.` });
+      continue;
+    }
+    if (![...cells].some((k) => area.has(k))) continue;
+    const plain = known(fx);
+    if (dispelOne(s, step, ev, f, fx, 'that place', f.actor, !plain) && plain) ended++;
+  }
+  ev.push({ type: 'note', id: f.actor, ...(f.actor ? { actor: f.actor } : {}), text: `${name}: ${ended === 0 ? 'no spell ends' : ended === 1 ? '1 spell ends' : `${ended} spells end`}` });
 }
 
 // A `revive` step (Revivify; SRD 5.2.1: "You touch a creature that has died within the last minute. That creature revives with 1 Hit Point. This spell can't

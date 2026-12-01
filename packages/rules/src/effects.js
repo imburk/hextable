@@ -201,6 +201,7 @@ function summarise(def) {
   if (kind === 'resize') return { short: step.resize === 'larger' ? 'one size larger' : 'one size smaller', long: `The target is one size category ${step.resize} for ${def.duration}${def.concentration ? ' (Concentration)' : ''}, as far as there is room; its size goes back when the spell ends` };
   if (kind === 'stabilize') return { short: 'stabilise', long: 'A creature at 0 Hit Points becomes Stable' };
   if (kind === 'revive') return { short: 'revive', long: `Brings a creature that died within the last ${step.within === 1 ? (step.unit ?? 'minute') : `${step.within} ${step.unit ?? 'minute'}s`} back to life with ${step.revive === 'max' ? 'all its Hit Points' : `${step.revive} Hit Point${step.revive === 1 ? '' : 's'}`}` };
+  if (kind === 'dispel' && step.zones) return { short: 'end spells', long: `Ends ${step.zones.join(', ')} spells of level ${step.dispel} or lower whose area overlaps its own` };
   if (kind === 'dispel') return { short: 'end spells', long: `Ends spells of level ${step.dispel} or lower on it; a check against DC ${step.dc} plus the level for each higher one` };
   if (kind === 'eachTurn') return { short: 'each turn', long: `At the start of each of its turns for ${def.duration}${def.concentration ? ' (Concentration)' : ''}: ${step.eachTurn.map((x) => ('heal' in x ? `heal ${x.heal}${x.addMod ? ' + the spellcasting modifier' : ''}` : 'tempHp' in x ? `${x.tempHp}${x.addMod ? ' + the spellcasting modifier' : ''} Temporary Hit Points` : 'damage' in x ? `${x.damage} ${x.type} damage` : 'save' in x ? `a ${x.save.toUpperCase()} save` : 'the DM applies a part')).join(', ')}` };
   if (kind === 'extraAction') return { short: 'extra action', long: `An additional action on each of its turns, for ${def.duration}${def.concentration ? ' (Concentration)' : ''}: only ${step.extraAction.map((k) => (k === 'attack' ? 'the Attack action (one attack only)' : cap(k))).join(', ')}` };
@@ -215,6 +216,7 @@ function summarise(def) {
   if (kind === 'glyph') return { short: 'inscribe a glyph', long: 'Inscribes a glyph (up to 10 feet across) on the ground or inside a closable container; when it goes off, an Explosive Rune bursts in a 20-foot-radius Sphere (a Dexterity save, the damage type the caster chose, half on a success)' };
   if (kind === 'portal') return { short: 'open a portal', long: 'Opens a portal on the ground within 10 feet (a circle of 5 feet radius) to a permanent teleportation circle whose sigil the caster knows; a creature that walks in appears within 5 feet of that circle. It closes at the caster\'s next action that is not a move into it, when time passes, or when a fight begins' };
   if (kind === 'overgrow') return { short: 'overgrow plants', long: 'Every plant in the area (grass and forest tiles) becomes thick and overgrown: a creature on foot spends 4 feet of movement for every 1 foot there, until the DM clears it from the map' };
+  if (kind === 'objects') return { short: 'sets objects alight', long: 'Flammable objects in the area that are not worn or carried start burning: each map object there that has a burning state is put in it, and it sheds the light that state gives' };
   if (kind === 'light') return { short: `${step.light.bright} ft light`, long: `Sheds Bright Light for ${step.light.bright} feet and Dim Light for ${step.light.dim} feet more` };
   if (kind === 'cure') return { short: 'end a condition', long: `Ends ${step.cure.includes('chosen') ? 'a chosen condition' : step.cure.map((c) => (c === 'exhaustionLevel' ? 'one Exhaustion level' : c === 'curse' ? 'one curse' : c === 'curses' ? 'all curses' : c)).join(', ')}` };
   if (kind === 'modifier') {
@@ -454,7 +456,7 @@ export function begin(s, { steps, actor, targets, src, shared = null, whole = fa
     : { kind: 'each', steps, t: 0, actor, targets, src, shared });
   // A `water` step (Control Water) acts once for the cast, on the cells of its area, whether or not a creature stands in the area: it has a frame of its own, run first (the stack runs the last
   // pushed), which also says the spell's `manual` steps (they are said once, the `told` marks being shared with the creatures' frames, and an area with nobody in it would say nothing).
-  if (targets !== null && steps.some((st) => 'water' in st || 'overgrow' in st || 'wall' in st || st.once === true)) {
+  if (targets !== null && steps.some((st) => 'water' in st || 'overgrow' in st || 'objects' in st || 'wall' in st || st.once === true || ('dispel' in st && (st.zones !== undefined || src.at !== undefined)))) {
     const told = {};
     s.stack.at(-1).told = told;
     s.stack.push({ kind: 'seq', steps, path: '', i: 0, actor, target: null, src, shared: null, told, once: true });
@@ -551,7 +553,7 @@ function keepSaved(s, f, t) {
 function exec(s, ev, kit, f, step, at) {
   const t = f.target === null ? null : s.entities[f.target];
   const kind = stepKind(step);
-  if (f.once && kind !== 'water' && kind !== 'overgrow' && kind !== 'manual') return;      // the once-only frame of `begin`: the rest is for the creatures
+  if (f.once && kind !== 'water' && kind !== 'overgrow' && kind !== 'objects' && kind !== 'manual' && !(kind === 'dispel' && (step.zones !== undefined || f.src.at !== undefined))) return;      // the once-only frame of `begin`: the rest is for the creatures
   const handOver = (text, partial) => ev.push({ type: 'manual', actor: f.actor, name: f.src.name, text, ...(partial ? { partial: true } : {}) });
   const branch = (name, extra = {}) => {
     if (step[name]) s.stack.push({ kind: 'seq', steps: step[name], path: `${at}.${name}.`, i: 0, actor: f.actor, target: f.target, src: f.src, shared: f.shared,
@@ -574,10 +576,20 @@ function exec(s, ev, kit, f, step, at) {
     if (f.target !== null) return;
     return controlWaterStep(s, ev, f, step, handOver);
   }
+  // Dispel Magic aimed at a place (`src.at`) and Daylight or Sunburst's `zones`: once for the cast, on the lasting effects whose area it names (rolls.js `dispelArea`); the creatures' frames leave it alone.
+  if (kind === 'dispel' && (step.zones !== undefined || f.src.at !== undefined)) {
+    if (f.target !== null) return;
+    return kit.dispel(s, null, step, ev, f);
+  }
   // Plant Growth: once for the cast, on the tiles of its area (map.js `overgrow`); the same once-only frame as Control Water.
   if (kind === 'overgrow') {
     if (f.target !== null) return;
     return kit.overgrow(s, ev, f, handOver);
+  }
+  // Burning Hands, Fireball: once for the cast, on the map objects of its area (resolve.js `igniteObjects`); the same once-only frame. Nothing is said when nothing is lit.
+  if (kind === 'objects') {
+    if (f.target !== null) return;
+    return kit.objects(s, ev, f, handOver);
   }
   // Teleport (the Teleportation Outcome table): the engine rolls 1d100 for the familiarity the caster chose. A Mishap (3d10 Force damage to the caster, then a new roll) is applied;
   // Similar Area and Off Target are told to the DM alone (Off Target with its distance and direction rolled), who places the caster; On Target goes to the space the cast named.

@@ -4,7 +4,7 @@ import { gridOf, col } from './grid.js';
 import { FT, WALL_HEIGHT, apart, footprint, gap, ground, regionAt, shapeOf, surfaces, under } from './space.js';
 import { barriers, objectBlocks, objectDef, objectSegment } from './walls.js';
 import { denied, has, immuneTo, modifiers, sensesOf } from './modifiers.js';
-import { obscuredAt, terrainsOf } from './terrain.js';
+import { darkAt, obscuredAt, terrainsOf } from './terrain.js';
 import { SIZES } from './content/sizes.js';
 
 const CORNER = 0.9;                                        // of the way out: a little inside the true corner, so a wall on the hex's own edge is not "in front of" it
@@ -322,6 +322,7 @@ function shine(s, src, pos) {
 // How light it is at a position: 'bright', 'dim' or 'dark'. `sources` may be passed in when many
 // places are asked about at once.
 export function lightAt(s, pos, sources = lightSources(s)) {
+  if (s.effects?.length && darkAt(s, pos)) return 'dark';       // magical Darkness (terrain.js): nonmagical light cannot illuminate it
   let best = LEVEL[ambientAt(s.map, pos)];
   for (const src of sources) { if (best === 2) break; best = Math.max(best, shine(s, src, pos)); }
   return LIGHT[best];
@@ -360,7 +361,7 @@ export function sees(s, viewer, target, { sources, ignoreHiding = false } = {}) 
   // in a Lightly Obscured one it sees as in Dim Light. The least obscured part of a big creature
   // counts. Truesight does not see through fog; Blindsight (above) does.
   let fog = 2;
-  if (terrainsOf(s).length) fog = Math.max(...(target.pos ? footprint(target, target.pos, gridOf(s.map)) : [target]).map((p) => ({ heavy: 0, light: 1 })[obscuredAt(s, p)] ?? 2));
+  if (terrainsOf(s).length) fog = Math.max(...(target.pos ? footprint(target, target.pos, gridOf(s.map)) : [target]).map((p) => ({ heavy: 0, light: 1 })[obscuredAt(s, p, (senses.truesight ?? 0) >= d)] ?? 2));
   if (fog === 0) return { see: 'no', why: 'obscured' };
   if (truesight) return fog === 1 ? { see: 'dim', why: 'obscured' } : { see: 'yes' };
   const src = sources ?? lightSources(s);

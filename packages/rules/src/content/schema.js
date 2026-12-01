@@ -99,6 +99,11 @@ export const STEPS = ['attack', 'save', 'damage', 'heal', 'tempHp', 'condition',
   // ground spends 4 feet of movement for every 1 foot it moves there (engine/world.js). It is a change of the map, as a tide is, not a lasting effect: nothing ends it but the DM's map edit. A spell aimed at a
   // sphere within range. docs/specs/rules-expansion.md, "Build notes: Plant Growth (#923)".
   'overgrow',
+  // `objects: { ignite: true }` (Burning Hands, Fireball: "flammable objects in the area that aren't being worn or carried start burning"): once for the cast, every map object in the spell's area (a cone, a sphere, a cube or
+  // a cylinder: the cast's own cells, and the heights the shape reaches, with no wall between) whose definition has a `lit` state is put in it, and what the definition says of that state (its light) follows. An object the
+  // party has not found (its state is `hidden`) is left as it is, as a cell the party has not seen is: nothing the players are sent depends on it; the DM is told it was left. It acts on objects, not creatures, so a spell that
+  // has it does not otherwise change. An instant spell with no `zone`, aimed at an area. docs/specs/rules-expansion.md, "Build notes: area spells reach map objects (#1093)".
+  'objects',
   // `banish: true, home?: [creature types]` (Banishment): the creature it works on is sent to a harmless demiplane for as long as the lasting effect it is part of runs
   // (a spell that lasts): off the map, unseen, out of every space, untargetable, taking no action, in the fight's order. When the effect ends it returns to the space it left, or the nearest unoccupied one.
   // `home` lists creature types that do not return if the effect ran its whole time: they are removed from the game. docs/specs/rules-expansion.md, "Build notes: #1078".
@@ -480,6 +485,7 @@ function lintZone(e, say, action = false) {
 // `lasts: 'nextTurnEnd'` (until the end of the caster's next turn: Ice Storm). An Emanation that
 // moves with its caster cannot carry those. `silence: true` (Silence): a Sphere of Silence: a creature in it cannot cast a spell with a Verbal component, and one entirely inside takes no
 // Thunder damage (terrain.js `silentAt`, `silentAll`). `light: <feet>` (Daylight): the sphere is Bright Light and sheds Dim Light that many feet beyond it, as a light held at the point it was laid out round (sight.js `lightSources`). A lasting spell's area only. docs/specs/rules-expansion.md, "Build notes: wave 3a part 3".
+// `dark: true` (Darkness, #1095): magical Darkness fills the sphere: it is Heavily Obscured, Darkvision does not see through it and nonmagical light does not light it (the engine puts out all light there; terrain.js `darkAt`); alone, on a lasting spell whose area is a sphere.
 // `globe: true` (Globe of Invulnerability): an Emanation that stays where it went off; a spell of a lower level than the spell's own slot, cast from outside it, cannot affect anything within.
 // `shell: true` (Antilife Shell): an Emanation that moves with its caster; creatures other than Constructs and Undead cannot move into it from outside or make a reach attack through it.
 // Both are the whole of their terrain (nothing else with them) and need a lasting spell whose area is an Emanation. "Build notes: wave 3b part 1".
@@ -487,7 +493,7 @@ function lintTerrain(e, say) {
   const t = e.terrain;
   if (t === undefined) return;
   if (!t || typeof t !== 'object' || !Object.keys(t).length) return say('`terrain` must be an object');
-  for (const k of Object.keys(t)) if (!['difficult', 'obscured', 'lasts', 'silence', 'light', 'globe', 'shell', 'size'].includes(k)) say(`\`terrain.${k}\` is not something terrain has`);
+  for (const k of Object.keys(t)) if (!['difficult', 'obscured', 'lasts', 'silence', 'light', 'dark', 'globe', 'shell', 'size'].includes(k)) say(`\`terrain.${k}\` is not something terrain has`);
   if (t.difficult !== undefined && t.difficult !== true && t.difficult !== 'foes' && t.difficult !== 'others') say('`terrain.difficult` is true, "foes", "others" or left out');
   // `difficult: "others"` (#1048, Investiture of Ice: "Difficult Terrain except for you"): the same Emanation that moves with its caster, Difficult Terrain for every creature but the caster.
   // `difficult: "foes"` (Conjure Minor Elementals, #916): an Emanation that moves with its caster and is Difficult Terrain only for creatures hostile to it. It is the whole of its terrain, on a lasting spell.
@@ -500,7 +506,8 @@ function lintTerrain(e, say) {
   for (const k of ['globe', 'shell']) if (t[k] !== undefined && !(t[k] === true && e.duration !== 'instant' && e.target?.area?.shape === 'emanation' && Object.keys(t).length === 1)) say(`\`terrain.${k}\` is true, alone, on a lasting spell whose area is an Emanation`);
   if (t.globe !== undefined && t.shell !== undefined) say('`terrain` is a globe or a shell, not both');
   if (t.light !== undefined && !(Number.isInteger(t.light) && t.light >= 5 && t.light <= 120 && t.light % 5 === 0 && e.duration !== 'instant' && e.target?.area?.shape === 'sphere')) say('`terrain.light` is the feet of Dim Light beyond the area (5 to 120, a multiple of 5), on a lasting spell whose area is a sphere: the area itself is Bright Light');
-  if (!t.difficult && !t.obscured && !t.silence && t.light === undefined && !barrier) say('`terrain` makes the area difficult, obscured, silent, lit, a globe or a shell');
+  if (t.dark !== undefined && !(t.dark === true && Object.keys(t).length === 1 && e.duration !== 'instant' && e.target?.area?.shape === 'sphere')) say('`terrain.dark` is true, alone, on a lasting spell whose area is a sphere');
+  if (!t.difficult && !t.obscured && !t.silence && t.light === undefined && t.dark === undefined && !barrier) say('`terrain` makes the area difficult, obscured, silent, lit, dark, a globe or a shell');
   if (t.difficult !== 'foes' && t.difficult !== 'others' && (!e.target?.area || e.target.area.count || e.target.area.choose || (e.target.area.shape === 'emanation' && !barrier))) say('`terrain` needs a single area that stays where it is laid out');
   if (e.duration === 'instant' ? t.lasts !== 'nextTurnEnd' : t.lasts !== undefined) say('`terrain.lasts` is "nextTurnEnd", for an instant spell only (otherwise it lasts as the spell does)');
 }
@@ -827,7 +834,9 @@ function lintSteps(steps, say, seen = { manual: false }, under = false, inMonste
       if (!((step.revive === 'max' || (isInt(step.revive) && step.revive >= 1 && step.revive <= 100)) && isInt(step.within) && cap !== undefined && step.within >= 1 && step.within <= cap)) say('a revive step is `revive` (the Hit Points it returns with, 1 to 100, or "max" for all of them) with `within` (how long after its death it may be done, 1 to 1440 minutes, 365 days or 500 years) and `unit` ("minute", the default, "day" or "year")');
     }
     // `dispel: level` with `dc`: a spell level from 0 to 9, and the DC to which a higher spell's level is added.
-    if (kind === 'dispel' && !(isInt(step.dispel) && step.dispel >= 0 && step.dispel <= 9 && isInt(step.dc) && step.dc >= 1 && step.dc <= 30)) say('a dispel step is `dispel` (the spell level up to which a spell ends outright, 0 to 9) with `dc` (what a higher spell\'s level is added to for the check, 1 to 30)');
+    if (kind === 'dispel' && step.zones === undefined && !(isInt(step.dispel) && step.dispel >= 0 && step.dispel <= 9 && isInt(step.dc) && step.dc >= 1 && step.dc <= 30)) say('a dispel step is `dispel` (the spell level up to which a spell ends outright, 0 to 9) with `dc` (what a higher spell\'s level is added to for the check, 1 to 30)');
+    // `zones` (Daylight, Sunburst): the same step with no DC and no check: it ends the lasting spells of the ids it lists, of level `dispel` or lower (9 for any), whose area overlaps the spell's own area.
+    if (kind === 'dispel' && step.zones !== undefined && !(isInt(step.dispel) && step.dispel >= 0 && step.dispel <= 9 && step.dc === undefined && Array.isArray(step.zones) && step.zones.length >= 1 && step.zones.length <= 10 && new Set(step.zones).size === step.zones.length && step.zones.every(isId))) say('a dispel step with `zones` is `dispel` (the spell level up to which the spells it lists end, 0 to 9), no `dc`, and `zones`: a list of one to ten different spell ids');
     // `light: { bright, dim }`: feet of Bright Light and then of Dim Light, multiples of 5 (as the DM's `setLight` takes them).
     if (kind === 'light') {
       const l = step.light, feet = (n) => isInt(n) && n >= 0 && n <= 600 && n % 5 === 0;
@@ -843,6 +852,11 @@ function lintSteps(steps, say, seen = { manual: false }, under = false, inMonste
       seen.water = true;
     }
     if (kind === 'overgrow') { if (step.overgrow !== true) say('`overgrow` is true'); seen.overgrow = true; }
+    if (kind === 'objects') {
+      if (!seen.objectsOk) say('an `objects` step is for a spell aimed at an area (not a zone\'s steps, an action\'s or a later action\'s)');
+      if (!(step.objects && typeof step.objects === 'object' && !Array.isArray(step.objects) && Object.keys(step.objects).length === 1 && step.objects.ignite === true)) say('`objects` is { ignite: true }');
+      seen.objects = true;
+    }
     if (kind === 'banish') {
       if (step.banish !== true) say('`banish` is true');
       if (!seen.eachOk) say('a `banish` step is for a spell that lasts: the creature comes back when the lasting effect ends');
@@ -1182,7 +1196,7 @@ export const AGAIN_TIMES = ['action', 'bonus'], AGAIN_AIMS = ['new', 'same'];
 // attack bonus and level are the cast's. The three come together; `aim`, `open` and `move` are not for this form.
 const AGAIN_OWN = ['target', 'range', 'effects', 'higher'];
 // Steps a later action of its own may not hold: what a cast makes itself before its steps run, or needs named in the cast (engine/casting.js reads those from the `cast` action, and `again` has none of them).
-const LATER_NOT = [...CAST_MADE, 'counter', 'water', 'overgrow', 'upfall', 'banish', 'cut', 'meld', 'revive'];
+const LATER_NOT = [...CAST_MADE, 'counter', 'water', 'overgrow', 'objects', 'upfall', 'banish', 'cut', 'meld', 'revive'];
 // The later action as a spell record of its own: the spell's identity and level, the later action's aim, range, steps and growth, and nothing else of the spell (no zone, no choice, no hit).
 // effects.js `laterOf` builds the same record for the engine.
 const laterDef = (e, g) => ({ id: e.id, level: e.level, time: g.time, range: g.range, target: g.target, effects: g.effects, ...(g.higher !== undefined ? { higher: g.higher } : {}), duration: 'instant', concentration: false, tier: e.tier });
@@ -1329,7 +1343,7 @@ function lintSpell(e, say) {
       else if (!attack && saves.size && !saves.has(e.roll)) say(`its steps make ${words.join(' and ')} when it is cast, so \`roll\` is ${[...saves].map((x) => `"${x}"`).join(' or ')}`);
     }
   }
-  const seen = lintSteps(e.effects, say, { manual: false, choiceOk: e.choice?.of === 'curse' || e.choice?.of === 'affliction' || e.choice?.of === 'shape' || e.choice?.of === 'resize' || e.choice?.of === 'water' || e.choice?.of === 'condition', hitOk: e.hit !== undefined, reviveOk: true, cutOk: e.target?.wall !== undefined, commandOk: true, eachOk: isDuration(e.duration) && e.duration !== 'instant' });
+  const seen = lintSteps(e.effects, say, { manual: false, choiceOk: e.choice?.of === 'curse' || e.choice?.of === 'affliction' || e.choice?.of === 'shape' || e.choice?.of === 'resize' || e.choice?.of === 'water' || e.choice?.of === 'condition', hitOk: e.hit !== undefined, reviveOk: true, cutOk: e.target?.wall !== undefined, commandOk: true, objectsOk: true, eachOk: isDuration(e.duration) && e.duration !== 'instant' });
   lintHit(e, say);
   if (seen.counter && e.reaction?.on !== 'cast') say('a `counter` step is for a spell cast as a Reaction to a spell being cast');
   // A `water` step works on the cells of a cube laid out from a point within range: the spell is aimed at a cube, with a range.
@@ -1339,12 +1353,16 @@ function lintSpell(e, say) {
   if (seen.wall && !(Number.isInteger(e.range) && e.range > 0 && e.concentration === true)) say('a `wall` step is for a spell of Concentration with a range: the wall is laid within it and stays only while it is held');
   if (seen.glyph && !(e.target?.self === true && e.range === 'touch' && e.duration === 'until dispelled' && e.concentration === false && (e.effects.find((st) => 'glyph' in st)?.glyph === 'symbol' ? e.choice?.of === 'symbol' && e.choice.from === undefined : e.choice?.of === 'damageType' && Array.isArray(e.choice.from)) && e.effects.filter((st) => 'glyph' in st).length === 1)) say('a `glyph` step is for a spell aimed at its caster, within Touch, that lasts until dispelled with no Concentration, with a `choice` of a damage type from a list ("rune") or of a symbol ("symbol"), and has one such step');
   if (seen.portal && !(e.target?.self === true && e.range === 10 && e.duration === '1 round' && e.concentration === false && (e.time === 'minute' || e.time === 'hour') && e.effects.filter((st) => 'portal' in st).length === 1)) say('a `portal` step is for a spell aimed at its caster, within 10 feet, with a casting time longer than a turn, a duration of 1 round and no Concentration, and has one such step');
+  // An `objects` step works on the cells of an area the cast lays out: one shape the engine lays out (not ten cubes: `count`), for a spell that does not last and has no zone (a zone's steps would run it again).
+  if (seen.objects && !(['cone', 'sphere', 'cube', 'cylinder'].includes(e.target?.area?.shape) && e.target.area.count === undefined && e.target.area.placed === undefined && e.duration === 'instant' && e.zone === undefined)) say('an `objects` step is for an instant spell with no zone whose target is a cone, a sphere, a cube or a cylinder (one area, not several)');
   if (seen.overgrow && !(e.target?.area?.shape === 'sphere' && Number.isInteger(e.range) && e.range > 0 && e.duration === 'instant')) say('an `overgrow` step is for an instant spell whose target is a sphere aimed at a point within its range');
   // An `upfall` step is for a lasting spell laid out as a cylinder within range, whose zone goes off on `enter` (it takes in the creatures that come in later) and whose steps are that one step (the zone's own `effects` may say it alone, so a `manual` line is not repeated at each entry).
   if (seen.upfall && !(e.target?.area?.shape === 'cylinder' && Number.isInteger(e.range) && e.range > 0 && isDuration(e.duration) && e.duration !== 'instant' && e.concentration === true && e.zone?.on?.includes?.('enter') && (e.zone.effects === undefined || (e.zone.effects.length === 1 && e.zone.effects[0]?.upfall === true)) && e.effects.filter((st) => !(st && 'manual' in st)).length === 1)) say('an `upfall` step is the only working step (a `manual` one may stand beside it) of a Concentration spell whose target is a cylinder aimed at a point within its range, with a zone that goes off on `enter`');
   // A spell aimed at the dead has a revive step, and a revive step is for a spell aimed at the dead (a creature that is up has nothing to revive).
   if (e.target?.creature?.dead === true && !seen.revive) say('a spell aimed at a dead creature (`target.creature.dead`) needs a `revive` step');
   if (seen.revive && e.target?.creature?.dead !== true) say('a `revive` step is for a spell whose creature target says `dead: true`');
+  // A `dispel` step with `zones` works on the area of the spell that has it: the spell is aimed at an area, and does not name a creature or an object.
+  if (e.effects.some((st) => st && 'dispel' in st && st.zones !== undefined) && e.target?.area === undefined) say('a `dispel` step with `zones` is for a spell aimed at an area');
   // A spell aimed at a map object names it in the cast and sees it within its range: a range in feet, and nothing that lasts (a zone, terrain or a reaction), which would have no creature or place to hang on.
   if (e.target?.object !== undefined) {
     if (!(isInt(e.range) && e.range > 0)) say('a spell aimed at a map object needs a range in feet');
@@ -3756,7 +3774,7 @@ export function budgetTable(packs, limits = HOMEBREW_LIMITS) {
 const STEP_KEYS = {
   attack: ['kind', 'bonus', 'advantageIf', 'onHit', 'onMiss'], save: ['dc', 'half', 'advantageIf', 'types', 'onFail', 'onSuccess'], damage: ['type', 'times', 'onZero', 'onKill', 'withHit'],
   heal: ['addMod', 'atLeast'], tempHp: ['addMod', 'atLeast'], condition: ['ends', ...HOLD_KEYS], modifier: ['ends', 'to'], confuse: ['ends'], move: ['dir', 'largest'], fall: [], set: ['of', 'from'],
-  reveal: [], resource: [], counter: [], teleport: ['see', 'blocked', 'familiarity', 'bring'], cure: [], kill: [], remains: [], endConcentration: [], maxHp: [], imbue: [], grant: [], stabilize: [], resize: [], polymorph: ['cr', 'types', 'not', 'size', 'keep', 'early'], meld: [], banish: ['home'], light: ['replaces'], dispel: ['dc'], revive: ['within', 'unit'], eachTurn: ['atZero'], afterEnd: [], extraAction: [], endSpell: [], release: [], arm: [], endSpell: [], command: [], ward: [], sense: ['feet'], cut: [], water: [], overgrow: [], wall: [], upfall: [],
+  reveal: [], resource: [], counter: [], teleport: ['see', 'blocked', 'familiarity', 'bring'], cure: [], kill: [], remains: [], endConcentration: [], maxHp: [], imbue: [], grant: [], stabilize: [], resize: [], polymorph: ['cr', 'types', 'not', 'size', 'keep', 'early'], meld: [], banish: ['home'], light: ['replaces'], dispel: ['dc', 'zones'], revive: ['within', 'unit'], eachTurn: ['atZero'], afterEnd: [], extraAction: [], endSpell: [], release: [], arm: [], endSpell: [], command: [], ward: [], sense: ['feet'], cut: [], water: [], overgrow: [], objects: [], wall: [], upfall: [],
   summon: SUMMON_STEP_KEYS.filter((k) => k !== 'summon'), manual: [], glyph: [], portal: [],
 };
 // Why a key a reader might expect is not one (the sentence follows "is not something ... has").
@@ -3808,7 +3826,7 @@ const SHAPES = {
   choice: { what: 'a choice', keys: ['of', 'from'] },
   zone: { what: 'a zone', keys: ['on', 'once', 'atCast', 'spare', 'budget', 'effects', 'move', 'seen', 'foes', 'hold', 'with', 'beside', 'ward', 'caster', 'still'] },
   beside: { what: 'what a zone gives its caster beside it', keys: ['feet', 'modifier'] },
-  terrain: { what: 'terrain', keys: ['difficult', 'obscured', 'lasts', 'silence', 'light', 'globe', 'shell', 'size'] },
+  terrain: { what: 'terrain', keys: ['difficult', 'obscured', 'lasts', 'silence', 'light', 'dark', 'globe', 'shell', 'size'] },
   reaction: { what: 'a reaction', keys: ['on', 'blocks', 'of', 'ac', 'attack', 'manual'] },
   bond: { what: 'a summon bond', keys: SUMMON_BOND_KEYS },
   count: { what: 'a summon count', keys: ['slot', 'base', 'above'] },
@@ -4058,7 +4076,7 @@ export const HOMEBREW_LENGTHS = Object.freeze({
   // a species: 12 features, a lineage of 12 options with 6 features each (species.md, question Q9); its sizes (small, medium) and the abilities its spells may use
   'action.acts': 8, 'action.modes': 8, 'cut.add': 4, 'innate.spells': 10, 'skills.from': 18, 'species.features': 12, 'lineage.options': 12, 'options.features': 6, 'species.sizes': 2, 'species.ability': 6,
   'objects.use': 12, 'reaction.blocks': 8, 'reaction.of': 14, 'spellPick.abilities': 6, 'spellPick.lists': 8, 'spells.classes': 8, 'spells.components': 3, 'spells.kinds': 4, 'step.advantageIf': 4,
-  'step.cure': 14, 'step.eachTurn': 4, 'step.afterEnd': 3, 'ends.onFails': 2, 'step.extraAction': 5, 'step.forms': 40, 'step.ifChoice': 9, 'step.types': 14, 'step.home': 14, 'step.not': 14, 'step.keep': 8, 'step.variants': 14, 'step.when': 4, 'trait.modifier': 8, 'trigger.from': 20, 'use.from': 20, 'weapons.properties': 9, 'weapons.range': 2, 'zone.on': 4, 'zone.caster': 4,
+  'step.cure': 14, 'step.eachTurn': 4, 'step.afterEnd': 3, 'ends.onFails': 2, 'step.extraAction': 5, 'step.forms': 40, 'step.ifChoice': 9, 'step.types': 14, 'step.zones': 10, 'step.home': 14, 'step.not': 14, 'step.keep': 8, 'step.variants': 14, 'step.when': 4, 'trait.modifier': 8, 'trigger.from': 20, 'use.from': 20, 'weapons.properties': 9, 'weapons.range': 2, 'zone.on': 4, 'zone.caster': 4,
 });
 const GRANTS_LEN = 30;
 // The work one use of an entry may cause (see workOf): the most steps run, the creatures a table is taken to have, and the
@@ -4350,7 +4368,7 @@ export const HOMEBREW_TYPES = Object.freeze({
   choice: { of: 's', from: 's[]' },
   zone: { on: 's[]', once: 's', atCast: 'b', spare: 'b', budget: 'i', effects: 'a', move: 'i', seen: 'b', foes: 'b', hold: 'b', with: 's', beside: 'o', ward: 'b|s', caster: 'a', still: 'b' },
   beside: { feet: 'i', modifier: 'o' },
-  terrain: { difficult: 'b|s', obscured: 's', lasts: 's', silence: 'b', light: 'i', globe: 'b', shell: 'b', size: 'i' },
+  terrain: { difficult: 'b|s', obscured: 's', lasts: 's', silence: 'b', light: 'i', dark: 'b', globe: 'b', shell: 'b', size: 'i' },
   reaction: { on: 's', blocks: 's[]', of: 's[]', ac: 'i', attack: 's', manual: 's' },
   hitRider: { with: 's' },
   bond: { kind: 's', turn: 's', orders: 's', range: 'i', at0: 's', ends: 's[]', leash: 'i', noAttack: 'b', mount: 's', first: 's', cost: 's', thing: 'b' },
@@ -4402,7 +4420,7 @@ export const HOMEBREW_TYPES = Object.freeze({
   'step.move': { move: 'i', dir: 's', largest: 's' }, 'step.fall': { fall: 'i|s' }, 'step.set': { set: 's', of: 's', from: 's' }, 'step.reveal': { reveal: 's' }, 'step.resource': { resource: 's' },
   'step.counter': { counter: 's' }, 'step.teleport': { teleport: 'i', see: 'b', blocked: 'a', familiarity: 's', bring: 'o' }, 'step.cure': { cure: 's[]' }, 'step.kill': { kill: 'b' }, 'step.remains': { remains: 's' },
   'step[]': { '*': 'o' },
-  'step.endConcentration': { endConcentration: 'b' }, 'step.imbue': { imbue: 'o' }, 'step.grant': { grant: 'o' }, 'step.stabilize': { stabilize: 'b' }, 'step.resize': { resize: 's' }, 'step.polymorph': { polymorph: 's', cr: 'n', types: 's[]', not: 's[]', size: 's', keep: 's[]', early: 'b' }, 'step.light': { light: 'o', replaces: 'b' }, 'step.dispel': { dispel: 'i', dc: 'i' }, 'step.revive': { revive: 'i|s', within: 'i', unit: 's' }, 'step.eachTurn': { eachTurn: 'a', atZero: 'b' }, 'step.afterEnd': { afterEnd: 'a' }, 'step.extraAction': { extraAction: 'a' }, 'step.endSpell': { endSpell: 'b' }, 'step.release': { release: 'b' }, 'step.arm': { arm: 'o' }, 'step.command': { command: 's' }, 'step.ward': { ward: 's' }, 'step.sense': { sense: 's', feet: 'i' }, 'step.cut': { cut: 'i' }, 'step.meld': { meld: 'b' }, 'step.banish': { banish: 'b', home: 's[]' }, 'step.water': { water: 'o' }, 'step.overgrow': { overgrow: 'b' }, 'step.wall': { wall: 'o' }, 'step.glyph': { glyph: 's' }, 'step.portal': { portal: 'b' }, 'step.upfall': { upfall: 'b' }, 'step.confuse': { confuse: 'b', ends: 'o' }, 'step.manual': { manual: 's' },
+  'step.endConcentration': { endConcentration: 'b' }, 'step.imbue': { imbue: 'o' }, 'step.grant': { grant: 'o' }, 'step.stabilize': { stabilize: 'b' }, 'step.resize': { resize: 's' }, 'step.polymorph': { polymorph: 's', cr: 'n', types: 's[]', not: 's[]', size: 's', keep: 's[]', early: 'b' }, 'step.light': { light: 'o', replaces: 'b' }, 'step.dispel': { dispel: 'i', dc: 'i', zones: 'id[]' }, 'step.revive': { revive: 'i|s', within: 'i', unit: 's' }, 'step.eachTurn': { eachTurn: 'a', atZero: 'b' }, 'step.afterEnd': { afterEnd: 'a' }, 'step.extraAction': { extraAction: 'a' }, 'step.endSpell': { endSpell: 'b' }, 'step.release': { release: 'b' }, 'step.arm': { arm: 'o' }, 'step.command': { command: 's' }, 'step.ward': { ward: 's' }, 'step.sense': { sense: 's', feet: 'i' }, 'step.cut': { cut: 'i' }, 'step.meld': { meld: 'b' }, 'step.banish': { banish: 'b', home: 's[]' }, 'step.water': { water: 'o' }, 'step.overgrow': { overgrow: 'b' }, 'step.objects': { objects: 'o' }, 'step.wall': { wall: 'o' }, 'step.glyph': { glyph: 's' }, 'step.portal': { portal: 'b' }, 'step.upfall': { upfall: 'b' }, 'step.confuse': { confuse: 'b', ends: 'o' }, 'step.manual': { manual: 's' },
   arm: { damage: 's', type: 's', addMod: 'b', time: 's', range: 'i' },
   water: { mode: 's', by: 'i', size: 'i' },
   wall: { panels: 'i' },

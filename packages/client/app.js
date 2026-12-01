@@ -9,6 +9,7 @@ import { bringOf, offers as bringOffers, toggled as bringToggled, bringWords, br
 import { hasExcept, toggled, shaded, exceptArg, exceptWords } from './exceptaim.js';
 import { isPortalSpell, portalTap, portalDests, portalDest, portalArgs, portalPreview, portalWords, destOptions, sigilPanel, worldWarningText } from './portalaim.js';
 import { isGlyphSpell, isSymbol, symbolOptions, holdsSpell, glyphTap, closableAt, glyphArgs, glyphKeys, glyphPreview, glyphWords, onOptions, feetOptions, whoOptions, typeOptions, toggleType, storable, storedOptions, storedSlots, storedSlotOptions } from './glyphaim.js';
+import { isPlaceSpell, coveringAt, litCells, placeWords } from './placeaim.js';
 import { objectsFor, objectAt, objectOptions, objectWords, isObjectAim } from './objectaim.js';
 import { wallsFor, wallAt, wallOptions, stoneWords, wallArg, isWallAim, wallNeeded } from './wallpick.js';
 import { luckWords, withLuck } from './luck.js';
@@ -1289,6 +1290,15 @@ function refresh() {
           else if (picked.length) hint = `${sp.name}: ${picked.map(name).join(', ')}. ${sp.repeat ? 'Tap a target again for another dart' : most > 1 ? 'Tap another, double-tap one to take it off' : 'Tap another to swap it'}, then tap the die`;
           else hint = (hl.allies || hl.targets).length ? `${sp.name}: tap ${most > 1 ? `up to ${most} ${sp.repeat ? 'times' : 'targets'}, then the die` : 'a target, then the die'}${coverHint(e, hl.targets ?? [])}` : `${sp.name}: nobody within ${sp.range} ft`;
         }
+        // #1097 (placeaim.js): Dispel Magic aimed at a place: the place is marked, the lasting spells that cover it are lit, and the die waits.
+        if (isPlaceSpell(sp)) {
+          if (mode.place && (mode.picked ?? []).length) mode.place = null;
+          if (mode.place) {
+            const cover = coveringAt(S, mode.place);
+            hl.range = litCells(cover).filter((k) => k !== cellKey(mode.place)); hl.area = [cellKey(mode.place)]; hl.targets = []; hl.allies = [];
+            hint = gridWords(placeWords(sp.name, cover), gridOf(S.map)); go = true; multi = null;
+          } else if (!(mode.picked ?? []).length) hint = gridWords(`${sp.name}: tap a creature, or an empty hex to dispel the lasting spells there, then the die`, gridOf(S.map));
+        }
         // #912: a teleport or a chosen-space move asks for one more tap, the space; the engine's own answer says which spaces it would take (destaim.js).
         if (askNow(sp, mode.picked)) {
           const d = destOf(sp), spots = destSpots(e, sp), G = gridOf(S.map);
@@ -1757,6 +1767,17 @@ function destTap(e, sp, hex) {
   mode.dest = { q: hex.q, r: hex.r };
   refresh();
 }
+// #1097 (placeaim.js): a tap on an empty space while Dispel Magic is armed names that place. The engine's answer on a copy says why not (range, unseen, no clear line); a second tap on it confirms.
+function placeTap(e, sp, hex) {
+  const why = dry(castAct({ hex: { q: hex.q, r: hex.r }, ...chosen(sp) }));
+  if (why) return toast(why);
+  aimRefusal = null;
+  const same = mode.place && cellKey(mode.place) === cellKey(hex);
+  if (same && Date.now() - pinnedAt > 400 && waitFor) return confirmDie();
+  if (!same) pinnedAt = Date.now();
+  mode.place = { q: hex.q, r: hex.r }; mode.picked = [];
+  refresh();
+}
 // A tap while aiming a spell at an object (Knock): a lit object is chosen (another tap swaps it; a second tap on the chosen one confirms, as an area's does); a tap elsewhere says so and changes nothing.
 function objectTap(e, sp, hex) {
   const id = objectAt(S, objectsFor(S, e, sp), hex);
@@ -1826,12 +1847,13 @@ R.onTap = (hit) => {
     if (isObjectAim(sp)) return objectTap(e, sp, hex);
     if (isWallAim(sp)) return stoneTap(e, sp, hex);
     if (sp.area) return aimTap(hex);
+    if (!tapped && isPlaceSpell(sp) && hex) return placeTap(e, sp, hex);       // #1097: an empty space is a place
     if (!tapped) return setMode(MOVE);
     if (!mode.deliver && !spellTargets(e, sp).includes(id)) return toast(`${sp.name} can't reach ${tapped.name}.`);
     const most = spellMost(e, sp);
     // A spell that changes a weapon, aimed at a creature with more than one it could change: the menu lists that creature's weapons, and Cast follows the choice.
     if (imbueOf(sp) && most <= 1 && mode.holder !== id && weaponsOf(S.entities[id], sp).length > 1) { mode.holder = id; mode.choice = null; mode.picked = [id]; return refresh(); }
-    if (most <= 1) { aimRefusal = null; lastTap = null; mode.picked = [id]; mode.dest = null; return refresh(); }       // one target: the tap chooses it (another tap swaps it) and the die casts
+    if (most <= 1) { aimRefusal = null; lastTap = null; mode.picked = [id]; mode.dest = null; mode.place = null; return refresh(); }       // one target: the tap chooses it (another tap swaps it) and the die casts
     // Several targets (#750): each tap on the map chooses one and nothing is sent until the die is tapped. A double-tap (two taps within DOUBLE_MS and DOUBLE_PX on the same
     // creature) takes a target that was chosen before the pair off (not for darts: each tap on one is another dart, so a quick second tap is not a pair); on one that was not chosen it chooses it once (the pair's second tap does nothing more).
     const picked = mode.picked ?? (mode.picked = []), now = Date.now(), at = hit.at ?? null;
@@ -1934,6 +1956,7 @@ function castAimed() {
     const spare = sp.def.zone?.spare ? Object.values(S.entities).filter((x) => !x.dead && x.id !== selId && !hostile(x, me)).map((x) => x.id) : null;
     act(castAct({ hex: mode.aim ?? undefined, ...(hasExcept(sp) ? exceptArg(mode.except ?? [], areaHexes(S, me, sp, mode.aim).map(cellKey)) : {}), ...(isWall(sp) ? towardArg(mode) : {}), ...(sp.area.choose ? { targets: mode.picked ?? [] } : {}), ...(spare ? { spare } : {}), ...chosen(sp) }));
   }
+  else if (isPlaceSpell(aimOf()) && mode.place) act(castAct({ hex: { q: mode.place.q, r: mode.place.r }, ...chosen(aimOf()) }));       // #1097
   else { const sp = aimOf(), one = spellMost(S.entities[selId], sp) <= 1 && !imbueOf(sp); act(castAct({ ...(one ? { target: mode.picked?.[0] } : { targets: mode.picked ?? [] }), ...chosen(sp, mode.picked?.[0] ?? null), ...destArg() })); }
 }
 // The die (or Enter, or the second tap on an aimed spot) confirms what waits (#750). Nothing is sent before this. The action is the one the Cast button sent. The aim stays up until

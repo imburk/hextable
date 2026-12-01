@@ -7,11 +7,11 @@ import { areaAt, begin, durationAt, laterOf, rangeAt, run, scaleSteps, sharedRol
 import { breakConcentration, durationMinutes, effectsOf, endEffect, glyphKnown, endWards, LEAVING, ON, startEffect, thisTurn, turnKey } from '../durations.js';
 import { entered, shiftZone, snapshot, spaceOf, zonesOf } from '../zones.js';
 import { globesOf, inGlobe, silentAt } from '../terrain.js';
-import { apart, footprint, FT, gap, ground, landing, overlapAt, sizeOf, under, unseenAt } from '../space.js';
+import { apart, footprint, FT, gap, ground, hasColumn, landing, overlapAt, sizeOf, under, unseenAt } from '../space.js';
 import { canSee, hiddenFrom, lightAt } from '../sight.js';
 import { objectKnown, seenName, sightRule, tileSent, unknown } from '../vision.js';
 import { canReact, instruction, reactionsOf } from '../reactions.js';
-import { able, ask, BOND_MAX, castAbilOf, control, current, ent, ownerOf, fail, mountOf, riderOf, RuleError, featOf, ft, hostile, inFight, living, mod, need, roomForCompanions, spellStats, tellDM, turnBudget, unblocked, up } from './shared.js';
+import { able, ask, BOND_MAX, castAbilOf, control, current, ent, ownerOf, clear, fail, mountOf, riderOf, RuleError, featOf, ft, hostile, inFight, living, mod, need, roomForCompanions, spellStats, tellDM, turnBudget, unblocked, up } from './shared.js';
 import { carryPlan, targetable, aimArea, aimObject, aimWall, areaHexes, below, feetLeft, creatureType, creatures, lookAround, objectShown, panelCells, panelCuts, shellSeen, fitsOn, placeCreature, reveal, roomAt, showPlace, summonCaster, unhide } from './world.js';
 import { barriers, crosses, objectBlocks, objectDef, objectSegment } from '../walls.js';
 import { lintMap, MAP_LIMITS } from '../map.js';
@@ -212,6 +212,19 @@ const knownTo = (s, e, o) => !hiddenFrom(o, e) && !(e.side === 'party' && (o.hid
 const standsIn = (t, k, z, G) => footprint(t, t.pos, G).some((f) => col(f) === k) && t.pos.z <= z + 1e-9 && z < t.pos.z + Math.max(sizeOf(t).height, FT / 2);
 // A creature-shaped stand-in at a position, for asking whether that space can be seen.
 const spotOf = (e, pos) => ({ pos, size: e.size, cond: {}, side: e.side });
+// Where Dispel Magic goes when its caster names a place (`hex`): a column of the map (`hex.z` asks for a height, else the surface nearest the caster), within range, one the caster has a clear line to.
+// A player may name only a place the party has been shown, and is told nothing about any other (as `teleportSpot`).
+function aimPoint(s, e, name, range, hex, player) {
+  (hex && Number.isInteger(hex.q) && Number.isInteger(hex.r)) || fail(`Pick where ${name} reaches.`);
+  const at = Number.isFinite(hex.z) ? { q: hex.q, r: hex.r, z: hex.z } : landing(s.map, hex, e.pos.z);
+  (at && hasColumn(s.map, at)) || fail("There's nothing there.");
+  if (player && unseenAt(s.map, at)) fail(`Pick a place the party has seen for ${name}.`);
+  !e.cond?.blinded || fail(`${e.name} is Blinded and can't see that place.`);
+  const G = gridOf(s.map), d = G.kind === 'square' ? Math.min(...footprint(e, e.pos, G).map((f) => gap(s, at, f))) : gap(s, at, e.pos);
+  d * FT <= range || fail(`That is ${ft(d)} away. ${name} reaches ${range} ft.`);
+  clear(s, e.pos, at) || fail(`${e.name} can't see that place from here.`);      // a clear line, as for an object: a Heavily Obscured place can still be named
+  return at;
+}
 // Where a teleport step takes `e` when its caster names `hex`: checked before anything is spent.
 // `hex.z` asks for a height (in the air, say); otherwise the surface in that column nearest `e`.
 // A player may name only a place the party has been shown, and is told nothing about any other.
@@ -1033,7 +1046,7 @@ function castSpell(s, a, ctx, ev, item) {
     const grown = typeof sp.range === 'number' ? rangeAt(sp.def, casterLevel) : sp.range;
     const range = typeof (mm.range ?? grown) === 'number' && spear ? (mm.range ?? grown) + spear : mm.range ?? grown;
     const most = targetCount(sp.def, casterLevel, Math.max(slot, sp.level) + (mm.has.twinned ? 1 : 0));
-    let targets = [], hexes = null, areaOrigin = null, object = null, wall = null, spaceBody = null;
+    let targets = [], hexes = null, areaOrigin = null, object = null, wall = null, spaceBody = null, point = null;
     // Wall of Stone: a `wall` step. The cast names its `panels` (up to 10 of { a: [x, y], b: [x, y] } in feet), or a place for a straight wall (`hex`, and `toward` to say which way it runs); `thick` (default true) picks the 6-inch form,
     // `side` ('near', the caster's, or 'far') the side a creature the wall cuts is pushed to, `level` the level (default the caster's). All checked here, before anything is spent.
     const wallStep = sp.def.effects.find((st) => st && 'wall' in st);
@@ -1074,6 +1087,11 @@ function castSpell(s, a, ctx, ev, item) {
         a.except.every((c) => inside.has(col(c))) || fail(`${sp.name} can only leave out cells within its area.`);
         except = [...new Set(a.except.map(col))];
       }
+    } else if (sp.aim === 'creature' && sp.orObject && a.hex !== undefined) {
+      a.object === undefined || fail(`Name an object or a place for ${sp.name}, not both.`);
+      // Dispel Magic aimed at a place (`hex`): the lasting spells whose zone or changed ground covers it end (rolls.js `dispelArea`). No creature is named; the point is within range and seen.
+      a.target === undefined && a.targets === undefined || fail(`Name a creature or a place for ${sp.name}, not both.`);
+      point = aimPoint(s, e, sp.name, range, a.hex, ctx.role !== 'dm');
     } else if (sp.aim === 'creature' && sp.orObject && a.object !== undefined) {
       // Dispel Magic aimed at a glyph (`target.object`): one or the other, never both. A glyph the party does not know of is an id that names nothing (aimObject).
       a.target === undefined && a.targets === undefined || fail(`Name a creature or a glyph for ${sp.name}, not both.`);
@@ -1182,7 +1200,7 @@ function castSpell(s, a, ctx, ev, item) {
     // A zone that affects nobody as it appears (no `atCast`: Guardian of Faith) catches nobody, so it gives away nobody standing in its area.
     const zoneDef0 = sp.def.zone;
     // A lit sphere with no step that works on a creature (Daylight) catches nobody either: the light shows what stands in it, it does not find it (a hidden creature stays hidden).
-    const lightOnly = !!sp.def.terrain?.light && sp.def.effects.every((x) => x.manual !== undefined);
+    const lightOnly = !!sp.def.terrain?.light && sp.def.effects.every((x) => x.manual !== undefined || x.zones !== undefined);
     if (!lightOnly && (!zoneDef0 || zoneDef0.atCast)) for (const t of targets) if (!(summoning && t === e)) reveal(s, t, ev);
 
     // What it does: run its effect steps.
@@ -1195,7 +1213,7 @@ function castSpell(s, a, ctx, ev, item) {
     // Repelling Blast: a hit with the spell's attack pushes a Large or smaller target so many feet away.
     if (repel) walkSteps(steps, (x) => { if ('attack' in x) (x.onHit ??= []).push({ move: repel, dir: 'away', largest: 'large' }); });
     if (mm.has.transmuted) walkSteps(steps, (st) => { if ('damage' in st && TRANSMUTE.includes(st.type)) st.type = a.transmute; });
-    ev.push({ type: 'cast', actor: e.id, spell: a.spell, name: sp.name, hexes, targets: targets.map((t) => t.id), ...(object ? { object: object.id } : {}), ...(wall ? { wall: { level: wall.level, x: wall.x, y: wall.y } } : {}), ...(slot > sp.level ? { slot } : {}), ...(ritual ? { ritual: true } : {}), ...(pick && !glyph ? { choice: a.choice } : {}), ...(via ? { via: via.name } : {}), ...(item ? { item: item.name } : {}) });
+    ev.push({ type: 'cast', actor: e.id, spell: a.spell, name: sp.name, hexes: point ? [{ q: point.q, r: point.r }] : hexes, targets: targets.map((t) => t.id), ...(object ? { object: object.id } : {}), ...(wall ? { wall: { level: wall.level, x: wall.x, y: wall.y } } : {}), ...(slot > sp.level ? { slot } : {}), ...(ritual ? { ritual: true } : {}), ...(pick && !glyph ? { choice: a.choice } : {}), ...(via ? { via: via.name } : {}), ...(item ? { item: item.name } : {}) });
     if (toucher) ev.push({ type: 'delivered', id: toucher.id, by: e.id, spell: a.spell });
     // A target may answer the spell with a reaction that keeps its damage off (Shield against Magic Missile).
     const blocked = sp.harmful && sp.aim === 'creature' ? blockSpell(s, e, a.spell, targets, ev) : [];
@@ -1261,7 +1279,7 @@ function castSpell(s, a, ctx, ev, item) {
       }
       // A Globe's columns include the caster's own space (the Emanation's list leaves it out); a Shell keeps none and moves with its caster.
       const own = ter.globe ? footprint(e, e.pos, gridOf(s.map)).map(col) : [], follows = ter.difficult === 'foes' || ter.difficult === 'others';
-      fx.terrain = { area: follows ? { shape: 'emanation', size: ter.size } : { ...sp.area }, hexes: ter.shell || follows ? [] : [...new Set([...hexes.map(col), ...own])], origin: { ...(areaOrigin ?? e.pos) }, ...(ter.difficult ? { difficult: follows ? ter.difficult : true } : {}), ...(ter.obscured ? { obscured: ter.obscured } : {}), ...(ter.silence ? { silence: true } : {}), ...(ter.light ? { light: ter.light } : {}), ...(ter.globe ? { globe: true } : {}), ...(ter.shell ? { shell: true, follows: e.id } : {}), ...(follows ? { follows: e.id } : {}) };
+      fx.terrain = { area: follows ? { shape: 'emanation', size: ter.size } : { ...sp.area }, hexes: ter.shell || follows ? [] : [...new Set([...hexes.map(col), ...own])], origin: { ...(areaOrigin ?? e.pos) }, ...(ter.difficult ? { difficult: follows ? ter.difficult : true } : {}), ...(ter.obscured ? { obscured: ter.obscured } : {}), ...(ter.dark ? { obscured: 'heavy', dark: true } : {}), ...(ter.silence ? { silence: true } : {}), ...(ter.light ? { light: ter.light } : {}), ...(ter.globe ? { globe: true } : {}), ...(ter.shell ? { shell: true, follows: e.id } : {}), ...(follows ? { follows: e.id } : {}) };
       if (follows && !shellSeen(s, e)) ev.push({ type: 'manual', actor: e.id, name: sp.name, partial: true, text: `${sp.name}: the caster is hiding, so the engine does not make the ground difficult for the party's creatures (their cost would tell the players something is there). The DM judges it for them.` });
       if (ter.shell && !shellSeen(s, e)) ev.push({ type: 'manual', actor: e.id, name: sp.name, partial: true, text: `${sp.name}: the caster is hiding, so the engine does not enforce the aura (a refusal would tell the players something is there). The DM keeps creatures other than Constructs and Undead from passing into it or reaching through it.` });
     }
@@ -1280,7 +1298,7 @@ function castSpell(s, a, ctx, ev, item) {
     }
     if (!open) begin(s, {
       steps, actor: e.id, targets: sp.aim === 'none' ? null : sp.aim === 'object' || sp.aim === 'wall' || object ? [e.id] : hit.map((t) => t.id),
-      src: { name: sp.name, ...(object ? { object: object.id } : {}), ...(wall ? { wall } : {}), dc: st.dc, attack: st.attack, range, ...(sp.level === 0 ? { cantrip: true } : {}), healMod, ...(fx ? { fx: fx.id } : {}),
+      src: { name: sp.name, ...(object ? { object: object.id } : {}), ...(point ? { at: point } : {}), ...(wall ? { wall } : {}), dc: st.dc, attack: st.attack, range, ...(sp.level === 0 ? { cantrip: true } : {}), healMod, ...(fx ? { fx: fx.id } : {}),
         ...(mm.has.careful ? { careful: [...a.careful] } : {}), ...(mm.has.heightened ? { heightened: a.heightened } : {}), ...(areaOrigin ? { origin: areaOrigin } : {}), ...(except ? { except } : {}), ...(blocked.length ? { blocked } : {}), ...(tpTo ? { to: tpTo } : {}), ...(carried.length ? { bring: carried } : {}),
         ...(evo.overchannel ? { max: true } : {}), ...(evo.empower && !evo.empower.done ? { empower: evo.empower } : {}),
         spell: sp.id, slot: Math.max(slot, sp.level), ...(wardDone ? { wardDone: true } : {}), ...(weapon ? { weapon } : {}), ...(sp.def.again?.unsaved === true && fx ? { unsaved: true } : {}), ...(via?.freeCast.sureSave ? { sure: [e.id] } : {}), ...(via?.freeCast.maxTemp ? { maxTemp: true } : {}),

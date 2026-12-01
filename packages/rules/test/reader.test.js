@@ -52,6 +52,9 @@ const FIXTURES = [
     effects: [{ modifier: { on: 'ac', op: 'baseAc', value: { base: 13, ability: 'dex' } }, ends: { on: 'armour' } }] }),
   base('mercy-touch', 'Mercy Touch', { level: 0, range: 15, target: { creature: { count: 1 } }, effects: [{ stabilize: true }], higher: { range: { 5: 30, 11: 60, 17: 120 } } }),
   base('unravel', 'Unravel', { level: 3, school: 'abjuration', range: 120, target: { creature: { count: 1 } }, tier: 'assist', effects: [{ dispel: 3, dc: 10 }] }),
+  // Dispel Magic's own target (a creature, or a glyph, or a place: #1091) and Daylight's and Sunburst's `zones` dispel.
+  base('unbind-place', 'Unbind Place', { level: 3, school: 'abjuration', range: 120, target: { creature: { count: 1 }, object: {} }, tier: 'assist', effects: [{ dispel: 3, dc: 10 }] }),
+  base('dawn-sweep', 'Dawn Sweep', { level: 3, school: 'evocation', range: 60, target: { area: { shape: 'sphere', size: 20 } }, tier: 'assist', effects: [{ dispel: 3, zones: ['gloom-snare', 'dusk-veil'] }] }),
   base('heroic-vigor', 'Heroic Vigor', { level: 2, school: 'enchantment', range: 'touch', duration: '1 minute', concentration: true, target: { creature: { count: 1 } }, tier: 'assist',
     effects: [{ modifier: { on: 'condition', op: 'immune', scope: { condition: 'frightened' } } }, { eachTurn: [{ tempHp: '+0', addMod: true }, { heal: '1d4+1' }, { manual: 'Its wounds close a little more.' }] }] }),
   base('slow-burn', 'Slow Burn', { level: 1, range: 30, duration: '1 minute', target: { creature: { count: 1 } }, tier: 'auto',
@@ -206,6 +209,8 @@ const FIXTURES = [
   // #1060: a duration by slot level, an area that grows with the slot, and dice that grow every damage step.
   base('long-watch', 'Long Watch', { level: 2, duration: '10 minutes', concentration: true, target: { creature: { count: 1 } }, tier: 'auto', effects: [{ condition: 'charmed' }], higher: { duration: { 4: '1 hour', 6: '8 hours' } } }),
   base('wide-mist', 'Wide Mist', { level: 1, range: 120, duration: '1 hour', concentration: true, target: { area: { shape: 'sphere', size: 20 } }, tier: 'assist', terrain: { obscured: 'heavy' }, effects: [{ manual: 'Wide Mist: the DM disperses it.' }], higher: { slot: { size: 10 } } }),
+  // #1095: magical Darkness the engine keeps (terrain.dark).
+  base('deep-gloom', 'Deep Gloom', { level: 2, range: 60, duration: '10 minutes', concentration: true, target: { area: { shape: 'sphere', size: 15 } }, tier: 'assist', terrain: { dark: true }, effects: [{ manual: 'Deep Gloom: the DM judges a light that should show through.' }] }),
   base('twin-pillar', 'Twin Pillar', { level: 5, range: 60, target: { area: { shape: 'cylinder', size: 10, height: 40 } }, tier: 'auto', effects: [{ save: 'dex', half: true, onFail: [{ damage: '5d6', type: 'fire' }, { damage: '5d6', type: 'radiant' }] }], higher: { slot: { damage: '1d6', allDamage: true } } }),
   base('stray-hour', 'Stray Hour', { time: 'hour', duration: '12 hours', target: { self: true }, effects: [{ tempHp: '10' }] }),
   base('long-casts', 'Long Casts', { time: '12 hours', duration: '7 days', target: { self: true }, effects: [{ heal: '1d4' }] }),
@@ -218,6 +223,9 @@ const FIXTURES = [
     effects: [{ save: 'cha', onFail: [{ condition: 'incapacitated' }, { banish: true, home: ['fey', 'fiend'] }] }] }),
   base('thick-growth', 'Thick Growth', { level: 3, school: 'transmutation', range: 150, duration: 'instant', target: { area: { shape: 'sphere', size: 100 } }, tier: 'assist', kinds: ['control'],
     effects: [{ overgrow: true }, { manual: 'A plant the map holds no tile for is the DM\'s.' }] }),
+  // #1093: map objects in the area that can burn are set alight (`objects`).
+  base('kindled-burst', 'Kindled Burst', { level: 3, school: 'evocation', range: 150, duration: 'instant', target: { area: { shape: 'sphere', size: 20 } }, tier: "assist", kinds: ["damage"], roll: "save:dex",
+    effects: [{ save: 'dex', half: true, onFail: [{ damage: '8d6', type: 'fire' }] }, { objects: { ignite: true } }] }),
   // #943: a wall of panels (`wall`) a spell raises on the map and takes down when it ends.
   base('stone-screen', 'Stone Screen', { level: 5, school: 'evocation', range: 120, duration: '10 minutes', concentration: true, target: { area: { shape: 'line', size: 100, width: 5, height: 10, placed: true } }, tier: 'assist', kinds: ['control'],
     effects: [{ wall: { panels: 10 } }, { manual: 'A bridge or a ramp is the DM\'s.' }] }),

@@ -3,7 +3,7 @@
 // build notes for #165.
 //
 // It is `fx.terrain` on a lasting effect (durations.js), made when the spell is cast (engine/casting.js):
-//   { area, hexes: [col keys], origin, difficult?: true | 'foes', obscured?: 'heavy' | 'light', silence?: true, globe?: true, shell?: true, follows?: id }
+//   { area, hexes: [col keys], origin, difficult?: true | 'foes', obscured?: 'heavy' | 'light', dark?: true, silence?: true, globe?: true, shell?: true, follows?: id }
 // laid out as the spell's area was, and gone when the effect ends. Movement reads difficultAt()
 // (engine/world.js, moveOptions); sight reads obscuredAt() (sight.js, sees).
 import { boxOf, col, gridOf, squareAround } from './grid.js';
@@ -37,16 +37,23 @@ export function difficultAt(s, pos, mover, seen = () => true) {
   }
   return false;
 }
-// How obscured a spell makes this place: 'heavy', 'light' or null.
-export function obscuredAt(s, pos) {
+// How obscured a spell makes this place: 'heavy', 'light' or null. `seeThroughDark` (a viewer with Truesight in range: "You can see in normal and magical Darkness") leaves out what magical
+// Darkness (`terrain.dark`) obscures; fog it does not see through.
+export function obscuredAt(s, pos, seeThroughDark = false) {
   let out = null;
   for (const fx of terrainsOf(s)) {
     const o = fx.terrain.obscured;
-    if (!o || !inside(s, fx.terrain, pos)) continue;
+    if (!o || (seeThroughDark && fx.terrain.dark) || !inside(s, fx.terrain, pos)) continue;
     if (o === 'heavy') return 'heavy';
     out = 'light';
   }
   return out;
+}
+// Is this place inside magical Darkness (the `dark` terrain: Darkness)? Nonmagical light cannot illuminate it, and Darkvision does not see through it (it is Heavily Obscured too: the cast lays
+// `obscured: 'heavy'` with it). The engine cannot tell a magical light from a nonmagical one, so every light is put out there (DEBT T141).
+export function darkAt(s, pos) {
+  for (const fx of terrainsOf(s)) if (fx.terrain.dark && inside(s, fx.terrain, pos)) return true;
+  return false;
 }
 // Is this place inside a Sphere of Silence (the `silence` terrain: Silence)? No sound is made there, and a spell with a Verbal component cannot be cast from it.
 export function silentAt(s, pos) {

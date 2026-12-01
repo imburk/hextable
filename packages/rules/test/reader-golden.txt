@@ -161,13 +161,47 @@ On the spell lists of: wizard.
 Sorted under: utility.
 Its roll: no attack roll and no saving throw (read from its steps, since the entry does not say).
 Every ongoing spell on one creature within 120 feet ends if it was cast at level 3 or lower, or no higher than the slot this was cast with. For each higher one the caster makes an ability check with its spellcasting ability against DC 10 plus the level of that spell, and on a success that spell ends.
-  Each spell ends whole, on every creature it is on. It is on the creature if it put a condition, a changed number, a light, Temporary Hit Points or a form on it, or made it, or if it was aimed at the creature and is one the DM applies. What is no spell (a feature, a creature's own action) is left, and so are spells on no creature (a zone, changed ground): the DM ends those. Where the engine does not know the spellcasting ability of the one dispelling, it hands that check to the DM.
+  Each spell ends whole, on every creature it is on. It is on the creature if it put a condition, a changed number, a light, Temporary Hit Points or a form on it, or made it, or if it was aimed at the creature and is one the DM applies. What is no spell (a feature, a creature's own action) is left, and so are spells on no creature (a zone, changed ground) unless the cast names the place they cover: the DM ends those. Where the engine does not know the spellcasting ability of the one dispelling, it hands that check to the DM.
 The caster picks the creatures, each one only once; a wall between the caster and a creature keeps it from being picked.
 It is instant: nothing it does is kept as a lasting effect.
 Tier: assist. The engine applies the steps above; the DM applies the rest of the description.
 When it is cast, the DM is shown the author's description (unless a step has already handed something to the DM) to apply what the steps do not.
 Not checked against any rulebook.
-DM: Step effects.0: ending spells on an object, a zone or changed ground, and magic that is no spell cast through the engine.
+DM: Step effects.0: ending spells on an object other than a glyph, spells that keep no area, and magic that is no spell cast through the engine.
+DM: Whatever the description says beyond the steps above.
+
+== hb-test-unbind-place
+"Unbind Place" (level 3 abjuration, 120 feet, action, instant).
+Components: Verbal and Somatic (speaking it gives away a hidden caster).
+On the spell lists of: wizard.
+Sorted under: utility.
+Its roll: no attack roll and no saving throw (read from its steps, since the entry does not say).
+Every ongoing spell on one creature within 120 feet ends if it was cast at level 3 or lower, or no higher than the slot this was cast with. For each higher one the caster makes an ability check with its spellcasting ability against DC 10 plus the level of that spell, and on a success that spell ends.
+  Each spell ends whole, on every creature it is on. It is on the creature if it put a condition, a changed number, a light, Temporary Hit Points or a form on it, or made it, or if it was aimed at the creature and is one the DM applies. What is no spell (a feature, a creature's own action) is left, and so are spells on no creature (a zone, changed ground) unless the cast names the place they cover: the DM ends those. Where the engine does not know the spellcasting ability of the one dispelling, it hands that check to the DM.
+The caster picks the creatures, each one only once; a wall between the caster and a creature keeps it from being picked.
+Instead of a creature the cast may name (`object`) a glyph the party has found (Glyph of Warding, Symbol) within 120 feet in a clear line, the caster not Blinded: the spell the glyph holds ends by the same rule, by the level it was cast at, and the glyph comes off the map. A glyph the party does not know of is refused as an object that is not there, and a glyph that has gone off is the DM's.
+Or it may name (`hex`) a place within 120 feet with a clear line to it: then every lasting spell whose zone, or whose changed ground, covers that place meets the same rule, one at a time (a spell with no area on the ground is not found that way). A place the party has not seen is refused, as one that is not there.
+It is instant: nothing it does is kept as a lasting effect.
+Tier: assist. The engine applies the steps above; the DM applies the rest of the description.
+When it is cast, the DM is shown the author's description (unless a step has already handed something to the DM) to apply what the steps do not.
+Not checked against any rulebook.
+DM: Step effects.0: ending spells on an object other than a glyph, spells that keep no area, and magic that is no spell cast through the engine.
+DM: Whatever the description says beyond the steps above.
+
+== hb-test-dawn-sweep
+"Dawn Sweep" (level 3 evocation, 60 feet, action, instant).
+Components: Verbal and Somatic (speaking it gives away a hidden caster).
+On the spell lists of: wizard.
+Sorted under: utility.
+Its roll: no attack roll and no saving throw (read from its steps, since the entry does not say).
+Ends every lasting spell with one of these ids (gloom-snare, dusk-veil) that was cast at level 3 or lower and whose area overlaps this spell's area, with no check. A higher one stands.
+  The engine finds the area of a zone, or of ground a spell changed, where it keeps one; a spell whose steps the DM applies keeps none, and the DM is told to end it if it overlaps. What the party does not know of is ended without a word to the players.
+The sphere is centred on a point the caster picks within 60 feet; it catches every creature in it, the caster too if the caster is in it; a wall between the area's origin and a creature keeps that creature out.
+It is instant: nothing it does is kept as a lasting effect.
+Tier: assist. The engine applies the steps above; the DM applies the rest of the description.
+When it is cast, the DM is shown the author's description (unless a step has already handed something to the DM) to apply what the steps do not.
+Not checked against any rulebook.
+DM: Step effects.0: ending spells that keep no area, and magic that is no spell cast through the engine.
 DM: Whatever the description says beyond the steps above.
 
 == hb-test-heroic-vigor
@@ -1341,6 +1375,24 @@ Not checked against any rulebook.
 DM: "Wide Mist: the DM disperses it."
 DM: Whatever the description says beyond the steps above.
 
+== hb-test-deep-gloom
+"Deep Gloom" (level 2 evocation, 60 feet, action, 10 minutes, concentration).
+Components: Verbal and Somatic (speaking it gives away a hidden caster).
+On the spell lists of: wizard.
+Sorted under: control.
+Its roll: the entry does not say, and the steps cannot tell, so the list shows no roll for it.
+It is aimed at each creature in a 15-foot sphere.
+The engine does not do this; the DM does this: "Deep Gloom: the DM judges a light that should show through."
+The sphere is centred on a point the caster picks within 60 feet; it catches every creature in it, the caster too if the caster is in it; a wall between the area's origin and a creature keeps that creature out.
+Magical Darkness fills the area for as long as the spell lasts: it is Heavily Obscured, a creature with Darkvision cannot see into it (one with Blindsight or Truesight in range can), and nonmagical light does not light it (the engine cannot tell a magical light from another, so it puts all light out there).
+It lasts up to 10 minutes. The engine times it, and when it ends, so does everything it put on creatures.
+It needs Concentration: it also ends if the caster loses Concentration or begins concentrating on another spell.
+Tier: assist. The engine applies the steps above; the DM applies the rest of the description.
+When it is cast, the DM is shown the author's description (unless a step has already handed something to the DM) to apply what the steps do not.
+Not checked against any rulebook.
+DM: "Deep Gloom: the DM judges a light that should show through."
+DM: Whatever the description says beyond the steps above.
+
 == hb-test-twin-pillar
 "Twin Pillar" (level 5 evocation, 60 feet, action, instant).
 Components: Verbal and Somatic (speaking it gives away a hidden caster).
@@ -1459,6 +1511,26 @@ When it is cast, the DM is shown the author's description (unless a step has alr
 Not checked against any rulebook.
 DM: Step effects.0: a plant that is not a grass or forest tile (a crop, a hedge, a tree held as an object), the caster's exclusions when the cast named no cells, and putting the ground back.
 DM: "A plant the map holds no tile for is the DM's."
+DM: Whatever the description says beyond the steps above.
+
+== hb-test-kindled-burst
+"Kindled Burst" (level 3 evocation, 150 feet, action, instant).
+Components: Verbal and Somatic (speaking it gives away a hidden caster).
+On the spell lists of: wizard.
+Sorted under: damage.
+Its roll: the target makes a Dexterity saving throw.
+Each creature in a 20-foot sphere makes a Dexterity saving throw.
+On a failure it takes 8d6 fire damage; on a success, half.
+A creature with Evasion (and not Incapacitated) takes none on a success and half on a failure.
+Once for the cast, flammable objects in the area that are not worn or carried start burning: each object on the map in the area (on any level, within the heights the shape reaches, with no wall between it and where the area starts) that has a burning state is put in it, and sheds the light that state gives. An object the party has not found yet is left as it was, and the DM is told. Nothing is said when none is there.
+The sphere is centred on a point the caster picks within 150 feet; it catches every creature in it, the caster too if the caster is in it; a wall between the area's origin and a creature keeps that creature out.
+Damage that is not behind an attack roll is rolled once, and every creature caught takes the same roll.
+Saving throws are against the caster's spell save DC.
+It is instant: nothing it does is kept as a lasting effect.
+Tier: assist. The engine applies the steps above; the DM applies the rest of the description.
+When it is cast, the DM is shown the author's description (unless a step has already handed something to the DM) to apply what the steps do not.
+Not checked against any rulebook.
+DM: Step effects.1: any object in the area without a burning state (the engine cannot tell whether a door, a chest or a crate is flammable: the DM is named them and decides), an object not found yet or linked to one, and anything worn or carried.
 DM: Whatever the description says beyond the steps above.
 
 == hb-test-stone-screen
