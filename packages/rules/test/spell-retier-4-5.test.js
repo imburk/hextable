@@ -46,12 +46,12 @@ test("Conjure Woodland Beings: an emanation that moves with the caster; a save o
   assert.equal(end.events.some((e) => e.type === "save" && e.id === far.id), false);
 });
 
-test("Fire Shield: Resistance to the type chosen (Cold for the warm shield), the retaliation left to the DM", () => {
+test("Fire Shield: Resistance to the type chosen (Cold for the warm shield), the light left to the DM (the retaliation is engine-applied since #1132: retort.test.js)", () => {
   const s = field(), w = s.entities.wizard;
   assert.match(apply(s, { type: "cast", actor: "wizard", spell: "fire-shield" }, DM).error, /Choose a damage type/);
   assert.equal(apply(s, { type: "cast", actor: "wizard", spell: "fire-shield", choice: "acid" }, DM).ok, false, "only cold or fire");
   const r = ok(apply(s, { type: "cast", actor: "wizard", spell: "fire-shield", choice: "cold" }, DM));
-  assert.ok(r.events.some((e) => e.type === "manual" && /2d8/.test(e.text)));
+  assert.ok(r.events.some((e) => e.type === "manual" && /Bright Light/.test(e.text)));
   const g = spawn(s, 3, 0);
   ok(apply(s, { type: "startEncounter", center: { q: 0, r: 0 }, radius: 10 }, DM));
   w.hp = 500;

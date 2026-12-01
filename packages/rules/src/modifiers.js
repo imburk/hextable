@@ -296,15 +296,18 @@ export function armourWorn(e) {
 //     floor, floorBy                a d20 lower than `floor` counts as it (Reliable Talent), and whose it is
 //     lent: [{ name, skill? | tool? }]  for a check: the skill or tool a `proficient` modifier makes it proficient with (docs/specs/homebrew-subclasses.md, addition C);
 //                                   `checkBonus` adds the Proficiency Bonus for it once, and only if the creature is not proficient already
+//     retort: [{ dice, type, name }]    for attack.received: damage the attacker takes when the attack hits (Fire Shield; `retort`, `opposite` turns Cold and Fire round)
 //     taken: [{ value, types, name, once, key }] }   for damage.taken: an amount (or dice) added
 //                                   to damage of those types (all, if none), at most once a turn if `once`
 // `side` says which end of an attack `e` is on, for wording the reasons as the log always has
 // ("target prone"). Pass '' where there are no sides, such as a saving throw ("Restrained").
 // The hooks a plain number on `d20` is added at: the D20 Tests. A death save and a Concentration save ask for `save` as well.
+// The type that answers another, for a `retort` with `opposite` (Fire Shield: a warm shield resists Cold and burns with Fire, a chill shield the other way).
+export const OPPOSITE = { cold: 'fire', fire: 'cold' };
 const D20_TESTS = ['attack.roll', 'check', 'save', 'initiative'];
 export function modifiers(s, e, hook, sit = {}, side = 'attacker') {
   const out = { add: 0, mul: 1, set: null, advantage: [], disadvantage: [], autoFail: false, autoSucceed: false, crit: false, critDie: 0,
-    resist: [], vulnerable: [], immune: [], dice: [], taken: [], dealt: [], min: null, max: null, used: [], rescue: [], floor: null, floorBy: null, lent: [], baseAc: null, from: [], unsure: [] };
+    resist: [], vulnerable: [], immune: [], dice: [], taken: [], dealt: [], retort: [], min: null, max: null, used: [], rescue: [], floor: null, floorBy: null, lent: [], baseAc: null, from: [], unsure: [] };
   // Proficiency for a time (addition C): found first, so that a modifier that asks `check.proficient` (Reliable Talent) counts it, whichever comes first.
   if (hook === 'check') {
     for (const src of sources(s, e)) {
@@ -340,6 +343,8 @@ export function modifiers(s, e, hook, sit = {}, side = 'attacker') {
       if (m.stack === false) { if (once.has(src.name)) continue; once.add(src.name); }
       // `baseAc` (Mage Armor): the best base Armor Class any of them gives, from the creature's own score (acOf, engine/rolls.js, says whether it is better than its own).
       if (m.op === 'baseAc') { const sc = e.abil?.[m.value?.ability]; if (Number.isInteger(sc)) { const n = m.value.base + Math.floor((sc - 10) / 2); if (out.baseAc === null || n > out.baseAc) { out.baseAc = n; out.baseAcFrom = src.name; } } continue; }
+      // `retort` (Fire Shield): the attacker of a hit takes `value` dice of the type; the roll's maker (engine/resolve.js `retort`) rolls and deals it. A type that is not cold or fire under `opposite` (never from a linted spell) is no retort.
+      if (m.op === 'retort') { const type = m.types?.[0], dealt = m.opposite === true ? OPPOSITE[type] : type; if (typeof m.value === 'string' && typeof dealt === 'string') out.retort.push({ dice: m.value, type: dealt, name: src.name }); continue; }
       if (hook === 'ac') out.from.push(src.name);                  // what changed an Armor Class, for the sheet to name
       const value = typeof m.value === 'object' ? m.value.perLevel * src.level : m.value;
       const reason = src.condition && side ? `${side} ${src.condition}` : src.name;

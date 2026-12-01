@@ -5,6 +5,7 @@ name: CI
 #           square C7 in 2, the others whole (HEXTABLE_STRESS_PART=i/n: part i of n of the rounds, from its own seed). Each job still runs one test.
 #   rest    every other test: Node's `--test-shard=i/n` over the whole glob, with those six tests skipped by name.
 #   build   `npm run build` and `node --check` of what it wrote.
+#   tree    first, cheap: on a push to main, is the merge commit's tree the tree of its second parent (already tested by the pull request)? If so, stress and rest are skipped.
 #   check   the one job branch protection requires: it needs all of the above and fails unless every one succeeded.
 #           Keep its id and name `check`.
 
@@ -31,8 +32,39 @@ env:
   STRESS_NAMES: '(AC1|C7|C6b) stress, '
 
 jobs:
+  # On a push to main whose merge commit has the same tree as its second parent (the branch that was merged), that tree was already tested by the pull request's run:
+  # `tested` is then true and stress and rest are skipped (grey "skipped" in the run; build and `check` still run). Pull requests and any other push: `tested` is false.
+  tree:
+    name: tree (already tested?)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      tested: ${{ steps.same.outputs.tested }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+      - id: same
+        shell: bash
+        run: |
+          tested=false
+          if [ "$GITHUB_EVENT_NAME" = push ] && [ "$GITHUB_REF" = refs/heads/main ] && git rev-parse -q --verify 'HEAD^2' >/dev/null; then
+            a="$(git rev-parse 'HEAD^{tree}')"; b="$(git rev-parse 'HEAD^2^{tree}')"
+            echo "tree of HEAD:   $a"; echo "tree of HEAD^2: $b"
+            if [ "$a" = "$b" ]; then tested=true; fi
+          fi
+          echo "tested=$tested" >> "$GITHUB_OUTPUT"
+          if [ "$tested" = true ]; then
+            echo "::notice title=Tests skipped::this merge commit has the tree of its second parent, already tested by the pull request; stress and rest are skipped"
+            echo "Stress and rest skipped: HEAD and HEAD^2 have the same tree ($a), already tested by the pull request's run." >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "Stress and rest run: not a merge commit on main with the tree of its second parent." >> "$GITHUB_STEP_SUMMARY"
+          fi
+
   stress:
     name: stress (${{ matrix.name }})
+    needs: tree
+    if: needs.tree.outputs.tested != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 90
     strategy:
@@ -68,6 +100,8 @@ jobs:
 
   rest:
     name: rest (${{ matrix.shard }}/5)
+    needs: tree
+    if: needs.tree.outputs.tested != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 45
     strategy:
@@ -103,15 +137,20 @@ jobs:
   check:
     name: check
     if: always()
-    needs: [stress, rest, build]
+    needs: [tree, stress, rest, build]
     runs-on: ubuntu-latest
     steps:
+      # Stress and rest must have succeeded; they may be skipped only when `tree` said the tree was already tested (a push to main), and then they must be skipped.
       - name: Every job must have succeeded
         shell: bash
         run: |
+          echo "tree:   ${{ needs.tree.result }} (tested: ${{ needs.tree.outputs.tested }})"
           echo "stress: ${{ needs.stress.result }}"
           echo "rest:   ${{ needs.rest.result }}"
           echo "build:  ${{ needs.build.result }}"
-          test "${{ needs.stress.result }}" = success
-          test "${{ needs.rest.result }}" = success
+          want=success
+          if [ "${{ needs.tree.outputs.tested }}" = true ]; then want=skipped; fi
+          test "${{ needs.tree.result }}" = success
+          test "${{ needs.stress.result }}" = "$want"
+          test "${{ needs.rest.result }}" = "$want"
           test "${{ needs.build.result }}" = success

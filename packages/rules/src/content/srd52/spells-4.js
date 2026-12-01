@@ -225,11 +225,11 @@ export const spells4 = [
     duration: "10 minutes", concentration: false, ritual: false,
     target: {"self":true},
     choice: {"of":"damageType","from":["cold","fire"]},
-    effects: [{"modifier":{"on":"damage.taken","op":"resist","types":["chosen"]}}, {"manual":"Fire Shield: the flames shed Bright Light 10 feet and Dim Light 10 feet more. Whenever a creature within 5 feet hits the caster with a melee attack roll, it takes 2d8 Fire damage if the caster chose Resistance to Cold (the warm shield) or 2d8 Cold damage if the caster chose Resistance to Fire (the chill shield). The DM applies the retaliation and the light."}],
+    effects: [{"modifier":{"on":"damage.taken","op":"resist","types":["chosen"]}}, {"modifier":{"on":"attack.received","op":"retort","value":"2d8","types":["chosen"],"opposite":true,"when":["within5","melee"]}}, {"manual":"Fire Shield: the flames shed Bright Light 10 feet and Dim Light 10 feet more. The DM applies the light."}],
     kinds: ["damage", "utility"],
     roll: "none",
     tier: "assist", checked: true,
-    text: "Flames wreathe the caster for 10 minutes. The caster picks the damage type to resist: Cold (a warm shield) or Fire (a chill shield), which the engine applies. The DM applies the light and the 2d8 Fire (warm) or Cold (chill) damage to a creature that hits the caster in melee from within 5 feet.",
+    text: "Flames wreathe the caster for 10 minutes. The caster picks the damage type to resist: Cold (a warm shield) or Fire (a chill shield), which the engine applies. Whenever a creature within 5 feet hits the caster with a melee attack roll, the shield erupts and the engine deals it 2d8 Fire damage (warm shield) or 2d8 Cold damage (chill shield), with no Reaction, save or attack roll. The DM applies the light.",
   },
   {
     id: "freedom-of-movement", name: "Freedom of Movement", source: "SRD 5.2.1",

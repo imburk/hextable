@@ -90,6 +90,18 @@
     "why": "the guides (AGENTS.md layout, DESIGN, ROADMAP, specs index) are tested against the rules modules and specs"
   },
   {
+    "when": ["packages/rules/src/content/srd52/spells-*.js", "packages/rules/src/ai.js"],
+    "tests": ["packages/rules/test/ai-casting.test.js", "packages/rules/test/spell-retier-0-1.test.js", "packages/rules/test/spell-retier-2-3.test.js", "packages/rules/test/spell-retier-4-5.test.js", "packages/rules/test/spell-retier-6-9.test.js", "packages/rules/test/spell-retier-party.test.js", "packages/rules/test/spell-retier-second-look.test.js"],
+    "smoke": [],
+    "why": "a spell whose tier or steps change can enter or leave the casting AI's pinned list (#1131 missed it); an ai.js change moves it too; the spell-retier tests pin each re-tiered spell's manual text and tier (#1132 missed one)"
+  },
+  {
+    "when": [".github/workflows/*.yml"],
+    "tests": ["packages/client/test/smoke-matrix.test.js"],
+    "smoke": [],
+    "why": "every workflow keeps the shape GitHub needs (no tabs, one jobs: block, a matrix bin indented under include:, every needs: naming a job): smoke-matrix.test.js; a mis-indented include: once passed a text-reading test"
+  },
+  {
     "when": ["packages/rules/src/**/*.js"],
     "tests": ["packages/rules/test/imports.test.js", "packages/rules/test/grid.test.js"],
     "smoke": [],

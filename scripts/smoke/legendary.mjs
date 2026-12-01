@@ -128,17 +128,33 @@ async function legendary(browser, url, dmOpts, playerOpts, label) {
         // A place the engine accepts for the move (the dragon is Huge: it needs room), within four hexes of the fighter (the engine judges reach) and the nearest to the dragon.
         // #975: the camera is put on the fighter first, and only a place whose screen point is on the map (not under the legendary panel or a toast) is chosen, so the tap cannot land under an overlay.
         await dm.evaluate(() => window.hextable.R.focus('fighter', true)); await sleep(700);
-        const where = await dm.evaluate(async (id) => {
+        // #1137: the tap lands on the hex the pointer picks, which can be a neighbour of the one chosen (a tree or a ledge at another height): the place the aim bar took is asked of the engine before the target, and a refused one is cancelled and another tried.
+        const tried = []; let where = null;
+        for (let attempt = 0; attempt < 4; attempt++) {
+          where = await dm.evaluate(async ([id, skip]) => {
           const { apply } = await import('./shared/engine.js'), S = window.hextable.state;
           const f = S.entities.fighter.pos, d = S.entities[id].pos, dist = (a, b) => (Math.abs(a.q - b.q) + Math.abs(a.r - b.r) + Math.abs(a.q + a.r - b.q - b.r)) / 2;
           const ring = []; for (let q = -4; q <= 4; q++) for (let r = -4; r <= 4; r++) { const p = { q: f.q + q, r: f.r + r, z: f.z }; if (dist(p, f) <= 4 && dist(p, f) >= 1) ring.push(p); }      // #906: up to four hexes (a Huge dragon needs room, and the valley's trees differ each run), the nearest to the fighter first (a far stop can sit on something at another height)
           ring.sort((a, b) => (dist(a, f) > 2) - (dist(b, f) > 2) || dist(a, d) - dist(b, d));
           const clear = (p) => { const pt = window.hextable.R.screenOf(p); return !!pt && document.elementFromPoint(pt.x, pt.y)?.id === 'gl'; };
-          return ring.find((p) => clear(p) && apply(structuredClone({ ...S, timeline: [] }), { type: 'legendary', actor: id, option: 'pounce', to: p, target: 'fighter' }, { role: 'dm', userId: 'dm' }).ok) ?? null;
-        }, drake);
-        if (!where) throw new Error('no place the dragon could pounce from, with its screen point clear of the panel');
-        await tapSpot(where, 'the destination');
-        await wait(dm, () => window.hextable.mode.to);
+          return ring.find((p) => !skip.some((k) => k.q === p.q && k.r === p.r) && clear(p) && apply(structuredClone({ ...S, timeline: [] }), { type: 'legendary', actor: id, option: 'pounce', to: p, target: 'fighter' }, { role: 'dm', userId: 'dm' }).ok) ?? null;
+        }, [drake, tried]);
+          if (!where) throw new Error('no place the dragon could pounce from, with its screen point clear of the panel');
+          await tapSpot(where, 'the destination');
+          await wait(dm, () => window.hextable.mode.to);
+          const took = await dm.evaluate(async (id) => {
+            const { apply } = await import('./shared/engine.js'), S = window.hextable.state, m = window.hextable.mode;
+            return { to: m.to, ok: apply(structuredClone({ ...S, timeline: [] }), { type: 'legendary', actor: id, option: 'pounce', to: m.to, target: 'fighter' }, { role: 'dm', userId: 'dm' }).ok };
+          }, drake);
+          if (took.ok) break;
+          tried.push(where, took.to);
+          if (attempt === 3) throw new Error(`the aim bar took places the engine refuses: chose ${JSON.stringify(tried.filter((_, k) => k % 2 === 0))}, took ${JSON.stringify(tried.filter((_, k) => k % 2))}`);
+          await tapIt(dm.locator('#lg [data-do="cancel"]'));
+          await wait(dm, () => window.hextable.mode.kind !== 'legendary');
+          await waitShown(dm, '#lg .lg-opt');
+          await tapIt(dm.locator('#lg .lg-opt[data-opt="pounce"]'));
+          await wait(dm, () => window.hextable.mode.kind === 'legendary');
+        }
         await wait(dm, () => /tap a target/.test(document.querySelector('#hint-text').textContent));
         await tapSpot(await state(dm, () => window.hextable.state.entities.fighter.pos), 'the fighter');
         await wait(dm, () => window.hextable.mode.target === 'fighter');

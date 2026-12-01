@@ -28,7 +28,7 @@ test("the spells the casting AI casts, worked out from the pack's data and pinne
   assert.deepEqual([...heal].sort(), ["cure-wounds", "healing-word", "mass-cure-wounds", "mass-healing-word"]);
   assert.equal(heal.length, 4);
   // What it leaves alone: a spell that needs Concentration, a choice, a zone, a summon, a teleport, a reaction, or has a step the AI does not score.
-  for (const id of ["bless", "hold-person", "shield-of-faith", "chromatic-orb", "moonbeam", "spirit-guardians", "web", "misty-step", "shield", "counterspell", "spare-the-dying", "revivify", "lesser-restoration", "dispel-magic", "hex", "find-familiar", "sleep", "command"]) {
+  for (const id of ["ice-knife", "bless", "hold-person", "shield-of-faith", "chromatic-orb", "moonbeam", "spirit-guardians", "web", "misty-step", "shield", "counterspell", "spare-the-dying", "revivify", "lesser-restoration", "dispel-magic", "hex", "find-familiar", "sleep", "command"]) {
     if (SPELLS[id]) assert.equal(aiCastable(SPELLS[id]), null, id);
   }
 });
