@@ -1,0 +1,184 @@
+// Local preflight: picks the tests and smoke passes a change is known to trip, then runs the cheap checks in order.
+//   node scripts/preflight.mjs [--list] [--base <ref>] [--head <ref>] [--smoke]
+// --list prints the picks and which map line or rule made each, and runs nothing. Without --head the change is the
+// working tree (committed, uncommitted and untracked) against the merge base with --base (default origin/main).
+// The map is scripts/preflight-map.json (data only). Output is short on purpose: a failing test file shows only the
+// names of its failing tests and the first line of each error, never a golden's expected/actual.
+import { spawnSync } from 'node:child_process';
+import { existsSync, readFileSync, readdirSync } from 'node:fs';
+import { dirname, join, posix } from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+
+const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
+const HUB = 12;                 // a module imported by more tests than this is not expanded: it would pick the full run
+
+// ---- globs: `*` is within one path part, `**` crosses parts, `**/` may be empty ----
+export function globToRegExp(glob) {
+  let re = '';
+  for (let i = 0; i < glob.length; i++) {
+    const c = glob[i];
+    if (c === '*') {
+      if (glob[i + 1] === '*') {
+        i++;
+        if (glob[i + 1] === '/') { i++; re += '(?:.*/)?'; } else re += '.*';
+      } else re += '[^/]*';
+    } else re += c.replace(/[.+?^${}()|[\]\\]/g, '\\$&');
+  }
+  return new RegExp('^' + re + '$');
+}
+export const globMatch = (glob, file) => globToRegExp(glob).test(file);
+
+// ---- what a test file refers to: quoted relative paths, resolved from its folder (repo-relative) ----
+export function refsOf(testFile, text) {
+  const out = new Set();
+  for (const m of text.matchAll(/['"`](\.{1,2}\/[^'"`\s]*\.(?:m?js|json))['"`]/g)) out.add(posix.normalize(posix.join(posix.dirname(testFile), m[1])));
+  return [...out];
+}
+
+// ---- the registry of scripts/smoke.mjs, read as text (smoke.mjs runs a browser when imported) ----
+export function parseRegistry(src) {
+  const body = src.match(/const REGISTRY = \{\n([\s\S]*?)\n\};/);
+  const out = new Map();
+  if (!body) return out;
+  for (const m of body[1].matchAll(/^\s*'?([\w-]+)'?:\s*\[([^\]]*)\]/gm)) out.set(m[1], [...m[2].matchAll(/'([^']+)'/g)].map((f) => f[1]));
+  return out;
+}
+
+// ---- the picks. changed: repo-relative files. refs: Map test file -> files it refers to. ----
+export function pick(changed, { map, registry, refs }) {
+  const tests = new Map(), smoke = new Map(), hubs = new Map();
+  const add = (m, k, why) => { if (!m.has(k)) m.set(k, []); if (!m.get(k).includes(why)) m.get(k).push(why); };
+  const isTest = (f) => /^packages\/[^/]+\/test\/[^/]+\.test\.js$/.test(f);
+  for (const f of changed) {
+    if (isTest(f) && existsSync(join(ROOT, f))) add(tests, f, 'changed itself');
+    const sm = f.match(/^scripts\/smoke\/([^/]+)\.mjs$/);
+    if (sm) for (const [pass, files] of registry) if (files.includes(sm[1])) add(smoke, pass, `registry pass listing ${sm[1]}`);
+  }
+  map.forEach((line, i) => {
+    const hit = changed.filter((f) => line.when.some((g) => globMatch(g, f)));
+    if (!hit.length) return;
+    const why = `map line ${i + 1}`;
+    for (const t of line.tests || []) add(tests, t, why);
+    for (const s of line.smoke || []) add(smoke, s, why);
+  });
+  const importers = new Map();
+  for (const [t, rs] of refs) for (const r of rs) { if (!importers.has(r)) importers.set(r, []); importers.get(r).push(t); }
+  for (const f of changed) {
+    if (!/^packages\/[^/]+\/(src\/.*|test\/.*)$/.test(f) && !/^packages\/client\/[^/]+\.js$/.test(f)) continue;
+    const who = (importers.get(f) || []).filter((t) => t !== f);
+    if (who.length > HUB) { hubs.set(f, who.length); continue; }
+    for (const t of who) add(tests, t, `imports ${f}`);
+  }
+  return { tests, smoke, hubs };
+}
+
+// ---- git ----
+const git = (args) => spawnSync('git', args, { cwd: ROOT, encoding: 'utf8', maxBuffer: 1 << 26 });
+function changedFiles(base, head) {
+  if (head) {
+    const r = git(['diff', '--name-only', `${base}...${head}`]);
+    if (r.status !== 0) throw new Error(`git diff failed: ${(r.stderr || '').split('\n')[0]}`);
+    return r.stdout.split('\n').filter(Boolean);
+  }
+  const mb = git(['merge-base', base, 'HEAD']);
+  if (mb.status !== 0) throw new Error(`no merge base with ${base}: fetch it first (git fetch --depth=80 origin main)`);
+  const a = git(['diff', '--name-only', mb.stdout.trim()]), b = git(['ls-files', '--others', '--exclude-standard']);
+  return [...new Set([...a.stdout.split('\n'), ...b.stdout.split('\n')].filter(Boolean))];
+}
+
+function testRefs() {
+  const refs = new Map();
+  for (const pkg of readdirSync(join(ROOT, 'packages'))) {
+    const dir = join(ROOT, 'packages', pkg, 'test');
+    if (!existsSync(dir)) continue;
+    for (const n of readdirSync(dir)) {
+      if (!/\.(m?js)$/.test(n)) continue;
+      const rel = `packages/${pkg}/test/${n}`;
+      refs.set(rel, refsOf(rel, readFileSync(join(ROOT, rel), 'utf8')));
+    }
+  }
+  return refs;
+}
+
+// ---- running ----
+const clip = (s, n = 200) => (s.length > n ? s.slice(0, n - 1) + '…' : s);
+function run(cmd, args, env) {
+  const t = Date.now();
+  const r = spawnSync(cmd, args, { cwd: ROOT, encoding: 'utf8', maxBuffer: 1 << 28, env: { ...process.env, ...env }, timeout: 20 * 60 * 1000 });
+  return { ...r, secs: Math.round((Date.now() - t) / 1000) };
+}
+const stage = (name, ok, secs, extra = []) => {
+  console.log(`${ok ? 'ok  ' : 'FAIL'} ${name}${secs != null ? ` (${secs}s)` : ''}`);
+  for (const l of extra) console.log('     ' + l);
+  return ok;
+};
+
+// failing test names and the first line of each error, from node's TAP output
+export function failuresOf(tap) {
+  const lines = tap.split('\n'), out = [];
+  for (let i = 0; i < lines.length; i++) {
+    const m = lines[i].match(/^\s*not ok \d+ - (.*?)(?:\s+# .*)?$/);
+    if (!m) continue;
+    let err = '', kind = '';
+    for (let j = i + 1; j < Math.min(i + 40, lines.length) && !/^\s*(not )?ok \d+ /.test(lines[j]); j++) {
+      const f = lines[j].match(/^\s*failureType: '?([^']*)'?/);
+      if (f) kind = f[1];
+      const e = lines[j].match(/^\s*error: (.*)$/);
+      if (e) { err = /^[|>][-+]?$/.test(e[1].trim()) ? (lines[j + 1] || '').trim() : e[1].replace(/^'|'$/g, '').split('\\n')[0]; break; }
+    }
+    if (kind === 'subtestsFailed') continue;
+    out.push(clip(`${m[1]}: ${err.split('\n')[0]}`));
+  }
+  return out;
+}
+
+function main() {
+  const a = process.argv.slice(2);
+  const flag = (n) => a.includes(n), opt = (n, d) => (a.includes(n) ? a[a.indexOf(n) + 1] : d);
+  const list = flag('--list'), withSmoke = flag('--smoke'), base = opt('--base', 'origin/main'), head = opt('--head', null);
+  const map = JSON.parse(readFileSync(join(ROOT, 'scripts/preflight-map.json'), 'utf8'));
+  const registry = parseRegistry(readFileSync(join(ROOT, 'scripts/smoke.mjs'), 'utf8'));
+  let changed;
+  try { changed = changedFiles(base, head); } catch (e) { console.log('preflight: ' + e.message); process.exit(2); }
+  const { tests, smoke, hubs } = pick(changed, { map, registry, refs: testRefs() });
+  console.log(`changed: ${changed.length} files (${base}...${head || 'working tree'})`);
+  const byWhy = new Map();
+  for (const [t, whys] of tests) { const k = whys.join('; '); if (!byWhy.has(k)) byWhy.set(k, []); byWhy.get(k).push(t.replace(/^packages\/(\w+)\/test\//, '$1/')); }
+  console.log(`tests: ${tests.size}`);
+  for (const [k, ts] of byWhy) console.log(`  [${k}] ${ts.join(' ')}`);
+  console.log(`smoke: ${smoke.size ? [...smoke].map(([p, w]) => `${p} (${w.join('; ')})`).join(', ') : 'none'}${withSmoke ? '' : '  (only with --smoke)'}`);
+  if (hubs.size) console.log(`not expanded (imported by more than ${HUB} tests): ${[...hubs].map(([f, n]) => `${f} ${n}`).join(', ')}`);
+  if (list) return;
+
+  console.log('--');
+  const stop = (n) => { console.log(`preflight: stopped at ${n}`); process.exit(1); };
+  const t0 = Date.now();
+  let r = run('grep', ['-rnI', '--exclude-dir=node_modules', '^<<<<<<<', 'docs', 'packages', 'scripts']);
+  if (!stage('conflict markers', r.status === 1, r.secs, r.status === 1 ? [] : r.stdout.split('\n').filter(Boolean).slice(0, 5))) stop('conflict markers');
+  const smokeFiles = ['scripts/smoke.mjs', ...readdirSync(join(ROOT, 'scripts/smoke')).filter((n) => n.endsWith('.mjs')).map((n) => `scripts/smoke/${n}`)];
+  const bad = smokeFiles.filter((f) => spawnSync('node', ['--check', f], { cwd: ROOT }).status !== 0);
+  if (!stage('node --check smoke', !bad.length, null, bad.map((f) => `bad: ${f}`))) stop('node --check smoke');
+  for (const t of tests.keys()) {
+    if (!existsSync(join(ROOT, t))) { stage(t, false, 0, ['file not found']); stop(t); }
+    r = run('node', ['--test', '--test-reporter=tap', t]);
+    const ok = r.status === 0;
+    const fails = ok ? [] : failuresOf(r.stdout || '');
+    if (!stage(`test ${t.replace(/^packages\//, '')}`, ok, r.secs, ok ? [] : (fails.length ? fails.slice(0, 6) : [clip((r.stderr || r.stdout || 'no output').trim().split('\n').pop())]))) stop(t);
+  }
+  r = run('npm', ['run', 'content', '--silent']);
+  if (!stage('npm run content', r.status === 0 && /No problems found/.test(r.stdout), r.secs, r.status === 0 ? [] : r.stdout.split('\n').filter((l) => !/^[│├└┌─]/.test(l) && l.trim()).slice(-4).map((l) => clip(l)))) stop('content');
+  r = run('npm', ['run', 'build', '--silent']);
+  if (!stage('npm run build', r.status === 0, r.secs, r.status === 0 ? [] : (r.stderr || r.stdout).trim().split('\n').slice(-3).map((l) => clip(l)))) stop('build');
+  const dist = [];
+  for (const d of ['dist', 'dist/shared', 'dist/shared/content']) if (existsSync(join(ROOT, d))) for (const n of readdirSync(join(ROOT, d))) if (n.endsWith('.js')) dist.push(`${d}/${n}`);
+  const badDist = dist.filter((f) => spawnSync('node', ['--check', f], { cwd: ROOT }).status !== 0);
+  if (!stage(`node --check dist (${dist.length} files)`, dist.length > 0 && !badDist.length, null, badDist.map((f) => `bad: ${f}`))) stop('dist check');
+  if (withSmoke) for (const p of smoke.keys()) {
+    r = run('npm', ['run', 'smoke', '--silent'], { SMOKE_ONLY: p });
+    const tail = (r.stdout || '').trim().split('\n').slice(-3).map((l) => clip(l));
+    if (!stage(`smoke ${p}`, r.status === 0, r.secs, r.status === 0 ? [] : tail)) stop(`smoke ${p}`);
+  }
+  console.log(`preflight: all ${tests.size} test files and the cheap checks passed (${Math.round((Date.now() - t0) / 1000)}s)`);
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) main();
