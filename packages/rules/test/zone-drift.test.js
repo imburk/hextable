@@ -178,7 +178,7 @@ test("the reader says what a drift does, and its number is read as a number", as
 
 // vision.js keeps the party's view while its signature is the same, and the signature names a fog by its effect id only: a fog that moves under a creature that stands still is not noticed. A one-line change to
 // `signature` (add `fx.terrain.origin`) outside this job's files; DEBT T143. The test is `todo` until it is made, and says what is true then.
-test("the party's view is the same cached as built fresh after a cloud drifts onto and off creatures that stand still", { todo: "vision.js signature does not see a fog move (DEBT T143)" }, () => {
+test("the party's view is the same cached as built fresh after a cloud drifts onto and off creatures that stand still", () => {
   const s = field();
   s.settings.sight = "light";
   const left = spawn(s, "goblin-warrior", 1, 0), onto = spawn(s, "goblin-warrior", 10, 0);
