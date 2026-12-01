@@ -71,7 +71,7 @@ test("cubes are refused unless 1 to 10 whole-number spaces, none twice, each wit
   bad(cast(s, { cubes: [{ q: 6, r: 0 }, { q: 6, r: 0 }] }), /same space/);
   bad(cast(s, { cubes: [{ q: 6, r: 0 }], hex: { q: 6, r: 0 } }), /leave out/);
   bad(cast(s, { cubes: [{ q: 6, r: 0 }, { q: 20, r: 0 }] }), /touch another/, "far apart cubes");
-  bad(cast(s, { cubes: [{ q: 6, r: 0 }, { q: 40, r: 0 }] }), /reaches 150 ft|away/, "out of range");
+  bad(cast(s, { cubes: [{ q: 6, r: 0 }, { q: 40, r: 0 }] }), /reaches 150 ft/, "out of range");
   assert.equal(snap(s), before);
 });
 
@@ -89,16 +89,52 @@ test("a single cube works as a ranged cube does; joined cubes are the union and 
 test("a creature in two cubes makes one save", () => {
   const { s, ids } = yard({ foes: [{ q: 7, r: 0 }] });
   const r = ok(cast(s, { cubes: [{ q: 6, r: 0 }, { q: 7, r: 0 }, { q: 8, r: 0 }] }));
-  const saves = r.events.filter((e) => e.type === "save" && e.target === ids[0]);
-  assert.ok(saves.length <= 1, `${saves.length} saves`);
+  const saves = r.events.filter((e) => e.type === "save" && e.id === ids[0]);
+  assert.equal(saves.length, 1, "one save");
   assert.deepEqual(r.events.find((e) => e.type === "cast").targets, ids);
 });
 
-test("a player may name only places the party has seen", () => {
+test("which cubes join: a chain, and two separate joined pairs, are accepted (the SRD's rule is per cube: each touches at least one other); a lone cube apart from a pair is refused", () => {
   const { s } = yard();
-  const r = cast(s, { cubes: [{ q: 6, r: 0 }, { q: 999, r: 999 }] }, PAT);
-  assert.equal(r.ok, false);
-  assert.match(r.error, /Pick a place the party has seen|away|reaches/);
+  const before = snap(s);
+  const ex = (cubes) => cast(yard().s, { cubes });
+  ok(ex([{ q: 6, r: 0 }, { q: 8, r: 0 }, { q: 10, r: 0 }]));
+  ok(ex([{ q: 6, r: 0 }, { q: 8, r: 0 }, { q: 6, r: 8 }, { q: 8, r: 8 }]));
+  bad(ex([{ q: 6, r: 0 }, { q: 8, r: 0 }, { q: 6, r: 8 }]), /touch another/, "a lone cube apart from a pair");
+  ok(ex([{ q: 6, r: 0 }, { q: 6, r: 0 + 1 }]));      // overlapping cubes are allowed: the cells are counted once
+  assert.equal(snap(s), before);
+});
+
+function dark({ ground }) {
+  const { s } = yard();
+  const lv = s.map.levels[0];
+  for (let q = 10; q <= 40; q++) for (let r = -3; r <= 3; r++) { if (ground) lv.tiles[`${q},${r}`] = { t: "grass" }; else delete lv.tiles[`${q},${r}`]; }
+  const far = Object.keys(lv.tiles).filter((k) => Number(k.split(",")[0]) >= 10);
+  s.map.regions.push({ id: "r1", name: "Hid", level: lv.id, hexes: ground ? far : [], revealed: false });
+  return s;
+}
+
+test("a player's cube on unseen ground is refused, first or second, and the DM's is not", () => {
+  const s = dark({ ground: true });
+  const before = snap(s);
+  bad(cast(s, { cubes: [{ q: 12, r: 0 }] }, PAT), /place the party has seen/, "first cube");
+  bad(cast(s, { cubes: [{ q: 8, r: 0 }, { q: 10, r: 0 }] }, PAT), /place the party has seen/, "second cube");
+  assert.equal(snap(s), before);
+  ok(cast(s, { cubes: [{ q: 8, r: 0 }, { q: 10, r: 0 }] }, DM));
+});
+
+test("a player's cube on unseen ground and on no ground gets the same words, in range or out of it, first or second cube", () => {
+  for (const [name, cubes] of [["first, in range", [{ q: 12, r: 0 }]], ["first, out of range", [{ q: 40, r: 0 }]], ["second, in range", [{ q: 8, r: 0 }, { q: 12, r: 0 }]], ["second, out of range", [{ q: 8, r: 0 }, { q: 40, r: 0 }]]]) {
+    const errs = [true, false].map((ground) => bad(cast(dark({ ground }), { cubes }, PAT), /place the party has seen/, `${name}, ground ${ground}`).error);
+    assert.equal(errs[0], errs[1], `${name}: the same words either way`);
+  }
+});
+
+test("on squares, cubes that meet only at a corner are accepted (a gap of a square is not)", () => {
+  const sq = () => yard({ grid: "square" }).s;
+  ok(cast(sq(), { cubes: [{ q: 6, r: 0 }, { q: 8, r: 0 }] }));      // sharing a face
+  ok(cast(sq(), { cubes: [{ q: 6, r: 0 }, { q: 8, r: 1 }] }));      // meeting at a corner: accepted, since touching is grid distance 1 (DEBT T145)
+  bad(cast(sq(), { cubes: [{ q: 6, r: 0 }, { q: 8, r: 3 }] }), /touch another/, "a gap");
 });
 
 test("aimArea with no cubes refuses a counted area (the AI lays nothing out)", () => {
