@@ -201,6 +201,7 @@ function summarise(def) {
   if (kind === 'resize') return { short: step.resize === 'larger' ? 'one size larger' : 'one size smaller', long: `The target is one size category ${step.resize} for ${def.duration}${def.concentration ? ' (Concentration)' : ''}, as far as there is room; its size goes back when the spell ends` };
   if (kind === 'stabilize') return { short: 'stabilise', long: 'A creature at 0 Hit Points becomes Stable' };
   if (kind === 'revive') return { short: 'revive', long: `Brings a creature that died within the last ${step.within === 1 ? (step.unit ?? 'minute') : `${step.within} ${step.unit ?? 'minute'}s`} back to life with ${step.revive === 'max' ? 'all its Hit Points' : `${step.revive} Hit Point${step.revive === 1 ? '' : 's'}`}` };
+  if (kind === 'dispel' && step.zones) return { short: 'end spells', long: `Ends ${step.zones.join(', ')} spells of level ${step.dispel} or lower whose area overlaps its own` };
   if (kind === 'dispel') return { short: 'end spells', long: `Ends spells of level ${step.dispel} or lower on it; a check against DC ${step.dc} plus the level for each higher one` };
   if (kind === 'eachTurn') return { short: 'each turn', long: `At the start of each of its turns for ${def.duration}${def.concentration ? ' (Concentration)' : ''}: ${step.eachTurn.map((x) => ('heal' in x ? `heal ${x.heal}${x.addMod ? ' + the spellcasting modifier' : ''}` : 'tempHp' in x ? `${x.tempHp}${x.addMod ? ' + the spellcasting modifier' : ''} Temporary Hit Points` : 'damage' in x ? `${x.damage} ${x.type} damage` : 'save' in x ? `a ${x.save.toUpperCase()} save` : 'the DM applies a part')).join(', ')}` };
   if (kind === 'extraAction') return { short: 'extra action', long: `An additional action on each of its turns, for ${def.duration}${def.concentration ? ' (Concentration)' : ''}: only ${step.extraAction.map((k) => (k === 'attack' ? 'the Attack action (one attack only)' : cap(k))).join(', ')}` };
@@ -454,7 +455,7 @@ export function begin(s, { steps, actor, targets, src, shared = null, whole = fa
     : { kind: 'each', steps, t: 0, actor, targets, src, shared });
   // A `water` step (Control Water) acts once for the cast, on the cells of its area, whether or not a creature stands in the area: it has a frame of its own, run first (the stack runs the last
   // pushed), which also says the spell's `manual` steps (they are said once, the `told` marks being shared with the creatures' frames, and an area with nobody in it would say nothing).
-  if (targets !== null && steps.some((st) => 'water' in st || 'overgrow' in st || 'wall' in st || st.once === true)) {
+  if (targets !== null && steps.some((st) => 'water' in st || 'overgrow' in st || 'wall' in st || st.once === true || ('dispel' in st && (st.zones !== undefined || src.at !== undefined)))) {
     const told = {};
     s.stack.at(-1).told = told;
     s.stack.push({ kind: 'seq', steps, path: '', i: 0, actor, target: null, src, shared: null, told, once: true });
@@ -551,7 +552,7 @@ function keepSaved(s, f, t) {
 function exec(s, ev, kit, f, step, at) {
   const t = f.target === null ? null : s.entities[f.target];
   const kind = stepKind(step);
-  if (f.once && kind !== 'water' && kind !== 'overgrow' && kind !== 'manual') return;      // the once-only frame of `begin`: the rest is for the creatures
+  if (f.once && kind !== 'water' && kind !== 'overgrow' && kind !== 'manual' && !(kind === 'dispel' && (step.zones !== undefined || f.src.at !== undefined))) return;      // the once-only frame of `begin`: the rest is for the creatures
   const handOver = (text, partial) => ev.push({ type: 'manual', actor: f.actor, name: f.src.name, text, ...(partial ? { partial: true } : {}) });
   const branch = (name, extra = {}) => {
     if (step[name]) s.stack.push({ kind: 'seq', steps: step[name], path: `${at}.${name}.`, i: 0, actor: f.actor, target: f.target, src: f.src, shared: f.shared,
@@ -573,6 +574,11 @@ function exec(s, ev, kit, f, step, at) {
   if (kind === 'water') {
     if (f.target !== null) return;
     return controlWaterStep(s, ev, f, step, handOver);
+  }
+  // Dispel Magic aimed at a place (`src.at`) and Daylight or Sunburst's `zones`: once for the cast, on the lasting effects whose area it names (rolls.js `dispelArea`); the creatures' frames leave it alone.
+  if (kind === 'dispel' && (step.zones !== undefined || f.src.at !== undefined)) {
+    if (f.target !== null) return;
+    return kit.dispel(s, null, step, ev, f);
   }
   // Plant Growth: once for the cast, on the tiles of its area (map.js `overgrow`); the same once-only frame as Control Water.
   if (kind === 'overgrow') {

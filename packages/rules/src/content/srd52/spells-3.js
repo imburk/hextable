@@ -130,11 +130,11 @@ export const spells3 = [
     duration: "1 hour", concentration: false, ritual: false,
     target: {"area": {"shape": "sphere", "size": 60}},
     terrain: {"light": 60},
-    effects: [{"manual": "Daylight: the sphere is Bright Light with Dim Light 60 feet beyond it, which the engine applies from the point aimed at for the hour. The alternative (cast on an unworn, uncarried object so the sunlight fills a 60-foot Emanation from it, and covering the object blocks it) is the DM's, and so is dispelling Darkness made by a spell of level 3 or lower that the light overlaps."}],
+    effects: [{"dispel": 3, "zones": ["darkness"]}, {"manual": "Daylight: the sphere is Bright Light with Dim Light 60 feet beyond it, which the engine applies from the point aimed at for the hour. The alternative (cast on an unworn, uncarried object so the sunlight fills a 60-foot Emanation from it, and covering the object blocks it) is the DM's. Darkness made by a spell of level 3 or lower that the sphere overlaps is dispelled: the engine ends one that kept an area, and tells the DM of one that kept none, which the DM ends if it overlaps."}],
     kinds: ["utility"],
     roll: "none",
     tier: "assist", checked: true,
-    text: "Sunlight fills a 60-foot-radius sphere (Bright Light, with Dim Light 60 feet more) for an hour. The engine lights the sphere; the DM runs the version cast on an object and dispels overlapping Darkness from a spell of level 3 or lower.",
+    text: "Sunlight fills a 60-foot-radius sphere (Bright Light, with Dim Light 60 feet more) for an hour, and ends any Darkness from a spell of level 3 or lower that its area overlaps. The engine lights the sphere and ends such a Darkness where it kept an area; a Darkness that kept none is the DM's to end, and the DM runs the version cast on an object.",
   },
   {
     id: "dispel-magic", name: "Dispel Magic", source: "SRD 5.2.1",
@@ -146,7 +146,7 @@ export const spells3 = [
     kinds: ["utility"],
     roll: "none",
     tier: "assist", checked: true,
-    text: "Ends ongoing spells on one creature in range: every one of level 3 or lower, or no higher than the slot used; for each higher one the caster makes a spellcasting ability check against DC 10 plus that spell's level and ends it on a success. The engine does this for a creature and the spells it tracks on it, and for a glyph the party has found, each ending whole. Aimed at any other object, a zone or changed ground, or at magic the engine did not cast, the DM ends it.",
+    text: "Ends ongoing spells on one creature, object or magical effect in range: every one of level 3 or lower, or no higher than the slot used; for each higher one the caster makes a spellcasting ability check against DC 10 plus that spell's level and ends it on a success. The engine does this for a creature and the spells it tracks on it, for a glyph the party has found, and for a place the caster can see: each lasting spell whose zone or changed ground covers it, one at a time, each ending whole. Aimed at any other object, at a spell that keeps no area on the ground, or at magic the engine did not cast, the DM ends it. The engine does not judge heights: a spell's whole column counts.",
   },
   {
     id: "fear", name: "Fear", source: "SRD 5.2.1",

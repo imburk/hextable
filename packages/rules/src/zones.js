@@ -87,6 +87,27 @@ export function holds(s, fx, t) {
   return true;
 }
 
+// The columns a lasting effect covers now, as a Set of `col` keys, or null when it keeps no area (a spell whose steps the DM applies: Darkness has none). A zone or changed
+// ground (`fx.terrain`) that stays where it was laid out is its `hexes`; one that follows a creature (an Emanation: Spirit Guardians, an aura, a Shell) is the cells round that
+// creature now, as `holds` counts them (a creature that is gone, or dead, leaves it none). Heights are not judged: the columns are what Dispel Magic at a place and a spell's
+// "overlaps" read (docs/specs/rules-expansion.md, "Build notes: Dispel Magic at a place").
+export function areaCells(s, fx) {
+  const out = new Set();
+  let any = false;
+  for (const a of [fx.zone, fx.terrain]) {
+    if (!a?.area) continue;
+    const follows = a.follows, own = Array.isArray(a.hexes) && a.hexes.length ? a.hexes : null;
+    if (follows) {
+      const c = s.entities[follows];
+      if (!c || c.dead || !c.pos) { any = true; continue; }
+      const G = gridOf(s.map), n = a.area.size / FT;
+      for (const k of (G.kind === 'square' ? squareAround(boxOf(footprint(c, c.pos, G)), n, s.settings?.areaFill ?? 'round') : G.range(c.pos, n)).map(col)) out.add(k);
+      any = true;
+    } else if (own) { for (const k of own) out.add(k); any = true; }
+  }
+  return any ? out : null;
+}
+
 const where = (t) => `${t.pos.q},${t.pos.r},${t.pos.z}`;
 // Which zones hold each living creature now: { id: Set(fx ids) }. Taken before something moves,
 // to compare with after.
