@@ -108,6 +108,7 @@ const REGISTRY = {
   species: ['species'],
   speciesplay: ['speciesplay'],
   drift: ['drift'],
+  wallshape: ['wallshape'],
 };
 
 const only = process.env.SMOKE_ONLY;
