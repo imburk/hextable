@@ -59,8 +59,8 @@ test("companions, classes and drawer are each alone; meld, legendary, wallpick, 
   }
 });
 
-test("the bins are about 10 minutes: none over 16, and only a lone pass is over 11", () => {
-  for (const x of bins()) assert.ok(x.minutes <= 16 && (x.minutes <= 11 || x.passes.length === 1), `${x.group}: ${x.minutes} minutes for ${x.passes.length} passes`);
+test("the bins are 10 to 12 minutes of passes (a bin is `minutes` less 0.5 overhead): none over 16, and only a lone pass is over 12", () => {
+  for (const x of bins()) assert.ok(x.minutes <= 16 && (x.minutes <= 12.5 || x.passes.length === 1), `${x.group}: ${x.minutes} minutes for ${x.passes.length} passes`);
 });
 
 test("smoke.yml and ci.yml skip a tree already tested: a `tree` job gates the smoke, stress and rest jobs, and `check` still requires the rest", () => {

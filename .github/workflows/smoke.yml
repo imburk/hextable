@@ -1,7 +1,7 @@
 name: Smoke
 
 # Browser smoke passes (scripts/smoke.mjs) in headless Chromium with SwiftShader.
-# The passes are packed into bins of about 10 minutes (`matrix.include` below): one job is one `npm run smoke` with several names, so the server is built and
+# The passes are packed into bins of 10 to 12 minutes (first-fit, 12 minutes of passes at most) (`matrix.include` below): one job is one `npm run smoke` with several names, so the server is built and
 # Chromium started once. Names must be keys of REGISTRY in scripts/smoke.mjs; packages/client/test/smoke-matrix.test.js checks that each runs in exactly one job,
 # and that `companions`, `classes` and `drawer` are each alone in their bin and `meld legendary wallpick bring standin` share only the two `short` bins (a flake there costs a short re-run).
 # To add a pass: add its name to the bin with the fewest planned minutes (and add its minutes to that bin's `minutes`).
@@ -92,27 +92,24 @@ jobs:
           - {group: drawer, minutes: 10.9, timeout: 22, passes: 'drawer'}
           - {group: short1, minutes: 8.6, timeout: 18, passes: 'legendary wallpick meld'}
           - {group: short2, minutes: 7.5, timeout: 17, passes: 'standin bring'}
-          - {group: g01, minutes: 12.3, timeout: 24, passes: 'again'}
-          - {group: g02, minutes: 11.2, timeout: 22, passes: 'paneltabs'}
-          - {group: g03, minutes: 10.5, timeout: 21, passes: 'homebrew-solo walls'}
-          - {group: g04, minutes: 10.5, timeout: 21, passes: 'menuclose reactions'}
-          - {group: g05, minutes: 10.5, timeout: 21, passes: 'homebrew-table maps pinch'}
-          - {group: g06, minutes: 10.4, timeout: 21, passes: 'mychars leap'}
-          - {group: g07, minutes: 10.2, timeout: 21, passes: 'homebrew-subclass armed'}
-          - {group: g08, minutes: 10.5, timeout: 21, passes: 'slotforms cast-aims spellcard'}
-          - {group: g09, minutes: 10.5, timeout: 21, passes: 'grapple allowance'}
-          - {group: g10, minutes: 10.5, timeout: 21, passes: 'base upcast import'}
-          - {group: g11, minutes: 10.5, timeout: 21, passes: 'actionpanel items aimrange'}
-          - {group: g12, minutes: 10.5, timeout: 21, passes: 'stonewall feedback swapstab'}
-          - {group: g13, minutes: 10.5, timeout: 21, passes: 'circle drift newgame ping'}
-          - {group: g14, minutes: 10.5, timeout: 21, passes: 'formation homebrew-choice wallshape healthbars'}
-          - {group: g15, minutes: 10.5, timeout: 21, passes: 'imbue prompt square todo'}
-          - {group: g16, minutes: 10.5, timeout: 21, passes: 'spawnfind timeline levelup dice interface'}
-          - {group: g17, minutes: 10.5, timeout: 21, passes: 'scenes undobar speciesplay three followfight'}
-          - {group: g18, minutes: 10.5, timeout: 21, passes: 'defeat rewards three-parity dieconfirm log beats'}
-          - {group: g19, minutes: 10.5, timeout: 21, passes: 'link bringchar water species rolledhp models'}
-          - {group: g20, minutes: 10.5, timeout: 21, passes: 'cubes portal menushift placeaim keys windows fly destaim'}
-          - {group: g21, minutes: 9.4, timeout: 20, passes: 'seating editorbar glyph symbol breath objectaim controls waterdepth overgrowth strikefirst pitdepth newversion'}
+          - {group: g01, minutes: 12.5, timeout: 24, passes: 'again beats'}
+          - {group: g02, minutes: 12.5, timeout: 24, passes: 'paneltabs ping'}
+          - {group: g03, minutes: 12.2, timeout: 24, passes: 'homebrew-solo armed'}
+          - {group: g04, minutes: 12.5, timeout: 24, passes: 'menuclose cast-aims objectaim'}
+          - {group: g05, minutes: 12.5, timeout: 24, passes: 'homebrew-table actionpanel pinch'}
+          - {group: g06, minutes: 12.5, timeout: 24, passes: 'mychars grapple'}
+          - {group: g07, minutes: 12.5, timeout: 24, passes: 'homebrew-subclass slotforms pitdepth'}
+          - {group: g08, minutes: 12.5, timeout: 24, passes: 'base stonewall models'}
+          - {group: g09, minutes: 12.2, timeout: 24, passes: 'allowance upcast items'}
+          - {group: g10, minutes: 12.5, timeout: 24, passes: 'leap maps feedback walls'}
+          - {group: g11, minutes: 12.5, timeout: 24, passes: 'circle drift newgame formation spellcard'}
+          - {group: g12, minutes: 12.5, timeout: 24, passes: 'homebrew-choice wallshape imbue prompt log'}
+          - {group: g13, minutes: 12.5, timeout: 24, passes: 'square todo spawnfind reactions healthbars'}
+          - {group: g14, minutes: 12.2, timeout: 24, passes: 'timeline levelup dice scenes undobar'}
+          - {group: g15, minutes: 12.4, timeout: 24, passes: 'speciesplay three defeat rewards three-parity menushift'}
+          - {group: g16, minutes: 12.5, timeout: 24, passes: 'dieconfirm link bringchar water species swapstab portal'}
+          - {group: g17, minutes: 12.5, timeout: 24, passes: 'rolledhp cubes aimrange placeaim keys windows fly seating import breath'}
+          - {group: g18, minutes: 8.5, timeout: 18, passes: 'editorbar glyph followfight destaim symbol controls waterdepth overgrowth strikefirst newversion interface'}
     env:
       # The runner image has Google Chrome and the libraries it needs; the browser is not downloaded and nothing is installed with apt.
       # The next step unsets this if the image has no Chrome.
