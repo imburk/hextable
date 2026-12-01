@@ -275,6 +275,9 @@ const FIXTURES = [
   // #1132: damage dealt to the attacker of a melee hit from within 5 feet (`retort`), of the type that answers the one chosen (`opposite`), and one of a named type.
   base('answering-flame', 'Answering Flame', { level: 4, school: 'evocation', duration: '10 minutes', target: { self: true }, choice: { of: 'damageType', from: ['cold', 'fire'] }, tier: 'auto',
     effects: [{ modifier: { on: 'damage.taken', op: 'resist', types: ['chosen'] } }, { modifier: { on: 'attack.received', op: 'retort', value: '2d8', types: ['chosen'], opposite: true, when: ['within5', 'melee'] } }, { modifier: { on: 'attack.received', op: 'retort', value: '1d6', types: ['lightning'], when: ['melee'] } }] }),
+  // #1148: the damage the warded creature takes is taken by the caster too (`mirror`), while the two are within so many feet.
+  base('shared-ward', 'Shared Ward', { level: 2, school: 'abjuration', duration: '1 hour', target: { creature: { count: 1 } }, tier: 'auto',
+    effects: [{ modifier: { on: 'damage.taken', op: 'mirror', within: 60 } }, { modifier: { on: 'damage.taken', op: 'resist' } }] }),
 ];
 
 const readingOf = (e) => { const r = readEntry('spell', e); return [`== ${e.id}`, ...r.lines, ...r.doesNot.map((x) => `DM: ${x}`), ...r.problems.map((x) => `PROBLEM: ${x}`), ''].join('\n'); };

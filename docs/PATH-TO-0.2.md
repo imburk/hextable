@@ -518,7 +518,7 @@ repo; no test, smoke run or browser was run.
 | spike-growth | 2 | manual | Inside an area, or an area that moves |
 | spiritual-weapon | 2 | manual | Summons and things that act |
 | suggestion | 2 | assist | Forced behaviour and orders |
-| warding-bond | 2 | assist | A trigger with no hook |
+| warding-bond | 2 | assist | ~~A trigger with no hook~~ (built, #1148: `mirror` on damage.taken); the willing target and the rings are the DM's |
 | web | 2 | assist | How an effect ends |
 | zone-of-truth | 2 | assist | Forced behaviour and orders |
 | animate-dead | 3 | assist | Summons and things that act |

@@ -1896,3 +1896,18 @@ It is aimed at the caster alone.
 It lasts up to 10 minutes. The engine times it, and when it ends, so does everything it put on creatures.
 Tier: auto. The engine rolls and applies all of this.
 Not checked against any rulebook.
+
+== hb-test-shared-ward
+"Shared Ward" (level 2 abjuration, 60 feet, action, 1 hour).
+Components: Verbal and Somatic (speaking it gives away a hidden caster).
+On the spell lists of: wizard.
+Sorted under: utility.
+Its roll: no attack roll and no saving throw (read from its steps, since the entry does not say).
+One creature within 60 feet gets a share in the damage it takes: each time it takes damage (after its own Resistance and the rest), the spell's caster takes the same amount, of the same type and through its own defences; the spell ends when the two are more than 60 feet apart or the caster is at 0 Hit Points.
+  It lasts as long as the spell.
+It gets Resistance to all damage.
+  It lasts as long as the spell.
+The caster picks the creatures, each one only once; a wall between the caster and a creature keeps it from being picked.
+It lasts up to 1 hour. The engine times it, and when it ends, so does everything it put on creatures.
+Tier: auto. The engine rolls and applies all of this.
+Not checked against any rulebook.

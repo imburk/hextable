@@ -4116,3 +4116,30 @@ const holdEnded = (hidden, plain) => {
   assert.ok(byName(hidden.w, "Ghost").dead && !byName(plain.w, "Ghost").dead, "one world's concentrator died, the other's lived");
 };
 shieldCase("concentrates on a spell holding the fighter, and dies or loses it", (w) => holdFor(w, 1), (w) => holdFor(w, 900, -100), false, holdSteps, holdEnded);
+
+// ---- Warding Bond (#1148): a caster the party cannot know of shares the damage a party creature takes ----
+// The fighter is warded by a spell of "Ghost", a creature the DM has hidden: the bond is on the party's creature (its Resistance and the effect are the party's to see), but the caster is not. The fighter takes damage;
+// what differs between the worlds is what the share does to the Ghost (it takes it, it is immune, it is killed by it, or it is beyond 60 feet and the bond ends before it). The players must be sent the same bytes.
+function bonded(w) {
+  const s = w.state;
+  for (const id of Object.keys(s.entities)) if (s.entities[id].side !== "party") delete s.entities[id];
+  for (let q = -12; q <= 24; q++) for (let r = -8; r <= 8; r++) s.map.levels[0].tiles[`${q},${r}`] = { t: "grass" };
+  w.must({ type: "setting", key: "autoEngage", value: false });
+  for (const [id, q, r] of [["fighter", 0, 0], ["rogue", -4, 0], ["cleric", -4, 1], ["wizard", -4, 2]]) w.must({ type: "place", actor: id, to: { q, r } });
+  w.must({ type: "spawn", monster: "goblin-warrior", at: { q: 2, r: 0 }, name: "Ghost", hidden: true });
+  const g = byName(w, "Ghost");
+  Object.assign(g, { hp: 900, maxHp: 900 });
+  const fx = startEffect(s, { name: "Warding Bond", spell: "warding-bond", source: g.id, duration: "1 hour" });
+  fx.parts.push({ target: "fighter", modifier: { on: "damage.taken", op: "mirror", within: 60 } }, { target: "fighter", modifier: { on: "damage.taken", op: "resist" } });
+  Object.assign(s.entities.fighter, { hp: 500, maxHp: 500 });
+}
+const bondSteps = [{ by: "dm", act: { type: "harm", actor: "fighter", amount: 40, dtype: "fire" } }];
+const bondCase = (label, hide, plain, check = () => {}) => test(`warding bond: a hidden caster that ${label} is sent the same as when it was not`, () => {
+  const { hidden, plain: pl } = twin({ players: ["Pat"], seed: 7, setup: bonded, steps: bondSteps }, { hide, plain });
+  assert.equal(byName(hidden.w, "Ghost").hp === 900, false, "the hidden case happened: the share was dealt to the Ghost");
+  assert.ok(!JSON.stringify(hidden.raw.Pat).includes("takes the same damage"), "the share's note names the caster as its id, so a player is not told of it");
+  check(hidden, pl);
+});
+bondCase("takes the share", (w) => {}, (w) => { byName(w, "Ghost").hp = 900; byName(w, "Ghost").immune = ["fire"]; });
+// (A caster the share kills, or one too far away, ends the bond on the fighter in one world and not in the other, and the fighter's Resistance with it: that the party sees, as it sees any spell of its creature end, and it is told "it ended", with no name and no reason (view.js).
+// The twin has no stand-in world for that, so it is not made one.)

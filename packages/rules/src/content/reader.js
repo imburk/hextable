@@ -1834,7 +1834,7 @@ function modPhrase(m, at) {
   if (op === 'mirror') {      // #1148: Warding Bond, the damage shared with the caster
     if (hook !== 'damage.taken' || !isInt(m.within) || m.within < 5 || m.within > 120) { this.bad(`${at}: mirror is on damage.taken, with \`within\` feet (5 to 120).`); return 'a shared damage the reader cannot read'; }
     this.num(`${at}.within`, m.within, 'feet');
-    return `each time the creature takes damage (after its own Resistance and the rest), the spell's caster takes the same amount, of the same type and through its own defences; the spell ends when the two are more than ${m.within} feet apart or the caster is at 0 Hit Points`;
+    return `a share in the damage it takes: each time it takes damage (after its own Resistance and the rest), the spell's caster takes the same amount, of the same type and through its own defences; the spell ends when the two are more than ${m.within} feet apart or the caster is at 0 Hit Points`;
   }
   if (op === 'critDie') {      // #1042: more of the weapon's own die on a Critical Hit
     const n = m.value;
