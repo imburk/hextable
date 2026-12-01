@@ -11,8 +11,8 @@ import { flyby, incapacitated, incapacitatedBy, leapOf, modifiers, speedOf, ward
 import { CONTENT, TILES } from '../content/index.js';
 import { SIZES } from '../content/sizes.js';
 import { SIZES as SIZE_LIST } from '../content/schema.js';
-import { actTime, ARENA_RADIUS, ask, clear, control, current, ent, fail, fighters, fleetFree, fleetOf, hostile, inFight, less, living, mountOf, need, payAction, riderOf, spot, steering, turnBudget, unblocked, up } from './shared.js';
-import { circlesFor, shellSeen, shellsFor, creatureType, airspace, aloft, flies, held, along, beyond, footingOf, dragBlocked, draggedBy, landingFits, pullFeet, riderLanding, below, carry, fitsOn, partnerOf, byMarch, KEEP_UP, peril, captureSlots, frameOf, presetSlots, SHAPES, slotPoint, slotsFor, validSlot, walkFace, feetLeft, findable, findDC, inItsFight, joinEncounter, lookAround, moveOptions, NOTICE_FEET, objectName, objectZ, reveal, route, setObject, trailOf, unfollow, unhide } from './world.js';
+import { actTime, ARENA_RADIUS, ask, blocked, clear, control, current, ent, fail, fighters, fleetFree, fleetOf, hostile, inFight, less, living, mountOf, need, payAction, riderOf, spot, steering, turnBudget, unblocked, up } from './shared.js';
+import { circlesFor, shellSeen, shellsFor, creatureType, airspace, aloft, flies, held, along, beyond, footingOf, dragBlocked, draggedBy, landingFits, pullFeet, riderLanding, below, carry, fitsOn, partnerOf, byMarch, KEEP_UP, peril, captureSlots, frameOf, presetSlots, SHAPES, slotPoint, slotsFor, validSlot, walkFace, feetLeft, findable, findDC, inItsFight, joinEncounter, lookAround, moveOptions, NOTICE_FEET, objectName, objectZ, reveal, route, setObject, trailOf, unfollow, unhide , passes} from './world.js';
 import { abilityCheck, condition, passive } from './rolls.js';
 import { difficultAt, inShell, shellsOf } from '../terrain.js';
 import { endEffect } from '../durations.js';
@@ -266,6 +266,10 @@ function walk(s, e, reach, tk, ev, fighting, bud = s.encounter?.budget, unseen =
       }
     }
     const k = key(step);
+    // Water Walk: the Bonus Action for passing between the surface and the liquid is spent as the step is taken (`move` checked it); a walk that no longer has one stops here.
+    const passing = fighting && s.encounter && !bud?.free && passes(s, e, prev, step);
+    if (passing && (s.encounter.budget.bonus < 1 || blocked(s, e, 'bonus'))) { flush(); ev.push({ type: 'note', id: e.id, text: `${e.name} has no Bonus Action to pass between the surface and the liquid (Water Walk) and stops` }); break; }
+    if (passing) s.encounter.budget.bonus--;
     const was = e.pos, zonesBefore = snapshot(s);
     e.pos = step; seg.push(step); prev = step; walked.push(step);
     carry(s, e);
@@ -625,14 +629,14 @@ function moveOn(s, a, ctx, ev, own) {
     if (own.give && fighting && !steed) bud = own.give;               // a legendary action's move: a budget of its own (legendaryMove, below)
     else if (fighting && !bud && !steering(s, e) && !steed && current(s) !== e.id && owedFeet(s, e) > 0) bud = own.bud = { move: owedFeet(s, e), dashes: 0, diagonals: owedDiag(s, e), free: true };
     if (fighting && !bud) fail(steering(s, e) ? `${e.name} moves on ${steering(s, e).name}'s turn.` : `It isn't ${e.name}'s turn.`);
-    const reach = moveOptions(asItsTurn(s, e, bud), e, { through: true });
+    const reach = moveOptions(asItsTurn(s, e, bud), e, { dive: true, through: true });
     // A tap names a hex; if it gives no height, the nearest surface this creature can stop on. A party mover chooses among the places the party
     // knows of (a creature it does not know of is not there): a column of water has many places to stop at, and a hidden creature in the one
     // nearest would otherwise send the mover to another, which tells the players something is there (stage E1). Likewise a place asked for by its height: with a
     // creature it does not know of standing in it, the place is still the one asked for (the creature is then found, below), never the surface above it.
     const unseen = (o) => ((!fighting && o.hidden) || hiddenFrom(o, e) || (e.side === 'party' && sightRule(s) !== 'rooms' && unknown(s, o))) && hostile(o, e);
     const hidden0 = e.side === 'party' && living(s).some((o) => o.id !== e.id && unseen(o));
-    const choose = hidden0 ? moveOptions(without(asItsTurn(s, e, bud), e, living(s).filter((o) => o.id !== e.id && unseen(o))), e, { through: true }) : reach;
+    const choose = hidden0 ? moveOptions(without(asItsTurn(s, e, bud), e, living(s).filter((o) => o.id !== e.id && unseen(o))), e, { dive: true, through: true }) : reach;
     const column = [...choose.values()].filter((n) => col(n.h) === col(a.to) && (a.to.z === undefined || n.h.z === a.to.z))
       .sort((x, y) => (y.canStop - x.canStop) || Math.abs(x.h.z - e.pos.z) - Math.abs(y.h.z - e.pos.z))[0];
     const to = column?.h ?? (a.to.z !== undefined && airspace(s.map, a.to) ? { q: a.to.q, r: a.to.r, z: a.to.z } : landing(s.map, a.to, e.pos.z));
@@ -668,7 +672,7 @@ function moveOn(s, a, ctx, ev, own) {
       let stop = beside;
       if (!stop) {
         const bare = without(asItsTurn(s, e, bud), e, living(s).filter((o) => o.id !== e.id && unseen(o)));
-        const known = moveOptions(bare, e, { through: true });
+        const known = moveOptions(bare, e, { dive: true, through: true });
         refusing = bare;                                                     // with no stop, every refusal is the plain world's: judged as if the creature were not there
         if (known.get(tk)) {
           const way = route(known, tk).slice(0, -1).reverse().find((st) => reach.get(key(st.h))?.canStop);
@@ -677,7 +681,7 @@ function moveOn(s, a, ctx, ev, own) {
         }
       }
       // With no stop at all it is refused as the plain world refuses it (below, judged in `refusing`: the locked arena, "occupied", a drag, "Too far"), never in words only a creature there would give.
-      if (stop) { tk = stop; node = reach.get(tk); refusing = asItsTurn(s, e, bud); } else node = moveOptions(refusing, e, { through: true }).get(tk);
+      if (stop) { tk = stop; node = reach.get(tk); refusing = asItsTurn(s, e, bud); } else node = moveOptions(refusing, e, { dive: true, through: true }).get(tk);
     }
     if (!node || !node.canStop) {
       if (fighting && !s.encounter.arena[col(to)]) fail("The arena is locked until the fight ends.");
@@ -691,13 +695,18 @@ function moveOn(s, a, ctx, ev, own) {
       }
       // Antilife Shell: a place only the aura stands in the way of is refused as that (a hidden caster's shell is not in `moveOptions`: it would tell the player something is there).
       // Magic Circle likewise, for a circle the party can know of (`circlesFor`): the refusal names the creature that moves and the circle, never anything inside it.
-      if ((shellsFor(s, e).length || circlesFor(s, e).length) && moveOptions(refusing, e, { through: true, unshelled: true }).get(tk)?.canStop) {
+      if ((shellsFor(s, e).length || circlesFor(s, e).length) && moveOptions(refusing, e, { dive: true, through: true, unshelled: true }).get(tk)?.canStop) {
         const circles = circlesFor(s, e), bar = circles.find((fx) => warded(s, fx, e, e.pos, to));
         if (bar) fail(bar.zone.ward.reverse ? `${bar.name} keeps ${e.name} from leaving it.` : `${bar.name} keeps ${e.name} from passing into it.`);
         if (shellsFor(s, e).length) fail(`Antilife Shell keeps ${e.name} from passing into it.`);
         fail(`${circles[0].name} bars the way.`);
       }
       fail(fighting ? `Too far. ${e.name} has ${feetLeft(s, bud.move)} ft of movement left.` : "Can't get there.");
+    }
+    // Water Walk: each step between the surface of the water and the liquid takes a Bonus Action (docs/specs/fly-swim-control.md, "Build notes (Water Walk)"); refused before anything moves. Outside a fight none is counted.
+    if (fighting && !bud?.free) {
+      const way = route(reach, tk), owed = way.filter((st, i) => passes(s, e, i ? way[i - 1].h : e.pos, st.h)).length;
+      if (owed > 0) { if (s.encounter.budget.bonus < owed || blocked(s, e, 'bonus')) fail(`${e.name} needs ${owed === 1 ? 'a Bonus Action' : `${owed} Bonus Actions`} to pass between the surface of the water and the liquid (Water Walk): it has ${s.encounter.budget.bonus < 1 ? 'none' : 'too few'} left this turn.`); }
     }
     if (dragFirst(s, e, route(reach, tk), e.side === 'party' ? unseen : null, ev)) return;
     // Moved on its own, it walks on its own: it no longer follows anyone.

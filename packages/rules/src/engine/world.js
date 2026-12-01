@@ -5,7 +5,7 @@ import { HEX, gridOf, col, key, parse, pathTo, reachable, boxMiddle, boxOf, squa
 import { d20Faces, die } from '../rng.js';
 import { CONTENT, SPELLS, TILES } from '../content/index.js';
 import { actionProfile, CUBE_AIM_MAX, loadOf, rangeAt, scaleSteps, targetCount, WORK } from '../effects.js';
-import { apart, apartAt, concealed, footprint, FT, gap, ground, hasColumn, HEADROOM, landing, measure, overlapAt, regionAt, rise, shapeOf, shown, sizeOf, STEP_FREE, STEP_MAX, surfaces, under, unseenAt, WALL_HEIGHT, waterIn } from '../space.js';
+import { apart, apartAt, concealed, footprint, FT, gap, ground, hasColumn, HEADROOM, landing, measure, overlapAt, regionAt, rise, shapeOf, shown, sizeOf, STEP_FREE, STEP_MAX, surfaces, under, unseenAt, WALL_HEIGHT, waterAt, waterIn } from '../space.js';
 import { SIZES } from '../content/sizes.js';
 import { difficultAt, inShell, shellsOf, terrainsOf } from '../terrain.js';
 import { objectKnown, regionsInSight, sightRule, tileSent, unknown } from '../vision.js';
@@ -285,6 +285,27 @@ function squareSearch(start, budget, stepsFn, rule, parity) {
   });
   return out;
 }
+// Water Walk: does this step pass between the surface of the water and the liquid below it (either way)? The SRD asks a Bonus Action of an affected
+// creature for each (docs/specs/fly-swim-control.md, "Build notes (Water Walk)"). Not a step on the surface, along the bed, or onto the shore.
+export function passes(s, e, a, b) {
+  if (!a || !b || !walksOn(s, e, 'water')) return false;
+  const wa = waterAt(s.map, a), wb = waterAt(s.map, b);
+  return !!wa && !!wb && ((a.z ?? 0) < wa.z) !== ((b.z ?? 0) < wb.z);
+}
+// Water Walk: a creature that falls onto the water it walks on goes through the surface into the liquid below (one step down, at most to the bed).
+// `fall` calls it when the fall has landed the creature. Returns whether it went in.
+export function plunge(s, t, ev) {
+  if (t.dead || !t.pos || !walksOn(s, t, 'water')) return false;
+  const w = waterAt(s.map, t.pos);
+  if (!w || (t.pos.z ?? 0) !== w.z) return false;
+  const to = { q: t.pos.q, r: t.pos.r, z: w.z - Math.min(FT, w.depth) };
+  if (to.z === t.pos.z || !waterAt(s.map, to) || living(s).some((o) => o !== t && key(o.pos) === key(to))) return false;
+  const from = { ...t.pos };
+  t.pos = to;
+  ev.push({ type: 'moved', id: t.id, path: [from, { ...to }], forced: true });
+  ev.push({ type: 'note', id: t.id, text: `${t.name} passes through the surface into the water (Water Walk: a creature that falls in does)` });
+  return true;
+}
 // The way to the place `k` that `moveOptions` found, from the first step: [{ h, cost }] with the
 // feet spent by each step's end (and, under 'alternate', `p`: whether an odd number of diagonals
 // has then been taken).
@@ -369,7 +390,8 @@ export function moveOptions(s, e, opts = {}) {
   // not end its move there: the engine has nowhere for a creature in water to be. Vertical surfaces are
   // climbed as anyone climbs (the maps have heights, not wall faces).
   const acrobat = !!e.feats?.some((f) => f.surfaces) && (e.armour ?? 'none') === 'none' && !e.shield, wet = new Set();
-  // Water Walk (a `surface` modifier): water is solid ground for it, to cross and to stop on. When the effect ends the creature is in the water, which the engine cannot show (no swimming yet): the DM places it (docs/DEBT.md W57).
+  // Water Walk (a `surface` modifier): water is solid ground for it, to cross and to stop on. When the effect ends it is in the water at the surface and swims (E1). Passing between the surface and the liquid
+  // takes a Bonus Action (`passes`, docs/specs/fly-swim-control.md, "Build notes (Water Walk)"): `opts.dive` (a `move`'s own search) offers the way down from the surface, and `move` charges each pass.
   const walker = walksOn(s, e, 'water');
   // `opts.footing`: only where it gets on foot with no climb: no face climbed up or down, no ladder or rope (what shares its footing: a formation's places, #728).
   const climbSpeed = speedOf(s, e, 'climb'), climbs = !opts.footing && s.settings.climbing !== 'off' && (walk > 0 || climbSpeed > 0);
@@ -493,6 +515,11 @@ export function moveOptions(s, e, opts = {}) {
         if (diag && !cornersFree(from, h, true)) continue;
         swim(h, n, w, diag, dz === 0);
       }
+    }
+    if (opts.dive && walker && swimsAny && !wat && wsw && from.z === wsw.z && !big) {
+      // Water Walk: from the surface straight down into the liquid below it (a Bonus Action, charged by `move`); from there it swims.
+      const h = { q: from.q, r: from.r, z: from.z - FT }, w = waterIn(columnOf(from), h.z);
+      if (w && !blocks(h) && !shelled(from, h)) swim(h, from, w, false, true);
     }
     if (flying && !grounded) {
       // Through the air: any of the grid's directions, level, up or down 5 ft, or straight up or down.
