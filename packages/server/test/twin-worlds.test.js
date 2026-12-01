@@ -3896,3 +3896,55 @@ for (const shape of ["area", "none"]) for (const state of ["alive", "gone"]) {
     assert.ok(!sent.includes('"name":"Darkness"') && !sent.includes("Lurker"), "Pat is told nothing of it");
   });
 }
+
+// ---- Darkness keeps its area (#1095): a hidden creature's Darkness, in and out of the party's sight ----
+// The sphere is Heavily Obscured and dark, which changes what a party creature sees of the cells in it. Out of the party's sight (a wall between) nothing it sees changes, so the
+// players are sent the same bytes whether the Darkness is there or not; in plain sight the cells in it go dark and are not made out, which anyone looking sees (and a twin
+// would fail: the Darkness is not hidden, though its caster is).
+const DARK_FIELD = (w) => {
+  const s = w.state;
+  for (const id of Object.keys(s.entities)) if (s.entities[id].side !== "party") delete s.entities[id];
+  for (const k of Object.keys(s.map.levels[0].tiles)) s.map.levels[0].tiles[k] = { t: "grass" };
+  s.map.walls.push({ id: "dark-wall", level: s.map.levels[0].id, a: [1.25, -100], b: [1.25, 100], kind: "wall" });       // a north-south wall just east of hex 0,0: nothing beyond it is in the party's sight
+  w.must({ type: "setting", key: "autoEngage", value: false });
+  w.must({ type: "setting", key: "sight", value: "light" });
+  for (const [id, q, r] of [["fighter", 0, 0], ["rogue", -4, 0], ["cleric", -4, 1], ["wizard", -2, 0]]) w.must({ type: "place", actor: id, to: { q, r } });
+  Object.assign(s.entities.fighter, { owner: w.ids.Pat, ownerName: "Pat", hp: 500, maxHp: 500 });
+};
+const DARK_SCRIPT = { players: ["Pat"], setup: DARK_FIELD, steps: [
+  { by: "dm", act: { type: "advanceTime", minutes: 1 } },
+  { by: "Pat", act: { type: "say", as: "fighter", text: "Anything there?" } },
+  { by: "dm", act: { type: "advanceTime", minutes: 1 } },
+] };
+// A hidden goblin that casts Darkness (the DM's own cast for it) at `hex`; then the goblin is as the state says.
+const DARK_LURK = (at, hex, state = "alive") => (w) => {
+  w.must({ type: "spawn", monster: "goblin-warrior", at, name: "Lurker", hidden: true });
+  const g = byName(w, "Lurker");
+  Object.assign(g, { hp: 500, maxHp: 500, spells: ["darkness"], slots: { 2: 1 }, slotsMax: { 2: 1 } });
+  const r = apply(w.state, { type: "cast", actor: g.id, spell: "darkness", hex, slot: 2 }, { role: "dm", userId: "dm" });
+  assert.ok(r.ok, r.error);
+  assert.ok(w.state.effects.some((x) => x.spell === "darkness" && x.terrain?.dark), "the hidden world has its Darkness");
+  g.hidden = true;                                      // the cast showed it (a creature that acts is no longer one the DM keeps hidden): hidden again, as a creature the party has never heard of
+  if (state === "dead") { g.hp = 0; g.dead = true; }
+  if (state === "gone") delete w.state.entities[g.id];
+};
+for (const state of ["alive", "dead", "gone"]) {
+  test(`darkness of a hidden creature out of the party's sight (twin, ${state}): sent the same as with none there`, () => {
+    const r = twin(DARK_SCRIPT, { hide: DARK_LURK({ q: 9, r: 2 }, { q: 10, r: 0 }, state), plain: (w) => { burn(w, { q: 9, r: 2 }); w.state.seq++; } });
+    const sent = JSON.stringify(r.hidden.raw.Pat);
+    assert.ok(!sent.includes("Lurker") && !sent.includes('"name":"Darkness"'), "Pat is told nothing of it");
+  });
+}
+test("darkness of a hidden creature in the party's sight: its area shows (the cells go dark), so the worlds differ", () => {
+  const r = twinRun(DARK_SCRIPT, { hide: DARK_LURK({ q: -4, r: 6 }, { q: -2, r: 3 }), plain: (w) => { burn(w, { q: -4, r: 6 }); w.state.seq++; } });
+  assert.ok(r.diffs.length > 0, "an observable Darkness is observed");
+});
+// Daylight, cast by the party over a Darkness a hidden creature really cast (the engine keeps its area, #1095): it ends, and the players are told what a bare cast says and nothing more.
+for (const state of ["alive", "gone"]) {
+  test(`daylight over a real Darkness of a caster the party does not know of (twin, ${state}): the Darkness ends, and the players are sent the same as with none there`, () => {
+    const r = twin(DISPEL_AT("daylight", { q: 6, r: 0 }), { hide: (w) => { DARK_LURK({ q: 9, r: 2 }, { q: 10, r: 0 }, state)(w); }, plain: (w) => { burn(w, { q: 9, r: 2 }); w.state.seq++; } });
+    const sent = JSON.stringify(r.hidden.raw.Pat);
+    assert.ok(!sent.includes('"name":"Darkness"') && !sent.includes("Lurker"), "Pat is told nothing of it");
+    assert.ok(r.hidden.raw.dm.some((m) => JSON.stringify(m).includes("effectEnd") && JSON.stringify(m).includes("Darkness")), "the DM sees it end");
+  });
+}
