@@ -32,7 +32,7 @@
   {
     "when": ["packages/rules/test/fixtures/sample-pack.json", "scripts/smoke/homebrew*.mjs"],
     "tests": ["packages/rules/test/dryrun.test.js", "packages/rules/test/homebrew-subclass.test.js"],
-    "smoke": ["homebrew"],
+    "smoke": ["homebrew-solo", "homebrew-table", "homebrew-subclass", "homebrew-choice"],
     "why": "a new sample-pack entry moves the counts and the tier line pinned in the homebrew smoke pass"
   },
   {

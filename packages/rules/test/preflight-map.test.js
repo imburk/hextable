@@ -48,12 +48,12 @@ const picked = (changed, refs = new Map()) => pick(changed, { map, registry, ref
 test("a schema or effects change picks the zone, area and reader pins", () => {
   const p = picked(["packages/rules/src/effects.js"]);
   for (const t of ["zone-caster", "dryrun-areas", "homebrew-subclass-zone", "reader", "dryrun", "homebrew-subclass"]) assert.ok(lineOf(`packages/rules/test/${t}.test.js`)(p), t);
-  assert.ok(!p.smoke.has("homebrew"));
+  assert.ok(!p.smoke.has("homebrew-solo"));
 });
 
-test("a sample-pack change picks the homebrew pass; a new action picks the history and hidden-ids tests", () => {
+test("a sample-pack change picks the homebrew passes; a new action picks the history and hidden-ids tests", () => {
   const p = picked(["packages/rules/test/fixtures/sample-pack.json"]);
-  assert.deepEqual([...p.smoke.keys()], ["homebrew"]);
+  assert.deepEqual([...p.smoke.keys()], ["homebrew-solo", "homebrew-table", "homebrew-subclass", "homebrew-choice"]);
   const q = picked(["packages/rules/src/history.js"]);
   for (const t of ["history", "hidden-ids", "apply-terrain"]) assert.ok(q.tests.has(`packages/rules/test/${t}.test.js`), t);
   assert.ok(q.tests.has("packages/client/test/feedback.test.js"));
