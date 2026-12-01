@@ -288,9 +288,9 @@ const SPELL_KEYS = ['id', 'name', 'source', 'level', 'school', 'classes', 'time'
 const STEP_KEYS = {
   attack: ['kind', 'bonus', 'advantageIf'], save: ['half', 'dc', 'advantageIf', 'types'], damage: ['type', 'times', 'withHit'], heal: ['addMod', 'atLeast'], tempHp: ['addMod', 'atLeast'], condition: ['ends', 'escape', 'largest', 'holds', 'escapeDis', 'whileHeld'],
   modifier: ['ends', 'to'], confuse: ['ends'], move: ['dir', 'largest'], fall: [], set: ['of', 'from'], reveal: [], resource: [], counter: [], teleport: ['see', 'familiarity', 'bring'], cure: [], kill: [], remains: [],
-  endConcentration: [], maxHp: [], imbue: [], grant: [], stabilize: [], resize: [], polymorph: ['cr', 'types', 'not', 'size', 'keep', 'early'], meld: [], banish: ['home'], glyph: [], portal: [], light: ['replaces'], dispel: ['dc'], revive: ['within', 'unit'], eachTurn: [], afterEnd: [], extraAction: [], endSpell: [], release: [], arm: [], command: [], ward: [], sense: ['feet'], cut: [], water: [], overgrow: [], wall: [], upfall: [], manual: [], summon: ['forms', 'types', 'variants', 'count', 'reassert', 'on', 'over', 'one', 'bond'],
+  endConcentration: [], maxHp: [], imbue: [], grant: [], stabilize: [], resize: [], polymorph: ['cr', 'types', 'not', 'size', 'keep', 'early'], meld: [], banish: ['home'], glyph: [], portal: [], light: ['replaces'], dispel: ['dc'], revive: ['within', 'unit'], eachTurn: ['atZero'], afterEnd: [], extraAction: [], endSpell: [], release: [], arm: [], command: [], ward: [], sense: ['feet'], cut: [], water: [], overgrow: [], wall: [], upfall: [], manual: [], summon: ['forms', 'types', 'variants', 'count', 'reassert', 'on', 'over', 'one', 'bond'],
 };
-const MOD_KEYS = ['on', 'op', 'value', 'types', 'scope', 'against', 'uses', 'once', 'onFail', 'cost', 'except', 'stack', 'spell', 'from', 'magic', 'when', 'atLeast', 'fades'];
+const MOD_KEYS = ['on', 'op', 'value', 'types', 'scope', 'against', 'uses', 'once', 'onFail', 'cost', 'except', 'stack', 'spell', 'from', 'magic', 'when', 'atLeast', 'fades', 'inZone'];
 
 //   ctx (all optional):
 //     pack     the id of the homebrew pack the entry belongs to. With it (or, without it, an id in the entry's own `source`, "homebrew:<pack>", or an id
@@ -1393,7 +1393,7 @@ export const STEP_SENTENCES = {
   // engine/rolls.js `eachTurn`, effects.js `turnSteps`.
   eachTurn({ st, at, depth, who, say }) {
     if (!Array.isArray(st.eachTurn) || !st.eachTurn.length || st.eachTurn.some((x) => !isObj(x) || !['heal', 'tempHp', 'damage', 'save', 'endSpell', 'manual'].includes(STEPS.find((k) => k in x)))) this.bad(`Step ${at}: an eachTurn step lists heal, tempHp, damage, save, endSpell or manual steps.`);
-    say(`At the start of each of its turns in a fight, for as long as the spell lasts, the engine runs these steps on ${who}, with the numbers of this casting:`);
+    say(`At the start of each of its turns in a fight, for as long as the spell lasts, the engine runs these steps on ${who}${st.atZero === true ? ', but only if it has 0 Hit Points then and is not dead (a creature that is up, or out of the aura a step names, gets nothing)' : ''}, with the numbers of this casting:`);
     const was = this.inTurn;
     this.inTurn = true;
     try { this.steps(st.eachTurn, `${at}.eachTurn`, depth + 1, this.it()); } finally { this.inTurn = was; }
@@ -1751,6 +1751,7 @@ function modExtras(m, at, toCaster) {
   }
   if (m.magic !== undefined && m.on === 'condition') bits.push('it holds only against a condition that a spell gives (a condition from anything else, or from the DM, is not stopped)');
   if (m.stack === false) bits.push('several of the same name do not add up');
+  if (m.inZone === true) bits.push('it holds only while the creature is inside the spell\'s Emanation, which moves with the caster (the engine asks where both stand each time it is needed, so walking out, or the caster walking away, ends it, and coming back brings it back); the caster is always inside it');
   if (m.atLeast === 1) this.num(`${at}.atLeast`, 1, 'least damage');
   if (m.atLeast === 1) bits.push('it never takes a part of the damage below 1 (a part that was 0 stays 0)');
   if (typeof m.spell === 'string') bits.push(`it holds only for the damage of ${nameOf('spells', m.spell)}`);

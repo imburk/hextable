@@ -513,11 +513,14 @@ export function modifier(s, t, mod_, ev, f, step = {}) {
   }
   const end = ending(s, step, f, ev, t);
   if (fx.bound && end.told && !end.part.ends && !Number.isInteger(mod_.uses) && mod_.fades !== 'longRest') return false;       // nothing could end it: the DM applies it and ends it
-  const { against, except, ...m } = mod_;
+  const { against, except, inZone, ...m } = mod_;
+  // `inZone` (#1086): the part keeps the size of the spell's Emanation, and modifiers.js holds the modifier only while its creature is in it. A cast with no Emanation of a size, or no caster to follow, is the DM's.
+  const aura = inZone === true ? (typeof fx.spell === 'string' && Object.hasOwn(SPELLS, fx.spell) ? SPELLS[fx.spell].def.target?.area : null) : null;
+  if (inZone === true && !(aura?.shape === 'emanation' && Number.isInteger(aura.size) && s.entities[fx.source])) return false;
   if (against === 'source' && !f.actor) return false;                 // a limit to the caster, and no caster: never a modifier that holds against everyone
   // A Hit Point maximum raised by dice (Heroes' Feast: 2d10) is rolled once for this creature, and the number is what the part keeps.
   if (m.on === 'hp.max' && m.op === 'add' && typeof m.value === 'string') m.value = Math.max(0, rollDice(s, [{ dice: m.value, name: f?.src.name ?? 'Hit Point maximum' }]).total);
-  const part = { target: holder.id, modifier: m, ...(against === 'target' ? { against: t.id } : against === 'source' && f.actor ? { against: f.actor } : {}), ...(except === 'source' && f.actor ? { except: f.actor } : {}), ...end.part };
+  const part = { target: holder.id, modifier: m, ...(against === 'target' ? { against: t.id } : against === 'source' && f.actor ? { against: f.actor } : {}), ...(except === 'source' && f.actor ? { except: f.actor } : {}), ...(inZone === true ? { inZone: aura.size } : {}), ...end.part };
   if (m.on === 'hp.max' && m.op === 'add' && typeof m.value === 'number' && !holder.dead) {
     holder.maxHp += m.value;
     holder.hp = m.value > 0 && holder.hp > 0 ? holder.hp + m.value : Math.min(holder.hp, holder.maxHp);
@@ -535,7 +538,7 @@ export function modifier(s, t, mod_, ev, f, step = {}) {
 export function eachTurn(s, t, step, f, ev) {
   const fx = f?.src.fx ? effectsOf(s).find((x) => x.id === f.src.fx) : null;
   if (!fx || fx.bound || t.dead) return false;
-  fx.parts.push({ target: t.id, turn: { steps: structuredClone(step.eachTurn), src: { name: f.src.name, ...(f.src.healMod !== undefined ? { healMod: f.src.healMod } : {}), ...(f.src.spell ? { spell: f.src.spell } : {}), ...(f.src.magic ? { magic: true } : {}), ...(f.src.dc !== undefined ? { dc: f.src.dc } : {}) } } });
+  fx.parts.push({ target: t.id, turn: { ...(step.atZero === true ? { atZero: true } : {}), steps: structuredClone(step.eachTurn), src: { name: f.src.name, ...(f.src.healMod !== undefined ? { healMod: f.src.healMod } : {}), ...(f.src.spell ? { spell: f.src.spell } : {}), ...(f.src.magic ? { magic: true } : {}), ...(f.src.dc !== undefined ? { dc: f.src.dc } : {}) } } });
   void ev;
   return true;
 }

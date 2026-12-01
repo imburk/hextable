@@ -21,11 +21,11 @@ export const spells4 = [
     time: "action", range: "self", components: ["v"],
     duration: "10 minutes", concentration: true, ritual: false,
     target: {"area":{"shape":"emanation","size":30,"choose":20}},
-    effects: [{"modifier":{"on":"damage.taken","op":"resist","types":["necrotic"]}},{"modifier":{"on":"damage.taken","op":"resist","types":["necrotic"]},"to":"caster"},{"manual":"Aura of Life: the 30-foot Emanation moves with the caster. While in it the caster and allies cannot have their Hit Point maximums reduced, and an ally with 0 Hit Points that starts its turn in it regains 1 Hit Point. The Resistance holds only while in the aura. The DM applies these and takes the Resistance from one that leaves."}],
+    effects: [{"modifier":{"on":"damage.taken","op":"resist","types":["necrotic"],"inZone":true}},{"modifier":{"on":"damage.taken","op":"resist","types":["necrotic"]},"to":"caster"},{"eachTurn":[{"heal":"+1","when":["target.ally","target.within:30"]}],"atZero":true},{"manual":"Aura of Life: the 30-foot Emanation moves with the caster. While in it the caster and allies cannot have their Hit Point maximums reduced, which the engine does not apply. The engine gives the Resistance and the 1 Hit Point only to the creatures chosen at the cast, so the DM gives them to an ally that was not chosen."}],
     kinds: ["healing", "utility"],
     roll: "none",
     tier: "assist", checked: true,
-    text: "A 30-foot aura around the caster for up to 10 minutes of Concentration: the caster and the allies chosen resist necrotic damage, which the engine applies. The DM protects their Hit Point maximums, heals a downed ally 1 Hit Point at the start of its turn in the aura, and takes the Resistance from one that leaves.",
+    text: "A 30-foot aura around the caster for up to 10 minutes of Concentration: the caster and the allies chosen resist necrotic damage while they are inside it, which the engine applies, and an ally chosen at 0 Hit Points that starts its turn in the aura regains 1 Hit Point. The DM protects their Hit Point maximums and gives the same to an ally that was not chosen.",
   },
   {
     id: "banishment", name: "Banishment", source: "SRD 5.2.1",

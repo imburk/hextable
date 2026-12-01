@@ -1425,6 +1425,58 @@
       "tier": "auto",
       "checked": false,
       "text": "One creature that fails a Constitution save is held fast and saves again at the end of each of its turns: three successes free it, three failures turn it to stone."
+    },
+    {
+      "id": "hb-sample-hush-veil",
+      "name": "Hush Veil",
+      "source": "homebrew:sample",
+      "level": 2,
+      "school": "illusion",
+      "classes": [
+        "wizard"
+      ],
+      "time": "action",
+      "range": "self",
+      "components": [
+        "v",
+        "s"
+      ],
+      "duration": "1 hour",
+      "concentration": true,
+      "ritual": false,
+      "target": {
+        "area": {
+          "shape": "emanation",
+          "size": 15
+        }
+      },
+      "effects": [
+        {
+          "modifier": {
+            "on": "check",
+            "op": "add",
+            "value": 5,
+            "scope": {
+              "skill": "stealth"
+            },
+            "inZone": true
+          }
+        },
+        {
+          "modifier": {
+            "on": "check",
+            "op": "add",
+            "value": 5,
+            "scope": {
+              "skill": "stealth"
+            }
+          },
+          "to": "caster"
+        }
+      ],
+      "tier": "auto",
+      "checked": false,
+      "text": "A hush spreads 15 feet round the caster: each creature inside it as the spell is cast adds 5 to its Dexterity (Stealth) checks, as the caster does, and only while it stays inside; the bonus stops where the hush does."
     }
   ]
 }

@@ -492,6 +492,7 @@ export function turnSteps(s, ev, kit, e) {
   for (const fx of [...effectsOf(s)]) {
     for (const p of [...fx.parts]) {
       if (p.ended || !p.turn || p.target !== e.id || !effectsOf(s).includes(fx) || e.dead) continue;
+      if (p.turn.atZero === true && !(e.hp <= 0)) continue;                        // `atZero` (Aura of Life): only a creature that is down
       const floor = s.stack?.length ?? 0;
       begin(s, { steps: structuredClone(p.turn.steps), actor: s.entities[fx.source] ? fx.source : e.id, targets: [e.id], src: { ...structuredClone(p.turn.src), turn: true, fxEnd: fx.id } });
       run(s, ev, kit, floor);
