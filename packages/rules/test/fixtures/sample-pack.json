@@ -1477,6 +1477,42 @@
       "tier": "auto",
       "checked": false,
       "text": "A hush spreads 15 feet round the caster: each creature inside it as the spell is cast adds 5 to its Dexterity (Stealth) checks, as the caster does, and only while it stays inside; the bonus stops where the hush does."
+    },
+    {
+      "id": "hb-sample-dawn-wash",
+      "name": "Dawn Wash",
+      "source": "homebrew:sample",
+      "level": 3,
+      "school": "evocation",
+      "classes": [
+        "cleric"
+      ],
+      "time": "action",
+      "range": 60,
+      "components": [
+        "v",
+        "s"
+      ],
+      "duration": "instant",
+      "concentration": false,
+      "ritual": false,
+      "target": {
+        "area": {
+          "shape": "sphere",
+          "size": 20
+        }
+      },
+      "effects": [
+        {
+          "dispel": 3,
+          "zones": [
+            "hb-sample-gloom-snare"
+          ]
+        }
+      ],
+      "tier": "assist",
+      "checked": false,
+      "text": "A wash of dawn light fills a sphere and ends any Gloom Snare of level 3 or lower whose area it overlaps. A Gloom Snare that keeps no area is left to the DM to end."
     }
   ]
 }

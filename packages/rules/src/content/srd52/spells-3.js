@@ -146,7 +146,7 @@ export const spells3 = [
     kinds: ["utility"],
     roll: "none",
     tier: "assist", checked: true,
-    text: "Ends ongoing spells on one creature, object or magical effect in range: every one of level 3 or lower, or no higher than the slot used; for each higher one the caster makes a spellcasting ability check against DC 10 plus that spell's level and ends it on a success. The engine does this for a creature and the spells it tracks on it, for a glyph the party has found, and for a place the caster can see: each lasting spell whose zone or changed ground covers it, one at a time, each ending whole. Aimed at any other object, at a spell that keeps no area on the ground, or at magic the engine did not cast, the DM ends it. The engine does not judge heights: a spell's whole column counts.",
+    text: "Ends ongoing spells on a creature, object or magical effect in range: every one of level 3 or lower, or no higher than the slot used; for each higher one the caster makes a spellcasting ability check against DC 10 plus its level. The engine does this for a creature, a glyph the party has found, and a place in range with a clear line to it (each lasting spell whose zone or changed ground covers it; heights are not judged). The DM ends any other object, a spell that keeps no area, and magic the engine did not cast.",
   },
   {
     id: "fear", name: "Fear", source: "SRD 5.2.1",

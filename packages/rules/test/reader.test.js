@@ -52,6 +52,9 @@ const FIXTURES = [
     effects: [{ modifier: { on: 'ac', op: 'baseAc', value: { base: 13, ability: 'dex' } }, ends: { on: 'armour' } }] }),
   base('mercy-touch', 'Mercy Touch', { level: 0, range: 15, target: { creature: { count: 1 } }, effects: [{ stabilize: true }], higher: { range: { 5: 30, 11: 60, 17: 120 } } }),
   base('unravel', 'Unravel', { level: 3, school: 'abjuration', range: 120, target: { creature: { count: 1 } }, tier: 'assist', effects: [{ dispel: 3, dc: 10 }] }),
+  // Dispel Magic's own target (a creature, or a glyph, or a place: #1091) and Daylight's and Sunburst's `zones` dispel.
+  base('unbind-place', 'Unbind Place', { level: 3, school: 'abjuration', range: 120, target: { creature: { count: 1 }, object: {} }, tier: 'assist', effects: [{ dispel: 3, dc: 10 }] }),
+  base('dawn-sweep', 'Dawn Sweep', { level: 3, school: 'evocation', range: 60, target: { area: { shape: 'sphere', size: 20 } }, tier: 'assist', effects: [{ dispel: 3, zones: ['gloom-snare', 'dusk-veil'] }] }),
   base('heroic-vigor', 'Heroic Vigor', { level: 2, school: 'enchantment', range: 'touch', duration: '1 minute', concentration: true, target: { creature: { count: 1 } }, tier: 'assist',
     effects: [{ modifier: { on: 'condition', op: 'immune', scope: { condition: 'frightened' } } }, { eachTurn: [{ tempHp: '+0', addMod: true }, { heal: '1d4+1' }, { manual: 'Its wounds close a little more.' }] }] }),
   base('slow-burn', 'Slow Burn', { level: 1, range: 30, duration: '1 minute', target: { creature: { count: 1 } }, tier: 'auto',

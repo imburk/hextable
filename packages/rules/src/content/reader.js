@@ -671,7 +671,7 @@ class Reading {
     }
     if (this.mon) return;
     if (t.object && t.creature) this.line(`Instead of a creature the cast may name (\`object\`) a glyph the party has found (Glyph of Warding, Symbol) within ${typeof d.range === 'number' ? `${d.range} feet` : 'range'} in a clear line, the caster not Blinded: the spell the glyph holds ends by the same rule, by the level it was cast at, and the glyph comes off the map. A glyph the party does not know of is refused as an object that is not there, and a glyph that has gone off is the DM's.`);
-    if (t.object && t.creature) this.line(`Or it may name (\`hex\`) a place within ${typeof d.range === 'number' ? `${d.range} feet` : 'range'} that the caster can see: then every lasting spell whose zone, or whose changed ground, covers that place meets the same rule, one at a time (a spell with no area on the ground is not found that way). A place the party has not seen is refused, as one that is not there.`);
+    if (t.object && t.creature) this.line(`Or it may name (\`hex\`) a place within ${typeof d.range === 'number' ? `${d.range} feet` : 'range'} with a clear line to it: then every lasting spell whose zone, or whose changed ground, covers that place meets the same rule, one at a time (a spell with no area on the ground is not found that way). A place the party has not seen is refused, as one that is not there.`);
     else if (t.object) this.line(`It is aimed at one map object that the cast names (\`object\`): the caster must not be Blinded, some part of the object must be within ${typeof d.range === 'number' ? `${d.range} feet` : 'range'} in a clear line, and it must be a thing that can be locked (an object with an unlock use). A player cannot name an object the party does not know of: the refusal is the same as for an object that is not there. Nothing is spent if the cast is refused.`);
     if (t.wall) this.line(`It is aimed at a point on a wall of the map that the cast names (\`wall\`: level, x, y in feet): the caster must not be Blinded, the point must be within the caster's reach (${d.range === 'touch' ? 'touch, 5 feet' : `${d.range} feet`}) and on a wall, not a window, a rail or a curtain. A player cannot name a wall the party does not know of: the refusal is the same as for a point on no wall. Nothing is spent if the cast is refused.`);
     if (t.self && !isObj(d.hit) && d.zone === undefined && !this.def.effects?.some?.((st) => isObj(st) && 'summon' in st)) this.line('It is aimed at the caster alone.');
@@ -1388,8 +1388,8 @@ export const STEP_SENTENCES = {
     if (isInt(st.dispel)) this.num(`${at}.dispel`, st.dispel, 'spell level'); else this.bad(`Step ${at}: the dispel step has no whole spell level.`);
     if (st.zones !== undefined) {
       if (!Array.isArray(st.zones) || !st.zones.length) this.bad(`Step ${at}: the dispel step's zones are not a list of spell ids.`);
-      const named = (Array.isArray(st.zones) ? st.zones : []).map((z) => String(z).replace(/-/g, ' ')).join(', ');
-      say(`Ends every lasting ${named} spell of level ${st.dispel} or lower whose area overlaps this spell's area, with no check. A higher one stands.`);
+      const named = (Array.isArray(st.zones) ? st.zones : []).map((z) => String(z)).join(', ');
+      say(`Ends every lasting spell with one of these ids (${named}) that was cast at level ${st.dispel} or lower and whose area overlaps this spell's area, with no check. A higher one stands.`);
       this.line('The engine finds the area of a zone, or of ground a spell changed, where it keeps one; a spell whose steps the DM applies keeps none, and the DM is told to end it if it overlaps. What the party does not know of is ended without a word to the players.', depth + 1);
       return this.dm(`Step ${at}: ending spells that keep no area, and magic that is no spell cast through the engine.`);
     }

@@ -161,13 +161,47 @@ On the spell lists of: wizard.
 Sorted under: utility.
 Its roll: no attack roll and no saving throw (read from its steps, since the entry does not say).
 Every ongoing spell on one creature within 120 feet ends if it was cast at level 3 or lower, or no higher than the slot this was cast with. For each higher one the caster makes an ability check with its spellcasting ability against DC 10 plus the level of that spell, and on a success that spell ends.
-  Each spell ends whole, on every creature it is on. It is on the creature if it put a condition, a changed number, a light, Temporary Hit Points or a form on it, or made it, or if it was aimed at the creature and is one the DM applies. What is no spell (a feature, a creature's own action) is left, and so are spells on no creature (a zone, changed ground): the DM ends those. Where the engine does not know the spellcasting ability of the one dispelling, it hands that check to the DM.
+  Each spell ends whole, on every creature it is on. It is on the creature if it put a condition, a changed number, a light, Temporary Hit Points or a form on it, or made it, or if it was aimed at the creature and is one the DM applies. What is no spell (a feature, a creature's own action) is left, and so are spells on no creature (a zone, changed ground) unless the cast names the place they cover: the DM ends those. Where the engine does not know the spellcasting ability of the one dispelling, it hands that check to the DM.
 The caster picks the creatures, each one only once; a wall between the caster and a creature keeps it from being picked.
 It is instant: nothing it does is kept as a lasting effect.
 Tier: assist. The engine applies the steps above; the DM applies the rest of the description.
 When it is cast, the DM is shown the author's description (unless a step has already handed something to the DM) to apply what the steps do not.
 Not checked against any rulebook.
-DM: Step effects.0: ending spells on an object, a zone or changed ground, and magic that is no spell cast through the engine.
+DM: Step effects.0: ending spells on an object other than a glyph, spells that keep no area, and magic that is no spell cast through the engine.
+DM: Whatever the description says beyond the steps above.
+
+== hb-test-unbind-place
+"Unbind Place" (level 3 abjuration, 120 feet, action, instant).
+Components: Verbal and Somatic (speaking it gives away a hidden caster).
+On the spell lists of: wizard.
+Sorted under: utility.
+Its roll: no attack roll and no saving throw (read from its steps, since the entry does not say).
+Every ongoing spell on one creature within 120 feet ends if it was cast at level 3 or lower, or no higher than the slot this was cast with. For each higher one the caster makes an ability check with its spellcasting ability against DC 10 plus the level of that spell, and on a success that spell ends.
+  Each spell ends whole, on every creature it is on. It is on the creature if it put a condition, a changed number, a light, Temporary Hit Points or a form on it, or made it, or if it was aimed at the creature and is one the DM applies. What is no spell (a feature, a creature's own action) is left, and so are spells on no creature (a zone, changed ground) unless the cast names the place they cover: the DM ends those. Where the engine does not know the spellcasting ability of the one dispelling, it hands that check to the DM.
+The caster picks the creatures, each one only once; a wall between the caster and a creature keeps it from being picked.
+Instead of a creature the cast may name (`object`) a glyph the party has found (Glyph of Warding, Symbol) within 120 feet in a clear line, the caster not Blinded: the spell the glyph holds ends by the same rule, by the level it was cast at, and the glyph comes off the map. A glyph the party does not know of is refused as an object that is not there, and a glyph that has gone off is the DM's.
+Or it may name (`hex`) a place within 120 feet with a clear line to it: then every lasting spell whose zone, or whose changed ground, covers that place meets the same rule, one at a time (a spell with no area on the ground is not found that way). A place the party has not seen is refused, as one that is not there.
+It is instant: nothing it does is kept as a lasting effect.
+Tier: assist. The engine applies the steps above; the DM applies the rest of the description.
+When it is cast, the DM is shown the author's description (unless a step has already handed something to the DM) to apply what the steps do not.
+Not checked against any rulebook.
+DM: Step effects.0: ending spells on an object other than a glyph, spells that keep no area, and magic that is no spell cast through the engine.
+DM: Whatever the description says beyond the steps above.
+
+== hb-test-dawn-sweep
+"Dawn Sweep" (level 3 evocation, 60 feet, action, instant).
+Components: Verbal and Somatic (speaking it gives away a hidden caster).
+On the spell lists of: wizard.
+Sorted under: utility.
+Its roll: no attack roll and no saving throw (read from its steps, since the entry does not say).
+Ends every lasting spell with one of these ids (gloom-snare, dusk-veil) that was cast at level 3 or lower and whose area overlaps this spell's area, with no check. A higher one stands.
+  The engine finds the area of a zone, or of ground a spell changed, where it keeps one; a spell whose steps the DM applies keeps none, and the DM is told to end it if it overlaps. What the party does not know of is ended without a word to the players.
+The sphere is centred on a point the caster picks within 60 feet; it catches every creature in it, the caster too if the caster is in it; a wall between the area's origin and a creature keeps that creature out.
+It is instant: nothing it does is kept as a lasting effect.
+Tier: assist. The engine applies the steps above; the DM applies the rest of the description.
+When it is cast, the DM is shown the author's description (unless a step has already handed something to the DM) to apply what the steps do not.
+Not checked against any rulebook.
+DM: Step effects.0: ending spells that keep no area, and magic that is no spell cast through the engine.
 DM: Whatever the description says beyond the steps above.
 
 == hb-test-heroic-vigor
