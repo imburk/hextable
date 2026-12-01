@@ -1573,8 +1573,8 @@ function shapedWall(s, e, name, area, aim, form) {
 export function aimArea(s, e, name, area, range, hex0, toward, form) {
   const hex = form?.path ? form.path[0] : hex0;
   const shape = area.shape, fromSelf = shape === 'cone' || (shape === 'line' && !area.placed) || (shape === 'cube' && !(range > 0));
-  // A player's shaped wall: an unseen first space (or ring centre) is refused before the range is measured from its ground (review of #1106).
-  if (form?.player && hex && unseenAt(s.map, landing(s.map, hex, e.pos.z) ?? { q: hex.q, r: hex.r, z: e.pos.z })) fail(`Pick a place the party has seen for ${name}.`);
+  // A player's shaped wall: an unseen or groundless first space (or ring centre; a player cannot tell the two apart) is refused before the range is measured from its ground (review of #1106).
+  if (form?.player && hex && (!hasColumn(s.map, hex) || unseenAt(s.map, landing(s.map, hex, e.pos.z) ?? { q: hex.q, r: hex.r, z: e.pos.z }))) fail(`Pick a place the party has seen for ${name}.`);
   if (fromSelf) (hex && gridOf(s.map).dist(hex, e.pos) > 0) || fail(`Pick a direction for ${name}.`);
   else if (shape !== 'emanation') {
     hex || fail(`Pick where ${name} goes off.`);

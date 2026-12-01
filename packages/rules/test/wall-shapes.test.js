@@ -208,3 +208,23 @@ test("a path into unseen cells is refused alike with or without ground there", (
   }
   assert.equal(errs[0], errs[1], "the same words either way");
 });
+
+// Narrow re-review of #1106: the ring's centre and the path's first space, near or out of range, are refused alike with or without ground.
+test("an unseen centre or first space is refused alike with or without ground, in range or out of it", () => {
+  for (const [spell, form] of [["wall-of-fire", (h) => ({ hex: h, ring: true })], ["wind-wall", (h) => ({ path: [h] })]]) {
+    for (const q of [12, 30]) {
+      const errs = [];
+      for (const ground of [true, false]) {
+        const { s } = yard();
+        const lv = s.map.levels[0];
+        for (let qq = 10; qq <= 40; qq++) for (let r = -3; r <= 3; r++) { if (ground) lv.tiles[`${qq},${r}`] = { t: "grass" }; else delete lv.tiles[`${qq},${r}`]; }
+        const far = Object.keys(lv.tiles).filter((k) => Number(k.split(",")[0]) >= 10);
+        s.map.regions.push({ id: "r1", name: "Hid", level: lv.id, hexes: ground ? far : [], revealed: false });
+        const r = cast(s, spell, form({ q, r: 0 }), PAT);
+        assert.equal(r.ok, false, `${spell} at ${q}, ground ${ground}`);
+        errs.push(r.error);
+      }
+      assert.equal(errs[0], errs[1], `${spell} at ${q}: the same words either way`);
+    }
+  }
+});
