@@ -107,6 +107,8 @@ export const STEPS = ['attack', 'save', 'damage', 'heal', 'tempHp', 'condition',
   // `banish: true, home?: [creature types]` (Banishment): the creature it works on is sent to a harmless demiplane for as long as the lasting effect it is part of runs
   // (a spell that lasts): off the map, unseen, out of every space, untargetable, taking no action, in the fight's order. When the effect ends it returns to the space it left, or the nearest unoccupied one.
   // `home` lists creature types that do not return if the effect ran its whole time: they are removed from the game. docs/specs/rules-expansion.md, "Build notes: #1078".
+  // `forever: true, home: [types]` (#1119: Dismissal, Divine Word): a send that never returns, in a spell of any duration. A creature of one of the `home` types is removed from the game as one that went home for good is
+  // (the same path out as Banishment's `melded.gone`); any other is not affected. docs/specs/rules-expansion.md, "Build notes: #1119, sent home for good".
   'banish',
   // `upfall: true` (Reverse Gravity): for each creature of the area (and each that enters it): if a wall or a map object stands within reach it saves (the caster's DC, Dexterity) to grab it and stay; if not, or if it fails, it falls upward
   // to the top of the cylinder or the first ceiling, hurt as in a fall if it strikes one, and is held there by the lasting effect until the spell ends (a `held` part). A spell that lasts, a cylinder with a range and a zone that goes off on `enter`.
@@ -283,7 +285,9 @@ export const FAMILIARITY = ['permanent-circle', 'linked-object', 'very-familiar'
 export const STONE_SHAPES = ['passage', 'other'];
 export const AFFLICTIONS = ['exhaustion', 'charmed', 'petrified', 'curse', 'ability-score', 'hit-point-maximum'];
 // The words a `cure` step may use besides a condition: `exhaustionLevel` lowers the target's Exhaustion by one level; `curse` ends the oldest lasting curse (Bestow Curse) on it, `curses` (Remove Curse) all of them.
-export const CURE_WORDS = ['exhaustionLevel', 'curse', 'curses'];
+// `outsiderEnchantments` (#1119, Dispel Evil and Good's Break Enchantment): it ends the Charmed and Frightened conditions on the creature whose giver is a Celestial, an Elemental, a Fey, a Fiend or an Undead (`OUTSIDERS`); a condition from any other creature, or from none the engine knows, stays.
+export const CURE_WORDS = ['exhaustionLevel', 'curse', 'curses', 'outsiderEnchantments'];
+export const OUTSIDERS = ['celestial', 'elemental', 'fey', 'fiend', 'undead'];
 // `resize` (Enlarge/Reduce): `enlarge` or `reduce`. A step with `ifChoice` is part of the cast only for the values it lists.
 export const RESIZES = ['enlarge', 'reduce'];
 // `water` (Control Water): the four effects of the spell. A step with `ifChoice` is part of the cast only for the values it lists (effects.js reads the choice from the cast).
@@ -929,7 +933,11 @@ function lintSteps(steps, say, seen = { manual: false }, under = false, inMonste
     }
     if (kind === 'banish') {
       if (step.banish !== true) say('`banish` is true');
-      if (!seen.eachOk) say('a `banish` step is for a spell that lasts: the creature comes back when the lasting effect ends');
+      if (step.forever !== undefined && step.forever !== true) say('`forever` is true or left out');
+      // The creature has left the game when a `forever` step has run, and the engine skips every step after it (effects.js). A list that goes on with a step that works on the creature (damage, a save, a heal) says something that never happens, so it is refused: only a condition, a kill or a manual step may follow (Divine Word puts the send first so the Hit Points rule for the other outsiders' conditions reads in order).
+      if (step.forever === true) for (const later of steps.slice(stepAt + 1)) if (!later || typeof later !== 'object' || !['condition', 'kill', 'manual'].some((k) => k in later)) { say('a `banish` with `forever` is the last step of its list, or is followed only by `condition`, `kill` and `manual` steps: nothing else works on a creature that has left the game'); break; }
+      if (step.forever === true && !(Array.isArray(step.home) && step.home.length >= 1)) say('a `banish` step with `forever` names the creature types it sends home (`home`): any other is not affected');
+      if (!seen.eachOk && step.forever !== true) say('a `banish` step is for a spell that lasts: the creature comes back when the lasting effect ends (or it is `forever`, a send that never returns)');
       if (step.home !== undefined && !(Array.isArray(step.home) && step.home.length >= 1 && step.home.every((x) => CREATURE_TYPES.includes(x)) && new Set(step.home).size === step.home.length)) say('`home` lists the creature types that do not return when the spell lasts its full time, each once');
     }
     if (kind === 'upfall') { if (step.upfall !== true) say('`upfall` is true'); seen.upfall = true; }
@@ -1001,7 +1009,7 @@ function lintSteps(steps, say, seen = { manual: false }, under = false, inMonste
     // `cure: [conditions]`: the conditions end on the creature it works on (Heal); "chosen" is one
     // the caster picks from the spell's `choice: { of: 'condition', from }` (Lesser Restoration).
     // Exhaustion is not ended whole this way: `exhaustionLevel` lowers it by one level (Greater Restoration), and `curse` ends the lasting curses on the creature (CURE_WORDS).
-    if (kind === 'cure' && !(Array.isArray(step.cure) && step.cure.length && new Set(step.cure).size === step.cure.length && step.cure.every((c) => c === 'chosen' || CURE_WORDS.includes(c) || (CONDITIONS.includes(c) && c !== 'exhaustion')))) say('`cure` lists conditions (not exhaustion), "exhaustionLevel", "curse", "curses", or "chosen"');
+    if (kind === 'cure' && !(Array.isArray(step.cure) && step.cure.length && new Set(step.cure).size === step.cure.length && step.cure.every((c) => c === 'chosen' || CURE_WORDS.includes(c) || (CONDITIONS.includes(c) && c !== 'exhaustion')))) say('`cure` lists conditions (not exhaustion), "exhaustionLevel", "curse", "curses", "outsiderEnchantments", or "chosen"');
     for (const b of ['onZero', 'onKill']) if (step[b] !== undefined && kind !== 'damage') say(`\`${b}\` is for a damage step`);
     // `kill: true`: the creature dies, a character at 0 Hit Points too; `remains`: what is left of
     // the body. Both only under a damage step's onZero or onKill, where the damage brought it there.
@@ -1281,14 +1289,16 @@ export const AGAIN_TIMES = ['action', 'bonus'], AGAIN_AIMS = ['new', 'same'];
 const AGAIN_OWN = ['target', 'range', 'effects', 'higher'];
 // Steps a later action of its own may not hold: what a cast makes itself before its steps run, or needs named in the cast (engine/casting.js reads those from the `cast` action, and `again` has none of them).
 const LATER_NOT = [...CAST_MADE, 'counter', 'water', 'overgrow', 'objects', 'upfall', 'banish', 'cut', 'meld', 'revive'];
+// A `banish` with `forever` (#1119: Dismissal) is the one that needs no lasting effect, so a later action may have it.
+const laterNot = (st, k) => k in st && !(k === 'banish' && st.forever === true);
 // The later action as a spell record of its own: the spell's identity and level, the later action's aim, range, steps and growth, and nothing else of the spell (no zone, no choice, no hit).
 // effects.js `laterOf` builds the same record for the engine.
 const laterDef = (e, g) => ({ id: e.id, level: e.level, time: g.time, range: g.range, target: g.target, effects: g.effects, ...(g.higher !== undefined ? { higher: g.higher } : {}), duration: 'instant', concentration: false, tier: e.tier });
-function lintLater(e, g, say) {
-  const sub = (m) => say(`in \`again\`: ${m}`);
+function lintLater(e, g, say, key = 'again') {
+  const sub = (m) => say(`in \`${key}\`: ${m}`);
   const missing = ['target', 'range', 'effects'].filter((k) => g[k] === undefined);
-  if (missing.length) say(`\`again\` with steps or an aim of its own has \`target\`, \`range\` and \`effects\`, all three (${missing.map((k) => `\`${k}\``).join(' and ')} ${missing.length === 1 ? 'is' : 'are'} missing): its own steps at the spell's aim, or the spell's steps at another aim, are not built`);
-  for (const k of ['aim', 'open', 'move', 'unsaved']) if (g[k] !== undefined) say(`\`again.${k}\` is not for a later action with steps and an aim of its own (\`target\`, \`range\`, \`effects\`): it is aimed anew each time, at its own target`);
+  if (missing.length) say(`\`${key}\` with steps or an aim of its own has \`target\`, \`range\` and \`effects\`, all three (${missing.map((k) => `\`${k}\``).join(' and ')} ${missing.length === 1 ? 'is' : 'are'} missing): its own steps at the spell's aim, or the spell's steps at another aim, are not built`);
+  for (const k of ['aim', 'open', 'move', 'unsaved']) if (g[k] !== undefined) say(`\`${key}.${k}\` is not for a later action with steps and an aim of its own (\`target\`, \`range\`, \`effects\`): it is aimed anew each time, at its own target`);
   for (const k of ['hit', 'reaction']) if (e[k] !== undefined) say(`a later action with steps and an aim of its own is not for a spell with \`${k}\``);
   if (missing.length) return;
   const d = laterDef(e, g), t = g.target;
@@ -1296,7 +1306,7 @@ function lintLater(e, g, say) {
   lintTarget(t, sub, false, true, false);
   if (t && typeof t === 'object') {
     if (t.object !== undefined || t.wall !== undefined) sub('a later action is aimed at its caster, at creatures or at an area: a map object or a wall is not built');
-    if (t.creature && typeof t.creature === 'object') for (const k of ['types', 'dead']) if (t.creature[k] !== undefined) sub(`\`target.creature.${k}\` is not built for a later action (a cast leaves an invalid target out and judges a body; the later action does neither)`);
+    if (t.creature && typeof t.creature === 'object') if (t.creature.dead !== undefined) sub('`target.creature.dead` is not built for a later action (a cast judges a body; the later action does not)');
     if (t.area && typeof t.area === 'object') {
       for (const k of ['placed', 'space', 'count', 'path', 'ring']) if (t.area[k] !== undefined) sub(`\`target.area.${k}\` is not for a later action: its area is one shape the engine lays out, from the caster or at a point`);
       if (t.area.shape === 'line' && g.range !== 'self') sub('a Line starts from the caster: its `range` is "self"');
@@ -1312,7 +1322,7 @@ function lintLater(e, g, say) {
   const not = new Set();
   walkSteps(g.effects, (st) => {
     if (!st || typeof st !== 'object') return;
-    for (const k of LATER_NOT) if (k in st) not.add(`a \`${k}\` step`);
+    for (const k of LATER_NOT) if (laterNot(st, k)) not.add(`a \`${k}\` step`);
     if ('move' in st && st.dir === 'chosen') not.add('a `move` to a chosen space');
     if (st.withHit !== undefined) not.add('a `withHit` step');
   });
@@ -1323,13 +1333,25 @@ function lintAgain(e, say) {
   const g = e.again;
   if (g === undefined) return;
   if (!g || typeof g !== 'object' || Array.isArray(g)) return say('`again` is { time: "action" | "bonus", aim?: "new" | "same", open?: true }, or { time, target, range, effects, higher? } for steps and an aim of its own, or, on a spell with a zone, { time, move: feet }');
-  for (const k of Object.keys(g)) if (!['time', 'aim', 'open', 'move', 'unsaved', ...AGAIN_OWN].includes(k)) say(`\`again.${k}\` is not something a later action has`);
+  for (const k of Object.keys(g)) if (!['time', 'aim', 'open', 'move', 'unsaved', 'ends', 'other', ...AGAIN_OWN].includes(k)) say(`\`again.${k}\` is not something a later action has`);
   if (!AGAIN_TIMES.includes(g.time)) say(`\`again.time\` is one of ${AGAIN_TIMES.join(', ')}`);
   if (g.aim !== undefined && !AGAIN_AIMS.includes(g.aim)) say(`\`again.aim\` is one of ${AGAIN_AIMS.join(', ')}`);
   if (!(isDuration(e.duration) && e.duration !== 'instant')) say('`again` is for a spell with a duration: the later action works while its lasting effect runs');
   if (!Array.isArray(e.effects) || !e.effects.some((st) => st && !('manual' in st))) say('`again` runs the spell\'s own steps again, so it needs a working step (not only `manual`)');
   // Steps and an aim of its own (#1021): everything else about the form is `lintLater`'s.
-  if (AGAIN_OWN.some((k) => g[k] !== undefined)) return lintLater(e, g, say);
+  const own = AGAIN_OWN.some((k) => g[k] !== undefined);
+  // `ends: true` (#1119, Dispel Evil and Good): taking the later action ends the spell, after its steps. `other: { target, range, effects, higher? }`: a second function, the same kind of later action as the first, chosen when it is taken
+  // (`other: true` on the action). Both are for a later action with steps and an aim of its own.
+  if (g.ends !== undefined && g.ends !== true) say('`again.ends` is true or left out');
+  if ((g.ends !== undefined || g.other !== undefined) && !own) say('`again.ends` and `again.other` are for a later action with steps and an aim of its own (`target`, `range`, `effects`)');
+  if (g.other !== undefined) {
+    if (!g.other || typeof g.other !== 'object' || Array.isArray(g.other)) say('`again.other` is { target, range, effects, higher? }: the spell\'s second function');
+    else {
+      for (const k of Object.keys(g.other)) if (!AGAIN_OWN.includes(k)) say(`\`again.other.${k}\` is not something a later action has`);
+      if (own) lintLater(e, { time: g.time, ...g.other }, say, 'again.other');
+    }
+  }
+  if (own) return lintLater(e, g, say);
   if (g.aim === 'same' && !(e.target?.self || (e.target?.creature && (e.target.creature.count ?? 1) === 1 && e.higher?.targets === undefined && e.higher?.slot?.targets === undefined))) say('`again.aim` "same" is for a spell aimed at its caster or at exactly one creature (`target.creature.count` 1, no `higher.targets`): it is the creature the cast first caught');
   if (g.aim !== 'same' && !((e.target?.area && !e.target.area.placed && !e.target.area.space) || e.target?.creature || e.target?.self)) say('`again` at a new aim is for a spell aimed at an area (not a wall or a space), at creatures or at its caster');
   // `unsaved: true` (Eyebite): the later action may not be aimed at a creature that succeeded on a save against this casting, nor at one that still has a part of it on it ("target another creature").
@@ -3858,7 +3880,7 @@ export function budgetTable(packs, limits = HOMEBREW_LIMITS) {
 const STEP_KEYS = {
   attack: ['kind', 'bonus', 'advantageIf', 'onHit', 'onMiss'], save: ['dc', 'half', 'advantageIf', 'types', 'onFail', 'onSuccess'], damage: ['type', 'times', 'onZero', 'onKill', 'withHit'],
   heal: ['addMod', 'atLeast'], tempHp: ['addMod', 'atLeast'], condition: ['ends', ...HOLD_KEYS], modifier: ['ends', 'to'], confuse: ['ends'], move: ['dir', 'largest'], fall: [], set: ['of', 'from'],
-  reveal: [], resource: [], counter: [], teleport: ['see', 'blocked', 'familiarity', 'bring'], cure: [], kill: [], remains: [], endConcentration: [], maxHp: [], imbue: [], grant: [], stabilize: [], resize: [], polymorph: ['cr', 'types', 'not', 'size', 'keep', 'early'], meld: [], banish: ['home'], light: ['replaces'], dispel: ['dc', 'zones'], revive: ['within', 'unit'], eachTurn: ['atZero'], afterEnd: [], extraAction: [], bonusAct: [], endSpell: [], release: [], arm: [], endSpell: [], command: [], ward: [], sense: ['feet'], cut: [], water: [], overgrow: [], objects: [], wall: [], upfall: [],
+  reveal: [], resource: [], counter: [], teleport: ['see', 'blocked', 'familiarity', 'bring'], cure: [], kill: [], remains: [], endConcentration: [], maxHp: [], imbue: [], grant: [], stabilize: [], resize: [], polymorph: ['cr', 'types', 'not', 'size', 'keep', 'early'], meld: [], banish: ['home', 'forever'], light: ['replaces'], dispel: ['dc', 'zones'], revive: ['within', 'unit'], eachTurn: ['atZero'], afterEnd: [], extraAction: [], bonusAct: [], endSpell: [], release: [], arm: [], endSpell: [], command: [], ward: [], sense: ['feet'], cut: [], water: [], overgrow: [], objects: [], wall: [], upfall: [],
   summon: SUMMON_STEP_KEYS.filter((k) => k !== 'summon'), manual: [], glyph: [], portal: [],
 };
 // Why a key a reader might expect is not one (the sentence follows "is not something ... has").
@@ -3905,7 +3927,8 @@ const SHAPES = {
   value: { what: 'a modifier value', keys: [...AMOUNT_KEYS, 'rolled', 'base', 'ability', 'speed'] },
   scope: { what: 'a scope', keys: ['skill', 'ability', 'condition', 'tool', 'sense', 'surface'] },
   ends: { what: 'an ending', keys: ['on', 'of', 'by', 'save', 'at', 'dc', 'orDamaged', 'keeps', 'tally', 'onFails', 'stays'] },
-  again: { what: 'a spell\'s later action', keys: ['time', 'aim', 'open', 'move', 'unsaved', 'target', 'range', 'effects', 'higher'] },
+  again: { what: 'a spell\'s later action', keys: ['time', 'aim', 'open', 'move', 'unsaved', 'target', 'range', 'effects', 'higher', 'ends', 'other'] },
+  other: { what: 'a spell\'s second later action', keys: ['target', 'range', 'effects', 'higher'] },
   higher: { what: 'casting higher', keys: ['level', 'targets', 'slot', 'range', 'duration'] },
   slot: { what: 'casting with a higher slot', keys: ['damage', 'heal', 'tempHp', 'times', 'targets', 'value', 'hours', 'size', 'allDamage'] },
   choice: { what: 'a choice', keys: ['of', 'from'] },
@@ -3975,7 +3998,8 @@ const CHILD = {
   spells: { target: 'target', effects: 'steps', higher: 'higher', choice: 'choice', zone: 'zone', terrain: 'terrain', reaction: 'reaction', hit: 'hitRider', again: 'again' },
   zone: { effects: 'steps', caster: 'steps', beside: 'beside', drift: 'drift', wane: 'wane', phases: 'phase[]' },
   phase: { effects: 'steps', terrain: 'terrain' },
-  again: { target: 'target', effects: 'steps', higher: 'higher' },
+  again: { target: 'target', effects: 'steps', higher: 'higher', other: 'other' },
+  other: { target: 'target', effects: 'steps', higher: 'higher' },
   beside: { modifier: 'modifier' },
   monsters: { speed: 'speedMap', senses: 'senseMap', skills: 'skillMap', saves: 'saveMap', abilities: 'abilities', traits: 'trait[]', actions: 'action[]', legendary: 'legendary' },
   legendary: { actions: 'legendaryActions', resistance: 'legendaryResistance', lair: 'legendaryLair' },
@@ -4275,6 +4299,11 @@ export function workOf(kind, e) {
     if (g && typeof g === 'object' && Array.isArray(g.effects) && g.target && typeof g.target === 'object') {
       const later = workOf('spells', laterDef(e, g));
       take(later.work, 'its later action, cast at its highest level'); takeDice(later.dice, 'its later action, cast at its highest level');
+      // The second function (`again.other`, #1119) is a use of its own too.
+      if (g.other && typeof g.other === 'object' && Array.isArray(g.other.effects) && g.other.target && typeof g.other.target === 'object') {
+        const second = workOf('spells', laterDef(e, { time: g.time, ...g.other }));
+        take(second.work, 'its second later action, cast at its highest level'); takeDice(second.dice, 'its second later action, cast at its highest level');
+      }
     }
   }
   else if (kind === 'monsters' && Array.isArray(e.actions)) {
@@ -4459,7 +4488,8 @@ export const HOMEBREW_TYPES = Object.freeze({
   scope: { skill: 's', ability: 's', condition: 's', tool: 's', sense: 's', surface: 's' },
   ends: { on: 's', of: 's', by: 's', save: 's', at: 's', dc: 'i', orDamaged: 'b', keeps: 'b', tally: 'i', onFails: 'a', stays: 'b' },
   higher: { level: 'o', targets: 'o', slot: 'o', range: 'o', duration: 'o' },
-  again: { time: 's', aim: 's', open: 'b', move: 'i', unsaved: 'b', target: 'o', range: 'i|s', effects: 'a', higher: 'o' },
+  again: { time: 's', aim: 's', open: 'b', move: 'i', unsaved: 'b', target: 'o', range: 'i|s', effects: 'a', higher: 'o', ends: 'b', other: 'o' },
+  other: { target: 'o', range: 'i|s', effects: 'a', higher: 'o' },
   slot: { damage: 'd', heal: 'd', tempHp: 'd', times: 'i', targets: 'i', value: 'i', hours: 'i', size: 'i', allDamage: 'b' },
   choice: { of: 's', from: 's[]' },
   zone: { on: 's[]', once: 's', atCast: 'b', spare: 'b', budget: 'i', effects: 'a', move: 'i', seen: 'b', foes: 'b', hold: 'b', with: 's', beside: 'o', ward: 'b|s', caster: 'a', still: 'b', drift: 'o', wane: 'o', phases: 'a' },
@@ -4519,7 +4549,7 @@ export const HOMEBREW_TYPES = Object.freeze({
   'step.move': { move: 'i', dir: 's', largest: 's' }, 'step.fall': { fall: 'i|s' }, 'step.set': { set: 's', of: 's', from: 's' }, 'step.reveal': { reveal: 's' }, 'step.resource': { resource: 's' },
   'step.counter': { counter: 's' }, 'step.teleport': { teleport: 'i', see: 'b', blocked: 'a', familiarity: 's', bring: 'o' }, 'step.cure': { cure: 's[]' }, 'step.kill': { kill: 'b' }, 'step.remains': { remains: 's' },
   'step[]': { '*': 'o' },
-  'step.endConcentration': { endConcentration: 'b' }, 'step.imbue': { imbue: 'o' }, 'step.grant': { grant: 'o' }, 'step.stabilize': { stabilize: 'b' }, 'step.resize': { resize: 's' }, 'step.polymorph': { polymorph: 's', cr: 'n', types: 's[]', not: 's[]', size: 's', keep: 's[]', early: 'b' }, 'step.light': { light: 'o', replaces: 'b' }, 'step.dispel': { dispel: 'i', dc: 'i', zones: 'id[]' }, 'step.revive': { revive: 'i|s', within: 'i', unit: 's' }, 'step.eachTurn': { eachTurn: 'a', atZero: 'b' }, 'step.afterEnd': { afterEnd: 'a' }, 'step.extraAction': { extraAction: 'a' }, 'step.bonusAct': { bonusAct: 's[]' }, 'step.endSpell': { endSpell: 'b' }, 'step.release': { release: 'b' }, 'step.arm': { arm: 'o' }, 'step.command': { command: 's' }, 'step.ward': { ward: 's' }, 'step.sense': { sense: 's', feet: 'i' }, 'step.cut': { cut: 'i' }, 'step.meld': { meld: 'b' }, 'step.banish': { banish: 'b', home: 's[]' }, 'step.water': { water: 'o' }, 'step.overgrow': { overgrow: 'b' }, 'step.objects': { objects: 'o' }, 'step.wall': { wall: 'o' }, 'step.glyph': { glyph: 's' }, 'step.portal': { portal: 'b' }, 'step.upfall': { upfall: 'b' }, 'step.confuse': { confuse: 'b', ends: 'o' }, 'step.manual': { manual: 's' },
+  'step.endConcentration': { endConcentration: 'b' }, 'step.imbue': { imbue: 'o' }, 'step.grant': { grant: 'o' }, 'step.stabilize': { stabilize: 'b' }, 'step.resize': { resize: 's' }, 'step.polymorph': { polymorph: 's', cr: 'n', types: 's[]', not: 's[]', size: 's', keep: 's[]', early: 'b' }, 'step.light': { light: 'o', replaces: 'b' }, 'step.dispel': { dispel: 'i', dc: 'i', zones: 'id[]' }, 'step.revive': { revive: 'i|s', within: 'i', unit: 's' }, 'step.eachTurn': { eachTurn: 'a', atZero: 'b' }, 'step.afterEnd': { afterEnd: 'a' }, 'step.extraAction': { extraAction: 'a' }, 'step.bonusAct': { bonusAct: 's[]' }, 'step.endSpell': { endSpell: 'b' }, 'step.release': { release: 'b' }, 'step.arm': { arm: 'o' }, 'step.command': { command: 's' }, 'step.ward': { ward: 's' }, 'step.sense': { sense: 's', feet: 'i' }, 'step.cut': { cut: 'i' }, 'step.meld': { meld: 'b' }, 'step.banish': { banish: 'b', home: 's[]', forever: 'b' }, 'step.water': { water: 'o' }, 'step.overgrow': { overgrow: 'b' }, 'step.objects': { objects: 'o' }, 'step.wall': { wall: 'o' }, 'step.glyph': { glyph: 's' }, 'step.portal': { portal: 'b' }, 'step.upfall': { upfall: 'b' }, 'step.confuse': { confuse: 'b', ends: 'o' }, 'step.manual': { manual: 's' },
   arm: { damage: 's', type: 's', addMod: 'b', time: 's', range: 'i' },
   water: { mode: 's', by: 'i', size: 'i' },
   wall: { panels: 'i' },

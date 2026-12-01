@@ -65,7 +65,8 @@ test("lint: the form is { time, target, range, effects, higher? }, all three tog
   bad(mantle({ again: later({ range: 0 }) }), /again\.range: 0 is not allowed/);
   bad(mantle({ again: later({ target: { wall: {} }, range: "touch" }) }), /a map object or a wall is not built/);
   bad(mantle({ again: later({ target: { object: {} }, range: 30 }) }), /a map object or a wall is not built/);
-  bad(mantle({ again: later({ target: { creature: { count: 1, types: ["undead"] } }, range: 30 }) }), /target\.creature\.types` is not built/);
+  // (#1119: `target.creature.types` is built for a later action now, as Dismissal's: a creature of another type is an invalid target. It was refused here before; see send-home.test.js.)
+  assert.deepEqual(lintEntry("spells", clean(mantle({ again: later({ target: { creature: { count: 1, types: ["undead"] } }, range: 30 }) })), { strict: false }), []);
   bad(mantle({ again: later({ target: { creature: { count: 1, dead: true } }, range: 30 }) }), /target\.creature\.dead` is not built/);
   bad(mantle({ again: later({ target: { area: { shape: "line", size: 30, placed: true } }, range: 60 }) }), /target\.area\.placed` is not for a later action/);
   bad(mantle({ again: later({ target: { area: { shape: "sphere", size: 10, count: 3 } }, range: 60 }) }), /target\.area\.count` is not for a later action/);
@@ -106,7 +107,8 @@ test("the later action as a record: its own aim and harm, the spell's id and lev
 });
 
 test("no SRD spell uses the form (#1021's survey), and the reader says it", () => {
-  for (const sp of Object.values(SPELLS)) assert.equal(laterOf(sp.def), null, sp.id);
+  // (#1119: Dispel Evil and Good's Dismissal and Break Enchantment are the SRD's one use of the form.)
+  for (const sp of Object.values(SPELLS)) assert.equal(laterOf(sp.def) === null, sp.id !== "dispel-evil-and-good", sp.id);
   const read = (e) => readEntry("spells", clean(e));
   const r = read(mantle()), text = r.lines.join("\n");
   assert.deepEqual(r.problems, []);

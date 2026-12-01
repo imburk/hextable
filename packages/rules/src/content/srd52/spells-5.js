@@ -160,12 +160,16 @@ export const spells5 = [
     target: {"self":true},
     effects: [
       {"modifier": {"on": "attack.received", "op": "disadvantage", "from": ["celestial","elemental","fey","fiend","undead"]}},
-      {"manual": "Dispel Evil and Good: the engine gives Disadvantage on attack rolls against the caster to Celestials, Elementals, Fey, Fiends and Undead for as long as the spell lasts. The caster can end the spell early with a Magic action for one of two functions, which the DM runs and then ends the spell. Break Enchantment: the caster touches a creature that is possessed by, or Charmed or Frightened by, a creature of those types, and it is no longer possessed, Charmed or Frightened by such creatures (the DM removes the condition that came from them). Dismissal: a creature of those types that the caster can see within 5 feet makes a Charisma save against the caster's spell save DC or is sent back to its home plane if it is not there already (Undead to the Shadowfell, Fey to the Feywild if not on their home planes); the DM rolls it and removes the creature. A creature whose type the engine cannot tell is the DM's to judge."}
+      {"manual": "Dispel Evil and Good: the engine gives Disadvantage on attack rolls against the caster to Celestials, Elementals, Fey, Fiends and Undead for as long as the spell lasts, and runs both of the caster's special functions as a later action (the Magic action, which then ends the spell). Break Enchantment: a touched creature stops being Charmed or Frightened by a creature of those types (the engine ends the condition when that creature gave it). A creature possessed by one, or whose condition the engine does not know the giver of, is the DM's to free. Dismissal: a creature of those types the caster can see within 5 feet makes a Charisma save against the caster's spell save DC or is removed from the game as sent home. The engine does not know whether the creature is on its home plane already or where an Undead or a Fey goes if not (the Shadowfell, the Feywild): the DM is told and decides, and puts it back if it should be met again."}
     ],
+    again: {"time": "action", "ends": true,
+      "target": {"creature": {"count": 1, "types": ["celestial","elemental","fey","fiend","undead"]}}, "range": "touch",
+      "effects": [{"save": "cha", "onFail": [{"banish": true, "forever": true, "home": ["celestial","elemental","fey","fiend","undead"]}]}],
+      "other": {"target": {"creature": {"count": 1}}, "range": "touch", "effects": [{"cure": ["outsiderEnchantments"]}]}},
     kinds: ["control", "utility"],
     roll: "save:cha",
     tier: "assist", checked: true,
-    text: "For up to a minute of Concentration Celestials, Elementals, Fey, Fiends and Undead have Disadvantage on attack rolls against the caster, which the engine applies. The caster can end the spell early with a Magic action: Break Enchantment frees a touched creature of possession, Charm or Fear from such creatures, and Dismissal sends one such creature within 5 feet home on a failed Charisma save. The DM runs both and ends the spell.",
+    text: "For up to a minute of Concentration Celestials, Elementals, Fey, Fiends and Undead have Disadvantage on attack rolls against the caster, which the engine applies. The caster can end the spell early with a Magic action: Break Enchantment frees a touched creature of possession, Charm or Fear from such creatures, and Dismissal sends one such creature within 5 feet home on a failed Charisma save. The engine runs both, as a later action, and ends the spell; the DM decides where a creature that was sent home went, and frees a creature that is possessed.",
   },
   {
     id: "dominate-person", name: "Dominate Person", source: "SRD 5.2.1",

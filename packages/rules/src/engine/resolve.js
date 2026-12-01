@@ -331,17 +331,40 @@ function meldInto(s, t, f, ev) {
 // below), or sends it away for good (`melded.gone`, settled after the action by `settleBonds`). The note told as `banish` names the creature as `who`, not `id`: the record marks every event that names a creature the party cannot know of (engine.js, `record`),
 // and this one is already melded when it is made; it carries whether the party knew of it just before (`seen`) and whether it is theirs (`party`), since view.js can no longer tell from the state. False when there is no effect to hang it on.
 function banishFrom(s, t, step, f, ev) {
+  if (step.forever === true) return sendHome(s, t, step, f, ev);
   const fx = f.src.fx ? effectsOf(s).find((x) => x.id === f.src.fx) : null;
   if (!fx || t.melded || t.dead) return false;
+  const away = setAside(s, t, { fx: fx.id, banish: true }, 'is sent to a harmless demiplane', ev);
+  fx.parts.push({ target: t.id, banish: { home: Array.isArray(step.home) ? [...step.home] : [] } });
+  away();
+  return true;
+}
+// What both sends do to the creature: it leaves the ride and the follow it was in, its `melded` mark is made (`mark`, with the space it left and whether the party knew of it), and the note players are told is put
+// in the record (the creature's own name for a party creature, the name the party knows it by for another). It returns the call that finishes the ride's ending, to be made once the rest is in place.
+function setAside(s, t, mark, said, ev) {
   const seen = !unknown(s, t), party = t.side === 'party', name = party ? t.name : seenName(t);
   const parted = teleportApart(s, t, ev);                                // a rider and its mount part: the ride ends (the rider is set down where the mount stands)
   delete t.hiding;
   if (t.follow) unfollow(s, t, ev);
   for (const x of Object.values(s.entities)) if (x.follow === t.id) unfollow(s, x, ev);
-  t.melded = { fx: fx.id, banish: true, known: seen, at: { q: t.pos.q, r: t.pos.r, z: t.pos.z } };
-  fx.parts.push({ target: t.id, banish: { home: Array.isArray(step.home) ? [...step.home] : [] } });
-  ev.push({ type: 'note', who: t.id, text: `${name} is sent to a harmless demiplane`, banish: true, ...(seen ? { seen: true } : {}), ...(party ? { party: true } : {}) });
-  parted?.();
+  t.melded = { ...mark, known: seen, at: { q: t.pos.q, r: t.pos.r, z: t.pos.z } };
+  ev.push({ type: 'note', who: t.id, text: `${name} ${said}`, banish: true, ...(seen ? { seen: true } : {}), ...(party ? { party: true } : {}) });
+  return () => parted?.();
+}
+// `banish` with `forever` (Dismissal, Divine Word; docs/specs/rules-expansion.md, "Build notes: #1119, sent home for good"): a send that never returns and needs no lasting effect. A creature of one of the `home` types is
+// marked as one that did not return from Banishment is (`melded.gone`) and `settleBonds` removes it after the action, so the way out of the game is the one Banishment's has: its ids, what players are told, a creature the
+// party never knew of, bonds, and a fight that loses its last foe. A creature of another type is not affected; one whose type the engine cannot tell is the DM's call. Always true: there is nothing for the DM to take over
+// unless the type is unknown, and that is told here.
+function sendHome(s, t, step, f, ev) {
+  if (t.dead || t.melded) return true;                 // a creature the Hit Point effect killed stays dead where it fell: nothing is sent, nothing is told
+  const home = Array.isArray(step.home) ? step.home : [], ty = creatureType(t);
+  if (ty === null) {
+    ev.push({ type: 'manual', actor: f.actor, name: f.src.name, partial: true, text: `${f.src.name} sends only ${home.join(', ')} creatures home, and the engine cannot tell what kind of creature ${t.name} is. The DM decides whether it is one, and takes it off the map if it is.` });
+    return true;
+  }
+  if (!home.includes(ty)) return true;
+  setAside(s, t, { banish: true, gone: true }, 'is sent back to its home plane', ev)();
+  ev.push({ type: 'manual', actor: f.actor, name: f.src.name, partial: true, text: `${t.name} is sent back to its home plane by ${f.src.name}, and does not come back. The engine removes it from the game; the DM chooses the plane it went to and whether it may return (Divine Word: not for 24 hours, except by a Wish). If it should be met again, the DM adds it back where it was sent.` });
   return true;
 }
 // The `upfall` step (Reverse Gravity; docs/specs/rules-expansion.md, "Build notes: manual spells C1"): one creature of the cylinder falls upward. Something fixed within reach
