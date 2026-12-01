@@ -25,7 +25,7 @@ const creature = (w, name, monster, at, part, { seen = false, burnt = false } = 
   return g;
 };
 const COMMAND = (word) => ({ command: word, ends: { on: "turnEnd" }, born: "old:0:0" });
-const scenario = (steps) => ({
+const scenario = (steps, fighterAt = { q: -8, r: 0 }) => ({
   players: ["Pat"],
   setup(w) {
     const s = w.state;
@@ -33,7 +33,7 @@ const scenario = (steps) => ({
     for (const k of Object.keys(s.map.levels[0].tiles)) s.map.levels[0].tiles[k] = { t: "grass" };
     w.must({ type: "setting", key: "autoEngage", value: false });
     w.must({ type: "setting", key: "sight", value: "light" });
-    for (const [id, q, r] of [["fighter", -8, 0], ["rogue", -8, 1], ["cleric", -8, 2], ["wizard", -8, 3]]) w.must({ type: "place", actor: id, to: { q, r } });
+    for (const [id, q, r] of [["fighter", fighterAt.q, fighterAt.r], ["rogue", -8, 1], ["cleric", -8, 2], ["wizard", -8, 3]]) w.must({ type: "place", actor: id, to: { q, r } });
     Object.assign(s.entities.fighter, { owner: w.ids.Pat, ownerName: "Pat", hp: 500, maxHp: 500 });
     w.putIn();                       // the creature is in the fight's order
     w.must({ type: "startEncounter", center: { q: 0, r: 0 }, radius: 14 });
@@ -100,4 +100,68 @@ test("forced walk, control: where the commanded creature is plainly visible in o
     plain: (w) => { creature(w, "Other", "wolf", { q: 3, r: 1 }, COMMAND("flee"), { seen: true, burnt: true }); },
   });
   assert.ok(r.diffs.length > 0, "the worlds differ: one creature's walk is seen");
+});
+
+// ---------- a party creature walked into a creature the party does not know of ----------
+// The party's fighter (a player's) is commanded to Approach, or is Confused and rolls 1, and its walk runs into an Invisible creature the party does not know of. The ordinary walk
+// lays the route out on what the party knows, stops it short of the creature and finds it (as `move` does); both worlds have one on the path, another kind and id, and the
+// party must be sent the same bytes.
+const lurking = (w, name, monster, at) => {
+  const r = apply(w.state, { type: "spawn", monster, at, name }, DM); assert.ok(r.ok, r.error);
+  const g = byName(w, name);
+  Object.assign(g, { hp: 500, maxHp: 500 });
+  const c = apply(w.state, { type: "condition", actor: g.id, condition: "invisible" }, DM); assert.ok(c.ok, c.error);
+};
+const fighterScenario = (steps) => {
+  const sc = scenario(steps, { q: -2, r: 0 }), setup = sc.setup;
+  sc.setup = (w) => {
+    w.must({ type: "setting", key: "sight", value: "light" });
+    setup(w);
+  };
+  return sc;
+};
+const toFighter = (w) => { for (let i = 0; i < 30 && current(w.state) !== "fighter"; i++) w.must({ type: "endTurn", actor: current(w.state) }); assert.equal(current(w.state), "fighter"); };
+const onFighter = (part) => (w) => {
+  const fx = startEffect(w.state, { name: part.confuse ? "Confusion" : "Command", spell: part.confuse ? "confusion" : "command", source: "cleric", conc: false, duration: "1 minute", level: 1 });
+  fx.parts.push({ target: "fighter", ...part });
+};
+const withFoe = (w) => { const r = apply(w.state, { type: "spawn", monster: "goblin-warrior", at: { q: 12, r: -10 }, name: "Decoy" }, DM); assert.ok(r.ok, r.error); };
+const lurkTwin = (part, run = twin) => {
+  const sc = fighterScenario([toFighter]), setup = sc.setup;
+  sc.setup = (w) => { withFoe(w); onFighter(part)(w); setup(w); };
+  return run(sc, {
+    hide: (w) => { lurking(w, "Ghost", "goblin-warrior", { q: -5, r: 0 }); },
+    plain: (w) => { burn(w); lurking(w, "Other", "wolf", { q: -5, r: 0 }); },
+  });
+};
+
+test("a party creature commanded to Approach walks into a creature the party does not know of: the same bytes whichever creature it is", () => {
+  const r = lurkTwin(COMMAND("approach"));
+  for (const world of [r.hidden, r.plain]) { const f = world.w.state.entities.fighter.pos; assert.ok(f.q < -2 && !(f.q === -5 && f.r === 0), `it walked toward the caster and not onto the creature (${f.q},${f.r})`); }
+  assert.ok(r.hidden.raw.Pat.some((m) => (m.events ?? []).some((e) => e.type === "moved" && e.id === "fighter")), "the party saw the fighter walk");
+});
+
+test("a party creature that is Confused and rolls 1 west walks into a creature the party does not know of: the same bytes whichever creature it is", () => {
+  let seed = null;
+  const toRolling = (w) => {
+    for (let i = 0; i < 30 && current(w.state) !== "fighter"; i++) {
+      const o = w.state.encounter.order, next = o[(w.state.encounter.turn + 1) % o.length].id;
+      if (next === "fighter" && seed === null) for (let n = 1; n < 4000 && seed === null; n++) {
+        const c = structuredClone(w.state); c.rng = n;
+        const r = apply(c, { type: "endTurn", actor: current(c) }, DM);
+        if (r.ok && r.events.some((e) => e.type === "manual" && /rolled 1 on the d10.*move west/.test(e.text ?? ""))) seed = n;
+      }
+      if (next === "fighter") { assert.ok(seed !== null, "a seed gave a 1 and west"); w.state.rng = seed; }
+      w.must({ type: "endTurn", actor: current(w.state) });
+    }
+    assert.equal(current(w.state), "fighter");
+  };
+  const part = { confuse: { had: false }, ends: { on: "turnEnd" } };
+  const sc = fighterScenario([toRolling]), setup = sc.setup;
+  sc.setup = (w) => { withFoe(w); onFighter(part)(w); setup(w); };
+  const r = twin(sc, {
+    hide: (w) => { lurking(w, "Ghost", "goblin-warrior", { q: -5, r: 0 }); },
+    plain: (w) => { burn(w); lurking(w, "Other", "wolf", { q: -5, r: 0 }); },
+  });
+  for (const world of [r.hidden, r.plain]) assert.equal(world.w.state.entities.fighter.pos.q, -4, "it stopped short of the creature west of it");
 });
