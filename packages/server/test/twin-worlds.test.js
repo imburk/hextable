@@ -4143,3 +4143,50 @@ const bondCase = (label, hide, plain, check = () => {}) => test(`warding bond: a
 bondCase("takes the share", (w) => {}, (w) => { byName(w, "Ghost").hp = 900; byName(w, "Ghost").immune = ["fire"]; });
 // (A caster the share kills, or one too far away, ends the bond on the fighter in one world and not in the other, and the fighter's Resistance with it: that the party sees, as it sees any spell of its creature end, and it is told "it ended", with no name and no reason (view.js).
 // The twin has no stand-in world for that, so it is not made one.)
+
+// ---- Dissonant Whispers (#1149): a party creature runs from its caster into a creature the party cannot know of ----
+// The party's cleric casts Dissonant Whispers at the fighter, which fails its save and runs from it on its Reaction. The run is the ordinary walk, laid out on what the party knows: an Invisible creature the party does not
+// know of stands in its way, so the fighter stops short of it and finds it (as `move` does). The creature is another kind, with another id, in the other world; the party must be sent the same bytes (the `moved`, the `reaction`
+// and the `note` of the run, and the finding). The DM alone is told what the engine did.
+const whisperLurk = (w, name, monster, burnt = false) => {
+  const DMX = { role: "dm", userId: "dm" };
+  if (burnt) { const b = apply(w.state, { type: "spawn", monster: "goblin-warrior", at: { q: -12, r: 0 }, name: "Burnt" }, DMX); assert.ok(b.ok, b.error); delete w.state.entities[byName(w, "Burnt").id]; }       // the ids come from one counter                              // put in as the state, not as an action the party is sent (as twin-forced-walk.test.js does)
+  const r = apply(w.state, { type: "spawn", monster, at: { q: 3, r: 0 }, name }, DMX); assert.ok(r.ok, r.error);
+  const g = byName(w, name);
+  Object.assign(g, { hp: 900, maxHp: 900 });
+  const c = apply(w.state, { type: "condition", actor: g.id, condition: "invisible" }, DMX); assert.ok(c.ok, c.error);
+};
+function whisperedField(w) {
+  const s = w.state;
+  for (const id of Object.keys(s.entities)) if (s.entities[id].side !== "party") delete s.entities[id];
+  s.map.levels[0].tiles = {};
+  for (let q = -14; q <= 24; q++) s.map.levels[0].tiles[`${q},0`] = { t: "grass" };            // one row of ground: the only way to run is east
+  w.must({ type: "setting", key: "autoEngage", value: false });
+  w.must({ type: "setting", key: "sight", value: "light" });
+  for (const [id, q, r] of [["fighter", 0, 0], ["rogue", -8, 0], ["cleric", -6, 0], ["wizard", -10, 0]]) w.must({ type: "place", actor: id, to: { q, r } });
+  w.must({ type: "spawn", monster: "goblin-warrior", at: { q: 13, r: 0 }, name: "Decoy" });
+  Object.assign(s.entities.fighter, { hp: 500, maxHp: 500, owner: w.ids.Pat, ownerName: "Pat" });
+  s.entities.fighter.abil.wis = -20;
+  Object.assign(s.entities.cleric, { slots: { 1: 4 }, slotsMax: { 1: 4 } });
+  s.entities.cleric.spells.push("dissonant-whispers");
+  w.putIn();                                                             // the creature is in before the fight starts, so it is in the order
+  w.must({ type: "startEncounter", center: { q: 0, r: 0 }, radius: 14 });
+}
+const whisperSteps = [
+  (w) => { turnOf(w, "cleric"); },
+  (w) => { w.must({ type: "cast", actor: "cleric", spell: "dissonant-whispers", target: "fighter", slot: 1 }); },
+];
+test("dissonant whispers: the fighter runs from its caster into a creature the party does not know of, and the party is sent the same bytes whichever creature it is", () => {
+  const r = twin({ players: ["Pat"], seed: 7, setup: whisperedField, steps: whisperSteps }, {
+    hide: (w) => { whisperLurk(w, "Ghost", "goblin-warrior"); },
+    plain: (w) => { whisperLurk(w, "Other", "wolf", true); },
+  });
+  for (const world of [r.hidden, r.plain]) {
+    const f = world.w.state.entities.fighter;
+    assert.equal(f.reactionUsed, true, "the hidden case happened: the fighter spent its Reaction on the run");
+    assert.ok(f.pos.q > 0 && f.pos.q < 3, `and ran east from its caster, stopping short of the creature (${f.pos.q},${f.pos.r})`);
+    assert.ok(world.raw.Pat.some((m) => (m.events ?? []).some((e) => e.type === "moved" && e.id === "fighter")), "the party saw the fighter run");
+    const told = JSON.stringify(world.raw.Pat);
+    for (const secret of ["Ghost", "Other", "must run as far", "as far from the caster"]) assert.ok(!told.includes(secret), `nothing of: ${secret}`);
+  }
+});

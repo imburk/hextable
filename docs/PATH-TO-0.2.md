@@ -442,7 +442,7 @@ repo; no test, smoke run or browser was run.
 | detect-magic | 1 | manual | Information or small utility |
 | detect-poison-and-disease | 1 | manual | Information or small utility |
 | disguise-self | 1 | manual | Illusions |
-| dissonant-whispers | 1 | assist | Forced behaviour and orders |
+| dissonant-whispers | 1 | auto | ~~Forced behaviour and orders~~ (built, #1149: `move: "speed"` with `reaction: true`, a run on the target's Reaction) |
 | divine-smite | 1 | manual | On-hit trigger or weapon changed |
 | ensnaring-strike | 1 | manual | On-hit trigger or weapon changed |
 | entangle | 1 | assist | How an effect ends |
