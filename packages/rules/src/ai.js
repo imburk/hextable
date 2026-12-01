@@ -319,7 +319,7 @@ function castShape(sp) {
     let plain = true, dmg = false, heal = false, attack = false;
     walk(d.effects, (st) => {
       const kind = stepKind(st);
-      if (!['attack', 'save', 'damage', 'heal', 'modifier', 'condition', 'move'].includes(kind)) plain = false;
+      if (!['attack', 'save', 'damage', 'heal', 'modifier', 'condition', 'move', 'objects'].includes(kind)) plain = false;
       if (kind === 'damage') dmg = true;
       if (kind === 'heal') heal = true;
       if (kind === 'attack') attack = true;
