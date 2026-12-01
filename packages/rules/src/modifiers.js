@@ -205,13 +205,22 @@ function fromHolds(s, e, m, hook, sit) {
   if (hook === 'save' || hook.startsWith('save.')) return (sit.conditions ?? []).some((c) => e.cond?.[c] && ofTypes(s?.entities?.[e.cond[c].source], m.from));
   return false;
 }
+// Is `e` inside the Emanation of `feet` that the spell of effect `fx` keeps round its caster (#1086)? The caster is in its own; the aura goes with the caster, so it is judged where both stand now,
+// as `aurasOn` judges an aura: within `feet` of the caster as an attack measures, and not past total cover. Nobody is in the aura of a caster who is gone or dead (the spell ends with them).
+// A caster that is merged with stone or banished (`melded`) holds nobody in its aura. A hidden caster's aura works as it is: its effect on a creature is the spell's own, as a hidden caster's Fireball is.
+function inAuraOf(s, fx, e, feet) {
+  const c = s.entities?.[fx.source];
+  if (!c || c.dead || c.melded || e.melded || !c.pos || !e.pos) return false;
+  if (c.id === e.id) return true;
+  return apart(s, c, e) * FT <= feet && coverOf(s, c, e) !== 'total';
+}
 const value_ = (m, src) => (typeof m.value === 'object' && m.value !== null ? m.value.perLevel * src.level : m.value);
 // Where a creature's modifiers come from, each with the name to show as the reason.
 function* sources(s, e) {
   for (const fx of s?.effects ?? []) {
     // `against`: the modifier holds only against that creature (Hex, Hunter's Mark: the marked target).
     // `except`: it does not hold for rolls that creature makes (Sundering Blow: "another creature").
-    for (const p of fx.parts) if (p.modifier && !p.ended && p.target === e.id) yield { name: fx.name, modifiers: [p.modifier], level: 1, key: fx.id, against: p.against, except: p.except, part: p, magic: !!fx.spell };
+    for (const p of fx.parts) if (p.modifier && !p.ended && p.target === e.id && !(Number.isInteger(p.inZone) && !inAuraOf(s, fx, e, p.inZone))) yield { name: fx.name, modifiers: [p.modifier], level: 1, key: fx.id, against: p.against, except: p.except, part: p, magic: !!fx.spell };
   }
   // A zone laid out from a space gives its caster a modifier while the caster is within `beside.feet` of that space (Conjure Animals: Advantage on Strength saves within 5 feet of the pack).
   for (const fx of s?.effects ?? []) {

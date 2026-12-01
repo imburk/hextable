@@ -500,10 +500,10 @@ export const spells2 = [
     time: "action", range: "self", components: ["v", "s", "m"],
     duration: "1 hour", concentration: true, ritual: false,
     target: {"area": {"shape": "emanation", "size": 30, "choose": 20}},
-    effects: [{"modifier": {"on": "check", "op": "add", "value": 10, "scope": {"skill": "stealth"}}}, {"modifier": {"on": "check", "op": "add", "value": 10, "scope": {"skill": "stealth"}}, "to": "caster"}, {"manual": "Pass without Trace: the +10 holds only while the creature is within the 30-foot Emanation, which moves with the caster, and it leaves no tracks while there. The DM ends the bonus on a creature that leaves the aura."}],
+    effects: [{"modifier": {"on": "check", "op": "add", "value": 10, "scope": {"skill": "stealth"}, "inZone": true}}, {"modifier": {"on": "check", "op": "add", "value": 10, "scope": {"skill": "stealth"}}, "to": "caster"}, {"manual": "Pass without Trace: the caster and the creatures chosen leave no tracks while they are in the 30-foot Emanation, which moves with the caster. The DM handles the tracks; the engine holds the +10 only while a creature is inside."}],
     roll: "none",
     tier: "assist", checked: true,
-    text: "A 30-foot emanation around the caster gives the caster and chosen creatures in it +10 to Dexterity (Stealth) checks and leaves no tracks, for up to an hour of Concentration. The engine applies the bonus to the chosen creatures; the DM takes it away from one that leaves the aura and handles the tracks.",
+    text: "A 30-foot emanation around the caster gives the caster and chosen creatures in it +10 to Dexterity (Stealth) checks and leaves no tracks, for up to an hour of Concentration. The engine gives the bonus to a chosen creature only while it is inside the emanation, which goes with the caster: walk out, or let the caster walk away, and it stops; come back and it applies again. The DM handles the tracks.",
   },
   {
     id: "phantasmal-force", name: "Phantasmal Force", source: "SRD 5.2.1",
