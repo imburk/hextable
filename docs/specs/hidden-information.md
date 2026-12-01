@@ -157,6 +157,21 @@ was Hidden before the action and revealed by it must have its reveal sent
 first (see section 5), so the client knows the creature before it sees the
 event about it.
 
+### 3a. A hidden creature's lasting effect on a creature the party knows (#1133)
+
+A hidden creature that concentrates on a spell with an effect on a party creature (Hold Person on the fighter) and then dies, goes down
+or fails its Concentration save ends that effect. **Ruling:** the party sees the effect end, because it is on a creature they can see and
+a player must notice a condition leaving their fighter (`condEnd`, `effectEnd`, as for any lasting effect). What they may not be told is
+the source: not its id or name, not the effect's own number (`fx`, from the counter creatures share), and not how it came to end ("went
+down", "lost Concentration"): `effectEnd.why` is `it ended`, as section 3 and the review of #313 already require. `view.js` does this
+already; no new event field is needed.
+
+**The twin.** A world where the hold never ends cannot be the twin of one where it does: the party is rightly told. So the twin varies what
+the party cannot see, with the visible end the same in every world: the hidden concentrator is killed by Fire Shield in one, and lives and
+loses Concentration on a failed Constitution save in the other ("fire shield ... dies or loses it" in `twin-worlds.test.js`). The two
+must roll the same dice, since a test world's dice are an integer seed the players see the faces of; the killed world rolls no save, so
+the script burns that die there. In a real table the key is secret and the count tells nothing.
+
 ### 4. The timeline leaves the state
 
 `state.timeline` stays in the server's state and in saved tables, because it
