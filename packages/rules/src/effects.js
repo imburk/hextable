@@ -35,7 +35,8 @@ export const AREAS = ['cone', 'sphere', 'cylinder', 'emanation', 'line', 'cube']
 // wall placed at a distance, which the DM places, unless it is `placed` (the wall spells: engine/world.js, layout).
 export function aimable(area, range) {
   if (area.shape === 'cube' && area.size > CUBE_AIM_MAX) return false;   // too large to place by the engine: the DM places it (a `manual` step says so)
-  if (!AREAS.includes(area.shape) || area.count > 1) return false;     // several shapes arranged by the caster: the DM
+  if (!AREAS.includes(area.shape)) return false;
+  if (area.count > 1) return area.shape === 'cube' && range > 0;     // several cubes the caster joins (Fire Storm, #1109: the cast names them in `cubes`); any other shape arranged by the caster is the DM's
   if (area.shape === 'sphere' || area.shape === 'cylinder') return range > 0;
   if (area.shape === 'line') return area.placed ? range > 0 : !(range > 0);        // a placed Line is a wall put down within range (Wall of Fire)
   return true;
@@ -362,7 +363,7 @@ export function actionProfile(a) {
   let harmful = false;
   walk(a.effects, (st) => { const k = stepKind(st); if (k === 'attack' || k === 'save' || k === 'damage' || k === 'condition' || k === 'fall' || k === 'move') harmful = true; });
   const t = a.target, first = a.effects[0], kind = stepKind(first);
-  const aim = t.self ? 'self' : t.area ? (aimable(t.area, t.area.range ?? 0) ? 'area' : 'none') : 'creature';
+  const aim = t.self ? 'self' : t.area ? (aimable(t.area, t.area.range ?? 0) && !(t.area.count > 1) ? 'area' : 'none') : 'creature';
   const reach = t.creature?.reach ?? null, range = t.creature?.range ?? null;
   return {
     id: a.id, name: a.name, aim, harmful,

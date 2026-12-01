@@ -121,7 +121,9 @@ test("the linter: the step is { ignite: true }, for an instant spell with no zon
   assert.ok(lint({ effects: [{ objects: true }] }).some((m) => /objects/.test(m)));
   assert.ok(lint({ effects: [{ objects: { ignite: true, push: 10 } }] }).some((m) => /objects/.test(m)));
   assert.ok(lint({ effects: [{ objects: { push: 10 } }] }).some((m) => /objects/.test(m)), "no push: nothing in the engine can move a map object");
-  assert.ok(lint({ target: { area: { shape: "cube", size: 10, count: 10 } } }).some((m) => /an `objects` step is for/.test(m)), "ten cubes");
+  assert.deepEqual(lint({ target: { area: { shape: "cube", size: 10, count: 10 } } }), [], "ten cubes the caster joins, within a range (Fire Storm, #1109)");
+  assert.ok(lint({ target: { area: { shape: "cube", size: 10, count: 10 } }, range: "self" }).some((m) => /an `objects` step is for/.test(m)), "ten cubes need a range");
+  assert.ok(lint({ target: { area: { shape: "sphere", size: 10, count: 3 } } }).some((m) => /an `objects` step is for/.test(m)), "counted spheres take no objects step (the DM arranges them)");
   assert.ok(lint({ target: { area: { shape: "emanation", size: 10 } }, range: "self" }).some((m) => /an `objects` step is for/.test(m)));
   assert.ok(lint({ target: { creature: { count: 1 } } }).some((m) => /an `objects` step is for/.test(m)));
   assert.ok(lint({ duration: "1 minute", concentration: true }).some((m) => /an `objects` step is for/.test(m)));
@@ -129,9 +131,9 @@ test("the linter: the step is { ignite: true }, for an instant spell with no zon
   assert.ok(lint({ zone: { on: ["turnEnd"] } }).some((m) => /an `objects` step is for/.test(m)), "a zone would run the step at every entry");
 });
 
-test("Thunderwave and Fire Storm are unchanged: the DM still moves the objects and sets fire in the ten cubes", () => {
+test("Thunderwave is unchanged: the DM still moves the objects (Fire Storm sets fire since #1109)", () => {
   assert.ok(!SPELLS.thunderwave.def.effects.some((st) => "objects" in st));
-  assert.ok(!SPELLS["fire-storm"].def.effects.some((st) => "objects" in st));
+  assert.ok(SPELLS["fire-storm"].def.effects.some((st) => "objects" in st));
   assert.match(SPELLS.thunderwave.def.text, /the DM moves the objects/);
 });
 

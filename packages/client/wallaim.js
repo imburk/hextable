@@ -29,6 +29,40 @@ export const wallWords = (name, st, caught) => {
     : `${hit}. Tap another space for the way it runs, or this spot again to cast it straight across`;
 };
 
+// ---------- Walls the caster shapes (issue #1107, engine #1105) ----------
+// Wind Wall (`area.path`): the player draws the wall, a tap on each cell, each beside the last; the cast carries `path`. Wall of Thorns and Wall of Fire (`area.ring`): a toggle, Straight or Ring; in Ring the
+// preview is the cells at the ring's radius round the aimed space and the cast carries `ring: true`. Pure: it decides no rule; the engine refuses a bad path or ring in its own words (the screen asks it on a copy).
+export const isPathWall = (sp) => !!sp?.area?.placed && sp.area.path === true;
+export const hasRing = (sp) => !!sp?.area?.placed && !!sp.area.ring;
+export const pathMost = (sp) => Math.floor((sp?.area?.size ?? 5) / 5);
+export const isRing = (sp, mode) => hasRing(sp) && mode?.shape === 'ring';
+// The path after a tap on `hex`: the first cell starts it; the last cell again takes it off; a cell beside the last adds it; any other changes nothing and says why.
+export function pathTap(path, hex, G, most) {
+  const at = (a, b) => cellKey(a) === cellKey(b);
+  if (!path.length) return { path: [{ q: hex.q, r: hex.r }], why: '' };
+  const last = path[path.length - 1];
+  if (at(last, hex)) return { path: path.slice(0, -1), why: '' };
+  if (path.some((c) => at(c, hex))) return { path, why: 'The wall cannot use a space twice. Tap the last space to take it off.' };
+  if (G.dist(last, hex) !== 1) return { path, why: 'Tap a space next to the last one, or the last one to take it off.' };
+  if (path.length >= most) return { path, why: `${most} spaces is the most. Tap the last space to take one off, or cast it.` };
+  return { path: [...path, { q: hex.q, r: hex.r }], why: '' };
+}
+// The cells of a ring round `aim`, `size` feet across (the engine's own: the cells at distance size / 10), as hexes.
+export const ringCells = (aim, size, G) => { const n = size / 10; return aim ? G.range(aim, n).filter((c) => G.dist(aim, c) === n).map((c) => ({ q: c.q, r: c.r })) : []; };
+// What the cast carries for a shaped wall, or null when the aim is not made yet ({} for a plain straight wall).
+export function shapeArgs(sp, mode) {
+  if (isPathWall(sp)) return (mode.path ?? []).length ? { path: mode.path.map((c) => ({ q: c.q, r: c.r })) } : null;
+  if (isRing(sp, mode)) return mode.aim ? { hex: { q: mode.aim.q, r: mode.aim.r }, ring: true } : null;
+  return {};
+}
+export function pathWords(name, n, most, why = '') {
+  if (why) return `${name}: ${why}`;
+  if (!n) return `${name}: tap the first space of the wall (up to ${most} spaces, each beside the last)`;
+  return `${name}: ${n} of ${most} spaces. Tap the next space beside the last, the last one to take it off, or the die to cast`;
+}
+export const ringWords = (name, caught) => `${name} as a ring catches ${caught.length ? caught.join(', ') : 'nobody'}. Tap the middle of the ring, then it again to cast`;
+export const shapeOptions = (sp, mode) => [{ value: 'straight', label: 'Straight wall (two taps)', sub: '', on: !isRing(sp, mode), why: '' }, { value: 'ring', label: `Ring (${sp.area.ring.size} ft across)`, sub: '', on: isRing(sp, mode), why: '' }];
+
 // ---------- Wall of Stone (issue #947, spec C2): a chain of panels ----------
 // The cast takes `panels` (up to 10 of { a: [x, y], b: [x, y] } in feet), or `hex` + `toward` for a straight wall (the tap pair above), plus `thick: false` (the thin form) and `side: 'far'`.
 // The chain mode: tap an end, then each next end; each panel runs from the last end toward the tapped hex, snapped to the panel's length, so each touches the one before. Pure: it decides no rule;

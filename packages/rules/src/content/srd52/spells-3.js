@@ -530,11 +530,11 @@ export const spells3 = [
     level: 3, school: "evocation", classes: ["druid", "ranger"],
     time: "action", range: 120, components: ["v", "s", "m"],
     duration: "1 minute", concentration: true, ritual: false,
-    target: {"area": {"shape": "line", "size": 50}},
+    target: {"area": {"shape": "line", "size": 50, "width": 5, "height": 15, "placed": true, "path": true}},
     effects: [{"save": "str", "half": true, "onFail": [{"damage": "4d8", "type": "bludgeoning"}]}],
     kinds: ["damage", "control", "utility"],
     roll: "save:str",
     tier: "assist", checked: true,
-    text: "A wall of strong wind up to 50 feet long, 15 feet high and 1 foot thick appears for up to a minute: each creature in its area makes a Strength save, taking 4d8 bludgeoning damage on a failure or half on a success. The wall can take any shape along the ground, which the engine cannot lay out, so it hands the step to the DM, who picks who is in the wall and handles the rest of it: it keeps out gas, smoke and fog, stops Small or smaller flyers and objects, deflects ordinary projectiles upward, and blocks gaseous creatures.",
+    text: "A wall of strong wind up to 50 feet long, 15 feet high and 1 foot thick appears for up to a minute: each creature in its area makes a Strength save, taking 4d8 bludgeoning damage on a failure or half on a success. The wall can take any shape along the ground: the caster names its spaces one beside the next (or leaves them out for a straight wall) and the engine rolls the save for those in them. The DM handles the rest of it: it keeps out gas, smoke and fog, stops Small or smaller flyers and objects, deflects ordinary projectiles upward, and blocks gaseous creatures.",
   },
 ];

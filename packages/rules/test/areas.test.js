@@ -100,8 +100,9 @@ test("a cube with a range is placed within it, and Entangle spares its caster", 
   assert.deepEqual(cast.targets, [g.id]);
 });
 
-test("areas the caster arranges are still the DM's: Fire Storm, Wind Wall", () => {
-  for (const id of ["fire-storm", "wind-wall"]) assert.equal(SPELLS[id].aim, "none", id);
+test("Fire Storm's cubes are laid out since #1109 (the cast names them); Wind Wall since #1105 (a wall, or the path the caster names)", () => {
+  assert.equal(SPELLS["fire-storm"].aim, "area");
+  assert.equal(SPELLS["wind-wall"].aim, "area");
 });
 
 test("a dragon's line breath is aimed and resolved; an ancient black dragon's is 10 feet wide", () => {

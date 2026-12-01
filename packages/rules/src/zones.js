@@ -4,7 +4,7 @@
 // A zone is `fx.zone` on a lasting effect (durations.js), made when the spell is cast, or when a subclass feature's action that carries one is used:
 //   { area, on: ['enter' | 'step' | 'turnStart' | 'turnEnd'], once: 'turn' | 'enter'?, follows: id?, near?,
 //     hexes: [col keys]?, origin, spare: [ids], steps, src, last: { id: turnKey },
-//     seen?, foes?, body?: [col keys], move?, with?, beside?, ward?: { types, reverse } }
+//     seen?, foes?, body?: [col keys], move?, drift?: { feet, choose? }, due?: true, with?, beside?, ward?: { types, reverse } }
 // `seen` and `foes` (Conjure Animals): it goes off only on a creature its caster can see, and not on one on the caster's side. `body` (a zone laid out from a space,
 // `area.space`): the cells of the pack's own space, the `hexes` being every cell within the area's size of them. `ward` (Magic Circle): the zone is a barrier, not a
 // thing that goes off (`on` is empty): see `wardsFor` in modifiers.js and engine/world.js.
@@ -218,6 +218,8 @@ export function shiftZone(s, ev, kit, fx, { hexes, origin, body }, met = null) {
   fx.zone.hexes = hexes.map(col);
   fx.zone.origin = { ...origin };
   if (body) fx.zone.body = body.map(col);
+  // The ground or air the same spell changes (Cloudkill's Heavy Obscurement) goes with it: one record of where the area is, not two.
+  if (fx.terrain && !fx.terrain.follows && Array.isArray(fx.terrain.hexes) && fx.terrain.hexes.length) { fx.terrain.hexes = hexes.map(col); fx.terrain.origin = { ...origin }; }
   if (met && !met.dead) fire(s, ev, kit, fx, met, 'rolled');
 }
 

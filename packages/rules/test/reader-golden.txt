@@ -1000,16 +1000,15 @@ Components: Verbal and Somatic (speaking it gives away a hidden caster).
 On the spell lists of: wizard.
 Sorted under: damage.
 Its roll: the target makes a Dexterity saving throw (read from its steps, since the entry does not say).
-The engine cannot lay out this area (the caster arranges 10 of these shapes), so it has nobody to apply the steps to: it hands each step below to the DM.
-Each creature affected makes a Dexterity saving throw.
+Each creature in a 10-foot cube makes a Dexterity saving throw.
 On a failure it takes 7d10 fire damage; on a success, half.
 A creature with Evasion (and not Incapacitated) takes none on a success and half on a failure.
-The area is 10 of a 10-foot cube, arranged by the caster; the DM decides who is caught.
+The cube is placed at a point the caster picks within 150 feet; the caster names up to 10 cubes, each by the space it starts from within 150 feet (each is laid out as a cube with a range is); every cube must touch at least one other (a single cube is fine), and the area is all of them together: a creature in it is caught once; it catches every creature in it, the caster too if the caster is in it; a wall between the area's origin and a creature keeps that creature out.
+Damage that is not behind an attack roll is rolled once, and every creature caught takes the same roll.
 Saving throws are against the caster's spell save DC.
 It is instant: nothing it does is kept as a lasting effect.
-Tier: auto, but the engine hands the parts listed for the DM to the DM.
+Tier: auto. The engine rolls and applies all of this.
 Not checked against any rulebook.
-DM: Every step of this spell: the engine cannot lay out its area.
 
 == hb-test-self-cube
 "Self Cube" (level 1 evocation, self, action, instant).

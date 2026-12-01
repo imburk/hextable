@@ -9,19 +9,21 @@ import { bringOf, offers as bringOffers, toggled as bringToggled, bringWords, br
 import { hasExcept, toggled, shaded, exceptArg, exceptWords } from './exceptaim.js';
 import { isPortalSpell, portalTap, portalDests, portalDest, portalArgs, portalPreview, portalWords, destOptions, sigilPanel, worldWarningText } from './portalaim.js';
 import { isGlyphSpell, isSymbol, symbolOptions, holdsSpell, glyphTap, closableAt, glyphArgs, glyphKeys, glyphPreview, glyphWords, onOptions, feetOptions, whoOptions, typeOptions, toggleType, storable, storedOptions, storedSlots, storedSlotOptions } from './glyphaim.js';
+import { drifters, driftMode, driftAct, driftWords, driftCells } from './driftaim.js';
 import { isPlaceSpell, coveringAt, litCells, placeWords } from './placeaim.js';
 import { objectsFor, objectAt, objectOptions, objectWords, isObjectAim } from './objectaim.js';
 import { wallsFor, wallAt, wallOptions, stoneWords, wallArg, isWallAim, wallNeeded } from './wallpick.js';
 import { luckWords, withLuck } from './luck.js';
 import { strikeOf, isWallAttack, wallTarget, wallResult, wallFloat, wallSub, wallable, wallsToHit, wallTapped, wallHovered, hoverWords, hitWallAction, hitWords, wallOk } from './hitwall.js';
 import { againAct, againChoice, againChoiceWhy, againMode, againLine, castsUnaimed, aimSpell, laterSpell, laterTargets, laterWhy, exploredOnly, moveOf, moveHexes, moveWhy, moveEdge, moveWords, moveAct } from './againaim.js';
-import { wallTap, wallToward, towardArg, wallWords, isWall, isStone, stoneMost, panelFeet, chainTap, chainPanels, stoneArgs, panelKeys, stonePreview, panelWords, rollMode, rollWords, rollAct, rollers, isWard, wardKinds, wardToggle, wardArg, wardWords, wardOptions, reverseOptions } from './wallaim.js';
+import { isCubes, cubeMost, cubeTap, looseCubes, cubeArgs, cubeWords } from './cubeaim.js';
+import { wallTap, wallToward, towardArg, wallWords, isWall, isPathWall, hasRing, isRing, pathMost, pathTap, ringCells, shapeArgs, pathWords, ringWords, shapeOptions, isStone, stoneMost, panelFeet, chainTap, chainPanels, stoneArgs, panelKeys, stonePreview, panelWords, rollMode, rollWords, rollAct, rollers, isWard, wardKinds, wardToggle, wardArg, wardWords, wardOptions, reverseOptions } from './wallaim.js';
 import { leapState } from './leapui.js';
 import { moveOptions, acShown, current, inFight, up, hostile, targetsFor, areaHexes, areaTargets, aimArea, spellStats, clockText, mod, recall, passive, aloft, FT, fromPool, attacksLeft, actionSpent, ownerOf, BOND_KINDS, apply } from './shared/engine.js';
 import { actionProfile, rangeAt, targetCount } from './shared/effects.js';
 import { armed as imbued, fitting, weaponsFor } from './shared/imbue.js';
 import { SKILLS, CHOICES } from './shared/content/schema.js';
-import { gap, under } from './shared/space.js';
+import { gap, under, hasColumn } from './shared/space.js';
 import { tapAttack, rearm, hintOf as flurryHint, spentWords } from './flurry.js';
 import { coverOf } from './shared/sight.js';
 import { autoPlays } from './shared/ai.js';
@@ -659,6 +661,7 @@ function onUpdate(state, events, fresh) {
   }
   if (confirming) { confirming = 0; mode = MOVE; }       // #750: the table took the confirm
   if (mode !== MOVE && mode.kind !== 'legendary' && (!S.entities[selId] || !up(S.entities[selId]))) mode = MOVE;      // #895: the DM's legendary aim is the window's, not the selected creature's (legendary.js puts it down when the window moves on)
+  if (mode.kind === 'drift' && !drifters(S, S.entities[selId]).some((d) => d.id === mode.effect)) mode = MOVE;      // #1103: the drift is put down once it is made or no longer due
   if (mode.kind === 'owed' && !offerOf(S, S.entities[selId])) mode = MOVE;
   if (mode.kind === 'leap' && (!S.entities[selId] || leapState(S, S.entities[selId]).why || (mode.spell && !leapState(S, S.entities[selId]).spellFree))) mode = MOVE;      // #818: the leap is put down when it can't be made now
   // A player is shown the movement an Opportunity Attack gave as soon as it comes: their creature is selected and looked at (the DM keeps their own choice; solo is both).
@@ -833,6 +836,7 @@ function choicesFor() {
     groups.push({ id: 'ward', multi: true, label: `Which kinds of creature does ${sp.name} work against? (one or more)`, options: wardOptions(wardKinds(sp), mode.wards ?? []) });
     if (sp.def.zone?.ward !== 'bar') groups.push({ id: 'reverse', multi: true, label: 'Which way round?', options: reverseOptions(mode.reverse) });      // Hallow's ward has no reverse
   }
+  if (hasRing(sp)) groups.push({ id: 'shape', label: `Which shape is ${sp.name}?`, options: shapeOptions(sp, mode) });       // #1107: Straight or Ring
   if (isStone(sp)) {       // #947: how the wall is laid, how thick, and which side a creature it cuts is pushed to
     const opt = (value, label, on) => ({ value, label, sub: '', on, why: '' }), st = stoneSt(false);
     groups.push({ id: 'laying', label: `How is ${sp.name} laid?`, options: [opt('straight', 'Straight (two taps)', st.laying === 'straight'), opt('chain', `Chain of panels (up to ${stoneMost(sp)})`, st.laying === 'chain')] });
@@ -871,6 +875,7 @@ function openChoices() {
 function chooseOption(group, value) {
   if (group === 'slot') mode.slot = +value;
   else if (group === 'pick') mode.choice = value;
+  else if (group === 'shape') { aimRefusal = null; mode.shape = value === 'ring' ? 'ring' : 'straight'; mode.aim = null; mode.toward = null; mode.hoverTo = null; mode.pinned = false; }       // #1107
   else if (group === 'laying') { aimRefusal = null; mode.laying = value === 'chain' ? 'chain' : 'straight'; mode.chain = []; mode.aim = null; mode.toward = null; mode.hoverTo = null; mode.pinned = value === 'chain'; }
   else if (group === 'thick') { aimRefusal = null; mode.thick = value !== 'thin'; mode.chain = []; }       // the panels' length changes: the ends laid so far no longer fit
   else if (group === 'side') { aimRefusal = null; mode.side = value === 'far' ? 'far' : 'near'; }
@@ -1199,6 +1204,10 @@ function refresh() {
       else if (mode.kind === 'feature') hint = `${mode.name}: tap a creature`;
       if (mode.kind === 'fly') hint = flyAim(e, hl);
       if (mode.kind === 'leap') hint = gridWords(`Tap a hex to leap${mode.spell ? ' (Jump)' : ''}`, gridOf(S.map));
+      if (mode.kind === 'drift') {       // #1103 (driftaim.js): the spaces the engine would accept are lit; it refuses any other in its own words
+        hl.range = driftCells(S, e, { effect: mode.effect }, gridOf(S.map), (h) => hasColumn(S.map, h));
+        hint = driftWords(mode.name, drifters(S, e).find((d) => d.id === mode.effect)?.feet ?? 10);
+      }
       if (mode.kind === 'roll') hint = rollWords(mode.name, rollers(S, e).find((r) => r.id === mode.effect)?.feet ?? 30, !!mode.pack);
       if (mode.kind === 'action') ({ hint, go } = actionAim(e, hl));
       if (mode.kind === 'spell') {
@@ -1258,17 +1267,33 @@ function refresh() {
           go = !!a && pv.ok !== false;
         }
         else if (sp.area) {
-          const aimed = !!mode.aim || sp.area.shape === 'emanation';       // an emanation surrounds the caster: nothing to aim
-          const wall = isWall(sp) && !!mode.aim, hexes = aimed ? areaHexes(S, e, sp, mode.aim, wall ? wallToward(mode) : undefined) : [];
+          const cubes = isCubes(sp);       // #1111: Fire Storm's cubes, a tap on a space for each
+          const aimed = !!mode.aim || sp.area.shape === 'emanation' || isPathWall(sp) || cubes;       // an emanation surrounds the caster: nothing to aim
+          const path = isPathWall(sp), ring = isRing(sp, mode), wall = isWall(sp) && !path && !ring && !!mode.aim;
+          const form = path ? { path: mode.path ?? [] } : ring ? { ring: true } : null;       // #1107: the wall the caster shapes; the engine is asked on a copy and says why it would refuse
+          let shown = null, shapeWhy = '';
+          if (form && (path ? form.path.length : mode.aim)) { try { shown = aimArea(S, e, sp.name, sp.area, sp.range, mode.aim ?? undefined, undefined, { ...form, player: !isDM() }); } catch (err) { shapeWhy = String(err?.message ?? err); } }
+          let cubeSt = null;
+          if (cubes) {       // each cube is laid out as the engine would, alone; the whole is asked of it on a copy, and a cube that touches no other is warned about, not blocked
+            const list = mode.cubes ?? [], one = { ...sp.area, count: undefined }, G = gridOf(S.map), lays = [];
+            for (const c of list) { try { lays.push(aimArea(S, e, sp.name, one, sp.range, c, undefined, { player: !isDM() }).hexes); } catch { lays.push([]); } }
+            let all = null, why = '';
+            if (list.length) { try { all = aimArea(S, e, sp.name, sp.area, sp.range, undefined, undefined, { cubes: list, player: !isDM() }); } catch (err) { why = String(err?.message ?? err); } }
+            const loose = looseCubes(lays, G), touch = /must touch another/.test(why);
+            cubeSt = { lays, all, loose: loose.length, why: touch ? '' : why, bad: !!why && !touch, hexes: [...new Map(lays.flat().map((h) => [cellKey(h), h])).values()] };
+          }
+          const hexes = cubes ? cubeSt.hexes : path ? (mode.path ?? []) : ring ? (shown?.hexes ?? (mode.aim ? ringCells(mode.aim, sp.area.ring.size, gridOf(S.map)) : [])) : aimed ? areaHexes(S, e, sp, mode.aim, wall ? wallToward(mode) : undefined) : [];
           hl.area = hexes.map(cellKey);
           if (hasExcept(sp)) { if (!aimed || !mode.pinned) mode.except = []; else { const out = (mode.except ??= []).filter((k) => hl.area.includes(k)); mode.except = out; hl.area = shaded(hl.area, out); } }       // #934: Plant Growth's cells left out are shown unshaded
-          const caught = Object.values(S.entities).filter((x) => !x.dead && hl.area.includes(cellCol(x.pos)));
+          const caught = cubeSt?.all ? cubeSt.all.targets : shown ? shown.targets : Object.values(S.entities).filter((x) => !x.dead && hl.area.includes(cellCol(x.pos)));
           const how = aimHow(sp.area, sp.range);
           // An area whose caster picks among those caught (Slow, Mass Cure Wounds): foes for a harmful one, friends for a kind one.
           if (sp.area.choose && aimed) mode.picked = caught.filter((x) => hostile(x, e) === sp.harmful).slice(0, spellMost(e, sp)).map((x) => x.id);
           const named = sp.area.choose ? (mode.picked ?? []).map(name) : caught.map((x) => x.name);
-          hint = wall ? wallWords(sp.name, mode, named) : aimed ? `${sp.name} ${sp.area.choose ? 'affects' : 'catches'} ${named.length ? named.join(', ') : 'nobody'}${mode.pinned ? `. ${aimedWords(gridOf(S.map))}` : ''}` : `${sp.name}: ${how}`;
-          go = aimed && hexes.length > 0;
+          hint = cubes ? cubeWords(sp.name, (mode.cubes ?? []).length, cubeMost(sp), caught.map((x) => x.name), { why: cubeSt.why, loose: cubeSt.loose }) : path ? pathWords(sp.name, hexes.length, pathMost(sp), mode.pathWhy || shapeWhy) : ring ? (shapeWhy ? `${sp.name}: ${shapeWhy}` : ringWords(sp.name, named)) : wall ? wallWords(sp.name, mode, named) : aimed ? `${sp.name} ${sp.area.choose ? 'affects' : 'catches'} ${named.length ? named.join(', ') : 'nobody'}${mode.pinned ? `. ${aimedWords(gridOf(S.map))}` : ''}` : `${sp.name}: ${how}`;
+          go = aimed && hexes.length > 0 && !((path || ring) && shapeWhy) && !(cubes && cubeSt.bad);
+          if (cubes && cubeSt.bad) hl.areaBad = true;
+          if (path && shapeWhy) hl.areaBad = true;
           { const ask = isWard(sp) && aimed ? wardWords(sp, mode) : null; if (ask) { hint = ask; go = false; } }       // Magic Circle: at least one kind before the die confirms
           const far = reachAim(e, hl, sp.name, sp.area, sp.range);
           if (far) { hint = far; go = false; }
@@ -1721,7 +1746,20 @@ function aimTap(hex) {
     if (next) { mode.except = next; return refresh(); }
     mode.except = [];
   }
-  if (mode.kind === 'spell' && isWall(aimOf())) {
+  if (mode.kind === 'spell' && isCubes(aimOf())) {       // #1111: Fire Storm's cubes: a tap puts one down (the engine says if it is out of reach), a tap on a placed one takes it off
+    const sp = aimOf(), list = mode.cubes ?? [], r = cubeTap(list, hex, cubeMost(sp));
+    aimRefusal = null; mode.pinned = true;
+    if (!r.why && r.cubes.length > list.length) { try { aimArea(S, S.entities[selId], sp.name, sp.area, sp.range, undefined, undefined, { cubes: [hex], player: !isDM() }); } catch (err) { r.why = String(err?.message ?? err); } }
+    if (r.why) toast(r.why); else mode.cubes = r.cubes;
+    return refresh();
+  }
+  if (mode.kind === 'spell' && isPathWall(aimOf())) {       // #1107: Wind Wall is drawn, a tap on each cell beside the last (taps only: no drag)
+    const sp = aimOf(), r = pathTap(mode.path ?? [], hex, gridOf(S.map), pathMost(sp));
+    aimRefusal = null; mode.pinned = true;
+    if (r.why) toast(r.why); else mode.path = r.path;
+    return refresh();
+  }
+  if (mode.kind === 'spell' && isWall(aimOf()) && !isRing(aimOf(), mode)) {
     const next = wallTap(mode.pinned ? mode : { aim: null }, hex);       // a mouse's hover has set `aim` before the tap: only a tapped spot counts
     if (next.cast && Date.now() - pinnedAt > 400 && waitFor) return confirmDie();
     if (next.cast) return;       // a double tap straight after the last waits
@@ -1821,6 +1859,11 @@ R.onTap = (hit) => {
   }
   if (mode.kind === 'fly' && e) return flyTap(e, hit);
   if (mode.kind === 'leap' && e) { const m = mode; setMode(MOVE); return hex ? act({ type: 'leap', actor: selId, to: hex, ...(m.spell ? { spell: true } : {}) }) : undefined; }      // #818
+  if (mode.kind === 'drift') {       // #1103: a tap off the lit spaces keeps the aim (the engine would refuse it); a tap on one sends the drift
+    if (!e || !hex) return setMode(MOVE);
+    if (!driftCells(S, e, mode, gridOf(S.map), (h) => hasColumn(S.map, h)).includes(cellKey(hex))) return toast('Tap one of the lit spaces.');
+    const m = mode; setMode(MOVE); return act(driftAct(selId, m, hex));
+  }
   if (mode.kind === 'roll') { const m = mode; setMode(MOVE); return e && hex ? act(rollAct(selId, m, hex)) : undefined; }
   if (mode.kind === 'attack') {
     if (tapped && tapped.id !== selId) return act({ type: 'attack', actor: selId, target: id, attack: mode.id, ...(mode.extra ?? {}) });
@@ -1920,7 +1963,9 @@ R.onHover = (hex, hit) => {
     if (over !== mode.hover || point !== mode.point) { mode.hover = over; mode.point = point; mode.marked = false; refresh(); }
     return;
   }
-  if (mode.kind === 'spell' && isWall(SPELLS[mode.id]) && mode.pinned && mode.aim && !mode.toward && hex && (!mode.hoverTo || cellKey(mode.hoverTo) !== cellKey(hex))) { mode.hoverTo = hex; refresh(); return; }
+  if (mode.kind === 'spell' && isPathWall(SPELLS[mode.id])) return;       // #1107: the path is drawn by taps
+  if (mode.kind === 'spell' && isCubes(SPELLS[mode.id])) return;       // #1111: the cubes are put down by taps
+  if (mode.kind === 'spell' && isWall(SPELLS[mode.id]) && !isRing(SPELLS[mode.id], mode) && mode.pinned && mode.aim && !mode.toward && hex && (!mode.hoverTo || cellKey(mode.hoverTo) !== cellKey(hex))) { mode.hoverTo = hex; refresh(); return; }
   if (((mode.kind === 'spell' && aimOf().area) || ((mode.kind === 'action' || mode.kind === 'feature') && mode.area)) && hex && !mode.pinned && cellKey(hex) !== (mode.aim && cellKey(mode.aim))) { mode.aim = hex; refresh(); } };
 
 // ---------- controls ----------
@@ -1954,7 +1999,10 @@ function castAimed() {
     const sp = aimOf(), me = S.entities[selId];
     // A zone that spares whom the caster names (Spirit Guardians) spares the caster's side.
     const spare = sp.def.zone?.spare ? Object.values(S.entities).filter((x) => !x.dead && x.id !== selId && !hostile(x, me)).map((x) => x.id) : null;
-    act(castAct({ hex: mode.aim ?? undefined, ...(hasExcept(sp) ? exceptArg(mode.except ?? [], areaHexes(S, me, sp, mode.aim).map(cellKey)) : {}), ...(isWall(sp) ? towardArg(mode) : {}), ...(sp.area.choose ? { targets: mode.picked ?? [] } : {}), ...(spare ? { spare } : {}), ...chosen(sp) }));
+    if (isCubes(sp)) { const a = cubeArgs(mode); if (!a) return void (confirming = 0); return act(castAct({ ...a, ...chosen(sp) })); }       // #1111: Fire Storm's cubes
+    const shape = shapeArgs(sp, mode);       // #1107: Wind Wall's path, a ring's `ring: true`
+    if (!shape) return void (confirming = 0);
+    act(castAct({ hex: mode.aim ?? undefined, ...(hasExcept(sp) ? exceptArg(mode.except ?? [], areaHexes(S, me, sp, mode.aim).map(cellKey)) : {}), ...(isWall(sp) && !isRing(sp, mode) && !isPathWall(sp) ? towardArg(mode) : {}), ...shape, ...(sp.area.choose ? { targets: mode.picked ?? [] } : {}), ...(spare ? { spare } : {}), ...chosen(sp) }));
   }
   else if (isPlaceSpell(aimOf()) && mode.place) act(castAct({ hex: { q: mode.place.q, r: mode.place.r }, ...chosen(aimOf()) }));       // #1097
   else { const sp = aimOf(), one = spellMost(S.entities[selId], sp) <= 1 && !imbueOf(sp); act(castAct({ ...(one ? { target: mode.picked?.[0] } : { targets: mode.picked ?? [] }), ...chosen(sp, mode.picked?.[0] ?? null), ...destArg() })); }
