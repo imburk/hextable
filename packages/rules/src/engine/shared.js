@@ -68,10 +68,10 @@ export const ownerOf = (s, e) => {
   if (who && e.bond.orders === 'command' && s?.encounter && inFight(s, e.id) && !commandedNow(s, e)) return null;
   return who;
 };
-// Is `c` willing to be carried by a spell of `e` (Dimension Door's and Teleport's "willing creature")? The engine cannot ask a creature what it wants, so it reads the table's own
-// answer to who stands with whom: a creature on the caster's side, or one the casting player controls (a charmed or dominated foe it plays), is willing; a creature of another
-// side is not, whatever it says. Naming a creature in the cast is the table's agreement, and one the DM judges unwilling (a charmed ally that would refuse) the DM keeps back by hand.
-export const willing = (s, e, c) => c.side === e.side || (ownerOf(s, e) !== null && ownerOf(s, c) === ownerOf(s, e));
+// Is `c` willing to be carried by a spell of `e` (Dimension Door's and Teleport's "willing creature")? The engine cannot ask a creature, so consent is read from who controls it. When a player casts, only a
+// creature that same player controls (`ownerOf`: its own character, or a companion of it) is willing: another player's character, the DM's creature and a foe are not, whatever their side, since neither
+// can be made to go by someone else's cast. When the DM casts, a creature on the caster's side is. (A creature that cannot act, `incapacitated`, cannot be willing: world.js `carryPlan` refuses it.)
+export const willing = (s, e, c, player = false) => player ? ownerOf(s, e) !== null && ownerOf(s, c) === ownerOf(s, e) : c.side === e.side;
 // ---------- homebrew creatures of the party (#457; docs/specs/homebrew.md, the build notes on #457) ----------
 // A homebrew monster's block is sent only to the player who runs the creature made from it. These say which creatures those are and who
 // runs them. Homebrew is told by the id, which the strict linter makes begin `hb-` for every entry of a pack; nothing here reads a pack.

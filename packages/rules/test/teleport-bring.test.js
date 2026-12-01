@@ -48,14 +48,34 @@ test("Dimension Door: a willing ally within 5 feet arrives beside the caster, in
   assert.equal(s.entities.wizard.slots[4], 0);
 });
 
-test("a creature on the caster's side may come; so may one its player controls; a hostile one is refused, and the cast changes nothing", () => {
+const U1 = { role: "player", userId: "u1" };
+test("willing: the DM may bring a creature on the caster's side and not a foe; a player may bring only a creature that player controls", () => {
   const s = field();
   const g = goblin(s, 1, -1);
-  bad(s, doorA({ targets: [g] }), /not willing/);
-  // Under its player's control a foe is willing: a charmed goblin the wizard's player plays.
-  s.entities.wizard.owner = "u1"; s.entities[g].owner = "u1";
-  const r = apply(s, { type: "cast", actor: "wizard", spell: "dimension-door", slot: 4, hex: { q: 8, r: 0 }, targets: [g] }, DM);
+  bad(s, doorA({ targets: [g] }), /not willing/);                      // the DM casting: a foe is not willing
+  ok(door(s));                                                         // and an ally on its side is
+  const p = field();
+  p.entities.wizard.owner = "u1"; p.entities.fighter.owner = "u1";
+  const g2 = goblin(p, 1, -1); p.entities[g2].owner = "u1";            // a creature the player controls, though a foe by side (a charmed goblin it plays)
+  const r = apply(p, doorA({ targets: [g2] }), U1);
   assert.ok(r.ok, r.error);
+  const q = field();
+  q.entities.wizard.owner = "u1"; q.entities.fighter.owner = "u2";     // another player's character
+  bad(q, doorA(), /not willing.*only a creature you control/, U1);
+  q.entities.fighter.owner = null;                                     // a creature the DM plays
+  bad(q, doorA(), /not willing/, U1);
+  q.entities.fighter.owner = "u1";
+  ok(apply(q, doorA(), U1));
+});
+
+test("a creature that cannot act is not willing: unconscious, paralyzed or at 0 Hit Points", () => {
+  for (const make of [(e) => { e.hp = 0; }, (e) => { e.cond = { ...e.cond, paralyzed: { } }; }, (e) => { e.cond = { ...e.cond, unconscious: {} }; }]) {
+    const s = field();
+    make(s.entities.fighter);
+    bad(s, doorA(), /cannot be willing/);
+  }
+  const s = field();
+  ok(door(s));
 });
 
 test("one out of reach, the caster itself, the same creature twice, too many, a dead one, and no destination are refused", () => {

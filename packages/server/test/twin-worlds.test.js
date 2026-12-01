@@ -1403,7 +1403,7 @@ test("teleport: a hidden creature on the destination changes nothing the player 
 });
 // #1083: Teleport carries a willing companion, which lands in the nearest unoccupied space beside the caster's. Every space beside the destination holds a creature the party does not know of, so the
 // companion arrives where one stands: like the caster's own arrival, it goes there and the DM alone is told to settle it, and no player is sent anything a bare ring would not have sent.
-// (Dimension Door's own rule, which the SRD gives, shows the players the 4d6 and the failure when a companion would arrive in a taken space, as it does for the caster; that is not twinned.)
+// (Dimension Door's collision, which the SRD gives, shows the players the 4d6 and the failure: that twin is a `todo`, #1085, below.)
 test("teleport with a companion: hidden creatures in every space beside the destination change nothing the player is sent; the DM is told", () => {
   const ring = [[1, 0], [-1, 0], [0, 1], [0, -1], [1, -1], [-1, 1]];
   const sides = {
@@ -1411,12 +1411,25 @@ test("teleport with a companion: hidden creatures in every space beside the dest
     plain: (w) => ring.forEach(() => burn(w, { q: 6, r: 0 })),
   };
   const WITH = TELEPORT("permanent-circle");
-  const script = { ...WITH, setup(w) { WITH.setup(w); w.must({ type: "place", actor: "fighter", to: { q: 1, r: 0 } }); },
+  const script = { ...WITH, setup(w) { WITH.setup(w); w.must({ type: "place", actor: "fighter", to: { q: 1, r: 0 } }); w.state.entities.fighter.owner = w.ids.Pat; },
     steps: [{ by: "Pat", act: { type: "cast", actor: "wizard", spell: "teleport", slot: 7, choice: "permanent-circle", hex: { q: 6, r: 0 }, targets: ["fighter"] } }, ...WITH.steps.slice(1)] };
   const { hidden } = twin(script, sides);
   const dm = JSON.stringify(hidden.raw.dm);
   assert.ok(/Fighter|Brenna|Tavin/.test(dm) && /did not know of/.test(dm), "the hidden case happened: the companion arrived where one the party did not know of stands, and the DM is told");
   assert.ok(!JSON.stringify(hidden.raw.Pat).includes("Ghost"));
+});
+// #1085: Dimension Door's `blocked` rule: a hidden creature on the companion's landing space fails the spell and hurts both, which the players are sent; the plain world lands. Written so it fails until the issue is settled.
+test("dimension door with a companion: a hidden creature on the companion's landing changes nothing the player is sent", { todo: "#1085: the collision tells the players what stands on the companion's landing" }, () => {
+  const ring = [[1, 0], [-1, 0], [0, 1], [0, -1], [1, -1], [-1, 1]];
+  const sides = {
+    hide: (w) => ring.forEach(([dq, dr], i) => w.must({ type: "spawn", monster: "goblin-warrior", at: { q: 6 + dq, r: dr }, name: `Ghost${i}`, hidden: true })),
+    plain: (w) => ring.forEach(() => burn(w, { q: 6, r: 0 })),
+  };
+  const WITH = TELEPORT("permanent-circle");
+  const script = { ...WITH, setup(w) { WITH.setup(w); Object.assign(w.state.entities.wizard, { slots: { 4: 1 }, slotsMax: { 4: 1 } }); w.state.entities.wizard.spells.push("dimension-door"); w.must({ type: "place", actor: "fighter", to: { q: 1, r: 0 } }); w.state.entities.fighter.owner = w.ids.Pat; },
+    steps: [{ by: "Pat", act: { type: "cast", actor: "wizard", spell: "dimension-door", slot: 4, hex: { q: 6, r: 0 }, targets: ["fighter"] } }, ...WITH.steps.slice(1)] };
+  const { hidden } = twin(script, sides);
+  assert.ok(/did not know of|4d6|damage/.test(JSON.stringify(hidden.raw.dm)), "the hidden case happened");
 });
 test("misty step: a hidden creature on the landing changes nothing the player is sent; the DM is told", () => {
   const sides = { hide: (w) => w.must({ type: "spawn", monster: "goblin-warrior", at: { q: 4, r: 0 }, name: "Ghost", hidden: true }), plain: (w) => burn(w, { q: 4, r: 0 }) };

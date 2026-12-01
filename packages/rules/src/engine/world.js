@@ -1548,8 +1548,7 @@ export function creatures(s, e, name, { range, harmful, repeat, within, most, sp
 }
 
 // Who a teleport carries (a `bring` on a teleport step: Dimension Door's one willing creature, Teleport's eight; docs/specs/rules-expansion.md, "Build notes: #1083"), checked when the spell is cast, before
-// anything is spent. `ids` are the creatures the cast names (its `targets`), `w` is the step's `bring` (`count`, `within`, `size`), `to` the space the caster arrives in. Each must be willing (`willing`, shared.js: on the
-// caster's side, or run by its player), within `w.within` feet of the caster, not dead, and no larger than `w.size` ('caster': its own size). Each is given the nearest space around the destination that fits it and
+// anything is spent. `ids` are the creatures the cast names (its `targets`), `w` is the step's `bring` (`count`, `within`, `size`), `to` the space the caster arrives in. Each must be willing (`willing`, shared.js: one the casting player controls, or for the DM one on the caster's side; and able to act), within `w.within` feet of the caster, not dead, and no larger than `w.size` ('caster': its own size). Each is given the nearest space around the destination that fits it and
 // that no creature the caster's side knows of stands in, no further from it than `w.within` feet, the first found on each ring: a creature the side does not know of is never counted, so that neither a refusal nor
 // where the companion goes tells a player something is there (resolve.js `carry` settles a space that turns out taken). A space for each is needed: with none, the cast is refused. Returns [{ id, at }]; nothing is changed.
 export function carryPlan(s, e, name, w, ids, to, player = false) {
@@ -1563,7 +1562,8 @@ export function carryPlan(s, e, name, w, ids, to, player = false) {
   const comps = creatures(s, e, name, { range: w.within, harmful: false, most: w.count }, { targets: ids }), G = gridOf(s.map);
   const top = w.size === 'caster' ? e.size : w.size, order = Object.keys(SIZES);
   for (const c of comps) {
-    willing(s, e, c) || fail(`${c.name} is not willing to go with ${e.name}.`);
+    willing(s, e, c, player) || fail(`${c.name} is not willing to go with ${e.name}${player ? ': only a creature you control may be brought' : ''}.`);
+    (c.hp > 0 && !incapacitated(c)) || fail(`${c.name} cannot be willing: it is unconscious or incapacitated.`);
     if (top && order.indexOf(c.size ?? 'medium') > order.indexOf(top)) fail(`${c.name} is too large for ${name} to bring${w.size === 'caster' ? ` (no larger than ${e.name})` : ` (${w.size} or smaller)`}.`);
   }
   const knows = (o) => !hiddenFrom(o, e) && !(e.side === 'party' && (o.hidden || unknown(s, o)));
