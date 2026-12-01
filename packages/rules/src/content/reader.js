@@ -288,7 +288,7 @@ const SPELL_KEYS = ['id', 'name', 'source', 'level', 'school', 'classes', 'time'
 const STEP_KEYS = {
   attack: ['kind', 'bonus', 'advantageIf'], save: ['half', 'dc', 'advantageIf', 'types'], damage: ['type', 'times', 'withHit'], heal: ['addMod', 'atLeast'], tempHp: ['addMod', 'atLeast'], condition: ['ends', 'escape', 'largest', 'holds', 'escapeDis', 'whileHeld'],
   modifier: ['ends', 'to'], confuse: ['ends'], move: ['dir', 'largest'], fall: [], set: ['of', 'from'], reveal: [], resource: [], counter: [], teleport: ['see', 'familiarity', 'bring'], cure: [], kill: [], remains: [],
-  endConcentration: [], maxHp: [], imbue: [], grant: [], stabilize: [], resize: [], polymorph: ['cr', 'types', 'not', 'size', 'keep', 'early'], meld: [], banish: ['home'], glyph: [], portal: [], light: ['replaces'], dispel: ['dc'], revive: ['within', 'unit'], eachTurn: ['atZero'], afterEnd: [], extraAction: [], endSpell: [], release: [], arm: [], command: [], ward: [], sense: ['feet'], cut: [], water: [], overgrow: [], wall: [], upfall: [], manual: [], summon: ['forms', 'types', 'variants', 'count', 'reassert', 'on', 'over', 'one', 'bond'],
+  endConcentration: [], maxHp: [], imbue: [], grant: [], stabilize: [], resize: [], polymorph: ['cr', 'types', 'not', 'size', 'keep', 'early'], meld: [], banish: ['home'], glyph: [], portal: [], light: ['replaces'], dispel: ['dc'], revive: ['within', 'unit'], eachTurn: ['atZero'], afterEnd: [], extraAction: [], endSpell: [], release: [], arm: [], command: [], ward: [], sense: ['feet'], cut: [], water: [], overgrow: [], objects: [], wall: [], upfall: [], manual: [], summon: ['forms', 'types', 'variants', 'count', 'reassert', 'on', 'over', 'one', 'bond'],
 };
 const MOD_KEYS = ['on', 'op', 'value', 'types', 'scope', 'against', 'uses', 'once', 'onFail', 'cost', 'except', 'stack', 'spell', 'from', 'magic', 'when', 'atLeast', 'fades', 'inZone'];
 
@@ -1522,6 +1522,11 @@ export const STEP_SENTENCES = {
     if (st.overgrow !== true) this.bad(`Step ${at}: the overgrow step is not true.`);
     say('Once for the cast, every grass and forest tile of the area (the sphere, on any level whose ground lies within 100 feet above or below the point aimed at) becomes overgrown, but for the cells the caster names as left out when casting; players are told only that the plants become thick and overgrown, the DM how many tiles changed. A creature on foot (walking or climbing) then spends 4 feet of movement for every 1 foot in an overgrown tile; this does not add to Difficult Terrain (the dearer of the two holds), a flying or swimming creature is not slowed, and Freedom of Movement does not remove it. The change is of the map, not a lasting effect: nothing ends it but the DM\'s map edit.');
     return this.dm(`Step ${at}: a plant that is not a grass or forest tile (a crop, a hedge, a tree held as an object), the caster\'s exclusions when the cast named no cells, and putting the ground back.`);
+  },
+  // resolve.js `igniteObjects`, world.js `areaObjects`: map objects once for the cast, as the plants are.
+  objects({ st, at, say }) {
+    if (!isObj(st.objects) || st.objects.ignite !== true) this.bad(`Step ${at}: the objects step is not { ignite: true }.`);
+    say('Once for the cast, flammable objects in the area that are not worn or carried start burning: each object on the map in the area (on any level, within the heights the shape reaches, with no wall between it and where the area starts) that has a burning state is put in it, and sheds the light that state gives. An object the party has not found yet is left as it was, and the DM is told. Nothing is said when none is there.');
   },
   // engine/world.js `raisePanels`, durations.js `endWall`: map walls once for the cast; they go with the lasting effect unless it ran its whole time.
   wall({ st, at, say }) {

@@ -580,6 +580,20 @@ export const objectOf = (s, id, ctx = null) => {
 };
 export const objectName = (o) => o.name ?? objectDef(o).name;
 export const objectZ = (s, o) => { const level = s.map.levels.find((l) => l.id === o.level); return level.z + (level.tiles[col(o.at)]?.h ?? 0); };
+// The map objects an area reaches (an `objects` step: Burning Hands, Fireball): those whose cell is one of the cast's `hexes` (as the creatures it catches are), on any level, within the heights the shape reaches, and with no wall between
+// them and where the area starts (as a creature behind a wall is spared). An object has no height of its own here: it fills the 5 feet above its floor. `area` is the spell's own (shape and size), `origin` where it was aimed (null for
+// what starts from the caster, a cone or a cube from Self), `caster` the creature casting.
+export function areaObjects(s, caster, { hexes, origin, area }) {
+  const cells = new Set(hexes.map(col)), from = origin ?? caster.pos, n = area.size / FT;
+  return s.map.objects.filter((o) => {
+    if (!cells.has(col(o.at)) || objectSegment(o, gridOf(s.map))) return false;
+    const pos = { q: o.at.q, r: o.at.r, z: objectZ(s, o) };
+    const high = area.shape === 'cube' ? pos.z < from.z + area.size && pos.z + FT > from.z
+      : area.shape === 'cylinder' ? pos.z > from.z - FT / 2 && pos.z <= from.z + (area.height ?? area.size)
+      : gap(s, from, pos) <= n;
+    return high && clear(s, from, pos);
+  });
+}
 // Put an object into a state, and whatever it is linked to into theirs. The whole chain is
 // worked out and checked before anything changes.
 export function setObject(s, o, state, ev, by = null, verb = null) {

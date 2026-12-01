@@ -1461,6 +1461,23 @@ DM: Step effects.0: a plant that is not a grass or forest tile (a crop, a hedge,
 DM: "A plant the map holds no tile for is the DM's."
 DM: Whatever the description says beyond the steps above.
 
+== hb-test-kindled-burst
+"Kindled Burst" (level 3 evocation, 150 feet, action, instant).
+Components: Verbal and Somatic (speaking it gives away a hidden caster).
+On the spell lists of: wizard.
+Sorted under: damage.
+Its roll: the target makes a Dexterity saving throw.
+Each creature in a 20-foot sphere makes a Dexterity saving throw.
+On a failure it takes 8d6 fire damage; on a success, half.
+A creature with Evasion (and not Incapacitated) takes none on a success and half on a failure.
+Once for the cast, flammable objects in the area that are not worn or carried start burning: each object on the map in the area (on any level, within the heights the shape reaches, with no wall between it and where the area starts) that has a burning state is put in it, and sheds the light that state gives. An object the party has not found yet is left as it was, and the DM is told. Nothing is said when none is there.
+The sphere is centred on a point the caster picks within 150 feet; it catches every creature in it, the caster too if the caster is in it; a wall between the area's origin and a creature keeps that creature out.
+Damage that is not behind an attack roll is rolled once, and every creature caught takes the same roll.
+Saving throws are against the caster's spell save DC.
+It is instant: nothing it does is kept as a lasting effect.
+Tier: auto. The engine rolls and applies all of this.
+Not checked against any rulebook.
+
 == hb-test-stone-screen
 "Stone Screen" (level 5 evocation, 120 feet, action, 10 minutes, concentration).
 Components: Verbal and Somatic (speaking it gives away a hidden caster).

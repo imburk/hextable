@@ -3842,3 +3842,39 @@ test("haste: a hidden hasted monster outside the arena, with the fight's turns g
     plain: (w) => { burn(w, { q: 5, r: 0 }); w.state.seq++; },
   });
 });
+
+// ---- Area spells reach map objects (#1093): a Fireball over an object the party has not found. The hidden thing is the object itself (its state `hidden`, with a burning state a lit torch would take): the spell sets
+// alight what has one, and leaves a torch that is not found as it is, so the players are sent the same as with none there (a lit torch would show itself, its light and its line in the log). ----
+const HIDDEN_TORCH = { id: "twin-hidden-torch", name: "Torch", kind: "thing", source: "Hextable", tier: "auto", checked: false, initial: "hidden", find: { to: "out" }, use: [], text: "A torch the party has not found.",
+  states: { hidden: { name: "unnoticed", blocks: [], hidden: true }, out: { name: "out", blocks: [] }, lit: { name: "burning", blocks: [], light: { bright: 20, dim: 20 } } } };
+test("area objects: a Fireball over an unfound torch (and over a brazier the party can see) is sent the same as with only the brazier, and the torch stays unfound", () => {
+  CONTENT.objects[HIDDEN_TORCH.id] = HIDDEN_TORCH;
+  try {
+    const brazier = (w) => { w.state.map.objects.push({ id: "br1", def: "brazier", level: w.state.map.levels[0].id, at: { q: 4, r: -1 }, state: "out" }); w.must({ type: "setting", key: "engageRange", value: 30 }); };
+    const { hidden, plain } = twin({
+      players: ["Pat"],
+      setup(w) {
+        const s = w.state;
+        for (const id of Object.keys(s.entities)) if (s.entities[id].side !== "party") delete s.entities[id];
+        for (const k of Object.keys(s.map.levels[0].tiles)) s.map.levels[0].tiles[k] = { t: "grass" };
+        w.must({ type: "setting", key: "autoEngage", value: false });
+        for (const [id, q, r] of [["fighter", -3, 0], ["rogue", -3, 1], ["cleric", -4, 0], ["wizard", -3, 2]]) w.must({ type: "place", actor: id, to: { q, r } });
+        Object.assign(s.entities.wizard, { owner: w.ids.Pat, ownerName: "Pat", spells: [...s.entities.wizard.spells, "fireball"], slots: { ...s.entities.wizard.slots, 3: 2 }, slotsMax: { ...s.entities.wizard.slotsMax, 3: 2 }, hp: 900, maxHp: 900 });
+        w.must({ type: "spawn", monster: "goblin-warrior", at: { q: 3, r: 0 }, name: "Seen" });
+        Object.assign(byName(w, "Seen"), { hp: 900, maxHp: 900, saveBonus: { dex: 100 } });
+        w.must({ type: "startEncounter", center: { q: 0, r: 0 }, radius: 10 });
+        turnOf(w, "wizard");
+      },
+      steps: [
+        { by: "Pat", act: { type: "cast", actor: "wizard", spell: "fireball", slot: 3, hex: { q: 4, r: 0 } } },
+        (w) => assert.equal(w.state.map.objects.find((o) => o.id === "br1").state, "lit", "the brazier the party can see was lit, in both worlds"),
+        (w) => { const t = w.state.map.objects.find((o) => o.id === "ht"); if (t) assert.equal(t.state, "hidden", "the torch nobody found was left as it was"); },
+      ],
+    }, {
+      hide: (w) => { brazier(w); w.state.map.objects.push({ id: "ht", def: HIDDEN_TORCH.id, level: w.state.map.levels[0].id, at: { q: 4, r: 1 }, state: "hidden" }); },
+      plain: brazier,
+    });
+    assert.equal(hidden.w.state.map.objects.find((o) => o.id === "ht")?.state, "hidden", "the hidden case happened");
+    assert.equal(plain.w.state.map.objects.find((o) => o.id === "ht"), undefined);
+  } finally { delete CONTENT.objects[HIDDEN_TORCH.id]; }
+});
