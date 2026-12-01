@@ -103,7 +103,7 @@ test("Teleport on target: a permanent circle always arrives; the caster is moved
   const note = r.events.find((e) => e.type === "manual" && e.partial);
   assert.ok(/permanent circle\): on target/.test(note.text), note.text);
   assert.ok(r.events.some((e) => e.type === "moved" && e.teleport));
-  assert.ok(/eight other willing creatures/.test(manualTexts(r)), "the spell's own note names the other travellers");
+  assert.ok(/each willing creature the cast names/.test(manualTexts(r)), "the spell's own note names the other travellers");
 });
 
 test("Teleport with no space named: the engine rolls, and tells the DM to move the group; nothing moves", () => {
