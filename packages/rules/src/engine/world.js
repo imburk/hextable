@@ -1544,7 +1544,7 @@ function shapedWall(s, e, name, area, aim, form) {
     cells = form.path.map(flat);
     cells.length >= 1 || fail(`Name at least one space for ${name}.`);
     cells.length <= area.size / FT || fail(`${name} is up to ${area.size} feet long: at most ${area.size / FT} spaces.`);
-    if (form.player) for (const c of cells) if (unseenAt(s.map, landing(s.map, c, e.pos.z) ?? { q: c.q, r: c.r, z: e.pos.z })) fail(`Pick a place the party has seen for ${name}.`);
+    if (form.player) for (const c of cells) if (!hasColumn(s.map, c) || unseenAt(s.map, landing(s.map, c, e.pos.z) ?? { q: c.q, r: c.r, z: e.pos.z })) fail(`Pick a place the party has seen for ${name}.`);      // a player cannot tell no ground from unseen ground (review of #1106)
     const seen = new Set();
     cells.forEach((c, i) => {
       seen.has(col(c)) && fail(`${name} cannot use the same space twice.`);
@@ -1554,7 +1554,7 @@ function shapedWall(s, e, name, area, aim, form) {
   } else {
     const n = area.ring.size / (2 * FT);
     cells = G.range(aim, n).filter((c) => G.dist(aim, c) === n).map(flat);
-    if (form.player) for (const c of cells) if (hasColumn(s.map, c) && unseenAt(s.map, landing(s.map, c, e.pos.z) ?? { q: c.q, r: c.r, z: e.pos.z })) fail(`Pick a place the party has seen for ${name}: part of its ring would lie where the party has not been.`);
+    if (form.player) for (const c of cells) if (!hasColumn(s.map, c) || unseenAt(s.map, landing(s.map, c, e.pos.z) ?? { q: c.q, r: c.r, z: e.pos.z })) fail(`Pick a place the party has seen for ${name}: part of its ring would lie where the party has not been.`);
   }
   const zs = new Map();
   for (const c of cells) {
@@ -1573,6 +1573,8 @@ function shapedWall(s, e, name, area, aim, form) {
 export function aimArea(s, e, name, area, range, hex0, toward, form) {
   const hex = form?.path ? form.path[0] : hex0;
   const shape = area.shape, fromSelf = shape === 'cone' || (shape === 'line' && !area.placed) || (shape === 'cube' && !(range > 0));
+  // A player's shaped wall: an unseen first space (or ring centre) is refused before the range is measured from its ground (review of #1106).
+  if (form?.player && hex && unseenAt(s.map, landing(s.map, hex, e.pos.z) ?? { q: hex.q, r: hex.r, z: e.pos.z })) fail(`Pick a place the party has seen for ${name}.`);
   if (fromSelf) (hex && gridOf(s.map).dist(hex, e.pos) > 0) || fail(`Pick a direction for ${name}.`);
   else if (shape !== 'emanation') {
     hex || fail(`Pick where ${name} goes off.`);

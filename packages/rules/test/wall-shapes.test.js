@@ -181,3 +181,30 @@ test("aimArea with no form (what the monster AI calls) is the straight wall, wha
   assert.equal(ring.hexes.length, 12);
   assert.ok(!ring.hexes.some((h) => h.q === 5 && h.r === 0));
 });
+
+// Review of #1106: a player's ring is refused the same whether its unseen cells have ground or not, so the refusal tells nothing of the unseen map.
+test("a ring into unseen cells is refused alike with or without ground there", () => {
+  const errs = [];
+  for (const ground of [true, false]) {
+    const { s } = yard();
+    const lv = s.map.levels[0], far = Object.keys(lv.tiles).filter((k) => Number(k.split(",")[0]) >= 10);
+    s.map.regions.push({ id: "r1", name: "Hid", level: lv.id, hexes: far, revealed: false });
+    if (!ground) for (const k of far) delete lv.tiles[k];
+    const before = JSON.stringify(s);
+    errs.push(bad(cast(s, "wall-of-thorns", { hex: { q: 8, r: 0 }, ring: true }, PAT), /place the party has seen/, `ground ${ground}`).error);
+    assert.equal(JSON.stringify(s), before);
+  }
+  assert.equal(errs[0], errs[1], "the same words either way");
+});
+
+test("a path into unseen cells is refused alike with or without ground there", () => {
+  const errs = [];
+  for (const ground of [true, false]) {
+    const { s } = yard();
+    const lv = s.map.levels[0], far = Object.keys(lv.tiles).filter((k) => Number(k.split(",")[0]) >= 10);
+    s.map.regions.push({ id: "r1", name: "Hid", level: lv.id, hexes: far, revealed: false });
+    if (!ground) for (const k of far) delete lv.tiles[k];
+    errs.push(bad(cast(s, "wind-wall", { path: [{ q: 8, r: 0 }, { q: 9, r: 0 }, { q: 10, r: 0 }] }, PAT), /place the party has seen/, `ground ${ground}`).error);
+  }
+  assert.equal(errs[0], errs[1], "the same words either way");
+});
