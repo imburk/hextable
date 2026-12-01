@@ -849,14 +849,16 @@ export function legendaryStop(s, e, bud, to) {
 // ordinary walk gives. `how`: { mode: 'toward', of: creature } | { mode: 'away', from: creature } | { mode: 'compass', way }. Returns { steps, feet, near } (`near`: it ended within 5 feet of the creature
 // it was walking toward), or null where the engine does not walk it (a rider, a creature held aloft or a Speed of 0): the caller then leaves the walk to the DM.
 function forcedWalk(s, e, how, ev) {
-  const enc = s.encounter, bud = enc?.budget;
-  if (!enc || !bud || !up(e) || current(s) !== e.id || riderOf(s, e) || mountOf(s, e) || held(s, e)) return null;
+  // `how.react` (Dissonant Whispers, #1149): out of turn, on a Reaction, from a budget of its own (its best Speed, no Dash), as a legendary action's move is (`asItsTurn`: moveOptions is shown the game as it would stand on its turn).
+  const enc = s.encounter, own = how.react === true, bud = own ? { move: Math.max(speedOf(s, e), flies(s, e) ? speedOf(s, e, 'fly') : 0, inWater(s, e) ? speedOf(s, e, 'swim') : 0), dashes: 0, diagonals: 0, out: true } : enc?.budget;
+  if (!enc || !bud || !up(e) || (!own && current(s) !== e.id) || riderOf(s, e) || mountOf(s, e) || held(s, e)) return null;
   if (!(speedOf(s, e) > 0 || flies(s, e) || (speedOf(s, e, 'swim') > 0 && inWater(s, e)))) return null;
   const G = gridOf(s.map), party = e.side === 'party', start = ev.length;
   let feet0 = bud.move;
+  const view = own ? asItsTurn(s, e, bud) : s;
   const unseen = (o) => (hiddenFrom(o, e) || (party && sightRule(s) !== 'rooms' && unknown(s, o))) && hostile(o, e);
   const lurkers = () => (party ? living(s).filter((o) => o.id !== e.id && unseen(o)) : []);
-  const options = (lk) => (lk.length ? knownWays(s, e, lk) : moveOptions(s, e, { through: true }));
+  const options = (lk) => (lk.length ? knownWays(view, e, lk) : moveOptions(view, e, { through: true }));
   // One walk to the place `tk` of `reach`; false if nothing was walked or the fight or the creature is gone.
   const go = (reach, tk, lk) => {
     if (lk.length) walkKnown(s, e, tk, ev, true, bud, unseen, reach, lk); else walk(s, e, reach, tk, ev, true, bud, null);
@@ -875,7 +877,7 @@ function forcedWalk(s, e, how, ev) {
     }
   } else {
     const other = how.mode === 'toward' ? how.of : how.from;
-    if (how.mode === 'away') {                                          // it Dashes (the Dash action's own effect), then walks, flies or swims by the best way its movement has
+    if (how.mode === 'away' && !own) {                                  // it Dashes (the Dash action's own effect), then walks, flies or swims by the best way its movement has
       bud.move += speedOf(s, e); feet0 = bud.move; bud.dashes = (bud.dashes | 0) + 1;
       ev.push({ type: 'std', id: e.id, action: 'Dash' });
     }

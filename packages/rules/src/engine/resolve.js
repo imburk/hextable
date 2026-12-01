@@ -190,6 +190,22 @@ function push(s, t, feet, dir, from, ev) {
   }
   return 'moved';
 }
+// The `move` step with `reaction: true` (Dissonant Whispers: "must immediately use its Reaction, if available, to move as far away from you as it can, using the safest route"; docs/specs/rules-expansion.md,
+// "Build notes: #1149"): in a fight, a creature that is up and can react spends its Reaction and the engine walks it away from the caster by its Speed, out of turn (`HOOKS.walk`, `react`). What it cannot do is told to the DM
+// alone (a `manual`) and, for a party creature, to its player (a `note` that names neither the caster nor where it went).
+function runFrom(s, t, step, f, ev, by) {
+  const name = f.src.name, tell = (text, plain) => { ev.push({ type: 'manual', actor: by?.id ?? null, name, partial: true, text }); if (t.side === 'party') ev.push({ type: 'note', id: t.id, text: plain ?? text }); };
+  if (t.object || !up(t)) return;                                      // dropped or killed by the damage before it could run
+  if (!s.encounter || !inFight(s, t.id)) return tell(`${t.name} must use its Reaction to run as far from the caster as it can. There is no fight, so the engine counts no Reactions and does not walk it: the DM moves it, up to its Speed (it takes the run in 6 seconds).`);
+  if (!canReact(t)) return tell(`${t.name} has no Reaction available, so it does not run from the caster.`, `${t.name} has no Reaction available, so it does not run.`);
+  t.reactionUsed = true;
+  ev.push({ type: 'reaction', id: t.id, reaction: f.src.spell ?? 'forced-move', name, trigger: 'spell' });
+  const w = by && !by.dead && by.pos ? HOOKS.walk?.(s, t, { mode: 'away', from: by, react: true }, ev) : null;
+  if (!w) return tell(`${t.name} must run as far from the caster as it can, using its Reaction (now spent). The engine could not walk it (it is ridden or riding, held aloft, has no Speed, or the caster is gone): the DM moves it, up to its Speed, by the safest route.`, `${t.name} runs from the caster; the DM moves it.`);
+  const far = `${w.steps} step${w.steps === 1 ? '' : 's'} (${w.feet} ft)`;
+  tell(w.steps ? `${t.name} used its Reaction to run ${far} away from the caster, as far as it could go${w.alive ? '' : ` and did not live to finish`}. The engine takes the farthest place it can reach by the cheapest way and does not weigh Opportunity Attacks, zones or ranged foes against distance.`
+    : `${t.name} used its Reaction to run from the caster but could get no farther from it, so it did not move.`, w.steps ? `${t.name} runs from the caster.` : `${t.name} could get no farther from the caster.`);
+}
 // The effect step: `t` goes to `to` (from teleportSpot). Returns false if it could not go, which
 // runs the step's `blocked` steps instead when it has them.
 function teleport(s, t, step, to, ev, own = true) {
@@ -3068,5 +3084,5 @@ export function polymorph(s, t, step, f, ev) {
 // "A creature you can see" (Conjure Animals, zones.js `seen`): `c` sees `t` by the sight rules (sight.js), and `t` is not hiding from it; for a caster of the party, not a creature the DM hid or one the party does not
 // know of either (what the players could not be shown is not forced to save). Judged on what the caster's side knows, never on who is there.
 const seenBy = (s, c, t) => canSee(s, c, t) !== 'no' && !hiddenFrom(t, c) && !(c.side === 'party' && (t.hidden || unknown(s, t)));
-export const KIT = { seen: seenBy, resize, polymorph, meldInto, banishFrom, expelMelded, confuse, wardCheck, endWards, stabilise, shine, dispel, revive, hold, heldCondition, creatureType, whyNobody, evades, rollToHit, savingThrow, rerollSave, resistFailure, damage, dealt: dealtHit, heal, tempHp, condition, modifier, eachTurn, endSpell, arm, ward, command, imbue, grant: grantItems, judge, objectActor, objectStep, cutWall, sense, fall, push, reveal, renew, teleport, bringAlong, bringClash, cure, kill, breakConcentration, summon, overgrow: overgrowTiles, objects: igniteObjects, upfall };
+export const KIT = { seen: seenBy, resize, polymorph, meldInto, banishFrom, expelMelded, confuse, wardCheck, endWards, stabilise, shine, dispel, revive, hold, heldCondition, creatureType, whyNobody, evades, rollToHit, savingThrow, rerollSave, resistFailure, damage, dealt: dealtHit, heal, tempHp, condition, modifier, eachTurn, endSpell, arm, ward, command, imbue, grant: grantItems, judge, objectActor, objectStep, cutWall, sense, fall, push, runFrom, reveal, renew, teleport, bringAlong, bringClash, cure, kill, breakConcentration, summon, overgrow: overgrowTiles, objects: igniteObjects, upfall };
 

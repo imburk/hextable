@@ -916,6 +916,7 @@ function exec(s, ev, kit, f, step, at) {
       if (!f.src.to) return handOver(`${f.src.name} names no space, so the engine cannot move ${t.name}. The DM moves it, up to ${step.move} ft.`);
       return kit.teleport(s, t, { teleport: step.move, forced: true, by: e.id, name: f.src.name, said: 'was moved into' }, f.src.to, ev, false);
     }
+    if (step.reaction) return kit.runFrom(s, t, step, f, ev, e);          // the target spends its Reaction to run (resolve.js `runFrom`)
     return kit.push(s, t, step.move, step.dir, e.pos, ev);
   }
   if (kind === 'set' || kind === 'reveal') {
