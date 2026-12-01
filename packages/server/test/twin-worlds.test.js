@@ -678,6 +678,39 @@ const eyebiteScript = {
 test("eyebite memory (twin): a creature that saved against the casting and is hidden from the party is in nothing Pat is sent, alive, dead or gone", () => {
   for (const state of ["alive", "dead", "gone"]) twin(eyebiteScript, { hide: eyeLurker(state), plain: (w) => { burn(w); } });
 });
+// A burst around the target (`around` on a save step, #1131: Ice Knife): the creatures within 5 feet of the target save, a hidden one among them. The hidden creature is spawned after the seen ones, so it is
+// the last of those caught and its save is the last roll (a hidden creature's roll draws from the one seeded stream, as in every area spell: hidden-information.md, section 7). Alive it takes the cold damage
+// and its save is in nothing a player is sent; dead or gone it is not caught.
+const knifeLurker = (state) => (w) => {
+  w.must({ type: "spawn", monster: "goblin-warrior", at: { q: 7, r: 0 }, name: "Ghost", hidden: true });
+  const g = byName(w, "Ghost"); Object.assign(g, { hp: 500, maxHp: 500, saveBonus: { dex: -100 } });
+  if (state === "dead") { g.hp = 0; g.dead = true; } else if (state === "gone") delete w.state.entities[g.id];
+};
+const knifeScript = {
+  players: ["Pat"],
+  setup(w) {
+    const s = w.state;
+    for (const id of Object.keys(s.entities)) if (s.entities[id].side !== "party") delete s.entities[id];
+    for (const k of Object.keys(s.map.levels[0].tiles)) s.map.levels[0].tiles[k] = { t: "grass" };
+    w.must({ type: "setting", key: "autoEngage", value: false });
+    for (const [id, q, r] of [["wizard", 0, 0], ["fighter", -2, 0], ["rogue", -2, 1], ["cleric", -2, 2]]) w.must({ type: "place", actor: id, to: { q, r } });
+    Object.assign(s.entities.wizard, { owner: w.ids.Pat, ownerName: "Pat", spells: [...s.entities.wizard.spells, "ice-knife"], slots: { 1: 4 }, slotsMax: { 1: 4 } });
+    for (const [name, q, r] of [["Seen", 6, 0], ["Other", 5, 1]]) { w.must({ type: "spawn", monster: "goblin-warrior", at: { q, r }, name }); Object.assign(byName(w, name), { hp: 300, maxHp: 300, saveBonus: { dex: -100 } }); }
+    w.putIn();       // outside the arena (radius 6 from the origin: Ghost is 7 away, beside Seen, which is 6): a hidden creature the fight takes in is revealed, by design
+    w.must({ type: "startEncounter", center: { q: 0, r: 0 }, radius: 6 });
+    turnOf(w, "wizard");
+  },
+  steps: [{ by: "Pat", act: (w) => ({ type: "cast", actor: "wizard", spell: "ice-knife", slot: 1, target: byName(w, "Seen").id }) }],
+};
+test("ice knife burst (twin): a hidden creature within 5 feet of the target is in nothing Pat is sent, alive, dead or gone", () => {
+  for (const state of ["alive", "dead", "gone"]) {
+    const { hidden } = twin(knifeScript, { hide: knifeLurker(state), plain: (w) => burn(w, { q: 7, r: 0 }) });
+    const g = byName(hidden.w, "Ghost");
+    if (state === "alive") assert.ok(g.hp < 500, "the hidden creature took the cold damage (the hidden case happened)");
+    else if (state === "dead") assert.equal(g.hp, 0, "the dead one took nothing more");
+    assert.ok(byName(hidden.w, "Other").hp < 300, "the seen neighbour was caught");
+  }
+});
 // ---- homebrew monsters: one in the DM's pack, and one the DM hid on the map (was packs.test.js) ----
 const HB_NAME = "Zorblax Quillwraith", HB_TEXT = "Gazeblight spoor of the Quillwraith", HB_NOTE = "Secret plan: ambush at the ford", HB_ATTACK = "Gazeblight Claw", WRAITH = "hb-ember-folk-quillwraith";
 const hbSpell = { id: "hb-ember-folk-cinder-lash", name: "Cinder Lash", source: "homebrew:ember-folk", level: 1, school: "evocation", classes: ["wizard"], time: "action", range: 60,

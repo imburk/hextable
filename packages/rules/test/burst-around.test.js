@@ -5,7 +5,7 @@ import { test } from "node:test";
 import { SPELLS } from "../src/content/index.js";
 import { lintEntry } from "../src/content/schema.js";
 import { readEntry } from "../src/content/reader.js";
-import { scaleSteps } from "../src/effects.js";
+import { begin, run, scaleSteps } from "../src/effects.js";
 import { apply, current } from "../src/engine.js";
 import { newGame } from "../src/scenario.js";
 
@@ -114,4 +114,28 @@ test("the linter takes the key where it belongs and rejects it where it does not
   bad({ ...def, target: { creature: { count: 2 } } }, /one creature/);
   bad({ ...def, target: { creature: { count: 1 } }, higher: { slot: { damage: "1d6", targets: 1 } } }, /one creature/);
   bad({ ...def, target: { area: { shape: "sphere", size: 20 } }, range: 60 }, /one creature/);
+});
+
+test("a target the attack killed is not caught; a neighbour still is", () => {
+  const { ev, sc } = find([["A", 3, 0], ["B", 4, 0]], { ac: 1 }, (sc2) => { sc2.by.A.hp = 1; return knife(sc2, "A"); }, (e, sc2) => sc2.s.entities[sc2.by.A.id].dead && cold(e).some((x) => x.target === sc2.by.B.id));
+  assert.equal(saved(ev, sc.by.A.id).length, 0, "the dead target makes no save");
+  assert.equal(saved(ev, sc.by.B.id).length, 1);
+  assert.equal(cold(ev).filter((x) => x.target === sc.by.A.id).length, 0);
+});
+
+test("a dead creature beside the target is not caught", () => {
+  const { ev, sc } = find([["A", 3, 0], ["B", 4, 0], ["D", 3, 1]], { ac: 99 }, (sc2) => { Object.assign(sc2.by.D, { hp: 0, dead: true }); return knife(sc2, "A"); }, (e, sc2) => cold(e).some((x) => x.target === sc2.by.B.id));
+  assert.equal(saved(ev, sc.by.D.id).length, 0);
+  assert.equal(saved(ev, sc.by.B.id).length, 1);
+});
+
+test("a target with no place on the map: the burst is handed to the DM, nobody is guessed at", () => {
+  const sc = scene(3, [["A", 3, 0], ["B", 4, 0]]), a = sc.by.A;
+  delete a.pos;
+  const ev = [], kit = {};
+  begin(sc.s, { steps: [def.effects[1]], actor: "wizard", targets: [a.id], src: { name: "Ice Knife", dc: 13, spell: "ice-knife" } });
+  run(sc.s, ev, kit);
+  assert.equal(ev.filter((x) => x.type === "manual").length, 1);
+  assert.match(ev.find((x) => x.type === "manual").text, /burst around .*The DM applies it/);
+  assert.equal(ev.filter((x) => x.type === "save" || x.type === "damage").length, 0);
 });

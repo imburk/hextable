@@ -676,10 +676,11 @@ function exec(s, ev, kit, f, step, at) {
   if (kind === 'save' && step.around !== undefined) {
     // A burst around the target (`around`, Ice Knife; docs/specs/rules-expansion.md, "Build notes: #1131"): the target and every creature within `around` feet of it make the save, each in a frame of its own,
     // with the damage rolled once for all. The step is run as a save without the key, so nothing below knows of the burst; cover is judged from the target's space. A target the attack killed is not caught.
+    if (!t.pos) return handOver(`The burst around ${t.name} (${f.src.name}): ${t.name} has no place on the map, so the engine cannot tell who is within ${step.around} feet of it. The DM applies it.`);
     const { around, ...plain } = step, reach = around / FT;
-    const caught = Object.values(s.entities).filter((c) => !c.dead && !c.melded && !c.bond?.thing && c.pos && (c.id === t.id || (t.pos && apart(s, t, c) <= reach)));
+    const caught = Object.values(s.entities).filter((c) => !c.dead && !c.melded && !c.bond?.thing && c.pos && (c.id === t.id || apart(s, t, c) <= reach));
     caught.sort((a, b) => (a.id === t.id ? -1 : b.id === t.id ? 1 : 0));
-    (s.stack ??= []).push({ kind: 'each', steps: [plain], t: 0, actor: f.actor, targets: caught.map((c) => c.id), src: t.pos ? { ...f.src, origin: { q: t.pos.q, r: t.pos.r, z: t.pos.z ?? 0 } } : f.src, shared: sharedRolls(s, [plain], !!f.src.max) });
+    (s.stack ??= []).push({ kind: 'each', steps: [plain], t: 0, actor: f.actor, targets: caught.map((c) => c.id), src: { ...f.src, origin: { q: t.pos.q, r: t.pos.r, z: t.pos.z ?? 0 } }, shared: sharedRolls(s, [plain], !!f.src.max) });
     return;
   }
   if (kind === 'save') {
