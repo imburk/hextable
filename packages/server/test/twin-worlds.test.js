@@ -678,6 +678,39 @@ const eyebiteScript = {
 test("eyebite memory (twin): a creature that saved against the casting and is hidden from the party is in nothing Pat is sent, alive, dead or gone", () => {
   for (const state of ["alive", "dead", "gone"]) twin(eyebiteScript, { hide: eyeLurker(state), plain: (w) => { burn(w); } });
 });
+// A burst around the target (`around` on a save step, #1131: Ice Knife): the creatures within 5 feet of the target save, a hidden one among them. The hidden creature is spawned after the seen ones, so it is
+// the last of those caught and its save is the last roll (a hidden creature's roll draws from the one seeded stream, as in every area spell: hidden-information.md, section 7). Alive it takes the cold damage
+// and its save is in nothing a player is sent; dead or gone it is not caught.
+const knifeLurker = (state) => (w) => {
+  w.must({ type: "spawn", monster: "goblin-warrior", at: { q: 7, r: 0 }, name: "Ghost", hidden: true });
+  const g = byName(w, "Ghost"); Object.assign(g, { hp: 500, maxHp: 500, saveBonus: { dex: -100 } });
+  if (state === "dead") { g.hp = 0; g.dead = true; } else if (state === "gone") delete w.state.entities[g.id];
+};
+const knifeScript = {
+  players: ["Pat"],
+  setup(w) {
+    const s = w.state;
+    for (const id of Object.keys(s.entities)) if (s.entities[id].side !== "party") delete s.entities[id];
+    for (const k of Object.keys(s.map.levels[0].tiles)) s.map.levels[0].tiles[k] = { t: "grass" };
+    w.must({ type: "setting", key: "autoEngage", value: false });
+    for (const [id, q, r] of [["wizard", 0, 0], ["fighter", -2, 0], ["rogue", -2, 1], ["cleric", -2, 2]]) w.must({ type: "place", actor: id, to: { q, r } });
+    Object.assign(s.entities.wizard, { owner: w.ids.Pat, ownerName: "Pat", spells: [...s.entities.wizard.spells, "ice-knife"], slots: { 1: 4 }, slotsMax: { 1: 4 } });
+    for (const [name, q, r] of [["Seen", 6, 0], ["Other", 5, 1]]) { w.must({ type: "spawn", monster: "goblin-warrior", at: { q, r }, name }); Object.assign(byName(w, name), { hp: 300, maxHp: 300, saveBonus: { dex: -100 } }); }
+    w.putIn();       // outside the arena (radius 6 from the origin: Ghost is 7 away, beside Seen, which is 6): a hidden creature the fight takes in is revealed, by design
+    w.must({ type: "startEncounter", center: { q: 0, r: 0 }, radius: 6 });
+    turnOf(w, "wizard");
+  },
+  steps: [{ by: "Pat", act: (w) => ({ type: "cast", actor: "wizard", spell: "ice-knife", slot: 1, target: byName(w, "Seen").id }) }],
+};
+test("ice knife burst (twin): a hidden creature within 5 feet of the target is in nothing Pat is sent, alive, dead or gone", () => {
+  for (const state of ["alive", "dead", "gone"]) {
+    const { hidden } = twin(knifeScript, { hide: knifeLurker(state), plain: (w) => burn(w, { q: 7, r: 0 }) });
+    const g = byName(hidden.w, "Ghost");
+    if (state === "alive") assert.ok(g.hp < 500, "the hidden creature took the cold damage (the hidden case happened)");
+    else if (state === "dead") assert.equal(g.hp, 0, "the dead one took nothing more");
+    assert.ok(byName(hidden.w, "Other").hp < 300, "the seen neighbour was caught");
+  }
+});
 // ---- homebrew monsters: one in the DM's pack, and one the DM hid on the map (was packs.test.js) ----
 const HB_NAME = "Zorblax Quillwraith", HB_TEXT = "Gazeblight spoor of the Quillwraith", HB_NOTE = "Secret plan: ambush at the ford", HB_ATTACK = "Gazeblight Claw", WRAITH = "hb-ember-folk-quillwraith";
 const hbSpell = { id: "hb-ember-folk-cinder-lash", name: "Cinder Lash", source: "homebrew:ember-folk", level: 1, school: "evocation", classes: ["wizard"], time: "action", range: 60,
@@ -4020,3 +4053,47 @@ test("area objects: a brazier in an unexplored room, in a party's Burning Hands 
   assert.equal(plain.w.state.map.regions[0].revealed, false);
   assert.equal(cast(hidden), 2, "and the cast happened");
 });
+
+// ---- Fire Shield (#1132): an attacker the party cannot know of hits the caster in melee and takes the shield's damage ----
+// The attacker is hiding and attacks with Stealth Attack (Cunning Strike `keepHidden`), so the attack does not unhide it. (A creature in a region the party has not revealed is outside the fight and cannot attack: engine "is outside the battle".)
+// Both worlds have it and a seen goblin ("Far"); what differs is what the shield does to the attacker: it survives, it is killed by it,
+// or it concentrates on a spell with an effect on a party creature (which the damage may end). The players must be sent the same bytes in each.
+function shielded(w) {
+  const s = w.state;
+  for (const id of Object.keys(s.entities)) if (s.entities[id].side !== "party") delete s.entities[id];
+  for (const k of Object.keys(s.map.levels[0].tiles)) s.map.levels[0].tiles[k] = { t: "grass" };
+  w.must({ type: "setting", key: "autoEngage", value: false });
+  for (const [id, q, r] of [["fighter", -4, 0], ["rogue", -8, 0], ["cleric", -8, 1], ["wizard", 0, 0]]) w.must({ type: "place", actor: id, to: { q, r } });
+  Object.assign(s.entities.wizard, { owner: w.ids.Pat, ownerName: "Pat", ac: 1, hp: 900, maxHp: 900, spells: [...s.entities.wizard.spells, "fire-shield"], slots: { ...s.entities.wizard.slots, 4: 2 }, slotsMax: { ...s.entities.wizard.slotsMax, 4: 2 } });
+  w.must({ type: "cast", actor: "wizard", spell: "fire-shield", choice: "cold", slot: 4 });
+  w.must({ type: "spawn", monster: "goblin-warrior", at: { q: 1, r: 0 }, name: "Ghost" });
+  w.must({ type: "spawn", monster: "goblin-warrior", at: { q: -6, r: 6 }, name: "Far" });
+  const g = byName(w, "Ghost");
+  Object.assign(g, { hp: 900, maxHp: 900, hiding: { dc: 30 }, actions: [], attacks: [structuredClone(s.entities.wizard.attacks[0])], features: { sneak: "3d6" },
+    feats: [{ id: "sa", name: "Stealth Attack", cunning: { options: [{ id: "stealth-attack", name: "Stealth Attack", cost: 1, keepHidden: true }] } }] });
+  Object.assign(byName(w, "Far"), { hp: 900, maxHp: 900 });
+  w.must({ type: "startEncounter", center: { q: 0, r: 0 }, radius: 10 });
+}
+const shieldSteps = [
+  (w) => { turnOf(w, byName(w, "Ghost").id); },
+  { by: "dm", act: (w) => ({ type: "attack", actor: byName(w, "Ghost").id, attack: "dagger", target: "wizard", cunning: ["stealth-attack"] }) },
+  (w) => assert.ok(byName(w, "Ghost").hiding, "it is still hiding after its attack"),
+];
+// The effect the attacker concentrates on, holding the fighter, in both worlds: in one the shield kills the attacker (the spell ends with it), in the other it does not.
+const holdFor = (w, hp) => {
+  const by = byName(w, "Ghost"), fx = startEffect(w.state, { name: "Hold", spell: "hold-person", source: by.id, conc: true, duration: "1 minute" });
+  fx.parts.push({ target: "fighter", cond: "restrained" });
+  w.state.entities.fighter.cond.restrained = { source: by.id, effect: fx.id };
+  Object.assign(by, { hp, saveBonus: { con: 100 } });      // its Constitution save holds the spell whatever the damage; only dropping to 0 ends it
+};
+const shieldCase = (label, hide, plain, todo = false) => test(`fire shield: a hiding attacker that ${label} and hits the caster in melee with Stealth Attack is sent the same as when it was not`, todo ? { todo } : {}, () => {
+  const { hidden } = twin({ players: ["Pat"], seed: 7, setup: shielded, steps: shieldSteps }, { hide, plain });
+  const g = byName(hidden.w, "Ghost");
+  assert.ok(g.hp < 900 || g.dead, "the hidden case happened: the shield's damage was dealt to it");
+  assert.ok(!JSON.stringify(hidden.raw.Pat).includes("erupts"), "the shield's note names the attacker as its actor, so a player is not told it went off at a creature they cannot see");
+  assert.ok(!JSON.stringify(hidden.raw.Pat).includes('"dtype":"fire"'), "nor the damage the shield dealt it");
+});
+// Without `actor` on the shield's note (engine/resolve.js `retort`) the first two fail: the note names the caster and tells the party something hit it from a creature they cannot see.
+shieldCase("survives the shield", (w) => { byName(w, "Ghost").hp = 800; }, (w) => { byName(w, "Ghost").hp = 900; });
+shieldCase("the shield kills", (w) => { byName(w, "Ghost").hp = 1; }, (w) => { byName(w, "Ghost").hp = 900; });
+shieldCase("concentrates on a spell holding the fighter", (w) => holdFor(w, 1), (w) => holdFor(w, 900), "#1133 the party is sent the spell ending (condEnd, effectEnd) when its hidden concentrator is killed");

@@ -272,6 +272,9 @@ const FIXTURES = [
   base('dread-gaze', 'Dread Gaze', { level: 6, school: 'necromancy', duration: '1 minute', concentration: true, tier: 'assist', kinds: ['control'], roll: 'save:wis', target: { creature: { count: 1 } },
     choice: { of: 'condition', from: ['unconscious', 'poisoned'] }, again: { time: 'action', aim: 'new', unsaved: true },
     effects: [{ save: 'wis', onFail: [{ condition: 'unconscious', ends: { on: 'damaged', keeps: true }, ifChoice: ['unconscious'] }, { condition: 'poisoned', ifChoice: ['poisoned'] }] }] }),
+  // #1132: damage dealt to the attacker of a melee hit from within 5 feet (`retort`), of the type that answers the one chosen (`opposite`), and one of a named type.
+  base('answering-flame', 'Answering Flame', { level: 4, school: 'evocation', duration: '10 minutes', target: { self: true }, choice: { of: 'damageType', from: ['cold', 'fire'] }, tier: 'auto',
+    effects: [{ modifier: { on: 'damage.taken', op: 'resist', types: ['chosen'] } }, { modifier: { on: 'attack.received', op: 'retort', value: '2d8', types: ['chosen'], opposite: true, when: ['within5', 'melee'] } }, { modifier: { on: 'attack.received', op: 'retort', value: '1d6', types: ['lightning'], when: ['melee'] } }] }),
 ];
 
 const readingOf = (e) => { const r = readEntry('spell', e); return [`== ${e.id}`, ...r.lines, ...r.doesNot.map((x) => `DM: ${x}`), ...r.problems.map((x) => `PROBLEM: ${x}`), ''].join('\n'); };
@@ -392,7 +395,7 @@ const NOT_NUMBERS = ['id', 'name', 'source', 'text', 'manual', 'summon', 'varian
 function numbersIn(v, path, out) {
   if (typeof v === 'number') out.push(`${path}=${v}`);
   else if (typeof v === 'string') { const hp = /^target\.(?:hp(?:AtMost|Above)|within):(\d+)$/.exec(v); if (hp) out.push(`${path}=${+hp[1]}`);   // a Hit Points tag (#907) or a distance tag (`target.within:N`, #916) holds a number: N
-    else if (/\d/.test(v)) out.push(`${path}=${v}`); }
+    else if (/\d/.test(v) && !(/\.when\.\d+$/.test(path) && (v === 'within5' || v === 'beyond5'))) out.push(`${path}=${v}`); }   // `within5` and `beyond5` are words for the engine's own 5 feet, not a number the entry sets (#1132: Fire Shield is the first SRD spell to say one)
   else if (Array.isArray(v)) { if (!/\.forms$/.test(path)) v.forEach((x, i) => numbersIn(x, `${path}.${i}`, out)); }
   else if (v && typeof v === 'object') for (const [k, x] of Object.entries(v)) {
     if (NOT_NUMBERS.includes(k)) continue;

@@ -112,6 +112,7 @@ export const OP_WORDS = {
   floor: (v, h) => `any d20 roll lower than ${v} counting as ${v} on ${h}`,
   proficient: (v, h) => `proficiency on ${h}`,
   critDie: (v, h) => `${v} added to ${h}`,
+  retort: (v, h) => `${v} dealt to the attacker of a hit among ${h}`,
   mul: (v, h) => `${h} multiplied by ${v}`,
   deny: (v, h) => `no benefit from ${h}`,
   baseAc: (v, h) => `${h} worked out from a base of ${v}, in place of its own base if that is better (it uses one way of working it out, and a Shield and bonuses still add). The engine puts it only on a built character that wears no armor; for any other creature it tells the DM, who decides and sets the number`,
@@ -286,11 +287,11 @@ export function sha256(text) {
 const SPELL_KEYS = ['id', 'name', 'source', 'level', 'school', 'classes', 'time', 'range', 'components', 'costly', 'duration', 'concentration', 'ritual', 'target', 'effects',
   'higher', 'tier', 'checked', 'text', 'kinds', 'roll', 'choice', 'terrain', 'zone', 'reaction', 'hit', 'again'];
 const STEP_KEYS = {
-  attack: ['kind', 'bonus', 'advantageIf'], save: ['half', 'dc', 'advantageIf', 'types'], damage: ['type', 'times', 'withHit'], heal: ['addMod', 'atLeast'], tempHp: ['addMod', 'atLeast'], condition: ['ends', 'escape', 'largest', 'holds', 'escapeDis', 'whileHeld'],
+  attack: ['kind', 'bonus', 'advantageIf'], save: ['half', 'dc', 'around', 'advantageIf', 'types'], damage: ['type', 'times', 'withHit'], heal: ['addMod', 'atLeast'], tempHp: ['addMod', 'atLeast'], condition: ['ends', 'escape', 'largest', 'holds', 'escapeDis', 'whileHeld'],
   modifier: ['ends', 'to'], confuse: ['ends'], move: ['dir', 'largest'], fall: [], set: ['of', 'from'], reveal: [], resource: [], counter: [], teleport: ['see', 'familiarity', 'bring'], cure: [], kill: [], remains: [],
   endConcentration: [], maxHp: [], imbue: [], grant: [], stabilize: [], resize: [], polymorph: ['cr', 'types', 'not', 'size', 'keep', 'early'], meld: [], banish: ['home', 'forever'], glyph: [], portal: [], light: ['replaces'], dispel: ['dc', 'zones'], revive: ['within', 'unit'], eachTurn: ['atZero'], afterEnd: [], extraAction: [], bonusAct: [], endSpell: [], release: [], arm: [], command: [], ward: [], sense: ['feet'], cut: [], cut: [], water: [], overgrow: [], objects: [], wall: [], upfall: [], manual: [], summon: ['forms', 'types', 'variants', 'count', 'reassert', 'on', 'over', 'one', 'bond'],
 };
-const MOD_KEYS = ['on', 'op', 'value', 'types', 'scope', 'against', 'uses', 'once', 'onFail', 'cost', 'except', 'stack', 'spell', 'from', 'magic', 'when', 'atLeast', 'fades', 'inZone'];
+const MOD_KEYS = ['on', 'op', 'value', 'types', 'scope', 'against', 'uses', 'once', 'onFail', 'cost', 'except', 'stack', 'spell', 'from', 'magic', 'when', 'atLeast', 'fades', 'inZone', 'opposite'];
 
 //   ctx (all optional):
 //     pack     the id of the homebrew pack the entry belongs to. With it (or, without it, an id in the entry's own `source`, "homebrew:<pack>", or an id
@@ -927,7 +928,12 @@ class Reading {
     if (h === undefined) return;
     if (!isObj(h)) return this.bad('`higher` is not an object.');
     this.odd(h, ['level', 'targets', 'slot', 'range', 'duration'], '`higher`');
-    const firstOf = (key) => { let f = null; this.walk((st, at) => { if (!f && key in st) f = { st, at }; }); return f; };
+    // In a spell with a burst around its target (a save step with `around`), the damage that grows with the slot is the burst's (effects.js `scaleSteps`).
+    const firstOf = (key) => {
+      let f = null;
+      if (key === 'damage') { let b = null; this.walk((st, at) => { if (!b && isObj(st) && 'save' in st && st.around !== undefined) b = { st, at }; }); if (b && Array.isArray(b.st.onFail)) { const x = b.st.onFail.findIndex((y) => isObj(y) && 'damage' in y); if (x >= 0) return { st: b.st.onFail[x], at: `${b.at}.onFail.${x}` }; } }
+      this.walk((st, at) => { if (!f && key in st) f = { st, at }; }); return f;
+    };
     const lvl = this.def.level;
     if (isObj(h.level)) {
       const dmg = firstOf('damage'), keys = Object.keys(h.level).filter((x) => /^\d+$/.test(x)).sort((a, b) => a - b);
@@ -1173,6 +1179,11 @@ function saveSentence({ st, at, depth, Who, say }) {
   let dc = '';
   if (st.dc !== undefined) { if (isInt(st.dc)) { this.num(`${at}.dc`, st.dc, 'DC'); dc = ` against DC ${st.dc}`; } else if (this.sub && typeof st.dc === 'string' && Object.hasOwn(ABILITY_WORDS, st.dc)) dc = ` against the holder's own DC for this class: 8 plus the Proficiency Bonus plus the ${ABILITY_WORDS[st.dc]} modifier`; else this.bad(`Step ${at}: the save's DC is not a whole number.`); }
   say(`${Who} makes ${ab ? `${/^[AEIOU]/.test(ab) ? 'an' : 'a'} ${ab} saving throw` : 'a saving throw of an unreadable ability'}${dc}.`);
+  // `around` (Ice Knife): the target and every creature within that many feet of it make the save.
+  if (st.around !== undefined) {
+    if (isInt(st.around)) { this.num(`${at}.around`, st.around, 'feet'); this.line(`The save is made by the target and by each creature within ${st.around} feet of it (the caster too, if close enough), not only by the target. The damage is rolled once for all of them.`, depth); }
+    else this.bad(`Step ${at}: \`around\` is feet.`);
+  }
   if (this.obj && st.dc === undefined) this.line(`No DC is written in for this save, so the engine uses the thing's own save DC: the one the DM set where it was placed, else ${isInt(this.objDc) ? `its entry's ${this.objDc}` : 'its entry has none, so 10'}.`, depth);
   if (this.itm && st.dc === undefined) { this.line('No DC is written in for this save, and an item\'s own steps have no spell save DC: the engine does not roll it, it tells the DM, who applies it.', depth); this.dm(`The save of step ${at}: it has no DC.`); }
   if (st.advantageIf !== undefined) {
@@ -1811,6 +1822,13 @@ function modPhrase(m, at) {
     if (hook !== 'speed' || m.value !== 2) { this.bad(`${at}: \`mul\` is on speed and doubles it (value 2).`); return 'a Speed the reader cannot read'; }
     this.num(`${at}.value`, 2, 'times the Speed');
     return 'every Speed doubled (after anything added to it)';
+  }
+  if (op === 'retort') {      // #1132: Fire Shield, damage to the attacker of a hit
+    const ty = Array.isArray(m.types) && m.types.length === 1 ? m.types[0] : null;
+    if (hook !== 'attack.received' || typeof m.value !== 'string' || !MOD_DICE.test(m.value) || !(ty === 'chosen' || DAMAGE_TYPES.includes(ty)) || (m.opposite !== undefined && m.opposite !== true)) { this.bad(`${at}: retort is on attack.received, with dice and one damage type (or "chosen"), and \`opposite\` true or left out.`); return 'a retaliation the reader cannot read'; }
+    this.num(`${at}.value`, m.value, 'dice');
+    const kind = ty === 'chosen' ? 'the chosen type' : ty;
+    return `${m.value} damage dealt to a creature whose attack roll hits it, of ${m.opposite === true ? `the type that answers ${kind} (Cold is answered with Fire, Fire with Cold)` : kind}, with no Reaction, save or attack roll`;
   }
   if (op === 'critDie') {      // #1042: more of the weapon's own die on a Critical Hit
     const n = m.value;

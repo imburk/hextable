@@ -191,6 +191,8 @@ export const OPS = ['add', 'set', 'min', 'max', 'advantage', 'disadvantage', 'au
   // `critDie` (#1042: the 2014 Half-Orc's Savage Attacks): on `damage.dealt`, `value` more of the weapon's own damage die, rolled once and not doubled, added to a Critical Hit's damage.
   // `when` must hold `attack.weapon`; `melee` makes it a melee weapon's. engine/resolve.js `resolveAttack` reads it through modifiers.js.
   'critDie',
+  // `retort` (#1132, Fire Shield): on `attack.received`, the attacker of a hit takes `value` dice of damage of `types[0]` (turned round to Fire or Cold by `opposite`). engine/resolve.js `retort`.
+  'retort',
   // `mul` (Haste: "the target's Speed is doubled"): only `{ on: 'speed', op: 'mul', value: 2 }`, a modifier step. A Speed is worked out as its own number, plus what is added (or what is set), and then multiplied; modifiers.js `speedOf`.
   'mul',
   // `deny` (#1074): only `{ on: 'invisible', op: 'deny' }`, a modifier step: "can't benefit from the Invisible condition" (modifiers.js `denied`).
@@ -422,6 +424,17 @@ function lintModifier(m, say, rolledOk = false, stepOk = false) {      // `rolle
     if (!(Array.isArray(m.when) && m.when.includes('attack.weapon'))) say('`critDie` needs `when` to hold `attack.weapon` (add `melee` for a melee weapon\'s): it is the weapon\'s own die');
     for (const k of Object.keys(m)) if (!['on', 'op', 'value', 'when'].includes(k)) say(`\`critDie\` has no \`${k}\`: it adds the weapon's die on a Critical Hit and nothing else`);
   }
+  // `retort` (#1132, Fire Shield): `{ on: 'attack.received', op: 'retort', value: '2d8', types: ['chosen'], opposite: true, when: ['within5', 'melee'] }`, as a modifier step: the attacker of a melee hit takes the dice.
+  if (m.op === 'retort') {
+    if (m.on !== 'attack.received') say('`retort` is on attack.received');
+    if (!stepOk) say('`retort` is for a modifier step of a spell (it is gone with the spell\'s lasting effect)');
+    if (!(typeof m.value === 'string' && /^[1-9]\d?d\d{1,2}$/.test(m.value))) say('`retort` needs `value` of dice such as "2d8"');
+    if (!(Array.isArray(m.types) && m.types.length === 1 && (DAMAGE_TYPES.includes(m.types[0]) || m.types[0] === 'chosen'))) say('`retort` needs `types` of one damage type, or "chosen"');
+    if (m.opposite !== undefined && !(m.opposite === true && (m.types?.[0] === 'chosen' || ['cold', 'fire'].includes(m.types?.[0])))) say('`opposite` is true, on a retort of Cold, Fire or the chosen type (a spell whose choice is only Cold and Fire): it answers Cold with Fire and Fire with Cold');
+    if (!(Array.isArray(m.when) && m.when.includes('melee'))) say('`retort` needs `when` to hold `melee`: it answers a melee attack roll (add `within5` for "within 5 feet")');
+    for (const k of Object.keys(m)) if (!['on', 'op', 'value', 'types', 'opposite', 'when'].includes(k)) say(`\`retort\` has no \`${k}\`: it deals its dice to the attacker of a hit and nothing else`);
+  }
+  if (m.opposite !== undefined && m.op !== 'retort') say('`opposite` is for a `retort`');
   lintWhen(m.when, say, false, m.on === 'damage.dealt');
 }
 // A zone: the spell's area stays for its duration and its steps go off on a creature that enters
@@ -600,6 +613,8 @@ function lintChoice(e, say) {
     if (m.types?.includes('chosen')) used.add('damageType');
   });
   walkSteps(e.effects, (st) => { if (st.imbue?.extraType === 'chosen') used.add('damageType'); });
+  // A `retort` that turns the chosen type round (`opposite`) knows an opposite only for Cold and Fire: the cast offers no other (#1132).
+  walkSteps(e.effects, (st) => { if (st.modifier?.op === 'retort' && st.modifier.opposite === true && st.modifier.types?.[0] === 'chosen' && !(c?.of === 'damageType' && Array.isArray(c.from) && c.from.length && c.from.every((x) => x === 'cold' || x === 'fire'))) say('a `retort` with `opposite` and a chosen type needs `choice: { of: "damageType", from: [...] }` of Cold and Fire only'); });
   walkSteps(e.effects, (st) => { if ('damage' in st && st.type === 'chosen' || st.glyph === 'rune') used.add('damageType'); if (st.glyph === 'symbol') used.add('symbol'); if (Array.isArray(st.cure) && st.cure.includes('chosen')) used.add('condition'); if (st.command === 'chosen') used.add('command'); if (st.polymorph === 'chosen') used.add(Array.isArray(st.not) ? 'form' : 'beast'); if (st.familiarity === 'chosen') used.add('familiarity'); });
   if (e.zone?.ward === true || e.zone?.ward === 'bar') used.add('ward');
   if (c !== undefined) {
@@ -762,6 +777,13 @@ function lintSteps(steps, say, seen = { manual: false }, under = false, inMonste
       if (!ABILITIES.includes(step.save)) say(`save uses unknown ability "${step.save}"`);
       if (!step.onFail && !step.onSuccess) say('a save step needs onFail or onSuccess');
       if (step.dc !== undefined && !(isInt(step.dc) && step.dc > 0)) say('a save step\'s dc is a whole number');
+      // `around: feet` (docs/specs/rules-expansion.md, "Build notes: #1131", Ice Knife): the target and every creature within that many feet of it make the save. A spell's own top-level step, checked with the spell below.
+      if (step.around !== undefined) {
+        seen.around = (seen.around ?? 0) + 1;
+        if (!seen.burstOk) say('`around` on a save step is for a spell aimed at one creature');
+        else if (!(isInt(step.around) && step.around >= 5 && step.around <= 30 && step.around % 5 === 0)) say('`around` is feet from the target: a multiple of 5, from 5 to 30');
+        if (!step.onFail) say('a save step with `around` needs `onFail`');
+      }
       // `advantageIf: [tags]`: the target has Advantage on this save when every tag holds ("if you or your allies are fighting it").
       if (step.advantageIf !== undefined) { if (!(Array.isArray(step.advantageIf) && step.advantageIf.length)) say('`advantageIf` lists situation tags'); else lintWhen(step.advantageIf, say); }
       // `types: { <creature type>: 'advantage' | 'disadvantage' | 'fail' | 'succeed' }` (docs/specs/rules-expansion.md, "Build notes: a save by creature type", #1072): how a target's creature type changes this save
@@ -1449,8 +1471,14 @@ function lintSpell(e, say) {
       else if (!attack && saves.size && !saves.has(e.roll)) say(`its steps make ${words.join(' and ')} when it is cast, so \`roll\` is ${[...saves].map((x) => `"${x}"`).join(' or ')}`);
     }
   }
-  const seen = lintSteps(e.effects, say, { manual: false, choiceOk: e.choice?.of === 'curse' || e.choice?.of === 'affliction' || e.choice?.of === 'shape' || e.choice?.of === 'resize' || e.choice?.of === 'water' || e.choice?.of === 'condition', hitOk: e.hit !== undefined, reviveOk: true, cutOk: e.target?.wall !== undefined, commandOk: true, objectsOk: true, eachOk: isDuration(e.duration) && e.duration !== 'instant' });
+  const seen = lintSteps(e.effects, say, { manual: false, choiceOk: e.choice?.of === 'curse' || e.choice?.of === 'affliction' || e.choice?.of === 'shape' || e.choice?.of === 'resize' || e.choice?.of === 'water' || e.choice?.of === 'condition', hitOk: e.hit !== undefined, reviveOk: true, burstOk: true, cutOk: e.target?.wall !== undefined, commandOk: true, objectsOk: true, eachOk: isDuration(e.duration) && e.duration !== 'instant' });
   lintHit(e, say);
+  // A burst around the target (`around` on a save step): the spell's own top-level step, one of it, in a spell aimed at one creature that does not grow its targets with the slot.
+  if (seen.around) {
+    const top = Array.isArray(e.effects) ? e.effects.filter((st) => st && typeof st === 'object' && 'save' in st && st.around !== undefined).length : 0;
+    if (top !== seen.around || top !== 1) say('a save step with `around` is a top-level step of the spell\'s `effects` (not inside a branch), and there is only one');
+    if (!(e.target?.creature && (e.target.creature.count ?? 1) === 1 && e.higher?.slot?.targets === undefined)) say('a save step with `around` is for a spell aimed at one creature (`target.creature` with a count of 1, none added by `higher.slot.targets`)');
+  }
   if (seen.counter && e.reaction?.on !== 'cast') say('a `counter` step is for a spell cast as a Reaction to a spell being cast');
   // A `water` step works on the cells of a cube laid out from a point within range: the spell is aimed at a cube, with a range.
   if (seen.water && !(e.target?.area?.shape === 'cube' && Number.isInteger(e.range) && e.range > 0)) say('a `water` step is for a spell whose target is a cube aimed at a point within its range');
@@ -3878,7 +3906,7 @@ export function budgetTable(packs, limits = HOMEBREW_LIMITS) {
 // homebrew.md, Decision 6, has shapes.js derive them in B2. A shape of `null` keys has its keys checked by the
 // linter already (a map of skills, of states, of levels); its values are walked for the shapes below.
 const STEP_KEYS = {
-  attack: ['kind', 'bonus', 'advantageIf', 'onHit', 'onMiss'], save: ['dc', 'half', 'advantageIf', 'types', 'onFail', 'onSuccess'], damage: ['type', 'times', 'onZero', 'onKill', 'withHit'],
+  attack: ['kind', 'bonus', 'advantageIf', 'onHit', 'onMiss'], save: ['dc', 'around', 'half', 'advantageIf', 'types', 'onFail', 'onSuccess'], damage: ['type', 'times', 'onZero', 'onKill', 'withHit'],
   heal: ['addMod', 'atLeast'], tempHp: ['addMod', 'atLeast'], condition: ['ends', ...HOLD_KEYS], modifier: ['ends', 'to'], confuse: ['ends'], move: ['dir', 'largest'], fall: [], set: ['of', 'from'],
   reveal: [], resource: [], counter: [], teleport: ['see', 'blocked', 'familiarity', 'bring'], cure: [], kill: [], remains: [], endConcentration: [], maxHp: [], imbue: [], grant: [], stabilize: [], resize: [], polymorph: ['cr', 'types', 'not', 'size', 'keep', 'early'], meld: [], banish: ['home', 'forever'], light: ['replaces'], dispel: ['dc', 'zones'], revive: ['within', 'unit'], eachTurn: ['atZero'], afterEnd: [], extraAction: [], bonusAct: [], endSpell: [], release: [], arm: [], endSpell: [], command: [], ward: [], sense: ['feet'], cut: [], water: [], overgrow: [], objects: [], wall: [], upfall: [],
   summon: SUMMON_STEP_KEYS.filter((k) => k !== 'summon'), manual: [], glyph: [], portal: [],
@@ -3923,7 +3951,7 @@ const SHAPES = {
   area: { what: 'an area', keys: ['shape', 'size', 'range', 'width', 'height', 'exceptCaster', 'types', 'choose', 'count', 'placed', 'space', 'path', 'ring'] },
   ring: { what: 'the ring a wall may be', keys: ['size', 'height'] },
   creature: { what: 'a creature target', keys: ['count', 'repeat', 'within', 'reach', 'range', 'types', 'dead'] },
-  modifier: { what: 'a modifier', keys: ['on', 'op', 'value', 'types', 'scope', 'against', 'uses', 'once', 'onFail', 'cost', 'except', 'stack', 'spell', 'from', 'magic', 'when', 'atLeast', 'fades', 'inZone'] },
+  modifier: { what: 'a modifier', keys: ['on', 'op', 'value', 'types', 'scope', 'against', 'uses', 'once', 'onFail', 'cost', 'except', 'stack', 'spell', 'from', 'magic', 'when', 'atLeast', 'fades', 'inZone', 'opposite'] },
   value: { what: 'a modifier value', keys: [...AMOUNT_KEYS, 'rolled', 'base', 'ability', 'speed'] },
   scope: { what: 'a scope', keys: ['skill', 'ability', 'condition', 'tool', 'sense', 'surface'] },
   ends: { what: 'an ending', keys: ['on', 'of', 'by', 'save', 'at', 'dc', 'orDamaged', 'keeps', 'tally', 'onFails', 'stays'] },
@@ -4139,7 +4167,7 @@ export const HOMEBREW_RANGES = Object.freeze({
   'count.slot': [1, 9], 'count.base': [0, 30], 'count.above': [0, 30], 'reassert.slot': [1, 9], 'reassert.base': [0, 30], 'reassert.above': [0, 30],
   'bond.range': [5, 1000], 'bond.leash': [5, 150], 'freeCast.maxLevel': [1, 9], 'freeCast.level': [1, 9],
   // steps and modifiers
-  'step.bonus': [-10, 40], 'step.dc': [1, 50], 'step.dispel': [0, 9], 'step.revive': [1, 2], 'step.within': [1, 500], 'step.feet': [5, 240], 'step.escape': [1, 40], 'step.holds': [1, 20], 'step.times': [1, 10], 'step.atLeast': [1, 100], 'step.move': [5, 120], 'step.fall': [1, 100], 'step.teleport': [5, 1000], 'step.cut': [5, 10], 'step.cr': [0, 4, 8],
+  'step.bonus': [-10, 40], 'step.dc': [1, 50], 'step.dispel': [0, 9], 'step.revive': [1, 2], 'step.within': [1, 500], 'step.feet': [5, 240], 'step.around': [5, 30], 'step.escape': [1, 40], 'step.holds': [1, 20], 'step.times': [1, 10], 'step.atLeast': [1, 100], 'step.move': [5, 120], 'step.fall': [1, 100], 'step.teleport': [5, 1000], 'step.cut': [5, 10], 'step.cr': [0, 4, 8],
   'modifier.value': [-40, 40], 'modifier.atLeast': [1, 20], 'speedModifier.value': [-120, 300], 'senseModifier.value': [5, 240], 'modifier.uses': [1, 1], 'value.perLevel': [1, 10], 'value.min': [0, 20], 'value.prof': [1, 4], 'value.base': [1, 26], 'byLevel.#': [-40, 40],
   'ends.dc': [1, 50], 'ends.tally': [2, 5], 'zone.budget': [1, 120], 'zone.move': [5, 60], 'drift.feet': [5, 50], 'wane.height': [5, 100], 'wane.dice': [1, 3], 'phases.from': [2, 10], 'phases.to': [2, 10], 'ring.size': [10, 50], 'ring.height': [5, 50], 'again.move': [5, 120], 'again.range': [5, 1200], 'beside.feet': [5, 30], 'slot.hours': [1, 8], 'slot.size': [5, 40],
   // items, feats, objects, weapons, armour
@@ -4387,7 +4415,9 @@ function scaledSteps(e, up) {
   }
   const hs = e.higher?.slot && typeof e.higher.slot === 'object' ? e.higher.slot : null;
   if (up > 0 && hs) {
-    for (const k of ['damage', 'heal', 'tempHp']) { const st = typeof hs[k] === 'string' ? first(steps, k) : null; if (st) st[k] = `${diceCount(st[k]) + diceCount(hs[k]) * up}d6`; }
+    // A burst around the target (a save step with `around`) is what the extra damage grows (effects.js `scaleSteps`).
+    const burst = (() => { for (const st of steps) if (st && typeof st === 'object' && 'save' in st && st.around !== undefined && Array.isArray(st.onFail)) return first(st.onFail, 'damage'); return null; })();
+    for (const k of ['damage', 'heal', 'tempHp']) { const st = typeof hs[k] === 'string' ? (k === 'damage' && burst ? burst : first(steps, k)) : null; if (st) st[k] = `${diceCount(st[k]) + diceCount(hs[k]) * up}d6`; }
     // `allDamage`: every damage step grows, not only the first.
     if (hs.allDamage === true && typeof hs.damage === 'string') { const grow = (list) => { for (const st of list) { if (!st || typeof st !== 'object') continue; if (typeof st.damage === 'string') st.damage = `${diceCount(st.damage) + diceCount(hs.damage) * up}d6`; for (const b of BRANCHES) if (b !== 'eachTurn' && Array.isArray(st[b])) grow(st[b]); } }; grow(steps); }
     const st = isN(hs.times) ? first(steps, 'damage') : null;
@@ -4483,7 +4513,7 @@ export const HOMEBREW_TYPES = Object.freeze({
   area: { shape: 's', size: 'i', range: 'i', width: 'i', height: 'i', exceptCaster: 'b', types: 's[]', choose: 'i', count: 'i', placed: 'b', space: 's', path: 'b', ring: 'o' },
   ring: { size: 'i', height: 'i' },
   creature: { count: 'i', repeat: 'b', within: 'i', reach: 'i', range: 'i[]', types: 's[]', dead: 'b' },
-  modifier: { on: 's', op: 's', value: 'i|s|o', types: 's[]', scope: 'o', against: 's', uses: 'i', once: 's', onFail: 'b', cost: 's', except: 's', stack: 'b', spell: 's', from: 's[]', magic: 'b', when: 's[]', atLeast: 'i', fades: 's', inZone: 'b' },
+  modifier: { on: 's', op: 's', value: 'i|s|o', types: 's[]', scope: 'o', against: 's', uses: 'i', once: 's', onFail: 'b', cost: 's', except: 's', stack: 'b', spell: 's', from: 's[]', magic: 'b', when: 's[]', atLeast: 'i', fades: 's', inZone: 'b', opposite: 'b' },
   value: { perLevel: 'i', column: 's', mod: 's', min: 'i', die: 's', byLevel: 'o', prof: 'i', base: 'i', ability: 's', speed: 'i' },
   scope: { skill: 's', ability: 's', condition: 's', tool: 's', sense: 's', surface: 's' },
   ends: { on: 's', of: 's', by: 's', save: 's', at: 's', dc: 'i', orDamaged: 'b', keeps: 'b', tally: 'i', onFails: 'a', stays: 'b' },
@@ -4542,7 +4572,7 @@ export const HOMEBREW_TYPES = Object.freeze({
   speedMap: { '*': 'i' }, senseMap: { '*': 'i' }, skillMap: { '*': 'i' }, saveMap: { '*': 'i' }, abilityMap: { '*': 'i' }, levelMap: { '*': 'i|d' }, durationMap: { '*': 's' },
   states: { '*': 'o' }, 'trait[]': { '*': 'o' }, 'phase[]': { '*': 'o' }, 'legendaryOption[]': { '*': 'o' }, 'action[]': { '*': 'o' }, 'modifier[]': { '*': 'o' }, 'trigger[]': { '*': 'o' }, 'use[]': { '*': 'o' }, 'activate[]': { '*': 'o' }, 'attackEntry[]': { '*': 'o' }, 'feature[]': { '*': 'o' }, 'option[]': { '*': 'o' }, 'speciesFeature[]': { '*': 'o' }, 'speciesOption[]': { '*': 'o' }, 'lineageOption[]': { '*': 'o' },
   'step.attack': { attack: 's', kind: 's', bonus: 'i', advantageIf: 's[]', onHit: 'a', onMiss: 'a' },
-  'step.save': { save: 's', dc: 'i', half: 'b', advantageIf: 's[]', types: 'o', onFail: 'a', onSuccess: 'a' },
+  'step.save': { save: 's', dc: 'i', around: 'i', half: 'b', advantageIf: 's[]', types: 'o', onFail: 'a', onSuccess: 'a' },
   'step.damage': { damage: 'd', type: 's', times: 'i', onZero: 'a', onKill: 'a', withHit: 'b' },
   'step.heal': { heal: 'd|o', addMod: 'b', atLeast: 'i' }, 'step.maxHp': { maxHp: 'o' }, 'step.tempHp': { tempHp: 'd', addMod: 'b', atLeast: 'i' },
   'step.condition': { condition: 's', ends: 'o', escape: 'i', largest: 's', holds: 'i', escapeDis: 'b', whileHeld: 'b' }, 'step.modifier': { modifier: 'o', ends: 'o', to: 's' },
