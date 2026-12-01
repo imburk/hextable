@@ -123,7 +123,7 @@ test("the linter: the step is { ignite: true }, for an instant spell with no zon
   assert.ok(lint({ effects: [{ objects: { push: 10 } }] }).some((m) => /objects/.test(m)), "no push: nothing in the engine can move a map object");
   assert.deepEqual(lint({ target: { area: { shape: "cube", size: 10, count: 10 } } }), [], "ten cubes the caster joins, within a range (Fire Storm, #1109)");
   assert.ok(lint({ target: { area: { shape: "cube", size: 10, count: 10 } }, range: "self" }).some((m) => /an `objects` step is for/.test(m)), "ten cubes need a range");
-  assert.ok(lint({ target: { area: { shape: "sphere", size: 10, count: 3 } } }).some((m) => /`count` is for cubes/.test(m)), "only cubes are counted");
+  assert.ok(lint({ target: { area: { shape: "sphere", size: 10, count: 3 } } }).some((m) => /an `objects` step is for/.test(m)), "counted spheres take no objects step (the DM arranges them)");
   assert.ok(lint({ target: { area: { shape: "emanation", size: 10 } }, range: "self" }).some((m) => /an `objects` step is for/.test(m)));
   assert.ok(lint({ target: { creature: { count: 1 } } }).some((m) => /an `objects` step is for/.test(m)));
   assert.ok(lint({ duration: "1 minute", concentration: true }).some((m) => /an `objects` step is for/.test(m)));
