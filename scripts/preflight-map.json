@@ -105,7 +105,8 @@
     "when": ["packages/rules/src/**/*.js"],
     "tests": ["packages/rules/test/imports.test.js", "packages/rules/test/grid.test.js"],
     "smoke": [],
-    "why": "no new import cycle (imports.test) and no rules module imports hex.js (grid.test)"
+    "why": "no new import cycle (imports.test) and no rules module imports hex.js (grid.test)",
+    "pattern": "\\b(?:import|from)\\b"
   },
   {
     "when": ["scripts/smoke.mjs", ".github/workflows/smoke.yml"],

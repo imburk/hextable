@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { existsSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { globMatch, parseRegistry, pick, refsOf, failuresOf } from "../../../scripts/preflight.mjs";
+import { globMatch, parseRegistry, pick, refsOf, failuresOf, addedLines, patternFired } from "../../../scripts/preflight.mjs";
 
 const root = (p) => fileURLToPath(new URL("../../../" + p, import.meta.url));
 const map = JSON.parse(readFileSync(root("scripts/preflight-map.json"), "utf8"));
@@ -18,6 +18,15 @@ test("the map is an array of lines with when, tests, smoke and why", () => {
     assert.ok(typeof l.why === "string" && l.why.length > 0, `line ${i + 1}: why`);
     assert.ok(Array.isArray(l.tests ?? []) && Array.isArray(l.smoke ?? []), `line ${i + 1}: tests and smoke are arrays`);
     assert.ok((l.tests?.length || 0) + (l.smoke?.length || 0) > 0, `line ${i + 1}: picks nothing`);
+  });
+});
+
+test("a line's optional pattern is a string or a list of strings that compile", () => {
+  map.forEach((l, i) => {
+    if (l.pattern == null) return;
+    const ps = [].concat(l.pattern);
+    assert.ok(ps.length > 0 && ps.every((p) => typeof p === "string"), `line ${i + 1}: pattern is a string or a list of strings`);
+    for (const p of ps) assert.doesNotThrow(() => new RegExp(p), `line ${i + 1}: /${p}/ compiles`);
   });
 });
 
@@ -89,4 +98,19 @@ test("a spell file or ai.js picks the casting AI's pinned list; a workflow file 
   for (const f of ["packages/rules/src/content/srd52/spells-3.js", "packages/rules/src/ai.js"]) assert.ok(picked([f]).tests.has("packages/rules/test/ai-casting.test.js"), f);
   assert.ok(picked([".github/workflows/ci.yml"]).tests.has("packages/client/test/smoke-matrix.test.js"));
   assert.ok(!picked(["packages/rules/src/content/srd52/monsters-1.js"]).tests.has("packages/rules/test/ai-casting.test.js"));
+});
+
+test("a map line with a pattern fires only when an added line of a file it matched has it", () => {
+  const diff = ["diff --git a/a.js b/a.js", "--- a/a.js", "+++ b/a.js", "@@ -1 +1 @@", "-import x from './x.js';", "+const y = 1;", "diff --git a/b.js b/b.js", "--- a/b.js", "+++ b/b.js", "@@ -2,0 +3 @@", "+import z from './z.js';"].join("\n");
+  const added = addedLines(diff);
+  assert.deepEqual(added.get("a.js"), ["const y = 1;"]);
+  assert.deepEqual(added.get("b.js"), ["import z from './z.js';"]);
+  const line = { when: ["*.js"], tests: ["packages/rules/test/history.test.js"], pattern: ["HOMEBREW", "^import "] };
+  assert.equal(patternFired(line, ["a.js"], added), null);
+  assert.equal(patternFired(line, ["b.js"], added), "/^import /");
+  assert.equal(patternFired({ when: ["*.js"] }, ["a.js"], added), "");
+  assert.equal(patternFired(line, ["a.js"], null), "/HOMEBREW/");
+  const run = (changed) => pick(changed, { map: [line], registry, refs: new Map(), added }).tests.get("packages/rules/test/history.test.js");
+  assert.equal(run(["a.js"]), undefined);
+  assert.deepEqual(run(["a.js", "b.js"]), ["map line 1 /^import /"]);
 });
