@@ -509,11 +509,14 @@ export async function screens(browser, url, label, opts) {
         await page.click('#ap-companions [data-cc-tp]');
         await page.waitForSelector('#hint:not([hidden])');
         if (!/within 30 ft/.test(await page.textContent('#hint'))) throw new Error(`hint: ${await page.textContent('#hint')}`);
+        await sleep(700);                                                     // the menu folds away: the map is what is tapped
+        if (touch && (await shown(page, '#ap-companions'))) throw new Error('the panel stayed over the map');
         await shot(page, `companions-teleport-${tag}`);
         // Cancel leaves everything as it was.
         const kept = await state(page, (S, f) => JSON.stringify([S.entities[f].pos, S.entities[f].bond.commanded]), fey);
         await page.click('#hint-cancel');
         if ((await state(page, (S, f) => JSON.stringify([S.entities[f].pos, S.entities[f].bond.commanded]), fey)) !== kept) throw new Error('cancel changed the spirit');
+        await panelTab(page, 'companions');                                  // the panel folded when the pick began
         await page.click(rowOf('companions', 'Command…')); await page.click('#ap-companions [data-cc-tp]');
         const from = await state(page, (S, f) => S.entities[f].pos, fey);
         const to = await page.evaluate(async ([f, v]) => {
