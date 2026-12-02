@@ -19,16 +19,16 @@ const spellsOf = (id, s) => s.entities[id].spells;
 const what = (a) => (a.type === "cast" ? a.spell : a.type);
 const down = (s, id) => ok(apply(s, { type: "setHp", actor: id, hp: 0 }, DM));
 
-test("the spells the casting AI casts, worked out from the pack's data and pinned: 30 damage and 4 healing spells", () => {
+test("the spells the casting AI casts, worked out from the pack's data and pinned: 29 damage and 4 healing spells", () => {
   const damage = [], heal = [];
   for (const sp of Object.values(SPELLS)) { const k = aiCastable(sp); if (k === "damage") damage.push(sp.id); else if (k === "heal") heal.push(sp.id); }
-  const DAMAGE = ["fire-bolt", "sacred-flame", "magic-missile", "burning-hands", "acid-splash", "eldritch-blast", "poison-spray", "ray-of-frost", "vicious-mockery", "dissonant-whispers", "guiding-bolt", "inflict-wounds", "ray-of-sickness", "thunderwave", "blight", "vitriolic-sphere", "contagion", "flame-strike", "chain-lightning", "circle-of-death", "freezing-sphere", "harm", "finger-of-death", "befuddlement", "sunburst", "meteor-swarm", "scorching-ray", "shatter", "fireball", "lightning-bolt"];
+  const DAMAGE = ["fire-bolt", "sacred-flame", "magic-missile", "burning-hands", "acid-splash", "eldritch-blast", "poison-spray", "ray-of-frost", "vicious-mockery", "dissonant-whispers", "guiding-bolt", "inflict-wounds", "ray-of-sickness", "thunderwave", "blight", "vitriolic-sphere", "contagion", "flame-strike", "chain-lightning", "circle-of-death", "freezing-sphere", "harm", "finger-of-death", "sunburst", "meteor-swarm", "scorching-ray", "shatter", "fireball", "lightning-bolt"];
   assert.deepEqual([...damage].sort(), [...DAMAGE].sort());
-  assert.equal(damage.length, 30);
+  assert.equal(damage.length, 29);      // 29 since #1152: Befuddlement's `noCast` step is one the brain does not score, so it leaves the spell alone (it was the 30th)
   assert.deepEqual([...heal].sort(), ["cure-wounds", "healing-word", "mass-cure-wounds", "mass-healing-word"]);
   assert.equal(heal.length, 4);
   // What it leaves alone: a spell that needs Concentration, a choice, a zone, a summon, a teleport, a reaction, or has a step the AI does not score.
-  for (const id of ["ice-knife", "bless", "hold-person", "shield-of-faith", "chromatic-orb", "moonbeam", "spirit-guardians", "web", "misty-step", "shield", "counterspell", "spare-the-dying", "revivify", "lesser-restoration", "dispel-magic", "hex", "find-familiar", "sleep", "command"]) {
+  for (const id of ["befuddlement", "ice-knife", "bless", "hold-person", "shield-of-faith", "chromatic-orb", "moonbeam", "spirit-guardians", "web", "misty-step", "shield", "counterspell", "spare-the-dying", "revivify", "lesser-restoration", "dispel-magic", "hex", "find-familiar", "sleep", "command"]) {
     if (SPELLS[id]) assert.equal(aiCastable(SPELLS[id]), null, id);
   }
 });
