@@ -355,7 +355,7 @@ function castShape(sp) {
       const kind = stepKind(st);
       if (kind === 'dispel' && st.zones !== undefined) return;       // Sunburst's dispelling of Darkness (#1091) runs on its own and changes nothing the AI scores
       if (!['attack', 'save', 'damage', 'heal', 'modifier', 'condition', 'move', 'objects'].includes(kind)) plain = false;
-      if (kind === 'save' && st.around !== undefined && sp.aim !== 'creature') plain = false;   // a burst around the target (Ice Knife, #1131) is scored by `damaging`, for a spell aimed at a creature (ai-casting.md, Decision 9)
+      if (kind === 'save' && st.around !== undefined && (sp.aim !== 'creature' || sp.repeat || targetCount(d, 20, 9) > 1)) plain = false;   // a burst around the target (Ice Knife, #1131) is scored by `damaging`, for a spell aimed at a creature (ai-casting.md, Decision 9)
       if (kind === 'damage') dmg = true;
       if (kind === 'heal') heal = true;
       if (kind === 'attack') attack = true;
@@ -442,7 +442,8 @@ export function casterStep(s, e, foes, lim = {}) {
         const burst = worth([sv[0]], hit, 0), reach = sv[0].around / FT;
         let top = null;
         for (const t of ins) {
-          const near1 = Object.values(s.entities).filter((c) => c.id !== t.id && !c.dead && !c.melded && !c.bond?.thing && c.pos && apart(s, t, c) <= reach);
+          if (t.id !== from.id && apart(s, t, from) <= reach) continue;   // the caster, where it would cast from (`from` may be a moved copy)
+          const near1 = Object.values(s.entities).filter((c) => c.id !== t.id && c.id !== e.id && !c.dead && !c.melded && !c.bond?.thing && c.pos && apart(s, t, c) <= reach);
           if (near1.some((c) => !hostile(c, e))) continue;
           const extra = near1.filter((c) => rank.has(c.id)).length, score = p + extra * burst;
           if (!top || score > top.score) top = { t, score, hits: 1 + extra };

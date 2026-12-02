@@ -119,3 +119,10 @@ for (const grid of GRIDS) {
     assert.deepEqual(PLAYERS.map((u) => json(view(A.s, u))), PLAYERS.map((u) => json(view(B.s, u))));
   });
 }
+
+test("a homebrew burst spell that repeats or targets several creatures is not cast by the AI", () => {
+  const base = SPELLS["ice-knife"];
+  for (const [name, patch] of [["repeat", { repeat: 2 }], ["count", { def: { ...base.def, target: { creature: { count: 2 } } } }]]) {
+    assert.equal(aiCastable({ ...base, ...patch }), null, name);
+  }
+});

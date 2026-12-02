@@ -281,11 +281,11 @@ Until then a buff or control spell is never cast by the AI.
 
 ### Decision 9: a burst around the target (Ice Knife; #1167, DEBT T151)
 A spell aimed at a creature whose steps include a `save` with `around` (Ice Knife: a ranged spell attack on one target, then a Dexterity save for the
-target and every creature within 5 feet of it) is a candidate (Decision 3 no longer refuses it); `castShape` still refuses one aimed at an area.
+target and every creature within 5 feet of it) is a candidate (Decision 3 no longer refuses it); `castShape` still refuses one aimed at an area, one with `repeat` and one that can target more than one creature (a homebrew spell of that shape: the multi-target path does not score the burst, so it could catch the caster's side).
 - **Who is caught** is the engine's own test (`effects.js`, the `around` branch of the save step): every creature that is not dead, melded or a
   bonded thing, has a place, and is within `around` feet of the target by `apart` (`space.js`). That branch is inline in `effects.js` and not exported
   as a helper, so `damaging` repeats its one filter over `apart`; if the engine's test changes, this one must.
-- **Never cast** at a target whose burst would catch the caster or any creature not hostile to the caster (its own side, a neutral). The AI then
+- **Never cast** at a target whose burst would catch the caster (judged from where it would cast: the caster's own place is the moved copy's when a cantrip is tried after a step, not the entity's old one) or any creature not hostile to the caster (its own side, a neutral). The AI then
   tries the next target; if every target is spoiled it casts something else, or nothing of its spells.
 - **Score** of a target: the spell's worth for one creature (Decision 4: the attack, then the save's expected damage) plus, for each other hostile the
   burst catches, the worth of the save step alone at the slot's scaling. It aims at the target with the best score, the nearest on a tie. A cast that
