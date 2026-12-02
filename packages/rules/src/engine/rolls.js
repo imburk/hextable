@@ -495,10 +495,11 @@ function kidFx(s, t, f, ev, key, spec) {
 
 // The condition is gone from the creature (a cure, the DM): every effect's part for it on the creature is let go, whoever held it, so that a later end of an effect cannot take it for held; an effect
 // left with nothing but ended parts ends too (a Concentration with it), unless it keeps an area (`zone` or `terrain`: the webs and the plants stay).
-export function letGo(s, ev, t, c, why) {
+// `endEmpty`: a cure ends an effect it leaves with nothing to hold (its caster's Concentration goes with it); the DM taking a condition off does not end the spell (false): the DM ends that with endEffect.
+export function letGo(s, ev, t, c, why, endEmpty = true) {
   const touched = [];
   for (const x of effectsOf(s)) for (const p of x.parts) if (p.target === t.id && p.cond === c && !p.ended) { p.ended = true; if (!touched.includes(x)) touched.push(x); }
-  for (const x of touched) if (!x.zone && !x.terrain && effectsOf(s).includes(x) && x.parts.every((p) => p.ended)) endEffect(s, ev, x, why);
+  if (endEmpty) for (const x of touched) if (!x.zone && !x.terrain && effectsOf(s).includes(x) && x.parts.every((p) => p.ended)) endEffect(s, ev, x, why);
 }
 
 // A creature that has the condition already is held by one more lasting effect: the effect gets its part (its own ending, DC and turn), with no second `cond` event. A part that names no ending

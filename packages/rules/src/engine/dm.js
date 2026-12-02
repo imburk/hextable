@@ -308,7 +308,7 @@ export const handlers = {
       e.cond[a.condition] || fail(`${e.name} isn't ${def.name}.`);
       delete e.cond[a.condition];
       ev.push({ type: 'condEnd', id: e.id, cond: a.condition });
-      letGo(s, ev, e, a.condition, `the DM removed ${def.name} from ${e.name}`);      // every effect's part for it is let go: a stale one cannot hold a later one
+      letGo(s, ev, e, a.condition, `the DM removed ${def.name} from ${e.name}`, false);      // every effect's part for it is let go: a stale one cannot hold a later one
       return;
     }
     up(e) || fail(`${e.name} is down.`);
