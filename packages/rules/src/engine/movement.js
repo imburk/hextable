@@ -14,7 +14,7 @@ import { SIZES as SIZE_LIST } from '../content/schema.js';
 import { actTime, ARENA_RADIUS, ask, blocked, clear, control, current, ent, fail, fighters, fleetFree, fleetOf, hostile, inFight, less, living, mountOf, need, payAction, riderOf, spot, steering, turnBudget, unblocked, up } from './shared.js';
 import { circlesFor, shellSeen, shellsFor, creatureType, airspace, aloft, flies, held, along, beyond, footingOf, dragBlocked, draggedBy, landingFits, pullFeet, riderLanding, below, carry, fitsOn, partnerOf, byMarch, KEEP_UP, peril, captureSlots, frameOf, presetSlots, SHAPES, slotPoint, slotsFor, validSlot, walkFace, feetLeft, findable, findDC, inItsFight, joinEncounter, lookAround, moveOptions, NOTICE_FEET, objectName, objectZ, reveal, route, setObject, trailOf, unfollow, unhide, passes } from './world.js';
 import { abilityCheck, condition, passive } from './rolls.js';
-import { difficultAt, inShell, shellsOf } from '../terrain.js';
+import { difficultAt, inShell, shellsOf, staleCharges } from '../terrain.js';
 import { endEffect } from '../durations.js';
 import { partRefusal } from './attacks.js';
 import { goesOff } from './glyphs.js';
@@ -282,6 +282,7 @@ function walk(s, e, reach, tk, ev, fighting, bud = s.encounter?.budget, unseen =
       if (p !== undefined) b.diagonals = p;                              // 'alternate': is the next diagonal a second one?
     }
     spent = cost;
+    for (const fx of staleCharges(s, e, step)) if (!ev.some((x) => x.type === 'manual' && x.name === fx.name && x.actor === e.id)) ev.push({ type: 'manual', actor: e.id, name: fx.name, partial: true, text: `${fx.name}: ${e.name}'s step was charged on the Line as the players were last shown it, not the Line from its hiding caster now. The DM judges the cost by hand.` });
     shellCatch(s, ev, e, was, flush);
     lookAround(s, ev, rider ? [e, rider] : [e], flush);
     if (trip(s, e, was, ev, flush) || !up(e)) break;                    // a trap ends the walk where it was sprung
