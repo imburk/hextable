@@ -106,14 +106,9 @@ export function cure(s, t, list, ev) {
       continue;
     }
     if (!t.cond[c]) continue;
-    const fxId = t.cond[c].effect;
     delete t.cond[c];
     ev.push({ type: 'condEnd', id: t.id, cond: c });
-    // A cure ends the condition whole: every effect's part for it on this creature is let go (or a later effect's end would take it for held).
-    for (const x of effectsOf(s)) for (const p of x.parts) if (p.target === t.id && p.cond === c) p.ended = true;
-    const fx = fxId && effectsOf(s).find((x) => x.id === fxId);
-    if (!fx) continue;
-    if (fx.parts.every((p) => p.ended)) endEffect(s, ev, fx, `${t.name} was cured`);
+    letGo(s, ev, t, c, `${t.name} was cured`);
   }
 }
 
@@ -498,6 +493,14 @@ function kidFx(s, t, f, ev, key, spec) {
   return fx;
 }
 
+// The condition is gone from the creature (a cure, the DM): every effect's part for it on the creature is let go, whoever held it, so that a later end of an effect cannot take it for held; an effect
+// left with nothing but ended parts ends too (a Concentration with it), unless it keeps an area (`zone` or `terrain`: the webs and the plants stay).
+export function letGo(s, ev, t, c, why) {
+  const touched = [];
+  for (const x of effectsOf(s)) for (const p of x.parts) if (p.target === t.id && p.cond === c && !p.ended) { p.ended = true; if (!touched.includes(x)) touched.push(x); }
+  for (const x of touched) if (!x.zone && !x.terrain && effectsOf(s).includes(x) && x.parts.every((p) => p.ended)) endEffect(s, ev, x, why);
+}
+
 // A creature that has the condition already is held by one more lasting effect: the effect gets its part (its own ending, DC and turn), with no second `cond` event. A part that names no ending
 // of its own shortens nothing; an effect already holding it on this creature adds nothing.
 function alsoHeld(s, t, id, ev, f, step) {
@@ -518,7 +521,7 @@ export function condition(s, t, id, ev, f = null, step = null, level = undefined
   if (!up(t) || t.melded?.gone === true) return;      // not a creature sent home for good this action (`banish` with `forever`): it is already on its way out of the game
   // Already has it: a step tied to a lasting effect still gives that effect its part (a second holder, T158 (5)); `t.cond[id]` stays as it is, so the first holder is the one it names until
   // that ends (durations.js `endPart` then points it at the next). Exhaustion (levels) and Grappled (a hold) are not held this way.
-  if (t.cond[id]) return id === 'exhaustion' || id === 'grappled' || !(f?.src.fx || f?.src.child || step?.ends?.after) ? undefined : alsoHeld(s, t, id, ev, f, step);
+  if (t.cond[id]) return id === 'exhaustion' || id === 'grappled' || !f || !(f.src.fx || f.src.child || step?.ends?.after) ? undefined : alsoHeld(s, t, id, ev, f, step);
   const giver = f?.actor !== undefined ? s.entities[f.actor] : undefined;
   if (immuneTo(s, t, id, giver, f?.src?.spell !== undefined)) {
     // Magic Circle (modifiers.js `wardName`): said with its name, and carrying the giver as `actor`, so the players are told nothing of a giver they cannot see (view.js drops an event whose actor is hidden).

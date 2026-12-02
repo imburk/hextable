@@ -174,3 +174,28 @@ test("a condition the DM put on (no effect) is not ended by an effect's part end
   breakConcentration(s, [], "cleric", "test");
   assert.ok(g.cond.restrained, "the DM's condition stays");
 });
+
+test("a cure ends an effect left with only ended parts, and its Concentration (Blindness/Deafness is held beside Sunburst's name)", () => {
+  const s = field();
+  s.entities.cleric.spells.push("blindness-deafness", "lesser-restoration"); s.entities.cleric.slots[2] = 3;
+  blind(s, "wizard", "sunburst", 8); blind(s, "cleric", "blindness-deafness", 2);
+  const bd = effectsOf(s).find((x) => x.spell === "blindness-deafness");
+  bd.conc = true; s.entities.cleric.concentrating = { fx: bd.id, spell: "blindness-deafness" };      // the spell of 5.2 is not a Concentration one: make it one to see the release
+  const g = s.entities[s.gob];
+  ok(apply(s, { type: "endEncounter" }, DM));
+  ok(apply(s, { type: "place", actor: "cleric", to: { q: 1, r: 0 } }, DM));
+  const r = ok(apply(s, { type: "cast", actor: "cleric", spell: "lesser-restoration", target: s.gob, slot: 2, choice: "blinded" }, DM));
+  assert.equal(g.cond.blinded, undefined);
+  assert.ok(!effectsOf(s).includes(bd), "the emptied effect is over");
+  assert.ok(r.events.some((e) => e.type === "effectEnd" && e.fx === bd.id));
+});
+
+test("the DM taking a condition off lets go of every holder; a later effect is then the only holder", () => {
+  const s = both();
+  const g = s.entities[s.gob];
+  ok(apply(s, { type: "condition", actor: s.gob, condition: "restrained", on: false }, DM));
+  assert.equal(live(s).length, 0, "no stale part");
+  assert.ok(fxOf(s, "entangle") && fxOf(s, "web"), "an effect with an area stays (its zone)");
+  ok(apply(s, { type: "condition", actor: s.gob, condition: "restrained", on: true }, DM));
+  assert.equal(g.cond.restrained.effect, undefined);
+});

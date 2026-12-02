@@ -286,7 +286,7 @@ function expire(s, ev, fx) {
   for (const p of fx.parts) if (p.banish && !p.ended) p.banish.full = true;
   // What a counted save's failures put on a creature stays if the spell ran its whole time under Concentration (Flesh to Stone: "the target is Petrified until ... Greater Restoration"):
   // the condition is let go of the effect, which then ends without taking it away.
-  if (fx.conc) for (const p of fx.parts) if (p.stays && !p.ended) { const t = s.entities[p.target], c = t?.cond[p.cond]; if (c?.effect === fx.id) { delete c.effect; ev.push({ type: 'note', id: t.id, text: `${t.name} stays ${p.cond} until a spell like Greater Restoration frees it` }); } p.ended = true; }
+  if (fx.conc) for (const p of fx.parts) if (p.stays && !p.ended) { const t = s.entities[p.target], c = t?.cond[p.cond]; if (c?.effect !== undefined) { delete c.effect; ev.push({ type: 'note', id: t.id, text: `${t.name} stays ${p.cond} until a spell like Greater Restoration frees it` }); } p.ended = true; }
   if (!fx.parts.some(ownTiming)) return endEffect(s, ev, fx, 'its time ran out');
   for (const p of fx.parts) if (!ownTiming(p)) endPart(s, ev, fx, p);
   fx.until = null; fx.bound = true;
