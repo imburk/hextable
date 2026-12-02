@@ -91,9 +91,10 @@ export const LEAVING = new Set();
 export function lowerMaxHp(s, ev, t, n, drained = false) {
   const was = t.maxHp;
   t.maxHp = Math.max(0, t.maxHp - n);
-  if (drained && was > t.maxHp) t.maxLost = (t.maxLost ?? 0) + (was - t.maxHp);
+  // `maxLostHits`: how many drains the pool is of (Greater Restoration ends the pool only when it is of one effect, engine/rolls.js `cure`). A count with no pool is a rest's leftover (rests.js clears `maxLost` only).
+  if (drained && was > t.maxHp) { t.maxLostHits = (t.maxLost > 0 ? t.maxLostHits ?? 1 : 0) + 1; t.maxLost = (t.maxLost ?? 0) + (was - t.maxHp); }
   // An effect's own points that could not be taken (the maximum stopped at 0) were taken by a drain before: they come off `maxLost`, or a Long Rest after a revival would give back more than the sheet has.
-  else if (!drained && t.maxLost && n > was - t.maxHp) { t.maxLost = Math.max(0, t.maxLost - (n - (was - t.maxHp))); if (!t.maxLost) delete t.maxLost; }
+  else if (!drained && t.maxLost && n > was - t.maxHp) { t.maxLost = Math.max(0, t.maxLost - (n - (was - t.maxHp))); if (!t.maxLost) { delete t.maxLost; delete t.maxLostHits; } }
   t.hp = Math.min(t.hp, t.maxHp);
   ev.push({ type: 'maxHp', id: t.id, maxHp: t.maxHp, hp: t.hp });
   if (t.maxHp > 0) return;
@@ -392,14 +393,15 @@ export function fightOver(s, ev) {
 
 // A creature took damage, from `by` (a creature's id, or null): what was to end when it did ends
 // (`ends.on: 'damaged'`: Turn Undead's and Abjure Foes' Frightened, "until it takes any damage";
-// with `by: 'source'`, only damage from the effect's source or its allies: Charm Monster), and a
+// with `by: 'source'`, only damage from the effect's source or its allies: Charm Monster;
+// with `whole: true`, the whole lasting effect ends, every part on every target: Animal Friendship), and a
 // save repeated whenever it takes damage is made (`ends: { on: 'save', at: 'damaged' }`: Dominate Monster).
 export function damaged(s, ev, t, by = null, kit = null) {
   const side = (id) => s.entities[id]?.side;
   for (const fx of [...effectsOf(s)]) {
     for (const p of fx.parts) {
       if (p.ended || p.target !== t.id || !p.ends) continue;
-      if ((p.ends.on === 'damaged' || p.ends.orDamaged) && (p.ends.by !== 'source' || (by !== null && side(by) !== undefined && side(by) === side(fx.source)))) endPart(s, ev, fx, p);
+      if ((p.ends.on === 'damaged' || p.ends.orDamaged) && (p.ends.by !== 'source' || (by !== null && side(by) !== undefined && side(by) === side(fx.source)))) { if (p.ends.whole === true) { endEffect(s, ev, fx, 'a creature it held took damage'); break; } endPart(s, ev, fx, p); }
       else if (p.ends.on === 'save' && p.ends.at === 'damaged' && kit && !t.dead) {
         const { used, ...sv } = kit.savingThrow(s, t, p.ends.save, p.dc, null, null, null, null, null, p.cond ? [p.cond] : null, fx.spell ? true : undefined);
         const saved = { type: 'save', id: t.id, abil: p.ends.save, dc: p.dc, ...sv, against: fx.name, ...srcOf(s, fx.source, fx.id) };
@@ -409,7 +411,7 @@ export function damaged(s, ev, t, by = null, kit = null) {
         if (sv.success) endPart(s, ev, fx, p);
       }
     }
-    if (spent(fx)) endEffect(s, ev, fx, `${t.name} took damage`);
+    if (spent(fx)) endEffect(s, ev, fx, 'a creature it held took damage');
   }
 }
 

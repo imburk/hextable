@@ -190,6 +190,7 @@ function summarise(def) {
     return { short: dmg(step.onFail) ?? `${step.save.toUpperCase()} save`, long: `${what}, ${step.save.toUpperCase()} save${step.half ? ' for half' : ''}` };
   }
   if (kind === 'damage') return { short: dmg([step]), long: `${dmg([step])}, always hits` };
+  if (kind === 'abilityDrop') return { short: 'drain score', long: `Lowers the target's ${step.abilityDrop.ability.toUpperCase()} score by ${step.abilityDrop.dice}` };
   if (kind === 'maxHp') return { short: 'drain max', long: `Lowers the Hit Point maximum by the ${step.maxHp.of ? `${step.maxHp.of} ` : ''}damage taken` };
   if (kind === 'heal' && isDrain(step)) return { short: 'drain', long: `Regain ${step.heal.drain === 1 ? 'all' : 'half'} the damage dealt` };
   if (kind === 'heal') return { short: `heal ${step.heal}`, long: `Heal ${step.heal}` };
@@ -226,7 +227,7 @@ function summarise(def) {
   if (kind === 'overgrow') return { short: 'overgrow plants', long: 'Every plant in the area (grass and forest tiles) becomes thick and overgrown: a creature on foot spends 4 feet of movement for every 1 foot there, until the DM clears it from the map' };
   if (kind === 'objects') return { short: 'sets objects alight', long: 'Flammable objects in the area that are not worn or carried start burning: each map object there that has a burning state is put in it, and it sheds the light that state gives' };
   if (kind === 'light') return { short: `${step.light.bright} ft light`, long: `Sheds Bright Light for ${step.light.bright} feet and Dim Light for ${step.light.dim} feet more` };
-  if (kind === 'cure') return { short: 'end a condition', long: `Ends ${step.cure.includes('chosen') ? 'a chosen condition' : step.cure.map((c) => (c === 'exhaustionLevel' ? 'one Exhaustion level' : c === 'curse' ? 'one curse' : c === 'curses' ? 'all curses' : c)).join(', ')}` };
+  if (kind === 'cure') return { short: 'end a condition', long: `Ends ${step.cure.includes('chosen') ? 'a chosen condition' : step.cure.map((c) => (c === 'exhaustionLevel' ? 'one Exhaustion level' : c === 'abilityScore' ? 'an ability score reduction' : c === 'maxLost' ? 'a Hit Point maximum reduction' : c === 'curse' ? 'one curse' : c === 'curses' ? 'all curses' : c)).join(', ')}` };
   if (kind === 'modifier') {
     const m = step.modifier, what = m.on === 'ac' ? 'AC' : m.on;
     if (m.on === 'condition') return { short: `immune to ${m.scope.condition}`, long: `Immune to the ${cap(m.scope.condition)} condition for ${def.duration}${def.concentration ? ', Concentration' : ''}` };
@@ -833,6 +834,8 @@ function exec(s, ev, kit, f, step, at) {
     if (!(n > 0) || t.dead) return;
     return void lowerMaxHp(s, ev, t, n, true);
   }
+  // `abilityDrop: { ability, dice }` (#1158): the ability score goes down by the dice rolled, and at 0 the creature dies (engine/rolls.js `abilityDrop`).
+  if (kind === 'abilityDrop') { if (!t.dead) kit.abilityDrop(s, t, step.abilityDrop, ev); return; }
   if (f.half) return;                                                 // a successful save halves damage and skips the rest
   // Creatures made in the spaces the cast named, bound to the caster (docs/specs/companions.md, Decision 2).
   // The spell is aimed at its caster, so the target is the caster; the cast checked every choice and space.

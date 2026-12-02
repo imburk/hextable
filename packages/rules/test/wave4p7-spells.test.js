@@ -116,17 +116,18 @@ test("a curse on another creature is left alone", () => {
   assert.ok(cursedNow(s, sk.id));
 });
 
-test("ability score and Hit Point maximum: the engine ends nothing and tells the DM, naming only that option", () => {
-  for (const [c, re, other] of [["ability-score", /ability score/, /Hit Point maximum/], ["hit-point-maximum", /Hit Point maximum/, /ability score/]]) {
+// Since #1158 the engine keeps both reductions (`abilLost`, `maxLost`): on a creature with neither, the choice ends nothing (not the charm either). The Hit Point maximum
+// choice still tells the DM about a reduction the engine does not keep (a lasting effect's); the ability score one hands nothing over. Reductions: ability-drop.test.js.
+test("ability score and Hit Point maximum on a creature with no reduction: the engine ends nothing; only the Hit Point maximum choice tells the DM", () => {
+  for (const [c, n] of [["ability-score", 0], ["hit-point-maximum", 1]]) {
     const s = field();
     ok(apply(s, { type: "condition", actor: "fighter", condition: "charmed" }, DM));
     const before = JSON.stringify(s.entities.fighter);
     const r = ok(cast(s, c));
     assert.equal(JSON.stringify(s.entities.fighter), before, c);
     const m = manualsOf(r);
-    assert.equal(m.length, 1);
-    assert.match(m[0], re);
-    assert.doesNotMatch(m[0], other);
+    assert.equal(m.length, n, c);
+    if (n) { assert.match(m[0], /Hit Point maximum/); assert.doesNotMatch(m[0], /ability score/); }
   }
 });
 
