@@ -123,11 +123,11 @@ A spell is a candidate for the caster when, read from its data and `spellProfile
 - it deals damage or heals, not both (Decision 4 scores one or the other);
 - it does not need Concentration (stage AC1; Decision 6).
 
-On the SRD pack as it is on main that admits 29 damage spells (Fire Bolt, Sacred Flame, Eldritch Blast, Ray of
+On the SRD pack as it is on main that admits 30 damage spells (Fire Bolt, Sacred Flame, Eldritch Blast, Ray of
 Frost, Poison Spray, Vicious Mockery, Acid Splash, Magic Missile, Burning Hands, Guiding Bolt, Inflict Wounds,
 Ray of Sickness, Dissonant Whispers, Thunderwave, Scorching Ray, Shatter, Fireball, Lightning Bolt, Blight,
 Vitriolic Sphere, Contagion, Flame Strike, Chain Lightning, Circle of Death, Freezing Sphere, Harm, Finger of
-Death, Sunburst, Meteor Swarm) and 4 healing spells (Cure Wounds, Healing Word, Mass Healing Word,
+Death, Sunburst, Meteor Swarm, Ice Knife) and 4 healing spells (Cure Wounds, Healing Word, Mass Healing Word,
 Mass Cure Wounds). Befuddlement is not on it (since #1152): its `noCast` step is one `castShape` does not score, so the brain leaves the spell alone (DEBT T156 (5)). The list is not data: it is worked out from the steps, so a homebrew spell of the same shape
 joins it. A test prints it from the pack and pins it (`ai-casting.test.js`), so a reviewer checks each entry once
 against the SRD and a content change that moves a spell in or out shows up in review. A spell at tier `assist`
@@ -279,6 +279,22 @@ Bless, Shield of Faith, Hold Person, Command, Sleep and the like need two things
 
 Until then a buff or control spell is never cast by the AI.
 
+### Decision 9: a burst around the target (Ice Knife; #1167, DEBT T151)
+A spell aimed at a creature whose steps include a `save` with `around` (Ice Knife: a ranged spell attack on one target, then a Dexterity save for the
+target and every creature within 5 feet of it) is a candidate (Decision 3 no longer refuses it); `castShape` still refuses one aimed at an area, one with `repeat` and one that can target more than one creature (a homebrew spell of that shape: the multi-target path does not score the burst, so it could catch the caster's side).
+- **Who is caught** is the engine's own test (`effects.js`, the `around` branch of the save step): every creature that is not dead, melded or a
+  bonded thing, has a place, and is within `around` feet of the target by `apart` (`space.js`). That branch is inline in `effects.js` and not exported
+  as a helper, so `damaging` repeats its one filter over `apart`; if the engine's test changes, this one must.
+- **Never cast** at a target whose burst would catch the caster (judged from where it would cast: the caster's own place is the moved copy's when a cantrip is tried after a step, not the entity's old one) or any creature not hostile to the caster (its own side, a neutral). The AI then
+  tries the next target; if every target is spoiled it casts something else, or nothing of its spells.
+- **Score** of a target: the spell's worth for one creature (Decision 4: the attack, then the save's expected damage) plus, for each other hostile the
+  burst catches, the worth of the save step alone at the slot's scaling. It aims at the target with the best score, the nearest on a tie. A cast that
+  catches two or more is `several`, so the slot is spent on it as on an area spell (Decision 5); a lone target is a single-target cast.
+- **Hidden creatures.** The AI counts a foe only if it is one of the foes it knows of (`foes`: not hidden from it, as for an area), so an unknown or
+  hidden hostile beside the target adds nothing and changes no choice; a party creature reads the party's copy of the state (Decision 2), which
+  leaves out creatures the party is not told of. A hidden creature of its own side is no problem the AI can know of, as for areas today. The engine
+  still catches a hidden foe in the burst when the spell is cast.
+
 ## What stays the DM's
 
 Not cast by the AI (the DM casts them by hand from the character's sheet, as now):
@@ -397,7 +413,7 @@ was silent or a choice had to be made; none of it changes a decision.
   anything else.
 - **`aiStep` reads the party's copy for every unbonded party creature**, not only for casters (`knownTo`, as the brain does). A foe still
   reads the true state, so the monster AI's choices are unchanged (`ai-casting-replay.test.js`).
-- **The candidate list** is `aiCastable(sp)`: 29 damage spells and 4 healing spells on the pack as it is, pinned in
+- **The candidate list** is `aiCastable(sp)`: 30 damage spells and 4 healing spells on the pack as it is, pinned in
   `ai-casting.test.js`. `Number.isFinite` of the spell's worth is part of the test, so a spell whose dice the AI cannot read is not cast.
 - **Score.** The score of a step is worked out by walking its steps: `damage` (times `times`), `heal` (plus the modifier for `addMod`),
   `attack` (0.65 of `onHit`, the rest of `onMiss`) and `save` (0.5 of `onFail` on no damage on a success, 0.75 with `half`, the rest of
