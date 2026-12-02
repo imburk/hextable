@@ -126,3 +126,14 @@ test("a player: the move is refused with the same words for a hidden old target,
   const dm = run("dead"); ok(apply(dm.s, { type: "again", actor: "wizard", effect: dm.fx.id, target: dm.b.id }, DM));
   assert.match(apply(run("alive").s, { type: "again", actor: "wizard", effect: effectsOf(S).find((x) => x.spell === "hunters-mark").id, target: S.entities && Object.values(S.entities).find((e) => e.side !== "party" && !e.hidden).id }, DM).error, /still up/);
 });
+
+test("a player who owns the caster moves Hunter's Mark off a known dead goblin still on the map, and the 1d6 lands on the new one", () => {
+  const s = S = field(), a = spawn(s, "goblin-warrior", 3, 0), b = spawn(s, "goblin-warrior", 3, 2);
+  fight(s); turnOf(s, "wizard");
+  ok(apply(s, { type: "cast", actor: "wizard", spell: "hunters-mark", target: a.id }, PAT));
+  const fx = effectsOf(s).find((x) => x.spell === "hunters-mark");
+  drop(a); later(s, "wizard");
+  ok(apply(s, { type: "again", actor: "wizard", effect: fx.id, target: b.id }, PAT));
+  assert.deepEqual(fx.aimed, [b.id]);
+  assert.equal(extra(s, b, "force"), 1);
+});
