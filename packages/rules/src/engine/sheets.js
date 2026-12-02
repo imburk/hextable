@@ -265,7 +265,7 @@ export function remake(s, e, record, sheet, ev) {
 
 
 // A character's score was lowered or given back (`abilityDrop`, Greater Restoration): what was worked out from the scores is worked out again, on the creature itself (the caller holds it, so it is
-// changed in place and not replaced). A creature made from a sheet has its derivation made again and only the numbers worked out from scores laid over it (below); in a form: in a form the creature's own
+// changed in place and not replaced). A creature made from a sheet has its derivation made again and only the numbers worked out from scores laid over it (below). In a form the creature's own
 // Armor Class and attacks, which it leaves the form with (`form.kept`), are the ones remade. A hand-typed record or a creature without a sheet has no derivation: its numbers are the DM's word. Dead: left (`remake` does it later).
 export function redrain(s, t, ev) {
   if (t.kind !== 'pc' || !t.sheet || t.dead) return;
