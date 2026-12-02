@@ -1117,11 +1117,21 @@ class Reading {
     return text;
   }
   // How a condition or modifier put on a creature ends (rolls.js condition and modifier, durations.js boundary and damaged).
+  // `ends.after` (an instant spell's condition that times out: rolls.js `timedKid`): said after the rest of the ending, or alone.
   ending(st, at, what) {
+    const e = st.ends, after = isObj(e) && e.after !== undefined ? e.after : null;
+    if (after !== null && !(isDuration(after) && /^\d/.test(after))) this.bad(`Step ${at}: \`ends.after\` is not a timed duration.`);
+    else if (after !== null) this.num(`${at}.ends.after`, after, 'duration');
+    if (after === null || !isDuration(after)) return this.ending0(st, at, what);
+    if (e.on === undefined) { this.odd(e, ['after'], `Step ${at}: \`ends\``); return `It ends after ${after}, by the clock (or when the DM or a spell such as Dispel Magic ends it).`; }
+    const text = this.ending0(st, at, what);
+    return typeof text === 'string' ? `${text.replace(/\.$/, '')}; failing that, it ends after ${after}.` : text;
+  }
+  ending0(st, at, what) {
     const e = st.ends;
     if (e !== undefined && !isObj(e)) this.bad(`Step ${at}: \`ends\` is not an object.`);
     const ends = isObj(e) && ENDS_ON.includes(e.on) ? e : null;
-    if (isObj(e)) this.odd(e, ['on', 'of', 'save', 'at', 'by', 'orDamaged', 'keeps', 'whole', 'tally', 'onFails', 'stays', ...(this.mon || this.itm ? ['dc'] : [])], `Step ${at}: \`ends\``);
+    if (isObj(e)) this.odd(e, ['on', 'after', 'of', 'save', 'at', 'by', 'orDamaged', 'keeps', 'whole', 'tally', 'onFails', 'stays', ...(this.mon || this.itm ? ['dc'] : [])], `Step ${at}: \`ends\``);
     if (isObj(e) && (this.mon || this.itm) && e.dc !== undefined) { if (isInt(e.dc)) this.num(`${at}.ends.dc`, e.dc, 'DC'); else this.bad(`Step ${at}: the ending's DC is not a whole number.`); }
     if (!this.fx) {
       if (what === 'modifier') return null;
