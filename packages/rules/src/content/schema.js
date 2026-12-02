@@ -4604,7 +4604,7 @@ export const HOMEBREW_TYPES = Object.freeze({
   'step.attack': { attack: 's', kind: 's', bonus: 'i', advantageIf: 's[]', onHit: 'a', onMiss: 'a' },
   'step.save': { save: 's', dc: 'i', around: 'i', half: 'b', advantageIf: 's[]', types: 'o', onFail: 'a', onSuccess: 'a' },
   'step.damage': { damage: 'd', type: 's', times: 'i', onZero: 'a', onKill: 'a', withHit: 'b' },
-  'step.heal': { heal: 'd|o', addMod: 'b', atLeast: 'i' }, 'step.maxHp': { maxHp: 'o' }, 'step.tempHp': { tempHp: 'd', addMod: 'b', atLeast: 'i' },
+  'step.heal': { heal: 'd|o', addMod: 'b', atLeast: 'i' }, 'step.maxHp': { maxHp: 'o' }, 'step.abilityDrop': { abilityDrop: 'o' }, 'step.tempHp': { tempHp: 'd', addMod: 'b', atLeast: 'i' },
   'step.condition': { condition: 's', ends: 'o', escape: 'i', largest: 's', holds: 'i', escapeDis: 'b', whileHeld: 'b' }, 'step.modifier': { modifier: 'o', ends: 'o', to: 's' },
   'step.move': { move: 'i|s', dir: 's', largest: 's', reaction: 'b' }, 'step.fall': { fall: 'i|s' }, 'step.set': { set: 's', of: 's', from: 's' }, 'step.reveal': { reveal: 's' }, 'step.resource': { resource: 's' },
   'step.counter': { counter: 's' }, 'step.teleport': { teleport: 'i', see: 'b', blocked: 'a', familiarity: 's', bring: 'o' }, 'step.cure': { cure: 's[]' }, 'step.kill': { kill: 'b' }, 'step.remains': { remains: 's' },

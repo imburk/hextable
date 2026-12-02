@@ -1464,6 +1464,7 @@ export const STEP_SENTENCES = {
   abilityDrop({ st, at, Who, say }) {
     const a = st.abilityDrop;
     if (!isObj(a) || !Object.keys(a).every((k) => ['ability', 'dice'].includes(k)) || !ABILITIES.includes(a.ability) || typeof a.dice !== 'string' || !/^[1-9]\d*d[1-9]\d*$/.test(a.dice)) return this.bad(`Step ${at}: \`abilityDrop\` is \`{ ability, dice }\`.`);
+    this.num(`${at}.abilityDrop.dice`, a.dice, 'taken off the score');
     say(`${Who}'s ${ABILITY_WORDS[a.ability]} score decreases by ${a.dice}, to no less than 0 (the engine keeps the reduction); at 0 the creature dies.`);
   },
   endConcentration({ Who, say }) { say(`${Who} loses Concentration on whatever it is concentrating on.`); },
