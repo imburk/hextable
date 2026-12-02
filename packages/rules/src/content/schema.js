@@ -193,6 +193,8 @@ export const OPS = ['add', 'set', 'min', 'max', 'advantage', 'disadvantage', 'au
   'critDie',
   // `retort` (#1132, Fire Shield): on `attack.received`, the attacker of a hit takes `value` dice of damage of `types[0]` (turned round to Fire or Cold by `opposite`). engine/resolve.js `retort`.
   'retort',
+  // `mirror` (#1148, Warding Bond): on `damage.taken`, the effect's caster takes the same damage the creature takes, while the two are within `within` feet; the effect ends when they are not. engine/resolve.js `damage`.
+  'mirror',
   // `mul` (Haste: "the target's Speed is doubled"): only `{ on: 'speed', op: 'mul', value: 2 }`, a modifier step. A Speed is worked out as its own number, plus what is added (or what is set), and then multiplied; modifiers.js `speedOf`.
   'mul',
   // `deny` (#1074): only `{ on: 'invisible', op: 'deny' }`, a modifier step: "can't benefit from the Invisible condition" (modifiers.js `denied`).
@@ -434,6 +436,14 @@ function lintModifier(m, say, rolledOk = false, stepOk = false) {      // `rolle
     if (!(Array.isArray(m.when) && m.when.includes('melee'))) say('`retort` needs `when` to hold `melee`: it answers a melee attack roll (add `within5` for "within 5 feet")');
     for (const k of Object.keys(m)) if (!['on', 'op', 'value', 'types', 'opposite', 'when'].includes(k)) say(`\`retort\` has no \`${k}\`: it deals its dice to the attacker of a hit and nothing else`);
   }
+  // `mirror` (#1148, Warding Bond): `{ on: 'damage.taken', op: 'mirror', within: 60 }`, as a modifier step of a spell: the caster takes the same damage the creature takes, and the spell ends when they are more than `within` feet apart or the caster is at 0 Hit Points.
+  if (m.op === 'mirror') {
+    if (m.on !== 'damage.taken') say('`mirror` is on damage.taken');
+    if (!stepOk) say('`mirror` is for a modifier step of a spell (it is gone with the spell\'s lasting effect, and the caster is the one who shares the damage)');
+    if (!(isInt(m.within) && m.within >= 5 && m.within <= 120 && m.within % 5 === 0)) say('`mirror` needs `within`: the feet (a multiple of 5, 5 to 120) the creature and the caster may be apart');
+    for (const k of Object.keys(m)) if (!['on', 'op', 'within'].includes(k)) say(`\`mirror\` has no \`${k}\`: the caster takes the same damage while they are within \`within\` feet, and nothing else`);
+  }
+  if (m.within !== undefined && m.op !== 'mirror') say('`within` is for a `mirror`');
   if (m.opposite !== undefined && m.op !== 'retort') say('`opposite` is for a `retort`');
   lintWhen(m.when, say, false, m.on === 'damage.dealt');
 }
@@ -982,7 +992,11 @@ function lintSteps(steps, say, seen = { manual: false }, under = false, inMonste
       if (step.modifier?.against === 'source' && step.to !== undefined) say('`against: "source"` is for a modifier put on the target: it holds against the caster');
     }
     if (kind === 'move') {
-      if (!(isInt(step.move) && step.move > 0 && step.move % 5 === 0)) say('`move` must be a distance in feet, a multiple of 5');
+      // `move: "speed"` with `reaction: true` and `dir: "away"` (Dissonant Whispers): the target spends its Reaction to run up to its Speed away from the caster (engine/movement.js `forcedWalk`, docs/specs/rules-expansion.md, "Build notes: #1149").
+      const run = step.move === 'speed' || step.reaction !== undefined;
+      if (run) {
+        if (!(step.move === 'speed' && step.reaction === true && step.dir === 'away' && step.largest === undefined)) say('`move: "speed"` goes with `reaction: true` and `dir: "away"`, and nothing else (no `largest`): the target spends its Reaction to run from the caster');
+      } else if (!(isInt(step.move) && step.move > 0 && step.move % 5 === 0)) say('`move` must be a distance in feet, a multiple of 5');
       if (!['away', 'toward', 'chosen'].includes(step.dir)) say('a move step needs `dir`: away, toward or chosen (the space the cast names)');
     }
     // `imbue` (docs/specs/on-hit.md, Decision 8): one of its weapons changes for as long as the effect lasts.
@@ -3907,7 +3921,7 @@ export function budgetTable(packs, limits = HOMEBREW_LIMITS) {
 // linter already (a map of skills, of states, of levels); its values are walked for the shapes below.
 const STEP_KEYS = {
   attack: ['kind', 'bonus', 'advantageIf', 'onHit', 'onMiss'], save: ['dc', 'around', 'half', 'advantageIf', 'types', 'onFail', 'onSuccess'], damage: ['type', 'times', 'onZero', 'onKill', 'withHit'],
-  heal: ['addMod', 'atLeast'], tempHp: ['addMod', 'atLeast'], condition: ['ends', ...HOLD_KEYS], modifier: ['ends', 'to'], confuse: ['ends'], move: ['dir', 'largest'], fall: [], set: ['of', 'from'],
+  heal: ['addMod', 'atLeast'], tempHp: ['addMod', 'atLeast'], condition: ['ends', ...HOLD_KEYS], modifier: ['ends', 'to'], confuse: ['ends'], move: ['dir', 'largest', 'reaction'], fall: [], set: ['of', 'from'],
   reveal: [], resource: [], counter: [], teleport: ['see', 'blocked', 'familiarity', 'bring'], cure: [], kill: [], remains: [], endConcentration: [], maxHp: [], imbue: [], grant: [], stabilize: [], resize: [], polymorph: ['cr', 'types', 'not', 'size', 'keep', 'early'], meld: [], banish: ['home', 'forever'], light: ['replaces'], dispel: ['dc', 'zones'], revive: ['within', 'unit'], eachTurn: ['atZero'], afterEnd: [], extraAction: [], bonusAct: [], endSpell: [], release: [], arm: [], endSpell: [], command: [], ward: [], sense: ['feet'], cut: [], water: [], overgrow: [], objects: [], wall: [], upfall: [],
   summon: SUMMON_STEP_KEYS.filter((k) => k !== 'summon'), manual: [], glyph: [], portal: [],
 };
@@ -3951,7 +3965,7 @@ const SHAPES = {
   area: { what: 'an area', keys: ['shape', 'size', 'range', 'width', 'height', 'exceptCaster', 'types', 'choose', 'count', 'placed', 'space', 'path', 'ring'] },
   ring: { what: 'the ring a wall may be', keys: ['size', 'height'] },
   creature: { what: 'a creature target', keys: ['count', 'repeat', 'within', 'reach', 'range', 'types', 'dead'] },
-  modifier: { what: 'a modifier', keys: ['on', 'op', 'value', 'types', 'scope', 'against', 'uses', 'once', 'onFail', 'cost', 'except', 'stack', 'spell', 'from', 'magic', 'when', 'atLeast', 'fades', 'inZone', 'opposite'] },
+  modifier: { what: 'a modifier', keys: ['on', 'op', 'value', 'types', 'scope', 'against', 'uses', 'once', 'onFail', 'cost', 'except', 'stack', 'spell', 'from', 'magic', 'when', 'atLeast', 'fades', 'inZone', 'opposite', 'within'] },
   value: { what: 'a modifier value', keys: [...AMOUNT_KEYS, 'rolled', 'base', 'ability', 'speed'] },
   scope: { what: 'a scope', keys: ['skill', 'ability', 'condition', 'tool', 'sense', 'surface'] },
   ends: { what: 'an ending', keys: ['on', 'of', 'by', 'save', 'at', 'dc', 'orDamaged', 'keeps', 'tally', 'onFails', 'stays'] },
@@ -4168,7 +4182,7 @@ export const HOMEBREW_RANGES = Object.freeze({
   'bond.range': [5, 1000], 'bond.leash': [5, 150], 'freeCast.maxLevel': [1, 9], 'freeCast.level': [1, 9],
   // steps and modifiers
   'step.bonus': [-10, 40], 'step.dc': [1, 50], 'step.dispel': [0, 9], 'step.revive': [1, 2], 'step.within': [1, 500], 'step.feet': [5, 240], 'step.around': [5, 30], 'step.escape': [1, 40], 'step.holds': [1, 20], 'step.times': [1, 10], 'step.atLeast': [1, 100], 'step.move': [5, 120], 'step.fall': [1, 100], 'step.teleport': [5, 1000], 'step.cut': [5, 10], 'step.cr': [0, 4, 8],
-  'modifier.value': [-40, 40], 'modifier.atLeast': [1, 20], 'speedModifier.value': [-120, 300], 'senseModifier.value': [5, 240], 'modifier.uses': [1, 1], 'value.perLevel': [1, 10], 'value.min': [0, 20], 'value.prof': [1, 4], 'value.base': [1, 26], 'byLevel.#': [-40, 40],
+  'modifier.value': [-40, 40], 'modifier.within': [5, 120], 'modifier.atLeast': [1, 20], 'speedModifier.value': [-120, 300], 'senseModifier.value': [5, 240], 'modifier.uses': [1, 1], 'value.perLevel': [1, 10], 'value.min': [0, 20], 'value.prof': [1, 4], 'value.base': [1, 26], 'byLevel.#': [-40, 40],
   'ends.dc': [1, 50], 'ends.tally': [2, 5], 'zone.budget': [1, 120], 'zone.move': [5, 60], 'drift.feet': [5, 50], 'wane.height': [5, 100], 'wane.dice': [1, 3], 'phases.from': [2, 10], 'phases.to': [2, 10], 'ring.size': [10, 50], 'ring.height': [5, 50], 'again.move': [5, 120], 'again.range': [5, 1200], 'beside.feet': [5, 30], 'slot.hours': [1, 8], 'slot.size': [5, 40],
   // items, feats, objects, weapons, armour
   'items.bonus': [1, 3], 'charges.max': [1, 50], 'activate.cost': [1, 20], 'activate.dc': [5, 30], 'activate.level': [1, 9], 'activate.upTo': [1, 9],
@@ -4513,7 +4527,7 @@ export const HOMEBREW_TYPES = Object.freeze({
   area: { shape: 's', size: 'i', range: 'i', width: 'i', height: 'i', exceptCaster: 'b', types: 's[]', choose: 'i', count: 'i', placed: 'b', space: 's', path: 'b', ring: 'o' },
   ring: { size: 'i', height: 'i' },
   creature: { count: 'i', repeat: 'b', within: 'i', reach: 'i', range: 'i[]', types: 's[]', dead: 'b' },
-  modifier: { on: 's', op: 's', value: 'i|s|o', types: 's[]', scope: 'o', against: 's', uses: 'i', once: 's', onFail: 'b', cost: 's', except: 's', stack: 'b', spell: 's', from: 's[]', magic: 'b', when: 's[]', atLeast: 'i', fades: 's', inZone: 'b', opposite: 'b' },
+  modifier: { on: 's', op: 's', value: 'i|s|o', types: 's[]', scope: 'o', against: 's', uses: 'i', once: 's', onFail: 'b', cost: 's', except: 's', stack: 'b', spell: 's', from: 's[]', magic: 'b', when: 's[]', atLeast: 'i', fades: 's', inZone: 'b', opposite: 'b', within: 'i' },
   value: { perLevel: 'i', column: 's', mod: 's', min: 'i', die: 's', byLevel: 'o', prof: 'i', base: 'i', ability: 's', speed: 'i' },
   scope: { skill: 's', ability: 's', condition: 's', tool: 's', sense: 's', surface: 's' },
   ends: { on: 's', of: 's', by: 's', save: 's', at: 's', dc: 'i', orDamaged: 'b', keeps: 'b', tally: 'i', onFails: 'a', stays: 'b' },
@@ -4576,7 +4590,7 @@ export const HOMEBREW_TYPES = Object.freeze({
   'step.damage': { damage: 'd', type: 's', times: 'i', onZero: 'a', onKill: 'a', withHit: 'b' },
   'step.heal': { heal: 'd|o', addMod: 'b', atLeast: 'i' }, 'step.maxHp': { maxHp: 'o' }, 'step.tempHp': { tempHp: 'd', addMod: 'b', atLeast: 'i' },
   'step.condition': { condition: 's', ends: 'o', escape: 'i', largest: 's', holds: 'i', escapeDis: 'b', whileHeld: 'b' }, 'step.modifier': { modifier: 'o', ends: 'o', to: 's' },
-  'step.move': { move: 'i', dir: 's', largest: 's' }, 'step.fall': { fall: 'i|s' }, 'step.set': { set: 's', of: 's', from: 's' }, 'step.reveal': { reveal: 's' }, 'step.resource': { resource: 's' },
+  'step.move': { move: 'i|s', dir: 's', largest: 's', reaction: 'b' }, 'step.fall': { fall: 'i|s' }, 'step.set': { set: 's', of: 's', from: 's' }, 'step.reveal': { reveal: 's' }, 'step.resource': { resource: 's' },
   'step.counter': { counter: 's' }, 'step.teleport': { teleport: 'i', see: 'b', blocked: 'a', familiarity: 's', bring: 'o' }, 'step.cure': { cure: 's[]' }, 'step.kill': { kill: 'b' }, 'step.remains': { remains: 's' },
   'step[]': { '*': 'o' },
   'step.endConcentration': { endConcentration: 'b' }, 'step.imbue': { imbue: 'o' }, 'step.grant': { grant: 'o' }, 'step.stabilize': { stabilize: 'b' }, 'step.resize': { resize: 's' }, 'step.polymorph': { polymorph: 's', cr: 'n', types: 's[]', not: 's[]', size: 's', keep: 's[]', early: 'b' }, 'step.light': { light: 'o', replaces: 'b' }, 'step.dispel': { dispel: 'i', dc: 'i', zones: 'id[]' }, 'step.revive': { revive: 'i|s', within: 'i', unit: 's' }, 'step.eachTurn': { eachTurn: 'a', atZero: 'b' }, 'step.afterEnd': { afterEnd: 'a' }, 'step.extraAction': { extraAction: 'a' }, 'step.bonusAct': { bonusAct: 's[]' }, 'step.endSpell': { endSpell: 'b' }, 'step.release': { release: 'b' }, 'step.arm': { arm: 'o' }, 'step.command': { command: 's' }, 'step.ward': { ward: 's' }, 'step.sense': { sense: 's', feet: 'i' }, 'step.cut': { cut: 'i' }, 'step.meld': { meld: 'b' }, 'step.banish': { banish: 'b', home: 's[]', forever: 'b' }, 'step.water': { water: 'o' }, 'step.overgrow': { overgrow: 'b' }, 'step.objects': { objects: 'o' }, 'step.wall': { wall: 'o' }, 'step.glyph': { glyph: 's' }, 'step.portal': { portal: 'b' }, 'step.upfall': { upfall: 'b' }, 'step.confuse': { confuse: 'b', ends: 'o' }, 'step.manual': { manual: 's' },

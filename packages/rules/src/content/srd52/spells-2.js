@@ -687,10 +687,10 @@ export const spells2 = [
     time: "action", range: "touch", components: ["v", "s", "m"], costly: true,
     duration: "1 hour", concentration: false, ritual: false,
     target: {"creature": {"count": 1}},
-    effects: [{"modifier": {"on": "ac", "op": "add", "value": 1}}, {"modifier": {"on": "save.str", "op": "add", "value": 1}}, {"modifier": {"on": "save.dex", "op": "add", "value": 1}}, {"modifier": {"on": "save.con", "op": "add", "value": 1}}, {"modifier": {"on": "save.int", "op": "add", "value": 1}}, {"modifier": {"on": "save.wis", "op": "add", "value": 1}}, {"modifier": {"on": "save.cha", "op": "add", "value": 1}}, {"modifier": {"on": "damage.taken", "op": "resist"}}],
+    effects: [{"modifier": {"on": "damage.taken", "op": "mirror", "within": 60}}, {"modifier": {"on": "ac", "op": "add", "value": 1}}, {"modifier": {"on": "save.str", "op": "add", "value": 1}}, {"modifier": {"on": "save.dex", "op": "add", "value": 1}}, {"modifier": {"on": "save.con", "op": "add", "value": 1}}, {"modifier": {"on": "save.int", "op": "add", "value": 1}}, {"modifier": {"on": "save.wis", "op": "add", "value": 1}}, {"modifier": {"on": "save.cha", "op": "add", "value": 1}}, {"modifier": {"on": "damage.taken", "op": "resist"}}, {"manual": "Warding Bond: the target must be willing, and the caster and the target must each wear one of the two rings (50 GP or more apiece) for the duration. The DM checks both."}],
     roll: "none",
     tier: "assist", checked: true,
-    text: "A willing touched creature within 60 feet of the caster gets +1 to AC and saving throws and Resistance to all damage for an hour; the engine applies those. Each time it takes damage the caster takes the same amount, and the spell ends if the caster drops to 0 Hit Points, they are more than 60 feet apart, or it is recast; the DM handles those.",
+    text: "A willing touched creature other than the caster gets +1 to AC and saving throws and Resistance to all damage for an hour. Each time it takes damage, the caster takes the same amount; the spell ends if the caster drops to 0 Hit Points, if the two are more than 60 feet apart, or if it is cast again on either of them. The engine does all of that; the DM sees that the target is willing and that both wear the rings.",
   },
   {
     id: "web", name: "Web", source: "SRD 5.2.1",

@@ -442,7 +442,7 @@ repo; no test, smoke run or browser was run.
 | detect-magic | 1 | manual | Information or small utility |
 | detect-poison-and-disease | 1 | manual | Information or small utility |
 | disguise-self | 1 | manual | Illusions |
-| dissonant-whispers | 1 | assist | Forced behaviour and orders |
+| dissonant-whispers | 1 | auto | ~~Forced behaviour and orders~~ (built, #1149: `move: "speed"` with `reaction: true`, a run on the target's Reaction) |
 | divine-smite | 1 | manual | On-hit trigger or weapon changed |
 | ensnaring-strike | 1 | manual | On-hit trigger or weapon changed |
 | entangle | 1 | assist | How an effect ends |
@@ -518,7 +518,7 @@ repo; no test, smoke run or browser was run.
 | spike-growth | 2 | manual | Inside an area, or an area that moves |
 | spiritual-weapon | 2 | manual | Summons and things that act |
 | suggestion | 2 | assist | Forced behaviour and orders |
-| warding-bond | 2 | assist | A trigger with no hook |
+| warding-bond | 2 | assist | ~~A trigger with no hook~~ (built, #1148: `mirror` on damage.taken); the willing target and the rings are the DM's |
 | web | 2 | assist | How an effect ends |
 | zone-of-truth | 2 | assist | Forced behaviour and orders |
 | animate-dead | 3 | assist | Summons and things that act |

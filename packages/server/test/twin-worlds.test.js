@@ -4116,3 +4116,94 @@ const holdEnded = (hidden, plain) => {
   assert.ok(byName(hidden.w, "Ghost").dead && !byName(plain.w, "Ghost").dead, "one world's concentrator died, the other's lived");
 };
 shieldCase("concentrates on a spell holding the fighter, and dies or loses it", (w) => holdFor(w, 1), (w) => holdFor(w, 900, -100), false, holdSteps, holdEnded);
+
+// ---- Warding Bond (#1148): a caster the party cannot know of shares the damage a party creature takes ----
+// The fighter is warded by a spell of "Ghost", a creature the DM has hidden: the bond is on the party's creature (its Resistance and the effect are the party's to see), but the caster is not. The fighter takes damage;
+// what differs between the worlds is what the share does to the Ghost (it takes it, it is immune, it is killed by it, or it is beyond 60 feet and the bond ends before it). The players must be sent the same bytes.
+function bonded(w) {
+  const s = w.state;
+  for (const id of Object.keys(s.entities)) if (s.entities[id].side !== "party") delete s.entities[id];
+  for (let q = -12; q <= 24; q++) for (let r = -8; r <= 8; r++) s.map.levels[0].tiles[`${q},${r}`] = { t: "grass" };
+  w.must({ type: "setting", key: "autoEngage", value: false });
+  for (const [id, q, r] of [["fighter", 0, 0], ["rogue", -4, 0], ["cleric", -4, 1], ["wizard", -4, 2]]) w.must({ type: "place", actor: id, to: { q, r } });
+  w.must({ type: "spawn", monster: "goblin-warrior", at: { q: 2, r: 0 }, name: "Ghost", hidden: true });
+  const g = byName(w, "Ghost");
+  Object.assign(g, { hp: 900, maxHp: 900 });
+  const fx = startEffect(s, { name: "Warding Bond", spell: "warding-bond", source: g.id, duration: "1 hour" });
+  fx.parts.push({ target: "fighter", modifier: { on: "damage.taken", op: "mirror", within: 60 } }, { target: "fighter", modifier: { on: "damage.taken", op: "resist" } });
+  Object.assign(s.entities.fighter, { hp: 500, maxHp: 500 });
+}
+const bondSteps = [{ by: "dm", act: { type: "harm", actor: "fighter", amount: 40, dtype: "fire" } }];
+const bondCase = (label, hide, plain, check = () => {}) => test(`warding bond: a hidden caster that ${label} is sent the same as when it was not`, () => {
+  const { hidden, plain: pl } = twin({ players: ["Pat"], seed: 7, setup: bonded, steps: bondSteps }, { hide, plain });
+  assert.equal(byName(hidden.w, "Ghost").hp === 900, false, "the hidden case happened: the share was dealt to the Ghost");
+  assert.ok(!JSON.stringify(hidden.raw.Pat).includes("takes the same damage"), "the share's note names the caster as its id, so a player is not told of it");
+  check(hidden, pl);
+});
+bondCase("takes the share", (w) => {}, (w) => { byName(w, "Ghost").hp = 900; byName(w, "Ghost").immune = ["fire"]; });
+// The caster is killed by the share, in both worlds (1 Hit Point against 5; the share is 20): the bond ends in both, at the same moment, and the party is told only that its creature's spell ended.
+bondCase("is killed by the share (1 hp or 5 hp, dead in both worlds)", (w) => { byName(w, "Ghost").hp = 1; }, (w) => { byName(w, "Ghost").hp = 5; }, (hidden, plain) => {
+  for (const world of [hidden, plain]) {
+    assert.ok(byName(world.w, "Ghost").hp <= 0 && !world.w.state.effects.some((x) => x.spell === "warding-bond"), "the caster is down and the bond has ended");
+    const told = world.raw.Pat.flatMap((m) => (m.events ?? []).filter((e) => e.type === "effectEnd"));
+    assert.equal(told.length, 1, "the party is told its creature lost the spell");
+    assert.ok(!JSON.stringify(world.raw.Pat).includes("Ghost"), "and nothing names the caster");
+  }
+});
+// The caster is more than 60 feet away in both worlds (placed by hand, so nothing has settled it): the bond ends at the damage, before any Resistance, in both, and nothing is shared. With the range checks gone the 1-Hit-Point Ghost is killed by a share and the 900-Hit-Point one is not.
+const farGhost = (hp) => (w) => { Object.assign(byName(w, "Ghost"), { hp, pos: { q: 20, r: 0 } }); };
+test("warding bond: a hidden caster beyond 60 feet (1 hp or 900 hp) is sent the same as when it was not, and the bond has ended in both", () => {
+  const { hidden, plain } = twin({ players: ["Pat"], seed: 7, setup: bonded, steps: bondSteps }, { hide: farGhost(1), plain: farGhost(900) });
+  for (const world of [hidden, plain]) {
+    assert.ok(!world.w.state.effects.some((x) => x.spell === "warding-bond"), "the bond ended at the damage");
+    assert.equal(world.w.state.entities.fighter.hp, 460, "no Resistance: the bond was over before the damage was worked out");
+  }
+  assert.equal(byName(hidden.w, "Ghost").hp, 1, "nothing was shared with it");
+});
+
+// ---- Dissonant Whispers (#1149): a caster the party cannot know of makes a party creature run from it ----
+// "Ghost" (or "Other": another kind, name, id and Hit Points), an Invisible creature the party does not know of, casts Dissonant Whispers at the party's fighter, which fails its save and runs from it on its Reaction. The caster
+// is in the same place in both worlds: the direction of the run is the rules' own consequence (it shows where the caster is, as Command's Flee does). What the party must not learn is who the caster is, how many Hit Points it has,
+// or whether it lived: in one world it is killed after the cast. The `note` to the fighter's player says "runs from the caster" and names neither; the DM's `manual` carries the name and is not sent to a player.
+const DMX = { role: "dm", userId: "dm" };
+function whisperedField(w) {
+  const s = w.state;
+  s.map.levels[0].tiles = {};
+  for (let q = -14; q <= 24; q++) s.map.levels[0].tiles[`${q},0`] = { t: "grass" };            // one row of ground: the only way to run from the east is west
+  w.must({ type: "setting", key: "autoEngage", value: false });
+  w.must({ type: "setting", key: "sight", value: "light" });
+  for (const id of Object.keys(s.entities)) if (s.entities[id].side !== "party") delete s.entities[id];
+  for (const [id, q, r] of [["fighter", 0, 0], ["rogue", -1, 0], ["cleric", -2, 0], ["wizard", -3, 0]]) w.must({ type: "place", actor: id, to: { q, r } });
+  Object.assign(s.entities.fighter, { hp: 500, maxHp: 500, owner: w.ids.Pat, ownerName: "Pat" });
+  s.entities.fighter.abil.wis = -20;
+  w.must({ type: "spawn", monster: "goblin-warrior", at: { q: 3, r: 0 }, name: "Decoy" });       // a foe in the fight
+  w.putIn();                                                                                      // the caster is in before the fight starts, outside it
+  w.must({ type: "startEncounter", center: { q: -1, r: 0 }, radius: 10 });
+}
+const whisperCaster = (name, monster, hp, burnt) => (w) => {
+  if (burnt) { const b = apply(w.state, { type: "spawn", monster: "goblin-warrior", at: { q: -12, r: 0 }, name: "Burnt" }, DMX); assert.ok(b.ok, b.error); delete w.state.entities[byName(w, "Burnt").id]; }       // the ids come from one counter
+  const r = apply(w.state, { type: "spawn", monster, at: { q: 8, r: 0 }, name }, DMX); assert.ok(r.ok, r.error);
+  const c = apply(w.state, { type: "condition", actor: byName(w, name).id, condition: "invisible" }, DMX); assert.ok(c.ok, c.error);       // unseen, as the party cannot know of it, but in the fight
+  Object.assign(byName(w, name), { hp, maxHp: 900, spells: ["dissonant-whispers"], slots: { 1: 4 }, slotsMax: { 1: 4 }, castAbil: "cha", prof: 2 });
+  byName(w, name).abil.cha = 16;                                                                 // the same save DC: it is in the save the party is sent
+};
+const whisperSteps = [
+  (w) => { turnOf(w, (byName(w, "Ghost") ?? byName(w, "Other")).id); },
+  (w) => { w.must({ type: "cast", actor: (byName(w, "Ghost") ?? byName(w, "Other")).id, spell: "dissonant-whispers", target: "fighter", slot: 1 }); },
+  (w) => { const g = byName(w, "Ghost") ?? byName(w, "Other"); if (g.hp < 100) w.must({ type: "harm", actor: g.id, amount: 50, dtype: "fire" }); },
+];
+test("dissonant whispers: a hidden caster (another name, kind, id, Hit Points, alive or dead after) makes the fighter run, and the party is sent the same bytes", () => {
+  const r = twin({ players: ["Pat"], seed: 7, setup: whisperedField, steps: whisperSteps }, {
+    hide: whisperCaster("Ghost", "goblin-warrior", 900),
+    plain: whisperCaster("Other", "wolf", 1, true),
+  });
+  for (const world of [r.hidden, r.plain]) {
+    const f = world.w.state.entities.fighter;
+    assert.equal(f.reactionUsed, true, "the hidden case happened: the fighter spent its Reaction on the run");
+    assert.ok(f.pos.q < 0, `and ran west, away from the caster (${f.pos.q},${f.pos.r})`);
+    assert.ok(world.raw.Pat.some((m) => (m.events ?? []).some((e) => e.type === "note" && e.id === "fighter" && /runs from the caster/.test(e.text))), "the fighter's player was told it runs");
+    const told = JSON.stringify(world.raw.Pat);
+    for (const secret of ["Ghost", "Other", "as far from the caster"]) assert.ok(!told.includes(secret), `nothing of: ${secret}`);
+  }
+  assert.ok(!byName(r.hidden.w, "Ghost").dead && byName(r.plain.w, "Other").dead, "one world's caster lived, the other's died");
+});

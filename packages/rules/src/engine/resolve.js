@@ -24,7 +24,7 @@ import { canReact, instruction, reactionsOf } from '../reactions.js';
 import { conditionName, incapacitated, incapacitatedBy, judge, modifiers, speedOf, untrainedGear, warded } from '../modifiers.js';
 import { fitsHit, freeHitCasts, hitChoicesOf, hitInstruction } from '../hitchoices.js';
 import { ARENA_RADIUS, ask, blocked, fillMove, unblocked, castAbilOf, current, ownerOf, dying, fail, fighters, hostile, inFight, living, mod, mountOf, partyOf, pocketOf, riderOf, rollDice, rolledOf, RUN, RuleError, spellStats, steering, tellDM, together, turnBudget, up } from './shared.js';
-import { circlesFor, cutWall, editMap, wallActor, resize, sizeEnd, aloft, below, creatureType, carry, forcedStep, forcedStride, holdsOf, catchUp, riderLanding, cornerFree, fightPlace, fitsOn, followMasters, initiativeSort, joinEncounter, joinLead, lookAround, objectShown, sideOf, tieOf, nearestFree, objectActor, objectName, objectStep, objectZ, isPile, sense, ownCount, pileAt, pileId, reveal, rollInit, roomAt, showPlace, unfollow, unhide, areaObjects, setObject, objectPlan, planBlocker } from './world.js';
+import { plunge, circlesFor, cutWall, editMap, wallActor, resize, sizeEnd, aloft, below, creatureType, carry, forcedStep, forcedStride, holdsOf, catchUp, riderLanding, cornerFree, fightPlace, fitsOn, followMasters, initiativeSort, joinEncounter, joinLead, lookAround, objectShown, sideOf, tieOf, nearestFree, objectActor, objectName, objectStep, objectZ, isPile, sense, ownCount, pileAt, pileId, reveal, rollInit, roomAt, showPlace, unfollow, unhide, areaObjects, setObject, objectPlan, planBlocker } from './world.js';
 import { acOf, passive, attackTypes, bestSave, boundEffect, condition, grip, cure, dealt, deathSave, heal, kill, modifier, eachTurn, endSpell, arm, ward, command, confuse, COMMAND_WORDS, imbue, bestType, recharge, renew, rerollSave, rescue, resistFailure, rollMode, savingThrow, settle, freeReaction, slotsFor, spellOffer, tempHp, underwaterWeapon, grantNow } from './rolls.js';
 import { d20, died, dispel, revive, shine, stabilise } from './rolls.js';       // `stabilize`, `light` and `dispel` steps (KIT)
 import { makeEntity, tryLand } from './sheets.js';
@@ -89,13 +89,14 @@ export function fall(s, t, feet, ev, into = null, from = null) {
     return lookAround(s, ev, [t]);
   }
   const dice = Math.min(20, Math.floor(feet / 10));
-  if (dice && !t.dead && featherFall(s, t, feet, ev, from)) return;
+  if (dice && !t.dead && featherFall(s, t, feet, ev, from)) { plunge(s, t, ev); return; }
   ev.push({ type: 'fell', id: t.id, feet });
-  if (!dice) return;
+  if (!dice) return plunge(s, t, ev);
   const mark = ev.length;
   const r = roll(s, `${dice}d6`);
   damage(s, t, [{ amount: r.total, type: 'bludgeoning', dice: r.dice, bonus: r.bonus }], null, ev);
   if (ev.slice(mark).some((x) => x.type === 'damage' && x.amount > 0)) condition(s, t, 'prone', ev);
+  plunge(s, t, ev);
 }
 // Feather Fall (docs/specs/rules-expansion.md, "Build notes: wave 4 part 5"; trigger `fall`): a creature that falls far enough to be hurt (10 feet
 // or more) sets off the Reaction of a caster who is it or an ally (not hostile to it), with the spell's standing instruction not `never`, a
@@ -189,6 +190,22 @@ function push(s, t, feet, dir, from, ev) {
     ev.push({ type: 'moved', id: fallen.id, path: path.map((h) => ({ ...h })), forced: true });
   }
   return 'moved';
+}
+// The `move` step with `reaction: true` (Dissonant Whispers: "must immediately use its Reaction, if available, to move as far away from you as it can, using the safest route"; docs/specs/rules-expansion.md,
+// "Build notes: #1149"): in a fight, a creature that is up and can react spends its Reaction and the engine walks it away from the caster by its Speed, out of turn (`HOOKS.walk`, `react`). What it cannot do is told to the DM
+// alone (a `manual`) and, for a party creature, to its player (a `note` that names neither the caster nor where it went).
+function runFrom(s, t, step, f, ev, by) {
+  const name = f.src.name, tell = (text, plain) => { ev.push({ type: 'manual', actor: by?.id ?? null, name, partial: true, text }); if (t.side === 'party') ev.push({ type: 'note', id: t.id, text: plain ?? text }); };
+  if (t.object || !up(t)) return;                                      // dropped or killed by the damage before it could run
+  if (!s.encounter || !inFight(s, t.id)) return tell(`${t.name} must use its Reaction to run as far from the caster as it can. There is no fight, so the engine counts no Reactions and does not walk it: the DM moves it, up to its Speed (it takes the run in 6 seconds).`);
+  if (!canReact(t)) return tell(`${t.name} has no Reaction available, so it does not run from the caster.`, `${t.name} has no Reaction available, so it does not run.`);
+  t.reactionUsed = true;
+  ev.push({ type: 'reaction', id: t.id, reaction: f.src.spell ?? 'forced-move', name, trigger: 'spell' });
+  const w = by && !by.dead && by.pos ? HOOKS.walk?.(s, t, { mode: 'away', from: by, react: true }, ev) : null;
+  if (!w) return tell(`${t.name} must run as far from the caster as it can, using its Reaction (now spent). The engine could not walk it (it is ridden or riding, held aloft, has no Speed, or the caster is gone): the DM moves it, up to its Speed, by the safest route.`, `${t.name} runs from the caster; the DM moves it.`);
+  const far = `${w.steps} step${w.steps === 1 ? '' : 's'} (${w.feet} ft)`;
+  tell(w.steps ? `${t.name} used its Reaction to run ${far} away from the caster, as far as it could go${w.alive ? '' : ` and did not live to finish`}. The engine takes the farthest place it can reach by the cheapest way and does not weigh Opportunity Attacks, zones or ranged foes against distance.`
+    : `${t.name} used its Reaction to run from the caster but could get no farther from it, so it did not move.`, w.steps ? `${t.name} runs from the caster.` : `${t.name} could get no farther from the caster.`);
 }
 // The effect step: `t` goes to `to` (from teleportSpot). Returns false if it could not go, which
 // runs the step's `blocked` steps instead when it has them.
@@ -1248,7 +1265,52 @@ export function awayTurn(s, e, ev) {
 // `pierce`: the damage ignores Resistance and Immunity (Overchannel's Necrotic damage to its caster).
 // `source`: what dealt it, where the engine knows: `{ weapon, magical }`, the attack was made with a weapon and was magical (a spell, or a magic weapon). A `damage.taken` modifier whose
 // `when` asks `attack.weapon` or `attack.nonmagical` (Blade Ward, Investiture of Stone) applies only to damage whose source says so; damage with no source is judged by neither.
-export function damage(s, t, amount, dtype, ev, { crit = false, raw = false, cut = null, pierce = false, source = null } = {}) {
+// `chain`: the creatures a Warding Bond's share has been dealt through (`share`), so that a share is not dealt back round to one of them.
+export function damage(s, t, amount, dtype, ev, o = {}) {
+  if (t.dead) return;
+  if (!o.raw) bondHolds(s, ev, t);                         // a Warding Bond whose caster is down or too far away ends before it gives Resistance
+  const landed = [];
+  const r = hurt(s, t, amount, dtype, ev, o, landed);
+  if (!o.raw && landed.length) share(s, t, landed, ev, o.chain);
+  return r;
+}
+
+// Warding Bond (`mirror` on damage.taken; docs/specs/rules-expansion.md, "Build notes: #1148"). The effects that carry one: [{ fx, part, caster }].
+const bondsOn = (s, id) => effectsOf(s).flatMap((fx) => fx.parts.filter((p) => !p.ended && p.modifier?.op === 'mirror' && (id === undefined || p.target === id)).map((part) => ({ fx, part, caster: s.entities[fx.source] })));
+// Why a bond is over: its caster is at 0 Hit Points (or gone), or the two are more than `within` feet apart. Null while it holds, or when the engine cannot measure (no place for one of them).
+function bondWhy({ fx, part, caster }, s) {
+  const w = s.entities[part.target];
+  if (!caster || caster.dead || caster.hp <= 0) return `${caster?.name ?? 'The caster'} is at 0 Hit Points`;
+  if (w && !w.dead && caster.pos && w.pos && Number.isFinite(part.modifier.within) && apart(s, caster, w) * FT > part.modifier.within) return `${caster.name} and ${w.name} are more than ${part.modifier.within} feet apart`;
+  return null;
+}
+// The bonds on creature `t` (or all, with none), each ended that is over.
+function bondHolds(s, ev, t) {
+  for (const b of bondsOn(s, t?.id)) { const why = bondWhy(b, s); if (why) endEffect(s, ev, b.fx, why); }
+}
+// Each damage part that landed on the warded creature `t` is dealt to the caster of its bond, of the same type, as one instance; the caster's own defences apply. Magical, from no attack, no save and no creature (`by`), so no Reaction is
+// asked and no rider or ward is touched. Nothing is dealt to a caster already in the chain, so a ring of bonds does not run round. A caster the share brings to 0 Hit Points ends the bond.
+function share(s, t, landed, ev, chain) {
+  const parts = landed.filter((p) => p.amount > 0).map((p) => ({ amount: p.amount, type: p.type }));
+  if (!parts.length) return;
+  const { mirror: list } = modifiers(s, t, 'damage.taken', { target: t });
+  for (const b of list) {
+    const c = s.entities[b.by], seen = chain ?? [t.id];
+    if (!c || c.dead || seen.includes(c.id)) continue;
+    const fx = effectsOf(s).find((x) => x.id === b.fx);
+    if (!fx) continue;
+    if (c.hp <= 0) { endEffect(s, ev, fx, `${c.name} is at 0 Hit Points`); continue; }
+    if (!c.pos || !t.pos) { ev.push({ type: 'manual', actor: c.id, name: b.name, partial: true, text: `${t.name} took damage and ${c.name} takes the same: ${parts.map((p) => `${p.amount} ${p.type}`).join(' and ')}. The engine cannot measure ${b.within} feet with no place on the map, so the DM applies it.` }); continue; }
+    if (apart(s, c, t) * FT > b.within) { endEffect(s, ev, fx, `${c.name} and ${t.name} are more than ${b.within} feet apart`); continue; }
+    ev.push({ type: 'note', id: c.id, actor: t.id, text: `${b.name}: ${c.name} takes the same damage as ${t.name}` });
+    damage(s, c, parts, null, ev, { source: { weapon: false, magical: true }, chain: [...seen, c.id] });
+    if (c.hp <= 0 && effectsOf(s).includes(fx)) endEffect(s, ev, fx, `${c.name} is at 0 Hit Points`);
+  }
+}
+// After every action: a bond whose caster is down or too far from the warded creature ends (settleBonds).
+export function settleWards(s, ev) { bondHolds(s, ev, null); }
+
+function hurt(s, t, amount, dtype, ev, { crit = false, raw = false, cut = null, pierce = false, source = null } = {}, landed = []) {
   if (t.dead) return;                                      // a dart or ray that lands after an earlier one killed it (Magic Missile's darts strike together): nothing left to hurt
   const parts = Array.isArray(amount) ? amount : [{ amount, type: dtype }];
   // The mark of a rider on a hit (`dhit:<attacker>:<target>`, set where the attack is rolled) is taken here whatever comes of the damage; `riding` says it was there.
@@ -1296,6 +1358,7 @@ export function damage(s, t, amount, dtype, ev, { crit = false, raw = false, cut
     const ref = cut ? base[pi] : p.amount;                 // after a reaction's cut, Resistance is judged against what was left
     const note = n === 0 && ref > 0 ? 'immune' : resisted && vulnerable && ref > 0 ? 'resisted and vulnerable' : n < ref ? 'resisted' : n > ref ? 'vulnerable' : undefined;
     total += n;
+    landed.push({ amount: n, type: p.type });
     const soak = raw ? 0 : Math.min(t.tempHp ?? 0, n);
     if (soak) t.tempHp -= soak;
     lost += n - soak;
@@ -2546,6 +2609,7 @@ export function settleImbue(s, ev) {
 // holds), one whose bond ends when its master dies and whose master is dead, and one farther than its leash
 // from its master, leave the map (vanish). In the order the creatures are kept, so it replays exactly.
 export function settleBonds(s, ev) {
+  settleWards(s, ev);                                                  // a Warding Bond whose caster is down or too far away (`bondHolds`)
   settleImbue(s, ev);                                                  // a weapon no longer held is no longer imbued (imbue.js)
   settleRiders(s, ev);
   // A creature banished for good (ON.banishEnd): out of the demiplane's reach and out of the game, as any creature that vanishes goes.
@@ -3021,5 +3085,5 @@ export function polymorph(s, t, step, f, ev) {
 // "A creature you can see" (Conjure Animals, zones.js `seen`): `c` sees `t` by the sight rules (sight.js), and `t` is not hiding from it; for a caster of the party, not a creature the DM hid or one the party does not
 // know of either (what the players could not be shown is not forced to save). Judged on what the caster's side knows, never on who is there.
 const seenBy = (s, c, t) => canSee(s, c, t) !== 'no' && !hiddenFrom(t, c) && !(c.side === 'party' && (t.hidden || unknown(s, t)));
-export const KIT = { seen: seenBy, resize, polymorph, meldInto, banishFrom, expelMelded, confuse, wardCheck, endWards, stabilise, shine, dispel, revive, hold, heldCondition, creatureType, whyNobody, evades, rollToHit, savingThrow, rerollSave, resistFailure, damage, dealt: dealtHit, heal, tempHp, condition, modifier, eachTurn, endSpell, arm, ward, command, imbue, grant: grantItems, judge, objectActor, objectStep, cutWall, sense, fall, push, reveal, renew, teleport, bringAlong, bringClash, cure, kill, breakConcentration, summon, overgrow: overgrowTiles, objects: igniteObjects, upfall };
+export const KIT = { seen: seenBy, resize, polymorph, meldInto, banishFrom, expelMelded, confuse, wardCheck, endWards, stabilise, shine, dispel, revive, hold, heldCondition, creatureType, whyNobody, evades, rollToHit, savingThrow, rerollSave, resistFailure, damage, dealt: dealtHit, heal, tempHp, condition, modifier, eachTurn, endSpell, arm, ward, command, imbue, grant: grantItems, judge, objectActor, objectStep, cutWall, sense, fall, push, runFrom, reveal, renew, teleport, bringAlong, bringClash, cure, kill, breakConcentration, summon, overgrow: overgrowTiles, objects: igniteObjects, upfall };
 

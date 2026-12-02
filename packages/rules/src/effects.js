@@ -12,7 +12,7 @@
 import { BRANCHES, SIZES, SPELL_KINDS, SPELL_ROLLS, STEPS } from './content/schema.js';
 import { roll } from './rng.js';
 import { srcOf } from './homebrew.js';
-import { effectsOf, lowerMaxHp, release, useUp } from './durations.js';
+import { effectsOf, endEffect, lowerMaxHp, release, useUp } from './durations.js';
 import { controlWater } from './tides.js';
 import { apart, FT } from './space.js';
 
@@ -882,6 +882,13 @@ function exec(s, ev, kit, f, step, at) {
     return ev.push({ type: 'remains', id: t.id, remains: step.remains });
   }
   if (kind === 'modifier') {
+    // `mirror` (Warding Bond, docs/specs/rules-expansion.md, "Build notes: #1148"): a bond is for another creature than the caster, and casting it again on either of the two it joins ends the earlier one.
+    if (step.modifier?.op === 'mirror') {
+      const fx = f.src.fx ? effectsOf(s).find((x) => x.id === f.src.fx) : null, caster = s.entities[f.actor];
+      if (!fx || !caster) return handOver(`${f.src.name} shares damage with its caster, but the engine has no caster and no lasting effect to hold that to. The DM applies it.`);
+      if (t.id === caster.id) { endEffect(s, ev, fx, `${f.src.name} binds the caster to another creature`); return handOver(`${f.src.name} binds its caster to another creature, not to itself: it does nothing.`); }
+      for (const x of [...effectsOf(s)]) if (x !== fx && x.spell === fx.spell && x.parts.some((p) => !p.ended && p.modifier?.op === 'mirror' && (p.target === t.id || x.source === t.id))) endEffect(s, ev, x, `${f.src.name} was cast again on ${t.name}`);
+    }
     // `value: { rolled: true }` (addition F of docs/specs/homebrew-subclasses.md): the number the damage step just before rolled, taken as it is, so the
     // modifier put on is a plain number from here on. The gate (schema.js `rolledIn`) and `feature` (before it pays) see that a damage step comes before it.
     if (step.modifier?.value && typeof step.modifier.value === 'object' && 'rolled' in step.modifier.value) {
@@ -909,6 +916,7 @@ function exec(s, ev, kit, f, step, at) {
       if (!f.src.to) return handOver(`${f.src.name} names no space, so the engine cannot move ${t.name}. The DM moves it, up to ${step.move} ft.`);
       return kit.teleport(s, t, { teleport: step.move, forced: true, by: e.id, name: f.src.name, said: 'was moved into' }, f.src.to, ev, false);
     }
+    if (step.reaction) return kit.runFrom(s, t, step, f, ev, e);          // the target spends its Reaction to run (resolve.js `runFrom`)
     return kit.push(s, t, step.move, step.dir, e.pos, ev);
   }
   if (kind === 'set' || kind === 'reveal') {
