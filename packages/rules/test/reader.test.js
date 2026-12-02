@@ -146,6 +146,8 @@ const FIXTURES = [
       { bonusAct: ['dash', 'hide'] },
       // #1152: Befuddlement's bar on casting, and the save it repeats.
       { noCast: { save: 'int', every: 30 } },
+      // #1158: the Shadow's Draining Swipe.
+      { abilityDrop: { ability: 'str', dice: '1d4' } },
       { modifier: { on: 'initiative', op: 'advantage' } },
       { modifier: { on: 'save.str', op: 'autoFail' } }, { modifier: { on: 'save.dex', op: 'autoSucceed' } }, { modifier: { on: 'save.con', op: 'disadvantage' } },
       { modifier: { on: 'save.int', op: 'add', value: { perLevel: -1 } } }, { modifier: { on: 'save.wis', op: 'advantage', uses: 1 } }, { modifier: { on: 'save.cha', op: 'advantage', stack: false } },
