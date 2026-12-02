@@ -108,7 +108,7 @@ export function lowerMaxHp(s, ev, t, n, drained = false) {
 // Another live effect (not `fx`) with a part for condition `c` on `t` (a part other than `p`): the next holder of the condition, or undefined.
 export const nextHolder = (s, t, c, fx = null, p = null) => effectsOf(s).find((x) => x !== fx && x.parts.some((q) => q !== p && !q.ended && q.target === t.id && q.cond === c));
 // `t.cond[c]` is held by `next` now (its `source`, its `effect`); what named the earlier holder (a grapple's tie, an ended effect) goes.
-export function passOn(t, c, next) { t.cond[c] = { ...(next.source != null ? { source: next.source } : {}), effect: next.id }; }
+export function passOn(t, c, next, grapples = null) { t.cond[c] = { ...(next.source != null ? { source: next.source } : {}), effect: next.id, ...(grapples ? { grapples: [...grapples] } : {}) }; }
 // The lasting effects whose live part holds `e` with a condition it still has and may escape (`escape` on the part, `breakFree`): [{ fx, p }]. Every one, not only the one `cond.effect` names (#1185).
 export function escapeParts(s, e) {
   const out = [];
@@ -122,8 +122,10 @@ function endPart(s, ev, fx, p) {
   const t = s.entities[p.target];
   if (p.cond && t?.cond[p.cond]?.effect === fx.id) {
     // Another live effect holds the same condition on the creature (`condition`, engine/rolls.js `alsoHeld`): it is held by that one now, and does not end (T158 (5)).
-    const next = nextHolder(s, t, p.cond, fx, p);
-    if (next) passOn(t, p.cond, next);
+    const next = nextHolder(s, t, p.cond, fx, p), grapples = Array.isArray(t.cond[p.cond].grapples) && t.cond[p.cond].grapples.length ? t.cond[p.cond].grapples : null;
+    if (next) passOn(t, p.cond, next, grapples);
+    // A grapple's `whileHeld` hold was recorded beside the effect (`heldCondition`, #1192): with no other effect the grapple holds it alone, and it ends with the grapple.
+    else if (grapples) t.cond[p.cond] = { source: grapples[0], grapples: [...grapples] };
     else { delete t.cond[p.cond]; ev.push({ type: 'condEnd', id: t.id, cond: p.cond }); }
   }
   // A Hit Point maximum it raised comes down again; current Hit Points stay within it.

@@ -2449,7 +2449,7 @@ export function endHold(s, t, by, why, ev) {
     const list = tiedTo(v);
     if (!list.includes(by)) continue;
     const rest = list.filter((x) => x !== by);
-    if (rest.length) { v.grapples = rest; delete v.grapple; if (v.source !== undefined && !rest.includes(v.source)) v.source = rest[0]; }       // another grapple still holds it: `source` follows
+    if (rest.length) { v.grapples = rest; delete v.grapple; if (v.effect === undefined && v.source !== undefined && !rest.includes(v.source)) v.source = rest[0]; }       // another grapple still holds it: `source` follows
     else if (!tieEnds(s, t, c)) ev.push({ type: 'condEnd', id: t.id, cond: c, by, why });
   }
   return true;
@@ -2474,6 +2474,8 @@ function heldCondition(s, e, t, step, f, ev) {
   if (was) {                                                                          // from another grapple: this one holds it too; from another source: untagged, left alone
     const list = tiedTo(was);
     if (list.length && !list.includes(e.id)) { was.grapples = [...list, e.id]; delete was.grapple; }
+    // Held by a lasting effect (a spell's Restrained): this grapple is a second holder beside it, and `source` and `effect` stay as they were (#1192); `endPart` leaves it when the effect's part ends.
+    else if (!list.length && was.effect !== undefined && step.condition !== 'grappled') was.grapples = [e.id];
     return;
   }
   condition(s, t, step.condition, ev, f, step, undefined, true);
@@ -2507,7 +2509,7 @@ export function settleHolds(s, ev) {
       if (!list.length) continue;
       const live = list.filter((id) => (t.cond.grappled?.holds ?? []).some((h) => h.by === id));
       if (live.length === list.length) continue;
-      if (live.length) { v.grapples = live; delete v.grapple; if (v.source !== undefined && !live.includes(v.source)) v.source = live[0]; continue; }
+      if (live.length) { v.grapples = live; delete v.grapple; if (v.effect === undefined && v.source !== undefined && !live.includes(v.source)) v.source = live[0]; continue; }
       if (!tieEnds(s, t, c)) ev.push({ type: 'condEnd', id: t.id, cond: c, by: list[0], why: 'released' });
     }
   }
