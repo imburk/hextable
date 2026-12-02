@@ -941,6 +941,7 @@ function againSpell(s, a, ctx, ev) {
   const laterTime = a.other === true && again.other && typeof again.other === 'object' ? (again.other.time ?? again.time) : again.time;
   if (laterTime === 'action') magicBar(s, e);
   if (again.move !== undefined) return againMove(s, a, ctx, ev, e, fx, sp, again);
+  if (again.moves === true) return againMoves(s, a, ctx, ev, e, fx, sp, again);
   // Steps and an aim of its own (`again: { time, target, range, effects, higher? }`, #1021): the later action is aimed, judged harmful and scaled from its own record (`laterOf`), and everything below reads
   // that record as `sp`. The spell's id and name, its save DC and attack bonus, its level (`fx.level`) and its effect are the cast's (`cast`). The cast's own steps are not run again.
   // The second function (`other: true`, Dispel Evil and Good's Break Enchantment) is a later action of its own record; without `again.other` the field is refused, with nothing spent.
@@ -1049,6 +1050,49 @@ function againSpell(s, a, ctx, ev) {
   const note = (text) => ev.push({ type: 'manual', actor: e.id, name: sp.name, text, partial: true });
   if (unscaled) note(`Done again at level ${slot}. The engine could not add ${unscaled}; the DM does.`);
   if (cast.def.tier !== 'auto' && !ev.some((x) => x.type === 'manual' && !x.partial)) ev.push({ type: 'manual', actor: e.id, name: sp.name, text: cast.def.text, partial: true, standing: cast.def.tier, spell: sp.id });
+  checkEnd(s, ev);
+}
+
+// A mark or curse moved to a new creature (`again: { time, aim: 'new', moves: true }`; Hex, Hunter's Mark; docs/specs/rules-expansion.md, "Moving a mark (#1173)"): "If the target drops to 0 Hit Points before
+// this spell ends, you can take a Bonus Action ... to move the mark / curse a new creature". `{ type: 'again', actor, effect, target }` (and `choice` is never asked: Hex's ability is the one chosen at the cast).
+// Allowed only when the old target is at 0 Hit Points, dead or gone. The parts on the old target, and the caster's parts that hold only against it, end; the spell's own steps are put on the new target, in the
+// same lasting effect (Concentration, duration and slot as cast); nothing is rolled that the steps do not roll. Every refusal comes before anything is spent or changed.
+// What a player is told does not hang on a creature the party does not know of: where the old target is one (hidden, dead or gone, the record cannot tell which a player was shown), the answer is the same
+// refusal whatever has become of it, and the DM, who is told exactly, moves the mark.
+function againMoves(s, a, ctx, ev, e, fx, sp, again) {
+  a.other === undefined || fail('"other" is left out.');
+  const oldId = (fx.aimed ?? [])[0], old = oldId === undefined ? undefined : s.entities[oldId];
+  const still = `${fx.name} can't be moved to a new creature yet: it moves only when the creature it is on has dropped to 0 Hit Points.`;
+  if (ctx.role === 'dm') {
+    oldId === undefined && fail(`${fx.name} is on no creature.`);
+    (!old || !up(old)) || fail(`${old.name} is still up: ${still}`);
+  } else (old && !unknown(s, old) && !up(old)) || fail(still);
+  const time = again.time, range = typeof sp.range === 'number' ? rangeAt(sp.def, e.level) : sp.range, slot = fx.level ?? sp.level;
+  const globes = globesOf(s).filter((g) => Math.max(slot, sp.level) <= g.level - 1 && !inGlobe(s, g, e));
+  let [t] = creatures(s, e, sp.name, { range, harmful: sp.harmful, repeat: sp.repeat, within: sp.within, most: 1, spell: true, dead: false }, a);
+  t || fail(`Name the creature ${sp.name} moves to.`);
+  t.id === oldId && fail(`${sp.name} moves to a new creature.`);
+  globes.some((g) => inGlobe(s, g, t)) && fail(`${sp.name} can't be put on ${t.name}.`);
+  // The ability a curse was given at the cast, read back from the part it left on the old target.
+  const pick = sp.def.choice;
+  const chosen = pick ? fx.parts.find((p) => p.target === oldId && p.modifier?.scope?.[pick.of])?.modifier.scope[pick.of] : undefined;
+  if (pick && chosen === undefined) fail(`${fx.name} has no chosen ${pick.of} to move: the DM moves it.`);
+  if (!s.encounter && sp.harmful) return engage(s, e, t, ev);
+  if (s.encounter) {
+    need(s, e, time);
+    targetable(s, t) || fail(`${t.name} is outside the battle.`);
+    s.encounter.budget[time]--;
+  }
+  showPlace(s, e, ev);
+  reveal(s, t, ev);
+  const st = spellStats(e, s, sp.id), { steps } = scaleSteps(sp.def, e.level, slot);
+  if (pick) chooseIn(steps, pick.of, chosen);
+  ev.push({ type: 'act', actor: e.id, action: `again:${sp.id}`, name: sp.name, hexes: null, targets: [t.id] });
+  const before = fx.parts.length;
+  begin(s, { steps, actor: e.id, targets: [t.id], src: { name: sp.name, dc: st.dc, attack: st.attack, range, healMod: mod(e.abil[castAbilOf(e, sp.id)] ?? 10), fx: fx.id, spell: sp.id, slot: Math.max(slot, sp.level) }, shared: null });
+  resolve(s, ev);
+  for (const p of fx.parts.slice(0, before)) if (!p.ended && (p.target === oldId || p.against === oldId)) p.ended = true;
+  fx.aimed = [t.id];
   checkEnd(s, ev);
 }
 
