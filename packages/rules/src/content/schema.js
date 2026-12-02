@@ -1156,7 +1156,7 @@ function lintSummonStep(st, say) {
   // `first: 'commanded'` (Spiritual Weapon: "you can immediately make one melee spell attack"): cast in a fight, the creature's first turn is already commanded, so its master's player plays it straight after the cast, without a Bonus Action more.
   if (b.first !== undefined && !(b.first === 'commanded' && b.orders === 'command')) say('a summon bond\'s `first` is "commanded", for one that takes commands (`orders: "command"`)');
   // `teleport: N` (Conjure Fey: "teleport the spirit to an unoccupied space you can see within 30 feet of the space it left"): a command may name a space (`command`'s `to`) up to N feet from the creature, which it is teleported to as part of the command. For a creature with a turn that takes commands.
-  if (b.teleport !== undefined && !(isInt(b.teleport) && b.teleport >= 5 && b.teleport <= 120 && b.teleport % 5 === 0 && b.orders === 'command' && b.turn !== 'none')) say('a summon bond\'s `teleport` is feet, a multiple of 5 from 5 to 120, for a creature that takes commands (`orders: "command"`) and has a turn');
+  if (b.teleport !== undefined && !(isInt(b.teleport) && b.teleport >= 5 && b.teleport <= 60 && b.teleport % 5 === 0 && b.orders === 'command' && b.turn !== 'none')) say('a summon bond\'s `teleport` is feet, a multiple of 5 from 5 to 60, for a creature that takes commands (`orders: "command"`) and has a turn');
   // `mount: 'controlled'`: the creature serves its master as a controlled mount (Find Steed: "it functions as a controlled
   // mount while you ride it"; docs/specs/companions.md, Decision 8, stage C6b). Free orders only: one that takes commands
   // is never a controlled mount (C6a, fix round 1, M3).
@@ -4191,7 +4191,7 @@ export const HOMEBREW_RANGES = Object.freeze({
   'terrain.light': [5, 120], 'terrain.size': [5, 30], 'creature.count': [1, 20], 'creature.range': [5, 1200], 'arm.range': [5, 120], 'water.by': [5, 20], 'wall.panels': [1, 10], 'bring.count': [1, 16], 'bring.within': [5, 25], 'water.size': [5, 200], 'creature.reach': [0, 120], 'creature.within': [5, 100], 'target.near': [5, 60],
   'targets.#': [1, 20], 'range.#': [5, 240], 'slot.targets': [1, 20], 'slot.times': [1, 10], 'slot.value': [1, 40],
   'count.slot': [1, 9], 'count.base': [0, 30], 'count.above': [0, 30], 'reassert.slot': [1, 9], 'reassert.base': [0, 30], 'reassert.above': [0, 30],
-  'bond.range': [5, 1000], 'bond.leash': [5, 150], 'freeCast.maxLevel': [1, 9], 'freeCast.level': [1, 9],
+  'bond.range': [5, 1000], 'bond.leash': [5, 150], 'bond.teleport': [5, 60], 'freeCast.maxLevel': [1, 9], 'freeCast.level': [1, 9],
   // steps and modifiers
   'step.bonus': [-10, 40], 'step.dc': [1, 50], 'step.dispel': [0, 9], 'step.revive': [1, 2], 'step.within': [1, 500], 'step.feet': [5, 240], 'step.around': [5, 30], 'step.escape': [1, 40], 'step.holds': [1, 20], 'step.times': [1, 10], 'step.atLeast': [1, 100], 'step.move': [5, 120], 'step.fall': [1, 100], 'step.teleport': [5, 1000], 'step.cut': [5, 10], 'step.cr': [0, 4, 8],
   'modifier.value': [-40, 40], 'modifier.within': [5, 120], 'modifier.atLeast': [1, 20], 'speedModifier.value': [-120, 300], 'senseModifier.value': [5, 240], 'modifier.uses': [1, 1], 'value.perLevel': [1, 10], 'value.min': [0, 20], 'value.prof': [1, 4], 'value.base': [1, 26], 'byLevel.#': [-40, 40],
@@ -4556,7 +4556,7 @@ export const HOMEBREW_TYPES = Object.freeze({
   terrain: { difficult: 'b|s', obscured: 's', lasts: 's', silence: 'b', light: 'i', dark: 'b', globe: 'b', shell: 'b', size: 'i' },
   reaction: { on: 's', blocks: 's[]', of: 's[]', ac: 'i', attack: 's', manual: 's' },
   hitRider: { with: 's' },
-  bond: { kind: 's', turn: 's', orders: 's', range: 'i', at0: 's', ends: 's[]', leash: 'i', noAttack: 'b', mount: 's', first: 's', cost: 's', thing: 'b' },
+  bond: { kind: 's', turn: 's', orders: 's', range: 'i', at0: 's', ends: 's[]', leash: 'i', noAttack: 'b', mount: 's', first: 's', cost: 's', thing: 'b', teleport: 'i' },
   count: { slot: 'i', base: 'i', above: 'i' },
   over: { speed: 'o' },
   forms: { type: 's', cr: 'n' },
