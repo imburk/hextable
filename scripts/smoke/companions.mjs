@@ -292,7 +292,7 @@ export async function screens(browser, url, label, opts) {
           const { derive } = await import('./shared/derive.js'), h = window.hextable;
           document.getElementById('dm-auto').checked = false;
           h.act({ type: 'setting', key: 'autoEngage', value: false }); h.act({ type: 'setting', key: 'diceThrow', value: 'auto' });
-          const r = derive({ name: 'Ven', class: 'wizard', level: 17, abilities: { str: 10, dex: 14, con: 14, int: 20, wis: 12, cha: 10 }, skills: ['arcana'], weapons: ['quarterstaff'], spells: ['find-familiar', 'shocking-grasp', 'summon-dragon', 'animate-dead'] });
+          const r = derive({ name: 'Ven', class: 'wizard', level: 17, abilities: { str: 10, dex: 14, con: 14, int: 20, wis: 12, cha: 10 }, skills: ['arcana'], weapons: ['quarterstaff'], spells: ['conjure-fey', 'find-familiar', 'shocking-grasp', 'summon-dragon', 'animate-dead'] });
           if (!r.record) throw new Error(JSON.stringify(r));
           h.act({ type: 'addCharacter', record: r.record, at: { q: 0, r: 0, z: 0 } });
         });
@@ -485,6 +485,52 @@ export async function screens(browser, url, label, opts) {
         await closeMenu(page);
         await page.click('#btn-end');
         await wait(page, (z) => window.hextable.state.encounter.order[window.hextable.state.encounter.turn].id !== z, zed);
+      });
+      await run.do('Conjure Fey: Teleport first… lights the spirit\'s reach, a tap names the space, and the command carries `to` (#1170)', async () => {
+        const turnOfVen = async () => {
+          for (let i = 0; i < 40; i++) {
+            const cur = await state(page, (S) => S.encounter.order[S.encounter.turn].id);
+            if (cur === ven) return;
+            await page.evaluate((c) => window.hextable.act({ type: 'endTurn', actor: c }), cur); await calm(page);
+          }
+          throw new Error('Ven\'s turn did not come');
+        };
+        await turnOfVen();
+        const spot = (await free(1, 3))[0];
+        await page.evaluate(([v, at]) => window.hextable.act({ type: 'cast', actor: v, spell: 'conjure-fey', slot: 6, summon: { at: [at] } }), [ven, spot]);
+        await wait(page, () => Object.values(window.hextable.state.entities).some((e) => e.bond?.source === 'conjure-fey')).catch(refused(page, 'the spirit was not made'));
+        const fey = await state(page, (S) => Object.values(S.entities).find((e) => e.bond?.source === 'conjure-fey').id);
+        await page.evaluate((v) => window.hextable.act({ type: 'endTurn', actor: v }), ven); await calm(page);
+        await turnOfVen();                                                    // the spirit's first turn is past: it may be sent
+        await page.evaluate((v) => window.hextable.select(v), ven); await calm(page);
+        await panelTab(page, 'companions');
+        await page.click(rowOf('companions', 'Command…'));
+        await page.waitForSelector('#ap-companions [data-cc-tp]');
+        await page.click('#ap-companions [data-cc-tp]');
+        await page.waitForSelector('#hint:not([hidden])');
+        if (!/within 30 ft/.test(await page.textContent('#hint'))) throw new Error(`hint: ${await page.textContent('#hint')}`);
+        await sleep(700);                                                     // the menu folds away: the map is what is tapped
+        if (touch && (await shown(page, '#ap-companions'))) throw new Error('the panel stayed over the map');
+        await shot(page, `companions-teleport-${tag}`);
+        // Cancel leaves everything as it was.
+        const kept = await state(page, (S, f) => JSON.stringify([S.entities[f].pos, S.entities[f].bond.commanded]), fey);
+        await page.click('#hint-cancel');
+        if ((await state(page, (S, f) => JSON.stringify([S.entities[f].pos, S.entities[f].bond.commanded]), fey)) !== kept) throw new Error('cancel changed the spirit');
+        await panelTab(page, 'companions');                                  // the panel folded when the pick began
+        await page.click(rowOf('companions', 'Command…')); await page.click('#ap-companions [data-cc-tp]');
+        const from = await state(page, (S, f) => S.entities[f].pos, fey);
+        const to = await page.evaluate(async ([f, v]) => {
+          const { apply } = await import('./shared/engine.js'), { gridOf } = await import('./shared/grid.js');
+          const S = window.hextable.state, G = gridOf(S.map), c = S.entities[f];
+          for (const h of G.range(c.pos, 6)) if (G.dist(c.pos, h) >= 3 && apply(structuredClone({ ...S, timeline: [] }), { type: 'command', actor: v, ids: [f], to: { q: h.q, r: h.r } }, { role: 'player', userId: 'local' }).ok) return h;
+          return null;
+        }, [fey, ven]);
+        if (!to) throw new Error('no space the engine takes');
+        await tapHex(to);
+        await wait(page, ([f, p]) => { const q = window.hextable.state.entities[f]; return q.pos.q !== p.q || q.pos.r !== p.r; }, [fey, from]).catch(refused(page, 'the spirit did not teleport'));
+        const moved = await state(page, (S, f) => ({ pos: S.entities[f].pos, cmd: !!S.entities[f].bond.commanded }), fey);
+        if (moved.pos.q !== to.q || moved.pos.r !== to.r || !moved.cmd) throw new Error(`landed ${JSON.stringify(moved)}`);
+        await calm(page);
       });
     } finally { await ctx.close(); }
   });
