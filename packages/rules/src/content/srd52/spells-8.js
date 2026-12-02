@@ -46,7 +46,7 @@ export const spells8 = [
     time: "action", range: 150, components: ["v","s","m"],
     duration: "instant", concentration: false, ritual: false,
     target: {"creature":{"count":1}},
-    effects: [{"save":"int","half":true,"onFail":[{"damage":"10d12","type":"psychic"},{"noCast":{"save":"int","every":30}}]}, {"manual":"Befuddlement: the engine bars the creature from casting spells (a cast is refused), repeats its Intelligence save at the end of every 30 days of the world's clock, and ends the bar on a success, on Greater Restoration or on Heal. It does not stop a Magic action that is not a cast (using a magic item, a master's command or dismiss, a feature of the creature's that takes the Magic action): the DM bars those while the effect lasts. A Wish that ends it is the DM's to apply."}],
+    effects: [{"save":"int","half":true,"onFail":[{"damage":"10d12","type":"psychic"},{"noCast":{"save":"int","every":30}}]}, {"manual":"Befuddlement: the engine bars the creature from casting spells and from the Magic action (a cast, a Magic-action item, a master's command or dismiss and a feature that takes the Magic action are refused), repeats its Intelligence save at the end of every 30 days of the world's clock, and ends the bar on a success, on Greater Restoration or on Heal. A Wish that ends it is the DM's to apply."}],
     kinds: ["damage", "control"],
     roll: "save:int",
     tier: "assist", checked: true,

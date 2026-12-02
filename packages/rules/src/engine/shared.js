@@ -5,7 +5,7 @@ import { FT } from '../space.js';
 import { coverOf, inSight } from '../sight.js';
 import { bounded, incapacitatedBy, modifiers, speedOf } from '../modifiers.js';
 import { SUMMON_MOST } from '../content/schema.js';
-import { effectsOf, turnKey } from '../durations.js';
+import { castBar, effectsOf, turnKey } from '../durations.js';
 import { hbId, homebrewBlock } from '../homebrew.js';
 
 export const ARENA_RADIUS = 6;       // hexes locked around the start of a fight
@@ -322,6 +322,11 @@ export function blocked(s, e, time = 'action', kind = null) {
   if (current(s) !== e.id) return `It isn't ${e.name}'s turn.`;
   if (time && s.encounter.budget[time] < 1 && !(time === 'action' && extraLeft(s, e, kind))) return `${e.name} has already used ${time === 'bonus' ? 'a Bonus Action' : 'an action'} this turn.`;
   return '';
+}
+// Befuddlement ("can't cast spells or take the Magic action"): refuses a Magic action that is not a cast, before anything is spent. Only `castBar`; Rage's `noSpells` does not bar it (docs/specs/rules-expansion.md, T156(1)).
+export function magicBar(s, e, spell = false) {
+  const fx = castBar(s, e);
+  if (fx) fail(spell ? `${e.name} can't cast spells: ${fx.name}.` : `${e.name} can't take the Magic action: ${fx.name}.`);
 }
 export const need = (s, e, time, kind = null) => { const why = blocked(s, e, time, kind); if (why) fail(why); };
 // Refuse if a condition stops this creature acting at all, in or out of a fight.

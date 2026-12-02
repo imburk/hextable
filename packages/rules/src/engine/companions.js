@@ -10,7 +10,7 @@
 // itself is in resolve.js, pocket and unpocket). Bonds made by spells (`fx`, `source`, `ends`, `leash`) come from the summon step;
 // a turn of none (C10, the Unseen Servant) is made by a spell only: the DM's bond refuses it. A turn straight after the
 // master's (stage C2) is kept in the fight order (world.js, initiativeSort and followMasters).
-import { BOND_MAX, companionsOf, ent, control, fail, fillMove, ft, inFight, need, pocketOf, roomForCompanions, up } from './shared.js';
+import { BOND_MAX, companionsOf, ent, control, fail, fillMove, ft, inFight, magicBar, need, pocketOf, roomForCompanions, up } from './shared.js';
 import { followMasters, lookAround, nearestFree, placeCreature, unfollow } from './world.js';
 import { unknown } from '../vision.js';
 import { apart, footprint, FT, gap, landing, unseenAt } from '../space.js';
@@ -87,6 +87,7 @@ function unseenInFight(s, e, what, joining = false) {
 // action of Action Surge, which "can't be used for a Magic action" (features.js reads the same flags). Outside a fight it
 // costs nothing, but the master must be up and able to act.
 function magicAction(s, m) {
+  magicBar(s, m);                                     // Befuddlement
   need(s, m, 'action');
   const enc = s.encounter;
   if (!enc) return;
