@@ -4367,8 +4367,8 @@ test("draining swipe: the hidden Shadow gone from the game after the swipe (remo
 
 // ---- a condition held by two lasting effects (T158 (5), #1181): a hidden caster's hold beside a party caster's on one party creature ----
 // The fighter is Blinded in both worlds, by a real Blindness/Deafness cast of the party's wizard. In the hidden world a creature the party does not know of also holds the Blinded (a second part, as
-// `condition()` makes it); in the plain world nothing does, and the fighter's Blinded is the DM's under the cast. The DM then ends the wizard's effect: in the hidden world `endPart` points the condition at
-// the hidden caster's effect (the re-point), in the plain one it stays (it was never the effect's). Players are sent the same bytes: `cond.effect` and `cond.source` are not told of an effect they do not know.
+// `condition()` makes it); in the plain world the same hold is by a creature that is dead. The DM then ends the wizard's effect: in the hidden world `endPart` points the condition at
+// the hidden caster's effect (the re-point), in the plain one it is pointed at the dead caster's effect the same way. Players are sent the same bytes: `cond.effect` and `cond.source` are not told of an effect they do not know.
 const holdField = (w) => {
   const s = w.state;
   for (const id of Object.keys(s.entities)) if (s.entities[id].side !== "party") delete s.entities[id];
@@ -4400,7 +4400,7 @@ test("two holders: a hidden caster's second hold on a party creature, and the re
   assert.equal(r.plain.w.state.entities.fighter.cond.blinded.effect, r.hidden.w.state.entities.fighter.cond.blinded.effect, "the same effect id in both");
 });
 
-// The same, the hidden caster gone from the game in the plain world: the condition's `source` is then sent as the raw id (#1182, found here; it is the case before the re-point too).
+// The same, the hidden caster gone from the game in the plain world: the condition's `source` is then sent as the raw id (#1182, found here): it does not reproduce on main. It leaks only because the re-point can put a gone caster's id into `cond.source`, and is reachable only if a caster is deleted by hand while its effect is live (leaving play normally ends its effects first).
 test("two holders: a hidden caster gone from the game (todo #1182)", { todo: "#1182" }, () => {
   twin({ players: ["Pat"], seed: 7, setup: holdField, steps: [
     (w) => { w.must({ type: "startEncounter", center: { q: -3, r: 0 }, radius: 5 }); w.must({ type: "cast", actor: "wizard", spell: "blindness-deafness", target: "fighter", slot: 2 }); if (w.state.encounter) w.must({ type: "endEncounter" }); },
