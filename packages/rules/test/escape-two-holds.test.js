@@ -139,3 +139,78 @@ test("a grapple's tied Restrained with no other holder still ends with the grapp
   assert.equal(s.entities[s.gob].cond.restrained, undefined);
   assert.ok(r.events.some((e) => e.type === "condEnd" && e.cond === "restrained"));
 });
+
+// ---- the reverse: a spell first, then a grapple's `whileHeld` Restrained on a creature Web already holds (#1192, T161) ----
+// The record is { source: caster, effect, grapples: [grappler] }; Web's end leaves { source: grappler, grapples }, the grapple's end then frees it.
+function webThenGrab() {
+  const s = field();
+  cast(s, "wizard", "web", { slot: 2 }); turnOf(s, s.gob);
+  const g = s.entities[s.gob];
+  assert.ok(g.cond.restrained?.effect, "Web holds it");
+  const m = ok(apply(s, { type: "spawn", monster: "marilith", at: { q: 3, r: 0 } }, DM)).events.find((e) => e.type === "spawned").id;
+  s.entities[s.gob].ac = 1; s.mar = m;
+  for (let i = 0; i < 60 && !g.cond.grappled; i++) { turnOf(s, m); s.encounter.budget.action = 1; ok(apply(s, { type: "act", actor: m, action: "constrict", target: s.gob }, DM)); }
+  assert.ok(g.cond.grappled, "the marilith holds it");
+  return s;
+}
+
+test("Web first, then a Constrict grab: the grapple is a second holder, cond keeps naming Web", () => {
+  const s = webThenGrab(), r = s.entities[s.gob].cond.restrained;
+  assert.equal(r.effect, fxOf(s, "web").id);
+  assert.equal(r.source, "wizard");
+  assert.deepEqual(r.grapples, [s.mar]);
+});
+
+test("Web ends first: still Restrained, held by the grapple alone, no condEnd; the grapple's end then frees it", () => {
+  const s = webThenGrab(), g = s.entities[s.gob], ev = [];
+  breakConcentration(s, ev, "wizard", "test");
+  assert.ok(!ev.some((e) => e.type === "condEnd" && e.cond === "restrained"));
+  assert.deepEqual(g.cond.restrained, { source: s.mar, grapples: [s.mar] });
+  const r = ok(apply(s, { type: "letGo", actor: s.mar, target: s.gob }, DM));
+  assert.equal(g.cond.restrained, undefined);
+  assert.ok(r.events.some((e) => e.type === "condEnd" && e.id === s.gob && e.cond === "restrained"));
+});
+
+test("the grapple ends first: Restrained stays with Web, the grapple dropped from the record", () => {
+  const s = webThenGrab(), g = s.entities[s.gob];
+  const r = ok(apply(s, { type: "letGo", actor: s.mar, target: s.gob }, DM));
+  assert.equal(g.cond.restrained.effect, fxOf(s, "web").id);
+  assert.equal(g.cond.restrained.source, "wizard");
+  assert.equal(g.cond.restrained.grapples, undefined);
+  assert.ok(!r.events.some((e) => e.type === "condEnd" && e.cond === "restrained"));
+});
+
+test("escape Web while grabbed: still Restrained by the grab; escape the grab while webbed: Web holds", () => {
+  let s = webThenGrab(); easyGrab(s);
+  ok(apply(s, { type: "escape", actor: s.gob, effect: fxOf(s, "web").id }, DM));
+  assert.deepEqual(s.entities[s.gob].cond.restrained, { source: s.mar, grapples: [s.mar] });
+  s = webThenGrab(); easyGrab(s);
+  ok(apply(s, { type: "escape", actor: s.gob, from: s.mar }, DM));
+  assert.ok(s.entities[s.gob].cond.restrained?.effect);
+  assert.equal(s.entities[s.gob].cond.restrained.grapples, undefined);
+  assert.equal(s.entities[s.gob].cond.grappled, undefined);
+});
+function easyGrab(s) { fxOf(s, "web").escapeDc = 1; for (const h of s.entities[s.gob].cond.grappled.holds) h.escape = 1; s.entities[s.gob].abil.str = 30; ok(apply(s, { type: "endEncounter" }, DM)); }
+
+test("the DM's removal ends Restrained for both holders (a cure takes the same end, letGo); Web's later end changes nothing", () => {
+  const s = webThenGrab(), g = s.entities[s.gob];
+  ok(apply(s, { type: "condition", actor: s.gob, condition: "restrained", on: false }, DM));
+  assert.equal(g.cond.restrained, undefined);
+  assert.deepEqual(live(s), [], "Web's part let go");
+  assert.ok(g.cond.grappled, "the grapple itself is not the Restrained's to end");
+  const ev = [];
+  breakConcentration(s, ev, "wizard", "test");
+  assert.equal(g.cond.restrained, undefined);
+  assert.ok(!ev.some((e) => e.type === "condEnd" && e.cond === "restrained"));
+});
+
+test("a second grapple joins the list and the first one's end keeps source on Web", () => {
+  const s = webThenGrab(), g = s.entities[s.gob];
+  const m2 = ok(apply(s, { type: "spawn", monster: "goblin-warrior", at: { q: 2, r: 1 } }, DM)).events.find((e) => e.type === "spawned").id;
+  g.cond.grappled.holds.push({ by: m2, with: "grab", escape: 15, range: 10 });
+  g.cond.restrained.grapples.push(m2);
+  ok(apply(s, { type: "letGo", actor: s.mar, target: s.gob }, DM));
+  assert.deepEqual(g.cond.restrained.grapples, [m2]);
+  assert.equal(g.cond.restrained.source, "wizard", "still Web's caster");
+  assert.equal(g.cond.restrained.effect, fxOf(s, "web").id);
+});

@@ -4564,3 +4564,32 @@ test("two holders: a hidden caster gone from the game (#1182)", () => {
     (w) => { const fx = w.state.effects.find((x) => x.spell === "blindness-deafness" && x.source === "wizard"); w.must({ type: "endEffect", effect: fx.id }); },
   ] }, { at: 1, hide: holdHide, plain: (w) => { const g = holdGhost(w); delete w.state.entities[g.id]; holdSecond(w, g.id); } });
 });
+
+// A grapple recorded beside a spell's hold (#1192): the fighter is Restrained by the wizard's Web (`effect`), and a grappler the party does not know of also holds it (`grapples`, a hold in `grappled`). The Web ends:
+// the condition stays, `source` is now the grappler. Players are sent the same bytes whether that grappler is hidden and alive, dead, or gone from the game (the view scrubs `grapples` and `source` alike).
+const webField = (w) => {
+  holdField(w);
+  const f = w.state.entities.fighter;
+  const fx = startEffect(w.state, { name: "Web", spell: "web", source: "wizard", duration: "1 hour" });
+  fx.parts.push({ target: f.id, cond: "restrained" });
+  f.cond.restrained = { source: "wizard", effect: fx.id };
+};
+const webGrab = (w, g) => {
+  const f = w.state.entities.fighter;
+  f.cond.grappled = { source: g.id, holds: [{ by: g.id, with: "grab", escape: 15, range: 5 }] };
+  f.cond.restrained.grapples = [g.id];
+};
+const webSteps = [
+  (w) => { assert.ok(w.state.entities.fighter.cond.restrained.effect); },
+  { at: 0, by: "Pat", send: { t: "sync" } },
+  (w) => { assert.ok(w.state.entities.fighter.cond.restrained.grapples); w.must({ type: "endEffect", effect: w.state.entities.fighter.cond.restrained.effect }); },
+];
+// The grappler stays in play, hidden and in reach, in both worlds (a dead or removed one would end its hold at once, `settleHolds`, and the end would say so: not what is tested here); the worlds differ in which it is, where it stands and its name.
+const webGhost = (w, name, at, monster) => { w.must({ type: "spawn", monster, at, name, hidden: true }); return byName(w, name); };
+test("two holders: a hidden grappler recorded beside a Web's hold, the Web ends, sends the same bytes whichever grappler it is", () => {
+  const r = twin({ players: ["Pat"], seed: 7, setup: webField, steps: webSteps }, { at: 1, hide: (w) => webGrab(w, webGhost(w, "Ghost", { q: -2, r: 0 }, "goblin-warrior")), plain: (w) => webGrab(w, webGhost(w, "Other", { q: -4, r: 0 }, "goblin-boss")) });
+  const f = r.hidden.w.state.entities.fighter;
+  assert.deepEqual(f.cond.restrained.grapples, [byName(r.hidden.w, "Ghost").id], "the hidden case happened: the hidden grappler holds the Restrained after the Web");
+  assert.equal(f.cond.restrained.effect, undefined, "the Web's end left the grapple the only holder");
+  assert.equal(f.cond.restrained.source, byName(r.hidden.w, "Ghost").id);
+});
