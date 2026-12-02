@@ -109,7 +109,12 @@ function endPart(s, ev, fx, p) {
   if (p.ended) return;
   p.ended = true;
   const t = s.entities[p.target];
-  if (p.cond && t?.cond[p.cond]?.effect === fx.id) { delete t.cond[p.cond]; ev.push({ type: 'condEnd', id: t.id, cond: p.cond }); }
+  if (p.cond && t?.cond[p.cond]?.effect === fx.id) {
+    // Another live effect holds the same condition on the creature (`condition`, engine/rolls.js `alsoHeld`): it is held by that one now, and does not end (T158 (5)).
+    const next = effectsOf(s).find((x) => x !== fx && x.parts.some((q) => q !== p && !q.ended && q.target === t.id && q.cond === p.cond));
+    if (next) t.cond[p.cond] = { ...(next.source != null ? { source: next.source } : {}), effect: next.id };
+    else { delete t.cond[p.cond]; ev.push({ type: 'condEnd', id: t.id, cond: p.cond }); }
+  }
   // A Hit Point maximum it raised comes down again; current Hit Points stay within it.
   // A maximum a drain has lowered since (`maxLost`) may reach 0 here, and then the creature dies (`lowerMaxHp`).
   if (p.hpMax && t && !t.dead) {
@@ -281,7 +286,7 @@ function expire(s, ev, fx) {
   for (const p of fx.parts) if (p.banish && !p.ended) p.banish.full = true;
   // What a counted save's failures put on a creature stays if the spell ran its whole time under Concentration (Flesh to Stone: "the target is Petrified until ... Greater Restoration"):
   // the condition is let go of the effect, which then ends without taking it away.
-  if (fx.conc) for (const p of fx.parts) if (p.stays && !p.ended) { const t = s.entities[p.target], c = t?.cond[p.cond]; if (c?.effect === fx.id) { delete c.effect; ev.push({ type: 'note', id: t.id, text: `${t.name} stays ${p.cond} until a spell like Greater Restoration frees it` }); } p.ended = true; }
+  if (fx.conc) for (const p of fx.parts) if (p.stays && !p.ended) { const t = s.entities[p.target], c = t?.cond[p.cond]; if (c?.effect !== undefined) { delete c.effect; ev.push({ type: 'note', id: t.id, text: `${t.name} stays ${p.cond} until a spell like Greater Restoration frees it` }); } p.ended = true; }
   if (!fx.parts.some(ownTiming)) return endEffect(s, ev, fx, 'its time ran out');
   for (const p of fx.parts) if (!ownTiming(p)) endPart(s, ev, fx, p);
   fx.until = null; fx.bound = true;

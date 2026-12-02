@@ -131,5 +131,11 @@
     "tests": [],
     "smoke": ["base"],
     "why": "a client change runs the base smoke pass (add the pass that covers your change by hand)"
+  },
+  {
+    "when": ["packages/rules/src/engine/rolls.js", "packages/rules/src/engine/dm.js", "packages/rules/src/durations.js"],
+    "tests": ["packages/rules/test/durations.test.js"],
+    "smoke": [],
+    "why": "durations.test.js pins that the DM taking a condition off ends no spell (missed by preflight on #1181; the lead's full npm test caught it)"
   }
 ]

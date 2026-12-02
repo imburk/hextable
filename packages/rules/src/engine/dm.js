@@ -20,7 +20,7 @@ import { barriers, objectDef } from '../walls.js';
 import { conditionDef, immuneTo } from '../modifiers.js';
 import { ARENA_RADIUS, control, current, ent, fail, inFight, living, pocketOf, spot, up } from './shared.js';
 import { airspace, AREA_FILLS, editMap, bringIn, DIAGONALS, joinEncounter, lookAround, objectName, objectOf, placeCreature, reveal, revealRegion, setObject, summonCaster, unfollow, unhide } from './world.js';
-import { condition, GRANTS, grantOf, heal, resistFailure, savingThrow } from './rolls.js';
+import { condition, GRANTS, grantOf, heal, letGo, resistFailure, savingThrow } from './rolls.js';
 import { ABILITIES, DAMAGE_TYPES } from '../content/schema.js';
 import { roll } from '../rng.js';
 import { makeEntity } from './sheets.js';
@@ -308,6 +308,7 @@ export const handlers = {
       e.cond[a.condition] || fail(`${e.name} isn't ${def.name}.`);
       delete e.cond[a.condition];
       ev.push({ type: 'condEnd', id: e.id, cond: a.condition });
+      letGo(s, ev, e, a.condition, `the DM removed ${def.name} from ${e.name}`, false);      // every effect's part for it is let go: a stale one cannot hold a later one
       return;
     }
     up(e) || fail(`${e.name} is down.`);

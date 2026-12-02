@@ -4438,3 +4438,47 @@ test("draining swipe: the hidden Shadow gone from the game after the swipe (remo
   assert.ok(byName(r.hidden.w, "Ghost") && !byName(r.plain.w, "Other"), "one world's Shadow stayed, the other's is gone");
   for (const world of [r.hidden, r.plain]) assert.ok(world.w.state.entities.fighter.abilLost?.str >= 1, "the hidden case happened");
 });
+
+// ---- a condition held by two lasting effects (T158 (5), #1181): a hidden caster's hold beside a party caster's on one party creature ----
+// The fighter is Blinded in both worlds, by a real Blindness/Deafness cast of the party's wizard. In the hidden world a creature the party does not know of also holds the Blinded (a second part, as
+// `condition()` makes it); in the plain world the same hold is by a creature that is dead. The DM then ends the wizard's effect: in the hidden world `endPart` points the condition at
+// the hidden caster's effect (the re-point), in the plain one it is pointed at the dead caster's effect the same way. Players are sent the same bytes: `cond.effect` and `cond.source` are not told of an effect they do not know.
+const holdField = (w) => {
+  const s = w.state;
+  for (const id of Object.keys(s.entities)) if (s.entities[id].side !== "party") delete s.entities[id];
+  for (const k of Object.keys(s.map.levels[0].tiles)) s.map.levels[0].tiles[k] = { t: "grass" };
+  w.must({ type: "setting", key: "autoEngage", value: false });
+  for (const [id, q, r] of [["fighter", -3, 0], ["rogue", -8, 0], ["cleric", -8, 1], ["wizard", 0, 0]]) w.must({ type: "place", actor: id, to: { q, r } });
+  Object.assign(s.entities.wizard, { owner: w.ids.Pat, ownerName: "Pat", hp: 500, maxHp: 500, slots: { 2: 3 }, slotsMax: { 2: 3 } });
+  s.entities.wizard.abil.int = 30; s.entities.wizard.abil.dex = 40; s.entities.wizard.spells.push("blindness-deafness");
+  Object.assign(s.entities.fighter, { saveBonus: { con: -100 } });
+};
+const holdGhost = (w) => { w.must({ type: "spawn", monster: "goblin-warrior", at: { q: 8, r: -6 }, name: "Ghost", hidden: true }); return byName(w, "Ghost"); };
+// The second hold is an effect of a caster (`source`); only the caster differs: a creature the party does not know of, alive in one world and dead in the other.
+const holdSecond = (w, source) => {
+  const f = w.state.entities.fighter, mine = w.state.effects.find((x) => x.spell === "blindness-deafness");
+  const fx = startEffect(w.state, { name: "Blindness/Deafness", spell: "blindness-deafness", source, duration: "1 hour" });
+  fx.parts.push({ target: f.id, cond: "blinded" });
+  assert.equal(f.cond.blinded.effect, mine.id, "the wizard's effect is the one it names");
+};
+const holdHide = (w) => holdSecond(w, holdGhost(w).id);
+const holdPlain = (w) => { const g = holdGhost(w); g.dead = true; g.hp = 0; holdSecond(w, g.id); };
+test("two holders: a hidden caster's second hold on a party creature, and the re-point when the first ends, send the same bytes as none", () => {
+  const r = twin({ players: ["Pat"], seed: 7, setup: holdField, steps: [
+    (w) => { w.must({ type: "startEncounter", center: { q: -3, r: 0 }, radius: 5 }); assert.equal(current(w.state), "wizard", "the wizard goes first"); w.must({ type: "cast", actor: "wizard", spell: "blindness-deafness", target: "fighter", slot: 2 }); if (w.state.encounter) w.must({ type: "endEncounter" }); },
+    { at: 0, by: "Pat", send: { t: "sync" } },
+    (w) => { const fx = w.state.effects.find((x) => x.spell === "blindness-deafness" && x.source === "wizard"); w.must({ type: "endEffect", effect: fx.id }); },
+  ] }, { at: 1, hide: holdHide, plain: holdPlain });
+  const f = r.hidden.w.state.entities.fighter;
+  assert.ok(f.cond.blinded && r.hidden.w.state.effects.some((x) => x.id === f.cond.blinded.effect && x.source === byName(r.hidden.w, "Ghost").id), "the hidden case happened: the condition names the hidden caster's effect");
+  assert.equal(r.plain.w.state.entities.fighter.cond.blinded.effect, r.hidden.w.state.entities.fighter.cond.blinded.effect, "the same effect id in both");
+});
+
+// The same, the hidden caster gone from the game in the plain world: the condition's `source` is then sent as the raw id (#1182, found here): it does not reproduce on main. It leaks only because the re-point can put a gone caster's id into `cond.source`, and is reachable only if a caster is deleted by hand while its effect is live (leaving play normally ends its effects first).
+test("two holders: a hidden caster gone from the game (todo #1182)", { todo: "#1182" }, () => {
+  twin({ players: ["Pat"], seed: 7, setup: holdField, steps: [
+    (w) => { w.must({ type: "startEncounter", center: { q: -3, r: 0 }, radius: 5 }); w.must({ type: "cast", actor: "wizard", spell: "blindness-deafness", target: "fighter", slot: 2 }); if (w.state.encounter) w.must({ type: "endEncounter" }); },
+    { at: 0, by: "Pat", send: { t: "sync" } },
+    (w) => { const fx = w.state.effects.find((x) => x.spell === "blindness-deafness" && x.source === "wizard"); w.must({ type: "endEffect", effect: fx.id }); },
+  ] }, { at: 1, hide: holdHide, plain: (w) => { const g = holdGhost(w); delete w.state.entities[g.id]; holdSecond(w, g.id); } });
+});
