@@ -815,7 +815,7 @@ class Reading {
     const t = this.def.terrain;
     if (t === undefined) return;
     if (!isObj(t)) return this.bad('`terrain` is not an object.');
-    this.odd(t, ['difficult', 'obscured', 'lasts', 'silence', 'light', 'dark', 'globe', 'shell', 'size', 'cost', 'toward'], 'The terrain');
+    this.odd(t, ['difficult', 'obscured', 'lasts', 'silence', 'light', 'bright', 'dark', 'globe', 'shell', 'size', 'cost', 'toward'], 'The terrain');
     if (t.difficult === 'foes' || t.difficult === 'others') {
       if (!isInt(t.size)) return this.bad(`\`terrain.difficult: "${t.difficult}"\` needs its \`size\`, the Emanation in feet.`);
       this.num('terrain.size', t.size, 'feet');
@@ -841,6 +841,10 @@ class Reading {
     if (t.dark === true) {
       this.line('Magical Darkness fills the area for as long as the spell lasts: it is Heavily Obscured, a creature with Darkvision cannot see into it (one with Blindsight or Truesight in range can), and nonmagical light does not light it (the engine cannot tell a magical light from another, so it puts all light out there).');
       return;
+    }
+    if (t.bright === true) {
+      this.line('The area is Bright Light for as long as the spell lasts, with no Dim Light beyond it, and the light goes with the area when it moves. A caster the DM keeps hidden lights nothing the players are sent.');
+      if (!what.length) return;
     }
     if (t.light !== undefined) {
       this.num('terrain.light', t.light, 'feet');

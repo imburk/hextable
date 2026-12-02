@@ -591,7 +591,7 @@ function lintTerrain(e, say) {
   const t = e.terrain;
   if (t === undefined) return;
   if (!t || typeof t !== 'object' || !Object.keys(t).length) return say('`terrain` must be an object');
-  for (const k of Object.keys(t)) if (!['difficult', 'obscured', 'lasts', 'silence', 'light', 'dark', 'globe', 'shell', 'size', 'cost', 'toward'].includes(k)) say(`\`terrain.${k}\` is not something terrain has`);
+  for (const k of Object.keys(t)) if (!['difficult', 'obscured', 'lasts', 'silence', 'light', 'bright', 'dark', 'globe', 'shell', 'size', 'cost', 'toward'].includes(k)) say(`\`terrain.${k}\` is not something terrain has`);
   if (t.difficult !== undefined && t.difficult !== true && t.difficult !== 'foes' && t.difficult !== 'others') say('`terrain.difficult` is true, "foes", "others" or left out');
   // `difficult: "others"` (#1048, Investiture of Ice: "Difficult Terrain except for you"): the same Emanation that moves with its caster, Difficult Terrain for every creature but the caster.
   // `difficult: "foes"` (Conjure Minor Elementals, #916): an Emanation that moves with its caster and is Difficult Terrain only for creatures hostile to it. It is the whole of its terrain, on a lasting spell.
@@ -604,12 +604,14 @@ function lintTerrain(e, say) {
   for (const k of ['globe', 'shell']) if (t[k] !== undefined && !(t[k] === true && e.duration !== 'instant' && e.target?.area?.shape === 'emanation' && Object.keys(t).length === 1)) say(`\`terrain.${k}\` is true, alone, on a lasting spell whose area is an Emanation`);
   if (t.globe !== undefined && t.shell !== undefined) say('`terrain` is a globe or a shell, not both');
   if (t.light !== undefined && !(Number.isInteger(t.light) && t.light >= 5 && t.light <= 120 && t.light % 5 === 0 && e.duration !== 'instant' && e.target?.area?.shape === 'sphere')) say('`terrain.light` is the feet of Dim Light beyond the area (5 to 120, a multiple of 5), on a lasting spell whose area is a sphere: the area itself is Bright Light');
+  // `bright: true` (Conjure Celestial: "Bright Light fills the Cylinder"): the area is Bright Light and sheds none beyond it (Daylight's `light` also sheds Dim Light). Alone, on a lasting spell whose area is a cylinder or a sphere; it goes with the area when the zone moves.
+  if (t.bright !== undefined && !(t.bright === true && Object.keys(t).length === 1 && e.duration !== 'instant' && ['cylinder', 'sphere'].includes(e.target?.area?.shape))) say('`terrain.bright` is true, alone, on a lasting spell whose area is a cylinder or a sphere: the area is Bright Light and sheds no Dim Light beyond it');
   if (t.dark !== undefined && !(t.dark === true && Object.keys(t).length === 1 && e.duration !== 'instant' && e.target?.area?.shape === 'sphere')) say('`terrain.dark` is true, alone, on a lasting spell whose area is a sphere');
   // `cost: 2 | 4` (Gust of Wind, Wall of Thorns): a foot moved in the area costs that many feet of movement, the dearest of the costs that apply holding (it does not add to Difficult Terrain); `toward: true`: only for a step that
   // ends nearer the caster than it began (Gust of Wind). A lasting spell with a single area that stays where it is laid out. docs/specs/rules-expansion.md, "Build notes: movement cost in a spell's area (#1179)".
   if (t.cost !== undefined && !([2, 4].includes(t.cost) && e.duration !== 'instant' && e.target?.area?.shape === 'line')) say('`terrain.cost` is 2 or 4 (feet of movement for every foot moved), on a lasting spell whose area is a Line');
   if (t.toward !== undefined && !(t.toward === true && t.cost !== undefined)) say('`terrain.toward` is true, with a `cost`');
-  if (!t.difficult && !t.obscured && !t.silence && t.cost === undefined && t.light === undefined && t.dark === undefined && !barrier) say('`terrain` makes the area difficult, obscured, silent, lit, dark, a globe or a shell');
+  if (!t.difficult && !t.obscured && !t.silence && t.cost === undefined && t.light === undefined && t.bright === undefined && t.dark === undefined && !barrier) say('`terrain` makes the area difficult, obscured, silent, lit, dark, a globe or a shell');
   if (t.difficult !== 'foes' && t.difficult !== 'others' && (!e.target?.area || e.target.area.count || e.target.area.choose || (e.target.area.shape === 'emanation' && !barrier))) say('`terrain` needs a single area that stays where it is laid out');
   if (e.duration === 'instant' ? t.lasts !== 'nextTurnEnd' : t.lasts !== undefined) say('`terrain.lasts` is "nextTurnEnd", for an instant spell only (otherwise it lasts as the spell does)');
 }
@@ -4052,7 +4054,7 @@ const SHAPES = {
   drift: { what: 'how a zone drifts', keys: ['feet', 'choose', 'carry'] },
   wane: { what: 'how a wall wanes', keys: ['height', 'dice'] },
   beside: { what: 'what a zone gives its caster beside it', keys: ['feet', 'modifier'] },
-  terrain: { what: 'terrain', keys: ['difficult', 'obscured', 'lasts', 'silence', 'light', 'dark', 'globe', 'shell', 'size', 'cost', 'toward'] },
+  terrain: { what: 'terrain', keys: ['difficult', 'obscured', 'lasts', 'silence', 'light', 'bright', 'dark', 'globe', 'shell', 'size', 'cost', 'toward'] },
   reaction: { what: 'a reaction', keys: ['on', 'blocks', 'of', 'ac', 'attack', 'manual'] },
   bond: { what: 'a summon bond', keys: SUMMON_BOND_KEYS },
   count: { what: 'a summon count', keys: ['slot', 'base', 'above'] },

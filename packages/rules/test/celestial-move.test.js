@@ -6,6 +6,8 @@ import { SPELLS } from "../src/content/index.js";
 import { lintEntry } from "../src/content/schema.js";
 import { effectsOf } from "../src/durations.js";
 import { apply, current } from "../src/engine.js";
+import { lightAt } from "../src/sight.js";
+import { readEntry } from "../src/content/reader.js";
 import { newGame } from "../src/scenario.js";
 
 const DM = { role: "dm", userId: "dm" };
@@ -85,4 +87,37 @@ test("the Cylinder's cells are where it is now, and Concentration's end removes 
   assert.ok(fx.zone.hexes.includes("9,0") && !fx.zone.hexes.includes("3,0"), "not where it was");
   ok(apply(s, { type: "endEffect", effect: fx.id }, DM));
   assert.equal(fxOf(s), undefined);
+});
+
+test("Bright Light fills the Cylinder where it is now, none beyond it, gone at the end", () => {
+  const d = SPELLS["conjure-celestial"].def;
+  assert.deepEqual(d.terrain, { bright: true });
+  assert.match(readEntry("spells", d, { pack: "t" }).lines.join(" "), /Bright Light.*no Dim Light/);
+  const bad = structuredClone(d); bad.terrain = { bright: true, light: 10 };
+  assert.match(lintEntry("spells", bad, { strict: false }).join("|"), /terrain\.bright/);
+  const s = field(); foe(s, -4, 0); s.map.levels[0].light = "dark";
+  ok(apply(s, { type: "startEncounter", center: { q: -4, r: 0 }, radius: 3 }, DM));
+  turnOf(s, "cleric");
+  const L = (q, r) => lightAt(s, { q, r, z: 0 });
+  assert.equal(L(3, 0), "dark", "dark before the cast");
+  ok(apply(s, { type: "cast", actor: "cleric", spell: "conjure-celestial", slot: 7, hex: { q: 3, r: 0 } }, DM));
+  assert.equal(L(3, 0), "bright"); assert.equal(L(4, 0), "bright");
+  assert.equal(L(6, 0), "dark", "no Dim Light beyond it");
+  walk(s); ok(mv(s, { q: 9, r: 0 }));
+  assert.equal(L(9, 0), "bright"); assert.equal(L(3, 0), "dark", "not where it was");
+  ok(apply(s, { type: "endEffect", effect: fxOf(s).id }, DM));
+  assert.equal(L(9, 0), "dark", "gone at the end");
+});
+
+test("a failed Concentration save ends the Cylinder and its light", () => {
+  const s = field(); foe(s, -4, 0); s.map.levels[0].light = "dark";
+  ok(apply(s, { type: "startEncounter", center: { q: -4, r: 0 }, radius: 3 }, DM));
+  turnOf(s, "cleric");
+  ok(apply(s, { type: "cast", actor: "cleric", spell: "conjure-celestial", slot: 7, hex: { q: 3, r: 0 } }, DM));
+  assert.equal(lightAt(s, { q: 3, r: 0, z: 0 }), "bright");
+  const c = s.entities.cleric; for (const a of Object.keys(c.abil)) c.abil[a] = 1; c.saveProf = [];
+  const r = ok(apply(s, { type: "setHp", actor: "cleric", hp: 100 }, DM));
+  assert.equal(r.events.find((e) => e.type === "concentration").success, false);
+  assert.equal(fxOf(s), undefined, "the effect is gone");
+  assert.equal(lightAt(s, { q: 3, r: 0, z: 0 }), "dark", "and so is its light");
 });
