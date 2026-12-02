@@ -866,6 +866,8 @@ function lintSteps(steps, say, seen = { manual: false }, under = false, inMonste
         if (ends?.stays !== undefined && !(ends.stays === true && ends.onFails !== undefined)) say('`ends.stays` is true, with `onFails`');
         // `by: 'source'` on `damaged`: only damage from the source or its allies ends it (Charm Monster).
         if (ends?.by !== undefined && !(ends.by === 'source' && ends.on === 'damaged')) say('`ends.by` is "source", on an ending `on: "damaged"`');
+        // `whole: true` on `damaged`: damage that ends this part ends the whole lasting effect (Animal Friendship).
+        if (ends?.whole !== undefined && !(ends.whole === true && ends.on === 'damaged')) say('`ends.whole` is true, on an ending `on: "damaged"`');
         if (ends?.of !== undefined && !['target', 'source', 'caster'].includes(ends.of)) say('`ends.of` must be target, source or caster');
         // `orDamaged: true`: it also ends when its creature takes any damage (Knock Out: a repeated save, or damage).
         if (ends?.orDamaged !== undefined && !(ends.orDamaged === true && ends.on === 'save')) say('`ends.orDamaged` is true, on an ending on a save');
@@ -3980,7 +3982,7 @@ const SHAPES = {
   modifier: { what: 'a modifier', keys: ['on', 'op', 'value', 'types', 'scope', 'against', 'uses', 'once', 'onFail', 'cost', 'except', 'stack', 'spell', 'from', 'magic', 'when', 'atLeast', 'fades', 'inZone', 'opposite', 'within'] },
   value: { what: 'a modifier value', keys: [...AMOUNT_KEYS, 'rolled', 'base', 'ability', 'speed'] },
   scope: { what: 'a scope', keys: ['skill', 'ability', 'condition', 'tool', 'sense', 'surface'] },
-  ends: { what: 'an ending', keys: ['on', 'of', 'by', 'save', 'at', 'dc', 'orDamaged', 'keeps', 'tally', 'onFails', 'stays'] },
+  ends: { what: 'an ending', keys: ['on', 'of', 'by', 'save', 'at', 'dc', 'orDamaged', 'keeps', 'whole', 'tally', 'onFails', 'stays'] },
   again: { what: 'a spell\'s later action', keys: ['time', 'aim', 'open', 'move', 'unsaved', 'target', 'range', 'effects', 'higher', 'ends', 'other'] },
   other: { what: 'a spell\'s second later action', keys: ['target', 'range', 'effects', 'higher'] },
   higher: { what: 'casting higher', keys: ['level', 'targets', 'slot', 'range', 'duration'] },
@@ -4542,7 +4544,7 @@ export const HOMEBREW_TYPES = Object.freeze({
   modifier: { on: 's', op: 's', value: 'i|s|o', types: 's[]', scope: 'o', against: 's', uses: 'i', once: 's', onFail: 'b', cost: 's', except: 's', stack: 'b', spell: 's', from: 's[]', magic: 'b', when: 's[]', atLeast: 'i', fades: 's', inZone: 'b', opposite: 'b', within: 'i' },
   value: { perLevel: 'i', column: 's', mod: 's', min: 'i', die: 's', byLevel: 'o', prof: 'i', base: 'i', ability: 's', speed: 'i' },
   scope: { skill: 's', ability: 's', condition: 's', tool: 's', sense: 's', surface: 's' },
-  ends: { on: 's', of: 's', by: 's', save: 's', at: 's', dc: 'i', orDamaged: 'b', keeps: 'b', tally: 'i', onFails: 'a', stays: 'b' },
+  ends: { on: 's', of: 's', by: 's', save: 's', at: 's', dc: 'i', orDamaged: 'b', keeps: 'b', whole: 'b', tally: 'i', onFails: 'a', stays: 'b' },
   higher: { level: 'o', targets: 'o', slot: 'o', range: 'o', duration: 'o' },
   again: { time: 's', aim: 's', open: 'b', move: 'i', unsaved: 'b', target: 'o', range: 'i|s', effects: 'a', higher: 'o', ends: 'b', other: 'o' },
   other: { target: 'o', range: 'i|s', effects: 'a', higher: 'o' },

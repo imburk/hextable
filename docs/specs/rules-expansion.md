@@ -3195,3 +3195,13 @@ Befuddlement (SRD 5.2.1, level 8, Instantaneous): on a failed Intelligence save 
 7. **Who is told what.** The refusal goes to the actor, as every refusal. The effect and its part are sent for a creature the party owns (view.js sends the part of an `open` creature; nothing for a hidden one); the repeated save's event names the creature, so a player is sent it only for one the party can see, as a turn's repeated save already is. No new field is read by a player of someone else's creature. No twin: nothing hidden is made visible by it.
 8. **Tier.** `assist`, as it was. The engine bars casting, repeats the save and ends the bar; the Magic actions that are not casts (point 6a) and a Wish are the DM's, which a `manual` step in the entry says. The step is `{ manual }` after the `noCast` in `onFail`.
 9. **Tests.** `packages/rules/test/befuddlement.test.js`.
+
+## Build notes: #1157, damage ends the whole spell (Animal Friendship)
+
+Animal Friendship (SRD 5.2.1): "If you or one of your allies deals damage to the target, the spell ends." Cast with a higher slot on several Beasts, damage to any one of them ends the spell on all of them. The engine ended only the damaged Beast's charm (`ends: { on: 'damaged', by: 'source' }` ends one part) and the DM ended the rest (DEBT W39).
+
+1. **The word.** `ends.whole: true`, on a condition or modifier step whose ending is `on: 'damaged'`. When that part ends by damage, `durations.js` `damaged` ends the whole lasting effect with `endEffect` (every part on every target, the usual `effectEnd` event and `afterEnd` steps), not only that part. It changes nothing else: who may end it is still `by` (with `by: 'source'`, only the caster or a creature on the caster's side; damage from no creature, or from another side, ends nothing, and the part stays). Without `whole`, every existing ending behaves as before (Charm Person, Charm Monster, Turn Undead and the rest).
+2. **Lint and reader.** `schema.js` `lintSteps` says `ends.whole` is true and goes only with `on: "damaged"`. The reader says "When it ends, the whole spell ends, on every creature it holds."
+3. **Entry.** `animal-friendship` says `ends: { on: 'damaged', by: 'source', whole: true }`. Nothing is left for the DM (the Beast limit is the target filter), so the tier is `auto` and the text no longer names the DM.
+4. **No twin.** Nothing hidden is added: the effect already ends for every target through `endEffect`, whose event is sent as any ending is.
+5. **Tests.** `packages/rules/test/animal-friendship-whole.test.js`.
