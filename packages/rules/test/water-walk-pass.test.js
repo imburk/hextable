@@ -134,3 +134,14 @@ test("Water Walk ending: on the surface the creature swims from there; under the
   ok(go(u, 3, 0));
   assert.equal(u.entities.fighter.pos.z, 0, "and swims up with no Bonus Action to pay");
 });
+
+test("Water Walk: a walker that falls from height onto the water ends up under the surface (through apply)", () => {
+  const s = walker({ foe: false });
+  s.entities.fighter.pos = { q: 2, r: 0, z: 30 };
+  ok(apply(s, { type: "say", as: "fighter", text: "Whoa." }, DM));
+  assert.deepEqual(pos(s), { q: 2, r: 0, z: -5 });
+  const u = pool({ depth: 20, wizard: true });
+  u.entities.fighter.pos = { q: 2, r: 0, z: 30 };
+  ok(apply(u, { type: "say", as: "fighter", text: "Whoa." }, DM));
+  assert.equal(pos(u).z, 0, "without the spell it lands on the surface as before");
+});
