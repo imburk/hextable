@@ -1187,8 +1187,21 @@ function movePack(s, a, ev, e, fx) {
   const feet = G.dist(z.origin, to) * FT;
   feet > 0 || fail(`${fx.name} is there already.`);
   feet <= z.move || fail(`That is ${feet} ft. ${fx.name} moves ${z.move} ft.`);
-  const ground = landing(s.map, to, z.origin.z) || fail("There's nothing there for the pack to stand on.");
-  const origin = { q: to.q, r: to.r, z: ground.z }, lay = spaceOf(s, z.area, origin);
+  const ground = landing(s.map, to, z.origin.z) || fail(`There's nothing there for ${fx.name} to stand on.`);
+  const origin = { q: to.q, r: to.r, z: ground.z };
+  // A Cylinder (Conjure Celestial: "you can also move the Cylinder up to 30 feet") is no space a creature fills: it is laid out as it was cast, round the point, and may move onto a creature (that is what bathes it), so it asks for no room and no sight of the place.
+  if (z.area.space === undefined) {
+    const hexes = areaHexes(s, e, { area: z.area, range: 1 }, origin);
+    hexes.length || fail(`${fx.name} has no ground there.`);
+    const before = snapshot(s), from = { q: z.origin.q, r: z.origin.r };
+    z.movedOn = turnKey(s);
+    ev.push({ type: 'zoneMoved', fx: fx.id, name: fx.name, by: e.id, from, to: { q: origin.q, r: origin.r } });
+    shiftZone(s, ev, KIT, fx, { hexes, origin });
+    entered(s, ev, KIT, before);
+    checkEnd(s, ev);
+    return;
+  }
+  const lay = spaceOf(s, z.area, origin);
   lay.body.length === footprint({ size: z.area.space }, origin, G).length || fail(`${fx.name} needs room for its whole space there.`);
   const me = { size: z.area.space }, there = living(s).filter((t) => overlapAt(t, t.pos, me, origin, G));
   !there.some((t) => knownTo(s, e, t)) || fail(`${fx.name} goes to an unoccupied space: a creature stands there.`);
@@ -1396,7 +1409,7 @@ function castSpell(s, a, ctx, ev, item) {
         if (living(s).some((t) => knownTo(s, e, t) && overlapAt(t, t.pos, { size: sp.area.space }, areaOrigin, G))) fail(`${sp.name} appears in an unoccupied space: a creature stands there.`);
         canSee(s, e, spotOf(e, areaOrigin)) !== 'no' || fail(`${e.name} can't see that space.`);
         hexes = lay.hexes; spaceBody = lay.body;
-      } else if (zoneDef?.move && living(s).some((t) => knownTo(s, e, t) && standsIn(t, col(a.hex), areaOrigin?.z ?? e.pos.z, gridOf(s.map)))) fail(`${sp.name} appears in an unoccupied space: a creature stands there.`);
+      } else if (zoneDef?.move && sp.area.shape === 'sphere' && living(s).some((t) => knownTo(s, e, t) && standsIn(t, col(a.hex), areaOrigin?.z ?? e.pos.z, gridOf(s.map)))) fail(`${sp.name} appears in an unoccupied space: a creature stands there.`);
       // A pack or a circle goes off on nobody as it appears (it has no `atCast`): nobody is named as caught, which would only list the creatures near it.
       if (sp.area.space || zoneDef?.ward) targets = [];
       if (sp.area.choose) targets = chosen(e, sp.name, targets, a.targets, most);
