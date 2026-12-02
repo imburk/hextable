@@ -675,7 +675,7 @@ repo; no test, smoke run or browser was run.
 | animal-shapes | 8 | manual | Shape and size change |
 | antimagic-field | 8 | manual | Wards against types or spells |
 | antipathy-sympathy | 8 | manual | Forced behaviour and orders |
-| befuddlement | 8 | auto | ~~A condition or state the engine lacks~~ (built, #1152: `noCast`, a bar on casting with a repeated save by the clock; DEBT T156) |
+| befuddlement | 8 | assist | ~~A condition or state the engine lacks~~ (built, #1152: `noCast`, a bar on casting with a repeated save by the clock; DEBT T156) |
 | clone | 8 | manual | Revive, restore, dispel |
 | control-weather | 8 | manual | Information or small utility |
 | demiplane | 8 | manual | Leaves the map |

@@ -44,8 +44,8 @@ const cast = (s, spell, target = "fighter", extra = {}) => apply(s, { type: "cas
 const barred = (s, id = "cleric") => castBar(s, s.entities[id]);
 const hours = (s, minutes) => ok(apply(s, { type: "advanceTime", minutes }, DM)).events;
 
-test("the entry: auto, the bar is data, the linter and the reader agree", () => {
-  assert.equal(def.tier, "auto");
+test("the entry: assist (the Magic actions that are not casts are the DM's), the bar is data, the linter and the reader agree", () => {
+  assert.equal(def.tier, "assist");
   assert.deepEqual(lint(def), []);
   assert.deepEqual(def.effects[0].onFail[1], { noCast: { save: "int", every: 30 } });
   assert.match(JSON.stringify(readEntry("spell", def, {})), /can't cast spells/);
@@ -192,3 +192,40 @@ function g_befuddle(s) {
   ok(apply(s, { type: "cast", actor: "cleric", spell: "befuddlement", target: "wizard", slot: 8 }, DM));
   for (let i = 0; i < 30 && current(s) !== "wizard"; i++) ok(apply(s, { type: "endTurn", actor: current(s) }, DM));
 }
+
+test("a creature that dies barred keeps the bar: not rolled for while dead, owing a save for each period it missed when it is revived", () => {
+  const s = field(-20); beddle(s);
+  s.entities.cleric.dead = true;
+  assert.equal(hours(s, 61 * DAY).filter((e) => e.type === "save").length, 0);
+  assert.ok(barred(s), "death does not end it");
+  s.entities.cleric.dead = false;
+  const ev = hours(s, 1);
+  assert.equal(ev.filter((e) => e.type === "save" && e.id === "cleric").length, 2, "due at 30 and 60 days");
+  assert.ok(barred(s));
+  s.entities.cleric.abil.int = 60;
+  assert.equal(hours(s, 30 * DAY).filter((e) => e.type === "save" && e.success).length, 1);
+  assert.equal(barred(s), undefined);
+});
+
+test("a barred creature the DM removes leaves no effect behind", () => {
+  const s = field(-20); beddle(s);
+  ok(apply(s, { type: "remove", actor: "cleric" }, DM));
+  assert.equal(s.entities.cleric, undefined);
+  assert.deepEqual((s.effects ?? []).filter((fx) => fx.parts.some((p) => p.target === "cleric") || fx.source === "cleric"), []);
+  assert.equal(hours(s, 31 * DAY).filter((e) => e.type === "save").length, 0);
+});
+
+test("a barred creature banished keeps the bar and the clock still rolls its save", () => {
+  const s = field(-20), w = s.entities.wizard;
+  Object.assign(w, { slots: { 1: 4, 4: 2, 8: 2 }, slotsMax: { 1: 4, 4: 2, 8: 2 } }); w.spells.push("banishment");
+  beddle(s, "cleric", false);
+  turnOf(s, "wizard"); ok(apply(s, { type: "endTurn", actor: "wizard" }, DM)); turnOf(s, "wizard");
+  const r = apply(s, { type: "cast", actor: "wizard", spell: "banishment", target: "cleric", slot: 4 }, DM);
+  ok(r);
+  peace(s);
+  assert.ok(barred(s), "still barred");
+  s.entities.cleric.abil.int = 60;
+  const ev = hours(s, 30 * DAY);
+  assert.equal(ev.filter((e) => e.type === "save" && e.id === "cleric").length, 1);
+  assert.equal(barred(s), undefined);
+});

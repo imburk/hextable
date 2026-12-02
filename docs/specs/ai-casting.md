@@ -123,12 +123,12 @@ A spell is a candidate for the caster when, read from its data and `spellProfile
 - it deals damage or heals, not both (Decision 4 scores one or the other);
 - it does not need Concentration (stage AC1; Decision 6).
 
-On the SRD pack as it is on main that admits 30 damage spells (Fire Bolt, Sacred Flame, Eldritch Blast, Ray of
+On the SRD pack as it is on main that admits 29 damage spells (Fire Bolt, Sacred Flame, Eldritch Blast, Ray of
 Frost, Poison Spray, Vicious Mockery, Acid Splash, Magic Missile, Burning Hands, Guiding Bolt, Inflict Wounds,
 Ray of Sickness, Dissonant Whispers, Thunderwave, Scorching Ray, Shatter, Fireball, Lightning Bolt, Blight,
 Vitriolic Sphere, Contagion, Flame Strike, Chain Lightning, Circle of Death, Freezing Sphere, Harm, Finger of
-Death, Befuddlement, Sunburst, Meteor Swarm) and 4 healing spells (Cure Wounds, Healing Word, Mass Healing Word,
-Mass Cure Wounds). The list is not data: it is worked out from the steps, so a homebrew spell of the same shape
+Death, Sunburst, Meteor Swarm) and 4 healing spells (Cure Wounds, Healing Word, Mass Healing Word,
+Mass Cure Wounds). Befuddlement is not on it (since #1152): its `noCast` step is one `castShape` does not score, so the brain leaves the spell alone (DEBT T156 (5)). The list is not data: it is worked out from the steps, so a homebrew spell of the same shape
 joins it. A test prints it from the pack and pins it (`ai-casting.test.js`), so a reviewer checks each entry once
 against the SRD and a content change that moves a spell in or out shows up in review. A spell at tier `assist`
 whose limit is only in its text (a target type, an object it ignites) is cast as the engine casts it, and the
@@ -397,7 +397,7 @@ was silent or a choice had to be made; none of it changes a decision.
   anything else.
 - **`aiStep` reads the party's copy for every unbonded party creature**, not only for casters (`knownTo`, as the brain does). A foe still
   reads the true state, so the monster AI's choices are unchanged (`ai-casting-replay.test.js`).
-- **The candidate list** is `aiCastable(sp)`: 30 damage spells and 4 healing spells on the pack as it is, pinned in
+- **The candidate list** is `aiCastable(sp)`: 29 damage spells and 4 healing spells on the pack as it is, pinned in
   `ai-casting.test.js`. `Number.isFinite` of the spell's worth is part of the test, so a spell whose dice the AI cannot read is not cast.
 - **Score.** The score of a step is worked out by walking its steps: `damage` (times `times`), `heal` (plus the modifier for `addMod`),
   `attack` (0.65 of `onHit`, the rest of `onMiss`) and `save` (0.5 of `onFail` on no damage on a success, 0.75 with `half`, the rest of
