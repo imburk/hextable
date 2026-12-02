@@ -17,6 +17,7 @@ import { bounded, breathOf, conditionDef, conditionName, conditionPhrase, immune
 import { derive } from '../derive.js';
 import { askDM, castAbilOf, current, dying, fail, hostile, inFight, living, mod, resistLeft, rollDice, rolledOf, up } from './shared.js';
 import { baked, weaponKey } from '../imbue.js';
+import { srcOf } from '../homebrew.js';
 
 // A creature has died: the game clock when it did is kept on the body (`diedAt`, minutes; a round in a fight is 0.1 of one), for Revivify's "died within
 // the last minute" (`revive`). Not kept where the clock is not a number. Not for a creature that vanished (it was not killed).
@@ -65,6 +66,21 @@ export function abilityDrop(s, t, { ability, dice }, ev) {
   t.dead = true; t.hp = 0; died(s, t);
   ev.push({ type: 'died', id: t.id });
   concentrationLost(s, ev, t, `${t.name} died`);
+}
+// `cureSave` (#1197, Contagion): a lasting effect's part for the condition that says an effect which would end it must first beat a saving throw (the ability, the spell's save DC as cast: the SRD names none). The
+// creature rolls it as it rolls a repeated save (a spell's, so magical); on a failure the condition stays, with every part that holds it, and the cure does nothing to it. True when the cure may go on. The DM
+// taking the condition off is no effect (dm.js calls `letGo` straight) and is not asked.
+function cureHolds(s, t, c, ev) {
+  for (const fx of effectsOf(s)) for (const p of fx.parts) {
+    if (p.target !== t.id || p.cond !== c || p.ended || p.cureSave === undefined) continue;
+    const { used, ...sv } = savingThrow(s, t, p.cureSave, p.cdc, null, null, null, null, null, [c], fx.spell ? true : undefined);
+    const saved = { type: 'save', id: t.id, abil: p.cureSave, dc: p.cdc, ...sv, against: fx.name, ...srcOf(s, fx.source, fx.id) };
+    ev.push(saved);
+    useUp(s, ev, used ?? []);
+    resistFailure(s, t, sv, { matters: true }, ev, saved);
+    if (sv.success !== true) { ev.push({ type: 'note', id: t.id, text: `${fx.name}: ${conditionName(c)} is not ended on ${t.name}` }); return false; }
+  }
+  return true;
 }
 export function cure(s, t, list, ev) {
   for (const c of list) {
@@ -116,6 +132,7 @@ export function cure(s, t, list, ev) {
       continue;
     }
     if (!t.cond[c]) continue;
+    if (!cureHolds(s, t, c, ev)) continue;
     delete t.cond[c];
     ev.push({ type: 'condEnd', id: t.id, cond: c });
     letGo(s, ev, t, c, `${t.name} was cured`);
@@ -460,16 +477,19 @@ export const acShown = (s, e, dm) => (dm ? acNow(s, e) : { ac: e.acNow ?? e.ac, 
 // it does not; else the DC of the effect, a spell's save DC). A repeated save with no DC anywhere could never succeed, so it is
 // not rolled at all: the DM is told, once, now, and the part carries no ending (the DM ends it). `told` is true then.
 function ending(s, step, f, ev, t) {
-  if (!step?.ends) return { told: false, part: {} };
+  // `cureSave` (#1197): the part also keeps the ability and the DC of the save a cure must beat (`cureHolds`); with no DC to roll against, it keeps nothing and the cure is not asked.
+  const cdc = step?.ends?.dc ?? step?.dc ?? f?.src.dc;
+  const guard = typeof step?.cureSave === 'string' && Number.isFinite(cdc) ? { cureSave: step.cureSave, cdc } : {};
+  if (!step?.ends) return { told: false, part: guard };
   const dc = step.ends.dc ?? step.dc ?? f?.src.dc;
   if (step.ends.on === 'save' && !Number.isFinite(dc)) {
     // `orDamaged`: damage to it still ends it, with no save (an ending on damage, which durations.js runs).
     const dmg = step.ends.orDamaged === true;
     ev.push({ type: 'manual', actor: f?.actor ?? t.id, name: f?.src.name ?? t.name, partial: true, text: `${t.name}'s ${step.ends.save?.toUpperCase()} save to end this has no DC entered, so the engine does not roll it. The DM ends it${dmg ? ' (any damage it takes still ends it)' : ''}.` });
-    return { told: true, part: dmg ? { ends: { on: 'damaged', ...(step.ends.by !== undefined ? { by: step.ends.by } : {}) }, born: turnKey(s) } : {} };
+    return { told: true, part: { ...guard, ...(dmg ? { ends: { on: 'damaged', ...(step.ends.by !== undefined ? { by: step.ends.by } : {}) }, born: turnKey(s) } : {}) } };
   }
   const { after, ...own } = step.ends;      // `after` is the effect's length (timedKid), not the part's ending
-  return { told: false, part: Object.keys(own).length ? { ends: own, dc, born: turnKey(s) } : {} };
+  return { told: false, part: { ...guard, ...(Object.keys(own).length ? { ends: own, dc, born: turnKey(s) } : {}) } };
 }
 
 // What a Symbol's zone puts on a creature lasts the creature's own length (1 minute, Sleep 10), not the zone's 10: `f.src.child` ({ lasts, level }) says so, and the first thing put on
@@ -508,7 +528,7 @@ function kidFx(s, t, f, ev, key, spec) {
 // `endEmpty`: a cure ends an effect it leaves with nothing to hold (its caster's Concentration goes with it); the DM taking a condition off does not end the spell (false): the DM ends that with endEffect.
 export function letGo(s, ev, t, c, why, endEmpty = true) {
   const touched = [];
-  for (const x of effectsOf(s)) for (const p of x.parts) if (p.target === t.id && p.cond === c && !p.ended) { p.ended = true; if (!touched.includes(x)) touched.push(x); }
+  for (const x of effectsOf(s)) for (const p of x.parts) if (p.target === t.id && (p.cond === c || p.whileCond === c) && !p.ended) { p.ended = true; if (!touched.includes(x)) touched.push(x); }
   if (endEmpty) for (const x of touched) if (!x.zone && !x.terrain && effectsOf(s).includes(x) && x.parts.every((p) => p.ended)) endEffect(s, ev, x, why);
 }
 
@@ -611,7 +631,7 @@ export function modifier(s, t, mod_, ev, f, step = {}) {
   if (against === 'source' && !f.actor) return false;                 // a limit to the caster, and no caster: never a modifier that holds against everyone
   // A Hit Point maximum raised by dice (Heroes' Feast: 2d10) is rolled once for this creature, and the number is what the part keeps.
   if (m.on === 'hp.max' && m.op === 'add' && typeof m.value === 'string') m.value = Math.max(0, rollDice(s, [{ dice: m.value, name: f?.src.name ?? 'Hit Point maximum' }]).total);
-  const part = { target: holder.id, modifier: m, ...(against === 'target' ? { against: t.id } : against === 'source' && f.actor ? { against: f.actor } : {}), ...(except === 'source' && f.actor ? { except: f.actor } : {}), ...(inZone === true ? { inZone: aura.size } : {}), ...end.part };
+  const part = { target: holder.id, modifier: m, ...(against === 'target' ? { against: t.id } : against === 'source' && f.actor ? { against: f.actor } : {}), ...(except === 'source' && f.actor ? { except: f.actor } : {}), ...(inZone === true ? { inZone: aura.size } : {}), ...(typeof step.whileCond === 'string' ? { whileCond: step.whileCond } : {}), ...end.part };
   if (m.on === 'hp.max' && m.op === 'add' && typeof m.value === 'number' && !holder.dead) {
     holder.maxHp += m.value;
     holder.hp = m.value > 0 && holder.hp > 0 ? holder.hp + m.value : Math.min(holder.hp, holder.maxHp);
