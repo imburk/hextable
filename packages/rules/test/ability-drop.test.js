@@ -134,3 +134,9 @@ test("a pool that was given back by a rest leaves no count behind it", () => {
   lowerMaxHp(s, [], f, 3, true);
   assert.equal(f.maxLostHits, 1, "a new drain starts the count again");
 });
+
+test("Greater Restoration, ability score: no score past 30 if a record raised it since", () => {
+  const { f } = restore("ability-score", (f) => { f.abil.str = 29; f.abilLost = { str: 4 }; });
+  assert.equal(f.abil.str, 30);
+  assert.equal(f.abilLost, undefined);
+});

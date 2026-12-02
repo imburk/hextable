@@ -4239,3 +4239,13 @@ test("draining swipe: a hidden Shadow (another name, Hit Points, alive or dead a
   }
   assert.ok(!byName(r.hidden.w, "Ghost").dead && byName(r.plain.w, "Other").dead, "one world's Shadow lived, the other's died");
 });
+
+test("draining swipe: the hidden Shadow gone from the game after the swipe (removed) is sent the same bytes as one still there", () => {
+  const away = (w) => { const g = byName(w, "Other"); if (g) delete w.state.entities[g.id]; };
+  const r = twin({ players: ["Pat"], seed: 7, setup: swipeField, steps: [...swipeSteps.slice(0, 2), away] }, {
+    hide: swipeCaster("Ghost", 900),
+    plain: swipeCaster("Other", 900, true),
+  });
+  assert.ok(byName(r.hidden.w, "Ghost") && !byName(r.plain.w, "Other"), "one world's Shadow stayed, the other's is gone");
+  for (const world of [r.hidden, r.plain]) assert.ok(world.w.state.entities.fighter.abilLost?.str >= 1, "the hidden case happened");
+});

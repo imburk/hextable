@@ -3082,7 +3082,7 @@ export const monsters = [
                 abilityDrop: { ability: "str", dice: "1d4" }
               },
               {
-                manual: "A Humanoid slain by this attack rises as a Shadow 1d4 hours later."
+                manual: "A Humanoid slain by this attack rises as a Shadow 1d4 hours later. A character's attack bonuses, damage and AC were worked out from its scores when it was made, and do not follow the drop: the DM adjusts them."
               }
             ]
           }

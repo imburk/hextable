@@ -65,9 +65,10 @@ export function cure(s, t, list, ev) {
       if (kinds.length > 1) { ev.push({ type: 'manual', actor: t.id, name: t.name, text: `${t.name} has a reduction to several ability scores (${kinds.map((k) => `${k.toUpperCase()} −${t.abilLost[k]}`).join(', ')}). The engine does not know which the caster chose: the DM gives back one of them (editCharacter).` }); continue; }
       if (!kinds.length) continue;
       const k = kinds[0], n = t.abilLost[k];
-      own[k] += n; delete t.abilLost[k];
+      const back = Math.max(0, Math.min(n, 30 - own[k]));      // at most what was taken, and no score past 30 (the SRD's greatest), if a hand-typed record raised it since
+      own[k] += back; delete t.abilLost[k];
       if (!Object.keys(t.abilLost).length) delete t.abilLost;
-      ev.push({ type: 'abilDrop', id: t.id, ability: k, amount: -n, score: own[k] });
+      ev.push({ type: 'abilDrop', id: t.id, ability: k, amount: -back, score: own[k] });
       continue;
     }
     if (c === 'maxLost') {
