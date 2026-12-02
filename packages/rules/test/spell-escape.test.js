@@ -6,8 +6,9 @@ import { test } from "node:test";
 import { aiStep } from "../src/ai.js";
 import { SPELLS } from "../src/content/index.js";
 import { lintEntry } from "../src/content/schema.js";
-import { effectsOf } from "../src/durations.js";
+import { breakConcentration, effectsOf } from "../src/durations.js";
 import { apply, current } from "../src/engine.js";
+import { view, viewEvents } from "../src/view.js";
 import { newGame } from "../src/scenario.js";
 
 const DM = { role: "dm", userId: "dm" };
@@ -195,4 +196,60 @@ test("an AI monster Restrained by Web tries to escape", () => {
   assert.deepEqual([step.type, step.actor], ["escape", s.gob]);
   assert.equal(step.effect, partOf(s, s.gob).fx.id);
   ok(apply(s, step, DM));
+});
+
+// A goblin (a foe the party has no sight of: it stays out of the view) casts Entangle on the cleric, whose seed is searched.
+function castByFoe() {
+  for (let seed = 1; seed < 80; seed++) {
+    const s = field(seed, { q: 3, r: 0 });
+    const g = s.entities[s.gob];
+    Object.assign(g, { spells: ["entangle"], slots: { 1: 4 }, slotsMax: { 1: 4 }, prof: 14 });
+    ok(apply(s, { type: "startEncounter", center: { q: 0, r: 0 }, radius: 10 }, DM));
+    turnOf(s, s.gob);
+    ok(apply(s, { type: "cast", actor: s.gob, spell: "entangle", hex: { q: -3, r: 0 } }, DM));
+    if (s.entities.cleric.cond.restrained) return s;
+  }
+  assert.fail("no seed restrained the cleric");
+}
+
+test("a monster's spell: the player is sent no escapeDc on the effect and no dc on the check, and the check still tells the roll", () => {
+  const s = castByFoe(), fx = partOf(s, "cleric").fx;
+  assert.ok(fx.escapeDc >= 22, "the DC is kept in the game");
+  const viewer = { role: "player", userId: "u1" };
+  const v = view(s, viewer, { userId: "u1" });
+  const sent = (v.effects ?? []).find((x) => x.parts.some((p) => p.target === "cleric" && p.escape));
+  assert.ok(sent, "the party's own Restrained creature has the part");
+  assert.equal(sent.escapeDc, undefined);
+  assert.ok(!JSON.stringify(v).includes("escapeDc"));
+  turnOf(s, "cleric");
+  const r = ok(apply(s, { type: "escape", actor: "cleric" }, DM));
+  const told = viewEvents(r.events, s, viewer).filter((e) => e.type === "check");
+  assert.equal(told.length, 1);
+  assert.equal(told[0].dc, undefined, "the DC is not sent");
+  assert.equal(typeof told[0].total === "number" || typeof told[0].roll === "number", true, "the roll is");
+  assert.equal(r.events.find((e) => e.type === "check").dc, fx.escapeDc, "the DM's event has it");
+});
+
+test("the caster's Concentration ending ends the restraint it gave", () => {
+  const s = entangled();
+  const fx = partOf(s, "cleric").fx;
+  breakConcentration(s, [], "wizard", "test");
+  assert.ok(!effectsOf(s).includes(fx), "the spell is over");
+  assert.equal(s.entities.cleric.cond.restrained, undefined);
+});
+
+test("an escape with ends: 'condition' leaves the Restrained that another lasting effect also holds in place", () => {
+  const s = entangled();
+  const { fx, p } = partOf(s, "cleric");
+  s.entities.cleric.abil.str = 30; fx.escapeDc = 1;
+  const other = { id: "fx-other", name: "Other", spell: "web", source: "wizard", conc: false, lasts: null, until: null, parts: [{ target: "cleric", cond: "restrained" }] };
+  s.effects.push(other);
+  turnOf(s, "cleric");
+  const r = ok(apply(s, { type: "escape", actor: "cleric" }, DM));
+  assert.equal(r.events.find((e) => e.type === "check").success, true);
+  assert.ok(p.ended, "Entangle's part is ended");
+  assert.ok(s.entities.cleric.cond.restrained, "still Restrained");
+  assert.equal(s.entities.cleric.cond.restrained.effect, "fx-other");
+  assert.ok(!r.events.some((e) => e.type === "condEnd"), "no end of the condition is told");
+  assert.ok(effectsOf(s).includes(fx), "Entangle goes on");
 });
