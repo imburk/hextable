@@ -204,7 +204,7 @@ test("Wall of Thorns: Piercing save as it appears; Slashing save on entering or 
   const fx = fxOf(s, "Wall of Thorns");
   assert.equal(fx.zone.steps[0].onFail[0].damage, "8d8", "the later damage grows as well");
   assert.equal(fx.zone.steps[0].onFail[0].type, "slashing");
-  assert.ok(!fx.terrain.difficult && obscuredAt(s, { q: 3, r: 0, z: 0 }) === "heavy", "it blocks sight; the 4-for-1 movement is the DM's, not the engine's doubled cost");
+  assert.ok(!fx.terrain.difficult && obscuredAt(s, { q: 3, r: 0, z: 0 }) === "heavy", "it blocks sight; its 4-for-1 movement is `terrain.cost` (#1179), not Difficult Terrain");
   const told = cast.events.filter((e) => e.type === "manual" && e.spell === "wall-of-thorns").map((e) => e.text).join(" ");
   assert.match(told, /4 feet of movement for every 1 foot/);
   // B walks in: a save and Slashing damage. Out and in again the same turn: nothing more. The turn ends inside: nothing either, it already saved this turn.
@@ -213,6 +213,7 @@ test("Wall of Thorns: Piercing save as it appears; Slashing save on entering or 
   const into = ok(apply(s, { type: "move", actor: b.id, to: inW }, DM));
   assert.equal(saves(into.events, b.id).length, 1);
   assert.equal(hurt(into.events, b.id, "slashing").length, 1);
+  ok(apply(s, { type: "dash", actor: b.id }, DM));      // the wall costs 4 feet a foot (#1179): the way out and in again needs the Dash
   ok(apply(s, { type: "move", actor: b.id, to: { q: 2, r: 1 } }, DM));
   const again = ok(apply(s, { type: "move", actor: b.id, to: inW }, DM));
   assert.equal(saves(again.events, b.id).length, 0, "a creature makes the save only once a turn");

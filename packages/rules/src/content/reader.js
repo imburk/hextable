@@ -814,7 +814,7 @@ class Reading {
     const t = this.def.terrain;
     if (t === undefined) return;
     if (!isObj(t)) return this.bad('`terrain` is not an object.');
-    this.odd(t, ['difficult', 'obscured', 'lasts', 'silence', 'light', 'dark', 'globe', 'shell', 'size'], 'The terrain');
+    this.odd(t, ['difficult', 'obscured', 'lasts', 'silence', 'light', 'dark', 'globe', 'shell', 'size', 'cost', 'toward'], 'The terrain');
     if (t.difficult === 'foes' || t.difficult === 'others') {
       if (!isInt(t.size)) return this.bad(`\`terrain.difficult: "${t.difficult}"\` needs its \`size\`, the Emanation in feet.`);
       this.num('terrain.size', t.size, 'feet');
@@ -844,6 +844,14 @@ class Reading {
     if (t.light !== undefined) {
       this.num('terrain.light', t.light, 'feet');
       this.line(`The area is lit as if by a light held at its centre for as long as the spell lasts: Bright Light throughout, and Dim Light ${t.light} feet beyond it. A caster the DM keeps hidden lights nothing the players are sent.`);
+      if (!what.length) return;
+    }
+    if (t.cost !== undefined) {
+      if (!isInt(t.cost)) return this.bad('`terrain.cost` is the feet of movement a foot costs.');
+      // Not `this.num`: the reader's numbers are every number the entry holds, and `cost` is a key the number test of the SRD entries (reader.test.js) leaves out as the market's price.
+      this.line(t.toward === true
+        ? `For as long as the spell lasts, a creature in the area spends ${t.cost} feet of movement for every 1 foot it moves when the step brings it closer to the caster (measured from where the caster stands now, by the grid's distance; a step sideways or away costs what it would anyway). It holds for walking, climbing, swimming and flying, and the caster is not slowed by its own spell. It does not add to Difficult Terrain: the dearer of the two holds. A caster the party does not know of is left to the DM.`
+        : `For as long as the spell lasts, a creature that moves through the area spends ${t.cost} feet of movement for every 1 foot, walking, climbing, swimming or flying. It does not add to Difficult Terrain or overgrown ground: the dearest cost holds, and Freedom of Movement does not remove it.`);
       if (!what.length) return;
     }
     if (!what.length) return this.bad('`terrain` makes the area neither difficult, obscured, silent nor lit.');

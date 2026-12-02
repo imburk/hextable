@@ -1318,6 +1318,80 @@ test("conjure minor elementals: a party creature that walks through the aura of 
   });
 });
 
+// ---- Gust of Wind (#1179): a hidden caster's line, which doubles a step toward the caster ----
+// The cost of a foot moved closer to the caster would tell the players something is there (a refusal of a walk that would have been allowed, a shorter reach), and it also says which way the
+// caster is. `costAt` is given `shellSeen`, so a party creature walks the line of a caster it does not know of at the plain cost: the same bytes as on a bare cell. (A Wall of Thorns by a hidden
+// caster is the same guard, tested in packages/rules/test/area-move-cost.test.js.)
+const gustOf = (w, caster) => {
+  const g = byName(w, caster), fx = startEffect(w.state, { name: "Gust of Wind", spell: "gust-of-wind", source: g.id, conc: true, duration: "1 minute", level: 2 });
+  fx.parts.push({ target: g.id, ends: { on: "concentration" } });
+  const hexes = [-1, 0, 1].flatMap((r) => Array.from({ length: 14 }, (_, i) => `${i - 4},${r}`));
+  fx.terrain = { area: { shape: "line", size: 60, width: 10 }, hexes, origin: { ...g.pos }, cost: 2, toward: true };
+};
+test("gust of wind: a party creature that walks toward the hidden caster is sent the same as on a bare cell", () => {
+  twin({
+    players: ["Pat", "Sam"],
+    setup(w) {
+      const s = w.state;
+      for (const id of Object.keys(s.entities)) if (s.entities[id].side !== "party") delete s.entities[id];
+      for (const k of Object.keys(s.map.levels[0].tiles)) s.map.levels[0].tiles[k] = { t: "grass" };
+      w.must({ type: "setting", key: "autoEngage", value: false });
+      for (const [id, q, r] of [["fighter", 0, 0], ["rogue", -8, 0], ["cleric", -8, 1], ["wizard", -8, 2]]) w.must({ type: "place", actor: id, to: { q, r } });
+      Object.assign(s.entities.fighter, { owner: w.ids.Pat, ownerName: "Pat", hp: 500, maxHp: 500 });
+      Object.assign(s.entities.cleric, { owner: w.ids.Sam, ownerName: "Sam" });
+      // A fight is on, so the walk has a budget and the doubled cost would show (outside a fight a walk is not counted).
+      w.must({ type: "spawn", monster: "goblin-warrior", at: { q: -4, r: 4 }, name: "Seen" });
+      w.must({ type: "startEncounter", center: { q: 0, r: 0 }, radius: 8 });
+      turnOf(w, "fighter");
+      w.putIn();
+    },
+    steps: [
+      { by: "Pat", act: { type: "move", actor: "fighter", to: { q: 6, r: 0 } }, allowError: true },
+      { by: "Pat", act: { type: "move", actor: "fighter", to: { q: 4, r: 0 } }, allowError: true },
+      { by: "Sam", act: { type: "say", as: "cleric", text: "Did it slow you?" } },
+    ],
+  }, {
+    // Spawned outside the arena (one spawned inside joins the fight and is revealed), then stood where its line covers the walk and it is east of the fighter.
+    hide: (w) => { w.must({ type: "spawn", monster: "goblin-warrior", at: { q: -9, r: -3 }, name: "Ghost", hidden: true }); const g = byName(w, "Ghost"); g.pos = { ...g.pos, q: 9, r: 0 }; gustOf(w, "Ghost"); },
+    plain: (w) => { burn(w, { q: -9, r: -3 }); },
+  });
+});
+
+// ---- Wall of Thorns (#1179): a hidden caster's wall ----
+// A wall's zone is drawn to the party whoever cast it, so the 4-for-1 cost tells nothing more and is charged whoever the caster is. The plain world's wall is the seen goblin's, the hidden
+// world's the hidden Ghost's: a walk that costs 40 feet is refused in both, with the same bytes. If the cost hung on whether the caster is known, the fighter would be let in the hidden world.
+const thornsOf = (w, casterId) => {
+  const fx = startEffect(w.state, { name: "Wall of Thorns", spell: "wall-of-thorns", source: casterId, conc: true, duration: "10 minutes", level: 6 });
+  fx.parts.push({ target: casterId, ends: { on: "concentration" } });
+  fx.terrain = { area: { shape: "line", size: 60, width: 5, height: 10, placed: true }, hexes: Array.from({ length: 12 }, (_, i) => `5,${i - 8}`), origin: { q: 5, r: -3, z: 0 }, obscured: "heavy", cost: 4 };
+};
+test("wall of thorns: a party creature that walks into the wall of a hidden caster is sent the same as into the wall of a known one", () => {
+  twin({
+    players: ["Pat", "Sam"],
+    setup(w) {
+      const s = w.state;
+      for (const id of Object.keys(s.entities)) if (s.entities[id].side !== "party") delete s.entities[id];
+      for (const k of Object.keys(s.map.levels[0].tiles)) s.map.levels[0].tiles[k] = { t: "grass" };
+      w.must({ type: "setting", key: "autoEngage", value: false });
+      for (const [id, q, r] of [["fighter", 0, 0], ["rogue", -8, 0], ["cleric", -8, 1], ["wizard", -8, 2]]) w.must({ type: "place", actor: id, to: { q, r } });
+      Object.assign(s.entities.fighter, { owner: w.ids.Pat, ownerName: "Pat", hp: 500, maxHp: 500 });
+      Object.assign(s.entities.cleric, { owner: w.ids.Sam, ownerName: "Sam" });
+      w.must({ type: "spawn", monster: "goblin-warrior", at: { q: -4, r: 4 }, name: "Seen" });
+      w.must({ type: "startEncounter", center: { q: 0, r: 0 }, radius: 8 });
+      turnOf(w, "fighter");
+      w.putIn();
+    },
+    steps: [
+      { by: "Pat", act: { type: "move", actor: "fighter", to: { q: 5, r: 0 } }, allowError: true },
+      { by: "Pat", act: { type: "move", actor: "fighter", to: { q: 4, r: 0 } }, allowError: true },
+      { by: "Sam", act: { type: "say", as: "cleric", text: "Did it slow you?" } },
+    ],
+  }, {
+    hide: (w) => { w.must({ type: "spawn", monster: "goblin-warrior", at: { q: -9, r: -3 }, name: "Ghost", hidden: true }); thornsOf(w, byName(w, "Ghost").id); },
+    plain: (w) => { burn(w, { q: -9, r: -3 }); thornsOf(w, byName(w, "Seen").id); },
+  });
+});
+
 // ---- Globe of Invulnerability (#786 wave 3b part 1): a hidden creature inside the barrier, and a spell cast from outside at the area ----
 // The barrier leaves the inside out of the area by place, so a hidden creature there is neither hit nor found by it: the same bytes as a bare cell.
 test("globe of invulnerability: a spell cast from outside at an area over a hidden creature inside the barrier is sent the same as over a bare cell", () => {
