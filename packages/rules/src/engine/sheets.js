@@ -275,7 +275,7 @@ export function redrain(s, t, ev) {
   if (lintRecord(d.record, { spells: SPELLS }).length) return;
   // Only what is worked out from the scores is laid over the creature: never Hit Points, maximum, size, conditions or resources (Enlarge, Aid and the DM's own numbers stand). `uses` is
   // carried the way `carryPlay` does it (a feature's maximum may follow a score; what was spent stays spent).
-  const fresh = makeEntity(d.record, { id: t.id, kind: 'pc', side: t.side, pos: t.pos, owner: t.owner, ownerName: t.ownerName });
+  const fresh = makeEntity(d.record, { id: t.id, kind: 'pc', side: t.side, pos: t.pos });      // only its derived numbers are used (below), so who controls it is not passed
   carryPlay(t, fresh, d.record, t.sheet, d.taken);
   for (const k of ['ac', 'acBase', 'attacks', 'feats', 'features']) { if (fresh[k] !== undefined) t[k] = fresh[k]; else delete t[k]; }
   for (const [id, n] of Object.entries(fresh.uses ?? {})) if (t.uses && id in t.uses) t.uses[id] = n;
