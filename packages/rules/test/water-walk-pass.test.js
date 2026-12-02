@@ -145,3 +145,15 @@ test("Water Walk: a walker that falls from height onto the water ends up under t
   ok(apply(u, { type: "say", as: "fighter", text: "Whoa." }, DM));
   assert.equal(pos(u).z, 0, "without the spell it lands on the surface as before");
 });
+
+test("Water Walk: a move from a budget not its own turn's (a legendary action's) cannot pass between the surface and the liquid", async () => {
+  const { legendaryMove } = await import("../src/engine/movement.js");
+  const s = walker();
+  ok(go(s, 2, 0));                                                    // on the surface, out of a fight
+  fight(s);
+  const other = Object.keys(s.entities).find((id) => id !== "fighter" && s.entities[id].side !== "party");
+  turnOf(s, other);
+  const before = JSON.stringify(s.entities.fighter.pos), give = { move: 30, dashes: 0, diagonals: 0, out: true };
+  assert.throws(() => legendaryMove(s, { type: "move", actor: "fighter", to: { q: 2, r: 0, z: -5 } }, DM, [], give), /only on its own turn/);
+  assert.equal(JSON.stringify(s.entities.fighter.pos), before);
+});

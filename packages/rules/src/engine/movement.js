@@ -12,7 +12,7 @@ import { CONTENT, TILES } from '../content/index.js';
 import { SIZES } from '../content/sizes.js';
 import { SIZES as SIZE_LIST } from '../content/schema.js';
 import { actTime, ARENA_RADIUS, ask, blocked, clear, control, current, ent, fail, fighters, fleetFree, fleetOf, hostile, inFight, less, living, mountOf, need, payAction, riderOf, spot, steering, turnBudget, unblocked, up } from './shared.js';
-import { circlesFor, shellSeen, shellsFor, creatureType, airspace, aloft, flies, held, along, beyond, footingOf, dragBlocked, draggedBy, landingFits, pullFeet, riderLanding, below, carry, fitsOn, partnerOf, byMarch, KEEP_UP, peril, captureSlots, frameOf, presetSlots, SHAPES, slotPoint, slotsFor, validSlot, walkFace, feetLeft, findable, findDC, inItsFight, joinEncounter, lookAround, moveOptions, NOTICE_FEET, objectName, objectZ, reveal, route, setObject, trailOf, unfollow, unhide , passes} from './world.js';
+import { circlesFor, shellSeen, shellsFor, creatureType, airspace, aloft, flies, held, along, beyond, footingOf, dragBlocked, draggedBy, landingFits, pullFeet, riderLanding, below, carry, fitsOn, partnerOf, byMarch, KEEP_UP, peril, captureSlots, frameOf, presetSlots, SHAPES, slotPoint, slotsFor, validSlot, walkFace, feetLeft, findable, findDC, inItsFight, joinEncounter, lookAround, moveOptions, NOTICE_FEET, objectName, objectZ, reveal, route, setObject, trailOf, unfollow, unhide, passes } from './world.js';
 import { abilityCheck, condition, passive } from './rolls.js';
 import { difficultAt, inShell, shellsOf } from '../terrain.js';
 import { endEffect } from '../durations.js';
@@ -268,7 +268,7 @@ function walk(s, e, reach, tk, ev, fighting, bud = s.encounter?.budget, unseen =
     const k = key(step);
     // Water Walk: the Bonus Action for passing between the surface and the liquid is spent as the step is taken (`move` checked it); a walk that no longer has one stops here.
     const passing = fighting && s.encounter && !bud?.free && passes(s, e, prev, step);
-    if (passing && (s.encounter.budget.bonus < 1 || blocked(s, e, 'bonus'))) { flush(); ev.push({ type: 'note', id: e.id, text: `${e.name} has no Bonus Action to pass between the surface and the liquid (Water Walk) and stops` }); break; }
+    if (passing && (bud !== s.encounter.budget || current(s) !== e.id || s.encounter.budget.bonus < 1 || blocked(s, e, 'bonus'))) { flush(); ev.push({ type: 'note', id: e.id, text: `${e.name} has no Bonus Action to pass between the surface and the liquid (Water Walk) and stops` }); break; }
     if (passing) s.encounter.budget.bonus--;
     const was = e.pos, zonesBefore = snapshot(s);
     e.pos = step; seg.push(step); prev = step; walked.push(step);
@@ -706,6 +706,8 @@ function moveOn(s, a, ctx, ev, own) {
     // Water Walk: each step between the surface of the water and the liquid takes a Bonus Action (docs/specs/fly-swim-control.md, "Build notes (Water Walk)"); refused before anything moves. Outside a fight none is counted.
     if (fighting && !bud?.free) {
       const way = route(reach, tk), owed = way.filter((st, i) => passes(s, e, i ? way[i - 1].h : e.pos, st.h)).length;
+      // Only on its own turn, from its own budget: a legendary action's move, a steed's or a move owed to it out of turn has no Bonus Action of its own to spend.
+      if (owed > 0 && (bud !== s.encounter.budget || current(s) !== e.id)) fail(`${e.name} can pass between the surface of the water and the liquid (Water Walk) only on its own turn, with its Bonus Action.`);
       if (owed > 0) { if (s.encounter.budget.bonus < owed || blocked(s, e, 'bonus')) fail(`${e.name} needs ${owed === 1 ? 'a Bonus Action' : `${owed} Bonus Actions`} to pass between the surface of the water and the liquid (Water Walk): it has ${s.encounter.budget.bonus < 1 ? 'none' : 'too few'} left this turn.`); }
     }
     if (dragFirst(s, e, route(reach, tk), e.side === 'party' ? unseen : null, ev)) return;
