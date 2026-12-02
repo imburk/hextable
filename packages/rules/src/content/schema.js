@@ -462,7 +462,10 @@ function lintZone(e, say, action = false) {
   const z = e.zone;
   if (z === undefined) return;
   if (!z || typeof z !== 'object' || Array.isArray(z)) return say('`zone` must be an object');
-  for (const k of Object.keys(z)) if (!['on', 'once', 'atCast', 'spare', 'budget', 'effects', 'move', 'seen', 'foes', 'hold', 'with', 'beside', 'ward', 'caster', 'still', 'drift', 'wane', 'phases'].includes(k)) say(`\`zone.${k}\` is not something a zone has`);
+  for (const k of Object.keys(z)) if (!['on', 'once', 'atCast', 'spare', 'budget', 'effects', 'move', 'seen', 'foes', 'hold', 'with', 'beside', 'ward', 'caster', 'still', 'drift', 'wane', 'phases', 'anchor'].includes(k)) say(`\`zone.${k}\` is not something a zone has`);
+  // `anchor: "caster"` (Gust of Wind, #1189; docs/specs/rules-expansion.md, "Build notes: a Line that goes with its caster (#1189)"): a Line that "blasts from you": it is laid out again from where the caster stands, in the direction it was given, whenever the
+  // caster's place changes, and the caster may turn it with a Bonus Action (`again: { time: "bonus", turn: true }`). A lasting spell aimed at its caster whose area is a Line that starts from the caster (not a wall), and nothing else about the zone moves it.
+  if (z.anchor !== undefined && !(z.anchor === 'caster' && !action && e.duration !== 'instant' && e.range === 'self' && e.target?.area?.shape === 'line' && !e.target.area.placed && !e.target.area.count && z.move === undefined && z.drift === undefined && z.with === undefined && z.ward === undefined && z.phases === undefined && z.hold === undefined)) say('`zone.anchor` is "caster", on the zone of a lasting spell with range self whose area is a Line that starts from the caster (not a wall), and that does not roll, drift, move with its caster by `with`, guard or hold');
   // `ward: true` (Magic Circle): the zone is a barrier, not something that goes off: it has no `on`, and the cast's `choice` is the types it works against (docs/specs/rules-expansion.md, "Build notes: wave 5 part 3").
   // `ward: 'bar'` (Hallow): a barrier only: the chosen kinds cannot willingly enter (teleporting in is refused with no save) or give a target inside the Charmed or Frightened condition; no Disadvantage on attack rolls, and it has no reverse. A sphere or a cylinder.
   if (z.ward !== undefined && !((z.ward === true ? e.target?.area?.shape === 'cylinder' : z.ward === 'bar' && ['sphere', 'cylinder'].includes(e.target?.area?.shape)) && !action && e.choice?.of === 'ward' && z.on === undefined && Object.keys(z).length === 1)) say('`zone.ward` is true (a cylinder) or "bar" (a sphere or a cylinder), alone, on a spell whose `choice` is of `ward`');
@@ -1376,7 +1379,7 @@ function lintLater(e, g, say, key = 'again') {
   const sub = (m) => say(`in \`${key}\`: ${m}`);
   const missing = ['target', 'range', 'effects'].filter((k) => g[k] === undefined);
   if (missing.length) say(`\`${key}\` with steps or an aim of its own has \`target\`, \`range\` and \`effects\`, all three (${missing.map((k) => `\`${k}\``).join(' and ')} ${missing.length === 1 ? 'is' : 'are'} missing): its own steps at the spell's aim, or the spell's steps at another aim, are not built`);
-  for (const k of ['aim', 'open', 'move', 'moves', 'unsaved']) if (g[k] !== undefined) say(`\`${key}.${k}\` is not for a later action with steps and an aim of its own (\`target\`, \`range\`, \`effects\`): it is aimed anew each time, at its own target`);
+  for (const k of ['aim', 'open', 'move', 'moves', 'turn', 'unsaved']) if (g[k] !== undefined) say(`\`${key}.${k}\` is not for a later action with steps and an aim of its own (\`target\`, \`range\`, \`effects\`): it is aimed anew each time, at its own target`);
   for (const k of ['hit', 'reaction']) if (e[k] !== undefined) say(`a later action with steps and an aim of its own is not for a spell with \`${k}\``);
   if (missing.length) return;
   const d = laterDef(e, g), t = g.target;
@@ -1411,7 +1414,7 @@ function lintAgain(e, say) {
   const g = e.again;
   if (g === undefined) return;
   if (!g || typeof g !== 'object' || Array.isArray(g)) return say('`again` is { time: "action" | "bonus", aim?: "new" | "same", open?: true }, or { time, target, range, effects, higher? } for steps and an aim of its own, or, on a spell with a zone, { time, move: feet }');
-  for (const k of Object.keys(g)) if (!['time', 'aim', 'open', 'move', 'moves', 'unsaved', 'ends', 'other', ...AGAIN_OWN].includes(k)) say(`\`again.${k}\` is not something a later action has`);
+  for (const k of Object.keys(g)) if (!['time', 'aim', 'open', 'move', 'moves', 'turn', 'unsaved', 'ends', 'other', ...AGAIN_OWN].includes(k)) say(`\`again.${k}\` is not something a later action has`);
   if (!AGAIN_TIMES.includes(g.time)) say(`\`again.time\` is one of ${AGAIN_TIMES.join(', ')}`);
   if (g.aim !== undefined && !AGAIN_AIMS.includes(g.aim)) say(`\`again.aim\` is one of ${AGAIN_AIMS.join(', ')}`);
   if (!(isDuration(e.duration) && e.duration !== 'instant')) say('`again` is for a spell with a duration: the later action works while its lasting effect runs');
@@ -1449,8 +1452,16 @@ function lintAgain(e, say) {
     let saves = false; walkSteps(e.effects, (st) => { if (st && typeof st === 'object' && 'save' in st) saves = true; });
     if (!(e.target?.creature && !e.target.area && saves)) say('`again.unsaved` is for a spell aimed at creatures that calls for a saving throw: it is those that succeeded on one it keeps from being aimed at again');
   }
+  // `turn: true` (Gust of Wind, #1189): the later action turns the Line of a zone whose `anchor` is the caster: a Bonus Action that names a new direction (`hex`), on a later turn than the cast.
+  if (g.turn !== undefined) {
+    if (g.turn !== true) say('`again.turn` is true or left out');
+    if (g.time !== 'bonus') say('`again.turn` is a Bonus Action: `again.time` is "bonus"');
+    if (e.zone?.anchor !== 'caster') say('`again.turn` is for a spell whose zone is anchored to its caster (`zone.anchor: "caster"`): it turns the Line');
+    if (g.aim !== undefined || g.open !== undefined || g.move !== undefined || g.moves !== undefined || g.unsaved !== undefined || g.ends !== undefined || g.other !== undefined || own) say('`again.turn` stands alone: it has no `aim`, `open`, `move`, `moves`, `unsaved`, `ends`, `other` or steps of its own');
+  }
   // A spell with a zone whose later action has no steps of its own (those return above, #1044): it moves the area (`move`), and nothing else. Which steps would run again beside a zone, the cast's or the zone's, has one answer in the SRD (the zone's, where the area moves to).
-  if (e.zone !== undefined) {
+  if (e.zone !== undefined && g.turn === true) { /* a Line turned where it stands: checked above */ }
+  else if (e.zone !== undefined) {
     const a = e.target?.area;
     if (g.move === undefined) say('`again` on a spell with a zone is { time, move: feet }: the later action moves the area, and the zone\'s own steps go off where it moves to. Running the cast\'s steps again beside a zone is not built; a later action with steps and an aim of its own (`target`, `range`, `effects`) stands beside a zone as it does without one');
     else if (!(isInt(g.move) && g.move >= 5 && g.move <= 120 && g.move % 5 === 0)) say('`again.move` is feet, 5 to 120, a multiple of 5');
@@ -4022,12 +4033,12 @@ const SHAPES = {
   value: { what: 'a modifier value', keys: [...AMOUNT_KEYS, 'rolled', 'base', 'ability', 'speed'] },
   scope: { what: 'a scope', keys: ['skill', 'ability', 'condition', 'tool', 'sense', 'surface'] },
   ends: { what: 'an ending', keys: ['on', 'after', 'of', 'by', 'save', 'at', 'dc', 'orDamaged', 'keeps', 'whole', 'tally', 'onFails', 'stays'] },
-  again: { what: 'a spell\'s later action', keys: ['time', 'aim', 'open', 'move', 'moves', 'unsaved', 'target', 'range', 'effects', 'higher', 'ends', 'other'] },
+  again: { what: 'a spell\'s later action', keys: ['time', 'aim', 'open', 'move', 'moves', 'turn', 'unsaved', 'target', 'range', 'effects', 'higher', 'ends', 'other'] },
   other: { what: 'a spell\'s second later action', keys: ['target', 'range', 'effects', 'higher'] },
   higher: { what: 'casting higher', keys: ['level', 'targets', 'slot', 'range', 'duration'] },
   slot: { what: 'casting with a higher slot', keys: ['damage', 'heal', 'tempHp', 'times', 'targets', 'value', 'hours', 'size', 'allDamage'] },
   choice: { what: 'a choice', keys: ['of', 'from'] },
-  zone: { what: 'a zone', keys: ['on', 'once', 'atCast', 'spare', 'budget', 'effects', 'move', 'seen', 'foes', 'hold', 'with', 'beside', 'ward', 'caster', 'still', 'drift', 'wane', 'phases'] },
+  zone: { what: 'a zone', keys: ['on', 'once', 'atCast', 'spare', 'budget', 'effects', 'move', 'seen', 'foes', 'hold', 'with', 'beside', 'ward', 'caster', 'still', 'drift', 'wane', 'phases', 'anchor'] },
   phase: { what: 'a phase of a zone', keys: ['from', 'to', 'effects', 'terrain', 'manual'] },
   drift: { what: 'how a zone drifts', keys: ['feet', 'choose', 'carry'] },
   wane: { what: 'how a wall wanes', keys: ['height', 'dice'] },
@@ -4585,11 +4596,11 @@ export const HOMEBREW_TYPES = Object.freeze({
   scope: { skill: 's', ability: 's', condition: 's', tool: 's', sense: 's', surface: 's' },
   ends: { on: 's', after: 's', of: 's', by: 's', save: 's', at: 's', dc: 'i', orDamaged: 'b', keeps: 'b', whole: 'b', tally: 'i', onFails: 'a', stays: 'b' },
   higher: { level: 'o', targets: 'o', slot: 'o', range: 'o', duration: 'o' },
-  again: { time: 's', aim: 's', open: 'b', move: 'i', moves: 'b', unsaved: 'b', target: 'o', range: 'i|s', effects: 'a', higher: 'o', ends: 'b', other: 'o' },
+  again: { time: 's', aim: 's', open: 'b', move: 'i', moves: 'b', turn: 'b', unsaved: 'b', target: 'o', range: 'i|s', effects: 'a', higher: 'o', ends: 'b', other: 'o' },
   other: { target: 'o', range: 'i|s', effects: 'a', higher: 'o' },
   slot: { damage: 'd', heal: 'd', tempHp: 'd', times: 'i', targets: 'i', value: 'i', hours: 'i', size: 'i', allDamage: 'b' },
   choice: { of: 's', from: 's[]' },
-  zone: { on: 's[]', once: 's', atCast: 'b', spare: 'b', budget: 'i', effects: 'a', move: 'i', seen: 'b', foes: 'b', hold: 'b', with: 's', beside: 'o', ward: 'b|s', caster: 'a', still: 'b', drift: 'o', wane: 'o', phases: 'a' },
+  zone: { on: 's[]', once: 's', atCast: 'b', spare: 'b', budget: 'i', effects: 'a', move: 'i', seen: 'b', foes: 'b', hold: 'b', with: 's', beside: 'o', ward: 'b|s', caster: 'a', still: 'b', drift: 'o', wane: 'o', phases: 'a', anchor: 's' },
   phase: { from: 'i', to: 'i', effects: 'a', terrain: 'o', manual: 's' },
   drift: { feet: 'i', choose: 'b', carry: 'b' },
   wane: { height: 'i', dice: 'i' },
