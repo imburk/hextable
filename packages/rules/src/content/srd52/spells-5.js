@@ -139,7 +139,7 @@ export const spells5 = [
     effects: [{"save":"con","onFail":[{"damage":"11d8","type":"necrotic"},{"condition":"poisoned","ends":{"on":"save","save":"con","at":"turnEnd","tally":3},"cureSave":"con"},{"modifier":{"on":"save","op":"disadvantage","scope":{"ability":"chosen"}},"whileCond":"poisoned"}]}],
     roll: "save:con",
     tier: "auto", checked: true,
-    text: "A touched creature makes a Constitution save or takes necrotic damage and is poisoned. The caster picks one ability when casting: while poisoned, the target has Disadvantage on saves with it. The target saves again at the end of each of its turns, counting successes and failures: three successes end the spell on it, three failures stop the saves and the spell lasts its 7 days. An effect that would end the poisoned condition (Lesser Restoration, Greater Restoration, Heal) first needs the target to succeed on a Constitution save, rolled against the caster's spell save DC (the SRD names no DC); on a failure the condition stays. The DM taking the condition off is not an effect and needs no save.",
+    text: "A touched creature makes a Constitution save or takes necrotic damage and is poisoned; the caster picks one ability, and while poisoned the target has Disadvantage on saves with it. It saves again at the end of each of its turns: three successes end the spell on it, three failures stop the saves and it lasts 7 days. An effect that would end the poisoned condition first needs a Constitution save (against the caster's spell save DC); on a failure it stays. The DM removing it needs none.",
   },
   {
     id: "creation", name: "Creation", source: "SRD 5.2.1",
