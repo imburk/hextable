@@ -151,6 +151,16 @@ test("a failed repeat keeps the bar and the next save is another 30 days on; a l
   assert.equal(s.effects.find((x) => x.spell === "befuddlement").parts[0].noCast.next, start + 150 * DAY);
 });
 
+test("Legendary Resistance applies to the repeated save: a failure it chooses to succeed at ends the bar, and the use is counted", () => {
+  const s = field(-20); beddle(s);
+  s.entities.cleric.legendary = { resistance: { day: 3 } };
+  const ev = hours(s, 30 * DAY);
+  const sv = ev.find((e) => e.type === "save" && e.id === "cleric");
+  assert.ok(sv && sv.resisted === true && sv.success === true, JSON.stringify(sv));
+  assert.equal(s.entities.cleric.legend.resisted, 1);
+  assert.equal(barred(s), undefined);
+});
+
 test("a creature that died is not rolled for, and a long rest is time too (8 hours, no save)", () => {
   const s = field(-20); beddle(s);
   ok(apply(s, { type: "rest", kind: "long" }, DM));

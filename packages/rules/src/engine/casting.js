@@ -15,7 +15,7 @@ import { able, ask, BOND_MAX, castAbilOf, control, current, ent, ownerOf, clear,
 import { carryPlan, targetable, aimArea, aimObject, aimWall, areaHexes, below, feetLeft, creatureType, creatures, lookAround, objectShown, panelCells, panelCuts, shellSeen, fitsOn, placeCreature, reveal, roomAt, showPlace, summonCaster, unhide } from './world.js';
 import { barriers, crosses, objectBlocks, objectDef, objectSegment } from '../walls.js';
 import { lintMap, MAP_LIMITS } from '../map.js';
-import { boundEffect, savingThrow, settle, slotsFor, spellOffer } from './rolls.js';
+import { boundEffect, resistFailure, savingThrow, settle, slotsFor, spellOffer } from './rolls.js';
 import { timePasses } from './travel.js';
 import { beastWhy, castReaction, CORPSE, checkEnd, confusedOnly, HOOKS, KIT, counterWindow, seesFor, damage, wardCheck, engage, oneOf, reactAgainst, resolve, startEncounter, strikesFirst, strikeStart, summonCount, summonMade, thenFight } from './resolve.js';
 import { roll } from '../rng.js';
@@ -51,8 +51,10 @@ ON.after = (s, ev, fx, mark, atStart) => {
 // True when it passed.
 ON.noCast = (s, ev, fx, p, t) => {
   const { used, ...sv } = savingThrow(s, t, p.noCast.save, p.noCast.dc, null, null, null, null, null, null, true);
-  ev.push({ type: 'save', id: t.id, abil: p.noCast.save, dc: p.noCast.dc, ...sv, against: fx.name });
+  const saved = { type: 'save', id: t.id, abil: p.noCast.save, dc: p.noCast.dc, ...sv, against: fx.name };
+  ev.push(saved);
   useUp(s, ev, used ?? []);
+  resistFailure(s, t, sv, { matters: true }, ev, saved);          // Legendary Resistance: keeping the bar is what the failure would cost it
   return sv.success === true;
 };
 
