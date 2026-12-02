@@ -403,9 +403,13 @@ function gather(sheet) {
 // ---------- the record ----------
 
 export function derive(sheet, opts = {}) {
-  const { ks, c, level, chosen, feats, G, abil, armourWords, weaponWords, featSkills, featTools, held, suit, shieldItem, trainedSuit, picks, pb } = gather(sheet);
+  const { ks, c, level, chosen, feats, G, abil: abilFull, armourWords, weaponWords, featSkills, featTools, held, suit, shieldItem, trainedSuit, picks, pb } = gather(sheet);
   const multi = ks.length > 1;
   const why = {};
+  // A score lowered by a drain (`opts.lost`, the creature's `abilLost`: docs/specs/rules-expansion.md, #1187): everything worked out from a score below (attacks, Armor Class, features' numbers, the
+  // spell DC) reads the lowered one, at least 1 (a score of 0 is a death, which the engine keeps as `dead`). Hit Points and what is counted from the unlowered scores (`abilFull`) are not touched.
+  const abil = { ...abilFull }, taken = {};
+  for (const [a, n] of Object.entries(opts?.lost ?? {})) if (ABILITIES.includes(a) && Number.isInteger(n) && n > 0) { const take = Math.min(n, Math.max(0, abil[a] - 1)); if (take > 0) { abil[a] -= take; taken[a] = take; } }
   // Magic armour or a magic Shield worn is the armour or Shield (validate refuses a second); its bonus only with the Attunement it needs.
   const armour = suit ? itemBase(suit.def, suit.x) : sheet.armour ? CONTENT.armour[sheet.armour] : null, gone = typeof sheet.shield === 'string' && !sheet.shieldStowed && !shieldEntry(sheet),
     shield = (!!sheet.shield && !sheet.shieldStowed && !gone) || !!shieldItem;   // a Shield id whose entry is not loaded (a pack removed) is no Shield held
@@ -419,7 +423,7 @@ export function derive(sheet, opts = {}) {
   // Hit Points: the Hit Die's highest number at level 1, its fixed value after; each level adds the
   // Constitution modifier, at least 1 Hit Point a level (SRD "Gaining a Level"). Another class's
   // levels add its own fixed value; only the first class gives the level 1 Hit Points (Multiclassing).
-  const con = mod(abil.con);
+  const con = mod(abilFull.con);
   let hp = 0;
   why.hp = [];
   let unrolledHp = 0;                              // levels a rolled table has still to roll (0 at a fixed table)
@@ -437,7 +441,7 @@ export function derive(sheet, opts = {}) {
       : multi ? `${fixed} for each of ${unrolled} ${k.c.name} level${unrolled === 1 ? '' : 's'}${i === 0 ? ' after the first' : ''}` : `${fixed} for each of ${unrolled} more levels`);
   });
   why.hp.push(`Constitution ${signed(con)} a level${scoreBonusOf(sheet, 'con') ? ` (score includes the DM's bonus of +${scoreBonusOf(sheet, 'con')})` : ''}`);
-  for (const x of feats) if (x.f.grants?.hp) { const n = amount(x.f.grants.hp, x.cls.c, x.cls.level, abil); hp += n; why.hp.push(`${x.f.name} ${signed(n)}`); }
+  for (const x of feats) if (x.f.grants?.hp) { const n = amount(x.f.grants.hp, x.cls.c, x.cls.level, abilFull); hp += n; why.hp.push(`${x.f.name} ${signed(n)}`); }
 
   // Armor Class: the armour's, or 10 + Dexterity, or the best Unarmored Defense; a Shield adds its entry's number if
   // trained (and not for a formula that forbids it); Defense adds 1 in armour.
@@ -773,6 +777,7 @@ export function derive(sheet, opts = {}) {
   // Ability scores: as typed, and what each feat added.
   why.abil = chosen.filter((y) => points(y).length).map((y) => `${y.def.name}: ${points(y).map(([a, n]) => `${nice(a)} +${n}`).join(', ')}`);
   const dm = ABILITIES.filter((a) => scoreBonusOf(sheet, a));
+  for (const [a, n] of Object.entries(taken)) why.abil.push(`Drained: ${ABILITY_NAMES[a]} −${n}`);
   if (dm.length) why.abil.push(`DM bonus: ${dm.map((a) => `${ABILITY_NAMES[a]} +${scoreBonusOf(sheet, a)}`).join(', ')}`);
   // The species: what it is, its lineage, the ability its spells would use; or that its entry is not loaded here (Decision 5).
   if (sp) {
@@ -782,7 +787,7 @@ export function derive(sheet, opts = {}) {
   } else if (spGone.length) why.species = [`Species "${spGone[0].id.slice(0, 60)}": its entry is not loaded at this table, so it gives no traits.`];
   // A sheet made before species were entered that took an Origin feat at the species' place keeps it (S4, question Q3), and says so.
   else if (Array.isArray(sheet.feats) && sheet.feats.some((x) => x && typeof x === 'object' && x.at === 'species')) why.species = ['No species is named on the sheet: the Origin feat taken at the species\' place is kept until one is.'];
-  return { record, why, unrolledHp, missing: [...missingOf(sheet), ...spGone] };
+  return { record, why, unrolledHp, taken, missing: [...missingOf(sheet), ...spGone] };
 }
 
 // ---------- what is wrong with a sheet ----------

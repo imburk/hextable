@@ -45,11 +45,20 @@ const cursedBy = (s, t) => effectsOf(s).find((x) => SPELLS[x.spell]?.def.choice?
 const typeOfGiver = (e) => e.type ?? CONTENT.monsters[e.tpl]?.type ?? (e.kind === 'pc' ? 'humanoid' : null);
 // An `abilityDrop` step (#1158, docs/specs/rules-expansion.md): the creature's score in `ability` goes down by `dice` rolled, by no more than it has. The creature's own score is lowered (in a form, `form.kept.abil`:
 // the form's is the stat block's); `abilLost` keeps the total taken, so a rebuild from the sheet and Greater Restoration have it. At 0 the creature dies, as a `kill` step does it.
+// A creature with no sheet (a monster) has its saves and skills from the stat block outright (`saveBonus`, `skillBonus`): the one for the drained ability moves by the change of modifier. Its attacks it
+// leaves (a stat block does not say which ability an attack used; the Swipe's `manual` step tells the DM). A character with a sheet is made again from it (sheets.js `redrain`).
+const shiftBonuses = (t, ability, was, now) => {
+  const d = Math.floor((now - 10) / 2) - Math.floor((was - 10) / 2), own = t.form?.kept ?? t;
+  if (!d || t.sheet) return;
+  if (Number.isInteger(own.saveBonus?.[ability])) own.saveBonus[ability] += d;
+  for (const [k, a] of Object.entries(SKILLS)) if (a === ability && Number.isInteger(own.skillBonus?.[k])) own.skillBonus[k] += d;
+};
 export function abilityDrop(s, t, { ability, dice }, ev) {
   const own = t.form?.kept?.abil ?? t.abil, was = own?.[ability];
   if (!Number.isInteger(was) || was <= 0) return;
   const r = roll(s, dice), n = Math.min(was, Math.max(0, r.total));
   own[ability] = was - n;
+  shiftBonuses(t, ability, was, was - n);
   if (n > 0) (t.abilLost ??= {})[ability] = (t.abilLost[ability] ?? 0) + n;
   ev.push({ type: 'abilDrop', id: t.id, ability, amount: n, score: own[ability], ...r });
   if (own[ability] > 0 || t.dead) return;
@@ -66,6 +75,7 @@ export function cure(s, t, list, ev) {
       if (!kinds.length) continue;
       const k = kinds[0], n = t.abilLost[k];
       const back = Math.max(0, Math.min(n, 30 - own[k]));      // at most what was taken, and no score past 30 (the SRD's greatest), if a hand-typed record raised it since
+      shiftBonuses(t, k, own[k], own[k] + back);
       own[k] += back; delete t.abilLost[k];
       if (!Object.keys(t.abilLost).length) delete t.abilLost;
       ev.push({ type: 'abilDrop', id: t.id, ability: k, amount: -back, score: own[k] });
@@ -425,7 +435,7 @@ export function acBaseOf(t) {
   const had = BASES.get(t.sheet);
   if (had && had.ac === t.ac && had.armour === (t.armour ?? 'none')) return had.base;
   try {
-    const d = derive(t.sheet);
+    const d = derive(t.sheet, { lost: t.abilLost });
     if (d.missing?.length || !Number.isInteger(d.record.acBase) || d.record.ac !== t.ac || (d.record.armour ?? 'none') !== (t.armour ?? 'none')) return null;
     BASES.set(t.sheet, { ac: t.ac, armour: t.armour ?? 'none', base: d.record.acBase });
     return d.record.acBase;

@@ -112,7 +112,7 @@ const cleanSpeedSet = (rec) => {
 };
 export function noteSpeed(e, mode, feet, hover) {
   let base = null;
-  if (e.sheet) { try { base = derive(e.sheet).record; } catch { base = null; } }      // no baseline (a sheet that will not derive): the grant is kept
+  if (e.sheet) { try { base = derive(e.sheet, { lost: e.abilLost }).record; } catch { base = null; } }      // no baseline (a sheet that will not derive): the grant is kept
   const rec = cleanSpeedSet(e.speedSet);
   const sheetFeet = base ? (mode === 'walk' ? base.speed : base.speeds?.[mode] ?? 0) : null;
   if (feet === sheetFeet) delete rec[mode]; else rec[mode] = feet;
@@ -179,20 +179,22 @@ function keepAway(e, fresh, sheet) {
   }
   if (Object.keys(out).length) fresh.usesAway = out;
 }
-export function carryPlay(e, fresh, record, sheet) {
+export function carryPlay(e, fresh, record, sheet, taken) {
   // A creature at 0 Hit Points, or dead, stays at 0 (and `dead` is carried below): a new maximum does not stand it up. One above 0 keeps
   // its damage, and at least 1.
   const lost = e.maxHp - e.hp;
   // A Hit Point maximum lowered by a drain (`maxHp` step: `maxLost`) stays lowered: the new maximum less the reduction, at least 1; a Long Rest gives it back (rests.js).
   if (e.maxLost > 0) { fresh.maxLost = Math.min(e.maxLost, Math.max(0, fresh.maxHp - 1)); fresh.maxHp -= fresh.maxLost; if (!fresh.maxLost) delete fresh.maxLost; }
   if (fresh.maxLost && e.maxLostHits) fresh.maxLostHits = e.maxLostHits;
-  // An ability score lowered by a drain (`abilityDrop` step: `abilLost`) stays lowered: the sheet's score less the reduction, at least 1 (a score of 0 is a death, kept as `dead` is). A hand-typed record (no sheet) is the DM's word:
-  // the form sends the shown, lowered scores back, so they stand and the record of the reduction is carried as it was.
+  // An ability score lowered by a drain (`abilityDrop` step: `abilLost`) stays lowered. `remake` makes a creature from its sheet with the reduction already taken off before `derive` (its `lost`), and passes `taken`, what it took.
+  // Called without `taken` (a sheet given but not derived with the reduction) the sheet's score is lowered here, at least 1 (a score of 0 is a death, kept as `dead` is).
+  // A hand-typed record (no sheet) is the DM's word: the form sends the shown, lowered scores back, so they stand and the record of the reduction is carried as it was.
   if (e.abilLost) {
     fresh.abilLost = {};
     for (const [k, n] of Object.entries(e.abilLost)) {
-      const take = sheet !== undefined && Number.isInteger(fresh.abil?.[k]) ? Math.min(n, Math.max(0, fresh.abil[k] - 1)) : n;
-      if (sheet !== undefined && Number.isInteger(fresh.abil?.[k])) fresh.abil[k] -= take;
+      const here = sheet !== undefined && Number.isInteger(fresh.abil?.[k]);
+      const take = taken !== undefined ? taken[k] ?? 0 : here ? Math.min(n, Math.max(0, fresh.abil[k] - 1)) : n;
+      if (here && taken === undefined) fresh.abil[k] -= take;
       if (take > 0) fresh.abilLost[k] = take;
     }
     if (!Object.keys(fresh.abilLost).length) delete fresh.abilLost;
@@ -240,6 +242,9 @@ export function tellMissing(ev, e, sheet) {
   for (const m of sheet ? missingSpeciesOf(sheet) : []) ev.push({ type: 'manual', actor: e.id, name: e.name, partial: true, text: `${e.name}: its species "${m.id.slice(0, 60)}" is not loaded at this table, so it has none of its species traits until its pack is added again.` });
 }
 export function remake(s, e, record, sheet, ev) {
+  let taken;
+  // A drained creature is made again with its reduction taken off the sheet's scores before `derive` works out what it can (attacks, Armor Class, ...): one source of truth (#1187).
+  if (sheet && e.abilLost) { const d = derive(sheet, { ...hpOpts(s), lost: e.abilLost }); record = d.record; taken = d.taken; }
   !e.form || fail(`${e.name} is in the form of a ${e.form.name}. Leave the form first.`);
   e.kind === 'pc' || fail(`${e.name} is not a character.`);
   const problems = lintRecord(record, { spells: SPELLS });
@@ -250,7 +255,7 @@ export function remake(s, e, record, sheet, ev) {
   (!ground(s.map, e.pos) || fitsOn(s.map, body, e.pos, barriers(s.map))) || fail(`There isn't room for ${e.name} to be ${body.size} there.`);
   !living(s).some((o) => o.id !== e.id && overlapAt(o, o.pos, body, e.pos, gridOf(s.map))) || fail(`Someone is in the way of ${e.name} growing.`);
   const fresh = makeEntity(record, { id: e.id, kind: 'pc', side: e.side, pos: e.pos, owner: e.owner, ownerName: e.ownerName });
-  carryPlay(e, fresh, record, sheet);
+  carryPlay(e, fresh, record, sheet, taken);
   fresh.sheet = sheet;
   s.entities[e.id] = fresh;
   ev.push({ type: 'edited', id: e.id });
@@ -258,3 +263,21 @@ export function remake(s, e, record, sheet, ev) {
   tellMissing(ev, fresh, sheet);
 }
 
+
+// A character's score was lowered or given back (`abilityDrop`, Greater Restoration): what was worked out from the scores is worked out again, on the creature itself (the caller holds it, so it is
+// changed in place and not replaced). A creature made from a sheet is made again as `remake` does it, minus the checks of room (its size does not change) and the form: in a form the creature's own
+// Armor Class and attacks, which it leaves the form with (`form.kept`), are the ones remade. A hand-typed record or a creature without a sheet has no derivation: its numbers are the DM's word. Dead: left (`remake` does it later).
+export function redrain(s, t, ev) {
+  if (t.kind !== 'pc' || !t.sheet || t.dead) return;
+  let d;
+  try { d = derive(structuredClone(t.sheet), { ...hpOpts(s), lost: t.abilLost }); } catch { return; }
+  if (t.form) { for (const k of ['ac', 'attacks']) if (t.form.kept && k in t.form.kept && d.record[k] !== undefined) t.form.kept[k] = structuredClone(d.record[k]); return; }
+  if (lintRecord(d.record, { spells: SPELLS }).length) return;
+  const fresh = makeEntity(d.record, { id: t.id, kind: 'pc', side: t.side, pos: t.pos, owner: t.owner, ownerName: t.ownerName });
+  carryPlay(t, fresh, d.record, t.sheet, d.taken);
+  fresh.sheet = t.sheet;
+  const lost = fresh.abilLost, live = t.abil;      // the live scores are what the drain or the give-back just set (a hand-typed score on a sheet is the DM's word): they stand
+  Object.assign(t, fresh);
+  t.abil = live;
+  if (lost === undefined) delete t.abilLost;
+}
