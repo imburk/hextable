@@ -290,7 +290,7 @@ const SPELL_KEYS = ['id', 'name', 'source', 'level', 'school', 'classes', 'time'
 const STEP_KEYS = {
   attack: ['kind', 'bonus', 'advantageIf'], save: ['half', 'dc', 'around', 'advantageIf', 'types'], damage: ['type', 'times', 'withHit'], heal: ['addMod', 'atLeast'], tempHp: ['addMod', 'atLeast'], condition: ['ends', 'escape', 'largest', 'holds', 'escapeDis', 'whileHeld'],
   modifier: ['ends', 'to'], confuse: ['ends'], noCast: [], move: ['dir', 'largest', 'reaction'], fall: [], set: ['of', 'from'], reveal: [], resource: [], counter: [], teleport: ['see', 'familiarity', 'bring'], cure: [], kill: [], remains: [],
-  endConcentration: [], maxHp: [], imbue: [], grant: [], stabilize: [], resize: [], polymorph: ['cr', 'types', 'not', 'size', 'keep', 'early'], meld: [], banish: ['home', 'forever'], glyph: [], portal: [], light: ['replaces'], dispel: ['dc', 'zones'], revive: ['within', 'unit'], eachTurn: ['atZero'], afterEnd: [], extraAction: [], bonusAct: [], endSpell: [], release: [], arm: [], command: [], ward: [], sense: ['feet'], cut: [], cut: [], water: [], overgrow: [], objects: [], wall: [], upfall: [], manual: [], summon: ['forms', 'types', 'variants', 'count', 'reassert', 'on', 'over', 'one', 'bond'],
+  endConcentration: [], maxHp: [], abilityDrop: [], imbue: [], grant: [], stabilize: [], resize: [], polymorph: ['cr', 'types', 'not', 'size', 'keep', 'early'], meld: [], banish: ['home', 'forever'], glyph: [], portal: [], light: ['replaces'], dispel: ['dc', 'zones'], revive: ['within', 'unit'], eachTurn: ['atZero'], afterEnd: [], extraAction: [], bonusAct: [], endSpell: [], release: [], arm: [], command: [], ward: [], sense: ['feet'], cut: [], cut: [], water: [], overgrow: [], objects: [], wall: [], upfall: [], manual: [], summon: ['forms', 'types', 'variants', 'count', 'reassert', 'on', 'over', 'one', 'bond'],
 };
 const MOD_KEYS = ['on', 'op', 'value', 'types', 'scope', 'against', 'uses', 'once', 'onFail', 'cost', 'except', 'stack', 'spell', 'from', 'magic', 'when', 'atLeast', 'fades', 'inZone', 'opposite', 'within'];
 
@@ -1404,7 +1404,7 @@ export const STEP_SENTENCES = {
   },
   cure({ st, at, Who, say }) {
     const ids = Array.isArray(st.cure) ? st.cure : [];
-    const names = ids.map((c) => (c === 'chosen' ? 'the condition chosen when casting' : c === 'exhaustionLevel' ? 'one level of Exhaustion' : c === 'curse' ? 'one of the lasting curses the engine keeps, the oldest (a curse the engine does not keep is the DM\'s)' : c === 'curses' ? 'all the lasting curses the engine keeps (a curse the engine does not keep is the DM\'s)' : c === 'noCast' ? 'any lasting bar on casting spells (Befuddlement)' : c === 'outsiderEnchantments' ? 'the Charmed and Frightened conditions that a Celestial, an Elemental, a Fey, a Fiend or an Undead gave it (one from any other creature stays; possession is the DM\'s)' : CONDITIONS.includes(c) ? `the ${cond(c)} condition` : null));
+    const names = ids.map((c) => (c === 'chosen' ? 'the condition chosen when casting' : c === 'exhaustionLevel' ? 'one level of Exhaustion' : c === 'curse' ? 'one of the lasting curses the engine keeps, the oldest (a curse the engine does not keep is the DM\'s)' : c === 'curses' ? 'all the lasting curses the engine keeps (a curse the engine does not keep is the DM\'s)' : c === 'noCast' ? 'any lasting bar on casting spells (Befuddlement)' : c === 'abilityScore' ? 'the reduction to an ability score (given back whole when it is to one ability only; with several the DM picks)' : c === 'maxLost' ? 'the reduction to the Hit Point maximum that drains made (given back whole when one drain made it; with several the DM splits it)' : c === 'outsiderEnchantments' ? 'the Charmed and Frightened conditions that a Celestial, an Elemental, a Fey, a Fiend or an Undead gave it (one from any other creature stays; possession is the DM\'s)' : CONDITIONS.includes(c) ? `the ${cond(c)} condition` : null));
     if (!ids.length || names.includes(null)) this.bad(`Step ${at}: \`cure\` is not a list of conditions.`);
     say(`${Who} is rid of ${list(names.filter(Boolean)) || 'no condition the reader can read'}.`);
   },
@@ -1459,6 +1459,13 @@ export const STEP_SENTENCES = {
     if (!o.damageBefore) this.bad(`Step ${at}: a \`maxHp\` step comes after a damage step in the same list.`);
     this.drainOf(m.of, at, o);
     say(`The target's Hit Point maximum decreases by the ${DAMAGE_TYPES.includes(m.of) ? `${cap1(m.of)} ` : ''}damage taken. After a save for half damage it is lowered on a success too, by the halved damage taken (the one step after the damage that a success does not skip). At a maximum of 0 the creature dies.`);
+  },
+  // `abilityDrop: { ability, dice }` (effects.js, engine/rolls.js `abilityDrop`).
+  abilityDrop({ st, at, Who, say }) {
+    const a = st.abilityDrop;
+    if (!isObj(a) || !Object.keys(a).every((k) => ['ability', 'dice'].includes(k)) || !ABILITIES.includes(a.ability) || typeof a.dice !== 'string' || !/^[1-9]\d*d[1-9]\d*$/.test(a.dice)) return this.bad(`Step ${at}: \`abilityDrop\` is \`{ ability, dice }\`.`);
+    this.num(`${at}.abilityDrop.dice`, a.dice, 'taken off the score');
+    say(`${Who}'s ${ABILITY_WORDS[a.ability]} score decreases by ${a.dice}, to no less than 0 (the engine keeps the reduction); at 0 the creature dies.`);
   },
   endConcentration({ Who, say }) { say(`${Who} loses Concentration on whatever it is concentrating on.`); },
   // engine/rolls.js `stabilise`.

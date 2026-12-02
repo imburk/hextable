@@ -231,13 +231,14 @@ export const spells5 = [
       {"cure": ["petrified"], "ifChoice": ["petrified"]},
       {"cure": ["curse"], "ifChoice": ["curse"]},
       {"manual": "Greater Restoration (a curse): the engine ended the Bestow Curse effects on the creature. Any other curse on it, including its Attunement to a cursed magic item, is the DM's to end.", "ifChoice": ["curse"]},
-      {"manual": "Greater Restoration (an ability score): the DM removes one reduction to one of the creature's ability scores, as the caster chose. The engine keeps no such reduction.", "ifChoice": ["ability-score"]},
-      {"manual": "Greater Restoration (Hit Point maximum): the DM removes one reduction to the creature's Hit Point maximum. The engine keeps no such reduction.", "ifChoice": ["hit-point-maximum"]}
+      {"cure": ["abilityScore"], "ifChoice": ["ability-score"]},
+      {"cure": ["maxLost"], "ifChoice": ["hit-point-maximum"]},
+      {"manual": "Greater Restoration (Hit Point maximum): the engine gave back the reduction made by one drain. A reduction it does not keep (a lasting effect's, or one drain among several) is the DM's to remove.", "ifChoice": ["hit-point-maximum"]}
     ],
     kinds: ["healing"],
     roll: "none",
     tier: "assist", checked: true,
-    text: "A touched creature is cleansed of one lingering affliction, the one the caster chooses: one level of Exhaustion, the Charmed or Petrified condition (the engine ends it), a curse (the engine ends the Bestow Curse effects on it; any other curse and its attunement to a cursed item are the DM's), a reduction to an ability score or a reduction to the Hit Point maximum (the DM removes it). It also ends Befuddlement on the creature, whatever else is chosen (the engine does it).",
+    text: "A touched creature is cleansed of one lingering affliction, the one the caster chooses: one level of Exhaustion, the Charmed or Petrified condition, a curse, a reduction to an ability score or a reduction to the Hit Point maximum. The engine ends the conditions and Exhaustion, the Bestow Curse effects, an ability reduction when only one ability is reduced, and a Hit Point maximum drain when one drain made it; any other curse, a pick among several reductions and the split of several drains are the DM's. It also ends Befuddlement, whatever is chosen.",
   },
   {
     id: "hallow", name: "Hallow", source: "SRD 5.2.1",

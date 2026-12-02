@@ -74,7 +74,7 @@ export const handlers = {
         continue;
       }
       rested.add(e.id);
-      if (e.maxLost) { e.maxHp += e.maxLost; delete e.maxLost; ev.push({ type: 'maxHp', id: e.id, maxHp: e.maxHp, hp: e.hp }); }   // "If your Hit Point maximum was reduced, it returns to normal."
+      if (e.maxLost) { e.maxHp += e.maxLost; delete e.maxLost; delete e.maxLostHits; ev.push({ type: 'maxHp', id: e.id, maxHp: e.maxHp, hp: e.hp }); }   // "If your Hit Point maximum was reduced, it returns to normal."
       Object.assign(e, { hp: e.maxHp, death: { s: 0, f: 0 }, slots: { ...e.slotsMax } });
       e.uses.secondWind = e.features.secondWind || 0;
       for (const f of e.feats ?? []) if (f.uses) e.uses[f.id] = f.uses.max;   // every feature with uses
