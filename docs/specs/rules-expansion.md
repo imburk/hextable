@@ -3205,6 +3205,7 @@ Befuddlement: the target "can't cast spells or take the Magic action". #1152 bar
 3. **Not covered.** `engine/casting.js` `moveZone` (moving a Moonbeam or Web with a Magic action, line 1080 `need(s, e, time)`) charges a Magic action and does not read `castBar`: casting.js is not in this issue's files. Left as a gap in DEBT T156(1). A cast itself (`cast`, casting.js) and the brain's cast read the bar already.
 4. **Tier.** `befuddlement` stays `assist`: the `manual` step is kept for Wish, and its text no longer says the Magic actions are the DM's.
 5. **Tests.** `packages/rules/test/befuddlement-magic.test.js`.
+6. **A spell's later action (#1172).** `engine/casting.js` `againSpell` calls `magicBar` before anything is spent when the later action's time is `action` (`again.other`'s own time counts): Moonbeam's move, Call Lightning, Sunbeam, Vampiric Touch, Eyebite and Dispel Evil and Good, each a Magic action in the SRD; Heat Metal's Bonus Action is not barred. `packages/rules/test/befuddle-again.test.js`.
 
 ## Build notes: #1157, damage ends the whole spell (Animal Friendship)
 

@@ -11,7 +11,7 @@ import { apart, footprint, FT, gap, ground, hasColumn, landing, overlapAt, sizeO
 import { canSee, hiddenFrom, lightAt } from '../sight.js';
 import { objectKnown, seenName, sightRule, tileSent, unknown } from '../vision.js';
 import { canReact, instruction, reactionsOf } from '../reactions.js';
-import { able, ask, BOND_MAX, castAbilOf, control, current, ent, ownerOf, clear, fail, mountOf, riderOf, RuleError, featOf, ft, hostile, inFight, living, mod, need, roomForCompanions, spellStats, tellDM, turnBudget, unblocked, up } from './shared.js';
+import { able, ask, BOND_MAX, castAbilOf, control, current, ent, ownerOf, clear, fail, mountOf, riderOf, RuleError, featOf, ft, hostile, inFight, living, magicBar, mod, need, roomForCompanions, spellStats, tellDM, turnBudget, unblocked, up } from './shared.js';
 import { carryPlan, targetable, aimArea, aimObject, aimWall, areaHexes, below, feetLeft, creatureType, creatures, lookAround, objectShown, panelCells, panelCuts, shellSeen, fitsOn, placeCreature, reveal, roomAt, showPlace, summonCaster, unhide } from './world.js';
 import { barriers, crosses, objectBlocks, objectDef, objectSegment } from '../walls.js';
 import { lintMap, MAP_LIMITS } from '../map.js';
@@ -937,6 +937,9 @@ function againSpell(s, a, ctx, ev) {
   again || fail(`${fx.name} has no later action.`);
   up(e) || fail(`${e.name} is down.`);
   able(e);
+  // Befuddlement: a later action whose time is `action` is a Magic action ("you can take a Magic action": Moonbeam, Call Lightning, Sunbeam, Vampiric Touch, Eyebite, Dispel Evil and Good), so it is barred before anything is spent; a Bonus Action one (Heat Metal) is not.
+  const laterTime = a.other === true && again.other && typeof again.other === 'object' ? (again.other.time ?? again.time) : again.time;
+  if (laterTime === 'action') magicBar(s, e);
   if (again.move !== undefined) return againMove(s, a, ctx, ev, e, fx, sp, again);
   // Steps and an aim of its own (`again: { time, target, range, effects, higher? }`, #1021): the later action is aimed, judged harmful and scaled from its own record (`laterOf`), and everything below reads
   // that record as `sp`. The spell's id and name, its save DC and attack bonus, its level (`fx.level`) and its effect are the cast's (`cast`). The cast's own steps are not run again.
