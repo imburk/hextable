@@ -3196,6 +3196,16 @@ Befuddlement (SRD 5.2.1, level 8, Instantaneous): on a failed Intelligence save 
 8. **Tier.** `assist`, as it was. The engine bars casting, repeats the save and ends the bar; the Magic actions that are not casts (point 6a) and a Wish are the DM's, which a `manual` step in the entry says. The step is `{ manual }` after the `noCast` in `onFail`.
 9. **Tests.** `packages/rules/test/befuddlement.test.js`.
 
+## Build notes: T156(1), the Magic action that is not a cast (Befuddlement)
+
+Befuddlement: the target "can't cast spells or take the Magic action". #1152 barred the cast (`castBar`); this bars the Magic actions that are not casts.
+
+1. **One check.** `engine/shared.js` `magicBar(s, e, what?)`: refuses with "X can't take the Magic action: <effect name>" when `castBar(s, e)` finds a bar, before anything is spent. It reads `castBar` only: Rage's `noSpells` bars a cast but not the Magic action, so a raging creature may still take one. A refused action changes nothing.
+2. **Where it is read.** (a) `engine/companions.js` `magicAction` (the one place that charges the master's Magic action there): a `command` with `bond.cost: 'magic'` (the Mage Hand), `dismiss` and `recall`; the DM's release of a familiar from a master who can't act (`release`) is not a Magic action and is not barred. (b) `engine/features.js` `feature`: a feature action whose `time` is `action` and that is not a part of the Attack action (`inAttack`: a breath weapon) is the Magic action (Channel Divinity, Divine Spark, Turn Undead, Wild Shape's Moonlight Step and the like; the vocabulary has no flag of its own), checked before its form, its cost or its steps; also the form path (`shapeShift`). (c) `engine/features.js` `planItem` (`use` with an item): a use whose time is `action`, and, since reading or casting a spell from an item is a cast, any use of a spell (a scroll, a wand's spell) whatever its time, with "can't cast spells" for a spell that takes another time.
+3. **Not covered.** `engine/casting.js` `moveZone` (moving a Moonbeam or Web with a Magic action, line 1080 `need(s, e, time)`) charges a Magic action and does not read `castBar`: casting.js is not in this issue's files. Left as a gap in DEBT T156(1). A cast itself (`cast`, casting.js) and the brain's cast read the bar already.
+4. **Tier.** `befuddlement` stays `assist`: the `manual` step is kept for Wish, and its text no longer says the Magic actions are the DM's.
+5. **Tests.** `packages/rules/test/befuddlement-magic.test.js`.
+
 ## Build notes: #1157, damage ends the whole spell (Animal Friendship)
 
 Animal Friendship (SRD 5.2.1): "If you or one of your allies deals damage to the target, the spell ends." Cast with a higher slot on several Beasts, damage to any one of them ends the spell on all of them. The engine ended only the damaged Beast's charm (`ends: { on: 'damaged', by: 'source' }` ends one part) and the DM ended the rest (DEBT W39).

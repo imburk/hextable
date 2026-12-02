@@ -12,7 +12,7 @@ import { apart, FT, ground, overlapAt } from '../space.js';
 import { canSee, coverOf, hiddenFrom, sees } from '../sight.js';
 import { barriers, objectDef } from '../walls.js';
 import { conditionName, conditionPhrase, incapacitatedBy, modifiers, speedOf } from '../modifiers.js';
-import { able, actTime, castAbilOf, control, current, dying, ent, fail, featOf, fleetFree, hostile, inFight, living, mod, need, payAction, extraLeft, rollDice, RuleError, spellStats, up, walled } from './shared.js';
+import { able, actTime, castAbilOf, control, current, dying, ent, fail, featOf, fleetFree, hostile, inFight, living, magicBar, mod, need, payAction, extraLeft, rollDice, RuleError, spellStats, up, walled } from './shared.js';
 import { instruction, reactionsOf } from '../reactions.js';
 import { unknown } from '../vision.js';
 import { dawn } from './rests.js';
@@ -197,6 +197,7 @@ export const handlers = {
     !act.withAttack || via?.withAttack || fail(`${f.name} is used when ${e.name} takes the Attack action: name it on the attack (use: "${f.id}").`);
     !via || act.withAttack || fail(`${f.name} is not used with the Attack action.`);
     act.time !== 'reaction' || fail(f.reaction ? `${f.name} is a Reaction, taken by ${e.name}'s standing instruction for it.` : `${f.name} is a Reaction. The engine does not take that reaction yet; the DM applies it.`);
+    if (act.time === 'action' && !act.inAttack) magicBar(s, e);      // a feature that takes the action and is not the Attack action's is the Magic action: Befuddlement bars it (T156(1))
     if (act.form && (a.form !== undefined || e.form)) return shapeShift(s, e, f, act, a, ev);
     const enc = s.encounter, fighting = !!enc && inFight(s, e.id);
     // `inAttack` (docs/specs/species.md, S6): the action takes the place of one attack of the Attack action on its creature's turn. It spends one of the attacks the
@@ -815,6 +816,7 @@ function planItem(s, e, a) {
   const u = def.activate[which], label = useLabel(def, u, x);
   up(e) || fail(`${e.name} is down.`);
   able(e);
+  if (def.variant === 'spell' || u.spell) magicBar(s, e, true); else if (u.time === 'action') magicBar(s, e);      // Befuddlement: a Magic action, or a spell cast from an item
   itemActive({ x, def }) || fail(def.wear !== 'carried' && x.equipped !== true ? `${name} must be ${wornWord(def)} to be used.` : `${e.name} must be attuned to ${name} to use it.`);
   // A Spell Scroll: the spell on it, and its casting time.
   let spell = null, time = u.time;
