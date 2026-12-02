@@ -606,6 +606,12 @@ export function layLine(s, ev, fx, c) {
   const L = fx.line, aim = { q: c.pos.q + L.dir.q, r: c.pos.r + L.dir.r };
   let lay = null;
   try { lay = aimArea(s, c, fx.name, fx.zone.area, 0, aim); } catch (err) { if (err?.name !== 'RuleError') throw err; }
+  if (!lay || !lay.hexes.length) {       // it cannot be laid out from here (the map's edge, a wall): the zone and the ground stay as they were, and the DM lays it by hand
+    const here = `${c.pos.q},${c.pos.r},${c.pos.z ?? 0}`;
+    L.stale = true;
+    if (L.told !== here) { L.told = here; ev.push({ type: 'manual', actor: c.id, name: fx.name, partial: true, text: `${fx.name}: the Line could not be laid out from ${c.name}'s new place (nothing to lay it on that way), so the engine left it where it was. The DM lays it out by hand.` }); }
+    return;
+  }
   const from = { q: fx.zone.origin.q, r: fx.zone.origin.r }, origin = { ...c.pos }, hexes = (lay?.hexes ?? []).map(col);
   fx.zone.hexes = hexes; fx.zone.origin = origin;
   if (fx.terrain && !fx.terrain.follows) { fx.terrain.hexes = [...hexes]; fx.terrain.origin = { ...origin }; }

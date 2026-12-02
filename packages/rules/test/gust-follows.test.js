@@ -221,3 +221,17 @@ test("a Line turned while its caster hid is laid out again once the caster is se
   assert.ok(!line.line.stale);
   assert.ok(line.zone.hexes.includes("8,8") && !line.zone.hexes.includes("3,0"), "it points south from where the caster stood still");
 });
+
+test("a Line that cannot be laid out from the caster's new place stays where it was and the DM is told", () => {
+  const { s } = yard({ far: [10, 3] });
+  gust(s, { q: 1, r: 0 });
+  const first = [...fx(s).zone.hexes];
+  const r = ok(apply(s, { type: "place", actor: "wizard", to: { q: 20, r: 0 } }, DM)).events;
+  assert.ok(r.some((e) => e.type === "manual" && e.partial && /could not be laid out/.test(e.text)));
+  const ev = ok(apply(s, { type: "place", actor: "wizard", to: { q: 20, r: 0 } }, DM)).events;
+  assert.deepEqual(fx(s).zone.hexes, first, "not emptied");
+  assert.deepEqual(fx(s).terrain.hexes, first);
+  assert.equal(ev.filter((e) => e.type === "manual").length, 0, "told once for the place");
+  ok(apply(s, { type: "place", actor: "wizard", to: { q: 5, r: 0 } }, DM));
+  assert.ok(lineHas(s, 9, 0) && !fx(s).line.stale, "it comes back when the caster moves where it can");
+});
