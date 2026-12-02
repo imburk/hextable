@@ -109,11 +109,8 @@ async function table(browser, url) {
         await sleep(3400);
         if (/again/i.test(await text(host, '#btn-leave'))) throw new Error('the button stayed armed');
       });
-      await run.do('the DM reloads: the lobby names the table; Rejoin returns to it', async () => {
-        await host.reload(); await waitShown(host, '#lobby');
-        await waitShown(host, '#lobby-remember');
-        if (!(await text(host, '#lobby-table')).includes(code)) throw new Error('the lobby does not say which table');
-        await host.click('#lobby-rejoin');
+      await run.do('the DM reloads: the window rejoins its table by itself', async () => {
+        await host.reload();
         await wait(host, () => window.hextable?.state?.entities);
         await waitShown(host, '#lobby', false);
       });

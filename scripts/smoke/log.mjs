@@ -144,8 +144,7 @@ async function table(browser, url) {
         await calm(host); await calm(phone);
       });
       await run.do('the phone reloads: the fight is still one collapsed entry; opening it asks for its rounds', async () => {
-        await phone.reload(); await waitShown(phone, '#lobby-remember');
-        await phone.click('#lobby-rejoin');
+        await phone.reload();       // a reload rejoins by itself (#1164)
         await wait(phone, () => window.hextable?.state?.entities);
         await openTab(phone, 'log');
         await wait(phone, () => document.querySelectorAll('#log-list .lg-fight').length === 1);

@@ -292,8 +292,8 @@ li.tr-ghost .tr-main { min-height: 44px; align-content: center; }
   #tracker:not(.edit) .tr-dm, #tracker:not(.edit) .tr-tick, #tracker:not(.edit) .tr-ctl button:not([data-do="sheet"]) { display: none; }
 }
 
-#lobby-remember { display: grid; gap: 6px; border: 1px solid var(--line); border-radius: var(--radius); padding: 10px; } #lobby-remember[hidden] { display: none; }
-#lobby-remember p { margin: 0; color: var(--ink); } #lobby-rejoin { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); font-weight: 700; }
+#lobby-remember, #lobby-rejoining { display: grid; gap: 6px; border: 1px solid var(--line); border-radius: var(--radius); padding: 10px; } #lobby-remember[hidden], #lobby-rejoining[hidden] { display: none; }
+#lobby-remember p, #lobby-rejoining p { margin: 0; color: var(--ink); } #lobby-rejoin { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); font-weight: 700; }
 #lobby-new[hidden] { display: none; } #lobby-card button.leave.sure { outline-offset: 2px; }
 /* The keys list in Settings (docs/specs/keyboard.md) */
 .keys-list { display: grid; grid-template-columns: 1fr auto; gap: 4px 12px; margin: 0 0 8px; font-size: 14px; }
