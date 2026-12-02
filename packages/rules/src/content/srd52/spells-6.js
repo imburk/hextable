@@ -359,7 +359,7 @@ export const spells6 = [
     kinds: ["damage", "control"],
     roll: "save:dex",
     tier: "assist", checked: true,
-    text: "A wall of thorns, 60 feet long, 10 high and 5 thick, that blocks sight: a creature in it as it appears, and one that first enters it on a turn or ends its turn there, saves (Dexterity) against 7d8 piercing or slashing damage, half on a success; both grow 1d8 per slot above 6. The engine runs the saves, the sight block and the cost of 4 feet of movement for every 1 foot moved through the wall; the DM judges that the surface it stands on is solid. The caster may make it a circle 20 feet across and up to 20 feet high instead.",
+    text: "A wall of thorns, 60 feet long, 10 high and 5 thick, that blocks sight: a creature in it as it appears, and one that first enters it on a turn or ends its turn there, saves (Dexterity) against 7d8 piercing or slashing damage, half on a success; both grow 1d8 per slot above 6. The engine runs the saves, the sight block and the cost of 4 feet of movement for every 1 foot moved through the wall; the DM checks that it stands on a solid surface. The caster may make it a circle 20 feet across and up to 20 feet high instead.",
   },
   {
     id: "wind-walk", name: "Wind Walk", source: "SRD 5.2.1",
