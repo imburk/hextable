@@ -1191,6 +1191,7 @@ function movePack(s, a, ev, e, fx) {
   const origin = { q: to.q, r: to.r, z: ground.z };
   // A Cylinder (Conjure Celestial: "you can also move the Cylinder up to 30 feet") is no space a creature fills: it is laid out as it was cast, round the point, and may move onto a creature (that is what bathes it), so it asks for no room and no sight of the place.
   if (z.area.space === undefined) {
+    // No `revealed` handling here, unlike the pack's branch: a Cylinder is no space, so a hidden creature it lands on is neither refused nor named (`entered` leaves out one the caster cannot see: `zone.seen`), and nothing is placed on it.
     const hexes = areaHexes(s, e, { area: z.area, range: 1 }, origin);
     hexes.length || fail(`${fx.name} has no ground there.`);
     const before = snapshot(s), from = { q: z.origin.q, r: z.origin.r };

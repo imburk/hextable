@@ -301,6 +301,79 @@ const celestial = (state) => twin({
 test("conjure celestial: a hidden creature in the Cylinder as it appears is not caught, revealed or named: players are sent the same as with no creature there", () => { celestial("alive"); });
 test("conjure celestial: a dead hidden creature in the Cylinder changes nothing a player is sent", () => { celestial("dead"); });
 
+// ---- Conjure Celestial (#1195): the Cylinder moves with its caster and goes off on whom it moves onto, if the caster can see it ----
+// (a) a player's caster walks and moves the Cylinder onto a cell a DM-hidden goblin stands in (alive / dead / absent): it is not bathed, revealed or named. (b) a DM-hidden caster's Cylinder moves: the worlds differ in
+// where the Ghost walked first, and it moves the Cylinder to the same place, so the players are sent the same bytes whichever way it walked.
+const celestialMove = (state) => twin({
+  players: ["Pat"],
+  setup(w) {
+    const s = w.state;
+    for (const id of Object.keys(s.entities)) if (s.entities[id].side !== "party") delete s.entities[id];
+    for (const k of Object.keys(s.map.levels[0].tiles)) s.map.levels[0].tiles[k] = { t: "grass" };
+    w.must({ type: "setting", key: "autoEngage", value: false });
+    for (const [id, q, r] of [["fighter", -8, 0], ["rogue", -8, 1], ["cleric", 0, 0], ["wizard", -8, 2]]) w.must({ type: "place", actor: id, to: { q, r } });
+    Object.assign(s.entities.cleric, { owner: w.ids.Pat, ownerName: "Pat", spells: [...s.entities.cleric.spells, "conjure-celestial"], slots: { 7: 2 }, slotsMax: { 7: 2 }, hp: 900, maxHp: 900 });
+    w.putIn();
+    w.must({ type: "startEncounter", center: { q: 0, r: 0 }, radius: 3 });
+    turnOf(w, "cleric");
+  },
+  steps: [
+    { by: "Pat", act: { type: "cast", actor: "cleric", spell: "conjure-celestial", slot: 7, hex: { q: 4, r: 0 } } },
+    { by: "Pat", act: { type: "move", actor: "cleric", to: { q: -1, r: 0 } } },
+    { by: "Pat", act: { type: "moveZone", actor: "cleric", to: { q: 9, r: 0 } } },
+    (w) => {                                                     // where the creature is: still hidden, not bathed, its go unused, so the twin is not vacuous
+      const fx = w.state.effects.find((x) => x.spell === "conjure-celestial"), g = byName(w, "Ghost");
+      assert.ok(fx.zone.hexes.includes("9,0"), "the Cylinder moved onto the Ghost's cell");
+      if (!g) return;
+      assert.equal(g.hidden, true, "Ghost is still hidden");
+      assert.equal(fx.zone.last[g.id], undefined, "and was not bathed");
+      if (state !== "dead") assert.equal(g.hp, 900, "and took nothing");
+    },
+    { by: "Pat", act: { type: "say", as: "fighter", text: "Anything?" } },
+  ],
+}, {
+  hide: (w) => {
+    w.must({ type: "spawn", monster: "goblin-warrior", at: { q: 9, r: 0 }, name: "Ghost", hidden: true });
+    const g = byName(w, "Ghost");
+    Object.assign(g, { hp: 900, maxHp: 900, saveBonus: { dex: -100 } });
+    if (state === "dead") Object.assign(g, { hp: 0, dead: true });
+  },
+  plain: (w) => { burn(w, { q: 9, r: 0 }); },
+});
+test("conjure celestial: the Cylinder moved onto a hidden creature the caster cannot see bathes, reveals and names nothing: players are sent the same as with no creature there", () => { celestialMove("alive"); });
+test("conjure celestial: the Cylinder moved onto a dead hidden creature changes nothing a player is sent", () => { celestialMove("dead"); });
+test("conjure celestial: a hidden caster that walks to different places and moves the Cylinder to one place is sent to the players the same", () => {
+  twin({
+    players: ["Pat"],
+    setup(w) {
+      const s = w.state;
+      for (const id of Object.keys(s.entities)) if (s.entities[id].side !== "party") delete s.entities[id];
+      for (const k of Object.keys(s.map.levels[0].tiles)) s.map.levels[0].tiles[k] = { t: "grass" };
+      w.must({ type: "setting", key: "autoEngage", value: false });
+      for (const [id, q, r] of [["fighter", -8, 0], ["rogue", -9, 1], ["cleric", -8, 1], ["wizard", -8, 2]]) w.must({ type: "place", actor: id, to: { q, r } });
+      Object.assign(s.entities.fighter, { owner: w.ids.Pat, ownerName: "Pat", hp: 500, maxHp: 500 });
+      w.must({ type: "spawn", monster: "goblin-warrior", at: { q: 0, r: 0 }, name: "Ghost", hidden: true });
+      // A hidden creature's cast is not a thing the DM can make (a hostile cast reveals it), so its Cylinder is laid by hand, as a cast would have: the zone and the Bright Light, 10 feet round (6, 0).
+      const g = byName(w, "Ghost"), sp = SPELLS["conjure-celestial"].def, area = { ...sp.target.area };
+      const fx = startEffect(s, { name: "Conjure Celestial", spell: "conjure-celestial", source: g.id, conc: true, duration: "10 minutes", level: 7 });
+      fx.parts.push({ target: g.id, ends: { on: "concentration" } });
+      const hexes = H.range({ q: 6, r: 0 }, 2).map(H.col), origin = { q: 6, r: 0, z: 0 };
+      fx.zone = { area: { ...area }, on: [...sp.zone.on], once: sp.zone.once, hexes: [...hexes], origin: { ...origin }, spare: [], steps: structuredClone(sp.effects), src: { name: "Conjure Celestial" }, last: {}, seen: true, move: 30, with: "move" };
+      fx.terrain = { area: { ...area }, hexes: [...hexes], origin: { ...origin }, bright: true };
+      w.putIn();
+    },
+    steps: [
+            { by: "dm", act: (w) => ({ type: "place", actor: byName(w, "Ghost").id, to: w.walk }) },
+      { by: "dm", act: (w) => ({ type: "moveZone", actor: byName(w, "Ghost").id, to: { q: 9, r: 0 } }) },
+      (w) => { const fx = w.state.effects.find((x) => x.spell === "conjure-celestial"); assert.ok(fx && fx.zone.hexes.includes("9,0") && !fx.zone.hexes.includes("6,0"), "the hidden caster's Cylinder moved"); },
+      { by: "Pat", act: { type: "say", as: "fighter", text: "Anything?" } },
+    ],
+  }, {
+    hide: (w) => { w.walk = { q: 1, r: 0 }; },
+    plain: (w) => { w.walk = { q: -1, r: 1 }; },
+  });
+});
+
 // ---- Flaming Sphere (#786 wave 2): a zone that rolls, and a placed wall's hexes, are never sent ----
 test("flaming sphere: a player's cast with a hidden creature in the area, and the sphere rolled away, are sent the same as with no creature there", () => {
   twin({
