@@ -2,10 +2,14 @@
 //   node scripts/preflight.mjs [--list] [--base <ref>] [--head <ref>] [--smoke]
 // --list prints the picks and which map line or rule made each, and runs nothing. Without --head the change is the
 // working tree (committed, uncommitted and untracked) against the merge base with --base (default origin/main).
+// First of the cheap checks, before any test: file size (#1153). For every file the change adds or modifies, in the working tree
+// and in each commit between the merge base and HEAD (so a bad blob a later commit repairs still fails, naming its commit), fail
+// when it is over 2 MB, or grew by more than 50% and more than 200 KB against its size at the merge base. reference/ is exempt, and
+// a file already over 2 MB at the merge base is judged on growth only. It reads git objects only (sizes, no contents).
 // The map is scripts/preflight-map.json (data only); a line may carry `pattern` (regex or list) matched against the added diff lines. Output is short on purpose: a failing test file shows only the
 // names of its failing tests and the first line of each error, never a golden's expected/actual.
 import { spawnSync } from 'node:child_process';
-import { existsSync, readFileSync, readdirSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { dirname, join, posix } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
@@ -138,6 +142,50 @@ function testRefs() {
   return refs;
 }
 
+// ---- file size (#1153): a blob over the limit, or grown a lot, in the working tree or any commit since the merge base ----
+export const SIZE_LIMIT = 2 * 1024 * 1024, GROWTH_MIN = 200 * 1024, GROWTH_RATIO = 1.5;
+const kb = (n) => (n >= 1 << 20 ? `${(n / (1 << 20)).toFixed(1)} MB` : `${Math.round(n / 1024)} KB`);
+export function sizeProblems(cwd, base, head = null) {
+  const g = (args, input) => spawnSync('git', args, { cwd, encoding: 'utf8', maxBuffer: 1 << 28, input });
+  const tip = head || 'HEAD';
+  const mb = head ? g(['merge-base', base, head]) : g(['merge-base', base, 'HEAD']);
+  if (mb.status !== 0) return [`no merge base with ${base}`];
+  const mbSha = mb.stdout.trim();
+  const sizes = (specs) => {
+    const r = g(['cat-file', '--batch-check=%(objectsize)'], specs.join('\n') + '\n');
+    const lines = r.stdout.split('\n');
+    return specs.map((_, i) => (/^\d+$/.test(lines[i] || '') ? Number(lines[i]) : null));
+  };
+  const cands = [];   // { path, size, where }
+  const log = g(['log', '-m', '--raw', '--no-abbrev', '--no-renames', '--format=commit %H', `${mbSha}..${tip}`]);
+  let sha = '';
+  const blobs = [];
+  for (const l of log.stdout.split('\n')) {
+    if (l.startsWith('commit ')) { sha = l.slice(7, 19); continue; }
+    const m = l.match(/^:\d+ \d+ \w+ (\w+) (\w)\t(.*)$/);
+    if (m && m[2] !== 'D' && !/^0+$/.test(m[1])) blobs.push({ blob: m[1], path: m[3], where: `commit ${sha}` });
+  }
+  if (blobs.length) { const sz = sizes(blobs.map((b) => b.blob)); blobs.forEach((b, i) => { if (sz[i] != null) cands.push({ path: b.path, size: sz[i], where: b.where }); }); }
+  if (!head) {
+    const names = [...g(['diff', '--name-only', mbSha]).stdout.split('\n'), ...g(['ls-files', '--others', '--exclude-standard']).stdout.split('\n')].filter(Boolean);
+    for (const f of new Set(names)) { try { const st = statSync(join(cwd, f)); if (st.isFile()) cands.push({ path: f, size: st.size, where: 'working tree' }); } catch { /* deleted */ } }
+  }
+  const live = cands.filter((c) => !c.path.startsWith('reference/'));
+  const old = sizes(live.map((c) => `${mbSha}:${c.path}`));
+  const out = [], seen = new Set();
+  live.forEach((c, i) => {
+    const o = old[i];
+    const grew = o != null && c.size > o * GROWTH_RATIO && c.size - o > GROWTH_MIN;
+    const big = c.size > SIZE_LIMIT && !(o != null && o > SIZE_LIMIT);
+    if (!big && !grew) return;
+    const key = c.path;   // one line per file: the newest place it is bad
+    if (seen.has(key)) return;
+    seen.add(key);
+    out.push(`${c.path}: ${o == null ? 'new' : kb(o)} -> ${kb(c.size)} (${c.where})`);
+  });
+  return out;
+}
+
 // ---- running ----
 const clip = (s, n = 200) => (s.length > n ? s.slice(0, n - 1) + '…' : s);
 function run(cmd, args, env) {
@@ -191,6 +239,8 @@ function main() {
   console.log('--');
   const stop = (n) => { console.log(`preflight: stopped at ${n}`); process.exit(1); };
   const t0 = Date.now();
+  const t1 = Date.now(), big = sizeProblems(ROOT, base, head);
+  if (!stage('file sizes', !big.length, Math.round((Date.now() - t1) / 1000), big.slice(0, 8))) stop('file sizes');
   let r = run('grep', ['-rnI', '--exclude-dir=node_modules', '^<<<<<<<', 'docs', 'packages', 'scripts']);
   if (!stage('conflict markers', r.status === 1, r.secs, r.status === 1 ? [] : r.stdout.split('\n').filter(Boolean).slice(0, 5))) stop('conflict markers');
   const smokeFiles = ['scripts/smoke.mjs', ...readdirSync(join(ROOT, 'scripts/smoke')).filter((n) => n.endsWith('.mjs')).map((n) => `scripts/smoke/${n}`)];
