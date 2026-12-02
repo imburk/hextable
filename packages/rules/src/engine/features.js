@@ -7,7 +7,7 @@ import { CONTENT, MONSTER_ACTIONS, MONSTERS, SPELLS } from '../content/index.js'
 import { ABILITIES, nearProblem, nearRun, rolledProblem, SKILLS } from '../content/schema.js';
 import { begin, scaleSteps, sharedRolls, walk as walkSteps } from '../effects.js';
 import { leaveForm, takeForm } from '../forms.js';
-import { breakConcentration, effectsOf, endEffect, startEffect, tick, turnKey, useUp } from '../durations.js';
+import { breakConcentration, breakFree, effectsOf, endEffect, startEffect, tick, turnKey, useUp } from '../durations.js';
 import { apart, FT, ground, overlapAt } from '../space.js';
 import { canSee, coverOf, hiddenFrom, sees } from '../sight.js';
 import { barriers, objectDef } from '../walls.js';
@@ -132,6 +132,32 @@ function escapeSkill(s, e, hold) {
     if (!best || rank[0] > best.rank[0] || (rank[0] === best.rank[0] && (rank[1] > best.rank[1] || (rank[1] === best.rank[1] && rank[2] > best.rank[2])))) best = { skill, rank };
   }
   return best.skill;
+}
+// The lasting effects whose part holds `e` with a condition it may escape (`escape` on the part, durations.js `breakFree`): [{ fx, p }].
+function spellHolds(s, e) {
+  const out = [];
+  for (const fx of effectsOf(s)) for (const p of fx.parts) if (p.escape && !p.ended && p.target === e.id && p.cond && e.cond[p.cond]?.effect === fx.id) out.push({ fx, p });
+  return out;
+}
+// The `escape` action for a spell's hold. Everything is refused before anything changes.
+function escapeSpell(s, e, a, held, ev) {
+  const grappled = !!e.cond.grappled;
+  let hold;
+  if (a.effect !== undefined) {
+    hold = held.find((h) => h.fx.id === a.effect) || fail(`${e.name} isn't held by that spell.`);
+    if (a.from !== undefined) fail('Say a spell (effect) or a grapple (from), not both.');
+  } else if (held.length > 1 || grappled) fail(`${e.name} is held by more than one thing: say which to escape (effect for a spell, from for a grapple).`);
+  else hold = held[0];
+  up(e) || fail(`${e.name} is down.`);
+  able(e);
+  (a.skill === undefined || a.skill === 'athletics') || fail(`Escaping ${hold.fx.name} is a Strength (Athletics) check.`);
+  const fighting = !!s.encounter && inFight(s, e.id);
+  if (fighting) { current(s) === e.id || fail(`It isn't ${e.name}'s turn.`); need(s, e, 'action'); }
+  if (fighting) s.encounter.budget.action--;
+  const r = abilityCheck(s, e, { skill: 'athletics' }, false, []);
+  const success = r.total >= hold.fx.escapeDc;
+  ev.push({ type: 'check', id: e.id, ability: SKILLS.athletics, skill: 'athletics', ...r, escape: hold.fx.source ?? 'someone', effect: hold.fx.name, dc: hold.fx.escapeDc, success });
+  if (success) breakFree(s, ev, hold.fx, hold.p);
 }
 // A hand-typed character (no sheet: the four starters) lists what it carries in `gear`, and the engine cannot tell worn
 // from carried. If that lists armour with Disadvantage on Stealth, the DM is told on the check, to apply it if it is worn.
@@ -573,8 +599,13 @@ export const handlers = {
   // costs nothing. `from` may be left out when one creature holds it; `skill` left out, the engine takes the one with the better
   // chance, as for the Grapple's save. Disadvantage from the hold's `escapeDis` (a mimic's); a `check` modifier with the tag
   // `check.escape` (Powerful Build) applies. A Grappled condition with no holds (the DM's, or a game saved before) has no escape DC.
+  // A spell's hold (docs/specs/rules-expansion.md, "Build notes: escape from a spell's hold"): `{ type: 'escape', actor, effect?: lastingEffectId }`. A Restrained creature whose condition came from a lasting
+  // effect's part with `escape` makes a Strength (Athletics) check against the spell save DC as cast, which in a fight takes its action as a grapple's does; a success ends the condition on itself (`ends: 'condition'`)
+  // or the whole spell (`ends: 'spell'`). With neither `effect` nor `from`, it is the one thing the creature can escape (a grapple or a spell); with more than one, it must say which. No `from` and no spell: as before.
   escape(s, a, ctx, ev) {
     const e = ent(s, a.actor); control(s, e, ctx);
+    const held = spellHolds(s, e);
+    if (a.effect !== undefined || (held.length && a.from === undefined)) return escapeSpell(s, e, a, held, ev);
     const g = e.cond.grappled || fail(`${e.name} isn't Grappled.`);
     Array.isArray(g.holds) || fail('This grapple has no escape DC in the game; the DM ends it.');
     const hold = a.from === undefined ? (g.holds.length === 1 ? g.holds[0] : fail(`${e.name} is held by more than one creature: say which grapple to escape (from).`))

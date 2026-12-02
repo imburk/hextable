@@ -873,6 +873,14 @@ function exec(s, ev, kit, f, step, at) {
     // `largest` ("if the target is a Medium or smaller creature, it has the Prone condition"): a bigger target is passed over and the
     // table is told (docs/specs/grapple-shove.md, the amendment of #495). A hold's own `largest` is read in `hold` above and says nothing.
     if (tooBig(t, step)) return ev.push({ type: 'note', id: t.id, actor: f.actor, text: `${t.name} is bigger than ${cap(step.largest)}, so ${f.src.name} does not give it the ${cap(step.condition)} condition` });
+    // `escape` ({ skill, ends }, #1169): the part the condition made keeps it, and the effect keeps the spell save DC as cast (`escapeDc`: view.js sends a party creature's parts whole but not the effect's other fields, so a monster's DC is not sent), for the `escape` action (engine/features.js) to read. Nothing is kept when no part was made (immune, already held, no lasting effect) or no DC is known.
+    if (step.escape !== undefined && typeof step.escape === 'object') {
+      const fx = f.src.fx ? (s.effects ?? []).find((x) => x.id === f.src.fx) : null, n = fx ? fx.parts.length : 0;
+      kit.condition(s, t, step.condition, ev, f, step);
+      const p = fx && Number.isFinite(f.src.dc) ? fx.parts.slice(n).find((q) => q.target === t.id && q.cond === step.condition) : null;
+      if (p) { p.escape = { skill: step.escape.skill, ends: step.escape.ends }; fx.escapeDc = f.src.dc; }
+      return;
+    }
     return kit.condition(s, t, step.condition, ev, f, step);
   }
   if (kind === 'cure') {
