@@ -807,6 +807,7 @@ The caster gets one extra action on each of its turns for as long as the effect 
 The caster may take the Dash action or the Hide action as a Bonus Action for as long as the effect lasts. It is worked out when asked, not kept on the creature, and ends with the effect, however that ends.
 The caster can't cast spells, and so can't take the Magic action to cast one. At the end of every 30 days of the world's clock it repeats the INT save against the spell's save DC; a success ends it. A cast it tries is refused and nothing is spent.
   It also ends when Greater Restoration or Heal is cast on the creature; a Wish that ends it is the DM's to apply (`endEffect`). A Magic action that is not a cast (using a magic item, a master's command) is not stopped by the engine: the DM judges it.
+The caster's Strength score decreases by 1d4, to no less than 0 (the engine keeps the reduction); at 0 the creature dies.
 The caster gets Advantage on its Initiative.
   It lasts as long as the spell.
 The caster gets automatic failure on Strength saving throws.

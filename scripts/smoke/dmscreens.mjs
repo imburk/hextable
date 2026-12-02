@@ -1,0 +1,119 @@
+import { scenario, wait, state, shown, waitShown, open, closeMenu, openTab, openMenu, spotsFor } from './lib.mjs';
+
+// ---------- the DM's screens for hidden creatures and handouts (#1161) ----------
+// A hosted table with a DM window and a player window, each in a browser context of its own. Run twice, so each screen is used at 1280x800 with a mouse
+// and at 390x844 with touch (the DM on one, the player on the other). Everything is read from `window.hextable.state` of each window: the player's state is
+// the view the server sends it, so a creature or handout the player must not know is simply absent there.
+const DESK = { viewport: { width: 1280, height: 800 } }, PHONE = { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true };
+const press = (page, touch, sel) => (touch ? page.locator(sel).tap() : page.locator(sel).click());
+
+async function table(browser, url, label, dmOpts, plOpts) {
+  await scenario(label, async (run) => {
+    const dmTouch = !!dmOpts.hasTouch, plTouch = !!plOpts.hasTouch;
+    const dmCtx = await browser.newContext(dmOpts), plCtx = await browser.newContext(plOpts);
+    try {
+      const dm = await dmCtx.newPage(), pl = await plCtx.newPage();
+      run.watch(dm, ' (dm)'); run.watch(pl, ' (player)');
+      let id = null;
+      const known = (page, i) => page.evaluate((x) => !!window.hextable.state.entities[x], i);
+
+      await run.do('the DM hosts a table and a player is let in', async () => {
+        await open(dm, url); await dm.fill('#lobby-name', 'Screens DM'); await dm.click('#lobby-host');
+        await wait(dm, () => window.hextable?.state?.entities);
+        await wait(dm, () => document.querySelector('#dm-table code')?.textContent.length === 6);
+        const code = await dm.evaluate(() => document.querySelector('#dm-table code').textContent);
+        await open(pl, url); await pl.fill('#lobby-name', 'Screens Player'); await pl.fill('#lobby-code', code); await pl.click('#lobby-join');
+        await wait(pl, () => /waiting for the DM/i.test(document.querySelector('#lobby-msg').textContent));
+        await openTab(dm, 'dm'); await waitShown(dm, '#dm');
+        await dm.locator('#dm-table button:has-text("Let in")').click();
+        await waitShown(pl, '#lobby', false);
+        await wait(pl, () => window.hextable.state?.entities?.fighter);
+        await closeMenu(dm);
+      });
+
+      await run.do('hidden creatures: with Add hidden ticked, a monster placed by a tap on the map is there for the DM and not in the player\'s state', async () => {
+        await openMenu(dm, 'dm/creatures');
+        await dm.locator('#dm-hidden').scrollIntoViewIfNeeded();
+        await dm.locator('#dm-hidden').check();
+        if (!(await dm.locator('#dm-hidden').isChecked())) throw new Error('Add hidden would not stay ticked');
+        await dm.locator('#dm-spawn [data-monster="goblin-warrior"]').scrollIntoViewIfNeeded();
+        await press(dm, dmTouch, '#dm-spawn [data-monster="goblin-warrior"]');
+        await waitShown(dm, '#drawer', false);
+        await wait(dm, () => window.hextable.mode.kind === 'spawn');
+        const { spots, error } = await spotsFor(dm, 'goblin-warrior', { near: 'fighter', extra: { hidden: true } });
+        if (!spots.length) throw new Error(`no hex takes a goblin warrior: ${error}`);
+        const before = await dm.evaluate(() => Object.keys(window.hextable.state.entities));
+        await dm.evaluate((hex) => window.hextable.R.onTap({ hex, id: null }), spots[0]);
+        await wait(dm, (b) => Object.keys(window.hextable.state.entities).some((k) => !b.includes(k)), before);
+        id = await dm.evaluate((b) => Object.keys(window.hextable.state.entities).find((k) => !b.includes(k)), before);
+        if (!(await state(dm, (S, i) => S.entities[i].hidden === true, id))) throw new Error('the DM\'s creature is not marked hidden');
+        // the player has had every update the DM has: a later change of the DM's reaches the player, and the creature is still not in what it was sent
+        await dm.evaluate(() => window.hextable.act({ type: 'setHp', actor: 'fighter', hp: 3 }));
+        await wait(pl, () => window.hextable.state.entities.fighter.hp === 3);
+        if (await known(pl, id)) throw new Error('the player was sent the hidden creature');
+        await dm.locator('#dm-hidden').evaluate((e) => { e.checked = false; });
+      });
+
+      await run.do('hidden creatures: the DM selects it, the button says Reveal selected, and a tap on it shows the creature to the player', async () => {
+        await dm.evaluate((i) => window.hextable.select(i), id);
+        await openMenu(dm, 'dm/creatures');
+        await dm.locator('#dm-hide').scrollIntoViewIfNeeded();
+        await wait(dm, () => /Reveal selected/.test(document.getElementById('dm-hide').textContent) && !document.getElementById('dm-hide').disabled);
+        await press(dm, dmTouch, '#dm-hide');
+        await wait(pl, (i) => !!window.hextable.state.entities[i], id);
+        if (await state(pl, (S, i) => S.entities[i].hidden === true, id)) throw new Error('the player still sees it as hidden');
+        if (!(await state(dm, (S, i) => !S.entities[i].hidden, id))) throw new Error('the DM\'s creature is still hidden');
+        await wait(dm, () => /Hide selected/.test(document.getElementById('dm-hide').textContent));
+      });
+
+      await run.do('hidden creatures: Hide selected takes it out of the player\'s state again', async () => {
+        await press(dm, dmTouch, '#dm-hide');
+        await wait(pl, (i) => !window.hextable.state.entities[i], id);
+        if (!(await state(dm, (S, i) => S.entities[i]?.hidden === true, id))) throw new Error('the DM\'s creature is not hidden again');
+        await wait(dm, () => /Reveal selected/.test(document.getElementById('dm-hide').textContent));
+        await closeMenu(dm);
+      });
+
+      await run.do('handouts: the DM makes one on the Scenes and handouts screen; the player is not shown it yet', async () => {
+        await openMenu(dm, 'dm/scenes');
+        await dm.locator('#ho-title').scrollIntoViewIfNeeded();
+        await dm.fill('#ho-title', 'A torn letter'); await dm.fill('#ho-text', 'Meet me at the old mill at dusk.');
+        await press(dm, dmTouch, '#ho-add');
+        await wait(dm, () => (window.hextable.state.handouts ?? []).some((h) => h.title === 'A torn letter'));
+        await dm.locator('#ho-list li[data-id]').first().waitFor();
+        await new Promise((r) => setTimeout(r, 300));
+        if ((await state(pl, (S) => (S.handouts ?? []).length)) !== 0) throw new Error('the player was given a handout nobody showed');
+        if (await shown(pl, '#handouts')) throw new Error('the player has a Handouts list with nothing shown');
+      });
+
+      await run.do('handouts: Show to Everyone puts it in the player\'s list, and opening it shows its text', async () => {
+        await dm.locator('#ho-list [data-show]').first().selectOption('all');
+        await wait(pl, () => (window.hextable.state.handouts ?? []).some((h) => h.title === 'A torn letter'));
+        await openMenu(pl, 'handouts');
+        await waitShown(pl, '#handouts');
+        await wait(pl, () => document.querySelectorAll('#handouts-list [data-open]').length === 1);
+        const t = await pl.locator('#handouts-list [data-open]').first().textContent();
+        if (!t.includes('A torn letter')) throw new Error(`the list says "${t}"`);
+        await press(pl, plTouch, '#handouts-list [data-open]');
+        await waitShown(pl, '#viewer');
+        if ((await pl.textContent('#viewer-title')).trim() !== 'A torn letter') throw new Error('the viewer has another title');
+        if (!(await shown(pl, '#viewer-text')) || (await pl.textContent('#viewer-text')) !== 'Meet me at the old mill at dusk.') throw new Error('the viewer does not show the text');
+        if (await pl.evaluate(() => document.documentElement.scrollWidth > innerWidth)) throw new Error('the player\'s page scrolls sideways');
+        await press(pl, plTouch, '#viewer-close');
+        await waitShown(pl, '#viewer', false);
+      });
+
+      await run.do('handouts: the DM hides it, and it leaves the player\'s list', async () => {
+        await press(dm, dmTouch, '#ho-list [data-hide]');
+        await wait(pl, () => (window.hextable.state.handouts ?? []).length === 0);
+        await waitShown(pl, '#handouts', false);      // the section goes with its last handout (its stale rows are not redrawn while it is hidden, and are not visible)
+        if (!(await state(dm, (S) => (S.handouts ?? []).length === 1))) throw new Error('hiding removed the DM\'s handout');
+      });
+    } finally { await dmCtx.close(); await plCtx.close(); }
+  });
+}
+
+export default async function (browser, url) {
+  await table(browser, url, 'dmscreens: hidden creatures and handouts, the DM at 1280x800 with a mouse and the player on a phone', DESK, PHONE);
+  await table(browser, url, 'dmscreens: hidden creatures and handouts, the DM on a phone with touch and the player at 1280x800', PHONE, DESK);
+}

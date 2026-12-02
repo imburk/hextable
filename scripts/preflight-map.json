@@ -1,5 +1,11 @@
 [
   {
+    "when": ["packages/rules/src/content/srd52/spells-5.js", "packages/rules/src/engine/rolls.js"],
+    "tests": ["packages/rules/test/wave4p7-spells.test.js"],
+    "smoke": [],
+    "why": "wave 4 part 7 pins Greater Restoration's choices and Remove Curse's `cure` (missed by preflight on #1158; the lead's full npm test caught it)"
+  },
+  {
     "when": ["packages/rules/src/engine.js", "packages/rules/src/engine/**", "packages/rules/src/history.js"],
     "tests": ["packages/rules/test/history.test.js", "packages/rules/test/hidden-ids.test.js", "packages/rules/test/apply-terrain.test.js", "packages/client/test/feedback.test.js"],
     "smoke": [],

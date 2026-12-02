@@ -118,6 +118,7 @@ const REGISTRY = {
   drift: ['drift'],
   wallshape: ['wallshape'],
   cubes: ['cubes'],
+  dmscreens: ['dmscreens'],
 };
 
 const only = (process.env.SMOKE_ONLY ?? '').split(/[,\s]+/).filter(Boolean);
