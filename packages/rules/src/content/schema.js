@@ -658,6 +658,16 @@ const HOLD_KEYS = ['escape', 'largest', 'holds', 'escapeDis', 'whileHeld'];
 // Prone condition", #495): a bigger target does not get the condition, and the table is told. It is not a hold's, so it is read here
 // apart from the rest; a `whileHeld` step takes none, for the hold it follows has its own.
 function lintHold(step, say, inMonster) {
+  // `escape: { skill: 'athletics', ends: 'condition' | 'spell' }` (#1169, docs/specs/rules-expansion.md, "Build notes: escape from a spell's hold"): on a `restrained` condition step of a spell, the Restrained
+  // creature may take an action to make that check against the caster's spell save DC as cast, and a success ends the condition on itself or the whole spell. A number is a grapple's escape DC (a Grappled step, below).
+  if (step.escape !== undefined && typeof step.escape === 'object' && step.escape !== null) {
+    const x = step.escape;
+    if (inMonster) say('a spell\'s `escape` ({ skill, ends }) is for a spell, not a creature\'s action');
+    if (step.condition !== 'restrained') say('a spell\'s `escape` is on a `restrained` condition step');
+    if (Array.isArray(x) || Object.keys(x).some((k) => !['skill', 'ends'].includes(k)) || x.skill !== 'athletics' || !['condition', 'spell'].includes(x.ends)) say('`escape` on a spell\'s condition is { skill: "athletics", ends: "condition" | "spell" }');
+    for (const k of ['holds', 'escapeDis', 'whileHeld']) if (step[k] !== undefined) say(`\`${k}\` is for a grapple, not a spell\'s \`escape\``);
+    return;
+  }
   if (step.condition !== 'grappled' && step.largest !== undefined) {
     if (!SIZES.includes(step.largest)) say(`\`largest\` is one of ${SIZES.join(', ')}`);
     if (step.whileHeld !== undefined) say('a `whileHeld` step has no `largest`: the hold it follows has its own');
@@ -1507,6 +1517,8 @@ function lintSpell(e, say) {
   }
   const seen = lintSteps(e.effects, say, { manual: false, choiceOk: e.choice?.of === 'curse' || e.choice?.of === 'affliction' || e.choice?.of === 'shape' || e.choice?.of === 'resize' || e.choice?.of === 'water' || e.choice?.of === 'condition', hitOk: e.hit !== undefined, reviveOk: true, burstOk: true, cutOk: e.target?.wall !== undefined, commandOk: true, objectsOk: true, eachOk: isDuration(e.duration) && e.duration !== 'instant' });
   lintHit(e, say);
+  // A spell's `escape` (#1169) ends a condition or the spell, so it needs a lasting effect to hang the part on.
+  if (!(isDuration(e.duration) && e.duration !== 'instant')) walkSteps(e.effects, (st) => { if (st?.escape !== undefined && typeof st.escape === 'object') say('a spell\'s `escape` is for a spell that lasts'); });
   // A burst around the target (`around` on a save step): the spell's own top-level step, one of it, in a spell aimed at one creature that does not grow its targets with the slot.
   if (seen.around) {
     const top = Array.isArray(e.effects) ? e.effects.filter((st) => st && typeof st === 'object' && 'save' in st && st.around !== undefined).length : 0;
@@ -4609,7 +4621,7 @@ export const HOMEBREW_TYPES = Object.freeze({
   'step.save': { save: 's', dc: 'i', around: 'i', half: 'b', advantageIf: 's[]', types: 'o', onFail: 'a', onSuccess: 'a' },
   'step.damage': { damage: 'd', type: 's', times: 'i', onZero: 'a', onKill: 'a', withHit: 'b' },
   'step.heal': { heal: 'd|o', addMod: 'b', atLeast: 'i' }, 'step.maxHp': { maxHp: 'o' }, 'step.abilityDrop': { abilityDrop: 'o' }, 'step.tempHp': { tempHp: 'd', addMod: 'b', atLeast: 'i' },
-  'step.condition': { condition: 's', ends: 'o', escape: 'i', largest: 's', holds: 'i', escapeDis: 'b', whileHeld: 'b' }, 'step.modifier': { modifier: 'o', ends: 'o', to: 's' },
+  'step.condition': { condition: 's', ends: 'o', escape: 'i|o', largest: 's', holds: 'i', escapeDis: 'b', whileHeld: 'b' }, 'step.modifier': { modifier: 'o', ends: 'o', to: 's' },
   'step.move': { move: 'i|s', dir: 's', largest: 's', reaction: 'b' }, 'step.fall': { fall: 'i|s' }, 'step.set': { set: 's', of: 's', from: 's' }, 'step.reveal': { reveal: 's' }, 'step.resource': { resource: 's' },
   'step.counter': { counter: 's' }, 'step.teleport': { teleport: 'i', see: 'b', blocked: 'a', familiarity: 's', bring: 'o' }, 'step.cure': { cure: 's[]' }, 'step.kill': { kill: 'b' }, 'step.remains': { remains: 's' },
   'step[]': { '*': 'o' },

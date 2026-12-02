@@ -204,6 +204,14 @@ export function release(s, ev, fx, id) {
   fx.parts = fx.parts.filter((p) => p.target !== id);
 }
 
+// A creature breaks free of a spell's hold (an `escape` part, #1169; engine/features.js `escape`): on `ends: 'condition'` only its own part ends (its condition goes, the spell goes on for the others and keeps its
+// ground and its time); on `ends: 'spell'` the whole effect ends.
+export function breakFree(s, ev, fx, p) {
+  if (!effectsOf(s).includes(fx) || p.ended) return;
+  if (p.escape?.ends === 'spell') endEffect(s, ev, fx, 'a creature broke free');
+  else endPart(s, ev, fx, p);
+}
+
 // Does the party know of a glyph effect (Glyph of Warding)? Some object of it is not `hidden`. An effect with no glyph part is not asked.
 export const glyphKnown = (s, fx) => (s.map?.objects ?? []).some((o) => o.glyph?.fx === fx.id && o.state !== 'hidden');
 export function endEffect(s, ev, fx, why) {

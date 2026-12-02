@@ -74,6 +74,11 @@ export function holdRows(S, e) {
   if (!e || e.dead) return out;
   const fight = !!S.encounter && inFight(S, e.id), mine = holdsOn(S, e);
   const real = mine.filter((h) => h.known), many = mine.length > 1;
+  // A spell's hold (docs/specs/rules-expansion.md, "Build notes: escape from a spell's hold"): a Restrained condition from a lasting effect's part with `escape` (Entangle, Web, Ensnaring Strike), an Athletics check against the
+  // spell's save DC, named for the spell. A view sends a party creature's own parts whole, so the key is there; `effect` is sent only when more than one thing holds the creature (a zone may be sent under an alias).
+  const spells = [];
+  for (const fx of S.effects ?? []) for (const p of fx.parts ?? []) if (p.escape && !p.ended && p.target === e.id && p.cond && e.cond?.[p.cond]?.effect === fx.id) spells.push({ fx, p });
+  const grips = Array.isArray(e.cond?.grappled?.holds) ? e.cond.grappled.holds.length : 0;
   // A hold of the DM's own (a Grappled condition with no holds) has no escape DC in the game: the DM ends it, so there is no row.
   if (Array.isArray(e.cond?.grappled?.holds) && e.cond.grappled.holds.length) {
     for (const h of e.cond.grappled.holds) {
@@ -84,9 +89,16 @@ export function holdRows(S, e) {
         out.escape.push({ id: `escape:${h.by}:${skill}`, kind: 'send', label: `Escape${many ? ` from ${g.name}` : ''} (${skillName})`,
           sub: `${abil} check ${signed(bonus)}${Number.isInteger(h.escape) ? ` vs DC ${h.escape}` : ''} · frees ${e.name}${many ? ` from ${g.name}` : ''} on a success`,
           chip: fight ? CHIP.action : CHIP.free, time: fight ? 'action' : null, why: fight ? blocked(S, e, 'action') : blocked(S, e, null), grapple: 'escape',
-          send: { type: 'escape', actor: e.id, skill, ...(many && g.known ? { from: h.by } : {}) } });
+          send: { type: 'escape', actor: e.id, skill, ...((many || spells.length) && g.known ? { from: h.by } : {}) } });
       }
     }
+  }
+  for (const { fx, p } of spells) {
+    const [skillName, abil] = SKILL[p.escape.skill] ?? SKILL.athletics, bonus = checkBonus(e, { skill: p.escape.skill }), plural = spells.length + (grips ? 1 : 0) > 1;
+    out.escape.push({ id: `escape:spell:${fx.id}`, kind: 'send', label: `Escape ${fx.name} (${skillName})`,
+      sub: `${abil} check ${signed(bonus)}${Number.isInteger(fx.escapeDc) ? ` vs DC ${fx.escapeDc}` : ''} · ${p.escape.ends === 'spell' ? `ends ${fx.name}` : `frees ${e.name} from ${fx.name}`} on a success`,
+      chip: fight ? CHIP.action : CHIP.free, time: fight ? 'action' : null, why: fight ? blocked(S, e, 'action') : blocked(S, e, null), grapple: 'escape',
+      send: { type: 'escape', actor: e.id, skill: p.escape.skill, ...(plural ? { effect: fx.id } : {}) } });
   }
   void real;
   for (const { t } of holdingOf(S, e)) {
