@@ -4181,7 +4181,7 @@ export const HOMEBREW_RANGES = Object.freeze({
   // legendary actions (docs/specs/legendary.md, Decision 1); `lair.xp` is about twice the SRD's largest (41,000)
   'legendary.uses': [1, 5], 'options.cost': [1, 3], 'resistance.day': [1, 10], 'lair.uses': [1, 5], 'lair.resistance': [1, 10], 'lair.xp': [0, 100000],
   // an imbue step (docs/specs/on-hit.md, Decision 8): a magic bonus, a bonus to attack rolls, and the levels and slot levels they are given by
-  'grant.count': [1, 20], 'imbue.plus': [1, 3], 'imbue.uses': [1, 100], 'imbue.attackAdd': [-5, 10], 'imbue.min': [-5, 10], 'attackAdd.min': [-5, 10], 'bySlot.*': [1, 3],
+  'grant.count': [1, 20], 'noCast.every': [1, 60], 'imbue.plus': [1, 3], 'imbue.uses': [1, 100], 'imbue.attackAdd': [-5, 10], 'imbue.min': [-5, 10], 'attackAdd.min': [-5, 10], 'bySlot.*': [1, 3],
   // spells
   'spells.level': [0, 9], 'spells.range': [1, 10560000],
   'area.size': FEET, 'area.range': [5, 225],        // a monster's sphere or cylinder centred up to so far away (90 feet is the SRD's largest, the Adult Green Dragon's Noxious Miasma)
