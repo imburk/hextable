@@ -404,7 +404,7 @@ export const summons = [
   {
     // Conjure Fey (SRD 5.2.1, flow lines 25287-25306): "a Medium spirit from the Feywild". It is a spirit, not a creature with a stat block, so as with Spiritual Weapon the block
     // gives it nothing to be hurt by (1 Hit Point that nothing takes, immune to every damage type and condition). "As a Bonus Action on your later turns, you can teleport the spirit to an
-    // unoccupied space you can see within 30 feet of the space it left and make the attack": the engine's stand-in is a Speed of 30 feet; the teleport itself is the DM's.
+    // unoccupied space you can see within 30 feet of the space it left and make the attack": the spell's bond has `teleport: 30`, so the command that orders it names the space (docs/specs/companions.md, the Conjure Fey amendment). The fear ends at the start of the caster's next turn (`of: "caster"`).
     // The attack is the caster's melee spell attack. The SRD gives no stat block; the numbers below are the engine's stand-in.
     id: "fey-spirit", name: "Fey Spirit", source: "SRD 5.2.1",
     level: 6,
@@ -436,7 +436,7 @@ export const summons = [
               { damage: "1d12", only: { slot: 7 }, type: "psychic" },
               { damage: "1d12", only: { slot: 8 }, type: "psychic" },
               { damage: "1d12", only: { slot: 9 }, type: "psychic" },
-              { condition: "frightened", ends: { on: "turnStart", of: "source" } },
+              { condition: "frightened", ends: { on: "turnStart", of: "caster" } },
             ],
           },
         ],

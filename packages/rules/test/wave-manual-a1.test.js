@@ -84,7 +84,7 @@ test("Conjure Fey: the spirit appears, attacks with the caster's spell attack fo
     assert.equal(d.dtype, "psychic");
     assert.deepEqual([d.dice.length, d.dice[0].sides], [3, 12]);
     assert.ok(json(g.cond ?? g.conditions).includes("frightened"), json(g.cond));
-    const fe = s.effects.find((f) => f.name === "Fey Strike"); assert.ok(json(fe).includes("turnStart"), "ends at the start of the caster's next turn: " + json(fe)); assert.ok(json(fe).includes("\"of\":\"source\"") || json(fe).includes("wizard"), json(fe));
+    const fe = s.effects.find((f) => f.name === "Fey Strike"); assert.ok(json(fe).includes("turnStart"), "ends at the start of the caster's next turn: " + json(fe)); assert.ok(json(fe).includes("\"of\":\"caster\""), json(fe));
   }
 });
 
@@ -110,7 +110,7 @@ test("Conjure Celestial: the cylinder sears an enemy that fails the save and hea
   assert.ok(f.hp > 100);
 });
 
-test("Conjure Fey: the fear lasts until the spirit's next turn starts, which follows the caster's straight away", () => {
+test("Conjure Fey: the fear lasts until the start of the caster's next turn (#1155, `of: \"caster\"`)", () => {
   const s = field();
   const g = spawn(s, "goblin-warrior", 3, 0);
   s.entities.wizard.owner = "pat";
@@ -122,9 +122,9 @@ test("Conjure Fey: the fear lasts until the spirit's next turn starts, which fol
   ok(apply(s, { type: "act", actor: id, action: "fey-strike", target: g.id }, PAT));
   assert.ok(g.cond.frightened);
   ok(apply(s, { type: "endTurn", actor: id }, PAT));
-  for (let i = 0; i < 40 && current(s) !== id; i++) ok(apply(s, { type: "endTurn", actor: current(s) }, DM));
-  assert.equal(current(s), id);
-  assert.ok(!g.cond.frightened, "gone when the spirit's turn starts");
+  for (let i = 0; i < 40 && current(s) !== "wizard"; i++) { assert.ok(g.cond.frightened, "held until the caster's turn"); ok(apply(s, { type: "endTurn", actor: current(s) }, DM)); }
+  assert.equal(current(s), "wizard");
+  assert.ok(!g.cond.frightened, "gone when the caster's turn starts, before the spirit's");
 });
 
 // The dice a cast rolled on one creature, summed over the damage (or heal) events.
