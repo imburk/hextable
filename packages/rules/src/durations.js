@@ -392,13 +392,15 @@ export function fightOver(s, ev) {
 // A creature took damage, from `by` (a creature's id, or null): what was to end when it did ends
 // (`ends.on: 'damaged'`: Turn Undead's and Abjure Foes' Frightened, "until it takes any damage";
 // with `by: 'source'`, only damage from the effect's source or its allies: Charm Monster), and a
+// with `whole: true`, the whole lasting effect ends, every part on every target: Animal Friendship), and a
+// `whole: true` ends the whole lasting effect, every part on every target: Animal Friendship), and a
 // save repeated whenever it takes damage is made (`ends: { on: 'save', at: 'damaged' }`: Dominate Monster).
 export function damaged(s, ev, t, by = null, kit = null) {
   const side = (id) => s.entities[id]?.side;
   for (const fx of [...effectsOf(s)]) {
     for (const p of fx.parts) {
       if (p.ended || p.target !== t.id || !p.ends) continue;
-      if ((p.ends.on === 'damaged' || p.ends.orDamaged) && (p.ends.by !== 'source' || (by !== null && side(by) !== undefined && side(by) === side(fx.source)))) endPart(s, ev, fx, p);
+      if ((p.ends.on === 'damaged' || p.ends.orDamaged) && (p.ends.by !== 'source' || (by !== null && side(by) !== undefined && side(by) === side(fx.source)))) { if (p.ends.whole === true) { endEffect(s, ev, fx, `${t.name} took damage`); break; } endPart(s, ev, fx, p); }
       else if (p.ends.on === 'save' && p.ends.at === 'damaged' && kit && !t.dead) {
         const { used, ...sv } = kit.savingThrow(s, t, p.ends.save, p.dc, null, null, null, null, null, p.cond ? [p.cond] : null, fx.spell ? true : undefined);
         const saved = { type: 'save', id: t.id, abil: p.ends.save, dc: p.dc, ...sv, against: fx.name, ...srcOf(s, fx.source, fx.id) };

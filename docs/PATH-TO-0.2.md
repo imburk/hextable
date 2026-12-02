@@ -432,7 +432,7 @@ repo; no test, smoke run or browser was run.
 | thaumaturgy | 0 | manual | Information or small utility |
 | true-strike | 0 | manual | On-hit trigger or weapon changed |
 | alarm | 1 | manual | Objects, walls, terrain |
-| animal-friendship | 1 | assist | Creature-type rule |
+| animal-friendship | 1 | auto | ~~Creature-type rule~~ (built; damage ends the whole spell, #1157: `ends.whole`) |
 | charm-person | 1 | assist | Creature-type rule |
 | chromatic-orb | 1 | assist | Dice wording |
 | command | 1 | manual | Forced behaviour and orders |
