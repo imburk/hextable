@@ -625,7 +625,7 @@ repo; no test, smoke run or browser was run.
 | wall-of-stone | 5 | assist | Objects, walls, terrain |
 | blade-barrier | 6 | manual | Objects, walls, terrain |
 | chain-lightning | 6 | assist | Objects, walls, terrain |
-| conjure-fey | 6 | manual | Summons and things that act |
+| conjure-fey | 6 | assist | Summons and things that act |
 | contingency | 6 | manual | A trigger with no hook |
 | create-undead | 6 | assist | Summons and things that act |
 | disintegrate | 6 | assist | Objects, walls, terrain |
