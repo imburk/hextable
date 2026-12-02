@@ -344,7 +344,8 @@ export function roundStarted(s, ev) {
 
 // `who`: the creature whose turn it was when the part was made ("until the end of the current turn":
 // Multiattack Defense, Superior Hunter's Defense).
-const whose = (fx, p) => (p.ends.of === 'source' ? fx.source : p.ends.who ?? p.target);
+// `of: 'caster'` (Conjure Fey: "until the start of your next turn" for a creature the spirit hits): the one that made the source, its master (`bond.to`); a source with no master is its own caster.
+const whose = (s, fx, p) => (p.ends.of === 'source' ? fx.source : p.ends.of === 'caster' ? s.entities[fx.source]?.bond?.to ?? fx.source : p.ends.who ?? p.target);
 
 function boundary(s, ev, e, kit, when) {
   const was = starting;
@@ -357,7 +358,7 @@ function boundaryRun(s, ev, e, kit, when) {
     if (when === 'turnStart' && fx.until?.enc === enc?.id && e.id === (fx.until.turn ?? fx.source) && enc.round >= fx.until.round) { expire(s, ev, fx); if (!effectsOf(s).includes(fx)) continue; }
     for (const p of fx.parts) {
       if (p.ended || !p.ends) continue;
-      if (p.ends.on === when && whose(fx, p) === e.id && !(when === 'turnEnd' && thisTurn(s, p.born))) endPart(s, ev, fx, p);
+      if (p.ends.on === when && whose(s, fx, p) === e.id && !(when === 'turnEnd' && thisTurn(s, p.born))) endPart(s, ev, fx, p);
       else if (p.ends.on === 'save' && p.ends.at === when && p.target === e.id && !p.tally?.done) {
         const { used, ...sv } = kit.savingThrow(s, e, p.ends.save, p.dc, null, null, null, null, null, p.cond ? [p.cond] : null, fx.spell ? true : undefined);      // a spell's repeated save is magical; another's source is not known
         const saved = { type: 'save', id: e.id, abil: p.ends.save, dc: p.dc, ...sv, against: fx.name, ...srcOf(s, fx.source, fx.id) };

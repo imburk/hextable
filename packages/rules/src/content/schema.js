@@ -866,7 +866,7 @@ function lintSteps(steps, say, seen = { manual: false }, under = false, inMonste
         if (ends?.stays !== undefined && !(ends.stays === true && ends.onFails !== undefined)) say('`ends.stays` is true, with `onFails`');
         // `by: 'source'` on `damaged`: only damage from the source or its allies ends it (Charm Monster).
         if (ends?.by !== undefined && !(ends.by === 'source' && ends.on === 'damaged')) say('`ends.by` is "source", on an ending `on: "damaged"`');
-        if (ends?.of !== undefined && !['target', 'source'].includes(ends.of)) say('`ends.of` must be target or source');
+        if (ends?.of !== undefined && !['target', 'source', 'caster'].includes(ends.of)) say('`ends.of` must be target, source or caster');
         // `orDamaged: true`: it also ends when its creature takes any damage (Knock Out: a repeated save, or damage).
         if (ends?.orDamaged !== undefined && !(ends.orDamaged === true && ends.on === 'save')) say('`ends.orDamaged` is true, on an ending on a save');
         // `keeps: true` (Heat Metal, Eyebite): when this part ends, the spell it is part of goes on, though nothing is left on any creature. Only on a turn boundary or on damage.
@@ -1088,7 +1088,7 @@ export const SUMMON_ENDS = ['masterDies', 'longRest'];
 const SUMMON_STEP_KEYS = ['summon', 'forms', 'types', 'variants', 'count', 'reassert', 'on', 'over', 'one', 'bond'];
 // One per master (C5c): a new casting while the master has one of this spell's creatures of the step's kind.
 export const SUMMON_ONE = ['reform', 'replace'];
-const SUMMON_BOND_KEYS = ['kind', 'turn', 'orders', 'range', 'at0', 'ends', 'leash', 'noAttack', 'mount', 'first', 'cost', 'thing'];
+const SUMMON_BOND_KEYS = ['kind', 'turn', 'orders', 'range', 'at0', 'ends', 'leash', 'noAttack', 'mount', 'first', 'cost', 'thing', 'teleport'];
 const SUMMON_LATER = { mount: 'a controlled mount is said in its `bond` (`mount: "controlled"`)' };
 // A summon amount of creatures: a whole number from 1 to SUMMON_MOST, or { slot, base?, above? } (checked at every level in lintSpell).
 const okCount = (c) => (isInt(c) && c >= 1 && c <= SUMMON_MOST)
@@ -1155,6 +1155,8 @@ function lintSummonStep(st, say) {
   if (b.thing !== undefined && !(b.thing === true && b.turn === 'none')) say('a summon bond\'s `thing` is true, for one with no turn of its own (`turn: "none"`)');
   // `first: 'commanded'` (Spiritual Weapon: "you can immediately make one melee spell attack"): cast in a fight, the creature's first turn is already commanded, so its master's player plays it straight after the cast, without a Bonus Action more.
   if (b.first !== undefined && !(b.first === 'commanded' && b.orders === 'command')) say('a summon bond\'s `first` is "commanded", for one that takes commands (`orders: "command"`)');
+  // `teleport: N` (Conjure Fey: "teleport the spirit to an unoccupied space you can see within 30 feet of the space it left"): a command may name a space (`command`'s `to`) up to N feet from the creature, which it is teleported to as part of the command. For a creature with a turn that takes commands.
+  if (b.teleport !== undefined && !(isInt(b.teleport) && b.teleport >= 5 && b.teleport <= 120 && b.teleport % 5 === 0 && b.orders === 'command' && b.turn !== 'none')) say('a summon bond\'s `teleport` is feet, a multiple of 5 from 5 to 120, for a creature that takes commands (`orders: "command"`) and has a turn');
   // `mount: 'controlled'`: the creature serves its master as a controlled mount (Find Steed: "it functions as a controlled
   // mount while you ride it"; docs/specs/companions.md, Decision 8, stage C6b). Free orders only: one that takes commands
   // is never a controlled mount (C6a, fix round 1, M3).

@@ -15,9 +15,10 @@ import { followMasters, lookAround, nearestFree, placeCreature, unfollow } from 
 import { unknown } from '../vision.js';
 import { apart, footprint, FT, gap, landing, unseenAt } from '../space.js';
 import { effectsOf, endEffect, turnKey } from '../durations.js';
-import { hiddenFrom } from '../sight.js';
+import { canSee, hiddenFrom } from '../sight.js';
 import { gridOf, col } from '../grid.js';
-import { pocket, unpocket, unpocketForever, vanish } from './resolve.js';
+import { KIT, pocket, unpocket, unpocketForever, vanish } from './resolve.js';
+import { teleportSpot } from './casting.js';
 import { SPELLS } from '../content/index.js';
 import { incapacitatedBy } from '../modifiers.js';
 
@@ -32,6 +33,17 @@ export const BOND_SIDES = ['after', 'before'];
 // What 0 Hit Points does by default: the SRD's familiar, steed, spirits, servant and animated object
 // disappear; undead and ordinary animals die (Decision 4). The DM may say otherwise (`at0`).
 const AT0_BY_KIND = { familiar: 'vanish', steed: 'vanish', summon: 'vanish', servant: 'vanish', object: 'vanish', undead: 'dies', pet: 'dies' };
+// The space a command's `to` names (`bond.teleport`): one creature, one that teleports, not on the turn it appeared, a space the master can see
+// that `teleportSpot` accepts for it (within its feet of the creature, room, unoccupied by any creature known of). Fails before anything changes.
+function commandSpot(s, m, list, to, ctx) {
+  list.length === 1 || fail('A teleport moves one creature: name it alone.');
+  const e = list[0], feet = e.bond.teleport;
+  Number.isInteger(feet) || fail(`${e.name} does not teleport.`);
+  !(e.bond.commanded?.first && e.bond.commanded.at === turnKey(s)) || fail(`${e.name} has only just appeared: it teleports on a later turn.`);
+  const at = teleportSpot(s, e, { teleport: feet }, to, e.name, ctx.role !== 'dm');
+  canSee(s, m, { pos: at, size: e.size, cond: {}, side: e.side }) !== 'no' || fail(`${m.name} can't see that space.`);
+  return at;
+}
 const FIELDS = ['kind', 'turn', 'orders', 'at0', 'noAttack'];
 
 // A familiar comes back from its pocket dimension within this many feet of its master (SRD Find Familiar).
@@ -170,6 +182,7 @@ export const handlers = {
     ev.push({ type: 'companionOrder', id: e.id, by: m.id, order: a.order, ...(fight ? { next: true } : {}) });
   },
 
+  // (see commandSpot, below)
   // { type: 'command', actor: masterId, ids: [companion ids], order?: text up to 80 characters | null }: the master
   // commands any number of its companions that take commands (`orders: 'command'`), as one Bonus Action in a fight
   // and for nothing outside one (Decision 6; SRD Animate Dead, Create Undead, Animate Objects). By the master's
@@ -202,6 +215,8 @@ export const handlers = {
       (typeof range !== 'number' || d * FT <= range) || fail(`${e.name} is ${ft(d)} from ${m.name}. A command reaches ${range} ft.`);
       return e;
     });
+    // `to`: a teleport as part of the command (`bond.teleport`; docs/specs/companions.md, the Conjure Fey amendment). Checked now, before anything is spent.
+    const tpTo = a.to === undefined ? null : commandSpot(s, m, list, a.to, ctx);
     // A Bonus Action in a fight: on the master's turn, with one left. Outside a fight it costs nothing, but the master
     // must be up and able to act.
     // `cost: 'magic'` (the Mage Hand): a Magic action; any other, a Bonus Action. A command for both costs both.
@@ -210,6 +225,7 @@ export const handlers = {
     if (magic) magicAction(s, m);
     if (bonus && s.encounter) s.encounter.budget.bonus--;
     const at = s.encounter ? turnKey(s) : null, text = typeof order === 'string' ? order.trim() : order;
+    if (tpTo) KIT.teleport(s, list[0], { name: list[0].bond.source ? SPELLS[list[0].bond.source]?.name ?? 'Teleport' : 'Teleport', said: 'was teleported into' }, tpTo, ev, false);
     for (const e of list) {
       e.bond.commanded = { order: text ?? null, at };
       if (order !== undefined) e.bond.standing = text;
