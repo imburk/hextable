@@ -3280,7 +3280,7 @@ SRD 5.2.1: Wall of Thorns, "For every 1 foot a creature moves through the wall, 
 7. **Not built.** Gust's Line stays where it was cast (the engine lays it out once): the caster walking on, or turning it, does not move it (only "toward" follows the caster). A ladder or rope through the wall is not charged. The client's reach preview needs nothing new: it is drawn from the engine's reach.
 8. **Tests.** `packages/rules/test/area-move-cost.test.js`.
 
-## Build notes: a condition held by two effects (T158 (5))
+## Build notes: a condition held by two effects (#1181, T158 (5))
 
 1. **The part.** `condition()` (engine/rolls.js) no longer returns at once for a creature that has the condition: a step tied to a lasting effect (the frame's `fx`, a Symbol's `child`, a timed `ends.after` of #1177) still gives that effect its part, with its own ending (`ends`, the DC, `born`), through `alsoHeld`. `t.cond[id]` is left as it is and no second `cond` event is sent. An effect that already holds it on the creature, or whose step names no ending the engine can run (a `bound` effect, T32), adds nothing. A condition with no effect behind it (the DM's) stays with no `effect`: a later effect's part is on its effect only.
 2. **The ending.** `endPart` (durations.js): when the ending part is the one `t.cond[id].effect` names and another effect has a live part for the same condition on the creature, `t.cond[id]` is pointed at that effect (its `source`; no level, Exhaustion is not held this way) and no `condEnd` is sent. A part that is not the named one ending changes nothing on the creature. The effect's Concentration, time, repeated save, `endEffect` and `breakFree` all end through `endPart`, so all of them are covered.
