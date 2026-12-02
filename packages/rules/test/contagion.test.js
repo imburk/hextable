@@ -4,7 +4,9 @@ import { test } from "node:test";
 import { SPELLS } from "../src/content/index.js";
 import { lintEntry } from "../src/content/schema.js";
 import { readEntry } from "../src/content/reader.js";
-import { apply, current } from "../src/engine.js";
+import { apply, current, makeEntity } from "../src/engine.js";
+import { derive } from "../src/derive.js";
+import { cure } from "../src/engine/rolls.js";
 import { effectsOf } from "../src/durations.js";
 import { modifiers } from "../src/modifiers.js";
 import { newGame } from "../src/scenario.js";
@@ -113,6 +115,44 @@ test("the DM's removal ends it with no save", () => {
   partOf(s).cdc = 99;
   const r = ok(apply(s, { type: "condition", actor: wolf.id, condition: "poisoned", on: false }, DM));
   assert.equal(saves(r.events).length, 0);
+  assert.equal(wolf.cond.poisoned, undefined);
+  assert.ok(!dis(s, wolf, "wis"));
+});
+
+const A = { str: 16, dex: 10, con: 14, int: 8, wis: 12, cha: 16 };
+// A paladin beside a wolf that Contagion has poisoned; the paladin's turn is come.
+function laid(win) {
+  const s = field();
+  s.entities.hero = makeEntity(derive({ name: "Ka", class: "paladin", level: 5, subclass: undefined, abilities: A, skills: ["athletics", "religion"], choices: { "fighting-style": "defense" }, armour: "chain-mail", weapons: ["longsword"] }).record, { id: "hero", kind: "pc", side: "party", pos: { q: 0, r: 1, z: 0 } });
+  const id = ok(apply(s, { type: "spawn", monster: "dire-wolf", at: { q: 1, r: 0 } }, DM)).events[0].id, wolf = s.entities[id];
+  wolf.hp = wolf.maxHp = 400; wolf.abil.con = 1;
+  fight(s);
+  ok(apply(s, { type: "cast", actor: "wizard", spell: "contagion", slot: 5, targets: [id], target: id, choice: "wis" }, DM));
+  assert.ok(wolf.cond.poisoned);
+  partOf(s).dc = 99; partOf(s).cdc = win ? -99 : 99;
+  for (let i = 0; i < 40 && current(s) !== "hero"; i++) ok(apply(s, { type: "endTurn", actor: current(s) }, DM));
+  assert.equal(current(s), "hero");
+  return { s, wolf };
+}
+test("Lay on Hands on a Contagion-poisoned target rolls the save: a failure keeps both and the points stay spent, a success ends both", () => {
+  for (const win of [false, true]) {
+    const { s, wolf } = laid(win), hero = s.entities.hero, pool = hero.uses["lay-on-hands"];
+    const r = ok(apply(s, { type: "feature", actor: "hero", feature: "lay-on-hands", target: wolf.id, cure: ["poisoned"] }, DM));
+    assert.equal(saves(r.events).filter((x) => x.id === wolf.id).length, 1);
+    assert.equal(!!wolf.cond.poisoned, !win);
+    assert.equal(dis(s, wolf, "wis"), !win);
+    assert.equal(hero.uses["lay-on-hands"], pool - 5, "the points are spent either way");
+    assert.equal(r.events.filter((x) => x.type === "condEnd" && x.id === wolf.id).length, win ? 1 : 0);
+  }
+});
+test("the DM's immunity edit ends it with no save and no RNG draw", () => {
+  const { s, wolf } = sick("wis");
+  partOf(s).cdc = 99;
+  const rng = JSON.stringify(s.rng);
+  const ev = [];
+  cure(s, wolf, ["poisoned"], ev, true);
+  assert.equal(saves(ev).length, 0);
+  assert.equal(JSON.stringify(s.rng), rng);
   assert.equal(wolf.cond.poisoned, undefined);
   assert.ok(!dis(s, wolf, "wis"));
 });

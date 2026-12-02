@@ -82,7 +82,8 @@ function cureHolds(s, t, c, ev) {
   }
   return true;
 }
-export function cure(s, t, list, ev) {
+// `byDM`: the DM's own hand (a record edit that makes a creature immune), no effect: a `cureSave` is not asked.
+export function cure(s, t, list, ev, byDM = false) {
   for (const c of list) {
     if (c === 'abilityScore') {
       // Greater Restoration: the reduction to an ability score the engine keeps. With one ability lowered, it is given back whole; with several the caster's pick is the DM's (the cast's choice is one value: engine/casting.js), and nothing is done here.
@@ -132,7 +133,7 @@ export function cure(s, t, list, ev) {
       continue;
     }
     if (!t.cond[c]) continue;
-    if (!cureHolds(s, t, c, ev)) continue;
+    if (!byDM && !cureHolds(s, t, c, ev)) continue;
     delete t.cond[c];
     ev.push({ type: 'condEnd', id: t.id, cond: c });
     letGo(s, ev, t, c, `${t.name} was cured`);
