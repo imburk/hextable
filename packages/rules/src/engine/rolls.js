@@ -109,9 +109,10 @@ export function cure(s, t, list, ev) {
     const fxId = t.cond[c].effect;
     delete t.cond[c];
     ev.push({ type: 'condEnd', id: t.id, cond: c });
+    // A cure ends the condition whole: every effect's part for it on this creature is let go (or a later effect's end would take it for held).
+    for (const x of effectsOf(s)) for (const p of x.parts) if (p.target === t.id && p.cond === c) p.ended = true;
     const fx = fxId && effectsOf(s).find((x) => x.id === fxId);
     if (!fx) continue;
-    for (const p of fx.parts) if (p.target === t.id && p.cond === c) p.ended = true;
     if (fx.parts.every((p) => p.ended)) endEffect(s, ev, fx, `${t.name} was cured`);
   }
 }
@@ -497,6 +498,16 @@ function kidFx(s, t, f, ev, key, spec) {
   return fx;
 }
 
+// A creature that has the condition already is held by one more lasting effect: the effect gets its part (its own ending, DC and turn), with no second `cond` event. A part that names no ending
+// of its own shortens nothing; an effect already holding it on this creature adds nothing.
+function alsoHeld(s, t, id, ev, f, step) {
+  const held = step?.ends?.after && f ? timedKid(s, t, f, ev, step.ends.after) : f?.src.child ? kid(s, t, f, ev) : effectsOf(s).find((x) => x.id === f.src.fx);
+  const end = ending(s, step, f, ev, t);
+  if (!held || (held.bound && !held.kid && step && (!step.ends || (end.told && !end.part.ends)))) return;
+  if (held.parts.some((p) => p.target === t.id && p.cond === id && !p.ended)) return;
+  held.parts.push({ target: t.id, cond: id, ...end.part });
+}
+
 // Put a condition on a creature. What the condition does is data (content/srd52/conditions.js).
 // `f` is the effect frame that caused it, if any, and `step` the step. If the frame belongs to
 // a lasting effect the condition is tied to it and ends when it does; otherwise only the DM
@@ -504,7 +515,10 @@ function kidFx(s, t, f, ev, key, spec) {
 // `ended`: a grapple's hold (`grip`): the engine ends it and runs what `also` hands the DM for a Grappled condition with no hold
 // (the Disadvantage is a modifier for a hold; a holder drags what it holds when it walks, movement.js), so the DM is told neither.
 export function condition(s, t, id, ev, f = null, step = null, level = undefined, ended = false) {
-  if (!up(t) || t.cond[id] || t.melded?.gone === true) return;      // not a creature sent home for good this action (`banish` with `forever`): it is already on its way out of the game
+  if (!up(t) || t.melded?.gone === true) return;      // not a creature sent home for good this action (`banish` with `forever`): it is already on its way out of the game
+  // Already has it: a step tied to a lasting effect still gives that effect its part (a second holder, T158 (5)); `t.cond[id]` stays as it is, so the first holder is the one it names until
+  // that ends (durations.js `endPart` then points it at the next). Exhaustion (levels) and Grappled (a hold) are not held this way.
+  if (t.cond[id]) return id === 'exhaustion' || id === 'grappled' || !(f?.src.fx || f?.src.child || step?.ends?.after) ? undefined : alsoHeld(s, t, id, ev, f, step);
   const giver = f?.actor !== undefined ? s.entities[f.actor] : undefined;
   if (immuneTo(s, t, id, giver, f?.src?.spell !== undefined)) {
     // Magic Circle (modifiers.js `wardName`): said with its name, and carrying the giver as `actor`, so the players are told nothing of a giver they cannot see (view.js drops an event whose actor is hidden).

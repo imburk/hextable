@@ -109,7 +109,12 @@ function endPart(s, ev, fx, p) {
   if (p.ended) return;
   p.ended = true;
   const t = s.entities[p.target];
-  if (p.cond && t?.cond[p.cond]?.effect === fx.id) { delete t.cond[p.cond]; ev.push({ type: 'condEnd', id: t.id, cond: p.cond }); }
+  if (p.cond && t?.cond[p.cond]?.effect === fx.id) {
+    // Another live effect holds the same condition on the creature (`condition`, engine/rolls.js `alsoHeld`): it is held by that one now, and does not end (T158 (5)).
+    const next = effectsOf(s).find((x) => x !== fx && x.parts.some((q) => q !== p && !q.ended && q.target === t.id && q.cond === p.cond));
+    if (next) t.cond[p.cond] = { ...(next.source != null ? { source: next.source } : {}), effect: next.id };
+    else { delete t.cond[p.cond]; ev.push({ type: 'condEnd', id: t.id, cond: p.cond }); }
+  }
   // A Hit Point maximum it raised comes down again; current Hit Points stay within it.
   // A maximum a drain has lowered since (`maxLost`) may reach 0 here, and then the creature dies (`lowerMaxHp`).
   if (p.hpMax && t && !t.dead) {
