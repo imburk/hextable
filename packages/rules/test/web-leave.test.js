@@ -47,13 +47,14 @@ test("the entries: Black Tentacles has Difficult Terrain, Web's Restrained is `w
   for (const id of ["web", "black-tentacles", "conjure-celestial"]) assert.deepEqual(lint(SPELLS[id].def), [], id);
   assert.match(readEntry("spells", SPELLS.web.def, { pack: "t" }).lines.join(" "), /only while it is in the area/);
   assert.doesNotMatch(SPELLS.web.def.text, /freeing one that leaves/);
-  assert.doesNotMatch(SPELLS["black-tentacles"].def.text, /DM handles the Difficult/);
+  assert.match(SPELLS["black-tentacles"].def.text, /charges for/);
 });
 
 test("`whileIn` lint: true only, on a spell that lasts and has a zone, never Grappled, never with whileHeld", () => {
   const base = () => structuredClone(SPELLS.web.def);
   const with_ = (f) => { const d = base(); f(d); return lint(d).join("|"); };
   assert.equal(with_(() => {}), "");
+  assert.equal(lintEntry("spells", { ...base(), id: "hb-t-web", name: "Sticky Mesh", source: "homebrew:t", checked: false }, { strict: true, pack: "t" }).join("|"), "", "a homebrew pack may say it");
   assert.match(with_((d) => { d.effects[0].onFail[0].whileIn = false; }), /whileIn/);
   assert.match(with_((d) => { delete d.zone; }), /whileIn/);
   assert.match(with_((d) => { d.duration = "instant"; d.concentration = false; delete d.zone; }), /whileIn/);
