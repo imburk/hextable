@@ -182,7 +182,6 @@ export const handlers = {
     ev.push({ type: 'companionOrder', id: e.id, by: m.id, order: a.order, ...(fight ? { next: true } : {}) });
   },
 
-  // (see commandSpot, below)
   // { type: 'command', actor: masterId, ids: [companion ids], order?: text up to 80 characters | null }: the master
   // commands any number of its companions that take commands (`orders: 'command'`), as one Bonus Action in a fight
   // and for nothing outside one (Decision 6; SRD Animate Dead, Create Undead, Animate Objects). By the master's
@@ -225,7 +224,11 @@ export const handlers = {
     if (magic) magicAction(s, m);
     if (bonus && s.encounter) s.encounter.budget.bonus--;
     const at = s.encounter ? turnKey(s) : null, text = typeof order === 'string' ? order.trim() : order;
-    if (tpTo) KIT.teleport(s, list[0], { name: list[0].bond.source ? SPELLS[list[0].bond.source]?.name ?? 'Teleport' : 'Teleport', said: 'was teleported into' }, tpTo, ev, false);
+    if (tpTo) {
+      const spell = SPELLS[list[0].bond.source]?.name ?? 'Teleport';
+      KIT.teleport(s, list[0], { name: spell, said: 'was teleported into' }, tpTo, ev, false);
+    }
+    // A command without `to` replaces `bond.commanded` and drops `first`; a second command on the turn the creature appeared needs a second Bonus Action, which no one has.
     for (const e of list) {
       e.bond.commanded = { order: text ?? null, at };
       if (order !== undefined) e.bond.standing = text;

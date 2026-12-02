@@ -4209,7 +4209,14 @@ test("dissonant whispers: a hidden caster (another name, kind, id, Hit Points, a
 });
 
 // ---- Conjure Fey (#1155): a command that teleports the spirit onto the space where a creature the party does not know of stands ----
-test("conjure fey: a teleport command onto the space of a hidden creature is accepted and sent as it is onto an empty space", () => {
+// The hidden creature alive, dead or gone (review of #1155).
+const feyGhost = (state) => (w) => {
+  w.must({ type: "spawn", monster: "goblin-warrior", at: { q: 5, r: 0 }, name: "Ghost", hidden: true });
+  const g = byName(w, "Ghost");
+  if (state === "dead") { g.hp = 0; g.dead = true; } else if (state === "gone") delete w.state.entities[g.id];
+};
+test("conjure fey: a teleport command onto the space of a hidden creature (alive, dead or gone) is accepted and sent as it is onto an empty space", () => {
+  for (const state of ["alive", "dead", "gone"]) {
   const r = twin({
     players: ["Pat"],
     setup(w) {
@@ -4228,12 +4235,51 @@ test("conjure fey: a teleport command onto the space of a hidden creature is acc
       { by: "Pat", act: (w) => ({ type: "command", actor: "wizard", ids: [w.spirit], to: { q: 5, r: 0 } }) },
     ],
   }, {
-    hide: (w) => { w.must({ type: "spawn", monster: "goblin-warrior", at: { q: 5, r: 0 }, name: "Ghost", hidden: true }); },
+    hide: feyGhost(state),
     plain: burn,
   });
   for (const world of [r.hidden, r.plain]) {
     const sp = Object.values(world.w.state.entities).find((e) => e.bond?.teleport);
-    assert.deepEqual([sp.pos.q, sp.pos.r], [5, 0], "the spirit went where it was told in both worlds");
+    assert.deepEqual([sp.pos.q, sp.pos.r], [5, 0], `${state}: the spirit went where it was told in both worlds`);
   }
-  assert.ok(byName(r.hidden.w, "Ghost"), "the hidden case happened: a creature stood in the space");
+  if (state !== "gone") assert.ok(byName(r.hidden.w, "Ghost"), `${state}: the hidden case happened: a creature stood in the space`);
+  }
+});
+// In a fight (review of #1155): `bond.commanded.first` is set only in one. A hidden creature the fight takes in, or one spawned into it, is revealed by design, and a teleport may not leave the locked
+// arena, so in a fight the spirit cannot land on a hidden creature; this twin holds the rest: the hidden creature (alive, dead or gone) stands just outside the arena (radius 4), the command on the
+// turn the spirit appeared is refused, and on the wizard's next turn it teleports to the space beside the hidden one. The fight starts after the hidden creature is put in.
+const feyFight = (state) => ({
+  players: ["Pat"],
+  setup(w) {
+    const s = w.state;
+    for (const id of Object.keys(s.entities)) if (s.entities[id].side !== "party") delete s.entities[id];
+    for (const k of Object.keys(s.map.levels[0].tiles)) s.map.levels[0].tiles[k] = { t: "grass" };
+    w.must({ type: "setting", key: "autoEngage", value: false });
+    for (const [id, q, r] of [["wizard", 0, 0], ["fighter", -2, 0], ["rogue", -3, 3], ["cleric", -3, 0]]) w.must({ type: "place", actor: id, to: { q, r } });
+    Object.assign(s.entities.wizard, { owner: w.ids.Pat, ownerName: "Pat", slots: { 6: 1 }, slotsMax: { 6: 1 } });
+    s.entities.wizard.spells.push("conjure-fey");
+    w.must({ type: "spawn", monster: "goblin-warrior", at: { q: -2, r: 3 }, name: "Seen" });
+    w.putIn();
+  },
+  steps: [
+    { by: "dm", act: { type: "startEncounter", center: { q: 0, r: 0 }, radius: 4 } },
+    (w) => turnOf(w, "wizard"),
+    { by: "Pat", act: { type: "cast", actor: "wizard", spell: "conjure-fey", slot: 6, summon: { at: [{ q: 2, r: 0 }] } } },
+    (w) => { w.spirit = Object.values(w.state.entities).find((e) => e.bond?.teleport).id; },
+    { by: "Pat", act: (w) => ({ type: "command", actor: "wizard", ids: [w.spirit], to: { q: 4, r: 0 } }), allowError: true },   // refused: the turn it appeared
+    { by: "Pat", act: { type: "endTurn", actor: "wizard" } },
+    (w) => turnOf(w, "wizard"),
+    { by: "Pat", act: (w) => ({ type: "command", actor: "wizard", ids: [w.spirit], to: { q: 4, r: 0 } }) },
+  ],
+});
+test("conjure fey in a fight: refused on the turn the spirit appeared, then a teleport beside a hidden creature outside the arena (alive, dead or gone), sent the same in both worlds", () => {
+  for (const state of ["alive", "dead", "gone"]) {
+    const r = twin(feyFight(state), { hide: feyGhost(state), plain: burn });
+    for (const world of [r.hidden, r.plain]) {
+      const sp = world.w.state.entities[world.w.spirit];
+      assert.deepEqual([sp.pos.q, sp.pos.r], [4, 0], `${state}: the spirit went where it was told in both worlds`);
+      assert.ok(world.raw.Pat.some((m) => m.t === "error" && /only just appeared/.test(m.error)), `${state}: the command on the turn it appeared was refused`);
+    }
+    if (state !== "gone") assert.ok(byName(r.hidden.w, "Ghost"), `${state}: the hidden case happened`);
+  }
 });
