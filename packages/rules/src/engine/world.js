@@ -573,6 +573,7 @@ export function revealRegion(s, r, ev) {
 // to block the view. `before` runs first if anything is found (to close a stretch of movement).
 // Under the los and light table rules, instead: any region a party member has a line of sight into.
 export function lookAround(s, ev, who = living(s), before = null) {
+  followLines(s, ev);                              // every way a creature changes place comes through here: a Line that goes with its caster follows it (below)
   who = who.filter((e) => !e.bond?.thing);        // the Mage Hand is no one's eyes (C10)
   if (sightRule(s) !== 'rooms') {
     const seen = regionsInSight(s, who);
@@ -595,6 +596,36 @@ export function lookAround(s, ev, who = living(s), before = null) {
   if (found.size && before) before();
   for (const r of found) revealRegion(s, r, ev);
 }
+// ---------- a Line that goes with its caster (`zone.anchor: "caster"`, Gust of Wind; docs/specs/rules-expansion.md, "Build notes: a Line that goes with its caster (#1189)") ----------
+// The effect keeps `fx.line` = { dir: { q, r } (the way it points, as the offset of the space aimed at from the caster's), at: the place the caster stood when it was last laid out, cast: the turn it was cast on, told? }. It is laid out
+// again, zone and ground alike, from where the caster stands now, whenever that is not `at`: `lookAround` is called after every walk, push, teleport, fall and placing, and it is the one place that sees them all. A caster the party does not
+// know of (a foe that is hidden, hiding, or not in view) leaves the Line where the players were last sent it, as far as the zone goes (moving it would draw where the caster walked and which way it turned): the DM alone is told, once for
+// each place, and lays it out by hand. A visible caster, or the party's own, moves it, and a Line left behind catches up the first time the caster is seen to move.
+export const lineGuarded = (s, c) => c.side !== 'party' && !shellSeen(s, c);
+export function layLine(s, ev, fx, c) {
+  const L = fx.line, aim = { q: c.pos.q + L.dir.q, r: c.pos.r + L.dir.r };
+  let lay = null;
+  try { lay = aimArea(s, c, fx.name, fx.zone.area, 0, aim); } catch (err) { if (err?.name !== 'RuleError') throw err; }
+  const from = { q: fx.zone.origin.q, r: fx.zone.origin.r }, origin = { ...c.pos }, hexes = (lay?.hexes ?? []).map(col);
+  fx.zone.hexes = hexes; fx.zone.origin = origin;
+  if (fx.terrain && !fx.terrain.follows) { fx.terrain.hexes = [...hexes]; fx.terrain.origin = { ...origin }; }
+  L.at = { ...c.pos }; delete L.told;
+  ev.push({ type: 'zoneMoved', fx: fx.id, name: fx.name, by: c.id, from, to: { q: origin.q, r: origin.r } });
+}
+function followLines(s, ev) {
+  for (const fx of effectsOf(s)) {
+    const L = fx.line, c = L && fx.zone && s.entities[fx.source];
+    if (!c || c.dead || !c.pos || (L.at.q === c.pos.q && L.at.r === c.pos.r && (L.at.z ?? 0) === (c.pos.z ?? 0))) continue;
+    if (!lineGuarded(s, c)) { layLine(s, ev, fx, c); continue; }
+    const here = `${c.pos.q},${c.pos.r},${c.pos.z ?? 0}`;
+    if (L.told === here) continue;
+    L.told = here;
+    ev.push({ type: 'manual', actor: c.id, name: fx.name, partial: true, text: `${fx.name}: ${c.name} has moved while hiding, so the engine leaves the Line where the players were last shown it (moving it would draw where ${c.name} is). The Line from ${c.name} now points ${lineWay(s, c, L)}; the DM lays it out by hand for the party's creatures and for what is in it.` });
+  }
+}
+// The way a Line points, in words the DM can use: the space it runs toward from the caster now.
+export const lineWay = (s, c, L) => `toward (${c.pos.q + L.dir.q}, ${c.pos.r + L.dir.r})`;
+
 // A creature that acts from somewhere unseen has shown where it is.
 export function showPlace(s, e, ev) {
   const sf = under(s.map, e.pos), r = sf && regionAt(s.map, sf.level.id, e.pos);

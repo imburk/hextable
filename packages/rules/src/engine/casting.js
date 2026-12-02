@@ -12,7 +12,7 @@ import { canSee, hiddenFrom, lightAt } from '../sight.js';
 import { objectKnown, seenName, sightRule, tileSent, unknown } from '../vision.js';
 import { canReact, instruction, reactionsOf } from '../reactions.js';
 import { able, ask, BOND_MAX, castAbilOf, control, current, ent, ownerOf, clear, fail, mountOf, riderOf, RuleError, featOf, ft, hostile, inFight, living, magicBar, mod, need, roomForCompanions, spellStats, tellDM, turnBudget, unblocked, up } from './shared.js';
-import { carryPlan, targetable, aimArea, aimObject, aimWall, areaHexes, below, feetLeft, creatureType, creatures, lookAround, objectShown, panelCells, panelCuts, shellSeen, fitsOn, placeCreature, reveal, roomAt, showPlace, summonCaster, unhide } from './world.js';
+import { carryPlan, targetable, aimArea, aimObject, aimWall, areaHexes, below, feetLeft, creatureType, creatures, layLine, lineGuarded, lineWay, lookAround, objectShown, panelCells, panelCuts, shellSeen, fitsOn, placeCreature, reveal, roomAt, showPlace, summonCaster, unhide } from './world.js';
 import { barriers, crosses, objectBlocks, objectDef, objectSegment } from '../walls.js';
 import { lintMap, MAP_LIMITS } from '../map.js';
 import { boundEffect, resistFailure, savingThrow, settle, slotsFor, spellOffer } from './rolls.js';
@@ -940,6 +940,7 @@ function againSpell(s, a, ctx, ev) {
   // Befuddlement: a later action whose time is `action` is a Magic action ("you can take a Magic action": Moonbeam, Call Lightning, Sunbeam, Vampiric Touch, Eyebite, Dispel Evil and Good), so it is barred before anything is spent; a Bonus Action one (Heat Metal) is not.
   const laterTime = a.other === true && again.other && typeof again.other === 'object' ? (again.other.time ?? again.time) : again.time;
   if (laterTime === 'action') magicBar(s, e);
+  if (again.turn === true) return againTurn(s, a, ctx, ev, e, fx, sp);
   if (again.move !== undefined) return againMove(s, a, ctx, ev, e, fx, sp, again);
   if (again.moves === true) return againMoves(s, a, ctx, ev, e, fx, sp, again);
   // Steps and an aim of its own (`again: { time, target, range, effects, higher? }`, #1021): the later action is aimed, judged harmful and scaled from its own record (`laterOf`), and everything below reads
@@ -1094,6 +1095,33 @@ function againMoves(s, a, ctx, ev, e, fx, sp, again) {
   for (const p of fx.parts.slice(0, before)) if (!p.ended && (p.target === oldId || p.against === oldId)) p.ended = true;
   fx.aimed = [t.id];
   checkEnd(s, ev);
+}
+
+// A Line that goes with its caster, turned (`again: { time: 'bonus', turn: true }` on a zone with `anchor: 'caster'`; Gust of Wind, #1189: "As a Bonus Action on your later turns, you can change the direction in which the Line blasts from
+// you"). `{ type: 'again', actor, effect, hex }`: `hex` is any space but the caster's own, which the Line is to point toward. Every refusal comes before the Bonus Action is spent, and none depends on a creature the party does not know of:
+// the caster is the actor, and a player can only name a caster of their own (any other effect is "No such effect.", above). The cast's own turn is refused (the later turns are the Bonus Action's), a turn with no Bonus Action
+// left is refused as any is. A hidden foe the DM plays turns the Line for the DM alone: no `act` and no move of the zone are sent (they would say which way it points), and the DM is told to lay it out by hand (world.js `lineGuarded`).
+function againTurn(s, a, ctx, ev, e, fx, sp) {
+  const L = fx.line;
+  (L && fx.zone?.hexes) || fail(`${fx.name} has no Line to turn.`);
+  for (const k of ['toward', 'target', 'targets']) a[k] === undefined || fail(`${sp.name} is turned toward a space: leave out "${k}".`);
+  const to = a.hex, G = gridOf(s.map);
+  (to && Number.isInteger(to.q) && Number.isInteger(to.r)) || fail(`Pick a direction for ${fx.name}.`);
+  G.dist(to, e.pos) > 0 || fail(`Pick a direction for ${fx.name}: not the caster's own space.`);
+  const now = turnKey(s);
+  if (now !== null && L.cast === now) fail(`${fx.name} was cast this turn: its direction can be changed on a later turn.`);
+  const dir = { q: to.q - e.pos.q, r: to.r - e.pos.r };
+  if (s.encounter) need(s, e, 'bonus');
+  if (s.encounter) s.encounter.budget.bonus--;
+  L.dir = dir;
+  if (lineGuarded(s, e)) {
+    delete L.told;
+    ev.push({ type: 'manual', actor: e.id, name: sp.name, partial: true, text: `${fx.name}: ${e.name} turned the Line while hiding, so the engine did not move it (that would draw which way it points). It now points ${lineWay(s, e, L)}; the DM lays it out by hand for the party's creatures and for what is in it.` });
+    return;
+  }
+  showPlace(s, e, ev);
+  layLine(s, ev, fx, e);
+  ev.push({ type: 'act', actor: e.id, action: `again:${sp.id}`, name: sp.name, hexes: fx.zone.hexes.map((k) => parse(k)), targets: [] });
 }
 
 // A zone spell's later action (`again: { time, move }`; the #1017 amendment): the area is put somewhere else, whole, up to `move` feet from where its point is, and the zone's own steps go off on every
@@ -1557,6 +1585,8 @@ function castSpell(s, a, ctx, ev, item) {
         ...(zoneDef.phases ? { phases: zoneDef.phases.map((p) => ({ ...structuredClone(p), ...(p.effects ? { effects: scaleSteps({ ...sp.def, effects: p.effects }, casterLevel, slot).steps } : {}) })), turn: 1 } : {}),
         // The steps it runs later: the zone's own `effects` if it has them (grown by the slot as the spell's are), else the cast's.
         steps: structuredClone(zoneDef.effects ? scaleSteps({ ...sp.def, effects: zoneDef.effects }, casterLevel, slot).steps : steps), src: { name: sp.name, dc: st.dc, attack: st.attack, range: sp.range, ...(sp.area.types ? { types: [...sp.area.types] } : {}), ...(sp.level === 0 ? { cantrip: true } : {}), healMod }, last: {} };
+      // `zone.anchor: "caster"` (Gust of Wind, #1189): the Line goes with its caster. `dir` is the way it points, as the offset of the space aimed at from the caster's, so it holds wherever the caster stands (engine/world.js, `followLines`).
+      if (zoneDef.anchor === 'caster' && a.hex) fx.line = { dir: { q: a.hex.q - e.pos.q, r: a.hex.r - e.pos.r }, at: { ...e.pos }, cast: turnKey(s) };
       hit = zoneDef.atCast ? targets.filter((t) => !spare.includes(t.id)) : [];
       const now = turnKey(s);
       if (now !== null) for (const t of hit) fx.zone.last[t.id] = now;     // "only once per turn": appearing counts

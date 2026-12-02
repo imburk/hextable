@@ -729,7 +729,8 @@ class Reading {
   zone(aim) {
     const z = this.def.zone;
     if (!isObj(z) || (z.ward !== true && z.ward !== 'bar' && !Array.isArray(z.on))) return this.bad('The zone is not an object with a list `on`.');
-    this.odd(z, ['on', 'once', 'atCast', 'spare', 'budget', 'effects', 'move', 'seen', 'foes', 'hold', 'with', 'beside', 'ward', 'caster', 'still', 'drift', 'wane', 'phases'], 'The zone');
+    this.odd(z, ['on', 'once', 'atCast', 'spare', 'budget', 'effects', 'move', 'seen', 'foes', 'hold', 'with', 'beside', 'ward', 'caster', 'still', 'drift', 'wane', 'phases', 'anchor'], 'The zone');
+    if (z.anchor !== undefined && z.anchor !== 'caster') this.bad('The zone\'s `anchor` is not "caster".');
     if (z.move !== undefined && !isInt(z.move)) this.bad('The zone\'s `move` is not a whole number of feet.');
     if (z.budget !== undefined && !isInt(z.budget)) this.bad('The zone\'s `budget` is not a whole number.');
     const a = this.def.target?.area;
@@ -750,7 +751,7 @@ class Reading {
     }
     const when = z.on.filter((x) => Object.hasOwn(ZONE_ON_WORDS, x)).map((x) => ZONE_ON_WORDS[x]);
     const carry = isObj(z.drift) && z.drift.carry === true;
-    const moves = carry ? 'It does not stay where it was laid out: it moves, as said below.' : a.shape === 'emanation' ? 'It moves with the caster and never affects the caster.' : isInt(this.def.again?.move) ? 'It stays where it was laid out until its caster moves it with the later action below.' : 'It stays where it was laid out.';
+    const moves = z.anchor === 'caster' ? 'It goes with its caster: whenever the caster\'s place changes (a step, a push, a teleport, the DM placing it) it is laid out again from where the caster stands, in the direction it was given, so what is in it is always the Line from the caster now. A caster the party does not know of keeps it where it was cast as far as the players are sent, and the DM is told to lay it out by hand.' : carry ? 'It does not stay where it was laid out: it moves, as said below.' : a.shape === 'emanation' ? 'It moves with the caster and never affects the caster.' : isInt(this.def.again?.move) ? 'It stays where it was laid out until its caster moves it with the later action below.' : 'It stays where it was laid out.';
     this.line(`${cap1(AREA_WORDS[a.shape](a))} stays for as long as the spell lasts. ${moves}`);
     const own = Array.isArray(z.effects) && z.effects.length > 0;
     this.line(z.atCast === true ? `As it appears, the steps ${own ? 'listed after the zone\'s own' : 'below'} run on each creature in it.` : 'As it appears it affects nobody.');
@@ -863,7 +864,7 @@ class Reading {
     const g = this.def.again;
     if (g === undefined) return;
     if (!isObj(g)) return this.bad('`again` is not an object.');
-    this.odd(g, ['time', 'aim', 'open', 'move', 'moves', 'unsaved', 'target', 'range', 'effects', 'higher', 'ends', 'other'], '`again`');
+    this.odd(g, ['time', 'aim', 'open', 'move', 'moves', 'unsaved', 'target', 'range', 'effects', 'higher', 'ends', 'other', 'turn'], '`again`');
     if (g.time !== 'action' && g.time !== 'bonus') return this.bad('`again.time` is not "action" or "bonus".');
     if (['target', 'range', 'effects', 'higher'].some((k) => g[k] !== undefined)) {
       if (g.ends !== undefined && g.ends !== true) return this.bad('`again.ends` is not true.');
@@ -879,6 +880,11 @@ class Reading {
     if (g.open !== undefined && g.open !== true) return this.bad('`again.open` is not true.');
     const as = g.time === 'action' ? 'an action' : 'a Bonus Action', where = g.aim === 'same' ? 'to the creatures it first caught' : aim === 'area' ? 'at a new point' : 'at a new aim of the same kind';
     const not = `It is not a new casting: no slot, no components, no Counterspell, and Concentration is not made again. In a fight it spends ${as === 'an action' ? 'the Magic action' : 'the Bonus Action'}.`;
+    // `turn` (engine/casting.js `againTurn`): a Line that goes with its caster is turned.
+    if (g.turn !== undefined) {
+      if (g.turn !== true || g.time !== 'bonus' || this.def.zone?.anchor !== 'caster') return this.bad('`again.turn` is true, a Bonus Action, on a zone anchored to its caster.');
+      return this.line('On a later turn than the cast, as a Bonus Action, while the spell lasts and the caster is its source, the caster can name a new direction (`hex`, any space but its own) and the Line is laid out again from where the caster stands, pointing that way. It is not a new casting: no slot, no components, no Counterspell, and Concentration is not made again. A caster the party does not know of turns it for the DM alone: the players are sent nothing, and the DM is told to lay it out by hand.');
+    }
     // A zone's later action (`move`, engine/casting.js `againMove`): the area is put somewhere else and the zone's own steps go off on what it moves onto.
     if (g.move !== undefined || this.def.zone !== undefined) {
       if (!isInt(g.move)) return this.bad('`again` on a spell with a zone is { time, move: feet }.');
