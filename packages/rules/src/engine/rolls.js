@@ -519,7 +519,7 @@ function alsoHeld(s, t, id, ev, f, step) {
   const end = ending(s, step, f, ev, t);
   if (!held || (held.bound && !held.kid && step && (!step.ends || (end.told && !end.part.ends)))) return;
   if (held.parts.some((p) => p.target === t.id && p.cond === id && !p.ended)) return;
-  held.parts.push({ target: t.id, cond: id, ...end.part });
+  held.parts.push({ target: t.id, cond: id, ...end.part, ...(step?.whileIn === true ? { whileIn: true } : {}) });
 }
 
 // Put a condition on a creature. What the condition does is data (content/srd52/conditions.js).
@@ -547,7 +547,7 @@ export function condition(s, t, id, ev, f = null, step = null, level = undefined
   const end = ending(s, step, f, ev, t);
   const fx = held && !(held.bound && !held.kid && step && (!step.ends || (end.told && !end.part.ends))) ? held : null;
   t.cond[id] = { ...(f ? { source: f.actor } : {}), ...(level ? { level } : {}), ...(fx ? { effect: fx.id } : {}) };
-  if (fx) fx.parts.push({ target: t.id, cond: id, ...end.part });
+  if (fx) fx.parts.push({ target: t.id, cond: id, ...end.part, ...(step?.whileIn === true ? { whileIn: true } : {}) });
   ev.push({ type: 'cond', id: t.id, cond: id });
   const def = conditionDef(id), name = conditionName(id);
   const rest = def?.also && !ended ? ` The engine applies what it can; the DM applies the rest: ${def.also}` : '';

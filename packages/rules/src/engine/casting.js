@@ -1400,6 +1400,9 @@ function castSpell(s, a, ctx, ev, item) {
       // A pack or a circle goes off on nobody as it appears (it has no `atCast`): nobody is named as caught, which would only list the creatures near it.
       if (sp.area.space || zoneDef?.ward) targets = [];
       if (sp.area.choose) targets = chosen(e, sp.name, targets, a.targets, most);
+      // `zone.seen` (Conjure Celestial: "each creature you can see in the Cylinder", #1194): as the zone's later triggers do (zones.js), a creature the caster cannot see is left out as it appears: not caught, not revealed, not named
+      // by the cast's events, and its turn's one go not used. Judged as `kit.seen` does, on what the caster's side knows, never on who is there.
+      if (zoneDef?.seen) targets = targets.filter((t) => t === e || KIT.seen(s, e, t));
       // `except`: cells of the area left out of what the spell does to the ground. Only a spell with an `overgrow` step has the choice; every cell must lie in the area (the cast event's own cells).
       if (a.except !== undefined) {
         const inside = new Set(hexes.map(col));

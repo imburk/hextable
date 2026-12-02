@@ -11,7 +11,7 @@ import { costAt, difficultAt, inShell, shellsOf, terrainsOf } from '../terrain.j
 import { objectKnown, regionsInSight, sightRule, tileSent, unknown } from '../vision.js';
 import { EDITS, lintMap, OVERGROWN_COST } from '../map.js';
 import { hiddenFrom } from '../sight.js';
-import { holds, zonesOf } from '../zones.js';
+import { freeLeavers, holds, zonesOf } from '../zones.js';
 import { barriers, clipWall, crosses, distToSegment, HIT_ON, nearestSegment, objectBlocks, objectDef, objectHexes, objectSegment, reachOf, SQUARE_CLIP } from '../walls.js';
 import { itemName } from '../derive.js';
 import { confusedNow, effectsOf, restamp } from '../durations.js';
@@ -574,6 +574,7 @@ export function revealRegion(s, r, ev) {
 // Under the los and light table rules, instead: any region a party member has a line of sight into.
 export function lookAround(s, ev, who = living(s), before = null) {
   followLines(s, ev);                              // every way a creature changes place comes through here: a Line that goes with its caster follows it (below)
+  freeLeavers(s, ev);                              // a creature that has left a zone's area is freed of what it held it with only while it was in it (`whileIn`, #1194)
   who = who.filter((e) => !e.bond?.thing);        // the Mage Hand is no one's eyes (C10)
   if (sightRule(s) !== 'rooms') {
     const seen = regionsInSight(s, who);
@@ -617,6 +618,7 @@ export function layLine(s, ev, fx, c) {
   if (fx.terrain && !fx.terrain.follows) { fx.terrain.hexes = [...hexes]; fx.terrain.origin = { ...origin }; }
   L.at = { ...c.pos }; delete L.told; delete L.stale;
   ev.push({ type: 'zoneMoved', fx: fx.id, name: fx.name, by: c.id, from, to: { q: origin.q, r: origin.r } });
+  freeLeavers(s, ev);
 }
 function followLines(s, ev) {
   for (const fx of effectsOf(s)) {

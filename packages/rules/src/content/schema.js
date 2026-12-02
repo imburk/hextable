@@ -665,6 +665,13 @@ const HOLD_KEYS = ['escape', 'largest', 'holds', 'escapeDis', 'whileHeld'];
 // Prone condition", #495): a bigger target does not get the condition, and the table is told. It is not a hold's, so it is read here
 // apart from the rest; a `whileHeld` step takes none, for the hold it follows has its own.
 function lintHold(step, say, inMonster) {
+  // `whileIn: true` (#1194, docs/specs/rules-expansion.md, "Build notes: Web frees a creature that leaves the webs"): a condition a lasting area puts on a creature that it keeps only while the creature is in the area. The spell must have a `zone` (checked with the spell, below).
+  if (step.whileIn !== undefined) {
+    if (step.whileIn !== true) say('`whileIn` is true or left out');
+    if (inMonster) say('`whileIn` is for a spell\'s zone, not a creature\'s action');
+    if (step.condition === 'grappled') say('`whileIn` is not for Grappled');
+    if (step.whileHeld !== undefined) say('`whileIn` and `whileHeld` do not go on one step');
+  }
   // `escape: { skill: 'athletics', ends: 'condition' | 'spell' }` (#1169, docs/specs/rules-expansion.md, "Build notes: escape from a spell's hold"): on a `restrained` condition step of a spell, the Restrained
   // creature may take an action to make that check against the caster's spell save DC as cast, and a success ends the condition on itself or the whole spell. A number is a grapple's escape DC (a Grappled step, below).
   if (step.escape !== undefined && typeof step.escape === 'object' && step.escape !== null) {
@@ -1551,6 +1558,8 @@ function lintSpell(e, say) {
   lintHit(e, say);
   // A spell's `escape` (#1169) ends a condition or the spell, so it needs a lasting effect to hang the part on.
   if (!(isDuration(e.duration) && e.duration !== 'instant')) walkSteps(e.effects, (st) => { if (st?.escape !== undefined && typeof st.escape === 'object') say('a spell\'s `escape` is for a spell that lasts'); });
+  // `whileIn` (#1194): the area it is held to is the spell's zone, and it must last.
+  if (!(e.zone && isDuration(e.duration) && e.duration !== 'instant')) walkSteps(e.effects, (st) => { if (st?.whileIn !== undefined) say('`whileIn` is for a spell that lasts and has a `zone`'); });
   // A burst around the target (`around` on a save step): the spell's own top-level step, one of it, in a spell aimed at one creature that does not grow its targets with the slot.
   if (seen.around) {
     const top = Array.isArray(e.effects) ? e.effects.filter((st) => st && typeof st === 'object' && 'save' in st && st.around !== undefined).length : 0;
@@ -4653,7 +4662,7 @@ export const HOMEBREW_TYPES = Object.freeze({
   'step.save': { save: 's', dc: 'i', around: 'i', half: 'b', advantageIf: 's[]', types: 'o', onFail: 'a', onSuccess: 'a' },
   'step.damage': { damage: 'd', type: 's', times: 'i', onZero: 'a', onKill: 'a', withHit: 'b' },
   'step.heal': { heal: 'd|o', addMod: 'b', atLeast: 'i' }, 'step.maxHp': { maxHp: 'o' }, 'step.abilityDrop': { abilityDrop: 'o' }, 'step.tempHp': { tempHp: 'd', addMod: 'b', atLeast: 'i' },
-  'step.condition': { condition: 's', ends: 'o', escape: 'i|o', largest: 's', holds: 'i', escapeDis: 'b', whileHeld: 'b' }, 'step.modifier': { modifier: 'o', ends: 'o', to: 's' },
+  'step.condition': { condition: 's', ends: 'o', escape: 'i|o', largest: 's', holds: 'i', escapeDis: 'b', whileHeld: 'b', whileIn: 'b' }, 'step.modifier': { modifier: 'o', ends: 'o', to: 's' },
   'step.move': { move: 'i|s', dir: 's', largest: 's', reaction: 'b' }, 'step.fall': { fall: 'i|s' }, 'step.set': { set: 's', of: 's', from: 's' }, 'step.reveal': { reveal: 's' }, 'step.resource': { resource: 's' },
   'step.counter': { counter: 's' }, 'step.teleport': { teleport: 'i', see: 'b', blocked: 'a', familiarity: 's', bring: 'o' }, 'step.cure': { cure: 's[]' }, 'step.kill': { kill: 'b' }, 'step.remains': { remains: 's' },
   'step[]': { '*': 'o' },
