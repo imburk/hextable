@@ -138,7 +138,11 @@ export const STEPS = ['attack', 'save', 'damage', 'heal', 'tempHp', 'condition',
   // `bonusAct: [kinds]` (Conjure Woodland Beings: "you can take the Disengage action as a Bonus Action"): the creature it works on may take those of Dash, Disengage and Hide (BONUS_ACTS) as a Bonus Action for as long
   // as the lasting effect lasts. A part `{ target, bonusActs }` on the effect; the engine works it out when asked (engine/shared.js `bonusActsOf`). A spell that lasts, or the zone's `caster` steps.
   // docs/specs/rules-expansion.md, "Build notes: #1099, a Bonus Action a spell lends".
-  'bonusAct'];
+  'bonusAct',
+  // `noCast: { save, every }` (Befuddlement: "can't cast spells or take the Magic action ... At the end of every 30 days, the target repeats the save, ending the effect on a success"): the creature it works on
+  // can't cast spells; `save` is the ability of the save it repeats and `every` the days between saves (1 to 365). Held by a part `{ target, noCast }` of a lasting effect, which an instant spell makes of its own
+  // (engine/casting.js); ended by the repeated save (durations.js `tick`, `ON.noCast`) or by the `cure` word `noCast`. docs/specs/rules-expansion.md, "Build notes: #1152".
+  'noCast'];
 export const EXTRA_ACTION_KINDS = ['attack', 'dash', 'disengage', 'hide', 'utilize'];
 // Lists of steps inside a step, run when something about it comes out a certain way.
 // `blocked`: a teleport that cannot arrive (Dimension Door). On a damage step, `onZero`: the damage
@@ -290,7 +294,7 @@ export const STONE_SHAPES = ['passage', 'other'];
 export const AFFLICTIONS = ['exhaustion', 'charmed', 'petrified', 'curse', 'ability-score', 'hit-point-maximum'];
 // The words a `cure` step may use besides a condition: `exhaustionLevel` lowers the target's Exhaustion by one level; `curse` ends the oldest lasting curse (Bestow Curse) on it, `curses` (Remove Curse) all of them.
 // `outsiderEnchantments` (#1119, Dispel Evil and Good's Break Enchantment): it ends the Charmed and Frightened conditions on the creature whose giver is a Celestial, an Elemental, a Fey, a Fiend or an Undead (`OUTSIDERS`); a condition from any other creature, or from none the engine knows, stays.
-export const CURE_WORDS = ['exhaustionLevel', 'curse', 'curses', 'outsiderEnchantments'];
+export const CURE_WORDS = ['exhaustionLevel', 'curse', 'curses', 'outsiderEnchantments', 'noCast'];
 export const OUTSIDERS = ['celestial', 'elemental', 'fey', 'fiend', 'undead'];
 // `resize` (Enlarge/Reduce): `enlarge` or `reduce`. A step with `ifChoice` is part of the cast only for the values it lists.
 export const RESIZES = ['enlarge', 'reduce'];
@@ -882,6 +886,12 @@ function lintSteps(steps, say, seen = { manual: false }, under = false, inMonste
       if (!seen.eachOk) say('a `bonusAct` step is for a spell that lasts: the Bonus Action goes when the spell ends');
       if (!(ks.length >= 1 && new Set(ks).size === ks.length && ks.every((k) => BONUS_ACTS.includes(k)))) say(`\`bonusAct\` lists each Bonus Action once, from: ${BONUS_ACTS.join(', ')}`);
       if (step.when !== undefined) say('a `bonusAct` step has no `when`: the spell\'s target is the creature that gets it');
+    }
+    // `noCast: { save, every }` (Befuddlement): an ability for the repeated save and a whole number of days between saves; no `when` (the spell's target is the creature that is barred).
+    if (kind === 'noCast') {
+      const n = step.noCast;
+      if (!(n && typeof n === 'object' && !Array.isArray(n) && Object.keys(n).every((k) => ['save', 'every'].includes(k)) && ABILITIES.includes(n.save) && Number.isInteger(n.every) && n.every >= 1 && n.every <= 365)) say('`noCast` is `{ save: <an ability>, every: <1 to 365 days> }`');
+      if (step.when !== undefined) say('a `noCast` step has no `when`: the spell\'s target is the creature that is barred');
     }
     // `eachTurn: [steps]` (Heroism, Regenerate): heal, tempHp and manual steps only, a few of them, in a spell that lasts (checked with the spell); not inside one another.
     if (kind === 'eachTurn') {
@@ -3923,7 +3933,7 @@ const STEP_KEYS = {
   attack: ['kind', 'bonus', 'advantageIf', 'onHit', 'onMiss'], save: ['dc', 'around', 'half', 'advantageIf', 'types', 'onFail', 'onSuccess'], damage: ['type', 'times', 'onZero', 'onKill', 'withHit'],
   heal: ['addMod', 'atLeast'], tempHp: ['addMod', 'atLeast'], condition: ['ends', ...HOLD_KEYS], modifier: ['ends', 'to'], confuse: ['ends'], move: ['dir', 'largest', 'reaction'], fall: [], set: ['of', 'from'],
   reveal: [], resource: [], counter: [], teleport: ['see', 'blocked', 'familiarity', 'bring'], cure: [], kill: [], remains: [], endConcentration: [], maxHp: [], imbue: [], grant: [], stabilize: [], resize: [], polymorph: ['cr', 'types', 'not', 'size', 'keep', 'early'], meld: [], banish: ['home', 'forever'], light: ['replaces'], dispel: ['dc', 'zones'], revive: ['within', 'unit'], eachTurn: ['atZero'], afterEnd: [], extraAction: [], bonusAct: [], endSpell: [], release: [], arm: [], endSpell: [], command: [], ward: [], sense: ['feet'], cut: [], water: [], overgrow: [], objects: [], wall: [], upfall: [],
-  summon: SUMMON_STEP_KEYS.filter((k) => k !== 'summon'), manual: [], glyph: [], portal: [],
+  summon: SUMMON_STEP_KEYS.filter((k) => k !== 'summon'), manual: [], glyph: [], portal: [], noCast: [],
 };
 // Why a key a reader might expect is not one (the sentence follows "is not something ... has").
 const NOT_HERE = {
@@ -4593,7 +4603,7 @@ export const HOMEBREW_TYPES = Object.freeze({
   'step.move': { move: 'i|s', dir: 's', largest: 's', reaction: 'b' }, 'step.fall': { fall: 'i|s' }, 'step.set': { set: 's', of: 's', from: 's' }, 'step.reveal': { reveal: 's' }, 'step.resource': { resource: 's' },
   'step.counter': { counter: 's' }, 'step.teleport': { teleport: 'i', see: 'b', blocked: 'a', familiarity: 's', bring: 'o' }, 'step.cure': { cure: 's[]' }, 'step.kill': { kill: 'b' }, 'step.remains': { remains: 's' },
   'step[]': { '*': 'o' },
-  'step.endConcentration': { endConcentration: 'b' }, 'step.imbue': { imbue: 'o' }, 'step.grant': { grant: 'o' }, 'step.stabilize': { stabilize: 'b' }, 'step.resize': { resize: 's' }, 'step.polymorph': { polymorph: 's', cr: 'n', types: 's[]', not: 's[]', size: 's', keep: 's[]', early: 'b' }, 'step.light': { light: 'o', replaces: 'b' }, 'step.dispel': { dispel: 'i', dc: 'i', zones: 'id[]' }, 'step.revive': { revive: 'i|s', within: 'i', unit: 's' }, 'step.eachTurn': { eachTurn: 'a', atZero: 'b' }, 'step.afterEnd': { afterEnd: 'a' }, 'step.extraAction': { extraAction: 'a' }, 'step.bonusAct': { bonusAct: 's[]' }, 'step.endSpell': { endSpell: 'b' }, 'step.release': { release: 'b' }, 'step.arm': { arm: 'o' }, 'step.command': { command: 's' }, 'step.ward': { ward: 's' }, 'step.sense': { sense: 's', feet: 'i' }, 'step.cut': { cut: 'i' }, 'step.meld': { meld: 'b' }, 'step.banish': { banish: 'b', home: 's[]', forever: 'b' }, 'step.water': { water: 'o' }, 'step.overgrow': { overgrow: 'b' }, 'step.objects': { objects: 'o' }, 'step.wall': { wall: 'o' }, 'step.glyph': { glyph: 's' }, 'step.portal': { portal: 'b' }, 'step.upfall': { upfall: 'b' }, 'step.confuse': { confuse: 'b', ends: 'o' }, 'step.manual': { manual: 's' },
+  'step.endConcentration': { endConcentration: 'b' }, 'step.imbue': { imbue: 'o' }, 'step.noCast': { noCast: 'o' }, 'step.grant': { grant: 'o' }, 'step.stabilize': { stabilize: 'b' }, 'step.resize': { resize: 's' }, 'step.polymorph': { polymorph: 's', cr: 'n', types: 's[]', not: 's[]', size: 's', keep: 's[]', early: 'b' }, 'step.light': { light: 'o', replaces: 'b' }, 'step.dispel': { dispel: 'i', dc: 'i', zones: 'id[]' }, 'step.revive': { revive: 'i|s', within: 'i', unit: 's' }, 'step.eachTurn': { eachTurn: 'a', atZero: 'b' }, 'step.afterEnd': { afterEnd: 'a' }, 'step.extraAction': { extraAction: 'a' }, 'step.bonusAct': { bonusAct: 's[]' }, 'step.endSpell': { endSpell: 'b' }, 'step.release': { release: 'b' }, 'step.arm': { arm: 'o' }, 'step.command': { command: 's' }, 'step.ward': { ward: 's' }, 'step.sense': { sense: 's', feet: 'i' }, 'step.cut': { cut: 'i' }, 'step.meld': { meld: 'b' }, 'step.banish': { banish: 'b', home: 's[]', forever: 'b' }, 'step.water': { water: 'o' }, 'step.overgrow': { overgrow: 'b' }, 'step.objects': { objects: 'o' }, 'step.wall': { wall: 'o' }, 'step.glyph': { glyph: 's' }, 'step.portal': { portal: 'b' }, 'step.upfall': { upfall: 'b' }, 'step.confuse': { confuse: 'b', ends: 'o' }, 'step.manual': { manual: 's' },
   arm: { damage: 's', type: 's', addMod: 'b', time: 's', range: 'i' },
   water: { mode: 's', by: 'i', size: 'i' },
   wall: { panels: 'i' },

@@ -198,11 +198,11 @@ export const spells6 = [
     time: "action", range: 60, components: ["v","s"],
     duration: "instant", concentration: false, ritual: false,
     target: {"creature":{"count":1}},
-    effects: [{"heal":"+70"},{"cure":["blinded","deafened","poisoned"]}],
+    effects: [{"heal":"+70"},{"cure":["blinded","deafened","poisoned","noCast"]}],
     higher: {"slot":{"heal":"+10"}},
     roll: "none",
     tier: "auto", checked: true,
-    text: "A creature regains 70 hit points, plus 10 for each slot level above 6, and its Blinded, Deafened and Poisoned conditions end.",
+    text: "A creature regains 70 hit points, plus 10 for each slot level above 6, and its Blinded, Deafened and Poisoned conditions end, as does Befuddlement.",
   },
   {
     id: "heroes-feast", name: "Heroes’ Feast", source: "SRD 5.2.1",

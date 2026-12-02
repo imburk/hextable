@@ -12,7 +12,7 @@
 import { BRANCHES, SIZES, SPELL_KINDS, SPELL_ROLLS, STEPS } from './content/schema.js';
 import { roll } from './rng.js';
 import { srcOf } from './homebrew.js';
-import { effectsOf, endEffect, lowerMaxHp, release, useUp } from './durations.js';
+import { effectsOf, endEffect, endNoCast, lowerMaxHp, release, startEffect, useUp } from './durations.js';
 import { controlWater } from './tides.js';
 import { apart, FT } from './space.js';
 
@@ -211,6 +211,7 @@ function summarise(def) {
   if (kind === 'dispel') return { short: 'end spells', long: `Ends spells of level ${step.dispel} or lower on it; a check against DC ${step.dc} plus the level for each higher one` };
   if (kind === 'eachTurn') return { short: 'each turn', long: `At the start of each of its turns for ${def.duration}${def.concentration ? ' (Concentration)' : ''}: ${step.eachTurn.map((x) => ('heal' in x ? `heal ${x.heal}${x.addMod ? ' + the spellcasting modifier' : ''}` : 'tempHp' in x ? `${x.tempHp}${x.addMod ? ' + the spellcasting modifier' : ''} Temporary Hit Points` : 'damage' in x ? `${x.damage} ${x.type} damage` : 'save' in x ? `a ${x.save.toUpperCase()} save` : 'the DM applies a part')).join(', ')}` };
   if (kind === 'extraAction') return { short: 'extra action', long: `An additional action on each of its turns, for ${def.duration}${def.concentration ? ' (Concentration)' : ''}: only ${step.extraAction.map((k) => (k === 'attack' ? 'the Attack action (one attack only)' : cap(k))).join(', ')}` };
+  if (kind === 'noCast') return { short: 'cannot cast spells', long: `The target can't cast spells or take the Magic action, and repeats a ${step.noCast.save.toUpperCase()} save at the end of every ${step.noCast.every} days, ending it on a success` };
   if (kind === 'bonusAct') return { short: 'Bonus Action', long: `The ${step.bonusAct.map(cap).join(' or ')} action as a Bonus Action, for ${def.duration}${def.concentration ? ' (Concentration)' : ''}` };
   if (kind === 'afterEnd') return { short: 'when it ends', long: `When the spell ends, the target is ${step.afterEnd.map((x) => ('condition' in x ? cap(x.condition) : `${x.modifier.on} ${x.modifier.op === 'set' ? 'set to' : x.modifier.op} ${x.modifier.value ?? ''}`.trim())).join(' and ')} until the end of its next turn` };
   if (kind === 'ward') return { short: 'ward', long: `Attackers and damaging spells aimed at the target need a ${step.ward.toUpperCase()} save first; the ward ends when the target attacks, casts a spell or deals damage` };
@@ -290,7 +291,7 @@ export function derivedKinds(def) {
     if (kind === 'damage' || kind === 'fall' || kind === 'kill') k.add('damage');
     else if (kind === 'heal' || kind === 'tempHp' || kind === 'cure' || kind === 'revive') k.add('healing');
     else if (kind === 'condition') k.add(BENEFICIAL_CONDITIONS.includes(st.condition) ? 'utility' : 'control');
-    else if (kind === 'move' || kind === 'counter') k.add('control');
+    else if (kind === 'move' || kind === 'counter' || kind === 'noCast') k.add('control');
     else if (kind === 'teleport' || kind === 'reveal' || kind === 'dispel') k.add('utility');
     else if (kind === 'modifier') {
       const m = st.modifier;
@@ -492,6 +493,25 @@ function extraAction(s, t, step, f) {
   if (!fx || fx.bound || t.dead) return false;
   fx.parts.push({ target: t.id, extra: [...step.extraAction] });
   return true;
+}
+
+// The `noCast` step (Befuddlement): a part on the lasting effect (an instant spell's bound effect, engine/casting.js) that bars the creature from casting spells (durations.js `castBar`), with the
+// save it repeats and when it is next due by the world's clock (durations.js `tick`). A creature that is already barred by this casting is not barred twice. False when there is no lasting effect or no save DC.
+function noCast(s, t, step, f, ev) {
+  if (t.dead || !Number.isFinite(f?.src.dc) || !Number.isFinite(s.clock)) return false;
+  const days = step.noCast.every;
+  if (effectsOf(s).some((x) => x.parts.some((p) => p.noCast && !p.ended && p.target === t.id && x.spell === f.src.spell))) return true;      // already barred by this spell: not twice
+  // An effect of its own for each creature, owned by the creature it bars (`source`) and marked `noSpells`, as Rage's is: the engine's four readers of that mark ask `fx.source === creature.id` (casting.js, rolls.js
+  // `slotsFor`, resolve.js `hitWays`, ai.js `casterStep`), so a barred creature is not offered a spell it would be refused. Its caster is not kept: nothing reads it, and the party is never told who it was.
+  const fx = startEffect(s, { name: f.src.name, spell: f.src.spell, source: t.id, conc: false, duration: 'special' });
+  fx.bound = true; fx.noSpells = true;
+  fx.parts.push({ target: t.id, noCast: { save: step.noCast.save, dc: f.src.dc, days, next: s.clock + days * 1440 } });
+  ev.push({ type: 'effectStart', fx: fx.id, name: fx.name, source: t.id, conc: false, lasts: 'until its parts end', targets: [t.id] });
+  return true;
+}
+// A `cure` step with the word `noCast`: every bar on casting on the creature ends, whoever put it there.
+function freeToCast(s, ev, t) {
+  for (const fx of [...effectsOf(s)]) for (const p of fx.parts) if (p.noCast && !p.ended && p.target === t.id) endNoCast(s, ev, fx, p, `${t.name} can cast spells again`);
 }
 
 // The `bonusAct` step (Conjure Woodland Beings): a part on the lasting effect that lets the creature take the kinds the step names as a Bonus Action (engine/shared.js `bonusActsOf` works it out when it is asked).
@@ -852,7 +872,13 @@ function exec(s, ev, kit, f, step, at) {
     if (tooBig(t, step)) return ev.push({ type: 'note', id: t.id, actor: f.actor, text: `${t.name} is bigger than ${cap(step.largest)}, so ${f.src.name} does not give it the ${cap(step.condition)} condition` });
     return kit.condition(s, t, step.condition, ev, f, step);
   }
-  if (kind === 'cure') return kit.cure(s, t, step.cure, ev);
+  if (kind === 'cure') {
+    // `noCast` (Greater Restoration, Heal): ends the bar on casting that a `noCast` step put on the creature; the other words are the kit's.
+    const rest = step.cure.filter((c) => c !== 'noCast');
+    if (rest.length !== step.cure.length) freeToCast(s, ev, t);
+    return rest.length ? kit.cure(s, t, rest, ev) : undefined;
+  }
+  if (kind === 'noCast') return noCast(s, t, step, f, ev) || handOver(`${f.src.name} bars ${t.name} from casting spells, which the engine has no lasting effect or save DC to hang on. The DM applies it: ${t.name} can't cast spells or take the Magic action, and repeats the ${step.noCast.save.toUpperCase()} save at the end of every ${step.noCast.every} days.`);
   if (kind === 'stabilize') return kit.stabilise(s, t, ev, f);
   if (kind === 'polymorph') return kit.polymorph(s, t, step, f, ev) || handOver(`${f.src.name} changes ${t.name} into a Beast, which the engine has no lasting effect or Beast to hang on. The DM applies it: the Beast's statistics over its own, its Hit Points as Temporary Hit Points, no speech or spells, and its gear melded in; the form ends when the temporary Hit Points do.`);
   if (kind === 'resize') return kit.resize(s, t, step, ev, f) || handOver(`${f.src.name} changes ${t.name}'s size, which the engine has no lasting effect to hang on. The DM applies it with setSize and puts it back.`);

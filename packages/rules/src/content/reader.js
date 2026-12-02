@@ -289,7 +289,7 @@ const SPELL_KEYS = ['id', 'name', 'source', 'level', 'school', 'classes', 'time'
   'higher', 'tier', 'checked', 'text', 'kinds', 'roll', 'choice', 'terrain', 'zone', 'reaction', 'hit', 'again'];
 const STEP_KEYS = {
   attack: ['kind', 'bonus', 'advantageIf'], save: ['half', 'dc', 'around', 'advantageIf', 'types'], damage: ['type', 'times', 'withHit'], heal: ['addMod', 'atLeast'], tempHp: ['addMod', 'atLeast'], condition: ['ends', 'escape', 'largest', 'holds', 'escapeDis', 'whileHeld'],
-  modifier: ['ends', 'to'], confuse: ['ends'], move: ['dir', 'largest', 'reaction'], fall: [], set: ['of', 'from'], reveal: [], resource: [], counter: [], teleport: ['see', 'familiarity', 'bring'], cure: [], kill: [], remains: [],
+  modifier: ['ends', 'to'], confuse: ['ends'], noCast: [], move: ['dir', 'largest', 'reaction'], fall: [], set: ['of', 'from'], reveal: [], resource: [], counter: [], teleport: ['see', 'familiarity', 'bring'], cure: [], kill: [], remains: [],
   endConcentration: [], maxHp: [], imbue: [], grant: [], stabilize: [], resize: [], polymorph: ['cr', 'types', 'not', 'size', 'keep', 'early'], meld: [], banish: ['home', 'forever'], glyph: [], portal: [], light: ['replaces'], dispel: ['dc', 'zones'], revive: ['within', 'unit'], eachTurn: ['atZero'], afterEnd: [], extraAction: [], bonusAct: [], endSpell: [], release: [], arm: [], command: [], ward: [], sense: ['feet'], cut: [], cut: [], water: [], overgrow: [], objects: [], wall: [], upfall: [], manual: [], summon: ['forms', 'types', 'variants', 'count', 'reassert', 'on', 'over', 'one', 'bond'],
 };
 const MOD_KEYS = ['on', 'op', 'value', 'types', 'scope', 'against', 'uses', 'once', 'onFail', 'cost', 'except', 'stack', 'spell', 'from', 'magic', 'when', 'atLeast', 'fades', 'inZone', 'opposite', 'within'];
@@ -564,7 +564,7 @@ class Reading {
   }
   bound() {
     let b = false;
-    this.walk((st) => { if (isObj(st.ends) && ['turnStart', 'turnEnd', 'save', 'damaged'].includes(st.ends.on)) b = true; });
+    this.walk((st) => { if ((isObj(st.ends) && ['turnStart', 'turnEnd', 'save', 'damaged'].includes(st.ends.on)) || 'noCast' in st) b = true; });
     return b;
   }
 
@@ -1404,7 +1404,7 @@ export const STEP_SENTENCES = {
   },
   cure({ st, at, Who, say }) {
     const ids = Array.isArray(st.cure) ? st.cure : [];
-    const names = ids.map((c) => (c === 'chosen' ? 'the condition chosen when casting' : c === 'exhaustionLevel' ? 'one level of Exhaustion' : c === 'curse' ? 'one of the lasting curses the engine keeps, the oldest (a curse the engine does not keep is the DM\'s)' : c === 'curses' ? 'all the lasting curses the engine keeps (a curse the engine does not keep is the DM\'s)' : c === 'outsiderEnchantments' ? 'the Charmed and Frightened conditions that a Celestial, an Elemental, a Fey, a Fiend or an Undead gave it (one from any other creature stays; possession is the DM\'s)' : CONDITIONS.includes(c) ? `the ${cond(c)} condition` : null));
+    const names = ids.map((c) => (c === 'chosen' ? 'the condition chosen when casting' : c === 'exhaustionLevel' ? 'one level of Exhaustion' : c === 'curse' ? 'one of the lasting curses the engine keeps, the oldest (a curse the engine does not keep is the DM\'s)' : c === 'curses' ? 'all the lasting curses the engine keeps (a curse the engine does not keep is the DM\'s)' : c === 'noCast' ? 'any lasting bar on casting spells (Befuddlement)' : c === 'outsiderEnchantments' ? 'the Charmed and Frightened conditions that a Celestial, an Elemental, a Fey, a Fiend or an Undead gave it (one from any other creature stays; possession is the DM\'s)' : CONDITIONS.includes(c) ? `the ${cond(c)} condition` : null));
     if (!ids.length || names.includes(null)) this.bad(`Step ${at}: \`cure\` is not a list of conditions.`);
     say(`${Who} is rid of ${list(names.filter(Boolean)) || 'no condition the reader can read'}.`);
   },
@@ -1499,6 +1499,13 @@ export const STEP_SENTENCES = {
       this.line('The spell does not last, so the engine has nothing to hang this on: the DM allows it.', depth + 1);
       return this.dm(`Step ${at}: the extra action, since the spell does not last.`);
     }
+  },
+  // effects.js `noCast`, durations.js `castBar` and `tick`, engine/casting.js (Befuddlement: a creature that can't cast spells, and repeats a save by the world's clock).
+  noCast({ st, at, depth, Who, say }) {
+    const n = isObj(st.noCast) ? st.noCast : {};
+    if (!ABILITIES.includes(n.save) || !isInt(n.every) || n.every < 1 || n.every > 365) this.bad(`Step ${at}: a noCast step names an ability for the save and 1 to 365 days between saves.`);
+    say(`${Who} can't cast spells, and so can't take the Magic action to cast one. At the end of every ${n.every === 1 ? 'day' : `${n.every} days`} of the world's clock it repeats the ${String(n.save).toUpperCase()} save against the spell's save DC; a success ends it. A cast it tries is refused and nothing is spent.`);
+    this.line('It also ends when Greater Restoration or Heal is cast on the creature; a Wish that ends it is the DM\'s to apply (`endEffect`). A Magic action that is not a cast (using a magic item, a master\'s command) is not stopped by the engine: the DM judges it.', depth + 1);
   },
   // effects.js `bonusAct`, engine/shared.js `bonusActsOf` (Conjure Woodland Beings: a Bonus Action a spell lends).
   bonusAct({ st, at, depth, who, say }) {

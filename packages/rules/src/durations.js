@@ -29,6 +29,7 @@
 // of your next turn" outlasts a spell's "1 round" (Guiding Bolt), and the effect stays until it
 // ends. A spell with no duration of its own whose parts carry such an ending (Ray of Frost) gets
 // an effect anyway, `bound`, that ends when its parts do.
+//   { target, noCast: { save, dc, days, next } } (a `noCast` step: Befuddlement; the creature can't cast spells; `next` is the clock minute its save is next due, `tick`, `castBar`),
 //   after: [{ target, steps }]  (an `afterEnd` step: Haste's lethargy) what is run on the creature when the effect ends, however it ends (`endEffect`, ON.after in engine/resolve.js); on the effect, not a part, so that
 //          it is never sent to players (view.js sends an effect's parts).
 // Ending an effect removes its parts. Design: docs/specs/rules-expansion.md.
@@ -78,7 +79,7 @@ export function startEffect(s, { name, spell, source, conc, duration, level, her
 // Things this module cannot do itself because they need the engine's placing and zones (engine/resolve.js sets them when it loads): a creature merged
 // with stone comes out of it (`meldEnd(s, ev, creature, melded)`), at the place it went in or the nearest one free; a creature sent to a demiplane (a `banish` step) comes back the same way
 // (`banishEnd(s, ev, creature, melded, part.banish)`).
-export const ON = { tallyFail: null, meldEnd: null, banishEnd: null, sizeEnd: null, breath: null, endGlyph: null, after: null };
+export const ON = { tallyFail: null, meldEnd: null, banishEnd: null, sizeEnd: null, breath: null, endGlyph: null, after: null, noCast: null };
 // The creature whose turn is just starting, while its turn-start endings are run (`boundary`): an effect that ends then has ended at the start of that turn (`afterEnd`: "until the end of its next turn" is this one).
 let starting = null;
 // Creatures that are leaving the game or the map while their effects are ended (DM `remove`, `settleSeen`): an `afterEnd` step is not run on one (it would start an effect on a creature about to be gone).
@@ -276,6 +277,29 @@ function expire(s, ev, fx) {
   fx.until = null; fx.bound = true;
 }
 
+// A creature that is barred from casting spells (a `noCast` part, effects.js: Befuddlement): the lasting effect that bars it, or undefined. Engine/casting.js refuses a cast beside Rage's `noSpells`.
+export const castBar = (s, e) => effectsOf(s).find((fx) => fx.parts.some((p) => p.noCast && !p.ended && p.target === e.id));
+// A bar on casting ends (the repeated save passed, or a spell freed the creature); the effect goes with it when nothing else of it is left.
+export function endNoCast(s, ev, fx, p, why) {
+  endPart(s, ev, fx, p);
+  if (spent(fx)) endEffect(s, ev, fx, why);
+}
+// The days a `noCast` part waits are on the world's clock. For each live bar whose save is due, the roll is the engine's (`ON.noCast`, set in engine/casting.js, answers whether the creature passed);
+// a pass ends the bar, a failure puts the next save a period on. A clock that jumped over several periods owes one save for each, until one passes. A dead creature is not rolled for.
+function recheckBars(s, ev) {
+  for (const fx of [...effectsOf(s)]) {
+    for (const p of [...fx.parts]) {
+      for (let n = 0; n < 100 && p.noCast && !p.ended && p.noCast.next <= s.clock + EPS; n++) {
+        const t = s.entities[p.target];
+        if (!t || t.dead || !ON.noCast) break;
+        const ok = ON.noCast(s, ev, fx, p, t);
+        if (ok) { endNoCast(s, ev, fx, p, `${t.name} can cast spells again`); break; }
+        p.noCast.next += p.noCast.days * 1440;
+      }
+    }
+  }
+}
+
 // The world clock moved: end whatever has run out.
 export function tick(s, ev) {
   // Everyone under water holds its breath through the time that passed since the clock was last looked at (engine/rolls.js `breathe`). `breathAt` is that moment, kept
@@ -294,6 +318,7 @@ export function tick(s, ev) {
     if (fx) endEffect(s, ev, fx, `${e.name} has no Temporary Hit Points left`);
   }
   for (const fx of [...effectsOf(s)]) if (fx.until?.clock !== undefined && fx.until.clock <= s.clock + EPS) expire(s, ev, fx);
+  recheckBars(s, ev);
 }
 
 // A counted repeat save (`ends.tally`: Flesh to Stone, Contagion): the part keeps `tally: { ok, bad }`, the successes and the failures, which need not be consecutive. The save that brings

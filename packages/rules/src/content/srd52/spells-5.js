@@ -225,6 +225,7 @@ export const spells5 = [
     target: {"creature":{"count":1}},
     choice: {"of": "affliction"},
     effects: [
+      {"cure": ["noCast"]},
       {"cure": ["exhaustionLevel"], "ifChoice": ["exhaustion"]},
       {"cure": ["charmed"], "ifChoice": ["charmed"]},
       {"cure": ["petrified"], "ifChoice": ["petrified"]},
@@ -236,7 +237,7 @@ export const spells5 = [
     kinds: ["healing"],
     roll: "none",
     tier: "assist", checked: true,
-    text: "A touched creature is cleansed of one lingering affliction, the one the caster chooses: one level of Exhaustion, the Charmed or Petrified condition (the engine ends it), a curse (the engine ends the Bestow Curse effects on it; any other curse and its attunement to a cursed item are the DM's), a reduction to an ability score or a reduction to the Hit Point maximum (the DM removes it).",
+    text: "A touched creature is cleansed of one lingering affliction, the one the caster chooses: one level of Exhaustion, the Charmed or Petrified condition (the engine ends it), a curse (the engine ends the Bestow Curse effects on it; any other curse and its attunement to a cursed item are the DM's), a reduction to an ability score or a reduction to the Hit Point maximum (the DM removes it). It also ends Befuddlement on the creature (the engine does it, whichever affliction is chosen).",
   },
   {
     id: "hallow", name: "Hallow", source: "SRD 5.2.1",
