@@ -474,8 +474,8 @@ function kid(s, t, f, ev) {
   return kidFx(s, t, f, ev, t.id, { name: f.src.name, spell: c.spell, source: c.source ?? f.actor ?? null, duration: c.lasts, level: c.level });
 }
 // A condition step's `ends.after` ("for 1 hour": an instant spell's condition that times out) is put on through the same kind of per-creature effect, of the step's own length, from now:
-// one for each creature and each length in the frame (two conditions of one length share it), named after the spell with its caster as source, so the clock, Dispel Magic and `endEffect` end it
-// as they end any lasting effect. docs/specs/rules-expansion.md, "Build notes: timed end of an instant spell's condition".
+// one for each creature and each length in the frame (two conditions of one length share it), named after the spell with its caster as source, so the clock, `endEffect`, a passed save and a cure end it
+// as they end any lasting effect. Dispel Magic does not (`fx.timed`, `dispel` below): an instantaneous spell leaves no ongoing spell to end. docs/specs/rules-expansion.md, "Build notes: timed end of an instant spell's condition".
 function timedKid(s, t, f, ev, after) {
   return kidFx(s, t, f, ev, `${t.id}|${after}`, { name: f.src.name, spell: f.src.spell, source: f.actor ?? null, duration: after, level: f.src.slot, timed: true });
 }
