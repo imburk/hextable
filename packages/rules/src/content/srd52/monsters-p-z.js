@@ -3079,7 +3079,10 @@ export const monsters = [
                 type: "necrotic"
               },
               {
-                manual: "The target's Strength score decreases by 1d4, and it dies if that score reaches 0. A Humanoid slain by this attack rises as a Shadow 1d4 hours later."
+                abilityDrop: { ability: "str", dice: "1d4" }
+              },
+              {
+                manual: "A Humanoid slain by this attack rises as a Shadow 1d4 hours later."
               }
             ]
           }

@@ -185,6 +185,18 @@ export function carryPlay(e, fresh, record, sheet) {
   const lost = e.maxHp - e.hp;
   // A Hit Point maximum lowered by a drain (`maxHp` step: `maxLost`) stays lowered: the new maximum less the reduction, at least 1; a Long Rest gives it back (rests.js).
   if (e.maxLost > 0) { fresh.maxLost = Math.min(e.maxLost, Math.max(0, fresh.maxHp - 1)); fresh.maxHp -= fresh.maxLost; if (!fresh.maxLost) delete fresh.maxLost; }
+  if (fresh.maxLost && e.maxLostHits) fresh.maxLostHits = e.maxLostHits;
+  // An ability score lowered by a drain (`abilityDrop` step: `abilLost`) stays lowered: the sheet's score less the reduction, at least 1 (a score of 0 is a death, kept as `dead` is). A hand-typed record (no sheet) is the DM's word:
+  // the form sends the shown, lowered scores back, so they stand and the record of the reduction is carried as it was.
+  if (e.abilLost) {
+    fresh.abilLost = {};
+    for (const [k, n] of Object.entries(e.abilLost)) {
+      const take = sheet !== undefined && Number.isInteger(fresh.abil?.[k]) ? Math.min(n, Math.max(0, fresh.abil[k] - 1)) : n;
+      if (sheet !== undefined && Number.isInteger(fresh.abil?.[k])) fresh.abil[k] -= take;
+      if (take > 0) fresh.abilLost[k] = take;
+    }
+    if (!Object.keys(fresh.abilLost).length) delete fresh.abilLost;
+  }
   fresh.hp = e.hp > 0 && !e.dead ? Math.max(1, fresh.maxHp - lost) : 0;
   // `riding` and `rider` (companions.md, Decision 8): a creature remade on its mount (or under its rider) rides on (DEBT W13). `coins`, the purse
   // (docs/specs/shops.md, Decision 5), is kept as `xp` is.

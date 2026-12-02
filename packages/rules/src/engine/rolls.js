@@ -43,8 +43,41 @@ export function kill(s, t, ev) {
 const cursedBy = (s, t) => effectsOf(s).find((x) => SPELLS[x.spell]?.def.choice?.of === 'curse' && x.parts.some((p) => !p.ended && p.target === t.id));
 // The creature type of the one who gave a condition (world.js `creatureType`, which this layer cannot import): a stat block's, a character is a Humanoid, any other is not known.
 const typeOfGiver = (e) => e.type ?? CONTENT.monsters[e.tpl]?.type ?? (e.kind === 'pc' ? 'humanoid' : null);
+// An `abilityDrop` step (#1158, docs/specs/rules-expansion.md): the creature's score in `ability` goes down by `dice` rolled, by no more than it has. The creature's own score is lowered (in a form, `form.kept.abil`:
+// the form's is the stat block's); `abilLost` keeps the total taken, so a rebuild from the sheet and Greater Restoration have it. At 0 the creature dies, as a `kill` step does it.
+export function abilityDrop(s, t, { ability, dice }, ev) {
+  const own = t.form?.kept?.abil ?? t.abil, was = own?.[ability];
+  if (!Number.isInteger(was) || was <= 0) return;
+  const r = roll(s, dice), n = Math.min(was, Math.max(0, r.total));
+  own[ability] = was - n;
+  if (n > 0) (t.abilLost ??= {})[ability] = (t.abilLost[ability] ?? 0) + n;
+  ev.push({ type: 'abilDrop', id: t.id, ability, amount: n, score: own[ability], ...r });
+  if (own[ability] > 0 || t.dead) return;
+  t.dead = true; t.hp = 0; died(s, t);
+  ev.push({ type: 'died', id: t.id });
+  concentrationLost(s, ev, t, `${t.name} died`);
+}
 export function cure(s, t, list, ev) {
   for (const c of list) {
+    if (c === 'abilityScore') {
+      // Greater Restoration: the reduction to an ability score the engine keeps. With one ability lowered, it is given back whole; with several the caster's pick is the DM's (the cast's choice is one value: engine/casting.js), and nothing is done here.
+      const own = t.form?.kept?.abil ?? t.abil, kinds = Object.keys(t.abilLost ?? {});
+      if (kinds.length > 1) { ev.push({ type: 'manual', actor: t.id, name: t.name, text: `${t.name} has a reduction to several ability scores (${kinds.map((k) => `${k.toUpperCase()} −${t.abilLost[k]}`).join(', ')}). The engine does not know which the caster chose: the DM gives back one of them (editCharacter).` }); continue; }
+      if (!kinds.length) continue;
+      const k = kinds[0], n = t.abilLost[k];
+      own[k] += n; delete t.abilLost[k];
+      if (!Object.keys(t.abilLost).length) delete t.abilLost;
+      ev.push({ type: 'abilDrop', id: t.id, ability: k, amount: -n, score: own[k] });
+      continue;
+    }
+    if (c === 'maxLost') {
+      // Greater Restoration, "one effect that reduces the Hit Point maximum": the pool of drains (`maxLost`) is given back whole when it is of one drain (`maxLostHits`); of several, the DM splits it (a pool cannot be told apart). Hit Points are not raised.
+      if (!(t.maxLost > 0)) continue;
+      if ((t.maxLostHits ?? 1) > 1) { ev.push({ type: 'manual', actor: t.id, name: t.name, text: `${t.name}'s Hit Point maximum was lowered by ${t.maxLostHits} separate drains, ${t.maxLost} in all. The engine cannot tell them apart: the DM gives back the part of one effect (setHp, or the maximum in the character's record).` }); continue; }
+      t.maxHp += t.maxLost; delete t.maxLost; delete t.maxLostHits;
+      ev.push({ type: 'maxHp', id: t.id, maxHp: t.maxHp, hp: t.hp });
+      continue;
+    }
     if (c === 'exhaustionLevel') {
       const ex = t.cond.exhaustion;
       if (!ex) continue;
