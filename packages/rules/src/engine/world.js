@@ -7,7 +7,7 @@ import { CONTENT, SPELLS, TILES } from '../content/index.js';
 import { actionProfile, CUBE_AIM_MAX, loadOf, rangeAt, scaleSteps, targetCount, WORK } from '../effects.js';
 import { apart, apartAt, concealed, footprint, FT, gap, ground, hasColumn, HEADROOM, landing, measure, overlapAt, regionAt, rise, shapeOf, shown, sizeOf, STEP_FREE, STEP_MAX, surfaces, under, unseenAt, WALL_HEIGHT, waterAt, waterIn } from '../space.js';
 import { SIZES } from '../content/sizes.js';
-import { difficultAt, inShell, shellsOf, terrainsOf } from '../terrain.js';
+import { costAt, difficultAt, inShell, shellsOf, terrainsOf } from '../terrain.js';
 import { objectKnown, regionsInSight, sightRule, tileSent, unknown } from '../vision.js';
 import { EDITS, lintMap, OVERGROWN_COST } from '../map.js';
 import { hiddenFrom } from '../sight.js';
@@ -372,6 +372,8 @@ export function moveOptions(s, e, opts = {}) {
   const blocks = (h) => inWay(h, (o) => !passable(o)), crowded = (h) => inWay(h, (o) => hostile(o, e) && o.size !== 'tiny');
   // Ground a spell made Difficult Terrain (terrain.js: Ice Storm, Grease). Walking only: a flyer is not on the ground.
   const spelled = terrainsOf(s).length ? (h) => difficultAt(s, h, e, shellSeen) : () => false;
+  // What a spell makes a foot cost in its area (terrain.js `costAt`: Wall of Thorns, Gust of Wind): the dearest holds, for walking, climbing, swimming and flying alike.
+  const areaCost = terrainsOf(s).some((fx) => fx.terrain.cost) ? (from, h) => costAt(s, from, h, e, shellSeen) : () => 0;
   // Antilife Shell: it cannot be walked, climbed or flown into from outside (and ladders are no way round it).
   // Magic Circle: the same, for a creature of a type a circle is set against (into it, or out of it if reversed); ladders are no way round it either.
   const shells = opts.unshelled ? [] : shellsFor(s, e), circles = opts.unshelled ? [] : circlesFor(s, e);
@@ -432,12 +434,12 @@ export function moveOptions(s, e, opts = {}) {
     const wsw = swimsAny ? waterIn(columnOf(from), from.z) : null, wat = wsw && (!walker || from.z < wsw.z) ? wsw : null, sub = !!wat && from.z < wat.z;
     // One step through water to `h` (in column `n`, whose water is `w`): what it costs and what it is spent from (see `swims`).
     const swim = (h, n, w, diag, level) => {
-      const hard = !easy && (crowded(h) || spelled(h)) ? 1 : 0;
+      const hard = !easy && (crowded(h) || spelled(h)) ? 1 : 0, dear = areaCost(from, h);
       let next = null;
       if (checked) { const d = dragStep(there ?? s, e, h); if (d.blocked) return; next = d.next; }                    // what it holds could not follow
       const fl = [];
-      if (swimSpeed > 0) fl.push([1 + hard + toll, limit.swim]);
-      if (walk > 0) fl.push([2 + hard + toll, limit.walk]);
+      if (swimSpeed > 0) fl.push([Math.max(1 + hard, dear) + toll, limit.swim]);
+      if (walk > 0) fl.push([Math.max(2 + hard, dear) + toll, limit.walk]);
       for (const [flat, max] of fl) out.push({ h, cost: flat * FT, max, flat, extra: 0, diag, level });
       if (checked && fl.length) { const c = (dist.get(fromKey) ?? 0) + Math.min(...fl.map((f) => f[0])) * FT, k = key(h); if (c < (dist.get(k) ?? Infinity)) { dist.set(k, c); layout.set(k, next); } }
     };
@@ -460,9 +462,10 @@ export function moveOptions(s, e, opts = {}) {
           const water = (acrobat || walker) && sf.tile.t === 'water', ground_ = water || (easy && TILES[sf.tile.t].cost !== Infinity) ? 1 : TILES[sf.tile.t].cost;
           // Plant Growth: overgrown ground costs 4 feet for every 1 (a walking or climbing step; a flyer is not here). It is not Difficult Terrain, so it neither stacks with it (the dearer holds: 4, not 8) nor
           // does Freedom of Movement, which frees a creature of Difficult Terrain only (SRD), take it off.
-          const terrain = sf.tile.overgrown === true && ground_ !== Infinity ? Math.max(ground_, OVERGROWN_COST) : ground_;
-          if (terrain === Infinity || B.solid(sf.level.id, n)) continue;
+          const terrain_ = sf.tile.overgrown === true && ground_ !== Infinity ? Math.max(ground_, OVERGROWN_COST) : ground_;
+          if (terrain_ === Infinity || B.solid(sf.level.id, n)) continue;
           const h = { q: n.q, r: n.r, z: sf.z };
+          const terrain = Math.max(terrain_, areaCost(from, h));                           // a spell's area (Wall of Thorns 4, Gust of Wind 2 toward the caster): the dearest holds
           if (water && !walker) wet.add(key(h));
           if (e.side !== 'party' && onHazard(sf.level.id, h)) continue;                      // a lair's own never step on its traps
           if (!bodyFits(from, h, here.id)) continue;
@@ -537,7 +540,7 @@ export function moveOptions(s, e, opts = {}) {
         if (blocks(h) || shelled(from, h)) continue;
         const diag = diagonal(from, n);
         if (diag && !cornersFree(from, h)) continue;
-        const flat = crowded(h) ? 2 : 1;
+        const flat = Math.max(crowded(h) ? 2 : 1, areaCost(from, h));
         out.push({ h, cost: flat * FT, max: limit.fly, flat, extra: 0, diag, level: dz === 0 });
       }
     }
