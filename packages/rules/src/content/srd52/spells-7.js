@@ -27,7 +27,7 @@ export const spells7 = [
     kinds: ["damage", "healing"],
     roll: "save:dex",
     tier: "assist", checked: true,
-    text: "A pillar of light, 10 feet in radius and 40 high, for up to 10 minutes of Concentration. A creature the caster can see in it when it appears, or that enters it or ends its turn there (once a turn), is bathed in Searing Light if it is not on the caster's side (a Dexterity save, 6d12 Radiant damage, half on a success) or Healing Light if it is (4d12 plus the spellcasting modifier Hit Points); both grow 1d12 per slot level above 7. The engine runs the Cylinder where it was placed and picks the light by side; the caster moves it up to 30 feet when it moves on its turn (moveZone), and it bathes a creature it moves onto that the caster can see; the DM overrides the caster's choice and sheds its Bright Light.",
+    text: "A pillar of light, 10 feet in radius and 40 high, for up to 10 minutes of Concentration. A creature the caster can see in it when it appears, that enters it or ends its turn there (once a turn), or that it moves onto is bathed in Searing Light if not on the caster's side (Dexterity save, 6d12 Radiant, half on a success) or Healing Light if it is (4d12 plus the spellcasting modifier); 1d12 more of each per slot above 7. The caster moves it 30 feet when it moves (moveZone). The DM overrides the light and sheds its Bright Light.",
   },
   {
     id: "delayed-blast-fireball", name: "Delayed Blast Fireball", source: "SRD 5.2.1",
