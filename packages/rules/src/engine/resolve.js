@@ -24,7 +24,7 @@ import { canReact, instruction, reactionsOf } from '../reactions.js';
 import { conditionName, incapacitated, incapacitatedBy, judge, modifiers, speedOf, untrainedGear, warded } from '../modifiers.js';
 import { fitsHit, freeHitCasts, hitChoicesOf, hitInstruction } from '../hitchoices.js';
 import { ARENA_RADIUS, ask, blocked, fillMove, unblocked, castAbilOf, current, ownerOf, dying, fail, fighters, hostile, inFight, living, mod, mountOf, partyOf, pocketOf, riderOf, rollDice, rolledOf, RUN, RuleError, spellStats, steering, tellDM, together, turnBudget, up } from './shared.js';
-import { circlesFor, cutWall, editMap, wallActor, resize, sizeEnd, aloft, below, creatureType, carry, forcedStep, forcedStride, holdsOf, catchUp, riderLanding, cornerFree, fightPlace, fitsOn, followMasters, initiativeSort, joinEncounter, joinLead, lookAround, objectShown, sideOf, tieOf, nearestFree, objectActor, objectName, objectStep, objectZ, isPile, sense, ownCount, pileAt, pileId, reveal, rollInit, roomAt, showPlace, unfollow, unhide, areaObjects, setObject, objectPlan, planBlocker } from './world.js';
+import { plunge, circlesFor, cutWall, editMap, wallActor, resize, sizeEnd, aloft, below, creatureType, carry, forcedStep, forcedStride, holdsOf, catchUp, riderLanding, cornerFree, fightPlace, fitsOn, followMasters, initiativeSort, joinEncounter, joinLead, lookAround, objectShown, sideOf, tieOf, nearestFree, objectActor, objectName, objectStep, objectZ, isPile, sense, ownCount, pileAt, pileId, reveal, rollInit, roomAt, showPlace, unfollow, unhide, areaObjects, setObject, objectPlan, planBlocker } from './world.js';
 import { acOf, passive, attackTypes, bestSave, boundEffect, condition, grip, cure, dealt, deathSave, heal, kill, modifier, eachTurn, endSpell, arm, ward, command, confuse, COMMAND_WORDS, imbue, bestType, recharge, renew, rerollSave, rescue, resistFailure, rollMode, savingThrow, settle, freeReaction, slotsFor, spellOffer, tempHp, underwaterWeapon, grantNow } from './rolls.js';
 import { d20, died, dispel, revive, shine, stabilise } from './rolls.js';       // `stabilize`, `light` and `dispel` steps (KIT)
 import { makeEntity, tryLand } from './sheets.js';
@@ -89,13 +89,14 @@ export function fall(s, t, feet, ev, into = null, from = null) {
     return lookAround(s, ev, [t]);
   }
   const dice = Math.min(20, Math.floor(feet / 10));
-  if (dice && !t.dead && featherFall(s, t, feet, ev, from)) return;
+  if (dice && !t.dead && featherFall(s, t, feet, ev, from)) { plunge(s, t, ev); return; }
   ev.push({ type: 'fell', id: t.id, feet });
-  if (!dice) return;
+  if (!dice) return plunge(s, t, ev);
   const mark = ev.length;
   const r = roll(s, `${dice}d6`);
   damage(s, t, [{ amount: r.total, type: 'bludgeoning', dice: r.dice, bonus: r.bonus }], null, ev);
   if (ev.slice(mark).some((x) => x.type === 'damage' && x.amount > 0)) condition(s, t, 'prone', ev);
+  plunge(s, t, ev);
 }
 // Feather Fall (docs/specs/rules-expansion.md, "Build notes: wave 4 part 5"; trigger `fall`): a creature that falls far enough to be hurt (10 feet
 // or more) sets off the Reaction of a caster who is it or an ally (not hostile to it), with the spell's standing instruction not `never`, a
