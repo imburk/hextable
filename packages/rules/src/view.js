@@ -369,6 +369,9 @@ export function playerView(state) {
       Object.assign(entities[id], acShown(state, e));
       Object.assign(entities[id], heldBy(state, e));
       scrub(entities[id], hidden);
+      // A giver gone from the game is known to the party as little as a hidden one (`classify` says 'hidden'): `hiddenIds` lists only creatures still there, so name it here, the same word (#1182).
+      for (const k of Object.values(entities[id].cond ?? {})) if (typeof k?.source === 'string' && !state.entities[k.source]) k.source = 'someone';
+      for (const k of Object.values(entities[id].cond ?? {})) for (const h of Array.isArray(k?.holds) ? k.holds : []) if (typeof h?.by === 'string' && !state.entities[h.by]) h.by = 'someone';
       for (const k of Object.values(entities[id].cond ?? {})) if (alias.has(k?.effect)) k.effect = alias.get(k.effect);      // the effect of a zone they do not know the caster of, by its id for them
     }
     else if (c === 'seen') entities[id] = seenRecord(e, state);

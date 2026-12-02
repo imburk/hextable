@@ -8,7 +8,7 @@
 import { moveOptions as ways, holdsOf, current, up, hostile, inFight, unblocked, FT, fromPool, actionSpent, partRefusal, areaTargets, aimArea, castAbilOf, dying, mod, hideProblem, ownerOf, awayHow, commandedNow, steering, opportunityAttack, shelledReach, apply, blocked, bonusActsOf } from './engine.js';
 import { attackRefusal, spareStrike, steadiest } from './weapons.js';
 import { SPELLS } from './content/index.js';
-import { effectsOf } from './durations.js';
+import { escapeParts } from './durations.js';
 import { actionProfile, scaleSteps, stepKind, targetCount, walk } from './effects.js';
 import { breathOf, flyby, incapacitatedBy, speedOf, untrainedGear } from './modifiers.js';
 import { submerged, waterAt } from './space.js';
@@ -122,8 +122,7 @@ function escaping(s, e, canHit) {
   if (canHit || holdsOf(s, e).length || s.encounter?.budget.action < 1) return null;
   const holds = (e.cond.grappled?.holds ?? []).filter((h) => Number.isInteger(h.escape));
   // Held by a spell as well (a lasting effect's part with `escape`: Entangle, Web, Ensnaring Strike; docs/specs/rules-expansion.md, "Build notes: escape from a spell's hold"): the same reasoning, with the spell save DC as cast.
-  const spells = [];
-  for (const fx of effectsOf(s)) for (const p of fx.parts) if (p.escape && !p.ended && p.target === e.id && p.cond && e.cond[p.cond]?.effect === fx.id && Number.isInteger(fx.escapeDc)) spells.push({ fx, dc: fx.escapeDc });
+  const spells = escapeParts(s, e).filter(({ fx }) => Number.isInteger(fx.escapeDc)).map(({ fx }) => ({ fx, dc: fx.escapeDc }));
   if (!holds.length && !spells.length) return null;
   const easiest = holds.length ? holds.reduce((a, h) => (h.escape < a.escape ? h : a)) : null, spell = spells.length ? spells.reduce((a, h) => (h.dc < a.dc ? h : a)) : null;
   if (spell && (!easiest || spell.dc < easiest.escape)) return { type: 'escape', actor: e.id, effect: spell.fx.id };

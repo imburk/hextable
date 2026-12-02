@@ -7,7 +7,7 @@ import { CONTENT, MONSTER_ACTIONS, MONSTERS, SPELLS } from '../content/index.js'
 import { ABILITIES, nearProblem, nearRun, rolledProblem, SKILLS } from '../content/schema.js';
 import { begin, scaleSteps, sharedRolls, walk as walkSteps } from '../effects.js';
 import { leaveForm, takeForm } from '../forms.js';
-import { breakConcentration, breakFree, effectsOf, endEffect, startEffect, tick, turnKey, useUp } from '../durations.js';
+import { breakConcentration, breakFree, effectsOf, escapeParts, endEffect, startEffect, tick, turnKey, useUp } from '../durations.js';
 import { apart, FT, ground, overlapAt } from '../space.js';
 import { canSee, coverOf, hiddenFrom, sees } from '../sight.js';
 import { barriers, objectDef } from '../walls.js';
@@ -134,11 +134,7 @@ function escapeSkill(s, e, hold) {
   return best.skill;
 }
 // The lasting effects whose part holds `e` with a condition it may escape (`escape` on the part, durations.js `breakFree`): [{ fx, p }].
-function spellHolds(s, e) {
-  const out = [];
-  for (const fx of effectsOf(s)) for (const p of fx.parts) if (p.escape && !p.ended && p.target === e.id && p.cond && e.cond[p.cond]?.effect === fx.id) out.push({ fx, p });
-  return out;
-}
+function spellHolds(s, e) { return escapeParts(s, e); }
 // The `escape` action for a spell's hold. Everything is refused before anything changes.
 function escapeSpell(s, e, a, held, ev) {
   const grappled = !!e.cond.grappled;
