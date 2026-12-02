@@ -133,3 +133,26 @@ test("a monster: its save bonus and skills for the drained ability move by the c
   KIT.cure(s, m, ["abilityScore"], ev);
   assert.equal(m.saveBonus.str, sb.str); assert.equal(m.skillBonus.athletics, 4);
 });
+
+test("a drain changes only what is worked out from scores: size, a hand-set maximum and Aid's added maximum stand", () => {
+  const s = newGame(3), ev = [], f = s.entities.fighter, c = s.entities.cleric;
+  ok(apply(s, { type: "place", actor: "cleric", to: { q: 0, r: 0 } }, DM));
+  ok(apply(s, { type: "place", actor: "fighter", to: { q: 1, r: 0 } }, DM));
+  f.size = "large";                                    // as Enlarge leaves it
+  f.maxHp += 7; f.hp += 7;                             // the DM's own number
+  const hp = f.hp, max = f.maxHp;
+  Object.assign(c, { slots: { 2: 2 }, slotsMax: { 2: 2 } }); c.spells.push("aid");
+  ok(apply(s, { type: "cast", actor: "cleric", spell: "aid", target: "fighter", slot: 2 }, DM));
+  const aided = { hp: f.hp, max: f.maxHp };
+  assert.ok(aided.max > max, "Aid raised the maximum");
+  KIT.abilityDrop(s, f, { ability: "str", dice: "1d4" }, ev);
+  assert.ok(f.abilLost?.str);
+  assert.equal(f.size, "large"); assert.equal(f.maxHp, aided.max); assert.equal(f.hp, aided.hp);
+  KIT.abilityDrop(s, f, { ability: "dex", dice: "1d4" }, ev);
+  assert.equal(f.maxHp, aided.max);
+  assert.ok(hp === f.hp - (aided.hp - hp));
+  const fx = (s.effects ?? []).find((x) => x.spell === "aid") ?? Object.values(s.effects ?? {}).find((x) => x.spell === "aid");
+  assert.ok(fx, "Aid is up");
+  ok(apply(s, { type: "endEffect", effect: fx.id }, DM));
+  assert.equal(f.maxHp, max, "Aid's end takes back exactly what Aid added");
+});

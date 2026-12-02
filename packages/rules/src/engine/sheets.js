@@ -265,7 +265,7 @@ export function remake(s, e, record, sheet, ev) {
 
 
 // A character's score was lowered or given back (`abilityDrop`, Greater Restoration): what was worked out from the scores is worked out again, on the creature itself (the caller holds it, so it is
-// changed in place and not replaced). A creature made from a sheet is made again as `remake` does it, minus the checks of room (its size does not change) and the form: in a form the creature's own
+// changed in place and not replaced). A creature made from a sheet has its derivation made again and only the numbers worked out from scores laid over it (below); in a form: in a form the creature's own
 // Armor Class and attacks, which it leaves the form with (`form.kept`), are the ones remade. A hand-typed record or a creature without a sheet has no derivation: its numbers are the DM's word. Dead: left (`remake` does it later).
 export function redrain(s, t, ev) {
   if (t.kind !== 'pc' || !t.sheet || t.dead) return;
@@ -273,11 +273,11 @@ export function redrain(s, t, ev) {
   try { d = derive(structuredClone(t.sheet), { ...hpOpts(s), lost: t.abilLost }); } catch { return; }
   if (t.form) { for (const k of ['ac', 'attacks']) if (t.form.kept && k in t.form.kept && d.record[k] !== undefined) t.form.kept[k] = structuredClone(d.record[k]); return; }
   if (lintRecord(d.record, { spells: SPELLS }).length) return;
+  // Only what is worked out from the scores is laid over the creature: never Hit Points, maximum, size, conditions or resources (Enlarge, Aid and the DM's own numbers stand). `uses` is
+  // carried the way `carryPlay` does it (a feature's maximum may follow a score; what was spent stays spent).
   const fresh = makeEntity(d.record, { id: t.id, kind: 'pc', side: t.side, pos: t.pos, owner: t.owner, ownerName: t.ownerName });
   carryPlay(t, fresh, d.record, t.sheet, d.taken);
-  fresh.sheet = t.sheet;
-  const lost = fresh.abilLost, live = t.abil;      // the live scores are what the drain or the give-back just set (a hand-typed score on a sheet is the DM's word): they stand
-  Object.assign(t, fresh);
-  t.abil = live;
-  if (lost === undefined) delete t.abilLost;
+  for (const k of ['ac', 'acBase', 'attacks', 'feats', 'features']) { if (fresh[k] !== undefined) t[k] = fresh[k]; else delete t[k]; }
+  for (const [id, n] of Object.entries(fresh.uses ?? {})) if (t.uses && id in t.uses) t.uses[id] = n;
+  if (fresh.abilLost) t.abilLost = fresh.abilLost; else delete t.abilLost;
 }
