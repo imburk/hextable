@@ -238,7 +238,7 @@ export const spells1 = [
     kinds: ["damage", "control"],
     roll: "save:str",
     tier: "assist", checked: true,
-    text: "Cast as a Bonus Action right after a weapon hit, for up to a minute of Concentration. The target makes a Strength save; on a success the vines shrivel and the spell ends, on a failure it is Restrained and takes 1d6 piercing damage at the start of each of its turns (1d6 more for each slot level above 1). The Restrained creature can take an action to make a Strength (Athletics) check against the caster\'s spell save DC, and a success ends the spell: the engine rolls that (the Escape action). The DM gives a Large or larger target Advantage on the save, ends the spell when the target saves, and runs the check of a creature that helps from within reach.",
+    text: "Cast as a Bonus Action right after a weapon hit, for up to a minute of Concentration. The target makes a Strength save: on a success the vines shrivel and the spell ends; on a failure it is Restrained and takes 1d6 piercing damage at each of its turns (1d6 more per slot level above 1). It can take an action for a Strength (Athletics) check against the spell save DC to end the spell: the engine rolls that. The DM gives a Large target Advantage on the save, ends the spell on a success, and runs a helper's check.",
   },
   {
     id: "entangle", name: "Entangle", source: "SRD 5.2.1",
