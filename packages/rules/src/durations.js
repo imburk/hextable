@@ -116,7 +116,7 @@ export function escapeParts(s, e) {
   return out;
 }
 
-function endPart(s, ev, fx, p) {
+export function endPart(s, ev, fx, p) {
   if (p.ended) return;
   p.ended = true;
   const t = s.entities[p.target];

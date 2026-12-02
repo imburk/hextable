@@ -19,7 +19,7 @@
 // from inside itself. Design: docs/specs/rules-expansion.md, build notes.
 import { gridOf, col, boxOf, squareAround } from './grid.js';
 import { begin, run, walk } from './effects.js';
-import { effectsOf, endEffect, thisTurn, turnKey } from './durations.js';
+import { effectsOf, endEffect, endPart, thisTurn, turnKey } from './durations.js';
 import { unknown } from './vision.js';
 import { FT, footprint, gap, ground, hasColumn, rise, sizeOf } from './space.js';
 
@@ -157,6 +157,17 @@ export function turnInZones(s, ev, kit, e, when) {
   for (const fx of zonesOf(s)) if (fx.zone.on.includes(when) && holds(s, fx, e)) trigger(s, ev, kit, fx, e, when);
 }
 
+// A condition the area keeps only while a creature is in it (`whileIn` on the step, #1194; Web: "while in the webs"): every such part whose creature is no longer in its zone ends, and the creature
+// is freed of the condition unless another effect holds it (`endPart`). Called wherever a creature may have changed place (`lookAround`, engine/world.js) and where a zone is moved. A dead creature
+// keeps what it had; a creature caught afresh (the zone going off on it) gets a new part, as a creature that was never in it.
+export function freeLeavers(s, ev) {
+  for (const fx of zonesOf(s)) for (const p of fx.parts) {
+    if (!p.whileIn || p.ended) continue;
+    const t = s.entities[p.target];
+    if (t && !t.dead && !holds(s, fx, t)) endPart(s, ev, fx, p);
+  }
+}
+
 // The wave of a wall that drifts and carries (`zone.drift.carry`, Tsunami) goes off on a creature it now holds, or whose space it entered: the zone's own steps, at most once a round (`once: 'round'`). It
 // goes off on no other event (`on` is empty). Returns whether it did.
 export const waveHit = (s, ev, kit, fx, t) => trigger(s, ev, kit, fx, t, 'rolled');
@@ -229,6 +240,7 @@ export function shiftZone(s, ev, kit, fx, { hexes, origin, body }, met = null) {
   fx.zone.hexes = hexes.map(col);
   fx.zone.origin = { ...origin };
   if (body) fx.zone.body = body.map(col);
+  freeLeavers(s, ev);                                   // a creature the zone has left behind (#1194)
   // The ground or air the same spell changes (Cloudkill's Heavy Obscurement) goes with it: one record of where the area is, not two.
   if (fx.terrain && !fx.terrain.follows && Array.isArray(fx.terrain.hexes) && fx.terrain.hexes.length) { fx.terrain.hexes = hexes.map(col); fx.terrain.origin = { ...origin }; }
   if (met && !met.dead) fire(s, ev, kit, fx, met, 'rolled');

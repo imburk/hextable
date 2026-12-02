@@ -46,10 +46,11 @@ export const spells4 = [
     duration: "1 minute", concentration: true, ritual: false,
     target: {"area":{"shape":"cube","size":20}},
     zone: {"on":["enter","turnEnd"],"once":"turn","atCast":true},
+    terrain: {"difficult": true},
     effects: [{"save":"str","onFail":[{"damage":"3d6","type":"bludgeoning"},{"condition":"restrained","escape":{"skill":"athletics","ends":"condition"}}]}],
     roll: "save:str",
     tier: "assist", checked: true,
-    text: "Tentacles fill a 20-foot square for up to a minute of Concentration: each creature in it when it appears, and each that enters it or ends its turn there (at most once a turn), makes a Strength save or takes 3d6 bludgeoning damage and is Restrained. The engine runs the zone and the saves; the engine rolls the Strength (Athletics) check against the spell save DC that a Restrained creature takes an action for (the Escape action), freeing it on a success; the DM handles the Difficult Terrain.",
+    text: "Tentacles fill a 20-foot square for up to a minute of Concentration: each creature in it when it appears, and each that enters it or ends its turn there (at most once a turn), makes a Strength save or takes 3d6 bludgeoning damage and is Restrained. The engine runs the zone and the saves; the engine rolls the Strength (Athletics) check against the spell save DC that a Restrained creature takes an action for (the Escape action), freeing it on a success; and the area is Difficult Terrain, which the engine charges for. The DM judges that it is laid on open ground.",
   },
   {
     id: "blight", name: "Blight", source: "SRD 5.2.1",

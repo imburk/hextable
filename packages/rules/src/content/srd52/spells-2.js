@@ -702,10 +702,10 @@ export const spells2 = [
     target: {"area": {"shape": "cube", "size": 20}},
     zone: {"on": ["enter", "turnStart"], "once": "turn"},
     terrain: {"difficult": true, "obscured": "light"},
-    effects: [{"save": "dex", "onFail": [{"condition": "restrained", "escape": {"skill": "athletics", "ends": "condition"}}]}],
+    effects: [{"save": "dex", "onFail": [{"condition": "restrained", "whileIn": true, "escape": {"skill": "athletics", "ends": "condition"}}]}],
     roll: "save:dex",
     tier: "assist", checked: true,
-    text: "A 20-foot cube of sticky webbing for up to an hour of Concentration. The first time on a turn a creature enters it or starts its turn there, it makes a Dexterity save or is Restrained until the spell ends. The engine runs the saves, the Difficult Terrain and the Light Obscurement, and rolls the Strength (Athletics) check a Restrained creature takes an action for (the Escape action). The DM handles the collapse of unanchored webs, freeing one that leaves, and the webs burning away.",
+    text: "A 20-foot cube of sticky webbing for up to an hour of Concentration. The first time on a turn a creature enters it or starts its turn there, it makes a Dexterity save or is Restrained while it is in the webs or until it breaks free. The engine runs the saves, the Difficult Terrain and the Light Obscurement, frees a creature that is pushed, pulled or teleported out of the webs, and rolls the Strength (Athletics) check a Restrained creature takes an action for (the Escape action). The DM handles the collapse of unanchored webs and the webs burning away.",
   },
   {
     id: "zone-of-truth", name: "Zone of Truth", source: "SRD 5.2.1",
