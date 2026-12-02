@@ -92,7 +92,7 @@ test("escape from one hold leaves the other; each is escaped in its turn", () =>
   const g = s.entities[s.gob];
   fxOf(s, "entangle").escapeDc = 1; fxOf(s, "web").escapeDc = 1; g.abil.str = 30;
   ok(apply(s, { type: "endEncounter" }, DM));                               // out of a fight an attempt costs nothing
-  ok(apply(s, { type: "escape", actor: s.gob }, DM));
+  ok(apply(s, { type: "escape", actor: s.gob, effect: fxOf(s, "entangle").id }, DM));           // two hold it: it says which (#1185)
   assert.ok(g.cond.restrained, "Web holds it");
   assert.equal(g.cond.restrained.effect, fxOf(s, "web").id);
   assert.deepEqual(names(s), ["web"]);

@@ -9,7 +9,7 @@ import { leaveForm, takeForm } from '../forms.js';
 import { DAMAGE_TYPES } from '../content/schema.js';
 import { srcOf } from '../homebrew.js';
 import { begin, chooseDamageType, CUBE_AIM_MAX, durationAt, run, scaleSteps, sharedRolls, turnSteps, walk as walkSteps } from '../effects.js';
-import { breakConcentration, concentrationCheck, confusedNow, concentrationLost, damaged, effectsOf, endEffect, endWards, LEAVING, fightOver, holds, ON, restamp, ROUND, roundStarted, startEffect, thisTurn, turnEnded, turnKey, turnStarted, useUp } from '../durations.js';
+import { breakConcentration, concentrationCheck, confusedNow, concentrationLost, damaged, effectsOf, endEffect, endWards, nextHolder, passOn, LEAVING, fightOver, holds, ON, restamp, ROUND, roundStarted, startEffect, thisTurn, turnEnded, turnKey, turnStarted, useUp } from '../durations.js';
 import { apart, concealed, footprint, FT, ground, hasColumn, landing, overlapAt, paired, STEP_FREE, STEP_MAX, submerged, surfaces, under, unseenAt, HEADROOM, WALL_HEIGHT } from '../space.js';
 import { objectKnown, raised, seenName, sightRule, unknown } from '../vision.js';
 import { concludeFight } from '../rewards.js';
@@ -2433,6 +2433,12 @@ function settleSeen(s, e, ev, went = 'vanished') {
 // stat block's "Restrained until the grapple ends") ends with it. `why`: 'escaped', 'released', 'incapacitated', 'distance', 'gone'.
 // The grapples that hold a `whileHeld` condition: `grapples` (every grappler's id); an older entry has a single `grapple`.
 const tiedTo = (v) => (Array.isArray(v?.grapples) ? v.grapples : typeof v?.grapple === 'string' ? [v.grapple] : []);
+// The last grapple a `whileHeld` condition was tied to is over: a live lasting effect's part for it on the creature holds it now (`alsoHeld`), so it is pointed at that effect and stays (true); else it goes (false; #1185).
+function tieEnds(s, t, c) {
+  const next = nextHolder(s, t, c);
+  if (next) passOn(t, c, next); else delete t.cond[c];
+  return !!next;
+}
 export function endHold(s, t, by, why, ev) {
   const g = t.cond.grappled;
   if (!Array.isArray(g?.holds) || !g.holds.some((h) => h.by === by)) return false;
@@ -2444,7 +2450,7 @@ export function endHold(s, t, by, why, ev) {
     if (!list.includes(by)) continue;
     const rest = list.filter((x) => x !== by);
     if (rest.length) { v.grapples = rest; delete v.grapple; if (v.source !== undefined && !rest.includes(v.source)) v.source = rest[0]; }       // another grapple still holds it: `source` follows
-    else { delete t.cond[c]; ev.push({ type: 'condEnd', id: t.id, cond: c, by, why }); }
+    else if (!tieEnds(s, t, c)) ev.push({ type: 'condEnd', id: t.id, cond: c, by, why });
   }
   return true;
 }
@@ -2502,8 +2508,7 @@ export function settleHolds(s, ev) {
       const live = list.filter((id) => (t.cond.grappled?.holds ?? []).some((h) => h.by === id));
       if (live.length === list.length) continue;
       if (live.length) { v.grapples = live; delete v.grapple; if (v.source !== undefined && !live.includes(v.source)) v.source = live[0]; continue; }
-      delete t.cond[c];
-      ev.push({ type: 'condEnd', id: t.id, cond: c, by: list[0], why: 'released' });
+      if (!tieEnds(s, t, c)) ev.push({ type: 'condEnd', id: t.id, cond: c, by: list[0], why: 'released' });
     }
   }
 }

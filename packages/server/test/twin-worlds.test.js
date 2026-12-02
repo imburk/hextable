@@ -4474,6 +4474,43 @@ test("two holders: a hidden caster's second hold on a party creature, and the re
   assert.equal(r.plain.w.state.entities.fighter.cond.blinded.effect, r.hidden.w.state.entities.fighter.cond.blinded.effect, "the same effect id in both");
 });
 
+// A grapple's tied Restrained and a hidden caster's Web on one party creature (#1185): the fighter is held by a visible grappler, whose hold the Restrained is tied to (`grapples`); a hidden caster's Web also holds the Restrained (a part, as
+// `condition()` makes it). The grapple ends: `endHold` points the Restrained at the Web instead of ending it, so a condition `effect` and `source` of a caster the party does not know of lands on a party creature. Players are sent the same bytes.
+const gripField = (w) => {
+  holdField(w);
+  w.must({ type: "spawn", monster: "goblin-warrior", at: { q: -2, r: 0 }, name: "Grip" });
+  const f = w.state.entities.fighter, g = byName(w, "Grip");
+  f.cond.grappled = { source: g.id, holds: [{ by: g.id, with: "grab", escape: 15, range: 5 }] };
+  f.cond.restrained = { source: g.id, grapples: [g.id] };
+};
+const gripWeb = (w, source) => {
+  const f = w.state.entities.fighter;
+  const fx = startEffect(w.state, { name: "Web", spell: "web", source, duration: "1 hour" });
+  fx.parts.push({ target: f.id, cond: "restrained" });
+  assert.deepEqual(f.cond.restrained.grapples, [byName(w, "Grip").id], "the grapple's tie is what it names");
+};
+const gripHide = (w) => gripWeb(w, holdGhost(w).id);
+const gripPlain = (w) => { const g = holdGhost(w); g.dead = true; g.hp = 0; gripWeb(w, g.id); };
+test("two holders: a grapple's tied Restrained handed to a hidden caster's Web when the grapple ends sends the same bytes as none", () => {
+  const r = twin({ players: ["Pat"], seed: 7, setup: gripField, steps: [
+    (w) => { assert.ok(w.state.entities.fighter.cond.restrained.grapples); },
+    { at: 0, by: "Pat", send: { t: "sync" } },
+    (w) => { w.must({ type: "letGo", actor: byName(w, "Grip").id, target: "fighter" }); },
+  ] }, { at: 1, hide: gripHide, plain: gripPlain });
+  const f = r.hidden.w.state.entities.fighter;
+  assert.equal(f.cond.grappled, undefined, "the grapple ended");
+  assert.ok(f.cond.restrained && r.hidden.w.state.effects.some((x) => x.id === f.cond.restrained.effect && x.source === byName(r.hidden.w, "Ghost").id), "the hidden case happened: the Restrained names the hidden caster's Web");
+  assert.equal(r.plain.w.state.entities.fighter.cond.restrained.effect, f.cond.restrained.effect, "the same effect id in both");
+});
+
+test("two holders: the same, the hidden caster of the Web gone from the game (#1185, #1182)", () => {
+  twin({ players: ["Pat"], seed: 7, setup: gripField, steps: [
+    (w) => { assert.ok(w.state.entities.fighter.cond.restrained.grapples); },
+    { at: 0, by: "Pat", send: { t: "sync" } },
+    (w) => { w.must({ type: "letGo", actor: byName(w, "Grip").id, target: "fighter" }); },
+  ] }, { at: 1, hide: gripHide, plain: (w) => { const g = holdGhost(w); delete w.state.entities[g.id]; gripWeb(w, g.id); } });
+});
+
 // The same, the hidden caster gone from the game in the plain world: the condition's `source` is then sent as the raw id before #1182 (found here): it did not reproduce on main. It leaks only because the re-point can put a gone caster's id into `cond.source`, and is reachable only if a caster is deleted by hand while its effect is live (leaving play normally ends its effects first).
 test("two holders: a hidden caster gone from the game (#1182)", () => {
   twin({ players: ["Pat"], seed: 7, setup: holdField, steps: [

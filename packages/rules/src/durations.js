@@ -105,14 +105,25 @@ export function lowerMaxHp(s, ev, t, n, drained = false) {
   concentrationLost(s, ev, t, `${t.name} died`);
 }
 
+// Another live effect (not `fx`) with a part for condition `c` on `t` (a part other than `p`): the next holder of the condition, or undefined.
+export const nextHolder = (s, t, c, fx = null, p = null) => effectsOf(s).find((x) => x !== fx && x.parts.some((q) => q !== p && !q.ended && q.target === t.id && q.cond === c));
+// `t.cond[c]` is held by `next` now (its `source`, its `effect`); what named the earlier holder (a grapple's tie, an ended effect) goes.
+export function passOn(t, c, next) { t.cond[c] = { ...(next.source != null ? { source: next.source } : {}), effect: next.id }; }
+// The lasting effects whose live part holds `e` with a condition it still has and may escape (`escape` on the part, `breakFree`): [{ fx, p }]. Every one, not only the one `cond.effect` names (#1185).
+export function escapeParts(s, e) {
+  const out = [];
+  for (const fx of effectsOf(s)) for (const p of fx.parts) if (p.escape && !p.ended && p.target === e.id && p.cond && e.cond[p.cond]) out.push({ fx, p });
+  return out;
+}
+
 function endPart(s, ev, fx, p) {
   if (p.ended) return;
   p.ended = true;
   const t = s.entities[p.target];
   if (p.cond && t?.cond[p.cond]?.effect === fx.id) {
     // Another live effect holds the same condition on the creature (`condition`, engine/rolls.js `alsoHeld`): it is held by that one now, and does not end (T158 (5)).
-    const next = effectsOf(s).find((x) => x !== fx && x.parts.some((q) => q !== p && !q.ended && q.target === t.id && q.cond === p.cond));
-    if (next) t.cond[p.cond] = { ...(next.source != null ? { source: next.source } : {}), effect: next.id };
+    const next = nextHolder(s, t, p.cond, fx, p);
+    if (next) passOn(t, p.cond, next);
     else { delete t.cond[p.cond]; ev.push({ type: 'condEnd', id: t.id, cond: p.cond }); }
   }
   // A Hit Point maximum it raised comes down again; current Hit Points stay within it.
