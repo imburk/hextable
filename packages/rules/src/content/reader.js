@@ -855,7 +855,7 @@ class Reading {
     const g = this.def.again;
     if (g === undefined) return;
     if (!isObj(g)) return this.bad('`again` is not an object.');
-    this.odd(g, ['time', 'aim', 'open', 'move', 'unsaved', 'target', 'range', 'effects', 'higher', 'ends', 'other'], '`again`');
+    this.odd(g, ['time', 'aim', 'open', 'move', 'moves', 'unsaved', 'target', 'range', 'effects', 'higher', 'ends', 'other'], '`again`');
     if (g.time !== 'action' && g.time !== 'bonus') return this.bad('`again.time` is not "action" or "bonus".');
     if (['target', 'range', 'effects', 'higher'].some((k) => g[k] !== undefined)) {
       if (g.ends !== undefined && g.ends !== true) return this.bad('`again.ends` is not true.');
@@ -882,6 +882,10 @@ class Reading {
     if (g.open === true) {
       if (g.aim === 'same') return this.bad('`again.open` is not for `aim: "same"`.');
       return this.line(`Casting it does none of this: the cast only starts the spell, names no target and catches nobody. While the spell lasts and the caster is its source, as ${as} (on the turn of the cast too, if that time is left), the caster can do it ${aim === 'area' ? 'at a point' : aim === 'self' ? 'to itself' : 'at an aim of this kind'}, at the level it was cast at. ${not}`);
+    }
+    if (g.moves !== undefined) {
+      if (g.moves !== true) return this.bad('`again.moves` is not true.');
+      return this.line('If the creature it is on drops to 0 Hit Points (or dies or is gone) before the spell ends, the caster can, as a Bonus Action and while the spell lasts, move it to a new creature it can see within range: what it put on the old creature ends, and the same is put on the new one (with the ability chosen at the cast), without a new slot, a new casting or a new Concentration check.');
     }
     if (g.unsaved !== undefined && g.unsaved !== true) return this.bad('`again.unsaved` is not true.');
     // `unsaved` (engine/casting.js `againSpell`, effects.js `keepSaved`): the creatures that succeeded on a save against this casting are remembered and not aimed at again.

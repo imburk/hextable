@@ -39,3 +39,7 @@ test('a spell with no choice, or a later action with steps of its own, asks for 
   assert.equal(againChoiceWhy(SPELLS['call-lightning'], undefined), '');
   assert.equal(againChoice(SPELLS['heat-metal']), null);
 });
+
+test('Hex and Hunter\'s Mark move to a new creature at one tap on it: Hex keeps its ability and asks for no choice (#1173)', () => {
+  for (const id of ['hex', 'hunters-mark']) { assert.equal(againChoice(SPELLS[id]), null); assert.equal(againAim(SPELLS[id]), 'new'); assert.equal(againChoiceWhy(SPELLS[id], null), ''); }
+});
