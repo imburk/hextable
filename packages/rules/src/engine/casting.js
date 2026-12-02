@@ -4,7 +4,7 @@ import { gridOf, col, key, parse } from '../grid.js';
 import { CONTENT, SPELLS } from '../content/index.js';
 import { BRANCHES, CHOICES } from '../content/schema.js';
 import { areaAt, begin, durationAt, laterOf, rangeAt, run, scaleSteps, sharedRolls, targetCount, walk as walkSteps } from '../effects.js';
-import { breakConcentration, durationMinutes, effectsOf, endEffect, glyphKnown, endWards, LEAVING, ON, startEffect, thisTurn, turnKey } from '../durations.js';
+import { breakConcentration, castBar, durationMinutes, effectsOf, endEffect, glyphKnown, endWards, LEAVING, ON, startEffect, thisTurn, turnKey, useUp } from '../durations.js';
 import { entered, holds, shiftZone, snapshot, spaceOf, waveHit, zonesOf } from '../zones.js';
 import { globesOf, inGlobe, silentAt } from '../terrain.js';
 import { apart, footprint, FT, gap, ground, hasColumn, landing, overlapAt, sizeOf, under, unseenAt } from '../space.js';
@@ -15,7 +15,7 @@ import { able, ask, BOND_MAX, castAbilOf, control, current, ent, ownerOf, clear,
 import { carryPlan, targetable, aimArea, aimObject, aimWall, areaHexes, below, feetLeft, creatureType, creatures, lookAround, objectShown, panelCells, panelCuts, shellSeen, fitsOn, placeCreature, reveal, roomAt, showPlace, summonCaster, unhide } from './world.js';
 import { barriers, crosses, objectBlocks, objectDef, objectSegment } from '../walls.js';
 import { lintMap, MAP_LIMITS } from '../map.js';
-import { boundEffect, settle, slotsFor, spellOffer } from './rolls.js';
+import { boundEffect, resistFailure, savingThrow, settle, slotsFor, spellOffer } from './rolls.js';
 import { timePasses } from './travel.js';
 import { beastWhy, castReaction, CORPSE, checkEnd, confusedOnly, HOOKS, KIT, counterWindow, seesFor, damage, wardCheck, engage, oneOf, reactAgainst, resolve, startEncounter, strikesFirst, strikeStart, summonCount, summonMade, thenFight } from './resolve.js';
 import { roll } from '../rng.js';
@@ -45,6 +45,17 @@ ON.after = (s, ev, fx, mark, atStart) => {
   if (!nfx.parts.length) { s.effects = effectsOf(s).filter((x) => x !== nfx); return; }
   if (atStart && fight) for (const p of nfx.parts) delete p.born;
   ev.push({ type: 'effectStart', fx: nfx.id, name: nfx.name, source: nfx.source, conc: false, lasts: fight ? 'until its parts end' : nfx.lasts, targets: [t.id] });
+};
+
+// A creature barred from casting (a `noCast` part: Befuddlement) is due its repeated save (durations.js `tick`, as the world's clock passes): rolled as a spell's repeated save is (a spell's, so magical), told as a `save` event.
+// True when it passed.
+ON.noCast = (s, ev, fx, p, t) => {
+  const { used, ...sv } = savingThrow(s, t, p.noCast.save, p.noCast.dc, null, null, null, null, null, null, true);
+  const saved = { type: 'save', id: t.id, abil: p.noCast.save, dc: p.noCast.dc, ...sv, against: fx.name };
+  ev.push(saved);
+  useUp(s, ev, used ?? []);
+  resistFailure(s, t, sv, { matters: true }, ev, saved);          // Legendary Resistance: keeping the bar is what the failure would cost it
+  return sv.success === true;
 };
 
 // A casting time longer than a turn (a spell's `time`: the SRD's "1 minute", "1 hour"...), in minutes. A ritual's extra 10 minutes (`cast { ritual: true }`, RITUAL_MINUTES) is added to it at the cast.
@@ -1209,8 +1220,10 @@ function castSpell(s, a, ctx, ev, item) {
     if (sp?.aim === 'wall' && sp.def.effects.some((st) => 'meld' in st)) !(e.riding || e.rider) || fail(`${e.name} can't merge with stone while mounted or carrying a rider.`);
     const unfit = untrainedGear(e);
     unfit.length === 0 || fail(`${e.name} can't cast spells: ${unfit.join(' and ')} worn without training (SRD Armor Training).`);
+    const barred = castBar(s, e);      // Befuddlement: until the save at the end of 30 days passes, or Greater Restoration, Heal or Wish ends it (its effect also carries `noSpells`, as Rage's does, for the readers of that: below, rolls.js, resolve.js, ai.js)
     const raging = effectsOf(s).find((fx) => fx.source === e.id && fx.noSpells);
-    if (raging) fail(`${e.name} can't cast spells during ${raging.name}.`);
+    if (!barred && raging) fail(`${e.name} can't cast spells during ${raging.name}.`);
+    if (barred) fail(`${e.name} can't cast spells: ${barred.name} holds it (it repeats the save at the end of every ${barred.parts.find((q) => q.noCast && !q.ended && q.target === e.id).noCast.days} days; Greater Restoration, Heal or Wish ends it).`);
     const paysSlot = !!via?.freeCast.cost && a.pay === 'slot';      // a cast through a feature that spends a slot as the caster chose
     const asAction = !!via?.freeCast.list || via?.freeCast.time === 'action';      // Divine Intervention, Pact of the Chain: the spell is a Magic action
     if (!sp.turn && s.encounter && !asAction) fail(`${sp.name} takes longer than a turn to cast, so it can't be cast during a fight.`);

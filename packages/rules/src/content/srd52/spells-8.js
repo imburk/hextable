@@ -46,11 +46,11 @@ export const spells8 = [
     time: "action", range: 150, components: ["v","s","m"],
     duration: "instant", concentration: false, ritual: false,
     target: {"creature":{"count":1}},
-    effects: [{"save":"int","half":true,"onFail":[{"damage":"10d12","type":"psychic"}]}],
+    effects: [{"save":"int","half":true,"onFail":[{"damage":"10d12","type":"psychic"},{"noCast":{"save":"int","every":30}}]}, {"manual":"Befuddlement: the engine bars the creature from casting spells (a cast is refused), repeats its Intelligence save at the end of every 30 days of the world's clock, and ends the bar on a success, on Greater Restoration or on Heal. It does not stop a Magic action that is not a cast (using a magic item, a master's command or dismiss, a feature of the creature's that takes the Magic action): the DM bars those while the effect lasts. A Wish that ends it is the DM's to apply."}],
     kinds: ["damage", "control"],
     roll: "save:int",
     tier: "assist", checked: true,
-    text: "A visible creature makes an Intelligence save, taking psychic damage on a failure or half on a success. On a failure it also cannot cast spells or take the Magic action; the DM applies that, has it repeat the save at the end of every 30 days (ending the effect on a success), and ends it on Greater Restoration, Heal or Wish.",
+    text: "A visible creature makes an Intelligence save, taking psychic damage on a failure or half on a success. On a failure the engine refuses its casting of spells and repeats the save at the end of every 30 days of the world's clock, ending the effect on a success; Greater Restoration and Heal end it. The DM bars its Magic actions that are not casts (magic items, a master's commands, its own Magic-action features) and applies a Wish that ends it.",
   },
   {
     id: "clone", name: "Clone", source: "SRD 5.2.1",
