@@ -247,6 +247,7 @@ const sunburst = (state) => twin({
       assert.ok(g.cond.blinded, "Ghost is blinded");
       assert.ok(w.state.effects.some((x) => x.kid && x.spell === "sunburst" && x.parts.some((p) => p.target === g.id)), "by an effect of its own");
     },
+    { by: "dm", act: { type: "spawn", monster: "bandit", at: { q: -6, r: 2 }, name: "Later" } },      // the ids issued after the cast are the same whether or not a hidden creature was blinded by it
     ...Array.from({ length: 48 }, () => ({ by: "Pat", act: (w) => ({ type: "endTurn", actor: current(w.state) }), allowError: true })),
   ],
 }, {

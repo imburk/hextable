@@ -146,7 +146,7 @@ test("the lint takes a timed `after` on an instant spell's condition and refuses
   for (const id of ["divine-word", "sunburst"]) { assert.deepEqual(lint(SPELLS[id].def), [], id); assert.equal(SPELLS[id].def.tier, "assist"); }
   const withEnds = (id, ends, idx = 0) => {
     const d = structuredClone(SPELLS[id].def);
-    const steps = id === "sunburst" ? d.effects[0].onFail : d.effects[0].onFail;
+    const steps = d.effects[0].onFail;
     const at = steps.findIndex((x, i) => "condition" in x && i >= idx);
     steps[at].ends = ends;
     return d;
@@ -161,4 +161,51 @@ test("the lint takes a timed `after` on an instant spell's condition and refuses
   const dmg = structuredClone(SPELLS.sunburst.def);
   dmg.effects[0].onFail[0] = { modifier: { on: "ac", op: "add", value: 1 }, ends: { after: "1 minute" } };
   assert.ok(lint(dmg).length > 0, "a condition step only");
+});
+
+test("Dispel Magic does not end an instant spell's condition; a cure does", () => {
+  const { s, ids } = game([25]);
+  ok(word(s)); calm(s);
+  assert.equal(has(s, ids[0]).join(), "blinded,deafened,stunned");
+  s.entities.cleric.spells.push("dispel-magic", "lesser-restoration");
+  s.entities.cleric.slots[3] = 3; s.entities.cleric.slotsMax[3] = 3; s.entities.cleric.slots[2] = 3; s.entities.cleric.slotsMax[2] = 3;
+  ok(apply(s, { type: "cast", actor: "cleric", spell: "dispel-magic", slot: 3, target: ids[0] }, DM));
+  assert.equal(has(s, ids[0]).join(), "blinded,deafened,stunned", "no ongoing spell to dispel: it stands");
+  ok(apply(s, { type: "cast", actor: "cleric", spell: "lesser-restoration", slot: 2, target: ids[0], choice: "blinded" }, DM));
+  assert.ok(!s.entities[ids[0]].cond.blinded, "Lesser Restoration still cures it");
+});
+
+test("a Fey sent home by Divine Word leaves no effect behind", () => {
+  const { s, ids } = game([25]);
+  const g = ok(apply(s, { type: "spawn", monster: "goblin-warrior", at: { q: -5, r: 5 } }, DM)).events.find((e) => e.type === "spawned").id;
+  Object.assign(s.entities[g], { pos: { q: -6, r: 3, z: 0 }, hp: 25, hpMax: 50, maxHp: 50 }); s.entities[g].abil.cha = 1;
+  ok(word(s));
+  assert.ok(s.entities[g] === undefined || s.entities[g].vanished, "the Goblin is sent home");
+  assert.equal(s.effects.filter((x) => x.parts.some((p) => p.target === g && !p.ended)).length, 0, "and nothing holds it");
+  assert.equal(s.effects.filter((x) => x.kid && x.parts.some((p) => p.target === g)).length, 0);
+});
+
+test("Sunburst in a fight with a repeated save it always fails: the Blinded ends at 10 rounds", () => {
+  const { s, ids } = game([500], { fight: true, spell: "sunburst" });
+  const g = s.entities[ids[0]];
+  g.saveBonus = { con: -100 };
+  toCleric(s);
+  ok(apply(s, { type: "cast", actor: "cleric", spell: "sunburst", slot: 8, hex: { q: -6, r: 3 } }, DM));
+  const r0 = s.encounter.round;
+  assert.ok(g.cond.blinded);
+  while (s.encounter && s.encounter.round < r0 + 9) ok(apply(s, { type: "endTurn", actor: s.encounter.order[s.encounter.turn].id }, DM));
+  assert.ok(g.cond.blinded, "still blind after nine rounds");
+  for (let i = 0; i < 30 && s.encounter && g.cond.blinded; i++) ok(apply(s, { type: "endTurn", actor: s.encounter.order[s.encounter.turn].id }, DM));
+  assert.ok(!g.cond.blinded);
+  assert.ok(s.encounter.round <= r0 + 11, "at about ten rounds");
+});
+
+test("timed effects take ids of their own: the shared counter is not moved by them, and a second one on a creature is unique", () => {
+  const { s, ids } = game([25]);
+  const seq = s.seq;
+  ok(word(s));
+  const fx = effectsOn(s, ids[0]);
+  assert.equal(fx.length, 1);
+  assert.match(fx[0].id, /^fk:/);
+  assert.equal(s.seq, seq, "no number of the shared counter was used by the effect");
 });

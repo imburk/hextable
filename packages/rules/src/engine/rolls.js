@@ -477,13 +477,19 @@ function kid(s, t, f, ev) {
 // one for each creature and each length in the frame (two conditions of one length share it), named after the spell with its caster as source, so the clock, Dispel Magic and `endEffect` end it
 // as they end any lasting effect. docs/specs/rules-expansion.md, "Build notes: timed end of an instant spell's condition".
 function timedKid(s, t, f, ev, after) {
-  return kidFx(s, t, f, ev, `${t.id}|${after}`, { name: f.src.name, spell: f.src.spell, source: f.actor ?? null, duration: after, level: f.src.slot });
+  return kidFx(s, t, f, ev, `${t.id}|${after}`, { name: f.src.name, spell: f.src.spell, source: f.actor ?? null, duration: after, level: f.src.slot, timed: true });
 }
 function kidFx(s, t, f, ev, key, spec) {
   f.kids ??= {};
   let fx = f.kids[key] ? effectsOf(s).find((x) => x.id === f.kids[key]) : null;
   if (!fx) {
-    fx = startEffect(s, { ...spec, conc: false, here: true });
+    // An id of its own, from what every table shares (the creature, the spell, the length), not the next of the shared counter: a counter moved by an effect on a creature the party does not know of
+    // would show in every id issued after it. A second such effect of the same kind on the creature (the first ended, or still there) takes the next free suffix.
+    const base = `fk:${t.id}:${spec.spell ?? spec.name}:${spec.duration}`;
+    let id = base;
+    for (let n = 2; effectsOf(s).some((x) => x.id === id); n++) id = `${base}#${n}`;
+    fx = startEffect(s, { ...spec, conc: false, here: true, id });
+    if (spec.timed) fx.timed = true;      // an instant spell's own (timedKid): nothing a Dispel Magic ends, there is no ongoing spell
     f.kids[key] = fx.id;
     fx.kid = true;
     ev.push({ type: 'effectStart', fx: fx.id, name: fx.name, source: fx.source, conc: false, lasts: fx.lasts, targets: [t.id], kid: true });      // `kid`: view.js tells it only where the party knows of the creature it is on
@@ -714,7 +720,7 @@ export function dispel(s, t, step, ev, f) {
   }
   const live = (fx, id) => fx.parts.some((p) => !p.ended && p.target === id);
   // On it: a part of the spell is, or the spell was aimed at it and the engine put no part on anyone it was aimed at (the DM applies that spell).
-  const on = f.src.object !== undefined ? [effectsOf(s).find((x) => x.id === glyph.glyph.fx)] : effectsOf(s).filter((fx) => typeof fx.spell === 'string' && (live(fx, t.id) || (Array.isArray(fx.aimed) && fx.aimed.includes(t.id) && !fx.aimed.some((id) => live(fx, id)))));
+  const on = f.src.object !== undefined ? [effectsOf(s).find((x) => x.id === glyph.glyph.fx)] : effectsOf(s).filter((fx) => typeof fx.spell === 'string' && !fx.timed && (live(fx, t.id) || (Array.isArray(fx.aimed) && fx.aimed.includes(t.id) && !fx.aimed.some((id) => live(fx, id)))));
   let ended = 0;
   for (const fx of on) {
     if (!effectsOf(s).includes(fx)) continue;                                 // ended with another (its caster lost Concentration)
