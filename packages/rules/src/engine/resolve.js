@@ -2772,7 +2772,7 @@ function summon(s, m, step, src, ev) {
     const id = `m${++s.seq}`;
     const n = Object.values(s.entities).filter((o) => o.tpl === made.tplId && (!CONTENT.summons[made.tplId] || o.name?.startsWith(`${made.name} `))).length + 1;
     const bond = { to: m.id, kind: b.kind, source: src.spell ?? null, fx: fx ? fx.id : null, turn: b.turn, orders: b.orders ?? 'free', at0: b.at0, ends: [...(b.ends ?? [])],
-      ...(b.range !== undefined ? { range: b.range } : {}), ...(b.leash ? { leash: b.leash } : {}), ...(b.noAttack ? { noAttack: true } : {}), ...(b.cost ? { cost: b.cost } : {}), ...(b.thing ? { thing: true } : {}), ...(b.mount ? { mount: b.mount } : {}), slot: pick.slot, commanded: b.first === 'commanded' && (s.encounter || b.turn === 'none') ? { order: null, at: s.encounter ? turnKey(s) : null } : null, auto: false };
+      ...(b.range !== undefined ? { range: b.range } : {}), ...(b.leash ? { leash: b.leash } : {}), ...(b.noAttack ? { noAttack: true } : {}), ...(b.cost ? { cost: b.cost } : {}), ...(b.thing ? { thing: true } : {}), ...(b.mount ? { mount: b.mount } : {}), ...(b.teleport ? { teleport: b.teleport } : {}), slot: pick.slot, commanded: b.first === 'commanded' && (s.encounter || b.turn === 'none') ? { order: null, at: s.encounter ? turnKey(s) : null, ...(b.teleport && s.encounter ? { first: true } : {}) } : null, auto: false };
     const e = makeEntity(record, { id, tpl: made.tplId, name: m.side === 'party' ? `${m.name}'s ${made.name}` : `${made.name} ${n}`, pos: at, side: m.side, ...(made.type ? { type: made.type } : {}), bond });
     invested(m, e, pick, ev);
     s.entities[id] = e;

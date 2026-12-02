@@ -1123,7 +1123,7 @@ class Reading {
       if (what === 'modifier') return null;
       return `Nothing in the engine ends it${ends ? (this.obj ? ' (its ending is not kept: a thing on the map keeps no lasting effect)' : ' (its ending is not kept, since the spell does not last)') : ''}: the DM removes it.`;
     }
-    const whose = ends?.of === 'source' ? 'the caster\'s' : 'its';
+    const whose = ends?.of === 'source' || ends?.of === 'caster' ? 'the caster\'s' : 'its';
     let text;
     if (!ends && this.fx === 'bound') {
       // rolls.js: an instant spell's effect holds only what ends by itself; a condition or a modifier that names no ending is
@@ -1958,7 +1958,7 @@ function summonLines(st, at, depth, say) {
   }
   const b = st.bond;
   if (!isObj(b)) { this.bad(`Step ${at}: a summon step without a bond.`); return; }
-  this.odd(b, ['kind', 'turn', 'orders', 'range', 'at0', 'ends', 'leash', 'noAttack', 'mount', 'first', 'cost', 'thing'], `Step ${at}: the bond`);
+  this.odd(b, ['kind', 'turn', 'orders', 'range', 'at0', 'ends', 'leash', 'noAttack', 'mount', 'first', 'cost', 'thing', 'teleport'], `Step ${at}: the bond`);
   const bits = [];
   bits.push(`It is the caster's ${SUMMON_KIND_WORDS[b.kind] ?? 'companion of an unreadable kind'}.`);
   if (SUMMON_TURNS.includes(b.turn)) bits.push(SUMMON_TURN_WORDS[b.turn]); else this.bad(`Step ${at}: the bond's turn is not one the engine runs.`);
@@ -1974,6 +1974,7 @@ function summonLines(st, at, depth, say) {
   if (b.thing === true) bits.push('It is not a creature: nothing can aim at it, catch it in an area or be blocked by it.');
   if (b.first === 'commanded' && b.turn === 'none') bits.push('The cast itself is its first command: it moves and handles an object at once.');
   else if (b.first === 'commanded') bits.push('Made in a fight, its first turn is already commanded: the caster\'s player plays it straight after the cast, with no Bonus Action to command it.');
+  if (b.teleport !== undefined) { if (isInt(b.teleport)) this.num(`${at}.bond.teleport`, b.teleport, 'feet'); bits.push(`On a later turn a command may teleport it to an unoccupied space the caster can see within ${isInt(b.teleport) ? b.teleport : '?'} feet of the space it left (the command names the space).`); }
   if (b.mount === 'controlled') bits.push('The caster can ride it as a controlled mount.');
   if (this.fx === 'spell') bits.push('It lasts as long as the spell.');
   this.line(bits.join(' '), depth + 1);
