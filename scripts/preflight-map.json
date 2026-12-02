@@ -137,5 +137,11 @@
     "tests": ["packages/rules/test/durations.test.js"],
     "smoke": [],
     "why": "durations.test.js pins that the DM taking a condition off ends no spell (missed by preflight on #1181; the lead's full npm test caught it)"
+  },
+  {
+    "when": ["packages/rules/src/**"],
+    "tests": ["packages/rules/test/companions.test.js"],
+    "smoke": [],
+    "why": "companions.test.js counts every rules file's reads of `.owner` (control goes through ownerOf); missed by preflight on #1187, caught by the lead's full npm test"
   }
 ]
