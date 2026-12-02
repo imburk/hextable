@@ -37,21 +37,21 @@ export function difficultAt(s, pos, mover, seen = () => true) {
   }
   return false;
 }
-// What a foot moved into this place costs because of a spell (the spell entry's `terrain.cost`: Wall of Thorns 4, Gust of Wind 2 with `toward`), in feet of movement, or 0 when no spell sets one. A creature
+// What a foot moved into this place costs because of a spell (`fx.terrain.cost`, copied from the entry's `terrain.cost` at the cast: Wall of Thorns 4, Gust of Wind 2 with `toward`), in feet of movement, or 0 when no spell sets one. A creature
 // moving from `from` into `pos` (a hex at a height; a big creature by any hex of its space) pays the dearest cost that applies: it is not a product, and it does not add to Difficult Terrain
 // (the dearer holds, as overgrown ground does). `toward` (the spell's `terrain.toward`): the cost holds only for a step that ends nearer the caster's space than it began, by the grid's distance, from where
-// the caster stands now. `costOf(fx)` gives the spell's terrain entry. `seen(s, caster)` says the party may know of the caster: for a party creature a spell whose caster it does not know of costs nothing (the cost would tell the players
-// something is there; the cast told the DM). The caster itself pays nothing of its own gust.
-export function costAt(s, from, pos, mover, seen = () => true, costOf = () => null) {
+// the caster stands now. `seen(s, caster)` says the party may know of the caster: a party creature is charged no `toward` cost by a caster it does not know of (it would tell the players which way the caster lies; the cast told the DM). A wall's cost is charged whoever cast it: its zone is drawn anyway.
+export function costAt(s, from, pos, mover, seen = () => true) {
   let out = 0;
   for (const fx of terrainsOf(s)) {
-    const t = fx.terrain, rule = costOf(fx);          // the cost is the spell's own `terrain.cost` and `terrain.toward` (casting lays out the area; the cost is read from the entry)
+    const t = fx.terrain, rule = t.cost ? t : null;          // `cost` and `toward` were copied from the spell's entry when it was cast
     if (!rule?.cost || rule.cost <= out) continue;
     const c = s.entities[fx.source];
-    if (mover.side === 'party' && (!c || !seen(s, c))) continue;
+    // A wall's zone is drawn to the party whoever cast it, so its cost tells nothing more; the direction of a gust would tell where its caster is.
+    if (rule.toward && mover.side === 'party' && (!c || !seen(s, c))) continue;
     const G = gridOf(s.map);
     if (rule.toward) {
-      if (!c || c.dead || !c.pos || c.id === mover.id || G.dist(pos, c.pos) >= G.dist(from, c.pos)) continue;
+      if (!c || c.dead || !c.pos || G.dist(pos, c.pos) >= G.dist(from, c.pos)) continue;
     }
     if (footprint(mover, pos, G).some((f) => inside(s, t, { q: f.q, r: f.r, z: pos.z ?? 0 }))) out = rule.cost;
   }

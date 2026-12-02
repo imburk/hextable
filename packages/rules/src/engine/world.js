@@ -338,8 +338,6 @@ export function followingChain(s, e) {
 export const inItsFight = (s, e) => inFight(s, e.id) || (e.bond?.turn === 'none' && !!s.encounter && inFight(s, e.bond.to));
 // Can this creature be aimed at in the fight going on? One in the order can; so can a servant whose master is in it (not a `thing`: the Mage Hand is no creature).
 export const targetable = (s, t) => inFight(s, t.id) || (t.bond?.turn === 'none' && !t.bond.thing && !!s.encounter && inFight(s, t.bond.to));
-// The movement cost a lasting spell sets in its area, from its entry (`terrain: { cost, toward? }`), or null.
-const costRule = (fx) => (typeof fx.spell === 'string' && Object.hasOwn(SPELLS, fx.spell) ? SPELLS[fx.spell].def.terrain?.cost ? SPELLS[fx.spell].def.terrain : null : null);
 export function moveOptions(s, e, opts = {}) {
   // A rider goes where its mount goes (stage C6a): its ways are the mount's, and `move` sent for it moves the mount.
   const steed = mountOf(s, e);
@@ -375,7 +373,7 @@ export function moveOptions(s, e, opts = {}) {
   // Ground a spell made Difficult Terrain (terrain.js: Ice Storm, Grease). Walking only: a flyer is not on the ground.
   const spelled = terrainsOf(s).length ? (h) => difficultAt(s, h, e, shellSeen) : () => false;
   // What a spell makes a foot cost in its area (terrain.js `costAt`: Wall of Thorns, Gust of Wind): the dearest holds, for walking, climbing, swimming and flying alike.
-  const areaCost = terrainsOf(s).some((fx) => costRule(fx)) ? (from, h) => costAt(s, from, h, e, shellSeen, costRule) : () => 0;
+  const areaCost = terrainsOf(s).some((fx) => fx.terrain.cost) ? (from, h) => costAt(s, from, h, e, shellSeen) : () => 0;
   // Antilife Shell: it cannot be walked, climbed or flown into from outside (and ladders are no way round it).
   // Magic Circle: the same, for a creature of a type a circle is set against (into it, or out of it if reversed); ladders are no way round it either.
   const shells = opts.unshelled ? [] : shellsFor(s, e), circles = opts.unshelled ? [] : circlesFor(s, e);

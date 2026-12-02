@@ -27,8 +27,8 @@ function table(sheet, id, seed = 5) {
   return s;
 }
 // A goblin (cha 1: it cannot pass a Charisma save against this DC) with `hp` Hit Points and `temp` Temporary ones.
-function foe(s, hp, temp = 0, at = { q: -1, r: 0 }) {
-  const id = ok(apply(s, { type: "spawn", monster: "goblin-warrior", at }, DM)).events[0].id;
+function foe(s, hp, temp = 0, at = { q: -1, r: 0 }, monster = "goblin-warrior") {
+  const id = ok(apply(s, { type: "spawn", monster, at }, DM)).events[0].id;
   const g = s.entities[id];
   g.abilities = { ...g.abilities, cha: 1 }; g.hpMax = Math.max(g.hpMax, hp); g.hp = hp; g.tempHp = temp;
   return g;
@@ -107,7 +107,8 @@ test("Divine Word: each band, Temporary Hit Points ignored, above 50 nothing", (
   assert.equal(def.tier, "assist");
   const want = (hp) => (hp <= 20 ? "dead" : hp <= 30 ? ["blinded", "deafened", "stunned"] : hp <= 40 ? ["blinded", "deafened"] : hp <= 50 ? ["deafened"] : []);
   for (const [hp, temp] of [[1, 0], [20, 0], [21, 0], [30, 0], [31, 0], [40, 0], [41, 0], [50, 0], [51, 0], [100, 0], [51, 0], [20, 90], [51, 0]]) {
-    const s = table(cleric, "pia"), g = foe(s, hp, temp);
+    // a Bandit, not a Goblin (a Fey): a Fey that fails is sent home, and the conditions go with it now that they are held by an effect of their own (#1177)
+    const s = table(cleric, "pia"), g = foe(s, hp, temp, undefined, "bandit");
     cast(s, "pia", "divine-word", { targets: [g.id] });
     const w = want(hp);
     if (w === "dead") { assert.equal(g.dead, true, `hp ${hp} dies`); continue; }

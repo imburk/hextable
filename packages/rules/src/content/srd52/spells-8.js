@@ -192,10 +192,10 @@ export const spells8 = [
     time: "action", range: 150, components: ["v","s","m"],
     duration: "instant", concentration: false, ritual: false,
     target: {"area":{"shape":"sphere","size":60}},
-    effects: [{"save":"con","half":true,"onFail":[{"damage":"12d6","type":"radiant"},{"condition":"blinded","ends":{"on":"save","save":"con","at":"turnEnd"}}]},{"dispel":9,"zones":["darkness"]}],
+    effects: [{"save":"con","half":true,"onFail":[{"damage":"12d6","type":"radiant"},{"condition":"blinded","ends":{"on":"save","save":"con","at":"turnEnd","after":"1 minute"}}]},{"dispel":9,"zones":["darkness"]}],
     roll: "save:con",
     tier: "assist", checked: true,
-    text: "Sunlight flashes in a 60-foot-radius sphere. Each creature there makes a Constitution save, taking radiant damage and blinded on a failure or half damage on a success; a blinded creature saves again at the end of each of its turns to end it. The engine also ends any Darkness in the area created by a spell, where the Darkness kept an area; one that kept none is the DM's to end. The DM times out the blindness at 1 minute: the vocabulary cannot time a condition of an instant spell.",
+    text: "Sunlight flashes in a 60-foot-radius sphere. Each creature there makes a Constitution save, taking radiant damage and blinded on a failure or half damage on a success; a blinded creature saves again at the end of each of its turns to end it. The engine also ends any Darkness in the area created by a spell, where the Darkness kept an area; one that kept none is the DM's to end. The blindness ends by the clock at 1 minute if no save ended it first.",
   },
   {
     id: "tsunami", name: "Tsunami", source: "SRD 5.2.1",

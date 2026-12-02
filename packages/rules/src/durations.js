@@ -60,10 +60,11 @@ const inFight = (s, id) => !!s.encounter && s.encounter.order.some((o) => o.id =
 const turnOfFight = (enc) => { const id = enc.order[enc.turn]?.id; return id === undefined ? {} : { turn: id }; };
 
 // `here`: timed by the fight in play, whoever made it (a Symbol's zone and what it puts on a creature run from the moment it goes off, whose caster may be far away or dead).
-export function startEffect(s, { name, spell, source, conc, duration, level, here = false }) {
+// `id`: given by a caller whose effect may sit on a creature the party does not know of (rolls.js `kidFx`): taking the next number of the shared counter would tell the players, by the ids that follow, that it was made.
+export function startEffect(s, { name, spell, source, conc, duration, level, here = false, id }) {
   const minutes = durationMinutes(duration);
   const fx = {
-    id: `fx${++s.seq}`, name, spell, source, conc: !!conc, lasts: duration, parts: [], ...(Number.isInteger(level) ? { level } : {}),
+    id: id ?? `fx${++s.seq}`, name, spell, source, conc: !!conc, lasts: duration, parts: [], ...(Number.isInteger(level) ? { level } : {}),
     until: minutes === null ? null
       : (inFight(s, source) || (here && s.encounter)) ? { enc: s.encounter.id, round: s.encounter.round + Math.round(minutes / ROUND), ...turnOfFight(s.encounter) }
       : { clock: s.clock + minutes },

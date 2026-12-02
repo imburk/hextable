@@ -462,7 +462,8 @@ function ending(s, step, f, ev, t) {
     ev.push({ type: 'manual', actor: f?.actor ?? t.id, name: f?.src.name ?? t.name, partial: true, text: `${t.name}'s ${step.ends.save?.toUpperCase()} save to end this has no DC entered, so the engine does not roll it. The DM ends it${dmg ? ' (any damage it takes still ends it)' : ''}.` });
     return { told: true, part: dmg ? { ends: { on: 'damaged', ...(step.ends.by !== undefined ? { by: step.ends.by } : {}) }, born: turnKey(s) } : {} };
   }
-  return { told: false, part: { ends: step.ends, dc, born: turnKey(s) } };
+  const { after, ...own } = step.ends;      // `after` is the effect's length (timedKid), not the part's ending
+  return { told: false, part: Object.keys(own).length ? { ends: own, dc, born: turnKey(s) } : {} };
 }
 
 // What a Symbol's zone puts on a creature lasts the creature's own length (1 minute, Sleep 10), not the zone's 10: `f.src.child` ({ lasts, level }) says so, and the first thing put on
@@ -470,11 +471,26 @@ function ending(s, step, f, ev, t) {
 // docs/specs/rules-expansion.md, C3, decision 11a.
 function kid(s, t, f, ev) {
   const c = f.src.child;
+  return kidFx(s, t, f, ev, t.id, { name: f.src.name, spell: c.spell, source: c.source ?? f.actor ?? null, duration: c.lasts, level: c.level });
+}
+// A condition step's `ends.after` ("for 1 hour": an instant spell's condition that times out) is put on through the same kind of per-creature effect, of the step's own length, from now:
+// one for each creature and each length in the frame (two conditions of one length share it), named after the spell with its caster as source, so the clock, `endEffect`, a passed save and a cure end it
+// as they end any lasting effect. Dispel Magic does not (`fx.timed`, `dispel` below): an instantaneous spell leaves no ongoing spell to end. docs/specs/rules-expansion.md, "Build notes: timed end of an instant spell's condition".
+function timedKid(s, t, f, ev, after) {
+  return kidFx(s, t, f, ev, `${t.id}|${after}`, { name: f.src.name, spell: f.src.spell, source: f.actor ?? null, duration: after, level: f.src.slot, timed: true });
+}
+function kidFx(s, t, f, ev, key, spec) {
   f.kids ??= {};
-  let fx = f.kids[t.id] ? effectsOf(s).find((x) => x.id === f.kids[t.id]) : null;
+  let fx = f.kids[key] ? effectsOf(s).find((x) => x.id === f.kids[key]) : null;
   if (!fx) {
-    fx = startEffect(s, { name: f.src.name, spell: c.spell, source: c.source ?? f.actor ?? null, conc: false, duration: c.lasts, level: c.level, here: true });
-    f.kids[t.id] = fx.id;
+    // An id of its own, from what every table shares (the creature, the spell, the length), not the next of the shared counter: a counter moved by an effect on a creature the party does not know of
+    // would show in every id issued after it. A second such effect of the same kind on the creature (the first ended, or still there) takes the next free suffix.
+    const base = `fk:${t.id}:${spec.spell ?? spec.name}:${spec.duration}`;
+    let id = base;
+    for (let n = 2; effectsOf(s).some((x) => x.id === id); n++) id = `${base}#${n}`;
+    fx = startEffect(s, { ...spec, conc: false, here: true, id });
+    if (spec.timed) fx.timed = true;      // an instant spell's own (timedKid): nothing a Dispel Magic ends, there is no ongoing spell
+    f.kids[key] = fx.id;
     fx.kid = true;
     ev.push({ type: 'effectStart', fx: fx.id, name: fx.name, source: fx.source, conc: false, lasts: fx.lasts, targets: [t.id], kid: true });      // `kid`: view.js tells it only where the party knows of the creature it is on
   }
@@ -498,10 +514,10 @@ export function condition(s, t, id, ev, f = null, step = null, level = undefined
   // An instant spell's effect that exists only to hold the endings of its other steps (`bound`) cannot end a condition
   // whose step names no ending: tied to it, the condition would never end and no one would say so. It is kept off the
   // effect instead, and the DM is told below that nothing ends it (T32).
-  const held = f?.src.child ? kid(s, t, f, ev) : f?.src.fx ? effectsOf(s).find((x) => x.id === f.src.fx) : null;
+  const held = step?.ends?.after && f ? timedKid(s, t, f, ev, step.ends.after) : f?.src.child ? kid(s, t, f, ev) : f?.src.fx ? effectsOf(s).find((x) => x.id === f.src.fx) : null;
   // The ending of a step is judged first: a repeated save with no DC is not an ending the engine can run (the DM is told here).
   const end = ending(s, step, f, ev, t);
-  const fx = held && !(held.bound && step && (!step.ends || (end.told && !end.part.ends))) ? held : null;
+  const fx = held && !(held.bound && !held.kid && step && (!step.ends || (end.told && !end.part.ends))) ? held : null;
   t.cond[id] = { ...(f ? { source: f.actor } : {}), ...(level ? { level } : {}), ...(fx ? { effect: fx.id } : {}) };
   if (fx) fx.parts.push({ target: t.id, cond: id, ...end.part });
   ev.push({ type: 'cond', id: t.id, cond: id });
@@ -704,7 +720,7 @@ export function dispel(s, t, step, ev, f) {
   }
   const live = (fx, id) => fx.parts.some((p) => !p.ended && p.target === id);
   // On it: a part of the spell is, or the spell was aimed at it and the engine put no part on anyone it was aimed at (the DM applies that spell).
-  const on = f.src.object !== undefined ? [effectsOf(s).find((x) => x.id === glyph.glyph.fx)] : effectsOf(s).filter((fx) => typeof fx.spell === 'string' && (live(fx, t.id) || (Array.isArray(fx.aimed) && fx.aimed.includes(t.id) && !fx.aimed.some((id) => live(fx, id)))));
+  const on = f.src.object !== undefined ? [effectsOf(s).find((x) => x.id === glyph.glyph.fx)] : effectsOf(s).filter((fx) => typeof fx.spell === 'string' && !fx.timed && (live(fx, t.id) || (Array.isArray(fx.aimed) && fx.aimed.includes(t.id) && !fx.aimed.some((id) => live(fx, id)))));
   let ended = 0;
   for (const fx of on) {
     if (!effectsOf(s).includes(fx)) continue;                                 // ended with another (its caster lost Concentration)

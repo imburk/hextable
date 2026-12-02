@@ -167,8 +167,25 @@ test("when the effect ends the cost goes: the wall and the gust", () => {
   assert.equal(costTo(g.s, g.gob, 7, 0), 5, "the gust is gone");
 });
 
-// A foe's spell the party does not know of. The area's cost would tell a player something is there (a refusal, a preview), so it is not charged to a party creature (terrain.js `costAt`, as
-// the aura of Conjure Minor Elementals is not); a creature of the caster's own side, the monsters, still pays it.
+test("forced movement spends no movement: a push into the wall is free, and the goblin still has its 30 feet", () => {
+  const { s, gob } = yard({ at: { q: 1, r: 0 } });
+  s.entities.wizard.slots[1] = 3; s.entities.wizard.slotsMax[1] = 3; s.entities.wizard.spells.push("thunderwave");
+  s.entities[gob].abil.con = 1;
+  ok(cast(s, "wall-of-thorns", { hex: { q: 3, r: -3 }, toward: { q: 3, r: 3 } }));
+  const wall = new Set(s.effects.find((x) => x.spell === "wall-of-thorns").terrain.hexes);
+  turnOf(s, gob); turnOf(s, "wizard");
+  ok(apply(s, { type: "cast", actor: "wizard", spell: "thunderwave", slot: 1, hex: { q: 1, r: 0 } }, DM));
+  const g = s.entities[gob];
+  assert.ok(g.pos.q > 1, "it was pushed");
+  turnOf(s, gob);
+  assert.equal(costTo(s, gob, g.pos.q - 1, g.pos.r) <= 20, true);
+  const bud = s.encounter.budget;
+  assert.ok((bud.move ?? 30) >= 30, `its movement is whole: ${json(bud)}`);
+  assert.equal(wall.has(`${g.pos.q},${g.pos.r}`), true, `it was pushed into the wall: ${json(g.pos)}`);
+});
+
+// A foe's spell the party does not know of. A gust's direction would tell where its caster lies, so it is not charged to a party creature (terrain.js `costAt`); a wall's zone is drawn to the
+// party whoever cast it, so its cost tells nothing more and is charged. The monsters and the caster's own side pay both.
 function foesSpell(s, spell, hidden) {
   const id = ok(apply(s, { type: "spawn", monster: "goblin-warrior", at: { q: 9, r: 8 } }, DM)).events.find((e) => e.type === "spawned").id;
   const g = s.entities[id];
@@ -177,27 +194,31 @@ function foesSpell(s, spell, hidden) {
   const hexes = spell === "gust-of-wind" ? [-1, 0, 1].flatMap((r) => Array.from({ length: 13 }, (_, i) => `${i + 1},${r}`)) : Array.from({ length: 12 }, (_, i) => `5,${i - 8}`);
   const fx = startEffect(s, { name: SPELLS[spell].name, spell, source: id, conc: true, duration: "1 minute", level: SPELLS[spell].def.level });
   fx.parts.push({ target: id, ends: { on: "concentration" } });
-  fx.terrain = { area: { ...area }, hexes, origin: { q: 0, r: -4, z: 0 }, ...(spell === "wall-of-thorns" ? { obscured: "heavy" } : {}) };
+  const T = SPELLS[spell].def.terrain;
+  fx.terrain = { area: { ...area }, hexes, origin: { q: 0, r: -4, z: 0 }, cost: T.cost, ...(T.toward ? { toward: true } : {}), ...(spell === "wall-of-thorns" ? { obscured: "heavy" } : {}) };
   return id;
 }
-test("a caster the party does not know of: the cost is not charged to a party creature, so a refusal or a preview tells it nothing; once known it is", () => {
-  for (const [spell, from, to, was, now] of [["gust-of-wind", { q: 6, r: 0 }, { q: 5, r: 0 }, 10, 5], ["wall-of-thorns", { q: 4, r: 0 }, { q: 5, r: 0 }, 20, 5]]) {
+test("a caster the party does not know of: a gust's cost is not charged to a party creature; a wall's is", () => {
+  for (const [spell, from, to, was, now] of [["gust-of-wind", { q: 6, r: 0 }, { q: 5, r: 0 }, 10, 5], ["wall-of-thorns", { q: 4, r: 0 }, { q: 5, r: 0 }, 20, 20]]) {
     const known = yard();
     known.s.entities.wizard.pos = { ...from, z: 0 };
-    const c = foesSpell(known.s, spell, false);
+    foesSpell(known.s, spell, false);
     assert.equal(costTo(known.s, "wizard", to.q, to.r), was, `${spell}: a caster the party knows of`);
     const hidden = yard();
     hidden.s.entities.wizard.pos = { ...from, z: 0 };
-    const hc = foesSpell(hidden.s, spell, true);
-    assert.equal(costTo(hidden.s, "wizard", to.q, to.r), now, `${spell}: a hidden caster costs a party creature nothing`);
-    // The refusal is the same as on bare ground: a move the cost alone would refuse is not refused.
-    const cell = (q, r) => [...moveOptions(hidden.s, hidden.s.entities.wizard).values()].some((v) => v.h.q === q && v.h.r === r);
-    assert.equal(cell(to.q, to.r), true);
-    // Its own side still pays: another goblin of the caster's side walks it.
+    foesSpell(hidden.s, spell, true);
+    assert.equal(costTo(hidden.s, "wizard", to.q, to.r), now, `${spell}: a hidden caster`);
     const ally = ok(apply(hidden.s, { type: "spawn", monster: "goblin-warrior", at: { q: 9, r: 8 } }, DM)).events.find((e) => e.type === "spawned").id;
     Object.assign(hidden.s.entities[ally], { pos: { ...from, z: 0 }, hp: 5000, maxHp: 5000 });
     turnOf(hidden.s, ally);
     assert.equal(costTo(hidden.s, ally, to.q, to.r), was, `${spell}: the caster's own side pays it`);
-    assert.ok(hc && c);
   }
+});
+
+test("casting a gust from hiding tells the DM, and a wall from hiding does not; the cost is kept on the effect", () => {
+  const { s } = yard();
+  s.entities.wizard.hidden = true;
+  const r = ok(cast(s, "gust-of-wind", { hex: { q: 4, r: 0 } }));
+  assert.ok(r.events.some((e) => e.type === "manual" && e.partial && /does not double the party's steps/.test(e.text)));
+  assert.deepEqual([s.effects[0].terrain.cost, s.effects[0].terrain.toward], [2, true]);
 });

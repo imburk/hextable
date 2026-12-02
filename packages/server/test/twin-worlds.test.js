@@ -224,6 +224,44 @@ const faerieFire = (state) => twin({
 test("faerie fire: an Invisible creature in a region the party has not explored, in the area, outlined and denied the condition, changes nothing a player is sent, sent the same as with no creature there", () => { faerieFire("alive"); });
 test("faerie fire: an Invisible creature that is dead in a region the party has not explored, in the area, changes nothing a player is sent", () => { faerieFire("dead"); });
 
+// ---- Sunburst (#1177): the Blinded of an instant spell times out through a per-creature effect (rolls.js `timedKid`), which must not reveal a creature the party does not know of ----
+const sunburst = (state) => twin({
+  players: ["Pat"],
+  setup(w) {
+    const s = w.state;
+    for (const id of Object.keys(s.entities)) if (s.entities[id].side !== "party") delete s.entities[id];
+    for (const k of Object.keys(s.map.levels[0].tiles)) s.map.levels[0].tiles[k] = { t: "grass" };
+    s.map.regions.push({ id: "vault", name: "The vault", level: s.map.levels[0].id, hexes: Object.keys(s.map.levels[0].tiles).filter((k) => Number(k.split(",")[0]) >= 5), revealed: false });
+    w.must({ type: "setting", key: "autoEngage", value: false });
+    for (const [id, q, r] of [["fighter", -8, 0], ["rogue", -8, 1], ["cleric", 0, 0], ["wizard", -8, 2]]) w.must({ type: "place", actor: id, to: { q, r } });
+    Object.assign(s.entities.cleric, { owner: w.ids.Pat, ownerName: "Pat", spells: [...s.entities.cleric.spells, "sunburst"], slots: { 8: 2 }, slotsMax: { 8: 2 }, hp: 900, maxHp: 900 });
+    w.putIn();
+    w.must({ type: "startEncounter", center: { q: 0, r: 0 }, radius: 3 });
+    turnOf(w, "cleric");
+  },
+  steps: [
+    { by: "Pat", act: { type: "cast", actor: "cleric", spell: "sunburst", slot: 8, hex: { q: 4, r: 0 } } },
+    (w) => {                                                     // in the world with the creature: it really is blinded, with an effect of its own, so the twin is not vacuous
+      const g = byName(w, "Ghost");
+      if (!g || g.dead) return;
+      assert.ok(g.cond.blinded, "Ghost is blinded");
+      assert.ok(w.state.effects.some((x) => x.kid && x.spell === "sunburst" && x.parts.some((p) => p.target === g.id)), "by an effect of its own");
+    },
+    { by: "dm", act: { type: "spawn", monster: "bandit", at: { q: -6, r: 2 }, name: "Later" } },      // the ids issued after the cast are the same whether or not a hidden creature was blinded by it
+    ...Array.from({ length: 48 }, () => ({ by: "Pat", act: (w) => ({ type: "endTurn", actor: current(w.state) }), allowError: true })),
+  ],
+}, {
+  hide: (w) => {
+    w.must({ type: "spawn", monster: "goblin-warrior", at: { q: 6, r: 0 }, name: "Ghost" });
+    const g = byName(w, "Ghost");
+    Object.assign(g, { hp: 900, hpMax: 900, maxHp: 900, saveBonus: { con: -100 } });
+    if (state === "dead") Object.assign(g, { hp: 0, dead: true });
+  },
+  plain: (w) => { burn(w, { q: 6, r: 0 }); },
+});
+test("sunburst: a creature in a region the party has not explored, blinded by it with a timed end of its own, changes nothing a player is sent", () => { sunburst("alive"); });
+test("sunburst: a dead creature in a region the party has not explored, in the area, changes nothing a player is sent", () => { sunburst("dead"); });
+
 // ---- Flaming Sphere (#786 wave 2): a zone that rolls, and a placed wall's hexes, are never sent ----
 test("flaming sphere: a player's cast with a hidden creature in the area, and the sphere rolled away, are sent the same as with no creature there", () => {
   twin({
@@ -1288,7 +1326,7 @@ const gustOf = (w, caster) => {
   const g = byName(w, caster), fx = startEffect(w.state, { name: "Gust of Wind", spell: "gust-of-wind", source: g.id, conc: true, duration: "1 minute", level: 2 });
   fx.parts.push({ target: g.id, ends: { on: "concentration" } });
   const hexes = [-1, 0, 1].flatMap((r) => Array.from({ length: 14 }, (_, i) => `${i - 4},${r}`));
-  fx.terrain = { area: { shape: "line", size: 60, width: 10 }, hexes, origin: { ...g.pos }};
+  fx.terrain = { area: { shape: "line", size: 60, width: 10 }, hexes, origin: { ...g.pos }, cost: 2, toward: true };
 };
 test("gust of wind: a party creature that walks toward the hidden caster is sent the same as on a bare cell", () => {
   twin({
@@ -1316,6 +1354,41 @@ test("gust of wind: a party creature that walks toward the hidden caster is sent
     // Spawned outside the arena (one spawned inside joins the fight and is revealed), then stood where its line covers the walk and it is east of the fighter.
     hide: (w) => { w.must({ type: "spawn", monster: "goblin-warrior", at: { q: -9, r: -3 }, name: "Ghost", hidden: true }); const g = byName(w, "Ghost"); g.pos = { ...g.pos, q: 9, r: 0 }; gustOf(w, "Ghost"); },
     plain: (w) => { burn(w, { q: -9, r: -3 }); },
+  });
+});
+
+// ---- Wall of Thorns (#1179): a hidden caster's wall ----
+// A wall's zone is drawn to the party whoever cast it, so the 4-for-1 cost tells nothing more and is charged whoever the caster is. The plain world's wall is the seen goblin's, the hidden
+// world's the hidden Ghost's: a walk that costs 40 feet is refused in both, with the same bytes. If the cost hung on whether the caster is known, the fighter would be let in the hidden world.
+const thornsOf = (w, casterId) => {
+  const fx = startEffect(w.state, { name: "Wall of Thorns", spell: "wall-of-thorns", source: casterId, conc: true, duration: "10 minutes", level: 6 });
+  fx.parts.push({ target: casterId, ends: { on: "concentration" } });
+  fx.terrain = { area: { shape: "line", size: 60, width: 5, height: 10, placed: true }, hexes: Array.from({ length: 12 }, (_, i) => `5,${i - 8}`), origin: { q: 5, r: -3, z: 0 }, obscured: "heavy", cost: 4 };
+};
+test("wall of thorns: a party creature that walks into the wall of a hidden caster is sent the same as into the wall of a known one", () => {
+  twin({
+    players: ["Pat", "Sam"],
+    setup(w) {
+      const s = w.state;
+      for (const id of Object.keys(s.entities)) if (s.entities[id].side !== "party") delete s.entities[id];
+      for (const k of Object.keys(s.map.levels[0].tiles)) s.map.levels[0].tiles[k] = { t: "grass" };
+      w.must({ type: "setting", key: "autoEngage", value: false });
+      for (const [id, q, r] of [["fighter", 0, 0], ["rogue", -8, 0], ["cleric", -8, 1], ["wizard", -8, 2]]) w.must({ type: "place", actor: id, to: { q, r } });
+      Object.assign(s.entities.fighter, { owner: w.ids.Pat, ownerName: "Pat", hp: 500, maxHp: 500 });
+      Object.assign(s.entities.cleric, { owner: w.ids.Sam, ownerName: "Sam" });
+      w.must({ type: "spawn", monster: "goblin-warrior", at: { q: -4, r: 4 }, name: "Seen" });
+      w.must({ type: "startEncounter", center: { q: 0, r: 0 }, radius: 8 });
+      turnOf(w, "fighter");
+      w.putIn();
+    },
+    steps: [
+      { by: "Pat", act: { type: "move", actor: "fighter", to: { q: 5, r: 0 } }, allowError: true },
+      { by: "Pat", act: { type: "move", actor: "fighter", to: { q: 4, r: 0 } }, allowError: true },
+      { by: "Sam", act: { type: "say", as: "cleric", text: "Did it slow you?" } },
+    ],
+  }, {
+    hide: (w) => { w.must({ type: "spawn", monster: "goblin-warrior", at: { q: -9, r: -3 }, name: "Ghost", hidden: true }); thornsOf(w, byName(w, "Ghost").id); },
+    plain: (w) => { burn(w, { q: -9, r: -3 }); thornsOf(w, byName(w, "Seen").id); },
   });
 });
 
