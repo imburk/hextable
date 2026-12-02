@@ -191,14 +191,44 @@ const clip = (s, n = 200) => (s.length > n ? s.slice(0, n - 1) + '…' : s);
 // ---- duplicated spec text (#1184): a merge that mangles an appended section repeats headings or list items ----
 // In one spec's text: no `##`/`###` heading text twice, no numbered item line (longer than 60 characters, trimmed) twice verbatim.
 // Short items ("1. **Tests.**") legitimately repeat across sections, so they are not counted. Fenced code blocks are skipped.
-// Returns [{ kind: 'heading' | 'item', text, lines }]; `allowed` is a list of heading or item texts that may repeat.
+// A third kind, 'order': after any heading numbering resets, and each column-0 numbered line must be 1 or the previous number + 1.
+// Returns [{ kind: 'heading' | 'item' | 'order', text, lines }]; `allowed` is a list of heading or item texts that may repeat.
+// Allowed on main today, per spec file, by the item line's text (not its line number, which moves). No heading or item
+// repeats today; the ten lines are numbered lists that skip a number (decision lists that kept their original numbers
+// after an item was struck or moved: companions 1, homebrew 1, portable-characters 8).
+export const SPEC_ALLOWED = {
+  "companions.md": [
+    "30. More is refused, to keep a table's state and the fight order bounded. A dead companion does not count toward the 30"
+  ],
+  "homebrew.md": [
+    "10. **When the DM says no to one of a character's pieces, what happens to it?** The character still plays. *Default:*"
+  ],
+  "portable-characters.md": [
+    "4. *What leaves.* **Everything, with the DM's sign-off at send-off.**",
+    "7. *What an unapproved or refused player is told.* **About their own character:",
+    "11. *A signed day.* **Date only in the history; anonymous statistics use UTC",
+    "15. *Customs: should the DM be able to screen money and gear when a character is",
+    "2. *Default table policy.* **Changed: bring-your-own characters is on from the start; the DM",
+    "6. *Who sees the block-by-block details.* **Default confirmed: the owner and the DM",
+    "10. *Fork id rule.* **Confirmed, in the owner's words:** \"We talked about a hash, that coupled",
+    "12. *Operator trust lists.* **Changed: yes.** A self-hosting operator may list trusted keys"
+  ]
+};
 export const SPEC_ITEM_MIN = 60;
 export function specDupes(text, allowed = []) {
   const seen = { heading: new Map(), item: new Map() };
-  let fence = false;
+  const order = [];
+  let fence = false, prev = 0;
   text.split('\n').forEach((l, i) => {
     if (/^\s*(```|~~~)/.test(l)) { fence = !fence; return; }
     if (fence) return;
+    if (/^#{1,6} /.test(l)) prev = 0;
+    const n = l.match(/^(\d+)[.)] /);
+    if (n) {
+      const num = +n[1];
+      if (num !== 1 && num !== prev + 1 && !allowed.includes(l.trim())) order.push({ kind: 'order', text: l.trim(), lines: [i + 1] });
+      prev = num;
+    }
     const h = l.match(/^#{2,3} +(.*\S)/);
     const t = l.trim();
     const kind = h ? 'heading' : /^\d+[.)] /.test(t) && t.length > SPEC_ITEM_MIN ? 'item' : null;
@@ -210,13 +240,13 @@ export function specDupes(text, allowed = []) {
   });
   const out = [];
   for (const kind of ['heading', 'item']) for (const [text, lines] of seen[kind]) if (lines.length > 1) out.push({ kind, text, lines });
-  return out;
+  return [...out, ...order];
 }
 export function specDupeProblems(root, allowed = {}) {
   const dir = join(root, 'docs/specs'), out = [];
   for (const n of readdirSync(dir).filter((f) => f.endsWith('.md')).sort())
     for (const d of specDupes(readFileSync(join(dir, n), 'utf8'), allowed[n] || []))
-      out.push(`docs/specs/${n}: ${d.kind} repeated on lines ${d.lines.join(', ')}: ${d.text.length > 70 ? d.text.slice(0, 70) + '...' : d.text}`);
+      out.push(`docs/specs/${n}: ${d.kind === 'order' ? 'numbering breaks' : d.kind + ' repeated'} on line${d.lines.length > 1 ? 's' : ''} ${d.lines.join(', ')}: ${d.text.length > 70 ? d.text.slice(0, 70) + '...' : d.text}`);
   return out;
 }
 
@@ -275,7 +305,7 @@ function main() {
   if (!stage('file sizes', !big.length, Math.round((Date.now() - t1) / 1000), big.slice(0, 8))) stop('file sizes');
   let r = run('grep', ['-rnI', '--exclude-dir=node_modules', '^<<<<<<<', 'docs', 'packages', 'scripts']);
   if (!stage('conflict markers', r.status === 1, r.secs, r.status === 1 ? [] : r.stdout.split('\n').filter(Boolean).slice(0, 5))) stop('conflict markers');
-  const dupes = specDupeProblems(ROOT);
+  const dupes = specDupeProblems(ROOT, SPEC_ALLOWED);
   if (!stage('spec duplicates', !dupes.length, null, dupes.slice(0, 8))) stop('spec duplicates');
   const smokeFiles = ['scripts/smoke.mjs', ...readdirSync(join(ROOT, 'scripts/smoke')).filter((n) => n.endsWith('.mjs')).map((n) => `scripts/smoke/${n}`)];
   const bad = smokeFiles.filter((f) => spawnSync('node', ['--check', f], { cwd: ROOT }).status !== 0);

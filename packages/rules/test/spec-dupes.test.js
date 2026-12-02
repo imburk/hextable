@@ -5,12 +5,10 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { readFileSync, readdirSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { specDupes, specDupeProblems } from "../../../scripts/preflight.mjs";
+import { specDupes, specDupeProblems, SPEC_ALLOWED as ALLOWED } from "../../../scripts/preflight.mjs";
 
 const root = fileURLToPath(new URL("../../../", import.meta.url));
 
-// Repeats on main today that are allowed, per spec file: heading or item text. None as of this check.
-const ALLOWED = {};
 
 test("no spec repeats a heading or a long numbered item", () => {
   assert.deepEqual(specDupeProblems(root, ALLOWED), []);
@@ -25,6 +23,14 @@ test("a spec with one section duplicated fails the check", () => {
   const bad = specDupes(spec + section);
   assert.ok(bad.some((d) => d.kind === "heading" && d.lines.length === 2));
   assert.ok(readdirSync(`${root}docs/specs`).length > 0);
+});
+
+test("a section spliced into another's middle breaks the numbering", () => {
+  const spec = "## A\n\n1. first\n2. second\n3. third\n\n## B\n\n1. b one\n2. b two\n";
+  assert.deepEqual(specDupes(spec), []);
+  const spliced = "## A\n\n1. first\n2. second\n" + "1. b one\n2. b two\n".replace("1. ", "7. ") + "3. third\n";
+  assert.deepEqual(specDupes(spliced).map((d) => d.kind), ["order", "order"]);
+  assert.deepEqual(specDupes("## A\n```\n1. x\n5. y\n```\n1. a\n\nprose\n2. b\n"), []);
 });
 
 test("items: long repeats count, short ones and fenced code do not", () => {
