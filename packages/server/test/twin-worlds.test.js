@@ -224,6 +224,43 @@ const faerieFire = (state) => twin({
 test("faerie fire: an Invisible creature in a region the party has not explored, in the area, outlined and denied the condition, changes nothing a player is sent, sent the same as with no creature there", () => { faerieFire("alive"); });
 test("faerie fire: an Invisible creature that is dead in a region the party has not explored, in the area, changes nothing a player is sent", () => { faerieFire("dead"); });
 
+// ---- Sunburst (#1177): the Blinded of an instant spell times out through a per-creature effect (rolls.js `timedKid`), which must not reveal a creature the party does not know of ----
+const sunburst = (state) => twin({
+  players: ["Pat"],
+  setup(w) {
+    const s = w.state;
+    for (const id of Object.keys(s.entities)) if (s.entities[id].side !== "party") delete s.entities[id];
+    for (const k of Object.keys(s.map.levels[0].tiles)) s.map.levels[0].tiles[k] = { t: "grass" };
+    s.map.regions.push({ id: "vault", name: "The vault", level: s.map.levels[0].id, hexes: Object.keys(s.map.levels[0].tiles).filter((k) => Number(k.split(",")[0]) >= 5), revealed: false });
+    w.must({ type: "setting", key: "autoEngage", value: false });
+    for (const [id, q, r] of [["fighter", -8, 0], ["rogue", -8, 1], ["cleric", 0, 0], ["wizard", -8, 2]]) w.must({ type: "place", actor: id, to: { q, r } });
+    Object.assign(s.entities.cleric, { owner: w.ids.Pat, ownerName: "Pat", spells: [...s.entities.cleric.spells, "sunburst"], slots: { 8: 2 }, slotsMax: { 8: 2 }, hp: 900, maxHp: 900 });
+    w.putIn();
+    w.must({ type: "startEncounter", center: { q: 0, r: 0 }, radius: 3 });
+    turnOf(w, "cleric");
+  },
+  steps: [
+    { by: "Pat", act: { type: "cast", actor: "cleric", spell: "sunburst", slot: 8, hex: { q: 4, r: 0 } } },
+    (w) => {                                                     // in the world with the creature: it really is blinded, with an effect of its own, so the twin is not vacuous
+      const g = byName(w, "Ghost");
+      if (!g || g.dead) return;
+      assert.ok(g.cond.blinded, "Ghost is blinded");
+      assert.ok(w.state.effects.some((x) => x.kid && x.spell === "sunburst" && x.parts.some((p) => p.target === g.id)), "by an effect of its own");
+    },
+    ...Array.from({ length: 48 }, () => ({ by: "Pat", act: (w) => ({ type: "endTurn", actor: current(w.state) }), allowError: true })),
+  ],
+}, {
+  hide: (w) => {
+    w.must({ type: "spawn", monster: "goblin-warrior", at: { q: 6, r: 0 }, name: "Ghost" });
+    const g = byName(w, "Ghost");
+    Object.assign(g, { hp: 900, hpMax: 900, maxHp: 900, saveBonus: { con: -100 } });
+    if (state === "dead") Object.assign(g, { hp: 0, dead: true });
+  },
+  plain: (w) => { burn(w, { q: 6, r: 0 }); },
+});
+test("sunburst: a creature in a region the party has not explored, blinded by it with a timed end of its own, changes nothing a player is sent", () => { sunburst("alive"); });
+test("sunburst: a dead creature in a region the party has not explored, in the area, changes nothing a player is sent", () => { sunburst("dead"); });
+
 // ---- Flaming Sphere (#786 wave 2): a zone that rolls, and a placed wall's hexes, are never sent ----
 test("flaming sphere: a player's cast with a hidden creature in the area, and the sphere rolled away, are sent the same as with no creature there", () => {
   twin({

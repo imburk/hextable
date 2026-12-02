@@ -866,7 +866,15 @@ function lintSteps(steps, say, seen = { manual: false }, under = false, inMonste
     if (kind === 'condition' || kind === 'modifier' || kind === 'confuse') {
       const ends = step.ends;
       if (ends !== undefined) {
-        if (!['turnStart', 'turnEnd', 'save', 'damaged', 'armour'].includes(ends?.on)) say('`ends.on` must be turnStart, turnEnd, save, damaged or armour');
+        // `after: "1 minute"` (Divine Word, Sunburst): the condition of an instant spell times out. A condition step only, a duration of rounds, minutes, hours or days, alone or with a repeated save (`on: "save"`, whichever comes first);
+        // in a spell that lasts, the spell's own length is the limit already, so `after` is for an instant spell. docs/specs/rules-expansion.md, "Build notes: timed end of an instant spell's condition".
+        if (ends?.after !== undefined) {
+          if (kind !== 'condition') say('`ends.after` is for a condition step');
+          else if (!(isDuration(ends.after) && /^\d/.test(ends.after))) say('`ends.after` is a timed duration such as "1 minute", "10 minutes" or "1 hour"');
+          else if (!seen.instantOk) say('`ends.after` is for a spell with duration "instant": a spell that lasts times its conditions out already');
+          else if (ends.on !== undefined && ends.on !== 'save') say('`ends.after` stands alone or goes with `on: "save"`');
+        }
+        if (!(ends?.on === undefined && ends?.after !== undefined) && !['turnStart', 'turnEnd', 'save', 'damaged', 'armour'].includes(ends?.on)) say('`ends.on` must be turnStart, turnEnd, save, damaged or armour');
         // `armour`: it ends when its creature dons armour (Mage Armor); only for a modifier.
         if (ends?.on === 'armour' && (kind !== 'modifier' || Object.keys(ends).length !== 1)) say('`ends: { on: "armour" }` is for a modifier step, with nothing else in it');
         // `at: 'damaged'`: the save is repeated whenever the creature takes damage (Dominate Monster).
@@ -1524,7 +1532,7 @@ function lintSpell(e, say) {
       else if (!attack && saves.size && !saves.has(e.roll)) say(`its steps make ${words.join(' and ')} when it is cast, so \`roll\` is ${[...saves].map((x) => `"${x}"`).join(' or ')}`);
     }
   }
-  const seen = lintSteps(e.effects, say, { manual: false, choiceOk: e.choice?.of === 'curse' || e.choice?.of === 'affliction' || e.choice?.of === 'shape' || e.choice?.of === 'resize' || e.choice?.of === 'water' || e.choice?.of === 'condition', hitOk: e.hit !== undefined, reviveOk: true, burstOk: true, cutOk: e.target?.wall !== undefined, commandOk: true, objectsOk: true, eachOk: isDuration(e.duration) && e.duration !== 'instant' });
+  const seen = lintSteps(e.effects, say, { manual: false, choiceOk: e.choice?.of === 'curse' || e.choice?.of === 'affliction' || e.choice?.of === 'shape' || e.choice?.of === 'resize' || e.choice?.of === 'water' || e.choice?.of === 'condition', hitOk: e.hit !== undefined, reviveOk: true, burstOk: true, cutOk: e.target?.wall !== undefined, commandOk: true, objectsOk: true, eachOk: isDuration(e.duration) && e.duration !== 'instant', instantOk: e.duration === 'instant' });
   lintHit(e, say);
   // A spell's `escape` (#1169) ends a condition or the spell, so it needs a lasting effect to hang the part on.
   if (!(isDuration(e.duration) && e.duration !== 'instant')) walkSteps(e.effects, (st) => { if (st?.escape !== undefined && typeof st.escape === 'object') say('a spell\'s `escape` is for a spell that lasts'); });
