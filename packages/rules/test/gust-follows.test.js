@@ -193,3 +193,31 @@ test("a hidden caster's Line is not moved or turned for the players: the DM is t
   assert.ok(seen.some((e) => e.type === "zoneMoved"));
   assert.ok(line.zone.hexes.includes("8,-3") === false && line.zone.hexes.includes("8,8"), "it points south from (8,2)");
 });
+
+test("a Line turned while its caster hid is laid out again once the caster is seen, though it stands still; until then the DM is told of each save and charge judged on the old Line", () => {
+  const { s, ids } = yard({ ghost: [8, 0], in: [3, 0], far: [10, 3] });
+  const g = ids.ghost, gh = s.entities[g];
+  gust(s, { q: 1, r: 0 });
+  const line = fx(s);
+  gh.pos = { q: 8, r: 0, z: 0 }; line.source = g; line.line.at = { ...gh.pos }; line.line.dir = { q: -1, r: 0 };
+  ok(apply(s, { type: "place", actor: "wizard", to: { q: 8, r: 1 } }, DM));
+  line.zone.hexes = ["3,0", "4,0", "5,0", "6,0"]; line.terrain.hexes = [...line.zone.hexes];       // the Line as it was last shown, west of the ghost
+  s.entities[ids.in].pos = { q: 3, r: 0, z: 0 };
+  gh.hidden = true;
+  turnOf(s, g);
+  const t = ok(apply(s, { type: "again", actor: g, effect: line.id, hex: { q: 8, r: 3 } }, DM)).events;
+  assert.ok(t.some((e) => e.type === "manual" && /turned the Line while hiding/.test(e.text)));
+  assert.ok(line.line.stale, "the Line the engine judges is marked stale");
+  ok(apply(s, { type: "endTurn", actor: g }, DM));
+  turnOf(s, ids.in);
+  const mv = ok(apply(s, { type: "move", actor: ids.in, to: { q: 4, r: 0 } }, DM)).events;
+  assert.ok(mv.some((e) => e.type === "manual" && e.partial && /charged on the Line/.test(e.text)), "a step charged on the stale Line");
+  const end = ok(apply(s, { type: "endTurn", actor: ids.in }, DM)).events;
+  assert.ok(end.some((e) => e.type === "manual" && e.partial && /judged on the Line as the players were last shown/.test(e.text)), "a save judged on it");
+  // seen, standing still: the next look lays it out, in the direction it was turned to
+  gh.hidden = false;
+  const seen = ok(apply(s, { type: "place", actor: g, to: { ...gh.pos } }, DM)).events;
+  assert.ok(seen.some((e) => e.type === "zoneMoved"));
+  assert.ok(!line.line.stale);
+  assert.ok(line.zone.hexes.includes("8,8") && !line.zone.hexes.includes("3,0"), "it points south from where the caster stood still");
+});

@@ -1115,7 +1115,7 @@ function againTurn(s, a, ctx, ev, e, fx, sp) {
   if (s.encounter) s.encounter.budget.bonus--;
   L.dir = dir;
   if (lineGuarded(s, e)) {
-    delete L.told;
+    delete L.told; L.stale = true;
     ev.push({ type: 'manual', actor: e.id, name: sp.name, partial: true, text: `${fx.name}: ${e.name} turned the Line while hiding, so the engine did not move it (that would draw which way it points). It now points ${lineWay(s, e, L)}; the DM lays it out by hand for the party's creatures and for what is in it.` });
     return;
   }

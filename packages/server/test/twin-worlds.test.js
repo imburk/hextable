@@ -1391,6 +1391,8 @@ test("gust of wind: a hidden caster that walks and turns its Line is told to the
     steps: [
       { by: "dm", act: (w) => ({ type: "place", actor: byName(w, "Ghost").id, to: w.dest }) },
       { by: "dm", act: (w) => ({ type: "again", actor: byName(w, "Ghost").id, effect: w.fx.id, hex: w.turnTo }) },
+      { by: "Pat", act: (w) => ({ type: "again", actor: "fighter", effect: w.fx.id, hex: { q: 1, r: 0 } }), allowError: true },      // a player turning a Line that is not theirs: refused, the same bytes
+      { by: "Pat", act: (w) => ({ type: "again", actor: byName(w, "Ghost").id, effect: w.fx.id, hex: { q: 1, r: 0 } }), allowError: true },      // and naming the hidden caster
       { by: "Pat", act: { type: "move", actor: "fighter", to: { q: 3, r: 0 } }, allowError: true },
       { by: "Sam", act: { type: "say", as: "cleric", text: "Anything?" } },
     ],

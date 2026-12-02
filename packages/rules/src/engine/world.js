@@ -600,7 +600,7 @@ export function lookAround(s, ev, who = living(s), before = null) {
 // The effect keeps `fx.line` = { dir: { q, r } (the way it points, as the offset of the space aimed at from the caster's), at: the place the caster stood when it was last laid out, cast: the turn it was cast on, told? }. It is laid out
 // again, zone and ground alike, from where the caster stands now, whenever that is not `at`: `lookAround` is called after every walk, push, teleport, fall and placing, and it is the one place that sees them all. A caster the party does not
 // know of (a foe that is hidden, hiding, or not in view) leaves the Line where the players were last sent it, as far as the zone goes (moving it would draw where the caster walked and which way it turned): the DM alone is told, once for
-// each place, and lays it out by hand. A visible caster, or the party's own, moves it, and a Line left behind catches up the first time the caster is seen to move.
+// each place, and lays it out by hand (`L.stale` says the Line the engine judges is not the one from the caster now, until it is laid out again; zones.js and movement.js tell the DM each time they judge on it). A visible caster, or the party's own, moves it, and a Line left behind catches up the first time the caster is seen to move.
 export const lineGuarded = (s, c) => c.side !== 'party' && !shellSeen(s, c);
 export function layLine(s, ev, fx, c) {
   const L = fx.line, aim = { q: c.pos.q + L.dir.q, r: c.pos.r + L.dir.r };
@@ -609,14 +609,15 @@ export function layLine(s, ev, fx, c) {
   const from = { q: fx.zone.origin.q, r: fx.zone.origin.r }, origin = { ...c.pos }, hexes = (lay?.hexes ?? []).map(col);
   fx.zone.hexes = hexes; fx.zone.origin = origin;
   if (fx.terrain && !fx.terrain.follows) { fx.terrain.hexes = [...hexes]; fx.terrain.origin = { ...origin }; }
-  L.at = { ...c.pos }; delete L.told;
+  L.at = { ...c.pos }; delete L.told; delete L.stale;
   ev.push({ type: 'zoneMoved', fx: fx.id, name: fx.name, by: c.id, from, to: { q: origin.q, r: origin.r } });
 }
 function followLines(s, ev) {
   for (const fx of effectsOf(s)) {
     const L = fx.line, c = L && fx.zone && s.entities[fx.source];
-    if (!c || c.dead || !c.pos || (L.at.q === c.pos.q && L.at.r === c.pos.r && (L.at.z ?? 0) === (c.pos.z ?? 0))) continue;
-    if (!lineGuarded(s, c)) { layLine(s, ev, fx, c); continue; }
+    if (!c || c.dead || !c.pos || (!L.stale && L.at.q === c.pos.q && L.at.r === c.pos.r && (L.at.z ?? 0) === (c.pos.z ?? 0))) continue;
+    if (!lineGuarded(s, c)) { layLine(s, ev, fx, c); continue; }      // `stale`: turned while hidden, so laid out again the first time it is not
+    L.stale = true;
     const here = `${c.pos.q},${c.pos.r},${c.pos.z ?? 0}`;
     if (L.told === here) continue;
     L.told = here;

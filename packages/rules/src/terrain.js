@@ -57,6 +57,10 @@ export function costAt(s, from, pos, mover, seen = () => true) {
   }
   return out;
 }
+// The Lines that go with a hidden caster and were moved or turned since the players were last shown them (`fx.line.stale`) that a step into `pos` is charged by: the engine charged it on the old Line, which the DM is told.
+export function staleCharges(s, mover, pos) {
+  return terrainsOf(s).filter((fx) => fx.line?.stale && fx.terrain.cost && fx.source !== mover.id && footprint(mover, pos, gridOf(s.map)).some((f) => inside(s, fx.terrain, { q: f.q, r: f.r, z: pos.z ?? 0 })));
+}
 // How obscured a spell makes this place: 'heavy', 'light' or null. `seeThroughDark` (a viewer with Truesight in range: "You can see in normal and magical Darkness") leaves out what magical
 // Darkness (`terrain.dark`) obscures; fog it does not see through.
 export function obscuredAt(s, pos, seeThroughDark = false) {

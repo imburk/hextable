@@ -210,6 +210,7 @@ function trigger(s, ev, kit, fx, t, why, pre = () => {}) {
   return true;
 }
 function fire(s, ev, kit, fx, t, why) {
+  if (fx.line?.stale) ev.push({ type: 'manual', actor: fx.source, name: fx.name, partial: true, text: `${fx.name}: ${t.name} was judged on the Line as the players were last shown it, not the Line from its caster now (the caster is hiding and has moved or turned it). The DM judges whether ${t.name} is in the Line from ${s.entities[fx.source]?.name ?? 'its caster'} and undoes or applies the save by hand.` });
   ev.push({ type: 'zone', fx: fx.id, name: fx.name, id: t.id, why });
   const from = ev.length;
   begin(s, { steps: structuredClone(fx.zone.steps), actor: s.entities[fx.source] ? fx.source : null, targets: [t.id], src: { ...structuredClone(fx.zone.src), fx: fx.id, ...(fx.spell ? { magic: true } : {}) } });
