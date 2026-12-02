@@ -51,7 +51,7 @@ export const spells6 = [
     kinds: ["damage", "control"],
     roll: "attack",
     tier: "assist", checked: true,
-    text: "A Medium Feywild spirit appears within 60 feet for up to 10 minutes of Concentration. Cast in a fight, it acts straight after the caster and the caster's player plays that turn: a melee spell attack for 3d12 plus the spellcasting modifier Psychic damage (1d12 more per slot level above 6), and a creature hit is Frightened until the start of the caster's next turn. A Bonus Action commands it on later turns and teleports it (the command names an unoccupied space the caster can see within 30 feet of the spirit); its target must be within 5 feet of it. Its attack is made on its own turn, not as part of the cast or the Bonus Action; the DM handles its Fey look.",
+    text: "A Medium Feywild spirit appears within 60 feet (Concentration, 10 minutes). It acts straight after the caster: a melee spell attack for 3d12 plus the spellcasting modifier Psychic (1d12 more per slot above 6), Frightened until the caster's next turn. A later Bonus Action commands it and teleports it up to 30 feet to a space the caster sees. It attacks on its own turn; the DM handles its look.",
   },
   {
     id: "contingency", name: "Contingency", source: "SRD 5.2.1",
