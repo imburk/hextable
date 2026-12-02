@@ -4573,7 +4573,7 @@ export const HOMEBREW_TYPES = Object.freeze({
   scope: { skill: 's', ability: 's', condition: 's', tool: 's', sense: 's', surface: 's' },
   ends: { on: 's', of: 's', by: 's', save: 's', at: 's', dc: 'i', orDamaged: 'b', keeps: 'b', whole: 'b', tally: 'i', onFails: 'a', stays: 'b' },
   higher: { level: 'o', targets: 'o', slot: 'o', range: 'o', duration: 'o' },
-  again: { time: 's', aim: 's', open: 'b', move: 'i', unsaved: 'b', target: 'o', range: 'i|s', effects: 'a', higher: 'o', ends: 'b', other: 'o' },
+  again: { time: 's', aim: 's', open: 'b', move: 'i', moves: 'b', unsaved: 'b', target: 'o', range: 'i|s', effects: 'a', higher: 'o', ends: 'b', other: 'o' },
   other: { target: 'o', range: 'i|s', effects: 'a', higher: 'o' },
   slot: { damage: 'd', heal: 'd', tempHp: 'd', times: 'i', targets: 'i', value: 'i', hours: 'i', size: 'i', allDamage: 'b' },
   choice: { of: 's', from: 's[]' },

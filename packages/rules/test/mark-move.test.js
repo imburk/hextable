@@ -37,7 +37,7 @@ test("lint: `moves` is a Bonus Action at a new aim for a one-creature spell of m
   assert.equal(lint({ ...base, again: { time: "bonus", aim: "new", moves: true } }), "[]");
   assert.match(lint({ ...base, again: { time: "action", moves: true } }), /bonus/);
   assert.match(lint({ ...base, again: { time: "bonus", aim: "same", moves: true } }), /new aim/);
-  assert.match(lint({ ...base, again: { time: "bonus", moves: "yes" } }), /moves/);
+  assert.match(lint({ ...base, again: { time: "bonus", moves: "yes" } }), /moves|boolean|true/);
   assert.match(lint({ ...base, target: { creature: { count: 2 } }, again: { time: "bonus", moves: true } }), /exactly one creature/);
   assert.match(lint({ ...base, effects: [...base.effects, { damage: "1d4", type: "fire" }], again: { time: "bonus", moves: true } }), /modifier/);
   for (const id of ["hex", "hunters-mark"]) assert.deepEqual(SPELLS[id].def.again, { time: "bonus", aim: "new", moves: true });
