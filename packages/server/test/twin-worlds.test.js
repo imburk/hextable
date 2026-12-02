@@ -4207,3 +4207,35 @@ test("dissonant whispers: a hidden caster (another name, kind, id, Hit Points, a
   }
   assert.ok(!byName(r.hidden.w, "Ghost").dead && byName(r.plain.w, "Other").dead, "one world's caster lived, the other's died");
 });
+
+// ---- #1158: an ability score drained by a creature the party does not know of (the Shadow's Draining Swipe) ----
+const swipeCaster = (name, hp, burnt) => (w) => {
+  if (burnt) { const b = apply(w.state, { type: "spawn", monster: "goblin-warrior", at: { q: -12, r: 0 }, name: "Burnt" }, DMX); assert.ok(b.ok, b.error); delete w.state.entities[byName(w, "Burnt").id]; }       // the ids come from one counter
+  const r = apply(w.state, { type: "spawn", monster: "shadow", at: { q: 1, r: 0 }, name }, DMX); assert.ok(r.ok, r.error);
+  const c = apply(w.state, { type: "condition", actor: byName(w, name).id, condition: "invisible" }, DMX); assert.ok(c.ok, c.error);       // unseen, as the party cannot know of it, but in the fight
+  Object.assign(byName(w, name), { hp, maxHp: 900 });
+};
+const swipeField = (w) => {
+  whisperedField(w);
+  Object.assign(w.state.entities.fighter, { ac: -50 }); w.state.entities.fighter.abil.str = 18;
+};
+const swiper = (w) => byName(w, "Ghost") ?? byName(w, "Other");
+const swipeSteps = [
+  (w) => { turnOf(w, swiper(w).id); },
+  (w) => { w.must({ type: "act", actor: swiper(w).id, action: "draining-swipe", target: "fighter" }); },
+  (w) => { const g = swiper(w); if (g.hp < 100) w.must({ type: "harm", actor: g.id, amount: 50, dtype: "fire" }); },
+];
+test("draining swipe: a hidden Shadow (another name, Hit Points, alive or dead after) lowers the fighter's Strength, and the fighter's player is sent the same bytes", () => {
+  const r = twin({ players: ["Pat"], seed: 7, setup: swipeField, steps: swipeSteps }, {
+    hide: swipeCaster("Ghost", 900),
+    plain: swipeCaster("Other", 1, true),
+  });
+  for (const world of [r.hidden, r.plain]) {
+    const f = world.w.state.entities.fighter;
+    assert.ok(f.abilLost?.str >= 1 && f.abil.str === 18 - f.abilLost.str, "the hidden case happened: the Swipe lowered the fighter's Strength");
+    const told = JSON.stringify(world.raw.Pat);
+    assert.ok(told.includes('"abilLost"'), "the fighter's player was sent the reduction with the fighter (state), the event type itself is not one a player gets (view.js)");
+    for (const secret of ["Ghost", "Other", "Shadow"]) assert.ok(!told.includes(secret), `nothing of: ${secret}`);
+  }
+  assert.ok(!byName(r.hidden.w, "Ghost").dead && byName(r.plain.w, "Other").dead, "one world's Shadow lived, the other's died");
+});
