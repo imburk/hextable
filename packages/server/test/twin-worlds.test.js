@@ -4207,3 +4207,33 @@ test("dissonant whispers: a hidden caster (another name, kind, id, Hit Points, a
   }
   assert.ok(!byName(r.hidden.w, "Ghost").dead && byName(r.plain.w, "Other").dead, "one world's caster lived, the other's died");
 });
+
+// ---- Conjure Fey (#1155): a command that teleports the spirit onto the space where a creature the party does not know of stands ----
+test("conjure fey: a teleport command onto the space of a hidden creature is accepted and sent as it is onto an empty space", () => {
+  const r = twin({
+    players: ["Pat"],
+    setup(w) {
+      const s = w.state;
+      for (const id of Object.keys(s.entities)) if (s.entities[id].side !== "party") delete s.entities[id];
+      for (const k of Object.keys(s.map.levels[0].tiles)) s.map.levels[0].tiles[k] = { t: "grass" };
+      w.must({ type: "setting", key: "autoEngage", value: false });
+      for (const [id, q, r] of [["wizard", 0, 0], ["fighter", -2, 0], ["rogue", -4, 4], ["cleric", -3, 0]]) w.must({ type: "place", actor: id, to: { q, r } });
+      Object.assign(s.entities.wizard, { owner: w.ids.Pat, ownerName: "Pat", slots: { 6: 1 }, slotsMax: { 6: 1 } });
+      s.entities.wizard.spells.push("conjure-fey");
+      w.putIn();                                                  // the hidden creature exists before the spirit does
+    },
+    steps: [
+      { by: "Pat", act: { type: "cast", actor: "wizard", spell: "conjure-fey", slot: 6, summon: { at: [{ q: 2, r: 0 }] } } },
+      (w) => { w.spirit = Object.values(w.state.entities).find((e) => e.bond?.teleport).id; },
+      { by: "Pat", act: (w) => ({ type: "command", actor: "wizard", ids: [w.spirit], to: { q: 5, r: 0 } }) },
+    ],
+  }, {
+    hide: (w) => { w.must({ type: "spawn", monster: "goblin-warrior", at: { q: 5, r: 0 }, name: "Ghost", hidden: true }); },
+    plain: burn,
+  });
+  for (const world of [r.hidden, r.plain]) {
+    const sp = Object.values(world.w.state.entities).find((e) => e.bond?.teleport);
+    assert.deepEqual([sp.pos.q, sp.pos.r], [5, 0], "the spirit went where it was told in both worlds");
+  }
+  assert.ok(byName(r.hidden.w, "Ghost"), "the hidden case happened: a creature stood in the space");
+});
