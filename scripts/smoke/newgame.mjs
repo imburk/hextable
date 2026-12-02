@@ -115,7 +115,11 @@ async function table(browser, url) {
         await waitShown(host, '#lobby', false);
       });
       await run.do('Forget takes two taps and drops the remembered table', async () => {
-        await host.reload(); await waitShown(host, '#lobby-remember');
+        // A reload rejoins by itself: hold the socket (the flag) so Back to the lobby can be tapped before it is in.
+        await host.addInitScript(() => { if (sessionStorage.getItem('smoke.hold')) window.WebSocket = class { constructor() { this.readyState = 0; } send() {} close() {} }; });
+        await host.evaluate(() => sessionStorage.setItem('smoke.hold', '1'));
+        await host.reload({ waitUntil: 'commit' }); await waitShown(host, '#lobby-stop', true, 15000); await host.click('#lobby-stop');
+        await waitShown(host, '#lobby-remember');
         await host.click('#lobby-forget');
         if (!(await session(host))) throw new Error('forgotten on one tap');
         await host.click('#lobby-forget');
