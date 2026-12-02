@@ -1364,7 +1364,7 @@ function lintLater(e, g, say, key = 'again') {
   const sub = (m) => say(`in \`${key}\`: ${m}`);
   const missing = ['target', 'range', 'effects'].filter((k) => g[k] === undefined);
   if (missing.length) say(`\`${key}\` with steps or an aim of its own has \`target\`, \`range\` and \`effects\`, all three (${missing.map((k) => `\`${k}\``).join(' and ')} ${missing.length === 1 ? 'is' : 'are'} missing): its own steps at the spell's aim, or the spell's steps at another aim, are not built`);
-  for (const k of ['aim', 'open', 'move', 'unsaved']) if (g[k] !== undefined) say(`\`${key}.${k}\` is not for a later action with steps and an aim of its own (\`target\`, \`range\`, \`effects\`): it is aimed anew each time, at its own target`);
+  for (const k of ['aim', 'open', 'move', 'moves', 'unsaved']) if (g[k] !== undefined) say(`\`${key}.${k}\` is not for a later action with steps and an aim of its own (\`target\`, \`range\`, \`effects\`): it is aimed anew each time, at its own target`);
   for (const k of ['hit', 'reaction']) if (e[k] !== undefined) say(`a later action with steps and an aim of its own is not for a spell with \`${k}\``);
   if (missing.length) return;
   const d = laterDef(e, g), t = g.target;
@@ -1399,7 +1399,7 @@ function lintAgain(e, say) {
   const g = e.again;
   if (g === undefined) return;
   if (!g || typeof g !== 'object' || Array.isArray(g)) return say('`again` is { time: "action" | "bonus", aim?: "new" | "same", open?: true }, or { time, target, range, effects, higher? } for steps and an aim of its own, or, on a spell with a zone, { time, move: feet }');
-  for (const k of Object.keys(g)) if (!['time', 'aim', 'open', 'move', 'unsaved', 'ends', 'other', ...AGAIN_OWN].includes(k)) say(`\`again.${k}\` is not something a later action has`);
+  for (const k of Object.keys(g)) if (!['time', 'aim', 'open', 'move', 'moves', 'unsaved', 'ends', 'other', ...AGAIN_OWN].includes(k)) say(`\`again.${k}\` is not something a later action has`);
   if (!AGAIN_TIMES.includes(g.time)) say(`\`again.time\` is one of ${AGAIN_TIMES.join(', ')}`);
   if (g.aim !== undefined && !AGAIN_AIMS.includes(g.aim)) say(`\`again.aim\` is one of ${AGAIN_AIMS.join(', ')}`);
   if (!(isDuration(e.duration) && e.duration !== 'instant')) say('`again` is for a spell with a duration: the later action works while its lasting effect runs');
@@ -1420,6 +1420,15 @@ function lintAgain(e, say) {
   if (own) return lintLater(e, g, say);
   if (g.aim === 'same' && !(e.target?.self || (e.target?.creature && (e.target.creature.count ?? 1) === 1 && e.higher?.targets === undefined && e.higher?.slot?.targets === undefined))) say('`again.aim` "same" is for a spell aimed at its caster or at exactly one creature (`target.creature.count` 1, no `higher.targets`): it is the creature the cast first caught');
   if (g.aim !== 'same' && !((e.target?.area && !e.target.area.placed && !e.target.area.space) || e.target?.creature || e.target?.self)) say('`again` at a new aim is for a spell aimed at an area (not a wall or a space), at creatures or at its caster');
+  // `moves: true` (Hex, Hunter's Mark; docs/specs/rules-expansion.md, "Moving a mark (#1173)"): the later action moves the spell to a new creature once the old target is at 0 Hit Points, dead or gone: the old target's parts
+  // and the caster's parts held against it end, and the spell's own steps (modifiers only) are put on the new one. A Bonus Action, aimed at a new creature, for a spell with exactly one target.
+  if (g.moves !== undefined) {
+    if (g.moves !== true) say('`again.moves` is true or left out');
+    if (g.time !== 'bonus') say('`again.moves` is a Bonus Action: `again.time` is "bonus"');
+    if (g.aim === 'same' || g.open !== undefined || g.move !== undefined || g.unsaved !== undefined) say('`again.moves` is for a later action at a new aim (not `aim: "same"`, `open`, `move` or `unsaved`)');
+    if (!(e.target?.creature && !e.target.area && (e.target.creature.count ?? 1) === 1 && e.higher?.targets === undefined && e.higher?.slot?.targets === undefined)) say('`again.moves` is for a spell aimed at exactly one creature (`target.creature.count` 1, no `higher.targets`)');
+    if (Array.isArray(e.effects)) { let other = false; for (const st of e.effects) if (!(st && typeof st === 'object' && 'modifier' in st)) other = true; if (other) say('`again.moves` is for a spell whose steps are all `modifier` steps: they are what it puts on the new creature'); }
+  }
   // `unsaved: true` (Eyebite): the later action may not be aimed at a creature that succeeded on a save against this casting, nor at one that still has a part of it on it ("target another creature").
   // The engine keeps the ids of the creatures that saved on the spell's lasting effect (`fx.saved`, never sent to a player).
   if (g.unsaved !== undefined) {
@@ -4001,7 +4010,7 @@ const SHAPES = {
   value: { what: 'a modifier value', keys: [...AMOUNT_KEYS, 'rolled', 'base', 'ability', 'speed'] },
   scope: { what: 'a scope', keys: ['skill', 'ability', 'condition', 'tool', 'sense', 'surface'] },
   ends: { what: 'an ending', keys: ['on', 'of', 'by', 'save', 'at', 'dc', 'orDamaged', 'keeps', 'whole', 'tally', 'onFails', 'stays'] },
-  again: { what: 'a spell\'s later action', keys: ['time', 'aim', 'open', 'move', 'unsaved', 'target', 'range', 'effects', 'higher', 'ends', 'other'] },
+  again: { what: 'a spell\'s later action', keys: ['time', 'aim', 'open', 'move', 'moves', 'unsaved', 'target', 'range', 'effects', 'higher', 'ends', 'other'] },
   other: { what: 'a spell\'s second later action', keys: ['target', 'range', 'effects', 'higher'] },
   higher: { what: 'casting higher', keys: ['level', 'targets', 'slot', 'range', 'duration'] },
   slot: { what: 'casting with a higher slot', keys: ['damage', 'heal', 'tempHp', 'times', 'targets', 'value', 'hours', 'size', 'allDamage'] },
@@ -4564,7 +4573,7 @@ export const HOMEBREW_TYPES = Object.freeze({
   scope: { skill: 's', ability: 's', condition: 's', tool: 's', sense: 's', surface: 's' },
   ends: { on: 's', of: 's', by: 's', save: 's', at: 's', dc: 'i', orDamaged: 'b', keeps: 'b', whole: 'b', tally: 'i', onFails: 'a', stays: 'b' },
   higher: { level: 'o', targets: 'o', slot: 'o', range: 'o', duration: 'o' },
-  again: { time: 's', aim: 's', open: 'b', move: 'i', unsaved: 'b', target: 'o', range: 'i|s', effects: 'a', higher: 'o', ends: 'b', other: 'o' },
+  again: { time: 's', aim: 's', open: 'b', move: 'i', moves: 'b', unsaved: 'b', target: 'o', range: 'i|s', effects: 'a', higher: 'o', ends: 'b', other: 'o' },
   other: { target: 'o', range: 'i|s', effects: 'a', higher: 'o' },
   slot: { damage: 'd', heal: 'd', tempHp: 'd', times: 'i', targets: 'i', value: 'i', hours: 'i', size: 'i', allDamage: 'b' },
   choice: { of: 's', from: 's[]' },

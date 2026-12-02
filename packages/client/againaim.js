@@ -76,8 +76,8 @@ export const againAct = (actor, effect, aim = {}, withChoice = false, other = fa
   if (withChoice && aim.choice) out.choice = aim.choice;       // #1052: only a spell that asks for one (`againChoice`) is sent it
   return out;
 };
-// #1052: a choice the cast made (Eyebite's effect) is made again with each later action: `choice` on the `again` action, from the cast's own list. Null for a later action with steps of its own, a ward and a spell with none.
-export const againChoice = (sp) => { const c = sp?.def?.choice; return c && !laterSpell(sp) && c.of !== 'ward' ? c.from ?? CHOICES[c.of] ?? null : null; };
+// #1052: a choice the cast made (Eyebite's effect) is made again with each later action: `choice` on the `again` action, from the cast's own list. Null for a later action with steps of its own, a mark that moves (`again.moves`: Hex keeps the ability chosen at the cast), a ward and a spell with none.
+export const againChoice = (sp) => { const c = sp?.def?.choice; return c && !laterSpell(sp) && c.of !== 'ward' && sp.def.again?.moves !== true ? c.from ?? CHOICES[c.of] ?? null : null; };
 // Why a later action may not be sent yet ('' if it may): it asks for a choice and none is made. The cast's picker starts on its first option; this one starts on none, so a sleeper is never put under the wrong spell by a tap.
 export const againChoiceWhy = (sp, choice) => { const list = againChoice(sp); return list && !list.includes(choice) ? `Choose an option for ${sp.name} first.` : ''; };
 // ---------- a zone's move (#1019; engine `againMove`, docs/specs/rules-expansion.md, the #1017 amendment) ----------
