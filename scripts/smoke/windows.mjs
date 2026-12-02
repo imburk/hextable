@@ -13,6 +13,8 @@ async function table(browser, url) {
       const dm = await ctx.newPage(), pl = await ctx.newPage();
       run.watch(dm, ' (dm window)'); run.watch(pl, ' (player window)');
       let code, plSeat, id, name;
+      // A window holding the flag opens sockets that never answer, so a rejoin is still going when "Back to the lobby" is tapped.
+      await pl.addInitScript(() => { if (sessionStorage.getItem('smoke.hold')) window.WebSocket = class { constructor() { this.readyState = 0; } send() {} close() {} }; });
 
       await run.do('the first window hosts a table', async () => {
         await open(dm, url);
@@ -63,20 +65,42 @@ async function table(browser, url) {
         await wait(pl, (o) => window.hextable.state.entities[o].hp === 2, other);
       });
 
-      await run.do('reloading either window keeps its own seat', async () => {
+      await run.do('reloading either window rejoins by itself, with no tap, on its own seat', async () => {
         const owner = await state(pl, (S, i) => S.entities[i].owner, id);
-        await pl.reload(); await waitShown(pl, '#lobby-remember');
-        if (!(await text(pl, '#lobby-table')).includes('This window remembers')) throw new Error(`the player window says: ${await text(pl, '#lobby-table')}`);
+        await pl.reload(); await wait(pl, () => window.hextable?.state?.entities);
         if (await shown(pl, '#lobby-else')) throw new Error('a window with its own seat was offered someone else');
-        await pl.click('#lobby-rejoin');
-        await wait(pl, () => window.hextable?.state?.entities);
         if ((await seat(pl)).token !== plSeat.token) throw new Error('the player window changed seat');
         if ((await state(pl, (S, i) => S.entities[i].owner, id)) !== owner) throw new Error('the player no longer owns the character');
-        await dm.reload(); await waitShown(dm, '#lobby-remember');
-        await dm.click('#lobby-rejoin');
+        await dm.reload();
         await wait(dm, () => window.hextable?.state?.entities);
         await wait(dm, () => document.querySelector('#dm-table code')?.textContent.length === 6);
+        if ((await seat(dm)).code !== code) throw new Error('the DM window changed table');
         if (!(await dm.evaluate(() => !!document.querySelector('#dm-table')))) throw new Error('the DM window is no longer the DM');
+      });
+
+      await run.do('Back to the lobby stops a rejoin and keeps the seat: Rejoin is offered (1280x800 and 390x844)', async () => {
+        const dir = process.env.SMOKE_SHOTS ?? '/tmp/smoke-windows'; mkdirSync(dir, { recursive: true });
+        for (const size of [{ width: 1280, height: 800 }, { width: 390, height: 844 }]) {
+          await pl.setViewportSize(size);
+          // Hold the table's answer back so the rejoin is still going when the button is tapped.
+          await pl.evaluate(() => sessionStorage.setItem('smoke.hold', '1'));
+          await pl.reload({ waitUntil: 'commit' }).catch(() => {});
+          await waitShown(pl, '#lobby-stop', true, 15000);
+          if (!(await fits(pl, '#lobby-stop'))) throw new Error(`${size.width}: Back to the lobby does not fit`);
+          if (!/Rejoining table/.test(await text(pl, '#lobby-rejoining-text'))) throw new Error('the lobby does not say it is rejoining');
+          await pl.screenshot({ path: `${dir}/rejoining-${size.width}x${size.height}.png` });
+          await pl.click('#lobby-stop');
+          await waitShown(pl, '#lobby-remember'); await sleep(1500);
+          if (await shown(pl, '#lobby-rejoining')) throw new Error('still rejoining after Back to the lobby');
+          if (!(await text(pl, '#lobby-table')).includes('This window remembers')) throw new Error(`the lobby says: ${await text(pl, '#lobby-table')}`);
+          if ((await seat(pl))?.token !== plSeat.token) throw new Error('Back to the lobby forgot the seat');
+          if (await pl.evaluate(() => !!window.hextable?.state?.entities)) throw new Error('the window rejoined after it was stopped');
+          await pl.screenshot({ path: `${dir}/stopped-${size.width}x${size.height}.png` });
+          await pl.evaluate(() => sessionStorage.removeItem('smoke.hold'));
+          await pl.reload();       // the flag is gone: the window rejoins by itself again
+          await wait(pl, () => window.hextable?.state?.entities);
+        }
+        await pl.setViewportSize({ width: 1280, height: 800 });
       });
 
       await run.do('a dropped connection reconnects each window on its own, to its own seat', async () => {

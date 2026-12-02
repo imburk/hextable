@@ -2413,7 +2413,7 @@ function start(transport, map = null) {
     refresh();
   };
   T.on.welcome = (you) => {
-    SC.resync(); $('lobby').hidden = you.approved;
+    SC.resync(); $('lobby').hidden = you.approved; if (you.approved) $('lobby-rejoining').hidden = true;
     $('lobby-code').value = ''; saveFront();                    // the code did its job
     if (!you.approved) { $('lobby-remember').hidden = true; lobbyAt(['Join a table', `Table ${you.code}`, 'Waiting for the DM'], leaveWaiting); $('lobby-msg').textContent = `Table ${you.code}: waiting for the DM to let you in…`; }
   };
@@ -2424,6 +2424,7 @@ function start(transport, map = null) {
 // A table belongs to the window that joined it (#625): this window's own seat, or, for a window with none, the one the device used last, offered as a suggestion.
 function showLobby(msg = '') {
   const own = savedSession(), last = own ? null : lastSession(), sess = own ?? last, solo = hasSoloGame(windowSoloKey());
+  $('lobby-rejoining').hidden = true;
   $('lobby-remember').hidden = !sess;
   $('lobby-else').hidden = !last;
   if (own) { $('lobby-table').textContent = `This window remembers table ${own.code}.`; $('lobby-rejoin').textContent = 'Rejoin'; }
@@ -2441,6 +2442,14 @@ $('lobby-else').onclick = () => {
   if (last) $('lobby-code').value = last.code;
   $('lobby-msg').textContent = 'Enter your name and Join: the DM lets you in as a new seat.'; $('lobby-name').focus?.({ preventScroll: true });
 };
+// A reload rejoins by itself when this window has its OWN seat (#1164); the device's suggestion is only ever offered. "Back to the lobby" stops it and keeps the seat.
+function rejoinAtLoad(own) {
+  rejoinedLast = false; showLobby(); $('lobby-remember').hidden = true; $('lobby-else').hidden = true; $('lobby-rejoining').hidden = false;
+  $('lobby-rejoining-text').textContent = `Rejoining table ${own.code}\u2026`; $('lobby-msg').textContent = '';
+  lobbyBusy(true); $('lobby-stop').focus?.({ preventScroll: true });
+  start(serverTransport({ t: 'resume', code: own.code, token: own.token }));
+}
+$('lobby-stop').onclick = () => { T?.close?.(); T = null; S = null; PK.clear(); TL.skip(); lobbyBusy(false); showLobby(); };
 $('lobby-rejoin').onclick = () => { const own = savedSession(), sess = own ?? lastSession(); if (!sess) return showLobby(); rejoinedLast = !own; $('lobby-msg').textContent = `Rejoining table ${sess.code}\u2026`; start(serverTransport({ t: 'resume', code: sess.code, token: sess.token })); };
 $('lobby-forget').onclick = (ev) => twoTap(ev.currentTarget, 'Tap again to forget', '', () => { if (savedSession()) forgetSession(); else forgetLastSession(); showLobby('Table forgotten.'); });
 // A new solo game starts with the party chosen in the lobby (mycharacters.js); one that cannot be played is said, and nothing starts.
@@ -2522,5 +2531,6 @@ $('lobby-startover').onclick = (ev) => twoTap(ev.currentTarget, 'Tap again to cl
   let server = false;
   try { const r = await fetch('./api/ping', { cache: 'no-store' }); server = r.ok && (await r.json()).ok === true; } catch { /* no table server: solo */ }
   if (!server) { const key = await soloGuard(); if (key) start(localTransport({ saveKey: key })); return; }
-  showLobby();
+  const own = savedSession();
+  if (own) rejoinAtLoad(own); else showLobby();
 })();
