@@ -1504,6 +1504,7 @@ export const STEP_SENTENCES = {
   noCast({ st, at, depth, Who, say }) {
     const n = isObj(st.noCast) ? st.noCast : {};
     if (!ABILITIES.includes(n.save) || !isInt(n.every) || n.every < 1 || n.every > 365) this.bad(`Step ${at}: a noCast step names an ability for the save and 1 to 365 days between saves.`);
+    if (isInt(n.every)) this.num(`${at}.noCast.every`, n.every, 'days');
     say(`${Who} can't cast spells, and so can't take the Magic action to cast one. At the end of every ${n.every === 1 ? 'day' : `${n.every} days`} of the world's clock it repeats the ${String(n.save).toUpperCase()} save against the spell's save DC; a success ends it. A cast it tries is refused and nothing is spent.`);
     this.line('It also ends when Greater Restoration or Heal is cast on the creature; a Wish that ends it is the DM\'s to apply (`endEffect`). A Magic action that is not a cast (using a magic item, a master\'s command) is not stopped by the engine: the DM judges it.', depth + 1);
   },
