@@ -4474,8 +4474,8 @@ test("two holders: a hidden caster's second hold on a party creature, and the re
   assert.equal(r.plain.w.state.entities.fighter.cond.blinded.effect, r.hidden.w.state.entities.fighter.cond.blinded.effect, "the same effect id in both");
 });
 
-// The same, the hidden caster gone from the game in the plain world: the condition's `source` is then sent as the raw id (#1182, found here): it does not reproduce on main. It leaks only because the re-point can put a gone caster's id into `cond.source`, and is reachable only if a caster is deleted by hand while its effect is live (leaving play normally ends its effects first).
-test("two holders: a hidden caster gone from the game (todo #1182)", { todo: "#1182" }, () => {
+// The same, the hidden caster gone from the game in the plain world: the condition's `source` is then sent as the raw id before #1182 (found here): it did not reproduce on main. It leaks only because the re-point can put a gone caster's id into `cond.source`, and is reachable only if a caster is deleted by hand while its effect is live (leaving play normally ends its effects first).
+test("two holders: a hidden caster gone from the game (#1182)", () => {
   twin({ players: ["Pat"], seed: 7, setup: holdField, steps: [
     (w) => { w.must({ type: "startEncounter", center: { q: -3, r: 0 }, radius: 5 }); w.must({ type: "cast", actor: "wizard", spell: "blindness-deafness", target: "fighter", slot: 2 }); if (w.state.encounter) w.must({ type: "endEncounter" }); },
     { at: 0, by: "Pat", send: { t: "sync" } },

@@ -236,3 +236,13 @@ test("a timeline entry keeps its in-world time when it is redacted", () => {
   assert.deepEqual(viewEvents(entries, s, PLAYER).map((e) => e.t), [485, 486, 487]);
   assert.equal("t" in viewEvents([{ type: "rest" }], s, PLAYER)[0], false);
 });
+
+test("a condition's source gone from the game is sent as 'someone', not its id (#1182)", () => {
+  const s = newGame(3);
+  s.entities.fighter.cond.blinded = { source: "m99" };            // no such creature: its giver was deleted
+  s.entities.fighter.cond.prone = { source: "wizard" };           // a party member stays named
+  const c = view(s, PLAYER).entities.fighter.cond;
+  assert.equal(c.blinded.source, "someone");
+  assert.equal(c.prone.source, "wizard");
+  assert.ok(!JSON.stringify(view(s, PLAYER)).includes("m99"));
+});
