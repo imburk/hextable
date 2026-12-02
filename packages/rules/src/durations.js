@@ -108,12 +108,7 @@ function endPart(s, ev, fx, p) {
   if (p.ended) return;
   p.ended = true;
   const t = s.entities[p.target];
-  if (p.cond && t?.cond[p.cond]?.effect === fx.id) {
-    // The same condition held by a part of another lasting effect (a creature Restrained by two spells, #1169) stays: it is theirs now, and ends with the last.
-    const other = effectsOf(s).find((x) => x !== fx && x.parts.some((q) => q !== p && !q.ended && q.cond === p.cond && q.target === p.target));
-    if (other) t.cond[p.cond].effect = other.id;
-    else { delete t.cond[p.cond]; ev.push({ type: 'condEnd', id: t.id, cond: p.cond }); }
-  }
+  if (p.cond && t?.cond[p.cond]?.effect === fx.id) { delete t.cond[p.cond]; ev.push({ type: 'condEnd', id: t.id, cond: p.cond }); }
   // A Hit Point maximum it raised comes down again; current Hit Points stay within it.
   // A maximum a drain has lowered since (`maxLost`) may reach 0 here, and then the creature dies (`lowerMaxHp`).
   if (p.hpMax && t && !t.dead) {

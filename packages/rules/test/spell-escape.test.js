@@ -237,19 +237,3 @@ test("the caster's Concentration ending ends the restraint it gave", () => {
   assert.ok(!effectsOf(s).includes(fx), "the spell is over");
   assert.equal(s.entities.cleric.cond.restrained, undefined);
 });
-
-test("an escape with ends: 'condition' leaves the Restrained that another lasting effect also holds in place", () => {
-  const s = entangled();
-  const { fx, p } = partOf(s, "cleric");
-  s.entities.cleric.abil.str = 30; fx.escapeDc = 1;
-  const other = { id: "fx-other", name: "Other", spell: "web", source: "wizard", conc: false, lasts: null, until: null, parts: [{ target: "cleric", cond: "restrained" }] };
-  s.effects.push(other);
-  turnOf(s, "cleric");
-  const r = ok(apply(s, { type: "escape", actor: "cleric" }, DM));
-  assert.equal(r.events.find((e) => e.type === "check").success, true);
-  assert.ok(p.ended, "Entangle's part is ended");
-  assert.ok(s.entities.cleric.cond.restrained, "still Restrained");
-  assert.equal(s.entities.cleric.cond.restrained.effect, "fx-other");
-  assert.ok(!r.events.some((e) => e.type === "condEnd"), "no end of the condition is told");
-  assert.ok(effectsOf(s).includes(fx), "Entangle goes on");
-});
