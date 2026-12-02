@@ -6,10 +6,11 @@
 // of the state the screen holds and returns the engine's refusal in its words ('' when it would be accepted). The only thing read is what the
 // view sent: a creature the view did not send is not here, and nothing is guessed from ids or gaps. Every word that came from a person (an order,
 // a name) is escaped where it is drawn.
-import { inFight, current, hostile, targetsFor, up } from './shared/engine.js';
+import { inFight, current, hostile, targetsFor, up, FT } from './shared/engine.js';
 import { actionProfile } from './shared/effects.js';
 import { SPELLS, MONSTERS, CONTENT } from './shared/content/index.js';
 import { CHOICES } from './shared/content/schema.js';
+import { gridOf } from './shared/grid.js';
 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 const human = (s) => String(s ?? '').replace(/[-_]/g, ' ').replace(/^./, (c) => c.toUpperCase());
@@ -205,7 +206,8 @@ export function pickerHtml(S, e, open, dry) {
     }).join('');
     const standing = cmd.map((c) => orderText(c) && `${nameOf(S, c)}: ${orderText(c)}`).filter(Boolean);
     return wrap('Command which?', `${boxes}<label class="cc-order">Order <input type="text" data-cc-order maxlength="80" autocomplete="off" placeholder="guard the door (optional)" value="${esc(open.draft ?? '')}"></label>` +
-      `${standing.length ? `<small class="ap-s">Standing: ${esc(standing.join(' · '))}</small>` : ''}<button type="button" data-cc-send="command">Command</button>`);
+      `${standing.length ? `<small class="ap-s">Standing: ${esc(standing.join(' · '))}</small>` : ''}<button type="button" data-cc-send="command">Command</button>` +
+      cmd.filter((c) => c.bond.teleport).map((c) => btn(`data-cc-tp="${esc(c.id)}"`, `Teleport ${nameOf(S, c)} first…`, dry({ type: 'command', actor: e.id, ids: [c.id] }), ` <small>(up to ${esc(c.bond.teleport)} ft)</small>`)).join(''));
   }
   if (open.op === 'dismiss') {
     const list = [...mine.map((c) => ({ ...c })), ...pocket.map((p) => ({ ...p, inPocket: true }))];
@@ -287,6 +289,7 @@ export function initCompanions(ctx) {
     const fm = ctx.mode(), famArmed = fm?.kind === 'famAttack' && S0().entities[fm.familiar];
     const m = modeNow(), p = panel(), S = S0(), e = m && S.entities[m.actor];
     if (famArmed && !m) { p.hidden = true; return { area: [], targets: famTargets(fm), allies: [] }; }
+    if (fm?.kind === 'cmdTp' && !m) { p.hidden = true; return { area: tpReach(fm), targets: [], allies: [] }; }
     if (!m || !e) { p.hidden = true; if (p.dataset.sig) { p.dataset.sig = ''; p.textContent = ''; } return null; }
     const plan = summonPlan(S, e, m.id, m.slot), sp = SPELLS[m.id], slots = slotsFor(e, sp), miss = summonMissing(plan, m);
     // A long list (thirty forms) is a menu, a short one buttons: both are plain controls a keyboard and a thumb reach.
@@ -321,6 +324,12 @@ export function initCompanions(ctx) {
       if (why) { ctx.toast(why); return true; }                       // the engine's words; it stays armed for another target
       ctx.act(action); ctx.setMode(ctx.move); return true;
     }
+    if (mode.kind === 'cmdTp') {
+      if (!hex) return true;
+      const action = { type: 'command', actor: mode.actor, ids: [mode.id], ...(mode.order ? { order: mode.order } : {}), to: { q: hex.q, r: hex.r } }, why = dryNow(action);
+      if (why) { ctx.toast(why); return true; }                       // the engine's words; it stays armed for another space
+      ctx.act(action); ctx.setMode(ctx.move); return true;
+    }
     if (mode.kind === 'recall') {
       if (!hex) return true;
       const action = { type: 'recall', actor: mode.actor, id: mode.id, at: { q: hex.q, r: hex.r } }, why = dryNow(action);
@@ -349,14 +358,20 @@ export function initCompanions(ctx) {
   // A familiar's attack armed: whom it can reach (the engine's list for the familiar's own action), and the words for the hint.
   const famTargets = (mode) => { const S = S0(), f = S.entities[mode.familiar]; if (!f) return []; try { return targetsFor(S, f, { action: mode.attack }).filter((id) => S.entities[id] && hostile(S.entities[id], S.entities[mode.actor])); } catch { return []; } };
   const famHint = (mode) => { const S = S0(), n = famTargets(mode).length; return n ? `${mode.label}: tap a target` : `${mode.label}: nobody within its reach`; };
+  // The spaces a commanded teleport may name: those within the companion's `bond.teleport` feet of where it stands (the engine judges each tap).
+  const tpReach = (mode) => {
+    const S = S0(), c = S.entities[mode.id]; if (!c?.bond?.teleport) return [];
+    const G = gridOf(S.map), n = Math.ceil(c.bond.teleport / FT);
+    return [...G.range(c.pos, n)].filter((h) => G.dist(c.pos, h) <= n && !(h.q === c.pos.q && h.r === c.pos.r)).map((h) => `${h.q},${h.r}`);
+  };
   // The hint line for an armed recall.
-  const hintFor = (mode) => (mode.kind === 'famAttack' ? famHint(mode) : mode.kind === 'recall' ? `Tap a space within 30 ft of ${S0().entities[mode.actor]?.name ?? 'the caster'} to call ${mode.name} back` : '');
+  const hintFor = (mode) => (mode.kind === 'cmdTp' ? `Tap a space within ${S0().entities[mode.id]?.bond?.teleport ?? 0} ft of ${S0().entities[mode.id]?.name ?? 'it'} to teleport it there and command it` : mode.kind === 'famAttack' ? famHint(mode) : mode.kind === 'recall' ? `Tap a space within 30 ft of ${S0().entities[mode.actor]?.name ?? 'the caster'} to call ${mode.name} back` : '');
 
   // ---- the rows' own controls, bound on the panes that carry them ----
   function bindPane(pane) {
     pane.addEventListener('click', (ev) => {
       const S = S0(), e = S.entities[ctx.selected()]; if (!e) return;
-      const t = ev.target.closest('[data-cc-cancel],[data-cc-send],[data-cc-dismiss],[data-cc-recall],[data-cc-mount],[data-cc-auto]'); if (!t) return;
+      const t = ev.target.closest('[data-cc-cancel],[data-cc-send],[data-cc-tp],[data-cc-dismiss],[data-cc-recall],[data-cc-mount],[data-cc-auto]'); if (!t) return;
       const send = (a) => { const why = dryNow(a); if (why && !/^Pick a space/.test(why)) return ctx.toast(why); open = null; ctx.act(a); ctx.render(); };
       if (t.dataset.ccCancel !== undefined) { open = null; return ctx.render(); }
       if (t.getAttribute('aria-disabled') === 'true') { const w = t.querySelector('.ap-why')?.textContent; return w && ctx.toast(w); }
@@ -366,6 +381,7 @@ export function initCompanions(ctx) {
         const text = (pane.querySelector('[data-cc-order]')?.value ?? '').trim();
         return send({ type: 'command', actor: e.id, ids, ...(text ? { order: text } : {}) });
       }
+      if (t.dataset.ccTp) { const order = (pane.querySelector('[data-cc-order]')?.value ?? '').trim(); open = null; return ctx.setMode({ kind: 'cmdTp', actor: e.id, id: t.dataset.ccTp, order }); }
       if (t.dataset.ccDismiss) return send({ type: 'dismiss', actor: e.id, id: t.dataset.ccDismiss, ...(t.dataset.forever ? { forever: true } : {}) });
       if (t.dataset.ccMount) return send({ type: 'mount', actor: e.id, mount: t.dataset.ccMount });
       if (t.dataset.ccAuto) { const c = S.entities[t.dataset.ccAuto]; return c && send({ type: 'companion', actor: c.id, auto: !c.bond?.auto }); }

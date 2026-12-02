@@ -1359,7 +1359,7 @@ function refresh() {
   if (mode.kind === 'place') hint = gridWords(`Tap a hex to place ${name(selId)}`, gridOf(S.map));
   if (mode.kind === 'encounter') hint = gridWords('Tap the hex where the fight breaks out', gridOf(S.map));
   if (mode.kind === 'follow') hint = `Tap the party member ${name(selId)} should follow`;
-  if (mode.kind === 'recall' || mode.kind === 'famAttack') hint = CP.hintFor(mode);
+  if (mode.kind === 'recall' || mode.kind === 'famAttack' || mode.kind === 'cmdTp') hint = CP.hintFor(mode);
   if (mode.kind === 'legendary') hint = LG.hintFor(mode);
   { const h = CP.render(); if (h) { hl.area = h.area; hl.targets = h.targets; hl.allies = h.allies; } }
   { const h = LG.render(); if (h) { hl.move = h.move; hl.moveBand = h.moveBand; hl.area = h.area; hl.targets = h.targets; } }
