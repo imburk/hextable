@@ -19,6 +19,7 @@ import { derive } from "../../rules/src/derive.js";
 import { aiStep } from "../../rules/src/ai.js";
 import { submerged } from "../../rules/src/space.js";
 import { startEffect } from "../../rules/src/durations.js";
+import { layLine } from "../../rules/src/engine/world.js";
 import { rand } from "../../rules/src/rng.js";
 import { describe, diffStreams, twin, twinRun } from "./twin.js";
 
@@ -1354,6 +1355,48 @@ test("gust of wind: a party creature that walks toward the hidden caster is sent
     // Spawned outside the arena (one spawned inside joins the fight and is revealed), then stood where its line covers the walk and it is east of the fighter.
     hide: (w) => { w.must({ type: "spawn", monster: "goblin-warrior", at: { q: -9, r: -3 }, name: "Ghost", hidden: true }); const g = byName(w, "Ghost"); g.pos = { ...g.pos, q: 9, r: 0 }; gustOf(w, "Ghost"); },
     plain: (w) => { burn(w, { q: -9, r: -3 }); },
+  });
+});
+
+// ---- Gust of Wind (#1189): a hidden caster's Line that goes with it, walks and turns ----
+// The Line is drawn to the party whoever cast it, so moving it with its caster (or turning it) would draw where the hidden caster walked and which way it faces. The engine leaves the Line where the players
+// were last shown it and tells the DM alone (engine/world.js `layLine`, `lineGuarded`). Both worlds have the hidden Ghost and its Line; they differ in where the Ghost walks to and which way it then turns the Line.
+// Without the guard the Line the players are sent follows the Ghost, so the two worlds send different cells.
+const lineOf = (w, caster) => {
+  const g = byName(w, caster), fx = startEffect(w.state, { name: "Gust of Wind", spell: "gust-of-wind", source: g.id, conc: true, duration: "1 minute", level: 2 });
+  fx.parts.push({ target: g.id, ends: { on: "concentration" } });
+  const area = { shape: "line", size: 60, width: 10 };
+  fx.zone = { area: { ...area }, on: ["turnEnd"], hexes: [], origin: { ...g.pos }, spare: [], steps: [], src: { name: "Gust of Wind" }, last: {} };
+  fx.terrain = { area: { ...area }, hexes: [], origin: { ...g.pos }, cost: 2, toward: true };
+  fx.line = { dir: { q: -1, r: 0 }, at: { q: 99, r: 99, z: 0 }, cast: null };      // `at` is somewhere else, so the first look lays it out from the Ghost's place
+  layLine(w.state, [], fx, g);
+  return fx;
+};
+test("gust of wind: a hidden caster that walks and turns its Line is told to the players as it would be if it stood still", () => {
+  twin({
+    players: ["Pat", "Sam"],
+    setup(w) {
+      const s = w.state;
+      for (const id of Object.keys(s.entities)) if (s.entities[id].side !== "party") delete s.entities[id];
+      for (const k of Object.keys(s.map.levels[0].tiles)) s.map.levels[0].tiles[k] = { t: "grass" };
+      w.must({ type: "setting", key: "autoEngage", value: false });
+      for (const [id, q, r] of [["fighter", 0, 0], ["rogue", -8, 0], ["cleric", -8, 1], ["wizard", -8, 2]]) w.must({ type: "place", actor: id, to: { q, r } });
+      Object.assign(s.entities.fighter, { owner: w.ids.Pat, ownerName: "Pat", hp: 500, maxHp: 500 });
+      Object.assign(s.entities.cleric, { owner: w.ids.Sam, ownerName: "Sam" });
+      w.must({ type: "spawn", monster: "goblin-warrior", at: { q: 9, r: -3 }, name: "Ghost", hidden: true });
+      w.must({ type: "place", actor: byName(w, "Ghost").id, to: { q: 9, r: 0 } });
+      w.fx = lineOf(w, "Ghost");
+      w.putIn();
+    },
+    steps: [
+      { by: "dm", act: (w) => ({ type: "place", actor: byName(w, "Ghost").id, to: w.dest }) },
+      { by: "dm", act: (w) => ({ type: "again", actor: byName(w, "Ghost").id, effect: w.fx.id, hex: w.turnTo }) },
+      { by: "Pat", act: { type: "move", actor: "fighter", to: { q: 3, r: 0 } }, allowError: true },
+      { by: "Sam", act: { type: "say", as: "cleric", text: "Anything?" } },
+    ],
+  }, {
+    hide: (w) => { w.dest = { q: 8, r: 5 }; w.turnTo = { q: 8, r: 6 }; },
+    plain: (w) => { w.dest = { q: 6, r: -5 }; w.turnTo = { q: 5, r: -5 }; },
   });
 });
 
