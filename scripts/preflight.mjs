@@ -188,6 +188,38 @@ export function sizeProblems(cwd, base, head = null) {
 
 // ---- running ----
 const clip = (s, n = 200) => (s.length > n ? s.slice(0, n - 1) + '…' : s);
+// ---- duplicated spec text (#1184): a merge that mangles an appended section repeats headings or list items ----
+// In one spec's text: no `##`/`###` heading text twice, no numbered item line (longer than 60 characters, trimmed) twice verbatim.
+// Short items ("1. **Tests.**") legitimately repeat across sections, so they are not counted. Fenced code blocks are skipped.
+// Returns [{ kind: 'heading' | 'item', text, lines }]; `allowed` is a list of heading or item texts that may repeat.
+export const SPEC_ITEM_MIN = 60;
+export function specDupes(text, allowed = []) {
+  const seen = { heading: new Map(), item: new Map() };
+  let fence = false;
+  text.split('\n').forEach((l, i) => {
+    if (/^\s*(```|~~~)/.test(l)) { fence = !fence; return; }
+    if (fence) return;
+    const h = l.match(/^#{2,3} +(.*\S)/);
+    const t = l.trim();
+    const kind = h ? 'heading' : /^\d+[.)] /.test(t) && t.length > SPEC_ITEM_MIN ? 'item' : null;
+    if (!kind) return;
+    const key = h ? h[1].trim() : t;
+    if (allowed.includes(key)) return;
+    if (!seen[kind].has(key)) seen[kind].set(key, []);
+    seen[kind].get(key).push(i + 1);
+  });
+  const out = [];
+  for (const kind of ['heading', 'item']) for (const [text, lines] of seen[kind]) if (lines.length > 1) out.push({ kind, text, lines });
+  return out;
+}
+export function specDupeProblems(root, allowed = {}) {
+  const dir = join(root, 'docs/specs'), out = [];
+  for (const n of readdirSync(dir).filter((f) => f.endsWith('.md')).sort())
+    for (const d of specDupes(readFileSync(join(dir, n), 'utf8'), allowed[n] || []))
+      out.push(`docs/specs/${n}: ${d.kind} repeated on lines ${d.lines.join(', ')}: ${d.text.length > 70 ? d.text.slice(0, 70) + '...' : d.text}`);
+  return out;
+}
+
 function run(cmd, args, env) {
   const t = Date.now();
   const r = spawnSync(cmd, args, { cwd: ROOT, encoding: 'utf8', maxBuffer: 1 << 28, env: { ...process.env, ...env }, timeout: 20 * 60 * 1000 });
@@ -243,6 +275,8 @@ function main() {
   if (!stage('file sizes', !big.length, Math.round((Date.now() - t1) / 1000), big.slice(0, 8))) stop('file sizes');
   let r = run('grep', ['-rnI', '--exclude-dir=node_modules', '^<<<<<<<', 'docs', 'packages', 'scripts']);
   if (!stage('conflict markers', r.status === 1, r.secs, r.status === 1 ? [] : r.stdout.split('\n').filter(Boolean).slice(0, 5))) stop('conflict markers');
+  const dupes = specDupeProblems(ROOT);
+  if (!stage('spec duplicates', !dupes.length, null, dupes.slice(0, 8))) stop('spec duplicates');
   const smokeFiles = ['scripts/smoke.mjs', ...readdirSync(join(ROOT, 'scripts/smoke')).filter((n) => n.endsWith('.mjs')).map((n) => `scripts/smoke/${n}`)];
   const bad = smokeFiles.filter((f) => spawnSync('node', ['--check', f], { cwd: ROOT }).status !== 0);
   if (!stage('node --check smoke', !bad.length, null, bad.map((f) => `bad: ${f}`))) stop('node --check smoke');
