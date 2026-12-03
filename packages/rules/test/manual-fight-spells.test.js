@@ -137,7 +137,10 @@ test("Power Word Heal: all Hit Points back, the five conditions end, a Prone cre
   spawn(s, "goblin-warrior", 9, 0); fight(s); turnOf(s, "cleric");
   Object.assign(f, { hp: 1 }); Object.assign(f.cond, { charmed: true, frightened: true, paralyzed: true, poisoned: true, stunned: true, blinded: true, prone: true });
   const r = ok(apply(s, { type: "cast", actor: "cleric", spell: "power-word-heal", slot: 9, target: f.id }, DM));
-  assert.equal(f.hp, f.maxHp, "all of them, no more");
+  assert.equal(f.hp, f.maxHp, "all of them, no more (the maximum here is under 70)");
+  const big = field(); Object.assign(big.entities.fighter, { hp: 1, maxHp: 300 }); big.entities.cleric.spells.push("power-word-heal");
+  ok(apply(big, { type: "cast", actor: "cleric", spell: "power-word-heal", slot: 9, target: "fighter" }, DM));
+  assert.equal(big.entities.fighter.hp, 71, "the engine's heal stops at 70; the DM restores the rest");
   for (const c of ["charmed", "frightened", "paralyzed", "poisoned", "stunned"]) assert.equal(f.cond[c], undefined, c);
   assert.equal(f.cond.blinded, true, "Blinded is not on the list");
   assert.ok(f.cond.prone, "standing is the creature's Reaction, which the DM allows");

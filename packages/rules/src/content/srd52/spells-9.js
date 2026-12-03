@@ -83,14 +83,14 @@ export const spells9 = [
     duration: "instant", concentration: false, ritual: false,
     target: {"creature":{"count":1}},
     effects: [
-      {"heal":"+9999"},
+      {"heal":"+70"},
       {"cure":["charmed","frightened","paralyzed","poisoned","stunned"]},
-      {"manual":"Power Word Heal: if the creature is Prone it can use its Reaction to stand up. The engine does not give a creature a Reaction outside its own turn for that, so the DM lets the creature stand (its Reaction, no cost in Speed) if it wants to."},
+      {"manual":"Power Word Heal: the spell restores every Hit Point, and the engine's heal step can give no more than 70 in one step (the largest flat number the SRD's own entries use, which the homebrew limits are drawn from), so if the creature is still below its maximum afterwards the DM raises it to the maximum. If the creature is Prone it can also use its Reaction to stand up; the engine does not give a creature a Reaction outside its own turn for that, so the DM lets it stand (no cost in Speed) if it wants to."},
     ],
     kinds: ["healing"],
     roll: "none",
     tier: "assist", checked: true,
-    text: "A visible creature in range regains all its Hit Points (the engine heals it more than any creature can hold, and its maximum stops it there), and its Charmed, Frightened, Paralyzed, Poisoned and Stunned conditions end. The DM lets a Prone creature use its Reaction to stand up.",
+    text: "A visible creature in range regains all its Hit Points, and its Charmed, Frightened, Paralyzed, Poisoned and Stunned conditions end. The engine heals 70 Hit Points (the largest flat heal the pack carries, as Heal's): the DM restores any that are still missing, and lets a Prone creature use its Reaction to stand up.",
   },
   {
     id: "power-word-kill", name: "Power Word Kill", source: "SRD 5.2.1",
