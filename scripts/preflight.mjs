@@ -73,9 +73,62 @@ export function patternFired(line, hit, added) {
   return null;
 }
 
+// ---- content entries (#1200): the ids of the entries a diff touches, and the tests that name them ----
+// An entry is the outermost object literal holding its own `id: "<id>"`; nested ids (a monster's action) belong to it. Read as text:
+// braces are counted outside strings, comments and template literals. Returns [{ id, from, to }] (1-based, inclusive lines).
+export function entriesOf(text) {
+  const out = [], stack = [];
+  let line = 1, i = 0;
+  const n = text.length;
+  while (i < n) {
+    const c = text[i], d = text[i + 1];
+    if (c === '\n') { line++; i++; continue; }
+    if (c === '/' && d === '/') { while (i < n && text[i] !== '\n') i++; continue; }
+    if (c === '/' && d === '*') { i += 2; while (i < n && !(text[i] === '*' && text[i + 1] === '/')) { if (text[i] === '\n') line++; i++; } i += 2; continue; }
+    if (c === '"' || c === "'" || c === '`') {
+      const start = i; i++;
+      while (i < n && text[i] !== c) { if (text[i] === '\\') i++; else if (text[i] === '\n') line++; i++; }
+      i++;
+      continue;
+    }
+    if (c === '{') { stack.push({ from: line, id: undefined, depth: stack.length }); i++; continue; }
+    if (c === '}') {
+      const o = stack.pop(); i++;
+      if (o && o.id !== undefined && !stack.some((s) => s.id !== undefined)) out.push({ id: o.id, from: o.from, to: line });
+      continue;
+    }
+    if (c === 'i' && d === 'd' && stack.length && !/[\w$.]/.test(text[i - 1] || ' ')) {
+      const m = /^id:\s*(["'`])([^"'`\n]+)\1/.exec(text.slice(i, i + 120));
+      const top = stack[stack.length - 1];
+      if (m && top.id === undefined) top.id = m[2];
+    }
+    i++;
+  }
+  return out;
+}
+// hunks of a -U0 diff of one file: [{ oldFrom, oldCount, newFrom, newCount }]
+export function hunksOf(diff) {
+  return [...diff.matchAll(/^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/gm)].map((m) => ({ oldFrom: +m[1], oldCount: m[2] === undefined ? 1 : +m[2], newFrom: +m[3], newCount: m[4] === undefined ? 1 : +m[4] }));
+}
+// the ids whose lines a change touches: removed lines are looked up in the base text, added lines in the head text
+export function touchedIds(baseText, headText, hunks) {
+  const ids = new Set();
+  const mark = (entries, from, count) => { const to = from + Math.max(count, 1) - 1; for (const e of entries) if (e.from <= to && e.to >= from) ids.add(e.id); };
+  const b = entriesOf(baseText || ''), h = entriesOf(headText || '');
+  for (const k of hunks) {
+    if (k.oldCount > 0) mark(b, k.oldFrom, k.oldCount);
+    if (k.newCount > 0) mark(h, k.newFrom, k.newCount);
+  }
+  return ids;
+}
+export const ID_HUB = 15;       // an id more test files name than this is not expanded
+export const CONTENT_RE = /^packages\/rules\/src\/content\/srd52\/.*\.js$/;
+const quoted = (text, id) => ['"', "'", '`'].some((q) => text.includes(q + id + q));
+
 // ---- the picks. changed: repo-relative files. refs: Map test file -> files it refers to. ----
-export function pick(changed, { map, registry, refs, added = null }) {
-  const tests = new Map(), smoke = new Map(), hubs = new Map();
+// ids: Map entry id -> changed content file; texts: Map test file -> its text (both optional, for the entry rule).
+export function pick(changed, { map, registry, refs, added = null, ids = null, texts = null }) {
+  const tests = new Map(), smoke = new Map(), hubs = new Map(), idHubs = new Map();
   const add = (m, k, why) => { if (!m.has(k)) m.set(k, []); if (!m.get(k).includes(why)) m.get(k).push(why); };
   const isTest = (f) => /^packages\/[^/]+\/test\/[^/]+\.test\.js$/.test(f);
   for (const f of changed) {
@@ -100,7 +153,12 @@ export function pick(changed, { map, registry, refs, added = null }) {
     if (who.length > HUB) { hubs.set(f, who.length); continue; }
     for (const t of who) add(tests, t, `imports ${f}`);
   }
-  return { tests, smoke, hubs };
+  if (ids && texts) for (const id of ids.keys()) {
+    const who = [...texts].filter(([t, x]) => isTest(t) && quoted(x, id)).map(([t]) => t);
+    if (who.length > ID_HUB) { idHubs.set(id, who.length); continue; }
+    for (const t of who) add(tests, t, `names entry ${id}`);
+  }
+  return { tests, smoke, hubs, idHubs };
 }
 
 // ---- git ----
@@ -124,6 +182,33 @@ function addedOf(base, head) {
   const out = addedLines(r.stdout);
   if (!head) for (const f of git(['ls-files', '--others', '--exclude-standard']).stdout.split('\n').filter(Boolean)) {
     try { out.set(f, readFileSync(join(ROOT, f), 'utf8').split('\n')); } catch { /* unreadable: no lines */ }
+  }
+  return out;
+}
+
+// ids of the content entries the change touches: Map id -> file. Reads the base and head versions of each changed content file.
+function touchedEntries(base, head, changed) {
+  const mb = head ? `${base}...${head}` : git(['merge-base', base, 'HEAD']).stdout.trim();
+  const baseRef = head ? git(['merge-base', base, head]).stdout.trim() : mb;
+  const out = new Map();
+  for (const f of changed.filter((x) => CONTENT_RE.test(x))) {
+    const d = git(['diff', '-U0', '--no-color', '--no-ext-diff', mb, '--', f]);
+    if (d.status !== 0) continue;
+    const old = git(['show', `${baseRef}:${f}`]);
+    let now = null;
+    if (head) { const r = git(['show', `${head}:${f}`]); now = r.status === 0 ? r.stdout : ''; }
+    else { try { now = readFileSync(join(ROOT, f), 'utf8'); } catch { now = ''; } }
+    for (const id of touchedIds(old.status === 0 ? old.stdout : '', now, hunksOf(d.stdout))) if (!out.has(id)) out.set(id, f);
+  }
+  return out;
+}
+
+function testTexts() {
+  const out = new Map();
+  for (const pkg of readdirSync(join(ROOT, 'packages'))) {
+    const dir = join(ROOT, 'packages', pkg, 'test');
+    if (!existsSync(dir)) continue;
+    for (const n of readdirSync(dir)) if (/\.test\.js$/.test(n)) out.set(`packages/${pkg}/test/${n}`, readFileSync(join(dir, n), 'utf8'));
   }
   return out;
 }
@@ -288,7 +373,8 @@ function main() {
   const registry = parseRegistry(readFileSync(join(ROOT, 'scripts/smoke.mjs'), 'utf8'));
   let changed;
   try { changed = changedFiles(base, head); } catch (e) { console.log('preflight: ' + e.message); process.exit(2); }
-  const { tests, smoke, hubs } = pick(changed, { map, registry, refs: testRefs(), added: map.some((l) => l.pattern != null) ? addedOf(base, head) : null });
+  const ids = touchedEntries(base, head, changed);
+  const { tests, smoke, hubs, idHubs } = pick(changed, { map, registry, refs: testRefs(), added: map.some((l) => l.pattern != null) ? addedOf(base, head) : null, ids, texts: ids.size ? testTexts() : null });
   console.log(`changed: ${changed.length} files (${base}...${head || 'working tree'})`);
   const byWhy = new Map();
   for (const [t, whys] of tests) { const k = whys.join('; '); if (!byWhy.has(k)) byWhy.set(k, []); byWhy.get(k).push(t.replace(/^packages\/(\w+)\/test\//, '$1/')); }
@@ -296,6 +382,7 @@ function main() {
   for (const [k, ts] of byWhy) console.log(`  [${k}] ${ts.join(' ')}`);
   console.log(`smoke: ${smoke.size ? [...smoke].map(([p, w]) => `${p} (${w.join('; ')})`).join(', ') : 'none'}${withSmoke ? '' : '  (only with --smoke)'}`);
   if (hubs.size) console.log(`not expanded (imported by more than ${HUB} tests): ${[...hubs].map(([f, n]) => `${f} ${n}`).join(', ')}`);
+  if (idHubs.size) console.log(`entries not expanded (named by more than ${ID_HUB} tests): ${[...idHubs].map(([id, n]) => `${id} ${n}`).join(', ')}`);
   if (list) return;
 
   console.log('--');
