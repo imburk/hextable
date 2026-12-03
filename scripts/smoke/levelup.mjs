@@ -107,6 +107,54 @@ async function solo(browser, url, label, opts, touch) {
   });
 }
 
+async function levelCard(browser, url, label, opts, touch) {
+  await scenario(label, async (run) => {
+    const ctx = await browser.newContext(opts);
+    const tag = touch ? 'phone' : 'desktop';
+    try {
+      const page = await ctx.newPage(); run.watch(page);
+      const tap = (sel) => (touch ? page.locator(sel).tap() : page.locator(sel).click());
+      await run.do('solo: Done on the rewards form puts no card up (that is why the playtest saw a log line), and the level card stays on the map instead', async () => {
+        await open(page, url); await playSolo(page); await closePanels(page);
+        await page.evaluate(() => { document.getElementById('dm-auto').checked = false; });
+        await page.evaluate(WIN);
+        await wait(page, () => !window.hextable.state.encounter && window.hextable.state.conclusion);
+        await page.evaluate(() => window.hextable.act({ type: 'conclusion', edit: { bonus: [{ amount: 1200, reason: 'Smoke' }] } }));
+        if (!(await shown(page, '#cc [data-cc="publish"]'))) await page.evaluate(() => document.getElementById('cc-chip').click());      // the form waits as a line at first
+        await waitShown(page, '#cc [data-cc="publish"]');
+        await tap('#cc [data-cc="publish"]');
+        await calm(page);
+        await waitShown(page, '#level-card .lu-go');
+        if (await shown(page, '#cc')) throw new Error('the rewards card is up in solo after Done');
+        const n = await page.$$eval('#level-card .lu-go', (b) => b.filter((x) => !x.disabled && x.getBoundingClientRect().height >= 44).length);
+        if (n !== 4) throw new Error(`${n} live Level up buttons of 44 px on the level card, not 4`);
+        const c = await box(page, '#level-card');
+        if (c.l < 0 || c.r > c.vw || c.t < 0 || c.b > c.vh) throw new Error(`the level card is off the screen: ${JSON.stringify(c)}`);
+        await shot(page, `levelcard-${tag}-1`);
+      });
+      await run.do('a menu takes the card away and closing it brings it back; Level up opens the screen with the card out of the way', async () => {
+        await openMenu(page, 'sheet');
+        if (await shown(page, '#level-card')) throw new Error('the level card is over the drawer');
+        await closeMenu(page);
+        await waitShown(page, '#level-card');
+        await tap('#level-card [data-levelup="fighter"]');
+        await waitShown(page, '#qb');
+        if (await shown(page, '#level-card')) throw new Error('the level card is over the level-up screen');
+        await tap('#qb-save');
+        await wait(page, () => window.hextable.state.entities.fighter.level === 2);
+        await waitShown(page, '#qb', false);
+        await waitShown(page, '#level-card');
+        const left = await page.$$eval('#level-card .lu-go', (b) => b.length);
+        if (left !== 3) throw new Error(`${left} rows left, not 3`);
+      });
+      await run.do('the x puts it away until another level is ready', async () => {
+        await tap('#level-card [data-lc="close"]');
+        await waitShown(page, '#level-card', false);
+      });
+    } finally { await ctx.close(); }
+  });
+}
+
 async function player(browser, url) {
   await scenario('level up for a phone player at a table: the line and a button that is off, with the reason on the page', async (run) => {
     const hostCtx = await browser.newContext({ viewport: { width: 1280, height: 800 } });
@@ -176,5 +224,7 @@ async function player(browser, url) {
 export default async function (browser, url) {
   await solo(browser, url, 'level up in solo at 1280x800 with a mouse', { viewport: { width: 1280, height: 800 } }, false);
   await solo(browser, url, 'level up in solo at 390x844 with touch', { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true }, true);
+  await levelCard(browser, url, 'the level card in solo at 1280x800 with a mouse', { viewport: { width: 1280, height: 800 } }, false);
+  await levelCard(browser, url, 'the level card in solo at 390x844 with touch', { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true }, true);
   await player(browser, url);
 }

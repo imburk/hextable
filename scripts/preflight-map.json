@@ -163,6 +163,12 @@
     "why": "DM tools is the seven screens of one-token-menu.md Decision 4d; a new screen fails menusections (missed by preflight on #1226; the branch shards caught it)"
   },
   {
+    "when": ["packages/client/levelup.js", "packages/client/conclusion.css"],
+    "tests": ["packages/client/test/levelup.test.js", "packages/client/test/hostcard.test.js"],
+    "smoke": ["levelup", "rewards", "legendary", "homebrew-table"],
+    "why": "the level card appears by itself over every table that wins a fight; it must give way to the drawer and menus like the host card (#1250)"
+  },
+  {
     "when": ["packages/client/hostcard.js"],
     "tests": ["packages/client/test/hostcard.test.js", "packages/client/test/menusections.test.js"],
     "smoke": ["legendary", "homebrew-table", "rewards"],

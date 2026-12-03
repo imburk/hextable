@@ -38,3 +38,42 @@ export function levelUpChip(S, e, { dm = false } = {}) {
     + `<button type="button" class="lu-go" data-levelup="${esc(e.id)}" aria-label="Level up ${esc(e.name)}"${why ? ` disabled aria-describedby="${esc(id)}"` : ''}>Level up</button>`
     + (why ? `<span class="lu-why" id="${esc(id)}">${esc(why)}</span>` : '') + '</div>';
 }
+
+// ---- The level card (#1250): a card that stays until used or dismissed, wherever the XP came from ----
+// Who is ready and may be told of it: for the DM (and solo) any party character, for a player only their own. Not in a fight (the sheet says it waits).
+// `dismissed` is a Set of keys from `levelKey`; a key names the character and the level, so the next level asks again.
+export const levelKey = (e) => `${e.id}:${levelNext(e)}`;
+export function levelWho(S, { dm = false, userId = null, dismissed = new Set() } = {}) {
+  const inFight = new Set((S?.encounter?.order ?? []).map((o) => o.id));
+  return Object.values(S?.entities ?? {}).filter((e) => e.kind === 'pc' && !e.dead && levelReady(e) && !inFight.has(e.id) && !dismissed.has(levelKey(e))
+    && (dm ? e.side === 'party' || e.owner === userId : e.owner === userId));
+}
+export function levelCardHtml(S, list, { dm = false } = {}) {
+  return `<div class="lc-head"><b>${list.length === 1 ? 'Ready to level up' : `${list.length} ready to level up`}</b><button type="button" class="lc-x" data-lc="close" aria-label="Dismiss">&times;</button></div>`
+    + list.map((e) => { const why = levelUpWhy(S, e, { dm }), id = `lc-why-${e.id}`;
+      return `<div class="lc-row"><span class="lu-line">${esc(e.name)}: level ${levelNext(e)}</span>`
+        + `<button type="button" class="lu-go" data-levelup="${esc(e.id)}" aria-label="Level up ${esc(e.name)}"${why ? ` disabled aria-describedby="${esc(id)}"` : ''}>Level up</button>`
+        + (why ? `<span class="lu-why" id="${esc(id)}">${esc(why)}</span>` : '') + '</div>'; }).join('');
+}
+
+// The card. It gives way to the drawer and menus the way the host card does (CSS, and a class check here so a screen reader loses it too).
+export function initLevelCard({ state, isDM, userId, levelUp }) {
+  const box = document.createElement('div'); box.id = 'level-card'; box.className = 'level-card'; box.hidden = true; box.setAttribute('role', 'region'); box.setAttribute('aria-label', 'Level up');
+  document.body.append(box);
+  const dismissed = new Set(); let sig = '';
+  const covered = () => /\b(drawer-open|drawer-modal|rp-open|cc-open|editing)\b/.test(document.body.className) || document.getElementById('qb')?.hidden === false;
+  const paint = () => {
+    const S = state(), list = S ? levelWho(S, { dm: isDM(), userId: userId(), dismissed }) : [];
+    const html = list.length ? levelCardHtml(S, list, { dm: isDM() }) : '';
+    box.hidden = !list.length || covered();
+    if (html !== sig) { sig = html; box.innerHTML = html; }
+  };
+  box.addEventListener('click', (ev) => {
+    const b = ev.target.closest('button'); if (!b || b.disabled) return;
+    if (b.dataset.lc === 'close') { for (const e of levelWho(state(), { dm: isDM(), userId: userId(), dismissed })) dismissed.add(levelKey(e)); paint(); }
+    else if (b.dataset.levelup) levelUp(b.dataset.levelup);
+  });
+  // A menu or drawer opening or closing changes the body's class: the card follows it.
+  new MutationObserver(paint).observe(document.body, { attributes: true, attributeFilter: ['class'] });
+  return { sync: paint, reset() { dismissed.clear(); sig = ''; box.hidden = true; box.textContent = ''; } };
+}

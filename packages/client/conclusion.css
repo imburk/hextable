@@ -51,3 +51,13 @@ body.editing #cc, body.editing #cc-chip, body.editing #cc-wait { display: none; 
 /* The card is taller than its window with several foes and bonus lines (#1240): the form scrolls inside the card and the buttons stay pinned to its foot. */
 .cc-actions { position: sticky; bottom: -16px; z-index: 1; margin: 14px -16px -16px; padding: 10px 16px 16px; background: var(--panel-2); border-top: 1px solid var(--line); }
 .cc-actions { gap: 6px; } .cc-actions button { flex: 1 1 96px; padding-inline: 6px; }
+/* The level card (#1250, levelup.js): a small card at the top that stays until used or dismissed; it gives way to the drawer, menus, the rewards card and the build screen. */
+.level-card { position: fixed; z-index: 12; left: 50%; top: calc(max(10px, env(safe-area-inset-top)) + 58px); transform: translateX(-50%); width: min(360px, calc(100% - 24px)); max-height: 40%; overflow-y: auto; margin: 0; padding: 8px 10px; background: var(--panel-2); color: var(--ink); border: 2px solid var(--line); border-top: 4px solid var(--accent); box-shadow: 0 6px 24px #0008; }
+.level-card[hidden] { display: none; }
+.lc-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.lc-x { min-width: 44px; min-height: 44px; padding: 0; font-size: 22px; }
+.lc-row { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 10px; }
+.lc-row .lu-line { flex: 1 1 auto; }
+.lc-row .lu-go { flex: 0 0 auto; min-height: 44px; padding: 0 16px; }
+.lc-row .lu-why { flex: 1 1 100%; font-size: 12.5px; }
+body.drawer-open .level-card, body.drawer-modal .level-card, body.rp-open .level-card, body.cc-open .level-card, body.editing .level-card, body:has(#host-card:not([hidden])) .level-card, body:has(#qb:not([hidden])) .level-card { display: none; }
