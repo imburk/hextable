@@ -132,7 +132,7 @@ export function reactionsOf(e) {
     const sp = SPELLS[id], r = sp?.def.reaction;
     if (!r) continue;
     const ac = acGain(sp.def);
-    out.push({ id, name: sp.name, kind: 'spell', on: r.on, options: ['never', ...(ac ? ['miss'] : []), 'always', 'ask'], dflt: 'never', ac, ...(r.blocks ? { blocks: [...r.blocks] } : {}), ...(r.of ? { of: [...r.of] } : {}) });
+    out.push({ id, name: sp.name, kind: 'spell', on: r.on, options: ['never', ...(ac ? ['miss'] : []), 'always', 'ask'], dflt: 'never', dfltPlayer: 'ask', ac, ...(r.blocks ? { blocks: [...r.blocks] } : {}), ...(r.of ? { of: [...r.of] } : {}) });
   }
   for (const t of CONTENT.monsters[e.tpl]?.traits ?? []) {
     const r = t.reaction;
@@ -158,7 +158,7 @@ export function reactionsOf(e) {
     // A Reaction to damage that spends one of its feature's uses (species.md, S10: Stone's Endurance, Storm's Thunder) is `never` until set, as a reaction that
     // spends a spell slot is: nothing is spent that nobody chose to spend.
     const spends = f.reaction.on === 'damaged' && !!f.uses && (f.reaction.cut !== undefined || f.reaction.effects !== undefined);
-    out.push({ id: f.id, name: f.name, kind: 'feature', on: f.reaction.on, options: f.reaction.on === 'saveFailed' ? ['never', 'always'] : ['never', 'always', 'ask'], dflt: spends ? 'never' : 'always', reaction: f.reaction, tier: f.tier, text: f.text });
+    out.push({ id: f.id, name: f.name, kind: 'feature', on: f.reaction.on, options: f.reaction.on === 'saveFailed' ? ['never', 'always'] : ['never', 'always', 'ask'], dflt: spends ? 'never' : 'always', ...(spends ? { dfltPlayer: 'ask' } : {}), reaction: f.reaction, tier: f.tier, text: f.text });
   }
   // Investment of the Chain Master's Resistance (`invest.ward`; docs/specs/companions.md, C9c): its master's Reaction when its
   // familiar made by `spell` takes damage (engine/resolve.js, wardFor). It costs only the Reaction, but a familiar is hit nearly every
@@ -174,7 +174,9 @@ export function reactionsOf(e) {
 // The instruction a creature has for a reaction: what was set, or the default.
 // The default of a reaction for this creature: `dfltPlayer` where one is given and a player runs it (ownerOf), else `dflt`. Without
 // the game state `s` (or a reaction with no `dfltPlayer`) it is `dflt`.
-export const defaultOf = (r, s = null, e = null) => (r.dfltPlayer && s && e && ownerOf(s, e) ? r.dfltPlayer : r.dflt);
+// A creature with its own `owner` (a claimed character) counts without `s`, so a caller that has no state to hand reads the same default; a
+// companion's master is found only through `s`. Unowned creatures (monsters, the DM's NPCs) always have `dflt`: the monster AI is unchanged.
+export const defaultOf = (r, s = null, e = null) => (r.dfltPlayer && e && ownerOf(s ?? {}, e) ? r.dfltPlayer : r.dflt);
 // The instruction a creature has for a reaction: what was set, or the default (worked out from `s` where it depends on who runs it).
 export const instruction = (e, r, s = null) => {
   const w = e.reactions?.[r.id];
@@ -190,13 +192,13 @@ export const canReact = (e) => !!e && !e.dead && e.hp > 0 && !e.reactionUsed && 
 // only then (engine.js, apply), so the rest of the time asking costs nothing.
 // A companion is asked through its master's player (ownerOf).
 // A default of `ask` counts too (Investment of the Chain Master's Resistance for a master a player runs: `dfltPlayer`), read from the
-// feature itself so that this stays cheap; no other reaction has a default of `ask`.
+// reaction's `dfltPlayer` (a spell reaction such as Shield, a feature that may ask, Investment of the Chain Master's Resistance) when nothing was set.
 // Legendary Resistance (docs/specs/legendary.md, Decision 6): while the table setting is on, a creature in play with a use left that is set to `ask`, or to `matters` (which asks
 // when it cannot tell), could stop an action to ask the DM, so a copy is taken. With the setting off this is false at once: no extra copy, nothing changes.
 export const mayAskLegendary = (s) => s.settings?.legendaryResistance !== false && Object.values(s.entities).some((e) => !e.dead && e.legendary?.resistance && resistLeft(e) > 0
   && !['always', 'never'].includes(e.reactions?.[RESISTANCE]));
-export const mayAsk = (s) => mayAskHit(s) || mayAskLegendary(s) || Object.values(s.entities).some((e) => ((e.reactions && Object.values(e.reactions).includes('ask'))
-  || (e.feats ?? []).some((f) => f.invest?.ward && !e.reactions?.[f.id])) && ownerOf(s, e));
+export const mayAsk = (s) => mayAskHit(s) || mayAskLegendary(s) || Object.values(s.entities).some((e) => !e.dead && !e.object && ownerOf(s, e)
+  && ((e.reactions && Object.values(e.reactions).includes('ask')) || reactionsOf(e).some((r) => r.dfltPlayer === 'ask' && !r.options.includes(e.reactions?.[r.id]))));
 
 // Check a `reactions` action's settings against what the creature has. Returns an error text, or null.
 export function checkInstructions(e, set) {

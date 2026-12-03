@@ -29,6 +29,7 @@ function field(seed = 7) {
   s.settings.autoEngage = false;
   s.entities.wizard.spells.push("shield");
   ok(apply(s, { type: "claim", entity: "wizard", user: "pat", userName: "Pat" }, PAT));
+  s.entities.wizard.reactions = { shield: "never" };   // these tests are about other reactions: the default for a claimed wizard is now to ask (reactions.js, dfltPlayer)
   ok(apply(s, { type: "claim", entity: "fighter", user: "kim", userName: "Kim" }, KIM));
   ok(apply(s, { type: "place", actor: "wizard", to: { q: 0, r: 0 } }, DM));
   ok(apply(s, { type: "place", actor: "m1", to: { q: 1, r: 0 } }, DM));
