@@ -232,7 +232,7 @@ test("Protection from Poison: auto; ends Poisoned, then Resistance to Poison and
   learn(s, "wizard", "contagion");
   ok(apply(s, { type: "place", actor: "wizard", to: { q: -1, r: -1 } }, DM));
   spawn(s, 8, 0); fight(s); turnOf(s, "wizard");
-  const r = ok(apply(s, { type: "cast", actor: "wizard", spell: "contagion", target: "fighter" }, DM));
+  const r = ok(apply(s, { type: "cast", actor: "wizard", spell: "contagion", target: "fighter", choice: "str" }, DM));
   const sv = r.events.find((e) => e.type === "save" && e.id === "fighter");
   assert.equal(sv.mode, "adv");
   assert.ok(sv.why.includes("Protection from Poison"));
