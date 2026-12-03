@@ -184,7 +184,7 @@ export function goesOff(s, o, e, ev, before = () => {}) {
       for (const t of caught) reveal(s, t, ev);
       const steps = structuredClone(spec.steps);
       if (caught.length) {
-        begin(s, { steps, actor: null, targets: caught.map((t) => t.id), shared: sharedRolls(s, steps), src: { name: src.name, object: o.id, dc: src.dc, range: 1000, magic: true } });
+        begin(s, { steps, actor: s.entities[fx.source] ? fx.source : null, targets: caught.map((t) => t.id), shared: sharedRolls(s, steps), src: { name: src.name, object: o.id, dc: src.dc, range: 1000, magic: true } });
         resolve(s, ev);
       }
     }
