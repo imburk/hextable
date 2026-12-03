@@ -81,6 +81,34 @@ test("an attack roll ends Invisibility for that creature only; the effect stays 
   assert.ok(!fx.parts.find((p) => p.target === "rogue").ended);
 });
 
+test("the attack that ends Invisibility is rolled with its Advantage, as Greater Invisibility's is", () => {
+  const modes = {};
+  for (const spell of ["invisibility", "greater-invisibility"]) {
+    const s = field(), g = spawn(s, "goblin-warrior", -1, 1);
+    fight(s); turnOf(s, "wizard");
+    ok(apply(s, { type: "cast", actor: "wizard", spell, target: "fighter" }, DM));
+    turnOf(s, "fighter");
+    const r = ok(apply(s, { type: "attack", actor: "fighter", target: g.id, attack: s.entities.fighter.attacks[0].id }, DM));
+    const a = r.events.find((e) => e.type === "attack");
+    modes[spell] = [a.mode, a.why];
+    assert.equal(invisible(s, "fighter"), spell === "greater-invisibility");
+  }
+  assert.equal(modes.invisibility[0], "adv", JSON.stringify(modes));
+  assert.deepEqual(modes.invisibility, modes["greater-invisibility"]);
+});
+
+test("a spell attack made from Invisibility has its Advantage too (the attack step of a spell), and the effect then ends", () => {
+  const s = field(), g = spawn(s, "goblin-warrior", 3, 0);
+  s.entities.wizard.spells.push("fire-bolt");
+  fight(s); turnOf(s, "wizard");
+  ok(apply(s, { type: "cast", actor: "wizard", spell: "invisibility", target: "wizard" }, DM));
+  ok(apply(s, { type: "endTurn", actor: "wizard" }, DM)); turnOf(s, "wizard");
+  const r = ok(apply(s, { type: "cast", actor: "wizard", spell: "fire-bolt", target: g.id }, DM));
+  const a = r.events.find((e) => e.type === "attack");
+  assert.equal(a.mode, "adv", JSON.stringify(a));
+  assert.ok(!invisible(s, "wizard"));
+});
+
 test("casting a spell ends the caster's own Invisibility (not the casting that gave it), and the spell with it", () => {
   const s = field(), g = spawn(s, "goblin-warrior", 3, 0);
   fight(s); turnOf(s, "wizard");
@@ -91,7 +119,7 @@ test("casting a spell ends the caster's own Invisibility (not the casting that g
   const r = ok(apply(s, { type: "cast", actor: "wizard", spell: "thunderwave", slot: 1, hex: { q: 1, r: 0 } }, DM));
   assert.ok(!invisible(s, "wizard"), "the next spell it casts ends it");
   assert.ok(!fxNamed(s, "Invisibility"), "nothing is left of the spell");
-  assert.ok(r.events.some((e) => e.type === "effectEnd" && e.name === "Invisibility" && /cast a spell/.test(e.why)), JSON.stringify(r.events.map((e) => e.type)));
+  assert.ok(r.events.some((e) => e.type === "effectEnd" && e.name === "Invisibility" && /cast a spell|dealt damage/.test(e.why)), JSON.stringify(r.events.filter((e) => e.type === "effectEnd")));
   assert.ok(!s.entities.wizard.conc, "its Concentration is over with the spell");
   void g;
 });

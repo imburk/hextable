@@ -9,7 +9,7 @@ import { leaveForm, takeForm } from '../forms.js';
 import { DAMAGE_TYPES } from '../content/schema.js';
 import { srcOf } from '../homebrew.js';
 import { begin, chooseDamageType, CUBE_AIM_MAX, durationAt, run, scaleSteps, sharedRolls, turnSteps, walk as walkSteps } from '../effects.js';
-import { breakConcentration, concentrationCheck, confusedNow, concentrationLost, damaged, effectsOf, endEffect, endWards, nextHolder, passOn, LEAVING, fightOver, holds, ON, restamp, ROUND, roundStarted, startEffect, thisTurn, turnEnded, turnKey, turnStarted, useUp } from '../durations.js';
+import { breakConcentration, concentrationCheck, confusedNow, concentrationLost, damaged, effectsOf, endActs, endEffect, endWards, nextHolder, passOn, LEAVING, fightOver, holds, ON, restamp, ROUND, roundStarted, startEffect, thisTurn, turnEnded, turnKey, turnStarted, useUp } from '../durations.js';
 import { apart, concealed, footprint, FT, ground, hasColumn, landing, overlapAt, paired, STEP_FREE, STEP_MAX, submerged, surfaces, under, unseenAt, HEADROOM, WALL_HEIGHT } from '../space.js';
 import { objectKnown, raised, seenName, sightRule, unknown } from '../vision.js';
 import { concludeFight } from '../rewards.js';
@@ -1370,7 +1370,7 @@ function hurt(s, t, amount, dtype, ev, { crit = false, raw = false, cut = null, 
   if (poly) endEffect(s, ev, poly, `${t.name} has no Temporary Hit Points left`);
   if (t.tempFx && !(t.tempHp > 0)) delete t.tempFx;
   const dealtBy = parts.find((p) => typeof p.by === 'string')?.by ?? null;
-  if (total > 0 && dealtBy !== null) endWards(s, ev, dealtBy, `${s.entities[dealtBy]?.name ?? 'The warded creature'} dealt damage`);        // Sanctuary: the warded creature deals damage
+  if (total > 0 && dealtBy !== null) { endWards(s, ev, dealtBy, `${s.entities[dealtBy]?.name ?? 'The warded creature'} dealt damage`); endActs(s, ev, dealtBy, `${s.entities[dealtBy]?.name ?? 'The creature'} dealt damage`); }        // Sanctuary: the warded creature deals damage
   if (total > 0) damaged(s, ev, t, dealtBy, KIT);      // "until it takes any damage" (Turn Undead); a save on damage (Dominate Monster)
   // Death Ward (a modifier on `hp.zero`): the creature would drop to 0 Hit Points and drops to 1 instead, however much the damage was, and the
   // use ends the ward. Not when the DM sets its Hit Points (`raw`). It comes before Relentless Rage: the creature never reaches 0.
@@ -2162,6 +2162,7 @@ export function resolveAttack(s, e, t, atk0, ev, extra = {}, { brutal = null, cu
   const atk0b = armed(s, e, atk0), atk = atk0b.alt ? { ...atk0b, dtype: bestType(s, t, [atk0b.dtype, ...atk0b.alt]) } : atk0b;
   const keepHidden = !!e.hiding && !!cunning?.some((o) => o.keepHidden);
   const { hit, crit, mode, cut } = rollToHit(s, e, t, atk, ev, extra, { forgo: !!brutal, keepHidden });
+  endActs(s, ev, e.id, `${e.name} made an attack roll`);      // Invisibility ends after the roll that ends it: the roll had its Advantage (#1206)
   const boost = spendExtras(s, e, atk0, hit, ev);
   if (!hit) { if (keepHidden) unhide(s, e, ev, 'attack'); useUp(s, ev, boost.spent); return; }
   // What its creature may do now that the hit is settled, before any damage is rolled: a smite (docs/specs/on-hit.md, Decision 3, step 3).
@@ -2243,6 +2244,7 @@ export function strikeWall(s, e, atk0, picked, ev, { more = [], left = [] } = {}
     why: miss ? [miss] : mode === 'adv' ? adv : mode === 'dis' ? dis : [], ...(lift ? { rescued: { name: lift.name, dice: lift.dice, add: lift.add } } : {}), ...(extra.extra.length ? { extra: extra.extra } : {}),
     dice: [...d20Faces(r1, r2, nat), ...extra.dice], bonus: atk.bonus + mine.add });
   useUp(s, ev, mine.used);
+  endActs(s, ev, e.id, `${e.name} made an attack roll`);
   if (s.encounter) s.encounter.flags[`attacked:${e.id}`] = true;
   // An imbued weapon's extra dice (imbue.js `extrasOf`) and their uses, as a hit on a creature has them (#1054, T128 (2)). A wall with no Armor Class is never rolled against, so its damage is rolled and counts as a hit.
   const boost = spendExtras(s, e, atk0, miss ? false : panel ? !!hit : true, ev);
@@ -3095,5 +3097,5 @@ const seenBy = (s, c, t) => canSee(s, c, t) !== 'no' && !hiddenFrom(t, c) && !(c
 // The two KIT steps that change an ability score also work out again what was made from it (sheets.js `redrain`, #1187): rolls.js is below sheets.js and cannot.
 const drainK = (s, t, step, ev) => { const was = JSON.stringify(t.abilLost); abilityDrop(s, t, step, ev); if (JSON.stringify(t.abilLost) !== was) redrain(s, t, ev); };
 const cureK = (s, t, list, ev) => { const was = JSON.stringify(t.abilLost); const r = cure(s, t, list, ev); if (list.includes('abilityScore') && JSON.stringify(t.abilLost) !== was) redrain(s, t, ev); return r; };
-export const KIT = { seen: seenBy, resize, polymorph, meldInto, banishFrom, expelMelded, confuse, wardCheck, endWards, stabilise, shine, dispel, revive, hold, heldCondition, creatureType, whyNobody, evades, rollToHit, savingThrow, rerollSave, resistFailure, damage, dealt: dealtHit, heal, tempHp, condition, modifier, eachTurn, endSpell, arm, ward, command, imbue, grant: grantItems, judge, objectActor, objectStep, cutWall, sense, fall, push, runFrom, reveal, renew, teleport, bringAlong, bringClash, cure: cureK, abilityDrop: drainK, kill, breakConcentration, summon, overgrow: overgrowTiles, objects: igniteObjects, upfall };
+export const KIT = { endActs, seen: seenBy, resize, polymorph, meldInto, banishFrom, expelMelded, confuse, wardCheck, endWards, stabilise, shine, dispel, revive, hold, heldCondition, creatureType, whyNobody, evades, rollToHit, savingThrow, rerollSave, resistFailure, damage, dealt: dealtHit, heal, tempHp, condition, modifier, eachTurn, endSpell, arm, ward, command, imbue, grant: grantItems, judge, objectActor, objectStep, cutWall, sense, fall, push, runFrom, reveal, renew, teleport, bringAlong, bringClash, cure: cureK, abilityDrop: drainK, kill, breakConcentration, summon, overgrow: overgrowTiles, objects: igniteObjects, upfall };
 
