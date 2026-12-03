@@ -1,0 +1,63 @@
+name: Branch tests
+
+# The unit suite for a branch that has no pull request into main yet (a stacked layer, or a branch a worker pushed before review) (Isaac, 3 Dec):
+# only the five `rest` shards of ci.yml, about 10 runner-minutes. No stress, no build, no smoke: the pull request into main runs the whole of CI later.
+# It takes the place of the lead's local full `npm test` (kept only when CI is down). A branch that already has an open pull request into main is
+# tested by that pull request's run, so `gate` skips the shards there. Not a required check; branch protection still requires ci.yml's `check`.
+
+on:
+  push:
+    branches-ignore: [main, 'pages-*']
+
+# A newer push to the same branch cancels the older run.
+concurrency:
+  group: branch-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+  pull-requests: read
+
+env:
+  # Same as ci.yml: the six stress tests are skipped by name.
+  STRESS_NAMES: '(AC1|C7|C6b) stress, '
+
+jobs:
+  gate:
+    name: gate (open pull request?)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      open: ${{ steps.pr.outputs.open }}
+    steps:
+      - id: pr
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BRANCH: ${{ github.ref_name }}
+        run: |
+          n="$(gh api "repos/$GITHUB_REPOSITORY/pulls?state=open&base=main&head=${GITHUB_REPOSITORY_OWNER}:${BRANCH}" --jq length)"
+          if [ "$n" -gt 0 ]; then open=true; else open=false; fi
+          echo "open=$open" >> "$GITHUB_OUTPUT"
+          if [ "$open" = true ]; then echo "Shards skipped: $BRANCH has an open pull request into main, whose CI run tests it." >> "$GITHUB_STEP_SUMMARY"; fi
+
+  rest:
+    name: branch rest (${{ matrix.shard }}/5)
+    needs: gate
+    if: needs.gate.outputs.open != 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4, 5]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      # The same command as ci.yml's `rest`, so a branch's five shards are the pull request's five.
+      - name: Run the shard
+        shell: bash
+        run: |
+          node --test --test-skip-pattern="$STRESS_NAMES" --test-shard=${{ matrix.shard }}/5 "packages/*/test/*.test.js"
