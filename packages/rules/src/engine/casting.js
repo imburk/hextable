@@ -4,7 +4,7 @@ import { gridOf, col, key, parse } from '../grid.js';
 import { CONTENT, SPELLS } from '../content/index.js';
 import { BRANCHES, CHOICES } from '../content/schema.js';
 import { areaAt, begin, durationAt, laterOf, rangeAt, run, scaleSteps, sharedRolls, targetCount, walk as walkSteps } from '../effects.js';
-import { breakConcentration, castBar, durationMinutes, effectsOf, endEffect, glyphKnown, endWards, LEAVING, ON, startEffect, thisTurn, turnKey, useUp } from '../durations.js';
+import { breakConcentration, castBar, durationMinutes, effectsOf, actsParts, endActs, endEffect, glyphKnown, endWards, LEAVING, ON, startEffect, thisTurn, turnKey, useUp } from '../durations.js';
 import { entered, holds, shiftZone, snapshot, spaceOf, waveHit, zonesOf } from '../zones.js';
 import { globesOf, inGlobe, silentAt } from '../terrain.js';
 import { apart, footprint, FT, gap, ground, hasColumn, landing, overlapAt, sizeOf, under, unseenAt } from '../space.js';
@@ -1553,6 +1553,7 @@ function castSpell(s, a, ctx, ev, item) {
     // does not count as the one slot this turn.
     // Subtle Spell: nothing to see being cast, unless a Material component with a cost or one the spell consumes is left.
     endWards(s, ev, e.id, `${e.name} cast a spell`);                    // Sanctuary: the warded creature casts a spell
+    const acting = actsParts(s, e.id);                                   // Invisibility ends after the cast, so the spell's own attack roll has its Advantage (#1206); what the cast gives is not ended                    // Sanctuary: the warded creature casts a spell
     // A casting of a minute or longer moves the clock (C3 decision 12, C4 decision 5), before the spell's own time is counted. The clock is public, so a creature the party does not know of (one the DM hid,
     // one out of sight) would show itself by moving it: its casting takes its time off the clock, and the DM, who is told, moves the clock with `advanceTime` if the story needs it.
     const castMinutes = (CAST_MINUTES[time] ?? 0) + (ritual ? RITUAL_MINUTES : 0);
@@ -1565,6 +1566,7 @@ function castSpell(s, a, ctx, ev, item) {
       if (glyph?.stored) e.slots[glyph.stored.slot]++;
       if (slotted) { e.slots[slot]++; if (s.encounter) { if (slotFlag) s.encounter.flags.slot = slotFlag; else delete s.encounter.flags.slot; } }
       ev.push({ type: 'countered', id: e.id, spell: a.spell, name: sp.name, by: counteredBy });
+      endActs(s, ev, e.id, `${e.name} cast a spell`, acting);
       return done();
     }
     item?.done?.(e);                                    // a scroll crumbles once its spell is cast
@@ -1691,6 +1693,7 @@ function castSpell(s, a, ctx, ev, item) {
       begin(s, { steps: csteps, actor: e.id, targets: [e.id], src: { name: sp.name, dc: st.dc, attack: st.attack, range, healMod, fx: fx.id, spell: sp.id, slot: Math.max(slot, sp.level) } });
     }
     resolve(s, ev);
+    endActs(s, ev, e.id, `${e.name} cast a spell`, acting);
     // Overchannel after the first use since a Long Rest: Necrotic damage to the caster, right after the spell.
     if (evo.overchannel) {
       const of = evo.overchannel, n = e.uses[of.id] ?? 0;

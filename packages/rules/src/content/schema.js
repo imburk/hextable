@@ -408,6 +408,8 @@ function lintModifier(m, say, rolledOk = false, stepOk = false) {      // `rolle
   // `inZone: true` (#1086, Pass without Trace): the modifier holds only while its creature is inside the Emanation of the spell that gave it, which moves with the caster. A modifier step of a spell
   // whose area is an Emanation (`lintInZone` checks the spell); engine/rolls.js `modifier` keeps the size on the part, and modifiers.js `sources` judges it each time it is asked.
   if (m.inZone !== undefined && !(m.inZone === true && stepOk)) say('`inZone` is true, on a modifier step of a spell whose area is an Emanation: the modifier holds only while its creature is inside that aura');
+  // `hover: true` (#1206, Fly, Wind Walk): on a `speed.fly` modifier with op `set`: the creature can hover while the modifier holds, so Prone or Incapacitated does not bring it down (engine/world.js `aloft`). It is not written to the creature: it goes with the effect.
+  if (m.hover !== undefined && !(m.hover === true && m.on === 'speed.fly' && m.op === 'set' && stepOk)) say('`hover` is true, on a `speed.fly` modifier step with the op `set`: the creature can hover while the effect lasts');
   // `spell`: it holds only for that spell's damage (Agonizing Blast).
   if (m.spell !== undefined && !(ID.test(m.spell) && m.on === 'damage.dealt')) say('`spell` names a spell, on damage.dealt');
   // `proficient` (addition C): proficiency with one skill or tool for as long as the effect lasts. It is nothing but that: no value, no condition, no limit of its own.
@@ -913,7 +915,9 @@ function lintSteps(steps, say, seen = { manual: false }, under = false, inMonste
           else if (!seen.instantOk) say('`ends.after` is for a spell with duration "instant": a spell that lasts times its conditions out already');
           else if (ends.on !== undefined && ends.on !== 'save') say('`ends.after` stands alone or goes with `on: "save"`');
         }
-        if (!(ends?.on === undefined && ends?.after !== undefined) && !['turnStart', 'turnEnd', 'save', 'damaged', 'armour'].includes(ends?.on)) say('`ends.on` must be turnStart, turnEnd, save, damaged or armour');
+        if (!(ends?.on === undefined && ends?.after !== undefined) && !['turnStart', 'turnEnd', 'save', 'damaged', 'armour', 'acts'].includes(ends?.on)) say('`ends.on` must be turnStart, turnEnd, save, damaged, armour or acts');
+        // `acts` (#1206, Invisibility): it ends when its creature makes an attack roll, deals damage or casts a spell (durations.js `endActs`, called where a Sanctuary ward ends). Only its own part ends, not the other targets' parts of the spell.
+        if (ends?.on === 'acts' && !(kind === 'condition' && Object.keys(ends).length === 1 && seen.eachOk)) say('`ends: { on: "acts" }` is for a condition step in a spell that lasts, with nothing else in it: it ends when its creature makes an attack roll, deals damage or casts a spell');
         // `armour`: it ends when its creature dons armour (Mage Armor); only for a modifier.
         if (ends?.on === 'armour' && (kind !== 'modifier' || Object.keys(ends).length !== 1)) say('`ends: { on: "armour" }` is for a modifier step, with nothing else in it');
         // `at: 'damaged'`: the save is repeated whenever the creature takes damage (Dominate Monster).
@@ -4079,7 +4083,7 @@ const SHAPES = {
   area: { what: 'an area', keys: ['shape', 'size', 'range', 'width', 'height', 'exceptCaster', 'types', 'choose', 'count', 'placed', 'space', 'path', 'ring'] },
   ring: { what: 'the ring a wall may be', keys: ['size', 'height'] },
   creature: { what: 'a creature target', keys: ['count', 'repeat', 'within', 'reach', 'range', 'types', 'dead'] },
-  modifier: { what: 'a modifier', keys: ['on', 'op', 'value', 'types', 'scope', 'against', 'uses', 'once', 'onFail', 'cost', 'except', 'stack', 'spell', 'from', 'magic', 'when', 'atLeast', 'fades', 'inZone', 'opposite', 'within'] },
+  modifier: { what: 'a modifier', keys: ['on', 'op', 'value', 'types', 'scope', 'against', 'uses', 'once', 'onFail', 'cost', 'except', 'stack', 'spell', 'from', 'magic', 'when', 'atLeast', 'fades', 'inZone', 'opposite', 'within', 'hover'] },
   value: { what: 'a modifier value', keys: [...AMOUNT_KEYS, 'rolled', 'base', 'ability', 'speed'] },
   scope: { what: 'a scope', keys: ['skill', 'ability', 'condition', 'tool', 'sense', 'surface'] },
   ends: { what: 'an ending', keys: ['on', 'after', 'of', 'by', 'save', 'at', 'dc', 'orDamaged', 'keeps', 'whole', 'tally', 'onFails', 'stays'] },
@@ -4643,7 +4647,7 @@ export const HOMEBREW_TYPES = Object.freeze({
   area: { shape: 's', size: 'i', range: 'i', width: 'i', height: 'i', exceptCaster: 'b', types: 's[]', choose: 'i', count: 'i', placed: 'b', space: 's', path: 'b', ring: 'o' },
   ring: { size: 'i', height: 'i' },
   creature: { count: 'i', repeat: 'b', within: 'i', reach: 'i', range: 'i[]', types: 's[]', dead: 'b' },
-  modifier: { on: 's', op: 's', value: 'i|s|o', types: 's[]', scope: 'o', against: 's', uses: 'i', once: 's', onFail: 'b', cost: 's', except: 's', stack: 'b', spell: 's', from: 's[]', magic: 'b', when: 's[]', atLeast: 'i', fades: 's', inZone: 'b', opposite: 'b', within: 'i' },
+  modifier: { on: 's', op: 's', value: 'i|s|o', types: 's[]', scope: 'o', against: 's', uses: 'i', once: 's', onFail: 'b', cost: 's', except: 's', stack: 'b', spell: 's', from: 's[]', magic: 'b', when: 's[]', atLeast: 'i', fades: 's', inZone: 'b', opposite: 'b', within: 'i', hover: 'b' },
   value: { perLevel: 'i', column: 's', mod: 's', min: 'i', die: 's', byLevel: 'o', prof: 'i', base: 'i', ability: 's', speed: 'i' },
   scope: { skill: 's', ability: 's', condition: 's', tool: 's', sense: 's', surface: 's' },
   ends: { on: 's', after: 's', of: 's', by: 's', save: 's', at: 's', dc: 'i', orDamaged: 'b', keeps: 'b', whole: 'b', tally: 'i', onFails: 'a', stays: 'b' },
