@@ -20,8 +20,8 @@ function field() {
   return s;
 }
 
-test("tiers: Fly is assist; Jump became auto in wave 4 part 8 (Feather Fall became assist in wave 4 part 5)", () => {
-  assert.equal(SPELLS.fly.def.tier, "assist");
+test("tiers: Fly is auto since #1206 (it lends hovering); Jump became auto in wave 4 part 8 (Feather Fall became assist in wave 4 part 5)", () => {
+  assert.equal(SPELLS.fly.def.tier, "auto");
   assert.equal(SPELLS["feather-fall"].def.tier, "assist");
   assert.equal(SPELLS.jump.def.tier, "auto");
 });
