@@ -57,6 +57,7 @@ async function controlsSolo(browser, url, label, opts) {
         if (!/Only the DM can import/.test(await page.$eval('#fgi-dm-only', (e) => e.textContent))) throw new Error('no DM-only line');
         if (await page.$('#fgi-chron')) throw new Error('the report is still a choice');
         await shot('controls-import');
+        if (await page.$('#fgi-drop')) await page.uncheck('#fgi-drop');      // #1229 offers to remove the ready-made heroes; this pass keeps them (a later step selects one)
         await tap(page, '#fgi-add');
         await waitShown(page, '#fgi', false);
         await wait(page, () => window.hextable.state.timeline.some((e) => e.type === 'chronicle' && e.title === 'Mira Testwell' && /Divine Order/.test(e.text) && !e.public && e.tags?.includes('fg-import')));

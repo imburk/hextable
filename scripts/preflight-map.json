@@ -167,5 +167,11 @@
     "tests": ["packages/client/test/hostcard.test.js", "packages/client/test/menusections.test.js"],
     "smoke": ["legendary", "homebrew-table", "rewards"],
     "why": "the host card opens over every table a smoke pass hosts; if it sits above the drawer, closeMenu cannot click (10 smoke jobs failed on #1241)"
+  },
+  {
+    "when": ["packages/client/importfg.js"],
+    "tests": ["packages/client/test/importfg.test.js"],
+    "smoke": ["controls"],
+    "why": "the controls pass imports a Fantasy Grounds character and then selects another hero; #1229's removal of the ready-made heroes broke it (g18 on #1241)"
   }
 ]
