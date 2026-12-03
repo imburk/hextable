@@ -62,3 +62,4 @@
 .rest-card input[type=number] { min-height: 44px; }
 .rest-actions { display: flex; gap: 8px; flex-wrap: wrap; }
 .rest-actions button { flex: 1 1 160px; min-height: 48px; }
+.fgi-drop { display: flex; gap: 8px; align-items: center; margin: 0 0 8px; } .fgi-drop input { width: 22px; height: 22px; flex: none; }
