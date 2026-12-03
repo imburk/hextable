@@ -143,5 +143,11 @@
     "tests": ["packages/rules/test/companions.test.js"],
     "smoke": [],
     "why": "companions.test.js counts every rules file's reads of `.owner` (control goes through ownerOf); missed by preflight on #1187, caught by the lead's full npm test"
+  },
+  {
+    "when": ["packages/rules/src/content/srd52/spells-*.js", "packages/rules/src/engine/rolls.js", "packages/rules/src/durations.js"],
+    "tests": ["packages/rules/test/spell-vocab.test.js", "packages/rules/test/tally.test.js"],
+    "smoke": [],
+    "why": "spell-vocab and tally cast Contagion, Protection from Poison and other entries by hand; missed by preflight on #1197, caught by the lead's full npm test"
   }
 ]
