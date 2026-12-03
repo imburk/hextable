@@ -614,8 +614,8 @@ export function buildOverlay({ state: s, hl, theme: th, pins = [], pinZ = 0, bar
   // A hold: a band from the grappler to the creature it holds, and an amber ring on the one held (it is Grappled, Speed 0).
   const hold = [0.95, 0.62, 0.12, 0.9];
   for (const { by, t } of grapplePairs(s)) {
-    const A = s.entities[by], B = s.entities[t], pa = G.toWorld(A.pos), pb = G.toWorld(B.pos);
-    const ya = stand(s.map, A.pos).y + 0.12, yb = stand(s.map, B.pos).y + 0.12, len = Math.hypot(pb.x - pa.x, pb.z - pa.z) || 1, nx = (-(pb.z - pa.z) / len) * 0.07, nz = ((pb.x - pa.x) / len) * 0.07;
+    const A = s.entities[by], B = s.entities[t], pa = spot(s.map, A, A.pos), pb = spot(s.map, B, B.pos);
+    const ya = pa.y + 0.12, yb = pb.y + 0.12, len = Math.hypot(pb.x - pa.x, pb.z - pa.z) || 1, nx = (-(pb.z - pa.z) / len) * 0.07, nz = ((pb.x - pa.x) / len) * 0.07;
     b.quad([pa.x + nx, ya, pa.z + nz], [pa.x - nx, ya, pa.z - nz], [pb.x - nx, yb, pb.z - nz], [pb.x + nx, yb, pb.z + nz], hold);
     b.quad([pa.x - nx, ya, pa.z - nz], [pa.x + nx, ya, pa.z + nz], [pb.x + nx, yb, pb.z + nz], [pb.x - nx, yb, pb.z - nz], hold);
     ringOn(t, hold, 0.46, 0.56);
