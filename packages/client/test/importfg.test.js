@@ -59,3 +59,14 @@ test('a sheet built from several classes reads as each class and level, never "l
   assert.match(text, /Built as: level 3 cleric \/ level 2 wizard\./);
   assert.equal(/undefined/i.test(text), false);
 });
+
+// Issue 1220: a druid in Scale Mail has no Medium armour training and cannot cast; the summary says so up front (nothing is granted).
+test('untrainedCasterLine warns of armour worn without training for a caster, and says nothing for a trained or a bare one', async () => {
+  const { untrainedCasterLine } = await imp('importfg.js');
+  const { SHEETS } = await import(pathToFileURL(join(here, '../../rules/test/fixtures/sheets.js')));
+  const druid = { ...SHEETS.wizard, class: 'druid', spells: ['produce-flame', 'cure-wounds'], armour: 'scale-mail' };
+  assert.match(untrainedCasterLine(druid), /^Wears Scale Mail without training: can't cast spells while it is worn \(SRD Armor Training\)\.$/);
+  assert.equal(untrainedCasterLine({ ...druid, armour: 'leather-armor' }), '');
+  assert.equal(untrainedCasterLine({ ...druid, armour: undefined }), '');
+  assert.equal(untrainedCasterLine({}), '', 'a malformed sheet says nothing');
+});

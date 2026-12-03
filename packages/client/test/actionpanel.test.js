@@ -969,3 +969,15 @@ test('a creature merged with stone is offered Step out and its spells on itself,
   ok(apply(s, stepOutRow(s, e).send, P));
   assert.equal(e.melded, undefined, 'out of the stone');
 });
+
+// Issue 1220: armour worn without training bars every spell; the rows are greyed with the reason, before any aiming.
+test('a caster in armour worn without training has every spell row (and ritual) greyed with the armour named; a form or trained wearer is not', () => {
+  const s = newGame(7), e = cleric(s);
+  assert.ok(spellRows(s, e).every((r) => !/without training/.test(r.why)));
+  e.untrained = ['Scale Mail'];
+  const rows = spellRows(s, e);
+  assert.ok(rows.length > 0);
+  for (const r of rows) assert.match(r.why, /Scale Mail worn without training/);
+  e.form = { id: 'wolf' };
+  assert.ok(spellRows(s, e).every((r) => !/without training/.test(r.why)), 'in a form the armour is not worn');
+});

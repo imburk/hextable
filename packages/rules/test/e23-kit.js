@@ -4,6 +4,7 @@
 // Fireball, Hold Person, Magic Missile and a Wand of Magic Missiles, and a cleric (`priest`) with Sacred Flame.
 // `kit(M)` takes the rules modules, so the same tables are built by main's code (the recorded fixtures) and by this
 // branch's: M = { apply, current, makeEntity, derive, newGame, squareRoom }.
+import { reactionsOf } from "../src/reactions.js";
 import assert from "node:assert/strict";
 
 export const DM = { role: "dm", userId: "dm" };
@@ -49,7 +50,7 @@ export function kit(M) {
     ok(apply(s, { type: "claim", entity: "fighter", user: "u1", userName: "Ann" }, U1));
     ok(apply(s, { type: "claim", entity: "cleric", user: "u2", userName: "Bo" }, U2));
     ok(apply(s, { type: "claim", entity: "wizard", user: "u3", userName: "Cy" }, U3));
-    if (ward) ok(apply(s, { type: "reactions", actor: "wizard", set: ward }, U3));
+    if (ward) ok(apply(s, { type: "reactions", actor: "wizard", set: { ...Object.fromEntries(reactionsOf(s.entities.wizard).filter((r) => r.kind === "spell").map((r) => [r.id, "never"])), ...ward } }, U3));   // a claimed wizard asks by default (#1222): only what the test names is taken
     caster(s, "mage", MAGE, SPOTS[grid].mage);
     caster(s, "priest", PRIEST, SPOTS[grid].priest);
     if (hidden) ok(apply(s, { type: "reveal", actor: "mage", hidden: true }, DM));
