@@ -259,6 +259,17 @@ export function fadeOnRest(s, ev, rested) {
 // The ward a creature has from a spell (the `ward` step: Sanctuary) ends when it makes an attack roll, casts a spell or deals damage.
 export function endWards(s, ev, id, why) {
   for (const fx of [...effectsOf(s)]) if (fx.parts.some((p) => !p.ended && p.ward && p.target === id)) endEffect(s, ev, fx, why);
+  endActs(s, ev, id, why);
+}
+// A part with `ends: { on: 'acts' }` (Invisibility: "ends early for a target immediately after it makes an attack roll, deals damage, or casts a spell") ends when its creature does one of the three, from the same
+// places a Sanctuary ward ends (#1206). Only that creature's part ends, not the other targets' parts of an upcast spell; the effect ends when nothing is left of it. Greater Invisibility has no such ending.
+export function endActs(s, ev, id, why) {
+  for (const fx of [...effectsOf(s)]) {
+    const mine = fx.parts.filter((p) => !p.ended && p.ends?.on === 'acts' && p.target === id);
+    if (!mine.length) continue;
+    for (const p of mine) endPart(s, ev, fx, p);
+    if (spent(fx)) endEffect(s, ev, fx, why);
+  }
 }
 // An effect whose every part has ended has nothing left to do.
 // `ends.keeps` (Heat Metal): a part that ended with it leaves the spell standing, though nothing is left on any creature.

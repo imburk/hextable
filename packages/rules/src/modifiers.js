@@ -430,6 +430,11 @@ export function breathOf(s, e) {
 // A number kept within what `min` and `max` modifiers allow.
 export const bounded = (m, n) => Math.min(m.max ?? Infinity, Math.max(m.min ?? -Infinity, n));
 
+// Can `e` hover because of something lasting? A `speed.fly` modifier that says `hover: true` (Fly, Wind Walk) lends hovering with the Fly Speed and takes it away when it ends: nothing is written to the creature (#1206).
+export function hoversBy(s, e) {
+  for (const src of sources(s, e)) for (const m of src.modifiers) if (m.on === 'speed.fly' && m.op === 'set' && m.hover === true) return true;
+  return false;
+}
 // A creature's Speed after everything that changes it. Never below 0.
 // `mode` is walk (the default), climb, swim, fly or burrow; a creature without that way of moving has 0.
 export function speedOf(s, e, mode = 'walk') {
