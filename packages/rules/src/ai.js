@@ -14,7 +14,7 @@ import { breathOf, flyby, incapacitatedBy, speedOf, untrainedGear } from './modi
 import { submerged, waterAt } from './space.js';
 import { apart, apartAt, ground } from './space.js';
 import { canSee, hiddenFrom } from './sight.js';
-import { rangedBarred, silentAt } from './terrain.js';
+import { makesRangedWeapon, rangedBarred, silentAt } from './terrain.js';
 import { gridOf } from './grid.js';
 import { unknown } from './vision.js';
 
@@ -185,7 +185,7 @@ function profiled(actions) {
   return out;
 }
 // Storm of Vengeance: a monster's ranged weapon attack that the cloud forbids (terrain.js, `rangedBarred`): the brain picks something else.
-const barredDef = (s, e, t, def) => { const f = def.effects?.[0]; return !!(f && f.attack === 'ranged' && f.kind === 'weapon' && rangedBarred(s, e, t, { name: def.name, type: 'ranged' })); };
+const barredDef = (s, e, t, def) => { return !!(makesRangedWeapon(def) && rangedBarred(s, e, t, { name: def.name, type: 'ranged' })); };
 function withActions(s, e, foes, lim = {}) {
   const id = e.id, end = { type: 'endTurn', actor: id }, b = s.encounter.budget;
   // Nearest first, then the most hurt, then by id, so the order never depends on anything else.
