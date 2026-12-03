@@ -73,3 +73,25 @@ for (const how of ["DM place", "own earlier action"]) {
     assert.ok(!r.events.some((e) => e.type === "fell"));
   });
 }
+
+test("a leader above its followers (they were left below by an earlier action) is still followed up, as before", () => {
+  const { s, ids } = world("column");
+  for (const [k, i] of ids.slice(1).entries()) ok(apply(s, { type: "place", actor: i, to: { q: -3 + k, r: 0, z: -30 } }, DM));
+  assert.ok(ids.slice(1).every((i) => s.entities[i].pos.z === -30 && s.entities[i].follow));
+  const r = ok(apply(s, { type: "move", actor: ids[0], to: { q: -1, r: 0 } }, DM));
+  assert.ok(!r.events.some((e) => e.type === "follow" && e.why), "nobody is cut loose by the new rule");
+  assert.ok(ids.slice(1).every((i) => s.entities[i].follow));
+});
+
+test("a creature the party does not know of on a follower's way never decides who keeps following", () => {
+  const run = (hide) => {
+    const { s, ids } = world("column");
+    ok(apply(s, { type: "place", actor: ids[0], to: { q: 2, r: 0, z: -30 } }, DM));
+    if (hide) {
+      ok(apply(s, { type: "spawn", monster: "wolf", at: { q: -1, r: 0 }, hidden: true }, DM));
+    }
+    const r = apply(s, { type: "move", actor: ids[0], to: { q: 3, r: 0 } }, DM);
+    return ids.slice(1).map((i) => [s.entities[i].pos.z, !!s.entities[i].follow]);
+  };
+  assert.deepEqual(run(true), run(false));
+});

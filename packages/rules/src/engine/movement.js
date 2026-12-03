@@ -536,14 +536,18 @@ function capture(s, leader, followers, fresh) {
 // What a grappler holds is known to it, however hidden: its drag (cost, ground only, what can follow) is worked out from what is true.
 const knownWays = (s, e, lurkers, opts = {}) => moveOptions(without(s, e, lurkers), e, opts);
 // A leader who is on a level its follower did not walk or fall to (#1217, #1231): nobody walking after it climbs down to where it is. One rule:
-// a follower's ways are on foot only (`footing`: no face climbed, no ladder) unless the leader's walk began on the follower's own footing
+// a follower's ways are on foot only (`footing`: no face climbed, no ladder) unless the leader began below the follower and not on its footing; 
 // and the leader did not fall during it. So a leader who fell in this action, or in an earlier one (pushed, a floor giving way, a spell,
 // placed by the DM), and then walks, is not followed down and up again; a follower with no way to its level stops and stops following, as
 // when a way is gone. Where the leader walks from the follower's own footing (a ladder, stairs) nothing changes.
 const fellDown = (s, ev, leader, walked, x) => {
   if (ev.some((e) => e.type === 'fell' && e.id === leader.id)) return { footing: true };
+  // Only a leader who began below the follower is held back (one on a ledge above is followed up as before); judged on the game as the follower
+  // knows it, so a creature it does not know of never decides who keeps following.
   const from = walked[0];
-  return from && from.z !== undefined && ground(s.map, x.pos) && ground(s.map, from) && !footingOf(s, x)(from) ? { footing: true } : {};
+  if (!from || from.z === undefined || !(from.z < x.pos.z) || !ground(s.map, x.pos) || !ground(s.map, from)) return {};
+  const lk = living(s).filter((o) => o.id !== x.id && unseenBy(s, o, x) && hostile(o, x));
+  return footingOf(lk.length ? without(s, x, lk) : s, x)(from) ? {} : { footing: true };
 };
 // A party mover's move laid out on what the party knows (stage C7, review of #368, M2; the re-review, N1 to N3): the route
 // is the one the party can see, as if a creature it does not know of were not there. Refusing the move ("Too far"), or
