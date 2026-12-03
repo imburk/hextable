@@ -351,7 +351,7 @@ function lintModifier(m, say, rolledOk = false, stepOk = false) {      // `rolle
   else if (rolled && !(Object.keys(m.value).length === 1 && m.value.rolled === true)) say('a modifier value that is the number rolled is `{ rolled: true }`');
   else if (rolled && m.op !== 'add') say('a modifier value of `{ rolled: true }` goes with the op "add"');
   // `{ speed: 1 }` (#1214): a Fly, Climb or Swim Speed equal to the creature's own Speed (modifiers.js reads it as it asks).
-  const ownSpeed = !!m.value && typeof m.value === 'object' && !Array.isArray(m.value) && m.value.speed === 1 && Object.keys(m.value).length === 1 && ['speed.fly', 'speed.climb', 'speed.swim'].includes(m.on) && m.op === 'set';
+  const ownSpeed = !!m.value && typeof m.value === 'object' && !Array.isArray(m.value) && m.value.speed === 1 && Object.keys(m.value).length === 1 && ['speed.fly', 'speed.climb', 'speed.swim'].includes(m.on) && m.op === 'set' && stepOk;      // a spell's modifier step only: a species' is baked to a number first, a monster's trait may not
   const numeric = rolled || ownSpeed || typeof m.value === 'number' || (m.value && typeof m.value.perLevel === 'number');
   const dice = m.op === 'add' && typeof m.value === 'string' && /^[+-]?\d+d\d+([+-]\d+)?$/.test(m.value);
   if (['add', 'set', 'min', 'max'].includes(m.op) && !numeric && !dice) say(`modifier op "${m.op}" needs a number in \`value\`${m.op === 'add' ? ' (or dice like 1d4)' : ''}`);
