@@ -460,13 +460,12 @@ export const spells3 = [
     zone: {"on": ["turnStart"]},
     terrain: {"obscured": "heavy"},
     effects: [{"save": "con", "onFail": [
-      {"condition": "poisoned", "ends": {"on": "turnStart"}},
-      {"manual": "Stinking Cloud: while it is Poisoned this way the creature cannot take an action or a Bonus Action (the engine applies the Poisoned condition but has no condition that bars only those two, and Incapacitated would also bar Reactions). The DM stops the creature's action and Bonus Action until the end of its turn, and lifts the Poisoned at the end of that turn (the engine keeps it to the start of the creature's next turn, because it ends a condition at a turn's end only on a later turn than the one it began on)."},
+      {"manual": "Stinking Cloud: the creature that failed the save has the Poisoned condition until the end of the current turn, and while Poisoned this way it cannot take an action or a Bonus Action. The engine rolls the save but applies no condition (a condition it applied would outlast the turn, and none bars only those two); the DM applies the Poisoned, stops the creature's action and Bonus Action, and lifts it at the end of the turn."},
     ]}],
     kinds: ["control"],
     roll: "save:con",
     tier: "assist", checked: true,
-    text: "A 20-foot-radius sphere of yellow gas, Heavily Obscured, for up to a minute of Concentration. A creature that starts its turn in it makes a Constitution save or is Poisoned, which the engine runs and keeps to the start of the creature's next turn (the spell says the end of the current turn, so the DM lifts it then). The DM bars that creature from taking an action or a Bonus Action that turn, and ends the cloud if a strong wind such as Gust of Wind disperses it.",
+    text: "A 20-foot-radius sphere of yellow gas, Heavily Obscured, for up to a minute of Concentration. A creature that starts its turn in it makes a Constitution save, which the engine rolls. On a failure the DM makes it Poisoned until the end of that turn and bars it from taking an action or a Bonus Action; the DM also ends the cloud if a strong wind such as Gust of Wind disperses it.",
   },
   {
     id: "tiny-hut", name: "Tiny Hut", source: "SRD 5.2.1",

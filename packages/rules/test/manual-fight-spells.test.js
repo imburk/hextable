@@ -57,6 +57,10 @@ test("Sorcerous Burst: a ranged spell attack for 1d8 of the chosen type, more di
     assert.equal(dmg.dtype, "thunder"); assert.deepEqual(dmg.dice.map((x) => x.sides), Array(+dice[0]).fill(8), `${dice} rolled`);
     assert.ok(g.hp < 300, "it took damage"); assert.ok(300 - g.hp <= 8 * +dice[0], `${dice}: at most ${8 * +dice[0]} before any extra d8`);
   }
+  const m = field(), mg = spawn(m, "goblin-warrior", 6, 0); mg.ac = 1000;
+  m.entities.wizard.spells.push("sorcerous-burst"); fight(m); turnOf(m, "wizard");
+  const miss = ok(apply(m, { type: "cast", actor: "wizard", spell: "sorcerous-burst", target: mg.id, choice: "fire" }, DM));
+  assert.ok(!miss.events.some((e) => e.type === "damage"), "a miss deals no damage"); assert.equal(mg.hp, 300);
   const s = field(), g = spawn(s, "goblin-warrior", 6, 0);
   s.entities.wizard.spells.push("sorcerous-burst"); fight(s); turnOf(s, "wizard");
   no(apply(s, { type: "cast", actor: "wizard", spell: "sorcerous-burst", target: g.id, choice: "force" }, DM));
@@ -75,28 +79,23 @@ test("Expeditious Retreat: the Dash as a Bonus Action is lent while the spell la
   assert.ok(!s.effects.some((x) => x.spell === "expeditious-retreat"), "Concentration lost, the spell ends");
 });
 
-test("Stinking Cloud: a Constitution save at the start of a turn in the cloud; Poisoned through that turn; the cloud is Heavily Obscured; nothing at the cast", () => {
+test("Stinking Cloud: a Constitution save at the start of a turn in the cloud, no Poisoned applied (the DM does it); nothing at the cast; the cloud is Heavily Obscured", () => {
   const s = field(), g = spawn(s, "goblin-warrior", 6, 0), h = spawn(s, "goblin-warrior", -6, 0);
-  s.entities.wizard.spells.push("stinking-cloud"); g.abil.con = 1; Object.assign(s.entities.wizard, { abil: { ...s.entities.wizard.abil, int: 30 } });
+  s.entities.wizard.spells.push("stinking-cloud"); g.abil.con = 1; s.entities.wizard.abil.int = 30;
   fight(s); turnOf(s, "wizard");
   const cast = ok(apply(s, { type: "cast", actor: "wizard", spell: "stinking-cloud", hex: { q: 6, r: 0 }, slot: 3 }, DM));
   assert.equal(cast.events.filter((e) => e.type === "save").length, 0, "appearing is not starting a turn there");
-  assert.ok(s.zones?.some?.((z) => z.spell === "stinking-cloud") || s.effects.some((x) => x.spell === "stinking-cloud"), "the cloud is laid");
-  let poisoned = false, ev = [];
-  for (let i = 0; i < 6 && !poisoned; i++) {
-    for (let k = 0; k < 40 && current(s) !== g.id; k++) ok(apply(s, { type: "endTurn", actor: current(s) }, DM));
-    poisoned = !!g.cond.poisoned;
-    if (!poisoned) ok(apply(s, { type: "endTurn", actor: g.id }, DM));
+  let saves = [], manual = [];
+  for (let i = 0; i < 6 && !saves.length; i++) {
+    for (let k = 0; k < 40 && current(s) !== g.id; k++) { const r = ok(apply(s, { type: "endTurn", actor: current(s) }, DM)); for (const e of r.events) { if (e.type === "save" && e.id === g.id) saves.push(e); if (e.type === "manual") manual.push(e); } }
+    if (!saves.length) ok(apply(s, { type: "endTurn", actor: g.id }, DM));
   }
-  assert.ok(poisoned, "it failed the save at the start of its turn");
-  assert.equal(h.cond.poisoned, undefined, "a creature far away is not touched");
-  // The engine ends a condition "until the end of the current turn" only on a later turn's end when it began on a turn, so the Poisoned is held to the start of the creature's next turn (a little longer, said in the text).
-  ok(apply(s, { type: "endTurn", actor: g.id }, DM));
-  assert.ok(g.cond.poisoned, "still held between turns");
-  put(s, g.id, -6, 3);
-  for (let k = 0; k < 40 && current(s) !== g.id; k++) ok(apply(s, { type: "endTurn", actor: current(s) }, DM));
-  assert.equal(g.cond.poisoned, undefined, "out of the cloud at the start of its next turn: no new save, and the old Poisoned is gone");
+  assert.ok(saves.length, "the save is rolled at the start of its turn in the cloud");
+  assert.equal(g.cond.poisoned, undefined, "the engine applies no Poisoned");
+  assert.ok(manual.some((e) => /Poisoned/.test(e.text ?? "")), "the DM is told");
+  assert.equal(h.cond.poisoned, undefined);
   const sv = SPELLS["stinking-cloud"].def;
+  assert.ok(!JSON.stringify(sv.effects).includes('"condition"'));
   assert.deepEqual(sv.terrain, { obscured: "heavy" }); assert.deepEqual(sv.zone.on, ["turnStart"]);
 });
 
