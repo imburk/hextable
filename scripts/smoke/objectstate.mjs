@@ -79,7 +79,7 @@ async function pass(browser, url, label, opts) {
   });
 }
 
-// Registered in scripts/smoke.mjs as SMOKE_ONLY=objectstate.
+// Registered in scripts/smoke.mjs with the objectaim entry (SMOKE_ONLY=objectaim runs both): both are about an object on the map, and the CI jobs list entries, not files.
 export default async function (browser, url) {
   await pass(browser, url, 'the DM sets object states at 1280x800', { viewport: { width: 1280, height: 800 } });
   await pass(browser, url, 'the DM sets object states at 390x844 with touch', { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
