@@ -4024,6 +4024,46 @@ for (const how of ["always", "ask"]) {
   });
 }
 
+// Shield at its default (#1222): a claimed wizard that knows Shield and has set nothing is asked, so a hit on it stops to ask its player. A visible goblin hits the wizard; a creature the party does not know of
+// stands beside the fight (alive, dead or taken off the map) while the question is built, asked and answered. Every player is sent the same bytes as with no such creature, and Sam is told only that the table waits.
+const SHIELD_SCRIPT = (end, answer) => ({
+  players: ["Pat", "Sam"],
+  setup(w) {
+    const s = w.state;
+    for (const id of Object.keys(s.entities)) if (s.entities[id].side !== "party") delete s.entities[id];
+    for (const k of Object.keys(s.map.levels[0].tiles)) s.map.levels[0].tiles[k] = { t: "grass" };
+    w.must({ type: "setting", key: "autoEngage", value: false });
+    for (const [id, q, r] of [["fighter", -8, 0], ["rogue", -8, 1], ["cleric", -8, 2], ["wizard", 0, 0]]) w.must({ type: "place", actor: id, to: { q, r } });
+    Object.assign(s.entities.wizard, { owner: w.ids.Pat, ownerName: "Pat", hp: 500, maxHp: 500, slots: { 1: 3 }, slotsMax: { 1: 3 } });
+    s.entities.wizard.spells = [...new Set([...(s.entities.wizard.spells ?? []), "shield"])];
+    delete s.entities.wizard.reactions;                      // nothing set: the default is the thing under test
+    w.must({ type: "spawn", monster: "goblin-warrior", at: { q: 1, r: 0 }, name: "Seen" });
+    Object.assign(byName(w, "Seen"), { hp: 500, maxHp: 500 });
+    byName(w, "Seen").actions.find((a) => a.id === "scimitar").effects[0].bonus = 40;
+    w.putIn();
+    w.must({ type: "startEncounter", center: { q: 0, r: 0 }, radius: 4 });
+    turnOf(w, byName(w, "Seen").id);
+  },
+  steps: [
+    { by: "dm", act: (w) => ({ type: "act", actor: byName(w, "Seen").id, action: "scimitar", target: "wizard" }) },
+    (w) => { assert.ok(w.state.pending, "the hit waits for the wizard's player (Shield asks by default)"); assert.equal(w.state.pending.ask.reactor, "wizard"); },
+    (w) => {
+      if (w.variant !== "hidden") return;
+      const g = byName(w, "Lurker");
+      if (end === "dead") { g.hp = 0; g.dead = true; } else if (end === "removed") delete w.state.entities[g.id];
+    },
+    { by: "Pat", act: (w) => ({ type: "react", prompt: w.state.pending.n, ...(answer === "take" ? { take: "shield", slot: 1 } : { decline: true }) }) },
+  ],
+});
+for (const end of ["alive", "dead", "removed"]) for (const answer of ["take", "decline"]) {
+  test(`shield at its default (twin, ${end}, ${answer}): a claimed wizard is asked about a hit, with a creature the party does not know of beside the fight, and every player is sent the same`, () => {
+    const { plain } = twin(SHIELD_SCRIPT(end, answer), { hide: (w) => { w.must({ type: "spawn", monster: "goblin-warrior", at: { q: -5, r: 2 }, name: "Lurker", hidden: true }); }, plain: burn });
+    assert.ok(JSON.stringify(plain.raw.Pat).includes("reactionAsked") || JSON.stringify(plain.raw.Pat).includes("shield"), "Pat was asked about Shield");
+    assert.ok(JSON.stringify(plain.raw.Sam).includes('"waiting":true'), "Sam was told only that the table waits");
+    assert.ok(!JSON.stringify(plain.raw.Sam).includes("reactionAsked"), "and not the question");
+  });
+}
+
 // Luck (SP6, #1032; docs/specs/species.md S11): a creature with `lucky` rolls a natural 1 on a d20 again and tells the roll in a `luck` list on the attack, save or check event. A Halfling the party does not
 // know of rolls many d20s (the DM calls a saving throw from it and an ability check), and the seed is one on which natural 1s that Luck rerolled occur in both. (Its attack is not twinned: an attack outside a fight starts the fight, and a creature in a fight is seen, so no attack of an unseen creature is told to anyone.) (the
 // script checks, in the hidden world, that the DM was told of them). The Halfling is then left alive, dead, or taken off the map, and the party moves. Every player is sent the same bytes as in a world with no such
