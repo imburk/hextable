@@ -79,7 +79,8 @@ import { breathView } from './breath.js';
 import { SETTINGS, SETTING_TEXT } from './shared/engine.js';
 import { titleOf as trailTitle, loadDraft, saveDraft, keepFront, hasDraft } from './startflow.js';
 import { initDefeat } from './defeat.js';
-import { initConclusion, logLine, xpFact } from './conclusion.js';
+import { initHostCard } from './hostcard.js';
+import { initConclusion, logLine, xpFact, dyingHeroes, dyingLine } from './conclusion.js';
 import { levelUpHtml, levelReady, levelNext } from './levelup.js';
 import { heightsOf, livePick, makePick, rowOf, stepRow, cellAt, inRow, columnHl, planeHl, stateLine, cellWords, flyState, pickStamp, waysLeft, band, blockAtPoint, blockNearest, pitchFor, frameNudge, fallWarning, pickedWords, placeList } from './heights.js';
 import { HEIGHT_ACTIONS, ACTIONS, actionOf, presetOf, leaveAlone, createWalker, yawFacing } from './keys.js';
@@ -458,7 +459,7 @@ function words(ev) {
   switch (ev.type) {
     // Luck's reroll of a creature's Initiative (#1070) is said after the order, by name: `luck` is on each entry of `order`, not on the event.
     case 'encounterStart': return ['Roll initiative! ' + ev.order.map((o) => (o.init === undefined ? n(o.id) : `${n(o.id)} ${o.init}`)).join(', ') + ev.order.filter((o) => luckWords(o)).map((o) => ` ${n(o.id)}: ${luckWords(o)}`).join(''), 'head'];
-    case 'encounterEnd': return [{ victory: 'The fight is won.', defeat: 'The party has fallen.', ended: 'The DM ends the fight.', stalemate: 'The fight ends.' }[ev.result] + ` (${ev.rounds} round${ev.rounds > 1 ? 's' : ''})`, 'head'];
+    case 'encounterEnd': return [{ victory: 'The fight is won.', defeat: 'The party has fallen.', ended: 'The DM ends the fight.', stalemate: 'The fight ends.' }[ev.result] + ` (${ev.rounds} round${ev.rounds > 1 ? 's' : ''})` + (ev.result === 'victory' && S?.conclusion?.fight === ev.fight && dyingHeroes(S).length ? ` ${dyingLine(dyingHeroes(S))}` : ''), 'head'];     // the heroes still down when it ends, by the state as it is now (the current fight's own line only)
     case 'turn': return [ev.someone ? `Round ${ev.round}: something moves where you cannot see` : `Round ${ev.round}: ${n(ev.id)}'s turn`, 'head'];
     // Stepping away (E20), as the table is told of it (the view sends these for a party creature only). Set aside under `standIn` on its own turn there is no
     // `awayTurn` until its next one, so this is the line that says the DM's screen plays from now.
@@ -644,8 +645,10 @@ function onUpdate(state, events, fresh) {
   for (const ev of events) if (ev.type === 'note' && ev.why === 'joinFight') toast(String(ev.text), true);      // a hero who could not get into the fight (`joinFight`)
   TL.setPace(pace());
   if (first) {
-    LV.reset(); selId = null; mode = MOVE; chron = []; seeded = false; SC.fresh(); RP.fresh(); LG.fresh(); AP.fresh(); CP.fresh(); DF.fresh(); CC.fresh(); D.reset();
+    LV.reset(); selId = null; mode = MOVE; chron = []; seeded = false; SC.fresh(); RP.fresh(); LG.fresh(); AP.fresh(); CP.fresh(); DF.fresh(); CC.fresh(); D.reset(); HC.reset();
     splashDone();
+    if (hostFresh && !T.solo && isDM()) HC.open();
+    hostFresh = false;
     QE.fresh();
     if (!T.solo && isDM()) T.history({ types: ['chronicle'], limit: 200 });
     if (!T.solo) T.history({ types: SCORE_EVENTS, limit: 200 });      // this member's own rolled scores, for the build sheet (the answer is in T.on.history)
@@ -1515,6 +1518,10 @@ function renderDM() {
   table.textContent = '';
   if (!T.solo) {
     table.innerHTML = `<p class="note">Table code</p><code>${esc(T.you.code)}</code><p class="note">At the table: ${lb.members.map((m) => `${esc(m.name)}${m.online ? '' : ' (away)'}`).join(', ')}</p>`;
+    const again = document.createElement('button'); again.type = 'button'; again.id = 'dm-host-card'; again.textContent = 'Show the code and who is waiting as a card';
+    again.onclick = () => { closeDM(); HC.open(); };
+    table.append(again);
+    HC.sync();
     for (const p of lb.pending) {
       const row = document.createElement('div'); row.className = 'req';
       row.innerHTML = `<span><b>${esc(p.name)}</b> wants to join</span><span class="row"></span>`;
@@ -2127,6 +2134,9 @@ $('dm-edit').addEventListener('click', closeDM);
 $('dm-start').onclick = () => { closeDM(); setMode({ kind: 'encounter' }); };
 $('dm-end').onclick = () => act({ type: 'endEncounter' });
 $('dm-place').onclick = () => { if (!selId) return toast('Select a creature first.'); closeDM(); setMode({ kind: 'place' }); };
+// The host card: the table code and the players waiting, shown once when a table is hosted (hostcard.js, #1240).
+let hostFresh = false;
+const HC = initHostCard({ approve: (id, yes) => T.approve(id, yes), code: () => T?.you?.code ?? '', lobby: () => T?.lobby });
 const SR = initShortRest({ host: $('dm-rest-all'), act, getState: () => S });
 $('dm-short-rest').addEventListener('click', () => { CLS.restRows($('dm-short-box')); foldMenu(); });       // Arcane Recovery and Natural Recovery rows (classes.js), after the box is drawn
 $('dm-rest').onclick = () => act({ type: 'rest' });
@@ -2439,6 +2449,7 @@ function start(transport, map = null) {
 // The lobby says what this device holds: a remembered table (Rejoin or Forget) and a saved solo game (Continue or New game).
 // A table belongs to the window that joined it (#625): this window's own seat, or, for a window with none, the one the device used last, offered as a suggestion.
 function showLobby(msg = '') {
+  HC.reset();
   const own = savedSession(), last = own ? null : lastSession(), sess = own ?? last, solo = hasSoloGame(windowSoloKey());
   $('lobby-rejoining').hidden = true;
   $('lobby-remember').hidden = !sess;
@@ -2502,7 +2513,7 @@ function soloBusy(key) {
 $('readonly-copy').onclick = () => soloBusy(windowSoloKey());
 $('lobby-new').onclick = (ev) => twoTap(ev.currentTarget, 'Tap again to erase the saved game', '', async () => { const key = await soloGuard(); if (!key) return; if (!MC.party().party) return newSolo(key); forgetSolo(key); newSolo(key); });
 const lobbyName = () => $('lobby-name').value.trim() || 'Adventurer';
-$('lobby-host').onclick = () => { lobbyAt(['Host a table', 'Connecting'], leaveWaiting); start(serverTransport({ t: 'host', name: lobbyName(), grid: TC.lobbyGrid() }), TC.lobbyChoice()); };
+$('lobby-host').onclick = () => { hostFresh = true; lobbyAt(['Host a table', 'Connecting'], leaveWaiting); start(serverTransport({ t: 'host', name: lobbyName(), grid: TC.lobbyGrid() }), TC.lobbyChoice()); };
 $('lobby-join').onclick = () => { const code = $('lobby-code').value.trim(); if (code) { lobbyAt(['Join a table', `Table ${code.toUpperCase()}`, 'Connecting'], leaveWaiting); start(serverTransport({ t: 'join', code, name: lobbyName() })); } else $('lobby-msg').textContent = 'Enter the table code your DM gave you.'; };
 $('lobby-solo').onclick = async () => { const key = await soloGuard(); if (!key) return; if (hasSoloGame(key)) { $('lobby').hidden = true; start(localTransport({ grid: TC.lobbyGrid(), saveKey: key }), TC.lobbyChoice()); } else newSolo(key); };
 $('lobby-card').onsubmit = (ev) => ev.preventDefault();

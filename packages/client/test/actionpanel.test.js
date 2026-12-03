@@ -13,7 +13,7 @@ cpSync(join(here, '../../rules/src'), join(tmp, 'shared'), { recursive: true });
 cpSync(join(here, '..'), tmp, { recursive: true, filter: (p) => !/[\\/](vendor|test)$/.test(p) });
 after(() => rmSync(tmp, { recursive: true, force: true }));
 const { SPELLS } = await import(pathToFileURL(join(tmp, 'shared/content/index.js')));
-const { opensOnSpells, panelContext, visibleTabs, defaultTab, rankExplore, howItEnds, statusHtml, reactionState, attackRows, bonusRows, moveRows, moveBudget, tabRows, feetShown, spellRows, slotStrip, filterSpells, sortSpells, noFilters, filtersOn, castGroup, spellRow, itemRows, handRows, gearRows, lightRow, potionTargets, featureRows: panelFeatureRows } = await import(pathToFileURL(join(tmp, 'actionpanel.js')));
+const { opensOnSpells, panelContext, visibleTabs, defaultTab, rankExplore, howItEnds, statusHtml, reactionState, attackRows, bonusRows, moveRows, moveBudget, tabRows, feetShown, spellRows, readyRows, pinsOf, togglePin, noteCast, RECENT_MAX, slotStrip, filterSpells, sortSpells, noFilters, filtersOn, castGroup, spellRow, itemRows, handRows, gearRows, lightRow, potionTargets, featureRows: panelFeatureRows } = await import(pathToFileURL(join(tmp, 'actionpanel.js')));
 const { stabilizeRows, groupRows, groupsFor, stepOutRow, meldedLeft } = await import(pathToFileURL(join(tmp, 'actionpanel.js')));
 const { reactionsHtml } = await import(pathToFileURL(join(tmp, 'reactionsheet.js')));
 const { chooserButtons, kindOf, strikeChoices, payFor, optionWhy } = await import(pathToFileURL(join(tmp, 'classes.js')));
@@ -980,4 +980,29 @@ test('a caster in armour worn without training has every spell row (and ritual) 
   for (const r of rows) assert.match(r.why, /Scale Mail worn without training/);
   e.form = { id: 'wolf' };
   assert.ok(spellRows(s, e).every((r) => !/without training/.test(r.why)), 'in a form the armour is not worn');
+});
+
+test('#1223 Ready: pins first, then up to three recent casts, moved out of the rest; nothing when empty', () => {
+  const rows = ['a', 'b', 'c', 'd', 'e', 'f'].map((spell) => ({ spell, id: `spell:${spell}`, label: spell, why: spell === 'c' ? 'No slot' : '' }));
+  const none = readyRows(rows, [], []);
+  assert.deepEqual(none.ready, []); assert.equal(none.rest.length, 6);
+  const r = readyRows(rows, ['d', 'zz', 'c'], ['d', 'a', 'b', 'e', 'f']);
+  assert.deepEqual(r.ready.map((x) => `${x.spell}:${x.ready}`), ['d:pin', 'c:pin', 'a:recent', 'b:recent', 'e:recent']);
+  assert.equal(RECENT_MAX, 3);
+  assert.equal(r.ready[1].why, 'No slot');                                    // a greyed row keeps its reason
+  assert.deepEqual(r.rest.map((x) => x.spell), ['f']);                        // moved, not repeated
+  assert.deepEqual(readyRows(rows.slice(0, 2), ['a'], ['a', 'b']).ready.map((x) => x.spell), ['a', 'b']);
+});
+
+test('#1223 pins and recents: bad stored data is ignored, toggle and noteCast behave', () => {
+  assert.deepEqual(pinsOf(null, 'x'), []); assert.deepEqual(pinsOf({ x: 'no' }, 'x'), []); assert.deepEqual(pinsOf({ x: ['a', 3, 'b'] }, 'x'), ['a', 'b']);
+  assert.deepEqual(togglePin(['a'], 'b'), ['a', 'b']); assert.deepEqual(togglePin(['a', 'b'], 'a'), ['b']);
+  assert.deepEqual(noteCast(['a', 'b'], 'b'), ['b', 'a']); assert.equal(noteCast(['1', '2', '3', '4', '5', '6', '7', '8', '9'], 'x').length, RECENT_MAX + 6);
+});
+
+test('#1223 Ready works on real spell rows of a caster, cantrips and levelled', () => {
+  const s = newGame(7), e = s.entities.cleric, rows = spellRows(s, e), lv = rows.find((r) => r.level > 0), ca = rows.find((r) => r.level === 0);
+  assert.ok(lv && ca);
+  const r = readyRows(rows, [lv.spell], [ca.spell]);
+  assert.deepEqual(r.ready.map((x) => x.spell), [lv.spell, ca.spell]); assert.equal(r.rest.length, rows.length - 2);
 });

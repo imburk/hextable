@@ -62,3 +62,21 @@
 .rest-card input[type=number] { min-height: 44px; }
 .rest-actions { display: flex; gap: 8px; flex-wrap: wrap; }
 .rest-actions button { flex: 1 1 160px; min-height: 48px; }
+.fgi-drop { display: flex; gap: 8px; align-items: center; margin: 0 0 8px; } .fgi-drop input { width: 22px; height: 22px; flex: none; }
+/* The host card (hostcard.js, #1240): the table code and the players waiting, over the map once a table is hosted. Same place and manners as the rest card. */
+.host-card { position: fixed; z-index: 13; left: 50%; top: calc(max(10px, env(safe-area-inset-top)) + 58px); transform: translateX(-50%); width: min(420px, calc(100% - 24px)); max-height: calc(100% - 150px); overflow-y: auto; overscroll-behavior: contain; margin: 0; padding: 14px; background: var(--panel-2); color: var(--ink); border: 2px solid var(--line); border-top: 4px solid var(--accent); box-shadow: 0 8px 40px #000a; }
+.host-card[hidden] { display: none; }
+.host-card:focus { outline: none; }
+.host-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; }
+.host-head h2 { margin: 0 0 6px; font-size: 20px; }
+.host-x { min-width: 44px; min-height: 44px; padding: 0; font-size: 22px; line-height: 1; margin: -8px -8px 0 0; }
+.host-card h3 { margin: 12px 0 4px; font-size: 15px; }
+.host-code-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.host-code { flex: 1 1 auto; font-size: 38px; font-weight: 700; letter-spacing: .16em; line-height: 1.1; user-select: all; -webkit-user-select: all; }
+.host-copy { min-height: 48px; min-width: 96px; background: var(--accent); color: var(--accent-ink); border-color: var(--accent); font-weight: 700; }
+.host-list { list-style: none; margin: 0; padding: 0; }
+.host-req { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 52px; border-bottom: 1px solid var(--line); }
+.host-in { min-height: 48px; min-width: 96px; background: var(--accent); color: var(--accent-ink); border-color: var(--accent); font-weight: 700; }
+.host-actions { margin-top: 12px; } .host-actions button { min-height: 48px; width: 100%; }
+body.editing .host-card { display: none; }
+body.drawer-open .host-card, body.drawer-modal .host-card, body.rp-open .host-card { display: none; }

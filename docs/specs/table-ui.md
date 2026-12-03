@@ -748,6 +748,15 @@ when greyed.
 
 - **Sort** (one at a time; `hextable.spellSort`): Level (default), Name,
   School (`def.school`), Casting time (`def.time`).
+- **Ready** (#1223, client only): above the level groups, whatever the sort, a short group of the
+  spells the viewer pinned for this creature (a star button of 44 px beside each row, in every
+  group), then up to 3 it cast most recently (read from the `cast` events the panel sees; a cast
+  from an item or a feature is not counted; kept while the page is open). A spell in Ready is
+  **moved** out of its level group, not repeated: the list is as short as it can be and no row id
+  is on the page twice. Filters and a fight's "offered" test apply to it as to the rest; a greyed
+  row keeps its reason. Pins are kept per device and creature in `hextable.spellPins`
+  (`{ creatureId: [spellId] }`); without storage they last until the page closes. The group is not
+  drawn when it is empty.
 - **Filters** (chips, several at once, not remembered between sessions):
 
   | Chip | From |
@@ -962,6 +971,7 @@ changeable, and a table setting never depends on a device.
 | Drawer pinned (desktop) | client | `hextable.drawerPin` | Removed (owner, 28 Nov, #888). |
 | Default action tab (auto, remember) | client | `hextable.panelTab` | new |
 | Spell sort order | client | `hextable.spellSort` | new |
+| Pinned spells, per creature | client | `hextable.spellPins` | new (#1223) |
 | Log filters | client | `hextable.logFilter` | new |
 | Animation speed on this device (follow the table, flow, instant) | client, may only be quicker than the table's | `hextable.pace` | yes |
 | Dice shown (full, quick, off); always throw my dice at once | client | `hextable.dice`, `hextable.diceAutoMine` | yes |
@@ -2147,3 +2157,9 @@ Call Lightning, Sunbeam and Heat Metal give their caster a later action while th
 - **A second form (`again.other`, engine #1119; client #1121).** A spell whose `again` has an `other` (Dispel Evil and Good) gets two rows, "<Spell>: <words>", the words from each form's first step by kind (`formWords`: `banish` "send home", `cure` "free from enchantment"); the second arms `mode.other`, which `laterSpell`/`aimSpell`/`castsUnaimed`/`againAct` read to aim by its own target and range and to send `other: true`. Spells without `other` are unchanged.
 - **Checked.** `packages/client/test/againaim.test.js` (when the row is offered, to whom, its time and aim, the action sent, the log line); the `again` smoke pass (`scripts/smoke/again.mjs`), a druid's Call Lightning then the row, a tap, a damage line, the Action spent, at 1280x800 and 390x844 with touch; since #1019 a second scenario at each size, Heat Metal's one tap in the Bonus tab and Moonbeam's move (the outline round the area, the point, the confirm, the beam at the new point and gone off on the creature it moved onto), and `packages/client/test/againaim-move.test.js` (an open cast is unaimed and its row aimed; the move's reach, refusals, outline, words and action; a player's explored-only rule against the engine's own answers). What is not done is DEBT W88.
 - **A cloud's drift (#1103/#1104, DEBT T143 (7), engine #1101).** When the selected creature owns a zone whose `due` is set (Incendiary Cloud at the start of its caster's turn), the Move group's first row is "Move <spell>" (`driftaim.js`, no action spent). A tap arms it, the spaces exactly the drift's distance from the cloud and no nearer the caster are lit (`hl.range`), a tap on a lit space sends `{ type: 'moveZone', actor, effect, to, drift: true }`, a tap elsewhere keeps the aim, Esc or Cancel leaves it. The engine refuses a wrong space in its own words. The DM and solo only: `due` is withheld from a player's view. Tested in `packages/client/test/driftaim.test.js`; the smoke pass `drift` at 1280x800 and 390x844 with touch.
+
+### The host card and the rewards form's foot (#1240; playability review PB-7 and N8 of #1225)
+- **The host card.** `hostcard.js`. When a DM hosts a table (`lobby-host`), the first state of that table opens a card over the map, once: "Your table", the table code in large type with a Copy button (the clipboard, or the code selected for copying where the clipboard is refused), and "Waiting to join" with a **Let in** button for each player, which sends what the old rows sent (`T.approve(id, true)`). It follows the lobby while it is open, and says "Nobody is waiting" when it is empty. It is dismissable (the x, Close, Escape) and never opens by itself again; a reload that rejoins does not open it. The way back is where the code and the Let in rows already lived: the DM tools' table box has "Show the code and who is waiting as a card" (`#dm-host-card`). Taking players in went from 5 taps to 2 (the card opens by itself; Let in), the code from 3 to 0 (Copy is 1).
+- **Place.** Same as the rest card (`quickentry.css`): fixed under the top bar, z-index 13, scrolling inside its own height; hidden while the map editor is open. A DM-only card: a player and a solo game never see it, and it holds nothing a player is not already told by the lobby messages.
+- **The rewards form.** `conclusion.css`: the card was taller than its window (875 px in 542) and its buttons were at the end of the scroll. The form still scrolls inside the card, and `.cc-actions` is sticky at the card's foot, so Show to the players, No rewards and Decide later are always on screen.
+- **Checks.** `hostcard.test.js`; measured at 390x844 (touch) and 1280x800 with six foes and bonus lines (buttons inside the card's window), and a hosted table with a second browser context joining and being let in from the card.
