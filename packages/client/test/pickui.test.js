@@ -13,7 +13,7 @@ globalThis.document = { createElement: fake, createTextNode: (t) => ({ tag: '#te
 globalThis.window = { addEventListener() {} };
 const walk = (n, f) => { f(n); n.children.forEach((c) => walk(c, f)); };
 const all = (n) => { const l = []; walk(n, (x) => l.push(x)); return l; };
-const { accSplit, accNext, oneOpen, pickRow, accordion, el, infoWasOpen, noteDown, pressSeen } = await import('../pickui.js');
+const { accSplit, accNext, oneOpen, pickRow, accordion, el, infoWasOpen, noteDown, pressSeen, showSkills } = await import('../pickui.js');
 import { HOVER_MS, PRESS_MS } from '../scrolltip.js';
 
 const IDS = ['who', 'scores', 'skills', 'power', 'feats', 'gear'];
@@ -82,4 +82,16 @@ test('nice and the labels it feeds survive an empty or missing id', () => {
   assert.equal(nice(''), '');
   assert.equal(nice(undefined), '');
   assert.equal(nice('ability-score-improvement'), 'Ability score improvement');
+});
+
+test('showSkills opens the Sheet bar once and scrolls to the skills; an open bar is not tapped again', () => {
+  const log = [];
+  const sec = { scrollIntoView: (o) => log.push(['scroll', o.block]) };
+  const root = { querySelector: (q) => (q === '[data-skill]' ? { closest: (t) => (t === 'section' ? sec : null) } : null) };
+  const bar = (open) => ({ getAttribute: () => String(open), click: () => log.push(['click']) });
+  assert.equal(showSkills(bar(false), root), true);
+  assert.deepEqual(log.splice(0), [['click'], ['scroll', 'start']]);
+  assert.equal(showSkills(bar(true), root), true);
+  assert.deepEqual(log.splice(0), [['scroll', 'start']]);
+  assert.equal(showSkills(null, { querySelector: () => null }), false);
 });

@@ -13,7 +13,7 @@ cpSync(join(here, '../../rules/src'), join(tmp, 'shared'), { recursive: true });
 cpSync(join(here, '..'), tmp, { recursive: true, filter: (p) => !/[\\/](vendor|test)$/.test(p) });
 after(() => rmSync(tmp, { recursive: true, force: true }));
 const imp = (f) => import(pathToFileURL(join(tmp, f)));
-const { homebrewSubclassLines, subclassShown, reportText } = await imp('importfg.js');
+const { homebrewSubclassLines, subclassShown, reportText, builtAs } = await imp('importfg.js');
 const { importFgxml } = await imp('shared/import-fgxml.js');
 const { loadPack, overlayOf, using } = await imp('shared/content/registry.js');
 
@@ -49,4 +49,13 @@ test('anything that is not the importer\'s shape is left out, never shown half-m
   assert.deepEqual(homebrewSubclassLines({ imported: { homebrewSubclasses: [null, 7, { name: 3, text: 'x' }, { name: 'N', text: 'matched N' }] } }), ['it matched N.']);
   assert.equal(subclassShown({ imported: { homebrewSubclasses: [{ id: 'a', name: 5 }] } }, 'a'), 'A', 'a name that is not text is not used');
   assert.equal(subclassShown({}, undefined), '');
+});
+
+test('a sheet built from several classes reads as each class and level, never "level undefined"', () => {
+  const multi = { name: 'Invented', classes: [{ class: 'cleric', level: 3 }, { class: 'wizard', level: 2 }] };
+  assert.equal(builtAs(multi), 'level 3 Cleric / level 2 Wizard');
+  assert.equal(builtAs({ name: 'X', class: 'fighter', level: 5 }), 'level 5 Fighter');
+  const text = reportText({ name: 'Invented' }, multi);
+  assert.match(text, /Built as: level 3 cleric \/ level 2 wizard\./);
+  assert.equal(/undefined/i.test(text), false);
 });
