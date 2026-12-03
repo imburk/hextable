@@ -1916,7 +1916,9 @@ R.onTap = (hit) => {
     return refresh();
   }
   if (tapped) {
-    const myTurn = e && mine(e) && S.encounter && current(S) === e.id;
+    // #1227: at an online table the DM's tap on a creature selects it, when the one up is another player's or nobody's hero: the DM's tools (a condition, damage) read the selection, and the DM attacks with the Attacks tab
+    const drives = !isDM() || T.solo || ownerOf(S, e) === T.you.userId || e?.kind !== 'pc';
+    const myTurn = e && mine(e) && drives && S.encounter && current(S) === e.id;
     if (myTurn && tapped.id !== e.id && hostile(tapped, e) && !tapped.dead && !tapped.melded && !e.bond?.noAttack) {         // tap an enemy on your turn: attack with whatever reaches
       const d = gap(S, e.pos, tapped.pos) * FT;
       if (e.actions) {             // a monster: the first of its attacks that reaches, from what a Multiattack left if it did
