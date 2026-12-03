@@ -53,6 +53,9 @@ export function blockerWords(b, near) {
   return near ? `${the}. Use it: ${names}, from the Use list. Or ask the DM.` : `${the}. Go next to it to ${names} it, or ask the DM.`;
 }
 
+// Does this `use` action of an object make a check (so a dice tray waits for it)? The definition's verbs are its `use` list.
+export const useChecks = (S, a) => !!objectDef(S?.map?.objects?.find((x) => x.id === a.object) ?? {})?.use?.find((u) => u.id === a.verb)?.check;
+
 export function initObjectState({ act, toast, getState, closeMenu, reopen, refresh }) {
   let picking = false, chosen = null, said = '', sentAt = 0;
   const host = document.getElementById('dm-objects');

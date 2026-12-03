@@ -55,7 +55,7 @@ import { claimWriter } from './solowriter.js';
 import { Editor } from './editor.js';
 import { initQuickEntry } from './quickentry.js';
 import { initWater } from './water.js';
-import { initObjectState, blockerFor, blockerWords } from './objectstate.js';
+import { initObjectState, blockerFor, blockerWords, useChecks } from './objectstate.js';
 import { initHandouts } from './handouts.js';
 import { initTodo, waitingWords } from './todo.js';
 import { initPacks } from './packmanager.js';
@@ -305,8 +305,7 @@ function rollsDice(a) {
   if (ROLLING.has(a.type)) return true;
   if (a.type === 'feature') return /\d+d\d+/.test(JSON.stringify(S.entities[a.actor]?.feats?.find((f) => f.id === a.feature)?.action?.effects ?? ''));
   if (a.type !== 'use') return false;
-  const o = S.map.objects.find((x) => x.id === a.object);
-  return !!(o && objectDef(o)?.uses?.find((u) => u.id === a.verb)?.check);
+  return useChecks(S, a);       // #1221: the definition's list is `use`, not `uses`
 }
 // `byAI`: the DM's auto-play sent it. A character it plays (a stand-in) is nobody's own roll to throw: it is thrown or not as a monster's is, by this device's
 // monster setting (the player's own dice are the player's; a stand-in is played by the DM's screen).

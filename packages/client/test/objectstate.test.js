@@ -11,7 +11,7 @@ cpSync(join(here, '../../rules/src'), join(tmp, 'shared'), { recursive: true });
 cpSync(join(here, '..'), tmp, { recursive: true, filter: (p) => !/[\\/](vendor|test)$/.test(p) });
 after(() => rmSync(tmp, { recursive: true, force: true }));
 const imp = (f) => import(pathToFileURL(join(tmp, f)));
-const { objectRows, stateAction, objectTapped, blockerFor, blockerWords } = await imp('objectstate.js');
+const { objectRows, stateAction, objectTapped, blockerFor, blockerWords, useChecks } = await imp('objectstate.js');
 const { newGame } = await imp('shared/scenario.js');
 const { apply, usesFor } = await imp('shared/engine.js');
 const DM = { role: 'dm' };
@@ -75,4 +75,11 @@ test('a hero\'s refused walk past a lowered gate is told what stands there and w
 test('an object with no way to use it says only the DM can change it', () => {
   assert.equal(blockerWords({ name: 'Statue', stateName: 'standing', verbs: [] }, false), 'The statue is standing. Only the DM can change that.');
   assert.equal(blockerWords(null, true), '');
+});
+
+test('a use with a check rolls dice (the definition\'s use list); one without does not', () => {
+  const { s } = world();
+  assert.equal(useChecks(s, { type: 'use', object: 'gate', verb: 'lift' }), true);
+  assert.equal(useChecks(s, { type: 'use', object: 'door', verb: 'open' }), false);
+  assert.equal(useChecks(s, { type: 'use', object: 'nothing', verb: 'open' }), false);
 });
