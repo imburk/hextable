@@ -55,3 +55,13 @@ test("followers who fell do not climb 30 feet back up on the leader's next move"
   assert.ok(r.events.some((x) => x.type === "follow" && x.id === d.id && x.why === "couldn't keep up"));
   assert.ok(!r.events.some((x) => x.type === "moved" && x.id === d.id));
 });
+
+test("a Prone follower on the leader's level still follows on foot", () => {
+  const { s, ids } = world([], [3, -3, -4, -5, -6]);
+  const C = s.entities[ids[2]];
+  C.cond.prone = true;
+  const r = ok(apply(s, { type: "move", actor: ids[0], to: { q: 6, r: 0 } }, DM));
+  assert.ok(C.follow, "still following");
+  assert.ok(r.events.some((x) => x.type === "moved" && x.id === C.id));
+  assert.equal(C.pos.z, 0);
+});
