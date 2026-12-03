@@ -30,13 +30,14 @@ function world(shape) {
 const where = (s, ids) => ids.map((i) => s.entities[i].pos);
 
 for (const shape of ["column", "pairs", "wedge", undefined]) {
-  test(`the leader falls down a pit: followers who did not step on it stay on their level (${shape ?? "default"})`, () => {
+  test(`the leader falls down a pit: followers who did not step on it stay where they are and stop following (${shape ?? "default"})`, () => {
     const { s, ids } = world(shape);
     const r = ok(apply(s, { type: "move", actor: ids[0], to: { q: 1, r: 0 } }, DM));
     assert.ok(r.events.some((e) => e.type === "fell" && e.id === ids[0]));
     assert.equal(s.entities[ids[0]].pos.z, -30);
     for (const i of ids.slice(1)) {
       assert.equal(s.entities[i].pos.z, 0, `${s.entities[i].name} stays at z 0`);
+      assert.equal(s.entities[i].follow, undefined, "no longer following: it could not keep up");
       assert.equal(s.entities[i].hp, s.entities[i].maxHp, "unhurt, and no fall happened to it");
     }
     assert.ok(!r.events.some((e) => e.type === "fell" && e.id !== ids[0]));
@@ -47,3 +48,12 @@ for (const shape of ["column", "pairs", "wedge", undefined]) {
     assert.deepEqual(where(s, ids.slice(1)).map((p) => p.z), before);
   });
 }
+
+test("a follower whose own step lands on the pit falls by the fall rules, with its own fell event", () => {
+  const { s, ids } = world("column");
+  const r = ok(apply(s, { type: "move", actor: ids[1], to: { q: 1, r: 0 } }, DM));
+  const falls = r.events.filter((e) => e.type === "fell");
+  assert.deepEqual(falls.map((e) => [e.id, e.feet]), [[ids[1], 30]]);
+  assert.equal(s.entities[ids[1]].pos.z, -30);
+  assert.ok(s.entities[ids[1]].hp < s.entities[ids[1]].maxHp);
+});
