@@ -229,3 +229,40 @@ test("players are sent a party glyph and its effect, without its record; a glyph
   assert.equal(JSON.stringify(hid.map.objects), JSON.stringify(view(bare, { role: "player", userId: "nobody" }).map.objects));
   assert.equal(JSON.stringify(hid.effects ?? []), JSON.stringify(view(bare, { role: "player", userId: "nobody" }).effects ?? []));
 });
+
+// W94 (#1247): the Explosive Rune names the inscriber as the dealer, so the inscriber's Invisibility and Sanctuary end when it hurts someone.
+const hurt = (r, id) => r.events.some((e) => e.type === "damage" && e.target === id && e.amount > 0);
+test("the rune ends its inscriber's Invisibility when it hurts a creature", () => {
+  const s = field();
+  s.entities.wizard.spells.push("invisibility");
+  ok(cast(s, { cells: [{ q: 2, r: 0 }] }));
+  ok(apply(s, { type: "cast", actor: "wizard", spell: "invisibility", slot: 2, target: "wizard" }, DM));
+  assert.ok(s.effects.some((x) => x.spell === "invisibility"), "invisible");
+  ok(apply(s, { type: "place", actor: "wizard", to: { q: -4, r: 5 } }, DM));    // out of the Sphere: it is not the wizard's own damage taken that ends it
+  const r = ok(walk(s, "fighter", 2));
+  assert.ok(hurt(r, "fighter") && !hurt(r, "wizard"));
+  assert.equal(s.effects.some((x) => x.spell === "invisibility"), false, "Invisibility ended");
+  assert.ok(r.events.some((e) => e.type === "effectEnd" && e.name === "Invisibility"));
+});
+test("the rune ends its inscriber's Sanctuary ward when it hurts a creature", () => {
+  const s = field();
+  s.entities.cleric.spells.push("glyph-of-warding", "sanctuary");
+  Object.assign(s.entities.cleric, { slots: { 1: 4, 3: 3 }, slotsMax: { 1: 4, 3: 3 } });
+  ok(cast(s, { cells: [{ q: 2, r: 0 }] }, "wizard"));
+  // the wizard's glyph hurts the fighter; the ward is the wizard's own
+  s.entities.wizard.spells.push("sanctuary");
+  ok(apply(s, { type: "cast", actor: "wizard", spell: "sanctuary", slot: 1, target: "wizard" }, DM));
+  assert.ok(s.effects.some((x) => x.spell === "sanctuary"), "warded");
+  ok(apply(s, { type: "place", actor: "wizard", to: { q: -4, r: 5 } }, DM));
+  const r = ok(walk(s, "fighter", 2));
+  assert.ok(hurt(r, "fighter") && !hurt(r, "wizard"));
+  assert.equal(s.effects.some((x) => x.spell === "sanctuary"), false, "the ward ended");
+});
+test("an inscriber no longer in play: the rune still goes off, with no dealer and no throw", () => {
+  const s = field();
+  ok(cast(s, { cells: [{ q: 2, r: 0 }] }));
+  delete s.entities.wizard;
+  const r = ok(walk(s, "fighter", 2));
+  assert.ok(hurt(r, "fighter"));
+  assert.equal(fxOf(s), undefined);
+});
