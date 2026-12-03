@@ -143,3 +143,8 @@ test('a pile dropped on or taken from is loot, as the gear event is; other objec
   assert.equal(L.kindOf({ type: 'object', verb: 'pickup', gone: true }), 'loot');
   assert.equal(L.kindOf({ type: 'object', object: 'door-1' }), 'explore');
 });
+
+test('the std line says what happened: a level reached is not a thing used', () => {
+  assert.equal(L.stdLine('Brenna', 'reached level 2'), 'Brenna reached level 2.');
+  assert.equal(L.stdLine('Brenna', 'Dash'), 'Brenna uses Dash.');
+});

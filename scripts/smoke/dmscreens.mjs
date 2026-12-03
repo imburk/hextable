@@ -1,4 +1,4 @@
-import { scenario, wait, state, shown, waitShown, open, closeMenu, openTab, openMenu, spotsFor } from './lib.mjs';
+import { scenario, wait, state, shown, waitShown, open, closeMenu, openTab, openMenu, spotsFor, spawnNear } from './lib.mjs';
 
 // ---------- the DM's screens for hidden creatures and handouts (#1161) ----------
 // A hosted table with a DM window and a player window, each in a browser context of its own. Run twice, so each screen is used at 1280x800 with a mouse
@@ -108,6 +108,25 @@ async function table(browser, url, label, dmOpts, plOpts) {
         await wait(pl, () => (window.hextable.state.handouts ?? []).length === 0);
         await waitShown(pl, '#handouts', false);      // the section goes with its last handout (its stale rows are not redrawn while it is hidden, and are not visible)
         if (!(await state(dm, (S) => (S.handouts ?? []).length === 1))) throw new Error('hiding removed the DM\'s handout');
+      });
+
+      // #1227: a tap on a monster during a hero the DM does not play selects the monster (the hero does not attack it), and the condition tool reads that selection
+      await run.do('a fight: the DM taps a monster on a hero\'s turn; it is selected, the hero does not attack, and Prone lands on the monster', async () => {
+        const g = await spawnNear(dm, 'goblin-warrior', { near: 'fighter' });
+        const up = () => dm.evaluate(() => { const s = window.hextable.state, c = s.encounter?.order[s.encounter.turn]?.id; return c && s.entities[c]?.kind === 'pc' ? c : null; });
+        await dm.evaluate((i) => window.hextable.act({ type: 'startEncounter', center: window.hextable.state.entities[i].pos }), g);
+        await wait(dm, () => !!window.hextable.state.encounter);
+        await wait(dm, () => { const s = window.hextable.state, c = s.encounter?.order[s.encounter.turn]?.id; return !!c && s.entities[c]?.kind === 'pc' && window.hextable.waiting === 0 && !window.hextable.timeline.busy(); }, null, 60000);
+        const hero = await up(), hp0 = await state(dm, (S, i) => S.entities[i].hp, g), act0 = await state(dm, (S) => JSON.stringify([S.encounter.budget.action, S.encounter.budget.attacks ?? null]));
+        await dm.evaluate((i) => window.hextable.R.onTap({ hex: window.hextable.state.entities[i].pos, id: i }), g);
+        await new Promise((r) => setTimeout(r, 700));
+        if ((await state(dm, (S, i) => S.entities[i].hp, g)) !== hp0 || (await state(dm, (S) => JSON.stringify([S.encounter.budget.action, S.encounter.budget.attacks ?? null]))) !== act0) throw new Error('the hero attacked the monster the DM tapped');
+        await openMenu(dm, 'dm/creatures');
+        await dm.locator('#dm-cond').scrollIntoViewIfNeeded(); await dm.selectOption('#dm-cond', 'prone');
+        await dm.locator('#dm-cond-set').scrollIntoViewIfNeeded(); await press(dm, dmTouch, '#dm-cond-set');
+        await wait(dm, ([i]) => !!window.hextable.state.entities[i].cond?.prone, [g]);
+        if (await state(dm, (S, h) => !!S.entities[h].cond?.prone, hero)) throw new Error('Prone landed on the hero');
+        await closeMenu(dm);
       });
     } finally { await dmCtx.close(); await plCtx.close(); }
   });

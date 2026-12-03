@@ -22,6 +22,10 @@ const MAX_ENTRIES = 2500;        // the oldest blocks go when the log is longer 
 const COMBAT = new Set(['encounterStart', 'encounterEnd', 'turn', 'joined', 'attack', 'damage', 'heal', 'cast', 'act', 'recharge', 'save', 'down', 'died', 'deathSave', 'std', 'cond', 'condEnd', 'effectStart', 'effectEnd', 'concentration', 'stood', 'tempHp', 'fell', 'countered', 'vanished', 'strikeOption', 'hold', 'holdEnd']);
 const LOOT = new Set(['gear', 'conclusion', 'conclusionSkipped', 'levelReady']);
 const TALK = new Set(['say', 'note', 'privateNote', 'checkAsked']);
+// The line for a `std` event (a standard action the engine names): "Brenna uses Dash." The engine also sends one that is not an action
+// but a thing that happened ("reached level 2"), which reads as "Brenna reached level 2."
+export const stdLine = (name, action) => (/^reached level \d+$/.test(String(action)) ? `${name} ${action}.` : `${name} uses ${action}.`);
+
 // What players are never sent, or what is the DM's own bookkeeping. A player is sent the undo lines, so those stay in a player's log.
 const DM_ONLY = new Set(['undone', 'redone', 'chronicle', 'manual', 'conclusionReady', 'concealed']);
 const REWARD = new Set(['conclusionReady', 'conclusion', 'conclusionSkipped', 'levelReady', 'xp', 'conclusionEdited']);

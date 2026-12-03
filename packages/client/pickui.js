@@ -114,3 +114,13 @@ export function pickRow(o) {
   if (o.info) { row.append(infoButton(row, o.label ?? o.title, o.info)); reveal(row, o.info); }
   return row;
 }
+
+// "Check…" in the action panel: the Sheet section of the selected hero, open and scrolled to its skills (a skill is tapped there to roll it).
+// `bar` is the Sheet section's bar, `root` what holds the sheet. A bar already open is left alone: a second tap would shut the section.
+export function showSkills(bar, root) {
+  if (bar && bar.getAttribute('aria-expanded') !== 'true') bar.click();
+  const first = root?.querySelector?.('[data-skill]');
+  const at = first?.closest?.('section') ?? first;
+  at?.scrollIntoView?.({ block: 'start' });
+  return !!at;
+}

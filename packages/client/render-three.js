@@ -307,7 +307,7 @@ export class ThreeRenderer {
       const a = this.actors.get(ev.id);
       if (ev.type === 'moved' && a) for (const h of ev.path) a.way.push(spot(state.map, state.entities[ev.id], h));
       // A rider climbs on: it walks to its mount's place (then rides, #ride); on getting down it walks to where it lands, from the saddle.
-      const here = (x) => (this.G.kind === 'hex' ? this.#stand(x.pos) : spot(state.map, x, x.pos));
+      const here = (x) => spot(state.map, x, x.pos);
       if (ev.type === 'mounted' && a && !snap && !a.unseen && state.entities[ev.mount] && this.actors.has(ev.mount)) { a.boarding = true; a.way.push(here(state.entities[ev.mount])); }
       if (ev.type === 'dismounted' && a && !snap && !a.unseen && state.entities[ev.id]) a.way.push(here(state.entities[ev.id]));
       if (ev.type === 'placed' && a && !snap && !a.unseen && !a.hold && a.fade >= 1) {
@@ -320,9 +320,9 @@ export class ThreeRenderer {
       if (ev.type === 'attack' && hurt && ev.hit && ev.crit) { hurt.shake = SHAKE; hurt.flash = FLASH; }
     }
     for (const e of Object.values(state.entities)) {
-      const a = this.actors.get(e.id), w = e.melded ? this.#sunk(e, state.map) : this.G.kind === 'hex' ? this.#stand(e.pos) : spot(state.map, e, e.pos);
+      const a = this.actors.get(e.id), w = e.melded ? this.#sunk(e, state.map) : spot(state.map, e, e.pos);
       if (e.riding && this.actors.has(e.riding.on) && !a.boarding) continue;       // a rider is where its mount is drawn (#ride); the frame sets it
-      // on hexes a big creature is put at its own hex here, on squares at the middle of its squares
+      // a big creature is put at the middle of the cells it fills, on hexes and squares alike (#1219)
       if (!a.way.length && (Math.abs(a.x - w.x) > 0.01 || Math.abs(a.z - w.z) > 0.01)) Object.assign(a, w);
       const yy = e.melded ? w.y : spot(state.map, e, e.pos).y;
       if (!a.way.length && Math.abs(a.y - yy) > 0.01) {
