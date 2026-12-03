@@ -156,7 +156,7 @@ export const REMAINS = ['frozen-statue', 'dust'];
 export const REVIVE_UNITS = { minute: 1440, day: 365, year: 500 };
 export const HOOKS = ['check', 'save', 'attack.roll', 'attack.received', 'damage.dealt', 'damage.taken', 'ac', 'speed', 'initiative',
   'save.str', 'save.dex', 'save.con', 'save.int', 'save.wis', 'save.cha', 'save.death', 'concentration',
-  'spell.dc', 'spell.attack', 'hp.max', 'carry', 'speed.fly', 'd20',
+  'spell.dc', 'spell.attack', 'hp.max', 'carry', 'speed.fly', 'speed.climb', 'speed.swim', 'd20',
   // `opportunity`: whether the creature can make Opportunity Attacks (`autoFail`: it can't; Staggering Blow).
   'opportunity',
   // `hp.zero`: the creature would drop to 0 Hit Points, or be killed outright by a `kill` step. `{ op: 'min', value: 1, uses: 1 }`, as a modifier step:
@@ -350,7 +350,9 @@ function lintModifier(m, say, rolledOk = false, stepOk = false) {      // `rolle
   if (rolled && !rolledOk) say('a modifier value of `{ rolled: true }` is for a modifier step of a subclass feature\'s action, right after its damage step');
   else if (rolled && !(Object.keys(m.value).length === 1 && m.value.rolled === true)) say('a modifier value that is the number rolled is `{ rolled: true }`');
   else if (rolled && m.op !== 'add') say('a modifier value of `{ rolled: true }` goes with the op "add"');
-  const numeric = rolled || typeof m.value === 'number' || (m.value && typeof m.value.perLevel === 'number');
+  // `{ speed: 1 }` (#1214): a Fly, Climb or Swim Speed equal to the creature's own Speed (modifiers.js reads it as it asks).
+  const ownSpeed = !!m.value && typeof m.value === 'object' && !Array.isArray(m.value) && m.value.speed === 1 && Object.keys(m.value).length === 1 && ['speed.fly', 'speed.climb', 'speed.swim'].includes(m.on) && m.op === 'set' && stepOk;      // a spell's modifier step only: a species' is baked to a number first, a monster's trait may not
+  const numeric = rolled || ownSpeed || typeof m.value === 'number' || (m.value && typeof m.value.perLevel === 'number');
   const dice = m.op === 'add' && typeof m.value === 'string' && /^[+-]?\d+d\d+([+-]\d+)?$/.test(m.value);
   if (['add', 'set', 'min', 'max'].includes(m.op) && !numeric && !dice) say(`modifier op "${m.op}" needs a number in \`value\`${m.op === 'add' ? ' (or dice like 1d4)' : ''}`);
   if (m.types !== undefined && !(Array.isArray(m.types) && m.types.every((t) => DAMAGE_TYPES.includes(t) || t === 'chosen'))) say('`types` must be a list of damage types (or "chosen")');
@@ -2140,7 +2142,7 @@ function bakeValues(list, cls, say) {
   const fix = (m) => {
     // `{ speed: 1 }` (docs/specs/species.md, S8): the creature's own Speed, which derive() puts in when the record is made: a Fly Speed equal to Speed.
     if (m && m.value && typeof m.value === 'object' && !Array.isArray(m.value) && 'speed' in m.value) {
-      if (!(m.value.speed === 1 && Object.keys(m.value).length === 1 && m.on === 'speed.fly' && m.op === 'set')) say('a modifier value of `{ speed: 1 }` is the creature\'s own Speed: on `speed.fly` with op `set` (a Fly Speed equal to its Speed)');
+      if (!(m.value.speed === 1 && Object.keys(m.value).length === 1 && ['speed.fly', 'speed.climb', 'speed.swim'].includes(m.on) && m.op === 'set')) say('a modifier value of `{ speed: 1 }` is the creature\'s own Speed: on `speed.fly`, `speed.climb` or `speed.swim` with op `set` (that Speed equal to its Speed)');
       m.value = 30; return;
     }
     if (!m || !amountish(m.value)) return;
@@ -4327,7 +4329,7 @@ export const HOMEBREW_RANGES = Object.freeze({
 const SUBCLASS_RANGES = Object.freeze({ 'modifier.value': [-120, 120] });
 // A species' features come at character levels 1 to 20 (a subclass's from class level 3), and its Speed is a sheet's: 5 to 60 feet.
 const SPECIES_RANGES = Object.freeze({ 'requires.level': [1, 20] });
-const SPEED_HOOKS = ['speed', 'speed.fly'];
+const SPEED_HOOKS = ['speed', 'speed.fly', 'speed.climb', 'speed.swim'];
 // A Challenge Rating of a subclass's `formOf` by level (`byLevel` takes whole numbers elsewhere) may be a fraction of eighths, as the plain one's is (`formOf.maxCr`).
 const FORM_CR = Object.freeze([0, 30, 8]), FORM_CR_PATH = /\.formOf\.(maxCr|typesMaxCr)\.byLevel\.\d+$/;
 // What a `grants` may hold beyond the fields above (a feature's grants are many shapes; none needs a big number).

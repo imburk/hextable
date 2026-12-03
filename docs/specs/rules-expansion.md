@@ -1512,7 +1512,7 @@ Settled when the twelve classes were entered (`content/srd52/classes/`, one file
     damage in Turn Undead); `ends.on: 'damaged'` (a condition or modifier ends when its creature
     takes damage: Turn Undead, Abjure Foes). An area target may say `types` (creature types it
     affects: Turn Undead's Undead; a monster's type, a character is Humanoid).
-  - *Modifiers*: hooks `speed.fly` (a Fly Speed for a while: Dragon Wings) and `d20` (every D20
+  - *Modifiers*: hooks `speed.fly` (a Fly Speed for a while: Dragon Wings; `speed.climb` and `speed.swim` came in #1214) and `d20` (every D20
     Test, for `onFail` only); tag `spell.cantrip`; `once: 'turn'` on `damage.dealt` (once on each of
     the creature's own turns); a `damage.dealt` add with several `types` deals the one the target
     takes most from (the player's choice, made as a player would); `onFail: true` with an optional
@@ -3379,3 +3379,11 @@ Stacked on #1197. SRD 5.2.1, `srd52-flow.txt`, "Storm of Vengeance": turn 3, "Yo
 3. **Dust of Disappearance** is not in the SRD pack here (no item entry), so there was nothing to change.
 4. **Leaks.** The ending pushes the same `effectEnd` and `condEnd` events as any lasting effect, which `view.js` already filters for a creature or caster the party does not know of. A hidden creature that acts is revealed first, by design, so the twin (`packages/server/test/twin-invisibility.test.js`) is about a hidden caster whose Invisibility is on a party member, ended by that member's attack through `apply()`; the caster alive, dead and gone. Gone passes; alive and dead are `todo`: view.js `effectEnd` rewrites `why` to "it ended" only for a caster with no name, so the words tell a hidden caster that exists from one that never did (true of any effect's ending, not this change's).
 5. **Tests.** `packages/rules/test/invisibility-fly.test.js` (entries and lint refusals, an attack roll, a cast and damage each end it for that creature only, another creature's damage and zero damage do not, Greater Invisibility unaffected, a Prone and an Incapacitated flyer under Fly stays aloft and falls when Fly ends, Wind Walk). No existing test or golden changed.
+
+## Build notes: #1214, `speed.climb` and `speed.swim`
+
+1. **Two hooks beside `speed.fly`** (schema.js `HOOKS`, `SPEED_HOOKS`, so the homebrew range of a speed applies; reader.js, the hook words and `BARE_HOOKS`): a modifier with op `set` and a number, or `{ speed: 1 }`, lends a Climb or a Swim Speed for as long as the effect lasts. `modifiers.js` `speedOf(s, e, 'climb' | 'swim')` takes the larger of the creature's own and the lent one, as it does for `fly`; the `speed` hook (Haste, conditions) then applies to it as to any mode. Nothing is written to the creature, so the Speed goes with the effect.
+2. **`{ speed: 1 }` in a spell.** It was only baked into a feature by `derive()` when the record was made (species.md, S8). A modifier step of a spell, a monster or a pack item keeps it, and `modifiers()` reads it as it is asked: the creature's walking Speed now (`e.speed`, before anything changes it). The linter takes it on `speed.fly`, `speed.climb` and `speed.swim` with op `set`, and nothing else (the key `hover` is still `speed.fly`'s alone).
+3. **Movement.** Nothing in the engine reads `e.speeds.climb` or `e.speeds.swim` directly for movement cost: `engine/world.js` `moveOptions`, `engine/rolls.js` and `ai.js` go through `speedOf`, so a lent Climb Speed makes a face cost 1 foot a foot instead of 2, and a lent Swim Speed makes water cost 5 feet a step instead of 10, with no change there.
+4. **Spider Climb** (`spells-2.js`) is `assist`: the Climb Speed is the engine's; climbing along a ceiling upside down (the maps have heights, not ceilings) and the free hands are a `manual` step. **Alter Self** stays `manual`: its Aquatic Adaptation needs a choice among three options and the swap by a Magic action, which `choice` cannot say (DEBT W93 (6)).
+5. **Tests.** `packages/rules/test/climb-swim-speed.test.js`. Changed: `manual-fight-spells.test.js` no longer pins Spider Climb as `manual` (it moved).

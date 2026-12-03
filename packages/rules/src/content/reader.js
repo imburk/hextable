@@ -93,7 +93,7 @@ export const HOOK_WORDS = {
   'save.str': 'Strength saving throws', 'save.dex': 'Dexterity saving throws', 'save.con': 'Constitution saving throws', 'save.int': 'Intelligence saving throws',
   'save.wis': 'Wisdom saving throws', 'save.cha': 'Charisma saving throws', 'save.death': 'Death Saving Throws', concentration: 'saving throws to keep Concentration',
   'spell.dc': 'its spell save DC', 'spell.attack': 'its spell attack rolls', 'hp.max': 'its Hit Point maximum', carry: 'its carrying capacity',
-  'speed.fly': 'its Fly Speed', d20: 'a D20 Test it fails', opportunity: 'Opportunity Attacks', 'hp.zero': 'a drop to 0 Hit Points', condition: 'a condition', terrain: 'Difficult Terrain', invisible: 'the Invisible condition', senses: 'its senses', surface: 'the surface it walks on', breath: 'its breathing', leap: 'its leaps',
+  'speed.fly': 'its Fly Speed', 'speed.climb': 'its Climb Speed', 'speed.swim': 'its Swim Speed', d20: 'a D20 Test it fails', opportunity: 'Opportunity Attacks', 'hp.zero': 'a drop to 0 Hit Points', condition: 'a condition', terrain: 'Difficult Terrain', invisible: 'the Invisible condition', senses: 'its senses', surface: 'the surface it walks on', breath: 'its breathing', leap: 'its leaps',
 };
 // What a modifier does to that thing. `v` is the value in words, `h` the hook's noun.
 export const OP_WORDS = {
@@ -161,7 +161,8 @@ export const DAMAGE_HOOKS = ['damage.dealt'];
 export const HOLDER_HOOKS = ['check', 'save', 'save.str', 'save.dex', 'save.con', 'save.int', 'save.wis', 'save.cha', 'save.death', 'concentration', 'd20', 'ac', 'hp.zero', 'condition', 'terrain', 'invisible', 'senses', 'surface', 'breath'];
 // `damage.taken` is judged for what dealt the damage where the engine knows it: an attack with a weapon (`attack.weapon`) and whether it was magical (`attack.nonmagical`); other damage knows neither.
 export const TAKEN_HOOKS = ['damage.taken'];
-export const BARE_HOOKS = ['speed', 'speed.fly', 'initiative', 'spell.dc', 'spell.attack', 'opportunity'];
+const SPEEDS = ['speed', 'speed.fly', 'speed.climb', 'speed.swim'];
+export const BARE_HOOKS = ['speed', 'speed.fly', 'speed.climb', 'speed.swim', 'initiative', 'spell.dc', 'spell.attack', 'opportunity'];
 // Hooks nothing calls `modifiers()` for: a trait's modifier there changes nothing (`hp.max` is applied by the step that puts it on, whatever its `when` says).
 export const UNREAD_HOOKS = ['hp.max', 'carry'];
 export const JUDGED_ON = {
@@ -1885,7 +1886,7 @@ function modPhrase(m, at) {
   let v = '';
   if (['add', 'set', 'min', 'max', 'floor'].includes(op)) {
     const val = m.value;
-    if (typeof val === 'number') { this.num(`${at}.value`, val, 'modifier'); v = op === 'add' ? signed(val) : `${val}${['speed', 'speed.fly'].includes(hook) ? ' feet' : ''}`; if (op === 'add' && ['speed', 'speed.fly'].includes(hook)) v += ' feet'; }
+    if (typeof val === 'number') { this.num(`${at}.value`, val, 'modifier'); v = op === 'add' ? signed(val) : `${val}${SPEEDS.includes(hook) ? ' feet' : ''}`; if (op === 'add' && SPEEDS.includes(hook)) v += ' feet'; }
     else if (isObj(val) && typeof val.perLevel === 'number') { this.num(`${at}.value.perLevel`, val.perLevel, 'per level'); v = `${signed(val.perLevel)} for each level of it`; }
     else if (op === 'add' && typeof val === 'string' && MOD_DICE.test(val)) { this.num(`${at}.value`, val, 'dice'); v = signed(val); }
     // A feature's value may be an amount that grows with the class or the character (derive.js `amount`, put in when the feature is made).
@@ -1895,7 +1896,7 @@ function modPhrase(m, at) {
     else if (isObj(val) && isObj(val.byLevel)) { for (const [l, x] of Object.entries(val.byLevel)) if (typeof x === 'number' || isDice(x)) this.num(`${at}.value.byLevel.${l}`, x, 'by class level'); v = `an amount that grows with the class level (${list(Object.entries(val.byLevel).slice(0, 20).map(([l, x]) => `${x} from level ${l}`))})`; }
     else if (isObj(val) && typeof val.column === 'string') v = 'an amount from the class table';
     // `{ speed: 1 }` (docs/specs/species.md, S8; derive.js `ownSpeed`): the creature's own Speed, put in when its record is made.
-    else if (isObj(val) && val.speed === 1 && hook === 'speed.fly' && op === 'set') { this.num(`${at}.value.speed`, 1, 'times its Speed'); v = 'the holder\'s own Speed, as its sheet gives it when the character is made (a change to its Speed in play does not change this number)'; }
+    else if (isObj(val) && val.speed === 1 && SPEEDS.includes(hook) && hook !== 'speed' && op === 'set') { this.num(`${at}.value.speed`, 1, 'times its Speed'); v = 'the holder\'s own Speed (a species\' feature has it as its sheet gives it when the character is made; a spell\'s is read as it is asked, from the Speed the creature has before anything changes it)'; }
     // Addition F: the number the damage step just before it rolled (effects.js: the same roll, not another).
     else if (isObj(val) && val.rolled === true && op === 'add') return `an addition to ${noun} equal to the number the damage step just before it rolled (the same roll, not a new one)`;
     else { this.bad(`${at}: the modifier's value is not a number${op === 'add' ? ' or dice' : ''}.`); v = '(an unreadable amount)'; }

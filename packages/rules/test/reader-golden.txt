@@ -1951,3 +1951,19 @@ It lasts up to 1 hour. The engine times it, and when it ends, so does everything
 It needs Concentration: it also ends if the caster loses Concentration or begins concentrating on another spell.
 Tier: auto. The engine rolls and applies all of this.
 Not checked against any rulebook.
+
+== hb-test-gripping-gift
+"Gripping Gift" (level 2 transmutation, touch, action, 1 hour, concentration).
+Components: Verbal and Somatic (speaking it gives away a hidden caster).
+On the spell lists of: wizard.
+Sorted under: utility.
+Its roll: no attack roll and no saving throw (read from its steps, since the entry does not say).
+One creature the caster touches gets its Climb Speed set to the holder's own Speed (a species' feature has it as its sheet gives it when the character is made; a spell's is read as it is asked, from the Speed the creature has before anything changes it).
+  It lasts as long as the spell.
+It gets its Swim Speed set to 40 feet.
+  It lasts as long as the spell.
+The caster picks the creatures, each one only once; a wall between the caster and a creature keeps it from being picked.
+It lasts up to 1 hour. The engine times it, and when it ends, so does everything it put on creatures.
+It needs Concentration: it also ends if the caster loses Concentration or begins concentrating on another spell.
+Tier: auto. The engine rolls and applies all of this.
+Not checked against any rulebook.
