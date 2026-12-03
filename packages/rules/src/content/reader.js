@@ -82,7 +82,7 @@ export const TIER_WORDS = {
   manual: 'Tier: manual. The DM applies this spell; the engine only shows the description.',
 };
 // What ends a lasting condition or modifier (`ends.on`; schema.js lintSteps).
-export const ENDS_ON = ['turnStart', 'turnEnd', 'save', 'damaged', 'armour'];
+export const ENDS_ON = ['turnStart', 'turnEnd', 'save', 'damaged', 'armour', 'acts'];
 // When a zone goes off (`zone.on`; schema.js lintZone).
 export const ZONE_ON_WORDS = { enter: 'enters the area (or the area reaches it)', step: 'moves 5 feet on the ground within the area, or into it', turnStart: 'starts its turn there', turnEnd: 'ends its turn there' };
 
@@ -93,7 +93,7 @@ export const HOOK_WORDS = {
   'save.str': 'Strength saving throws', 'save.dex': 'Dexterity saving throws', 'save.con': 'Constitution saving throws', 'save.int': 'Intelligence saving throws',
   'save.wis': 'Wisdom saving throws', 'save.cha': 'Charisma saving throws', 'save.death': 'Death Saving Throws', concentration: 'saving throws to keep Concentration',
   'spell.dc': 'its spell save DC', 'spell.attack': 'its spell attack rolls', 'hp.max': 'its Hit Point maximum', carry: 'its carrying capacity',
-  'speed.fly': 'its Fly Speed', d20: 'a D20 Test it fails', opportunity: 'Opportunity Attacks', 'hp.zero': 'a drop to 0 Hit Points', condition: 'a condition', terrain: 'Difficult Terrain', invisible: 'the Invisible condition', senses: 'its senses', surface: 'the surface it walks on', breath: 'its breathing', leap: 'its leaps',
+  'speed.fly': 'its Fly Speed', 'speed.climb': 'its Climb Speed', 'speed.swim': 'its Swim Speed', d20: 'a D20 Test it fails', opportunity: 'Opportunity Attacks', 'hp.zero': 'a drop to 0 Hit Points', condition: 'a condition', terrain: 'Difficult Terrain', invisible: 'the Invisible condition', senses: 'its senses', surface: 'the surface it walks on', breath: 'its breathing', leap: 'its leaps',
 };
 // What a modifier does to that thing. `v` is the value in words, `h` the hook's noun.
 export const OP_WORDS = {
@@ -161,7 +161,8 @@ export const DAMAGE_HOOKS = ['damage.dealt'];
 export const HOLDER_HOOKS = ['check', 'save', 'save.str', 'save.dex', 'save.con', 'save.int', 'save.wis', 'save.cha', 'save.death', 'concentration', 'd20', 'ac', 'hp.zero', 'condition', 'terrain', 'invisible', 'senses', 'surface', 'breath'];
 // `damage.taken` is judged for what dealt the damage where the engine knows it: an attack with a weapon (`attack.weapon`) and whether it was magical (`attack.nonmagical`); other damage knows neither.
 export const TAKEN_HOOKS = ['damage.taken'];
-export const BARE_HOOKS = ['speed', 'speed.fly', 'initiative', 'spell.dc', 'spell.attack', 'opportunity'];
+const SPEEDS = ['speed', 'speed.fly', 'speed.climb', 'speed.swim'];
+export const BARE_HOOKS = ['speed', 'speed.fly', 'speed.climb', 'speed.swim', 'initiative', 'spell.dc', 'spell.attack', 'opportunity'];
 // Hooks nothing calls `modifiers()` for: a trait's modifier there changes nothing (`hp.max` is applied by the step that puts it on, whatever its `when` says).
 export const UNREAD_HOOKS = ['hp.max', 'carry'];
 export const JUDGED_ON = {
@@ -293,7 +294,7 @@ const STEP_KEYS = {
   modifier: ['ends', 'to', 'whileCond'], confuse: ['ends'], noCast: [], move: ['dir', 'largest', 'reaction'], fall: [], set: ['of', 'from'], reveal: [], resource: [], counter: [], teleport: ['see', 'familiarity', 'bring'], cure: [], kill: [], remains: [],
   endConcentration: [], maxHp: [], abilityDrop: [], imbue: [], grant: [], stabilize: [], resize: [], polymorph: ['cr', 'types', 'not', 'size', 'keep', 'early'], meld: [], banish: ['home', 'forever'], glyph: [], portal: [], light: ['replaces'], dispel: ['dc', 'zones'], revive: ['within', 'unit'], eachTurn: ['atZero'], afterEnd: [], extraAction: [], bonusAct: [], endSpell: [], release: [], arm: [], command: [], ward: [], sense: ['feet'], cut: [], cut: [], water: [], overgrow: [], objects: [], wall: [], upfall: [], manual: [], summon: ['forms', 'types', 'variants', 'count', 'reassert', 'on', 'over', 'one', 'bond'],
 };
-const MOD_KEYS = ['on', 'op', 'value', 'types', 'scope', 'against', 'uses', 'once', 'onFail', 'cost', 'except', 'stack', 'spell', 'from', 'magic', 'when', 'atLeast', 'fades', 'inZone', 'opposite', 'within'];
+const MOD_KEYS = ['on', 'op', 'value', 'types', 'scope', 'against', 'uses', 'once', 'onFail', 'cost', 'except', 'stack', 'spell', 'from', 'magic', 'when', 'atLeast', 'fades', 'inZone', 'opposite', 'within', 'hover'];
 
 //   ctx (all optional):
 //     pack     the id of the homebrew pack the entry belongs to. With it (or, without it, an id in the entry's own `source`, "homebrew:<pack>", or an id
@@ -1209,6 +1210,9 @@ class Reading {
         return `It makes ${/^[AEIOU]/.test(ab) ? 'an' : 'a'} ${ab} saving throw ${atw}, against the caster's spell save DC, and the engine counts the successes and the failures (they need not be in a row). ${n} successes end it, and everything the spell put on that creature with it. ${n} failures stop the saves${fails.length ? ` and put ${list(fails)} on it, with the spell` : ''}${e.stays === true ? '; what they put on it stays after the spell if it ran its whole time under Concentration, until magic like Greater Restoration ends it' : ''}${fails.length ? '' : ', and what it holds goes on until the spell ends'}. Players are shown the count only for a creature of their own.`;
       }
       text = `It makes ${/^[AEIOU]/.test(ab) ? 'an' : 'a'} ${ab} saving throw ${atw}, against the caster's spell save DC; a success ends it${ends.orDamaged === true ? '. Any damage it takes also ends it' : ''}${this.fx === 'spell' ? '. It also ends with the spell' : ''}.`;
+    } else if (ends.on === 'acts') {
+      // durations.js `endActs`: its creature's own attack roll, damage dealt or spell cast ends this part only, and the spell with it if nothing else of it is left.
+      text = `It ends early, for that creature only, right after it makes an attack roll, deals damage or casts a spell${this.fx === 'spell' ? ', or with the spell' : ''}.`;
     } else if (ends.on === 'armour') {
       // engine/sheets.js `donned`: made again wearing armour, the effect it is part of ends.
       text = `It ends early if its creature dons armor${this.fx === 'spell' ? ', or with the spell' : ''}.`;
@@ -1882,7 +1886,7 @@ function modPhrase(m, at) {
   let v = '';
   if (['add', 'set', 'min', 'max', 'floor'].includes(op)) {
     const val = m.value;
-    if (typeof val === 'number') { this.num(`${at}.value`, val, 'modifier'); v = op === 'add' ? signed(val) : `${val}${['speed', 'speed.fly'].includes(hook) ? ' feet' : ''}`; if (op === 'add' && ['speed', 'speed.fly'].includes(hook)) v += ' feet'; }
+    if (typeof val === 'number') { this.num(`${at}.value`, val, 'modifier'); v = op === 'add' ? signed(val) : `${val}${SPEEDS.includes(hook) ? ' feet' : ''}`; if (op === 'add' && SPEEDS.includes(hook)) v += ' feet'; }
     else if (isObj(val) && typeof val.perLevel === 'number') { this.num(`${at}.value.perLevel`, val.perLevel, 'per level'); v = `${signed(val.perLevel)} for each level of it`; }
     else if (op === 'add' && typeof val === 'string' && MOD_DICE.test(val)) { this.num(`${at}.value`, val, 'dice'); v = signed(val); }
     // A feature's value may be an amount that grows with the class or the character (derive.js `amount`, put in when the feature is made).
@@ -1892,7 +1896,7 @@ function modPhrase(m, at) {
     else if (isObj(val) && isObj(val.byLevel)) { for (const [l, x] of Object.entries(val.byLevel)) if (typeof x === 'number' || isDice(x)) this.num(`${at}.value.byLevel.${l}`, x, 'by class level'); v = `an amount that grows with the class level (${list(Object.entries(val.byLevel).slice(0, 20).map(([l, x]) => `${x} from level ${l}`))})`; }
     else if (isObj(val) && typeof val.column === 'string') v = 'an amount from the class table';
     // `{ speed: 1 }` (docs/specs/species.md, S8; derive.js `ownSpeed`): the creature's own Speed, put in when its record is made.
-    else if (isObj(val) && val.speed === 1 && hook === 'speed.fly' && op === 'set') { this.num(`${at}.value.speed`, 1, 'times its Speed'); v = 'the holder\'s own Speed, as its sheet gives it when the character is made (a change to its Speed in play does not change this number)'; }
+    else if (isObj(val) && val.speed === 1 && SPEEDS.includes(hook) && hook !== 'speed' && op === 'set') { this.num(`${at}.value.speed`, 1, 'times its Speed'); v = 'the holder\'s own Speed (a species\' feature has it as its sheet gives it when the character is made; a spell\'s is read as it is asked, from the Speed the creature has before anything changes it)'; }
     // Addition F: the number the damage step just before it rolled (effects.js: the same roll, not another).
     else if (isObj(val) && val.rolled === true && op === 'add') return `an addition to ${noun} equal to the number the damage step just before it rolled (the same roll, not a new one)`;
     else { this.bad(`${at}: the modifier's value is not a number${op === 'add' ? ' or dice' : ''}.`); v = '(an unreadable amount)'; }
@@ -1946,6 +1950,7 @@ function modExtras(m, at, toCaster) {
       : `it holds only when the condition it is about was given to the creature by a ${list(types, 'or')} (the engine names the giver of a condition it put on)`);
   }
   if (m.magic !== undefined && m.on === 'condition') bits.push('it holds only against a condition that a spell gives (a condition from anything else, or from the DM, is not stopped)');
+  if (m.hover === true) bits.push('the creature can hover: while the effect lasts it stays aloft even when Prone or Incapacitated (it is not written to the creature, so it goes with the effect)');
   if (m.stack === false) bits.push('several of the same name do not add up');
   if (m.inZone === true) bits.push('it holds only while the creature is inside the spell\'s Emanation, which moves with the caster (the engine asks where both stand each time it is needed, so walking out, or the caster walking away, ends it, and coming back brings it back); the caster is always inside it');
   if (m.atLeast === 1) this.num(`${at}.atLeast`, 1, 'least damage');

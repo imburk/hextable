@@ -15,7 +15,7 @@ import { freeLeavers, holds, zonesOf } from '../zones.js';
 import { barriers, clipWall, crosses, distToSegment, HIT_ON, nearestSegment, objectBlocks, objectDef, objectHexes, objectSegment, reachOf, SQUARE_CLIP } from '../walls.js';
 import { itemName } from '../derive.js';
 import { confusedNow, effectsOf, restamp } from '../durations.js';
-import { denied, incapacitated, modifiers, speedOf, walksOn, lendCasterSight, wardsBinding, warded } from '../modifiers.js';
+import { denied, hoversBy, incapacitated, modifiers, speedOf, walksOn, lendCasterSight, wardsBinding, warded } from '../modifiers.js';
 import { castAbilOf, clear, current, ent, EXPLORE_BUDGET, fail, FLY_CEILING, ft, hostile, inFight, less, living, mod, mountOf, riderOf, RuleError, spellStats, steering, turnBudget, unblocked, up, walled, willing } from './shared.js';
 
 // ---------- grapples ----------
@@ -106,7 +106,7 @@ export const dragBlocked = (s, e, step) => (draggedBy(s, e).length ? dragStep(s,
 // must not be Prone or Incapacitated unless it can hover.
 // Held up by a lasting effect (Reverse Gravity's `held` part, not ended, and still where the spell put it: a creature moved by any means is no longer held, and the gravity pass drops it): it hovers where the spell put it, which the gravity pass reads as staying up, and it cannot move by its own power (`flies`).
 export const held = (s, e) => !!e && (s.effects ?? []).some((fx) => fx.parts.some((p) => p.held && p.target === e.id && !p.ended && p.held.q === e.pos.q && p.held.r === e.pos.r && p.held.z === (e.pos.z ?? 0)));
-export const aloft = (s, e) => held(s, e) || (up(e) && speedOf(s, e, 'fly') > 0 && (!!e.hover || !(e.cond.prone || incapacitated(e)))) || ridesAloft(s, e);
+export const aloft = (s, e) => held(s, e) || (up(e) && speedOf(s, e, 'fly') > 0 && (!!e.hover || hoversBy(s, e) || !(e.cond.prone || incapacitated(e)))) || ridesAloft(s, e);
 // Flying by its own power: `aloft` and not held.
 export const flies = (s, e) => !held(s, e) && aloft(s, e);
 // A rider is held up by its mount (stage C6a): on a mount that stays up, it does not fall.

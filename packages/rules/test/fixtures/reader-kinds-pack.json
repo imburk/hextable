@@ -572,6 +572,16 @@
             {
               "on": "invisible",
               "op": "immune"
+            },
+            {
+              "on": "speed.climb",
+              "op": "set",
+              "value": 30
+            },
+            {
+              "on": "speed.swim",
+              "op": "set",
+              "value": 40
             }
           ]
         },

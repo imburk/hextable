@@ -350,7 +350,8 @@ export function modifiers(s, e, hook, sit = {}, side = 'attacker') {
       // `mirror` (Warding Bond): the effect's caster takes the same damage this creature takes; the damage's maker (engine/resolve.js `damage`) deals it. An effect with no caster, or a distance that is no number, shares nothing.
       if (m.op === 'mirror') { if (typeof src.source === 'string' && Number.isFinite(m.within)) out.mirror.push({ by: src.source, within: m.within, name: src.name, fx: src.key }); continue; }
       if (hook === 'ac') out.from.push(src.name);                  // what changed an Armor Class, for the sheet to name
-      const value = typeof m.value === 'object' ? m.value.perLevel * src.level : m.value;
+      // `{ speed: 1 }` on a `speed.fly`, `speed.climb` or `speed.swim` set: the creature's own walking Speed as it is now, before anything changes it (Spider Climb); a species' Fly Speed has it baked in already.
+      const value = m.value && typeof m.value === 'object' ? (m.value.speed === 1 ? e.speed ?? 0 : m.value.perLevel * src.level) : m.value;
       const reason = src.condition && side ? `${side} ${src.condition}` : src.name;
       // `onFail`: dice added only after the roll failed (Bardic Inspiration, Peerless Skill); the
       // roll's maker decides (engine/rolls.js, rescue), so nothing is added or used up here.
@@ -430,12 +431,17 @@ export function breathOf(s, e) {
 // A number kept within what `min` and `max` modifiers allow.
 export const bounded = (m, n) => Math.min(m.max ?? Infinity, Math.max(m.min ?? -Infinity, n));
 
+// Can `e` hover because of something lasting? A `speed.fly` modifier that says `hover: true` (Fly, Wind Walk) lends hovering with the Fly Speed and takes it away when it ends: nothing is written to the creature (#1206).
+export function hoversBy(s, e) {
+  for (const src of sources(s, e)) for (const m of src.modifiers) if (m.on === 'speed.fly' && m.op === 'set' && m.hover === true) return true;
+  return false;
+}
 // A creature's Speed after everything that changes it. Never below 0.
 // `mode` is walk (the default), climb, swim, fly or burrow; a creature without that way of moving has 0.
 export function speedOf(s, e, mode = 'walk') {
   let base = mode === 'walk' ? e.speed ?? 0 : e.speeds?.[mode] ?? 0;
-  // A Fly Speed something gives for a while (Dragon Wings: `speed.fly` set 60), if it is more than its own.
-  if (mode === 'fly') { const f = modifiers(s, e, 'speed.fly'); if (f.set !== null) base = Math.max(base, f.set); }
+  // A Fly, Climb or Swim Speed something gives for a while (Dragon Wings: `speed.fly` set 60; Spider Climb: `speed.climb` set `{ speed: 1 }`), if it is more than its own.
+  if (mode === 'fly' || mode === 'climb' || mode === 'swim') { const f = modifiers(s, e, `speed.${mode}`); if (f.set !== null) base = Math.max(base, f.set); }
   let m = modifiers(s, e, 'speed');
   // Freedom of Movement (`{ on: 'speed', op: 'immune', magic: true }`): what the lasting effect of a spell takes off the Speed is left out.
   if (m.immune === true) m = modifiers(s, e, 'speed', { keepSpeed: true });

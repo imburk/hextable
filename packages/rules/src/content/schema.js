@@ -156,7 +156,7 @@ export const REMAINS = ['frozen-statue', 'dust'];
 export const REVIVE_UNITS = { minute: 1440, day: 365, year: 500 };
 export const HOOKS = ['check', 'save', 'attack.roll', 'attack.received', 'damage.dealt', 'damage.taken', 'ac', 'speed', 'initiative',
   'save.str', 'save.dex', 'save.con', 'save.int', 'save.wis', 'save.cha', 'save.death', 'concentration',
-  'spell.dc', 'spell.attack', 'hp.max', 'carry', 'speed.fly', 'd20',
+  'spell.dc', 'spell.attack', 'hp.max', 'carry', 'speed.fly', 'speed.climb', 'speed.swim', 'd20',
   // `opportunity`: whether the creature can make Opportunity Attacks (`autoFail`: it can't; Staggering Blow).
   'opportunity',
   // `hp.zero`: the creature would drop to 0 Hit Points, or be killed outright by a `kill` step. `{ op: 'min', value: 1, uses: 1 }`, as a modifier step:
@@ -350,7 +350,9 @@ function lintModifier(m, say, rolledOk = false, stepOk = false) {      // `rolle
   if (rolled && !rolledOk) say('a modifier value of `{ rolled: true }` is for a modifier step of a subclass feature\'s action, right after its damage step');
   else if (rolled && !(Object.keys(m.value).length === 1 && m.value.rolled === true)) say('a modifier value that is the number rolled is `{ rolled: true }`');
   else if (rolled && m.op !== 'add') say('a modifier value of `{ rolled: true }` goes with the op "add"');
-  const numeric = rolled || typeof m.value === 'number' || (m.value && typeof m.value.perLevel === 'number');
+  // `{ speed: 1 }` (#1214): a Fly, Climb or Swim Speed equal to the creature's own Speed (modifiers.js reads it as it asks).
+  const ownSpeed = !!m.value && typeof m.value === 'object' && !Array.isArray(m.value) && m.value.speed === 1 && Object.keys(m.value).length === 1 && ['speed.fly', 'speed.climb', 'speed.swim'].includes(m.on) && m.op === 'set' && stepOk;      // a spell's modifier step only: a species' is baked to a number first, a monster's trait may not
+  const numeric = rolled || ownSpeed || typeof m.value === 'number' || (m.value && typeof m.value.perLevel === 'number');
   const dice = m.op === 'add' && typeof m.value === 'string' && /^[+-]?\d+d\d+([+-]\d+)?$/.test(m.value);
   if (['add', 'set', 'min', 'max'].includes(m.op) && !numeric && !dice) say(`modifier op "${m.op}" needs a number in \`value\`${m.op === 'add' ? ' (or dice like 1d4)' : ''}`);
   if (m.types !== undefined && !(Array.isArray(m.types) && m.types.every((t) => DAMAGE_TYPES.includes(t) || t === 'chosen'))) say('`types` must be a list of damage types (or "chosen")');
@@ -408,6 +410,8 @@ function lintModifier(m, say, rolledOk = false, stepOk = false) {      // `rolle
   // `inZone: true` (#1086, Pass without Trace): the modifier holds only while its creature is inside the Emanation of the spell that gave it, which moves with the caster. A modifier step of a spell
   // whose area is an Emanation (`lintInZone` checks the spell); engine/rolls.js `modifier` keeps the size on the part, and modifiers.js `sources` judges it each time it is asked.
   if (m.inZone !== undefined && !(m.inZone === true && stepOk)) say('`inZone` is true, on a modifier step of a spell whose area is an Emanation: the modifier holds only while its creature is inside that aura');
+  // `hover: true` (#1206, Fly, Wind Walk): on a `speed.fly` modifier with op `set`: the creature can hover while the modifier holds, so Prone or Incapacitated does not bring it down (engine/world.js `aloft`). It is not written to the creature: it goes with the effect.
+  if (m.hover !== undefined && !(m.hover === true && m.on === 'speed.fly' && m.op === 'set' && stepOk)) say('`hover` is true, on a `speed.fly` modifier step with the op `set`: the creature can hover while the effect lasts');
   // `spell`: it holds only for that spell's damage (Agonizing Blast).
   if (m.spell !== undefined && !(ID.test(m.spell) && m.on === 'damage.dealt')) say('`spell` names a spell, on damage.dealt');
   // `proficient` (addition C): proficiency with one skill or tool for as long as the effect lasts. It is nothing but that: no value, no condition, no limit of its own.
@@ -913,7 +917,9 @@ function lintSteps(steps, say, seen = { manual: false }, under = false, inMonste
           else if (!seen.instantOk) say('`ends.after` is for a spell with duration "instant": a spell that lasts times its conditions out already');
           else if (ends.on !== undefined && ends.on !== 'save') say('`ends.after` stands alone or goes with `on: "save"`');
         }
-        if (!(ends?.on === undefined && ends?.after !== undefined) && !['turnStart', 'turnEnd', 'save', 'damaged', 'armour'].includes(ends?.on)) say('`ends.on` must be turnStart, turnEnd, save, damaged or armour');
+        if (!(ends?.on === undefined && ends?.after !== undefined) && !['turnStart', 'turnEnd', 'save', 'damaged', 'armour', 'acts'].includes(ends?.on)) say('`ends.on` must be turnStart, turnEnd, save, damaged, armour or acts');
+        // `acts` (#1206, Invisibility): it ends when its creature makes an attack roll, deals damage or casts a spell (durations.js `endActs`, called where a Sanctuary ward ends). Only its own part ends, not the other targets' parts of the spell.
+        if (ends?.on === 'acts' && !(kind === 'condition' && Object.keys(ends).length === 1 && seen.eachOk)) say('`ends: { on: "acts" }` is for a condition step in a spell that lasts, with nothing else in it: it ends when its creature makes an attack roll, deals damage or casts a spell');
         // `armour`: it ends when its creature dons armour (Mage Armor); only for a modifier.
         if (ends?.on === 'armour' && (kind !== 'modifier' || Object.keys(ends).length !== 1)) say('`ends: { on: "armour" }` is for a modifier step, with nothing else in it');
         // `at: 'damaged'`: the save is repeated whenever the creature takes damage (Dominate Monster).
@@ -2136,7 +2142,7 @@ function bakeValues(list, cls, say) {
   const fix = (m) => {
     // `{ speed: 1 }` (docs/specs/species.md, S8): the creature's own Speed, which derive() puts in when the record is made: a Fly Speed equal to Speed.
     if (m && m.value && typeof m.value === 'object' && !Array.isArray(m.value) && 'speed' in m.value) {
-      if (!(m.value.speed === 1 && Object.keys(m.value).length === 1 && m.on === 'speed.fly' && m.op === 'set')) say('a modifier value of `{ speed: 1 }` is the creature\'s own Speed: on `speed.fly` with op `set` (a Fly Speed equal to its Speed)');
+      if (!(m.value.speed === 1 && Object.keys(m.value).length === 1 && ['speed.fly', 'speed.climb', 'speed.swim'].includes(m.on) && m.op === 'set')) say('a modifier value of `{ speed: 1 }` is the creature\'s own Speed: on `speed.fly`, `speed.climb` or `speed.swim` with op `set` (that Speed equal to its Speed)');
       m.value = 30; return;
     }
     if (!m || !amountish(m.value)) return;
@@ -4079,7 +4085,7 @@ const SHAPES = {
   area: { what: 'an area', keys: ['shape', 'size', 'range', 'width', 'height', 'exceptCaster', 'types', 'choose', 'count', 'placed', 'space', 'path', 'ring'] },
   ring: { what: 'the ring a wall may be', keys: ['size', 'height'] },
   creature: { what: 'a creature target', keys: ['count', 'repeat', 'within', 'reach', 'range', 'types', 'dead'] },
-  modifier: { what: 'a modifier', keys: ['on', 'op', 'value', 'types', 'scope', 'against', 'uses', 'once', 'onFail', 'cost', 'except', 'stack', 'spell', 'from', 'magic', 'when', 'atLeast', 'fades', 'inZone', 'opposite', 'within'] },
+  modifier: { what: 'a modifier', keys: ['on', 'op', 'value', 'types', 'scope', 'against', 'uses', 'once', 'onFail', 'cost', 'except', 'stack', 'spell', 'from', 'magic', 'when', 'atLeast', 'fades', 'inZone', 'opposite', 'within', 'hover'] },
   value: { what: 'a modifier value', keys: [...AMOUNT_KEYS, 'rolled', 'base', 'ability', 'speed'] },
   scope: { what: 'a scope', keys: ['skill', 'ability', 'condition', 'tool', 'sense', 'surface'] },
   ends: { what: 'an ending', keys: ['on', 'after', 'of', 'by', 'save', 'at', 'dc', 'orDamaged', 'keeps', 'whole', 'tally', 'onFails', 'stays'] },
@@ -4323,7 +4329,7 @@ export const HOMEBREW_RANGES = Object.freeze({
 const SUBCLASS_RANGES = Object.freeze({ 'modifier.value': [-120, 120] });
 // A species' features come at character levels 1 to 20 (a subclass's from class level 3), and its Speed is a sheet's: 5 to 60 feet.
 const SPECIES_RANGES = Object.freeze({ 'requires.level': [1, 20] });
-const SPEED_HOOKS = ['speed', 'speed.fly'];
+const SPEED_HOOKS = ['speed', 'speed.fly', 'speed.climb', 'speed.swim'];
 // A Challenge Rating of a subclass's `formOf` by level (`byLevel` takes whole numbers elsewhere) may be a fraction of eighths, as the plain one's is (`formOf.maxCr`).
 const FORM_CR = Object.freeze([0, 30, 8]), FORM_CR_PATH = /\.formOf\.(maxCr|typesMaxCr)\.byLevel\.\d+$/;
 // What a `grants` may hold beyond the fields above (a feature's grants are many shapes; none needs a big number).
@@ -4643,7 +4649,7 @@ export const HOMEBREW_TYPES = Object.freeze({
   area: { shape: 's', size: 'i', range: 'i', width: 'i', height: 'i', exceptCaster: 'b', types: 's[]', choose: 'i', count: 'i', placed: 'b', space: 's', path: 'b', ring: 'o' },
   ring: { size: 'i', height: 'i' },
   creature: { count: 'i', repeat: 'b', within: 'i', reach: 'i', range: 'i[]', types: 's[]', dead: 'b' },
-  modifier: { on: 's', op: 's', value: 'i|s|o', types: 's[]', scope: 'o', against: 's', uses: 'i', once: 's', onFail: 'b', cost: 's', except: 's', stack: 'b', spell: 's', from: 's[]', magic: 'b', when: 's[]', atLeast: 'i', fades: 's', inZone: 'b', opposite: 'b', within: 'i' },
+  modifier: { on: 's', op: 's', value: 'i|s|o', types: 's[]', scope: 'o', against: 's', uses: 'i', once: 's', onFail: 'b', cost: 's', except: 's', stack: 'b', spell: 's', from: 's[]', magic: 'b', when: 's[]', atLeast: 'i', fades: 's', inZone: 'b', opposite: 'b', within: 'i', hover: 'b' },
   value: { perLevel: 'i', column: 's', mod: 's', min: 'i', die: 's', byLevel: 'o', prof: 'i', base: 'i', ability: 's', speed: 'i' },
   scope: { skill: 's', ability: 's', condition: 's', tool: 's', sense: 's', surface: 's' },
   ends: { on: 's', after: 's', of: 's', by: 's', save: 's', at: 's', dc: 'i', orDamaged: 'b', keeps: 'b', whole: 'b', tally: 'i', onFails: 'a', stays: 'b' },

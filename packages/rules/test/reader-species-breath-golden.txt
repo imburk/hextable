@@ -32,7 +32,7 @@ Level 3: "Ash Wings" (tier auto: the engine plays all of it).
   Gives the holder an action to use with the feature action. It takes a Bonus Action.
     It spends 1 use of the holder's feature "hb-ember-folk-ash-wings". Only a holder who has the feature "hb-ember-folk-ash-wings" gets anything from this.
     What it does lasts up to 1 minute.
-    The holder gets its Fly Speed set to the holder's own Speed, as its sheet gives it when the character is made (a change to its Speed in play does not change this number).
+    The holder gets its Fly Speed set to the holder's own Speed (a species' feature has it as its sheet gives it when the character is made; an action's is read as it is asked, from the Speed the creature has before anything changes it).
       It lasts as long as the action.
 3 of 3 features are played entirely by the engine (3 auto, 0 assist, 0 manual).
 Tier: auto (the engine plays every trait). It is the lowest tier among its traits, every lineage option's counted.

@@ -356,6 +356,26 @@ test("why an effect ended is not told in words that name a creature it was on th
   assert.equal(viewEvents([{ ...ev[0], why: "Goblin Warrior 1 took damage" }], s, DM)[0].why, "Goblin Warrior 1 took damage");
 });
 
+test("an ending or start that involves a creature the party does not know of is sent the same whether it is alive, dead, gone or never was (#1208)", () => {
+  const s = table(), w = spawn(s, "wolf", spot(s, s.entities.m1.pos, 0), "Zorblax");
+  hide(s, w);
+  const mk = (type, why) => [{ type, fx: "fx9", name: "Hex", source: w, targets: ["fighter"], ...(why ? { why } : {}) }];
+  const told = (type, why) => json(viewEvents(mk(type, why), s, U1));
+  for (const why of ["Fighter made an attack roll", "Zorblax went down", "its time ran out"]) {
+    for (const type of ["effectEnd", "effectStart"]) {
+      const alive = told(type, why);
+      s.entities[w].dead = true; s.entities[w].hp = 0;
+      const dead = told(type, why);
+      delete s.entities[w];
+      const gone = told(type, why);
+      const never = json(viewEvents([{ ...mk(type, why)[0], source: "nobody9" }], s, U1));
+      assert.equal(dead, alive); assert.equal(gone, alive); assert.equal(never, alive);
+      s.entities[w] = { ...s.entities.m1, id: w, name: "Zorblax" }; hide(s, w);
+    }
+  }
+  assert.equal(viewEvents(mk("effectEnd", "Fighter made an attack roll"), s, U1)[0].why, "it ended");
+});
+
 for (const grid of [null, "square"]) {
   test(`undo and redo give back exactly what the order and a summon's end did, and the same actions replay the same${grid ? " (squares)" : " (hexes)"}`, () => {
     const build = () => {

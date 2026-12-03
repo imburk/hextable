@@ -1933,3 +1933,37 @@ The caster picks the creatures, each one only once; a wall between the caster an
 It lasts up to 1 hour. The engine times it, and when it ends, so does everything it put on creatures.
 Tier: auto. The engine rolls and applies all of this.
 Not checked against any rulebook.
+
+== hb-test-glass-veil
+"Glass Veil" (level 2 illusion, touch, action, 1 hour, concentration).
+Components: Verbal and Somatic (speaking it gives away a hidden caster).
+On the spell lists of: wizard.
+Sorted under: utility.
+Its roll: no attack roll and no saving throw (read from its steps, since the entry does not say).
+One creature the caster touches has the Invisible condition. (The engine does nothing for a creature that already has it, is at 0 Hit Points, or is immune to it.)
+  It ends early, for that creature only, right after it makes an attack roll, deals damage or casts a spell, or with the spell.
+  The engine applies part of what Invisible does; the DM applies the rest.
+It gets its Fly Speed set to 60 feet.
+  The creature can hover: while the effect lasts it stays aloft even when Prone or Incapacitated (it is not written to the creature, so it goes with the effect).
+  It lasts as long as the spell.
+The caster picks the creatures, each one only once; a wall between the caster and a creature keeps it from being picked.
+It lasts up to 1 hour. The engine times it, and when it ends, so does everything it put on creatures.
+It needs Concentration: it also ends if the caster loses Concentration or begins concentrating on another spell.
+Tier: auto. The engine rolls and applies all of this.
+Not checked against any rulebook.
+
+== hb-test-gripping-gift
+"Gripping Gift" (level 2 transmutation, touch, action, 1 hour, concentration).
+Components: Verbal and Somatic (speaking it gives away a hidden caster).
+On the spell lists of: wizard.
+Sorted under: utility.
+Its roll: no attack roll and no saving throw (read from its steps, since the entry does not say).
+One creature the caster touches gets its Climb Speed set to the holder's own Speed (a species' feature has it as its sheet gives it when the character is made; a spell's is read as it is asked, from the Speed the creature has before anything changes it).
+  It lasts as long as the spell.
+It gets its Swim Speed set to 40 feet.
+  It lasts as long as the spell.
+The caster picks the creatures, each one only once; a wall between the caster and a creature keeps it from being picked.
+It lasts up to 1 hour. The engine times it, and when it ends, so does everything it put on creatures.
+It needs Concentration: it also ends if the caster loses Concentration or begins concentrating on another spell.
+Tier: auto. The engine rolls and applies all of this.
+Not checked against any rulebook.

@@ -236,7 +236,7 @@ test("a table's own species with a breath, an endurance and wings loads in stric
   assert.match(bad((e) => { delete e.features[1].uses; }), /relentless of `\{ hp \}` alone spends one of its feature's uses/);
   assert.match(bad((e) => { e.features[1].grants.relentless = { hp: 1, dc: 10 }; }), /relentless is \{ while, dc, step, hp \}, or \{ hp \} on a feature with uses/);
   assert.match(bad((e) => { e.features[1].grants.relentless = { hp: 500 }; }), /hp: 500 is not allowed/);
-  assert.match(bad((e) => { act(e, 2).effects[0].modifier.on = "speed"; }), /a modifier value of `\{ speed: 1 \}` is the creature's own Speed: on `speed.fly` with op `set`/);
+  assert.match(bad((e) => { act(e, 2).effects[0].modifier.on = "speed"; }), /a modifier value of `\{ speed: 1 \}` is the creature's own Speed: on `speed.fly`, `speed.climb` or `speed.swim` with op `set`/);
   assert.match(bad((e) => { act(e, 2).effects[0].modifier.value = { speed: 2 }; }), /speed: 2 is not allowed|a modifier value of `\{ speed: 1 \}`/);
   // A monster's trait is not baked by derive: the value is refused there.
   const m = structuredClone(CONTENT.monsters["goblin-warrior"]); m.traits = [{ id: "w", name: "W", text: "x", modifiers: [{ on: "speed.fly", op: "set", value: { speed: 1 } }] }];
