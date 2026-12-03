@@ -51,11 +51,11 @@ const partOf = (s, id) => effectsOf(s).flatMap((fx) => fx.parts.map((p) => ({ fx
 const checks = (r) => r.events.filter((e) => e.type === "check");
 
 test("the entries carry the key, lint clean, and are tiered honestly", () => {
-  for (const [id, ends, tier] of [["entangle", "condition", "auto"], ["web", "condition", "assist"], ["black-tentacles", "condition", "assist"], ["ensnaring-strike", "spell", "assist"]]) {
+  for (const [id, ends, tier] of [["entangle", "condition", "auto"], ["web", "condition", "assist"], ["black-tentacles", "condition", "assist"], ["ensnaring-strike", "spell", "auto"]]) {
     const d = SPELLS[id].def, hits = [];
     (function walk(l) { for (const st of l ?? []) { if (st.escape) hits.push(st); for (const b of ["onFail", "onSuccess"]) walk(st[b]); } })(d.effects);
     assert.equal(hits.length, 1, id);
-    assert.deepEqual(hits[0].escape, { skill: "athletics", ends }, id);
+    assert.deepEqual(hits[0].escape, { skill: "athletics", ends, ...(id === "ensnaring-strike" ? { helpers: "reach" } : {}) }, id);   // #1205: Ensnaring Strike lets a creature within reach help
     assert.equal(d.tier, tier, id);
     assert.deepEqual(lint(d), [], id);
   }

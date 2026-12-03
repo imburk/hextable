@@ -83,6 +83,7 @@ const MAKE = {
   'target.prone': (c) => { c.tgt.cond.prone = {}; },
   'target.unconscious': (c) => { c.tgt.cond.unconscious = {}; },
   'target.fiendOrUndead': (c) => { c.tgt.type = 'fiend'; },
+  'target.largeOrLarger': (c) => { c.tgt.size = 'large'; },
   'attacker.unseen': (c) => { c.tgt.cond.blinded = {}; },              // the target cannot see the attacker
   'target.unseen': (c) => { c.atk.cond.blinded = {}; },                // the attacker cannot see the target
   'attack.advantage': (c) => { c.tgt.cond.prone = {}; },
@@ -265,6 +266,7 @@ test('the other hooks: the Fly Speed, a roll that failed, the Hit Point maximum,
       fight(s); turnOf(s, 'fighter');
       if (tag === 'target.prone') F.cond.prone = {};
       if (tag === 'target.fiendOrUndead') F.type = 'fiend';
+      if (tag === 'target.largeOrLarger') F.size = 'large';
       const r = apply(s, { type: 'attack', actor: 'fighter', target: M.id, attack: 'longsword' }, DM);
       assert.ok(r.ok, r.error);
       const a = r.events.find((e) => e.type === 'attack');

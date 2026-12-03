@@ -105,6 +105,25 @@ It needs Concentration: it also ends if the caster loses Concentration or begins
 Tier: auto. The engine rolls and applies all of this.
 Not checked against any rulebook.
 
+== hb-test-vine-snare
+"Vine Snare" (level 1 evocation, 60 feet, action, 1 minute, concentration).
+Components: Verbal and Somatic (speaking it gives away a hidden caster).
+On the spell lists of: wizard.
+Sorted under: control.
+Its roll: the target makes a Strength saving throw (read from its steps, since the entry does not say).
+One creature within 60 feet makes a Strength saving throw against DC 13.
+It has Advantage on this save if the target is Large, Huge or Gargantuan.
+On a failure:
+  It has the Restrained condition. (The engine does nothing for a creature that already has it, is at 0 Hit Points, or is immune to it.)
+    It lasts as long as the spell.
+On a success:
+  The spell ends, and with it everything it put on any creature.
+The caster picks the creatures, each one only once; none of them can be the caster, since the spell does harm; a wall between the caster and a creature keeps it from being picked.
+It lasts up to 1 minute. The engine times it, and when it ends, so does everything it put on creatures.
+It needs Concentration: it also ends if the caster loses Concentration or begins concentrating on another spell.
+Tier: auto. The engine rolls and applies all of this.
+Not checked against any rulebook.
+
 == hb-test-quick-curse
 "Quick Curse" (level 1 evocation, 60 feet, action, instant).
 Components: Verbal and Somatic (speaking it gives away a hidden caster).
