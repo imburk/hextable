@@ -30,7 +30,7 @@ test('every DM control is on one of the screens; only what waits for the DM is a
   const tail = dm.slice(dm.lastIndexOf('</div>') + 6).trim();
   assert.equal(tail, '</section>', 'no section sits outside the screens, where it would always show');
   // The ids the rest of the app and the smoke passes hold on to are all still there, each once.
-  const ids = ['dm-undo', 'dm-redo', 'dm-start', 'dm-end', 'dm-auto', 'dm-pace', 'dm-dice-throw', 'dm-conclusion', 'dm-xpshare', 'dm-engage', 'dm-engage-range', 'dm-passive', 'dm-vertical', 'dm-cover',
+  const ids = ['dm-askroll', 'dm-undo', 'dm-redo', 'dm-start', 'dm-end', 'dm-auto', 'dm-pace', 'dm-dice-throw', 'dm-conclusion', 'dm-xpshare', 'dm-engage', 'dm-engage-range', 'dm-passive', 'dm-vertical', 'dm-cover',
     'dm-creature-cover', 'dm-climb', 'dm-square', 'dm-sight', 'dm-unseen-turns', 'dm-ambient', 'dm-torch', 'dm-march', 'dm-spawn', 'dm-hidden', 'dm-cond', 'dm-place', 'dm-hide', 'dm-fly', 'dm-size', 'dm-rest',
     'dm-rest-all', 'dm-refresh-party', 'dm-scene', 'dm-handouts', 'dm-packs', 'dm-qe', 'dm-chron', 'chron-list', 'dm-places', 'dm-leave', 'dm-export', 'dm-new', 'dm-edit', 'dm-stock', 'dm-stock-go', 'dm-chars'];
   for (const id of ids) assert.equal(dm.split(` id="${id}"`).length - 1, 1, `#${id}`);

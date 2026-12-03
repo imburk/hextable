@@ -32,7 +32,7 @@ const REGISTRY = {
   base: ['solo', 'multiplayer'],
   armed: ['armed'],
   aimrange: ['aimrange'],
-  objectaim: ['objectaim'],
+  objectaim: ['objectaim', 'objectstate'],
   placeaim: ['placeaim'],
   walls: ['walls'],
   circle: ['circle'],
@@ -118,7 +118,7 @@ const REGISTRY = {
   drift: ['drift'],
   wallshape: ['wallshape'],
   cubes: ['cubes'],
-  dmscreens: ['dmscreens'],
+  dmscreens: ['dmscreens', 'askroll'],
 };
 
 const only = (process.env.SMOKE_ONLY ?? '').split(/[,\s]+/).filter(Boolean);
