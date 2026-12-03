@@ -228,17 +228,16 @@ export const spells1 = [
     hit: {"with": "weapon"},
     target: {"self": true},
     effects: [
-      {"save": "str", "onFail": [
-        {"condition": "restrained", "escape": {"skill": "athletics", "ends": "spell"}},
+      {"save": "str", "advantageIf": ["target.largeOrLarger"], "onFail": [
+        {"condition": "restrained", "escape": {"skill": "athletics", "ends": "spell", "helpers": "reach"}},
         {"eachTurn": [{"damage": "1d6", "type": "piercing"}]},
-      ], "onSuccess": [{"manual": "Ensnaring Strike: the target made its save, so the vines shrivel away and the spell ends. The DM ends it (the engine can end a spell on a save only from a repeated save at the start of the creature's turns)."}]},
-      {"manual": "Ensnaring Strike: a Large or larger target has Advantage on the Strength save: the DM applies it (the engine does not give it). A creature within reach of the Restrained target may also take an action to make the Strength (Athletics) check against the caster's spell save DC to end the spell: the DM runs that; the target's own check is the engine's (the Escape action)."},
+      ], "onSuccess": [{"endSpell": true}]},
     ],
     higher: {"slot": {"damage": "1d6"}},
     kinds: ["damage", "control"],
     roll: "save:str",
-    tier: "assist", checked: true,
-    text: "Cast as a Bonus Action right after a weapon hit, for up to a minute of Concentration. The target makes a Strength save: on a success the vines shrivel and the spell ends; on a failure it is Restrained and takes 1d6 piercing damage at each of its turns (1d6 more per slot level above 1). It can take an action for a Strength (Athletics) check against the spell save DC to end the spell: the engine rolls that. The DM gives a Large target Advantage on the save, ends the spell on a success, and runs a helper's check.",
+    tier: "auto", checked: true,
+    text: "Cast as a Bonus Action right after a weapon hit, for up to a minute of Concentration. The target makes a Strength save, with Advantage if Large or larger: a success ends the spell; a failure leaves it Restrained and takes 1d6 piercing damage each turn (1d6 more per slot level above 1). It or a creature within reach can take an action for a Strength (Athletics) check against the spell save DC to end the spell: the engine rolls it (the Escape action; a helper names the creature with `of`).",
   },
   {
     id: "entangle", name: "Entangle", source: "SRD 5.2.1",

@@ -135,6 +135,29 @@ function escapeSkill(s, e, hold) {
 }
 // The lasting effects whose part holds `e` with a condition it may escape (`escape` on the part, durations.js `breakFree`): [{ fx, p }].
 function spellHolds(s, e) { return escapeParts(s, e); }
+// A helper's escape (#1205, `escape: { helpers: 'reach' }`: Ensnaring Strike, "a creature within reach of the Restrained creature can take an action to make the check"): `{ type: 'escape', actor: helper, of: heldId, effect? }`.
+// The helper rolls its own Athletics against the spell's DC and takes its own action; a success ends what the spell's `ends` says. A creature that is missing, that the helper does not know of, that no
+// spell of this kind holds or that is out of reach all get the one refusal, word for word, so a refusal never says whether a creature the party does not know of is there.
+function helpEscape(s, e, a, ev) {
+  const none = () => fail(`${e.name} can't free that creature.`);
+  const o = (typeof a.of === 'string' && Object.hasOwn(s.entities, a.of)) ? s.entities[a.of] : null;
+  if (!o || o.dead || o.id === e.id || hiddenFrom(o, e) || (e.side === 'party' && (o.hidden || unknown(s, o)))) return none();
+  const holds = escapeParts(s, o).filter((h) => h.p.escape.helpers === 'reach' && (a.effect === undefined || h.fx.id === a.effect));
+  if (!holds.length || apart(s, e, o) * FT > 5) return none();
+  if (a.from !== undefined) fail('Say a spell (effect), not a grapple (from), to free a creature.');
+  holds.length === 1 || fail(`${o.name} is held by more than one spell: say which to end (effect).`);
+  const hold = holds[0];
+  up(e) || fail(`${e.name} is down.`);
+  able(e);
+  (a.skill === undefined || a.skill === 'athletics') || fail(`Freeing a creature from ${hold.fx.name} is a Strength (Athletics) check.`);
+  const fighting = !!s.encounter && inFight(s, e.id);
+  if (fighting) { current(s) === e.id || fail(`It isn't ${e.name}'s turn.`); need(s, e, 'action'); }
+  if (fighting) s.encounter.budget.action--;
+  const r = abilityCheck(s, e, { skill: 'athletics' }, false, []);
+  const success = r.total >= hold.fx.escapeDc;
+  ev.push({ type: 'check', id: e.id, ability: SKILLS.athletics, skill: 'athletics', ...r, escape: hold.fx.source ?? 'someone', effect: hold.fx.name, dc: hold.fx.escapeDc, success });
+  if (success) breakFree(s, ev, hold.fx, hold.p);
+}
 // The `escape` action for a spell's hold. Everything is refused before anything changes.
 function escapeSpell(s, e, a, held, ev) {
   const grappled = !!e.cond.grappled;
@@ -600,6 +623,7 @@ export const handlers = {
   // or the whole spell (`ends: 'spell'`). With neither `effect` nor `from`, it is the one thing the creature can escape (a grapple or a spell); with more than one, it must say which. No `from` and no spell: as before.
   escape(s, a, ctx, ev) {
     const e = ent(s, a.actor); control(s, e, ctx);
+    if (a.of !== undefined) return helpEscape(s, e, a, ev);
     const held = spellHolds(s, e);
     if (a.effect !== undefined || (held.length && a.from === undefined)) return escapeSpell(s, e, a, held, ev);
     const g = e.cond.grappled || fail(`${e.name} isn't Grappled.`);

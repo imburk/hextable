@@ -131,6 +131,7 @@ export const TAG_WORDS = {
   'attack.opportunity': 'it is an Opportunity Attack', 'target.notFiend': 'the target is not a Fiend', 'target.fiendOrUndead': 'the target is a Fiend or an Undead',
   'target.notGrappler': 'the target is not a creature that grapples the attacker', 'target.grappledBySelf': 'the target is Grappled by the attacker',
   'check.escape': 'the check is made to escape a grapple', 'target.ally': 'the target is on the caster\'s side',
+  'target.largeOrLarger': 'the target is Large, Huge or Gargantuan',
 };
 // The two numeric tags of a step's `when` (#907; schema.js `HP_TAG`): the words, or null for any other string.
 // `target.within:N` (#916; schema.js `WITHIN_TAG`): the words, or null for any other string.
@@ -144,7 +145,7 @@ export const hpTagWords = (t) => { const m = typeof t === 'string' ? HP_TAG.exec
 //    `onHit` or `onMiss`, how the roll went (Advantage or Disadvantage). A step that cannot be judged is NOT run: the DM is told.
 //  - a MODIFIER's `when` (modifiers.js `modifiers`) is asked with whatever its hook's caller knows. A modifier whose tag cannot be
 //    judged is skipped, without a word to anybody: it never takes effect.
-const WHERE = ['within5', 'beyond5', 'target.prone', 'target.unconscious', 'attacker.unseen', 'target.unseen', 'target.seen', 'target.enemy', 'target.ally', 'ally.adjacentToTarget', 'enemy.adjacent', 'target.fought', 'target.notFiend', 'target.fiendOrUndead', 'target.notGrappler', 'target.grappledBySelf'];
+const WHERE = ['within5', 'beyond5', 'target.prone', 'target.unconscious', 'attacker.unseen', 'target.unseen', 'target.seen', 'target.enemy', 'target.ally', 'ally.adjacentToTarget', 'enemy.adjacent', 'target.fought', 'target.notFiend', 'target.fiendOrUndead', 'target.largeOrLarger', 'target.notGrappler', 'target.grappledBySelf'];
 export const JUDGED_STEP = WHERE;
 export const JUDGED_STEP_AFTER_ATTACK = [...WHERE, 'attack.advantage', 'attack.disadvantage'];
 export const JUDGED_ADVANTAGE_IF = WHERE;
@@ -154,7 +155,7 @@ export const JUDGED_ADVANTAGE_IF = WHERE;
 //   damage hook:  the attacker, the target, and whether it came from a hit, a weapon, a cantrip.
 //   holder hooks: only the creature itself (as the "target"), which the modifier is on.
 //   bare hooks:   nothing but the creature the modifier is on.
-const SEES = ['target.prone', 'target.unconscious', 'attacker.unseen', 'target.unseen', 'target.seen', 'target.enemy', 'target.ally', 'ally.adjacentToTarget', 'enemy.adjacent', 'target.fought', 'target.notFiend', 'target.fiendOrUndead', 'target.notGrappler', 'target.grappledBySelf', 'within5', 'beyond5', 'self.notIncapacitated'];
+const SEES = ['target.prone', 'target.unconscious', 'attacker.unseen', 'target.unseen', 'target.seen', 'target.enemy', 'target.ally', 'ally.adjacentToTarget', 'enemy.adjacent', 'target.fought', 'target.notFiend', 'target.fiendOrUndead', 'target.largeOrLarger', 'target.notGrappler', 'target.grappledBySelf', 'within5', 'beyond5', 'self.notIncapacitated'];
 export const ATTACK_HOOKS = ['attack.roll', 'attack.received'];
 export const DAMAGE_HOOKS = ['damage.dealt'];
 export const HOLDER_HOOKS = ['check', 'save', 'save.str', 'save.dex', 'save.con', 'save.int', 'save.wis', 'save.cha', 'save.death', 'concentration', 'd20', 'ac', 'hp.zero', 'condition', 'terrain', 'invisible', 'senses', 'surface', 'breath'];
@@ -166,8 +167,8 @@ export const UNREAD_HOOKS = ['hp.max', 'carry'];
 export const JUDGED_ON = {
   ...Object.fromEntries(ATTACK_HOOKS.map((h) => [h, [...SEES, 'ranged', 'melee', 'attack.spell', 'attack.opportunity', 'attack.str']])),
   ...Object.fromEntries(DAMAGE_HOOKS.map((h) => [h, [...SEES, 'attack.hit', 'attack.weapon', 'attack.weaponOrUnarmed', 'spell.cantrip']])),
-  ...Object.fromEntries(TAKEN_HOOKS.map((h) => [h, ['target.prone', 'target.unconscious', 'target.notFiend', 'target.fiendOrUndead', 'self.notIncapacitated', 'attack.weapon', 'attack.nonmagical']])),
-  ...Object.fromEntries(HOLDER_HOOKS.map((h) => [h, ['target.prone', 'target.unconscious', 'target.notFiend', 'target.fiendOrUndead', 'self.notIncapacitated', ...(h === 'check' ? ['check.proficient', 'check.unskilled', 'check.escape'] : [])]])),
+  ...Object.fromEntries(TAKEN_HOOKS.map((h) => [h, ['target.prone', 'target.unconscious', 'target.notFiend', 'target.fiendOrUndead', 'target.largeOrLarger', 'self.notIncapacitated', 'attack.weapon', 'attack.nonmagical']])),
+  ...Object.fromEntries(HOLDER_HOOKS.map((h) => [h, ['target.prone', 'target.unconscious', 'target.notFiend', 'target.fiendOrUndead', 'target.largeOrLarger', 'self.notIncapacitated', ...(h === 'check' ? ['check.proficient', 'check.unskilled', 'check.escape'] : [])]])),
   ...Object.fromEntries(BARE_HOOKS.map((h) => [h, ['self.notIncapacitated']])),
   ...Object.fromEntries(UNREAD_HOOKS.map((h) => [h, []])),
   leap: [],                                  // `leapOf` reads no `when` tag (Jump)
@@ -181,7 +182,7 @@ export const JUDGED_SOMETIMES = { 'attack.roll': ['attack.str'], 'attack.receive
 export const NEVER_TRUE = { 'save.death': ['self.notIncapacitated'] };
 // A modifier that adds dice only to a roll that failed (`onFail`: Bardic Inspiration) is asked again when the roll has failed (rolls.js `rescue`), with
 // the creature alone as the "target": of the tags above, only these can hold then.
-export const ON_FAIL_JUDGED = ['target.prone', 'target.unconscious', 'target.notFiend', 'target.fiendOrUndead', 'self.notIncapacitated'];
+export const ON_FAIL_JUDGED = ['target.prone', 'target.unconscious', 'target.notFiend', 'target.fiendOrUndead', 'target.largeOrLarger', 'self.notIncapacitated'];
 // Tags that, at a hook where the creature itself is the "target", are about that creature.
 export const SELF_TAG_WORDS = { 'target.prone': 'it is Prone', 'target.unconscious': 'it is Unconscious', 'target.notFiend': 'it is not a Fiend', 'target.fiendOrUndead': 'it is a Fiend or an Undead' };
 // Kept for the older name: the tags no place can judge at all.
@@ -1262,7 +1263,7 @@ function saveSentence({ st, at, depth, Who, say }) {
   else if (st.half === true) this.line('It says half on a success, but it has no failure steps to halve: a success runs the success steps.', depth);
   if (succ !== undefined) {
     if (half) { this.line('The entry also lists steps for a success, but the engine never runs them: a success already runs the failure steps at half.', depth); this.bad(`Step ${at}: success steps beside half are never run.`); }
-    else { this.line('On a success:', depth); this.steps(succ, `${at}.onSuccess`, depth + 1, this.it()); }
+    else { this.line('On a success:', depth); const was = this.saveWin; this.saveWin = !!this.fx && !this.mon; try { this.steps(succ, `${at}.onSuccess`, depth + 1, this.it()); } finally { this.saveWin = was; } }
   }
   if (st.onFail === undefined && succ === undefined) this.bad(`Step ${at}: a save with nothing on a failure or a success.`);
 }
@@ -1599,7 +1600,7 @@ export const STEP_SENTENCES = {
   // engine/rolls.js `endSpell`, inside an `eachTurn`.
   endSpell({ st, at, say }) {
     if (st.endSpell !== true) this.bad(`Step ${at}: \`endSpell\` is true.`);
-    if (!this.inTurn) this.bad(`Step ${at}: an endSpell step goes inside an eachTurn.`);
+    if (!this.inTurn && !this.saveWin) this.bad(`Step ${at}: an endSpell step goes inside an eachTurn, or in the onSuccess of a save in a spell that lasts.`);
     say('The spell ends, and with it everything it put on any creature.');
   },
   // durations.js `release`, inside an `eachTurn` (Conjure Elemental).
