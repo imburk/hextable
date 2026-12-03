@@ -12,7 +12,7 @@ import { SIZES } from '../content/schema.js';
 import { CONTENT, SPELLS } from '../content/index.js';
 import { attackRefusal, freshAction, handsFull, isLoading, isUnarmed, steadiest } from '../weapons.js';
 import { canSee } from '../sight.js';
-import { rangedBarred } from '../terrain.js';
+import { makesRangedWeapon, rangedBarred } from '../terrain.js';
 import { conditionName, speedOf } from '../modifiers.js';
 import { advanceTurn, checkEnd, confusedFoe, confusedOnly, damage, engage, findFor, finishTurn, heavyWeak, hitNamed, mountAct, resolveAttack, runAction, seesFor, strikeWall, sensesFor, startEncounter, strikeOption, strikesFirst, strikeStart, thenFight, unfind } from './resolve.js';
 import { unknown } from '../vision.js';
@@ -137,8 +137,8 @@ function takeAction(s, e, def, a, ev, ctx = null, free = false) {
   if (why) fail(why);
   const { targets, hexes, origin } = aimAction(s, e, def, a, false, ctx);
   partFull(s, e, def, def.target.creature ? targets : null);
-  // Storm of Vengeance: a monster's ranged weapon attack (an `attack` step of kind weapon) into, out of or within the cloud is refused before anything is spent.
-  { const f = def.target.creature ? def.effects?.[0] : null; if (f && f.attack === 'ranged' && f.kind === 'weapon') for (const t of targets) { const why = rangedBarred(s, e, t, { name: def.name, type: 'ranged' }); if (why) fail(why); } }
+  // Storm of Vengeance: a monster's ranged weapon attack at any step (an `attack` step of kind weapon, first or not; each act of a Multiattack comes here) into, out of or within the cloud is refused before anything is spent.
+  if (def.target.creature && makesRangedWeapon(def)) { for (const t of targets) { const why = rangedBarred(s, e, t, { name: def.name, type: 'ranged' }); if (why) fail(why); } }
   const p = actionProfile(def);
   // Outside a fight a harmful action at others starts the fight and is not taken (the SRD's way): it is taken on the
   // creature's turn. With the table rule `strikeFirst` at 'all', one at a creature of another side lands first, then the

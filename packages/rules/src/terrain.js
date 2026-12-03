@@ -84,6 +84,11 @@ export function rangedBarred(s, e, t, atk) {
   }
   return '';
 }
+// Does a monster action make a ranged weapon attack at any step (an `attack` step of kind weapon, in its steps or in a branch of one: onHit, onMiss and the like)? Not only its first (#1203).
+export function makesRangedWeapon(def) {
+  const look = (steps) => Array.isArray(steps) && steps.some((st) => st && typeof st === 'object' && ((st.attack === 'ranged' && st.kind === 'weapon') || Object.values(st).some((v) => Array.isArray(v) && look(v))));
+  return look(def?.effects);
+}
 // Is this place inside magical Darkness (the `dark` terrain: Darkness)? Nonmagical light cannot illuminate it, and Darkvision does not see through it (it is Heavily Obscured too: the cast lays
 // `obscured: 'heavy'` with it). The engine cannot tell a magical light from a nonmagical one, so every light is put out there (DEBT T141).
 export function darkAt(s, pos) {

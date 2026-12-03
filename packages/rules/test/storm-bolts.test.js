@@ -8,7 +8,8 @@ import { readEntry } from "../src/content/reader.js";
 import { apply, current } from "../src/engine.js";
 import { newGame } from "../src/scenario.js";
 import { aiStep } from "../src/ai.js";
-import { rangedBarred } from "../src/terrain.js";
+import { makesRangedWeapon, rangedBarred } from "../src/terrain.js";
+import { opportunityAttack, opportunityAttacks } from "../src/reactions.js";
 
 const DM = { role: "dm", userId: "dm" };
 const PLAYER = { role: "player", userId: "pat" };
@@ -189,4 +190,55 @@ test("from turn 5 the monster brain does not pick a ranged weapon attack in the 
   if (picked) { const f = picked.effects?.[0]; assert.ok(!(f?.attack === "ranged" && f.kind === "weapon") && picked.type !== "ranged", "no ranged weapon attack"); }
   const r = apply(s, act, DM);
   assert.ok(r.ok, r.error);
+});
+
+// #1203. A monster action's ranged weapon attack need not be its first step; each act of a Multiattack is checked.
+const sneaky = (e) => {
+  const first = { attack: "melee", kind: "weapon", bonus: 99, onHit: [{ damage: "1d4", type: "slashing" }] };
+  const bow = { attack: "ranged", kind: "weapon", bonus: 99, onHit: [{ damage: "1d6", type: "piercing" }] };
+  e.actions = [
+    { id: "feint-volley", name: "Feint and Volley", target: { creature: { range: [80, 320] } }, effects: [first, bow] },
+    { id: "nested", name: "Nested Volley", target: { creature: { range: [80, 320] } }, effects: [{ ...first, onHit: [{ damage: "1d4", type: "slashing" }, bow] }] },
+    { id: "bow", name: "Bow", target: { creature: { range: [80, 320] } }, effects: [bow] },
+    { id: "multi", name: "Multiattack", multiattack: [{ action: "bow", times: 2 }] },
+    { id: "blade", name: "Blade", target: { creature: { reach: 5 } }, effects: [first] },
+  ];
+};
+
+test("makesRangedWeapon looks at every step and branch, not only the first", () => {
+  const s = field(); sneaky(s.entities[idOf(s, "Bait")]);
+  const by = Object.fromEntries(s.entities[idOf(s, "Bait")].actions.map((a) => [a.id, a]));
+  assert.ok(makesRangedWeapon(by["feint-volley"])); assert.ok(makesRangedWeapon(by.nested)); assert.ok(makesRangedWeapon(by.bow));
+  assert.ok(!makesRangedWeapon(by.blade));
+});
+
+test("from turn 5 a monster action whose ranged weapon attack is not its first step is refused, and so is each attack of a Multiattack; before turn 5 nothing is", () => {
+  const s = field();
+  const id = idOf(s, "Bait"), g = s.entities[id];
+  g.side = "foe"; sneaky(g);
+  toTurn(s, 4);
+  for (let i = 0; i < 40 && current(s) !== id; i++) ok(apply(s, { type: "endTurn", actor: current(s) }, DM));
+  ok(apply(s, { type: "act", actor: id, action: "feint-volley", target: "wizard" }, DM));          // turn 4: allowed
+  for (let i = 0; i < 40 && current(s) !== "wizard"; i++) ok(apply(s, { type: "endTurn", actor: current(s) }, DM));
+  for (let i = 0; i < 200 && fxOf(s).zone.turn < 5; i++) ok(apply(s, { type: "endTurn", actor: current(s) }, DM));
+  for (let i = 0; i < 40 && current(s) !== id; i++) ok(apply(s, { type: "endTurn", actor: current(s) }, DM));
+  assert.equal(fxOf(s).zone.turn, 5);
+  assert.match(bad(s, { type: "act", actor: id, action: "feint-volley", target: "wizard" }), /impossible/);
+  assert.match(bad(s, { type: "act", actor: id, action: "nested", target: "wizard" }), /impossible/);
+  // A Multiattack of bows: the action is spent, then each bow attack is refused and leaves the budget alone.
+  ok(apply(s, { type: "act", actor: id, action: "multi" }, DM));
+  const before = JSON.stringify(s.encounter.budget);
+  assert.match(bad(s, { type: "attack", actor: id, attack: "bow", target: "wizard" }), /impossible/);
+  assert.equal(JSON.stringify(s.encounter.budget), before);
+});
+
+test("T147 (1) is moot: no ranged weapon attack is ever offered as a reaction (an Opportunity Attack is a melee attack; the reaction attacks filter on melee)", () => {
+  const s = field();
+  const g = s.entities[idOf(s, "Bait")];
+  sneaky(g);
+  g.actions = g.actions.filter((a) => a.id === "bow" || a.id === "feint-volley" || a.id === "multi");
+  assert.deepEqual(opportunityAttacks(g), [], "a monster with only ranged actions has no Opportunity Attack");
+  const r = s.entities.rogue;
+  r.attacks = [{ id: "longbow", name: "Longbow", type: "ranged", bonus: 9, damage: "1d8", dtype: "piercing", range: [150, 600] }];
+  assert.equal(opportunityAttack(r, s), null, "a character with only a ranged weapon has none");
 });
