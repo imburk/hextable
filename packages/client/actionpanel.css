@@ -139,3 +139,10 @@ button.ap-ch small { color: var(--muted); font-size: 11px; overflow-wrap: anywhe
 button.ap-ch.use { border: 2px solid var(--accent); }
 button.ap-ch.use.on { background: var(--accent); color: var(--accent-ink); } button.ap-ch.on small { color: inherit; }
 button.ap-ch.off { border-style: dashed; } button.ap-ch.off .ap-ch-t { opacity: .6; } button.ap-ch.off small.ap-why { color: var(--ink); font-size: 12px; }
+
+/* #1223 the Ready group and the pin on each spell row: the pin is a 44 x 44 target beside the row, not inside it (a button holds no button) */
+.ap-rw { display: flex; align-items: stretch; gap: 4px; min-width: 0; }
+.ap-rw > .ap-row { flex: 1 1 auto; min-width: 0; }
+.ap-pin { flex: 0 0 44px; min-width: 44px; min-height: 48px; padding: 0; font-size: 20px; line-height: 1; border: 1px solid var(--line); border-radius: var(--radius); background: transparent; color: var(--muted); }
+.ap-pin.on { color: var(--accent); border-color: var(--accent); }
+.ap-ready .ap-row { border-left: 3px solid var(--accent); }
