@@ -111,3 +111,42 @@ test('the Unarmed Strike row says how many Flurry strikes are left', () => {
   ok(apply(s, { type: 'feature', actor: lo.id, feature: 'flurry-of-blows' }, DM));
   assert.equal(row().chip, 'Flurry: 2 left');
 });
+
+// Issue #1224: a tap on an adjacent foe makes the best attack by the rules' own helpers.
+function fightOf(klass, weapons, extra = {}) {
+  const s = newGame(11);
+  const rec = derive({ name: 'Tap', class: klass, level: 3, abilities: { str: 16, dex: 12, con: 14, int: 14, wis: 12, cha: 14 }, skills: [], weapons, ...extra }).record;
+  ok(apply(s, { type: 'addCharacter', record: rec, at: { q: 0, r: 0, z: 0 } }, DM));
+  const hero = Object.values(s.entities).find((e) => e.name === 'Tap');
+  const foe = Object.values(s.entities).find((e) => e.side === 'foe');
+  Object.assign(foe.pos, { q: 1, r: 0 }); foe.hp = foe.maxHp = 200;
+  ok(apply(s, { type: 'startEncounter', center: { q: 0, r: 0 }, radius: 8 }, DM));
+  for (let i = 0; i < 40 && current(s) !== hero.id; i++) apply(s, { type: 'endTurn', actor: current(s) }, DM);
+  return { s, hero, foe };
+}
+
+test('#1224: a paladin with a javelin listed before a longsword taps the longsword (two hands), never the thrown javelin', () => {
+  const { s, hero, foe } = fightOf('paladin', ['javelin', 'dagger', 'longsword']);
+  assert.equal(tapAttack(s, hero, 5, null, foe), 'longsword-two-handed');
+  ok(apply(s, { type: 'attack', actor: hero.id, target: foe.id, attack: tapAttack(s, hero, 5, null, foe) }, DM));
+});
+
+test('#1224: a held melee weapon beats a thrown one and the spare Unarmed Strike, wherever it sits in the list', () => {
+  const { s, hero, foe } = fightOf('wizard', ['dagger']);
+  hero.attacks.reverse();
+  assert.equal(hero.attacks[0].id !== 'dagger', true, 'the list starts with something else');
+  assert.equal(tapAttack(s, hero, 5, null, foe), 'dagger');
+  assert.equal(tapAttack(s, hero, 30, null, foe), 'dagger-thrown', 'beyond 5 ft only the thrown one reaches');
+});
+
+test('#1224: a caster with no weapon still makes the attack it has: the Unarmed Strike', () => {
+  const { s, hero, foe } = fightOf('wizard', []);
+  assert.equal(tapAttack(s, hero, 5, null, foe), 'unarmed-strike');
+});
+
+test('#1224: a Monk\'s Martial Arts strike is a weapon, ranked by damage with the others', () => {
+  const { s, lo, foe } = monkFight();
+  const id = tapAttack(s, lo, 5, null, foe);
+  const best = lo.attacks.filter((a) => a.type === 'melee' && a.time !== 'bonus').map((a) => a.id);
+  assert.ok(best.includes(id), id);
+});

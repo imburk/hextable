@@ -1936,7 +1936,7 @@ R.onTap = (hit) => {
         if (x) return act({ type: 'act', actor: e.id, action: x.id, target: tapped.id });
         return toast(`${tapped.name} is ${d} ft away. Move closer, or pick an action.`);
       }
-      const a = tapAttack(S, e, d);      // a granted attack (Flurry of Blows) first, then one the Attack action allows, then the first that reaches
+      const a = tapAttack(S, e, d, null, tapped);      // a granted attack (Flurry of Blows) first, then one the Attack action allows, then the first that reaches
       if (a) return act({ type: 'attack', actor: e.id, target: tapped.id, attack: a });
       return toast(`${tapped.name} is ${d} ft away. Move closer, or pick a spell.`);
     }
