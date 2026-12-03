@@ -11,6 +11,8 @@
 import { importEntry } from './tablecontrols.js';
 import { importFgxml, XML_LIMITS } from './shared/import-fgxml.js';
 import { CONTENT } from './shared/content/index.js';
+import { derive } from './shared/derive.js';
+import { untrainedGear } from './shared/modifiers.js';
 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 const MAX_BYTES = 6_000_000;               // the importer reads 4,000,000 characters at most; this only stops a huge file being read at all
@@ -19,6 +21,14 @@ const cap = (s) => s.replace(/^./, (c) => c.toUpperCase());
 // "level 5 Fighter", or "level 3 Cleric / level 2 Wizard" for a sheet built from several classes (it has `classes`, no `class` or `level`).
 export const builtAs = (sh, up = true) => { const w = (x) => (up ? cap(String(x)) : String(x)); return Array.isArray(sh.classes) && sh.classes.length ? sh.classes.map((c) => `level ${c.level} ${w(c.class)}`).join(' / ') : `level ${sh.level} ${w(sh.class)}`; };
 
+// A character that has spells and wears armour it has no training with cannot cast while it is worn (SRD Armor Training; the engine refuses the cast). The record's own
+// `untrained` list, read through the rules' `untrainedGear`, says what; nothing is granted here. '' when there is nothing to warn of.
+export function untrainedCasterLine(sheet) {
+  try {
+    const rec = derive(sheet)?.record, gear = untrainedGear(rec);
+    return gear.length && rec.spells?.length ? `Wears ${gear.join(' and ')} without training: can't cast spells while it is worn (SRD Armor Training).` : '';
+  } catch { return ''; }
+}
 // The homebrew subclasses the importer matched to the sheet's names (`report.imported.homebrewSubclasses`, docs/specs/homebrew-subclasses.md, Decision 5; DEBT T84):
 // one plain sentence each, "Paladin: the sheet's "Ember" matched the table's homebrew subclass Oath of the Ember (pack ember-folk)." The importer's own words
 // are used; nothing is matched here. Entries that are not the shape the importer makes are left out.
@@ -136,13 +146,14 @@ export function initImport({ act, toast, getState, getSelected, id = 'fgi' }) {
     const imported = [`${im.skills ?? 0} skill${im.skills === 1 ? '' : 's'}`, im.expertise && `${im.expertise} with expertise`, im.armour && `armour: ${im.armour}`, im.shield && 'a shield', im.weapons?.length && `weapons: ${im.weapons.join(', ')}`,
       im.cantrips && `${im.cantrips} cantrips`, im.prepared && `${im.prepared} prepared spells`, im.tools && `${im.tools} tool${im.tools === 1 ? '' : 's'}`, hbLines.length && `${hbLines.length === 1 ? 'a homebrew subclass' : `${hbLines.length} homebrew subclasses`}: ${hbNames.join(', ')}`, im.gear && `${im.gear} gear name${im.gear === 1 ? '' : 's'}`].filter(Boolean);
     const spellTiers = Object.entries(rep.spellTiers ?? {}).filter(([, v]) => v.length).map(([t, v]) => `${v.length} ${t}`).join(', ');
-    const st = rep.state ?? {};
+    const st = rep.state ?? {}, untrained = untrainedCasterLine(sh);
     const body = [
       `<p class="note">${esc(cur.name)} · ${Math.max(1, Math.round(cur.size / 1024))} KB. Nothing has been changed yet: read this, then choose.</p>
       ${mode ? '<p class="note" id="fgi-bring-note">This keeps the character in My characters on this device and offers it to the DM, who reads the sheet and lets it in or not. The file stays on this device.</p>' : '<p class="note" id="fgi-dm-only">Only the DM can import a character: the table refuses a sheet from anyone else.</p>'}`,
       `<section class="fgi-sum" id="fgi-summary"><h3>What will be set up</h3>
         <p><b>${esc(sh.name)}</b>, ${esc(builtAs(sh))}${sh.subclass ? ` (${esc(subclassShown(rep, sh.subclass))})` : ''}</p>
         ${speciesShown(rep) ? `<p id="fgi-species">Species: <b>${esc(speciesShown(rep))}</b></p>` : ''}
+        ${untrained ? `<p class="fgi-error" id="fgi-untrained" role="alert">${esc(untrained)}</p>` : ''}
         ${hbLines.length ? `<ul class="fgi-list" id="fgi-homebrew-subclass">${hbLines.map((l) => `<li>${esc(l)}</li>`).join('')}</ul>` : ''}
         <p class="note">Mapped: ${esc(imported.join(' · ') || 'nothing besides class, level and ability scores')}.${spellTiers ? ` Spells by how far the engine plays them: ${esc(spellTiers)}.` : ''} The engine works out Hit Points, Armor Class and the rest from this sheet; they are not copied from the file.</p>
         ${rep.loadable ? '' : `<p class="fgi-error" role="alert">This sheet cannot be played yet: ${esc((rep.problems ?? []).join(' '))}</p>`}</section>`,
