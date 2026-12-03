@@ -59,7 +59,7 @@ export default async function speciesplay(browser, url) {
           await wait(page, () => window.hextable.mode.pinned);
           await sleep(300);
           v = await view();
-          if (!v.die || !v.lit || v.mode !== mode || !/catches Target/.test(v.hint ?? '')) throw new Error(`marked: ${JSON.stringify(v)}`);
+          if (!v.die || !v.lit || v.mode !== mode || !/catches (.*, )?Target\b/.test(v.hint ?? '')) throw new Error(`marked: ${JSON.stringify(v)}`);
           await shot(`2-marked-${mode}`);
           const before = await state(page, (S, a) => ({ n: S.timeline.length, uses: S.entities[a].uses['species-red-breath-weapon'], attacks: JSON.stringify(S.encounter.budget.attacks), action: S.encounter.budget.action }), hero);
           await idle(); await sleep(500);

@@ -63,6 +63,7 @@ test("what a creature can react with, and its defaults", () => {
 test("the Opportunity Attack: always by default, never when told, and asked of the DM", () => {
   const leave = (w) => {
     const s = field();
+    s.entities.wizard.reactions = { shield: "never" };   // this is about the goblin's Opportunity Attack, not the wizard's Shield (asked by default now)
     if (w) ok(set(s, "m1", { "opportunity-attack": w }));
     fight(s); turnOf(s, "wizard");
     const r = ok(apply(s, { type: "move", actor: "wizard", to: { q: -3, r: 1 } }, DM));
