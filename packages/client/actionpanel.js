@@ -434,6 +434,21 @@ export function sortSpells(rows, sort = 'level') {
   return [...groups].map(([head, list]) => ({ head, rows: list })).sort((a, b) => (order ? order.indexOf(a.head) - order.indexOf(b.head) : sort === 'school' ? a.head.localeCompare(b.head) : 0));
 }
 
+// #1223 The Ready group at the top of the spell list: the spells this viewer pinned for this creature (in the order pinned), then up to RECENT_MAX it cast most recently
+// (newest first) that are not pinned. Only spells among `rows` (so the filters and a fight's "offered" apply). A row in the group is moved out of its level group: the list stays as short as it can.
+// `pins` and `recent` are lists of spell ids. Returns { ready: [row with `ready: 'pin' | 'recent'`], rest: rows }.
+export const RECENT_MAX = 3;
+export function readyRows(rows, pins = [], recent = []) {
+  const by = new Map(rows.map((r) => [r.spell, r])), pinned = pins.filter((id) => by.has(id)), seen = new Set(pinned);
+  const recents = []; for (const id of recent) { if (recents.length >= RECENT_MAX) break; if (by.has(id) && !seen.has(id)) { seen.add(id); recents.push(id); } }
+  return { ready: [...pinned.map((id) => ({ ...by.get(id), ready: 'pin' })), ...recents.map((id) => ({ ...by.get(id), ready: 'recent' }))], rest: rows.filter((r) => !seen.has(r.spell)) };
+}
+// What the pin store holds for one creature: a list of known-looking ids, whatever was written there. `store` is { [creatureId]: [spellId] }.
+export const pinsOf = (store, id) => (Array.isArray(store?.[id]) ? store[id].filter((x) => typeof x === 'string') : []);
+export const togglePin = (list, spell) => (list.includes(spell) ? list.filter((x) => x !== spell) : [...list, spell]);
+// Remember a cast: newest first, no repeats, only the last few kept.
+export const noteCast = (list, spell) => [spell, ...list.filter((x) => x !== spell)].slice(0, RECENT_MAX + 6);
+
 // Everything that costs a Bonus Action, from every kind (Decision 6): spells with `time: 'bonus'`, features whose action is a Bonus Action, the standard actions that are
 // one for this creature (Nimble Escape: Disengage and Hide; Cunning Action, `bonusActs`, or a spell's `bonusAct` part: Dash, Disengage, Hide), a monster's bonus actions and a bonus attack.
 // Returns { rows, available, why }: `available` is whether a Bonus Action is left, `why` the engine's reason when it is not.
@@ -825,6 +840,12 @@ export function initActionPanel(ctx) {
   // The Cast section's sort (kept on this device) and filters (kept while the page is open, not between sessions).
   const sortNow = () => (SPELL_SORTS[prefs.get('hextable.spellSort')] ? prefs.get('hextable.spellSort') : 'level');
   let filters = noFilters(), filtersOpen = false, refocus = null;
+  // #1223 pins (kept on this device, for each creature: `hextable.spellPins`) and the spells each creature cast lately (kept while the page is open, from the cast events).
+  const recentCasts = new Map();
+  const pinStore = () => { try { const v = prefs.get('hextable.spellPins'); return v && typeof v === 'object' && !Array.isArray(v) ? v : {}; } catch { return {}; } };
+  const pinsNow = (id) => memPins[id] ?? pinsOf(pinStore(), id);
+  const setPins = (id, list) => { try { prefs.set('hextable.spellPins', { ...pinStore(), [id]: list }); } catch { /* storage unavailable: the pin lasts until the page closes */ memPins[id] = list; } };
+  const memPins = {};
   const rowOfId = (id) => Object.values(rowsBy).flat().find((x) => x?.id === id);
 
   const setHtml = (el, html) => { if (el.dataset.sig !== html) { el.dataset.sig = html; el.innerHTML = html; } };
@@ -931,6 +952,8 @@ export function initActionPanel(ctx) {
   // The Spells tab's own controls: the sort, the filters, and Clear. A chip is `data-f="group:value"` (`conc`, `ritual` and `can` have no value).
   const keep = (sel) => { refocus = sel; ctx.render(); const b = refocus && panes.spells.querySelector(refocus); refocus = null; b?.focus({ preventScroll: true }); };
   panes.spells.addEventListener('click', (ev) => {
+    const pin = ev.target.closest('[data-pin]');
+    if (pin) { const id = ctx.selected(); if (id) setPins(id, togglePin(pinsNow(id), pin.dataset.pin)); return keep(`[data-pin="${CSS.escape(pin.dataset.pin)}"]`); }
     const c = ev.target.closest('[data-f], [data-filters], [data-clear]'); if (!c) return;
     if (c.dataset.filters !== undefined) { filtersOpen = !filtersOpen; return keep('[data-filters]'); }
     if (c.dataset.clear !== undefined) { filters = noFilters(); return keep('[data-filters]'); }
@@ -987,11 +1010,15 @@ export function initActionPanel(ctx) {
     rowsBy.spells = [...(metaRow ? [metaRow] : []), ...shown];
     const kindOn = filters.kind.length > 0;
     const mark = (r) => (kindOn && !r.kinds.length ? { ...r, sub: `${r.sub} · kind not known` } : r);
-    const tb = toolbarHtml();
-    setHtml(panes.spells, `<div class="ap-spellhead">${slotsHtml(e)}${tb.bar}</div>${tb.panel}${metaRow ? `<div class="ap-list">${rowHtml(metaRow)}</div>` : ''}${
-      groups.map((g) => `${g.head ? `<h4 class="ap-head">${esc(g.head)}</h4>` : ''}<div class="ap-list">${g.rows.map((r) => rowHtml(mark(r))).join('')}</div>`).join('')}${
+    const tb = toolbarHtml(), pins = pinsNow(e.id), { ready, rest } = readyRows(shown, pins, recentCasts.get(e.id) ?? []);
+    const groupsRest = sortSpells(rest, sortNow());
+    const spellHtml = (r) => `<div class="ap-rw">${rowHtml(mark(r))}${pinHtml(r, pins.includes(r.spell))}</div>`;
+    const readyHtml = ready.length ? `<h4 class="ap-head" id="ap-ready-h">Ready</h4><div class="ap-list ap-ready" role="group" aria-labelledby="ap-ready-h">${ready.map(spellHtml).join('')}</div>` : '';
+    setHtml(panes.spells, `<div class="ap-spellhead">${slotsHtml(e)}${tb.bar}</div>${tb.panel}${metaRow ? `<div class="ap-list">${rowHtml(metaRow)}</div>` : ''}${readyHtml}${
+      groupsRest.map((g) => `${g.head ? `<h4 class="ap-head">${esc(g.head)}</h4>` : ''}<div class="ap-list">${g.rows.map(spellHtml).join('')}</div>`).join('')}${
       all.length && !shown.length ? `<p class="ap-why-line">${fight ? 'No spell can be cast now.' : 'No spell matches these filters.'}</p>` : ''}`);
   }
+  const pinHtml = (r, on) => `<button type="button" class="ap-pin${on ? ' on' : ''}" data-pin="${esc(r.spell)}" aria-pressed="${on}" aria-label="${on ? 'Unpin' : 'Pin'} ${esc(r.label)}" title="${on ? 'Unpin' : 'Pin to Ready'}">${on ? '\u2605' : '\u2606'}</button>`;
 
   // The Items tab: what can be used (greyed with the engine's reason), what is carried and how, the light.
   function itemsPane(S, e, it, fight) {
@@ -1070,7 +1097,9 @@ export function initActionPanel(ctx) {
 
   return {
     // Events of an update: a `noticed` or `triggered` one moves Search up for the next two updates.
-    updated(events) { found = [events.some((ev) => ev.type === 'noticed' || ev.type === 'triggered'), found[0]]; },
+    updated(events) {
+      for (const ev of events) if (ev.type === 'cast' && ev.actor && ev.spell && !ev.via && !ev.item) recentCasts.set(ev.actor, noteCast(recentCasts.get(ev.actor) ?? [], ev.spell));      // #1223: a spell from an item or a feature is not one the creature has to find again
+      found = [events.some((ev) => ev.type === 'noticed' || ev.type === 'triggered'), found[0]]; },
     // The quick actions of the turn line (#717): the rows for the selected creature as last drawn, and a tap on one.
     quick: () => quickNow.map((r) => ({ id: r.id, label: r.label, sub: r.sub ?? '', armed: !!r.armed })),
     runQuick(id) { const r = quickNow.find((x) => x.id === id); if (r) run(r); },

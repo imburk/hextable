@@ -13,6 +13,7 @@ import { importFgxml, XML_LIMITS } from './shared/import-fgxml.js';
 import { CONTENT } from './shared/content/index.js';
 import { derive } from './shared/derive.js';
 import { untrainedGear } from './shared/modifiers.js';
+import { PREGEN_SHEETS } from './shared/content/index.js';
 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 const MAX_BYTES = 6_000_000;               // the importer reads 4,000,000 characters at most; this only stops a huge file being read at all
@@ -107,6 +108,16 @@ export async function readImport(file) {
   return out;
 }
 
+// The ready-made heroes of the starter valley that nobody has touched: still on the table with their own sheet, undamaged, run by no player, out of a fight.
+// (#1229: a DM who brings their own party does not want them standing beside it.) Their ids, in the table's order; [] when there is none to offer.
+export function untouchedStarters(state) {
+  const inFight = new Set((state?.encounter?.order ?? []).map((o) => o.id));
+  return Object.keys(PREGEN_SHEETS).filter((id) => {
+    const e = state?.entities?.[id];
+    return e && e.kind === 'pc' && e.side === 'party' && !e.owner && !e.dead && e.hp === e.maxHp && !inFight.has(id) && JSON.stringify(e.sheet) === JSON.stringify(PREGEN_SHEETS[id]);
+  });
+}
+
 // `id` names this copy's page elements (a page may hold two: the DM's table tools, and the Bring a character screen). A button made with
 // `button(text, { use })` is the bring route (#783): the same reading and review, then the sheet goes to `use(sheet)` (which keeps it and offers it
 // to the DM, and returns '' or a sentence saying why not) and not to the table as a `setSheet`; there is no table to ask, so `act` is never called.
@@ -116,7 +127,7 @@ export function initImport({ act, toast, getState, getSelected, id = 'fgi' }) {
   panel.id = id;
   panel.setAttribute('aria-label', 'Import a Fantasy Grounds character');
   document.body.append(file, panel);
-  let cur = null, pending = null, busy = false, mode = null;      // `mode`: { use } for the bring route
+  let cur = null, pending = null, busy = false, mode = null, dropIds = [], dropWanted = true, queue = [];      // `mode`: { use } for the bring route
 
   function pick() { file.value = ''; file.click(); }
   file.onchange = async () => {
@@ -164,7 +175,9 @@ export function initImport({ act, toast, getState, getSelected, id = 'fgi' }) {
       `<section class="fgi-keep"><h3>Keeping this report</h3>${mode ? '<p class="note" id="fgi-keep-note">The character sheet has no place for notes, and the DM is not sent this report. Save it as a text file if you want to keep what was left out.</p>' : `<p class="note" id="fgi-keep-note">The character sheet has no place for notes, so when you add or replace the character this report is written to your chronicle (DM panel) under &ldquo;${esc(sh.name)}&rdquo;. Only you can see it; players are never sent it. The sheet will tell you where it is.</p>`}
         <div class="row"><button type="button" id="fgi-save">Save the report as a text file</button></div></section>`,
     ].join('');
+    const starters = mode ? [] : untouchedStarters(getState());
     const foot = `<div class="qe-foot"><p class="fgi-error" id="fgi-refused" role="alert" hidden></p><div class="row">
+      ${starters.length ? `<label class="fgi-drop"><input type="checkbox" id="fgi-drop"${dropWanted ? ' checked' : ''}> Remove the ${starters.length === 4 ? 'four' : starters.length} ready-made hero${starters.length === 1 ? '' : 'es'} (${esc(starters.map((i) => getState().entities[i].name).join(', '))})</label>` : ''}
       <button type="button" id="fgi-add" class="qe-save"${rep.loadable && !busy ? '' : ' disabled'}>${mode ? `Save ${esc(sh.name)} and offer to the DM` : `Add ${esc(sh.name)} to the table`}</button>
       ${canReplace ? `<button type="button" id="fgi-replace"${rep.loadable && !busy ? '' : ' disabled'}>Replace ${esc(sel.name)}</button>` : ''}
       <button type="button" id="fgi-cancel">Cancel</button></div></div>`;
@@ -191,6 +204,8 @@ export function initImport({ act, toast, getState, getSelected, id = 'fgi' }) {
         if (!why) { close(); return; }
         q('fgi-refused').textContent = why; q('fgi-refused').hidden = false; return;
       }
+      dropWanted = q('fgi-drop') ? q('fgi-drop').checked : dropWanted;
+      dropIds = !actor && dropWanted && q('fgi-drop') ? untouchedStarters(getState()) : [];
       busy = true; pending = actor ? 'edited' : 'spawned';
       q('fgi-refused').hidden = true; q('fgi-add').disabled = true; if (q('fgi-replace')) q('fgi-replace').disabled = true;
       act({ type: 'setSheet', ...(actor ? { actor } : {}), sheet: structuredClone(cur.character) });
@@ -216,16 +231,20 @@ export function initImport({ act, toast, getState, getSelected, id = 'fgi' }) {
       if (r) { r.textContent = msg; r.hidden = false; r.scrollIntoView({ block: 'nearest' }); }
     },
     events(events) {
+      // The ready-made heroes go one at a time, each after the table has answered the last: act() drops what is sent while beats play.
+      if (queue.length && events.some((ev) => ev.type === 'removed' || ev.type === 'chronicle')) { const next = untouchedStarters(getState()).find((i) => queue.includes(i)); queue = next ? queue.filter((i) => i !== next) : []; if (next) act({ type: 'remove', actor: next }); }
       if (!pending || panel.hidden) return;
       const done = events.find((ev) => ev.type === pending);
       if (!done) return;
       const name = getState()?.entities[done.id]?.name ?? cur?.character?.name ?? 'The character', was = pending;
+      const gone = was === 'spawned' ? untouchedStarters(getState()).filter((i) => dropIds.includes(i)) : [];      // asked for, and still untouched now
+      queue = gone;      // the chronicle entry sent next starts them off (above)
       if (cur) {
         const text = reportText(cur.report, cur.character);
         act(importEntry(name, text.length > CHRONICLE_MAX ? `${text.slice(0, CHRONICLE_MAX)}\n[cut here: save the report as a file for the rest]` : text));
       }
       close();
-      toast(`${name} ${was === 'edited' ? 'was made again from the import' : 'joins the party'}.`, true);
+      toast(`${name} ${was === 'edited' ? 'was made again from the import' : 'joins the party'}${gone.length ? `; the ${gone.length === 4 ? 'four ' : ''}ready-made hero${gone.length === 1 ? '' : 'es'} ${gone.length === 1 ? 'is' : 'are'} removed` : ''}.`, true);
     },
     close,
   };

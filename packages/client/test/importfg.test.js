@@ -70,3 +70,28 @@ test('untrainedCasterLine warns of armour worn without training for a caster, an
   assert.equal(untrainedCasterLine({ ...druid, armour: undefined }), '');
   assert.equal(untrainedCasterLine({}), '', 'a malformed sheet says nothing');
 });
+
+// #1229: the four ready-made heroes are offered for removal only while they are untouched starters.
+const { untouchedStarters } = await imp('importfg.js');
+const { newGame } = await imp('shared/scenario.js');
+const { apply } = await imp('shared/engine.js');
+test('the untouched starter heroes are found, and a hero that was played, owned or is fighting is not', () => {
+  const s = newGame(7);
+  assert.deepEqual(untouchedStarters(s).sort(), ['cleric', 'fighter', 'rogue', 'wizard']);
+  s.entities.rogue.hp -= 1;
+  s.entities.cleric.owner = 'u1';
+  assert.deepEqual(untouchedStarters(s).sort(), ['fighter', 'wizard']);
+  s.entities.wizard.sheet.level += 1;
+  assert.deepEqual(untouchedStarters(s), ['fighter']);
+  s.encounter = { order: [{ id: 'fighter' }] };
+  assert.deepEqual(untouchedStarters(s), []);
+  assert.deepEqual(untouchedStarters(null), []);
+});
+test('the remove action takes each untouched starter out, and an imported character stays', () => {
+  const s = newGame(7);
+  const { character } = importFgxml(xml);
+  apply(s, { type: 'setSheet', sheet: character }, { role: 'dm' });
+  for (const id of untouchedStarters(s)) apply(s, { type: 'remove', actor: id }, { role: 'dm' });
+  assert.deepEqual(untouchedStarters(s), []);
+  assert.equal(Object.values(s.entities).filter((e) => e.kind === 'pc').length, 1);
+});
