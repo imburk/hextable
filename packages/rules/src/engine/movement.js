@@ -363,6 +363,7 @@ function march(s, leader, walked, ev) {
     if (!footings.has(k)) footings.set(k, footingOf(lurkers.length ? without(s, front, lurkers) : s, front));
     return footings.get(k);
   };
+  const dropped = fellDown(ev, leader);
   const fell = formation(s, leader, walked, pending, ev);
   if (fell === 'fight') return;                          // it walked into a fight: the rest were brought up when it started
   for (const f of fell) { pending.splice(pending.indexOf(f), 1); moved.add(f.id); front = f; }
@@ -374,7 +375,7 @@ function march(s, leader, walked, ev) {
     // A creature the party does not know of near the way is not there for the column either: the follower's place and
     // way are laid out without it, and a way that runs into it stops before it and finds it (#372; walkKnown).
     const lurkers = living(s).filter((o) => o.id !== f.id && unseenBy(s, o, f) && hostile(o, f));
-    const reach = lurkers.length ? knownWays(s, f, lurkers) : moveOptions(s, f);
+    const reach = lurkers.length ? knownWays(s, f, lurkers, dropped) : moveOptions(s, f, dropped);
     const frontI = along(trail, front.pos, G).i;
     // The places it could stop, and where it stands now (staying put costs nothing).
     const crowded = living(s).some((o) => o.id !== f.id && !unseenBy(s, o, f) && overlapAt(o, o.pos, f, f.pos, gridOf(s.map)));   // it stands where the one in front now does: it must move off
@@ -456,7 +457,8 @@ function formation(s, leader, walked, pending, ev) {
   // Each one's ways are laid out on the game as it knows it (`waysOf`): a creature it does not know of bars none, so who is in a slot, and so
   // whether the party is laid out at all, never tells of one (#741; the column does the same, in march).
   const lurkersOf = (x) => living(s).filter((o) => o.id !== x.id && unseenBy(s, o, x) && hostile(o, x));
-  const waysOf = (x) => { const lk = lurkersOf(x); return lk.length ? knownWays(s, x, lk) : moveOptions(s, x); };
+  const dropped = fellDown(ev, leader);
+  const waysOf = (x) => { const lk = lurkersOf(x); return lk.length ? knownWays(s, x, lk, dropped) : moveOptions(s, x, dropped); };
   const reaches = new Map(members.map((x) => [x.id, waysOf(x)]));
   const walks = (x) => up(x) && [...reaches.get(x.id).values()].some((v) => apartAt(s, leader, leader.pos, x, v.h) <= 1);
   const inSlot = members.filter((x) => slots[x.id] && walks(x));
@@ -497,7 +499,7 @@ function formation(s, leader, walked, pending, ev) {
     movers.delete(f.id);
     // Places the others still to walk are going to are left for them.
     const theirsToGo = (h) => plan.some((p) => overlapAt(p.f, p.h, f, h, G));
-    const lk = lurkersOf(f), reach = lk.length ? knownWays(s, f, lk) : moveOptions(s, f), now = (sp) => sp.here || (sp.canStop && !theirsToGo(sp.h));
+    const lk = lurkersOf(f), reach = lk.length ? knownWays(s, f, lk, dropped) : moveOptions(s, f, dropped), now = (sp) => sp.here || (sp.canStop && !theirsToGo(sp.h));
     let to = i < 0 ? placeFor(f, spotsOf(f, reach), now)?.h ?? f.pos : h;
     const lurker = holders(f, to).find((o) => unseenBy(s, o, f) && hostile(o, f));
     if (lurker) {
@@ -532,7 +534,10 @@ function capture(s, leader, followers, fresh) {
 
 // The ways a party mover has, laid out as if the creatures it does not know of (`lurkers`) were not there.
 // What a grappler holds is known to it, however hidden: its drag (cost, ground only, what can follow) is worked out from what is true.
-const knownWays = (s, e, lurkers) => moveOptions(without(s, e, lurkers), e);
+const knownWays = (s, e, lurkers, opts = {}) => moveOptions(without(s, e, lurkers), e, opts);
+// A leader who fell down a pit or off an edge this action (#1217): nobody walking after it climbs down to where it landed. A follower's way is
+// then on foot only (`footing`: no face climbed, no ladder); one who has none to the leader's level stops and stops following, as when a way is gone.
+const fellDown = (ev, leader) => ev.some((x) => x.type === 'fell' && x.id === leader.id) ? { footing: true } : {};
 // A party mover's move laid out on what the party knows (stage C7, review of #368, M2; the re-review, N1 to N3): the route
 // is the one the party can see, as if a creature it does not know of were not there. Refusing the move ("Too far"), or
 // bending the route round it, would tell the players something stands there without saying what. Where that route runs
