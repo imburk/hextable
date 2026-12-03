@@ -239,7 +239,7 @@ export const handlers = {
     s.entities[e.id] = fresh;
     // The record the DM typed wins over old play state: a condition it is now immune to ends as a cure ends it (`condEnd`; the part
     // of a lasting effect that held it is ended too).
-    cure(s, fresh, a.record.conditionImmune ?? [], ev);
+    cure(s, fresh, a.record.conditionImmune ?? [], ev, true);
     ev.push({ type: 'edited', id: e.id });
     donned(s, fresh, ev);
   },

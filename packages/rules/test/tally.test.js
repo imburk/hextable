@@ -124,7 +124,7 @@ test("Flesh to Stone: a success on the first save leaves its Speed 0 until the c
 test("Contagion: three failures stop the saves and the poison lasts; three successes end it", () => {
   const s = field(), wolf = spawn(s, "dire-wolf", 1, 0);
   fight(s);
-  ok(apply(s, { type: "cast", actor: "wizard", spell: "contagion", target: wolf.id }, DM));
+  ok(apply(s, { type: "cast", actor: "wizard", spell: "contagion", target: wolf.id, choice: "str" }, DM));
   assert.ok(wolf.cond.poisoned);
   setDc(s, "Contagion", "poisoned", 99);
   for (let i = 0; i < 3; i++) turnOf(s, wolf.id);
@@ -137,7 +137,7 @@ test("Contagion: three failures stop the saves and the poison lasts; three succe
   // Three successes.
   const t = field(), w2 = spawn(t, "dire-wolf", 1, 0);
   fight(t);
-  ok(apply(t, { type: "cast", actor: "wizard", spell: "contagion", target: w2.id }, DM));
+  ok(apply(t, { type: "cast", actor: "wizard", spell: "contagion", target: w2.id, choice: "str" }, DM));
   setDc(t, "Contagion", "poisoned", -99);
   for (let i = 0; i < 2; i++) { turnOf(t, w2.id); assert.ok(w2.cond.poisoned); }
   turnOf(t, w2.id);

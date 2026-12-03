@@ -1187,8 +1187,22 @@ function movePack(s, a, ev, e, fx) {
   const feet = G.dist(z.origin, to) * FT;
   feet > 0 || fail(`${fx.name} is there already.`);
   feet <= z.move || fail(`That is ${feet} ft. ${fx.name} moves ${z.move} ft.`);
-  const ground = landing(s.map, to, z.origin.z) || fail("There's nothing there for the pack to stand on.");
-  const origin = { q: to.q, r: to.r, z: ground.z }, lay = spaceOf(s, z.area, origin);
+  const ground = landing(s.map, to, z.origin.z) || fail(`There's nothing there for ${fx.name} to stand on.`);
+  const origin = { q: to.q, r: to.r, z: ground.z };
+  // A Cylinder (Conjure Celestial: "you can also move the Cylinder up to 30 feet") is no space a creature fills: it is laid out as it was cast, round the point, and may move onto a creature (that is what bathes it), so it asks for no room and no sight of the place.
+  if (z.area.space === undefined) {
+    // No `revealed` handling here, unlike the pack's branch: a Cylinder is no space, so a hidden creature it lands on is neither refused nor named (`entered` leaves out one the caster cannot see: `zone.seen`), and nothing is placed on it.
+    const hexes = areaHexes(s, e, { area: z.area, range: 1 }, origin);
+    hexes.length || fail(`${fx.name} has no ground there.`);
+    const before = snapshot(s), from = { q: z.origin.q, r: z.origin.r };
+    z.movedOn = turnKey(s);
+    ev.push({ type: 'zoneMoved', fx: fx.id, name: fx.name, by: e.id, from, to: { q: origin.q, r: origin.r } });
+    shiftZone(s, ev, KIT, fx, { hexes, origin });
+    entered(s, ev, KIT, before);
+    checkEnd(s, ev);
+    return;
+  }
+  const lay = spaceOf(s, z.area, origin);
   lay.body.length === footprint({ size: z.area.space }, origin, G).length || fail(`${fx.name} needs room for its whole space there.`);
   const me = { size: z.area.space }, there = living(s).filter((t) => overlapAt(t, t.pos, me, origin, G));
   !there.some((t) => knownTo(s, e, t)) || fail(`${fx.name} goes to an unoccupied space: a creature stands there.`);
@@ -1396,7 +1410,7 @@ function castSpell(s, a, ctx, ev, item) {
         if (living(s).some((t) => knownTo(s, e, t) && overlapAt(t, t.pos, { size: sp.area.space }, areaOrigin, G))) fail(`${sp.name} appears in an unoccupied space: a creature stands there.`);
         canSee(s, e, spotOf(e, areaOrigin)) !== 'no' || fail(`${e.name} can't see that space.`);
         hexes = lay.hexes; spaceBody = lay.body;
-      } else if (zoneDef?.move && living(s).some((t) => knownTo(s, e, t) && standsIn(t, col(a.hex), areaOrigin?.z ?? e.pos.z, gridOf(s.map)))) fail(`${sp.name} appears in an unoccupied space: a creature stands there.`);
+      } else if (zoneDef?.move && sp.area.shape === 'sphere' && living(s).some((t) => knownTo(s, e, t) && standsIn(t, col(a.hex), areaOrigin?.z ?? e.pos.z, gridOf(s.map)))) fail(`${sp.name} appears in an unoccupied space: a creature stands there.`);
       // A pack or a circle goes off on nobody as it appears (it has no `atCast`): nobody is named as caught, which would only list the creatures near it.
       if (sp.area.space || zoneDef?.ward) targets = [];
       if (sp.area.choose) targets = chosen(e, sp.name, targets, a.targets, most);
@@ -1605,7 +1619,7 @@ function castSpell(s, a, ctx, ev, item) {
       }
       // A Globe's columns include the caster's own space (the Emanation's list leaves it out); a Shell keeps none and moves with its caster.
       const own = ter.globe ? footprint(e, e.pos, gridOf(s.map)).map(col) : [], follows = ter.difficult === 'foes' || ter.difficult === 'others';
-      fx.terrain = { area: follows ? { shape: 'emanation', size: ter.size } : { ...sp.area }, hexes: ter.shell || follows ? [] : [...new Set([...hexes.map(col), ...own])], origin: { ...(areaOrigin ?? e.pos) }, ...(ter.difficult ? { difficult: follows ? ter.difficult : true } : {}), ...(ter.obscured ? { obscured: ter.obscured } : {}), ...(ter.dark ? { obscured: 'heavy', dark: true } : {}), ...(ter.silence ? { silence: true } : {}), ...(ter.light ? { light: ter.light } : {}), ...(ter.globe ? { globe: true } : {}), ...(ter.shell ? { shell: true, follows: e.id } : {}), ...(follows ? { follows: e.id } : {}), ...(ter.cost ? { cost: ter.cost, ...(ter.toward ? { toward: true } : {}) } : {}) };
+      fx.terrain = { area: follows ? { shape: 'emanation', size: ter.size } : { ...sp.area }, hexes: ter.shell || follows ? [] : [...new Set([...hexes.map(col), ...own])], origin: { ...(areaOrigin ?? e.pos) }, ...(ter.difficult ? { difficult: follows ? ter.difficult : true } : {}), ...(ter.obscured ? { obscured: ter.obscured } : {}), ...(ter.dark ? { obscured: 'heavy', dark: true } : {}), ...(ter.silence ? { silence: true } : {}), ...(ter.light ? { light: ter.light } : {}), ...(ter.bright ? { bright: true } : {}), ...(ter.globe ? { globe: true } : {}), ...(ter.shell ? { shell: true, follows: e.id } : {}), ...(follows ? { follows: e.id } : {}), ...(ter.cost ? { cost: ter.cost, ...(ter.toward ? { toward: true } : {}) } : {}) };
       if (follows && !shellSeen(s, e)) ev.push({ type: 'manual', actor: e.id, name: sp.name, partial: true, text: `${sp.name}: the caster is hiding, so the engine does not make the ground difficult for the party's creatures (their cost would tell the players something is there). The DM judges it for them.` });
       if (ter.toward && !shellSeen(s, e)) ev.push({ type: 'manual', actor: e.id, name: sp.name, partial: true, text: `${sp.name}: the caster is hiding, so the engine does not double the party's steps toward it (the cost would tell the players which way it lies). The DM charges 2 feet for every 1 foot moved closer to the caster, for the party's creatures in the Line.` });
       if (ter.shell && !shellSeen(s, e)) ev.push({ type: 'manual', actor: e.id, name: sp.name, partial: true, text: `${sp.name}: the caster is hiding, so the engine does not enforce the aura (a refusal would tell the players something is there). The DM keeps creatures other than Constructs and Undead from passing into it or reaching through it.` });

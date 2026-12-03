@@ -538,7 +538,7 @@ function lintZone(e, say, action = false) {
   if (z.still !== undefined && !(z.still === true && !action && z.on?.includes?.('enter') && e.target?.area?.shape === 'emanation')) say('`zone.still` is true, on the zone of a spell whose area is an Emanation (which follows its caster onto creatures) and that goes off on `enter`');
   if (z.once === 'enter' && !z.on?.includes?.('enter')) say('`zone.once: "enter"` limits the entering, so the zone goes off on `enter`');
   // `move: n` (Flaming Sphere: "As a Bonus Action, you can move the sphere up to 30 feet"): the caster may roll the zone up to `n` feet as a Bonus Action (the action `moveZone`). A spell's zone, laid out as a sphere.
-  if (z.move !== undefined && !(isInt(z.move) && z.move >= 5 && z.move <= 60 && z.move % 5 === 0 && !action && e.target?.area?.shape === 'sphere')) say('`zone.move` is feet (a multiple of 5, up to 60), on the zone of a spell whose area is a sphere');
+  if (z.move !== undefined && !(isInt(z.move) && z.move >= 5 && z.move <= 60 && z.move % 5 === 0 && !action && (e.target?.area?.shape === 'sphere' || (e.target?.area?.shape === 'cylinder' && z.with === 'move' && e.target.area.space === undefined)))) say('`zone.move` is feet (a multiple of 5, up to 60), on the zone of a spell whose area is a sphere, or a cylinder that moves `with: "move"` (Conjure Celestial)');
   // `drift: { feet, choose? }` (Cloudkill: "The Sphere moves 10 feet away from you at the start of each of your turns"; Incendiary Cloud: "in a direction you choose"): the zone moves `feet` away from its caster at the start
   // of each of the caster's turns, in a fight (no turns out of one), and the spell's terrain with it. `choose`: the caster picks the way with `moveZone { drift: true }` during the turn, else it goes straight away at the turn's end.
   // A spell's zone, laid out as a sphere at a point, that goes off on `enter`; not one that rolls (`move`), moves with its caster (`with`), guards (`ward`) or holds (`hold`).
@@ -591,7 +591,7 @@ function lintTerrain(e, say) {
   const t = e.terrain;
   if (t === undefined) return;
   if (!t || typeof t !== 'object' || !Object.keys(t).length) return say('`terrain` must be an object');
-  for (const k of Object.keys(t)) if (!['difficult', 'obscured', 'lasts', 'silence', 'light', 'dark', 'globe', 'shell', 'size', 'cost', 'toward'].includes(k)) say(`\`terrain.${k}\` is not something terrain has`);
+  for (const k of Object.keys(t)) if (!['difficult', 'obscured', 'lasts', 'silence', 'light', 'bright', 'dark', 'globe', 'shell', 'size', 'cost', 'toward'].includes(k)) say(`\`terrain.${k}\` is not something terrain has`);
   if (t.difficult !== undefined && t.difficult !== true && t.difficult !== 'foes' && t.difficult !== 'others') say('`terrain.difficult` is true, "foes", "others" or left out');
   // `difficult: "others"` (#1048, Investiture of Ice: "Difficult Terrain except for you"): the same Emanation that moves with its caster, Difficult Terrain for every creature but the caster.
   // `difficult: "foes"` (Conjure Minor Elementals, #916): an Emanation that moves with its caster and is Difficult Terrain only for creatures hostile to it. It is the whole of its terrain, on a lasting spell.
@@ -604,12 +604,14 @@ function lintTerrain(e, say) {
   for (const k of ['globe', 'shell']) if (t[k] !== undefined && !(t[k] === true && e.duration !== 'instant' && e.target?.area?.shape === 'emanation' && Object.keys(t).length === 1)) say(`\`terrain.${k}\` is true, alone, on a lasting spell whose area is an Emanation`);
   if (t.globe !== undefined && t.shell !== undefined) say('`terrain` is a globe or a shell, not both');
   if (t.light !== undefined && !(Number.isInteger(t.light) && t.light >= 5 && t.light <= 120 && t.light % 5 === 0 && e.duration !== 'instant' && e.target?.area?.shape === 'sphere')) say('`terrain.light` is the feet of Dim Light beyond the area (5 to 120, a multiple of 5), on a lasting spell whose area is a sphere: the area itself is Bright Light');
+  // `bright: true` (Conjure Celestial: "Bright Light fills the Cylinder"): the area is Bright Light and sheds none beyond it (Daylight's `light` also sheds Dim Light). Alone, on a lasting spell whose area is a cylinder or a sphere; it goes with the area when the zone moves.
+  if (t.bright !== undefined && !(t.bright === true && Object.keys(t).length === 1 && e.duration !== 'instant' && ['cylinder', 'sphere'].includes(e.target?.area?.shape))) say('`terrain.bright` is true, alone, on a lasting spell whose area is a cylinder or a sphere: the area is Bright Light and sheds no Dim Light beyond it');
   if (t.dark !== undefined && !(t.dark === true && Object.keys(t).length === 1 && e.duration !== 'instant' && e.target?.area?.shape === 'sphere')) say('`terrain.dark` is true, alone, on a lasting spell whose area is a sphere');
   // `cost: 2 | 4` (Gust of Wind, Wall of Thorns): a foot moved in the area costs that many feet of movement, the dearest of the costs that apply holding (it does not add to Difficult Terrain); `toward: true`: only for a step that
   // ends nearer the caster than it began (Gust of Wind). A lasting spell with a single area that stays where it is laid out. docs/specs/rules-expansion.md, "Build notes: movement cost in a spell's area (#1179)".
   if (t.cost !== undefined && !([2, 4].includes(t.cost) && e.duration !== 'instant' && e.target?.area?.shape === 'line')) say('`terrain.cost` is 2 or 4 (feet of movement for every foot moved), on a lasting spell whose area is a Line');
   if (t.toward !== undefined && !(t.toward === true && t.cost !== undefined)) say('`terrain.toward` is true, with a `cost`');
-  if (!t.difficult && !t.obscured && !t.silence && t.cost === undefined && t.light === undefined && t.dark === undefined && !barrier) say('`terrain` makes the area difficult, obscured, silent, lit, dark, a globe or a shell');
+  if (!t.difficult && !t.obscured && !t.silence && t.cost === undefined && t.light === undefined && t.bright === undefined && t.dark === undefined && !barrier) say('`terrain` makes the area difficult, obscured, silent, lit, dark, a globe or a shell');
   if (t.difficult !== 'foes' && t.difficult !== 'others' && (!e.target?.area || e.target.area.count || e.target.area.choose || (e.target.area.shape === 'emanation' && !barrier))) say('`terrain` needs a single area that stays where it is laid out');
   if (e.duration === 'instant' ? t.lasts !== 'nextTurnEnd' : t.lasts !== undefined) say('`terrain.lasts` is "nextTurnEnd", for an instant spell only (otherwise it lasts as the spell does)');
 }
@@ -874,6 +876,12 @@ function lintSteps(steps, say, seen = { manual: false }, under = false, inMonste
     if (kind === 'condition' && !CONDITIONS.includes(step.condition)) say(`unknown condition "${step.condition}"`);
     if (kind === 'condition') lintHold(step, say, inMonster);
     else for (const k of HOLD_KEYS) if (step[k] !== undefined && !(k === 'largest' && kind === 'move')) say(`\`${k}\` is for a condition step`);
+    // `cureSave: 'con'` (#1197, Contagion, docs/specs/rules-expansion.md, "Build notes: #1197"): on a condition step of a spell that lasts, an effect that would end the condition (a `cure` step) first needs the creature to succeed on a saving throw
+    // with that ability, against the spell's save DC as cast; on a failure it stays. The DM taking it off is not an effect. `whileCond: 'poisoned'`, on a modifier step of the same spell: the modifier is held only while the creature has that
+    // condition (a condition step of the spell puts it on), and goes when it does.
+    if (step.cureSave !== undefined && !(kind === 'condition' && ABILITIES.includes(step.cureSave) && !inMonster && step.condition !== 'exhaustion' && step.condition !== 'grappled' && step.whileIn === undefined)) say('`cureSave` is an ability, on a condition step of a spell (not Exhaustion, not Grappled, not with `whileIn`)');
+    if (step.cureSave !== undefined && kind === 'condition' && !seen.eachOk) say('`cureSave` is for a condition step in a spell that lasts');
+    if (step.whileCond !== undefined && !(kind === 'modifier' && CONDITIONS.includes(step.whileCond) && step.whileCond !== 'exhaustion' && step.whileCond !== 'grappled' && !inMonster && step.ends === undefined && step.to === undefined)) say('`whileCond` is a condition (not Exhaustion, not Grappled), on a modifier step of a spell with no `ends` or `to`');
     if (kind === 'move' && step.largest !== undefined && !SIZES.includes(step.largest)) say(`\`largest\` is one of ${SIZES.join(', ')}`);
     // What ends a condition or a modifier on its own: a turn boundary of the target or the source
     // ("until the end of your next turn"), or a repeat save.
@@ -1558,6 +1566,9 @@ function lintSpell(e, say) {
   lintHit(e, say);
   // A spell's `escape` (#1169) ends a condition or the spell, so it needs a lasting effect to hang the part on.
   if (!(isDuration(e.duration) && e.duration !== 'instant')) walkSteps(e.effects, (st) => { if (st?.escape !== undefined && typeof st.escape === 'object') say('a spell\'s `escape` is for a spell that lasts'); });
+  // `whileCond` (#1197): a condition step of the spell puts on the condition it names.
+  walkSteps(e.effects, (st) => { if (st?.whileCond !== undefined && !(isDuration(e.duration) && e.duration !== 'instant')) say('`whileCond` is for a spell that lasts'); });
+  { const puts = new Set(); walkSteps(e.effects, (st) => { if (typeof st?.condition === 'string') puts.add(st.condition); }); walkSteps(e.effects, (st) => { if (st?.whileCond !== undefined && !puts.has(st.whileCond)) say('`whileCond` names a condition that a condition step of the spell puts on'); }); }
   // `whileIn` (#1194): the area it is held to is the spell's zone, and it must last.
   if (!(e.zone && isDuration(e.duration) && e.duration !== 'instant')) walkSteps(e.effects, (st) => { if (st?.whileIn !== undefined) say('`whileIn` is for a spell that lasts and has a `zone`'); });
   // A burst around the target (`around` on a save step): the spell's own top-level step, one of it, in a spell aimed at one creature that does not grow its targets with the slot.
@@ -3994,7 +4005,7 @@ export function budgetTable(packs, limits = HOMEBREW_LIMITS) {
 // linter already (a map of skills, of states, of levels); its values are walked for the shapes below.
 const STEP_KEYS = {
   attack: ['kind', 'bonus', 'advantageIf', 'onHit', 'onMiss'], save: ['dc', 'around', 'half', 'advantageIf', 'types', 'onFail', 'onSuccess'], damage: ['type', 'times', 'onZero', 'onKill', 'withHit'],
-  heal: ['addMod', 'atLeast'], tempHp: ['addMod', 'atLeast'], condition: ['ends', ...HOLD_KEYS, 'whileIn'], modifier: ['ends', 'to'], confuse: ['ends'], move: ['dir', 'largest', 'reaction'], fall: [], set: ['of', 'from'],
+  heal: ['addMod', 'atLeast'], tempHp: ['addMod', 'atLeast'], condition: ['ends', ...HOLD_KEYS, 'whileIn', 'cureSave'], modifier: ['ends', 'to', 'whileCond'], confuse: ['ends'], move: ['dir', 'largest', 'reaction'], fall: [], set: ['of', 'from'],
   reveal: [], resource: [], counter: [], teleport: ['see', 'blocked', 'familiarity', 'bring'], cure: [], kill: [], remains: [], endConcentration: [], maxHp: [], abilityDrop: [], imbue: [], grant: [], stabilize: [], resize: [], polymorph: ['cr', 'types', 'not', 'size', 'keep', 'early'], meld: [], banish: ['home', 'forever'], light: ['replaces'], dispel: ['dc', 'zones'], revive: ['within', 'unit'], eachTurn: ['atZero'], afterEnd: [], extraAction: [], bonusAct: [], endSpell: [], release: [], arm: [], endSpell: [], command: [], ward: [], sense: ['feet'], cut: [], water: [], overgrow: [], objects: [], wall: [], upfall: [],
   summon: SUMMON_STEP_KEYS.filter((k) => k !== 'summon'), manual: [], glyph: [], portal: [], noCast: [],
 };
@@ -4052,7 +4063,7 @@ const SHAPES = {
   drift: { what: 'how a zone drifts', keys: ['feet', 'choose', 'carry'] },
   wane: { what: 'how a wall wanes', keys: ['height', 'dice'] },
   beside: { what: 'what a zone gives its caster beside it', keys: ['feet', 'modifier'] },
-  terrain: { what: 'terrain', keys: ['difficult', 'obscured', 'lasts', 'silence', 'light', 'dark', 'globe', 'shell', 'size', 'cost', 'toward'] },
+  terrain: { what: 'terrain', keys: ['difficult', 'obscured', 'lasts', 'silence', 'light', 'bright', 'dark', 'globe', 'shell', 'size', 'cost', 'toward'] },
   reaction: { what: 'a reaction', keys: ['on', 'blocks', 'of', 'ac', 'attack', 'manual'] },
   bond: { what: 'a summon bond', keys: SUMMON_BOND_KEYS },
   count: { what: 'a summon count', keys: ['slot', 'base', 'above'] },
@@ -4614,7 +4625,7 @@ export const HOMEBREW_TYPES = Object.freeze({
   drift: { feet: 'i', choose: 'b', carry: 'b' },
   wane: { height: 'i', dice: 'i' },
   beside: { feet: 'i', modifier: 'o' },
-  terrain: { difficult: 'b|s', obscured: 's', lasts: 's', silence: 'b', light: 'i', dark: 'b', globe: 'b', shell: 'b', size: 'i', cost: 'i', toward: 'b' },
+  terrain: { difficult: 'b|s', obscured: 's', lasts: 's', silence: 'b', light: 'i', bright: 'b', dark: 'b', globe: 'b', shell: 'b', size: 'i', cost: 'i', toward: 'b' },
   reaction: { on: 's', blocks: 's[]', of: 's[]', ac: 'i', attack: 's', manual: 's' },
   hitRider: { with: 's' },
   bond: { kind: 's', turn: 's', orders: 's', range: 'i', at0: 's', ends: 's[]', leash: 'i', noAttack: 'b', mount: 's', first: 's', cost: 's', thing: 'b', teleport: 'i' },
@@ -4662,7 +4673,7 @@ export const HOMEBREW_TYPES = Object.freeze({
   'step.save': { save: 's', dc: 'i', around: 'i', half: 'b', advantageIf: 's[]', types: 'o', onFail: 'a', onSuccess: 'a' },
   'step.damage': { damage: 'd', type: 's', times: 'i', onZero: 'a', onKill: 'a', withHit: 'b' },
   'step.heal': { heal: 'd|o', addMod: 'b', atLeast: 'i' }, 'step.maxHp': { maxHp: 'o' }, 'step.abilityDrop': { abilityDrop: 'o' }, 'step.tempHp': { tempHp: 'd', addMod: 'b', atLeast: 'i' },
-  'step.condition': { condition: 's', ends: 'o', escape: 'i|o', largest: 's', holds: 'i', escapeDis: 'b', whileHeld: 'b', whileIn: 'b' }, 'step.modifier': { modifier: 'o', ends: 'o', to: 's' },
+  'step.condition': { condition: 's', ends: 'o', escape: 'i|o', largest: 's', holds: 'i', escapeDis: 'b', whileHeld: 'b', whileIn: 'b', cureSave: 's' }, 'step.modifier': { modifier: 'o', ends: 'o', to: 's', whileCond: 's' },
   'step.move': { move: 'i|s', dir: 's', largest: 's', reaction: 'b' }, 'step.fall': { fall: 'i|s' }, 'step.set': { set: 's', of: 's', from: 's' }, 'step.reveal': { reveal: 's' }, 'step.resource': { resource: 's' },
   'step.counter': { counter: 's' }, 'step.teleport': { teleport: 'i', see: 'b', blocked: 'a', familiarity: 's', bring: 'o' }, 'step.cure': { cure: 's[]' }, 'step.kill': { kill: 'b' }, 'step.remains': { remains: 's' },
   'step[]': { '*': 'o' },
