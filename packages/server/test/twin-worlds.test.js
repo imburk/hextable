@@ -4743,3 +4743,18 @@ test("storm of vengeance (twin): a player's bolts naming a creature the DM hid u
   assert.ok(g.hp < 900, "the hidden case happened: the Ghost was under the cloud and took its damage");
   assert.ok(!JSON.stringify(r.hidden.raw.Pat).includes("Ghost"));
 });
+
+// The DM names the hidden Ghost for the party's caster's bolts (#1198): in the hidden world it stands under the cloud and is struck (alive, or dead: a dead creature is refused for a known one but the DM's call on a hidden one differs
+// only for the DM); in the plain world the call is refused. The players are sent the same bytes: no act event, no window flag. `fate`: what happens to the Ghost in the hidden world.
+for (const fate of ["alive", "dead", "gone"]) {
+  test(`storm of vengeance (twin, DM): the DM's bolts naming only a hidden creature under the cloud (${fate}) tell the players nothing`, () => {
+    const place = (w) => { const g = byName(w, "Ghost"); g.pos = { q: 30, r: 0, z: 0 }; if (fate === "dead") { g.hp = 0; g.dead = true; } if (fate === "gone") delete w.state.entities[g.id]; };
+    const r = twin(STORM_BOLTS([
+      { by: "Pat", act: { type: "cast", actor: "wizard", spell: "storm-of-vengeance", slot: 9, hex: { q: 0, r: 0 } } },
+      (w) => stormAt3(w),
+      { by: "dm", act: (w) => ({ type: "again", actor: "wizard", effect: stormFx(w), targets: [byName(w, "Ghost")?.id ?? w.ghostId ?? "m999"] }), allowError: true },
+      // (nothing rolls after it: the bolt's dice, drawn in the hidden world only, would move every later roll; that is the DM's own call and the seed's, as for Heat Metal's repeat)
+    ]), { hide: place, plain: () => {}, at: 2 });
+    if (fate === "alive") assert.ok(byName(r.hidden.w, "Ghost").hp < 900);
+  });
+}

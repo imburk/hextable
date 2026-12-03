@@ -97,6 +97,7 @@ export const ZONE_FIELDS = {
   due: 'scrubbed',             // as `drift`: that the caster has a drift to make this turn
   wane: 'withheld',            // how a wall shrinks each turn it moves (Tsunami)
   phases: 'withheld',          // what a zone does at the start of its caster's turns, turn by turn, and the ground it lays then (Storm of Vengeance)
+  bolts: 'withheld',           // the bolts its caster may still call this turn (Storm of Vengeance): whether the window is open or spent is not the players' to know
   turn: 'withheld',            // which of its caster's turns it is (the count `phases` go by)
   movedOn: 'withheld',         // the turn it was last rolled on
 };

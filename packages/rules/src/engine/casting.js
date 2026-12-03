@@ -775,12 +775,11 @@ function waveWane(s, ev, fx) {
 // all), whoever's turn it is that they are standing through. With `phases`, a start of turn runs the steps of the phase that holds that turn instead (`zone.turn` counts them: 1 is the turn it was cast on, the first start
 // after it is 2), says the phase's `manual` text to the DM once, and from a phase with `terrain` on, the area is that terrain for as long as the spell lasts (it is `fx.terrain`, which ends with the effect). Out of a fight there are no
 // turns, so nothing goes off and nothing is counted: the first turn start of a fight after the cast is turn 2.
-// The bolts a phase lets the caster call (`phase.bolts`, #1198): the window is a flag of the fight (`bolts:<caster>:<effect>`: the number still to call), open from the start of that caster turn to its end. Not a field of the zone:
-// the zone's fields are each classified for what a player is sent, and a flag with the caster's id in it is left out for a caster the party does not know of (view.js).
-const boltsKey = (fx) => `bolts:${fx.source}:${fx.id}`;
+// The bolts a phase lets the caster call (`phase.bolts`, #1198): the window is `zone.bolts` (the number still to call), open from the start of that caster turn to its end. A zone field `withheld` in view-fields.js:
+// a player is never sent whether the window is open or spent, so what a call of it leaves is told to nobody who does not know the creatures it named.
 function casterTurn(s, ev, e, fx, when) {
   const z = fx.zone, key = when === 'start' ? 'casterTurnStart' : 'casterTurnEnd';
-  if (s.encounter?.flags) delete s.encounter.flags[boltsKey(fx)];       // an unused window closes at the end of the turn (and a new turn's start would close the last one)
+  delete z.bolts;       // an unused window closes at the end of the turn (and a new turn's start would close the last one)
   if (!z.on.includes(key) || e.dead) return;
   let steps = z.steps;
   if (when === 'start' && z.phases) {
@@ -798,7 +797,7 @@ function casterTurn(s, ev, e, fx, when) {
         if (t.noRanged) was.noRanged = true;
       }
     }
-    if (ph?.bolts) s.encounter.flags[boltsKey(fx)] = ph.bolts.count;
+    if (ph?.bolts) z.bolts = ph.bolts.count;
     if (ph?.manual) ev.push({ type: 'manual', actor: e.id, name: fx.name, text: ph.manual });
   }
   if (!steps.length) return;
@@ -1110,7 +1109,7 @@ function againMoves(s, a, ctx, ev, e, fx, sp, again) {
 // and none depends on a creature the party does not know of: apply() has refused a player's id for one before this runs (the answer for an id that is nothing). Objects stay the DM's (the phase's `manual` says so).
 function againBolts(s, a, ctx, ev, e, fx) {
   for (const k of ['hex', 'toward', 'target', 'choice', 'other']) a[k] === undefined || fail(`${fx.name}'s bolts are named in "targets": leave out "${k}".`);
-  const left = s.encounter?.flags?.[boltsKey(fx)];
+  const left = fx.zone.bolts;
   (s.encounter && current(s) === e.id && left > 0) || fail(`${fx.name} has no bolts to call now: they come at the start of ${e.name}'s turn, once, and are gone at its end.`);
   const ids = a.targets;
   (Array.isArray(ids) && ids.length > 0) || fail(`Pick the creatures ${fx.name}'s bolts strike.`);
@@ -1123,9 +1122,10 @@ function againBolts(s, a, ctx, ev, e, fx) {
   }
   const ph = fx.zone.phases.find((p) => p.bolts && fx.zone.turn >= p.from && fx.zone.turn <= (p.to ?? p.from)) || fail(`${fx.name} has no bolts to call now.`);
   const unseen = targets.filter((t) => unknown(s, t));
-  delete s.encounter.flags[boltsKey(fx)];
+  delete fx.zone.bolts;
   for (const t of targets) unseen.includes(t) || reveal(s, t, ev);
-  ev.push({ type: 'act', actor: e.id, action: `again:${fx.spell}`, name: fx.name, hexes: null, targets: targets.map((t) => t.id) });
+  // Only the creatures the party knows of are told of: with none, no act event is made at all.
+  if (targets.length > unseen.length) ev.push({ type: 'act', actor: e.id, action: `again:${fx.spell}`, name: fx.name, hexes: null, targets: targets.filter((t) => !unseen.includes(t)).map((t) => t.id) });
   const steps = structuredClone(ph.bolts.effects);
   begin(s, { steps, actor: e.id, targets: targets.map((t) => t.id), src: { ...structuredClone(fx.zone.src), fx: fx.id, ...(fx.spell ? { magic: true, spell: fx.spell } : {}) }, shared: targets.length > 1 ? sharedRolls(s, steps, false) : null });
   const from = ev.length;

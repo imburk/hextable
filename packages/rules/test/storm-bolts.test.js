@@ -93,7 +93,7 @@ test("turn 3: the caster picks six creatures under the cloud, each saves Dexteri
   assert.match(bad(s, { type: "again", actor: "wizard", effect: fxOf(s).id, targets: [idOf(s, "Gob3")] }), /no bolts/);
   // gone at the end of the turn
   ok(apply(s, { type: "endTurn", actor: "wizard" }, DM));
-  assert.equal(Object.keys(s.encounter.flags).some((k) => k.startsWith("bolts:")), false);
+  assert.equal(fxOf(s).zone.bolts, undefined);
 });
 function storm3() { const s = field(); toTurn(s, 3); return s; }
 
