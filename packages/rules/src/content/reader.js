@@ -82,7 +82,7 @@ export const TIER_WORDS = {
   manual: 'Tier: manual. The DM applies this spell; the engine only shows the description.',
 };
 // What ends a lasting condition or modifier (`ends.on`; schema.js lintSteps).
-export const ENDS_ON = ['turnStart', 'turnEnd', 'save', 'damaged', 'armour'];
+export const ENDS_ON = ['turnStart', 'turnEnd', 'save', 'damaged', 'armour', 'acts'];
 // When a zone goes off (`zone.on`; schema.js lintZone).
 export const ZONE_ON_WORDS = { enter: 'enters the area (or the area reaches it)', step: 'moves 5 feet on the ground within the area, or into it', turnStart: 'starts its turn there', turnEnd: 'ends its turn there' };
 
@@ -293,7 +293,7 @@ const STEP_KEYS = {
   modifier: ['ends', 'to', 'whileCond'], confuse: ['ends'], noCast: [], move: ['dir', 'largest', 'reaction'], fall: [], set: ['of', 'from'], reveal: [], resource: [], counter: [], teleport: ['see', 'familiarity', 'bring'], cure: [], kill: [], remains: [],
   endConcentration: [], maxHp: [], abilityDrop: [], imbue: [], grant: [], stabilize: [], resize: [], polymorph: ['cr', 'types', 'not', 'size', 'keep', 'early'], meld: [], banish: ['home', 'forever'], glyph: [], portal: [], light: ['replaces'], dispel: ['dc', 'zones'], revive: ['within', 'unit'], eachTurn: ['atZero'], afterEnd: [], extraAction: [], bonusAct: [], endSpell: [], release: [], arm: [], command: [], ward: [], sense: ['feet'], cut: [], cut: [], water: [], overgrow: [], objects: [], wall: [], upfall: [], manual: [], summon: ['forms', 'types', 'variants', 'count', 'reassert', 'on', 'over', 'one', 'bond'],
 };
-const MOD_KEYS = ['on', 'op', 'value', 'types', 'scope', 'against', 'uses', 'once', 'onFail', 'cost', 'except', 'stack', 'spell', 'from', 'magic', 'when', 'atLeast', 'fades', 'inZone', 'opposite', 'within'];
+const MOD_KEYS = ['on', 'op', 'value', 'types', 'scope', 'against', 'uses', 'once', 'onFail', 'cost', 'except', 'stack', 'spell', 'from', 'magic', 'when', 'atLeast', 'fades', 'inZone', 'opposite', 'within', 'hover'];
 
 //   ctx (all optional):
 //     pack     the id of the homebrew pack the entry belongs to. With it (or, without it, an id in the entry's own `source`, "homebrew:<pack>", or an id
@@ -1209,6 +1209,9 @@ class Reading {
         return `It makes ${/^[AEIOU]/.test(ab) ? 'an' : 'a'} ${ab} saving throw ${atw}, against the caster's spell save DC, and the engine counts the successes and the failures (they need not be in a row). ${n} successes end it, and everything the spell put on that creature with it. ${n} failures stop the saves${fails.length ? ` and put ${list(fails)} on it, with the spell` : ''}${e.stays === true ? '; what they put on it stays after the spell if it ran its whole time under Concentration, until magic like Greater Restoration ends it' : ''}${fails.length ? '' : ', and what it holds goes on until the spell ends'}. Players are shown the count only for a creature of their own.`;
       }
       text = `It makes ${/^[AEIOU]/.test(ab) ? 'an' : 'a'} ${ab} saving throw ${atw}, against the caster's spell save DC; a success ends it${ends.orDamaged === true ? '. Any damage it takes also ends it' : ''}${this.fx === 'spell' ? '. It also ends with the spell' : ''}.`;
+    } else if (ends.on === 'acts') {
+      // durations.js `endActs`: its creature's own attack roll, damage dealt or spell cast ends this part only, and the spell with it if nothing else of it is left.
+      text = `It ends early, for that creature only, right after it makes an attack roll, deals damage or casts a spell${this.fx === 'spell' ? ', or with the spell' : ''}.`;
     } else if (ends.on === 'armour') {
       // engine/sheets.js `donned`: made again wearing armour, the effect it is part of ends.
       text = `It ends early if its creature dons armor${this.fx === 'spell' ? ', or with the spell' : ''}.`;
@@ -1946,6 +1949,7 @@ function modExtras(m, at, toCaster) {
       : `it holds only when the condition it is about was given to the creature by a ${list(types, 'or')} (the engine names the giver of a condition it put on)`);
   }
   if (m.magic !== undefined && m.on === 'condition') bits.push('it holds only against a condition that a spell gives (a condition from anything else, or from the DM, is not stopped)');
+  if (m.hover === true) bits.push('the creature can hover: while the effect lasts it stays aloft even when Prone or Incapacitated (it is not written to the creature, so it goes with the effect)');
   if (m.stack === false) bits.push('several of the same name do not add up');
   if (m.inZone === true) bits.push('it holds only while the creature is inside the spell\'s Emanation, which moves with the caster (the engine asks where both stand each time it is needed, so walking out, or the caster walking away, ends it, and coming back brings it back); the caster is always inside it');
   if (m.atLeast === 1) this.num(`${at}.atLeast`, 1, 'least damage');

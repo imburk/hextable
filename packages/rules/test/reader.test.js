@@ -285,6 +285,9 @@ const FIXTURES = [
   // #1148: the damage the warded creature takes is taken by the caster too (`mirror`), while the two are within so many feet.
   base('shared-ward', 'Shared Ward', { level: 2, school: 'abjuration', duration: '1 hour', target: { creature: { count: 1 } }, tier: 'auto',
     effects: [{ modifier: { on: 'damage.taken', op: 'mirror', within: 60 } }, { modifier: { on: 'damage.taken', op: 'resist' } }] }),
+  // #1206: a condition that ends when its creature acts (`ends: { on: 'acts' }`), and a Fly Speed that can hover (`hover: true`).
+  base('glass-veil', 'Glass Veil', { level: 2, school: 'illusion', range: 'touch', duration: '1 hour', concentration: true, target: { creature: { count: 1 } }, tier: 'auto',
+    effects: [{ condition: 'invisible', ends: { on: 'acts' } }, { modifier: { on: 'speed.fly', op: 'set', value: 60, hover: true } }] }),
 ];
 
 const readingOf = (e) => { const r = readEntry('spell', e); return [`== ${e.id}`, ...r.lines, ...r.doesNot.map((x) => `DM: ${x}`), ...r.problems.map((x) => `PROBLEM: ${x}`), ''].join('\n'); };

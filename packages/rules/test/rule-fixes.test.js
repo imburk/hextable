@@ -203,7 +203,8 @@ test("W8: Invisibility on oneself or an ally makes them Invisible and starts no 
   const self = ok(apply(s, { type: "cast", actor: "wizard", spell: "invisibility", target: "wizard" }, DM));
   assert.equal(s.encounter, null);
   assert.ok(wizard.cond.invisible);
-  assert.ok(self.events.some((e) => e.type === "manual" && /ends the spell early/.test(e.text)));   // assist: the early ending is the DM's
+  assert.ok(!self.events.some((e) => e.type === "manual" && /ends the spell early/.test(e.text)), JSON.stringify(self.events.filter((e) => e.type === "manual")));   // auto since #1206: the early ending is the engine's (`ends: { on: "acts" }`), not a note for the DM
+  assert.ok(s.effects.find((x) => x.name === "Invisibility").parts.some((p) => p.target === "wizard" && p.ends?.on === "acts"));
   ok(apply(s, { type: "cast", actor: "wizard", spell: "greater-invisibility", target: "cleric" }, DM));   // Concentration moves to the new spell
   assert.equal(s.encounter, null);
   assert.ok(s.entities.cleric.cond.invisible);
