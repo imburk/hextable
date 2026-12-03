@@ -57,3 +57,19 @@ test("a follower whose own step lands on the pit falls by the fall rules, with i
   assert.equal(s.entities[ids[1]].pos.z, -30);
   assert.ok(s.entities[ids[1]].hp < s.entities[ids[1]].maxHp);
 });
+
+for (const how of ["DM place", "own earlier action"]) {
+  test(`a leader dropped to the cellar by an earlier action and then walking is not followed down (${how})`, () => {
+    const { s, ids } = world("column");
+    if (how === "DM place") ok(apply(s, { type: "place", actor: ids[0], to: { q: 2, r: 0, z: -30 } }, DM));
+    else { ok(apply(s, { type: "move", actor: ids[0], to: { q: 1, r: 0 } }, DM)); for (const i of ids.slice(1)) assert.equal(s.entities[i].follow, undefined); }
+    assert.equal(s.entities[ids[0]].pos.z, -30);
+    const r = ok(apply(s, { type: "move", actor: ids[0], to: { q: 3, r: 0 } }, DM));
+    assert.equal(s.entities[ids[0]].pos.z, -30);
+    for (const i of ids.slice(1)) {
+      assert.equal(s.entities[i].pos.z, 0, `${s.entities[i].name} stays at z 0`);
+      assert.equal(s.entities[i].follow, undefined, "no longer following");
+    }
+    assert.ok(!r.events.some((e) => e.type === "fell"));
+  });
+}
