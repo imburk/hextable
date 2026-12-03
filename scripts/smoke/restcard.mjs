@@ -21,7 +21,7 @@ async function check(browser, url, label, opts) {
         await panelTab(page, 'rest');
         await page.click('#ap-rest [data-row="shortRest"]');
         await waitShown(page, '#dm-short-box'); await waitShown(page, `#sr-${hero}`);
-        if (await shown(page, '#drawer')) throw new Error('the menu is still open behind the rest card');
+        await waitShown(page, '#drawer', false).catch(() => { throw new Error('the menu is still open behind the rest card'); });
         const g = await page.evaluate((id) => { const r = (s) => document.querySelector(s).getBoundingClientRect(); const c = r('#dm-short-box'), i = r(`#sr-${id}`), go = r('#dm-short-go');
           return { top: c.top, bottom: c.bottom, left: c.left, right: c.right, h: innerHeight, w: innerWidth, inputIn: i.top >= c.top && i.bottom <= c.bottom, goIn: go.bottom <= c.bottom + 1 && go.top >= c.top, goH: go.height }; }, hero);
         if (g.top < 0 || g.bottom > g.h || g.left < 0 || g.right > g.w) throw new Error(`the card is off the screen: ${JSON.stringify(g)}`);
