@@ -42,6 +42,8 @@ export function initHostCard({ approve, code, lobby }) {
       try { navigator.clipboard.writeText(text).then(done, sel); } catch { sel(); }
     }
   });
+  // Any menu or drawer that opens takes the card away (it is z-index 13, above the drawer): it must never sit between the DM and a drawer's controls.
+  new MutationObserver(() => { if (!box.hidden && /\bdrawer-(open|modal)\b|\brp-open\b/.test(document.body.className)) close(); }).observe(document.body, { attributes: true, attributeFilter: ['class'] });
   box.addEventListener('keydown', (ev) => { if (ev.key === 'Escape') { ev.stopPropagation(); close(); } });
   return {
     open() { paint(); box.hidden = false; wasOpen = true; box.querySelector('.host-copy')?.focus?.({ preventScroll: true }); },

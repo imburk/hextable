@@ -79,3 +79,4 @@
 .host-in { min-height: 48px; min-width: 96px; background: var(--accent); color: var(--accent-ink); border-color: var(--accent); font-weight: 700; }
 .host-actions { margin-top: 12px; } .host-actions button { min-height: 48px; width: 100%; }
 body.editing .host-card { display: none; }
+body.drawer-open .host-card, body.drawer-modal .host-card, body.rp-open .host-card { display: none; }
