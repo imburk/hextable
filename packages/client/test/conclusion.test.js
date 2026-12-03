@@ -54,3 +54,23 @@ test('the same foes are counted together, and XP against the next level reads fr
   assert.equal(readyToLevel({ ...e, xp: 2700 }), true);
   assert.equal(xpFact({ kind: 'npc' }), '');
 });
+
+test('heroes dying when the fight is won are named, with their tally, and the others are not (#1228)', async () => {
+  const { dyingHeroes, dyingLine, tally, dyingHow } = await import(pathToFileURL(join(tmp, 'conclusion.js')));
+  const s = won();
+  assert.deepEqual(dyingHeroes(s), []);
+  const [a, b, c] = Object.values(s.entities).filter((e) => e.kind === 'pc');
+  a.hp = 0; a.death = { s: 1, f: 2 }; b.hp = 0; b.death = { s: 0, f: 0 }; c.hp = 0; c.cond.stable = {};
+  const list = dyingHeroes(s);
+  assert.deepEqual(list.map((e) => e.id), [a.id, b.id]);
+  assert.equal(dyingLine(list), `The fight is over, but ${a.name} and ${b.name} are dying.`);
+  assert.equal(dyingLine([a]), `The fight is over, but ${a.name} is dying.`);
+  assert.equal(tally(a), '1 success and 2 failures');
+  assert.equal(tally({ death: { s: 0, f: 0 } }), '0 successes and 0 failures');
+  assert.match(dyingHow, /Medicine/);
+  // a player's view holds what the words need
+  const v = view(s, PAT);
+  assert.equal(dyingHeroes(v).length, 2);
+  assert.deepEqual(Object.keys(v.conclusion).sort(), ['fight', 'id', 'pending']);
+  a.dead = true; assert.equal(dyingHeroes(s).length, 1);
+});

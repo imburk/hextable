@@ -79,7 +79,7 @@ import { breathView } from './breath.js';
 import { SETTINGS, SETTING_TEXT } from './shared/engine.js';
 import { titleOf as trailTitle, loadDraft, saveDraft, keepFront, hasDraft } from './startflow.js';
 import { initDefeat } from './defeat.js';
-import { initConclusion, logLine, xpFact } from './conclusion.js';
+import { initConclusion, logLine, xpFact, dyingHeroes, dyingLine } from './conclusion.js';
 import { levelUpHtml, levelReady, levelNext } from './levelup.js';
 import { heightsOf, livePick, makePick, rowOf, stepRow, cellAt, inRow, columnHl, planeHl, stateLine, cellWords, flyState, pickStamp, waysLeft, band, blockAtPoint, blockNearest, pitchFor, frameNudge, fallWarning, pickedWords, placeList } from './heights.js';
 import { HEIGHT_ACTIONS, ACTIONS, actionOf, presetOf, leaveAlone, createWalker, yawFacing } from './keys.js';
@@ -458,7 +458,7 @@ function words(ev) {
   switch (ev.type) {
     // Luck's reroll of a creature's Initiative (#1070) is said after the order, by name: `luck` is on each entry of `order`, not on the event.
     case 'encounterStart': return ['Roll initiative! ' + ev.order.map((o) => (o.init === undefined ? n(o.id) : `${n(o.id)} ${o.init}`)).join(', ') + ev.order.filter((o) => luckWords(o)).map((o) => ` ${n(o.id)}: ${luckWords(o)}`).join(''), 'head'];
-    case 'encounterEnd': return [{ victory: 'The fight is won.', defeat: 'The party has fallen.', ended: 'The DM ends the fight.', stalemate: 'The fight ends.' }[ev.result] + ` (${ev.rounds} round${ev.rounds > 1 ? 's' : ''})`, 'head'];
+    case 'encounterEnd': return [{ victory: 'The fight is won.', defeat: 'The party has fallen.', ended: 'The DM ends the fight.', stalemate: 'The fight ends.' }[ev.result] + ` (${ev.rounds} round${ev.rounds > 1 ? 's' : ''})` + (ev.result === 'victory' && S?.conclusion?.fight === ev.fight && dyingHeroes(S).length ? ` ${dyingLine(dyingHeroes(S))}` : ''), 'head'];     // the heroes still down when it ends, by the state as it is now (the current fight's own line only)
     case 'turn': return [ev.someone ? `Round ${ev.round}: something moves where you cannot see` : `Round ${ev.round}: ${n(ev.id)}'s turn`, 'head'];
     // Stepping away (E20), as the table is told of it (the view sends these for a party creature only). Set aside under `standIn` on its own turn there is no
     // `awayTurn` until its next one, so this is the line that says the DM's screen plays from now.

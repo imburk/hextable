@@ -29,6 +29,9 @@
 .cc-err { margin: 10px 0 0; padding: 8px 10px; border-radius: var(--radius); background: var(--bad); color: #fff; font-weight: 600; }
 #cc-wait { position: fixed; z-index: 6; left: calc(50% + (var(--inset-l, 0px) - var(--inset-r, 0px)) / 2); transform: translateX(-50%); top: calc(max(10px, env(safe-area-inset-top)) + 100px); max-width: calc(100% - 24px); padding: 8px 14px; border-radius: 999px; background: var(--panel-2); border: 1px solid var(--accent); font-weight: 600; text-align: center; box-shadow: 0 4px 20px #0006; pointer-events: none; }
 #cc-chip { position: fixed; z-index: 3; left: calc(50% + (var(--inset-l, 0px) - var(--inset-r, 0px)) / 2); transform: translateX(-50%); top: calc(max(10px, env(safe-area-inset-top)) + 100px); min-height: 44px; max-width: calc(100% - 24px); padding: 8px 16px; border-radius: 999px; background: var(--panel-2); border: 2px solid var(--accent); font-weight: 600; box-shadow: 0 4px 20px #0006; }
+#cc-wait { border-radius: 14px; }
+.cc-dying { margin: 8px 0; padding: 8px 10px; border: 1px solid var(--bad); border-radius: var(--radius); }
+.cc-dying h3 { margin-top: 0; color: var(--bad); } .cc-dline { margin: 0 0 4px; font-weight: 700; } .cc-dying .note { margin: 6px 0 0; }
 body.drawer-modal #cc-chip, body.rp-open #cc-chip { display: none; }
 #log-rewards { margin: 0 0 8px; min-height: 44px; }
 @media (prefers-reduced-motion: reduce) { .cc-card { animation: none; } }

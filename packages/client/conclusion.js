@@ -51,6 +51,24 @@ export const xpToLevel = (e) => (typeof e?.xp !== 'number' ? '' : e.level < 20 ?
 // The engine's own helper says whether the XP has reached a level above the character's.
 export const readyToLevel = levelReady;
 
+// Heroes at 0 Hit Points, not Stable, not dead: what a fight's end leaves behind. Made from the fields a party creature is sent (hp, dead, cond.stable, death).
+// The engine rolls a dying hero's Death Saving Throw on their turn in a fight, and after it only as time passes (a rest, travel, the `time` action,
+// a failed Stabilize attempt out of a fight): nothing rolls by itself when the last foe falls.
+export const dyingHeroes = (st) => Object.values(st?.entities ?? {}).filter((e) => e.side === 'party' && e.kind === 'pc' && !e.dead && e.hp <= 0 && !e.cond?.stable && !e.away);
+const plural = (n, w) => `${n} ${w}${n === 1 ? '' : w.endsWith('s') ? 'es' : 's'}`;
+export const tally = (e) => `${plural(e.death?.s ?? 0, 'success')} and ${plural(e.death?.f ?? 0, 'failure')}`;
+export function dyingLine(list) {
+  const n = list.map((e) => e.name);
+  if (!n.length) return '';
+  return `The fight is over, but ${n.length === 1 ? n[0] : `${n.slice(0, -1).join(', ')} and ${n.at(-1)}`} ${n.length === 1 ? 'is' : 'are'} dying.`;
+}
+export const dyingHow = 'Healing brings them up. Someone within 5 feet can try to stabilise them (Wisdom (Medicine) check, DC 10, the Stabilize action), or Spare the Dying makes them Stable. Nobody rolls their Death Saving Throws again until time passes.';
+// The block on a card: a line for each hero and the ways out.
+const dyingBlock = (st) => {
+  const list = dyingHeroes(st);
+  return !list.length ? '' : `<div class="cc-dying" role="status"><h3>Dying</h3><p class="cc-dline">${esc(dyingLine(list))}</p><ul class="cc-list">${list.map((e) => `<li class="cc-line"><span>${esc(e.name)}</span><span>${esc(tally(e))}</span></li>`).join('')}</ul><p class="note">${esc(dyingHow)}</p></div>`;
+};
+
 const SHARE_NOTE = { split: 'Shared equally among the characters who took part and are alive.', full: 'Each character gets the whole amount.' };
 const cleaned = (v) => (/^-?\d+$/.test(String(v).trim()) ? Number(v) : v);      // a whole number goes as a number; anything else goes as typed, for the engine to refuse
 
@@ -90,6 +108,7 @@ export function initConclusion(ctx) {
       <div class="cc-head"><h2 id="cc-title" tabindex="-1">${resultLine(c)}</h2><button type="button" class="cc-x" data-cc="later" aria-label="Decide later and look at the map">&times;</button></div>
       <p class="cc-sub">${c.rounds} round${c.rounds === 1 ? '' : 's'}${c.where ? ` &middot; ${esc(c.where)}` : ''}</p>
       <p class="note">${solo ? 'Settle the rewards for this fight.' : 'The players are told only that the rewards are being worked out, until you show them.'}</p>
+      ${dyingBlock(S())}
       <h3>Foes</h3><ul class="cc-list">${foes}</ul>
       <p class="cc-total">From foes: <b>${num(c.xp.base)} XP</b></p>
       <h3>Bonus XP</h3><ul class="cc-list">${bonus}
@@ -114,6 +133,7 @@ export function initConclusion(ctx) {
     return `<div class="cc-card" role="dialog" aria-modal="false" aria-labelledby="cc-title">
       <div class="cc-head"><h2 id="cc-title" tabindex="-1">${resultLine(c)}</h2><span class="cc-rounds">${c.rounds} round${c.rounds === 1 ? '' : 's'}</span></div>
       ${beaten ? `<p class="cc-sub">${esc(beaten)}</p>` : ''}
+      ${dyingBlock(st)}
       <h3>Experience${xpHead ? `<span class="cc-each">${xpHead}</span>` : ''}</h3>
       ${rows ? `<ul class="cc-list">${rows}</ul>` : ''}${bonus ? `<ul class="cc-list cc-bonuses">${bonus}</ul>` : ''}
       ${progress ? `<ul class="cc-list">${progress}</ul>` : ''}
@@ -127,7 +147,7 @@ export function initConclusion(ctx) {
     // A new fight's rewards wait as a line at the top, not over the map: the DM may still want to place, heal or look first.
     if (pendingDM && offered !== c.fight) { offered = c.fight; later = c.fight; }
     wait.hidden = !(c?.pending && !dm);
-    if (!wait.hidden) wait.textContent = 'The fight is over. The DM is working out the rewards.';
+    if (!wait.hidden) wait.textContent = ['The fight is over. The DM is working out the rewards.', ...(dyingHeroes(St).length ? [`${dyingLine(dyingHeroes(St)).replace('The fight is over, but ', '')} Heal or stabilise them.`] : [])].join(' ');
     const dmBox = $('dm-rewards');
     if (dmBox) { dmBox.hidden = !pendingDM; $('dm-rewards-open').hidden = !pendingDM; }
     if (!c || c.pending || !calm) { if (!c || c.pending) { wrap.hidden = chip.hidden = true; wrap.textContent = ''; key = ''; document.body.classList.remove('cc-open'); } return; }
@@ -137,7 +157,7 @@ export function initConclusion(ctx) {
     show = show && !held;
     wrap.hidden = !show; document.body.classList.toggle('cc-open', show);
     if (!show) { wrap.textContent = ''; key = ''; return; }
-    const k = JSON.stringify([c, error, S().settings.xpShare, pendingDM ? null : Object.values(S().entities).map((e) => e.xp)]);
+    const k = JSON.stringify([c, error, S().settings.xpShare, dyingHeroes(S()).map((e) => [e.id, e.death?.s, e.death?.f]), pendingDM ? null : Object.values(S().entities).map((e) => e.xp)]);
     if (k === key) return;
     if (adding && JSON.stringify(c) !== last) { draft[adding] = adding === 'bonus' ? { amount: '', reason: '' } : { name: '', qty: '1', to: '' }; }
     if (JSON.stringify(c) !== last) adding = null;
