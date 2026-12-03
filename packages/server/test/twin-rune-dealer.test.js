@@ -1,7 +1,7 @@
 // The Explosive Rune names its inscriber as the dealer (#1247, engine/glyphs.js `goesOff`), so the inscriber's Invisibility ends when the rune hurts someone. Twin worlds for an inscriber the party does not know of:
 // a hidden goblin (spawned `hidden`) has cast Invisibility on itself and inscribed a Glyph of Warding; the party's fighter walks onto the glyph. The effect's ending (`effectEnd`, its `why` worded with the dealer's
 // name) is the thing that now fires and might name the hidden creature. Every player must be sent the same bytes as in a world where the glyph never existed (the hidden world's rune is not told of: view.js drops
-// events of a creature the party does not know of). Varied: the inscriber alive, dead and gone from the game (a rune of a gone inscriber goes off with no dealer).
+// events of a creature the party does not know of). Varied: the inscriber alive and dead; the comparison world is the one where it is gone from the game (a rune of a gone inscriber goes off with no dealer).
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { apply } from "../../rules/src/engine.js";
