@@ -257,11 +257,14 @@ export const spells1 = [
     time: "bonus", range: "self", components: ["v", "s"],
     duration: "10 minutes", concentration: true, ritual: false,
     target: {"self": true},
-    effects: [{"manual": "Expeditious Retreat: when cast, the caster takes the Dash action, and for up to 10 minutes can take the Dash action again as a Bonus Action on each turn. The DM applies the Dash."}],
+    effects: [
+      {"bonusAct": ["dash"]},
+      {"manual": "Expeditious Retreat: when it is cast the caster also takes the Dash action once, at once (the cast is the Bonus Action, so this Dash is the spell's own and costs neither the Action nor a second Bonus Action). The engine has no step that Dashes, so the DM gives the caster that one Dash; every later Dash as a Bonus Action the engine allows while the spell lasts."},
+    ],
     kinds: ["utility"],
     roll: "none",
-    tier: "manual", checked: true,
-    text: "The caster Dashes on casting it and can Dash as a bonus action each turn while concentrating.",
+    tier: "assist", checked: true,
+    text: "The caster Dashes on casting it and can take the Dash action as a Bonus Action on each turn while concentrating, up to 10 minutes. The engine lends the Bonus Action Dash for as long as the spell lasts; the DM gives the one Dash the cast itself grants.",
   },
   {
     id: "faerie-fire", name: "Faerie Fire", source: "SRD 5.2.1",
