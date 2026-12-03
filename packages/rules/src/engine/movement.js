@@ -535,11 +535,11 @@ function capture(s, leader, followers, fresh) {
 // The ways a party mover has, laid out as if the creatures it does not know of (`lurkers`) were not there.
 // What a grappler holds is known to it, however hidden: its drag (cost, ground only, what can follow) is worked out from what is true.
 const knownWays = (s, e, lurkers, opts = {}) => moveOptions(without(s, e, lurkers), e, opts);
-// A leader who is on a level its follower did not walk or fall to (#1217, #1231): nobody walking after it climbs down to where it is. One rule:
-// a follower's ways are on foot only (`footing`: no face climbed, no ladder) unless the leader began below the follower and not on its footing; 
-// and the leader did not fall during it. So a leader who fell in this action, or in an earlier one (pushed, a floor giving way, a spell,
-// placed by the DM), and then walks, is not followed down and up again; a follower with no way to its level stops and stops following, as
-// when a way is gone. Where the leader walks from the follower's own footing (a ladder, stairs) nothing changes.
+// A leader on a level below its follower that the follower did not walk or fall to (#1217, #1231): nobody walking after it climbs down to
+// where it is. A follower's ways are on foot only (`footing`: no face climbed, no ladder) when the leader fell during this action, or when its
+// walk began lower than the follower and off the follower's footing (judged on the game as the follower knows it). So a leader who fell
+// earlier (pushed, a floor giving way, a spell, placed by the DM) and then walks is not followed down and up again; a follower with no way
+// to its level stops and stops following, as when a way is gone. A leader above its followers (a ledge, a ladder, stairs) is followed as before.
 const fellDown = (s, ev, leader, walked, x) => {
   if (ev.some((e) => e.type === 'fell' && e.id === leader.id)) return { footing: true };
   // Only a leader who began below the follower is held back (one on a ledge above is followed up as before); judged on the game as the follower
