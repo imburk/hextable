@@ -12,7 +12,7 @@ cpSync(join(here, '../../rules/src'), join(tmp, 'shared'), { recursive: true });
 cpSync(join(here, '..'), tmp, { recursive: true, filter: (p) => !/[\\/](vendor|test)$/.test(p) });
 after(() => rmSync(tmp, { recursive: true, force: true }));
 const imp = (f) => import(pathToFileURL(join(tmp, f)));
-const { tapAttack, rearm, hintOf, spentWords, granted } = await imp('flurry.js');
+const { tapAttack, rearm, hintOf, spentWords, granted, tapPlan, tapWords, cantripWords, attackCantrips } = await imp('flurry.js');
 const { apply, current } = await imp('shared/engine.js');
 const { newGame } = await imp('shared/scenario.js');
 const { derive } = await imp('shared/derive.js');
@@ -149,4 +149,43 @@ test('#1224: a Monk\'s Martial Arts strike is a weapon, ranked by damage with th
   const id = tapAttack(s, lo, 5, null, foe);
   const best = lo.attacks.filter((a) => a.type === 'melee' && a.time !== 'bonus').map((a) => a.id);
   assert.ok(best.includes(id), id);
+});
+
+// Issue #1244: the tap hint says which attack a tap makes; a caster's attack cantrip is offered beside it.
+test('#1244: the hint names the weapon the tap makes, with the numbers the attack row shows', () => {
+  const { s, hero, foe } = fightOf('fighter', ['longsword']);
+  const plan = tapPlan(s, hero, 5, foe), row = attackRows(s, hero, {}).find((r) => r.id === `atk:${plan.weapon.id}`);
+  assert.equal(plan.weapon.id, tapAttack(s, hero, 5, null, foe), 'the one the tap sends');
+  assert.equal(plan.cantrip, null, 'a fighter has no cantrip');
+  assert.match(tapWords(plan, 'Goblin'), /^Tap Goblin: .+, [+-]\d+, \d+d\d+/);
+  assert.ok(row.sub.startsWith(`${plan.weapon.bonus >= 0 ? '+' : ''}${plan.weapon.bonus} to hit`) && row.sub.includes(plan.weapon.damage), row.sub);
+});
+test('#1244: a wizard beside a foe is offered Fire Bolt beside her dagger, and the cast is the engine\'s', () => {
+  const { s, hero, foe } = fightOf('wizard', ['dagger'], { spells: ['fire-bolt', 'magic-missile'], abilities: { str: 8, dex: 12, con: 14, int: 18, wis: 12, cha: 10 } });
+  assert.ok(hero.spells.includes('fire-bolt'), hero.spells.join());
+  const plan = tapPlan(s, hero, 5, foe);
+  assert.equal(plan.weapon.id, 'dagger', 'the tap still strikes with what is in hand');
+  assert.equal(plan.cantrip?.id, 'fire-bolt');
+  const strong = fightOf('wizard', ['dagger'], { spells: ['fire-bolt'] });       // str 16: the dagger (5.5 a hit) is as good as the cantrip, so no cantrip is offered
+  assert.equal(tapPlan(strong.s, strong.hero, 5, strong.foe).cantrip, null, 'only when it is the better attack');
+  assert.equal(plan.cantrip.damage, '1d10');
+  assert.match(cantripWords(plan.cantrip), /^Fire Bolt [+-]\d+, 1d10$/);
+  ok(apply(s, { type: 'cast', actor: hero.id, spell: 'fire-bolt', target: foe.id }, DM));
+  assert.deepEqual(tapPlan(s, hero, 5, foe), { weapon: null, cantrip: null }, 'the action is spent: nothing is offered');
+});
+test('#1244: with no weapon that reaches, the tap itself leads to the cantrip', () => {
+  const { s, hero, foe } = fightOf('wizard', [], { spells: ['fire-bolt'] });
+  hero.attacks = hero.attacks.filter((a) => a.type === 'melee' && (a.reach ?? 5) < 5);       // nothing in hand reaches
+  Object.assign(foe.pos, { q: 4, r: 0 });
+  const plan = tapPlan(s, hero, 20, foe);
+  assert.equal(plan.weapon, null);
+  assert.equal(plan.cantrip.id, 'fire-bolt');
+  assert.match(tapWords(plan, 'Goblin'), /^Tap Goblin: Fire Bolt, [+-]\d+, 1d10, then the die$/);
+});
+test('#1244: a cantrip out of range is not offered (the engine lists who a spell may be aimed at)', () => {
+  const { s, hero, foe } = fightOf('wizard', ['dagger'], { spells: ['fire-bolt'] });
+  Object.assign(foe.pos, { q: 7, r: 0 });
+  assert.deepEqual(attackCantrips(s, hero, foe).map((c) => c.id).filter((id) => id === 'fire-bolt'), ['fire-bolt'], '120 ft reaches');
+  hero.spells = hero.spells.filter((id) => id !== 'fire-bolt');
+  assert.equal(tapPlan(s, hero, 35, foe).cantrip, null, 'no cantrip known');
 });

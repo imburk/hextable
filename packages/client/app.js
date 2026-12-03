@@ -24,7 +24,7 @@ import { actionProfile, rangeAt, targetCount } from './shared/effects.js';
 import { armed as imbued, fitting, weaponsFor } from './shared/imbue.js';
 import { SKILLS, CHOICES } from './shared/content/schema.js';
 import { gap, under, hasColumn } from './shared/space.js';
-import { tapAttack, rearm, hintOf as flurryHint, spentWords } from './flurry.js';
+import { tapAttack, rearm, hintOf as flurryHint, spentWords, tapPlan, tapWords, cantripWords } from './flurry.js';
 import { coverOf } from './shared/sight.js';
 import { autoPlays } from './shared/ai.js';
 import { aiAction } from './standin.js';
@@ -292,6 +292,27 @@ function toast(msg, info = false, ms = info ? 1600 : 3200) {
   clearTimeout(toastTimer); toastTimer = setTimeout(() => (el.hidden = true), ms);
 }
 let foldMenu = () => {};      // set once the menu exists: an armed action is aimed on the map, so the menu folds away (one overlay at a time)
+// #1244: a tap on a foe attacks on its tap-er's own turn (`tapsFoes`), a foe being one the tap may attack (`tapsAt`). The hint bar says which attack the tap makes (`tapNow`).
+const tapsFoes = (e) => {
+  const drives = !isDM() || T.solo || ownerOf(S, e) === T.you.userId || e?.kind !== 'pc';       // #1227: the DM drives only what the DM plays
+  return !!(e && mine(e) && drives && S.encounter && current(S) === e.id);
+};
+const tapsAt = (e, f) => !!f && f.id !== e.id && hostile(f, e) && !f.dead && !f.melded && !e.bond?.noAttack;
+let tapNow = null, tapOver = null, tapUi = false;       // the foe and attack cantrip the hint bar offers; the foe the pointer is over
+function tapHint(e) {
+  tapNow = null;
+  if (!e || e.actions || !tapsFoes(e) || !up(e) || mode !== MOVE || T.readOnly) return '';
+  let best = null;
+  for (const f of Object.values(S.entities)) {
+    if (!tapsAt(e, f)) continue;
+    const d = gap(S, e.pos, f.pos) * FT, plan = tapPlan(S, e, d, f);
+    if (!plan.weapon && !plan.cantrip) continue;
+    if (!best || (f.id === tapOver && best.f.id !== tapOver) || (best.f.id !== tapOver && f.id !== tapOver && d < best.d)) best = { f, d, plan };
+  }
+  if (!best) return '';
+  if (best.plan.weapon && best.plan.cantrip) tapNow = { foe: best.f.id, spell: best.plan.cantrip.id, words: cantripWords(best.plan.cantrip) };
+  return tapWords(best.plan, name(best.f.id));
+}
 function setMode(m) { mode = m; if (m !== MOVE && !choicesFor()) foldMenu(); refresh(); }      // #750 part 2: an action that waits to be told something keeps the menu open: its choices are on the sheet
 R.assetUrl = (id) => (T?.assets ? T.assets.url(id) : Promise.reject(new Error('Not at a table.')));      // level pictures come through the table's file store
 R.onPicture = () => { if (ED.on) refresh(); };
@@ -959,7 +980,7 @@ function flyAim(e, hl) {
 function hintWords(offer, waits) {
   const go = $('hint-go'), cancel = $('hint-cancel'), big = owedUi || exceptUi || bringUi || mode.kind === 'fly' ? '44px' : '';      // a thumb's size too while a flyer's column is open: Go sends a move
   go.style.minHeight = cancel.style.minHeight = big;
-  cancel.hidden = owedUi === 'wait';
+  cancel.hidden = owedUi === 'wait' || tapUi;       // #1244: the tap hint is a line to read, there is nothing to cancel
   cancel.textContent = owedUi === 'offer' ? forgoLabel : 'Cancel';
   go.textContent = owedUi === 'offer' ? moveLabel(offer) : owedUi === 'wait' ? giveUpLabel(waits) : exceptUi ? 'Done' : bringUi ? bringLabel(mode.bring?.length ?? 0) : '';
   if (exceptUi || bringUi) go.hidden = false;
@@ -1357,6 +1378,8 @@ function refresh() {
     owedUi = 'offer'; hint = offerWords(offer, { armed: mode.kind === 'owed', waiting: waits.some((w) => w.id === offer.id) });
     { const row = flyRow(e); hl.move = reachOf(S, e, (v) => inRow(S.map, row, v.h)); }
   } else if (!hint && mode === MOVE && waits.length) { owedUi = 'wait'; owedWho = waits.map((w) => w.id); hint = waitWords(waits); }
+  if (!hint && !ED.on && !owedUi && mode === MOVE && S.entities[selId] && mine(S.entities[selId])) { hint = tapHint(S.entities[selId]); tapUi = !!hint; }       // #1244
+  else { tapNow = null; tapUi = false; }
   if (hint && mode.kind === 'spell' && S.entities[selId]) hint += CLS.hint(S.entities[selId], mode.id);
   if (hint && mode.kind === 'spell' && mode.again && againChoiceWhy(SPELLS[mode.id], mode.choice)) hint += ` (choose an option on the sheet first)`;       // #1052
   if (WT.picking() && isDM()) hint = WT.hint();
@@ -1376,6 +1399,7 @@ function refresh() {
   { const note = targetNote(waitFor?.most, waitFor?.n, aimRefusal), n = $('aim-note');
     n.hidden = !note; if (n.textContent !== note) n.textContent = note; }
   $('hint').hidden = !hint; $('hint-text').textContent = hint; $('hint-go').hidden = true;
+  { const t = $('hint-tap'); t.hidden = !tapNow; t.textContent = tapNow ? tapNow.words : ''; t.setAttribute('aria-label', tapNow ? `Cast ${tapNow.words} instead` : ''); }
   flyBar(S.entities[selId]);
   if ((mode.kind === 'fly') !== flyWas) { flyWas = mode.kind === 'fly'; flyCamera(flyWas); }
   hintWords(offer, waits);
@@ -1933,9 +1957,8 @@ R.onTap = (hit) => {
   }
   if (tapped) {
     // #1227: at an online table the DM's tap on a creature selects it, when the one up is another player's or nobody's hero: the DM's tools (a condition, damage) read the selection, and the DM attacks with the Attacks tab
-    const drives = !isDM() || T.solo || ownerOf(S, e) === T.you.userId || e?.kind !== 'pc';
-    const myTurn = e && mine(e) && drives && S.encounter && current(S) === e.id;
-    if (myTurn && tapped.id !== e.id && hostile(tapped, e) && !tapped.dead && !tapped.melded && !e.bond?.noAttack) {         // tap an enemy on your turn: attack with whatever reaches
+    const myTurn = tapsFoes(e);
+    if (myTurn && tapped.id !== e.id && tapsAt(e, tapped)) {         // tap an enemy on your turn: attack with whatever reaches
       const d = gap(S, e.pos, tapped.pos) * FT;
       if (e.actions) {             // a monster: the first of its attacks that reaches, from what a Multiattack left if it did
         const b = S.encounter.budget;
@@ -1945,6 +1968,7 @@ R.onTap = (hit) => {
       }
       const a = tapAttack(S, e, d, null, tapped);      // a granted attack (Flurry of Blows) first, then one the Attack action allows, then the first that reaches
       if (a) return act({ type: 'attack', actor: e.id, target: tapped.id, attack: a });
+      { const c = tapPlan(S, e, d, tapped).cantrip; if (c) return setMode({ kind: 'spell', id: c.id, aim: null, keep: false, picked: [tapped.id] }); }       // #1244: nothing in hand reaches but an attack cantrip does: the tap chooses the foe, the die casts
       return toast(`${tapped.name} is ${d} ft away. Move closer, or pick a spell.`);
     }
     select(tapped.id); return refresh();
@@ -1963,6 +1987,10 @@ R.onTap = (hit) => {
   }
 };
 R.onHover = (hex, hit) => {
+  if (mode === MOVE && S && !ED.on) {       // #1244: a mouse over a foe makes the tap hint speak of that foe (a touch screen has no hover: the hint names the nearest foe)
+    const over = hit?.id && S.entities[hit.id] ? hit.id : null;
+    if (over !== tapOver) { tapOver = over; if (tapUi || over) refresh(); }
+  }
   if (wallable(mode) && S?.entities[selId]) {       // #1001: a mouse over a space lights the one wall a click there would attack
     const k = hex ? `${hex.q},${hex.r},${hit?.id ?? ''}` : '';
     if (k === (mode.hoverKey ?? '')) return;       // the engine is asked once for each space the pointer enters
@@ -1996,6 +2024,11 @@ new ResizeObserver(() => document.documentElement.style.setProperty('--turn-h', 
 $('join-yes').onclick = () => { const id = S?.encounter?.id; joinNo = id ?? null; act({ type: 'joinFight' }); refresh(); };
 $('join-no').onclick = () => { joinNo = S?.encounter?.id ?? null; refresh(); };
 $('hint-cancel').onclick = () => (OS.picking() ? (OS.stop(), refresh()) : WT.picking() ? (WT.stop(), refresh()) : owedUi === 'offer' ? act({ type: 'forgoMove', actor: selId }) : setMode(MOVE));
+$('hint-tap').onclick = () => {       // #1244: the foe the hint names, the attack cantrip beside the weapon: armed with the foe chosen, so the die casts
+  const t = tapNow, e = S?.entities[selId];
+  if (!t || !e || skipping() || !S.entities[t.foe]) return;
+  setMode({ kind: 'spell', id: t.spell, aim: null, keep: false, picked: [t.foe] });
+};
 $('hint-go').onclick = () => {
   if (exceptUi || bringUi) return void confirmDie();       // #934: Done sends the Plant Growth cast with the cells left out      // only the movement an Opportunity Attack gave (Move up to, Give it up): every other confirm is the die's (#750)
   if (owedUi === 'offer') return setMode(OWED);
