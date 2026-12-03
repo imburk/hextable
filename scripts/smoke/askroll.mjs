@@ -33,9 +33,9 @@ async function table(browser, url, label, dmOpts, plOpts) {
         if (party.length < 2) throw new Error(`the party is ${party.length}`);
       });
 
-      await run.do('the selected creature is the one asked; the screen is in DM tools and its line says what it will do', async () => {
+      await run.do('the selected creature is the one asked; the form is on the Creatures screen and its line says what it will do', async () => {
         await dm.evaluate((i) => window.hextable.select(i), party[0]);
-        await openMenu(dm, 'dm/askroll');
+        await openMenu(dm, 'dm/creatures');
         await waitShown(dm, '#dm-askroll');
         const on = await dm.evaluate(() => [...document.querySelectorAll('#ar-whos input:checked')].map((i) => i.dataset.who));
         if (on.join() !== party[0]) throw new Error(`asked: ${JSON.stringify(on)}`);
