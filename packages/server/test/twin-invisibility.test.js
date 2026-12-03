@@ -56,9 +56,9 @@ const ended = (w) => {
 
 // Alive and dead fail today: view.js `effectEnd` rewrites `why` to "it ended" only when the unknown caster has no name (`namesOf`) or the words name it, so a world where the hidden caster exists sends the words
 // ("Fighter made an attack roll") and one where it never existed sends "it ended": the words tell whether a hidden creature is there. The same is true of any effect's ending, a Sanctuary ward's too, so it is
-// not this change's; the two are `todo` until the coordinator files it (view.js is outside this lane).
+// not this change's; the two are `todo` on #1208 (view.js is outside this lane).
 for (const variant of ["alive", "dead", "gone"]) {
-  test(`invisibility: a hidden caster's Invisibility ending on the party's own attack (${variant}) is sent the same as with no caster`, { todo: variant === "gone" ? false : "view.js effectEnd `why` tells a hidden caster that exists from one that never did (to be filed)" }, () => {
+  test(`invisibility: a hidden caster's Invisibility ending on the party's own attack (${variant}) is sent the same as with no caster`, { todo: variant === "gone" ? false : "#1208: view.js effectEnd `why` tells a hidden caster that exists from one that never did" }, () => {
     twin(scenario([fightOn, attack, ended]), hidden(variant));
   });
 }
