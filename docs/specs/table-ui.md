@@ -748,6 +748,15 @@ when greyed.
 
 - **Sort** (one at a time; `hextable.spellSort`): Level (default), Name,
   School (`def.school`), Casting time (`def.time`).
+- **Ready** (#1223, client only): above the level groups, whatever the sort, a short group of the
+  spells the viewer pinned for this creature (a star button of 44 px beside each row, in every
+  group), then up to 3 it cast most recently (read from the `cast` events the panel sees; a cast
+  from an item or a feature is not counted; kept while the page is open). A spell in Ready is
+  **moved** out of its level group, not repeated: the list is as short as it can be and no row id
+  is on the page twice. Filters and a fight's "offered" test apply to it as to the rest; a greyed
+  row keeps its reason. Pins are kept per device and creature in `hextable.spellPins`
+  (`{ creatureId: [spellId] }`); without storage they last until the page closes. The group is not
+  drawn when it is empty.
 - **Filters** (chips, several at once, not remembered between sessions):
 
   | Chip | From |
@@ -962,6 +971,7 @@ changeable, and a table setting never depends on a device.
 | Drawer pinned (desktop) | client | `hextable.drawerPin` | Removed (owner, 28 Nov, #888). |
 | Default action tab (auto, remember) | client | `hextable.panelTab` | new |
 | Spell sort order | client | `hextable.spellSort` | new |
+| Pinned spells, per creature | client | `hextable.spellPins` | new (#1223) |
 | Log filters | client | `hextable.logFilter` | new |
 | Animation speed on this device (follow the table, flow, instant) | client, may only be quicker than the table's | `hextable.pace` | yes |
 | Dice shown (full, quick, off); always throw my dice at once | client | `hextable.dice`, `hextable.diceAutoMine` | yes |
