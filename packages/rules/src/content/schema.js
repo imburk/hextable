@@ -515,17 +515,30 @@ function lintZone(e, say, action = false) {
       ph.forEach((p, i) => {
         const at = `zone.phases[${i}]`;
         if (!p || typeof p !== 'object' || Array.isArray(p)) return say(`\`${at}\` is an object`);
-        for (const k of Object.keys(p)) if (!['from', 'to', 'effects', 'terrain', 'manual'].includes(k)) say(`\`${at}.${k}\` is not something a phase has`);
+        for (const k of Object.keys(p)) if (!['from', 'to', 'effects', 'bolts', 'terrain', 'manual'].includes(k)) say(`\`${at}.${k}\` is not something a phase has`);
         const to = p.to === undefined ? p.from : p.to;
         if (!(isInt(p.from) && p.from >= 2 && p.from <= 10 && isInt(to) && to >= p.from && to <= 10)) say(`\`${at}\` has \`from\` and \`to\` that are caster turns 2 to 10, \`to\` not before \`from\``);
         else if (p.from <= last) say(`\`${at}\` starts at turn ${p.from}, but the one before it holds turn ${last}: phases are in order and do not overlap`);
         else last = to;
-        if (p.effects === undefined && p.terrain === undefined && p.manual === undefined) say(`\`${at}\` does nothing: it has \`effects\`, \`terrain\` and/or \`manual\``);
+        if (p.effects === undefined && p.terrain === undefined && p.manual === undefined && p.bolts === undefined) say(`\`${at}\` does nothing: it has \`effects\`, \`bolts\`, \`terrain\` and/or \`manual\``);
+        // `bolts: { count, effects }` (Storm of Vengeance, #1198): from the start of that caster turn until its end the caster may call `count` bolts, once: it names up to `count` different creatures under the area (`again` with `bolts: true`, `targets`), and each runs `effects` (a save for each). Only one turn: `from` alone.
+        if (p.bolts !== undefined) {
+          const b = p.bolts;
+          if (!b || typeof b !== 'object' || Array.isArray(b) || Object.keys(b).some((k) => !['count', 'effects'].includes(k))) say(`\`${at}.bolts\` is { count, effects }`);
+          else {
+            if (!(isInt(b.count) && b.count >= 1 && b.count <= 12)) say(`\`${at}.bolts.count\` is a whole number, 1 to 12`);
+            if (!Array.isArray(b.effects) || !b.effects.length) say(`\`${at}.bolts.effects\` is a list of steps`);
+            else { lintSteps(b.effects, (m) => say(`in \`${at}.bolts.effects\`: ${m}`), { manual: false }); walkSteps(b.effects, (st) => { if (st && typeof st === 'object' && 'manual' in st) say(`\`${at}.bolts.effects\` has no \`manual\` step: the phase's own \`manual\` text is the DM's`); }); }
+          }
+          if (p.to !== undefined && p.to !== p.from) say(`\`${at}.bolts\` is for one turn: \`to\` is left out`);
+          if (p.effects !== undefined) say(`\`${at}\` has \`bolts\` and \`effects\`: the turn's bolts are the caster's choice, so the turn has no steps for each creature`);
+          if (!(e.again && typeof e.again === 'object' && e.again.bolts === true)) say('a phase with `bolts` needs `again: { bolts: true }` on the spell: the action the caster calls them with');
+        }
         if (p.effects !== undefined) { if (!Array.isArray(p.effects) || !p.effects.length) say(`\`${at}.effects\` is a list of steps`); else { lintSteps(p.effects, (m) => say(`in \`${at}.effects\`: ${m}`), { manual: false }); walkSteps(p.effects, (st) => { if (st && typeof st === 'object' && 'manual' in st) say(`\`${at}.effects\` has no \`manual\` step (it would be said once for each creature): the phase's own \`manual\` text is the DM's`); }); } }
         if (p.manual !== undefined && !(typeof p.manual === 'string' && p.manual.trim())) say(`\`${at}.manual\` is text for the DM`);
         if (p.terrain !== undefined) {
           const t = p.terrain;
-          if (!(t && typeof t === 'object' && !Array.isArray(t) && Object.keys(t).length && Object.keys(t).every((k) => ['difficult', 'obscured'].includes(k)) && (t.difficult === undefined || t.difficult === true) && (t.obscured === undefined || ['heavy', 'light'].includes(t.obscured)))) say(`\`${at}.terrain\` is { difficult?: true, obscured?: "heavy" | "light" }, at least one`);
+          if (!(t && typeof t === 'object' && !Array.isArray(t) && Object.keys(t).length && Object.keys(t).every((k) => ['difficult', 'obscured', 'noRanged'].includes(k)) && (t.difficult === undefined || t.difficult === true) && (t.noRanged === undefined || t.noRanged === true) && (t.obscured === undefined || ['heavy', 'light'].includes(t.obscured)))) say(`\`${at}.terrain\` is { difficult?: true, obscured?: "heavy" | "light", noRanged?: true }, at least one`);
           else if (e.terrain !== undefined) say(`\`${at}.terrain\`: a spell with phases of terrain has no \`terrain\` of its own`);
         }
       });
@@ -1429,7 +1442,14 @@ function lintAgain(e, say) {
   const g = e.again;
   if (g === undefined) return;
   if (!g || typeof g !== 'object' || Array.isArray(g)) return say('`again` is { time: "action" | "bonus", aim?: "new" | "same", open?: true }, or { time, target, range, effects, higher? } for steps and an aim of its own, or, on a spell with a zone, { time, move: feet }');
-  for (const k of Object.keys(g)) if (!['time', 'aim', 'open', 'move', 'moves', 'turn', 'unsaved', 'ends', 'other', ...AGAIN_OWN].includes(k)) say(`\`again.${k}\` is not something a later action has`);
+  for (const k of Object.keys(g)) if (!['time', 'aim', 'open', 'move', 'moves', 'turn', 'unsaved', 'bolts', 'ends', 'other', ...AGAIN_OWN].includes(k)) say(`\`again.${k}\` is not something a later action has`);
+  // `bolts: true` (Storm of Vengeance, #1198): the later action a zone phase's `bolts` opens. It stands alone: it is no action (it spends nothing), so it has no `time`, and the spell has a zone with a `phases` entry that has `bolts`.
+  if (g.bolts !== undefined) {
+    if (g.bolts !== true || Object.keys(g).length !== 1) say('`again.bolts` is true and stands alone: it is `again: { bolts: true }`');
+    else if (!(e.zone && Array.isArray(e.zone.phases) && e.zone.phases.some((p) => p && typeof p === 'object' && p.bolts !== undefined))) say('`again.bolts` is for a spell whose zone has a phase with `bolts`');
+    if (!(isDuration(e.duration) && e.duration !== 'instant')) say('`again` is for a spell with a duration: the later action works while its lasting effect runs');
+    return;
+  }
   if (!AGAIN_TIMES.includes(g.time)) say(`\`again.time\` is one of ${AGAIN_TIMES.join(', ')}`);
   if (g.aim !== undefined && !AGAIN_AIMS.includes(g.aim)) say(`\`again.aim\` is one of ${AGAIN_AIMS.join(', ')}`);
   if (!(isDuration(e.duration) && e.duration !== 'instant')) say('`again` is for a spell with a duration: the later action works while its lasting effect runs');
@@ -4053,17 +4073,18 @@ const SHAPES = {
   value: { what: 'a modifier value', keys: [...AMOUNT_KEYS, 'rolled', 'base', 'ability', 'speed'] },
   scope: { what: 'a scope', keys: ['skill', 'ability', 'condition', 'tool', 'sense', 'surface'] },
   ends: { what: 'an ending', keys: ['on', 'after', 'of', 'by', 'save', 'at', 'dc', 'orDamaged', 'keeps', 'whole', 'tally', 'onFails', 'stays'] },
-  again: { what: 'a spell\'s later action', keys: ['time', 'aim', 'open', 'move', 'moves', 'turn', 'unsaved', 'target', 'range', 'effects', 'higher', 'ends', 'other'] },
+  again: { what: 'a spell\'s later action', keys: ['time', 'aim', 'open', 'move', 'moves', 'turn', 'unsaved', 'bolts', 'target', 'range', 'effects', 'higher', 'ends', 'other'] },
   other: { what: 'a spell\'s second later action', keys: ['target', 'range', 'effects', 'higher'] },
   higher: { what: 'casting higher', keys: ['level', 'targets', 'slot', 'range', 'duration'] },
   slot: { what: 'casting with a higher slot', keys: ['damage', 'heal', 'tempHp', 'times', 'targets', 'value', 'hours', 'size', 'allDamage'] },
   choice: { what: 'a choice', keys: ['of', 'from'] },
   zone: { what: 'a zone', keys: ['on', 'once', 'atCast', 'spare', 'budget', 'effects', 'move', 'seen', 'foes', 'hold', 'with', 'beside', 'ward', 'caster', 'still', 'drift', 'wane', 'phases', 'anchor'] },
-  phase: { what: 'a phase of a zone', keys: ['from', 'to', 'effects', 'terrain', 'manual'] },
+  phase: { what: 'a phase of a zone', keys: ['from', 'to', 'effects', 'bolts', 'terrain', 'manual'] },
+  bolts: { what: 'the bolts a phase lets the caster call', keys: ['count', 'effects'] },
   drift: { what: 'how a zone drifts', keys: ['feet', 'choose', 'carry'] },
   wane: { what: 'how a wall wanes', keys: ['height', 'dice'] },
   beside: { what: 'what a zone gives its caster beside it', keys: ['feet', 'modifier'] },
-  terrain: { what: 'terrain', keys: ['difficult', 'obscured', 'lasts', 'silence', 'light', 'bright', 'dark', 'globe', 'shell', 'size', 'cost', 'toward'] },
+  terrain: { what: 'terrain', keys: ['difficult', 'obscured', 'noRanged', 'lasts', 'silence', 'light', 'bright', 'dark', 'globe', 'shell', 'size', 'cost', 'toward'] },
   reaction: { what: 'a reaction', keys: ['on', 'blocks', 'of', 'ac', 'attack', 'manual'] },
   bond: { what: 'a summon bond', keys: SUMMON_BOND_KEYS },
   count: { what: 'a summon count', keys: ['slot', 'base', 'above'] },
@@ -4123,7 +4144,8 @@ const SHAPES = {
 const CHILD = {
   spells: { target: 'target', effects: 'steps', higher: 'higher', choice: 'choice', zone: 'zone', terrain: 'terrain', reaction: 'reaction', hit: 'hitRider', again: 'again' },
   zone: { effects: 'steps', caster: 'steps', beside: 'beside', drift: 'drift', wane: 'wane', phases: 'phase[]' },
-  phase: { effects: 'steps', terrain: 'terrain' },
+  phase: { effects: 'steps', bolts: 'bolts', terrain: 'terrain' },
+  bolts: { effects: 'steps' },
   again: { target: 'target', effects: 'steps', higher: 'higher', other: 'other' },
   other: { target: 'target', effects: 'steps', higher: 'higher' },
   beside: { modifier: 'modifier' },
@@ -4267,7 +4289,7 @@ export const HOMEBREW_RANGES = Object.freeze({
   // steps and modifiers
   'step.bonus': [-10, 40], 'step.dc': [1, 50], 'step.dispel': [0, 9], 'step.revive': [1, 2], 'step.within': [1, 500], 'step.feet': [5, 240], 'step.around': [5, 30], 'step.escape': [1, 40], 'step.holds': [1, 20], 'step.times': [1, 10], 'step.atLeast': [1, 100], 'step.move': [5, 120], 'step.fall': [1, 100], 'step.teleport': [5, 1000], 'step.cut': [5, 10], 'step.cr': [0, 4, 8],
   'modifier.value': [-40, 40], 'modifier.within': [5, 120], 'modifier.atLeast': [1, 20], 'speedModifier.value': [-120, 300], 'senseModifier.value': [5, 240], 'modifier.uses': [1, 1], 'value.perLevel': [1, 10], 'value.min': [0, 20], 'value.prof': [1, 4], 'value.base': [1, 26], 'byLevel.#': [-40, 40],
-  'ends.dc': [1, 50], 'ends.tally': [2, 5], 'zone.budget': [1, 120], 'zone.move': [5, 60], 'drift.feet': [5, 50], 'wane.height': [5, 100], 'wane.dice': [1, 3], 'phases.from': [2, 10], 'phases.to': [2, 10], 'ring.size': [10, 50], 'ring.height': [5, 50], 'again.move': [5, 120], 'again.range': [5, 1200], 'beside.feet': [5, 30], 'slot.hours': [1, 8], 'slot.size': [5, 40],
+  'ends.dc': [1, 50], 'ends.tally': [2, 5], 'zone.budget': [1, 120], 'zone.move': [5, 60], 'drift.feet': [5, 50], 'wane.height': [5, 100], 'wane.dice': [1, 3], 'phases.from': [2, 10], 'bolts.count': [1, 12], 'phases.to': [2, 10], 'ring.size': [10, 50], 'ring.height': [5, 50], 'again.move': [5, 120], 'again.range': [5, 1200], 'beside.feet': [5, 30], 'slot.hours': [1, 8], 'slot.size': [5, 40],
   // items, feats, objects, weapons, armour
   'items.bonus': [1, 3], 'charges.max': [1, 50], 'activate.cost': [1, 20], 'activate.dc': [5, 30], 'activate.level': [1, 9], 'activate.upTo': [1, 9],
   'increase.max': [20, 30], 'increase.points': [1, 2], 'prerequisite.level': [1, 20], 'proficiencies.n': [1, 5], 'spellPick.cantrips': [0, 4], 'spellPick.level1': [0, 2],
@@ -4416,7 +4438,7 @@ export function workOf(kind, e) {
     // when the zone itself moves onto them), or two ticks in one end of turn (the end of one creature's, the start of the next).
     // A zone of its caster's turns (`casterTurnStart`, `casterTurnEnd`) goes off on every creature in the area at once, the dice rolled once for all: the table's creatures, for each phase's steps (the dearest) or the zone's own.
     if (e.zone && typeof e.zone === 'object' && Array.isArray(e.zone.on) && e.zone.on.some((x) => x === 'casterTurnStart' || x === 'casterTurnEnd')) {
-      const lists = Array.isArray(e.zone.phases) ? e.zone.phases.map((p) => p?.effects) : [e.zone.effects ?? e.effects];
+      const lists = Array.isArray(e.zone.phases) ? e.zone.phases.flatMap((p) => [p?.effects, p?.bolts?.effects]) : [e.zone.effects ?? e.effects];
       for (const l of lists) if (Array.isArray(l)) takeDice(diceFor(l, HOMEBREW_WORK.creatures, true), 'zone, going off at its caster\'s turn');
     }
     if (e.zone && typeof e.zone === 'object') takeDice((Array.isArray(e.zone.on) && e.zone.on.includes('enter') ? HOMEBREW_WORK.creatures : 2) * diceFor(steps, 1, false), 'zone, going off');
@@ -4616,16 +4638,17 @@ export const HOMEBREW_TYPES = Object.freeze({
   scope: { skill: 's', ability: 's', condition: 's', tool: 's', sense: 's', surface: 's' },
   ends: { on: 's', after: 's', of: 's', by: 's', save: 's', at: 's', dc: 'i', orDamaged: 'b', keeps: 'b', whole: 'b', tally: 'i', onFails: 'a', stays: 'b' },
   higher: { level: 'o', targets: 'o', slot: 'o', range: 'o', duration: 'o' },
-  again: { time: 's', aim: 's', open: 'b', move: 'i', moves: 'b', turn: 'b', unsaved: 'b', target: 'o', range: 'i|s', effects: 'a', higher: 'o', ends: 'b', other: 'o' },
+  again: { time: 's', aim: 's', open: 'b', move: 'i', moves: 'b', turn: 'b', unsaved: 'b', bolts: 'b', target: 'o', range: 'i|s', effects: 'a', higher: 'o', ends: 'b', other: 'o' },
   other: { target: 'o', range: 'i|s', effects: 'a', higher: 'o' },
   slot: { damage: 'd', heal: 'd', tempHp: 'd', times: 'i', targets: 'i', value: 'i', hours: 'i', size: 'i', allDamage: 'b' },
   choice: { of: 's', from: 's[]' },
   zone: { on: 's[]', once: 's', atCast: 'b', spare: 'b', budget: 'i', effects: 'a', move: 'i', seen: 'b', foes: 'b', hold: 'b', with: 's', beside: 'o', ward: 'b|s', caster: 'a', still: 'b', drift: 'o', wane: 'o', phases: 'a', anchor: 's' },
-  phase: { from: 'i', to: 'i', effects: 'a', terrain: 'o', manual: 's' },
+  phase: { from: 'i', to: 'i', effects: 'a', bolts: 'o', terrain: 'o', manual: 's' },
+  bolts: { count: 'i', effects: 'a' },
   drift: { feet: 'i', choose: 'b', carry: 'b' },
   wane: { height: 'i', dice: 'i' },
   beside: { feet: 'i', modifier: 'o' },
-  terrain: { difficult: 'b|s', obscured: 's', lasts: 's', silence: 'b', light: 'i', bright: 'b', dark: 'b', globe: 'b', shell: 'b', size: 'i', cost: 'i', toward: 'b' },
+  terrain: { difficult: 'b|s', obscured: 's', noRanged: 'b', lasts: 's', silence: 'b', light: 'i', bright: 'b', dark: 'b', globe: 'b', shell: 'b', size: 'i', cost: 'i', toward: 'b' },
   reaction: { on: 's', blocks: 's[]', of: 's[]', ac: 'i', attack: 's', manual: 's' },
   hitRider: { with: 's' },
   bond: { kind: 's', turn: 's', orders: 's', range: 'i', at0: 's', ends: 's[]', leash: 'i', noAttack: 'b', mount: 's', first: 's', cost: 's', thing: 'b', teleport: 'i' },

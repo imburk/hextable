@@ -4704,3 +4704,42 @@ test("two holders: a hidden grappler recorded beside a Web's hold, the Web ends,
   assert.equal(f.cond.restrained.effect, undefined, "the Web's end left the grapple the only holder");
   assert.equal(f.cond.restrained.source, byName(r.hidden.w, "Ghost").id);
 });
+
+// ---- Storm of Vengeance's six bolts (#1198; docs/specs/rules-expansion.md, "Build notes: #1198, Storm of Vengeance") ----
+// The party's wizard casts the storm; at its third turn it may call bolts on creatures under the cloud (`again` with `targets`). A creature the DM hid (the "Ghost", under the cloud in one world and in none in the other)
+// may not be named by a player: the refusal is the one an id that is nothing gets, so nothing says whether a creature stands there; and the bolts on creatures the party knows of are sent the same.
+const stormAt3 = (w) => {
+  for (let i = 0; i < 60 && !(w.state.effects.find((x) => x.spell === "storm-of-vengeance")?.zone.turn >= 3 && current(w.state) === "wizard"); i++) w.must({ type: "endTurn", actor: current(w.state) });
+};
+const stormFx = (w) => w.state.effects.find((x) => x.spell === "storm-of-vengeance")?.id ?? "fx999";
+const STORM_BOLTS = (steps) => GLYPH(steps, {
+  setup: (w) => {
+    const c = byName(w, "Caster");
+    for (const e of Object.values(w.state.entities)) { e.hp = e.maxHp = 900; e.saveBonus = { str: -50, dex: -50, con: -50, int: -50, wis: -50, cha: -50 }; }
+    w.state.entities.wizard.saveBonus = { str: 50, dex: 50, con: 50, int: 50, wis: 50, cha: 50 };
+    Object.assign(w.state.entities.wizard, { slots: { 9: 2 }, slotsMax: { 9: 2 }, spells: [...w.state.entities.wizard.spells, "storm-of-vengeance"] });
+    w.must({ type: "setting", key: "strikeFirst", value: "all" });
+    ghostFar(w);
+    assert.ok(c);
+  },
+});
+// Both worlds have the hidden Ghost from the start, 66 hexes out (past the cloud's 60, and outside the fight's arena, so it does not join and is not revealed); when the storm's third turn comes the hidden world moves it under the cloud (the plain one leaves it).
+const ghostFar = (w) => {
+  for (let q = -3; q <= 70; q++) for (let r = -3; r <= 3; r++) w.state.map.levels[0].tiles[`${q},${r}`] ??= { t: "grass" };
+  w.must({ type: "spawn", monster: "goblin-warrior", at: { q: 66, r: 0 }, name: "Ghost", hidden: true }); Object.assign(byName(w, "Ghost"), { hp: 900, maxHp: 900, saveBonus: { dex: -50 } });
+};
+test("storm of vengeance (twin): a player's bolts naming a creature the DM hid under the cloud are refused as an id that is nothing, and the bolts on the known are sent the same", () => {
+  const r = twin(STORM_BOLTS([
+    { by: "Pat", act: { type: "cast", actor: "wizard", spell: "storm-of-vengeance", slot: 9, hex: { q: 0, r: 0 } } },
+    (w) => stormAt3(w),
+    { by: "Pat", act: (w) => ({ type: "again", actor: "wizard", effect: stormFx(w), targets: [byName(w, "Ghost")?.id ?? "m999"] }), allowError: true },
+    { by: "Pat", act: (w) => ({ type: "again", actor: "wizard", effect: stormFx(w), targets: ["fighter", "rogue"] }) },
+    { by: "Pat", act: (w) => ({ type: "again", actor: "wizard", effect: stormFx(w), targets: ["cleric"] }), allowError: true },
+    { by: "Pat", act: { type: "endTurn", actor: "wizard" } },
+    (w) => { for (let i = 0; i < 60 && !(w.state.effects.find((x) => x.spell === "storm-of-vengeance")?.zone.turn >= 5 && current(w.state) === "wizard"); i++) w.must({ type: "endTurn", actor: current(w.state) }); },
+    { by: "Pat", act: { type: "move", actor: "wizard", to: { q: 1, r: 0 } }, allowError: true },
+  ]), { hide: (w) => { byName(w, "Ghost").pos = { q: 30, r: 0, z: 0 }; }, plain: () => {}, at: 2 });
+  const g = byName(r.hidden.w, "Ghost");
+  assert.ok(g.hp < 900, "the hidden case happened: the Ghost was under the cloud and took its damage");
+  assert.ok(!JSON.stringify(r.hidden.raw.Pat).includes("Ghost"));
+});

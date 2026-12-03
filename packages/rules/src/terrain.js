@@ -73,6 +73,17 @@ export function obscuredAt(s, pos, seeThroughDark = false) {
   }
   return out;
 }
+// "Ranged attacks with weapons are impossible there" (Storm of Vengeance, from caster turn 5; `terrain.noRanged`, docs/specs/rules-expansion.md, "Build notes: #1198"): read as an attack whose attacker or whose
+// target stands in the area. Returns the reason a weapon attack of `atk` from `e` at `t` is refused, or ''. A spell attack (`atk.spell`) and a melee attack are not held to it. A creature's place is the space it
+// stands on (as `obscuredAt` reads it); it is looked at for every creature alike, so the refusal never depends on who is there that a player does not know of.
+export function rangedBarred(s, e, t, atk) {
+  if (!atk || atk.spell || atk.type !== 'ranged') return '';
+  for (const fx of terrainsOf(s)) {
+    if (!fx.terrain.noRanged) continue;
+    if ((e.pos && inside(s, fx.terrain, e.pos)) || (t?.pos && inside(s, fx.terrain, t.pos))) return `${atk.name}: ranged attacks with weapons are impossible in ${fx.name}'s area, from inside it or at a creature inside it.`;
+  }
+  return '';
+}
 // Is this place inside magical Darkness (the `dark` terrain: Darkness)? Nonmagical light cannot illuminate it, and Darkvision does not see through it (it is Heavily Obscured too: the cast lays
 // `obscured: 'heavy'` with it). The engine cannot tell a magical light from a nonmagical one, so every light is put out there (DEBT T141).
 export function darkAt(s, pos) {

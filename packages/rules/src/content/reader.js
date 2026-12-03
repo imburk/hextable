@@ -792,12 +792,24 @@ class Reading {
         this.line('The caster\'s turns are counted from the turn it was cast on, which is turn 1: the first start of the caster\'s turn after it is turn 2. A turn that no phase holds does nothing. Ground a phase lays stays until the spell ends.');
         z.phases.forEach((p, i) => {
           if (!isObj(p) || !isInt(p.from)) return this.bad(`Phase ${i + 1} of the zone has no turn \`from\`.`);
-          this.odd(p, ['from', 'to', 'effects', 'terrain', 'manual'], `Phase ${i + 1} of the zone`);
+          this.odd(p, ['from', 'to', 'effects', 'bolts', 'terrain', 'manual'], `Phase ${i + 1} of the zone`);
           const to = p.to === undefined ? p.from : p.to;
           if (!isInt(to)) return this.bad(`Phase ${i + 1} of the zone has a \`to\` that is not a whole number.`);
           this.num(`zone.phases.${i}.from`, p.from, 'turn'); if (p.to !== undefined) this.num(`zone.phases.${i}.to`, p.to, 'turn');
           this.line(`At the start of the caster's ${to === p.from ? `turn ${p.from}` : `turns ${p.from} to ${to}`}:`);
           if (Array.isArray(p.effects) && p.effects.length) this.steps(p.effects, `zone.phases.${i}.effects`, 0, 'each creature in the area', { top: true });
+          if (p.bolts !== undefined) {
+            const b = isObj(p.bolts) ? p.bolts : {};
+            this.odd(b, ['count', 'effects'], `The bolts of phase ${i + 1}`);
+            if (!isInt(b.count) || !Array.isArray(b.effects) || !b.effects.length) this.bad(`The bolts of phase ${i + 1} have no whole \`count\` and no steps.`);
+            else {
+              this.num(`zone.phases.${i}.bolts.count`, b.count, 'bolts');
+              this.line(`On that turn the caster may call ${b.count === 1 ? 'one bolt' : `up to ${b.count} bolts`}, once, from the start of the turn to its end (an again action naming ${b.count === 1 ? 'a creature' : 'different creatures'} under the area, none twice, none outside it, none that is dead; a player names only creatures the party knows of). It is no action and spends nothing. Each creature it names:`);
+              this.steps(b.effects, `zone.phases.${i}.bolts.effects`, 0, 'each creature a bolt strikes', { top: true });
+              this.line('The damage is rolled once for all the creatures struck. Objects are not struck by the engine: the DM deals with them.');
+            }
+          }
+          if (isObj(p.terrain) && p.terrain.noRanged === true) this.line('From then on until the spell ends a ranged attack with a weapon (a thrown weapon too, and a creature\'s weapon attack of the ranged kind; a spell attack is not one) is refused when the attacker or its target stands in the area. The engine does not pick such an attack for a monster.');
           if (isObj(p.terrain)) this.line(`From then on until the spell ends the whole area is ${[p.terrain.difficult === true ? 'Difficult Terrain' : null, p.terrain.obscured === 'heavy' ? 'Heavily Obscured' : p.terrain.obscured === 'light' ? 'Lightly Obscured' : null].filter(Boolean).join(' and ')}.`);
           if (typeof p.manual === 'string' && p.manual) this.dm(`At the start of the caster's ${to === p.from ? `turn ${p.from}` : `turns ${p.from} to ${to}`}, the engine tells the DM: ${p.manual}`);
         });
@@ -868,7 +880,9 @@ class Reading {
     const g = this.def.again;
     if (g === undefined) return;
     if (!isObj(g)) return this.bad('`again` is not an object.');
-    this.odd(g, ['time', 'aim', 'open', 'move', 'moves', 'unsaved', 'target', 'range', 'effects', 'higher', 'ends', 'other', 'turn'], '`again`');
+    this.odd(g, ['time', 'aim', 'open', 'move', 'moves', 'unsaved', 'bolts', 'target', 'range', 'effects', 'higher', 'ends', 'other', 'turn'], '`again`');
+    // `bolts` (engine/casting.js `againBolts`): what a zone phase's `bolts` opens; read under the phase.
+    if (g.bolts !== undefined) return g.bolts === true && g.time === undefined ? this.line('Some turns of the zone let the caster call bolts (read under the zone\'s phases): an again action with `targets`, which is no action and spends nothing.') : this.bad('`again.bolts` is true and stands alone.');
     if (g.time !== 'action' && g.time !== 'bonus') return this.bad('`again.time` is not "action" or "bonus".');
     if (['target', 'range', 'effects', 'higher'].some((k) => g[k] !== undefined)) {
       if (g.ends !== undefined && g.ends !== true) return this.bad('`again.ends` is not true.');
