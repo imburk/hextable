@@ -976,7 +976,6 @@ export function initActionPanel(ctx) {
     keep(`[data-f="${CSS.escape(c.dataset.f)}"]`);
   });
   findIn.addEventListener('input', () => { findText = findIn.value; ctx.render(); });
-  findIn.addEventListener('keydown', (ev) => { if (ev.key === 'Escape' && findIn.value) { findIn.value = findText = ''; ctx.render(); ev.stopPropagation(); } });
   panes.spells.addEventListener('change', (ev) => { if (ev.target.matches('[data-sort]')) { prefs.set('hextable.spellSort', ev.target.value); keep('[data-sort]'); } });
   panes.explore.addEventListener('toggle', (ev) => { if (ev.target.matches('details.ap-more')) moreOpen = ev.target.open; }, true);
 
