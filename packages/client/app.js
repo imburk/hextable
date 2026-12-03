@@ -19,7 +19,7 @@ import { againAct, againChoice, againChoiceWhy, againMode, againLine, castsUnaim
 import { isCubes, cubeMost, cubeTap, looseCubes, cubeArgs, cubeWords } from './cubeaim.js';
 import { wallTap, wallToward, towardArg, wallWords, isWall, isPathWall, hasRing, isRing, pathMost, pathTap, ringCells, shapeArgs, pathWords, ringWords, shapeOptions, isStone, stoneMost, panelFeet, chainTap, chainPanels, stoneArgs, panelKeys, stonePreview, panelWords, rollMode, rollWords, rollAct, rollers, isWard, wardKinds, wardToggle, wardArg, wardWords, wardOptions, reverseOptions } from './wallaim.js';
 import { leapState } from './leapui.js';
-import { moveOptions, acShown, current, inFight, up, hostile, targetsFor, areaHexes, areaTargets, aimArea, spellStats, clockText, mod, recall, passive, aloft, FT, fromPool, attacksLeft, actionSpent, ownerOf, BOND_KINDS, apply } from './shared/engine.js';
+import { usesFor, moveOptions, acShown, current, inFight, up, hostile, targetsFor, areaHexes, areaTargets, aimArea, spellStats, clockText, mod, recall, passive, aloft, FT, fromPool, attacksLeft, actionSpent, ownerOf, BOND_KINDS, apply } from './shared/engine.js';
 import { actionProfile, rangeAt, targetCount } from './shared/effects.js';
 import { armed as imbued, fitting, weaponsFor } from './shared/imbue.js';
 import { SKILLS, CHOICES } from './shared/content/schema.js';
@@ -55,6 +55,7 @@ import { claimWriter } from './solowriter.js';
 import { Editor } from './editor.js';
 import { initQuickEntry } from './quickentry.js';
 import { initWater } from './water.js';
+import { initObjectState, blockerFor, blockerWords, useChecks } from './objectstate.js';
 import { initHandouts } from './handouts.js';
 import { initTodo, waitingWords } from './todo.js';
 import { initPacks } from './packmanager.js';
@@ -304,8 +305,7 @@ function rollsDice(a) {
   if (ROLLING.has(a.type)) return true;
   if (a.type === 'feature') return /\d+d\d+/.test(JSON.stringify(S.entities[a.actor]?.feats?.find((f) => f.id === a.feature)?.action?.effects ?? ''));
   if (a.type !== 'use') return false;
-  const o = S.map.objects.find((x) => x.id === a.object);
-  return !!(o && objectDef(o)?.uses?.find((u) => u.id === a.verb)?.check);
+  return useChecks(S, a);       // #1221: the definition's list is `use`, not `uses`
 }
 // `byAI`: the DM's auto-play sent it. A character it plays (a stand-in) is nobody's own roll to throw: it is thrown or not as a monster's is, by this device's
 // monster setting (the player's own dice are the player's; a stand-in is played by the DM's screen).
@@ -1356,6 +1356,7 @@ function refresh() {
   if (hint && mode.kind === 'spell' && S.entities[selId]) hint += CLS.hint(S.entities[selId], mode.id);
   if (hint && mode.kind === 'spell' && mode.again && againChoiceWhy(SPELLS[mode.id], mode.choice)) hint += ` (choose an option on the sheet first)`;       // #1052
   if (WT.picking() && isDM()) hint = WT.hint();
+  if (OS.picking() && isDM()) hint = OS.hint();
   if (mode.kind === 'spawn') hint = gridWords(`Tap a hex to add a ${MONSTERS[mode.monster].name}`, gridOf(S.map));
   if (mode.kind === 'place') hint = gridWords(`Tap a hex to place ${name(selId)}`, gridOf(S.map));
   if (mode.kind === 'encounter') hint = gridWords('Tap the hex where the fight breaks out', gridOf(S.map));
@@ -1378,7 +1379,7 @@ function refresh() {
   openChoices();
   R.setCeiling(ED.on ? ED.ceiling() : S.entities[selId] ? S.entities[selId].pos.z + 9 : Infinity);     // floors above whoever is selected are lifted out of the way
   if (FM.isOpen()) hl.move = [...(hl.move ?? []), ...FM.ghosts()];     // the places being chosen, as faint cells on the map
-  { const w = ED.on ? [] : WT.marks(); if (w.length) hl.area = [...(hl.area ?? []), ...w]; }      // the cells the DM chose for the water
+  { const w = ED.on ? [] : [...WT.marks(), ...OS.marks()]; if (w.length) hl.area = [...(hl.area ?? []), ...w]; }      // the cells the DM chose for the water
   if (!ED.on && mode.kind !== 'fly') { if (WT.picking()) R.onDrag = WT.drag; else if (R.onDrag === WT.drag) R.onDrag = null; }
   R.setHighlights(ED.on ? ED.marks() : hl);
   sizeDock();
@@ -1504,7 +1505,7 @@ function renderDM() {
   $('dm-size').disabled = !picked; if (picked) $('dm-size').value = picked.size ?? 'medium';
   $('dm-fly').disabled = !picked; $('dm-fly').textContent = picked?.speeds?.fly ? 'Take flight from selected' : 'Give selected flight';
   syncBond(picked);
-  QE.sync(S, selId); WT.sync(S);
+  QE.sync(S, selId); WT.sync(S); OS.sync(S);
   $('dm-solo').hidden = !T.solo;
   const lb = T.lobby || { members: [], pending: [] }, table = $('dm-table');
   const owed = lb.pending.length + (S.conclusion && S.conclusion.published === false ? 1 : 0) + TD.count();       // players waiting to be let in, and rewards waiting to be settled
@@ -1683,6 +1684,11 @@ $('btn-undo').onclick = undo; $('btn-redo').onclick = redo; $('ed-undo').onclick
 
 // ---------- taps ----------
 let lastMove = null;
+// #1221: the engine refuses a walk behind a closed way with "Can't get there." alone. What the party's own view shows in the way (a gate, a door) is named, with the verbs it offers.
+function blockedWords(e, hex) {
+  const b = blockerFor(S, e, hex);
+  return b ? blockerWords(b, usesFor(S, e).some((u) => u.object === b.id)) : '';
+}
 // A tap while aiming an area: the first puts the area there (on touch there is no hover, so this is the preview); a second on the same spot casts, as the Cast button does.
 // A spot out of reach is shown but never cast (the hint says how far it is, and Cast is hidden). A second tap straight after the first is a double tap and waits.
 let pinnedAt = 0;
@@ -1848,6 +1854,7 @@ R.onTap = (hit) => {
   const inZone = [...new Set(R.zonesAt(hex))];
   if (inZone.length && mode.kind === 'move') toast(inZone.join(', '), true);      // a lasting zone's name, for a tap (hover shows it on a mouse)
   if (WT.tap(hex)) return;
+  if (OS.tap(hex)) return;
   if (CP.tap(mode, hex, id)) return;
   if (LG.tap(mode, hex, id)) return;
   if (mode.kind === 'spawn') { FIND.note(mode.monster); return act({ type: 'spawn', monster: mode.monster, at: hex, hidden: $('dm-hidden').checked }); }
@@ -1979,7 +1986,7 @@ $('c-end').onclick = () => endTurn(selId);       // Self-Restoration with a choi
 new ResizeObserver(() => document.documentElement.style.setProperty('--turn-h', `${$('turnline').offsetHeight}px`)).observe($('turnline'));
 $('join-yes').onclick = () => { const id = S?.encounter?.id; joinNo = id ?? null; act({ type: 'joinFight' }); refresh(); };
 $('join-no').onclick = () => { joinNo = S?.encounter?.id ?? null; refresh(); };
-$('hint-cancel').onclick = () => (WT.picking() ? (WT.stop(), refresh()) : owedUi === 'offer' ? act({ type: 'forgoMove', actor: selId }) : setMode(MOVE));
+$('hint-cancel').onclick = () => (OS.picking() ? (OS.stop(), refresh()) : WT.picking() ? (WT.stop(), refresh()) : owedUi === 'offer' ? act({ type: 'forgoMove', actor: selId }) : setMode(MOVE));
 $('hint-go').onclick = () => {
   if (exceptUi || bringUi) return void confirmDie();       // #934: Done sends the Plant Growth cast with the cells left out      // only the movement an Opportunity Attack gave (Move up to, Give it up): every other confirm is the die's (#750)
   if (owedUi === 'offer') return setMode(OWED);
@@ -2293,6 +2300,7 @@ document.addEventListener('visibilitychange', () => { if (document.hidden) KB.re
 setInterval(() => KB.tick(), 30);
 
 const WT = initWater({ act, toast: (m) => toast(m), getState: () => S, closeMenu: () => closeDM(), refresh: () => refresh(), tileHex: (x, y, l) => R.tileHex(x, y, l), dmLevel: () => dmLevel() });      // the DM's water and tides (water.js)
+const OS = initObjectState({ act, toast: (m, q) => toast(m, q), getState: () => S, closeMenu: () => closeDM(), reopen: () => setTimeout(() => D.open('dm/map'), 350), refresh: () => refresh() });      // the DM's object states (objectstate.js)
 const QE = initQuickEntry({ act, toast, getState: () => S, getSelected: () => selId, me: () => T?.you?.userId });
 // Homebrew packs (packmanager.js): kept installed while a table is open. When they change, what names a pack's entry is dropped or drawn again.
 const PK = initPacks({ transport: () => T, isDM, toast, changed: () => {
@@ -2381,12 +2389,13 @@ function start(transport, map = null) {
     if (confirming) { confirming = 0; aimRefusal = String(msg).replace(/\.?$/, '.'); if (S) refresh(); }       // #750: a refused confirm changes nothing: the choices stay, with the reason
     if (aiSent && S && current(S) === aiSent && !expired) { const id = aiSent; aiSent = null; act({ type: 'endTurn', actor: id }); }
     if (offerSent && Date.now() - offerSent.at < 5000) { offerForget(); if (S) renderPick(); }      // the offer itself was refused: nothing is waiting
-    WT.refused(msg); KB.refused(); CLS.refused(msg); DF.refused(msg); CC.refused(msg); SC.refused(); RP.refused(msg); QE.refused(msg);
+    WT.refused(msg); OS.refused(msg); KB.refused(); CLS.refused(msg); DF.refused(msg); CC.refused(msg); SC.refused(); RP.refused(msg); QE.refused(msg);
     if (expired) { if (rejoinedLast) forgetLastSession(); rejoinedLast = false; TL.skip(); S = null; PK.clear(); lobbyBusy(false); showLobby(msg); }
     else if (/arena is locked/i.test(msg)) {       // the fight's rule, said in words, and the edge nearest the tap lights up (three-build.js, arenaFlashCells)
       toast(`${msg} Nobody leaves the lit area of the fight before then.`);
       if (lastMove && Date.now() - lastMove.at < 4000) window.dispatchEvent(new CustomEvent('hextable-arena-flash', { detail: lastMove.hex }));
-    } else toast(msg);
+    } else if (msg === "Can't get there." && lastMove && Date.now() - lastMove.at < 4000 && S?.entities[selId] && blockedWords(S.entities[selId], lastMove.hex)) toast(blockedWords(S.entities[selId], lastMove.hex));       // #1221: a lowered portcullis or a closed door in the way is named, with what the hero may do about it
+    else toast(msg);
     pendingLead = null; lastMove = null; };
   T.on.lobby = () => S && refresh();
   T.on.link = () => { DOT.render(); if (S) { showOffline(); D.paint(); } };
