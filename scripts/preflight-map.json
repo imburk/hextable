@@ -155,5 +155,11 @@
     "tests": ["packages/rules/test/species-breath.test.js"],
     "smoke": [],
     "why": "species-breath pins the `{ speed: 1 }` lint sentence and its reading (a species' own Speed); missed by preflight on #1214, caught by the lead's full npm test"
+  },
+  {
+    "when": ["packages/client/index.html"],
+    "tests": ["packages/client/test/menusections.test.js"],
+    "smoke": [],
+    "why": "DM tools is the seven screens of one-token-menu.md Decision 4d; a new screen fails menusections (missed by preflight on #1226; the branch shards caught it)"
   }
 ]
