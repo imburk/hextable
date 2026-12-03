@@ -44,3 +44,13 @@ test("a changed spell picks the test that names it, not one that does not; a hub
   assert.equal(h.tests.size, 0);
   assert.equal(h.idHubs.get("goblin"), ID_HUB + 1);
 });
+
+test("an entry named as a key of an upper-case table (SPELLS.fly) is picked; a lower-case property or a longer name is not (#1210)", () => {
+  const texts = new Map([
+    ["packages/rules/test/a.test.js", "assert.equal(SPELLS.fly.def.tier, 'auto')"],
+    ["packages/rules/test/b.test.js", "e.speeds.fly = 60"],
+    ["packages/rules/test/c.test.js", "SPELLS.flyer"],
+  ]);
+  const r = pick(["packages/rules/src/content/srd52/spells-3.js"], { map: [], registry: new Map(), refs: new Map(), texts, ids: new Map([["fly", "f"]]) });
+  assert.deepEqual([...r.tests.keys()], ["packages/rules/test/a.test.js"]);
+});

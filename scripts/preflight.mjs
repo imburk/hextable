@@ -123,7 +123,8 @@ export function touchedIds(baseText, headText, hunks) {
 }
 export const ID_HUB = 15;       // an id more test files name than this is not expanded
 export const CONTENT_RE = /^packages\/rules\/src\/content\/srd52\/.*\.js$/;
-const quoted = (text, id) => ['"', "'", '`'].some((q) => text.includes(q + id + q));
+// An entry is named in quotes ("fly"), or as a key of an upper-case table (`SPELLS.fly`, `MONSTERS.goblin`): the lead's full test caught a Fly tier pin the quotes missed (#1210).
+const quoted = (text, id) => ['"', "'", '`'].some((q) => text.includes(q + id + q)) || (/^[A-Za-z_$][\w$]*$/.test(id) && new RegExp(`\\b[A-Z][A-Z0-9_]*\\.${id}\\b`).test(text));
 
 // ---- the picks. changed: repo-relative files. refs: Map test file -> files it refers to. ----
 // ids: Map entry id -> changed content file; texts: Map test file -> its text (both optional, for the entry rule).
