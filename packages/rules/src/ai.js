@@ -14,7 +14,7 @@ import { breathOf, flyby, incapacitatedBy, speedOf, untrainedGear } from './modi
 import { submerged, waterAt } from './space.js';
 import { apart, apartAt, ground } from './space.js';
 import { canSee, hiddenFrom } from './sight.js';
-import { silentAt } from './terrain.js';
+import { rangedBarred, silentAt } from './terrain.js';
 import { gridOf } from './grid.js';
 import { unknown } from './vision.js';
 
@@ -184,12 +184,14 @@ function profiled(actions) {
   for (const def of actions) { try { out.push({ def, p: actionProfile(def) }); } catch (err) { if (!(err instanceof TypeError)) throw err; } }
   return out;
 }
+// Storm of Vengeance: a monster's ranged weapon attack that the cloud forbids (terrain.js, `rangedBarred`): the brain picks something else.
+const barredDef = (s, e, t, def) => { const f = def.effects?.[0]; return !!(f && f.attack === 'ranged' && f.kind === 'weapon' && rangedBarred(s, e, t, { name: def.name, type: 'ranged' })); };
 function withActions(s, e, foes, lim = {}) {
   const id = e.id, end = { type: 'endTurn', actor: id }, b = s.encounter.budget;
   // Nearest first, then the most hurt, then by id, so the order never depends on anything else.
   const order = [...foes].sort((x, y) => apart(s, e, x) - apart(s, e, y) || byHp(e, x, y) || (x.id < y.id ? -1 : 1));
   const all = profiled(e.actions).filter((x) => x.p.harmful && !actionSpent(e, x.def) && (x.p.time === 'action' || b.bonus > 0) && !(lim.noAttack && rolled(x.p)));
-  const reaches = (x, t) => x.p.aim === 'creature' && apart(s, e, t) * FT <= x.p.far && unblocked(s, e, t) && !partRefusal(s, e, x.def, [t]) && !(x.def.target.creature?.reach !== undefined && shelledReach(s, e, t, x.def.target.creature.reach));      // Antilife Shell: no reaching through it
+  const reaches = (x, t) => x.p.aim === 'creature' && apart(s, e, t) * FT <= x.p.far && unblocked(s, e, t) && !barredDef(s, e, t, x.def) && !partRefusal(s, e, x.def, [t]) && !(x.def.target.creature?.reach !== undefined && shelledReach(s, e, t, x.def.target.creature.reach));      // Antilife Shell: no reaching through it
   const act = (x, extra) => ({ type: 'act', actor: id, action: x.def.id, ...extra });
   // The best attack it can make right now among `list`: at the nearest foe it can reach, melee
   // if that reaches, else ranged, else anything aimed at one creature.
@@ -292,7 +294,7 @@ function withAttacks(s, e, foes, lim = {}) {
   // The Unarmed Strike every built character has (derive.js) is only a last resort (weapons.js, spareStrike).
   const spare = (a) => spareStrike(e, a);
   // Among its allowed attacks of a kind, not a Heavy weapon it swings with Disadvantage if another will do (weapons.js, steadiest).
-  let melee = steadiest(e, e.attacks.filter((a) => a.type === 'melee' && !spare(a) && allowed(a)), s), ranged = steadiest(e, e.attacks.filter((a) => a.type === 'ranged' && allowed(a)), s);
+  let melee = steadiest(e, e.attacks.filter((a) => a.type === 'melee' && !spare(a) && allowed(a)), s), ranged = steadiest(e, e.attacks.filter((a) => a.type === 'ranged' && allowed(a) && !rangedBarred(s, e, target, a)), s);
   const d = apart(s, e, target);
   // With none, it punches a foe beside it (and does not walk in to punch: that is the Dodge it took before).
   if (!melee && !ranged && d <= 1 && open(target)) melee = e.attacks.find((a) => spare(a) && allowed(a));
@@ -582,7 +584,7 @@ export function casterStep(s, e, foes, lim = {}) {
     let w = 0;
     const value = (a, p) => { const v = p * avgOf(a.damage) * times; return Number.isFinite(v) ? v : 0; };
     if (melee && (order.some((t) => apart(s, e, t) <= 1 && unblocked(s, e, t) && !shelledReach(s, e, t, melee.reach)) || closeIn())) w = value(melee, HIT);
-    if (ranged && order.some((t) => apart(s, e, t) * FT <= (ranged.range?.[1] ?? 0) && unblocked(s, e, t))) w = Math.max(w, value(ranged, hit('ranged')));
+    if (ranged && order.some((t) => apart(s, e, t) * FT <= (ranged.range?.[1] ?? 0) && unblocked(s, e, t) && !rangedBarred(s, e, t, ranged))) w = Math.max(w, value(ranged, hit('ranged')));
     return w;
   }
   const closeIn = () => {
@@ -782,9 +784,9 @@ function protect(s, e, m, foes) {
   const reach = Math.max(FT, ...moves.filter((x) => x.p.roll === 'melee').map((x) => x.p.far));
   if (b.action > 0 || extra) {
     for (const t of close) {
-      const x = moves.find((x) => x.p.roll === 'melee' && apart(s, e, t) * FT <= x.p.far && unblocked(s, e, t) && !shelledReach(s, e, t, x.p.far)) ?? moves.find((x) => x.p.roll !== 'melee' && apart(s, e, t) * FT <= x.p.far && unblocked(s, e, t));
+      const x = moves.find((x) => x.p.roll === 'melee' && apart(s, e, t) * FT <= x.p.far && unblocked(s, e, t) && !shelledReach(s, e, t, x.p.far)) ?? moves.find((x) => x.p.roll !== 'melee' && apart(s, e, t) * FT <= x.p.far && unblocked(s, e, t) && !barredDef(s, e, t, x.def));
       if (x) return { type: 'act', actor: id, action: x.def.id, target: t.id };
-      const w = !e.actions && steadiest(e, (e.attacks ?? []).filter((a) => !attackRefusal(s, e, a, fromPool(b, a.id)) && (a.type === 'melee' ? apart(s, e, t) <= 1 && !shelledReach(s, e, t, a.reach) : apart(s, e, t) * FT <= (a.range?.[1] ?? 0)) && unblocked(s, e, t)), s);
+      const w = !e.actions && steadiest(e, (e.attacks ?? []).filter((a) => !attackRefusal(s, e, a, fromPool(b, a.id)) && (a.type === 'melee' ? apart(s, e, t) <= 1 && !shelledReach(s, e, t, a.reach) : apart(s, e, t) * FT <= (a.range?.[1] ?? 0) && !rangedBarred(s, e, t, a)) && unblocked(s, e, t)), s);
       if (w) return { type: 'attack', actor: id, target: t.id, attack: w.id };
     }
   }

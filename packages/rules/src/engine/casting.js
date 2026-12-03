@@ -775,8 +775,11 @@ function waveWane(s, ev, fx) {
 // all), whoever's turn it is that they are standing through. With `phases`, a start of turn runs the steps of the phase that holds that turn instead (`zone.turn` counts them: 1 is the turn it was cast on, the first start
 // after it is 2), says the phase's `manual` text to the DM once, and from a phase with `terrain` on, the area is that terrain for as long as the spell lasts (it is `fx.terrain`, which ends with the effect). Out of a fight there are no
 // turns, so nothing goes off and nothing is counted: the first turn start of a fight after the cast is turn 2.
+// The bolts a phase lets the caster call (`phase.bolts`, #1198): the window is `zone.bolts` (the number still to call), open from the start of that caster turn to its end. A zone field `withheld` in view-fields.js:
+// a player is never sent whether the window is open or spent, so what a call of it leaves is told to nobody who does not know the creatures it named.
 function casterTurn(s, ev, e, fx, when) {
   const z = fx.zone, key = when === 'start' ? 'casterTurnStart' : 'casterTurnEnd';
+  delete z.bolts;       // an unused window closes at the end of the turn (and a new turn's start would close the last one)
   if (!z.on.includes(key) || e.dead) return;
   let steps = z.steps;
   if (when === 'start' && z.phases) {
@@ -786,13 +789,15 @@ function casterTurn(s, ev, e, fx, when) {
     if (ph?.terrain) {
       const was = fx.terrain, t = ph.terrain;
       if (!was) {
-        fx.terrain = { area: { ...z.area }, hexes: [...z.hexes], origin: { ...z.origin }, ...(t.difficult ? { difficult: true } : {}), ...(t.obscured ? { obscured: t.obscured } : {}) };
-        ev.push({ type: 'manual', actor: e.id, name: fx.name, partial: true, text: `${fx.name}: from caster turn ${z.turn} the area is ${[t.difficult ? 'Difficult Terrain' : '', t.obscured ? `${t.obscured === 'heavy' ? 'Heavily' : 'Lightly'} Obscured` : ''].filter(Boolean).join(' and ')} until the spell ends.` });
+        fx.terrain = { area: { ...z.area }, hexes: [...z.hexes], origin: { ...z.origin }, ...(t.difficult ? { difficult: true } : {}), ...(t.obscured ? { obscured: t.obscured } : {}), ...(t.noRanged ? { noRanged: true } : {}) };
+        ev.push({ type: 'manual', actor: e.id, name: fx.name, partial: true, text: `${fx.name}: from caster turn ${z.turn} the area is ${[t.difficult ? 'Difficult Terrain' : '', t.obscured ? `${t.obscured === 'heavy' ? 'Heavily' : 'Lightly'} Obscured` : ''].filter(Boolean).join(' and ')} until the spell ends${t.noRanged ? `, and the engine refuses a ranged attack with a weapon made from inside it or at a creature inside it` : ''}.` });
       } else {
         if (t.difficult) was.difficult = true;
         if (t.obscured && was.obscured !== 'heavy') was.obscured = t.obscured;
+        if (t.noRanged) was.noRanged = true;
       }
     }
+    if (ph?.bolts) z.bolts = ph.bolts.count;
     if (ph?.manual) ev.push({ type: 'manual', actor: e.id, name: fx.name, text: ph.manual });
   }
   if (!steps.length) return;
@@ -938,6 +943,7 @@ function againSpell(s, a, ctx, ev) {
   up(e) || fail(`${e.name} is down.`);
   able(e);
   // Befuddlement: a later action whose time is `action` is a Magic action ("you can take a Magic action": Moonbeam, Call Lightning, Sunbeam, Vampiric Touch, Eyebite, Dispel Evil and Good), so it is barred before anything is spent; a Bonus Action one (Heat Metal) is not.
+  if (again.bolts === true) return againBolts(s, a, ctx, ev, e, fx);
   const laterTime = a.other === true && again.other && typeof again.other === 'object' ? (again.other.time ?? again.time) : again.time;
   if (laterTime === 'action') magicBar(s, e);
   if (again.turn === true) return againTurn(s, a, ctx, ev, e, fx, sp);
@@ -1097,6 +1103,36 @@ function againMoves(s, a, ctx, ev, e, fx, sp, again) {
   checkEnd(s, ev);
 }
 
+// The bolts of a zone's phase (`again: { bolts: true }`, `zone.phases[].bolts`: Storm of Vengeance, turn 3: "You call six bolts of lightning from the cloud to strike six different creatures or objects beneath it"; #1198).
+// `{ type: 'again', actor, effect, targets: [ids] }`: on the caster's own turn in a fight, once, from the start of the turn the phase holds to its end, the caster names 1 to `count` different creatures under the area and
+// each makes the phase's saving throw (the caster's spell save DC as cast), the dice rolled once for all, as for any damage to several at once. It is no action: nothing is spent. Every refusal comes before anything changes,
+// and none depends on a creature the party does not know of: apply() has refused a player's id for one before this runs (the answer for an id that is nothing). Objects stay the DM's (the phase's `manual` says so).
+function againBolts(s, a, ctx, ev, e, fx) {
+  for (const k of ['hex', 'toward', 'target', 'choice', 'other']) a[k] === undefined || fail(`${fx.name}'s bolts are named in "targets": leave out "${k}".`);
+  const left = fx.zone.bolts;
+  (s.encounter && current(s) === e.id && left > 0) || fail(`${fx.name} has no bolts to call now: they come at the start of ${e.name}'s turn, once, and are gone at its end.`);
+  const ids = a.targets;
+  (Array.isArray(ids) && ids.length > 0) || fail(`Pick the creatures ${fx.name}'s bolts strike.`);
+  ids.length <= left || fail(`${fx.name} calls ${left === 1 ? 'one bolt' : `up to ${left} bolts`}.`);
+  new Set(ids).size === ids.length || fail(`${fx.name}'s bolts strike different creatures: none twice.`);
+  const targets = ids.map((id) => ent(s, id));
+  for (const t of targets) {
+    (!t.dead && !t.melded) || fail(`${t.name} is dead.`);
+    holds(s, fx, t) || fail(`${t.name} is not beneath ${fx.name}.`);
+  }
+  const ph = fx.zone.phases.find((p) => p.bolts && fx.zone.turn >= p.from && fx.zone.turn <= (p.to ?? p.from)) || fail(`${fx.name} has no bolts to call now.`);
+  const unseen = targets.filter((t) => unknown(s, t));
+  delete fx.zone.bolts;
+  for (const t of targets) unseen.includes(t) || reveal(s, t, ev);
+  // Only the creatures the party knows of are told of: with none, no act event is made at all.
+  if (targets.length > unseen.length) ev.push({ type: 'act', actor: e.id, action: `again:${fx.spell}`, name: fx.name, hexes: null, targets: targets.filter((t) => !unseen.includes(t)).map((t) => t.id) });
+  const steps = structuredClone(ph.bolts.effects);
+  begin(s, { steps, actor: e.id, targets: targets.map((t) => t.id), src: { ...structuredClone(fx.zone.src), fx: fx.id, ...(fx.spell ? { magic: true, spell: fx.spell } : {}) }, shared: targets.length > 1 ? sharedRolls(s, steps, false) : null });
+  const from = ev.length;
+  resolve(s, ev);
+  if (unseen.length) for (const x of ev.slice(from)) if (x.type === 'manual') x.hush = true;
+  checkEnd(s, ev);
+}
 // A Line that goes with its caster, turned (`again: { time: 'bonus', turn: true }` on a zone with `anchor: 'caster'`; Gust of Wind, #1189: "As a Bonus Action on your later turns, you can change the direction in which the Line blasts from
 // you"). `{ type: 'again', actor, effect, hex }`: `hex` is any space but the caster's own, which the Line is to point toward. Every refusal comes before the Bonus Action is spent, and none depends on a creature the party does not know of:
 // the caster is the actor, and a player can only name a caster of their own (any other effect is "No such effect.", above). The cast's own turn is refused (the later turns are the Bonus Action's), a turn with no Bonus Action
@@ -1599,7 +1635,7 @@ function castSpell(s, a, ctx, ev, item) {
         ...(zoneDef.ward ? { ward: { types: [...a.choice], reverse: a.reverse === true, ...(zoneDef.ward === 'bar' ? { bar: true } : {}) } } : {}),
         ...(sp.area.shape === 'emanation' ? { follows: e.id } : { hexes: hexes.map(col), origin: { ...(areaOrigin ?? e.pos) } }),
         spare, ...(zoneDef.budget ? { budget: zoneDef.budget, spent: 0 } : {}), ...(zoneDef.move ? { move: zoneDef.move } : {}), ...(zoneDef.drift ? { drift: { ...zoneDef.drift } } : {}), ...(zoneDef.wane ? { wane: { ...zoneDef.wane } } : {}),
-        ...(zoneDef.phases ? { phases: zoneDef.phases.map((p) => ({ ...structuredClone(p), ...(p.effects ? { effects: scaleSteps({ ...sp.def, effects: p.effects }, casterLevel, slot).steps } : {}) })), turn: 1 } : {}),
+        ...(zoneDef.phases ? { phases: zoneDef.phases.map((p) => ({ ...structuredClone(p), ...(p.effects ? { effects: scaleSteps({ ...sp.def, effects: p.effects }, casterLevel, slot).steps } : {}), ...(p.bolts ? { bolts: { ...p.bolts, effects: scaleSteps({ ...sp.def, effects: p.bolts.effects }, casterLevel, slot).steps } } : {}) })), turn: 1 } : {}),
         // The steps it runs later: the zone's own `effects` if it has them (grown by the slot as the spell's are), else the cast's.
         steps: structuredClone(zoneDef.effects ? scaleSteps({ ...sp.def, effects: zoneDef.effects }, casterLevel, slot).steps : steps), src: { name: sp.name, dc: st.dc, attack: st.attack, range: sp.range, ...(sp.area.types ? { types: [...sp.area.types] } : {}), ...(sp.level === 0 ? { cantrip: true } : {}), healMod }, last: {} };
       // `zone.anchor: "caster"` (Gust of Wind, #1189): the Line goes with its caster. `dir` is the way it points, as the offset of the space aimed at from the caster's, so it holds wherever the caster stands (engine/world.js, `followLines`).
