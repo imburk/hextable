@@ -16,6 +16,8 @@ const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '
 const MAX_BYTES = 6_000_000;               // the importer reads 4,000,000 characters at most; this only stops a huge file being read at all
 const CHRONICLE_MAX = 8000;
 const cap = (s) => s.replace(/^./, (c) => c.toUpperCase());
+// "level 5 Fighter", or "level 3 Cleric / level 2 Wizard" for a sheet built from several classes (it has `classes`, no `class` or `level`).
+export const builtAs = (sh, up = true) => { const w = (x) => (up ? cap(String(x)) : String(x)); return Array.isArray(sh.classes) && sh.classes.length ? sh.classes.map((c) => `level ${c.level} ${w(c.class)}`).join(' / ') : `level ${sh.level} ${w(sh.class)}`; };
 
 // The homebrew subclasses the importer matched to the sheet's names (`report.imported.homebrewSubclasses`, docs/specs/homebrew-subclasses.md, Decision 5; DEBT T84):
 // one plain sentence each, "Paladin: the sheet's "Ember" matched the table's homebrew subclass Oath of the Ember (pack ember-folk)." The importer's own words
@@ -60,7 +62,7 @@ const LISTS = [
 // The whole report as plain text, for the file and the chronicle.
 export function reportText(rep, sheet) {
   const L = [`Import from Fantasy Grounds: ${rep.name || 'a character'}`];
-  if (sheet) L.push(`Built as: level ${sheet.level} ${sheet.class}${sheet.subclass ? ` (${subclassShown(rep, sheet.subclass)})` : ''}.`);
+  if (sheet) L.push(`Built as: ${builtAs(sheet, false)}${sheet.subclass ? ` (${subclassShown(rep, sheet.subclass)})` : ''}.`);
   const im = rep.imported ?? {};
   for (const l of homebrewSubclassLines(rep)) L.push(`Homebrew subclass: ${l}`);
   if (speciesShown(rep)) L.push(`Species: ${speciesShown(rep)}.`);
@@ -139,7 +141,7 @@ export function initImport({ act, toast, getState, getSelected, id = 'fgi' }) {
       `<p class="note">${esc(cur.name)} · ${Math.max(1, Math.round(cur.size / 1024))} KB. Nothing has been changed yet: read this, then choose.</p>
       ${mode ? '<p class="note" id="fgi-bring-note">This keeps the character in My characters on this device and offers it to the DM, who reads the sheet and lets it in or not. The file stays on this device.</p>' : '<p class="note" id="fgi-dm-only">Only the DM can import a character: the table refuses a sheet from anyone else.</p>'}`,
       `<section class="fgi-sum" id="fgi-summary"><h3>What will be set up</h3>
-        <p><b>${esc(sh.name)}</b>, level ${esc(sh.level)} ${esc(cap(String(sh.class)))}${sh.subclass ? ` (${esc(subclassShown(rep, sh.subclass))})` : ''}</p>
+        <p><b>${esc(sh.name)}</b>, ${esc(builtAs(sh))}${sh.subclass ? ` (${esc(subclassShown(rep, sh.subclass))})` : ''}</p>
         ${speciesShown(rep) ? `<p id="fgi-species">Species: <b>${esc(speciesShown(rep))}</b></p>` : ''}
         ${hbLines.length ? `<ul class="fgi-list" id="fgi-homebrew-subclass">${hbLines.map((l) => `<li>${esc(l)}</li>`).join('')}</ul>` : ''}
         <p class="note">Mapped: ${esc(imported.join(' · ') || 'nothing besides class, level and ability scores')}.${spellTiers ? ` Spells by how far the engine plays them: ${esc(spellTiers)}.` : ''} The engine works out Hit Points, Armor Class and the rest from this sheet; they are not copied from the file.</p>
