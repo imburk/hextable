@@ -134,7 +134,7 @@ export const spells9 = [
     kinds: ["damage", "control"],
     roll: "save:con",
     tier: "assist", checked: true,
-    text: "A storm cloud of 300-foot radius forms for up to a minute of Concentration. Each creature under it when it appears makes a Constitution save or takes 2d6 Thunder damage and is Deafened. The cloud is 100 feet high, a stand-in (the SRD gives no height). In a fight, at the start of each of the caster's later turns the engine deals the turn's damage to each creature under it (acid, hail, then cold) and from turn 5 makes the area Difficult Terrain and Heavily Obscured and refuses a ranged weapon attack from inside it or at a creature inside it. On turn 3 the caster names up to six different creatures under it for the lightning bolts, each a Dexterity save. Objects, the wind and turns outside a fight are the DM's.",
+    text: "A storm cloud of 300-foot radius forms for up to a minute of Concentration. Each creature under it when it appears makes a Constitution save or takes 2d6 Thunder damage and is Deafened. The cloud's 100-foot height is a stand-in. In a fight, at the start of each of the caster's later turns the engine deals the turn's damage to each creature under it. On turn 3 the caster names up to six different creatures for lightning bolts; from turn 5 the area is Difficult Terrain and Heavily Obscured and ranged weapon attacks in it are refused. Objects, the wind and turns outside a fight are the DM's.",
   },
   {
     id: "time-stop", name: "Time Stop", source: "SRD 5.2.1",
