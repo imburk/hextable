@@ -13,7 +13,7 @@ cpSync(join(here, '../../rules/src'), join(tmp, 'shared'), { recursive: true });
 cpSync(join(here, '..'), tmp, { recursive: true, filter: (p) => !/[\\/](vendor|test)$/.test(p) });
 after(() => rmSync(tmp, { recursive: true, force: true }));
 const { SPELLS } = await import(pathToFileURL(join(tmp, 'shared/content/index.js')));
-const { opensOnSpells, panelContext, visibleTabs, defaultTab, rankExplore, howItEnds, statusHtml, reactionState, attackRows, bonusRows, moveRows, moveBudget, tabRows, feetShown, spellRows, readyRows, pinsOf, togglePin, noteCast, RECENT_MAX, slotStrip, filterSpells, sortSpells, noFilters, filtersOn, castGroup, spellRow, itemRows, handRows, gearRows, lightRow, potionTargets, featureRows: panelFeatureRows } = await import(pathToFileURL(join(tmp, 'actionpanel.js')));
+const { opensOnSpells, panelContext, visibleTabs, defaultTab, rankExplore, howItEnds, statusHtml, reactionState, attackRows, bonusRows, moveRows, moveBudget, tabRows, feetShown, spellRows, readyRows, pinsOf, togglePin, noteCast, RECENT_MAX, slotStrip, filterSpells, sortSpells, noFilters, filtersOn, castGroup, spellRow, findSpells, findShown, FIND_MIN, untrainedLine, itemRows, handRows, gearRows, lightRow, potionTargets, featureRows: panelFeatureRows } = await import(pathToFileURL(join(tmp, 'actionpanel.js')));
 const { stabilizeRows, groupRows, groupsFor, stepOutRow, meldedLeft } = await import(pathToFileURL(join(tmp, 'actionpanel.js')));
 const { reactionsHtml } = await import(pathToFileURL(join(tmp, 'reactionsheet.js')));
 const { chooserButtons, kindOf, strikeChoices, payFor, optionWhy } = await import(pathToFileURL(join(tmp, 'classes.js')));
@@ -1005,4 +1005,33 @@ test('#1223 Ready works on real spell rows of a caster, cantrips and levelled', 
   assert.ok(lv && ca);
   const r = readyRows(rows, [lv.spell], [ca.spell]);
   assert.deepEqual(r.ready.map((x) => x.spell), [lv.spell, ca.spell]); assert.equal(r.rest.length, rows.length - 2);
+});
+
+// Issue 1249: find a spell by name; say why a caster in unfit armour has no spells.
+test('#1249 findSpells narrows by name (case-insensitive substring), Ready stays first, clearing restores; the field shows only for a long list or while typed in', () => {
+  const s = newGame(7), e = s.entities.cleric, rows = spellRows(s, e);
+  assert.deepEqual(findSpells(rows, ''), rows); assert.deepEqual(findSpells(rows, '   '), rows); assert.deepEqual(findSpells(rows, null), rows);
+  const w = rows[0].label, hit = findSpells(rows, w.slice(1, 4).toUpperCase());
+  assert.ok(hit.includes(rows[0]) && hit.every((r) => r.label.toLowerCase().includes(w.slice(1, 4).toLowerCase())));
+  assert.deepEqual(findSpells(rows, 'zzzzqq'), []);
+  const named = ['Cone of Cold', 'Flame Strike', 'Fire Bolt', 'Dissonant Whispers'].map((label, i) => ({ id: `spell:${i}`, spell: `s${i}`, label, why: '' }));
+  const f = findSpells(named, 'fl'), r = readyRows(f, ['s1'], []);                  // the filtered rows still feed Ready
+  assert.deepEqual(r.ready.map((x) => x.label), ['Flame Strike']); assert.equal(r.rest.length, 0);
+  assert.equal(FIND_MIN, 8); assert.equal(findShown(8, ''), false); assert.equal(findShown(9, ''), true); assert.equal(findShown(3, 'fi'), true);
+});
+
+test('#1249 a caster in unfit armour: one line names the armour; the Cast group stays in a fight with that reason; a form or trained wearer has none', () => {
+  const s = fight(), e = s.entities.cleric;
+  assert.equal(untrainedLine(e), '');
+  e.untrained = ['Scale Mail'];
+  assert.match(untrainedLine(e), /^Scale Mail worn without training: .* can't cast spells\.$/);
+  const id = 'cleric'; s.encounter.turn = s.encounter.order.findIndex((o) => (o.id ?? o) === id);
+  assert.equal(current(s), id); assert.ok(s.entities[id].spells.length);
+  const before = groupsFor(s, { ...s.entities[id], untrained: [] }, panelContext(s, s.entities[id]), {}).groups.find((x) => x.id === 'spells');
+  assert.ok(before.shown && before.offered.length);
+  s.entities[id].untrained = ['Scale Mail', 'Shield'];
+  const G = groupsFor(s, s.entities[id], panelContext(s, s.entities[id]), {}), g = G.groups.find((x) => x.id === 'spells');
+  assert.ok(g.shown, 'the Cast group is there in a fight'); assert.equal(g.offered.length, 0); assert.match(g.why, /Scale Mail and Shield worn without training/); assert.match(g.tip, /without training/);
+  s.entities[id].form = { id: 'wolf' };
+  assert.equal(untrainedLine(s.entities[id]), '');
 });
