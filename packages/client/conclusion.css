@@ -48,3 +48,6 @@ body.editing #cc, body.editing #cc-chip, body.editing #cc-wait { display: none; 
 .lu-chip .lu-line { flex: 1 1 auto; }
 .lu-chip .lu-go { flex: 0 0 auto; min-height: 44px; padding: 0 16px; }
 .lu-chip .lu-why { flex: 1 1 100%; font-size: 12.5px; }
+/* The card is taller than its window with several foes and bonus lines (#1240): the form scrolls inside the card and the buttons stay pinned to its foot. */
+.cc-actions { position: sticky; bottom: -16px; z-index: 1; margin: 14px -16px -16px; padding: 10px 16px 16px; background: var(--panel-2); border-top: 1px solid var(--line); }
+.cc-actions { gap: 6px; } .cc-actions button { flex: 1 1 96px; padding-inline: 6px; }
