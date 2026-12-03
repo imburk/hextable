@@ -15,7 +15,7 @@ import { armed } from './shared/imbue.js';
 import { heldItems, itemName, attuneMax, attuneProblem } from './shared/derive.js';
 import { LIGHTS } from './shared/content/lights.js';
 import { reactionsOf, canReact, WHEN } from './shared/reactions.js';
-import { conditionName, conditionDef } from './shared/modifiers.js';
+import { conditionName, conditionDef, untrainedGear } from './shared/modifiers.js';
 import { SPELLS, MONSTERS, CONTENT, rollLabel } from './shared/content/index.js';
 import { lightAt } from './shared/sight.js';
 import { under, apart } from './shared/space.js';
@@ -132,6 +132,8 @@ export function nearestAlly(S, e) {
 }
 // Why a spell cannot be cast now, in the engine's words ('' if it can).
 export function spellWhy(S, e, sp) {
+  const unfit = untrainedGear(e);      // armour worn without training bars every spell (SRD Armor Training): said before any aiming
+  if (unfit.length) return `${unfit.join(' and ')} worn without training: ${e.name} can't cast spells.`;
   return blocked(S, e, sp.time) || (sp.level > 0 && !slotChoices(e, sp).length && `${e.name} has no level ${sp.level} spell slots left.`) ||
     (sp.level > 0 && S.encounter?.flags.slot && 'Only one spell slot can be spent per turn.') || '';
 }
