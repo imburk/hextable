@@ -131,9 +131,15 @@ export function nearestAlly(S, e) {
     .sort((a, b) => G.dist(a.pos, e.pos) - G.dist(b.pos, e.pos))[0] ?? null;
 }
 // Why a spell cannot be cast now, in the engine's words ('' if it can).
+// #1249 The one line for a caster whose gear bars every spell ('' when nothing does): the Cast group shows it even in a fight, where greyed rows are left out.
+export const untrainedLine = (e) => { const unfit = untrainedGear(e); return unfit.length ? `${unfit.join(' and ')} worn without training: ${e.name} can't cast spells.` : ''; };
+// #1249 The spell finder: rows whose name holds the typed text (case-insensitive substring); nothing typed keeps every row. It is offered only for a long list.
+export const FIND_MIN = 8;
+export const findSpells = (rows, q) => { const t = String(q ?? '').trim().toLowerCase(); return t ? rows.filter((r) => String(r.label ?? '').toLowerCase().includes(t)) : rows; };
+export const findShown = (count, q) => count > FIND_MIN || String(q ?? '').trim() !== '';
 export function spellWhy(S, e, sp) {
-  const unfit = untrainedGear(e);      // armour worn without training bars every spell (SRD Armor Training): said before any aiming
-  if (unfit.length) return `${unfit.join(' and ')} worn without training: ${e.name} can't cast spells.`;
+  const unfit = untrainedLine(e);      // armour worn without training bars every spell (SRD Armor Training): said before any aiming
+  if (unfit) return unfit;
   return blocked(S, e, sp.time) || (sp.level > 0 && !slotChoices(e, sp).length && `${e.name} has no level ${sp.level} spell slots left.`) ||
     (sp.level > 0 && S.encounter?.flags.slot && 'Only one spell slot can be spent per turn.') || '';
 }
@@ -694,6 +700,7 @@ export function groupsFor(S, e, ctx, o = {}) {
       g.offered = filtered(g.rows);
       // Out of a fight a group is left out when nothing is in it (a fighter has no Cast); Heal and Explore stay, greyed, with their reason (Decision 4).
       g.shown = fight ? g.offered.length > 0 : g.rows.length > 0 || id === 'heal' || id === 'explore';
+      if (id === 'spells' && g.rows.some((r) => r.spell) && untrainedLine(e)) { g.shown = true; g.why = untrainedLine(e); }      // #1249 kept in a fight too, with the reason
       if (id === 'heal' && !g.rows.length) g.why = `${e.name} has no healing spell or item.`;
       g.tip = g.offered.length ? names(g.offered) : g.why || g.rows.find((r) => r.why)?.why || '';
     }
@@ -840,6 +847,12 @@ export function initActionPanel(ctx) {
   // The Cast section's sort (kept on this device) and filters (kept while the page is open, not between sessions).
   const sortNow = () => (SPELL_SORTS[prefs.get('hextable.spellSort')] ? prefs.get('hextable.spellSort') : 'level');
   let filters = noFilters(), filtersOpen = false, refocus = null;
+  // #1249 The finder: its text is kept while the page is open, for the creature it was typed for. The input is made once and never rebuilt, so typing keeps focus (and a phone's keyboard).
+  let findText = '', findFor = null;
+  const findEl = mk('div', { class: 'ap-find' }, mk('input', { type: 'search', 'data-find': '', placeholder: 'Find a spell', 'aria-label': 'Find a spell by name', autocomplete: 'off', autocapitalize: 'off', spellcheck: 'false', enterkeyhint: 'search' }));
+  const findIn = findEl.firstChild;
+  const spellHead = mk('div', { class: 'ap-spellhead' }), spellRes = mk('div', { class: 'ap-spellres' });
+  panes.spells.append(spellHead, findEl, spellRes);
   // #1223 pins (kept on this device, for each creature: `hextable.spellPins`) and the spells each creature cast lately (kept while the page is open, from the cast events).
   const recentCasts = new Map();
   const pinStore = () => { try { const v = prefs.get('hextable.spellPins'); return v && typeof v === 'object' && !Array.isArray(v) ? v : {}; } catch { return {}; } };
@@ -962,6 +975,7 @@ export function initActionPanel(ctx) {
     else filters[g] = filters[g].includes(v) ? filters[g].filter((x) => x !== v) : [...filters[g], v];
     keep(`[data-f="${CSS.escape(c.dataset.f)}"]`);
   });
+  findIn.addEventListener('input', () => { findText = findIn.value; ctx.render(); });
   panes.spells.addEventListener('change', (ev) => { if (ev.target.matches('[data-sort]')) { prefs.set('hextable.spellSort', ev.target.value); keep('[data-sort]'); } });
   panes.explore.addEventListener('toggle', (ev) => { if (ev.target.matches('details.ap-more')) moreOpen = ev.target.open; }, true);
 
@@ -1005,7 +1019,10 @@ export function initActionPanel(ctx) {
     return { bar, panel };
   };
   function spellsPane(S, e, mode, fight) {
-    const all = spellRows(S, e, { mode }), shown = filterSpells(all, filters).filter(fight ? offered : () => true), groups = sortSpells(shown, sortNow()), meta = ctx.metamagic?.(e);
+    if (findFor !== e.id) { findFor = e.id; findText = ''; findIn.value = ''; }
+    const all = spellRows(S, e, { mode }), canNow = filterSpells(all, filters).filter(fight ? offered : () => true), meta = ctx.metamagic?.(e);
+    const finder = findShown(all.filter(fight ? offered : () => true).length, findText);
+    const shown = finder ? findSpells(canNow, findText) : canNow;
     const metaRow = meta ? { id: 'metamagic', kind: 'meta', label: meta.label, sub: meta.sub, why: meta.why, armed: /\barmed\b/.test(meta.cls ?? ''), chip: 'Cast with' } : null;
     rowsBy.spells = [...(metaRow ? [metaRow] : []), ...shown];
     const kindOn = filters.kind.length > 0;
@@ -1014,9 +1031,12 @@ export function initActionPanel(ctx) {
     const groupsRest = sortSpells(rest, sortNow());
     const spellHtml = (r) => `<div class="ap-rw">${rowHtml(mark(r))}${pinHtml(r, pins.includes(r.spell))}</div>`;
     const readyHtml = ready.length ? `<h4 class="ap-head" id="ap-ready-h">Ready</h4><div class="ap-list ap-ready" role="group" aria-labelledby="ap-ready-h">${ready.map(spellHtml).join('')}</div>` : '';
-    setHtml(panes.spells, `<div class="ap-spellhead">${slotsHtml(e)}${tb.bar}</div>${tb.panel}${metaRow ? `<div class="ap-list">${rowHtml(metaRow)}</div>` : ''}${readyHtml}${
+    const unfit = untrainedLine(e), typed = finder && findText.trim();
+    setHtml(spellHead, `${slotsHtml(e)}${tb.bar}`);
+    findEl.hidden = !finder; if (findIn.value !== findText) findIn.value = findText;
+    setHtml(spellRes, `${tb.panel}${unfit ? `<p class="ap-why-line ap-unfit" role="status">${esc(unfit)}</p>` : ''}${metaRow ? `<div class="ap-list">${rowHtml(metaRow)}</div>` : ''}${readyHtml}${
       groupsRest.map((g) => `${g.head ? `<h4 class="ap-head">${esc(g.head)}</h4>` : ''}<div class="ap-list">${g.rows.map(spellHtml).join('')}</div>`).join('')}${
-      all.length && !shown.length ? `<p class="ap-why-line">${fight ? 'No spell can be cast now.' : 'No spell matches these filters.'}</p>` : ''}`);
+      all.length && !shown.length && !(unfit && fight) ? `<p class="ap-why-line">${typed ? `No spell is named like \u201c${esc(findText.trim())}\u201d.` : fight ? 'No spell can be cast now.' : 'No spell matches these filters.'}</p>` : ''}`);
   }
   const pinHtml = (r, on) => `<button type="button" class="ap-pin${on ? ' on' : ''}" data-pin="${esc(r.spell)}" aria-pressed="${on}" aria-label="${on ? 'Unpin' : 'Pin'} ${esc(r.label)}" title="${on ? 'Unpin' : 'Pin to Ready'}">${on ? '\u2605' : '\u2606'}</button>`;
 
