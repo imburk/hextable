@@ -51,3 +51,14 @@
 .qb-species .qe-f select { width: 100%; min-height: 44px; } .qb-species .qb-pick, .qb-species .abpick, .qb-species .qb-traits { margin: 8px 0; }
 .qb-species .chip.tier { text-transform: lowercase; } .qb-species .chip.t-auto { border-color: var(--good); } .qb-species .chip.t-assist { border: 2px solid var(--accent); } .qb-species .chip.t-manual { border-style: dashed; border-color: var(--bad); }
 .qb-species .row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; } .qb-species .row button { min-height: 44px; }
+/* The rest card (features.js, initShortRest): the Short Rest form over the map, one tap from the menu's Rest row. Above the drawer, under a reaction question. */
+.rest-card { position: fixed; z-index: 13; left: 50%; top: calc(max(10px, env(safe-area-inset-top)) + 58px); transform: translateX(-50%); width: min(460px, calc(100% - 24px)); max-height: calc(100% - 150px); overflow-y: auto; margin: 0; padding: 14px; background: var(--panel-2); color: var(--ink); border: 2px solid var(--line); border-top: 4px solid var(--accent); box-shadow: 0 8px 40px #000a; }
+.rest-card[hidden] { display: none; }
+.rest-card:focus { outline: none; }
+.rest-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; }
+.rest-head h4 { margin: 0 0 10px; font-size: 18px; }
+.rest-x { min-width: 44px; min-height: 44px; padding: 0; font-size: 22px; line-height: 1; margin: -8px -8px 0 0; }
+.rest-card .qe-f { display: flex; flex-direction: column; gap: 4px; margin-bottom: 10px; }
+.rest-card input[type=number] { min-height: 44px; }
+.rest-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+.rest-actions button { flex: 1 1 160px; min-height: 48px; }

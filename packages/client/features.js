@@ -102,13 +102,23 @@ export function featuresHtml(e, mineHere = false) {
 // The DM's Short Rest: a small panel to choose how many Hit Point Dice each member spends.
 export function initShortRest({ host, act, getState }) {
   const btn = document.createElement('button'); btn.type = 'button'; btn.id = 'dm-short-rest'; btn.textContent = 'Short rest…';
-  const box = document.createElement('div'); box.id = 'dm-short-box'; box.hidden = true; box.className = 'qb-gain';
-  host.after(btn); btn.after(box);
+  // A card of its own over the map, not a section of a DM screen: the d20 menu's Rest row and the DM tools' button both open it at the form.
+  const box = document.createElement('div'); box.id = 'dm-short-box'; box.hidden = true; box.className = 'qb-gain rest-card';
+  box.setAttribute('role', 'dialog'); box.setAttribute('aria-label', 'Rest'); box.tabIndex = -1;
+  host.after(btn); document.body.append(box);
+  const close = () => { box.hidden = true; };
+  const head = (text) => {
+    const bar = document.createElement('div'); bar.className = 'rest-head';
+    const h = document.createElement('h4'); h.textContent = text;
+    const x = document.createElement('button'); x.type = 'button'; x.className = 'rest-x'; x.setAttribute('aria-label', 'Close'); x.textContent = '×'; x.onclick = close;
+    bar.append(h, x); box.append(bar);
+  };
+  box.addEventListener('keydown', (ev) => { if (ev.key === 'Escape') { ev.stopPropagation(); close(); } });
   btn.onclick = () => {
     const S = getState(); box.textContent = '';
-    if (S.encounter) { box.hidden = false; box.textContent = "You can't rest in the middle of a fight."; return; }
+    if (S.encounter) { head('Rest'); const p = document.createElement('p'); p.textContent = "You can't rest in the middle of a fight."; box.append(p); box.hidden = false; return; }
     const who = Object.values(S.entities).filter((x) => x.side === 'party' && !x.dead);
-    const h = document.createElement('h4'); h.textContent = 'Short Rest: Hit Point Dice to spend'; box.append(h);
+    head('Short Rest: Hit Point Dice to spend');
     const inputs = [], restores = [];
     for (const e of who) {
       const row = document.createElement('label'); row.className = 'qe-f';
@@ -131,7 +141,10 @@ export function initShortRest({ host, act, getState }) {
       const restore = restores.filter(([, c]) => c.checked).map(([e]) => e.id);
       act({ type: 'shortRest', ids: who.map((x) => x.id), spend, ...(restore.length ? { restore } : {}) }); box.hidden = true;
     };
-    box.append(go); box.hidden = false;
+    const lg = document.createElement('button'); lg.type = 'button'; lg.id = 'dm-rest-card-long'; lg.textContent = 'Long Rest instead (the party)';
+    lg.onclick = () => { act({ type: 'rest' }); close(); };
+    const acts = document.createElement('div'); acts.className = 'rest-actions'; acts.append(go, lg);
+    box.append(acts); box.hidden = false; go.focus?.({ preventScroll: true });
   };
   return { sync(S) { btn.disabled = !!S.encounter; box.hidden = box.hidden || !!S.encounter; } };
 }

@@ -66,7 +66,7 @@ const REGISTRY = {
   pinch: ['pinch'],
   ping: ['ping'],
   newgame: ['newgame'],
-  actionpanel: ['actionpanel'],
+  actionpanel: ['actionpanel', 'restcard'],
   paneltabs: ['paneltabs'],
   items: ['items'],
   link: ['link'],
