@@ -2301,7 +2301,7 @@ document.addEventListener('visibilitychange', () => { if (document.hidden) KB.re
 setInterval(() => KB.tick(), 30);
 
 const WT = initWater({ act, toast: (m) => toast(m), getState: () => S, closeMenu: () => closeDM(), refresh: () => refresh(), tileHex: (x, y, l) => R.tileHex(x, y, l), dmLevel: () => dmLevel() });      // the DM's water and tides (water.js)
-const OS = initObjectState({ act, toast: (m, q) => toast(m, q), getState: () => S, closeMenu: () => closeDM(), reopen: () => D.open('dm/map'), refresh: () => refresh() });      // the DM's object states (objectstate.js)
+const OS = initObjectState({ act, toast: (m, q) => toast(m, q), getState: () => S, closeMenu: () => closeDM(), reopen: () => setTimeout(() => D.open('dm/map'), 350), refresh: () => refresh() });      // the DM's object states (objectstate.js)
 const QE = initQuickEntry({ act, toast, getState: () => S, getSelected: () => selId, me: () => T?.you?.userId });
 // Homebrew packs (packmanager.js): kept installed while a table is open. When they change, what names a pack's entry is dropped or drawn again.
 const PK = initPacks({ transport: () => T, isDM, toast, changed: () => {
