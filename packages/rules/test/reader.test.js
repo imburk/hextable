@@ -46,6 +46,9 @@ const FIXTURES = [
       { condition: 'blinded', ends: { on: 'save', save: 'con', at: 'turnEnd' } }],
     onSuccess: [{ modifier: { on: 'attack.roll', op: 'disadvantage' }, ends: { on: 'turnEnd', of: 'source' } }] }],
     higher: { slot: { targets: 1 } } }),
+  // #1205: a Large target's Advantage on the save, a success that ends the spell, a Restrained creature that a creature within reach may free.
+  base('vine-snare', 'Vine Snare', { duration: '1 minute', concentration: true, target: { creature: {} },
+    effects: [{ save: 'str', dc: 13, advantageIf: ['target.largeOrLarger'], onFail: [{ condition: 'restrained', escape: { skill: 'athletics', ends: 'spell', helpers: 'reach' } }], onSuccess: [{ endSpell: true }] }] }),
   base('quick-curse', 'Quick Curse', { target: { creature: {} }, effects: [{ condition: 'poisoned' }, { modifier: { on: 'ac', op: 'add', value: -2 } }, { condition: 'deafened', ends: { on: 'damaged' } }] }),
   // Mage Armor's, Spare the Dying's and Light's words: a base Armor Class, an ending on donning armour, a range that grows, a stabilising and a light.
   base('quiet-ward', 'Quiet Ward', { range: 'touch', duration: '8 hours', target: { creature: { count: 1 } }, tier: 'assist',
