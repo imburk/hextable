@@ -14,7 +14,7 @@ import { apart, concealed, footprint, FT, ground, hasColumn, landing, overlapAt,
 import { objectKnown, raised, seenName, sightRule, unknown } from '../vision.js';
 import { concludeFight } from '../rewards.js';
 import { silentAll, silentAt } from '../terrain.js';
-import { entered, flushZones, snapshot, stepped, turnInZones } from '../zones.js';
+import { entered, flushZones, freeLeavers, snapshot, stepped, turnInZones } from '../zones.js';
 import { canSee, COVER, coverOf, hiddenFrom, inViewOf } from '../sight.js';
 import { barriers, distToSegment, objectDef, objectHexes, WALL_KINDS } from '../walls.js';
 import { LIGHTS } from '../content/lights.js';
@@ -260,6 +260,7 @@ function teleport(s, t, step, to, ev, own = true) {
     if (!sv.success) { ev.push({ type: 'note', id: t.id, text: `${fx.name} stops ${t.name}'s teleportation: it stays where it is` }); return true; }
   }
   const zonesBefore = snapshot(s);
+  if (step.afresh === true && zonesBefore?.[t.id]) zonesBefore[t.id] = new Set();      // one that comes back from a place with no zones (the demiplane, `melded` was already taken off it) was in none: each zone it arrives in goes off on it
   t.pos = { ...at };
   if (t.follow && !inFight(s, t.id)) unfollow(s, t, ev);
   ev.push({ type: 'moved', id: t.id, path: [{ ...at }], teleport: true, ...(step.forced ? { forced: true } : {}) });
@@ -354,6 +355,7 @@ function banishFrom(s, t, step, f, ev) {
   const away = setAside(s, t, { fx: fx.id, banish: true }, 'is sent to a harmless demiplane', ev);
   fx.parts.push({ target: t.id, banish: { home: Array.isArray(step.home) ? [...step.home] : [] } });
   away();
+  freeLeavers(s, ev);                                                    // a creature in no space is in no zone: what a zone held it with only while it was in it ends now (Web's Restrained, `whileIn`)
   return true;
 }
 // What both sends do to the creature: it leaves the ride and the follow it was in, its `melded` mark is made (`mark`, with the space it left and whether the party knew of it), and the note players are told is put
@@ -452,7 +454,7 @@ ON.banishEnd = (s, ev, t, m, b) => {
   }
   ev.push({ type: 'note', id: t.id, text: `${t.name} returns from the demiplane` });
   const hush = t.side !== 'party' && (t.hidden || unknown(s, t));
-  teleport(s, t, { said: 'returned from the demiplane into', name: 'Banishment', noJoin: hush }, m.at, ev);
+  teleport(s, t, { said: 'returned from the demiplane into', name: 'Banishment', noJoin: hush, afresh: true }, m.at, ev);
   if (hush && s.encounter && !inFight(s, t.id)) ev.push({ type: 'manual', actor: null, name: 'Banishment', partial: true, text: `${t.name} returned from the demiplane unseen, and is not in the fight's order: joining it would tell the players it is there. The DM adds it (joinFight) when it shows itself.` });
 };
 // A cut of the wall (Stone Shape's `cut` step; `cut` is the stretch taken out, `{ level, a, b }`): a creature merged with the stone within 2.5 feet of

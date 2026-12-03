@@ -159,12 +159,13 @@ export function turnInZones(s, ev, kit, e, when) {
 
 // A condition the area keeps only while a creature is in it (`whileIn` on the step, #1194; Web: "while in the webs"): every such part whose creature is no longer in its zone ends, and the creature
 // is freed of the condition unless another effect holds it (`endPart`). Called wherever a creature may have changed place (`lookAround`, engine/world.js) and where a zone is moved. A dead creature
-// keeps what it had; a creature caught afresh (the zone going off on it) gets a new part, as a creature that was never in it.
+// keeps the condition as it keeps any other (nothing ends it at death), but where the body lies is judged all the same (`holds` says no to the dead, so it is asked as of a living body): a body moved out of the webs
+// is freed, so a creature revived there is not left Restrained by webs it is not in. A creature set aside (Banishment: `melded`) is in no zone, so it is freed when it goes. A creature caught afresh (the zone going off on it) gets a new part.
 export function freeLeavers(s, ev) {
   for (const fx of zonesOf(s)) for (const p of fx.parts) {
     if (!p.whileIn || p.ended) continue;
     const t = s.entities[p.target];
-    if (t && !t.dead && !holds(s, fx, t)) endPart(s, ev, fx, p);
+    if (t && !holds(s, fx, t.dead ? { ...t, dead: false } : t)) endPart(s, ev, fx, p);
   }
 }
 
