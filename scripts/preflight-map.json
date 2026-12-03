@@ -161,5 +161,11 @@
     "tests": ["packages/client/test/menusections.test.js"],
     "smoke": [],
     "why": "DM tools is the seven screens of one-token-menu.md Decision 4d; a new screen fails menusections (missed by preflight on #1226; the branch shards caught it)"
+  },
+  {
+    "when": ["packages/client/hostcard.js"],
+    "tests": ["packages/client/test/hostcard.test.js", "packages/client/test/menusections.test.js"],
+    "smoke": ["legendary", "homebrew-table", "rewards"],
+    "why": "the host card opens over every table a smoke pass hosts; if it sits above the drawer, closeMenu cannot click (10 smoke jobs failed on #1241)"
   }
 ]
