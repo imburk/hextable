@@ -43,6 +43,7 @@ import { mountDot } from './linkdot.js';
 import { seenState } from './linkquality.js';
 import { spellAttrs } from './spellcard.js';          // the sheet's spell table opens the spell card (#787)
 import { initActionPanel } from './actionpanel.js';
+import { initAskRoll } from './askroll.js';
 import { initCompanions, isSummon, orderText, pocketHtml } from './companions.js';
 import { initFormation, formationWhy, leads, whyNoFormation, followersOf } from './formation.js';
 import { initDrawer } from './drawer.js';
@@ -1490,6 +1491,7 @@ function renderDM() {
   $('dm-end').disabled = !S.encounter; $('dm-start').disabled = !!S.encounter;
   $('dm-engage').checked = S.settings.autoEngage; $('dm-passive').value = S.settings.passiveFind ?? 'off'; $('dm-engage-range').value = String(S.settings.engageRange ?? 10);
   renderMarch();
+  if (isDM()) ASK.sync();
   { const box = $('dm-legendary'), html = creaturesHtml(S); if (box.dataset.sig !== html && !box.contains(document.activeElement)) { box.dataset.sig = html; box.innerHTML = html; } }
   $('dm-legendary-windows').checked = S.settings.legendaryWindows !== false; $('dm-legendary-resistance').checked = S.settings.legendaryResistance !== false;
   $('dm-sight').value = S.settings.sight ?? 'rooms';
@@ -2151,6 +2153,8 @@ $('dm-legendary-windows').onchange = (ev) => act({ type: 'setting', key: 'legend
 $('dm-legendary-resistance').onchange = (ev) => act({ type: 'setting', key: 'legendaryResistance', value: ev.target.checked });
 $('dm-climb').onchange = (ev) => act({ type: 'setting', key: 'climbing', value: ev.target.checked ? 'on' : 'off' });
 $('dm-size').onchange = (ev) => { if (S.entities[selId]) act({ type: 'setSize', actor: selId, size: ev.target.value }); };
+// The DM's Ask for a roll (askroll.js): a save or a check with a DC for the picked creatures.
+const ASK = initAskRoll({ host: $('dm-askroll'), state: () => S, act: (a) => act(a), selected: () => selId, toast: (m) => toast(m) });
 // The DM's Bond control (companions.md, Decision 1): bind the selected creature to a master as a familiar, steed, pet and so on, or free it.
 // The engine says no in its own words (a player's character, a creature already bound, a master that is a companion), and those words reach the DM as a toast.
 const bondRow = document.createElement('div');

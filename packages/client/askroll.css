@@ -1,0 +1,12 @@
+/* The DM's Ask for a roll (askroll.js). Every target is at least 44 px; colours come from the theme. */
+#dm-askroll .ar-block { display: flex; flex-direction: column; gap: 8px; margin: 0 0 14px; }
+#dm-askroll .ar-whos { display: flex; flex-direction: column; gap: 4px; max-height: 220px; overflow-y: auto; }
+#dm-askroll .ar-who, #dm-askroll .ar-opt, #dm-askroll .check { display: flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 10px; border: 1px solid var(--line); border-radius: 8px; cursor: pointer; }
+#dm-askroll .ar-who.on, #dm-askroll .ar-opt.on { border-color: var(--accent, currentColor); background: color-mix(in srgb, var(--accent, #888) 18%, transparent); }
+#dm-askroll .ar-seg { display: flex; gap: 6px; flex-wrap: wrap; } #dm-askroll .ar-opt { flex: 1; justify-content: center; }
+#dm-askroll .ar-opt input { position: absolute; opacity: 0; pointer-events: none; }
+#dm-askroll input[type="checkbox"] { width: 22px; height: 22px; }
+#dm-askroll select, #dm-askroll input[type="number"], #dm-askroll input[type="text"] { min-height: 44px; padding: 4px 8px; border-radius: 8px; border: 1px solid var(--line); background: var(--panel, #222); color: inherit; font: inherit; }
+#dm-askroll .ar-row { flex-wrap: nowrap; } #dm-askroll .ar-row input { flex: 1; min-width: 0; } #dm-askroll .ar-row select { flex: 1; }
+#dm-askroll .row button, #dm-askroll #ar-go { min-height: 44px; }
+#dm-askroll .ar-says { font-weight: 600; }

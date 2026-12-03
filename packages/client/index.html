@@ -24,6 +24,7 @@
 <link rel="stylesheet" href="./mycharacters.css">
 <link rel="stylesheet" href="./feedback.css">
 <link rel="stylesheet" href="./companions.css">
+<link rel="stylesheet" href="./askroll.css">
 <link rel="stylesheet" href="./todo.css">
 <link rel="stylesheet" href="./legendary.css">
 </head>
@@ -186,7 +187,7 @@
   </section>
   <ul id="dm-index" class="menu-list sec-index" aria-label="DM tools">
     <li><button type="button" class="menu-row" data-sec="fight"><span class="mr-name">Undo and the fight</span><span class="mr-sum">Take back a step, call for initiative, the pace</span><span class="mr-chev" aria-hidden="true">&rsaquo;</span></button></li>
-    <li><button type="button" class="menu-row" data-sec="creatures"><span class="mr-name">Creatures</span><span class="mr-sum">Add, place, hide, conditions, rests, who plays whom</span><span class="mr-chev" aria-hidden="true">&rsaquo;</span></button></li>
+    <li><button type="button" class="menu-row" data-sec="creatures"><span class="mr-name">Creatures</span><span class="mr-sum">Ask for a roll, add, place, hide, conditions, rests, who plays whom</span><span class="mr-chev" aria-hidden="true">&rsaquo;</span></button></li>
     <li><button type="button" class="menu-row" data-sec="map"><span class="mr-name">Map, sight and light</span><span class="mr-sum">Edit the map, what players are sent, light, places</span><span class="mr-chev" aria-hidden="true">&rsaquo;</span></button></li>
     <li><button type="button" class="menu-row" data-sec="rules"><span class="mr-name">Table rules</span><span class="mr-sum">Dice, rewards, cover, distance, when a fight starts</span><span class="mr-chev" aria-hidden="true">&rsaquo;</span></button></li>
     <li><button type="button" class="menu-row" data-sec="time"><span class="mr-name">Party and time</span><span class="mr-sum">Marching order, the world clock, the chronicle</span><span class="mr-chev" aria-hidden="true">&rsaquo;</span></button></li>
@@ -207,6 +208,7 @@
   </section>
   </div>
   <div class="sec-screen" id="dm-sec-creatures" data-sec="creatures" data-title="Creatures" hidden>
+  <section id="dm-askroll"></section>
   <section><h3>Creatures</h3>
     <div class="row" id="dm-spawn"></div>
     <label class="check"><input type="checkbox" id="dm-hidden"> Add them hidden from the players</label>
