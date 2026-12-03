@@ -55,6 +55,12 @@ test("the entry is auto and lints clean; the lint holds endSpell and helpers to 
   assert.ok(lint(inst).some((m) => /endSpell/.test(m)), "an instant spell refuses endSpell");
   const onFail = { ...d, effects: [{ save: "str", onFail: [{ endSpell: true }] }] };
   assert.ok(lint(onFail).some((m) => /endSpell/.test(m)), "a failure does not end it");
+  const area = { ...d, hit: undefined, target: { area: { shape: "cube", size: 20 } }, effects: [{ save: "str", onFail: [{ damage: "1d6", type: "fire" }], onSuccess: [{ endSpell: true }] }] };
+  delete area.hit;
+  assert.ok(lint(area).some((m) => /endSpell/.test(m)), "an area spell refuses endSpell on a success");
+  const many = { ...area, target: { creature: { count: 3, within: 30 } } };
+  assert.ok(lint(many).some((m) => /endSpell/.test(m)), "a many-target spell too");
+  assert.deepEqual(lint({ ...many, target: { creature: { count: 1, within: 30 } } }).filter((m) => /endSpell/.test(m)), [], "one creature is fine");
   const bare = { ...d, effects: [{ endSpell: true }] };
   assert.ok(lint(bare).some((m) => /endSpell/.test(m)), "not at the top");
   assert.ok(lint({ ...mk({ helpers: "reach" }), duration: "instant", concentration: false }).some((m) => /escape|endSpell/.test(m)));
@@ -155,4 +161,26 @@ test("the Restrained creature's own Escape is unchanged", () => {
   turnOf(s, g);
   ok(apply(s, { type: "escape", actor: g }, DM));
   assert.ok(!effectsOf(s).includes(fx));
+});
+
+test("reach is measured to the nearest part of a Large held creature", () => {
+  const { s, g } = strike("ogre", false, { cleric: [-6, 1] });
+  const { fx } = held(s, g);
+  fx.escapeDc = 1;
+  const c = s.entities.cleric, o = s.entities[g];
+  const far = { q: o.pos.q + 3, r: o.pos.r };
+  c.pos = { ...far, z: 0 };
+  turnOf(s, "cleric");
+  const bad = apply(s, { type: "escape", actor: "cleric", of: g }, DM);
+  assert.equal(bad.ok, false, "three hexes off is out of reach");
+  // a hex touching the far side of its footprint, found by trying hexes until the engine's own reach accepts one
+  let freed = false;
+  for (let dq = -3; dq <= 3 && !freed; dq++) for (let dr = -3; dr <= 3 && !freed; dr++) {
+    if (!dq && !dr) continue;
+    c.pos = { q: o.pos.q + dq, r: o.pos.r + dr, z: 0 };
+    if (Math.max(Math.abs(dq), Math.abs(dr)) < 2) continue;                    // beyond the anchor's own neighbours: only the big body's other hexes can reach it
+    const r = apply(s, { type: "escape", actor: "cleric", of: g }, DM);
+    if (r.ok) freed = true;
+  }
+  assert.ok(freed, "a helper two hexes from the anchor but beside another part of the body frees it");
 });

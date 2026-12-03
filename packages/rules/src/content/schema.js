@@ -1006,7 +1006,7 @@ function lintSteps(steps, say, seen = { manual: false }, under = false, inMonste
     if (kind === 'confuse') { if (step.confuse !== true) say('`confuse` is true'); if (!seen.eachOk) say('a `confuse` step is for a spell that lasts: the effect holds it'); if (step.ends !== undefined && !(step.ends?.on === 'save' && step.ends.at === 'turnEnd')) say('a `confuse` step ends on a save at the end of its creature\'s turn: `ends: { on: "save", save, at: "turnEnd" }`'); }
     if (kind === 'arm') { lintArm(step.arm, say); if (!seen.eachOk) say('an `arm` step is for a spell that lasts: the action it gives goes when the spell ends'); }
     if (kind === 'release') { if (step.release !== true) say('`release` is true'); if (!seen.inTurn) say('a `release` step goes inside an `eachTurn`: it lets go of the creature those steps belong to'); }
-    if (kind === 'endSpell') { if (step.endSpell !== true) say('`endSpell` is true'); if (!seen.inTurn && !seen.saveWin) say('an `endSpell` step goes inside an `eachTurn` (it ends the lasting effect those steps belong to), or in the `onSuccess` of a save in a spell that lasts ("a success ends the spell")'); }
+    if (kind === 'endSpell') { if (step.endSpell !== true) say('`endSpell` is true'); if (!seen.inTurn && !seen.saveWin) say('an `endSpell` step goes inside an `eachTurn` (it ends the lasting effect those steps belong to), or in the `onSuccess` of a save in a spell that lasts and is aimed at one creature or cast on a weapon hit ("a success ends the spell": in an area or many-target spell one success would end it for everyone)'); }
     // `revive: hitPoints` with `within`: the Hit Points it returns with, and how many minutes after its death it may be done (Revivify: 1 and 1).
     if (kind === 'revive') {
       if (!seen.reviveOk) say('a revive step is for a spell aimed at a dead creature');
@@ -1138,7 +1138,7 @@ function lintSteps(steps, say, seen = { manual: false }, under = false, inMonste
     for (const branch of BRANCHES) if (step[branch]) {
       if (branch === 'eachTurn') seen.inTurn = true;
       // A success of a save in a spell that lasts may end it (`endSpell`): the cast's own save, not a repeated one (that is in an `eachTurn`).
-      seen.saveWin = branch === 'onSuccess' && kind === 'save' && seen.eachOk ? true : (branch === 'eachTurn' ? false : wasWin);
+      seen.saveWin = branch === 'onSuccess' && kind === 'save' && seen.eachOk && seen.winOk ? true : (branch === 'eachTurn' ? false : wasWin);
       lintSteps(step[branch], say, seen, under || branch === 'onZero' || branch === 'onKill', inMonster); seen.inTurn = wasTurn; seen.saveWin = wasWin;
     }
     seen.inAttack = was;
@@ -1592,7 +1592,7 @@ function lintSpell(e, say) {
       else if (!attack && saves.size && !saves.has(e.roll)) say(`its steps make ${words.join(' and ')} when it is cast, so \`roll\` is ${[...saves].map((x) => `"${x}"`).join(' or ')}`);
     }
   }
-  const seen = lintSteps(e.effects, say, { manual: false, choiceOk: e.choice?.of === 'curse' || e.choice?.of === 'affliction' || e.choice?.of === 'shape' || e.choice?.of === 'resize' || e.choice?.of === 'water' || e.choice?.of === 'condition', hitOk: e.hit !== undefined, reviveOk: true, burstOk: true, cutOk: e.target?.wall !== undefined, commandOk: true, objectsOk: true, eachOk: isDuration(e.duration) && e.duration !== 'instant', instantOk: e.duration === 'instant' });
+  const seen = lintSteps(e.effects, say, { manual: false, choiceOk: e.choice?.of === 'curse' || e.choice?.of === 'affliction' || e.choice?.of === 'shape' || e.choice?.of === 'resize' || e.choice?.of === 'water' || e.choice?.of === 'condition', hitOk: e.hit !== undefined, reviveOk: true, burstOk: true, cutOk: e.target?.wall !== undefined, commandOk: true, objectsOk: true, eachOk: isDuration(e.duration) && e.duration !== 'instant', winOk: e.hit !== undefined || (e.target?.creature !== undefined && (e.target.creature.count ?? 1) === 1 && e.target.area === undefined), instantOk: e.duration === 'instant' });
   lintHit(e, say);
   // A spell's `escape` (#1169) ends a condition or the spell, so it needs a lasting effect to hang the part on.
   if (!(isDuration(e.duration) && e.duration !== 'instant')) walkSteps(e.effects, (st) => { if (st?.escape !== undefined && typeof st.escape === 'object') say('a spell\'s `escape` is for a spell that lasts'); });

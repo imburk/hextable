@@ -1263,7 +1263,7 @@ function saveSentence({ st, at, depth, Who, say }) {
   else if (st.half === true) this.line('It says half on a success, but it has no failure steps to halve: a success runs the success steps.', depth);
   if (succ !== undefined) {
     if (half) { this.line('The entry also lists steps for a success, but the engine never runs them: a success already runs the failure steps at half.', depth); this.bad(`Step ${at}: success steps beside half are never run.`); }
-    else { this.line('On a success:', depth); const was = this.saveWin; this.saveWin = !!this.fx && !this.mon; try { this.steps(succ, `${at}.onSuccess`, depth + 1, this.it()); } finally { this.saveWin = was; } }
+    else { this.line('On a success:', depth); const was = this.saveWin; this.saveWin = !!this.fx && !this.mon && (this.def?.hit !== undefined || (this.def?.target?.creature !== undefined && (this.def.target.creature.count ?? 1) === 1)); try { this.steps(succ, `${at}.onSuccess`, depth + 1, this.it()); } finally { this.saveWin = was; } }
   }
   if (st.onFail === undefined && succ === undefined) this.bad(`Step ${at}: a save with nothing on a failure or a success.`);
 }
@@ -1600,7 +1600,7 @@ export const STEP_SENTENCES = {
   // engine/rolls.js `endSpell`, inside an `eachTurn`.
   endSpell({ st, at, say }) {
     if (st.endSpell !== true) this.bad(`Step ${at}: \`endSpell\` is true.`);
-    if (!this.inTurn && !this.saveWin) this.bad(`Step ${at}: an endSpell step goes inside an eachTurn, or in the onSuccess of a save in a spell that lasts.`);
+    if (!this.inTurn && !this.saveWin) this.bad(`Step ${at}: an endSpell step goes inside an eachTurn, or in the onSuccess of a save in a spell that lasts and has one target or a weapon hit (a success would otherwise end it for everyone).`);
     say('The spell ends, and with it everything it put on any creature.');
   },
   // durations.js `release`, inside an `eachTurn` (Conjure Elemental).

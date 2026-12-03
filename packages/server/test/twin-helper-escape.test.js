@@ -41,11 +41,22 @@ const plain = (w) => {
   delete w.state.entities[id];
 };
 
-test("a helper naming a creature the party does not know of is refused as if it were not there", () => {
-  const { hidden } = twin(scenario, { hide, plain });
-  assert.ok(hidden.w.state.entities[GHOST]?.hidden, "the hidden creature was there");
-  assert.ok(held(hidden.w), "and its hold was never ended by the helper");
-  assert.ok(hidden.w.state.entities[GHOST].cond.restrained, "still Restrained");
-  const sent = JSON.stringify(hidden.raw.Pat);
-  assert.ok(!sent.includes("Ghost") && !sent.includes("fxGhost"), "nothing about it was sent");
-});
+const dead = (w) => { hide(w); Object.assign(w.state.entities[GHOST], { dead: true, hp: 0 }); };
+// Was there, held, then removed (its effect is gone with it, as a cure or a death ends it).
+const gone = (w) => { hide(w); delete w.state.entities[GHOST]; w.state.effects = w.state.effects.filter((fx) => fx.id !== "fxGhost"); };
+const errors = (w) => w.raw.Pat.filter((m) => m.t === "error").map((m) => m.error ?? m.message ?? m.text);
+
+for (const [name, h] of [["hidden and held", hide], ["hidden and dead", dead], ["gone", gone]]) {
+  test(`a helper naming a creature the party does not know of (${name}) is refused as if it were not there`, () => {
+    const { hidden, plain: bare } = twin(scenario, { hide: h, plain });
+    if (name === "hidden and held") { assert.ok(hidden.w.state.entities[GHOST]?.hidden); assert.ok(held(hidden.w), "its hold was never ended by the helper"); }
+    if (name === "hidden and dead") assert.equal(hidden.w.state.entities[GHOST].dead, true);
+    if (name === "gone") assert.equal(hidden.w.state.entities[GHOST], undefined);
+    const a = errors(hidden), b = errors(bare);
+    assert.equal(a.length, 2, "both attempts were refused");
+    assert.deepEqual(a, b, "the same refusal strings");
+    assert.match(String(a[0]), /can't free that creature/);
+    const sent = JSON.stringify(hidden.raw.Pat);
+    assert.ok(!sent.includes("Ghost") && !sent.includes("fxGhost"), "nothing about it was sent");
+  });
+}
