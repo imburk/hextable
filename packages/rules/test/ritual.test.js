@@ -103,13 +103,13 @@ test("a ritual can be undone: the clock and what the cast did go back", () => {
   assert.ok(!s.effects.some((x) => x.spell === "detect-magic"));
 });
 
-test("a ritual of a hidden caster leaves the clock and tells the DM alone", () => {
+test("a ritual of a hidden caster moves the clock its ten minutes and tells the DM alone", () => {
   const s = field();
   const g = ok(apply(s, { type: "spawn", monster: "goblin-warrior", at: { q: 8, r: 0 }, name: "Caster" }, DM)).events.find((e) => e.type === "spawned").id;
   Object.assign(s.entities[g], { spells: ["detect-magic"], slots: { 1: 2 }, slotsMax: { 1: 2 }, level: 5 });
   ok(apply(s, { type: "reveal", actor: g, hidden: true }, DM));
   const was = s.clock, r = ok(apply(s, { type: "cast", actor: g, spell: "detect-magic", ritual: true }, DM));
-  assert.equal(s.clock, was);
+  assert.equal(s.clock, was + 10);
   assert.equal(s.entities[g].slots[1], 2);
   const m = r.events.find((e) => e.type === "manual" && e.partial);
   assert.ok(m && /as a Ritual/.test(m.text) && /10 minutes/.test(m.text));

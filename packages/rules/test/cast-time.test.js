@@ -7,7 +7,7 @@ import { apply } from "../src/engine.js";
 import { CAST_MINUTES } from "../src/engine/casting.js";
 import { createHistory, describeStep, mark } from "../src/history.js";
 import { newGame } from "../src/scenario.js";
-import { view } from "../src/view.js";
+import { view, viewEvents } from "../src/view.js";
 import { loadWorld, indexOf, storedWorld } from "../src/worldpack.js";
 import { riverPack } from "./fixtures/world-pack.js";
 
@@ -160,16 +160,53 @@ test("a study can be undone, and its history line names no sigil, and for a mons
   assert.equal(s.clock, clock);
 });
 
-test("a creature the party does not know of takes its casting time off the clock (the clock is public), and the DM is told; a known monster moves it", () => {
+// Find Familiar and Phantom Steed (a summon, no target but their own) leave their caster hidden: a spell that aims at its caster ("self") reveals it, and the clock is the only thing players are sent.
+const hiddenCaster = (spell, slot = 1) => {
   const s = field();
   const g = ok(apply(s, { type: "spawn", monster: "goblin-warrior", at: { q: 8, r: 0 }, name: "Caster" }, DM)).events.find((e) => e.type === "spawned").id;
-  Object.assign(s.entities[g], { spells: ["glyph-of-warding"], slots: { 3: 2 }, slotsMax: { 3: 2 }, level: 5 });
+  Object.assign(s.entities[g], { spells: [spell], slots: { [slot]: 2 }, slotsMax: { [slot]: 2 }, level: 5 });
   ok(apply(s, { type: "reveal", actor: g, hidden: true }, DM));
+  return { s, g };
+};
+const castIt = (s, g, spell) => apply(s, { type: "cast", actor: g, spell, slot: 1, at: { q: 9, r: 0 } }, DM);
+
+test("a creature the party does not know of moves the clock as its casting does (W82), and the DM alone is told; a known monster moves it as ever", () => {
+  const { s, g } = hiddenCaster("find-familiar");
   const was = s.clock;
-  const r = ok(apply(s, { type: "cast", actor: g, spell: "glyph-of-warding", slot: 3, choice: "fire", at: { q: 9, r: 0 } }, DM));
-  assert.equal(s.clock, was, "the clock stays");
-  assert.ok(!r.events.some((e) => e.type === "time"));
-  assert.ok(r.events.some((e) => e.type === "manual" && e.partial && /advanceTime/.test(e.text)), "the DM is told");
-  ok(apply(s, { type: "cast", actor: g, spell: "glyph-of-warding", slot: 3, choice: "fire", at: { q: 8, r: 1 } }, DM));
-  assert.equal(s.clock, was + 60, "its cast gave it away, and a creature known to the party moves it");
+  const r = ok(castIt(s, g, "find-familiar"));
+  assert.equal(s.clock, was + 60, "the clock moves the hour");
+  assert.ok(r.events.some((e) => e.type === "time" && e.minutes === 60));
+  assert.ok(r.events.some((e) => e.type === "manual" && e.partial && e.actor === g && /moved the clock/.test(e.text)), "the DM is told");
+  const seen = viewEvents(r.events, s, PAT);
+  assert.deepEqual(seen, [{ type: "time", minutes: 60 }], "players are sent the time and nothing of the creature");
+  assert.ok(s.entities[g].hidden, "still hidden");
+  ok(apply(s, { type: "reveal", actor: g, hidden: false }, DM));
+  ok(castIt(s, g, "find-familiar"));
+  assert.equal(s.clock, was + 120, "and a creature known to the party moves it too");
+});
+
+test("what players are sent of a hidden creature's hour is what the DM's advanceTime of an hour sends them, a dying hero's saves and a lasting effect's end included", () => {
+  const mk = () => {
+    const x = hiddenCaster("find-familiar");
+    Object.assign(x.s.entities.rogue, { hp: 0, dying: true });
+    x.s.entities.rogue.cond.unconscious = true;
+    return x;
+  };
+  const a = mk(), b = mk();
+  const ra = ok(castIt(a.s, a.g, "find-familiar"));
+  const rb = ok(apply(b.s, { type: "advanceTime", minutes: 60 }, DM));
+  const seen = viewEvents(ra.events, a.s, PAT);
+  assert.ok(seen.some((e) => e.type === "deathSave" || /Death Saving/.test(JSON.stringify(e))), "the dying roll their saves");
+  assert.deepEqual(seen, viewEvents(rb.events, b.s, PAT));
+  assert.equal(a.s.clock, b.s.clock);
+});
+
+test("a monster the party does not know of that studies a circle moves the clock a minute, as advanceTime does, and the DM alone is told", () => {
+  const s = world();
+  const g = ok(apply(s, { type: "spawn", monster: "goblin-warrior", at: { q: ringAt(s).q + 1, r: ringAt(s).r }, name: "Mapper", hidden: true }, DM)).events.find((e) => e.type === "spawned").id;
+  const was = s.clock, r = ok(apply(s, { type: "study", actor: g, object: "ring" }, DM));
+  assert.equal(s.clock, was + 1);
+  assert.ok(r.events.some((e) => e.type === "manual" && e.partial && /moved the clock/.test(e.text)));
+  const seen = viewEvents(r.events, s, PAT);
+  assert.deepEqual(seen.map((e) => e.type), ["time"]);
 });

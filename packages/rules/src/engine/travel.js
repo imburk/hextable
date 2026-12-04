@@ -455,9 +455,11 @@ function study(s, a, ctx, ev) {
   const have = sigilsOf(s, e.id);
   !have.some((g) => g.node === node && g.entry === en.id) || fail(`${e.name} already knows that sigil.`);
   have.length < SIGIL_CAP || fail(`${e.name} knows ${SIGIL_CAP} sigils already.`);
-  // The clock is public: a creature the party does not know of would show itself by moving it, so its minute is left off the clock (the DM is told, and moves it if the time matters).
-  if (!unknown(s, e)) timePasses(s, ev, 1);
-  else ev.push({ type: 'manual', actor: e.id, name: 'Study', partial: true, text: `${e.name} studied the circle for a minute. The party does not know of ${e.name}, so the engine left the clock where it is (it is public): the DM moves it with advanceTime if the time matters.` });
+  // The minute moves the clock as anyone's does (DEBT W82 (1)). For a creature the party does not know of, players are sent what `advanceTime` of one minute sends and nothing of the creature
+  // (view.js leaves its own events out); the DM alone is told the clock moved because of it.
+  const quiet = unknown(s, e);
+  timePasses(s, ev, 1);
+  if (quiet) ev.push({ type: 'manual', actor: e.id, name: 'Study', partial: true, text: `${e.name} studied the circle for a minute. The party does not know of ${e.name}, so the engine moved the clock as a minute of advanceTime would: players are told the time passed and nothing of ${e.name}.` });
   const list = (own(s.world.sigils, e.id) && Array.isArray(s.world.sigils[e.id]) ? s.world.sigils[e.id] : []).filter((g) => !(isRec(g) && g.node === node && g.entry === en.id));
   list.push({ node, entry: en.id });
   (s.world.sigils ??= {})[e.id] = list;
