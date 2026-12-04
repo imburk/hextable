@@ -117,3 +117,17 @@ test('applyArmourChoice: off moves the suit to the pack, train grants its catego
   assert.deepEqual(derive(keep).record.untrained, ['Scale Mail']);
   assert.equal(untrainedSuit(train), null); assert.equal(untrainedSuit(off), null);
 });
+
+test('applyArmourChoice off: a magic suit is only unequipped (no gear entry); a full gear list makes off unavailable and changes nothing', async () => {
+  const { applyArmourChoice, untrainedSuit } = await imp('importfg.js');
+  const { SHEETS } = await import(pathToFileURL(join(here, '../../rules/test/fixtures/sheets.js')));
+  const wiz = { ...SHEETS.wizard, armour: 'scale-mail' };
+  const full = { ...wiz, gear: Array.from({ length: 60 }, (_, i) => `thing ${i}`) };
+  assert.match(untrainedSuit(full).noOff, /full/);
+  assert.deepEqual(applyArmourChoice(full, 'off'), full);
+  assert.equal(applyArmourChoice(full, 'train').trainedArmour[0], 'medium', 'the other choices still work');
+  const item = { id: 'i1', item: 'armor-plus-1', base: 'scale-mail', equipped: true };
+  const magic = { ...SHEETS.wizard, items: [item] };
+  const s = untrainedSuit(magic);
+  assert.equal(s.item, 'i1'); const off = applyArmourChoice(magic, 'off'); assert.equal(off.items[0].equipped, false); assert.deepEqual(off.gear, magic.gear);
+});
