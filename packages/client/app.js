@@ -52,7 +52,7 @@ import { initSettings } from './settings.js';
 import { aboutHTML } from './about.js';
 import { VERSION } from './shared/migrate.js';
 import { THEMES, setLook } from './themes.js';
-import { localTransport, serverTransport, savedSession, lastSession, hasSoloGame, forgetSession, forgetLastSession, forgetSolo, windowSoloKey, setWindowSoloKey, newCopyKey, SOLO_KEY, prefs, downloadTable, askDesk, askPair, usePair, askDevices, signOutOthers, openMessage, deskKey } from './transport.js';
+import { localTransport, serverTransport, savedSession, lastSession, hasSoloGame, forgetSession, forgetLastSession, forgetSolo, windowSoloKey, setWindowSoloKey, newCopyKey, SOLO_KEY, prefs, downloadTable, askDesk, askPair, usePair, askDevices, signOutOthers, removeDevice, rescueOpen, rescueDesks, rescueSignIn, openMessage, deskKey } from './transport.js';
 import { claimWriter } from './solowriter.js';
 import { Editor } from './editor.js';
 import { initQuickEntry } from './quickentry.js';
@@ -79,7 +79,7 @@ import { initMyCharacters, ROOT as SOLO_ROOT, PARTY_KEY, readSheet, classNames }
 import { levelOf } from './shared/derive.js';
 import { breathView } from './breath.js';
 import { SETTINGS, SETTING_TEXT } from './shared/engine.js';
-import { titleOf as trailTitle, loadDraft, saveDraft, keepFront, hasDraft, deskRows, deskNote, deskRefusal, deskSays, DESK_WORDS, pairCodeText, cleanPairCode, pairLeft, deviceLabel, deviceRows, devicesNote, cleanSeatCode, seatCodeText, seatLeft, seatSays } from './startflow.js';
+import { titleOf as trailTitle, loadDraft, saveDraft, keepFront, hasDraft, deskRows, deskNote, deskRefusal, deskSays, DESK_WORDS, pairCodeText, cleanPairCode, pairLeft, deviceLabel, deviceRows, devicesNote, REMOVED_NOTE, rescueRows, cleanSeatCode, seatCodeText, seatLeft, seatSays } from './startflow.js';
 import { initDefeat } from './defeat.js';
 import { initHostCard } from './hostcard.js';
 import { initConclusion, logLine, xpFact, dyingHeroes, dyingLine } from './conclusion.js';
@@ -2547,7 +2547,8 @@ let deskServer = false, deskAsk = 0;
 function showDesk() {
   const box = $('lobby-desk');
   $('lobby-pair').hidden = !deskServer || deskKey.has();                 // a browser with no key can be given one by a code from another device
-  if (!deskServer || !deskKey.has()) { box.hidden = true; hidePairing(); return; }
+  if (!deskServer || !deskKey.has()) { box.hidden = true; hidePairing(); showRescue(); return; }
+  $('lobby-rescue').hidden = true;
   const n = ++deskAsk;
   askDesk().then(({ tables }) => {
     if (n !== deskAsk) return;
@@ -2563,7 +2564,7 @@ function showDesk() {
   }, (e) => {
     if (n !== deskAsk) return;
     const how = deskRefusal(e.said);
-    if (how === 'forget') { deskKey.clear(); box.hidden = true; hidePairing(); $('lobby-pair').hidden = false; return; }      // a key the server no longer knows: this device can be added again by a code
+    if (how === 'forget') { deskKey.clear(); box.hidden = true; hidePairing(); $('lobby-pair').hidden = false; showRescue(); return; }      // a key the server no longer knows: this device can be added again by a code
     if (how === 'silent' || !e.error) { box.hidden = true; return; }
     $('lobby-desk-list').textContent = ''; $('lobby-desk-note').textContent = e.error; box.hidden = false;
   });
@@ -2572,6 +2573,28 @@ $('lobby-desk-list').onclick = (ev) => {
   const b = ev.target.closest('button.desk-row'); if (!b || $('lobby-host').disabled) return;
   const code = b.dataset.code; $('lobby-msg').textContent = '';
   lobbyAt(['My tables', `Table ${code}`, 'Connecting'], leaveWaiting); start(serverTransport(openMessage(code)));
+};
+// The localhost rescue panel: only where the server answers that this connection is local (it asks once per start screen, and only where no key is held).
+let rescueAsk = 0;
+function showRescue() {
+  const box = $('lobby-rescue'), n = ++rescueAsk; box.hidden = true;
+  if (!deskServer || deskKey.has()) return;
+  rescueOpen().then((open) => {
+    if (n !== rescueAsk || !open) return;
+    return rescueDesks().then((desks) => {
+      if (n !== rescueAsk) return;
+      const list = $('rescue-list'); list.textContent = ''; $('rescue-msg').textContent = '';
+      for (const r of rescueRows(desks)) { const li = document.createElement('li'), b = document.createElement('button'); b.type = 'button'; b.dataset.desk = r.desk; b.textContent = r.label; b.setAttribute('aria-label', `Sign this device in to ${r.text}`); li.append(b); list.append(li); }
+      if (!list.children.length) $('rescue-msg').textContent = 'No desks on this server yet.';
+      box.hidden = false;
+    });
+  }).catch(() => { /* the panel stays hidden */ });
+}
+$('rescue-list').onclick = (ev) => {
+  const b = ev.target.closest('button[data-desk]'); if (!b || b.disabled) return;
+  const all = [...$('rescue-list').querySelectorAll('button')]; all.forEach((x) => { x.disabled = true; }); $('rescue-msg').textContent = 'Signing in';
+  rescueSignIn(b.dataset.desk, deviceLabel()).then(() => { $('rescue-msg').textContent = ''; $('lobby-msg').textContent = 'This device is added. Your tables are listed below.'; showDesk(); },
+    (e) => { $('rescue-msg').textContent = e.error || deskSays(''); all.forEach((x) => { x.disabled = false; }); });
 };
 // ---------- Devices (dm-desks.md, step 4) ----------
 // "Add a device" shows a 9-digit code on this signed-in device; "Use a code" on a new one takes it and keeps the key it is given (the transport keeps it;
@@ -2591,13 +2614,19 @@ $('desk-add').onclick = () => {
   }, (e) => { hidePairing(); deskMsg(e.error || deskSays('')); }).finally(() => { b.disabled = false; });
 };
 async function showDevices(keep = '') {
+  disarmRemove();
   const list = $('desk-devices-list'); list.textContent = '';
   try {
     const { devices } = await askDevices(), rows = deviceRows(devices);
     for (const r of rows) {
       const li = document.createElement('li'), name = document.createElement('span'), when = document.createElement('span');
       name.className = 'dev-name'; name.textContent = r.current ? `${r.label} (this device)` : r.label; when.className = 'dev-when'; when.textContent = r.when;
-      li.setAttribute('aria-label', r.text); li.append(name, when); list.append(li);
+      li.setAttribute('aria-label', r.text); li.append(name, when);
+      if (r.removable) {
+        const rm = document.createElement('button'); rm.type = 'button'; rm.className = 'quiet dev-remove'; rm.textContent = 'Remove'; rm.dataset.device = r.id; rm.setAttribute('aria-label', `Remove ${r.label}`);
+        li.append(rm);
+      }
+      list.append(li);
     }
     $('desk-signout').disabled = rows.filter((r) => !r.current).length === 0; deskMsg(devicesNote(rows.length, keep));
   } catch (e) { deskMsg(e.error || deskSays('')); }
@@ -2606,6 +2635,15 @@ $('desk-devices').onclick = () => {
   const open = $('desk-devlist').hidden; signOutArmed = 0; $('desk-signout').textContent = 'Sign out other devices';
   $('desk-devlist').hidden = !open; $('desk-devices').setAttribute('aria-expanded', String(open));
   if (open) { $('desk-pairing').hidden = true; showDevices(); } else deskMsg('');
+};
+// Remove one device: two taps, as sign-out has. The id is the list's own; the first tap arms that button (and disarms any other), the second sends.
+let removeArmed = null;
+const disarmRemove = () => { if (removeArmed) { clearTimeout(removeArmed.timer); removeArmed.b.textContent = 'Remove'; removeArmed = null; } };
+$('desk-devices-list').onclick = (ev) => {
+  const b = ev.target.closest('button.dev-remove'); if (!b || b.disabled) return;
+  if (removeArmed?.b !== b) { disarmRemove(); b.textContent = 'Tap again to remove'; removeArmed = { b, timer: setTimeout(disarmRemove, 6000) }; return; }
+  disarmRemove(); b.disabled = true;
+  removeDevice(b.dataset.device).then(() => { deskMsg(REMOVED_NOTE); return showDevices(REMOVED_NOTE); }, (e) => { deskMsg(e.error || deskSays('')); b.disabled = false; });
 };
 $('desk-signout').onclick = () => {
   const b = $('desk-signout');

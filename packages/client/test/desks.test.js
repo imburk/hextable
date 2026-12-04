@@ -5,7 +5,7 @@ import { mkdtempSync, cpSync, rmSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { deskRow, deskRows, deskNote, deskSays, deskRefusal, DESK_WORDS, pairCodeText, cleanPairCode, pairLeft, deviceLabel, deviceRow, deviceRows, cleanSeatCode, devicesNote, seatCodeText, seatLeft, seatSays, SEAT_BAD } from '../startflow.js';
+import { deskRow, deskRows, deskNote, deskSays, deskRefusal, DESK_WORDS, pairCodeText, cleanPairCode, pairLeft, deviceLabel, deviceRow, deviceRows, cleanSeatCode, devicesNote, REMOVED_NOTE, rescueRows, seatCodeText, seatLeft, seatSays, SEAT_BAD } from '../startflow.js';
 
 const read = (f) => readFileSync(new URL(`../${f}`, import.meta.url), 'utf8');
 const NOW = Date.UTC(2026, 11, 4, 12, 0, 0);
@@ -247,4 +247,32 @@ test('the answer to "Sign out other devices" is not overwritten when the device 
   assert.equal(devicesNote(1), 'This is the only device.'); assert.equal(devicesNote(2), '');
   const app = read('app.js');
   assert.match(app, /showDevices\(said\)/); assert.match(app, /deskMsg\(devicesNote\(rows\.length, keep\)\)/);
+});
+
+test('only another device that has its own id can be removed: not this one, not the first device', () => {
+  const rows = deviceRows([{ id: 'desk', label: 'First device', current: false }, { id: 'abc123', label: 'Phone', current: false }, { id: 'me', label: 'Mine', current: true }], NOW);
+  assert.deepEqual(rows.map((r) => r.removable), [false, true, false]);
+  assert.equal(deviceRow({ label: 'x' }, NOW).removable, false);
+  assert.match(REMOVED_NOTE, /Sign out other devices/);
+});
+
+test('rescue rows name a desk by its tables, and say so when it has none', () => {
+  const rows = rescueRows([{ desk: 'd1', tables: [{ code: 'AAA111', name: 'Keep' }, { code: 'BBB222', name: null }], devices: 1 }, { desk: 'd2', tables: [], devices: 2 }, { desk: '' }, null, { tables: [] }]);
+  assert.deepEqual(rows.map((r) => r.desk), ['d1', 'd2']);
+  assert.equal(rows[0].label, 'Keep, Table BBB222'); assert.match(rows[1].label, /no tables/);
+  assert.deepEqual(rescueRows(undefined), []);
+  assert.equal(rescueRows([{ desk: 'd', tables: ['a', 'b', 'c', 'd'].map((n) => ({ code: n, name: n })) }])[0].label, 'a, b, c and 1 more');
+});
+
+test('the new refusals are said in the server\'s words, and the transport asks with the right frames and never shows a key', async () => {
+  assert.equal(deskSays('That device could not be removed.'), DESK_WORDS.deviceBad);
+  assert.equal(deskSays('That is not available here.'), DESK_WORDS.notHere);
+  const t = await load('transport.js');
+  const sent = [];
+  const WS = class { constructor() { setTimeout(() => this.onopen?.(), 0); } send(m) { sent.push(JSON.parse(m)); const f = sent.at(-1); setTimeout(() => this.onmessage?.({ data: JSON.stringify(f.t === 'rescue' && f.ask ? { t: 'rescue', open: true } : f.t === 'removeDevice' ? { t: 'deviceRemoved' } : { t: 'error', error: 'x' }) }), 0); } close() {} };
+  const where = { protocol: 'http:', host: 'x' };
+  assert.equal(await t.rescueOpen({ WS, where }), true);
+  assert.deepEqual(sent.at(-1), { t: 'rescue', ask: true });
+  await assert.rejects(t.removeDevice('abc', { WS, where }));       // no key held: nothing is sent
+  assert.equal(sent.length, 1);
 });

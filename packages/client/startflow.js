@@ -100,6 +100,8 @@ export const DESK_WORDS = {
   pairBad: 'That pairing code did not work.',
   pairAsk: 'A pairing code could not be made.',
   notSaved: 'The desk could not be saved. Try again.',
+  deviceBad: 'That device could not be removed.',
+  notHere: 'That is not available here.',
 };
 // One line for the list: { code, label, when, live, text }. `lastPlayed` is a time in ms or null (an archived table); `name` may be null too.
 export function deskRow(t, now = Date.now()) {
@@ -148,7 +150,8 @@ export function deviceRow(d, now = Date.now()) {
   const seen = Number.isFinite(d?.seen) && d.seen > 0 ? `last seen ${whenLine(d.seen, now)}` : 'not seen since';
   const how = d?.via === 'desk rescue' ? ' with the rescue code' : '';
   const when = `${added}${how}, ${seen}`;
-  return { id: String(d?.id ?? ''), label, when, current: d?.current === true, text: `${label}${d?.current === true ? ', this device' : ''}. ${when}` };
+  const id = String(d?.id ?? ''), current = d?.current === true;
+  return { id, label, when, current, removable: !current && id !== '' && id !== 'desk', text: `${label}${d?.current === true ? ', this device' : ''}. ${when}` };
 }
 export const deviceRows = (list, now = Date.now()) => (Array.isArray(list) ? list : []).filter((d) => d && typeof d.id === 'string').map((d) => deviceRow(d, now));
 
@@ -174,6 +177,19 @@ export function seatSays(error) {
   return 'A seat code could not be used. Check it with your DM and try again.';
 }
 
+
+// What the page says after one device is removed. It ends that device's key only: a table it already has open stays open until the seats are ended.
+export const REMOVED_NOTE = 'Removed. It needs a new code to come back. If a device is lost, use Sign out other devices.';
+
+// ---------- The localhost rescue panel (dm-desks.md, #1293): shown only where the server said this connection may ----------
+// One row for each desk the server listed: the names of its tables (a desk has no name of its own), or a plain line when it has none.
+export function rescueRows(desks) {
+  return (Array.isArray(desks) ? desks : []).filter((d) => d && typeof d.desk === 'string' && d.desk).map((d, i) => {
+    const names = (Array.isArray(d.tables) ? d.tables : []).map((t) => (typeof t?.name === 'string' && t.name.trim() ? t.name.trim() : `Table ${String(t?.code ?? '')}`));
+    const label = names.length ? names.slice(0, 3).join(', ') + (names.length > 3 ? ` and ${names.length - 3} more` : '') : `A desk with no tables (${Number(d.devices) || 0} devices)`;
+    return { desk: d.desk, label, text: `Desk ${i + 1}: ${label}` };
+  });
+}
 
 // The line under the device list. A message the page has just given (the answer to "Sign out other devices") is kept when the list is read again;
 // the list's own line only fills a blank. (Reading the list used to overwrite "Signed out 1 other device" at once.)
