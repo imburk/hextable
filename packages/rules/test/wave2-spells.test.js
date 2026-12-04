@@ -262,7 +262,7 @@ test("Flaming Sphere: a zone on the ground that saves a creature ending its turn
   assert.equal(def.school, "conjuration");
   assert.equal(def.tier, "assist");
   assert.deepEqual(lint(def), []);
-  assert.deepEqual(def.zone, { on: ["turnEnd"], move: 30 });
+  assert.deepEqual(def.zone, { on: ["turnEnd"], move: 30, touch: { objects: { ignite: true } }, light: { bright: 20, dim: 20 } });
   const s = field(), a = spawn(s, "goblin-warrior", 3, 1), b = spawn(s, "goblin-warrior", 8, 2), c = spawn(s, "goblin-warrior", 7, 0);
   for (const g of [a, b, c]) g.abil.dex = 1;
   fight(s); turnOf(s, "wizard");

@@ -732,7 +732,7 @@ class Reading {
   zone(aim) {
     const z = this.def.zone;
     if (!isObj(z) || (z.ward !== true && z.ward !== 'bar' && !Array.isArray(z.on))) return this.bad('The zone is not an object with a list `on`.');
-    this.odd(z, ['on', 'once', 'atCast', 'spare', 'budget', 'effects', 'move', 'seen', 'foes', 'hold', 'with', 'beside', 'ward', 'caster', 'still', 'drift', 'wane', 'phases', 'anchor'], 'The zone');
+    this.odd(z, ['on', 'once', 'atCast', 'spare', 'budget', 'effects', 'move', 'seen', 'foes', 'hold', 'with', 'beside', 'ward', 'caster', 'still', 'drift', 'wane', 'phases', 'anchor', 'touch', 'light'], 'The zone');
     if (z.anchor !== undefined && z.anchor !== 'caster') this.bad('The zone\'s `anchor` is not "caster".');
     if (z.move !== undefined && !isInt(z.move)) this.bad('The zone\'s `move` is not a whole number of feet.');
     if (z.budget !== undefined && !isInt(z.budget)) this.bad('The zone\'s `budget` is not a whole number.');
@@ -773,6 +773,8 @@ class Reading {
     if (z.hold === true) this.line('While a creature is Restrained by the spell it goes off on no one else: the steps wait until that creature is let go (or dies). A creature it Restrained and let go is the zone\'s no more, and the zone may take another.');
     if (isInt(z.move) && z.with === 'move') { this.num('zone.move', z.move, 'feet'); this.line(`The area is not rolled with an action: when the caster has moved at least 5 feet on its own turn, it may move the area up to ${z.move} feet, once that turn, to an unoccupied space it can see (outside a fight there is no turn: only the distance limits it). The area goes there at once. A creature newly inside it as it moves is made to save as one that entered it; one already inside is not made to save again by the move.`); }
     else if (isInt(z.move)) { this.num('zone.move', z.move, 'feet'); this.line(`As a Bonus Action the caster may roll the area up to ${z.move} feet along the ground. It stops in the first space a creature stands in, and the steps run on that creature at once.`); }
+    if (z.touch !== undefined) { if (!isObj(z.touch) || !isObj(z.touch.objects) || z.touch.objects.ignite !== true) this.bad('The zone\'s `touch` is not { objects: { ignite: true } }.'); else this.line('When the area appears, and after each roll, a flammable map object in its spaces or in the spaces it rolled over, not worn or carried, is set alight as a fire spell sets one; one the party has not found is left alone and the DM alone is told.'); }
+    if (z.light !== undefined) { if (!isObj(z.light) || ![z.light.bright ?? 0, z.light.dim ?? 0].every(isInt)) this.bad('The zone\'s `light` is not { bright, dim } in feet.'); else { this.num('zone.light.bright', z.light.bright ?? 0, 'feet'); this.num('zone.light.dim', z.light.dim ?? 0, 'feet'); this.line(`The area sheds Bright Light in a ${z.light.bright ?? 0}-foot radius and Dim Light ${z.light.dim ?? 0} feet more, from where it is now.`); } }
     if (z.drift !== undefined) {
       const d = isObj(z.drift) ? z.drift : {};
       if (!isInt(d.feet)) this.bad('The zone\'s `drift` has no whole number of feet.');

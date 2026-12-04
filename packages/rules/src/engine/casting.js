@@ -17,7 +17,7 @@ import { barriers, crosses, objectBlocks, objectDef, objectSegment } from '../wa
 import { lintMap, MAP_LIMITS } from '../map.js';
 import { boundEffect, resistFailure, savingThrow, settle, slotsFor, spellOffer } from './rolls.js';
 import { timePasses } from './travel.js';
-import { beastWhy, castReaction, CORPSE, checkEnd, confusedOnly, HOOKS, KIT, counterWindow, seesFor, damage, wardCheck, engage, oneOf, reactAgainst, resolve, startEncounter, strikesFirst, strikeStart, summonCount, summonMade, thenFight } from './resolve.js';
+import { beastWhy, castReaction, CORPSE, checkEnd, confusedOnly, HOOKS, KIT, counterWindow, seesFor, damage, igniteTouched, wardCheck, engage, oneOf, reactAgainst, resolve, startEncounter, strikesFirst, strikeStart, summonCount, summonMade, thenFight } from './resolve.js';
 import { roll } from '../rng.js';
 import { glyphStep, inscribe, planGlyph } from './glyphs.js';
 import { layPortal, planPortal } from './crossing.js';
@@ -878,16 +878,19 @@ export const handlers = {
     // One step at a time, toward the space named (the neighbour nearest it, the first found on a tie): it stops at a creature.
     const at = { q: z.origin.q, r: z.origin.r }, from = { ...z.origin };
     let met = null;
+    const passed = [];       // where the zone has been on the way (`zone.touch`): each step's cells, as it was laid out there
     while (G.dist(at, to) > 0 && !met) {
       const step = G.range(at, 1).filter((h) => G.dist(h, at) === 1).sort((p, q) => G.dist(p, to) - G.dist(q, to))[0];
       at.q = step.q; at.r = step.r;
       met = living(s).find((t) => standsIn(t, col(at), z.origin.z, G)) ?? null;
+      if (fx.touch) { const o = { q: at.q, r: at.r, z: landing(s.map, at, z.origin.z)?.z ?? ground.z }; passed.push({ hexes: areaHexes(s, e, { area: z.area, range: 1 }, o), origin: o }); }
     }
     const origin = { q: at.q, r: at.r, z: landing(s.map, at, z.origin.z)?.z ?? ground.z };
     const hexes = areaHexes(s, e, { area: z.area, range: 1 }, origin);
     ev.push({ type: 'zoneMoved', fx: fx.id, name: fx.name, by: e.id, from: { q: from.q, r: from.r }, to: { q: at.q, r: at.r }, ...(met ? { met: met.id } : {}) });
     if (met) reveal(s, met, ev);
     shiftZone(s, ev, KIT, fx, { hexes, origin }, met);
+    if (fx.touch && effectsOf(s).includes(fx)) igniteTouched(s, ev, fx, passed);       // what it rolled over, after what it did to a creature it met
     checkEnd(s, ev);
   },
   // Leave the stone (Meld into Stone): "You can use 5 feet of movement to leave the stone where you entered it, which ends the spell." In a fight that is
@@ -1644,6 +1647,9 @@ function castSpell(s, a, ctx, ev, item) {
         steps: structuredClone(zoneDef.effects ? scaleSteps({ ...sp.def, effects: zoneDef.effects }, casterLevel, slot).steps : steps), src: { name: sp.name, dc: st.dc, attack: st.attack, range: sp.range, ...(sp.area.types ? { types: [...sp.area.types] } : {}), ...(sp.level === 0 ? { cantrip: true } : {}), healMod }, last: {} };
       // `zone.anchor: "caster"` (Gust of Wind, #1189): the Line goes with its caster. `dir` is the way it points, as the offset of the space aimed at from the caster's, so it holds wherever the caster stands (engine/world.js, `followLines`).
       if (zoneDef.anchor === 'caster' && a.hex) fx.line = { dir: { q: a.hex.q - e.pos.q, r: a.hex.r - e.pos.r }, at: { ...e.pos }, cast: turnKey(s) };
+      // `zone.light` (Flaming Sphere) is kept on the effect, which players are not sent (sight.js `lightSources` reads it); `zone.touch` sets the objects it lies on alight as it appears (resolve.js `igniteTouched`).
+      if (zoneDef.light) fx.glow = { bright: zoneDef.light.bright ?? 0, dim: zoneDef.light.dim ?? 0 };
+      if (zoneDef.touch && sp.area.shape !== 'emanation') { fx.touch = structuredClone(zoneDef.touch); igniteTouched(s, ev, fx, [{ hexes, origin: fx.zone.origin }]); }
       hit = zoneDef.atCast ? targets.filter((t) => !spare.includes(t.id)) : [];
       const now = turnKey(s);
       if (now !== null) for (const t of hit) fx.zone.last[t.id] = now;     // "only once per turn": appearing counts
