@@ -244,3 +244,18 @@ test('the arena edge is a device preference carried by every theme', async () =>
   for (const t of Object.values(T.THEMES)) assert.equal(t.arenaEdge, 'edge');
   T.setLook('arenaEdge', 'dim');
 });
+
+// #1285: an outline a player is sent (`outlined.colour`) is drawn on the object: a point object gets a ring and halo, a door is wrapped, and the walls are rebuilt when it comes or goes.
+test('an outlined object is drawn with its colour, and the outline is in the signature that rebuilds the walls', () => {
+  const s = newGame(3), lv = s.map.levels[0];
+  const at = Object.keys(lv.tiles)[0].split(',').map(Number);
+  const mk = (extra = {}) => ({ id: 'cr', def: 'crate', level: lv.id, at: { q: at[0], r: at[1] }, state: 'standing', ...extra });
+  const bytes = (o) => { s.map.objects = [o]; return B.buildWalls({ map: s.map, theme, ceiling: Infinity, floorData: [], cut: null, doors: new Map() }).b.d.length; };
+  const plain = bytes(mk()), ringed = bytes(mk({ outlined: { colour: '#8844cc' } }));
+  assert.ok(ringed > plain, 'the ring and halo add geometry');
+  s.map.objects = [mk()]; const none = B.outlineSig(s.map);
+  s.map.objects = [mk({ outlined: { colour: '#8844cc' } })];
+  assert.notEqual(B.outlineSig(s.map), none);
+  assert.deepEqual(B.outlineRgb('#ff0000'), [1, 0, 0]);
+  assert.deepEqual(B.outlineRgb('nonsense'), B.outlineRgb('blue'), 'an unknown colour is the engine blue');
+});

@@ -140,6 +140,15 @@ export function tileSig(map) {
   return n;
 }
 
+// An outline (Faerie Fire, #1285): the colour a player is sent with an object (`outlined.colour`), as r, g, b in 0..1. The spell's three colours may also come by name; anything else is the engine's blue.
+const OUTLINE_NAMES = { blue: '#4a78ff', green: '#3fd16a', violet: '#9a5cf0' };
+export const outlineRgb = (colour) => {
+  const h = OUTLINE_NAMES[String(colour).toLowerCase()] ?? colour;
+  return typeof h === 'string' && /^#[0-9a-f]{6}$/i.test(h) ? hexToRgb(h) : hexToRgb(OUTLINE_NAMES.blue);
+};
+// What the walls pass draws of outlines, as text: the walls are rebuilt when it changes.
+export const outlineSig = (map) => map.objects.filter((o) => o.outlined).map((o) => `${o.id}:${o.outlined.colour}`).join();
+
 // A cell's outline in drawing units, as offsets from its centre, from the grid's own corners (`G.corners`): a unit cell has radius 1 on
 // hexes. The same outline serves every cell of a map, so it is worked out once per grid.
 const SHAPES = new WeakMap();
@@ -409,6 +418,7 @@ export function buildWalls({ map, theme: th, ceiling, floorData, cut: cutIn, doo
     const seg = objectSegment(o, G), unseen = !!objectDef(o)?.states[o.state]?.hidden;
     if (!seg) {
       const lv = map.levels.find((l) => l.id === o.level), w = G.toWorld(o.at), y = stand(map, { q: o.at.q, r: o.at.r, z: (lv?.z ?? 0) + (lv?.tiles[cellCol(o.at)]?.h ?? 0) }).y + 0.02;
+      if (o.outlined) { const oc = outlineRgb(o.outlined.colour); b.flatHex(w.x, w.z, y + 0.014, 0.52, 0.66, [...oc, 0.95]); b.flatHex(w.x, w.z, y + 0.012, 0.66, 0.92, [...oc, 0.3]); }       // a ring and a soft halo round it, under the object's own mark
       if (o.def === 'glyph') {       // #958: a glyph the viewer was sent is a faint rune: a ring and a dot (found), fainter and grey once spent, and faintest where the DM sees one the party has not found
         const a = o.state === 'spent' ? 0.22 : unseen ? 0.2 : 0.55, c = o.state === 'spent' ? [0.5, 0.5, 0.55] : [0.5, 0.45, 0.95];
         b.flatHex(w.x, w.z, y, 0.36, 0.46, [...c, a]); b.flatHex(w.x, w.z, y + 0.004, 0.16, 0.22, [...c, a]); b.flatHex(w.x, w.z, y + 0.008, 0, 0.07, [...c, a]);
@@ -431,6 +441,11 @@ export function buildWalls({ map, theme: th, ceiling, floorData, cut: cutIn, doo
     const shutCol = unseen ? [0.62, 0.3, 0.55] : (shut ? objectBlocks(o, 'sight') : closing?.blocks.includes('sight')) ? c : [0.3, 0.3, 0.32];
     if (d?.tw) { doorInfo.set(o.id, { seg, y0: baseOf(o.level), h: leaf, open: c, shut: shutCol }); continue; }
     const isShut = d ? d.v === 0 : shut;
+    if (o.outlined && !d?.tw) {       // a shut door is wrapped in the colour; an open leaf is thickened in it
+      const oc = outlineRgb(o.outlined.colour);
+      if (isShut) b.slab(seg[0], seg[1], baseOf(o.level) - 0.01, leaf + 0.06, 0.17, oc);
+      else { const [p, q] = seg, dx = q[0] - p[0], dy = q[1] - p[1]; b.slab(p, [p[0] - dy * 0.8, p[1] + dx * 0.8], baseOf(o.level) - 0.01, leaf + 0.06, 0.12, oc); }
+    }
     if (isShut) b.slab(seg[0], seg[1], baseOf(o.level), leaf, 0.07, shutCol);
     else { const [p, q] = seg, dx = q[0] - p[0], dy = q[1] - p[1]; b.slab(p, [p[0] - dy * 0.8, p[1] + dx * 0.8], baseOf(o.level), leaf, 0.05, c); }
   }

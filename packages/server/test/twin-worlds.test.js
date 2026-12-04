@@ -22,7 +22,82 @@ import { submerged } from "../../rules/src/space.js";
 import { startEffect } from "../../rules/src/durations.js";
 import { layLine } from "../../rules/src/engine/world.js";
 import { rand } from "../../rules/src/rng.js";
+import { playerView } from "../../rules/src/view.js";
 import { describe, diffStreams, twin, twinRun } from "./twin.js";
+
+// ---- an outline (#1285): Faerie Fire's colour is sent with an object the party is sent while it is in view, and only then ----
+// Under the light rule an object remembered but not in view is sent as it was last seen, and its outline (it may have ended unseen) is not part of that; and an object in a region not explored is not sent at all.
+const outline = (kind) => twin({
+  players: ["Pat"],
+  setup(w) {
+    const s = w.state;
+    for (const id of Object.keys(s.entities)) if (s.entities[id].side !== "party") delete s.entities[id];
+    for (const k of Object.keys(s.map.levels[0].tiles)) s.map.levels[0].tiles[k] = { t: "grass" };
+    s.map.regions.push({ id: "vault", name: "The vault", level: s.map.levels[0].id, hexes: Object.keys(s.map.levels[0].tiles).filter((k) => Number(k.split(",")[0]) >= 9), revealed: false });
+    s.map.levels[0].light = "dark";
+    w.must({ type: "setting", key: "sight", value: "light" });
+    w.must({ type: "setting", key: "autoEngage", value: false });
+    for (const [id, q, r] of [["fighter", -9, 1], ["rogue", -9, 2], ["cleric", -8, 0], ["wizard", -9, 0]]) w.must({ type: "place", actor: id, to: { q, r } });
+    Object.assign(s.entities.cleric, { owner: w.ids.Pat, ownerName: "Pat" });
+    const lvl = s.map.levels[0].id;
+    s.map.objects.push({ id: "mem", def: "crate", level: lvl, at: { q: 7, r: 0 }, state: "standing" }, { id: "vc", def: "crate", level: lvl, at: { q: 10, r: 0 }, state: "standing" });
+    s.map.seen = { tiles: { [lvl]: ["7,0"] }, objects: { mem: "standing" } };      // the party has seen the crate and it is out of sight now
+    w.putIn();
+  },
+  steps: [
+    (w) => {
+      const v = playerView(w.state, { role: "player", userId: w.ids.Pat });
+      const mem = v.map.objects.find((o) => o.id === "mem");
+      assert.ok(mem && mem.outlined === undefined, "the remembered crate is sent, without an outline, in both worlds");
+      assert.ok(!v.map.objects.some((o) => o.id === "vc"), "the unexplored one is not sent");
+    },
+    { by: "Pat", send: { type: "sync" } },
+    { by: "dm", act: { type: "setting", key: "pace", value: "table" }, allowError: true },
+  ],
+}, {
+  hide: (w) => {
+    const OUT = { colour: "#5b6fb5", dim: 0, fx: ["fx9"] };      // no light of its own, so the outline does not bring the crate into view: only the guard keeps it out
+    if (kind !== "unexplored") w.state.map.objects.find((o) => o.id === "mem").outlined = { ...OUT };
+    if (kind !== "remembered") w.state.map.objects.find((o) => o.id === "vc").outlined = { ...OUT };
+  },
+  plain: () => {},
+});
+test("outline: an outline on an object the party remembers but cannot see now is sent the same as with none", () => { outline("remembered"); });
+test("outline: an outline on an object in a region the party has not explored is sent the same as with none", () => { outline("unexplored"); });
+
+// A hidden foe's Faerie Fire on a crate the party sees: the outline's colour is the caster's `look.color`, which must not tell one hidden caster from another. Players are sent blue for any caster not of the party.
+const foeOutline = () => twin({
+  players: ["Pat"],
+  setup(w) {
+    const s = w.state;
+    for (const id of Object.keys(s.entities)) if (s.entities[id].side !== "party") delete s.entities[id];
+    w.must({ type: "setting", key: "autoEngage", value: false });
+    for (const [id, q, r] of [["fighter", -8, 0], ["rogue", -8, 1], ["cleric", 0, 0], ["wizard", -8, 2]]) w.must({ type: "place", actor: id, to: { q, r } });
+    Object.assign(s.entities.cleric, { owner: w.ids.Pat, ownerName: "Pat" });
+    s.map.objects.push({ id: "seen", def: "crate", level: s.map.levels[0].id, at: { q: 1, r: 1 }, state: "standing" });
+    w.putIn();
+  },
+  steps: [
+    (w) => {
+      const o = playerView(w.state, { role: "player", userId: w.ids.Pat }).map.objects.find((x) => x.id === "seen");
+      assert.deepEqual(o?.outlined, { colour: "blue" }, "the crate is seen and outlined, in the default blue, in both worlds");
+    },
+    { by: "Pat", send: { type: "sync" } },
+  ],
+}, {
+  hide: (w) => outlinedByFoe(w, "#ff0000"),
+  plain: (w) => outlinedByFoe(w, "#00ff00"),
+});
+const outlinedByFoe = (w, color) => {
+  w.must({ type: "spawn", monster: "goblin-warrior", at: { q: 12, r: -6 }, name: "Caster", hidden: true });
+  const c = byName(w, "Caster");
+  c.look = { ...(c.look ?? {}), color };
+  w.state.effects ??= [];
+  w.state.effects.push({ id: "fxo", name: "Faerie Fire", spell: "faerie-fire", source: c.id, parts: [] });
+  Object.assign(w.state.map.objects.find((o) => o.id === "seen"), { outlined: { colour: color, dim: 0, fx: ["fxo"] } });
+};
+test("outline: a hidden foe's Faerie Fire on a crate the party sees is sent in the same colour whatever the caster's look.color", () => { foeOutline(); });
+
 
 const dirs = [];
 after(() => { for (const d of dirs) rmSync(d, { recursive: true, force: true }); });
