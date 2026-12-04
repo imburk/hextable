@@ -4580,7 +4580,7 @@ const HIDDEN_BRAZIER = { id: "twin-hidden-brazier", name: "Brazier", kind: "thin
 const sphereTwin = (extra = () => {}, room = true) => {
   CONTENT.objects[HIDDEN_BRAZIER.id] = HIDDEN_BRAZIER;
   try {
-    const seen = (w) => { w.state.map.objects.push({ id: "vb", def: "brazier", level: w.state.map.levels[0].id, at: { q: 4, r: -1 }, state: "out" }); w.must({ type: "setting", key: "engageRange", value: 30 }); extra(w); };
+    const seen = (w) => { w.state.map.objects.push({ id: "vb", def: "brazier", level: w.state.map.levels[0].id, at: { q: 4, r: 0 }, state: "out" }); w.must({ type: "setting", key: "engageRange", value: 30 }); extra(w); };
     const { hidden, plain } = twin({
       players: ["Pat"],
       setup(w) {
@@ -4601,7 +4601,7 @@ const sphereTwin = (extra = () => {}, room = true) => {
         { by: "Pat", act: { type: "moveZone", actor: "wizard", to: { q: 8, r: 0 } }, allowError: true },
       ],
     }, {
-      hide: (w) => { seen(w); w.state.map.objects.push({ id: "hb", def: HIDDEN_BRAZIER.id, level: w.state.map.levels[0].id, at: { q: 5, r: 1 }, state: "hidden" }, ...(room ? [{ id: "ub", def: "brazier", level: w.state.map.levels[0].id, at: { q: 7, r: 0 }, state: "out" }] : [])); },
+      hide: (w) => { seen(w); w.state.map.objects.push({ id: "hb", def: HIDDEN_BRAZIER.id, level: w.state.map.levels[0].id, at: { q: 5, r: 0 }, state: "hidden" }, ...(room ? [{ id: "ub", def: "brazier", level: w.state.map.levels[0].id, at: { q: 7, r: 0 }, state: "out" }] : [])); },
       plain: seen,
     });
     const o = (world, id) => world.w.state.map.objects.find((x) => x.id === id);

@@ -302,13 +302,13 @@ function igniteObjects(s, ev, f, handOver) {
   if (!cast?.hexes || !caster || !area || !s.map || s.map.holding) return handOver(`${f.src.name} sets flammable objects in its area alight, which the engine cannot find on this map. The DM puts them in their burning state.`);
   igniteList(s, ev, f.actor, f.src.name, areaObjects(s, caster, { hexes: cast.hexes, origin: f.src.origin ?? null, area }));
 }
-// The core of both: put each of `objs` that can burn in its `lit` state, and tell the DM what was left (see above). `held` (a zone's touch: "not being worn or carried"): an object marked worn or carried is left, with its own note.
+// The core of both: put each of `objs` that can burn in its `lit` state, and tell the DM what was left (see above). An object marked `held` ("not being worn or carried") is left in both; `held: true` (a zone's touch) also gives it a note to the DM, the cast's step (the engine can tell from the mark) says nothing.
 function igniteList(s, ev, actor, name, objs, { held: heldToo = false } = {}) {
   const lit = [], left = [], other = [], worn = [];
   for (const o of objs) {
     const d = objectDef(o);
     if (d.states[o.state]?.hidden) { if (Object.hasOwn(d.states, 'lit')) left.push(o); continue; }
-    if (heldToo && o.held) { worn.push(o); continue; }
+    if (o.held) { if (heldToo) worn.push(o); continue; }       // worn or carried: the cast's step is told so by the mark and leaves it silently; a zone's touch names it to the DM
     if (!Object.hasOwn(d.states, 'lit')) { other.push(o); continue; }
     if (o.state === 'lit') continue;
     const plan = objectPlan(s, o, 'lit');
@@ -327,7 +327,8 @@ export function igniteTouched(s, ev, fx, places) {
   const caster = s.entities[fx.source], area = fx.zone?.area;
   if (!caster || !area || !s.map || s.map.holding) return;
   const seen = new Set(), objs = [];
-  for (const { hexes, origin } of places) for (const o of areaObjects(s, caster, { hexes, origin, area })) if (!seen.has(o)) { seen.add(o); objs.push(o); }
+  // "Touched" is the sphere's own cell (#1287), not the cells round it that its area lays out for damage: the cells are cut to the one `origin` stands on.
+  for (const { origin } of places) for (const o of areaObjects(s, caster, { hexes: [origin], origin, area })) if (!seen.has(o)) { seen.add(o); objs.push(o); }
   igniteList(s, ev, fx.source, fx.name, objs, { held: true });
 }
 
