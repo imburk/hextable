@@ -507,6 +507,7 @@ export function startEncounter(s, center, ev, radius = ARENA_RADIUS, walked = nu
       if (w !== s && Array.isArray(w.map?.objects)) w.map.objects = w.map.objects.filter((o) => o.portal?.fx !== fx.id);
     }
   }
+  delete s.restOpen;                                     // a fight ends an open Short Rest (#1238)
   s.encounter = {
     id: nextFight(s), center, radius, arena, round: 1, turn: -1, budget: null, flags: {},
     order: null, where: fightPlace(s, center), ...(opts?.owed ? { owed: structuredClone(opts.owed) } : {}),

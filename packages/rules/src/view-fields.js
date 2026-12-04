@@ -109,6 +109,7 @@ export const ZONE_AREA_FIELDS = ['shape', 'size', 'height', 'width', 'space', 'p
 // says so in one place, and `test/portable-admit.test.js` fails if it is sent.
 export const STATE_FIELDS = {
   'world.sigils': 'withheld',  // the permanent circles each creature knows the sigil of, `s.world.sigils` (known.js), raw: pack ids. `atlasView` (view.js) sends every party player the party creatures' lists alone, as the ids they were given; a monster's is the DM's
+  restOpen: 'sent',            // an open Short Rest (engine/rests.js): who may still spend Hit Point Dice; view.js sends only the creatures the party knows of
   offers: 'withheld',          // characters players have offered and the DM has not answered (engine/characters.js, offer): a sheet is the player's and the DM's until it is admitted
 };
 
