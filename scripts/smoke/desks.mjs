@@ -233,19 +233,20 @@ export default async function desks(browser, url) {
           await openMenu(dm, 'dm'); await waitShown(dm, '#dm-table .req');
           await tap(dm, '#dm-table .req button'); await wait(pat, () => window.hextable?.state?.entities);
         });
-        await run.do('"Give a new seat" shows an 8-character code to the DM, and the player is shown nothing', async () => {
+        await run.do('"Give a new seat" shows a 10-character code (2 + 4 + 4) to the DM, and the player is shown nothing', async () => {
           await wait(dm, () => document.querySelector('#dm-table .seatrow button'));
           await tap(dm, '#dm-table .seatrow button'); await wait(dm, () => document.querySelector('#dm-table .seatcode b'));
           seat = (await dm.evaluate(() => document.querySelector('#dm-table .seatcode b').textContent)).replace(/\s/g, '');
-          if (!/^[A-HJKMNP-Z2-9]{8}$/.test(seat)) throw new Error(`the code is not 8 characters of the alphabet: ${seat}`);
+          if (!/^[A-HJKMNP-Z2-9]{10}$/.test(seat)) throw new Error(`the code is not 10 characters of the alphabet: ${seat}`);
+          if (!/^[A-HJKMNP-Z2-9]{2} [A-HJKMNP-Z2-9]{4} [A-HJKMNP-Z2-9]{4}$/.test(await dm.evaluate(() => document.querySelector('#dm-table .seatcode b').textContent))) throw new Error('the code is not shown as 2, 4 and 4');
           if (await pat.evaluate((c) => document.documentElement.outerHTML.includes(c), seat)) throw new Error('the code is in the player\'s page');
           await shot(dm, `desks-seatcode-${label}`);
         });
         await run.do('a wrong code is refused in one sentence; the right one on another device seats Pat, and the old window is told', async () => {
-          await open(dev, url); await tap(dev, '#seat-open'); await dev.fill('#lobby-code', code); await dev.fill('#seat-code', 'ZZZZZZZZ'); await tap(dev, '#seat-go');
+          await open(dev, url); await tap(dev, '#seat-open'); await dev.fill('#lobby-code', code); await dev.fill('#seat-code', 'ZZZZZZZZZZ'); await tap(dev, '#seat-go');
           await wait(dev, () => /seat code did not work/.test(document.getElementById('seat-msg').textContent));
           await shot(dev, `desks-seatjoin-${label}`);
-          await dev.fill('#lobby-code', code); await dev.fill('#seat-code', seat); await tap(dev, '#seat-go');
+          await dev.fill('#lobby-code', code); await dev.type('#seat-code', seat); if (!/^[A-Z0-9]{2} [A-Z0-9]{4} [A-Z0-9]{4}$/.test(await dev.inputValue('#seat-code'))) throw new Error('the box did not group what was typed'); await tap(dev, '#seat-go');
           await wait(dev, () => window.hextable?.state?.entities, null, 12000);
           await wait(pat, () => !document.getElementById('lobby').hidden && /moved to another device/.test(document.getElementById('lobby-msg').textContent), null, 12000);
         });

@@ -47,10 +47,10 @@ const seated = (w) => {
 const giveCode = (s, name = "Pat") => { s.dm.say({ t: "reseatCode", userId: s.players[name].w.userId }); return s.dm.last("reseatCode"); };
 const reseat = (w, code, reseatCode, opts) => { const c = client(w.tables, opts); c.say({ t: "reseat", code, reseat: reseatCode }); return c; };
 
-test("the DM gets a one-time 8-character code for a member; the player reseats as the same member and the old seat is dead", () => {
+test("the DM gets a one-time 10-character code (a 2-character member part, then 8) for a member; the player reseats as the same member and the old seat is dead", () => {
   const w = world(); const s = seated(w);
   const g = giveCode(s);
-  assert.match(g.code, /^[A-HJKMNP-Z2-9]{8}$/);
+  assert.match(g.code, /^[A-HJKMNP-Z2-9]{10}$/);
   assert.equal(g.userId, s.players.Pat.w.userId);
   assert.equal(g.expires, w.clock.t + RESEAT_TTL_MS);
   assert.equal(s.dm.got.filter((m) => m.t === "reseatCode").length, 1, "answered to the DM's connection");
@@ -97,7 +97,7 @@ test("a code expires after 24 hours, to the second", () => {
 });
 
 test("every refusal is the same sentence, case and spaces are forgiven, and nothing is said of the table", () => {
-  const w = world({ limits: { reseatFailures: 99, reseatTableFailures: 99 } }); const s = seated(w);
+  const w = world({ limits: { reseatFailures: 99, reseatMemberFailures: 99 } }); const s = seated(w);
   const g = giveCode(s);
   for (const [code, r] of [[s.code, "AAAAAAAA"], [s.code, "short"], [s.code, 12], [s.code, undefined], ["ZZZZZZ", g.code], [undefined, g.code], [s.code, g.code.slice(0, 7)]]) {
     const c = reseat(w, code, r);
@@ -138,7 +138,7 @@ test("the other players are sent no code, no token and nothing new; the code is 
 });
 
 test("failure budgets: per address, then per table; a good DM and a good player are never counted", () => {
-  const w = world({ limits: { reseatTableFailures: 99 } }); const s = seated(w);
+  const w = world({ limits: { reseatMemberFailures: 99 } }); const s = seated(w);
   const g = giveCode(s);
   const addr = "10.9.9.9";
   for (let i = 0; i < DEFAULT_LIMITS.reseatFailures; i++) assert.equal(reseat(w, s.code, "ABCDEFGH", { addr }).last("error").error, RESEAT_REFUSED);
@@ -149,7 +149,7 @@ test("failure budgets: per address, then per table; a good DM and a good player 
 test("the table lockout refuses the right code in the same sentence until the window ends", () => {
   const w = world(); const s = seated(w);
   const g = giveCode(s);
-  for (let i = 0; i < DEFAULT_LIMITS.reseatTableFailures; i++) reseat(w, s.code, "ABCDEFGH");
+  for (let i = 0; i < DEFAULT_LIMITS.reseatMemberFailures; i++) reseat(w, s.code, g.code.slice(0, 2) + "AAAAAAAA", { addr: `10.6.0.${i}` });
   const locked = reseat(w, s.code, g.code);
   assert.deepEqual(locked.got, [{ t: "error", error: RESEAT_REFUSED }]);
   w.clock.t += DEFAULT_LIMITS.failureWindowMs + 1;
@@ -157,7 +157,7 @@ test("the table lockout refuses the right code in the same sentence until the wi
 });
 
 test("a good player is not counted: reseats do not use up the budgets", () => {
-  const w = world({ limits: { reseatFailures: 2, reseatTableFailures: 2 } }); const s = seated(w);
+  const w = world({ limits: { reseatFailures: 2, reseatMemberFailures: 2 } }); const s = seated(w);
   for (let i = 0; i < 4; i++) { const g = giveCode(s, i % 2 ? "Sam" : "Pat"); assert.ok(reseat(w, s.code, g.code, { addr: "10.8.8.8" }).last("welcome")); }
 });
 
@@ -299,4 +299,66 @@ test("own.mjs keeps the table file's mode", () => {
   chmodSync(join(o.dir, "ABC234.json"), 0o640);
   assert.equal(o.run("ABC234", o.b.id).code, 0);
   assert.equal(statSync(join(o.dir, "ABC234.json")).mode & 0o777, 0o640);
+});
+
+// ---- #1296: a bad guess is charged to the member it names, and an unknown part is charged to the address alone ----
+test("a bad code for member A does not lock member B's code (the lockout is per member)", () => {
+  const w = world({ limits: { reseatFailures: 99 } }); const s = seated(w);
+  const a = giveCode(s, "Pat"), b = giveCode(s, "Sam");
+  assert.notEqual(a.code.slice(0, 2), b.code.slice(0, 2), "two live codes at a table carry different member parts");
+  for (let i = 0; i < DEFAULT_LIMITS.reseatMemberFailures; i++) reseat(w, s.code, a.code.slice(0, 2) + "AAAAAAAA", { addr: `10.5.0.${i}` });
+  assert.deepEqual(reseat(w, s.code, a.code).got, [{ t: "error", error: RESEAT_REFUSED }], "A is locked, in the same sentence");
+  assert.ok(reseat(w, s.code, b.code).last("welcome"), "B is not");
+});
+
+test("an unknown member part is refused as a wrong secret is, charged to the address and to no member", () => {
+  const w = world({ limits: { reseatFailures: 4 } }); const s = seated(w);
+  const a = giveCode(s, "Pat");
+  const used = [a.code.slice(0, 2)];
+  const other = ["AB", "AC", "AD", "AE", "AF", "AG"].find((x) => !used.includes(x));
+  const addr = "10.4.0.1";
+  const unknown = reseat(w, s.code, other + "AAAAAAAA", { addr });
+  const wrong = reseat(w, s.code, a.code.slice(0, 2) + "AAAAAAAA", { addr });
+  assert.deepEqual(unknown.got, wrong.got, "the same frame");
+  assert.deepEqual(unknown.got, [{ t: "error", error: RESEAT_REFUSED }]);
+  // many unknown parts from many addresses never lock A: nothing is charged to a member
+  for (let i = 0; i < 3 * DEFAULT_LIMITS.reseatMemberFailures; i++) reseat(w, s.code, other + "AAAAAAAA", { addr: `10.4.1.${i}` });
+  assert.ok(reseat(w, s.code, a.code).last("welcome"), "A's code still works");
+  // the address budget is spent by both kinds
+  reseat(w, s.code, other + "AAAAAAAA", { addr }); reseat(w, s.code, other + "AAAAAAAA", { addr });
+  assert.equal(reseat(w, s.code, a.code, { addr }).last("error").error, LIMIT_MESSAGE, "the address is held");
+});
+
+test("a code in the older shape (eight characters, no member part) is refused, and one saved without a part is dropped at load", () => {
+  const w = world(); const s = seated(w);
+  const g = giveCode(s);
+  assert.equal(reseat(w, s.code, g.code.slice(2)).last("error").error, RESEAT_REFUSED);
+  const file = JSON.parse(w.saved[s.code]); delete file.members.find((m) => m.reseat).reseat.part;
+  const t2 = createTables({ seed: () => 5, desks: w.desks, now: () => w.clock.t, load: () => [file] });
+  assert.equal(t2.get(s.code).members.some((m) => m.reseat), false);
+});
+
+// ---- #1296: sign out does not restore archived tables; their DM tokens die when they are next read in ----
+test("sign out leaves archived tables alone, and an old DM token for one is dead once it is restored", () => {
+  const w = world(); const s = seated(w);
+  const file = JSON.parse(w.saved[s.code]);
+  // the table goes to the archive: out of memory, restorable by code only
+  let restores = 0; const archive = new Set([s.code]);
+  const lone = (restore) => createTables({ seed: () => 5, desks: w.desks, now: () => w.clock.t, load: () => [], index: () => [], loadOne: (c) => (c === s.code ? JSON.parse(JSON.stringify(file)) : null), archived: () => [...archive], restore: (c) => { restores++; archive.delete(c); return true; }, save: (t) => { w.saved[t.code] = JSON.stringify(t); } });
+  const server = lone();
+  const asker = client(server); asker.say({ t: "signOut", key: s.dmW.deskKey });
+  assert.ok(asker.last("signedOut"), "it finished");
+  assert.equal(restores, 0, "no archived table was restored for it");
+  assert.equal(server.size(), 0, "none was loaded");
+  const thief = client(server); thief.say({ t: "resume", code: s.code, token: s.dmW.token });
+  assert.equal(thief.last("welcome"), undefined, "the old DM token is refused");
+  assert.equal(restores, 1);
+  const back = client(server); back.say({ t: "open", code: s.code, key: asker.last("signedOut").key });
+  const wl = back.last("welcome"); assert.equal(wl.role, "dm"); assert.notEqual(wl.token, s.dmW.token);
+  const again = client(server); again.say({ t: "resume", code: s.code, token: wl.token });
+  assert.ok(again.last("welcome"), "the new token is not rotated again by a later read-in");
+  assert.equal(JSON.parse(w.saved[s.code]).gen, w.desks.generation(JSON.parse(w.saved[s.code]).owner), "the table says which generation its tokens are from");
+  // players' tokens are untouched
+  const pat = client(server); pat.say({ t: "resume", code: s.code, token: s.players.Pat.w.token });
+  assert.ok(pat.last("welcome"));
 });

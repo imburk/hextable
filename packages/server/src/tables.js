@@ -58,7 +58,8 @@ export function worldAssets(store) {
 const ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";   // no 0/O or 1/I/L
 const makeCode = () => Array.from({ length: 6 }, () => ALPHABET[randomInt(ALPHABET.length)]).join("");
 const makeId = () => randomBytes(9).toString("base64url");
-const makeSeatCode = () => Array.from({ length: 8 }, () => ALPHABET[randomInt(ALPHABET.length)]).join("");
+const makeSeatPart = () => Array.from({ length: 2 }, () => ALPHABET[randomInt(ALPHABET.length)]).join("");
+const makeSeatSecret = () => Array.from({ length: 8 }, () => ALPHABET[randomInt(ALPHABET.length)]).join("");
 const makeToken = () => randomBytes(24).toString("base64url");
 const cleanName = (name) => String(name ?? "").replace(/[\u0000-\u001f]/g, "").trim().slice(0, 24) || "Adventurer";
 
@@ -122,7 +123,8 @@ export const SIGNOUT_FAILED = "Signing out other devices did not finish. Try aga
 export const DEVICE_REFUSED = "That device could not be removed.";
 export const SIGNED_OUT = "This device was signed out of the desk.";
 export const RESEAT_TTL_MS = 24 * 60 * 60 * 1000;      // a reseat code is good for a day, once
-const RESEAT_CODE = /^[A-HJKMNP-Z2-9]{8}$/;           // eight characters of the table-code alphabet
+const RESEAT_CODE = /^[A-HJKMNP-Z2-9]{10}$/;          // a member part of two characters (not a secret: it says which member's code is meant) and a secret of eight, of the table-code alphabet
+const RESEAT_PART = /^[A-HJKMNP-Z2-9]{2}$/;
 const isHex64 = (h) => typeof h === "string" && /^[0-9a-f]{64}$/.test(h);
 const seatHash = (salt, code) => createHash("sha256").update(String(salt)).update(":").update(String(code)).digest();
 export const DESKS_OFF = "DM desks are not available on this server.";
@@ -239,12 +241,18 @@ export function createTables({ load = () => [], save = () => {}, loadHistory = (
     // used (the DM is told at sitting down, and imports it again). Its maps are linted by the engine whenever one is put in an action.
     if (t.world !== undefined && t.world !== null && !worldRecord(t.world)) { console.error(`Table ${t.code}: its world pack could not be read and was not used.`); t.world = null; t.worldDropped = true; }
     if (typeof t.owner !== "string") delete t.owner;           // the desk that owns the table (dm-desks.md): kept in the save, never sent to anyone
+    if (!Number.isInteger(t.gen) || t.gen < 0) delete t.gen;
+    // "Sign out other devices" does not load the desk's archived tables; it counts a generation on the desk. A table read in under an older one
+    // (an archived table coming back, or one saved before the sign-out) gets its DM tokens replaced here, before any token is compared with it.
+    const stale = typeof t.owner === "string" && desks && (t.gen ?? 0) < desks.generation(t.owner);
+    if (stale) { for (const m of Array.isArray(t.members) ? t.members : []) if (m?.role === "dm") m.token = makeToken(); t.gen = desks.generation(t.owner); }
     // A reseat code a member holds (dm-desks.md): a salted hash with its expiry. One that is not that shape, or is out of date, is dropped.
     for (const m of Array.isArray(t.members) ? t.members : []) {
       const r = m?.reseat;
-      if (r !== undefined && !(r && typeof r.salt === "string" && isHex64(r.hash) && Number(r.expires) > now())) delete m.reseat;
+      if (r !== undefined && !(r && typeof r.salt === "string" && isHex64(r.hash) && RESEAT_PART.test(r.part) && Number(r.expires) > now())) delete m.reseat;     // a code of the older shape (no part) is dropped: the DM makes another
     }
     engine.migrate(t); t.active ??= now(); tables.set(t.code, t);
+    if (stale) save(t);
     try { if (t.state && typeof t.state === "object") resyncPacks(t); } catch (err) { console.error(`Table ${t.code}: could not set its packs in the game: ${err.message}`); }     // saved tables may predate the current content ids
     // A table whose dice still come from a 32-bit seed is given a key, once, now: from here on
     // nobody can work its rolls out from the ones they see (rules rng.js). Its undo history is
@@ -513,14 +521,17 @@ export function createTables({ load = () => [], save = () => {}, loadHistory = (
     if (keep.length) online.set(m.id, new Set(keep)); else online.delete(m.id);
   }
   // "Sign out other devices" reaches the seats too: each DM seat of every table the desk owns gets a new token, and its other sockets are closed.
-  // The asker's own socket stays and is given its new token in a fresh welcome. A table that is archived is brought back to be changed.
+  // The asker's own socket stays and is given its new token in a fresh welcome. A table that is archived is left where it is (it has no socket and
+  // is not loaded): the desk's generation, counted by `desks.signOutOthers` after this, makes `adopt` replace its DM tokens when it comes back.
   // Every table is tried; false if any could not be ended (a retry is safe: it only rotates tokens again).
   function endSeats(deskId, keep) {
     let ok = true;
+    const gen = desks.generation(deskId) + 1;       // the generation this sign-out will make; a table changed here is stamped with it, so it is not changed twice
     for (const code of desks.tables(deskId)) {
      try {
-      const t = tableFor(code, { peek: true }) ?? (archivedCodes.has(code) ? tableFor(code) : undefined);
+      const t = tableFor(code, { peek: true });
       if (!t || (t.owner !== undefined && t.owner !== deskId)) continue;
+      t.gen = gen;
       let closed = 0;
       for (const m of t.members) {
         if (m.role !== "dm") continue;
@@ -620,7 +631,7 @@ export function createTables({ load = () => [], save = () => {}, loadHistory = (
             if (made && deskId) { try { desks.remove(deskId); } catch { /* the store is failing; nothing more to undo */ } }
             return error("The desk could not be saved. Try again.");
           }
-          t.owner = deskId;
+          t.owner = deskId; t.gen = desks.generation(deskId);
         }
         tables.set(code, t);
         save(t);
@@ -650,15 +661,17 @@ export function createTables({ load = () => [], save = () => {}, loadHistory = (
         const code = String(msg.code ?? "").trim().toUpperCase();
         const typed = String(msg.reseat ?? "").replace(/[\s-]/g, "").toUpperCase();
         const t = tableFor(code, { peek: true });
-        const locked = !!t && budget.blocked("reseatTable", t.code);
         const shaped = RESEAT_CODE.test(typed);
-        let hit = null;
-        for (const m of t?.members ?? []) {
-          const r = m.reseat;
-          const same = timingSafeEqual(seatHash(r?.salt ?? "", shaped ? typed : "x"), Buffer.from(isHex64(r?.hash) ? r.hash : "0".repeat(64), "hex")) && shaped && !!r && r.expires > now();
-          if (same && !locked && !hit) hit = m;
-        }
-        if (!hit || !hit.approved || hit.role !== "player") { if (t) budget.failed("reseatTable", t.code); return refuse("reseat", RESEAT_REFUSED); }
+        // The first two characters name a member. They are not a secret, so which member a guess is for is no news; what the reply and the work must not
+        // say is whether that name is real, so a part no live code carries is hashed once against a dummy and refused as a wrong secret is.
+        const part = shaped ? typed.slice(0, 2) : "";
+        const mine = (t?.members ?? []).find((m) => m.reseat && m.reseat.part === part && m.reseat.expires > now());
+        const lockKey = mine ? `${t.code}/${mine.id}` : null;
+        const locked = !!lockKey && budget.blocked("reseatMember", lockKey);
+        const r = mine?.reseat;
+        const same = timingSafeEqual(seatHash(r?.salt ?? "", shaped ? typed.slice(2) : "x"), Buffer.from(isHex64(r?.hash) ? r.hash : "0".repeat(64), "hex")) && shaped && !!r;
+        const hit = same && !locked && mine.approved && mine.role === "player" ? mine : null;
+        if (!hit) { if (lockKey) budget.failed("reseatMember", lockKey); return refuse("reseat", RESEAT_REFUSED); }
         tableFor(code);                      // being sat at counts as use
         delete hit.reseat;                   // one use
         hit.token = makeToken();
@@ -784,10 +797,15 @@ export function createTables({ load = () => [], save = () => {}, loadHistory = (
         if (me.role !== "dm") return error("Only the DM can give a new seat.");
         const m = table.members.find((x) => x.id === msg.userId && x.approved && x.role === "player");
         if (!m) return error("That player is not at the table.");
-        const code = makeSeatCode(), salt = randomBytes(8).toString("hex");
-        m.reseat = { salt, hash: seatHash(salt, code).toString("hex"), expires: now() + RESEAT_TTL_MS };
+        // The member part is told apart from every other live one at this table, so a guess names one member; a full set of parts refuses the ask.
+        const taken = new Set(table.members.filter((x) => x !== m && x.reseat && x.reseat.expires > now()).map((x) => x.reseat.part));
+        let part = null;
+        for (let i = 0; i < 50 && !part; i++) { const p = makeSeatPart(); if (!taken.has(p)) part = p; }
+        if (!part) return error("Too many seat codes are waiting at this table. Try again later.");
+        const secret = makeSeatSecret(), salt = randomBytes(8).toString("hex");
+        m.reseat = { part, salt, hash: seatHash(salt, secret).toString("hex"), expires: now() + RESEAT_TTL_MS };
         save(table);
-        conn.send({ t: "reseatCode", userId: m.id, code, expires: m.reseat.expires });
+        conn.send({ t: "reseatCode", userId: m.id, code: part + secret, expires: m.reseat.expires });
       },
       approve(msg) {
         if (me.role !== "dm") return error("Only the DM can let players in.");
@@ -1153,6 +1171,7 @@ export function createTables({ load = () => [], save = () => {}, loadHistory = (
     const t = tableFor(code);
     if (!t || typeof deskId !== "string" || !deskId || deskId.length > 64) return false;
     t.owner = deskId;
+    if (desks) t.gen = desks.generation(deskId);        // its DM tokens are good as of now
     save(t);
     return true;
   }
