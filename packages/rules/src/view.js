@@ -11,7 +11,7 @@
 // The engine never reads a view and never produces one. Design: docs/specs/hidden-information.md
 import { HEX, boxOf, gridOf, col, parse, squareAround } from './grid.js';
 import { conditionDef, visibleConditions } from './modifiers.js';
-import { effectsOf, glyphKnown } from './durations.js';
+import { glyphKnown } from './durations.js';
 import { DAMAGE_TYPES } from './content/schema.js';
 import { FT, concealed, footprint, inArea, surfaces } from './space.js';
 import { memoryOf, partyView, seenName, sightRule, tileSent } from './vision.js';
@@ -477,7 +477,7 @@ const mapCache = new WeakMap();
 // in view now, for events; `sight` is what the party sees now, for the renderer.
 // The colour of an outline as a player is sent it (#1285): the caster's own only when every effect that holds the outline was cast by one of the party (the colour is the caster's `look.color`, which would tell
 // a hidden caster apart); any other caster's is the default blue. The DM keeps the real colour on the record.
-const outlineColour = (state, o) => (o.outlined.fx ?? []).every((id) => { const fx = effectsOf(state).find((x) => x.id === id); return fx && state.entities[fx.source]?.side === 'party'; }) ? o.outlined.colour : 'blue';
+const outlineColour = (state, o) => (o.outlined.fx ?? []).every((id) => { const fx = (state.effects ?? []).find((x) => x.id === id); return fx && state.entities[fx.source]?.side === 'party'; }) ? o.outlined.colour : 'blue';
 function shownMap(state) {
   const map = state.map, rule = sightRule(state), pv = partyView(state), mem = rule === 'rooms' ? null : memoryOf(map);
   const sig = `${rule}|${pv.n}|${barriers(map).sig}|${map.regions.map((r) => `${r.id}:${r.revealed ? 1 : 0}:${r.hexes.length}`).join()}|${map.levels.map((l) => `${Object.keys(l.tiles).length}:${l.name}:${l.z}:${l.image ? JSON.stringify(l.image) : ''}`).join()}` +
