@@ -16,7 +16,7 @@ import { concludeFight } from '../rewards.js';
 import { silentAll, silentAt } from '../terrain.js';
 import { entered, flushZones, freeLeavers, snapshot, stepped, turnInZones } from '../zones.js';
 import { canSee, COVER, coverOf, hiddenFrom, inViewOf } from '../sight.js';
-import { barriers, distToSegment, objectDef, objectHexes, WALL_KINDS } from '../walls.js';
+import { barriers, distToSegment, objectDef, objectHexes, objectSegment, WALL_KINDS } from '../walls.js';
 import { LIGHTS } from '../content/lights.js';
 import { overgrow } from '../map.js';
 import { SIZES } from '../content/sizes.js';
@@ -314,6 +314,47 @@ function igniteObjects(s, ev, f, handOver) {
   if (left.length) ev.push({ type: 'manual', actor: f.actor, name: f.src.name, partial: true, text: `${f.src.name}: ${names(left)} could burn but the engine left ${left.length === 1 ? 'it' : 'them'} as ${left.length === 1 ? 'it was' : 'they were'} (not found yet, or linked to something that is, or setting ${left.length === 1 ? 'it' : 'them'} alight would change a way through or shut a creature in). The DM sets ${left.length === 1 ? 'it' : 'them'} alight if the fire would reach.` });
   if (other.length) ev.push({ type: 'manual', actor: f.actor, name: f.src.name, partial: true, text: `${f.src.name}: ${names(other)} in the area ${other.length === 1 ? 'has' : 'have'} no burning state. The DM says whether ${other.length === 1 ? 'it is' : 'they are'} flammable and starts ${other.length === 1 ? 'it' : 'them'} burning.` });
 }
+
+// The `objects` step's other op, `{ damage: true }` (Shatter: "a nonmagical object that isn't being worn or carried also takes the damage if it's in the spell's area"), once for the cast: the spell's damage
+// total (the shared roll of its first damage step, the same for every creature and every object), with no save, comes off the Hit Points of each map object the area reaches (`areaObjects`). Hit Points are the
+// placed object's `hp`, else its definition's (the first blow writes both `hp` and `maxHp`). At 0 the object goes to the state its definition `breaks` into (`setObject`, so its links follow). Left alone: an object
+// worn or carried (`held`), a magical one, one already broken, and one the party has not found (a state that is `hidden`: breaking it would show it); Poison and Psychic damage, which objects are immune to,
+// does nothing. The DM alone is told (`partial` notes) what the engine cannot do: an object with no Hit Points, one with no state to break into, one whose breaking would shut a creature in or block a way
+// (left whole), and the objects left because they are not found. Players are sent an `object` event (verb `damaged` or `broke`) only for what they can see, and never a number.
+function damageObjects(s, ev, f, handOver) {
+  const cast = ev.findLast((x) => x.type === 'cast' && x.actor === f.actor && x.spell === f.src.spell), caster = s.entities[f.actor], area = SPELLS[f.src.spell]?.area;
+  let dmg = null;
+  walkSteps(f.steps, (st, at, inAttack) => { if (!dmg && 'damage' in st && !inAttack) dmg = { st, at }; });
+  const r0 = dmg && f.shared?.[dmg.at], total = typeof r0 === 'number' ? r0 : r0?.total;
+  if (!cast?.hexes || !caster || !area || !s.map || s.map.holding || !Number.isInteger(total)) return handOver(`${f.src.name} damages the objects in its area, which the engine cannot find on this map. The DM damages the unworn, uncarried nonmagical objects there.`);
+  if (['poison', 'psychic'].includes(dmg.st.type) || total <= 0) return;
+  const noHp = [], noBreak = [], left = [], stuck = [];
+  for (const o of areaObjects(s, caster, { hexes: cast.hexes, origin: f.src.origin ?? null, area })) {
+    const d = objectDef(o);
+    if (o.held || o.magical || (d.breaks !== undefined && o.state === d.breaks)) continue;
+    if (d.states[o.state]?.hidden) { left.push(o); continue; }
+    const had = o.hp ?? d.hp;
+    if (!Number.isInteger(had)) { noHp.push(o); continue; }
+    const to = had - total <= 0 ? d.breaks : null;
+    if (to !== null && to !== undefined) {
+      // The whole plan is checked first: nothing is half done. A state that newly blocks a way, or a creature in its place, or a linked object not found yet, leaves it whole.
+      const plan = objectPlan(s, o, to);
+      if (plan.some(([x, st]) => { const xd = objectDef(x); return xd.states[x.state]?.hidden || !Object.hasOwn(xd.states, st) || (xd.states[st].blocks.includes('move') && (!xd.states[x.state].blocks.includes('move') || living(s).some((c) => col(c.pos) === col(x.at) && c.pos.z === objectZ(s, x))) && !objectSegment(x, gridOf(s.map))); })) { stuck.push(o); continue; }
+    }
+    o.maxHp ??= had;
+    o.hp = Math.max(0, had - total);
+    if (o.hp > 0) ev.push({ type: 'object', object: o.id, name: objectName(o), state: o.state, stateName: d.states[o.state].name, verb: 'damaged' });
+    else if (to === null || to === undefined) { ev.push({ type: 'object', object: o.id, name: objectName(o), state: o.state, stateName: d.states[o.state].name, verb: 'damaged' }); noBreak.push(o); }
+    else setObject(s, o, to, ev, null, 'broke');
+  }
+  const names = (xs) => xs.map(objectName).join(', '), is = (xs) => (xs.length === 1 ? 'is' : 'are'), it = (xs) => (xs.length === 1 ? 'it' : 'them');
+  const tell = (text) => ev.push({ type: 'manual', actor: f.actor, name: f.src.name, partial: true, text: `${f.src.name}: ${text}` });
+  if (left.length) tell(`${names(left)} ${is(left)} in the area but not found yet, so the engine left ${it(left)} as ${it(left)} ${is(left) === 'is' ? 'was' : 'were'}. The DM applies ${total} damage if the blast would reach ${it(left)}.`);
+  if (stuck.length) tell(`${names(stuck)} would break (${total} damage), but breaking ${it(stuck)} would change a way through, shut a creature in or change something not found yet, so the engine left ${it(stuck)} whole. The DM breaks ${it(stuck)}.`);
+  if (noBreak.length) tell(`${names(noBreak)} ${is(noBreak)} at 0 Hit Points and has nothing to break into. The DM says what is left of ${it(noBreak)}.`);
+  if (noHp.length) tell(`${names(noHp)} in the area ${noHp.length === 1 ? 'has' : 'have'} no Hit Points. The DM applies ${total} damage to ${it(noHp)} if ${noHp.length === 1 ? 'it is' : 'they are'} not worn, carried or magical.`);
+}
+function objectsStep(s, ev, f, handOver, step) { return step?.objects?.damage === true ? damageObjects(s, ev, f, handOver) : igniteObjects(s, ev, f, handOver); }
 
 // ---------- Meld into Stone (docs/specs/rules-expansion.md, "Build notes: wave 4 part 10") ----------
 // The `overgrow` step (Plant Growth), once for the cast: the grass and forest tiles of the sphere the cast event names become overgrown (map.js `overgrow`), but for the cells the cast spared
@@ -3099,5 +3140,5 @@ const seenBy = (s, c, t) => canSee(s, c, t) !== 'no' && !hiddenFrom(t, c) && !(c
 // The two KIT steps that change an ability score also work out again what was made from it (sheets.js `redrain`, #1187): rolls.js is below sheets.js and cannot.
 const drainK = (s, t, step, ev) => { const was = JSON.stringify(t.abilLost); abilityDrop(s, t, step, ev); if (JSON.stringify(t.abilLost) !== was) redrain(s, t, ev); };
 const cureK = (s, t, list, ev) => { const was = JSON.stringify(t.abilLost); const r = cure(s, t, list, ev); if (list.includes('abilityScore') && JSON.stringify(t.abilLost) !== was) redrain(s, t, ev); return r; };
-export const KIT = { endActs, seen: seenBy, resize, polymorph, meldInto, banishFrom, expelMelded, confuse, wardCheck, endWards, stabilise, shine, dispel, revive, hold, heldCondition, creatureType, whyNobody, evades, rollToHit, savingThrow, rerollSave, resistFailure, damage, dealt: dealtHit, heal, tempHp, condition, modifier, eachTurn, endSpell, arm, ward, command, imbue, grant: grantItems, judge, objectActor, objectStep, cutWall, sense, fall, push, runFrom, reveal, renew, teleport, bringAlong, bringClash, cure: cureK, abilityDrop: drainK, kill, breakConcentration, summon, overgrow: overgrowTiles, objects: igniteObjects, upfall };
+export const KIT = { endActs, seen: seenBy, resize, polymorph, meldInto, banishFrom, expelMelded, confuse, wardCheck, endWards, stabilise, shine, dispel, revive, hold, heldCondition, creatureType, whyNobody, evades, rollToHit, savingThrow, rerollSave, resistFailure, damage, dealt: dealtHit, heal, tempHp, condition, modifier, eachTurn, endSpell, arm, ward, command, imbue, grant: grantItems, judge, objectActor, objectStep, cutWall, sense, fall, push, runFrom, reveal, renew, teleport, bringAlong, bringClash, cure: cureK, abilityDrop: drainK, kill, breakConcentration, summon, overgrow: overgrowTiles, objects: objectsStep, upfall };
 
