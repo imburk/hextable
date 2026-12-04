@@ -651,19 +651,6 @@ function putIn(s, id, things, ev) {
     return x.spec ? { nameOnly: true } : {};
   });
 }
-// A `grant` step (Goodberry): `count` of a pack item put among the carried gear of the creature the step works on, each marked `from` the lasting
-// effect it is part of (durations.js `vanishItems` takes them all when the effect ends); the effect gets a part that says so. Returns false where the
-// engine cannot: no lasting effect to hang it on, no such item at this table, a creature with no sheet (its gear is names, which carry no mark: the
-// DM hands the items out and takes them back), or a sheet that cannot hold them.
-export function grantItems(s, t, step, f, ev) {
-  const fx = f?.src.fx ? effectsOf(s).find((x) => x.id === f.src.fx) : null, { item, count } = step.grant;
-  if (!fx || fx.bound || !t.sheet || !Object.hasOwn(CONTENT.items, item)) return false;
-  const made = tryLand(s, t, Array.from({ length: count }, () => ({ item, from: fx.id })), ev);
-  if (!made) return false;
-  fx.parts.push({ target: t.id, items: { item, name: CONTENT.items[item].name } });
-  ev.push({ type: 'gear', id: t.id, item: `${count > 1 ? `${count} ` : ''}${CONTENT.items[item].name}`, pack: item, why: 'granted' });
-  return true;
-}
 const roomFor = (e, things) => {
   const names = things.filter((x) => !(x.spec && e.sheet)).length;
   e.gear.length + names <= GEAR_MAX || fail(`${e.name} carries ${GEAR_MAX} things by name already.`);
