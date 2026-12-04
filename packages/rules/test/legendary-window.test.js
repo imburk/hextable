@@ -304,14 +304,36 @@ test("an offered creature that the DM's tools drop, stun or kill leaves the wind
   assert.ok(s.encounter.between, "harm to someone else leaves the window");
 });
 
-test("a legendary creature the party does not know of is offered no window", () => {
+// Owner's ruling (4 Dec, leg-12): a legendary creature the party does not know of is offered the window like a known one; the pause is the accepted tell.
+test("a legendary creature the party does not know of is offered the window like a known one", () => {
+  for (const how of ["melded", "hidden", "hiding"]) {
+    const { s, d } = dragonFight();
+    while (current(s) === d.id) end(s);
+    assert.deepEqual(offeredAfter(s, current(s)), [d.id]);
+    s.entities[d.id][how] = true;
+    assert.deepEqual(offeredAfter(s, current(s)), [d.id], `${how}: still offered`);
+    const r = end(s);
+    assert.ok(r.ok && s.encounter.between?.offered.includes(d.id), `${how}: the table waits`);
+    assert.ok(!r.events.some((e) => e.type === "turn"), `${how}: no turn began`);
+    const k = apply(s, { type: "legendary", actor: d.id, skip: true }, DM);
+    assert.ok(k.ok && !s.encounter.between, `${how}: skipped, the window closes`);
+  }
+});
+
+// A creature merged with the stone is offered like any hidden one but can do nothing: a player may not pass it over, and no option is taken for it.
+test("a melded legendary creature: a player's skip is refused, the DM's option is refused, the DM's skip passes it", () => {
   const { s, d } = dragonFight();
   while (current(s) === d.id) end(s);
-  assert.deepEqual(offeredAfter(s, current(s)), [d.id]);
   s.entities[d.id].melded = true;
-  assert.deepEqual(offeredAfter(s, current(s)), [], "melded into the stone: not known, not offered");
   const r = end(s);
-  assert.ok(r.ok && !s.encounter.between && r.events.some((e) => e.type === "turn"), "the next turn starts in the same action");
+  assert.ok(r.ok && s.encounter.between?.offered.includes(d.id), "the table waits for it");
+  const before = JSON.stringify(s);
+  const p = apply(s, { type: "legendary", actor: d.id, skip: true }, { role: "player", userId: "pat" });
+  assert.ok(!p.ok, "a player's skip is refused");
+  const o = apply(s, { type: "legendary", actor: d.id, option: "mind-invasion" }, DM);
+  assert.ok(!o.ok && /merged with the stone/.test(o.error), `the DM's option is refused: ${o.error}`);
+  assert.equal(JSON.stringify(s), before, "a refusal changes nothing");
+  assert.ok(apply(s, { type: "legendary", actor: d.id, skip: true }, DM).ok && !s.encounter.between, "the DM's skip passes it");
 });
 
 test("with the table setting legendaryWindows set to false a dragon's fight has no window", () => {
