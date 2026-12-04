@@ -178,6 +178,22 @@ function endWall(s, ev, fx, rec) {
   if (!left.length) return;
   s.map.walls = s.map.walls.filter((w) => !left.includes(w));
 }
+// The marks an `objects: { outline }` step set (Faerie Fire) come off the objects, whenever the effect ends (Concentration broken, dismissed, time): each placed object this effect marked loses its id from `outlined.fx`, and the mark
+// goes when no effect holds it (another Faerie Fire that still lasts keeps it). An object the DM took off the map is skipped. A map that is not the one in play (the party went elsewhere) is left to the DM, in a note only the DM is sent.
+// Nothing is sent to players: they were never sent the mark.
+function endOutline(s, ev, fx) {
+  const rec = fx.outlined;
+  if (s.map?.id !== rec.map || !Array.isArray(s.map.objects)) {
+    if (rec.ids.length) ev?.push({ type: 'manual', actor: fx.source, name: fx.name, text: `${fx.name} ended, but the map it outlined objects on is not the one in play, so the engine left the marks. The DM takes the outlines off.`, partial: true });
+    return;
+  }
+  const mine = new Set(rec.ids);
+  for (const o of s.map.objects) {
+    if (!mine.has(o.id) || !o.outlined) continue;
+    o.outlined.fx = (o.outlined.fx ?? []).filter((x) => x !== fx.id);
+    if (!o.outlined.fx.length) delete o.outlined;
+  }
+}
 // What a `grant` step put in hands (Goodberry) vanishes with its effect, wherever it has gone: every item marked `from` this effect's id, on a character's sheet
 // (a creature's `gear` holds names only, so it cannot be marked: the DM was told at the grant), or lying in a pile, in the place in play or a parked one.
 // The holder of one of its own is told (a `gear` event, which a player is sent only for a creature of theirs); nothing is said of a creature or a pile the party does not know of.
@@ -238,6 +254,7 @@ export function endEffect(s, ev, fx, why) {
   const secret = fx.glyph && !glyphKnown(s, fx);          // asked before the glyph's objects come off the map: the players are not told a hidden glyph's effect ended
   s.effects = s.effects.filter((x) => x !== fx);
   for (const p of fx.parts) endPart(s, ev, fx, p);
+  if (fx.outlined) endOutline(s, ev, fx);
   ev.push({ type: 'effectEnd', fx: fx.id, name: fx.name, source: fx.source, targets: targetsOf(fx), why, ...(secret ? { hiddenGlyph: true } : {}), ...(fx.kid ? { kid: true } : {}) });
   // What the spell does when it ends, to the creatures it marked (an `afterEnd` step: Haste's lethargy), once the effect is gone: however it ended.
   for (const m of fx.after ?? []) ON.after?.(s, ev, fx, m, starting === m.target);
