@@ -5,7 +5,7 @@ import { mkdtempSync, cpSync, rmSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { deskRow, deskRows, deskNote, deskSays, deskRefusal, DESK_WORDS, pairCodeText, cleanPairCode, pairLeft, deviceLabel, deviceRow, deviceRows, cleanSeatCode, seatCodeText, seatLeft, seatSays, SEAT_BAD } from '../startflow.js';
+import { deskRow, deskRows, deskNote, deskSays, deskRefusal, DESK_WORDS, pairCodeText, cleanPairCode, pairLeft, deviceLabel, deviceRow, deviceRows, cleanSeatCode, devicesNote, seatCodeText, seatLeft, seatSays, SEAT_BAD } from '../startflow.js';
 
 const read = (f) => readFileSync(new URL(`../${f}`, import.meta.url), 'utf8');
 const NOW = Date.UTC(2026, 11, 4, 12, 0, 0);
@@ -240,4 +240,11 @@ test('the DM\'s seat codes are kept in memory only: not in storage, not in a rep
   assert.doesNotMatch(app, /(prefs|localStorage|sessionStorage)\.[a-z]+\([^)]*seatCodes/);
   assert.match(app, /const seatCodes = new Map\(\)/); assert.match(app, /seatCodes\.clear\(\)/);
   assert.doesNotMatch(read('transport.js'), /console\.[a-z]+\([^)]*(reseat|seat code)/i);
+});
+
+test('the answer to "Sign out other devices" is not overwritten when the device list is read again', () => {
+  assert.equal(devicesNote(1, 'Signed out 1 other device. They need a new code to come back.'), 'Signed out 1 other device. They need a new code to come back.');
+  assert.equal(devicesNote(1), 'This is the only device.'); assert.equal(devicesNote(2), '');
+  const app = read('app.js');
+  assert.match(app, /showDevices\(said\)/); assert.match(app, /deskMsg\(devicesNote\(rows\.length, keep\)\)/);
 });

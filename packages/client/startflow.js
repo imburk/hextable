@@ -174,3 +174,7 @@ export function seatSays(error) {
   return 'A seat code could not be used. Check it with your DM and try again.';
 }
 
+
+// The line under the device list. A message the page has just given (the answer to "Sign out other devices") is kept when the list is read again;
+// the list's own line only fills a blank. (Reading the list used to overwrite "Signed out 1 other device" at once.)
+export const devicesNote = (count, keep = '') => keep || (count > 1 ? '' : 'This is the only device.');
