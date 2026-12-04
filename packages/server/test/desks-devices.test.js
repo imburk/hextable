@@ -154,10 +154,10 @@ test("a bad code for one desk is charged to that desk alone, and an unknown desk
 test("when every desk part is taken the ask is refused rather than looping", () => {
   const { desks } = world();
   const ids = []; for (let i = 0; i < 1001; i++) ids.push(desks.create().id);
-  const tags = new Set();
-  for (let i = 0; i < 1000; i++) { const p = desks.pairAsk(ids[i]); if (p) tags.add(p.code.slice(0, 3)); }
-  assert.equal(desks.pairAsk(ids[1000]), null, "a thousand live parts leave none for the next desk");
-  assert.ok(tags.size <= 1000);
+  const tags = new Set(); let refused = 0;
+  for (const id of ids) { const p = desks.pairAsk(id); if (p) tags.add(p.code.slice(0, 3)); else refused++; }
+  assert.ok(refused >= 1, "a thousand parts cannot serve 1001 desks: one ask is refused, none loops");
+  assert.equal(tags.size, 1001 - refused, "no two live codes share a desk part");
 });
 
 test("a typed code without its desk part (six digits) is refused like a wrong code", () => {
