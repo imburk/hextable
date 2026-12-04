@@ -5206,40 +5206,45 @@ test("desks: a DM whose desk owns a second table is sent to players the same as 
 });
 
 // ---- desks: a DM pairs a second device (DM desks, step 4) ----
-// Plain world: the DM only resumes by token. Hidden world: the DM asks for a pairing code, a new device types it, another desk device is signed out,
-// a local rescue connection makes a second code, and the new device then opens this table with its own device key. Players are sent the same bytes in
-// both: the DM's second window sends them the same fresh lobby whatever key it came in with, and nothing of pairing, devices or rescue reaches them.
-// Without the guard (a device or desk field put into the lobby, the welcome or the view) the hidden world's players are sent a field the plain world's
-// are not, and this test fails.
-test("desks: players are sent the same bytes while the DM pairs a device and opens the table with it", () => {
+// Plain world: the DM only resumes by token. Hidden world: the DM, seated at the table with both players, asks for a pairing code ON ITS OWN SEATED
+// CONNECTION and lists devices there, while a new device types the code, another is signed out, a local rescue connection makes a second code, and the
+// new device opens this table with its device key. Players' lobby, welcome, update and error frames are compared throughout. Without the guard (a
+// device or desk field put into the lobby, the welcome or the view) the hidden world's players are sent a field the plain world's are not, and this fails.
+test("desks: players are sent the same bytes while the seated DM pairs a device and opens the table with it", () => {
   const { hidden, plain } = twin({
     players: ["Pat", "Sam"],
     mask: (w) => [w.last("dm", "welcome").desk],
     tables: () => ({ desks: createDesks({ dir: (() => { const d = mkdtempSync(join(tmpdir(), "hextable-twin-desks-")); dirs.push(d); return d; })(), log() {} }) }),
     steps: [
       { by: "Pat", send: { t: "sync" } },
+      (w) => { if (w.pairing) w.say("dm", { t: "pair", key: w.last("dm", "welcome").deskKey }); },      // from the seated DM's own connection
+      { by: "Sam", send: { t: "history", limit: 20 } },
       (w) => {
         const sink = () => { /* the DM's second window; players' streams are what is compared */ };
         const token = w.last("dm", "welcome").token;
         if (w.deviceKey) w.tables.connect({ addr: "10.2.2.5", send: sink }).receive({ t: "open", code: w.code, key: w.deviceKey });
         else w.tables.connect({ addr: "10.2.2.5", send: sink }).receive({ t: "resume", code: w.code, token });
       },
-      { by: "Sam", send: { t: "history", limit: 20 } },
+      (w) => { if (w.pairing) w.say("dm", { t: "devices", key: w.last("dm", "welcome").deskKey }); },
+      // A player's second window resumes with their own token: that welcome, and the lobby and view after it, are recorded in Pat's stream and compared too.
+      (w) => {
+        const token = w.last("Pat", "welcome").token;
+        w.tables.connect({ addr: "10.2.2.4", send: (m) => { const text = JSON.stringify(m); w.streams.Pat.push({ text, step: { label: "Pat's second window" } }); w.raw.Pat.push(JSON.parse(text)); } }).receive({ t: "resume", code: w.code, token });
+      },
       { by: "Pat", send: { t: "sync" } },
     ],
   }, {
     hide: (w) => {
+      w.pairing = true;
       const ask = (msg, opts = {}) => { const got = []; w.tables.connect({ addr: opts.addr ?? "10.2.2.1", ...(opts.rescue && { rescue: true }), send: (m) => got.push(m) }).receive(msg); return got; };
       const deskKey = w.last("dm", "welcome").deskKey;
       const code = ask({ t: "pair", key: deskKey }).find((m) => m.t === "pair").code;
       const first = ask({ t: "pairUse", code, label: "Laptop" }).find((m) => m.t === "paired").key;
-      const other = ask({ t: "pairUse", code: ask({ t: "pair", key: deskKey }).find((m) => m.t === "pair").code, label: "Tablet" }).find((m) => m.t === "paired").key;
       ask({ t: "pairUse", code: "000000" });                                   // a refused code, too
       ask({ t: "devices", key: first });
       const rescued = ask({ t: "rescue" }, { rescue: true });                 // the local last resort lists the desks and makes a code
       const rc = ask({ t: "rescue", desk: rescued.find((m) => m.t === "rescue").desks[0].desk }, { rescue: true }).find((m) => m.t === "pair").code;
       w.deviceKey = ask({ t: "pairUse", code: rc, label: "Phone" }).find((m) => m.t === "paired").key;
-      assert.ok(other);
       ask({ t: "signOut", key: w.deviceKey });                                // the other devices end; this one keeps working
     },
   });

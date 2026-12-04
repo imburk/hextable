@@ -382,3 +382,13 @@ test("no key and no code in a log line: a store that cannot be written logs the 
   assert.ok(lines.length > 0);
   assert.ok(!lines.join("\n").includes(key) && !lines.join("\n").includes(`"${p.code}"`));
 });
+
+test("pair, devices and signOut are answered on a seated DM's own connection; pairUse and rescue are not", () => {
+  const { tables } = world();
+  const c = client(tables); c.say({ t: "host", name: "Dana" });
+  const w = c.last("welcome");
+  c.say({ t: "pair", key: w.deskKey }); assert.match(c.last("pair").code, /^\d{6}$/);
+  c.say({ t: "devices", key: w.deskKey }); assert.equal(c.last("devices").devices.length, 1);
+  c.say({ t: "pairUse", code: "123456" }); assert.equal(c.last("error").error, "You are already at a table.");
+  c.say({ t: "signOut", key: w.deskKey }); assert.ok(c.last("signedOut").key);
+});
