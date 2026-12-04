@@ -2792,7 +2792,7 @@ test("legendary: a hidden legendary creature in a fight's order pauses the table
 // Two arms. Mind Invasion (a `manual` option: the DM's note, nothing is rolled or moved) passes. Pounce on a hidden creature of the party's side is a `todo`: the
 // `damage` event on a creature the party does not know of is sent with its id and `hp` (view.js `viewEvents`, case 'damage': the same for any hidden creature's blow on a
 // hidden one, not specific to legendary actions); the fix is in view.js, outside this issue's files.
-for (const [how, todo] of [["takes Mind Invasion", false], ["pounces on a hidden creature", "view.js sends a `damage` event on a target the party does not know of (id and hp); reported with the leg-12 work"]]) test(`legendary: a hidden dragon that skips and one that ${how} are sent the same bytes`, todo ? { todo } : {}, () => {
+for (const [how, todo] of [["takes Mind Invasion", false], ["pounces on a hidden creature", "view.js sends a `damage` event on a target the party does not know of (id and hp); issue #1269 (DEBT T165)"]]) test(`legendary: a hidden dragon that skips and one that ${how} are sent the same bytes`, todo ? { todo } : {}, () => {
   const setup = (w) => {
     for (const [n, id] of [["Pat", "fighter"], ["Sam", "cleric"]]) w.state.entities[id].owner = w.ids[n];
     w.must({ type: "setting", key: "autoEngage", value: false });
