@@ -146,3 +146,7 @@ button.ap-ch.off { border-style: dashed; } button.ap-ch.off .ap-ch-t { opacity: 
 .ap-pin { flex: 0 0 44px; min-width: 44px; min-height: 48px; padding: 0; font-size: 20px; line-height: 1; border: 1px solid var(--line); border-radius: var(--radius); background: transparent; color: var(--muted); }
 .ap-pin.on { color: var(--accent); border-color: var(--accent); }
 .ap-ready .ap-row { border-left: 3px solid var(--accent); }
+/* #1249 The spell finder: a field above the list, only for a long list; it never takes focus by itself. 16px text so a phone does not zoom in. */
+.ap-find { margin: 0 0 6px; } .ap-find[hidden] { display: none; }
+.ap-find input { width: 100%; box-sizing: border-box; min-height: 44px; padding: 0 10px; font-size: 16px; border-radius: var(--radius); border: 1px solid var(--border, currentColor); background: var(--panel-2); color: inherit; }
+.ap-unfit { font-weight: 600; color: var(--warn, var(--accent)); }
