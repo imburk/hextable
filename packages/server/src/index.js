@@ -5,6 +5,7 @@
 //   DATA_DIR   where tables are saved between restarts (default ./data)
 //   TIMELINE_CAP  timeline entries kept besides chronicle entries (default 5000)
 //   TRUST_PROXY, CLIENT_IP_HEADER   how to find the client address behind a proxy (default: socket address only)
+//   DESK_LOCALHOST_RESCUE=1   opt in to the localhost last resort for DM desks (docs/specs/dm-desks.md); always off when TRUST_PROXY or CLIENT_IP_HEADER is set. `node scripts/desk-rescue.mjs` is the way back in on a hosted server.
 //   LIMIT_*    abuse and size limits, see limits.js and the README (defaults are the production values)
 //   FEEDBACK_GITHUB_REPO, FEEDBACK_GITHUB_TOKEN   optional: also file player feedback (POST /feedback) as GitHub issues, see feedback.js; the same pair files engine crashes (label `crash`), see crashes.js
 //   Crash bundles are kept in DATA_DIR/crashes (the last 100; never served), the kinds of crash filed in DATA_DIR/crash-issues.json.
@@ -33,7 +34,7 @@ import { createFeedback, feedbackRoute } from "./feedback.js";
 import { createJournal, journalFromEnv } from "./journal.js";
 import { clientErrorRoute, createCrashes } from "./crashes.js";
 import { createStore } from "./store.js";
-import { createDesks } from "./desks.js";
+import { createDesks, rescueAllowed } from "./desks.js";
 import { backupDue, backupRunning, realish, runBackup } from "./backup.js";
 import { buildInfo } from "./build-info.js";
 
@@ -318,6 +319,7 @@ server.on("upgrade", (req, socket) => {
   const peer = { send: (text) => ws.send(text), code: null, role: null, userId: null, approved: false, report: null, at: 0 };
   const session = tables.connect({
     addr,
+    rescue: rescueAllowed(req, process.env),       // the localhost last resort (dm-desks.md): decided here, from this request alone
     send(msg) {
       if (msg.t === "welcome") {
         if (seat) sit(seat, -1);

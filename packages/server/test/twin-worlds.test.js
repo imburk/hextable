@@ -5204,3 +5204,47 @@ test("desks: a DM whose desk owns a second table is sent to players the same as 
   assert.equal(plain.w.t.owner, undefined);
   assert.equal(plain.w.second, undefined);
 });
+
+// ---- desks: a DM pairs a second device (DM desks, step 4) ----
+// Plain world: the DM only resumes by token. Hidden world: the DM asks for a pairing code, a new device types it, another desk device is signed out,
+// a local rescue connection makes a second code, and the new device then opens this table with its own device key. Players are sent the same bytes in
+// both: the DM's second window sends them the same fresh lobby whatever key it came in with, and nothing of pairing, devices or rescue reaches them.
+// Without the guard (a device or desk field put into the lobby, the welcome or the view) the hidden world's players are sent a field the plain world's
+// are not, and this test fails.
+test("desks: players are sent the same bytes while the DM pairs a device and opens the table with it", () => {
+  const { hidden, plain } = twin({
+    players: ["Pat", "Sam"],
+    mask: (w) => [w.last("dm", "welcome").desk],
+    tables: () => ({ desks: createDesks({ dir: (() => { const d = mkdtempSync(join(tmpdir(), "hextable-twin-desks-")); dirs.push(d); return d; })(), log() {} }) }),
+    steps: [
+      { by: "Pat", send: { t: "sync" } },
+      (w) => {
+        const sink = () => { /* the DM's second window; players' streams are what is compared */ };
+        const token = w.last("dm", "welcome").token;
+        if (w.deviceKey) w.tables.connect({ addr: "10.2.2.5", send: sink }).receive({ t: "open", code: w.code, key: w.deviceKey });
+        else w.tables.connect({ addr: "10.2.2.5", send: sink }).receive({ t: "resume", code: w.code, token });
+      },
+      { by: "Sam", send: { t: "history", limit: 20 } },
+      { by: "Pat", send: { t: "sync" } },
+    ],
+  }, {
+    hide: (w) => {
+      const ask = (msg, opts = {}) => { const got = []; w.tables.connect({ addr: opts.addr ?? "10.2.2.1", ...(opts.rescue && { rescue: true }), send: (m) => got.push(m) }).receive(msg); return got; };
+      const deskKey = w.last("dm", "welcome").deskKey;
+      const code = ask({ t: "pair", key: deskKey }).find((m) => m.t === "pair").code;
+      const first = ask({ t: "pairUse", code, label: "Laptop" }).find((m) => m.t === "paired").key;
+      const other = ask({ t: "pairUse", code: ask({ t: "pair", key: deskKey }).find((m) => m.t === "pair").code, label: "Tablet" }).find((m) => m.t === "paired").key;
+      ask({ t: "pairUse", code: "000000" });                                   // a refused code, too
+      ask({ t: "devices", key: first });
+      const rescued = ask({ t: "rescue" }, { rescue: true });                 // the local last resort lists the desks and makes a code
+      const rc = ask({ t: "rescue", desk: rescued.find((m) => m.t === "rescue").desks[0].desk }, { rescue: true }).find((m) => m.t === "pair").code;
+      w.deviceKey = ask({ t: "pairUse", code: rc, label: "Phone" }).find((m) => m.t === "paired").key;
+      assert.ok(other);
+      ask({ t: "signOut", key: w.deviceKey });                                // the other devices end; this one keeps working
+    },
+  });
+  assert.ok(hidden.w.deviceKey, "the hidden case happened: a device was paired by rescue");
+  const listed = []; hidden.w.tables.connect({ addr: "10.2.2.9", send: (m) => listed.push(m) }).receive({ t: "devices", key: hidden.w.deviceKey });
+  assert.equal(listed.find((m) => m.t === "devices").devices.length, 1, "and the others were signed out");
+  assert.equal(plain.w.deviceKey, undefined);
+});

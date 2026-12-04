@@ -112,6 +112,9 @@ const NO_BUDGET = { blocked: () => false, failed() {} };
 export const DESK_REFUSED = "That desk key is not recognised.";
 export const OPEN_REFUSED = "That table is not on this desk.";
 export const CLAIM_REFUSED = "That table could not be claimed.";
+export const PAIR_REFUSED = "That pairing code did not work.";
+export const PAIR_ASK_REFUSED = "A pairing code could not be made.";
+export const RESCUE_REFUSED = "That is not available here.";
 export const DESKS_OFF = "DM desks are not available on this server.";
 const digest = (s) => createHash("sha256").update(String(s)).digest();
 // The action journal (journal.js, #659) is told of every accepted action; with none given the calls do nothing.
@@ -485,7 +488,8 @@ export function createTables({ load = () => [], save = () => {}, loadHistory = (
     for (const m of t.members) { const hit = timingSafeEqual(digest(m.token), want); if (hit && !found) found = m; }
     return found;
   }
-  const deskOf = (key) => (desks && typeof key === "string" && key.length <= 128 ? desks.authenticate(key) : null);
+  const who = (key) => (desks && typeof key === "string" && key.length <= 128 ? desks.identify(key) : null);
+  const deskOf = (key) => who(key)?.desk ?? null;
   // Does this desk own the code? Its own list says so, or the table's save does (a list that lost the entry is mended on open).
   const ownedBy = (id, code) => desks.tables(id).includes(code) || tableFor(code, { peek: true })?.owner === id;
   // The desk's tables for the start screen. A table that is gone is left out; an archived one is listed by code alone.
@@ -621,6 +625,65 @@ export function createTables({ load = () => [], save = () => {}, loadHistory = (
         if (!desks.addTable(id, code)) return error("That desk has no room for another table.");
         if (t.owner !== id) setOwner(code, id);
         conn.send({ t: "claimed", code });
+      },
+      // ---- devices and getting back in (dm-desks.md, step 4). All for a connection that is not seated; keys and codes travel only in these frames. ----
+      // A signed-in desk asks for a 6-digit code to type on a new device. One sentence refuses it whatever the cause (a bad key, a desk locked after
+      // bad codes, a desk with no room for another device); only a bad key costs the address a failure.
+      pair(msg) {
+        if (!desks) return error(DESKS_OFF);
+        if (held("desk")) return;
+        const id = deskOf(msg.key);
+        if (!id) return refuse("desk", PAIR_ASK_REFUSED);
+        if (budget.blocked("pairDesk", id)) return error(PAIR_ASK_REFUSED);
+        const made = desks.pairAsk(id);
+        if (!made) return error(PAIR_ASK_REFUSED);
+        conn.send({ t: "pair", code: made.code, expires: made.expires });
+      },
+      // A new device types the code. A wrong, spent, out-of-date or locked-out code is refused in the same sentence. Every miss is charged to this
+      // address and to each desk that holds a live code, so a run of guesses at a six-digit code locks those codes out.
+      pairUse(msg) {
+        if (!desks) return error(DESKS_OFF);
+        if (held("pair")) return;
+        const code = String(msg.code ?? "").replace(/\s/g, "");
+        const live = desks.pairLive();
+        let made = null;
+        try { made = desks.redeem(code, { label: msg.label, locked: (id) => budget.blocked("pairDesk", id) }); } catch { made = null; }
+        if (!made) { for (const id of live) budget.failed("pairDesk", id); return refuse("pair", PAIR_REFUSED); }
+        conn.send({ t: "paired", key: made.key });
+      },
+      // The desk's devices (when each was added and last seen); the asker's own is marked.
+      devices(msg) {
+        if (!desks) return error(DESKS_OFF);
+        if (held("desk")) return;
+        const list = typeof msg.key === "string" && msg.key.length <= 128 ? desks.deviceList(msg.key) : null;
+        if (!list) return refuse("desk", DESK_REFUSED);
+        conn.send({ t: "devices", devices: list });
+      },
+      // Every other device is signed out and the desk key is replaced; the asker keeps working (with the new desk key in the answer, if it held the desk key).
+      signOut(msg) {
+        if (!desks) return error(DESKS_OFF);
+        if (held("desk")) return;
+        if (!deskOf(msg.key)) return refuse("desk", DESK_REFUSED);
+        let r = null;
+        try { r = desks.signOutOthers(msg.key); } catch { return error("The desk could not be saved. Try again."); }
+        if (!r) return refuse("desk", DESK_REFUSED);
+        conn.send({ t: "signedOut", removed: r.removed, ...(r.key && { key: r.key }) });
+      },
+      // The last resort, only for a connection the server marked as local (index.js: the setting is on, no proxy, a loopback peer, a localhost Host,
+      // no forwarded header, a loopback Origin). Every other connection, and an unknown desk, gets one sentence. With no `desk` it lists the desks by
+      // their tables; with one it makes a pairing code for it.
+      rescue(msg) {
+        if (held("rescue")) return;
+        if (conn.rescue !== true || !desks) return refuse("rescue", RESCUE_REFUSED);
+        if (msg.desk === undefined) {
+          const all = desks.ids().slice(0, 100).map((id) => ({ desk: id, tables: deskTables(id).map((x) => ({ code: x.code, name: x.name })), devices: desks.devices(id).length }));
+          return conn.send({ t: "rescue", desks: all });
+        }
+        const id = typeof msg.desk === "string" ? msg.desk : "";
+        if (!desks.has(id) || budget.blocked("pairDesk", id)) return refuse("rescue", RESCUE_REFUSED);
+        const made = desks.pairAsk(id);
+        if (!made) return refuse("rescue", RESCUE_REFUSED);
+        conn.send({ t: "pair", code: made.code, expires: made.expires });
       },
       approve(msg) {
         if (me.role !== "dm") return error("Only the DM can let players in.");

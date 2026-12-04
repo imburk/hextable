@@ -1,6 +1,6 @@
 # Spec: DM desks
 
-Status: draft, agreed in outline by the design owner on 4 December 2026 (issue #1275). Build steps 1 (the desks store and `owner` in a table's save) and 2 (the protocol) are built; steps 3 to 5 are not.
+Status: draft, agreed in outline by the design owner on 4 December 2026 (issue #1275). Build steps 1 (the desks store and `owner` in a table's save), 2 (the protocol) and 4 (devices and getting back in, server side) are built; steps 3 and 5 are not (step 4's client is in its pull request).
 
 A DM today holds a table by one secret, the seat token the browser keeps in `sessionStorage` and copies to `localStorage` as a suggestion. Clear the browser or change device and the DM seat is gone, though the table is still on the server. A **desk** is a DM identity kept on the server so that a DM can always come back to their tables, from any device, with no email and no password.
 
@@ -89,3 +89,11 @@ Nothing new. A player's `welcome`, `lobby`, `update` and error frames are byte-i
 - `resume` compares the token with every member's by SHA-256 and `timingSafeEqual`, with no early exit.
 - `host` writes the desk before the table, so a desk that cannot be saved leaves no table. Without `desks` wired, `host` is as it was.
 - The twin is in `twin-worlds.test.js` ("desks:"); it fails if `owner` is put into the lobby message.
+
+### Build notes, step 4 (devices and getting back in, server)
+
+- Messages `pair`, `pairUse`, `devices`, `signOut`, `rescue` (README protocol). A pairing code is six digits from `crypto.randomInt`, held in memory as a salted SHA-256 with its expiry (a restart voids it), one live code per desk. `pairUse` compares the typed code against every live code with `timingSafeEqual` and no early exit.
+- The desk's own key is listed as "First device". Only the asker's own pairing result carries a key: `paired`, the desk-key holder's `signedOut`, and the host's `welcome`.
+- **Budgets.** `pairUse` and `rescue` failures per address; a bad guess is also charged to every desk holding a live code, and at five the desk is locked: its codes stop matching and `pair` and `rescue` make no new one until the window ends. That is the spec's per-desk lockout; it means an address can lock a desk's pairing for ten minutes by guessing (two addresses' worth of budget is enough), which is the price of a six-digit code. Raising `LIMIT_PAIR_DESK_FAILURES` trades the other way.
+- **Rescue as built, both ways.** (1) `rescueAllowed(req, env)` in `desks.js`, evaluated once in `index.js` at the upgrade and handed to `tables.connect` as `rescue: true`; `tables.js` trusts that flag and nothing in a frame. (2) `scripts/desk-rescue.mjs` writes `desk-rescue-<hex>.json` (mode 600; a salted hash, never the code) beside the store; the running server reads the folder on each typed code, deletes the file before the device is made, and sweeps stale ones. A `TRUST_PROXY` or `CLIENT_IP_HEADER` of any value, even `0`, turns the localhost path off.
+- Known gap: "Sign out other devices" ends the keys, not seat tokens already issued by `open`; a thief who opened a table keeps that table's DM token until reseat codes (step 5) rotate it.
