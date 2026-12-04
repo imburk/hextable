@@ -51,6 +51,18 @@ export const PARTY_FIELDS = {
   usesAway: 'withheld',        // uses spent of a subclass whose pack is not loaded: bookkeeping until the pack is
 };
 
+// ---------- a map object ----------
+// What a player is sent of an object on the map (view.js `shownMap` builds the record field by field: an allow list, so a field not named there is not sent). This says so in one place; `test/object-damage.test.js`
+// fails when an object has a field this table does not classify, or when a field it calls withheld is sent.
+//   'sent'      the object as anyone who sees it knows it.
+//   'scrubbed'  `to` only once the place it leads to is one they have; `contents` only while the pile is in view and never charges.
+//   'withheld'  the DM's: what it is wired to, its DCs, how far it drops, a glyph's record, its Hit Points (a number says what a blow did), and what the engine may do to it (loose, held, magical, its size).
+export const OBJECT_FIELDS = {
+  id: 'sent', def: 'sent', level: 'sent', at: 'sent', state: 'sent', edge: 'sent', seg: 'sent', name: 'sent', key: 'sent',
+  to: 'scrubbed', contents: 'scrubbed',
+  links: 'withheld', dc: 'withheld', fall: 'withheld', glyph: 'withheld', hp: 'withheld', maxHp: 'withheld', loose: 'withheld', held: 'withheld', magical: 'withheld', size: 'withheld',
+};
+
 // ---------- the table's settings ----------
 // Every setting is a rule of the table that the players play by, and the client shows or reads each one, so each is sent. A new setting is
 // not sent until it is listed here.

@@ -1700,6 +1700,10 @@ export const STEP_SENTENCES = {
   },
   // resolve.js `igniteObjects`, world.js `areaObjects`: map objects once for the cast, as the plants are.
   objects({ st, at, say }) {
+    if (isObj(st.objects) && st.objects.damage === true && Object.keys(st.objects).length === 1) {
+      say('Once for the cast, each unworn, uncarried, nonmagical object on the map in the area (on any level, within the heights the shape reaches, with no wall between it and where the area starts) takes the spell\'s damage total, the same for each, with no save. An object with Hit Points loses them, and at 0 goes to the state it breaks into. An object the party has not found yet is left as it was, and the DM is told.');
+      return this.dm(`Step ${at}: any object in the area with no Hit Points or nothing to break into, one whose breaking would block a way or shut a creature in, and an object not found yet.`);
+    }
     if (!isObj(st.objects) || st.objects.ignite !== true) this.bad(`Step ${at}: the objects step is not { ignite: true }.`);
     say('Once for the cast, flammable objects in the area that are not worn or carried start burning: each object on the map in the area (on any level, within the heights the shape reaches, with no wall between it and where the area starts) that has a burning state is put in it, and sheds the light that state gives. An object the party has not found yet is left as it was, and the DM is told. Nothing is said when none is there.');
     return this.dm(`Step ${at}: any object in the area without a burning state (the engine cannot tell whether a door, a chest or a crate is flammable: the DM is named them and decides), an object not found yet or linked to one, and anything worn or carried.`);
@@ -3900,7 +3904,7 @@ export const ARMOUR_FIELDS = {
   id: 'skip', name: 'skip', source: 'skip', category: 'header', ac: 'fAc', dex: 'fDex', strength: 'fStrength', stealth: 'fStealth', weight: 'fWeight', cost: 'fCost', checked: 'fChecked',
 };
 export const OBJECT_FIELDS = {
-  id: 'skip', name: 'skip', source: 'skip', text: 'skip', kind: 'header', states: 'fStates', initial: 'fInitial', use: 'fUses', triggers: 'fTriggers', find: 'fFind', dc: 'fDc', connects: 'fConnects', magic: 'fMagic',
+  id: 'skip', name: 'skip', source: 'skip', text: 'skip', kind: 'header', states: 'fStates', initial: 'fInitial', use: 'fUses', triggers: 'fTriggers', find: 'fFind', dc: 'fDc', connects: 'fConnects', magic: 'fMagic', hp: 'fHp', breaks: 'fBreaks', size: 'fSize', loose: 'fLoose',
   tier: 'fTier', checked: 'fChecked',
 };
 export const STATE_FIELDS = ['name', 'blocks', 'hidden', 'light'];
@@ -4322,6 +4326,32 @@ class ObjectReading extends Reading {
     if (m === undefined) return;
     if (typeof m !== 'boolean') return this.bad('`magic` is true or false.');
     if (m) this.line('It is magical: a saving throw one of its steps forces counts as against a magical effect, so a creature with Magic Resistance has Advantage on it.');
+  }
+  fHp() {
+    const h = this.def.hp;
+    if (h === undefined) return;
+    if (!isInt(h) || h < 1) return this.bad('`hp` is a whole number of 1 or more.');
+    this.num('hp', h, 'Hit Points');
+    this.line(`It has ${h} Hit Points (unless the DM set others where it was placed): an effect that damages objects takes them off, and it is destroyed at 0.`);
+  }
+  fBreaks() {
+    const b = this.def.breaks;
+    if (b === undefined) return;
+    if (typeof b !== 'string' || !this.states.includes(b)) return this.bad('`breaks` is one of its states.');
+    this.line(`At 0 Hit Points it goes to its "${b}" state.`);
+    if (!isInt(this.def.hp)) this.dm('It names a state to break into but has no Hit Points, so the engine never damages it.');
+  }
+  fSize() {
+    const z = this.def.size;
+    if (z === undefined) return;
+    if (!['tiny', 'small', 'medium', 'large', 'huge', 'gargantuan'].includes(z)) return this.bad('`size` is tiny, small, medium, large, huge or gargantuan.');
+    this.line(`It is ${z === 'tiny' ? 'a Tiny' : z === 'small' ? 'a Small' : z === 'medium' ? 'a Medium' : z === 'large' ? 'a Large' : z === 'huge' ? 'a Huge' : 'a Gargantuan'} object (Medium when this is left out).`);
+  }
+  fLoose() {
+    const l = this.def.loose;
+    if (l === undefined) return;
+    if (typeof l !== 'boolean') return this.bad('`loose` is true or false.');
+    if (l) this.line('It is loose: not fixed in place, so a force that pushes unsecured objects can move it.');
   }
   fConnects() {
     const c = this.def.connects;

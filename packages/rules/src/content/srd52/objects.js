@@ -297,6 +297,8 @@ export const objects = [
   },
   {
     id: 'chest', name: 'Chest', kind: 'thing', source: 'Hextable', tier: 'auto', checked: false,
+    // SRD 5.2.1, Object Hit Points: a Small object (chest), Resilient, 10 (3d6). Broken, it is the state it was forced into.
+    hp: 10, size: 'small', breaks: 'broken', loose: true,
     states: {
       closed: { name: 'closed', blocks: ['move'] },
       open: { name: 'open', blocks: ['move'] },
@@ -322,12 +324,14 @@ export const objects = [
   },
   {
     id: 'crate', name: 'Barrel or crate', kind: 'thing', source: 'Hextable', tier: 'auto', checked: false,
-    states: { standing: { name: 'standing', blocks: ['move'] } },
+    // SRD 5.2.1, Object Hit Points: a Medium object (barrel), Resilient, 18 (4d8).
+    hp: 18, size: 'medium', breaks: 'broken', loose: true,
+    states: { standing: { name: 'standing', blocks: ['move'] }, broken: { name: 'smashed', blocks: [] } },
     initial: 'standing', use: [],
     text: 'A barrel or crate. It fills its hex and blocks movement.',
   },
   {
-    id: 'campfire', name: 'Campfire', kind: 'thing', source: 'Hextable', tier: 'auto', checked: false,
+    id: 'campfire', name: 'Campfire', kind: 'thing', source: 'Hextable', tier: 'auto', checked: false, loose: true,
     states: { lit: { name: 'burning', blocks: [], light: { bright: 20, dim: 20 } }, out: { name: 'out', blocks: [] } },
     initial: 'lit',
     use: [
@@ -337,7 +341,7 @@ export const objects = [
     text: 'A campfire. It lights the camp as a torch does (Bright Light for 20 feet, Dim Light for 20 more) and warms it. The DM rules on standing in the flames.',
   },
   {
-    id: 'brazier', name: 'Brazier', kind: 'thing', source: 'Hextable', tier: 'auto', checked: false,
+    id: 'brazier', name: 'Brazier', kind: 'thing', source: 'Hextable', tier: 'auto', checked: false, loose: true,
     states: { lit: { name: 'burning', blocks: [], light: { bright: 20, dim: 20 } }, out: { name: 'out', blocks: [] } },
     initial: 'lit',
     use: [
@@ -359,7 +363,7 @@ export const objects = [
   {
     // What creatures drop (the `drop` action) or the DM lays down: the items are the placed object's `contents`
     // (docs/specs/maps-and-objects.md, E17). Taken with `pickUp`; it goes from the map when it is empty.
-    id: 'pile', name: 'Items on the ground', kind: 'pile', source: 'Hextable', tier: 'auto', checked: false,
+    id: 'pile', name: 'Items on the ground', kind: 'pile', source: 'Hextable', tier: 'auto', checked: false, loose: true,
     states: { lying: { name: 'lying here', blocks: [] } },
     initial: 'lying', use: [],
     text: 'Things lying on the ground. Anyone beside them can pick them up; in a fight that is an object interaction.',

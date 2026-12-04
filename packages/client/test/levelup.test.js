@@ -11,7 +11,7 @@ const here = dirname(fileURLToPath(import.meta.url)), tmp = mkdtempSync(join(tmp
 cpSync(join(here, '../../rules/src'), join(tmp, 'shared'), { recursive: true });
 cpSync(join(here, '..'), tmp, { recursive: true, filter: (p) => !/[\\/](vendor|test)$/.test(p) });
 after(() => rmSync(tmp, { recursive: true, force: true }));
-const { levelReady, levelUpWhy, levelUpHtml, levelUpChip } = await import(pathToFileURL(join(tmp, 'levelup.js')));
+const { levelReady, levelUpWhy, levelUpHtml, levelUpChip, levelWho, levelKey, levelCardHtml } = await import(pathToFileURL(join(tmp, 'levelup.js')));
 const { apply } = await import(pathToFileURL(join(tmp, 'shared/engine.js')));
 const { newGame } = await import(pathToFileURL(join(tmp, 'shared/scenario.js')));
 
@@ -74,4 +74,28 @@ test('the character card chip: a live button for the DM, an off one with the rea
   assert.match(pl, /disabled aria-describedby="chip-why-fighter"/); assert.match(pl, /id="chip-why-fighter">Only the DM levels a character up at this table\. Ask your DM\./);
   apply(s, { type: 'startEncounter', center: s.entities.m1.pos, radius: 40 }, DM);
   assert.equal(levelUpChip(s, f, { dm: true }), '', 'nothing on the card in a fight');
+});
+
+test('the level card (#1250): who it names, for the DM and for a player, and when it keeps quiet', () => {
+  const s = newGame(5), f = s.entities.fighter, r = s.entities.rogue;
+  assert.deepEqual(levelWho(s, { dm: true }), [], 'nobody ready');
+  f.xp = 300; r.xp = 300; f.owner = 'p1'; r.owner = 'p2';
+  assert.deepEqual(levelWho(s, { dm: true, userId: 'dm' }).map((e) => e.id).sort(), ['fighter', 'rogue'], 'the DM sees every party character, wherever the XP came from');
+  assert.deepEqual(levelWho(s, { dm: false, userId: 'p1' }).map((e) => e.id), ['fighter'], 'a player sees only their own');
+  assert.deepEqual(levelWho(s, { dm: false, userId: 'p3' }), []);
+  const gone = new Set([levelKey(f)]);
+  assert.deepEqual(levelWho(s, { dm: true, userId: 'dm', dismissed: gone }).map((e) => e.id), ['rogue'], 'a dismissed one stays away');
+  f.level = 2; f.xp = 900;
+  assert.equal(levelWho(s, { dm: true, userId: 'dm', dismissed: gone }).some((e) => e.id === 'fighter'), true, 'the next level asks again');
+  f.xp = 300; f.level = 1;
+  apply(s, { type: 'startEncounter', center: s.entities.m1.pos, radius: 40 }, DM);
+  assert.deepEqual(levelWho(s, { dm: true, userId: 'dm' }).filter((e) => s.encounter.order.some((o) => o.id === e.id)), [], 'not in a fight');
+});
+
+test('the level card html: one live button for the DM; off with the reason for a player; a dismiss button of 44 px class', () => {
+  const s = newGame(5), f = s.entities.fighter; f.xp = 300;
+  const dm = levelCardHtml(s, [f], { dm: true });
+  assert.match(dm, /data-levelup="fighter" aria-label="Level up Brenna">Level up</); assert.match(dm, /data-lc="close"/); assert.doesNotMatch(dm, /disabled/);
+  const pl = levelCardHtml(s, [f], { dm: false });
+  assert.match(pl, /disabled aria-describedby="lc-why-fighter"/); assert.match(pl, /Ask your DM\./);
 });

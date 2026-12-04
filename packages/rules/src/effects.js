@@ -468,7 +468,7 @@ export function begin(s, { steps, actor, targets, src, shared = null, whole = fa
   if (targets !== null && steps.some((st) => 'water' in st || 'overgrow' in st || 'objects' in st || 'wall' in st || st.once === true || ('dispel' in st && (st.zones !== undefined || src.at !== undefined)))) {
     const told = {};
     s.stack.at(-1).told = told;
-    s.stack.push({ kind: 'seq', steps, path: '', i: 0, actor, target: null, src, shared: null, told, once: true });
+    s.stack.push({ kind: 'seq', steps, path: '', i: 0, actor, target: null, src, shared: steps.some((st) => st.objects?.damage === true) ? shared : null, told, once: true });
   } else if (whole && targets !== null && targets.length === 0 && steps.some((st) => 'manual' in st)) {
     // A whole-cast `manual` step (Faerie Fire's objects in the cube) is said once for the cast, also when nobody was caught: a note said only when someone was caught would tell the players that
     // something unseen is in the area (#1075). Run last (pushed under the creatures' frames), so a cast that caught someone says it where it always did, and `told` keeps it to once.
@@ -623,10 +623,10 @@ function exec(s, ev, kit, f, step, at) {
     if (f.target !== null) return;
     return kit.overgrow(s, ev, f, handOver);
   }
-  // Burning Hands, Fireball: once for the cast, on the map objects of its area (resolve.js `igniteObjects`); the same once-only frame. Nothing is said when nothing is lit.
+  // Burning Hands, Fireball (`ignite`) and Shatter (`damage`): once for the cast, on the map objects of its area (resolve.js `objectsStep`); the same once-only frame. Nothing is said when nothing is lit.
   if (kind === 'objects') {
     if (f.target !== null) return;
-    return kit.objects(s, ev, f, handOver);
+    return kit.objects(s, ev, f, handOver, step);
   }
   // Teleport (the Teleportation Outcome table): the engine rolls 1d100 for the familiarity the caster chose. A Mishap (3d10 Force damage to the caster, then a new roll) is applied;
   // Similar Area and Off Target are told to the DM alone (Off Target with its distance and direction rolled), who places the caster; On Target goes to the space the cast named.

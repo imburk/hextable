@@ -3,7 +3,7 @@
 import { col, gridOf } from './grid.js';
 import { TILES, WATER_DEPTH, depthOk } from './content/terrain.js';
 import { CONTENT } from './content/index.js';
-import { CREATURE_TYPES } from './content/schema.js';
+import { CREATURE_TYPES, OBJECT_SIZES } from './content/schema.js';
 import { WALL_KINDS } from './walls.js';
 import { AMBIENT } from './content/lights.js';
 
@@ -244,6 +244,11 @@ export function lintMap(doc, extra = []) {
         && (g.who === undefined || g.who === 'foes') && (g.within === undefined || typeof g.within === 'string') && g.from && Number.isInteger(g.from.q) && Number.isInteger(g.from.r);
       if (!ok) bad.push(`Object "${o.id}" has a glyph record that is not well formed.`);
     }
+    // Hit Points (engine/resolve.js `damageObjects`): what the engine can take off an object; held (worn or carried), magical and loose are the DM's marks.
+    for (const f of ['hp', 'maxHp']) if (o[f] !== undefined && !(Number.isInteger(o[f]) && (f === 'hp' ? o[f] >= 0 : o[f] >= 1))) bad.push(`Object "${o.id}" has a ${f} that is not a whole number${f === 'hp' ? '' : ' of 1 or more'}.`);
+    if (Number.isInteger(o.hp) && Number.isInteger(o.maxHp) && o.hp > o.maxHp) bad.push(`Object "${o.id}" has more Hit Points than its maximum.`);
+    for (const f of ['loose', 'held', 'magical']) if (o[f] !== undefined && typeof o[f] !== 'boolean') bad.push(`Object "${o.id}" has a ${f} that is not true or false.`);
+    if (o.size !== undefined && !OBJECT_SIZES.includes(o.size)) bad.push(`Object "${o.id}" has a size that is not one of ${OBJECT_SIZES.join(', ')}.`);
     if (o.dc !== undefined && !(o.dc && typeof o.dc === 'object' && Object.values(o.dc).every((n) => Number.isInteger(n) && n > 0 && n <= 40))) bad.push(`Object "${o.id}" has DCs that are not whole numbers.`);
   }
   // Entries (docs/specs/travel.md, Decision 3): unique ids, each with a start, every start's entry known,

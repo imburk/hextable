@@ -246,6 +246,10 @@ Use "kindle", "Kindle": works while it is in "cold" (called "cold").
 Use "snuff", "Snuff": works while it is in "lit" (called "lit").
   The first thing a creature handles in a turn of a fight costs nothing; a second costs its action. Outside a fight it costs nothing.
   Then it goes to "cold" (called "cold"). Whatever the DM linked it to goes to its own state too.
+It has 12 Hit Points (unless the DM set others where it was placed): an effect that damages objects takes them off, and it is destroyed at 0.
+At 0 Hit Points it goes to its "cold" state.
+It is a Small object (Medium when this is left out).
+It is loose: not fixed in place, so a force that pushes unsecured objects can move it.
 Tier: auto. The engine runs all of this.
 Not checked against any rulebook.
 

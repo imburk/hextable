@@ -4328,6 +4328,44 @@ test("area objects: a Fireball over an unfound torch (and over a brazier the par
   } finally { delete CONTENT.objects[HIDDEN_TORCH.id]; }
 });
 
+// ---- Area spells reach map objects, part 1 (#1256): a Shatter over a crate the party has not found. Its state is `hidden`, it has Hit Points and breaks into a state anyone sees: damaged, it would show itself
+// (a new state in the map patch, a line in the log). The spell leaves it alone and tells the DM, so the players are sent the same as with none there. ----
+const HIDDEN_CRATE = { id: "twin-hidden-crate", name: "Crate", kind: "thing", source: "Hextable", tier: "auto", checked: false, initial: "hidden", find: { to: "there" }, hp: 1, breaks: "smashed", use: [], text: "A crate the party has not found.",
+  states: { hidden: { name: "unnoticed", blocks: [], hidden: true }, there: { name: "there", blocks: [] }, smashed: { name: "smashed", blocks: [] } } };
+const HIDDEN_VAULT = { ...HIDDEN_CRATE, id: "twin-hidden-vault", name: "Vault", hp: 1000 };      // too sturdy to break: only the guard on a hidden state keeps it whole
+test("area objects: a Shatter over an unfound crate and vault (and over a chest the party can see) is sent the same as with only the chest, and they stay unfound", () => {
+  CONTENT.objects[HIDDEN_CRATE.id] = HIDDEN_CRATE; CONTENT.objects[HIDDEN_VAULT.id] = HIDDEN_VAULT;
+  try {
+    const chest = (w) => { w.state.map.objects.push({ id: "ch1", def: "chest", level: w.state.map.levels[0].id, at: { q: 4, r: -1 }, state: "closed", hp: 1 }); w.must({ type: "setting", key: "engageRange", value: 30 }); };
+    const { hidden, plain } = twin({
+      players: ["Pat"],
+      setup(w) {
+        const s = w.state;
+        for (const id of Object.keys(s.entities)) if (s.entities[id].side !== "party") delete s.entities[id];
+        for (const k of Object.keys(s.map.levels[0].tiles)) s.map.levels[0].tiles[k] = { t: "grass" };
+        w.must({ type: "setting", key: "autoEngage", value: false });
+        for (const [id, q, r] of [["fighter", -3, 0], ["rogue", -3, 1], ["cleric", -4, 0], ["wizard", -3, 2]]) w.must({ type: "place", actor: id, to: { q, r } });
+        Object.assign(s.entities.wizard, { owner: w.ids.Pat, ownerName: "Pat", spells: [...s.entities.wizard.spells, "shatter"], slots: { ...s.entities.wizard.slots, 2: 2 }, slotsMax: { ...s.entities.wizard.slotsMax, 2: 2 }, hp: 900, maxHp: 900 });
+        w.must({ type: "spawn", monster: "goblin-warrior", at: { q: 3, r: 0 }, name: "Seen" });
+        Object.assign(byName(w, "Seen"), { hp: 900, maxHp: 900, saveBonus: { con: 100 } });
+        w.must({ type: "startEncounter", center: { q: 0, r: 0 }, radius: 10 });
+        turnOf(w, "wizard");
+      },
+      steps: [
+        { by: "Pat", act: { type: "cast", actor: "wizard", spell: "shatter", slot: 2, hex: { q: 4, r: 0 } } },
+        (w) => assert.equal(w.state.map.objects.find((o) => o.id === "ch1").state, "broken", "the chest the party can see broke, in both worlds"),
+        (w) => { for (const id of ["hc", "hv"]) { const t = w.state.map.objects.find((o) => o.id === id); if (t) { assert.equal(t.state, "hidden", `${id} was left as it was`); assert.equal(t.hp, undefined, `${id} took no damage`); } } },
+      ],
+    }, {
+      hide: (w) => { chest(w); w.state.map.objects.push({ id: "hc", def: HIDDEN_CRATE.id, level: w.state.map.levels[0].id, at: { q: 4, r: 1 }, state: "hidden" }); w.state.map.objects.push({ id: "hv", def: HIDDEN_VAULT.id, level: w.state.map.levels[0].id, at: { q: 3, r: 1 }, state: "hidden" }); },
+      plain: chest,
+    });
+    assert.equal(hidden.w.state.map.objects.find((o) => o.id === "hc")?.state, "hidden", "the hidden case happened");
+    assert.equal(plain.w.state.map.objects.find((o) => o.id === "hc"), undefined);
+    assert.equal(hidden.w.state.map.objects.find((o) => o.id === "hv")?.state, "hidden");
+  } finally { delete CONTENT.objects[HIDDEN_CRATE.id]; delete CONTENT.objects[HIDDEN_VAULT.id]; }
+});
+
 // A brazier in a part of the map the party has not explored, in the cone of a party Burning Hands: the object is not hidden, but the party has not seen its room, so what they are sent must not tell it was there or lit.
 // The rooms rule (the default) is where an unexplored room is told by the DM's regions; under `los` and `light` the cone simply sees it (no wall), so there is no unseen cell to test.
 test("area objects: a brazier in an unexplored room, in a party's Burning Hands cone, is sent the same as with none", () => {
