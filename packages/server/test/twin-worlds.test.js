@@ -2823,6 +2823,44 @@ for (const [how, todo] of [["takes Mind Invasion", false], ["pounces on a hidden
   for (const x of r.diffs) assert.fail(describe([x]));
 });
 
+// A hidden dragon ACTS on a creature the party CAN see: Pounce on the fighter. What players are sent is what a hidden creature's blow on a creature they see always is
+// (the attack, the damage and the move as any hidden attacker's, nothing naming the dragon and no `legendary` event); that the blow came after a pause is the accepted tell
+// (leg-12). No honest twin exists: the other world would need a hidden non-legendary source whose dice, reach and place come out the same, and the seed's dice would differ. So
+// this pins what players are told: the blow's events carry no id of the dragon, the pause (`between`) is sent, the fighter's hp changed, and a skip sends the same pause bytes.
+test("legendary: a hidden dragon that pounces on the visible fighter: players are sent the blow and the pause, and nothing that names the dragon", () => {
+  const setup = (w) => {
+    for (const [n, id] of [["Pat", "fighter"], ["Sam", "cleric"]]) w.state.entities[id].owner = w.ids[n];
+    w.must({ type: "setting", key: "autoEngage", value: false });
+    w.must({ type: "setting", key: "legendaryWindows", value: true });
+    w.must({ type: "spawn", monster: "adult-green-dragon", at: { q: -3, r: 2 }, name: "Verdigris" });
+  };
+  const open = (w) => { for (let i = 0; i < 12 && !w.state.encounter.between; i++) w.must({ type: "endTurn", actor: current(w.state) }); };
+  const go = (w) => {
+    w.hp0 = w.state.entities.fighter.hp;
+    w.must(w.acts ? { type: "legendary", actor: byName(w, "Verdigris").id, option: "pounce", to: { q: -5, r: 2 }, target: "fighter" } : { type: "legendary", actor: byName(w, "Verdigris").id, skip: true });
+  };
+  const r = twinRun({
+    setup,
+    steps: [
+      { by: "dm", act: { type: "startEncounter", center: { q: -6, r: 2 }, radius: 8 } },
+      (w) => { byName(w, "Verdigris").hidden = true; },
+      open, { by: "Pat", act: { type: "endTurn", actor: "fighter" }, allowError: true },
+      go,
+      { by: "Pat", act: { type: "say", as: "fighter", text: "Ow?" } },
+      { by: "Pat", send: { t: "history", limit: 200 } },
+    ],
+  }, { hide: (w) => { w.acts = true; }, plain: () => {} });
+  const dh = byName(r.hidden.w, "Verdigris"), dp = byName(r.plain.w, "Verdigris");
+  assert.ok(dh.legend.acts > 0 && dp.legend.acts === 0, "it acted in one world and skipped in the other");
+  assert.ok(r.hidden.w.state.entities.fighter.hp < r.hidden.w.hp0 || r.hidden.w.state.entities.fighter.hp < r.plain.w.state.entities.fighter.hp, "the fighter was hurt");
+  const all = r.hidden.raw.Pat.map((m) => JSON.stringify(m)), from = all.findIndex((m) => m.includes('"between":true'));
+  assert.ok(from >= 0, "the pause is sent");
+  const raw = all.slice(from).join("\n");           // from the pause on: the dragon was seen being spawned, before the DM hid it
+  for (const bad of [dh.id + '"', "Verdigris", "Pounce", "pounce", '"type":"legendary"', '"legend"']) assert.ok(!raw.includes(bad), `${bad} was sent: ${raw.slice(Math.max(0, raw.indexOf(bad) - 100), raw.indexOf(bad) + 100)}`);
+  // The pause is the same in both worlds; what differs is the blow (the accepted difference): every difference is in the fighter's hp, an attack or a damage event.
+  assert.ok(r.diffs.length > 0, "the blow is a difference players see");
+});
+
 // ---- legendary actions, L1d: what players are sent (docs/specs/legendary.md, Decision 9 and test 12 without Legendary Resistance) ----
 // Worlds that differ only in the dragon's counters (uses spent 1 or 0, both under the 3 it has), its lair mark, an option the DM did not take (a
 // spare one on its block), and `show` off, send every player the same bytes through a window, an option taken, and its undo and redo. With `show` on

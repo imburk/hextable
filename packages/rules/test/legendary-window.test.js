@@ -320,6 +320,22 @@ test("a legendary creature the party does not know of is offered the window like
   }
 });
 
+// A creature merged with the stone is offered like any hidden one but can do nothing: a player may not pass it over, and no option is taken for it.
+test("a melded legendary creature: a player's skip is refused, the DM's option is refused, the DM's skip passes it", () => {
+  const { s, d } = dragonFight();
+  while (current(s) === d.id) end(s);
+  s.entities[d.id].melded = true;
+  const r = end(s);
+  assert.ok(r.ok && s.encounter.between?.offered.includes(d.id), "the table waits for it");
+  const before = JSON.stringify(s);
+  const p = apply(s, { type: "legendary", actor: d.id, skip: true }, { role: "player", userId: "pat" });
+  assert.ok(!p.ok, "a player's skip is refused");
+  const o = apply(s, { type: "legendary", actor: d.id, option: "mind-invasion" }, DM);
+  assert.ok(!o.ok && /merged with the stone/.test(o.error), `the DM's option is refused: ${o.error}`);
+  assert.equal(JSON.stringify(s), before, "a refusal changes nothing");
+  assert.ok(apply(s, { type: "legendary", actor: d.id, skip: true }, DM).ok && !s.encounter.between, "the DM's skip passes it");
+});
+
 test("with the table setting legendaryWindows set to false a dragon's fight has no window", () => {
   const { s, d } = dragonFight();
   assert.ok(offeredAfter(s, s.encounter.order.find((o) => o.id !== d.id).id).includes(d.id), "it could act");
