@@ -140,7 +140,7 @@ buttons, per character, with none picked: the import waits for the DM (a player'
   `equip` with `on: false` takes a worn plain suit off the same way. It follows what `equip` does for a magic suit: outside a fight, the SRD's donning times are not
   charged (nothing is timed outside a fight), and an untrained wearer gets the usual untrained-armour handling once it is on. One suit worn at a time, and one carried
   in this field. The field is a validated sheet field and no state version changed: a sheet without it is unchanged. An older import that put the name in `gear` stays as
-  it is (a name only; the DM can give the suit again). The Items tab does not list a carried suit yet (DEBT T169).
+  it is (a name only; the DM can give the suit again). The Items tab lists a plain suit, worn or carried, with Take off or Wear (`gearRows`; no Give or Drop for it).
 - **Mark them trained in it**: the sheet gets `trainedArmour: ['medium']` (the suit's category; `light`, `medium`, `heavy`). It is the DM's house-rule grant;
   `derive` reads it for `untrained` and nothing else. Only the DM sets it: `setSheet` takes it, a player's `offer` carrying it is refused ("Training in armour is
   the DM's to grant").

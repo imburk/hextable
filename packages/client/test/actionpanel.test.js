@@ -378,7 +378,7 @@ function built(s, items) {
 
 test('items: a hand-typed creature has its kit as names only, no Use rows; the tab is drawn when something is carried', () => {
   const s = newGame(7), it = itemRows(s, s.entities.fighter);
-  assert.deepEqual([it.uses, it.gear], [[], []]);
+  assert.deepEqual([it.uses, it.gear.map((g) => g.key)], [[], ['chain-mail']], 'no magic items: only its plain suit (T163)');
   assert.ok(it.also.includes('Longsword') && it.any, 'kit names are listed');
   assert.equal(itemRows(s, s.entities.m1).any, false, 'a monster carries nothing: no tab');
   assert.equal(itemRows(s, s.entities.m1).light, null);
@@ -1055,4 +1055,16 @@ test('#1249 a caster in unfit armour: one line names the armour; the Cast group 
   assert.ok(g.shown, 'the Cast group is there in a fight'); assert.equal(g.offered.length, 0); assert.match(g.why, /Scale Mail and Shield worn without training/); assert.match(g.tip, /without training/);
   s.entities[id].form = { id: 'wolf' };
   assert.equal(untrainedLine(s.entities[id]), '');
+});
+
+test('items: a plain suit carried gets a Wear button and a worn one Take off, each sending equip with the suit id (T163)', () => {
+  const s = newGame(7), r0 = apply(s, { type: 'setSheet', sheet: { ...sheetOf([]), armourCarried: 'chain-mail' } }, DMCTX); ok(r0);
+  const id = r0.events.find((x) => x.type === 'spawned').id;
+  const rowOf = () => gearRows(s, s.entities[id]).find((x) => x.key === 'chain-mail');
+  let r = rowOf();
+  assert.equal(r.sub, 'Carried, not worn'); assert.equal(r.acts[0].label, 'Wear');
+  assert.deepEqual(r.acts[0].send, { type: 'equip', actor: id, item: 'chain-mail', on: true });
+  ok(apply(s, { ...r.acts[0].send }, DMCTX));
+  r = rowOf(); assert.equal(r.sub, 'Worn'); assert.equal(r.acts[0].label, 'Take off'); assert.equal(r.acts[0].send.on, false);
+  assert.equal(itemRows(s, s.entities[id]).gear.find((x) => x.key === 'chain-mail').acts.length, 1, 'no Give or Drop for a plain suit');
 });
