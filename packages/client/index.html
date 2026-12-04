@@ -377,6 +377,15 @@
     <div class="row"><button type="button" id="lobby-host">Host a table</button></div>
     <label for="lobby-code">Table code</label>
     <div class="row"><input id="lobby-code" maxlength="6" placeholder="ABC123"><button type="button" id="lobby-join">Join</button></div>
+    <section id="lobby-seat" aria-label="I have a seat code">
+      <div class="row"><button type="button" id="seat-open" class="quiet" aria-expanded="false" aria-controls="seat-form">I have a seat code</button></div>
+      <div id="seat-form" hidden>
+        <p class="note">Lost your seat? Ask your DM for a new one. Type the table code above and the 8-character seat code here.</p>
+        <label for="seat-code">Seat code</label>
+        <div class="row"><input id="seat-code" maxlength="9" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="ABCD EFGH"><button type="button" id="seat-go">Take my seat</button></div>
+        <p class="note" id="seat-msg" role="status"></p>
+      </div>
+    </section>
     <div id="lobby-rejoining" hidden role="status">
       <p id="lobby-rejoining-text"></p>
       <div class="row"><button type="button" id="lobby-stop" class="quiet">Back to the lobby</button></div>
@@ -390,6 +399,26 @@
       <h2 id="lobby-desk-h">My tables</h2>
       <p class="note" id="lobby-desk-note" role="status"></p>
       <ul id="lobby-desk-list"></ul>
+      <div class="row desk-tools"><button type="button" id="desk-add" class="quiet">Add a device</button><button type="button" id="desk-devices" class="quiet" aria-expanded="false" aria-controls="desk-devlist">Devices</button></div>
+      <div id="desk-pairing" hidden role="status">
+        <p class="note">On the new device, choose Use a code and type this. It works once.</p>
+        <p id="desk-code" class="desk-code"></p>
+        <p class="note" id="desk-code-left"></p>
+      </div>
+      <div id="desk-devlist" hidden>
+        <ul id="desk-devices-list"></ul>
+        <div class="row"><button type="button" id="desk-signout" class="quiet">Sign out other devices</button></div>
+      </div>
+      <p class="note" id="desk-dev-msg" role="status"></p>
+    </section>
+    <section id="lobby-pair" hidden aria-label="Use a code">
+      <div class="row"><button type="button" id="pair-open" class="quiet" aria-expanded="false" aria-controls="pair-form">Use a code</button></div>
+      <div id="pair-form" hidden>
+        <p class="note">Tables on another of your devices: choose Add a device there, then type its 6-digit code here.</p>
+        <label for="pair-code">6-digit code</label>
+        <div class="row"><input id="pair-code" inputmode="numeric" pattern="[0-9 ]*" maxlength="7" autocomplete="off" autocapitalize="off" spellcheck="false"><button type="button" id="pair-go">Add this device</button></div>
+        <p class="note" id="pair-msg" role="status"></p>
+      </div>
     </section>
     <details id="lobby-party">
       <summary id="lobby-party-sum">Solo party</summary>

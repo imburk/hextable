@@ -52,7 +52,7 @@ import { initSettings } from './settings.js';
 import { aboutHTML } from './about.js';
 import { VERSION } from './shared/migrate.js';
 import { THEMES, setLook } from './themes.js';
-import { localTransport, serverTransport, savedSession, lastSession, hasSoloGame, forgetSession, forgetLastSession, forgetSolo, windowSoloKey, setWindowSoloKey, newCopyKey, SOLO_KEY, prefs, downloadTable, askDesk, openMessage, deskKey } from './transport.js';
+import { localTransport, serverTransport, savedSession, lastSession, hasSoloGame, forgetSession, forgetLastSession, forgetSolo, windowSoloKey, setWindowSoloKey, newCopyKey, SOLO_KEY, prefs, downloadTable, askDesk, askPair, usePair, askDevices, signOutOthers, openMessage, deskKey } from './transport.js';
 import { claimWriter } from './solowriter.js';
 import { Editor } from './editor.js';
 import { initQuickEntry } from './quickentry.js';
@@ -79,7 +79,7 @@ import { initMyCharacters, ROOT as SOLO_ROOT, PARTY_KEY, readSheet, classNames }
 import { levelOf } from './shared/derive.js';
 import { breathView } from './breath.js';
 import { SETTINGS, SETTING_TEXT } from './shared/engine.js';
-import { titleOf as trailTitle, loadDraft, saveDraft, keepFront, hasDraft, deskRows, deskNote, deskRefusal, DESK_WORDS } from './startflow.js';
+import { titleOf as trailTitle, loadDraft, saveDraft, keepFront, hasDraft, deskRows, deskNote, deskRefusal, deskSays, DESK_WORDS, pairCodeText, cleanPairCode, pairLeft, deviceLabel, deviceRows, devicesNote, cleanSeatCode, seatCodeText, seatLeft, seatSays } from './startflow.js';
 import { initDefeat } from './defeat.js';
 import { initHostCard } from './hostcard.js';
 import { initConclusion, logLine, xpFact, dyingHeroes, dyingLine } from './conclusion.js';
@@ -598,7 +598,7 @@ function words(ev) {
     case 'attuning': return [ev.cleared ? `${n(ev.id)} no longer means to attune to anything.` : ev.end ? `${n(ev.id)} will end their Attunement to ${ev.item} at the next Short Rest.` : `${n(ev.id)} will attune to ${ev.item} at the next Short Rest.`];
     case 'attuned': return [ev.failed ? `${n(ev.id)} couldn't ${ev.end ? 'end the Attunement to' : 'attune to'} ${ev.item}: ${ev.failed}` : `${n(ev.id)} ${ev.end ? 'is no longer attuned to' : 'is now attuned to'} ${ev.item}.`];
     case 'light': return [ev.bright || ev.dim ? `${n(ev.id)} carries ${ev.name ? `a ${ev.name.toLowerCase()}` : 'a light'}.` : `${n(ev.id)}'s light goes out.`];
-    case 'follow': return [ev.leader ? `${n(ev.id)} follows ${n(ev.leader)}.` : ev.why ? `${n(ev.id)} couldn't keep up with ${n(ev.was)} and stops following.` : `${n(ev.id)} stops following ${n(ev.was)}.`];
+    case 'follow': return [ev.leader ? `${n(ev.id)} follows ${n(ev.leader)}.` : ev.why === 'fell' ? `${n(ev.id)} fell and stops following ${n(ev.was)}.` : ev.why ? `${n(ev.id)} couldn't keep up with ${n(ev.was)} and stops following.` : `${n(ev.id)} stops following ${n(ev.was)}.`];
     case 'formation': return [ev.shape === 'custom' ? `Places behind ${n(ev.id)} were changed.` : `The party walks behind ${n(ev.id)} ${SHAPE_WORDS[ev.shape] ?? 'in a formation'}.`];
     case 'marchingOrder': return [`Marching order: ${ev.order.map(n).join(', ')}.`];
     case 'rewound': return [`The DM took the table back to ${ev.to === 'rest' ? 'the last rest' : 'the start of the fight'}.`, 'head'];
@@ -1576,6 +1576,20 @@ function renderDM() {
       yes.onclick = () => T.approve(p.id, true); no.onclick = () => T.approve(p.id, false);
       row.lastChild.append(yes, no); table.append(row);
     }
+    // A player who lost their seat: "Give a new seat" makes a one-time code, shown here to this DM alone (dm-desks.md, step 5). Kept in memory only, until it ends or the table changes.
+    for (const m of lb.members.filter((m) => m.role === 'player')) {
+      const row = document.createElement('div'); row.className = 'seatrow'; row.dataset.seat = m.id;
+      const held = seatCodes.get(m.id), left = held ? seatLeft(held.expires) : '';
+      row.innerHTML = `<div class="row"><span><b>${esc(m.name)}</b></span></div>`;
+      const give = document.createElement('button'); give.type = 'button'; give.textContent = held && left ? 'Make another code' : 'Give a new seat';
+      give.setAttribute('aria-label', `${give.textContent} to ${m.name}`);
+      give.onclick = () => { give.disabled = true; T.reseatCode(m.id).then((r) => { seatCodes.set(m.id, r); seatNote.delete(m.id); }, (e) => seatNote.set(m.id, seatSays(e.error))).finally(() => { if (S) refresh(); }); };
+      row.firstChild.append(give);
+      if (held && left) { const box = document.createElement('div'); box.className = 'seatcode'; box.setAttribute('role', 'status'); box.innerHTML = `<span class="note">Give ${esc(m.name)} this seat code with the table code. It works once, for ${esc(left)}.</span><b aria-label="Seat code ${esc(seatCodeText(held.code).split('').join(' '))}">${esc(seatCodeText(held.code))}</b>`; row.append(box); }
+      else if (held) seatCodes.delete(m.id);
+      if (seatNote.has(m.id)) { const n = document.createElement('p'); n.className = 'note'; n.textContent = seatNote.get(m.id); row.append(n); }
+      table.append(row);
+    }
     // Players at the table with no character (#756): a line each, and a way to the list that gives one.
     for (const m of lb.members.filter((m) => m.role === 'player' && !Object.values(S.entities).some((x) => x.owner === m.id))) {
       const row = document.createElement('div'); row.className = 'req nochar';
@@ -2434,6 +2448,7 @@ setTimeout(splashDone, 10000);
 
 // ---------- joining a table ----------
 // While a host or join request is in flight, the buttons are off so a second tap can't send a second request.
+const seatCodes = new Map(), seatNote = new Map();      // the DM's seat codes by player id, shown on this screen only (never saved, never sent on); cleared with the table
 const lobbyBusy = (on) => { $('lobby-host').disabled = $('lobby-join').disabled = on; };
 let pendingMap = null;
 function start(transport, map = null) {
@@ -2442,7 +2457,7 @@ function start(transport, map = null) {
   TL.skip();                    // what is still playing belongs to the old table
   T?.close?.();                 // only ever one connection to a table
   ED.stop();
-  T = transport; S = null;
+  T = transport; S = null; seatCodes.clear(); seatNote.clear();
   if (!T.solo) { soloClaim?.release(); soloClaim = null; }       // a table is not a solo save: let the claim go
   $('readonly-bar').hidden = $('readonly-frame').hidden = !T.readOnly; document.body.classList.toggle('readonly', !!T.readOnly);
   T.on.world = (msg) => { const w = isDM() ? worldWarningText(msg) : null; if (w) toast(w, false, 12000); };       // #974: the pack's warnings, once, to the DM that loaded it
@@ -2522,7 +2537,7 @@ function showLobby(msg = '') {
   $('lobby-msg').textContent = msg;
   syncWhere(); syncStartOver();
   $('lobby').hidden = false;
-  showDesk();
+  showDesk(); { const bad = /seat code/i.test(msg); $('seat-msg').textContent = bad ? seatSays(msg) : ''; if (bad) { $('seat-form').hidden = false; $('seat-open').setAttribute('aria-expanded', 'true'); } }
   (sess ? $('lobby-rejoin') : $('lobby-solo')).focus?.({ preventScroll: true });
 }
 // ---------- My tables (docs/specs/dm-desks.md, step 3) ----------
@@ -2531,7 +2546,8 @@ function showLobby(msg = '') {
 let deskServer = false, deskAsk = 0;
 function showDesk() {
   const box = $('lobby-desk');
-  if (!deskServer || !deskKey.has()) { box.hidden = true; return; }
+  $('lobby-pair').hidden = !deskServer || deskKey.has();                 // a browser with no key can be given one by a code from another device
+  if (!deskServer || !deskKey.has()) { box.hidden = true; hidePairing(); return; }
   const n = ++deskAsk;
   askDesk().then(({ tables }) => {
     if (n !== deskAsk) return;
@@ -2547,7 +2563,7 @@ function showDesk() {
   }, (e) => {
     if (n !== deskAsk) return;
     const how = deskRefusal(e.said);
-    if (how === 'forget') { deskKey.clear(); box.hidden = true; return; }
+    if (how === 'forget') { deskKey.clear(); box.hidden = true; hidePairing(); $('lobby-pair').hidden = false; return; }      // a key the server no longer knows: this device can be added again by a code
     if (how === 'silent' || !e.error) { box.hidden = true; return; }
     $('lobby-desk-list').textContent = ''; $('lobby-desk-note').textContent = e.error; box.hidden = false;
   });
@@ -2556,6 +2572,67 @@ $('lobby-desk-list').onclick = (ev) => {
   const b = ev.target.closest('button.desk-row'); if (!b || $('lobby-host').disabled) return;
   const code = b.dataset.code; $('lobby-msg').textContent = '';
   lobbyAt(['My tables', `Table ${code}`, 'Connecting'], leaveWaiting); start(serverTransport(openMessage(code)));
+};
+// ---------- Devices (dm-desks.md, step 4) ----------
+// "Add a device" shows a 6-digit code on this signed-in device; "Use a code" on a new one takes it and keeps the key it is given (the transport keeps it;
+// this page never sees it). "Devices" lists them, and "Sign out other devices" ends every other key. The code is shown only on the screen that asked.
+let pairTimer = 0, signOutArmed = 0;
+function hidePairing() { clearInterval(pairTimer); pairTimer = 0; $('desk-pairing').hidden = true; $('desk-code').textContent = ''; $('desk-devlist').hidden = true; $('desk-devices').setAttribute('aria-expanded', 'false'); $('desk-dev-msg').textContent = ''; }
+const deskMsg = (text) => { $('desk-dev-msg').textContent = text; };
+$('desk-add').onclick = () => {
+  const b = $('desk-add'); if (b.disabled) return;
+  b.disabled = true; deskMsg(''); $('desk-devlist').hidden = true; $('desk-devices').setAttribute('aria-expanded', 'false');
+  askPair().then(({ code }) => {
+    const since = Date.now();
+    $('desk-code').textContent = pairCodeText(code); $('desk-code').setAttribute('aria-label', `Pairing code ${code.split('').join(' ')}`); $('desk-pairing').hidden = false;
+    clearInterval(pairTimer);
+    const tick = () => { const left = pairLeft(since); $('desk-code-left').textContent = left ? `Good for ${left} more.` : 'That code has expired. Choose Add a device for a new one.'; if (!left) { clearInterval(pairTimer); pairTimer = 0; $('desk-code').textContent = ''; } };
+    tick(); pairTimer = setInterval(tick, 1000);
+  }, (e) => { hidePairing(); deskMsg(e.error || deskSays('')); }).finally(() => { b.disabled = false; });
+};
+async function showDevices(keep = '') {
+  const list = $('desk-devices-list'); list.textContent = '';
+  try {
+    const { devices } = await askDevices(), rows = deviceRows(devices);
+    for (const r of rows) {
+      const li = document.createElement('li'), name = document.createElement('span'), when = document.createElement('span');
+      name.className = 'dev-name'; name.textContent = r.current ? `${r.label} (this device)` : r.label; when.className = 'dev-when'; when.textContent = r.when;
+      li.setAttribute('aria-label', r.text); li.append(name, when); list.append(li);
+    }
+    $('desk-signout').disabled = rows.filter((r) => !r.current).length === 0; deskMsg(devicesNote(rows.length, keep));
+  } catch (e) { deskMsg(e.error || deskSays('')); }
+}
+$('desk-devices').onclick = () => {
+  const open = $('desk-devlist').hidden; signOutArmed = 0; $('desk-signout').textContent = 'Sign out other devices';
+  $('desk-devlist').hidden = !open; $('desk-devices').setAttribute('aria-expanded', String(open));
+  if (open) { $('desk-pairing').hidden = true; showDevices(); } else deskMsg('');
+};
+$('desk-signout').onclick = () => {
+  const b = $('desk-signout');
+  if (!signOutArmed) { signOutArmed = setTimeout(() => { signOutArmed = 0; b.textContent = 'Sign out other devices'; }, 6000); b.textContent = 'Tap again to sign out the others'; return; }
+  clearTimeout(signOutArmed); signOutArmed = 0; b.textContent = 'Sign out other devices'; b.disabled = true;
+  signOutOthers().then(({ removed }) => { const said = removed ? `Signed out ${removed} other device${removed === 1 ? '' : 's'}. They need a new code to come back.` : 'There were no other devices.'; deskMsg(said); return showDevices(said); }, (e) => deskMsg(e.error || deskSays(''))).finally(() => { b.disabled = false; });
+};
+$('pair-open').onclick = () => { const open = $('pair-form').hidden; $('pair-form').hidden = !open; $('pair-open').setAttribute('aria-expanded', String(open)); if (open) $('pair-code').focus?.({ preventScroll: true }); };
+$('pair-code').oninput = () => { const e = $('pair-code'), c = cleanPairCode(e.value); e.value = c.length > 3 ? `${c.slice(0, 3)} ${c.slice(3)}` : c; };
+$('pair-code').onkeydown = (ev) => { if (ev.key === 'Enter') { ev.preventDefault(); $('pair-go').click(); } };      // the page's card is a form, so this is not one
+$('pair-go').onclick = () => {
+  const code = cleanPairCode($('pair-code').value), msg = $('pair-msg'), go = $('pair-go');
+  if (code.length !== 6) { msg.textContent = 'Type the 6 digits shown on your other device.'; return; }
+  go.disabled = true; msg.textContent = 'Checking';
+  usePair(code, deviceLabel()).then(() => { $('pair-code').value = ''; msg.textContent = ''; $('pair-form').hidden = true; $('lobby-msg').textContent = 'This device is added. Your tables are listed below.'; showDesk(); },
+    (e) => { msg.textContent = e.error || deskSays(''); }).finally(() => { go.disabled = false; });
+};
+$('seat-open').onclick = () => { const open = $('seat-form').hidden; $('seat-form').hidden = !open; $('seat-open').setAttribute('aria-expanded', String(open)); if (open) $('seat-code').focus?.({ preventScroll: true }); };
+$('seat-code').oninput = () => { const e = $('seat-code'), c = cleanSeatCode(e.value); e.value = c.length > 4 ? `${c.slice(0, 4)} ${c.slice(4)}` : c; };
+$('seat-code').onkeydown = (ev) => { if (ev.key === 'Enter') { ev.preventDefault(); $('seat-go').click(); } };
+// "I have a seat code": the table code above and the code the DM made. The server seats this window as the same player; the answer is a welcome as for a join.
+$('seat-go').onclick = () => {
+  const code = $('lobby-code').value.trim(), seat = cleanSeatCode($('seat-code').value), msg = $('seat-msg');
+  if (!code) { msg.textContent = 'Type the table code your DM gave you, above.'; return; }
+  if (seat.length !== 8) { msg.textContent = 'Type the 8 characters of the seat code.'; return; }
+  msg.textContent = ''; $('seat-code').value = '';
+  lobbyAt(['Join a table', `Table ${code.toUpperCase()}`, 'Taking your seat'], leaveWaiting); start(serverTransport({ t: 'reseat', code, reseat: seat }));
 };
 let rejoinedLast = false;         // the table being rejoined came from the device's suggestion, not this window's own seat
 $('lobby-else').onclick = () => {

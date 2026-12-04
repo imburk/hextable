@@ -1,7 +1,7 @@
 // DM desks, step 3 (#1279, docs/specs/dm-desks.md): "My tables". A DM hosts; a fresh window of the same browser lists the desk's tables and opens one,
 // seated as the DM; a second window hosts a second table and the two windows sit at two tables; a fresh browser (no key) has no list. The desk key is
-// never in the page, the address or the console. Checked at desktop size and at phone size with touch. Screenshots go to SMOKE_SHOTS when it is set.
-import { sleep, scenario, wait, waitShown, open } from './lib.mjs';
+// never in the page, the address or the console. Step 4 (#1281): Add a device shows a code, a second browser types it under Use a code and lists the tables, Devices lists both, and Sign out other devices ends the first browser's key. Checked at desktop size and at phone size with touch. Screenshots go to SMOKE_SHOTS when it is set.
+import { sleep, scenario, wait, waitShown, open, openMenu } from './lib.mjs';
 
 const shot = async (page, name) => { if (!process.env.SMOKE_SHOTS) return; await sleep(900); await page.screenshot({ path: `${process.env.SMOKE_SHOTS}/${name}.png` }); };
 const codeOf = (page) => page.evaluate(() => document.querySelector('#dm-table code')?.textContent ?? '');
@@ -85,5 +85,107 @@ export default async function desks(browser, url) {
         });
       } finally { await ctx.close(); await other.close(); }
     });
+    await scenario(`desks: ${label}: add a device with a code, list devices, sign out the others`, async (run) => {
+      const mk = () => browser.newContext({ viewport: vp, ...(touch && { hasTouch: true, isMobile: true }) });
+      const one = await mk(), two = await mk();
+      const seen = [];
+      const watch = (p, who) => { run.watch(p, who); p.on('console', (m) => seen.push(m.text())); };
+      const press = (page, sel) => (touch ? page.locator(sel).tap() : page.click(sel));
+      try {
+        const a = await one.newPage(); watch(a, ' (device 1)');
+        const codeA = await host(a, url, 'Smoke DM');
+        const l = await one.newPage(); watch(l, ' (device 1, start screen)');
+        let pairCode;
+        await run.do('Add a device on a signed-in device shows a 6-digit code once, with a countdown', async () => {
+          await open(l, url); await waitShown(l, '#lobby-desk');
+          if (await l.evaluate(() => !document.getElementById('lobby-pair').hidden)) throw new Error('Use a code showed on a signed-in device');
+          await press(l, '#desk-add'); await waitShown(l, '#desk-pairing');
+          pairCode = await l.evaluate(() => document.getElementById('desk-code').textContent.replace(/\s/g, ''));
+          if (!/^\d{6}$/.test(pairCode)) throw new Error(`the code is not 6 digits: ${pairCode}`);
+          const got = await l.evaluate(() => ({ left: document.getElementById('desk-code-left').textContent, over: document.documentElement.scrollWidth > innerWidth, h: document.getElementById('desk-add').getBoundingClientRect().height }));
+          if (!/Good for \d:\d\d/.test(got.left) || got.over || got.h < 44) throw new Error(`the code panel is wrong: ${JSON.stringify(got)}`);
+          await shot(l, `desks-code-${label}`);
+        });
+        const n = await two.newPage(); watch(n, ' (device 2)');
+        await run.do('a new device refuses a wrong code in one sentence, then takes the right one and lists the tables', async () => {
+          await open(n, url); await waitShown(n, '#lobby-pair');
+          if (await n.evaluate(() => !document.getElementById('lobby-desk').hidden)) throw new Error('My tables showed with no key');
+          await press(n, '#pair-open'); await waitShown(n, '#pair-form');
+          await shot(n, `desks-usecode-${label}`);
+          await n.fill('#pair-code', pairCode === '000000' ? '000001' : '000000'); await press(n, '#pair-go');
+          await wait(n, () => /did not work/.test(document.getElementById('pair-msg').textContent));
+          await n.fill('#pair-code', pairCode); await press(n, '#pair-go');
+          await waitShown(n, '#lobby-desk'); await wait(n, () => document.querySelectorAll('#lobby-desk-list .desk-row').length === 1);
+          if ((await n.evaluate(() => document.querySelector('#lobby-desk-list .desk-row').dataset.code)) !== codeA) throw new Error('the new device lists a different table');
+          if (await n.evaluate(() => !document.getElementById('lobby-pair').hidden)) throw new Error('Use a code stayed after it worked');
+          const key = await n.evaluate(() => localStorage.getItem('hextable.desk'));
+          if (!key || key.length < 40) throw new Error('the new device kept no key');
+          const where = await n.evaluate((k) => document.documentElement.outerHTML.includes(k) || document.body.innerText.includes(k) || location.href.includes(k), key);
+          if (where || seen.some((t) => t.includes(key))) throw new Error('the device key shows in the page or console');
+        });
+        await run.do('the same code does not work twice', async () => {
+          const x = await two.newPage(); watch(x, ' (device 2, again)');
+          const fresh = await (await mk()).newPage(); watch(fresh, ' (device 3)');
+          await open(fresh, url); await press(fresh, '#pair-open'); await waitShown(fresh, '#pair-form');
+          await fresh.fill('#pair-code', pairCode); await press(fresh, '#pair-go');
+          await wait(fresh, () => /did not work/.test(document.getElementById('pair-msg').textContent));
+          await fresh.context().close(); await x.close();
+        });
+        await run.do('Devices lists both with when added and last seen, and marks this one', async () => {
+          await press(n, '#desk-devices'); await wait(n, () => document.querySelectorAll('#desk-devices-list li').length === 2);
+          const got = await n.evaluate(() => ({ rows: [...document.querySelectorAll('#desk-devices-list li')].map((x) => x.textContent), over: document.documentElement.scrollWidth > innerWidth }));
+          if (!got.rows.some((r) => /this device/.test(r)) || !got.rows.every((r) => /Added/.test(r) && /last seen|not seen/.test(r)) || got.over) throw new Error(`the list is wrong: ${JSON.stringify(got)}`);
+          await shot(n, `desks-devices-${label}`);
+        });
+        await run.do('Sign out other devices asks twice, then device 1 loses its key and device 2 keeps working', async () => {
+          await press(n, '#desk-signout'); await wait(n, () => /Tap again/.test(document.getElementById('desk-signout').textContent));
+          await press(n, '#desk-signout'); await wait(n, () => /Signed out 1 other device/.test(document.getElementById('desk-dev-msg').textContent));
+          await wait(n, () => document.querySelectorAll('#desk-devices-list li').length === 1);
+          await shot(n, `desks-signedout-${label}`);
+          await open(l, url);
+          await wait(l, () => document.getElementById('lobby-desk').hidden && !document.getElementById('lobby-pair').hidden);       // device 1's key is not recognised and is forgotten
+          if (await l.evaluate(() => localStorage.getItem('hextable.desk'))) throw new Error('device 1 still holds a key');
+          await open(n, url); await wait(n, () => document.querySelectorAll('#lobby-desk-list .desk-row').length === 1);
+        });
+        if (seen.some((t) => /pairing code|\b\d{3} \d{3}\b/.test(t) && t.includes(pairCode))) throw new Error('the pairing code was printed to the console');
+      } finally { await one.close(); await two.close(); }
+    });
+    // Step 5 (#1282): a player loses their seat; the DM gives a new one; the player types it on another device. The code is on the DM's screen only.
+    await scenario(`desks: ${label}: Give a new seat, I have a seat code`, async (run) => {
+      const dmCtx = await browser.newContext({ viewport: vp, ...(touch && { hasTouch: true, isMobile: true }) });
+      const patCtx = await browser.newContext({ viewport: vp, ...(touch && { hasTouch: true, isMobile: true }) });
+      const newCtx = await browser.newContext({ viewport: vp, ...(touch && { hasTouch: true, isMobile: true }) });
+      const tap = (p, sel) => (touch ? p.locator(sel).first().tap() : p.locator(sel).first().click());
+      const seen = [];
+      try {
+        const dm = await dmCtx.newPage(); run.watch(dm, ' (DM)'); const pat = await patCtx.newPage(); run.watch(pat, ' (Pat)'); const dev = await newCtx.newPage(); run.watch(dev, ' (new device)');
+        for (const p of [dm, pat, dev]) p.on('console', (m) => seen.push(m.text()));
+        let code, seat;
+        await run.do('a player joins and the DM lets them in', async () => {
+          code = await host(dm, url, 'Smoke DM');
+          await open(pat, url); await pat.fill('#lobby-name', 'Pat'); await pat.fill('#lobby-code', code); await pat.click('#lobby-join');
+          await openMenu(dm, 'dm'); await waitShown(dm, '#dm-table .req');
+          await tap(dm, '#dm-table .req button'); await wait(pat, () => window.hextable?.state?.entities);
+        });
+        await run.do('"Give a new seat" shows an 8-character code to the DM, and the player is shown nothing', async () => {
+          await wait(dm, () => document.querySelector('#dm-table .seatrow button'));
+          await tap(dm, '#dm-table .seatrow button'); await wait(dm, () => document.querySelector('#dm-table .seatcode b'));
+          seat = (await dm.evaluate(() => document.querySelector('#dm-table .seatcode b').textContent)).replace(/\s/g, '');
+          if (!/^[A-HJKMNP-Z2-9]{8}$/.test(seat)) throw new Error(`the code is not 8 characters of the alphabet: ${seat}`);
+          if (await pat.evaluate((c) => document.documentElement.outerHTML.includes(c), seat)) throw new Error('the code is in the player\'s page');
+          await shot(dm, `desks-seatcode-${label}`);
+        });
+        await run.do('a wrong code is refused in one sentence; the right one on another device seats Pat, and the old window is told', async () => {
+          await open(dev, url); await tap(dev, '#seat-open'); await dev.fill('#lobby-code', code); await dev.fill('#seat-code', 'ZZZZZZZZ'); await tap(dev, '#seat-go');
+          await wait(dev, () => /seat code did not work/.test(document.getElementById('seat-msg').textContent));
+          await shot(dev, `desks-seatjoin-${label}`);
+          await dev.fill('#lobby-code', code); await dev.fill('#seat-code', seat); await tap(dev, '#seat-go');
+          await wait(dev, () => window.hextable?.state?.entities, null, 12000);
+          await wait(pat, () => !document.getElementById('lobby').hidden && /moved to another device/.test(document.getElementById('lobby-msg').textContent), null, 12000);
+        });
+        if (seen.some((t) => t.includes(seat))) throw new Error('the seat code was printed to the console');
+      } finally { await dmCtx.close(); await patCtx.close(); await newCtx.close(); }
+    });
   }
 }
+

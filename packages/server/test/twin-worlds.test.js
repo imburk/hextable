@@ -5204,3 +5204,108 @@ test("desks: a DM whose desk owns a second table is sent to players the same as 
   assert.equal(plain.w.t.owner, undefined);
   assert.equal(plain.w.second, undefined);
 });
+
+// ---- desks: a DM pairs a second device (DM desks, step 4) ----
+// Plain world: the DM only resumes by token. Hidden world: the DM, seated at the table with both players, asks for a pairing code ON ITS OWN SEATED
+// CONNECTION and lists devices there, while a new device types the code, another is signed out, a local rescue connection makes a second code, and the
+// new device opens this table with its device key. Players' lobby, welcome, update and error frames are compared throughout. Without the guard (a
+// device or desk field put into the lobby, the welcome or the view) the hidden world's players are sent a field the plain world's are not, and this fails.
+test("desks: players are sent the same bytes while the seated DM pairs a device and opens the table with it", () => {
+  const { hidden, plain } = twin({
+    players: ["Pat", "Sam"],
+    mask: (w) => [w.last("dm", "welcome").desk],
+    tables: () => ({ desks: createDesks({ dir: (() => { const d = mkdtempSync(join(tmpdir(), "hextable-twin-desks-")); dirs.push(d); return d; })(), log() {} }) }),
+    steps: [
+      { by: "Pat", send: { t: "sync" } },
+      (w) => { if (w.pairing) w.say("dm", { t: "pair", key: w.last("dm", "welcome").deskKey }); },      // from the seated DM's own connection
+      { by: "Sam", send: { t: "history", limit: 20 } },
+      (w) => {
+        const sink = () => { /* the DM's second window; players' streams are what is compared */ };
+        const token = w.last("dm", "welcome").token;
+        if (w.deviceKey) w.tables.connect({ addr: "10.2.2.5", send: sink }).receive({ t: "open", code: w.code, key: w.deviceKey });
+        else w.tables.connect({ addr: "10.2.2.5", send: sink }).receive({ t: "resume", code: w.code, token });
+      },
+      (w) => { if (w.pairing) w.say("dm", { t: "devices", key: w.last("dm", "welcome").deskKey }); },
+      // A player's second window resumes with their own token: that welcome, and the lobby and view after it, are recorded in Pat's stream and compared too.
+      (w) => {
+        const token = w.last("Pat", "welcome").token;
+        w.tables.connect({ addr: "10.2.2.4", send: (m) => { const text = JSON.stringify(m); w.streams.Pat.push({ text, step: { label: "Pat's second window" } }); w.raw.Pat.push(JSON.parse(text)); } }).receive({ t: "resume", code: w.code, token });
+      },
+      { by: "Pat", send: { t: "sync" } },
+    ],
+  }, {
+    hide: (w) => {
+      w.pairing = true;
+      const ask = (msg, opts = {}) => { const got = []; w.tables.connect({ addr: opts.addr ?? "10.2.2.1", ...(opts.rescue && { rescue: true }), send: (m) => got.push(m) }).receive(msg); return got; };
+      const deskKey = w.last("dm", "welcome").deskKey;
+      const code = ask({ t: "pair", key: deskKey }).find((m) => m.t === "pair").code;
+      const first = ask({ t: "pairUse", code, label: "Laptop" }).find((m) => m.t === "paired").key;
+      ask({ t: "pairUse", code: "000000" });                                   // a refused code, too
+      ask({ t: "devices", key: first });
+      const rescued = ask({ t: "rescue" }, { rescue: true });                 // the local last resort lists the desks and makes a code
+      const rc = ask({ t: "rescue", desk: rescued.find((m) => m.t === "rescue").desks[0].desk }, { rescue: true }).find((m) => m.t === "pair").code;
+      w.deviceKey = ask({ t: "pairUse", code: rc, label: "Phone" }).find((m) => m.t === "paired").key;
+      // The other devices end and this one keeps working. Asked on the seated DM's own connection: from another connection it would also close the DM's
+      // table socket (step 5), and the players would then see the DM go offline, as they do whenever a DM disconnects (desks-reseat.test.js covers that).
+      w.say("dm", { t: "signOut", key: w.deviceKey });
+    },
+  });
+  assert.ok(hidden.w.deviceKey, "the hidden case happened: a device was paired by rescue");
+  const listed = []; hidden.w.tables.connect({ addr: "10.2.2.9", send: (m) => listed.push(m) }).receive({ t: "devices", key: hidden.w.deviceKey });
+  assert.equal(listed.find((m) => m.t === "devices").devices.length, 1, "and the others were signed out");
+  assert.equal(plain.w.deviceKey, undefined);
+});
+
+// ---- desks: the DM reseats a member (DM desks, step 5) ----
+// A third member, Lee, is at the table in both worlds and moves to a new device in both. Plain world: Lee resumes with their own token on the new
+// device, and the old socket closes afterwards. Hidden world: the DM gives Lee a seat code (twice: the second replaces the first), a stranger
+// guesses wrong, and Lee reseats with the code; the old token is rotated and the old socket is closed by the server. Pat and Sam are sent the same
+// bytes in both: no code, no new token, no notice, the same lobby frames and the same count. Without the guard (the "seat moved" notice told to
+// the old sockets alone: sent to the whole table instead) the hidden world's players are sent an error frame the plain world's are not.
+test("desks: players are sent the same bytes while the DM reseats a member", () => {
+  let n = 0;
+  const { hidden, plain } = twin({
+    players: ["Pat", "Sam"],
+    mask: (w) => [w.lee.id],
+    tables: () => ({ desks: createDesks({ dir: (() => { const d = mkdtempSync(join(tmpdir(), "hextable-twin-desks-")); dirs.push(d); return d; })(), log() {} }) }),
+    setup: (w) => {
+      w.mk = () => { const c = { got: [], closed: false }; c.session = w.tables.connect({ addr: `10.4.4.${++n}`, close() { c.closed = true; }, send: (m) => c.got.push(JSON.parse(JSON.stringify(m))) }); return c; };
+      const old = w.mk();
+      old.session.receive({ t: "join", code: w.code, name: "Lee" });
+      const wl = old.got.find((m) => m.t === "welcome");
+      w.say("dm", { t: "approve", userId: wl.userId, ok: true });
+      w.lee = { id: wl.userId, token: wl.token, old };
+    },
+    steps: [
+      { by: "Pat", send: { t: "sync" } },
+      (w) => { w.lee.old.session.disconnect(); w.lee.old.session.receive({ t: "sync" }); },      // the old socket's close arrives, as the real server's does; what it sends after is ignored
+      { by: "Sam", send: { t: "history", limit: 20 } },
+      (w) => {
+        const token = w.last("Pat", "welcome").token;
+        w.tables.connect({ addr: "10.4.4.99", send: (m) => { const text = JSON.stringify(m); w.streams.Pat.push({ text, step: { label: "Pat's second window" } }); w.raw.Pat.push(JSON.parse(text)); } }).receive({ t: "resume", code: w.code, token });
+      },
+      { by: "Pat", send: { t: "sync" } },
+    ],
+  }, {
+    hide: (w) => {
+      w.say("dm", { t: "reseatCode", userId: w.lee.id });
+      const first = w.last("dm", "reseatCode").code;
+      w.say("dm", { t: "reseatCode", userId: w.lee.id });
+      const code = w.last("dm", "reseatCode").code;
+      assert.notEqual(first, code);
+      const stranger = w.mk(); stranger.session.receive({ t: "reseat", code: w.code, reseat: "ABCDEFGH" });
+      const refused = w.mk(); refused.session.receive({ t: "reseat", code: w.code, reseat: first });
+      assert.equal(refused.got.at(-1).error, "That seat code did not work.");
+      w.lee.now = w.mk(); w.lee.now.session.receive({ t: "reseat", code: w.code, reseat: code });
+      w.lee.reseated = w.lee.now.got.find((m) => m.t === "welcome");
+    },
+    plain: (w) => {
+      w.lee.now = w.mk(); w.lee.now.session.receive({ t: "resume", code: w.code, token: w.lee.token });
+    },
+  });
+  assert.ok(hidden.w.lee.reseated, "the hidden case happened: Lee was reseated");
+  assert.equal(hidden.w.lee.reseated.userId, hidden.w.lee.id);
+  assert.notEqual(hidden.w.lee.reseated.token, hidden.w.lee.token, "with a new token");
+  assert.equal(hidden.w.lee.old.closed, true, "and the old socket was closed");
+  assert.equal(plain.w.lee.reseated, undefined);
+});
