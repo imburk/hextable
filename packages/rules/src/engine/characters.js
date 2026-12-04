@@ -388,7 +388,7 @@ export const handlers = {
     } else e.gear.push(item);
     ev.push({ type: 'gear', id: e.id, item, why: 'dm', ...(a.take ? { taken: true } : {}) });
   },
-  // Put on or take off a magic item: armour donned, a Shield or weapon held, a ring worn, an Ioun Stone sent to
+  // Put on or take off a magic item, or a plain suit of armour of the sheet (`item`: its id; `armour` worn, `armourCarried` carried): armour donned, a Shield or weapon held, a ring worn, an Ioun Stone sent to
   // orbit. { type: 'equip', actor, item: key on the sheet, on?: true | false } By its controller or the DM, outside a
   // fight (donning and doffing take longer than a turn here; drawing a weapon in a fight is not built).
   equip(s, a, ctx, ev) {
@@ -397,7 +397,24 @@ export const handlers = {
     !inFight(s, e.id) || fail(`${e.name} can't change what they wear in the middle of a fight.`);
     const on = a.on ?? true;
     typeof on === 'boolean' || fail('On is true or false.');
-    const sheet = structuredClone(e.sheet), x = (sheet.items ?? []).find((y) => y.id === a.item) || fail(`${e.name} has no such item.`);
+    const sheet = structuredClone(e.sheet), x = (sheet.items ?? []).find((y) => y.id === a.item);
+    if (!x && typeof a.item === 'string' && (a.item === sheet.armourCarried || a.item === sheet.armour)) {
+      // A plain suit of the sheet (SRD armour, not a magic item): `armour` is worn, `armourCarried` is the same suit carried, not worn (no AC, no Stealth or Strength rule).
+      const name = CONTENT.armour[a.item]?.name ?? a.item;
+      if (on) {
+        sheet.armourCarried === a.item || fail(`${name} is already worn.`);
+        !sheet.armour || fail(`${e.name} already wears ${CONTENT.armour[sheet.armour]?.name ?? 'armour'}. Take it off first.`);
+        !(sheet.items ?? []).some((y) => CONTENT.items[y?.item]?.wear === 'armour' && y.equipped === true) || fail(`${e.name} already wears a suit of armour. Take it off first.`);
+        sheet.armour = sheet.armourCarried; delete sheet.armourCarried;
+      } else {
+        sheet.armour === a.item || fail(`${name} is already off.`);
+        !sheet.armourCarried || fail(`${e.name} is already carrying ${CONTENT.armour[sheet.armourCarried]?.name ?? 'a suit'}.`);
+        sheet.armourCarried = sheet.armour; delete sheet.armour;
+      }
+      resheet(s, e, sheet, ev);
+      return ev.push({ type: 'equip', id: e.id, key: a.item, item: name, on });
+    }
+    x || fail(`${e.name} has no such item.`);
     const def = CONTENT.items[x.item];
     def.wear !== 'carried' || fail(`${def.name} works from ${e.name}'s person; there is nothing to put on.`);
     (x.equipped === true) !== on || fail(`${itemName(def, x)} is already ${on ? 'worn' : 'off'}.`);
