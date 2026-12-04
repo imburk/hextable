@@ -4681,7 +4681,7 @@ export const HOMEBREW_TYPES = Object.freeze({
   other: { target: 'o', range: 'i|s', effects: 'a', higher: 'o' },
   slot: { damage: 'd', heal: 'd', tempHp: 'd', times: 'i', targets: 'i', value: 'i', hours: 'i', size: 'i', allDamage: 'b' },
   choice: { of: 's', from: 's[]' },
-  zone: { on: 's[]', once: 's', atCast: 'b', spare: 'b', budget: 'i', effects: 'a', move: 'i', seen: 'b', foes: 'b', hold: 'b', with: 's', beside: 'o', ward: 'b|s', caster: 'a', still: 'b', drift: 'o', wane: 'o', phases: 'a', anchor: 's' },
+  zone: { on: 's[]', once: 's', atCast: 'b', spare: 'b', budget: 'i', effects: 'a', move: 'i', seen: 'b', foes: 'b', hold: 'b', with: 's', beside: 'o', ward: 'b|s', caster: 'a', still: 'b', drift: 'o', wane: 'o', phases: 'a', anchor: 's', touch: 'o', light: 'o' },
   phase: { from: 'i', to: 'i', effects: 'a', bolts: 'o', terrain: 'o', manual: 's' },
   bolts: { count: 'i', effects: 'a' },
   drift: { feet: 'i', choose: 'b', carry: 'b' },
