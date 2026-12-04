@@ -79,7 +79,7 @@ import { initMyCharacters, ROOT as SOLO_ROOT, PARTY_KEY, readSheet, classNames }
 import { levelOf } from './shared/derive.js';
 import { breathView } from './breath.js';
 import { SETTINGS, SETTING_TEXT } from './shared/engine.js';
-import { titleOf as trailTitle, loadDraft, saveDraft, keepFront, hasDraft, deskRows, deskNote, deskRefusal, deskSays, DESK_WORDS, pairCodeText, cleanPairCode, pairLeft, deviceLabel, deviceRows } from './startflow.js';
+import { titleOf as trailTitle, loadDraft, saveDraft, keepFront, hasDraft, deskRows, deskNote, deskRefusal, deskSays, DESK_WORDS, pairCodeText, cleanPairCode, pairLeft, deviceLabel, deviceRows, cleanSeatCode, seatCodeText, seatLeft, seatSays } from './startflow.js';
 import { initDefeat } from './defeat.js';
 import { initHostCard } from './hostcard.js';
 import { initConclusion, logLine, xpFact, dyingHeroes, dyingLine } from './conclusion.js';
@@ -1576,6 +1576,20 @@ function renderDM() {
       yes.onclick = () => T.approve(p.id, true); no.onclick = () => T.approve(p.id, false);
       row.lastChild.append(yes, no); table.append(row);
     }
+    // A player who lost their seat: "Give a new seat" makes a one-time code, shown here to this DM alone (dm-desks.md, step 5). Kept in memory only, until it ends or the table changes.
+    for (const m of lb.members.filter((m) => m.role === 'player')) {
+      const row = document.createElement('div'); row.className = 'seatrow'; row.dataset.seat = m.id;
+      const held = seatCodes.get(m.id), left = held ? seatLeft(held.expires) : '';
+      row.innerHTML = `<div class="row"><span><b>${esc(m.name)}</b></span></div>`;
+      const give = document.createElement('button'); give.type = 'button'; give.textContent = held && left ? 'Make another code' : 'Give a new seat';
+      give.setAttribute('aria-label', `${give.textContent} to ${m.name}`);
+      give.onclick = () => { give.disabled = true; T.reseatCode(m.id).then((r) => { seatCodes.set(m.id, r); seatNote.delete(m.id); }, (e) => seatNote.set(m.id, seatSays(e.error))).finally(() => { if (S) refresh(); }); };
+      row.firstChild.append(give);
+      if (held && left) { const box = document.createElement('div'); box.className = 'seatcode'; box.setAttribute('role', 'status'); box.innerHTML = `<span class="note">Give ${esc(m.name)} this seat code with the table code. It works once, for ${esc(left)}.</span><b aria-label="Seat code ${esc(seatCodeText(held.code).split('').join(' '))}">${esc(seatCodeText(held.code))}</b>`; row.append(box); }
+      else if (held) seatCodes.delete(m.id);
+      if (seatNote.has(m.id)) { const n = document.createElement('p'); n.className = 'note'; n.textContent = seatNote.get(m.id); row.append(n); }
+      table.append(row);
+    }
     // Players at the table with no character (#756): a line each, and a way to the list that gives one.
     for (const m of lb.members.filter((m) => m.role === 'player' && !Object.values(S.entities).some((x) => x.owner === m.id))) {
       const row = document.createElement('div'); row.className = 'req nochar';
@@ -2434,6 +2448,7 @@ setTimeout(splashDone, 10000);
 
 // ---------- joining a table ----------
 // While a host or join request is in flight, the buttons are off so a second tap can't send a second request.
+const seatCodes = new Map(), seatNote = new Map();      // the DM's seat codes by player id, shown on this screen only (never saved, never sent on); cleared with the table
 const lobbyBusy = (on) => { $('lobby-host').disabled = $('lobby-join').disabled = on; };
 let pendingMap = null;
 function start(transport, map = null) {
@@ -2442,7 +2457,7 @@ function start(transport, map = null) {
   TL.skip();                    // what is still playing belongs to the old table
   T?.close?.();                 // only ever one connection to a table
   ED.stop();
-  T = transport; S = null;
+  T = transport; S = null; seatCodes.clear(); seatNote.clear();
   if (!T.solo) { soloClaim?.release(); soloClaim = null; }       // a table is not a solo save: let the claim go
   $('readonly-bar').hidden = $('readonly-frame').hidden = !T.readOnly; document.body.classList.toggle('readonly', !!T.readOnly);
   T.on.world = (msg) => { const w = isDM() ? worldWarningText(msg) : null; if (w) toast(w, false, 12000); };       // #974: the pack's warnings, once, to the DM that loaded it
@@ -2522,7 +2537,7 @@ function showLobby(msg = '') {
   $('lobby-msg').textContent = msg;
   syncWhere(); syncStartOver();
   $('lobby').hidden = false;
-  showDesk();
+  showDesk(); { const bad = /seat code/i.test(msg); $('seat-msg').textContent = bad ? seatSays(msg) : ''; if (bad) { $('seat-form').hidden = false; $('seat-open').setAttribute('aria-expanded', 'true'); } }
   (sess ? $('lobby-rejoin') : $('lobby-solo')).focus?.({ preventScroll: true });
 }
 // ---------- My tables (docs/specs/dm-desks.md, step 3) ----------
@@ -2607,6 +2622,17 @@ $('pair-go').onclick = () => {
   go.disabled = true; msg.textContent = 'Checking';
   usePair(code, deviceLabel()).then(() => { $('pair-code').value = ''; msg.textContent = ''; $('pair-form').hidden = true; $('lobby-msg').textContent = 'This device is added. Your tables are listed below.'; showDesk(); },
     (e) => { msg.textContent = e.error || deskSays(''); }).finally(() => { go.disabled = false; });
+};
+$('seat-open').onclick = () => { const open = $('seat-form').hidden; $('seat-form').hidden = !open; $('seat-open').setAttribute('aria-expanded', String(open)); if (open) $('seat-code').focus?.({ preventScroll: true }); };
+$('seat-code').oninput = () => { const e = $('seat-code'), c = cleanSeatCode(e.value); e.value = c.length > 4 ? `${c.slice(0, 4)} ${c.slice(4)}` : c; };
+$('seat-code').onkeydown = (ev) => { if (ev.key === 'Enter') { ev.preventDefault(); $('seat-go').click(); } };
+// "I have a seat code": the table code above and the code the DM made. The server seats this window as the same player; the answer is a welcome as for a join.
+$('seat-go').onclick = () => {
+  const code = $('lobby-code').value.trim(), seat = cleanSeatCode($('seat-code').value), msg = $('seat-msg');
+  if (!code) { msg.textContent = 'Type the table code your DM gave you, above.'; return; }
+  if (seat.length !== 8) { msg.textContent = 'Type the 8 characters of the seat code.'; return; }
+  msg.textContent = ''; $('seat-code').value = '';
+  lobbyAt(['Join a table', `Table ${code.toUpperCase()}`, 'Taking your seat'], leaveWaiting); start(serverTransport({ t: 'reseat', code, reseat: seat }));
 };
 let rejoinedLast = false;         // the table being rejoined came from the device's suggestion, not this window's own seat
 $('lobby-else').onclick = () => {

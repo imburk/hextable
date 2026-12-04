@@ -377,6 +377,15 @@
     <div class="row"><button type="button" id="lobby-host">Host a table</button></div>
     <label for="lobby-code">Table code</label>
     <div class="row"><input id="lobby-code" maxlength="6" placeholder="ABC123"><button type="button" id="lobby-join">Join</button></div>
+    <section id="lobby-seat" aria-label="I have a seat code">
+      <div class="row"><button type="button" id="seat-open" class="quiet" aria-expanded="false" aria-controls="seat-form">I have a seat code</button></div>
+      <div id="seat-form" hidden>
+        <p class="note">Lost your seat? Ask your DM for a new one. Type the table code above and the 8-character seat code here.</p>
+        <label for="seat-code">Seat code</label>
+        <div class="row"><input id="seat-code" maxlength="9" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="ABCD EFGH"><button type="button" id="seat-go">Take my seat</button></div>
+        <p class="note" id="seat-msg" role="status"></p>
+      </div>
+    </section>
     <div id="lobby-rejoining" hidden role="status">
       <p id="lobby-rejoining-text"></p>
       <div class="row"><button type="button" id="lobby-stop" class="quiet">Back to the lobby</button></div>

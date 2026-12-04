@@ -1,7 +1,7 @@
 // DM desks, step 3 (#1279, docs/specs/dm-desks.md): "My tables". A DM hosts; a fresh window of the same browser lists the desk's tables and opens one,
 // seated as the DM; a second window hosts a second table and the two windows sit at two tables; a fresh browser (no key) has no list. The desk key is
 // never in the page, the address or the console. Step 4 (#1281): Add a device shows a code, a second browser types it under Use a code and lists the tables, Devices lists both, and Sign out other devices ends the first browser's key. Checked at desktop size and at phone size with touch. Screenshots go to SMOKE_SHOTS when it is set.
-import { sleep, scenario, wait, waitShown, open } from './lib.mjs';
+import { sleep, scenario, wait, waitShown, open, openMenu } from './lib.mjs';
 
 const shot = async (page, name) => { if (!process.env.SMOKE_SHOTS) return; await sleep(900); await page.screenshot({ path: `${process.env.SMOKE_SHOTS}/${name}.png` }); };
 const codeOf = (page) => page.evaluate(() => document.querySelector('#dm-table code')?.textContent ?? '');
@@ -150,5 +150,42 @@ export default async function desks(browser, url) {
         if (seen.some((t) => /pairing code|\b\d{3} \d{3}\b/.test(t) && t.includes(pairCode))) throw new Error('the pairing code was printed to the console');
       } finally { await one.close(); await two.close(); }
     });
+    // Step 5 (#1282): a player loses their seat; the DM gives a new one; the player types it on another device. The code is on the DM's screen only.
+    await scenario(`desks: ${label}: Give a new seat, I have a seat code`, async (run) => {
+      const dmCtx = await browser.newContext({ viewport: vp, ...(touch && { hasTouch: true, isMobile: true }) });
+      const patCtx = await browser.newContext({ viewport: vp, ...(touch && { hasTouch: true, isMobile: true }) });
+      const newCtx = await browser.newContext({ viewport: vp, ...(touch && { hasTouch: true, isMobile: true }) });
+      const tap = (p, sel) => (touch ? p.locator(sel).first().tap() : p.locator(sel).first().click());
+      const seen = [];
+      try {
+        const dm = await dmCtx.newPage(); run.watch(dm, ' (DM)'); const pat = await patCtx.newPage(); run.watch(pat, ' (Pat)'); const dev = await newCtx.newPage(); run.watch(dev, ' (new device)');
+        for (const p of [dm, pat, dev]) p.on('console', (m) => seen.push(m.text()));
+        let code, seat;
+        await run.do('a player joins and the DM lets them in', async () => {
+          code = await host(dm, url, 'Smoke DM');
+          await open(pat, url); await pat.fill('#lobby-name', 'Pat'); await pat.fill('#lobby-code', code); await pat.click('#lobby-join');
+          await openMenu(dm, 'dm'); await waitShown(dm, '#dm-table .req');
+          await tap(dm, '#dm-table .req button'); await wait(pat, () => window.hextable?.state?.entities);
+        });
+        await run.do('"Give a new seat" shows an 8-character code to the DM, and the player is shown nothing', async () => {
+          await wait(dm, () => document.querySelector('#dm-table .seatrow button'));
+          await tap(dm, '#dm-table .seatrow button'); await wait(dm, () => document.querySelector('#dm-table .seatcode b'));
+          seat = (await dm.evaluate(() => document.querySelector('#dm-table .seatcode b').textContent)).replace(/\s/g, '');
+          if (!/^[A-HJKMNP-Z2-9]{8}$/.test(seat)) throw new Error(`the code is not 8 characters of the alphabet: ${seat}`);
+          if (await pat.evaluate((c) => document.documentElement.outerHTML.includes(c), seat)) throw new Error('the code is in the player\'s page');
+          await shot(dm, `desks-seatcode-${label}`);
+        });
+        await run.do('a wrong code is refused in one sentence; the right one on another device seats Pat, and the old window is told', async () => {
+          await open(dev, url); await tap(dev, '#seat-open'); await dev.fill('#lobby-code', code); await dev.fill('#seat-code', 'ZZZZZZZZ'); await tap(dev, '#seat-go');
+          await wait(dev, () => /seat code did not work/.test(document.getElementById('seat-msg').textContent));
+          await shot(dev, `desks-seatjoin-${label}`);
+          await dev.fill('#lobby-code', code); await dev.fill('#seat-code', seat); await tap(dev, '#seat-go');
+          await wait(dev, () => window.hextable?.state?.entities, null, 12000);
+          await wait(pat, () => !document.getElementById('lobby').hidden && /moved to another device/.test(document.getElementById('lobby-msg').textContent), null, 12000);
+        });
+        if (seen.some((t) => t.includes(seat))) throw new Error('the seat code was printed to the console');
+      } finally { await dmCtx.close(); await patCtx.close(); await newCtx.close(); }
+    });
   }
 }
+

@@ -151,3 +151,26 @@ export function deviceRow(d, now = Date.now()) {
   return { id: String(d?.id ?? ''), label, when, current: d?.current === true, text: `${label}${d?.current === true ? ', this device' : ''}. ${when}` };
 }
 export const deviceRows = (list, now = Date.now()) => (Array.isArray(list) ? list : []).filter((d) => d && typeof d.id === 'string').map((d) => deviceRow(d, now));
+
+// ---------- Seat codes (dm-desks.md, step 5): a lost player seat, given back with a code the DM makes ----------
+export const SEAT_HOURS = 24;
+export const SEAT_BAD = 'That seat code did not work.';
+// What was typed, as the 8 characters of the table-code alphabet the server wants: upper case, spaces and dashes dropped.
+export const cleanSeatCode = (s) => String(s ?? '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 8);
+// "ABCDEFGH" -> "ABCD EFGH", for reading aloud across a table.
+export const seatCodeText = (code) => { const c = cleanSeatCode(code); return c.length === 8 ? `${c.slice(0, 4)} ${c.slice(4)}` : c; };
+// How long a code made at `expires` (ms) has left, in plain words, or '' once it has ended.
+export function seatLeft(expires, now = Date.now()) {
+  const ms = expires - now;
+  if (!(ms > 0)) return '';
+  const h = Math.ceil(ms / 3_600_000);
+  return h > 1 ? `about ${h} hours` : 'under an hour';
+}
+// The server's refusals of a seat code, in plain words; anything odd is said generally.
+export function seatSays(error) {
+  const e = String(error ?? '');
+  if (e === SEAT_BAD) return SEAT_BAD;
+  if (/^Too many requests/i.test(e)) return DESK_WORDS.busy;
+  return 'A seat code could not be used. Check it with your DM and try again.';
+}
+

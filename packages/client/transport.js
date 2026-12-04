@@ -454,6 +454,7 @@ export function serverTransport(first, { link: cfg = linkConfig() } = {}) {
   const receiver = createReceiver(() => { if (ws?.readyState === 1) ws.send(JSON.stringify({ t: 'sync' })); });
   let pendingExport = null;            // { resolve, reject, timer } while an export is awaited
   let pendingPack = null;              // { resolve, reject, timer } while the answer to a DM's `pack` message is awaited
+  let pendingSeat = null;              // { resolve, reject, timer } while the answer to the DM's `reseatCode` is awaited
   let pendingWorld = null;             // { resolve, reject, timer } while the answer to a DM's `world` message is awaited
   // Updates held while a pack's data is on its way (t.holdUpdates, set by the page), and the packs message the table sends before the first
   // update after a welcome (a table with no packs sends none: the first update then says the list is empty).
@@ -545,6 +546,8 @@ export function serverTransport(first, { link: cfg = linkConfig() } = {}) {
       else if (msg.t === 'error' && pendingWorld && !msg.expired && (msg.world === true || /world|Too many requests/i.test(String(msg.error ?? '')))) { clearTimeout(pendingWorld.timer); const p = pendingWorld; pendingWorld = null; p.reject(msg); }
       else if (msg.t === 'export') { pendingExport?.resolve(msg.table); }
       else if (msg.t === 'error' && pendingExport && !msg.expired) pendingExport.reject(new Error(msg.error));
+      else if (msg.t === 'reseatCode') { if (pendingSeat) { clearTimeout(pendingSeat.timer); const p = pendingSeat; pendingSeat = null; p.resolve({ userId: msg.userId, code: String(msg.code ?? ''), expires: Number(msg.expires) || 0 }); } }
+      else if (msg.t === 'error' && pendingSeat && !msg.expired) { clearTimeout(pendingSeat.timer); const p = pendingSeat; pendingSeat = null; p.reject({ error: String(msg.error ?? '') }); }
       else if (msg.t === 'claimed') claimWaiting = false;
       else if (msg.t === 'error' && claimWaiting && /could not be claimed|Too many requests|DM desks/i.test(String(msg.error ?? ''))) { claimWaiting = false; t.on.note?.(deskSays(msg.error)); }
       else if (msg.t === 'pong') gotPong(msg);
@@ -559,7 +562,7 @@ export function serverTransport(first, { link: cfg = linkConfig() } = {}) {
   };
   t.start = open;
   // Drop this connection for good (used when the player starts over with a different table).
-  t.close = () => { hello = null; stopLink(); clearTimeout(heldTimer); held.length = 0; clearTimeout(pendingPack?.timer); pendingPack = null; clearTimeout(pendingWorld?.timer); pendingWorld = null; if (ws) { ws.onmessage = null; ws.close(); } };
+  t.close = () => { hello = null; stopLink(); clearTimeout(pendingSeat?.timer); pendingSeat = null; clearTimeout(heldTimer); held.length = 0; clearTimeout(pendingPack?.timer); pendingPack = null; clearTimeout(pendingWorld?.timer); pendingWorld = null; if (ws) { ws.onmessage = null; ws.close(); } };
   t.send = (action) => ws?.readyState === 1 ? ws.send(JSON.stringify({ t: 'act', action })) : t.on.error('Reconnecting to the table…');
   // A report of an error the page raised (errorreport.js, #689). Nothing comes back and nothing waits; false when there is no open socket.
   t.reportError = (report) => { if (ws?.readyState !== 1) return false; ws.send(JSON.stringify({ t: 'clientError', report })); return true; };
@@ -575,6 +578,13 @@ export function serverTransport(first, { link: cfg = linkConfig() } = {}) {
     if (pendingPack) return reject({ error: 'Wait for the table to answer the last pack change.' });
     pendingPack = { resolve, reject, timer: setTimeout(() => { pendingPack = null; reject({ error: 'The table did not answer.' }); }, 20000) };
     ws.send(JSON.stringify({ ...msg, t: 'pack' }));
+  });
+  // The DM gives a player a new seat (dm-desks.md, step 5): resolves { userId, code, expires }. The code is the DM's alone; it is shown on one screen and kept nowhere.
+  t.reseatCode = (userId) => new Promise((resolve, reject) => {
+    if (ws?.readyState !== 1) return reject({ error: 'Reconnecting to the table…' });
+    if (pendingSeat) return reject({ error: 'Wait for the table to answer.' });
+    pendingSeat = { resolve, reject, timer: setTimeout(() => { pendingSeat = null; reject({ error: 'The table did not answer.' }); }, 10000) };
+    ws.send(JSON.stringify({ t: 'reseatCode', userId }));
   });
   // The DM's world pack (docs/specs/travel.md, Decision 2): { t:'world', pack }. One at a time; the table answers with `world` or a refusal.
   t.worldOp = (pack) => new Promise((resolve, reject) => {

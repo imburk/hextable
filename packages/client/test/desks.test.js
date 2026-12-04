@@ -5,7 +5,7 @@ import { mkdtempSync, cpSync, rmSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { deskRow, deskRows, deskNote, deskSays, deskRefusal, DESK_WORDS, pairCodeText, cleanPairCode, pairLeft, deviceLabel, deviceRow, deviceRows } from '../startflow.js';
+import { deskRow, deskRows, deskNote, deskSays, deskRefusal, DESK_WORDS, pairCodeText, cleanPairCode, pairLeft, deviceLabel, deviceRow, deviceRows, cleanSeatCode, seatCodeText, seatLeft, seatSays, SEAT_BAD } from '../startflow.js';
 
 const read = (f) => readFileSync(new URL(`../${f}`, import.meta.url), 'utf8');
 const NOW = Date.UTC(2026, 11, 4, 12, 0, 0);
@@ -198,4 +198,46 @@ test('the page reads no key and shows a code only on the screen that asked', () 
   assert.doesNotMatch(app, /deskKey\.get|\.deskKey|desk\.get/); assert.doesNotMatch(start, /deskKey|hextable\.desk/);
   const t = read('transport.js'); for (const f of ['askPair', 'usePair', 'askDevices', 'signOutOthers']) assert.match(t, new RegExp(`export const ${f} =`));
   assert.doesNotMatch(t.slice(t.indexOf('function oneShot'), t.indexOf('// A DM opens one of')), /console\./);
+});
+
+// ---- seat codes (dm-desks.md, step 5) ----
+test('a seat code is typed in any case, with spaces or a dash, and read as two groups of four', () => {
+  assert.equal(cleanSeatCode(' abcd-efgh '), 'ABCDEFGH'); assert.equal(cleanSeatCode('abcdefghjk'), 'ABCDEFGH'); assert.equal(cleanSeatCode(null), '');
+  assert.equal(seatCodeText('abcdefgh'), 'ABCD EFGH'); assert.equal(seatCodeText('abc'), 'ABC');
+  assert.equal(seatLeft(NOW + 23 * 3600_000 + 1000, NOW), 'about 24 hours'); assert.equal(seatLeft(NOW + 30 * 60_000, NOW), 'under an hour'); assert.equal(seatLeft(NOW, NOW), '');
+  assert.equal(seatSays(SEAT_BAD), SEAT_BAD); assert.match(seatSays('Too many requests. Wait.'), /Too many requests/); assert.match(seatSays('<b>odd</b>'), /could not be used/);
+});
+
+test('"I have a seat code" sends the table code and the seat code, and the welcome becomes an ordinary seat', async () => {
+  await world(async () => {
+    const { serverTransport, savedSession } = await load('transport.js');
+    const t = serverTransport({ t: 'reseat', code: 'ABC234', reseat: 'ABCDEFGH' }); const errors = []; let you = null;
+    t.on.error = (m, e) => errors.push([m, e]); t.on.welcome = (y) => { you = y; }; t.on.update = () => {}; t.start(); await tick();
+    const w = FakeWS.all[0]; assert.deepEqual(w.sent, [{ t: 'reseat', code: 'ABC234', reseat: 'ABCDEFGH' }]);
+    w.say({ t: 'welcome', role: 'player', userId: 'u1', name: 'Pat', code: 'ABC234', token: 'newtok', approved: true });
+    assert.equal(you.userId, 'u1'); assert.deepEqual(savedSession(), { code: 'ABC234', token: 'newtok', name: 'Pat' }, 'the new token is the one kept');
+    t.close();
+  });
+});
+
+test('a refused seat code is an error before any seat, and the DM asks for a code through the transport', async () => {
+  await world(async () => {
+    const { serverTransport } = await load('transport.js');
+    const errors = [];
+    const t = serverTransport({ t: 'reseat', code: 'ABC234', reseat: 'ABCDEFGH' }); t.on.error = (m, e) => errors.push([m, e]); t.start(); await tick();
+    FakeWS.all[0].say({ t: 'error', error: SEAT_BAD }); assert.deepEqual(errors, [[SEAT_BAD, undefined]]); t.close();
+    const d = serverTransport({ t: 'resume', code: 'ABC234', token: 'dmtok' }); d.on.error = () => {}; d.on.welcome = () => {}; d.on.update = () => {}; d.start(); await tick();
+    const w = FakeWS.all.at(-1); w.say({ t: 'welcome', role: 'dm', userId: 'dm', name: 'Dana', code: 'ABC234', token: 'dmtok', approved: true });
+    const ask = d.reseatCode('u1'); assert.deepEqual(w.sent.at(-1), { t: 'reseatCode', userId: 'u1' });
+    w.say({ t: 'reseatCode', userId: 'u1', code: 'ABCDEFGH', expires: 99 }); assert.deepEqual(await ask, { userId: 'u1', code: 'ABCDEFGH', expires: 99 });
+    const bad = d.reseatCode('zz'); w.say({ t: 'error', error: 'That player is not at the table.' }); await assert.rejects(bad, { error: 'That player is not at the table.' });
+    d.close();
+  });
+});
+
+test('the DM\'s seat codes are kept in memory only: not in storage, not in a report', () => {
+  const app = read('app.js');
+  assert.doesNotMatch(app, /(prefs|localStorage|sessionStorage)\.[a-z]+\([^)]*seatCodes/);
+  assert.match(app, /const seatCodes = new Map\(\)/); assert.match(app, /seatCodes\.clear\(\)/);
+  assert.doesNotMatch(read('transport.js'), /console\.[a-z]+\([^)]*(reseat|seat code)/i);
 });

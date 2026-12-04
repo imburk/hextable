@@ -423,5 +423,9 @@ body.readonly #sheet button, body.readonly #sheet input, body.readonly #sheet se
 #desk-devices-list li { border: 1px solid var(--line); border-radius: var(--radius); padding: 8px 12px; display: grid; gap: 2px; }
 #desk-devices-list .dev-name { font-weight: 700; overflow-wrap: anywhere; } #desk-devices-list .dev-when { color: var(--muted); font-size: 13px; }
 #desk-dev-msg { margin: 0; font-size: 13px; } #desk-dev-msg:empty { display: none; }
+#lobby-seat { display: grid; gap: 6px; } #seat-form { display: grid; gap: 6px; } #seat-form[hidden] { display: none; } #seat-form .note { margin: 0; font-size: 13px; } #seat-form .row { flex-wrap: wrap; gap: 8px; align-items: center; }
+#seat-code { flex: 1 1 8em; min-height: 44px; font: 700 22px/1 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; letter-spacing: 0.12em; text-transform: uppercase; } #seat-open, #seat-go { min-height: 44px; }
+#dm-table .seatrow { display: grid; gap: 4px; padding: 6px 0; } #dm-table .seatrow .row { display: flex; justify-content: space-between; align-items: center; gap: 8px; } #dm-table .seatrow button { min-height: 44px; }
+#dm-table .seatcode { display: grid; gap: 2px; } #dm-table .seatcode b { font: 700 24px/1.1 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; letter-spacing: 0.12em; overflow-wrap: anywhere; } #dm-table .seatcode .note { margin: 0; font-size: 13px; }
 #lobby-pair { display: grid; gap: 6px; } #pair-form { display: grid; gap: 6px; } #pair-form .note { margin: 0; font-size: 13px; } #pair-form .row { flex-wrap: wrap; gap: 8px; align-items: center; }
 #pair-code { flex: 1 1 8em; min-height: 44px; font: 700 22px/1 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; letter-spacing: 0.12em; }
