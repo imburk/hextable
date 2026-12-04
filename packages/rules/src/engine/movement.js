@@ -404,8 +404,8 @@ function march(s, leader, walked, ev, { cap = 0 } = {}) {
     const lurkers = living(s).filter((o) => o.id !== f.id && unseenBy(s, o, f) && hostile(o, f));
     const crowded = living(s).some((o) => o.id !== f.id && !unseenBy(s, o, f) && overlapAt(o, o.pos, f, f.pos, gridOf(s.map)));   // it stands where the one in front now does: it must move off
     const withFront = footingFor(front, lurkers);
-    // In lockstep one that is kept up stays where it is: it takes a cell only once the one in front is further than that (what it does then is judged as at the end of a walk).
-    if (cap && !crowded && up(f) && apartAt(s, front, front.pos, f, f.pos) <= KEEP_UP && withFront(f.pos)) { moved.add(f.id); front = f; continue; }
+    // In lockstep one that is kept up stays where it is, even in the very cell the one in front passes through (the end of the walk sorts out who must make room): it takes a cell only once the one in front is further than that (what it does then is judged as at the end of a walk).
+    if (cap && up(f) && apartAt(s, front, front.pos, f, f.pos) <= KEEP_UP && withFront(f.pos)) { moved.add(f.id); front = f; continue; }
     const reach = lurkers.length ? knownWays(s, f, lurkers, dropped(f)) : moveOptions(s, f, dropped(f));
     const frontI = along(trail, front.pos, G).i;
     // The places it could stop, and where it stands now (staying put costs nothing).
