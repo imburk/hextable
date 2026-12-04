@@ -1184,6 +1184,7 @@ export function aimObject(s, e, name, range, id, ctx, what = 'lock') {
   const d = m(near, e.pos) * FT;
   d <= range || fail(`The ${objectName(o).toLowerCase()} is ${d} ft away. ${name} reaches ${range} ft.`);
   clear(s, e.pos, { q: near.q, r: near.r, z: level.z + (level.tiles[col(near)].h ?? 0) }) || fail(`${e.name} can't see the ${objectName(o).toLowerCase()} from here.`);
+  if (what === 'disintegrate') return o;      // what it can do to this object is `disintegrateObject`'s (resolve.js): a magical, held or huge one is the DM's, after the cast
   if (what === 'glyph') { o.glyph && o.state !== 'spent' || fail(`${name} ends a glyph, and the ${objectName(o).toLowerCase()} is none.`); return o; }
   objectDef(o).use?.some((u) => u.id === 'unlock') || fail(`${name} opens a lock, and the ${objectName(o).toLowerCase()} has none.`);
   return o;

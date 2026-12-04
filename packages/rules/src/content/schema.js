@@ -104,6 +104,7 @@ export const STEPS = ['attack', 'save', 'damage', 'heal', 'tempHp', 'condition',
   // party has not found (its state is `hidden`) is left as it is, as a cell the party has not seen is: nothing the players are sent depends on it; the DM is told it was left. It acts on objects, not creatures, so a spell that
   // `objects: { push: <feet> }` (Thunderwave: "unsecured objects that are completely within the Cube are automatically pushed 10 feet away from you"): each map object marked `loose` and not `held` that the area holds entirely goes that far straight away from the caster, stopping short at the last good cell; the DM is told of the rest. docs/specs/rules-expansion.md, "Build notes: #1258".
   // has it does not otherwise change. An instant spell with no `zone`, aimed at an area. docs/specs/rules-expansion.md, "Build notes: area spells reach map objects (#1093)".
+  // `objects: { disintegrate: true }` (Disintegrate: "the target can be a nonmagical object"): the spell is aimed at a creature or at a map object (`target: { creature, object: {} }`, the cast naming one of the two); aimed at an object it works on that object alone. docs/specs/rules-expansion.md, "Build notes: Disintegrate removes a map object (#1263)".
   'objects',
   // `banish: true, home?: [creature types]` (Banishment): the creature it works on is sent to a harmless demiplane for as long as the lasting effect it is part of runs
   // (a spell that lasts): off the map, unseen, out of every space, untargetable, taking no action, in the fight's order. When the effect ends it returns to the space it left, or the nearest unoccupied one.
@@ -1043,9 +1044,9 @@ function lintSteps(steps, say, seen = { manual: false }, under = false, inMonste
     if (kind === 'overgrow') { if (step.overgrow !== true) say('`overgrow` is true'); seen.overgrow = true; }
     if (kind === 'objects') {
       if (!seen.objectsOk) say('an `objects` step is for a spell aimed at an area (not a zone\'s steps, an action\'s or a later action\'s)');
-      if (!(step.objects && typeof step.objects === 'object' && !Array.isArray(step.objects) && Object.keys(step.objects).length === 1 && (step.objects.ignite === true || step.objects.damage === true || (Number.isInteger(step.objects.push) && step.objects.push > 0 && step.objects.push % 5 === 0)))) say('`objects` is { ignite: true }, { damage: true } or { push: <feet> } (a positive multiple of 5), one op per step');
+      if (!(step.objects && typeof step.objects === 'object' && !Array.isArray(step.objects) && Object.keys(step.objects).length === 1 && (step.objects.ignite === true || step.objects.damage === true || step.objects.disintegrate === true || (Number.isInteger(step.objects.push) && step.objects.push > 0 && step.objects.push % 5 === 0)))) say('`objects` is { ignite: true }, { damage: true }, { disintegrate: true } or { push: <feet> } (a positive multiple of 5), one op per step');
       if (step.objects?.damage === true) seen.objectsDamage = true;
-      seen.objects = true;
+      if (step.objects?.disintegrate === true) seen.objectsDisintegrate = true; else seen.objects = true;
     }
     if (kind === 'banish') {
       if (step.banish !== true) say('`banish` is true');
@@ -1304,7 +1305,7 @@ function lintNoSummonAmounts(e, say) {
 function lintTarget(target, say, nearOk = false, typesOk = false, dispelOk = false) {
   if (!target || typeof target !== 'object') return say('needs a target');
   const kinds = ['self', 'creature', 'area', 'object', 'wall'].filter((k) => k in target);
-  // Dispel Magic alone may name a creature or a map object (a glyph the party has found): `{ creature, object: {} }`, the cast naming one of the two.
+  // Dispel Magic and Disintegrate alone may name a creature or a map object (a glyph the party has found; a nonmagical object): `{ creature, object: {} }`, the cast naming one of the two.
   if (kinds.length !== 1 && !(dispelOk && kinds.length === 2 && 'creature' in target && 'object' in target)) return say('target needs exactly one of self, creature, area, object, wall');
   // `object: {}` (Knock; docs/specs/rules-expansion.md, "Build notes: wave 4 part 6"): a map object the caster sees within the spell's range, named in the cast (`object`). A spell only, with a `set` step that says `from`.
   if (target.object !== undefined && !(typesOk && isObj(target.object) && !Object.keys(target.object).length)) say('`object` is `{}`, for a spell: it aims the spell at a map object, which the cast names');
@@ -1545,7 +1546,7 @@ function lintSpell(e, say) {
   if (!isDuration(e.duration)) say('duration must be \"instant\", a number of rounds, minutes, hours or days (\"10 minutes\"), \"until dispelled\" or \"special\"');
   if (typeof e.concentration !== 'boolean' || typeof e.ritual !== 'boolean') say('concentration and ritual must be true or false');
   if (!Array.isArray(e.classes)) say('classes must be a list');
-  lintTarget(e.target, say, false, true, Array.isArray(e.effects) && e.effects.some((st) => st && 'dispel' in st));
+  lintTarget(e.target, say, false, true, Array.isArray(e.effects) && e.effects.some((st) => st && ('dispel' in st || st.objects?.disintegrate === true)));
   lintHigher(e, say);
   lintAgain(e, say);
   lintChoice(e, say);
@@ -1635,11 +1636,13 @@ function lintSpell(e, say) {
   if (seen.revive && e.target?.creature?.dead !== true) say('a `revive` step is for a spell whose creature target says `dead: true`');
   // A `dispel` step with `zones` works on the area of the spell that has it: the spell is aimed at an area, and does not name a creature or an object.
   if (e.effects.some((st) => st && 'dispel' in st && st.zones !== undefined) && e.target?.area === undefined) say('a `dispel` step with `zones` is for a spell aimed at an area');
+  // `objects: { disintegrate: true }` (Disintegrate: "the target can be a nonmagical object"): a spell aimed at a creature or a map object, one that does not last, with no zone; the cast names the object (`object`).
+  if (seen.objectsDisintegrate && !(e.target?.creature !== undefined && e.target.object !== undefined && e.duration === 'instant' && e.zone === undefined)) say('an `objects: { disintegrate: true }` step is for an instant spell with no zone whose target is `{ creature, object: {} }`');
   // A spell aimed at a map object names it in the cast and sees it within its range: a range in feet, and nothing that lasts (a zone, terrain or a reaction), which would have no creature or place to hang on.
   if (e.target?.object !== undefined) {
     if (!(isInt(e.range) && e.range > 0)) say('a spell aimed at a map object needs a range in feet');
     if (e.reaction !== undefined || e.zone !== undefined || e.terrain !== undefined || e.choice !== undefined || e.hit !== undefined) say('a spell aimed at a map object is not a reaction, a zone, terrain, a choice or a hit');
-    if (e.target.creature !== undefined) { if (!e.effects.some((st) => 'dispel' in st)) say('a spell aimed at a creature or a map object has a `dispel` step to work on it'); }
+    if (e.target.creature !== undefined) { if (!e.effects.some((st) => 'dispel' in st || st.objects?.disintegrate === true)) say('a spell aimed at a creature or a map object has a `dispel` step (or an `objects: { disintegrate: true }` step) to work on it'); }
     else if (!e.effects.some((st) => 'set' in st || 'reveal' in st)) say('a spell aimed at a map object has a `set` or `reveal` step to work on it');
   }
   // A spell aimed at a wall names a point on it in the cast and reaches it within its range (touch, or feet): nothing that lasts, and a `cut` step to work on it.
