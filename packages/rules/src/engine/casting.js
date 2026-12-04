@@ -1556,12 +1556,14 @@ function castSpell(s, a, ctx, ev, item) {
     // Subtle Spell: nothing to see being cast, unless a Material component with a cost or one the spell consumes is left.
     endWards(s, ev, e.id, `${e.name} cast a spell`);                    // Sanctuary: the warded creature casts a spell
     const acting = actsParts(s, e.id);                                   // Invisibility ends after the cast, so the spell's own attack roll has its Advantage (#1206); what the cast gives is not ended                    // Sanctuary: the warded creature casts a spell
-    // A casting of a minute or longer moves the clock (C3 decision 12, C4 decision 5), before the spell's own time is counted. The clock is public, so a creature the party does not know of (one the DM hid,
-    // one out of sight) would show itself by moving it: its casting takes its time off the clock, and the DM, who is told, moves the clock with `advanceTime` if the story needs it.
+    // A casting of a minute or longer moves the clock (C3 decision 12, C4 decision 5), before the spell's own time is counted. A creature the party does not know of (one the DM hid, one out of sight) moves it
+    // too (DEBT W82 (1), the owner's answer): players are sent what they are sent when the DM moves the clock by the same minutes with `advanceTime` (the same `time` event, dying rolls, dawns and endings;
+    // `timePasses` and `advanceTime` send the same shape), and nothing of the creature, since its own events are left out of their view. The DM, alone, is told the clock moved because of it.
     const castMinutes = (CAST_MINUTES[time] ?? 0) + (ritual ? RITUAL_MINUTES : 0);
     if (!s.encounter && castMinutes) {
-      if (!unknown(s, e)) timePasses(s, ev, castMinutes);
-      else ev.push({ type: 'manual', actor: e.id, name: sp.name, partial: true, text: `${e.name}'s casting of ${sp.name}${ritual ? ' as a Ritual' : ''} takes ${ritual ? `${castMinutes} minutes` : sp.def.time === 'hour' ? 'an hour' : sp.def.time === 'minute' ? 'a minute' : sp.def.time}. The party does not know of ${e.name}, so the engine left the clock where it is (it is public): the DM moves it with advanceTime if the time matters.` });
+      const quiet = unknown(s, e);
+      timePasses(s, ev, castMinutes);
+      if (quiet) ev.push({ type: 'manual', actor: e.id, name: sp.name, partial: true, text: `${e.name}'s casting of ${sp.name}${ritual ? ' as a Ritual' : ''} takes ${ritual ? `${castMinutes} minutes` : sp.def.time === 'hour' ? 'an hour' : sp.def.time === 'minute' ? 'a minute' : sp.def.time}. The party does not know of ${e.name}, so the engine moved the clock as ${castMinutes === 1 ? 'a minute' : `${castMinutes} minutes`} of advanceTime would: players are told the time passed and nothing of ${e.name}.` });
     }
     const counteredBy = mm.has.subtle && !(sp.def.costly && !noMaterial) ? null : counterWindow(s, e, sp, ev, comps);
     if (counteredBy) {

@@ -15,7 +15,6 @@ import { actionSpent, aimRefusal, legendaryAct } from './attacks.js';
 import { legendaryMove, legendaryStop } from './movement.js';
 import { FT } from '../space.js';
 import { incapacitatedBy, speedOf } from '../modifiers.js';
-import { unknown } from '../vision.js';
 
 export const BETWEEN_REFUSAL = 'Between turns: the DM is deciding on legendary actions.';
 
@@ -24,12 +23,11 @@ export const usesMax = (e) => (e.legend?.lair && e.legendary?.lair?.uses) || e.l
 export const usesLeft = (e) => Math.max(0, usesMax(e) - (e.legend?.acts ?? 0));
 export { resistMax };                 // kept in shared.js (the saves in resolve.js, which this module sits above, spend it)
 
-// Could `e` take a legendary action now? Up, able, not set aside, a use left that pays for an option the engine would not refuse for its own
+// Could `e` take a legendary action now? A creature the party does not know of is offered the window like any other (owner, 4 Dec, leg-12): the pause is the accepted tell. Up, able, not set aside, a use left that pays for an option the engine would not refuse for its own
 // reasons: not barred by `again`, its `use` actions not spent, and something it is aimed at, a foe that is up (reach and the move are
 // checked when an option is taken, L1c, and refuse it then).
 function couldAct(s, e) {
   if (!e || !e.legendary?.actions || !up(e) || e.away || incapacitatedBy(e)) return false;
-  if (unknown(s, e)) return false;                     // one the party does not know of is offered no window: the table never waits for what it cannot see (Decision 3)
   const left = usesLeft(e);
   if (left < 1) return false;
   const foes = Object.values(s.entities).some((o) => !o.object && up(o) && o.side !== e.side && !o.melded);
@@ -63,7 +61,7 @@ function openWindow(s, ev, after) {
 HOOKS.window = openWindow;
 
 // Who still stands in the window: an offered creature that was dropped, died or left in the meantime is taken off it.
-const stillOffered = (s, id) => { const e = s.entities[id]; return !!e && up(e) && !e.away && !incapacitatedBy(e) && !unknown(s, e); };
+const stillOffered = (s, id) => { const e = s.entities[id]; return !!e && up(e) && !e.away && !incapacitatedBy(e); };
 
 // Closes the window and begins the next turn: `advanceTurn` goes on from where it stopped.
 function close(s, ev) {
@@ -188,7 +186,8 @@ export const handlers = {
       close(s, ev);
       return;
     }
-    const e = ent(s, a.actor); control(s, e, ctx);
+    const e = ent(s, a.actor);
+    if (!(a.skip === true && a.option === undefined && e.melded && ctx.role === 'dm')) control(s, e, ctx);      // a creature merged with the stone may still be passed over: it is offered like any hidden one, and `control` would refuse it any action but a few
     if (a.option !== undefined) {
       a.skip === undefined || fail('Take an option or skip, not both.');
       take(s, a, ctx, ev, w, e);
