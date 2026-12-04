@@ -5183,6 +5183,11 @@ test("desks: a DM whose desk owns a second table is sent to players the same as 
       { by: "Pat", send: { t: "sync" } },
       (w) => { w.tables.connect({ addr: "10.1.1.1", send: sink(w) }).receive({ t: "resume", code: w.code, token: w.last("dm", "welcome").token }); },   // a second DM window on this table: everyone's lobby is sent again
       { by: "Sam", send: { t: "history", limit: 20 } },
+      // A player's second window resumes with their own token: that welcome, and the lobby and view after it, are recorded in Pat's stream and compared too.
+      (w) => {
+        const token = w.last("Pat", "welcome").token;
+        w.tables.connect({ addr: "10.1.1.4", send: (m) => { const text = JSON.stringify(m); w.streams.Pat.push({ text, step: { label: "Pat's second window" } }); w.raw.Pat.push(JSON.parse(text)); } }).receive({ t: "resume", code: w.code, token });
+      },
       (w) => { if (w.second) w.tables.connect({ addr: "10.1.1.3", send: sink(w) }).receive({ t: "open", code: w.second, key: w.last("dm", "welcome").deskKey }); },   // hidden world: the second table, opened
       { by: "Pat", send: { t: "sync" } },
     ],

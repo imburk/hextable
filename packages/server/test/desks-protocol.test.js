@@ -245,3 +245,33 @@ test("an archived table is listed by its code and comes back on open", () => {
   const d = client(b); d.say({ t: "open", code: w.code, key: w.deskKey });
   assert.equal(d.last("welcome").code, w.code);
 });
+
+test("open refuses a table another desk owns even when this desk lists it, and leaves the owner alone", () => {
+  const { tables, desks } = world();
+  const a = hostNew(tables).w, b = hostNew(tables).w;
+  desks.addTable(a.desk, b.code);                          // a stale or forged entry: desk A lists B's table
+  const c = client(tables); c.say({ t: "open", code: b.code, key: a.deskKey });
+  assert.deepEqual(c.last("error"), { t: "error", error: OPEN_REFUSED });
+  assert.equal(c.last("welcome"), undefined);
+  assert.equal(tables.get(b.code).owner, b.desk);
+  const d = client(tables); d.say({ t: "desk", key: a.deskKey });
+  assert.ok(!d.last("desk").tables.some((x) => x.code === b.code), "and it is not listed for desk A");
+});
+
+test("host with no key leaves no orphan desk when the table cannot join it", () => {
+  for (const how of ["false", "throws"]) {
+    const { tables, desks } = world();
+    const real = desks.addTable;
+    desks.addTable = (id, code) => { if (how === "throws") throw new Error("disk"); return false; };
+    const before = desks.size();
+    const c = client(tables); c.say({ t: "host", name: "Dana" });
+    desks.addTable = real;
+    assert.equal(c.last("error").error, "The desk could not be saved. Try again.");
+    assert.equal(c.last("welcome"), undefined);
+    assert.equal(tables.size(), 0, "no table");
+    assert.equal(desks.size(), before, "no orphan desk");
+  }
+  const { desks } = world();
+  const made = desks.create(); desks.addTable(made.id, "ABC234");
+  assert.equal(desks.remove(made.id), false, "a desk with a table is not removed");
+});

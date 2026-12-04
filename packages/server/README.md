@@ -21,7 +21,7 @@ npm start        # from the repo root: builds the site, then serves it on http:/
 | `LIMIT_CONNECTIONS` | `20` | Open WebSocket connections per address |
 | `LIMIT_HOSTS` / `LIMIT_HOST_WINDOW_MS` | `5` / `3600000` | `host` messages per address per window |
 | `LIMIT_JOINS` / `LIMIT_JOIN_WINDOW_MS` | `20` / `600000` | `join` messages per address per window |
-| `LIMIT_DESK_FAILURES` / `LIMIT_OPEN_FAILURES` / `LIMIT_CLAIM_FAILURES` / `LIMIT_RESUME_FAILURES` | `10` / `10` / `10` / `20` | Refused `desk` (and `host` with a key), `open`, `claim` and `resume` messages per address per `LIMIT_FAILURE_WINDOW_MS` (`600000`). Only refusals count, so a DM who gets it right is never held back; an address over its budget is answered "Too many requests" until the window passes, even with a right key |
+| `LIMIT_DESK_FAILURES` / `LIMIT_OPEN_FAILURES` / `LIMIT_CLAIM_FAILURES` / `LIMIT_RESUME_FAILURES` | `10` / `10` / `10` / `20` | Refused `desk` (and `host` with a key), `open`, `claim` and `resume` messages per address per `LIMIT_FAILURE_WINDOW_MS` (`600000`). Only refusals count, so a DM who gets it right is never held back; the budgets are per address, so many players behind one NAT or proxy share one `resume` budget (raise `LIMIT_RESUME_FAILURES` for a big venue or a school network); an address over its budget is answered "Too many requests" until the window passes, even with a right key |
 | `LIMIT_BURST` / `LIMIT_RATE` | `20` / `5` | Messages a connection may send at once, and per second sustained |
 | `LIMIT_UPLOADS` / `LIMIT_UPLOAD_WINDOW_MS` | `30` / `600000` | File uploads and deletions per address per window |
 | `LIMIT_ASSET_BYTES` | `5242880` | Largest file a DM may upload (5 MB) |

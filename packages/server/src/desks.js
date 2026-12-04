@@ -5,6 +5,7 @@
 //   desks.create()                -> { id, key }    the key is shown to the caller once; only its SHA-256 is kept
 //   desks.authenticate(credential) -> deskId | null  a desk key or a device key; compared in constant time
 //   desks.addTable(id, code)      -> true when the code is now in the desk's list (false: unknown desk, bad code, list full)
+//   desks.remove(id)              -> true when an empty desk (no tables, no devices) was taken back
 //   desks.tables(id)              -> [code]          a copy
 //   desks.addDevice(id, { label }) -> { deviceId, key } | null    a device with a key of its own
 //   desks.removeDevice(id, deviceId) -> true         that device's key stops working at once
@@ -98,6 +99,13 @@ export function createDesks({ dir, now = Date.now, log = (line) => console.error
       if (d.tables.includes(code)) return true;
       if (d.tables.length >= MAX_DESK_TABLES) return false;
       commit(() => d.tables.push(code));
+      return true;
+    },
+    // Take back a desk that has no tables and no devices (a host that failed right after making it). False: no such desk, or it is in use.
+    remove(id) {
+      const d = find(id);
+      if (!d || d.tables.length || d.devices.length) return false;
+      commit(() => { data.desks = data.desks.filter((x) => x !== d); });
       return true;
     },
     tables: (id) => [...(find(id)?.tables ?? [])],

@@ -558,10 +558,16 @@ export function createTables({ load = () => [], save = () => {}, loadHistory = (
         t.members.push(m);
         if (desks) {
           // The desk is written before the table exists, so a desk that cannot be saved leaves no table behind.
+          const made = !deskId;           // a desk made for this host alone is taken back if the table cannot join it
+          let added = false;
           try {
-            if (!deskId) ({ id: deskId, key: deskKey } = desks.create());
-            if (!desks.addTable(deskId, code)) return error("That desk has no room for another table.");
-          } catch { return error("The desk could not be saved. Try again."); }
+            if (made) ({ id: deskId, key: deskKey } = desks.create());
+            added = desks.addTable(deskId, code);
+          } catch { added = false; }
+          if (!added) {
+            if (made && deskId) { try { desks.remove(deskId); } catch { /* the store is failing; nothing more to undo */ } }
+            return error("The desk could not be saved. Try again.");
+          }
           t.owner = deskId;
         }
         tables.set(code, t);
@@ -600,8 +606,8 @@ export function createTables({ load = () => [], save = () => {}, loadHistory = (
         if (!id || !ownedBy(id, code)) return refuse("open", OPEN_REFUSED);
         const t = tableFor(code);
         const m = t?.members.find((x) => x.role === "dm" && x.approved);
-        if (!m) return refuse("open", OPEN_REFUSED);
-        if (t.owner !== id) setOwner(code, id);
+        if (!m || (t.owner !== undefined && t.owner !== id)) return refuse("open", OPEN_REFUSED);     // a table another desk owns is never opened, whatever this desk lists
+        if (t.owner === undefined) setOwner(code, id);
         sit(t, m);
       },
       // An old table with no owner joins the desk: the DM's own token proves the seat. Sent with a desk key, seated or not.
