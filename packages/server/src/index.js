@@ -33,6 +33,7 @@ import { createFeedback, feedbackRoute } from "./feedback.js";
 import { createJournal, journalFromEnv } from "./journal.js";
 import { clientErrorRoute, createCrashes } from "./crashes.js";
 import { createStore } from "./store.js";
+import { createDesks } from "./desks.js";
 import { backupDue, backupRunning, realish, runBackup } from "./backup.js";
 import { buildInfo } from "./build-info.js";
 
@@ -144,6 +145,8 @@ const file = (code) => join(DATA, `${code}.json`);
 // Tables are not read at start: the store lists the saves by their timestamps and a table is read when its code is first used (tables.js).
 // First, finish any archiving a crash cut short, so that the journals and files below are counted where they are.
 const store = createStore({ dir: DATA });
+// DM desks (desks.js, docs/specs/dm-desks.md): loaded at start; nothing sends a message that uses them yet.
+export const desks = createDesks({ dir: DATA });
 for (const code of store.repair()) console.error(`Table ${code}: an archive move that was cut short was put back.`);
 // The DM's undo history sits beside the table: ABC123.undo.json. Missing or unreadable, the table
 // loads all the same with an empty history.

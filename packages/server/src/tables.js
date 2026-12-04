@@ -216,6 +216,7 @@ export function createTables({ load = () => [], save = () => {}, loadHistory = (
     // The world pack a file holds (beside the state, as the packs are): one that is not the shape the server writes is not
     // used (the DM is told at sitting down, and imports it again). Its maps are linted by the engine whenever one is put in an action.
     if (t.world !== undefined && t.world !== null && !worldRecord(t.world)) { console.error(`Table ${t.code}: its world pack could not be read and was not used.`); t.world = null; t.worldDropped = true; }
+    if (typeof t.owner !== "string") delete t.owner;           // the desk that owns the table (dm-desks.md): kept in the save, never sent to anyone
     engine.migrate(t); t.active ??= now(); tables.set(t.code, t);
     try { if (t.state && typeof t.state === "object") resyncPacks(t); } catch (err) { console.error(`Table ${t.code}: could not set its packs in the game: ${err.message}`); }     // saved tables may predate the current content ids
     // A table whose dice still come from a 32-bit seed is given a key, once, now: from here on
@@ -886,5 +887,13 @@ export function createTables({ load = () => [], save = () => {}, loadHistory = (
 
   // The undo history for this table was handed out by exportHistory but could not be written: it is due again, so the next sweep neither skips it nor evicts without it.
   const historyFailed = (code) => { dirtyHistory.add(code); kept.delete(code); };
-  return { connect, exportHistory, historyFailed, member, keepsAsset, get: tableFor, has: (code) => taken(code), sweep, evict, size: () => tables.size, savedSize: () => tables.size + known.size, archivedSize: () => archivedCodes.size, activeSize: activeCount, stats };
+  // Record which desk owns a table; it is written with the save and survives eviction and reload. False: no such table or not a desk id.
+  function setOwner(code, deskId) {
+    const t = tableFor(code);
+    if (!t || typeof deskId !== "string" || !deskId || deskId.length > 64) return false;
+    t.owner = deskId;
+    save(t);
+    return true;
+  }
+  return { connect, setOwner, exportHistory, historyFailed, member, keepsAsset, get: tableFor, has: (code) => taken(code), sweep, evict, size: () => tables.size, savedSize: () => tables.size + known.size, archivedSize: () => archivedCodes.size, activeSize: activeCount, stats };
 }

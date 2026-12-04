@@ -39,5 +39,6 @@ Last checked against the code: 2026-11-20 (tested by `packages/rules/test/guides
 | [Shops and loot](shops.md) | Market pack, shops, purses, haggling | Draft; P1, P2, P3a built |
 | [Adventure modules](adventure-module.md) | A zip the DM prepares and adds to a game | Draft; A0b (the zip library) built |
 | [Legendary actions and Legendary Resistance](legendary.md) | The window after each turn, the DM's one-tap choice, Legendary Resistance asked of the DM, the monster data (DEBT M5) | Draft; nothing built |
+| [DM desks](dm-desks.md) | A DM identity kept on the server (desk key in the browser, pairing codes, `owner` on each table) so a DM can come back to their tables from any device; reseat codes for players | Draft; step 1 (the desks store) built |
 
 Still to write: the rest of prompts (reactions and decisions made after a roll), persistent world and the AI DM interface.

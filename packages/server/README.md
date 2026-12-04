@@ -55,6 +55,7 @@ Pages), `/api/ping` fails and the game runs solo in the browser instead.
   carries `sight: { rule, now, light? }`, the tiles the party sees now and the light on them.
 - `src/journal.js` — the per-table action journal (see "The action journal" below). Async, guarded, no dependencies; `scripts/replay.mjs` replays it.
 - `src/store.js` — the table saves as files: the index read at start (names and timestamps only), reading one save, and moving a table to `archive/` and back. No deletes.
+- `src/desks.js` — DM desks (`docs/specs/dm-desks.md`): `DATA_DIR/desks.json` holds each desk's id, the SHA-256 of its key (never the key), its devices and its table codes, written whole and renamed; a table's save carries `owner: <desk id>`. No protocol message uses it yet.
 - `src/backup.js` — the dated folder copy of `DATA_DIR` and its rotation; `scripts/backup.mjs` runs it by hand.
 - `src/limits.js` — the per-address and per-connection limits, with an injectable clock.
 - `src/ws.js` — a minimal WebSocket implementation on Node's `http` and `crypto`.
