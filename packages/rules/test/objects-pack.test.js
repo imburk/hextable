@@ -11,7 +11,8 @@ import { newGame } from "../src/scenario.js";
 const DM = { role: "dm", userId: "dm" };
 const PAT = { role: "player", userId: "pat" };
 const ok = (r) => { assert.ok(r.ok, r.error); return r; };
-const types = (r) => r.events.map((e) => e.type);
+// #1262: outside a fight a walk is told a cell at a time (the column in lockstep), so a run of `moved` events is one entry here: what is asserted is the order of what happened.
+const types = (r) => r.events.map((e) => e.type).filter((t, i, a) => !(t === "moved" && a[i - 1] === "moved"));
 
 // An open stone floor with the given objects on it; the fighter is Pat's and stands at -2,0.
 function floor(objects = []) {

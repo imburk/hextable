@@ -9,7 +9,8 @@ import { gap, rise } from "../src/space.js";
 
 const DM = { role: "dm", userId: "dm" };
 const ok = (r) => { assert.ok(r.ok, r.error); return r; };
-const types = (r) => r.events.map((e) => e.type);
+// #1262: outside a fight a walk is told a cell at a time (the column in lockstep), so a run of `moved` events is one entry here: what is asserted is the order of what happened.
+const types = (r) => r.events.map((e) => e.type).filter((t, i, a) => !(t === "moved" && a[i - 1] === "moved"));
 
 // Open ground with: a 10 ft ledge of four hexes at 3..4,-1..0 (solid: nothing under it); a roof
 // at 10 ft over the ground hex 2,1, joined to the ledge; a platform 15 ft up over -3,2 with a
@@ -99,7 +100,7 @@ test("a creature with a Fly Speed moves through the air, over rails, traps and l
   assert.equal(aloft(s, e), true);
   const up = ok(apply(s, { type: "move", actor: "wizard", to: { q: 0, r: 2, z: 15 } }, DM));
   assert.deepEqual(e.pos, { q: 0, r: 2, z: 15 });
-  assert.equal(up.events[0].path.length, 3);                                  // rising as it goes: a diagonal step costs no more than a level one
+  assert.equal(up.events.filter((e) => e.type === "moved" && e.id === "wizard").flatMap((e) => e.path).length, 3);                                  // rising as it goes: a diagonal step costs no more than a level one
   assert.deepEqual(types(ok(apply(s, { type: "search", actor: "wizard" }, DM))), ["check"]);      // still up there after doing something else
   assert.deepEqual(e.pos, { q: 0, r: 2, z: 15 });
   // Low over the hidden pit: nothing on the floor notices.

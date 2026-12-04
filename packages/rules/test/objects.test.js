@@ -13,7 +13,8 @@ import { edgeSegment } from "../src/walls.js";
 const DM = { role: "dm", userId: "dm" };
 const PAT = { role: "player", userId: "pat" };
 const ok = (r) => { assert.ok(r.ok, r.error); return r; };
-const types = (r) => r.events.map((e) => e.type);
+// #1262: outside a fight a walk is told a cell at a time (the column in lockstep), so a run of `moved` events is one entry here: what is asserted is the order of what happened.
+const types = (r) => r.events.map((e) => e.type).filter((t, i, a) => !(t === "moved" && a[i - 1] === "moved"));
 const obj = (s, id) => s.map.objects.find((o) => o.id === id);
 
 // A definition that is not in the pack, held to the same linter.
@@ -76,7 +77,7 @@ test("a hidden pit is not sent to players, stops whoever steps on it, and drops 
   assert.equal(failed.r.events.find((e) => e.type === "save").dc, 15);
   assert.equal(obj(failed.s, "pit").state, "open");
   const seen = viewEvents(failed.r.events, failed.s, PAT);
-  assert.deepEqual(seen.map((e) => e.type), ["moved", "triggered", "object", "save", "fell", "damage", "cond"]);
+  assert.deepEqual(types({ events: seen }), ["moved", "triggered", "object", "save", "fell", "damage", "cond"]);
   assert.deepEqual(view(failed.s, PAT).map.objects.map((o) => [o.id, o.state]), [["pit", "open"]]);
   // Leaping clear: no fall, but the pit is open now and the walk still ended there.
   const leapt = until(s0, walk, (r) => r.events.some((e) => e.type === "save" && e.success));
@@ -92,7 +93,7 @@ test("a trap that has been spotted is walked around, and monsters walk around th
   const res = ok(apply(s, { type: "move", actor: "fighter", to: { q: 3, r: 0 } }, PAT));
   assert.deepEqual(types(res), ["moved"]);
   assert.deepEqual(s.entities.fighter.pos, { q: 3, r: 0, z: 0 });
-  assert.equal(res.events[0].path.some((h) => h.q === 1 && h.r === 0), false);
+  assert.equal(res.events.flatMap((e) => e.path).some((h) => h.q === 1 && h.r === 0), false);
   // Stepping onto it on purpose is still allowed, and still sets it off.
   const dare = structuredClone(s);
   assert.ok(types(ok(apply(dare, { type: "move", actor: "fighter", to: { q: 1, r: 0 } }, PAT))).includes("triggered"));
