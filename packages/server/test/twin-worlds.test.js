@@ -2443,6 +2443,36 @@ test("zones: a Moonbeam cast by a hidden caster is sent the same whichever hidde
   for (const k of ["Ghost", "Other", "\"owl\""]) assert.ok(!text.includes(k), `and nothing of whose it is: ${k} at ${text.indexOf(k)}: ${text.slice(Math.max(0, text.indexOf(k) - 80), text.indexOf(k) + 60)}`);
 });
 
+// A real Moonbeam (#1289: it now sheds Dim Light, `zone.light`) cast by a caster the party does not know of, under the light rule in the dark: the light is physical, so it lights the same cells whoever cast it. The caster is alive, dead (its Concentration ends the spell) or gone from play;
+// the other world has another hidden caster (other name, id, place) do the same, and both are sent the same bytes.
+for (const state of ["alive", "dead", "gone"]) {
+  test(`zones: a Moonbeam cast by a hidden caster that is ${state} lights the same cells and names nobody (under the light rule, in the dark)`, () => {
+    const make = (name, at, monster) => (w) => { const g = hideOne(w, at, name, monster); Object.assign(g, { spells: ["moonbeam"], slots: { 2: 3 }, slotsMax: { 2: 3 } }); };
+    const r = twin({
+      players: ["Pat"],
+      setup(w) {
+        zoneWorld(w, { q: 4, r: 0 });
+        w.must({ type: "setting", key: "sight", value: "light" }); w.state.map.levels[0].light = "dark";
+        w.putIn();
+        const g = byName(w, "Ghost") ?? byName(w, "Other");
+        w.must({ type: "startEncounter", center: { q: 3, r: 0 }, radius: 10 });
+        turnOf(w, g.id);
+        w.must({ type: "cast", actor: g.id, spell: "moonbeam", slot: 2, hex: { q: 3, r: 1 } });
+        assert.ok(w.state.effects.some((fx) => fx.spell === "moonbeam" && fx.source === g.id), "the Moonbeam was cast");
+        if (state === "dead") w.must({ type: "harm", actor: g.id, amount: 900 });
+        if (state === "gone") delete w.state.entities[g.id];
+      },
+      steps: [{ by: "dm", act: (w) => ({ type: "endTurn", actor: current(w.state) }), allowError: true }, { by: "dm", act: (w) => ({ type: "endTurn", actor: current(w.state) }), allowError: true }, { by: "dm", act: (w) => ({ type: "endTurn", actor: current(w.state) }), allowError: true }],
+    }, {
+      hide: make("Ghost", { q: 6, r: 0 }),
+      plain: make("Other", { q: 7, r: 1 }, "owl"),
+    });
+    const text = JSON.stringify(r.hidden.raw.Pat);
+    for (const k of ["Ghost", "Other", "\"owl\""]) assert.ok(!text.includes(k), `nothing of whose it is: ${k}`);
+    if (state !== "dead") assert.ok(r.hidden.w.state.effects.find((x) => x.spell === "moonbeam")?.glow, "the light is on the effect: the hidden case happened");
+  });
+}
+
 test("zones: a rolled zone of a hidden caster tells players the zone moved, and never who moved it", () => {
   const sphere = (w, g) => zoneFor(w, g, "flaming-sphere", "Flaming Sphere", { area: { shape: "sphere", size: 5 }, hexes: cellsAround({ q: 3, r: 1 }, 1), origin: { q: 3, r: 1, z: 0 } }, { move: 30 });
   const roll = (name, to) => (w) => { const o = byName(w, name) ?? byName(w, "Other"); w.must({ type: "moveZone", actor: o.id, to }); };

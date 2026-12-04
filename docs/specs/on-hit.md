@@ -18,8 +18,8 @@ What is missing is the **choice made after a hit that spends something**, and th
 1. **Smite spells** are Bonus Action spells "which you take immediately after hitting" (Divine Smite, Searing
    Smite, Shining Smite, Ensnaring Strike). `CAST_TIMES` has no such time, nothing offers them at the hit, and their
    damage, which is "from the attack", cannot join the attack's damage. Divine Smite, Searing Smite and Ensnaring
-   Strike are `manual`; Shining Smite is `assist` with its range entered as Touch so the DM can aim it at the creature
-   hit, and the engine does not check that a hit came first.
+   Strike are `manual`; Shining Smite was `assist` with its range entered as Touch so the DM could aim it at the creature
+   hit, and the engine did not check that a hit came first (built as a `hit` spell with range Self, `auto`, in #1289).
 2. **Features and items that spend on a hit**: Stunning Strike (assist: the engine does not check the hit or once a
    turn), Open Hand Technique, Eldritch Smite and Lifedrinker (manual), Staff of Striking and Dagger of Venom (assist,
    their hit part the DM's), Paladin's Smite's free cast (assist).
@@ -354,7 +354,7 @@ stage named. Amendment lines for `homebrew.md` ("what the vocabulary can say") a
 |---|---|---|---|
 | Divine Smite | manual | auto (O1) | nothing |
 | Searing Smite | manual | assist (O2) | the burn each turn and its save (follow-up job) |
-| Shining Smite | assist | assist (O2), range Self | Bright Light, no Invisible (lights, states jobs) |
+| Shining Smite | assist | assist (O2), range Self; **auto** (#1289: the Bright Light and no Invisible are steps of the cast) | nothing |
 | Ensnaring Strike | manual | assist (O2) | the piercing each turn, the escape check (follow-up job) |
 | Shillelagh | manual | auto (O4) | nothing |
 | Magic Weapon | manual | auto (O4) | nothing |
