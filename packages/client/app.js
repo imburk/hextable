@@ -52,7 +52,7 @@ import { initSettings } from './settings.js';
 import { aboutHTML } from './about.js';
 import { VERSION } from './shared/migrate.js';
 import { THEMES, setLook } from './themes.js';
-import { localTransport, serverTransport, savedSession, lastSession, hasSoloGame, forgetSession, forgetLastSession, forgetSolo, windowSoloKey, setWindowSoloKey, newCopyKey, SOLO_KEY, prefs, downloadTable, askDesk, openMessage, deskKey } from './transport.js';
+import { localTransport, serverTransport, savedSession, lastSession, hasSoloGame, forgetSession, forgetLastSession, forgetSolo, windowSoloKey, setWindowSoloKey, newCopyKey, SOLO_KEY, prefs, downloadTable, askDesk, askPair, usePair, askDevices, signOutOthers, openMessage, deskKey } from './transport.js';
 import { claimWriter } from './solowriter.js';
 import { Editor } from './editor.js';
 import { initQuickEntry } from './quickentry.js';
@@ -79,7 +79,7 @@ import { initMyCharacters, ROOT as SOLO_ROOT, PARTY_KEY, readSheet, classNames }
 import { levelOf } from './shared/derive.js';
 import { breathView } from './breath.js';
 import { SETTINGS, SETTING_TEXT } from './shared/engine.js';
-import { titleOf as trailTitle, loadDraft, saveDraft, keepFront, hasDraft, deskRows, deskNote, deskRefusal, DESK_WORDS } from './startflow.js';
+import { titleOf as trailTitle, loadDraft, saveDraft, keepFront, hasDraft, deskRows, deskNote, deskRefusal, deskSays, DESK_WORDS, pairCodeText, cleanPairCode, pairLeft, deviceLabel, deviceRows } from './startflow.js';
 import { initDefeat } from './defeat.js';
 import { initHostCard } from './hostcard.js';
 import { initConclusion, logLine, xpFact, dyingHeroes, dyingLine } from './conclusion.js';
@@ -2531,7 +2531,8 @@ function showLobby(msg = '') {
 let deskServer = false, deskAsk = 0;
 function showDesk() {
   const box = $('lobby-desk');
-  if (!deskServer || !deskKey.has()) { box.hidden = true; return; }
+  $('lobby-pair').hidden = !deskServer || deskKey.has();                 // a browser with no key can be given one by a code from another device
+  if (!deskServer || !deskKey.has()) { box.hidden = true; hidePairing(); return; }
   const n = ++deskAsk;
   askDesk().then(({ tables }) => {
     if (n !== deskAsk) return;
@@ -2547,7 +2548,7 @@ function showDesk() {
   }, (e) => {
     if (n !== deskAsk) return;
     const how = deskRefusal(e.said);
-    if (how === 'forget') { deskKey.clear(); box.hidden = true; return; }
+    if (how === 'forget') { deskKey.clear(); box.hidden = true; hidePairing(); $('lobby-pair').hidden = false; return; }      // a key the server no longer knows: this device can be added again by a code
     if (how === 'silent' || !e.error) { box.hidden = true; return; }
     $('lobby-desk-list').textContent = ''; $('lobby-desk-note').textContent = e.error; box.hidden = false;
   });
@@ -2556,6 +2557,56 @@ $('lobby-desk-list').onclick = (ev) => {
   const b = ev.target.closest('button.desk-row'); if (!b || $('lobby-host').disabled) return;
   const code = b.dataset.code; $('lobby-msg').textContent = '';
   lobbyAt(['My tables', `Table ${code}`, 'Connecting'], leaveWaiting); start(serverTransport(openMessage(code)));
+};
+// ---------- Devices (dm-desks.md, step 4) ----------
+// "Add a device" shows a 6-digit code on this signed-in device; "Use a code" on a new one takes it and keeps the key it is given (the transport keeps it;
+// this page never sees it). "Devices" lists them, and "Sign out other devices" ends every other key. The code is shown only on the screen that asked.
+let pairTimer = 0, signOutArmed = 0;
+function hidePairing() { clearInterval(pairTimer); pairTimer = 0; $('desk-pairing').hidden = true; $('desk-code').textContent = ''; $('desk-devlist').hidden = true; $('desk-devices').setAttribute('aria-expanded', 'false'); $('desk-dev-msg').textContent = ''; }
+const deskMsg = (text) => { $('desk-dev-msg').textContent = text; };
+$('desk-add').onclick = () => {
+  const b = $('desk-add'); if (b.disabled) return;
+  b.disabled = true; deskMsg(''); $('desk-devlist').hidden = true; $('desk-devices').setAttribute('aria-expanded', 'false');
+  askPair().then(({ code }) => {
+    const since = Date.now();
+    $('desk-code').textContent = pairCodeText(code); $('desk-code').setAttribute('aria-label', `Pairing code ${code.split('').join(' ')}`); $('desk-pairing').hidden = false;
+    clearInterval(pairTimer);
+    const tick = () => { const left = pairLeft(since); $('desk-code-left').textContent = left ? `Good for ${left} more.` : 'That code has expired. Choose Add a device for a new one.'; if (!left) { clearInterval(pairTimer); pairTimer = 0; $('desk-code').textContent = ''; } };
+    tick(); pairTimer = setInterval(tick, 1000);
+  }, (e) => { hidePairing(); deskMsg(e.error || deskSays('')); }).finally(() => { b.disabled = false; });
+};
+async function showDevices() {
+  const list = $('desk-devices-list'); list.textContent = '';
+  try {
+    const { devices } = await askDevices(), rows = deviceRows(devices);
+    for (const r of rows) {
+      const li = document.createElement('li'), name = document.createElement('span'), when = document.createElement('span');
+      name.className = 'dev-name'; name.textContent = r.current ? `${r.label} (this device)` : r.label; when.className = 'dev-when'; when.textContent = r.when;
+      li.setAttribute('aria-label', r.text); li.append(name, when); list.append(li);
+    }
+    $('desk-signout').disabled = rows.filter((r) => !r.current).length === 0; deskMsg(rows.length > 1 ? '' : 'This is the only device.');
+  } catch (e) { deskMsg(e.error || deskSays('')); }
+}
+$('desk-devices').onclick = () => {
+  const open = $('desk-devlist').hidden; signOutArmed = 0; $('desk-signout').textContent = 'Sign out other devices';
+  $('desk-devlist').hidden = !open; $('desk-devices').setAttribute('aria-expanded', String(open));
+  if (open) { $('desk-pairing').hidden = true; showDevices(); } else deskMsg('');
+};
+$('desk-signout').onclick = () => {
+  const b = $('desk-signout');
+  if (!signOutArmed) { signOutArmed = setTimeout(() => { signOutArmed = 0; b.textContent = 'Sign out other devices'; }, 6000); b.textContent = 'Tap again to sign out the others'; return; }
+  clearTimeout(signOutArmed); signOutArmed = 0; b.textContent = 'Sign out other devices'; b.disabled = true;
+  signOutOthers().then(({ removed }) => { deskMsg(removed ? `Signed out ${removed} other device${removed === 1 ? '' : 's'}. They need a new code to come back.` : 'There were no other devices.'); return showDevices(); }, (e) => deskMsg(e.error || deskSays(''))).finally(() => { b.disabled = false; });
+};
+$('pair-open').onclick = () => { const open = $('pair-form').hidden; $('pair-form').hidden = !open; $('pair-open').setAttribute('aria-expanded', String(open)); if (open) $('pair-code').focus?.({ preventScroll: true }); };
+$('pair-code').oninput = () => { const e = $('pair-code'), c = cleanPairCode(e.value); e.value = c.length > 3 ? `${c.slice(0, 3)} ${c.slice(3)}` : c; };
+$('pair-code').onkeydown = (ev) => { if (ev.key === 'Enter') { ev.preventDefault(); $('pair-go').click(); } };      // the page's card is a form, so this is not one
+$('pair-go').onclick = () => {
+  const code = cleanPairCode($('pair-code').value), msg = $('pair-msg'), go = $('pair-go');
+  if (code.length !== 6) { msg.textContent = 'Type the 6 digits shown on your other device.'; return; }
+  go.disabled = true; msg.textContent = 'Checking';
+  usePair(code, deviceLabel()).then(() => { $('pair-code').value = ''; msg.textContent = ''; $('pair-form').hidden = true; $('lobby-msg').textContent = 'This device is added. Your tables are listed below.'; showDesk(); },
+    (e) => { msg.textContent = e.error || deskSays(''); }).finally(() => { go.disabled = false; });
 };
 let rejoinedLast = false;         // the table being rejoined came from the device's suggestion, not this window's own seat
 $('lobby-else').onclick = () => {

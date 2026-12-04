@@ -404,22 +404,34 @@ export const deskKey = { has: () => desk.has(), clear: () => desk.clear() };
 const withDeskKey = (h) => (h?.t === 'host' && !h.key && desk.has() ? { ...h, key: desk.get() } : h);
 // The DM's tables, from the desk this browser holds: one short socket of its own, so the start screen can list them with no seat. Resolves
 // { tables } or rejects { error } (the server's refusal, or a plain line if it could not be reached). Nothing is kept and nothing is logged.
-export function askDesk({ timeout = 8000, WS = globalThis.WebSocket, where = globalThis.location } = {}) {
+export function askDesk(opts = {}) { return oneShot({ t: 'desk' }, 'desk', (msg) => ({ tables: msg.tables }), opts); }
+// One short socket for one desk frame: sends `frame` (with the desk key added unless `keyless`), waits for a frame of type `want`, and resolves what `pick` makes of it.
+// A refusal rejects { error, said }: `error` is plain words for the page (deskSays), `said` is the server's sentence. Nothing is kept or logged.
+function oneShot(frame, want, pick, { timeout = 8000, WS = globalThis.WebSocket, where = globalThis.location, keyless = false } = {}) {
   return new Promise((resolve, reject) => {
-    const key = desk.get();
-    if (!key) return reject({ error: '' });
+    const key = keyless ? null : desk.get();
+    if (!keyless && !key) return reject({ error: '' });
     let done = false, ws;
     const end = (fn, v) => { if (done) return; done = true; clearTimeout(timer); try { ws?.close(); } catch { /* closing */ } fn(v); };
     const timer = setTimeout(() => end(reject, { error: deskSays('') }), timeout);
     try {
       ws = new WS(`${where.protocol === 'https:' ? 'wss' : 'ws'}://${where.host}/ws`);
-      ws.onopen = () => ws.send(JSON.stringify({ t: 'desk', key }));
-      ws.onmessage = (m) => { let msg; try { msg = JSON.parse(m.data); } catch { return; } if (msg.t === 'desk') end(resolve, { tables: msg.tables }); else if (msg.t === 'error') end(reject, { error: deskSays(msg.error), said: String(msg.error ?? '') }); };
+      ws.onopen = () => ws.send(JSON.stringify(keyless ? frame : { ...frame, key }));
+      ws.onmessage = (m) => { let msg; try { msg = JSON.parse(m.data); } catch { return; } if (msg.t === want) { let v; try { v = pick(msg); } catch { return end(reject, { error: deskSays('') }); } end(resolve, v); } else if (msg.t === 'error') end(reject, { error: deskSays(msg.error), said: String(msg.error ?? '') }); };
       ws.onerror = () => end(reject, { error: deskSays('') });
       ws.onclose = () => end(reject, { error: deskSays('') });
     } catch { end(reject, { error: deskSays('') }); }
   });
 }
+// Devices (dm-desks.md, step 4). Each is one short socket. The keys in `paired` and `signedOut` are stored here and go no further: the answers carry none.
+// A signed-in device asks for a 6-digit code for a new one: { code, expires }.
+export const askPair = (opts) => oneShot({ t: 'pair' }, 'pair', (m) => ({ code: String(m.code ?? ''), expires: Number(m.expires) || 0 }), opts);
+// A new device types the code and is given a key of its own: resolves {} once it is kept.
+export const usePair = (code, label, opts) => oneShot({ t: 'pairUse', code, label }, 'paired', (m) => { if (!desk.set(m.key)) throw new Error('bad key'); return {}; }, { ...opts, keyless: true });
+// The desk's devices: { devices: [{ id, label, added, seen, via, current }] }.
+export const askDevices = (opts) => oneShot({ t: 'devices' }, 'devices', (m) => ({ devices: Array.isArray(m.devices) ? m.devices : [] }), opts);
+// Every other device is signed out; this one keeps working (a desk-key holder is given the replacement key, kept here): { removed }.
+export const signOutOthers = (opts) => oneShot({ t: 'signOut' }, 'signedOut', (m) => { if (typeof m.key === 'string') desk.set(m.key); return { removed: Number(m.removed) || 0 }; }, opts);
 // A DM opens one of the desk's tables in this window: the first message of a serverTransport.
 export const openMessage = (code) => ({ t: 'open', code, key: desk.get() });
 

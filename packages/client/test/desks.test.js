@@ -5,7 +5,7 @@ import { mkdtempSync, cpSync, rmSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { deskRow, deskRows, deskNote, deskSays, deskRefusal, DESK_WORDS } from '../startflow.js';
+import { deskRow, deskRows, deskNote, deskSays, deskRefusal, DESK_WORDS, pairCodeText, cleanPairCode, pairLeft, deviceLabel, deviceRow, deviceRows } from '../startflow.js';
 
 const read = (f) => readFileSync(new URL(`../${f}`, import.meta.url), 'utf8');
 const NOW = Date.UTC(2026, 11, 4, 12, 0, 0);
@@ -136,4 +136,66 @@ test('the key has no way into a report, the page or an address: read from the so
   assert.match(transport, /desk\.set\(msg\.deskKey\)/); assert.doesNotMatch(transport, /t\.you = \{[^}]*deskKey/);
   const deskCode = transport.slice(transport.indexOf('const desk = deskKeeper()'), transport.indexOf('// Online: a table server owns the state.') + 1) + transport.slice(transport.indexOf('export function serverTransport'));
   assert.doesNotMatch(deskCode, /console\./, 'no logging in the desk or table code');
+});
+
+// ---- devices (dm-desks.md, step 4) ----
+test('a pairing code is read as 3 and 3 digits, typed with anything between, and counted down from when it arrived', () => {
+  assert.equal(pairCodeText('123456'), '123 456'); assert.equal(pairCodeText('12'), '12'); assert.equal(pairCodeText(undefined), '');
+  assert.equal(cleanPairCode(' 123-456 789'), '123456'); assert.equal(cleanPairCode('ab'), ''); assert.equal(cleanPairCode(null), '');
+  assert.equal(pairLeft(NOW, NOW), '5:00'); assert.equal(pairLeft(NOW, NOW + 61_000), '3:59'); assert.equal(pairLeft(NOW, NOW + 5 * 60_000), ''); assert.equal(pairLeft(NOW, NOW + 9e9), '');
+});
+
+test('this device is named from the browser\'s words, and never by an address', () => {
+  assert.equal(deviceLabel('Mozilla/5.0 (iPhone; CPU iPhone OS 17_0) AppleWebKit Version/17.0 Mobile/15E148 Safari/604.1'), 'Safari on a phone');
+  assert.equal(deviceLabel('Mozilla/5.0 (X11; Linux x86_64; rv:120.0) Gecko/20100101 Firefox/120.0'), 'Firefox on a computer');
+  assert.equal(deviceLabel('Mozilla/5.0 (iPad; CPU OS 17_0) AppleWebKit Version/17.0 Mobile Safari/604.1'), 'Safari on a tablet');
+  assert.equal(deviceLabel('Mozilla/5.0 (Linux; Android 14; Pixel 8) Chrome/120.0 Mobile Safari/537.36'), 'Chrome on a phone');
+  assert.equal(deviceLabel(''), 'A browser on a computer');
+});
+
+test('a device row says when it was added and last seen, how, and which is this one', () => {
+  const r = deviceRow({ id: 'x', label: 'Phone', added: NOW - 2 * 86400_000, seen: NOW - 5 * 60_000, via: 'pairing code', current: true }, NOW);
+  assert.equal(r.when, 'Added 2 days ago, last seen 5 minutes ago'); assert.equal(r.current, true); assert.match(r.text, /this device/);
+  assert.match(deviceRow({ id: 'y', label: '', added: NOW, seen: 0, via: 'desk rescue' }, NOW).when, /^Added just now with the rescue code, not seen since$/);
+  assert.deepEqual(deviceRows([null, { label: 'no id' }, { id: 'a', label: 'A' }], NOW).map((x) => x.id), ['a']); assert.deepEqual(deviceRows(undefined), []);
+  assert.equal(deskSays('That pairing code did not work.'), 'That pairing code did not work.'); assert.equal(deskSays('A pairing code could not be made.'), 'A pairing code could not be made.');
+});
+
+test('the device calls: the key goes in each frame of a signed-in device and in none of a new one; keys that come back are kept, not handed on', async () => {
+  await world(async () => {
+    const { askPair, usePair, askDevices, signOutOthers, deskKey } = await load('transport.js');
+    const { deskKeeper } = await load('windowseat.js');
+    const NEW = 'n'.repeat(43), NEXT = 'x'.repeat(43);
+    // a new device has no key; the pair frame carries none, and the key it is given is kept
+    const u = usePair('123456', 'Safari on a phone'); await tick();
+    const w0 = FakeWS.all.at(-1); assert.deepEqual(w0.sent, [{ t: 'pairUse', code: '123456', label: 'Safari on a phone' }]); assert.equal(w0.url, 'ws://x.test/ws');
+    w0.say({ t: 'paired', key: NEW });
+    assert.deepEqual(await u, {}, 'the answer carries no key'); assert.equal(deskKey.has(), true); assert.equal(deskKeeper().get(), NEW);
+    // refused: one sentence, nothing kept
+    deskKey.clear();
+    const bad = usePair('000000', 'x'); await tick(); FakeWS.all.at(-1).say({ t: 'error', error: 'That pairing code did not work.' });
+    await assert.rejects(bad, { error: 'That pairing code did not work.' }); assert.equal(deskKey.has(), false);
+    // a key that is not a key is not kept
+    const odd = usePair('123456', 'x'); await tick(); FakeWS.all.at(-1).say({ t: 'paired', key: 'short' });
+    await assert.rejects(odd, { error: /could not be reached/ }); assert.equal(deskKey.has(), false);
+    // a signed-in device
+    deskKeeper().set(NEW);
+    const p = askPair(); await tick(); const w1 = FakeWS.all.at(-1); assert.deepEqual(w1.sent, [{ t: 'pair', key: NEW }]);
+    w1.say({ t: 'pair', code: '482913', expires: 5 }); assert.deepEqual(await p, { code: '482913', expires: 5 });
+    const d = askDevices(); await tick(); const w2 = FakeWS.all.at(-1); assert.deepEqual(w2.sent, [{ t: 'devices', key: NEW }]);
+    w2.say({ t: 'devices', devices: [{ id: 'a', label: 'Phone', current: true }] }); assert.equal((await d).devices.length, 1);
+    const o = signOutOthers(); await tick(); const w3 = FakeWS.all.at(-1); assert.deepEqual(w3.sent, [{ t: 'signOut', key: NEW }]);
+    w3.say({ t: 'signedOut', removed: 2, key: NEXT });
+    assert.deepEqual(await o, { removed: 2 }); assert.equal(deskKeeper().get(), NEXT, 'the replacement desk key is kept');
+    for (const w of FakeWS.all) assert.equal(w.readyState, 3, 'each socket is closed again');
+    deskKey.clear();
+    await assert.rejects(askPair(), { error: '' }, 'no key, no frame');
+  });
+});
+
+test('the page reads no key and shows a code only on the screen that asked', () => {
+  const app = read('app.js'), start = read('startflow.js');
+  assert.doesNotMatch(app, /deskKey\.get|\.deskKey|desk\.get/); assert.doesNotMatch(start, /deskKey|hextable\.desk/);
+  const t = read('transport.js'); for (const f of ['askPair', 'usePair', 'askDevices', 'signOutOthers']) assert.match(t, new RegExp(`export const ${f} =`));
+  assert.doesNotMatch(t.slice(t.indexOf('function oneShot'), t.indexOf('// A DM opens one of')), /console\./);
 });

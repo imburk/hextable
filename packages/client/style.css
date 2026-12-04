@@ -413,3 +413,15 @@ body.readonly #sheet button, body.readonly #sheet input, body.readonly #sheet se
 #lobby-desk-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; max-height: 30vh; overflow-y: auto; }
 #lobby-desk .desk-row { width: 100%; min-height: 48px; display: flex; justify-content: space-between; align-items: center; gap: 10px; text-align: left; padding: 8px 12px; }
 #lobby-desk .desk-name { font-weight: 700; overflow-wrap: anywhere; } #lobby-desk .desk-when { color: var(--muted); font-size: 13px; flex: none; } #lobby-desk .desk-when.live { color: var(--accent); font-weight: 700; }
+
+/* Devices (dm-desks.md, step 4): add a device, the code, the device list, and the new device's "Use a code". Every tap is 44px or taller. */
+#lobby-desk .desk-tools { gap: 8px; } #lobby-desk .desk-tools button, #desk-signout, #pair-open, #pair-go { min-height: 44px; }
+#desk-pairing { display: grid; gap: 4px; } #desk-pairing[hidden], #desk-devlist[hidden], #lobby-pair[hidden], #pair-form[hidden] { display: none; }
+#desk-pairing .note, #desk-devlist .note { margin: 0; font-size: 13px; }
+.desk-code { margin: 0; font: 700 32px/1.1 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; letter-spacing: 0.12em; user-select: all; }
+#desk-devices-list { list-style: none; margin: 0 0 6px; padding: 0; display: grid; gap: 6px; max-height: 30vh; overflow-y: auto; }
+#desk-devices-list li { border: 1px solid var(--line); border-radius: var(--radius); padding: 8px 12px; display: grid; gap: 2px; }
+#desk-devices-list .dev-name { font-weight: 700; overflow-wrap: anywhere; } #desk-devices-list .dev-when { color: var(--muted); font-size: 13px; }
+#desk-dev-msg { margin: 0; font-size: 13px; } #desk-dev-msg:empty { display: none; }
+#lobby-pair { display: grid; gap: 6px; } #pair-form { display: grid; gap: 6px; } #pair-form .note { margin: 0; font-size: 13px; } #pair-form .row { flex-wrap: wrap; gap: 8px; align-items: center; }
+#pair-code { flex: 1 1 8em; min-height: 44px; font: 700 22px/1 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; letter-spacing: 0.12em; }

@@ -97,6 +97,9 @@ export const DESK_WORDS = {
   notClaimed: 'That table could not be claimed.',
   off: 'DM desks are not available on this server.',
   busy: 'Too many requests. Wait a moment and try again.',
+  pairBad: 'That pairing code did not work.',
+  pairAsk: 'A pairing code could not be made.',
+  notSaved: 'The desk could not be saved. Try again.',
 };
 // One line for the list: { code, label, when, live, text }. `lastPlayed` is a time in ms or null (an archived table); `name` may be null too.
 export function deskRow(t, now = Date.now()) {
@@ -117,3 +120,34 @@ export function deskSays(error) {
 }
 // How the page should treat a refusal: forget the key (the server does not know it), say nothing (no desks here), or just say it.
 export const deskRefusal = (error) => (error === DESK_WORDS.badKey ? 'forget' : error === DESK_WORDS.off ? 'silent' : 'say');
+
+// ---------- Devices (dm-desks.md, step 4): a pairing code, the device list, the new device's name ----------
+export const PAIR_MINUTES = 5;
+// "123456" -> "123 456", for reading aloud across a table.
+export const pairCodeText = (code) => { const c = String(code ?? '').replace(/\D/g, '').slice(0, 6); return c.length === 6 ? `${c.slice(0, 3)} ${c.slice(3)}` : c; };
+// What a person typed, as the digits the server wants: spaces and dashes are dropped, six at most.
+export const cleanPairCode = (s) => String(s ?? '').replace(/\D/g, '').slice(0, 6);
+// Minutes and seconds left of a code's life, counted from `since` (the client's clock when the code arrived), or '' once it has ended.
+export function pairLeft(since, now = Date.now(), minutes = PAIR_MINUTES) {
+  const ms = since + minutes * 60_000 - now;
+  if (!(ms > 0)) return '';
+  const s = Math.ceil(ms / 1000);
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+}
+// A name for this device in the list, from the browser's own words: "Firefox on a phone". Only what the browser says about itself; never an address.
+export function deviceLabel(ua = globalThis.navigator?.userAgent ?? '') {
+  const u = String(ua);
+  const kind = /iPad|Tablet|Android(?!.*Mobile)/i.test(u) ? 'tablet' : /Mobi|iPhone|Android/i.test(u) ? 'phone' : 'computer';
+  const browser = /Edg\//.test(u) ? 'Edge' : /OPR\/|Opera/.test(u) ? 'Opera' : /Firefox\//.test(u) ? 'Firefox' : /Chrome\/|CriOS/.test(u) ? 'Chrome' : /Safari\//.test(u) ? 'Safari' : 'A browser';
+  return `${browser} on a ${kind}`;
+}
+// One line for the device list: { id, label, when, current, text }. `seen` 0 means not seen since it was added.
+export function deviceRow(d, now = Date.now()) {
+  const label = typeof d?.label === 'string' && d.label.trim() ? d.label.trim() : 'A device';
+  const added = Number.isFinite(d?.added) && d.added > 0 ? `Added ${whenLine(d.added, now)}` : 'Added earlier';
+  const seen = Number.isFinite(d?.seen) && d.seen > 0 ? `last seen ${whenLine(d.seen, now)}` : 'not seen since';
+  const how = d?.via === 'desk rescue' ? ' with the rescue code' : '';
+  const when = `${added}${how}, ${seen}`;
+  return { id: String(d?.id ?? ''), label, when, current: d?.current === true, text: `${label}${d?.current === true ? ', this device' : ''}. ${when}` };
+}
+export const deviceRows = (list, now = Date.now()) => (Array.isArray(list) ? list : []).filter((d) => d && typeof d.id === 'string').map((d) => deviceRow(d, now));
