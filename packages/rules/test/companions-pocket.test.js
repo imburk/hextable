@@ -584,7 +584,7 @@ for (const grid of [null, "square"]) {
         log.push(ok(apply(s, { type: "cast", actor: "hex", spell: "find-familiar", slot: 1, summon: { form: "owl", type: "fiend" } }, DM)));
         log.push(ok(apply(s, { type: "recall", actor: "hex", id: owl, at: where }, DM)));
         assert.ok(s.entities[owl].hidden, "still hidden");
-      }
+      } else log.push(ok(apply(s, { type: "advanceTime", minutes: 60 }, DM)));      // the hidden master's Find Familiar takes an hour and moves the clock (W82 1): players are sent what the DM's advanceTime of an hour sends
       log.push(ok(apply(s, { type: "advanceTime", minutes: 1 }, DM)));
       return { s, seen: [PAT, BO].map((u) => log.map((r) => json(viewEvents(r.events, s, u))).filter((x) => x !== "[]")), view: [PAT, BO].map((u) => json(view(s, u))), tl: [PAT, BO].map((u) => json(viewEvents(s.timeline, s, u))), seq: s.seq };
     };
