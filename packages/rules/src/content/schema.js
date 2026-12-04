@@ -472,7 +472,7 @@ function lintZone(e, say, action = false) {
   const z = e.zone;
   if (z === undefined) return;
   if (!z || typeof z !== 'object' || Array.isArray(z)) return say('`zone` must be an object');
-  for (const k of Object.keys(z)) if (!['on', 'once', 'atCast', 'spare', 'budget', 'effects', 'move', 'seen', 'foes', 'hold', 'with', 'beside', 'ward', 'caster', 'still', 'drift', 'wane', 'phases', 'anchor'].includes(k)) say(`\`zone.${k}\` is not something a zone has`);
+  for (const k of Object.keys(z)) if (!['on', 'once', 'atCast', 'spare', 'budget', 'effects', 'move', 'seen', 'foes', 'hold', 'with', 'beside', 'ward', 'caster', 'still', 'drift', 'wane', 'phases', 'anchor', 'touch', 'light'].includes(k)) say(`\`zone.${k}\` is not something a zone has`);
   // `anchor: "caster"` (Gust of Wind, #1189; docs/specs/rules-expansion.md, "Build notes: a Line that goes with its caster (#1189)"): a Line that "blasts from you": it is laid out again from where the caster stands, in the direction it was given, whenever the
   // caster's place changes, and the caster may turn it with a Bonus Action (`again: { time: "bonus", turn: true }`). A lasting spell aimed at its caster whose area is a Line that starts from the caster (not a wall), and nothing else about the zone moves it.
   if (z.anchor !== undefined && !(z.anchor === 'caster' && !action && e.duration !== 'instant' && e.range === 'self' && e.target?.area?.shape === 'line' && !e.target.area.placed && !e.target.area.count && z.move === undefined && z.drift === undefined && z.with === undefined && z.ward === undefined && z.phases === undefined && z.hold === undefined)) say('`zone.anchor` is "caster", on the zone of a lasting spell with range self whose area is a Line that starts from the caster (not a wall), and that does not roll, drift, move with its caster by `with`, guard or hold');
@@ -562,6 +562,12 @@ function lintZone(e, say, action = false) {
   if (z.once === 'enter' && !z.on?.includes?.('enter')) say('`zone.once: "enter"` limits the entering, so the zone goes off on `enter`');
   // `move: n` (Flaming Sphere: "As a Bonus Action, you can move the sphere up to 30 feet"): the caster may roll the zone up to `n` feet as a Bonus Action (the action `moveZone`). A spell's zone, laid out as a sphere.
   if (z.move !== undefined && !(isInt(z.move) && z.move >= 5 && z.move <= 60 && z.move % 5 === 0 && !action && (e.target?.area?.shape === 'sphere' || (e.target?.area?.shape === 'cylinder' && z.with === 'move' && e.target.area.space === undefined)))) say('`zone.move` is feet (a multiple of 5, up to 60), on the zone of a spell whose area is a sphere, or a cylinder that moves `with: "move"` (Conjure Celestial)');
+  // `touch: { objects: { ignite: true } }` (Flaming Sphere: "A flammable object that isn't being worn or carried starts burning if it touches the sphere"): when the zone is laid out and after each roll (`moveZone`), the map objects in its cells and in the
+  // cells it passed over are set alight as an `objects` step's `ignite` does (engine/resolve.js `igniteTouched`). A spell's zone that rolls (`move`) and is laid out as a sphere; no other op.
+  if (z.touch !== undefined && !(z.touch && typeof z.touch === 'object' && !Array.isArray(z.touch) && Object.keys(z.touch).join() === 'objects' && z.touch.objects && typeof z.touch.objects === 'object' && Object.keys(z.touch.objects).join() === 'ignite' && z.touch.objects.ignite === true && z.move !== undefined && z.with === undefined && !action)) say('`zone.touch` is { objects: { ignite: true } }, on the zone of a spell that rolls (`zone.move`, not with its caster)');
+  // `light: { bright, dim }` (Flaming Sphere: "The sphere sheds Bright Light in a 20-foot radius and Dim Light for an additional 20 feet"): a spell's zone sheds that light from where it is, and it goes with the zone when it rolls (sight.js `lightSources`). Feet, multiples of 5, one of them above 0;
+  // not an Emanation (it would have to follow its holder).
+  if (z.light !== undefined && !(z.light && typeof z.light === 'object' && !Array.isArray(z.light) && Object.keys(z.light).every((k) => ['bright', 'dim'].includes(k)) && isInt(z.light.bright ?? 0) && isInt(z.light.dim ?? 0) && (z.light.bright ?? 0) >= 0 && (z.light.dim ?? 0) >= 0 && (z.light.bright ?? 0) <= 120 && (z.light.dim ?? 0) <= 120 && (z.light.bright ?? 0) % 5 === 0 && (z.light.dim ?? 0) % 5 === 0 && (z.light.bright ?? 0) + (z.light.dim ?? 0) > 0 && !action && e.target?.area && e.target.area.shape !== 'emanation')) say('`zone.light` is { bright?, dim? } in feet (multiples of 5, up to 120, one above 0), on the zone of a spell laid out as an area that is not an Emanation');
   // `drift: { feet, choose? }` (Cloudkill: "The Sphere moves 10 feet away from you at the start of each of your turns"; Incendiary Cloud: "in a direction you choose"): the zone moves `feet` away from its caster at the start
   // of each of the caster's turns, in a fight (no turns out of one), and the spell's terrain with it. `choose`: the caster picks the way with `moveZone { drift: true }` during the turn, else it goes straight away at the turn's end.
   // A spell's zone, laid out as a sphere at a point, that goes off on `enter`; not one that rolls (`move`), moves with its caster (`with`), guards (`ward`) or holds (`hold`).
@@ -4108,7 +4114,7 @@ const SHAPES = {
   higher: { what: 'casting higher', keys: ['level', 'targets', 'slot', 'range', 'duration'] },
   slot: { what: 'casting with a higher slot', keys: ['damage', 'heal', 'tempHp', 'times', 'targets', 'value', 'hours', 'size', 'allDamage'] },
   choice: { what: 'a choice', keys: ['of', 'from'] },
-  zone: { what: 'a zone', keys: ['on', 'once', 'atCast', 'spare', 'budget', 'effects', 'move', 'seen', 'foes', 'hold', 'with', 'beside', 'ward', 'caster', 'still', 'drift', 'wane', 'phases', 'anchor'] },
+  zone: { what: 'a zone', keys: ['on', 'once', 'atCast', 'spare', 'budget', 'effects', 'move', 'seen', 'foes', 'hold', 'with', 'beside', 'ward', 'caster', 'still', 'drift', 'wane', 'phases', 'anchor', 'touch', 'light'] },
   phase: { what: 'a phase of a zone', keys: ['from', 'to', 'effects', 'bolts', 'terrain', 'manual'] },
   bolts: { what: 'the bolts a phase lets the caster call', keys: ['count', 'effects'] },
   drift: { what: 'how a zone drifts', keys: ['feet', 'choose', 'carry'] },
@@ -4675,7 +4681,7 @@ export const HOMEBREW_TYPES = Object.freeze({
   other: { target: 'o', range: 'i|s', effects: 'a', higher: 'o' },
   slot: { damage: 'd', heal: 'd', tempHp: 'd', times: 'i', targets: 'i', value: 'i', hours: 'i', size: 'i', allDamage: 'b' },
   choice: { of: 's', from: 's[]' },
-  zone: { on: 's[]', once: 's', atCast: 'b', spare: 'b', budget: 'i', effects: 'a', move: 'i', seen: 'b', foes: 'b', hold: 'b', with: 's', beside: 'o', ward: 'b|s', caster: 'a', still: 'b', drift: 'o', wane: 'o', phases: 'a', anchor: 's' },
+  zone: { on: 's[]', once: 's', atCast: 'b', spare: 'b', budget: 'i', effects: 'a', move: 'i', seen: 'b', foes: 'b', hold: 'b', with: 's', beside: 'o', ward: 'b|s', caster: 'a', still: 'b', drift: 'o', wane: 'o', phases: 'a', anchor: 's', touch: 'o', light: 'o' },
   phase: { from: 'i', to: 'i', effects: 'a', bolts: 'o', terrain: 'o', manual: 's' },
   bolts: { count: 'i', effects: 'a' },
   drift: { feet: 'i', choose: 'b', carry: 'b' },

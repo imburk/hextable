@@ -4496,6 +4496,49 @@ test("area objects: a Faerie Fire over an unfound crate (and over a chest the pa
 test("area objects: under the light rule in the dark, a Faerie Fire's outlined chest lights the same cells with an unfound crate beside it as without", () => faerieTwin((w) => { w.must({ type: "setting", key: "sight", value: "light" }); w.state.map.levels[0].light = "dark"; }));
 test("area objects: a mark left on an object that is hidden now (outlined, then put away) lights nothing: the light twin is the same", () => faerieTwin((w) => { w.must({ type: "setting", key: "sight", value: "light" }); w.state.map.levels[0].light = "dark"; }, true));
 
+// ---- Area spells reach map objects, part 4b (#1271): a party Flaming Sphere is cast and rolled along a row. On its way lie (1) a brazier in a `hidden` state (an object the party has not found: lighting it would show it, and its light the cell), and (2) a
+// brazier in a room the party has not explored, beside a brazier in view. The hidden-state one is left as it was (the DM alone is told); the unexplored one burns, which nothing the players are sent tells. Both worlds are sent the same bytes. The light
+// leg runs it in the dark under the `light` sight rule: the sphere's own light is the same in both worlds, and an unfound brazier that was lit would add its own. ----
+const HIDDEN_BRAZIER = { id: "twin-hidden-brazier", name: "Brazier", kind: "thing", source: "Hextable", tier: "auto", checked: false, initial: "hidden", find: { to: "out" }, use: [], text: "A brazier the party has not found.",
+  states: { hidden: { name: "unnoticed", blocks: [], hidden: true }, out: { name: "out", blocks: [] }, lit: { name: "burning", blocks: [], light: { bright: 20, dim: 20 } } } };
+const sphereTwin = (extra = () => {}, room = true) => {
+  CONTENT.objects[HIDDEN_BRAZIER.id] = HIDDEN_BRAZIER;
+  try {
+    const seen = (w) => { w.state.map.objects.push({ id: "vb", def: "brazier", level: w.state.map.levels[0].id, at: { q: 4, r: -1 }, state: "out" }); w.must({ type: "setting", key: "engageRange", value: 30 }); extra(w); };
+    const { hidden, plain } = twin({
+      players: ["Pat"],
+      setup(w) {
+        const s = w.state;
+        for (const id of Object.keys(s.entities)) if (s.entities[id].side !== "party") delete s.entities[id];
+        for (const k of Object.keys(s.map.levels[0].tiles)) s.map.levels[0].tiles[k] = { t: "grass" };
+        w.must({ type: "setting", key: "autoEngage", value: false });
+        for (const [id, q, r] of [["fighter", -3, 0], ["rogue", -3, 1], ["cleric", -4, 0], ["wizard", 0, 0]]) w.must({ type: "place", actor: id, to: { q, r } });
+        Object.assign(s.entities.wizard, { owner: w.ids.Pat, ownerName: "Pat", spells: [...s.entities.wizard.spells, "flaming-sphere"], slots: { ...s.entities.wizard.slots, 2: 2 }, slotsMax: { ...s.entities.wizard.slotsMax, 2: 2 }, hp: 900, maxHp: 900 });
+        s.map.regions.push({ id: "r1", name: "Hid", level: s.map.levels[0].id, hexes: Object.keys(s.map.levels[0].tiles).filter((k) => Number(k.split(",")[0]) >= 7), revealed: false });
+        w.must({ type: "spawn", monster: "goblin-warrior", at: { q: -6, r: 5 }, name: "Far" });
+        Object.assign(byName(w, "Far"), { hp: 900, maxHp: 900 });
+        w.must({ type: "startEncounter", center: { q: 0, r: 0 }, radius: 10 });
+        turnOf(w, "wizard");
+      },
+      steps: [
+        { by: "Pat", act: { type: "cast", actor: "wizard", spell: "flaming-sphere", slot: 2, hex: { q: 3, r: 0 } } },
+        { by: "Pat", act: { type: "moveZone", actor: "wizard", to: { q: 8, r: 0 } }, allowError: true },
+      ],
+    }, {
+      hide: (w) => { seen(w); w.state.map.objects.push({ id: "hb", def: HIDDEN_BRAZIER.id, level: w.state.map.levels[0].id, at: { q: 5, r: 1 }, state: "hidden" }, ...(room ? [{ id: "ub", def: "brazier", level: w.state.map.levels[0].id, at: { q: 7, r: 0 }, state: "out" }] : [])); },
+      plain: seen,
+    });
+    const o = (world, id) => world.w.state.map.objects.find((x) => x.id === id);
+    assert.equal(o(hidden, "hb")?.state, "hidden", "the hidden case happened: the brazier the party has not found was left as it was");
+    if (room) assert.equal(o(hidden, "ub")?.state, "lit", "and the brazier in the unexplored room burned");
+    assert.equal(o(plain, "vb")?.state, "lit", "the brazier in view burned, in both worlds");
+    assert.equal(o(hidden, "vb")?.state, "lit");
+    assert.equal(o(plain, "hb"), undefined);
+  } finally { delete CONTENT.objects[HIDDEN_BRAZIER.id]; }
+};
+test("area objects: a Flaming Sphere cast and rolled past an unfound brazier and a brazier in an unexplored room (and one in view) is sent the same as with only the one in view", () => sphereTwin());
+test("area objects: under the light rule in the dark, a Flaming Sphere's own light, and the unfound brazier it leaves unlit, are sent the same as with only the brazier in view", () => sphereTwin((w) => { w.must({ type: "setting", key: "sight", value: "light" }); w.state.map.levels[0].light = "dark"; }, false));
+
 // A brazier in a part of the map the party has not explored, in the cone of a party Burning Hands: the object is not hidden, but the party has not seen its room, so what they are sent must not tell it was there or lit.
 // The rooms rule (the default) is where an unexplored room is told by the DM's regions; under `los` and `light` the cone simply sees it (no wall), so there is no unseen cell to test.
 test("area objects: a brazier in an unexplored room, in a party's Burning Hands cone, is sent the same as with none", () => {

@@ -303,6 +303,9 @@ export function lightSources(s, { party = false } = {}) {
   // A lasting spell's lit sphere (Daylight: terrain.js, `terrain.light`): Bright Light throughout the sphere, Dim Light that far beyond, held at the point it was laid out round.
   // It is cast where everyone sees it, so the caster being hidden from the players does not leave it out (`party` leaves out only a hidden creature's own light).
   for (const fx of terrainsOf(s)) if ((fx.terrain.light || fx.terrain.bright) && !(party && s.entities[fx.source]?.hidden && s.entities[fx.source].side !== 'party')) out.push({ pos: fx.terrain.origin, bright: fx.terrain.area.size, dim: fx.terrain.light ?? 0, fx: fx.id });
+  // A lasting zone that sheds light (Flaming Sphere, `zone.light`, kept on the effect as `glow`): from where it lies now. The zone itself is sent to players whenever they see its cells (view.js `zoneRecord`), so its light is physical like any other:
+  // it lights the same cells whoever cast it, a creature the DM keeps hidden included. Nothing here names the caster.
+  for (const fx of s.effects ?? []) if (fx.glow && fx.zone?.origin) out.push({ pos: fx.zone.origin, bright: fx.glow.bright, dim: fx.glow.dim, fx: fx.id });
   return out;
 }
 // What one source gives a place: 0, 1 (dim) or 2 (bright). Kept per source and position, and thrown

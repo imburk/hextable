@@ -300,10 +300,15 @@ export function bringAlong(s, t, step, group, ev) {
 function igniteObjects(s, ev, f, handOver) {
   const cast = ev.findLast((x) => x.type === 'cast' && x.actor === f.actor && x.spell === f.src.spell), caster = s.entities[f.actor], area = SPELLS[f.src.spell]?.area;
   if (!cast?.hexes || !caster || !area || !s.map || s.map.holding) return handOver(`${f.src.name} sets flammable objects in its area alight, which the engine cannot find on this map. The DM puts them in their burning state.`);
-  const lit = [], left = [], other = [];
-  for (const o of areaObjects(s, caster, { hexes: cast.hexes, origin: f.src.origin ?? null, area })) {
+  igniteList(s, ev, f.actor, f.src.name, areaObjects(s, caster, { hexes: cast.hexes, origin: f.src.origin ?? null, area }));
+}
+// The core of both: put each of `objs` that can burn in its `lit` state, and tell the DM what was left (see above). `held` (a zone's touch: "not being worn or carried"): an object marked worn or carried is left, with its own note.
+function igniteList(s, ev, actor, name, objs, { held: heldToo = false } = {}) {
+  const lit = [], left = [], other = [], worn = [];
+  for (const o of objs) {
     const d = objectDef(o);
     if (d.states[o.state]?.hidden) { if (Object.hasOwn(d.states, 'lit')) left.push(o); continue; }
+    if (heldToo && o.held) { worn.push(o); continue; }
     if (!Object.hasOwn(d.states, 'lit')) { other.push(o); continue; }
     if (o.state === 'lit') continue;
     const plan = objectPlan(s, o, 'lit');
@@ -312,8 +317,18 @@ function igniteObjects(s, ev, f, handOver) {
   }
   for (const o of lit) if (o.state !== 'lit') setObject(s, o, 'lit', ev);       // an earlier one's links may have lit it already
   const names = (xs) => xs.map(objectName).join(', ');
-  if (left.length) ev.push({ type: 'manual', actor: f.actor, name: f.src.name, partial: true, text: `${f.src.name}: ${names(left)} could burn but the engine left ${left.length === 1 ? 'it' : 'them'} as ${left.length === 1 ? 'it was' : 'they were'} (not found yet, or linked to something that is, or setting ${left.length === 1 ? 'it' : 'them'} alight would change a way through or shut a creature in). The DM sets ${left.length === 1 ? 'it' : 'them'} alight if the fire would reach.` });
-  if (other.length) ev.push({ type: 'manual', actor: f.actor, name: f.src.name, partial: true, text: `${f.src.name}: ${names(other)} in the area ${other.length === 1 ? 'has' : 'have'} no burning state. The DM says whether ${other.length === 1 ? 'it is' : 'they are'} flammable and starts ${other.length === 1 ? 'it' : 'them'} burning.` });
+  if (left.length) ev.push({ type: 'manual', actor, name, partial: true, text: `${name}: ${names(left)} could burn but the engine left ${left.length === 1 ? 'it' : 'them'} as ${left.length === 1 ? 'it was' : 'they were'} (not found yet, or linked to something that is, or setting ${left.length === 1 ? 'it' : 'them'} alight would change a way through or shut a creature in). The DM sets ${left.length === 1 ? 'it' : 'them'} alight if the fire would reach.` });
+  if (worn.length) ev.push({ type: 'manual', actor, name, partial: true, text: `${name}: ${names(worn)} ${worn.length === 1 ? 'is' : 'are'} worn or carried, so the engine did not set ${worn.length === 1 ? 'it' : 'them'} alight. The DM says whether the fire reaches ${worn.length === 1 ? 'it' : 'them'}.` });
+  if (other.length) ev.push({ type: 'manual', actor, name, partial: true, text: `${name}: ${names(other)} in the area ${other.length === 1 ? 'has' : 'have'} no burning state. The DM says whether ${other.length === 1 ? 'it is' : 'they are'} flammable and starts ${other.length === 1 ? 'it' : 'them'} burning.` });
+}
+// A zone that touches objects (`zone.touch`, Flaming Sphere): `places` are the spots the zone has been over since last time, each { hexes, origin } as the zone was laid out there (its cells now, and each step of a roll). The objects
+// each reaches (world.js `areaObjects`, the zone's own shape from `origin`) are put alight once between them, by the same rule as a cast's `ignite` (`igniteList`: hidden or unfound ones are left silently to the players and named to the DM alone).
+export function igniteTouched(s, ev, fx, places) {
+  const caster = s.entities[fx.source], area = fx.zone?.area;
+  if (!caster || !area || !s.map || s.map.holding) return;
+  const seen = new Set(), objs = [];
+  for (const { hexes, origin } of places) for (const o of areaObjects(s, caster, { hexes, origin, area })) if (!seen.has(o)) { seen.add(o); objs.push(o); }
+  igniteList(s, ev, fx.source, fx.name, objs, { held: true });
 }
 
 // The `objects` step's other op, `{ damage: true }` (Shatter: "a nonmagical object that isn't being worn or carried also takes the damage if it's in the spell's area"), once for the cast: the spell's damage
