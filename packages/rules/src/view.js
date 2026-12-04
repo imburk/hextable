@@ -668,13 +668,13 @@ function zoneRecord(state, fx, seen) {
   return rec;
 }
 // The cells that are sent of the map, which a zone's cells are cut to: under `rooms` the tiles of revealed regions, under los and light those in view now.
+const seenCols = (state) => { const sm = shownMap(state); return sightRule(state) === 'rooms' ? sm.cols : sm.nowCols; };
 // Is this cell sent on this level (#1302)? Under `rooms` a tile of a revealed region on that level, else a cell in view now on it. Without a level, as `seenCols`: any level's cell in the column.
 const seenOn = (state, level, h) => {
   const sm = shownMap(state);
   if (level === undefined) return seenCols(state).has(col(h));
   return sightRule(state) === 'rooms' ? !!sm.doc.levels.find((l) => l.id === level)?.tiles[col(h)] : !!sm.nowAt.get(level)?.has(col(h));
 };
-const seenCols = (state) => { const sm = shownMap(state); return sightRule(state) === 'rooms' ? sm.cols : sm.nowCols; };
 // The reasons an effect ends that the engine words with no creature in them (durations.js, engine/travel.js, resolve.js): the only ones sent in an ending that involves a creature the party does not know of (#1208).
 const WHY_PLAIN = new Set(['its time ran out', 'the fight ended', 'a fight began', 'the party moved on', 'time passed', 'it was dispelled', 'it ended',
   'a creature broke free', 'nothing is left of it', 'a creature it held took damage', 'it was used', 'triggered', 'landed', 'the wave has spent itself', 'it took no hold',
