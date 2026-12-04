@@ -388,7 +388,7 @@ export const handlers = {
     } else e.gear.push(item);
     ev.push({ type: 'gear', id: e.id, item, why: 'dm', ...(a.take ? { taken: true } : {}) });
   },
-  // Put on or take off a magic item: armour donned, a Shield or weapon held, a ring worn, an Ioun Stone sent to
+  // Put on or take off a magic item, or a plain suit of armour of the sheet (`item`: its id; `armour` worn, `armourCarried` carried): armour donned, a Shield or weapon held, a ring worn, an Ioun Stone sent to
   // orbit. { type: 'equip', actor, item: key on the sheet, on?: true | false } By its controller or the DM, outside a
   // fight (donning and doffing take longer than a turn here; drawing a weapon in a fight is not built).
   equip(s, a, ctx, ev) {

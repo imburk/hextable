@@ -48,7 +48,7 @@ export function untrainedSuit(sheet) {
 // 'train' writes `trainedArmour`, which derive() reads for `untrained` and nothing else.
 export function applyArmourChoice(sheet, choice) {
   const out = structuredClone(sheet), suit = untrainedSuit(sheet);
-  if (!suit || choice === 'keep' || (choice === 'off' && suit.noOff)) return out;      // 'off' that cannot keep the suit changes nothing
+  if (!suit || choice === 'keep') return out;
   if (choice === 'train') { out.trainedArmour = [...new Set([...(out.trainedArmour ?? []), suit.category])]; return out; }
   if (choice !== 'off') return out;
   if (suit.item) { const x = out.items.find((i) => i.id === suit.item); if (x) x.equipped = false; } else delete out.armour;
@@ -191,7 +191,7 @@ export function initImport({ act, toast, getState, getSelected, id = 'fgi' }) {
         <p><b>${esc(sh.name)}</b>, ${esc(builtAs(sh))}${sh.subclass ? ` (${esc(subclassShown(rep, sh.subclass))})` : ''}</p>
         ${speciesShown(rep) ? `<p id="fgi-species">Species: <b>${esc(speciesShown(rep))}</b></p>` : ''}
         ${untrained ? `<p class="fgi-error" id="fgi-untrained" role="alert">${esc(untrained)}</p>` : ''}
-        ${suit ? `<fieldset class="fgi-armour" id="fgi-armour"><legend>What should ${esc(sh.name)} do about the ${esc(suit.name)}? Pick one.</legend><p class="note">${esc(ARMOUR_RULE)}</p>${ARMOUR_CHOICES.map(([v, t, w]) => `<label class="fgi-armour-opt"><input type="radio" name="fgi-armour" value="${v}"${cur.armourChoice === v ? ' checked' : ''}${v === 'off' && suit.noOff ? ' disabled' : ''}> <span><b>${esc(t)}</b>: ${esc(w)}.${v === 'off' && suit.noOff ? ` Not available: ${esc(suit.noOff)}.` : ''}</span></label>`).join('')}</fieldset>` : ''}
+        ${suit ? `<fieldset class="fgi-armour" id="fgi-armour"><legend>What should ${esc(sh.name)} do about the ${esc(suit.name)}? Pick one.</legend><p class="note">${esc(ARMOUR_RULE)}</p>${ARMOUR_CHOICES.map(([v, t, w]) => `<label class="fgi-armour-opt"><input type="radio" name="fgi-armour" value="${v}"${cur.armourChoice === v ? ' checked' : ''}> <span><b>${esc(t)}</b>: ${esc(w)}.</span></label>`).join('')}</fieldset>` : ''}
         ${hbLines.length ? `<ul class="fgi-list" id="fgi-homebrew-subclass">${hbLines.map((l) => `<li>${esc(l)}</li>`).join('')}</ul>` : ''}
         <p class="note">Mapped: ${esc(imported.join(' · ') || 'nothing besides class, level and ability scores')}.${spellTiers ? ` Spells by how far the engine plays them: ${esc(spellTiers)}.` : ''} The engine works out Hit Points, Armor Class and the rest from this sheet; they are not copied from the file.</p>
         ${rep.loadable ? '' : `<p class="fgi-error" role="alert">This sheet cannot be played yet: ${esc((rep.problems ?? []).join(' '))}</p>`}</section>`,
