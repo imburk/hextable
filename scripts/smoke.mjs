@@ -102,7 +102,7 @@ const REGISTRY = {
   editorbar: ['editorbar'],
   water: ['water'],
   menushift: ['menushift'],
-  seating: ['seating'],
+  seating: ['seating', 'desks'],
   bringchar: ['bringchar'],
   legendary: ['legendary'],
   destaim: ['destaim'],
