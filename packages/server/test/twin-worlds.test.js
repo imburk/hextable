@@ -4931,3 +4931,49 @@ for (const fate of ["alive", "dead", "gone"]) {
     if (fate === "alive") assert.ok(byName(r.hidden.w, "Ghost").hp < 900);
   });
 }
+
+// ---- Area spells reach map objects, part 3 (#1263): Disintegrate aimed at a map object. (1) A player names a crate the party has not found (a hidden state): the refusal is the one for an object that is not there, so
+// the table is sent the same as with no crate (the guard is `objectOf`'s, which `aimObject` uses); a chest in view is disintegrated after it, in both worlds. (2) A magical chest and a Huge one are both left standing: what
+// the players are sent does not tell which. (3) A crate in a room the party has not explored is disintegrated by the DM's cast while, in the other world, a magical one there is left: the players are sent the same. ----
+const HIDDEN_DIS = { ...HIDDEN_CRATE, id: "twin-hidden-dis", name: "Crate" };
+function disWorld(w, region = false) {
+  pushWorld(w, region, 3, { q: 0, r: 0 }, false);
+  Object.assign(w.state.entities.wizard, { spells: [...w.state.entities.wizard.spells, "disintegrate"], slots: { ...w.state.entities.wizard.slots, 6: 3 }, slotsMax: { ...w.state.entities.wizard.slotsMax, 6: 3 } });
+}
+const ZAP = (object, by = "Pat") => ({ by, act: { type: "cast", actor: "wizard", spell: "disintegrate", slot: 6, object } });
+test("area objects: Disintegrate named at an unfound crate is refused as for an object that is not there; a chest in view goes", () => {
+  CONTENT.objects[HIDDEN_DIS.id] = HIDDEN_DIS;
+  try {
+    const chest = (w) => { w.state.map.objects.push({ id: "ch1", def: "chest", level: w.state.map.levels[0].id, at: { q: 4, r: 0 }, state: "closed" }); w.must({ type: "setting", key: "engageRange", value: 30 }); };
+    const { hidden, plain } = twin({
+      players: ["Pat"],
+      setup: (w) => disWorld(w),
+      steps: [ZAP("hc"), (w) => assert.equal(w.state.entities.wizard.slots[6], 3, "nothing was spent"), ZAP("ch1"), (w) => assert.equal(w.state.map.objects.find((o) => o.id === "ch1"), undefined, "the chest in view was disintegrated, in both worlds")],
+    }, {
+      hide: (w) => { chest(w); w.state.map.objects.push({ id: "hc", def: HIDDEN_DIS.id, level: w.state.map.levels[0].id, at: { q: 3, r: 0 }, state: "hidden" }); },
+      plain: chest,
+    });
+    assert.equal(hidden.w.state.map.objects.find((o) => o.id === "hc")?.state, "hidden", "the hidden case happened: the crate was not disintegrated");
+    assert.equal(plain.w.state.map.objects.find((o) => o.id === "hc"), undefined);
+  } finally { delete CONTENT.objects[HIDDEN_DIS.id]; }
+});
+test("area objects: a magical chest and a Huge one are both left by a Disintegrate, and the players are sent the same", () => {
+  const chest = (more) => (w) => { w.state.map.objects.push({ id: "ch1", def: "chest", level: w.state.map.levels[0].id, at: { q: 4, r: 0 }, state: "closed", ...more }); w.must({ type: "setting", key: "engageRange", value: 30 }); };
+  const { hidden, plain } = twin({
+    players: ["Pat"],
+    setup: (w) => disWorld(w),
+    steps: [ZAP("ch1"), (w) => assert.ok(w.state.map.objects.find((o) => o.id === "ch1"), "left standing, in both worlds"), (w) => assert.equal(w.state.entities.wizard.slots[6], 2, "the cast was made")],
+  }, { hide: chest({ magical: true }), plain: chest({ size: "huge" }) });
+  assert.equal(hidden.w.state.map.objects.find((o) => o.id === "ch1").magical, true, "the hidden case happened");
+  assert.equal(plain.w.state.map.objects.find((o) => o.id === "ch1").size, "huge");
+});
+test("area objects: the DM's Disintegrate on a crate in a room the party has not explored is sent the same as one that left a magical crate there", () => {
+  const crate = (more) => (w) => { w.state.map.objects.push({ id: "cr9", def: "crate", level: w.state.map.levels[0].id, at: { q: 4, r: 0 }, state: "standing", ...more }); w.must({ type: "setting", key: "engageRange", value: 30 }); };
+  const { hidden, plain } = twin({
+    players: ["Pat"],
+    setup: (w) => disWorld(w, true),
+    steps: [{ by: "dm", act: { type: "cast", actor: "wizard", spell: "disintegrate", slot: 6, object: "cr9" } }, (w) => assert.equal(w.state.map.regions[0].revealed, false)],
+  }, { hide: crate({}), plain: crate({ magical: true }) });
+  assert.equal(hidden.w.state.map.objects.find((o) => o.id === "cr9"), undefined, "the hidden case happened: the crate in the unexplored room is gone");
+  assert.ok(plain.w.state.map.objects.find((o) => o.id === "cr9"));
+});
