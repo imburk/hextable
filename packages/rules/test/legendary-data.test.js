@@ -169,7 +169,7 @@ test("a creature made from a monster with a block carries it, and its counters s
 
 const DM = { role: "dm", userId: "dm" };
 test("an old save migrates: an SRD monster gets its template's block and a fresh counter record; the rest is left alone", () => {
-  assert.equal(VERSION, 32);
+  assert.equal(VERSION, 33);
   const s = newGame(1);
   const spawn = (monster) => {
     // The first free hex of a row: a creature cannot be put where another stands.
@@ -184,7 +184,7 @@ test("an old save migrates: an SRD monster gets its template's block and a fresh
   old.version = 31;
   const saved = structuredClone(old);          // migrate works in place
   const m = migrate(old);
-  assert.equal(m.version, 32);
+  assert.equal(m.version, 33);
   assert.deepEqual(m.entities[dragon].legendary, CONTENT.monsters["adult-green-dragon"].legendary);
   assert.deepEqual(m.entities[dragon].legend, { acts: 0, resisted: 0, again: {}, lair: false, show: false });
   assert.deepEqual(m.entities[pit].legendary, { resistance: { day: 4 } });

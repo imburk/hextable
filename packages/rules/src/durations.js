@@ -216,7 +216,7 @@ function vanishItems(s, ev, fx) {
       o.contents = o.contents.filter((x) => !lost(x));
       if (!o.contents.length) {
         objects.splice(objects.indexOf(o), 1);
-        if (w.map.seen?.objects) delete w.map.seen.objects[o.id];
+        if (w.map.seen?.objects) { delete w.map.seen.objects[o.id]; if (w.map.seen.at) delete w.map.seen.at[o.id]; }
       }
     }
   }

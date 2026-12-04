@@ -11,7 +11,7 @@ import { srcOf } from '../homebrew.js';
 import { begin, chooseDamageType, CUBE_AIM_MAX, durationAt, run, scaleSteps, sharedRolls, turnSteps, walk as walkSteps } from '../effects.js';
 import { breakConcentration, concentrationCheck, confusedNow, concentrationLost, damaged, effectsOf, endActs, endEffect, endWards, nextHolder, passOn, LEAVING, fightOver, holds, ON, restamp, ROUND, roundStarted, startEffect, thisTurn, turnEnded, turnKey, turnStarted, useUp } from '../durations.js';
 import { apart, concealed, footprint, FT, ground, hasColumn, landing, overlapAt, paired, STEP_FREE, STEP_MAX, submerged, surfaces, under, unseenAt, HEADROOM, WALL_HEIGHT } from '../space.js';
-import { memoryOf, objectKnown, partyView, raised, seenName, sightRule, unknown } from '../vision.js';
+import { knownAs, memoryOf, objectKnown, partyView, raised, seenName, sightRule, unknown } from '../vision.js';
 import { OBJECT_SIZES } from '../content/schema.js';
 import { concludeFight } from '../rewards.js';
 import { silentAll, silentAt } from '../terrain.js';
@@ -408,7 +408,7 @@ function pushObjects(s, ev, f, handOver, feet) {
   lookAround(s, ev);
   const names = (xs) => xs.map(objectName).join(', '), is = (xs) => (xs.length === 1 ? 'is' : 'are'), it = (xs) => (xs.length === 1 ? 'it' : 'them');
   const tell = (text) => ev.push({ type: 'manual', actor: f.actor, name: f.src.name, partial: true, text: `${f.src.name}: ${text}` });
-  const because = { edge: 'the edge of the map', ground: 'ground it cannot cross (water or a rise)', wall: 'a wall', blocked: 'something that fills the cell', creature: 'a creature', sight: 'the edge of what the party can see (the engine does not move an object the party has seen out of its sight)' };
+  const because = { edge: 'the edge of the map', ground: 'ground it cannot cross (water or a rise)', wall: 'a wall', blocked: 'something that fills the cell', creature: 'a creature' };
   for (const { o, why, did } of short) tell(`${objectName(o)} ${did ? `was pushed only ${did * FT} of ${feet} feet` : 'did not move'}: ${because[why] ?? 'something'} stopped it. The DM moves it if it should go farther.`);
   if (left.length) tell(`${names(left)} ${is(left)} in the area but not found yet, so the engine left ${it(left)} as ${it(left)} ${is(left) === 'is' ? 'was' : 'were'}. The DM pushes ${it(left)} ${feet} feet if the blast would reach ${it(left)}.`);
   if (fixed.length) tell(`${names(fixed)} ${is(fixed)} in the area but not marked loose, so the engine left ${it(fixed)}. The DM says whether ${it(fixed)} ${is(fixed) === 'is' ? 'is' : 'are'} unsecured and pushes ${it(fixed)} ${feet} feet if so.`);
@@ -435,7 +435,7 @@ function disintegrateObject(s, ev, f, handOver) {
   if (!rooms && memoryOf(s.map).objects[o.id] !== undefined && !partyView(s).objects.has(o.id)) return tell(`${name} is one the party remembers but cannot see now, so the engine left it where it was (its going would be sent where they cannot look). The DM disintegrates it.`);
   const seen = rooms ? objectShown(s.map, o) : objectKnown(s, o);
   s.map.objects.splice(s.map.objects.indexOf(o), 1);
-  if (s.map.seen?.objects) delete s.map.seen.objects[o.id];
+  if (s.map.seen?.objects) { delete s.map.seen.objects[o.id]; if (s.map.seen.at) delete s.map.seen.at[o.id]; }
   ev.push({ type: 'object', object: o.id, name, state: o.state, stateName: d.states[o.state].name, actor: f.actor, verb: 'disintegrated', gone: true, ...(seen ? { seen: true } : {}) });
   lookAround(s, ev);                                    // what it hid or shut off is in view now
   // Another object's link that led to it (a lever that opens this gate) now leads nowhere: nothing else is changed; the DM alone is told.
@@ -554,7 +554,7 @@ function fixedNear(s, t) {
   const G = gridOf(s.map), own = footprint(t, t.pos, G), keys = new Set([...own, ...own.flatMap((h) => G.neighbors(h))].map(col));
   // A map object counts only if the party's sight rules show it (never a hidden one) and its state blocks movement: a standing statue or crate, a closed or locked door, a lowered portcullis; not a pile, an open pit, a trap, an open or broken door.
   const rooms = sightRule(s) === 'rooms';
-  if ((s.map.objects ?? []).some((o) => o.level === sf.level.id && objectDef(o)?.states[o.state]?.blocks?.includes('move') && (rooms ? objectShown(s.map, o) : objectKnown(s, o)) && objectHexes(o, G).some((h) => keys.has(col(h))))) return true;
+  if ((s.map.objects ?? []).some((o) => o.level === sf.level.id && objectDef(o)?.states[o.state]?.blocks?.includes('move') && (rooms ? objectShown(s.map, o) : objectKnown(s, o)) && objectHexes(rooms ? o : knownAs(s, o), G).some((h) => keys.has(col(h))))) return true;
   return (s.map.walls ?? []).some((w) => w.level === sf.level.id && WALL_KINDS[w.kind]?.move && w.kind !== 'rail' && own.some((h) => distToSegment(G.center(h), [w.a, w.b]) <= G.cornerReach + 0.02));
 }
 function upfall(s, t, f, ev) {

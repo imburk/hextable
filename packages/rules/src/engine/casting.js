@@ -9,7 +9,7 @@ import { entered, holds, shiftZone, snapshot, spaceOf, waveHit, zonesOf } from '
 import { globesOf, inGlobe, silentAt } from '../terrain.js';
 import { apart, footprint, FT, gap, ground, hasColumn, landing, overlapAt, sizeOf, under, unseenAt } from '../space.js';
 import { canSee, hiddenFrom, lightAt } from '../sight.js';
-import { objectKnown, seenName, sightRule, tileSent, unknown } from '../vision.js';
+import { knownAs, objectKnown, seenName, sightRule, tileSent, unknown } from '../vision.js';
 import { canReact, instruction, reactionsOf } from '../reactions.js';
 import { able, ask, BOND_MAX, castAbilOf, control, current, ent, ownerOf, clear, fail, mountOf, riderOf, RuleError, featOf, ft, hostile, inFight, living, magicBar, mod, need, roomForCompanions, spellStats, tellDM, turnBudget, unblocked, up } from './shared.js';
 import { carryPlan, targetable, aimArea, aimObject, aimWall, areaHexes, below, feetLeft, creatureType, creatures, layLine, lineGuarded, lineWay, lookAround, objectShown, panelCells, panelCuts, shellSeen, fitsOn, placeCreature, reveal, roomAt, showPlace, summonCaster, unhide } from './world.js';
@@ -124,9 +124,11 @@ export function wallPlan(s, e, name, most, range, a, player = false) {
     if (o.level !== level.id) continue;
     const seg = objectSegment(o, G), st = objectDef(o)?.states[o.state];
     const door = seg && !st?.hidden && panels.some((p) => crosses(p.a, p.b, seg[0], seg[1])), solid = !seg && objectBlocks(o, 'move') && inCells.has(col(o.at));
-    if (!door && !solid) continue;
-    if (aware(o)) fail(door ? `${name} can't be raised through a door.` : `${name} can't be raised where something solid stands.`);
-    through.push(o.name ?? objectDef(o).name);
+    // A player is refused for where the party knows the object to be (one pushed out of view stands, to them, where it was last seen), never for where it really is.
+    const told = door || (!seg && objectBlocks(o, 'move') && inCells.has(col((player && aware(o) ? knownAs(s, o) : o).at)));
+    if (!door && !solid && !told) continue;
+    if (told && aware(o)) fail(door ? `${name} can't be raised through a door.` : `${name} can't be raised where something solid stands.`);
+    if (door || solid) through.push(o.name ?? objectDef(o).name);
   }
   return { level: level.id, panels, thick, hp: kind.hp, cells, side: wantSide, through };
 }
