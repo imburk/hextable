@@ -164,11 +164,13 @@ test("the marks lint: a well-formed outline passes, a malformed one is refused",
   assert.ok(bad({ outlined: true }).some((m) => /outline/.test(m)));
 });
 
-// The light: an outlined object sheds Dim Light 10 feet like a lit object state does. `sight.js lightSources` reads a state's light only; it is not in this issue's files, so this waits for it (reported in the pull request).
-test("an outlined object sheds Dim Light 10 feet, and nothing beyond", { todo: "needs sight.js lightSources (outside #1265's file list)" }, () => {
+// The light: an outlined object sheds Dim Light 10 feet like a lit object state does (sight.js `lightSources`), and it goes out with the spell.
+test("an outlined object sheds Dim Light 10 feet, and nothing beyond", () => {
   const s = yard([obj("a", "crate", 4, 0, "standing")]);
   s.map.levels[0].light = "dark";
   ok(fire(s));
   assert.equal(lightAt(s, { q: 5, r: 0, z: 0 }), "dim");
   assert.equal(lightAt(s, { q: 8, r: 0, z: 0 }), "dark");
+  ok(apply(s, { type: "endEffect", effect: live(s).id }, DM));
+  assert.equal(lightAt(s, { q: 5, r: 0, z: 0 }), "dark", "out with the spell");
 });
