@@ -57,6 +57,19 @@ async function aim(browser, url, label, opts) {
 
       // Does the wall stop a step from Ria's space to this hex? (the engine's own test of what a wall blocks; `walls.js` is served beside the page)
       const stops = (h) => page.evaluate(async ([i, t]) => { const W = await import('./shared/walls.js'), S = window.hextable.state; return W.barriers(S.map).blocked(S.map.levels[0].id, S.entities[i].pos, t, 'move'); }, [ria, h]);
+      // Can Ria stand on this hex once the wall is out of the way? (#1299: the valley is random, and on about 1 map in 14 a tree, water or another creature on one of the two hexes across the
+      // wall refuses the walk with "Can't get there." whatever the cast did. The wall is taken out of a copy of the state, so the answer is about the ground alone.)
+      const standable = (h) => page.evaluate(async ([i, t]) => {
+        const E = await import('./shared/engine.js'), S = structuredClone(window.hextable.state);
+        S.map.walls = [];
+        return [...E.moveOptions(S, S.entities[i]).values()].some((o) => o.canStop && o.h.q === t.q && o.h.r === t.r);
+      }, [ria, h]);
+      {                                  // the hexes Ria can walk to come first, so the tap that cuts the wall is made where the gap lets her through
+        const ok = [], no = [];
+        for (const h of north) ((await standable(h)) ? ok : no).push(h);
+        if (!ok.length) throw new Error(`no hex across the wall is one Ria can stand on: ${JSON.stringify(north)}`);
+        north = [...ok, ...no];
+      }
       await run.do('before the cast the wall stops a step north from every hex across it', async () => {
         for (const h of north) if (!(await stops(h))) throw new Error(`a step to ${JSON.stringify(h)} is not stopped by the wall`);
       });
@@ -105,7 +118,7 @@ async function aim(browser, url, label, opts) {
         if (!(await state(page, (S) => S.map.walls.length)) || after === 'long-wall' && before === 1) throw new Error(`the wall was not cut: ${after}`);
         // the hex across that lies in the gap: a step north from her space is no longer stopped, and she walks it
         let open = null;
-        for (const h of north) if (!(await stops(h))) { open = h; break; }
+        for (const h of north) if (!(await stops(h)) && (await standable(h))) { open = h; break; }
         if (!open) throw new Error('no hex across the wall is open to her after the cast');
         await page.evaluate(([i, t]) => window.hextable.act({ type: 'move', actor: i, to: t }), [ria, open]);
         // If she does not arrive, say why: the wait's own message does not show a move the engine refused (CI flake #1138: no `move` event followed, nothing says whether it was sent, dropped or rejected).
