@@ -79,7 +79,7 @@ import { initMyCharacters, ROOT as SOLO_ROOT, PARTY_KEY, readSheet, classNames }
 import { levelOf } from './shared/derive.js';
 import { breathView } from './breath.js';
 import { SETTINGS, SETTING_TEXT } from './shared/engine.js';
-import { titleOf as trailTitle, loadDraft, saveDraft, keepFront, hasDraft, deskRows, deskNote, deskRefusal, deskSays, DESK_WORDS, pairCodeText, cleanPairCode, pairLeft, deviceLabel, deviceRows, cleanSeatCode, seatCodeText, seatLeft, seatSays } from './startflow.js';
+import { titleOf as trailTitle, loadDraft, saveDraft, keepFront, hasDraft, deskRows, deskNote, deskRefusal, deskSays, DESK_WORDS, pairCodeText, cleanPairCode, pairLeft, deviceLabel, deviceRows, devicesNote, cleanSeatCode, seatCodeText, seatLeft, seatSays } from './startflow.js';
 import { initDefeat } from './defeat.js';
 import { initHostCard } from './hostcard.js';
 import { initConclusion, logLine, xpFact, dyingHeroes, dyingLine } from './conclusion.js';
@@ -2590,7 +2590,7 @@ $('desk-add').onclick = () => {
     tick(); pairTimer = setInterval(tick, 1000);
   }, (e) => { hidePairing(); deskMsg(e.error || deskSays('')); }).finally(() => { b.disabled = false; });
 };
-async function showDevices() {
+async function showDevices(keep = '') {
   const list = $('desk-devices-list'); list.textContent = '';
   try {
     const { devices } = await askDevices(), rows = deviceRows(devices);
@@ -2599,7 +2599,7 @@ async function showDevices() {
       name.className = 'dev-name'; name.textContent = r.current ? `${r.label} (this device)` : r.label; when.className = 'dev-when'; when.textContent = r.when;
       li.setAttribute('aria-label', r.text); li.append(name, when); list.append(li);
     }
-    $('desk-signout').disabled = rows.filter((r) => !r.current).length === 0; deskMsg(rows.length > 1 ? '' : 'This is the only device.');
+    $('desk-signout').disabled = rows.filter((r) => !r.current).length === 0; deskMsg(devicesNote(rows.length, keep));
   } catch (e) { deskMsg(e.error || deskSays('')); }
 }
 $('desk-devices').onclick = () => {
@@ -2611,7 +2611,7 @@ $('desk-signout').onclick = () => {
   const b = $('desk-signout');
   if (!signOutArmed) { signOutArmed = setTimeout(() => { signOutArmed = 0; b.textContent = 'Sign out other devices'; }, 6000); b.textContent = 'Tap again to sign out the others'; return; }
   clearTimeout(signOutArmed); signOutArmed = 0; b.textContent = 'Sign out other devices'; b.disabled = true;
-  signOutOthers().then(({ removed }) => { deskMsg(removed ? `Signed out ${removed} other device${removed === 1 ? '' : 's'}. They need a new code to come back.` : 'There were no other devices.'); return showDevices(); }, (e) => deskMsg(e.error || deskSays(''))).finally(() => { b.disabled = false; });
+  signOutOthers().then(({ removed }) => { const said = removed ? `Signed out ${removed} other device${removed === 1 ? '' : 's'}. They need a new code to come back.` : 'There were no other devices.'; deskMsg(said); return showDevices(said); }, (e) => deskMsg(e.error || deskSays(''))).finally(() => { b.disabled = false; });
 };
 $('pair-open').onclick = () => { const open = $('pair-form').hidden; $('pair-form').hidden = !open; $('pair-open').setAttribute('aria-expanded', String(open)); if (open) $('pair-code').focus?.({ preventScroll: true }); };
 $('pair-code').oninput = () => { const e = $('pair-code'), c = cleanPairCode(e.value); e.value = c.length > 3 ? `${c.slice(0, 3)} ${c.slice(3)}` : c; };
