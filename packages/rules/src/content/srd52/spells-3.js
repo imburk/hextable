@@ -21,10 +21,10 @@ export const spells3 = [
     time: "action", range: 30, components: ["v", "s"],
     duration: "1 minute", concentration: true, ritual: false,
     target: {"creature": {}},
-    effects: [{"modifier": {"on": "save.wis", "op": "advantage"}}],
+    effects: [{"modifier": {"on": "save.wis", "op": "advantage"}}, {"modifier": {"on": "save.death", "op": "advantage"}}],
     roll: "none",
     tier: "assist", checked: true,
-    text: "Chosen creatures in range have Advantage on Wisdom saves and Death Saving Throws for up to a minute of Concentration. The engine applies the Wisdom save Advantage to the one creature aimed at. The DM covers any other creatures, gives Advantage on Death Saving Throws (the engine does not read modifiers on those), and makes healing they receive in that time restore the maximum possible.",
+    text: "Chosen creatures in range have Advantage on Wisdom saves and Death Saving Throws for up to a minute of Concentration. The engine applies the Wisdom save Advantage and the Death Saving Throw Advantage to the one creature aimed at. The DM covers any other creatures and makes healing they receive in that time restore the maximum possible.",
   },
   {
     id: "bestow-curse", name: "Bestow Curse", source: "SRD 5.2.1",

@@ -109,7 +109,7 @@ test("the automated parts of 2nd and 3rd-level spells run in a fight", async () 
     assert.ok(apply(s, { type: "startEncounter", center: { q: 0, r: 0 }, radius: 8 }, DM).ok);
     for (let i = 0; i < 40 && current(s) !== "wizard"; i++) apply(s, { type: "endTurn", actor: current(s) }, DM);
     const aim = SPELLS[id].aim;
-    const r = apply(s, { type: "cast", actor: "wizard", spell: id, slot: 4, ...(aim === "creature" ? { target: foe.id } : { hex: { q: 1, r: 0 } }) }, DM);
+    const r = apply(s, { type: "cast", actor: "wizard", spell: id, slot: 4, ...(id === "blindness-deafness" ? { choice: "blinded" } : {}), ...(aim === "creature" ? { target: foe.id } : { hex: { q: 1, r: 0 } }) }, DM);
     assert.ok(r.ok, `${id}: ${r.error}`);
     assert.ok(r.events.some((e) => e.type === "cast"), id);
   }

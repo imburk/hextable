@@ -146,17 +146,18 @@ test("Starry Wisp: a hit takes the benefit away until the end of the caster's ne
 
 test("Shining Smite: the target is outlined in Bright Light, gets no benefit from Invisible while the caster concentrates, and loses the denial with the spell", () => {
   const def = SPELLS["shining-smite"].def;
-  assert.equal(def.tier, "assist");
+  assert.equal(def.tier, "auto");   // #1289: a hit spell, so the hit comes first and nothing is left to the DM
   const { s, g } = table(5, 1);
   invisible(s, g);
   fight(s);
   until(s, "bo");
   assert.equal(canSee(s, s.entities.fighter, s.entities[g]), "no");
-  const r = ok(apply(s, { type: "cast", actor: "bo", spell: "shining-smite", target: g }, DM));
+  s.entities[g].ac = 1;   // the hit is certain
+  const r = ok(apply(s, { type: "attack", actor: "bo", target: g, attack: "unarmed-strike", onHit: [{ spell: "shining-smite" }] }, DM));
   assert.ok(denyPart(s, g));
   assert.deepEqual([s.entities[g].light?.bright, s.entities[g].light?.dim], [5, 0], json(r.events.filter((e) => e.type === "manual")));
   assert.equal(canSee(s, s.entities.fighter, s.entities[g]), "yes");
-  assert.ok(r.events.some((e) => e.type === "manual" && /trigger|hit/i.test(e.text)), "the trigger is still the DM's");
+  assert.ok(!r.events.some((e) => e.type === "manual" && /trigger/i.test(e.text)), "no trigger is left to the DM");
   ok(apply(s, { type: "endEffect", actor: "bo", effect: live(s, "shining-smite").id }, DM));
   assert.equal(denied(s, s.entities[g]), false);
   assert.equal(s.entities[g].light, undefined, "the light goes out with it");
