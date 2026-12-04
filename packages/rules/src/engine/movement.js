@@ -179,19 +179,25 @@ const owedDiag = (s, e) => (s.encounter?.flags?.[`${DIAG}:${e.id}`] ? 1 : 0);
 // set off, or null if it noticed something before taking a step and so did not go at all.
 // A mount walks with its rider on it (stage C6a): the rider is carried step by step, and is told of as moving too.
 // `bud`: the budget the walk is spent from (a controlled mount's is `budget.mount`, its rider's turn's).
-function walk(s, e, reach, tk, ev, fighting, bud = s.encounter?.budget, unseen = null) {
+// `opts` (outside a fight, for the party walking in lockstep): `tick(walked)` is called after each step that was fully checked, while the route goes on, and may return 'stop' to end the walk
+// there; `max` ends the walk after that many steps (a follower's one cell); `tag` is put on its `moved` events as `tick` (the leader's cell it is taken with). The walked list comes back with
+// `halted` set when something ended the walk before its end or caught the eye (a trap, a zone, a notice, a creature found, a fight, a fall), which is how the column learns to stop.
+function walk(s, e, reach, tk, ev, fighting, bud = s.encounter?.budget, unseen = null, opts = {}) {
   let seg = [], prev = e.pos;
   const walked = [e.pos], found = [];
   let rider = riderOf(s, e);
-  const flush = () => { if (seg.length) { ev.push({ type: 'moved', id: e.id, path: seg }); if (rider) ev.push({ type: 'moved', id: rider.id, path: seg.map((h) => ({ ...h })) }); } seg = []; };
+  const cell = () => (opts.tag ?? (opts.tick ? walked.length - 1 : undefined)), tagged = () => (cell() === undefined ? {} : { tick: cell() });
+  const flush = () => { if (seg.length) { ev.push({ type: 'moved', id: e.id, path: seg, ...tagged() }); if (rider) ev.push({ type: 'moved', id: rider.id, path: seg.map((h) => ({ ...h })), ...tagged() }); } seg = []; };
   if (notice(s, e, ev, flush)) return null;
   const range = Math.max(ENGAGE_RANGE, Math.floor((s.settings.engageRange ?? 10) / FT));
   // Movement is spent as the route goes. On squares it is what was left at the start less the
   // route's cost so far, one subtraction, so fractions of a foot never pile up; on hexes, step by
   // step as it always was (the same numbers: there every cost is whole or half feet).
   const square = gridOf(s.map).kind === 'square', base = bud?.move;
-  let spent = 0, rooted = false;
-  for (const { h: step, cost, p } of route(reach, tk)) {
+  let spent = 0, rooted = false, ok = true, revealed = false, taken = 0;
+  const way = route(reach, tk);
+  for (const [at, { h: step, cost, p }] of way.entries()) {
+    ok = false;
     // A creature it holds must be able to follow this step (`move` has already refused a first step none can follow): if one cannot,
     // the walk stops here, before an Opportunity Attack is provoked by a step that is not taken.
     const stuck = dragCheck(s, e, step, unseen, ev);
@@ -291,9 +297,9 @@ function walk(s, e, reach, tk, ev, fighting, bud = s.encounter?.budget, unseen =
     // So does a zone it walks into (Web, Moonbeam), for it or its rider; one that moves with it may catch others.
     if (entered(s, ev, KIT, zonesBefore, flush).some((id) => id === e.id || id === rider?.id) || !up(e)) { checkEnd(s, ev); break; }
     if (notice(s, e, ev, flush)) break;                                  // and so does spotting something
-    if (fighting) continue;
+    if (fighting) { ok = true; continue; }
     // Anything lying in wait this close is spotted, whether or not a fight follows.
-    for (const o of living(s)) if (o.hidden && hostile(o, e) && apart(s, o, e) <= ENGAGE_RANGE && unblocked(s, o, e)) { flush(); reveal(s, o, ev); }
+    for (const o of living(s)) if (o.hidden && hostile(o, e) && apart(s, o, e) <= ENGAGE_RANGE && unblocked(s, o, e)) { flush(); reveal(s, o, ev); revealed = true; }
     const free = !living(s).some((o) => o.id !== e.id && o !== rider && key(o.pos) === k);
     if (s.encounter && s.encounter.arena[col(step)] && free) { flush(); joinEncounter(s, e, ev); if (rider && !inFight(s, rider.id)) joinEncounter(s, rider, ev); break; }
     // The table's engage distance: the walker stops this far from the first enemy it has a clear line to.
@@ -305,8 +311,15 @@ function walk(s, e, reach, tk, ev, fighting, bud = s.encounter?.budget, unseen =
       if (range <= ENGAGE_RANGE) startEncounter(s, e.pos, ev, ARENA_RADIUS, trail); else engage(s, e, foe, ev, trail);
       break;
     }
+    ok = true;
+    if (opts.max && ++taken >= opts.max) break;
+    if (opts.tick && at < way.length - 1) {
+      flush();
+      if (opts.tick(walked) === 'stop') break;
+    }
   }
   flush();
+  walked.halted = !ok || revealed;
   // A mover found on the way that the end of the walk would have found anyway: what came before is told as then (unfind).
   for (const f of found) unfind(s, f);
   return walked;
@@ -332,6 +345,17 @@ function riderTarget(s, o, r, prev) {
   if (o.side === 'party' && unknown(s, r)) return null;
   return apartAt(s, o, o.pos, r, prev) <= 1 && clear(s, o.pos, prev) && canSee(s, o, r) !== 'no' ? r : null;
 }
+// Outside a fight the party walks in lockstep: after each cell the leader (or the rider's mount) takes, those who follow it take theirs, in marching order, and the column
+// stops where something happens to any of them (docs/specs/travel.md). `opts` for `walk` / `walkKnown`; none for anyone else, and none in a fight.
+const lockstep = (s, e, ev, fighting) => (fighting || e.side !== 'party' ? {} : {
+  tick(w) {
+    const had = !!s.encounter;
+    let stop = march(s, e, w, ev, { cap: 1 }) === 'stop';
+    const r = riderOf(s, e);
+    if (r && !stop && !(s.encounter && !had)) stop = march(s, r, w, ev, { cap: 1 }) === 'stop';
+    return stop || (s.encounter && !had) ? 'stop' : undefined;
+  },
+});
 const nextMarch = (s) => Math.max(-1, ...Object.values(s.entities).map((x) => x.march ?? -1)) + 1;
 
 // The leader has walked `walked` (from where it set off). Everyone following it, and everyone
@@ -340,8 +364,11 @@ const nextMarch = (s) => Math.max(-1, ...Object.values(s.entities).map((x) => x.
 // leader's trail (the column).
 // A creature that holds another does not follow a leader or keep a marching place (docs/specs/grapple-shove.md, Decision 6): it stays
 // where it is when the column walks, with its hold, and a note says so.
-function march(s, leader, walked, ev) {
+// `cap` (the lockstep: one cell of the way for each follower, and none for one that is already kept up; formations wait for the end of the walk): returns 'stop' when
+// a follower's own step tripped, noticed, found something, or began a fight, so that the column halts there.
+function march(s, leader, walked, ev, { cap = 0 } = {}) {
   if (leader.side !== 'party') return;
+  if (cap && !living(s).some((x) => x.follow)) return;
   const G = gridOf(s.map), trail = trailOf(walked.slice().reverse(), null, G);
   const moved = new Set([leader.id]);
   let front = leader;
@@ -364,7 +391,7 @@ function march(s, leader, walked, ev) {
     if (!footings.has(k)) footings.set(k, footingOf(lurkers.length ? without(s, front, lurkers) : s, front));
     return footings.get(k);
   };
-  const fell = formation(s, leader, walked, pending, ev);
+  const fell = cap ? [] : formation(s, leader, walked, pending, ev);
   if (fell === 'fight') return;                          // it walked into a fight: the rest were brought up when it started
   for (const f of fell) { pending.splice(pending.indexOf(f), 1); moved.add(f.id); front = f; }
   for (;;) {
@@ -375,14 +402,16 @@ function march(s, leader, walked, ev) {
     // A creature the party does not know of near the way is not there for the column either: the follower's place and
     // way are laid out without it, and a way that runs into it stops before it and finds it (#372; walkKnown).
     const lurkers = living(s).filter((o) => o.id !== f.id && unseenBy(s, o, f) && hostile(o, f));
+    const crowded = living(s).some((o) => o.id !== f.id && !unseenBy(s, o, f) && overlapAt(o, o.pos, f, f.pos, gridOf(s.map)));   // it stands where the one in front now does: it must move off
+    const withFront = footingFor(front, lurkers);
+    // In lockstep one that is kept up stays where it is: it takes a cell only once the one in front is further than that (what it does then is judged as at the end of a walk).
+    if (cap && !crowded && up(f) && apartAt(s, front, front.pos, f, f.pos) <= KEEP_UP && withFront(f.pos)) { moved.add(f.id); front = f; continue; }
     const reach = lurkers.length ? knownWays(s, f, lurkers, dropped(f)) : moveOptions(s, f, dropped(f));
     const frontI = along(trail, front.pos, G).i;
     // The places it could stop, and where it stands now (staying put costs nothing).
-    const crowded = living(s).some((o) => o.id !== f.id && !unseenBy(s, o, f) && overlapAt(o, o.pos, f, f.pos, gridOf(s.map)));   // it stands where the one in front now does: it must move off
     const spots = [...(crowded ? [] : [{ k: key(f.pos), h: f.pos, cost: 0 }]), ...[...reach].filter(([, v]) => v.canStop).map(([k, v]) => ({ k, h: v.h, cost: v.cost }))];
     // Kept up: close to the one in front and on its footing (#728; `footingOf`, world.js). The foot of a ledge the one in front has climbed,
     // or of its ladder, is close on the map and is not with it: from there the follower goes on up, as far along the trail as it gets.
-    const withFront = footingFor(front, lurkers);
     let best = null, bestKey = null;
     for (const sp of spots) {
       const near = apartAt(s, front, front.pos, f, sp.h), at = along(trail, sp.h, G);
@@ -391,13 +420,16 @@ function march(s, leader, walked, ev) {
     }
     // It can get through if some way it could walk comes up beside the one in front (others in the party do not bar the way).
     const through = [...reach.values()].some((v) => apartAt(s, front, front.pos, f, v.h) <= 1);
+    if (cap && (!up(f) || !best || !through)) continue;    // in lockstep one that cannot step is left for the end of the walk, which refuses or unfollows it as ever
     if (crowded && (!up(f) || !best || !through)) fail(`${f.name} cannot make room.`);   // the move is refused whole (apply restores the game): nobody shares a place
     if (!up(f) || !best || !through) { unfollow(s, f, ev, "couldn't keep up"); continue; }
     if (best.k !== key(f.pos)) {
       const had = !!s.encounter;
-      if (lurkers.length) walkKnown(s, f, best.k, ev, false, null, (o) => unseenBy(s, o, f) && hostile(o, f), reach, lurkers, true);
-      else walk(s, f, reach, best.k, ev, false);
-      if (!had && s.encounter) return;                   // it walked into a fight: the rest were brought up when it started
+      const one = cap ? { max: cap, tag: walked.length - 1 } : {};
+      const w = lurkers.length ? walkKnown(s, f, best.k, ev, false, null, (o) => unseenBy(s, o, f) && hostile(o, f), reach, lurkers, true, one)
+        : walk(s, f, reach, best.k, ev, false, undefined, null, one);
+      if (!had && s.encounter) return cap ? 'stop' : undefined;   // it walked into a fight: the rest were brought up when it started
+      if (cap && (!w || w.halted)) return 'stop';       // its own step tripped, noticed or found something: the column halts here
     }
     moved.add(f.id);
     front = f;
@@ -566,14 +598,16 @@ const fellDown = (s, ev, leader, walked, x) => {
 // mover comes after it, whichever way the move ends (N1). A creature the DM plays walks by what is true, as before.
 // `follower`: a follower's walk after its leader (march): it keeps following, and whoever follows it is marched by
 // march itself; the walked path is returned.
-function walkKnown(s, e, tk, ev, fighting, bud, unseen, known, lurkers, follower = false) {
+function walkKnown(s, e, tk, ev, fighting, bud, unseen, known, lurkers, follower = false, opts = {}) {
   const G = gridOf(s.map), had = !!s.encounter, path = [e.pos];
+  let halted = false;
   let left = follower;
   const go = (k) => {
     if (!left && !fighting && e.follow) unfollow(s, e, ev);
     left = true;
-    const w = walk(s, e, known, k, ev, fighting, bud ?? undefined, unseen);
+    const w = walk(s, e, known, k, ev, fighting, bud ?? undefined, unseen, opts);
     if (w) path.push(...w.slice(1));
+    if (!w || w.halted) halted = true;
     return w;
   };
   for (let legs = 0, most = lurkers.length; legs <= most; legs++) {
@@ -601,7 +635,7 @@ function walkKnown(s, e, tk, ev, fighting, bud, unseen, known, lurkers, follower
     if (!o.dead && unseen(o)) bumped(s, o, e, ev);
     break;
   }
-  if (follower) return path;
+  if (follower) return Object.assign(path, { halted });
   if (!fighting && (had || !s.encounter) && path.length > 1) { march(s, e, path, ev); const r = riderOf(s, e); if (r) march(s, r, path, ev); }
   checkEnd(s, ev);
 }
@@ -680,7 +714,7 @@ function moveOn(s, a, ctx, ev, own) {
       const lurkers = living(s).filter((o) => o.id !== e.id && unseen(o));
       if (lurkers.length) {
         const known = knownWays(asItsTurn(s, e, bud), e, lurkers);
-        if (known.get(tk)?.canStop) { if (dragFirst(s, e, route(known, tk), unseen, ev)) return; return walkKnown(s, e, tk, ev, fighting, bud, unseen, known, lurkers); }
+        if (known.get(tk)?.canStop) { if (dragFirst(s, e, route(known, tk), unseen, ev)) return; return walkKnown(s, e, tk, ev, fighting, bud, unseen, known, lurkers, false, lockstep(s, e, ev, fighting)); }
       }
     }
     if (lurker) {
@@ -735,7 +769,7 @@ function moveOn(s, a, ctx, ev, own) {
     if (!fighting && e.follow) unfollow(s, e, ev);
     // Outside a fight a command's distance is a cap, as the budget is in one.
     if (given !== null && (node.cost > given)) fail(`Too far. ${e.name} has ${given} ft of movement left from its command.`);
-    const had = !!s.encounter, walked = walk(s, e, reach, tk, ev, fighting, bud ?? undefined, e.side === 'party' ? unseen : null);
+    const had = !!s.encounter, walked = walk(s, e, reach, tk, ev, fighting, bud ?? undefined, e.side === 'party' ? unseen : null, lockstep(s, e, ev, fighting));
     if (!walked) return;                                 // something caught the eye before a step was taken: the walk waits
     if (given !== null) e.bond.commanded.move = Math.max(0, given - (reach.get(key(walked[walked.length - 1]))?.cost ?? node.cost));
     if (lurker) bumped(s, lurker, e, ev);
