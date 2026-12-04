@@ -149,15 +149,15 @@ test("an object the party has not found is left as it is, and only the DM is tol
   CONTENT.objects["test-hidden-crate"] = { id: "test-hidden-crate", name: "Crate", kind: "thing", source: "Hextable", tier: "auto", checked: false, initial: "hidden", find: { to: "there" }, hp: 1, breaks: "smashed", use: [], text: "t",
     states: { hidden: { name: "unnoticed", blocks: [], hidden: true }, there: { name: "there", blocks: [] }, smashed: { name: "smashed", blocks: [] } } };
   try {
-    const s = yard([obj("hc", "test-hidden-crate", 4, 0, "hidden")]);
+    CONTENT.objects["test-hidden-vault"] = { ...CONTENT.objects["test-hidden-crate"], id: "test-hidden-vault", name: "Vault", hp: 1000 };      // too sturdy to break: only the guard on a hidden state keeps it whole
+    const s = yard([obj("hc", "test-hidden-crate", 4, 0, "hidden"), obj("hv", "test-hidden-vault", 4, 1, "hidden")]);
     const r = ok(shatter(s));
-    assert.equal(get(s, "hc").state, "hidden");
-    assert.equal(get(s, "hc").hp, undefined);
+    for (const id of ["hc", "hv"]) { assert.equal(get(s, id).state, "hidden", id); assert.equal(get(s, id).hp, undefined, id); }
     assert.equal(lines(r).length, 0);
     const n = notes(r);
     assert.equal(n.length, 1);
-    assert.ok(n[0].partial && /Crate/.test(n[0].text) && /not found/.test(n[0].text));
-  } finally { delete CONTENT.objects["test-hidden-crate"]; }
+    assert.ok(n[0].partial && /Crate/.test(n[0].text) && /Vault/.test(n[0].text) && /not found/.test(n[0].text));
+  } finally { delete CONTENT.objects["test-hidden-crate"]; delete CONTENT.objects["test-hidden-vault"]; }
 });
 
 test("a break that would shut a creature in or block a way is left whole to the DM", () => {

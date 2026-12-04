@@ -4332,8 +4332,9 @@ test("area objects: a Fireball over an unfound torch (and over a brazier the par
 // (a new state in the map patch, a line in the log). The spell leaves it alone and tells the DM, so the players are sent the same as with none there. ----
 const HIDDEN_CRATE = { id: "twin-hidden-crate", name: "Crate", kind: "thing", source: "Hextable", tier: "auto", checked: false, initial: "hidden", find: { to: "there" }, hp: 1, breaks: "smashed", use: [], text: "A crate the party has not found.",
   states: { hidden: { name: "unnoticed", blocks: [], hidden: true }, there: { name: "there", blocks: [] }, smashed: { name: "smashed", blocks: [] } } };
-test("area objects: a Shatter over an unfound crate (and over a chest the party can see) is sent the same as with only the chest, and the crate stays unfound", () => {
-  CONTENT.objects[HIDDEN_CRATE.id] = HIDDEN_CRATE;
+const HIDDEN_VAULT = { ...HIDDEN_CRATE, id: "twin-hidden-vault", name: "Vault", hp: 1000 };      // too sturdy to break: only the guard on a hidden state keeps it whole
+test("area objects: a Shatter over an unfound crate and vault (and over a chest the party can see) is sent the same as with only the chest, and they stay unfound", () => {
+  CONTENT.objects[HIDDEN_CRATE.id] = HIDDEN_CRATE; CONTENT.objects[HIDDEN_VAULT.id] = HIDDEN_VAULT;
   try {
     const chest = (w) => { w.state.map.objects.push({ id: "ch1", def: "chest", level: w.state.map.levels[0].id, at: { q: 4, r: -1 }, state: "closed", hp: 1 }); w.must({ type: "setting", key: "engageRange", value: 30 }); };
     const { hidden, plain } = twin({
@@ -4353,15 +4354,16 @@ test("area objects: a Shatter over an unfound crate (and over a chest the party 
       steps: [
         { by: "Pat", act: { type: "cast", actor: "wizard", spell: "shatter", slot: 2, hex: { q: 4, r: 0 } } },
         (w) => assert.equal(w.state.map.objects.find((o) => o.id === "ch1").state, "broken", "the chest the party can see broke, in both worlds"),
-        (w) => { const t = w.state.map.objects.find((o) => o.id === "hc"); if (t) assert.equal(t.state, "hidden", "the crate nobody found was left as it was"); },
+        (w) => { for (const id of ["hc", "hv"]) { const t = w.state.map.objects.find((o) => o.id === id); if (t) { assert.equal(t.state, "hidden", `${id} was left as it was`); assert.equal(t.hp, undefined, `${id} took no damage`); } } },
       ],
     }, {
-      hide: (w) => { chest(w); w.state.map.objects.push({ id: "hc", def: HIDDEN_CRATE.id, level: w.state.map.levels[0].id, at: { q: 4, r: 1 }, state: "hidden" }); },
+      hide: (w) => { chest(w); w.state.map.objects.push({ id: "hc", def: HIDDEN_CRATE.id, level: w.state.map.levels[0].id, at: { q: 4, r: 1 }, state: "hidden" }); w.state.map.objects.push({ id: "hv", def: HIDDEN_VAULT.id, level: w.state.map.levels[0].id, at: { q: 3, r: 1 }, state: "hidden" }); },
       plain: chest,
     });
     assert.equal(hidden.w.state.map.objects.find((o) => o.id === "hc")?.state, "hidden", "the hidden case happened");
     assert.equal(plain.w.state.map.objects.find((o) => o.id === "hc"), undefined);
-  } finally { delete CONTENT.objects[HIDDEN_CRATE.id]; }
+    assert.equal(hidden.w.state.map.objects.find((o) => o.id === "hv")?.state, "hidden");
+  } finally { delete CONTENT.objects[HIDDEN_CRATE.id]; delete CONTENT.objects[HIDDEN_VAULT.id]; }
 });
 
 // A brazier in a part of the map the party has not explored, in the cone of a party Burning Hands: the object is not hidden, but the party has not seen its room, so what they are sent must not tell it was there or lit.
