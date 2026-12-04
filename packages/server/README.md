@@ -437,7 +437,7 @@ undo of an answer puts the question back.
 ### Legendary actions
 
 Design: `docs/specs/legendary.md`. With the table setting `legendaryWindows` on (on when absent since L4b; `false` turns it off), a pause
-opens after a taken turn while a legendary creature the party knows of could act: the state's
+opens after a taken turn while a legendary creature could act, one the party does not know of as well as one it knows: the state's
 `encounter.between`. While it is open only `legendary`, `legendarySet`, `react`, `reactions`, the DM's tools
 and the chat are accepted; any other action is refused with "Between turns: the DM is deciding on legendary
 actions."
@@ -450,7 +450,7 @@ actions."
 | `{type:"legendarySet", actor, set:{acts?,resisted?,lair?,show?}}` | the DM, in a fight or not | `legendarySet {id,set}` (DM only) |
 
 What a player is sent: `legendary {actor,name}` for a creature the party knows of, as an `act` event is (never
-`option`, never `after`); nothing for one they do not. `legendaryWindow`, `legendarySkip` and `legendarySet` are
+`option`, never `after`); nothing for one they do not (the pause itself is still sent: `between: true`). `legendaryWindow`, `legendarySkip` and `legendarySet` are
 never sent. The fight's view carries `between: true` while the table waits, never for whom or what is offered.
 A foe's record carries nothing of its legendary block; when the DM sets `show` it carries `legend: {left,max}`,
 the uses left now and the most it may spend (the lair's number when it is marked in its lair). The lair mark,

@@ -360,6 +360,7 @@ These are the acceptance tests for the whole spec. Each is a test in
 - The DM's browser still runs the monster AI and so must hold everything.
   Moving the AI to the server is separate work.
 - Anyone who can read the server's disk can read everything.
+- A legendary creature the party does not know of still pauses the table between turns (`between: true`; owner's ruling, leg-12, `docs/specs/legendary.md`): the pause is the one thing sent of it.
 - A hidden creature completely boxed in by walls or other creatures cannot be
   walked up to, so a move onto its hex is refused with "Can't get there."
 - Once a creature is revealed, a player's `history` includes earlier entries

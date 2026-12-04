@@ -304,14 +304,20 @@ test("an offered creature that the DM's tools drop, stun or kill leaves the wind
   assert.ok(s.encounter.between, "harm to someone else leaves the window");
 });
 
-test("a legendary creature the party does not know of is offered no window", () => {
-  const { s, d } = dragonFight();
-  while (current(s) === d.id) end(s);
-  assert.deepEqual(offeredAfter(s, current(s)), [d.id]);
-  s.entities[d.id].melded = true;
-  assert.deepEqual(offeredAfter(s, current(s)), [], "melded into the stone: not known, not offered");
-  const r = end(s);
-  assert.ok(r.ok && !s.encounter.between && r.events.some((e) => e.type === "turn"), "the next turn starts in the same action");
+// Owner's ruling (4 Dec, leg-12): a legendary creature the party does not know of is offered the window like a known one; the pause is the accepted tell.
+test("a legendary creature the party does not know of is offered the window like a known one", () => {
+  for (const how of ["melded", "hidden", "hiding"]) {
+    const { s, d } = dragonFight();
+    while (current(s) === d.id) end(s);
+    assert.deepEqual(offeredAfter(s, current(s)), [d.id]);
+    s.entities[d.id][how] = true;
+    assert.deepEqual(offeredAfter(s, current(s)), [d.id], `${how}: still offered`);
+    const r = end(s);
+    assert.ok(r.ok && s.encounter.between?.offered.includes(d.id), `${how}: the table waits`);
+    assert.ok(!r.events.some((e) => e.type === "turn"), `${how}: no turn began`);
+    const k = apply(s, { type: "legendary", actor: d.id, skip: true }, DM);
+    assert.ok(k.ok && !s.encounter.between, `${how}: skipped, the window closes`);
+  }
 });
 
 test("with the table setting legendaryWindows set to false a dragon's fight has no window", () => {
