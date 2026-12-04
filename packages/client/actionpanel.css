@@ -150,3 +150,9 @@ button.ap-ch.off { border-style: dashed; } button.ap-ch.off .ap-ch-t { opacity: 
 .ap-find { margin: 0 0 6px; } .ap-find[hidden] { display: none; }
 .ap-find input { width: 100%; box-sizing: border-box; min-height: 44px; padding: 0 10px; font-size: 16px; border-radius: var(--radius); border: 1px solid var(--border, currentColor); background: var(--panel-2); color: inherit; }
 .ap-unfit { font-weight: 600; color: var(--warn, var(--accent)); }
+
+/* The open Short Rest's chip (#1255): beside the die, until the rest closes. It gives way to the menu, the arc and the cards that come by themselves. */
+#chips #rest-chip { min-width: 44px; padding: 0 12px; border-color: var(--accent); font-weight: 600; white-space: nowrap; }
+body:is(.drawer-open, .menu-arc, .df-open, .cc-open) #rest-chip { display: none; }
+#rest-chip .rc-short { display: none; }
+@media (max-width: 480px) { #rest-chip .rc-long { display: none; } #rest-chip .rc-short { display: inline; } }
