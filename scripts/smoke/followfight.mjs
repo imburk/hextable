@@ -103,6 +103,9 @@ async function pass(browser, url, label, opts) {
           return still >= 2 ? bad && `${bad} ${last}` : `never settled ${last}`;
         });
         if (over) throw new Error(`the question sits over ${over}`);
+        // #698: the question stands still while the turn line wraps and unwraps and monsters act: its top is the same in every frame for a few seconds
+        const tops = await page.evaluate(async () => { const seen = new Set(); for (let i = 0; i < 90; i++) { await new Promise((r) => requestAnimationFrame(r)); const j = document.getElementById('join'); if (j.hidden) break; seen.add(Math.round(j.getBoundingClientRect().top)); } return [...seen]; });
+        if (tops.length > 1) throw new Error(`the question moved: ${tops}`);
         await shot(page, 'ask');
       });
       await run.do('one tap brings the rogue in, rolls Initiative, and the question goes', async () => {
