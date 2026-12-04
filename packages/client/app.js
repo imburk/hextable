@@ -2574,7 +2574,7 @@ $('lobby-desk-list').onclick = (ev) => {
   lobbyAt(['My tables', `Table ${code}`, 'Connecting'], leaveWaiting); start(serverTransport(openMessage(code)));
 };
 // ---------- Devices (dm-desks.md, step 4) ----------
-// "Add a device" shows a 6-digit code on this signed-in device; "Use a code" on a new one takes it and keeps the key it is given (the transport keeps it;
+// "Add a device" shows a 9-digit code on this signed-in device; "Use a code" on a new one takes it and keeps the key it is given (the transport keeps it;
 // this page never sees it). "Devices" lists them, and "Sign out other devices" ends every other key. The code is shown only on the screen that asked.
 let pairTimer = 0, signOutArmed = 0;
 function hidePairing() { clearInterval(pairTimer); pairTimer = 0; $('desk-pairing').hidden = true; $('desk-code').textContent = ''; $('desk-devlist').hidden = true; $('desk-devices').setAttribute('aria-expanded', 'false'); $('desk-dev-msg').textContent = ''; }
@@ -2614,11 +2614,11 @@ $('desk-signout').onclick = () => {
   signOutOthers().then(({ removed }) => { const said = removed ? `Signed out ${removed} other device${removed === 1 ? '' : 's'}. They need a new code to come back.` : 'There were no other devices.'; deskMsg(said); return showDevices(said); }, (e) => deskMsg(e.error || deskSays(''))).finally(() => { b.disabled = false; });
 };
 $('pair-open').onclick = () => { const open = $('pair-form').hidden; $('pair-form').hidden = !open; $('pair-open').setAttribute('aria-expanded', String(open)); if (open) $('pair-code').focus?.({ preventScroll: true }); };
-$('pair-code').oninput = () => { const e = $('pair-code'), c = cleanPairCode(e.value); e.value = c.length > 3 ? `${c.slice(0, 3)} ${c.slice(3)}` : c; };
+$('pair-code').oninput = () => { const e = $('pair-code'), c = cleanPairCode(e.value); e.value = c.replace(/(\d{3})(?=\d)/g, '$1 '); };
 $('pair-code').onkeydown = (ev) => { if (ev.key === 'Enter') { ev.preventDefault(); $('pair-go').click(); } };      // the page's card is a form, so this is not one
 $('pair-go').onclick = () => {
   const code = cleanPairCode($('pair-code').value), msg = $('pair-msg'), go = $('pair-go');
-  if (code.length !== 6) { msg.textContent = 'Type the 6 digits shown on your other device.'; return; }
+  if (code.length !== 9) { msg.textContent = 'Type the 9 digits shown on your other device.'; return; }
   go.disabled = true; msg.textContent = 'Checking';
   usePair(code, deviceLabel()).then(() => { $('pair-code').value = ''; msg.textContent = ''; $('pair-form').hidden = true; $('lobby-msg').textContent = 'This device is added. Your tables are listed below.'; showDesk(); },
     (e) => { msg.textContent = e.error || deskSays(''); }).finally(() => { go.disabled = false; });
