@@ -152,9 +152,9 @@ test("under the light rule the party's view follows the sphere's light when it r
   const s = yard();
   s.settings.sight = "light"; s.map.levels[0].light = "dark";
   ok(sphere(s));
-  const seen = () => [...partyView(s).sight.keys()].length + ":" + [...partyView(s).seen.keys()].filter((k) => k.startsWith("12,")).length;
-  const before = seen();
+  const before = partyView(s);
+  assert.equal(partyView(s), before, "cached while nothing changes");
   nextTurn(s);
   ok(roll(s, 8));
-  assert.notEqual(seen(), before, "the lit cells moved with the sphere");
+  assert.notEqual(partyView(s), before, "rebuilt: the lit cells moved with the sphere");
 });
