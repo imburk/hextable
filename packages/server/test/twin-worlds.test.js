@@ -2745,12 +2745,17 @@ test("legendary: a window open for a dragon is sent the same whatever it has spe
   for (const d of r.diffs) assert.fail(describe([d]));
 });
 
-// A legendary creature the party does not know of is offered no window (docs/specs/legendary.md, Decision 3, lead's default): a fight in which an adult
-// green dragon behind a wall, out of the party's sight, has its place in the order is sent to every player as one in which a goblin has, windows,
-// refusals and message counts included.
-test("legendary: a dragon out of the party's sight, in a fight's order, opens no window: every player is sent the same as with a goblin there", () => {
-  const putIn = (monster) => (w) => {
-    w.must({ type: "spawn", monster, at: { q: 4, r: -3 }, name: "Verdigris" });
+// A legendary creature the party does not know of IS offered the window (owner, 4 Dec, leg-12: "pause anyway; the DM accepts the tell"; docs/specs/legendary.md,
+// Decision 3 and "What a pause tells"). Players are sent that the table waits (`between: true`) and nothing else of it. FORM OF THIS TWIN: a world with no such
+// creature cannot send the same bytes (it has no pause: that is the accepted tell), and no known-to-nobody stand-in can differ from it only by the pause, so the twin
+// holds the other side of the promise: two worlds that both have a hidden legendary creature in the fight and differ in everything else about it (which creature it is,
+// its place, what it has spent, its lair mark, its options, `show`) are sent the same bytes: the pause in the same places, the same refusals, nothing more. A stray
+// field (an id, a count, a name, who is offered) in the pause fails it. Here the creature is out of sight behind a wall; the next test has it hidden by the DM.
+// `turns` plays the table on: the DM ends each turn and closes the window whenever it is open.
+const turns = (n) => (w) => { for (let i = 0; i < n; i++) w.must(w.state.encounter.between ? { type: "legendary", done: true } : { type: "endTurn", actor: current(w.state) }); };
+test("legendary: a hidden legendary creature in a fight's order pauses the table: players are sent `between` and nothing else, whichever creature it is", () => {
+  const putIn = (monster, at) => (w) => {
+    w.must({ type: "spawn", monster, at, name: "Verdigris" });
     const e = byName(w, "Verdigris");
     e.abil = { ...e.abil, dex: 12 }; e.initBonus = 1;
   };
@@ -2767,15 +2772,93 @@ test("legendary: a dragon out of the party's sight, in a fight's order, opens no
     setup,
     steps: [
       { by: "dm", act: { type: "startEncounter", center: { q: 0, r: 0 }, radius: 8 } },
-      (w) => { for (let i = 0; i < 6; i++) w.must({ type: "endTurn", actor: current(w.state) }); },
+      turns(6),
       { by: "Pat", act: { type: "say", as: "fighter", text: "Anything?" } },
       { by: "Pat", send: { t: "history", limit: 200 } },
     ],
-  }, { hide: putIn("adult-green-dragon"), plain: putIn("goblin-warrior") });
-  const d = byName(r.hidden.w, "Verdigris");
-  assert.ok(d.legendary && r.hidden.w.state.encounter.order.some((o) => o.id === d.id), "the dragon is in the fight, for the DM");
-  assert.ok(!JSON.stringify(r.hidden.raw.Pat).includes('"between":true'), "no window is sent");
+  }, { hide: putIn("adult-green-dragon", { q: 4, r: -3 }), plain: putIn("unicorn", { q: 4, r: -3 }) });
+  for (const w of [r.hidden.w, r.plain.w]) {
+    const d = byName(w, "Verdigris");
+    assert.ok(d.legendary && w.state.encounter.order.some((o) => o.id === d.id), "the creature is in the fight, for the DM");
+  }
+  const raw = JSON.stringify(r.hidden.raw.Pat);
+  assert.ok(raw.includes('"between":true'), "the pause is sent: the accepted tell");
+  for (const bad of ["Verdigris", "offered", "\"type\":\"legendaryWindow\"", "\"legend\""]) assert.ok(!raw.includes(bad), `${bad} was sent`);
   for (const x of r.diffs) assert.fail(describe([x]));
+});
+
+// A hidden legendary creature that SKIPS and one that ACTS on something the party does not know of (a creature of the party's side the DM hid) are sent the same bytes:
+// the pause (`between: true`) in the same places, and the act (a hidden creature's, on a hidden one) dropped from every view and patch (leg-12).
+// Two arms. Mind Invasion (a `manual` option: the DM's note, nothing is rolled or moved) passes. Pounce on a hidden creature of the party's side is a `todo`: the
+// `damage` event on a creature the party does not know of is sent with its id and `hp` (view.js `viewEvents`, case 'damage': the same for any hidden creature's blow on a
+// hidden one, not specific to legendary actions); the fix is in view.js, outside this issue's files.
+for (const [how, todo] of [["takes Mind Invasion", false], ["pounces on a hidden creature", true]]) test(`legendary: a hidden dragon that skips and one that ${how} are sent the same bytes`, () => {
+  const setup = (w) => {
+    for (const [n, id] of [["Pat", "fighter"], ["Sam", "cleric"]]) w.state.entities[id].owner = w.ids[n];
+    w.must({ type: "setting", key: "autoEngage", value: false });
+    w.must({ type: "setting", key: "legendaryWindows", value: true });
+    w.must({ type: "spawn", monster: "adult-green-dragon", at: { q: 5, r: 3 }, name: "Verdigris" });
+    w.must({ type: "spawn", monster: "goblin-warrior", at: { q: 2, r: 4 }, name: "Lurker" });
+    w.must({ type: "spawn", monster: "goblin-warrior", at: { q: -4, r: 2 }, name: "Foe" });
+    byName(w, "Lurker").hp = byName(w, "Lurker").maxHp = 900;
+  };
+  const dmStep = { by: "dm", act: (w) => (w.acts ? { type: "legendary", actor: byName(w, "Verdigris").id, ...(todo ? { option: "pounce", to: { q: 3, r: 3 }, target: byName(w, "Lurker").id } : { option: "mind-invasion" }) } : { type: "legendary", actor: byName(w, "Verdigris").id, skip: true }) };
+  const open = (w) => { for (let i = 0; i < 12 && !w.state.encounter.between; i++) w.must({ type: "endTurn", actor: current(w.state) }); };
+  const r = twinRun({
+    setup,
+    steps: [
+      { by: "dm", act: { type: "startEncounter", center: { q: 0, r: 0 }, radius: 8 } },
+      (w) => { for (const n of ["Verdigris", "Lurker"]) byName(w, n).hidden = true; },      // a fight's start brings a creature the DM hid into it, and the DM cannot hide one in a fight: the mark is set directly, once it has begun
+      open, { by: "Pat", act: { type: "endTurn", actor: "fighter" }, allowError: true },
+      dmStep,
+      turns(5), open, dmStep, turns(3),
+      { by: "Pat", act: { type: "say", as: "fighter", text: "Anything?" } },
+      { by: "Pat", send: { t: "history", limit: 200 } },
+    ],
+  }, { hide: (w) => { w.acts = true; } , plain: () => {} });
+  assert.ok(r.hidden.w.state.entities[byName(r.hidden.w, "Verdigris").id].legend.acts > 0, "in the hidden world the dragon acted, for the DM");
+  assert.equal(byName(r.plain.w, "Verdigris").legend.acts, 0, "in the other it skipped");
+  if (todo) assert.ok(byName(r.hidden.w, "Lurker").hp < 900, "in the hidden world the blow landed on the hidden Lurker");      // a foe the party knows nothing of: its damage event is not sent (#1269)
+  assert.ok(JSON.stringify(r.hidden.raw.Pat).includes('"between":true'), "the pause is sent");
+  for (const x of r.diffs) assert.fail(describe([x]));
+});
+
+// A hidden dragon ACTS on a creature the party CAN see: Pounce on the fighter. What players are sent is what a hidden creature's blow on a creature they see always is
+// (the attack, the damage and the move as any hidden attacker's, nothing naming the dragon and no `legendary` event); that the blow came after a pause is the accepted tell
+// (leg-12). No honest twin exists: the other world would need a hidden non-legendary source whose dice, reach and place come out the same, and the seed's dice would differ. So
+// this pins what players are told: the blow's events carry no id of the dragon, the pause (`between`) is sent, the fighter's hp changed, and a skip sends the same pause bytes.
+test("legendary: a hidden dragon that pounces on the visible fighter: players are sent the blow and the pause, and nothing that names the dragon", () => {
+  const setup = (w) => {
+    for (const [n, id] of [["Pat", "fighter"], ["Sam", "cleric"]]) w.state.entities[id].owner = w.ids[n];
+    w.must({ type: "setting", key: "autoEngage", value: false });
+    w.must({ type: "setting", key: "legendaryWindows", value: true });
+    w.must({ type: "spawn", monster: "adult-green-dragon", at: { q: -3, r: 2 }, name: "Verdigris" });
+  };
+  const open = (w) => { for (let i = 0; i < 12 && !w.state.encounter.between; i++) w.must({ type: "endTurn", actor: current(w.state) }); };
+  const go = (w) => {
+    w.hp0 = w.state.entities.fighter.hp;
+    w.must(w.acts ? { type: "legendary", actor: byName(w, "Verdigris").id, option: "pounce", to: { q: -5, r: 2 }, target: "fighter" } : { type: "legendary", actor: byName(w, "Verdigris").id, skip: true });
+  };
+  const r = twinRun({
+    setup,
+    steps: [
+      { by: "dm", act: { type: "startEncounter", center: { q: -6, r: 2 }, radius: 8 } },
+      (w) => { byName(w, "Verdigris").hidden = true; },
+      open, { by: "Pat", act: { type: "endTurn", actor: "fighter" }, allowError: true },
+      go,
+      { by: "Pat", act: { type: "say", as: "fighter", text: "Ow?" } },
+      { by: "Pat", send: { t: "history", limit: 200 } },
+    ],
+  }, { hide: (w) => { w.acts = true; }, plain: () => {} });
+  const dh = byName(r.hidden.w, "Verdigris"), dp = byName(r.plain.w, "Verdigris");
+  assert.ok(dh.legend.acts > 0 && dp.legend.acts === 0, "it acted in one world and skipped in the other");
+  assert.ok(r.hidden.w.state.entities.fighter.hp < r.hidden.w.hp0 || r.hidden.w.state.entities.fighter.hp < r.plain.w.state.entities.fighter.hp, "the fighter was hurt");
+  const all = r.hidden.raw.Pat.map((m) => JSON.stringify(m)), from = all.findIndex((m) => m.includes('"between":true'));
+  assert.ok(from >= 0, "the pause is sent");
+  const raw = all.slice(from).join("\n");           // from the pause on: the dragon was seen being spawned, before the DM hid it
+  for (const bad of [dh.id + '"', "Verdigris", "Pounce", "pounce", '"type":"legendary"', '"legend"']) assert.ok(!raw.includes(bad), `${bad} was sent: ${raw.slice(Math.max(0, raw.indexOf(bad) - 100), raw.indexOf(bad) + 100)}`);
+  // The pause is the same in both worlds; what differs is the blow (the accepted difference): every difference is in the fighter's hp, an attack or a damage event.
+  assert.ok(r.diffs.length > 0, "the blow is a difference players see");
 });
 
 // ---- legendary actions, L1d: what players are sent (docs/specs/legendary.md, Decision 9 and test 12 without Legendary Resistance) ----
@@ -2823,7 +2906,8 @@ test("legendary: with `show` on the count is sent; with it off nothing of it is"
   assert.ok(JSON.stringify(same.hidden.raw.Pat).includes('"legend":{"left":'));
 });
 
-// A legendary creature the party does not know of (behind a wall, or hidden by the DM): in V025 both engine jobs leaked through this case.
+// A legendary creature the party does not know of (behind a wall, or hidden by the DM): in V025 both engine jobs leaked through this case. Since leg-12 it is offered the
+// window like any other and the pause is sent (`between: true`); the DM closes it with `done` in `turns`, or takes an option, and the players are sent the same bytes whatever it has spent.
 // The dragon is in both worlds; they differ only in what it has spent, its lair mark, its spare option and `show` ON (never sent for a creature
 // they do not know of); the DM's tries and settings of it send the players nothing either.
 for (const [how, spawn] of [["behind a wall", { at: { q: 4, r: -3 } }], ["hidden in the fight", { at: { q: 5, r: 3 } }]]) {
@@ -2841,7 +2925,7 @@ for (const [how, spawn] of [["behind a wall", { at: { q: 4, r: -3 } }], ["hidden
       setup,
       steps: [
         { by: "dm", act: { type: "startEncounter", center: { q: 0, r: 0 }, radius: 8 } },
-        (w) => { for (let i = 0; i < 6; i++) w.must({ type: "endTurn", actor: current(w.state) }); },
+        turns(6),
         { by: "dm", act: (w) => ({ type: "legendary", actor: byName(w, "Verdigris").id, option: "pounce", to: { q: -5, r: 2 }, target: "fighter" }), allowError: true },
         { by: "dm", act: (w) => ({ type: "legendarySet", actor: byName(w, "Verdigris").id, set: { acts: 2 } }) },
         { by: "Pat", act: { type: "say", as: "fighter", text: "Anything?" } },
@@ -2851,7 +2935,8 @@ for (const [how, spawn] of [["behind a wall", { at: { q: 4, r: -3 } }], ["hidden
     const d = byName(r.hidden.w, "Verdigris");
     assert.ok(d.legendary && d.legend.show && r.hidden.w.state.encounter.order.some((o) => o.id === d.id), "the dragon is in the fight, with show on, for the DM");
     const raw = JSON.stringify(r.hidden.raw.Pat);
-    for (const bad of ["\"between\":true", "\"legend\"", ...(how === "behind a wall" ? ["Verdigris"] : [])]) assert.ok(!raw.includes(bad), `${bad} was sent (${how}): ${raw.slice(Math.max(0, raw.indexOf(bad) - 200), raw.indexOf(bad) + 120)}`);
+    assert.ok(raw.includes('"between":true'), "the pause is sent (the accepted tell, leg-12)");
+    for (const bad of ["\"legend\"", "offered", ...(how === "behind a wall" ? ["Verdigris"] : [])]) assert.ok(!raw.includes(bad), `${bad} was sent (${how}): ${raw.slice(Math.max(0, raw.indexOf(bad) - 200), raw.indexOf(bad) + 120)}`);
     for (const x of r.diffs) assert.fail(describe([x]));
   });
 }
@@ -3686,18 +3771,18 @@ test("teleportation circle (twin 8): a hidden monster caster's portal in a parke
   assert.ok(!hidden.w.state.parked.keep?.map.objects.some((o) => o.def === "portal") && !hidden.w.state.effects.some((x) => x.portal), "the portal is closed");
 });
 
-// ---- Casting and studying take time (#972): the clock is public, so a creature the party does not know of must not move it (the cast side is pinned in companions-pocket.test.js: a hidden foe wizard's Find Familiar, an hour, is sent as with none) ----
-// A hidden monster studies a circle of the place in play: it learns the sigil for the DM alone, the table learns nothing, and the clock does not move for the players.
-test("cast time (twin 1): a hidden monster that studies the circle beside it is sent as with none: no sigil, no place, no minute", () => {
+// ---- Casting and studying take time (#972, #1266): a creature the party does not know of moves the clock as anyone does (DEBT W82 (1)): players are sent what the DM's `advanceTime` sends (the cast side is pinned in companions-pocket.test.js and twin-hidden-cast-clock.test.js) ----
+// A hidden monster studies a circle of the place in play: it learns the sigil for the DM alone, the table learns nothing, and the clock moves a minute, told to the players as the DM's advanceTime of a minute is.
+test("cast time (twin 1): a hidden monster that studies the circle beside it is sent as the DM's advanceTime of a minute is: no sigil, no place, a minute", () => {
   const ghost = (w) => { w.must({ type: "spawn", monster: "goblin-warrior", at: { q: 6, r: 0 }, name: "Ghost", hidden: true }); };
   const { hidden } = twin(portalWorld([
     { by: "dm", act: { type: "loadMap", node: "tavern", entry: "circle" } },
-    (w) => { const g = Object.values(w.state.entities).find((e) => e.name === "Ghost"); if (g) { const o = w.state.map.objects.find((x) => x.def === "teleportation-circle"); g.pos = { ...g.pos, q: o.at.q + 1, r: o.at.r }; w.must({ type: "study", actor: g.id, object: o.id }); } },
+    (w) => { const g = Object.values(w.state.entities).find((e) => e.name === "Ghost"); if (g) { const o = w.state.map.objects.find((x) => x.def === "teleportation-circle"); g.pos = { ...g.pos, q: o.at.q + 1, r: o.at.r }; w.must({ type: "study", actor: g.id, object: o.id }); } else w.must({ type: "advanceTime", minutes: 1 }); },
     { by: "Sam", act: { type: "search", actor: "wizard" } },
   ], { setup: () => {} }), { hide: (w) => { ghost(w); }, plain: burnTwin, at: 1 });
   const g = Object.values(hidden.w.state.entities).find((e) => e.name === "Ghost");
   assert.deepEqual(hidden.w.state.world.sigils[g.id], [{ node: "tavern", entry: "circle" }], "the ghost learned it");
-  assert.equal(hidden.w.state.clock, 480, "the clock is where it was: a creature nobody knows of does not move it");
+  assert.equal(hidden.w.state.clock, 481, "the clock moved the minute: a creature nobody knows of moves it as anyone does");
 });
 
 // ---- hitWall (#976, DEBT W72): a creature the party does not know of strikes a panel of a Wall of Stone ----
