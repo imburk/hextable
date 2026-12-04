@@ -1,7 +1,7 @@
 // The way back in for a DM who has lost every device (docs/specs/dm-desks.md): run on the host, in the server's own environment so it sees the same DATA_DIR.
 //   node scripts/desk-rescue.mjs                 list the desks by their tables
 //   node scripts/desk-rescue.mjs --table ABC123  write a rescue request for the desk that owns that table (or --desk <id>; with only one desk, no flag is needed)
-// A request is one file beside the store, good for five minutes and one use; the printed 6-digit code is typed on a new device like any pairing code.
+// A request is one file beside the store, good for five minutes and one use; the printed 9-digit code is typed on a new device like any pairing code.
 // The file holds a salted hash of the code and the desk id, never the code. Nothing is left standing once it is used or has expired.
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";

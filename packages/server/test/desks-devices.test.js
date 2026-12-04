@@ -31,13 +31,14 @@ const client = (tables, opts = {}) => {
 };
 const host = (tables, key) => { const c = client(tables); c.say({ t: "host", name: "Dana", ...(key && { key }) }); return c.last("welcome"); };
 const askCode = (tables, key, opts) => { const c = client(tables, opts); c.say({ t: "pair", key }); return c.last("pair"); };
+const wrongOf = (code) => code.slice(0, 3) + (code.slice(3) === "000000" ? "000001" : "000000");     // right desk part, wrong secret
 const use = (tables, code, opts) => { const c = client(tables, opts); c.say({ t: "pairUse", code, label: "Phone" }); return c; };
 
 test("a pairing code gives a new device a key of its own, once", () => {
   const { tables, desks } = world();
   const w = host(tables);
   const p = askCode(tables, w.deskKey);
-  assert.match(p.code, /^\d{6}$/);
+  assert.match(p.code, /^\d{9}$/);
   assert.equal(p.expires > 0, true);
   const c = use(tables, p.code);
   const key = c.last("paired").key;
@@ -78,9 +79,9 @@ test("every refusal of pairUse is one sentence: wrong, spent, expired, malformed
   const { tables, clock } = world();
   const w = host(tables);
   const good = askCode(tables, w.deskKey).code;
-  const wrong = good === "000000" ? "000001" : "000000";
+  const wrong = wrongOf(good);
   const said = new Set();
-  for (const code of [wrong, "12345", "abcdef", "", undefined, 123456 + 1, { a: 1 }]) said.add(use(tables, code).last("error").error);
+  for (const code of [wrong, "12345", "123456", "abcdefghi", "", undefined, 123456789 + 1, { a: 1 }]) said.add(use(tables, code).last("error").error);
   clock.t += PAIR_TTL_MS + 1;
   said.add(use(tables, good).last("error").error);
   assert.deepEqual([...said], [PAIR_REFUSED]);
@@ -90,7 +91,7 @@ test("the address budget: ten bad codes hold an address, even for the right code
   const { tables, limits } = world({ limits: { pairDeskFailures: 1000 } });     // the desk's own lockout is tested below; here only the address
   const w = host(tables);
   const p = askCode(tables, w.deskKey);
-  const wrong = p.code === "000000" ? "000001" : "000000";
+  const wrong = wrongOf(p.code);
   const addr = "203.0.113.9";
   for (let i = 0; i < DEFAULT_LIMITS.pairFailures; i++) assert.equal(use(tables, wrong, { addr }).last("error").error, PAIR_REFUSED);
   const held = use(tables, p.code, { addr });
@@ -106,7 +107,7 @@ test("the desk lockout: five bad codes from five addresses burn the desk's code;
   const { tables, clock } = world();
   const w = host(tables);
   const p = askCode(tables, w.deskKey);
-  const wrong = p.code === "000000" ? "000001" : "000000";
+  const wrong = wrongOf(p.code);
   for (let i = 0; i < DEFAULT_LIMITS.pairDeskFailures; i++) use(tables, wrong, { addr: `198.51.100.${i + 1}` });
   const right = use(tables, p.code, { addr: "198.51.100.99" });
   assert.equal(right.last("error").error, PAIR_REFUSED, "the right code no longer works");
@@ -126,6 +127,45 @@ test("a pairing code for one desk does not open another", () => {
   const key = use(tables, p.code).last("paired").key;
   assert.equal(desks.authenticate(key), a.desk);
   assert.notEqual(desks.authenticate(key), b.desk);
+});
+
+test("a bad code for one desk is charged to that desk alone, and an unknown desk part is charged to the address and refused alike (#1288)", () => {
+  const { tables, limits, desks } = world();
+  const a = host(tables), b = host(tables);
+  const pa = askCode(tables, a.deskKey), pb = askCode(tables, b.deskKey);
+  assert.notEqual(pa.code.slice(0, 3), pb.code.slice(0, 3), "each live code has its own desk part");
+  for (let i = 0; i < DEFAULT_LIMITS.pairDeskFailures; i++) assert.equal(use(tables, wrongOf(pa.code), { addr: `198.51.100.${i + 1}` }).last("error").error, PAIR_REFUSED);
+  assert.equal(limits.blocked("pairDesk", a.desk), true, "desk A is locked");
+  assert.equal(limits.blocked("pairDesk", b.desk), false, "desk B is not");
+  assert.equal(use(tables, pa.code, { addr: "198.51.100.99" }).last("paired"), undefined, "A's right code no longer works");
+  assert.ok(use(tables, pb.code, { addr: "198.51.100.98" }).last("paired"), "B's code still pairs");
+  assert.equal(desks.devices(b.desk).length, 1);
+  // a desk part no live code carries: the same reply, nothing charged to any desk, and the address's own budget spent
+  const unknown = ["000", "111", "222", "333", "444", "555"].find((t) => t !== pa.code.slice(0, 3) && t !== pb.code.slice(0, 3)) + "123456";
+  const addr = "203.0.113.7", c2 = askCode(tables, b.deskKey);
+  const before = [limits.blocked("pairDesk", a.desk), limits.blocked("pairDesk", b.desk)];
+  for (let i = 0; i < DEFAULT_LIMITS.pairFailures; i++) assert.equal(use(tables, unknown, { addr }).last("error").error, PAIR_REFUSED);
+  assert.deepEqual([limits.blocked("pairDesk", a.desk), limits.blocked("pairDesk", b.desk)], before, "no desk was charged for an unknown part");
+  assert.equal(limits.blocked("pair", addr), true, "the address was");
+  assert.equal(use(tables, c2.code, { addr }).last("error").error, LIMIT_MESSAGE, "so a held address is refused even for a right code");
+  assert.ok(use(tables, c2.code, { addr: "203.0.113.8" }).last("paired"), "the unknown guesses did not touch B's code");
+});
+
+test("when every desk part is taken the ask is refused rather than looping", () => {
+  const { desks } = world();
+  const ids = []; for (let i = 0; i < 1001; i++) ids.push(desks.create().id);
+  const tags = new Set(); let refused = 0;
+  for (const id of ids) { const p = desks.pairAsk(id); if (p) tags.add(p.code.slice(0, 3)); else refused++; }
+  assert.ok(refused >= 1, "a thousand parts cannot serve 1001 desks: one ask is refused, none loops");
+  assert.equal(tags.size, 1001 - refused, "no two live codes share a desk part");
+});
+
+test("a typed code without its desk part (six digits) is refused like a wrong code", () => {
+  const { tables } = world();
+  const w = host(tables);
+  const p = askCode(tables, w.deskKey);
+  assert.equal(use(tables, p.code.slice(3)).last("error").error, PAIR_REFUSED);
+  assert.ok(use(tables, p.code).last("paired"));
 });
 
 test("pair, devices and signOut refuse a bad key in one sentence and cost the address a failure; a good DM is never counted", () => {
@@ -333,7 +373,7 @@ test("desk-rescue.mjs: lists desks by tables; writes a one-use request that the 
   assert.ok(listed.out.includes(a.code) && listed.out.includes(b.code));
   const r = run(dir, ["--table", a.code]);
   assert.equal(r.code, 0);
-  const code = /Pairing code: (\d{6})/.exec(r.out)[1];
+  const code = /Pairing code: (\d{9})/.exec(r.out)[1];
   const files = readdirSync(dir).filter((n) => n.startsWith("desk-rescue-"));
   assert.equal(files.length, 1);
   assert.ok(!readFileSync(join(dir, files[0]), "utf8").includes(code), "the file holds a hash, not the code");
@@ -349,7 +389,7 @@ test("desk-rescue.mjs: a request expires; an unknown table or desk writes nothin
   const a = host(tables);
   // The script uses the real clock; make the request look five minutes old by moving the world's clock past it instead.
   const r = run(dir, ["--desk", a.desk]);
-  const code = /Pairing code: (\d{6})/.exec(r.out)[1];
+  const code = /Pairing code: (\d{9})/.exec(r.out)[1];
   const real = Date.now();
   clock.t = real + PAIR_TTL_MS + 1000;
   const fresh = createDesks({ dir, now: () => clock.t, log() {} });
@@ -363,8 +403,8 @@ test("desk-rescue.mjs: a request expires; an unknown table or desk writes nothin
 test("desk-rescue.mjs: a request for a desk that is locked out, or is wrongly typed, does not pair", () => {
   const { tables, dir } = world();
   const a = host(tables);
-  const code = /Pairing code: (\d{6})/.exec(run(dir, ["--desk", a.desk]).out)[1];
-  const wrong = code === "000000" ? "000001" : "000000";
+  const code = /Pairing code: (\d{9})/.exec(run(dir, ["--desk", a.desk]).out)[1];
+  const wrong = wrongOf(code);
   for (let i = 0; i < DEFAULT_LIMITS.pairDeskFailures; i++) use(tables, wrong, { addr: `198.51.100.${i + 1}` });
   assert.equal(use(tables, code, { addr: "198.51.100.200" }).last("paired"), undefined, "the lockout covers rescue requests too");
   assert.equal(existsSync(dir), true);
@@ -387,8 +427,8 @@ test("pair, devices and signOut are answered on a seated DM's own connection; pa
   const { tables } = world();
   const c = client(tables); c.say({ t: "host", name: "Dana" });
   const w = c.last("welcome");
-  c.say({ t: "pair", key: w.deskKey }); assert.match(c.last("pair").code, /^\d{6}$/);
+  c.say({ t: "pair", key: w.deskKey }); assert.match(c.last("pair").code, /^\d{9}$/);
   c.say({ t: "devices", key: w.deskKey }); assert.equal(c.last("devices").devices.length, 1);
-  c.say({ t: "pairUse", code: "123456" }); assert.equal(c.last("error").error, "You are already at a table.");
+  c.say({ t: "pairUse", code: "123456789" }); assert.equal(c.last("error").error, "You are already at a table.");
   c.say({ t: "signOut", key: w.deskKey }); assert.ok(c.last("signedOut").key);
 });

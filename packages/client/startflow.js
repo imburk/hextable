@@ -123,10 +123,10 @@ export const deskRefusal = (error) => (error === DESK_WORDS.badKey ? 'forget' : 
 
 // ---------- Devices (dm-desks.md, step 4): a pairing code, the device list, the new device's name ----------
 export const PAIR_MINUTES = 5;
-// "123456" -> "123 456", for reading aloud across a table.
-export const pairCodeText = (code) => { const c = String(code ?? '').replace(/\D/g, '').slice(0, 6); return c.length === 6 ? `${c.slice(0, 3)} ${c.slice(3)}` : c; };
-// What a person typed, as the digits the server wants: spaces and dashes are dropped, six at most.
-export const cleanPairCode = (s) => String(s ?? '').replace(/\D/g, '').slice(0, 6);
+// "123456789" -> "123 456 789", for reading aloud across a table.
+export const pairCodeText = (code) => { const c = String(code ?? '').replace(/\D/g, '').slice(0, 9); return c.length === 9 ? `${c.slice(0, 3)} ${c.slice(3, 6)} ${c.slice(6)}` : c; };
+// What a person typed, as the digits the server wants: spaces and dashes are dropped, nine at most (three that name the code, six that are its secret).
+export const cleanPairCode = (s) => String(s ?? '').replace(/\D/g, '').slice(0, 9);
 // Minutes and seconds left of a code's life, counted from `since` (the client's clock when the code arrived), or '' once it has ended.
 export function pairLeft(since, now = Date.now(), minutes = PAIR_MINUTES) {
   const ms = since + minutes * 60_000 - now;
