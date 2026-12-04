@@ -67,11 +67,12 @@ import { initLegendary, creaturesHtml, bindSwitches, selfPlay } from './legendar
 import { initClasses, formOf, formName, skillBonus, isLent, lentList, nice as niceId } from './classes.js';
 import { createDice, MAX_DICE, titleOf, nextSource } from './dice.js';
 import { createTimeline, paceFor, settle } from './timeline.js';
-import { initLogView, kindOf, stdLine } from './logview.js';
+import { initLogView, kindOf, stdLine, objectLogWords } from './logview.js';
 import { showSkills } from './pickui.js';
 import { objectDef } from './shared/walls.js';
 import { refreshReport, refreshNote } from './refresh.js';
 import { classTitle, missingText } from './buildsheet.js';
+import { dmArmourLine } from './buildparts.js';
 import { dmLine, tableRule } from './shared/scores.js';
 import { initTableControls, importLine, gridWords, aimedWords } from './tablecontrols.js';
 import { initMyCharacters, ROOT as SOLO_ROOT, PARTY_KEY, readSheet, classNames } from './mycharacters.js';
@@ -577,7 +578,7 @@ function words(ev) {
       // A pile of dropped things (E17): never what is on it; the `gear` event names the thing for those who may know it.
       if (ev.verb === 'drop') return [`${n(ev.actor)} ${ev.placed ? 'leaves a pile on the ground' : 'adds to the pile on the ground'}.`];
       if (ev.verb === 'pickup') return [ev.gone ? 'The pile on the ground is gone.' : `${n(ev.actor)} takes something from the pile on the ground.`];
-      return [ev.actor ? `${n(ev.actor)}: the ${ev.name.toLowerCase()} is now ${ev.stateName}.` : `The ${ev.name.toLowerCase()} is now ${ev.stateName}.`];
+      return [objectLogWords(ev, n, S.map ? gridOf(S.map).dist : null)];
     case 'gear': {
       const other = ev.with !== undefined && S.entities[ev.with] ? n(ev.with) : null;      // who it went to or came from, if the viewer was told
       const off = ev.unattuned ? ' (no longer attuned)' : '';
@@ -1497,6 +1498,7 @@ function renderSheet() {
     <div class="facts"><span>HP ${e.hp} / ${e.maxHp}${e.tempHp > 0 ? ` (+${e.tempHp} temporary)` : ''}</span><span id="sheet-ac">AC ${acLine(e)}</span><span>Speed ${e.speed} ft</span><span>Initiative ${signed(e.initBonus ?? mod(e.abil.dex))}</span><span>Proficiency ${signed(e.prof)}</span>${xpFact(e)}</div>
     <div class="stats">${abil}</div>
     ${isDM() && e.sheet && dmLine(e.sheet, tableRule(S.settings)) ? `<p class="note" id="sheet-scores-line">${esc(dmLine(e.sheet, tableRule(S.settings)))}</p>` : ''}
+    ${e.sheet && dmArmourLine(e.sheet) ? `<p class="note" id="sheet-armour-training">${esc(dmArmourLine(e.sheet))}.</p>` : ''}
     <p class="note">Saving throws: ${saves}</p>
     <section><h3>Skills · passive Perception ${passive(S, e, 'perception')}</h3><div class="facts">${Object.keys(SKILLS).map((k) => `<button type="button" class="skill${e.skills?.includes(k) ? ' prof' : ''}${isLent(S, e, k) ? ' prof lent' : ''}" data-skill="${k}"${isLent(S, e, k) ? ' data-lent="1"' : ''}>${k.replace(/-/g, ' ')} ${signed(skillBonus(S, e, k))}${isLent(S, e, k) ? ' · lent' : ''}</button>`).join('')}</div>${lentLine(e)}<p class="note">Tap a skill to roll it. The DM says what comes of it.</p></section>
     ${e.vuln.length || e.immune.length || e.resist.length ? `<section><h3>Defenses</h3><div class="facts">${e.vuln.map((v) => `<span>Vulnerable: ${v}</span>`).join('')}${e.resist.map((v) => `<span>Resistant: ${v}</span>`).join('')}${e.immune.map((v) => `<span>Immune: ${v}</span>`).join('')}</div></section>` : ''}

@@ -115,3 +115,20 @@ test('attack rows fold a Bonus Action twin into its base row, and the cost sente
   assert.match(P.weaponNoTrainLines()[0], /no Weapon Mastery|no Weapon Mastery property/);
   assert.ok(classOf(sheet('monk')));
 });
+
+test('dmArmourLine words the armour training the DM granted, in a fixed order, and says nothing without it (#1274)', () => {
+  assert.equal(P.dmArmourLine({ trainedArmour: ['heavy', 'medium'] }), 'Armour training (DM): medium, heavy');
+  assert.equal(P.dmArmourLine({ trainedArmour: ['light'] }), 'Armour training (DM): light');
+  for (const s of [{}, null, undefined, { trainedArmour: [] }, { trainedArmour: 'heavy' }, { trainedArmour: ['shield'] }]) assert.equal(P.dmArmourLine(s), '');
+});
+
+test('the line reaches the sheet a viewer is sent: the DM and a player both see a party creature\'s trainedArmour (#1274)', async () => {
+  const { view } = await import(pathToFileURL(join(tmp, 'shared/view.js')));
+  const { newGame } = await import(pathToFileURL(join(tmp, 'shared/scenario.js')));
+  const g = newGame(1), pc = Object.values(g.entities).find((e) => e.kind === 'pc' && e.sheet);
+  assert.ok(pc, 'the valley has a party creature with a sheet');
+  pc.sheet = { ...pc.sheet, trainedArmour: ['medium', 'heavy'] };
+  const dm = view(g, { role: 'dm', userId: 'dm' }), pl = view(g, { role: 'player', userId: 'ana' });
+  assert.equal(P.dmArmourLine(dm.entities[pc.id].sheet), 'Armour training (DM): medium, heavy');
+  assert.equal(P.dmArmourLine(pl.entities[pc.id].sheet), 'Armour training (DM): medium, heavy', 'view-fields sends `sheet`, so the party is sent the field');
+});
