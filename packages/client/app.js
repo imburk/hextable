@@ -67,7 +67,7 @@ import { initLegendary, creaturesHtml, bindSwitches, selfPlay } from './legendar
 import { initClasses, formOf, formName, skillBonus, isLent, lentList, nice as niceId } from './classes.js';
 import { createDice, MAX_DICE, titleOf, nextSource } from './dice.js';
 import { createTimeline, paceFor, settle } from './timeline.js';
-import { initLogView, kindOf, stdLine } from './logview.js';
+import { initLogView, kindOf, stdLine, objectLogWords } from './logview.js';
 import { showSkills } from './pickui.js';
 import { objectDef } from './shared/walls.js';
 import { refreshReport, refreshNote } from './refresh.js';
@@ -577,7 +577,7 @@ function words(ev) {
       // A pile of dropped things (E17): never what is on it; the `gear` event names the thing for those who may know it.
       if (ev.verb === 'drop') return [`${n(ev.actor)} ${ev.placed ? 'leaves a pile on the ground' : 'adds to the pile on the ground'}.`];
       if (ev.verb === 'pickup') return [ev.gone ? 'The pile on the ground is gone.' : `${n(ev.actor)} takes something from the pile on the ground.`];
-      return [ev.actor ? `${n(ev.actor)}: the ${ev.name.toLowerCase()} is now ${ev.stateName}.` : `The ${ev.name.toLowerCase()} is now ${ev.stateName}.`];
+      return [objectLogWords(ev, n, S.map ? gridOf(S.map).dist : null)];
     case 'gear': {
       const other = ev.with !== undefined && S.entities[ev.with] ? n(ev.with) : null;      // who it went to or came from, if the viewer was told
       const off = ev.unattuned ? ' (no longer attuned)' : '';
