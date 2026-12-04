@@ -7,7 +7,7 @@
 // The desk is written first (a temporary file, then a rename), then the table's save the same way, so a stop in between leaves a desk that lists
 // a table with no owner, which the server mends when the DM opens it. Nothing is deleted. Shell access to the data folder already means owning
 // every table in it, so this adds no way in. No key, token or code is read out or printed.
-import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createDesks } from "../packages/server/src/desks.js";
@@ -34,7 +34,9 @@ export function main(argv = process.argv.slice(2), env = process.env, out = (l) 
   try {
     if (!desks.addTable(deskId, up)) { err("That desk could not take the table (no room for another table); nothing was changed."); return 1; }
     table.owner = deskId;
-    writeFileSync(file + ".tmp", JSON.stringify(table));
+    const mode = statSync(file).mode & 0o777;
+    writeFileSync(file + ".tmp", JSON.stringify(table), { mode });
+    chmodSync(file + ".tmp", mode);       // a umask can narrow the mode given above
     renameSync(file + ".tmp", file);
     if (was && was !== deskId) desks.removeTable(was, up);      // last: a stop before this leaves the old desk listing a table that is no longer its own, which is skipped
   } catch (e) { err(`The change could not be written (${String(e?.code ?? "error").slice(0, 40)}).`); return 1; }

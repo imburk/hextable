@@ -118,6 +118,7 @@ export const PAIR_ASK_REFUSED = "A pairing code could not be made.";
 export const RESCUE_REFUSED = "That is not available here.";
 export const RESEAT_REFUSED = "That seat code did not work.";
 export const SEAT_MOVED = "Your seat was moved to another device.";
+export const SIGNOUT_FAILED = "Signing out other devices did not finish. Try again.";
 export const SIGNED_OUT = "This device was signed out of the desk.";
 export const RESEAT_TTL_MS = 24 * 60 * 60 * 1000;      // a reseat code is good for a day, once
 const RESEAT_CODE = /^[A-HJKMNP-Z2-9]{8}$/;           // eight characters of the table-code alphabet
@@ -236,12 +237,12 @@ export function createTables({ load = () => [], save = () => {}, loadHistory = (
     // The world pack a file holds (beside the state, as the packs are): one that is not the shape the server writes is not
     // used (the DM is told at sitting down, and imports it again). Its maps are linted by the engine whenever one is put in an action.
     if (t.world !== undefined && t.world !== null && !worldRecord(t.world)) { console.error(`Table ${t.code}: its world pack could not be read and was not used.`); t.world = null; t.worldDropped = true; }
-    if (typeof t.owner !== "string") delete t.owner;
+    if (typeof t.owner !== "string") delete t.owner;           // the desk that owns the table (dm-desks.md): kept in the save, never sent to anyone
     // A reseat code a member holds (dm-desks.md): a salted hash with its expiry. One that is not that shape, or is out of date, is dropped.
     for (const m of Array.isArray(t.members) ? t.members : []) {
       const r = m?.reseat;
       if (r !== undefined && !(r && typeof r.salt === "string" && isHex64(r.hash) && Number(r.expires) > now())) delete m.reseat;
-    }           // the desk that owns the table (dm-desks.md): kept in the save, never sent to anyone
+    }
     engine.migrate(t); t.active ??= now(); tables.set(t.code, t);
     try { if (t.state && typeof t.state === "object") resyncPacks(t); } catch (err) { console.error(`Table ${t.code}: could not set its packs in the game: ${err.message}`); }     // saved tables may predate the current content ids
     // A table whose dice still come from a 32-bit seed is given a key, once, now: from here on
@@ -512,8 +513,11 @@ export function createTables({ load = () => [], save = () => {}, loadHistory = (
   }
   // "Sign out other devices" reaches the seats too: each DM seat of every table the desk owns gets a new token, and its other sockets are closed.
   // The asker's own socket stays and is given its new token in a fresh welcome. A table that is archived is brought back to be changed.
+  // Every table is tried; false if any could not be ended (a retry is safe: it only rotates tokens again).
   function endSeats(deskId, keep) {
+    let ok = true;
     for (const code of desks.tables(deskId)) {
+     try {
       const t = tableFor(code, { peek: true }) ?? (archivedCodes.has(code) ? tableFor(code) : undefined);
       if (!t || (t.owner !== undefined && t.owner !== deskId)) continue;
       let closed = 0;
@@ -527,7 +531,9 @@ export function createTables({ load = () => [], save = () => {}, loadHistory = (
       }
       save(t);
       if (closed) lobby(t);
+     } catch (err) { ok = false; console.error(`signOut: a seat of desk ${deskId} could not be ended (${String(err?.code ?? err?.message ?? err).slice(0, 80)})`); }
     }
+    return ok;
   }
   const who = (key) => (desks && typeof key === "string" && key.length <= 128 ? desks.identify(key) : null);
   const deskOf = (key) => who(key)?.desk ?? null;
@@ -651,7 +657,7 @@ export function createTables({ load = () => [], save = () => {}, loadHistory = (
           const same = timingSafeEqual(seatHash(r?.salt ?? "", shaped ? typed : "x"), Buffer.from(isHex64(r?.hash) ? r.hash : "0".repeat(64), "hex")) && shaped && !!r && r.expires > now();
           if (same && !locked && !hit) hit = m;
         }
-        if (!hit || !hit.approved) { if (t) budget.failed("reseatTable", t.code); return refuse("reseat", RESEAT_REFUSED); }
+        if (!hit || !hit.approved || hit.role !== "player") { if (t) budget.failed("reseatTable", t.code); return refuse("reseat", RESEAT_REFUSED); }
         tableFor(code);                      // being sat at counts as use
         delete hit.reseat;                   // one use
         hit.token = makeToken();
@@ -730,10 +736,13 @@ export function createTables({ load = () => [], save = () => {}, loadHistory = (
         if (held("desk")) return;
         const id = deskOf(msg.key);
         if (!id) return refuse("desk", DESK_REFUSED);
+        // The seats first: if one cannot be ended nothing else has changed, the keys still work, and the asker can try again.
+        let ended = false;
+        try { ended = endSeats(id, conn); } catch { ended = false; }
+        if (!ended) return error(SIGNOUT_FAILED);
         let r = null;
         try { r = desks.signOutOthers(msg.key); } catch { return error("The desk could not be saved. Try again."); }
         if (!r) return refuse("desk", DESK_REFUSED);
-        try { endSeats(id, conn); } catch (err) { console.error(`signOut: seats of desk ${id} could not all be ended (${String(err?.code ?? err?.message ?? err).slice(0, 80)})`); }
         conn.send({ t: "signedOut", removed: r.removed, ...(r.key && { key: r.key }) });
       },
       // The last resort, only for a connection the server marked as local (index.js: the setting is on, no proxy, a loopback peer, a localhost Host,

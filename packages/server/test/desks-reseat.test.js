@@ -1,13 +1,14 @@
 // DM desks, step 5 (docs/specs/dm-desks.md): reseat codes, "sign out other devices" reaching the seats, and scripts/own.mjs.
 // The twin test is in twin-worlds.test.js ("desks: ... reseats a member").
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync, mkdirSync } from "node:fs";
+import { chmodSync, statSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync, mkdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { createHash } from "node:crypto";
 import { after, test } from "node:test";
 import { createDesks } from "../src/desks.js";
 import { createLimits, DEFAULT_LIMITS, LIMIT_MESSAGE } from "../src/limits.js";
-import { createTables, RESEAT_REFUSED, RESEAT_TTL_MS, SEAT_MOVED, SIGNED_OUT } from "../src/tables.js";
+import { createTables, SIGNOUT_FAILED, RESEAT_REFUSED, RESEAT_TTL_MS, SEAT_MOVED, SIGNED_OUT } from "../src/tables.js";
 import { main as own } from "../../../scripts/own.mjs";
 
 const dirs = [];
@@ -266,4 +267,36 @@ test("own.mjs --force moves a table from one desk to another; it finds an archiv
   assert.equal(o.run("DEF345", o.a.id).code, 0);
   assert.equal(JSON.parse(readFileSync(join(o.dir, "archive", "DEF345", "DEF345.json"), "utf8")).owner, o.a.id);
   assert.equal((r.out + r.err).includes(o.a.key ?? "\0"), false);
+});
+
+test("a seat code on a DM member (a hand-edited save) seats nobody", () => {
+  const w = world(); const s = seated(w);
+  const dmM = w.tables.get(s.code).members.find((m) => m.role === "dm");
+  const code = "ABCDEFGH", salt = "ab";
+  dmM.reseat = { salt, hash: createHash("sha256").update(salt).update(":").update(code).digest("hex"), expires: w.clock.t + 1e6 };
+  const c = reseat(w, s.code, code);
+  assert.deepEqual(c.got, [{ t: "error", error: RESEAT_REFUSED }]);
+});
+
+test("sign out that cannot end every seat answers an error, changes no key, and works when tried again", () => {
+  const w = world(); const s = seated(w);
+  const t = w.tables.get(s.code);
+  const real = t.members; let boom = true;
+  Object.defineProperty(t, "members", { configurable: true, get() { if (boom) throw new Error("disk"); return real; }, set(v) { Object.defineProperty(t, "members", { value: v, writable: true, configurable: true }); } });
+  const lines = []; const log = console.error; console.error = (...a) => lines.push(a.join(" "));
+  const asker = client(w.tables);
+  try { asker.say({ t: "signOut", key: s.dmW.deskKey }); } finally { console.error = log; }
+  assert.deepEqual(asker.got, [{ t: "error", error: SIGNOUT_FAILED }]);
+  assert.ok(w.desks.authenticate(s.dmW.deskKey), "the key still works");
+  assert.equal(lines.some((l) => l.includes(s.dmW.deskKey) || l.includes(s.dmW.token)), false);
+  boom = false;
+  const again = client(w.tables); again.say({ t: "signOut", key: s.dmW.deskKey });
+  assert.ok(again.last("signedOut").key);
+});
+
+test("own.mjs keeps the table file's mode", () => {
+  const o = ownWorld();
+  chmodSync(join(o.dir, "ABC234.json"), 0o640);
+  assert.equal(o.run("ABC234", o.b.id).code, 0);
+  assert.equal(statSync(join(o.dir, "ABC234.json")).mode & 0o777, 0o640);
 });
