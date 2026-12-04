@@ -594,7 +594,7 @@ function words(ev) {
     // Magic items (E18): a use, putting on and taking off, Attunement. A creature the viewer does not control is told what was used, never its charges.
     case 'item': return [`${n(ev.id)} uses ${ev.item}: ${ev.use}${ev.target ? ` on ${n(ev.target)}` : ''}${ev.charges !== undefined ? ` (${ev.charges}/${ev.max} charges left)` : ''}${ev.consumed ? ', used up' : ''}.`];
     case 'shield': return [`${n(ev.id)} ${ev.on ? 'takes up' : 'puts away'} their ${ev.item ?? 'Shield'}.`];
-    case 'equip': return [`${n(ev.id)} ${ev.on ? 'readies' : 'puts away'} ${ev.item}.`];
+    case 'equip': return [`${n(ev.id)} ${ev.on ? 'readies' : 'puts away'} ${ev.item}${ev.minutes ? ` (${ev.minutes === 1 ? '1 minute' : ev.minutes + ' minutes'})` : ''}.`];
     case 'attuning': return [ev.cleared ? `${n(ev.id)} no longer means to attune to anything.` : ev.end ? `${n(ev.id)} will end their Attunement to ${ev.item} at the next Short Rest.` : `${n(ev.id)} will attune to ${ev.item} at the next Short Rest.`];
     case 'attuned': return [ev.failed ? `${n(ev.id)} couldn't ${ev.end ? 'end the Attunement to' : 'attune to'} ${ev.item}: ${ev.failed}` : `${n(ev.id)} ${ev.end ? 'is no longer attuned to' : 'is now attuned to'} ${ev.item}.`];
     case 'light': return [ev.bright || ev.dim ? `${n(ev.id)} carries ${ev.name ? `a ${ev.name.toLowerCase()}` : 'a light'}.` : `${n(ev.id)}'s light goes out.`];

@@ -22,6 +22,7 @@ import { submerged } from "../../rules/src/space.js";
 import { startEffect } from "../../rules/src/durations.js";
 import { layLine } from "../../rules/src/engine/world.js";
 import { rand } from "../../rules/src/rng.js";
+import { unknown } from "../../rules/src/vision.js";
 import { playerView } from "../../rules/src/view.js";
 import { describe, diffStreams, twin, twinRun } from "./twin.js";
 
@@ -5497,4 +5498,41 @@ test("desks: players are sent the same bytes while the DM reseats a member", () 
   assert.notEqual(hidden.w.lee.reseated.token, hidden.w.lee.token, "with a new token");
   assert.equal(hidden.w.lee.old.closed, true, "and the old socket was closed");
   assert.equal(plain.w.lee.reseated, undefined);
+});
+
+// ---- T169: donning armour takes the SRD time outside a fight; a creature the party does not know of moves the clock as anyone does (as a long cast does, #1266) ----
+// Two worlds: a hidden creature with a sheet dons a carried suit of chain mail (10 minutes), and the DM moves the clock by the same 10 minutes. Every player is sent the same bytes; the DM alone is told why.
+test("armour time: a hidden creature that dons a suit is sent to players as the DM's advanceTime of the same minutes is, and the DM alone is told why", () => {
+  let ghost = null, clock0 = null;
+  const r = twinRun({
+    players: ["Pat"],
+    setup(w) {
+      const s = w.state;
+      for (const id of Object.keys(s.entities)) if (s.entities[id].side !== "party") delete s.entities[id];
+      w.must({ type: "setting", key: "autoEngage", value: false });
+      for (const [id, q, r2] of [["fighter", -8, 0], ["rogue", -8, 1], ["cleric", -6, 0], ["wizard", -8, 2]]) w.must({ type: "place", actor: id, to: { q, r: r2 } });
+      Object.assign(s.entities.fighter, { owner: w.ids.Pat, ownerName: "Pat" });
+      w.must({ type: "spawn", monster: "goblin-warrior", at: { q: 6, r: 0 }, name: "Ghost", hidden: true });
+      ghost = Object.values(s.entities).find((e) => e.name === "Ghost").id;
+      s.entities[ghost].kind = "pc"; s.entities[ghost].sheet = { ...structuredClone(s.entities.fighter.sheet), armour: undefined, armourCarried: "chain-mail" };      // a creature with a sheet the party does not know of
+      Object.assign(s.entities.rogue, { hp: 0, dying: true }); s.entities.rogue.cond.unconscious = true;
+    },
+    steps: [
+      (w) => { clock0 = w.state.clock; },
+      { by: "dm", act: { type: "setting", key: "autoEngage", value: false } },
+      (w) => { assert.equal(w.state.clock, clock0 + 10, "ten minutes passed in both worlds"); },
+    ],
+  }, {
+    at: 1,
+    hide: (w) => {
+      assert.ok(unknown(w.state, w.state.entities[ghost]), "the party does not know of the Ghost");
+      const err = w.act("dm", { type: "equip", actor: ghost, item: "chain-mail" });
+      assert.equal(err, undefined, `the hidden equip was refused: ${err}`);
+      const told = w.raw.dm.flatMap((m) => (m.t === "update" ? m.events ?? [] : [])).find((e) => e.type === "manual" && e.partial === true && e.actor === ghost && /moved the clock/.test(e.text));
+      assert.ok(told, "the DM was told why the clock moved");
+    },
+    plain: (w) => { w.must({ type: "advanceTime", minutes: 10 }); },
+  });
+  if (r.diffs.length) assert.fail(describe(r.diffs));
+  assert.ok(!JSON.stringify(r.hidden.raw.Pat).includes("Ghost"), "the player was told nothing of the creature");
 });
