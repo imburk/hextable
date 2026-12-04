@@ -119,6 +119,7 @@ export const RESCUE_REFUSED = "That is not available here.";
 export const RESEAT_REFUSED = "That seat code did not work.";
 export const SEAT_MOVED = "Your seat was moved to another device.";
 export const SIGNOUT_FAILED = "Signing out other devices did not finish. Try again.";
+export const DEVICE_REFUSED = "That device could not be removed.";
 export const SIGNED_OUT = "This device was signed out of the desk.";
 export const RESEAT_TTL_MS = 24 * 60 * 60 * 1000;      // a reseat code is good for a day, once
 const RESEAT_CODE = /^[A-HJKMNP-Z2-9]{8}$/;           // eight characters of the table-code alphabet
@@ -745,10 +746,27 @@ export function createTables({ load = () => [], save = () => {}, loadHistory = (
         if (!r) return refuse("desk", DESK_REFUSED);
         conn.send({ t: "signedOut", removed: r.removed, ...(r.key && { key: r.key }) });
       },
+      // Remove one device of the desk: that device's key stops working and nothing else changes (no seat is closed, no seat token rotated; sign out
+      // other devices does that). `device` is the random id the device list sends, never a key or a hash. One sentence refuses an id that is unknown,
+      // another desk's, this device's own, or the desk key's ("desk": the first device has no entry of its own and only sign-out replaces it).
+      removeDevice(msg) {
+        if (!desks) return error(DESKS_OFF);
+        if (held("desk")) return;
+        const w = who(msg.key);
+        if (!w) return refuse("desk", DESK_REFUSED);
+        const target = typeof msg.device === "string" ? msg.device : "";
+        if (!target || target === w.device || !desks.devices(w.desk).some((x) => x.id === target)) return refuse("desk", DEVICE_REFUSED);
+        let gone = false;
+        try { gone = desks.removeDevice(w.desk, target); } catch { return error("The desk could not be saved. Try again."); }
+        if (!gone) return refuse("desk", DEVICE_REFUSED);
+        conn.send({ t: "deviceRemoved" });
+      },
       // The last resort, only for a connection the server marked as local (index.js: the setting is on, no proxy, a loopback peer, a localhost Host,
       // no forwarded header, a loopback Origin). Every other connection, and an unknown desk, gets one sentence. With no `desk` it lists the desks by
       // their tables; with one it makes a pairing code for it.
       rescue(msg) {
+        // The page asks whether to show its rescue panel. The answer is for this connection alone, costs nothing, and is the same bare flag on every other one.
+        if (msg.ask === true) return conn.send({ t: "rescue", open: conn.rescue === true && !!desks });
         if (held("rescue")) return;
         if (conn.rescue !== true || !desks) return refuse("rescue", RESCUE_REFUSED);
         if (msg.desk === undefined) {
@@ -1073,7 +1091,7 @@ export function createTables({ load = () => [], save = () => {}, loadHistory = (
     return {
       receive(msg) {
         if (!msg || typeof msg !== "object" || ended.has(conn)) return;
-        if (msg.t === "claim" || msg.t === "pair" || msg.t === "devices" || msg.t === "signOut") return handlers[msg.t](msg);     // sent seated or not: each is answered to the asker alone, proved by a desk key, and seats nobody
+        if (msg.t === "claim" || msg.t === "pair" || msg.t === "devices" || msg.t === "signOut" || msg.t === "removeDevice") return handlers[msg.t](msg);     // sent seated or not: each is answered to the asker alone, proved by a desk key, and seats nobody
         const seated = ["approve", "reseatCode", "act", "undo", "redo", "rewind", "leave", "history", "sync", "export", "pack", "packData", "world"].includes(msg.t);
         if (seated ? !me : me) return error(seated ? "Join a table first." : "You are already at a table.");
         const handle = handlers[msg.t];

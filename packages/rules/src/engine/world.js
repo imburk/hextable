@@ -8,7 +8,7 @@ import { actionProfile, CUBE_AIM_MAX, loadOf, rangeAt, scaleSteps, targetCount, 
 import { apart, apartAt, concealed, footprint, FT, gap, ground, hasColumn, HEADROOM, landing, measure, overlapAt, regionAt, rise, shapeOf, shown, sizeOf, STEP_FREE, STEP_MAX, surfaces, under, unseenAt, WALL_HEIGHT, waterAt, waterIn } from '../space.js';
 import { SIZES } from '../content/sizes.js';
 import { costAt, difficultAt, inShell, shellsOf, terrainsOf } from '../terrain.js';
-import { memoryOf, objectKnown, partyView, regionsInSight, sightRule, tileSent, unknown } from '../vision.js';
+import { knownAs, objectKnown, regionsInSight, sightRule, tileSent, unknown } from '../vision.js';
 import { EDITS, lintMap, OVERGROWN_COST } from '../map.js';
 import { hiddenFrom } from '../sight.js';
 import { freeLeavers, holds, zonesOf } from '../zones.js';
@@ -703,7 +703,7 @@ export function setObject(s, o, state, ev, by = null, verb = null) {
 }
 // Moving a placed object (Thunderwave's push, docs/specs/rules-expansion.md "Build notes: #1258"). Why an object cannot go from `from` to `to` (null if it can): 'edge' (no ground of its level there), 'ground'
 // (water, a rise or a drop of more than a free step), 'wall', 'blocked' (a thing that fills the cell), 'creature' (one the party knows of stands there: one it does not know of is not counted, so the table is
-// sent the same as without it, and `objectSharing` tells the DM), 'sight' (under los and light: an object the party has seen would be sent at its real new place while out of view, so it is kept where they see it).
+// sent the same as without it, and `objectSharing` tells the DM). The party's sight does not stop it: an object out of view is sent where it was last seen (vision.js `memoryOf`, `at`), #1291.
 // The wall and height tests are made for a neighbouring cell; any other `to` is judged as a place.
 export function objectBlocker(s, o, from, to) {
   const G = gridOf(s.map), level = s.map.levels.find((l) => l.id === o.level), tile = level?.tiles[col(to)], here = level?.tiles[col(from)];
@@ -715,10 +715,6 @@ export function objectBlocker(s, o, from, to) {
   const z = level.z + (tile.h ?? 0);
   if (s.map.objects.some((x) => x !== o && x.level === o.level && !objectSegment(x, G) && objectBlocks(x, 'move') && !objectDef(x).states[x.state].hidden && objectHexes(x, G).some((h) => col(h) === col(to)))) return 'blocked';
   if (living(s).some((c) => !(c.side !== 'party' && (c.hidden || unknown(s, c))) && footprint(c, c.pos, G).some((f) => col(f) === col(to)) && Math.abs((c.pos.z ?? 0) - z) < FT)) return 'creature';
-  if (sightRule(s) !== 'rooms') {
-    const pv = partyView(s);
-    if ((pv.objects.has(o.id) || memoryOf(s.map).objects[o.id] !== undefined) && !pv.seen.has(`${o.level}|${col(to)}`)) return 'sight';
-  }
   return null;
 }
 // Names of what the object would share its cell with because the party has not found it: a creature it does not know of, a thing in a hidden state that fills the cell. For the DM's note.
@@ -821,7 +817,7 @@ export function seePiles(s) {
     if (o.left === true) continue;
     const e = Object.hasOwn(s.entities, o.by) ? s.entities[o.by] : null;
     if (e && unknown(s, e)) continue;
-    if (s.map.seen?.objects) delete s.map.seen.objects[o.id];
+    if (s.map.seen?.objects) { delete s.map.seen.objects[o.id]; if (s.map.seen.at) delete s.map.seen.at[o.id]; }
     const open = pileAt(s, o.level, o.at);
     if (!open) { delete o.by; o.id = pileId(s, o.level, o.at); continue; }
     if (!Array.isArray(open.contents)) open.contents = [];
@@ -1297,7 +1293,8 @@ export function pickWall(s, e, a, reach, ctx) {
     const wallHexes = G.range(G.cell(near[0], near[1]), 2).filter((h) => distToSegment(G.center(h), [seg.a, seg.b]) <= G.cornerReach + 0.02), mine = footprint(e, e.pos, G);
     const skip = (h) => mine.concat(wallHexes).some((x) => x.q === h.q && x.r === h.r), span = Math.hypot(near[0] - from[0], near[1] - from[1]), steps = Math.max(2, Math.ceil(span / 0.5));
     const through = (h) => { for (let i = 1; i < steps; i++) { const c = G.cell(from[0] + (near[0] - from[0]) * i / steps, from[1] + (near[1] - from[1]) * i / steps); if (c.q === h.q && c.r === h.r) return true; } return false; };
-    const rooms = sightRule(s) === 'rooms', filling = s.map.objects.filter((o) => o.level === level && objectBlocks(o, 'sight') && !objectSegment(o, G) && !skip(o.at) && through(o.at));
+    const rooms = sightRule(s) === 'rooms', placed = (o) => (!dm && !rooms && objectKnown(s, o) ? knownAs(s, o) : o).at,       // a player is judged by where the party knows an object to be (#1291), not where it went unseen
+      filling = s.map.objects.filter((o) => o.level === level && objectBlocks(o, 'sight') && !objectSegment(o, G) && !skip(placed(o)) && through(placed(o)));
     if (dm) { (crossing.length || filling.length) && fail('Another wall is in the way.'); }
     else {
       // A player judges Total Cover in two passes (docs/specs/rules-expansion.md, C2 "Build notes (hitWall)", #1006). A barrier the party is sent crosses the line: a sent piece of the segment (clipped to the

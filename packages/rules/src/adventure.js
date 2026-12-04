@@ -302,7 +302,7 @@ function mapShape(doc) {
   for (const st of each(doc.starts)) { keys(st, MAP_KEYS.start, 'A start'); if (isRec(st)) far(st.z, 'A start\'s height'); }
   for (const en of each(doc.entries)) keys(en, MAP_KEYS.entry, `Entry ${quote(en?.id)}`);
   for (const a of each(doc.areas)) keys(a, MAP_KEYS.area, `Shop area ${quote(a?.id)}`);
-  if (isRec(doc.seen)) keys(doc.seen, ['tiles', 'objects'], 'What the party has seen');
+  if (isRec(doc.seen)) keys(doc.seen, ['tiles', 'objects', 'at'], 'What the party has seen');
   return bad;
 }
 

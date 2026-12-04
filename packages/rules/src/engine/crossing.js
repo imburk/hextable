@@ -139,7 +139,7 @@ function closeParked(s, ev, action) {
       if (!isPortalFx(fx) || fx.source !== who) continue;
       endEffect(rec, ev, fx, 'the caster did something else');
       if (Array.isArray(rec.map?.objects)) {
-        for (const o of rec.map.objects) if (o.portal?.fx === fx.id && rec.map.seen?.objects) delete rec.map.seen.objects[o.id];
+        for (const o of rec.map.objects) if (o.portal?.fx === fx.id && rec.map.seen?.objects) { delete rec.map.seen.objects[o.id]; if (rec.map.seen.at) delete rec.map.seen.at[o.id]; }
         rec.map.objects = rec.map.objects.filter((o) => o.portal?.fx !== fx.id);
       }
     }
@@ -185,5 +185,5 @@ function sweep(s) {
   const live = new Set((s.effects ?? []).filter(isPortalFx).map((x) => x.id)), gone = objs.filter((o) => o.portal && !live.has(o.portal.fx));
   if (!gone.length) return;
   s.map.objects = objs.filter((o) => !gone.includes(o));
-  for (const o of gone) if (s.map.seen?.objects) delete s.map.seen.objects[o.id];
+  for (const o of gone) if (s.map.seen?.objects) { delete s.map.seen.objects[o.id]; if (s.map.seen.at) delete s.map.seen.at[o.id]; }
 }

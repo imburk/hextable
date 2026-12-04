@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { after, test } from "node:test";
 import { createDesks, PAIR_TTL_MS, rescueAllowed } from "../src/desks.js";
 import { createLimits, DEFAULT_LIMITS, LIMIT_MESSAGE } from "../src/limits.js";
-import { createTables, DESK_REFUSED, OPEN_REFUSED, PAIR_ASK_REFUSED, PAIR_REFUSED, RESCUE_REFUSED } from "../src/tables.js";
+import { createTables, DESK_REFUSED, DEVICE_REFUSED, OPEN_REFUSED, PAIR_ASK_REFUSED, PAIR_REFUSED, RESCUE_REFUSED } from "../src/tables.js";
 import { main as rescueScript } from "../../../scripts/desk-rescue.mjs";
 
 const dirs = [];
@@ -431,4 +431,98 @@ test("pair, devices and signOut are answered on a seated DM's own connection; pa
   c.say({ t: "devices", key: w.deskKey }); assert.equal(c.last("devices").devices.length, 1);
   c.say({ t: "pairUse", code: "123456789" }); assert.equal(c.last("error").error, "You are already at a table.");
   c.say({ t: "signOut", key: w.deskKey }); assert.ok(c.last("signedOut").key);
+});
+
+// ---- removing one device (#1293) ----
+const addDevice = (tables, key) => { const c = use(tables, askCode(tables, key).code); return c.last("paired").key; };
+const listOf = (tables, key) => { const c = client(tables); c.say({ t: "devices", key }); return c.last("devices")?.devices; };
+const removeOf = (tables, key, device, opts) => { const c = client(tables, opts); c.say({ t: "removeDevice", key, device }); return c; };
+
+test("removeDevice: the owner's other device is ended, and its key opens and lists nothing; the rest keep working", () => {
+  const { tables, desks } = world();
+  const w = host(tables);
+  const phone = addDevice(tables, w.deskKey), laptop = addDevice(tables, w.deskKey);
+  assert.equal(listOf(tables, w.deskKey).length, 3);
+  const c = removeOf(tables, w.deskKey, desks.devices(w.desk)[0].id);       // the first added: the phone
+  assert.deepEqual(c.last("deviceRemoved"), { t: "deviceRemoved" });
+  assert.equal(c.last("error"), undefined);
+  assert.equal(desks.authenticate(phone), null);
+  const d = client(tables); d.say({ t: "desk", key: phone });
+  assert.equal(d.last("error").error, DESK_REFUSED); assert.equal(d.last("desk"), undefined);
+  assert.equal(listOf(tables, phone), undefined);
+  assert.ok(desks.authenticate(laptop) && desks.authenticate(w.deskKey));
+  assert.equal(listOf(tables, w.deskKey).length, 2);
+});
+
+test("removeDevice: a device may remove another from its own key, but not itself, and not the first device", () => {
+  const { tables, desks } = world();
+  const w = host(tables);
+  const phone = addDevice(tables, w.deskKey), laptop = addDevice(tables, w.deskKey);
+  const [pid, lid] = desks.devices(w.desk).map((x) => x.id);
+  assert.equal(removeOf(tables, phone, pid).last("error").error, DEVICE_REFUSED, "itself");
+  assert.equal(removeOf(tables, phone, "desk").last("error").error, DEVICE_REFUSED, "the first device");
+  assert.ok(desks.authenticate(w.deskKey) && desks.authenticate(phone));
+  assert.ok(removeOf(tables, phone, lid).last("deviceRemoved"));
+  assert.equal(desks.authenticate(laptop), null);
+});
+
+test("removeDevice: an unknown or foreign id, a bad key and a key as an id are refused alike and change nothing", () => {
+  const { tables, desks } = world();
+  const a = host(tables), b = host(tables);
+  const mine = addDevice(tables, a.deskKey); addDevice(tables, b.deskKey);
+  const foreign = desks.devices(b.desk)[0].id;
+  const said = new Set();
+  for (const id of ["nope", foreign, "", undefined, 7, { a: 1 }, a.deskKey, mine]) said.add(removeOf(tables, a.deskKey, id).last("error").error);
+  assert.deepEqual([...said], [DEVICE_REFUSED]);
+  assert.equal(desks.devices(b.desk).length, 1);
+  assert.equal(desks.devices(a.desk).length, 1);
+  assert.equal(removeOf(tables, "x".repeat(43), foreign).last("error").error, DESK_REFUSED);
+  assert.equal(removeOf(tables, undefined, foreign).last("error").error, DESK_REFUSED);
+  assert.equal(desks.devices(b.desk).length, 1);
+});
+
+test("removeDevice: no key or key hash is used as a device id in any list", () => {
+  const { tables, desks } = world();
+  const w = host(tables);
+  const k = addDevice(tables, w.deskKey);
+  const text = JSON.stringify(listOf(tables, w.deskKey));
+  assert.ok(!text.includes(k) && !text.includes(w.deskKey));
+  assert.ok(desks.devices(w.desk).every((x) => !/^[0-9a-f]{64}$/.test(x.id) && x.id.length === 16));
+});
+
+test("removeDevice: failures are charged to the address's desk budget; a held address is refused even with a right id", () => {
+  const { tables, desks } = world();
+  const w = host(tables);
+  addDevice(tables, w.deskKey);
+  const id = desks.devices(w.desk)[0].id, addr = "203.0.113.50";
+  for (let i = 0; i < DEFAULT_LIMITS.deskFailures; i++) assert.equal(removeOf(tables, w.deskKey, "nope", { addr }).last("error").error, DEVICE_REFUSED);
+  const held = removeOf(tables, w.deskKey, id, { addr });
+  assert.equal(held.last("error").error, LIMIT_MESSAGE);
+  assert.equal(desks.devices(w.desk).length, 1);
+});
+
+test("removeDevice: it ends the key only; a seat the device already holds stays, and the seat token still works", () => {
+  const { tables, desks } = world();
+  const w = host(tables);
+  const phone = addDevice(tables, w.deskKey);
+  const o = client(tables); o.say({ t: "open", code: w.code, key: phone });
+  const opened = o.last("welcome");
+  assert.ok(opened);
+  assert.ok(removeOf(tables, w.deskKey, desks.devices(w.desk)[0].id).last("deviceRemoved"));
+  assert.equal(o.got.some((m) => m.t === "error"), false, "its seated socket was not closed or told anything");
+  const r = client(tables); r.say({ t: "resume", code: w.code, token: opened.token });
+  assert.ok(r.last("welcome"), "the seat token it was given still resumes (use sign-out for a lost device)");
+});
+
+test("rescue ask: open only on a connection the server marked local; the same bare frame shape either way, free of budget", () => {
+  const { tables, limits } = world();
+  const off = client(tables, { addr: "198.51.100.7" }), on = client(tables, { rescue: true });
+  for (let i = 0; i < DEFAULT_LIMITS.rescueFailures + 3; i++) off.say({ t: "rescue", ask: true });
+  on.say({ t: "rescue", ask: true });
+  assert.deepEqual(off.got.at(-1), { t: "rescue", open: false });
+  assert.deepEqual(on.got.at(-1), { t: "rescue", open: true });
+  assert.equal(off.got.length, DEFAULT_LIMITS.rescueFailures + 3);
+  assert.equal(limits.blocked("rescue", "198.51.100.7"), false);
+  off.say({ t: "rescue" });
+  assert.equal(off.got.at(-1).error, RESCUE_REFUSED);
 });
