@@ -108,3 +108,28 @@ test('with neither locks nor a channel nothing can be checked and the claim succ
   assert.deepEqual([a.ok, a.mode], [true, 'channel']);
   assert.equal((await claimWriter('solo', { locks: broken, BC, wait: 20 })).ok, false);
 });
+
+// ---------- the DM's desk key (dm-desks.md, step 3) ----------
+import { deskKeeper, DESK_KEY } from '../windowseat.js';
+const KEY = 'A'.repeat(43);
+
+test('the desk key is kept in the browser storage, and only a key-shaped value is read back', () => {
+  const s = store(), k = deskKeeper({ storage: s });
+  assert.equal(k.has(), false);
+  assert.equal(k.set(KEY), true);
+  assert.equal(s.getItem(DESK_KEY), KEY, 'one key per browser, under one name, as the plain string');
+  assert.equal(deskKeeper({ storage: s }).get(), KEY, 'another window of the browser reads the same key');
+  s.setItem(DESK_KEY, '{"junk":1}'); assert.equal(deskKeeper({ storage: s }).get(), null);
+  assert.equal(k.set('short'), false); assert.equal(k.set(null), false);
+  k.clear(); assert.equal(s.getItem(DESK_KEY), null); assert.equal(k.has(), false);
+});
+
+test('storage that throws never throws here: the key lasts for the page', () => {
+  const boom = { getItem() { throw new Error('denied'); }, setItem() { throw new Error('denied'); }, removeItem() { throw new Error('denied'); } };
+  const k = deskKeeper({ storage: boom });
+  assert.equal(k.get(), null);
+  assert.equal(k.set(KEY), true);
+  assert.equal(k.get(), KEY, 'held in memory');
+  k.clear(); assert.equal(k.get(), null);
+  const none = deskKeeper({ storage: undefined }); assert.doesNotThrow(() => { none.get(); none.set(KEY); none.clear(); });
+});

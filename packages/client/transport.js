@@ -24,7 +24,8 @@ import { PackError } from './shared/content/registry.js';
 import { cleanPacks, inUse, packsMatch, vetAdd, vetPacks, vetUpdate } from './shared/content/packs.js';
 import { localAssets, serverAssets } from './assets.js';
 import { assetBytesOf, exportFirst, fillMap, indexOf, loadWorld, needsMap, nodeMapOf, picturesShown, storedWorld, worldSummary } from './shared/worldpack.js';
-import { sessionKeeper } from './windowseat.js';
+import { deskSays } from './startflow.js';
+import { sessionKeeper, deskKeeper } from './windowseat.js';
 import { LINK, LINK_FAST, start as linkStart, step as linkStep, explain as linkExplain, average as linkAverage } from './linkquality.js';
 
 export const SOLO_KEY = 'hextable.solo';              // the browser's solo save; a window that plays a copy has its own key (#625)
@@ -397,6 +398,31 @@ export function localTransport({ timelineCap = TIMELINE_CAP, grid, party, saveKe
   return t;
 }
 
+// The desk key rides only in the `host` frame (as the hello) and the frames below; it is read here and nowhere else.
+const desk = deskKeeper();
+export const deskKey = { has: () => desk.has(), clear: () => desk.clear() };
+const withDeskKey = (h) => (h?.t === 'host' && !h.key && desk.has() ? { ...h, key: desk.get() } : h);
+// The DM's tables, from the desk this browser holds: one short socket of its own, so the start screen can list them with no seat. Resolves
+// { tables } or rejects { error } (the server's refusal, or a plain line if it could not be reached). Nothing is kept and nothing is logged.
+export function askDesk({ timeout = 8000, WS = globalThis.WebSocket, where = globalThis.location } = {}) {
+  return new Promise((resolve, reject) => {
+    const key = desk.get();
+    if (!key) return reject({ error: '' });
+    let done = false, ws;
+    const end = (fn, v) => { if (done) return; done = true; clearTimeout(timer); try { ws?.close(); } catch { /* closing */ } fn(v); };
+    const timer = setTimeout(() => end(reject, { error: deskSays('') }), timeout);
+    try {
+      ws = new WS(`${where.protocol === 'https:' ? 'wss' : 'ws'}://${where.host}/ws`);
+      ws.onopen = () => ws.send(JSON.stringify({ t: 'desk', key }));
+      ws.onmessage = (m) => { let msg; try { msg = JSON.parse(m.data); } catch { return; } if (msg.t === 'desk') end(resolve, { tables: msg.tables }); else if (msg.t === 'error') end(reject, { error: deskSays(msg.error), said: String(msg.error ?? '') }); };
+      ws.onerror = () => end(reject, { error: deskSays('') });
+      ws.onclose = () => end(reject, { error: deskSays('') });
+    } catch { end(reject, { error: deskSays('') }); }
+  });
+}
+// A DM opens one of the desk's tables in this window: the first message of a serverTransport.
+export const openMessage = (code) => ({ t: 'open', code, key: desk.get() });
+
 // Online: a table server owns the state. `first` is {t:'host'|'join'|'resume', ...}.
 // `?link=fast` in the address shortens the link thresholds (linkquality.js, LINK_FAST) for tests and smoke passes.
 const linkConfig = () => { try { return new URLSearchParams(location.search).get('link') === 'fast' ? LINK_FAST : LINK; } catch { return LINK; } };
@@ -407,6 +433,8 @@ export const answersPack = (msg) => Array.isArray(msg.problems) || Array.isArray
 export function serverTransport(first, { link: cfg = linkConfig() } = {}) {
   const t = { solo: false, you: null, on: {}, lobby: { members: [], pending: [] }, undoInfo: { undo: [], redo: [] } };
   let ws, retry = 0, hello = first;
+  t.kind = first?.t;                   // what this connection first asked for: 'host', 'join', 'resume' or 'open'
+  let claimSent = false, claimWaiting = false;
   // Table files are fetched over HTTP with the session token in a header (never in a URL).
   t.assets = serverAssets(() => (hello?.t === 'resume' ? { code: hello.code, token: hello.token } : null));
   // After the first full state the server sends only what changed. The receiver keeps our copy
@@ -479,13 +507,18 @@ export function serverTransport(first, { link: cfg = linkConfig() } = {}) {
 
   const open = () => {
     ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws`);
-    ws.onopen = () => { retry = 0; if (everOpen) { reconnects.push(Date.now()); t.on.reconnected?.(); } everOpen = true; waitingPong = null; startLink(); ws.send(JSON.stringify(hello)); };
+    ws.onopen = () => { retry = 0; if (everOpen) { reconnects.push(Date.now()); t.on.reconnected?.(); } everOpen = true; waitingPong = null; startLink(); ws.send(JSON.stringify(withDeskKey(hello))); };
     ws.onmessage = (m) => {
       const msg = JSON.parse(m.data);
       if (msg.t === 'welcome') {
         t.you = { role: msg.role, userId: msg.userId, name: msg.name, code: msg.code, approved: msg.approved };
+        const resumed = hello?.t === 'resume';
         hello = { t: 'resume', code: msg.code, token: msg.token };
         keeper.remember({ code: msg.code, token: msg.token, name: msg.name });
+        if (typeof msg.deskKey === 'string') desk.set(msg.deskKey);        // the host's own welcome, once: kept, never shown or passed on
+        // A DM who resumes an old table by token and holds a desk key gives the table to the desk, once. Silent on success (`claimed`).
+        const key = desk.get();
+        if (resumed && msg.role === 'dm' && !msg.desk && key && !claimSent && ws?.readyState === 1) { claimSent = claimWaiting = true; ws.send(JSON.stringify({ t: 'claim', code: msg.code, token: msg.token, key })); }
         packsSeen = false;
         t.on.welcome?.(t.you);
       } else if (msg.t === 'update') {
@@ -500,6 +533,8 @@ export function serverTransport(first, { link: cfg = linkConfig() } = {}) {
       else if (msg.t === 'error' && pendingWorld && !msg.expired && (msg.world === true || /world|Too many requests/i.test(String(msg.error ?? '')))) { clearTimeout(pendingWorld.timer); const p = pendingWorld; pendingWorld = null; p.reject(msg); }
       else if (msg.t === 'export') { pendingExport?.resolve(msg.table); }
       else if (msg.t === 'error' && pendingExport && !msg.expired) pendingExport.reject(new Error(msg.error));
+      else if (msg.t === 'claimed') claimWaiting = false;
+      else if (msg.t === 'error' && claimWaiting && /could not be claimed|Too many requests|DM desks/i.test(String(msg.error ?? ''))) { claimWaiting = false; t.on.note?.(deskSays(msg.error)); }
       else if (msg.t === 'pong') gotPong(msg);
       else if (msg.t === 'link') { if (msg.from !== t.you?.userId) { t.links.set(msg.from, { state: msg.state, rtt: msg.rtt ?? null, at: Date.now() }); t.on.links?.(t.links); } }
       else if (msg.t === 'history') t.on.history?.(msg);

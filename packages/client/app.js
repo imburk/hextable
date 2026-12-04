@@ -52,7 +52,7 @@ import { initSettings } from './settings.js';
 import { aboutHTML } from './about.js';
 import { VERSION } from './shared/migrate.js';
 import { THEMES, setLook } from './themes.js';
-import { localTransport, serverTransport, savedSession, lastSession, hasSoloGame, forgetSession, forgetLastSession, forgetSolo, windowSoloKey, setWindowSoloKey, newCopyKey, SOLO_KEY, prefs, downloadTable } from './transport.js';
+import { localTransport, serverTransport, savedSession, lastSession, hasSoloGame, forgetSession, forgetLastSession, forgetSolo, windowSoloKey, setWindowSoloKey, newCopyKey, SOLO_KEY, prefs, downloadTable, askDesk, openMessage, deskKey } from './transport.js';
 import { claimWriter } from './solowriter.js';
 import { Editor } from './editor.js';
 import { initQuickEntry } from './quickentry.js';
@@ -79,7 +79,7 @@ import { initMyCharacters, ROOT as SOLO_ROOT, PARTY_KEY, readSheet, classNames }
 import { levelOf } from './shared/derive.js';
 import { breathView } from './breath.js';
 import { SETTINGS, SETTING_TEXT } from './shared/engine.js';
-import { titleOf as trailTitle, loadDraft, saveDraft, keepFront, hasDraft } from './startflow.js';
+import { titleOf as trailTitle, loadDraft, saveDraft, keepFront, hasDraft, deskRows, deskNote, deskRefusal, DESK_WORDS } from './startflow.js';
 import { initDefeat } from './defeat.js';
 import { initHostCard } from './hostcard.js';
 import { initConclusion, logLine, xpFact, dyingHeroes, dyingLine } from './conclusion.js';
@@ -2447,6 +2447,7 @@ function start(transport, map = null) {
   $('readonly-bar').hidden = $('readonly-frame').hidden = !T.readOnly; document.body.classList.toggle('readonly', !!T.readOnly);
   T.on.world = (msg) => { const w = isDM() ? worldWarningText(msg) : null; if (w) toast(w, false, 12000); };       // #974: the pack's warnings, once, to the DM that loaded it
   T.on.reconnected = () => NV.onReconnect();       // a table that comes back may have been redeployed meanwhile
+  T.on.note = (msg) => toast(msg, true, 4000);               // one quiet line (a claim of an old table that did not go through)
   T.on.saveError = (msg) => toast(msg, false, 12000);          // the browser would not keep the game (review R17)
   PK.attach(T);                 // the table's homebrew packs: kept while this table is open (packmanager.js)
   $('splash-text').textContent = T.solo ? 'Opening your game\u2026' : 'Connecting to the table\u2026';
@@ -2460,6 +2461,10 @@ function start(transport, map = null) {
     if (aiSent && S && current(S) === aiSent && !expired) { const id = aiSent; aiSent = null; act({ type: 'endTurn', actor: id }); }
     if (offerSent && Date.now() - offerSent.at < 5000) { offerForget(); if (S) renderPick(); }      // the offer itself was refused: nothing is waiting
     WT.refused(msg); OS.refused(msg); KB.refused(); CLS.refused(msg); DF.refused(msg); CC.refused(msg); SC.refused(); RP.refused(msg); QE.refused(msg);
+    if (!T.solo && !T.you && !expired) {                // refused before a seat: nothing is open, so the lobby is as it was (a desk's refusals come this way)
+      T.close(); lobbyBusy(false); if (deskRefusal(msg) === 'forget') deskKey.clear();
+      showLobby(msg); return;
+    }
     if (expired) { if (rejoinedLast) forgetLastSession(); rejoinedLast = false; TL.skip(); S = null; PK.clear(); lobbyBusy(false); showLobby(msg); }
     else if (/arena is locked/i.test(msg)) {       // the fight's rule, said in words, and the edge nearest the tap lights up (three-build.js, arenaFlashCells)
       toast(`${msg} Nobody leaves the lit area of the fight before then.`);
@@ -2517,8 +2522,41 @@ function showLobby(msg = '') {
   $('lobby-msg').textContent = msg;
   syncWhere(); syncStartOver();
   $('lobby').hidden = false;
+  showDesk();
   (sess ? $('lobby-rejoin') : $('lobby-solo')).focus?.({ preventScroll: true });
 }
+// ---------- My tables (docs/specs/dm-desks.md, step 3) ----------
+// A browser that holds a desk key lists the desk's tables on the start screen; a row opens that table in THIS window (per-window seats stay).
+// A server with no desks, or no key held, leaves the start screen as it was. The key itself is never shown: only table names and codes are.
+let deskServer = false, deskAsk = 0;
+function showDesk() {
+  const box = $('lobby-desk');
+  if (!deskServer || !deskKey.has()) { box.hidden = true; return; }
+  const n = ++deskAsk;
+  askDesk().then(({ tables }) => {
+    if (n !== deskAsk) return;
+    const rows = deskRows(tables), list = $('lobby-desk-list');
+    list.textContent = '';
+    for (const r of rows) {
+      const li = document.createElement('li'), b = document.createElement('button'), name = document.createElement('span'), when = document.createElement('span');
+      b.type = 'button'; b.className = 'desk-row'; b.dataset.code = r.code; b.setAttribute('aria-label', `Open ${r.text}`);
+      name.className = 'desk-name'; name.textContent = r.label; when.className = r.live ? 'desk-when live' : 'desk-when'; when.textContent = r.when;
+      b.append(name, when); li.append(b); list.append(li);
+    }
+    $('lobby-desk-note').textContent = deskNote(rows); box.hidden = false;
+  }, (e) => {
+    if (n !== deskAsk) return;
+    const how = deskRefusal(e.said);
+    if (how === 'forget') { deskKey.clear(); box.hidden = true; return; }
+    if (how === 'silent' || !e.error) { box.hidden = true; return; }
+    $('lobby-desk-list').textContent = ''; $('lobby-desk-note').textContent = e.error; box.hidden = false;
+  });
+}
+$('lobby-desk-list').onclick = (ev) => {
+  const b = ev.target.closest('button.desk-row'); if (!b || $('lobby-host').disabled) return;
+  const code = b.dataset.code; $('lobby-msg').textContent = '';
+  lobbyAt(['My tables', `Table ${code}`, 'Connecting'], leaveWaiting); start(serverTransport(openMessage(code)));
+};
 let rejoinedLast = false;         // the table being rejoined came from the device's suggestion, not this window's own seat
 $('lobby-else').onclick = () => {
   const last = lastSession(); $('lobby-remember').hidden = true;
@@ -2613,6 +2651,7 @@ $('lobby-startover').onclick = (ev) => twoTap(ev.currentTarget, 'Tap again to cl
 (async () => {
   let server = false;
   try { const r = await fetch('./api/ping', { cache: 'no-store' }); server = r.ok && (await r.json()).ok === true; } catch { /* no table server: solo */ }
+  deskServer = server;
   if (!server) { const key = await soloGuard(); if (key) start(localTransport({ saveKey: key })); return; }
   const own = savedSession();
   if (own) rejoinAtLoad(own); else showLobby();

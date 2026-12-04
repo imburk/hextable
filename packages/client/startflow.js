@@ -88,3 +88,32 @@ export function startBar(make, { backId, titleId, onBack }) {
   };
   return { bar, back, title, show };
 }
+
+// ---------- My tables (docs/specs/dm-desks.md, step 3): the start screen's list of the tables a DM's desk holds ----------
+// What the table server says in refusals, kept in one place so the page shows plain words and a test can pin them.
+export const DESK_WORDS = {
+  badKey: 'That desk key is not recognised.',
+  notOnDesk: 'That table is not on this desk.',
+  notClaimed: 'That table could not be claimed.',
+  off: 'DM desks are not available on this server.',
+  busy: 'Too many requests. Wait a moment and try again.',
+};
+// One line for the list: { code, label, when, live, text }. `lastPlayed` is a time in ms or null (an archived table); `name` may be null too.
+export function deskRow(t, now = Date.now()) {
+  const code = String(t?.code ?? ''), name = typeof t?.name === 'string' && t.name.trim() ? t.name.trim() : `Table ${code}`;
+  const live = t?.online === true;
+  const when = live ? 'Live now' : Number.isFinite(t?.lastPlayed) ? `Played ${whenLine(t.lastPlayed, now)}` : 'Saved, not played lately';
+  return { code, label: name, when, live, text: `${name}, ${when.toLowerCase()}` };
+}
+export const deskRows = (tables, now = Date.now()) => (Array.isArray(tables) ? tables : []).filter((t) => t && typeof t.code === 'string').map((t) => deskRow(t, now));
+// What the list says when it has no rows. The key is never mentioned.
+export const deskNote = (rows) => (rows.length ? '' : 'No tables yet. Host a table and it will be listed here.');
+// A refusal in plain words. The server's own sentences are kept; anything else is said generally (a frame's text is never shown raw if it is odd).
+export function deskSays(error) {
+  const e = String(error ?? '');
+  for (const v of Object.values(DESK_WORDS)) if (e === v) return v;
+  if (/^Too many requests/i.test(e)) return DESK_WORDS.busy;
+  return 'My tables could not be reached. Try again in a moment.';
+}
+// How the page should treat a refusal: forget the key (the server does not know it), say nothing (no desks here), or just say it.
+export const deskRefusal = (error) => (error === DESK_WORDS.badKey ? 'forget' : error === DESK_WORDS.off ? 'silent' : 'say');

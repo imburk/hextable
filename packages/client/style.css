@@ -406,3 +406,10 @@ body.readonly #sheet button, body.readonly #sheet input, body.readonly #sheet se
 #dm-water .req { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 6px 0; }
 #dm-water h4 { margin: 10px 0 4px; font-size: 12px; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); }
 #dm-water #water-says { color: var(--bad, #c0392b); }
+
+/* My tables (dm-desks.md, step 3): the desk's tables on the start screen. Each row is one 44px-or-taller tap. */
+#lobby-desk { display: grid; gap: 6px; border: 1px solid var(--line); border-radius: var(--radius); padding: 10px; } #lobby-desk[hidden] { display: none; }
+#lobby-desk h2 { margin: 0; font-size: 16px; } #lobby-desk .note { margin: 0; font-size: 13px; } #lobby-desk .note:empty { display: none; }
+#lobby-desk-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; max-height: 30vh; overflow-y: auto; }
+#lobby-desk .desk-row { width: 100%; min-height: 48px; display: flex; justify-content: space-between; align-items: center; gap: 10px; text-align: left; padding: 8px 12px; }
+#lobby-desk .desk-name { font-weight: 700; overflow-wrap: anywhere; } #lobby-desk .desk-when { color: var(--muted); font-size: 13px; flex: none; } #lobby-desk .desk-when.live { color: var(--accent); font-weight: 700; }
