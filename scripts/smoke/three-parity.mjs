@@ -182,6 +182,8 @@ async function threeParity(browser, url, label, opts) {
         if (process.env.SMOKE_SHOTS) await page.screenshot({ path: join(process.env.SMOKE_SHOTS, `square-fight-${tag}-three.png`) });
         const view = await probeView(page, touch), r = compareViews(gold.view, view);
         console.log(`       square fight: worst screenOf ${r.worst.screen.toFixed(2)} px, ${r.same}/${r.n} picks the same`);
+        // #711: at 390x844 the whole golden used to sit under the UI and checked nothing. Today 14 of 15 points are checkable on the phone and 15 on desktop; fewer than 10 means the framing slid under the UI again.
+        if (r.n < 10) throw new Error(`only ${r.n} of the square fight view's 15 points could be tapped on the canvas (#711: at least 10)`);
         if (r.bad.length) throw new Error(`${r.bad.length} differences, first: ${r.bad.slice(0, 3).join(' | ')}`);
       });
     } finally { await ctx.close(); }

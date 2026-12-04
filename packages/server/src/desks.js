@@ -20,6 +20,7 @@
 //                                                  On a miss `missed(deskIds)` is told the desks whose live code carries the typed 3 digits (none for an unknown part), so only they are charged
 //   desks.deviceList(credential)  -> [{ id, label, added, seen, via, current }] | null   the desk's devices, the asker's own marked; no key material
 //   desks.signOutOthers(credential) -> { removed, key? } | null   every other device removed, the desk key replaced; `key` is the new desk key when the asker held the desk key
+//   desks.generation(id)          -> number         how many sign-outs this desk has made (tables compare their own `gen` with it)
 //   desks.rescueRequest(id)       -> { code, expires }          a one-use rescue request in its own file beside the store (scripts/desk-rescue.mjs); redeem finds it
 //
 // The file is written whole to desks.json.tmp and then renamed over desks.json, as table saves are, so a crash leaves the old file
@@ -64,7 +65,7 @@ export function createDesks({ dir, now = Date.now, log = (line) => console.error
     for (const d of Array.isArray(raw?.desks) ? raw.desks : []) {
       if (typeof d?.id !== "string" || !isHash(d.keyHash)) continue;
       out.push({
-        id: d.id, keyHash: d.keyHash, created: Number(d.created) || 0, seen: Number(d.seen) || 0, keyLive: d.keyLive !== false,
+        id: d.id, keyHash: d.keyHash, created: Number(d.created) || 0, seen: Number(d.seen) || 0, keyLive: d.keyLive !== false, gen: Number.isInteger(d.gen) && d.gen > 0 ? d.gen : 0,
         devices: (Array.isArray(d.devices) ? d.devices : []).filter((x) => typeof x?.id === "string" && isHash(x.keyHash))
           .map((x) => ({ id: x.id, keyHash: x.keyHash, label: cleanLabel(x.label), added: Number(x.added) || 0, seen: Number(x.seen) || 0, via: cleanLabel(x.via) })),
         tables: [...new Set((Array.isArray(d.tables) ? d.tables : []).filter((c) => typeof c === "string" && CODE.test(c)))],
@@ -98,11 +99,14 @@ export function createDesks({ dir, now = Date.now, log = (line) => console.error
     has: (id) => !!find(id),
     size: () => data.desks.length,
     ids: () => data.desks.map((d) => d.id),
+    // How many times this desk has signed its other devices out. A table keeps the number its DM tokens were last made under; one that holds a lower
+    // number (an archived table, not loaded at the sign-out) has its DM tokens replaced when it is next read in. 0 for an unknown desk.
+    generation: (id) => find(id)?.gen ?? 0,
     create() {
       const key = makeKey();
       let id = makeId();
       while (find(id)) id = makeId();
-      commit(() => data.desks.push({ id, keyHash: sha(key).toString("hex"), created: now(), seen: 0, keyLive: true, devices: [], tables: [] }));
+      commit(() => data.desks.push({ id, keyHash: sha(key).toString("hex"), created: now(), seen: 0, keyLive: true, gen: 0, devices: [], tables: [] }));
       return { id, key };
     },
     // Every stored hash is compared, with no early exit, so the time taken does not say which desk matched.
@@ -252,6 +256,7 @@ export function createDesks({ dir, now = Date.now, log = (line) => console.error
         d.devices = d.devices.filter((x) => x.id === who.device);
         d.keyHash = sha(fresh).toString("hex");
         d.keyLive = who.device === null;
+        d.gen = (d.gen ?? 0) + 1;
       });
       pairing.delete(d.id);
       return who.device === null ? { removed, key: fresh } : { removed };
