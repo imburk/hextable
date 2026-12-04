@@ -391,9 +391,13 @@ function march(s, leader, walked, ev, { cap = 0 } = {}) {
     if (!footings.has(k)) footings.set(k, footingOf(lurkers.length ? without(s, front, lurkers) : s, front));
     return footings.get(k);
   };
+  // A follower that fell 10 feet or more (the falls that roll damage; a shorter drop, or a slowed one, is judged by feet alone) out of the column stops following (#1283, DEBT W95): the fall is not stored, so once it has stood nothing would
+  // tell it fell, and it would climb back to the leader. The SRD says nothing of following; it follows again only when told to. The
+  // ones behind it still key on its place this walk (`moved`), and the event tells the DM and its controller.
+  const lost = (f) => { if (f.follow && ev.some((e) => e.type === 'fell' && e.id === f.id && e.feet >= 10)) unfollow(s, f, ev, 'fell'); };
   const fell = cap ? [] : formation(s, leader, walked, pending, ev);
   if (fell === 'fight') return;                          // it walked into a fight: the rest were brought up when it started
-  for (const f of fell) { pending.splice(pending.indexOf(f), 1); moved.add(f.id); front = f; }
+  for (const f of fell) { pending.splice(pending.indexOf(f), 1); moved.add(f.id); front = f; lost(f); }
   for (;;) {
     const f = pending.find((x) => moved.has(x.follow));
     if (!f) return;
@@ -430,6 +434,7 @@ function march(s, leader, walked, ev, { cap = 0 } = {}) {
       const one = cap ? { max: Math.max(cap, stop || Infinity), tag: walked.length - 1 } : {};
       const w = lurkers.length ? walkKnown(s, f, best.k, ev, false, null, (o) => unseenBy(s, o, f) && hostile(o, f), reach, lurkers, true, one)
         : walk(s, f, reach, best.k, ev, false, undefined, null, one);
+      lost(f);
       if (!had && s.encounter) return cap ? 'stop' : undefined;   // it walked into a fight: the rest were brought up when it started
       if (cap && (!w || w.halted)) return 'stop';       // its own step tripped, noticed or found something: the column halts here
     }
@@ -577,8 +582,8 @@ const knownWays = (s, e, lurkers, opts = {}) => moveOptions(without(s, e, lurker
 const fellDown = (s, ev, leader, walked, x) => {
   // Anyone in the formation who fell during this action (the leader, or a follower the one ahead of this one keys its place on) leaves the
   // level below to those who did not fall; and one who is Prone (a follower who fell on an earlier move, #1251) does not climb back up.
-  // Known limits (DEBT W95): a follower that fell and then Stood is not seen (no fell state is kept), and a Prone follower stops following where only a ladder, climb or swim reaches the leader (intended).
-  if (ev.some((e) => e.type === 'fell' && (e.id === leader.id || s.entities[e.id]?.follow)) || x.cond?.prone) return { footing: true };
+  // Known limits (DEBT W95): a follower that fell stops following (`lost`, in march), so a Stood one never climbs back; a Prone follower stops following where only a ladder, climb or swim reaches the leader (intended).
+  if (ev.some((e) => e.type === 'fell' && (e.id === leader.id || s.entities[e.id]?.follow || ev.some((o) => o.type === 'follow' && o.id === e.id && o.why === 'fell'))) || x.cond?.prone) return { footing: true };
   // Only a leader who began below the follower is held back (one on a ledge above is followed up as before); judged on the game as the follower
   // knows it, so a creature it does not know of never decides who keeps following.
   const from = walked[0];
