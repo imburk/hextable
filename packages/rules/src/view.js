@@ -545,7 +545,10 @@ function shownMap(state) {
     sight = { rule, now, ...(sources ? { light } : {}) };
   }
   const nowCols = new Set(rule === 'rooms' ? [] : [...pv.seen.values()].filter((t) => has(t.level, t)).map((t) => col(t)));
-  const out = { sig, doc, cols, live: rule === 'rooms' ? null : pv.objects, sight, nowCols };
+  // The same cells keyed by level (#1302): `has` of a cell on its own level, which a column alone cannot say where levels stack.
+  const nowAt = new Map();
+  if (rule !== 'rooms') for (const t of pv.seen.values()) if (has(t.level, t)) { if (!nowAt.has(t.level)) nowAt.set(t.level, new Set()); nowAt.get(t.level).add(col(t)); }
+  const out = { sig, doc, cols, live: rule === 'rooms' ? null : pv.objects, sight, nowCols, nowAt };
   mapCache.set(map, out);
   return out;
 }
@@ -665,6 +668,12 @@ function zoneRecord(state, fx, seen) {
   return rec;
 }
 // The cells that are sent of the map, which a zone's cells are cut to: under `rooms` the tiles of revealed regions, under los and light those in view now.
+// Is this cell sent on this level (#1302)? Under `rooms` a tile of a revealed region on that level, else a cell in view now on it. Without a level, as `seenCols`: any level's cell in the column.
+const seenOn = (state, level, h) => {
+  const sm = shownMap(state);
+  if (level === undefined) return seenCols(state).has(col(h));
+  return sightRule(state) === 'rooms' ? !!sm.doc.levels.find((l) => l.id === level)?.tiles[col(h)] : !!sm.nowAt.get(level)?.has(col(h));
+};
 const seenCols = (state) => { const sm = shownMap(state); return sightRule(state) === 'rooms' ? sm.cols : sm.nowCols; };
 // The reasons an effect ends that the engine words with no creature in them (durations.js, engine/travel.js, resolve.js): the only ones sent in an ending that involves a creature the party does not know of (#1208).
 const WHY_PLAIN = new Set(['its time ran out', 'the fight ended', 'a fight began', 'the party moved on', 'time passed', 'it was dispelled', 'it ended',
@@ -1061,7 +1070,7 @@ function viewEventsOf(events, state, viewer) {
         // A push (`verb: 'moved'`, Thunderwave): only the ends of the move they see, as a creature's path is clipped. Seen start, unseen end: it is gone from view; the other way: it appears; neither: nothing.
         // The engine leaves an object in a hidden state where it is (engine/resolve.js `pushObjects`), so one is never sent here; a pile holding only what a creature they do not know of dropped is not.
         if (ev.verb === 'moved' && ev.from && ev.to) {
-          const o = state.map.objects.find((x) => x.id === ev.object), a = seenNow.has(col(ev.from)), b = seenNow.has(col(ev.to));
+          const o = state.map.objects.find((x) => x.id === ev.object), a = seenOn(state, o?.level, ev.from), b = seenOn(state, o?.level, ev.to);   // the object's own level: it stays on it when pushed (engine/world.js `moveObject`)
           if (!o || !pileOpen(o) || (!a && !b)) break;
           const e = structuredClone(ev); delete e.seen;
           if (!a) delete e.from;
