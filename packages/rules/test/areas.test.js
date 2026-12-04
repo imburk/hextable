@@ -83,8 +83,8 @@ test("Thunderwave's cube starts at the caster's side and goes the way it is aime
   const res = ok(apply(s, { type: "cast", actor: "wizard", spell: id, hex: { q: 1, r: 0 } }, DM));
   assert.deepEqual(res.events.find((e) => e.type === "cast").targets, [ahead.id]);
   assert.equal(behind.hp, 200);
-  // Assist: the creatures are resolved, the loose objects are the DM's.
-  assert.match(res.events.find((e) => e.type === "manual").text, /DM moves the objects/);
+  // Assist: the creatures are resolved and the loose objects move (#1258); nothing is left to say about objects when none is there.
+  assert.doesNotMatch(res.events.find((e) => e.type === "manual").text, /DM moves the objects/);
 });
 
 test("a cube with a range is placed within it, and Entangle spares its caster", () => {

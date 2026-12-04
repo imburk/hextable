@@ -24,7 +24,7 @@ import { canReact, instruction, reactionsOf } from '../reactions.js';
 import { conditionName, incapacitated, incapacitatedBy, judge, modifiers, speedOf, untrainedGear, warded } from '../modifiers.js';
 import { fitsHit, freeHitCasts, hitChoicesOf, hitInstruction } from '../hitchoices.js';
 import { ARENA_RADIUS, ask, blocked, fillMove, unblocked, castAbilOf, current, ownerOf, dying, fail, fighters, hostile, inFight, living, mod, mountOf, partyOf, pocketOf, riderOf, rollDice, rolledOf, RUN, RuleError, spellStats, steering, tellDM, together, turnBudget, up } from './shared.js';
-import { plunge, circlesFor, cutWall, editMap, wallActor, resize, sizeEnd, aloft, below, creatureType, carry, forcedStep, forcedStride, holdsOf, catchUp, riderLanding, cornerFree, fightPlace, fitsOn, followMasters, initiativeSort, joinEncounter, joinLead, lookAround, objectShown, sideOf, tieOf, nearestFree, objectActor, objectName, objectStep, objectZ, isPile, sense, ownCount, pileAt, pileId, reveal, rollInit, roomAt, showPlace, unfollow, unhide, areaObjects, setObject, objectPlan, planBlocker } from './world.js';
+import { plunge, circlesFor, cutWall, editMap, wallActor, resize, sizeEnd, aloft, below, creatureType, carry, forcedStep, forcedStride, holdsOf, catchUp, riderLanding, cornerFree, fightPlace, fitsOn, followMasters, initiativeSort, joinEncounter, joinLead, lookAround, objectShown, sideOf, tieOf, nearestFree, objectActor, objectName, objectStep, objectZ, isPile, sense, ownCount, pileAt, pileId, reveal, rollInit, roomAt, showPlace, unfollow, unhide, areaObjects, setObject, objectPlan, planBlocker, moveObject, objectBlocker, objectSharing } from './world.js';
 import { acOf, passive, attackTypes, bestSave, boundEffect, condition, grip, cure, dealt, deathSave, heal, kill, modifier, eachTurn, endSpell, arm, ward, command, confuse, COMMAND_WORDS, imbue, bestType, recharge, renew, rerollSave, rescue, resistFailure, rollMode, savingThrow, settle, freeReaction, slotsFor, spellOffer, tempHp, underwaterWeapon, grantNow } from './rolls.js';
 import { abilityDrop, d20, died, dispel, revive, shine, stabilise } from './rolls.js';       // `stabilize`, `light` and `dispel` steps (KIT)
 import { makeEntity, redrain, tryLand } from './sheets.js';
@@ -354,7 +354,54 @@ function damageObjects(s, ev, f, handOver) {
   if (noBreak.length) tell(`${names(noBreak)} ${is(noBreak)} at 0 Hit Points and has nothing to break into. The DM says what is left of ${it(noBreak)}.`);
   if (noHp.length) tell(`${names(noHp)} in the area ${noHp.length === 1 ? 'has' : 'have'} no Hit Points. The DM applies ${total} damage to ${it(noHp)} if ${noHp.length === 1 ? 'it is' : 'they are'} not worn, carried or magical.`);
 }
-function objectsStep(s, ev, f, handOver, step) { return step?.objects?.damage === true ? damageObjects(s, ev, f, handOver) : igniteObjects(s, ev, f, handOver); }
+// The `objects` step's third op, `{ push: <feet> }` (Thunderwave: "unsecured objects that are completely within the Cube are automatically pushed 10 feet away from you"), once for the cast. Each map object the area
+// holds entirely (`areaObjects` with `whole`: a one-cell object in a cell of the area, its 5 feet inside the shape's height) that is `loose` (its own mark, else its definition's; not loose by default) and not `held`
+// goes `push / 5` cells straight away from where the area starts (the caster), one object at a time, the far ones first so that a near one is not stopped by a far one it would have followed. It stops short at the
+// last good cell (world.js `objectBlocker`: the map's edge, water or a rise, a wall, a thing that fills the cell, a creature the party knows of) and the DM is told how far it went. The DM alone is told of the rest:
+// objects not marked loose, an object the party has not found (left as it is: moving it would show it), one under the caster, an object that landed with something the party has not found, and a plate it landed on.
+// Players are sent an `object` event (verb `moved`, from and to) for the ends they can see (view.js).
+function pushObjects(s, ev, f, handOver, feet) {
+  const cast = ev.findLast((x) => x.type === 'cast' && x.actor === f.actor && x.spell === f.src.spell), caster = s.entities[f.actor], area = SPELLS[f.src.spell]?.area;
+  if (!cast?.hexes || !caster || !area || !s.map || s.map.holding) return handOver(`${f.src.name} pushes the unsecured objects in its area ${feet} feet away from the caster, which the engine cannot find on this map. The DM moves them.`);
+  const G = gridOf(s.map), from = f.src.origin ?? caster.pos, cells = feet / FT;
+  const found = areaObjects(s, caster, { hexes: cast.hexes, origin: f.src.origin ?? null, area, whole: true }).map((o) => ({ o, d: G.dist(from, o.at) })).sort((a, b) => b.d - a.d).map((x) => x.o);
+  const fixed = [], left = [], under = [], short = [], sharing = [];
+  for (const o of found) {
+    const d = objectDef(o);
+    if (o.held) continue;
+    if (d.states[o.state]?.hidden) { left.push(o); continue; }
+    if (!(o.loose ?? d.loose ?? false)) { fixed.push(o); continue; }
+    const d0 = G.dist(from, o.at);
+    if (d0 === 0) { under.push(o); continue; }
+    let cur = { q: o.at.q, r: o.at.r }, why = null, steps = 0;
+    for (; steps < cells; steps++) {
+      const w = G.toWorld(cur), c = G.toWorld(from), dc = G.dist(from, cur);
+      const next = G.neighbors(cur).filter((n) => G.dist(from, n) === dc + 1).map((n) => { const nw = G.toWorld(n); return { n, straight: (nw.x - w.x) * (w.x - c.x) + (nw.z - w.z) * (w.z - c.z) }; }).sort((a, b) => b.straight - a.straight);
+      const step = next[0]?.n;                                                    // the straightest cell only: it does not slide round what is in the way
+      why = step ? objectBlocker(s, o, cur, step) : 'edge';
+      if (why) break;
+      cur = { q: step.q, r: step.r };
+    }
+    if (cur.q === o.at.q && cur.r === o.at.r) { short.push({ o, why, did: 0 }); continue; }
+    const share = objectSharing(s, o, cur);
+    if (moveObject(s, o, cur, ev)) { short.push({ o, why: 'blocked', did: 0 }); continue; }
+    if (steps < cells) short.push({ o, why, did: steps });
+    if (share.length) sharing.push({ o, share });
+  }
+  lookAround(s, ev);
+  const names = (xs) => xs.map(objectName).join(', '), is = (xs) => (xs.length === 1 ? 'is' : 'are'), it = (xs) => (xs.length === 1 ? 'it' : 'them');
+  const tell = (text) => ev.push({ type: 'manual', actor: f.actor, name: f.src.name, partial: true, text: `${f.src.name}: ${text}` });
+  const because = { edge: 'the edge of the map', ground: 'ground it cannot cross (water or a rise)', wall: 'a wall', blocked: 'something that fills the cell', creature: 'a creature', sight: 'the edge of what the party can see (the engine does not move an object the party has seen out of its sight)' };
+  for (const { o, why, did } of short) tell(`${objectName(o)} ${did ? `was pushed only ${did * FT} of ${feet} feet` : 'did not move'}: ${because[why] ?? 'something'} stopped it. The DM moves it if it should go farther.`);
+  if (left.length) tell(`${names(left)} ${is(left)} in the area but not found yet, so the engine left ${it(left)} as ${it(left)} ${is(left) === 'is' ? 'was' : 'were'}. The DM pushes ${it(left)} ${feet} feet if the blast would reach ${it(left)}.`);
+  if (fixed.length) tell(`${names(fixed)} ${is(fixed)} in the area but not marked loose, so the engine left ${it(fixed)}. The DM says whether ${it(fixed)} ${is(fixed) === 'is' ? 'is' : 'are'} unsecured and pushes ${it(fixed)} ${feet} feet if so.`);
+  if (under.length) tell(`${names(under)} ${is(under)} in the caster's own cell, which has no direction away from the caster, so the engine left ${it(under)}. The DM moves ${it(under)} if the blast would.`);
+  for (const { o, share } of sharing) tell(`${objectName(o)} landed in the same cell as ${share.join(', ')}, which the party has not found. The DM places ${objectName(o)} if that cannot be.`);
+}
+function objectsStep(s, ev, f, handOver, step) {
+  const op = step?.objects;
+  return op?.damage === true ? damageObjects(s, ev, f, handOver) : Number.isInteger(op?.push) ? pushObjects(s, ev, f, handOver, op.push) : igniteObjects(s, ev, f, handOver);
+}
 
 // ---------- Meld into Stone (docs/specs/rules-expansion.md, "Build notes: wave 4 part 10") ----------
 // The `overgrow` step (Plant Growth), once for the cast: the grass and forest tiles of the sphere the cast event names become overgrown (map.js `overgrow`), but for the cells the cast spared

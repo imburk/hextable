@@ -120,7 +120,7 @@ test("the linter: the step is { ignite: true }, for an instant spell with no zon
   assert.deepEqual(lint({}), []);
   assert.ok(lint({ effects: [{ objects: true }] }).some((m) => /objects/.test(m)));
   assert.ok(lint({ effects: [{ objects: { ignite: true, push: 10 } }] }).some((m) => /objects/.test(m)));
-  assert.ok(lint({ effects: [{ objects: { push: 10 } }] }).some((m) => /objects/.test(m)), "no push: nothing in the engine can move a map object");
+  assert.ok(lint({ effects: [{ objects: { push: 7 } }] }).some((m) => /objects/.test(m)), "push is a multiple of 5 (#1258 builds it; object-push.test.js)");
   assert.deepEqual(lint({ target: { area: { shape: "cube", size: 10, count: 10 } } }), [], "ten cubes the caster joins, within a range (Fire Storm, #1109)");
   assert.ok(lint({ target: { area: { shape: "cube", size: 10, count: 10 } }, range: "self" }).some((m) => /an `objects` step is for/.test(m)), "ten cubes need a range");
   assert.ok(lint({ target: { area: { shape: "sphere", size: 10, count: 3 } } }).some((m) => /an `objects` step is for/.test(m)), "counted spheres take no objects step (the DM arranges them)");
@@ -131,10 +131,10 @@ test("the linter: the step is { ignite: true }, for an instant spell with no zon
   assert.ok(lint({ zone: { on: ["turnEnd"] } }).some((m) => /an `objects` step is for/.test(m)), "a zone would run the step at every entry");
 });
 
-test("Thunderwave is unchanged: the DM still moves the objects (Fire Storm sets fire since #1109)", () => {
-  assert.ok(!SPELLS.thunderwave.def.effects.some((st) => "objects" in st));
+test("Thunderwave pushes its loose objects since #1258 (Fire Storm sets fire since #1109)", () => {
+  assert.ok(SPELLS.thunderwave.def.effects.some((st) => st.objects?.push === 10));
   assert.ok(SPELLS["fire-storm"].def.effects.some((st) => "objects" in st));
-  assert.match(SPELLS.thunderwave.def.text, /the DM moves the objects/);
+  assert.doesNotMatch(SPELLS.thunderwave.def.text, /the DM moves the objects/);
 });
 
 const GATE = { id: "test-gate", name: "Gate", kind: "thing", source: "Hextable", tier: "auto", checked: false, initial: "open", use: [], text: "A gate that fills its hex when shut.", states: { open: { name: "open", blocks: [] }, shut: { name: "shut", blocks: ["move"] } } };
