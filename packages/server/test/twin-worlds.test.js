@@ -150,6 +150,46 @@ test("push: a crate on a floor the party cannot see, really pushed over columns 
   });
 });
 
+// Stacked levels (#1304): a goblin walks the loft above the party, which they cannot see, over columns whose ground cells they do see, and comes down a step at 2,0 (a loft tile 5 feet lower) to the ground at 1,0, in their view.
+// It sets off from 4,0 in the hidden world and from 4,-1 in the plain one, so its steps on the loft differ and nothing else does. The `moved` path must not tell which: the same bytes either way.
+test("walk: a creature walking a floor the party cannot see, over columns it sees on another floor, is sent the same wherever on that floor it set off", () => {
+  twin({
+    players: ["Pat"],
+    setup(w) {
+      const s = w.state;
+      for (const id of Object.keys(s.entities)) if (s.entities[id].side !== "party") delete s.entities[id];
+      Object.assign(s.map, { regions: [], objects: [], walls: [] });
+      const g = s.map.levels[0], up = { id: "up", name: "Loft", z: 10, light: "bright", tiles: {} };
+      g.light = "bright";
+      for (const k of Object.keys(g.tiles)) { g.tiles[k] = { t: "grass" }; up.tiles[k] = { t: "grass" }; }
+      up.tiles["2,0"] = { t: "grass", h: -5 };
+      s.map.levels.push(up);
+      w.must({ type: "setting", key: "sight", value: "los" });
+      w.must({ type: "setting", key: "autoEngage", value: false });
+      for (const [id, q, r] of [["fighter", 5, 2], ["rogue", -9, 2], ["cleric", -9, 3], ["wizard", 0, 0]]) w.must({ type: "place", actor: id, to: { q, r } });
+      w.must({ type: "spawn", monster: "goblin-warrior", at: { q: 5, r: 0 }, name: "Loftgob" });
+      w.putIn();
+    },
+    steps: [
+      (w) => {
+        const v = playerView(w.state, { role: "player", userId: w.ids.Pat });
+        assert.ok(v.sight.now.ground.includes("3,0") && v.sight.now.ground.includes("3,-1") && !(v.sight.now.up ?? []).includes("3,0"), "the ground cells are in view, the loft's are not");
+      },
+      (w) => { byName(w, "Loftgob").pos = w.variant === "hidden" ? { q: 4, r: 0, z: 10 } : { q: 4, r: -1, z: 10 }; },
+      { by: "dm", act: (w) => ({ type: "move", actor: byName(w, "Loftgob").id, to: { q: 1, r: 0, z: 0 } }) },
+      (w) => {
+        const e = byName(w, "Loftgob");
+        assert.deepEqual(e.pos, { q: 1, r: 0, z: 0 }, "it came down into view");
+        const v = playerView(w.state, { role: "player", userId: w.ids.Pat });
+        assert.ok(Object.values(v.entities ?? {}).some((x) => x.name === "Loftgob"), "and is known of");
+      },
+    ],
+  }, {
+    hide: () => {},
+    plain: () => {},
+  });
+});
+
 // A REAL push (#1291): the party remembers a crate at 2,0 in the dark; its wizard's Thunderwave pushes it (in one world; the crate is not loose in the other) to 4,0, out of sight; then the player raises a Wall of Stone through 4,0.
 // A refusal "where something solid stands" would tell where the crate went: the wall must be accepted in both worlds, and the players sent the same bytes.
 test("push: a player's Wall of Stone through the cell an unseen crate was really pushed to is accepted and sent the same as with no push", () => {

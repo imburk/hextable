@@ -13,7 +13,7 @@ import { HEX, boxOf, gridOf, col, parse, squareAround } from './grid.js';
 import { conditionDef, visibleConditions } from './modifiers.js';
 import { glyphKnown } from './durations.js';
 import { DAMAGE_TYPES } from './content/schema.js';
-import { FT, concealed, footprint, inArea, surfaces } from './space.js';
+import { FT, concealed, footprint, inArea, surfaces, under } from './space.js';
 import { memoryOf, partyView, rememberedAs, seenName, sightRule, tileSent } from './vision.js';
 import { lightAt, lightSources } from './sight.js';
 import { shownTo } from './handouts.js';
@@ -1086,7 +1086,8 @@ function viewEventsOf(events, state, viewer) {
         break;
       case 'moved':                                    // under los and light, a creature not theirs is seen only where it is in view
         if (byRule && cls(ev.id) !== 'open') {
-          const path = ev.path.filter((h) => sm.nowCols.has(col(h)));
+          // A step's level is read from its height (`under`: the surface it stands on, or the nearest below if it is in the air, as in a fall), so a path that changes level is cut step by step (#1304). A step with no height is judged by its column.
+          const path = ev.path.filter((h) => seenOn(state, h.z === undefined ? undefined : under(state.map, h)?.level.id, h));
           if (path.length) out.push({ ...structuredClone(ev), path });
         } else out.push(structuredClone(ev));
         break;
