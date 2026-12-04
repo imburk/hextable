@@ -1705,6 +1705,7 @@ export const STEP_SENTENCES = {
       return this.dm(`Step ${at}: any object in the area with no Hit Points or nothing to break into, one whose breaking would block a way or shut a creature in, and an object not found yet.`);
     }
     if (isObj(st.objects) && Number.isInteger(st.objects.push) && Object.keys(st.objects).length === 1) {
+      this.num(`${at}.objects.push`, st.objects.push, 'feet');
       say(`Once for the cast, each loose object on the map (marked loose, and not worn or carried) that the area holds entirely (its cell in the area, within the heights the shape reaches, with no wall between it and where the area starts) is pushed ${st.objects.push} feet (${st.objects.push / 5} cells) straight away from the caster, the far ones first. It stops short at the last good cell: the edge of the map, water or a rise, a wall, a thing that fills the cell, or a creature the party knows of. Players are told each move they see: where it went from and to, only the end they can see when it crosses out of or into view. An object the party has not found yet is left as it was, and the DM is told.`);
       return this.dm(`Step ${at}: an object not marked loose (the engine cannot tell what is unsecured: the DM is named it and decides), one that stopped short, one the party has not found, one in the caster's own cell, and one that landed with something the party has not found.`);
     }
