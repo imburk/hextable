@@ -1700,6 +1700,10 @@ export const STEP_SENTENCES = {
   },
   // resolve.js `igniteObjects`, world.js `areaObjects`: map objects once for the cast, as the plants are.
   objects({ st, at, say }) {
+    if (isObj(st.objects) && st.objects.damage === true && Object.keys(st.objects).length === 1) {
+      say('Once for the cast, each unworn, uncarried, nonmagical object on the map in the area (on any level, within the heights the shape reaches, with no wall between it and where the area starts) takes the spell\'s damage total, the same for each, with no save. An object with Hit Points loses them, and at 0 goes to the state it breaks into. An object the party has not found yet is left as it was, and the DM is told.');
+      return this.dm(`Step ${at}: any object in the area with no Hit Points or nothing to break into, one whose breaking would block a way or shut a creature in, and an object not found yet.`);
+    }
     if (!isObj(st.objects) || st.objects.ignite !== true) this.bad(`Step ${at}: the objects step is not { ignite: true }.`);
     say('Once for the cast, flammable objects in the area that are not worn or carried start burning: each object on the map in the area (on any level, within the heights the shape reaches, with no wall between it and where the area starts) that has a burning state is put in it, and sheds the light that state gives. An object the party has not found yet is left as it was, and the DM is told. Nothing is said when none is there.');
     return this.dm(`Step ${at}: any object in the area without a burning state (the engine cannot tell whether a door, a chest or a crate is flammable: the DM is named them and decides), an object not found yet or linked to one, and anything worn or carried.`);
