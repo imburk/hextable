@@ -213,3 +213,16 @@ test('settle leaves other paces alone: nothing queues there, so nothing is held'
   assert.equal(settle(r.tl), false);                    // `flow` keeps playing; the action is sent beside it, as before
   assert.ok(r.tl.busy());
 });
+
+test('the party walking in lockstep: moved events of one tick play together, so a 20-cell walk of four is no slower than main', () => {
+  const evs = [];
+  for (let n = 1; n <= 20; n++) for (const id of ['a', 'b', 'c', 'd']) evs.push({ type: 'moved', id, path: [{ q: n, r: 0 }], tick: n });
+  const p = planBeats(evs, world());
+  assert.equal(p.items.length, 80);
+  assert.equal(new Set(p.items.slice(0, 4).map((i) => i.at)).size, 1, 'the four cells of tick 1 start together');
+  assert.ok(Math.abs(p.items[4].at - 0.18) < 1e-9, 'and tick 2 follows after one step');
+  assert.ok(p.total <= 4 * 2, `main played each creature's 20 cells in turn (2 s each): ${p.total}`);
+  // Untagged events play as before: one slot each.
+  const old = planBeats([{ type: 'moved', id: 'a', path: [1, 2] }, { type: 'moved', id: 'b', path: [1, 2] }], world());
+  assert.ok(Math.abs(old.total - 0.72) < 1e-9);
+});

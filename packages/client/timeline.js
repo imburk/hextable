@@ -90,6 +90,13 @@ export function planBeats(events, state, G = HEXES) {
       }
       slot.dur = dur + tail;
     }
+    // The party walking in lockstep (#1262): consecutive one-cell `moved` events with the same `tick` are the same cell of a walk taken by the leader and its followers, and play together in one slot.
+    if (lead.type === 'moved' && !lead.forced && typeof lead.tick === 'number') {
+      while (i + 1 < events.length && events[i + 1].type === 'moved' && !events[i + 1].forced && events[i + 1].tick === lead.tick) {
+        const f = events[++i];
+        slot.members.push([f, 0]); slot.dur = Math.max(slot.dur, durationOf(f, state, G));
+      }
+    }
     slots.push(slot);
   }
   const scalable = slots.filter((s) => !s.fixed).reduce((n, s) => n + s.dur, 0), k = scalable > LIMIT ? LIMIT / scalable : 1;

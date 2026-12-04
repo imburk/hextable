@@ -79,3 +79,17 @@ test("a fight that starts on the leader's cell stops everyone, who are brought u
   for (const id of ["rogue", "cleric", "wizard"]) assert.ok(inFight(s, id), `${id} was brought up`);
   assert.ok(at(s, "wizard").q > 0, "and the whole column came up with it, not left at the start");
 });
+
+test("a follower that falls into a pit mid-column halts the column at that tick, and nobody is left walking on", () => {
+  const map = corridor();
+  map.objects = [{ id: "pit", def: "pit-trap", level: "ground", at: { q: 2, r: 0 }, state: "hidden" }];
+  const s = game([["fighter", 3, 0], ["rogue", 1, 0], ["cleric", 0, 0], ["wizard", -1, 0]], { map });
+  s.settings.passiveFind = "off";
+  const r = ok(apply(s, { type: "move", actor: "fighter", to: { q: 12, r: 0 } }, PAT));
+  const i = r.events.findIndex((e) => e.type === "triggered");
+  assert.ok(i > 0, "the pit was sprung");
+  const lead = r.events.slice(0, i).filter((e) => e.type === "moved" && e.id === "fighter");
+  assert.equal(lead.length, 1, "by the leader's first cell: the column halted there, not at the end");
+  assert.equal(lead[0].path[0].q, 4);
+  assert.equal(r.events.slice(0, i).at(-1).id, "rogue", "the rogue's own step is the last before it");
+});
