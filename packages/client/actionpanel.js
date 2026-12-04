@@ -506,8 +506,13 @@ export function potionTargets(S, e, reach) {
 // The gear of a built creature: one entry per magic item on its sheet. `acts`: { id, label, why, send } for `equip` (Wear, Take off, Wield, Put away) and `attune`.
 export function gearRows(S, e) {
   const sheet = e.sheet;
-  if (!sheet || !Array.isArray(sheet.items)) return [];
+  if (!sheet) return [];
   const fighting = !!S.encounter && inFight(S, e.id), pending = sheet.attuning ?? null;
+  // A plain suit of the sheet (T163): `armour` worn, `armourCarried` carried. `equip` takes its id; it has no magic item's key, so no Give or Drop (`plain`).
+  const plainRows = [[sheet.armour, true], [sheet.armourCarried, false]].filter(([id]) => typeof id === 'string' && CONTENT.armour[id]).map(([id, on]) => ({
+    id: `gear:armour:${id}`, key: id, label: CONTENT.armour[id].name, sub: on ? 'Worn' : 'Carried, not worn', plain: true, held: on, pack: id,
+    acts: [{ id: `equip:${id}`, label: on ? 'Take off' : 'Wear', why: fighting ? `${e.name} can't change what they wear in the middle of a fight.` : '', send: { type: 'equip', actor: e.id, item: id, on: !on } }] }));
+  if (!Array.isArray(sheet.items)) return plainRows;
   const attunedNow = heldItems(sheet).filter((y) => y.x.attuned === true).length;
   return heldItems(sheet).map(({ x, def }) => {
     const w = GEAR_WORDS(def), name = itemName(def, x), acts = [], state = [];
@@ -526,7 +531,7 @@ export function gearRows(S, e) {
         why: fighting ? `${e.name} can't attune to an item in the middle of a fight.` : attuneProblem(sheet, def) || (attunedNow >= attuneMax(sheet) ? `${e.name} is attuned to ${attuneMax(sheet)} items already: end one first.` : '') });
     }
     return { id: `gear:${x.id}`, key: x.id, label: name, sub: state.join(' · '), acts, pack: def.id, held: x.equipped === true };
-  });
+  }).concat(plainRows);
 }
 
 // The light a creature carries, as one row: put it out (the DM), or light a torch (the DM; a player is told so, as in Explore).
@@ -561,8 +566,8 @@ export function itemRows(S, e, { dm = false, mode = null } = {}) {
   const carried = gear.length > 0 || also.length > 0 || !!e.light;
   // E17: Give... and Drop on each thing carried, and what lies on the ground in reach. The engine's lists and its reasons (`passTargets`, `interactionOf`, `pickUpsFor`).
   const hand = handRows(S, e, { dm });
-  for (const g of gear) g.acts.push(...hand.actsFor(g.key, g.held));
-  for (const g of gear) if (g.held) g.note = TAKE_OFF;
+  for (const g of gear) if (!g.plain) g.acts.push(...hand.actsFor(g.key, g.held));
+  for (const g of gear) if (g.held && !g.plain) g.note = TAKE_OFF;
   const names = [];
   for (const n of also) { const t = names.find((x) => x.label === n); if (t) t.count++; else names.push({ id: `name:${n}`, label: n, count: 1, acts: hand.actsFor(n, false), note: '' }); }
   return { uses, gear, also, names, light: carried ? lightRow(S, e, { dm }) : null, targets: hand.targets, time: hand.time, ground: hand.ground, any: carried || hand.ground.length > 0 };

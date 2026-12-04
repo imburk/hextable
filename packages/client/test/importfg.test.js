@@ -106,7 +106,7 @@ test('applyArmourChoice: off moves the suit to the pack, train grants its catego
   assert.deepEqual(ARMOUR_CHOICES.map((c) => c[0]), ['off', 'train', 'keep']);
   assert.match(ARMOUR_RULE, /Disadvantage on any D20 Test that uses Strength or Dexterity/);
   const off = applyArmourChoice(druid, 'off'), train = applyArmourChoice(druid, 'train'), keep = applyArmourChoice(druid, 'keep');
-  assert.equal(off.armour, undefined); assert.ok(off.gear.includes('Scale Mail'));
+  assert.equal(off.armour, undefined); assert.equal(off.armourCarried, 'scale-mail'); assert.deepEqual(off.gear, druid.gear);      // T163: carried in its own field, no name in gear
   assert.equal(train.armour, 'scale-mail'); assert.deepEqual(train.trainedArmour, ['medium']);
   assert.deepEqual(keep, druid);
   assert.equal(JSON.stringify(druid), was);
@@ -118,14 +118,13 @@ test('applyArmourChoice: off moves the suit to the pack, train grants its catego
   assert.equal(untrainedSuit(train), null); assert.equal(untrainedSuit(off), null);
 });
 
-test('applyArmourChoice off: a magic suit is only unequipped (no gear entry); a full gear list makes off unavailable and changes nothing', async () => {
+test('applyArmourChoice off: a magic suit is only unequipped (no gear entry); a full gear list no longer blocks a plain suit (it is carried in armourCarried)', async () => {
   const { applyArmourChoice, untrainedSuit } = await imp('importfg.js');
   const { SHEETS } = await import(pathToFileURL(join(here, '../../rules/test/fixtures/sheets.js')));
   const wiz = { ...SHEETS.wizard, armour: 'scale-mail' };
   const full = { ...wiz, gear: Array.from({ length: 60 }, (_, i) => `thing ${i}`) };
-  assert.match(untrainedSuit(full).noOff, /full/);
-  assert.deepEqual(applyArmourChoice(full, 'off'), full);
-  assert.equal(applyArmourChoice(full, 'train').trainedArmour[0], 'medium', 'the other choices still work');
+  assert.equal(untrainedSuit(full).noOff, undefined);
+  const o = applyArmourChoice(full, 'off'); assert.equal(o.armourCarried, 'scale-mail'); assert.equal(o.armour, undefined); assert.equal(o.gear.length, 60);
   const item = { id: 'i1', item: 'armor-plus-1', base: 'scale-mail', equipped: true };
   const magic = { ...SHEETS.wizard, items: [item] };
   const s = untrainedSuit(magic);
