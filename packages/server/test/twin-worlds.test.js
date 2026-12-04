@@ -14,6 +14,7 @@ import { spellProfile } from "../../rules/src/effects.js";
 import { riverPack } from "../../rules/test/fixtures/world-pack.js";
 import { createAssets } from "../src/assets.js";
 import { worldAssets } from "../src/tables.js";
+import { createDesks } from "../src/desks.js";
 import { apply, current, makeEntity } from "../../rules/src/engine.js";
 import { derive } from "../../rules/src/derive.js";
 import { aiStep } from "../../rules/src/ai.js";
@@ -5165,4 +5166,36 @@ test("area objects: the DM's Disintegrate on a crate the party has not found lea
     assert.equal(hidden.w.state.map.objects.find((o) => o.id === "hc").state, "there", "the hidden case happened");
     assert.equal(hidden.w.state.entities.wizard.slots[6], 2);
   } finally { delete CONTENT.objects[HIDDEN_DIS.id]; }
+});
+
+// ---- desks: a DM whose desk owns a second table (DM desks, step 2, docs/specs/dm-desks.md) ----
+// Plain world: the table nobody owns (an old table). Hidden world: the table has an owner, and its DM's desk owns a second table, which the DM opens
+// in another window. Players are sent the same bytes in both: no `owner`, no desk id, no sign of another table. A second DM window on the shared
+// table makes the server send every player a fresh lobby, so a lobby that carried `owner` would show. Without the guard (the owner put into the
+// lobby message, or into the welcome or the view) the hidden world's players are sent a field the plain world's are not, and this test fails.
+test("desks: a DM whose desk owns a second table is sent to players the same as a DM with no desk", () => {
+  const sink = (w) => (m) => { (w.windows ??= []).push(m); };
+  const { hidden, plain } = twin({
+    players: ["Pat", "Sam"],
+    mask: (w) => [w.last("dm", "welcome").desk],       // the desk's id is random in each world; only whether it is sent matters
+    tables: () => ({ desks: createDesks({ dir: (() => { const d = mkdtempSync(join(tmpdir(), "hextable-twin-desks-")); dirs.push(d); return d; })(), log() {} }) }),
+    steps: [
+      { by: "Pat", send: { t: "sync" } },
+      (w) => { w.tables.connect({ addr: "10.1.1.1", send: sink(w) }).receive({ t: "resume", code: w.code, token: w.last("dm", "welcome").token }); },   // a second DM window on this table: everyone's lobby is sent again
+      { by: "Sam", send: { t: "history", limit: 20 } },
+      (w) => { if (w.second) w.tables.connect({ addr: "10.1.1.3", send: sink(w) }).receive({ t: "open", code: w.second, key: w.last("dm", "welcome").deskKey }); },   // hidden world: the second table, opened
+      { by: "Pat", send: { t: "sync" } },
+    ],
+  }, {
+    hide: (w) => {
+      const got = [];
+      w.tables.connect({ addr: "10.1.1.2", send: (m) => got.push(m) }).receive({ t: "host", name: "Dana", key: w.last("dm", "welcome").deskKey });
+      w.second = got.find((m) => m.t === "welcome").code;
+    },
+    plain: (w) => { delete w.t.owner; },
+  });
+  assert.ok(hidden.w.t.owner, "the hidden case happened: the table has an owner");
+  assert.equal(hidden.w.tables.get(hidden.w.second).owner, hidden.w.t.owner, "and its desk owns a second table");
+  assert.equal(plain.w.t.owner, undefined);
+  assert.equal(plain.w.second, undefined);
 });

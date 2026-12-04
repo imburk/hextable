@@ -145,7 +145,7 @@ const file = (code) => join(DATA, `${code}.json`);
 // Tables are not read at start: the store lists the saves by their timestamps and a table is read when its code is first used (tables.js).
 // First, finish any archiving a crash cut short, so that the journals and files below are counted where they are.
 const store = createStore({ dir: DATA });
-// DM desks (desks.js, docs/specs/dm-desks.md): loaded at start; nothing sends a message that uses them yet.
+// DM desks (desks.js, docs/specs/dm-desks.md): loaded at start and given to the tables, which answer `desk`, `open` and `claim` and let `host` use them.
 export const desks = createDesks({ dir: DATA });
 for (const code of store.repair()) console.error(`Table ${code}: an archive move that was cut short was put back.`);
 // The DM's undo history sits beside the table: ABC123.undo.json. Missing or unreadable, the table
@@ -196,7 +196,7 @@ const tables = createTables({ journal, crashes: crashReports, crashTest, save, l
   // A table's files and journals leave the counts before they move, and come back after they return.
   archive: (code) => { if (backupRunning()) return false; assets.release(code); const ok = store.archive(code); if (ok) journal.forget(code); else assets.adopt(code); return ok; },
   restore: (code) => { const ok = store.restore(code); if (ok) { assets.adopt(code); journal.adopt(code); } return ok; },
-  importAssets, dropAssets, allowPack: (code) => limits.allowPack(code), allowPackData: (id) => limits.allowPackData(id), exportAssets: (code, state, first) => assets.pack(code, { first: first ?? assetRefs(state) }), ...(timelineCap !== undefined && { timelineCap }) });
+  importAssets, dropAssets, desks, budget: { blocked: (kind, addr) => limits.blocked(kind, addr), failed: (kind, addr) => limits.failed(kind, addr) }, allowPack: (code) => limits.allowPack(code), allowPackData: (id) => limits.allowPackData(id), exportAssets: (code, state, first) => assets.pack(code, { first: first ?? assetRefs(state) }), ...(timelineCap !== undefined && { timelineCap }) });
 const archivedAtStart = store.archived();
 journal.sweep((code) => existsSync(file(code)) || archivedAtStart.has(code));        // journals of tables whose save file is gone are removed at start; a save that cannot be read still counts as there (its journal is the best evidence)
 
@@ -317,6 +317,7 @@ server.on("upgrade", (req, socket) => {
   let seat = null;                                         // this connection's seat, for `online`
   const peer = { send: (text) => ws.send(text), code: null, role: null, userId: null, approved: false, report: null, at: 0 };
   const session = tables.connect({
+    addr,
     send(msg) {
       if (msg.t === "welcome") {
         if (seat) sit(seat, -1);

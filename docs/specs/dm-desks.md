@@ -1,6 +1,6 @@
 # Spec: DM desks
 
-Status: draft, agreed in outline by the design owner on 4 December 2026 (issue #1275). Build step 1 (the desks store and `owner` in a table's save) is built; steps 2 to 5 are not.
+Status: draft, agreed in outline by the design owner on 4 December 2026 (issue #1275). Build steps 1 (the desks store and `owner` in a table's save) and 2 (the protocol) are built; steps 3 to 5 are not.
 
 A DM today holds a table by one secret, the seat token the browser keeps in `sessionStorage` and copies to `localStorage` as a suggestion. Clear the browser or change device and the DM seat is gone, though the table is still on the server. A **desk** is a DM identity kept on the server so that a DM can always come back to their tables, from any device, with no email and no password.
 
@@ -79,3 +79,13 @@ Nothing new. A player's `welcome`, `lobby`, `update` and error frames are byte-i
 3. **My tables screen.** `client/transport.js`, `windowseat.js`, `startflow.js`, `hostcard.js`, `app.js`; checked at phone size.
 4. **Devices and getting back in.** Pairing codes, the device list, sign out other devices, the `localhost` path and `scripts/desk-rescue.mjs`: `desks.js`, `tables.js`, `limits.js`, client screens in `hostcard.js`, `app.js`. Tests: a pairing code expires, works once, and is refused after the failure budget is spent (per address and per desk); the localhost path is refused for a proxied request (forwarded header, non-local `Host`, non-local `Origin`, or `TRUST_PROXY` set) and for a server with the setting off.
 5. **Reseat and migration.** Reseat code (`tables.js`, DM panel in `app.js`), constant-time resume with a failure budget, `scripts/own.mjs`, a claim-path test.
+
+### Build notes, step 2 (protocol)
+
+- `claim` carries `key` as well as `token`, and works seated or not (it seats nobody); `desk`, `open` and `host` are for a connection that is not seated.
+- `open` seats the table's DM member and returns that member's existing seat token in `welcome`. It does not mint a new one: a member holds one token, and rotating it would lock out the DM's other windows. A per-window token (a member record for each window) is left to step 5 with the reseat code, if wanted.
+- One sentence refuses `open` for every cause, and one refuses `claim`; a bad key on `desk` or `host` has its own, since there is no table to say anything about. A refusal and a held address cost the same frame whether or not a code exists.
+- Budgets (per address, failures only, 10 minutes): `desk` (also `host` with a key) 10, `open` 10, `claim` 10, `resume` 20; `LIMIT_*_FAILURES` in the README. A held address is refused even with a right key, and without `expired`. No per-desk lockout yet (step 4, with pairing).
+- `resume` compares the token with every member's by SHA-256 and `timingSafeEqual`, with no early exit.
+- `host` writes the desk before the table, so a desk that cannot be saved leaves no table. Without `desks` wired, `host` is as it was.
+- The twin is in `twin-worlds.test.js` ("desks:"); it fails if `owner` is put into the lobby message.

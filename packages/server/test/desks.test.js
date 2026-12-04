@@ -164,7 +164,8 @@ test("owner is kept in the save, survives eviction and a restart, and is not sen
   again.say({ t: "resume", code, token });
   assert.equal(again.last("welcome").role, "dm");
   assert.equal(b.tables.get(code).owner, "desk-1");
-  assert.ok(!JSON.stringify(again.got).includes("desk-1"));
+  assert.equal(again.last("welcome").desk, "desk-1", "step 2: the DM's own welcome names the desk");
+  assert.ok(!JSON.stringify(again.got.filter((m) => m.t !== "welcome")).includes("desk-1"), "and no other frame does");
 });
 
 test("a save with no owner, or a damaged one, still loads and resumes by token", () => {
