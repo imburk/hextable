@@ -122,12 +122,19 @@ test("light: Bright Light 20 feet and Dim Light 20 more from the sphere, with a 
   assert.equal(at(8), "dark"); assert.equal(lightSources(s).filter((x) => x.fx).length, 0);
 });
 
-test("the party's light leaves out a sphere whose caster the DM keeps hidden from the players; the engine's own judgement keeps it", () => {
-  const s = yard();
-  ok(sphere(s));
-  s.entities.wizard.hidden = true; s.entities.wizard.side = "foe";
-  assert.equal(lightSources(s, { party: true }).filter((x) => x.fx).length, 0);
-  assert.equal(lightSources(s).filter((x) => x.fx).length, 1);
+test("a hidden caster's sphere lights the same cells for the party as a known caster's; the source names no creature", () => {
+  const lit = (hide) => {
+    const s = yard();
+    s.map.levels[0].light = "dark";
+    ok(sphere(s));
+    if (hide) { s.entities.wizard.hidden = true; s.entities.wizard.side = "foe"; }
+    const src = lightSources(s, { party: true }).filter((x) => x.fx);
+    assert.equal(src.length, 1);
+    assert.equal(src[0].id, undefined, "no creature named");
+    return [3, 7, 8, 11, 12].map((q) => lightAt(s, { q, r: 0, z: 0 }, lightSources(s, { party: true })));
+  };
+  assert.deepEqual(lit(true), lit(false));
+  assert.deepEqual(lit(true), ["bright", "bright", "dim", "dim", "dark"]);
 });
 
 test("a roll that is refused changes nothing: no object lit, no bonus action spent, the sphere where it was", () => {
