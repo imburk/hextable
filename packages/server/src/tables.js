@@ -1177,5 +1177,7 @@ export function createTables({ load = () => [], save = () => {}, loadHistory = (
     save(t);
     return true;
   }
-  return { connect, setOwner, exportHistory, historyFailed, member, keepsAsset, get: tableFor, has: (code) => taken(code), sweep, evict, size: () => tables.size, savedSize: () => tables.size + known.size, archivedSize: () => archivedCodes.size, activeSize: activeCount, stats };
+  // The game as `member` is sent it, built inside the table's homebrew like every other view (for assets-http.js, which reads the files it names).
+  const viewOf = (table, member) => engine.view(table, table.state, { role: member.role, userId: member.id });
+  return { connect, setOwner, exportHistory, historyFailed, member, viewOf, keepsAsset, get: tableFor, has: (code) => taken(code), sweep, evict, size: () => tables.size, savedSize: () => tables.size + known.size, archivedSize: () => archivedCodes.size, activeSize: activeCount, stats };
 }
