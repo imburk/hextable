@@ -93,3 +93,20 @@ test("a follower that falls into a pit mid-column halts the column at that tick,
   assert.equal(lead[0].path[0].q, 4);
   assert.equal(r.events.slice(0, i).at(-1).id, "rogue", "the rogue's own step is the last before it");
 });
+
+test("a follower's cell is never one another creature stands on: it goes through an ally in its way to the first place it can stop (a sleeper there made the move refuse, #1262)", () => {
+  const s = game([["fighter", 6, 0], ["rogue", -2, 0], ["cleric", -1, 0], ["wizard", 0, 0]]);
+  ok(apply(s, { type: "follow", actor: "cleric", leader: null }, DM));      // the cleric stays where it is, in the rogue's way
+  ok(apply(s, { type: "follow", actor: "wizard", leader: null }, DM));
+  const r = ok(apply(s, { type: "move", actor: "fighter", to: { q: 12, r: 0 } }, PAT));
+  const stood = Object.fromEntries(["fighter", "rogue", "cleric", "wizard"].map((id) => [id, at(s, id)]));
+  Object.assign(stood, { fighter: { q: 6, r: 0 }, rogue: { q: -2, r: 0 }, cleric: { q: -1, r: 0 }, wizard: { q: 0, r: 0 } });
+  for (const e of r.events.filter((x) => x.type === "moved")) {
+    stood[e.id] = e.path.at(-1);
+    const cs = Object.values(stood).map((h) => `${h.q},${h.r}`);
+    assert.equal(new Set(cs).size, cs.length, `after ${e.id}'s move nobody shares a cell: ${cs}`);
+  }
+  const cells = ["fighter", "rogue", "cleric", "wizard"].map((id) => `${at(s, id).q},${at(s, id).r}`);
+  assert.equal(new Set(cells).size, 4, `nobody shares a cell: ${cells}`);
+  assert.ok(at(s, "rogue").q > 0, "and the rogue came on past them");
+});

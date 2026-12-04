@@ -425,7 +425,9 @@ function march(s, leader, walked, ev, { cap = 0 } = {}) {
     if (!up(f) || !best || !through) { unfollow(s, f, ev, "couldn't keep up"); continue; }
     if (best.k !== key(f.pos)) {
       const had = !!s.encounter;
-      const one = cap ? { max: cap, tag: walked.length - 1 } : {};
+      // One cell, but never a stop on a cell another creature stands on (an ally is passed through, not stood on): it goes on to the first place it can stop.
+      const stop = cap ? route(reach, best.k).findIndex((st) => reach.get(key(st.h))?.canStop) + 1 : 0;
+      const one = cap ? { max: Math.max(cap, stop || Infinity), tag: walked.length - 1 } : {};
       const w = lurkers.length ? walkKnown(s, f, best.k, ev, false, null, (o) => unseenBy(s, o, f) && hostile(o, f), reach, lurkers, true, one)
         : walk(s, f, reach, best.k, ev, false, undefined, null, one);
       if (!had && s.encounter) return cap ? 'stop' : undefined;   // it walked into a fight: the rest were brought up when it started
