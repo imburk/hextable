@@ -479,7 +479,8 @@ function shownMap(state) {
   const map = state.map, rule = sightRule(state), pv = partyView(state), mem = rule === 'rooms' ? null : memoryOf(map);
   const sig = `${rule}|${pv.n}|${barriers(map).sig}|${map.regions.map((r) => `${r.id}:${r.revealed ? 1 : 0}:${r.hexes.length}`).join()}|${map.levels.map((l) => `${Object.keys(l.tiles).length}:${l.name}:${l.z}:${l.image ? JSON.stringify(l.image) : ''}`).join()}` +
     (mem ? `|${[...mem.tiles.values()].reduce((a, x) => a + x.size, 0)}|${JSON.stringify(mem.objects)}` : '') +
-    `|${map.objects.filter(isPile).map((o) => `${o.id}:${JSON.stringify(o.contents ?? null)}`).join()}`;      // what lies on a pile (E17)
+    `|${map.objects.filter(isPile).map((o) => `${o.id}:${JSON.stringify(o.contents ?? null)}`).join()}` +      // what lies on a pile (E17)
+    `|${map.objects.filter((o) => o.outlined).map((o) => `${o.id}:${o.outlined.colour}`).join()}`;      // an outline (Faerie Fire) comes and goes without the party's sight changing
   const had = mapCache.get(map);
   if (had?.sig === sig) return had;
   const stateOf = (o) => (rule === 'rooms' || pv.objects.has(o.id) ? o.state : mem.objects[o.id]);       // undefined: not known
@@ -515,6 +516,8 @@ function shownMap(state) {
         const out = { id: o.id, def: o.def, level: o.level, at: structuredClone(o.at), state: stateOf(o) };
         for (const k of ['edge', 'seg', 'name', 'key']) if (o[k] !== undefined) out[k] = structuredClone(o[k]);
         if (o.to && levels.some((l) => l.tiles[col(o.to)] && (o.to.z === undefined || l.z === o.to.z))) out.to = structuredClone(o.to);
+        // An outline (Faerie Fire) is light everyone can see, so its colour is sent, only while the party is sent this object in view now (a remembered one may have lost it unseen), never `dim` or the spell (#1285).
+        if (o.outlined && (rule === 'rooms' || pv.objects.has(o.id))) out.outlined = { colour: o.outlined.colour };
         // What lies on a pile (E17), only while it is in view: what each thing is, never its charges, and never
         // what was dropped unseen. A pile remembered (under los and light) is sent without it, since what is
         // there may have changed unseen.

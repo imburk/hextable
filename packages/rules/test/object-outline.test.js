@@ -102,7 +102,9 @@ test("an object that is worn or carried is left, with a note to the DM; one the 
     const t = notes(r).map((e) => e.text).join("\n");
     assert.ok(/worn or carried/.test(t) && /not found yet/.test(t), t);
     const seen = playerView(s, { role: "player", userId: "ana" });
-    assert.ok(!JSON.stringify(seen).includes("outlined"), "players are sent no outline field");
+    const sent = (v, id) => v.map.objects.find((o) => o.id === id);
+    assert.deepEqual(sent(seen, "ok").outlined, { colour: "#5b6fb5" }, "the colour of a sent object, nothing more");
+    assert.ok(!sent(seen, "hid") && !JSON.stringify(seen).includes("dim\":10"), "a hidden-state object is not sent at all, and nowhere is dim sent");
   } finally { delete CONTENT.objects[HIDDEN.id]; }
 });
 
@@ -189,4 +191,31 @@ test("an object outlined and then put in a hidden state sheds no light: the lit 
     assert.equal(lightAt(s, { q: 5, r: 0, z: 0 }), "dark", "its light would show where it is");
     assert.equal(lightAt(s, { q: 5, r: 0, z: 0 }), lightAt(s, { q: -5, r: 0, z: 0 }), "the same as a bare cell");
   } finally { delete CONTENT.objects[HIDDEN.id]; }
+});
+
+// #1285: an outline is light everyone can see. Its colour is sent with an object the party is sent, only while it is in view, never `dim` or the spell.
+const P = { role: "player", userId: "ana" };
+const sentObj = (s, id) => playerView(s, P).map.objects.find((o) => o.id === id);
+test("players are sent an outline's colour on an object in view; it changes with the colour and goes with the spell", () => {
+  const s = yard([obj("a", "crate", 4, 0, "standing"), obj("plain", "crate", 12, 5, "standing")]);
+  assert.equal(sentObj(s, "a").outlined, undefined, "nothing before the spell");
+  ok(fire(s));
+  assert.deepEqual(sentObj(s, "a").outlined, { colour: "#5b6fb5" }, "the colour alone: no dim, no spell");
+  assert.equal(sentObj(s, "plain").outlined, undefined, "an object the spell did not reach");
+  get(s, "a").outlined.colour = "#8844cc";
+  assert.deepEqual(sentObj(s, "a").outlined, { colour: "#8844cc" }, "a change of colour is not served from the cache");
+  ok(apply(s, { type: "endEffect", effect: live(s).id }, DM));
+  assert.equal(sentObj(s, "a").outlined, undefined, "gone with the spell");
+});
+
+test("under the light rule an object remembered but not in view is sent without its outline, and one never seen is not sent", () => {
+  const s = yard([obj("a", "crate", 4, 0, "standing"), obj("unseen", "crate", 9, 3, "standing")]);
+  s.map.levels[0].light = "dark"; s.settings.sight = "light";
+  s.map.seen = { tiles: { g: ["4,0"] }, objects: { a: "standing" } };
+  get(s, "a").outlined = { colour: "#5b6fb5", dim: 0, fx: ["x"] };
+  get(s, "unseen").outlined = { colour: "#5b6fb5", dim: 0, fx: ["x"] };
+  const a = sentObj(s, "a");
+  assert.ok(a, "remembered, so sent");
+  assert.equal(a.outlined, undefined, "but not its outline: it may have ended unseen");
+  assert.equal(sentObj(s, "unseen"), undefined);
 });
