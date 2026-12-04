@@ -31,7 +31,7 @@ export function untrainedCasterLine(sheet) {
   } catch { return ''; }
 }
 // The DM's three choices for such a character (issue 1260; nothing changes until one is picked). The rule in plain words, shown next to them:
-export const ARMOUR_RULE = 'Armor Training (SRD 5.2.1): armour you lack training with gives Disadvantage on any D20 Test that uses Strength or Dexterity, and you can not cast spells while you wear it.';
+export const ARMOUR_RULE = 'Armor Training (SRD 5.2.1): armour you are not trained in gives Disadvantage on any D20 Test that uses Strength or Dexterity, and you can not cast spells while you wear it.';
 export const ARMOUR_CHOICES = [['off', 'Take the armour off', 'it stays in the character\'s pack, not worn'], ['train', 'Mark them trained in it', 'a house rule: the DM grants training in that armour\'s category'], ['keep', 'Leave them in it', 'as the rules say: no spells while it is worn']];
 // The suit worn without training that bars a caster: { name, category, item? } (item: the sheet's magic item id when the suit is one), else null.
 export function untrainedSuit(sheet) {
@@ -191,7 +191,7 @@ export function initImport({ act, toast, getState, getSelected, id = 'fgi' }) {
         <p><b>${esc(sh.name)}</b>, ${esc(builtAs(sh))}${sh.subclass ? ` (${esc(subclassShown(rep, sh.subclass))})` : ''}</p>
         ${speciesShown(rep) ? `<p id="fgi-species">Species: <b>${esc(speciesShown(rep))}</b></p>` : ''}
         ${untrained ? `<p class="fgi-error" id="fgi-untrained" role="alert">${esc(untrained)}</p>` : ''}
-        ${suit ? `<fieldset class="fgi-armour" id="fgi-armour"><legend>What should ${esc(sh.name)} do about the ${esc(suit.name)}? Pick one.</legend><p class="note">${esc(ARMOUR_RULE)}</p>${ARMOUR_CHOICES.map(([v, t, w]) => `<label class="fgi-armour-opt"><input type="radio" name="fgi-armour" value="${v}"${cur.armourChoice === v ? ' checked' : ''}> <b>${esc(t)}</b>: ${esc(w)}.</label>`).join('')}</fieldset>` : ''}
+        ${suit ? `<fieldset class="fgi-armour" id="fgi-armour" style="margin:0 0 8px;padding:8px 10px;border:1px solid currentColor;border-radius:6px;min-width:0"><legend>What should ${esc(sh.name)} do about the ${esc(suit.name)}? Pick one.</legend><p class="note">${esc(ARMOUR_RULE)}</p>${ARMOUR_CHOICES.map(([v, t, w]) => `<label class="fgi-armour-opt" style="display:flex;gap:8px;align-items:flex-start;margin:6px 0"><input style="width:22px;height:22px;flex:none;margin:0" type="radio" name="fgi-armour" value="${v}"${cur.armourChoice === v ? ' checked' : ''}> <span><b>${esc(t)}</b>: ${esc(w)}.</span></label>`).join('')}</fieldset>` : ''}
         ${hbLines.length ? `<ul class="fgi-list" id="fgi-homebrew-subclass">${hbLines.map((l) => `<li>${esc(l)}</li>`).join('')}</ul>` : ''}
         <p class="note">Mapped: ${esc(imported.join(' · ') || 'nothing besides class, level and ability scores')}.${spellTiers ? ` Spells by how far the engine plays them: ${esc(spellTiers)}.` : ''} The engine works out Hit Points, Armor Class and the rest from this sheet; they are not copied from the file.</p>
         ${rep.loadable ? '' : `<p class="fgi-error" role="alert">This sheet cannot be played yet: ${esc((rep.problems ?? []).join(' '))}</p>`}</section>`,
