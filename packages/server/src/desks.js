@@ -15,9 +15,9 @@
 //   desks.has(id), desks.ids()
 //   Step 4 (devices and getting back in):
 //   desks.identify(credential)    -> { desk, device } | null   device is the device id, or null for the desk's own key; notes when it was last seen
-//   desks.pairAsk(id)             -> { code, expires } | null  a 6-digit pairing code for a signed-in desk, valid PAIR_TTL_MS, one use; held as a salted hash
-//   desks.redeem(code, { label, locked }) -> { desk, deviceId, key } | null   a new device with a key of its own; the code is spent. `locked(deskId)`: codes of a locked desk never match
-//   desks.pairLive()              -> [deskId]                   desks that hold a live code now (a bad guess is charged to each of them)
+//   desks.pairAsk(id)             -> { code, expires } | null  a 9-digit pairing code for a signed-in desk (3 digits that name the desk's code, then 6 secret ones), valid PAIR_TTL_MS, one use; the secret is held as a salted hash
+//   desks.redeem(code, { label, locked, missed }) -> { desk, deviceId, key } | null   a new device with a key of its own; the code is spent. `locked(deskId)`: codes of a locked desk never match.
+//                                                  On a miss `missed(deskIds)` is told the desks whose live code carries the typed 3 digits (none for an unknown part), so only they are charged
 //   desks.deviceList(credential)  -> [{ id, label, added, seen, via, current }] | null   the desk's devices, the asker's own marked; no key material
 //   desks.signOutOthers(credential) -> { removed, key? } | null   every other device removed, the desk key replaced; `key` is the new desk key when the asker held the desk key
 //   desks.rescueRequest(id)       -> { code, expires }          a one-use rescue request in its own file beside the store (scripts/desk-rescue.mjs); redeem finds it
@@ -45,7 +45,10 @@ const makeId = () => randomBytes(12).toString("base64url");
 const cleanLabel = (s) => String(s ?? "").replace(/[\u0000-\u001f]/g, "").trim().slice(0, 40);
 const codeHash = (salt, code) => createHash("sha256").update(salt).update(":").update(String(code)).digest();
 const makeCode = () => String(randomInt(0, 1_000_000)).padStart(6, "0");
-const PAIR_CODE = /^[0-9]{6}$/;
+const PAIR_CODE = /^[0-9]{9}$/;            // 3 digits that say which live code is meant (a tag, not a secret), then 6 that are the secret
+const TAG = /^[0-9]{3}$/;
+const makeTag = () => String(randomInt(0, 1000)).padStart(3, "0");
+const DUMMY_SALT = "0000000000000000";
 const isHash = (h) => typeof h === "string" && /^[0-9a-f]{64}$/.test(h);
 
 export function createDesks({ dir, now = Date.now, log = (line) => console.error(line), readOnly = false }) {
@@ -161,9 +164,13 @@ export function createDesks({ dir, now = Date.now, log = (line) => console.error
     pairAsk(id) {
       const d = find(id);
       if (!d || d.devices.length >= MAX_DESK_DEVICES) return null;
-      const code = makeCode(), salt = randomBytes(8).toString("hex");
-      pairing.set(id, { salt, hash: codeHash(salt, code).toString("hex"), expires: now() + PAIR_TTL_MS });
-      return { code, expires: now() + PAIR_TTL_MS };
+      const secret = makeCode(), salt = randomBytes(8).toString("hex");
+      pairing.delete(id);
+      const taken = new Set([...pairing.values()].map((p) => p.tag));
+      let tag = makeTag();
+      while (taken.has(tag)) tag = makeTag();
+      pairing.set(id, { tag, salt, hash: codeHash(salt, secret).toString("hex"), expires: now() + PAIR_TTL_MS });
+      return { code: tag + secret, expires: now() + PAIR_TTL_MS };
     },
     // The codes that could be typed right now: those asked for in memory and the rescue requests in the folder. Each is { desk, salt, hash, expires, spend() }.
     // A rescue file that is out of date or does not have the shape is removed; at most MAX_RESCUE_FILES are read.
@@ -172,36 +179,39 @@ export function createDesks({ dir, now = Date.now, log = (line) => console.error
         const out = [];
         for (const [desk, p] of [...pairing]) {
           if (p.expires <= now() || !find(desk)) { pairing.delete(desk); continue; }
-          out.push({ desk, salt: p.salt, hash: p.hash, spend: () => { pairing.delete(desk); }, via: "pairing code" });
+          out.push({ desk, tag: p.tag, salt: p.salt, hash: p.hash, spend: () => { pairing.delete(desk); }, via: "pairing code" });
         }
         let names = [];
         try { names = readdirSync(dir).filter((n) => RESCUE_FILE.test(n)).slice(0, MAX_RESCUE_FILES); } catch { /* no folder: no requests */ }
         for (const n of names) {
           let r = null;
           try { r = JSON.parse(readFileSync(join(dir, n), "utf8")); } catch { /* damaged: dropped below */ }
-          const ok = r && typeof r.desk === "string" && typeof r.salt === "string" && isHash(r.hash) && Number(r.expires) > now();
+          const ok = r && typeof r.desk === "string" && typeof r.salt === "string" && TAG.test(r.tag) && isHash(r.hash) && Number(r.expires) > now();
           if (!ok) { if (!readOnly) { try { unlinkSync(join(dir, n)); } catch { /* left for the next sweep */ } } continue; }
           if (!find(r.desk)) continue;
-          out.push({ desk: r.desk, salt: r.salt, hash: r.hash, spend: () => { unlinkSync(join(dir, n)); }, via: "desk rescue" });
+          out.push({ desk: r.desk, tag: r.tag, salt: r.salt, hash: r.hash, spend: () => { unlinkSync(join(dir, n)); }, via: "desk rescue" });
         }
         return out;
       };
       return {
-        pairLive: () => [...new Set(live().map((c) => c.desk))],
-        // The typed code is hashed with every live code's salt and compared with no early exit. A code of a locked desk never matches. A request's file
-        // must be removed before the device is made, so a code that cannot be spent is never used.
-        redeem(code, { label, locked = () => false } = {}) {
+        // The first three digits pick the live codes that carry them (usually one); the last six are hashed with each such code's salt and compared with
+        // no early exit. A tag no live code carries is hashed once against a dummy, so it costs the same as a wrong secret and is refused the same way.
+        // A code of a locked desk never matches. A request's file must be removed before the device is made, so a code that cannot be spent is never used.
+        redeem(code, { label, locked = () => false, missed = () => {} } = {}) {
           const all = live();
           const typed = typeof code === "string" && PAIR_CODE.test(code) ? code : null;
+          const tag = typed ? typed.slice(0, 3) : null, secret = typed ? typed.slice(3) : "x";
+          const aimed = all.filter((c) => c.tag === tag);
           let hit = null;
-          for (const c of all) {
-            const same = timingSafeEqual(codeHash(c.salt, typed ?? "x"), Buffer.from(c.hash, "hex")) && typed !== null;
+          for (const c of aimed.length ? aimed : [{ salt: DUMMY_SALT, hash: "0".repeat(64) }]) {
+            const same = timingSafeEqual(codeHash(c.salt, secret), Buffer.from(c.hash, "hex")) && typed !== null && aimed.length > 0;
             if (same && !locked(c.desk) && !hit) hit = c;
           }
-          if (!hit) return null;
+          const miss = () => { try { missed([...new Set(aimed.map((c) => c.desk))]); } catch { /* the charge is not worth failing for */ } return null; };
+          if (!hit) return miss();
           const d = find(hit.desk);
-          if (!d || d.devices.length >= MAX_DESK_DEVICES) return null;
-          try { hit.spend(); } catch (err) { say("spend", err); return null; }
+          if (!d || d.devices.length >= MAX_DESK_DEVICES) return miss();
+          try { hit.spend(); } catch (err) { say("spend", err); return miss(); }
           const made = this.addDevice(hit.desk, { label, via: hit.via });
           return made ? { desk: hit.desk, ...made } : null;
         },
@@ -209,12 +219,15 @@ export function createDesks({ dir, now = Date.now, log = (line) => console.error
         rescueRequest(id) {
           if (!find(id) || locked) throw new Error("no such desk");
           const names = readdirSync(dir).filter((n) => RESCUE_FILE.test(n));
-          const code = makeCode(), salt = randomBytes(8).toString("hex"), name = `desk-rescue-${randomBytes(8).toString("hex")}.json`;
+          const secret = makeCode(), salt = randomBytes(8).toString("hex"), name = `desk-rescue-${randomBytes(8).toString("hex")}.json`;
           const expires = now() + PAIR_TTL_MS;
-          for (const n of names) { try { const r = JSON.parse(readFileSync(join(dir, n), "utf8")); if (!(Number(r.expires) > now())) unlinkSync(join(dir, n)); } catch { /* left alone */ } }
-          writeFileSync(join(dir, name + ".tmp"), JSON.stringify({ desk: id, salt, hash: codeHash(salt, code).toString("hex"), expires }), { mode: 0o600 });
+          const taken = new Set([...pairing.values()].map((p) => p.tag));       // this process's codes only; a clash with another process's is told apart by the secret
+          for (const n of names) { try { const r = JSON.parse(readFileSync(join(dir, n), "utf8")); if (!(Number(r.expires) > now())) unlinkSync(join(dir, n)); else taken.add(r.tag); } catch { /* left alone */ } }
+          let tag = makeTag();
+          while (taken.has(tag)) tag = makeTag();
+          writeFileSync(join(dir, name + ".tmp"), JSON.stringify({ desk: id, tag, salt, hash: codeHash(salt, secret).toString("hex"), expires }), { mode: 0o600 });
           renameSync(join(dir, name + ".tmp"), join(dir, name));
-          return { code, expires };
+          return { code: tag + secret, expires };
         },
       };
     })(),
