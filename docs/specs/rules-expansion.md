@@ -3412,3 +3412,10 @@ Both premises of the issue held on main (a test failed for each). Rule: a condit
 3. **Leaks.** The inscriber's Invisibility ending is the same `effectEnd` as before, filtered by `view.js`. `packages/server/test/twin-rune-dealer.test.js`: a hidden goblin inscribes a rune and is Invisible; the party's fighter walks onto it; every player is sent the same bytes whether the inscriber is alive or dead (against a world where it is gone). It fails without the change (the Invisibility is not ended in the hidden world, which the test asserts).
 4. **Tests.** `packages/rules/test/glyph-of-warding.test.js`: the rune ends its inscriber's Invisibility and Sanctuary (the inscriber outside the Sphere); a removed inscriber still lets it go off.
 5. **Sanctuary's `manual` text** now names only what the DM still ends: damage the DM sets and any the engine does not trace to the warded creature.
+
+### Build notes: an open Short Rest, players spend their own Hit Point Dice (#1238, part 1)
+
+1. `shortRest` takes `open: true` (boolean, DM only): all it did before, and then `s.restOpen = { ids }` names the creatures that finished it above 0 HP. `spendHitDie { id }` (the DM, or the player of `id`) spends one die by the same roll and heal as `shortRest`'s `spend` (`spendDie`, engine/rests.js), refused with no rest open, for a creature not named, at 0 HP or with 0 dice left. `closeRest` (DM) closes it.
+2. It also closes on a fight starting (`startEncounter`), a Long Rest, `advanceTime`, `timePasses` (a long casting or study) and the next `shortRest`. A 1-minute cast and Stabilize leave it open.
+3. Players are sent `restOpen: { ids }` with the creatures they do not know of left out (view.js, `STATE_FIELDS`). `id` is not scrubbed by `dispatch`, so `spendHitDie` refuses an unknown creature itself with `No such creature.`; `twin-rest.test.js`.
+4. No state version bump: the field is optional and absent means no rest is open.

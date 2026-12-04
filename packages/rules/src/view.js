@@ -351,6 +351,9 @@ function scrub(x, hidden) {
 }
 const hiddenIds = (state) => new Set(Object.keys(state.entities).filter((id) => classify(state, id) === 'hidden'));
 
+// An open Short Rest: only the creatures of it that the party knows of (#1238).
+const restField = (state) => (Array.isArray(state.restOpen?.ids) ? { restOpen: { ids: state.restOpen.ids.filter((id) => typeof id === 'string' && Object.hasOwn(state.entities, id) && classify(state, id) === 'open') } } : {});
+
 export function playerView(state) {
   const entities = {}, hidden = hiddenIds(state), alias = zoneAliases(state);
   for (const [id, e] of Object.entries(state.entities)) {
@@ -381,6 +384,7 @@ export function playerView(state) {
     // No `seq`: it counts creatures as they are added, so it would tick when the DM adds a hidden one.
     version: state.version, clock: state.clock,
     settings: sentFields(state.settings ?? {}, SETTING_FIELDS),
+    ...restField(state),
     map: structuredClone(shownMap(state).doc),
     entities,
     encounter: viewEncounter(state),

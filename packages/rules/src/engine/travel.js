@@ -423,6 +423,7 @@ function sigil(s, a, ctx, ev) {
 // `advanceTime` moves it (the dying roll their saves, the dawns pass, what ran out ends). It is here, not in casting.js, because both import this module and neither imports the other.
 export function timePasses(s, ev, minutes) {
   if (!Number.isFinite(s.clock)) return;
+  delete s.restOpen;                                       // an open Short Rest ends when time passes (#1238)
   const from = s.clock;
   deathSavesOver(s, minutes, ev);
   s.clock += minutes;

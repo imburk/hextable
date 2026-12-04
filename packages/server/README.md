@@ -354,6 +354,7 @@ new class's prerequisites are checked by `validate`. The record of such a charac
 `classes [{ id, level, subclass? }]`, `hitDice` (a count by die size, when there are several sizes)
 and `spellAbil` (spell id to ability, for spells of a class whose ability is not `castAbil`); the
 creature carries `hdBy` (Hit Dice left by size) beside `hd`. `shortRest` `spend` spends the largest
+dice first. `shortRest` with `open: true` keeps the rest open (`restOpen: { ids }` is sent to players, hidden creatures left out): `spendHitDie { id }` (the DM or that creature's player) spends one die, `closeRest` (DM) closes it; a fight, a Long Rest or time passing closes it too.
 dice first. A feature both classes have is played under the later class's id in front
 (`bard-spellcasting`, `paladin-channel-divinity`), with its own uses and `choices` key.
 

@@ -6,7 +6,8 @@ import { lintRecord } from '../content/schema.js';
 import { fadeOnRest, tick } from '../durations.js';
 import { rewardActions } from '../rewards.js';
 import { attuneProblem, derive, itemName } from '../derive.js';
-import { ent, fail, featOf, hpOpts, mod } from './shared.js';
+import { control, ent, fail, featOf, hpOpts, mod } from './shared.js';
+import { unknown } from '../vision.js';
 import { deathSavesOver, heal } from './rolls.js';
 import { newProblems, remake, tryLand } from './sheets.js';
 import { vanish } from './resolve.js';
@@ -47,6 +48,17 @@ export function dawn(s, from, ev, who = Object.values(s.entities)) {
   }
   if (daily.length) ev.push({ type: 'manual', actor: null, name: 'Dawn', partial: true,
     text: `Dawn${n > 1 ? ` (${n} of them)` : ''}: uses that come back once a dawn are the DM's to restore, as the engine does not track them: ${daily.join(', ')}.` });
+}
+
+// One Hit Point Die spent at a Short Rest (SRD): the largest left first (the one a player would spend), the die plus the Constitution
+// modifier, at least 1. The DM's `spend` on `shortRest` and a player's `spendHitDie` both come here. The caller has checked the dice
+// and the Hit Points.
+function spendDie(s, e, ev) {
+  e.hd--;
+  const size = e.hdBy ? Math.max(...Object.keys(e.hdBy).filter((d) => e.hdBy[d] > 0).map(Number)) : e.hitDie;
+  if (e.hdBy) e.hdBy[size]--;
+  const r = roll(s, `1d${size}`);
+  heal(s, e, Math.max(1, r.total + mod(e.abil.con)), ev, { dice: r.dice, bonus: mod(e.abil.con), by: e.id });
 }
 
 export const handlers = {
@@ -91,6 +103,7 @@ export const handlers = {
       else if (ex) { delete e.cond.exhaustion; ev.push({ type: 'condEnd', id: e.id, cond: 'exhaustion' }); }
     }
     fadeOnRest(s, ev, rested);                                           // a penalty that fades at each Long Rest (Raise Dead)
+    delete s.restOpen;
     const from = s.clock;
     s.clock += 480;
     ev.push({ type: 'rest' });
@@ -128,6 +141,7 @@ export const handlers = {
       (Array.isArray(a.ids) && a.ids.length > 0 && a.ids.length <= 500) || fail('Name who rests.');
       who = [...new Set(a.ids)].map((id) => ent(s, id)).filter((x) => !x.dead);
     }
+    (a.open === undefined || typeof a.open === 'boolean') || fail('Say whether the rest stays open.');
     const spend = a.spend ?? {}, recover = a.recover ?? {};
     (spend && typeof spend === 'object' && recover && typeof recover === 'object') || fail('Say how many Hit Point Dice each spends.');
     // Everything is checked before anything changes.
@@ -162,16 +176,11 @@ export const handlers = {
     }
     deathSavesOver(s, 60, ev);                                           // the dying roll their saves through the hour (a 20 wakes one, still too late for this rest's dice)
     who = who.filter((x) => !x.dead);
+    const up = [];                                                         // who finished the rest above 0 Hit Points
     for (const e of who) {
       if (e.hp <= 0) { ev.push({ type: 'manual', actor: e.id, name: 'Short Rest', text: `${e.name} is at 0 Hit Points and can't take a Short Rest.` }); continue; }
-      for (let i = 0; i < (spend[e.id] ?? 0); i++) {
-        e.hd--;
-        // Of Hit Dice of several sizes, the largest left first: the one a player would spend.
-        const size = e.hdBy ? Math.max(...Object.keys(e.hdBy).filter((d) => e.hdBy[d] > 0).map(Number)) : e.hitDie;
-        if (e.hdBy) e.hdBy[size]--;
-        const r = roll(s, `1d${size}`);
-        heal(s, e, Math.max(1, r.total + mod(e.abil.con)), ev, { dice: r.dice, bonus: mod(e.abil.con), by: e.id });
-      }
+      for (let i = 0; i < (spend[e.id] ?? 0); i++) spendDie(s, e, ev);
+      up.push(e.id);
       for (const f of e.feats ?? []) {
         if (f.relentless) delete e.uses[f.id];                              // Relentless Rage's DC is 10 again
         if (!f.uses) continue;
@@ -220,11 +229,34 @@ export const handlers = {
     ev.push({ type: 'rest', short: true });
     dawn(s, from, ev);
     tick(s, ev);
+    // Another Short Rest ends the one before; an `open` one stays open for Hit Point Dice (`spendHitDie`) until it is closed (docs/specs/rules-expansion.md).
+    delete s.restOpen;
+    if (a.open) s.restOpen = { ids: up };
+  },
+  // While a Short Rest is open a creature that rested spends its Hit Point Dice one at a time (SRD: it decides after each roll). { type: 'spendHitDie', id }
+  // The DM, or the player of that creature. `id` is not one of the fields `dispatch` scrubs for players, so a creature the party does not know of is
+  // refused here in the words an id that is nothing gets.
+  spendHitDie(s, a, ctx, ev) {
+    const e = typeof a.id === 'string' && Object.hasOwn(s.entities, a.id) ? s.entities[a.id] : null;
+    (e && (ctx.role === 'dm' || !unknown(s, e))) || fail('No such creature.');
+    control(s, e, ctx);
+    s.restOpen || fail('No rest is open.');
+    s.restOpen.ids.includes(e.id) || fail(`${e.name} isn't resting.`);
+    e.hp > 0 || fail(`${e.name} is at 0 Hit Points and can't spend Hit Point Dice.`);
+    (e.hd ?? 0) > 0 || fail(`${e.name} has 0 Hit Point Dice left.`);
+    spendDie(s, e, ev);
+  },
+  // The DM closes the open Short Rest.
+  closeRest(s, a, ctx) {
+    ctx.role === 'dm' || fail('Only the DM can close a rest.');
+    s.restOpen || fail('No rest is open.');
+    delete s.restOpen;
   },
   advanceTime(s, a, ctx, ev) {
     ctx.role === 'dm' || fail('Only the DM can advance time.');
     !s.encounter || fail('Time moves in rounds during a fight.');
     a.minutes > 0 || fail('Time only moves forward.');
+    delete s.restOpen;
     const from = s.clock;
     deathSavesOver(s, a.minutes, ev);                                    // each creature dying in the party rolls a save per 6 seconds that pass, told before the time is
     s.clock += a.minutes;
