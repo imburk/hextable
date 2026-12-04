@@ -240,7 +240,7 @@ export const handlers = {
     const e = typeof a.id === 'string' && Object.hasOwn(s.entities, a.id) ? s.entities[a.id] : null;
     (e && (ctx.role === 'dm' || !unknown(s, e))) || fail('No such creature.');
     control(s, e, ctx);
-    s.restOpen || fail('No rest is open.');
+    Array.isArray(s.restOpen?.ids) || fail('No rest is open.');
     s.restOpen.ids.includes(e.id) || fail(`${e.name} isn't resting.`);
     e.hp > 0 || fail(`${e.name} is at 0 Hit Points and can't spend Hit Point Dice.`);
     (e.hd ?? 0) > 0 || fail(`${e.name} has 0 Hit Point Dice left.`);

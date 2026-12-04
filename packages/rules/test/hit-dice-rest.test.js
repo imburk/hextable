@@ -130,3 +130,16 @@ test("a player is sent who may still spend, and never a creature they do not kno
   bad(apply(s, { type: "spendHitDie", id: ghost }, P), /^No such creature\.$/);
   assert.equal(playerView(game()).restOpen, undefined, "nothing open, nothing sent");
 });
+
+test("a casting of a minute closes it (the clock moves, `timePasses`); a malformed `restOpen` is no rest", () => {
+  const s = game();
+  s.entities.cleric.spells.push("identify");
+  ok(apply(s, { type: "shortRest", open: true }, DM));
+  const was = s.clock;
+  ok(apply(s, { type: "cast", actor: "cleric", spell: "identify", slot: 1 }, DM));
+  assert.equal(s.clock, was + 1);
+  assert.equal(s.restOpen, undefined, "a minute of casting ends the open rest");
+  s.restOpen = { ids: "fighter" };
+  bad(apply(s, { type: "spendHitDie", id: "fighter" }, P), /No rest is open/);
+  assert.equal(playerView(s).restOpen, undefined);
+});
