@@ -1,6 +1,11 @@
 // DM desks, step 3 (#1279, docs/specs/dm-desks.md): "My tables". A DM hosts; a fresh window of the same browser lists the desk's tables and opens one,
 // seated as the DM; a second window hosts a second table and the two windows sit at two tables; a fresh browser (no key) has no list. The desk key is
 // never in the page, the address or the console. Step 4 (#1281): Add a device shows a code, a second browser types it under Use a code and lists the tables, Devices lists both, and Sign out other devices ends the first browser's key. Checked at desktop size and at phone size with touch. Screenshots go to SMOKE_SHOTS when it is set.
+import { spawn } from 'node:child_process';
+import { createServer } from 'node:net';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { sleep, scenario, wait, waitShown, open, openMenu } from './lib.mjs';
 
 const shot = async (page, name) => { if (!process.env.SMOKE_SHOTS) return; await sleep(900); await page.screenshot({ path: `${process.env.SMOKE_SHOTS}/${name}.png` }); };
@@ -140,6 +145,30 @@ export default async function desks(browser, url) {
           if (!got.rows.some((r) => /this device/.test(r)) || !got.rows.every((r) => /Added/.test(r) && /last seen|not seen/.test(r)) || got.over) throw new Error(`the list is wrong: ${JSON.stringify(got)}`);
           await shot(n, `desks-devices-${label}`);
         });
+        await run.do('Remove on a listed device asks twice; that device loses its key and the others keep theirs', async () => {
+          // a third device, added from device 1 (which still holds the desk key)
+          await open(l, url); await waitShown(l, '#lobby-desk'); await press(l, '#desk-add'); await waitShown(l, '#desk-pairing');
+          const third = await l.evaluate(() => document.getElementById('desk-code').textContent.replace(/\s/g, ''));
+          const t3 = await (await mk()).newPage(); watch(t3, ' (device 3)');
+          await open(t3, url); await press(t3, '#pair-open'); await waitShown(t3, '#pair-form'); await t3.fill('#pair-code', third); await press(t3, '#pair-go');
+          await waitShown(t3, '#lobby-desk');
+          await open(n, url); await waitShown(n, '#lobby-desk'); await press(n, '#desk-devices');
+          await wait(n, () => document.querySelectorAll('#desk-devices-list li').length === 3);
+          const got = await n.evaluate(() => ({ btns: document.querySelectorAll('#desk-devices-list .dev-remove').length, h: document.querySelector('#desk-devices-list .dev-remove')?.getBoundingClientRect().height, over: document.documentElement.scrollWidth > innerWidth, html: document.getElementById('desk-devices-list').innerHTML }));
+          const key3 = await t3.evaluate(() => localStorage.getItem('hextable.desk'));
+          if (got.btns !== 1 || got.h < 44 || got.over) throw new Error(`the Remove buttons are wrong: ${JSON.stringify({ ...got, html: undefined })}`);   // only device 3: the first device and this one have none
+          if (got.html.includes(key3)) throw new Error('a key is in the list');
+          await shot(n, `desks-remove-${label}`);
+          await press(n, '#desk-devices-list li:nth-child(3) .dev-remove');
+          await wait(n, () => /Tap again/.test(document.querySelector('#desk-devices-list li:nth-child(3) .dev-remove').textContent));
+          if ((await n.evaluate(() => document.querySelectorAll('#desk-devices-list li').length)) !== 3) throw new Error('one tap removed it');
+          await press(n, '#desk-devices-list li:nth-child(3) .dev-remove');
+          await wait(n, () => document.querySelectorAll('#desk-devices-list li').length === 2);
+          await open(t3, url); await wait(t3, () => document.getElementById('lobby-desk').hidden && !document.getElementById('lobby-pair').hidden);
+          if (await t3.evaluate(() => localStorage.getItem('hextable.desk'))) throw new Error('the removed device still holds a key');
+          await open(l, url); await wait(l, () => document.querySelectorAll('#lobby-desk-list .desk-row').length === 1);
+          await t3.context().close();
+        });
         await run.do('Sign out other devices asks twice, then device 1 loses its key and device 2 keeps working', async () => {
           await press(n, '#desk-signout'); await wait(n, () => /Tap again/.test(document.getElementById('desk-signout').textContent));
           await press(n, '#desk-signout'); await wait(n, () => /Signed out 1 other device/.test(document.getElementById('desk-dev-msg').textContent));
@@ -152,6 +181,40 @@ export default async function desks(browser, url) {
         });
         if (seen.some((t) => /pairing code|\b\d{3} \d{3} \d{3}\b/.test(t) && t.includes(pairCode))) throw new Error('the pairing code was printed to the console');
       } finally { await one.close(); await two.close(); }
+    });
+    // #1293: the localhost rescue panel shows only where the server allows it. Its own server is started here with DESK_LOCALHOST_RESCUE=1 (the smoke server leaves it off).
+    await scenario(`desks: ${label}: the rescue panel is hidden on a server that does not allow it and signs a device in on one that does`, async (run) => {
+      const mk = () => browser.newContext({ viewport: vp, ...(touch && { hasTouch: true, isMobile: true }) });
+      const port = await new Promise((res) => { const srv = createServer(); srv.listen(0, '127.0.0.1', () => { const p = srv.address().port; srv.close(() => res(p)); }); });
+      const dir = mkdtempSync(join(tmpdir(), 'hextable-rescue-'));
+      const child = spawn(process.execPath, ['packages/server/src/index.js'], { cwd: process.cwd(), env: { ...process.env, PORT: String(port), DATA_DIR: dir, LIMIT_HOSTS: '1000', DESK_LOCALHOST_RESCUE: '1' }, stdio: 'ignore' });
+      const press = (page, sel) => (touch ? page.locator(sel).tap() : page.click(sel));
+      const ctxs = [];
+      try {
+        const base = `http://127.0.0.1:${port}/`;
+        for (let i = 0; i < 100; i++) { try { if ((await fetch(base + 'api/ping')).ok) break; } catch { /* not yet */ } await sleep(100); }
+        const dm = await mk(); ctxs.push(dm); const a = await dm.newPage(); run.watch(a, ' (DM)');
+        const code = await host(a, base, 'Smoke DM');
+        const lost = await mk(); ctxs.push(lost); const p = await lost.newPage(); run.watch(p, ' (no key)');
+        await run.do('a device with no key sees the panel, with the desk named by its table, and no overflow', async () => {
+          await open(p, base); await waitShown(p, '#lobby-rescue');
+          await wait(p, () => document.querySelectorAll('#rescue-list button').length === 1);
+          const got = await p.evaluate(() => ({ over: document.documentElement.scrollWidth > innerWidth, h: document.querySelector('#rescue-list button').getBoundingClientRect().height, text: document.getElementById('lobby-rescue').innerText }));
+          if (got.over || got.h < 44 || !/Smoke DM|Table/.test(got.text)) throw new Error(`the panel is wrong: ${JSON.stringify(got)}`);
+          await shot(p, `desks-rescue-${label}`);
+        });
+        await run.do('choosing the desk signs this device in and lists the table; the panel goes', async () => {
+          await press(p, '#rescue-list button');
+          await waitShown(p, '#lobby-desk'); await wait(p, () => document.querySelectorAll('#lobby-desk-list .desk-row').length === 1);
+          if ((await p.evaluate(() => document.querySelector('#lobby-desk-list .desk-row').dataset.code)) !== code) throw new Error('a different table');
+          if (await p.evaluate(() => !document.getElementById('lobby-rescue').hidden)) throw new Error('the panel stayed');
+        });
+        await run.do('the ordinary smoke server (rescue off) shows no panel', async () => {
+          const q = await (await mk()).newPage(); ctxs.push(q.context()); run.watch(q, ' (rescue off)');
+          await open(q, url); await sleep(900);
+          if (await q.evaluate(() => !document.getElementById('lobby-rescue').hidden)) throw new Error('the panel showed where rescue is off');
+        });
+      } finally { for (const c of ctxs) await c.close().catch(() => {}); try { process.kill(child.pid); } catch { /* gone */ } rmSync(dir, { recursive: true, force: true }); }
     });
     // Step 5 (#1282): a player loses their seat; the DM gives a new one; the player types it on another device. The code is on the DM's screen only.
     await scenario(`desks: ${label}: Give a new seat, I have a seat code`, async (run) => {
