@@ -2792,7 +2792,7 @@ test("legendary: a hidden legendary creature in a fight's order pauses the table
 // Two arms. Mind Invasion (a `manual` option: the DM's note, nothing is rolled or moved) passes. Pounce on a hidden creature of the party's side is a `todo`: the
 // `damage` event on a creature the party does not know of is sent with its id and `hp` (view.js `viewEvents`, case 'damage': the same for any hidden creature's blow on a
 // hidden one, not specific to legendary actions); the fix is in view.js, outside this issue's files.
-for (const [how, todo] of [["takes Mind Invasion", false], ["pounces on a hidden creature", "view.js sends a `damage` event on a target the party does not know of (id and hp); issue #1269 (DEBT T165)"]]) test(`legendary: a hidden dragon that skips and one that ${how} are sent the same bytes`, todo ? { todo } : {}, () => {
+for (const [how, todo] of [["takes Mind Invasion", false], ["pounces on a hidden creature", true]]) test(`legendary: a hidden dragon that skips and one that ${how} are sent the same bytes`, () => {
   const setup = (w) => {
     for (const [n, id] of [["Pat", "fighter"], ["Sam", "cleric"]]) w.state.entities[id].owner = w.ids[n];
     w.must({ type: "setting", key: "autoEngage", value: false });
@@ -2800,7 +2800,6 @@ for (const [how, todo] of [["takes Mind Invasion", false], ["pounces on a hidden
     w.must({ type: "spawn", monster: "adult-green-dragon", at: { q: 5, r: 3 }, name: "Verdigris" });
     w.must({ type: "spawn", monster: "goblin-warrior", at: { q: 2, r: 4 }, name: "Lurker" });
     w.must({ type: "spawn", monster: "goblin-warrior", at: { q: -4, r: 2 }, name: "Foe" });
-    w.state.entities[byName(w, "Lurker").id].side = "party";
     byName(w, "Lurker").hp = byName(w, "Lurker").maxHp = 900;
   };
   const dmStep = { by: "dm", act: (w) => (w.acts ? { type: "legendary", actor: byName(w, "Verdigris").id, ...(todo ? { option: "pounce", to: { q: 3, r: 3 }, target: byName(w, "Lurker").id } : { option: "mind-invasion" }) } : { type: "legendary", actor: byName(w, "Verdigris").id, skip: true }) };
@@ -2819,6 +2818,7 @@ for (const [how, todo] of [["takes Mind Invasion", false], ["pounces on a hidden
   }, { hide: (w) => { w.acts = true; } , plain: () => {} });
   assert.ok(r.hidden.w.state.entities[byName(r.hidden.w, "Verdigris").id].legend.acts > 0, "in the hidden world the dragon acted, for the DM");
   assert.equal(byName(r.plain.w, "Verdigris").legend.acts, 0, "in the other it skipped");
+  if (todo) assert.ok(byName(r.hidden.w, "Lurker").hp < 900, "in the hidden world the blow landed on the hidden Lurker");      // a foe the party knows nothing of: its damage event is not sent (#1269)
   assert.ok(JSON.stringify(r.hidden.raw.Pat).includes('"between":true'), "the pause is sent");
   for (const x of r.diffs) assert.fail(describe([x]));
 });

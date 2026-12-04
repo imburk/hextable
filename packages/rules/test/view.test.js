@@ -249,3 +249,26 @@ test("a condition's source gone from the game is sent as 'someone', not its id (
   assert.equal(c.grappled.holds[0].by, "someone");
   assert.ok(!JSON.stringify(view(s, PLAYER)).includes("m99"));
 });
+
+// #1269 (DEBT T165): every per-target event about a creature the party does not know of is left out, whoever hit it; one about a
+// creature of their own side is theirs to be told, hidden or not (a party creature is always known to its party).
+test("events: per-target events on a creature the party does not know of are dropped", () => {
+  const s = newGame(5);
+  s.entities.m2.hidden = true;
+  const about = (id) => [
+    { type: "damage", target: id, amount: 7, dtype: "slashing", hp: 3 },
+    { type: "heal", target: id, amount: 5, hp: 9 },
+    { type: "cond", id, cond: "prone" },
+    { type: "condEnd", id, cond: "prone" },
+    { type: "save", id, abil: "dex", dc: 13, roll: 9, total: 11, success: false },
+    { type: "tempHp", id, amount: 4 },
+    { type: "concentration", id },
+    { type: "attack", actor: "fighter", target: id, hit: true },
+    { type: "check", id, skill: "stealth", roll: 9, total: 11 },
+  ];
+  assert.deepEqual(viewEvents(about("m2"), s, PLAYER), []);
+  assert.deepEqual(viewEvents(about("m2").map((e) => ({ ...e, unseen: ["m2"] })), s, PLAYER), []);
+  assert.equal(viewEvents(about("fighter"), s, PLAYER).length > 0, true, "the control: the same events on a creature they know are sent");
+  s.entities.m2.side = "party";
+  assert.equal(viewEvents(about("m2"), s, PLAYER)[0].hp, 3, "a hidden creature of their own side is theirs");
+});

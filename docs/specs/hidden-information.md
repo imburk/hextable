@@ -142,6 +142,7 @@ a player sees what the DM would say out loud at a table.
 | `attack` by an Open creature | everything except `ac` when the target is Seen |
 | `attack` by a Seen creature | `actor`, `target`, `name`, `hit`, `crit`, `mode`, `why`, `opportunity`. No `rolls`, `nat`, `total`. `ac` only when the target is Open |
 | `damage`, `heal` | `amount`, `dtype`, `note` as is. `hp` becomes the 0 or 1 value and a `health` field is added when the target is Seen |
+| every per-target event (`damage`, `heal`, `cond`, `save`, `tempHp`, `check`, `attack`) | left out whenever its `id`, `actor` or `target` is a creature the party does not know of (#1269); a creature of their own side is always known |
 | `save` | Open creature saving: as is. Seen creature saving: `id`, `abil`, `success`, plus `dc` only when the caster is Open |
 | `deathSave` | as is (only player characters make them) |
 | `encounterStart`, `joined` | `init` and `dex` removed for Seen creatures |
