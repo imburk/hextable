@@ -219,3 +219,13 @@ test("under the light rule an object remembered but not in view is sent without 
   assert.equal(a.outlined, undefined, "but not its outline: it may have ended unseen");
   assert.equal(sentObj(s, "unseen"), undefined);
 });
+
+test("a foe's outline is sent in the default blue, the party's own in its caster's colour", () => {
+  const s = yard([obj("a", "crate", 4, 0, "standing")]);
+  ok(fire(s));
+  get(s, "a").outlined.colour = "#8844cc";
+  assert.deepEqual(sentObj(s, "a").outlined, { colour: "#8844cc" }, "a party caster's colour");
+  const fx = live(s); fx.source = "someone-else"; s.entities["someone-else"] = { id: "someone-else", side: "foe", name: "Foe", pos: { q: 30, r: 30, z: 0 }, hp: 1, maxHp: 1, cond: {} };
+  assert.deepEqual(sentObj(s, "a").outlined, { colour: "blue" }, "any other caster's: the real colour stays with the DM");
+  assert.equal(get(s, "a").outlined.colour, "#8844cc");
+});

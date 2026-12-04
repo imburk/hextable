@@ -11,7 +11,7 @@
 // The engine never reads a view and never produces one. Design: docs/specs/hidden-information.md
 import { HEX, boxOf, gridOf, col, parse, squareAround } from './grid.js';
 import { conditionDef, visibleConditions } from './modifiers.js';
-import { glyphKnown } from './durations.js';
+import { effectsOf, glyphKnown } from './durations.js';
 import { DAMAGE_TYPES } from './content/schema.js';
 import { FT, concealed, footprint, inArea, surfaces } from './space.js';
 import { memoryOf, partyView, seenName, sightRule, tileSent } from './vision.js';
@@ -475,12 +475,15 @@ const mapCache = new WeakMap();
 // as it was when last seen otherwise; one never seen is not sent (a door: once a tile beside it is).
 // Tiles under the light rule are only those the party has made out (map.seen). `live` is the things
 // in view now, for events; `sight` is what the party sees now, for the renderer.
+// The colour of an outline as a player is sent it (#1285): the caster's own only when every effect that holds the outline was cast by one of the party (the colour is the caster's `look.color`, which would tell
+// a hidden caster apart); any other caster's is the default blue. The DM keeps the real colour on the record.
+const outlineColour = (state, o) => (o.outlined.fx ?? []).every((id) => { const fx = effectsOf(state).find((x) => x.id === id); return fx && state.entities[fx.source]?.side === 'party'; }) ? o.outlined.colour : 'blue';
 function shownMap(state) {
   const map = state.map, rule = sightRule(state), pv = partyView(state), mem = rule === 'rooms' ? null : memoryOf(map);
   const sig = `${rule}|${pv.n}|${barriers(map).sig}|${map.regions.map((r) => `${r.id}:${r.revealed ? 1 : 0}:${r.hexes.length}`).join()}|${map.levels.map((l) => `${Object.keys(l.tiles).length}:${l.name}:${l.z}:${l.image ? JSON.stringify(l.image) : ''}`).join()}` +
     (mem ? `|${[...mem.tiles.values()].reduce((a, x) => a + x.size, 0)}|${JSON.stringify(mem.objects)}` : '') +
     `|${map.objects.filter(isPile).map((o) => `${o.id}:${JSON.stringify(o.contents ?? null)}`).join()}` +      // what lies on a pile (E17)
-    `|${map.objects.filter((o) => o.outlined).map((o) => `${o.id}:${o.outlined.colour}`).join()}`;      // an outline (Faerie Fire) comes and goes without the party's sight changing
+    `|${map.objects.filter((o) => o.outlined).map((o) => `${o.id}:${outlineColour(state, o)}`).join()}`;      // an outline (Faerie Fire) comes and goes without the party's sight changing
   const had = mapCache.get(map);
   if (had?.sig === sig) return had;
   const stateOf = (o) => (rule === 'rooms' || pv.objects.has(o.id) ? o.state : mem.objects[o.id]);       // undefined: not known
@@ -517,7 +520,7 @@ function shownMap(state) {
         for (const k of ['edge', 'seg', 'name', 'key']) if (o[k] !== undefined) out[k] = structuredClone(o[k]);
         if (o.to && levels.some((l) => l.tiles[col(o.to)] && (o.to.z === undefined || l.z === o.to.z))) out.to = structuredClone(o.to);
         // An outline (Faerie Fire) is light everyone can see, so its colour is sent, only while the party is sent this object in view now (a remembered one may have lost it unseen), never `dim` or the spell (#1285).
-        if (o.outlined && (rule === 'rooms' || pv.objects.has(o.id))) out.outlined = { colour: o.outlined.colour };
+        if (o.outlined && (rule === 'rooms' || pv.objects.has(o.id))) out.outlined = { colour: outlineColour(state, o) };
         // What lies on a pile (E17), only while it is in view: what each thing is, never its charges, and never
         // what was dropped unseen. A pile remembered (under los and light) is sent without it, since what is
         // there may have changed unseen.

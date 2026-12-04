@@ -65,6 +65,39 @@ const outline = (kind) => twin({
 test("outline: an outline on an object the party remembers but cannot see now is sent the same as with none", () => { outline("remembered"); });
 test("outline: an outline on an object in a region the party has not explored is sent the same as with none", () => { outline("unexplored"); });
 
+// A hidden foe's Faerie Fire on a crate the party sees: the outline's colour is the caster's `look.color`, which must not tell one hidden caster from another. Players are sent blue for any caster not of the party.
+const foeOutline = () => twin({
+  players: ["Pat"],
+  setup(w) {
+    const s = w.state;
+    for (const id of Object.keys(s.entities)) if (s.entities[id].side !== "party") delete s.entities[id];
+    w.must({ type: "setting", key: "autoEngage", value: false });
+    for (const [id, q, r] of [["fighter", -8, 0], ["rogue", -8, 1], ["cleric", 0, 0], ["wizard", -8, 2]]) w.must({ type: "place", actor: id, to: { q, r } });
+    Object.assign(s.entities.cleric, { owner: w.ids.Pat, ownerName: "Pat" });
+    s.map.objects.push({ id: "seen", def: "crate", level: s.map.levels[0].id, at: { q: 1, r: 1 }, state: "standing" });
+    w.putIn();
+  },
+  steps: [
+    (w) => {
+      const o = playerView(w.state, { role: "player", userId: w.ids.Pat }).map.objects.find((x) => x.id === "seen");
+      assert.deepEqual(o?.outlined, { colour: "blue" }, "the crate is seen and outlined, in the default blue, in both worlds");
+    },
+    { by: "Pat", send: { type: "sync" } },
+  ],
+}, {
+  hide: (w) => outlinedByFoe(w, "#ff0000"),
+  plain: (w) => outlinedByFoe(w, "#00ff00"),
+});
+const outlinedByFoe = (w, color) => {
+  w.must({ type: "spawn", monster: "goblin-warrior", at: { q: 12, r: -6 }, name: "Caster", hidden: true });
+  const c = byName(w, "Caster");
+  c.look = { ...(c.look ?? {}), color };
+  w.state.effects ??= [];
+  w.state.effects.push({ id: "fxo", name: "Faerie Fire", spell: "faerie-fire", source: c.id, parts: [] });
+  Object.assign(w.state.map.objects.find((o) => o.id === "seen"), { outlined: { colour: color, dim: 0, fx: ["fxo"] } });
+};
+test("outline: a hidden foe's Faerie Fire on a crate the party sees is sent in the same colour whatever the caster's look.color", () => { foeOutline(); });
+
 
 const dirs = [];
 after(() => { for (const d of dirs) rmSync(d, { recursive: true, force: true }); });
