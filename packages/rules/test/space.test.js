@@ -135,7 +135,8 @@ test("stairs are tiles that rise a step at a time, and a tap without a height fi
   const up = apply(s, { type: "move", actor: "fighter", to: { q: 8, r: 0 } }, DM);
   assert.ok(up.ok, up.error);
   assert.deepEqual(e.pos, { q: 8, r: 0, z: 10 });
-  assert.deepEqual(up.events[0].path.map((h) => h.z), [2.5, 5, 7.5, 10, 10]);
+  // (the leader's walk is told a cell at a time now, #1262: the cells of all its `moved` events, in order)
+  assert.deepEqual(up.events.filter((x) => x.type === "moved" && x.id === "fighter").flatMap((x) => x.path).map((h) => h.z), [2.5, 5, 7.5, 10, 10]);
   // Under the gallery, a tap on a hex that has two floors goes to the one on this level.
   apply(s, { type: "place", actor: "rogue", to: { q: 2, r: 0 } }, DM);
   apply(s, { type: "place", actor: "cleric", to: { q: -3, r: 0 } }, DM);

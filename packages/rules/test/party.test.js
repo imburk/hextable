@@ -42,7 +42,10 @@ test("followers arrive in order behind the leader, each within 10 ft of the one 
   const s = game(field(), [["fighter", -6, 0], ["rogue", -7, 0], ["cleric", -8, 1], ["wizard", -9, 0]]);
   follows(s, ["rogue", "fighter"], ["cleric", "fighter"], ["wizard", "fighter"]);
   const r = ok(apply(s, { type: "move", actor: "fighter", to: { q: 6, r: -2 } }, PAT));
-  assert.deepEqual(r.events.map((e) => [e.type, e.id]), [["moved", "fighter"], ["moved", "rogue"], ["moved", "cleric"], ["moved", "wizard"]]);
+  // In lockstep (docs/specs/travel.md): the leader goes a cell, then the followers take theirs, so each of them is told of more than once; they first set off in marching order.
+  const told = r.events.filter((e) => e.type === "moved").map((e) => e.id);
+  assert.deepEqual([...new Set(told)], ["fighter", "rogue", "cleric", "wizard"]);
+  assert.equal(told[0], "fighter");
   const line = ["fighter", "rogue", "cleric", "wizard"].map((id) => at(s, id));
   for (let i = 1; i < line.length; i++) {
     assert.ok(H.dist(line[i], line[i - 1]) <= 2, `${i} is ${H.dist(line[i], line[i - 1])} hexes from the one ahead`);

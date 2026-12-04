@@ -149,8 +149,8 @@ test("a spotted trap can be disarmed with tools; a failed try leaves it armed", 
   const done = until(s0, tryIt, (r) => r.events[0].success);
   assert.equal(obj(done.s, "pit").state, "safe");
   const over = ok(apply(done.s, { type: "move", actor: "rogue", to: { q: 2, r: 0 } }, DM));
-  assert.deepEqual(over.events.map((e) => e.type), ["moved"]);
-  assert.ok(over.events[0].path.some((h) => h.q === 0 && h.r === 0));               // straight across it
+  assert.ok(over.events.every((e) => e.type === "moved"), "nothing but the walk (told a cell at a time, #1262)");
+  assert.ok(over.events.flatMap((e) => e.path).some((h) => h.q === 0 && h.r === 0));               // straight across it
   const not = until(s0, tryIt, (r) => !r.events[0].success);
   assert.equal(obj(not.s, "pit").state, "found");
 });

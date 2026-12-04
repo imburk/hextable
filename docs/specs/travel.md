@@ -1182,6 +1182,10 @@ changed the design. Where an answer left a detail open, the spec marks the propo
     flagged for review, the `watching` switch), Decision 12, the Screens, W4, W9, the risks
     and the V2 notes. The frozen view and the "as shown when parked" copy are gone.
 
+## Build notes: the party walks in lockstep (#1262)
+
+Outside a fight a walk is told cell by cell: the leader takes one cell, then each follower, in marching order (`byMarch`), takes at most one cell of its route, and so on. `walk` (`engine/movement.js`) takes a per-step hook `tick(walked)`, called after a step has been fully checked and only while the route goes on; `move` and `walkKnown` pass one for a party mover outside a fight (`lockstep`), which runs `march` with `cap: 1`. A follower already kept up (within `KEEP_UP` of the one in front, on its footing, even in the very cell the one in front passes) stays; one that is not takes one cell toward its place on the trail. Each `moved` event of the column is one cell and carries `tick`, the number of the leader's cell it was taken with (a client may play the cells of one tick together, or ignore it; the events stay in order and valid either way). Defaults taken for the owner's open questions: formation members walk the column and are laid out at the end (as a formation is laid out after a walk as before); a follower's own trap, notice, reveal, zone or fight halts the whole column at that tick (`walk` sets `halted`); a straggler keeps its gap and is settled at the end of the walk by today's uncapped `march`. A follower that cannot step is left for that end march, which unfollows it ("couldn't keep up") or refuses the move as before. Dice that a walk rolls (falls, saves, traps) are now drawn in the order the cells are taken, so a seeded replay of a walk with followers and rolls differs from before. A fight is not walked in lockstep (the turn order does it), and the state version is unchanged.
+
 ## Adventure modules
 
 A world pack inside an adventure module takes its maps and assets from the module: see [adventure-module.md](adventure-module.md) ("Where this spec changes or meets existing specs", item 2).
