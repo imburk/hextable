@@ -5,7 +5,7 @@
 //   const release = limits.openConnection(addr);    // null when the address has too many open
 //   limits.allowHost(addr) / limits.allowJoin(addr) // false when over the window's budget
 //   const bucket = limits.messageBucket();          // one per connection; bucket.take() -> boolean
-//   limits.blocked(kind, addr) / limits.failed(kind, addr)   the failure budgets of the desk messages and of `resume` (kind: "desk" | "open" | "claim" | "resume" | "pair" | "rescue" | "pairDesk"; "pairDesk" is keyed by a desk id, not an address: the per-desk lockout after bad pairing codes): `failed` is called for a refusal only, `blocked` before the work; a good DM is never counted
+//   limits.blocked(kind, addr) / limits.failed(kind, addr)   the failure budgets of the desk messages and of `resume` (kind: "desk" | "open" | "claim" | "resume" | "pair" | "rescue" | "pairDesk" | "reseat" | "reseatTable"; "pairDesk" is keyed by a desk id and "reseatTable" by a table code, not an address: the per-desk lockout after bad pairing codes and the per-table lockout after bad seat codes): `failed` is called for a refusal only, `blocked` before the work; a good DM is never counted
 //   limits.allowPack(key)                           // false when a table's DM has sent too many pack messages (add, update, remove) in the window (key: the table code)
 //   limits.allowPackData(key)                       // false when a member has asked for pack data too often (key: the member id)
 //   limits.allowHealth(addr)                        // false when the address has read /api/health too often
@@ -28,7 +28,7 @@ export const DEFAULT_LIMITS = {
   joins: 20,                 // join messages per address per joinWindowMs
   joinWindowMs: 10 * 60 * 1000,
   // Failure budgets (dm-desks.md): only a refused attempt counts, so a DM who gets it right is never held back. Per address (an IPv6 one as its /64).
-  deskFailures: 10, openFailures: 10, claimFailures: 10, resumeFailures: 20, pairFailures: 10, rescueFailures: 10, pairDeskFailures: 5, failureWindowMs: 10 * 60 * 1000,
+  deskFailures: 10, openFailures: 10, claimFailures: 10, resumeFailures: 20, pairFailures: 10, rescueFailures: 10, pairDeskFailures: 5, reseatFailures: 10, reseatTableFailures: 5, failureWindowMs: 10 * 60 * 1000,
   packs: 20,                 // pack messages (add, update, remove) from one table's DM per packWindowMs: each one costs a parse and a lint of up to 256 KB
   packWindowMs: 10 * 60 * 1000,
   packData: 30,              // `packData` requests from one member per packDataWindowMs
@@ -67,7 +67,7 @@ export function limitsFromEnv(env = {}) {
     connections: n("LIMIT_CONNECTIONS", d.connections),
     hosts: n("LIMIT_HOSTS", d.hosts), hostWindowMs: n("LIMIT_HOST_WINDOW_MS", d.hostWindowMs),
     joins: n("LIMIT_JOINS", d.joins), joinWindowMs: n("LIMIT_JOIN_WINDOW_MS", d.joinWindowMs),
-    deskFailures: n("LIMIT_DESK_FAILURES", d.deskFailures), pairFailures: n("LIMIT_PAIR_FAILURES", d.pairFailures), rescueFailures: n("LIMIT_RESCUE_FAILURES", d.rescueFailures), pairDeskFailures: n("LIMIT_PAIR_DESK_FAILURES", d.pairDeskFailures), openFailures: n("LIMIT_OPEN_FAILURES", d.openFailures),
+    deskFailures: n("LIMIT_DESK_FAILURES", d.deskFailures), pairFailures: n("LIMIT_PAIR_FAILURES", d.pairFailures), rescueFailures: n("LIMIT_RESCUE_FAILURES", d.rescueFailures), pairDeskFailures: n("LIMIT_PAIR_DESK_FAILURES", d.pairDeskFailures), openFailures: n("LIMIT_OPEN_FAILURES", d.openFailures), reseatFailures: n("LIMIT_RESEAT_FAILURES", d.reseatFailures), reseatTableFailures: n("LIMIT_RESEAT_TABLE_FAILURES", d.reseatTableFailures),
     claimFailures: n("LIMIT_CLAIM_FAILURES", d.claimFailures), resumeFailures: n("LIMIT_RESUME_FAILURES", d.resumeFailures),
     failureWindowMs: n("LIMIT_FAILURE_WINDOW_MS", d.failureWindowMs),
     packs: n("LIMIT_PACKS", d.packs), packWindowMs: n("LIMIT_PACK_WINDOW_MS", d.packWindowMs),
@@ -92,8 +92,8 @@ export function createLimits(config = {}, now = Date.now) {
   const open = new Map();          // address -> open connections
   const hosts = new Map();         // address -> timestamps of recent host messages
   const joins = new Map();         // address -> timestamps of recent join messages
-  const failures = { desk: new Map(), open: new Map(), claim: new Map(), resume: new Map(), pair: new Map(), rescue: new Map(), pairDesk: new Map() };   // kind -> address -> timestamps of recent refusals
-  const failureMax = { desk: c.deskFailures, open: c.openFailures, claim: c.claimFailures, resume: c.resumeFailures, pair: c.pairFailures, rescue: c.rescueFailures, pairDesk: c.pairDeskFailures };
+  const failures = { desk: new Map(), open: new Map(), claim: new Map(), resume: new Map(), pair: new Map(), rescue: new Map(), pairDesk: new Map(), reseat: new Map(), reseatTable: new Map() };   // kind -> address -> timestamps of recent refusals
+  const failureMax = { desk: c.deskFailures, open: c.openFailures, claim: c.claimFailures, resume: c.resumeFailures, pair: c.pairFailures, rescue: c.rescueFailures, pairDesk: c.pairDeskFailures, reseat: c.reseatFailures, reseatTable: c.reseatTableFailures };
   const packMsgs = new Map();      // table code -> timestamps of recent pack messages
   const packDatas = new Map();     // member id -> timestamps of recent packData requests
   const uploads = new Map();       // address -> timestamps of recent uploads and deletions

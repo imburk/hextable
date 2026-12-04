@@ -58,6 +58,7 @@ export function worldAssets(store) {
 const ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";   // no 0/O or 1/I/L
 const makeCode = () => Array.from({ length: 6 }, () => ALPHABET[randomInt(ALPHABET.length)]).join("");
 const makeId = () => randomBytes(9).toString("base64url");
+const makeSeatCode = () => Array.from({ length: 8 }, () => ALPHABET[randomInt(ALPHABET.length)]).join("");
 const makeToken = () => randomBytes(24).toString("base64url");
 const cleanName = (name) => String(name ?? "").replace(/[\u0000-\u001f]/g, "").trim().slice(0, 24) || "Adventurer";
 
@@ -115,6 +116,13 @@ export const CLAIM_REFUSED = "That table could not be claimed.";
 export const PAIR_REFUSED = "That pairing code did not work.";
 export const PAIR_ASK_REFUSED = "A pairing code could not be made.";
 export const RESCUE_REFUSED = "That is not available here.";
+export const RESEAT_REFUSED = "That seat code did not work.";
+export const SEAT_MOVED = "Your seat was moved to another device.";
+export const SIGNED_OUT = "This device was signed out of the desk.";
+export const RESEAT_TTL_MS = 24 * 60 * 60 * 1000;      // a reseat code is good for a day, once
+const RESEAT_CODE = /^[A-HJKMNP-Z2-9]{8}$/;           // eight characters of the table-code alphabet
+const isHex64 = (h) => typeof h === "string" && /^[0-9a-f]{64}$/.test(h);
+const seatHash = (salt, code) => createHash("sha256").update(String(salt)).update(":").update(String(code)).digest();
 export const DESKS_OFF = "DM desks are not available on this server.";
 const digest = (s) => createHash("sha256").update(String(s)).digest();
 // The action journal (journal.js, #659) is told of every accepted action; with none given the calls do nothing.
@@ -228,7 +236,12 @@ export function createTables({ load = () => [], save = () => {}, loadHistory = (
     // The world pack a file holds (beside the state, as the packs are): one that is not the shape the server writes is not
     // used (the DM is told at sitting down, and imports it again). Its maps are linted by the engine whenever one is put in an action.
     if (t.world !== undefined && t.world !== null && !worldRecord(t.world)) { console.error(`Table ${t.code}: its world pack could not be read and was not used.`); t.world = null; t.worldDropped = true; }
-    if (typeof t.owner !== "string") delete t.owner;           // the desk that owns the table (dm-desks.md): kept in the save, never sent to anyone
+    if (typeof t.owner !== "string") delete t.owner;
+    // A reseat code a member holds (dm-desks.md): a salted hash with its expiry. One that is not that shape, or is out of date, is dropped.
+    for (const m of Array.isArray(t.members) ? t.members : []) {
+      const r = m?.reseat;
+      if (r !== undefined && !(r && typeof r.salt === "string" && isHex64(r.hash) && Number(r.expires) > now())) delete m.reseat;
+    }           // the desk that owns the table (dm-desks.md): kept in the save, never sent to anyone
     engine.migrate(t); t.active ??= now(); tables.set(t.code, t);
     try { if (t.state && typeof t.state === "object") resyncPacks(t); } catch (err) { console.error(`Table ${t.code}: could not set its packs in the game: ${err.message}`); }     // saved tables may predate the current content ids
     // A table whose dice still come from a 32-bit seed is given a key, once, now: from here on
@@ -488,6 +501,34 @@ export function createTables({ load = () => [], save = () => {}, loadHistory = (
     for (const m of t.members) { const hit = timingSafeEqual(digest(m.token), want); if (hit && !found) found = m; }
     return found;
   }
+  // Connections the server has closed on purpose (a seat moved, a desk signed out): anything they still send is dropped, so the closing
+  // handshake leaves no window in which the old seat can act.
+  const ended = new WeakSet();
+  // Close these connections of a member after telling each why, and forget them as seats now, so the lobby is right at once.
+  function dropConns(m, list, text) {
+    for (const c of list) { ended.add(c); try { c.send({ t: "error", error: text, expired: true }); c.close?.(); } catch { /* a socket already gone */ } }
+    const keep = [...conns(m)].filter((c) => !list.includes(c));
+    if (keep.length) online.set(m.id, new Set(keep)); else online.delete(m.id);
+  }
+  // "Sign out other devices" reaches the seats too: each DM seat of every table the desk owns gets a new token, and its other sockets are closed.
+  // The asker's own socket stays and is given its new token in a fresh welcome. A table that is archived is brought back to be changed.
+  function endSeats(deskId, keep) {
+    for (const code of desks.tables(deskId)) {
+      const t = tableFor(code, { peek: true }) ?? (archivedCodes.has(code) ? tableFor(code) : undefined);
+      if (!t || (t.owner !== undefined && t.owner !== deskId)) continue;
+      let closed = 0;
+      for (const m of t.members) {
+        if (m.role !== "dm") continue;
+        m.token = makeToken();
+        const old = [...conns(m)].filter((c) => c !== keep);
+        closed += old.length;
+        dropConns(m, old, SIGNED_OUT);
+        for (const c of conns(m)) c.send(welcome(t, m));
+      }
+      save(t);
+      if (closed) lobby(t);
+    }
+  }
   const who = (key) => (desks && typeof key === "string" && key.length <= 128 ? desks.identify(key) : null);
   const deskOf = (key) => who(key)?.desk ?? null;
   // Does this desk own the code? Its own list says so, or the table's save does (a list that lost the entry is mended on open).
@@ -594,6 +635,30 @@ export function createTables({ load = () => [], save = () => {}, loadHistory = (
         if (!m) { budget.failed("resume", addr); return error("That table is no longer available. Host or join again.", true); }
         sit(t, m);
       },
+      // A player lost their seat: the table code and the DM's one-time code seat this device as the same member. The old token stops, the old sockets
+      // are closed, and the others at the table are sent what any move to a new device sends. One sentence refuses every cause. Failures cost the address, and
+      // the table too (a lockout of its seat codes); every member's hash is compared with no early exit.
+      reseat(msg) {
+        if (held("reseat")) return;
+        const code = String(msg.code ?? "").trim().toUpperCase();
+        const typed = String(msg.reseat ?? "").replace(/[\s-]/g, "").toUpperCase();
+        const t = tableFor(code, { peek: true });
+        const locked = !!t && budget.blocked("reseatTable", t.code);
+        const shaped = RESEAT_CODE.test(typed);
+        let hit = null;
+        for (const m of t?.members ?? []) {
+          const r = m.reseat;
+          const same = timingSafeEqual(seatHash(r?.salt ?? "", shaped ? typed : "x"), Buffer.from(isHex64(r?.hash) ? r.hash : "0".repeat(64), "hex")) && shaped && !!r && r.expires > now();
+          if (same && !locked && !hit) hit = m;
+        }
+        if (!hit || !hit.approved) { if (t) budget.failed("reseatTable", t.code); return refuse("reseat", RESEAT_REFUSED); }
+        tableFor(code);                      // being sat at counts as use
+        delete hit.reseat;                   // one use
+        hit.token = makeToken();
+        dropConns(hit, [...conns(hit)], SEAT_MOVED);
+        save(t);
+        sit(t, hit);
+      },
       // The DM's tables, for the start screen: [{ code, name, lastPlayed, online }].
       desk(msg) {
         if (!desks) return error(DESKS_OFF);
@@ -663,10 +728,12 @@ export function createTables({ load = () => [], save = () => {}, loadHistory = (
       signOut(msg) {
         if (!desks) return error(DESKS_OFF);
         if (held("desk")) return;
-        if (!deskOf(msg.key)) return refuse("desk", DESK_REFUSED);
+        const id = deskOf(msg.key);
+        if (!id) return refuse("desk", DESK_REFUSED);
         let r = null;
         try { r = desks.signOutOthers(msg.key); } catch { return error("The desk could not be saved. Try again."); }
         if (!r) return refuse("desk", DESK_REFUSED);
+        try { endSeats(id, conn); } catch (err) { console.error(`signOut: seats of desk ${id} could not all be ended (${String(err?.code ?? err?.message ?? err).slice(0, 80)})`); }
         conn.send({ t: "signedOut", removed: r.removed, ...(r.key && { key: r.key }) });
       },
       // The last resort, only for a connection the server marked as local (index.js: the setting is on, no proxy, a loopback peer, a localhost Host,
@@ -684,6 +751,16 @@ export function createTables({ load = () => [], save = () => {}, loadHistory = (
         const made = desks.pairAsk(id);
         if (!made) return refuse("rescue", RESCUE_REFUSED);
         conn.send({ t: "pair", code: made.code, expires: made.expires });
+      },
+      // The DM gives a player a one-time code for a new seat: answered to this connection alone, never to the table. A new code replaces the old one.
+      reseatCode(msg) {
+        if (me.role !== "dm") return error("Only the DM can give a new seat.");
+        const m = table.members.find((x) => x.id === msg.userId && x.approved && x.role === "player");
+        if (!m) return error("That player is not at the table.");
+        const code = makeSeatCode(), salt = randomBytes(8).toString("hex");
+        m.reseat = { salt, hash: seatHash(salt, code).toString("hex"), expires: now() + RESEAT_TTL_MS };
+        save(table);
+        conn.send({ t: "reseatCode", userId: m.id, code, expires: m.reseat.expires });
       },
       approve(msg) {
         if (me.role !== "dm") return error("Only the DM can let players in.");
@@ -986,9 +1063,9 @@ export function createTables({ load = () => [], save = () => {}, loadHistory = (
 
     return {
       receive(msg) {
-        if (!msg || typeof msg !== "object") return;
+        if (!msg || typeof msg !== "object" || ended.has(conn)) return;
         if (msg.t === "claim" || msg.t === "pair" || msg.t === "devices" || msg.t === "signOut") return handlers[msg.t](msg);     // sent seated or not: each is answered to the asker alone, proved by a desk key, and seats nobody
-        const seated = ["approve", "act", "undo", "redo", "rewind", "leave", "history", "sync", "export", "pack", "packData", "world"].includes(msg.t);
+        const seated = ["approve", "reseatCode", "act", "undo", "redo", "rewind", "leave", "history", "sync", "export", "pack", "packData", "world"].includes(msg.t);
         if (seated ? !me : me) return error(seated ? "Join a table first." : "You are already at a table.");
         const handle = handlers[msg.t];
         if (typeof handle !== "function") return;

@@ -319,6 +319,7 @@ server.on("upgrade", (req, socket) => {
   const peer = { send: (text) => ws.send(text), code: null, role: null, userId: null, approved: false, report: null, at: 0 };
   const session = tables.connect({
     addr,
+    close() { try { ws.close(); } catch { /* already closed */ } },      // the table closes an old seat's socket (a reseat, a sign-out)
     rescue: rescueAllowed(req, process.env),       // the localhost last resort (dm-desks.md): decided here, from this request alone
     send(msg) {
       if (msg.t === "welcome") {
