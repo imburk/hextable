@@ -144,18 +144,23 @@ export const seenName = (e) => (e.form && e.side !== 'party' ? e.form.name ?? e.
 export const unknown = (s, e) => !!e && e.side !== 'party' && (!!e.melded || concealed(s.map, e) || (sightRule(s) !== 'rooms' && !partyView(s).creatures.has(e.id)));
 
 // ---------- memory ----------
-// map.seen = { tiles: { [level]: ["q,r", ...] }, objects: { [id]: state } }: the tiles the party has
-// made out, and each thing as it was when last seen. It only grows, except when the DM clears it
-// (the `forget` map edit). Kept in the game state so that it survives a reload and is the same for all.
+// map.seen = { tiles: { [level]: ["q,r", ...] }, objects: { [id]: state }, at: { [id]: { q, r } } }: the tiles the party has
+// made out, and each thing as it was, and where, when last seen (#1291: a loose object pushed out of view is sent where it was last
+// seen, never where it went; one without a place here, from a record made by hand, is taken to be where it is). It only grows, except
+// when the DM clears it (the `forget` map edit) or the party sees the place it remembers empty. Kept in the game state so that it survives a reload and is the same for all.
 const sets = new WeakMap();
 export function memoryOf(map) {
   const m = map.seen;
-  if (!m) return { tiles: new Map(), objects: {} };
+  if (!m) return { tiles: new Map(), objects: {}, at: {} };
   let had = sets.get(m);
   const n = Object.values(m.tiles ?? {}).reduce((a, l) => a + l.length, 0);
   if (!had || had.n !== n) sets.set(m, had = { n, tiles: new Map(Object.entries(m.tiles ?? {}).map(([l, cols]) => [l, new Set(cols)])) });
-  return { tiles: had.tiles, objects: m.objects ?? {} };
+  return { tiles: had.tiles, objects: m.objects ?? {}, at: m.at ?? {} };
 }
+// A thing as the party knows it, for a check a player is refused by: as it is in view or under `rooms`, else as last seen (a refusal for where it really is would tell where it went).
+export const knownAs = (s, o) => (sightRule(s) === 'rooms' || partyView(s).objects.has(o.id) ? o : rememberedAs(s.map, o));
+// The thing as players are sent it while the party cannot see it: where it was last seen (`o.at` if no place was kept).
+export const rememberedAs = (map, o) => { const a = map.seen?.at?.[o.id]; return a ? { ...o, at: a } : o; };
 // May players be sent this tile? Its region (if any) is revealed and, under the light rule, the party has made it out.
 export function tileSent(s, levelId, h, rule = sightRule(s)) {
   if (!shown(s.map, levelId, h)) return false;
@@ -166,7 +171,7 @@ export function remember(s) {
   if (rule === 'rooms') return;
   const pv = partyView(s), map = s.map;
   map.seen ??= { tiles: {}, objects: {} };
-  map.seen.tiles ??= {}; map.seen.objects ??= {};
+  map.seen.tiles ??= {}; map.seen.objects ??= {}; map.seen.at ??= {};
   const mem = memoryOf(map);
   for (const t of pv.seen.values()) {
     if (!shown(map, t.level, t)) continue;
@@ -178,9 +183,16 @@ export function remember(s) {
   const kept = sets.get(map.seen);
   if (kept) kept.n = Object.values(map.seen.tiles).reduce((a, l) => a + l.length, 0);       // the sets were added to in step
   for (const o of map.objects) {
-    if (pv.objects.has(o.id)) { map.seen.objects[o.id] = o.state; continue; }
+    const keep = () => { map.seen.objects[o.id] = o.state; map.seen.at[o.id] = { q: o.at.q, r: o.at.r }; };
+    if (pv.objects.has(o.id)) { keep(); continue; }
+    if (map.seen.objects[o.id] !== undefined) {
+      // Out of view. Where the party last saw it is in view now and it is not there: they see that it is gone from there, so they are no longer sent it
+      // there (it is sent again, where it is, once they see it).
+      if (objectHexes(rememberedAs(map, o), gridOf(map)).some((h) => pv.seen.has(`${o.level}|${col(h)}`) && shown(map, o.level, h))) { delete map.seen.objects[o.id]; delete map.seen.at[o.id]; }
+      continue;
+    }
     // A door is part of the room it stands in: once a tile beside it is sent, it is known as it stands then.
-    if (map.seen.objects[o.id] === undefined && objectSegment(o, gridOf(map)) && objectHexes(o, gridOf(map)).some((h) => map.levels.find((l) => l.id === o.level)?.tiles[col(h)] && tileSent(s, o.level, h, rule))) map.seen.objects[o.id] = o.state;
+    if (objectSegment(o, gridOf(map)) && objectHexes(o, gridOf(map)).some((h) => map.levels.find((l) => l.id === o.level)?.tiles[col(h)] && tileSent(s, o.level, h, rule))) keep();
   }
 }
 // The regions any of these party members has a line of sight into, and the ones they stand in.
@@ -197,5 +209,5 @@ export function regionsInSight(s, who) {
 // in view or as remembered, and not in a hidden state.
 export function objectKnown(s, o) {
   const pv = partyView(s), st = pv.objects.has(o.id) ? o.state : memoryOf(s.map).objects[o.id];
-  return st !== undefined && !objectDef(o)?.states[st]?.hidden && objectHexes(o, gridOf(s.map)).some((h) => !!s.map.levels.find((l) => l.id === o.level)?.tiles[col(h)] && tileSent(s, o.level, h));
+  return st !== undefined && !objectDef(o)?.states[st]?.hidden && objectHexes(pv.objects.has(o.id) ? o : rememberedAs(s.map, o), gridOf(s.map)).some((h) => !!s.map.levels.find((l) => l.id === o.level)?.tiles[col(h)] && tileSent(s, o.level, h));
 }

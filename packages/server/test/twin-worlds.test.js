@@ -66,6 +66,90 @@ test("outline: an outline on an object the party remembers but cannot see now is
 test("outline: an outline on an object in a region the party has not explored is sent the same as with none", () => { outline("unexplored"); });
 
 // A hidden foe's Faerie Fire on a crate the party sees: the outline's colour is the caster's `look.color`, which must not tell one hidden caster from another. Players are sent blue for any caster not of the party.
+// ---- where an object went (#1291): a loose object pushed while the party cannot see it goes its full distance, and the players are sent it where it was last seen ----
+// The hidden thing is the object's real place. In one world it stands where the party last saw it; in the other it was pushed (here: its place changed, as `moveObject` does) to a cell the party has also made out
+// ("remembered"), to a cell in a region it has not explored ("vault"), or the party never saw it at all ("never"). Before the party looks again, the players are sent the same bytes: the crate where it was seen, or not at all.
+const pushedUnseen = (kind) => twin({
+  players: ["Pat"],
+  setup(w) {
+    const s = w.state;
+    for (const id of Object.keys(s.entities)) if (s.entities[id].side !== "party") delete s.entities[id];
+    for (const k of Object.keys(s.map.levels[0].tiles)) s.map.levels[0].tiles[k] = { t: "grass" };
+    s.map.regions.push({ id: "vault", name: "The vault", level: s.map.levels[0].id, hexes: Object.keys(s.map.levels[0].tiles).filter((k) => Number(k.split(",")[0]) >= 9), revealed: false });
+    s.map.levels[0].light = "dark";
+    w.must({ type: "setting", key: "sight", value: "light" });
+    w.must({ type: "setting", key: "autoEngage", value: false });
+    for (const [id, q, r] of [["fighter", -9, 1], ["rogue", -9, 2], ["cleric", -8, 0], ["wizard", -9, 0]]) w.must({ type: "place", actor: id, to: { q, r } });
+    Object.assign(s.entities.cleric, { owner: w.ids.Pat, ownerName: "Pat" });
+    const lvl = s.map.levels[0].id;
+    s.map.objects.push({ id: "crate1", def: "crate", level: lvl, at: { q: 7, r: 0 }, state: "standing", loose: true });
+    s.map.seen = { tiles: { [lvl]: ["7,0", "8,0"] }, objects: kind === "never" ? {} : { crate1: "standing" }, at: kind === "never" ? {} : { crate1: { q: 7, r: 0 } } };      // the crate was seen at 7,0 and is out of sight now
+    w.putIn();
+  },
+  steps: [
+    (w) => {
+      const v = playerView(w.state, { role: "player", userId: w.ids.Pat });
+      const c = v.map.objects.find((o) => o.id === "crate1");
+      if (kind === "never") assert.equal(c, undefined, "a crate never seen is not sent");
+      else assert.deepEqual(c?.at, { q: 7, r: 0 }, "the crate is sent where it was last seen, in both worlds");
+      assert.equal(JSON.stringify(v).includes("9,0"), false);
+    },
+    { by: "Pat", send: { type: "sync" } },
+    { by: "dm", act: { type: "setting", key: "pace", value: "table" }, allowError: true },
+  ],
+}, {
+  hide: (w) => {
+    const c = w.state.map.objects.find((o) => o.id === "crate1");
+    assert.deepEqual(c.at, { q: 7, r: 0 });
+    c.at = kind === "vault" ? { q: 9, r: 0 } : { q: 8, r: 0 };      // the push, unseen
+  },
+  plain: () => {},
+});
+test("push: a loose object pushed to a cell the party has also made out, out of its sight, is sent where it was last seen, the same as one not pushed", () => { pushedUnseen("remembered"); });
+test("push: a loose object pushed into a region the party has not explored is sent where it was last seen, the same as one not pushed", () => { pushedUnseen("vault"); });
+test("push: a loose object the party never saw, pushed, is sent the same as one not pushed (not at all)", () => { pushedUnseen("never"); });
+
+// A REAL push (#1291): the party remembers a crate at 2,0 in the dark; its wizard's Thunderwave pushes it (in one world; the crate is not loose in the other) to 4,0, out of sight; then the player raises a Wall of Stone through 4,0.
+// A refusal "where something solid stands" would tell where the crate went: the wall must be accepted in both worlds, and the players sent the same bytes.
+test("push: a player's Wall of Stone through the cell an unseen crate was really pushed to is accepted and sent the same as with no push", () => {
+  const cols = []; for (let q = 0; q <= 6; q++) for (let r = -3; r <= 3; r++) cols.push(`${q},${r}`);
+  const column = Array.from({ length: 10 }, (_, i) => ({ a: [20, -50 + i * 10], b: [20, -50 + (i + 1) * 10] }));
+  twin({
+    players: ["Pat"],
+    setup(w) {
+      const s = w.state;
+      for (const id of Object.keys(s.entities)) if (s.entities[id].side !== "party") delete s.entities[id];
+      for (const k of Object.keys(s.map.levels[0].tiles)) s.map.levels[0].tiles[k] = { t: "grass" };
+      s.map.levels[0].light = "dark";
+      w.must({ type: "setting", key: "sight", value: "light" });
+      w.must({ type: "setting", key: "autoEngage", value: false });
+      for (const [id, q, r] of [["fighter", -9, 1], ["rogue", -9, 2], ["cleric", -8, 0], ["wizard", 0, 0]]) w.must({ type: "place", actor: id, to: { q, r } });
+      Object.assign(s.entities.wizard, { owner: w.ids.Pat, ownerName: "Pat", slots: { 1: 3, 5: 3 }, slotsMax: { 1: 3, 5: 3 } });
+      s.entities.wizard.spells.push("thunderwave", "wall-of-stone");
+      const lvl = s.map.levels[0].id;
+      s.map.objects.push({ id: "crate1", def: "crate", level: lvl, at: { q: 2, r: 0 }, state: "standing", loose: false });
+      s.map.seen = { tiles: { [lvl]: cols }, objects: { crate1: "standing" }, at: { crate1: { q: 2, r: 0 } } };
+      w.must({ type: "startEncounter", center: { q: 0, r: 0 }, radius: 6 });
+      w.putIn();
+    },
+    steps: [
+      { by: "Pat", act: { type: "cast", actor: "wizard", spell: "thunderwave", hex: { q: 1, r: 0 }, slot: 1 } },
+      { by: "Pat", act: { type: "endTurn", actor: "wizard" } },
+      (w) => {
+        const c = w.state.map.objects.find((o) => o.id === "crate1");
+        assert.deepEqual(c.at, w.variant === "hidden" ? { q: 4, r: 0 } : { q: 2, r: 0 }, "the push happened in the hidden world only");
+        const v = playerView(w.state, { role: "player", userId: w.ids.Pat });
+        assert.deepEqual(v.map.objects.find((o) => o.id === "crate1")?.at, { q: 2, r: 0 }, "the party is sent it where it last saw it, in both worlds");
+      },
+      { by: "Pat", act: { type: "cast", actor: "wizard", spell: "wall-of-stone", slot: 5, panels: column } },
+      (w) => assert.ok(w.state.map.walls.some((x) => x.from), "the wall stands in both worlds"),
+    ],
+  }, {
+    hide: (w) => { w.state.map.objects.find((o) => o.id === "crate1").loose = true; },
+    plain: () => {},
+  });
+});
+
 const foeOutline = () => twin({
   players: ["Pat"],
   setup(w) {

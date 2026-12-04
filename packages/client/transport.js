@@ -432,6 +432,13 @@ export const usePair = (code, label, opts) => oneShot({ t: 'pairUse', code, labe
 export const askDevices = (opts) => oneShot({ t: 'devices' }, 'devices', (m) => ({ devices: Array.isArray(m.devices) ? m.devices : [] }), opts);
 // Every other device is signed out; this one keeps working (a desk-key holder is given the replacement key, kept here): { removed }.
 export const signOutOthers = (opts) => oneShot({ t: 'signOut' }, 'signedOut', (m) => { if (typeof m.key === 'string') desk.set(m.key); return { removed: Number(m.removed) || 0 }; }, opts);
+// Remove one other device by the id the list gave (never a key): resolves {} when its key has been ended.
+export const removeDevice = (device, opts) => oneShot({ t: 'removeDevice', device: String(device ?? '') }, 'deviceRemoved', () => ({}), opts);
+// The localhost rescue path (dm-desks.md). `rescueOpen` asks whether the server marked THIS connection as local (false for anything else, or if it cannot be reached);
+// `rescueDesks` lists the desks by their tables; `rescueSignIn` makes a pairing code for one and types it at once, so this device is given a key of its own.
+export const rescueOpen = (opts) => oneShot({ t: 'rescue', ask: true }, 'rescue', (m) => m.open === true, { ...opts, keyless: true }).catch(() => false);
+export const rescueDesks = (opts) => oneShot({ t: 'rescue' }, 'rescue', (m) => (Array.isArray(m.desks) ? m.desks : []), { ...opts, keyless: true });
+export const rescueSignIn = (deskId, label, opts) => oneShot({ t: 'rescue', desk: String(deskId ?? '') }, 'pair', (m) => String(m.code ?? ''), { ...opts, keyless: true }).then((code) => usePair(code, label, opts));
 // A DM opens one of the desk's tables in this window: the first message of a serverTransport.
 export const openMessage = (code) => ({ t: 'open', code, key: desk.get() });
 

@@ -315,7 +315,8 @@ export function lintMap(doc, extra = []) {
   if (doc.seen !== undefined) {
     const sn = doc.seen, okTiles = sn && typeof sn === 'object' && !Array.isArray(sn) && (sn.tiles === undefined || (sn.tiles && typeof sn.tiles === 'object' && Object.entries(sn.tiles).every(([l, cols]) => ids.has(l) && Array.isArray(cols) && cols.length <= MAP_LIMITS.tiles && cols.every((k) => typeof k === 'string' && COL.test(k)))));
     const okObjects = okTiles && (sn.objects === undefined || (sn.objects && typeof sn.objects === 'object' && Object.values(sn.objects).every((v) => typeof v === 'string')));
-    if (!okTiles || !okObjects) bad.push('What the party has seen is not a record of tiles by level and of things by state.');
+    const okAt = okTiles && (sn.at === undefined || (sn.at && typeof sn.at === 'object' && !Array.isArray(sn.at) && Object.values(sn.at).every((v) => v && Number.isInteger(v.q) && Number.isInteger(v.r))));
+    if (!okTiles || !okObjects || !okAt) bad.push('What the party has seen is not a record of tiles by level and of things by state and place.');
   }
   for (const check of extra) bad.push(...check(doc));
   return bad;
@@ -430,7 +431,7 @@ export const EDITS = {
     if (level === undefined) { delete map.seen; return; }
     if (!map.levels.some((l) => l.id === level)) return `There is no level "${level}".`;
     delete map.seen.tiles?.[level];
-    for (const o of map.objects) if (o.level === level) delete map.seen.objects?.[o.id];
+    for (const o of map.objects) if (o.level === level) { delete map.seen.objects?.[o.id]; delete map.seen.at?.[o.id]; }
   },
 };
 

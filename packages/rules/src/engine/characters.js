@@ -772,7 +772,7 @@ Object.assign(handlers, {
     ev.push({ type: 'object', object: o.id, name: objectName(o), state: o.state, stateName: CONTENT.objects.pile.states[o.state]?.name, actor: e.id, verb: 'pickup', ...(empty ? { gone: true, ...(seen ? { seen: true } : {}) } : {}) });
     if (empty) {
       s.map.objects.splice(s.map.objects.indexOf(o), 1);
-      if (s.map.seen?.objects) delete s.map.seen.objects[o.id];
+      if (s.map.seen?.objects) { delete s.map.seen.objects[o.id]; if (s.map.seen.at) delete s.map.seen.at[o.id]; }
     }
   },
 });
