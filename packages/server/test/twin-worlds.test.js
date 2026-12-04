@@ -5043,7 +5043,7 @@ const holdHide = (w) => holdSecond(w, holdGhost(w).id);
 const holdPlain = (w) => { const g = holdGhost(w); g.dead = true; g.hp = 0; holdSecond(w, g.id); };
 test("two holders: a hidden caster's second hold on a party creature, and the re-point when the first ends, send the same bytes as none", () => {
   const r = twin({ players: ["Pat"], seed: 7, setup: holdField, steps: [
-    (w) => { w.must({ type: "startEncounter", center: { q: -3, r: 0 }, radius: 5 }); assert.equal(current(w.state), "wizard", "the wizard goes first"); w.must({ type: "cast", actor: "wizard", spell: "blindness-deafness", target: "fighter", slot: 2 }); if (w.state.encounter) w.must({ type: "endEncounter" }); },
+    (w) => { w.must({ type: "startEncounter", center: { q: -3, r: 0 }, radius: 5 }); assert.equal(current(w.state), "wizard", "the wizard goes first"); w.must({ type: "cast", actor: "wizard", spell: "blindness-deafness", target: "fighter", slot: 2, choice: "blinded" }); if (w.state.encounter) w.must({ type: "endEncounter" }); },
     { at: 0, by: "Pat", send: { t: "sync" } },
     (w) => { const fx = w.state.effects.find((x) => x.spell === "blindness-deafness" && x.source === "wizard"); w.must({ type: "endEffect", effect: fx.id }); },
   ] }, { at: 1, hide: holdHide, plain: holdPlain });
@@ -5092,7 +5092,7 @@ test("two holders: the same, the hidden caster of the Web gone from the game (#1
 // The same, the hidden caster gone from the game in the plain world: the condition's `source` is then sent as the raw id before #1182 (found here): it did not reproduce on main. It leaks only because the re-point can put a gone caster's id into `cond.source`, and is reachable only if a caster is deleted by hand while its effect is live (leaving play normally ends its effects first).
 test("two holders: a hidden caster gone from the game (#1182)", () => {
   twin({ players: ["Pat"], seed: 7, setup: holdField, steps: [
-    (w) => { w.must({ type: "startEncounter", center: { q: -3, r: 0 }, radius: 5 }); w.must({ type: "cast", actor: "wizard", spell: "blindness-deafness", target: "fighter", slot: 2 }); if (w.state.encounter) w.must({ type: "endEncounter" }); },
+    (w) => { w.must({ type: "startEncounter", center: { q: -3, r: 0 }, radius: 5 }); w.must({ type: "cast", actor: "wizard", spell: "blindness-deafness", target: "fighter", slot: 2, choice: "blinded" }); if (w.state.encounter) w.must({ type: "endEncounter" }); },
     { at: 0, by: "Pat", send: { t: "sync" } },
     (w) => { const fx = w.state.effects.find((x) => x.spell === "blindness-deafness" && x.source === "wizard"); w.must({ type: "endEffect", effect: fx.id }); },
   ] }, { at: 1, hide: holdHide, plain: (w) => { const g = holdGhost(w); delete w.state.entities[g.id]; holdSecond(w, g.id); } });
