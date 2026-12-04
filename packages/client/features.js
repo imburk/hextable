@@ -2,7 +2,7 @@
 // A built character (derive.js) carries `feats`: each has its text, its uses (`e.uses[id]` left) and,
 // when it can be used, an `action` (time, target, cost...). The engine decides everything; this file
 // only lists them and sends { type: 'feature', actor, feature }.
-import { blocked, up } from './shared/engine.js';
+import { blocked, up, ownerOf } from './shared/engine.js';
 import { needsChoice, chooserButtons, usesLeft } from './classes.js';
 
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
@@ -100,7 +100,7 @@ export function featuresHtml(e, mineHere = false) {
 }
 
 // The DM's Short Rest: a small panel to choose how many Hit Point Dice each member spends.
-export function initShortRest({ host, act, getState }) {
+export function initShortRest({ host, act, getState, after = () => {} }) {
   const btn = document.createElement('button'); btn.type = 'button'; btn.id = 'dm-short-rest'; btn.textContent = 'Short rest…';
   // A card of its own over the map, not a section of a DM screen: the d20 menu's Rest row and the DM tools' button both open it at the form.
   const box = document.createElement('div'); box.id = 'dm-short-box'; box.hidden = true; box.className = 'qb-gain rest-card';
@@ -114,11 +114,24 @@ export function initShortRest({ host, act, getState }) {
     bar.append(h, x); box.append(bar);
   };
   box.addEventListener('keydown', (ev) => { if (ev.key === 'Escape') { ev.stopPropagation(); close(); } });
-  btn.onclick = () => {
-    const S = getState(); box.textContent = '';
+  // The open rest (#1238, #1255): who may still spend a Hit Point Die. `sig` changes when it opens, closes or a die is spent, and the card is drawn again then.
+  const openNow = (S) => (Array.isArray(S.restOpen?.ids) ? S.restOpen.ids.map((id) => S.entities[id]).filter((x) => x && !x.dead) : null);
+  const sigOf = (S) => { const o = openNow(S); return o ? o.map((x) => `${x.id}:${x.hp}:${x.hd ?? 0}`).join('|') || '-' : ''; };
+  let seen = '';
+  const draw = btn.onclick = () => {
+    const S = getState(); box.textContent = ''; seen = sigOf(S);
     if (S.encounter) { head('Rest'); const p = document.createElement('p'); p.textContent = "You can't rest in the middle of a fight."; box.append(p); box.hidden = false; return; }
     const who = Object.values(S.entities).filter((x) => x.side === 'party' && !x.dead);
     head('Short Rest: Hit Point Dice to spend');
+    const stay = openNow(S);
+    if (stay) {
+      const wait = stay.filter((x) => x.hp > 0 && (x.hd ?? 0) > 0), p = document.createElement('p'); p.id = 'sr-open-now'; p.className = 'note';
+      p.textContent = `The rest is open. ${wait.length ? `Still able to spend a die: ${wait.map((x) => `${x.name} (${x.hd} left)`).join(', ')}.` : 'Nobody has a die left to spend.'}`;
+      const cl = document.createElement('button'); cl.type = 'button'; cl.id = 'dm-close-rest'; cl.textContent = 'Close the rest';
+      cl.onclick = () => { act({ type: 'closeRest' }); box.hidden = true; };
+      box.append(p, cl);
+    }
+    const theirs = (e) => !!ownerOf(S, e) && e.kind === 'pc';
     const inputs = [], restores = [];
     for (const e of who) {
       const row = document.createElement('label'); row.className = 'qe-f';
@@ -134,17 +147,23 @@ export function initShortRest({ host, act, getState }) {
         l.append(c, document.createTextNode(`${e.name} uses ${rf.name} (${e.uses[rf.restore.of] ?? 0} of ${(e.feats.find((f) => f.id === rf.restore.of)?.uses.max) ?? '?'} points now)`)); box.append(l);
       }
     }
+    // Players spend their own dice while it is open; the fields stay for a hero nobody plays.
+    const lets = document.createElement('label'); lets.className = 'check'; lets.id = 'sr-open-label';
+    const open = document.createElement('input'); open.type = 'checkbox'; open.id = 'sr-open'; open.checked = who.some(theirs);
+    lets.append(open, document.createTextNode(' Let players spend their own Hit Point Dice'));
+    const fields = () => { for (const [e, i] of inputs) { const own = open.checked && theirs(e); i.disabled = own || (e.hd ?? 0) === 0 || e.hp <= 0; if (own) i.value = 0; } };
+    open.onchange = fields; fields();
     const go = document.createElement('button'); go.type = 'button'; go.id = 'dm-short-go'; go.className = 'qe-save'; go.textContent = 'Take the Short Rest';
     go.onclick = () => {
       const spend = {};
       for (const [e, i] of inputs) { const n = Math.max(0, Math.min(e.hd ?? 0, parseInt(i.value, 10) || 0)); if (n) spend[e.id] = n; }
       const restore = restores.filter(([, c]) => c.checked).map(([e]) => e.id);
-      act({ type: 'shortRest', ids: who.map((x) => x.id), spend, ...(restore.length ? { restore } : {}) }); box.hidden = true;
+      act({ type: 'shortRest', ids: who.map((x) => x.id), spend, ...(restore.length ? { restore } : {}), ...(open.checked ? { open: true } : {}) }); box.hidden = true;
     };
     const lg = document.createElement('button'); lg.type = 'button'; lg.id = 'dm-rest-card-long'; lg.textContent = 'Long Rest instead (the party)';
     lg.onclick = () => { act({ type: 'rest' }); close(); };
     const acts = document.createElement('div'); acts.className = 'rest-actions'; acts.append(go, lg);
-    box.append(acts); box.hidden = false; go.focus?.({ preventScroll: true });
+    box.append(lets, acts); box.hidden = false; after(box); go.focus?.({ preventScroll: true });
   };
-  return { sync(S) { btn.disabled = !!S.encounter; box.hidden = box.hidden || !!S.encounter; } };
+  return { sync(S) { btn.disabled = !!S.encounter; box.hidden = box.hidden || !!S.encounter; if (!box.hidden && !S.encounter && sigOf(S) !== seen) draw(); } };
 }

@@ -1,5 +1,11 @@
 [
   {
+    "when": ["packages/client/features.js", "packages/client/actionpanel.js"],
+    "tests": ["packages/client/test/restcard.test.js", "packages/client/test/actionpanel.test.js"],
+    "smoke": ["actionpanel"],
+    "why": "the Short Rest card and the Rest group carry the open rest's controls (#1255): the DM's tick and Close the rest, the player's Spend a Hit Die row and chip"
+  },
+  {
     "when": ["packages/rules/src/content/srd52/spells-5.js", "packages/rules/src/engine/rolls.js"],
     "tests": ["packages/rules/test/wave4p7-spells.test.js"],
     "smoke": [],

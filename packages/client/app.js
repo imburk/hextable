@@ -42,7 +42,8 @@ import { symbol } from './symbols.js';
 import { mountDot } from './linkdot.js';
 import { seenState } from './linkquality.js';
 import { spellAttrs } from './spellcard.js';          // the sheet's spell table opens the spell card (#787)
-import { initActionPanel } from './actionpanel.js';
+import { faceSum } from './shared/rng.js';
+import { initActionPanel, restOpenFor } from './actionpanel.js';
 import { initAskRoll } from './askroll.js';
 import { initCompanions, isSummon, orderText, pocketHtml } from './companions.js';
 import { initFormation, formationWhy, leads, whyNoFormation, followersOf } from './formation.js';
@@ -360,10 +361,12 @@ let exceptUi = false;       // #934: Plant Growth's aim is marked and waits for 
 let owedUi = null, owedWho = [];      // what the hint bar is saying about an Opportunity Attack's movement: 'offer' (to its holder) or 'wait' (to the DM, whose auto-play waits for owedWho)
 let refreshAsk = null;   // set when the DM taps Refresh from sheet or Refresh the party: the next update says what was remade (refresh.js)
 let acted = 0;           // actions sent or armed, so a key's step can tell whether its tap sent one
+const dieAsked = new Map();      // #1255: the creatures a Hit Die was asked for just now: the roll is told when it comes back (the events say neither who asked nor by whom)
 function act(action, byAI = false) {
   if (skipping()) return;
   if (isOffline()) { if (!byAI) toast(OFFLINE_WHY); return; }      // M6: said, not sent; the table has the last word when the link is back
   acted++;
+  if (action.type === 'spendHitDie') dieAsked.set(String(action.id), Date.now());
   action = CLS.decorate(action);
   if (!toThrow(action, byAI)) return T.send(action);
   closeTray?.();
@@ -680,6 +683,12 @@ function onUpdate(state, events, fresh) {
   QE.events(events);
   SC.events(events);
   AP.updated(events);
+  // #1255: a Hit Die spent at an open Short Rest says what it rolled, whoever's it was (the creature's player, or the DM in solo).
+  for (const ev of events) {
+    const asked = ev.type === 'heal' && Array.isArray(ev.dice) && Date.now() - (dieAsked.get(ev.target) ?? 0) < 8000, t = asked ? S.entities[ev.target] : null;
+    if (asked) dieAsked.delete(ev.target);
+    if (t && S.restOpen && mine(t)) toast(`${name(t.id)} rolled ${faceSum(ev.dice)}${ev.bonus ? ` ${ev.bonus < 0 ? '-' : '+'} ${Math.abs(ev.bonus)}` : ''} and regains ${ev.amount} Hit Points (${t.hp}/${t.maxHp}, ${t.hd ?? 0} Hit Point ${t.hd === 1 ? 'Die' : 'Dice'} left).`, true, 4500);
+  }
   for (const ev of events) if (ev.type === 'chronicle') chron.push({ t: S.clock, ...ev });
   if (!S.entities[selId]) {
     const own = Object.values(S.entities).find((e) => e.kind === 'pc' && (isDM() ? true : e.owner === T.you.userId));
@@ -1148,8 +1157,19 @@ function sizeDock() { const t = $('btn-menu').getBoundingClientRect(); R.inset =
 let joinNo = null;               // the fight whose "Bring the others in?" was put off
 // The party members a running fight has left outside, who could be brought in: alive, able, on their own feet (a rider goes with its mount).
 const outsiders = (st) => Object.values(st.entities).filter((x) => x.side === 'party' && !x.dead && up(x) && !x.riding && !x.hidden && !st.encounter.order.some((o) => o.id === x.id));
+// The open Short Rest's chip (#1255): shown to whoever controls a creature the rest names with a die to spend, until it closes. The DM at a table has the card and the Rest group instead.
+function restChip() {
+  const who = S && (!isDM() || T.solo) ? Object.values(S.entities).filter((x) => restOpenFor(S, x) && mine(x) && x.hp > 0 && (x.hd ?? 0) > 0) : [];
+  $('rest-chip').hidden = !who.length; $('rest-chip').dataset.who = who.map((x) => x.id).join(' ');
+}
+$('rest-chip').onclick = () => {
+  const ids = $('rest-chip').dataset.who.split(' ').filter(Boolean), id = ids.includes(selId) ? selId : ids[0];
+  if (!id) return;
+  select(id); D.open('sheet'); refresh(); AP.openGroup('rest');
+};
 function refresh() {
   if (!S) return;
+  restChip();
   flyMemo = null;
   if (mode.kind === 'fly') { const fe = S.entities[selId]; if (!fe || fe.id !== mode.id || mode.stamp !== pickStamp(S, fe) || !flyCan(fe)) mode = MOVE; }      // the column closes after a move, a fall, a turn change, the loss of flight
   const enc = S.encounter, cur = current(S), e = S.entities[selId];
@@ -2170,8 +2190,8 @@ $('dm-place').onclick = () => { if (!selId) return toast('Select a creature firs
 // The host card: the table code and the players waiting, shown once when a table is hosted (hostcard.js, #1240).
 let hostFresh = false;
 const HC = initHostCard({ approve: (id, yes) => T.approve(id, yes), code: () => T?.you?.code ?? '', lobby: () => T?.lobby });
-const SR = initShortRest({ host: $('dm-rest-all'), act, getState: () => S });
-$('dm-short-rest').addEventListener('click', () => { CLS.restRows($('dm-short-box')); foldMenu(); });       // Arcane Recovery and Natural Recovery rows (classes.js), after the box is drawn
+const SR = initShortRest({ host: $('dm-rest-all'), act, getState: () => S, after: (box) => CLS.restRows(box) });       // Arcane Recovery and Natural Recovery rows (classes.js), after the box is drawn
+$('dm-short-rest').addEventListener('click', () => foldMenu());       // Arcane Recovery and Natural Recovery rows (classes.js), after the box is drawn
 $('dm-rest').onclick = () => act({ type: 'rest' });
 $('dm-refresh-party').onclick = () => { refreshAsk = { party: true, at: Date.now() }; act({ type: 'refresh' }); };
 $('dm-rest-all').onclick = () => act({ type: 'rest', ids: Object.values(S.entities).filter((e) => !e.dead).map((e) => e.id) });
