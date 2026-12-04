@@ -2663,13 +2663,13 @@ $('pair-go').onclick = () => {
     (e) => { msg.textContent = e.error || deskSays(''); }).finally(() => { go.disabled = false; });
 };
 $('seat-open').onclick = () => { const open = $('seat-form').hidden; $('seat-form').hidden = !open; $('seat-open').setAttribute('aria-expanded', String(open)); if (open) $('seat-code').focus?.({ preventScroll: true }); };
-$('seat-code').oninput = () => { const e = $('seat-code'), c = cleanSeatCode(e.value); e.value = c.length > 4 ? `${c.slice(0, 4)} ${c.slice(4)}` : c; };
+$('seat-code').oninput = () => { const e = $('seat-code'); e.value = seatCodeText(e.value); };
 $('seat-code').onkeydown = (ev) => { if (ev.key === 'Enter') { ev.preventDefault(); $('seat-go').click(); } };
 // "I have a seat code": the table code above and the code the DM made. The server seats this window as the same player; the answer is a welcome as for a join.
 $('seat-go').onclick = () => {
   const code = $('lobby-code').value.trim(), seat = cleanSeatCode($('seat-code').value), msg = $('seat-msg');
   if (!code) { msg.textContent = 'Type the table code your DM gave you, above.'; return; }
-  if (seat.length !== 8) { msg.textContent = 'Type the 8 characters of the seat code.'; return; }
+  if (seat.length !== 10) { msg.textContent = 'Type the 10 characters of the seat code.'; return; }
   msg.textContent = ''; $('seat-code').value = '';
   lobbyAt(['Join a table', `Table ${code.toUpperCase()}`, 'Taking your seat'], leaveWaiting); start(serverTransport({ t: 'reseat', code, reseat: seat }));
 };

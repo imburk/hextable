@@ -158,10 +158,11 @@ export const deviceRows = (list, now = Date.now()) => (Array.isArray(list) ? lis
 // ---------- Seat codes (dm-desks.md, step 5): a lost player seat, given back with a code the DM makes ----------
 export const SEAT_HOURS = 24;
 export const SEAT_BAD = 'That seat code did not work.';
-// What was typed, as the 8 characters of the table-code alphabet the server wants: upper case, spaces and dashes dropped.
-export const cleanSeatCode = (s) => String(s ?? '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 8);
-// "ABCDEFGH" -> "ABCD EFGH", for reading aloud across a table.
-export const seatCodeText = (code) => { const c = cleanSeatCode(code); return c.length === 8 ? `${c.slice(0, 4)} ${c.slice(4)}` : c; };
+// What was typed, as the 10 characters of the table-code alphabet the server wants (two that name the player, then eight): upper case, spaces and dashes dropped.
+export const SEAT_LENGTH = 10;
+export const cleanSeatCode = (s) => String(s ?? '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, SEAT_LENGTH);
+// "ABCDEFGHJK" -> "AB CDEF GHJK" (2, 4, 4), for reading aloud across a table and typing on a phone.
+export const seatCodeText = (code) => { const c = cleanSeatCode(code); return c.length > 6 ? `${c.slice(0, 2)} ${c.slice(2, 6)} ${c.slice(6)}` : c.length > 2 ? `${c.slice(0, 2)} ${c.slice(2)}` : c; };
 // How long a code made at `expires` (ms) has left, in plain words, or '' once it has ended.
 export function seatLeft(expires, now = Date.now()) {
   const ms = expires - now;
