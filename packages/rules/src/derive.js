@@ -8,6 +8,7 @@
 //   { name, class, subclass?, level, abilities: { str, dex, con, int, wis, cha },
 //     skills: [class skill picks and skills from features], extraSkills?: [from background or species],
 //     expertise?: [skills], choices?: { featureId: optionId | [optionIds] | [skills] (the skills a subclass feature gives from a short list)}, armour?: id, shield?: true | armourId (a Shield entry), shieldStowed?: true (the Shield is carried, not held),
+//     trainedArmour?: ['light' | 'medium' | 'heavy'] (training in armour the DM grants, a house rule the DM chooses at import; it counts for `untrained` and for nothing else; only the DM sets it: setSheet, never a player's offer),
 //     weapons?: [ids, "unarmed-strike"], spells?: [cantrips and prepared spells],
 //     size?, speed?, senses?, tools?, gear?, look?,
 //     species?: { id, lineage?, ability?, choices?: { featureId: optionId | [optionIds] } } }   (docs/specs/species.md, Decision 2)
@@ -416,7 +417,7 @@ export function derive(sheet, opts = {}) {
   const shieldOk = shield && armourWords.has('shield');
   // SRD "Armor Training": armour worn without training gives Disadvantage on D20 Tests that use Strength or Dexterity and bars spellcasting.
   // The record names it (`untrained`); modifiers.js and the cast action apply it. A Shield without training only loses its Armor Class bonus (`shieldOk`).
-  const untrainedGear = armour && !armourWords.has(armour.category) && trainedSuit !== armour.category ? [armour.name] : [];
+  const untrainedGear = armour && !armourWords.has(armour.category) && trainedSuit !== armour.category && !(Array.isArray(sheet.trainedArmour) && sheet.trainedArmour.includes(armour.category)) ? [armour.name] : [];
   const unarmoured = !armour, bare = unarmoured && !shield;
   const sum = (k) => G.reduce((n, g) => n + (typeof g[k] === 'number' ? g[k] : 0), 0);
 
@@ -794,7 +795,7 @@ export function derive(sheet, opts = {}) {
 
 // What the DM's score bonus adds to one ability (0 where there is none); the sheet's field is checked by validate, this only reads it.
 const scoreBonusOf = (sheet, a) => (sheet.scoreBonus && Number.isInteger(sheet.scoreBonus[a]) && sheet.scoreBonus[a] > 0 ? Math.min(10, sheet.scoreBonus[a]) : 0);
-const SHEET_FIELDS = ['hpRolls', 'name', 'class', 'subclass', 'level', 'classes', 'abilities', 'skills', 'extraSkills', 'expertise', 'choices', 'armour', 'shield', 'shieldStowed', 'weapons', 'spells',
+const SHEET_FIELDS = ['hpRolls', 'name', 'class', 'subclass', 'level', 'classes', 'abilities', 'skills', 'extraSkills', 'expertise', 'choices', 'armour', 'shield', 'shieldStowed', 'trainedArmour', 'weapons', 'spells',
   'size', 'speed', 'senses', 'tools', 'gear', 'look', 'feats', 'items', 'attuning', 'scoreBonus', 'scores', 'species'];
 export function validate(sheet) {
   const bad = [], say = (m) => bad.push(m);
@@ -976,6 +977,7 @@ export function validate(sheet) {
   if (new Set(picked).size !== picked.length) say('An option is chosen twice.');
   if (sheet.shield !== undefined && typeof sheet.shield !== 'boolean' && typeof sheet.shield !== 'string') say('Shield is true, false or the id of a Shield in the equipment tables.');
   else if (typeof sheet.shield === 'string' && !shieldEntry(sheet)) say(`"${sheet.shield.slice(0, 60)}" is not a Shield in the equipment tables.`);
+  if (sheet.trainedArmour !== undefined && !(Array.isArray(sheet.trainedArmour) && sheet.trainedArmour.length >= 1 && sheet.trainedArmour.length <= 3 && new Set(sheet.trainedArmour).size === sheet.trainedArmour.length && sheet.trainedArmour.every((x) => x === 'light' || x === 'medium' || x === 'heavy'))) say('Armour training the DM grants (trainedArmour) is a list of light, medium or heavy, each once.');
   if (sheet.shieldStowed !== undefined && (sheet.shieldStowed !== true || !(sheet.shield === true || typeof sheet.shield === 'string'))) say('A Shield put away (shieldStowed) is true, and only for a sheet that has a Shield.');
   void abil;
   return bad;
