@@ -4368,7 +4368,7 @@ test("area objects: a Shatter over an unfound crate and vault (and over a chest 
 
 // ---- Area spells reach map objects, part 4a (#1265): a Faerie Fire over a crate the party has not found. An outlined object sheds light, which would show the crate's cell and so that something is there: the spell leaves an
 // object in a `hidden` state unmarked (the DM alone is told), and the party's chest beside it is outlined, in both worlds. Ending the spell (the caster lets go of Concentration) takes the mark off the chest and is told alike. ----
-const faerieTwin = (extra = () => {}) => {
+const faerieTwin = (extra = () => {}, stale = false) => {
   CONTENT.objects[HIDDEN_CRATE.id] = HIDDEN_CRATE;
   try {
     const chest = (w) => { w.state.map.objects.push({ id: "ch1", def: "chest", level: w.state.map.levels[0].id, at: { q: 4, r: -1 }, state: "closed" }); w.must({ type: "setting", key: "engageRange", value: 30 }); };
@@ -4391,6 +4391,9 @@ const faerieTwin = (extra = () => {}) => {
         { by: "Pat", act: { type: "cast", actor: "wizard", spell: "faerie-fire", slot: 1, hex: { q: 4, r: 0 } } },
         (w) => assert.ok(w.state.map.objects.find((o) => o.id === "ch1").outlined, "the chest the party can see was outlined, in both worlds"),
         (w) => { const t = w.state.map.objects.find((o) => o.id === "hc"); if (t) { assert.equal(t.state, "hidden", "the crate was left as it was"); assert.equal(t.outlined, undefined, "and unmarked: its light would show it"); } },
+        // An object outlined while it could be seen and put into a hidden state since keeps its mark: its light must not show it (sight.js `lightSources`).
+        (w) => { const t = w.state.map.objects.find((o) => o.id === "hc"); if (stale && t) t.outlined = { colour: "blue", dim: 10, fx: [w.state.effects.find((x) => x.spell === "faerie-fire").id] }; },
+        (w) => w.must({ type: "setting", key: "engageRange", value: 30 }),
         { by: "Pat", act: (w) => ({ type: "endEffect", effect: w.state.effects.find((x) => x.spell === "faerie-fire").id }) },
         (w) => assert.equal(w.state.map.objects.find((o) => o.id === "ch1").outlined, undefined, "the mark came off when the spell ended"),
       ],
@@ -4406,6 +4409,7 @@ test("area objects: a Faerie Fire over an unfound crate (and over a chest the pa
 // The light leg: in the dark under the `light` sight rule an outlined chest lights the cells round it for the party. An outlined crate the party has not found would light its own, so the party would be sent lit cells
 // that only a crate there explains: the spell leaves it unmarked, and both worlds are sent the same light.
 test("area objects: under the light rule in the dark, a Faerie Fire's outlined chest lights the same cells with an unfound crate beside it as without", () => faerieTwin((w) => { w.must({ type: "setting", key: "sight", value: "light" }); w.state.map.levels[0].light = "dark"; }));
+test("area objects: a mark left on an object that is hidden now (outlined, then put away) lights nothing: the light twin is the same", () => faerieTwin((w) => { w.must({ type: "setting", key: "sight", value: "light" }); w.state.map.levels[0].light = "dark"; }, true));
 
 // A brazier in a part of the map the party has not explored, in the cone of a party Burning Hands: the object is not hidden, but the party has not seen its room, so what they are sent must not tell it was there or lit.
 // The rooms rule (the default) is where an unexplored room is told by the DM's regions; under `los` and `light` the cone simply sees it (no wall), so there is no unseen cell to test.

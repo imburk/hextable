@@ -174,3 +174,19 @@ test("an outlined object sheds Dim Light 10 feet, and nothing beyond", () => {
   ok(apply(s, { type: "endEffect", effect: live(s).id }, DM));
   assert.equal(lightAt(s, { q: 5, r: 0, z: 0 }), "dark", "out with the spell");
 });
+
+test("an object outlined and then put in a hidden state sheds no light: the lit cells are a bare cell's", () => {
+  const HIDDEN = { id: "t-hide-crate", name: "Crate", kind: "thing", source: "Hextable", tier: "auto", checked: false, initial: "there", use: [], text: "A crate.",
+    states: { there: { name: "there", blocks: [] }, hidden: { name: "unnoticed", blocks: [], hidden: true } } };
+  CONTENT.objects[HIDDEN.id] = HIDDEN;
+  try {
+    const s = yard([obj("a", HIDDEN.id, 4, 0, "there")]);
+    s.map.levels[0].light = "dark";
+    ok(fire(s));
+    assert.ok(get(s, "a").outlined);
+    assert.equal(lightAt(s, { q: 5, r: 0, z: 0 }), "dim");
+    get(s, "a").state = "hidden";
+    assert.equal(lightAt(s, { q: 5, r: 0, z: 0 }), "dark", "its light would show where it is");
+    assert.equal(lightAt(s, { q: 5, r: 0, z: 0 }), lightAt(s, { q: -5, r: 0, z: 0 }), "the same as a bare cell");
+  } finally { delete CONTENT.objects[HIDDEN.id]; }
+});
