@@ -1705,6 +1705,11 @@ export const STEP_SENTENCES = {
       say('Once for the cast, each unworn, uncarried, nonmagical object on the map in the area (on any level, within the heights the shape reaches, with no wall between it and where the area starts) takes the spell\'s damage total, the same for each, with no save. An object with Hit Points loses them, and at 0 goes to the state it breaks into. An object the party has not found yet is left as it was, and the DM is told.');
       return this.dm(`Step ${at}: any object in the area with no Hit Points or nothing to break into, one whose breaking would block a way or shut a creature in, and an object not found yet.`);
     }
+    if (isObj(st.objects) && isObj(st.objects.outline) && Object.keys(st.objects).length === 1) {
+      this.num(`${at}.objects.outline.dim`, st.objects.outline.dim, 'feet');
+      say(`Once for the cast, each map object in the area that the party knows of and that is not worn or carried (on any level, within the heights the shape reaches, with no wall between it and where the area starts) is outlined in light, in the caster's colour, for as long as the spell lasts. An outlined object sheds Dim Light in a ${st.objects.outline.dim}-foot radius. The outline comes off when the spell ends, however it ends (Concentration broken, dismissed, its time run out). Players are not sent the outline itself; they see the light as they see any other.`);
+      return this.dm(`Step ${at}: an object worn or carried, one the party has not found yet, and the Advantage on attack rolls against an outlined object (no action attacks an object).`);
+    }
     if (isObj(st.objects) && st.objects.disintegrate === true && Object.keys(st.objects).length === 1) {
       say('When the cast names a map object, it is disintegrated outright if it is nonmagical, not worn or carried, and Large or smaller (an object with no size of its own counts as one cell, Medium): it leaves the map, and the players are shown it go only if they could see it. Nothing else is done to it.');
       return this.dm(`Step ${at}: a magical object or a glyph, one worn or carried, one that is Huge or bigger (a 10-foot cube of it goes: the DM says which), one linked to others or a pile, one not found yet (the DM alone may name it), and a creation of force such as a wall.`);

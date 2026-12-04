@@ -426,8 +426,34 @@ function disintegrateObject(s, ev, f, handOver) {
   const leading = s.map.objects.filter((x) => (x.links ?? []).some((l) => l.object === o.id));
   if (leading.length) tell(`${leading.map(objectName).join(', ')} ${leading.length === 1 ? 'has a link' : 'have links'} to ${name}, which is gone, so ${leading.length === 1 ? 'it now leads' : 'they now lead'} nowhere. The DM decides what ${leading.length === 1 ? 'it' : 'they'} should do now.`);
 }
+// The `objects` step's fifth op, `{ outline: { dim: <feet> } }` (Faerie Fire: "Objects in a 20-foot Cube within range are outlined in blue, green, or violet light ... objects and affected creatures shed Dim Light in a
+// 10-foot radius"), once for the cast, for as long as the spell lasts (Concentration). Each map object the area reaches (`areaObjects`) that the party knows of and is not `held` (worn or carried) gets `outlined: { colour, dim,
+// fx: [the spell's effect] }` on its placed record: the caster's own colour (`look.color`, else blue), the Dim Light it sheds, and the lasting effects that hold it (a second Faerie Fire adds its own: the mark stays while any
+// is up). The spell's effect keeps `outlined: { map, ids }` (a field of the effect that view.js does not name, so it is never sent) and durations.js `endOutline` takes the marks off when it ends, however it ends. Left alone:
+// an object in a state that is `hidden` (marking it would, through its light, show what the party has not found: it is skipped, and the DM alone is told) and one worn or carried (the DM alone is told). A mark is on the
+// placed record and is not in what players are sent of an object (view.js lists the fields it sends). A spell that reaches no object says nothing. Advantage on attacks against an outlined object is the spell's manual line:
+// no action attacks an object.
+function outlineObjects(s, ev, f, handOver, dim) {
+  const cast = ev.findLast((x) => x.type === 'cast' && x.actor === f.actor && x.spell === f.src.spell), caster = s.entities[f.actor], area = SPELLS[f.src.spell]?.area;
+  const fx = f.src.fx !== undefined ? effectsOf(s).find((x) => x.id === f.src.fx) : null;
+  if (!cast?.hexes || !caster || !area || !s.map || s.map.holding || !fx) return handOver(`${f.src.name} outlines the objects in its area, which the engine cannot find on this map. The DM says which objects are outlined and ends it when the spell ends.`);
+  const colour = caster.look?.color ?? 'blue', marked = [], held = [], left = [];
+  for (const o of areaObjects(s, caster, { hexes: cast.hexes, origin: f.src.origin ?? null, area })) {
+    if (objectDef(o).states[o.state]?.hidden) { left.push(o); continue; }
+    if (o.held) { held.push(o); continue; }
+    const had = o.outlined?.fx ?? [];
+    o.outlined = { colour, dim: Math.max(dim, o.outlined?.dim ?? 0), fx: had.includes(fx.id) ? had : [...had, fx.id] };
+    marked.push(o.id);
+  }
+  if (marked.length) fx.outlined = { map: s.map.id, ids: [...new Set([...(fx.outlined?.ids ?? []), ...marked])] };
+  const names = (xs) => xs.map(objectName).join(', '), is = (xs) => (xs.length === 1 ? 'is' : 'are'), it = (xs) => (xs.length === 1 ? 'it' : 'them');
+  const tell = (text) => ev.push({ type: 'manual', actor: f.actor, name: f.src.name, partial: true, text: `${f.src.name}: ${text}` });
+  if (left.length) tell(`${names(left)} ${is(left)} in the area but not found yet, so the engine left ${it(left)} as ${it(left)} ${is(left) === 'is' ? 'was' : 'were'} (an outlined object sheds light). The DM outlines ${it(left)} if the spell would reach ${it(left)}.`);
+  if (held.length) tell(`${names(held)} ${is(held)} worn or carried, so the engine did not outline ${it(held)}. The DM says whether ${it(held)} ${is(held) === 'is' ? 'is' : 'are'} outlined with the creature that has ${it(held)}.`);
+}
 function objectsStep(s, ev, f, handOver, step) {
   const op = step?.objects;
+  if (op?.outline !== undefined) return outlineObjects(s, ev, f, handOver, op.outline.dim);
   if (op?.disintegrate === true) return f.src.object === undefined ? undefined : disintegrateObject(s, ev, f, handOver);      // a cast at a creature has nothing for this step to do
   return op?.damage === true ? damageObjects(s, ev, f, handOver) : Number.isInteger(op?.push) ? pushObjects(s, ev, f, handOver, op.push) : igniteObjects(s, ev, f, handOver);
 }
