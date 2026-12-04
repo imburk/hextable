@@ -56,6 +56,11 @@ export const trainLine = (c, trainedArmour, words) => {
   const arm = ['light', 'medium', 'heavy'].filter((k) => trainedArmour.has(k)), wp = [...words].map((k) => WORD[k] ?? nice(k));
   return `Armour: ${arm.length ? arm.join(', ') : 'none'} · Shields: ${trainedArmour.has('shield') ? 'yes' : 'no'} · Weapons: ${wp.length ? wp.join('; ') : 'none'}.`;
 };
+// The armour training the DM granted a character (sheet `trainedArmour`, a house rule set at import), worded as a table rule. '' when there is none.
+export const dmArmourLine = (sheet) => {
+  const t = sheet?.trainedArmour, arm = Array.isArray(t) ? ['light', 'medium', 'heavy'].filter((k) => t.includes(k)) : [];
+  return arm.length ? `Armour training (DM): ${arm.join(', ')}` : '';
+};
 // Features that need no armour and no Shield (a Monk's Martial Arts, Unarmored Defense, Unarmored Movement), read from the data: the ones armour turns off.
 export const bareFeatures = (entries) => entries.filter((x) => { const g = x.f.grants ?? {}; return g.martialArts || g.ac?.shield === false || g.speed?.unless === 'armour'; }).map((x) => x.f.name);
 
