@@ -51,8 +51,8 @@ function scenario({ where, spell, ritual, minutes, slot = 1 }) {
       const err = w.act("dm", { type: "cast", actor: ghost, spell, slot, ...(ritual ? { ritual: true } : {}), at: { q: 7, r: 0 } });
       assert.equal(err, undefined, `the hidden cast was refused: ${err}`);
       // The DM, alone, was told the clock moved because of it.
-      const told = w.raw.dm.flatMap((m) => (m.t === "events" ? m.events ?? [] : [])).concat(w.raw.dm.flatMap((m) => JSON.stringify(m).includes("moved the clock") ? [m] : []));
-      assert.ok(told.length, "the DM was told that the clock moved because of the hidden cast");
+      const told = w.raw.dm.flatMap((m) => (m.t === "update" ? m.events ?? [] : [])).find((e) => e.type === "manual" && e.partial === true && e.actor === ghost && /moved the clock/.test(e.text));
+      assert.ok(told, "the DM was sent a manual event naming the hidden caster: the clock moved because of its cast");
     },
     plain: (w) => { w.must({ type: "advanceTime", minutes }); },
   });
