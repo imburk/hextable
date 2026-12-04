@@ -30,6 +30,20 @@ export const stdLine = (name, action) => (/^reached level \d+$/.test(String(acti
 const DM_ONLY = new Set(['undone', 'redone', 'chronicle', 'manual', 'conclusionReady', 'concealed']);
 const REWARD = new Set(['conclusionReady', 'conclusion', 'conclusionSkipped', 'levelReady', 'xp', 'conclusionEdited']);
 
+// What happened to a map object, in plain words, for the `object` verbs that move or remove it (never the DM's own bookkeeping).
+// `moved` is a push (Thunderwave; view.js sends only the ends the party sees, so `from` or `to` may be missing), `disintegrated` carries `gone: true`.
+// `outlined` (Faerie Fire) is never sent as an event: the mark is on the object. Any other verb with a state reads as the state it is now; nothing at all is never the answer.
+// `dist` is the grid's distance between two cells, in cells (`gridOf(map).dist`); `n` names a creature.
+export function objectLogWords(ev, n, dist) {
+  const the = `The ${String(ev.name ?? 'object').toLowerCase()}`;
+  if (ev.verb === 'disintegrated') return `${the} is disintegrated.`;
+  if (ev.verb === 'moved') {
+    if (ev.from && ev.to) { const ft = (dist ? dist(ev.from, ev.to) : 0) * 5; return ft > 0 ? `${the} is pushed ${ft} ft.` : `${the} is pushed.`; }
+    return ev.from ? `${the} is pushed out of sight.` : `${the} is pushed into view.`;
+  }
+  if (ev.stateName === undefined) return `${the} is changed.`;
+  return ev.actor ? `${n(ev.actor)}: ${the.toLowerCase()} is now ${ev.stateName}.` : `${the} is now ${ev.stateName}.`;
+}
 // The log's kind of an event: combat, explore, loot, talk or dm. Where it stands (inside a fight or not) refines combat and explore.
 export function kindOf(ev) {
   const t = ev?.type;
