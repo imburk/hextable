@@ -51,8 +51,7 @@ test("followers who fell do not climb 30 feet back up on the leader's next move"
   assert.ok(d.cond.prone);
   const r = ok(apply(s, { type: "move", actor: ids[0], to: { q: 8, r: 0 } }, DM));
   assert.equal(d.pos.z, -30, "still in the pit");
-  assert.equal(d.follow, undefined, "stopped following: it could not keep up");
-  assert.ok(r.events.some((x) => x.type === "follow" && x.id === d.id && x.why === "couldn't keep up"));
+  assert.equal(d.follow, undefined, "stopped following");
   assert.ok(!r.events.some((x) => x.type === "moved" && x.id === d.id));
 });
 
@@ -64,4 +63,17 @@ test("a Prone follower on the leader's level still follows on foot", () => {
   assert.ok(C.follow, "still following");
   assert.ok(r.events.some((x) => x.type === "moved" && x.id === C.id));
   assert.equal(C.pos.z, 0);
+});
+
+test("a follower that fell and then Stood does not climb back up on the leader's next move (W95 1)", () => {
+  const { s, ids } = world([2, 3, 4], [6, -3, -4, -5, -6]);
+  const r1 = ok(apply(s, { type: "move", actor: ids[0], to: { q: 7, r: 0 } }, DM));
+  const d = s.entities[ids[3]];
+  assert.ok(r1.events.some((x) => x.type === "follow" && x.id === d.id && x.leader === null && x.why === "fell"), "told when it fell");
+  assert.equal(d.follow, undefined);
+  ok(apply(s, { type: "stand", actor: d.id }, DM));
+  assert.ok(!d.cond.prone, "stood up");
+  const r2 = ok(apply(s, { type: "move", actor: ids[0], to: { q: 8, r: 0 } }, DM));
+  assert.equal(d.pos.z, -30, "still in the pit");
+  assert.ok(!r2.events.some((x) => x.type === "moved" && x.id === d.id));
 });
