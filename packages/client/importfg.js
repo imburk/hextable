@@ -32,7 +32,7 @@ export function untrainedCasterLine(sheet) {
 }
 // The DM's three choices for such a character (issue 1260; nothing changes until one is picked). The rule in plain words, shown next to them:
 export const ARMOUR_RULE = 'Armor Training (SRD 5.2.1): armour you are not trained in gives Disadvantage on any D20 Test that uses Strength or Dexterity, and you can not cast spells while you wear it.';
-export const ARMOUR_CHOICES = [['off', 'Take the armour off', 'it stays in the character\'s pack, not worn'], ['train', 'Mark them trained in it', 'a house rule: the DM grants training in that armour\'s category'], ['keep', 'Leave them in it', 'as the rules say: no spells while it is worn']];
+export const ARMOUR_CHOICES = [['off', 'Take the armour off', 'it is carried, not worn'], ['train', 'Mark them trained in it', 'a house rule: the DM grants training in that armour\'s category'], ['keep', 'Leave them in it', 'as the rules say: no spells while it is worn']];
 // The suit worn without training that bars a caster: { name, category, item? } (item: the sheet's magic item id when the suit is one), else null.
 export function untrainedSuit(sheet) {
   try {
@@ -41,12 +41,10 @@ export function untrainedSuit(sheet) {
     const it = heldItems(sheet).find((y) => y.def.wear === 'armour' && y.x.equipped === true);
     const base = it ? itemBase(it.def, it.x) : CONTENT.armour[sheet.armour];
     if (!base || base.name !== name) return null;
-    const gear = Array.isArray(sheet.gear) ? sheet.gear : [], room = !!it || gear.includes(name) || gear.length < 60;      // a magic suit stays in `items`; a plain one needs a place in `gear`
-    return { name, category: base.category, ...(it ? { item: it.x.id } : {}), ...(room ? {} : { noOff: 'its gear list is full (60 names), so the suit would have nowhere to be kept' }) };
+    return { name, category: base.category, ...(it ? { item: it.x.id } : {}) };
   } catch { return null; }
 }
-// The sheet each choice loads (a new sheet; the one given is not changed). 'keep' is the sheet as it is. 'off' has no field of its own: a sheet carries
-// worn armour only as `armour` (or an item `equipped`), and its `gear` is a list of names, so the suit's name goes into `gear` and it is not worn.
+// The sheet each choice loads (a new sheet; the one given is not changed). 'keep' is the sheet as it is. 'off' writes `armourCarried` (the suit's id, carried not worn; `equip` puts it on, DEBT T163); a magic suit is set `equipped: false`.
 // 'train' writes `trainedArmour`, which derive() reads for `untrained` and nothing else.
 export function applyArmourChoice(sheet, choice) {
   const out = structuredClone(sheet), suit = untrainedSuit(sheet);
@@ -54,7 +52,7 @@ export function applyArmourChoice(sheet, choice) {
   if (choice === 'train') { out.trainedArmour = [...new Set([...(out.trainedArmour ?? []), suit.category])]; return out; }
   if (choice !== 'off') return out;
   if (suit.item) { const x = out.items.find((i) => i.id === suit.item); if (x) x.equipped = false; } else delete out.armour;
-  if (!suit.item && !(out.gear ?? []).includes(suit.name)) out.gear = [...(out.gear ?? []), suit.name];
+  if (!suit.item) out.armourCarried = sheet.armour;      // a plain suit: carried, and `equip` can put it on again
   return out;
 }
 // The homebrew subclasses the importer matched to the sheet's names (`report.imported.homebrewSubclasses`, docs/specs/homebrew-subclasses.md, Decision 5; DEBT T84):

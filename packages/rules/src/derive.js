@@ -7,7 +7,7 @@
 // A sheet records choices only (docs/specs/rules-expansion.md, decision 1 and "Built characters"):
 //   { name, class, subclass?, level, abilities: { str, dex, con, int, wis, cha },
 //     skills: [class skill picks and skills from features], extraSkills?: [from background or species],
-//     expertise?: [skills], choices?: { featureId: optionId | [optionIds] | [skills] (the skills a subclass feature gives from a short list)}, armour?: id, shield?: true | armourId (a Shield entry), shieldStowed?: true (the Shield is carried, not held),
+//     expertise?: [skills], choices?: { featureId: optionId | [optionIds] | [skills] (the skills a subclass feature gives from a short list)}, armour?: id, armourCarried?: id (a plain suit carried, not worn: no AC and no Stealth or Strength rule from it; `equip` dons it), shield?: true | armourId (a Shield entry), shieldStowed?: true (the Shield is carried, not held),
 //     trainedArmour?: ['light' | 'medium' | 'heavy'] (training in armour the DM grants, a house rule the DM chooses at import; it counts for `untrained` and for nothing else; only the DM sets it: setSheet, never a player's offer),
 //     weapons?: [ids, "unarmed-strike"], spells?: [cantrips and prepared spells],
 //     size?, speed?, senses?, tools?, gear?, look?,
@@ -795,7 +795,7 @@ export function derive(sheet, opts = {}) {
 
 // What the DM's score bonus adds to one ability (0 where there is none); the sheet's field is checked by validate, this only reads it.
 const scoreBonusOf = (sheet, a) => (sheet.scoreBonus && Number.isInteger(sheet.scoreBonus[a]) && sheet.scoreBonus[a] > 0 ? Math.min(10, sheet.scoreBonus[a]) : 0);
-const SHEET_FIELDS = ['hpRolls', 'name', 'class', 'subclass', 'level', 'classes', 'abilities', 'skills', 'extraSkills', 'expertise', 'choices', 'armour', 'shield', 'shieldStowed', 'trainedArmour', 'weapons', 'spells',
+const SHEET_FIELDS = ['hpRolls', 'name', 'class', 'subclass', 'level', 'classes', 'abilities', 'skills', 'extraSkills', 'expertise', 'choices', 'armour', 'armourCarried', 'shield', 'shieldStowed', 'trainedArmour', 'weapons', 'spells',
   'size', 'speed', 'senses', 'tools', 'gear', 'look', 'feats', 'items', 'attuning', 'scoreBonus', 'scores', 'species'];
 export function validate(sheet) {
   const bad = [], say = (m) => bad.push(m);
@@ -942,6 +942,10 @@ export function validate(sheet) {
     const a = CONTENT.armour[sheet.armour];
     if (!a) say(`"${sheet.armour}" is not armour in the equipment tables.`);
     else if (a.category === 'shield') say(`"${sheet.armour}" is a Shield, not armour: use the Shield field of the sheet.`);
+  }
+  if (sheet.armourCarried !== undefined) {      // a plain suit carried, not worn (no AC, no Stealth or Strength rule); `equip` puts it on
+    const a = typeof sheet.armourCarried === 'string' ? CONTENT.armour[sheet.armourCarried] : null;
+    if (!a || a.category === 'shield') say('The armour a character carries (armourCarried) is the id of a suit of armour in the equipment tables, not a Shield.');
   }
   for (const id of sheet.weapons ?? []) {
     if (id === 'unarmed-strike') continue;
