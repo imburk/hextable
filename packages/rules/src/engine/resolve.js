@@ -11,7 +11,7 @@ import { srcOf } from '../homebrew.js';
 import { begin, chooseDamageType, CUBE_AIM_MAX, durationAt, run, scaleSteps, sharedRolls, turnSteps, walk as walkSteps } from '../effects.js';
 import { breakConcentration, concentrationCheck, confusedNow, concentrationLost, damaged, effectsOf, endActs, endEffect, endWards, nextHolder, passOn, LEAVING, fightOver, holds, ON, restamp, ROUND, roundStarted, startEffect, thisTurn, turnEnded, turnKey, turnStarted, useUp } from '../durations.js';
 import { apart, concealed, footprint, FT, ground, hasColumn, landing, overlapAt, paired, STEP_FREE, STEP_MAX, submerged, surfaces, under, unseenAt, HEADROOM, WALL_HEIGHT } from '../space.js';
-import { memoryOf, objectKnown, partyView, raised, seenName, sightRule, unknown } from '../vision.js';
+import { knownAs, memoryOf, objectKnown, partyView, raised, seenName, sightRule, unknown } from '../vision.js';
 import { OBJECT_SIZES } from '../content/schema.js';
 import { concludeFight } from '../rewards.js';
 import { silentAll, silentAt } from '../terrain.js';
@@ -553,7 +553,7 @@ function fixedNear(s, t) {
   const G = gridOf(s.map), own = footprint(t, t.pos, G), keys = new Set([...own, ...own.flatMap((h) => G.neighbors(h))].map(col));
   // A map object counts only if the party's sight rules show it (never a hidden one) and its state blocks movement: a standing statue or crate, a closed or locked door, a lowered portcullis; not a pile, an open pit, a trap, an open or broken door.
   const rooms = sightRule(s) === 'rooms';
-  if ((s.map.objects ?? []).some((o) => o.level === sf.level.id && objectDef(o)?.states[o.state]?.blocks?.includes('move') && (rooms ? objectShown(s.map, o) : objectKnown(s, o)) && objectHexes(o, G).some((h) => keys.has(col(h))))) return true;
+  if ((s.map.objects ?? []).some((o) => o.level === sf.level.id && objectDef(o)?.states[o.state]?.blocks?.includes('move') && (rooms ? objectShown(s.map, o) : objectKnown(s, o)) && objectHexes(rooms ? o : knownAs(s, o), G).some((h) => keys.has(col(h))))) return true;
   return (s.map.walls ?? []).some((w) => w.level === sf.level.id && WALL_KINDS[w.kind]?.move && w.kind !== 'rail' && own.some((h) => distToSegment(G.center(h), [w.a, w.b]) <= G.cornerReach + 0.02));
 }
 function upfall(s, t, f, ev) {

@@ -8,7 +8,7 @@ import { actionProfile, CUBE_AIM_MAX, loadOf, rangeAt, scaleSteps, targetCount, 
 import { apart, apartAt, concealed, footprint, FT, gap, ground, hasColumn, HEADROOM, landing, measure, overlapAt, regionAt, rise, shapeOf, shown, sizeOf, STEP_FREE, STEP_MAX, surfaces, under, unseenAt, WALL_HEIGHT, waterAt, waterIn } from '../space.js';
 import { SIZES } from '../content/sizes.js';
 import { costAt, difficultAt, inShell, shellsOf, terrainsOf } from '../terrain.js';
-import { objectKnown, regionsInSight, sightRule, tileSent, unknown } from '../vision.js';
+import { knownAs, objectKnown, regionsInSight, sightRule, tileSent, unknown } from '../vision.js';
 import { EDITS, lintMap, OVERGROWN_COST } from '../map.js';
 import { hiddenFrom } from '../sight.js';
 import { freeLeavers, holds, zonesOf } from '../zones.js';
@@ -1293,7 +1293,8 @@ export function pickWall(s, e, a, reach, ctx) {
     const wallHexes = G.range(G.cell(near[0], near[1]), 2).filter((h) => distToSegment(G.center(h), [seg.a, seg.b]) <= G.cornerReach + 0.02), mine = footprint(e, e.pos, G);
     const skip = (h) => mine.concat(wallHexes).some((x) => x.q === h.q && x.r === h.r), span = Math.hypot(near[0] - from[0], near[1] - from[1]), steps = Math.max(2, Math.ceil(span / 0.5));
     const through = (h) => { for (let i = 1; i < steps; i++) { const c = G.cell(from[0] + (near[0] - from[0]) * i / steps, from[1] + (near[1] - from[1]) * i / steps); if (c.q === h.q && c.r === h.r) return true; } return false; };
-    const rooms = sightRule(s) === 'rooms', filling = s.map.objects.filter((o) => o.level === level && objectBlocks(o, 'sight') && !objectSegment(o, G) && !skip(o.at) && through(o.at));
+    const rooms = sightRule(s) === 'rooms', placed = (o) => (!dm && !rooms && objectKnown(s, o) ? knownAs(s, o) : o).at,       // a player is judged by where the party knows an object to be (#1291), not where it went unseen
+      filling = s.map.objects.filter((o) => o.level === level && objectBlocks(o, 'sight') && !objectSegment(o, G) && !skip(placed(o)) && through(placed(o)));
     if (dm) { (crossing.length || filling.length) && fail('Another wall is in the way.'); }
     else {
       // A player judges Total Cover in two passes (docs/specs/rules-expansion.md, C2 "Build notes (hitWall)", #1006). A barrier the party is sent crosses the line: a sent piece of the segment (clipped to the

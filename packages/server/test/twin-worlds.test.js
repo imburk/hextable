@@ -109,6 +109,47 @@ test("push: a loose object pushed to a cell the party has also made out, out of 
 test("push: a loose object pushed into a region the party has not explored is sent where it was last seen, the same as one not pushed", () => { pushedUnseen("vault"); });
 test("push: a loose object the party never saw, pushed, is sent the same as one not pushed (not at all)", () => { pushedUnseen("never"); });
 
+// A REAL push (#1291): the party remembers a crate at 2,0 in the dark; its wizard's Thunderwave pushes it (in one world; the crate is not loose in the other) to 4,0, out of sight; then the player raises a Wall of Stone through 4,0.
+// A refusal "where something solid stands" would tell where the crate went: the wall must be accepted in both worlds, and the players sent the same bytes.
+test("push: a player's Wall of Stone through the cell an unseen crate was really pushed to is accepted and sent the same as with no push", () => {
+  const cols = []; for (let q = 0; q <= 6; q++) for (let r = -3; r <= 3; r++) cols.push(`${q},${r}`);
+  const column = Array.from({ length: 10 }, (_, i) => ({ a: [20, -50 + i * 10], b: [20, -50 + (i + 1) * 10] }));
+  twin({
+    players: ["Pat"],
+    setup(w) {
+      const s = w.state;
+      for (const id of Object.keys(s.entities)) if (s.entities[id].side !== "party") delete s.entities[id];
+      for (const k of Object.keys(s.map.levels[0].tiles)) s.map.levels[0].tiles[k] = { t: "grass" };
+      s.map.levels[0].light = "dark";
+      w.must({ type: "setting", key: "sight", value: "light" });
+      w.must({ type: "setting", key: "autoEngage", value: false });
+      for (const [id, q, r] of [["fighter", -9, 1], ["rogue", -9, 2], ["cleric", -8, 0], ["wizard", 0, 0]]) w.must({ type: "place", actor: id, to: { q, r } });
+      Object.assign(s.entities.wizard, { owner: w.ids.Pat, ownerName: "Pat", slots: { 1: 3, 5: 3 }, slotsMax: { 1: 3, 5: 3 } });
+      s.entities.wizard.spells.push("thunderwave", "wall-of-stone");
+      const lvl = s.map.levels[0].id;
+      s.map.objects.push({ id: "crate1", def: "crate", level: lvl, at: { q: 2, r: 0 }, state: "standing", loose: false });
+      s.map.seen = { tiles: { [lvl]: cols }, objects: { crate1: "standing" }, at: { crate1: { q: 2, r: 0 } } };
+      w.must({ type: "startEncounter", center: { q: 0, r: 0 }, radius: 6 });
+      w.putIn();
+    },
+    steps: [
+      { by: "Pat", act: { type: "cast", actor: "wizard", spell: "thunderwave", hex: { q: 1, r: 0 }, slot: 1 } },
+      { by: "Pat", act: { type: "endTurn", actor: "wizard" } },
+      (w) => {
+        const c = w.state.map.objects.find((o) => o.id === "crate1");
+        assert.deepEqual(c.at, w.variant === "hidden" ? { q: 4, r: 0 } : { q: 2, r: 0 }, "the push happened in the hidden world only");
+        const v = playerView(w.state, { role: "player", userId: w.ids.Pat });
+        assert.deepEqual(v.map.objects.find((o) => o.id === "crate1")?.at, { q: 2, r: 0 }, "the party is sent it where it last saw it, in both worlds");
+      },
+      { by: "Pat", act: { type: "cast", actor: "wizard", spell: "wall-of-stone", slot: 5, panels: column } },
+      (w) => assert.ok(w.state.map.walls.some((x) => x.from), "the wall stands in both worlds"),
+    ],
+  }, {
+    hide: (w) => { w.state.map.objects.find((o) => o.id === "crate1").loose = true; },
+    plain: () => {},
+  });
+});
+
 const foeOutline = () => twin({
   players: ["Pat"],
   setup(w) {
@@ -4515,7 +4556,7 @@ test("area objects: a Fireball over an unfound torch (and over a brazier the par
         Object.assign(s.entities.wizard, { owner: w.ids.Pat, ownerName: "Pat", spells: [...s.entities.wizard.spells, "fireball"], slots: { ...s.entities.wizard.slots, 3: 2 }, slotsMax: { ...s.entities.wizard.slotsMax, 3: 2 }, hp: 900, maxHp: 900 });
         w.must({ type: "spawn", monster: "goblin-warrior", at: { q: 3, r: 0 }, name: "Seen" });
         Object.assign(byName(w, "Seen"), { hp: 900, maxHp: 900, saveBonus: { dex: 100 } });
-        w.must({ type: "startEncounter", center: { q: 0, r: 0 }, radius: 10 });
+        w.must({ type: "startEncounter", center: { q: 0, r: 0 }, radius: 6 });
         turnOf(w, "wizard");
       },
       steps: [
@@ -4552,7 +4593,7 @@ test("area objects: a Shatter over an unfound crate and vault (and over a chest 
         Object.assign(s.entities.wizard, { owner: w.ids.Pat, ownerName: "Pat", spells: [...s.entities.wizard.spells, "shatter"], slots: { ...s.entities.wizard.slots, 2: 2 }, slotsMax: { ...s.entities.wizard.slotsMax, 2: 2 }, hp: 900, maxHp: 900 });
         w.must({ type: "spawn", monster: "goblin-warrior", at: { q: 3, r: 0 }, name: "Seen" });
         Object.assign(byName(w, "Seen"), { hp: 900, maxHp: 900, saveBonus: { con: 100 } });
-        w.must({ type: "startEncounter", center: { q: 0, r: 0 }, radius: 10 });
+        w.must({ type: "startEncounter", center: { q: 0, r: 0 }, radius: 6 });
         turnOf(w, "wizard");
       },
       steps: [
@@ -4588,7 +4629,7 @@ const faerieTwin = (extra = () => {}, stale = false) => {
         Object.assign(s.entities.wizard, { owner: w.ids.Pat, ownerName: "Pat", spells: [...s.entities.wizard.spells, "faerie-fire"], slots: { ...s.entities.wizard.slots, 1: 2 }, slotsMax: { ...s.entities.wizard.slotsMax, 1: 2 }, hp: 900, maxHp: 900 });
         w.must({ type: "spawn", monster: "goblin-warrior", at: { q: 3, r: 0 }, name: "Seen" });
         Object.assign(byName(w, "Seen"), { hp: 900, maxHp: 900 });
-        w.must({ type: "startEncounter", center: { q: 0, r: 0 }, radius: 10 });
+        w.must({ type: "startEncounter", center: { q: 0, r: 0 }, radius: 6 });
         turnOf(w, "wizard");
       },
       steps: [
@@ -4636,7 +4677,7 @@ const sphereTwin = (extra = () => {}, room = true) => {
         s.map.regions.push({ id: "r1", name: "Hid", level: s.map.levels[0].id, hexes: Object.keys(s.map.levels[0].tiles).filter((k) => Number(k.split(",")[0]) >= 7), revealed: false });
         w.must({ type: "spawn", monster: "goblin-warrior", at: { q: -6, r: 5 }, name: "Far" });
         Object.assign(byName(w, "Far"), { hp: 900, maxHp: 900 });
-        w.must({ type: "startEncounter", center: { q: 0, r: 0 }, radius: 10 });
+        w.must({ type: "startEncounter", center: { q: 0, r: 0 }, radius: 6 });
         turnOf(w, "wizard");
       },
       steps: [
@@ -4675,7 +4716,7 @@ test("area objects: a brazier in an unexplored room, in a party's Burning Hands 
       s.map.regions.push({ id: "r1", name: "Hid", level: s.map.levels[0].id, hexes: keys, revealed: false });
       w.must({ type: "spawn", monster: "goblin-warrior", at: { q: -6, r: 5 }, name: "Far" });
       Object.assign(byName(w, "Far"), { hp: 900, maxHp: 900 });
-      w.must({ type: "startEncounter", center: { q: 0, r: 0 }, radius: 10 });
+      w.must({ type: "startEncounter", center: { q: 0, r: 0 }, radius: 6 });
       turnOf(w, "wizard");
     },
     steps: [
@@ -4806,7 +4847,7 @@ function shielded(w) {
   Object.assign(g, { hp: 900, maxHp: 900, hiding: { dc: 30 }, actions: [], attacks: [structuredClone(s.entities.wizard.attacks[0])], features: { sneak: "3d6" },
     feats: [{ id: "sa", name: "Stealth Attack", cunning: { options: [{ id: "stealth-attack", name: "Stealth Attack", cost: 1, keepHidden: true }] } }] });
   Object.assign(byName(w, "Far"), { hp: 900, maxHp: 900 });
-  w.must({ type: "startEncounter", center: { q: 0, r: 0 }, radius: 10 });
+  w.must({ type: "startEncounter", center: { q: 0, r: 0 }, radius: 6 });
 }
 const shieldSteps = [
   (w) => { turnOf(w, byName(w, "Ghost").id); },

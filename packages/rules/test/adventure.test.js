@@ -510,7 +510,8 @@ test("a map carries no field a map does not have, and no height out of range", (
   refused(map((m) => { m.objects[0].on = "x"; }), /Object "o1" has "on"/);
   refused(map((m) => { m.regions[0].script = 1; }), /Region "yard" has "script"/);
   refused(map((m) => { m.starts[0].x = 1; }), /A start has "x"/);
-  clean(map((m) => { m.levels[0].tiles["0,0"] = { t: "stone", h: 2.5 }; m.regions[0].revealed = true; m.levels[0].light = "dim"; m.entries = [{ id: "door", name: "Door", kind: "gate" }]; m.starts[0].entry = "door"; m.seen = { tiles: {}, objects: {} }; m.areas = [{ id: "stall", name: "Stall", level: "ground", hexes: ["0,0"] }]; }), { found: FOUND });
+  refused(map((m) => { m.seen = { tiles: {}, objects: {}, at: {}, oops: 1 }; }), /What the party has seen has "oops"/);
+  clean(map((m) => { m.levels[0].tiles["0,0"] = { t: "stone", h: 2.5 }; m.regions[0].revealed = true; m.levels[0].light = "dim"; m.entries = [{ id: "door", name: "Door", kind: "gate" }]; m.starts[0].entry = "door"; m.seen = { tiles: {}, objects: {}, at: {} }; m.areas = [{ id: "stall", name: "Stall", level: "ground", hexes: ["0,0"] }]; }), { found: FOUND });
 });
 
 // ---------- H1, M1: placing is bounded, and not read through a stale copy ----------

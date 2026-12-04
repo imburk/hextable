@@ -157,6 +157,8 @@ export function memoryOf(map) {
   if (!had || had.n !== n) sets.set(m, had = { n, tiles: new Map(Object.entries(m.tiles ?? {}).map(([l, cols]) => [l, new Set(cols)])) });
   return { tiles: had.tiles, objects: m.objects ?? {}, at: m.at ?? {} };
 }
+// A thing as the party knows it, for a check a player is refused by: as it is in view or under `rooms`, else as last seen (a refusal for where it really is would tell where it went).
+export const knownAs = (s, o) => (sightRule(s) === 'rooms' || partyView(s).objects.has(o.id) ? o : rememberedAs(s.map, o));
 // The thing as players are sent it while the party cannot see it: where it was last seen (`o.at` if no place was kept).
 export const rememberedAs = (map, o) => { const a = map.seen?.at?.[o.id]; return a ? { ...o, at: a } : o; };
 // May players be sent this tile? Its region (if any) is revealed and, under the light rule, the party has made it out.
