@@ -407,7 +407,7 @@ function pushObjects(s, ev, f, handOver, feet) {
   lookAround(s, ev);
   const names = (xs) => xs.map(objectName).join(', '), is = (xs) => (xs.length === 1 ? 'is' : 'are'), it = (xs) => (xs.length === 1 ? 'it' : 'them');
   const tell = (text) => ev.push({ type: 'manual', actor: f.actor, name: f.src.name, partial: true, text: `${f.src.name}: ${text}` });
-  const because = { edge: 'the edge of the map', ground: 'ground it cannot cross (water or a rise)', wall: 'a wall', blocked: 'something that fills the cell', creature: 'a creature', sight: 'the edge of what the party can see (the engine does not move an object the party has seen out of its sight)' };
+  const because = { edge: 'the edge of the map', ground: 'ground it cannot cross (water or a rise)', wall: 'a wall', blocked: 'something that fills the cell', creature: 'a creature' };
   for (const { o, why, did } of short) tell(`${objectName(o)} ${did ? `was pushed only ${did * FT} of ${feet} feet` : 'did not move'}: ${because[why] ?? 'something'} stopped it. The DM moves it if it should go farther.`);
   if (left.length) tell(`${names(left)} ${is(left)} in the area but not found yet, so the engine left ${it(left)} as ${it(left)} ${is(left) === 'is' ? 'was' : 'were'}. The DM pushes ${it(left)} ${feet} feet if the blast would reach ${it(left)}.`);
   if (fixed.length) tell(`${names(fixed)} ${is(fixed)} in the area but not marked loose, so the engine left ${it(fixed)}. The DM says whether ${it(fixed)} ${is(fixed) === 'is' ? 'is' : 'are'} unsecured and pushes ${it(fixed)} ${feet} feet if so.`);
@@ -434,7 +434,7 @@ function disintegrateObject(s, ev, f, handOver) {
   if (!rooms && memoryOf(s.map).objects[o.id] !== undefined && !partyView(s).objects.has(o.id)) return tell(`${name} is one the party remembers but cannot see now, so the engine left it where it was (its going would be sent where they cannot look). The DM disintegrates it.`);
   const seen = rooms ? objectShown(s.map, o) : objectKnown(s, o);
   s.map.objects.splice(s.map.objects.indexOf(o), 1);
-  if (s.map.seen?.objects) delete s.map.seen.objects[o.id];
+  if (s.map.seen?.objects) { delete s.map.seen.objects[o.id]; if (s.map.seen.at) delete s.map.seen.at[o.id]; }
   ev.push({ type: 'object', object: o.id, name, state: o.state, stateName: d.states[o.state].name, actor: f.actor, verb: 'disintegrated', gone: true, ...(seen ? { seen: true } : {}) });
   lookAround(s, ev);                                    // what it hid or shut off is in view now
   // Another object's link that led to it (a lever that opens this gate) now leads nowhere: nothing else is changed; the DM alone is told.

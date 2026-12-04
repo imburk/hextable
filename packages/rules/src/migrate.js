@@ -19,7 +19,7 @@ import { cleanPurse } from './market.js';
 import { derive } from './derive.js';
 import { freshLegend } from './engine/sheets.js';
 
-export const VERSION = 32;
+export const VERSION = 33;
 
 export function migrate(state) {
   if (!state || typeof state !== 'object' || !state.entities) return state;
@@ -256,6 +256,12 @@ export function migrate(state) {
     for (const fx of Array.isArray(state.effects) ? state.effects : []) {
       if (isRec(fx) && typeof fx.spell === 'string' && fx.level === undefined && Object.hasOwn(SPELLS, fx.spell) && Number.isInteger(SPELLS[fx.spell].level)) fx.level = SPELLS[fx.spell].level;
     }
+  }
+  // Version 33: the party remembers where it last saw a thing as well as how (`map.seen.at`; vision.js, #1291), so that a loose object pushed out of view is sent where it was. A thing
+  // remembered from before takes the place it has now (a push never went out of view before this, so that is where it was seen). Parked places are covered by the walk above.
+  if (!(state.version >= 33) && isRec(state.map) && isRec(state.map.seen) && isRec(state.map.seen.objects) && Array.isArray(state.map.objects)) {
+    const at = isRec(state.map.seen.at) ? state.map.seen.at : (state.map.seen.at = {});
+    for (const o of state.map.objects) if (isRec(o) && Object.hasOwn(state.map.seen.objects, o.id) && at[o.id] === undefined && isRec(o.at)) at[o.id] = { q: o.at.q, r: o.at.r };
   }
   // Map format 3 (docs/specs/fly-swim-control.md, stage E1, #836) needs no new state version: a water tile's `depth` is added by `migrateMap`, which runs on
   // every load (above) on the table's map and on each parked place's, whatever version the save was. Every water tile of an older map gets 10 feet and nothing

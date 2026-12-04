@@ -6,10 +6,11 @@ import { test } from "node:test";
 import { apply, current } from "../src/engine.js";
 import { CONTENT, SPELLS } from "../src/content/index.js";
 import { lintEntry } from "../src/content/schema.js";
+import { migrate, VERSION } from "../src/migrate.js";
 import { newGame } from "../src/scenario.js";
 import { newMap, lintMap } from "../src/map.js";
 import { gridOf } from "../src/grid.js";
-import { viewEvents } from "../src/view.js";
+import { view, viewEvents } from "../src/view.js";
 
 const DM = { role: "dm", userId: "dm" }, ANA = { role: "player", userId: "ana" };
 const ok = (r) => { assert.ok(r.ok, r.error); return r; };
@@ -210,15 +211,70 @@ test("what players are sent: a moved line with both ends where both are in view,
   assert.equal(viewEvents(r.events, s, DM).filter((e) => e.type === "object" && e.verb === "moved").length, 1);
 });
 
-test("under line of sight, an object the party can make out is not pushed out of sight: the engine stops it where they still see it and tells the DM", () => {
-  const s = yard([obj("k", "chest", 2, 0, "closed")], { tweak: (g) => { g.settings.sight = "los"; } });
-  // a curtain blocks sight but not movement: the cell behind it is out of view
-  const G = gridOf(s.map), a = G.center({ q: 2, r: 0 }), b = G.center({ q: 3, r: 0 }), x = (a[0] + b[0]) / 2;
-  s.map.walls.push({ id: "w2", level: "g", kind: "curtain", a: [x, a[1] - 60], b: [x, a[1] + 60] });
-  s.map.objects.find((o) => o.id === "k").at = { q: 2, r: 0 };
+// Under los: a curtain between the caster's cell and the cell the chest stands in blocks sight but not the blast. The party sees the chest, steps back behind the curtain, and the chest is pushed.
+function behindCurtain(seeIt = true) {
+  const s = yard([obj("k", "chest", 2, 0, "closed", { loose: true })], { tweak: (g) => {
+    g.settings.sight = "los";
+    const G = gridOf(g.map);
+    for (const [id, p, q] of [["w2", 1, 2], ["w3", 3, 4]]) {          // curtains between 1 and 2, and between 3 and 4: the chest stands between them, and is pushed out past the second
+      const a = G.center({ q: p, r: 0 }), b = G.center({ q, r: 0 }), x = (a[0] + b[0]) / 2;
+      g.map.walls.push({ id, level: "g", kind: "curtain", a: [x, a[1] - 300], b: [x, a[1] + 300] });
+    }
+  } });
+  if (seeIt) ok(apply(s, { type: "place", actor: "wizard", to: { q: 3, r: 0 } }, DM));
   ok(apply(s, { type: "place", actor: "wizard", to: { q: 0, r: 0 } }, DM));
+  return s;
+}
+const sentChest = (s, who = ANA) => view(s, who).map.objects.find((o) => o.id === "k");
+const where = (o) => o && `${o.at.q},${o.at.r}`;
+
+test("under line of sight, an object pushed while out of the party's view goes its full distance: players are sent it where it was last seen, the DM where it is, and when the party looks again, where it is", () => {
+  const s = behindCurtain();
+  assert.equal(where(sentChest(s)), "2,0", "seen before, and remembered where it stood");
   const r = ok(wave(s));
-  assert.equal(at(s, "k"), "2,0", "it is not moved out of sight, where the map would otherwise show where it went");
-  assert.ok(notes(r).some((e) => /Chest/.test(e.text)));
-  assert.equal(viewEvents(r.events, s, ANA).filter((e) => e.type === "object").length, 0);
+  assert.equal(at(s, "k"), "4,0", "the push goes the whole 10 feet");
+  assert.ok(!notes(r).some((e) => /Chest/.test(e.text)), "and the DM is not told it was stopped");
+  assert.equal(where(sentChest(s)), "2,0", "players: where it was last seen");
+  assert.equal(where(sentChest(s, DM)), "4,0", "the DM: where it is");
+  assert.equal(viewEvents(r.events, s, ANA).filter((e) => e.type === "object").length, 0, "no line of it reaches the players");
+  assert.equal(JSON.stringify(viewEvents(r.events, s, ANA)).includes("4,0"), false);
+  // the party walks to where it sees the new place: it is sent there
+  ok(apply(s, { type: "place", actor: "wizard", to: { q: 5, r: 0 } }, DM));
+  assert.equal(where(sentChest(s)), "4,0", "in view again: where it is");
+  // and one the party never saw is not sent at all, wherever it went
+  const n = behindCurtain(false);
+  assert.equal(sentChest(n), undefined);
+  ok(wave(n));
+  assert.equal(at(n, "k"), "4,0");
+  assert.equal(sentChest(n), undefined);
+  assert.equal(JSON.stringify(view(n, ANA).map).includes('"k"'), false);
+});
+
+test("under line of sight, the party that sees the place a remembered object stood in empty is no longer sent it there", () => {
+  const s = behindCurtain();
+  ok(wave(s));
+  assert.equal(where(sentChest(s)), "2,0");
+  // a member goes to where 2,0 is in view and the chest is not: it is gone from there, and not yet found anywhere else
+  ok(apply(s, { type: "place", actor: "wizard", to: { q: 3, r: 0 } }, DM));
+  assert.equal(sentChest(s), undefined, "no ghost where it stood, and nothing says where it went");
+  assert.equal(s.map.seen.objects.k, undefined);
+});
+
+test("migration 33: a thing an older save remembers takes the place it has now; one never seen, or already placed, is left; a parked place too", () => {
+  const s = yard([obj("k", "chest", 2, 0, "closed", { loose: true }), obj("m", "chest", 3, 0, "closed", { loose: true }), obj("u", "chest", 4, 0, "closed", { loose: true })]);
+  const old = structuredClone(s);
+  old.version = 32;
+  old.map.seen = { tiles: { g: ["2,0"] }, objects: { k: "closed", m: "closed" } };
+  old.parked = { far: { map: structuredClone(old.map), entities: {}, effects: [], since: 0 } };
+  const kept = structuredClone(old);
+  kept.map.seen.at = { m: { q: 9, r: 9 } };                                // a record with a place already kept keeps it
+  const n = migrate(structuredClone(old));
+  assert.equal(n.version, VERSION);
+  assert.deepEqual(n.map.seen.at, { k: { q: 2, r: 0 }, m: { q: 3, r: 0 } }, "only what was remembered, at its place now");
+  assert.deepEqual(n.parked.far.map.seen.at, { k: { q: 2, r: 0 }, m: { q: 3, r: 0 } });
+  assert.deepEqual(migrate(structuredClone(kept)).map.seen.at, { m: { q: 9, r: 9 }, k: { q: 2, r: 0 } });
+  assert.deepEqual(lintMap(n.map), []);
+  assert.deepEqual(migrate(structuredClone(n)).map.seen, n.map.seen, "a second pass changes nothing");
+  const bad = structuredClone(n.map); bad.seen.at.k = { q: "x" };
+  assert.ok(lintMap(bad).some((m) => /what the party has seen/i.test(m)));
 });
