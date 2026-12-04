@@ -129,6 +129,19 @@ matches when its name is the sheet's name (case, accents and punctuation ignored
 Nothing is added to the table by the importer: the DM sees the report before confirming. The pack is not read from the file; if the pack is not
 loaded when the sheet is imported, the stand-in is what the sheet gets.
 
+## Armour a caster has no training with (#1260)
+
+The importer builds the sheet as the file says. When the sheet wears armour its class has no training with and has spells, the engine's rule applies (SRD 5.2.1
+"Armor Training": Disadvantage on Strength and Dexterity D20 Tests, and no spells while it is worn). The import summary shows that rule in plain words and three
+buttons, per character, with none picked: the import waits for the DM (a player's "bring" route never shows it).
+
+- **Take the armour off**: the sheet's `armour` (or the worn magic suit's `equipped`) is cleared and the suit's name is added to `gear`, the list of names the sheet
+  carries. A sheet has no field for carried armour, so this is the nearest honest form: the name is in the pack, nothing is worn.
+- **Mark them trained in it**: the sheet gets `trainedArmour: ['medium']` (the suit's category; `light`, `medium`, `heavy`). It is the DM's house-rule grant;
+  `derive` reads it for `untrained` and nothing else. Only the DM sets it: `setSheet` takes it, a player's `offer` carrying it is refused ("Training in armour is
+  the DM's to grant").
+- **Leave them in it**: the sheet is unchanged; the character cannot cast while the armour is worn.
+
 ## Stand-ins
 
 A sheet at level 3 or more must name the SRD subclass and a feature with options needs a chosen option; a score is

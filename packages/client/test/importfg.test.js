@@ -95,3 +95,25 @@ test('the remove action takes each untouched starter out, and an imported charac
   assert.deepEqual(untouchedStarters(s), []);
   assert.equal(Object.values(s.entities).filter((e) => e.kind === 'pc').length, 1);
 });
+
+// #1260: the DM's three choices for an untrained caster, and the sheet each loads.
+test('applyArmourChoice: off moves the suit to the pack, train grants its category, keep changes nothing; none of them touches the sheet given', async () => {
+  const { applyArmourChoice, untrainedSuit, ARMOUR_CHOICES, ARMOUR_RULE } = await imp('importfg.js');
+  const { SHEETS } = await import(pathToFileURL(join(here, '../../rules/test/fixtures/sheets.js')));
+  const druid = { ...SHEETS.wizard, armour: 'scale-mail' }, was = JSON.stringify(druid);
+  assert.deepEqual(untrainedSuit(druid), { name: 'Scale Mail', category: 'medium' });
+  assert.equal(untrainedSuit({ ...SHEETS.fighter, armour: 'chain-mail' }), null);
+  assert.deepEqual(ARMOUR_CHOICES.map((c) => c[0]), ['off', 'train', 'keep']);
+  assert.match(ARMOUR_RULE, /Disadvantage on any D20 Test that uses Strength or Dexterity/);
+  const off = applyArmourChoice(druid, 'off'), train = applyArmourChoice(druid, 'train'), keep = applyArmourChoice(druid, 'keep');
+  assert.equal(off.armour, undefined); assert.ok(off.gear.includes('Scale Mail'));
+  assert.equal(train.armour, 'scale-mail'); assert.deepEqual(train.trainedArmour, ['medium']);
+  assert.deepEqual(keep, druid);
+  assert.equal(JSON.stringify(druid), was);
+  const { derive, validate } = await imp('shared/derive.js');
+  for (const sh of [off, train, keep]) assert.deepEqual(validate(sh), []);
+  assert.equal(derive(off).record.untrained, undefined);
+  assert.equal(derive(train).record.untrained, undefined);
+  assert.deepEqual(derive(keep).record.untrained, ['Scale Mail']);
+  assert.equal(untrainedSuit(train), null); assert.equal(untrainedSuit(off), null);
+});
