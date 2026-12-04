@@ -419,9 +419,10 @@ export const spells1 = [
     choice: {"of": "ability"},
     effects: [{"modifier": {"on": "damage.dealt", "op": "add", "value": "1d6", "types": ["necrotic"], "when": ["attack.hit"], "against": "target"}, "to": "caster"}, {"modifier": {"on": "check", "op": "disadvantage", "scope": {"ability": "chosen"}}}],
     again: {"time": "bonus", "aim": "new", "moves": true},
+    higher: {"duration": {"2": "4 hours", "3": "8 hours", "5": "24 hours"}},
     roll: "none",
-    tier: "assist", checked: true,
-    text: "The caster curses a creature in range for up to an hour of Concentration: the caster's attack hits against it deal an extra 1d6 necrotic damage, and it has Disadvantage on ability checks with one ability the caster chooses. Once the target is at 0 Hit Points, the caster can use a Bonus Action to move the curse, with the same chosen ability, to a new creature it can see in range, and the engine does it. The DM handles the longer Concentration from higher slots (4 hours at level 2, 8 at 3 or 4, 24 at 5 or more).",
+    tier: "auto", checked: true,
+    text: "The caster curses a creature in range for up to an hour of Concentration: the caster's attack hits against it deal an extra 1d6 necrotic damage, and it has Disadvantage on ability checks with one ability the caster chooses. Once the target is at 0 Hit Points, the caster can use a Bonus Action to move the curse, with the same chosen ability, to a new creature it can see in range, and the engine does it. The engine times the longer Concentration of a higher slot (4 hours at level 2, 8 at 3 or 4, 24 at 5 or more).",
   },
   {
     id: "hideous-laughter", name: "Hideous Laughter", source: "SRD 5.2.1",

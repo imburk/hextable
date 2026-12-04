@@ -3477,3 +3477,14 @@ Both premises of the issue held on main (a test failed for each). Rule: a condit
 2. It also closes on a fight starting (`startEncounter`), a Long Rest, `advanceTime`, `timePasses` (any casting of a minute or longer, and studying a circle) and the next `shortRest`. Stabilize's 0.1 minute (`features.js`) leaves it open, as do the Teleportation Circle cast's own minute (`crossing.js` `minutePasses`), map and place changes (`loadMap`, `enter`, `leave`, `goTo`), scenes and a creature's removal (a gone creature is left out of what players are sent, and `spendHitDie` refuses it).
 3. Players are sent `restOpen: { ids }` with the creatures they do not know of left out (view.js, `STATE_FIELDS`). `id` is not scrubbed by `dispatch`, so `spendHitDie` refuses an unknown creature itself with `No such creature.`; `twin-rest.test.js`.
 4. No state version bump: the field is optional and absent means no rest is open.
+
+## Build notes: #1289, five party spells moved up with the existing vocabulary
+
+Content only (`spells-1.js`, `spells-2.js`, `spells-3.js`); no engine, schema or view change. Each was read against `reference/srd52/srd52-flow.txt`.
+
+1. **Shining Smite** (`assist` to `auto`): a hit spell like Searing Smite (`hit: { with: 'melee' }`, range Self, the 2d6 as a `withHit` step); the Advantage, the `deny` of Invisible and the 5-foot Bright Light are steps of the cast and last with its Concentration. The `manual` trigger step is gone: the engine checks the hit. A plain `cast` is refused; the attack names the spell (`onHit`) or the player is asked at the hit.
+2. **Hex** (`assist` to `auto`): `higher.duration` `{ 2: "4 hours", 3: "8 hours", 5: "24 hours" }`.
+3. **Blindness/Deafness** (`assist` to `auto`): `choice` of a condition, `blinded` or `deafened`, each its own `ifChoice` step with the repeated save at the end of the target's turns. A cast now names its `choice`.
+4. **Moonbeam** (stays `assist`): `zone.light: { bright: 0, dim: 5 }`, the column's own radius, from the point it lies at, so it goes with a move. Shape-shifters stay the DM's.
+5. **Beacon of Hope** (stays `assist`): `save.death` Advantage beside the Wisdom saves. The target is any number of creatures (the SRD names no count), but the engine still applies the modifiers to the one aimed at; the maximum healing and the other creatures are the DM's.
+Tests: `party-retier-2.test.js`; `spell-retier-party.test.js` and `deny-invisible.test.js` moved to the attack-with-`onHit` shape; `homebrew-forms.test.js` casts name `choice: "blinded"`.

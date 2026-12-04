@@ -359,14 +359,14 @@ const noDcIn = (fx) => fx.parts.every((p) => p.dc === undefined && p.ends?.dc ==
 test("a lasting condition made by a homebrew creature remembers it (`hbSrc`); a creature of the SRD leaves none; players are never sent it", () => {
   const s = fight(true);
   turnTo(s, "wizard");
-  ok(apply(s, { type: "cast", actor: "wizard", spell: "blindness-deafness", slot: 2, target: "fighter" }, PAT));
+  ok(apply(s, { type: "cast", actor: "wizard", spell: "blindness-deafness", slot: 2, target: "fighter", choice: "blinded" }, PAT));
   const fx = fxOf(s, "Blindness/Deafness");
   assert.deepEqual(fx.hbSrc, { id: "wizard", by: "pat" });
   assert.equal(JSON.stringify(view(s, BOP).effects).includes("hbSrc"), false);
   assert.equal(JSON.stringify(view(s, PAT).effects).includes("hbSrc"), false);
   const plain = fight(false);
   turnTo(plain, "wizard");
-  ok(apply(plain, { type: "cast", actor: "wizard", spell: "blindness-deafness", slot: 2, target: "fighter" }, PAT));
+  ok(apply(plain, { type: "cast", actor: "wizard", spell: "blindness-deafness", slot: 2, target: "fighter", choice: "blinded" }, PAT));
   assert.equal("hbSrc" in fxOf(plain, "Blindness/Deafness"), false);
 });
 
@@ -374,7 +374,7 @@ test("the creature has since lost the block (its form ended): the repeated save 
   const s = fight(true);
   s.entities.fighter.abil.con = 1;
   turnTo(s, "wizard");
-  const cast1 = ok(apply(s, { type: "cast", actor: "wizard", spell: "blindness-deafness", slot: 2, target: "fighter" }, PAT));
+  const cast1 = ok(apply(s, { type: "cast", actor: "wizard", spell: "blindness-deafness", slot: 2, target: "fighter", choice: "blinded" }, PAT));
   const dc = dcsIn(cast1.events)[0];
   assert.ok(Number.isInteger(dc) && dc >= 19, JSON.stringify(cast1.events.map((e) => [e.type, e.dc])));
   assert.equal(told(cast1.events, s, BOP, dc), false);
@@ -402,7 +402,7 @@ test("the creature is removed: what it made ends with it, and a state that kept 
   const a = fight(true);
   a.entities.fighter.abil.con = 1;
   turnTo(a, "wizard");
-  ok(apply(a, { type: "cast", actor: "wizard", spell: "blindness-deafness", slot: 2, target: "fighter" }, PAT));
+  ok(apply(a, { type: "cast", actor: "wizard", spell: "blindness-deafness", slot: 2, target: "fighter", choice: "blinded" }, PAT));
   ok(apply(a, { type: "endEncounter" }, DM));
   ok(apply(a, { type: "remove", actor: "wizard" }, DM));
   assert.equal(fxOf(a, "Blindness/Deafness"), undefined, "the effect went with it");
@@ -411,7 +411,7 @@ test("the creature is removed: what it made ends with it, and a state that kept 
   const s = fight(true);
   s.entities.fighter.abil.con = 1;
   turnTo(s, "wizard");
-  const cast1 = ok(apply(s, { type: "cast", actor: "wizard", spell: "blindness-deafness", slot: 2, target: "fighter" }, PAT));
+  const cast1 = ok(apply(s, { type: "cast", actor: "wizard", spell: "blindness-deafness", slot: 2, target: "fighter", choice: "blinded" }, PAT));
   const dc = dcsIn(cast1.events)[0];
   s.encounter.order = s.encounter.order.filter((o) => o.id !== "wizard"); s.encounter.turn = s.encounter.order.findIndex((o) => o.id === "m2");
   delete s.entities.wizard;
