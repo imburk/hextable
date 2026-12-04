@@ -318,6 +318,8 @@ export function describeStep(action, events, before, after) {
     case 'unmeld': label = `${who} left the stone`; break;
     case 'moveZone': label = a.drift === true ? `${who} moved a drifting cloud to ${a.to && Number.isInteger(a.to.q) ? `${a.to.q},${a.to.r}` : 'a new place'}` : `${who} rolled a lasting area to ${a.to && Number.isInteger(a.to.q) ? `${a.to.q},${a.to.r}` : 'a new place'}`; break;
     case 'rest': label = 'The long rest'; break;
+    case 'spendHitDie': label = `${who} spent a Hit Point Die`; break;
+    case 'closeRest': label = 'The Short Rest was closed'; break;
     case 'advanceTime': label = `${a.minutes} minutes passed`; break;
     case 'chronicle': label = `Chronicle: ${String(a.title ?? '').trim().slice(0, 40)}`; break;
     case 'setting': label = 'A table rule was changed'; break;
