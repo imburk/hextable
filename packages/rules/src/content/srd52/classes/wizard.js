@@ -254,7 +254,7 @@ export const wizard = {
       "level": 1,
       "tier": "manual",
       "checked": true,
-      "text": "Cast any Ritual spell in your spellbook as a Ritual without preparing it. Ritual casting is not built."
+      "text": "Cast a Ritual spell from your spellbook as a Ritual without preparing it. The engine builds Ritual casts (10 minutes longer, no slot) but holds no spellbook, so it casts only the spells the Wizard has prepared; the DM checks the spellbook and makes the cast."
     },
     {
       "id": "arcane-recovery",

@@ -8,20 +8,18 @@
 //
 //  - `planPortal` checks a cast whole before anything is spent (a refusal changes nothing). What it says depends only on what the caster knows: never on whether the far place has been visited,
 //    is full, or has a creature near its circle the party does not know of. Those failures belong to the crossing, and are told to the DM alone.
-//  - `layPortal` makes the objects and the effect's record, after the spell's slot is spent. `minutePasses`: the cast takes a minute, and the clock moves.
+//  - `layPortal` makes the objects and the effect's record, after the spell's slot is spent.
 //  - `crossOver` closes portals (outside a fight: at the caster's next action that is not a move into it, or when the clock moves; a fight beginning closes them, resolve.js; time running out and
 //    Dispel are the lasting effect's own), takes the queued creatures through, and takes the objects of an ended portal off the map.
 // What players are sent is decided by view.js: the effect of a caster they do not know of is not sent, and no part of a portal names its place (the part is sent as `{ target }`).
 import { gridOf, col } from '../grid.js';
-import { effectsOf, endEffect, tick } from '../durations.js';
+import { effectsOf, endEffect } from '../durations.js';
 import { FT, footprint, measure, STEP_MAX, surfaces } from '../space.js';
 import { objectDef } from '../walls.js';
 import { hasWorld, sigilsOf } from '../known.js';
 import { isBattle, nodeOf, parkedOf, placeName } from '../places.js';
 import { fail, RuleError } from './shared.js';
 import { objectShown } from './world.js';
-import { deathSavesOver } from './rolls.js';
-import { dawn } from './rests.js';
 import { arrive, placeIn } from './travel.js';
 import { GLYPH_CELLS } from './glyphs.js';
 
@@ -61,17 +59,6 @@ export function planPortal(s, e, sp, a, ctx) {
   Math.min(...footprint(e, e.pos, G).map((f) => far(f, cells[0]))) * FT <= PORTAL_REACH || fail(reach);
   for (const o of s.map.objects) if (objectDef(o).kind === 'door' && o.level === level && cells.some((c) => c.q === o.at.q && c.r === o.at.r) && (!player || objectShown(s.map, o))) fail(`A door stands there: ${sp.name} is drawn on the ground, not on a door.`);
   return { cells, level, node: a.node, entry: a.entry };
-}
-
-// The cast takes a minute (SRD: 1 minute): the clock moves on by it, as an hour's rest or the DM's `advanceTime` moves it (the dying roll their saves, the dawns pass, what ran out ends).
-export function minutePasses(s, ev) {
-  if (!Number.isFinite(s.clock)) return;
-  const from = s.clock;
-  deathSavesOver(s, 1, ev);
-  s.clock += 1;
-  ev.push({ type: 'time', minutes: 1 });
-  dawn(s, from, ev);
-  tick(s, ev);
 }
 
 // The cast is under way (its slot spent, its lasting effect started, the clock moved): the portal's objects go on the map and the effect keeps where it leads. A portal a creature of the party opens
