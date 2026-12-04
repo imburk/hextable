@@ -1,5 +1,11 @@
 [
   {
+    "when": ["packages/rules/src/engine/movement.js"],
+    "tests": ["packages/rules/test/lockstep.test.js"],
+    "smoke": ["symbol"],
+    "why": "a party walking in lockstep onto a Symbol glyph that puts everyone to sleep: a follower's one-cell step must never end on an ally's cell (caught by CI smoke on #1264, not by preflight)"
+  },
+  {
     "when": ["packages/client/features.js", "packages/client/actionpanel.js"],
     "tests": ["packages/client/test/restcard.test.js", "packages/client/test/actionpanel.test.js"],
     "smoke": ["actionpanel"],

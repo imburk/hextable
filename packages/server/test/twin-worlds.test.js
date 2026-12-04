@@ -4366,6 +4366,51 @@ test("area objects: a Shatter over an unfound crate and vault (and over a chest 
   } finally { delete CONTENT.objects[HIDDEN_CRATE.id]; delete CONTENT.objects[HIDDEN_VAULT.id]; }
 });
 
+// ---- Area spells reach map objects, part 4a (#1265): a Faerie Fire over a crate the party has not found. An outlined object sheds light, which would show the crate's cell and so that something is there: the spell leaves an
+// object in a `hidden` state unmarked (the DM alone is told), and the party's chest beside it is outlined, in both worlds. Ending the spell (the caster lets go of Concentration) takes the mark off the chest and is told alike. ----
+const faerieTwin = (extra = () => {}, stale = false) => {
+  CONTENT.objects[HIDDEN_CRATE.id] = HIDDEN_CRATE;
+  try {
+    const chest = (w) => { w.state.map.objects.push({ id: "ch1", def: "chest", level: w.state.map.levels[0].id, at: { q: 4, r: -1 }, state: "closed" }); w.must({ type: "setting", key: "engageRange", value: 30 }); };
+    const { hidden, plain } = twin({
+      players: ["Pat"],
+      setup(w) {
+        const s = w.state;
+        for (const id of Object.keys(s.entities)) if (s.entities[id].side !== "party") delete s.entities[id];
+        for (const k of Object.keys(s.map.levels[0].tiles)) s.map.levels[0].tiles[k] = { t: "grass" };
+        w.must({ type: "setting", key: "autoEngage", value: false });
+        extra(w);
+        for (const [id, q, r] of [["fighter", -3, 0], ["rogue", -3, 1], ["cleric", -4, 0], ["wizard", -3, 2]]) w.must({ type: "place", actor: id, to: { q, r } });
+        Object.assign(s.entities.wizard, { owner: w.ids.Pat, ownerName: "Pat", spells: [...s.entities.wizard.spells, "faerie-fire"], slots: { ...s.entities.wizard.slots, 1: 2 }, slotsMax: { ...s.entities.wizard.slotsMax, 1: 2 }, hp: 900, maxHp: 900 });
+        w.must({ type: "spawn", monster: "goblin-warrior", at: { q: 3, r: 0 }, name: "Seen" });
+        Object.assign(byName(w, "Seen"), { hp: 900, maxHp: 900 });
+        w.must({ type: "startEncounter", center: { q: 0, r: 0 }, radius: 10 });
+        turnOf(w, "wizard");
+      },
+      steps: [
+        { by: "Pat", act: { type: "cast", actor: "wizard", spell: "faerie-fire", slot: 1, hex: { q: 4, r: 0 } } },
+        (w) => assert.ok(w.state.map.objects.find((o) => o.id === "ch1").outlined, "the chest the party can see was outlined, in both worlds"),
+        (w) => { const t = w.state.map.objects.find((o) => o.id === "hc"); if (t) { assert.equal(t.state, "hidden", "the crate was left as it was"); assert.equal(t.outlined, undefined, "and unmarked: its light would show it"); } },
+        // An object outlined while it could be seen and put into a hidden state since keeps its mark: its light must not show it (sight.js `lightSources`).
+        (w) => { const t = w.state.map.objects.find((o) => o.id === "hc"); if (stale && t) t.outlined = { colour: "blue", dim: 10, fx: [w.state.effects.find((x) => x.spell === "faerie-fire").id] }; },
+        (w) => w.must({ type: "setting", key: "engageRange", value: 30 }),
+        { by: "Pat", act: (w) => ({ type: "endEffect", effect: w.state.effects.find((x) => x.spell === "faerie-fire").id }) },
+        (w) => assert.equal(w.state.map.objects.find((o) => o.id === "ch1").outlined, undefined, "the mark came off when the spell ended"),
+      ],
+    }, {
+      hide: (w) => { chest(w); w.state.map.objects.push({ id: "hc", def: HIDDEN_CRATE.id, level: w.state.map.levels[0].id, at: { q: 4, r: 1 }, state: "hidden" }); },
+      plain: chest,
+    });
+    assert.equal(hidden.w.state.map.objects.find((o) => o.id === "hc")?.state, "hidden", "the hidden case happened");
+    assert.equal(plain.w.state.map.objects.find((o) => o.id === "hc"), undefined);
+  } finally { delete CONTENT.objects[HIDDEN_CRATE.id]; }
+};
+test("area objects: a Faerie Fire over an unfound crate (and over a chest the party can see) is sent the same as with only the chest, the crate stays unmarked, and ending it is sent the same", () => faerieTwin());
+// The light leg: in the dark under the `light` sight rule an outlined chest lights the cells round it for the party. An outlined crate the party has not found would light its own, so the party would be sent lit cells
+// that only a crate there explains: the spell leaves it unmarked, and both worlds are sent the same light.
+test("area objects: under the light rule in the dark, a Faerie Fire's outlined chest lights the same cells with an unfound crate beside it as without", () => faerieTwin((w) => { w.must({ type: "setting", key: "sight", value: "light" }); w.state.map.levels[0].light = "dark"; }));
+test("area objects: a mark left on an object that is hidden now (outlined, then put away) lights nothing: the light twin is the same", () => faerieTwin((w) => { w.must({ type: "setting", key: "sight", value: "light" }); w.state.map.levels[0].light = "dark"; }, true));
+
 // A brazier in a part of the map the party has not explored, in the cone of a party Burning Hands: the object is not hidden, but the party has not seen its room, so what they are sent must not tell it was there or lit.
 // The rooms rule (the default) is where an unexplored room is told by the DM's regions; under `los` and `light` the cone simply sees it (no wall), so there is no unseen cell to test.
 test("area objects: a brazier in an unexplored room, in a party's Burning Hands cone, is sent the same as with none", () => {
@@ -4931,3 +4976,65 @@ for (const fate of ["alive", "dead", "gone"]) {
     if (fate === "alive") assert.ok(byName(r.hidden.w, "Ghost").hp < 900);
   });
 }
+
+// ---- Area spells reach map objects, part 3 (#1263): Disintegrate aimed at a map object. (1) A player names a crate the party has not found (a hidden state): the refusal is the one for an object that is not there, so
+// the table is sent the same as with no crate (the guard is `objectOf`'s, which `aimObject` uses); a chest in view is disintegrated after it, in both worlds. (2) A magical chest and a Huge one are both left standing: what
+// the players are sent does not tell which. (3) A crate in a room the party has not explored is disintegrated by the DM's cast while, in the other world, a magical one there is left: the players are sent the same. ----
+const HIDDEN_DIS = { ...HIDDEN_CRATE, id: "twin-hidden-dis", name: "Crate" };
+function disWorld(w, region = false) {
+  pushWorld(w, region, 3, { q: 0, r: 0 }, false);
+  Object.assign(w.state.entities.wizard, { spells: [...w.state.entities.wizard.spells, "disintegrate"], slots: { ...w.state.entities.wizard.slots, 6: 3 }, slotsMax: { ...w.state.entities.wizard.slotsMax, 6: 3 } });
+}
+const ZAP = (object, by = "Pat") => ({ by, act: { type: "cast", actor: "wizard", spell: "disintegrate", slot: 6, object } });
+test("area objects: Disintegrate named at an unfound crate is refused as for an object that is not there; a chest in view goes", () => {
+  CONTENT.objects[HIDDEN_DIS.id] = HIDDEN_DIS;
+  try {
+    const chest = (w) => { w.state.map.objects.push({ id: "ch1", def: "chest", level: w.state.map.levels[0].id, at: { q: 4, r: 0 }, state: "closed" }); w.must({ type: "setting", key: "engageRange", value: 30 }); };
+    const { hidden, plain } = twin({
+      players: ["Pat"],
+      setup: (w) => disWorld(w),
+      steps: [ZAP("hc"), (w) => assert.equal(w.state.entities.wizard.slots[6], 3, "nothing was spent"), ZAP("ch1"), (w) => assert.equal(w.state.map.objects.find((o) => o.id === "ch1"), undefined, "the chest in view was disintegrated, in both worlds")],
+    }, {
+      hide: (w) => { chest(w); w.state.map.objects.push({ id: "hc", def: HIDDEN_DIS.id, level: w.state.map.levels[0].id, at: { q: 3, r: 0 }, state: "hidden" }); },
+      plain: chest,
+    });
+    assert.equal(hidden.w.state.map.objects.find((o) => o.id === "hc")?.state, "hidden", "the hidden case happened: the crate was not disintegrated");
+    assert.equal(plain.w.state.map.objects.find((o) => o.id === "hc"), undefined);
+  } finally { delete CONTENT.objects[HIDDEN_DIS.id]; }
+});
+test("area objects: a magical chest and a Huge one are both left by a Disintegrate, and the players are sent the same", () => {
+  const chest = (more) => (w) => { w.state.map.objects.push({ id: "ch1", def: "chest", level: w.state.map.levels[0].id, at: { q: 4, r: 0 }, state: "closed", ...more }); w.must({ type: "setting", key: "engageRange", value: 30 }); };
+  const { hidden, plain } = twin({
+    players: ["Pat"],
+    setup: (w) => disWorld(w),
+    steps: [ZAP("ch1"), (w) => assert.ok(w.state.map.objects.find((o) => o.id === "ch1"), "left standing, in both worlds"), (w) => assert.equal(w.state.entities.wizard.slots[6], 2, "the cast was made")],
+  }, { hide: chest({ magical: true }), plain: chest({ size: "huge" }) });
+  assert.equal(hidden.w.state.map.objects.find((o) => o.id === "ch1").magical, true, "the hidden case happened");
+  assert.equal(plain.w.state.map.objects.find((o) => o.id === "ch1").size, "huge");
+});
+test("area objects: the DM's Disintegrate on a crate in a room the party has not explored is sent the same as one that left a magical crate there", () => {
+  const crate = (more) => (w) => { w.state.map.objects.push({ id: "cr9", def: "crate", level: w.state.map.levels[0].id, at: { q: 4, r: 0 }, state: "standing", ...more }); w.must({ type: "setting", key: "engageRange", value: 30 }); };
+  const { hidden, plain } = twin({
+    players: ["Pat"],
+    setup: (w) => disWorld(w, true),
+    steps: [{ by: "dm", act: { type: "cast", actor: "wizard", spell: "disintegrate", slot: 6, object: "cr9" } }, (w) => assert.equal(w.state.map.regions[0].revealed, false)],
+  }, { hide: crate({}), plain: crate({ magical: true }) });
+  assert.equal(hidden.w.state.map.objects.find((o) => o.id === "cr9"), undefined, "the hidden case happened: the crate in the unexplored room is gone");
+  assert.ok(plain.w.state.map.objects.find((o) => o.id === "cr9"));
+});
+
+// The DM names a crate in a hidden state (the party has not found it): Disintegrate leaves it in place and tells the DM. The other world holds a magical crate in the same state, which it leaves too (a cast at no object at all would
+// be refused, and the players would be sent no cast). The DM then sets the crate's state: it is there to be set only if the cast left it. Without the guard the crate is gone and the DM's step is refused. ----
+test("area objects: the DM's Disintegrate on a crate the party has not found leaves it in place, sent the same as on a magical one in that state", () => {
+  CONTENT.objects[HIDDEN_DIS.id] = HIDDEN_DIS;
+  try {
+    const crate = (more) => (w) => { w.state.map.objects.push({ id: "hc", def: HIDDEN_DIS.id, level: w.state.map.levels[0].id, at: { q: 3, r: 0 }, state: "hidden", ...more }); w.must({ type: "setting", key: "engageRange", value: 30 }); };
+    const { hidden, plain } = twin({
+      players: ["Pat"],
+      setup: (w) => disWorld(w),
+      steps: [{ by: "dm", act: { type: "cast", actor: "wizard", spell: "disintegrate", slot: 6, object: "hc" } }, (w) => assert.equal(w.state.map.objects.find((o) => o.id === "hc")?.state, "hidden", "left in place"), { by: "dm", act: { type: "setObject", object: "hc", state: "there" } }],
+    }, { hide: crate({}), plain: crate({ magical: true }) });
+    assert.equal(hidden.w.state.map.objects.find((o) => o.id === "hc").state, "there", "the hidden case happened");
+    assert.equal(hidden.w.state.entities.wizard.slots[6], 2);
+  } finally { delete CONTENT.objects[HIDDEN_DIS.id]; }
+});

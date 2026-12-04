@@ -225,6 +225,7 @@ function summarise(def) {
   if (kind === 'glyph') return { short: 'inscribe a glyph', long: 'Inscribes a glyph (up to 10 feet across) on the ground or inside a closable container; when it goes off, an Explosive Rune bursts in a 20-foot-radius Sphere (a Dexterity save, the damage type the caster chose, half on a success)' };
   if (kind === 'portal') return { short: 'open a portal', long: 'Opens a portal on the ground within 10 feet (a circle of 5 feet radius) to a permanent teleportation circle whose sigil the caster knows; a creature that walks in appears within 5 feet of that circle. It closes at the caster\'s next action that is not a move into it, when time passes, or when a fight begins' };
   if (kind === 'overgrow') return { short: 'overgrow plants', long: 'Every plant in the area (grass and forest tiles) becomes thick and overgrown: a creature on foot spends 4 feet of movement for every 1 foot there, until the DM clears it from the map' };
+  if (kind === 'objects' && step.objects?.outline !== undefined) return { short: 'outlines objects', long: `Each object in the area that is not worn or carried is outlined in light while the spell lasts, and sheds Dim Light in a ${step.objects.outline.dim}-foot radius` };
   if (kind === 'objects' && Number.isInteger(step.objects?.push)) return { short: 'pushes objects', long: `Unsecured (loose) objects entirely within the area are pushed ${step.objects.push} feet straight away from the caster, stopping short at a wall, a thing in the way or a creature` };
   if (kind === 'objects') return { short: 'sets objects alight', long: 'Flammable objects in the area that are not worn or carried start burning: each map object there that has a burning state is put in it, and it sheds the light that state gives' };
   if (kind === 'light') return { short: `${step.light.bright} ft light`, long: `Sheds Bright Light for ${step.light.bright} feet and Dim Light for ${step.light.dim} feet more` };
@@ -324,7 +325,7 @@ export function spellProfile(def) {
     id: def.id, name: def.name, level: def.level, time: def.time, range: feet(def.range),
     aim,                                           // 'creature' | 'area' | 'self' | 'object' (a map object the cast names) | 'wall' (a point on a wall the cast names) | 'none' (nothing the engine can aim)
     ...(aim === 'area' ? { area: { ...t.area } } : {}),
-    ...(aim === 'creature' && t.object ? { orObject: true } : {}),      // Dispel Magic: the cast names a creature, or a glyph the party has found (`object`)
+    ...(aim === 'creature' && t.object ? { orObject: def.effects.some((st) => st.objects?.disintegrate === true) ? 'disintegrate' : true } : {}),      // Dispel Magic: the cast names a creature, or a glyph the party has found (`object`); Disintegrate: or a nonmagical object (`'disintegrate'`)
     ...(aim === 'creature' ? { count: t.creature.count ?? 1, ...(t.creature.repeat ? { repeat: true } : {}), ...(t.creature.within ? { within: t.creature.within } : {}),
       // The creature types it works on (Hold Person: Humanoid); one of another type is an invalid target, and the cast does nothing to it.
       ...(t.creature.types ? { types: [...t.creature.types] } : {}),
