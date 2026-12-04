@@ -4556,7 +4556,7 @@ test("area objects: a Fireball over an unfound torch (and over a brazier the par
         Object.assign(s.entities.wizard, { owner: w.ids.Pat, ownerName: "Pat", spells: [...s.entities.wizard.spells, "fireball"], slots: { ...s.entities.wizard.slots, 3: 2 }, slotsMax: { ...s.entities.wizard.slotsMax, 3: 2 }, hp: 900, maxHp: 900 });
         w.must({ type: "spawn", monster: "goblin-warrior", at: { q: 3, r: 0 }, name: "Seen" });
         Object.assign(byName(w, "Seen"), { hp: 900, maxHp: 900, saveBonus: { dex: 100 } });
-        w.must({ type: "startEncounter", center: { q: 0, r: 0 }, radius: 6 });
+        w.must({ type: "startEncounter", center: { q: 0, r: 0 }, radius: 10 });
         turnOf(w, "wizard");
       },
       steps: [
@@ -4593,7 +4593,7 @@ test("area objects: a Shatter over an unfound crate and vault (and over a chest 
         Object.assign(s.entities.wizard, { owner: w.ids.Pat, ownerName: "Pat", spells: [...s.entities.wizard.spells, "shatter"], slots: { ...s.entities.wizard.slots, 2: 2 }, slotsMax: { ...s.entities.wizard.slotsMax, 2: 2 }, hp: 900, maxHp: 900 });
         w.must({ type: "spawn", monster: "goblin-warrior", at: { q: 3, r: 0 }, name: "Seen" });
         Object.assign(byName(w, "Seen"), { hp: 900, maxHp: 900, saveBonus: { con: 100 } });
-        w.must({ type: "startEncounter", center: { q: 0, r: 0 }, radius: 6 });
+        w.must({ type: "startEncounter", center: { q: 0, r: 0 }, radius: 10 });
         turnOf(w, "wizard");
       },
       steps: [
@@ -4629,7 +4629,7 @@ const faerieTwin = (extra = () => {}, stale = false) => {
         Object.assign(s.entities.wizard, { owner: w.ids.Pat, ownerName: "Pat", spells: [...s.entities.wizard.spells, "faerie-fire"], slots: { ...s.entities.wizard.slots, 1: 2 }, slotsMax: { ...s.entities.wizard.slotsMax, 1: 2 }, hp: 900, maxHp: 900 });
         w.must({ type: "spawn", monster: "goblin-warrior", at: { q: 3, r: 0 }, name: "Seen" });
         Object.assign(byName(w, "Seen"), { hp: 900, maxHp: 900 });
-        w.must({ type: "startEncounter", center: { q: 0, r: 0 }, radius: 6 });
+        w.must({ type: "startEncounter", center: { q: 0, r: 0 }, radius: 10 });
         turnOf(w, "wizard");
       },
       steps: [
@@ -4664,7 +4664,7 @@ const HIDDEN_BRAZIER = { id: "twin-hidden-brazier", name: "Brazier", kind: "thin
 const sphereTwin = (extra = () => {}, room = true) => {
   CONTENT.objects[HIDDEN_BRAZIER.id] = HIDDEN_BRAZIER;
   try {
-    const seen = (w) => { w.state.map.objects.push({ id: "vb", def: "brazier", level: w.state.map.levels[0].id, at: { q: 4, r: -1 }, state: "out" }); w.must({ type: "setting", key: "engageRange", value: 30 }); extra(w); };
+    const seen = (w) => { w.state.map.objects.push({ id: "vb", def: "brazier", level: w.state.map.levels[0].id, at: { q: 4, r: 0 }, state: "out" }); w.must({ type: "setting", key: "engageRange", value: 30 }); extra(w); };
     const { hidden, plain } = twin({
       players: ["Pat"],
       setup(w) {
@@ -4677,7 +4677,7 @@ const sphereTwin = (extra = () => {}, room = true) => {
         s.map.regions.push({ id: "r1", name: "Hid", level: s.map.levels[0].id, hexes: Object.keys(s.map.levels[0].tiles).filter((k) => Number(k.split(",")[0]) >= 7), revealed: false });
         w.must({ type: "spawn", monster: "goblin-warrior", at: { q: -6, r: 5 }, name: "Far" });
         Object.assign(byName(w, "Far"), { hp: 900, maxHp: 900 });
-        w.must({ type: "startEncounter", center: { q: 0, r: 0 }, radius: 6 });
+        w.must({ type: "startEncounter", center: { q: 0, r: 0 }, radius: 10 });
         turnOf(w, "wizard");
       },
       steps: [
@@ -4685,7 +4685,7 @@ const sphereTwin = (extra = () => {}, room = true) => {
         { by: "Pat", act: { type: "moveZone", actor: "wizard", to: { q: 8, r: 0 } }, allowError: true },
       ],
     }, {
-      hide: (w) => { seen(w); w.state.map.objects.push({ id: "hb", def: HIDDEN_BRAZIER.id, level: w.state.map.levels[0].id, at: { q: 5, r: 1 }, state: "hidden" }, ...(room ? [{ id: "ub", def: "brazier", level: w.state.map.levels[0].id, at: { q: 7, r: 0 }, state: "out" }] : [])); },
+      hide: (w) => { seen(w); w.state.map.objects.push({ id: "hb", def: HIDDEN_BRAZIER.id, level: w.state.map.levels[0].id, at: { q: 5, r: 0 }, state: "hidden" }, ...(room ? [{ id: "ub", def: "brazier", level: w.state.map.levels[0].id, at: { q: 7, r: 0 }, state: "out" }] : [])); },
       plain: seen,
     });
     const o = (world, id) => world.w.state.map.objects.find((x) => x.id === id);
@@ -4716,7 +4716,7 @@ test("area objects: a brazier in an unexplored room, in a party's Burning Hands 
       s.map.regions.push({ id: "r1", name: "Hid", level: s.map.levels[0].id, hexes: keys, revealed: false });
       w.must({ type: "spawn", monster: "goblin-warrior", at: { q: -6, r: 5 }, name: "Far" });
       Object.assign(byName(w, "Far"), { hp: 900, maxHp: 900 });
-      w.must({ type: "startEncounter", center: { q: 0, r: 0 }, radius: 6 });
+      w.must({ type: "startEncounter", center: { q: 0, r: 0 }, radius: 10 });
       turnOf(w, "wizard");
     },
     steps: [
@@ -4847,7 +4847,7 @@ function shielded(w) {
   Object.assign(g, { hp: 900, maxHp: 900, hiding: { dc: 30 }, actions: [], attacks: [structuredClone(s.entities.wizard.attacks[0])], features: { sneak: "3d6" },
     feats: [{ id: "sa", name: "Stealth Attack", cunning: { options: [{ id: "stealth-attack", name: "Stealth Attack", cost: 1, keepHidden: true }] } }] });
   Object.assign(byName(w, "Far"), { hp: 900, maxHp: 900 });
-  w.must({ type: "startEncounter", center: { q: 0, r: 0 }, radius: 6 });
+  w.must({ type: "startEncounter", center: { q: 0, r: 0 }, radius: 10 });
 }
 const shieldSteps = [
   (w) => { turnOf(w, byName(w, "Ghost").id); },
