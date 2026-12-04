@@ -102,6 +102,7 @@ export const STEPS = ['attack', 'save', 'damage', 'heal', 'tempHp', 'condition',
   // `objects: { ignite: true }` (Burning Hands, Fireball: "flammable objects in the area that aren't being worn or carried start burning"): once for the cast, every map object in the spell's area (a cone, a sphere, a cube or
   // a cylinder: the cast's own cells, and the heights the shape reaches, with no wall between) whose definition has a `lit` state is put in it, and what the definition says of that state (its light) follows. An object the
   // party has not found (its state is `hidden`) is left as it is, as a cell the party has not seen is: nothing the players are sent depends on it; the DM is told it was left. It acts on objects, not creatures, so a spell that
+  // `objects: { push: <feet> }` (Thunderwave: "unsecured objects that are completely within the Cube are automatically pushed 10 feet away from you"): each map object marked `loose` and not `held` that the area holds entirely goes that far straight away from the caster, stopping short at the last good cell; the DM is told of the rest. docs/specs/rules-expansion.md, "Build notes: #1258".
   // has it does not otherwise change. An instant spell with no `zone`, aimed at an area. docs/specs/rules-expansion.md, "Build notes: area spells reach map objects (#1093)".
   'objects',
   // `banish: true, home?: [creature types]` (Banishment): the creature it works on is sent to a harmless demiplane for as long as the lasting effect it is part of runs
@@ -1042,7 +1043,7 @@ function lintSteps(steps, say, seen = { manual: false }, under = false, inMonste
     if (kind === 'overgrow') { if (step.overgrow !== true) say('`overgrow` is true'); seen.overgrow = true; }
     if (kind === 'objects') {
       if (!seen.objectsOk) say('an `objects` step is for a spell aimed at an area (not a zone\'s steps, an action\'s or a later action\'s)');
-      if (!(step.objects && typeof step.objects === 'object' && !Array.isArray(step.objects) && Object.keys(step.objects).length === 1 && (step.objects.ignite === true || step.objects.damage === true))) say('`objects` is { ignite: true } or { damage: true }, one op per step');
+      if (!(step.objects && typeof step.objects === 'object' && !Array.isArray(step.objects) && Object.keys(step.objects).length === 1 && (step.objects.ignite === true || step.objects.damage === true || (Number.isInteger(step.objects.push) && step.objects.push > 0 && step.objects.push % 5 === 0)))) say('`objects` is { ignite: true }, { damage: true } or { push: <feet> } (a positive multiple of 5), one op per step');
       if (step.objects?.damage === true) seen.objectsDamage = true;
       seen.objects = true;
     }
@@ -4297,6 +4298,7 @@ export const HOMEBREW_RANGES = Object.freeze({
   'saves.*': [-10, 30], 'skills.*': [-10, 40], 'senses.*': [0, 300], 'senseRange.*': [0, 150], 'speed.*': [0, 300], 'speeds.*': [0, 100],
   'action.recharge': [2, 6], 'uses.n': [1, 10], 'multiattack.times': [1, 10], 'or.times': [1, 10], 'reaction.ac': [1, 10],
   'forms.cr': [0, 60, 8],
+  'objects.push': [5, 20],      // the feet a spell pushes loose objects (Thunderwave: 10; the ceiling is twice that)
   'objects.hp': [1, 67],      // an object's Hit Points (the SRD's Object Hit Points table tops out at 27 for a Large object; the ceiling is 2.5 times that)
   // legendary actions (docs/specs/legendary.md, Decision 1); `lair.xp` is about twice the SRD's largest (41,000)
   'legendary.uses': [1, 5], 'options.cost': [1, 3], 'resistance.day': [1, 10], 'lair.uses': [1, 5], 'lair.resistance': [1, 10], 'lair.xp': [0, 100000],

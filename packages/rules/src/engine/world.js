@@ -8,7 +8,7 @@ import { actionProfile, CUBE_AIM_MAX, loadOf, rangeAt, scaleSteps, targetCount, 
 import { apart, apartAt, concealed, footprint, FT, gap, ground, hasColumn, HEADROOM, landing, measure, overlapAt, regionAt, rise, shapeOf, shown, sizeOf, STEP_FREE, STEP_MAX, surfaces, under, unseenAt, WALL_HEIGHT, waterAt, waterIn } from '../space.js';
 import { SIZES } from '../content/sizes.js';
 import { costAt, difficultAt, inShell, shellsOf, terrainsOf } from '../terrain.js';
-import { objectKnown, regionsInSight, sightRule, tileSent, unknown } from '../vision.js';
+import { memoryOf, objectKnown, partyView, regionsInSight, sightRule, tileSent, unknown } from '../vision.js';
 import { EDITS, lintMap, OVERGROWN_COST } from '../map.js';
 import { hiddenFrom } from '../sight.js';
 import { freeLeavers, holds, zonesOf } from '../zones.js';
@@ -653,14 +653,16 @@ export const objectZ = (s, o) => { const level = s.map.levels.find((l) => l.id =
 // The map objects an area reaches (an `objects` step: Burning Hands, Fireball): those whose cell is one of the cast's `hexes` (as the creatures it catches are), on any level, within the heights the shape reaches, and with no wall between
 // them and where the area starts (as a creature behind a wall is spared). An object has no height of its own here: it fills the 5 feet above its floor. `area` is the spell's own (shape and size), `origin` where it was aimed (null for
 // what starts from the caster, a cone or a cube from Self), `caster` the creature casting.
-export function areaObjects(s, caster, { hexes, origin, area }) {
+export function areaObjects(s, caster, { hexes, origin, area, whole = false }) {
   const cells = new Set(hexes.map(col)), from = origin ?? caster.pos, n = area.size / FT;
   return s.map.objects.filter((o) => {
     if (!cells.has(col(o.at)) || objectSegment(o, gridOf(s.map))) return false;
     const pos = { q: o.at.q, r: o.at.r, z: objectZ(s, o) };
-    const high = area.shape === 'cube' ? pos.z < from.z + area.size && pos.z + FT > from.z
-      : area.shape === 'cylinder' ? pos.z > from.z - FT / 2 && pos.z <= from.z + (area.height ?? area.size)
-      : gap(s, from, pos) <= n;
+    // `whole` (a push: "completely within"): the object's 5 feet must lie inside the shape's height, not only touch it.
+    const top = { ...pos, z: pos.z + FT };
+    const high = area.shape === 'cube' ? (whole ? pos.z >= from.z && pos.z + FT <= from.z + area.size : pos.z < from.z + area.size && pos.z + FT > from.z)
+      : area.shape === 'cylinder' ? pos.z > from.z - FT / 2 && (whole ? pos.z + FT <= from.z + (area.height ?? area.size) : pos.z <= from.z + (area.height ?? area.size))
+      : gap(s, from, pos) <= n && (!whole || gap(s, from, top) <= n);
     return high && clear(s, from, pos);
   });
 }
@@ -698,6 +700,49 @@ export function setObject(s, o, state, ev, by = null, verb = null) {
     ev.push({ type: 'object', object: x.id, name: objectName(x), state: st, stateName: objectDef(x).states[st].name, ...(by && i === 0 ? { actor: by.id } : {}), ...(verb && i === 0 ? { verb } : {}) });
   });
   lookAround(s, ev);                                    // an opened door shows what is behind it
+}
+// Moving a placed object (Thunderwave's push, docs/specs/rules-expansion.md "Build notes: #1258"). Why an object cannot go from `from` to `to` (null if it can): 'edge' (no ground of its level there), 'ground'
+// (water, a rise or a drop of more than a free step), 'wall', 'blocked' (a thing that fills the cell), 'creature' (one the party knows of stands there: one it does not know of is not counted, so the table is
+// sent the same as without it, and `objectSharing` tells the DM), 'sight' (under los and light: an object the party has seen would be sent at its real new place while out of view, so it is kept where they see it).
+// The wall and height tests are made for a neighbouring cell; any other `to` is judged as a place.
+export function objectBlocker(s, o, from, to) {
+  const G = gridOf(s.map), level = s.map.levels.find((l) => l.id === o.level), tile = level?.tiles[col(to)], here = level?.tiles[col(from)];
+  if (!tile) return 'edge';
+  const adj = G.dist(from, to) === 1;
+  if (TILES[tile.t].cost === Infinity || tile.t === 'water' || (adj && here && Math.abs((tile.h ?? 0) - (here.h ?? 0)) > STEP_FREE)) return 'ground';
+  const B = barriers(s.map);
+  if (adj && B.blocked(o.level, from, to, 'move')) return 'wall';
+  const z = level.z + (tile.h ?? 0);
+  if (s.map.objects.some((x) => x !== o && x.level === o.level && !objectSegment(x, G) && objectBlocks(x, 'move') && !objectDef(x).states[x.state].hidden && objectHexes(x, G).some((h) => col(h) === col(to)))) return 'blocked';
+  if (living(s).some((c) => !(c.side !== 'party' && (c.hidden || unknown(s, c))) && footprint(c, c.pos, G).some((f) => col(f) === col(to)) && Math.abs((c.pos.z ?? 0) - z) < FT)) return 'creature';
+  if (sightRule(s) !== 'rooms') {
+    const pv = partyView(s);
+    if ((pv.objects.has(o.id) || memoryOf(s.map).objects[o.id] !== undefined) && !pv.seen.has(`${o.level}|${col(to)}`)) return 'sight';
+  }
+  return null;
+}
+// Names of what the object would share its cell with because the party has not found it: a creature it does not know of, a thing in a hidden state that fills the cell. For the DM's note.
+export function objectSharing(s, o, to) {
+  const G = gridOf(s.map), level = s.map.levels.find((l) => l.id === o.level), z = level.z + (level.tiles[col(to)]?.h ?? 0), out = [];
+  for (const c of living(s)) if (c.side !== 'party' && (c.hidden || unknown(s, c)) && footprint(c, c.pos, G).some((f) => col(f) === col(to)) && Math.abs((c.pos.z ?? 0) - z) < FT) out.push(c.name);
+  for (const x of s.map.objects) if (x !== o && x.level === o.level && !objectSegment(x, G) && objectBlocks(x, 'move') && objectDef(x).states[x.state].hidden && objectHexes(x, G).some((h) => col(h) === col(to))) out.push(objectName(x));
+  return out;
+}
+// Put a placed object in another cell of its level: null when done, else the reason it cannot (`objectBlocker`), and nothing changes. A pressure plate or trap under where it lands is told to the DM, never set off
+// (as a teleport does, resolve.js `teleport`).
+export function moveObject(s, o, to, ev) {
+  const why = objectBlocker(s, o, o.at, to);
+  if (why) return why;
+  const from = { q: o.at.q, r: o.at.r }, G = gridOf(s.map), z = objectZ(s, { ...o, at: to });
+  o.at = { q: to.q, r: to.r };
+  ev.push({ type: 'object', object: o.id, name: objectName(o), state: o.state, stateName: objectDef(o).states[o.state].name, verb: 'moved', from, to: { q: to.q, r: to.r } });
+  for (const p of s.map.objects) {
+    if (p === o || p.level !== o.level) continue;
+    const def = objectDef(p);
+    if (def?.triggers?.some((x) => x.on === 'enter' && x.from.includes(p.state)) && Math.abs(objectZ(s, p) - z) <= STEP_MAX && objectHexes(p, G).some((h) => col(h) === col(to)))
+      ev.push({ type: 'manual', actor: null, name: objectName(o), partial: true, text: `${objectName(o)} was pushed onto ${objectName(p)}. Whether it goes off is the DM's call.` });
+  }
+  return null;
 }
 // A stand-in for a thing on the map when one of its effects needs a source: where it is, what it is called.
 export function objectActor(s, id) {

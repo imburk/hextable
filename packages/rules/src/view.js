@@ -1051,6 +1051,17 @@ function viewEventsOf(events, state, viewer) {
       case 'noticed':
       case 'triggered':
       case 'object':                                   // something on the map changed state or went off, if they can see it
+        // A push (`verb: 'moved'`, Thunderwave): only the ends of the move they see, as a creature's path is clipped. Seen start, unseen end: it is gone from view; the other way: it appears; neither: nothing.
+        // The engine leaves an object in a hidden state where it is (engine/resolve.js `pushObjects`), so one is never sent here; a pile holding only what a creature they do not know of dropped is not.
+        if (ev.verb === 'moved' && ev.from && ev.to) {
+          const o = state.map.objects.find((x) => x.id === ev.object), a = seenNow.has(col(ev.from)), b = seenNow.has(col(ev.to));
+          if (!o || !pileOpen(o) || (!a && !b)) break;
+          const e = structuredClone(ev); delete e.seen;
+          if (!a) delete e.from;
+          if (!b) delete e.to;
+          out.push(e);
+          break;
+        }
         // Under the los and light rules only while it is in view: one remembered is shown as it was.
         // A pile picked up to nothing is gone from the map; `seen` (the engine's) says the party could see it then,
         // so its lines still reach them, live or read from the record.
