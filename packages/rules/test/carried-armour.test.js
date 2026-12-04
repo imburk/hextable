@@ -50,3 +50,47 @@ test("an untrained caster who dons a carried suit gets the existing untrained-ar
   assert.ok(apply(s, { type: "equip", actor: id, item: "scale-mail" }, DM).ok);
   assert.deepEqual(s.entities[id].untrained, ["Scale Mail"]);
 });
+
+// T169: donning and doffing a suit outside a fight moves the clock by the SRD time (Armor, "Donning and Doffing Armor"); a Shield is one action, so no time.
+const SUIT_TIMES = [["padded-armor", "light", 1, 1], ["chain-shirt", "medium", 5, 1], ["chain-mail", "heavy", 10, 5]];
+for (const [suit, cat, don, doff] of SUIT_TIMES) {
+  test(`T169: ${cat} armour (${suit}) takes ${don} minutes to don and ${doff} to doff, and the event says so`, () => {
+    const [s, id] = spawn({ ...fighter, armour: undefined, armourCarried: suit });
+    const t0 = s.clock;
+    const on = apply(s, { type: "equip", actor: id, item: suit }, DM);
+    assert.ok(on.ok, on.error);
+    assert.equal(s.clock, t0 + don);
+    assert.equal(on.events.find((v) => v.type === "equip").minutes, don);
+    assert.equal(on.events.find((v) => v.type === "time").minutes, don);
+    const off = apply(s, { type: "equip", actor: id, item: suit, on: false }, DM);
+    assert.ok(off.ok, off.error);
+    assert.equal(s.clock, t0 + don + doff);
+    assert.equal(off.events.find((v) => v.type === "equip").minutes, doff);
+  });
+}
+test("T169: a magic suit takes the time of the armour it is made from; one whose category cannot be read moves no clock and hands a manual event to the DM", () => {
+  const [s, id] = spawn({ ...fighter, armour: undefined, items: [{ id: "m1", item: "armor-plus-1", base: "plate-armor" }] });
+  const t0 = s.clock;
+  const on = apply(s, { type: "equip", actor: id, item: "m1" }, DM);
+  assert.ok(on.ok, on.error);
+  assert.equal(s.clock, t0 + 10);
+  assert.ok(apply(s, { type: "equip", actor: id, item: "m1", on: false }, DM).ok);
+  assert.equal(s.clock, t0 + 15);
+  // A suit that names no base cannot be played (the sheet is refused), but if the engine is ever handed one it must not guess: nothing passes, and the DM is told if it is accepted.
+  s.entities[id].sheet.items.push({ id: "m2", item: "armor-plus-1" });
+  const r = apply(s, { type: "equip", actor: id, item: "m2" }, DM);
+  assert.equal(s.clock, t0 + 15);
+  if (r.ok) { assert.ok(r.events.some((v) => v.type === "manual" && v.partial)); assert.equal(r.events.some((v) => v.type === "time"), false); }
+});
+test("T169: a Shield moves no clock; a clock that is not finite does not move", () => {
+  const [s, id] = spawn({ ...fighter, shield: undefined, items: [{ id: "sh", item: "shield-plus-1" }] });
+  const t0 = s.clock;
+  const r = apply(s, { type: "equip", actor: id, item: "sh" }, DM);
+  assert.ok(r.ok, r.error);
+  assert.equal(s.clock, t0); assert.equal(r.events.some((v) => v.type === "time"), false); assert.equal(r.events.find((v) => v.type === "equip").minutes, undefined);
+  const [s2, id2] = spawn({ ...fighter, armour: undefined, armourCarried: "plate-armor" });
+  s2.clock = null;
+  const r2 = apply(s2, { type: "equip", actor: id2, item: "plate-armor" }, DM);
+  assert.ok(r2.ok, r2.error);
+  assert.equal(s2.clock, null); assert.equal(r2.events.some((v) => v.type === "time"), false);
+});

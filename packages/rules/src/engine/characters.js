@@ -9,12 +9,13 @@ import { incapacitatedBy } from '../modifiers.js';
 import { partyView, sightRule, unknown } from '../vision.js';
 import { SIZES } from '../content/sizes.js';
 import { barriers } from '../walls.js';
-import { attuneMax, attuneProblem, classesOf, derive, heldItems, itemName, levelOf, shieldEntry, validate } from '../derive.js';
+import { attuneMax, attuneProblem, classesOf, derive, heldItems, itemBase, itemName, levelOf, shieldEntry, validate } from '../derive.js';
 import { able, control, current, ent, fail, hostile, hpOpts, inFight, living, need, ownerOf, payAction, extraLeft, RuleError, up, walled } from './shared.js';
 import { contentName, fitsOn, isPile, joinEncounter, lookAround, nearObject, objectName, objectOf, objectShown, openContents, pileAt, pileContents, pileId, PILE_MAX } from './world.js';
 import { cure } from './rolls.js';
 import { carryPlay, donned, landItem, makeEntity, newProblems, noteSpeed, putSpeed, refreshOne, remake, resheet, tellMissing, tryLand } from './sheets.js';
 import { effectsOf } from '../durations.js';
+import { timePasses } from './travel.js';
 import { handHolds } from '../weapons.js';
 import { rollScore, rollScores, mayReroll, tableRule, topThree } from '../scores.js';
 import { cleanPurse, COINS } from '../market.js';
@@ -102,6 +103,22 @@ export const levelRange = (v) => {
 const offersOf = (s) => (Array.isArray(s.offers) ? s.offers.filter((o) => isRec(o) && typeof o.user === 'string' && o.user && isRec(o.sheet)) : []);
 const hasCharacter = (s, user) => Object.values(s.entities).some((e) => e.kind === 'pc' && ownerOf(s, e) === user);
 
+// SRD "Armor", "Donning and Doffing Armor": minutes to don and to doff a suit by its category. A Shield is one Utilize action either way, so it is not here and moves no clock.
+const SUIT_MINUTES = { light: { on: 1, off: 1 }, medium: { on: 5, off: 1 }, heavy: { on: 10, off: 5 } };
+// Push the `equip` event of a suit and, outside a fight, move the clock by the SRD time (`minutes` on the event, for the log). A suit whose category cannot be read is not guessed at: a `manual` event, no clock.
+// A creature the party does not know of moves the clock as anyone does (as a long casting does): players are sent what `advanceTime` sends and nothing of the creature; the DM alone is told why.
+function suitTime(s, e, ev, equipEv, category) {
+  const t = SUIT_MINUTES[category]?.[equipEv.on ? 'on' : 'off'];
+  if (t === undefined) {
+    ev.push(equipEv);
+    return ev.push({ type: 'manual', actor: e.id, name: equipEv.item, partial: true, text: `The engine cannot read what kind of armour ${equipEv.item} is, so ${e.name} ${equipEv.on ? 'puts it on' : 'takes it off'} and no time passes. The DM sets the clock by the SRD: 1 minute for Light armour, 5 to don and 1 to doff Medium, 10 to don and 5 to doff Heavy.` });
+  }
+  if (!Number.isFinite(s.clock) || s.encounter) return ev.push(equipEv);
+  const quiet = unknown(s, e);
+  ev.push({ ...equipEv, minutes: t });
+  timePasses(s, ev, t);
+  if (quiet) ev.push({ type: 'manual', actor: e.id, name: equipEv.item, partial: true, text: `${e.name} ${equipEv.on ? 'puts on' : 'takes off'} ${equipEv.item}, which takes ${t === 1 ? 'a minute' : `${t} minutes`}. The party does not know of ${e.name}, so the engine moved the clock as ${t === 1 ? 'a minute' : `${t} minutes`} of advanceTime would: players are told the time passed and nothing of ${e.name}.` });
+}
 export const handlers = {
   // Roll the six ability scores from the game's seed (docs/specs/ability-scores.md): four d6 each, the lowest die set aside. { type: 'rollAbilityScores' }
   // A member rolls once; the DM may roll a fresh set. What was rolled is kept in `scoreRolls` for the table rule's rerolls, and the event is told to the
@@ -412,7 +429,7 @@ export const handlers = {
         sheet.armourCarried = sheet.armour; delete sheet.armour;
       }
       resheet(s, e, sheet, ev);
-      return ev.push({ type: 'equip', id: e.id, key: a.item, item: name, on });
+      return suitTime(s, e, ev, { type: 'equip', id: e.id, key: a.item, item: name, on }, CONTENT.armour[a.item]?.category);
     }
     x || fail(`${e.name} has no such item.`);
     const def = CONTENT.items[x.item];
@@ -421,7 +438,9 @@ export const handlers = {
     if (on && def.wear === 'shield') freeHandForShield(s, e);
     if (on) x.equipped = true; else delete x.equipped;
     resheet(s, e, sheet, ev);
-    ev.push({ type: 'equip', id: e.id, key: x.id, item: itemName(def, x), on });
+    const evq = { type: 'equip', id: e.id, key: x.id, item: itemName(def, x), on };
+    if (def.wear === 'armour') suitTime(s, e, ev, evq, itemBase(def, x)?.category);
+    else ev.push(evq);
   },
   // Put a Shield away or take it up (SRD "Armor": "Shield (Utilize Action to Don or Doff)"). { type: 'shield', actor, on: true | false,
   // item? } By its controller or the DM, for a built character. In a fight it takes the creature's action (Utilize) on its own turn;
@@ -631,19 +650,6 @@ function putIn(s, id, things, ev) {
     if (x.spec?.from) ev.push({ type: 'manual', actor: id, name: x.name, partial: true, text: `${now.name} has no character sheet, so ${x.name} is kept by name only and the engine can no longer tell it from the others: when the spell that made it ends, the DM takes it away.` });
     return x.spec ? { nameOnly: true } : {};
   });
-}
-// A `grant` step (Goodberry): `count` of a pack item put among the carried gear of the creature the step works on, each marked `from` the lasting
-// effect it is part of (durations.js `vanishItems` takes them all when the effect ends); the effect gets a part that says so. Returns false where the
-// engine cannot: no lasting effect to hang it on, no such item at this table, a creature with no sheet (its gear is names, which carry no mark: the
-// DM hands the items out and takes them back), or a sheet that cannot hold them.
-export function grantItems(s, t, step, f, ev) {
-  const fx = f?.src.fx ? effectsOf(s).find((x) => x.id === f.src.fx) : null, { item, count } = step.grant;
-  if (!fx || fx.bound || !t.sheet || !Object.hasOwn(CONTENT.items, item)) return false;
-  const made = tryLand(s, t, Array.from({ length: count }, () => ({ item, from: fx.id })), ev);
-  if (!made) return false;
-  fx.parts.push({ target: t.id, items: { item, name: CONTENT.items[item].name } });
-  ev.push({ type: 'gear', id: t.id, item: `${count > 1 ? `${count} ` : ''}${CONTENT.items[item].name}`, pack: item, why: 'granted' });
-  return true;
 }
 const roomFor = (e, things) => {
   const names = things.filter((x) => !(x.spec && e.sheet)).length;

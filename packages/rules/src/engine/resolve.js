@@ -29,7 +29,6 @@ import { plunge, circlesFor, cutWall, editMap, wallActor, resize, sizeEnd, aloft
 import { acOf, passive, attackTypes, bestSave, boundEffect, condition, grip, cure, dealt, deathSave, heal, kill, modifier, eachTurn, endSpell, arm, ward, command, confuse, COMMAND_WORDS, imbue, bestType, recharge, renew, rerollSave, rescue, resistFailure, rollMode, savingThrow, settle, freeReaction, slotsFor, spellOffer, tempHp, underwaterWeapon, grantNow } from './rolls.js';
 import { abilityDrop, d20, died, dispel, revive, shine, stabilise } from './rolls.js';       // `stabilize`, `light` and `dispel` steps (KIT)
 import { makeEntity, redrain, tryLand } from './sheets.js';
-import { grantItems } from './characters.js';
 import { armed, extrasOf, weaponKey } from '../imbue.js';
 import { handsFull, heavyWeak, isUnarmed, steadiest } from '../weapons.js';
 import { investIn } from '../summons.js';
@@ -3259,5 +3258,18 @@ const seenBy = (s, c, t) => canSee(s, c, t) !== 'no' && !hiddenFrom(t, c) && !(c
 // The two KIT steps that change an ability score also work out again what was made from it (sheets.js `redrain`, #1187): rolls.js is below sheets.js and cannot.
 const drainK = (s, t, step, ev) => { const was = JSON.stringify(t.abilLost); abilityDrop(s, t, step, ev); if (JSON.stringify(t.abilLost) !== was) redrain(s, t, ev); };
 const cureK = (s, t, list, ev) => { const was = JSON.stringify(t.abilLost); const r = cure(s, t, list, ev); if (list.includes('abilityScore') && JSON.stringify(t.abilLost) !== was) redrain(s, t, ev); return r; };
+// A `grant` step (Goodberry): `count` of a pack item put among the carried gear of the creature the step works on, each marked `from` the lasting
+// effect it is part of (durations.js `vanishItems` takes them all when the effect ends); the effect gets a part that says so. Returns false where the
+// engine cannot: no lasting effect to hang it on, no such item at this table, a creature with no sheet (its gear is names, which carry no mark: the
+// DM hands the items out and takes them back), or a sheet that cannot hold them.
+export function grantItems(s, t, step, f, ev) {
+  const fx = f?.src.fx ? effectsOf(s).find((x) => x.id === f.src.fx) : null, { item, count } = step.grant;
+  if (!fx || fx.bound || !t.sheet || !Object.hasOwn(CONTENT.items, item)) return false;
+  const made = tryLand(s, t, Array.from({ length: count }, () => ({ item, from: fx.id })), ev);
+  if (!made) return false;
+  fx.parts.push({ target: t.id, items: { item, name: CONTENT.items[item].name } });
+  ev.push({ type: 'gear', id: t.id, item: `${count > 1 ? `${count} ` : ''}${CONTENT.items[item].name}`, pack: item, why: 'granted' });
+  return true;
+}
 export const KIT = { endActs, seen: seenBy, resize, polymorph, meldInto, banishFrom, expelMelded, confuse, wardCheck, endWards, stabilise, shine, dispel, revive, hold, heldCondition, creatureType, whyNobody, evades, rollToHit, savingThrow, rerollSave, resistFailure, damage, dealt: dealtHit, heal, tempHp, condition, modifier, eachTurn, endSpell, arm, ward, command, imbue, grant: grantItems, judge, objectActor, objectStep, cutWall, sense, fall, push, runFrom, reveal, renew, teleport, bringAlong, bringClash, cure: cureK, abilityDrop: drainK, kill, breakConcentration, summon, overgrow: overgrowTiles, objects: objectsStep, upfall };
 

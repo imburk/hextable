@@ -1483,7 +1483,7 @@ export const STEP_SENTENCES = {
     say(`If it is dead, what is left of its body is ${left}. If it is not dead (a character at 0 Hit Points is not), the engine leaves it as it is and tells the DM, who applies the rest.`);
     this.dm(`Step ${at}: what is left of a body that is not dead.`);
   },
-  // engine/characters.js `grantItems`: items put among a character's gear for as long as the lasting effect runs; each goes when it ends, wherever it has been taken.
+  // engine/resolve.js `grantItems`: items put among a character's gear for as long as the lasting effect runs; each goes when it ends, wherever it has been taken.
   grant({ st, at, depth, Who, say }) {
     const g = isObj(st.grant) ? st.grant : {};
     if (isInt(g.count)) this.num(`${at}.grant.count`, g.count, 'items'); else this.bad(`Step ${at}: the grant has no whole number of items.`);
