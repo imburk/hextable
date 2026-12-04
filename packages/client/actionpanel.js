@@ -158,6 +158,17 @@ const wearyParty = (S) => Object.values(S.entities).some((x) => x.side === 'part
 // an action to send (`send`), `follow` (arm a tap on a party member), `jump` (go to a row of another tab), `ritual`, `shortRest`, `check`.
 // The first four are drawn as large buttons, the rest under "More". Inputs: `dm`; `mode` (follow armed); `found`: a `noticed` or
 // `triggered` event came in the last two updates.
+// An open Short Rest (#1238): the die a creature spends next is its largest left, plus its Constitution modifier (at least 1 Hit Point back). `restOpen.ids` is sent to players
+// filtered to the creatures they know of. One row for a creature the rest names, in the Rest group; the engine checks again and says why it refuses.
+export const dieOf = (e) => (e.hdBy ? Math.max(0, ...Object.keys(e.hdBy).filter((d) => e.hdBy[d] > 0).map(Number)) : 0) || e.hitDie || 0;
+export const restOpenFor = (S, e) => !!e && !S.encounter && Array.isArray(S.restOpen?.ids) && S.restOpen.ids.includes(e.id) && e.side === 'party' && !e.dead;
+export function hitDieRows(S, e) {
+  if (!restOpenFor(S, e)) return [];
+  const n = e.hd ?? 0, size = dieOf(e), m = e.abil ? mod(e.abil.con) : 0;
+  const why = e.hp <= 0 ? `${e.name} is at 0 Hit Points and can't spend Hit Point Dice.` : n < 1 ? `${e.name} has no Hit Point Dice left.` : '';
+  return [{ id: 'spendHitDie', kind: 'send', label: `Spend a Hit Die (d${size}${m ? ` ${m < 0 ? '-' : '+'} ${Math.abs(m)}` : ''})`, sub: `HP ${e.hp}/${e.maxHp} · ${n} Hit Point Di${n === 1 ? 'e' : 'ce'} left · the Short Rest is open`, why, send: { type: 'spendHitDie', id: e.id }, grid: true }];
+}
+
 export function rankExplore(S, e, { dm = false, mode = null, found = false, dry = null } = {}) {
   const enc = S.encounter, row = (r) => ({ sub: '', why: '', ...r });
   // 1. Objects in reach: those that can be done first.
@@ -623,7 +634,7 @@ export function groupRows(S, e, id, { mode = null, fly = null, dm = false, found
     case 'companions': return [...cr.features, ...cr.move];
     // Out of a fight there is no Move group: a flyer finds Fly… here, among the first tiles (it is the word a player looks for); Higher and Lower are under More.
     case 'explore': return [...std('fly').map((r) => ({ ...r, grid: true })), ...rankExplore(S, e, { dm, mode, found, dry }), ...wallRows(S, e, { dry: wallDry, mode }).map((r) => ({ ...r, grid: true })), ...std('leap', 'leap-jump', 'fly-up', 'fly-down', 'fly-to')].filter((r) => r.kind !== 'jump' && r.id !== 'shortRest' && r.id !== 'longRest');
-    case 'rest': return rankExplore(S, e, { dm, mode, found, dry }).filter((r) => r.id === 'shortRest' || r.id === 'longRest');
+    case 'rest': return [...hitDieRows(S, e), ...(dm && S.restOpen && !S.encounter ? [{ id: 'closeRest', kind: 'send', label: 'Close the rest', sub: 'Players stop spending Hit Point Dice', why: '', send: { type: 'closeRest' } }] : []), ...rankExplore(S, e, { dm, mode, found, dry }).filter((r) => r.id === 'shortRest' || r.id === 'longRest')];
     case 'items': { const it = items(); return [...it.uses, ...(it.light ? [it.light] : [])]; }
     default: return [];
   }
@@ -1123,6 +1134,8 @@ export function initActionPanel(ctx) {
     // The quick actions of the turn line (#717): the rows for the selected creature as last drawn, and a tap on one.
     quick: () => quickNow.map((r) => ({ id: r.id, label: r.label, sub: r.sub ?? '', armed: !!r.armed })),
     runQuick(id) { const r = quickNow.find((x) => x.id === id); if (r) run(r); },
+    // Opens a group of the Character screen (the Rest chip's tap, #1255).
+    openGroup(id) { choose(id); },
     fresh() { lastRun = { enc: null, ids: {} }; quickNow = []; found = [false, false]; sel = { key: '', tab: null }; howKey = null; picking = null; giving = null; },
     // Draws the status block and the groups for `e` (or hides them). `mode` is app.js's current mode. Returns the open group.
     render(e, mode, { my, full }) {

@@ -14,7 +14,7 @@ cpSync(join(here, '..'), tmp, { recursive: true, filter: (p) => !/[\\/](vendor|t
 after(() => rmSync(tmp, { recursive: true, force: true }));
 const { SPELLS } = await import(pathToFileURL(join(tmp, 'shared/content/index.js')));
 const { opensOnSpells, panelContext, visibleTabs, defaultTab, rankExplore, howItEnds, statusHtml, reactionState, attackRows, bonusRows, moveRows, moveBudget, tabRows, feetShown, spellRows, readyRows, pinsOf, togglePin, noteCast, RECENT_MAX, slotStrip, filterSpells, sortSpells, noFilters, filtersOn, castGroup, spellRow, findSpells, findShown, FIND_MIN, untrainedLine, itemRows, handRows, gearRows, lightRow, potionTargets, featureRows: panelFeatureRows } = await import(pathToFileURL(join(tmp, 'actionpanel.js')));
-const { stabilizeRows, groupRows, groupsFor, stepOutRow, meldedLeft } = await import(pathToFileURL(join(tmp, 'actionpanel.js')));
+const { hitDieRows, dieOf, restOpenFor, stabilizeRows, groupRows, groupsFor, stepOutRow, meldedLeft } = await import(pathToFileURL(join(tmp, 'actionpanel.js')));
 const { reactionsHtml } = await import(pathToFileURL(join(tmp, 'reactionsheet.js')));
 const { chooserButtons, kindOf, strikeChoices, payFor, optionWhy } = await import(pathToFileURL(join(tmp, 'classes.js')));
 const { apply, current } = await import(pathToFileURL(join(tmp, 'shared/engine.js')));
@@ -1005,6 +1005,27 @@ test('#1223 Ready works on real spell rows of a caster, cantrips and levelled', 
   assert.ok(lv && ca);
   const r = readyRows(rows, [lv.spell], [ca.spell]);
   assert.deepEqual(r.ready.map((x) => x.spell), [lv.spell, ca.spell]); assert.equal(r.rest.length, rows.length - 2);
+});
+
+test('#1255: while a Short Rest is open the Rest group offers Spend a Hit Die to whoever it names; it goes with the rest', () => {
+  const s = newGame(7), e = s.entities.fighter;
+  assert.deepEqual(hitDieRows(s, e), [], 'no rest open: no row');
+  e.hp = 5; e.hd = 2; s.restOpen = { ids: [e.id] };
+  const [r] = hitDieRows(s, e);
+  assert.match(r.label, /^Spend a Hit Die \(d\d+( [+-] \d+)?\)$/);
+  assert.match(r.sub, /HP 5\/\d+ · 2 Hit Point Dice left/);
+  assert.deepEqual(r.send, { type: 'spendHitDie', id: e.id }); assert.equal(r.why, '');
+  assert.deepEqual(hitDieRows(s, s.entities.cleric), [], 'a creature the rest does not name has none');
+  assert.ok(ids(groupRows(s, e, 'rest', { dm: false })).includes('spendHitDie'), 'a player sees it in the Rest group');
+  assert.ok(!ids(groupRows(s, e, 'rest', { dm: false })).includes('closeRest'), 'and cannot close the rest');
+  assert.ok(ids(groupRows(s, e, 'rest', { dm: true })).includes('closeRest'));
+  e.hd = 0; assert.match(hitDieRows(s, e)[0].why, /no Hit Point Dice left/);
+  e.hd = 2; e.hp = 0; assert.match(hitDieRows(s, e)[0].why, /0 Hit Points/);
+  e.hp = 5; ok(apply(s, { type: 'startEncounter', center: { q: 0, r: 0 }, radius: 8 }, DM));
+  assert.deepEqual(hitDieRows(s, e), [], 'no row in a fight');
+  delete s.restOpen; assert.equal(restOpenFor(s, e), false);
+  s.encounter = null;
+  assert.ok(groupsFor(s, e, panelContext(s, e), { dm: false }).shown.every((g) => g.id !== 'rest'), 'the group is not there once the rest closes');
 });
 
 // Issue 1249: find a spell by name; say why a caster in unfit armour has no spells.

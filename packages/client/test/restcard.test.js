@@ -69,3 +69,30 @@ test('the Long Rest on the card sends rest for the party; in a fight the card sa
   assert.match(card.textContent, /middle of a fight/);
   assert.ok(!find('dm-short-go'));
 });
+
+test('#1255: with a hero a player plays, "Let players spend their own Hit Point Dice" is ticked and sent as open; that hero\'s field is off, a hero nobody plays keeps one', () => {
+  S.encounter = null; sent.length = 0;
+  S.entities.a.owner = 'u1'; S.entities.a.kind = 'pc'; S.entities.b.hp = 5; S.entities.b.kind = 'pc'; S.entities.c = { id: 'c', name: 'Cy', side: 'party', kind: 'pc', hp: 4, maxHp: 20, hd: 2, hitDie: 8, uses: {}, feats: [] };
+  btn.onclick();
+  assert.equal(find('sr-open').checked, true);
+  assert.ok(find('sr-a').disabled, "a player's hero spends its own dice");
+  assert.ok(!find('sr-c').disabled, 'a hero nobody plays is filled in by the DM');
+  find('sr-c').value = '1';
+  find('dm-short-go').onclick();
+  assert.deepEqual(sent.at(-1), { type: 'shortRest', ids: ['a', 'b', 'c'], spend: { c: 1 }, open: true });
+  find('sr-open').checked = false; find('sr-open').onchange();
+  assert.ok(!find('sr-a').disabled, 'unticked, every field is there again');
+  btn.onclick(); find('sr-open').checked = false; find('dm-short-go').onclick();
+  assert.ok(!('open' in sent.at(-1)));
+});
+
+test('#1255: while a rest is open the card says who may still spend and closes it', () => {
+  sent.length = 0; S.restOpen = { ids: ['a', 'c'] };
+  btn.onclick();
+  assert.match(find('sr-open-now').textContent, /Aela \(2 left\).*Cy \(2 left\)/);
+  find('dm-close-rest').onclick();
+  assert.deepEqual(sent.at(-1), { type: 'closeRest' });
+  assert.ok(card.hidden);
+  delete S.restOpen; btn.onclick();
+  assert.ok(!find('dm-close-rest'), 'no close button when no rest is open');
+});
