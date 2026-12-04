@@ -240,6 +240,7 @@ export const CREATURE_TYPES = ['aberration', 'beast', 'celestial', 'construct', 
 // cell: items dropped there (`contents` on the placed object, E17), picked up with `pickUp`, never used.
 export const OBJECT_KINDS = ['door', 'thing', 'pile'];
 export const OBJECT_BLOCKS = ['move', 'sight'];
+export const OBJECT_SIZES = ['tiny', 'small', 'medium', 'large', 'huge', 'gargantuan'];
 export const USE_TIMES = ['free', 'action'];
 export const TRIGGERS = ['enter', 'leave', 'near'];
 // What sets off a reaction given in data (a spell's, a feature's or a monster trait's `reaction`;
@@ -1041,7 +1042,8 @@ function lintSteps(steps, say, seen = { manual: false }, under = false, inMonste
     if (kind === 'overgrow') { if (step.overgrow !== true) say('`overgrow` is true'); seen.overgrow = true; }
     if (kind === 'objects') {
       if (!seen.objectsOk) say('an `objects` step is for a spell aimed at an area (not a zone\'s steps, an action\'s or a later action\'s)');
-      if (!(step.objects && typeof step.objects === 'object' && !Array.isArray(step.objects) && Object.keys(step.objects).length === 1 && step.objects.ignite === true)) say('`objects` is { ignite: true }');
+      if (!(step.objects && typeof step.objects === 'object' && !Array.isArray(step.objects) && Object.keys(step.objects).length === 1 && (step.objects.ignite === true || step.objects.damage === true))) say('`objects` is { ignite: true } or { damage: true }, one op per step');
+      if (step.objects?.damage === true) seen.objectsDamage = true;
       seen.objects = true;
     }
     if (kind === 'banish') {
@@ -1622,6 +1624,7 @@ function lintSpell(e, say) {
   if (seen.glyph && !(e.target?.self === true && e.range === 'touch' && e.duration === 'until dispelled' && e.concentration === false && (e.effects.find((st) => 'glyph' in st)?.glyph === 'symbol' ? e.choice?.of === 'symbol' && e.choice.from === undefined : e.choice?.of === 'damageType' && Array.isArray(e.choice.from)) && e.effects.filter((st) => 'glyph' in st).length === 1)) say('a `glyph` step is for a spell aimed at its caster, within Touch, that lasts until dispelled with no Concentration, with a `choice` of a damage type from a list ("rune") or of a symbol ("symbol"), and has one such step');
   if (seen.portal && !(e.target?.self === true && e.range === 10 && e.duration === '1 round' && e.concentration === false && (e.time === 'minute' || e.time === 'hour') && e.effects.filter((st) => 'portal' in st).length === 1)) say('a `portal` step is for a spell aimed at its caster, within 10 feet, with a casting time longer than a turn, a duration of 1 round and no Concentration, and has one such step');
   // An `objects` step works on the cells of an area the cast lays out: one shape the engine lays out (not ten cubes: `count`), for a spell that does not last and has no zone (a zone's steps would run it again).
+  if (seen.objectsDamage) { let dmg = false; const find = (xs) => { for (const st of Array.isArray(xs) ? xs : []) if (st && typeof st === 'object') { if (typeof st.damage === 'string') dmg = true; for (const v of Object.values(st)) if (Array.isArray(v)) find(v); } }; find(e.effects); if (!dmg) say('`objects: { damage: true }` takes the spell\'s damage total, so the spell needs a `damage` step'); }
   if (seen.objects && !(['cone', 'sphere', 'cube', 'cylinder'].includes(e.target?.area?.shape) && (e.target.area.count === undefined || (e.target.area.shape === 'cube' && Number.isInteger(e.range) && e.range > 0)) && e.target.area.placed === undefined && e.duration === 'instant' && e.zone === undefined)) say('an `objects` step is for an instant spell with no zone whose target is a cone, a sphere, a cube or a cylinder (one area, or cubes the caster joins within a range)');
   if (seen.overgrow && !(e.target?.area?.shape === 'sphere' && Number.isInteger(e.range) && e.range > 0 && e.duration === 'instant')) say('an `overgrow` step is for an instant spell whose target is a sphere aimed at a point within its range');
   // An `upfall` step is for a lasting spell laid out as a cylinder within range, whose zone goes off on `enter` (it takes in the creatures that come in later) and whose steps are that one step (the zone's own `effects` may say it alone, so a `manual` line is not repeated at each entry).
@@ -1988,6 +1991,10 @@ function lintObject(e, say) {
   if (!states.includes(e.initial)) say('`initial` must be one of its states');
   if (e.connects !== undefined && (typeof e.connects !== 'boolean' || e.kind !== 'thing')) say('`connects` is true or false, and only a thing in a hex can join two places');
   if (e.magic !== undefined && typeof e.magic !== 'boolean') say('`magic` is true or false: true when the thing is a magical effect, so a creature with Magic Resistance has Advantage on the saves it forces');
+  if (e.hp !== undefined && !(isInt(e.hp) && e.hp >= 1)) say('`hp` is a whole number of 1 or more: the Hit Points the engine can take off the object (none: the DM judges the damage)');
+  if (e.breaks !== undefined && !(typeof e.breaks === 'string' && states.includes(e.breaks))) say('`breaks` is one of its states: the one it goes to at 0 Hit Points');
+  if (e.size !== undefined && !OBJECT_SIZES.includes(e.size)) say(`size is one of ${OBJECT_SIZES.join(', ')}`);
+  if (e.loose !== undefined && typeof e.loose !== 'boolean') say('`loose` is true or false');
   if (e.dc !== undefined && !(e.dc && typeof e.dc === 'object' && Object.entries(e.dc).every(([k, n]) => ['save', 'find'].includes(k) && isInt(n) && n > 0))) say('`dc` may give whole numbers for save and find');
   const anyHidden = states.some((st) => e.states[st]?.hidden);
   if (anyHidden && !(e.find && states.includes(e.find.to) && !e.states[e.find.to]?.hidden && isInt(e.dc?.find))) say('something with a hidden state needs `find: { to }` naming the state it is found in, and `dc.find`');
@@ -4062,7 +4069,7 @@ const SHAPES = {
   monsters: { what: 'a monster', keys: ['id', 'name', 'source', 'size', 'type', 'cr', 'xp', 'pb', 'ac', 'hp', 'speed', 'senses', 'abilities', 'initiative', 'languages', 'skills', 'resist', 'vulnerable', 'immune', 'conditionImmune', 'saves', 'hover', 'mount', 'traits', 'actions', 'legendary', 'tier', 'checked', 'text'] },
   items: { what: 'an item', keys: ['id', 'name', 'category', 'rarity', 'attune', 'wear', 'base', 'bonus', 'damageType', 'properties', 'trained', 'mithral', 'grants', 'variant', 'charges', 'activate', 'tier', 'source', 'checked', 'text'] },
   feats: { what: 'a feat', keys: ['id', 'name', 'category', 'prerequisite', 'repeatable', 'tier', 'source', 'checked', 'text', 'increase', 'proficiencies', 'spellPick', 'grants'] },
-  objects: { what: 'an object', keys: ['id', 'name', 'kind', 'source', 'tier', 'checked', 'text', 'states', 'initial', 'use', 'triggers', 'find', 'dc', 'connects', 'magic'] },
+  objects: { what: 'an object', keys: ['id', 'name', 'kind', 'source', 'tier', 'checked', 'text', 'states', 'initial', 'use', 'triggers', 'find', 'dc', 'connects', 'magic', 'hp', 'breaks', 'size', 'loose'] },
   weapons: { what: 'a weapon', keys: ['id', 'name', 'category', 'kind', 'damage', 'type', 'properties', 'mastery', 'range', 'versatile', 'ammo', 'twoHandedUnlessMounted', 'weight', 'cost', 'source', 'checked'] },
   armour: { what: 'armour', keys: ['id', 'name', 'category', 'ac', 'dex', 'stealth', 'strength', 'weight', 'cost', 'source', 'checked'] },
   // A subclass of an SRD class (docs/specs/homebrew-subclasses.md, Decision 2): what an SRD class's `subclass` holds, with the class it belongs to.
@@ -4290,6 +4297,7 @@ export const HOMEBREW_RANGES = Object.freeze({
   'saves.*': [-10, 30], 'skills.*': [-10, 40], 'senses.*': [0, 300], 'senseRange.*': [0, 150], 'speed.*': [0, 300], 'speeds.*': [0, 100],
   'action.recharge': [2, 6], 'uses.n': [1, 10], 'multiattack.times': [1, 10], 'or.times': [1, 10], 'reaction.ac': [1, 10],
   'forms.cr': [0, 60, 8],
+  'objects.hp': [1, 67],      // an object's Hit Points (the SRD's Object Hit Points table tops out at 27 for a Large object; the ceiling is 2.5 times that)
   // legendary actions (docs/specs/legendary.md, Decision 1); `lair.xp` is about twice the SRD's largest (41,000)
   'legendary.uses': [1, 5], 'options.cost': [1, 3], 'resistance.day': [1, 10], 'lair.uses': [1, 5], 'lair.resistance': [1, 10], 'lair.xp': [0, 100000],
   // an imbue step (docs/specs/on-hit.md, Decision 8): a magic bonus, a bonus to attack rolls, and the levels and slot levels they are given by
@@ -4630,7 +4638,7 @@ export const HOMEBREW_TYPES = Object.freeze({
   monsters: { id: 's', name: 's', source: 's', size: 's', type: 's', cr: 'n', xp: 'i', pb: 'i', ac: 'i', hp: 'i', speed: 'o', senses: 'o', abilities: 'o', initiative: 'i', languages: 's[]', skills: 'o', resist: 's[]', vulnerable: 's[]', immune: 's[]', conditionImmune: 's[]', saves: 'o', hover: '?', mount: 's', traits: 'a', actions: 'a', legendary: 'o', tier: 's', checked: 'b', text: 's' },
   items: { id: 's', name: 's', category: 's', rarity: 's', attune: 'b|o', wear: 's', base: 'o', bonus: 'i', damageType: 's', properties: 's[]', trained: 'b', mithral: 'b', grants: 'o', variant: 's', charges: 'o', activate: 'a', tier: 's', source: 's', checked: 'b', text: 's' },
   feats: { id: 's', name: 's', category: 's', prerequisite: 'o', repeatable: 's|b', tier: 's', source: 's', checked: 'b', text: 's', increase: 'o', proficiencies: 'o', spellPick: 'o', grants: 'o' },
-  objects: { id: 's', name: 's', kind: 's', source: 's', tier: 's', checked: 'b', text: 's', states: 'o', initial: 's', use: 'a', triggers: 'a', find: 'o', dc: 'o', connects: 'b', magic: 'b' },
+  objects: { id: 's', name: 's', kind: 's', source: 's', tier: 's', checked: 'b', text: 's', states: 'o', initial: 's', use: 'a', triggers: 'a', find: 'o', dc: 'o', connects: 'b', magic: 'b', hp: 'i', breaks: 's', size: 's', loose: 'b' },
   weapons: { id: 's', name: 's', category: 's', kind: 's', damage: 'd', type: 's', properties: 's[]', mastery: 's', range: 'i[]', versatile: 'd', ammo: 's', twoHandedUnlessMounted: '?', weight: 'n', cost: 's|i', source: 's', checked: 'b' },
   armour: { id: 's', name: 's', category: 's', ac: 'i', dex: 'i|s', stealth: 's', strength: 'i', weight: 'n', cost: 's|i', source: 's', checked: 'b' },
   subclasses: { id: 's', name: 's', class: 's', source: 's', checked: 'b', text: 's', spells: 'o', features: 'a', dmNotes: 's' },

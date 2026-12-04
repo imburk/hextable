@@ -596,11 +596,11 @@ export const spells2 = [
     time: "action", range: 60, components: ["v", "s", "m"],
     duration: "instant", concentration: false, ritual: false,
     target: {"area": {"shape": "sphere", "size": 10}},
-    effects: [{"save": "con", "half": true, "types": {"construct": "disadvantage"}, "onFail": [{"damage": "3d8", "type": "thunder"}]}],
+    effects: [{"save": "con", "half": true, "types": {"construct": "disadvantage"}, "onFail": [{"damage": "3d8", "type": "thunder"}]}, {"objects": {"damage": true}}],
     higher: {"slot": {"damage": "1d8"}},
     roll: "save:con",
     tier: "assist", checked: true,
-    text: "A loud noise: each creature in a 10-foot-radius sphere makes a Constitution save, taking 3d8 thunder damage on a failure or half on a success; damage grows with higher slots. A Construct has Disadvantage on the save. The DM damages unworn, uncarried nonmagical objects in the area.",
+    text: "A loud noise: each creature in a 10-foot-radius sphere makes a Constitution save, taking 3d8 thunder damage on a failure or half on a success; damage grows with higher slots. A Construct has Disadvantage on the save. An unworn, uncarried nonmagical object in the area takes the damage too: the engine damages those with Hit Points; the DM damages any other.",
   },
   {
     id: "shining-smite", name: "Shining Smite", source: "SRD 5.2.1",
