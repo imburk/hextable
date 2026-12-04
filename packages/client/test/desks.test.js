@@ -140,8 +140,8 @@ test('the key has no way into a report, the page or an address: read from the so
 
 // ---- devices (dm-desks.md, step 4) ----
 test('a pairing code is read as 3 and 3 digits, typed with anything between, and counted down from when it arrived', () => {
-  assert.equal(pairCodeText('123456'), '123 456'); assert.equal(pairCodeText('12'), '12'); assert.equal(pairCodeText(undefined), '');
-  assert.equal(cleanPairCode(' 123-456 789'), '123456'); assert.equal(cleanPairCode('ab'), ''); assert.equal(cleanPairCode(null), '');
+  assert.equal(pairCodeText('123456789'), '123 456 789'); assert.equal(pairCodeText('12'), '12'); assert.equal(pairCodeText(undefined), '');
+  assert.equal(cleanPairCode(' 123-456 789 0'), '123456789'); assert.equal(cleanPairCode('ab'), ''); assert.equal(cleanPairCode(null), '');
   assert.equal(pairLeft(NOW, NOW), '5:00'); assert.equal(pairLeft(NOW, NOW + 61_000), '3:59'); assert.equal(pairLeft(NOW, NOW + 5 * 60_000), ''); assert.equal(pairLeft(NOW, NOW + 9e9), '');
 });
 

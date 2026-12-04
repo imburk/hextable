@@ -102,6 +102,12 @@
     "why": "a new save site moves the census in legendary-resistance"
   },
   {
+    "when": ["packages/rules/src/engine/casting.js", "packages/rules/src/engine/resolve.js"],
+    "tests": ["packages/server/test/twin-worlds.test.js"],
+    "smoke": [],
+    "why": "the area-object twins (Flaming Sphere, Burning Hands) pin which objects a cast reaches"
+  },
+  {
     "when": ["packages/rules/src/effects.js", "packages/rules/src/engine/casting.js", "packages/rules/src/engine/resolve.js"],
     "tests": ["packages/rules/test/effects.test.js"],
     "smoke": [],

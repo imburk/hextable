@@ -101,7 +101,7 @@ export default async function desks(browser, url) {
           if (await l.evaluate(() => !document.getElementById('lobby-pair').hidden)) throw new Error('Use a code showed on a signed-in device');
           await press(l, '#desk-add'); await waitShown(l, '#desk-pairing');
           pairCode = await l.evaluate(() => document.getElementById('desk-code').textContent.replace(/\s/g, ''));
-          if (!/^\d{6}$/.test(pairCode)) throw new Error(`the code is not 6 digits: ${pairCode}`);
+          if (!/^\d{9}$/.test(pairCode)) throw new Error(`the code is not 9 digits: ${pairCode}`);
           const got = await l.evaluate(() => ({ left: document.getElementById('desk-code-left').textContent, over: document.documentElement.scrollWidth > innerWidth, h: document.getElementById('desk-add').getBoundingClientRect().height }));
           if (!/Good for \d:\d\d/.test(got.left) || got.over || got.h < 44) throw new Error(`the code panel is wrong: ${JSON.stringify(got)}`);
           await shot(l, `desks-code-${label}`);
@@ -112,9 +112,12 @@ export default async function desks(browser, url) {
           if (await n.evaluate(() => !document.getElementById('lobby-desk').hidden)) throw new Error('My tables showed with no key');
           await press(n, '#pair-open'); await waitShown(n, '#pair-form');
           await shot(n, `desks-usecode-${label}`);
-          await n.fill('#pair-code', pairCode === '000000' ? '000001' : '000000'); await press(n, '#pair-go');
+          await n.fill('#pair-code', pairCode.slice(0, 3) + (pairCode.slice(3) === '000000' ? '000001' : '000000')); await press(n, '#pair-go');
           await wait(n, () => /did not work/.test(document.getElementById('pair-msg').textContent));
-          await n.fill('#pair-code', pairCode); await press(n, '#pair-go');
+          const grouped = pairCode.replace(/(\d{3})(?=\d)/g, '$1 ');
+          await n.fill('#pair-code', grouped);
+          if ((await n.evaluate(() => document.getElementById('pair-code').value)) !== grouped) throw new Error('the code field did not keep the grouped form');
+          await press(n, '#pair-go');
           await waitShown(n, '#lobby-desk'); await wait(n, () => document.querySelectorAll('#lobby-desk-list .desk-row').length === 1);
           if ((await n.evaluate(() => document.querySelector('#lobby-desk-list .desk-row').dataset.code)) !== codeA) throw new Error('the new device lists a different table');
           if (await n.evaluate(() => !document.getElementById('lobby-pair').hidden)) throw new Error('Use a code stayed after it worked');
@@ -147,7 +150,7 @@ export default async function desks(browser, url) {
           if (await l.evaluate(() => localStorage.getItem('hextable.desk'))) throw new Error('device 1 still holds a key');
           await open(n, url); await wait(n, () => document.querySelectorAll('#lobby-desk-list .desk-row').length === 1);
         });
-        if (seen.some((t) => /pairing code|\b\d{3} \d{3}\b/.test(t) && t.includes(pairCode))) throw new Error('the pairing code was printed to the console');
+        if (seen.some((t) => /pairing code|\b\d{3} \d{3} \d{3}\b/.test(t) && t.includes(pairCode))) throw new Error('the pairing code was printed to the console');
       } finally { await one.close(); await two.close(); }
     });
     // Step 5 (#1282): a player loses their seat; the DM gives a new one; the player types it on another device. The code is on the DM's screen only.

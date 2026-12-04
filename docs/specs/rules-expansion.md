@@ -3069,6 +3069,11 @@ Part 4b, the last of the objects work: **Flaming Sphere** ("A flammable object t
 4. **Tests.** `zone-touch.test.js` (entry, linter, ignite on the cast, on a roll along its path, held and no-burning-state and hidden-state objects, light cells and its end, the hidden caster, a refused roll) and two twins in `twin-worlds.test.js` (an unfound brazier and an unexplored room's brazier on the sphere's path, in the default rules and in the dark under the light rule). Both twins fail without the hidden-state guards (`igniteList`'s and `planBlocker`'s).
 5. **The party's view.** `vision.js` `signature` reads each effect's `glow` and `zone.origin`, so the cached view is rebuilt when the sphere appears or rolls (`zone-touch.test.js`). Left: DEBT T166.
 
+#### Build notes: T166 (1) and (2), what the sphere touches and what the cone spares (#1287)
+
+1. **`ignite` leaves a `held` object alone.** Burning Hands and Fireball burn flammable objects "that aren't being worn or carried"; the engine can tell by the `held` mark, so `igniteList` skips such an object silently in the cast's step. A zone's touch (`igniteTouched`) keeps its note to the DM. An object in a hidden state keeps the earlier rule (the DM alone is told).
+2. **Flaming Sphere touches its own cell.** The SRD says an object "starts burning if touched by the sphere", not one in its damage area. `igniteTouched` now looks only at the cell of each `origin` (where it appears, and each step of a roll); the damage area is unchanged. `zone-touch.test.js` objects moved into the sphere's own cell; `sphere-touch.test.js` pins both fixes.
+
 ## Build notes: #1099, a Bonus Action a spell lends (Conjure Woodland Beings)
 
 Conjure Woodland Beings ("you can take the Disengage action as a Bonus Action for the spell's duration") was `assist` only because the DM granted that Bonus Action by hand. Haste's `extraAction` (#1066) is the pattern.

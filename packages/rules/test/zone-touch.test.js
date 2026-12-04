@@ -63,8 +63,8 @@ test("the linter: touch is { objects: { ignite: true } } on a rolling zone; ligh
   assert.deepEqual(lint({ light: { dim: 10 } }), []);
 });
 
-test("the cast sets alight an object on the sphere's cells (and its neighbours); one beyond is left; the burning shows in the events", () => {
-  const s = yard([obj("near", "brazier", 4, 0, "out"), obj("far", "brazier", 6, 0, "out")]);
+test("the cast sets alight an object in the sphere's own cell; one beside it or beyond is left; the burning shows in the events", () => {
+  const s = yard([obj("near", "brazier", 3, 0, "out"), obj("far", "brazier", 6, 0, "out")]);
   const r = ok(sphere(s));
   assert.equal(state(s, "near"), "lit");
   assert.equal(state(s, "far"), "out");
@@ -83,7 +83,7 @@ test("a roll sets alight what the sphere passed over, not only where it stopped;
 });
 
 test("an object worn or carried is left alone with a note to the DM; the others in the same place burn", () => {
-  const s = yard([obj("worn", "brazier", 4, 0, "out", { held: true }), obj("loose", "brazier", 4, -1, "out")]);
+  const s = yard([obj("worn", "brazier", 3, 0, "out", { held: true }), obj("loose", "brazier", 3, 0, "out")]);
   const r = ok(sphere(s));
   assert.equal(state(s, "worn"), "out");
   assert.equal(state(s, "loose"), "lit");
@@ -91,7 +91,7 @@ test("an object worn or carried is left alone with a note to the DM; the others 
 });
 
 test("an object with no burning state is named to the DM and left", () => {
-  const s = yard([obj("ch", "chest", 4, 0, "closed")]);
+  const s = yard([obj("ch", "chest", 3, 0, "closed")]);
   const r = ok(sphere(s));
   assert.equal(state(s, "ch"), "closed");
   assert.ok(notes(r).some((n) => /no burning state/.test(n.text)));
@@ -100,7 +100,7 @@ test("an object with no burning state is named to the DM and left", () => {
 test("an object the party has not found (a hidden state) is left, and only the DM is told; no object event names it", () => {
   CONTENT.objects[HIDDEN.id] = HIDDEN;
   try {
-    const s = yard([obj("h", HIDDEN.id, 4, 0, "hidden")]);
+    const s = yard([obj("h", HIDDEN.id, 3, 0, "hidden")]);
     const r = ok(sphere(s));
     assert.equal(state(s, "h"), "hidden");
     assert.ok(!r.events.some((e) => e.type === "object"));
