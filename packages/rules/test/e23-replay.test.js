@@ -33,6 +33,21 @@ const apply = (s, a, ctx) => {
   if (r.ok && s.fightSeq === s.seq + 1) s.seq++;
   return r;
 };
+// #1262: outside a fight the party walks in lockstep, so a walk is told as the leader's cells and the followers' cells in turn (`moved` events of one cell, each with the `tick` of the leader's cell
+// it was taken with) where main told the leader's whole way and then each follower's. A walk told so is put back as main told it before hashing: from the first lockstep `moved` on, the run of `moved`
+// events is joined by creature (paths in order, in the order the creatures first moved), and `tick` is taken out. Nothing else is changed: every other event, the order of the rest, and the state at the end are
+// still byte for byte main's, so the final places of everyone (the state) and what a walk found, sprang or began are pinned as before.
+const unlockstep = (x) => {
+  const r = JSON.parse(x);
+  if (!Array.isArray(r) || !Array.isArray(r[2]) || !r[2].some((e) => e.type === "moved" && "tick" in e)) return x;
+  const ev = r[2], from = ev.findIndex((e) => e.type === "moved" && "tick" in e);
+  let to = from;
+  while (to < ev.length && ev[to].type === "moved") to++;
+  const by = new Map();
+  for (const e of ev.slice(from, to)) { const { tick, ...rest } = e; if (by.has(e.id)) by.get(e.id).path.push(...rest.path); else by.set(e.id, rest); }
+  r[2] = [...ev.slice(0, from), ...by.values(), ...ev.slice(to)];
+  return JSON.stringify(r);
+};
 const M = { apply, current: E.current, makeEntity: E.makeEntity, derive: derive1, newGame, squareRoom };
 const REC = JSON.parse(readFileSync(new URL("./fixtures/e23-main-replay.json", import.meta.url), "utf8")).scenarios;
 const sha = (x) => createHash("sha256").update(x).digest("hex");
@@ -47,7 +62,7 @@ for (const sf of ["off", "casts"]) for (const sc of scenarios(kit(M), sf)) {
     // Recorded at state version 23; the version has moved since (24, #390; 25, #557; 26, #579; 27, #585; 31, #726 job 5) and nothing else in the state: the version is read back as it was, and `packs: []` and `scoreRolls: {}` (also new) are left out (a new game holds none of the places of a world, #579).
     // #523 (addition F of homebrew-subclasses.md) adds `whit:<attacker>:<target>` to a fight's flags after a weapon hit: only those keys are taken out, so the pin still checks everything else is as on main.
     // #836 (swimming): the map is format 3 and each water tile has `"depth":10`; both are put back as they were (format 2, no depth) before hashing.
-    const got = run(M, sc).map((x) => sha(x.replace(/^\{"version":32,/, '{"version":23,').replace(/,"depth":10/g, '').replace(/"format":3/g, '"format":2').replace(',"scoreRolls":{}', '').replace(',"packs":[]', '').replace(/"whit:[^"]*":true,?/g, '').replace(',"strikeFirst":"casts"', '').replace(/,"fightSeq":\d+/, '').replace(/,\}/g, '}')));
+    const got = run(M, sc).map((x) => sha(unlockstep(x).replace(/^\{"version":32,/, '{"version":23,').replace(/,"depth":10/g, '').replace(/"format":3/g, '"format":2').replace(',"scoreRolls":{}', '').replace(',"packs":[]', '').replace(/"whit:[^"]*":true,?/g, '').replace(',"strikeFirst":"casts"', '').replace(/,"fightSeq":\d+/, '').replace(/,\}/g, '}')));
     assert.equal(got.length, REC[sc.name].length, "as many results");
     got.forEach((h, i) => assert.equal(h, REC[sc.name][i], `result ${i} of ${got.length} (the last is the state)`));
   });

@@ -479,7 +479,9 @@ export const handlers = {
     ctx.role === 'player' && typeof ctx.userId === 'string' && ctx.userId || fail(ctx.role === 'dm' ? 'The DM adds characters with setSheet.' : 'Join the table first.');
     charactersRule(s) !== 'new' || fail('This table does not take characters people bring. Ask the DM.');
     !hasCharacter(s, ctx.userId) || fail('You already have a character.');
-    const sheet = trimmed(a.sheet), problems = validate(sheet);
+    const sheet = trimmed(a.sheet);
+    sheet?.trainedArmour === undefined || fail('Training in armour is the DM\'s to grant. Offer the character without it and ask the DM.');
+    const problems = validate(sheet);
     problems.length === 0 || fail(`That character can't be offered. ${problems[0]}`);
     const list = offersOf(s), had = list.some((o) => o.user === ctx.userId);
     had || list.length < OFFERS_MOST || fail("The DM can't take an offer right now.");

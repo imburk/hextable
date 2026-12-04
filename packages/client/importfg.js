@@ -11,7 +11,7 @@
 import { importEntry } from './tablecontrols.js';
 import { importFgxml, XML_LIMITS } from './shared/import-fgxml.js';
 import { CONTENT } from './shared/content/index.js';
-import { derive } from './shared/derive.js';
+import { derive, heldItems, itemBase } from './shared/derive.js';
 import { untrainedGear } from './shared/modifiers.js';
 import { PREGEN_SHEETS } from './shared/content/index.js';
 
@@ -29,6 +29,33 @@ export function untrainedCasterLine(sheet) {
     const rec = derive(sheet)?.record, gear = untrainedGear(rec);
     return gear.length && rec.spells?.length ? `Wears ${gear.join(' and ')} without training: can't cast spells while it is worn (SRD Armor Training).` : '';
   } catch { return ''; }
+}
+// The DM's three choices for such a character (issue 1260; nothing changes until one is picked). The rule in plain words, shown next to them:
+export const ARMOUR_RULE = 'Armor Training (SRD 5.2.1): armour you are not trained in gives Disadvantage on any D20 Test that uses Strength or Dexterity, and you can not cast spells while you wear it.';
+export const ARMOUR_CHOICES = [['off', 'Take the armour off', 'it stays in the character\'s pack, not worn'], ['train', 'Mark them trained in it', 'a house rule: the DM grants training in that armour\'s category'], ['keep', 'Leave them in it', 'as the rules say: no spells while it is worn']];
+// The suit worn without training that bars a caster: { name, category, item? } (item: the sheet's magic item id when the suit is one), else null.
+export function untrainedSuit(sheet) {
+  try {
+    if (!untrainedCasterLine(sheet)) return null;
+    const rec = derive(sheet).record, name = rec.untrained[0];
+    const it = heldItems(sheet).find((y) => y.def.wear === 'armour' && y.x.equipped === true);
+    const base = it ? itemBase(it.def, it.x) : CONTENT.armour[sheet.armour];
+    if (!base || base.name !== name) return null;
+    const gear = Array.isArray(sheet.gear) ? sheet.gear : [], room = !!it || gear.includes(name) || gear.length < 60;      // a magic suit stays in `items`; a plain one needs a place in `gear`
+    return { name, category: base.category, ...(it ? { item: it.x.id } : {}), ...(room ? {} : { noOff: 'its gear list is full (60 names), so the suit would have nowhere to be kept' }) };
+  } catch { return null; }
+}
+// The sheet each choice loads (a new sheet; the one given is not changed). 'keep' is the sheet as it is. 'off' has no field of its own: a sheet carries
+// worn armour only as `armour` (or an item `equipped`), and its `gear` is a list of names, so the suit's name goes into `gear` and it is not worn.
+// 'train' writes `trainedArmour`, which derive() reads for `untrained` and nothing else.
+export function applyArmourChoice(sheet, choice) {
+  const out = structuredClone(sheet), suit = untrainedSuit(sheet);
+  if (!suit || choice === 'keep' || (choice === 'off' && suit.noOff)) return out;      // 'off' that cannot keep the suit changes nothing
+  if (choice === 'train') { out.trainedArmour = [...new Set([...(out.trainedArmour ?? []), suit.category])]; return out; }
+  if (choice !== 'off') return out;
+  if (suit.item) { const x = out.items.find((i) => i.id === suit.item); if (x) x.equipped = false; } else delete out.armour;
+  if (!suit.item && !(out.gear ?? []).includes(suit.name)) out.gear = [...(out.gear ?? []), suit.name];
+  return out;
 }
 // The homebrew subclasses the importer matched to the sheet's names (`report.imported.homebrewSubclasses`, docs/specs/homebrew-subclasses.md, Decision 5; DEBT T84):
 // one plain sentence each, "Paladin: the sheet's "Ember" matched the table's homebrew subclass Oath of the Ember (pack ember-folk)." The importer's own words
@@ -157,7 +184,8 @@ export function initImport({ act, toast, getState, getSelected, id = 'fgi' }) {
     const imported = [`${im.skills ?? 0} skill${im.skills === 1 ? '' : 's'}`, im.expertise && `${im.expertise} with expertise`, im.armour && `armour: ${im.armour}`, im.shield && 'a shield', im.weapons?.length && `weapons: ${im.weapons.join(', ')}`,
       im.cantrips && `${im.cantrips} cantrips`, im.prepared && `${im.prepared} prepared spells`, im.tools && `${im.tools} tool${im.tools === 1 ? '' : 's'}`, hbLines.length && `${hbLines.length === 1 ? 'a homebrew subclass' : `${hbLines.length} homebrew subclasses`}: ${hbNames.join(', ')}`, im.gear && `${im.gear} gear name${im.gear === 1 ? '' : 's'}`].filter(Boolean);
     const spellTiers = Object.entries(rep.spellTiers ?? {}).filter(([, v]) => v.length).map(([t, v]) => `${v.length} ${t}`).join(', ');
-    const st = rep.state ?? {}, untrained = untrainedCasterLine(sh);
+    const st = rep.state ?? {}, untrained = untrainedCasterLine(sh), suit = !mode && untrainedSuit(cur.character);      // the DM's choice is the DM's: a player (mode) never sees it
+    const pickable = !suit || !!cur.armourChoice;
     const body = [
       `<p class="note">${esc(cur.name)} · ${Math.max(1, Math.round(cur.size / 1024))} KB. Nothing has been changed yet: read this, then choose.</p>
       ${mode ? '<p class="note" id="fgi-bring-note">This keeps the character in My characters on this device and offers it to the DM, who reads the sheet and lets it in or not. The file stays on this device.</p>' : '<p class="note" id="fgi-dm-only">Only the DM can import a character: the table refuses a sheet from anyone else.</p>'}`,
@@ -165,6 +193,7 @@ export function initImport({ act, toast, getState, getSelected, id = 'fgi' }) {
         <p><b>${esc(sh.name)}</b>, ${esc(builtAs(sh))}${sh.subclass ? ` (${esc(subclassShown(rep, sh.subclass))})` : ''}</p>
         ${speciesShown(rep) ? `<p id="fgi-species">Species: <b>${esc(speciesShown(rep))}</b></p>` : ''}
         ${untrained ? `<p class="fgi-error" id="fgi-untrained" role="alert">${esc(untrained)}</p>` : ''}
+        ${suit ? `<fieldset class="fgi-armour" id="fgi-armour" style="margin:0 0 8px;padding:8px 10px;border:1px solid currentColor;border-radius:6px;min-width:0"><legend>What should ${esc(sh.name)} do about the ${esc(suit.name)}? Pick one.</legend><p class="note">${esc(ARMOUR_RULE)}</p>${ARMOUR_CHOICES.map(([v, t, w]) => `<label class="fgi-armour-opt" style="display:flex;gap:8px;align-items:flex-start;margin:6px 0"><input style="width:22px;height:22px;flex:none;margin:0" type="radio" name="fgi-armour" value="${v}"${cur.armourChoice === v ? ' checked' : ''}${v === 'off' && suit.noOff ? ' disabled' : ''}> <span><b>${esc(t)}</b>: ${esc(w)}.${v === 'off' && suit.noOff ? ` Not available: ${esc(suit.noOff)}.` : ''}</span></label>`).join('')}</fieldset>` : ''}
         ${hbLines.length ? `<ul class="fgi-list" id="fgi-homebrew-subclass">${hbLines.map((l) => `<li>${esc(l)}</li>`).join('')}</ul>` : ''}
         <p class="note">Mapped: ${esc(imported.join(' · ') || 'nothing besides class, level and ability scores')}.${spellTiers ? ` Spells by how far the engine plays them: ${esc(spellTiers)}.` : ''} The engine works out Hit Points, Armor Class and the rest from this sheet; they are not copied from the file.</p>
         ${rep.loadable ? '' : `<p class="fgi-error" role="alert">This sheet cannot be played yet: ${esc((rep.problems ?? []).join(' '))}</p>`}</section>`,
@@ -178,8 +207,8 @@ export function initImport({ act, toast, getState, getSelected, id = 'fgi' }) {
     const starters = mode ? [] : untouchedStarters(getState());
     const foot = `<div class="qe-foot"><p class="fgi-error" id="fgi-refused" role="alert" hidden></p><div class="row">
       ${starters.length ? `<label class="fgi-drop"><input type="checkbox" id="fgi-drop"${dropWanted ? ' checked' : ''}> Remove the ${starters.length === 4 ? 'four' : starters.length} ready-made hero${starters.length === 1 ? '' : 'es'} (${esc(starters.map((i) => getState().entities[i].name).join(', '))})</label>` : ''}
-      <button type="button" id="fgi-add" class="qe-save"${rep.loadable && !busy ? '' : ' disabled'}>${mode ? `Save ${esc(sh.name)} and offer to the DM` : `Add ${esc(sh.name)} to the table`}</button>
-      ${canReplace ? `<button type="button" id="fgi-replace"${rep.loadable && !busy ? '' : ' disabled'}>Replace ${esc(sel.name)}</button>` : ''}
+      <button type="button" id="fgi-add" class="qe-save"${rep.loadable && !busy && pickable ? '' : ' disabled'}>${mode ? `Save ${esc(sh.name)} and offer to the DM` : `Add ${esc(sh.name)} to the table`}</button>
+      ${canReplace ? `<button type="button" id="fgi-replace"${rep.loadable && !busy && pickable ? '' : ' disabled'}>Replace ${esc(sel.name)}</button>` : ''}
       <button type="button" id="fgi-cancel">Cancel</button></div></div>`;
     panel.innerHTML = head + body + foot;
     panel.scrollTop = keepScroll;
@@ -192,6 +221,7 @@ export function initImport({ act, toast, getState, getSelected, id = 'fgi' }) {
     if (q('fgi-again')) q('fgi-again').onclick = pick;
     if (!q('fgi-add')) return;
     q('fgi-cancel').onclick = close;
+    panel.querySelectorAll('input[name="fgi-armour"]').forEach((r) => { r.onchange = () => { cur.armourChoice = r.value; draw(); }; });
     q('fgi-save').onclick = () => {
       const url = URL.createObjectURL(new Blob([reportText(cur.report, cur.character)], { type: 'text/plain' }));
       const a = Object.assign(document.createElement('a'), { href: url, download: `${(cur.character.name || 'character').replace(/[^\w -]+/g, '').trim().replace(/\s+/g, '-') || 'character'}-import-report.txt` });
@@ -208,7 +238,7 @@ export function initImport({ act, toast, getState, getSelected, id = 'fgi' }) {
       dropIds = !actor && dropWanted && q('fgi-drop') ? untouchedStarters(getState()) : [];
       busy = true; pending = actor ? 'edited' : 'spawned';
       q('fgi-refused').hidden = true; q('fgi-add').disabled = true; if (q('fgi-replace')) q('fgi-replace').disabled = true;
-      act({ type: 'setSheet', ...(actor ? { actor } : {}), sheet: structuredClone(cur.character) });
+      act({ type: 'setSheet', ...(actor ? { actor } : {}), sheet: cur.armourChoice ? applyArmourChoice(cur.character, cur.armourChoice) : structuredClone(cur.character) });
     };
     q('fgi-add').onclick = () => go(null);
     if (q('fgi-replace')) q('fgi-replace').onclick = () => go(cur.target);
