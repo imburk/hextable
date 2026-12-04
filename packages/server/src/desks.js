@@ -14,7 +14,7 @@
 //
 // The file is written whole to desks.json.tmp and then renamed over desks.json, as table saves are, so a crash leaves the old file
 // or the new one. A write that fails changes nothing in memory and throws. A file that cannot be read is moved aside (never
-// overwritten) and the store starts empty. Desk ids are random and opaque: not derived from a key or an address.
+// overwritten) and the store starts empty; if it cannot be moved aside, every change throws and nothing is written. Desk ids are random and opaque: not derived from a key or an address.
 // A key is 32 random bytes, written as 43 base64url characters; it travels only in WebSocket frames and is never logged.
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
@@ -35,6 +35,7 @@ export function createDesks({ dir, now = Date.now, log = (line) => console.error
   const file = join(dir, DESKS_FILE);
   const say = (op, err) => { try { log(JSON.stringify({ event: "desks-error", op, error: String(err?.code ?? err?.message ?? err).slice(0, 80) })); } catch { /* a log that fails is no reason to fail */ } };
   let data = { version: 1, desks: [] };
+  let locked = false;       // set when an unreadable file could not be moved aside: nothing is written, so it is never overwritten
 
   // Keep only what has the shape the store writes: a damaged entry is dropped, the rest is used.
   function clean(raw) {
@@ -55,12 +56,13 @@ export function createDesks({ dir, now = Date.now, log = (line) => console.error
     try { data = clean(JSON.parse(readFileSync(file, "utf8"))); }
     catch (err) {
       say("read", err);
-      try { renameSync(file, join(dir, `desks.unreadable-${now()}.json`)); } catch (e) { say("aside", e); }   // kept, so the next write does not destroy it
+      try { renameSync(file, join(dir, `desks.unreadable-${now()}.json`)); } catch (e) { say("aside", e); locked = true; }   // kept, so the next write does not destroy it
     }
   }
 
   // Change the store and write it. If the write fails the change is undone and the error goes to the caller.
   function commit(change) {
+    if (locked) { say("locked", "desks.json is unreadable and could not be moved aside"); throw new Error("desks.json is unreadable and could not be moved aside; refusing to overwrite it"); }
     const before = JSON.stringify(data);
     change();
     try { writeFileSync(file + ".tmp", JSON.stringify(data)); renameSync(file + ".tmp", file); }

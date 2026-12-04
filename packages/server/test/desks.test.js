@@ -79,6 +79,19 @@ test("a desk file that cannot be read is moved aside, not overwritten", () => {
   assert.ok(createDesks({ dir, ...quiet }).has(id));
 });
 
+test("an unreadable desks.json that cannot be moved aside is never overwritten: every change throws and is logged", () => {
+  const dir = tmp();
+  writeFileSync(join(dir, DESKS_FILE), "{ not json");
+  const lines = [];
+  // The move aside is made to fail: a folder already sits at a name it may use is not enough, so make the directory unwritable for rename by
+  // giving the store a clock that names a path inside a missing folder.
+  const a = createDesks({ dir, log: (l) => lines.push(l), now: () => "no/such/dir/x" });
+  assert.throws(() => a.create(), /refusing to overwrite/);
+  assert.throws(() => a.addTable("x", "ABC234") || a.create(), /refusing to overwrite/);
+  assert.equal(readFileSync(join(dir, DESKS_FILE), "utf8"), "{ not json", "the file is as it was");
+  assert.ok(lines.some((l) => l.includes('"op":"locked"')));
+});
+
 test("authenticate: the right key, a wrong key, and keys that are not keys", () => {
   const desks = createDesks({ dir: tmp(), ...quiet });
   const one = desks.create(), two = desks.create();
