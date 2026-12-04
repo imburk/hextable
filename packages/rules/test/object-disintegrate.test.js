@@ -175,3 +175,15 @@ test("what the players are sent: the event for an object they could see go, neve
   const ev = JSON.stringify(r.events.filter((e) => e.type === "object"));
   assert.ok(!/magical|loose|held/.test(ev));
 });
+
+test("an object that others link to is removed, and the DM is told the link leads nowhere (nothing else changes)", () => {
+  const s = yard([obj("lv", "lever", 4, 1, "up", { links: [{ object: "gate", when: "down", sets: "raised" }] }), obj("gate", "portcullis", 6, 0, "lowered")]);
+  const r = ok(zap(s, "gate"));
+  assert.equal(get(s, "gate"), undefined);
+  assert.equal(get(s, "lv").state, "up");
+  assert.equal(get(s, "lv").links.length, 1);
+  const n = notes(r);
+  assert.equal(n.length, 1);
+  assert.ok(/Lever/.test(n[0].text) && /leads nowhere|lead nowhere/.test(n[0].text));
+  assert.ok(n[0].partial);
+});

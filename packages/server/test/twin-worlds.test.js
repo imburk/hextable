@@ -4977,3 +4977,19 @@ test("area objects: the DM's Disintegrate on a crate in a room the party has not
   assert.equal(hidden.w.state.map.objects.find((o) => o.id === "cr9"), undefined, "the hidden case happened: the crate in the unexplored room is gone");
   assert.ok(plain.w.state.map.objects.find((o) => o.id === "cr9"));
 });
+
+// The DM names a crate in a hidden state (the party has not found it): Disintegrate leaves it in place and tells the DM. The other world holds a magical crate in the same state, which it leaves too (a cast at no object at all would
+// be refused, and the players would be sent no cast). The DM then sets the crate's state: it is there to be set only if the cast left it. Without the guard the crate is gone and the DM's step is refused. ----
+test("area objects: the DM's Disintegrate on a crate the party has not found leaves it in place, sent the same as on a magical one in that state", () => {
+  CONTENT.objects[HIDDEN_DIS.id] = HIDDEN_DIS;
+  try {
+    const crate = (more) => (w) => { w.state.map.objects.push({ id: "hc", def: HIDDEN_DIS.id, level: w.state.map.levels[0].id, at: { q: 3, r: 0 }, state: "hidden", ...more }); w.must({ type: "setting", key: "engageRange", value: 30 }); };
+    const { hidden, plain } = twin({
+      players: ["Pat"],
+      setup: (w) => disWorld(w),
+      steps: [{ by: "dm", act: { type: "cast", actor: "wizard", spell: "disintegrate", slot: 6, object: "hc" } }, (w) => assert.equal(w.state.map.objects.find((o) => o.id === "hc")?.state, "hidden", "left in place"), { by: "dm", act: { type: "setObject", object: "hc", state: "there" } }],
+    }, { hide: crate({}), plain: crate({ magical: true }) });
+    assert.equal(hidden.w.state.map.objects.find((o) => o.id === "hc").state, "there", "the hidden case happened");
+    assert.equal(hidden.w.state.entities.wizard.slots[6], 2);
+  } finally { delete CONTENT.objects[HIDDEN_DIS.id]; }
+});

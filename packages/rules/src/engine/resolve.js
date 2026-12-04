@@ -422,6 +422,9 @@ function disintegrateObject(s, ev, f, handOver) {
   if (s.map.seen?.objects) delete s.map.seen.objects[o.id];
   ev.push({ type: 'object', object: o.id, name, state: o.state, stateName: d.states[o.state].name, actor: f.actor, verb: 'disintegrated', gone: true, ...(seen ? { seen: true } : {}) });
   lookAround(s, ev);                                    // what it hid or shut off is in view now
+  // Another object's link that led to it (a lever that opens this gate) now leads nowhere: nothing else is changed; the DM alone is told.
+  const leading = s.map.objects.filter((x) => (x.links ?? []).some((l) => l.object === o.id));
+  if (leading.length) tell(`${leading.map(objectName).join(', ')} ${leading.length === 1 ? 'has a link' : 'have links'} to ${name}, which is gone, so ${leading.length === 1 ? 'it now leads' : 'they now lead'} nowhere. The DM decides what ${leading.length === 1 ? 'it' : 'they'} should do now.`);
 }
 function objectsStep(s, ev, f, handOver, step) {
   const op = step?.objects;
