@@ -461,7 +461,7 @@ test("migration to version 30: a saved paladin gets Paladin's Smite's free use, 
   const old = savedBefore();
   const m = migrate(structuredClone(old));
   const f = m.entities.hero.feats.find((x) => x.id === "paladins-smite");
-  assert.deepEqual([f.freeCast, f.uses, m.entities.hero.uses["paladins-smite"], m.version], [fresh.freeCast, fresh.uses, 1, 32]);
+  assert.deepEqual([f.freeCast, f.uses, m.entities.hero.uses["paladins-smite"], m.version], [fresh.freeCast, fresh.uses, 1, 33]);
   assert.deepEqual(migrate(structuredClone(m)), m, "loading it again changes nothing");
   // It plays: the free cast is offered at a hit and costs no slot.
   const s = m; fight(s); turnOf(s, "hero");
