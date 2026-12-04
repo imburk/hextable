@@ -1460,7 +1460,7 @@ function castSpell(s, a, ctx, ev, item) {
         a.except.every((c) => inside.has(col(c))) || fail(`${sp.name} can only leave out cells within its area.`);
         except = [...new Set(a.except.map(col))];
       }
-    } else if (sp.aim === 'creature' && sp.orObject && a.hex !== undefined) {
+    } else if (sp.aim === 'creature' && sp.orObject === true && a.hex !== undefined) {
       a.object === undefined || fail(`Name an object or a place for ${sp.name}, not both.`);
       // Dispel Magic aimed at a place (`hex`): the lasting spells whose zone or changed ground covers it end (rolls.js `dispelArea`). No creature is named; the point is within range and seen.
       a.target === undefined && a.targets === undefined || fail(`Name a creature or a place for ${sp.name}, not both.`);
@@ -1468,7 +1468,9 @@ function castSpell(s, a, ctx, ev, item) {
     } else if (sp.aim === 'creature' && sp.orObject && a.object !== undefined) {
       // Dispel Magic aimed at a glyph (`target.object`): one or the other, never both. A glyph the party does not know of is an id that names nothing (aimObject).
       a.target === undefined && a.targets === undefined || fail(`Name a creature or a glyph for ${sp.name}, not both.`);
-      object = aimObject(s, e, sp.name, range, a.object, ctx, 'glyph');
+      // Disintegrate aimed at an object (`orObject: 'disintegrate'`): the same, and the object is checked by what a player may name (`aimObject`: one answer for an object that is not there and one the party has not found).
+      a.hex === undefined || fail(`${sp.name} is aimed at a creature or an object, not a place.`);
+      object = aimObject(s, e, sp.name, range, a.object, ctx, sp.orObject === 'disintegrate' ? 'disintegrate' : 'glyph');
     } else if (sp.aim === 'creature') {
       targets = creatures(s, toucher ?? e, sp.name, { range, harmful: sp.harmful, repeat: sp.repeat, within: sp.within, most, spell: true, dead: sp.dead === true }, a);
     } else if (sp.aim === 'self') targets = [e];
@@ -1508,7 +1510,7 @@ function castSpell(s, a, ctx, ev, item) {
       (Number.isInteger(slot) && slot >= sp.level && slot <= 9) || fail(`${sp.name} needs a spell slot of level ${sp.level} or higher.`);
       e.slots[slot] > 0 || fail(`${e.name} has no level ${slot} spell slots left.`);
     }
-    const aimed = !open && (sp.aim === 'area' || sp.aim === 'creature');      // an open cast harms nobody: it starts no fight
+    const aimed = !open && !object && (sp.aim === 'area' || sp.aim === 'creature');      // an open cast harms nobody: it starts no fight; nor does one aimed at a map object (Disintegrate)
     // E23 as amended by #585: under the table rule `strikeFirst` ('casts' or 'all'; resolve.js strikesFirst) and no
     // fight, a harmful cast lands and then the fight starts (landThenFight, below). Otherwise (the SRD's way, and a new table's) a harmful
     // cast aimed at others outside a fight starts the fight and is not cast: the caster casts it on its turn.
@@ -1678,7 +1680,8 @@ function castSpell(s, a, ctx, ev, item) {
       evo.empower.done = true;
     }
     if (!open) begin(s, {
-      steps, actor: e.id, targets: sp.aim === 'none' ? null : sp.aim === 'object' || sp.aim === 'wall' || object ? [e.id] : hit.map((t) => t.id),
+      steps: object && sp.orObject === 'disintegrate' ? steps.filter((st) => st.objects?.disintegrate === true) : steps,      // aimed at an object, Disintegrate does only that: its save and damage are for a creature
+      actor: e.id, targets: sp.aim === 'none' ? null : sp.aim === 'object' || sp.aim === 'wall' || object ? [e.id] : hit.map((t) => t.id),
       src: { name: sp.name, ...(object ? { object: object.id } : {}), ...(point ? { at: point } : {}), ...(wall ? { wall } : {}), dc: st.dc, attack: st.attack, range, ...(sp.level === 0 ? { cantrip: true } : {}), healMod, ...(fx ? { fx: fx.id } : {}),
         ...(mm.has.careful ? { careful: [...a.careful] } : {}), ...(mm.has.heightened ? { heightened: a.heightened } : {}), ...(areaOrigin ? { origin: areaOrigin } : {}), ...(except ? { except } : {}), ...(blocked.length ? { blocked } : {}), ...(tpTo ? { to: tpTo } : {}), ...(carried.length ? { bring: carried } : {}),
         ...(evo.overchannel ? { max: true } : {}), ...(evo.empower && !evo.empower.done ? { empower: evo.empower } : {}),

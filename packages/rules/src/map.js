@@ -247,6 +247,11 @@ export function lintMap(doc, extra = []) {
     // Hit Points (engine/resolve.js `damageObjects`): what the engine can take off an object; held (worn or carried), magical and loose are the DM's marks.
     for (const f of ['hp', 'maxHp']) if (o[f] !== undefined && !(Number.isInteger(o[f]) && (f === 'hp' ? o[f] >= 0 : o[f] >= 1))) bad.push(`Object "${o.id}" has a ${f} that is not a whole number${f === 'hp' ? '' : ' of 1 or more'}.`);
     if (Number.isInteger(o.hp) && Number.isInteger(o.maxHp) && o.hp > o.maxHp) bad.push(`Object "${o.id}" has more Hit Points than its maximum.`);
+    // An outline a spell gave (engine/resolve.js `outlineObjects`, Faerie Fire): the colour, the feet of Dim Light, and the lasting effects that hold it.
+    if (o.outlined !== undefined) {
+      const g = o.outlined;
+      if (!(g && typeof g === 'object' && !Array.isArray(g) && (g.colour === undefined || text(g.colour)) && Number.isInteger(g.dim) && g.dim >= 5 && Array.isArray(g.fx) && g.fx.length >= 1 && g.fx.every(text))) bad.push(`Object "${o.id}" has an outline record that is not well formed.`);
+    }
     for (const f of ['loose', 'held', 'magical']) if (o[f] !== undefined && typeof o[f] !== 'boolean') bad.push(`Object "${o.id}" has a ${f} that is not true or false.`);
     if (o.size !== undefined && !OBJECT_SIZES.includes(o.size)) bad.push(`Object "${o.id}" has a size that is not one of ${OBJECT_SIZES.join(', ')}.`);
     if (o.dc !== undefined && !(o.dc && typeof o.dc === 'object' && Object.values(o.dc).every((n) => Number.isInteger(n) && n > 0 && n <= 40))) bad.push(`Object "${o.id}" has DCs that are not whole numbers.`);

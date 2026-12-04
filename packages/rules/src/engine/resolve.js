@@ -11,7 +11,8 @@ import { srcOf } from '../homebrew.js';
 import { begin, chooseDamageType, CUBE_AIM_MAX, durationAt, run, scaleSteps, sharedRolls, turnSteps, walk as walkSteps } from '../effects.js';
 import { breakConcentration, concentrationCheck, confusedNow, concentrationLost, damaged, effectsOf, endActs, endEffect, endWards, nextHolder, passOn, LEAVING, fightOver, holds, ON, restamp, ROUND, roundStarted, startEffect, thisTurn, turnEnded, turnKey, turnStarted, useUp } from '../durations.js';
 import { apart, concealed, footprint, FT, ground, hasColumn, landing, overlapAt, paired, STEP_FREE, STEP_MAX, submerged, surfaces, under, unseenAt, HEADROOM, WALL_HEIGHT } from '../space.js';
-import { objectKnown, raised, seenName, sightRule, unknown } from '../vision.js';
+import { memoryOf, objectKnown, partyView, raised, seenName, sightRule, unknown } from '../vision.js';
+import { OBJECT_SIZES } from '../content/schema.js';
 import { concludeFight } from '../rewards.js';
 import { silentAll, silentAt } from '../terrain.js';
 import { entered, flushZones, freeLeavers, snapshot, stepped, turnInZones } from '../zones.js';
@@ -398,8 +399,62 @@ function pushObjects(s, ev, f, handOver, feet) {
   if (under.length) tell(`${names(under)} ${is(under)} in the caster's own cell, which has no direction away from the caster, so the engine left ${it(under)}. The DM moves ${it(under)} if the blast would.`);
   for (const { o, share } of sharing) tell(`${objectName(o)} landed in the same cell as ${share.join(', ')}, which the party has not found. The DM places ${objectName(o)} if that cannot be.`);
 }
+// The `objects` step's fourth op, `{ disintegrate: true }` (Disintegrate: "the target can also be a nonmagical object or a creation of magical force ... A Large or smaller object or creation of force is automatically disintegrated;
+// a Huge or larger one has a 10-foot Cube portion disintegrated"). The cast names the object (`f.src.object`, checked at the cast by world.js `aimObject`: a player cannot name one the party has not found, and is told "No such
+// object." as for a place with none). An object with no `size` of its own is one cell, Medium. The engine removes an object that is nonmagical (no `magical` mark, no `glyph`), not `held`, Large or smaller, not a pile, with no `links`
+// of its own to others (what a removed object would unset is not a thing the engine can work out: it is left whole), not in a state that is `hidden` (only the DM can name one: it is left as it is, as every op leaves it) and, under los
+// and light, not one the party remembers but cannot see now (its going would be sent where they cannot look). Everything else is left as it is and the DM alone is told, in one `partial` note: a magical or held object (not a valid
+// target), a Huge or larger one (the DM takes the 10-foot cube), a pile or a linked object, and the rest. A creation of force (a spell's wall) is the DM's too. Players are sent an `object` event (verb `disintegrated`, `gone`)
+// only if they could see the object (`seen`, as for a pile taken to nothing).
+function disintegrateObject(s, ev, f, handOver) {
+  const o = f.src.object !== undefined ? s.map?.objects.find((x) => x.id === f.src.object) : null;
+  if (!o) return handOver(`${f.src.name} disintegrates the object it was aimed at, which the engine cannot find on this map. The DM removes it if it is nonmagical, not worn or carried, and Large or smaller.`);
+  const d = objectDef(o), tell = (text) => ev.push({ type: 'manual', actor: f.actor, name: f.src.name, partial: true, text: `${f.src.name}: ${text}` });
+  const name = objectName(o), size = o.size ?? d.size ?? 'medium', rooms = sightRule(s) === 'rooms';
+  const links = (o.links ?? []).some((l) => s.map.objects.some((y) => y.id === l.object));
+  if (d.states[o.state]?.hidden) return tell(`${name} is not found yet, so the engine left it as it was. The DM disintegrates it if it is a valid target.`);
+  if (o.magical || o.glyph || o.held) return tell(`${name} is ${o.held ? 'worn or carried' : 'magical'}, which ${f.src.name} does not disintegrate, so nothing happens to it. The DM judges it if the mark is wrong.`);
+  if (OBJECT_SIZES.indexOf(size) > OBJECT_SIZES.indexOf('large')) return tell(`${name} is ${size}, so a 10-foot cube of it is disintegrated, not all of it. The DM takes that portion from the object.`);
+  if (isPile(o) || links) return tell(`${name} is ${isPile(o) ? 'a pile of things' : 'linked to other objects'}, so the engine left it whole: removing it would change what it holds or sets. The DM disintegrates it and what follows.`);
+  if (!rooms && memoryOf(s.map).objects[o.id] !== undefined && !partyView(s).objects.has(o.id)) return tell(`${name} is one the party remembers but cannot see now, so the engine left it where it was (its going would be sent where they cannot look). The DM disintegrates it.`);
+  const seen = rooms ? objectShown(s.map, o) : objectKnown(s, o);
+  s.map.objects.splice(s.map.objects.indexOf(o), 1);
+  if (s.map.seen?.objects) delete s.map.seen.objects[o.id];
+  ev.push({ type: 'object', object: o.id, name, state: o.state, stateName: d.states[o.state].name, actor: f.actor, verb: 'disintegrated', gone: true, ...(seen ? { seen: true } : {}) });
+  lookAround(s, ev);                                    // what it hid or shut off is in view now
+  // Another object's link that led to it (a lever that opens this gate) now leads nowhere: nothing else is changed; the DM alone is told.
+  const leading = s.map.objects.filter((x) => (x.links ?? []).some((l) => l.object === o.id));
+  if (leading.length) tell(`${leading.map(objectName).join(', ')} ${leading.length === 1 ? 'has a link' : 'have links'} to ${name}, which is gone, so ${leading.length === 1 ? 'it now leads' : 'they now lead'} nowhere. The DM decides what ${leading.length === 1 ? 'it' : 'they'} should do now.`);
+}
+// The `objects` step's fifth op, `{ outline: { dim: <feet> } }` (Faerie Fire: "Objects in a 20-foot Cube within range are outlined in blue, green, or violet light ... objects and affected creatures shed Dim Light in a
+// 10-foot radius"), once for the cast, for as long as the spell lasts (Concentration). Each map object the area reaches (`areaObjects`) that the party knows of and is not `held` (worn or carried) gets `outlined: { colour, dim,
+// fx: [the spell's effect] }` on its placed record: the caster's own colour (`look.color`, else blue), the Dim Light it sheds, and the lasting effects that hold it (a second Faerie Fire adds its own: the mark stays while any
+// is up). The spell's effect keeps `outlined: { map, ids }` (a field of the effect that view.js does not name, so it is never sent) and durations.js `endOutline` takes the marks off when it ends, however it ends. Left alone:
+// an object in a state that is `hidden` (marking it would, through its light, show what the party has not found: it is skipped, and the DM alone is told) and one worn or carried (the DM alone is told). A mark is on the
+// placed record and is not in what players are sent of an object (view.js lists the fields it sends). A spell that reaches no object says nothing. Advantage on attacks against an outlined object is the spell's manual line:
+// no action attacks an object.
+function outlineObjects(s, ev, f, handOver, dim) {
+  const cast = ev.findLast((x) => x.type === 'cast' && x.actor === f.actor && x.spell === f.src.spell), caster = s.entities[f.actor], area = SPELLS[f.src.spell]?.area;
+  const fx = f.src.fx !== undefined ? effectsOf(s).find((x) => x.id === f.src.fx) : null;
+  if (!cast?.hexes || !caster || !area || !s.map || s.map.holding || !fx) return handOver(`${f.src.name} outlines the objects in its area, which the engine cannot find on this map. The DM says which objects are outlined and ends it when the spell ends.`);
+  const colour = caster.look?.color ?? 'blue', marked = [], held = [], left = [];
+  for (const o of areaObjects(s, caster, { hexes: cast.hexes, origin: f.src.origin ?? null, area })) {
+    if (objectDef(o).states[o.state]?.hidden) { left.push(o); continue; }
+    if (o.held) { held.push(o); continue; }
+    const had = o.outlined?.fx ?? [];
+    o.outlined = { colour, dim: Math.max(dim, o.outlined?.dim ?? 0), fx: had.includes(fx.id) ? had : [...had, fx.id] };
+    marked.push(o.id);
+  }
+  if (marked.length) fx.outlined = { map: s.map.id, ids: [...new Set([...(fx.outlined?.ids ?? []), ...marked])] };
+  const names = (xs) => xs.map(objectName).join(', '), is = (xs) => (xs.length === 1 ? 'is' : 'are'), it = (xs) => (xs.length === 1 ? 'it' : 'them');
+  const tell = (text) => ev.push({ type: 'manual', actor: f.actor, name: f.src.name, partial: true, text: `${f.src.name}: ${text}` });
+  if (left.length) tell(`${names(left)} ${is(left)} in the area but not found yet, so the engine left ${it(left)} as ${it(left)} ${is(left) === 'is' ? 'was' : 'were'} (an outlined object sheds light). The DM outlines ${it(left)} if the spell would reach ${it(left)}.`);
+  if (held.length) tell(`${names(held)} ${is(held)} worn or carried, so the engine did not outline ${it(held)}. The DM says whether ${it(held)} ${is(held) === 'is' ? 'is' : 'are'} outlined with the creature that has ${it(held)}.`);
+}
 function objectsStep(s, ev, f, handOver, step) {
   const op = step?.objects;
+  if (op?.outline !== undefined) return outlineObjects(s, ev, f, handOver, op.outline.dim);
+  if (op?.disintegrate === true) return f.src.object === undefined ? undefined : disintegrateObject(s, ev, f, handOver);      // a cast at a creature has nothing for this step to do
   return op?.damage === true ? damageObjects(s, ev, f, handOver) : Number.isInteger(op?.push) ? pushObjects(s, ev, f, handOver, op.push) : igniteObjects(s, ev, f, handOver);
 }
 
