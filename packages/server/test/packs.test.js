@@ -481,7 +481,7 @@ test("every call that reads content for a table goes through the one scoped wrap
   }
   // The handler dispatch is scoped too, and `pack` is the one that is not (it changes the packs; each of its engine calls is scoped).
   assert.match(src, /scoped\(table, \(\) => \{ handle\(msg\); \}\)/);
-  assert.match(src, /function sit\(t, m\) \{ scoped\(t,/);
+  assert.match(src, /function sit\(t, m(, extra)?\) \{ scoped\(t,/);           // `extra`: fields added to the DM's own welcome (dm-desks.md); seating stays scoped
 });
 
 // ---------- undo and rewind keep the game's packs in step ----------

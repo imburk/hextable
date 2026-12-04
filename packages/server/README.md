@@ -21,6 +21,7 @@ npm start        # from the repo root: builds the site, then serves it on http:/
 | `LIMIT_CONNECTIONS` | `20` | Open WebSocket connections per address |
 | `LIMIT_HOSTS` / `LIMIT_HOST_WINDOW_MS` | `5` / `3600000` | `host` messages per address per window |
 | `LIMIT_JOINS` / `LIMIT_JOIN_WINDOW_MS` | `20` / `600000` | `join` messages per address per window |
+| `LIMIT_DESK_FAILURES` / `LIMIT_OPEN_FAILURES` / `LIMIT_CLAIM_FAILURES` / `LIMIT_RESUME_FAILURES` | `10` / `10` / `10` / `20` | Refused `desk` (and `host` with a key), `open`, `claim` and `resume` messages per address per `LIMIT_FAILURE_WINDOW_MS` (`600000`). Only refusals count, so a DM who gets it right is never held back; the budgets are per address, so many players behind one NAT or proxy share one `resume` budget (raise `LIMIT_RESUME_FAILURES` for a big venue or a school network); an address over its budget is answered "Too many requests" until the window passes, even with a right key |
 | `LIMIT_BURST` / `LIMIT_RATE` | `20` / `5` | Messages a connection may send at once, and per second sustained |
 | `LIMIT_UPLOADS` / `LIMIT_UPLOAD_WINDOW_MS` | `30` / `600000` | File uploads and deletions per address per window |
 | `LIMIT_ASSET_BYTES` | `5242880` | Largest file a DM may upload (5 MB) |
@@ -55,6 +56,7 @@ Pages), `/api/ping` fails and the game runs solo in the browser instead.
   carries `sight: { rule, now, light? }`, the tiles the party sees now and the light on them.
 - `src/journal.js` — the per-table action journal (see "The action journal" below). Async, guarded, no dependencies; `scripts/replay.mjs` replays it.
 - `src/store.js` — the table saves as files: the index read at start (names and timestamps only), reading one save, and moving a table to `archive/` and back. No deletes.
+- `src/desks.js` — DM desks (`docs/specs/dm-desks.md`): `DATA_DIR/desks.json` holds each desk's id, the SHA-256 of its key (never the key), its devices and its table codes, written whole and renamed; a table's save carries `owner: <desk id>`. `tables.js` answers `desk`, `open` and `claim` (protocol section) and `host` uses it.
 - `src/backup.js` — the dated folder copy of `DATA_DIR` and its rotation; `scripts/backup.mjs` runs it by hand.
 - `src/limits.js` — the per-address and per-connection limits, with an injectable clock.
 - `src/ws.js` — a minimal WebSocket implementation on Node's `http` and `crypto`.
@@ -483,14 +485,22 @@ is the `say` events: ask `{t:"history",types:["say"],limit:200}` to rebuild it a
 answer repeats `types`).
 
 Client to server: `{t:"host",name}`, `{t:"join",code,name}`,
-`{t:"resume",code,token}`, `{t:"act",action}`, `{t:"approve",userId,ok}`,
+`{t:"resume",code,token}`, `{t:"desk",key}`, `{t:"open",code,key}`, `{t:"claim",code,token,key}`, `{t:"host",name,key?}`, `{t:"act",action}`, `{t:"approve",userId,ok}`,
 `{t:"leave"}`, `{t:"history",types?,since?,limit?}`, `{t:"history",fight}`, `{t:"sync"}`, `{t:"export"}` (DM only),
 `{t:"undo"}`, `{t:"redo"}` and `{t:"rewind",to:"fight"|"rest"}` (DM only), `{t:"ping",n}` and `{t:"link",state,rtt?}` (see Connection quality).
 
-Server to client: `{t:"welcome",role,userId,name,code,token,approved}`,
+Server to client: `{t:"welcome",role,userId,name,code,token,approved,desk?,deskKey?}`, `{t:"desk",tables}`, `{t:"claimed",code}`,
 `{t:"update",seq,events,state}` or `{t:"update",seq,events,patch}`, `{t:"lobby",members,pending}`,
 `{t:"error",error,expired?}`, `{t:"history",entries,recent?,types?}`, `{t:"history",fight,entries,cut}`, `{t:"export",table}`,
 `{t:"undoable",undo,redo,pins:{fight,rest}}` (DM only), `{t:"pong",n}`, `{t:"link",from,state,rtt?}`.
+
+**DM desks** (`docs/specs/dm-desks.md`; a desk is a DM identity kept in `DATA_DIR/desks.json`). A desk key is 43 base64url characters; it travels only in these frames.
+- `{t:"host",name,key?}`. With a `key` the new table is added to that desk and its `owner` is set. With none, a desk is made and the DM's `welcome` carries `deskKey`, once and in no other frame; every DM `welcome` for an owned table carries `desk`, the desk's id. Players' frames never name a desk.
+- `{t:"desk",key}` answers `{t:"desk",tables:[{code,name,lastPlayed,online}]}`, newest first; an archived table is listed with `name` and `lastPlayed` null.
+- `{t:"open",code,key}` seats the DM at a table the desk owns, as `resume` does (a `welcome` and the view follow, and the `token` in it is the DM's seat token for that table). Sent while seated it is refused as `resume` is.
+- `{t:"claim",code,token,key}`, sent seated or not, gives an unowned table to the desk when `token` is that table's DM token. It answers `{t:"claimed",code}` and seats nobody.
+- Refusals: `desk` and `host` with a bad key say "That desk key is not recognised."; `open` says "That table is not on this desk." for a key that is wrong, a code that is not there and a code another desk owns alike; `claim` says "That table could not be claimed." for a wrong key, a wrong token, a player's token, a missing table and a table another desk owns alike. None of them says which. A server with no desks says "DM desks are not available on this server." An address over its failure budget gets "Too many requests. Wait a moment and try again." (no `expired`).
+- `resume` is as it was, but it compares the token against every member in constant time and has a failure budget of its own (`LIMIT_RESUME_FAILURES`); a refusal is still `expired` so a client forgets a seat that is gone.
 
 An update's `state` is the receiver's view of the game and never includes the
 timeline. The first update a connection gets carries the whole view; later

@@ -30,6 +30,12 @@
     "why": "a new field in the party's state is sent, scrubbed or withheld (view-fields.js); hidden things get a twin() test"
   },
   {
+    "when": ["packages/server/src/tables.js"],
+    "tests": ["packages/server/test/packs.test.js", "packages/server/test/tables.test.js"],
+    "smoke": [],
+    "why": "packs.test.js pins by source regex that seating and every content read in tables.js go through the scoped wrapper (#1278: sit gained a parameter)"
+  },
+  {
     "when": ["packages/rules/src/content/schema.js", "packages/rules/src/content/reader.js", "packages/rules/src/effects.js", "packages/rules/src/zones.js", "packages/rules/src/engine/casting.js", "packages/rules/src/content/dryrun.js"],
     "tests": ["packages/rules/test/zone-caster.test.js", "packages/rules/test/dryrun-areas.test.js", "packages/rules/test/homebrew-subclass-zone.test.js"],
     "smoke": [],

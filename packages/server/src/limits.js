@@ -5,6 +5,7 @@
 //   const release = limits.openConnection(addr);    // null when the address has too many open
 //   limits.allowHost(addr) / limits.allowJoin(addr) // false when over the window's budget
 //   const bucket = limits.messageBucket();          // one per connection; bucket.take() -> boolean
+//   limits.blocked(kind, addr) / limits.failed(kind, addr)   the failure budgets of the desk messages and of `resume` (kind: "desk" | "open" | "claim" | "resume"): `failed` is called for a refusal only, `blocked` before the work; a good DM is never counted
 //   limits.allowPack(key)                           // false when a table's DM has sent too many pack messages (add, update, remove) in the window (key: the table code)
 //   limits.allowPackData(key)                       // false when a member has asked for pack data too often (key: the member id)
 //   limits.allowHealth(addr)                        // false when the address has read /api/health too often
@@ -26,6 +27,8 @@ export const DEFAULT_LIMITS = {
   hostWindowMs: 60 * 60 * 1000,
   joins: 20,                 // join messages per address per joinWindowMs
   joinWindowMs: 10 * 60 * 1000,
+  // Failure budgets (dm-desks.md): only a refused attempt counts, so a DM who gets it right is never held back. Per address (an IPv6 one as its /64).
+  deskFailures: 10, openFailures: 10, claimFailures: 10, resumeFailures: 20, failureWindowMs: 10 * 60 * 1000,
   packs: 20,                 // pack messages (add, update, remove) from one table's DM per packWindowMs: each one costs a parse and a lint of up to 256 KB
   packWindowMs: 10 * 60 * 1000,
   packData: 30,              // `packData` requests from one member per packDataWindowMs
@@ -64,6 +67,9 @@ export function limitsFromEnv(env = {}) {
     connections: n("LIMIT_CONNECTIONS", d.connections),
     hosts: n("LIMIT_HOSTS", d.hosts), hostWindowMs: n("LIMIT_HOST_WINDOW_MS", d.hostWindowMs),
     joins: n("LIMIT_JOINS", d.joins), joinWindowMs: n("LIMIT_JOIN_WINDOW_MS", d.joinWindowMs),
+    deskFailures: n("LIMIT_DESK_FAILURES", d.deskFailures), openFailures: n("LIMIT_OPEN_FAILURES", d.openFailures),
+    claimFailures: n("LIMIT_CLAIM_FAILURES", d.claimFailures), resumeFailures: n("LIMIT_RESUME_FAILURES", d.resumeFailures),
+    failureWindowMs: n("LIMIT_FAILURE_WINDOW_MS", d.failureWindowMs),
     packs: n("LIMIT_PACKS", d.packs), packWindowMs: n("LIMIT_PACK_WINDOW_MS", d.packWindowMs),
     packData: n("LIMIT_PACK_DATA", d.packData), packDataWindowMs: n("LIMIT_PACK_DATA_WINDOW_MS", d.packDataWindowMs),
     burst: n("LIMIT_BURST", d.burst), perSecond: n("LIMIT_RATE", d.perSecond),
@@ -86,6 +92,8 @@ export function createLimits(config = {}, now = Date.now) {
   const open = new Map();          // address -> open connections
   const hosts = new Map();         // address -> timestamps of recent host messages
   const joins = new Map();         // address -> timestamps of recent join messages
+  const failures = { desk: new Map(), open: new Map(), claim: new Map(), resume: new Map() };   // kind -> address -> timestamps of recent refusals
+  const failureMax = { desk: c.deskFailures, open: c.openFailures, claim: c.claimFailures, resume: c.resumeFailures };
   const packMsgs = new Map();      // table code -> timestamps of recent pack messages
   const packDatas = new Map();     // member id -> timestamps of recent packData requests
   const uploads = new Map();       // address -> timestamps of recent uploads and deletions
@@ -120,6 +128,22 @@ export function createLimits(config = {}, now = Date.now) {
     },
     allowHost: (addr) => admit(hosts, addr, c.hosts, c.hostWindowMs),
     allowJoin: (addr) => admit(joins, addr, c.joins, c.joinWindowMs),
+    // True when this address has used up its failures of this kind in the window. Asking costs nothing.
+    blocked(kind, addr) {
+      const map = failures[kind];
+      if (!map) return false;
+      const k = rateKey(addr), t = now(), recent = (map.get(k) ?? []).filter((x) => t - x < c.failureWindowMs);
+      if (recent.length) map.set(k, recent); else map.delete(k);
+      return recent.length >= failureMax[kind];
+    },
+    // Record one refused attempt. Kept to the budget's size, so a flood cannot grow the list.
+    failed(kind, addr) {
+      const map = failures[kind];
+      if (!map) return;
+      const k = rateKey(addr), t = now(), recent = (map.get(k) ?? []).filter((x) => t - x < c.failureWindowMs);
+      recent.push(t);
+      map.set(k, recent.slice(-failureMax[kind]));
+    },
     allowPack: (key) => admit(packMsgs, key, c.packs, c.packWindowMs),
     allowPackData: (key) => admit(packDatas, key, c.packData, c.packDataWindowMs),
     allowHealth: (addr) => admit(healthReads, rateKey(addr), c.healthPerMinute, 60_000),
@@ -184,6 +208,7 @@ export function createLimits(config = {}, now = Date.now) {
       for (const [map, windowMs] of [[hosts, c.hostWindowMs], [joins, c.joinWindowMs], [uploads, c.uploadWindowMs], [packMsgs, c.packWindowMs], [packDatas, c.packDataWindowMs]]) {
         for (const [addr, list] of map) if (!list.some((x) => t - x < windowMs)) map.delete(addr);
       }
+      for (const map of Object.values(failures)) for (const [addr, list] of map) if (!list.some((x) => t - x < c.failureWindowMs)) map.delete(addr);
       for (const [addr, list] of healthReads) if (!list.some((x) => t - x < 60_000)) healthReads.delete(addr);
       for (const [addr, list] of feedback) if (!list.some((x) => t - x < 3_600_000)) feedback.delete(addr);
       for (const [addr, b] of reads) if (b.tokens + ((t - b.last) / 1000) * c.assetReadsPerSecond >= c.assetReadBurst) reads.delete(addr);

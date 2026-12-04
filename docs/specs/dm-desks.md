@@ -1,0 +1,91 @@
+# Spec: DM desks
+
+Status: draft, agreed in outline by the design owner on 4 December 2026 (issue #1275). Build steps 1 (the desks store and `owner` in a table's save) and 2 (the protocol) are built; steps 3 to 5 are not.
+
+A DM today holds a table by one secret, the seat token the browser keeps in `sessionStorage` and copies to `localStorage` as a suggestion. Clear the browser or change device and the DM seat is gone, though the table is still on the server. A **desk** is a DM identity kept on the server so that a DM can always come back to their tables, from any device, with no email and no password.
+
+## How it works today
+
+- Hosting makes a six-character code and one DM member record: a random id and a 24-byte token (`tables.js`, `host`). Joining does the same for a player, unapproved until the DM lets them in.
+- The token is the only proof of identity. `{t:"resume", code, token}` matches it. Tokens sit in plain text in the table's save file.
+- The server has no list of tables per person. Saves are in `DATA_DIR`, idle tables leave memory after 30 minutes, are archived after 90 days, and return on a join or resume. The table persists; the DM does not.
+- `host` and `join` are limited per address; `resume` is not.
+
+## The idea
+
+- `DATA_DIR/desks.json` holds `{id, keyHash, devices[], tables[]}` for each desk, written whole to a temporary file and then renamed, as table saves are.
+- The DM's browser holds a **desk key**: 32 random bytes in `localStorage` (not per window). It is never shown and never typed. The server keeps only its SHA-256, which is enough because the key is long and random.
+- Each table a desk hosts gets `owner: <desk id>` in its save, so ownership survives eviction, archive and backup.
+- The old per-table token keeps working. The desk is an extra way in.
+
+### My tables, in any order
+
+- `{t:"desk", key}` answers a list `[{code, name, lastPlayed, online}]`; the start screen shows it as "My tables".
+- `{t:"open", code, key}` checks that the desk owns the code, seats the DM as `resume` does, and returns a fresh per-table token for that window. Two groups are two rows, opened in any order, each saved on its own. Per-window seats stay, so two windows can sit at two tables.
+- Hosting with a key adds the code to the desk. Hosting with no key makes a desk and hands the browser its key, which the browser stores without showing it.
+
+### A second device, and getting back in
+
+There is nothing for the DM to write down.
+
+- **Signed in.** A browser that holds a desk key stays signed in on its own.
+- **Add a device.** On a signed-in device the DM chooses **Add a device** and sees a 6-digit code, valid for a few minutes and good for one use. Typed on the new device, it gives that device a key of its own. The desk lists its devices (a label and when each was added); the DM can remove one, and **Sign out other devices** replaces the desk key so every other device must be added again.
+- **Last resort: every device lost.** Someone with access to the machine the server runs on can always get back in.
+  - *On the server's own computer.* The game opened on the machine the server runs on lets the person at that screen choose a desk and shows a new pairing code; the tables of each desk are listed by name so the right one can be chosen. Loopback alone is not proof, because a reverse proxy on the same machine (nginx, Caddy) reaches the server from 127.0.0.1. The path is open to a request only when ALL of these hold: the socket's peer address is loopback; the `Host` header is `localhost` or `127.0.0.1` (this stops DNS rebinding); the request carries no `Forwarded`, `X-Forwarded-*` or `X-Real-IP` header; and a WebSocket `Origin`, if there is one, is loopback too. The path is also an opt-in server setting (`DESK_LOCALHOST_RESCUE=1`), off by default, and it stays off whenever `TRUST_PROXY` is set, whatever that setting says.
+  - *On a hosted server with no local screen.* A command run on the host does the same: `node scripts/desk-rescue.mjs` (run in the server's own environment, so it sees the same `DATA_DIR`) writes a one-use rescue request, with an expiry of a few minutes, beside the store and prints a 6-digit pairing code, which is then typed on a new device like any other. It names the desk by its tables. It is a command and not an environment setting on purpose: a setting left switched on would be a standing way in, while a command leaves nothing behind once its code is used or has expired. Whoever can run it already owns the data folder and every table in it.
+- A pairing code is held as a hash with its expiry, is used once, and shows on the device list when used.
+- Anyone may host, as today; there is no host key. An authenticator-app second factor (TOTP, with Node's crypto and no dependency) can be added later for a public hosted service. Passkeys do not suit: they need HTTPS or `localhost`.
+
+### Players
+
+Players stay accountless and seat tokens are unchanged. A **reseat code** fixes a lost seat: the DM chooses "Give a new seat" on a member and gets a one-time 8-character code, good for 24 hours. The player enters the table code and the reseat code on any device; the server rotates that member's token, the old device stops working, and the character is the same. The DM stays in control, so a stranger cannot take a seat by guessing.
+
+## Self-hosted, and a central host later
+
+**Self-hosted, one machine, maybe offline.** Everything is files in `DATA_DIR`, so there is no external call, and the nightly backup already copies it. A backup holds key hashes only and cannot sign anyone in.
+
+**Central host (a sketch, not planned).** A central service would hold accounts and a directory of which server runs which table, and hand the browser a short-lived signed assertion instead of a desk key. To keep that open now:
+
+1. One server function, `authenticate(credential) -> deskId | null`. Today it hashes a key and compares in constant time; later it could also check a signature against a configured public key.
+2. Desk ids are opaque random strings, never derived from a key or an address.
+3. `owner` in the save is that id, so a central service can map accounts to desks and tables to servers without touching table internals.
+4. After sitting down the DM uses the same seat and `apply()`, so passing control is just "this table's owner is now this desk".
+
+## Security
+
+- **Table code guessed:** a join request the DM can decline. As today.
+- **Player token stolen:** that seat only. A reseat code is good for one seat, once, within 24 hours.
+- **Pairing code:** gives a device on that desk if used first within its few minutes; it shows on the device list.
+- **Desk key stolen** (a stolen browser profile): all that DM's tables. That is wider than today's one token per table, so the device list, removing a device and **Sign out other devices** are required parts of the feature (step 4), not extras.
+- **Rate limits:** per-address budgets in `limits.js` for `desk`, `open`, pairing and reseat, counting failures only so a good DM is never blocked; a per-desk lockout after repeated bad codes; `resume` gets a failure budget and a constant-time compare. Six digits is a small space: the pairing code is safe only with its expiry, its single use and a failure budget (per address and per desk).
+- **No secrets in URLs or logs.** Keys and codes travel only in WebSocket frames, as tokens do. Logs carry the desk id and the table code, never a key or a code. Journals, crash bundles and feedback reports exclude them as they exclude tokens.
+- **The store:** `desks.json` is as private as the table saves. It holds key hashes and table codes, never a key. A file that cannot be read is moved aside, not overwritten.
+
+## What players are sent
+
+Nothing new. A player's `welcome`, `lobby`, `update` and error frames are byte-identical whether or not the DM owns other tables. `owner`, desks and devices enter no view; only the DM's `welcome` gains the desk id. A `twin()` test proves it: one world where the DM owns a second table, one where not.
+
+## Migration
+
+- Old tables have no `owner` and keep working by token.
+- When a DM resumes an old table while holding a desk key, the client sends `{t:"claim", code, token}`; the token proves the DM seat and the server sets `owner` if there is none. Tables are claimed as the DM visits them.
+- If tokens are lost, `scripts/own.mjs` (run on the machine, where shell access already means owning the tables) assigns an unowned table to a desk.
+- Archived tables carry `owner` in their save, so they appear in "My tables" and restore on open.
+
+## Build plan
+
+1. **Desks store** (built). `packages/server/src/desks.js` and its test; `owner` in the save (`tables.js`, `setOwner`; a value that is not a string is dropped at load); `index.js` loads the store. No protocol messages. The store keeps a desk key's hash, and gives each added device a key and hash of its own, so removing a device ends that device's access alone; **Sign out other devices** is a later replacement of the desk key's hash. `authenticate` compares every stored hash with no early exit.
+2. **Protocol.** `desk`, `open`, `claim`, host-adds-to-desk in `tables.js`; budgets in `limits.js`; README protocol; a `twin()` test in `server/test/twin-worlds.test.js`.
+3. **My tables screen.** `client/transport.js`, `windowseat.js`, `startflow.js`, `hostcard.js`, `app.js`; checked at phone size.
+4. **Devices and getting back in.** Pairing codes, the device list, sign out other devices, the `localhost` path and `scripts/desk-rescue.mjs`: `desks.js`, `tables.js`, `limits.js`, client screens in `hostcard.js`, `app.js`. Tests: a pairing code expires, works once, and is refused after the failure budget is spent (per address and per desk); the localhost path is refused for a proxied request (forwarded header, non-local `Host`, non-local `Origin`, or `TRUST_PROXY` set) and for a server with the setting off.
+5. **Reseat and migration.** Reseat code (`tables.js`, DM panel in `app.js`), constant-time resume with a failure budget, `scripts/own.mjs`, a claim-path test.
+
+### Build notes, step 2 (protocol)
+
+- `claim` carries `key` as well as `token`, and works seated or not (it seats nobody); `desk`, `open` and `host` are for a connection that is not seated.
+- `open` seats the table's DM member and returns that member's existing seat token in `welcome`. It does not mint a new one: a member holds one token, and rotating it would lock out the DM's other windows. A per-window token (a member record for each window) is left to step 5 with the reseat code, if wanted.
+- One sentence refuses `open` for every cause, and one refuses `claim`; a bad key on `desk` or `host` has its own, since there is no table to say anything about. A refusal and a held address cost the same frame whether or not a code exists.
+- Budgets (per address, failures only, 10 minutes): `desk` (also `host` with a key) 10, `open` 10, `claim` 10, `resume` 20; `LIMIT_*_FAILURES` in the README. A held address is refused even with a right key, and without `expired`. No per-desk lockout yet (step 4, with pairing).
+- `resume` compares the token with every member's by SHA-256 and `timingSafeEqual`, with no early exit.
+- `host` writes the desk before the table, so a desk that cannot be saved leaves no table. Without `desks` wired, `host` is as it was.
+- The twin is in `twin-worlds.test.js` ("desks:"); it fails if `owner` is put into the lobby message.

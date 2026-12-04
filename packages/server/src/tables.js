@@ -105,6 +105,15 @@ export { cleanPacks as sanitizePacks, usesIn, vetPacks };
 export { PLAYER_PACK_KINDS, packForPlayer };
 const PACK_PROBLEMS_SHOWN = 20;
 
+// The failure budgets of the desk messages and of `resume` (limits.js): `blocked(kind, addr)` asks, `failed(kind, addr)` records a refusal.
+const NO_BUDGET = { blocked: () => false, failed() {} };
+// What a refused desk message says. One sentence for every way `open` or `claim` can be refused (a key that is wrong, a code that is not
+// there, a code another desk owns, a token that is not the DM's), so a refusal never says which of them it was.
+export const DESK_REFUSED = "That desk key is not recognised.";
+export const OPEN_REFUSED = "That table is not on this desk.";
+export const CLAIM_REFUSED = "That table could not be claimed.";
+export const DESKS_OFF = "DM desks are not available on this server.";
+const digest = (s) => createHash("sha256").update(String(s)).digest();
 // The action journal (journal.js, #659) is told of every accepted action; with none given the calls do nothing.
 const NO_JOURNAL = { setCap() {}, before: () => null, accepted() {}, restored() {}, reset() {}, close() {} };
 // Lazy loading (#662): with `index` (a function giving [{ code, active }], from the files' timestamps) and `loadOne(code)` the tables are
@@ -112,7 +121,7 @@ const NO_JOURNAL = { setCap() {}, before: () => null, accepted() {}, restored() 
 // writes a table's save and undo history now and returns false if it could not: eviction needs it, and without it nothing is evicted.
 // `archive(code)` and `restore(code)` move a table's files away and back (store.js) and return whether they did. `sweep()` does the
 // evicting and archiving; the server calls it once a minute.
-export function createTables({ load = () => [], save = () => {}, loadHistory = () => null, timelineCap = TIMELINE_CAP, seed, key, now = Date.now, idleMs = IDLE_MS, evictMs = EVICT_MS, archiveMs = ARCHIVE_MS, index = null, loadOne = null, archived = () => [], archive = null, restore = null, flushNow = null, exportAssets = () => ({ assets: [], skipped: [], limit: 0 }), allowPack = () => true, allowPackData = () => true, importAssets = null, dropAssets = () => {}, journal = NO_JOURNAL, crashes = null, crashTest = null } = {}) {
+export function createTables({ load = () => [], save = () => {}, loadHistory = () => null, timelineCap = TIMELINE_CAP, seed, key, now = Date.now, idleMs = IDLE_MS, evictMs = EVICT_MS, archiveMs = ARCHIVE_MS, index = null, loadOne = null, archived = () => [], archive = null, restore = null, flushNow = null, exportAssets = () => ({ assets: [], skipped: [], limit: 0 }), allowPack = () => true, allowPackData = () => true, importAssets = null, dropAssets = () => {}, desks = null, budget = NO_BUDGET, journal = NO_JOURNAL, crashes = null, crashTest = null } = {}) {
   journal.setCap(timelineCap);          // one source of truth: the journal writes the cap this table applies into every file's header
   // A server makes its own seeds and dice keys. Tests that give a seed get the dice that seed
   // rolls (an integer rng, as before version 16) unless they also give a key.
@@ -216,6 +225,7 @@ export function createTables({ load = () => [], save = () => {}, loadHistory = (
     // The world pack a file holds (beside the state, as the packs are): one that is not the shape the server writes is not
     // used (the DM is told at sitting down, and imports it again). Its maps are linted by the engine whenever one is put in an action.
     if (t.world !== undefined && t.world !== null && !worldRecord(t.world)) { console.error(`Table ${t.code}: its world pack could not be read and was not used.`); t.world = null; t.worldDropped = true; }
+    if (typeof t.owner !== "string") delete t.owner;           // the desk that owns the table (dm-desks.md): kept in the save, never sent to anyone
     engine.migrate(t); t.active ??= now(); tables.set(t.code, t);
     try { if (t.state && typeof t.state === "object") resyncPacks(t); } catch (err) { console.error(`Table ${t.code}: could not set its packs in the game: ${err.message}`); }     // saved tables may predate the current content ids
     // A table whose dice still come from a 32-bit seed is given a key, once, now: from here on
@@ -465,7 +475,31 @@ export function createTables({ load = () => [], save = () => {}, loadHistory = (
   // `warnings`: what the linter noticed about the pack just loaded (a circle whose starts are not within 5 feet of its object...), told once, in the reply to the load, never kept (a DM that reconnects is not sent them).
   const worldMessage = (t, warnings) => ({ t: "world", world: t.world ? worldSummary(t.world.data, t.world.hash) : null, ...(t.worldDropped ? { dropped: true } : {}), ...(Array.isArray(warnings) && warnings.length ? { warnings: warnings.slice(0, WORLD_PROBLEMS_SHOWN).map((x) => String(x).slice(0, 300)) } : {}) });
   const tellWorld = (t, warnings) => { for (const m of t.members) if (m.role === "dm" && m.approved) tell(m, worldMessage(t, warnings)); };
-  const welcome = (t, m) => ({ t: "welcome", role: m.role, userId: m.id, name: m.name, code: t.code, token: m.token, approved: m.approved });
+  // Only the DM's own welcome names the desk (dm-desks.md); a player's welcome is the same whoever owns the table.
+  const welcome = (t, m) => ({ t: "welcome", role: m.role, userId: m.id, name: m.name, code: t.code, token: m.token, approved: m.approved, ...(m.role === "dm" && typeof t.owner === "string" && { desk: t.owner }) });
+  // The member holding this token, found by comparing every member's token (hashed, so lengths agree) with no early exit.
+  function memberByToken(t, token) {
+    if (!t || typeof token !== "string" || token.length > 256) return undefined;
+    const want = digest(token);
+    let found;
+    for (const m of t.members) { const hit = timingSafeEqual(digest(m.token), want); if (hit && !found) found = m; }
+    return found;
+  }
+  const deskOf = (key) => (desks && typeof key === "string" && key.length <= 128 ? desks.authenticate(key) : null);
+  // Does this desk own the code? Its own list says so, or the table's save does (a list that lost the entry is mended on open).
+  const ownedBy = (id, code) => desks.tables(id).includes(code) || tableFor(code, { peek: true })?.owner === id;
+  // The desk's tables for the start screen. A table that is gone is left out; an archived one is listed by code alone.
+  function deskTables(id) {
+    const out = [];
+    for (const code of desks.tables(id)) {
+      const t = tableFor(code, { peek: true });
+      if (!t) { if (archivedCodes.has(code)) out.push({ code, name: null, lastPlayed: null, online: false }); continue; }
+      if (t.owner !== undefined && t.owner !== id) continue;
+      const dm = t.members.find((x) => x.role === "dm");
+      out.push({ code, name: t.world?.data?.world?.name ?? `${dm?.name ?? "DM"}'s table`, lastPlayed: t.active ?? null, online: watched(t) });
+    }
+    return out.sort((a, b) => (b.lastPlayed ?? 0) - (a.lastPlayed ?? 0));
+  }
 
   function lobby(t) {
     const members = t.members.filter((m) => m.approved).map((m) => ({ id: m.id, name: m.name, role: m.role, online: conns(m).size > 0 }));
@@ -478,16 +512,21 @@ export function createTables({ load = () => [], save = () => {}, loadHistory = (
   function connect(conn) {
     let table = null, me = null;
     const error = (text, expired = false) => conn.send({ t: "error", error: text, ...(expired && { expired: true }) });
+    // The budgets are per address (conn.addr, from index.js). A refusal is recorded and answered; an address over its budget is told to wait,
+    // without the key or code being looked at, and without `expired`, so the client keeps what it has saved.
+    const addr = conn.addr ?? "unknown";
+    const held = (kind) => { if (!budget.blocked(kind, addr)) return false; error(LIMIT_MESSAGE); return true; };
+    const refuse = (kind, text) => { budget.failed(kind, addr); error(text); };
 
-    function sit(t, m) { scoped(t, () => { seat(t, m); }); }
-    function seat(t, m) {
+    function sit(t, m, extra) { scoped(t, () => { seat(t, m, extra); }); }
+    function seat(t, m, extra) {
       table = t; me = m;
       const stale = now() - (t.active ?? 0) > SAVE_STALE_MS;
       touch(t);
       if (stale) save(t);
       if (!online.has(m.id)) online.set(m.id, new Set());
       online.get(m.id).add(conn);
-      conn.send(welcome(t, m));
+      conn.send(extra ? { ...welcome(t, m), ...extra } : welcome(t, m));
       if (m.approved) {
         sendPacks(t, m, conn);
         sendFull(t, m, conn);
@@ -501,6 +540,14 @@ export function createTables({ load = () => [], save = () => {}, loadHistory = (
     const handlers = {
       host(msg) {
         if (activeCount() >= MAX_TABLES) return error("This server is full. Try again later.", true);
+        // With a desk key the table joins that desk; with none the host gets a desk of their own, whose key is sent once, in this DM's welcome.
+        let deskId = null, deskKey;
+        if (msg.key !== undefined && msg.key !== null) {
+          if (!desks) return error(DESKS_OFF);
+          if (held("desk")) return;
+          deskId = deskOf(msg.key);
+          if (!deskId) return refuse("desk", DESK_REFUSED);
+        }
         let code = makeCode();
         while (taken(code)) code = makeCode();
         // The host may ask for the valley on squares (`grid: "square"`); anything else is the hex valley. The state is built
@@ -509,9 +556,23 @@ export function createTables({ load = () => [], save = () => {}, loadHistory = (
         rekey(t.state);
         const m = { id: makeId(), token: makeToken(), name: cleanName(msg.name), role: "dm", approved: true };
         t.members.push(m);
+        if (desks) {
+          // The desk is written before the table exists, so a desk that cannot be saved leaves no table behind.
+          const made = !deskId;           // a desk made for this host alone is taken back if the table cannot join it
+          let added = false;
+          try {
+            if (made) ({ id: deskId, key: deskKey } = desks.create());
+            added = desks.addTable(deskId, code);
+          } catch { added = false; }
+          if (!added) {
+            if (made && deskId) { try { desks.remove(deskId); } catch { /* the store is failing; nothing more to undo */ } }
+            return error("The desk could not be saved. Try again.");
+          }
+          t.owner = deskId;
+        }
         tables.set(code, t);
         save(t);
-        sit(t, m);
+        sit(t, m, deskKey ? { deskKey } : undefined);
       },
       join(msg) {
         const t = tableFor(String(msg.code ?? "").trim().toUpperCase());
@@ -523,10 +584,43 @@ export function createTables({ load = () => [], save = () => {}, loadHistory = (
         sit(t, m);
       },
       resume(msg) {
+        if (held("resume")) return;
         const t = tableFor(String(msg.code ?? ""));
-        const m = t?.members.find((x) => x.token === msg.token);
-        if (!m) return error("That table is no longer available. Host or join again.", true);
+        const m = memberByToken(t, msg.token);
+        if (!m) { budget.failed("resume", addr); return error("That table is no longer available. Host or join again.", true); }
         sit(t, m);
+      },
+      // The DM's tables, for the start screen: [{ code, name, lastPlayed, online }].
+      desk(msg) {
+        if (!desks) return error(DESKS_OFF);
+        if (held("desk")) return;
+        const id = deskOf(msg.key);
+        if (!id) return refuse("desk", DESK_REFUSED);
+        conn.send({ t: "desk", tables: deskTables(id) });
+      },
+      // Sit down at a table this desk owns, as `resume` does. Whoever is refused is told one sentence, whatever the reason.
+      open(msg) {
+        if (!desks) return error(DESKS_OFF);
+        if (held("open")) return;
+        const id = deskOf(msg.key), code = String(msg.code ?? "").trim().toUpperCase();
+        if (!id || !ownedBy(id, code)) return refuse("open", OPEN_REFUSED);
+        const t = tableFor(code);
+        const m = t?.members.find((x) => x.role === "dm" && x.approved);
+        if (!m || (t.owner !== undefined && t.owner !== id)) return refuse("open", OPEN_REFUSED);     // a table another desk owns is never opened, whatever this desk lists
+        if (t.owner === undefined) setOwner(code, id);
+        sit(t, m);
+      },
+      // An old table with no owner joins the desk: the DM's own token proves the seat. Sent with a desk key, seated or not.
+      claim(msg) {
+        if (!desks) return error(DESKS_OFF);
+        if (held("claim")) return;
+        const id = deskOf(msg.key), code = String(msg.code ?? "").trim().toUpperCase();
+        const t = id ? tableFor(code, { peek: true }) : undefined;
+        const m = memberByToken(t, msg.token);
+        if (!id || !t || !m || m.role !== "dm" || !m.approved || (t.owner !== undefined && t.owner !== id)) return refuse("claim", CLAIM_REFUSED);
+        if (!desks.addTable(id, code)) return error("That desk has no room for another table.");
+        if (t.owner !== id) setOwner(code, id);
+        conn.send({ t: "claimed", code });
       },
       approve(msg) {
         if (me.role !== "dm") return error("Only the DM can let players in.");
@@ -830,6 +924,7 @@ export function createTables({ load = () => [], save = () => {}, loadHistory = (
     return {
       receive(msg) {
         if (!msg || typeof msg !== "object") return;
+        if (msg.t === "claim") return handlers.claim(msg);     // sent seated or not: it seats nobody
         const seated = ["approve", "act", "undo", "redo", "rewind", "leave", "history", "sync", "export", "pack", "packData", "world"].includes(msg.t);
         if (seated ? !me : me) return error(seated ? "Join a table first." : "You are already at a table.");
         const handle = handlers[msg.t];
@@ -886,5 +981,13 @@ export function createTables({ load = () => [], save = () => {}, loadHistory = (
 
   // The undo history for this table was handed out by exportHistory but could not be written: it is due again, so the next sweep neither skips it nor evicts without it.
   const historyFailed = (code) => { dirtyHistory.add(code); kept.delete(code); };
-  return { connect, exportHistory, historyFailed, member, keepsAsset, get: tableFor, has: (code) => taken(code), sweep, evict, size: () => tables.size, savedSize: () => tables.size + known.size, archivedSize: () => archivedCodes.size, activeSize: activeCount, stats };
+  // Record which desk owns a table; it is written with the save and survives eviction and reload. False: no such table or not a desk id.
+  function setOwner(code, deskId) {
+    const t = tableFor(code);
+    if (!t || typeof deskId !== "string" || !deskId || deskId.length > 64) return false;
+    t.owner = deskId;
+    save(t);
+    return true;
+  }
+  return { connect, setOwner, exportHistory, historyFailed, member, keepsAsset, get: tableFor, has: (code) => taken(code), sweep, evict, size: () => tables.size, savedSize: () => tables.size + known.size, archivedSize: () => archivedCodes.size, activeSize: activeCount, stats };
 }

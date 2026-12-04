@@ -31,3 +31,18 @@ export function sessionKeeper({ own = windowStorage(), shared = globalThis.local
   };
   return keeper;
 }
+
+// The DM's desk key (docs/specs/dm-desks.md): one per browser, so it is in localStorage and not per window. It is never shown, logged, put in a
+// URL or sent anywhere but in the desk frames of the table socket. Storage may be missing or throw: the key then lasts for this page only.
+export const DESK_KEY = 'hextable.desk';
+const KEY_SHAPE = /^[A-Za-z0-9_-]{20,200}$/;
+export function deskKeeper({ storage } = {}) {
+  let held = null;                                    // kept in memory when the browser refuses storage
+  const st = () => { try { return storage ?? globalThis.localStorage ?? null; } catch { return null; } };
+  return {
+    get() { try { const v = st()?.getItem(DESK_KEY); if (typeof v === 'string' && KEY_SHAPE.test(v)) return v; } catch { /* storage unavailable */ } return held; },
+    has() { return this.get() !== null; },
+    set(key) { if (typeof key !== 'string' || !KEY_SHAPE.test(key)) return false; held = key; try { st()?.setItem(DESK_KEY, key); } catch { /* memory only */ } return true; },
+    clear() { held = null; try { st()?.removeItem(DESK_KEY); } catch { /* storage unavailable */ } },
+  };
+}
