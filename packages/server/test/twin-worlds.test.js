@@ -4405,19 +4405,19 @@ test("area objects: a brazier in an unexplored room, in a party's Burning Hands 
 // it where it is, so a `moved` line is never sent for it; (2) a chest in a room the party has not explored is pushed inside that room: both ends are unseen, so nothing is sent. Each fails without its guard. ----
 const HIDDEN_LOOSE = { id: "twin-hidden-loose", name: "Crate", kind: "thing", source: "Hextable", tier: "auto", checked: false, initial: "hidden", find: { to: "there" }, loose: true, use: [], text: "A loose crate the party has not found.",
   states: { hidden: { name: "unnoticed", blocks: [], hidden: true }, there: { name: "there", blocks: [] } } };
-function pushWorld(w, region) {
+function pushWorld(w, region, from = 2, at = { q: 0, r: 0 }, fight = true) {
   const s = w.state;
   for (const id of Object.keys(s.entities)) if (s.entities[id].side !== "party") delete s.entities[id];
   for (const k of Object.keys(s.map.levels[0].tiles)) s.map.levels[0].tiles[k] = { t: "grass" };
   w.must({ type: "setting", key: "autoEngage", value: false });
-  for (const [id, q, r] of [["fighter", -3, 0], ["rogue", -3, 1], ["cleric", -4, 0], ["wizard", 0, 0]]) w.must({ type: "place", actor: id, to: { q, r } });
+  for (const [id, q, r] of (at.q > 5 ? [["fighter", at.q + 1, at.r + 2], ["rogue", at.q + 1, at.r + 3], ["cleric", at.q, at.r + 3], ["wizard", at.q, at.r]] : [["fighter", at.q - 3, at.r], ["rogue", at.q - 3, at.r + 1], ["cleric", at.q - 4, at.r], ["wizard", at.q, at.r]])) w.must({ type: "place", actor: id, to: { q, r } });
   Object.assign(s.entities.wizard, { owner: w.ids.Pat, ownerName: "Pat", spells: [...s.entities.wizard.spells, "thunderwave"], slots: { ...s.entities.wizard.slots, 1: 3 }, slotsMax: { ...s.entities.wizard.slotsMax, 1: 3 }, hp: 900, maxHp: 900 });
-  if (region) s.map.regions.push({ id: "r1", name: "Hid", level: s.map.levels[0].id, hexes: Object.keys(s.map.levels[0].tiles).filter((k) => Number(k.split(",")[0]) >= 2), revealed: false });
-  w.must({ type: "spawn", monster: "goblin-warrior", at: { q: -6, r: 5 }, name: "Far" });
+  if (region) s.map.regions.push({ id: "r1", name: "Hid", level: s.map.levels[0].id, hexes: Object.keys(s.map.levels[0].tiles).filter((k) => Number(k.split(",")[0]) >= from && (at.q < 5 || Number(k.split(",")[0]) <= 7)), revealed: false });
+  w.must({ type: "spawn", monster: "goblin-warrior", at: { q: at.q > 5 ? at.q + 2 : at.q - 2, r: at.r + 2 }, name: "Far" });
   Object.assign(byName(w, "Far"), { hp: 900, maxHp: 900 });
-  w.must({ type: "startEncounter", center: { q: 0, r: 0 }, radius: 10 });
-  turnOf(w, "wizard");
+  if (fight) pushFight(w, at);
 }
+const pushFight = (w, at, radius = 10) => { w.must({ type: "startEncounter", center: at, radius }); turnOf(w, "wizard"); };
 const WAVE = { by: "Pat", act: { type: "cast", actor: "wizard", spell: "thunderwave", slot: 1, hex: { q: 1, r: 0 } } };
 test("area objects: a Thunderwave over an unfound loose crate (and a chest in view) is sent the same as with only the chest", () => {
   CONTENT.objects[HIDDEN_LOOSE.id] = HIDDEN_LOOSE;
@@ -4448,6 +4448,52 @@ test("area objects: a chest pushed inside a room the party has not explored (bot
   assert.deepEqual(hidden.w.state.map.objects.find((o) => o.id === "br9")?.at, { q: 4, r: 0 }, "the chest in the unexplored room was pushed: the push is the world's, and nothing the players are sent tells it");
   assert.equal(hidden.w.state.map.regions[0].revealed, false);
   assert.equal(hidden.w.state.entities.wizard.slots[1], 2, "and the cast happened");
+});
+
+// A creature the party does not know of stands where the pushed chest lands (alive, dead or gone; hidden, or in a place the party has not explored): the chest goes on in both worlds, as with no creature there.
+const pushedOver = (state, region) => {
+  const chest = (w) => { w.state.map.objects.push({ id: "ch1", def: "chest", level: w.state.map.levels[0].id, at: { q: 2, r: 0 }, state: "closed" }); w.must({ type: "setting", key: "engageRange", value: 30 }); };
+  const { hidden, plain } = twin({ players: ["Pat"], setup: (w) => pushWorld(w, region, 4, { q: 0, r: 0 }, false), steps: [WAVE] }, {
+    hide: (w) => {
+      chest(w);
+      w.must({ type: "spawn", monster: "goblin-warrior", at: { q: 4, r: 0 }, name: "Burnt", ...(region ? {} : { hidden: true }) });
+      const g = byName(w, "Burnt");
+      if (state === "dead") Object.assign(g, { hp: 0, dead: true });
+      if (state === "gone") delete w.state.entities[g.id];
+      pushFight(w, { q: 0, r: 0 }, 3);
+    },
+    plain: (w) => { chest(w); burn(w, { q: 4, r: 0 }); pushFight(w, { q: 0, r: 0 }, 3); },
+  });
+  assert.deepEqual(hidden.w.state.map.objects.find((o) => o.id === "ch1").at, { q: 4, r: 0 }, "the chest passed where the creature stood");
+  assert.deepEqual(plain.w.state.map.objects.find((o) => o.id === "ch1").at, { q: 4, r: 0 });
+  assert.equal(!!byName(hidden.w, "Burnt"), state !== "gone", "the hidden case happened");
+};
+for (const state of ["alive", "dead", "gone"]) {
+  test(`area objects: a pushed chest lands where a hidden creature (${state}) stands, sent the same as with none there`, () => pushedOver(state, false));
+  test(`area objects: a pushed chest lands where a creature (${state}) in a place the party has not explored stands, sent the same as with none there`, () => pushedOver(state, true));
+}
+// A push out of view must not tell where it stopped: a seen chest pushed into the unexplored room stops short at the same cell or not, because of a blocker the party cannot see; only where it was is sent.
+test("area objects: a seen chest pushed into an unexplored room is sent only where it was, whatever stops it there", () => {
+  const chest = (w) => { w.state.map.objects.push({ id: "ch1", def: "chest", level: w.state.map.levels[0].id, at: { q: 2, r: 0 }, state: "closed" }); w.must({ type: "setting", key: "engageRange", value: 30 }); };
+  const { hidden, plain } = twin({ players: ["Pat"], setup: (w) => pushWorld(w, true, 3), steps: [WAVE] }, {
+    hide: (w) => { chest(w); w.state.map.objects.push({ id: "blk", def: "chest", level: w.state.map.levels[0].id, at: { q: 4, r: 0 }, state: "closed", loose: false }); },
+    plain: chest,
+  });
+  assert.deepEqual(hidden.w.state.map.objects.find((o) => o.id === "ch1").at, { q: 3, r: 0 }, "the hidden case happened: the unseen blocker stopped it a cell short");
+  assert.deepEqual(plain.w.state.map.objects.find((o) => o.id === "ch1").at, { q: 4, r: 0 });
+});
+// The other way: a chest in an unexplored room pushed out into view appears; an unfound loose crate beside it in the room (left where it is) adds nothing.
+test("area objects: a chest pushed out of an unexplored room into view, beside an unfound loose crate, is sent the same as with only the chest", () => {
+  CONTENT.objects[HIDDEN_LOOSE.id] = HIDDEN_LOOSE;
+  try {
+    const chest = (w) => { w.state.map.objects.push({ id: "ch1", def: "chest", level: w.state.map.levels[0].id, at: { q: 6, r: 0 }, state: "closed" }); w.must({ type: "setting", key: "engageRange", value: 30 }); };
+    const { hidden, plain } = twin({ players: ["Pat"], setup: (w) => pushWorld(w, true, 5, { q: 9, r: 0 }), steps: [{ by: "Pat", act: { type: "cast", actor: "wizard", spell: "thunderwave", slot: 1, hex: { q: 8, r: 0 } } }] }, {
+      hide: (w) => { chest(w); w.state.map.objects.push({ id: "hc", def: HIDDEN_LOOSE.id, level: w.state.map.levels[0].id, at: { q: 7, r: 0 }, state: "hidden" }); },
+      plain: chest,
+    });
+    assert.deepEqual(hidden.w.state.map.objects.find((o) => o.id === "ch1").at, { q: 4, r: 0 }, "it came out into view");
+    assert.deepEqual(hidden.w.state.map.objects.find((o) => o.id === "hc").at, { q: 7, r: 0 });
+  } finally { delete CONTENT.objects[HIDDEN_LOOSE.id]; }
 });
 
 // ---- Fire Shield (#1132): an attacker the party cannot know of hits the caster in melee and takes the shield's damage ----
