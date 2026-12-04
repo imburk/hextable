@@ -48,6 +48,7 @@ const makeCode = () => String(randomInt(0, 1_000_000)).padStart(6, "0");
 const PAIR_CODE = /^[0-9]{9}$/;            // 3 digits that say which live code is meant (a tag, not a secret), then 6 that are the secret
 const TAG = /^[0-9]{3}$/;
 const makeTag = () => String(randomInt(0, 1000)).padStart(3, "0");
+const freeTag = (taken) => { for (let i = 0; i < 50; i++) { const t = makeTag(); if (!taken.has(t)) return t; } return null; };     // bounded: a full table of parts refuses the ask
 const DUMMY_SALT = "0000000000000000";
 const isHash = (h) => typeof h === "string" && /^[0-9a-f]{64}$/.test(h);
 
@@ -167,8 +168,8 @@ export function createDesks({ dir, now = Date.now, log = (line) => console.error
       const secret = makeCode(), salt = randomBytes(8).toString("hex");
       pairing.delete(id);
       const taken = new Set([...pairing.values()].map((p) => p.tag));
-      let tag = makeTag();
-      while (taken.has(tag)) tag = makeTag();
+      const tag = freeTag(taken);
+      if (!tag) return null;
       pairing.set(id, { tag, salt, hash: codeHash(salt, secret).toString("hex"), expires: now() + PAIR_TTL_MS });
       return { code: tag + secret, expires: now() + PAIR_TTL_MS };
     },
@@ -223,8 +224,8 @@ export function createDesks({ dir, now = Date.now, log = (line) => console.error
           const expires = now() + PAIR_TTL_MS;
           const taken = new Set([...pairing.values()].map((p) => p.tag));       // this process's codes only; a clash with another process's is told apart by the secret
           for (const n of names) { try { const r = JSON.parse(readFileSync(join(dir, n), "utf8")); if (!(Number(r.expires) > now())) unlinkSync(join(dir, n)); else taken.add(r.tag); } catch { /* left alone */ } }
-          let tag = makeTag();
-          while (taken.has(tag)) tag = makeTag();
+          const tag = freeTag(taken);
+          if (!tag) throw new Error("no free desk part");
           writeFileSync(join(dir, name + ".tmp"), JSON.stringify({ desk: id, tag, salt, hash: codeHash(salt, secret).toString("hex"), expires }), { mode: 0o600 });
           renameSync(join(dir, name + ".tmp"), join(dir, name));
           return { code: tag + secret, expires };

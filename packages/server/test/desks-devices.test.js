@@ -151,6 +151,15 @@ test("a bad code for one desk is charged to that desk alone, and an unknown desk
   assert.ok(use(tables, c2.code, { addr: "203.0.113.8" }).last("paired"), "the unknown guesses did not touch B's code");
 });
 
+test("when every desk part is taken the ask is refused rather than looping", () => {
+  const { desks } = world();
+  const ids = []; for (let i = 0; i < 1001; i++) ids.push(desks.create().id);
+  const tags = new Set();
+  for (let i = 0; i < 1000; i++) { const p = desks.pairAsk(ids[i]); if (p) tags.add(p.code.slice(0, 3)); }
+  assert.equal(desks.pairAsk(ids[1000]), null, "a thousand live parts leave none for the next desk");
+  assert.ok(tags.size <= 1000);
+});
+
 test("a typed code without its desk part (six digits) is refused like a wrong code", () => {
   const { tables } = world();
   const w = host(tables);

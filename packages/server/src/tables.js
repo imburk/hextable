@@ -698,7 +698,7 @@ export function createTables({ load = () => [], save = () => {}, loadHistory = (
         conn.send({ t: "claimed", code });
       },
       // ---- devices and getting back in (dm-desks.md, step 4). All for a connection that is not seated; keys and codes travel only in these frames. ----
-      // A signed-in desk asks for a 6-digit code to type on a new device. One sentence refuses it whatever the cause (a bad key, a desk locked after
+      // A signed-in desk asks for a 9-digit code to type on a new device. One sentence refuses it whatever the cause (a bad key, a desk locked after
       // bad codes, a desk with no room for another device); only a bad key costs the address a failure.
       pair(msg) {
         if (!desks) return error(DESKS_OFF);
@@ -712,7 +712,7 @@ export function createTables({ load = () => [], save = () => {}, loadHistory = (
       },
       // A new device types the code: nine digits, the first three of which say which desk's live code is meant. A wrong, spent, out-of-date or locked-out
       // code, and a first part no desk holds, are refused in the same sentence. Every miss is charged to this address, and to the desk the first part
-      // names if one does (never to another), so a run of guesses at one code's six digits locks that desk's code out and nobody else's.
+      // names if one does (never to another), so a run of guesses at one code's six secret digits locks that desk's code out and nobody else's.
       pairUse(msg) {
         if (!desks) return error(DESKS_OFF);
         if (held("pair")) return;

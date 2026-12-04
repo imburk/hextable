@@ -114,7 +114,10 @@ export default async function desks(browser, url) {
           await shot(n, `desks-usecode-${label}`);
           await n.fill('#pair-code', pairCode.slice(0, 3) + (pairCode.slice(3) === '000000' ? '000001' : '000000')); await press(n, '#pair-go');
           await wait(n, () => /did not work/.test(document.getElementById('pair-msg').textContent));
-          await n.fill('#pair-code', pairCode); await press(n, '#pair-go');
+          const grouped = pairCode.replace(/(\d{3})(?=\d)/g, '$1 ');
+          await n.fill('#pair-code', grouped);
+          if ((await n.evaluate(() => document.getElementById('pair-code').value)) !== grouped) throw new Error('the code field did not keep the grouped form');
+          await press(n, '#pair-go');
           await waitShown(n, '#lobby-desk'); await wait(n, () => document.querySelectorAll('#lobby-desk-list .desk-row').length === 1);
           if ((await n.evaluate(() => document.querySelector('#lobby-desk-list .desk-row').dataset.code)) !== codeA) throw new Error('the new device lists a different table');
           if (await n.evaluate(() => !document.getElementById('lobby-pair').hidden)) throw new Error('Use a code stayed after it worked');

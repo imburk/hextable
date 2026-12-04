@@ -2574,7 +2574,7 @@ $('lobby-desk-list').onclick = (ev) => {
   lobbyAt(['My tables', `Table ${code}`, 'Connecting'], leaveWaiting); start(serverTransport(openMessage(code)));
 };
 // ---------- Devices (dm-desks.md, step 4) ----------
-// "Add a device" shows a 6-digit code on this signed-in device; "Use a code" on a new one takes it and keeps the key it is given (the transport keeps it;
+// "Add a device" shows a 9-digit code on this signed-in device; "Use a code" on a new one takes it and keeps the key it is given (the transport keeps it;
 // this page never sees it). "Devices" lists them, and "Sign out other devices" ends every other key. The code is shown only on the screen that asked.
 let pairTimer = 0, signOutArmed = 0;
 function hidePairing() { clearInterval(pairTimer); pairTimer = 0; $('desk-pairing').hidden = true; $('desk-code').textContent = ''; $('desk-devlist').hidden = true; $('desk-devices').setAttribute('aria-expanded', 'false'); $('desk-dev-msg').textContent = ''; }
