@@ -147,8 +147,7 @@ test("a sphere with no objects near it says nothing and lights nothing", () => {
   assert.equal(notes(ok(roll(s, 6))).length, 0);
 });
 
-// vision.js `signature` (not in #1271's files) does not read a zone's light, so partyView returns its cached answer after a roll until something else it reads changes: DEBT T166.
-test("under the light rule the party's view follows the sphere's light when it rolls", { todo: "DEBT T166: vision.js signature" }, async () => {
+test("under the light rule the party's view follows the sphere's light when it rolls", async () => {
   const { partyView } = await import("../src/vision.js");
   const s = yard();
   s.settings.sight = "light"; s.map.levels[0].light = "dark";
