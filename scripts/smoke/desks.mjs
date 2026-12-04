@@ -101,7 +101,7 @@ export default async function desks(browser, url) {
         const codeA = await host(a, url, 'Smoke DM');
         const l = await one.newPage(); watch(l, ' (device 1, start screen)');
         let pairCode;
-        await run.do('Add a device on a signed-in device shows a 6-digit code once, with a countdown', async () => {
+        await run.do('Add a device on a signed-in device shows a 9-digit code once, with a countdown', async () => {
           await open(l, url); await waitShown(l, '#lobby-desk');
           if (await l.evaluate(() => !document.getElementById('lobby-pair').hidden)) throw new Error('Use a code showed on a signed-in device');
           await press(l, '#desk-add'); await waitShown(l, '#desk-pairing');

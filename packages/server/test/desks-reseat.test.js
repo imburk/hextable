@@ -362,3 +362,30 @@ test("sign out leaves archived tables alone, and an old DM token for one is dead
   const pat = client(server); pat.say({ t: "resume", code: s.code, token: s.players.Pat.w.token });
   assert.ok(pat.last("welcome"));
 });
+
+test("a failed sign-out, then the table archived, then a good sign-out: the old DM token is dead when it comes back", () => {
+  const w = world(); const s = seated(w);
+  const file = () => JSON.parse(w.saved[s.code]);
+  const asker = client(w.tables);
+  const real = w.desks.signOutOthers; w.desks.signOutOthers = () => { throw new Error("disk full"); };
+  const log = console.error; console.error = () => {};
+  try { asker.say({ t: "signOut", key: s.dmW.deskKey }); } finally { console.error = log; w.desks.signOutOthers = real; }
+  assert.equal(asker.last("signedOut"), undefined, "the first attempt failed");
+  asker.say({ t: "signOut", key: s.dmW.deskKey });
+  const key = asker.last("signedOut").key; assert.ok(key);
+  // the table is archived from here: only its save remains
+  const kept = file(); const stolen = kept.members.find((m) => m.role === "dm").token;
+  const archive = new Set([s.code]);
+  const server = createTables({ seed: () => 5, desks: w.desks, now: () => w.clock.t, load: () => [], index: () => [], loadOne: () => JSON.parse(JSON.stringify(kept)), archived: () => [...archive], restore: (c) => { archive.delete(c); return true; }, save: () => {} });
+  const thief = client(server); thief.say({ t: "resume", code: s.code, token: s.dmW.token });
+  assert.equal(thief.last("welcome"), undefined, "the stolen device's token is refused");
+  void stolen;
+});
+
+test("a table whose generation differs from its desk's, either way, has its DM tokens replaced on load", () => {
+  const w = world(); const s = seated(w);
+  const file = JSON.parse(w.saved[s.code]); file.gen = 7;
+  const t2 = createTables({ seed: () => 5, desks: w.desks, now: () => w.clock.t, load: () => [file] });
+  assert.notEqual(t2.get(s.code).members.find((m) => m.role === "dm").token, s.dmW.token);
+  assert.equal(t2.get(s.code).gen, w.desks.generation(file.owner));
+});

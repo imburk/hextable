@@ -67,7 +67,7 @@ export function limitsFromEnv(env = {}) {
     connections: n("LIMIT_CONNECTIONS", d.connections),
     hosts: n("LIMIT_HOSTS", d.hosts), hostWindowMs: n("LIMIT_HOST_WINDOW_MS", d.hostWindowMs),
     joins: n("LIMIT_JOINS", d.joins), joinWindowMs: n("LIMIT_JOIN_WINDOW_MS", d.joinWindowMs),
-    deskFailures: n("LIMIT_DESK_FAILURES", d.deskFailures), pairFailures: n("LIMIT_PAIR_FAILURES", d.pairFailures), rescueFailures: n("LIMIT_RESCUE_FAILURES", d.rescueFailures), pairDeskFailures: n("LIMIT_PAIR_DESK_FAILURES", d.pairDeskFailures), openFailures: n("LIMIT_OPEN_FAILURES", d.openFailures), reseatFailures: n("LIMIT_RESEAT_FAILURES", d.reseatFailures), reseatMemberFailures: n("LIMIT_RESEAT_MEMBER_FAILURES", d.reseatMemberFailures),
+    deskFailures: n("LIMIT_DESK_FAILURES", d.deskFailures), pairFailures: n("LIMIT_PAIR_FAILURES", d.pairFailures), rescueFailures: n("LIMIT_RESCUE_FAILURES", d.rescueFailures), pairDeskFailures: n("LIMIT_PAIR_DESK_FAILURES", d.pairDeskFailures), openFailures: n("LIMIT_OPEN_FAILURES", d.openFailures), reseatFailures: n("LIMIT_RESEAT_FAILURES", d.reseatFailures), reseatMemberFailures: n("LIMIT_RESEAT_MEMBER_FAILURES", n("LIMIT_RESEAT_TABLE_FAILURES", d.reseatMemberFailures)),
     claimFailures: n("LIMIT_CLAIM_FAILURES", d.claimFailures), resumeFailures: n("LIMIT_RESUME_FAILURES", d.resumeFailures),
     failureWindowMs: n("LIMIT_FAILURE_WINDOW_MS", d.failureWindowMs),
     packs: n("LIMIT_PACKS", d.packs), packWindowMs: n("LIMIT_PACK_WINDOW_MS", d.packWindowMs),

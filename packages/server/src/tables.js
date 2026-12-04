@@ -244,7 +244,7 @@ export function createTables({ load = () => [], save = () => {}, loadHistory = (
     if (!Number.isInteger(t.gen) || t.gen < 0) delete t.gen;
     // "Sign out other devices" does not load the desk's archived tables; it counts a generation on the desk. A table read in under an older one
     // (an archived table coming back, or one saved before the sign-out) gets its DM tokens replaced here, before any token is compared with it.
-    const stale = typeof t.owner === "string" && desks && (t.gen ?? 0) < desks.generation(t.owner);
+    const stale = typeof t.owner === "string" && desks && (t.gen ?? 0) !== desks.generation(t.owner);      // not `<`: a desk restored from a backup with a lower count must not hide stale tables
     if (stale) { for (const m of Array.isArray(t.members) ? t.members : []) if (m?.role === "dm") m.token = makeToken(); t.gen = desks.generation(t.owner); }
     // A reseat code a member holds (dm-desks.md): a salted hash with its expiry. One that is not that shape, or is out of date, is dropped.
     for (const m of Array.isArray(t.members) ? t.members : []) {
@@ -524,14 +524,14 @@ export function createTables({ load = () => [], save = () => {}, loadHistory = (
   // The asker's own socket stays and is given its new token in a fresh welcome. A table that is archived is left where it is (it has no socket and
   // is not loaded): the desk's generation, counted by `desks.signOutOthers` after this, makes `adopt` replace its DM tokens when it comes back.
   // Every table is tried; false if any could not be ended (a retry is safe: it only rotates tokens again).
-  function endSeats(deskId, keep) {
+  // `changed` collects the tables whose tokens were replaced: the caller stamps them only once the desk has counted the sign-out.
+  function endSeats(deskId, keep, changed = []) {
     let ok = true;
-    const gen = desks.generation(deskId) + 1;       // the generation this sign-out will make; a table changed here is stamped with it, so it is not changed twice
     for (const code of desks.tables(deskId)) {
      try {
       const t = tableFor(code, { peek: true });
       if (!t || (t.owner !== undefined && t.owner !== deskId)) continue;
-      t.gen = gen;
+      changed.push(t);
       let closed = 0;
       for (const m of t.members) {
         if (m.role !== "dm") continue;
@@ -751,12 +751,14 @@ export function createTables({ load = () => [], save = () => {}, loadHistory = (
         const id = deskOf(msg.key);
         if (!id) return refuse("desk", DESK_REFUSED);
         // The seats first: if one cannot be ended nothing else has changed, the keys still work, and the asker can try again.
-        let ended = false;
-        try { ended = endSeats(id, conn); } catch { ended = false; }
+        let ended = false; const changed = [];
+        try { ended = endSeats(id, conn, changed); } catch { ended = false; }
         if (!ended) return error(SIGNOUT_FAILED);
         let r = null;
         try { r = desks.signOutOthers(msg.key); } catch { return error("The desk could not be saved. Try again."); }
         if (!r) return refuse("desk", DESK_REFUSED);
+        // The desk has counted it: the tables changed above now hold the new number (a failure before this leaves them at the old one, so they are rotated again when next read in, never skipped).
+        for (const t of changed) { try { t.gen = desks.generation(id); save(t); } catch { /* left at the old number: rotated once more on a later read-in */ } }
         conn.send({ t: "signedOut", removed: r.removed, ...(r.key && { key: r.key }) });
       },
       // Remove one device of the desk: that device's key stops working and nothing else changes (no seat is closed, no seat token rotated; sign out
