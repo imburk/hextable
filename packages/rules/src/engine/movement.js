@@ -391,10 +391,10 @@ function march(s, leader, walked, ev, { cap = 0 } = {}) {
     if (!footings.has(k)) footings.set(k, footingOf(lurkers.length ? without(s, front, lurkers) : s, front));
     return footings.get(k);
   };
-  // A follower that fell out of the column stops following (#1283, DEBT W95): the fall is not stored, so once it has stood nothing would
+  // A follower that fell 10 feet or more (the falls that roll damage; a shorter drop, or a slowed one, is judged by feet alone) out of the column stops following (#1283, DEBT W95): the fall is not stored, so once it has stood nothing would
   // tell it fell, and it would climb back to the leader. The SRD says nothing of following; it follows again only when told to. The
   // ones behind it still key on its place this walk (`moved`), and the event tells the DM and its controller.
-  const lost = (f) => { if (f.follow && ev.some((e) => e.type === 'fell' && e.id === f.id)) unfollow(s, f, ev, 'fell'); };
+  const lost = (f) => { if (f.follow && ev.some((e) => e.type === 'fell' && e.id === f.id && e.feet >= 10)) unfollow(s, f, ev, 'fell'); };
   const fell = cap ? [] : formation(s, leader, walked, pending, ev);
   if (fell === 'fight') return;                          // it walked into a fight: the rest were brought up when it started
   for (const f of fell) { pending.splice(pending.indexOf(f), 1); moved.add(f.id); front = f; lost(f); }

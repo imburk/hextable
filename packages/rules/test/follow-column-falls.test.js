@@ -13,10 +13,10 @@ const ok = (r) => { assert.ok(r.ok, r.error); return r; };
 const tiles = (n) => Object.fromEntries(H.range({ q: 0, r: 0 }, n).map((h) => [H.col(h), { t: "stone" }]));
 // A corridor at z 0 (row r=0, q -8..8), over a wider cellar at z -30. Pits at the given columns; the leader starts at q 3, beyond them,
 // and the followers behind it, so the followers' trail runs over the pits and the leader never touches one.
-function world(pits, at = [3, -3, -4, -5, -6]) {
+function world(pits, at = [3, -3, -4, -5, -6], drop = 30) {
   const s = newGame(8);
-  const levels = [{ id: "ground", name: "Ground", z: 0, tiles: Object.fromEntries(H.range({ q: 0, r: 0 }, 9).filter((h) => h.r === 0).map((h) => [H.col(h), { t: "stone" }])) }, { id: "cellar", name: "Cellar", z: -30, tiles: tiles(9) }];
-  const objects = pits.map((q, i) => ({ id: `pit${i}`, def: "spiked-pit", level: "ground", at: { q, r: 0 }, state: "open", fall: 30 }));
+  const levels = [{ id: "ground", name: "Ground", z: 0, tiles: Object.fromEntries(H.range({ q: 0, r: 0 }, 9).filter((h) => h.r === 0).map((h) => [H.col(h), { t: "stone" }])) }, { id: "cellar", name: "Cellar", z: -drop, tiles: tiles(9) }];
+  const objects = pits.map((q, i) => ({ id: `pit${i}`, def: "spiked-pit", level: "ground", at: { q, r: 0 }, state: "open", fall: Math.max(10, drop) }));
   ok(apply(s, { type: "loadMap", map: newMap({ id: "f", name: "Column", starts: [{ q: 0, r: 0 }], levels, objects }) }, DM));
   apply(s, { type: "setting", key: "autoEngage", value: false }, DM);
   for (const i of ["fighter", "rogue", "cleric", "wizard"]) ok(apply(s, { type: "remove", actor: i }, DM));
@@ -76,4 +76,14 @@ test("a follower that fell and then Stood does not climb back up on the leader's
   const r2 = ok(apply(s, { type: "move", actor: ids[0], to: { q: 8, r: 0 } }, DM));
   assert.equal(d.pos.z, -30, "still in the pit");
   assert.ok(!r2.events.some((x) => x.type === "moved" && x.id === d.id));
+});
+
+test("a follower that drops only 5 feet keeps following", () => {
+  const { s, ids } = world([2, 3, 4], [6, -3, -4, -5, -6], 5);
+  for (const o of s.map.objects) o.fall = 5;          // the map linter allows 10 and up; a 5-foot drop is made by editing the loaded map
+  const r = ok(apply(s, { type: "move", actor: ids[0], to: { q: 7, r: 0 } }, DM));
+  const fell = r.events.filter((e) => e.type === "fell");
+  assert.ok(fell.length && fell.every((e) => e.feet < 10), "a short drop happened");
+  assert.ok(!r.events.some((x) => x.type === "follow" && x.why === "fell"));
+  assert.ok(s.entities[ids[3]].follow, "still following");
 });
