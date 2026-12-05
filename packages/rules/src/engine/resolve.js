@@ -2398,6 +2398,22 @@ function spendExtras(s, e, atk0, hit, ev) {
   return { used, spent, left: (x) => x.p.imbue.uses };
 }
 
+// Savage Attacker (SRD 5.2.1 feat, #1342): once per turn, when its creature hits with a weapon, the weapon's damage dice are rolled twice and either
+// roll may be used. Both rolls add the same modifier and meet the same target, Resistances and riders, so the higher total is always the better
+// choice for the attacker and the engine takes it without asking. Only the weapon's own damage (`atk.damage`, doubled on a Critical Hit as usual);
+// dice other features add are rolled once. Not an Unarmed Strike or a spell attack (neither is a weapon). The turn's use is the `savage:<id>` flag,
+// which `beginTurn` clears; outside a fight there are no turns to count, so every hit gets it, as Sneak Attack's `sneak:` flag does. Both rolls go to the log.
+function savageRoll(s, e, atk, crit, notes) {
+  const first = roll(s, atk.damage, { crit });
+  const key = `savage:${e.id}`;
+  if (atk.spell || isUnarmed(atk) || !first.rolls.length || s.encounter?.flags[key] || !(e.feats ?? []).some((f) => f.id === 'feat-savage-attacker')) return first;
+  const second = roll(s, atk.damage, { crit });
+  if (s.encounter) s.encounter.flags[key] = true;
+  const kept = second.total > first.total ? second : first;
+  notes.push(`Savage Attacker: damage dice rolled twice, ${first.total} and ${second.total}; ${kept.total} used`);
+  return kept;
+}
+
 export function resolveAttack(s, e, t, atk0, ev, extra = {}, { brutal = null, cunning = null, onHit = null } = {}) {
   if (wardCheck(s, e, t, ev, 'attack')) return;
   endWards(s, ev, e.id, `${e.name} made an attack roll`);
@@ -2410,8 +2426,8 @@ export function resolveAttack(s, e, t, atk0, ev, extra = {}, { brutal = null, cu
   if (!hit) { if (keepHidden) unhide(s, e, ev, 'attack'); useUp(s, ev, boost.spent); return; }
   // What its creature may do now that the hit is settled, before any damage is rolled: a smite (docs/specs/on-hit.md, Decision 3, step 3).
   const casts = extra.opportunity || extra.reaction ? [] : hitStage(s, e, t, atk, crit, ev, onHit);
-  const rs = [roll(s, atk.damage, { crit })];
   const notes = [];
+  const rs = [savageRoll(s, e, atk, crit, notes)];
   const extras = boost.used.map((x) => { const r = roll(s, x.dice, { crit }); notes.push(`${x.name}: +${x.dice} ${x.type}${x.uses !== undefined ? ` (${Math.max(0, boost.left(x))} left)` : ''}`); return { amount: r.total, type: x.type, dice: r.dice, bonus: r.bonus, by: e.id }; });
   if (brutal) { rs.push(roll(s, brutal.dice, { crit })); notes.push(`Brutal Strike: ${brutal.name}`); }
   // `critDie` (the 2014 Half-Orc's Savage Attacks): on a Critical Hit with a weapon, more of the weapon's own damage die, rolled once each (not doubled), added to the extra damage.
