@@ -61,12 +61,22 @@ export function bandOf(s, wall, feet, side, line) {
   }
   return out;
 }
-// The way a straight wall runs, for `bandOf`: toward the space named, or with none to the right of its caster's line to the space aimed at (as engine/world.js lays it out: `across`).
+// The way a straight wall runs, for `bandOf`: from the space aimed at toward the cell it was laid toward. That cell is the one named (`toward`), or with none the cell engine/world.js `across` lays it toward:
+// on squares the square a quarter turn to the right of the caster's line, on hexes the cell nearest the point 12 units to the right of it, which is seldom square to that line. The side is judged against the
+// line the wall was laid on, so the same cell is worked out here, by the same sum; test/wall-of-fire-side.test.js holds the two together (the band against the cells the engine lays).
 export function wallWay(s, from, at, toward) {
   const G = gridOf(s.map), [ax, ay] = G.center(at);
-  if (toward) { const [tx, ty] = G.center(toward); return [tx - ax, ty - ay]; }
-  const [fx, fy] = G.center(from);
-  return [-(ay - fy), ax - fx];
+  let to = toward;
+  if (!to) {
+    const dq = at.q - from.q, dr = at.r - from.r;
+    if (G.kind === 'square') to = dq || dr ? { q: at.q - dr, r: at.r + dq } : { q: at.q + 1, r: at.r };
+    else {
+      const a = G.toWorld(from), b = G.toWorld(at), dx = b.x - a.x, dz = b.z - a.z, len = Math.hypot(dx, dz);
+      to = len ? G.fromWorld(b.x - dz / len * 12, b.z + dx / len * 12) : { q: at.q + 1, r: at.r };
+    }
+  }
+  const [tx, ty] = G.center(to);
+  return [tx - ax, ty - ay];
 }
 // Is creature `t` in the band of the zone's chosen side now? Judged as `holds` judges a wall: by any cell of its space, from the surface the wall stands on up to the wall's height.
 function beside(s, fx, t) {

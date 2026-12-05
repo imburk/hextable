@@ -6,10 +6,10 @@ import { test } from "node:test";
 import { SPELLS } from "../src/content/index.js";
 import { lintEntry } from "../src/content/schema.js";
 import { readEntry } from "../src/content/reader.js";
-import { apply, current } from "../src/engine.js";
+import { apply, areaHexes, current } from "../src/engine.js";
 import { gridOf } from "../src/grid.js";
 import { newGame } from "../src/scenario.js";
-import { view } from "../src/view.js";
+import { view, viewEvents } from "../src/view.js";
 import { squareRoom } from "./fixtures/square-room.js";
 
 const DM = { role: "dm", userId: "dm" };
@@ -114,6 +114,49 @@ for (const [side, hot] of [["left", "east"], ["right", "west"]]) {
   });
 }
 
+// A wall cast with no direction is laid toward a cell (engine/world.js `across`: the cell nearest a point to the right of the caster's line), and on hexes that cell is seldom square to the
+// caster's line. The side is judged against the line the wall was laid on, not against the true perpendicular: for some direction that lays exactly these cells, the band is every cell
+// within two of the wall that lies strictly on the chosen side of that line, and no other.
+test("a straight wall with no direction: the band is judged against the line the wall was laid on, on hexes and on squares, whatever the aim", () => {
+  const judge = (s, aim, side, label) => {
+    const G = gridOf(s.map), fx = wall(s), laid = [...fx.zone.hexes].sort(), own = new Set(laid), band = [...fx.zone.area.band].sort();
+    const at = (k) => { const [q, r] = k.split(",").map(Number); return { q, r }; };
+    const near = new Set();
+    for (const k of laid) for (const c of G.range(at(k), 2)) if (!own.has(key(c)) && s.map.levels[0].tiles[key(c)]) near.add(key(c));
+    // Every cell 5 to 8 steps from the aim that the engine lays these very cells toward.
+    const ways = G.range(aim, 8).filter((d) => G.dist(aim, d) >= 5 && JSON.stringify(areaHexes(s, s.entities.wizard, SPELLS["wall-of-fire"], aim, d).map(key).sort()) === JSON.stringify(laid));
+    assert.ok(ways.length > 0, `${label}: a direction that lays this wall`);
+    const [ax, ay] = G.center(aim);
+    const fits = ways.some((d) => {
+      const [tx, ty] = G.center(d), len = Math.hypot(tx - ax, ty - ay), dx = (tx - ax) / len, dy = (ty - ay) / len;
+      const off = (k) => { const [x, y] = G.center(at(k)); return dx * (y - ay) - dy * (x - ax); };
+      const want = [...near].filter((k) => (side === "right" ? off(k) > 0.1 : off(k) < -0.1)).sort();
+      return JSON.stringify(want) === JSON.stringify(band);
+    });
+    assert.ok(fits, `${label}: every cell of the band strictly on the ${side} of the line the wall was laid on, and every such cell in it (${band.join(" ")})`);
+  };
+  for (const aim of [{ q: 5, r: 0 }, { q: 4, r: 1 }, { q: 4, r: 2 }, { q: 3, r: 3 }, { q: 2, r: 4 }, { q: 1, r: 4 }, { q: 0, r: 5 }, { q: -2, r: 5 }, { q: 5, r: -1 }, { q: 5, r: -2 }, { q: 4, r: -3 }, { q: 3, r: -4 }, { q: 1, r: -5 }, { q: -3, r: -2 }]) for (const side of ["left", "right"]) {
+    const s = field();
+    spawn(s, 9, 0);
+    fight(s); turnOf(s, "wizard");
+    ok(cast(s, { hex: aim, choice: side }));
+    judge(s, aim, side, `hexes ${key(aim)} ${side}`);
+  }
+  for (const aim of [{ q: 8, r: 7 }, { q: 7, r: 5 }, { q: 6, r: 3 }, { q: 4, r: 3 }, { q: 8, r: 9 }]) for (const side of ["left", "right"]) {
+    const s = newGame(14);
+    ok(apply(s, { type: "loadMap", map: squareRoom() }, DM));
+    ok(apply(s, { type: "setting", key: "autoEngage", value: false }, DM));
+    for (const [id, q, r] of [["fighter", 0, 14], ["rogue", 1, 14], ["cleric", 2, 14], ["wizard", 3, 7]]) s.entities[id].pos = { q, r, z: 0 };
+    Object.assign(s.entities.wizard, { slots: { 4: 2 }, slotsMax: { 4: 2 } });
+    s.entities.wizard.spells.push("wall-of-fire");
+    for (const e of Object.values(s.entities)) e.hp = e.maxHp = 900;
+    spawn(s, 14, 14);
+    fight(s, { q: 8, r: 7 }); turnOf(s, "wizard");
+    ok(cast(s, { hex: aim, choice: side }));
+    judge(s, aim, side, `squares ${key(aim)} ${side}`);
+  }
+});
+
 test("a straight wall with a direction: left and right are judged looking from the space aimed at toward the space it runs toward", () => {
   // The wall is laid on the row r = 4, clear of the caster. Looking east along it, south (a greater r) is on the right; looking west, on the left.
   for (const [toward, side, hotSouth] of [[{ q: 5, r: 4 }, "right", true], [{ q: 5, r: 4 }, "left", false], [{ q: 3, r: 4 }, "right", false], [{ q: 3, r: 4 }, "left", true]]) {
@@ -144,18 +187,25 @@ for (const side of ["inside", "outside"]) {
   });
 }
 
-test("the band grows with the slot as the wall does, is not sent to a player, and ends with the spell", () => {
+test("the band grows with the slot as the wall does; the DM's cast event says the side, a player is sent neither the side nor the band; it ends with the spell", () => {
   const s = field();
   const g = spawn(s, 7, 0);
   s.entities.wizard.owner = "pat";
   fight(s); turnOf(s, "wizard");
-  ok(apply(s, { type: "cast", actor: "wizard", spell: "wall-of-fire", slot: 5, hex: { q: 5, r: 0 }, choice: "left" }, DM));
+  const done = ok(apply(s, { type: "cast", actor: "wizard", spell: "wall-of-fire", slot: 5, hex: { q: 5, r: 0 }, choice: "left" }, DM));
   const fx = wall(s);
   assert.ok(fx.zone.area.band.includes("7,0") && fx.zone.area.band.includes("6,1"));
   const sent = view(s, { role: "player", userId: "pat" }).effects.find((x) => x.zone);
   assert.ok(sent && sent.zone.hexes.length === fx.zone.hexes.length, "the wall itself is sent");
   assert.deepEqual([sent.zone.area.band, sent.zone.area.side], [undefined, undefined], "which side burns and where is not sent");
   assert.ok(!JSON.stringify(sent).includes('"band"'));
+  // The engine's `cast` event carries the side, as it carries any cast's choice: the DM and the history have it. A player is sent a cast without its choice (view.js), the caster's own player too.
+  assert.equal(done.events.find((e) => e.type === "cast").choice, "left");
+  for (const who of ["pat", "sam"]) {
+    const got = viewEvents(done.events, s, { role: "player", userId: who });
+    assert.ok(got.some((e) => e.type === "cast" && e.spell === "wall-of-fire"), "the cast itself is sent");
+    assert.ok(!JSON.stringify(got).includes('"left"'), `${who} is not sent the side`);
+  }
   turnOf(s, g.id);
   const end = ok(apply(s, { type: "endTurn", actor: g.id }, DM));
   assert.equal(burns(end.events, g.id)[0].dice.length, 6, "6d8 with a level 5 slot");
