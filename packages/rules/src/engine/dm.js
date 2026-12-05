@@ -12,6 +12,7 @@ import { lintMap, migrateMap } from '../map.js';
 import { waterChange } from '../tides.js';
 import { arrivalSpots, marchOrder, setPin } from '../places.js';
 import { loadNode, placeIn } from './travel.js';
+import { pruneSigils } from '../known.js';
 import { handoutActions } from '../handouts.js';
 import { sceneActions } from '../scenes.js';
 import { SIGHT_RULES, tileSent, unknown } from '../vision.js';
@@ -226,6 +227,7 @@ export const handlers = {
     ev.push({ type: 'removed', id: e.id, name: e.name, ...(!unknown(s, e) ? { seen: true } : {}), ...(e.side === 'party' ? { party: true } : {}) });
     for (const x of Object.values(s.entities)) if (x.follow === e.id) unfollow(s, x, ev);
     delete s.entities[e.id];
+    pruneSigils(s);
   },
   // Hand a creature a light to carry, or take it away. { type: 'setLight', actor, item } with an item
   // from content/lights.js (a torch, a lamp), or { light: { bright, dim } } in feet; `item: null` puts it out.
@@ -275,6 +277,7 @@ export const handlers = {
     for (const fx of [...effectsOf(s)]) if (fx.terrain || (fx.zone && !fx.zone.follows)) endEffect(s, ev, fx, 'the party moved on');
     } finally { for (const id of leaving) LEAVING.delete(id); }
     for (const id of leaving) delete s.entities[id];
+    pruneSigils(s);
     s.map = map;
     party.forEach((e, i) => { e.pos = spots[i]; setPin(s, e.id, null); });
     if (s.place) s.place = null;                       // the map in play is no longer a place of the world

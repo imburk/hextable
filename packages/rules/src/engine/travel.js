@@ -285,7 +285,7 @@ export function loadNode(s, a, ctx, ev) {
 // `place { who | actor, node, pin?, entry? }` (engine/dm.js sends it here): creatures put anywhere in the atlas, from the
 // place in play or a parked one, into the place in play or a parked one, at a pin or an entry. Nothing is walked and no
 // time passes. A creature taken out of a parked place into play catches up on what it missed (dawns).
-export function placeIn(s, a, ctx, ev) {
+export function placeIn(s, a, ctx, ev, opts = {}) {
   noFight(s);
   const node = nodeNamed(s, a.node), to = a.node, name = placeName(s, to);
   const ids = a.who !== undefined ? a.who : a.actor;
@@ -309,11 +309,14 @@ export function placeIn(s, a, ctx, ev) {
   pin === null || (node.pins ?? []).some((p) => p.id === pin) || fail(`${name} has no pin "${pin}".`);
   const inPlay = to === s.place;
   const rec = inPlay ? null : parkedOf(s, to);
-  !(battle && !inPlay && !rec) || fail(`Nobody has been to ${name} yet: go there first.`);
+  // `opts.map`: the pack's map of a place nobody has visited, lent by a portal's crossing (engine/crossing.js, from `ctx.nodeMap`); a `place` action never carries one.
+  const fresh = battle && !inPlay && !rec && opts.map !== undefined ? readMap(opts.map) : null;
+  !(battle && !inPlay && !rec && !fresh) || fail(`Nobody has been to ${name} yet: go there first.`);
+  if (fresh) capCheck(s, { adding: true });
   const dst = inPlay ? s : rec;                                           // null: a navigation or scene node not yet held
   const same = (fromKey === null && inPlay) || (fromKey !== null && fromKey === to);
   const order = marchOrder([...going].map((x) => src.entities[x]), Object.values(src.entities));
-  const map = dst?.map ?? holdingMap();
+  const map = dst?.map ?? fresh ?? holdingMap();
   const spots = spotsFor(map, order, entry, Object.values(dst?.entities ?? {}).filter((e) => !(same && going.has(e.id))));
   if (same) {
     order.forEach((e, i) => { e.pos = spots[i]; setPin(s, e.id, pin); });
