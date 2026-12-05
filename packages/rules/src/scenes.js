@@ -1,7 +1,10 @@
 // Scenes: a mode of the table for conversation, with no map and no turns.
 // Design: docs/specs/maps-and-objects.md, "Sharing things that are not on the map", Scenes.
 //
-//   state.scene: null | { id, title, image?, present: [{ id, name, portrait?, notes? }], said, open }
+//   state.scene: null | { id, title, image?, present: [{ id, name, portrait?, notes? }], said, open, from? }
+//
+// `from` (docs/specs/adventure-module.md, Decision 11): the campaign id (`alias/id`) of the module's scene this one was made from,
+// DM-only (view.js never sends it). The first time such a scene is opened its id goes into the module's `opened`.
 //
 // `present` is the NPCs in the scene; the party is always there. `notes` are the DM's alone.
 // `open` says whether the table is in the scene. A scene that is not open is the DM's alone: one
@@ -26,7 +29,7 @@
 import { ASSET_ID } from './map.js';
 import { SKILLS } from './content/schema.js';
 import { ownerOf } from './engine/shared.js';
-import { shownTo } from './handouts.js';
+import { campaignRef, shownTo } from './handouts.js';
 import { findLine } from './market.js';
 
 export const SCENE_LIMITS = { title: 80, name: 60, notes: 2000, present: 20, say: 500, lines: 200, chronicle: 8000, said: 5000 };
@@ -76,7 +79,7 @@ export function sceneActions(fail) {
     return a;
   };
   return {
-    // Start a scene, or change the one there is. { type: 'scene', scene: { title, image?, open? } }
+    // Start a scene, or change the one there is. { type: 'scene', scene: { title, image?, open?, from? } }
     // `image: null` takes the picture away. `open: false` prepares a scene, or steps out of one back
     // to the map; `open: true` takes the table into it (a new scene is open unless it says not).
     // A scene has no turns, so the table cannot be in one during a fight; one can be prepared.
@@ -92,7 +95,14 @@ export function sceneActions(fail) {
       title || fail('Give the scene a title.');
       title.length <= SCENE_LIMITS.title || fail(`A title can be at most ${SCENE_LIMITS.title} characters.`);
       const image = asset(x.image, had?.image, 'picture');
+      const from = x.from === undefined ? had?.from : x.from;
+      const ref = from === undefined ? null : campaignRef(s, from) ?? fail('That is not a scene of a module in this campaign.');
+      !ref || from === had?.from || ref.rec.status !== 'retired' || fail(`${ref.rec.title} is retired.`);
+      // Opened, the module's scene counts as opened in the campaign's progress (`opened`).
+      const progress = () => { if (ref && open && Array.isArray(ref.rec.opened) && !ref.rec.opened.includes(ref.id)) ref.rec.opened.push(ref.id); };
+      progress();
       if (had) {
+        if (from !== undefined) had.from = from;
         const was = had.open;
         had.title = title; had.open = open;
         if (image === undefined) delete had.image; else had.image = image;
@@ -105,7 +115,7 @@ export function sceneActions(fail) {
         return;
       }
       s.sceneCount = (s.sceneCount ?? 0) + 1;
-      s.scene = { id: `prep${s.sceneCount}`, title, ...(image && { image }), present: [], said: 0, open, opened: false };
+      s.scene = { id: `prep${s.sceneCount}`, title, ...(image && { image }), present: [], said: 0, open, opened: false, ...(from !== undefined && { from }) };
       if (open) firstOpen(s, s.scene);
       ev.push({ type: 'sceneStart', scene: s.scene.id, title, ...(!open && { prep: true }) });
     },

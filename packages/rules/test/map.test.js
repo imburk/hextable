@@ -153,3 +153,100 @@ test("a wall may carry from, hp, maxHp and ac; lintMap checks them, and the DM's
   assert.ok(!("from" in m.walls[0]), "a wall the DM draws never claims an effect");
   assert.deepEqual([m.walls[0].hp, m.walls[0].maxHp, m.walls[0].ac], [90, 90, 15], "its Hit Points stay");
 });
+
+// ---------- deltas (docs/specs/adventure-module.md, Decision 11; stage A2) ----------
+import { applyMapDelta, diffMap, mapDeltaShape } from "../src/map.js";
+import { STOCK_MAPS } from "../src/content/maps/index.js";
+import { objectDef } from "../src/walls.js";
+
+const roundTrip = (m, p) => {
+  const d = diffMap(m, p), back = applyMapDelta(m, d);
+  assert.deepEqual(back, p);
+  assert.equal(JSON.stringify(back), JSON.stringify(p), "the same JSON, keys in the same order");
+  assert.equal(mapDeltaShape(JSON.parse(JSON.stringify(d))), null);
+  assert.deepEqual(applyMapDelta(m, JSON.parse(JSON.stringify(d))), p, "a delta read back from JSON gives the same map");
+  return d;
+};
+
+test("a map unchanged has an empty delta, and applying it gives a copy", () => {
+  const m = field();
+  assert.deepEqual(diffMap(m, structuredClone(m)), { ops: [] });
+  const back = applyMapDelta(m, { ops: [] });
+  assert.deepEqual(back, m);
+  assert.notEqual(back, m);
+});
+
+test("applyMapDelta(m, diffMap(m, p)) is p for every stock map after scripted play and editing", () => {
+  for (const { id, map } of STOCK_MAPS) {
+    const s = newGame(5, map.grid === "square" ? { grid: "square" } : {});
+    ok(apply(s, { type: "setting", key: "sight", value: "light" }, DM));
+    ok(apply(s, { type: "loadMap", map }, DM));
+    const prepared = migrateMap(structuredClone(map));
+    // Play: every region revealed, every door opened that can be, the party walking about (what it sees is remembered).
+    for (const r of s.map.regions) if (!r.revealed) ok(apply(s, { type: "revealRegion", region: r.id }, DM));
+    for (const o of s.map.objects) {
+      const def = objectDef(o);
+      if (def.kind !== "door") continue;
+      const open = Object.keys(def.states).find((k) => k !== o.state && !def.states[k].blocks.length && !def.states[k].hidden);
+      if (open) ok(apply(s, { type: "setObject", object: o.id, state: open }, DM));
+    }
+    const hero = Object.values(s.entities).find((e) => e.side === "party");
+    for (const st of s.map.starts.slice(0, 3)) apply(s, { type: "place", actor: hero.id, to: { q: st.q, r: st.r } }, DM);
+    // Editing: a tile painted, a tile taken away and painted back (its key moves to the end), a wall drawn, a region dropped,
+    // an object added, a level renamed and lit.
+    const L = s.map.levels[0], keys = Object.keys(L.tiles), [k0, k1] = [keys[0], keys[Math.floor(keys.length / 2)]];
+    const at = (k) => { const [q, r] = k.split(",").map(Number); return { q, r }; };
+    ok(apply(s, { type: "mapEdit", ops: [
+      { op: "tile", level: L.id, at: at(k1), tile: { t: "stone", h: 2 } },
+      { op: "level", level: { id: L.id, name: `${L.name} (flooded)`, light: "dim" } },
+      { op: "wall", wall: { level: L.id, a: [0, 0], b: [5, 0] } },
+      { op: "object", object: { def: "chest", level: L.id, at: at(k1) } },
+    ] }, DM));
+    const r0 = s.map.regions.at(-1);
+    if (r0 && !Object.values(s.entities).some((e) => e.side === "party" && r0.hexes.includes(`${e.pos.q},${e.pos.r}`))) ok(apply(s, { type: "mapEdit", ops: [{ op: "unregion", id: r0.id }] }, DM));
+    const t0 = structuredClone(L.tiles[k0]);
+    if (!Object.values(s.entities).some((e) => `${e.pos.q},${e.pos.r}` === k0)) apply(s, { type: "mapEdit", ops: [{ op: "tile", level: L.id, at: at(k0) }, { op: "tile", level: L.id, at: at(k0), tile: t0 }] }, DM);
+    const d = roundTrip(prepared, s.map);
+    assert.ok(d.ops.length > 0, `${id}: play changed the map`);
+    assert.ok(d.ops.some((o) => o.path[0] === "regions"), `${id}: the regions revealed are in the delta`);
+  }
+});
+
+test("a delta names elements by id, and orders what moved", () => {
+  const m = field();
+  const p = structuredClone(m);
+  p.objects.push({ id: "o2", def: "chest", level: "ground", at: { q: 1, r: 0 }, state: "closed" });
+  p.objects.reverse();
+  p.objects.find((o) => o.id === "o1").state = "open";
+  p.levels[1].name = "Hayloft";
+  delete p.levels[0].tiles["2,0"];
+  p.levels[0].tiles["2,0"] = { t: "grass" };                         // the same tile, now last
+  p.seen = { tiles: { ground: ["0,0"] } };
+  const d = roundTrip(m, p);
+  assert.ok(d.ops.some((o) => o.op === "set" && JSON.stringify(o.path) === JSON.stringify(["objects", { id: "o1" }, "state"])));
+  assert.ok(d.ops.some((o) => o.op === "put" && o.value.id === "o2"));
+  assert.ok(d.ops.some((o) => o.op === "order" && o.ids?.join() === "o2,o1"));
+  assert.ok(d.ops.some((o) => o.op === "order" && o.path.at(-1) === "tiles"));
+  // Taken away, and a whole level gone.
+  const q = structuredClone(m);
+  q.levels.pop(); q.starts = q.starts.filter((st) => st.level !== "loft"); q.objects = [];
+  roundTrip(m, q);
+  roundTrip(q, m);
+});
+
+test("a delta that names what the map lacks, or is not a delta, is refused whole", () => {
+  const m = field();
+  assert.throws(() => applyMapDelta(m, { ops: [{ op: "set", path: ["regions", { id: "nope" }, "revealed"], value: true }] }), /names regions\/#nope\/revealed, which this map does not have/);
+  assert.throws(() => applyMapDelta(m, { ops: [{ op: "drop", path: ["walls"], id: "w9" }] }), /does not have/);
+  assert.throws(() => applyMapDelta(m, { ops: [{ op: "put", path: ["objects"], value: { id: "o1" } }] }), /has it already/);
+  assert.throws(() => applyMapDelta(m, { ops: [{ op: "eval", path: [] }] }), /not one a delta holds/);
+  assert.throws(() => applyMapDelta(m, { ops: [{ op: "set", path: [["x"]], value: 1 }] }), /not one a delta holds/);
+  assert.throws(() => applyMapDelta(m, "ops"), /a list of changes/);
+  const before = JSON.stringify(m);
+  assert.throws(() => applyMapDelta(m, { ops: [{ op: "set", path: ["name"], value: "X" }, { op: "del", path: ["nothing"] }] }));
+  assert.equal(JSON.stringify(m), before, "the prepared map is never changed");
+  // A key `__proto__` is a field like any other: it never reaches a prototype.
+  const out = applyMapDelta(m, { ops: [{ op: "set", path: ["__proto__"], value: { polluted: true } }] });
+  assert.equal(({}).polluted, undefined);
+  assert.equal(Object.hasOwn(out, "__proto__"), true);
+});

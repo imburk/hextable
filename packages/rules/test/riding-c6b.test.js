@@ -548,7 +548,7 @@ for (const grid of GRIDS) {
     const starters = ["fighter", "rogue", "cleric", "wizard"].filter((id) => s.entities[id]?.sheet);
     assert.ok(starters.length > 0, "the starters of an old save are given their sheets (#672)");
     for (const id of starters) delete s.entities[id].sheet;      // ... which is the one thing the comparison below must not count as a change
-    const { packs, scoreRolls, world, place, parked, journey, markets, shops, fightSeq, ...rest } = s;                    // version 24 (#390) raises the version and adds `packs: []`
+    const { packs, scoreRolls, world, place, parked, journey, markets, shops, fightSeq, campaign, ...rest } = s;                    // version 24 (#390) raises the version and adds `packs: []`
     assert.deepEqual(packs, []); assert.deepEqual(scoreRolls, {});   // version 25 (#557) adds `scoreRolls`
     assert.deepEqual({ world, place, parked, journey }, { world: null, place: null, parked: {}, journey: null });   // version 26 (#579) adds the places of a world
     assert.equal(fightSeq, save.encounter?.id);                    // version 29 (#630) adds `fightSeq`, the number of the fight in progress (none: absent)

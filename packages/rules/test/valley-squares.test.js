@@ -31,7 +31,7 @@ const MAIN = {
 // The digests were taken at state version 21; the version has moved since (22, #300) and nothing else.
 // The map is format 2 there too (water has a depth since format 3, #836): `format` back to 2 and the water tiles without `depth`.
 const asMain = (s) => {
-  const { packs, scoreRolls, ...rest } = s;       // `packs: []` (24, #390) and `scoreRolls` (25, #557) are new too
+  const { packs, scoreRolls, campaign, ...rest } = s;       // `packs: []` (24, #390), `scoreRolls` (25, #557) and `campaign` (34, #1325) are new too
   const levels = rest.map.levels.map((l) => ({ ...l, tiles: Object.fromEntries(Object.entries(l.tiles).map(([k, { depth, ...t }]) => [k, t])) }));
   return { ...rest, version: 21, map: { ...rest.map, format: 2, levels } };
 };

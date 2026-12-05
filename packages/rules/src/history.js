@@ -25,7 +25,10 @@ export const UNDO_BYTES = 8 * 1024 * 1024;       // per game, both lists togethe
 
 // Lobby changes are who sits where, not the game: they are never undone.
 const LOBBY = new Set(['claim', 'release', 'ping', 'offer', 'decline']);      // a ping changes nothing to take back
-export const undoable = (action) => !LOBBY.has(action?.type);
+// Nor are what pairs with files the table keeps (docs/specs/adventure-module.md, Decision 7, "Undo"): a module added to the campaign,
+// updated or removed (`campaign`, the table's own action) is outside the undo set, as a homebrew pack is.
+const OUTSIDE = new Set(['campaign']);
+export const undoable = (action) => !LOBBY.has(action?.type) && !OUTSIDE.has(action?.type);
 
 // What a state looked like, cheaply enough to take before every action. The timeline only ever
 // grows, so only its length is kept; its place among the keys is kept with a null.
@@ -193,6 +196,15 @@ export function createHistory({ limit = UNDO_LIMIT, maxBytes = UNDO_BYTES } = {}
         if (!owners[id]) continue;
         for (const k of ['owner', 'ownerName']) { if (owners[id][k] === undefined) delete e[k]; else e[k] = owners[id][k]; }
       }
+      // A module added to the campaign since the pin stays (it is outside the undo set, and its files are the table's): its record as now.
+      if (was.campaign?.modules && typeof was.campaign.modules === 'object') {
+        if (!state.campaign || typeof state.campaign !== 'object' || !state.campaign.modules) state.campaign = { order: [], current: null, modules: {} };
+        for (const alias of Array.isArray(was.campaign.order) ? was.campaign.order : []) {
+          if (Object.hasOwn(state.campaign.modules, alias) || !Object.hasOwn(was.campaign.modules, alias)) continue;
+          state.campaign.modules[alias] = structuredClone(was.campaign.modules[alias]);
+          state.campaign.order.push(alias);
+        }
+      }
       const label = REWIND_LABELS[kind];
       this.record(before, state, { label, shown: label });
       return { state, label, shown: label };
@@ -324,7 +336,17 @@ export function describeStep(action, events, before, after) {
     case 'chronicle': label = `Chronicle: ${String(a.title ?? '').trim().slice(0, 40)}`; break;
     case 'setting': label = 'A table rule was changed'; break;
     case 'setPacks': label = { label: "The table's homebrew packs were set", shown: null }; break;
-    case 'worldIndex': label = { label: 'A world was loaded', shown: null }; break;     // the server's, recording the DM's world pack (travel W3); players are told nothing, and no world id or name is in the label     // the DM's; players are told nothing, and no pack id is in the label
+    case 'worldIndex': label = { label: 'A world was loaded', shown: null }; break;
+    // Adventure modules (docs/specs/adventure-module.md, Decisions 8 and 11): the DM's. A label shown to a player never names a module, an
+    // encounter or an item of one (what the module holds is the DM's until it is shown); the events say what a player may know.
+    case 'campaign': { const c = ev('campaign'); label = { label: c?.text ?? 'The campaign was changed', shown: null }; break; }
+    case 'stage': {
+      const b = ev('begun'), st = ev('staged');
+      label = b ? { label: `The party went to ${b.title}`, shown: 'The party moved on' } : { label: `The DM placed ${st?.name ?? 'an encounter'}`, shown: 'Creatures were added' };
+      break;
+    }
+    case 'prep': label = { label: `The DM edited ${typeof a.item === 'string' ? a.item.slice(0, 60) : 'something'} of a module`, shown: null }; break;
+    case 'retire': label = { label: a.back === true ? `${ev('retired')?.title ?? 'A module'} was brought back` : `${ev('retired')?.title ?? 'A module'} was retired`, shown: null }; break;     // the server's, recording the DM's world pack (travel W3); players are told nothing, and no world id or name is in the label     // the DM's; players are told nothing, and no pack id is in the label
     case 'conclusion': label = a.publish ? 'The rewards were given out' : a.skip ? 'The rewards were skipped' : 'The rewards were changed'; break;
     // A called save (docs/specs/prompts.md): the DM's, and players are told nothing of the step (the save events say what they may know).
     case 'save': label = { label: `A ${a.ability ?? ''} saving throw was called`.replace('  ', ' '), shown: null }; break;

@@ -25,7 +25,7 @@ const isHexHeader = (map) => {
 
 test("a new map, the valley and every stock map are hex maps of 5-foot cells, in the current format (3 since #836)", () => {
   assert.equal(MAP_FORMAT, 3);
-  assert.equal(VERSION, 33);
+  assert.equal(VERSION, 34);
   for (const map of [newMap(), newGame(1).map, ...STOCK_MAPS.map((m) => m.map).filter((x) => x.grid === "hex")]) {
     isHexHeader(map);
     assert.deepEqual(lintMap(map), map.id === "map" ? ["It has no tiles."] : [], map.id);
@@ -117,11 +117,12 @@ function sameButHeader(was, now) {
   assert.equal(now.version, VERSION);
   isHexHeader(now.map);
   assert.deepEqual(lintMap(now.map), []);
-  const strip = (s) => { const c = structuredClone(s); delete c.version; delete c.packs; delete c.scoreRolls; for (const k of ["world", "place", "parked", "journey", "markets", "shops"]) delete c[k]; if (c.settings) delete c.settings.strikeFirst; for (const k of ["format", "grid", "cellFeet", "hexFeet"]) delete c.map[k]; for (const l of c.map.levels) for (const t of Object.values(l.tiles)) delete t.depth; /* format 3 (#836) */ return c; };
+  const strip = (s) => { const c = structuredClone(s); delete c.version; delete c.packs; delete c.scoreRolls; for (const k of ["world", "place", "parked", "journey", "markets", "shops", "campaign"]) delete c[k]; if (c.settings) delete c.settings.strikeFirst; for (const k of ["format", "grid", "cellFeet", "hexFeet"]) delete c.map[k]; for (const l of c.map.levels) for (const t of Object.values(l.tiles)) delete t.depth; /* format 3 (#836) */ return c; };
   assert.deepEqual(now.packs, []);                  // version 24 (#390)
   assert.deepEqual([now.world, now.place, now.parked, now.journey], [null, null, {}, null]);   // version 26 (#579)
   assert.equal(now.settings.strikeFirst, was.settings.autoEngage !== false ? "casts" : "off");   // version 27 (#585): the table rule strikeFirst, as its autoEngage was
   assert.deepEqual([now.markets, now.shops], [[], []]);   // version 28 (#596)
+  assert.deepEqual(now.campaign, { order: [], current: null, modules: {} });   // version 34 (#1325)
   assert.deepEqual(strip(now), strip(was));
 }
 
