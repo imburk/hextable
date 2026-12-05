@@ -5784,7 +5784,7 @@ test("adventure: an encounter of a module staged and not revealed (dead) is sent
 // ---- Calm Emotions (#1340; docs/specs/rules-expansion.md, "Build notes: Calm Emotions"): a Humanoid the party does not know of, in the Sphere, fails its save ----
 // It stands in a region the party has not explored. Cast for immunity it carries two parts of the spell's effect; cast for indifference the DM is told of it by name (a `named` manual line, which is the DM's
 // alone: sent to players, this fails). Alive, dead before the cast (caught by nothing), and taken out of the game by the DM while the spell lasts (`gone`); `ends`: the caster then ends the spell itself.
-// Two leaks found here are older than the spell and not its own (view.js and engine/dm.js): #1345 and #1346, each a `todo` twin below.
+// Two leaks found here were older than the spell and not its own (view.js and engine/dm.js): #1345 and #1346, fixed; their twins are below.
 const calmEmotions = (choice, state, ends = false) => twin({
   players: ["Pat"],
   setup(w) {
@@ -5837,5 +5837,5 @@ for (const choice of ["immunity", "indifference"]) for (const state of ["alive",
 // Cast for indifference the hidden one carries no part of the effect, so its leaving and the caster's own ending of the spell are sent the same.
 test("calm emotions (indifference): the hidden Humanoid is taken out of the game by the DM while the spell lasts, and the caster ends the spell: sent the same as with nobody there", () => { calmChecked("indifference", "gone", true); });
 test("calm emotions (indifference): the caster ends the spell that named a hidden Humanoid to the DM: sent the same as with nobody there", () => { calmChecked("indifference", "alive", true); });
-test("calm emotions (immunity): the caster ends the spell that had parts on a hidden Humanoid: sent the same as with nobody there", { todo: "#1345: view.js words the `why` of an effectEnd \"it ended\" when a target is hidden, and \"<caster> ended it\" with nobody there" }, () => { calmChecked("immunity", "alive", true); });
-test("calm emotions (immunity): the hidden Humanoid that carries its parts is taken out of the game by the DM: sent the same as with nobody there", { todo: "#1346: the DM's `remove` ends the whole effect that had a part on the creature removed" }, () => { calmChecked("immunity", "gone"); });
+test("calm emotions (immunity): the caster ends the spell that had parts on a hidden Humanoid: sent the same as with nobody there", () => { calmChecked("immunity", "alive", true); });
+test("calm emotions (immunity): the hidden Humanoid that carries its parts is taken out of the game by the DM: sent the same as with nobody there", () => { calmChecked("immunity", "gone"); });

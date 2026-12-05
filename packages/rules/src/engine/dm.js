@@ -4,7 +4,7 @@
 import { glyphFx, glyphsBroken, isGlyph } from './glyphs.js';
 import { gridOf, col, parse } from '../grid.js';
 import { CONTENT, MONSTERS, SPELLS, summonTemplate, TILES } from '../content/index.js';
-import { effectsOf, endEffect, LEAVING, useUp } from '../durations.js';
+import { effectsOf, endEffect, LEAVING, release, useUp } from '../durations.js';
 import { FT, ground, landing, overlapAt, regionAt, SQUARE_RANGES, surfaces, under } from '../space.js';
 import { AMBIENT, LIGHTS } from '../content/lights.js';
 import { copyPacks, packsProblem } from '../content/packs.js';
@@ -220,7 +220,18 @@ export const handlers = {
     const held = pocketOf(e);
     !held.length || fail(`${e.name} has ${held.map((x) => x.name).join(', ')} in a pocket dimension. Recall ${held.length > 1 ? 'them' : 'it'} or dismiss ${held.length > 1 ? 'them' : 'it'} forever first (dismiss with forever: true).`);
     LEAVING.add(e.id);
-    try { for (const fx of [...effectsOf(s)]) if (fx.source === e.id || fx.parts.some((p) => p.target === e.id)) endEffect(s, ev, fx, `${e.name} left`); } finally { LEAVING.delete(e.id); }
+    // An effect ends whole only when its caster leaves. One that had parts on the creature loses those parts (as a death does not end the spell), and ends whole only
+    // when it was aimed at nobody else and nothing else keeps it (a zone, ground, a portal, a glyph, an outline, a line): an area spell with parts on nobody
+    // goes on, as it does when nobody was caught, so that no player can tell what the area held (#1346).
+    try {
+      for (const fx of [...effectsOf(s)]) {
+        if (fx.source === e.id) { endEffect(s, ev, fx, `${e.name} left`); continue; }
+        if (!fx.parts.some((p) => p.target === e.id)) continue;
+        const aimed = fx.aimed?.includes(e.id) && fx.aimed.every((id) => id === e.id || !s.entities[id]);
+        release(s, ev, fx, e.id);
+        if (aimed && !fx.parts.length && !fx.zone && !fx.terrain && !fx.portal && !fx.glyph && !fx.outlined && !fx.line) endEffect(s, ev, fx, `${e.name} left`);
+      }
+    } finally { LEAVING.delete(e.id); }
     // Its companions stay, freed: on their side, the DM's.
     for (const x of Object.values(s.entities)) if (x.bond?.to === e.id) { delete x.bond; ev.push({ type: 'unbonded', id: x.id, from: e.id }); }
     // Whether the party knew of it, for view.js, which can no longer look it up (as `vanished`; review of #313).

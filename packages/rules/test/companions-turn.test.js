@@ -376,6 +376,22 @@ test("an ending or start that involves a creature the party does not know of is 
   assert.equal(viewEvents(mk("effectEnd", "Fighter made an attack roll"), s, U1)[0].why, "it ended");
 });
 
+test("a caster ending its own spell reads the same with a hidden creature in it as with none (#1345)", () => {
+  const s = table(), w = spawn(s, "wolf", spot(s, s.entities.m1.pos, 0), "Zorblax");
+  hide(s, w);
+  const mk = (targets) => [{ type: "effectEnd", fx: "fx9", name: "Hex", source: "wizard", targets, why: `${s.entities.wizard.name} ended it` }];
+  const plain = viewEvents(mk(["fighter"]), s, U1)[0].why, hidden = viewEvents(mk(["fighter", w]), s, U1)[0].why;
+  assert.equal(plain, `${s.entities.wizard.name} ended it`);
+  assert.equal(hidden, plain);
+  s.entities[w].dead = true; s.entities[w].hp = 0;
+  assert.equal(viewEvents(mk(["fighter", w]), s, U1)[0].why, plain, "dead");
+  delete s.entities[w];
+  assert.equal(viewEvents(mk(["fighter", w]), s, U1)[0].why, plain, "gone");
+  // A hidden caster's name is never sent.
+  s.entities.m1.name = "Zorblax"; hide(s, "m1");
+  assert.equal(viewEvents([{ ...mk(["fighter"])[0], source: "m1", why: "Zorblax ended it" }], s, U1)[0].why, "it ended");
+});
+
 for (const grid of [null, "square"]) {
   test(`undo and redo give back exactly what the order and a summon's end did, and the same actions replay the same${grid ? " (squares)" : " (hexes)"}`, () => {
     const build = () => {

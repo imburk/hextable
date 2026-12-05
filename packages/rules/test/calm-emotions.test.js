@@ -227,3 +227,23 @@ test("a player is sent the cast's line and never a line that names a creature", 
   assert.equal(lines.length, 1);
   assert.doesNotMatch(JSON.stringify(lines), /Asha/);
 });
+
+test("the DM's remove takes only the parts on the creature removed; the spell goes on, and ends whole only when its caster leaves (#1346)", () => {
+  const s = game();
+  const a = spawn(s, "bandit", { q: 4, r: 0 }), b = spawn(s, "bandit", { q: 4, r: 1 });
+  ready(s);
+  ok(cast(s, "immunity"));
+  assert.deepEqual(immunities(s, a), ["charmed", "frightened"]);
+  assert.deepEqual(immunities(s, b), ["charmed", "frightened"]);
+  ok(apply(s, { type: "endEncounter" }, DM));
+  const r = ok(apply(s, { type: "remove", actor: a }, DM));
+  assert.ok(fx(s), "the spell goes on");
+  assert.ok(!r.events.some((e) => e.type === "effectEnd"), "and nobody is told it ended");
+  assert.deepEqual(immunities(s, b), ["charmed", "frightened"], "the other creature keeps its immunity");
+  const r2 = ok(apply(s, { type: "remove", actor: b }, DM));
+  assert.ok(fx(s), "with no part left it goes on, as when nobody was caught");
+  assert.ok(!r2.events.some((e) => e.type === "effectEnd"));
+  const r3 = ok(apply(s, { type: "remove", actor: "cleric" }, DM));
+  assert.ok(!fx(s), "its caster leaving ends it");
+  assert.ok(r3.events.some((e) => e.type === "effectEnd"));
+});

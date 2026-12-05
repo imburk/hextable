@@ -1014,7 +1014,9 @@ function viewEventsOf(events, state, viewer) {
           if (unknownCaster) delete e.fx;      // its number comes from the counter creatures share, and a zone's own id for them is not kept once it has ended
           // Judged from the words alone, never from whether the unknown creature is in `entities` (alive, dead or gone), which the words would tell (#1208):
           // only a reason the engine words without any creature (WHY_PLAIN) is kept; anything else is "it ended".
-          if (unknownIds.length && ev.why !== undefined) e.why = WHY_PLAIN.has(ev.why) ? ev.why : 'it ended';
+          // The caster's own ending ("<caster> ended it", `endEffect`) names only a caster the party knows of (#1345): it reads the same with a hidden target as with none.
+          const casterEnded = !unknownCaster && typeof ev.source === 'string' && state.entities[ev.source]?.name !== undefined && ev.why === `${state.entities[ev.source].name} ended it`;
+          if (unknownIds.length && ev.why !== undefined) e.why = WHY_PLAIN.has(ev.why) || casterEnded ? ev.why : 'it ended';
           // Keys in the event's own order whatever was withheld, so the bytes are not a tell (#748).
           const ordered = {};
           for (const k of [...Object.keys(ev), ...Object.keys(e)]) if (k in e && !(k in ordered)) ordered[k] = e[k];
