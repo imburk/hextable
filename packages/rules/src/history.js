@@ -342,6 +342,7 @@ export function describeStep(action, events, before, after) {
     case 'campaign': { const c = ev('campaign'); label = { label: c?.text ?? 'The campaign was changed', shown: null }; break; }
     case 'stage': {
       const b = ev('begun'), st = ev('staged');
+      if (ev('forgot')) { label = { label: 'The DM let go of how a map was left', shown: null }; break; }     // the DM's: no module or map is named to a player
       label = b ? { label: `The party went to ${b.title}`, shown: 'The party moved on' } : { label: `The DM placed ${st?.name ?? 'an encounter'}`, shown: 'Creatures were added' };
       break;
     }
