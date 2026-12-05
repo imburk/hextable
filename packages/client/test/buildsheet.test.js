@@ -12,6 +12,7 @@ const here = dirname(fileURLToPath(import.meta.url)), tmp = mkdtempSync(join(tmp
 cpSync(join(here, '../../rules/src'), join(tmp, 'shared'), { recursive: true });
 cpSync(join(here, '..'), tmp, { recursive: true, filter: (p) => !/[\\/](vendor|test)$/.test(p) });
 after(() => rmSync(tmp, { recursive: true, force: true }));
+const { shieldIn } = await import(pathToFileURL(join(tmp, 'buildsheet.js')));
 const { pickLimit, optionWhy, featPoints, KEEP, keptOf, bonusText, withoutBonus, subclassChoices, subclassNote, classTitle, missingText, armourTrained, armourOptions, armourNote, spellCard } = await import(pathToFileURL(join(tmp, 'buildsheet.js')));
 const { standing } = await import(pathToFileURL(join(tmp, 'shared/scores.js')));
 const { view } = await import(pathToFileURL(join(tmp, 'shared/view.js')));
@@ -88,6 +89,26 @@ test('editing or levelling a character keeps its species whole, a homebrew one t
   const next = { ...sheet, level: 2, species: undefined, ...keptOf(sheet) };
   assert.deepEqual(next.species, species);
   assert.deepEqual(validate(next), []);
+});
+
+test('editing a character keeps a Shield entry\'s id; true and false come back as before, and the toggle sets true or clears it (DEBT T66)', () => {
+  // What fromSheet reads into the draft and sheet() writes back: the same value both ways.
+  const round = (v) => { const b = shieldIn(v); return shieldIn(b) ? shieldIn(b) : undefined; };
+  assert.equal(round('hb-tower-shield'), 'hb-tower-shield', 'a homebrew Shield\'s id survives the round trip');
+  assert.equal(round(true), true);
+  assert.equal(round(false), undefined);
+  assert.equal(round(undefined), undefined);
+  assert.equal(round(''), undefined, 'an empty id is no Shield');
+  assert.equal(shieldIn(undefined), false, 'a sheet with no Shield opens unticked');
+  // The gear step's toggle: on sets the SRD Shield, off clears whatever was held, an id too.
+  assert.equal(round(true), true, 'ticking the Shield saves the SRD Shield');
+  assert.equal(round(false), undefined, 'unticking a homebrew Shield clears it');
+  // An id the engine knows plays as that entry: the SRD Shield named by its id gives the same AC as `true`.
+  const sheet = { name: 'Brann', class: 'fighter', level: 1, abilities: { str: 16, dex: 12, con: 14, int: 10, wis: 12, cha: 8 }, skills: ['athletics', 'perception'], choices: { 'fighting-style': 'defense' }, armour: 'chain-mail' };
+  const byId = { ...sheet, shield: round('shield') }, byTrue = { ...sheet, shield: round(true) };
+  assert.deepEqual(validate(byId), []);
+  assert.equal(derive(byId).record.ac, derive(byTrue).record.ac);
+  assert.equal(derive(byTrue).record.ac, derive(sheet).record.ac + 2);
 });
 
 test('the DM score bonus is said in words and can be taken off the kept fields (#498)', () => {
