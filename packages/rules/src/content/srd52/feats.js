@@ -25,8 +25,8 @@ export const feats = [
     spellPick: { lists: ["cleric", "druid", "wizard"], abilities: ["int", "wis", "cha"], cantrips: 2, level1: 1 },
   },
   {
-    id: "savage-attacker", name: "Savage Attacker", category: "origin", tier: "manual", source: "SRD 5.2.1", checked: true,
-    text: "Once a turn, when you hit with a weapon, roll its damage dice twice and use either result. The engine rolls once; the DM applies the second roll.",
+    id: "savage-attacker", name: "Savage Attacker", category: "origin", tier: "assist", source: "SRD 5.2.1", checked: true,
+    text: "Once a turn, when you hit with a weapon, roll its damage dice twice and use either result. The engine rolls the weapon's dice twice on your first weapon hit each turn and takes the higher total, which is always the better choice; dice other features add are rolled once.",
   },
   {
     id: "skilled", name: "Skilled", category: "origin", repeatable: true, tier: "auto", source: "SRD 5.2.1", checked: true,

@@ -2412,6 +2412,16 @@ export function resolveAttack(s, e, t, atk0, ev, extra = {}, { brutal = null, cu
   const casts = extra.opportunity || extra.reaction ? [] : hitStage(s, e, t, atk, crit, ev, onHit);
   const rs = [roll(s, atk.damage, { crit })];
   const notes = [];
+  // Savage Attacker (SRD 5.2.1, origin feat): once a turn, on a hit with a weapon, the weapon's damage dice are rolled twice and either roll is used. The player's choice is always the higher
+  // total, so the engine takes it for them; only `atk.damage` is rolled twice, never the dice other features add. Outside a fight there is no turn to count, as with Sneak Attack's flag.
+  const savageKey = `savage:${e.id}`;
+  if (!atk.spell && !isUnarmed(atk) && e.feats?.some((f) => f.id === 'feat-savage-attacker') && !s.encounter?.flags[savageKey] && rs[0].rolls.length) {
+    const second = roll(s, atk.damage, { crit }), first = rs[0];
+    if (s.encounter) s.encounter.flags[savageKey] = true;
+    const better = second.total > first.total ? second : first;
+    rs[0] = better;
+    notes.push(`Savage Attacker: the weapon's damage rolled twice, ${first.total} and ${second.total}; ${better.total} used`);
+  }
   const extras = boost.used.map((x) => { const r = roll(s, x.dice, { crit }); notes.push(`${x.name}: +${x.dice} ${x.type}${x.uses !== undefined ? ` (${Math.max(0, boost.left(x))} left)` : ''}`); return { amount: r.total, type: x.type, dice: r.dice, bonus: r.bonus, by: e.id }; });
   if (brutal) { rs.push(roll(s, brutal.dice, { crit })); notes.push(`Brutal Strike: ${brutal.name}`); }
   // `critDie` (the 2014 Half-Orc's Savage Attacks): on a Critical Hit with a weapon, more of the weapon's own damage die, rolled once each (not doubled), added to the extra damage.
