@@ -256,3 +256,40 @@ test("in a fight the shift is on the caster's own turn, and a caster with too li
   assert.equal(json(s), after);
   assert.equal(s.entities[id].pos.z, 0);
 });
+
+test("Befuddlement bars the Magic action: the caster may shift itself (part of its move), not another creature", () => {
+  const s = game(), id = spawn(s, { q: -10, r: 0 });
+  ok(cast(s, id));
+  const fx = s.effects.find((x) => x.spell === "levitate");
+  fx.parts.push({ target: "wizard", noCast: { save: "wis", dc: 10, days: 1, next: 0 } });
+  const before = json(s), r = shift(s, 5);
+  assert.equal(r.ok, false);
+  assert.match(r.error, /Magic action/);
+  assert.equal(json(s), before);
+  const me = game(), w = ok(cast(me, "wizard"));
+  me.effects.find((x) => x.spell === "levitate").parts.push({ target: "wizard", noCast: { save: "wis", dc: 10, days: 1, next: 0 } });
+  ok(shift(me, 5));
+  assert.equal(me.entities.wizard.pos.z, 25);
+  assert.ok(w.ok);
+});
+
+test("a creature held by Levitate that tries to move is told which spell holds it, not Reverse Gravity", () => {
+  const s = game(), id = spawn(s, { q: -2, r: 0 });
+  ok(cast(s, id));
+  const r = apply(s, { type: "move", actor: id, to: { q: -3, r: 0 } }, DM);
+  assert.equal(r.ok, false);
+  assert.match(r.error, /held aloft by Levitate/);
+});
+
+test("the caster dropped to 0 Hit Points ends the spell and the target floats gently down: no damage, not Prone", () => {
+  const s = game(), id = spawn(s, { q: -10, r: 0 });
+  ok(cast(s, id));
+  ok(shift(s, 20));
+  assert.equal(s.entities[id].pos.z, 40);
+  const r = ok(apply(s, { type: "setHp", actor: "wizard", hp: 0 }, DM));
+  assert.equal(s.effects.some((x) => x.spell === "levitate"), false, "the spell ended");
+  assert.equal(s.entities[id].pos.z, 0);
+  assert.equal(damageTo(r, id), 0);
+  assert.ok(!s.entities[id].cond.prone);
+  assert.ok(!r.events.some((e) => e.type === "fell"));
+});

@@ -950,7 +950,7 @@ function againSpell(s, a, ctx, ev) {
   // Befuddlement: a later action whose time is `action` is a Magic action ("you can take a Magic action": Moonbeam, Call Lightning, Sunbeam, Vampiric Touch, Eyebite, Dispel Evil and Good), so it is barred before anything is spent; a Bonus Action one (Heat Metal) is not.
   if (again.bolts === true) return againBolts(s, a, ctx, ev, e, fx);
   const laterTime = a.other === true && again.other && typeof again.other === 'object' ? (again.other.time ?? again.time) : again.time;
-  if (laterTime === 'action') magicBar(s, e);
+  if (laterTime === 'action' && again.shift !== true) magicBar(s, e);      // a shift is barred only when it is a Magic action: the caster shifting itself is part of its move (`againShift`)
   if (again.turn === true) return againTurn(s, a, ctx, ev, e, fx, sp);
   if (again.shift === true) return againShift(s, a, ctx, ev, e, fx, sp, again);
   if (again.move !== undefined) return againMove(s, a, ctx, ev, e, fx, sp, again);
@@ -1126,6 +1126,7 @@ function againShift(s, a, ctx, ev, e, fx, sp, again) {
     need(s, e, again.time);
     if (again.time === 'action' && s.encounter.flags[`surge:${e.id}`] && s.encounter.flags[`magic:${e.id}`]) fail('The extra action from Action Surge can\'t be used for a Magic action.');
   }
+  if (!self) magicBar(s, e);
   if (!self) {
     const range = typeof sp.range === 'number' ? rangeAt(sp.def, e.level) : sp.range, now = apartAt(s, e, e.pos, t, { ...t.pos, z: (t.pos.z ?? 0) + dz });
     now * FT <= range || fail(`${t.name} would be ${ft(now)} away: ${fx.name} reaches ${range} ft.`);
