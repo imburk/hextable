@@ -255,7 +255,7 @@ async function table(browser, url, label0, hostOpts, playerOpts, tag) {
         await waitShown(host, '.pm-pack[data-pack="sample"]');
         await wait(player, () => window.hextable.packs.built.includes('sample'));
         const l = await host.textContent('.pm-pack[data-pack="sample"]');
-        if (!/34 spells/.test(l)) throw new Error(l);
+        if (!/35 spells/.test(l)) throw new Error(l);
         await shot(host, `homebrew-manager-${tag}`);
       });
       await run.do('the same file again says the table has it; a lower version is no update', async () => {
@@ -579,7 +579,7 @@ async function solo(browser, url, label0, opts, tag) {
         await page.click('#pm-go');
         await waitShown(page, '.pm-pack[data-pack="sample"]');
         const l = await page.textContent('.pm-pack[data-pack="sample"]');
-        if (!/34 spells/.test(l)) throw new Error(l);
+        if (!/35 spells/.test(l)) throw new Error(l);
         const kept = JSON.parse(await stored());
         if (kept.length !== 1 || kept[0].id !== 'sample' || !kept[0].data?.spells) throw new Error('not kept');
         const st = await page.evaluate(() => ({ named: window.hextable.state.packs.map((p) => p.id), built: window.hextable.packs.built, installed: window.hextable.packs.installed }));
