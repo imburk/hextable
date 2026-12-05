@@ -5780,3 +5780,62 @@ const staged = (state) => twin({
 });
 test("adventure: an encounter of a module staged and not revealed (alive) is sent to players the same as none", () => { staged("alive"); });
 test("adventure: an encounter of a module staged and not revealed (dead) is sent to players the same as none", () => { staged("dead"); });
+
+// ---- Calm Emotions (#1340; docs/specs/rules-expansion.md, "Build notes: Calm Emotions"): a Humanoid the party does not know of, in the Sphere, fails its save ----
+// It stands in a region the party has not explored. Cast for immunity it carries two parts of the spell's effect; cast for indifference the DM is told of it by name (a `named` manual line, which is the DM's
+// alone: sent to players, this fails). Alive, dead before the cast (caught by nothing), and taken out of the game by the DM while the spell lasts (`gone`); `ends`: the caster then ends the spell itself.
+// Two leaks found here are older than the spell and not its own (view.js and engine/dm.js): #1345 and #1346, each a `todo` twin below.
+const calmEmotions = (choice, state, ends = false) => twin({
+  players: ["Pat"],
+  setup(w) {
+    const s = w.state;
+    for (const id of Object.keys(s.entities)) if (s.entities[id].side !== "party") delete s.entities[id];
+    for (const k of Object.keys(s.map.levels[0].tiles)) s.map.levels[0].tiles[k] = { t: "grass" };
+    s.map.regions.push({ id: "vault", name: "The vault", level: s.map.levels[0].id, hexes: Object.keys(s.map.levels[0].tiles).filter((k) => Number(k.split(",")[0]) >= 5), revealed: false });
+    w.must({ type: "setting", key: "autoEngage", value: false });
+    for (const [id, q, r] of [["fighter", -8, 0], ["rogue", -8, 1], ["cleric", -1, 0], ["wizard", -8, 2]]) w.must({ type: "place", actor: id, to: { q, r } });
+    const c = s.entities.cleric;
+    Object.assign(c, { owner: w.ids.Pat, ownerName: "Pat", spells: [...c.spells, "calm-emotions"], slots: { ...c.slots, 2: 2 }, slotsMax: { ...c.slotsMax, 2: 2 } });
+    c.abil.wis = 30;                                             // a save DC no creature with Charisma 1 can meet: whatever is rolled, the hidden one fails
+    w.putIn();
+    w.must({ type: "startEncounter", center: { q: -1, r: 0 }, radius: 3 });
+    turnOf(w, "cleric");
+  },
+  steps: [
+    { by: "Pat", act: { type: "cast", actor: "cleric", spell: "calm-emotions", slot: 2, hex: { q: 4, r: 0 }, choice } },
+    (w) => {                                                     // in the world with the creature, alive: it really was caught and failed, so the twin is not vacuous
+      const g = byName(w, "Ghost"), fx = w.state.effects.find((x) => x.spell === "calm-emotions");
+      assert.ok(fx, "the spell lasts in both worlds");
+      if (!g || g.dead) return assert.equal(fx.parts.filter((p) => p.modifier).length, 0);
+      assert.equal(fx.parts.filter((p) => p.target === g.id && p.modifier?.on === "condition" && p.modifier.op === "immune").length, choice === "immunity" ? 2 : 0);
+    },
+    ...(state === "gone" ? [{ by: "dm", act: (w) => ({ type: "remove", actor: byName(w, "Ghost")?.id ?? "nobody" }), allowError: true }] : []),
+    { by: "Pat", act: (w) => ({ type: "endTurn", actor: current(w.state) }), allowError: true },
+    { by: "Pat", act: (w) => ({ type: "endTurn", actor: current(w.state) }), allowError: true },
+    ...(ends ? [{ by: "Pat", act: (w) => ({ type: "endEffect", actor: "cleric", effect: w.state.effects.find((x) => x.spell === "calm-emotions")?.id }), allowError: true }] : []),
+  ],
+}, {
+  hide: (w) => {
+    w.must({ type: "spawn", monster: "bandit", at: { q: 6, r: 0 }, name: "Ghost" });
+    const g = byName(w, "Ghost");
+    g.abil.cha = 1;
+    if (state === "dead") Object.assign(g, { hp: 0, dead: true });
+  },
+  plain: (w) => { burn(w, { q: 6, r: 0 }); },
+});
+const calmChecked = (choice, state, ends) => {
+  const { plain, hidden } = calmEmotions(choice, state, ends);
+  const told = (r) => (JSON.stringify(r.raw.dm).match(/Ghost: failed its save against Calm Emotions/g) ?? []).length;
+  assert.equal(told(plain), 0);
+  if (choice === "indifference" && state !== "dead") assert.ok(told(hidden) >= 1, "the hidden case happened: the DM was told of the hidden Humanoid by name");
+  else assert.equal(told(hidden), 0);
+  assert.ok(!JSON.stringify(hidden.raw.Pat).includes("Ghost"), "Pat was sent nothing of it");
+};
+for (const choice of ["immunity", "indifference"]) for (const state of ["alive", "dead"]) {
+  test(`calm emotions (${choice}): a Humanoid in a region the party has not explored (${state}), in the Sphere, changes nothing a player is sent`, () => { calmChecked(choice, state); });
+}
+// Cast for indifference the hidden one carries no part of the effect, so its leaving and the caster's own ending of the spell are sent the same.
+test("calm emotions (indifference): the hidden Humanoid is taken out of the game by the DM while the spell lasts, and the caster ends the spell: sent the same as with nobody there", () => { calmChecked("indifference", "gone", true); });
+test("calm emotions (indifference): the caster ends the spell that named a hidden Humanoid to the DM: sent the same as with nobody there", () => { calmChecked("indifference", "alive", true); });
+test("calm emotions (immunity): the caster ends the spell that had parts on a hidden Humanoid: sent the same as with nobody there", { todo: "#1345: view.js words the `why` of an effectEnd \"it ended\" when a target is hidden, and \"<caster> ended it\" with nobody there" }, () => { calmChecked("immunity", "alive", true); });
+test("calm emotions (immunity): the hidden Humanoid that carries its parts is taken out of the game by the DM: sent the same as with nobody there", { todo: "#1346: the DM's `remove` ends the whole effect that had a part on the creature removed" }, () => { calmChecked("immunity", "gone"); });
