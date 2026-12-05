@@ -3996,6 +3996,24 @@ test("teleportation circle (twin 3): a party that steps into a portal that canno
   assert.ok(!/could not be taken through/.test(JSON.stringify(hidden.raw.Pat)) && !/could not be taken through/.test(JSON.stringify(hidden.raw.Sam)), "no player is");
   assert.ok(/Sixteen places hold changes/.test(JSON.stringify(hidden.raw.dm)) && !/Sixteen places/.test(JSON.stringify(hidden.raw.Pat) + JSON.stringify(hidden.raw.Sam)), "the cap is what stopped it, and the DM alone is told so");
 });
+// A creature the party does not know of crosses into a place nobody has visited, at the edge of the cap of parked places: it takes the sixteenth slot, and the party's next trip that must park a place is refused
+// where it would not be without it. DEBT W78 (9), #1322. (The monster is queued by hand: a monster's own paths avoid the portal.)
+test("teleportation circle (twin 9): a hidden monster crossing into an unvisited place at the cap does not change whether the party can travel next", { todo: "#1322: the crossing takes a parked slot a player can feel" }, () => {
+  const fill = (w) => { const rec = w.state.parked.tavern; delete w.state.parked.tavern; for (let i = 0; i < 15; i++) w.state.parked[`filler${i}`] = structuredClone(rec); };
+  const sendGhost = (w) => {
+    if (w.variant === "hidden") {
+      w.must({ type: "spawn", monster: "goblin-warrior", at: { q: -3, r: 4 }, name: "Ghost", hidden: true });
+      w.state.crossing = [{ id: byName(w, "Ghost").id, fx: w.state.effects.find((x) => x.portal).id }];
+    }
+    return { type: "setting", key: "autoEngage", value: false };
+  };
+  const { hidden } = twin(portalWorld([
+    castPortal(),
+    { by: "dm", act: sendGhost },
+    { by: "dm", act: { type: "loadMap", node: "cellar", entry: "circle" }, allowError: true },
+  ], { setup: (w) => { w.putIn?.(); } }), { hide: fill, plain: fill });
+  assert.ok(hidden.w.state.parked.tavern, "the hidden monster is in the tavern");
+});
 // A monster casts it (the DM sends the cast): its portal is hidden, and where it lies is told to nobody; the party walks past in both worlds.
 test("teleportation circle (twin 4): a visible monster casts it through apply(); where its hidden portal lies is not told by the cast or by the party walking past", () => {
   const goblin = (w) => {

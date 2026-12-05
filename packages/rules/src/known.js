@@ -64,7 +64,9 @@ export const sigilsOf = (s, id) => {
 // in play or in any parked place keeps its list, and so does a dead one (it may be revived). An old save's lists of missing creatures are not swept on load.
 export function pruneSigils(s) {
   if (!isRec(s?.world) || !isRec(s.world.sigils)) return;
-  const here = (id) => own(s.entities, id) || Object.values(isRec(s.parked) ? s.parked : {}).some((r) => isRec(r?.entities) && own(r.entities, id));
+  // Present: in play, in a parked place, or held in a master's pocket dimension (`pocket`, resolve.js: a dismissed familiar is in neither `entities`).
+  const held = (ents, id) => isRec(ents) && (own(ents, id) || Object.values(ents).some((m) => isRec(m) && isRec(m.pocket) && own(m.pocket, id)));
+  const here = (id) => held(s.entities, id) || Object.values(isRec(s.parked) ? s.parked : {}).some((r) => held(r?.entities, id));
   for (const id of Object.keys(s.world.sigils)) if (!here(id)) delete s.world.sigils[id];
   if (!Object.keys(s.world.sigils).length) delete s.world.sigils;
 }

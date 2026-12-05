@@ -13,7 +13,7 @@ import {
   nodeOf, parkedBattles, parkedOf, pinOf, placeName, newRecord, setPin, STALE_CHOICES, staleQuestion, TRAVEL_LIMITS,
 } from '../places.js';
 import { indexProblem } from '../worldpack.js';
-import { showPlace as makeKnown, sigilsOf, sigilText } from '../known.js';
+import { showPlace as makeKnown, sigilsOf, sigilText, pruneSigils } from '../known.js';
 import { unknown } from '../vision.js';
 import { able, control, ent, fail, up } from './shared.js';
 import { lookAround, nearObject, objectOf, unfollow } from './world.js';
@@ -255,6 +255,7 @@ export function arrive(s, a, ev, { to, ids, entry = null, pin = null, portal = f
     for (const x of gone) LEAVING.add(x);      // they are about to be deleted: no `afterEnd` runs on them
     try { for (const fx of [...effectsOf(s)]) endEffect(s, ev, fx, 'the party moved on'); } finally { for (const x of gone) LEAVING.delete(x); }
     for (const x of gone) delete s.entities[x];
+    pruneSigils(s);
   }
   // the stale answer, the place parked and the target brought into play (a parked one catches up),
   const rec = t.rec;

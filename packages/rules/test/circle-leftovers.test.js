@@ -52,12 +52,46 @@ test("remove takes a creature's sigil list with it; another's stays; a dead crea
   assert.equal(s.world.sigils, undefined);
 });
 
-test("a creature parked in another place keeps its list when the party's place changes", () => {
+test("a creature parked in another place keeps its list; a list of a creature that is nowhere is swept at the next removal", () => {
   const s = game();
   ok(apply(s, { type: "sigil", who: "fighter", node: "tavern", entry: "circle" }, DM));
   ok(apply(s, { type: "place", actor: "fighter", node: "tavern" }, DM));
+  assert.equal(s.entities.fighter, undefined);
+  s.world.sigils.ghost = [{ node: "tavern", entry: "circle" }];       // a stray list, as an old save may hold
   ok(apply(s, { type: "remove", actor: "rogue" }, DM));
   assert.equal(sigilsOf(s, "fighter").length, 1);
+  assert.equal(s.world.sigils.ghost, undefined);
+});
+
+test("a familiar in its master's pocket dimension keeps its list when another creature is removed", () => {
+  const s = game();
+  ok(apply(s, { type: "spawn", monster: "goblin-warrior", at: { q: -9, r: 4 }, name: "Imp" }, DM));
+  const id = Object.values(s.entities).find((e) => e.name === "Imp").id;
+  ok(apply(s, { type: "bond", actor: id, to: "wizard", kind: "familiar" }, DM));
+  s.entities[id].bond.source ??= "find-familiar";
+  ok(apply(s, { type: "sigil", who: id, node: "tavern", entry: "circle" }, DM));
+  ok(apply(s, { type: "dismiss", actor: "wizard", id }, DM));
+  assert.equal(s.entities[id], undefined);
+  assert.ok(s.entities.wizard.pocket?.[id], "it is in the pocket dimension");
+  ok(apply(s, { type: "remove", actor: "rogue" }, DM));
+  assert.equal(sigilsOf(s, id).length, 1);
+  ok(apply(s, { type: "recall", actor: "wizard", id, at: { q: -9, r: 4 } }, DM));
+  assert.equal(sigilsOf(s, id).length, 1);
+});
+
+test("a map the party moves on from (loadMap with a map, and a loadMap to a node from a map that is no place) takes the left creatures' lists with it", () => {
+  const p = pack();
+  const s = game();
+  const monster = (name) => { ok(apply(s, { type: "spawn", monster: "goblin-warrior", at: { q: -9, r: 4 }, name }, DM)); const id = Object.values(s.entities).find((e) => e.name === name).id; ok(apply(s, { type: "sigil", who: id, node: "tavern", entry: "circle" }, DM)); return id; };
+  const a = monster("One");
+  ok(apply(s, { type: "loadMap", map: structuredClone(p.maps["keep-map"]) }, DM));
+  assert.equal(s.place, null);
+  assert.equal(s.entities[a], undefined);
+  assert.equal(s.world.sigils?.[a], undefined);
+  const b = monster("Two");
+  ok(apply(s, { type: "loadMap", node: "tavern", entry: "door" }, DM));
+  assert.equal(s.entities[b], undefined);
+  assert.equal(s.world.sigils?.[b], undefined);
 });
 
 test("a monster stepping onto a portal crosses into a place nobody has visited with ctx.nodeMap; without it the DM is told and it stays", () => {
