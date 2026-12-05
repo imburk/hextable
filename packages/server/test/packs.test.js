@@ -15,6 +15,7 @@ import { derive } from "../../rules/src/derive.js";
 import { current, makeEntity } from "../../rules/src/engine.js";
 import { createReceiver } from "../../rules/src/patch.js";
 import { createTables, MAX_PACK_BYTES, MAX_PACK_TEXT_BYTES, packForPlayer, PLAYER_PACK_KINDS, sanitizePacks, usesIn, vetPacks } from "../src/tables.js";
+import { mayRead } from "../src/assets-http.js";
 import { startServer, stopAll } from "./helpers.js";
 
 after(stopAll);
@@ -475,10 +476,10 @@ test("every call that reads content for a table goes through the one scoped wrap
   for (const name of readdirSync(dir)) {
     if (name === "tables.js" || !name.endsWith(".js")) continue;
     const other = strip(readFileSync(new URL(name, dir), "utf8"));
-    // KNOWN: assets-http.js builds `view(table.state, ...)` outside the wrapper to learn which files a member may fetch (DEBT, #391). It reads
-    // only asset references, so a missing homebrew id costs nothing; moving it behind the wrapper is a change to that file.
-    for (const m of other.matchAll(/from\s+"([^"]*rules[^"]*)"/g)) assert.ok(/handouts\.js$/.test(m[1]) || (name === "assets-http.js" && /view\.js$/.test(m[1])), `${name} imports ${m[1]}: only tables.js may read the engine`);
+    for (const m of other.matchAll(/from\s+"([^"]*rules[^"]*)"/g)) assert.ok(/handouts\.js$/.test(m[1]), `${name} imports ${m[1]}: only tables.js may read the engine`);
   }
+  // No server file calls `view(` itself: assets-http.js asks `tables.viewOf`, which is the wrapped one.
+  for (const name of readdirSync(dir)) if (name !== "tables.js" && name.endsWith(".js")) assert.doesNotMatch(strip(readFileSync(new URL(name, dir), "utf8")), /(?<![.\w])view\s*\(/, `${name} calls view( outside the wrapper`);
   // The handler dispatch is scoped too, and `pack` is the one that is not (it changes the packs; each of its engine calls is scoped).
   assert.match(src, /scoped\(table, \(\) => \{ handle\(msg\); \}\)/);
   assert.match(src, /function sit\(t, m(, extra)?\) \{ scoped\(t,/);           // `extra`: fields added to the DM's own welcome (dm-desks.md); seating stays scoped
@@ -1093,5 +1094,27 @@ test("L4: an update may not drop an entry the earlier version had: undo cannot b
   assert.deepEqual(t.packs, []);
   add(dm, slim);
   assert.equal(t.packs[0].id, "ember-folk");
+  clean();
+});
+
+// ---------- a member's file list is worked out inside the table's homebrew (T44) ----------
+test("viewOf is the view a member is sent, and the files a player may fetch come from it with a homebrew monster in play", () => {
+  const tables = createTables({ seed: () => 5 });
+  const { dm, player, code } = seated(tables);
+  add(dm, EMBER());
+  const t = play(tables, code);
+  const tiles = { "30,0": { t: "stone" }, "31,0": { t: "stone" } }, file = "A".repeat(22);
+  dm.say({ t: "act", action: { type: "mapEdit", ops: [{ op: "level", level: { id: "cellar", name: "Cellar", z: -20, tiles, image: { asset: file, feet: [20, 10], origin: [0, 0] } } },
+    { op: "region", region: { id: "crypt", name: "Crypt", level: "cellar", hexes: Object.keys(tiles) } }] } });
+  dm.say({ t: "act", action: { type: "revealRegion", region: "crypt", revealed: true } });
+  dm.say({ t: "act", action: { type: "spawn", monster: WRAITH, at: { q: 30, r: 0 } } });
+  assert.equal(dm.count("error"), 0, dm.last("error")?.error);
+  assert.ok(Object.values(t.state.entities).some((e) => e.tpl === WRAITH), "the homebrew monster is placed");
+  const who = tables.member(code, player.last("welcome").token);
+  assert.ok(who);
+  const v = tables.viewOf(who.table, who.member);
+  assert.equal(v.map.levels.find((l) => l.id === "cellar")?.image.asset, file, "the player is sent the level with its picture");
+  assert.equal(mayRead(tables, who.table, who.member, file), true);
+  assert.equal(mayRead(tables, who.table, who.member, "B".repeat(22)), false);
   clean();
 });
