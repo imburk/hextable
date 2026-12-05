@@ -58,8 +58,9 @@ test("the fighter's features at levels 7 to 15 appear at their levels, and the r
   assert.equal(feat(12, "indomitable").uses.max, 1);
   assert.equal(feat(13, "indomitable").uses.max, 2);
   assert.equal(feat(17, "indomitable").uses.max, 3);
-  // Tactical Master and Heroic Warrior wait on Weapon Mastery and Heroic Inspiration: manual, granting nothing.
-  for (const id of ["tactical-master", "heroic-warrior"]) { const f = feat(15, id); assert.equal(f.tier, "manual"); assert.equal(f.action, undefined); }
+  // Tactical Master waits on Weapon Mastery: manual, granting nothing. Heroic Warrior's gain is the engine's (#1309; test/heroic-inspiration.test.js): assist, granting nothing else.
+  { const f = feat(15, "tactical-master"); assert.equal(f.tier, "manual"); assert.equal(f.action, undefined); }
+  { const f = feat(15, "heroic-warrior"); assert.equal(f.tier, "assist"); assert.equal(f.action, undefined); }
 });
 
 test("Indomitable: a failed save is rolled again with the Fighter level added, the new roll stands, and a use is spent", () => {

@@ -261,8 +261,8 @@ export const species = [
     id: "human", name: "Human", source: "SRD 5.2.1", checked: true, tier: "manual", type: "humanoid", sizes: ["medium", "small"], speed: 30,
     text: "Adaptable and ambitious people of every land, Medium or Small.",
     features: [
-      { id: "resourceful", name: "Resourceful", level: 1, tier: "manual", checked: true,
-        text: "You gain Heroic Inspiration whenever you finish a Long Rest. The engine has no Heroic Inspiration yet; the DM keeps track of it." },
+      { id: "resourceful", name: "Resourceful", level: 1, tier: "assist", checked: true,
+        text: "You gain Heroic Inspiration whenever you finish a Long Rest. The engine gives it when the DM's Long Rest ends and shows it on the sheet, but does not spend it: the player rerolls a die by hand and the DM takes it off." },
       { id: "skillful", name: "Skillful", level: 1, tier: "auto", checked: true, text: "Proficiency in one skill of your choice.", grants: { skills: { n: 1, from: "any" } } },
       { id: "versatile", name: "Versatile", level: 1, tier: "auto", checked: true, feat: "origin",
         text: "An Origin feat of your choice (Skilled is suggested), taken in the sheet's place for the species' Origin feat." },

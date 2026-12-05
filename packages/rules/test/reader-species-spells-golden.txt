@@ -146,10 +146,10 @@ A character names it on its sheet. Its traits come in at the character level (it
 The sheet picks the size: Medium or Small (Medium when it names none).
 The character's Speed is 30 feet from the species: a sheet that also gives a Speed of its own is refused.
 3 traits, in the order of the character level at which each comes in:
-Level 1: "Resourceful" (tier manual: the DM plays it, and the engine only shows its text).
+Level 1: "Resourceful" (tier assist: the engine plays what is listed here, and the DM plays the rest).
   It claims to be checked against the rules text. A table refuses that: only the DM marks content as checked.
   It is always on. The engine applies nothing for it.
-  The engine does not do this; the DM does this: "You gain Heroic Inspiration whenever you finish a Long Rest. The engine has no Heroic Inspiration yet; the DM keeps track of it."
+  Beyond the lines above, the DM does this: "You gain Heroic Inspiration whenever you finish a Long Rest. The engine gives it when the DM's Long Rest ends and shows it on the sheet, but does not spend it: the player rerolls a die by hand and the DM takes it off."
 Level 1: "Skillful" (tier auto: the engine plays all of it).
   It claims to be checked against the rules text. A table refuses that: only the DM marks content as checked.
   The character gets what follows (the engine makes these a feature of the character, as for a class's own features).
@@ -157,8 +157,8 @@ Level 1: "Skillful" (tier auto: the engine plays all of it).
 Level 1: "Versatile" (tier auto: the engine plays all of it).
   It claims to be checked against the rules text. A table refuses that: only the DM marks content as checked.
   It is a place for an Origin feat: the sheet takes one feat of the Origin category there (the place "species"), and the engine plays that feat as any other. A species without such a trait has no such place.
-2 of 3 features are played entirely by the engine (2 auto, 0 assist, 1 manual).
+2 of 3 features are played entirely by the engine (2 auto, 1 assist, 0 manual).
 Tier: manual (at least one trait is the DM's to play; each trait says which). It is the lowest tier among its traits, every lineage option's counted.
 Marked as checked against the rules text.
 If the pack is not at the table, a character that names this species keeps the name and has none of its traits; the DM is told.
-DM: "Resourceful": "You gain Heroic Inspiration whenever you finish a Long Rest. The engine has no Heroic Inspiration yet; the DM keeps track of it."
+DM: "Resourceful": "You gain Heroic Inspiration whenever you finish a Long Rest. The engine gives it when the DM's Long Rest ends and shows it on the sheet, but does not spend it: the player rerolls a die by hand and the DM takes it off."
