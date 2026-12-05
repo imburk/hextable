@@ -176,6 +176,12 @@ const SENSE2 = [
   { pre: (s) => { store(s); apply(s, { type: "buy", actor: "fighter", shop: "s1", line: "rope", split: true }, DM); }, a: { type: "chipIn", actor: "rogue", shop: "s1", joint: "j1", share: 10 } },
   { pre: (s) => { store(s); apply(s, { type: "give", actor: "fighter", item: "Rope" }, DM); }, a: { type: "sell", actor: "fighter", shop: "s1", item: "Rope" } },
   { pre: (s) => apply(s, { type: "openShop", kind: "loot", name: "Box" }, DM), a: (s) => { apply(s, { type: "shopEdit", shop: "s1", coins: { gp: 4 } }, DM); return { type: "take", shop: "s1", split: ["fighter", "rogue"] }; } },
+  // Adventure modules (stage A2): a module in the campaign (added as the table adds it, `server: true`), then an encounter staged, the party
+  // taken to one of its maps (a new map put in whole, as loadMap does: COPY_ON_WRITE), an item edited and the module retired.
+  { pre: (s) => { ok(apply(s, { type: "campaign", add: MODULE }, SERVER)); }, a: { type: "stage", encounter: "mill/rats", creatures: [{ monster: "giant-rat", at: { q: -2, r: -2 } }] } },
+  { pre: (s) => { ok(apply(s, { type: "campaign", add: MODULE }, SERVER)); }, a: { type: "stage", begin: "mill", map: "yard", doc: newMap({ id: "yard", name: "Yard", starts: [{ q: 0, r: 0 }], levels: [{ id: "ground", name: "Ground", z: 0, tiles: Object.fromEntries(H.range({ q: 0, r: 0 }, 4).map((h) => [H.col(h), { t: "grass" }])) }] }) } },
+  { pre: (s) => { ok(apply(s, { type: "campaign", add: MODULE }, SERVER)); }, a: { type: "prep", module: "mill", item: "npcs/miller", set: { roleplay: "Lies." } } },
+  { pre: (s) => { ok(apply(s, { type: "campaign", add: MODULE }, SERVER)); }, a: { type: "retire", module: "mill" } },
 ];
 const lcg = (n) => () => (n = (Math.imul(n, 1103515245) + 12345) >>> 0) / 4294967296;
 const HEX = [{ q: 0, r: 0 }, { q: 2, r: 1 }, { q: -1, r: 0 }, { q: 2, r: 0 }, { q: 4, r: -1 }, { q: 1, r: 1, z: 0 }];
@@ -195,7 +201,11 @@ const KEYS = Object.keys(POOL);
 // `water` (tides.js, #849) changes the terrain, but only by putting a new `map` with new `levels` in whole (the frozen terrain here proves it writes nothing in place), so
 // the restore copy that holds the old terrain by reference is still sound. Listing it in engine.js's TERRAIN_ACTIONS (which the issue did not allow) is the lead's call.
 // `hitWall` (#976) lowers a panel's Hit Points by putting a new `walls` array with a new record in `map`, and removes a broken panel with `editMap` (a clone): nothing is written in place.
-const COPY_ON_WRITE = new Set(["water", "hitWall"]);
+// `stage` (adventure modules, A2): its `begin` form puts the module's map in play whole, through `loadMap`'s own path (a new document, never the
+// old terrain written to), as a module map is a map loaded; listed here rather than in engine.js's TERRAIN_ACTIONS, as `water` is.
+const COPY_ON_WRITE = new Set(["water", "hitWall", "stage"]);
+const SERVER = { role: "dm", server: true };
+const MODULE = { alias: "mill", id: "mill", version: 1, hash: `sha256:${"0".repeat(64)}`, title: "The Mill", by: "Tests", licence: { name: "CC0-1.0", attribution: "Tests." } };
 
 // Fuzz: for each type, many payloads built from the pools.
 function payloads(type, n, R) {
@@ -236,7 +246,7 @@ test("no action type outside TERRAIN_ACTIONS changes the terrain: every type pla
   // The types the scripted payloads never got accepted (they need a built sheet, a waiting question, a reward, a scene, a spell's lasting effect or a
   // companion of a spell): only their refusals were played with the terrain frozen; the static scan below covers what they could do.
   const never = ACTION_TYPES.filter((x) => !accepted.has(x) && !TERRAIN_ACTIONS.has(x));
-  const KNOWN = ["rollHp", "rerollHp", "rerollAbilityScore", "attack", "reactions", "hitChoices", "endEffect", "moveZone","feature", "hide", "addCharacter", "editCharacter", "setSheet", "refresh", "levelUp", "equip", "shield", "attune", "conclusion", "scene", "sceneNpc", "sceneChronicle", "companionOrder", "command", "dismiss", "recall", "react", "offer", "admit", "decline", "stabilize", "spendHitDie", "closeRest"];
+  const KNOWN = ["rollHp", "rerollHp", "rerollAbilityScore", "attack", "reactions", "hitChoices", "endEffect", "moveZone","feature", "hide", "addCharacter", "editCharacter", "setSheet", "refresh", "levelUp", "equip", "shield", "attune", "conclusion", "scene", "sceneNpc", "sceneChronicle", "companionOrder", "command", "dismiss", "recall", "react", "offer", "admit", "decline", "stabilize", "spendHitDie", "closeRest", "campaign"];      // `campaign` is the table's own (ctx.server); a payload here is refused, and a `pre` above plays it
   assert.deepEqual(never.filter((x) => !KNOWN.includes(x)), [], "an action type that used to be reached is no longer: extend the payloads");
   assert.ok(accepted.size >= 25, `the payloads were accepted for ${accepted.size} action types`);
 });

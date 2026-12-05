@@ -2,25 +2,25 @@
 // and placing creatures, regions, objects, map edits and loading, light, conditions and Hit Points,
 // handouts and scenes, and table settings.
 import { glyphFx, glyphsBroken, isGlyph } from './glyphs.js';
-import { gridOf, col } from '../grid.js';
-import { CONTENT, MONSTERS, SPELLS, summonTemplate } from '../content/index.js';
+import { gridOf, col, parse } from '../grid.js';
+import { CONTENT, MONSTERS, SPELLS, summonTemplate, TILES } from '../content/index.js';
 import { effectsOf, endEffect, LEAVING, useUp } from '../durations.js';
-import { FT, landing, overlapAt, regionAt, SQUARE_RANGES, surfaces, under } from '../space.js';
-import { LIGHTS } from '../content/lights.js';
+import { FT, ground, landing, overlapAt, regionAt, SQUARE_RANGES, surfaces, under } from '../space.js';
+import { AMBIENT, LIGHTS } from '../content/lights.js';
 import { copyPacks, packsProblem } from '../content/packs.js';
-import { lintMap, migrateMap } from '../map.js';
+import { lintMap, mapDeltaShape, migrateMap } from '../map.js';
 import { waterChange } from '../tides.js';
 import { arrivalSpots, marchOrder, setPin } from '../places.js';
 import { loadNode, placeIn } from './travel.js';
 import { pruneSigils } from '../known.js';
-import { handoutActions } from '../handouts.js';
+import { campaignRef, handoutActions } from '../handouts.js';
 import { sceneActions } from '../scenes.js';
 import { SIGHT_RULES, tileSent, unknown } from '../vision.js';
 import { SQUARE_COVERS } from '../sight.js';
 import { barriers, objectDef } from '../walls.js';
 import { conditionDef, immuneTo } from '../modifiers.js';
 import { ARENA_RADIUS, control, current, ent, fail, inFight, living, pocketOf, spot, up } from './shared.js';
-import { airspace, AREA_FILLS, editMap, bringIn, DIAGONALS, joinEncounter, lookAround, objectName, objectOf, placeCreature, reveal, revealRegion, setObject, summonCaster, unfollow, unhide } from './world.js';
+import { airspace, AREA_FILLS, editMap, bringIn, DIAGONALS, fitsOn, joinEncounter, lookAround, objectName, objectOf, placeCreature, reveal, revealRegion, setObject, summonCaster, unfollow, unhide } from './world.js';
 import { condition, GRANTS, grantOf, heal, letGo, resistFailure, savingThrow } from './rolls.js';
 import { ABILITIES, DAMAGE_TYPES } from '../content/schema.js';
 import { roll } from '../rng.js';
@@ -588,3 +588,359 @@ export const SETTING_TEXT = {
   },
 };
 
+// ---------- placing a module's creatures (docs/specs/adventure-module.md, Decision 3) ----------
+// `stage` places an encounter with these, and adventure.js's linter checks a module with the same ones (it imports them
+// from here: this module may not import adventure.js, which imports engine.js).
+const quote = (s) => (typeof s === 'string' ? `"${s.length > 60 ? `${s.slice(0, 60)}...` : s}"` : `<${s === null ? 'null' : Array.isArray(s) ? 'list' : typeof s}>`);
+// What is worked out about one map while creatures are placed on it: its barriers, and for each region and size which of
+// the region's cells a creature can stand on (found lazily, cell by cell, and kept). It lives for one `lintAdventure` call
+// or one `placeIn` call and no longer, so an edited map is never read through a stale copy.
+export const newPlacing = (map) => ({ B: barriers(map), stand: new Map() });
+// Where a creature of this body could stand with its anchor on this cell (a level's cell): the floor in that column
+// nearest the level's own surface, standable and with room for its whole footprint, as `spawn` checks it
+// (engine/world.js, placeCreature; the tests here are the same ones). Null if it cannot. It does not look at who stands there.
+function standAt(map, B, body, level, h) {
+  const tile = level.tiles[col(h)];
+  if (!tile) return null;
+  const to = landing(map, { q: h.q, r: h.r, z: level.z + (tile.h ?? 0) });
+  const g = to && ground(map, to);
+  if (!g || TILES[g.tile.t].cost === Infinity) return null;
+  return fitsOn(map, body, to, B) ? to : null;
+}
+export function placeWith(P, map, region, bodies, taken) {
+  const r = (Array.isArray(map?.regions) ? map.regions : []).find((x) => x && x.id === region);
+  if (!r) return { ok: false, error: `Region ${quote(region)} is not a region of this map.`, placed: 0 };
+  const level = map.levels.find((l) => l.id === r.level), G = gridOf(map);
+  // Every body has an id: `overlapAt` treats two creatures with none as a riding pair sharing a space.
+  const there = taken.map((t, i) => ({ id: `t${i}`, size: t.size, pos: t.pos })), at = [];
+  const next = new Map();                         // size -> where to go on looking: what failed for a size still fails for it
+  for (const body of bodies) {
+    const ck = `${region}|${body.size}`;
+    let memo = P.stand.get(ck);
+    if (!memo) P.stand.set(ck, memo = []);
+    const mine = { id: 'new', size: body.size };
+    let i = next.get(body.size) ?? 0, found = null;
+    for (; i < r.hexes.length; i++) {
+      if (memo[i] === undefined) memo[i] = standAt(map, P.B, body, level, parse(r.hexes[i]));
+      if (memo[i] && !there.some((o) => overlapAt(o, o.pos, mine, memo[i], G))) { found = memo[i]; break; }
+    }
+    if (!found) return { ok: false, error: `The region ${quote(region)} has room for ${at.length} of the ${bodies.length} creatures; the rest would not fit.`, placed: at.length };
+    next.set(body.size, i + 1);
+    at.push(found);
+    there.push({ id: `p${there.length}`, size: body.size, pos: found });
+  }
+  return { ok: true, at };
+}
+// Sets down `bodies` (each `{ size }`) on the cells of a region, in the order of the region's cell list, each at the first
+// cell where it can stand and nobody (of `taken`, `{ size, pos }`, or set down before it) is in its way: no dice, so the
+// same module places the same way every time. Returns { ok: true, at: [position...] } or { ok: false, error, placed }:
+// too few cells is a problem to report, never a quiet move. Works out everything afresh from the map as given.
+export function placeInRegion(map, region, bodies, taken = []) {
+  return placeWith(newPlacing(map), map, region, bodies, taken);
+}
+// One creature on one cell of a level.
+export function placeAt(P, map, level, h, body, taken) {
+  const to = standAt(map, P.B, body, level, h), G = gridOf(map);
+  if (!to) return { ok: false, error: `Nothing of that size can stand at ${h.q},${h.r} on level ${quote(level.id)}.` };
+  if (taken.some((o, i) => overlapAt({ id: `t${i}`, ...o }, o.pos, { id: 'new', ...body }, to, G))) return { ok: false, error: `The cell ${h.q},${h.r} is taken by another creature.` };
+  return { ok: true, at: [to] };
+}
+
+// ---------- the campaign: adventure modules added to a game (docs/specs/adventure-module.md, Decisions 3, 7, 8 and 11; stage A2) ----------
+// `s.campaign = { order: [alias...], current: alias | null, modules: { [alias]: record } }`. A record is a few hundred bytes: what the
+// module is (id, edition, hash, title, credit, level range), how it stands (added, begun, retired; missing when the table lacks its file),
+// the table's progress in it (`staged`, `entered`, `opened`) and the table's changes relative to it (`delta`: `maps`, how each of its maps
+// was left; `prep`, the DM's edits to its prepared items). Never a module's text, maps or pictures: the table keeps those beside the game.
+// Everything here is DM-only; a player is sent the credits alone (view.js). The engine never reads a module: what it places, opens or
+// loads comes in the action, filled by the table from its own copy (adventure.js, `fillStage`).
+export const CAMPAIGN_LIMITS = Object.freeze({ modules: 20, alias: 40, prep: 1000, mapDeltaBytes: 8 * 1024 * 1024, creatures: 40, encounters: 200, title: 80, name: 60, by: 200, attribution: 500, srd: 1000, text: 2000 });
+export const emptyCampaign = () => ({ order: [], current: null, modules: {} });
+const KEBAB = /^[a-z0-9]+(-[a-z0-9]+)*$/;
+const kebab = (v, max = CAMPAIGN_LIMITS.alias) => typeof v === 'string' && v.length <= max && KEBAB.test(v);
+const isRec = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
+const HASH = /^sha256:[0-9a-f]{64}$/;
+// Text the DM or a module gives: plain, with no control character (a line break and a tab only in a long text) and no direction override.
+const HIDES = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f\u2028\u2029\u202a-\u202e\u2066-\u2069]/;
+const words = (v, max, long = false) => typeof v === 'string' && v.trim().length > 0 && [...v].length <= max && !HIDES.test(long ? v : v.replace(/[\n\r\t]/g, '\u0000'));
+const campaignOf = (s) => (isRec(s.campaign) && Array.isArray(s.campaign.order) && isRec(s.campaign.modules) ? s.campaign : (s.campaign = emptyCampaign()));
+const moduleOf = (s, alias) => (kebab(alias) && isRec(s.campaign?.modules) && Object.hasOwn(s.campaign.modules, alias) ? s.campaign.modules[alias] : null);
+// Whether a module may be staged into or edited: not retired, and (for what needs its file) not missing.
+function usable(rec, file) {
+  rec.status !== 'retired' || fail(`${rec.title} is retired.`);
+  !(file && rec.missing) || fail(`${rec.title} is not on this table; add it again.`);
+}
+// The size of every module's map deltas together.
+const deltaTotal = (c) => Object.values(c.modules).reduce((n, r) => n + JSON.stringify(r.delta?.maps ?? {}).length, 0);
+// What a module record says of itself, checked: from the server's `campaign { add }` and `{ update }`.
+function identity(x) {
+  isRec(x) || fail('A module record is { alias, id, version, hash, title, by, licence, level? }.');
+  kebab(x.id) || fail('A module\'s id is lower-case letters and digits joined by single hyphens, at most 40 letters.');
+  (Number.isInteger(x.version) && x.version >= 1 && x.version <= 1e6) || fail('A module\'s edition is a whole number of 1 or more.');
+  (typeof x.hash === 'string' && HASH.test(x.hash)) || fail('A module\'s hash is "sha256:" and 64 hex digits.');
+  words(x.title, CAMPAIGN_LIMITS.title) || fail(`A module's title is text of at most ${CAMPAIGN_LIMITS.title} letters.`);
+  words(x.by, CAMPAIGN_LIMITS.by) || fail(`A module's author line is text of at most ${CAMPAIGN_LIMITS.by} letters.`);
+  const l = x.licence;
+  (isRec(l) && typeof l.name === 'string' && /^[A-Za-z0-9.+-]{1,40}$/.test(l.name) && words(l.attribution, CAMPAIGN_LIMITS.attribution, true) && (l.srd === undefined || words(l.srd, CAMPAIGN_LIMITS.srd, true))) || fail('A module\'s licence is { name, attribution, srd? }.');
+  const v = x.level;
+  (v === undefined || (isRec(v) && ['start', 'min', 'max'].every((k) => Number.isInteger(v[k]) && v[k] >= 1 && v[k] <= 20) && v.min <= v.start && v.start <= v.max)) || fail('A module\'s level range is { start, min, max }, levels 1 to 20.');
+  return { id: x.id, version: x.version, hash: x.hash, title: x.title, by: x.by, licence: { name: l.name, attribution: l.attribution, ...(l.srd !== undefined ? { srd: l.srd } : {}) }, ...(v ? { level: { start: v.start, min: v.min, max: v.max } } : {}) };
+}
+// A delta as a record holds it, checked: `{ maps: { [map id]: { edition, ops } }, prep: { 'section/id': { set?, removed? } } }`.
+const PREP_SECTIONS = ['scenes', 'npcs', 'handouts', 'notes', 'encounters'];
+// What `prep` may change of an item, and how: a text of at most so many letters, or one of a few values. The rest of an item (its
+// picture, who is in a scene, an encounter's creatures and places) is not edited by `prep` in this build (DEBT).
+export const PREP_FIELDS = {
+  scenes: { title: 80, notes: 2000, readAloud: 2000 },
+  npcs: { name: 60, roleplay: 2000 },
+  handouts: { title: 80, text: 2000 },
+  notes: { title: 80, readAloud: 2000, dm: 2000 },
+  encounters: { name: 60, tactics: 2000, stage: ['start', 'dm'] },
+};
+const LONG = new Set(['notes', 'readAloud', 'roleplay', 'text', 'dm', 'tactics']);
+function prepValueOk(section, field, v) {
+  const rule = PREP_FIELDS[section]?.[field];
+  if (rule === undefined || !Object.hasOwn(PREP_FIELDS[section], field)) return false;
+  return Array.isArray(rule) ? rule.includes(v) : words(v, rule, LONG.has(field));
+}
+export function deltaProblem(d) {
+  if (!isRec(d) || Object.keys(d).some((k) => k !== 'maps' && k !== 'prep') || !isRec(d.maps) || !isRec(d.prep)) return 'A module\'s delta is { maps, prep }.';
+  for (const [id, m] of Object.entries(d.maps)) {
+    if (!kebab(id) || !isRec(m) || Object.keys(m).sort().join() !== 'edition,ops' || !(Number.isInteger(m.edition) && m.edition >= 1)) return `The delta of the map "${String(id).slice(0, 40)}" is not { edition, ops }.`;
+    const p = mapDeltaShape(m);
+    if (p) return p;
+  }
+  const items = Object.entries(d.prep);
+  if (items.length > CAMPAIGN_LIMITS.prep) return `A module holds at most ${CAMPAIGN_LIMITS.prep} edits.`;
+  for (const [item, e] of items) {
+    const [section, id, more] = item.split('/');
+    if (more !== undefined || !PREP_SECTIONS.includes(section) || !kebab(id)) return `"${item.slice(0, 60)}" is not an item of a module.`;
+    if (!isRec(e) || Object.keys(e).some((k) => k !== 'set' && k !== 'removed') || (e.removed !== undefined && e.removed !== true) || (e.set !== undefined && !isRec(e.set))) return `The edit of ${item} is not { set, removed }.`;
+    for (const [f, v] of Object.entries(e.set ?? {})) if (!prepValueOk(section, f, v)) return `The edit of ${item} changes "${String(f).slice(0, 40)}" to what it cannot hold.`;
+  }
+  return null;
+}
+const freshRecord = (alias, who, s) => ({ alias, ...who, status: 'added', added: s.clock ?? 0, begun: null, retired: null, missing: false, staged: {}, entered: [], opened: [], delta: { maps: {}, prep: {} } });
+const nameOrId = (v, id) => (words(v, CAMPAIGN_LIMITS.name) ? v : id);
+
+// Stage one encounter of a module: every creature placed, or none (the first that cannot stand is the refusal). Checked as `spawn` checks a
+// creature, each marked with the encounter's campaign id (`enc`, DM-only), at most 40. `a`: { encounter, creatures, name?, map?, again? }.
+function stageEncounter(s, a, ev, begun = null) {
+  const ref = campaignRef(s, a.encounter) ?? fail('No such encounter in this campaign.');
+  begun === null || ref.alias === begun || fail('An encounter staged as the party goes to a module is one of that module.');
+  usable(ref.rec, true);
+  !s.map?.holding || fail('This is not a battle map: there is nowhere to place them.');
+  a.map === undefined || a.map === null || (a.map === s.map?.from) || fail(`That encounter is on a map of ${ref.rec.title} that is not in play.`);
+  const name = nameOrId(a.name, ref.id);
+  a.name === undefined || words(a.name, CAMPAIGN_LIMITS.name) || fail(`An encounter's name is text of at most ${CAMPAIGN_LIMITS.name} letters.`);
+  (a.again === undefined || typeof a.again === 'boolean') || fail('`again` is true or false.');
+  !Object.hasOwn(ref.rec.staged, ref.id) || a.again === true || fail(`${name} was staged already. Stage it again with again: true.`);
+  const cs = a.creatures;
+  (Array.isArray(cs) && cs.length >= 1 && cs.length <= CAMPAIGN_LIMITS.creatures) || fail(`An encounter has 1 to ${CAMPAIGN_LIMITS.creatures} creatures.`);
+  let total = 0;
+  const groups = cs.map((c) => {
+    isRec(c) || fail('A creature is { monster, at, count?, hidden?, name? }.');
+    const tpl = (typeof c.monster === 'string' && Object.hasOwn(MONSTERS, c.monster) && MONSTERS[c.monster]) || fail(`No such monster "${String(c.monster).slice(0, 40)}".`);
+    const n = c.count === undefined ? 1 : c.count;
+    (Number.isInteger(n) && n >= 1 && n <= CAMPAIGN_LIMITS.creatures) || fail(`A count is a whole number, 1 to ${CAMPAIGN_LIMITS.creatures}.`);
+    total += n;
+    (c.hidden === undefined || typeof c.hidden === 'boolean') || fail('`hidden` is true or false.');
+    c.name === undefined || words(c.name, CAMPAIGN_LIMITS.name) || fail(`A creature's name is text of at most ${CAMPAIGN_LIMITS.name} letters.`);
+    isRec(c.at) || fail('Say where they stand: a cell { level?, q, r } or a region { region }.');
+    if (c.at.region === undefined) { (Number.isInteger(c.at.q) && Number.isInteger(c.at.r) && (c.at.level === undefined || typeof c.at.level === 'string')) || fail('A cell is { level?, q, r }.'); n === 1 || fail('A cell holds one creature; use a region for a group.'); }
+    else typeof c.at.region === 'string' || fail('A region is named by its id.');
+    return { c, tpl, n };
+  });
+  total <= CAMPAIGN_LIMITS.creatures || fail(`An encounter has at most ${CAMPAIGN_LIMITS.creatures} creatures; this one has ${total}.`);
+  // Where each stands: worked out for all before anything is placed. Every creature on the map is in the way, as for `spawn`.
+  const P = newPlacing(s.map), set = living(s).map((e) => ({ size: e.size ?? 'medium', pos: e.pos })), at = [];
+  for (const { c, tpl, n } of groups) {
+    const body = Array.from({ length: n }, () => ({ size: tpl.size ?? 'medium' }));
+    let r;
+    if (c.at.region !== undefined) r = placeWith(P, s.map, c.at.region, body, set);
+    else {
+      const level = s.map.levels.find((l) => (c.at.level === undefined || l.id === c.at.level) && l.tiles[col(c.at)]);
+      r = level ? placeAt(P, s.map, level, { q: c.at.q, r: c.at.r }, body[0], set) : { ok: false, error: `There is no ground at ${c.at.q},${c.at.r}.` };
+    }
+    r.ok || fail(`${name} cannot be placed: ${r.error} Nothing was placed.`);
+    r.at.forEach((pos) => { set.push({ size: body[0].size, pos }); at.push({ c, tpl, pos }); });
+  }
+  const ids = [];
+  for (const { c, tpl, pos } of at) {
+    const id = `m${++s.seq}`, k = Object.values(s.entities).filter((o) => o.tpl === c.monster).length + 1;
+    s.entities[id] = makeEntity(tpl, { id, tpl: c.monster, name: c.name || `${tpl.name} ${k}`, pos: { q: pos.q, r: pos.r, z: pos.z }, ...(c.hidden ? { hidden: true } : {}), enc: a.encounter });
+    ids.push(id);
+    ev.push({ type: 'spawned', id });
+    noteRuns(s, s.entities[id], 'added');
+    if (s.encounter?.arena[col(pos)]) joinEncounter(s, s.entities[id], ev);
+  }
+  ref.rec.staged[ref.id] = (ref.rec.staged[ref.id] ?? 0) + 1;
+  ev.push({ type: 'staged', encounter: a.encounter, name, ids });
+  lookAround(s, ev);
+}
+
+// `stage { begin: alias, map, doc, entry?, light?, scene?, encounters?, left? }`: the party goes to a module's map (Decision 11). The
+// table fills it from its copy of the module (adventure.js, `fillStage`): `map` the module's map id, `doc` the map document (the module's
+// map with the table's delta for it applied), `light` the start light (on first entry only), `scene` the start scene to open, `encounters`
+// the start encounters not yet staged, `left` how the map in play is left when it came from a module ({ map: campaign id, edition, ops }).
+function begin(s, a, ctx, ev) {
+  const c = campaignOf(s), rec = moduleOf(s, a.begin) ?? fail('No such module in this campaign.'), alias = a.begin;
+  usable(rec, true);
+  !s.encounter || fail('The party cannot go to another module in the middle of a fight.');
+  !s.journey || fail('The party is on a journey: end it first.');
+  kebab(a.map) || fail('Name the map of the module to go to.');
+  isRec(a.doc) || fail(`The map of ${rec.title} is not in the action: the table fills it from the module.`);
+  const target = `${alias}/${a.map}`;
+  s.map?.from !== target || fail('The party is on that map already.');
+  a.entry === undefined || typeof a.entry === 'string' || fail('Name an entry by its id.');
+  a.light === undefined || (isRec(a.light) && Object.entries(a.light).every(([k, v]) => typeof k === 'string' && AMBIENT.includes(v))) || fail(`Light is given by level: ${AMBIENT.join(', ')}.`);
+  const enc = a.encounters ?? [];
+  (Array.isArray(enc) && enc.length <= CAMPAIGN_LIMITS.encounters) || fail('The encounters to stage are a list.');
+  const sc = a.scene;
+  sc === undefined || (isRec(sc) && kebab(sc.id) && (sc.present === undefined || (Array.isArray(sc.present) && sc.present.every(isRec)))) || fail('A scene to open is { id, title, image?, present? }.');
+  // The map left: kept as a delta when it came from a module, replaced as `loadMap` replaces it when it did not.
+  const from = typeof s.map?.from === 'string' ? campaignRef(s, s.map.from) : null;
+  let leftOps = null;
+  if (from) {
+    const l = a.left;
+    (isRec(l) && l.map === s.map.from) || fail(`The map in play is one of ${from.rec.title}; how the party left it goes with the step (the table fills it).`);
+    l.edition === from.rec.version || fail(`How the party left the map was taken on another edition of ${from.rec.title}.`);
+    const bad = mapDeltaShape(l);
+    bad === null || fail(bad);
+    leftOps = structuredClone(l.ops);
+  } else a.left === undefined || a.left === null || fail('The map in play is not a module\'s: there is nothing of it to keep.');
+  const doc = structuredClone(a.doc);
+  for (const [lv, v] of Object.entries(a.light ?? {})) {
+    const level = Array.isArray(doc.levels) ? doc.levels.find((x) => isRec(x) && x.id === lv) : null;
+    level || fail(`The map has no level "${lv.slice(0, 40)}" to light.`);
+    level.light = v;
+  }
+  doc.from = target;
+  // Creatures that are not the party stay on the map left, and the engine keeps no map of creatures (until travel's parking): the DM is told
+  // who is not kept, never left to find out.
+  const behind = Object.values(s.entities).filter((e) => e.side !== 'party' && !e.dead);
+  if (from) {
+    from.rec.delta.maps[from.id] = { edition: a.left.edition, ops: leftOps };
+    deltaTotal(c) <= CAMPAIGN_LIMITS.mapDeltaBytes || fail(`What is kept of the maps the party has left would pass ${CAMPAIGN_LIMITS.mapDeltaBytes / (1024 * 1024)} MB in this campaign. Forget how an older map was left first.`);
+  }
+  const oldName = s.map?.name ?? 'the map';
+  handlers.loadMap(s, { type: 'loadMap', map: doc, ...(a.entry !== undefined ? { entry: a.entry } : {}) }, ctx, ev);
+  if (behind.length) ev.push({ type: 'manual', actor: null, name: 'Left behind', partial: true, text: `${behind.length === 1 ? 'One creature was' : `${behind.length} creatures were`} left on ${oldName} and ${behind.length === 1 ? 'is' : 'are'} not kept: ${behind.map((e) => e.name).join(', ')}. ${from ? `The map itself is kept as the party left it, in ${from.rec.title}.` : 'The map is not kept either.'} Stage or add them again if the party goes back.` });
+  for (const e of enc) { isRec(e) || fail('An encounter to stage is { encounter, creatures, name? }.'); stageEncounter(s, { ...e, map: target, again: false }, ev, alias); }
+  if (sc) {
+    if (s.scene) handlers.endScene(s, { type: 'endScene' }, ctx, ev);
+    handlers.scene(s, { type: 'scene', scene: { title: sc.title, ...(sc.image !== undefined ? { image: sc.image } : {}), open: true, from: `${alias}/${sc.id}` } }, ctx, ev);
+    for (const p of sc.present ?? []) handlers.sceneNpc(s, { type: 'sceneNpc', npc: { name: p.name, ...(p.portrait !== undefined ? { portrait: p.portrait } : {}), ...(p.notes !== undefined ? { notes: p.notes } : {}) } }, ctx, ev);
+  }
+  c.current = alias;
+  if (rec.status === 'added') rec.status = 'begun';
+  rec.begun ??= s.clock ?? 0;
+  if (!rec.entered.includes(a.map)) rec.entered.push(a.map);
+  ev.push({ type: 'begun', module: alias, title: rec.title, map: a.map });
+}
+
+const campaignHandlers = {
+  // { type: 'campaign', add: record } | { update: { alias, ...record, delta } } | { remove: alias } | { missing: alias, value }. The table's own
+  // (the server, or the solo game's transport) after it has kept or let go of the module's files: `ctx.server` is set by them and by nothing a
+  // client sends. Outside the undo set (history.js): adding a module cannot be undone; it can be retired.
+  campaign(s, a, ctx, ev) {
+    (ctx.server === true && ctx.role === 'dm') || fail('Modules are added, updated and removed by the table, with the module\'s file.');
+    const c = campaignOf(s);
+    const forms = ['add', 'update', 'remove', 'missing'].filter((k) => a[k] !== undefined);
+    forms.length === 1 || fail('Say what to do: add, update, remove or missing.');
+    if (a.add !== undefined) {
+      const alias = a.add?.alias;
+      kebab(alias) || fail('An alias is lower-case letters and digits joined by single hyphens, at most 40 letters.');
+      !Object.hasOwn(c.modules, alias) || fail(`The alias "${alias}" is used in this campaign.`);
+      c.order.length < CAMPAIGN_LIMITS.modules || fail(`A campaign holds at most ${CAMPAIGN_LIMITS.modules} modules.`);
+      const who = identity(a.add);
+      const same = Object.values(c.modules).find((r) => r.id === who.id && r.hash === who.hash);
+      !same || fail(`${same.title}, edition ${same.version}, is already in this campaign.`);
+      c.modules[alias] = freshRecord(alias, who, s);
+      c.order.push(alias);
+      ev.push({ type: 'campaign', change: 'added', module: alias, title: who.title, text: `${who.title} was added to the campaign. Adding a module cannot be undone; you can retire it.` });
+      return;
+    }
+    if (a.update !== undefined) {
+      const u = a.update, rec = moduleOf(s, u?.alias) ?? fail('No such module in this campaign.');
+      const who = identity(u);
+      who.id === rec.id || fail('An update is a new edition of the same module.');
+      who.version >= rec.version || fail(`This campaign holds edition ${rec.version} of ${rec.title}; an older edition cannot replace it.`);
+      who.version !== rec.version || who.hash === rec.hash || fail('This is not the edition this campaign holds.');
+      who.version !== rec.version || fail(`${rec.title}, edition ${rec.version}, is already in this campaign.`);
+      const d = u.delta === undefined ? rec.delta : u.delta, bad = deltaProblem(d);
+      bad === null || fail(bad);
+      Object.assign(rec, who, { delta: structuredClone(d), missing: false });
+      if (!who.level) delete rec.level;
+      ev.push({ type: 'campaign', change: 'updated', module: rec.alias, title: rec.title, text: `${rec.title} is now edition ${rec.version} in this campaign.` });
+      return;
+    }
+    if (a.remove !== undefined) {
+      const rec = moduleOf(s, a.remove) ?? fail('No such module in this campaign.'), alias = rec.alias, mine = (v) => typeof v === 'string' && v.startsWith(`${alias}/`);
+      const used = rec.status !== 'added' || Object.keys(rec.staged).length || rec.entered.length || rec.opened.length || Object.keys(rec.delta.maps).length || Object.keys(rec.delta.prep).length || c.current === alias
+        || (s.handouts ?? []).some((h) => mine(h.from)) || mine(s.scene?.from) || mine(s.map?.from) || Object.values(s.entities).some((e) => mine(e.enc));
+      !used || fail(`${rec.title} has been used at this table: retire it instead.`);
+      delete c.modules[alias];
+      c.order = c.order.filter((x) => x !== alias);
+      ev.push({ type: 'campaign', change: 'removed', module: alias, title: rec.title, text: `${rec.title} was removed from the campaign.` });
+      return;
+    }
+    const rec = moduleOf(s, a.missing) ?? fail('No such module in this campaign.');
+    typeof a.value === 'boolean' || fail('`value` is true or false.');
+    rec.missing !== a.value || fail(a.value ? `${rec.title} is already marked missing.` : `${rec.title} is not marked missing.`);
+    rec.missing = a.value;
+    ev.push({ type: 'campaign', change: a.value ? 'missing' : 'found', module: rec.alias, title: rec.title, text: a.value ? `${rec.title} is not on this table; add it again.` : `${rec.title} is on this table again.` });
+  },
+  // { type: 'stage', encounter: 'alias/id', creatures, name?, map?, again? } places an encounter of a module (Decision 3);
+  // { type: 'stage', begin: alias, ... } takes the party to a module (Decision 11; `begin`, above). The DM's; one undo step.
+  stage(s, a, ctx, ev) {
+    ctx.role === 'dm' || fail('Only the DM can stage a module\'s encounters.');
+    if (a.begin !== undefined) return begin(s, a, ctx, ev);
+    stageEncounter(s, a, ev);
+  },
+  // { type: 'prep', module: alias, item: 'section/id', set?: { field: value | null }, removed?: true | false }: the DM's edit, in play, of an item a
+  // module prepared (Decision 11, "Deltas"), kept in the module's `delta.prep`. A field set to null goes back to the module's; `removed: false`
+  // brings back an item taken out. Only what PREP_FIELDS lists may be changed. The engine does not hold the module, so it does not know
+  // whether the item is in it: the table checks that against its copy, and an edition update rebases what is kept (adventure.js).
+  prep(s, a, ctx, ev) {
+    ctx.role === 'dm' || fail('Only the DM can edit a module.');
+    const rec = moduleOf(s, a.module) ?? fail('No such module in this campaign.');
+    usable(rec, false);
+    const [section, id, more] = typeof a.item === 'string' ? a.item.split('/') : [];
+    (more === undefined && Object.hasOwn(PREP_FIELDS, section ?? '') && kebab(id)) || fail(`Name the item as section/id, the section one of ${Object.keys(PREP_FIELDS).join(', ')}.`);
+    (a.set !== undefined || a.removed !== undefined) || fail('Say what to change: set, or removed.');
+    a.set === undefined || isRec(a.set) || fail('`set` is { field: value }.');
+    a.removed === undefined || typeof a.removed === 'boolean' || fail('`removed` is true or false.');
+    const had = rec.delta.prep[a.item], next = { set: { ...(had?.set ?? {}) }, ...(had?.removed ? { removed: true } : {}) };
+    for (const [f, v] of Object.entries(a.set ?? {})) {
+      Object.hasOwn(PREP_FIELDS[section], f) || fail(`The ${f} of ${section} is not something the panel edits in this build.`);
+      if (v === null) { delete next.set[f]; continue; }
+      prepValueOk(section, f, v) || fail(Array.isArray(PREP_FIELDS[section][f]) ? `${f} can be ${PREP_FIELDS[section][f].join(' or ')}.` : `${f} is text of at most ${PREP_FIELDS[section][f]} letters.`);
+      next.set[f] = v;
+    }
+    if (a.removed === true) next.removed = true; else if (a.removed === false) delete next.removed;
+    if (!Object.keys(next.set).length) delete next.set;
+    const empty = !next.set && !next.removed;
+    JSON.stringify(had ?? null) !== JSON.stringify(empty ? null : next) || fail('That changes nothing.');
+    empty || had || Object.keys(rec.delta.prep).length < CAMPAIGN_LIMITS.prep || fail(`A module holds at most ${CAMPAIGN_LIMITS.prep} edits.`);
+    if (empty) delete rec.delta.prep[a.item]; else rec.delta.prep[a.item] = next;
+    ev.push({ type: 'prepped', module: rec.alias, item: a.item });
+  },
+  // { type: 'retire', module: alias, back?: true }: a module leaves the campaign without anything of it going (Decision 11): its creatures,
+  // handouts, scenes, the map in play, its deltas and its files stay; `stage` and `prep` on it are refused. `back: true` makes it active again.
+  retire(s, a, ctx, ev) {
+    ctx.role === 'dm' || fail('Only the DM can retire a module.');
+    const rec = moduleOf(s, a.module) ?? fail('No such module in this campaign.');
+    a.back === undefined || typeof a.back === 'boolean' || fail('`back` is true or false.');
+    if (a.back === true) {
+      rec.status === 'retired' || fail(`${rec.title} is not retired.`);
+      rec.status = rec.begun === null ? 'added' : 'begun';
+      rec.retired = null;
+    } else {
+      rec.status !== 'retired' || fail(`${rec.title} is retired already.`);
+      rec.status = 'retired';
+      rec.retired = s.clock ?? 0;
+    }
+    ev.push({ type: 'retired', module: rec.alias, title: rec.title, back: a.back === true });
+  },
+};
+Object.assign(handlers, campaignHandlers);

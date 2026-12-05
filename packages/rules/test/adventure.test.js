@@ -692,3 +692,249 @@ test("a pile's contents are checked as the engine reads them: records, ids, name
   for (const bad of [-1, 1.5, "3", 101, { toString: 1 }]) refused(withContents([{ id: "a1", item: "longsword", charges: bad }]), /charges that are not a whole number/, at);
   clean(withContents([{ id: "a1", item: "longsword", charges: 0 }, { id: "a2", name: "é".repeat(60) }]), at);
 });
+
+// ---------- stage A2: the campaign in the state, `stage`, `prep`, `retire`, `campaign`, `startAdventure` ----------
+import { fillStage, itemOf, moduleRecord, rewriteAssets, startAdventure } from "../src/adventure.js";
+import { apply } from "../src/engine.js";
+import { createHistory, describeStep, mark, undoable } from "../src/history.js";
+import { migrate, VERSION } from "../src/migrate.js";
+import { newGame } from "../src/scenario.js";
+
+const DM = { role: "dm", userId: "dm" }, SERVER = { role: "dm", server: true };
+const hashOf = (u) => sha(new TextEncoder().encode(canonical(u)));
+const must = (r) => { assert.ok(r.ok, r.error); return r; };
+const no = (r, words) => { assert.equal(r.ok, false, "refused"); if (words) assert.match(r.error, words); return r; };
+// A second module: the example under another id and title (its ids are its own, so they may be the same as the first's).
+const chapel = () => edit((m) => { m.module.id = "drowned-chapel"; m.module.title = "The Drowned Chapel"; });
+const add = (s, u, alias = u.manifest.module.id) => must(apply(s, { type: "campaign", add: moduleRecord(alias, u, hashOf(u)) }, SERVER));
+const begin = (s, mods, alias, more = {}) => apply(s, fillStage(s, mods, { type: "stage", begin: alias, ...more }), DM);
+const stageOf = (s, mods, encounter, more = {}) => apply(s, fillStage(s, mods, { type: "stage", encounter, ...more }), DM);
+const start = (opts = {}) => { const u = fresh(); return { u, s: startAdventure(u, 3, { hash: hashOf(u), ...opts }), mods: { "flooded-mill": modOf(u) } }; };
+// The table's copy of a module: its picture ids the table's (none here: the pictures are left out, as a lean copy's are).
+function modOf(u) { return { manifest: u.manifest, data: rewriteAssets(u.data, {}).data }; }
+const json = (x) => JSON.stringify(x);
+const foes = (s) => Object.values(s.entities).filter((e) => e.side !== "party");
+const sansCampaign = ({ campaign, timeline, ...rest }) => rest;
+
+test("startAdventure on the example: the clock, the dark cellar, the party at the start, six hidden rats placed the same way every time", () => {
+  const { s } = start();
+  assert.equal(s.version, VERSION);
+  assert.equal(s.clock, 1080);
+  assert.equal(s.map.id, "mill");
+  assert.equal(s.map.from, "flooded-mill/mill");
+  assert.equal(s.map.levels.find((l) => l.id === "cellar").light, "dark");
+  assert.equal(s.map.levels.find((l) => l.id === "ground").light, undefined);
+  const party = Object.values(s.entities).filter((e) => e.side === "party");
+  assert.equal(party.length, 4);
+  for (const e of party) assert.equal(e.pos.z, 0, `${e.name} stands on the mill floor`);
+  const rats = foes(s);
+  assert.equal(rats.length, 6);
+  for (const r of rats) { assert.equal(r.tpl, "giant-rat"); assert.equal(r.hidden, true); assert.equal(r.enc, "flooded-mill/cellar-rats"); assert.equal(r.pos.z, -10); }
+  assert.deepEqual(rats.map((r) => r.pos), foes(start().s).map((r) => r.pos), "the same places every time");
+  const rec = s.campaign.modules["flooded-mill"];
+  assert.deepEqual(s.campaign.order, ["flooded-mill"]);
+  assert.equal(s.campaign.current, "flooded-mill");
+  assert.deepEqual([rec.status, rec.version, rec.staged, rec.entered, rec.opened, rec.delta], ["begun", 1, { "cellar-rats": 1 }, ["mill"], ["gate"], { maps: {}, prep: {} }]);
+  assert.match(rec.hash, /^sha256:[0-9a-f]{64}$/);
+  assert.equal(s.scene.open, true);
+  assert.equal(s.scene.title, "At the mill gate");
+  assert.equal(s.scene.from, "flooded-mill/gate");
+  assert.deepEqual(s.scene.present.map((p) => p.name), ["Oswin the miller"]);
+  assert.equal(json(start().s), json(s), "a start is the same state every time");
+});
+
+test("startAdventure with pictures: the module's ids become the table's, and one the table lacks is left out", () => {
+  const { s } = start({ assets: { "a-gate": "table-gate-0001" } });
+  assert.equal(s.scene.image, "table-gate-0001");
+  assert.equal(s.scene.present[0].portrait, undefined, "Oswin's portrait was not given to the table");
+  const { dropped } = rewriteAssets(fresh().data, { "a-gate": "table-gate-0001" });
+  assert.deepEqual(dropped.sort(), ["a-ledger", "a-oswin"]);
+  assert.throws(() => startAdventure(edit((m) => { m.v = 2; }), 3, { hash: "0".repeat(64) }), /format 2/);
+  assert.throws(() => startAdventure(fresh(), 3, { hash: "0".repeat(64), party: [] }), /1 to 6/);
+});
+
+test("adding a second module to a game in play changes nothing but s.campaign (and one line for the DM)", () => {
+  const s = newGame(5);
+  assert.deepEqual(s.campaign, { order: [], current: null, modules: {} });
+  apply(s, { type: "move", actor: "fighter", to: { q: -5, r: 2 } }, DM);
+  const before = structuredClone(s);
+  add(s, fresh());
+  add(s, chapel());
+  assert.deepEqual(sansCampaign(s), sansCampaign(before));
+  assert.deepEqual(s.timeline.slice(0, before.timeline.length), before.timeline);
+  assert.deepEqual(s.timeline.slice(before.timeline.length).map((t) => t.type), ["campaign", "campaign"]);
+  assert.deepEqual(s.campaign.order, ["flooded-mill", "drowned-chapel"]);
+  assert.equal(s.campaign.current, null);
+  assert.equal(s.campaign.modules["drowned-chapel"].status, "added");
+  // The same module again, an alias taken, a client's own `campaign`: refused, nothing changed.
+  const was = json(s);
+  no(apply(s, { type: "campaign", add: moduleRecord("again", fresh(), hashOf(fresh())) }, SERVER), /already in this campaign/);
+  no(apply(s, { type: "campaign", add: moduleRecord("flooded-mill", chapel(), hashOf(chapel())) }, SERVER), /is used in this campaign/);
+  no(apply(s, { type: "campaign", add: moduleRecord("x/y", chapel(), hashOf(chapel())) }, SERVER), /alias/);
+  no(apply(s, { type: "campaign", add: moduleRecord("other", chapel(), hashOf(chapel())) }, DM), /by the table/);
+  no(apply(s, { type: "campaign", remove: "flooded-mill" }, { role: "player", userId: "p1", server: true }), /by the table/);
+  assert.equal(json(s), was);
+  assert.equal(undoable({ type: "campaign" }), false, "adding a module is outside the undo set");
+  assert.equal(undoable({ type: "stage" }), true);
+});
+
+test("stage: the goblins are four in the loft, all or none, one undo step that takes them all away", () => {
+  const { u, s, mods } = start();
+  const h = createHistory(), was = mark(s), r = must(stageOf(s, mods, "flooded-mill/loft-goblins"));
+  h.record(was, s, describeStep(fillStage(s, mods, { type: "stage", encounter: "flooded-mill/loft-goblins" }), r.events, was, s));
+  const gobs = foes(s).filter((e) => e.enc === "flooded-mill/loft-goblins");
+  assert.equal(gobs.length, 4);
+  assert.ok(gobs.every((g) => g.hidden && g.tpl === "goblin-warrior"));
+  assert.deepEqual(s.campaign.modules["flooded-mill"].staged, { "cellar-rats": 1, "loft-goblins": 1 });
+  const step = describeStep({ type: "stage", encounter: "flooded-mill/loft-goblins" }, r.events, was, s);
+  assert.equal(step.label, "The DM placed Goblins in the loft");
+  assert.equal(step.shown, null, "players are told nothing of hidden creatures placed");
+  // Again without `again`: refused. Again with it, the loft full: refused, nothing placed, nothing changed.
+  const full = json(s);
+  no(stageOf(s, mods, "flooded-mill/loft-goblins"), /staged already/);
+  no(stageOf(s, mods, "flooded-mill/loft-goblins", { again: true }), /cannot be placed: The region "loft" has room for 0 of the 4 creatures.*Nothing was placed/);
+  assert.equal(json(s), full);
+  // One goblin's room taken: still none placed.
+  h.undo(s);
+  assert.equal(foes(s).filter((e) => e.enc === "flooded-mill/loft-goblins").length, 0, "undo takes them all away");
+  assert.deepEqual(s.campaign.modules["flooded-mill"].staged, { "cellar-rats": 1 });
+  const loft = s.map.regions.find((x) => x.id === "loft").hexes[2].split(",").map(Number);
+  must(apply(s, { type: "spawn", monster: "wolf", at: { q: loft[0], r: loft[1] } }, DM));
+  const one = json(s);
+  no(stageOf(s, mods, "flooded-mill/loft-goblins"), /room for 3 of the 4/);
+  assert.equal(json(s), one);
+  // Not on the map in play, not in this campaign, a monster not in the pack: refused.
+  no(apply(s, { type: "stage", encounter: "flooded-mill/loft-goblins", map: "flooded-mill/elsewhere", creatures: [{ monster: "goblin-warrior", at: { region: "yard" } }] }, DM), /not in play/);
+  no(apply(s, { type: "stage", encounter: "nope/loft-goblins", creatures: [{ monster: "goblin-warrior", at: { region: "yard" } }] }, DM), /No such encounter/);
+  no(apply(s, { type: "stage", encounter: "flooded-mill/x", creatures: [{ monster: "giant-ratt", at: { region: "yard" } }] }, DM), /No such monster "giant-ratt"/);
+  no(apply(s, { type: "stage", encounter: "flooded-mill/x", creatures: [{ monster: "goblin-warrior", count: 41, at: { region: "yard" } }] }, DM), /1 to 40/);
+  no(apply(s, { type: "stage", encounter: "flooded-mill/x", creatures: [{ monster: "goblin-warrior", at: { region: "yard" } }] }, { role: "player", userId: "p1" }), /Only the DM/);
+  assert.equal(json(s), one);
+  void u;
+});
+
+test("two modules with an encounter of the same id: both staged, each creature marked with its own module's id", () => {
+  const { s, mods } = start();
+  const c = chapel();
+  add(s, c);
+  mods["drowned-chapel"] = modOf(c);
+  must(stageOf(s, mods, "flooded-mill/loft-goblins"));
+  must(apply(s, { type: "stage", encounter: "drowned-chapel/loft-goblins", creatures: [{ monster: "goblin-warrior", at: { region: "yard" } }] }, DM));
+  assert.equal(foes(s).filter((e) => e.enc === "flooded-mill/loft-goblins").length, 4);
+  assert.equal(foes(s).filter((e) => e.enc === "drowned-chapel/loft-goblins").length, 1);
+  assert.deepEqual(s.campaign.modules["drowned-chapel"].staged, { "loft-goblins": 1 });
+});
+
+test("begin into a second module writes the first map's delta, and coming back restores the map exactly", () => {
+  const { s, mods } = start();
+  const c = chapel();
+  add(s, c);
+  mods["drowned-chapel"] = modOf(c);
+  must(apply(s, { type: "endScene" }, DM));
+  for (const r of s.map.regions) if (!r.revealed) must(apply(s, { type: "revealRegion", region: r.id }, DM));
+  must(apply(s, { type: "setObject", object: "o1", state: "open" }, DM));
+  must(apply(s, { type: "mapEdit", ops: [{ op: "level", level: { id: "ground", name: "Mill floor (wet)" } }] }, DM));
+  const left = structuredClone(s.map);
+  const r = must(begin(s, mods, "drowned-chapel"));
+  const rec = s.campaign.modules["flooded-mill"];
+  assert.equal(rec.delta.maps.mill.edition, 1);
+  assert.ok(rec.delta.maps.mill.ops.length > 0);
+  assert.equal(s.map.from, "drowned-chapel/mill");
+  assert.equal(s.campaign.current, "drowned-chapel");
+  assert.ok(r.events.some((e) => e.type === "manual" && /6 creatures were left on The mill and are not kept/.test(e.text)), "the rats left behind are named to the DM");
+  assert.equal(foes(s).filter((e) => e.enc?.startsWith("drowned-chapel/")).length, 6, "the second module's start encounter is placed");
+  // Back to the mill: the map as it was left. Its rats are not staged again (staged), the gate scene not opened again (entered).
+  must(apply(s, { type: "endScene" }, DM));
+  must(begin(s, mods, "flooded-mill", { map: "mill" }));
+  assert.equal(json(s.map), json(left), "the map as the party left it");
+  assert.equal(foes(s).filter((e) => !e.dead).length, 0);
+  assert.equal(s.scene, null);
+  assert.ok(s.campaign.modules["drowned-chapel"].delta.maps.mill, "and the chapel's map was kept as it was left");
+  // On the map already, during a fight, without its fill: refused.
+  no(begin(s, mods, "flooded-mill", { map: "mill" }), /on that map already/);
+  no(apply(s, { type: "stage", begin: "drowned-chapel", map: "mill" }, DM), /not in the action/);
+  no(apply(s, { type: "stage", begin: "drowned-chapel", map: "mill", doc: c.data.maps.mill }, DM), /how the party left it goes with the step/);
+});
+
+test("retire, bring back, remove, missing: what each allows and refuses", () => {
+  const { s, mods } = start();
+  const c = chapel();
+  add(s, c);
+  mods["drowned-chapel"] = modOf(c);
+  must(apply(s, { type: "retire", module: "flooded-mill" }, DM));
+  const rec = s.campaign.modules["flooded-mill"];
+  assert.equal(rec.status, "retired");
+  assert.equal(foes(s).length, 6, "nothing in play changes");
+  const was = json(s);
+  no(stageOf(s, mods, "flooded-mill/loft-goblins"), /The Flooded Mill is retired/);
+  no(apply(s, { type: "prep", module: "flooded-mill", item: "npcs/miller", set: { roleplay: "x" } }, DM), /retired/);
+  no(apply(s, { type: "retire", module: "flooded-mill" }, DM), /retired already/);
+  assert.equal(json(s), was);
+  must(apply(s, { type: "retire", module: "flooded-mill", back: true }, DM));
+  assert.deepEqual([rec.status, rec.retired], ["begun", null]);
+  // Remove: only a module nothing has used.
+  no(apply(s, { type: "campaign", remove: "flooded-mill" }, SERVER), /retire it instead/);
+  must(apply(s, { type: "campaign", missing: "drowned-chapel", value: true }, SERVER));
+  no(begin(s, mods, "drowned-chapel"), /not on this table; add it again/);
+  must(apply(s, { type: "campaign", missing: "drowned-chapel", value: false }, SERVER));
+  must(apply(s, { type: "campaign", remove: "drowned-chapel" }, SERVER));
+  assert.deepEqual(s.campaign.order, ["flooded-mill"]);
+  // A handout made from a module names it: that module can no longer be removed.
+  add(s, c);
+  must(apply(s, { type: "handout", handout: { title: "A page", text: "x", from: "drowned-chapel/ledger" } }, DM));
+  no(apply(s, { type: "campaign", remove: "drowned-chapel" }, SERVER), /retire it instead/);
+  no(apply(s, { type: "handout", handout: { title: "A page", text: "x", from: "nowhere/ledger" } }, DM), /not a handout of a module/);
+  no(apply(s, { type: "scene", scene: { title: "S", from: "nowhere/gate" } }, DM), /not a scene of a module/);
+});
+
+test("prep: the DM's edits to a module's items, kept as the module's delta; only what the panel edits", () => {
+  const { s, mods } = start();
+  const rec = s.campaign.modules["flooded-mill"];
+  must(apply(s, { type: "prep", module: "flooded-mill", item: "npcs/miller", set: { roleplay: "He lies about the loft." } }, DM));
+  must(apply(s, { type: "prep", module: "flooded-mill", item: "encounters/loft-goblins", set: { name: "Goblins upstairs", stage: "start" } }, DM));
+  assert.deepEqual(rec.delta.prep, { "npcs/miller": { set: { roleplay: "He lies about the loft." } }, "encounters/loft-goblins": { set: { name: "Goblins upstairs", stage: "start" } } });
+  assert.equal(itemOf(mods["flooded-mill"], rec, "npcs", "miller").roleplay, "He lies about the loft.");
+  assert.equal(fillStage(s, mods, { type: "stage", encounter: "flooded-mill/loft-goblins" }).name, "Goblins upstairs");
+  must(apply(s, { type: "prep", module: "flooded-mill", item: "npcs/miller", set: { roleplay: null } }, DM));
+  assert.equal(rec.delta.prep["npcs/miller"], undefined, "set back to the module's: no edit is kept");
+  must(apply(s, { type: "prep", module: "flooded-mill", item: "handouts/ledger", removed: true }, DM));
+  assert.equal(itemOf(mods["flooded-mill"], rec, "handouts", "ledger"), null);
+  const was = json(s);
+  no(apply(s, { type: "prep", module: "flooded-mill", item: "handouts/ledger", removed: true }, DM), /changes nothing/);
+  no(apply(s, { type: "prep", module: "flooded-mill", item: "scenes/gate", set: { image: "a-gate" } }, DM), /not something the panel edits/);
+  no(apply(s, { type: "prep", module: "flooded-mill", item: "scenes/gate", set: { title: "x".repeat(81) } }, DM), /at most 80/);
+  no(apply(s, { type: "prep", module: "flooded-mill", item: "scenes/gate", set: { title: "a‮b" } }, DM), /at most 80/);
+  no(apply(s, { type: "prep", module: "flooded-mill", item: "encounters/loft-goblins", set: { stage: "now" } }, DM), /start or dm/);
+  no(apply(s, { type: "prep", module: "flooded-mill", item: "maps/mill", set: { name: "x" } }, DM), /section\/id/);
+  no(apply(s, { type: "prep", module: "flooded-mill", item: "npcs/flooded-mill/miller", set: { name: "x" } }, DM), /section\/id/);
+  no(apply(s, { type: "prep", module: "flooded-mill", item: "npcs/miller", set: { roleplay: "x" } }, { role: "player", userId: "p1" }), /Only the DM/);
+  assert.equal(json(s), was);
+});
+
+test("replaying the history from the started state gives the same state", () => {
+  const { s, mods } = start();
+  const base = structuredClone(s), log = [];
+  const play = (a) => { const f = a.type === "stage" ? fillStage(s, mods, a) : a; log.push(f); return must(apply(s, f, DM)); };
+  play({ type: "endScene" });
+  play({ type: "stage", encounter: "flooded-mill/loft-goblins" });
+  play({ type: "prep", module: "flooded-mill", item: "npcs/miller", set: { roleplay: "Afraid." } });
+  play({ type: "move", actor: "fighter", to: { q: 1, r: 1 } });
+  play({ type: "retire", module: "flooded-mill" });
+  play({ type: "retire", module: "flooded-mill", back: true });
+  for (const a of log) must(apply(base, structuredClone(a), DM));
+  assert.equal(json(base), json(s));
+});
+
+test("a valley game saved before version 34 migrates with an empty campaign and nothing else", () => {
+  const s = newGame(5), old = structuredClone(s);
+  delete old.campaign; old.version = 33;
+  const m = migrate(old);
+  assert.equal(m.version, 34);
+  assert.deepEqual(m, s);
+  // One not whole is put right: a record that is not one is dropped, the order keeps the modules there are, `current` one of them or null.
+  const bad = structuredClone(start().s);
+  bad.campaign.modules.junk = 5; bad.campaign.order.push("junk", "ghost", "flooded-mill"); bad.campaign.current = "ghost";
+  const fixed = migrate(bad).campaign;
+  assert.deepEqual([fixed.order, fixed.current, Object.keys(fixed.modules)], [["flooded-mill"], null, ["flooded-mill"]]);
+  assert.deepEqual(migrate({ ...structuredClone(s), campaign: "x" }).campaign, { order: [], current: null, modules: {} });
+});

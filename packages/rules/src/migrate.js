@@ -19,7 +19,7 @@ import { cleanPurse } from './market.js';
 import { derive } from './derive.js';
 import { freshLegend } from './engine/sheets.js';
 
-export const VERSION = 33;
+export const VERSION = 34;
 
 export function migrate(state) {
   if (!state || typeof state !== 'object' || !state.entities) return state;
@@ -262,6 +262,20 @@ export function migrate(state) {
   if (!(state.version >= 33) && isRec(state.map) && isRec(state.map.seen) && isRec(state.map.seen.objects) && Array.isArray(state.map.objects)) {
     const at = isRec(state.map.seen.at) ? state.map.seen.at : (state.map.seen.at = {});
     for (const o of state.map.objects) if (isRec(o) && Object.hasOwn(state.map.seen.objects, o.id) && at[o.id] === undefined && isRec(o.at)) at[o.id] = { q: o.at.q, r: o.at.r };
+  }
+  // Version 34: the campaign (docs/specs/adventure-module.md, Decision 11; stage A2): the adventure modules added to the game, with the table's
+  // progress and changes in each. A game saved before has none: `{ order: [], current: null, modules: {} }`, and nothing else changes. One that
+  // is not whole is put right: a record that is not a record is dropped, the order keeps only the modules there are (each once), and `current`
+  // names one of them or is null. (A parked place walked above gets one too, which nothing reads: only its map, creatures and effects are kept.)
+  {
+    const c = state.campaign;
+    if (!isRec(c) || !isRec(c.modules)) state.campaign = { order: [], current: null, modules: {} };
+    else {
+      for (const [k, r] of Object.entries(c.modules)) if (!isRec(r) || r.alias !== k || !isRec(r.delta) || !isRec(r.staged) || !Array.isArray(r.entered) || !Array.isArray(r.opened)) delete c.modules[k];
+      c.order = [...new Set(Array.isArray(c.order) ? c.order.filter((k) => typeof k === 'string' && Object.hasOwn(c.modules, k)) : [])];
+      for (const k of Object.keys(c.modules)) if (!c.order.includes(k)) c.order.push(k);
+      if (!(typeof c.current === 'string' && Object.hasOwn(c.modules, c.current))) c.current = null;
+    }
   }
   // Map format 3 (docs/specs/fly-swim-control.md, stage E1, #836) needs no new state version: a water tile's `depth` is added by `migrateMap`, which runs on
   // every load (above) on the table's map and on each parked place's, whatever version the save was. Every water tile of an older map gets 10 feet and nothing

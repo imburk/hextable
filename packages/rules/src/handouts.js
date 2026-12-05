@@ -1,7 +1,10 @@
 // Handouts and notes to one player: things the DM shares that are not on the map.
 // Design: docs/specs/maps-and-objects.md, "Sharing things that are not on the map".
 //
-//   state.handouts: [{ id, title, text?, asset?, shown: [userIds] | 'all' }]
+//   state.handouts: [{ id, title, text?, asset?, shown: [userIds] | 'all', from? }]
+//
+// `from` (docs/specs/adventure-module.md, Decision 11): the campaign id (`alias/id`) of the module's handout this one was made from.
+// DM-only: view.js never sends it.
 //
 // The engine knows user ids only as strings it is given. Whether an id belongs to someone at the
 // table is the server's business (it checks a note's recipient before the action reaches here).
@@ -13,6 +16,18 @@ import { ASSET_ID } from './map.js';
 export const EXPORT_ASSET_BYTES = 24 * 1024 * 1024;
 export const HANDOUT_LIMITS = { handouts: 200, title: 80, text: 2000, note: 1000, shownTo: 50 };
 const USER_ID = /^[A-Za-z0-9_-]{1,64}$/;
+
+// A campaign id, `<alias>/<id>`, naming something of a module in this game's campaign (docs/specs/adventure-module.md,
+// Decision 11): { alias, id, rec } with the module's record, or null for anything else.
+const KEBAB = /^[a-z0-9]+(-[a-z0-9]+)*$/;
+export function campaignRef(s, v) {
+  if (typeof v !== 'string' || v.length > 81) return null;
+  const [alias, id, more] = v.split('/');
+  if (more !== undefined || !KEBAB.test(alias ?? '') || !KEBAB.test(id ?? '') || alias.length > 40 || id.length > 40) return null;
+  const mods = s?.campaign?.modules;
+  if (!mods || typeof mods !== 'object' || !Object.hasOwn(mods, alias)) return null;
+  return { alias, id, rec: mods[alias] };
+}
 
 const cleanText = (v, max) => String(v ?? '').replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, '').trim().slice(0, max + 1);
 const nextId = (list) => {
@@ -33,8 +48,9 @@ export function handoutActions(fail) {
     return [...new Set(to)];
   };
   return {
-    // Make a handout or change one. { type: 'handout', handout: { id?, title, text?, asset? } }
-    // `asset: null` or `text: ''` takes that part away.
+    // Make a handout or change one. { type: 'handout', handout: { id?, title, text?, asset?, from? } }
+    // `asset: null` or `text: ''` takes that part away. `from` names the module's handout it is made from (a campaign id); a
+    // change keeps the one it had.
     handout(s, a, ctx, ev) {
       dmOnly(ctx);
       const h = a.handout;
@@ -50,7 +66,12 @@ export function handoutActions(fail) {
       (asset === undefined || (typeof asset === 'string' && ASSET_ID.test(asset))) || fail("That isn't a file of this table.");
       (text || asset) || fail('A handout needs a picture or some text.');
       had || list.length < HANDOUT_LIMITS.handouts || fail(`A table can have at most ${HANDOUT_LIMITS.handouts} handouts.`);
-      const rec = { id: had?.id ?? nextId(list), title, ...(text && { text }), ...(asset && { asset }), shown: had ? had.shown : [] };
+      const from = h.from === undefined ? had?.from : h.from;
+      if (from !== undefined && from !== had?.from) {
+        const ref = campaignRef(s, from) ?? fail('That is not a handout of a module in this campaign.');
+        ref.rec.status !== 'retired' || fail(`${ref.rec.title} is retired.`);
+      }
+      const rec = { id: had?.id ?? nextId(list), title, ...(text && { text }), ...(asset && { asset }), shown: had ? had.shown : [], ...(from !== undefined && { from }) };
       s.handouts = list;
       if (had) list[list.indexOf(had)] = rec; else list.push(rec);
       ev.push({ type: 'handout', handout: rec.id, title, ...(had ? { edited: true } : {}) });
