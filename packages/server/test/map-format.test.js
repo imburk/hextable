@@ -28,7 +28,7 @@ function sameButHeader(was, now) {
   assert.equal(was.map.format, 1);
   assert.equal(was.map.hexFeet, 5);
   assert.equal(now.version, VERSION);
-  assert.equal(VERSION, 33);                          // 21 for map format 2; 22, turns named by creature (#300); 23, companions (#311); 24, packs (#390); 25, ability scores rolled at the table (#557); 26, places of a world (#579); 27, the table rule strikeFirst (#585); 28, purses and shops (#596)
+  assert.equal(VERSION, 34);                          // 21 for map format 2; 22, turns named by creature (#300); 23, companions (#311); 24, packs (#390); 25, ability scores rolled at the table (#557); 26, places of a world (#579); 27, the table rule strikeFirst (#585); 28, purses and shops (#596)
   assert.deepEqual(Object.keys(now.map).slice(0, 5), HEADER);
   assert.equal(now.map.format, 3);                     // 3 since #836 (a depth on every water tile)
   assert.equal(now.map.grid, "hex");
@@ -37,11 +37,12 @@ function sameButHeader(was, now) {
   assert.deepEqual(lintMap(now.map), []);
   const STARTERS = ["fighter", "rogue", "cleric", "wizard"];
   assert.ok(STARTERS.some((id) => now.entities[id]?.sheet), "a starter as the pack typed it is given its sheet on load (#672)");
-  const strip = (s) => { const c = structuredClone(s); for (const l of c.map.levels) for (const t of Object.values(l.tiles)) delete t.depth; for (const id of STARTERS) delete c.entities?.[id]?.sheet; delete c.version; delete c.packs; delete c.scoreRolls; for (const k of ["world", "place", "parked", "journey", "markets", "shops"]) delete c[k]; if (c.settings) delete c.settings.strikeFirst; for (const k of ["format", "grid", "cellFeet", "hexFeet"]) delete c.map[k]; return c; };
+  const strip = (s) => { const c = structuredClone(s); for (const l of c.map.levels) for (const t of Object.values(l.tiles)) delete t.depth; for (const id of STARTERS) delete c.entities?.[id]?.sheet; delete c.version; delete c.packs; delete c.scoreRolls; for (const k of ["world", "place", "parked", "journey", "markets", "shops", "campaign"]) delete c[k]; if (c.settings) delete c.settings.strikeFirst; for (const k of ["format", "grid", "cellFeet", "hexFeet"]) delete c.map[k]; return c; };
   assert.deepEqual(now.packs, []);                  // version 24 (#390)
   assert.deepEqual([now.world, now.place, now.parked, now.journey], [null, null, {}, null]);   // version 26 (#579)
   assert.equal(now.settings.strikeFirst, was.settings.autoEngage !== false ? "casts" : "off");   // version 27 (#585)
   assert.deepEqual([now.markets, now.shops], [[], []]);   // version 28 (#596)
+  assert.deepEqual(now.campaign, { order: [], current: null, modules: {} });   // version 34 (#1325)
   assert.deepEqual(strip(now), strip(was));
 }
 

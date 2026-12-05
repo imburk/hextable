@@ -15,15 +15,17 @@
 // tests of `spawn`) and adds nothing to them. Sections that need something not built yet (the atlas, markets and stores,
 // homebrew packs) are recognised and reported as "not in this game yet", never dropped quietly.
 import { canonical as canonicalJson } from './content/packs.js';
-import { CONTENT, TILES } from './content/index.js';
+import { CONTENT } from './content/index.js';
 import { AMBIENT } from './content/lights.js';
-import { lintMap, migrateMap } from './map.js';
-import { PILE_MAX, SETTINGS } from './engine.js';
+import { applyMapDelta, diffMap, holdingMap, lintMap, migrateMap } from './map.js';
+import { apply, PILE_MAX, SETTINGS } from './engine.js';
+import { emptyCampaign } from './engine/dm.js';
+import { VERSION } from './migrate.js';
+import { partyProblems, seatParty } from './scenario.js';
 import { validate } from './derive.js';
-import { col, gridOf, parse } from './grid.js';
-import { footprint, ground, landing, overlapAt } from './space.js';
-import { barriers } from './walls.js';
-import { fitsOn } from './engine/world.js';
+import { col, gridOf } from './grid.js';
+import { footprint } from './space.js';
+import { newPlacing, placeAt, placeInRegion, placeWith } from './engine/dm.js';
 
 export const ADVENTURE_FORMAT = 'hextable-adventure';
 export const ADVENTURE_V = 1;
@@ -189,59 +191,9 @@ export function canonical({ manifest, data }) {
 }
 
 // ---------- placing creatures ----------
-// What is worked out about one map while creatures are placed on it: its barriers, and for each region and size which of
-// the region's cells a creature can stand on (found lazily, cell by cell, and kept). It lives for one `lintAdventure` call
-// or one `placeIn` call and no longer, so an edited map is never read through a stale copy.
-const newPlacing = (map) => ({ B: barriers(map), stand: new Map() });
-// Where a creature of this body could stand with its anchor on this cell (a level's cell): the floor in that column
-// nearest the level's own surface, standable and with room for its whole footprint, as `spawn` checks it
-// (engine/world.js, placeCreature; the tests here are the same ones). Null if it cannot. It does not look at who stands there.
-function standAt(map, B, body, level, h) {
-  const tile = level.tiles[col(h)];
-  if (!tile) return null;
-  const to = landing(map, { q: h.q, r: h.r, z: level.z + (tile.h ?? 0) });
-  const g = to && ground(map, to);
-  if (!g || TILES[g.tile.t].cost === Infinity) return null;
-  return fitsOn(map, body, to, B) ? to : null;
-}
-function placeWith(P, map, region, bodies, taken) {
-  const r = (Array.isArray(map?.regions) ? map.regions : []).find((x) => x && x.id === region);
-  if (!r) return { ok: false, error: `Region ${quote(region)} is not a region of this map.`, placed: 0 };
-  const level = map.levels.find((l) => l.id === r.level), G = gridOf(map);
-  // Every body has an id: `overlapAt` treats two creatures with none as a riding pair sharing a space.
-  const there = taken.map((t, i) => ({ id: `t${i}`, size: t.size, pos: t.pos })), at = [];
-  const next = new Map();                         // size -> where to go on looking: what failed for a size still fails for it
-  for (const body of bodies) {
-    const ck = `${region}|${body.size}`;
-    let memo = P.stand.get(ck);
-    if (!memo) P.stand.set(ck, memo = []);
-    const mine = { id: 'new', size: body.size };
-    let i = next.get(body.size) ?? 0, found = null;
-    for (; i < r.hexes.length; i++) {
-      if (memo[i] === undefined) memo[i] = standAt(map, P.B, body, level, parse(r.hexes[i]));
-      if (memo[i] && !there.some((o) => overlapAt(o, o.pos, mine, memo[i], G))) { found = memo[i]; break; }
-    }
-    if (!found) return { ok: false, error: `The region ${quote(region)} has room for ${at.length} of the ${bodies.length} creatures; the rest would not fit.`, placed: at.length };
-    next.set(body.size, i + 1);
-    at.push(found);
-    there.push({ id: `p${there.length}`, size: body.size, pos: found });
-  }
-  return { ok: true, at };
-}
-// Sets down `bodies` (each `{ size }`) on the cells of a region, in the order of the region's cell list, each at the first
-// cell where it can stand and nobody (of `taken`, `{ size, pos }`, or set down before it) is in its way: no dice, so the
-// same module places the same way every time. Returns { ok: true, at: [position...] } or { ok: false, error, placed }:
-// too few cells is a problem to report, never a quiet move. Works out everything afresh from the map as given.
-export function placeIn(map, region, bodies, taken = []) {
-  return placeWith(newPlacing(map), map, region, bodies, taken);
-}
-// One creature on one cell of a level.
-function placeAt(P, map, level, h, body, taken) {
-  const to = standAt(map, P.B, body, level, h), G = gridOf(map);
-  if (!to) return { ok: false, error: `Nothing of that size can stand at ${h.q},${h.r} on level ${quote(level.id)}.` };
-  if (taken.some((o, i) => overlapAt({ id: `t${i}`, ...o }, o.pos, { id: 'new', ...body }, to, G))) return { ok: false, error: `The cell ${h.q},${h.r} is taken by another creature of the same encounter.` };
-  return { ok: true, at: [to] };
-}
+// Where creatures of a module stand is worked out by the engine's own placing (engine/dm.js), which `stage` uses: the linter
+// places them the same way, so a module that lints places in play as it was checked.
+export const placeIn = placeInRegion;
 
 // The map document's own fields (map.js: lintMap, its edit operations, migrateMap; the stock maps): a closed list at every level, so
 // a map cannot carry what no map has (hostile case 11), and heights and points within a range a map can stand in.
@@ -843,3 +795,243 @@ export function readAdventureJson(input, opts = {}) {
 
 // Where a creature's footprint lies, for a caller that wants to draw or count it (the same cells `spawn` would fill).
 export const footprintAt = (map, body, pos) => footprint(body, pos, gridOf(map));
+
+// ---------- a module in a game (stage A2: docs/specs/adventure-module.md, Decisions 7 and 11) ----------
+//   moduleRecord(alias, unpacked, hash)       what `campaign { add }` carries: the module's id, edition, hash, title, credit and level range
+//   rewriteAssets(data, ids)                  the data with the module's picture ids turned into the table's (`ids`: module id -> table id)
+//   itemOf(module, record, section, id)       one prepared item as the table has it: the module's, with the DM's `prep` edits over it
+//   fillStage(state, modules, action)         a `stage` action filled from the table's copies of its modules, as the server fills it
+//   startAdventure(unpacked, seed, opts)      a new game from a module: an empty game, the module added, the party taken to its start
+// All pure. The table (the server, or the solo game) keeps the modules; the state keeps only their records (engine/dm.js).
+const MAP_ASSET = /^[A-Za-z0-9_-]{8,64}$/;            // map.js ASSET_ID: an id the table's store gave a file
+
+export function moduleRecord(alias, unpacked, hash) {
+  const m = unpacked?.manifest?.module ?? {};
+  const h = typeof hash === 'string' && SHA.test(hash) ? `sha256:${hash}` : hash;
+  const l = m.licence ?? {};
+  return { alias, id: m.id, version: m.version, hash: h, title: m.title, by: m.by,
+    licence: { name: l.name, attribution: l.attribution, ...(l.srd !== undefined ? { srd: l.srd } : {}) }, ...(isRec(m.level) ? { level: { start: m.level.start, min: m.level.min, max: m.level.max } } : {}) };
+}
+
+// The module's sections name pictures by the module's own ids (`a-gate`); the table keeps each picture in its store under an id of its
+// own. Returns { data, dropped }: a copy of the data with every reference turned into the table's id, and the ids of the pictures the
+// table does not have (a lean copy's), whose references are taken out (a level's background, a scene's picture, a portrait, a handout's
+// picture; a handout left with neither text nor picture is left out of `data.handouts`). Nothing is dropped quietly: `dropped` says what.
+export function rewriteAssets(data, ids = {}) {
+  const out = structuredClone(data), dropped = new Set();
+  const to = (v) => { if (typeof v !== 'string') return undefined; if (Object.hasOwn(ids, v) && MAP_ASSET.test(ids[v])) return ids[v]; dropped.add(v); return undefined; };
+  for (const m of Object.values(isRec(out.maps) ? out.maps : {})) for (const l of Array.isArray(m?.levels) ? m.levels : []) if (isRec(l?.image)) { const a = to(l.image.asset); if (a) l.image.asset = a; else delete l.image; }
+  for (const sc of Array.isArray(out.scenes) ? out.scenes : []) if (sc?.image !== undefined) { const a = to(sc.image); if (a) sc.image = a; else delete sc.image; }
+  for (const n of Array.isArray(out.npcs) ? out.npcs : []) if (n?.portrait !== undefined) { const a = to(n.portrait); if (a) n.portrait = a; else delete n.portrait; }
+  if (Array.isArray(out.handouts)) {
+    for (const h of out.handouts) if (h?.asset !== undefined) { const a = to(h.asset); if (a) h.asset = a; else delete h.asset; }
+    out.handouts = out.handouts.filter((h) => (typeof h?.text === 'string' && h.text.trim()) || h?.asset !== undefined);
+  }
+  return { data: out, dropped: [...dropped] };
+}
+
+// One item of a module as this table has it: the module's record with the DM's edits (`delta.prep`) over it, or null when the module
+// has no such item or the DM took it out.
+export function itemOf(module, record, section, id) {
+  const list = Array.isArray(module?.data?.[section]) ? module.data[section] : [];
+  const base = list.find((x) => isRec(x) && x.id === id);
+  if (!base) return null;
+  const edit = record?.delta?.prep?.[`${section}/${id}`];
+  if (edit?.removed) return null;
+  return { ...structuredClone(base), ...structuredClone(edit?.set ?? {}) };
+}
+
+const fillError = (m) => { throw new Error(m); };
+// The creatures of an encounter as `stage` takes them, from the module's encounter record.
+const creaturesOf = (e) => (Array.isArray(e.creatures) ? e.creatures : []).map((c) => ({ monster: c.monster, at: structuredClone(c.at), ...(c.count !== undefined ? { count: c.count } : {}), ...(c.hidden !== undefined ? { hidden: c.hidden } : {}), ...(c.name !== undefined ? { name: c.name } : {}) }));
+// The map of a module as it was prepared, migrated.
+const preparedMap = (module, id) => (isRec(module?.data?.maps?.[id]) ? migrateMap(structuredClone(module.data.maps[id])) : null);
+
+// A `stage` action as the table sends it to the engine (Decision 11, "Taking the party to a module"; Decision 3, "In play"): what the
+// client put in the fields the table fills is replaced, never trusted. `modules` is { [alias]: { manifest, data } }, the table's copies
+// (their picture ids already the table's). Throws an Error with a sentence when the table cannot fill it (a module it does not hold).
+//   { stage, encounter: 'alias/id', again? }  gets the encounter's `creatures`, `name` and `map` (its campaign id), with the DM's edits.
+//   { stage, begin: alias, map?, entry? }     gets `map` (the start map if none), `doc` (the module's map with the table's delta for it),
+//     `light` and the start scene (the start map, the first time only), the encounters to place there (the start's own list on the start
+//     map the first time, and every `stage: 'start'` encounter of the map not yet staged), and `left` when the map in play is a module's.
+export function fillStage(state, modules, action) {
+  const c = state?.campaign, mods = isRec(modules) ? modules : {};
+  const recOf = (alias) => (isRec(c?.modules) && typeof alias === 'string' && Object.hasOwn(c.modules, alias) ? c.modules[alias] : null);
+  const modOf = (alias) => (Object.hasOwn(mods, alias) && isRec(mods[alias]?.data) ? mods[alias] : null);
+  if (!isRec(action) || action.type !== 'stage') return action;
+  if (action.begin === undefined) {
+    const [alias, id] = typeof action.encounter === 'string' ? action.encounter.split('/') : [];
+    const rec = recOf(alias), mod = modOf(alias);
+    if (!rec) return action;                                               // the engine refuses it in its own words
+    if (!mod) fillError(`${rec.title} is not on this table; add it again.`);
+    const e = itemOf(mod, rec, 'encounters', id) ?? fillError(`${rec.title} has no encounter "${String(id).slice(0, 40)}".`);
+    return { type: 'stage', encounter: action.encounter, name: e.name, map: `${alias}/${e.map}`, creatures: creaturesOf(e), ...(action.again !== undefined ? { again: action.again } : {}) };
+  }
+  const alias = action.begin, rec = recOf(alias);
+  if (!rec) return { type: 'stage', begin: alias };
+  const mod = modOf(alias) ?? fillError(`${rec.title} is not on this table; add it again.`);
+  const start = isRec(mod.data.start) ? mod.data.start : {};
+  const mapId = typeof action.map === 'string' ? action.map : start.map;
+  const prepared = preparedMap(mod, mapId) ?? fillError(`${rec.title} has no map "${String(mapId).slice(0, 40)}".`);
+  const kept = rec.delta?.maps?.[mapId];
+  const doc = kept ? applyMapDelta(prepared, kept) : prepared;
+  const first = !(Array.isArray(rec.entered) && rec.entered.includes(mapId)), startMap = mapId === start.map;
+  const out = { type: 'stage', begin: alias, map: mapId, doc };
+  const entry = action.entry !== undefined ? action.entry : startMap ? start.entry : undefined;
+  if (entry !== undefined) out.entry = entry;
+  if (startMap && first && isRec(start.light) && Object.keys(start.light).length) out.light = structuredClone(start.light);
+  if (startMap && first && typeof start.scene === 'string') {
+    const sc = itemOf(mod, rec, 'scenes', start.scene);
+    if (sc) {
+      const present = (Array.isArray(sc.present) ? sc.present : []).map((id) => itemOf(mod, rec, 'npcs', id)).filter(Boolean)
+        .map((n) => ({ name: n.name, ...(n.portrait !== undefined ? { portrait: n.portrait } : {}), ...(typeof n.roleplay === 'string' && n.roleplay.trim() ? { notes: n.roleplay } : {}) }));
+      out.scene = { title: sc.title, id: sc.id, ...(sc.image !== undefined ? { image: sc.image } : {}), ...(present.length ? { present } : {}) };
+    }
+  }
+  const staged = isRec(rec.staged) ? rec.staged : {};
+  const want = [...(startMap && first && Array.isArray(start.stage) ? start.stage : []),
+    ...(Array.isArray(mod.data.encounters) ? mod.data.encounters : []).filter((e) => isRec(e) && e.stage === 'start').map((e) => e.id)];
+  const encounters = [];
+  for (const id of [...new Set(want)]) {
+    if (Object.hasOwn(staged, id)) continue;
+    const e = itemOf(mod, rec, 'encounters', id);
+    if (!e || e.map !== mapId) continue;
+    encounters.push({ encounter: `${alias}/${id}`, name: e.name, creatures: creaturesOf(e) });
+  }
+  if (encounters.length) out.encounters = encounters;
+  // The map in play, if it is a module's: how it was left, relative to the map as that module prepared it.
+  const from = typeof state.map?.from === 'string' ? state.map.from.split('/') : null;
+  if (from) {
+    const [fa, fm] = from, frec = recOf(fa);
+    if (frec) {
+      const fmod = modOf(fa) ?? fillError(`The map in play is one of ${frec.title}, which is not on this table: add it again before the party leaves it.`);
+      const was = preparedMap(fmod, fm) ?? fillError(`${frec.title} has no map "${String(fm).slice(0, 40)}".`);
+      out.left = { map: state.map.from, edition: frec.version, ...diffMap(was, state.map) };
+    }
+  }
+  return out;
+}
+
+// A new game from a module (Decision 7): an empty game, the module added, then the party taken to its start, in one pure step. `opts`:
+// `hash` (64 hex digits, or "sha256:" and them: the caller hashes `canonical`), `party` (as `newGame` takes it; the four starters without
+// it), `alias` (the module's id without it), `assets` (the module's picture ids -> the table's; pictures not in it are left out). The
+// module's settings are the game's (`takeaway` is not in this game yet and is left out); its clock is the game's. Throws an Error with the
+// first refusal sentence when the module is refused, as `newGame` throws on a bad party. Replaying the game's history starts from here.
+export function startAdventure(unpacked, seed = 7, opts = {}) {
+  const r = lintAdventure(unpacked, opts.lint ?? {});
+  if (!r.ok) throw new Error(refusal(r, 1)[0]);
+  if (opts.party !== undefined) { const bad = partyProblems(opts.party); if (bad.length) throw new Error(bad[0]); }
+  const { manifest, data: raw } = migrateAdventure(unpacked);
+  const { data } = rewriteAssets(raw, opts.assets ?? {});
+  const alias = opts.alias ?? manifest.module.id;
+  const n = opts.party?.length ?? 4, spots = [];
+  for (let q = 0; spots.length < n; q++) spots.push({ q, r: 0, z: 0 });
+  const s = {
+    version: VERSION, rng: seed | 0, seq: 0, clock: Number.isInteger(data.start.clock) ? data.start.clock : 8 * 60,
+    map: holdingMap(n), entities: {}, scoreRolls: {}, encounter: null, conclusion: null, scene: null, effects: [], handouts: [], packs: [], campaign: emptyCampaign(), timeline: [],
+    settings: { sight: 'rooms', autoEngage: true, passiveFind: 'off', vertical: 'max', climbing: 'on', cover: 'on', creatureCover: 'on', engageRange: 10, unseenTurns: 'say', diceThrow: 'auto', pace: 'wait', conclusion: 'dm', xpShare: 'split' },
+  };
+  seatParty(s, opts.party, spots);
+  const DM = { role: 'dm' }, must = (res) => { if (!res.ok) throw new Error(res.error); };
+  for (const [k, v] of Object.entries(isRec(data.settings) ? data.settings : {})) if (k === 'level' || Object.hasOwn(SETTINGS, k)) must(apply(s, { type: 'setting', key: k, value: v }, DM));
+  must(apply(s, { type: 'campaign', add: moduleRecord(alias, { manifest }, opts.hash) }, { role: 'dm', server: true }));
+  must(apply(s, fillStage(s, { [alias]: { manifest, data } }, { type: 'stage', begin: alias }), DM));
+  return s;
+}
+
+// ---------- an edition update: the table's delta rebased (Decision 11, "A newer edition of a module in the campaign") ----------
+//   rebase(oldModule, newModule, delta, progress?)   three ways: what the table changed, measured against what the author changed
+//   rebaseOnto(newModule, delta, progress?)          two ways, without the edition the delta was made on (restoring an export, A14)
+// Each returns { delta, conflicts, gone }: the delta to keep (its map deltas made on the new edition), every entry that cannot be kept as
+// `{ path, sentence }` (nothing is merged by guessing: the DM is shown them and accepts or cancels), and `gone`, sentences naming progress
+// (encounters staged, maps entered, scenes opened) whose item the new edition no longer has: kept as history, never deleted. `progress` is the
+// module's record (`staged`, `entered`, `opened`). Pure; nothing given is changed.
+const jsonOf = (v) => JSON.stringify(v ?? null);
+// The element an op changes: the path up to its first element named by id (and a tile, by its cell, inside a level), or for a list's own
+// ops the element added or taken away, or the whole field for a path with no element in it.
+function targetOf(op) {
+  const p = op.path, out = [];
+  if (op.op === 'put' || op.op === 'drop') return [...p, { id: op.op === 'put' ? op.value.id : op.id }];
+  if (op.op === 'order') return p;
+  for (let i = 0; i < p.length; i++) {
+    out.push(p[i]);
+    if (typeof p[i] !== 'string') { if (p[i + 1] === 'tiles' && typeof p[i + 2] === 'string') out.push(p[i + 1], p[i + 2]); return out; }
+  }
+  return p.slice(0, 1);
+}
+function at(doc, path) {
+  let o = doc;
+  for (const k of path) {
+    if (typeof k === 'string') o = isRec(o) && Object.hasOwn(o, k) ? o[k] : undefined;
+    else o = Array.isArray(o) ? o.find((x) => isRec(x) && x.id === k.id) : undefined;
+    if (o === undefined) return undefined;
+  }
+  return o;
+}
+const pathWords = (path) => path.map((k) => (typeof k === 'string' ? k : k.id)).join('/');
+// The ops of a map delta that apply to `doc`, in order, and those that do not (each tried in turn: one that fails is set aside).
+function applicable(doc, ops) {
+  let kept = [...ops];
+  const dropped = [];
+  for (let tries = 0; tries <= ops.length; tries++) {
+    try { applyMapDelta(doc, { ops: kept }); return { kept, dropped }; } catch (err) {
+      const m = /^Change (\d+) /.exec(err.message);
+      if (!m) return { kept: [], dropped: [...dropped, ...kept] };
+      dropped.push(kept[+m[1] - 1]);
+      kept = kept.filter((_, i) => i !== +m[1] - 1);
+    }
+  }
+  return { kept, dropped };
+}
+const titleOf = (m) => m?.manifest?.module?.title ?? 'the module';
+const editionOf = (m) => m?.manifest?.module?.version;
+
+function rebaseWith(oldMod, newMod, delta, progress) {
+  const out = { delta: { maps: {}, prep: {} }, conflicts: [], gone: [] }, v = editionOf(newMod);
+  const say = (path, sentence) => out.conflicts.push({ path, sentence });
+  for (const [mapId, md] of Object.entries(isRec(delta?.maps) ? delta.maps : {})) {
+    const fresh = preparedMap(newMod, mapId), ops = Array.isArray(md?.ops) ? md.ops : [];
+    if (!fresh) { say(`maps/${mapId}`, `maps/${mapId}: the map is not in edition ${v}; how the party left it (${ops.length} changes) cannot be kept.`); continue; }
+    let keep = ops;
+    if (oldMod) {
+      const was = preparedMap(oldMod, mapId), changed = new Map();
+      keep = [];
+      for (const op of ops) {
+        const t = targetOf(op), key = jsonOf(t);
+        if (was && jsonOf(at(was, t)) === jsonOf(at(fresh, t))) { keep.push(op); continue; }
+        changed.set(key, [...(changed.get(key) ?? []), op]);
+      }
+      for (const [key, list] of changed) {
+        const t = JSON.parse(key);
+        say(`maps/${mapId}/${pathWords(t)}`, `maps/${mapId}: ${pathWords(t)} was ${at(fresh, t) === undefined ? 'taken out' : 'changed'} in edition ${v}; ${list.length === 1 ? 'the change' : `${list.length} changes`} the table made to it cannot be kept.`);
+      }
+    }
+    const { kept, dropped } = applicable(fresh, keep);
+    if (dropped.length) say(`maps/${mapId}`, `maps/${mapId}: ${dropped.length === 1 ? 'a change' : `${dropped.length} changes`} the table made ${dropped.length === 1 ? 'names' : 'name'} what edition ${v} does not have, and cannot be kept.`);
+    if (kept.length) out.delta.maps[mapId] = { edition: v, ops: structuredClone(kept) };
+  }
+  for (const [item, e] of Object.entries(isRec(delta?.prep) ? delta.prep : {})) {
+    const [section, id] = item.split('/');
+    const list = (m) => (Array.isArray(m?.data?.[section]) ? m.data[section] : []);
+    const now = list(newMod).find((x) => isRec(x) && x.id === id), was = oldMod ? list(oldMod).find((x) => isRec(x) && x.id === id) : undefined;
+    if (!now) { say(`prep/${item}`, `prep/${item}: it is not in edition ${v}; the table's edit of it cannot be kept.`); continue; }
+    const next = {};
+    if (e?.removed) {
+      if (oldMod && jsonOf(was) !== jsonOf(now)) say(`prep/${item}`, `prep/${item}: it was changed in edition ${v}; the table took it out, and that cannot be kept.`);
+      else next.removed = true;
+    }
+    for (const [f, val] of Object.entries(isRec(e?.set) ? e.set : {})) {
+      if (oldMod && jsonOf(was?.[f]) !== jsonOf(now[f])) { say(`prep/${item}/${f}`, `prep/${item}: its ${f} was changed in edition ${v}; the table's edit of it cannot be kept.`); continue; }
+      (next.set ??= {})[f] = structuredClone(val);
+    }
+    if (next.set || next.removed) out.delta.prep[item] = next;
+  }
+  // Progress whose item the new edition no longer has: kept as history, and named.
+  const has = (section, id) => (section === 'maps' ? isRec(newMod?.data?.maps) && Object.hasOwn(newMod.data.maps, id) : (Array.isArray(newMod?.data?.[section]) ? newMod.data[section] : []).some((x) => isRec(x) && x.id === id));
+  for (const id of Object.keys(isRec(progress?.staged) ? progress.staged : {})) if (!has('encounters', id)) out.gone.push(`The encounter "${id}" was staged at this table and is not in edition ${v} of ${titleOf(newMod)}; it stays in the record.`);
+  for (const id of Array.isArray(progress?.entered) ? progress.entered : []) if (!has('maps', id)) out.gone.push(`The map "${id}" was entered at this table and is not in edition ${v} of ${titleOf(newMod)}; it stays in the record.`);
+  for (const id of Array.isArray(progress?.opened) ? progress.opened : []) if (!has('scenes', id)) out.gone.push(`The scene "${id}" was opened at this table and is not in edition ${v} of ${titleOf(newMod)}; it stays in the record.`);
+  return out;
+}
+export const rebase = (oldModule, newModule, delta, progress = {}) => rebaseWith(oldModule, newModule, delta, progress);
+export const rebaseOnto = (newModule, delta, progress = {}) => rebaseWith(null, newModule, delta, progress);

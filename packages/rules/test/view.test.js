@@ -272,3 +272,105 @@ test("events: per-target events on a creature the party does not know of are dro
   s.entities.m2.side = "party";
   assert.equal(viewEvents(about("m2"), s, PLAYER)[0].hp, 3, "a hidden creature of their own side is theirs");
 });
+
+// ---------- adventure modules (docs/specs/adventure-module.md, Decision 8; stage A2): the canary tests ----------
+import { readFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { canonical, fillStage, moduleRecord, readAdventureJson, rewriteAssets, startAdventure } from "../src/adventure.js";
+import { describeStep, mark } from "../src/history.js";
+
+// The example module with a canary in every DM-only text: a note's DM text and read-aloud, an encounter's id, name and tactics, an NPC's
+// roleplay, a handout's title, a region's name, a secret door and a trap (their object ids). The titles of the module and its scenes are
+// not canaries: a player is sent a module's title (its credit), and a scene's title once it is opened.
+function canaryModule(id, title, tag) {
+  const r = readAdventureJson(readFileSync(new URL("./fixtures/adventure-flooded-mill.json", import.meta.url), "utf8"));
+  const { manifest, data } = structuredClone(r.unpacked);
+  manifest.module.id = id; manifest.module.title = title;
+  data.notes[0].dm = `${tag}-NOTE`; data.notes[0].readAloud = `${tag}-READ`; data.notes[1].dm = `${tag}-NOTE2`;
+  const gob = data.encounters.find((e) => e.id === "loft-goblins");
+  gob.id = `${tag.toLowerCase()}-enc`; gob.name = `${tag}-ENCNAME`; gob.tactics = `${tag}-TACTIC`;
+  data.encounters[0].tactics = `${tag}-TACTIC0`;
+  data.npcs[0].roleplay = `${tag}-ROLE`;
+  data.handouts[0].title = `${tag}-HO`;
+  const m = data.maps.mill;
+  m.regions.find((x) => x.id === "loft").name = `${tag}-ROOM`;
+  m.objects.push({ id: `${tag.toLowerCase()}-door`, def: "secret-door", level: "ground", at: { q: 2, r: 2 }, edge: 0, state: "secret" });
+  m.objects.push({ id: `${tag.toLowerCase()}-trap`, def: "pit-trap", level: "ground", at: { q: 3, r: 2 }, state: "hidden" });
+  return { manifest, data, found: [] };
+}
+const hashOf = (u) => createHash("sha256").update(canonical(u)).digest("hex");
+const must = (r) => { assert.ok(r.ok, r.error); return r; };
+
+test("Decision 8 canaries: no player is sent a module's DM-only text, through a start, a stage, a fight, a scene, a handout, a second module, a prep edit and the way back", () => {
+  const A = canaryModule("canary-mill", "The Mill", "CANARY"), B = canaryModule("canary-chapel", "The Chapel", "CANARYB");
+  const s = startAdventure(A, 4, { hash: hashOf(A) });
+  const mods = { "canary-mill": { manifest: A.manifest, data: rewriteAssets(A.data, {}).data }, "canary-chapel": { manifest: B.manifest, data: rewriteAssets(B.data, {}).data } };
+  const p1 = { role: "player", userId: "p1" }, p2 = { role: "player", userId: "p2" };
+  must(apply(s, { type: "claim", entity: "fighter", user: "p1", userName: "One" }, DM));
+  must(apply(s, { type: "claim", entity: "rogue", user: "p2", userName: "Two" }, DM));
+  let shown = false;                                                       // the canary handout, once shown to p1
+  const check = (what, x, viewer) => {
+    const text = JSON.stringify(x) ?? "";
+    const left = viewer === p1 && shown ? text.replaceAll("CANARY-HO", "") : text;
+    assert.doesNotMatch(left, /canary/i, `${what}, to ${viewer.userId}: ${left.match(/.{0,60}canary.{0,60}/i)?.[0]}`);
+  };
+  const look = (what) => { for (const v of [p1, p2]) check(`${what} (view)`, view(s, v), v); };
+  const step = (what, action, ctx = DM) => {
+    const before = mark(s), r = apply(s, action, ctx);
+    for (const v of [p1, p2]) {
+      check(`${what} (events)`, r.ok ? viewEvents(r.events, s, v) : r.error, v);
+      if (r.ok) check(`${what} (step label)`, describeStep(action, r.events, before, s).shown, v);
+    }
+    look(what);
+    return r;
+  };
+  look("the start");
+  assert.match(JSON.stringify(s.scene), /CANARY-ROLE/, "the start scene's miller carries his roleplay as the DM's notes");
+  check("the start's record", viewEvents(s.timeline, s, p1), p1);
+  // A player who guesses names: the same refusals as for anything else.
+  for (const v of [p1, p2]) {
+    for (const a of [{ type: "stage", encounter: "canary-mill/canary-enc" }, { type: "prep", module: "canary-mill", item: "npcs/miller", set: { roleplay: "x" } },
+      { type: "retire", module: "canary-mill" }, { type: "campaign", remove: "canary-mill" }]) check("a player's guess", apply(s, a, v).error, v);
+  }
+  must(step("staging the canary encounter", fillStage(s, mods, { type: "stage", encounter: "canary-mill/canary-enc" })));
+  assert.equal(Object.values(s.entities).filter((e) => e.enc === "canary-mill/canary-enc").length, 4);
+  // A fight, with a wolf the DM adds by the party, fought to its end.
+  must(step("the scene ends", { type: "endScene" }));
+  const at = s.entities.fighter.pos;
+  must(step("a wolf", { type: "spawn", monster: "wolf", at: { q: at.q + 2, r: at.r } }));
+  const wolf = Object.values(s.entities).find((e) => e.tpl === "wolf").id;
+  must(step("the fight", { type: "startEncounter", center: at, radius: 4 }));
+  must(step("the wolf falls", { type: "harm", actor: wolf, amount: 200 }));
+  if (s.encounter) must(step("the fight ends", { type: "endEncounter" }));
+  // A scene with the miller, his DM notes the canary.
+  must(step("a scene", { type: "scene", scene: { title: "Back at the gate", from: "canary-mill/gate" } }));
+  must(step("the miller", { type: "sceneNpc", npc: { name: "Oswin", notes: "CANARY-ROLE" } }));
+  must(step("the scene ends", { type: "endScene" }));
+  // The canary handout, made from the module and shown to one player.
+  must(step("the handout made", { type: "handout", handout: { title: "CANARY-HO", text: "Paid: one sack of coin.", from: "canary-mill/ledger" } }));
+  shown = true;
+  must(step("the handout shown to p1", { type: "showHandout", handout: s.handouts[0].id, to: ["p1"] }));
+  assert.match(JSON.stringify(view(s, p1).handouts), /CANARY-HO/);
+  assert.doesNotMatch(JSON.stringify(view(s, p2)), /CANARY-HO/);
+  // A second canary module, added and begun; a prep edit; the party taken back.
+  must(step("the second module added", { type: "campaign", add: moduleRecord("canary-chapel", B, hashOf(B)) }, { role: "dm", server: true }));
+  must(step("the second module begun", fillStage(s, mods, { type: "stage", begin: "canary-chapel" })));
+  must(step("a prep edit", { type: "prep", module: "canary-mill", item: "npcs/miller", set: { roleplay: "CANARY-PREP" } }));
+  if (s.scene) must(step("the scene ends", { type: "endScene" }));
+  must(step("the way back", fillStage(s, mods, { type: "stage", begin: "canary-mill", map: "mill" })));
+  assert.ok(Object.keys(s.campaign.modules["canary-chapel"].delta.maps).length, "the chapel's map was left as a delta");
+  check("the whole record", viewEvents(s.timeline, s, p2), p2);
+  // What players are sent of the campaign: the credits, in the order added, and nothing else.
+  assert.deepEqual(view(s, p2).campaign.map((c) => c.title), ["The Mill", "The Chapel"]);
+  assert.deepEqual(Object.keys(view(s, p2).campaign[0]).sort(), ["by", "licence", "title"]);
+  assert.equal(view(s, DM), s, "the DM has the state itself");
+  // The canaries that are in the state at all (most of a module's text never is): the DM's, every one.
+  const dm = JSON.stringify(s);
+  for (const c of ["canary-mill/canary-enc", "CANARY-ENCNAME", "CANARY-ROOM", "canary-door", "canary-trap", "CANARY-PREP", "canary-chapel"]) assert.ok(dm.includes(c), `the DM's state holds ${c}`);
+});
+
+test("a game with no modules sends players no campaign field at all", () => {
+  const s = newGame(5);
+  assert.deepEqual(s.campaign, { order: [], current: null, modules: {} });
+  assert.equal("campaign" in view(s, PLAYER), false);
+});

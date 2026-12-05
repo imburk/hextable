@@ -5,6 +5,7 @@ import { MONSTERS, PREGEN_SHEETS } from './content/index.js';
 import { derive, validate } from './derive.js';
 import { VERSION } from './migrate.js';
 import { newMap } from './map.js';
+import { emptyCampaign } from './engine/dm.js';
 import { WATER_DEPTH } from './content/terrain.js';
 import { HEX, SQUARE } from './grid.js';
 
@@ -40,6 +41,20 @@ export function partyProblems(party) {
   return bad;
 }
 
+// The heroes of a new game, made and set down at `spots` (one each, in order): `party` as `newGame` takes it (checked by `partyProblems`),
+// or the four starters without it. `make(pos)` is called on each spot first (the valley tramples the ground there). Shared with a game
+// started from an adventure module (adventure.js, `startAdventure`), which then takes the party to the module's start.
+export function seatParty(s, party, spots, make = () => {}) {
+  (party ?? STARTERS.map((pregen) => ({ pregen }))).forEach((p, i) => {
+    const pos = { ...spots[i] };
+    make(pos);
+    // A starter is built from its sheet like any other hero (so it levels up), but keeps its own id and colour.
+    if (p.pregen) { s.entities[p.pregen] = makeEntity(derive(PREGEN_SHEETS[p.pregen]).record, { id: p.pregen, kind: 'pc', side: 'party', pos, look: { color: COLORS[p.pregen] } }); s.entities[p.pregen].sheet = structuredClone(PREGEN_SHEETS[p.pregen]); return; }
+    s.entities[`pc${i + 1}`] = makeEntity(derive(p.sheet).record, { id: `pc${i + 1}`, kind: 'pc', side: 'party', pos });
+    s.entities[`pc${i + 1}`].sheet = structuredClone(p.sheet);
+  });
+}
+
 // `opts.follow` (the table's new games, solo's included): the heroes after the first follow the first hero, as `partyFollow` does it, so one
 // hero's walk toward the goblins is the party's and a fight that starts takes them all in (PB-2, #671). Without it the heroes stand apart, as always.
 export function newGame(seed = 7, opts = {}) {
@@ -72,16 +87,10 @@ function valley(seed, opts) {
   const s = {
     version: VERSION, rng: seed | 0, seq: 0, clock: 8 * 60, 
     map: newMap({ id: 'valley', name: 'The valley', levels: [{ id: 'ground', name: 'Ground', z: 0, tiles }], starts: [{ q: -6, r: 2 }] }),
-    entities: {}, scoreRolls: {}, encounter: null, conclusion: null, scene: null, effects: [], handouts: [], packs: [], timeline: [], settings: { sight: 'rooms', autoEngage: true, passiveFind: 'off', vertical: 'max', climbing: 'on', cover: 'on', creatureCover: 'on', engageRange: 10, unseenTurns: 'say', diceThrow: 'auto', pace: 'wait', conclusion: 'dm', xpShare: 'split' },
+    entities: {}, scoreRolls: {}, encounter: null, conclusion: null, scene: null, effects: [], handouts: [], packs: [], campaign: emptyCampaign(), timeline: [], settings: { sight: 'rooms', autoEngage: true, passiveFind: 'off', vertical: 'max', climbing: 'on', cover: 'on', creatureCover: 'on', engageRange: 10, unseenTurns: 'say', diceThrow: 'auto', pace: 'wait', conclusion: 'dm', xpShare: 'split' },
   };
   const add = (tpl, over) => { flat(over.pos); s.entities[over.id] = makeEntity(tpl, over); };
-  (opts?.party ?? STARTERS.map((pregen) => ({ pregen }))).forEach((p, i) => {
-    const [q, r] = PARTY_SPOTS[i], pos = { q, r, z: 0 };
-    // A starter is built from its sheet like any other hero (so it levels up), but keeps its own id and colour.
-    if (p.pregen) { add(derive(PREGEN_SHEETS[p.pregen]).record, { id: p.pregen, kind: 'pc', side: 'party', pos, look: { color: COLORS[p.pregen] } }); s.entities[p.pregen].sheet = structuredClone(PREGEN_SHEETS[p.pregen]); return; }
-    add(derive(p.sheet).record, { id: `pc${i + 1}`, kind: 'pc', side: 'party', pos });
-    s.entities[`pc${i + 1}`].sheet = structuredClone(p.sheet);
-  });
+  seatParty(s, opts?.party, PARTY_SPOTS.map(([q, r]) => ({ q, r, z: 0 })), flat);
   [['goblin-warrior', 4, -1], ['goblin-warrior', 5, -2], ['goblin-warrior', 5, 0], ['wolf', 6, -1], ['skeleton', 0, -9], ['skeleton', 1, -10]].forEach(([k, q, r], i) => {
     const n = Object.values(s.entities).filter((o) => o.tpl === k).length + 1;
     add(MONSTERS[k], { id: `m${i + 1}`, tpl: k, name: `${MONSTERS[k].name} ${n}`, pos: { q, r, z: 0 } });

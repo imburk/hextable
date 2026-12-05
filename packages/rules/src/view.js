@@ -394,7 +394,25 @@ export function playerView(state) {
     scene: viewScene(state),
     ...(sightRule(state) !== 'rooms' ? { sight: structuredClone(shownMap(state).sight) } : {}),
     ...atlasField(state),
+    ...creditsField(state),
   };
+}
+
+// The adventure modules of the campaign as players are told of them (docs/specs/adventure-module.md, Decision 8): for each module in it, in
+// the order added, its title and its credit (the author's line and the licence's name, attribution and SRD sentence), for About. Nothing
+// else of a module, ever: not its alias, id, edition, hash, status, progress or delta, nor anything it holds (DM-only until the DM shows it
+// through an action). A game with no modules has no field at all, so it is sent what it always was.
+function creditsField(state) {
+  const c = state.campaign;
+  if (!c || typeof c !== 'object' || !Array.isArray(c.order) || !c.modules || typeof c.modules !== 'object') return {};
+  const out = [];
+  for (const k of c.order) {
+    const r = typeof k === 'string' && Object.hasOwn(c.modules, k) ? c.modules[k] : null;
+    if (!r || typeof r.title !== 'string') continue;
+    const l = r.licence ?? {};
+    out.push({ title: r.title, by: r.by, licence: { name: l.name, attribution: l.attribution, ...(typeof l.srd === 'string' ? { srd: l.srd } : {}) } });
+  }
+  return out.length ? { campaign: out } : {};
 }
 
 // Handouts shown to this viewer, without the list of who else has them.

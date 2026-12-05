@@ -1476,6 +1476,57 @@ choice, open to the owner.
   rats (the cellar has 12 cells, the loft 4). A reader of the printed example should not copy those three.
 - **Not built in A1**: `summarise`, the market, world and pack linters, `libraryProblems`.
 
+### Build notes: A2 (the campaign in the state, `stage` and deltas, #1325)
+
+What was settled while building A2, where the spec was silent or two parts disagreed. Each is the build's choice, open to the owner.
+
+- **State version 34** (main was at 33): `s.campaign = { order, current, modules }`, in every new game; a game saved before gets an empty one
+  and nothing else. The migration also mends one that is not whole (a record that is not one dropped, `order` and `current` kept to the
+  modules there are).
+- **Where the code is.** The handlers (`campaign`, `stage` in both forms, `prep`, `retire`) are in `engine/dm.js` and reach the handler table
+  through its `handlers` object: `engine.js` is not changed. The placing of a module's creatures (`placeIn` and its helpers) moved there from
+  `adventure.js`, which re-exports `placeIn`: `engine/dm.js` cannot import `adventure.js` (which imports `engine.js`), and `stage` and the
+  linter must place alike. `adventure.js` has the pure parts: `moduleRecord`, `rewriteAssets`, `itemOf`, `fillStage` (the table's fill of
+  both forms of `stage`, from its own copy), `startAdventure`, `rebase` and `rebaseOnto`. `map.js` has `diffMap`, `applyMapDelta`,
+  `mapDeltaShape` and `deltaBytes`.
+- **`campaign` is the table's.** The engine refuses it unless `ctx.server` is true, which the server (A3) and the solo transport (A4) set and
+  nothing a client sends can. Forms: `add` (a record from `moduleRecord`), `update` (a new edition, with the rebased `delta`), `remove` (only
+  a module nothing names: not begun, nothing staged, entered, opened or edited, no handout, scene, map or creature from it, not current), and
+  `missing` (`value` true or false; the server's on a restart). Outside the undo set (`history.js`, `undoable`); a rewind to a pin keeps the
+  modules added since.
+- **`stage { encounter }`** takes the creatures written out (`{ monster, at, count?, hidden?, name? }`), with `name` and `map` (the campaign
+  id of the map they belong to) filled by the table; with `map` given, it is refused unless that map is in play. Every creature on the map is
+  in the way, as for `spawn`. All or none; the record counts how many times each encounter was staged.
+- **`stage { begin }`** carries the map document as `doc` (the spec's `map?` is the module's map id). It goes through `loadMap`'s own path
+  (so it is listed with `water` in `apply-terrain.test.js`'s COPY_ON_WRITE, not in `engine.js`'s TERRAIN_ACTIONS). Creatures that are not
+  the party are not kept when a map is left (the engine has no store of creatures until travel's parking): the DM is told who in a `manual`.
+  `left.edition` must be the module's edition. An open or prepared scene is ended when the begin opens the start scene. The start light,
+  scene and the start's own encounter list are filled only the first time the start map is entered; every `stage: 'start'` encounter of a
+  map not yet staged is filled each time.
+- **Deltas.** Ops are `set`, `del`, `put`, `drop` and `order`, on paths whose steps are field names or `{ id }` (an element of a list keyed by
+  id). They are found by walking the two maps, not from `EDITS`, so that the round trip is exact (the same JSON, keys in order) for every map;
+  an element added whole and a list without ids replaced whole are the "whole-element replacements" of Decision 11. The 8 MB is counted over
+  every module's map deltas; past it `begin` is refused with a sentence (there is no action yet to forget an old map's changes).
+- **`prep`** edits only the fields in `PREP_FIELDS` (titles, names and the long texts of scenes, NPCs, handouts, notes and encounters, and an
+  encounter's `stage`); a field set to null goes back to the module's, `removed: false` brings an item back. The engine cannot see the module,
+  so it cannot say whether the item exists: the table checks that when it fills, and a rebase drops what an edition no longer has.
+- **`from`.** On handouts and scenes, a campaign id of a module in the campaign (refused otherwise, and for a retired module when it is new);
+  on the map in play, set by `begin`. A scene made from a module goes into the module's `opened` when it is opened. None is sent to players.
+- **What players are sent:** `campaign`, a list of `{ title, by, licence: { name, attribution, srd? } }` in the order added, and only when the
+  campaign holds a module (a table with none is sent exactly what it was). Every new event (`campaign`, `staged`, `begun`, `prepped`,
+  `retired`) is the DM's; a step's label shown to players never names a module or anything of one. The creature field `enc` is classified
+  withheld (`view-fields.js`).
+- **Rebase.** An op's target is the element its path names first (a level, wall, object, region...; a tile inside a level by its cell), or
+  the whole field where the path names no element. Three ways, an op is kept when its target is the same in both editions; then every op
+  kept must still apply to the new edition's map, and one that does not is a conflict too. A `prep` field is kept when the author left that
+  field alone; `removed` when the author left the item alone. Progress whose item is gone is named in `gone` and kept.
+- **`startAdventure(unpacked, seed, { hash, party?, alias?, assets? })`**: the caller hashes `canonical` (the rules package has no hash); the
+  party is made as `newGame` makes it (`scenario.js`, `seatParty`), first on a holding map, then taken to the start by the same `stage`
+  the DM's Begin sends. The module's settings are applied as `setting` actions; `takeaway` is not a setting yet and is left out.
+- **Checked against a real module:** a private module of the owner's (one map, a start encounter, a scene) reads, lints and starts.
+- **Not built in A2**, beside what the A3 to A6 rows hold: forgetting a left map's changes, editing pictures, scene members and creatures with
+  `prep`, keeping the creatures of a map left behind (DEBT T171).
+
 ## Hostile file tests
 
 Each is a test in `modulezip.test.js`, `adventure.test.js` or the server's tests.
