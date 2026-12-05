@@ -137,7 +137,7 @@ export const spells2 = [
     kinds: ["control", "utility"],
     roll: "save:cha",
     tier: "assist", checked: true,
-    text: "Each Humanoid in a 20-foot-radius sphere makes a Charisma save. The caster chooses one effect for the whole cast (the engine takes one choice for the cast, not one for each creature): Immunity to Charmed and Frightened, which the engine gives to each that fails (a Charmed or Frightened condition it already has stops counting while the spell lasts, and counts again when the spell ends if it still lasts), or Indifference toward creatures of the caster's choice, which the engine has no attitude for: it tells the DM each creature that failed and the DM keeps it, ending it when the creature takes damage or sees its allies take damage.",
+    text: "Each Humanoid in a 20-foot-radius sphere makes a Charisma save. The caster chooses one effect for the whole cast: Immunity to Charmed and Frightened, which the engine gives to each that fails (what it already has stops counting until the spell ends), or Indifference toward creatures of the caster's choice, which the engine has no attitude for: it tells the DM who failed and the DM keeps it, ending it on damage or when the creature sees its allies hurt.",
   },
   {
     id: "continual-flame", name: "Continual Flame", source: "SRD 5.2.1",
