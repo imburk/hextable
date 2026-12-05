@@ -107,3 +107,10 @@ test("the Resourceful and Heroic Warrior entries say the engine gives it and are
   assert.equal(hw.tier, "assist");
   assert.ok(!/does not track/.test(hw.text));
 });
+
+test("a creature made again from its sheet (refresh) keeps its Heroic Inspiration", () => {
+  const s = field(fighter(3));
+  ok(apply(s, { type: "inspire", actor: "rogue", on: true }, DM));
+  ok(apply(s, { type: "refresh", actor: "rogue" }, DM));
+  assert.equal(s.entities.rogue.inspired, true, "refresh keeps it");
+});
