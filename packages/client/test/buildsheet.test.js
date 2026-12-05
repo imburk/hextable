@@ -12,7 +12,7 @@ const here = dirname(fileURLToPath(import.meta.url)), tmp = mkdtempSync(join(tmp
 cpSync(join(here, '../../rules/src'), join(tmp, 'shared'), { recursive: true });
 cpSync(join(here, '..'), tmp, { recursive: true, filter: (p) => !/[\\/](vendor|test)$/.test(p) });
 after(() => rmSync(tmp, { recursive: true, force: true }));
-const { pickLimit, optionWhy, featPoints, KEEP, keptOf, bonusText, withoutBonus, subclassChoices, subclassNote, classTitle, missingText, armourTrained, armourOptions, armourNote, spellCard } = await import(pathToFileURL(join(tmp, 'buildsheet.js')));
+const { pickLimit, optionWhy, featPoints, KEEP, keptOf, bonusText, withoutBonus, subclassChoices, subclassNote, classTitle, missingText, armourTrained, armourOptions, armourNote, spellCard, shieldOf } = await import(pathToFileURL(join(tmp, 'buildsheet.js')));
 const { standing } = await import(pathToFileURL(join(tmp, 'shared/scores.js')));
 const { view } = await import(pathToFileURL(join(tmp, 'shared/view.js')));
 const { rollsOfEvent, rerollInto, resultOf, tableRollRule, keptRoll } = await import(pathToFileURL(join(tmp, 'buildsheet.js')));
@@ -396,4 +396,18 @@ test('after a reload: the page\'s own id finds the DM\'s record under an online 
   assert.deepEqual([kept.by, kept.at], ['table', mine.at]);
   assert.deepEqual(kept.rolls.map((x) => x.dice), g.scoreRolls.ana.sets.map((x) => x.dice));
   assert.equal(keptRoll(pv, null, 'ana'), null, 'nothing heard, nothing shown: the sheet does not guess');
+});
+
+test('the builder keeps the id of a homebrew Shield through an edit, and true/false as before (DEBT T66)', () => {
+  assert.equal(shieldOf('hb-tower-shield'), 'hb-tower-shield', 'an id survives the round trip');
+  assert.equal(shieldOf(true), true);
+  assert.equal(shieldOf(false), false);
+  assert.equal(shieldOf(undefined), false);
+  assert.equal(shieldOf(''), false);
+  // The Shield toggle: ticking sets true (the SRD Shield); unticking clears it.
+  let b = { shield: 'hb-tower-shield' };
+  b.shield = true;
+  assert.equal(shieldOf(b.shield), true);
+  b.shield = false;
+  assert.equal(shieldOf(b.shield), false);
 });
