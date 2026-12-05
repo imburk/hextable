@@ -17,7 +17,6 @@
 // are bounded per address too.
 import { createReadStream } from "node:fs";
 import { assetRefs } from "../../rules/src/handouts.js";
-import { view } from "../../rules/src/view.js";
 import { ASSET_TYPES, CODE, ID, SERVER_FULL } from "./assets.js";
 import { LIMIT_MESSAGE } from "./limits.js";
 
@@ -43,12 +42,12 @@ export function assetRoute(rawUrl) {
 // What each member may read is worked out once per change of the table (its `seq` and state), not
 // once per request: a view of the whole game is costly and a request is cheap to send.
 const readable = new WeakMap();          // table -> { seq, state, byMember: Map(member id -> Set of ids) }
-export function mayRead(table, member, id) {
+export function mayRead(tables, table, member, id) {
   if (member.role === "dm") return true;
   let c = readable.get(table);
   if (!c || c.seq !== (table.seq ?? 0) || c.state !== table.state) readable.set(table, (c = { seq: table.seq ?? 0, state: table.state, byMember: new Map() }));
   let ids = c.byMember.get(member.id);
-  if (!ids) c.byMember.set(member.id, (ids = assetRefs(view(table.state, { role: member.role, userId: member.id }))));
+  if (!ids) c.byMember.set(member.id, (ids = assetRefs(tables.viewOf(table, member))));
   return ids.has(id);
 }
 
@@ -71,7 +70,7 @@ export function handleAssets(req, res, route, { assets, tables, limits, addr, on
       return send(res, 200, { assets: assets.list(route.code), usage: assets.usage(route.code), limits: { file: limits.config.assetBytes, table: limits.config.tableAssetBytes, files: limits.config.tableAssets } });
     }
     const found = assets.get(route.code, route.id);
-    if (!found || !mayRead(who.table, who.member, route.id)) return notFound();
+    if (!found || !mayRead(tables, who.table, who.member, route.id)) return notFound();
     res.writeHead(200, {
       "content-type": found.record.mime, "content-length": found.record.bytes,
       "x-content-type-options": "nosniff", "content-disposition": "inline", "cache-control": "private, no-cache",
