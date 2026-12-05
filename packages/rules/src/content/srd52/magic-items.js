@@ -78,6 +78,8 @@ export const items = [
     text: "Armor made of light, flexible mithral, worn under normal clothes. The suit has no Disadvantage on Dexterity (Stealth) checks and no Strength requirement." },
   { id: "elven-chain", name: "Elven Chain", category: "armor", rarity: "rare", wear: "armour", base: { armour: ["chain-mail", "chain-shirt"] }, bonus: 1, trained: true, tier: "auto", source: "SRD 5.2.1", checked: true,
     text: "+1 to Armor Class, and you count as trained with it even without Medium or Heavy armor training." },
+  { id: "adamantine-armor", name: "Adamantine Armor", category: "armor", rarity: "uncommon", wear: "armour", base: { armour: ["chain-shirt", "scale-mail", "breastplate", "half-plate-armor", "ring-mail", "chain-mail", "splint-armor", "plate-armor"] }, tier: "assist", source: "SRD 5.2.1", checked: true,
+    text: "Medium or Heavy armor (not Hide Armor) reinforced with adamantine. While you wear it, a Critical Hit against you becomes a normal hit (the DM turns it into one)." },
 
   // ---------- rings ----------
   { id: "ring-of-protection", name: "Ring of Protection", category: "ring", rarity: "rare", attune: true, wear: "ring", tier: "auto", source: "SRD 5.2.1", checked: true,
@@ -142,6 +144,10 @@ export const items = [
   { id: "goggles-of-night", name: "Goggles of Night", category: "wondrous", rarity: "uncommon", wear: "eyes", tier: "auto", source: "SRD 5.2.1", checked: true,
     text: "Darkvision 60 ft while worn, or 60 ft more if you already have it.",
     grants: { senseRange: { darkvision: 60 } } },
+  { id: "necklace-of-adaptation", name: "Necklace of Adaptation", category: "wondrous", rarity: "uncommon", attune: true, wear: "neck", tier: "assist", source: "SRD 5.2.1", checked: true,
+    text: "While worn you breathe normally in any environment, and have Advantage on saving throws to avoid or end the Poisoned condition (the DM applies both)." },
+  { id: "periapt-of-wound-closure", name: "Periapt of Wound Closure", category: "wondrous", rarity: "uncommon", attune: true, wear: "neck", tier: "assist", source: "SRD 5.2.1", checked: true,
+    text: "While worn, a Death Saving Throw of 9 or lower may be changed to a 10, and a Hit Point Die you roll to regain Hit Points restores double (the DM applies both)." },
   { id: "slippers-of-spider-climbing", name: "Slippers of Spider Climbing", category: "wondrous", rarity: "uncommon", attune: true, wear: "feet", tier: "assist", source: "SRD 5.2.1", checked: true,
     text: "A Climb Speed equal to your Speed, up walls and across ceilings with hands free, but not on slippery surfaces such as ice or oil (the DM's).",
     grants: { speeds: ["climb"] } },
@@ -201,6 +207,9 @@ export const items = [
   { id: "wand-of-magic-missiles", name: "Wand of Magic Missiles", category: "wand", rarity: "uncommon", wear: "weapon", charges: { max: 7, regain: "1d6+1" }, tier: "assist", source: "SRD 5.2.1", checked: true,
     text: "7 charges, 1d6 + 1 back at dawn: spend 1 to 3 to cast Magic Missile at level 1 to 3. Spending the last, a 1 on a d20 destroys it (the DM rolls it).",
     activate: [{ time: "action", spell: "magic-missile", level: 1, cost: 1, upTo: 3 }] },
+  { id: "wand-of-web", name: "Wand of Web", category: "wand", rarity: "uncommon", attune: { spellcaster: true }, wear: "weapon", charges: { max: 7, regain: "1d6+1" }, tier: "assist", source: "SRD 5.2.1", checked: true,
+    text: "7 charges, 1d6 + 1 back at dawn: spend 1 to cast Web (save DC 13). Spending the last, a 1 on a d20 destroys it (the DM rolls it).",
+    activate: [{ time: "action", spell: "web", cost: 1, dc: 13 }] },
 
   // ---------- potions and scrolls ----------
   { id: "potion-of-healing", name: "Potion of Healing", category: "potion", rarity: "common", wear: "carried", tier: "auto", source: "SRD 5.2.1", checked: true,
@@ -218,6 +227,12 @@ export const items = [
   { id: "potion-of-heroism", name: "Potion of Heroism", category: "potion", rarity: "rare", wear: "carried", tier: "assist", source: "SRD 5.2.1", checked: true,
     text: "Drink it for 10 Temporary Hit Points for 1 hour, and the effect of Bless for the same hour with no Concentration.",
     activate: [{ time: "bonus", consumed: true, effects: [{ tempHp: "+10" }, { manual: "The drinker is under the effect of Bless for 1 hour, with no Concentration." }] }] },
+  { id: "potion-of-water-breathing", name: "Potion of Water Breathing", category: "potion", rarity: "uncommon", wear: "carried", tier: "manual", source: "SRD 5.2.1", checked: true,
+    text: "Drink it to breathe underwater for 24 hours.",
+    activate: [{ time: "bonus", consumed: true, effects: [{ manual: "The drinker can breathe underwater for 24 hours." }] }] },
+  { id: "potion-of-climbing", name: "Potion of Climbing", category: "potion", rarity: "common", wear: "carried", tier: "manual", source: "SRD 5.2.1", checked: true,
+    text: "Drink it for a Climb Speed equal to your Speed for 1 hour, with Advantage on Strength (Athletics) checks to climb.",
+    activate: [{ time: "bonus", consumed: true, effects: [{ manual: "A Climb Speed equal to the drinker's Speed for 1 hour, and Advantage on Strength (Athletics) checks to climb." }] }] },
   { id: "potion-of-giant-strength-hill", name: "Potion of Giant Strength (hill)", category: "potion", rarity: "uncommon", wear: "carried", tier: "manual", source: "SRD 5.2.1", checked: true,
     text: "Strength 21 for 1 hour; no effect if it is already that high.", activate: [{ time: "bonus", consumed: true, effects: [{ manual: "Strength becomes 21 for 1 hour, unless already 21 or more." }] }] },
   { id: "potion-of-giant-strength-frost-or-stone", name: "Potion of Giant Strength (frost or stone)", category: "potion", rarity: "rare", wear: "carried", tier: "manual", source: "SRD 5.2.1", checked: true,

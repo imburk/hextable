@@ -110,7 +110,7 @@ What it enforces (the specs say how; `npm run content` says how much):
 Content entered today (SRD 5.2.1, from the packs):
 <!-- count:spells -->339<!-- /count --> spells,
 <!-- count:monsters -->329<!-- /count --> monsters,
-<!-- count:items -->76<!-- /count --> magic items,
+<!-- count:items -->82<!-- /count --> magic items,
 <!-- count:feats -->17<!-- /count --> feats,
 <!-- count:objects -->28<!-- /count --> map objects,
 <!-- count:species -->9<!-- /count --> species; each at an honest tier (`auto`, `assist`,
