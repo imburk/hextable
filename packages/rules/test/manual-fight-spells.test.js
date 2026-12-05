@@ -29,7 +29,7 @@ const lint = (d) => lintEntry("spells", d, { strict: false });
 const HAS_MANUAL = (d) => JSON.stringify(d.effects).includes('"manual"');
 
 test("the seven that stay manual are still one honest manual step, and the six that moved lint clean and are assist", () => {
-  for (const id of ["true-strike", "dragons-breath", "mirror-image", "levitate", "alter-self", "blink", "elementalism"]) {
+  for (const id of ["true-strike", "dragons-breath", "levitate", "alter-self", "blink", "elementalism"]) {
     const d = SPELLS[id].def;
     assert.equal(d.tier, "manual", id); assert.equal(d.effects.length, 1, id); assert.ok(d.effects[0].manual, id);
   }

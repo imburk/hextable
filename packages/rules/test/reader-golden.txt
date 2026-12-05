@@ -1967,3 +1967,16 @@ It lasts up to 1 hour. The engine times it, and when it ends, so does everything
 It needs Concentration: it also ends if the caster loses Concentration or begins concentrating on another spell.
 Tier: auto. The engine rolls and applies all of this.
 Not checked against any rulebook.
+
+== hb-test-false-selves
+"False Selves" (level 2 illusion, 60 feet, action, 1 minute).
+Components: Verbal and Somatic (speaking it gives away a hidden caster).
+On the spell lists of: wizard.
+Sorted under: utility.
+Its roll: no attack roll and no saving throw (read from its steps, since the entry does not say).
+The caster gets 3 illusory duplicates: each time a creature hits it with an attack roll, a d6 is rolled for each duplicate left, and on any 3 or higher one duplicate is hit instead (the attack does nothing else) and destroyed; the effect ends when none is left. A Blinded attacker, or one with Blindsight or Truesight, is not fooled.
+  It lasts as long as the spell.
+It is aimed at the caster alone.
+It lasts up to 1 minute. The engine times it, and when it ends, so does everything it put on creatures.
+Tier: auto. The engine rolls and applies all of this.
+Not checked against any rulebook.

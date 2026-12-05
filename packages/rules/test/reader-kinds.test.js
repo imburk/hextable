@@ -122,7 +122,7 @@ test('the golden monsters use every field, shape, step, hook and op the strict l
   assert.deepEqual([...hooks].sort(), HOOKS.filter((h) => h !== 'senses' && h !== 'surface' && h !== 'breath' && h !== 'leap').sort());
   // `proficient` (addition C of docs/specs/homebrew-subclasses.md) is for a modifier step of a subclass feature's action: the linter refuses it in a monster's trait or action, so no golden monster uses it.
   // `critDie` (#1042) is for a character's weapon attack: the linter refuses it in a monster's trait too. `retort` (#1132, Fire Shield) is a modifier step of a spell (reader.test.js reads it in a spell). `mul` (#1062, Haste) is a modifier step of a spell: no golden monster uses it (reader.test.js reads it in a spell). `deny` (#1074, Faerie Fire) is one too, and `mirror` (#1148, Warding Bond).
-  assert.deepEqual([...ops].sort(), OPS.filter((o) => o !== 'proficient' && o !== 'critDie' && o !== 'mul' && o !== 'deny' && o !== 'retort' && o !== 'mirror').sort());
+  assert.deepEqual([...ops].sort(), OPS.filter((o) => o !== 'proficient' && o !== 'critDie' && o !== 'mul' && o !== 'deny' && o !== 'retort' && o !== 'mirror' && o !== 'duplicates').sort());
   assert.deepEqual([...moves].sort(), [...MOVE_MODES].sort());
   assert.deepEqual([...sensesUsed].sort(), keysOf(SENSE_WORDS));
   assert.ok(['tiny', 'large', 'huge', 'medium'].every((s) => sizes.has(s)));

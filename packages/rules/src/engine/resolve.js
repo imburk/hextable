@@ -22,7 +22,7 @@ import { LIGHTS } from '../content/lights.js';
 import { overgrow } from '../map.js';
 import { SIZES } from '../content/sizes.js';
 import { canReact, instruction, reactionsOf } from '../reactions.js';
-import { conditionName, incapacitated, incapacitatedBy, judge, modifiers, speedOf, untrainedGear, warded } from '../modifiers.js';
+import { conditionName, has, incapacitated, incapacitatedBy, judge, modifiers, sensesOf, speedOf, untrainedGear, warded } from '../modifiers.js';
 import { fitsHit, freeHitCasts, hitChoicesOf, hitInstruction } from '../hitchoices.js';
 import { ARENA_RADIUS, ask, blocked, fillMove, unblocked, castAbilOf, current, ownerOf, dying, fail, fighters, hostile, inFight, living, mod, mountOf, partyOf, pocketOf, riderOf, rollDice, rolledOf, RUN, RuleError, spellStats, steering, tellDM, together, turnBudget, up } from './shared.js';
 import { plunge, circlesFor, cutWall, editMap, wallActor, resize, sizeEnd, aloft, below, creatureType, carry, forcedStep, forcedStride, holdsOf, catchUp, riderLanding, cornerFree, fightPlace, fitsOn, followMasters, initiativeSort, joinEncounter, joinLead, lookAround, objectShown, sideOf, tieOf, nearestFree, objectActor, objectName, objectStep, objectZ, isPile, sense, ownCount, pileAt, pileId, reveal, rollInit, roomAt, showPlace, unfollow, unhide, areaObjects, setObject, objectPlan, planBlocker, moveObject, objectBlocker, objectSharing } from './world.js';
@@ -1876,6 +1876,9 @@ function rollToHit(s, e, t, atk, ev, extra = {}, { forgo = false, keepHidden = f
   const lift = !hit && !miss && nat !== 1 ? rescue(s, e, 'attack.roll', ac - (nat + bonus), ev) : null;
   if (lift?.success) hit = true;
   const lifted = lift?.add ?? 0;
+  // Mirror Image (#1336): a hit on a creature with duplicates may land on one of them instead. It is settled before the target reacts: Shield answers a hit on the creature, and this is not one.
+  const aside = hit ? duplicatesTake(s, e, t) : null;
+  if (aside) hit = false;
   // The target may react to being hit (reactions.js): Shield raises its Armor Class against this
   // very attack, so the roll is compared again; Uncanny Dodge and Deflect Attacks cut the damage.
   if (hit) {
@@ -1887,7 +1890,10 @@ function rollToHit(s, e, t, atk, ev, extra = {}, { forgo = false, keepHidden = f
   const crit = hit && (critRoll || sureCrit);
   ev.push({ type: 'attack', actor: e.id, target: t.id, name: atk.name, rolls: r2 ? [r1, r2] : [r1], nat, ...(luck.length ? { luck } : {}),
     total: nat + bonus + lifted, ac: ac2, mode, why: miss ? [miss] : mode === 'adv' ? adv : mode === 'dis' ? dis : [], hit, crit, ...(lift ? { rescued: { name: lift.name, dice: lift.dice, add: lift.add } } : {}), ...(cover !== 'none' ? { cover } : {}), ...(more.extra.length ? { extra: more.extra } : {}),
-    dice: [...d20Faces(r1, r2, nat), ...more.dice], bonus: atk.bonus + add, ...extra });
+    dice: [...d20Faces(r1, r2, nat), ...more.dice], bonus: atk.bonus + add, ...(aside ? { turned: aside.name } : {}), ...extra });
+  // `id` is the creature the duplicates are of and `actor` the attacker, so a player's view keeps the note only where it keeps both creatures' own events.
+  if (aside) ev.push({ type: 'note', id: t.id, actor: e.id, text: `${aside.name}: ${aside.rolls.join(', ')} rolled; a duplicate is hit instead of ${t.name} and destroyed (${aside.left} left)`, rolls: aside.rolls, left: aside.left });
+  if (aside?.fx) endEffect(s, ev, aside.fx, 'none of its duplicates are left');
   useUp(s, ev, used);
   if (!hit) studied(s, e, t, ev);
   else afterHit(s, e, t, ev);
@@ -1901,6 +1907,23 @@ function rollToHit(s, e, t, atk, ev, extra = {}, { forgo = false, keepHidden = f
   renew(s, e, t);
   if (hit) retort(s, e, from, t, atk, ev);
   return { hit, crit, mode, ...(cut ? { cut } : {}) };
+}
+
+// Duplicates that take a hit (`duplicates` on attack.received, Mirror Image; docs/specs/rules-expansion.md, "Build notes: #1336"): `t` has been hit by an attack roll of `e`. A d6 is rolled for
+// each duplicate left; on any 3 or higher one is hit in its place and destroyed (the count on the part goes down by one, and the effect ends at 0). Nothing is rolled or changed for a
+// creature that is Blinded or has Blindsight or Truesight, which the spell does not fool. Returns { name, rolls, left, fx } when the hit is turned aside (`fx`: the effect to end, when no duplicate is left; the caller ends it once the attack is told), else null.
+function duplicatesTake(s, e, t) {
+  if (e.dead || e.melded) return null;
+  const { duplicates: list } = modifiers(s, t, 'attack.received', { attacker: e, target: t, hit: true }, 'target');
+  if (!list.length) return null;
+  const senses = sensesOf(s, e);
+  if (has(e, 'blinded') || senses.blindsight > 0 || senses.truesight > 0) return null;
+  const { part, name } = list[0];
+  const rolls = roll(s, `${part.modifier.value}d6`).rolls;
+  if (!rolls.some((r) => r >= 3)) return null;
+  part.modifier.value--;
+  const left = part.modifier.value, fx = effectsOf(s).find((x) => x.parts.includes(part));
+  return { name, rolls, left, ...(left <= 0 && fx ? { fx } : {}) };
 }
 
 // A shield that answers a hit (`retort` on attack.received, Fire Shield; docs/specs/rules-expansion.md, "Build notes: #1132"): once an attack roll against `t` is a hit,

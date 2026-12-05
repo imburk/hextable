@@ -202,6 +202,8 @@ export const OPS = ['add', 'set', 'min', 'max', 'advantage', 'disadvantage', 'au
   'retort',
   // `mirror` (#1148, Warding Bond): on `damage.taken`, the effect's caster takes the same damage the creature takes, while the two are within `within` feet; the effect ends when they are not. engine/resolve.js `damage`.
   'mirror',
+  // `duplicates` (#1336, Mirror Image): on `attack.received`, `value` illusory duplicates that take a hit in the creature's place: a d6 for each one left, and on any 3 or higher one is hit instead and destroyed; the effect ends at 0. engine/resolve.js `rollToHit`.
+  'duplicates',
   // `mul` (Haste: "the target's Speed is doubled"): only `{ on: 'speed', op: 'mul', value: 2 }`, a modifier step. A Speed is worked out as its own number, plus what is added (or what is set), and then multiplied; modifiers.js `speedOf`.
   'mul',
   // `deny` (#1074): only `{ on: 'invisible', op: 'deny' }`, a modifier step: "can't benefit from the Invisible condition" (modifiers.js `denied`).
@@ -457,6 +459,13 @@ function lintModifier(m, say, rolledOk = false, stepOk = false) {      // `rolle
     if (!stepOk) say('`mirror` is for a modifier step of a spell (it is gone with the spell\'s lasting effect, and the caster is the one who shares the damage)');
     if (!(isInt(m.within) && m.within >= 5 && m.within <= 120 && m.within % 5 === 0)) say('`mirror` needs `within`: the feet (a multiple of 5, 5 to 120) the creature and the caster may be apart');
     for (const k of Object.keys(m)) if (!['on', 'op', 'within'].includes(k)) say(`\`mirror\` has no \`${k}\`: the caster takes the same damage while they are within \`within\` feet, and nothing else`);
+  }
+  // `duplicates` (#1336, Mirror Image): `{ on: 'attack.received', op: 'duplicates', value: 3 }`, a modifier step of a spell: the creature has that many duplicates, counted down as they are hit, and nothing else.
+  if (m.op === 'duplicates') {
+    if (m.on !== 'attack.received') say('`duplicates` is on attack.received');
+    if (!stepOk) say('`duplicates` is for a modifier step of a spell (the count is kept on its lasting effect, and the spell ends when none is left)');
+    if (!(isInt(m.value) && m.value >= 1 && m.value <= 9)) say('`duplicates` needs `value`: how many duplicates there are (1 to 9)');
+    for (const k of Object.keys(m)) if (!['on', 'op', 'value'].includes(k)) say(`\`duplicates\` has no \`${k}\`: it holds a count of duplicates that take hits, and nothing else`);
   }
   if (m.within !== undefined && m.op !== 'mirror') say('`within` is for a `mirror`');
   if (m.opposite !== undefined && m.op !== 'retort') say('`opposite` is for a `retort`');
