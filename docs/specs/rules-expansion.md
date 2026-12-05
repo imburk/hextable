@@ -1569,7 +1569,7 @@ Settled when the twelve classes were entered (`content/srd52/classes/`, one file
     class casts, else the Multiclass Spellcaster table by full levels plus half levels rounded up. Each spell is cast
     with its class's ability (`spellAbil`); one prepared by two classes uses the better. The record gains `classes`,
     `hitDice` and `spellAbil`.
-  - *Engine*: `spellStats(e, s, spell)`; `hdBy` with `shortRest` spending the largest dice first; `levelUp` takes one
+  - *Engine*: `spellStats(e, s, spell)`; `hdBy` with `shortRest` spending the largest dice first (#1350: `spendHitDie { size }` and `spend[id]` as counts by size let a player choose); `levelUp` takes one
     more level in a class or level 1 in a new class at the end; `validate` checks prerequisites (13 in each class's
     primary ability, `any` for the Fighter). Migration to 18 gives a creature with `hitDice` an `hdBy` that agrees
     with `hd`; nothing else changes for saved tables.

@@ -1,8 +1,12 @@
 // Local preflight: picks the tests and smoke passes a change is known to trip, then runs the cheap checks in order.
-//   node scripts/preflight.mjs [--list] [--base <ref>] [--head <ref>] [--smoke]
+//   node scripts/preflight.mjs [--list] [--base <ref>] [--head <ref>] [--smoke] [--issue N[,M...]] [--no-scope]
 // --list prints the picks and which map line or rule made each, and runs nothing. Without --head the change is the
 // working tree (committed, uncommitted and untracked) against the merge base with --base (default origin/main).
-// First of the cheap checks, before any test: file size (#1153). For every file the change adds or modifies, in the working tree
+// Scope check (#1351), with the cheap checks and before any test: every file the change touches must be in the file list of its issue
+// (the backticked paths of the issue's `**Files:**` paragraphs, plus lead comments that start `**Files**`, read with `gh`). The issue is
+// --issue N[,M...], else the number in the branch name (`1350-x`; `train-1340-1342-x` is both); no number skips it, --no-scope skips it on purpose,
+// an issue that cannot be read fails (never passes silently). scripts/preflight-map.json is always allowed.
+// First of the other cheap checks, before any test: file size (#1153). For every file the change adds or modifies, in the working tree
 // and in each commit between the merge base and HEAD (so a bad blob a later commit repairs still fails, naming its commit), fail
 // when it is over 2 MB, or grew by more than 50% and more than 200 KB against its size at the merge base. reference/ is exempt, and
 // a file already over 2 MB at the merge base is judged on growth only. It reads git objects only (sizes, no contents).
@@ -274,6 +278,62 @@ export function sizeProblems(cwd, base, head = null) {
 
 // ---- running ----
 const clip = (s, n = 200) => (s.length > n ? s.slice(0, n - 1) + '…' : s);
+
+// ---- scope (#1351): the files a change touches, against the file list of its issue ----
+// The list is every backticked token in a line or paragraph that starts `**Files:**` or `**Files**`; several paragraphs add up.
+export function fileListOf(...texts) {
+  const out = [];
+  for (const text of texts) {
+    let open = false;
+    for (const line of String(text || '').replace(/\r/g, '').split('\n')) {
+      if (!line.trim()) { open = false; continue; }
+      if (/^\s*(?:[-*>]\s+)?\*\*Files(?::\*\*|\*\*)/.test(line)) open = true;
+      if (open) for (const m of line.matchAll(/`([^`\n]+)`/g)) out.push(m[1].trim().replace(/^\.?\//, ''));
+    }
+  }
+  return [...new Set(out.filter(Boolean))];
+}
+// a path is in a list when it equals an entry, lies under a folder entry (ends in `/`), or matches a glob entry (`*` or `**`)
+export const SCOPE_ALWAYS = ['scripts/preflight-map.json'];
+export const inFileList = (file, list) => list.some((p) => (p.endsWith('/') ? file.startsWith(p) : p.includes('*') ? globMatch(p, file) : file === p));
+// the issues a branch is for: `1350-hit-die-size` -> [1350]; `train-1340-1342-x` -> [1340, 1342]; none -> []
+export function issuesOfBranch(branch) {
+  const b = String(branch || '').replace(/^(?:refs\/heads\/|refs\/remotes\/origin\/|origin\/)/, '');
+  const t = b.match(/^train-(\d+(?:-\d+)*)(?:-|$)/) || b.match(/^(\d+)(?:-|$)/);
+  return t ? t[1].split('-').map(Number) : [];
+}
+// changed: repo-relative files. read(n) -> { body, comments: [text] }, or throws. Returns { status: 'off'|'skip'|'ok'|'fail', note, problems, list, issues }.
+export function scopeCheck(changed, { issues = [], branch = '', noScope = false, read }) {
+  if (noScope) return { status: 'off', note: 'scope: skipped on purpose (--no-scope)', problems: [], list: [], issues: [] };
+  const nums = issues.length ? issues : issuesOfBranch(branch);
+  if (!nums.length) return { status: 'skip', note: `scope: no issue number in branch "${branch || 'unknown'}", so the check is skipped (--issue N to name one)`, problems: [], list: [], issues: [] };
+  const lists = [], problems = [];
+  for (const n of nums) {
+    try {
+      const r = read(n);
+      lists.push(fileListOf(r.body, ...(r.comments || []).filter((c) => /^\s*\*\*Files/.test(String(c || '')))));
+    } catch (e) { problems.push(`scope: cannot read #${n} (${clip(String((e && e.message) || e).split('\n')[0], 120)}); fix that, or pass --no-scope to skip this check`); }
+  }
+  if (problems.length) return { status: 'fail', problems, list: [], issues: nums };
+  const list = [...new Set(lists.flat())];
+  const who = nums.map((n) => `#${n}`).join('/');
+  if (!list.length) return { status: 'fail', problems: [`scope: ${who} has no **Files:** paragraph with backticked paths, so every file is outside its list (add one, or pass --no-scope)`], list, issues: nums };
+  const allowed = [...list, ...SCOPE_ALWAYS];
+  const out = changed.filter((f) => !inFileList(f, allowed)).map((f) => `scope: ${f} is not in ${who}'s file list`);
+  return { status: out.length ? 'fail' : 'ok', problems: out, list, issues: nums };
+}
+// the real reader: the issue's body and its comments, through `gh` (tests inject their own)
+export function readIssue(n) {
+  const gh = (args) => {
+    const r = spawnSync('gh', args, { cwd: ROOT, encoding: 'utf8', maxBuffer: 1 << 26, timeout: 30000 });
+    if (r.error) throw new Error(r.error.code === 'ENOENT' ? 'gh is not installed' : r.error.message);
+    if (r.status !== 0) throw new Error((r.stderr || '').trim().split('\n')[0] || `gh exited ${r.status}`);
+    return r.stdout;
+  };
+  const body = gh(['api', `repos/imburk/hextable/issues/${n}`, '--jq', '.body // ""']);
+  const comments = gh(['api', '--paginate', `repos/imburk/hextable/issues/${n}/comments`, '--jq', '.[] | .body | @json']).split('\n').filter(Boolean).map((l) => JSON.parse(l));
+  return { body, comments };
+}
 // ---- duplicated spec text (#1184): a merge that mangles an appended section repeats headings or list items ----
 // In one spec's text: no `##`/`###` heading text twice, no numbered item line (longer than 60 characters, trimmed) twice verbatim.
 // Short items ("1. **Tests.**") legitimately repeat across sections, so they are not counted. Fenced code blocks are skipped.
@@ -372,6 +432,8 @@ function main() {
   const list = flag('--list'), withSmoke = flag('--smoke'), base = opt('--base', 'origin/main'), head = opt('--head', null);
   const map = JSON.parse(readFileSync(join(ROOT, 'scripts/preflight-map.json'), 'utf8'));
   const registry = parseRegistry(readFileSync(join(ROOT, 'scripts/smoke.mjs'), 'utf8'));
+  const issues = [];
+  if (flag('--issue')) for (const x of String(opt('--issue', '')).split(',')) { if (!/^\d+$/.test(x.trim())) { console.log(`preflight: --issue wants issue numbers like 1351 or 1340,1342, not "${x}"`); process.exit(2); } issues.push(Number(x)); }
   let changed;
   try { changed = changedFiles(base, head); } catch (e) { console.log('preflight: ' + e.message); process.exit(2); }
   const ids = touchedEntries(base, head, changed);
@@ -384,13 +446,25 @@ function main() {
   console.log(`smoke: ${smoke.size ? [...smoke].map(([p, w]) => `${p} (${w.join('; ')})`).join(', ') : 'none'}${withSmoke ? '' : '  (only with --smoke)'}`);
   if (hubs.size) console.log(`not expanded (imported by more than ${HUB} tests): ${[...hubs].map(([f, n]) => `${f} ${n}`).join(', ')}`);
   if (idHubs.size) console.log(`entries not expanded (named by more than ${ID_HUB} tests): ${[...idHubs].map(([id, n]) => `${id} ${n}`).join(', ')}`);
-  if (list) return;
+  const branch = head || git(['rev-parse', '--abbrev-ref', 'HEAD']).stdout.trim();
+  const t2 = Date.now(), sc = scopeCheck(changed, { issues, branch, noScope: flag('--no-scope'), read: readIssue }), scSecs = Math.round((Date.now() - t2) / 1000);
+  if (list) {
+    if (sc.note) console.log(sc.note);
+    else {
+      console.log(`scope files: ${changed.join(' ') || 'none'}`);
+      console.log(`scope list (${sc.issues.map((n) => `#${n}`).join('/')}): ${sc.list.join(' ') || 'none read'}`);
+      for (const l of sc.problems) console.log(l);
+    }
+    return;
+  }
 
   console.log('--');
   const stop = (n) => { console.log(`preflight: stopped at ${n}`); process.exit(1); };
   const t0 = Date.now();
   const t1 = Date.now(), big = sizeProblems(ROOT, base, head);
   if (!stage('file sizes', !big.length, Math.round((Date.now() - t1) / 1000), big.slice(0, 8))) stop('file sizes');
+  if (sc.note) console.log(sc.note);
+  else if (!stage('scope', sc.status === 'ok', scSecs, sc.problems)) stop('scope');
   let r = run('grep', ['-rnI', '--exclude-dir=node_modules', '^<<<<<<<', 'docs', 'packages', 'scripts']);
   if (!stage('conflict markers', r.status === 1, r.secs, r.status === 1 ? [] : r.stdout.split('\n').filter(Boolean).slice(0, 5))) stop('conflict markers');
   const dupes = specDupeProblems(ROOT, SPEC_ALLOWED);
