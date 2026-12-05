@@ -134,10 +134,22 @@ export function initShortRest({ host, act, getState, after = () => {} }) {
     const theirs = (e) => !!ownerOf(S, e) && e.kind === 'pc';
     const inputs = [], restores = [];
     for (const e of who) {
-      const row = document.createElement('label'); row.className = 'qe-f';
+      // Dice of more than one size left (a multiclass hero): a field for each size, largest first; otherwise the one field and a plain count.
+      const sizes = e.hdBy ? Object.keys(e.hdBy).filter((d) => e.hdBy[d] > 0).map(Number).sort((x, y) => y - x) : [];
+      // A row of several fields is a div (a label may not hold other labels).
+      const row = document.createElement(sizes.length > 1 ? 'div' : 'label'); row.className = 'qe-f';
       const n = e.hd ?? 0, can = n > 0 && e.hp > 0 && e.hp < e.maxHp;
-      row.innerHTML = `<span>${esc(e.name)}: HP ${e.hp}/${e.maxHp}, ${n} Hit Point Di${n === 1 ? 'e' : 'ce'}${e.hitDie ? ` (d${e.hitDie})` : ''} left</span>`;
-      if (e.hitDie) { const i = document.createElement('input'); i.type = 'number'; i.min = 0; i.max = n; i.value = 0; i.disabled = n === 0 || e.hp <= 0; i.id = `sr-${e.id}`; i.inputMode = 'numeric'; row.append(i); inputs.push([e, i]); }
+      row.innerHTML = `<span>${esc(e.name)}: HP ${e.hp}/${e.maxHp}, ${n} Hit Point Di${n === 1 ? 'e' : 'ce'}${sizes.length > 1 ? '' : e.hitDie ? ` (d${e.hitDie})` : ''} left</span>`;
+      if (sizes.length > 1) {
+        row.className = 'qe-f sr-sizes';
+        const fs = [];
+        for (const d of sizes) {
+          const l = document.createElement('label'); l.className = 'sr-size'; l.append(document.createTextNode(`d${d} (${e.hdBy[d]} left) `));
+          const i = document.createElement('input'); i.type = 'number'; i.min = 0; i.max = e.hdBy[d]; i.value = 0; i.disabled = e.hp <= 0; i.id = `sr-${e.id}-${d}`; i.inputMode = 'numeric';
+          l.append(i); row.append(l); fs.push([d, i]);
+        }
+        inputs.push([e, fs]);
+      } else if (e.hitDie) { const i = document.createElement('input'); i.type = 'number'; i.min = 0; i.max = n; i.value = 0; i.disabled = n === 0 || e.hp <= 0; i.id = `sr-${e.id}`; i.inputMode = 'numeric'; row.append(i); inputs.push([e, i]); }
       box.append(row);
       // A feature that gives points back on a Short Rest (Sorcerous Restoration): the DM says who uses it.
       const rf = (e.feats ?? []).find((f) => f.restore && (e.uses?.[f.id] ?? 0) > 0);
@@ -151,12 +163,15 @@ export function initShortRest({ host, act, getState, after = () => {} }) {
     const lets = document.createElement('label'); lets.className = 'check'; lets.id = 'sr-open-label';
     const open = document.createElement('input'); open.type = 'checkbox'; open.id = 'sr-open'; open.checked = who.some(theirs);
     lets.append(open, document.createTextNode(' Let players spend their own Hit Point Dice'));
-    const fields = () => { for (const [e, i] of inputs) { const own = open.checked && theirs(e); i.disabled = own || (e.hd ?? 0) === 0 || e.hp <= 0; if (own) i.value = 0; } };
+    const fields = () => { for (const [e, i] of inputs) { const own = open.checked && theirs(e); for (const [, f] of Array.isArray(i) ? i : [[0, i]]) { f.disabled = own || (e.hd ?? 0) === 0 || e.hp <= 0; if (own) f.value = 0; } } };
     open.onchange = fields; fields();
     const go = document.createElement('button'); go.type = 'button'; go.id = 'dm-short-go'; go.className = 'qe-save'; go.textContent = 'Take the Short Rest';
     go.onclick = () => {
       const spend = {};
-      for (const [e, i] of inputs) { const n = Math.max(0, Math.min(e.hd ?? 0, parseInt(i.value, 10) || 0)); if (n) spend[e.id] = n; }
+      for (const [e, i] of inputs) {
+        if (Array.isArray(i)) { const by = {}; for (const [d, f] of i) { const c = Math.max(0, Math.min(e.hdBy[d] ?? 0, parseInt(f.value, 10) || 0)); if (c) by[d] = c; } if (Object.keys(by).length) spend[e.id] = by; continue; }
+        const n = Math.max(0, Math.min(e.hd ?? 0, parseInt(i.value, 10) || 0)); if (n) spend[e.id] = n;
+      }
       const restore = restores.filter(([, c]) => c.checked).map(([e]) => e.id);
       act({ type: 'shortRest', ids: who.map((x) => x.id), spend, ...(restore.length ? { restore } : {}), ...(open.checked ? { open: true } : {}) }); box.hidden = true;
     };
