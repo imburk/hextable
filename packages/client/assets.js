@@ -12,6 +12,9 @@
 import { EXPORT_ASSET_BYTES } from './shared/handouts.js';
 export const TYPES = ['image/png', 'image/jpeg', 'image/webp'];
 export const SOLO_LIMITS = { file: 2 * 1024 * 1024, table: 20 * 1024 * 1024, files: 50 };
+// The pictures of adventure modules have a room of their own on a solo device (docs/specs/adventure-module.md, Decision 7 and Question 2): they do not count
+// against the game's own limits above, nor the game's files against theirs. A file kept there is a record with `room: 'module'` and the picture's `sha256`.
+export const MODULE_ROOM = { file: 5 * 1024 * 1024, table: 400 * 1024 * 1024, files: 1200 };
 
 // What the bytes are (the server checks the same way; this is only to answer sooner).
 export function sniff(b) {
@@ -91,13 +94,15 @@ export function localAssets() {
   const all = () => run('readonly', (st) => st.getAll());
   const record = ({ blob, ...r }) => r;
   return {
-    async upload(file) {
-      const { bytes, mime } = await check(file, SOLO_LIMITS.file);
-      const have = await all();
-      if (have.length >= SOLO_LIMITS.files) throw new Error(`Solo play keeps at most ${SOLO_LIMITS.files} files. Remove some first.`);
-      if (have.reduce((n, r) => n + r.bytes, 0) + bytes.length > SOLO_LIMITS.table) throw new Error(`Solo play keeps at most ${mb(SOLO_LIMITS.table)} of files. Remove some first.`);
+    // `{ room: 'module', sha256 }` keeps a module's picture in the modules' room (limits above); no option is the game's own room.
+    async upload(file, { room, sha256 } = {}) {
+      const mod = room === 'module', lim = mod ? MODULE_ROOM : SOLO_LIMITS;
+      const { bytes, mime } = await check(file, lim.file);
+      const have = (await all()).filter((r) => (r.room === 'module') === mod);
+      if (have.length >= lim.files) throw new Error(mod ? `This device keeps at most ${lim.files} module pictures.` : `Solo play keeps at most ${SOLO_LIMITS.files} files. Remove some first.`);
+      if (have.reduce((n, r) => n + r.bytes, 0) + bytes.length > lim.table) throw new Error(mod ? `This device keeps at most ${mb(lim.table)} of module pictures.` : `Solo play keeps at most ${mb(SOLO_LIMITS.table)} of files. Remove some first.`);
       const id = btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(16)))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
-      const r = { id, kind: 'image', mime, bytes: bytes.length, name: String(file.name ?? 'image').replace(/[\u0000-\u001f]/g, '').slice(0, 80), when: new Date().toISOString() };
+      const r = { id, kind: 'image', mime, bytes: bytes.length, name: String(file.name ?? 'image').replace(/[\u0000-\u001f]/g, '').slice(0, 80), when: new Date().toISOString(), ...(mod && { room: 'module', sha256 }) };
       await run('readwrite', (st) => st.put({ ...r, blob: new Blob([bytes], { type: mime }) }));
       return r;
     },
@@ -107,15 +112,17 @@ export function localAssets() {
       return URL.createObjectURL(r.blob);
     }),
     async remove(id) { await run('readwrite', (st) => st.delete(String(id))); cache.drop(id); },
-    async list() {
-      const have = (await all()).map(record);
-      return { assets: have, usage: { files: have.length, bytes: have.reduce((n, r) => n + r.bytes, 0) }, limits: SOLO_LIMITS };
+    // The game's own files; `{ room: 'module' }` lists the modules' pictures instead.
+    async list({ room } = {}) {
+      const mod = room === 'module', have = (await all()).filter((r) => (r.room === 'module') === mod).map(record);
+      return { assets: have, usage: { files: have.length, bytes: have.reduce((n, r) => n + r.bytes, 0) }, limits: mod ? MODULE_ROOM : SOLO_LIMITS };
     },
     forget: (id) => cache.drop(id),
     // The files as base64 with their records for a table export, up to `limit` bytes, those the game
     // refers to (`first`) before the rest, as the server does it. What does not fit is listed by record.
+    // A module's picture goes in only when the game refers to it (`first`): the modules' room is not the game's.
     async pack({ limit = EXPORT_ASSET_BYTES, first = new Set() } = {}) {
-      const recs = (await all()).sort((a, b) => (first.has(b.id) - first.has(a.id)) || String(a.when).localeCompare(String(b.when)));
+      const recs = (await all()).filter((r) => r.room !== 'module' || first.has(r.id)).sort((a, b) => (first.has(b.id) - first.has(a.id)) || String(a.when).localeCompare(String(b.when)));
       const assets = [], skipped = [];
       let bytes = 0;
       for (const { blob, ...record } of recs) {
