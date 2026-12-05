@@ -166,7 +166,7 @@ npm test     # rules and server tests, Node 22+ (Node's built-in runner)
 npm start    # build, then serve at http://localhost:8080 with multiplayer
 ```
 
-Before a pull request, `node scripts/preflight.mjs` picks the tests and smoke passes your change is known to trip (its map is `scripts/preflight-map.json`) and runs them with the cheap checks; `--list` only prints the picks, `--smoke` adds the smoke passes.
+Before a pull request, `node scripts/preflight.mjs` picks the tests and smoke passes your change is known to trip (its map is `scripts/preflight-map.json`) and runs them with the cheap checks; `--list` only prints the picks, `--smoke` adds the smoke passes. It also fails any file you changed that is outside the `**Files:**` list of your issue (the issue comes from your branch's number or `--issue N`; `--no-scope` skips it).
 
 Open two browser windows on that address to try a DM and a player together.
 
