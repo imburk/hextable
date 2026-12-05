@@ -203,5 +203,10 @@
     "tests": ["packages/client/test/importfg.test.js"],
     "smoke": ["controls"],
     "why": "the controls pass imports a Fantasy Grounds character and then selects another hero; #1229's removal of the ready-made heroes broke it (g18 on #1241)"
+  },
+  {
+    "when": ["packages/rules/src/engine/*.js"],
+    "tests": ["packages/rules/test/portal-close.test.js"],
+    "why": "every actor-keyed handler under engine/ must be classified (crossing.js NOT_ACTING, or acting): a new DM action naming an `actor` fails portal-close.test.js (caught by the branch shards on #1309, not by preflight)"
   }
 ]
