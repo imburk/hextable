@@ -131,12 +131,21 @@ export const spells2 = [
     level: 2, school: "enchantment", classes: ["bard", "cleric"],
     time: "action", range: 60, components: ["v", "s"],
     duration: "1 minute", concentration: true, ritual: false,
-    target: {"self": true},
-    effects: [{"manual": "Calm Emotions: each Humanoid in a 20-foot-radius Sphere makes a Charisma save, and on a failure the caster picks one effect per creature. Either the creature has Immunity to the Charmed and Frightened conditions (suppressing ones it already has) until the spell ends, or it becomes Indifferent about creatures of the caster's choice it is Hostile toward; that ends if it takes damage or sees allies take damage, and its attitude returns to normal when the spell ends. The DM runs the saves and the choices."}],
+    target: {"area": {"shape": "sphere", "size": 20, "types": ["humanoid"]}},
+    choice: {"of": "calm"},
+    effects: [
+      {"save": "cha", "onFail": [
+        {"modifier": {"on": "condition", "op": "immune", "scope": {"condition": "charmed"}}, "ifChoice": ["immunity"]},
+        {"modifier": {"on": "condition", "op": "immune", "scope": {"condition": "frightened"}}, "ifChoice": ["immunity"]},
+        {"manual": "failed its save against Calm Emotions, cast for indifference. The DM plays it as Indifferent about the creatures of the caster's choice that it is Hostile toward. That ends for it if it takes damage or sees its allies take damage, and its attitude goes back to what it was when the spell ends.", "named": true, "ifChoice": ["indifference"]}
+      ]},
+      {"manual": "Calm Emotions, cast for immunity: the engine made each Humanoid that failed its save immune to the Charmed and Frightened conditions until the spell ends; one of those it has already does nothing meanwhile and works again afterwards if it has not ended. The caster chose one effect for the whole cast: if it wants a creature that failed to be Indifferent instead, the DM rules that by hand. A creature in the Sphere whose type the engine does not know made no save: the DM judges whether it is a Humanoid.", "ifChoice": ["immunity"]},
+      {"manual": "Calm Emotions, cast for indifference: the engine rolled the saves and does nothing more. The DM is told each Humanoid that failed by name, and plays it as Indifferent about the creatures of the caster's choice that it is Hostile toward, until it takes damage or sees its allies take damage, or the spell ends. The caster chose one effect for the whole cast: if it wants a creature that failed to have Immunity to Charmed and Frightened instead, the DM rules that by hand. A creature in the Sphere whose type the engine does not know made no save: the DM judges whether it is a Humanoid.", "ifChoice": ["indifference"]}
+    ],
     kinds: ["control", "utility"],
     roll: "save:cha",
-    tier: "manual", checked: true,
-    text: "Each Humanoid in a 20-foot-radius sphere makes a Charisma save, and on a failure the caster chooses either Immunity to Charmed and Frightened or Indifference toward chosen hostile creatures.",
+    tier: "assist", checked: true,
+    text: "Each Humanoid in a 20-foot-radius sphere makes a Charisma save. The caster chooses one effect for those that fail: Immunity to Charmed and Frightened (the engine keeps it, and suppresses ones they have) or Indifference toward chosen hostile creatures (the DM plays it).",
   },
   {
     id: "continual-flame", name: "Continual Flame", source: "SRD 5.2.1",

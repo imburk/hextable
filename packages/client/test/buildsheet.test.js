@@ -397,3 +397,53 @@ test('after a reload: the page\'s own id finds the DM\'s record under an online 
   assert.deepEqual(kept.rolls.map((x) => x.dice), g.scoreRolls.ana.sets.map((x) => x.dice));
   assert.equal(keptRoll(pv, null, 'ana'), null, 'nothing heard, nothing shown: the sheet does not guess');
 });
+
+// Issue #1343 (DEBT T66): a sheet's `shield` may be the id of a Shield entry (a table's own, #454). The builder used to rebuild it as a boolean, so an edit
+// turned a table's Shield into the SRD one. `shieldHeld` is what `fromSheet` holds, `shieldOnto` is what `sheet()` writes, `shieldTicked` is the tick box.
+test('the builder keeps a table\'s own Shield by its id through an edit; true and false are as before; the tick box sets the SRD Shield or clears it (#1343)', async () => {
+  const { shieldHeld, shieldOnto, shieldTicked } = await import(pathToFileURL(join(tmp, 'buildsheet.js')));
+  const { readFileSync } = await import('node:fs');
+  const round = (s) => { const { shield, ...rest } = s; void shield; return shieldOnto({ ...rest }, shieldHeld(s.shield)); };       // the Shield's part of fromSheet() then sheet()
+  const tower = loadPack({ format: 'hextable-pack', v: 1, pack: { id: 't', name: 't', version: 1, license: 'Invented for the tests', attribution: 'Invented for the tests' },
+    armour: [{ id: 'hb-t-tower', name: 'Tower shield', category: 'shield', ac: 3, source: 'homebrew:t', checked: false }] });
+  assert.ok(tower.ok, JSON.stringify(tower.problems));
+  const fi = (more = {}) => ({ name: 'Fi', class: 'fighter', level: 5, subclass: 'champion', abilities: { str: 16, dex: 14, con: 14, int: 10, wis: 12, cha: 8 }, skills: ['athletics', 'perception'],
+    choices: { 'fighting-style': 'defense' }, armour: 'chain-mail', weapons: ['longsword'], ...more });
+  // The id survives, and the sheet that comes back is the one that went in: it validates and has the entry's Armor Class, not the SRD Shield's.
+  assert.equal(shieldHeld('hb-t-tower'), 'hb-t-tower');
+  assert.deepEqual(round(fi({ shield: 'hb-t-tower' })), fi({ shield: 'hb-t-tower' }));
+  using(overlayOf([tower.pack]), () => {
+    const back = round(fi({ shield: 'hb-t-tower' }));
+    assert.deepEqual(validate(back), []);
+    assert.equal(derive(back).record.ac, derive(fi()).record.ac + 3, 'the Tower shield\'s +3');
+    assert.notEqual(derive(back).record.ac, derive(fi({ shield: true })).record.ac, 'which the SRD Shield would not give: the test would not see the id lost otherwise');
+    // Through the game: a character saved with the id, its sheet read back and saved again as an edit, holds the same Shield.
+    const g = newGame({ seed: 7 }), DM = { role: 'dm', userId: 'dm' };
+    const a = apply(g, { type: 'setSheet', sheet: fi({ shield: 'hb-t-tower' }) }, DM); assert.ok(a.ok, a.error);
+    const id = a.events.findLast((x) => x.type === 'spawned').id, ac = g.entities[id].ac;
+    const e = apply(g, { type: 'setSheet', id, sheet: round(structuredClone(g.entities[id].sheet)) }, DM); assert.ok(e.ok, e.error);
+    assert.equal(g.entities[id].sheet.shield, 'hb-t-tower');
+    assert.equal(g.entities[id].ac, ac);
+  });
+  // A Shield put away keeps its id too (`shieldStowed` is one of KEEP; validate wants a Shield beside it).
+  assert.ok(KEEP.includes('shieldStowed'));
+  // true and false as before: the SRD Shield is `true` on the sheet, no Shield is no field at all.
+  assert.deepEqual(round(fi({ shield: true })), fi({ shield: true }));
+  assert.deepEqual(round(fi({ shield: false })), fi());
+  assert.deepEqual(round(fi()), fi());
+  assert.equal(Object.hasOwn(round(fi({ shield: false })), 'shield'), false);
+  assert.deepEqual([undefined, null, false, '', 0].map(shieldHeld), [false, false, false, false, false]);
+  assert.deepEqual([true, 1, {}].map(shieldHeld), [true, true, true], 'what is not an id is a yes or a no, as it was');
+  assert.deepEqual(shieldOnto({}, {}), { shield: true }, 'a draft\'s odd value is never written as it is');
+  // The tick box: on is the SRD Shield, off is none; an id is given up either way (there is no control that names an entry).
+  assert.equal(shieldTicked(true), true);
+  assert.equal(shieldTicked(false), false);
+  assert.deepEqual(shieldOnto(fi(), shieldTicked(true)), fi({ shield: true }));
+  assert.deepEqual(shieldOnto(fi(), shieldTicked(false)), fi(), 'turned off: cleared');
+  // The screen itself uses them: nothing in buildsheet.js makes a boolean of the sheet's Shield or writes `true` for whatever is held.
+  const src = readFileSync(join(here, '../buildsheet.js'), 'utf8');
+  assert.doesNotMatch(src, /shield: !!s\.shield|s\.shield = true/);
+  assert.match(src, /shield: shieldHeld\(s\.shield\)/);
+  assert.match(src, /shieldOnto\(s, b\.shield\)/);
+  assert.match(src, /b\.shield = shieldTicked\(on\)/);
+});
