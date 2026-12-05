@@ -376,6 +376,22 @@ test("an ending or start that involves a creature the party does not know of is 
   assert.equal(viewEvents(mk("effectEnd", "Fighter made an attack roll"), s, U1)[0].why, "it ended");
 });
 
+test("a caster the party knows ending its own spell reads the same with a hidden creature in it as with none (#1345)", () => {
+  const s = table(), w = spawn(s, "wolf", spot(s, s.entities.m1.pos, 0), "Zorblax");
+  hide(s, w);
+  const why = `${s.entities.fighter.name} ended it`;
+  const ev = (targets) => [{ type: "effectEnd", fx: "fx9", name: "Calm Emotions", source: "fighter", targets, why }];
+  const none = viewEvents(ev(["fighter"]), s, U1)[0].why;
+  const alive = viewEvents(ev(["fighter", w]), s, U1)[0].why;
+  assert.equal(none, why); assert.equal(alive, why);
+  s.entities[w].dead = true; s.entities[w].hp = 0;
+  assert.equal(viewEvents(ev(["fighter", w]), s, U1)[0].why, why);
+  delete s.entities[w];
+  assert.equal(viewEvents(ev(["fighter", w]), s, U1)[0].why, why);
+  // a reason that names a hidden creature is still withheld
+  assert.equal(viewEvents([{ ...ev(["fighter", w])[0], why: "Zorblax ended it" }], s, U1)[0].why, "it ended");
+});
+
 for (const grid of [null, "square"]) {
   test(`undo and redo give back exactly what the order and a summon's end did, and the same actions replay the same${grid ? " (squares)" : " (hexes)"}`, () => {
     const build = () => {
