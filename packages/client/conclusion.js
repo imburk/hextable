@@ -97,7 +97,8 @@ export function initConclusion(ctx) {
     const bonus = c.xp.bonus.map((b, i) => `<li class="cc-bonus" data-i="${i}"><input type="text" inputmode="numeric" class="cc-amt" data-bamt value="${esc(b.amount)}" aria-label="Bonus XP"><input type="text" class="cc-reason" data-breason maxlength="80" value="${esc(b.reason)}" aria-label="Reason"><button type="button" data-brm="${i}" aria-label="Remove this bonus">&times;</button></li>`).join('');
     const mine = party.map((e) => {
       const fixed = c.xp.fixed.includes(e.id);
-      return `<li class="cc-share"><span class="cc-who"><b>${esc(e.name)}</b><small>${e.dead ? 'died' : esc(xpToLevel(e))}</small></span>
+      return `<li class="cc-share"><span class="cc-who"><b>${esc(e.name)}${e.inspired ? ' <span class="cc-insp" title="Heroic Inspiration">\u2605 Inspired</span>' : ''}</b><small>${e.dead ? 'died' : esc(xpToLevel(e))}</small></span>
+        ${e.dead ? '' : `<button type="button" class="cc-inspire" data-inspire="${esc(e.id)}" aria-pressed="${e.inspired ? 'true' : 'false'}">${e.inspired ? 'Take inspiration' : 'Give inspiration'}</button>`}
         <input type="text" inputmode="numeric" data-per="${esc(e.id)}" value="${esc(c.xp.per[e.id] ?? 0)}" aria-label="XP for ${esc(e.name)}"><span class="cc-unit">XP</span>
         ${fixed ? `<button type="button" class="cc-reset" data-reset="${esc(e.id)}">Set by you. Reset</button>` : ''}</li>`;
     }).join('');
@@ -128,7 +129,7 @@ export function initConclusion(ctx) {
     const bonus = c.xp.bonus.map((b) => `<li><b>+${num(b.amount)}</b> ${esc(b.reason)}</li>`).join('');
     const xpHead = !s.rows.length ? '' : s.each !== null ? `+${num(s.each)} each` : '';
     const rows = s.each === null ? s.rows.map((r) => `<li class="cc-line"><span>${esc(r.name)}</span><b>+${num(r.n)}</b></li>`).join('') : '';
-    const progress = c.party.map((id) => st.entities[id]).filter(Boolean).map((e) => `<li class="cc-line"><span>${esc(e.name)}</span><span>${esc(xpToLevel(e))}</span></li>${readyToLevel(e) ? `<li class="cc-ready">${levelUpHtml(st, e, { dm: ctx.isDM(), tag: 'cc' })}</li>` : ''}`).join('');
+    const progress = c.party.map((id) => st.entities[id]).filter(Boolean).map((e) => `<li class="cc-line"><span>${esc(e.name)}${e.inspired ? ' <span class="cc-insp" title="Heroic Inspiration">\u2605 Inspired</span>' : ''}</span><span>${esc(xpToLevel(e))}</span></li>${readyToLevel(e) ? `<li class="cc-ready">${levelUpHtml(st, e, { dm: ctx.isDM(), tag: 'cc' })}</li>` : ''}`).join('');
     const loot = c.loot.map((l) => `<li class="cc-line"><span>${esc(lootText(l))}</span><span>${l.to ? esc(nameOf(l.to)) : 'the party'}</span></li>`).join('');
     return `<div class="cc-card" role="dialog" aria-modal="false" aria-labelledby="cc-title">
       <div class="cc-head"><h2 id="cc-title" tabindex="-1">${resultLine(c)}</h2><span class="cc-rounds">${c.rounds} round${c.rounds === 1 ? '' : 's'}</span></div>
@@ -157,7 +158,7 @@ export function initConclusion(ctx) {
     show = show && !held;
     wrap.hidden = !show; document.body.classList.toggle('cc-open', show);
     if (!show) { wrap.textContent = ''; key = ''; return; }
-    const k = JSON.stringify([c, error, S().settings.xpShare, dyingHeroes(S()).map((e) => [e.id, e.death?.s, e.death?.f]), pendingDM ? null : Object.values(S().entities).map((e) => e.xp)]);
+    const k = JSON.stringify([c, error, S().settings.xpShare, dyingHeroes(S()).map((e) => [e.id, e.death?.s, e.death?.f]), pendingDM ? Object.values(S().entities).map((e) => !!e.inspired) : Object.values(S().entities).map((e) => [e.xp, !!e.inspired])]);
     if (k === key) return;
     if (adding && JSON.stringify(c) !== last) { draft[adding] = adding === 'bonus' ? { amount: '', reason: '' } : { name: '', qty: '1', to: '' }; }
     if (JSON.stringify(c) !== last) adding = null;
@@ -196,6 +197,7 @@ export function initConclusion(ctx) {
     const d = b.dataset;
     if (d.cc === 'continue') { markSeen(c); redraw(); return; }
     if (d.levelup) { markSeen(c); redraw(); ctx.levelUp?.(d.levelup); return; }          // the card steps aside for the build screen; Log brings it back
+    if (d.inspire) { ctx.act({ type: 'inspire', actor: d.inspire, on: !S().entities[d.inspire]?.inspired }); return; }
     if (c.published !== false) return;
     if (d.cc === 'later') { later = c.fight; error = ''; redraw(); chip.focus({ preventScroll: true }); }
     else if (d.cc === 'publish') { error = ''; if (ctx.solo()) doneSolo = c.fight; ctx.act({ type: 'conclusion', publish: true }); }

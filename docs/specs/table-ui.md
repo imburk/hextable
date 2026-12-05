@@ -2183,3 +2183,6 @@ The engine's `shortRest { open: true }` keeps a rest open (`restOpen.ids`, sent 
 
 ### #1249 build note: finding a spell
 The Cast list (`spellsPane` in `actionpanel.js`: the one list behind the turn screen's Cast group and the Spells tab) has a name filter above it when the creature has more than 8 rows (`FIND_MIN`), or while text is typed in it. It matches by case-insensitive substring before Ready is cut out, so the Ready group stays first. The input is built once and never focused by the code, so a phone's keyboard stays shut until the player taps it. A caster whose `untrainedGear` bars every spell gets one line naming the gear at the top of the list, and in a fight the Cast group stays (greyed rows are otherwise left out) so the line has a place.
+
+### Heroic Inspiration (#1309, part 1)
+A party creature that has Heroic Inspiration shows a small star: a "★ Inspired" fact on its sheet, a tag on its row in Turns, and a tag on its line of the rewards card. The DM gives or takes it (`inspire`) from a star button on the Turns row (on a phone, under Edit with the other row controls), a "Give/Take Heroic Inspiration" button on the sheet, and a button on each character's line of the rewards form. Players are sent a party creature's only; a foe's is never told. Spending it (rerolling a die) is the DM's until part 2 (DEBT T170).
