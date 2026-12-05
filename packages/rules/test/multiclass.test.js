@@ -228,3 +228,40 @@ test("setSheet builds a Paladin 6 / Bard 8 into the party, and a rejected sheet 
   assert.equal(e.maxHp, 108);
   assert.deepEqual(e.sheet.classes.map((x) => x.class), ["paladin", "bard"]);
 });
+
+// #1350: a creature with Hit Point Dice of several sizes chooses which to spend (SRD Short Rest), one at a time.
+const wizFighter = () => {
+  const A = { str: 15, dex: 14, con: 14, int: 15, wis: 10, cha: 14 };
+  const s = field({ name: "Kel", classes: [{ class: "wizard", level: 1, spells: ["fire-bolt", "mage-hand", "light", "magic-missile"] }, { class: "fighter", level: 1 }], abilities: A, skills: ["arcana", "history"], choices: { "fighting-style": "defense" }, weapons: ["longsword"] });
+  s.entities.hero.hp = 1;
+  return s;
+};
+const sidesOf = (r) => r.events.filter((x) => x.type === "heal" && x.target === "hero").map((x) => x.dice[0].sides);
+
+test("spendHitDie takes a size: the d6, then the d10; a size with none left is refused; no size is the largest", () => {
+  const s = wizFighter(), e = s.entities.hero;
+  assert.deepEqual(e.hdBy, { 6: 1, 10: 1 });
+  ok(apply(s, { type: "shortRest", open: true }, DM));
+  assert.deepEqual(sidesOf(ok(apply(s, { type: "spendHitDie", id: "hero", size: 6 }, DM))), [6]);
+  assert.deepEqual(e.hdBy, { 6: 0, 10: 1 }); assert.equal(e.hd, 1);
+  no(apply(s, { type: "spendHitDie", id: "hero", size: 6 }, DM), /no d6 Hit Point Die left/);
+  no(apply(s, { type: "spendHitDie", id: "hero", size: 8 }, DM), /no d8/);
+  for (const size of [0, -2, 2.5, "10", null]) no(apply(s, { type: "spendHitDie", id: "hero", size }, DM), /whole number/);
+  assert.deepEqual([e.hd, e.hdBy], [1, { 6: 0, 10: 1 }], "refusals change nothing");
+  assert.deepEqual(sidesOf(ok(apply(s, { type: "spendHitDie", id: "hero", size: 10 }, DM))), [10]);
+  assert.equal(e.hd, 0);
+  const t = wizFighter(); ok(apply(t, { type: "shortRest", open: true }, DM));
+  assert.deepEqual(sidesOf(ok(apply(t, { type: "spendHitDie", id: "hero" }, DM))), [10], "no size: the largest, as before");
+});
+
+test("shortRest spend takes counts by size, checked before anything changes; a plain number is as before", () => {
+  const s = wizFighter(), e = s.entities.hero;
+  no(apply(s, { type: "shortRest", spend: { hero: { 6: 1, 10: 2 } } }, DM), /has 1 d10/);
+  no(apply(s, { type: "shortRest", spend: { hero: { 8: 1 } } }, DM), /has 0 d8/);
+  no(apply(s, { type: "shortRest", spend: { hero: { 6: -1 } } }, DM), /whole number/);
+  assert.deepEqual([e.hd, e.hdBy], [2, { 6: 1, 10: 1 }]);
+  assert.deepEqual(sidesOf(ok(apply(s, { type: "shortRest", spend: { hero: { 6: 1 } } }, DM))), [6]);
+  assert.deepEqual(e.hdBy, { 6: 0, 10: 1 });
+  const t = wizFighter();
+  assert.deepEqual(sidesOf(ok(apply(t, { type: "shortRest", spend: { hero: 1 } }, DM))), [10], "a number: the largest first");
+});

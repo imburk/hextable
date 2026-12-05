@@ -1068,3 +1068,14 @@ test('items: a plain suit carried gets a Wear button and a worn one Take off, ea
   r = rowOf(); assert.equal(r.sub, 'Worn'); assert.equal(r.acts[0].label, 'Take off'); assert.equal(r.acts[0].send.on, false);
   assert.equal(itemRows(s, s.entities[id]).gear.find((x) => x.key === 'chain-mail').acts.length, 1, 'no Give or Drop for a plain suit');
 });
+
+test('#1350: Dice of more than one size left give a Spend a Hit Die row for each size, each sending its size', () => {
+  const s = newGame(7), e = s.entities.fighter;
+  e.hp = 5; e.hd = 3; e.hdBy = { 6: 1, 10: 2 }; s.restOpen = { ids: [e.id] };
+  const rows = hitDieRows(s, e);
+  assert.deepEqual(rows.map((r) => r.send), [{ type: 'spendHitDie', id: e.id, size: 10 }, { type: 'spendHitDie', id: e.id, size: 6 }]);
+  assert.match(rows[0].label, /^Spend a Hit Die \(d10/); assert.match(rows[1].label, /^Spend a Hit Die \(d6/);
+  assert.equal(new Set(rows.map((r) => r.id)).size, 2);
+  e.hdBy = { 6: 0, 10: 2 }; e.hd = 2;
+  assert.deepEqual(hitDieRows(s, e).map((r) => r.send), [{ type: 'spendHitDie', id: e.id }], 'one size left: one row, no size');
+});

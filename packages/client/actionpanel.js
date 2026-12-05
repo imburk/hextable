@@ -164,9 +164,14 @@ export const dieOf = (e) => (e.hdBy ? Math.max(0, ...Object.keys(e.hdBy).filter(
 export const restOpenFor = (S, e) => !!e && !S.encounter && Array.isArray(S.restOpen?.ids) && S.restOpen.ids.includes(e.id) && e.side === 'party' && !e.dead;
 export function hitDieRows(S, e) {
   if (!restOpenFor(S, e)) return [];
-  const n = e.hd ?? 0, size = dieOf(e), m = e.abil ? mod(e.abil.con) : 0;
+  const n = e.hd ?? 0, m = e.abil ? mod(e.abil.con) : 0;
   const why = e.hp <= 0 ? `${e.name} is at 0 Hit Points and can't spend Hit Point Dice.` : n < 1 ? `${e.name} has no Hit Point Dice left.` : '';
-  return [{ id: 'spendHitDie', kind: 'send', label: `Spend a Hit Die (d${size}${m ? ` ${m < 0 ? '-' : '+'} ${Math.abs(m)}` : ''})`, sub: `HP ${e.hp}/${e.maxHp} · ${n} Hit Point Di${n === 1 ? 'e' : 'ce'} left · the Short Rest is open`, why, send: { type: 'spendHitDie', id: e.id }, grid: true }];
+  // Dice of more than one size left: a row for each size, largest first, each sending its `size` (SRD: the player chooses which to spend).
+  const sizes = e.hdBy ? Object.keys(e.hdBy).filter((d) => e.hdBy[d] > 0).map(Number).sort((a, b) => b - a) : [];
+  const row = (size, many) => ({ id: many ? `spendHitDie:${size}` : 'spendHitDie', kind: 'send', label: `Spend a Hit Die (d${size}${m ? ` ${m < 0 ? '-' : '+'} ${Math.abs(m)}` : ''})`,
+    sub: `HP ${e.hp}/${e.maxHp} · ${many ? `${e.hdBy[size]} d${size} of ` : ''}${n} Hit Point Di${n === 1 ? 'e' : 'ce'} left · the Short Rest is open`, why,
+    send: many ? { type: 'spendHitDie', id: e.id, size } : { type: 'spendHitDie', id: e.id }, grid: true });
+  return sizes.length > 1 ? sizes.map((d) => row(d, true)) : [row(dieOf(e), false)];
 }
 
 export function rankExplore(S, e, { dm = false, mode = null, found = false, dry = null } = {}) {
