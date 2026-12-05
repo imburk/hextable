@@ -73,7 +73,7 @@ export function abilityDrop(s, t, { ability, dice }, ev) {
 function cureHolds(s, t, c, ev) {
   for (const fx of effectsOf(s)) for (const p of fx.parts) {
     if (p.target !== t.id || p.cond !== c || p.ended || p.cureSave === undefined) continue;
-    const { used, ...sv } = savingThrow(s, t, p.cureSave, p.cdc, null, null, null, null, null, [c], fx.spell ? true : undefined);
+    const { used, ...sv } = savingThrow(s, t, p.cureSave, p.cdc, null, null, null, null, ev, [c], fx.spell ? true : undefined);
     const saved = { type: 'save', id: t.id, abil: p.cureSave, dc: p.cdc, ...sv, against: fx.name, ...srcOf(s, fx.source, fx.id) };
     ev.push(saved);
     useUp(s, ev, used ?? []);
@@ -261,9 +261,17 @@ export function deathSave(s, e, ev) {
   const m = modifiers(s, e, 'save.death', { target: e }, ''), all = modifiers(s, e, 'save', { target: e }, '');
   const adv = [...m.advantage, ...all.advantage], dis = [...m.disadvantage, ...all.disadvantage];
   const mode = adv.length && !dis.length ? 'adv' : dis.length && !adv.length ? 'dis' : 'normal';
-  const luck = [], r1 = d20(s, e, luck), r2 = mode === 'normal' ? null : d20(s, e, luck);
-  const d = mode === 'adv' ? Math.max(r1, r2) : mode === 'dis' ? Math.min(r1, r2) : r1;
-  const more = rollDice(s, [...m.dice, ...all.dice]), total = d + m.add + all.add + more.total;
+  const luck = [];
+  let r1 = d20(s, e, luck), r2 = mode === 'normal' ? null : d20(s, e, luck);
+  const pick = () => (mode === 'adv' ? Math.max(r1, r2) : mode === 'dis' ? Math.min(r1, r2) : r1);
+  let d = pick();
+  const more = rollDice(s, [...m.dice, ...all.dice]);
+  let total = d + m.add + all.add + more.total;
+  // Heroic Inspiration (#1317): a Death Saving Throw is a D20 Test, so a failed one (a 1, or a total under 10) may have its d20 rerolled, before the 1 or the 20 and the counts are applied. A 20 can always follow, so a new roll could succeed.
+  if (e.inspired && d !== 20 && (d === 1 || total < 10)) {
+    const h = inspireReroll(s, e, ev, { kind: 'save', r: [r1, r2], mode, total, fails: true, luck });
+    if (h) { [r1, r2] = h.r; d = pick(); total = d + m.add + all.add + more.total; }
+  }
   if (d === 20) { e.hp = 1; delete e.cond.unconscious; e.death = { s: 0, f: 0 }; }
   else if (d === 1) e.death.f += 2;
   else if (total >= 10) e.death.s++;

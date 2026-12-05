@@ -50,7 +50,7 @@ ON.after = (s, ev, fx, mark, atStart) => {
 // A creature barred from casting (a `noCast` part: Befuddlement) is due its repeated save (durations.js `tick`, as the world's clock passes): rolled as a spell's repeated save is (a spell's, so magical), told as a `save` event.
 // True when it passed.
 ON.noCast = (s, ev, fx, p, t) => {
-  const { used, ...sv } = savingThrow(s, t, p.noCast.save, p.noCast.dc, null, null, null, null, null, null, true);
+  const { used, ...sv } = savingThrow(s, t, p.noCast.save, p.noCast.dc, null, null, null, null, ev, null, true);
   const saved = { type: 'save', id: t.id, abil: p.noCast.save, dc: p.noCast.dc, ...sv, against: fx.name };
   ev.push(saved);
   useUp(s, ev, used ?? []);
