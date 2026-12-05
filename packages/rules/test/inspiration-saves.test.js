@@ -28,7 +28,8 @@ function field(seed, how, sheet = fighter) {
 }
 const instruct = (s, how) => ok(s, { type: "reactions", actor: "hero", set: { [INSPIRATION]: how } }, P);
 const turn = (s, id) => { s.encounter.turn = s.encounter.order.findIndex((o) => o.id === id); s.encounter.budget = { action: 1, bonus: 1, move: 30 }; };
-const fight = (s) => ok(s, { type: "startEncounter", center: { q: 0, r: 0 } });
+// Initiative is offered too (#1319): the hero keeps the roll, so these tests reach the saves.
+const fight = (s) => { s.entities.hero.reactions = { ...s.entities.hero.reactions, [INSPIRATION]: "never" }; return ok(s, { type: "startEncounter", center: { q: 0, r: 0 } }); };
 const of = (r, type) => r.events.filter((e) => e.type === type);
 
 // The families: [set-up (returns false if the seed does not give the situation), the action that rolls the save, the event it is told in].

@@ -25,8 +25,10 @@ function field(seed, how = "ask", { foeInspired = false } = {}) {
   const foe = ok(s, { type: "spawn", monster: "goblin-warrior", at: { q: 1, r: 0 } }).events[0].id;
   s.entities[foe].hp = s.entities[foe].maxHp = 900;
   if (foeInspired) s.entities[foe].inspired = true;
-  if (how !== "ask") ok(s, { type: "reactions", actor: "hero", set: { [INSPIRATION]: how } }, P);
+  s.entities.hero.reactions = { [INSPIRATION]: "never" };      // Initiative is offered too (#1319): the hero keeps that roll, so the fight starts at once
   ok(s, { type: "startEncounter", center: { q: 0, r: 0 } });
+  delete s.entities.hero.reactions;
+  if (how !== "ask") ok(s, { type: "reactions", actor: "hero", set: { [INSPIRATION]: how } }, P);
   turn(s, "hero");
   return { s, foe };
 }

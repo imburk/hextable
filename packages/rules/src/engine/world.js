@@ -14,6 +14,7 @@ import { hiddenFrom } from '../sight.js';
 import { freeLeavers, holds, zonesOf } from '../zones.js';
 import { barriers, clipWall, crosses, distToSegment, HIT_ON, nearestSegment, objectBlocks, objectDef, objectHexes, objectSegment, reachOf, SQUARE_CLIP } from '../walls.js';
 import { itemName } from '../derive.js';
+import { inspireReroll } from './rolls.js';       // Heroic Inspiration on Initiative (rolls.js imports nothing of this module)
 import { confusedNow, effectsOf, restamp } from '../durations.js';
 import { denied, hoversBy, incapacitated, modifiers, speedOf, walksOn, lendCasterSight, wardsBinding, warded } from '../modifiers.js';
 import { castAbilOf, clear, current, ent, EXPLORE_BUDGET, fail, FLY_CEILING, ft, hostile, inFight, less, living, mod, mountOf, riderOf, RuleError, spellStats, steering, turnBudget, unblocked, up, walled, willing } from './shared.js';
@@ -1096,17 +1097,24 @@ export function followMasters(s, now) {
 }
 
 // `faces`, if given, gets the dice of the roll under the creature's id, for the event.
-export function rollInit(s, e, faces = null) {
+// `ev`, if given, lets a creature with Heroic Inspiration reroll the d20 (#1319; rolls.js `inspireReroll`): Initiative is a Dexterity check, a D20 Test. There is no DC, so under `ask` it is offered on any roll
+// and under `always` there is no failure to reroll and the roll stands. The order is sorted by the callers, after every roll and reroll.
+export function rollInit(s, e, faces = null, ev = null) {
   const m = modifiers(s, e, 'initiative');
   if (e.hiding && !denied(s, e)) m.advantage.push('hidden');           // hidden is Invisible, and Invisible rolls Initiative with Advantage (not one that cannot benefit from it: Faerie Fire)
   const two = (m.advantage.length > 0) !== (m.disadvantage.length > 0);
   // Luck (docs/specs/species.md, S11; engine/rolls.js `d20`, which this module does not import): Initiative is a Dexterity check, so a 1 on its d20 is rolled again.
   // Each die rolled again is recorded as `luck: [{ name, was, now }]` on the roll's faces (no die is rolled for the record).
   const lucky = (e.feats ?? []).find((f) => f.lucky === true), luck = [], d20 = () => { const r = die(s, 20); if (r !== 1 || !lucky) return r; const now = die(s, 20); luck.push({ name: lucky.name, was: 1, now }); return now; };
-  const r1 = d20(), r2 = two ? d20() : null;
-  const d = !two ? r1 : m.advantage.length ? Math.max(r1, r2) : Math.min(r1, r2);
+  let r1 = d20(), r2 = two ? d20() : null;
+  const pick = () => (!two ? r1 : m.advantage.length ? Math.max(r1, r2) : Math.min(r1, r2));
+  let d = pick();
   // A monster's stat block gives its Initiative modifier outright (`initBonus`); anyone else adds their Dexterity modifier.
   const bonus = (e.initBonus ?? mod(e.abil.dex)) + m.add;
+  if (ev && e.inspired) {
+    const h = inspireReroll(s, e, ev, { kind: 'initiative', r: [r1, r2], mode: !two ? 'normal' : m.advantage.length ? 'adv' : 'dis', total: d + bonus, fails: false, free: true, luck });
+    if (h) { [r1, r2] = h.r; d = pick(); }
+  }
   if (faces) faces[e.id] = { dice: d20Faces(r1, r2, d), bonus, ...(luck.length ? { luck } : {}) };
   return { id: e.id, init: d + bonus, dex: e.abil.dex };
 }
@@ -1128,7 +1136,7 @@ export function joinEncounter(s, e, ev) {
   const lead = joinLead(s, enc.order, e), faces = {};
   // Before or after the master by `bond.order` as it stands this round (a choice made in this round waits in
   // `orderNext` for the next one, A1).
-  const slot = lead ? { id: e.id, init: lead.init, dex: e.abil.dex, [sideOf(e)]: lead.id } : rollInit(s, e, faces);
+  const slot = lead ? { id: e.id, init: lead.init, dex: e.abil.dex, [sideOf(e)]: lead.id } : rollInit(s, e, faces, ev);
   insertSlot(enc.order, slot, enc.moved ?? {});
   enc.turn = enc.order.findIndex((o) => o.id === cur);
   ev.push({ type: 'joined', id: e.id, init: slot.init, ...(lead ? { [sideOf(e)]: lead.id } : faces[e.id]) });

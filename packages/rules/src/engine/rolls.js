@@ -225,15 +225,15 @@ export function d20(s, e, luck = null) {
 // (`ask`) or, for a creature of the DM's, for the DM (`askDM`), as Legendary Resistance does. It uses no Reaction. With Advantage or Disadvantage the creature rerolls one die and the question
 // names each; `always` takes the lower one. The new die is rolled from the game's seed (a Halfling's Luck applies to it) and stands: the offer is not made again for it. Where the action cannot stop
 // the roll stands and the DM is told (a `manual` note). `r` is the d20s as rolled, `[r1, r2 | null]`; returns the new `[r1, r2]` and what changed, or null (the caller keeps its roll).
-// `any`: offer it whatever the roll (a check whose result the player is not told; `always` then asks). `kind`: 'attack' | 'save' | 'check'. `total`: the roll's total as it stands, for the words of the question. `fails`: whether it would fail; `could`: whether a new roll could still succeed (`always` does not spend it on one that cannot). `luck`: the caller's list for Luck.
-export function inspireReroll(s, e, ev, { kind, r, mode, total, fails, could = true, luck = null, any = false }) {
+// `free`: under `ask` offer it on any roll though nothing fails (Initiative has no DC; `always` then does nothing). `any`: offer it whatever the roll (a check whose result the player is not told; `always` then asks). `kind`: 'attack' | 'save' | 'check' | 'initiative'. `total`: the roll's total as it stands, for the words of the question. `fails`: whether it would fail; `could`: whether a new roll could still succeed (`always` does not spend it on one that cannot). `luck`: the caller's list for Luck.
+export function inspireReroll(s, e, ev, { kind, r, mode, total, fails, could = true, luck = null, any = false, free = false }) {
   if (!e?.inspired || e.object || e.dead) return null;
   const rx = reactionsOf(e).find((x) => x.id === INSPIRATION);
   let how = rx ? instruction(e, rx, s) : 'never';
   if (how === 'never') return null;
   if (any && how === 'always') how = 'ask';      // `any`: the offer is made on every roll, pass or fail, so that offering it (or rerolling at once) tells nothing about the result (a secret check, #1315)
   if (how === 'always' && (!fails || !could)) return null;
-  if (how === 'ask' && kind !== 'attack' && !fails && !any) return null;
+  if (how === 'ask' && kind !== 'attack' && !fails && !any && !free) return null;
   const two = r[1] !== null;
   const lower = two && r[1] < r[0] ? 1 : 0;
   let die = lower;
@@ -252,7 +252,7 @@ export function inspireReroll(s, e, ev, { kind, r, mode, total, fails, could = t
   const was = r[die], now = d20(s, e, luck);
   const next = die === 0 ? [now, r[1]] : [r[0], now];
   delete e.inspired;
-  ev.push({ type: 'inspired', id: e.id, on: false, why: `rerolled ${kind === 'attack' ? 'an attack roll' : kind === 'check' ? 'an ability check' : 'a saving throw'}: ${was}, now ${now}` });
+  ev.push({ type: 'inspired', id: e.id, on: false, why: `rerolled ${kind === 'attack' ? 'an attack roll' : kind === 'check' ? 'an ability check' : kind === 'initiative' ? 'Initiative' : 'a saving throw'}: ${was}, now ${now}` });
   return { r: next, was, now, die };
 }
 // A Death Saving Throw: a d20, with what modifiers add to saves (`save.death`, and `save` for any

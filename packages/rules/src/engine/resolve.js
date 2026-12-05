@@ -680,7 +680,7 @@ export function startEncounter(s, center, ev, radius = ARENA_RADIUS, walked = nu
   const seats = who.filter((e) => e.bond?.turn !== 'none');
   const faces = {}, ids = new Set(seats.map((e) => e.id)), m0 = seats.filter((e) => !e.bond).map((e) => ({ id: e.id }));
   const behind = (e) => (ids.has(e.bond?.to) && !s.entities[e.bond.to].bond ? joinLead(s, m0, e)?.id ?? null : null);
-  const slots = seats.map((e) => (behind(e) ? { id: e.id, init: null, dex: e.abil.dex, [sideOf(e)]: behind(e) } : rollInit(s, e, faces)));
+  const slots = seats.map((e) => (behind(e) ? { id: e.id, init: null, dex: e.abil.dex, [sideOf(e)]: behind(e) } : rollInit(s, e, faces, ev)));
   for (const o of slots) if (tieOf(o)) o.init = slots.find((x) => x.id === tieOf(o)).init;
   s.encounter.order = initiativeSort(slots);
   ev.push({ type: 'encounterStart', fight: s.encounter.id, where: s.encounter.where, center, radius, order: s.encounter.order.map((o) => ({ ...o, ...faces[o.id] })) });
@@ -2406,11 +2406,22 @@ export function strikeWall(s, e, atk0, picked, ev, { more = [], left = [] } = {}
   const mode = adv.length && !dis.length ? 'adv' : dis.length && !adv.length ? 'dis' : 'normal';
   unhide(s, e, ev, 'attack');                                                        // an attack roll gives away where it is
   // Luck (docs/specs/species.md, S11; rolls.js `d20`): a 1 on a d20 of the attack roll of a creature that has it is rolled again, and the new roll is used.
-  const luck = [], r1 = d20(s, e, luck), r2 = mode === 'normal' ? null : d20(s, e, luck);
-  const nat = mode === 'adv' ? Math.max(r1, r2) : mode === 'dis' ? Math.min(r1, r2) : r1;
+  const luck = [];
+  let r1 = d20(s, e, luck), r2 = mode === 'normal' ? null : d20(s, e, luck);
+  const pick = () => (mode === 'adv' ? Math.max(r1, r2) : mode === 'dis' ? Math.min(r1, r2) : r1);
+  let nat = pick();
   const extra = rollDice(s, mine.dice), bonus = atk.bonus + mine.add + extra.total;
-  const critRoll = nat === 20 || (!atk.spell && e.critOn && nat >= e.critOn);
+  let critRoll = nat === 20 || (!atk.spell && e.critOn && nat >= e.critOn);
   let hit = panel ? !miss && nat !== 1 && (critRoll || nat + bonus >= w.ac) : undefined, lift = null;
+  // Heroic Inspiration (#1319), as `rollToHit` offers it: before a die is added. A wall with no Armor Class has nothing to miss, so `always` leaves its roll.
+  if (e.inspired && !miss) {
+    const h = inspireReroll(s, e, ev, { kind: 'attack', r: [r1, r2], mode, total: nat + bonus, fails: panel && !hit, luck });
+    if (h) {
+      [r1, r2] = h.r; nat = pick();
+      critRoll = nat === 20 || (!atk.spell && e.critOn && nat >= e.critOn);
+      if (panel) hit = nat !== 1 && (critRoll || nat + bonus >= w.ac);
+    }
+  }
   if (panel && !hit && !miss && nat !== 1) { lift = rescue(s, e, 'attack.roll', w.ac - (nat + bonus), ev); if (lift?.success) hit = true; }
   const total = nat + bonus + (lift?.add ?? 0), crit = miss ? false : panel ? !!(hit && critRoll) : !!critRoll;
   ev.push({ type: 'attack', actor: e.id, target: null, wall: true, name: atk.name, rolls: r2 ? [r1, r2] : [r1], nat, total, ...(luck.length ? { luck } : {}), ...(panel ? { ac: w.ac, hit, crit } : { crit }), mode,
