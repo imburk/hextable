@@ -1527,6 +1527,28 @@ What was settled while building A2, where the spec was silent or two parts disag
 - **Not built in A2**, beside what the A3 to A6 rows hold: forgetting a left map's changes, editing pictures, scene members and creatures with
   `prep`, keeping the creatures of a map left behind (DEBT T171).
 
+### Build notes: A7 (the assemble script, `scripts/adventure.mjs`, #1329)
+
+What was settled while building the script, where the spec was silent. Each is the build's choice, open to the owner.
+
+- **The folder.** `adventure.json` holds `module`, `needs` and the data's sections, in the order the author wants them (the data file's bytes follow
+  that order); `format` and `v` are optional and default to this game's. `manifest`, `data` and `pictures` there are refused: the script writes
+  them. `maps/<id>.json` becomes `data.maps[<id>]`; an author who cares where `maps` sits among the sections writes `"maps": {}` there as a
+  place-holder, otherwise it comes last. A map in both places is refused. `text/<name>.txt` replaces any string that is exactly
+  `"@text/<name>.txt"` (CRLF made LF, one trailing line break dropped). `pictures/<name>.<ext>` is the asset `a-<name>`; its mime comes from its
+  bytes (`pictureType`), never its extension, and its manifest line is written from them. Pictures go in the zip in file-name order.
+- **What the script writes.** `licence.srd` (the SRD sentence, replacing what the folder says), `data.bytes` and `data.sha256` over the bytes
+  `writeModuleZip` writes, and the pictures' lines. It raises no `version`.
+- **`build`** lints with every picture of the folder present (so a lean build is judged as the full one is), refuses with the sentences and
+  writes nothing on a problem, then writes `<id>.hextable-adventure.zip` (or `.json` with `--json`) in the working folder, or `-o <file>`, and
+  prints the hash (`sha256:` of `canonical`). `--lean` leaves the pictures out of either form; the hash is the same.
+- **`lint` and `read`** take a folder, a zip or the JSON form (found by its first bytes). Problems go to stderr, one sentence a line, at most ten and
+  then "and N more." (`refusal`); exit 1. A usage error is exit 2. `read` prints title, edition, author, licence, the counts, the pictures
+  in the file against listed, the hash, and each encounter with its creatures and XP.
+- **Not checked by the script:** a zip's `data.bytes` and `data.sha256` against the bytes of `adventure.json` (the wrapper hands back the parsed
+  file, not its bytes; the import's own check is stage A3's), and the folder form of a module is not read back by `build` from a built one
+  (there is no `unpack`).
+
 ## Hostile file tests
 
 Each is a test in `modulezip.test.js`, `adventure.test.js` or the server's tests.

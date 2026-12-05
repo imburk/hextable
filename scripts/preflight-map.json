@@ -213,5 +213,10 @@
     "when": ["packages/rules/src/reactions.js"],
     "tests": ["packages/client/test/actionpanel.test.js"],
     "why": "free instructions are counted in the action panel (caught by branch shards on #1312)"
+  },
+  {
+    "when": ["scripts/adventure.mjs", "packages/client/modulezip.js"],
+    "tests": ["packages/rules/test/adventure-script.test.js"],
+    "why": "the assemble script builds, lints and reads module folders and zips through modulezip.js (A7); its test builds the A1 fixture"
   }
 ]
