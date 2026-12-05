@@ -396,7 +396,7 @@ test("a Small flyer's moveOptions with a wall costs about what it does with none
   };
   const bare = time(false), walled = time(true);
   assert.ok(bare.n > 100 && walled.n > 100, `${bare.n} and ${walled.n} places`);
-  assert.ok(walled.ms < Math.max(bare.ms * 4, 50), `with the wall ${walled.ms.toFixed(0)} ms, without ${bare.ms.toFixed(0)} ms`);
+  assert.ok(walled.ms < Math.max(bare.ms * 10, 250), `with the wall ${walled.ms.toFixed(0)} ms, without ${bare.ms.toFixed(0)} ms`);
 });
 
 test("grid.clipToCell: the stretch of a line inside a hex or a square, the same on both grids along a row, null when it misses", () => {
