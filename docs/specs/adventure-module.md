@@ -1506,7 +1506,7 @@ What was settled while building A2, where the spec was silent or two parts disag
 - **Deltas.** Ops are `set`, `del`, `put`, `drop` and `order`, on paths whose steps are field names or `{ id }` (an element of a list keyed by
   id). They are found by walking the two maps, not from `EDITS`, so that the round trip is exact (the same JSON, keys in order) for every map;
   an element added whole and a list without ids replaced whole are the "whole-element replacements" of Decision 11. The 8 MB is counted over
-  every module's map deltas; past it `begin` is refused with a sentence (there is no action yet to forget an old map's changes).
+  every module's map deltas; past it `begin` is refused with a sentence that names the oldest left map to forget (see T171 below).
 - **`prep`** edits only the fields in `PREP_FIELDS` (titles, names and the long texts of scenes, NPCs, handouts, notes and encounters, and an
   encounter's `stage`); a field set to null goes back to the module's, `removed: false` brings an item back. The engine cannot see the module,
   so it cannot say whether the item exists: the table checks that when it fills, and a rebase drops what an edition no longer has.
@@ -1524,7 +1524,13 @@ What was settled while building A2, where the spec was silent or two parts disag
   party is made as `newGame` makes it (`scenario.js`, `seatParty`), first on a holding map, then taken to the start by the same `stage`
   the DM's Begin sends. The module's settings are applied as `setting` actions; `takeaway` is not a setting yet and is left out.
 - **Checked against a real module:** a private module of the owner's (one map, a start encounter, a scene) reads, lints and starts.
-- **Not built in A2**, beside what the A3 to A6 rows hold: forgetting a left map's changes, editing pictures, scene members and creatures with
+- **T171 (2), forgetting a left map (#1330).** `stage { forget: 'alias/map' }` (a form of `stage`, so it is undoable like one): the DM drops the stored
+  delta of a map of a module that is not in play, so the next `begin` of it starts from the module's own copy. Refused, changing nothing, for the map in
+  play, a map with nothing kept, an unknown module or map, a non-DM, or `forget` beside `begin` or `encounter`; a retired module's map may be forgotten.
+  Event `forgot { module, map }`, the DM's (not in `view.js`'s `AS_IS`); the undo step's label names nothing and is shown to no player. "Oldest" is
+  the order the deltas are kept in (modules in the order added; a map left again moves to the end); the refusal of `begin` past 8 MB names it as
+  `alias/map`, which is the dialog's cue for "Forget how the mill was left?". Twin: `packages/server/test/twin-forget-map.test.js`.
+- **Not built in A2**, beside what the A3 to A6 rows hold: editing pictures, scene members and creatures with
   `prep`, keeping the creatures of a map left behind (DEBT T171).
 
 ## Hostile file tests
