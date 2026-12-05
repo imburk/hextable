@@ -662,12 +662,11 @@ function exec(s, ev, kit, f, step, at) {
     return tell(`Teleport (${row_}): Off Target.${hurt} The caster and the travellers appear ${miles} miles ${dir} of the destination. ${t.name}${group.length ? ` and ${group.map((x) => x.c.name).join(', ')} have` : ' has'} not been moved: the DM places the whole group.`);
   };
 
-  // `ifChoice` still on a step: a choice the cast does not settle in its own copy of the steps (a `calm` choice, Calm Emotions; engine/casting.js `chooseIn` settles the others and takes the key off). The step is
-  // part of the cast only for the values it lists. A step reached where the choice cannot be read is the DM's, said once.
+  // `ifChoice` still on a step: every SRD choice is settled in the cast's own copy of the steps (engine/casting.js `chooseIn` takes the other values' steps out and the key off), so one that is here was not settled (a homebrew spell
+  // whose choice kind `chooseIn` does not settle). The engine does not guess which value it is for: the DM applies it, said once.
   if (step.ifChoice !== undefined) {
-    const chose = kit.castChoice(f.src);
-    if (chose === undefined) { if (f.told) { if (f.told[`${at}?`]) return; f.told[`${at}?`] = true; } return handOver(`${f.src.name} has a part that depends on what its caster chose, and the engine cannot tell what was chosen here. The DM applies it.`, true); }
-    if (!step.ifChoice.includes(chose)) return;
+    if (f.told) { if (f.told[`${at}?`]) return; f.told[`${at}?`] = true; }
+    return handOver(`${f.src.name} has a part that depends on what its caster chose, and the engine cannot tell what was chosen here. The DM applies it.`, true);
   }
   if (kind === 'manual') {
     // `named`: a line about the one creature the step runs on, said for each of them with its name, to the DM alone (the creature may be one the party does not know of).

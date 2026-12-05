@@ -227,3 +227,40 @@ test("a player is sent the cast's line and never a line that names a creature", 
   assert.equal(lines.length, 1);
   assert.doesNotMatch(JSON.stringify(lines), /Asha/);
 });
+
+test("the cast's own copy of the steps holds only the chosen value's steps (#1348): no step is left for the step-time reading, and the other value's line is never said", () => {
+  for (const [choice, other] of [["immunity", "indifference"], ["indifference", "immunity"]]) {
+    const s = game();
+    spawn(s, "bandit", { q: 4, r: 0 });
+    ready(s);
+    const r = ok(cast(s, choice));
+    const said = manuals(r).map((m) => m.text);
+    assert.ok(said.length >= 1);
+    assert.ok(!said.some((t) => /depends on what its caster chose/.test(t)), "a step still carrying ifChoice reached the engine's hand-over");
+    assert.ok(said.every((t) => !new RegExp(`cast for ${other}`).test(t)));
+    assert.ok(said.some((t) => new RegExp(`cast for ${choice}`).test(t)));
+  }
+});
+
+test("a step still carrying ifChoice when it runs is handed to the DM, not run or skipped (#1348)", () => {
+  const s = game();
+  spawn(s, "bandit", { q: 4, r: 0 });
+  ready(s);
+  const def = SPELLS["calm-emotions"].def, saved = def.choice;
+  try {
+    def.choice = { of: "ability" };       // a kind chooseIn does not settle `ifChoice` for: the steps keep their key
+    const r = apply(s, { type: "cast", actor: "cleric", spell: "calm-emotions", slot: 2, hex: { q: 4, r: 0 }, choice: "wis" }, DM);
+    assert.ok(r.ok, r.error);
+    assert.ok(manuals(r).some((m) => /depends on what its caster chose/.test(m.text)));
+  } finally { def.choice = saved; }
+});
+
+test("the refusal says what to choose in words a player understands (#1348)", () => {
+  const s = game();
+  spawn(s, "bandit", { q: 4, r: 0 });
+  ready(s);
+  for (const r of [cast(s), cast(s, "calmness")]) {
+    assert.ok(!r.ok);
+    assert.equal(r.error, "Choose immunity (to Charmed and Frightened) or indifference for Calm Emotions.");
+  }
+});

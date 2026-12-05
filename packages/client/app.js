@@ -831,7 +831,8 @@ function startSpell(e, id, armed) {
   else setMode(armed ? MOVE : { kind: 'spell', id, aim: null, keep: !!sp.area, picked: [], ...(isWard(sp) ? { wards: [], reverse: false } : {}) });
 }
 // A choice made in casting (Guidance's skill, Resistance's damage type): a menu beside the hint.
-const choiceLabel = (of, v) => (of === 'ability' ? v.toUpperCase() : v.replace(/-/g, ' ').replace(/^./, (c) => c.toUpperCase()));
+const CALM_LABELS = { immunity: 'Immunity (to Charmed and Frightened)', indifference: 'Indifference (to whatever upset them)' };
+const choiceLabel = (of, v) => (of === 'calm' && CALM_LABELS[v] ? CALM_LABELS[v] : of === 'ability' ? v.toUpperCase() : v.replace(/-/g, ' ').replace(/^./, (c) => c.toUpperCase()));
 // A spell that changes a weapon (Shillelagh, Magic Weapon; imbue.js) asks which weapon when more than one fits, and uses the only one otherwise.
 const imbueOf = (sp) => (sp?.def.effects ?? []).find((st) => st.imbue)?.imbue ?? null;
 // `holder`: the creature whose weapon it changes: the caster for a spell on itself, else the creature tapped (`mode.holder`), whose weapons are listed, not the caster's.
