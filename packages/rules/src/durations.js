@@ -239,6 +239,7 @@ export function release(s, ev, fx, id) {
   if (!effectsOf(s).includes(fx)) return;
   for (const p of fx.parts) if (p.target === id) endPart(s, ev, fx, p);
   fx.parts = fx.parts.filter((p) => p.target !== id);
+  if (fx.after) fx.after = fx.after.filter((m) => m.target !== id);     // what it was to suffer when the effect ends (Haste's lethargy) goes with it
 }
 
 // A creature breaks free of a spell's hold (an `escape` part, #1169; engine/features.js `escape`): on `ends: 'condition'` only its own part ends (its condition goes, the spell goes on for the others and keeps its

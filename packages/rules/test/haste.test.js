@@ -156,7 +156,13 @@ test("a creature the DM removes gets no lethargy, and none is left on it", () =>
   ok(apply(s, { type: "remove", actor: "ur" }, DM));
   assert.equal(s.entities.ur, undefined);
   nothingOn(s, "ur");
-  assert.equal(s.effects.length, 0);
+  // #1346: removing a target takes only its part; the spell goes on for the caster's other targets and is not marked for the one gone. It was written
+  // when `remove` ended the whole effect; what it pins is that no lethargy lands on, or waits for, the removed creature, so the effect is ended after.
+  assert.equal(s.effects.length, 1, "the spell goes on");
+  assert.deepEqual(hasteFx(s).after ?? [], [], "no lethargy is marked for the creature that is gone");
+  ok(apply(s, { type: "endEffect", actor: "wiz", effect: hasteFx(s).id }, DM));
+  assert.equal(s.entities.ur, undefined);
+  assert.equal(s.effects.length, 0, "ending it leaves no lethargy on anyone");
 });
 
 test("a creature that vanishes (a companion's bond ends) gets no lethargy either", () => {

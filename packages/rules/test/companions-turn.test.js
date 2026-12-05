@@ -9,7 +9,7 @@ import { view, viewEvents } from "../src/view.js";
 import { createHistory, describeStep, mark } from "../src/history.js";
 import { gridOf } from "../src/grid.js";
 import { initiativeSort } from "../src/engine/world.js";
-import { startEffect } from "../src/durations.js";
+import { endEffect, LEAVING, startEffect } from "../src/durations.js";
 import { BOND_MAX } from "../src/engine/companions.js";
 import { aiStep } from "../src/ai.js";
 
@@ -341,7 +341,11 @@ test("why an effect ended is not told in words that name a creature it was on th
   fx.parts.push({ target: w, cond: "poisoned" }, { target: "fighter", cond: "prone" });
   s.entities[w].cond.poisoned = { source: "wizard", effect: fx.id }; s.entities.fighter.cond.prone = { effect: fx.id };
   hide(s, w);
-  const r = ok(apply(s, { type: "remove", actor: w }, DM));
+  // #1346: `remove` now takes only the removed creature's part, so the effect is ended whole as `remove` once did (its words name the creature that left).
+  const r = { events: [] };
+  LEAVING.add(w);
+  try { endEffect(s, r.events, fx, "Zorblax left"); } finally { LEAVING.delete(w); }
+  delete s.entities[w];
   const end = viewEvents(r.events, s, U1).find((e) => e.type === "effectEnd");
   assert.ok(end, "the end is told: it was on the fighter");
   assert.equal(end.source, "wizard");
