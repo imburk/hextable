@@ -68,27 +68,36 @@ make for the edge of the arena (Disengage or Dash, as each needs) and go. The ta
 "Gladiator 3 flees." The rewards will list them as driven off, and counted.
 
 **The dragon arrives.** You bring Verdigris in. A card: "Verdigris joined. Its goal? **[Kill,
-with the ambushers] [Talk] [Other…]**". You tap Talk. Verdigris is now marked "not fighting" on
-every screen: walking near it starts nothing, and a player who taps Attack on it is asked
-"Verdigris is not fighting. Attack anyway?". The last Gladiator leaves; nobody is fighting, so
-the fight ends and the rewards for the ambush wait for you. Verdigris's row reads:
+with the ambushers] [Talk] [Other…]**". You tap Talk. The party is in the heat of battle, so
+nothing is announced and nothing is flagged: Verdigris is still in the fight. On its turn the
+bar recommends **Hold its action, and keep talking** (or Pass its turn), and you banter at the
+table while the fight goes on (owner, 5 Dec, dmh-17). Verdigris's row reads:
 
-> **Verdigris** · Talk: stays 60 ft up, out of reach.
+> **Verdigris** · Talk: holds its action; banters; stays 60 ft up.
 > Wants: to learn who hired the ambushers; to be flattered. Voice: slow, amused. Secret: (yours).
 > Speaks Common and Draconic · Deception +9, Persuasion +9 · Influence: DC 18 (its Intelligence).
 > You run: Legendary actions, Legendary Resistance, Spellcasting.
 
-**The roll of 1.** The sorcerer tries to read its thoughts and the roll is a 1. On Verdigris's
-row (and, once calling for rolls is built, on the roll's own result card): **[It takes offence:
-Kill, and roll initiative] [It laughs: keep talking] [It leaves]**. You tap the first. "Not
-fighting" drops off every screen and the fight starts the way any fight does.
+The last Gladiator leaves and the players stand down for a round. The fight does not end by
+itself while Verdigris is in it: you tap **End the fight**, and the rewards for the ambush wait
+for you.
+
+**The roll of 1.** Out of the fight, the sorcerer tries to read its thoughts and the roll is a 1.
+Your screen shows that die and Verdigris's own resistance roll, with their numbers. The players
+see the sorcerer's die, and Verdigris's roll as a die with no number. The game offers no
+reaction: you play it, and when the story goes there you start the fight from DM tools. On the
+Start the fight card a tick, **Verdigris acts first in round 1, for the story**, puts it first
+in this round only; its initiative is still rolled and from round 2 it takes its real place
+(owner, 5 Dec, dmh-18, dmh-19).
 
 **The dragon's turn.** Like every NPC it waits for you, and its bar appears by itself with the
-recommended move ready for one tap:
+recommended move ready for one tap. The breath's cone is drawn on your map, and you may turn it
+before you accept:
 
 > **Verdigris's turn · Fight** **[I'll play it]**
 > ▸ **Poison Breath on the sorcerer, the paladin and the cleric** (3 caught), from the air.
 > *Its breath is ready, and a limited ability is used as soon and as often as it can be.* **[Do it]**
+> Aim the cone: **[Turn up] [Straight at them] [Turn down]** (the list of who is caught follows it)
 > · Rend three times at the sorcerer from 10 ft, outside a sword's reach. **[Do this]**
 > · Back out of reach and talk again. **[Do this]**
 > You run: Mind Spike in place of one Rend · Legendary actions 3 of 3 · Legendary Resistance 3 of 3
@@ -97,21 +106,30 @@ The first move is ready to tap; the other two are one tap away in the same bar. 
 turn looks the same, with one line instead of three.
 
 You tap Do it. The dragon flies, breathes and ends its turn at the table's pace. After the
-paladin's turn a small card: "Verdigris may take a legendary action (3 left): Pounce, Noxious
-Miasma, Mind Invasion. **[Used one] [Skip]**", with Damage, Place and Call for a save beside it.
+paladin's turn a small card: "Verdigris may take a legendary action. Uses left: 3 of 3. Each
+action below spends one; it gets all three back at the start of its own turn. **[Mind Invasion]
+[Noxious Miasma] [Pounce] [Not now]**" (dmh-21). Damage, Place and a bare Call for a save are on
+DM tools, not on the card.
 
-**The lucky hit.** The paladin's smite is a Critical Hit and Verdigris is Bloodied. A card:
-"Verdigris is Bloodied. **[Fight on] [Leave, for later] [Talk]**". You tap Leave, for later. On
-its turn it flies to the edge and is gone: "Verdigris flies off." The fight is over.
+**The lucky hit.** The paladin's smite is a Critical Hit and Verdigris is Bloodied. No card
+opens and nothing asks. On its turn the bar lists its options as for any NPC, with the
+recommendation of its nerve first: "Disengage, fly to the north edge and leave the fight, kept
+for later", beside the attacks and I'll play it (dmh-22). You tap it. The log says "Verdigris
+takes the Disengage action", then "Verdigris flies off", then "The fight is over". (If you
+play the Disengage by hand and tap End the fight, the log reads the same.)
 
-**Afterwards.** The rewards form lists Verdigris as "left: counted", with a tick box. DM
-tools › Creatures has a list, **Offstage**: "Verdigris · left the forest road, day 43 · 98 of
-207 HP · breath spent · Legendary Resistance 2 of 3 · your note: furious at the sorcerer
-**[Bring back…] [Card]**". A private line was written in your chronicle. Next month Bring back
-sets it down where you tap, rested.
+**Afterwards.** The rewards form lists Verdigris as "left: counted". Each foe has a small
+multiplier icon, with no number on the line; it opens a slider from a quarter to double credit,
+and for a dragon you drove off you set it to half (dmh-23). A checkbox, **Keep offstage**, puts
+Verdigris in the campaign's **Recurring cast**: "Verdigris · left the forest road, day 43 · 98
+of 207 HP · breath spent · Legendary Resistance 2 of 3", with its history ("condescending and
+mocking; driven off by the paladin; should now respect it", in your words) and its voice
+**[Bring back…] [Card]** (dmh-24). Heroic Inspiration has nowhere to be awarded: a gap (see
+Later). A private line was written in your chronicle. Next month Bring back sets it down where
+you tap, rested, with its history.
 
 **What the players' phones showed in all of this:** the creatures' moves and attacks,
-"Gladiator 3 flees", "Verdigris is not fighting", "Verdigris flies off". Nothing else.
+"Gladiator 3 flees", "Verdigris holds its action", "Verdigris takes the Disengage action", "Verdigris flies off". Nothing else.
 
 ## What the owner asked
 
@@ -284,13 +302,13 @@ a fallen character is always the DM's own hand.
 
 ### Decision 4: who plays the turn: itself, from suggestions, or the DM
 
-Each NPC has a **hand**:
+Each NPC has a **who plays it** setting (the code says `hand`; the screen says "Who plays it", owner, 5 Dec, dmh-16). Every NPC works the same way; a boss is not a different kind (dmh-15):
 
-| Hand | What happens on its turn | Default for |
+| Who plays it | What happens on its turn | Default for |
 |---|---|---|
 | **Suggests** (`suggest`) | The table waits for the DM. The turn bar shows the recommended move, ready for one tap, with a line of why, and up to two other moves one tap further. One tap writes the choice and the brain plays that turn | every NPC (owner, 23 Nov, dmh-2), foe or ally |
 | **I'll play it** (`mine`) | The DM plays it from its own menu. The queue line is still there to read | whatever the DM takes over |
-| **Plays itself** (`auto`) | The brain plays the intention, as monsters play today | nothing: only what the DM switches to it. Beej's reading, for the owner to confirm: it stays as the DM's own choice, never the default |
+| **Plays itself** (`auto`) | The brain plays the intention, as monsters play today | nothing: only what the DM switches to it. Settled (owner, 5 Dec, dmh-15): it is the DM's own choice for one creature, never the default, and no creature is a "boss that plays itself" |
 
 The device switch "Run monsters automatically" now decides only whether the browser plays the turn
 of an NPC whose hand the DM set to Plays itself; it never overrides a turn that is waiting. With
@@ -301,11 +319,11 @@ every NPC on Suggests, the queue and the recommended move are always there.
 | What | Who decides | Why |
 |---|---|---|
 | Which gladiator stabs whom, where it stands, when a breath is used | the DM, by one tap on the recommended move | The brain works out the move (the SRD says how a monster uses its block); the DM keeps the table (owner, 23 Nov, dmh-2, dmh-4) |
-| A boss's turn; anything the engine cannot run for it | the DM, from the recommended move and up to two others | One creature carries the scene, and the engine must not pretend to have played a turn it can only half play |
+| A turn the engine can only half play (a dragon's, for one); anything it cannot run | the DM, from the recommended move and up to two others | One creature carries the scene, and the engine must not pretend to have played a turn it can only half play |
 | A change of goal; leaving; giving up; pressing on when the party is breaking | the DM, by a card that always asks and shows the recommended choice (dmh-3) | It changes the story |
 | What a creature says, and whether it keeps its word | the DM, always | Not rules |
 
-Nothing is automatic unless the DM switches a hand to Plays itself. Even then, two things are
+Nothing is automatic unless the DM switches Who plays it to Plays itself. Even then, two things are
 never done: striking a character at 0 Hit Points, and ending a truce by attacking.
 
 **Accepting a suggestion** (one tap on the recommended move on the bar; no card is opened first, dmh-4) sends `shift { actor, go: true }`, with `stance`, `focus` or
@@ -314,6 +332,25 @@ choice is then in the state for that one turn, `autoPlays` answers yes for it, a
 loop plays the turn step by step through `apply()`. The DM can stop it at any step (**Stop**
 makes the hand "I'll play it" for the rest of the turn).
 
+**Opening an NPC's card** (owner, 5 Dec, dmh-15, dmh-16). A tap on an NPC's row, on anyone's turn
+or none, opens its card directly under that row, with a caret on the row (and a Done) that folds
+it away; a changed intention applies at once and stays when the card is folded. Each word on the
+card has a one-line tooltip: **Who plays it** (Suggests: the game proposes and you tap; I'll play
+it: by hand; Plays itself: the game plays it with no waiting), **Focus** (the one creature its
+suggestions aim at first while it can reach it; none means the nearest), **Wants** (what it is
+after; your reminder), **Voice** (how you play it), **Secret** (what it hides; only you see it)
+and **Attitude** (Friendly, Indifferent or Hostile toward the party: it feeds the Influence aid).
+
+**An area suggestion shows where it falls** (owner, 5 Dec, dmh-20). When the recommended move is
+a breath or another cone, the DM's map draws the cone, and the bar has Turn up, Straight at
+them and Turn down before Do it. The list of who is caught follows the aim. Nothing is cast
+until Do it; players are never sent the cone.
+
+**Leaving is an option on the creature's own turn,** with the attacks, I'll play it and the DM's
+tools (owner, 5 Dec, dmh-22). A Bloodied creature does not open a card about it. Whichever way
+it goes (the recommended Leave, or a Disengage the DM plays by hand and then End the fight), the
+log shows the Disengage before "The fight is over".
+
 **The advice** for a turn is at most three options, from one pure function `advise(s, id)`:
 
 1. what the brain would do under the standing intention (marked ▸, the recommended move, shown
@@ -321,7 +358,8 @@ makes the hand "I'll play it" for the rest of the turn).
 2. the next-best use of its own block that differs in kind (its Multiattack where the first is
    an area, or the other way round);
 3. the intention its nearest rule would bring (Leave, when it is Bloodied; Talk again, when it
-   was talking a round ago).
+   was talking a round ago). The rule only shapes the option: it never opens a card for `bloodied`
+   (dmh-22).
 
 Under them, "You run": what its block has that the engine cannot play, each with its text and
 the DM's tools. Each option has one line of why, written from the facts used ("3 caught", "its
@@ -391,13 +429,13 @@ start of the fight, so it is the same on every replay:
 |---|---|
 | `off` | No proposal. Monsters play exactly as today. A table saved before this is built has `off` |
 | `ask` (a new table) | A card in the tray (dmh-1: a proposed goal waits for your OK). No goal applies until you tap OK or Change; meanwhile each NPC's turn still waits for you, with the move the brain would make today (no goal) recommended. The card goes when the fight ends |
-| `auto` | The proposal applies itself; every "ask" rule takes its default answer; the DM is told in one line. Solo play uses this (dmh-8, the default stands). Flagged for the owner: this sits against dmh-1 to dmh-3, which say the DM taps OK, is always asked and picks every move. Left as answered; for the owner to settle |
+| `auto` | The proposal applies itself; every "ask" rule takes its default answer; the DM is told in one line. Solo play uses this (dmh-8). It is the one place the game plays NPCs without waiting, because the one person at a solo table is the DM and the player: it is a setting of the table, not a kind of NPC (owner, 5 Dec, dmh-15) |
 
 **One tap, anywhere the DM is looking:**
 
 - **Turns:** each group has a bar ("The ambushers · Kill · steady") with **Change** (the goal
   chips, the resolve, the leader) and **Wrap up** (Decision 7). Each NPC row opens its card:
-  intention chips, hand chips, focus, its NPC card.
+  intention chips, Who plays it, focus, its NPC card (opened under the row, dmh-15).
 - **The map:** tap a foe; the DM's quick bar for the selected creature (asked for by the
   playability review, PB-4) has an **Intention** chip beside Damage, Condition and Place.
 - **Outside a fight:** select creatures, "Give them a goal" (DM tools › Creatures). The goal
@@ -502,6 +540,12 @@ sends it when the DM taps Leave on a turn bar or a card).
   sent of any conclusion, and never `why`.
 - Then `checkEnd` runs, as after any action.
 
+**Talk inside a fight** (owner, 5 Dec, dmh-17). A creature set to Talk while a fight is running is
+still in it: its turn recommends **Hold its action** (or Pass), it banters at the table and
+nothing is flagged or announced. Only the DM ends that fight, when the players have stood down
+for a round (End the fight); it does not end by itself while such a creature remains (this
+changes dmh-7). The truce below is for a creature that is out of a fight, or one the DM marks.
+
 **Not fighting (a truce).** One public flag on a creature that is not of the party:
 `e.truce = true`. Set and cleared by the DM's `truce { actor, on }`, and by `shift` when an
 intention becomes Talk or Give up, or stops being one. It means, and the engine enforces:
@@ -531,7 +575,14 @@ Disadvantage against Hostile). A truce is what a creature does. An attitude is h
 
 ### Decision 9: recurring villains
 
-**Offstage** is where a creature goes when it leaves "for later":
+**Offstage** is where a creature goes when it leaves "for later". It is also the **recurring
+cast** of an adventure or a campaign (owner, 5 Dec, dmh-24): the rewards form has a checkbox,
+**Keep offstage**, on every creature that leaves or is defeated. A kept creature is found by name
+under that adventure or campaign (the owner has about ten such characters in his Candlekeep
+setting, and does not want to dig through logs for their names) and comes back with its
+**history**: a few lines the DM writes, with the day and the fight added by the game. Its voice
+is a line on its NPC card. Where the cast lives so that it survives between sessions (the game's
+state, or the DM's world pack) is for H4 to settle; this design only asks that it does.
 
 ```js
 s.offstage = { [key]: {
@@ -539,6 +590,7 @@ s.offstage = { [key]: {
   of,                                    // its part of the plan: the NPC card, marks
   left: { clock, fight, where, why, hp, maxHp },
   note,                                  // the DM's line: "furious at the sorcerer"
+  history,                               // the DM's lines about how it was played, and what it now thinks
 } }
 ```
 
@@ -652,14 +704,14 @@ Everything is in a place the one-token menu already has. Nothing new sits on the
 
 | Place (`one-token-menu.md`) | What the DM sees there |
 |---|---|
-| **Turns** | The queue. A bar per group (goal, resolve, Change, Wrap up). Under each NPC's name a second line, the DM's only: its intention and what it will do ("Fight: Multiattack on the paladin (nearest)"), a mark for its hand, and "You run" where there is any. A tap on an NPC row opens its card. A row grows from 44 to 60 px; nothing else moves |
+| **Turns** | The queue. A bar per group (goal, resolve, Change, Wrap up). Under each NPC's name a second line, the DM's only: its intention and what it will do ("Fight: Multiattack on the paladin (nearest)"), a mark for who plays it, and "You run" where there is any. A tap on an NPC row opens its card under that row, with a caret to fold it. A row grows from 44 to 60 px; nothing else moves |
 | **Waiting for you** (the tray of #675, and the token's badge) | Cards, newest moment first: the proposal at the start of a fight; a shift card; "X joined"; the "You run" cards of stage H10; after a fight, a creature kept offstage. Each has its buttons and a Done |
 | **The turn bar** | For every NPC's turn (dmh-2, dmh-4). The turn is a question the table waits on, so the bar opens by itself, as a reaction question does, with the recommended move already shown and one tap to play it: no card is opened first. The other options are one tap further, in the same bar ("Other moves"). On a phone it is a bottom bar of one 56 px row (the move and Do it) that grows into three rows if you tap Other moves; on a wide screen it is the first line of the pinned column. By the menu's one-overlay rule it folds the menu |
 | **DM tools › Undo and the fight** | "Monsters' plans: Off / Ask me / By themselves"; the group list out of a fight |
 | **DM tools › Creatures** | "Give them a goal"; Presets (drop, save, load a file); **Offstage** with Bring back |
 | **The DM's quick bar for the selected creature** | the Intention chip |
-| **The rewards form** | "left" beside a creature that left, with its tick |
-| **A player's screen** | "Not fighting" on a creature under truce (in Turns and on its health bar's label), the "Attack anyway?" question, and the two log lines. Nothing else |
+| **The rewards form** | "left" beside a creature that left, with its tick; a **credit multiplier** icon per foe (no number on the line) that opens a slider from 1/4x to 2x, for a creature driven off or only part beaten (dmh-23); **Keep offstage** (dmh-24) |
+| **A player's screen** | "Not fighting" on a creature under truce that is out of a fight (in Turns and on its health bar's label), the "Attack anyway?" question, and the log lines. In a roll of the DM's own, a die with no number. Nothing else |
 
 Words on the screen are the owner's: **Goal** for the group, **Intention** for one NPC.
 
@@ -746,7 +798,7 @@ the lead sizes jobs.
 |---|---|---|---|
 | 1 | **The DM's to-do tray** (#675) | Already a job. It is the home of every card here, so it comes first. This spec adds card kinds to it and asks one thing of it: cards that come from the state (`plans.cards`) must survive a reload | M |
 | 2 | **Calling for rolls** (#676), with two additions | Already a job. Add: **several creatures in one call**, and **damage on a failed save** (`onFail: { damage, type }`, `half`). A boss's ability the engine does not run is nearly always "everyone in the cloud makes a Constitution save or takes 2d6 poison", and so are the players' spells that are still the DM's. With the two additions that is one card, not five rolls and five subtractions | S engine each; the screen M |
-| 3 | **Boss marks and "You run" cards** (stage H10) | Counters only the DM sees for what the engine does not track on a boss (legendary actions left, Legendary Resistance left), with the block's own text, a reminder after each other creature's turn, and the tools beside it. It shrinks as DEBT M5 and M6 are built | M |
+| 3 | **Boss marks and "You run" cards** (stage H10) | Counters only the DM sees for what the engine does not track on a boss (legendary actions left, Legendary Resistance left), with the block's own text, a reminder after each other creature's turn, and the tools beside it. The reminder is plain buttons, one per legendary action, with the uses left and when they come back (dmh-21). It shrinks as DEBT M5 and M6 are built | M |
 | 4 | **Wrap up** (Decision 7) | One tap ends a fight that is already decided: they run, or they give up | in H9 |
 | 5 | **Ready your turn** | A player may choose and aim on someone else's turn; when their turn starts the confirm bar is already up ("Cast Fireball here? Cast / Change"). Nothing is ever sent without their tap. Five characters with long sheets are where an evening's time goes | M client |
 | 6 | **The difficulty line** (stage H11) | The SRD's XP budget per character, as checked pack data, added up for the party as it is: "11,100 XP: below Low". For a party of unequal levels each character's own row is added (a design choice; it equals the SRD's sum when levels are equal). Advice, never enforced, never sent to players | S |
@@ -800,8 +852,8 @@ adds it to CLAUDE.md's layout (the guides test fails otherwise).
 | H7 | **The queue and the advice**: `queue(s)`, `advise(s, id)`, the lines of why; at least one recommended move for every NPC, plain or not | rules, M | `packages/rules/src/advise.js` (new), tests | H1, H3 | Same state, same advice (1,000 seeded states twice); every option's first action is accepted by `apply()` on a copy; the first option equals what `aiStep` returns; every NPC in a fight, foe or ally, has a first option; test 10 passes |
 | H8a | **The DM's screen, part 1**: the turn bar with the recommended move on every NPC's turn, ready for one tap (dmh-2, dmh-4), the proposal card (it waits for OK), the group bar and the queue lines in Turns | client, L | `packages/client/helper.js` (new), `helper.css`, `tracker.js`, `app.js` (`idled` plays only a turn the DM released or whose hand is Plays itself), `todo.js` (#675), a smoke pass `helper` | H2, H3, H7, #675; best after menu M1 | A DM accepts a proposal in one tap and changes a goal in two; every NPC's turn opens its bar by itself with the recommended move first and one tap plays the turn, with no card to open; a player's screen in the same smoke pass shows none of it |
 | H8b | **The DM's screen, part 2**: the NPC's card (intention, hand, focus, the four fields), the Intention chip, groups of allies | client, M | `helper.js`, `helper.css`, `tracker.js`, smoke | H8a | An NPC's intention is changed in two taps; an ally has a group, a goal and a bar like a foe's; a player's screen shows none of it |
-| H9 | **The DM's screen, part 3**: shift cards, Wrap up, "Leave, for later", Offstage and Bring back, "left" on the rewards form; the players' "Not fighting" and "Attack anyway?" | client, M | `helper.js`, `conclusion.js`, `actionpanel.js` (the question), `tracker.js`, `logview.js`, smoke | H4, H5, H6, H8a | The dragon evening above can be played end to end in the smoke pass |
-| H10 | **Boss marks and "You run" cards** (takes in PB-9's card) | client M, engine S | `plan.js` (`marks`), `helper.js`, `todo.js` | #675, H2 | A creature with Legendary Actions shows its counter; after each other creature's turn a card offers Used one or Skip; nothing is rolled or applied by the card itself |
+| H9 | **The DM's screen, part 3**: shift cards, Wrap up, "Leave, for later" as an option on the turn bar, the recurring cast and Bring back, "left", the credit multiplier and Keep offstage on the rewards form, End the fight, Start the fight with "acts first", the cone; the players' "Not fighting" and "Attack anyway?" | client, M | `helper.js`, `conclusion.js`, `actionpanel.js` (the question), `tracker.js`, `logview.js`, smoke | H4, H5, H6, H8a | The dragon evening above can be played end to end in the smoke pass |
+| H10 | **Boss marks and "You run" cards** (takes in PB-9's card) | client M, engine S | `plan.js` (`marks`), `helper.js`, `todo.js` | #675, H2 | A creature with Legendary Actions shows its counter; after each other creature's turn a card offers each legendary action as a button, with the uses left; nothing is rolled or applied by the card itself |
 | H11 | **The difficulty line** | content S, rules S | `content/srd52/advancement.js` (the budget table, `checked`), `plan.js` (`difficulty`), `helper.js` | none | The SRD's three worked examples give 200, 1,125 and 46,800 XP; the line never reaches a player |
 | H12 | **Presets and the encounter shape**: the new keys in the linter, the presets file, drop and save, the monster `tactics` key | rules M, client S, strongest for `schema.js` | `adventure.js` (keys and lint, `lintEncounter` shared), `content/schema.js` (`tactics` on a monster), `engine/plans.js`, `scripts/hb.mjs` (lint a presets file), `helper.js` | H2; shares `stage` with the module stages | A presets file with a bad goal is refused in words; a dropped preset places all or none and its group carries the plan; no player message holds a preset's canary |
 | H13 | **The sharper brain**: Hit and move, striking from the edge of reach, who it picks on by wits, Pack Tactics | rules, M (two pull requests if it grows) | `ai.js`, tests | H1, H3; not at the same time as AC3 | Only creatures in a plan change; each behaviour has a pinned scenario; the no-plan replays still pass |
@@ -847,6 +899,20 @@ In `packages/rules/test/` and `packages/server/test/`; the numbers are used in t
    moment's card.
 10. **Determinism.** `queue`, `advise` and `aiStep` call no die: run on a state whose `rng`
     throws, they still answer.
+
+## Later
+
+- **AI transcription and back stories** (owner, 5 Dec, dmh-25). An optional add-on of the hosting
+  option, never part of the game or the rules: transcribing a session and drafting from it what
+  an adventure's recurring characters should remember (for Verdigris: condescending, conceited,
+  mocking, now respects the paladin who drove it off, and other tidbits of how it was played),
+  and a recorded voice sample for a character, kept for the DM's memory. It would write into the
+  same `history` and voice lines the DM writes by hand, so nothing here waits for it. It needs a
+  network and a model, which the rules package never has (see the turned-down row on speech
+  written by a language model).
+- **Heroic Inspiration** (owner, 5 Dec, dmh-23). The owner asked where to award it. The game has
+  no Heroic Inspiration yet, so the rewards form has a greyed button and the gap is noted; it is
+  its own job, not part of this one.
 
 ## Risks
 
@@ -913,12 +979,13 @@ note, it is marked "Beej's reading, for the owner to confirm".
 - **dmh-5. XP for a creature that left.** Owner, 23 Nov: always counted. See Decision 8
   (Experience) and the dragon evening. The tick box stays so the DM can untick one.
 - **dmh-6. Do players see "not fighting"?** Owner, 23 Nov: the default. Yes, with "Attack
-  anyway?". See Decision 8.
+  anyway?". See Decision 8. Narrowed by the owner, 5 Dec (dmh-17): a creature that talks inside a running fight is not marked; the mark is for one that is out of a fight.
 - **dmh-7. Does the fight end by itself when only creatures not fighting remain?** Owner, 23 Nov:
-  the default. Yes. See Decision 8.
+  the default. Yes. See Decision 8. Changed by the owner, 5 Dec (dmh-17): not while a creature is still talking in the fight; the DM ends it when the players stand down.
 - **dmh-8. Solo play.** Owner, 23 Nov: the default. Plans apply by themselves with their default
-  answers. Flagged: this sits against dmh-1 to dmh-3 (see Decision 6); left as answered, for the
-  owner to settle.
+  answers. Closed, owner, 5 Dec (dmh-15): that is the setting for a solo table only, because one
+  person is both DM and player; at a DM's table every NPC works the same way, and nothing is a
+  "boss that plays itself".
 - **dmh-9. A villain's return.** Owner, 23 Nov: the default. "Rested" is proposed after eight hours
   or more of the world clock. See Decision 9.
 - **dmh-10. Allies you play.** Owner, 23 Nov: yes, include party-side allies in the first build.
@@ -932,3 +999,44 @@ note, it is marked "Beej's reading, for the owner to confirm".
   table rule, on for new tables. See "The other helpers", row 9.
 - **dmh-14. The two additions to calling for rolls.** Owner, 23 Nov: yes to both, as part of #676's
   work. See "The other helpers", row 2.
+
+## The owner's answers (5 Dec)
+
+Read from the owner's comments on the H0 mockup (#680), 5 Dec. Where it says "the lead's reading",
+the wording is for the owner to confirm.
+
+- **dmh-15. Where an NPC's card opens, and whether bosses differ.** Owner, 5 Dec: the card
+  belongs under the NPC's own row (not under another's), with a caret to fold it when it is not its
+  turn; "when did I say bosses play themselves? All NPCs should be the same." Decision 4 (opening an NPC's card); closes
+  the flag on dmh-8.
+- **dmh-16. Words.** Owner, 5 Dec: "Hand" is not clear, and Focus and the NPC card fields (Wants,
+  Voice, Secret, Attitude) need explaining. "Who plays it" (Suggests / I'll play it / Plays itself),
+  and a one-line tooltip on each word. Decision 4.
+- **dmh-17. Talk inside a fight.** Owner, 5 Dec: the dragon just talks while the party is in the
+  heat of battle: it holds its action or passes its turn and banters; they are still in combat until
+  the players stand down for a round, then the DM stops it. Decision 8 (Talk inside a fight); amends dmh-6 and dmh-7.
+- **dmh-18. The mind-reading roll.** Owner, 5 Dec: the DM screen shows the die and Verdigris's
+  resistance; the players see a die for it with no number; no suggested reactions (too many), the DM
+  plays it; the DM starts the fight again from the DM screen. The dragon evening; H9.
+- **dmh-19. Acting first for the story.** Owner, 5 Dec: Verdigris, angry, starts the action in round 1
+  though its initiative is rolled; it is not a surprise round; players see it first, corrected in
+  round 2. The lead's reading: a tick on the Start the fight card, for that fight only, off by
+  default (not a table setting, so the order stays the SRD's unless the DM chooses). H9.
+- **dmh-20. The breath's cone.** Owner, 5 Dec: show the pattern on the map and let the DM adjust it.
+  Decision 4 (an area suggestion shows where it falls).
+- **dmh-21. Legendary actions.** Owner, 5 Dec: plain buttons; explain what "used one" means (it
+  spends one of the dragon's uses, and the card says how many are left and when they return);
+  Damage, Place and a bare Call for a save belong on the DM page. A bare Call for a save is a gap,
+  part of #676. H10.
+- **dmh-22. Leaving.** Owner, 5 Dec: not a separate prompt; an option on the creature's own turn
+  beside the attacks and the DM's tools. A Disengage is logged before the fight ends. Decision 4 (leaving is an option).
+- **dmh-23. Credit.** Owner, 5 Dec: a multiplier icon per foe on the XP screen opening a slider from
+  1/4x to 2x, no numbers on the line, about half credit for a creature driven off. Where to award
+  Heroic Inspiration: a gap, not in the game yet (Later). Decision 12.
+- **dmh-24. Recurring cast.** Owner, 5 Dec: an adventure or a campaign keeps its recurring characters,
+  with a Keep offstage checkbox and their history, so about ten Candlekeep characters can be brought
+  back without digging through logs. Decision 9.
+- **dmh-25. AI transcription and voice samples.** Owner, 5 Dec: an optional hosting add-on, for
+  back stories drawn from a session and a recorded sample of a character's voice. Later.
+- **dmh-26. Solo play, in plain words.** Owner, 5 Dec: "for solo play it plays itself, cool", but
+  the screen did not say it plainly. The mockup's last step now says it so. Decision 6, dmh-8.

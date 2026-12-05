@@ -143,6 +143,16 @@ label.tick { display: flex; gap: 8px; align-items: center; min-height: 44px; }
 .qpop { position: absolute; left: 8px; right: 8px; bottom: 8px; z-index: 20; background: #0e1a2e; border: 1px solid var(--info); border-radius: 8px; padding: 8px 10px; font-size: 13px; color: #dbe7fb; }
 .toast { position: absolute; left: 10px; right: 10px; top: 52px; z-index: 20; background: #000d; border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; font-size: 13px; }
 .pl-dm-note { font-size: 12px; color: var(--muted); padding: 6px 0; }
+.car { min-width: 44px; min-height: 44px; margin: -8px -6px -8px 0; border: 0; background: transparent; color: var(--accent); font-size: 18px; cursor: pointer; }
+.ncard { margin: 4px 0 2px 26px; padding: 6px 8px; background: var(--panel-2); border-radius: var(--radius); border-left: 3px solid var(--accent); }
+.ncard .kv { grid-template-columns: 90px 1fr; }
+.die { display: inline-block; width: 18px; height: 18px; border: 2px solid var(--ink); border-radius: 4px; vertical-align: -4px; margin: 0 2px; }
+.mx { min-width: 44px; min-height: 44px; border: 1px solid var(--line); background: transparent; color: var(--muted); border-radius: var(--radius); font-size: 16px; float: right; margin-top: -40px; cursor: pointer; }
+.mx.chg { color: var(--accent); border-color: var(--accent); }
+.slid { display: flex; align-items: center; gap: 8px; padding: 4px 0 8px; clear: both; }
+.slid input { flex: 1; min-height: 44px; accent-color: var(--accent); }
+.slid .mlab { min-width: 34px; color: var(--accent); }
+.cone { fill: #8fd06a44; stroke: #8fd06a; stroke-width: 2; stroke-dasharray: 5 3; }
 </style>
 </head>
 <body>
@@ -169,6 +179,11 @@ function mapSvg(st, who) {
     let p = ''; for (let k = 0; k < 6; k++) { const a = Math.PI / 180 * (60 * k - 30); p += (x + 20 * Math.cos(a)).toFixed(1) + ',' + (y + 20 * Math.sin(a)).toFixed(1) + ' '; }
     h += `<polygon class="hexp${e && st.fight ? ' e' : ''}" points="${p}"/>`;
   }
+  if (who === 'dm' && st.cone) {
+    const ang = (L.aim || 160), [vx, vy] = hx(6, 2); let pts = vx.toFixed(1) + ',' + vy.toFixed(1) + ' ';
+    for (let k = -45; k <= 45; k += 9) { const a = Math.PI / 180 * (ang + k); pts += (vx + 156 * Math.cos(a)).toFixed(1) + ',' + (vy + 156 * Math.sin(a)).toFixed(1) + ' '; }
+    h += `<polygon class="cone" points="${pts}"/>`;
+  }
   (st.on || []).forEach(n => {
     if (who === 'pl' && (st.hid || []).includes(n)) return;
     const [c, r] = (st.at && st.at[n]) || POS[n], [x, y] = hx(c, r), big = n === 'V' ? 17 : 13;
@@ -182,6 +197,16 @@ function mapSvg(st, who) {
 
 /* ====== small builders ====== */
 const Q = (id, t) => `<button class="qm" data-q="${id}: ${t.replace(/"/g, '&quot;')}" aria-label="Open question ${id}">?</button>`;
+const T = (t) => `<button class="qm tip" data-q="tip|${t.replace(/"/g, '&quot;')}" aria-label="What this word means">?</button>`;
+const NM = { Sor: 'the sorcerer', Pal: 'the paladin', Cle: 'the cleric', Ran: 'the ranger', Wiz: 'the wizard', Tam: 'Tam' };
+const listOf = (a) => a.length < 2 ? a.join('') : a.slice(0, -1).join(', ') + ' and ' + a[a.length - 1];
+function caught(aim, from) {
+  const [vx, vy] = hx(from[0], from[1]);
+  return ['Sor', 'Pal', 'Cle', 'Ran', 'Wiz', 'Tam'].filter(n => {
+    const [x, y] = hx(POS[n][0], POS[n][1]), dx = x - vx, dy = y - vy; let a = Math.atan2(dy, dx) * 180 / Math.PI; if (a < 0) a += 360;
+    return Math.hypot(dx, dy) <= 156 && Math.abs(((a - aim + 540) % 360) - 180) <= 45;
+  });
+}
 const B = (label, o = {}) => `<button class="b ${o.pri ? 'pri' : ''} ${o.rec ? 'rec' : ''} ${o.sm ? 'sm' : ''} ${o.dis ? 'dis' : ''} ${o.sel ? 'sel' : ''}" ${o.go ? 'data-go="1"' : ''} ${o.no ? `data-no="${o.no.replace(/"/g, '&quot;')}"` : ''} ${o.loc ? `data-loc="${o.loc}"` : ''}>${label}</button>`;
 const GO = (label, extra = {}) => B(label, { pri: true, go: true, ...extra });
 const NO = (label, msg, extra = {}) => B(label, { no: msg, ...extra });
@@ -190,8 +215,9 @@ function row(n, side, o = {}) {
   const hp = o.hp == null ? 100 : o.hp, cls = hp < 30 ? 'low' : hp < 60 ? 'mid' : '';
   return `<div class="row ${o.cur ? 'cur' : ''} ${o.gone ? 'gone' : ''}" ${o.loc ? `data-loc="${o.loc}"` : ''}><div class="r1"><span class="init">${o.init ?? ''}</span><span class="dot s-${side}"></span><b>${n}</b>`
     + (o.tags || []).map(t => `<span class="tag ${t[1] || ''}">${t[0]}</span>`).join('')
-    + `<span class="hp ${cls}"><i style="width:${hp}%"></i></span></div>`
-    + (o.line ? `<div class="dmo" data-dmonly><div class="hd">only you are sent this</div>${o.line}</div>` : '') + '</div>';
+    + `<span class="hp ${cls}"><i style="width:${hp}%"></i></span>`
+    + (o.caret ? `<button class="car" data-loc="card=${o.caret === 'open' ? 0 : 1}" aria-label="${o.caret === 'open' ? 'Collapse' : 'Open'} its card">${o.caret === 'open' ? '▾' : '▸'}</button>` : '') + `</div>`
+    + (o.line ? `<div class="dmo" data-dmonly><div class="hd">only you are sent this</div>${o.line}</div>` : '') + (o.card || '') + '</div>';
 }
 const goalName = { kill: 'Kill', repel: 'Drive them off', defend: 'Hold this place', stall: 'Buy time', parley: 'Talk', flee: 'Get away' };
 const goalLine = {
@@ -246,7 +272,7 @@ const S = [];
   hide: ['The difficulty line (XP against the party\'s budget)', 'Every creature the DM placed hidden', 'Everything on this screen but the party and the road: the players see the road and their own side'],
   dm: { tab: 'DM tools', main: () => `<div class="sec">Creatures › Add</div><div class="list"><div class="ln">Assassin ×1 · Gladiator ×4 on the forest road</div><div class="ln">Verdigris (Adult Green Dragon), <span class="tag hid">hidden</span></div><div class="ln">Tam the scout (party side, you play)</div></div>
     <div class="list"><div class="ln"><b>On the map: 11,100 XP.</b> Below Low for your party (Low 14,600 · Moderate 24,300 · High 31,800). With Verdigris: 24,100, Moderate. ${Q('open', 'The difficulty line is stage H11 and uses an XP budget table still to be entered as checked pack data. Shown as advice only; never sent to players.')}</div></div>
-    <div class="list"><div class="ln">Monsters' plans: <b>Ask me</b> (new tables) · Off · By themselves ${Q('dmh-8', 'Solo tables use "By themselves". The spec flags that this sits against dmh-1 to dmh-3.')}</div></div>
+    <div class="list"><div class="ln">Monsters' plans: <b>Ask me</b> (new tables) · Off · By themselves ${Q('dmh-8', 'Closed 5 Dec: every NPC works the same way. "By themselves" is the setting for a solo table only; "Plays itself" is a DM\'s own choice for one creature, never the default.')}</div></div>
     <div class="list"><div class="ln">Give them a goal… · Presets… · Offstage (none yet)</div></div>` },
   pl: { tab: 'Turns', main: () => `<div class="pl-dm-note">The party is walking the forest road. Free roaming: no turn order yet.</div>${logL(['You are on the forest road, day 43.'])}` }
 });
@@ -254,7 +280,7 @@ const S = [];
 /* 1 */ S.push({
   t: 'The fight starts: a proposal waits for OK', round: 'Round 1', fight: true, on: [...PARTY, 'Tam', ...AMB], hid: [...AMB.slice(0, 0)],
   say: 'The ambushers strike. The initiative is rolled and a card waits in the tray. Nothing applies until the DM taps OK (dmh-1). Meanwhile each NPC\'s turn would still wait, with the move the brain makes today recommended. Identical Gladiators share one initiative number on a new table (dmh-13).',
-  hide: ['The proposal card: goal, leader, resolve, hands', 'Which creature is the leader', 'That anything is waiting for the DM'],
+  hide: ['The proposal card: goal, leader, resolve, who plays it', 'Which creature is the leader', 'That anything is waiting for the DM'],
   dm: { tab: 'Turns', tray: () => `<div class="card"><h3>Proposed for this fight ${Q('dmh-1', 'A proposed goal waits for your OK and nothing is automated; goals only shape the suggestions. Answered 23 Nov, reading to be confirmed by the owner.')}</h3>
     <p><b>The ambushers</b> (Assassin, 4 Gladiators). Goal: <b>Kill</b>. They are <b>steady</b>: you are asked when the Assassin falls or when half are down. Each waits for your tap on its own turn, with its move ready.</p>
     <p class="muted small"><b>Allies</b> (Tam the scout, you play): goal Kill. Tam's turn waits for you too. ${Q('dmh-10', 'Party-side NPC allies are in the first build.')}</p>
@@ -268,7 +294,7 @@ const S = [];
 /* 2 */ S.push({
   t: 'OK: the queue appears in Turns', round: 'Round 1 · Sorcerer', fight: true, on: [...PARTY, 'Tam', ...AMB], cur: 'Sor',
   say: 'One tap on OK. Turns now has the queue: under each NPC a second line, in the DM\'s colours, that says what it means to do. The group bar carries the goal and resolve with Change and Wrap up. Nothing moved by itself.',
-  hide: ['The gold-edged second lines (the queue)', 'The group bars', 'The hand marks'],
+  hide: ['The gold-edged second lines (the queue)', 'The group bars', 'The "who plays it" marks'],
   dm: { tab: 'Turns', main: () => gbar('The ambushers', 'kill', 'steady') + gbar('Allies', 'kill', 'steady', {}) +
       `<div class="sec">Turn order · round 1</div>` + PCS({ Sor: { cur: true } }).slice(0, 1).join('') +
       ['Gladiator 1', 'Gladiator 2', 'Gladiator 3', 'Gladiator 4'].map((n, i) => row(n, 'foe', { init: 19, tags: [['suggests']], line: GLAD_LINE })).join('') +
@@ -300,17 +326,20 @@ const S = [];
 });
 
 /* 5 */ S.push({
-  t: 'An intention changed in two taps', round: 'Round 2', fight: true, on: [...PARTY, 'Tam', ...AMB], local: { int: 'fight' },
-  say: 'Between turns the DM taps Gladiator 4, then an intention chip. Try the chips: the second line changes at once. The card also has the hand, a focus and the NPC card. Hit and move comes later (H13), so it is not offered yet.',
-  hide: ['The NPC\'s card', 'The intention chips', 'The hand chips'],
+  t: 'Opening an NPC\'s plan: under its own row', round: 'Round 2', fight: true, on: [...PARTY, 'Tam', ...AMB], local: { int: 'fight', card: 1 },
+  say: 'Any time, on anyone\'s turn, the DM taps an NPC\'s row (here Gladiator 4) and its card opens right under that row (dmh-15). Try the intention chips: the line under the name changes at once, and nothing needs confirming. The caret on the row, or Done, folds the card away; the change stays. Every NPC works the same way; there is no special kind. The "?" marks explain the words on the card (dmh-16). Hit and move comes later (H13), so it is not offered yet.',
+  hide: ['The NPC\'s card and its caret', 'The intention chips', 'Who plays it'],
   dm: { tab: 'Turns', main: (L) => {
     const cur = L.int || 'fight', names = { fight: 'Fight', post: 'Hold its post', talk: 'Talk', withdraw: 'Leave', yield: 'Give up' };
-    return `<div class="sec">Gladiator 4 · its card</div><div class="gbar"><div class="l1"><b>Gladiator 4</b><span class="tag">The ambushers</span><span class="tag">suggests</span></div>
-      <div class="chips"><span class="lab">Intention</span>${Object.keys(names).map(k => B(names[k], { sm: true, sel: cur === k, loc: 'int=' + k })).join('')}${B('Hit and move', { sm: true, dis: true })}
-      <span class="lab">Hand</span>${B('Suggests', { sm: true, sel: true })}${B('I\'ll play it', { sm: true })}${B('Plays itself', { sm: true })}${Q('dmh-8', 'Plays itself is the DM\'s own choice for a creature, never the default. The note for the mockup brief reads "bosses play themselves", which differs; for the owner to settle.')}
-      <span class="lab">Focus: none &nbsp; · &nbsp; NPC card: Wants, Voice, Secret, Attitude</span></div>
-      <div class="dmo" data-dmonly><div class="hd">queue line, as you see it now</div>${intLine[cur]}</div></div>`
-      + `<div class="sec">Turn order</div>` + row('Gladiator 3', 'foe', { init: 19, line: GLAD_LINE }) + row('Gladiator 4', 'foe', { init: 19, tags: [[names[cur]]], line: intLine[cur] }) + PCS().slice(1, 2).join('');
+    const open = L.card !== 0;
+    const card = open ? `<div class="ncard"><div class="chips"><span class="lab">Intention</span>${Object.keys(names).map(k => B(names[k], { sm: true, sel: cur === k, loc: 'int=' + k })).join('')}${B('Hit and move', { sm: true, dis: true })}
+      <span class="lab">Who plays it ${T('Who plays it: Suggests means the game proposes a move and you tap it; I\'ll play it means you do the turn by hand; Plays itself means the game plays it with no waiting.')}</span>${B('Suggests', { sm: true, sel: true })}${B('I\'ll play it', { sm: true })}${B('Plays itself', { sm: true })}
+      <span class="lab">Focus ${T('Focus: the one creature you want it to go for. Its suggestions aim at that one first while it can reach it. None means the nearest.')} &nbsp; none &nbsp; ${B('Pick…', { sm: true, no: 'Tap a creature on the map or in the list to make it the focus.' })}</span></div>
+      <div class="kv"><span>Wants ${T('Wants: what it is after, in a talk or a fight. Your own reminder; never sent to a player.')}</span><span class="muted">tap to write</span><span>Voice ${T('Voice: how you play it at the table, such as slow and amused. Your own reminder.')}</span><span class="muted">tap to write</span><span>Secret ${T('Secret: what it is hiding. Only you see it.')}</span><span class="muted">tap to write</span><span>Attitude ${T('Attitude: Friendly, Indifferent or Hostile toward the party. It feeds the Influence aid: advantage against Friendly, disadvantage against Hostile.')}</span><span class="muted">Indifferent</span></div>
+      <div class="btns">${B('Done', { sm: true, loc: 'card=0' })}</div>` : '';
+    return `<div class="sec">Turn order · round 2</div>` + row('Gladiator 3', 'foe', { init: 19, line: GLAD_LINE })
+      + row('Gladiator 4', 'foe', { init: 19, tags: [[names[cur]]], line: intLine[cur], caret: open ? 'open' : 'shut', card })
+      + PCS().slice(1, 2).join('') + `<div class="legend">Gladiator 3 is up; Gladiator 4 is not, and its card opens anyway.</div>`;
   } },
   pl: { tab: 'Turns', main: () => `<div class="sec">Turn order · round 2</div>${row('Gladiator 3', 'foe', { init: 19 })}${row('Gladiator 4', 'foe', { init: 19 })}${PCS().slice(1, 2).join('')}${logL(['Round 2.'])}` }
 });
@@ -361,104 +390,122 @@ const S = [];
 });
 
 /* 10 */ S.push({
-  t: 'Talk: "not fighting" on every screen', round: 'Round 3', fight: true, on: [...PARTY, 'Tam', 'G4', 'V'], at: { G4: [9, 3], V: [8, 1] }, nf: ['V'],
-  say: 'Verdigris is set to Talk. Its row shows the NPC card and what the DM runs. "Not fighting" is public, because it is what the characters see: walking near it starts nothing, and a player who taps Attack is asked first (dmh-6). Switch to the Player screen to see the question.',
-  hide: ['Its goal Talk, Wants, Voice, Secret, Influence DC', 'What the DM runs (legendary actions...)', 'The queue line'],
-  dm: { tab: 'Turns', main: () => gbar('Verdigris', 'parley', 'steady') + `<div class="sec">Turn order</div>` +
-      row('Verdigris', 'dragon', { tags: [['not fighting', 'nf'], ['suggests']], line: `Talk: stays 60 ft up, out of reach.
+  t: 'Talk, in the middle of a fight', round: 'Round 3 · Verdigris', fight: true, on: [...PARTY, 'Tam', 'G4', 'V'], at: { G4: [9, 3], V: [8, 1] }, cur: 'V',
+  say: 'The party is in the heat of battle, so Verdigris does not make an announcement. It is set to Talk, and on its turn the bar recommends holding its action; the DM plays the banter at the table. Nothing is marked "not fighting" and nobody is asked "Attack anyway?": it is still in the fight, and the fight goes on until the players stand down for a round. Then the DM ends it (next step). This is dmh-17.',
+  hide: ['Its goal Talk, Wants, Voice, Secret, Influence DC', 'What the DM runs (legendary actions...)', 'The queue line and the bar', 'The players only see "Verdigris holds its action"'],
+  dm: { tab: 'Turns', tray: () => `<div class="card"><div class="bar"><h3>Verdigris's turn · Talk</h3>${NO('I\'ll play it', 'Takes the dragon\'s turn from its own menu.', { sm: true })}</div>
+    <div class="opt first"><b class="mv">Hold its action, and keep talking</b><span class="why">Its goal is Talk: it does nothing harmful, and you banter while the fight goes on.</span>${GO('Do it', { sm: true })}</div>
+    <div class="opt"><b>Pass its turn</b><span class="why">Same, and it does not hold anything for later.</span>${NO('Do this', SIDE_NO, { sm: true })}</div>
+    <div class="opt"><b>Fight: Poison Breath on 3</b><span class="why">If the talk is over.</span>${NO('Do this', SIDE_NO, { sm: true })}</div></div>`,
+    main: () => gbar('Verdigris', 'parley', 'steady') + `<div class="sec">Turn order · round 3</div>` +
+      row('Verdigris', 'dragon', { cur: true, tags: [['Talk'], ['suggests']], line: `Talk: holds its action; banters; stays 60 ft up.
         <div class="kv"><span>Wants</span><span>To learn who hired the ambushers; to be flattered.</span><span>Voice</span><span>Slow, amused.</span><span>Secret</span><span>(yours)</span><span>Speaks</span><span>Common and Draconic · Deception +9, Persuasion +9</span><span>Influence</span><span>DC 18 (its Intelligence)</span></div>
         <div class="small muted" style="margin-top:4px">You run: Legendary actions, Legendary Resistance, Spellcasting.</div>` })
       + row('Gladiator 4', 'foe', { init: 19, line: 'Leave: at the edge' }) },
-  pl: { tab: 'Turns', dlg: () => `<div class="dlg"><div class="card"><h3>Verdigris is not fighting. Attack anyway?</h3><p class="small muted">You tapped Attack on Verdigris. It has lowered its claws. Sent again, the attack goes through and ends the truce for everyone.</p><div class="btns">${GO('Cancel', {})}${NO('Attack anyway', 'Sends the attack with breach: the truce ends, everyone is told, and the DM is asked what Verdigris does.')}</div></div></div>`,
-    main: () => `<div class="sec">Turn order · round 3</div>${row('Verdigris', 'dragon', { tags: [['not fighting', 'nf']], hp: 100 })}${row('Gladiator 4', 'foe', { init: 19 })}${logL(['Verdigris is not fighting.'])}` }
+  pl: { tab: 'Turns', main: () => `<div class="sec">Turn order · round 3</div>${row('Verdigris', 'dragon', { cur: true, hp: 100 })}${row('Gladiator 4', 'foe', { init: 19 })}${logL(['Gladiator 4 moves to the edge.', 'Verdigris holds its action.'])}` }
 });
 
 /* 11 */ S.push({
-  t: 'The last Gladiator leaves: the fight ends', round: 'Out of the fight', fight: false, on: [...PARTY, 'Tam', 'V'], nf: ['V'],
-  say: 'The last Gladiator goes. Nobody is fighting, so the fight ends (dmh-7) and the rewards for the ambush wait for the DM, with every creature that left ticked as counted (dmh-5). The tick can still be removed.',
+  t: 'The players stand down: the DM ends the fight', round: 'Out of the fight', fight: false, on: [...PARTY, 'Tam', 'V'],
+  say: 'The last Gladiator goes, and the players stand down for a round. Verdigris is still in the fight, talking, so it does not end by itself: the DM taps End the fight (dmh-7, changed 5 Dec). The rewards for the ambush wait for the DM, with every creature that left ticked as counted (dmh-5). The tick can still be removed.',
   hide: ['The rewards form and its ticks', 'Whether a creature "left" or was "driven off" (the players are only told it fled)'],
   dm: { tab: 'DM tools', main: () => `<div class="sec">Rewards · the ambush</div><div class="list"><div class="ln"><label class="tick"><i>✓</i> Assassin · defeated · 450 XP</label></div>
     ${[1, 2, 3, 4].map(n => `<div class="ln"><label class="tick"><i>✓</i> Gladiator ${n} · <span class="tag">left: counted</span> ${n === 1 ? Q('dmh-5', 'A creature that left is always counted, ticked whether driven off, gave up or chose to go. The tick box stays so the DM can untick one.') : ''}</label></div>`).join('')}</div>
-    <div class="btns">${NO('Give XP and loot', 'Opens the rewards for the party as today.')}</div>${logL(['Gladiator 4 flees.', 'The fight is over.'])}` },
-  pl: { tab: 'Log', main: () => `<div class="pl-dm-note">The fight is over. Only the DM sees the rewards form.</div>${logL(['Gladiator 4 flees.', 'The fight is over.', 'Verdigris is not fighting.'])}` }
+    <div class="btns">${NO('Give XP and loot', 'Opens the rewards for the party as today.')}</div>${logL(['Gladiator 4 flees.', 'The DM ends the fight.'])}` },
+  pl: { tab: 'Log', main: () => `<div class="pl-dm-note">The fight is over. Only the DM sees the rewards form.</div>${logL(['Gladiator 4 flees.', 'The fight is over.'])}` }
 });
 
 /* 12 */ S.push({
-  t: 'A roll of 1: three choices, one to tap', round: 'Out of the fight', fight: false, on: [...PARTY, 'Tam', 'V'], nf: ['V'],
-  say: 'The sorcerer tries to read its thoughts and rolls a 1. The choices sit on Verdigris\'s row. The DM taps the first. Once calling for rolls is built, they also appear on the roll\'s own result card (stage H14).',
-  hide: ['The three choices', 'What the DM decides about Verdigris'],
-  dm: { tab: 'Turns', tray: () => `<div class="card"><h3>Verdigris: the sorcerer rolled 1 ${Q('dmh-14', 'Calling for rolls (#676) is needed before the choices also sit on the roll\'s own card: stage H14. For now they sit on the row.')}</h3>
-    <div class="btns">${GO('It takes offence: Kill, and roll initiative', { rec: true })}${NO('It laughs: keep talking', SIDE_NO)}${NO('It leaves', SIDE_NO)}</div></div>`,
-    main: () => `<div class="sec">Creatures</div>` + row('Verdigris', 'dragon', { tags: [['not fighting', 'nf']], line: 'Talk: stays 60 ft up.' }) + logL(['Sorcerer casts Detect Thoughts on Verdigris.', 'Natural 1 on the sorcerer\'s check.']) },
-  pl: { tab: 'Log', main: () => `<div class="pl-dm-note">Your sorcerer tries to read Verdigris's mind. The dice show a 1. The DM is thinking.</div>${logL(['Sorcerer casts Detect Thoughts on Verdigris.'])}` }
+  t: 'A roll of 1: you play the reaction, then start the fight', round: 'Out of the fight', fight: false, on: [...PARTY, 'Tam', 'V'], local: { first: 1 },
+  say: 'The sorcerer reads its thoughts and rolls a 1. The DM screen shows that die and Verdigris\'s own resistance roll, with their numbers. The players see the sorcerer\'s die as before, and Verdigris\'s roll as a die with no number. The game suggests no reaction: there are too many, so the DM plays it, and starts the fight from DM tools when the story goes there (dmh-18). Before it starts the DM can tick that Verdigris acts first (next step).',
+  hide: ['Verdigris\'s resistance number', 'The Start the fight button', 'What the DM decides about Verdigris'],
+  dm: { tab: 'DM tools', main: (L) => `<div class="sec">Detect Thoughts on Verdigris ${Q('dmh-14', 'Calling for rolls (#676) is needed before the roll can also be called from its own card; for now the DM tools show the rolls.')}</div><div class="list"><div class="ln">Sorcerer's roll: <b>1</b> (a natural 1)</div><div class="ln">Verdigris's resistance (Wisdom save): <b>17</b></div><div class="ln muted small">You play what it does. The game offers no choices for this.</div></div>
+    <div class="sec">Fight</div><div class="list"><div class="ln">${B((L.first ? '✓ ' : '☐ ') + 'Verdigris acts first in round 1, for the story', { sm: true, sel: !!L.first, loc: 'first=' + (L.first ? 0 : 1) })}<div class="small muted">Its initiative is still rolled. From round 2 it takes its real place. ${Q('dmh-19', 'A tick on Start the fight, for this fight only. Not a table setting. Not Surprise: it only follows the story.')}</div></div>
+      <div class="btns">${GO('Start the fight')}</div></div>${logL(['Sorcerer casts Detect Thoughts on Verdigris.', 'Natural 1 on the sorcerer\'s check.'])}` },
+  pl: { tab: 'Log', main: () => `<div class="pl-dm-note">Your sorcerer tries to read Verdigris's mind. The dice show a 1. Verdigris resists: a die rolls <span class="die" aria-label="a die with no number"></span> and the DM is thinking.</div>${logL(['Sorcerer casts Detect Thoughts on Verdigris.', 'Verdigris rolls a die <span class="die"></span>'])}` }
 });
 
 /* 13 */ S.push({
-  t: 'The dragon\'s turn: three moves, the first ready', round: 'Round 1 · Verdigris', fight: true, on: [...PARTY, 'Tam', 'V'], at: { V: [6, 2] }, cur: 'V', local: { other: 0 },
-  say: '"Not fighting" drops off every screen and the fight starts like any fight. The dragon\'s bar opens by itself: the breath is recommended and ready; two other moves are one tap further (Other moves); "You run" is what the engine cannot play yet. Legendary actions are asked for early (dmh-11).',
-  hide: ['The bar, the three moves and the reasons', '"You run" and the counters'],
-  dm: { tab: 'Turns', tray: (L) => `<div class="card"><div class="bar"><h3>Verdigris's turn · Fight</h3>${NO('I\'ll play it', 'Takes the dragon\'s turn from its own menu.', { sm: true })}</div>
-    <div class="opt first"><b class="mv">Poison Breath on the sorcerer, the paladin and the cleric</b><span class="why">3 caught, from the air. Its breath is ready, and a limited ability is used as soon and as often as it can be.</span>${GO('Do it', { sm: true })}</div>
+  t: 'It starts the fight, first, for the story', round: 'Round 1 · Verdigris', fight: true, on: [...PARTY, 'Tam', 'V'], at: { V: [6, 2] }, cur: 'V', cone: true, local: { other: 0, aim: 160 },
+  say: 'The fight starts and the dragon\'s initiative is rolled (14), but it goes first this round, as ticked on the last step. Its bar opens with the breath ready, and the breath\'s cone is drawn on the DM\'s map: the DM can turn it before accepting, and the list of who is caught follows (dmh-20). The players see Verdigris first in round 1; in round 2 the order is corrected. Legendary actions are asked for early (dmh-11).',
+  hide: ['The bar, the three moves, the cone and the reasons', '"You run" and the counters', 'That the order is out of order for the story: players see it first, no reason given'],
+  dm: { tab: 'Turns', tray: (L) => {
+    const aim = L.aim || 160, c = caught(aim, [6, 2]), list = c.length ? listOf(c.map(n => NM[n])) : 'nobody';
+    return `<div class="card"><div class="bar"><h3>Verdigris's turn · Fight</h3>${NO('I\'ll play it', 'Takes the dragon\'s turn from its own menu.', { sm: true })}</div>
+    <div class="opt first"><b class="mv">Poison Breath on ${list}</b><span class="why">${c.length} caught, from the air, in the cone drawn on the map. Its breath is ready, and a limited ability is used as soon and as often as it can be.</span>${GO('Do it', { sm: true })}</div>
+    <div class="chips"><span class="lab">Aim the cone ${Q('dmh-20', 'The breath is a cone from the dragon. The suggestion starts aimed at the most targets; Turn up and Turn down swing it, and the list of who is caught changes with it. Nothing is cast until Do it.')}</span>${B('Turn up', { sm: true, sel: aim === 190, loc: 'aim=190' })}${B('Straight at them', { sm: true, sel: aim === 160, loc: 'aim=160' })}${B('Turn down', { sm: true, sel: aim === 130, loc: 'aim=130' })}</div>
     ${L.other === 0 ? `<div class="btns">${B('Other moves (2)', { sm: true, loc: 'other=1' })}</div>` : `
     <div class="opt"><b>Rend three times at the sorcerer from 10 ft</b><span class="why">Outside a sword's reach.</span>${NO('Do this', SIDE_NO, { sm: true })}</div>
     <div class="opt"><b>Back out of reach and talk again</b><span class="why">It was talking a round ago.</span>${NO('Do this', SIDE_NO, { sm: true })}</div>`}
-    <div class="yrun"><b>You run:</b> Mind Spike in place of one Rend · Legendary actions 3 of 3 · Legendary Resistance 3 of 3 ${Q('dmh-11', 'Legendary actions come before sharper tactics, so the helper should say "You run" only until they are built.')}</div></div>`,
-    main: () => `<div class="sec">Turn order · round 1</div>` + row('Verdigris', 'dragon', { init: 21, cur: true, tags: [['Fight'], ['suggests']], line: 'Fight: Poison Breath (3 caught)' }) + PCS().slice(0, 1).join('') + PCS().slice(1, 2).join('') + logL(['Verdigris is no longer holding back.']) },
-  pl: { tab: 'Turns', main: () => `<div class="sec">Turn order · round 1</div>${row('Verdigris', 'dragon', { init: 21, cur: true })}${PCS().slice(0, 1).join('')}${PCS().slice(1, 2).join('')}${logL(['Verdigris snarls: the talking is over.', 'Initiative is rolled.'])}` }
+    <div class="yrun"><b>You run:</b> Mind Spike in place of one Rend · Legendary actions 3 of 3 · Legendary Resistance 3 of 3</div></div>`;
+  },
+    main: () => `<div class="sec">Turn order · round 1</div>` + row('Verdigris', 'dragon', { init: 14, cur: true, tags: [['first, for the story'], ['suggests']], line: 'Fight: Poison Breath' }) + PCS().slice(0, 2).join('') + `<div class="legend">Round 2 puts Verdigris back at 14, after the cleric.</div>` + logL(['Verdigris snarls: the talking is over.', 'Initiative is rolled.']) },
+  pl: { tab: 'Turns', main: () => `<div class="sec">Turn order · round 1</div>${row('Verdigris', 'dragon', { init: 14, cur: true })}${PCS().slice(0, 2).join('')}${logL(['Verdigris snarls: the talking is over.', 'Initiative is rolled.'])}` }
 });
 
 /* 14 */ S.push({
   t: 'It breathes; a legendary action may follow', round: 'Round 1 · Paladin done', fight: true, on: [...PARTY, 'Tam', 'V'], at: { V: [5, 1] },
-  say: 'One tap, and the dragon flies, breathes and ends its turn at the table\'s pace. After the paladin\'s turn a small card offers a legendary action. Damage, Place and Call for a save are beside it. The card never rolls or applies anything.',
-  hide: ['The legendary card and its counter', 'How many actions the dragon has left'],
-  dm: { tab: 'Turns', tray: () => `<div class="card"><h3>Verdigris may take a legendary action (3 left)</h3><p class="small">Pounce · Noxious Miasma · Mind Invasion ${Q('dmh-11', 'This card exists because the engine cannot run legendary actions yet (DEBT M5). It shrinks when M5 is built.')}</p>
-    <div class="btns">${GO('Used one')}${NO('Skip', SIDE_NO)}${NO('Damage', 'Opens the DM\'s damage tool.')}${NO('Place', 'Opens the place tool.')}${NO('Call for a save', 'Needs calling for rolls (#676), with several creatures and damage on a failed save (dmh-14).')}</div></div>`,
-    main: () => `<div class="sec">Turn order · round 1</div>` + PCS({ Sor: { hp: 55 }, palHp: 40, Cle: { hp: 60 } }).slice(0, 2).join('') + row('Verdigris', 'dragon', { init: 21, tags: [['breath spent'], ['legendary 3 of 3']], line: 'Fight' }) + logL(['Verdigris flies up and breathes poison. The sorcerer, the paladin and the cleric are caught.']) },
-  pl: { tab: 'Turns', main: () => `<div class="sec">Turn order · round 1</div>${PCS({ Sor: { hp: 55 }, palHp: 40, Cle: { hp: 60 } }).slice(0, 2).join('')}${row('Verdigris', 'dragon', { init: 21 })}${logL(['Verdigris flies up and breathes poison. The sorcerer, the paladin and the cleric are caught.'])}` }
+  say: 'One tap, and the dragon flies, breathes and ends its turn at the table\'s pace. After the paladin\'s turn a small card lists its legendary actions as plain buttons (dmh-21). Each tap spends one use; the card says how many are left and when they come back. A bare Call for a save belongs on the DM tools tab, not here.',
+  hide: ['The legendary card and its counter', 'How many uses the dragon has left'],
+  dm: { tab: 'Turns', tray: () => `<div class="card"><h3>Verdigris may take a legendary action</h3><p class="small">Uses left: <b>3 of 3</b>. Each action below spends one. It gets all three back at the start of its own turn. ${Q('dmh-21', 'Legendary Action Uses: 3. Immediately after another creature\'s turn the dragon can expend a use for one action; it regains all expended uses at the start of each of its turns (SRD). The card only counts; the DM plays what the action does until M5 is built.')}</p>
+    <div class="btns">${NO('Mind Invasion', 'Spends one use (3 of 3 becomes 2 of 3). You play what it does.')}${NO('Noxious Miasma', 'Spends one use. You play what it does.')}${NO('Pounce', 'Spends one use. You play what it does.')}${GO('Not now')}</div></div>`,
+    main: () => `<div class="sec">Turn order · round 1</div>` + row('Verdigris', 'dragon', { init: 14, tags: [['breath spent'], ['legendary 3 of 3']], line: 'Fight' }) + PCS({ Sor: { hp: 55 }, palHp: 40 }).slice(0, 2).join('')
+      + `<div class="sec">DM tools › Call for a roll</div><div class="list"><div class="ln">Call for a save, no damage: who, which ability, DC. ${B('Call for a save', { sm: true, dis: true })} ${Q('dmh-21', 'Gap: this tool does not exist yet. It is part of calling for rolls (#676) with several creatures. It makes the players nervous without any card on the dragon.')}</div></div>` + logL(['Verdigris flies up and breathes poison. The sorcerer, the paladin and the cleric are caught.']) },
+  pl: { tab: 'Turns', main: () => `<div class="sec">Turn order · round 1</div>${row('Verdigris', 'dragon', { init: 14 })}${PCS({ Sor: { hp: 55 }, palHp: 40 }).slice(0, 2).join('')}${logL(['Verdigris flies up and breathes poison. The sorcerer, the paladin and the cleric are caught.'])}` }
 });
 
 /* 15 */ S.push({
-  t: 'A moment: Bloodied. A card asks', round: 'Round 2', fight: true, on: [...PARTY, 'Tam', 'V'], at: { V: [6, 1] },
-  say: 'The paladin\'s smite is a Critical Hit and Verdigris is Bloodied. Bloodied is on every screen, so the card is not a hidden threshold. The recommended choice for a creature that is not fearless is Leave, for later.',
-  hide: ['The card and the three choices', 'Why Leave is recommended'],
-  dm: { tab: 'Turns', tray: () => `<div class="card"><h3>Verdigris is Bloodied</h3><p class="small muted">Recommended by its nerve: steady, not fearless.</p>
-    <div class="btns">${NO('Fight on', SIDE_NO)}${GO('Leave, for later', { rec: true })}${NO('Talk', SIDE_NO)}</div></div>`,
-    main: () => `<div class="sec">Turn order · round 2</div>` + row('Verdigris', 'dragon', { init: 21, hp: 46, tags: [['Bloodied', 'bl']], line: 'Fight' }) + PCS().slice(1, 2).join('') + logL(['Paladin smites Verdigris: Critical Hit.']) },
-  pl: { tab: 'Turns', main: () => `<div class="sec">Turn order · round 2</div>${row('Verdigris', 'dragon', { init: 21, hp: 46, tags: [['Bloodied', 'bl']] })}${PCS().slice(1, 2).join('')}${logL(['Paladin smites Verdigris: Critical Hit.', 'Verdigris is Bloodied.'])}` }
+  t: 'Bloodied: nothing interrupts', round: 'Round 2', fight: true, on: [...PARTY, 'Tam', 'V'], at: { V: [6, 1] },
+  say: 'The paladin\'s smite is a Critical Hit and Verdigris is Bloodied. Bloodied is on every screen. No card opens and nothing asks: the fight just goes on. The moment is kept for its own turn, where leaving is one of the options (next step, dmh-22).',
+  hide: ['That a rule noticed the moment'],
+  dm: { tab: 'Turns', main: () => `<div class="sec">Turn order · round 2</div>` + row('Verdigris', 'dragon', { init: 14, hp: 46, tags: [['Bloodied', 'bl']], line: 'Fight' }) + PCS().slice(1, 2).join('') + logL(['Paladin smites Verdigris: Critical Hit.']) },
+  pl: { tab: 'Turns', main: () => `<div class="sec">Turn order · round 2</div>${row('Verdigris', 'dragon', { init: 14, hp: 46, tags: [['Bloodied', 'bl']] })}${PCS().slice(1, 2).join('')}${logL(['Paladin smites Verdigris: Critical Hit.', 'Verdigris is Bloodied.'])}` }
 });
 
 /* 16 */ S.push({
-  t: 'Leave, for later: it flies off', round: 'Round 2 · Verdigris', fight: true, on: [...PARTY, 'Tam', 'V'], at: { V: [9, 0] }, cur: 'V',
-  say: 'On its turn the recommended move is to fly to the edge. Another tap and it leaves the fight, kept offstage with its wounds and the DM\'s note. The players read "Verdigris flies off". They are never told it was kept.',
-  hide: ['That it was kept "for later"', 'Its wounds, its spent breath, your note', 'The Offstage list'],
-  dm: { tab: 'Turns', tray: () => `<div class="card"><div class="bar"><h3>Verdigris's turn · Leave, for later</h3></div>
-    <div class="opt first"><b class="mv">Fly to the north edge, then leave the fight, kept for later</b><span class="why">It is Bloodied and at the edge after a Dash; a flyer at any height may leave.</span>${GO('Do it', { sm: true })}</div></div>`,
-    main: () => `<div class="sec">Turn order · round 2</div>` + row('Verdigris', 'dragon', { init: 21, cur: true, hp: 46, tags: [['Leave, for later']], line: 'Leave: flies to the north edge and goes, kept offstage.' }) + logL(['Verdigris flies off.']) },
-  pl: { tab: 'Turns', main: () => `<div class="sec">Turn order · round 2</div>${row('Verdigris', 'dragon', { init: 21, cur: true, hp: 46, tags: [['Bloodied', 'bl']] })}${logL(['Verdigris flies off.', 'The fight is over.'])}` }
+  t: 'Its turn: leaving is one of the options', round: 'Round 2 · Verdigris', fight: true, on: [...PARTY, 'Tam', 'V'], at: { V: [9, 0] }, cur: 'V',
+  say: 'On its turn the bar lists its options as for any NPC. Leaving, kept for later, is the recommended one, because it is Bloodied; the attacks and the DM\'s own tools are there beside it, and I\'ll play it as always (dmh-22). No separate prompt. The DM may also play Disengage by hand and tap End the fight: either way the log says "Disengage" first. The players read "Verdigris flies off". They are never told it was kept.',
+  hide: ['That it was kept "for later"', 'Its wounds, its spent breath, your note', 'The recurring cast'],
+  dm: { tab: 'Turns', tray: () => `<div class="card"><div class="bar"><h3>Verdigris's turn · Fight</h3>${NO('I\'ll play it', 'Takes the dragon\'s turn from its own menu, with attacks and the DM tools.', { sm: true })}</div>
+    <div class="opt first"><b class="mv">Disengage, fly to the north edge and leave the fight, kept for later</b><span class="why">It is Bloodied and a flyer at any height may leave.</span>${GO('Do it', { sm: true })}</div>
+    <div class="opt"><b>Rend three times at the paladin from 10 ft</b><span class="why">Outside a sword's reach.</span>${NO('Do this', SIDE_NO, { sm: true })}</div>
+    <div class="opt"><b>Back out of reach and talk again</b><span class="why">It was talking a round ago.</span>${NO('Do this', SIDE_NO, { sm: true })}</div>
+    <div class="yrun"><b>You run:</b> Legendary actions 3 of 3 · Legendary Resistance 3 of 3</div></div>`,
+    main: () => `<div class="sec">Turn order · round 2</div>` + row('Verdigris', 'dragon', { init: 14, cur: true, hp: 46, tags: [['Bloodied', 'bl'], ['suggests']], line: 'Fight' }) + logL(['Verdigris takes the Disengage action.', 'Verdigris flies off.', 'The fight is over.']) },
+  pl: { tab: 'Turns', main: () => `<div class="sec">Turn order · round 2</div>${row('Verdigris', 'dragon', { init: 14, cur: true, hp: 46, tags: [['Bloodied', 'bl']] })}${logL(['Verdigris takes the Disengage action.', 'Verdigris flies off.', 'The fight is over.'])}` }
 });
 
 /* 17 */ S.push({
-  t: 'Afterwards: Offstage and Bring back', round: 'Out of the fight · a month later', fight: false, on: [...PARTY, 'Tam'],
-  say: 'The rewards form lists Verdigris as "left: counted". DM tools › Creatures has an Offstage list with its wounds, what it spent and the DM\'s own note. Next month Bring back sets it down where the DM taps; "rested" is proposed because eight hours or more of game time have passed (dmh-9). It comes back with a new id.',
-  hide: ['The whole Offstage list', 'The chronicle entries the DM wrote', 'That Verdigris is the same dragon: a creature brought back is a new one to the client'],
-  dm: { tab: 'DM tools', main: () => `<div class="sec">Rewards</div><div class="list"><div class="ln"><label class="tick"><i>✓</i> Verdigris · <span class="tag">left: counted</span></label></div></div>
-    <div class="sec">Creatures › Offstage</div><div class="list"><div class="ln"><b>Verdigris</b> · left the forest road, day 43 · 98 of 207 HP · breath spent · Legendary Resistance 2 of 3 · your note: <i>furious at the sorcerer</i>
-      <div class="btns">${NO('Bring back…', 'Opens the dialog below.', { sm: true })}${NO('Card', 'Opens its NPC card.', { sm: true })}</div></div></div>
+  t: 'Afterwards: credit, and the recurring cast', round: 'Out of the fight · a month later', fight: false, on: [...PARTY, 'Tam'], local: { mult: -1 },
+  say: 'The rewards form lists Verdigris as "left: counted". Each foe has a small multiplier icon with no number; tapping it opens a slider from a quarter to double credit. Try it: Verdigris, driven off, is set to half (dmh-23). A checkbox, Keep offstage, puts a creature in the campaign\'s recurring cast, with its history; the cast is where the DM later finds it by name (dmh-24). Heroic Inspiration has nowhere to be awarded yet: a gap. Next month Bring back sets it down; "rested" is proposed because eight hours or more of game time have passed (dmh-9). It comes back with a new id.',
+  hide: ['The whole recurring cast', 'The multipliers', 'The chronicle entries the DM wrote', 'That Verdigris is the same dragon: a creature brought back is a new one to the client'],
+  dm: { tab: 'DM tools', main: (L) => {
+    const MB = (k, dim) => `<button class="mx ${dim ? 'chg' : ''}" data-loc="mult=${L.mult === k ? -1 : k}" aria-label="Credit multiplier">×</button>`;
+    const sl = (k, v) => L.mult === k ? `<div class="slid"><span>¼×</span><input type="range" min="0" max="5" step="1" value="${v}" data-mult aria-label="Credit multiplier"><span>2×</span><b class="mlab">${['¼×', '½×', '¾×', '1×', '1½×', '2×'][v]}</b></div>` : '';
+    return `<div class="sec">Rewards</div><div class="list"><div class="ln"><label class="tick"><i>✓</i> Assassin · defeated</label>${MB(0)}${sl(0, 3)}</div>
+      <div class="ln"><label class="tick"><i>✓</i> Gladiators ×4 · <span class="tag">left: counted</span></label>${MB(1)}${sl(1, 3)}</div>
+      <div class="ln"><label class="tick"><i>✓</i> Verdigris · <span class="tag">left: counted</span></label>${MB(2, true)}${sl(2, 1)}</div>
+      <div class="ln"><label class="tick"><i>✓</i> Keep Verdigris offstage (recurring character) ${Q('dmh-24', 'The checkbox is on every creature that leaves or is defeated; it is ticked here because the DM chose Leave, for later. Unticked, a creature is gone for good.')}</label></div>
+      <div class="ln">${B('Award Heroic Inspiration', { sm: true, dis: true })} ${Q('gap', 'Gap: Heroic Inspiration is not in the game yet, so there is nothing to award it with. Noted for the DM tools; not part of this design.')}</div></div>
+    <div class="sec">Recurring cast · Candlekeep campaign</div><div class="list"><div class="ln"><b>Verdigris</b>, Adult Green Dragon · left the forest road, day 43 · 98 of 207 HP · breath spent · Legendary Resistance 2 of 3
+      <div class="kv"><span>History</span><span>Day 43: ambushed the party, condescending and mocking. Driven off by the paladin; should now respect it. <span class="muted">(your words; the game adds the day and the fight)</span></span><span>Voice</span><span>Slow, amused.</span></div>
+      <div class="btns">${NO('Bring back…', 'Opens the dialog below.', { sm: true })}${NO('Card', 'Opens its NPC card and history.', { sm: true })}</div></div>
+      <div class="ln muted small">Your other recurring characters would be listed here by name, with their history. ${Q('dmh-24', 'A campaign or an adventure keeps its own cast, so they can be found without digging through logs.')}</div></div>
     <div class="sec">Bring back · Verdigris</div><div class="list"><div class="ln">It was last seen 9 days ago, day 43; today is day 52.</div>
       <div class="chips">${B('Rested', { sm: true, sel: true })}${B('As it left', { sm: true })}</div>
       <div class="small muted">Rested is proposed: 8 hours or more of game time have passed. ${Q('dmh-9', 'Rested is proposed after eight hours or more on the world clock.')}</div>
-      <div class="btns">${NO('Tap the map to set it down', 'You tap a cell; it is placed there with a new id.')}</div></div>
-    ${logL([], ['Chronicle: Verdigris left the forest road, furious at the sorcerer.'])}` },
+      <div class="btns">${NO('Tap the map to set it down', 'You tap a cell; it is placed there with a new id, and its history comes with it.')}</div></div>
+    ${logL([], ['Chronicle: Verdigris left the forest road, furious at the sorcerer.'])}`;
+  } },
   pl: { tab: 'Log', main: () => `<div class="pl-dm-note">The fight is over. Nothing about the dragon after "flies off".</div><div class="sec">Conclusion</div><div class="list"><div class="ln">Defeated: Assassin</div><div class="ln">Driven off: 4 Gladiators, Verdigris</div></div>${logL(['Verdigris flies off.'])}` }
 });
 
 /* 18 */ S.push({
-  t: 'A solo table: the plans play themselves', round: 'Solo · Round 2', fight: true, on: [...PARTY, 'G1', 'G2'], at: { G1: [5, 3], G2: [6, 3] },
-  say: 'Solo play is the exception: with Monsters\' plans set to "By themselves", the proposal applies itself, every "ask" rule takes its default answer, and the NPCs play themselves (dmh-8, dmh-15). The only trace is one DM log line per shift, with its reason. The spec flags that this sits against dmh-1 to dmh-3; answers dmh-15 and dmh-16 are not in the spec\'s question list, so they are marked.',
+  t: 'Playing alone: the monsters take their own turns', round: 'Solo · Round 2', fight: true, on: [...PARTY, 'G1', 'G2'], at: { G1: [5, 3], G2: [6, 3] },
+  say: 'When you play alone you are the DM and the player at once, so nobody needs to wait for a tap. The monsters take their own turns, and the log shows what they did. If a plan changes (here, the Assassin fell and the ambushers run) one line in the log says why. At a table with a DM it is the other way round: every NPC waits for the DM.',
   hide: ['Everything: a solo table has one screen'],
-  dm: { tab: 'Log', main: () => `<div class="pl-dm-note">Solo table. Monsters' plans: <b>By themselves</b> ${Q('dmh-8', 'Plans apply by themselves with their default answers. The spec flags this against dmh-1 to dmh-3.')} ${Q('dmh-15', 'The brief says solo is the exception and they play themselves; the spec text has only fourteen questions. Treated as the same as dmh-8; confirm.')}</div>
-    <div class="list"><div class="ln">Round 1. Plan applied: The ambushers, goal Kill, steady.</div><div class="ln">Gladiator 1 attacks the Paladin.</div></div>${logL(['Round 2.'], ['Plan: the Assassin fell, so the ambushers break and run (the recommended answer, taken for you).'])}
-    <div class="legend">dmh-16 (leave a thing out at first): the spec has no sixteenth question. Nothing is drawn for it. ${Q('dmh-16', 'No such question in the spec; nothing is shown for it in this picture.')}</div>` },
+  dm: { tab: 'Log', main: () => `<div class="pl-dm-note">Solo table: the monsters take their own turns. ${Q('dmh-8', 'Solo tables use "Monsters\' plans: By themselves", which is the one place where the game plays NPCs without waiting. It is not a kind of NPC: at a DM\'s table every NPC works the same way (dmh-15).')}</div>
+    <div class="list"><div class="ln">Round 1. The ambushers go for Kill.</div><div class="ln">Gladiator 1 attacks the Paladin.</div></div>${logL(['Round 2.'], ['The Assassin fell, so the ambushers break and run. (The plan\'s usual answer, taken for you.)'])}` },
   pl: { tab: 'Turns', main: () => `<div class="pl-dm-note">A solo player is also the DM. This screen is the same as the DM's.</div>${logL(['Round 2.'])}` }
 });
 
@@ -476,9 +523,10 @@ function render() {
   $('.pos').textContent = (i + 1) + ' / ' + S.length;
   document.querySelectorAll('[data-nav="-1"]').forEach(b => b.disabled = i === 0);
   document.querySelectorAll('[data-nav="1"]').forEach(b => b.disabled = i === S.length - 1);
-  const qs = [...frame.querySelectorAll('.qm')].map(b => b.dataset.q), hid = st.hide || [];
+  const all = [...frame.querySelectorAll('.qm')].map(b => b.dataset.q), qs = all.filter(q => !q.startsWith('tip|')), tips = all.filter(q => q.startsWith('tip|')).map(q => q.slice(4)), hid = st.hide || [];
   cap.innerHTML = `<h2>${i + 1}. ${st.t}</h2><p>${st.say}</p><div class="legend"><i></i>Gold-edged lines and the tray are the DM's. The player screen never gets them.</div>`
     + (isDm ? '' : `<div class="box"><h3>Not sent to this screen</h3><ul>${hid.map(h => `<li>${h}</li>`).join('')}</ul></div>`)
+    + (tips.length ? `<div class="box"><h3>Words on this screen (the "?" marks)</h3><ul>${tips.map(q => `<li>${q}</li>`).join('')}</ul></div>` : '')
     + (qs.length ? `<div class="box open"><h3>"?" on this step: left open, or flagged, in the spec</h3><ul>${qs.map(q => `<li>${q}</li>`).join('')}</ul></div>` : '')
     + `<div class="nav"><button data-nav="-1">Back</button><span class="pos">${i + 1} / ${S.length}</span><button class="go" data-nav="1">Next</button></div>`
     + (i === 0 ? '<div class="box"><h3>How to read this</h3><ul><li>Pick DM or Player and Phone or Wide at the top, then step with Next and Back.</li><li>Tap the gold buttons inside the screen too: the recommended one moves the evening along.</li><li>A "?" is something the spec leaves open or flags; tap it.</li></ul></div>' : '');
@@ -501,11 +549,12 @@ document.addEventListener('click', (e) => {
   if (t.dataset.nav) { go(+t.dataset.nav); return; }
   if (!frame.contains(t)) return;
   const old = frame.querySelector('.qpop, .toast'); if (old) old.remove();
-  if (t.dataset.q) { if (old && old.dataset.k === t.dataset.q) return; const p = document.createElement('div'); p.className = 'qpop'; p.dataset.k = t.dataset.q; p.textContent = t.dataset.q; frame.appendChild(p); return; }
+  if (t.dataset.q) { if (old && old.dataset.k === t.dataset.q) return; const p = document.createElement('div'); p.className = 'qpop'; p.dataset.k = t.dataset.q; p.textContent = t.dataset.q.replace(/^tip\|/, ''); frame.appendChild(p); return; }
   if (t.dataset.go) { go(1); return; }
   if (t.dataset.loc) { const [k, vv] = t.dataset.loc.split('='); L[k] = isNaN(+vv) ? vv : +vv; const sc = frame.querySelector('.main').scrollTop; render(); frame.querySelector('.main').scrollTop = sc; return; }
   if (t.dataset.no) { const p = document.createElement('div'); p.className = 'toast'; p.textContent = t.dataset.no; frame.appendChild(p); setTimeout(() => p.remove(), 3500); }
 });
+document.addEventListener('input', (e) => { const r = e.target; if (r.dataset && r.dataset.mult != null) r.parentNode.querySelector('.mlab').textContent = ['¼×', '½×', '¾×', '1×', '1½×', '2×'][+r.value]; });
 document.addEventListener('keydown', (e) => { if (e.target.tagName === 'BUTTON') return; if (e.key === 'ArrowRight') go(1); if (e.key === 'ArrowLeft') go(-1); });
 addEventListener('resize', scale);
 go(0);
