@@ -134,13 +134,14 @@ export function initShortRest({ host, act, getState, after = () => {} }) {
     const theirs = (e) => !!ownerOf(S, e) && e.kind === 'pc';
     const inputs = [], restores = [];
     for (const e of who) {
-      const row = document.createElement('label'); row.className = 'qe-f';
-      const n = e.hd ?? 0, can = n > 0 && e.hp > 0 && e.hp < e.maxHp;
-      row.innerHTML = `<span>${esc(e.name)}: HP ${e.hp}/${e.maxHp}, ${n} Hit Point Di${n === 1 ? 'e' : 'ce'}${e.hitDie ? ` (d${e.hitDie})` : ''} left</span>`;
       // Dice of more than one size left (a multiclass hero): a field for each size, largest first; otherwise the one field and a plain count.
       const sizes = e.hdBy ? Object.keys(e.hdBy).filter((d) => e.hdBy[d] > 0).map(Number).sort((x, y) => y - x) : [];
+      // A row of several fields is a div (a label may not hold other labels).
+      const row = document.createElement(sizes.length > 1 ? 'div' : 'label'); row.className = 'qe-f';
+      const n = e.hd ?? 0, can = n > 0 && e.hp > 0 && e.hp < e.maxHp;
+      row.innerHTML = `<span>${esc(e.name)}: HP ${e.hp}/${e.maxHp}, ${n} Hit Point Di${n === 1 ? 'e' : 'ce'}${sizes.length > 1 ? '' : e.hitDie ? ` (d${e.hitDie})` : ''} left</span>`;
       if (sizes.length > 1) {
-        row.className = 'qe-f sr-sizes'; row.removeAttribute('for');
+        row.className = 'qe-f sr-sizes';
         const fs = [];
         for (const d of sizes) {
           const l = document.createElement('label'); l.className = 'sr-size'; l.append(document.createTextNode(`d${d} (${e.hdBy[d]} left) `));
