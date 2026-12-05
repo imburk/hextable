@@ -61,14 +61,15 @@ const ghostOf = (w) => Object.values(w.state.entities).find((e) => e.name === "G
 // Heroic Inspiration on Search (#1324): the Perception roll is offered for a reroll on every Search, so the question never says whether anything was there. A goblin hides within sight (Stealth 30,
 // which the roll cannot beat) in one world and is absent in the other; the same Search is asked the same, and the rerolled d20 stands in both, with the same bytes sent. (Search always takes a second d20 for Dim Light,
 // whether or not anything hides, so the seed the two worlds keep is the same.)
-for (const answer of [null, INSPIRATION]) {
-  test(`Search with Heroic Inspiration: a hidden creature near the searcher and none are asked the same (the player ${answer ? "rerolls" : "keeps the roll"})`, () => {
+for (const [light, answer] of [["bright", null], ["bright", INSPIRATION], ["dim", null], ["dim", INSPIRATION]]) {
+  test(`Search with Heroic Inspiration in ${light} light: a hidden creature near the searcher and none are asked the same (the player ${answer ? "rerolls" : "keeps the roll"})`, () => {
     const { hidden } = twin({
       players: ["Pat"],
       setup(w) {
         const s = w.state;
         for (const id of Object.keys(s.entities)) if (s.entities[id].side !== "party") delete s.entities[id];
         w.must({ type: "setting", key: "autoEngage", value: false });
+        if (light === "dim") w.must({ type: "mapEdit", ops: [{ op: "level", level: { id: "ground", light: "dim" } }] });
         w.must({ type: "place", actor: "cleric", to: { q: 0, r: 0 } });
         Object.assign(s.entities.cleric, { owner: w.ids.Pat, ownerName: "Pat", inspired: true });
       },
