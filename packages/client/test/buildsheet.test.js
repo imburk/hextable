@@ -12,7 +12,7 @@ const here = dirname(fileURLToPath(import.meta.url)), tmp = mkdtempSync(join(tmp
 cpSync(join(here, '../../rules/src'), join(tmp, 'shared'), { recursive: true });
 cpSync(join(here, '..'), tmp, { recursive: true, filter: (p) => !/[\\/](vendor|test)$/.test(p) });
 after(() => rmSync(tmp, { recursive: true, force: true }));
-const { pickLimit, optionWhy, featPoints, KEEP, keptOf, bonusText, withoutBonus, subclassChoices, subclassNote, classTitle, missingText, armourTrained, armourOptions, armourNote, spellCard } = await import(pathToFileURL(join(tmp, 'buildsheet.js')));
+const { pickLimit, optionWhy, featPoints, KEEP, keptOf, keepShield, bonusText, withoutBonus, subclassChoices, subclassNote, classTitle, missingText, armourTrained, armourOptions, armourNote, spellCard } = await import(pathToFileURL(join(tmp, 'buildsheet.js')));
 const { standing } = await import(pathToFileURL(join(tmp, 'shared/scores.js')));
 const { view } = await import(pathToFileURL(join(tmp, 'shared/view.js')));
 const { rollsOfEvent, rerollInto, resultOf, tableRollRule, keptRoll } = await import(pathToFileURL(join(tmp, 'buildsheet.js')));
@@ -74,6 +74,30 @@ test('editing a character keeps every sheet field the screen has no control for,
   const back = { ...character, scoreBonus: undefined, ...keptOf(character) };
   assert.deepEqual(validate(back), []);
   assert.equal(derive(back).record.abil.wis, 24);
+});
+
+test('a table\'s own Shield survives the builder round trip: its id is kept as an id, true and false stay booleans (T66)', () => {
+  assert.equal(keepShield('hb-t-tower'), 'hb-t-tower');
+  assert.equal(keepShield(true), true);
+  assert.equal(keepShield(false), false);
+  assert.equal(keepShield(undefined), false);
+  assert.equal(keepShield(''), false);
+  const HB = { id: 'hb-t-tower', name: 'Tower shield', category: 'shield', ac: 3, source: 'homebrew:t', checked: false };
+  const pack = { format: 'hextable-pack', v: 1, pack: { id: 't', name: 't', version: 1, license: 'CC0, by the author', attribution: 'Written for a test.' }, armour: [HB] };
+  const loaded = loadPack(pack);
+  assert.ok(loaded.ok, loaded.problems?.join('; '));
+  const A = { str: 16, dex: 14, con: 14, int: 10, wis: 12, cha: 8 };
+  const sheet = { name: 'Fi', class: 'fighter', level: 5, subclass: 'champion', abilities: A, skills: ['athletics', 'perception'], choices: { 'fighting-style': 'defense' }, armour: 'chain-mail', weapons: ['longsword'] };
+  using(overlayOf([loaded.pack]), () => {
+    // Read into the builder and written back on Save: the id is the same id, and the sheet still validates and gives the table's Shield's number.
+    const back = { ...sheet, shield: keepShield(HB.id) };
+    assert.deepEqual(validate(back), []);
+    assert.equal(back.shield, HB.id);
+    assert.equal(derive(back).record.ac, derive(sheet).record.ac + 3);
+    assert.ok(derive(back).why.ac.includes('Tower shield +3'));
+    // The SRD toggle still sets true and a cleared Shield has no key.
+    assert.equal(derive({ ...sheet, shield: keepShield(true) }).record.ac, derive(sheet).record.ac + 2);
+  });
 });
 
 test('editing or levelling a character keeps its species whole, a homebrew one that is not loaded too (docs/specs/species.md, #552)', async () => {
