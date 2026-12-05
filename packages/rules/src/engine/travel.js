@@ -7,7 +7,7 @@
 // is refused in a fight, and checks everything before it changes anything.
 import { effectsOf, endEffect, LEAVING, tick } from '../durations.js';
 import { holdingMap, lintMap, migrateMap } from '../map.js';
-import { col, key } from '../grid.js';
+import { key } from '../grid.js';
 import { concealed } from '../space.js';
 import {
   arrivalSpots, battleRecord, CAP_TEXT, crossedBattles, crossedRecord, depthOf, effectFate, emptyWorld, goingWith, isBattle, marchOrder, NODE_KINDS, nodeIdFor,
@@ -119,14 +119,12 @@ function spotsFor(map, list, entry, others) {
 }
 // Does the party not know of this creature of a place it is arriving at (#1332, DEBT W78 (6))? The party is not there, so `unknown()` (which reads the party's view of the place in play) cannot be asked; the same
 // record is read for the place arrived at: hidden, hiding, melded, or in a region not revealed (`concealed`, as `unknown` does); a creature that came into a parked record after the party left it (`rec.sinceOf`) was never seen; and under
-// the los and light rules one standing where the party has not made out the tile (`map.seen.tiles`). Under `rooms` a creature that is not concealed is known, as `unknown` says. A place nobody has been to (no record) holds nothing the party knows.
+// the los and light rules any creature, as the party's memory (`map.seen`) holds no creatures. Under `rooms` a creature that is not concealed is known, as `unknown` says. A place nobody has been to (no record) holds nothing the party knows.
 // The landing cells skip only creatures the party knows of, so the cells never say whether one it does not know of stands there; the party may share a cell with one, and `arrive` tells the DM alone.
 function unknownThere(s, rec, map, e) {
   if (e.side === 'party') return false;
   if (!rec || e.melded || concealed(map, e) || own(rec.sinceOf, e.id)) return true;
-  if (sightRule(s) === 'rooms') return false;
-  const lv = e.pos.level ?? map.levels[0]?.id;
-  return !(map.seen?.tiles?.[lv] ?? []).includes(col(e.pos));
+  return sightRule(s) !== 'rooms';     // under los and light the party remembers tiles and objects, never creatures (`vision.js`): none away from it is known
 }
 
 // The creatures that were in a parked place catch up when it comes into play (Decision 5): nothing is simulated for the
