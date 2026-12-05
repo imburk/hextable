@@ -323,7 +323,10 @@ export const SYMBOLS = ['death', 'discord', 'fear', 'pain', 'sleep', 'stunning']
 // `calm` (Calm Emotions; docs/specs/rules-expansion.md, "Build notes: Calm Emotions"): which of the spell's two effects the creatures that fail the save get, one choice for the whole cast: `immunity` (to Charmed and Frightened,
 // which the engine keeps) or `indifference` (the DM's: the engine has no attitudes). A step with `ifChoice` is part of the cast only for the values it lists; the engine reads this choice when the step is reached (effects.js `exec`).
 export const CALMS = ['immunity', 'indifference'];
-export const CHOICES = { skill: Object.keys(SKILLS), ability: ABILITIES, damageType: DAMAGE_TYPES, condition: CONDITIONS.filter((c) => c !== 'exhaustion'), command: COMMANDS, curse: CURSES, familiarity: FAMILIARITY, affliction: AFFLICTIONS, shape: STONE_SHAPES, resize: RESIZES, water: WATERS, ward: WARDS, beast: BEASTS, form: FORMS, symbol: SYMBOLS, calm: CALMS };
+// `side` (Wall of Fire; docs/specs/rules-expansion.md, "Build notes: Wall of Fire's hot side"): which side of a wall works on creatures near it (`zone.side`). A straight wall has a `left` and a `right`, looking along it from the space
+// aimed at toward the space it runs toward (a wall cast with no `toward` runs to its caster's right, so `left` is the side away from the caster and `right` the caster's own); a ring has an `inside` and an `outside`.
+export const SIDES = ['left', 'right', 'inside', 'outside'];
+export const CHOICES = { skill: Object.keys(SKILLS), ability: ABILITIES, damageType: DAMAGE_TYPES, condition: CONDITIONS.filter((c) => c !== 'exhaustion'), command: COMMANDS, curse: CURSES, familiarity: FAMILIARITY, affliction: AFFLICTIONS, shape: STONE_SHAPES, resize: RESIZES, water: WATERS, ward: WARDS, beast: BEASTS, form: FORMS, symbol: SYMBOLS, calm: CALMS, side: SIDES };
 function lintModifier(m, say, rolledOk = false, stepOk = false) {      // `rolledOk`: the modifier is a step of a subclass feature's action (`{ rolled: true }`, `proficient`)
   if (!HOOKS.includes(m.on)) say(`modifier on unknown hook "${m.on}"`);
   if (!OPS.includes(m.op)) say(`modifier with unknown op "${m.op}"`);
@@ -488,7 +491,7 @@ function lintZone(e, say, action = false) {
   const z = e.zone;
   if (z === undefined) return;
   if (!z || typeof z !== 'object' || Array.isArray(z)) return say('`zone` must be an object');
-  for (const k of Object.keys(z)) if (!['on', 'once', 'atCast', 'spare', 'budget', 'effects', 'move', 'seen', 'foes', 'hold', 'with', 'beside', 'ward', 'caster', 'still', 'drift', 'wane', 'phases', 'anchor', 'touch', 'light'].includes(k)) say(`\`zone.${k}\` is not something a zone has`);
+  for (const k of Object.keys(z)) if (!['on', 'once', 'atCast', 'spare', 'budget', 'effects', 'move', 'seen', 'foes', 'hold', 'with', 'beside', 'ward', 'caster', 'still', 'drift', 'wane', 'phases', 'anchor', 'touch', 'light', 'side'].includes(k)) say(`\`zone.${k}\` is not something a zone has`);
   // `anchor: "caster"` (Gust of Wind, #1189; docs/specs/rules-expansion.md, "Build notes: a Line that goes with its caster (#1189)"): a Line that "blasts from you": it is laid out again from where the caster stands, in the direction it was given, whenever the
   // caster's place changes, and the caster may turn it with a Bonus Action (`again: { time: "bonus", turn: true }`). A lasting spell aimed at its caster whose area is a Line that starts from the caster (not a wall), and nothing else about the zone moves it.
   if (z.anchor !== undefined && !(z.anchor === 'caster' && !action && e.duration !== 'instant' && e.range === 'self' && e.target?.area?.shape === 'line' && !e.target.area.placed && !e.target.area.count && z.move === undefined && z.drift === undefined && z.with === undefined && z.ward === undefined && z.phases === undefined && z.hold === undefined)) say('`zone.anchor` is "caster", on the zone of a lasting spell with range self whose area is a Line that starts from the caster (not a wall), and that does not roll, drift, move with its caster by `with`, guard or hold');
@@ -599,6 +602,8 @@ function lintZone(e, say, action = false) {
       if (action || area?.shape !== 'line' || area.placed !== true || !Array.isArray(z.on) || z.on.length !== 0 || z.move !== undefined || z.with !== undefined || z.ward !== undefined || z.hold !== undefined || e.again?.move !== undefined || e.duration === 'instant' || e.terrain !== undefined) say('`zone.drift.carry` is for the zone of a lasting spell whose area is a placed Line (a wall), with `on: []` (it goes off on the wave alone), and that does not roll (`move`), move with its caster (`with`), guard (`ward`) or hold (`hold`), move by a later action (`again.move`) or change the ground (`terrain`)');
     } else if (action || area?.shape !== 'sphere' || area.space !== undefined || area.placed || !Array.isArray(z.on) || !z.on.includes('enter') || z.move !== undefined || z.with !== undefined || z.ward !== undefined || z.hold !== undefined || e.again?.move !== undefined || e.duration === 'instant') say('`zone.drift` is for the zone of a lasting spell whose area is a sphere at a point, that goes off on `enter`, and that does not roll (`move`), move with its caster (`with`), guard (`ward`) or hold (`hold`) or move by a later action (`again.move`)');
   }
+  // `side: feet` (Wall of Fire, #1353): the side of the wall its caster chose (`choice: { of: "side" }`) works on a creature that ends its turn within `feet` of it, as the wall's own cells do: the zone's steps, with no entering.
+  if (z.side !== undefined && !(isInt(z.side) && z.side >= 5 && z.side <= 30 && z.side % 5 === 0 && !action && e.target?.area?.shape === 'line' && e.target.area.placed === true && e.target.area.path === undefined && Array.isArray(z.on) && z.on.includes('turnEnd') && e.choice?.of === 'side' && e.choice.from === undefined)) say('`zone.side` is 5 to 30 feet, a multiple of 5, on a wall (a placed Line with no `path`) whose zone goes off at "turnEnd" and whose caster chooses the side (`choice: { of: "side" }`, with no `from`)');
   if (z.wane !== undefined) {
     const w = z.wane;
     if (!(w && typeof w === 'object' && !Array.isArray(w) && Object.keys(w).every((k) => ['height', 'dice'].includes(k)) && isInt(w.height) && w.height >= 5 && w.height <= 100 && w.height % 5 === 0 && isInt(w.dice) && w.dice >= 1 && w.dice <= 3)) say('`zone.wane` is { height: 5 to 100, a multiple of 5, dice: 1 to 3 }');
@@ -686,6 +691,7 @@ function lintChoice(e, say) {
   walkSteps(e.effects, (st) => { if (st.modifier?.op === 'retort' && st.modifier.opposite === true && st.modifier.types?.[0] === 'chosen' && !(c?.of === 'damageType' && Array.isArray(c.from) && c.from.length && c.from.every((x) => x === 'cold' || x === 'fire'))) say('a `retort` with `opposite` and a chosen type needs `choice: { of: "damageType", from: [...] }` of Cold and Fire only'); });
   walkSteps(e.effects, (st) => { if ('damage' in st && st.type === 'chosen' || st.glyph === 'rune') used.add('damageType'); if (st.glyph === 'symbol') used.add('symbol'); if (Array.isArray(st.cure) && st.cure.includes('chosen')) used.add('condition'); if (st.command === 'chosen') used.add('command'); if (st.polymorph === 'chosen') used.add(Array.isArray(st.not) ? 'form' : 'beast'); if (st.familiarity === 'chosen') used.add('familiarity'); });
   if (e.zone?.ward === true || e.zone?.ward === 'bar') used.add('ward');
+  if (e.zone?.side !== undefined) used.add('side');
   if (c !== undefined) {
     if (!c || !Object.hasOwn(CHOICES, c.of)) return say(`\`choice.of\` is one of ${Object.keys(CHOICES).join(', ')}`);
     if (c.from !== undefined && !(Array.isArray(c.from) && c.from.length > 1 && c.from.every((x) => CHOICES[c.of].includes(x)))) say(`\`choice.from\` lists ${c.of} values`);
@@ -4143,7 +4149,7 @@ const SHAPES = {
   higher: { what: 'casting higher', keys: ['level', 'targets', 'slot', 'range', 'duration'] },
   slot: { what: 'casting with a higher slot', keys: ['damage', 'heal', 'tempHp', 'times', 'targets', 'value', 'hours', 'size', 'allDamage'] },
   choice: { what: 'a choice', keys: ['of', 'from'] },
-  zone: { what: 'a zone', keys: ['on', 'once', 'atCast', 'spare', 'budget', 'effects', 'move', 'seen', 'foes', 'hold', 'with', 'beside', 'ward', 'caster', 'still', 'drift', 'wane', 'phases', 'anchor', 'touch', 'light'] },
+  zone: { what: 'a zone', keys: ['on', 'once', 'atCast', 'spare', 'budget', 'effects', 'move', 'seen', 'foes', 'hold', 'with', 'beside', 'ward', 'caster', 'still', 'drift', 'wane', 'phases', 'anchor', 'touch', 'light', 'side'] },
   phase: { what: 'a phase of a zone', keys: ['from', 'to', 'effects', 'bolts', 'terrain', 'manual'] },
   bolts: { what: 'the bolts a phase lets the caster call', keys: ['count', 'effects'] },
   drift: { what: 'how a zone drifts', keys: ['feet', 'choose', 'carry'] },
@@ -4357,7 +4363,7 @@ export const HOMEBREW_RANGES = Object.freeze({
   // steps and modifiers
   'step.bonus': [-10, 40], 'step.dc': [1, 50], 'step.dispel': [0, 9], 'step.revive': [1, 2], 'step.within': [1, 500], 'step.feet': [5, 240], 'step.around': [5, 30], 'step.escape': [1, 40], 'step.holds': [1, 20], 'step.times': [1, 10], 'step.atLeast': [1, 100], 'step.move': [5, 120], 'step.fall': [1, 100], 'step.teleport': [5, 1000], 'step.cut': [5, 10], 'step.cr': [0, 4, 8],
   'modifier.value': [-40, 40], 'modifier.within': [5, 120], 'modifier.atLeast': [1, 20], 'speedModifier.value': [-120, 300], 'senseModifier.value': [5, 240], 'modifier.uses': [1, 1], 'value.perLevel': [1, 10], 'value.min': [0, 20], 'value.prof': [1, 4], 'value.base': [1, 26], 'byLevel.#': [-40, 40],
-  'ends.dc': [1, 50], 'ends.tally': [2, 5], 'zone.budget': [1, 120], 'zone.move': [5, 60], 'drift.feet': [5, 50], 'wane.height': [5, 100], 'wane.dice': [1, 3], 'phases.from': [2, 10], 'bolts.count': [1, 12], 'phases.to': [2, 10], 'ring.size': [10, 50], 'ring.height': [5, 50], 'again.move': [5, 120], 'again.range': [5, 1200], 'beside.feet': [5, 30], 'slot.hours': [1, 8], 'slot.size': [5, 40],
+  'ends.dc': [1, 50], 'ends.tally': [2, 5], 'zone.budget': [1, 120], 'zone.move': [5, 60], 'drift.feet': [5, 50], 'zone.side': [5, 30], 'wane.height': [5, 100], 'wane.dice': [1, 3], 'phases.from': [2, 10], 'bolts.count': [1, 12], 'phases.to': [2, 10], 'ring.size': [10, 50], 'ring.height': [5, 50], 'again.move': [5, 120], 'again.range': [5, 1200], 'beside.feet': [5, 30], 'slot.hours': [1, 8], 'slot.size': [5, 40],
   // items, feats, objects, weapons, armour
   'items.bonus': [1, 3], 'charges.max': [1, 50], 'activate.cost': [1, 20], 'activate.dc': [5, 30], 'activate.level': [1, 9], 'activate.upTo': [1, 9],
   'increase.max': [20, 30], 'increase.points': [1, 2], 'prerequisite.level': [1, 20], 'proficiencies.n': [1, 5], 'spellPick.cantrips': [0, 4], 'spellPick.level1': [0, 2],
@@ -4710,7 +4716,7 @@ export const HOMEBREW_TYPES = Object.freeze({
   other: { target: 'o', range: 'i|s', effects: 'a', higher: 'o' },
   slot: { damage: 'd', heal: 'd', tempHp: 'd', times: 'i', targets: 'i', value: 'i', hours: 'i', size: 'i', allDamage: 'b' },
   choice: { of: 's', from: 's[]' },
-  zone: { on: 's[]', once: 's', atCast: 'b', spare: 'b', budget: 'i', effects: 'a', move: 'i', seen: 'b', foes: 'b', hold: 'b', with: 's', beside: 'o', ward: 'b|s', caster: 'a', still: 'b', drift: 'o', wane: 'o', phases: 'a', anchor: 's', touch: 'o', light: 'o' },
+  zone: { on: 's[]', once: 's', atCast: 'b', spare: 'b', budget: 'i', effects: 'a', move: 'i', seen: 'b', foes: 'b', hold: 'b', with: 's', beside: 'o', ward: 'b|s', caster: 'a', still: 'b', drift: 'o', wane: 'o', phases: 'a', anchor: 's', touch: 'o', light: 'o', side: 'i' },
   phase: { from: 'i', to: 'i', effects: 'a', bolts: 'o', terrain: 'o', manual: 's' },
   bolts: { count: 'i', effects: 'a' },
   drift: { feet: 'i', choose: 'b', carry: 'b' },

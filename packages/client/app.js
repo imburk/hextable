@@ -832,7 +832,9 @@ function startSpell(e, id, armed) {
 }
 // A choice made in casting (Guidance's skill, Resistance's damage type): a menu beside the hint.
 const CALM_LABELS = { immunity: 'Immunity (to Charmed and Frightened)', indifference: 'Indifference (toward hostile creatures you pick)' };       // Calm Emotions' two values, in words (DEBT W98 (2))
-const choiceLabel = (of, v) => (of === 'calm' && Object.hasOwn(CALM_LABELS, v) ? CALM_LABELS[v] : choiceWord(of, v));
+// Wall of Fire's hot side (#1353), in words: a ring's inside or outside; a straight wall's left or right looking the way it was turned to run, or with no way named (it lies across the caster's line) the far side and the near.
+const sideLabel = (v) => (v === 'inside' ? 'Inside the ring' : v === 'outside' ? 'Outside the ring' : mode.toward && mode.aim && !(mode.toward.q === mode.aim.q && mode.toward.r === mode.aim.r) ? `${v === 'left' ? 'Left' : 'Right'} of the wall, looking from its spot the way it runs` : v === 'left' ? 'The far side (away from the caster)' : 'The near side (the caster\'s)');
+const choiceLabel = (of, v) => (of === 'calm' && Object.hasOwn(CALM_LABELS, v) ? CALM_LABELS[v] : of === 'side' ? sideLabel(v) : choiceWord(of, v));
 const choiceWord = (of, v) => (of === 'ability' ? v.toUpperCase() : v.replace(/-/g, ' ').replace(/^./, (c) => c.toUpperCase()));
 // A spell that changes a weapon (Shillelagh, Magic Weapon; imbue.js) asks which weapon when more than one fits, and uses the only one otherwise.
 const imbueOf = (sp) => (sp?.def.effects ?? []).find((st) => st.imbue)?.imbue ?? null;
@@ -842,6 +844,7 @@ const holderOf = (sp) => (unaimed(sp) ? selId : mode.holder ?? null);
 const choicesOf = (sp) => {
   if (imbueOf(sp)) { const h = holderOf(sp), list = h ? weaponsOf(S.entities[h], sp) : []; return list.length > 1 ? list.map((a) => a.id) : null; }
   if (isWard(sp)) return null;       // Magic Circle's kinds are a list kept in `mode.wards`, not one pick (wallaim.js)
+  if (sp?.def.choice?.of === 'side') return isRing(sp, mode) ? ['inside', 'outside'] : ['left', 'right'];       // #1353: a ring has an inside and an outside, a straight wall a left and a right; the engine refuses the other pair
   return sp?.def.choice ? sp.def.choice.from ?? CHOICES[sp.def.choice.of] : null;
 };
 const weaponName = (id) => S.entities[holderOf(SPELLS[mode.id]) ?? selId]?.attacks?.find((a) => a.id === id)?.name ?? id;
@@ -863,7 +866,7 @@ function chosen(sp, holder = null) {
 // `choicesFor()` is { key, name, groups: [{ id: 'slot' | 'pick', label, options }] } (confirm.js says what an option is), or null. actionpanel.js draws it at the top of the open section.
 // A tap on an option comes back as `choose(group, value)`; one that cannot be used says why (a toast) and changes nothing.
 const skipOf = (sp) => ({ fx }) => fx.source === selId && fx.spell === sp.id;
-const pickLabel = (sp) => (imbueOf(sp) ? `Which weapon does ${sp.name} change?` : `Which ${(sp.def.choice?.of ?? 'one').replace(/([A-Z])/g, ' $1').toLowerCase()} for ${sp.name}?`);
+const pickLabel = (sp) => (imbueOf(sp) ? `Which weapon does ${sp.name} change?` : sp.def.choice?.of === 'side' ? `Which side of ${sp.name} burns those within 10 feet?` : `Which ${(sp.def.choice?.of ?? 'one').replace(/([A-Z])/g, ' $1').toLowerCase()} for ${sp.name}?`);
 function choicesFor() {
   if (!S || mode.kind !== 'spell') return null;
   const e = S.entities[selId], sp = SPELLS[mode.id];

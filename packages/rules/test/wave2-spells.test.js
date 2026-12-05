@@ -112,6 +112,7 @@ function wallAt(s, id, spell, centre) {
   return wall;
 }
 
+// Wall of Fire's casts name a side since #1353 (`choice: "left"`: with no direction, the side away from the caster): a cast without one is refused. These tests are of the wall itself; the side is tested in wall-of-fire-side.test.js.
 test("a wall is a straight placed line: centred on the space chosen, across the caster's line unless a direction is named, 5 feet thick", () => {
   const s = field();
   const across = wallAt(s, "wizard", "wall-of-fire", { q: 3, r: 0 });
@@ -124,8 +125,8 @@ test("a wall is a straight placed line: centred on the space chosen, across the 
   // A wall is not a ray: out of range it is refused, and a direction that is no space is refused, and nothing is spent.
   fight(s); spawn(s, "goblin-warrior", 9, 0); turnOf(s, "wizard");
   const slots = s.entities.wizard.slots[4];
-  assert.match(apply(s, { type: "cast", actor: "wizard", spell: "wall-of-fire", slot: 4, hex: { q: 30, r: 0 } }, DM).error, /reaches 120 ft|far away|away/);
-  assert.match(apply(s, { type: "cast", actor: "wizard", spell: "wall-of-fire", slot: 4, hex: { q: 3, r: 0 }, toward: "east" }, DM).error, /runs toward/);
+  assert.match(apply(s, { type: "cast", actor: "wizard", spell: "wall-of-fire", slot: 4, choice: "left", hex: { q: 30, r: 0 } }, DM).error, /reaches 120 ft|far away|away/);
+  assert.match(apply(s, { type: "cast", actor: "wizard", spell: "wall-of-fire", slot: 4, choice: "left", hex: { q: 3, r: 0 }, toward: "east" }, DM).error, /runs toward/);
   assert.match(apply(s, { type: "cast", actor: "wizard", spell: "spike-growth", hex: { q: 3, r: 0 }, toward: { q: 4, r: 0 } }, DM).error, /not a wall/);
   assert.equal(s.entities.wizard.slots[4], slots);
 });
@@ -137,7 +138,7 @@ test("Wall of Fire: a save as it appears; then flat damage on entering for the f
   const s = field(), a = spawn(s, "goblin-warrior", 3, 0), b = spawn(s, "goblin-warrior", 2, 1);
   for (const g of [a, b]) g.abil.dex = 1;                      // the save fails
   fight(s); turnOf(s, "wizard");
-  const cast = ok(apply(s, { type: "cast", actor: "wizard", spell: "wall-of-fire", slot: 4, hex: { q: 3, r: 0 } }, DM));
+  const cast = ok(apply(s, { type: "cast", actor: "wizard", spell: "wall-of-fire", slot: 4, choice: "left", hex: { q: 3, r: 0 } }, DM));
   assert.equal(saves(cast.events, a.id).length, 1, "the creature in the wall saves as it appears");
   assert.equal(hurt(cast.events, a.id, "fire").length, 1);
   assert.equal(hurt(cast.events, b.id).length, 0, "the one beside it takes nothing as it appears");
@@ -172,7 +173,7 @@ test("Wall of Fire: walking across it burns once, on the way in; a higher slot g
   const s = field(), g = spawn(s, "goblin-warrior", 2, 0);
   g.abil.dex = 1;
   fight(s); turnOf(s, "wizard");
-  const cast = ok(apply(s, { type: "cast", actor: "wizard", spell: "wall-of-fire", slot: 5, hex: { q: 3, r: 0 } }, DM));
+  const cast = ok(apply(s, { type: "cast", actor: "wizard", spell: "wall-of-fire", slot: 5, choice: "left", hex: { q: 3, r: 0 } }, DM));
   const fx = fxOf(s, "Wall of Fire");
   assert.equal(fx.zone.steps[0].damage, "6d8", "the later damage grows with the slot");
   assert.equal(cast.events.filter((e) => e.type === "save").length, 0, "nobody in it as it appears");
@@ -345,7 +346,7 @@ test("a placed wall on a square map: centred on the square chosen, across the ca
   assert.ok(along.every((k) => k.endsWith(",7")) && along.includes("8,7"), along.join(" "));
   const g = spawn(s, "goblin-warrior", 8, 7); g.hp = g.maxHp = 500; g.abil.dex = 1;
   fight(s); turnOf(s, "wizard");
-  const cast = ok(apply(s, { type: "cast", actor: "wizard", spell: "wall-of-fire", slot: 4, hex: { q: 8, r: 7 } }, DM));
+  const cast = ok(apply(s, { type: "cast", actor: "wizard", spell: "wall-of-fire", slot: 4, choice: "left", hex: { q: 8, r: 7 } }, DM));
   assert.equal(saves(cast.events, g.id).length, 1);
   assert.equal(hurt(cast.events, g.id, "fire").length, 1);
 });
