@@ -233,7 +233,7 @@ async function table(browser, url, label0, hostOpts, playerOpts, tag) {
       await run.do('the sample pack is read back: a reading and a tier for each entry, counts, the licence', async () => {
         await choose('sample-pack.json', SAMPLE);
         const n = await host.$$eval('#pm-review .pm-entry[data-entry]', (l) => l.length);
-        if (n !== 34) throw new Error(`${n} entries`);
+        if (n !== 35) throw new Error(`${n} entries`);
         const empty = await host.$$eval('#pm-review .pm-entry[data-entry]', (l) => l.filter((d) => d.querySelectorAll('.pm-line').length < 3 || !d.querySelector('.pm-tier')).length);
         if (empty) throw new Error(`${empty} entries without a reading`);
         const t = await host.textContent('#pm-review');
