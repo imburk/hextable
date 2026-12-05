@@ -2410,8 +2410,19 @@ export function resolveAttack(s, e, t, atk0, ev, extra = {}, { brutal = null, cu
   if (!hit) { if (keepHidden) unhide(s, e, ev, 'attack'); useUp(s, ev, boost.spent); return; }
   // What its creature may do now that the hit is settled, before any damage is rolled: a smite (docs/specs/on-hit.md, Decision 3, step 3).
   const casts = extra.opportunity || extra.reaction ? [] : hitStage(s, e, t, atk, crit, ev, onHit);
-  const rs = [roll(s, atk.damage, { crit })];
+  let first = roll(s, atk.damage, { crit });
   const notes = [];
+  // Savage Attacker (SRD 5.2.1 feat): once a turn, on a hit with a weapon, the weapon's damage dice are rolled twice and either roll is used. The attacker always wants
+  // the better one, so the engine takes the higher total; only the weapon's own roll is doubled (not Sneak Attack, Brutal Strike or an imbue's dice, which are rolled apart).
+  // Out of a fight there are no turns to count, so every hit has it.
+  if (!atk.spell && !isUnarmed(atk) && /\dd\d/.test(atk.damage ?? '') && (e.feats ?? []).some((f) => f.id === 'feat-savage-attacker') && !s.encounter?.flags[`savage:${e.id}`]) {
+    const second = roll(s, atk.damage, { crit });
+    if (s.encounter) s.encounter.flags[`savage:${e.id}`] = true;
+    const use = second.total > first.total ? second : first;
+    notes.push(`Savage Attacker: weapon damage rolled twice (${first.total} and ${second.total}), ${use.total} used`);
+    first = use;
+  }
+  const rs = [first];
   const extras = boost.used.map((x) => { const r = roll(s, x.dice, { crit }); notes.push(`${x.name}: +${x.dice} ${x.type}${x.uses !== undefined ? ` (${Math.max(0, boost.left(x))} left)` : ''}`); return { amount: r.total, type: x.type, dice: r.dice, bonus: r.bonus, by: e.id }; });
   if (brutal) { rs.push(roll(s, brutal.dice, { crit })); notes.push(`Brutal Strike: ${brutal.name}`); }
   // `critDie` (the 2014 Half-Orc's Savage Attacks): on a Critical Hit with a weapon, more of the weapon's own damage die, rolled once each (not doubled), added to the extra damage.
