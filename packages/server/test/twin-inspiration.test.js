@@ -57,3 +57,35 @@ const ghostOf = (w) => Object.values(w.state.entities).find((e) => e.name === "G
     for (const bad of ["reactionAsked", "heroic-inspiration", "initiative\"", "\"waiting\":true"]) assert.ok(!said.includes(bad), `Pat was sent ${bad}`);
   });
 }
+
+// Heroic Inspiration on Search (#1324): the Perception roll is offered for a reroll on every Search, so the question never says whether anything was there. A goblin hides within sight (Stealth 30,
+// which the roll cannot beat) in one world and is absent in the other; the same Search is asked the same, and the rerolled d20 stands in both, with the same bytes sent. (Search always takes a second d20 for Dim Light,
+// whether or not anything hides, so the seed the two worlds keep is the same.)
+for (const answer of [null, INSPIRATION]) {
+  test(`Search with Heroic Inspiration: a hidden creature near the searcher and none are asked the same (the player ${answer ? "rerolls" : "keeps the roll"})`, () => {
+    const { hidden } = twin({
+      players: ["Pat"],
+      setup(w) {
+        const s = w.state;
+        for (const id of Object.keys(s.entities)) if (s.entities[id].side !== "party") delete s.entities[id];
+        w.must({ type: "setting", key: "autoEngage", value: false });
+        w.must({ type: "place", actor: "cleric", to: { q: 0, r: 0 } });
+        Object.assign(s.entities.cleric, { owner: w.ids.Pat, ownerName: "Pat", inspired: true });
+      },
+      steps: [
+        { by: "Pat", act: { type: "search", actor: "cleric" } },
+        (w) => { assert.ok(w.state.pending, "the player is asked in both worlds"); assert.equal(w.state.pending.ask.roll, "check"); },
+        { by: "Pat", act: (w) => ({ type: "react", prompt: w.state.pending.n, take: answer }) },
+        (w) => assert.equal(w.state.pending, undefined),
+      ],
+    }, {
+      hide(w) {
+        w.must({ type: "spawn", monster: "goblin-warrior", at: { q: 2, r: 0 }, name: "Ghost", hidden: true });
+        const g = Object.values(w.state.entities).find((e) => e.name === "Ghost");
+        Object.assign(g, { hiding: { dc: 30 } });
+      },
+      plain(w) { w.state.seq += 1; },
+    });
+    assert.ok(Object.values(hidden.w.state.entities).some((e) => e.name === "Ghost" && e.hiding), "the creature stayed hidden");
+  });
+}
