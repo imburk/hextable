@@ -60,6 +60,16 @@ export const sigilsOf = (s, id) => {
   const all = isRec(s?.world?.sigils) && own(s.world.sigils, id) && Array.isArray(s.world.sigils[id]) ? s.world.sigils[id] : [];
   return all.filter((g) => isRec(g) && typeof g.node === 'string' && typeof g.entry === 'string' && typeof (nodeOf(s, g.node)?.entries ?? []).find((en) => en?.id === g.entry)?.sigil === 'string');
 };
+// A creature that has left the game for good (removed by the DM, left behind with a map the party moved on from) takes its list with it. A creature
+// in play or in any parked place keeps its list, and so does a dead one (it may be revived). An old save's lists of missing creatures are not swept on load.
+export function pruneSigils(s) {
+  if (!isRec(s?.world) || !isRec(s.world.sigils)) return;
+  // Present: in play, in a parked place, or held in a master's pocket dimension (`pocket`, resolve.js: a dismissed familiar is in neither `entities`).
+  const held = (ents, id) => isRec(ents) && (own(ents, id) || Object.values(ents).some((m) => isRec(m) && isRec(m.pocket) && own(m.pocket, id)));
+  const here = (id) => held(s.entities, id) || Object.values(isRec(s.parked) ? s.parked : {}).some((r) => held(r?.entities, id));
+  for (const id of Object.keys(s.world.sigils)) if (!here(id)) delete s.world.sigils[id];
+  if (!Object.keys(s.world.sigils).length) delete s.world.sigils;
+}
 export const sigilText = (s, g) => (nodeOf(s, g.node)?.entries ?? []).find((en) => en?.id === g.entry)?.sigil;
 
 // Every party creature and the place it is in: the place in play's, then each parked place's.

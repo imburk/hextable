@@ -158,7 +158,10 @@ function through(s, ev, fx, ids, party, ctx) {
     if (party) {
       const need = isBattle(nodeOf(s, to)) && !parkedOf(s, to), map = need && typeof ctx?.nodeMap === 'function' ? ctx.nodeMap(to) : undefined;
       arrive(s, map === undefined ? {} : { map }, ev, { to, ids, entry: fx.portal.entry, portal: true });
-    } else placeIn(s, { who: ids, node: to, entry: fx.portal.entry }, ctx, ev);
+    } else {
+      const need = isBattle(nodeOf(s, to)) && !parkedOf(s, to) && to !== s.place, map = need && typeof ctx?.nodeMap === 'function' ? ctx.nodeMap(to) : undefined;
+      placeIn(s, { who: ids, node: to, entry: fx.portal.entry }, ctx, ev, map === undefined ? {} : { map });
+    }
   } catch (err) {
     if (!(err instanceof RuleError)) throw err;
     ev.push({ type: 'manual', actor: ids[0], name: fx.name, partial: true, text: `${names.join(' and ')} stepped into the portal to ${placeName(s, to)}, but could not be taken through: ${err.message} ${ids.length > 1 ? 'They stay' : `${names[0]} stays`} where ${ids.length > 1 ? 'they' : 'it'} stood. If the portal should have taken ${ids.length > 1 ? 'them' : 'it'}, send ${ids.length > 1 ? 'them' : 'it'} with \`place\`.` });
