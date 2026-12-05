@@ -213,5 +213,11 @@
     "when": ["packages/rules/src/reactions.js"],
     "tests": ["packages/client/test/actionpanel.test.js"],
     "why": "free instructions are counted in the action panel (caught by branch shards on #1312)"
+  },
+  {
+    "when": ["packages/client/transport.js", "packages/client/assets.js", "packages/client/mycharacters.js", "packages/client/modulezip.js", "packages/rules/src/adventure.js", "scripts/smoke/adventure.mjs"],
+    "tests": ["packages/client/test/mycharacters.test.js", "packages/client/test/soloworld.test.js", "packages/client/test/solopacks.test.js"],
+    "smoke": ["adventure"],
+    "why": "the solo module store, Start from a module and Add a module (A4, #1328) are driven only by the adventure smoke pass, which builds the A1 example into a zip"
   }
 ]

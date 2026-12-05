@@ -92,7 +92,7 @@ What exists today, with the file and function so a builder can check.
 | Piece | Exists today | Specified, not built | Missing |
 |---|---|---|---|
 | **Maps** | Map format 2 (`map.js`: `MAP_FORMAT`, `migrateMap`, `lintMap`, `MAP_LIMITS` 40 levels, 20,000 tiles, 5,000 walls, 2,000 objects, 500 regions); levels with `light` (`AMBIENT`), regions, objects and traps, doors, `starts`; the grid is the map's (`square-grid.md` Decision 3); the editor; Universal VTT import (`import-uvtt.js`, refused over 64 million characters). `loadMap` (DM, up to 1 MB: `MAP_ACTIONS` in `tables.js`). | Entries on maps and arrivals at one (`travel.md` W1); parking a map the party leaves (`travel.md` Decision 5, V1). | A bundle of several maps. |
-| **Pictures** | Assets (M9): DM-only upload, `POST /assets/<code>`, type by the bytes (`sniff`: PNG, JPEG, WebP), 5 MB a file, 50 MB and 200 files a table, 2 GiB a server (`limits.js`); served to a player only when their view names it. Solo: IndexedDB, 2 MB a file, 20 MB, 50 files (`SOLO_LIMITS` in `client/assets.js`). Table export (#83) carries files as base64, up to 24 MB (`EXPORT_ASSET_BYTES`). | — | A file that carries pictures for a whole adventure; room for the pictures of several modules. |
+| **Pictures** | Assets (M9): DM-only upload, `POST /assets/<code>`, type by the bytes (`sniff`: PNG, JPEG, WebP), 5 MB a file, 50 MB and 200 files a table, 2 GiB a server (`limits.js`); served to a player only when their view names it. Solo: IndexedDB, 2 MB a file, 20 MB, 50 files (`SOLO_LIMITS` in `client/assets.js`). Table export (#83) carries files as base64, up to 24 MB (`EXPORT_ASSET_BYTES`). | Solo: the modules' room on the device, 400 MB and 1,200 files, apart from the game's own (A4, `MODULE_ROOM` in `client/assets.js`). | A file that carries pictures for a whole adventure; the table server's room for them (A3). |
 | **Archives** | None. Gzip only, from Node's `zlib`, for the server's own text files. One vendored library (Three.js, `packages/client/vendor/README.md`). | — | A zip reader and writer. |
 | **Handouts, notes, scenes** | `state.handouts` (`handouts.js`, 200 at most, text 2,000); `note`; `state.scene`, one at a time, prepared or open (`scenes.js`, notes 2,000, 20 present); the scene screen. | — | Many prepared scenes, read-aloud text, DM notes tied to a room. |
 | **Creatures** | `spawn { monster, at, name?, hidden? }` (DM), hidden until found; `side` is `party`, `foe` or `object`. | — | A group placed together, with tactics notes; a friendly creature on the map. |
@@ -101,7 +101,7 @@ What exists today, with the file and function so a builder can check.
 | **Atlas** | — | World pack, nodes, routes, encounter tables, parking (`travel.md` W1 to W9). | — |
 | **Homebrew** | — | Homebrew packs per table, DM only (`homebrew.md` B1 to B14). | — |
 | **Admission** | `newGame(seed, { party })` with 1 to 6 starters or sheets (#308); My characters (`hextable.characters`). | Offer, review, admit, the level meter, forks (`portable-characters.md` P1 to P8). | — |
-| **Starting a game** | `newGame` in `scenario.js` (the valley, hexes or squares); the server's `host`; solo `reset`. | — | Starting from anything but the valley; adding prepared content to a game in play. |
+| **Starting a game** | `newGame` in `scenario.js` (the valley, hexes or squares); the server's `host`; solo `reset`. | — | Starting from anything but the valley; adding prepared content to a game in play (on the table server; solo does both, A4). |
 | **State version** | 23 (`migrate.js`). | — | — |
 
 ## The eleven decisions
@@ -1526,6 +1526,17 @@ What was settled while building A2, where the spec was silent or two parts disag
 - **Checked against a real module:** a private module of the owner's (one map, a start encounter, a scene) reads, lints and starts.
 - **Not built in A2**, beside what the A3 to A6 rows hold: forgetting a left map's changes, editing pictures, scene members and creatures with
   `prep`, keeping the creatures of a map left behind (DEBT T171).
+
+### Build notes: A4 (solo: the module store, Start from a module, Add a module, #1328)
+
+What was settled while building A4, where the spec was silent or two parts disagreed. Each is the build's choice, open to the owner.
+
+- **The store.** IndexedDB `hextable-modules`, one object store keyed by hash (`"sha256:..."`), each record `{ hash, alias, manifest, data }` with the device's own picture ids in `data` (`rewriteAssets`). Keyed by hash, not alias, so two saved games or copies that call the same module by different aliases share one record; the campaign record's `hash` finds it again on a reload. The browser is asked for persistent storage when a module is kept. `keepModule` / `forgetModule` in `transport.js` do the keeping and the taking back.
+- **Pictures.** Kept through `localAssets().upload(file, { room: 'module', sha256 })`: the modules' room (5 MB a file, 400 MB, 1,200 files: Question 2) is counted apart from the game's own 20 MB / 50 files, in both directions, and `list()` shows the game's files unless asked for `{ room: 'module' }`. A picture whose SHA-256 the device already holds is used again, so a second module that shares a picture writes nothing. `pack()` (the table export) takes a module's picture only when the game refers to it.
+- **Start from a module.** Part of `mycharacters.js` (no other file may draw): the button `#lobby-module` opens a file chooser, `readModuleZip` reads it on the device, the linter runs, and a small panel shows title, credit, blurb and level; the party is the Solo party step's, or the module's own `pregens` (`modulePregens`, the whole party). **Start the game** calls `startFromModule`, which keeps the module, runs `startAdventure` and holds the new state for **the next solo transport**; it then taps the lobby's own Play solo, so the writer claim of app.js (`soloGuard`) comes first, as for any solo game, and nothing is written to the save until it is held. `localTransport` takes the held state once (within 60 seconds), in place of the saved game, clears the old game's copies to go back to, and saves from the start. A saved game on the device is replaced only after a second tap.
+- **Add a module.** `#dm-add-module` in the DM tools' solo section; the same read and panel, then `localTransport().addModule(read)`: keep, then `campaign { add }` with `ctx.server: true` set by the transport (as A2 said), outside the undo set, so the history is untouched and the party is not. A module whose `id` is already in the game is refused (an edition is A5's). `send` refuses a client's `campaign` action in its own words.
+- **`stage`.** `send` fills it from the modules the device keeps (`fillStage`) before the engine sees it, so what a client put in the fields the table fills is replaced; a missing module or item is the filler's own sentence. A `stage` sent in the instant after a reload waits for the modules to be read.
+- **Not in A4** (DEBT T172): the import dialog and report (A5), the panel (A6), editions and the alias choice, removing a module's files, modules in the export.
 
 ## Hostile file tests
 
