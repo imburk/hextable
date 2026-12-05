@@ -583,6 +583,53 @@ function upfall(s, t, f, ev) {
   if (!t.dead) fx.parts.push({ target: t.id, held: { q: t.pos.q, r: t.pos.r, z: t.pos.z ?? 0 } });
   lookAround(s, ev, [t]);
 }
+// The `levitate` step (Levitate; docs/specs/rules-expansion.md, "Build notes: Levitate"): one creature rises vertically up to 20 feet (to a ceiling's headroom if that is lower) and is held there by the lasting effect
+// (a `held` part, the Reverse Gravity one, with `gentle: true`). It is hurt by no fall and is not struck by a ceiling: it stops under it. Ending the spell lowers it gently (`ON.levitateEnd`).
+export const LEVITATE = 20;
+function levitate(s, t, f, ev) {
+  const fx = f.src.fx ? effectsOf(s).find((x) => x.id === f.src.fx) : null;
+  const note = (text) => ev.push({ type: 'manual', actor: f.actor, name: f.src.name, partial: true, text });
+  if (!fx || !s.map) return note(`${f.src.name} lifts ${t.name} into the air, which the engine cannot place on this map. The DM raises ${t.name} up to ${LEVITATE} feet and holds it there until the spell ends.`);
+  for (const q of fx.parts) if (q.held && q.target === t.id && !q.ended && !(q.held.q === t.pos.q && q.held.r === t.pos.r && q.held.z === (t.pos.z ?? 0))) q.ended = true;
+  if (t.dead || t.melded || fx.parts.some((q) => q.held && q.target === t.id && !q.ended)) return;
+  if (t.riding || t.rider) return note(`${t.name} is riding or being ridden and would be lifted, and the engine would part the pair. The DM raises ${t.name} up to ${LEVITATE} feet and holds it there until ${f.src.name} ends.`);
+  const from = { ...t.pos }, z0 = from.z ?? 0;
+  const ceiling = surfaces(s.map, from).find((x) => x.z > z0 + HEADROOM - 1e-9), stop = Math.min(z0 + LEVITATE, ceiling ? ceiling.z - HEADROOM : Infinity);
+  if (stop > z0 + 1e-9) {
+    t.pos = { q: from.q, r: from.r, z: stop };
+    ev.push({ type: 'moved', id: t.id, path: [from, { ...t.pos }], forced: true });
+  }
+  fx.parts.push({ target: t.id, held: { q: t.pos.q, r: t.pos.r, z: t.pos.z ?? 0 }, gentle: true });
+  lookAround(s, ev, [t]);
+}
+// The caster's change of altitude (`again: { time, shift: true }`, casting.js `againShift`): the held creature moves `dz` feet up (positive) or down in its own column. `levitateWhy` says why it cannot, or '' (it stays
+// above the surface under it, and under a ceiling by its headroom); it changes nothing. `levitateShift` does it.
+export function levitateWhy(s, t, dz) {
+  const z = t.pos.z ?? 0, now = z + dz;
+  if (dz > 0) { const c = surfaces(s.map, t.pos).find((x) => x.z > z + HEADROOM - 1e-9); if (c && now > c.z - HEADROOM + 1e-9) return `${t.name} can rise only to ${c.z - HEADROOM} feet there: a ceiling stops it.`; }
+  else { const sf = under(s.map, t.pos); if (!sf) return `The engine finds no surface under ${t.name}.`; if (now < sf.z - 1e-9) return `${t.name} can go down only to the surface under it, ${sf.z} feet.`; }
+  return '';
+}
+export function levitateShift(s, t, p, dz, ev) {
+  const from = { ...t.pos }, now = (from.z ?? 0) + dz;
+  t.pos = { q: from.q, r: from.r, z: now };
+  p.held = { q: t.pos.q, r: t.pos.r, z: now };
+  ev.push({ type: 'moved', id: t.id, path: [from, { ...t.pos }], forced: true });
+  lookAround(s, ev, [t]);
+}
+// The spell ends (a `held` part with `gentle`, durations.js `endPart`): a creature still where the spell put it floats down to the surface under it, with no fall and no damage; one moved by other means, or
+// held up by something else (its own flight, another spell), is the gravity pass's as ever.
+ON.levitateEnd = (s, ev, t, p) => {
+  if (t.dead || !s.map || !(p.held.q === t.pos.q && p.held.r === t.pos.r && p.held.z === (t.pos.z ?? 0))) return;
+  if (ground(s.map, t.pos) || aloft(s, t)) return;
+  const sf = under(s.map, t.pos);
+  if (!sf) return;
+  const from = { ...t.pos };
+  t.pos = { q: from.q, r: from.r, z: sf.z };
+  ev.push({ type: 'note', id: t.id, text: `${t.name} floats gently to the ground` });
+  ev.push({ type: 'moved', id: t.id, path: [from, { ...t.pos }], forced: true });
+  lookAround(s, ev, [t]);
+};
 // A counted repeat save (`ends.tally`, durations.js `tallied`) reached its failures: the ending's `onFails` condition steps are run on the creature as part of the same lasting effect, by the spell's
 // caster, so they end with it. `stays` marks what they put on it, to be kept if the spell runs its whole time under Concentration (durations.js `expire`).
 ON.tallyFail = (s, ev, fx, p, t) => {
@@ -3317,5 +3364,5 @@ export function grantItems(s, t, step, f, ev) {
   ev.push({ type: 'gear', id: t.id, item: `${count > 1 ? `${count} ` : ''}${CONTENT.items[item].name}`, pack: item, why: 'granted' });
   return true;
 }
-export const KIT = { endActs, seen: seenBy, resize, polymorph, meldInto, banishFrom, expelMelded, confuse, wardCheck, endWards, stabilise, shine, dispel, revive, hold, heldCondition, creatureType, whyNobody, evades, rollToHit, savingThrow, rerollSave, resistFailure, damage, dealt: dealtHit, heal, tempHp, condition, modifier, eachTurn, endSpell, arm, ward, command, imbue, grant: grantItems, judge, objectActor, objectStep, cutWall, sense, fall, push, runFrom, reveal, renew, teleport, bringAlong, bringClash, cure: cureK, abilityDrop: drainK, kill, breakConcentration, summon, overgrow: overgrowTiles, objects: objectsStep, upfall };
+export const KIT = { endActs, seen: seenBy, resize, polymorph, meldInto, banishFrom, expelMelded, confuse, wardCheck, endWards, stabilise, shine, dispel, revive, hold, heldCondition, creatureType, whyNobody, evades, rollToHit, savingThrow, rerollSave, resistFailure, damage, dealt: dealtHit, heal, tempHp, condition, modifier, eachTurn, endSpell, arm, ward, command, imbue, grant: grantItems, judge, objectActor, objectStep, cutWall, sense, fall, push, runFrom, reveal, renew, teleport, bringAlong, bringClash, cure: cureK, abilityDrop: drainK, kill, breakConcentration, summon, overgrow: overgrowTiles, objects: objectsStep, upfall, levitate };
 

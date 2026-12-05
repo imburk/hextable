@@ -117,6 +117,10 @@ export const STEPS = ['attack', 'save', 'damage', 'heal', 'tempHp', 'condition',
   // to the top of the cylinder or the first ceiling, hurt as in a fall if it strikes one, and is held there by the lasting effect until the spell ends (a `held` part). A spell that lasts, a cylinder with a range and a zone that goes off on `enter`.
   // docs/specs/rules-expansion.md, "Build notes: manual spells C1, Reverse Gravity (#939)".
   'upfall',
+  // `levitate: true` (Levitate): the creature it works on rises 20 feet (to just under a ceiling if that is lower) and is held there by the lasting effect (a `held` part with `gentle: true`: the same hold as `upfall`'s) with no
+  // damage; when the effect ends it floats gently to the surface under it. A Concentration spell aimed at one creature. The caster moves it later with `again: { time: "action", shift: true }`.
+  // docs/specs/rules-expansion.md, "Build notes: Levitate".
+  'levitate',
   // `wall: { panels: 10 }` (Wall of Stone): once for the cast, the caster's chosen straight, upright panels (`panels` of them, at most) are laid as walls on the map (map.js, a wall record with `from`, `hp`, `maxHp`, `ac`),
   // the creatures they cut are pushed to a side, and the walls go when the lasting effect ends (they stay if it runs its whole time under Concentration). A spell that lasts under Concentration, with a range.
   // docs/specs/rules-expansion.md, "Build notes: manual spells C2, Wall of Stone".
@@ -1073,6 +1077,7 @@ function lintSteps(steps, say, seen = { manual: false }, under = false, inMonste
       if (!seen.eachOk && step.forever !== true) say('a `banish` step is for a spell that lasts: the creature comes back when the lasting effect ends (or it is `forever`, a send that never returns)');
       if (step.home !== undefined && !(Array.isArray(step.home) && step.home.length >= 1 && step.home.every((x) => CREATURE_TYPES.includes(x)) && new Set(step.home).size === step.home.length)) say('`home` lists the creature types that do not return when the spell lasts its full time, each once');
     }
+    if (kind === 'levitate') { if (step.levitate !== true) say('`levitate` is true'); seen.levitate = true; }
     if (kind === 'upfall') { if (step.upfall !== true) say('`upfall` is true'); seen.upfall = true; }
     // `wall: { panels }` (Wall of Stone): in a spell that lasts, with a range; `panels` is how many panels the cast lays, 1 to 10.
     if (kind === 'wall') {
@@ -1433,7 +1438,7 @@ export const AGAIN_TIMES = ['action', 'bonus'], AGAIN_AIMS = ['new', 'same'];
 // attack bonus and level are the cast's. The three come together; `aim`, `open` and `move` are not for this form.
 const AGAIN_OWN = ['target', 'range', 'effects', 'higher'];
 // Steps a later action of its own may not hold: what a cast makes itself before its steps run, or needs named in the cast (engine/casting.js reads those from the `cast` action, and `again` has none of them).
-const LATER_NOT = [...CAST_MADE, 'counter', 'water', 'overgrow', 'objects', 'upfall', 'banish', 'cut', 'meld', 'revive'];
+const LATER_NOT = [...CAST_MADE, 'counter', 'water', 'overgrow', 'objects', 'upfall', 'levitate', 'banish', 'cut', 'meld', 'revive'];
 // A `banish` with `forever` (#1119: Dismissal) is the one that needs no lasting effect, so a later action may have it.
 const laterNot = (st, k) => k in st && !(k === 'banish' && st.forever === true);
 // The later action as a spell record of its own: the spell's identity and level, the later action's aim, range, steps and growth, and nothing else of the spell (no zone, no choice, no hit).
@@ -1478,7 +1483,7 @@ function lintAgain(e, say) {
   const g = e.again;
   if (g === undefined) return;
   if (!g || typeof g !== 'object' || Array.isArray(g)) return say('`again` is { time: "action" | "bonus", aim?: "new" | "same", open?: true }, or { time, target, range, effects, higher? } for steps and an aim of its own, or, on a spell with a zone, { time, move: feet }');
-  for (const k of Object.keys(g)) if (!['time', 'aim', 'open', 'move', 'moves', 'turn', 'unsaved', 'bolts', 'ends', 'other', ...AGAIN_OWN].includes(k)) say(`\`again.${k}\` is not something a later action has`);
+  for (const k of Object.keys(g)) if (!['time', 'aim', 'open', 'move', 'moves', 'turn', 'unsaved', 'bolts', 'ends', 'other', 'shift', ...AGAIN_OWN].includes(k)) say(`\`again.${k}\` is not something a later action has`);
   // `bolts: true` (Storm of Vengeance, #1198): the later action a zone phase's `bolts` opens. It stands alone: it is no action (it spends nothing), so it has no `time`, and the spell has a zone with a `phases` entry that has `bolts`.
   if (g.bolts !== undefined) {
     if (g.bolts !== true || Object.keys(g).length !== 1) say('`again.bolts` is true and stands alone: it is `again: { bolts: true }`');
@@ -1490,6 +1495,14 @@ function lintAgain(e, say) {
   if (g.aim !== undefined && !AGAIN_AIMS.includes(g.aim)) say(`\`again.aim\` is one of ${AGAIN_AIMS.join(', ')}`);
   if (!(isDuration(e.duration) && e.duration !== 'instant')) say('`again` is for a spell with a duration: the later action works while its lasting effect runs');
   if (!Array.isArray(e.effects) || !e.effects.some((st) => st && !('manual' in st))) say('`again` runs the spell\'s own steps again, so it needs a working step (not only `manual`)');
+  // `shift: true` (Levitate): the later action changes the height of the creature the spell holds in the air: a Magic action, `{ type: 'again', actor, effect, feet }` (engine/casting.js `againShift`). It stands alone, in a Concentration spell with a `levitate` step.
+  if (g.shift !== undefined) {
+    if (g.shift !== true || g.time !== 'action') say('`again.shift` is true, a Magic action: `again: { time: "action", shift: true }`');
+    if (Object.keys(g).some((k) => k !== 'time' && k !== 'shift')) say('`again.shift` stands alone: it has no `aim`, `open`, `move`, `moves`, `turn`, `unsaved`, `ends`, `other` or steps of its own');
+    let lifts = false; walkSteps(e.effects, (st) => { if (st && typeof st === 'object' && 'levitate' in st) lifts = true; });
+    if (!(lifts && e.concentration === true)) say('`again.shift` is for a Concentration spell with a `levitate` step: it moves the creature that step holds');
+    return;
+  }
   // Steps and an aim of its own (#1021): everything else about the form is `lintLater`'s.
   const own = AGAIN_OWN.some((k) => g[k] !== undefined);
   // `ends: true` (#1119, Dispel Evil and Good): taking the later action ends the spell, after its steps. `other: { target, range, effects, higher? }`: a second function, the same kind of later action as the first, chosen when it is taken
@@ -1648,6 +1661,8 @@ function lintSpell(e, say) {
   if (seen.objectsOutline && !(['cone', 'sphere', 'cube', 'cylinder'].includes(e.target?.area?.shape) && e.target.area.count === undefined && e.target.area.placed === undefined && e.duration !== 'instant' && e.concentration === true && e.zone === undefined)) say('an `objects: { outline }` step is for a spell with Concentration and no zone whose target is one cone, sphere, cube or cylinder');
   if (seen.overgrow && !(e.target?.area?.shape === 'sphere' && Number.isInteger(e.range) && e.range > 0 && e.duration === 'instant')) say('an `overgrow` step is for an instant spell whose target is a sphere aimed at a point within its range');
   // An `upfall` step is for a lasting spell laid out as a cylinder within range, whose zone goes off on `enter` (it takes in the creatures that come in later) and whose steps are that one step (the zone's own `effects` may say it alone, so a `manual` line is not repeated at each entry).
+  // A `levitate` step is for a Concentration spell aimed at one creature, with no zone: the creature is held for as long as the effect lasts.
+  if (seen.levitate && !(e.concentration === true && isDuration(e.duration) && e.duration !== 'instant' && e.target?.creature && !e.target.area && (e.target.creature.count ?? 1) === 1 && e.zone === undefined && e.higher?.targets === undefined && e.higher?.slot?.targets === undefined)) say('a `levitate` step is for a Concentration spell aimed at one creature (`target.creature.count` 1, no `higher.targets`), with no zone');
   if (seen.upfall && !(e.target?.area?.shape === 'cylinder' && Number.isInteger(e.range) && e.range > 0 && isDuration(e.duration) && e.duration !== 'instant' && e.concentration === true && e.zone?.on?.includes?.('enter') && (e.zone.effects === undefined || (e.zone.effects.length === 1 && e.zone.effects[0]?.upfall === true)) && e.effects.filter((st) => !(st && 'manual' in st)).length === 1)) say('an `upfall` step is the only working step (a `manual` one may stand beside it) of a Concentration spell whose target is a cylinder aimed at a point within its range, with a zone that goes off on `enter`');
   // A spell aimed at the dead has a revive step, and a revive step is for a spell aimed at the dead (a creature that is up has nothing to revive).
   if (e.target?.creature?.dead === true && !seen.revive) say('a spell aimed at a dead creature (`target.creature.dead`) needs a `revive` step');
@@ -4071,7 +4086,7 @@ export function budgetTable(packs, limits = HOMEBREW_LIMITS) {
 const STEP_KEYS = {
   attack: ['kind', 'bonus', 'advantageIf', 'onHit', 'onMiss'], save: ['dc', 'around', 'half', 'advantageIf', 'types', 'onFail', 'onSuccess'], damage: ['type', 'times', 'onZero', 'onKill', 'withHit'],
   heal: ['addMod', 'atLeast'], tempHp: ['addMod', 'atLeast'], condition: ['ends', ...HOLD_KEYS, 'whileIn', 'cureSave'], modifier: ['ends', 'to', 'whileCond'], confuse: ['ends'], move: ['dir', 'largest', 'reaction'], fall: [], set: ['of', 'from'],
-  reveal: [], resource: [], counter: [], teleport: ['see', 'blocked', 'familiarity', 'bring'], cure: [], kill: [], remains: [], endConcentration: [], maxHp: [], abilityDrop: [], imbue: [], grant: [], stabilize: [], resize: [], polymorph: ['cr', 'types', 'not', 'size', 'keep', 'early'], meld: [], banish: ['home', 'forever'], light: ['replaces'], dispel: ['dc', 'zones'], revive: ['within', 'unit'], eachTurn: ['atZero'], afterEnd: [], extraAction: [], bonusAct: [], endSpell: [], release: [], arm: [], endSpell: [], command: [], ward: [], sense: ['feet'], cut: [], water: [], overgrow: [], objects: [], wall: [], upfall: [],
+  reveal: [], resource: [], counter: [], teleport: ['see', 'blocked', 'familiarity', 'bring'], cure: [], kill: [], remains: [], endConcentration: [], maxHp: [], abilityDrop: [], imbue: [], grant: [], stabilize: [], resize: [], polymorph: ['cr', 'types', 'not', 'size', 'keep', 'early'], meld: [], banish: ['home', 'forever'], light: ['replaces'], dispel: ['dc', 'zones'], revive: ['within', 'unit'], eachTurn: ['atZero'], afterEnd: [], extraAction: [], bonusAct: [], endSpell: [], release: [], arm: [], endSpell: [], command: [], ward: [], sense: ['feet'], cut: [], water: [], overgrow: [], objects: [], wall: [], upfall: [], levitate: [],
   summon: SUMMON_STEP_KEYS.filter((k) => k !== 'summon'), manual: [], glyph: [], portal: [], noCast: [],
 };
 // Why a key a reader might expect is not one (the sentence follows "is not something ... has").
@@ -4118,7 +4133,7 @@ const SHAPES = {
   value: { what: 'a modifier value', keys: [...AMOUNT_KEYS, 'rolled', 'base', 'ability', 'speed'] },
   scope: { what: 'a scope', keys: ['skill', 'ability', 'condition', 'tool', 'sense', 'surface'] },
   ends: { what: 'an ending', keys: ['on', 'after', 'of', 'by', 'save', 'at', 'dc', 'orDamaged', 'keeps', 'whole', 'tally', 'onFails', 'stays'] },
-  again: { what: 'a spell\'s later action', keys: ['time', 'aim', 'open', 'move', 'moves', 'turn', 'unsaved', 'bolts', 'target', 'range', 'effects', 'higher', 'ends', 'other'] },
+  again: { what: 'a spell\'s later action', keys: ['time', 'aim', 'open', 'move', 'moves', 'turn', 'shift', 'unsaved', 'bolts', 'target', 'range', 'effects', 'higher', 'ends', 'other'] },
   other: { what: 'a spell\'s second later action', keys: ['target', 'range', 'effects', 'higher'] },
   higher: { what: 'casting higher', keys: ['level', 'targets', 'slot', 'range', 'duration'] },
   slot: { what: 'casting with a higher slot', keys: ['damage', 'heal', 'tempHp', 'times', 'targets', 'value', 'hours', 'size', 'allDamage'] },
@@ -4686,7 +4701,7 @@ export const HOMEBREW_TYPES = Object.freeze({
   scope: { skill: 's', ability: 's', condition: 's', tool: 's', sense: 's', surface: 's' },
   ends: { on: 's', after: 's', of: 's', by: 's', save: 's', at: 's', dc: 'i', orDamaged: 'b', keeps: 'b', whole: 'b', tally: 'i', onFails: 'a', stays: 'b' },
   higher: { level: 'o', targets: 'o', slot: 'o', range: 'o', duration: 'o' },
-  again: { time: 's', aim: 's', open: 'b', move: 'i', moves: 'b', turn: 'b', unsaved: 'b', bolts: 'b', target: 'o', range: 'i|s', effects: 'a', higher: 'o', ends: 'b', other: 'o' },
+  again: { time: 's', aim: 's', open: 'b', move: 'i', moves: 'b', turn: 'b', shift: 'b', unsaved: 'b', bolts: 'b', target: 'o', range: 'i|s', effects: 'a', higher: 'o', ends: 'b', other: 'o' },
   other: { target: 'o', range: 'i|s', effects: 'a', higher: 'o' },
   slot: { damage: 'd', heal: 'd', tempHp: 'd', times: 'i', targets: 'i', value: 'i', hours: 'i', size: 'i', allDamage: 'b' },
   choice: { of: 's', from: 's[]' },
@@ -4748,7 +4763,7 @@ export const HOMEBREW_TYPES = Object.freeze({
   'step.move': { move: 'i|s', dir: 's', largest: 's', reaction: 'b' }, 'step.fall': { fall: 'i|s' }, 'step.set': { set: 's', of: 's', from: 's' }, 'step.reveal': { reveal: 's' }, 'step.resource': { resource: 's' },
   'step.counter': { counter: 's' }, 'step.teleport': { teleport: 'i', see: 'b', blocked: 'a', familiarity: 's', bring: 'o' }, 'step.cure': { cure: 's[]' }, 'step.kill': { kill: 'b' }, 'step.remains': { remains: 's' },
   'step[]': { '*': 'o' },
-  'step.endConcentration': { endConcentration: 'b' }, 'step.imbue': { imbue: 'o' }, 'step.noCast': { noCast: 'o' }, 'step.grant': { grant: 'o' }, 'step.stabilize': { stabilize: 'b' }, 'step.resize': { resize: 's' }, 'step.polymorph': { polymorph: 's', cr: 'n', types: 's[]', not: 's[]', size: 's', keep: 's[]', early: 'b' }, 'step.light': { light: 'o', replaces: 'b' }, 'step.dispel': { dispel: 'i', dc: 'i', zones: 'id[]' }, 'step.revive': { revive: 'i|s', within: 'i', unit: 's' }, 'step.eachTurn': { eachTurn: 'a', atZero: 'b' }, 'step.afterEnd': { afterEnd: 'a' }, 'step.extraAction': { extraAction: 'a' }, 'step.bonusAct': { bonusAct: 's[]' }, 'step.endSpell': { endSpell: 'b' }, 'step.release': { release: 'b' }, 'step.arm': { arm: 'o' }, 'step.command': { command: 's' }, 'step.ward': { ward: 's' }, 'step.sense': { sense: 's', feet: 'i' }, 'step.cut': { cut: 'i' }, 'step.meld': { meld: 'b' }, 'step.banish': { banish: 'b', home: 's[]', forever: 'b' }, 'step.water': { water: 'o' }, 'step.overgrow': { overgrow: 'b' }, 'step.objects': { objects: 'o' }, 'step.wall': { wall: 'o' }, 'step.glyph': { glyph: 's' }, 'step.portal': { portal: 'b' }, 'step.upfall': { upfall: 'b' }, 'step.confuse': { confuse: 'b', ends: 'o' }, 'step.manual': { manual: 's' },
+  'step.endConcentration': { endConcentration: 'b' }, 'step.imbue': { imbue: 'o' }, 'step.noCast': { noCast: 'o' }, 'step.grant': { grant: 'o' }, 'step.stabilize': { stabilize: 'b' }, 'step.resize': { resize: 's' }, 'step.polymorph': { polymorph: 's', cr: 'n', types: 's[]', not: 's[]', size: 's', keep: 's[]', early: 'b' }, 'step.light': { light: 'o', replaces: 'b' }, 'step.dispel': { dispel: 'i', dc: 'i', zones: 'id[]' }, 'step.revive': { revive: 'i|s', within: 'i', unit: 's' }, 'step.eachTurn': { eachTurn: 'a', atZero: 'b' }, 'step.afterEnd': { afterEnd: 'a' }, 'step.extraAction': { extraAction: 'a' }, 'step.bonusAct': { bonusAct: 's[]' }, 'step.endSpell': { endSpell: 'b' }, 'step.release': { release: 'b' }, 'step.arm': { arm: 'o' }, 'step.command': { command: 's' }, 'step.ward': { ward: 's' }, 'step.sense': { sense: 's', feet: 'i' }, 'step.cut': { cut: 'i' }, 'step.meld': { meld: 'b' }, 'step.banish': { banish: 'b', home: 's[]', forever: 'b' }, 'step.water': { water: 'o' }, 'step.overgrow': { overgrow: 'b' }, 'step.objects': { objects: 'o' }, 'step.wall': { wall: 'o' }, 'step.glyph': { glyph: 's' }, 'step.portal': { portal: 'b' }, 'step.upfall': { upfall: 'b' }, 'step.levitate': { levitate: 'b' }, 'step.confuse': { confuse: 'b', ends: 'o' }, 'step.manual': { manual: 's' },
   arm: { damage: 's', type: 's', addMod: 'b', time: 's', range: 'i' },
   water: { mode: 's', by: 'i', size: 'i' },
   wall: { panels: 'i' },

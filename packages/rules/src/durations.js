@@ -17,7 +17,7 @@
 //          { target, turn: { steps, src } } (an `eachTurn` step: what the effect runs on the creature at the start of each of its turns, effects.js `turnSteps`;
 //          never sent to players), { target, banish: { home, full? } } (a `banish` step: Banishment; the creature's `melded` mark, with `banish: true`, names this effect; ending the effect brings it back, see `ON.banishEnd`; `home` lists the creature types that stay away when the effect ran its whole time, `full` is set when it did), { target, meld: true } (a `meld` step: Meld into Stone; the creature's `melded` mark names this effect, and ending the effect
 //          brings it out of the stone: see `ON.meldEnd`), { target, light: true } (a light it gave to carry), { target, size: { was, now } } (a size it gave: Enlarge/Reduce), { target, wall: { map, ids, kept } } (walls a `wall` step raised: Wall of Stone; ending the effect takes the ones still standing off the map, `endWall`, and a spell held to its full time keeps them, `expire`), { target, water: { mode, map, level, cells: { key: { was, now } } } } (water a `water` step changed: Control Water; `target` is the caster, and
-//          ending the effect puts the water back, tides.js `endWater`), { target, wall: { map, ids, kept } } (walls a `wall` step raised: Wall of Stone; ending the effect takes the ones still standing off the map, `endWall`, and a spell held to its full time keeps them, `expire`), { target, held: { q, r, z } } (an `upfall` step: Reverse Gravity; the creature hovers at that place while the part stands and it is still there, `held` in engine/world.js, and falls when the effect ends: nothing is undone here, the gravity pass drops it), or { target, temp: true }, or { target, summon: true }, or { target, bond: true } (stage C5b: what keeps a
+//          ending the effect puts the water back, tides.js `endWater`), { target, wall: { map, ids, kept } } (walls a `wall` step raised: Wall of Stone; ending the effect takes the ones still standing off the map, `endWall`, and a spell held to its full time keeps them, `expire`), { target, held: { q, r, z }, gentle? } (an `upfall` step: Reverse Gravity; a `levitate` step adds `gentle: true`: ending the part lowers the creature to the surface under it, `ON.levitateEnd`, with no fall; the creature hovers at that place while the part stands and it is still there, `held` in engine/world.js, and falls when the effect ends: nothing is undone here, the gravity pass drops it), or { target, temp: true }, or { target, summon: true }, or { target, bond: true } (stage C5b: what keeps a
 //          raised creature under control). `born` names the turn it was made in (turnKey).
 // A `summon` part is the creature a spell made (docs/specs/companions.md, Decision 4): its bond names the
 // effect (`bond.fx`), and once the part has ended, or the effect has, the creature vanishes ('ended'). Ending
@@ -80,7 +80,7 @@ export function startEffect(s, { name, spell, source, conc, duration, level, her
 // Things this module cannot do itself because they need the engine's placing and zones (engine/resolve.js sets them when it loads): a creature merged
 // with stone comes out of it (`meldEnd(s, ev, creature, melded)`), at the place it went in or the nearest one free; a creature sent to a demiplane (a `banish` step) comes back the same way
 // (`banishEnd(s, ev, creature, melded, part.banish)`).
-export const ON = { tallyFail: null, meldEnd: null, banishEnd: null, sizeEnd: null, breath: null, endGlyph: null, after: null, noCast: null };
+export const ON = { tallyFail: null, meldEnd: null, banishEnd: null, sizeEnd: null, breath: null, endGlyph: null, after: null, noCast: null, levitateEnd: null };
 // The creature whose turn is just starting, while its turn-start endings are run (`boundary`): an effect that ends then has ended at the start of that turn (`afterEnd`: "until the end of its next turn" is this one).
 let starting = null;
 // Creatures that are leaving the game or the map while their effects are ended (DM `remove`, `settleSeen`): an `afterEnd` step is not run on one (it would start an effect on a creature about to be gone).
@@ -151,6 +151,8 @@ export function endPart(s, ev, fx, p) {
   if (p.banish && t?.melded?.fx === fx.id) { const m = t.melded; delete t.melded; if (!t.dead) ON.banishEnd?.(s, ev, t, m, p.banish); }
   // A size it gave goes back (a `resize` step: Enlarge/Reduce): what it was, if the creature is still the size the effect left it; engine/world.js `sizeEnd` says whether there is room.
   if (p.size && t) ON.sizeEnd?.(s, ev, t, p.size.was, p.size.now, fx.name);
+  // A creature a Levitate spell held up floats gently down (a `held` part with `gentle`): nothing falls, no damage (resolve.js `ON.levitateEnd`).
+  if (p.held && p.gentle && t) ON.levitateEnd?.(s, ev, t, p);
   // Water it changed goes back (a `water` step: Control Water): a flood comes down, a trench fills in (tides.js).
   if (p.water) endWater(s, ev, fx, p.water);
   // The panels of a wall it raised come down (a `wall` step: Wall of Stone), or stay as ordinary walls if it ran its whole time.
