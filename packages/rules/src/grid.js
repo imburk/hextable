@@ -349,6 +349,29 @@ export function squareBlock(from, toward, n, q0, q1, r0, r1, fits) {
   return best && sqRange({ q: best.q0, r: best.r0 }, n - 1).filter((h) => inBox(best, h));
 }
 
+// The stretch of a straight line that lies inside one cell (Wind Wall's line rule, docs/specs/rules-expansion.md, "Build notes: Wind Wall's barrier"): the segment from point `p` to point `q`
+// (feet, as `G.center` gives them) cut to the cell's own shape, a hex or a square (`G.corners`, both convex). Returns [t0, t1], the fractions of the way from `p` to `q` where the line enters and leaves
+// the cell, or null if it misses it. A line that only touches a corner or runs along a side gives t0 = t1 or an edge-width stretch: callers that need the line to "enter" the cell test the length
+// `(t1 - t0) * |pq|` against a small number of feet (`ENTERS`).
+export const ENTERS = 0.05;
+export function clipToCell(G, p, q, cell) {
+  const c = G.corners(cell), n = c.length, dx = q[0] - p[0], dy = q[1] - p[1];
+  let area = 0;
+  for (let i = 0; i < n; i++) { const a = c[i], b = c[(i + 1) % n]; area += a[0] * b[1] - b[0] * a[1]; }
+  const sign = area >= 0 ? 1 : -1;
+  let t0 = 0, t1 = 1;
+  for (let i = 0; i < n; i++) {
+    const a = c[i], b = c[(i + 1) % n], ex = b[0] - a[0], ey = b[1] - a[1];
+    // Inside is on the left of each side when the corners run anticlockwise (`sign`): f(t) = at + bt * t is not negative inside.
+    const at = sign * (ex * (p[1] - a[1]) - ey * (p[0] - a[0])), bt = sign * (ex * dy - ey * dx);
+    if (Math.abs(bt) < 1e-12) { if (at < 0) return null; continue; }
+    const t = -at / bt;
+    if (bt > 0) t0 = Math.max(t0, t); else t1 = Math.min(t1, t);
+    if (t0 > t1) return null;
+  }
+  return [t0, t1];
+}
+
 // The grid a map is drawn on (Decision 1): squares if the map says so, hexes otherwise (every map
 // before format 2 is a hex map). The linter refuses square maps until task S6, so no map in play
 // is square yet.

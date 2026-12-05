@@ -12,7 +12,7 @@ import { CONTENT, TILES } from '../content/index.js';
 import { SIZES } from '../content/sizes.js';
 import { SIZES as SIZE_LIST } from '../content/schema.js';
 import { actTime, ARENA_RADIUS, ask, blocked, clear, control, current, ent, fail, fighters, fleetFree, fleetOf, hostile, inFight, less, living, mountOf, need, payAction, riderOf, spot, steering, turnBudget, unblocked, up } from './shared.js';
-import { circlesFor, shellSeen, shellsFor, creatureType, airspace, aloft, flies, held, along, beyond, footingOf, dragBlocked, draggedBy, landingFits, pullFeet, riderLanding, below, carry, fitsOn, partnerOf, byMarch, KEEP_UP, peril, captureSlots, frameOf, presetSlots, SHAPES, slotPoint, slotsFor, validSlot, walkFace, feetLeft, findable, findDC, inItsFight, joinEncounter, lookAround, moveOptions, NOTICE_FEET, objectName, objectZ, reveal, route, setObject, trailOf, unfollow, unhide, passes } from './world.js';
+import { circlesFor, windBinds, shellSeen, shellsFor, creatureType, airspace, aloft, flies, held, along, beyond, footingOf, dragBlocked, draggedBy, landingFits, pullFeet, riderLanding, below, carry, fitsOn, partnerOf, byMarch, KEEP_UP, peril, captureSlots, frameOf, presetSlots, SHAPES, slotPoint, slotsFor, validSlot, walkFace, feetLeft, findable, findDC, inItsFight, joinEncounter, lookAround, moveOptions, NOTICE_FEET, objectName, objectZ, reveal, route, setObject, trailOf, unfollow, unhide, passes } from './world.js';
 import { abilityCheck, condition, passive } from './rolls.js';
 import { difficultAt, inShell, shellsOf, staleCharges } from '../terrain.js';
 import { endEffect } from '../durations.js';
@@ -753,6 +753,13 @@ function moveOn(s, a, ctx, ev, own) {
         const names = dragging.map((d) => d.t.name).join(' and ');
         if (moveOptions(refusing, e, { unchecked: true }).get(tk)?.canStop) fail(`${e.name} can't drag ${names} that way.`);
         if (moveOptions(refusing, e, { aerial: true, unchecked: true }).get(tk)?.canStop) fail(`The engine drags along the ground only. Release ${names} first, or the DM moves both.`);
+      }
+      // Wind Wall: a place only a wall stands in the way of is refused as that, for a Small or smaller flyer or a creature in gaseous form (world.js `windBinds`). The words name the mover and the wall that bars the place
+      // (found by binding each wall alone), the wall's spell name and nothing else: never its caster, who may be hidden.
+      const winded = windBinds(s, e);
+      if (winded && moveOptions(refusing, e, { dive: true, through: true, unwinded: true }).get(tk)?.canStop) {
+        const bar = winded.walls.find((g) => !moveOptions(refusing, e, { dive: true, through: true, windOnly: g }).get(tk)?.canStop) ?? winded.walls[0];
+        fail(`${bar.fx.name} keeps ${e.name} from passing through it${winded.gas ? ' in gaseous form' : ': it is a Small or smaller flyer'}.`);
       }
       // Antilife Shell: a place only the aura stands in the way of is refused as that (a hidden caster's shell is not in `moveOptions`: it would tell the player something is there).
       // Magic Circle likewise, for a circle the party can know of (`circlesFor`): the refusal names the creature that moves and the circle, never anything inside it.

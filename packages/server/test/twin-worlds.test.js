@@ -5839,3 +5839,68 @@ test("calm emotions (indifference): the hidden Humanoid is taken out of the game
 test("calm emotions (indifference): the caster ends the spell that named a hidden Humanoid to the DM: sent the same as with nobody there", () => { calmChecked("indifference", "alive", true); });
 test("calm emotions (immunity): the caster ends the spell that had parts on a hidden Humanoid: sent the same as with nobody there", () => { calmChecked("immunity", "alive", true); });
 test("calm emotions (immunity): the hidden Humanoid that carries its parts is taken out of the game by the DM: sent the same as with nobody there", () => { calmChecked("immunity", "gone"); });
+
+// ---- Wind Wall (#1355): a wall binds all its cells whoever cast it, so what the players are sent does not depend on the caster ----
+// The wall stands in a region nobody has explored, between the party's archer and its target. A shot across it is deflected, and the players are told so: the wall's name, never the caster's. The caster is the one thing that differs:
+// hidden (against a caster who is gone), and known and then hidden (against a caster who is gone by then). Were the wall's binding to follow what the party knows of its caster, the hidden worlds would roll the shot and the
+// plain ones would deflect it. (The cast of a hidden creature is laid by hand: a harmful cast is not a thing the DM can make for it, it would start the fight and show it.)
+const windField = (w) => {
+  const s = w.state;
+  for (const id of Object.keys(s.entities)) if (s.entities[id].side !== "party") delete s.entities[id];
+  for (const k of Object.keys(s.map.levels[0].tiles)) s.map.levels[0].tiles[k] = { t: "grass" };
+  s.map.regions.push({ id: "vault", name: "The vault", level: s.map.levels[0].id, hexes: Object.keys(s.map.levels[0].tiles).filter((k) => Math.abs(Number(k.split(",")[0])) <= 1), revealed: false });
+  w.must({ type: "setting", key: "autoEngage", value: false });
+  for (const [id, q, r] of [["rogue", -3, 0], ["fighter", -6, 3], ["cleric", -6, 4], ["wizard", -6, 5]]) w.must({ type: "place", actor: id, to: { q, r } });
+  Object.assign(s.entities.rogue, { owner: w.ids.Pat, ownerName: "Pat" });
+  w.must({ type: "spawn", monster: "goblin-warrior", at: { q: 3, r: 0 }, name: "Gob" });
+  Object.assign(byName(w, "Gob"), { hp: 900, maxHp: 900 });
+};
+// The caster, spawned (hidden or in plain sight) with the wall laid by hand as the cast lays it: the zone, ten spaces at q = 0.
+const windCaster = (hidden) => (w) => {
+  w.must({ type: "spawn", monster: "goblin-warrior", at: { q: 12, r: 0 }, name: "Ghost", ...(hidden ? { hidden: true } : {}) });
+  const g = byName(w, "Ghost"), sp = SPELLS["wind-wall"].def, s = w.state;
+  Object.assign(g, { hp: 500, maxHp: 500 });
+  const fx = startEffect(s, { name: "Wind Wall", spell: "wind-wall", source: g.id, conc: true, duration: "1 minute", level: 3 });
+  fx.parts.push({ target: g.id, ends: { on: "concentration" } });
+  const path = Array.from({ length: 10 }, (_, i) => ({ q: 0, r: i - 5 }));
+  fx.zone = { area: { ...sp.target.area, wind: true }, on: [], hexes: path.map(H.col), origin: { q: 0, r: -5, z: 0 }, spare: [], steps: structuredClone(sp.effects), src: { name: "Wind Wall" }, last: {} };
+};
+const goneCaster = (w) => { delete w.state.entities[byName(w, "Ghost").id]; };      // the wall stays; its caster is not in the game
+const windShot = [
+  { by: "dm", act: { type: "startEncounter", center: { q: 0, r: 0 }, radius: 7 } },
+  (w) => { while (current(w.state) !== "rogue") w.must({ type: "endTurn", actor: current(w.state) }); },
+  { by: "Pat", act: (w) => ({ type: "attack", actor: "rogue", target: byName(w, "Gob").id, attack: "shortbow" }) },
+  { by: "Pat", act: { type: "say", as: "rogue", text: "Anything?" } },
+];
+const windSeen = (r) => {
+  const sent = JSON.stringify(r.hidden.raw.Pat).replace(/\\+"/g, '"');
+  assert.ok(!sent.includes("Ghost"), "Pat was sent nothing of the caster");
+  assert.ok(sent.includes("deflected upward by Wind Wall"), "Pat was told the shot was deflected, by the wall");
+  assert.ok(!sent.includes('"type":"attack","why":[]'), "and it was not rolled as with no wall");
+};
+test("wind wall: a party archer shooting across the wall of a hidden caster, in a region nobody has explored, is sent the same as with the caster gone", () => {
+  const r = twin({
+    players: ["Pat"],
+    setup(w) { windField(w); w.putIn(); },
+    steps: windShot,
+  }, { hide: windCaster(true), plain: (w) => { windCaster(true)(w); goneCaster(w); } });
+  windSeen(r);
+});
+test("wind wall: a caster the party knew of that hides after the wall is up changes nothing of what a player is sent, against a caster who is gone by then", () => {
+  const r = twin({
+    players: ["Pat"],
+    setup(w) { windField(w); windCaster(false)(w); w.putIn(); },
+    steps: [
+      { by: "dm", act: { type: "startEncounter", center: { q: 0, r: 0 }, radius: 7 } },
+      (w) => { while (current(w.state) !== "rogue") w.must({ type: "endTurn", actor: current(w.state) }); },
+      { by: "Pat", act: (w) => ({ type: "attack", actor: "rogue", target: byName(w, "Gob").id, attack: "shortbow" }) },
+      (w) => { w.must({ type: "endTurn", actor: "rogue" }); },
+      (w) => { while (current(w.state) !== "rogue") w.must({ type: "endTurn", actor: current(w.state) }); },
+      { by: "Pat", act: (w) => ({ type: "attack", actor: "rogue", target: byName(w, "Gob").id, attack: "shortbow" }) },
+      { by: "Pat", act: { type: "say", as: "rogue", text: "Anything?" } },
+    ],
+  }, { hide: (w) => { byName(w, "Ghost").hidden = true; }, plain: goneCaster, at: 3 });
+  const sent = JSON.stringify(r.hidden.raw.Pat).replace(/\\+"/g, '"');
+  assert.ok(sent.split("deflected upward by Wind Wall").length - 1 >= 2, "both shots were deflected, by the wall: the one with its caster in plain sight and the one after it hid");
+  assert.ok(!sent.includes('"type":"attack","why":[]'), "neither was rolled as with no wall");
+});

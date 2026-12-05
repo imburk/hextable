@@ -535,10 +535,11 @@ export const spells3 = [
     time: "action", range: 120, components: ["v", "s", "m"],
     duration: "1 minute", concentration: true, ritual: false,
     target: {"area": {"shape": "line", "size": 50, "width": 5, "height": 15, "placed": true, "path": true}},
-    effects: [{"save": "str", "half": true, "onFail": [{"damage": "4d8", "type": "bludgeoning"}]}],
+    zone: {"on": [], "atCast": true, "wind": true},
+    effects: [{"save": "str", "half": true, "onFail": [{"damage": "4d8", "type": "bludgeoning"}]}, {"manual": "Wind Wall: the engine keeps the wall for the spell's duration, makes an Ammunition or thrown weapon's ranged attack across it below its top (15 feet) miss, and keeps a Small or smaller creature that has a Fly Speed (even while it walks: the DM lets one through that should pass) and a creature under Gaseous Form from entering it. It does this in every space of the wall, whoever cast it and whatever the party can see. The DM applies the rest: fog, smoke and other gases kept at bay, loose lightweight objects that fly upward, objects Small or smaller that cannot pass, boulders and siege engines (not deflected), a creature's attack the engine cannot tell is an ordinary projectile (a hurled rock, a spine, a spit: it is rolled as usual and the DM is told), and a creature pushed or pulled into the wall."}],
     kinds: ["damage", "control", "utility"],
     roll: "save:str",
     tier: "assist", checked: true,
-    text: "A wall of strong wind up to 50 feet long, 15 feet high and 1 foot thick appears for up to a minute: each creature in its area makes a Strength save, taking 4d8 bludgeoning damage on a failure or half on a success. The wall can take any shape along the ground: the caster names its spaces one beside the next (or leaves them out for a straight wall) and the engine rolls the save for those in them. The DM handles the rest of it: it keeps out gas, smoke and fog, stops Small or smaller flyers and objects, deflects ordinary projectiles upward, and blocks gaseous creatures.",
+    text: "A wall of strong wind up to 50 feet long, 15 feet high and 1 foot thick, along any path of spaces the caster names (or straight), for up to a minute of Concentration. Each creature in it as it appears makes a Strength save: 4d8 bludgeoning, half on a success. An arrow, bolt or thrown weapon launched across it below its top misses (not a spell attack). A Small or smaller creature with a Fly Speed (even walking) or a gaseous one cannot enter it, whoever cast it. The DM handles gas and fog, loose objects, a monster's ranged attack that may be a projectile, boulders, and anything pushed in.",
   },
 ];
