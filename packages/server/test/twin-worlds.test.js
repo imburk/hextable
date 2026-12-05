@@ -5722,3 +5722,44 @@ test("reroll: a hidden foe with Heroic Inspiration set to ask, on a save it fail
   assert.ok(!byName(hidden.w, "Ghost").inspired, "and the DM's answer spent it");
   for (const who of ["Pat", "Sam"]) { const raw = JSON.stringify(hidden.raw[who]); for (const bad of ["Ghost", "heroic-inspiration", "reactionAsked", "\"waiting\":true", "reroll"]) assert.ok(!raw.includes(bad), `${who} was sent ${bad}`); }
 });
+
+// ---- adventure modules (docs/specs/adventure-module.md, Decisions 3 and 8; stage A2): an encounter staged and not revealed ----
+// Both worlds hold the same module in the campaign (the table's `campaign { add }`, outside any player's reach). In the hidden world the DM stages
+// one of its encounters, a hidden goblin far from the party, alive or dead; in the plain one the DM adds a hidden goblin and it is taken away again
+// (a burn: one action, the same id spent, nothing left, and nothing of a module). Players guess at the encounter and at the creature, the DM edits
+// the encounter and retires the module and brings it back: every player is sent the same bytes. (The `staged` event and the step's label are the
+// DM's: with either sent to players, this fails.)
+const MODULE = { alias: "mill", id: "mill", version: 1, hash: `sha256:${"0".repeat(64)}`, title: "The Mill", by: "Tests", licence: { name: "CC0-1.0", attribution: "Tests." } };
+const AMBUSH = { type: "stage", encounter: "mill/ambush", name: "The ambush", creatures: [{ monster: "goblin-warrior", at: { q: 8, r: -6 }, hidden: true }] };
+const staged = (state) => twin({
+  players: ["Pat", "Sam"],
+  setup(w) {
+    const s = w.state;
+    const r = apply(s, { type: "campaign", add: MODULE }, { role: "dm", server: true });
+    assert.ok(r.ok, r.error);
+    w.must({ type: "setting", key: "autoEngage", value: false });
+    Object.assign(s.entities.fighter, { owner: w.ids.Pat, ownerName: "Pat" });
+    Object.assign(s.entities.rogue, { owner: w.ids.Sam, ownerName: "Sam" });
+  },
+  steps: [
+    { by: "Pat", act: { ...AMBUSH, again: true } },                                                        // a player cannot stage: the same words
+    { by: "Pat", act: { type: "attack", actor: "fighter", target: "m11" } },                               // a staged goblin's id, guessed
+    { by: "Sam", act: { type: "prep", module: "mill", item: "encounters/ambush", set: { tactics: "x" } } },
+    { by: "Pat", act: { type: "move", actor: "fighter", to: { q: -5, r: 2 } } },
+    { by: "dm", act: { type: "prep", module: "mill", item: "encounters/ambush", set: { tactics: "They wait for nightfall." } } },
+    { by: "dm", act: { type: "retire", module: "mill" } },
+    { by: "dm", act: { type: "retire", module: "mill", back: true } },
+    { by: "dm", send: { t: "undo" } },
+  ],
+}, {
+  hide: (w) => {
+    w.must(AMBUSH);
+    const gobs = Object.values(w.state.entities).filter((e) => e.enc === "mill/ambush");
+    assert.equal(gobs.length, 1);
+    assert.ok(gobs.every((g) => unknown(w.state, g)), "the staged goblin is unknown to the party");
+    if (state === "dead") for (const g of gobs) Object.assign(g, { hp: 0, dead: true });
+  },
+  plain: (w) => burn(w),
+});
+test("adventure: an encounter of a module staged and not revealed (alive) is sent to players the same as none", () => { staged("alive"); });
+test("adventure: an encounter of a module staged and not revealed (dead) is sent to players the same as none", () => { staged("dead"); });
