@@ -341,8 +341,11 @@ test("why an effect ended is not told in words that name a creature it was on th
   fx.parts.push({ target: w, cond: "poisoned" }, { target: "fighter", cond: "prone" });
   s.entities[w].cond.poisoned = { source: "wizard", effect: fx.id }; s.entities.fighter.cond.prone = { effect: fx.id };
   hide(s, w);
+  // The DM's remove no longer ends a whole effect for a part on the creature (#1346); an end worded as it once was (here, the effect's own caster) is told as below.
   const r = ok(apply(s, { type: "remove", actor: w }, DM));
-  const end = viewEvents(r.events, s, U1).find((e) => e.type === "effectEnd");
+  assert.ok(!r.events.some((e) => e.type === "effectEnd"), "removing it takes only its part");
+  const events = [{ type: "effectEnd", fx: fx.id, name: "Hex", source: "wizard", targets: ["fighter", w], why: "Zorblax left" }];
+  const end = viewEvents(events, s, U1).find((e) => e.type === "effectEnd");
   assert.ok(end, "the end is told: it was on the fighter");
   assert.equal(end.source, "wizard");
   assert.ok(!json(viewEvents(r.events, s, U1)).includes("Zorblax"), "the hidden creature is not named");

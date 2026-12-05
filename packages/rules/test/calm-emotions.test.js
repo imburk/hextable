@@ -247,3 +247,27 @@ test("the DM's remove takes only the parts on the creature removed; the spell go
   assert.ok(!fx(s), "its caster leaving ends it");
   assert.ok(r3.events.some((e) => e.type === "effectEnd"));
 });
+
+test("the cast's copy of the steps holds only the chosen value's steps: no step is left to be read, or handed over, when it is reached (#1348)", () => {
+  for (const choice of ["immunity", "indifference"]) {
+    const s = game();
+    const bandit = spawn(s, "bandit", { q: 4, r: 0 });
+    ready(s);
+    const r = ok(cast(s, choice));
+    assert.ok(!JSON.stringify(r.events).includes("depends on what its caster chose"), `${choice}: nothing left with an ifChoice`);
+    assert.equal(immunities(s, bandit).length, choice === "immunity" ? 2 : 0);
+  }
+});
+
+test("a cast of Calm Emotions with no or a wrong choice is refused in words a player understands (#1348)", () => {
+  const s = game();
+  spawn(s, "bandit", { q: 4, r: 0 });
+  ready(s);
+  const want = "Choose immunity (to Charmed and Frightened) or indifference for Calm Emotions.";
+  for (const choice of [undefined, "fear"]) {
+    const r = cast(s, choice);
+    assert.ok(!r.ok);
+    assert.equal(r.error, want);
+  }
+  assert.ok(!fx(s), "and nothing was cast");
+});
