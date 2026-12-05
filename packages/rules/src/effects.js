@@ -663,6 +663,8 @@ function exec(s, ev, kit, f, step, at) {
   };
 
   if (kind === 'manual') {
+    // `named: true` (Calm Emotions, #1340): said for each creature the step is run for, naming it, and to the DM alone: no `told` mark, and the note is `partial`.
+    if (step.named === true && t) return handOver(`${step.manual} Creature: ${t.name}.`, true);
     if (f.told) { if (f.told[at]) return; f.told[at] = true; }
     return handOver(step.manual);
   }
