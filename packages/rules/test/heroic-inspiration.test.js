@@ -7,6 +7,8 @@ import { apply, current, makeEntity } from "../src/engine.js";
 import { derive } from "../src/derive.js";
 import { newGame } from "../src/scenario.js";
 import { playerView } from "../src/view.js";
+import { BETWEEN_OK } from "../src/reactions.js";
+import { NOT_ACTING } from "../src/engine/crossing.js";
 
 const DM = { role: "dm", userId: "dm" };
 const P = { role: "player", userId: "u1" };
@@ -113,4 +115,9 @@ test("a creature made again from its sheet (refresh) keeps its Heroic Inspiratio
   ok(apply(s, { type: "inspire", actor: "rogue", on: true }, DM));
   ok(apply(s, { type: "refresh", actor: "rogue" }, DM));
   assert.equal(s.entities.rogue.inspired, true, "refresh keeps it");
+});
+
+test("inspire is allowed between turns (a legendary window) and is the DM's tool, not a creature acting", () => {
+  assert.ok(BETWEEN_OK.has("inspire"));
+  assert.ok(NOT_ACTING.has("inspire"));
 });

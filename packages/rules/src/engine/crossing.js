@@ -100,7 +100,7 @@ export function crossOver(s, ev, action, ctx) {
 // tables (#995; `portal-close.test.js` checks the list against them, so a new one is a decision). Anything else with an `actor` is the creature doing something, whoever sends it (the DM runs
 // monsters, a solo player runs everyone), so a master directing its familiar (`companionOrder`, `command`, `dismiss`, `recall`) acts too, while `bond`, `legendarySet` and the `companion` auto-play toggle are settings; so a new creature action closes the portal by default, the safe side.
 export const NOT_ACTING = new Set([
-  'place', 'remove', 'reveal', 'setLight', 'condition', 'setHp', 'harm', 'mend', 'setAc',
+  'place', 'remove', 'reveal', 'setLight', 'condition', 'setHp', 'harm', 'mend', 'setAc', 'inspire',
   'rollHp', 'rerollHp', 'setSpeed', 'editCharacter', 'setSheet', 'refresh', 'levelUp', 'setSize', 'give',
   'bond', 'legendarySet', 'companion',
 ]);
