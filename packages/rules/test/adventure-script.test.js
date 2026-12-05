@@ -174,3 +174,71 @@ test("a folder with no pictures builds and lints clean: the manifest lists none 
     assert.equal(r.code, 0, r.err);
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
+
+// ---- T173 (1) and (2), T174 (3) ----
+
+import { existsSync, readdirSync } from "node:fs";
+
+const filesUnder = (dir, base = dir) => readdirSync(dir, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? filesUnder(join(dir, e.name), base) : [join(dir, e.name).slice(base.length + 1)])).sort();
+
+test("lint and read refuse a zip whose adventure.json is not the file module.json names (T173 (1))", async () => {
+  const read = await readModuleZip(new Uint8Array(readFileSync(join(root, "full.zip"))));
+  const pictures = read.pictures;
+  const bad = async (name, manifest, data) => {
+    const f = join(root, name);
+    writeFileSync(f, await writeModuleZip({ manifest, data, pictures }));
+    return f;
+  };
+  // Same size, other bytes: the fingerprint differs.
+  const data = structuredClone(read.data);
+  data.scenes[0].title = data.scenes[0].title.replace(/.$/, (c) => (c === "x" ? "y" : "x"));
+  const f1 = await bad("changed.zip", read.manifest, data);
+  for (const cmd of ["lint", "read"]) {
+    const r = adventure(cmd, f1);
+    assert.equal(r.code, 1);
+    assert.match(r.err, /adventure\.json: The file in the zip is not the one module\.json names \(its fingerprint differs\)/);
+  }
+  // Other size.
+  const f2 = await bad("longer.zip", read.manifest, { ...read.data, notes: [] });
+  assert.match(adventure("lint", f2).err, /The file in the zip is \d+ bytes, not the \d+ that module\.json names/);
+  assert.equal(adventure("lint", join(root, "full.zip")).code, 0);
+});
+
+test("unpack makes a folder that builds the same zip, and refuses a folder in use (T173 (2))", async () => {
+  const dest = join(root, "unpacked");
+  const r = adventure("unpack", join(root, "full.zip"), dest);
+  assert.equal(r.code, 0, r.err);
+  assert.ok(r.out.includes("Hash: sha256:" + sha(canonical(FIXTURE))), r.out);
+  assert.deepEqual(filesUnder(dest), ["adventure.json", "maps/mill.json", "pictures/gate.webp", "pictures/ledger.png", "pictures/oswin.jpg"]);
+  const again = join(root, "again.zip");
+  assert.equal(adventure("build", dest, "-o", again).code, 0);
+  assert.deepEqual(new Uint8Array(readFileSync(again)), new Uint8Array(readFileSync(join(root, "full.zip"))));
+  // folder -> zip -> folder -> zip, from the author's own folder too (text inlined, so the hash of the data is the same).
+  const dest2 = join(root, "unpacked2");
+  assert.equal(adventure("unpack", again, dest2).code, 0);
+  assert.deepEqual(readFileSync(join(dest2, "adventure.json")), readFileSync(join(dest, "adventure.json")));
+  // The JSON form unpacks too.
+  assert.equal(adventure("unpack", join(root, "m.json"), join(root, "unpacked3")).code, 0);
+  // Non-empty: refused, and untouched.
+  const r2 = adventure("unpack", join(root, "full.zip"), dest);
+  assert.equal(r2.code, 1);
+  assert.match(r2.err, /The folder exists and is not empty/);
+  const empty = join(root, "empty-dir");
+  mkdirSync(empty);
+  assert.equal(adventure("unpack", join(root, "full.zip"), empty).code, 0);
+  // A lean copy would build a different module: refused with a sentence.
+  const r3 = adventure("unpack", join(root, "lean.zip"), join(root, "from-lean"));
+  assert.equal(r3.code, 1);
+  assert.match(r3.err, /left out of this copy/);
+  assert.equal(existsSync(join(root, "from-lean")), false);
+  assert.equal(adventure("unpack", join(root, "full.zip")).code, 2);
+});
+
+test("the example folder round-trips: build, unpack, build gives the same bytes (T174 (3))", () => {
+  const ex = fileURLToPath(new URL("../../../examples/adventures/flooded-mill/", import.meta.url));
+  const a = join(root, "ex1.zip"), b = join(root, "ex2.zip"), dir = join(root, "ex-folder");
+  assert.equal(adventure("build", ex, "-o", a).code, 0);
+  assert.equal(adventure("unpack", a, dir).code, 0);
+  assert.equal(adventure("build", dir, "-o", b).code, 0);
+  assert.deepEqual(new Uint8Array(readFileSync(a)), new Uint8Array(readFileSync(b)));
+});

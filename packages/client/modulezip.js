@@ -5,7 +5,7 @@
 // (packages/client/vendor/zip.js, README there) only inflates bytes and writes zips; everything the wrapper refuses, it
 // refuses by reading the zip's fixed-size records itself, before the library is even loaded.
 //
-//   readModuleZip(file, opts)  -> { ok: true, manifest, data, found, missing, pictures, skipped, stripped, inflated }
+//   readModuleZip(file, opts)  -> { ok: true, manifest, data, dataBytes, found, missing, pictures, skipped, stripped, inflated }
 //                               | { ok: false, problems: [sentence...], inflated }
 //     file: Uint8Array, ArrayBuffer or Blob. opts: { limits, timeLimitMs, now, checkManifest, sha256 }.
 //     checkManifest(manifest) -> [sentence...]: passes 2 to 4 of the manifest (the rules package's), run after the
@@ -405,6 +405,7 @@ export async function readModuleZip(file, opts = {}) {
   // The data.
   out = await inflate(scan.data);
   if (out.problem) return refuse(out.problem, ctx.inflated);
+  const dataBytes = out.bytes;
   const d = parseJson(out.bytes, 'adventure.json');
   if (d.problem) return refuse(d.problem, ctx.inflated);
 
@@ -424,7 +425,7 @@ export async function readModuleZip(file, opts = {}) {
   }
   const found = Object.keys(lines).filter((id) => inZip.has(id));
   const missing = Object.keys(lines).filter((id) => !inZip.has(id));
-  return { ok: true, manifest, data: d.value, found, missing, pictures, skipped: scan.skipped, stripped: scan.stripped, inflated: ctx.inflated };
+  return { ok: true, manifest, data: d.value, dataBytes, found, missing, pictures, skipped: scan.skipped, stripped: scan.stripped, inflated: ctx.inflated };
 }
 
 // One entry through the library, its output counted as it comes and stopped the moment it passes a limit.
