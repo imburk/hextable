@@ -8,6 +8,7 @@ import { loadWorld, indexOf, nodeMapOf, storedWorld } from "../src/worldpack.js"
 import { createHistory, describeStep, mark } from "../src/history.js";
 import { view } from "../src/view.js";
 import { playerEntry, playerNode } from "../src/known.js";
+import { arrivalSpots } from "../src/places.js";
 import { riverPack } from "./fixtures/world-pack.js";
 
 const DM = { role: "dm", userId: "dm" };
@@ -292,4 +293,24 @@ test("a move that was held for a reaction answer and finished by `react` crosses
   assert.deepEqual(asked, ["tavern"]);
   assert.ok(!r.events.some((e) => e.type === "manual" && e.partial));
   assert.equal(s.pending, undefined);
+});
+
+// #1332 (DEBT W78 (6)): a creature the party does not know of does not take a landing cell; the party shares it and the DM alone is told.
+test("a hidden creature on the far circle's first cell does not shift where the party lands, and the DM is told", () => {
+  const land = (ghost) => {
+    const s = game();
+    ok(cast(s));
+    if (ghost) {
+      const g = { ...structuredClone(s.entities.fighter), id: "ghost", name: "Ghost", side: "foe", hidden: true, owner: undefined };
+      const rec = s.parked.tavern, spot = arrivalSpots(rec.map, 7, "circle").spots[0];
+      rec.entities.ghost = Object.assign(g, { pos: { ...spot } });
+    }
+    const r = ok(apply(s, { type: "move", actor: "fighter", to: portals(s)[0].at }, DM));
+    return { s, r };
+  };
+  const plain = land(false), hid = land(true);
+  assert.deepEqual(hid.s.entities.fighter.pos, plain.s.entities.fighter.pos, "the party lands where it would with no one there");
+  assert.deepEqual(hid.s.entities.fighter.pos, hid.s.entities.ghost.pos, "and shares the cell");
+  assert.ok(hid.r.events.some((e) => e.type === "manual" && e.partial && /Ghost stands where the party was set down/.test(e.text)));
+  assert.ok(!plain.r.events.some((e) => e.type === "manual" && /set down/.test(e.text ?? "")));
 });

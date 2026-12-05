@@ -112,8 +112,10 @@ function join(s, place, out, spots, pin) {
 }
 // Where `list` is set down on `map` among `others` (creatures already there), at `entry` (a battle map) or anywhere (a
 // holding map): positions, or the refusal.
-function spotsFor(map, list, entry, others) {
-  const r = arrivalSpots(map, list.length, entry, new Set(others.filter((e) => !e.dead).map((e) => key(e.pos))));
+// `unseen` (#1332, DEBT W78 (6)): the party arrives at a place it is not in, so it sees nothing of the creatures there; one not of the party does not take a cell (the party may share it, and `arrive` tells the DM alone), so the cells the party lands
+// in never say whether a creature it does not know of stands at the circle or the entry. This is `objectBlocker`'s rule (world.js: a creature the party does not know of is not counted).
+function spotsFor(map, list, entry, others, unseen = false) {
+  const r = arrivalSpots(map, list.length, entry, new Set(others.filter((e) => !e.dead && !(unseen && e.side !== 'party')).map((e) => key(e.pos))));
   return r.spots ?? fail(r.problem);
 }
 
@@ -237,8 +239,10 @@ export function arrive(s, a, ev, { to, ids, entry = null, pin = null, portal = f
   !(pin !== null && node.kind !== 'nav') || fail(`${name} is not a navigation map: it has no pins.`);
   pin === null || (node.pins ?? []).some((p) => p.id === pin) || fail(`${name} has no pin "${pin}".`);
   const order = marchOrder([...going].map((x) => s.entities[x]), Object.values(s.entities));
-  const spots = plan ? spotsFor(plan.map, order, entry, plan.order.map((e, i) => ({ ...e, pos: plan.spots[i] })))
-    : spotsFor(t.map, order, entry, Object.values(t.entities));
+  const unseen = order.some((e) => e.side === 'party');
+  const there = plan ? plan.order.map((e, i) => ({ ...e, pos: plan.spots[i] })) : Object.values(t.entities);
+  const spots = spotsFor(plan ? plan.map : t.map, order, entry, there, unseen);
+  const shared = unseen ? there.filter((e) => !e.dead && e.side !== 'party' && spots.some((p) => key(p) === key(e.pos))).map((e) => e.name) : [];
   const stays = new Set(Object.keys(s.entities).filter((x) => !going.has(x)));
   const parking = from !== null && (!s.map.holding || stays.size > 0 || !!s.scene);
   capCheck(s, { parkingFrom: parking && !s.map.holding, unparking: battleRecord(t.rec) && !crossedRecord(t.rec), adding: false });   // the place arrived at is in play, not parked
@@ -274,6 +278,7 @@ export function arrive(s, a, ev, { to, ids, entry = null, pin = null, portal = f
   if (battle) ((s.world ??= emptyWorld()).came ??= {})[to] = entry;
   ev.push({ type: 'map', map: s.map.id, name: s.map.name });
   ev.push({ type: 'arrived', node: to, name, from, ids: [...going], ...(entry !== null ? { entry } : {}), ...(pin !== null ? { pin } : {}) });
+  if (shared.length) ev.push({ type: 'manual', actor: order[0].id, name: 'Arrival', partial: true, text: `${shared.join(', ')} stands where the party was set down at ${name}: the party did not know of ${shared.length === 1 ? 'it' : 'them'}, so they share a cell. Move ${shared.length === 1 ? 'it' : 'them'} or the party as you judge.` });
   lookAround(s, ev);
 }
 
