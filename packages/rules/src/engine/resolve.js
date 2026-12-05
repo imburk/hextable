@@ -2398,6 +2398,23 @@ function spendExtras(s, e, atk0, hit, ev) {
   return { used, spent, left: (x) => x.p.imbue.uses };
 }
 
+// A weapon hit's own damage roll (`atk.damage`, a Critical Hit doubling its dice). Savage Attacker (SRD 5.2.1 origin feat, #1342): once a turn, when its creature
+// hits with a weapon (not an Unarmed Strike, not a spell), the weapon's damage dice are rolled twice and either roll may be used. The engine keeps the higher total:
+// both rolls carry the same modifier and nothing else is added to them, so the higher one is always the better choice for the attacker. Only this roll is doubled,
+// never the dice other features add (Sneak Attack, Brutal Strike, an imbue, a smite). The turn's use is kept in the fight's flags, which every turn's start clears,
+// so a hit on another creature's turn (an Opportunity Attack) may use it too; a strike made before any fight has started is a turn of its own. Both rolls are told.
+function weaponDice(s, e, atk, crit, ev) {
+  const r1 = roll(s, atk.damage, { crit });
+  const key = `savage:${e.id}`;
+  if (atk.spell || isUnarmed(atk) || !r1.dice.length || s.encounter?.flags[key] || !(e.feats ?? []).some((f) => f.id === 'feat-savage-attacker')) return r1;
+  const r2 = roll(s, atk.damage, { crit });
+  if (s.encounter) s.encounter.flags[key] = true;
+  const kept = r2.total > r1.total ? r2 : r1;
+  const faces = (r) => r.dice.map((d) => d.value).join('+');
+  ev.push({ type: 'note', id: e.id, text: `Savage Attacker: ${atk.name}'s damage rolled twice, ${r1.total} (${faces(r1)}) and ${r2.total} (${faces(r2)}); ${kept.total} kept` });
+  return kept;
+}
+
 export function resolveAttack(s, e, t, atk0, ev, extra = {}, { brutal = null, cunning = null, onHit = null } = {}) {
   if (wardCheck(s, e, t, ev, 'attack')) return;
   endWards(s, ev, e.id, `${e.name} made an attack roll`);
@@ -2410,7 +2427,7 @@ export function resolveAttack(s, e, t, atk0, ev, extra = {}, { brutal = null, cu
   if (!hit) { if (keepHidden) unhide(s, e, ev, 'attack'); useUp(s, ev, boost.spent); return; }
   // What its creature may do now that the hit is settled, before any damage is rolled: a smite (docs/specs/on-hit.md, Decision 3, step 3).
   const casts = extra.opportunity || extra.reaction ? [] : hitStage(s, e, t, atk, crit, ev, onHit);
-  const rs = [roll(s, atk.damage, { crit })];
+  const rs = [weaponDice(s, e, atk, crit, ev)];
   const notes = [];
   const extras = boost.used.map((x) => { const r = roll(s, x.dice, { crit }); notes.push(`${x.name}: +${x.dice} ${x.type}${x.uses !== undefined ? ` (${Math.max(0, boost.left(x))} left)` : ''}`); return { amount: r.total, type: x.type, dice: r.dice, bonus: r.bonus, by: e.id }; });
   if (brutal) { rs.push(roll(s, brutal.dice, { crit })); notes.push(`Brutal Strike: ${brutal.name}`); }
@@ -2505,7 +2522,7 @@ export function strikeWall(s, e, atk0, picked, ev, { more = [], left = [] } = {}
   if (miss) { useUp(s, ev, boost.spent); return { hit: panel ? false : undefined, crit: false }; }                  // under water, beyond the weapon's normal range: no roll can hit
   if (panel && !hit) { useUp(s, ev, boost.spent); return { hit, crit: false }; }
   // Damage as an attack rolls it (a critical hit doubles the dice), what its features add (`dealt`), then what the wall takes.
-  const rs = [roll(s, atk.damage, { crit })];
+  const rs = [weaponDice(s, e, atk, crit, ev)]   // Savage Attacker too: a panel is a target hit;
   if (atk.bonusOnAdv && mode === 'adv') rs.push(roll(s, atk.bonusOnAdv, { crit }));
   const unarmed = isUnarmed(atk), r = together(...rs);
   const extras = boost.used.map((x) => { const y = roll(s, x.dice, { crit }); return { amount: y.total, type: x.type, dice: y.dice, bonus: y.bonus, by: e.id }; });
