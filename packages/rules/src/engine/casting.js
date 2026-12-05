@@ -5,7 +5,7 @@ import { CONTENT, SPELLS } from '../content/index.js';
 import { BRANCHES, CHOICES } from '../content/schema.js';
 import { areaAt, begin, durationAt, laterOf, rangeAt, run, scaleSteps, sharedRolls, targetCount, walk as walkSteps } from '../effects.js';
 import { breakConcentration, castBar, durationMinutes, effectsOf, actsParts, endActs, endEffect, glyphKnown, endWards, LEAVING, ON, startEffect, thisTurn, turnKey, useUp } from '../durations.js';
-import { entered, holds, shiftZone, snapshot, spaceOf, waveHit, zonesOf } from '../zones.js';
+import { bandOf, entered, holds, shiftZone, snapshot, spaceOf, wallWay, waveHit, zonesOf } from '../zones.js';
 import { globesOf, inGlobe, silentAt } from '../terrain.js';
 import { apart, apartAt, footprint, FT, gap, ground, hasColumn, landing, overlapAt, sizeOf, under, unseenAt } from '../space.js';
 import { canSee, hiddenFrom, lightAt } from '../sight.js';
@@ -309,6 +309,8 @@ function blockSpell(s, caster, spellId, targets, ev) {
 
 // What a refused choice says (a cast's, and a later action's: `choice` on the `again` action).
 function chooseWords(pick, name) {
+  // Wall of Fire's side (`zone.side`): which values there are depends on the wall's shape, so both are said.
+  if (pick.of === 'side') return `Choose the side of ${name} that burns: "left" or "right" of a straight wall (looking along it from the space aimed at toward the space it runs toward; with no such space, left is the side away from the caster), "inside" or "outside" of a ring.`;
   if (pick.of === 'calm') return `Choose immunity (to Charmed and Frightened) or indifference for ${name}.`;
   return `Choose ${pick.of === 'condition' && pick.from ? `a condition (${pick.from.join(', ')})` : pick.of === 'damageType' ? 'a damage type' : pick.of === 'command' ? `a command (${CHOICES.command.join(', ')})` : pick.of === 'shape' ? `a shape (${(pick.from ?? CHOICES.shape).join(', ')})` : pick.of === 'resize' ? `enlarge or reduce` : pick.of === 'symbol' ? `an effect (${CHOICES.symbol.join(', ')})` : pick.of === 'beast' ? `a Beast of the SRD pack (its id, such as "wolf")` : pick.of === 'affliction' ? `an affliction to end (${(pick.from ?? CHOICES.affliction).join(', ')})` : `a${pick.of === 'ability' ? 'n' : ''} ${pick.of}`} for ${name}.`;
 }
@@ -1473,6 +1475,8 @@ function castSpell(s, a, ctx, ev, item) {
           if (sp.area.ring.height !== undefined) sp = { ...sp, area: { ...sp.area, height: sp.area.ring.height } };      // the zone and the terrain keep the area they were cast with: a ring's own height
         }
       }
+      // The side of a wall its caster chooses (`zone.side`, Wall of Fire): a straight wall has a left and a right, a ring an inside and an outside. Settled here, with the shape, before anything is spent.
+      if (pick?.of === 'side') (form?.ring ? ['inside', 'outside'] : ['left', 'right']).includes(a.choice) || fail(chooseWords(pick, sp.name));
       ({ targets, hexes, origin: areaOrigin } = aimArea(s, e, sp.name, sp.area, range, a.hex, a.toward, form));
       if (globes.length) { targets = targets.filter((x) => !globed(x)); hexes = hexes.filter((h) => !globes.some((fx) => fx.terrain.hexes.includes(col(h)))); }
       // A zone that rolls (Flaming Sphere) is a thing on the ground: "an unoccupied space", so not one a creature stands in.
@@ -1683,6 +1687,8 @@ function castSpell(s, a, ctx, ev, item) {
         ...(zoneDef.phases ? { phases: zoneDef.phases.map((p) => ({ ...structuredClone(p), ...(p.effects ? { effects: scaleSteps({ ...sp.def, effects: p.effects }, casterLevel, slot).steps } : {}), ...(p.bolts ? { bolts: { ...p.bolts, effects: scaleSteps({ ...sp.def, effects: p.bolts.effects }, casterLevel, slot).steps } } : {}) })), turn: 1 } : {}),
         // The steps it runs later: the zone's own `effects` if it has them (grown by the slot as the spell's are), else the cast's.
         steps: structuredClone(zoneDef.effects ? scaleSteps({ ...sp.def, effects: zoneDef.effects }, casterLevel, slot).steps : steps), src: { name: sp.name, dc: st.dc, attack: st.attack, range: sp.range, ...(sp.area.types ? { types: [...sp.area.types] } : {}), ...(sp.level === 0 ? { cantrip: true } : {}), healMod }, last: {} };
+      // `zone.side` (Wall of Fire): the side chosen and the cells within so many feet of it are kept with the wall's area (zones.js `bandOf`); a creature that ends its turn there takes the zone's steps.
+      if (zoneDef.side) Object.assign(fx.zone.area, { side: a.choice, band: bandOf(s, hexes, zoneDef.side, a.choice, { at: areaOrigin, dir: wallWay(s, e.pos, areaOrigin, a.toward) }) });
       // `zone.anchor: "caster"` (Gust of Wind, #1189): the Line goes with its caster. `dir` is the way it points, as the offset of the space aimed at from the caster's, so it holds wherever the caster stands (engine/world.js, `followLines`).
       if (zoneDef.anchor === 'caster' && a.hex) fx.line = { dir: { q: a.hex.q - e.pos.q, r: a.hex.r - e.pos.r }, at: { ...e.pos }, cast: turnKey(s) };
       // `zone.light` (Flaming Sphere) is kept on the effect, which players are not sent (sight.js `lightSources` reads it); `zone.touch` sets the objects it lies on alight as it appears (resolve.js `igniteTouched`).
