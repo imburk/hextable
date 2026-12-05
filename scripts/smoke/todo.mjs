@@ -19,6 +19,16 @@ const tavinId = (page) => state(page, (S) => Object.values(S.entities).find((e) 
 const riaId = (page) => state(page, (S) => Object.values(S.entities).find((e) => e.name === 'Ria')?.id);
 const cards = (page) => state(page, (S) => (S.todo?.cards ?? []).map((c) => [c.kind, c.name, c.n]));
 const badge = (page) => page.evaluate(() => { const b = document.getElementById('menu-badge'); return b.hidden ? 0 : Number(b.textContent); });
+// Mage Armor is a touch: the valley is not the same each time (a hosted table's is the server's own random seed), so Tavin may have been put down out of Ria's reach
+// (10 ft away on about 3 maps in 100, #1311). `page` is the DM's: he is placed where the engine accepts the cast, and '' comes back, or the engine's refusal.
+const reachable = (page, ria, tav) => page.evaluate(async ([i, t]) => {
+  const { apply } = await import('./shared/engine.js'), h = window.hextable, S = h.state, cast = { type: 'cast', actor: i, spell: 'mage-armor', targets: [t] }, DM = { role: 'dm', userId: 'dm' };
+  const tryIt = (st) => apply(structuredClone({ ...st, timeline: [] }), cast, DM);
+  if (tryIt(S).ok) return '';
+  const r = S.entities[i].pos, ring = [[1, 0], [-1, 0], [0, 1], [0, -1], [1, -1], [-1, 1]].map(([dq, dr]) => ({ q: r.q + dq, r: r.r + dr, z: r.z }));
+  for (const p of ring) { const c = structuredClone({ ...S, timeline: [] }); if (apply(c, { type: 'place', actor: t, to: p }, DM).ok && tryIt(c).ok) { h.act({ type: 'place', actor: t, to: p }); return ''; } }
+  return tryIt(S).error;
+}, [ria, tav]);
 const tap = (page, touch, sel) => (touch ? page.tap(sel) : page.click(sel));
 
 async function solo(browser, url, label, opts) {
@@ -39,15 +49,7 @@ async function solo(browser, url, label, opts) {
         await wait(page, () => Object.values(window.hextable.state.entities).some((e) => e.name === 'Tavin' && !e.sheet));
         const tav = await tavinId(page);
         await calm(page);
-        // Mage Armor is a touch: the valley is not the same each time, so Tavin may have been put down out of Ria's reach. He is placed where the engine accepts the cast.
-        const why = await page.evaluate(async ([i, t]) => {
-          const { apply } = await import('./shared/engine.js'), h = window.hextable, S = h.state, cast = { type: 'cast', actor: i, spell: 'mage-armor', targets: [t] }, DM = { role: 'dm', userId: 'dm' };
-          const tryIt = (st) => apply(structuredClone({ ...st, timeline: [] }), cast, DM);
-          if (tryIt(S).ok) return '';
-          const r = S.entities[i].pos, ring = [[1, 0], [-1, 0], [0, 1], [0, -1], [1, -1], [-1, 1]].map(([dq, dr]) => ({ q: r.q + dq, r: r.r + dr, z: r.z }));
-          for (const p of ring) { const c = structuredClone({ ...S, timeline: [] }); if (apply(c, { type: 'place', actor: t, to: p }, DM).ok && tryIt(c).ok) { h.act({ type: 'place', actor: t, to: p }); return ''; } }
-          return tryIt(S).error;
-        }, [ria, tav]);
+        const why = await reachable(page, ria, tav);
         if (why) throw new Error(`the engine refuses the cast: ${why}`);
         await calm(page);
         const sent = await page.evaluate(([i, t]) => { const S = window.hextable.state; return [S.entities[i].pos, S.entities[t].pos]; }, [ria, tav]);
@@ -171,6 +173,16 @@ async function players(browser, url) {
         await TAVIN(host);
         await wait(host, () => Object.values(window.hextable.state.entities).some((e) => e.name === 'Tavin' && !e.sheet));
         const tav = await tavinId(host);
+        const why = await reachable(host, id, tav);
+        if (why) throw new Error(`the engine refuses the cast: ${why}`);
+        // the DM's own page learns of a placement when the server answers: wait until the cast would be taken there, then read where they stand
+        for (let n = 0; ; n++) {
+          const ok = await host.evaluate(async ([i, t]) => { const { apply } = await import('./shared/engine.js'); return apply(structuredClone({ ...window.hextable.state, timeline: [] }), { type: 'cast', actor: i, spell: 'mage-armor', targets: [t] }, { role: 'dm', userId: 'dm' }).ok; }, [id, tav]);
+          if (ok) break; if (n > 40) throw new Error('the placement never reached the DM page'); await sleep(200);
+        }
+        const at = await host.evaluate(([i, t]) => { const S = window.hextable.state; return [S.entities[i].pos, S.entities[t].pos]; }, [id, tav]);
+        // the phone casts only once it holds Tavin and both stand where the DM put them: a cast it sends about a creature it has not been sent yet is refused
+        await wait(phone, ([i, t, p]) => { const S = window.hextable.state, a = S.entities[i]?.pos, b = S.entities[t]?.pos; return a && b && a.q === p[0].q && a.r === p[0].r && b.q === p[1].q && b.r === p[1].r; }, [id, tav, at]);
         await calm(phone); await calm(host);      // the phone's act() is dropped while the host's remove and add are still playing there
         await phone.evaluate(([i, t]) => window.hextable.act({ type: 'cast', actor: i, spell: 'mage-armor', targets: [t] }), [id, tav]);
         await wait(host, () => window.hextable.state.todo?.cards?.some((c) => c.name === 'Mage Armor'));
