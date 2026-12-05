@@ -1528,7 +1528,7 @@ What was settled while building A2, where the spec was silent or two parts disag
   delta of a map of a module that is not in play, so the next `begin` of it starts from the module's own copy. Refused, changing nothing, for the map in
   play, a map with nothing kept, an unknown module or map, a non-DM, or `forget` beside `begin` or `encounter`; a retired module's map may be forgotten.
   Event `forgot { module, map }`, the DM's (not in `view.js`'s `AS_IS`); the undo step's label names nothing and is shown to no player. "Oldest" is
-  the order the deltas are kept in (modules in the order added; a map left again moves to the end); the refusal of `begin` past 8 MB names it as
+  the order the deltas are kept in (modules in the order added; within a module, a map left again moves to the end of that module's maps); the refusal of `begin` past 8 MB names it as
   `alias/map`, which is the dialog's cue for "Forget how the mill was left?". Twin: `packages/server/test/twin-forget-map.test.js`.
 - **Not built in A2**, beside what the A3 to A6 rows hold: editing pictures, scene members and creatures with
   `prep`, keeping the creatures of a map left behind (DEBT T171).
