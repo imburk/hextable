@@ -159,3 +159,18 @@ test("the text file's read-aloud lands in the data without its trailing line bre
   const read = await readModuleZip(new Uint8Array(readFileSync(join(root, "full.zip"))));
   assert.equal(read.data.scenes[0].readAloud, GATE_TEXT);
 });
+
+test("a folder with no pictures builds and lints clean: the manifest lists none (#1333, DEBT T174 (1))", () => {
+  const dir = mkdtempSync(join(tmpdir(), "adv-nopic-"));
+  try {
+    const ex = fileURLToPath(new URL("../../../examples/adventures/flooded-mill/", import.meta.url));
+    const doc = JSON.parse(readFileSync(join(ex, "adventure.json"), "utf8"));
+    for (const h of doc.handouts ?? []) delete h.asset;
+    writeFileSync(join(dir, "adventure.json"), JSON.stringify(doc, null, 2));
+    mkdirSync(join(dir, "maps")); mkdirSync(join(dir, "text"));
+    writeFileSync(join(dir, "maps", "mill.json"), readFileSync(join(ex, "maps", "mill.json")));
+    writeFileSync(join(dir, "text", "gate.txt"), readFileSync(join(ex, "text", "gate.txt")));
+    const r = adventure("lint", dir);
+    assert.equal(r.code, 0, r.err);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});

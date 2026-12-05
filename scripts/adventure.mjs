@@ -95,7 +95,7 @@ export function assemble(folder) {
   // The data file's own size and fingerprint, over the bytes writeModuleZip writes.
   const dataBytes = Buffer.from(JSON.stringify(data, null, 2) + '\n', 'utf8');
   manifest.data = { file: 'adventure.json', bytes: dataBytes.length, sha256: sha256(dataBytes) };
-  if (Object.keys(lines).length) manifest.pictures = lines;
+  manifest.pictures = lines;     // always, if empty: the linter asks for the list (#1333, DEBT T174 (1))
   return { manifest, data, pictures, problems: [] };
 }
 
