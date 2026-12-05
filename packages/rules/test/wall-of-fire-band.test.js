@@ -75,7 +75,7 @@ test("the DM is sent the band whole; a player the cells of it sent of the map, c
   assert.deepEqual(sentOf(s).zone.band, band);
 });
 
-test("a wall none of whose cells is sent sends no band, though its band reaches cells that are; a band none of whose cells is sent is left out, and the wall is sent", () => {
+test("a wall none of whose cells is sent sends no band, though its band reaches cells that are; a band none of whose cells is sent is left out, and the wall is sent; a wall with no band sends none", () => {
   const s = field((q) => q >= 2);
   handWall(s, "wizard", 3, "right");
   const fx = s.effects.at(-1);
@@ -91,6 +91,9 @@ test("a wall none of whose cells is sent sends no band, though its band reaches 
   assert.ok(!("band" in sent), "no band at all, not an empty one");
   t.map.regions.find((g) => g.id === "vault").revealed = true;
   assert.deepEqual(sentOf(t).zone.band, w.zone.area.band);
+  // A wall cast before #1353 has no band: it is sent as before, with none.
+  delete w.zone.area.band; delete w.zone.area.side;
+  assert.ok(!("band" in sentOf(t).zone));
 });
 
 test("the band is judged on the wall's own level: a cell revealed on the floor above and not on the wall's is not sent", () => {
@@ -121,13 +124,6 @@ test("a hidden caster's wall: the band comes with the wall's own id for the play
   assert.notEqual(sent.id, fx.id, "the players' own id for a zone of a caster they do not know of");
   const text = JSON.stringify(sent);
   assert.ok(!text.includes(g.id) && !text.includes("Ghost") && !("source" in sent), "nothing of its caster");
-});
-
-test("a wall cast before #1353, with no band, is sent and drawn as before", () => {
-  const s = field(null);
-  const fx = handWall(s, "wizard", 1, "left");
-  delete fx.zone.area.band; delete fx.zone.area.side;
-  assert.ok(!("band" in sentOf(s).zone));
 });
 
 // ---------- the 3D overlay draws the band (laid out beside the rules as the client's own tests are) ----------
