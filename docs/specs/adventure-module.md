@@ -1560,6 +1560,19 @@ What was settled while building the script, where the spec was silent. Each is t
   file, not its bytes; the import's own check is stage A3's), and the folder form of a module is not read back by `build` from a built one
   (there is no `unpack`).
 
+### Build notes: A8 (the example module and the authoring guide, #1333)
+
+What was settled while building A8, where the spec was silent. Each is the build's choice, open to the owner.
+
+- **The example is `examples/adventures/flooded-mill/`**, the worked example's module without its markets and shops (the linter does not accept them yet)
+  and with one picture: the script refuses a folder with no picture at all (T174), so the handout's ledger is drawn for the project, a flat placeholder.
+  Its `scene` and `npc` carry no picture; `readAloud` of the gate is `@text/gate.txt`. Its maps are the A7 fixture's `mill`, its encounters the worked example's.
+- **The test** (`packages/rules/test/adventure-example.test.js`) builds the folder with the A7 script, lints it, checks each monster id and XP against the SRD
+  pack, and greps the folder and `docs/adventures.md` for the trademark words, with the SRD attribution sentence taken out first.
+- **The smoke pass is unchanged** (T174): it still builds the A1 fixture with its pictures, which the example does not have.
+- **The authoring guide** is `docs/adventures.md`. It carries the agent brief of Decision 10 and the wording rule of Decision 9. The trademark words appear in it
+  nowhere, not even to forbid them.
+
 ## Hostile file tests
 
 Each is a test in `modulezip.test.js`, `adventure.test.js` or the server's tests.
