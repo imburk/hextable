@@ -113,6 +113,7 @@ export const OP_WORDS = {
   proficient: (v, h) => `proficiency on ${h}`,
   critDie: (v, h) => `${v} added to ${h}`,
   mirror: (v, h) => `the caster takes the same damage, among ${h}`,
+  duplicates: (v, h) => `${v} duplicates that take a hit among ${h}`,
   retort: (v, h) => `${v} dealt to the attacker of a hit among ${h}`,
   mul: (v, h) => `${h} multiplied by ${v}`,
   deny: (v, h) => `no benefit from ${h}`,
@@ -1933,6 +1934,11 @@ function modPhrase(m, at) {
     this.num(`${at}.value`, m.value, 'dice');
     const kind = ty === 'chosen' ? 'the chosen type' : ty;
     return `${m.value} damage dealt to a creature whose attack roll hits it, of ${m.opposite === true ? `the type that answers ${kind} (Cold is answered with Fire, Fire with Cold)` : kind}, with no Reaction, save or attack roll`;
+  }
+  if (op === 'duplicates') {      // #1336: Mirror Image, duplicates that take a hit in the creature's place
+    if (hook !== 'attack.received' || !isInt(m.value) || m.value < 1 || m.value > 9) { this.bad(`${at}: duplicates is on attack.received, with \`value\` 1 to 9 (how many).`); return 'duplicates the reader cannot read'; }
+    this.num(`${at}.value`, m.value, 'duplicates');
+    return `${m.value} illusory duplicates: each time a creature hits it with an attack roll, a d6 is rolled for each duplicate left, and on any 3 or higher one duplicate is hit instead (the attack does nothing else) and destroyed; the effect ends when none is left. A Blinded attacker, or one with Blindsight or Truesight, is not fooled`;
   }
   if (op === 'mirror') {      // #1148: Warding Bond, the damage shared with the caster
     if (hook !== 'damage.taken' || !isInt(m.within) || m.within < 5 || m.within > 120) { this.bad(`${at}: mirror is on damage.taken, with \`within\` feet (5 to 120).`); return 'a shared damage the reader cannot read'; }

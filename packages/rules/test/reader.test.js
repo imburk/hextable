@@ -291,6 +291,9 @@ const FIXTURES = [
   // #1214: a Climb Speed equal to the creature's Speed (`{ speed: 1 }`) and a Swim Speed of a number, lent for a while.
   base('gripping-gift', 'Gripping Gift', { level: 2, school: 'transmutation', range: 'touch', duration: '1 hour', concentration: true, target: { creature: { count: 1 } }, tier: 'auto',
     effects: [{ modifier: { on: 'speed.climb', op: 'set', value: { speed: 1 } } }, { modifier: { on: 'speed.swim', op: 'set', value: 40 } }] }),
+  // #1336: duplicates that take a hit in the creature's place (`duplicates`), counted down; the effect ends at none.
+  base('false-selves', 'False Selves', { level: 2, school: 'illusion', duration: '1 minute', target: { self: true }, tier: 'auto',
+    effects: [{ modifier: { on: 'attack.received', op: 'duplicates', value: 3 } }] }),
 ];
 
 const readingOf = (e) => { const r = readEntry('spell', e); return [`== ${e.id}`, ...r.lines, ...r.doesNot.map((x) => `DM: ${x}`), ...r.problems.map((x) => `PROBLEM: ${x}`), ''].join('\n'); };
