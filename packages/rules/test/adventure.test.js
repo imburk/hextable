@@ -938,3 +938,63 @@ test("a valley game saved before version 34 migrates with an empty campaign and 
   assert.deepEqual([fixed.order, fixed.current, Object.keys(fixed.modules)], [["flooded-mill"], null, ["flooded-mill"]]);
   assert.deepEqual(migrate({ ...structuredClone(s), campaign: "x" }).campaign, { order: [], current: null, modules: {} });
 });
+
+// ---------- stage A2: the rebase of an edition update ----------
+import { rebase, rebaseOnto } from "../src/adventure.js";
+import { applyMapDelta, diffMap, migrateMap } from "../src/map.js";
+
+test("a three-way rebase keeps what the author did not touch and lists every conflict; the update takes it", () => {
+  const { s, mods } = start();
+  must(apply(s, { type: "endScene" }, DM));
+  must(apply(s, { type: "revealRegion", region: "cellar" }, DM));
+  must(apply(s, { type: "setObject", object: "o1", state: "open" }, DM));
+  must(stageOf(s, mods, "flooded-mill/loft-goblins"));
+  for (const [item, set] of [["npcs/miller", { roleplay: "Lies." }], ["scenes/gate", { notes: "Pays 5 GP." }], ["encounters/cellar-rats", { tactics: "Wait." }]]) must(apply(s, { type: "prep", module: "flooded-mill", item, set }, DM));
+  must(apply(s, { type: "prep", module: "flooded-mill", item: "handouts/ledger", removed: true }, DM));
+  const old = fresh(), prepared = migrateMap(structuredClone(old.data.maps.mill));
+  const delta = { maps: { mill: { edition: 1, ...diffMap(prepared, s.map) } }, prep: structuredClone(s.campaign.modules["flooded-mill"].delta.prep) };
+  // Edition 2: the cellar redrawn, Oswin's roleplay rewritten, the goblins cut; the rest as it was.
+  const next = edit((m, d) => {
+    m.module.version = 2;
+    d.maps.mill.regions.find((r) => r.id === "cellar").hexes.pop();
+    d.npcs[0].roleplay = "Rewritten by the author.";
+    d.encounters = d.encounters.filter((e) => e.id !== "loft-goblins");
+  });
+  const r = rebase(old, next, delta, s.campaign.modules["flooded-mill"]);
+  assert.deepEqual(r.conflicts.map((c) => c.path).sort(), ["maps/mill/regions/cellar", "prep/npcs/miller/roleplay"]);
+  for (const c of r.conflicts) assert.match(c.sentence, /edition 2; .*cannot be kept\.$/);
+  assert.deepEqual(Object.keys(r.delta.prep).sort(), ["encounters/cellar-rats", "handouts/ledger", "scenes/gate"]);
+  assert.equal(r.delta.maps.mill.edition, 2);
+  const after = applyMapDelta(migrateMap(structuredClone(next.data.maps.mill)), r.delta.maps.mill);
+  assert.equal(after.objects.find((o) => o.id === "o1").state, "open", "the chest the table opened stays open");
+  assert.equal(after.regions.find((x) => x.id === "yard").revealed, true, "the yard the party saw stays revealed");
+  assert.notEqual(after.regions.find((x) => x.id === "cellar").revealed, true, "the redrawn cellar is the author's");
+  assert.deepEqual(r.gone.length, 1);
+  assert.match(r.gone[0], /"loft-goblins" was staged at this table and is not in edition 2 of The Flooded Mill/);
+  // The table takes the update with the rebased delta (the server's `campaign { update }`); the same edition, an older one: refused.
+  const was = json(s);
+  no(apply(s, { type: "campaign", update: moduleRecord("flooded-mill", edit((m) => { m.module.title = "Other"; }), "1".repeat(64)) }, SERVER), /not the edition this campaign holds/);
+  no(apply(s, { type: "campaign", update: { ...moduleRecord("flooded-mill", next, hashOf(next)), delta: { maps: { mill: { edition: 2, ops: [{ op: "eval" }] } }, prep: {} } } }, SERVER), /not one a delta holds/);
+  assert.equal(json(s), was);
+  must(apply(s, { type: "campaign", update: { ...moduleRecord("flooded-mill", next, hashOf(next)), delta: r.delta } }, SERVER));
+  const rec = s.campaign.modules["flooded-mill"];
+  assert.deepEqual([rec.version, rec.delta], [2, r.delta]);
+  assert.deepEqual(rec.staged, { "cellar-rats": 1, "loft-goblins": 1 }, "progress is kept as history");
+  no(apply(s, { type: "campaign", update: { ...moduleRecord("flooded-mill", old, hashOf(old)) } }, SERVER), /older edition cannot replace it/);
+});
+
+test("a two-way rebase, without the edition the delta was made on, keeps every entry whose target is there and lists the rest", () => {
+  const old = fresh(), prepared = migrateMap(structuredClone(old.data.maps.mill));
+  const played = structuredClone(prepared);
+  played.regions.find((r) => r.id === "loft").revealed = true;
+  played.objects[0].state = "open";
+  const delta = { maps: { mill: { edition: 1, ...diffMap(prepared, played) } }, prep: { "npcs/miller": { set: { roleplay: "Lies." } }, "notes/n-loft": { set: { dm: "Mine." } } } };
+  const next = edit((m, d) => { m.module.version = 3; d.maps.mill.regions = d.maps.mill.regions.filter((r) => r.id !== "loft"); d.notes = d.notes.filter((n) => n.id !== "n-loft"); d.npcs[0].roleplay = "New words."; });
+  const r = rebaseOnto(next, delta);
+  assert.deepEqual(Object.keys(r.delta.prep), ["npcs/miller"], "two ways: an edit whose item is there is kept, whatever the author did to it");
+  assert.equal(r.delta.maps.mill.ops.length, 1, "the chest's state is kept; the loft is gone");
+  assert.deepEqual(r.conflicts.map((c) => c.path).sort(), ["maps/mill", "prep/notes/n-loft"]);
+  // A map the new edition does not have at all.
+  const r2 = rebaseOnto(edit((m, d) => { d.maps = { other: d.maps.mill }; d.start.map = "other"; d.encounters = []; d.notes = []; }), delta);
+  assert.match(r2.conflicts[0].sentence, /maps\/mill: the map is not in edition 1; how the party left it \(\d+ changes\) cannot be kept\./);
+});

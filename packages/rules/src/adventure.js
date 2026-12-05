@@ -938,3 +938,100 @@ export function startAdventure(unpacked, seed = 7, opts = {}) {
   must(apply(s, fillStage(s, { [alias]: { manifest, data } }, { type: 'stage', begin: alias }), DM));
   return s;
 }
+
+// ---------- an edition update: the table's delta rebased (Decision 11, "A newer edition of a module in the campaign") ----------
+//   rebase(oldModule, newModule, delta, progress?)   three ways: what the table changed, measured against what the author changed
+//   rebaseOnto(newModule, delta, progress?)          two ways, without the edition the delta was made on (restoring an export, A14)
+// Each returns { delta, conflicts, gone }: the delta to keep (its map deltas made on the new edition), every entry that cannot be kept as
+// `{ path, sentence }` (nothing is merged by guessing: the DM is shown them and accepts or cancels), and `gone`, sentences naming progress
+// (encounters staged, maps entered, scenes opened) whose item the new edition no longer has: kept as history, never deleted. `progress` is the
+// module's record (`staged`, `entered`, `opened`). Pure; nothing given is changed.
+const jsonOf = (v) => JSON.stringify(v ?? null);
+// The element an op changes: the path up to its first element named by id (and a tile, by its cell, inside a level), or for a list's own
+// ops the element added or taken away, or the whole field for a path with no element in it.
+function targetOf(op) {
+  const p = op.path, out = [];
+  if (op.op === 'put' || op.op === 'drop') return [...p, { id: op.op === 'put' ? op.value.id : op.id }];
+  if (op.op === 'order') return p;
+  for (let i = 0; i < p.length; i++) {
+    out.push(p[i]);
+    if (typeof p[i] !== 'string') { if (p[i + 1] === 'tiles' && typeof p[i + 2] === 'string') out.push(p[i + 1], p[i + 2]); return out; }
+  }
+  return p.slice(0, 1);
+}
+function at(doc, path) {
+  let o = doc;
+  for (const k of path) {
+    if (typeof k === 'string') o = isRec(o) && Object.hasOwn(o, k) ? o[k] : undefined;
+    else o = Array.isArray(o) ? o.find((x) => isRec(x) && x.id === k.id) : undefined;
+    if (o === undefined) return undefined;
+  }
+  return o;
+}
+const pathWords = (path) => path.map((k) => (typeof k === 'string' ? k : k.id)).join('/');
+// The ops of a map delta that apply to `doc`, in order, and those that do not (each tried in turn: one that fails is set aside).
+function applicable(doc, ops) {
+  let kept = [...ops];
+  const dropped = [];
+  for (let tries = 0; tries <= ops.length; tries++) {
+    try { applyMapDelta(doc, { ops: kept }); return { kept, dropped }; } catch (err) {
+      const m = /^Change (\d+) /.exec(err.message);
+      if (!m) return { kept: [], dropped: [...dropped, ...kept] };
+      dropped.push(kept[+m[1] - 1]);
+      kept = kept.filter((_, i) => i !== +m[1] - 1);
+    }
+  }
+  return { kept, dropped };
+}
+const titleOf = (m) => m?.manifest?.module?.title ?? 'the module';
+const editionOf = (m) => m?.manifest?.module?.version;
+
+function rebaseWith(oldMod, newMod, delta, progress) {
+  const out = { delta: { maps: {}, prep: {} }, conflicts: [], gone: [] }, v = editionOf(newMod);
+  const say = (path, sentence) => out.conflicts.push({ path, sentence });
+  for (const [mapId, md] of Object.entries(isRec(delta?.maps) ? delta.maps : {})) {
+    const fresh = preparedMap(newMod, mapId), ops = Array.isArray(md?.ops) ? md.ops : [];
+    if (!fresh) { say(`maps/${mapId}`, `maps/${mapId}: the map is not in edition ${v}; how the party left it (${ops.length} changes) cannot be kept.`); continue; }
+    let keep = ops;
+    if (oldMod) {
+      const was = preparedMap(oldMod, mapId), changed = new Map();
+      keep = [];
+      for (const op of ops) {
+        const t = targetOf(op), key = jsonOf(t);
+        if (was && jsonOf(at(was, t)) === jsonOf(at(fresh, t))) { keep.push(op); continue; }
+        changed.set(key, [...(changed.get(key) ?? []), op]);
+      }
+      for (const [key, list] of changed) {
+        const t = JSON.parse(key);
+        say(`maps/${mapId}/${pathWords(t)}`, `maps/${mapId}: ${pathWords(t)} was ${at(fresh, t) === undefined ? 'taken out' : 'changed'} in edition ${v}; ${list.length === 1 ? 'the change' : `${list.length} changes`} the table made to it cannot be kept.`);
+      }
+    }
+    const { kept, dropped } = applicable(fresh, keep);
+    if (dropped.length) say(`maps/${mapId}`, `maps/${mapId}: ${dropped.length === 1 ? 'a change' : `${dropped.length} changes`} the table made ${dropped.length === 1 ? 'names' : 'name'} what edition ${v} does not have, and cannot be kept.`);
+    if (kept.length) out.delta.maps[mapId] = { edition: v, ops: structuredClone(kept) };
+  }
+  for (const [item, e] of Object.entries(isRec(delta?.prep) ? delta.prep : {})) {
+    const [section, id] = item.split('/');
+    const list = (m) => (Array.isArray(m?.data?.[section]) ? m.data[section] : []);
+    const now = list(newMod).find((x) => isRec(x) && x.id === id), was = oldMod ? list(oldMod).find((x) => isRec(x) && x.id === id) : undefined;
+    if (!now) { say(`prep/${item}`, `prep/${item}: it is not in edition ${v}; the table's edit of it cannot be kept.`); continue; }
+    const next = {};
+    if (e?.removed) {
+      if (oldMod && jsonOf(was) !== jsonOf(now)) say(`prep/${item}`, `prep/${item}: it was changed in edition ${v}; the table took it out, and that cannot be kept.`);
+      else next.removed = true;
+    }
+    for (const [f, val] of Object.entries(isRec(e?.set) ? e.set : {})) {
+      if (oldMod && jsonOf(was?.[f]) !== jsonOf(now[f])) { say(`prep/${item}/${f}`, `prep/${item}: its ${f} was changed in edition ${v}; the table's edit of it cannot be kept.`); continue; }
+      (next.set ??= {})[f] = structuredClone(val);
+    }
+    if (next.set || next.removed) out.delta.prep[item] = next;
+  }
+  // Progress whose item the new edition no longer has: kept as history, and named.
+  const has = (section, id) => (section === 'maps' ? isRec(newMod?.data?.maps) && Object.hasOwn(newMod.data.maps, id) : (Array.isArray(newMod?.data?.[section]) ? newMod.data[section] : []).some((x) => isRec(x) && x.id === id));
+  for (const id of Object.keys(isRec(progress?.staged) ? progress.staged : {})) if (!has('encounters', id)) out.gone.push(`The encounter "${id}" was staged at this table and is not in edition ${v} of ${titleOf(newMod)}; it stays in the record.`);
+  for (const id of Array.isArray(progress?.entered) ? progress.entered : []) if (!has('maps', id)) out.gone.push(`The map "${id}" was entered at this table and is not in edition ${v} of ${titleOf(newMod)}; it stays in the record.`);
+  for (const id of Array.isArray(progress?.opened) ? progress.opened : []) if (!has('scenes', id)) out.gone.push(`The scene "${id}" was opened at this table and is not in edition ${v} of ${titleOf(newMod)}; it stays in the record.`);
+  return out;
+}
+export const rebase = (oldModule, newModule, delta, progress = {}) => rebaseWith(oldModule, newModule, delta, progress);
+export const rebaseOnto = (newModule, delta, progress = {}) => rebaseWith(null, newModule, delta, progress);
