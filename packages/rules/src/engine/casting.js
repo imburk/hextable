@@ -2,7 +2,7 @@
 // spell, teleport destinations, and ending a lasting effect.
 import { gridOf, col, key, parse } from '../grid.js';
 import { CONTENT, SPELLS } from '../content/index.js';
-import { BRANCHES, CHOICES } from '../content/schema.js';
+import { BRANCHES, CHOICES, IF_CHOICE_KINDS } from '../content/schema.js';
 import { areaAt, begin, durationAt, laterOf, rangeAt, run, scaleSteps, sharedRolls, targetCount, walk as walkSteps } from '../effects.js';
 import { breakConcentration, castBar, durationMinutes, effectsOf, actsParts, endActs, endEffect, glyphKnown, endWards, LEAVING, ON, startEffect, thisTurn, turnKey, useUp } from '../durations.js';
 import { entered, holds, shiftZone, snapshot, spaceOf, waveHit, zonesOf } from '../zones.js';
@@ -309,13 +309,13 @@ function blockSpell(s, caster, spellId, targets, ev) {
 
 // What a refused choice says (a cast's, and a later action's: `choice` on the `again` action).
 function chooseWords(pick, name) {
-  return `Choose ${pick.of === 'condition' && pick.from ? `a condition (${pick.from.join(', ')})` : pick.of === 'damageType' ? 'a damage type' : pick.of === 'command' ? `a command (${CHOICES.command.join(', ')})` : pick.of === 'shape' ? `a shape (${(pick.from ?? CHOICES.shape).join(', ')})` : pick.of === 'resize' ? `enlarge or reduce` : pick.of === 'symbol' ? `an effect (${CHOICES.symbol.join(', ')})` : pick.of === 'beast' ? `a Beast of the SRD pack (its id, such as "wolf")` : pick.of === 'affliction' ? `an affliction to end (${(pick.from ?? CHOICES.affliction).join(', ')})` : `a${pick.of === 'ability' ? 'n' : ''} ${pick.of}`} for ${name}.`;
+  return `Choose ${pick.of === 'condition' && pick.from ? `a condition (${pick.from.join(', ')})` : pick.of === 'damageType' ? 'a damage type' : pick.of === 'command' ? `a command (${CHOICES.command.join(', ')})` : pick.of === 'shape' ? `a shape (${(pick.from ?? CHOICES.shape).join(', ')})` : pick.of === 'resize' ? `enlarge or reduce` : pick.of === 'symbol' ? `an effect (${CHOICES.symbol.join(', ')})` : pick.of === 'calm' ? `an effect (${CHOICES.calm.join(' or ')})` : pick.of === 'beast' ? `a Beast of the SRD pack (its id, such as "wolf")` : pick.of === 'affliction' ? `an affliction to end (${(pick.from ?? CHOICES.affliction).join(', ')})` : `a${pick.of === 'ability' ? 'n' : ''} ${pick.of}`} for ${name}.`;
 }
 // Put the caster's choice where a spell's steps say "chosen".
 function chooseIn(steps, of, value) {
   const visit = (list) => {
-    // Bestow Curse, Greater Restoration: a step for another value is no part of this cast (`ifChoice`), and one that is keeps nothing of the key.
-    if (of === 'curse' || of === 'affliction' || of === 'shape' || of === 'resize' || of === 'water' || of === 'condition') for (let i = list.length - 1; i >= 0; i--) { if (list[i].ifChoice !== undefined && !list[i].ifChoice.includes(value)) list.splice(i, 1); else { delete list[i].ifChoice; if (of === 'water') list[i].once = true; } }      // Control Water: what the choice kept is said once for the cast (effects.js `begin`)
+    // Bestow Curse, Greater Restoration, Calm Emotions: a step for another value is no part of this cast (`ifChoice`), and one that is keeps nothing of the key.
+    if (IF_CHOICE_KINDS.includes(of)) for (let i = list.length - 1; i >= 0; i--) { if (list[i].ifChoice !== undefined && !list[i].ifChoice.includes(value)) list.splice(i, 1); else { delete list[i].ifChoice; if (of === 'water') list[i].once = true; if (of === 'calm' && 'manual' in list[i]) list[i].named = true; } }      // Control Water: what the choice kept is said once for the cast (effects.js `begin`)
     for (const st of list) {
     const m = st.modifier;
     if (m?.scope && of !== 'damageType') for (const k of ['skill', 'ability']) if (m.scope[k] === 'chosen' && (k === of || (of === 'curse' && k === 'ability'))) m.scope[k] = value;

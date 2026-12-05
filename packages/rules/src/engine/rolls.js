@@ -684,6 +684,10 @@ export function modifier(s, t, mod_, ev, f, step = {}) {
     ev.push({ type: 'maxHp', id: holder.id, maxHp: holder.maxHp, hp: holder.hp });
   }
   fx.parts.push(part);
+  // Immunity to a condition the creature already has (Calm Emotions, Heroism): modifiers.js `sources` leaves the condition's own modifiers out while the part lasts, and it counts again when the part ends
+  // if what gave it still lasts. What the DM applies of it by hand (`also`: a Frightened creature's approach, a Charmed one's attacks) is suppressed too: the DM is told, alone (it names the creature).
+  const had = m.on === 'condition' && m.op === 'immune' && m.from === undefined && m.magic === undefined ? m.scope?.condition : undefined;
+  if (had && holder.cond?.[had]) ev.push({ type: 'manual', actor: f.actor ?? holder.id, name: f.src.name, partial: true, text: `${holder.name} is ${conditionName(had)}, and ${f.src.name} suppresses it while it lasts: the DM applies none of it until then. It counts again when ${f.src.name} ends on ${holder.name}, if what gave it still lasts.` });
   return true;
 }
 

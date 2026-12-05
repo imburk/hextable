@@ -663,6 +663,8 @@ function exec(s, ev, kit, f, step, at) {
   };
 
   if (kind === 'manual') {
+    // `named` (put on by engine/casting.js `chooseIn` for a calm choice, Calm Emotions' Indifference): said for each creature it reaches, naming it, to the DM alone (a note players are sent would name a creature they may not know of).
+    if (step.named === true && t) return ev.push({ type: 'manual', actor: f.actor ?? t.id, name: f.src.name, partial: true, text: `${t.name} failed its save. ${step.manual}` });
     if (f.told) { if (f.told[at]) return; f.told[at] = true; }
     return handOver(step.manual);
   }
