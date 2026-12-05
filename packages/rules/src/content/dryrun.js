@@ -178,7 +178,7 @@ function castOf(sp, game, opts) {
   return a;
 }
 const CONTENT_CHOICES = Object.freeze({
-  skill: ['athletics'], ability: ['str'], damageType: ['fire'], condition: ['poisoned'], command: ['halt'], curse: ['str'], affliction: ['charmed'], shape: ['passage'], beast: ['rat'], form: ['rat'], symbol: ['stunning'],
+  skill: ['athletics'], ability: ['str'], damageType: ['fire'], condition: ['poisoned'], command: ['halt'], curse: ['str'], affliction: ['charmed'], shape: ['passage'], beast: ['rat'], form: ['rat'], symbol: ['stunning'], calm: ['immune'],
 });
 
 // ---------- one cast ----------

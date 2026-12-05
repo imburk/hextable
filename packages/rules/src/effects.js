@@ -664,6 +664,8 @@ function exec(s, ev, kit, f, step, at) {
 
   if (kind === 'manual') {
     if (f.told) { if (f.told[at]) return; f.told[at] = true; }
+    // Calm Emotions' Indifferent (`named`, set by engine/casting.js `chooseIn` for a `calm` choice): the DM is told which creature failed, and only the DM (`partial`), so a creature the party does not know of is not named to players.
+    if (step.named === true && t) return handOver(`${step.manual} (${t.name})`, true);
     return handOver(step.manual);
   }
   // The source is a creature, or a thing on the map (a trap), for which the engine lends a stand-in.
