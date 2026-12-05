@@ -202,8 +202,8 @@ export const canReact = (e) => !!e && !e.dead && e.hp > 0 && !e.reactionUsed && 
 // when it cannot tell), could stop an action to ask the DM, so a copy is taken. With the setting off this is false at once: no extra copy, nothing changes.
 export const mayAskLegendary = (s) => s.settings?.legendaryResistance !== false && Object.values(s.entities).some((e) => !e.dead && e.legendary?.resistance && resistLeft(e) > 0
   && !['always', 'never'].includes(e.reactions?.[RESISTANCE]));
-// Heroic Inspiration (#1312): a creature that has it and whose instruction is `ask` (the default for a creature a player runs) could stop an action to ask its controller, or the DM for a creature of the DM's.
-export const mayAskInspired = (s) => Object.values(s.entities).some((e) => e.inspired && !e.dead && !e.object && instruction(e, { id: INSPIRATION, options: ['never', 'ask', 'always'], dflt: 'never', dfltPlayer: 'ask' }, s) === 'ask');
+// Heroic Inspiration (#1312): a creature that has it and whose instruction is `ask`, or `always` (#1319: a secret-DC check asks under `always` too, so that the question tells nothing; `always` asks nowhere else, since `inspireReroll` turns it into a question only for `any`) (the default for a creature a player runs) could stop an action to ask its controller, or the DM for a creature of the DM's.
+export const mayAskInspired = (s) => Object.values(s.entities).some((e) => e.inspired && !e.dead && !e.object && ['ask', 'always'].includes(instruction(e, { id: INSPIRATION, options: ['never', 'ask', 'always'], dflt: 'never', dfltPlayer: 'ask' }, s)));
 export const mayAsk = (s) => mayAskHit(s) || mayAskLegendary(s) || mayAskInspired(s) || Object.values(s.entities).some((e) => !e.dead && !e.object && ownerOf(s, e)
   && ((e.reactions && Object.values(e.reactions).includes('ask')) || reactionsOf(e).some((r) => r.dfltPlayer === 'ask' && !r.options.includes(e.reactions?.[r.id]))));
 
