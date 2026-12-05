@@ -4,7 +4,7 @@
 import { glyphFx, glyphsBroken, isGlyph } from './glyphs.js';
 import { gridOf, col, parse } from '../grid.js';
 import { CONTENT, MONSTERS, SPELLS, summonTemplate, TILES } from '../content/index.js';
-import { effectsOf, endEffect, LEAVING, useUp } from '../durations.js';
+import { effectsOf, endEffect, LEAVING, release, useUp } from '../durations.js';
 import { FT, ground, landing, overlapAt, regionAt, SQUARE_RANGES, surfaces, under } from '../space.js';
 import { AMBIENT, LIGHTS } from '../content/lights.js';
 import { copyPacks, packsProblem } from '../content/packs.js';
@@ -220,7 +220,14 @@ export const handlers = {
     const held = pocketOf(e);
     !held.length || fail(`${e.name} has ${held.map((x) => x.name).join(', ')} in a pocket dimension. Recall ${held.length > 1 ? 'them' : 'it'} or dismiss ${held.length > 1 ? 'them' : 'it'} forever first (dismiss with forever: true).`);
     LEAVING.add(e.id);
-    try { for (const fx of [...effectsOf(s)]) if (fx.source === e.id || fx.parts.some((p) => p.target === e.id)) endEffect(s, ev, fx, `${e.name} left`); } finally { LEAVING.delete(e.id); }
+    // Its own lasting effects end whole. An effect it was only a target of loses its parts on it and goes on for the rest (as a death does, #1346): it is not
+    // ended for want of parts either: a cast that caught nobody lasts too, so the players would learn from its end that the area held something (twin, #1346).
+    try {
+      for (const fx of [...effectsOf(s)]) {
+        if (fx.source === e.id) endEffect(s, ev, fx, `${e.name} left`);
+        else if (fx.parts.some((p) => p.target === e.id)) { release(s, ev, fx, e.id); }
+      }
+    } finally { LEAVING.delete(e.id); }
     // Its companions stay, freed: on their side, the DM's.
     for (const x of Object.values(s.entities)) if (x.bond?.to === e.id) { delete x.bond; ev.push({ type: 'unbonded', id: x.id, from: e.id }); }
     // Whether the party knew of it, for view.js, which can no longer look it up (as `vanished`; review of #313).
