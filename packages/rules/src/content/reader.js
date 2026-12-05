@@ -734,7 +734,7 @@ class Reading {
   zone(aim) {
     const z = this.def.zone;
     if (!isObj(z) || (z.ward !== true && z.ward !== 'bar' && !Array.isArray(z.on))) return this.bad('The zone is not an object with a list `on`.');
-    this.odd(z, ['on', 'once', 'atCast', 'spare', 'budget', 'effects', 'move', 'seen', 'foes', 'hold', 'with', 'beside', 'ward', 'caster', 'still', 'drift', 'wane', 'phases', 'anchor', 'touch', 'light', 'side'], 'The zone');
+    this.odd(z, ['on', 'once', 'atCast', 'spare', 'budget', 'effects', 'move', 'seen', 'foes', 'hold', 'with', 'beside', 'ward', 'caster', 'still', 'drift', 'wane', 'phases', 'anchor', 'touch', 'light', 'side', 'wind'], 'The zone');
     if (z.anchor !== undefined && z.anchor !== 'caster') this.bad('The zone\'s `anchor` is not "caster".');
     if (z.move !== undefined && !isInt(z.move)) this.bad('The zone\'s `move` is not a whole number of feet.');
     if (z.budget !== undefined && !isInt(z.budget)) this.bad('The zone\'s `budget` is not a whole number.');
@@ -765,6 +765,9 @@ class Reading {
       const at = [z.on.includes('casterTurnStart') ? 'start' : null, z.on.includes('casterTurnEnd') ? 'end' : null].filter(Boolean);
       const phased = Array.isArray(z.phases) && z.phases.length > 0;
       this.line(`In a fight, at the ${list(at, 'and')} of each of the caster's turns ${phased ? 'the zone runs the steps of the phase that holds that turn (below)' : `${own ? 'the zone\'s own steps, listed next,' : 'the steps below'} run`} on every creature in the area at once, whoever's turn it is, the dice rolled once for all${phased ? '' : ' (the turn it is cast on counts: the opening run is as it appears)'}. Out of a fight there are no turns, so it goes off on nobody.`);
+    } else if (z.wind === true) {
+      this.line('From then on nothing goes off: the wall is a barrier of moving air. An ordinary projectile launched across it below its top automatically misses: a ranged attack made with a weapon that has the Ammunition property or the Thrown property, when the straight line from the attacker\'s space to the target\'s passes through a space of the wall (not one the attacker stands in) lower than the wall\'s height above the ground of that space. No roll can hit, a natural 20 included. A spell attack, a melee attack and a ranged attack the engine cannot tell the weapon of (a monster\'s own) are not changed; of the last the DM is told once, and it is rolled as usual.');
+      this.line('A Small or smaller creature that is flying, and a creature under the Gaseous Form spell, cannot enter a space of the wall (the move is refused, and a monster does not try it); one already inside may move on. Being pushed or pulled in is the DM\'s. For a creature of the party, a wall whose caster the party does not know of binds no one, and the DM is told when it is cast.');
     } else this.line(`From then on, ${own ? 'the zone\'s own steps, listed next,' : 'the steps below'} run on a creature each time it ${list(when, 'or')}${z.once === 'turn' ? ', at most once a turn for each creature' : z.once === 'enter' ? ', entering at most once a turn for each creature (the end of a turn is its own)' : ''}.${this.damageOutside() ? ' Each creature rolls its own damage.' : ''}`);
     if (own) this.steps(z.effects, 'zone.effects', 0, 'that creature', { top: true });
     if (Array.isArray(z.caster) && z.caster.length) { this.line('As it appears, the caster gets the steps listed next, and they last with the zone: they end when it does, and the caster is never made to take the zone\'s own steps.'); this.steps(z.caster, 'zone.caster', 0, 'the caster', { top: true }); }

@@ -74,6 +74,18 @@ export function heavyWeak(e, atk) {
   return Number.isFinite(score) && score < 13 ? `Heavy weapon, ${abil === 'str' ? 'Strength' : 'Dexterity'} ${score}` : '';
 }
 
+// Wind Wall ("Arrows, bolts, and other ordinary projectiles launched at targets behind the wall are deflected upward and miss automatically"; docs/specs/rules-expansion.md, "Build notes: Wind Wall's barrier"):
+// is this attack an ordinary projectile? 'yes' for a ranged attack made with a weapon that has the Ammunition property (bows, crossbows, the Sling, the Blowgun) or the Thrown property (a thrown
+// Dagger, a Dart, a Javelin): the attack names its weapon (`atk.weapon`, a built character's, as `armed` reads it). 'no' for a melee attack, a spell attack and an Unarmed Strike, and for a
+// weapon with neither property. 'unknown' for a ranged attack the engine cannot tell the weapon of (a monster's stat-block attack names none: a hurled rock, a spine, a spit, a bow), or one whose
+// weapon is not in the content: the wall is not applied to it and the DM is told.
+export function projectile(atk) {
+  if (!atk || atk.spell || atk.type !== 'ranged' || isUnarmed(atk)) return 'no';
+  const w = weaponOf(atk);
+  if (!w) return 'unknown';
+  return w.properties?.includes('ammunition') || w.properties?.includes('thrown') ? 'yes' : 'no';
+}
+
 // The Unarmed Strike every built character has (derive.js) is only a last resort: with any allowed weapon attack the choice is
 // exactly what it was without it. A Monk, or a sheet that lists it, had it before: that one is a weapon attack.
 // Is this attack an Unarmed Strike (derive.js builds `unarmed-strike`, and a Monk's Bonus Action one)?

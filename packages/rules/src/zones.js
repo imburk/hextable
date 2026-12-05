@@ -19,11 +19,11 @@
 // A zone that goes off while another effect is half resolved (a creature pushed into it by a
 // Thunderwave) waits in `s.zoneQueue` until that one is done, so the effect stack is never run
 // from inside itself. Design: docs/specs/rules-expansion.md, build notes.
-import { gridOf, col, boxOf, squareAround } from './grid.js';
+import { gridOf, col, parse, boxOf, squareAround, clipToCell, ENTERS } from './grid.js';
 import { begin, run, walk } from './effects.js';
 import { effectsOf, endEffect, endPart, thisTurn, turnKey } from './durations.js';
 import { unknown } from './vision.js';
-import { FT, footprint, gap, ground, hasColumn, rise, sizeOf } from './space.js';
+import { FT, footprint, gap, ground, hasColumn, landing, rise, sizeOf } from './space.js';
 
 export const zonesOf = (s) => effectsOf(s).filter((fx) => fx.zone);
 
@@ -78,6 +78,44 @@ export function wallWay(s, from, at, toward) {
   const [tx, ty] = G.center(to);
   return [tx - ax, ty - ay];
 }
+// ---------- Wind Wall (`zone.wind`; docs/specs/rules-expansion.md, "Build notes: Wind Wall's barrier") ----------
+// The walls of wind in play that the engine holds anyone to. A wall whose caster the party does not know of (hidden, hiding, in a place not revealed) binds nobody, as Antilife Shell's
+// aura does (engine/world.js `shellSeen`): a miss "deflected by Wind Wall" or a refused step would tell the players that something stands there, which a bare cell would not; the cast told the DM so.
+// A caster that is gone leaves the wall to the effect's own end.
+export const windSeen = (s, fx) => { const c = s.entities[fx.source]; return !c || (!c.hidden && !c.hiding && !unknown(s, c)); };
+export const windsOf = (s) => zonesOf(s).filter((fx) => fx.zone.area?.wind === true && Array.isArray(fx.zone.hexes) && windSeen(s, fx));
+// The height of the ground a wall stands on in one of its cells: the surface of that column nearest where the wall was laid (a wall over a step is judged at each cell's own ground).
+const windBase = (s, fx, cell) => landing(s.map, cell, fx.zone.origin?.z ?? 0)?.z ?? fx.zone.origin?.z ?? 0;
+// Does creature `e`, standing at `pos`, have any of its space in the wall: a cell of it, from the ground there up to the wall's height?
+export function windHolds(s, fx, e, pos) {
+  const keys = new Set(fx.zone.hexes), tall = fx.zone.area.height ?? FT, high = sizeOf(e).height, z = pos.z ?? 0;
+  return footprint(e, pos, gridOf(s.map)).some((f) => { if (!keys.has(col(f))) return false; const base = windBase(s, fx, f); return z < base + tall && z + high > base; });
+}
+// The line rule for an ordinary projectile: the straight line from the middle of the shooter's space to the middle of the target's (on the map, `G.center`; for a creature of more than one cell the
+// mean of its cells' centres), with its height running in a straight line from the shooter's feet to the target's. It enters a cell of the wall when the stretch of the line inside that cell's own shape
+// (hex or square: grid.js `clipToCell`) is longer than a few inches; a cell the shooter stands in is not counted (an arrow loosed from inside the wall leaves it), the target's is. It passes below the top when,
+// over that stretch, the line is lower than the wall's height above the ground of that cell, and not below the ground itself. Returns the first wall (in the order the effects were made) the line crosses, or null.
+export function windShot(s, e, t) {
+  if (!e?.pos || !t?.pos) return null;
+  const walls = windsOf(s);
+  if (!walls.length) return null;
+  const G = gridOf(s.map), mid = (c) => { const cs = footprint(c, c.pos, G).map((f) => G.center(f)); return [cs.reduce((n, p) => n + p[0], 0) / cs.length, cs.reduce((n, p) => n + p[1], 0) / cs.length]; };
+  const a = mid(e), b = mid(t), za = e.pos.z ?? 0, zb = t.pos.z ?? 0, len = Math.hypot(b[0] - a[0], b[1] - a[1]);
+  if (!len) return null;
+  const own = new Set(footprint(e, e.pos, G).map(col));
+  for (const fx of walls) {
+    const tall = fx.zone.area.height ?? FT;
+    for (const k of fx.zone.hexes) {
+      if (own.has(k)) continue;
+      const cell = parse(k), span = clipToCell(G, a, b, cell);
+      if (!span || (span[1] - span[0]) * len <= ENTERS) continue;
+      const base = windBase(s, fx, cell), z0 = za + (zb - za) * span[0], z1 = za + (zb - za) * span[1];
+      if (Math.min(z0, z1) < base + tall && Math.max(z0, z1) >= base) return fx;
+    }
+  }
+  return null;
+}
+
 // Is creature `t` in the band of the zone's chosen side now? Judged as `holds` judges a wall: by any cell of its space, from the surface the wall stands on up to the wall's height.
 function beside(s, fx, t) {
   const z = fx.zone, band = z.area.band;

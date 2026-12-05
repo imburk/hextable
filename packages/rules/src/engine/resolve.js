@@ -15,7 +15,7 @@ import { knownAs, memoryOf, objectKnown, partyView, raised, seenName, sightRule,
 import { OBJECT_SIZES } from '../content/schema.js';
 import { concludeFight } from '../rewards.js';
 import { silentAll, silentAt } from '../terrain.js';
-import { entered, flushZones, freeLeavers, snapshot, stepped, turnInZones } from '../zones.js';
+import { entered, flushZones, freeLeavers, snapshot, stepped, turnInZones, windShot } from '../zones.js';
 import { canSee, COVER, coverOf, hiddenFrom, inViewOf } from '../sight.js';
 import { barriers, distToSegment, objectDef, objectHexes, objectSegment, WALL_KINDS } from '../walls.js';
 import { LIGHTS } from '../content/lights.js';
@@ -30,7 +30,7 @@ import { acOf, passive, attackTypes, bestSave, boundEffect, condition, grip, cur
 import { abilityDrop, d20, died, inspireReroll, dispel, revive, shine, stabilise } from './rolls.js';       // `stabilize`, `light` and `dispel` steps (KIT)
 import { makeEntity, redrain, tryLand } from './sheets.js';
 import { armed, extrasOf, weaponKey } from '../imbue.js';
-import { handsFull, heavyWeak, isUnarmed, steadiest } from '../weapons.js';
+import { handsFull, heavyWeak, isUnarmed, projectile, steadiest } from '../weapons.js';
 import { investIn } from '../summons.js';
 import { nextFight } from '../shopids.js';
 import { refill, stepTides } from '../tides.js';
@@ -1865,6 +1865,23 @@ function studied(s, e, t, ev) {
 // Heavy lives in weapons.js (the AI asks it too); re-exported here for the importers that had it from this module.
 export { heavyWeak };
 
+// Does a Wind Wall (zones.js `windShot`) stand across this ranged attack, and may the engine say it deflects it? Returns the reason the attack automatically misses, or null. Only an ordinary projectile counts (weapons.js `projectile`: an
+// Ammunition or thrown weapon, as the attack names it); a spell attack and a melee attack are not affected. A ranged attack the engine cannot tell is one (a monster's stat-block attack, which names no weapon) is not changed: it is rolled as
+// usual and the DM is told once, for that attacker and attack while the wall stands, that the wall may deflect it (a partial `manual`: the DM alone). Docs/specs/rules-expansion.md, "Build notes: Wind Wall's barrier".
+function windMiss(s, e, t, atk, ev) {
+  const kind = projectile(atk);
+  if (kind === 'no') return null;
+  const fx = windShot(s, e, t);
+  if (!fx) return null;
+  if (kind === 'yes') return `deflected upward by ${fx.name}`;
+  // Said once for each attacker and attack while the wall stands: kept on the effect (a record players are sent only the named fields of, view.js `viewEffects`), not in the fight's flags, which are cleared at every turn.
+  const key = `${e.id}:${atk.id ?? atk.name}`;
+  if ((fx.told ??= []).includes(key)) return null;
+  fx.told.push(key);
+  ev.push({ type: 'manual', actor: e.id, name: fx.name, partial: true, text: `${fx.name} stands across ${atk.name}'s line from ${e.name} to ${t.name}. Ordinary projectiles (arrows, bolts, bullets, needles, thrown weapons) are deflected upward and miss automatically; boulders hurled by Giants and siege engines are not. The engine cannot tell whether ${atk.name} is one of them, so it rolled it as usual: the DM decides whether it was deflected and undoes the hit if so.` });
+  return null;
+}
+
 // The d20 part of an attack: roll, compare with Armor Class, record it. Returns { hit, crit, mode }.
 // `forgo`: the attacker gives up any Advantage on this roll (Brutal Strike).
 // `keepHidden`: the attack does not end its hiding yet (Stealth Attack; resolveAttack decides).
@@ -1887,6 +1904,8 @@ function rollToHit(s, e, t, atk, ev, extra = {}, { forgo = false, keepHidden = f
     s.encounter.flags[`nomastery:${e.id}:${atk.weapon}`] = true;
     ev.push({ type: 'manual', actor: e.id, name: 'Weapon Mastery', partial: true, text: `${e.name} is not proficient with the ${CONTENT.weapons[atk.weapon].name}, so it has no Weapon Mastery property (${CONTENT.weapons[atk.weapon].mastery}) and the attack adds no Proficiency Bonus. The DM applies no mastery effect for it.` });
   }
+  // Wind Wall (zone.wind): an ordinary projectile whose line crosses the wall below its top is deflected upward and misses automatically, as one under water beyond its normal range does: no roll can hit it, a natural 20 included.
+  if (!miss) miss = windMiss(s, from, t, atk, ev);
   const heavy = heavyWeak(from, atk);
   if (heavy) { dis = [...dis, heavy]; mode = adv.length && !dis.length ? 'adv' : dis.length && !adv.length ? 'dis' : 'normal'; }
   // `advantageIf` (a creature's attack step: "with Advantage if the target is Grappled by it"): Advantage when every tag holds; a tag the
