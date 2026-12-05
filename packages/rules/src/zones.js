@@ -22,8 +22,8 @@
 import { gridOf, col, parse, boxOf, squareAround, clipToCell, ENTERS } from './grid.js';
 import { begin, run, walk } from './effects.js';
 import { effectsOf, endEffect, endPart, thisTurn, turnKey } from './durations.js';
-import { unknown } from './vision.js';
-import { FT, footprint, gap, ground, hasColumn, landing, rise, sizeOf } from './space.js';
+import { partyView, sightRule, unknown } from './vision.js';
+import { FT, footprint, gap, ground, hasColumn, landing, rise, shown, sizeOf } from './space.js';
 
 export const zonesOf = (s) => effectsOf(s).filter((fx) => fx.zone);
 
@@ -79,16 +79,22 @@ export function wallWay(s, from, at, toward) {
   return [tx - ax, ty - ay];
 }
 // ---------- Wind Wall (`zone.wind`; docs/specs/rules-expansion.md, "Build notes: Wind Wall's barrier") ----------
-// The walls of wind in play that the engine holds anyone to. A wall whose caster the party does not know of (hidden, hiding, in a place not revealed) binds nobody, as Antilife Shell's
-// aura does (engine/world.js `shellSeen`): a miss "deflected by Wind Wall" or a refused step would tell the players that something stands there, which a bare cell would not; the cast told the DM so.
-// A caster that is gone leaves the wall to the effect's own end.
-export const windSeen = (s, fx) => { const c = s.entities[fx.source]; return !c || (!c.hidden && !c.hiding && !unknown(s, c)); };
-export const windsOf = (s) => zonesOf(s).filter((fx) => fx.zone.area?.wind === true && Array.isArray(fx.zone.hexes) && windSeen(s, fx));
+// The cells of a wall of wind that the engine holds anyone to. Where the party knows of the wall, all of them: the wall's caster is one the party knows of (not hidden, hiding or in a place not revealed: `windKnown`, the test of
+// Antilife Shell's `shellSeen`), or the cell is one the players are sent of the map (`windSent`: the zone is drawn there). Of a wall whose caster the party does not know of, the cells the party has not seen bind nobody: a miss
+// "deflected" by it, or a refused step, would tell the players that something stands there, which a bare cell would not (the cast told the DM so). A caster that is gone leaves the wall to the effect's own end.
+export const windKnown = (s, fx) => { const c = s.entities[fx.source]; return !c || (!c.hidden && !c.hiding && !unknown(s, c)); };
+// Is this column of the map sent to the players now: on some level its tile is shown (its region revealed), and under the los and light rules in the party's view this moment (as a zone's cells are cut, view.js `seenOn`)?
+function windSent(s, k) {
+  const h = parse(k), rule = sightRule(s), seen = rule === 'rooms' ? null : partyView(s).seen;
+  return s.map.levels.some((l) => l.tiles[k] && shown(s.map, l.id, h) && (!seen || seen.has(`${l.id}|${k}`)));
+}
+export const windKeys = (s, fx) => (Array.isArray(fx.zone.hexes) ? (windKnown(s, fx) ? fx.zone.hexes : fx.zone.hexes.filter((k) => windSent(s, k))) : []);
+export const windsOf = (s) => zonesOf(s).filter((fx) => fx.zone.area?.wind === true && windKeys(s, fx).length > 0);
 // The height of the ground a wall stands on in one of its cells: the surface of that column nearest where the wall was laid (a wall over a step is judged at each cell's own ground).
 const windBase = (s, fx, cell) => landing(s.map, cell, fx.zone.origin?.z ?? 0)?.z ?? fx.zone.origin?.z ?? 0;
 // Does creature `e`, standing at `pos`, have any of its space in the wall: a cell of it, from the ground there up to the wall's height?
 export function windHolds(s, fx, e, pos) {
-  const keys = new Set(fx.zone.hexes), tall = fx.zone.area.height ?? FT, high = sizeOf(e).height, z = pos.z ?? 0;
+  const keys = new Set(windKeys(s, fx)), tall = fx.zone.area.height ?? FT, high = sizeOf(e).height, z = pos.z ?? 0;
   return footprint(e, pos, gridOf(s.map)).some((f) => { if (!keys.has(col(f))) return false; const base = windBase(s, fx, f); return z < base + tall && z + high > base; });
 }
 // The line rule for an ordinary projectile: the straight line from the middle of the shooter's space to the middle of the target's (on the map, `G.center`; for a creature of more than one cell the
@@ -105,7 +111,7 @@ export function windShot(s, e, t) {
   const own = new Set(footprint(e, e.pos, G).map(col));
   for (const fx of walls) {
     const tall = fx.zone.area.height ?? FT;
-    for (const k of fx.zone.hexes) {
+    for (const k of windKeys(s, fx)) {
       if (own.has(k)) continue;
       const cell = parse(k), span = clipToCell(G, a, b, cell);
       if (!span || (span[1] - span[0]) * len <= ENTERS) continue;

@@ -302,8 +302,10 @@ test("the wall's effects end with the spell: the shot across it rolls again", ()
   assert.deepEqual(a.why.filter((w) => /Wind Wall/.test(w)), []);
 });
 
-test("a wall whose caster the party does not know of binds nobody, and the DM is told when it is cast", () => {
-  const y = yard({ wall: false });
+test("a wall whose caster the party does not know of binds only the spaces the players are sent, and the DM is told when it is cast", () => {
+  // The wall's spaces are in a region the party has not explored: the line across them is not held to it while the caster is hidden.
+  const vault = (s) => { s.map.regions.push({ id: "vault", name: "The vault", level: s.map.levels[0].id, hexes: Object.keys(s.map.levels[0].tiles).filter((k) => Math.abs(Number(k.split(",")[0])) <= 1), revealed: false }); };
+  const y = yard({ wall: false, edit: vault });
   const { s, gid } = y;
   const g = s.entities[gid];
   g.spells = ["wind-wall"]; g.slots = { 3: 3 }; g.slotsMax = { 3: 3 };
@@ -311,20 +313,29 @@ test("a wall whose caster the party does not know of binds nobody, and the DM is
   turnOf(s, gid);
   g.hidden = true;
   const r = ok(apply(s, { type: "cast", actor: gid, spell: "wind-wall", slot: 3, path: PATH }, DM));
-  const told = r.events.filter((e) => e.type === "manual" && e.partial && /does not enforce the wall/.test(e.text));
+  const told = r.events.filter((e) => e.type === "manual" && e.partial && /enforces the wall only in the spaces the players are sent/.test(e.text));
   assert.equal(told.length, 1, "the DM is told");
   assert.ok(s.effects.find((x) => x.name === "Wind Wall"));
-  // The party's shot across it rolls, whatever the wall would have done.
   put(s, "rogue", -3, 0); put(s, "fighter", 3, 0);
   g.hidden = true;
   turnOf(s, "rogue");
   const a = attackOf(ok(apply(s, { type: "attack", actor: "rogue", target: "fighter", attack: "shortbow" }, DM)));
-  assert.deepEqual(a.why.filter((w) => /Wind Wall/.test(w)), []);
-  // Once the caster is known, the wall binds.
+  assert.deepEqual(a.why.filter((w) => /Wind Wall/.test(w)), [], "unexplored spaces of a hidden caster's wall: rolled");
+  // Once the caster is known the wall binds in every space.
   g.hidden = false;
   nextTurn(s, "rogue");
   const b = attackOf(ok(apply(s, { type: "attack", actor: "rogue", target: "fighter", attack: "shortbow" }, DM)));
   assert.deepEqual(b.why, [DEFLECT]);
+  // A hidden caster's wall on ground the party can see binds as far as it is drawn.
+  const open = yard({ wall: false });
+  const h = open.s.entities[open.gid];
+  h.spells = ["wind-wall"]; h.slots = { 3: 3 }; h.slotsMax = { 3: 3 };
+  put(open.s, open.gid, 6, 6); turnOf(open.s, open.gid);
+  h.hidden = true;
+  ok(apply(open.s, { type: "cast", actor: open.gid, spell: "wind-wall", slot: 3, path: PATH }, DM));
+  put(open.s, "rogue", -3, 0); put(open.s, "fighter", 3, 0); h.hidden = true;
+  turnOf(open.s, "rogue");
+  assert.deepEqual(attackOf(ok(apply(open.s, { type: "attack", actor: "rogue", target: "fighter", attack: "shortbow" }, DM))).why, [DEFLECT]);
 });
 
 test("grid.clipToCell: the stretch of a line inside a hex or a square, the same on both grids along a row, null when it misses", () => {

@@ -1690,10 +1690,10 @@ function castSpell(s, a, ctx, ev, item) {
       // `zone.side` (Wall of Fire): the side chosen and the cells within so many feet of it are kept with the wall's area (zones.js `bandOf`); a creature that ends its turn there takes the zone's steps.
       if (zoneDef.side) Object.assign(fx.zone.area, { side: a.choice, band: bandOf(s, hexes, zoneDef.side, a.choice, { at: areaOrigin, dir: wallWay(s, e.pos, areaOrigin, a.toward) }) });
       // `zone.wind` (Wind Wall): the wall stays as a barrier of moving air. The flag is kept in the zone's `area`, of which a player is sent the shape alone (view-fields.js `ZONE_AREA_FIELDS`), so it is not sent. A caster the party does not know of
-      // binds nobody (zones.js `windSeen`, as Antilife Shell's `shellSeen`): the DM is told, and judges the wall by hand.
+      // binds only the cells the party is sent of the map (zones.js `windKeys`, as Antilife Shell's `shellSeen` for the caster): the DM is told, and judges the rest by hand.
       if (zoneDef.wind) {
         fx.zone.area.wind = true;
-        if (!shellSeen(s, e)) ev.push({ type: 'manual', actor: e.id, name: sp.name, partial: true, text: `${sp.name}: the caster is hiding, so the engine does not enforce the wall (a miss "deflected" by it, or a refused step, would tell the players something is there). The DM judges which projectiles it deflects across the wall's cells and which flyers and gaseous creatures it keeps out.` });
+        if (!shellSeen(s, e)) ev.push({ type: 'manual', actor: e.id, name: sp.name, partial: true, text: `${sp.name}: the caster is hiding, so the engine enforces the wall only in the spaces the players are sent of the map (a miss "deflected" by it, or a refused step, elsewhere would tell the players something is there). The DM judges which projectiles it deflects across its other spaces and which flyers and gaseous creatures it keeps out of them.` });
       }
       // `zone.anchor: "caster"` (Gust of Wind, #1189): the Line goes with its caster. `dir` is the way it points, as the offset of the space aimed at from the caster's, so it holds wherever the caster stands (engine/world.js, `followLines`).
       if (zoneDef.anchor === 'caster' && a.hex) fx.line = { dir: { q: a.hex.q - e.pos.q, r: a.hex.r - e.pos.r }, at: { ...e.pos }, cast: turnKey(s) };
