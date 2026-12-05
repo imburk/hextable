@@ -81,8 +81,8 @@ test("under rooms only a revealed region on the zone's own level counts", () => 
 
 test("a pack's body is cut on the zone's level too", () => {
   const s = tower();
-  const fx = zoneAt(s, 0, { body: [{ q: 3, r: 0 }] });
-  assert.deepEqual(sentZone(s)?.body, [{ q: 3, r: 0 }]);
+  const fx = zoneAt(s, 0, { body: ["3,0"] });
+  assert.deepEqual(sentZone(s)?.body, ["3,0"]);
   fx.zone.origin.z = 10;
   assert.equal(sentZone(s), undefined);
 });

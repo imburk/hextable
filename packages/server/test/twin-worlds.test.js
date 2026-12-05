@@ -2626,7 +2626,7 @@ test("zones: a hidden caster's Moonbeam on the loft over cells the party sees be
     steps: [{ by: "Pat", act: { type: "move", actor: "fighter", to: { q: -5, r: 1 } } }, ...walk("Ghost", { q: 7, r: 0 })],
   }, {
     hide: (w) => { loftBeam(w, hideOne(w, { q: 6, r: 0 }), 10); },
-    plain: (w) => { burn(w, { q: 6, r: 0 }); w.state.seq++; },
+    plain: (w) => { burn(w, { q: 6, r: 0 }); w.state.seq++; /* the hidden world's zone takes an effect id from the shared counter */ },
   });
   assert.ok(r.hidden.w.state.effects.some((x) => x.spell === "moonbeam" && x.zone.origin.z === 10), "the hidden case happened: the zone is on the loft");
   assert.ok(!JSON.stringify(r.hidden.raw.Pat).includes('"Moonbeam"'), "and no player was told of it");
