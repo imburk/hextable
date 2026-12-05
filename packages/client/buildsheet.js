@@ -33,6 +33,9 @@ export const KEEP = ['extraSkills', 'size', 'speed', 'senses', 'tools', 'gear', 
 export const bonusText = (sb) => { const l = ABILITIES.filter((a) => Number.isInteger(sb?.[a]) && sb[a] > 0).map((a) => `+${sb[a]} ${ABIL_NAME[a]}`); return l.length ? `DM bonus: ${l.join(', ')}` : ''; };
 export const withoutBonus = (keep) => { const { scoreBonus, ...rest } = keep; void scoreBonus; return rest; };
 export const keptOf = (s) => Object.fromEntries(KEEP.filter((k) => s[k] !== undefined).map((k) => [k, structuredClone(s[k])]));
+// A sheet's `shield` is true (the SRD Shield) or the id of a Shield entry (a table's homebrew Shield, T66): the id is kept through an edit, anything else truthy is true, the rest false.
+export const shieldKept = (v) => (typeof v === 'string' && v ? v : !!v);
+
 // Armour a class (and what a feature grants) gives training in: the categories 'light', 'medium', 'heavy', 'shield'. `grants` are the features' `grants` objects.
 export const armourTrained = (c, grants = []) => new Set([...(c?.armour ?? []), ...grants.flatMap((g) => g?.proficiency?.armour ?? [])]);
 // The Armour list's choices: [id, label, disabled]. Armour with no training is marked "(no training)" and can be picked: the engine applies the SRD's
@@ -330,7 +333,7 @@ export function initBuild({ act, toast, getState, getSelected, importButton, me 
     if (Object.keys(b.choices).length) s.choices = { ...b.choices };
     if (b.feats.length) s.feats = structuredClone(b.feats);
     if (b.armour) s.armour = b.armour;
-    if (b.shield) s.shield = true;
+    if (b.shield) s.shield = shieldKept(b.shield);
     if (b.weapons.length) s.weapons = [...b.weapons];
     if (b.spells.length) s.spells = [...b.spells];
     for (const k of KEEP) if (b.keep[k] !== undefined) s[k] = structuredClone(b.keep[k]);
@@ -340,7 +343,7 @@ export function initBuild({ act, toast, getState, getSelected, importButton, me 
   function fromSheet(s) {
     const x = fresh(s.class);
     Object.assign(x, { name: s.name ?? '', subclass: s.subclass, level: s.level, abilities: { ...x.abilities, ...s.abilities }, skills: [...(s.skills ?? [])],
-      expertise: [...(s.expertise ?? [])], choices: { ...(s.choices ?? {}) }, feats: structuredClone(s.feats ?? []), armour: s.armour ?? null, shield: !!s.shield, weapons: [...(s.weapons ?? [])],
+      expertise: [...(s.expertise ?? [])], choices: { ...(s.choices ?? {}) }, feats: structuredClone(s.feats ?? []), armour: s.armour ?? null, shield: shieldKept(s.shield), weapons: [...(s.weapons ?? [])],
       spells: [...(s.spells ?? [])], color: s.look?.color ?? DEFAULT_COLOR });
     x.keep = keptOf(s); x.sc = scoresDraft(s, keepRead(RULE_KEY)); x.hand = { ...x.abilities };
     return x;

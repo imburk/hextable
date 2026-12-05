@@ -12,7 +12,7 @@ const here = dirname(fileURLToPath(import.meta.url)), tmp = mkdtempSync(join(tmp
 cpSync(join(here, '../../rules/src'), join(tmp, 'shared'), { recursive: true });
 cpSync(join(here, '..'), tmp, { recursive: true, filter: (p) => !/[\\/](vendor|test)$/.test(p) });
 after(() => rmSync(tmp, { recursive: true, force: true }));
-const { pickLimit, optionWhy, featPoints, KEEP, keptOf, bonusText, withoutBonus, subclassChoices, subclassNote, classTitle, missingText, armourTrained, armourOptions, armourNote, spellCard } = await import(pathToFileURL(join(tmp, 'buildsheet.js')));
+const { pickLimit, optionWhy, featPoints, KEEP, keptOf, bonusText, withoutBonus, subclassChoices, subclassNote, classTitle, missingText, armourTrained, armourOptions, armourNote, spellCard, shieldKept } = await import(pathToFileURL(join(tmp, 'buildsheet.js')));
 const { standing } = await import(pathToFileURL(join(tmp, 'shared/scores.js')));
 const { view } = await import(pathToFileURL(join(tmp, 'shared/view.js')));
 const { rollsOfEvent, rerollInto, resultOf, tableRollRule, keptRoll } = await import(pathToFileURL(join(tmp, 'buildsheet.js')));
@@ -396,4 +396,18 @@ test('after a reload: the page\'s own id finds the DM\'s record under an online 
   assert.deepEqual([kept.by, kept.at], ['table', mine.at]);
   assert.deepEqual(kept.rolls.map((x) => x.dice), g.scoreRolls.ana.sets.map((x) => x.dice));
   assert.equal(keptRoll(pv, null, 'ana'), null, 'nothing heard, nothing shown: the sheet does not guess');
+});
+
+test('the builder keeps a homebrew Shield id through an edit; true and false behave as before (T66)', () => {
+  assert.equal(shieldKept('my-shield'), 'my-shield');
+  assert.equal(shieldKept(true), true);
+  assert.equal(shieldKept(1), true);
+  assert.equal(shieldKept(false), false);
+  assert.equal(shieldKept(undefined), false);
+  assert.equal(shieldKept(''), false);
+  // The Shield toggle: on sets true, off clears; an id is shown as on and a round trip keeps it.
+  const out = (b) => { const s = {}; if (b.shield) s.shield = shieldKept(b.shield); return s; };
+  assert.deepEqual(out({ shield: shieldKept('my-shield') }), { shield: 'my-shield' });
+  assert.deepEqual(out({ shield: true }), { shield: true });
+  assert.deepEqual(out({ shield: false }), {});
 });
