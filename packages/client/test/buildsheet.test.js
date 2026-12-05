@@ -397,3 +397,31 @@ test('after a reload: the page\'s own id finds the DM\'s record under an online 
   assert.deepEqual(kept.rolls.map((x) => x.dice), g.scoreRolls.ana.sets.map((x) => x.dice));
   assert.equal(keptRoll(pv, null, 'ana'), null, 'nothing heard, nothing shown: the sheet does not guess');
 });
+
+test('the Shield through an edit: a homebrew Shield\'s id is kept, true and false as before, the toggle sets true or clears it (#1343, DEBT T66)', async () => {
+  const { shieldDraft, shieldSheet } = await import(pathToFileURL(join(tmp, 'buildsheet.js')));
+  // Round trip: the sheet's value read into the draft and written back.
+  const trip = (v) => shieldSheet(shieldDraft(v));
+  assert.equal(trip('hb-t-tower'), 'hb-t-tower', 'a table\'s own Shield keeps its id');
+  assert.equal(trip(true), true);
+  assert.equal(trip(false), undefined);
+  assert.equal(trip(undefined), undefined, 'no Shield writes nothing');
+  assert.equal(shieldDraft('hb-t-tower'), 'hb-t-tower');
+  assert.equal(shieldDraft(undefined), false);
+  // The gear step's toggle sets the draft to the checkbox's state: off clears a homebrew Shield, on gives the SRD Shield.
+  assert.equal(shieldSheet(false), undefined, 'turning a homebrew Shield off clears it');
+  assert.equal(shieldSheet(true), true, 'turning the Shield on is the SRD Shield');
+  // What the engine makes of the round-tripped sheet: the entry's number, not the SRD +2.
+  const mk = (id, o) => ({ id, name: id, category: 'shield', ac: 3, source: 'homebrew:t', checked: false, ...o });
+  const loaded = loadPack({ format: 'hextable-pack', v: 1, pack: { id: 't', name: 't', version: 1, license: 'CC0, by the author', attribution: 'Written for a test.' },
+    armour: [mk('hb-t-tower', { name: 'Tower shield' })] });
+  assert.ok(loaded.ok, loaded.problems?.join('; '));
+  const fi = (more = {}) => ({ name: 'Fi', class: 'fighter', level: 5, subclass: 'champion', abilities: { str: 16, dex: 14, con: 14, int: 10, wis: 12, cha: 8 },
+    skills: ['athletics', 'perception'], choices: { 'fighting-style': 'defense' }, armour: 'chain-mail', weapons: ['longsword'], ...more });
+  using(overlayOf([loaded.pack]), () => {
+    const sh = fi({ shield: trip('hb-t-tower') });
+    assert.deepEqual(validate(sh), []);
+    assert.equal(derive(sh).record.ac, derive(fi()).record.ac + 3);
+    assert.equal(derive(fi({ shield: trip(true) })).record.ac, derive(fi()).record.ac + 2);
+  });
+});
