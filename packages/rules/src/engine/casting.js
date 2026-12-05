@@ -312,6 +312,7 @@ function chooseWords(pick, name) {
   // Wall of Fire's side (`zone.side`): which values there are depends on the wall's shape, so both are said.
   if (pick.of === 'side') return `Choose the side of ${name} that burns: "left" or "right" of a straight wall (looking along it from the space aimed at toward the space it runs toward; with no such space, left is the side away from the caster), "inside" or "outside" of a ring.`;
   if (pick.of === 'calm') return `Choose immunity (to Charmed and Frightened) or indifference for ${name}.`;
+  if (pick.of === 'colour') return `Choose the colour of ${name}'s light: ${CHOICES.colour.slice(0, -1).join(', ')} or ${CHOICES.colour.at(-1)} (leave it out for the caster's usual colour).`;
   return `Choose ${pick.of === 'condition' && pick.from ? `a condition (${pick.from.join(', ')})` : pick.of === 'damageType' ? 'a damage type' : pick.of === 'command' ? `a command (${CHOICES.command.join(', ')})` : pick.of === 'shape' ? `a shape (${(pick.from ?? CHOICES.shape).join(', ')})` : pick.of === 'resize' ? `enlarge or reduce` : pick.of === 'symbol' ? `an effect (${CHOICES.symbol.join(', ')})` : pick.of === 'beast' ? `a Beast of the SRD pack (its id, such as "wolf")` : pick.of === 'affliction' ? `an affliction to end (${(pick.from ?? CHOICES.affliction).join(', ')})` : `a${pick.of === 'ability' ? 'n' : ''} ${pick.of}`} for ${name}.`;
 }
 // Put the caster's choice where a spell's steps say "chosen".
@@ -329,6 +330,8 @@ function chooseIn(steps, of, value) {
     if (st.command === 'chosen' && of === 'command') st.command = value;
     if (st.polymorph === 'chosen' && of === 'beast') st.polymorph = value;
     if (st.familiarity === 'chosen' && of === 'familiarity') st.familiarity = value;
+    // The colour of an outline (#1358, Faerie Fire): the one choice a cast may leave out, and then the step names none (effects.js writes a named colour on the outlines; with none they keep the old default).
+    if (st.objects?.outline?.colour === 'chosen' && of === 'colour') { if (value === undefined) delete st.objects.outline.colour; else st.objects.outline.colour = value; }
     for (const b of BRANCHES) if (st[b]) visit(st[b]);
   } };
   visit(steps);
@@ -1403,7 +1406,8 @@ function castSpell(s, a, ctx, ev, item) {
       (a.reverse === undefined || typeof a.reverse === 'boolean') || fail('`reverse` is true or false.');
       (sp.def.zone?.ward !== 'bar' || a.reverse !== true) || fail(`${sp.name} has nothing to reverse.`);
     } else a.reverse === undefined || fail(`${sp.name} has nothing to reverse.`);
-    if (pick && pick.of !== 'ward') (pick.from ?? CHOICES[pick.of]).includes(a.choice) || fail(chooseWords(pick, sp.name));
+    // A colour (#1358, Faerie Fire's blue, green or violet) may be left out: saved games, the AI and a cast made before the choice existed name none, and the outline is then as it was before (resolve.js `outlineObjects`).
+    if (pick && pick.of !== 'ward' && !(pick.of === 'colour' && a.choice === undefined)) (pick.from ?? CHOICES[pick.of]).includes(a.choice) || fail(chooseWords(pick, sp.name));
     // A zone may spare creatures the caster names (Spirit Guardians): `a.spare`.
     const zoneDef = sp.def.zone;
     if (a.spare !== undefined) {

@@ -72,7 +72,8 @@ test("spell kinds: what a reader would expect of the plain cases", () => {
 
 test("the derivation is unchanged for an untagged spell; `wish` derives nothing", () => {
   // The cases above derive their kinds from steps (none of them is tagged), so the derivation is what it was.
-  for (const id of ["fireball", "cure-wounds", "hold-person", "bless", "ray-of-frost", "hunters-mark"]) {
+  // (Hunter's Mark was one of them until #1358 gave it a second modifier, Advantage to find its target, from which the steps alone would read "utility" too: it is tagged `damage` by hand now, and Thunderwave stands here in its place.)
+  for (const id of ["fireball", "cure-wounds", "hold-person", "bless", "ray-of-frost", "thunderwave"]) {
     assert.equal(CONTENT.spells[id].kinds, undefined, `${id} is not tagged`);
     assert.deepEqual(spellKinds(CONTENT.spells[id]), derivedKinds(CONTENT.spells[id]), id);
   }

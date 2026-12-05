@@ -5904,3 +5904,46 @@ test("wind wall: a caster the party knew of that hides after the wall is up chan
   assert.ok(sent.split("deflected upward by Wind Wall").length - 1 >= 2, "both shots were deflected, by the wall: the one with its caster in plain sight and the one after it hid");
   assert.ok(!sent.includes('"type":"attack","why":[]'), "neither was rolled as with no wall");
 });
+
+// ---- Hunter's Mark's Advantage to find its target (#1358; docs/specs/rules-expansion.md, "Build notes: Hunter's Mark finds, Faerie Fire's colour"). The caster's Search counts the higher of its two d20s against the marked
+// creature. A marked creature the party has lost (it hides) is hiding within the caster's sight in one world, unfound even by the higher d20, and in the other is dead or gone from the game: the search's check,
+// with the mark's pair in it, is sent the same, for it is told of whenever the caster holds the mark and never of where the marked creature is. (Tried: with the pair told only when the
+// marked creature is among those searched for, both twins fail at `events[0].find`.) ----
+const markField = (w) => {
+  const s = w.state;
+  for (const id of Object.keys(s.entities)) if (s.entities[id].side !== "party") delete s.entities[id];
+  for (const k of Object.keys(s.map.levels[0].tiles)) s.map.levels[0].tiles[k] = { t: "grass" };
+  w.must({ type: "setting", key: "autoEngage", value: false });
+  for (const [id, q, r] of [["wizard", 0, 0], ["fighter", -2, 0], ["rogue", -4, 4], ["cleric", -1, 1]]) w.must({ type: "place", actor: id, to: { q, r } });
+  Object.assign(s.entities.wizard, { owner: w.ids.Pat, ownerName: "Pat" });
+  w.must({ type: "spawn", monster: "goblin-warrior", at: { q: 3, r: 0 }, name: "Quarry" });
+  // The mark, laid by hand as the cast lays it (out of a fight a cast at a foe would start one): the caster's two parts, held against the quarry.
+  const q = byName(w, "Quarry"), fx = startEffect(s, { name: "Hunter's Mark", spell: "hunters-mark", source: "wizard", conc: true, duration: "1 hour", level: 1 });
+  for (const st of SPELLS["hunters-mark"].def.effects) { const { against, ...modifier } = structuredClone(st.modifier); assert.equal(against, "target"); fx.parts.push({ target: "wizard", modifier, against: q.id }); }
+  fx.aimed = [q.id];
+};
+for (const state of ["dead", "gone"]) {
+  test(`hunter's mark: the caster's search with its marked quarry hiding in sight and unfound is sent the same as with the quarry ${state}`, () => {
+    const elsewhere = (w) => {
+      const g = byName(w, "Quarry");
+      if (state === "dead") Object.assign(g, { hp: 0, dead: true });
+      else delete w.state.entities[g.id];
+    };
+    const r = twin({
+      players: ["Pat"],
+      setup: markField,
+      steps: [
+        (w) => { byName(w, "Quarry").hiding = { dc: 99 }; },      // the party loses it, in both worlds
+        { by: "Pat", act: { type: "search", actor: "wizard" } },
+        { by: "Pat", act: { type: "search", actor: "wizard" } },
+        { by: "Pat", act: { type: "say", as: "wizard", text: "Nothing." } },
+      ],
+    }, { hide: () => {}, plain: elsewhere, at: 1 });
+    const q = byName(r.hidden.w, "Quarry");
+    assert.ok(q?.hiding && !q.dead && q.pos.q === 3, "the hidden case happened: the quarry is still hiding where the caster could see it but for its hiding");
+    const sent = JSON.stringify(r.hidden.raw.Pat).replace(/\\+"/g, '"');
+    assert.ok(/"find":\{[^}]*"why":\["Hunter's Mark"\]/.test(sent), "Pat was sent the mark's pair with the check");
+    assert.ok(/"mode":"adv"/.test(sent.match(/"find":\{[^}]*\}/)[0]), "made with Advantage");
+    assert.ok(!sent.includes(q.id + '"') || !/"unhidden"/.test(sent), "and nothing found it");
+  });
+}

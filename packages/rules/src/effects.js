@@ -9,7 +9,7 @@
 // ask a player about a reaction (engine.js, apply, which also holds the react handler) is put back whole and run again from its start
 // with the answer, so nothing here ever waits half-way.
 // Design: docs/specs/rules-expansion.md, decisions 2 and 4.
-import { BRANCHES, SIZES, SPELL_KINDS, SPELL_ROLLS, STEPS } from './content/schema.js';
+import { BRANCHES, COLOURS, SIZES, SPELL_KINDS, SPELL_ROLLS, STEPS } from './content/schema.js';
 import { roll } from './rng.js';
 import { srcOf } from './homebrew.js';
 import { effectsOf, endEffect, endNoCast, lowerMaxHp, release, startEffect, useUp } from './durations.js';
@@ -629,7 +629,12 @@ function exec(s, ev, kit, f, step, at) {
   // Burning Hands, Fireball (`ignite`) and Shatter (`damage`): once for the cast, on the map objects of its area (resolve.js `objectsStep`); the same once-only frame. Nothing is said when nothing is lit.
   if (kind === 'objects') {
     if (f.target !== null) return;
-    return kit.objects(s, ev, f, handOver, step);
+    const done = kit.objects(s, ev, f, handOver, step);
+    // The colour the caster chose for an outline (#1358, Faerie Fire's blue, green or violet; engine/casting.js `chooseIn` wrote it in the step): carried to every outline this cast's lasting effect holds
+    // (`fx.outlined.ids`, which the step above has just set), on the objects of the map in play. A step that names no colour (a cast that chose none) leaves the outlines as the step drew them.
+    const colour = step.objects?.outline?.colour, fx = COLOURS.includes(colour) && f.src.fx !== undefined ? effectsOf(s).find((x) => x.id === f.src.fx) : null;
+    if (fx?.outlined && s.map && fx.outlined.map === s.map.id) for (const o of s.map.objects) if (fx.outlined.ids.includes(o.id) && o.outlined?.fx?.includes(fx.id)) o.outlined.colour = colour;
+    return done;
   }
   // Teleport (the Teleportation Outcome table): the engine rolls 1d100 for the familiarity the caster chose. A Mishap (3d10 Force damage to the caster, then a new roll) is applied;
   // Similar Area and Off Target are told to the DM alone (Off Target with its distance and direction rolled), who places the caster; On Target goes to the space the cast named.
