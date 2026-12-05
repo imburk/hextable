@@ -663,6 +663,8 @@ function exec(s, ev, kit, f, step, at) {
   };
 
   if (kind === 'manual') {
+    // `{target}` in the text (Calm Emotions' Indifference): the note is for each creature the step runs on, with its name put in. It names a creature the party may not know of, so it is for the DM alone (`partial`).
+    if (t && step.manual.includes('{target}')) return handOver(step.manual.replaceAll('{target}', t.name), true);
     if (f.told) { if (f.told[at]) return; f.told[at] = true; }
     return handOver(step.manual);
   }

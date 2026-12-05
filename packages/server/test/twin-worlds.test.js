@@ -505,6 +505,46 @@ const sunburst = (state) => twin({
 test("sunburst: a creature in a region the party has not explored, blinded by it with a timed end of its own, changes nothing a player is sent", () => { sunburst("alive"); });
 test("sunburst: a dead creature in a region the party has not explored, in the area, changes nothing a player is sent", () => { sunburst("dead"); });
 
+// ---- Calm Emotions (#1340): a Humanoid the party does not know of fails the save; its immunity part, or the DM's note naming it, must not reach a player ----
+const calmEmotions = (choice, state) => twin({
+  players: ["Pat"],
+  setup(w) {
+    const s = w.state;
+    for (const id of Object.keys(s.entities)) if (s.entities[id].side !== "party") delete s.entities[id];
+    for (const k of Object.keys(s.map.levels[0].tiles)) s.map.levels[0].tiles[k] = { t: "grass" };
+    s.map.regions.push({ id: "vault", name: "The vault", level: s.map.levels[0].id, hexes: Object.keys(s.map.levels[0].tiles).filter((k) => Number(k.split(",")[0]) >= 5), revealed: false });
+    w.must({ type: "setting", key: "autoEngage", value: false });
+    for (const [id, q, r] of [["fighter", -8, 0], ["rogue", -8, 1], ["cleric", 0, 0], ["wizard", -8, 2]]) w.must({ type: "place", actor: id, to: { q, r } });
+    Object.assign(s.entities.cleric, { owner: w.ids.Pat, ownerName: "Pat", spells: [...s.entities.cleric.spells, "calm-emotions"], slots: { 2: 2 }, slotsMax: { 2: 2 }, hp: 900, maxHp: 900 });
+    w.putIn();
+    w.must({ type: "startEncounter", center: { q: 0, r: 0 }, radius: 3 });
+    turnOf(w, "cleric");
+  },
+  steps: [
+    { by: "Pat", act: { type: "cast", actor: "cleric", spell: "calm-emotions", slot: 2, hex: { q: 5, r: 0 }, choice } },
+    (w) => {                                                     // in the world with the creature: it really failed, and carries what the choice gives, so the twin is not vacuous
+      const g = byName(w, "Ghost");
+      if (!g || g.dead) return;
+      const fx = w.state.effects.find((x) => x.spell === "calm-emotions");
+      assert.equal(fx.parts.some((p) => p.target === g.id && p.modifier?.on === "condition"), choice === "immunity", "Ghost carries the immunity, or nothing");
+    },
+    { by: "dm", act: { type: "spawn", monster: "bandit", at: { q: -6, r: 2 }, name: "Later" } },
+    ...Array.from({ length: 6 }, () => ({ by: "Pat", act: (w) => ({ type: "endTurn", actor: current(w.state) }), allowError: true })),
+  ],
+}, {
+  hide: (w) => {
+    w.must({ type: "spawn", monster: "bandit", at: { q: 6, r: 0 }, name: "Ghost" });
+    const g = byName(w, "Ghost");
+    Object.assign(g, { hp: 900, hpMax: 900, maxHp: 900, saveBonus: { cha: -100 } });
+    if (state === "dead") Object.assign(g, { hp: 0, dead: true });
+  },
+  plain: (w) => { burn(w, { q: 6, r: 0 }); },
+});
+test("calm emotions (immunity): a Humanoid in a region the party has not explored, in the area, fails and is immune, and changes nothing a player is sent", () => { calmEmotions("immunity", "alive"); });
+test("calm emotions (immunity): a dead creature in a region the party has not explored, in the area, changes nothing a player is sent", () => { calmEmotions("immunity", "dead"); });
+test("calm emotions (indifference): the DM's note names the creature that failed; a creature the party does not know of is not named to a player", () => { calmEmotions("indifference", "alive"); });
+test("calm emotions (indifference): a dead creature in the area changes nothing a player is sent", () => { calmEmotions("indifference", "dead"); });
+
 // ---- Conjure Celestial (#1194, W69 (4)): `zone.seen` applies as the zone appears: a creature the caster cannot see in the Cylinder is not caught, revealed or named ----
 const celestial = (state) => twin({
   players: ["Pat"],
