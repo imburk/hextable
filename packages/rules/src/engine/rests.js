@@ -53,12 +53,22 @@ export function dawn(s, from, ev, who = Object.values(s.entities)) {
 // One Hit Point Die spent at a Short Rest (SRD): the largest left first (the one a player would spend), the die plus the Constitution
 // modifier, at least 1. The DM's `spend` on `shortRest` and a player's `spendHitDie` both come here. The caller has checked the dice
 // and the Hit Points.
-function spendDie(s, e, ev) {
+// `size` (a die size the caller has checked with `dieSize`) says which; left out, the largest.
+function spendDie(s, e, ev, size) {
   e.hd--;
-  const size = e.hdBy ? Math.max(...Object.keys(e.hdBy).filter((d) => e.hdBy[d] > 0).map(Number)) : e.hitDie;
+  size ??= e.hdBy ? Math.max(...Object.keys(e.hdBy).filter((d) => e.hdBy[d] > 0).map(Number)) : e.hitDie;
   if (e.hdBy) e.hdBy[size]--;
   const r = roll(s, `1d${size}`);
   heal(s, e, Math.max(1, r.total + mod(e.abil.con)), ev, { dice: r.dice, bonus: mod(e.abil.con), by: e.id });
+}
+
+// The unspent Hit Point Dice by size ({ 10: 1, 8: 2 }); a creature with no `hdBy` has `hd` of its one size.
+const diceLeft = (e) => e.hdBy ?? (e.hitDie ? { [e.hitDie]: e.hd ?? 0 } : {});
+// A die size asked for (SRD: the player chooses which to spend): a whole positive number the creature has an unspent die of.
+function dieSize(e, size) {
+  (Number.isInteger(size) && size > 0) || fail('Name a die size as a whole number, such as 8 for a d8.');
+  (diceLeft(e)[size] ?? 0) > 0 || fail(`${e.name} has no d${size} Hit Point Die left.`);
+  return size;
 }
 
 export const handlers = {
@@ -149,8 +159,16 @@ export const handlers = {
     for (const [id, n] of Object.entries(spend)) {
       const e = ent(s, id);
       who.includes(e) || fail(`${e.name} isn't resting.`);
-      (Number.isInteger(n) && n >= 0) || fail('Spend a whole number of Hit Point Dice.');
-      n <= (e.hd ?? 0) || fail(`${e.name} has ${e.hd ?? 0} Hit Point Dice left.`);
+      if (n && typeof n === 'object' && !Array.isArray(n)) {                // counts by size: { 10: 1, 8: 2 }
+        const left = diceLeft(e);
+        for (const [d, c] of Object.entries(n)) {
+          (Number.isInteger(c) && c >= 0) || fail('Spend a whole number of Hit Point Dice.');
+          c <= (left[Number(d)] ?? 0) || (Number.isInteger(Number(d)) && Number(d) > 0 ? fail(`${e.name} has ${left[Number(d)] ?? 0} d${d} Hit Point Dice left.`) : fail('Name a die size as a whole number, such as 8 for a d8.'));
+        }
+      } else {
+        (Number.isInteger(n) && n >= 0) || fail('Spend a whole number of Hit Point Dice.');
+        n <= (e.hd ?? 0) || fail(`${e.name} has ${e.hd ?? 0} Hit Point Dice left.`);
+      }
       e.hp > 0 || fail(`${e.name} is at 0 Hit Points and can't take a Short Rest.`);
     }
     // `restore`: those who use a feature that gives points back on a Short Rest (Sorcerous Restoration:
@@ -180,7 +198,9 @@ export const handlers = {
     const up = [];                                                         // who finished the rest above 0 Hit Points
     for (const e of who) {
       if (e.hp <= 0) { ev.push({ type: 'manual', actor: e.id, name: 'Short Rest', text: `${e.name} is at 0 Hit Points and can't take a Short Rest.` }); continue; }
-      for (let i = 0; i < (spend[e.id] ?? 0); i++) spendDie(s, e, ev);
+      const sp = spend[e.id] ?? 0;
+      if (typeof sp === 'object') { for (const [d, c] of Object.entries(sp).sort((x, y) => y[0] - x[0])) for (let i = 0; i < c; i++) spendDie(s, e, ev, Number(d)); }
+      else for (let i = 0; i < sp; i++) spendDie(s, e, ev);
       up.push(e.id);
       for (const f of e.feats ?? []) {
         if (f.relentless) delete e.uses[f.id];                              // Relentless Rage's DC is 10 again
@@ -234,7 +254,8 @@ export const handlers = {
     delete s.restOpen;
     if (a.open) s.restOpen = { ids: up };
   },
-  // While a Short Rest is open a creature that rested spends its Hit Point Dice one at a time (SRD: it decides after each roll). { type: 'spendHitDie', id }
+  // While a Short Rest is open a creature that rested spends its Hit Point Dice one at a time (SRD: it decides after each roll). { type: 'spendHitDie', id, size? }
+  // `size` (8 for a d8) picks which die; left out, the largest left.
   // The DM, or the player of that creature. `id` is not one of the fields `dispatch` scrubs for players, so a creature the party does not know of is
   // refused here in the words an id that is nothing gets.
   spendHitDie(s, a, ctx, ev) {
@@ -245,7 +266,7 @@ export const handlers = {
     s.restOpen.ids.includes(e.id) || fail(`${e.name} isn't resting.`);
     e.hp > 0 || fail(`${e.name} is at 0 Hit Points and can't spend Hit Point Dice.`);
     (e.hd ?? 0) > 0 || fail(`${e.name} has 0 Hit Point Dice left.`);
-    spendDie(s, e, ev);
+    spendDie(s, e, ev, a.size === undefined ? undefined : dieSize(e, a.size));
   },
   // The DM closes the open Short Rest.
   closeRest(s, a, ctx) {
