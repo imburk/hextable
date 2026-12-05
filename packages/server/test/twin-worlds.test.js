@@ -5947,3 +5947,101 @@ for (const state of ["dead", "gone"]) {
     assert.ok(!sent.includes(q.id + '"') || !/"unhidden"/.test(sent), "and nothing found it");
   });
 }
+
+// ---- Wall of Fire's burning band (#1360; docs/specs/rules-expansion.md, "Build notes: Wall of Fire's hot side"). A player is sent the band's cells (`zone.band`, view.js `zoneRecord`) cut as the
+// wall's own cells are: only those sent of the map, and only with a wall that is sent. (a) The party's own wall, its band running into a region nobody has explored, with a creature the party does
+// not know of standing in the band there: alive, against dead or gone (the band does not hang on any creature, so these hold whatever the cut). (b) A hidden caster's wall wholly in the unexplored
+// region, its band reaching ground the party sees, against no wall at all. (c) A hidden caster's wall on ground the party sees, between two strips nobody has explored: the side that burns, left
+// against right. (Tried: with the band sent whole, (c) fails at the zone's `band`; with a band sent for a wall none of whose cells is sent, (b) fails at `effects`.) ----
+import { bandOf, wallWay } from "../../rules/src/zones.js";
+// Open grass; the cells for which `vault(q, r)` holds are a region nobody has explored.
+const fireField = (vault) => (w) => {
+  const s = w.state;
+  for (const id of Object.keys(s.entities)) if (s.entities[id].side !== "party") delete s.entities[id];
+  for (const k of Object.keys(s.map.levels[0].tiles)) s.map.levels[0].tiles[k] = { t: "grass" };
+  s.map.regions.push({ id: "vault", name: "The vault", level: s.map.levels[0].id, hexes: Object.keys(s.map.levels[0].tiles).filter((k) => vault(...k.split(",").map(Number))), revealed: false });
+  w.must({ type: "setting", key: "autoEngage", value: false });
+};
+// A wall of fire laid by hand as the cast lays it (a hidden creature's harmful cast would start the fight and show it): twelve spaces at q = `q` from r = -6, running south, the band on `side`.
+const handWall = (q, side) => (w) => {
+  w.must({ type: "spawn", monster: "goblin-warrior", at: { q: 9, r: -6 }, name: "Ghost", hidden: true });
+  const g = byName(w, "Ghost"), sp = SPELLS["wall-of-fire"].def, s = w.state;
+  const fx = startEffect(s, { name: "Wall of Fire", spell: "wall-of-fire", source: g.id, conc: true, duration: "1 minute", level: 4 });
+  fx.parts.push({ target: g.id, ends: { on: "concentration" } });
+  const hexes = Array.from({ length: 12 }, (_, i) => ({ q, r: i - 6 })), at = { q, r: -6, z: 0 };
+  const { ring, ...area } = sp.target.area;
+  fx.zone = { area: { ...area, side, band: bandOf(s, hexes, sp.zone.side, side, { at, dir: wallWay(s, g.pos, at, { q, r: -5 }) }) }, on: [...sp.zone.on], once: sp.zone.once, hexes: hexes.map(H.col), origin: at, spare: [],
+    steps: structuredClone(sp.zone.effects), src: { name: "Wall of Fire" }, last: {} };
+};
+for (const state of ["dead", "gone"]) {
+  test(`wall of fire: the party's wall, its band running into a region nobody has explored with a creature the party does not know of standing in it, is sent the same as with that creature ${state}`, () => {
+    const r = twin({
+      players: ["Pat"],
+      setup(w) {
+        fireField((q, r) => q >= 2 && r >= -4)(w);
+        const s = w.state;
+        for (const [id, q, r] of [["wizard", -2, -3], ["fighter", 2, -6], ["rogue", -6, 4], ["cleric", -6, 5]]) w.must({ type: "place", actor: id, to: { q, r } });
+        Object.assign(s.entities.wizard, { owner: w.ids.Pat, ownerName: "Pat", slots: { ...s.entities.wizard.slots, 4: 3 }, slotsMax: { ...s.entities.wizard.slotsMax, 4: 3 } });
+        s.entities.wizard.spells.push("wall-of-fire");
+        Object.assign(s.entities.fighter, { hp: 400, maxHp: 400 });
+        w.must({ type: "spawn", monster: "goblin-warrior", at: { q: -2, r: -1 }, name: "Gob" });
+        w.must({ type: "spawn", monster: "goblin-warrior", at: { q: 3, r: -2 }, name: "Ghost", hidden: true });      // in the band's unexplored part, outside the arena
+        w.putIn();
+      },
+      steps: [
+        { by: "dm", act: { type: "startEncounter", center: { q: 0, r: -3 }, radius: 3 } },
+        (w) => { turnOf(w, "wizard"); },
+        { by: "Pat", act: { type: "cast", actor: "wizard", spell: "wall-of-fire", slot: 4, hex: { q: 1, r: -6 }, toward: { q: 1, r: -5 }, choice: "left" } },
+        { by: "Pat", act: { type: "endTurn", actor: "wizard" } },
+        (w) => { turnOf(w, "fighter"); w.must({ type: "endTurn", actor: "fighter" }); },      // the fighter ends its turn in the band, where the party sees it, and burns
+        { by: "Pat", act: { type: "say", as: "wizard", text: "Which side?" } },
+      ],
+    }, { hide: () => {}, plain: (w) => { const g = byName(w, "Ghost"); if (state === "dead") Object.assign(g, { hp: 0, dead: true }); else delete w.state.entities[g.id]; } });
+    const s = r.hidden.w.state, fx = s.effects.find((x) => x.spell === "wall-of-fire"), g = byName(r.hidden.w, "Ghost");
+    assert.ok(fx && g && !g.dead && g.hidden && fx.zone.area.band.includes("3,-2") && g.pos.q === 3 && g.pos.r === -2, "the hidden case happened: the creature stands alive and unknown in the band");
+    assert.ok(s.encounter && !JSON.stringify(s.encounter.order ?? []).includes(`"${g.id}"`), "outside the fight");
+    const sent = playerView(s).effects.find((x) => x.zone && x.spell === "wall-of-fire")?.zone;
+    assert.ok(sent?.band?.length && sent.band.length < fx.zone.area.band.length, "Pat was sent the band, cut");
+    assert.ok(sent.band.every((k) => { const [q, rr] = k.split(",").map(Number); return !(q >= 2 && rr >= -4); }), "and none of its cells in the unexplored region");
+    const raw = JSON.stringify(r.hidden.raw.Pat).replace(/\\+"/g, '"');
+    assert.ok(/"type":"damage"[^}]*"target":"fighter"[^}]*"dtype":"fire"|"dtype":"fire"[^}]*"target":"fighter"/.test(raw), "the fighter burnt in the band");
+    assert.ok(!raw.includes("Ghost") && !raw.includes(`"${g.id}"`), "Pat was sent nothing of the creature");
+  });
+}
+test("wall of fire: a hidden caster's wall wholly in a region nobody has explored, its band reaching ground the party sees, is sent the same as no wall at all", () => {
+  const r = twin({
+    players: ["Pat"],
+    setup(w) {
+      fireField((q) => q >= 2)(w);
+      for (const [id, q, r] of [["wizard", -4, 0], ["fighter", -5, 0], ["rogue", -6, 4], ["cleric", -6, 5]]) w.must({ type: "place", actor: id, to: { q, r } });
+      Object.assign(w.state.entities.wizard, { owner: w.ids.Pat, ownerName: "Pat" });
+      w.putIn();
+    },
+    steps: [{ by: "Pat", act: { type: "say", as: "wizard", text: "Is it warm?" } }, { by: "Pat", act: { type: "move", actor: "wizard", to: { q: -3, r: 0 } } }],
+  }, { hide: handWall(3, "right"), plain: (w) => { handWall(3, "right")(w); delete w.state.entities[byName(w, "Ghost").id]; w.state.effects = w.state.effects.filter((fx) => fx.spell !== "wall-of-fire"); } });
+  const fx = r.hidden.w.state.effects.find((x) => x.spell === "wall-of-fire");
+  assert.ok(fx.zone.area.band.some((k) => Number(k.split(",")[0]) < 2), "the hidden case happened: the band reaches cells the party sees");
+  assert.equal(playerView(r.hidden.w.state).effects.find((x) => x.spell === "wall-of-fire"), undefined, "the wall is not sent, nor its band");
+  // Not vacuous: once the region is explored, the wall and the band are sent.
+  r.hidden.w.state.map.regions.find((g) => g.id === "vault").revealed = true;
+  assert.equal(playerView(r.hidden.w.state).effects.find((x) => x.spell === "wall-of-fire")?.zone.band?.length, fx.zone.area.band.length, "explored, the band is sent whole");
+});
+test("wall of fire: a hidden caster's wall on ground the party sees, its band all in regions nobody has explored, is sent the same whichever side burns", () => {
+  const r = twin({
+    players: ["Pat"],
+    setup(w) {
+      fireField((q) => q >= -1 && q <= 3 && q !== 1)(w);
+      for (const [id, q, r] of [["wizard", -5, 0], ["fighter", -6, 0], ["rogue", -6, 4], ["cleric", -6, 5]]) w.must({ type: "place", actor: id, to: { q, r } });
+      Object.assign(w.state.entities.wizard, { owner: w.ids.Pat, ownerName: "Pat" });
+      w.putIn();
+    },
+    steps: [{ by: "Pat", act: { type: "say", as: "wizard", text: "Which side burns?" } }, { by: "Pat", act: { type: "move", actor: "wizard", to: { q: -4, r: 0 } } }],
+  }, { hide: handWall(1, "left"), plain: handWall(1, "right") });
+  const fx = r.hidden.w.state.effects.find((x) => x.spell === "wall-of-fire"), sent = playerView(r.hidden.w.state).effects.find((x) => x.spell === "wall-of-fire")?.zone;
+  assert.ok(fx.zone.area.band.length > 20 && fx.zone.area.side === "left", "the hidden case happened: a band on its side");
+  assert.equal(sent?.hexes.length, 12, "the wall itself is sent whole");
+  assert.equal(sent.band, undefined, "and no cell of its band");
+  // Not vacuous: once the strips are explored, the band is sent, on its side.
+  r.hidden.w.state.map.regions.find((g) => g.id === "vault").revealed = true;
+  assert.deepEqual(playerView(r.hidden.w.state).effects.find((x) => x.spell === "wall-of-fire")?.zone.band, fx.zone.area.band, "explored, the band is sent whole");
+});
