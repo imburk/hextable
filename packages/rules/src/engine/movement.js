@@ -754,10 +754,13 @@ function moveOn(s, a, ctx, ev, own) {
         if (moveOptions(refusing, e, { unchecked: true }).get(tk)?.canStop) fail(`${e.name} can't drag ${names} that way.`);
         if (moveOptions(refusing, e, { aerial: true, unchecked: true }).get(tk)?.canStop) fail(`The engine drags along the ground only. Release ${names} first, or the DM moves both.`);
       }
-      // Wind Wall: a place only the wall stands in the way of is refused as that, for a Small or smaller flyer or a creature in gaseous form (world.js `windBinds`). It is told as the Shell is: the mover's name and the wall's,
-      // never anything else about the place (a wall of a caster the party does not know of binds nobody, so this is never said about one).
+      // Wind Wall: a place only a wall stands in the way of is refused as that, for a Small or smaller flyer or a creature in gaseous form (world.js `windBinds`). The words name the mover and the wall that bars the place
+      // (found by binding each wall alone), the wall's spell name and nothing else: never its caster, who may be hidden.
       const winded = windBinds(s, e);
-      if (winded && moveOptions(refusing, e, { dive: true, through: true, unwinded: true }).get(tk)?.canStop) fail(`${winded.walls[0].name} keeps ${e.name} from passing through it${winded.gas ? ' in gaseous form' : ': it is a Small or smaller flyer'}.`);
+      if (winded && moveOptions(refusing, e, { dive: true, through: true, unwinded: true }).get(tk)?.canStop) {
+        const bar = winded.walls.find((g) => !moveOptions(refusing, e, { dive: true, through: true, windOnly: g }).get(tk)?.canStop) ?? winded.walls[0];
+        fail(`${bar.fx.name} keeps ${e.name} from passing through it${winded.gas ? ' in gaseous form' : ': it is a Small or smaller flyer'}.`);
+      }
       // Antilife Shell: a place only the aura stands in the way of is refused as that (a hidden caster's shell is not in `moveOptions`: it would tell the player something is there).
       // Magic Circle likewise, for a circle the party can know of (`circlesFor`): the refusal names the creature that moves and the circle, never anything inside it.
       if ((shellsFor(s, e).length || circlesFor(s, e).length) && moveOptions(refusing, e, { dive: true, through: true, unshelled: true }).get(tk)?.canStop) {

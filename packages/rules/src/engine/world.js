@@ -11,7 +11,7 @@ import { costAt, difficultAt, inShell, shellsOf, terrainsOf } from '../terrain.j
 import { knownAs, objectKnown, regionsInSight, sightRule, tileSent, unknown } from '../vision.js';
 import { EDITS, lintMap, OVERGROWN_COST } from '../map.js';
 import { hiddenFrom } from '../sight.js';
-import { freeLeavers, holds, windHolds, windsOf, zonesOf } from '../zones.js';
+import { freeLeavers, holds, windGauges, windHolds, zonesOf } from '../zones.js';
 import { barriers, clipWall, crosses, distToSegment, HIT_ON, nearestSegment, objectBlocks, objectDef, objectHexes, objectSegment, reachOf, SQUARE_CLIP } from '../walls.js';
 import { itemName } from '../derive.js';
 import { inspireReroll } from './rolls.js';       // Heroic Inspiration on Initiative (rolls.js imports nothing of this module)
@@ -379,10 +379,11 @@ export function moveOptions(s, e, opts = {}) {
   // Magic Circle: the same, for a creature of a type a circle is set against (into it, or out of it if reversed); ladders are no way round it either.
   const shells = opts.unshelled ? [] : shellsFor(s, e), circles = opts.unshelled ? [] : circlesFor(s, e);
   // Wind Wall (`zone.wind`): a creature in gaseous form, and a Small or smaller creature that can fly (`flies`), cannot enter it by any way of moving (a flyer that lands and walks is still the flyer it is); one already inside may move on (as with the Shell).
-  const wind = opts.unwinded ? null : windBinds(s, e);
+  // The walls are read once for the whole search (zones.js `windGauges`), and `opts.windOnly` binds the one wall named (to tell which wall a refusal is by).
+  const wind = opts.unwinded ? null : windBinds(s, e, opts.windOnly ? [opts.windOnly] : undefined);
   const shelled = shells.length || circles.length || wind
     ? (from, h) => (shells.length > 0 && shelledStep(s, e, from, h, shells)) || circles.some((fx) => warded(s, fx, e, from, h))
-      || (!!wind && (wind.gas || wind.small) && wind.walls.some((fx) => !windHolds(s, fx, e, from) && windHolds(s, fx, e, h)))
+      || (!!wind && wind.walls.some((g) => !windHolds(s, g, e, from, G) && windHolds(s, g, e, h, G)))
     : () => false;
   // Freedom of Movement (`{ on: 'terrain', op: 'immune' }`): Difficult Terrain costs it nothing extra (a tile of it, a rise, a creature's space, ground a spell made difficult).
   const easy = modifiers(s, e, 'terrain').immune === true;
@@ -1883,10 +1884,10 @@ export function circlesFor(s, e) {
 // Wind Wall (zone.wind; docs/specs/rules-expansion.md, "Build notes: Wind Wall's barrier"): "Small or smaller flying creatures or objects can't pass through the wall ... Creatures in gaseous form can't pass through it."
 // A creature is in gaseous form while a Gaseous Form effect has a part on it that has not ended; the potion is a manual item and has no effect to read (DEBT T144).
 export const gaseous = (s, e) => effectsOf(s).some((fx) => fx.spell === 'gaseous-form' && fx.parts.some((p) => p.target === e.id && !p.ended));
-// The walls (zones.js `windsOf`: those the party knows of) that bar creature `e` from entering, and why: `gas` it is in gaseous form, `small` it is Small or smaller and can fly now (`flies`: awake, not Prone, held by nothing).
+// The walls (zones.js `windGauges`: every wall that stands, whoever cast it) that bar creature `e` from entering, and why: `gas` it is in gaseous form, `small` it is Small or smaller and can fly now (`flies`: awake, not Prone, held by nothing).
 // Null if no wall stands or none can bar it.
-export function windBinds(s, e) {
-  const walls = windsOf(s);
+export function windBinds(s, e, only) {
+  const walls = only ?? windGauges(s);
   if (!walls.length || !e?.pos) return null;
   const gas = gaseous(s, e), small = SIZE_ORDER.indexOf(e.size ?? 'medium') <= SIZE_ORDER.indexOf('small') && flies(s, e);
   return gas || small ? { walls, gas, small } : null;

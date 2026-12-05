@@ -88,7 +88,8 @@ test("the entry: Wind Wall keeps its wall as a zone that goes off on nobody, sta
   const text = read.lines.map((l) => l.text ?? l).join("\n");
   assert.match(text, /barrier of moving air/);
   assert.match(text, /Ammunition property or the Thrown property/);
-  assert.match(text, /Small or smaller creature that is flying, and a creature under the Gaseous Form spell, cannot enter/);
+  assert.match(text, /binds every one of its spaces whoever cast it/);
+  assert.match(text, /Small or smaller creature that has a Fly Speed \(awake and not Prone, even while it walks on the ground\), and a creature under the Gaseous Form spell, cannot enter/);
   assert.match(def.text, /DM/);
 });
 
@@ -302,8 +303,8 @@ test("the wall's effects end with the spell: the shot across it rolls again", ()
   assert.deepEqual(a.why.filter((w) => /Wind Wall/.test(w)), []);
 });
 
-test("a wall whose caster the party does not know of binds only the spaces the players are sent, and the DM is told when it is cast", () => {
-  // The wall's spaces are in a region the party has not explored: the line across them is not held to it while the caster is hidden.
+test("the wall binds every one of its spaces whoever cast it: a hidden caster, one that hides after the cast, and spaces in a region nobody has explored; the cast says nothing of it to the DM", () => {
+  // The wall's spaces are in a region the party has not explored (not revealed): a shot across them is deflected all the same.
   const vault = (s) => { s.map.regions.push({ id: "vault", name: "The vault", level: s.map.levels[0].id, hexes: Object.keys(s.map.levels[0].tiles).filter((k) => Math.abs(Number(k.split(",")[0])) <= 1), revealed: false }); };
   const y = yard({ wall: false, edit: vault });
   const { s, gid } = y;
@@ -313,29 +314,89 @@ test("a wall whose caster the party does not know of binds only the spaces the p
   turnOf(s, gid);
   g.hidden = true;
   const r = ok(apply(s, { type: "cast", actor: gid, spell: "wind-wall", slot: 3, path: PATH }, DM));
-  const told = r.events.filter((e) => e.type === "manual" && e.partial && /enforces the wall only in the spaces the players are sent/.test(e.text));
-  assert.equal(told.length, 1, "the DM is told");
+  assert.deepEqual(r.events.filter((e) => e.type === "manual" && /caster is hiding|only in the spaces/.test(e.text ?? "")), [], "no hand-off of a hiding caster: the wall binds everywhere, so there is nothing left for the DM to judge");
   assert.ok(s.effects.find((x) => x.name === "Wind Wall"));
   put(s, "rogue", -3, 0); put(s, "fighter", 3, 0);
-  g.hidden = true;
   turnOf(s, "rogue");
-  const a = attackOf(ok(apply(s, { type: "attack", actor: "rogue", target: "fighter", attack: "shortbow" }, DM)));
-  assert.deepEqual(a.why.filter((w) => /Wind Wall/.test(w)), [], "unexplored spaces of a hidden caster's wall: rolled");
-  // Once the caster is known the wall binds in every space.
-  g.hidden = false;
-  nextTurn(s, "rogue");
-  const b = attackOf(ok(apply(s, { type: "attack", actor: "rogue", target: "fighter", attack: "shortbow" }, DM)));
-  assert.deepEqual(b.why, [DEFLECT]);
-  // A hidden caster's wall on ground the party can see binds as far as it is drawn.
-  const open = yard({ wall: false });
-  const h = open.s.entities[open.gid];
-  h.spells = ["wind-wall"]; h.slots = { 3: 3 }; h.slotsMax = { 3: 3 };
-  put(open.s, open.gid, 6, 6); turnOf(open.s, open.gid);
-  h.hidden = true;
-  ok(apply(open.s, { type: "cast", actor: open.gid, spell: "wind-wall", slot: 3, path: PATH }, DM));
-  put(open.s, "rogue", -3, 0); put(open.s, "fighter", 3, 0); h.hidden = true;
-  turnOf(open.s, "rogue");
-  assert.deepEqual(attackOf(ok(apply(open.s, { type: "attack", actor: "rogue", target: "fighter", attack: "shortbow" }, DM))).why, [DEFLECT]);
+  const shot = () => attackOf(ok(apply(s, { type: "attack", actor: "rogue", target: "fighter", attack: "shortbow" }, DM)));
+  assert.deepEqual(shot().why, [DEFLECT], "hidden caster, unexplored spaces: deflected");
+  // Known, then hidden again, and a caster that has walked far off: the same wall, the same shot.
+  g.hidden = false; nextTurn(s, "rogue");
+  assert.deepEqual(shot().why, [DEFLECT], "caster known");
+  g.hidden = true; put(s, gid, 13, 8); nextTurn(s, "rogue");
+  assert.deepEqual(shot().why, [DEFLECT], "caster hidden again and far away");
+});
+
+test("in the dark, under the light rule, a hidden caster's wall across ground the party cannot make out binds all the same", () => {
+  const y = yard({ wall: false, edit: (s) => { s.settings.sight = "light"; s.map.levels[0].light = "dark"; } });
+  const { s, gid } = y;
+  const g = s.entities[gid];
+  Object.assign(g, { spells: ["wind-wall"], slots: { 3: 3 }, slotsMax: { 3: 3 } });
+  put(s, gid, 6, 6); turnOf(s, gid);
+  g.hidden = true;
+  ok(apply(s, { type: "cast", actor: gid, spell: "wind-wall", slot: 3, path: PATH }, DM));
+  put(s, "rogue", -3, 0); put(s, "fighter", 3, 0);
+  turnOf(s, "rogue");
+  assert.deepEqual(attackOf(ok(apply(s, { type: "attack", actor: "rogue", target: "fighter", attack: "shortbow" }, DM))).why, [DEFLECT]);
+});
+
+test("a party flyer refused at a wall space the party has not seen is told the wall's name and the mover's, and nothing of the caster", () => {
+  const vault = (s) => { s.map.regions.push({ id: "vault", name: "The vault", level: s.map.levels[0].id, hexes: Object.keys(s.map.levels[0].tiles).filter((k) => Math.abs(Number(k.split(",")[0])) <= 1), revealed: false }); };
+  const y = yard({ wall: false, edit: vault });
+  const { s, gid } = y;
+  const g = s.entities[gid];
+  Object.assign(g, { name: "Verdigris Hag", spells: ["wind-wall"], slots: { 3: 3 }, slotsMax: { 3: 3 } });
+  put(s, gid, 6, 6);
+  turnOf(s, gid);
+  g.hidden = true;
+  const cast = ok(apply(s, { type: "cast", actor: gid, spell: "wind-wall", slot: 3, path: PATH }, DM));
+  const fly = s.entities.wizard;
+  Object.assign(fly, { size: "small", speed: 15, speeds: { fly: 15 }, hover: false });
+  turnOf(s, "wizard");
+  put(s, "wizard", -1, 0, 10);
+  const before = JSON.stringify(s);
+  const r = apply(s, { type: "move", actor: "wizard", to: { q: 0, r: 0, z: 10 } }, DM);
+  assert.equal(r.ok, false);
+  assert.equal(r.error, `Wind Wall keeps ${fly.name} from passing through it: it is a Small or smaller flyer.`);
+  assert.equal(JSON.stringify(s), before, "a refused move changes nothing");
+  for (const bad of ["Verdigris", gid, "Hag"]) assert.ok(!r.error.includes(bad), `the refusal names ${bad}`);
+  // And the deflection's own events carry the wall's name, never the caster's.
+  put(s, "rogue", -3, 0); put(s, "fighter", 3, 0);
+  turnOf(s, "rogue");
+  const sh = ok(apply(s, { type: "attack", actor: "rogue", target: "fighter", attack: "shortbow" }, DM));
+  const said = JSON.stringify(sh.events.filter((e) => e.type === "attack"));
+  assert.ok(said.includes(DEFLECT));
+  for (const bad of ["Verdigris", `"${gid}"`, "Hag"]) assert.ok(!said.includes(bad), `the deflection names ${bad}`);
+  assert.ok(cast.ok);
+});
+
+test("a wall binds only up to its own height: a Tiny flyer 20 feet up goes over the 15-foot wall", () => {
+  const y = yard({});
+  const { s, gid } = y;
+  const e = s.entities[gid];
+  Object.assign(e, { size: "tiny", speed: 30, speeds: { fly: 30 }, hover: false });
+  put(s, gid, -1, 0, 20);
+  turnOf(s, gid);
+  ok(apply(s, { type: "move", actor: gid, to: { q: 0, r: 0, z: 20 } }, DM));
+});
+
+test("a Small flyer's moveOptions with a wall costs about what it does with none: the wall's spaces are read once for the search, not for every neighbour (hidden caster, line-of-sight rule)", () => {
+  const time = (wall) => {
+    const y = yard({ wall: false, edit: (s) => { s.settings.sight = "los"; } });
+    const { s, gid } = y;
+    const g = s.entities[gid];
+    Object.assign(g, { size: "small", speed: 60, speeds: { fly: 60 }, hover: false, spells: ["wind-wall"], slots: { 3: 3 }, slotsMax: { 3: 3 } });
+    put(s, gid, 6, 6); turnOf(s, gid);
+    if (wall) { g.hidden = true; ok(apply(s, { type: "cast", actor: gid, spell: "wind-wall", slot: 3, path: PATH }, DM)); }
+    put(s, gid, -2, 0, 10);
+    const ts = [];
+    let n = 0;
+    for (let i = 0; i < 3; i++) { const t0 = performance.now(); n = moveOptions(s, s.entities[gid]).size; ts.push(performance.now() - t0); }
+    return { ms: Math.min(...ts), n };
+  };
+  const bare = time(false), walled = time(true);
+  assert.ok(bare.n > 100 && walled.n > 100, `${bare.n} and ${walled.n} places`);
+  assert.ok(walled.ms < Math.max(bare.ms * 4, 50), `with the wall ${walled.ms.toFixed(0)} ms, without ${bare.ms.toFixed(0)} ms`);
 });
 
 test("grid.clipToCell: the stretch of a line inside a hex or a square, the same on both grids along a row, null when it misses", () => {
