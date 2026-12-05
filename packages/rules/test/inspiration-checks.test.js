@@ -103,3 +103,77 @@ for (const dc of [5, 30]) {
     for (let n = 1; n < 12; n++) { const s = field(n, "always"); ok(s, { type: "check", actor: "hero", skill: "athletics", dc }, DM); assert.equal(s.entities.hero.inspired, true); }
   });
 }
+
+// Search and Dispel Magic (#1324, DEBT T170 (2)).
+// Search: the Perception roll is offered on every Search under `ask` and `always`, whether or not anything hides, so the question tells nothing; the new d20 stands in the totals.
+const search = (s) => apply(s, { type: "search", actor: "hero" }, P);
+for (const hider of [false, true]) {
+  test(`Search (${hider ? "a creature hides nearby" : "nothing hides"}): the roll is offered for a reroll whatever it is; the new d20 stands`, () => {
+    for (let n = 1; n < 8; n++) {
+      const s = field(n);
+      if (hider) { s.entities.foe = makeEntity(derive({ ...sheet, name: "Gr" }).record, { id: "foe", kind: "pc", side: "party", pos: { q: 2, r: 0, z: 0 } }); s.entities.foe.side = "monster"; s.entities.foe.hiding = { dc: 40 }; }
+      const r = search(s);
+      assert.ok(r.ok, r.error);
+      assert.ok(s.pending, "asked on every Search");
+      assert.equal(s.pending.ask.roll, "check");
+      assert.ok(!/fail|pass|succe/i.test(JSON.stringify(s.pending.ask)), "no word of the result");
+      const was = s.pending.ask.rolled;
+      const a = ok(s, { type: "react", prompt: s.pending.n, take: INSPIRATION }, P);
+      const c = checks(a)[0];
+      assert.equal(s.entities.hero.inspired, undefined, "spent");
+      assert.equal(c.search, true);
+      assert.equal(c.dimTotal, undefined);
+      assert.equal(c.total, c.roll + c.bonus, "the new d20 is the one that counts");
+      if (c.dice[0] !== undefined && was !== c.roll) return;
+    }
+  });
+}
+test("Search: never makes no offer; always asks, as for a secret check, and never rerolls by itself", () => {
+  const s = field(3, "never"); assert.ok(search(s).ok); assert.equal(s.pending, undefined); assert.equal(s.entities.hero.inspired, true);
+  const t = field(3, "always"); assert.ok(search(t).ok); assert.ok(t.pending, "asked"); assert.equal(t.entities.hero.inspired, true);
+  const u = field(3); ok(u, { type: "search", actor: "hero" }, P); ok(u, { type: "react", prompt: u.pending.n, take: null }, P);
+  assert.equal(u.entities.hero.inspired, true, "keeping the roll spends nothing");
+});
+
+// Dispel Magic: the caster's check against a spell above its reach is offered for a reroll only on a failure (the caster sees whether the spell ended).
+{
+  const wiz = { name: "Wyn", class: "wizard", level: 13, subclass: "evoker", abilities: { str: 10, dex: 14, con: 12, int: 18, wis: 12, cha: 10 }, skills: ["arcana"], spells: ["dispel-magic"] };
+  const ward = (seed, how = "ask") => {
+    const s = newGame(seed);
+    for (const id of Object.keys(s.entities)) delete s.entities[id];
+    s.settings.autoEngage = false;
+    for (const k of Object.keys(s.map.levels[0].tiles)) s.map.levels[0].tiles[k] = { t: "grass" };
+    s.entities.wyn = makeEntity(derive(wiz).record, { id: "wyn", kind: "pc", side: "party", owner: "u1", ownerName: "Pat", pos: { q: 0, r: 0, z: 0 } });
+    s.entities.wyn.sheet = structuredClone(wiz);
+    Object.assign(s.entities.wyn, { inspired: true });
+    s.entities.ally = makeEntity(derive({ ...sheet, name: "Al" }).record, { id: "ally", kind: "pc", side: "party", pos: { q: 1, r: 0, z: 0 } });
+    s.entities.ally.hp = s.entities.ally.maxHp;
+    s.effects.push({ id: "fx1", name: "Death Ward", spell: "death-ward", source: "ally", level: 4, parts: [{ target: "ally" }] });
+    if (how !== "ask") ok(s, { type: "reactions", actor: "wyn", set: { [INSPIRATION]: how } }, P);
+    return s;
+  };
+  const dispelIt = (s) => apply(s, { type: "cast", actor: "wyn", spell: "dispel-magic", target: "ally" }, P);
+  test("Dispel Magic: a failed check is offered for a reroll; a success is not; the reroll stands and the spell ends or not by it", () => {
+    let asked = 0, passed = 0;
+    for (let n = 1; n < 60 && !(asked && passed); n++) {
+      const s = ward(n);
+      const r = dispelIt(s);
+      assert.ok(r.ok, r.error);
+      if (!s.pending) { passed++; assert.equal(s.entities.wyn.inspired, true, "no offer on a success"); assert.ok(checks(r)[0].total >= 14); continue; }
+      asked++;
+      assert.equal(s.pending.ask.roll, "check");
+      assert.ok(s.effects.some((f) => f.id === "fx1"), "nothing ended while it waits");
+      const a = ok(s, { type: "react", prompt: s.pending.n, take: INSPIRATION }, P);
+      const c = checks(a)[0];
+      assert.equal(s.entities.wyn.inspired, undefined, "spent");
+      assert.equal(s.effects.some((f) => f.id === "fx1"), c.total < 14, "it ends by the new roll");
+    }
+    assert.ok(asked && passed, "both seen");
+  });
+  test("Dispel Magic: never makes no offer; always rerolls a failure by itself", () => {
+    for (let n = 1; n < 60; n++) { const s = ward(n, "never"); assert.ok(dispelIt(s).ok); assert.equal(s.pending, undefined); assert.equal(s.entities.wyn.inspired, true); }
+    let used = 0;
+    for (let n = 1; n < 60; n++) { const s = ward(n, "always"); assert.ok(dispelIt(s).ok); assert.equal(s.pending, undefined); if (!s.entities.wyn.inspired) used++; }
+    assert.ok(used, "a failure was rerolled");
+  });
+}

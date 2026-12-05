@@ -834,7 +834,7 @@ function dispelOne(s, step, ev, f, fx, where, id, quiet = false) {
     if (quiet) { ev.push({ type: 'manual', actor: f.actor ?? id, name, partial: true, text: `${name}: ${fx.name} (level ${level}, cast by ${s.entities[fx.source]?.name ?? 'someone'}) is in the way, and the party does not know of it. It takes an ability check with the caster's spellcasting ability against DC ${step.dc + level}: the engine rolled nothing, so as to tell the players nothing. The DM rolls it and ends the spell with endEffect on a success.` }); return false; }
     const ability = caster ? castAbilOf(caster, f.src.spell) : null;
     if (!ability) { ev.push({ type: 'manual', actor: f.actor ?? id, name, partial: true, text: `${name}: ${fx.name} on ${where} is a level ${level} spell, which takes an ability check with the caster's spellcasting ability against DC ${step.dc + level}. The engine does not know that ability here: the DM rolls it and ends the spell on a success.` }); return false; }
-    const dc = step.dc + level, r = abilityCheck(s, caster, { ability });
+    const dc = step.dc + level, r = abilityCheck(s, caster, { ability }, false, [], [], { ev, dc });      // Heroic Inspiration (#1324): offered on a failure only, the caster sees whether the spell ended
     ev.push({ type: 'check', id: caster.id, ability, ...r, dc, success: r.total >= dc, what: name });
     if (r.total < dc) return false;
   }
@@ -1153,7 +1153,7 @@ export function checkBonus(e, { ability, skill, tool }, lent = []) {
 // `what.escape`: a check made to escape a grapple (the tag `check.escape`). `dis` adds reasons for Disadvantage that are not modifiers.
 export const checkSit = (e, what, ability, proficient) => ({ target: e, ability, proficient, escape: what.escape === true, ...(what.skill ? { skill: what.skill } : {}), ...(what.tool ? { tool: what.tool } : {}) });
 // `offer`, if given as `{ ev, dc, secret? }` (`secret`: the player is not told the DC or the result, so the offer is made on every roll), lets a creature with Heroic Inspiration reroll a failed check's d20 (#1312; `inspireReroll`): its caller passes the events and the DC it judges the total by.
-// Without it no offer is made (the roll stands and the DM rerolls by hand). It is not made for a check also worked out for Dim Light (`dimToo`: Search).
+// Without it no offer is made (the roll stands and the DM rerolls by hand). For a check also worked out for Dim Light (`dimToo`: Search) the new d20 stands in both totals; the question names only the dice of the normal total, so it tells nothing of Dim Light.
 export function abilityCheck(s, e, what, dimToo = false, dis = [], adv = [], offer = null) {
   const ability = what.ability ?? SKILLS[what.skill];
   // Whether the check uses one of its skill or tool proficiencies (Reliable Talent); a monster's listed skill bonus counts as one.
@@ -1176,8 +1176,8 @@ export function abilityCheck(s, e, what, dimToo = false, dis = [], adv = [], off
   let r = pickOf(mode);
   const more = rollDice(s, m.dice);
   // Heroic Inspiration (#1312): a failed check's d20 rerolled at once, before a die is added to it. The new d20 stands (Reliable Talent still lifts it).
-  if (offer?.ev && !dimToo && (offer.secret || r + bonus + more.total < offer.dc) && e.inspired) {
-    const h = inspireReroll(s, e, offer.ev, { kind: 'check', r: [r1, r2], mode, total: r + bonus + more.total, fails: true, could: 20 + bonus + more.total >= offer.dc, luck, any: offer.secret === true });
+  if (offer?.ev && (offer.secret || r + bonus + more.total < offer.dc) && e.inspired) {
+    const h = inspireReroll(s, e, offer.ev, { kind: 'check', r: [r1, mode === 'normal' ? null : r2], mode, total: r + bonus + more.total, fails: true, could: 20 + bonus + more.total >= offer.dc, luck, any: offer.secret === true });
     if (h) { if (h.die === 0) { raw1 = h.now; r1 = lift(raw1); } else { raw2 = h.now; r2 = lift(raw2); } r = pickOf(mode); }
   }
   if (m.used.length) useUp(s, [], m.used);
