@@ -7,14 +7,15 @@
 // is refused in a fight, and checks everything before it changes anything.
 import { effectsOf, endEffect, LEAVING, tick } from '../durations.js';
 import { holdingMap, lintMap, migrateMap } from '../map.js';
-import { key } from '../grid.js';
+import { col, key } from '../grid.js';
+import { concealed } from '../space.js';
 import {
   arrivalSpots, battleRecord, CAP_TEXT, crossedBattles, crossedRecord, depthOf, effectFate, emptyWorld, goingWith, isBattle, marchOrder, NODE_KINDS, nodeIdFor,
   nodeOf, parkedBattles, parkedOf, pinOf, placeName, newRecord, setPin, STALE_CHOICES, staleQuestion, TRAVEL_LIMITS,
 } from '../places.js';
 import { indexProblem } from '../worldpack.js';
 import { showPlace as makeKnown, sigilsOf, sigilText, pruneSigils } from '../known.js';
-import { unknown } from '../vision.js';
+import { sightRule, unknown } from '../vision.js';
 import { able, control, ent, fail, up } from './shared.js';
 import { lookAround, nearObject, objectOf, unfollow } from './world.js';
 import { dawn } from './rests.js';
@@ -112,11 +113,20 @@ function join(s, place, out, spots, pin) {
 }
 // Where `list` is set down on `map` among `others` (creatures already there), at `entry` (a battle map) or anywhere (a
 // holding map): positions, or the refusal.
-// `unseen` (#1332, DEBT W78 (6)): the party arrives at a place it is not in, so it sees nothing of the creatures there; one not of the party does not take a cell (the party may share it, and `arrive` tells the DM alone), so the cells the party lands
-// in never say whether a creature it does not know of stands at the circle or the entry. This is `objectBlocker`'s rule (world.js: a creature the party does not know of is not counted).
-function spotsFor(map, list, entry, others, unseen = false) {
-  const r = arrivalSpots(map, list.length, entry, new Set(others.filter((e) => !e.dead && !(unseen && e.side !== 'party')).map((e) => key(e.pos))));
+function spotsFor(map, list, entry, others) {
+  const r = arrivalSpots(map, list.length, entry, new Set(others.filter((e) => !e.dead).map((e) => key(e.pos))));
   return r.spots ?? fail(r.problem);
+}
+// Does the party not know of this creature of a place it is arriving at (#1332, DEBT W78 (6))? The party is not there, so `unknown()` (which reads the party's view of the place in play) cannot be asked; the same
+// record is read for the place arrived at: hidden, hiding, melded, or in a region not revealed (`concealed`, as `unknown` does); a creature that came into a parked record after the party left it (`rec.sinceOf`) was never seen; and under
+// the los and light rules one standing where the party has not made out the tile (`map.seen.tiles`). Under `rooms` a creature that is not concealed is known, as `unknown` says. A place nobody has been to (no record) holds nothing the party knows.
+// The landing cells skip only creatures the party knows of, so the cells never say whether one it does not know of stands there; the party may share a cell with one, and `arrive` tells the DM alone.
+function unknownThere(s, rec, map, e) {
+  if (e.side === 'party') return false;
+  if (!rec || e.melded || concealed(map, e) || own(rec.sinceOf, e.id)) return true;
+  if (sightRule(s) === 'rooms') return false;
+  const lv = e.pos.level ?? map.levels[0]?.id;
+  return !(map.seen?.tiles?.[lv] ?? []).includes(col(e.pos));
 }
 
 // The creatures that were in a parked place catch up when it comes into play (Decision 5): nothing is simulated for the
@@ -239,10 +249,10 @@ export function arrive(s, a, ev, { to, ids, entry = null, pin = null, portal = f
   !(pin !== null && node.kind !== 'nav') || fail(`${name} is not a navigation map: it has no pins.`);
   pin === null || (node.pins ?? []).some((p) => p.id === pin) || fail(`${name} has no pin "${pin}".`);
   const order = marchOrder([...going].map((x) => s.entities[x]), Object.values(s.entities));
-  const unseen = order.some((e) => e.side === 'party');
   const there = plan ? plan.order.map((e, i) => ({ ...e, pos: plan.spots[i] })) : Object.values(t.entities);
-  const spots = spotsFor(plan ? plan.map : t.map, order, entry, there, unseen);
-  const shared = unseen ? there.filter((e) => !e.dead && e.side !== 'party' && spots.some((p) => key(p) === key(e.pos))).map((e) => e.name) : [];
+  const hid = order.some((e) => e.side === 'party') ? there.filter((e) => !e.dead && unknownThere(s, plan ? null : t.rec, plan ? plan.map : t.map, e)) : [];
+  const spots = spotsFor(plan ? plan.map : t.map, order, entry, there.filter((e) => !hid.includes(e)));
+  const shared = hid.filter((e) => spots.some((p) => key(p) === key(e.pos))).map((e) => e.name);
   const stays = new Set(Object.keys(s.entities).filter((x) => !going.has(x)));
   const parking = from !== null && (!s.map.holding || stays.size > 0 || !!s.scene);
   capCheck(s, { parkingFrom: parking && !s.map.holding, unparking: battleRecord(t.rec) && !crossedRecord(t.rec), adding: false });   // the place arrived at is in play, not parked
