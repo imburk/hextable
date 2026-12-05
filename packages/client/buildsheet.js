@@ -29,6 +29,13 @@ export const hexOf = (text) => { const m = /^#?([0-9a-fA-F]{6})$/.exec(String(te
 // (`scoreBonus` is the DM's score bonus, e.g. from an import; this screen does not show it yet, DEBT C20. `species` is the sheet's species,
 // docs/specs/species.md: kept whole, its id and choices; the Species section edits it in place.)
 export const KEEP = ['extraSkills', 'size', 'speed', 'senses', 'tools', 'gear', 'items', 'attuning', 'shieldStowed', 'armourCarried', 'scoreBonus', 'species', 'hpRolls'];
+// A sheet's Shield through this screen (#1343, DEBT T66). On a sheet `shield` is `true` (the SRD Shield) or the id of a Shield entry (a table's own; derive.js `shieldEntry`).
+// The screen has one tick box and no control that names an entry, so an id is carried as it is. `shieldHeld`: what the builder holds for a sheet's `shield` (the id, `true`
+// or `false`). `shieldTicked`: what the tick box makes of it: ticked is the SRD Shield, unticked is none, and either way an id held before is given up.
+// `shieldOnto`: what is held put on the sheet that is saved (nothing when there is no Shield).
+export const shieldHeld = (v) => (typeof v === 'string' && v ? v : !!v);
+export const shieldTicked = (on) => !!on;
+export const shieldOnto = (s, held) => { const v = shieldHeld(held); if (v) s.shield = v; return s; };
 // The DM's score bonus as a line ("DM bonus: +2 Charisma"), or '' when there is none; and a kept-fields object without it.
 export const bonusText = (sb) => { const l = ABILITIES.filter((a) => Number.isInteger(sb?.[a]) && sb[a] > 0).map((a) => `+${sb[a]} ${ABIL_NAME[a]}`); return l.length ? `DM bonus: ${l.join(', ')}` : ''; };
 export const withoutBonus = (keep) => { const { scoreBonus, ...rest } = keep; void scoreBonus; return rest; };
@@ -330,7 +337,7 @@ export function initBuild({ act, toast, getState, getSelected, importButton, me 
     if (Object.keys(b.choices).length) s.choices = { ...b.choices };
     if (b.feats.length) s.feats = structuredClone(b.feats);
     if (b.armour) s.armour = b.armour;
-    if (b.shield) s.shield = true;
+    shieldOnto(s, b.shield);
     if (b.weapons.length) s.weapons = [...b.weapons];
     if (b.spells.length) s.spells = [...b.spells];
     for (const k of KEEP) if (b.keep[k] !== undefined) s[k] = structuredClone(b.keep[k]);
@@ -340,7 +347,7 @@ export function initBuild({ act, toast, getState, getSelected, importButton, me 
   function fromSheet(s) {
     const x = fresh(s.class);
     Object.assign(x, { name: s.name ?? '', subclass: s.subclass, level: s.level, abilities: { ...x.abilities, ...s.abilities }, skills: [...(s.skills ?? [])],
-      expertise: [...(s.expertise ?? [])], choices: { ...(s.choices ?? {}) }, feats: structuredClone(s.feats ?? []), armour: s.armour ?? null, shield: !!s.shield, weapons: [...(s.weapons ?? [])],
+      expertise: [...(s.expertise ?? [])], choices: { ...(s.choices ?? {}) }, feats: structuredClone(s.feats ?? []), armour: s.armour ?? null, shield: shieldHeld(s.shield), weapons: [...(s.weapons ?? [])],
       spells: [...(s.spells ?? [])], color: s.look?.color ?? DEFAULT_COLOR });
     x.keep = keptOf(s); x.sc = scoresDraft(s, keepRead(RULE_KEY)); x.hand = { ...x.abilities };
     return x;
@@ -364,6 +371,7 @@ export function initBuild({ act, toast, getState, getSelected, importButton, me 
       if (!classIds.includes(saved.class)) return null;
       const x = Object.assign(fresh(saved.class), saved, { c: CONTENT.classes[saved.class] });
       x.abilities = { ...fresh().abilities, ...saved.abilities };
+      x.shield = shieldHeld(x.shield);       // a draft keeps a table's own Shield by its id, as a sheet does
       for (const a of ABILITIES) if (!Number.isInteger(x.abilities[a])) x.abilities[a] = NaN;       // an empty box was kept as null
       if (typeof x.name !== 'string' || !/^#[0-9a-fA-F]{6}$/.test(x.color)) return null;
       for (const k of ['skills', 'expertise', 'feats', 'weapons', 'spells']) if (!Array.isArray(x[k])) return null;
@@ -695,8 +703,8 @@ export function initBuild({ act, toast, getState, getSelected, importButton, me 
     }
     // shield
     const noSh = !trained.has('shield');
-    sec.append(groupHead('Shield'), pickRow({ id: 'qb-shield', kind: 'check', checked: b.shield, np: noSh, title: 'Shield', chips: noSh ? [chip('np', 'Not proficient')] : [], summary: '+2 AC if you are trained', cost: noSh ? armourCost(shield, !!L.cast, bare) : '',
-      info: { title: 'Shield', sub: 'Shield', text: [...armourLines(shield), ...(noSh ? armourNoTrainLines(shield, !!L.cast) : [])] }, onchange: (on) => { b.shield = on; build(); } }));
+    sec.append(groupHead('Shield'), pickRow({ id: 'qb-shield', kind: 'check', checked: !!b.shield, np: noSh, title: 'Shield', chips: noSh ? [chip('np', 'Not proficient')] : [], summary: '+2 AC if you are trained', cost: noSh ? armourCost(shield, !!L.cast, bare) : '',
+      info: { title: 'Shield', sub: 'Shield', text: [...armourLines(shield), ...(noSh ? armourNoTrainLines(shield, !!L.cast) : [])] }, onchange: (on) => { b.shield = shieldTicked(on); build(); } }));
     // weapons
     const prof = d?.record?.prof ?? proficiencyFor(b.level), has = (id) => b.weapons.includes(id);
     const bonusOf = (w) => { const q = what({ weapons: [...new Set([...b.weapons, w.id])] }); const at = q?.attacks.find((x) => x.id === w.id); return at ? at.bonus : null; };
