@@ -225,14 +225,15 @@ export function d20(s, e, luck = null) {
 // (`ask`) or, for a creature of the DM's, for the DM (`askDM`), as Legendary Resistance does. It uses no Reaction. With Advantage or Disadvantage the creature rerolls one die and the question
 // names each; `always` takes the lower one. The new die is rolled from the game's seed (a Halfling's Luck applies to it) and stands: the offer is not made again for it. Where the action cannot stop
 // the roll stands and the DM is told (a `manual` note). `r` is the d20s as rolled, `[r1, r2 | null]`; returns the new `[r1, r2]` and what changed, or null (the caller keeps its roll).
-// `kind`: 'attack' | 'save' | 'check'. `total`: the roll's total as it stands, for the words of the question. `fails`: whether it would fail; `could`: whether a new roll could still succeed (`always` does not spend it on one that cannot). `luck`: the caller's list for Luck.
-export function inspireReroll(s, e, ev, { kind, r, mode, total, fails, could = true, luck = null }) {
+// `any`: offer it whatever the roll (a check whose result the player is not told; `always` then asks). `kind`: 'attack' | 'save' | 'check'. `total`: the roll's total as it stands, for the words of the question. `fails`: whether it would fail; `could`: whether a new roll could still succeed (`always` does not spend it on one that cannot). `luck`: the caller's list for Luck.
+export function inspireReroll(s, e, ev, { kind, r, mode, total, fails, could = true, luck = null, any = false }) {
   if (!e?.inspired || e.object || e.dead) return null;
   const rx = reactionsOf(e).find((x) => x.id === INSPIRATION);
-  const how = rx ? instruction(e, rx, s) : 'never';
+  let how = rx ? instruction(e, rx, s) : 'never';
   if (how === 'never') return null;
+  if (any && how === 'always') how = 'ask';      // `any`: the offer is made on every roll, pass or fail, so that offering it (or rerolling at once) tells nothing about the result (a secret check, #1315)
   if (how === 'always' && (!fails || !could)) return null;
-  if (how === 'ask' && kind !== 'attack' && !fails) return null;
+  if (how === 'ask' && kind !== 'attack' && !fails && !any) return null;
   const two = r[1] !== null;
   const lower = two && r[1] < r[0] ? 1 : 0;
   let die = lower;
@@ -1143,7 +1144,7 @@ export function checkBonus(e, { ability, skill, tool }, lent = []) {
 // (Search uses it for what it can see only dimly); it is not part of what is shown.
 // `what.escape`: a check made to escape a grapple (the tag `check.escape`). `dis` adds reasons for Disadvantage that are not modifiers.
 export const checkSit = (e, what, ability, proficient) => ({ target: e, ability, proficient, escape: what.escape === true, ...(what.skill ? { skill: what.skill } : {}), ...(what.tool ? { tool: what.tool } : {}) });
-// `offer`, if given as `{ ev, dc }`, lets a creature with Heroic Inspiration reroll a failed check's d20 (#1312; `inspireReroll`): its caller passes the events and the DC it judges the total by.
+// `offer`, if given as `{ ev, dc, secret? }` (`secret`: the player is not told the DC or the result, so the offer is made on every roll), lets a creature with Heroic Inspiration reroll a failed check's d20 (#1312; `inspireReroll`): its caller passes the events and the DC it judges the total by.
 // Without it no offer is made (the roll stands and the DM rerolls by hand). It is not made for a check also worked out for Dim Light (`dimToo`: Search).
 export function abilityCheck(s, e, what, dimToo = false, dis = [], adv = [], offer = null) {
   const ability = what.ability ?? SKILLS[what.skill];
@@ -1167,8 +1168,8 @@ export function abilityCheck(s, e, what, dimToo = false, dis = [], adv = [], off
   let r = pickOf(mode);
   const more = rollDice(s, m.dice);
   // Heroic Inspiration (#1312): a failed check's d20 rerolled at once, before a die is added to it. The new d20 stands (Reliable Talent still lifts it).
-  if (offer?.ev && !dimToo && r + bonus + more.total < offer.dc && e.inspired) {
-    const h = inspireReroll(s, e, offer.ev, { kind: 'check', r: [r1, r2], mode, total: r + bonus + more.total, fails: true, could: 20 + bonus + more.total >= offer.dc, luck });
+  if (offer?.ev && !dimToo && (offer.secret || r + bonus + more.total < offer.dc) && e.inspired) {
+    const h = inspireReroll(s, e, offer.ev, { kind: 'check', r: [r1, r2], mode, total: r + bonus + more.total, fails: true, could: 20 + bonus + more.total >= offer.dc, luck, any: offer.secret === true });
     if (h) { if (h.die === 0) { raw1 = h.now; r1 = lift(raw1); } else { raw2 = h.now; r2 = lift(raw2); } r = pickOf(mode); }
   }
   if (m.used.length) useUp(s, [], m.used);

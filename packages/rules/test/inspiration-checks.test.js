@@ -71,7 +71,7 @@ for (const [name, [prep, act, dc, who = P]] of Object.entries(FAMILIES)) {
   test(`${name}: with the instruction never there is no question and the roll stands`, () => {
     for (let n = 1; n < 40; n++) { const s = field(n, "never"); prep(s); ok(s, act, who); assert.equal(s.pending, undefined); assert.equal(s.entities.hero.inspired, true); }
   });
-  test(`${name}: always rerolls a failed check without asking`, () => {
+  if (name !== "check") test(`${name}: always rerolls a failed check without asking`, () => {
     let spent = 0;
     for (let n = 1; n < 40; n++) { const s = field(n, "always"); prep(s); ok(s, act, who); assert.equal(s.pending, undefined); if (!s.entities.hero.inspired) spent++; }
     assert.ok(spent > 0, "it was spent on some failed rolls");
@@ -80,3 +80,26 @@ for (const [name, [prep, act, dc, who = P]] of Object.entries(FAMILIES)) {
 test("a check with no DC offers no reroll (nothing judges it failed)", () => {
   for (let n = 1; n < 20; n++) { const s = field(n); ok(s, { type: "check", actor: "hero", skill: "athletics" }, P); assert.equal(s.pending, undefined); assert.equal(s.entities.hero.inspired, true); }
 });
+
+// A check the DM gave a secret DC (#1315): the player is told neither the DC nor the result, so the question is asked on every roll, pass or fail.
+// Under `always` it must not reroll at once on a failure (that would show one): `mayAskInspired` (reactions.js) counts only `ask`, so there the action cannot stop, the roll stands and the DM is told.
+for (const dc of [5, 30]) {
+  test(`a secret check (DC ${dc}) is offered for a reroll, whatever the roll; the question says nothing of failing`, () => {
+    for (let n = 1; n < 12; n++) {
+      const s = field(n);
+      const r = ok(s, { type: "check", actor: "hero", skill: "athletics", dc }, DM);
+      assert.ok(s.pending, "asked");
+      assert.equal(s.pending.ask.roll, "check");
+      assert.equal(s.pending.ask.dc, undefined, "the DC is not in the question");
+      assert.ok(!/fail|pass|succe/i.test(JSON.stringify(s.pending.ask)), "no word of the result");
+      assert.equal(r.events.filter((e) => e.type === "check").length, 0);
+      const first = s.pending.ask.rolled;
+      const kept = ok(s, { type: "react", prompt: s.pending.n, take: null }, P);
+      assert.equal(checks(kept)[0].roll, first);
+      assert.equal(s.entities.hero.inspired, true);
+    }
+  });
+  test(`a secret check (DC ${dc}) under "always" never rerolls by itself, so it shows no result`, () => {
+    for (let n = 1; n < 12; n++) { const s = field(n, "always"); ok(s, { type: "check", actor: "hero", skill: "athletics", dc }, DM); assert.equal(s.entities.hero.inspired, true); }
+  });
+}
