@@ -1562,9 +1562,13 @@ What was settled while building the script, where the spec was silent. Each is t
 - **`lint` and `read`** take a folder, a zip or the JSON form (found by its first bytes). Problems go to stderr, one sentence a line, at most ten and
   then "and N more." (`refusal`); exit 1. A usage error is exit 2. `read` prints title, edition, author, licence, the counts, the pictures
   in the file against listed, the hash, and each encounter with its creatures and XP.
-- **Not checked by the script:** a zip's `data.bytes` and `data.sha256` against the bytes of `adventure.json` (the wrapper hands back the parsed
-  file, not its bytes; the import's own check is stage A3's), and the folder form of a module is not read back by `build` from a built one
-  (there is no `unpack`).
+- **The zip's data file is checked** (#1339, T173 (1)): `lint`, `read` and the other commands compare `data.bytes` and `data.sha256` of `module.json`
+  with the bytes of `adventure.json` in the zip and refuse a mismatch with one sentence. `readModuleZip` now also returns `dataBytes` (the inflated
+  bytes of `adventure.json`; nothing else about it changed). The client's reader still does not make this check; the import's own check is stage A3's.
+- **`unpack <zip|json> <folder>`** (#1339, T173 (2)) writes the folder form: `adventure.json` (module, needs and the sections, text inline), `maps/<id>.json`
+  when the ids are sorted (else the maps stay in `adventure.json`, so the key order and the bytes survive) and `pictures/<file>`. It refuses a folder that
+  exists and is not empty, a lean copy (a picture left out), and a picture whose file name would not give back its id (T173 (3) stands). Built again, the
+  folder gives the same zip bytes.
 
 ### Build notes: A8 (the example module and the authoring guide, #1333)
 
@@ -1575,7 +1579,7 @@ What was settled while building A8, where the spec was silent. Each is the build
   Its `scene` and `npc` carry no picture; `readAloud` of the gate is `@text/gate.txt`. Its maps are the A7 fixture's `mill`, its encounters the worked example's.
 - **The test** (`packages/rules/test/adventure-example.test.js`) builds the folder with the A7 script, lints it, checks each monster id and XP against the SRD
   pack, and greps the folder and `docs/adventures.md` for the trademark words, with the SRD attribution sentence taken out first.
-- **The smoke pass is unchanged** (T174): it still builds the A1 fixture with its pictures, which the example does not have.
+- **The smoke pass builds the example** (#1339, T174 (3)): `scripts/smoke/adventure.mjs` builds `examples/adventures/flooded-mill/` with the script (the second module is the same zip under another id and title) and checks the module's picture is in the device's files instead of the scene's.
 - **The authoring guide** is `docs/adventures.md`. It carries the agent brief of Decision 10 and the wording rule of Decision 9. The trademark words appear in it
   nowhere, not even to forbid them.
 

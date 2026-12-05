@@ -4,13 +4,14 @@
 //   npm run adventure -- build <folder> [--lean] [--json] [-o <file>]
 //   npm run adventure -- lint  <folder | zip | json file>
 //   npm run adventure -- read  <folder | zip | json file>
+//   npm run adventure -- unpack <zip | json file> <folder>   (the folder must not exist or be empty)
 //
 // Node's standard library, the rules package and the wrapper the game itself reads zips with (packages/client/modulezip.js, over
 // the vendored zip.js). The folder is the unpacked form of the spec ("Build notes: A7"): `adventure.json`, `maps/*.json`,
 // `text/*.txt` and `pictures/*`. Problems go to stderr, one sentence a line; results go to stdout. Exit 0 when clean, 1 on a
 // problem, 2 when the command line is wrong.
 import { createHash } from 'node:crypto';
-import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { basename, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
@@ -99,6 +100,44 @@ export function assemble(folder) {
   return { manifest, data, pictures, problems: [] };
 }
 
+/** The manifest's own size and fingerprint of adventure.json against the bytes in the zip: a sentence, or null when they agree. */
+function dataMismatch(manifest, bytes) {
+  const ref = manifest?.data;
+  if (!isRec(ref) || !bytes) return null;                  // a manifest without them is the linter's to refuse
+  if (Number.isInteger(ref.bytes) && ref.bytes !== bytes.length) return `adventure.json: The file in the zip is ${bytes.length} bytes, not the ${ref.bytes} that module.json names; the zip was changed or is damaged.`;
+  if (typeof ref.sha256 === 'string' && ref.sha256 !== sha256(bytes)) return 'adventure.json: The file in the zip is not the one module.json names (its fingerprint differs); the zip was changed or is damaged.';
+  return null;
+}
+
+/** Writes a read module as the folder `build` takes. Returns a list of problems (empty when written). */
+export function unpackTo(m, folder) {
+  const problems = [];
+  const lines = m.manifest.pictures ?? {};
+  const idOf = (f) => 'a-' + f.replace(/\.[^.]*$/, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
+  for (const [id, line] of Object.entries(lines)) {
+    if (!m.pictures?.[id]) problems.push(`pictures/${id}: The picture is left out of this copy, so the folder would not build the same module; unpack a full copy.`);
+    else if (!/^pictures\/[^/]+$/.test(line.file) || idOf(line.file.slice(9)) !== id) problems.push(`pictures/${id}: The file ${line.file} would build the picture id "${idOf(String(line.file).replace(/^pictures\//, ''))}"; build names a picture's id from its file name, so this module cannot be unpacked.`);
+  }
+  if (problems.length) return problems;
+  const maps = isRec(m.data.maps) ? m.data.maps : null;
+  const ids = maps ? Object.keys(maps) : [];
+  // Maps go to maps/<id>.json only when build puts them back in the same order (it reads the folder sorted).
+  const split = ids.length > 0 && ids.every((i) => MAP_FILE.test(i + '.json')) && ids.every((id, i) => i === 0 || ids[i - 1] < id);
+  const doc = { module: m.manifest.module, ...(m.manifest.needs !== undefined ? { needs: m.manifest.needs } : {}) };
+  for (const [k, v] of Object.entries(m.data)) doc[k] = k === 'maps' && split ? {} : v;
+  mkdirSync(folder, { recursive: true });
+  writeFileSync(join(folder, 'adventure.json'), JSON.stringify(doc, null, 2) + '\n');
+  if (split) {
+    mkdirSync(join(folder, 'maps'));
+    for (const id of ids) writeFileSync(join(folder, 'maps', `${id}.json`), JSON.stringify(maps[id], null, 2) + '\n');
+  }
+  if (Object.keys(lines).length) {
+    mkdirSync(join(folder, 'pictures'));
+    for (const [id, line] of Object.entries(lines)) writeFileSync(join(folder, line.file), m.pictures[id]);
+  }
+  return [];
+}
+
 /** Anything a command takes: a folder, a zip or the JSON form. Returns { manifest, data, pictures, found, problems }. */
 export async function load(path) {
   if (!existsSync(path)) return { problems: [`${path}: There is no such file or folder.`] };
@@ -109,7 +148,9 @@ export async function load(path) {
   const bytes = new Uint8Array(readFileSync(path));
   if (bytes[0] === 0x50 && bytes[1] === 0x4b) {
     const r = await readModuleZip(bytes);
-    return r.ok ? { manifest: r.manifest, data: r.data, pictures: r.pictures, found: r.found, problems: [] } : { problems: r.problems };
+    if (!r.ok) return { problems: r.problems };
+    const bad = dataMismatch(r.manifest, r.dataBytes);
+    return bad ? { problems: [bad] } : { manifest: r.manifest, data: r.data, pictures: r.pictures, found: r.found, problems: [] };
   }
   const r = readAdventureJson(Buffer.from(bytes).toString('utf8'), { sha256 });
   return r.ok ? { ...r.unpacked, problems: [] } : { problems: r.problems };
@@ -162,7 +203,7 @@ function parseArgs(argv) {
   return { cmd, opts, files };
 }
 
-const USAGE = 'Usage: npm run adventure -- build <folder> [--lean] [--json] [-o <file>]\n       npm run adventure -- lint <folder|zip|json>\n       npm run adventure -- read <folder|zip|json>';
+const USAGE = 'Usage: npm run adventure -- build <folder> [--lean] [--json] [-o <file>]\n       npm run adventure -- lint <folder|zip|json>\n       npm run adventure -- read <folder|zip|json>\n       npm run adventure -- unpack <zip|json> <folder>';
 
 /** Runs one command. Returns { code, stdout: [lines], stderr: [lines] }. */
 export async function run(argv) {
@@ -170,8 +211,13 @@ export async function run(argv) {
   const fail = (lines, code = 1) => { res.code = code; res.stderr.push(...lines); return res; };
   const { cmd, opts, files, error } = parseArgs(argv);
   if (error) return fail([error, USAGE], 2);
-  if (!['build', 'lint', 'read'].includes(cmd) || files.length !== 1) return fail([USAGE], 2);
+  if (!['build', 'lint', 'read', 'unpack'].includes(cmd) || files.length !== (cmd === 'unpack' ? 2 : 1)) return fail([USAGE], 2);
   if (cmd !== 'build' && (opts.lean || opts.json || opts.out)) return fail(['Only build takes --lean, --json and -o.', USAGE], 2);
+  if (cmd === 'unpack') {
+    const dest = resolve(files[1]);
+    if (existsSync(dest) && (!statSync(dest).isDirectory() || readdirSync(dest).length)) return fail([`${files[1]}: The folder exists and is not empty; unpack into a new or empty folder.`]);
+    if (existsSync(files[0]) && statSync(files[0]).isDirectory()) return fail([`${files[0]}: This is a folder already; unpack takes a zip or the JSON form.`]);
+  }
   const m = await load(files[0]);
   if (m.problems.length) return fail(refusal({ problems: m.problems }));
   const lint = check(m);
@@ -181,6 +227,12 @@ export async function run(argv) {
     for (const id of lint.missing) res.stdout.push(`pictures/${id}: left out of this copy.`);
     for (const id of lint.unused) res.stdout.push(`pictures/${id}: no section uses this picture.`);
     for (const u of lint.unsupported) res.stdout.push(`${u.section}: ${u.sentence}`);
+    return res;
+  }
+  if (cmd === 'unpack') {
+    const p = unpackTo(m, resolve(files[1]));
+    if (p.length) return fail(p);
+    res.stdout.push(`Unpacked to ${resolve(files[1])}`, `Hash: ${hashOf(m)}`);
     return res;
   }
   if (cmd === 'read') { res.stdout.push(...summary(m, lint)); return res; }
