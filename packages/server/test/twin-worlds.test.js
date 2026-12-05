@@ -2609,6 +2609,40 @@ test("zones: a Moonbeam cast by a hidden caster is sent the same whichever hidde
   for (const k of ["Ghost", "Other", "\"owl\""]) assert.ok(!text.includes(k), `and nothing of whose it is: ${k} at ${text.indexOf(k)}: ${text.slice(Math.max(0, text.indexOf(k) - 80), text.indexOf(k) + 60)}`);
 });
 
+// ---- A zone on a floor the party does not see (#1306, DEBT T162 (3)): its cells are judged on the zone's own level, not by column ----
+// The map has a loft over the whole ground floor. The party stands on the ground under los, so every ground cell near it is in view and no loft cell is. A hidden caster's Moonbeam is on the loft over cells the party sees below:
+// it is sent to no player (the plain world has no zone there), and one laid on the floor they see is sent in both worlds alike.
+const loftWorld = (w) => {
+  zoneWorld(w);
+  const s = w.state, l0 = s.map.levels[0];
+  s.map.levels.push({ id: "loft", name: "Loft", z: 10, tiles: structuredClone(l0.tiles) });
+  w.must({ type: "setting", key: "sight", value: "los" });
+};
+const loftBeam = (w, g, z) => zoneFor(w, g, "moonbeam", "Moonbeam", { area: { shape: "cylinder", size: 5, height: 40 }, hexes: cellsAround({ q: -3, r: 0 }, 1), origin: { q: -3, r: 0, z } });
+test("zones: a hidden caster's Moonbeam on the loft over cells the party sees below is sent to no player, the same as with no zone there", () => {
+  const r = twin({
+    players: ["Pat"],
+    setup: loftWorld,
+    steps: [{ by: "Pat", act: { type: "move", actor: "fighter", to: { q: -5, r: 1 } } }, ...walk("Ghost", { q: 7, r: 0 })],
+  }, {
+    hide: (w) => { loftBeam(w, hideOne(w, { q: 6, r: 0 }), 10); },
+    plain: (w) => { burn(w, { q: 6, r: 0 }); w.state.seq++; },
+  });
+  assert.ok(r.hidden.w.state.effects.some((x) => x.spell === "moonbeam" && x.zone.origin.z === 10), "the hidden case happened: the zone is on the loft");
+  assert.ok(!JSON.stringify(r.hidden.raw.Pat).includes('"Moonbeam"'), "and no player was told of it");
+});
+test("zones: the same Moonbeam on the floor the party sees is sent, whoever cast it", () => {
+  const r = twin({
+    players: ["Pat"],
+    setup: loftWorld,
+    steps: [{ by: "Pat", act: { type: "move", actor: "fighter", to: { q: -5, r: 1 } } }, ...walk("Ghost", { q: 7, r: 0 })],
+  }, {
+    hide: (w) => { loftBeam(w, hideOne(w, { q: 6, r: 0 }), 0); },
+    plain: (w) => { burn(w, { q: 9, r: -4 }); loftBeam(w, hideOne(w, { q: 5, r: 3 }, "Other", "owl"), 0); },
+  });
+  assert.ok(JSON.stringify(r.hidden.raw.Pat).includes('"Moonbeam"'), "the zone on their floor is sent");
+});
+
 // A real Moonbeam (#1289: it now sheds Dim Light, `zone.light`) cast by a caster the party does not know of, under the light rule in the dark: the light is physical, so it lights the same cells whoever cast it. The caster is alive, dead (its Concentration ends the spell) or gone from play;
 // the other world has another hidden caster (other name, id, place) do the same, and both are sent the same bytes.
 for (const state of ["alive", "dead", "gone"]) {
