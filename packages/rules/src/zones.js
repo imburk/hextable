@@ -8,6 +8,8 @@
 // `seen` and `foes` (Conjure Animals): it goes off only on a creature its caster can see, and not on one on the caster's side. `body` (a zone laid out from a space,
 // `area.space`): the cells of the pack's own space, the `hexes` being every cell within the area's size of them. `ward` (Magic Circle): the zone is a barrier, not a
 // thing that goes off (`on` is empty): see `wardsFor` in modifiers.js and engine/world.js.
+// `area.side` and `area.band` (Wall of Fire, `zone.side`): the side of a wall its caster chose and the cells within so many feet of that side (`bandOf`), where a creature that ends its turn takes the zone's steps
+// as one in the wall's own cells does. They are kept in the zone's `area`, of which a player is sent the shape alone (view-fields.js `ZONE_AREA_FIELDS`), so neither is sent.
 // `follows` names the creature an Emanation moves with (Spirit Guardians); otherwise the zone
 // keeps the hexes it was laid out on. `steps` are the spell's own effect steps, scaled and with
 // the caster's choices made, run against one creature at a time with `src` (the caster's DC and
@@ -34,6 +36,44 @@ export function spaceOf(s, area, origin) {
   const cells = G.kind === 'square' ? [...body, ...squareAround(boxOf(body), n, s.settings?.areaFill ?? 'round')] : body.flatMap((b) => G.range(b, n));
   const seen = new Set(), keep = (list) => list.filter((h) => !seen.has(col(h)) && seen.add(col(h)) && hasColumn(s.map, h)).map(({ q, r }) => ({ q, r }));
   return { body: body.filter((b) => hasColumn(s.map, b)).map(({ q, r }) => ({ q, r })), hexes: keep(cells) };
+}
+
+// The band of a wall's chosen side (`zone.side`, Wall of Fire: "each creature that ends its turn within 10 feet of that side"; docs/specs/rules-expansion.md, "Build notes: Wall of Fire's hot side"): every cell with a
+// column within `feet` of one of the wall's cells (`G.range`, so by the grid's own distance on hexes and on squares), that is not a cell of the wall and lies on the side named. `side` is 'left' or 'right' of a
+// straight wall, looking along it the way `line.dir` points ([x, y] in feet, x east and y south, as `G.center` gives them) from `line.at`, the space it was aimed at; or 'inside' or 'outside' of a ring round
+// `line.at`. A cell on the wall's own line past its ends is on neither side. Returns `col` keys, in the order found.
+export function bandOf(s, wall, feet, side, line) {
+  const G = gridOf(s.map), n = feet / FT, own = new Set(wall.map(col)), seen = new Set(), out = [];
+  let keep;
+  if (side === 'inside' || side === 'outside') {
+    const r = Math.max(...wall.map((c) => G.dist(line.at, c)));
+    keep = (c) => (side === 'inside' ? G.dist(line.at, c) < r : G.dist(line.at, c) > r);
+  } else {
+    const [ax, ay] = G.center(line.at), len = Math.hypot(...line.dir), [dx, dy] = len ? line.dir.map((v) => v / len) : [1, 0];
+    // How far the cell lies to the right of the line, in feet (y runs south, so a positive cross product is the right hand).
+    keep = (c) => { const [x, y] = G.center(c), off = dx * (y - ay) - dy * (x - ax); return side === 'right' ? off > 0.1 : off < -0.1; };
+  }
+  for (const w of wall) for (const c of G.range(w, n)) {
+    const k = col(c);
+    if (own.has(k) || seen.has(k)) continue;
+    seen.add(k);
+    if (hasColumn(s.map, c) && keep(c)) out.push(k);
+  }
+  return out;
+}
+// The way a straight wall runs, for `bandOf`: toward the space named, or with none to the right of its caster's line to the space aimed at (as engine/world.js lays it out: `across`).
+export function wallWay(s, from, at, toward) {
+  const G = gridOf(s.map), [ax, ay] = G.center(at);
+  if (toward) { const [tx, ty] = G.center(toward); return [tx - ax, ty - ay]; }
+  const [fx, fy] = G.center(from);
+  return [-(ay - fy), ax - fx];
+}
+// Is creature `t` in the band of the zone's chosen side now? Judged as `holds` judges a wall: by any cell of its space, from the surface the wall stands on up to the wall's height.
+function beside(s, fx, t) {
+  const z = fx.zone, band = z.area.band;
+  if (!band || !t || t.dead || t.melded || z.spare.includes(t.id)) return false;
+  const keys = new Set(band), o = z.origin;
+  return footprint(t, t.pos, gridOf(s.map)).some((f) => keys.has(col(f))) && t.pos.z < o.z + (z.area.height ?? FT) && t.pos.z + sizeOf(t).height > o.z;
 }
 
 // Make the zone of a lasting effect just started: by a spell (engine/casting.js builds the same record inline) or by a feature's action
@@ -154,7 +194,8 @@ export function stepped(s, ev, kit, t, pre = () => {}) {
 
 // A creature's turn starts or ends: the zones it is in that work then go off.
 export function turnInZones(s, ev, kit, e, when) {
-  for (const fx of zonesOf(s)) if (fx.zone.on.includes(when) && holds(s, fx, e)) trigger(s, ev, kit, fx, e, when);
+  // The chosen side of a wall (`area.band`): a creature that ends its turn beside it, and not in the wall itself, takes the same steps, once.
+  for (const fx of zonesOf(s)) if (fx.zone.on.includes(when) && (holds(s, fx, e) || (when === 'turnEnd' && beside(s, fx, e)))) trigger(s, ev, kit, fx, e, when);
 }
 
 // A condition the area keeps only while a creature is in it (`whileIn` on the step, #1194; Web: "while in the webs"): every such part whose creature is no longer in its zone ends, and the creature

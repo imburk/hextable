@@ -36,7 +36,8 @@ function yard({ grid, foe } = {}) {
   assert.equal(current(s), "wizard");
   return { s, foe: id };
 }
-const cast = (s, spell, extra, who = DM) => apply(s, { type: "cast", actor: "wizard", spell, slot: SPELLS[spell].def.level, ...extra }, who);
+// Wall of Fire's cast names a side since #1353 (a cast without one is refused): these tests are of the wall's shape, so the helper names one that fits the shape asked for.
+const cast = (s, spell, extra, who = DM) => apply(s, { type: "cast", actor: "wizard", spell, slot: SPELLS[spell].def.level, ...(spell === "wall-of-fire" ? { choice: extra?.ring === true ? "outside" : "left" } : {}), ...extra }, who);
 const cells = (r) => r.events.find((e) => e.type === "cast").hexes.map(key).sort();
 const line = (q0, r, n) => Array.from({ length: n }, (_, i) => ({ q: q0 + i, r }));
 
