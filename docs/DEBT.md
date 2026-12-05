@@ -225,7 +225,7 @@ no longer in the table.) Stinking Cloud stays: a Poisoned that also bars actions
 | An object or a weapon as the target | heat metal, magic weapon | |
 | Removing a condition, ending an effect, raising the dead | lesser restoration | ~~dispel magic~~ (assist, #726 job 5: the `dispel` step), remove curse, ~~revivify~~ (assist, #726 job 6: the `revive` step) |
 | A trigger on a hit (smites, duplicates that take hits), or a reaction | shining smite (assist since #159), ~~mirror image~~ (auto, #1336) | ~~counterspell~~ (auto, #144) |
-| A choice among effects, or creatures of the caster's choice with no count | calm emotions, enthrall | bestow curse (four effects, duration by slot) |
+| A choice among effects, or creatures of the caster's choice with no count | ~~calm emotions~~ (assist, #1340: the cast-wide Immunity; Indifference per creature is the DM's), enthrall | bestow curse (four effects, duration by slot) |
 | Barriers by creature type, glyphs | | glyph of warding, magic circle, tiny hut |
 | Obscurement with a rider no hook can say (a Poisoned that also bars actions) | | stinking cloud |
 | Assist spells held at assist by: ~~Speed doubled~~ (`mul`, #1062) and ~~the wave of lethargy~~ (`afterEnd`, #1062), ~~an extra action~~ (`extraAction`, #1069: Haste is `auto`), ~~healing from damage dealt~~ (`heal: { drain }`, #1013: Vampiric Touch is `auto`), a wall of free shape, a later action (~~call lightning~~: `again`, #1009; ~~vampiric touch~~, #1013; still a later action the key cannot say: eyebite) | | haste, wind wall |
