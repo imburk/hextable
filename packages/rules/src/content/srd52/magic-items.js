@@ -78,6 +78,8 @@ export const items = [
     text: "Armor made of light, flexible mithral, worn under normal clothes. The suit has no Disadvantage on Dexterity (Stealth) checks and no Strength requirement." },
   { id: "elven-chain", name: "Elven Chain", category: "armor", rarity: "rare", wear: "armour", base: { armour: ["chain-mail", "chain-shirt"] }, bonus: 1, trained: true, tier: "auto", source: "SRD 5.2.1", checked: true,
     text: "+1 to Armor Class, and you count as trained with it even without Medium or Heavy armor training." },
+  { id: "adamantine-armor", name: "Adamantine Armor", category: "armor", rarity: "uncommon", wear: "armour", base: { armour: ["chain-shirt", "scale-mail", "breastplate", "half-plate-armor", "ring-mail", "chain-mail", "splint-armor", "plate-armor"] }, tier: "assist", source: "SRD 5.2.1", checked: true,
+    text: "Medium or Heavy armour (not Hide) toughened with adamantine. While you wear it, a Critical Hit against you counts as an ordinary hit (the DM takes the extra critical damage back)." },
 
   // ---------- rings ----------
   { id: "ring-of-protection", name: "Ring of Protection", category: "ring", rarity: "rare", attune: true, wear: "ring", tier: "auto", source: "SRD 5.2.1", checked: true,
@@ -136,6 +138,11 @@ export const items = [
   { id: "periapt-of-proof-against-poison", name: "Periapt of Proof against Poison", category: "wondrous", rarity: "rare", attune: true, wear: "neck", tier: "auto", source: "SRD 5.2.1", checked: true,
     text: "Immunity to the Poisoned condition and to Poison damage while worn.",
     grants: { conditionImmune: ["poisoned"], modifiers: [{ on: "damage.taken", op: "immune", types: ["poison"] }] } },
+  { id: "periapt-of-wound-closure", name: "Periapt of Wound Closure", category: "wondrous", rarity: "uncommon", attune: true, wear: "neck", tier: "manual", source: "SRD 5.2.1", checked: true,
+    text: "While worn: on a Death Saving Throw a roll of 9 or lower may be treated as a 10, a success; and each Hit Point Die you roll to regain Hit Points restores twice the number. The DM applies both." },
+  { id: "necklace-of-adaptation", name: "Necklace of Adaptation", category: "wondrous", rarity: "uncommon", attune: true, wear: "neck", tier: "assist", source: "SRD 5.2.1", checked: true,
+    text: "While worn, Advantage on saving throws to avoid or end the Poisoned condition, and you breathe normally whatever the air or water around you (the DM applies the breathing).",
+    grants: { modifiers: [{ on: "save", op: "advantage", scope: { condition: "poisoned" } }] } },
   { id: "boots-of-the-winterlands", name: "Boots of the Winterlands", category: "wondrous", rarity: "uncommon", attune: true, wear: "feet", tier: "assist", source: "SRD 5.2.1", checked: true,
     text: "Resistance to Cold damage, comfort at 0 degrees Fahrenheit or lower, and ice or snow is not Difficult Terrain for you (the DM applies the terrain).",
     grants: { resist: ["cold"] } },
@@ -201,6 +208,9 @@ export const items = [
   { id: "wand-of-magic-missiles", name: "Wand of Magic Missiles", category: "wand", rarity: "uncommon", wear: "weapon", charges: { max: 7, regain: "1d6+1" }, tier: "assist", source: "SRD 5.2.1", checked: true,
     text: "7 charges, 1d6 + 1 back at dawn: spend 1 to 3 to cast Magic Missile at level 1 to 3. Spending the last, a 1 on a d20 destroys it (the DM rolls it).",
     activate: [{ time: "action", spell: "magic-missile", level: 1, cost: 1, upTo: 3 }] },
+  { id: "wand-of-web", name: "Wand of Web", category: "wand", rarity: "uncommon", attune: { spellcaster: true }, wear: "weapon", charges: { max: 7, regain: "1d6+1" }, tier: "assist", source: "SRD 5.2.1", checked: true,
+    text: "7 charges, 1d6 + 1 back at dawn: spend 1 to cast Web (save DC 13). Needs a spellcaster to attune. Spending the last, a 1 on a d20 crumbles it to ash (the DM rolls it).",
+    activate: [{ time: "action", spell: "web", cost: 1, dc: 13 }] },
 
   // ---------- potions and scrolls ----------
   { id: "potion-of-healing", name: "Potion of Healing", category: "potion", rarity: "common", wear: "carried", tier: "auto", source: "SRD 5.2.1", checked: true,
@@ -234,6 +244,12 @@ export const items = [
   { id: "potion-of-resistance", name: "Potion of Resistance", category: "potion", rarity: "uncommon", wear: "carried", variant: "damageType", tier: "manual", source: "SRD 5.2.1", checked: true,
     text: "Drink it for Resistance to one damage type, set by the potion, for 1 hour.",
     activate: [{ time: "bonus", consumed: true, effects: [{ manual: "Resistance to the potion's damage type for 1 hour." }] }] },
+  { id: "potion-of-water-breathing", name: "Potion of Water Breathing", category: "potion", rarity: "uncommon", wear: "carried", tier: "manual", source: "SRD 5.2.1", checked: true,
+    text: "Drink it to breathe underwater for 24 hours.",
+    activate: [{ time: "bonus", consumed: true, effects: [{ manual: "The drinker can breathe underwater for 24 hours." }] }] },
+  { id: "potion-of-climbing", name: "Potion of Climbing", category: "potion", rarity: "common", wear: "carried", tier: "manual", source: "SRD 5.2.1", checked: true,
+    text: "Drink it for a Climb Speed equal to your Speed for 1 hour, with Advantage on Strength (Athletics) checks to climb in that time.",
+    activate: [{ time: "bonus", consumed: true, effects: [{ manual: "For 1 hour the drinker has a Climb Speed equal to its Speed and Advantage on Strength (Athletics) checks to climb." }] }] },
   { id: "spell-scroll", name: "Spell Scroll", category: "scroll", rarity: "varies", wear: "carried", variant: "spell", tier: "assist", source: "SRD 5.2.1", checked: true,
     text: "Holds one spell. If it is on your spell list, read it to cast the spell at its casting time with no Material components; then it crumbles. A spell above what you can cast needs a check of your spellcasting ability against DC 10 + its level. Its level sets its rarity, save DC and attack bonus (13 and +5 up to level 2, 15 and +7 at 3 to 4, 17 and +9 at 5 to 6, 18 and +10 at 7 to 8, 19 and +11 at 9; Common at level 0 to 1 up to Legendary at 9).",
     activate: [{ time: "action", consumed: true, effects: [{ manual: "Cast the scroll's spell (its own casting time), with the scroll's save DC and attack bonus." }] }] },
