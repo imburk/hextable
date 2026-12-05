@@ -39,6 +39,7 @@ Run these from the repository root. Nothing is installed.
     npm run adventure -- lint examples/adventures/flooded-mill
     npm run adventure -- read examples/adventures/flooded-mill
     npm run adventure -- build examples/adventures/flooded-mill
+    npm run adventure -- unpack flooded-mill.hextable-adventure.zip some-new-folder
 
 - `lint` runs the checks of the format and prints one sentence a line for each
   problem; exit code 1 on a problem.
@@ -47,6 +48,10 @@ Run these from the repository root. Nothing is installed.
 - `build` writes `<id>.hextable-adventure.zip` in the working folder (`-o <file>`
   chooses another). It refuses, and writes nothing, on a problem. `--lean` leaves
   the pictures out; the hash does not change. `--json` writes the JSON form.
+- `unpack <zip> <folder>` turns a module back into a folder `build` makes the same
+  zip from. The folder must be new or empty. A lean copy is refused (its pictures
+  are not there). A zip whose `adventure.json` is not the file `module.json` names
+  (size or fingerprint) is refused by every command.
 
 The author raises `version` by hand. The script never raises it.
 

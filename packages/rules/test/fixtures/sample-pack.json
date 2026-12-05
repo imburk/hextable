@@ -1174,6 +1174,56 @@
       "text": "Creatures in a tall cylinder fall upward and hover at the top until the spell ends, then fall."
     },
     {
+      "id": "hb-sample-hover-charm",
+      "name": "Hover Charm",
+      "source": "homebrew:sample",
+      "level": 2,
+      "school": "transmutation",
+      "classes": [
+        "wizard"
+      ],
+      "time": "action",
+      "range": 60,
+      "components": [
+        "v",
+        "s"
+      ],
+      "duration": "10 minutes",
+      "concentration": true,
+      "ritual": false,
+      "target": {
+        "creature": {
+          "count": 1
+        }
+      },
+      "effects": [
+        {
+          "save": "con",
+          "when": [
+            "target.enemy"
+          ],
+          "onFail": [
+            {
+              "levitate": true
+            }
+          ]
+        },
+        {
+          "levitate": true,
+          "when": [
+            "target.ally"
+          ]
+        }
+      ],
+      "again": {
+        "time": "action",
+        "shift": true
+      },
+      "tier": "auto",
+      "checked": false,
+      "text": "A creature floats up and hangs in the air until the spell ends, then drifts gently down; the caster can raise or lower it."
+    },
+    {
       "id": "hb-sample-stone-screen",
       "name": "Stone Screen",
       "source": "homebrew:sample",

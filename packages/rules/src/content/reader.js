@@ -293,7 +293,7 @@ const SPELL_KEYS = ['id', 'name', 'source', 'level', 'school', 'classes', 'time'
 const STEP_KEYS = {
   attack: ['kind', 'bonus', 'advantageIf'], save: ['half', 'dc', 'around', 'advantageIf', 'types'], damage: ['type', 'times', 'withHit'], heal: ['addMod', 'atLeast'], tempHp: ['addMod', 'atLeast'], condition: ['ends', 'escape', 'largest', 'holds', 'escapeDis', 'whileHeld', 'whileIn', 'cureSave'],
   modifier: ['ends', 'to', 'whileCond'], confuse: ['ends'], noCast: [], move: ['dir', 'largest', 'reaction'], fall: [], set: ['of', 'from'], reveal: [], resource: [], counter: [], teleport: ['see', 'familiarity', 'bring'], cure: [], kill: [], remains: [],
-  endConcentration: [], maxHp: [], abilityDrop: [], imbue: [], grant: [], stabilize: [], resize: [], polymorph: ['cr', 'types', 'not', 'size', 'keep', 'early'], meld: [], banish: ['home', 'forever'], glyph: [], portal: [], light: ['replaces'], dispel: ['dc', 'zones'], revive: ['within', 'unit'], eachTurn: ['atZero'], afterEnd: [], extraAction: [], bonusAct: [], endSpell: [], release: [], arm: [], command: [], ward: [], sense: ['feet'], cut: [], cut: [], water: [], overgrow: [], objects: [], wall: [], upfall: [], manual: [], summon: ['forms', 'types', 'variants', 'count', 'reassert', 'on', 'over', 'one', 'bond'],
+  endConcentration: [], maxHp: [], abilityDrop: [], imbue: [], grant: [], stabilize: [], resize: [], polymorph: ['cr', 'types', 'not', 'size', 'keep', 'early'], meld: [], banish: ['home', 'forever'], glyph: [], portal: [], light: ['replaces'], dispel: ['dc', 'zones'], revive: ['within', 'unit'], eachTurn: ['atZero'], afterEnd: [], extraAction: [], bonusAct: [], endSpell: [], release: [], arm: [], command: [], ward: [], sense: ['feet'], cut: [], cut: [], water: [], overgrow: [], objects: [], wall: [], upfall: [], levitate: [], manual: [], summon: ['forms', 'types', 'variants', 'count', 'reassert', 'on', 'over', 'one', 'bond'],
 };
 const MOD_KEYS = ['on', 'op', 'value', 'types', 'scope', 'against', 'uses', 'once', 'onFail', 'cost', 'except', 'stack', 'spell', 'from', 'magic', 'when', 'atLeast', 'fades', 'inZone', 'opposite', 'within', 'hover'];
 
@@ -886,10 +886,12 @@ class Reading {
     const g = this.def.again;
     if (g === undefined) return;
     if (!isObj(g)) return this.bad('`again` is not an object.');
-    this.odd(g, ['time', 'aim', 'open', 'move', 'moves', 'unsaved', 'bolts', 'target', 'range', 'effects', 'higher', 'ends', 'other', 'turn'], '`again`');
+    this.odd(g, ['time', 'aim', 'open', 'move', 'moves', 'unsaved', 'bolts', 'target', 'range', 'effects', 'higher', 'ends', 'other', 'turn', 'shift'], '`again`');
     // `bolts` (engine/casting.js `againBolts`): what a zone phase's `bolts` opens; read under the phase.
     if (g.bolts !== undefined) return g.bolts === true && g.time === undefined ? this.line('Some turns of the zone let the caster call bolts (read under the zone\'s phases): an again action with `targets`, which is no action and spends nothing.') : this.bad('`again.bolts` is true and stands alone.');
     if (g.time !== 'action' && g.time !== 'bonus') return this.bad('`again.time` is not "action" or "bonus".');
+    // `shift` (engine/casting.js `againShift`): the height of the creature a Levitate spell holds is changed.
+    if (g.shift !== undefined) return g.shift === true && g.time === 'action' ? this.line('On the caster\'s own turn, while the spell lasts, the caster can change the height of the creature it holds by up to 20 feet up or down (`feet`). If the caster is that creature this costs that much of its movement; otherwise it is a Magic action, and the creature must stay within the spell\'s range. The creature cannot be raised past a ceiling or lowered past the surface under it. It is not a new casting: no slot, no components, no Counterspell, and Concentration is not made again.') : this.bad('`again.shift` is true, a Magic action.');
     if (['target', 'range', 'effects', 'higher'].some((k) => g[k] !== undefined)) {
       if (g.ends !== undefined && g.ends !== true) return this.bad('`again.ends` is not true.');
       if (g.other !== undefined && !isObj(g.other)) return this.bad('`again.other` is not an object.');
@@ -1762,6 +1764,12 @@ export const STEP_SENTENCES = {
     if (st.upfall !== true) this.bad(`Step ${at}: the upfall step is not true.`);
     say('Each creature in the area when the spell is cast, and each that enters it later, that is not anchored falls upward: a wall or a map object within reach lets it make the caster\'s Dexterity saving throw to grab it and stay where it is (with nothing in reach there is no save). One that falls rises to the top of the cylinder, or to the first ceiling above it, and takes falling damage if it strikes a ceiling; it then hovers there, held by the spell, and cannot move by its own power. A creature that is flying is carried too. When the spell ends every held creature falls down as in any fall; one that can fly does not.');
     return this.dm(`Step ${at}: loose objects and items, a fixed thing the map does not show (a tree, a ledge) that a creature might grab, an anchored object met on the way up, a creature that rides or is ridden, and a flyer that should hold its place.`);
+  },
+  // resolve.js `levitate`, `ON.levitateEnd`: the creature rises and is held by the lasting effect (a `held` part), as `upfall` holds one.
+  levitate({ st, at, say }) {
+    if (st.levitate !== true) this.bad(`Step ${at}: the levitate step is not true.`);
+    say('The creature it works on rises straight up 20 feet, or to just under a ceiling if that is lower, and stays suspended there, held by the spell, for as long as it lasts: it takes no damage and does not fall. It cannot walk or fly up or down by its own power; the caster can change its height by up to 20 feet either way on the caster\'s turn (the later action). When the spell ends it floats gently down to the surface under it, unhurt.');
+    return this.dm(`Step ${at}: a loose object (up to 500 pounds), the creature pushing or pulling against a wall or a ceiling to move as if climbing, and a creature that rides or is ridden.`);
   },
   // resolve.js `banishFrom`, `ON.banishEnd`: a lasting state held on the creature (`melded`, with `banish: true`), a part of the cast's effect.
   banish({ st, at, Who, say }) {

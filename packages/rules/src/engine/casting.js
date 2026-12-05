@@ -7,7 +7,7 @@ import { areaAt, begin, durationAt, laterOf, rangeAt, run, scaleSteps, sharedRol
 import { breakConcentration, castBar, durationMinutes, effectsOf, actsParts, endActs, endEffect, glyphKnown, endWards, LEAVING, ON, startEffect, thisTurn, turnKey, useUp } from '../durations.js';
 import { entered, holds, shiftZone, snapshot, spaceOf, waveHit, zonesOf } from '../zones.js';
 import { globesOf, inGlobe, silentAt } from '../terrain.js';
-import { apart, footprint, FT, gap, ground, hasColumn, landing, overlapAt, sizeOf, under, unseenAt } from '../space.js';
+import { apart, apartAt, footprint, FT, gap, ground, hasColumn, landing, overlapAt, sizeOf, under, unseenAt } from '../space.js';
 import { canSee, hiddenFrom, lightAt } from '../sight.js';
 import { knownAs, objectKnown, seenName, sightRule, tileSent, unknown } from '../vision.js';
 import { canReact, instruction, reactionsOf } from '../reactions.js';
@@ -17,7 +17,7 @@ import { barriers, crosses, objectBlocks, objectDef, objectSegment } from '../wa
 import { lintMap, MAP_LIMITS } from '../map.js';
 import { boundEffect, resistFailure, savingThrow, settle, slotsFor, spellOffer } from './rolls.js';
 import { timePasses } from './travel.js';
-import { beastWhy, castReaction, CORPSE, checkEnd, confusedOnly, HOOKS, KIT, counterWindow, seesFor, damage, igniteTouched, wardCheck, engage, oneOf, reactAgainst, resolve, startEncounter, strikesFirst, strikeStart, summonCount, summonMade, thenFight } from './resolve.js';
+import { beastWhy, castReaction, CORPSE, checkEnd, confusedOnly, HOOKS, KIT, counterWindow, levitateShift, levitateWhy, seesFor, damage, igniteTouched, wardCheck, engage, oneOf, reactAgainst, resolve, startEncounter, strikesFirst, strikeStart, summonCount, summonMade, thenFight } from './resolve.js';
 import { roll } from '../rng.js';
 import { glyphStep, inscribe, planGlyph } from './glyphs.js';
 import { layPortal, planPortal } from './crossing.js';
@@ -950,8 +950,9 @@ function againSpell(s, a, ctx, ev) {
   // Befuddlement: a later action whose time is `action` is a Magic action ("you can take a Magic action": Moonbeam, Call Lightning, Sunbeam, Vampiric Touch, Eyebite, Dispel Evil and Good), so it is barred before anything is spent; a Bonus Action one (Heat Metal) is not.
   if (again.bolts === true) return againBolts(s, a, ctx, ev, e, fx);
   const laterTime = a.other === true && again.other && typeof again.other === 'object' ? (again.other.time ?? again.time) : again.time;
-  if (laterTime === 'action') magicBar(s, e);
+  if (laterTime === 'action' && again.shift !== true) magicBar(s, e);      // a shift is barred only when it is a Magic action: the caster shifting itself is part of its move (`againShift`)
   if (again.turn === true) return againTurn(s, a, ctx, ev, e, fx, sp);
+  if (again.shift === true) return againShift(s, a, ctx, ev, e, fx, sp, again);
   if (again.move !== undefined) return againMove(s, a, ctx, ev, e, fx, sp, again);
   if (again.moves === true) return againMoves(s, a, ctx, ev, e, fx, sp, again);
   // Steps and an aim of its own (`again: { time, target, range, effects, higher? }`, #1021): the later action is aimed, judged harmful and scaled from its own record (`laterOf`), and everything below reads
@@ -1105,6 +1106,38 @@ function againMoves(s, a, ctx, ev, e, fx, sp, again) {
   resolve(s, ev);
   for (const p of fx.parts.slice(0, before)) if (!p.ended && (p.target === oldId || p.against === oldId)) p.ended = true;
   fx.aimed = [t.id];
+  checkEnd(s, ev);
+}
+
+// The caster's change of the altitude of a creature a Levitate spell holds (`again: { time: 'action', shift: true }`; docs/specs/rules-expansion.md, "Build notes: Levitate"): "You can change the target's altitude by up
+// to 20 feet in either direction on your turn. If you are the target, you can move up or down as part of your move. Otherwise, you can take a Magic action to move the target, which must remain within the spell's range."
+// `{ type: 'again', actor, effect, feet }`: `feet` is a whole number, 1 to 20 up or -1 to -20 down. The caster as target spends that much of its movement (no action); another creature costs a Magic action and must stay within the
+// range after it moves. In a fight only on the caster's own turn. The creature must still be held where the spell put it (one moved by other means is not). Every refusal comes before anything is spent or changed.
+function againShift(s, a, ctx, ev, e, fx, sp, again) {
+  for (const k of ['hex', 'toward', 'target', 'targets', 'choice', 'other']) a[k] === undefined || fail(`${sp.name} changes the height of the creature it holds: leave out "${k}".`);
+  const dz = a.feet;
+  (Number.isInteger(dz) && dz !== 0 && Math.abs(dz) <= 20) || fail(`Say how many feet ${fx.name} moves it: up to 20, up (positive) or down (negative).`);
+  const p = fx.parts.find((q) => q.held && q.gentle && !q.ended), t = p ? s.entities[p.target] : null;
+  (p && t && !t.dead && p.held.q === t.pos.q && p.held.r === t.pos.r && p.held.z === (t.pos.z ?? 0)) || fail(`${fx.name} holds no creature in the air.`);
+  const self = t.id === e.id, fighting = !!s.encounter && inFight(s, e.id), bud = fighting ? turnBudget(s, e) : null;
+  if (fighting) current(s) === e.id || fail(`${fx.name} changes the height on ${e.name}'s own turn.`);
+  if (fighting && self) (bud && bud.move >= Math.abs(dz) - 1e-9) || fail(`${e.name} has ${bud ? feetLeft(s, bud.move) : 0} ft of movement left: moving ${Math.abs(dz)} feet takes that much.`);
+  if (fighting && !self) {
+    need(s, e, again.time);
+    if (again.time === 'action' && s.encounter.flags[`surge:${e.id}`] && s.encounter.flags[`magic:${e.id}`]) fail('The extra action from Action Surge can\'t be used for a Magic action.');
+  }
+  if (!self) magicBar(s, e);
+  if (!self) {
+    const range = typeof sp.range === 'number' ? rangeAt(sp.def, e.level) : sp.range, now = apartAt(s, e, e.pos, t, { ...t.pos, z: (t.pos.z ?? 0) + dz });
+    now * FT <= range || fail(`${t.name} would be ${ft(now)} away: ${fx.name} reaches ${range} ft.`);
+  }
+  const why = levitateWhy(s, t, dz);
+  why === '' || fail(why);
+  showPlace(s, e, ev);
+  if (fighting && self) bud.move -= Math.abs(dz);
+  if (fighting && !self) { if (again.time === 'action') s.encounter.flags[`magic:${e.id}`] = true; s.encounter.budget[again.time]--; }
+  ev.push({ type: 'act', actor: e.id, action: `again:${sp.id}`, name: sp.name, hexes: null, targets: [t.id] });
+  levitateShift(s, t, p, dz, ev);
   checkEnd(s, ev);
 }
 

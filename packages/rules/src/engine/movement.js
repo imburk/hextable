@@ -674,7 +674,7 @@ function moveOn(s, a, ctx, ev, own) {
     const e = steed ?? actor;
     up(actor) || fail(`${actor.name} can't move.`);
     up(e) || fail(`${e.name} can't move.`);
-    held(s, e) && fail(`${e.name} is held aloft by Reverse Gravity and cannot move by its own power until the spell ends.`);
+    held(s, e) && fail(`${e.name} is held aloft by ${(s.effects ?? []).find((fx) => fx.parts.some((p) => p.held && p.target === e.id && !p.ended))?.name ?? 'a spell'} and cannot move by its own power until the spell ends.`);
     (speedOf(s, e) > 0 || flies(s, e) || (speedOf(s, e, 'swim') > 0 && inWater(s, e))) || fail(`${e.name} can't move: its Speed is 0.`);
     // A creature with no turn of its own (the Unseen Servant, C10) moves only by its master's command: in the fight from `budget.servant`, outside it from
     // what the command left on its bond (`commanded.move`, feet).

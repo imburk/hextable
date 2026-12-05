@@ -1,28 +1,35 @@
-import { mkdirSync, readFileSync } from 'node:fs';
-import { createHash } from 'node:crypto';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { sleep, scenario, wait, waitShown, open, openTab } from './lib.mjs';
-import { writeModuleZip } from '../../packages/client/modulezip.js';
-import { PICTURES } from '../../packages/rules/test/fixtures/adventure-pictures.js';
+import { readModuleZip, writeModuleZip } from '../../packages/client/modulezip.js';
+import { run as adventure } from '../adventure.mjs';
 
 // ---------- adventure modules, solo (docs/specs/adventure-module.md, Decision 7 and build row A4) ----------
-// At 1280x800 and at 390x844 with touch: the worked example (the A1 fixture, built into a zip here with writeModuleZip) is read from a file in the lobby and
+// At 1280x800 and at 390x844 with touch: the worked example (examples/adventures/flooded-mill/, built into a zip here by scripts/adventure.mjs) is read from a file in the lobby and
 // started solo; the gate scene is open and the rats are on the map for the DM; a second module is added from the DM's tools and begun (the party goes to its map);
-// the pictures are in the device's files; a reload continues the game and still has the module to stage from. No page error.
+// the module's picture is in the device's files; a reload continues the game and still has the module to stage from. No page error.
 
-const FIXTURE = JSON.parse(readFileSync(new URL('../../packages/rules/test/fixtures/adventure-flooded-mill.json', import.meta.url), 'utf8'));
-const sha = (b) => createHash('sha256').update(b).digest('hex');
+const EXAMPLE = fileURLToPath(new URL('../../examples/adventures/flooded-mill/', import.meta.url));
 const text = (page, sel) => page.$eval(sel, (e) => e.textContent.trim());
 
-// The module as a zip: the fixture's manifest with the data's own size and fingerprint (writeModuleZip writes the data as JSON, two spaces, a line feed).
+// The module as a zip: the example folder built by the script; the second module is the same one under another id and title (written again with writeModuleZip).
 async function zipOf(id, title) {
-  const manifest = structuredClone(FIXTURE.manifest);
-  manifest.module.id = id; manifest.module.title = title;
-  const data = structuredClone(FIXTURE.data);
-  const bytes = Buffer.from(JSON.stringify(data, null, 2) + '\n');
-  manifest.data = { ...manifest.data, bytes: bytes.length, sha256: sha(bytes) };
-  const pictures = Object.fromEntries(Object.entries(PICTURES).map(([k, p]) => [k, p.bytes]));
-  for (const [k, p] of Object.entries(PICTURES)) manifest.pictures[k] = { ...manifest.pictures[k], bytes: p.bytes.length, sha256: sha(p.bytes) };
-  return { name: `${id}.zip`, mimeType: 'application/zip', buffer: Buffer.from(await writeModuleZip({ manifest, data, pictures })) };
+  const dir = mkdtempSync(join(tmpdir(), 'smoke-adventure-'));
+  try {
+    const file = join(dir, 'mill.zip');
+    const r = await adventure(['build', EXAMPLE, '-o', file]);
+    if (r.code) throw new Error(`the script could not build the example: ${r.stderr.join(' ')}`);
+    let bytes = new Uint8Array(readFileSync(file));
+    if (id !== 'flooded-mill') {
+      const read = await readModuleZip(bytes);
+      if (!read.ok) throw new Error(`the built example does not read: ${read.problems?.join(' ')}`);
+      read.manifest.module.id = id; read.manifest.module.title = title;
+      bytes = await writeModuleZip({ manifest: read.manifest, data: read.data, pictures: read.pictures });
+    }
+    return { name: `${id}.zip`, mimeType: 'application/zip', buffer: Buffer.from(bytes) };
+  } finally { rmSync(dir, { recursive: true, force: true }); }
 }
 
 async function pass(browser, url, label, opts) {
@@ -65,13 +72,16 @@ async function pass(browser, url, label, opts) {
         await shot('3-started');
       });
 
-      await run.do('the DM finds the rats on the map, hidden; the scene picture is a file of this device', async () => {
+        await run.do('the DM finds the rats on the map, hidden; the module\'s picture is a file of this device', async () => {
         const rats = await S((st) => Object.values(st.entities).filter((e) => e.enc === 'flooded-mill/cellar-rats' && e.hidden).length);
         if (rats !== 6) throw new Error(`${rats} rats`);
-        const img = await S((st) => st.scene?.image ?? null);
-        if (!img) throw new Error('the scene has no picture');
-        const ok = await page.evaluate(async (id) => { try { return (await window.hextable.assets.url(id)).startsWith('blob:'); } catch { return false; } }, img);
-        if (!ok) throw new Error('the scene picture is not in the files');
+        const ok = await page.evaluate(async () => {
+          try {
+            const { assets } = await window.hextable.assets.list({ room: 'module' });
+            return assets.length > 0 && (await window.hextable.assets.url(assets[0].id)).startsWith('blob:');
+          } catch { return false; }
+        });
+        if (!ok) throw new Error('the module\'s picture is not in the files');
       });
 
       await run.do('a second module is added from the DM tools without touching the party, and begun', async () => {
