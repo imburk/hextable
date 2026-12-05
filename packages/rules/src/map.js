@@ -454,3 +454,130 @@ export function overgrow(map, { hexes, origin, except = [] }) {
   });
   return { map: cells ? { ...map, levels } : map, cells };
 }
+
+// ---------- deltas: a map as the table left it, relative to the map as prepared ----------
+// docs/specs/adventure-module.md, Decision 11 ("Deltas"). A module's map is prep; the table's map is progress. When the party
+// leaves a map that came from a module, what play and the DM changed in it is kept as a delta: `diffMap(prepared, played)`
+// gives `{ ops }`, and `applyMapDelta(prepared, delta)` gives the played map back, exactly (the same JSON, keys in the same
+// order), for every map: `applyMapDelta(m, diffMap(m, p))` equals `p`. The ops are whole-element and whole-field changes,
+// found by walking the two documents together:
+//   { op: 'set', path, value }   put this value at the path (a field added or changed, a list that is not keyed by id)
+//   { op: 'del', path }          take the field at the path away
+//   { op: 'put', path, value }   add this element to the list of elements with ids at the path (a wall, an object, a region...)
+//   { op: 'drop', path, id }     take the element with this id out of that list
+//   { op: 'order', path, keys | ids }   the object's keys, or the list's ids, in this order
+// A path is a list of steps: a string is a field of an object, `{ id }` the element with that id of a list. Lists whose
+// elements all have distinct string ids (levels, walls, objects, regions, entries, areas) are followed element by element,
+// so an op names the element it changes (`['regions', { id: 'cellar' }, 'revealed']`): what an edition update rebases on.
+// Every other list (starts, a region's cells, what the party saw of a level) is replaced whole when it changes. A field
+// whose value is `undefined` is taken as absent, as JSON takes it. Pure; neither map is changed.
+const plainRec = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
+const keyedList = (a) => Array.isArray(a) && a.every((x) => plainRec(x) && typeof x.id === 'string') && new Set(a.map((x) => x.id)).size === a.length;
+const fieldsOf = (o) => Object.keys(o).filter((k) => o[k] !== undefined);
+const sameJson = (a, b) => a === b || JSON.stringify(a) === JSON.stringify(b);
+const copyOf = (v) => (v !== null && typeof v === 'object' ? structuredClone(v) : v);
+
+export function diffMap(prepared, played) {
+  const ops = [];
+  walkDiff(prepared, played, [], ops);
+  return { ops };
+}
+function walkDiff(a, b, path, ops) {
+  if (sameJson(a, b)) return;
+  if (plainRec(a) && plainRec(b)) {
+    const ka = fieldsOf(a), kb = fieldsOf(b), inA = new Set(ka), inB = new Set(kb);
+    for (const k of kb) { if (!inA.has(k)) ops.push({ op: 'set', path: [...path, k], value: copyOf(b[k]) }); else walkDiff(a[k], b[k], [...path, k], ops); }
+    for (const k of ka) if (!inB.has(k)) ops.push({ op: 'del', path: [...path, k] });
+    const after = [...ka.filter((k) => inB.has(k)), ...kb.filter((k) => !inA.has(k))];
+    if (after.some((k, i) => k !== kb[i])) ops.push({ op: 'order', path, keys: kb });
+    return;
+  }
+  if (keyedList(a) && keyedList(b) && (a.length || b.length)) {
+    const ia = new Map(a.map((x) => [x.id, x])), ib = new Map(b.map((x) => [x.id, x]));
+    for (const x of b) { if (!ia.has(x.id)) ops.push({ op: 'put', path, value: copyOf(x) }); else walkDiff(ia.get(x.id), x, [...path, { id: x.id }], ops); }
+    for (const x of a) if (!ib.has(x.id)) ops.push({ op: 'drop', path, id: x.id });
+    const after = [...a.filter((x) => ib.has(x.id)).map((x) => x.id), ...b.filter((x) => !ia.has(x.id)).map((x) => x.id)];
+    if (after.some((id, i) => id !== b[i].id)) ops.push({ op: 'order', path, ids: b.map((x) => x.id) });
+    return;
+  }
+  ops.push({ op: 'set', path, value: copyOf(b) });
+}
+
+// What is wrong with a delta's shape, or null: every op one of the five, every path a list of steps. (Whether each op finds
+// its target is for `applyMapDelta`, which says which op did not.) The ops of a delta at most `MAP_DELTA_OPS`.
+export const MAP_DELTA_OPS = 100000;
+const stepOk = (k) => (typeof k === 'string' && k.length <= 200) || (plainRec(k) && Object.keys(k).length === 1 && typeof k.id === 'string' && k.id.length <= 200);
+export function mapDeltaShape(delta) {
+  const ops = Array.isArray(delta) ? delta : plainRec(delta) ? delta.ops : null;
+  if (!Array.isArray(ops)) return 'A map delta is a list of changes.';
+  if (ops.length > MAP_DELTA_OPS) return `A map delta has at most ${MAP_DELTA_OPS} changes.`;
+  for (let i = 0; i < ops.length; i++) {
+    const o = ops[i], bad = `Change ${i + 1} of the map delta is not one a delta holds.`;
+    if (!plainRec(o) || !Array.isArray(o.path) || o.path.length > 32 || !o.path.every(stepOk)) return bad;
+    const keys = Object.keys(o).sort().join();
+    if (o.op === 'set' ? keys !== 'op,path,value' : o.op === 'del' ? keys !== 'op,path' : o.op === 'put' ? keys !== 'op,path,value' || !plainRec(o.value) || typeof o.value.id !== 'string'
+      : o.op === 'drop' ? keys !== 'id,op,path' || typeof o.id !== 'string'
+        : o.op === 'order' ? !((keys === 'keys,op,path' && Array.isArray(o.keys) && o.keys.every((k) => typeof k === 'string')) || (keys === 'ids,op,path' && Array.isArray(o.ids) && o.ids.every((k) => typeof k === 'string'))) : true) return bad;
+    if (o.op === 'del' && o.path.length === 0) return bad;
+  }
+  return null;
+}
+
+// The prepared map with the delta's changes made, as a new document (the prepared one is not touched). Throws an Error whose
+// message is a sentence if the delta's shape is wrong or an op does not find what it changes (an element the map lacks): a
+// delta is applied whole or not at all.
+export function applyMapDelta(prepared, delta) {
+  const shape = mapDeltaShape(delta);
+  if (shape) throw new Error(shape);
+  const ops = Array.isArray(delta) ? delta : delta.ops;
+  const root = { doc: structuredClone(prepared) };
+  const where = (path) => path.map((k) => (typeof k === 'string' ? k : `#${k.id}`)).join('/') || 'the map';
+  const step = (o, k) => {
+    if (typeof k === 'string') return plainRec(o) && Object.hasOwn(o, k) ? o[k] : undefined;
+    return Array.isArray(o) ? o.find((x) => plainRec(x) && x.id === k.id) : undefined;
+  };
+  const reach = (path, n) => { let o = root.doc; for (let i = 0; i < n; i++) { o = step(o, path[i]); if (o === undefined) return undefined; } return o; };
+  const define = (o, k, v) => Object.defineProperty(o, k, { value: v, enumerable: true, writable: true, configurable: true });
+  ops.forEach((o, i) => {
+    const miss = () => { throw new Error(`Change ${i + 1} of the map delta names ${where(o.path)}, which this map does not have.`); };
+    if (o.op === 'set' && o.path.length === 0) { root.doc = copyOf(o.value); return; }
+    if (o.op === 'set' || o.op === 'del') {
+      const parent = reach(o.path, o.path.length - 1), k = o.path.at(-1);
+      if (parent === undefined) miss();
+      if (typeof k === 'string') {
+        if (!plainRec(parent)) miss();
+        if (o.op === 'del') { if (!Object.hasOwn(parent, k)) miss(); delete parent[k]; } else define(parent, k, copyOf(o.value));
+      } else {
+        const at = Array.isArray(parent) ? parent.findIndex((x) => plainRec(x) && x.id === k.id) : -1;
+        if (at < 0) miss();
+        if (o.op === 'del') parent.splice(at, 1); else parent[at] = copyOf(o.value);
+      }
+      return;
+    }
+    const target = reach(o.path, o.path.length);
+    if (o.op === 'put' || o.op === 'drop') {
+      if (!Array.isArray(target)) miss();
+      const at = target.findIndex((x) => plainRec(x) && x.id === (o.op === 'put' ? o.value.id : o.id));
+      if (o.op === 'put') { if (at >= 0) throw new Error(`Change ${i + 1} of the map delta adds "${o.value.id}" to ${where(o.path)}, which has it already.`); target.push(copyOf(o.value)); }
+      else { if (at < 0) miss(); target.splice(at, 1); }
+      return;
+    }
+    // order
+    if (o.keys && plainRec(target)) {
+      const now = Object.keys(target);
+      if (now.length !== o.keys.length || new Set(o.keys).size !== o.keys.length || !o.keys.every((k) => Object.hasOwn(target, k))) miss();
+      const was = Object.fromEntries(now.map((k) => [k, target[k]]));
+      for (const k of now) delete target[k];
+      for (const k of o.keys) define(target, k, was[k]);
+    } else if (o.ids && Array.isArray(target)) {
+      if (target.length !== o.ids.length || new Set(o.ids).size !== o.ids.length) miss();
+      const by = new Map(target.map((x) => [plainRec(x) ? x.id : undefined, x]));
+      if (!o.ids.every((id) => by.has(id))) miss();
+      target.splice(0, target.length, ...o.ids.map((id) => by.get(id)));
+    } else miss();
+  });
+  return root.doc;
+}
+
+// The size of a delta as JSON, in bytes (UTF-16 units, the same count the caps are measured in).
+export const deltaBytes = (delta) => JSON.stringify(delta ?? null).length;
