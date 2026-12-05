@@ -45,7 +45,7 @@ export function reactionsHtml(S, e, { panel = false, dm = false } = {}) {
   const legend = lr ? `<section class="rx-group" data-rx-group="legendary"><h4 class="rx-head">Legendary</h4>${lrRow(lr)}${S.settings?.legendaryResistance !== false ? '' : '<p class="note">Legendary Resistance is switched off for this table (DM tools, Table rules).</p>'}
       ${dm && isLegendary(e) ? `<div data-id="${esc(e.id)}">${lairShowHtml(e)}<p class="note">${esc(countsText(e))}</p></div>` : ''}</section>` : '';
   // Heroic Inspiration (#1312): not a Reaction and not set to Always to work; Ask is the default for a creature a player runs. Its own words.
-  const hiRow = (r) => `<div class="rx rx-free" data-rx="${esc(r.id)}"><label for="${pre}rx-${esc(r.id)}"><b>${esc(r.name)}</b><small>${esc('Reroll a d20 of an attack roll or a saving throw right after rolling it. Costs no Reaction.')}</small></label>
+  const hiRow = (r) => `<div class="rx rx-free" data-rx="${esc(r.id)}"><label for="${pre}rx-${esc(r.id)}"><b>${esc(r.name)}</b><small>${esc('Reroll a d20 of an attack roll, a saving throw or an ability check right after rolling it. Costs no Reaction.')}</small></label>
       <select id="${pre}rx-${esc(r.id)}" data-rx-set="${esc(r.id)}">${r.options.map((o) => `<option value="${o}"${o === r.now ? ' selected' : ''}>${esc(o === 'always' ? 'Always, when the roll would fail' : o === 'ask' ? 'Ask me' : WHEN[o] ?? o)}${o === r.dflt ? ' (default)' : ''}</option>`).join('')}</select></div>`;
   const body = real.map(row).join('') + (hi ? hiRow(hi) : '');
   if (panel) return `<section id="ap-rx">${status}${body}${apart}${legend}</section>`;

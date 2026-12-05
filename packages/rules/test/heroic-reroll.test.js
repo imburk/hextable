@@ -169,3 +169,29 @@ test("the asked player is sent the roll in the question; another player only tha
   assert.equal(q.trigger, "reroll"); assert.equal(q.roll, "attack"); assert.equal(typeof q.rolled, "number"); assert.equal(typeof q.total, "number");
   assert.deepEqual(viewPrompt(s, { role: "player", userId: "u2" }), { waiting: true });
 });
+
+// ---- ability checks (#1312): `abilityCheck` takes `{ ev, dc }` from a caller that judges the total by a DC. The callers (engine/features.js, movement.js) are outside the issue's file list: see DEBT T170 ----
+import { abilityCheck } from "../src/engine/rolls.js";
+test("an ability check: a failed one is rerolled by `always`, the new d20 stands and it is spent; a check that passes is kept; without the offer nothing changes", () => {
+  const go = (n, how, dc, offer = true) => { const { s } = field(n, how); const ev = []; const r = abilityCheck(s, s.entities.hero, { skill: "athletics" }, false, [], [], offer ? { ev, dc } : null); return { s, ev, r }; };
+  const n = seedWhere((x) => { const a = go(x, "never", 14, false).r; return a.total < 14 && 20 + a.bonus >= 14; });
+  const first = go(n, "never", 14, false).r;
+  const { s, ev, r } = go(n, "always", 14);
+  assert.equal(s.entities.hero.inspired, undefined, "spent");
+  const sp = ev.find((e) => e.type === "inspired");
+  assert.ok(sp && sp.on === false && /ability check: \d+, now \d+/.test(sp.why));
+  assert.equal(sp.why, `rerolled an ability check: ${first.roll}, now ${r.roll}`);
+  assert.equal(r.total, r.roll + r.bonus, "the new d20 stands");
+  assert.ok(!ev.some((e) => e.type === "manual"));
+  // a check that already passes spends nothing; an unlisted caller (no offer) keeps the roll and the inspiration
+  const m = seedWhere((x) => go(x, "never", 3, false).r.total >= 3);
+  assert.equal(go(m, "always", 3).s.entities.hero.inspired, true);
+  const none = go(n, "always", 14, false);
+  assert.equal(none.s.entities.hero.inspired, true);
+  assert.equal(none.r.roll, first.roll);
+  // `ask`, where the roll cannot stop to ask: the roll stands and the DM is told by a note
+  const asked = go(n, "ask", 14);
+  assert.equal(asked.r.roll, first.roll);
+  assert.equal(asked.s.entities.hero.inspired, true);
+  assert.ok(asked.ev.some((e) => e.type === "manual" && e.name === "Heroic Inspiration"));
+});

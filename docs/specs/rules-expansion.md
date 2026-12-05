@@ -3510,5 +3510,6 @@ Tests: `party-retier-2.test.js`; `spell-retier-party.test.js` and `deny-invisibl
 - **Ask.** The question is `trigger: 'reroll'` with `roll` (`attack` / `save`), `rolled` (the d20 that counts) and `total`, asked with `ask` (the creature's player) or `askDM` (a creature nobody owns). Its options are `heroic-inspiration`, or with Advantage or Disadvantage `heroic-inspiration:0` and `heroic-inspiration:1`, named "Reroll the N". Where the action cannot stop, the roll stands and the DM is told (`manual`).
 - **Dice.** The new d20 comes from the game's seed after the dice already rolled for the roll (Luck applies to it). A declined or unasked offer consumes no die, so a game without the offer replays as before. The new roll stands: a roll is offered once. `always` rerolls a roll that would fail and could still succeed, the lower die when there are two.
 - **Spent.** `delete e.inspired` and `{ type: 'inspired', on: false, why: 'rerolled an attack roll: 7, now 15' }`; a foe's is told to no player (`view.js`), and its question is not shown as "the table waits" (`perceived` counts the creature that rolled).
-- **Not offered** (DEBT T170): ability checks, damage dice, death saves, Initiative, Hit Point rolls, the wall attack.
+- **Checks.** `abilityCheck(s, e, what, dimToo, dis, adv, { ev, dc })` offers it for a failed check (`kind: 'check'`; Reliable Talent lifts the new die). No caller passes it yet (DEBT T170).
+- **Not offered** (DEBT T170): ability checks at the callers, damage dice, death saves, Initiative, Hit Point rolls, the wall attack.
 

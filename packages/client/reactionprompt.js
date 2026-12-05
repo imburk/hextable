@@ -69,7 +69,7 @@ export function initReactionPrompt({ act, state, isDM }) {
 
   // The Heroic Inspiration question (#1312; `trigger: 'reroll'`): the roll as the question gives it, and one button for each die that may be rolled again (the new roll stands).
   function rerollCard(q, who, dm) {
-    const what = q.roll === 'attack' ? 'to hit' : q.roll === 'save' ? 'on the saving throw' : 'on the roll', you = dm ? who : 'You';
+    const what = q.roll === 'attack' ? 'to hit' : q.roll === 'save' ? 'on the saving throw' : q.roll === 'check' ? 'on the ability check' : 'on the roll', you = dm ? who : 'You';
     const words = `${you} rolled ${q.rolled} ${what}${q.total !== undefined ? `, a total of ${q.total}` : ''}. Reroll with Heroic Inspiration?`;
     const opts = q.options.map((o) => `<button type="button" class="rp-take" data-take="${esc(o.reaction)}"${sent ? ' disabled' : ''}>${esc(o.name)}</button>`).join('');
     return `<div class="rp-card rp-reroll" role="alertdialog" aria-modal="${dm ? 'false' : 'true'}" aria-labelledby="rp-title" aria-describedby="rp-why">
