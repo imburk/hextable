@@ -23,8 +23,9 @@ import { barriers } from './walls.js';
 
 // staleDays: a parked battle place goes stale this long after it was parked or last kept (the owner, 15 November);
 // parked: how many battle places may be parked at once; nodes, depth, name: the limits of a node made in play, the
-// same as an imported world's (WORLD_LIMITS, W3) **(design choice)**.
-export const TRAVEL_LIMITS = { staleDays: 10, staleMinutes: 10 * 1440, parked: 16, nodes: 300, depth: 8, name: 60 };
+// same as an imported world's (WORLD_LIMITS, W3) **(design choice)**. crossed: how many records a creature crossing alone (a portal, with the party elsewhere) may make in places nobody
+// has visited; they have a count of their own so that the party's cap never feels them (#1322).
+export const TRAVEL_LIMITS = { staleDays: 10, staleMinutes: 10 * 1440, parked: 16, crossed: 5, nodes: 300, depth: 8, name: 60 };
 export const NODE_KINDS = ['nav', 'map', 'scene', 'vessel'];
 export const STALE_CHOICES = ['keep', 'reset', 'edit'];
 export const NO_WALK = 'Nobody walks here: this is not a battle map. Go from pin to pin, or into a place.';
@@ -37,7 +38,10 @@ export const nodeOf = (s, id) => (own(s.world?.nodes, id) ? s.world.nodes[id] : 
 export const parkedOf = (s, id) => (own(s.parked, id) ? s.parked[id] : null);
 // A parked record that holds a battle map (a holding map never goes stale, and is not counted toward the cap).
 export const battleRecord = (rec) => !!rec?.map && !rec.map.holding;
-export const parkedBattles = (s) => Object.values(s.parked ?? {}).filter(battleRecord).length;
+// A record made by a non-party crossing into an unvisited place has `crossed: true` until a party creature first enters it; a record with no flag is an ordinary one (#1322).
+export const crossedRecord = (rec) => battleRecord(rec) && rec.crossed === true;
+export const parkedBattles = (s) => Object.values(s.parked ?? {}).filter((r) => battleRecord(r) && !crossedRecord(r)).length;
+export const crossedBattles = (s) => Object.values(s.parked ?? {}).filter(crossedRecord).length;
 
 const words = (id) => String(id).replace(/-/g, ' ').replace(/^./, (c) => c.toUpperCase());
 // What a place is called in a sentence to the DM: its name in the index, or its map's, or its id in words.

@@ -3998,7 +3998,7 @@ test("teleportation circle (twin 3): a party that steps into a portal that canno
 });
 // A creature the party does not know of crosses into a place nobody has visited, at the edge of the cap of parked places: it takes the sixteenth slot, and the party's next trip that must park a place is refused
 // where it would not be without it. DEBT W78 (9), #1322. (The monster is queued by hand: a monster's own paths avoid the portal.)
-test("teleportation circle (twin 9): a hidden monster crossing into an unvisited place at the cap does not change whether the party can travel next", { todo: "#1322: the crossing takes a parked slot a player can feel" }, () => {
+test("teleportation circle (twin 9): a hidden monster crossing into an unvisited place at the cap does not change whether the party can travel next", () => {
   const fill = (w) => { const rec = w.state.parked.tavern; delete w.state.parked.tavern; for (let i = 0; i < 15; i++) w.state.parked[`filler${i}`] = structuredClone(rec); };
   const sendGhost = (w) => {
     if (w.variant === "hidden") {

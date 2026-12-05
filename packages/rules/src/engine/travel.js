@@ -9,7 +9,7 @@ import { effectsOf, endEffect, LEAVING, tick } from '../durations.js';
 import { holdingMap, lintMap, migrateMap } from '../map.js';
 import { key } from '../grid.js';
 import {
-  arrivalSpots, battleRecord, CAP_TEXT, depthOf, effectFate, emptyWorld, goingWith, isBattle, marchOrder, NODE_KINDS, nodeIdFor,
+  arrivalSpots, battleRecord, CAP_TEXT, crossedBattles, crossedRecord, depthOf, effectFate, emptyWorld, goingWith, isBattle, marchOrder, NODE_KINDS, nodeIdFor,
   nodeOf, parkedBattles, parkedOf, pinOf, placeName, newRecord, setPin, STALE_CHOICES, staleQuestion, TRAVEL_LIMITS,
 } from '../places.js';
 import { indexProblem } from '../worldpack.js';
@@ -241,7 +241,7 @@ export function arrive(s, a, ev, { to, ids, entry = null, pin = null, portal = f
     : spotsFor(t.map, order, entry, Object.values(t.entities));
   const stays = new Set(Object.keys(s.entities).filter((x) => !going.has(x)));
   const parking = from !== null && (!s.map.holding || stays.size > 0 || !!s.scene);
-  capCheck(s, { parkingFrom: parking && !s.map.holding, unparking: battleRecord(t.rec), adding: false });   // the place arrived at is in play, not parked
+  capCheck(s, { parkingFrom: parking && !s.map.holding, unparking: battleRecord(t.rec) && !crossedRecord(t.rec), adding: false });   // the place arrived at is in play, not parked
   // Nothing has changed so far. Now: out of the place in play,
   // A map that is not a place of the world is thrown away with whoever stays on it: no `afterEnd` runs on them as their effects end here.
   const thrown = from === null ? Object.keys(s.entities).filter((x) => !going.has(x)) : [];
@@ -313,7 +313,10 @@ export function placeIn(s, a, ctx, ev, opts = {}) {
   // `opts.map`: the pack's map of a place nobody has visited, lent by a portal's crossing (engine/crossing.js, from `ctx.nodeMap`); a `place` action never carries one.
   const fresh = battle && !inPlay && !rec && opts.map !== undefined ? readMap(opts.map) : null;
   !(battle && !inPlay && !rec && !fresh) || fail(`Nobody has been to ${name} yet: go there first.`);
-  if (fresh) capCheck(s, { adding: true });
+  // A crossing alone into an unvisited place has an allowance of its own; the party's count is not touched. A party creature first entering such a record is checked as if it made a new place.
+  if (fresh) crossedBattles(s) < TRAVEL_LIMITS.crossed || fail(`${TRAVEL_LIMITS.crossed} places made by creatures crossing alone are waiting; nobody else can be taken into a new one until the party has been to one.`);
+  const claims = crossedRecord(rec) && [...going].some((x) => src.entities[x].side === 'party');
+  if (claims) capCheck(s, { adding: true });
   const dst = inPlay ? s : rec;                                           // null: a navigation or scene node not yet held
   const same = (fromKey === null && inPlay) || (fromKey !== null && fromKey === to);
   const order = marchOrder([...going].map((x) => src.entities[x]), Object.values(src.entities));
@@ -328,6 +331,8 @@ export function placeIn(s, a, ctx, ev, opts = {}) {
   // From one place to another. What is left of a parked navigation or scene node that holds nobody and no scene is let go.
   const out = split(src, going, ev);
   const into = dst ?? ((s.parked ??= {})[to] = newRecord(map, s.clock));
+  if (fresh) into.crossed = true;
+  else if (claims) delete into.crossed;
   join(s, into, { creatures: order, effects: out.effects }, spots, battle ? null : pin);
   if (fromKey !== null && inPlay) catchUp(s, src, out.creatures, ev);
   if (!inPlay) sinceInto(s, into, fromKey === null ? null : src, out.creatures.map((e) => e.id));
@@ -516,7 +521,7 @@ export const handlers = {
     const answer = staleGate(s, to, rec, a);
     const plan = answer === 'reset' ? resetPlan(s, to, rec, a.map) : null;
     const parking = holdsAnything(s);
-    capCheck(s, { parkingFrom: parking && !s.map.holding, unparking: battleRecord(rec), adding: false });
+    capCheck(s, { parkingFrom: parking && !s.map.holding, unparking: battleRecord(rec) && !crossedRecord(rec), adding: false });
     if (answer) answerStale(s, to, rec, answer, plan, ev);
     delete s.parked[to];
     if (parking) park(s, from, ev);
