@@ -2398,6 +2398,21 @@ function spendExtras(s, e, atk0, hit, ev) {
   return { used, spent, left: (x) => x.p.imbue.uses };
 }
 
+// The weapon's own damage roll of a hit. Savage Attacker (the feat, SRD 5.2.1 "Feats"): once per turn, on a hit with a weapon, the weapon's damage dice are rolled twice and either
+// roll is used. The engine rolls both from the seeded dice on the creature's first weapon hit of a turn and keeps the higher total: more damage is always the better choice for the
+// attacker, so nobody is asked. Which hit of a turn to save it for, and taking the lower roll, are not offered (the feat is `assist` for that). Only `atk.damage` is rolled twice (the
+// weapon's dice, doubled on a Critical Hit, and its flat bonus once), never the dice a feature or a spell adds. Not a spell's attack and not an Unarmed Strike (weapons.js `isUnarmed`),
+// which is no weapon. The roll set aside stays in the event's `dice` as `drop` faces (docs/specs/dice.md), and `notes` gets a line with both totals. Once per turn is a flag of the
+// fight's turn (cleared when any turn starts, so an Opportunity Attack on another's turn has it again); out of a fight there are no turns to count, as with Sneak Attack.
+function weaponRoll(s, e, atk, crit, notes) {
+  const first = roll(s, atk.damage, { crit }), key = `savage:${e.id}`;
+  if (atk.spell || isUnarmed(atk) || !first.dice.length || s.encounter?.flags[key] || !(e.feats ?? []).some((f) => f.id === 'feat-savage-attacker')) return first;
+  const second = roll(s, atk.damage, { crit }), [kept, aside] = second.total > first.total ? [second, first] : [first, second];
+  if (s.encounter) s.encounter.flags[key] = true;
+  notes.push(`Savage Attacker: rolled ${first.total} and ${second.total}, kept ${kept.total}`);
+  return { ...kept, dice: [...kept.dice, ...aside.dice.map((d) => ({ ...d, drop: true }))] };
+}
+
 export function resolveAttack(s, e, t, atk0, ev, extra = {}, { brutal = null, cunning = null, onHit = null } = {}) {
   if (wardCheck(s, e, t, ev, 'attack')) return;
   endWards(s, ev, e.id, `${e.name} made an attack roll`);
@@ -2410,8 +2425,8 @@ export function resolveAttack(s, e, t, atk0, ev, extra = {}, { brutal = null, cu
   if (!hit) { if (keepHidden) unhide(s, e, ev, 'attack'); useUp(s, ev, boost.spent); return; }
   // What its creature may do now that the hit is settled, before any damage is rolled: a smite (docs/specs/on-hit.md, Decision 3, step 3).
   const casts = extra.opportunity || extra.reaction ? [] : hitStage(s, e, t, atk, crit, ev, onHit);
-  const rs = [roll(s, atk.damage, { crit })];
   const notes = [];
+  const rs = [weaponRoll(s, e, atk, crit, notes)];
   const extras = boost.used.map((x) => { const r = roll(s, x.dice, { crit }); notes.push(`${x.name}: +${x.dice} ${x.type}${x.uses !== undefined ? ` (${Math.max(0, boost.left(x))} left)` : ''}`); return { amount: r.total, type: x.type, dice: r.dice, bonus: r.bonus, by: e.id }; });
   if (brutal) { rs.push(roll(s, brutal.dice, { crit })); notes.push(`Brutal Strike: ${brutal.name}`); }
   // `critDie` (the 2014 Half-Orc's Savage Attacks): on a Critical Hit with a weapon, more of the weapon's own damage die, rolled once each (not doubled), added to the extra damage.
@@ -2505,7 +2520,8 @@ export function strikeWall(s, e, atk0, picked, ev, { more = [], left = [] } = {}
   if (miss) { useUp(s, ev, boost.spent); return { hit: panel ? false : undefined, crit: false }; }                  // under water, beyond the weapon's normal range: no roll can hit
   if (panel && !hit) { useUp(s, ev, boost.spent); return { hit, crit: false }; }
   // Damage as an attack rolls it (a critical hit doubles the dice), what its features add (`dealt`), then what the wall takes.
-  const rs = [roll(s, atk.damage, { crit })];
+  const savage = [], rs = [weaponRoll(s, e, atk, crit, savage)];
+  if (savage.length) ev.push({ type: 'note', id: e.id, text: savage.join(', ') });
   if (atk.bonusOnAdv && mode === 'adv') rs.push(roll(s, atk.bonusOnAdv, { crit }));
   const unarmed = isUnarmed(atk), r = together(...rs);
   const extras = boost.used.map((x) => { const y = roll(s, x.dice, { crit }); return { amount: y.total, type: x.type, dice: y.dice, bonus: y.bonus, by: e.id }; });
