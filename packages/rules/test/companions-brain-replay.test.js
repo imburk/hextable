@@ -68,7 +68,8 @@ test("the monster AI is byte-identical to main for creatures with no bond: the r
     assert.equal(actions.filter((a) => a.refused).length, want.refused, `${sc.name}: refused`);
     assert.equal(sha(actions), want.actions, `${sc.name}: the actions chosen`);
     // Recorded at version 23; the version has moved (24, #390; 25, #557) and `packs: []` and `scoreRolls: {}` are new; nothing else in the state.
-    const { packs, scoreRolls, fightSeq, ...rest } = s;      // (`fightSeq` is taken out: see `apply` above)
+    // `campaign` (version 34, #1325) is new as well: a new game's empty campaign is taken out with them.
+    const { packs, scoreRolls, fightSeq, campaign, ...rest } = s;      // (`fightSeq` is taken out: see `apply` above)
     // `diedAt` (#762, Revivify) is new on a creature that died since this was recorded: taken off, as the fields above are.
     const entities = Object.fromEntries(Object.entries(rest.entities).map(([k, e]) => { const { diedAt, ...more } = e; return [k, more]; }));
     // #836 (swimming): the map is format 3 and each water tile has `depth: 10`; both are put back as they were (format 2, no depth) before hashing.

@@ -885,7 +885,7 @@ export function fillStage(state, modules, action) {
     if (sc) {
       const present = (Array.isArray(sc.present) ? sc.present : []).map((id) => itemOf(mod, rec, 'npcs', id)).filter(Boolean)
         .map((n) => ({ name: n.name, ...(n.portrait !== undefined ? { portrait: n.portrait } : {}), ...(typeof n.roleplay === 'string' && n.roleplay.trim() ? { notes: n.roleplay } : {}) }));
-      out.scene = { id: sc.id, title: sc.title, ...(sc.image !== undefined ? { image: sc.image } : {}), ...(present.length ? { present } : {}) };
+      out.scene = { title: sc.title, id: sc.id, ...(sc.image !== undefined ? { image: sc.image } : {}), ...(present.length ? { present } : {}) };
     }
   }
   const staged = isRec(rec.staged) ? rec.staged : {};

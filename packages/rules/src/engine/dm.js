@@ -775,7 +775,6 @@ function stageEncounter(s, a, ev, begun = null) {
   }
   ref.rec.staged[ref.id] = (ref.rec.staged[ref.id] ?? 0) + 1;
   ev.push({ type: 'staged', encounter: a.encounter, name, ids });
-  lookAround(s, ev);
 }
 
 // `stage { begin: alias, map, doc, entry?, light?, scene?, encounters?, left? }`: the party goes to a module's map (Decision 11). The
