@@ -970,7 +970,8 @@ function againSpell(s, a, ctx, ev) {
   if (own) sp = own;
   // A choice the cast made (Eyebite's effect) is made again each time: `choice` on the later action, checked as a cast's is, before anything is spent. A later action with steps of its own has none.
   const pick = own ? undefined : cast.def.choice;
-  if (pick && pick.of !== 'ward') (pick.from ?? CHOICES[pick.of]).includes(a.choice) || fail(chooseWords(pick, cast.name));
+  // A colour left out keeps the old default, as on the cast (#1358).
+  if (pick && pick.of !== 'ward' && !(pick.of === 'colour' && a.choice === undefined)) (pick.from ?? CHOICES[pick.of]).includes(a.choice) || fail(chooseWords(pick, cast.name));
   const time = again.time, same = !own && again.aim === 'same';
   const casterLevel = e.level, slot = fx.level ?? sp.level;
   const range = typeof sp.range === 'number' ? rangeAt(sp.def, casterLevel) : sp.range;
