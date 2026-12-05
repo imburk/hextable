@@ -856,6 +856,73 @@ test("begin into a second module writes the first map's delta, and coming back r
   no(apply(s, { type: "stage", begin: "drowned-chapel", map: "mill", doc: c.data.maps.mill }, DM), /how the party left it goes with the step/);
 });
 
+// ---------- T171 (2): stage { forget } ----------
+function leftMill() {
+  const { s, mods } = start();
+  const c = chapel();
+  add(s, c);
+  mods["drowned-chapel"] = modOf(c);
+  must(apply(s, { type: "endScene" }, DM));
+  must(apply(s, { type: "setObject", object: "o1", state: "open" }, DM));
+  must(begin(s, mods, "drowned-chapel"));
+  return { s, mods, c };
+}
+
+test("stage forget: a left map's changes are let go, so the next begin starts from the module's own copy; one undo step puts them back", () => {
+  const { s, mods } = leftMill();
+  const rec = s.campaign.modules["flooded-mill"];
+  assert.ok(rec.delta.maps.mill, "the mill was kept as it was left");
+  const act = { type: "stage", forget: "flooded-mill/mill" }, h = createHistory(), was = mark(s), before = json(s);
+  assert.equal(undoable(act), true);
+  const r = must(apply(s, act, DM));
+  assert.deepEqual(r.events, [{ type: "forgot", module: "flooded-mill", map: "mill" }]);
+  const step = describeStep(act, r.events, was, s);
+  assert.deepEqual(step, { label: "The DM let go of how a map was left", shown: null });
+  h.record(was, s, step);
+  assert.deepEqual(rec.delta.maps, {});
+  assert.equal(s.map.from, "drowned-chapel/mill", "the map in play is as it was");
+  h.undo(s);
+  assert.equal(json(s), before, "undo puts the delta back");
+  h.redo(s);
+  assert.deepEqual(s.campaign.modules["flooded-mill"].delta.maps, {});
+  // The next begin of the mill starts from the module's own copy: its door is shut again.
+  must(apply(s, { type: "endScene" }, DM));
+  must(begin(s, mods, "flooded-mill", { map: "mill" }));
+  assert.notEqual(s.map.objects.find((o) => o.id === "o1").state, "open", "the chest the party opened is shut again");
+});
+
+test("stage forget: refused, changing nothing, for the map in play, an unknown or unkept map, a bad name, a player; and the begin past 8 MB names the oldest", () => {
+  const { s } = leftMill();
+  const was = json(s);
+  for (const [a, ctx, words] of [
+    [{ type: "stage", forget: "drowned-chapel/mill" }, DM, /Nothing is kept|on that map/],
+    [{ type: "stage", forget: "nobody/mill" }, DM, /No such map/],
+    [{ type: "stage", forget: "flooded-mill" }, DM, /No such map/],
+    [{ type: "stage", forget: 7 }, DM, /No such map/],
+    [{ type: "stage", forget: "flooded-mill/cellar" }, DM, /Nothing is kept/],
+    [{ type: "stage", forget: "flooded-mill/mill" }, { role: "player", userId: "p" }, /Only the DM/],
+    [{ type: "stage", forget: "flooded-mill/mill", begin: "flooded-mill" }, DM, /one thing/],
+  ]) { no(apply(s, a, ctx), words); assert.equal(json(s), was, `unchanged by ${json(a)}`); }
+  must(apply(s, { type: "stage", forget: "flooded-mill/mill" }, DM));
+  no(apply(s, { type: "stage", forget: "flooded-mill/mill" }, DM), /Nothing is kept/);
+});
+
+test("stage forget: the map in play is refused, and a begin past 8 MB names the oldest left map to forget", () => {
+  const { s, mods } = start();
+  const c = chapel(), t = edit((m) => { m.module.id = "third-module"; m.module.title = "The Third"; });
+  add(s, c); add(s, t);
+  mods["drowned-chapel"] = modOf(c);
+  s.campaign.modules["third-module"].delta.maps.old = { edition: 1, ops: [{ op: "set", pad: "a".repeat(8 * 1024 * 1024) }] };
+  no(apply(s, { type: "stage", forget: "flooded-mill/mill" }, DM), /Nothing is kept/);
+  const was = json(s);
+  no(begin(s, mods, "drowned-chapel"), /Forget how an older map was left first: the oldest is "third-module\/old"/);
+  assert.equal(json(s), was, "the refused begin changed nothing");
+  must(apply(s, { type: "stage", forget: "third-module/old" }, DM));
+  must(begin(s, mods, "drowned-chapel"));
+  no(apply(s, { type: "stage", forget: "drowned-chapel/mill" }, DM), /Nothing is kept/);
+  no(apply(s, { type: "stage", forget: "flooded-mill/mill" }, { role: "player" }), /Only the DM/);
+});
+
 test("retire, bring back, remove, missing: what each allows and refuses", () => {
   const { s, mods } = start();
   const c = chapel();

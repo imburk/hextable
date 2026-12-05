@@ -818,8 +818,12 @@ function begin(s, a, ctx, ev) {
   // who is not kept, never left to find out.
   const behind = Object.values(s.entities).filter((e) => e.side !== 'party' && !e.dead);
   if (from) {
+    delete from.rec.delta.maps[from.id];       // the map left last goes to the end of the order, so the first kept is the oldest left
     from.rec.delta.maps[from.id] = { edition: a.left.edition, ops: leftOps };
-    deltaTotal(c) <= CAMPAIGN_LIMITS.mapDeltaBytes || fail(`What is kept of the maps the party has left would pass ${CAMPAIGN_LIMITS.mapDeltaBytes / (1024 * 1024)} MB in this campaign. Forget how an older map was left first.`);
+    if (deltaTotal(c) > CAMPAIGN_LIMITS.mapDeltaBytes) {
+      const old = c.order.flatMap((al) => Object.keys(c.modules[al]?.delta?.maps ?? {}).map((id) => `${al}/${id}`)).find((k) => k !== s.map.from);
+      fail(`What is kept of the maps the party has left would pass ${CAMPAIGN_LIMITS.mapDeltaBytes / (1024 * 1024)} MB in this campaign. ${old ? `Forget how an older map was left first: the oldest is "${old}" (stage { forget: "${old}" }).` : 'Forget how an older map was left first.'}`);
+    }
   }
   const oldName = s.map?.name ?? 'the map';
   handlers.loadMap(s, { type: 'loadMap', map: doc, ...(a.entry !== undefined ? { entry: a.entry } : {}) }, ctx, ev);
@@ -835,6 +839,16 @@ function begin(s, a, ctx, ev) {
   rec.begun ??= s.clock ?? 0;
   if (!rec.entered.includes(a.map)) rec.entered.push(a.map);
   ev.push({ type: 'begun', module: alias, title: rec.title, map: a.map });
+}
+
+// `stage { forget: 'alias/map' }`: the DM lets go of how a map of a module was left (Decision 11, "Deltas"), so the next `begin` of it starts from the
+// module's own copy. Only a map that is not in play; the module may be retired. The delta is the table's own, so nothing of a module goes with it.
+function forget(s, a, ev) {
+  const ref = campaignRef(s, a.forget) ?? fail('No such map in this campaign.');
+  Object.hasOwn(ref.rec.delta.maps, ref.id) || fail(`Nothing is kept of how ${ref.rec.title} left the map "${ref.id}".`);
+  s.map?.from !== a.forget || fail('The party is on that map: it is not left, and what is kept of it is taken when it is.');
+  delete ref.rec.delta.maps[ref.id];
+  ev.push({ type: 'forgot', module: ref.alias, map: ref.id });
 }
 
 const campaignHandlers = {
@@ -890,9 +904,11 @@ const campaignHandlers = {
     ev.push({ type: 'campaign', change: a.value ? 'missing' : 'found', module: rec.alias, title: rec.title, text: a.value ? `${rec.title} is not on this table; add it again.` : `${rec.title} is on this table again.` });
   },
   // { type: 'stage', encounter: 'alias/id', creatures, name?, map?, again? } places an encounter of a module (Decision 3);
-  // { type: 'stage', begin: alias, ... } takes the party to a module (Decision 11; `begin`, above). The DM's; one undo step.
+  // { type: 'stage', begin: alias, ... } takes the party to a module (Decision 11; `begin`, above);
+  // { type: 'stage', forget: 'alias/map' } lets go of how a left map was kept (`forget`, above). The DM's; one undo step.
   stage(s, a, ctx, ev) {
     ctx.role === 'dm' || fail('Only the DM can stage a module\'s encounters.');
+    if (a.forget !== undefined) { (a.begin === undefined && a.encounter === undefined) || fail('Say one thing to stage: an encounter, begin, or forget.'); return forget(s, a, ev); }
     if (a.begin !== undefined) return begin(s, a, ctx, ev);
     stageEncounter(s, a, ev);
   },
