@@ -304,6 +304,7 @@ function landWith(ghost, sight = null) {
   if (ghost) {
     const g = { ...structuredClone(s.entities.fighter), id: "ghost", name: "Ghost", side: "foe", owner: undefined, ...ghost };
     const rec = s.parked.tavern, spot = arrivalSpots(rec.map, 7, "circle").spots[0];
+    if (g.__crossed) { delete g.__crossed; rec.crossed = true; }
     rec.entities.ghost = Object.assign(g, { pos: { ...spot } });
     if (sight) { const lv = spot.level ?? rec.map.levels[0].id; ((rec.map.seen ??= {}).tiles ??= {})[lv] = [...(rec.map.seen.tiles[lv] ?? []), col(spot)]; }     // a tile the party remembers
   }
@@ -338,4 +339,9 @@ test("under los and light the party remembers no creatures, so one standing on t
     assert.deepEqual(there.s.entities.fighter.pos, plain.s.entities.fighter.pos, sight);
     assert.ok(there.note, `${sight}: the DM is told`);
   }
+});
+test("a place made by creatures crossing alone holds nothing the party knows: one standing on the first cell does not shift the landing (#1332, review)", () => {
+  const plain = landWith(null), there = landWith({ __crossed: true });
+  assert.deepEqual(there.s.entities.fighter.pos, plain.s.entities.fighter.pos);
+  assert.ok(there.note, "the DM is told");
 });
