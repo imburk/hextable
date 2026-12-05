@@ -153,7 +153,7 @@ function helpEscape(s, e, a, ev) {
   const fighting = !!s.encounter && inFight(s, e.id);
   if (fighting) { current(s) === e.id || fail(`It isn't ${e.name}'s turn.`); need(s, e, 'action'); }
   if (fighting) s.encounter.budget.action--;
-  const r = abilityCheck(s, e, { skill: 'athletics' }, false, []);
+  const r = abilityCheck(s, e, { skill: 'athletics' }, false, [], [], { ev, dc: hold.fx.escapeDc });
   const success = r.total >= hold.fx.escapeDc;
   ev.push({ type: 'check', id: e.id, ability: SKILLS.athletics, skill: 'athletics', ...r, escape: hold.fx.source ?? 'someone', effect: hold.fx.name, dc: hold.fx.escapeDc, success });
   if (success) breakFree(s, ev, hold.fx, hold.p);
@@ -173,7 +173,7 @@ function escapeSpell(s, e, a, held, ev) {
   const fighting = !!s.encounter && inFight(s, e.id);
   if (fighting) { current(s) === e.id || fail(`It isn't ${e.name}'s turn.`); need(s, e, 'action'); }
   if (fighting) s.encounter.budget.action--;
-  const r = abilityCheck(s, e, { skill: 'athletics' }, false, []);
+  const r = abilityCheck(s, e, { skill: 'athletics' }, false, [], [], { ev, dc: hold.fx.escapeDc });
   const success = r.total >= hold.fx.escapeDc;
   ev.push({ type: 'check', id: e.id, ability: SKILLS.athletics, skill: 'athletics', ...r, escape: hold.fx.source ?? 'someone', effect: hold.fx.name, dc: hold.fx.escapeDc, success });
   if (success) breakFree(s, ev, hold.fx, hold.p);
@@ -558,7 +558,7 @@ export const handlers = {
       else { need(s, e, 'action', 'utilize'); payAction(s, e, 'utilize'); }
     }
     if (u.check) {
-      const c = u.check, dc = o.dc?.[u.id] ?? c.dc, r = abilityCheck(s, e, c);
+      const c = u.check, dc = o.dc?.[u.id] ?? c.dc, r = abilityCheck(s, e, c, false, [], [], { ev, dc });
       ev.push({ type: 'check', id: e.id, ability: c.ability, ...(c.skill ? { skill: c.skill } : {}), ...(c.tool ? { tool: c.tool } : {}), ...r, dc, success: r.total >= dc, what: `${u.name}: ${name}` });
       if (r.total < dc) return;
     }
@@ -578,7 +578,7 @@ export const handlers = {
       ctx.role === 'dm' || fail('Only the DM sets a DC.');
       (Number.isInteger(a.dc) && a.dc > 0 && a.dc <= 40) || fail('A DC is a whole number from 1 to 40.');
     }
-    const grant = grantOf(a, ctx), r = abilityCheck(s, e, { ability, skill }, false, grant === 'disadvantage' ? [GRANTS.disadvantage] : [], grant === 'advantage' ? [GRANTS.advantage] : []);
+    const grant = grantOf(a, ctx), r = abilityCheck(s, e, { ability, skill }, false, grant === 'disadvantage' ? [GRANTS.disadvantage] : [], grant === 'advantage' ? [GRANTS.advantage] : [], a.dc !== undefined ? { ev, dc: a.dc, secret: true } : null);
     ev.push({ type: 'check', id: e.id, ability, ...(skill ? { skill } : {}), ...r, ...(a.dc !== undefined ? { dc: a.dc, success: r.total >= a.dc, secret: true } : {}) });
     if (skill === 'stealth') stealthGearNote(e, ev);
   },
@@ -599,7 +599,7 @@ export const handlers = {
     walled(s, e, t);
     apart(s, e, t) * FT <= 5 || fail(`${t.name} is out of reach: stabilizing is done within 5 feet.`);
     if (s.encounter && inFight(s, e.id)) { need(s, e, 'action'); s.encounter.budget.action--; }
-    const r = abilityCheck(s, e, { skill: 'medicine' }), success = r.total >= 10;
+    const r = abilityCheck(s, e, { skill: 'medicine' }, false, [], [], { ev, dc: 10 }), success = r.total >= 10;
     ev.push({ type: 'check', id: e.id, ability: 'wis', skill: 'medicine', ...r, dc: 10, success, stabilize: t.id });
     if (success) stabilise(s, t, ev, { actor: e.id, src: { name: 'Stabilize' } });
     // Out of a fight an attempt takes a round (6 seconds) of game time, so a failure is not free: the other dying creatures (and the target, if it failed) roll a save.
@@ -638,7 +638,7 @@ export const handlers = {
     if (fighting) { current(s) === e.id || fail(`It isn't ${e.name}'s turn.`); need(s, e, 'action'); }
     const skill = a.skill ?? escapeSkill(s, e, hold);
     if (fighting) s.encounter.budget.action--;
-    const r = abilityCheck(s, e, { skill, escape: true }, false, hold.escapeDis ? ['escape at Disadvantage'] : []);
+    const r = abilityCheck(s, e, { skill, escape: true }, false, hold.escapeDis ? ['escape at Disadvantage'] : [], [], { ev, dc: hold.escape });
     const success = r.total >= hold.escape;
     ev.push({ type: 'check', id: e.id, ability: SKILLS[skill], skill, ...r, escape: hold.by, dc: hold.escape, success });
     if (success) endHold(s, e, hold.by, 'escaped', ev);
@@ -679,7 +679,7 @@ export const handlers = {
     const why = hideProblem(s, e);
     if (why) fail(why);
     if (s.encounter && inFight(s, e.id)) { const time = actTime(e, 'hide', a, s); need(s, e, time, 'hide'); if (time === 'action') payAction(s, e, 'hide'); else s.encounter.budget[time]--; }
-    const r = abilityCheck(s, e, { skill: 'stealth' }), success = r.total >= HIDE_DC;
+    const r = abilityCheck(s, e, { skill: 'stealth' }, false, [], [], { ev, dc: HIDE_DC }), success = r.total >= HIDE_DC;
     ev.push({ type: 'check', id: e.id, ability: 'dex', skill: 'stealth', ...r, hide: true, success });
     stealthGearNote(e, ev);
     if (!success) return;
@@ -1003,7 +1003,7 @@ function itemSpell(s, a, ctx, ev, p) {
     ...(scroll && spell.level > castLevel(e0) ? { check(e) {
       const ability = classesOf(e.sheet).filter((k) => k.c?.casting && (spell.def.classes ?? []).includes(k.c.id)).map((k) => k.c.casting.ability)
         .sort((m, n) => mod(e.abil[n] ?? 10) - mod(e.abil[m] ?? 10))[0];
-      const dc = 10 + spell.level, r = abilityCheck(s, e, { ability });
+      const dc = 10 + spell.level, r = abilityCheck(s, e, { ability }, false, [], [], { ev, dc });
       ev.push({ type: 'check', id: e.id, ability, ...r, dc, success: r.total >= dc, what: `${name}: casting a level ${spell.level} spell` });
       if (r.total < dc) ev.push({ type: 'std', id: e.id, action: `${name}: the spell fades from the scroll` });
       return r.total >= dc;
