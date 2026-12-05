@@ -525,5 +525,16 @@
       "homebrew-solo"
     ],
     "why": "the homebrew smoke counts the sample pack's entries; a Levitate worker ran plain preflight and missed them (#1338, V064)"
+  },
+  {
+    "when": [
+      "packages/rules/src/engine/dm.js",
+      "packages/rules/src/durations.js"
+    ],
+    "tests": [
+      "packages/rules/test/companions-turn.test.js",
+      "packages/rules/test/haste.test.js"
+    ],
+    "why": "the DM's remove ends effects: #313 L1 and Haste's lethargy on a removed creature pin what it ends (caught by branch shards on #1346's split build in part D, not by preflight)"
   }
 ]

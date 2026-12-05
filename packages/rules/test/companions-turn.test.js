@@ -341,8 +341,11 @@ test("why an effect ended is not told in words that name a creature it was on th
   fx.parts.push({ target: w, cond: "poisoned" }, { target: "fighter", cond: "prone" });
   s.entities[w].cond.poisoned = { source: "wizard", effect: fx.id }; s.entities.fighter.cond.prone = { effect: fx.id };
   hide(s, w);
+  // The DM's remove no longer ends a whole effect for a part on the creature (#1346); an end worded as it once was (here, the effect's own caster) is told as below.
   const r = ok(apply(s, { type: "remove", actor: w }, DM));
-  const end = viewEvents(r.events, s, U1).find((e) => e.type === "effectEnd");
+  assert.ok(!r.events.some((e) => e.type === "effectEnd"), "removing it takes only its part");
+  const events = [{ type: "effectEnd", fx: fx.id, name: "Hex", source: "wizard", targets: ["fighter", w], why: "Zorblax left" }];
+  const end = viewEvents(events, s, U1).find((e) => e.type === "effectEnd");
   assert.ok(end, "the end is told: it was on the fighter");
   assert.equal(end.source, "wizard");
   assert.ok(!json(viewEvents(r.events, s, U1)).includes("Zorblax"), "the hidden creature is not named");
@@ -354,6 +357,22 @@ test("why an effect ended is not told in words that name a creature it was on th
   assert.equal(viewEvents(ev, s, U1)[0].why, "its time ran out");
   assert.equal(viewEvents([{ ...ev[0], why: "Goblin Warrior 1 took damage" }], s, U1)[0].why, "it ended");
   assert.equal(viewEvents([{ ...ev[0], why: "Goblin Warrior 1 took damage" }], s, DM)[0].why, "Goblin Warrior 1 took damage");
+});
+
+test("the DM's remove of the effect's caster ends the whole effect, and the player's view of that end does not name it (#313 L1, #1346)", () => {
+  const s = table(), w = spawn(s, "wolf", spot(s, s.entities.m1.pos, 0), "Zorblax");
+  const fx = startEffect(s, { name: "Hex", spell: null, source: w, conc: true, duration: "1 hour" });
+  fx.parts.push({ target: "fighter", cond: "prone" });
+  s.entities.fighter.cond.prone = { source: w, effect: fx.id };
+  hide(s, w);
+  const r = ok(apply(s, { type: "remove", actor: w }, DM));
+  const ends = r.events.filter((e) => e.type === "effectEnd");
+  assert.equal(ends.length, 1, "its caster leaving ends the whole effect");
+  assert.match(ends[0].why, /Zorblax/, "the DM's words name it");
+  const seen = viewEvents(r.events, s, U1), end = seen.find((e) => e.type === "effectEnd");
+  assert.ok(end, "the end is told: it was on the fighter");
+  assert.ok(!json(seen).includes("Zorblax"), "the hidden creature is not named");
+  assert.equal(end.why, "it ended");
 });
 
 test("an ending or start that involves a creature the party does not know of is sent the same whether it is alive, dead, gone or never was (#1208)", () => {
@@ -374,6 +393,22 @@ test("an ending or start that involves a creature the party does not know of is 
     }
   }
   assert.equal(viewEvents(mk("effectEnd", "Fighter made an attack roll"), s, U1)[0].why, "it ended");
+});
+
+test("a caster ending its own spell reads the same with a hidden creature in it as with none (#1345)", () => {
+  const s = table(), w = spawn(s, "wolf", spot(s, s.entities.m1.pos, 0), "Zorblax");
+  hide(s, w);
+  const mk = (targets) => [{ type: "effectEnd", fx: "fx9", name: "Hex", source: "wizard", targets, why: `${s.entities.wizard.name} ended it` }];
+  const plain = viewEvents(mk(["fighter"]), s, U1)[0].why, hidden = viewEvents(mk(["fighter", w]), s, U1)[0].why;
+  assert.equal(plain, `${s.entities.wizard.name} ended it`);
+  assert.equal(hidden, plain);
+  s.entities[w].dead = true; s.entities[w].hp = 0;
+  assert.equal(viewEvents(mk(["fighter", w]), s, U1)[0].why, plain, "dead");
+  delete s.entities[w];
+  assert.equal(viewEvents(mk(["fighter", w]), s, U1)[0].why, plain, "gone");
+  // A hidden caster's name is never sent.
+  s.entities.m1.name = "Zorblax"; hide(s, "m1");
+  assert.equal(viewEvents([{ ...mk(["fighter"])[0], source: "m1", why: "Zorblax ended it" }], s, U1)[0].why, "it ended");
 });
 
 for (const grid of [null, "square"]) {

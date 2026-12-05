@@ -227,3 +227,88 @@ test("a player is sent the cast's line and never a line that names a creature", 
   assert.equal(lines.length, 1);
   assert.doesNotMatch(JSON.stringify(lines), /Asha/);
 });
+
+test("the DM's remove takes only the parts on the creature removed; the spell goes on, and ends whole only when its caster leaves (#1346)", () => {
+  const s = game();
+  const a = spawn(s, "bandit", { q: 4, r: 0 }), b = spawn(s, "bandit", { q: 4, r: 1 });
+  ready(s);
+  ok(cast(s, "immunity"));
+  assert.deepEqual(immunities(s, a), ["charmed", "frightened"]);
+  assert.deepEqual(immunities(s, b), ["charmed", "frightened"]);
+  ok(apply(s, { type: "endEncounter" }, DM));
+  const r = ok(apply(s, { type: "remove", actor: a }, DM));
+  assert.ok(fx(s), "the spell goes on");
+  assert.ok(!r.events.some((e) => e.type === "effectEnd"), "and nobody is told it ended");
+  assert.deepEqual(immunities(s, b), ["charmed", "frightened"], "the other creature keeps its immunity");
+  const r2 = ok(apply(s, { type: "remove", actor: b }, DM));
+  assert.ok(fx(s), "with no part left it goes on, as when nobody was caught");
+  assert.ok(!r2.events.some((e) => e.type === "effectEnd"));
+  const r3 = ok(apply(s, { type: "remove", actor: "cleric" }, DM));
+  assert.ok(!fx(s), "its caster leaving ends it");
+  assert.ok(r3.events.some((e) => e.type === "effectEnd"));
+});
+
+// What the cast's frames carry: the stack is empty again when apply() returns, so every frame pushed while the cast runs is kept as it goes by (the steps a frame holds are the cast's own copy).
+// `tamper` may change a frame as it is pushed.
+function framesOf(s, run, tamper = () => {}) {
+  const seen = []; let stack;
+  const note = (fs) => fs.forEach((f) => { tamper(f); seen.push(f); });
+  Object.defineProperty(s, "stack", {
+    configurable: true, enumerable: false,
+    get: () => stack,
+    set: (v) => { stack = v; if (v) { const push = v.push.bind(v), splice = v.splice.bind(v); v.push = (...f) => { note(f); return push(...f); }; v.splice = (a, b, ...f) => { note(f); return splice(a, b, ...f); }; } },
+  });
+  try { return { r: run(), seen }; } finally { delete s.stack; }
+}
+const flat = (steps) => steps.flatMap((st) => [st, ...flat(st.onFail ?? []), ...flat(st.onSave ?? [])]);
+const stepsIn = (frames) => flat(frames.flatMap((f) => f.steps ?? []));
+
+test("the cast's copy of the steps holds only the chosen value's steps, and none still carries `ifChoice` (#1348)", () => {
+  for (const choice of ["immunity", "indifference"]) {
+    const s = game();
+    const bandit = spawn(s, "bandit", { q: 4, r: 0 });
+    ready(s);
+    const { r, seen } = framesOf(s, () => ok(cast(s, choice)));
+    const steps = stepsIn(seen), words = steps.map((st) => st.manual ?? "").join("\n");
+    assert.ok(steps.length > 0, `${choice}: the cast ran steps`);
+    assert.ok(!steps.some((st) => "ifChoice" in st), `${choice}: no step in the copy has an ifChoice`);
+    assert.equal(steps.some((st) => st.modifier?.on === "condition"), choice === "immunity", `${choice}: the immunity steps are in the copy only for immunity`);
+    assert.match(words, new RegExp(`cast for ${choice}`));
+    assert.doesNotMatch(words, new RegExp(`cast for ${choice === "immunity" ? "indifference" : "immunity"}`));
+    assert.ok(!JSON.stringify(r.events).includes("depends on what its caster chose"));
+    assert.equal(immunities(s, bandit).length, choice === "immunity" ? 2 : 0);
+  }
+});
+
+test("a step that still carries `ifChoice` when it is reached is handed to the DM once, to the DM alone: not run, not skipped (#1348)", () => {
+  const s = game();
+  const a = spawn(s, "bandit", { q: 4, r: 0 }), b = spawn(s, "bandit", { q: 4, r: 1 });
+  ready(s);
+  // Leave a step in the cast's copy that nothing settled: a manual one that carries its `ifChoice`, in the list every creature's frame reads.
+  let added = false;
+  const { r } = framesOf(s, () => ok(cast(s, "immunity")), (f) => {
+    if (!added && f.steps && f.kind === "each") { f.steps.push({ manual: "SENTINEL: run on the quiet", ifChoice: ["immunity"] }); added = true; }
+  });
+  assert.ok(added);
+  const told = manuals(r).filter((e) => /depends on what its caster chose/.test(e.text));
+  assert.equal(told.length, 1, "the DM is told once, though two creatures were caught");
+  assert.equal(told[0].partial, true, "to the DM alone");
+  assert.ok(!JSON.stringify(r.events).includes("SENTINEL"), "its own words are not run");
+  assert.ok(!viewEvents(told, s, { role: "player", userId: "u1" }).length, "no player is sent it");
+  assert.equal(viewEvents(told, s, DM).length, 1);
+  assert.deepEqual(immunities(s, a), ["charmed", "frightened"], "the rest of the cast ran");
+  assert.deepEqual(immunities(s, b), ["charmed", "frightened"]);
+});
+
+test("a cast of Calm Emotions with no or a wrong choice is refused in words a player understands (#1348)", () => {
+  const s = game();
+  spawn(s, "bandit", { q: 4, r: 0 });
+  ready(s);
+  const want = "Choose immunity (to Charmed and Frightened) or indifference for Calm Emotions.";
+  for (const choice of [undefined, "fear"]) {
+    const r = cast(s, choice);
+    assert.ok(!r.ok);
+    assert.equal(r.error, want);
+  }
+  assert.ok(!fx(s), "and nothing was cast");
+});
