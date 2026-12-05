@@ -5682,3 +5682,25 @@ test("inspire: a foe the party sees, given Heroic Inspiration, is told to no pla
       { by: "dm", act: (w) => ({ type: "inspire", actor: foe(w).id, on: true }), allowError: true }] },
   { hide: () => {}, plain: (w) => { foe(w).inspired = true; } });
 });
+
+// ---- Heroic Inspiration, part 2 (#1312): a hidden foe's offer to reroll goes to the DM, and no player is sent a byte of it ----
+// Both worlds have the hidden goblin "Ghost", far from the party. In the hidden one it has Heroic Inspiration and its instruction is `ask`, so a failed save (DC 40, called by the DM) stops to
+// ask the DM (`askDM`); the DM answers in both (refused in the plain world, which has no question). Players are sent no question and no "the table waits": the question names the
+// creature that failed the save, which the party does not know of (view.js, `perceived`, the `reroll` trigger).
+test("reroll: a hidden foe with Heroic Inspiration set to ask, on a save it fails, asks the DM and no player is sent a byte of it", () => {
+  const { plain, hidden } = twin({ players: ["Pat", "Sam"],
+    setup(w) {
+      for (const id of Object.keys(w.state.entities)) if (w.state.entities[id].side !== "party") delete w.state.entities[id];
+      Object.assign(w.state.entities.wizard, { owner: w.ids.Pat, ownerName: "Pat" });
+      w.must({ type: "spawn", monster: "goblin-warrior", at: { q: 8, r: -6 }, name: "Ghost", hidden: true });
+      w.putIn();
+    },
+    steps: [{ by: "dm", act: (w) => ({ type: "save", who: [byName(w, "Ghost").id], ability: "wis", dc: 40 }) },
+      { by: "dm", act: (w) => ({ type: "react", prompt: w.state.pending?.n ?? 0, take: "heroic-inspiration" }), allowError: true },
+      { by: "Pat", send: { type: "sync" } }] },
+  (w) => { const g = byName(w, "Ghost"); g.inspired = true; g.reactions = { "heroic-inspiration": "ask" }; });
+  const asked = (r) => (JSON.stringify(r.raw.dm).match(/"type":"reactionAsked"/g) ?? []).length;
+  assert.ok(asked(hidden) > asked(plain), "the hidden case happened: the DM was asked about the hidden foe's reroll");
+  assert.ok(!byName(hidden.w, "Ghost").inspired, "and the DM's answer spent it");
+  for (const who of ["Pat", "Sam"]) { const raw = JSON.stringify(hidden.raw[who]); for (const bad of ["Ghost", "heroic-inspiration", "reactionAsked", "\"waiting\":true", "reroll"]) assert.ok(!raw.includes(bad), `${who} was sent ${bad}`); }
+});

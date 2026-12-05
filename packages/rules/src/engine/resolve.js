@@ -27,7 +27,7 @@ import { fitsHit, freeHitCasts, hitChoicesOf, hitInstruction } from '../hitchoic
 import { ARENA_RADIUS, ask, blocked, fillMove, unblocked, castAbilOf, current, ownerOf, dying, fail, fighters, hostile, inFight, living, mod, mountOf, partyOf, pocketOf, riderOf, rollDice, rolledOf, RUN, RuleError, spellStats, steering, tellDM, together, turnBudget, up } from './shared.js';
 import { plunge, circlesFor, cutWall, editMap, wallActor, resize, sizeEnd, aloft, below, creatureType, carry, forcedStep, forcedStride, holdsOf, catchUp, riderLanding, cornerFree, fightPlace, fitsOn, followMasters, initiativeSort, joinEncounter, joinLead, lookAround, objectShown, sideOf, tieOf, nearestFree, objectActor, objectName, objectStep, objectZ, isPile, sense, ownCount, pileAt, pileId, reveal, rollInit, roomAt, showPlace, unfollow, unhide, areaObjects, setObject, objectPlan, planBlocker, moveObject, objectBlocker, objectSharing } from './world.js';
 import { acOf, passive, attackTypes, bestSave, boundEffect, condition, grip, cure, dealt, deathSave, heal, kill, modifier, eachTurn, endSpell, arm, ward, command, confuse, COMMAND_WORDS, imbue, bestType, recharge, renew, rerollSave, rescue, resistFailure, rollMode, savingThrow, settle, freeReaction, slotsFor, spellOffer, tempHp, underwaterWeapon, grantNow } from './rolls.js';
-import { abilityDrop, d20, died, dispel, revive, shine, stabilise } from './rolls.js';       // `stabilize`, `light` and `dispel` steps (KIT)
+import { abilityDrop, d20, died, inspireReroll, dispel, revive, shine, stabilise } from './rolls.js';       // `stabilize`, `light` and `dispel` steps (KIT)
 import { makeEntity, redrain, tryLand } from './sheets.js';
 import { armed, extrasOf, weaponKey } from '../imbue.js';
 import { handsFull, heavyWeak, isUnarmed, steadiest } from '../weapons.js';
@@ -1852,15 +1852,26 @@ function rollToHit(s, e, t, atk, ev, extra = {}, { forgo = false, keepHidden = f
   if (forgo && mode === 'adv') { mode = 'normal'; adv = []; }
   if (!keepHidden) unhide(s, e, ev, 'attack');                                           // an attack roll gives away where it is, hit or miss
   // Luck (docs/specs/species.md, S11; rolls.js `d20`): a 1 on a d20 of the attack roll of a creature that has it is rolled again, and the new roll is used.
-  const luck = [], r1 = d20(s, e, luck), r2 = mode === 'normal' ? null : d20(s, e, luck);
-  const nat = mode === 'adv' ? Math.max(r1, r2) : mode === 'dis' ? Math.min(r1, r2) : r1;
+  const luck = [];
+  let r1 = d20(s, e, luck), r2 = mode === 'normal' ? null : d20(s, e, luck);
+  const pick = () => (mode === 'adv' ? Math.max(r1, r2) : mode === 'dis' ? Math.min(r1, r2) : r1);
+  let nat = pick();
   const more = rollDice(s, dice);
   const bonus = atk.bonus + add + more.total;
   // Cover adds to Armor Class: 2 for half, 5 for three-quarters.
   const cover = e.object ? 'none' : coverOf(s, from, t, v ? living(s).filter((o) => o !== v && o !== e) : living(s)), ac = acOf(s, t) + (COVER[cover] ?? 0);
   // Improved Critical: a weapon attack scores a Critical Hit, and so hits, on a lower roll (`critOn`).
-  const critRoll = nat === 20 || (!atk.spell && e.critOn && nat >= e.critOn);
+  let critRoll = nat === 20 || (!atk.spell && e.critOn && nat >= e.critOn);
   let hit = !miss && nat !== 1 && (critRoll || nat + bonus >= ac), ac2 = ac, cut = null;         // `miss`: under water, beyond the weapon's normal range: no roll can hit
+  // Heroic Inspiration (#1312): any attack roll may be rolled again, at once, before a die is added (Bardic Inspiration) and before the target reacts. The new d20 stands.
+  if (e.inspired && !miss) {
+    const h = inspireReroll(s, e, ev, { kind: 'attack', r: [r1, r2], mode, total: nat + bonus, fails: !hit, luck });
+    if (h) {
+      [r1, r2] = h.r; nat = pick();
+      critRoll = nat === 20 || (!atk.spell && e.critOn && nat >= e.critOn);
+      hit = nat !== 1 && (critRoll || nat + bonus >= ac);
+    }
+  }
   // A die that may turn a miss into a hit (Bardic Inspiration, Peerless Skill); never a natural 1.
   const lift = !hit && !miss && nat !== 1 ? rescue(s, e, 'attack.roll', ac - (nat + bonus), ev) : null;
   if (lift?.success) hit = true;

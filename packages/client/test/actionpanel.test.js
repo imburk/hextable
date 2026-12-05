@@ -633,10 +633,10 @@ test('Reactions: the free instructions are listed apart, say they do nothing unt
   assert.doesNotMatch(real, /data-rx-set="indomitable"/);
   const st = reactionState(s, e);
   assert.equal(st.ok, true, 'the fighter\'s Opportunity Attack is a real Reaction');
-  assert.equal(st.free, 1);
+  assert.equal(st.free, 2, 'Indomitable, and Heroic Inspiration (#1312: a Champion has it; it has its own row, not in the free group, but it is on the tab)');
   // a creature with nothing but free instructions has no Reaction, and says so, but its tab still has them
   e.attacks = []; e.actions = undefined;
-  assert.equal(reactionState(s, e).ok, false); assert.match(reactionState(s, e).why, /has no reactions/); assert.equal(reactionState(s, e).free, 1);
+  assert.equal(reactionState(s, e).ok, false); assert.match(reactionState(s, e).why, /has no reactions/); assert.equal(reactionState(s, e).free, 2);
   const none = reactionsHtml(s, e, { panel: true });
   assert.match(none, /data-rx-set="indomitable"/); assert.doesNotMatch(none, /rx-status/, 'no "Reaction this round" line without one');
   // the instruction is sent as before

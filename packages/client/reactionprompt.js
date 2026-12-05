@@ -67,9 +67,24 @@ export function initReactionPrompt({ act, state, isDM }) {
       <p class="rp-err" id="rp-err" role="alert"${error ? '' : ' hidden'}>${esc(error)}</p></div>`;
   }
 
+  // The Heroic Inspiration question (#1312; `trigger: 'reroll'`): the roll as the question gives it, and one button for each die that may be rolled again (the new roll stands).
+  function rerollCard(q, who, dm) {
+    const what = q.roll === 'attack' ? 'to hit' : q.roll === 'save' ? 'on the saving throw' : q.roll === 'check' ? 'on the ability check' : 'on the roll', you = dm ? who : 'You';
+    const words = `${you} rolled ${q.rolled} ${what}${q.total !== undefined ? `, a total of ${q.total}` : ''}. Reroll with Heroic Inspiration?`;
+    const opts = q.options.map((o) => `<button type="button" class="rp-take" data-take="${esc(o.reaction)}"${sent ? ' disabled' : ''}>${esc(o.name)}</button>`).join('');
+    return `<div class="rp-card rp-reroll" role="alertdialog" aria-modal="${dm ? 'false' : 'true'}" aria-labelledby="rp-title" aria-describedby="rp-why">
+      <h2 id="rp-title">${dm ? `${esc(who)}: reroll?` : 'Reroll?'}</h2>
+      <p id="rp-why" class="rp-why">${esc(words)}</p>
+      <p class="note">The new roll must be used, and Heroic Inspiration is spent. It costs no Reaction.</p>
+      ${opts}
+      <button type="button" class="rp-no" data-take=""${sent ? ' disabled' : ''}>Keep the roll</button>
+      <p class="rp-err" id="rp-err" role="alert"${error ? '' : ' hidden'}>${esc(error)}</p></div>`;
+  }
+
   // The sheet that asks. `q` has n, trigger, options; `dm` is whether it is the DM answering for a player.
   function card(q, who, dm) {
     if (q.trigger === 'save') return lrCard(q, who, dm);
+    if (q.trigger === 'reroll') return rerollCard(q, who, dm);
     const opts = q.options.map((o, i) => {
       const slots = o.slots ?? [], pick = slots.includes(slotPick[`${q.n}:${o.reaction}`]) ? slotPick[`${q.n}:${o.reaction}`] : slots[0];
       const pickers = slots.length > 1 ? `<div class="rp-slots" role="group" aria-label="Spell slot level">${slots.map((l) => `<button type="button" data-slot="${l}" data-for="${esc(o.reaction)}" aria-pressed="${l === pick}">${lv(l)}</button>`).join('')}</div>` : '';
@@ -90,7 +105,7 @@ export function initReactionPrompt({ act, state, isDM }) {
     if (!st) { modal.hidden = bar.hidden = true; key = ''; return; }
     const dm = isDM(), pend = dm ? st.pending : null, q = dm ? (pend ? { n: pend.n, ...pend.ask } : null) : st.prompt;
     const waiting = !dm && q?.waiting;
-    const k = !q ? '' : waiting ? 'w' : JSON.stringify([dm, q.n, q.reactor, q.trigger, q.options, q.by, q.total, q.ac, q.spell, q.left, q.dc]);
+    const k = !q ? '' : waiting ? 'w' : JSON.stringify([dm, q.n, q.reactor, q.trigger, q.options, q.by, q.total, q.ac, q.spell, q.left, q.dc, q.roll, q.rolled]);
     if (!again && k === key) return;
     if (k !== key) { key = k; sent = false; error = ''; slotPick = {}; armedAt = performance.now() + (q && !waiting ? ARM_MS : 0); }
     bar.hidden = !waiting;

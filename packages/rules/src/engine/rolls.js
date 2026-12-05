@@ -12,10 +12,10 @@ import { walk as walkSteps } from '../effects.js';
 import { concentrationLost, effectsOf, endEffect, ON, startEffect, turnKey, useUp } from '../durations.js';
 import { apart, FT, submerged } from '../space.js';
 import { canSee, COVER, coverOf, sees } from '../sight.js';
-import { canReact, instruction, reactionsOf, RESISTANCE } from '../reactions.js';
+import { canReact, INSPIRATION, instruction, reactionsOf, RESISTANCE } from '../reactions.js';
 import { bounded, breathOf, conditionDef, conditionName, conditionPhrase, immuneTo, incapacitated, modifiers, speedOf, untrainedGear, wardName } from '../modifiers.js';
 import { derive } from '../derive.js';
-import { askDM, castAbilOf, current, dying, fail, hostile, inFight, living, mod, resistLeft, rollDice, rolledOf, up } from './shared.js';
+import { ask, askDM, castAbilOf, ownerOf, current, dying, fail, hostile, inFight, living, mod, resistLeft, rollDice, rolledOf, up } from './shared.js';
 import { baked, weaponKey } from '../imbue.js';
 import { srcOf } from '../homebrew.js';
 
@@ -218,6 +218,41 @@ export function d20(s, e, luck = null) {
   const now = die(s, 20);
   luck?.push({ name: f.name, was: 1, now });
   return now;
+}
+// Heroic Inspiration spent to reroll a d20 (#1312; SRD "Heroic Inspiration": "you can expend it to reroll any die immediately after rolling it, and you must use the new roll").
+// Offered for a D20 Test of a creature that has it, after the d20 is rolled and before a die is added to it (`rescue`) or another reroll (Indomitable). `how` is its instruction (reactions.js):
+// `never`; `always` rerolls a roll that would fail (never one that already passes); `ask` offers it on any attack roll and on a failed save, stopping the action for the creature's player
+// (`ask`) or, for a creature of the DM's, for the DM (`askDM`), as Legendary Resistance does. It uses no Reaction. With Advantage or Disadvantage the creature rerolls one die and the question
+// names each; `always` takes the lower one. The new die is rolled from the game's seed (a Halfling's Luck applies to it) and stands: the offer is not made again for it. Where the action cannot stop
+// the roll stands and the DM is told (a `manual` note). `r` is the d20s as rolled, `[r1, r2 | null]`; returns the new `[r1, r2]` and what changed, or null (the caller keeps its roll).
+// `kind`: 'attack' | 'save' | 'check'. `total`: the roll's total as it stands, for the words of the question. `fails`: whether it would fail; `could`: whether a new roll could still succeed (`always` does not spend it on one that cannot). `luck`: the caller's list for Luck.
+export function inspireReroll(s, e, ev, { kind, r, mode, total, fails, could = true, luck = null }) {
+  if (!e?.inspired || e.object || e.dead) return null;
+  const rx = reactionsOf(e).find((x) => x.id === INSPIRATION);
+  const how = rx ? instruction(e, rx, s) : 'never';
+  if (how === 'never') return null;
+  if (how === 'always' && (!fails || !could)) return null;
+  if (how === 'ask' && kind !== 'attack' && !fails) return null;
+  const two = r[1] !== null;
+  const lower = two && r[1] < r[0] ? 1 : 0;
+  let die = lower;
+  const counted = mode === 'adv' ? Math.max(...r) : mode === 'dis' ? Math.min(...r) : r[0];
+  if (how === 'ask') {
+    const options = two ? [0, 1].map((i) => ({ reaction: `${INSPIRATION}:${i}`, name: `Reroll the ${r[i]}` })) : [{ reaction: INSPIRATION, name: `Reroll the ${r[0]}` }];
+    const q = { trigger: 'reroll', roll: kind, rolled: counted, total };
+    const a = ownerOf(s, e) ? ask(s, e, q, options) : askDM(s, e, q, options);
+    if (!a) {
+      ev.push({ type: 'manual', actor: e.id, name: 'Heroic Inspiration', partial: true, text: `${e.name} has Heroic Inspiration and its instruction is to ask, but this roll cannot stop to ask. The roll stands; if it rerolls the die, the DM does it by hand and takes Heroic Inspiration off with inspire.` });
+      return null;
+    }
+    if (!a.take) return null;
+    die = a.take === `${INSPIRATION}:1` ? 1 : 0;
+  }
+  const was = r[die], now = d20(s, e, luck);
+  const next = die === 0 ? [now, r[1]] : [r[0], now];
+  delete e.inspired;
+  ev.push({ type: 'inspired', id: e.id, on: false, why: `rerolled ${kind === 'attack' ? 'an attack roll' : kind === 'check' ? 'an ability check' : 'a saving throw'}: ${was}, now ${now}` });
+  return { r: next, was, now, die };
 }
 // A Death Saving Throw: a d20, with what modifiers add to saves (`save.death`, and `save` for any
 // saving throw, such as Bless). A 1 or a 20 on the die counts as itself whatever is added.
@@ -965,12 +1000,19 @@ export function savingThrow(s, t, abil, dc, extra = null, from = null, dis = nul
   if (m.autoFail) return { roll: 0, total: 0, success: false, used };
   if (m.autoSucceed) return { roll: 0, total: dc, success: true, used };
   const mode = m.advantage.length && !m.disadvantage.length ? 'adv' : m.disadvantage.length && !m.advantage.length ? 'dis' : 'normal';
-  const luck = [], r1 = d20(s, t, luck), r2 = mode === 'normal' ? null : d20(s, t, luck);
-  const r = mode === 'adv' ? Math.max(r1, r2) : mode === 'dis' ? Math.min(r1, r2) : r1;
+  const luck = [];
+  let r1 = d20(s, t, luck), r2 = mode === 'normal' ? null : d20(s, t, luck);
+  const pick = () => (mode === 'adv' ? Math.max(r1, r2) : mode === 'dis' ? Math.min(r1, r2) : r1);
+  let r = pick();
   const more = rollDice(s, m.dice);
   // A monster's stat block gives its save outright (`saveBonus`); anyone else adds Proficiency to the modifier for a saving throw they are proficient in.
   const base = t.saveBonus?.[abil] ?? mod(t.abil[abil]) + (t.saveProf.includes(abil) ? t.prof : 0);
   let total = r + base + m.add + more.total;
+  // Heroic Inspiration (#1312): a failed save's d20 rerolled at once, before Indomitable or a die added to it. The new d20 stands.
+  if (ev && total < dc && t.inspired) {
+    const h = inspireReroll(s, t, ev, { kind: 'save', r: [r1, r2], mode, total, fails: true, could: 20 + base + m.add + more.total >= dc, luck });
+    if (h) { [r1, r2] = h.r; r = pick(); total = r + base + m.add + more.total; }
+  }
   // A failed save rolled again for a use of a feature (`reroll`: Indomitable adds the Fighter level;
   // Disciplined Survivor for a Focus Point), by its standing instruction, where the new roll could
   // succeed. The new d20 (or two, with Advantage or Disadvantage) stands; other dice are kept.
@@ -1101,7 +1143,9 @@ export function checkBonus(e, { ability, skill, tool }, lent = []) {
 // (Search uses it for what it can see only dimly); it is not part of what is shown.
 // `what.escape`: a check made to escape a grapple (the tag `check.escape`). `dis` adds reasons for Disadvantage that are not modifiers.
 export const checkSit = (e, what, ability, proficient) => ({ target: e, ability, proficient, escape: what.escape === true, ...(what.skill ? { skill: what.skill } : {}), ...(what.tool ? { tool: what.tool } : {}) });
-export function abilityCheck(s, e, what, dimToo = false, dis = [], adv = []) {
+// `offer`, if given as `{ ev, dc }`, lets a creature with Heroic Inspiration reroll a failed check's d20 (#1312; `inspireReroll`): its caller passes the events and the DC it judges the total by.
+// Without it no offer is made (the roll stands and the DM rerolls by hand). It is not made for a check also worked out for Dim Light (`dimToo`: Search).
+export function abilityCheck(s, e, what, dimToo = false, dis = [], adv = [], offer = null) {
   const ability = what.ability ?? SKILLS[what.skill];
   // Whether the check uses one of its skill or tool proficiencies (Reliable Talent); a monster's listed skill bonus counts as one.
   const proficient = !!((what.skill && (e.skills?.includes(what.skill) || e.skillBonus?.[what.skill] !== undefined)) || (what.tool && e.tools?.includes(what.tool)));
@@ -1115,10 +1159,18 @@ export function abilityCheck(s, e, what, dimToo = false, dis = [], adv = []) {
   const mode = m.advantage.length && !m.disadvantage.length ? 'adv' : m.disadvantage.length && !m.advantage.length ? 'dis' : 'normal';
   const dimMode = !dimToo ? 'normal' : m.advantage.length ? 'normal' : 'dis';
   // Reliable Talent: each d20 under its `floor` counts as it.
-  const luck = [], lift = (d) => (d !== null && m.floor !== null ? Math.max(d, m.floor) : d), raw1 = d20(s, e, luck), raw2 = mode === 'normal' && dimMode === 'normal' ? null : d20(s, e, luck);
-  const r1 = lift(raw1), r2 = lift(raw2), floored = m.floor !== null && (raw1 < m.floor || (raw2 !== null && raw2 < m.floor));
-  const pickOf = (md) => (md === 'adv' ? Math.max(r1, r2) : md === 'dis' ? Math.min(r1, r2) : r1), r = pickOf(mode);
+  const luck = [], lift = (d) => (d !== null && m.floor !== null ? Math.max(d, m.floor) : d);
+  let raw1 = d20(s, e, luck), raw2 = mode === 'normal' && dimMode === 'normal' ? null : d20(s, e, luck);
+  let r1 = lift(raw1), r2 = lift(raw2);
+  const floored = m.floor !== null && (raw1 < m.floor || (raw2 !== null && raw2 < m.floor));
+  const pickOf = (md) => (md === 'adv' ? Math.max(r1, r2) : md === 'dis' ? Math.min(r1, r2) : r1);
+  let r = pickOf(mode);
   const more = rollDice(s, m.dice);
+  // Heroic Inspiration (#1312): a failed check's d20 rerolled at once, before a die is added to it. The new d20 stands (Reliable Talent still lifts it).
+  if (offer?.ev && !dimToo && r + bonus + more.total < offer.dc && e.inspired) {
+    const h = inspireReroll(s, e, offer.ev, { kind: 'check', r: [r1, r2], mode, total: r + bonus + more.total, fails: true, could: 20 + bonus + more.total >= offer.dc, luck });
+    if (h) { if (h.die === 0) { raw1 = h.now; r1 = lift(raw1); } else { raw2 = h.now; r2 = lift(raw2); } r = pickOf(mode); }
+  }
   if (m.used.length) useUp(s, [], m.used);
   // The dice are the faces rolled; `roll` is the d20 as it counts, and `floor.was` what it showed.
   const shown = pickOf(mode) === r1 ? raw1 : raw2;

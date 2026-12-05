@@ -124,6 +124,35 @@ async function reactions(browser, url, label, opts) {
         if (back.arc || back.path.split('/')[0] !== 'sheet') throw new Error(`one tap on the die did not return to the same screen: ${JSON.stringify(back)} (was ${before.path})`);
         await waitShown(page, '#sheet');
       });
+      // Heroic Inspiration (#1312): the DM gives it; her sheet lists its instruction (default Ask); a save she cannot make asks her to reroll; keeping the roll keeps it, rerolling spends it.
+      await run.do('with Heroic Inspiration her sheet lists its instruction, a failed save asks to reroll, Keep the roll keeps it and a reroll spends it', async () => {
+        await page.evaluate((W) => { const h = window.hextable; h.act({ type: 'reactions', actor: W, set: { shield: 'never' } }); h.act({ type: 'inspire', actor: W, on: true }); }, wren);
+        await wait(page, (W) => window.hextable.state.entities[W].inspired === true, wren);
+        await openSheet();
+        await wait(page, () => !!document.getElementById('rx-heroic-inspiration'));
+        const now = await page.$eval('#rx-heroic-inspiration', (x) => x.value);
+        if (now !== 'ask') throw new Error(`Heroic Inspiration should start on ask, not ${now}`);
+        const box = await page.$eval('#rx-heroic-inspiration', (x) => { const r = x.getBoundingClientRect(); return [r.left, r.right, innerWidth, r.height]; });
+        if (box[0] < 0 || box[1] > box[2] || box[3] < 40) throw new Error(`the control does not fit or is too small to touch: ${JSON.stringify(box)}`);
+        const save = () => page.evaluate((W) => window.hextable.act({ type: 'save', who: [W], ability: 'wis', dc: 40 }), wren);
+        const tap = (sel) => (touch ? page.locator(sel).tap() : page.locator(sel).click());
+        await save(); await idle();
+        await waitShown(page, '#rp .rp-reroll');
+        const words = await page.textContent('#rp-why');
+        if (!/(You|Wren) rolled \d+ on the saving throw, a total of \d+\. Reroll with Heroic Inspiration\?/.test(words)) throw new Error(`the question reads: ${words}`);
+        if (process.env.SMOKE_SHOTS) await page.screenshot({ path: `${process.env.SMOKE_SHOTS}/${touch ? 'phone' : 'desktop'}-reroll.png` });
+        if (await page.evaluate(() => document.documentElement.scrollWidth > innerWidth + 1)) throw new Error('the page scrolls sideways');
+        const small = await page.evaluate(() => [...document.querySelectorAll('#rp .rp-reroll button')].filter((b) => b.getBoundingClientRect().height < 43).length);
+        if (small) throw new Error(`${small} answers under 44 px`);
+        await page.waitForTimeout(800);                                           // ARM_MS: an early tap answers nothing
+        await tap('#rp .rp-no'); await waitShown(page, '#rp', false); await idle();
+        if (!await state(page, (S, W) => S.entities[W].inspired === true, wren)) throw new Error('keeping the roll spent it');
+        await save(); await idle();
+        await waitShown(page, '#rp .rp-reroll');
+        await page.waitForTimeout(800);
+        await tap('#rp .rp-take'); await waitShown(page, '#rp', false); await idle();
+        if (await state(page, (S, W) => S.entities[W].inspired, wren)) throw new Error('the reroll did not spend it');
+      });
     } finally { await ctx.close(); }
   });
 }
