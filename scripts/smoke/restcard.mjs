@@ -74,6 +74,32 @@ async function check(browser, url, label, opts) {
         await openChar(page); await panelTab(page, 'rest');
         if (await shown(page, '#ap-rest [data-row="spendHitDie"]')) throw new Error('the row stays after the rest closes');
       });
+      // C12: a multiclass hero has Hit Point Dice of two sizes; the card has a field for each, and the rest spends the sizes chosen.
+      await run.do('a two-size hero: a field per die size, largest first, and the rest spends those sizes', async () => {
+        const sheet = { name: 'Multi Mara', classes: [{ class: 'fighter', level: 3, subclass: 'champion' }, { class: 'rogue', level: 2 }], abilities: { str: 14, dex: 15, con: 14, int: 10, wis: 10, cha: 8 }, skills: ['athletics', 'perception', 'stealth'], choices: { 'fighting-style': 'defense' }, armour: 'chain-mail', shield: true, weapons: ['longsword'] };
+        await page.evaluate((sh) => window.hextable.act({ type: 'setSheet', sheet: sh }), sheet);
+        await wait(page, () => Object.values(window.hextable.state.entities).some((e) => e.name === 'Multi Mara'));
+        const id = await state(page, (S) => Object.values(S.entities).find((e) => e.name === 'Multi Mara').id);
+        await page.evaluate((i) => window.hextable.act({ type: 'setHp', actor: i, hp: 1 }), id);
+        await wait(page, (i) => window.hextable.state.entities[i].hp === 1, id);
+        const by = await state(page, (S, i) => S.entities[i].hdBy, id);
+        if (!by || by[10] !== 3 || by[8] !== 2) throw new Error(`the hero's dice are ${JSON.stringify(by)}`);
+        await closeMenu(page).catch(() => {});
+        await page.evaluate(() => document.querySelector('#dm-short-rest').click()); await waitShown(page, '#dm-short-box');
+        await waitShown(page, `#sr-${id}-10`); await waitShown(page, `#sr-${id}-8`);
+        if (await page.$(`#sr-${id}`)) throw new Error('a plain count field stays beside the size fields');
+        const tx = await page.evaluate((i) => [...document.querySelectorAll(`#sr-${i}-10, #sr-${i}-8`)].map((f) => f.parentElement.textContent.trim()), id);
+        if (tx[0] !== 'd10 (3 left)' || tx[1] !== 'd8 (2 left)') throw new Error(`the labels say ${JSON.stringify(tx)}`);
+        const g = await page.evaluate((i) => { const c = document.querySelector('#dm-short-box').getBoundingClientRect(); return [`#sr-${i}-10`, `#sr-${i}-8`].map((q) => { const r = document.querySelector(q).getBoundingClientRect(); return r.left >= c.left && r.right <= c.right && r.width > 0; }); }, id);
+        if (!g[0] || !g[1]) throw new Error('a size field is outside the card');
+        if (await page.isChecked('#sr-open')) await page.uncheck('#sr-open');
+        await page.fill(`#sr-${id}-10`, '9'); // clamps to the 3 left
+        await page.fill(`#sr-${id}-10`, '1'); await page.fill(`#sr-${id}-8`, '2');
+        if (process.env.SMOKE_SHOTS) await page.screenshot({ path: `${process.env.SMOKE_SHOTS}/restcard-sizes-${label0(opts)}.png` });
+        await page.click('#dm-short-go');
+        await wait(page, (i) => { const e = window.hextable.state.entities[i]; return e.hdBy[10] === 2 && e.hdBy[8] === 0; }, id, 25000);
+        await waitShown(page, '#dm-short-box', false);
+      });
     } finally { await ctx.close(); }
   });
 }
