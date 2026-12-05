@@ -3959,8 +3959,7 @@ function ghostAtCircle(n, name = "Ghost") {
   };
 }
 const burnTwin = (w) => { w.state.seq += 1; };
-// The hidden creature stands on a cell of the far circle that the party never takes (the sixth of seven; one creature crosses). A hidden creature on a cell the party would take shifts where it lands
-// (`arrivalSpots` counts it as occupying its cell): accepted by spec 10c, as `loadMap` does today, and not something a byte-for-byte twin can pin.
+// The hidden creature stands on a cell of the far circle that the party never takes (the sixth of seven; one creature crosses). (On a cell the party would take: the next three twins, #1332.)
 test("teleportation circle (twin 1): a hidden creature standing at the far circle, on a cell the party does not take, is sent the same as none when the party crosses", () => {
   const { hidden } = twin(portalWorld([
     castPortal(),
@@ -3968,6 +3967,24 @@ test("teleportation circle (twin 1): a hidden creature standing at the far circl
   ]), { hide: ghostAtCircle(5), plain: burnTwin });
   assert.equal(hidden.w.state.place, "tavern", "the party crossed");
 });
+// #1332 (DEBT W78 (6)): a creature the party does not know of stands on the very cell the party would take (the first of seven): the party lands there in both worlds, alive or dead, and is sent the same bytes. The DM alone is told.
+const ghostOnLanding = (state) => (w) => {
+  ghostAtCircle(0)(w);
+  const g = Object.values(w.state.parked.tavern.entities).find((e) => e.name === "Ghost");
+  if (state === "dead") Object.assign(g, { hp: 0, dead: true });
+};
+for (const state of ["alive", "dead"]) {
+  test(`teleportation circle (twin 10, ${state}): a creature the party does not know of standing on the cell the party would land in does not shift it`, () => {
+    const { hidden } = twin(portalWorld([
+      castPortal(),
+      { by: "Pat", act: { type: "move", actor: "fighter", to: PORTAL_AT } },
+    ]), { hide: ghostOnLanding(state), plain: burnTwin });
+    assert.equal(hidden.w.state.place, "tavern", "the party crossed");
+    const ghost = byName(hidden.w, "Ghost"), f = hidden.w.state.entities.fighter;
+    assert.ok(ghost && f, "both are in play at the tavern");
+    assert.equal(`${f.pos.q},${f.pos.r}`, `${ghost.pos.q},${ghost.pos.r}`, "the hidden case happened: the fighter landed on the creature's cell, as in the world with none");
+  });
+}
 // The far place is parked in one world, as the pack has it, and has never been visited in the other (the crossing takes the pack's map of it, `ctx.nodeMap`, #968): the cast, the time it takes,
 // the crossing itself and the closing are sent the same. (A place the party has seen is a different thing: the party remembers it, and its regions are not announced again.)
 test("teleportation circle (twin 2): a party that crosses into a far place that is parked and into one that nobody has visited is sent the same, with the cast and its closing", () => {

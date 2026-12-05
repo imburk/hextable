@@ -8,13 +8,14 @@
 import { effectsOf, endEffect, LEAVING, tick } from '../durations.js';
 import { holdingMap, lintMap, migrateMap } from '../map.js';
 import { key } from '../grid.js';
+import { concealed } from '../space.js';
 import {
   arrivalSpots, battleRecord, CAP_TEXT, crossedBattles, crossedRecord, depthOf, effectFate, emptyWorld, goingWith, isBattle, marchOrder, NODE_KINDS, nodeIdFor,
   nodeOf, parkedBattles, parkedOf, pinOf, placeName, newRecord, setPin, STALE_CHOICES, staleQuestion, TRAVEL_LIMITS,
 } from '../places.js';
 import { indexProblem } from '../worldpack.js';
 import { showPlace as makeKnown, sigilsOf, sigilText, pruneSigils } from '../known.js';
-import { unknown } from '../vision.js';
+import { sightRule, unknown } from '../vision.js';
 import { able, control, ent, fail, up } from './shared.js';
 import { lookAround, nearObject, objectOf, unfollow } from './world.js';
 import { dawn } from './rests.js';
@@ -115,6 +116,15 @@ function join(s, place, out, spots, pin) {
 function spotsFor(map, list, entry, others) {
   const r = arrivalSpots(map, list.length, entry, new Set(others.filter((e) => !e.dead).map((e) => key(e.pos))));
   return r.spots ?? fail(r.problem);
+}
+// Does the party not know of this creature of a place it is arriving at (#1332, DEBT W78 (6))? The party is not there, so `unknown()` (which reads the party's view of the place in play) cannot be asked; the same
+// record is read for the place arrived at: hidden, hiding, melded, or in a region not revealed (`concealed`, as `unknown` does); a creature that came into a parked record after the party left it (`rec.sinceOf`) was never seen; and under
+// the los and light rules any creature, as the party's memory (`map.seen`) holds no creatures. Under `rooms` a creature that is not concealed is known, as `unknown` says. A place the party has not been to (no record, or one made by creatures crossing alone, `crossedRecord`) holds nothing it knows.
+// The landing cells skip only creatures the party knows of, so the cells never say whether one it does not know of stands there; the party may share a cell with one, and `arrive` tells the DM alone.
+function unknownThere(s, rec, map, e) {
+  if (e.side === 'party') return false;
+  if (!rec || crossedRecord(rec) || e.melded || concealed(map, e) || own(rec.sinceOf, e.id)) return true;
+  return sightRule(s) !== 'rooms';     // under los and light the party remembers tiles and objects, never creatures (`vision.js`): none away from it is known
 }
 
 // The creatures that were in a parked place catch up when it comes into play (Decision 5): nothing is simulated for the
@@ -237,8 +247,10 @@ export function arrive(s, a, ev, { to, ids, entry = null, pin = null, portal = f
   !(pin !== null && node.kind !== 'nav') || fail(`${name} is not a navigation map: it has no pins.`);
   pin === null || (node.pins ?? []).some((p) => p.id === pin) || fail(`${name} has no pin "${pin}".`);
   const order = marchOrder([...going].map((x) => s.entities[x]), Object.values(s.entities));
-  const spots = plan ? spotsFor(plan.map, order, entry, plan.order.map((e, i) => ({ ...e, pos: plan.spots[i] })))
-    : spotsFor(t.map, order, entry, Object.values(t.entities));
+  const there = plan ? plan.order.map((e, i) => ({ ...e, pos: plan.spots[i] })) : Object.values(t.entities);
+  const hid = order.some((e) => e.side === 'party') ? there.filter((e) => !e.dead && unknownThere(s, plan ? null : t.rec, plan ? plan.map : t.map, e)) : [];
+  const spots = spotsFor(plan ? plan.map : t.map, order, entry, there.filter((e) => !hid.includes(e)));
+  const shared = hid.filter((e) => spots.some((p) => key(p) === key(e.pos))).map((e) => e.name);
   const stays = new Set(Object.keys(s.entities).filter((x) => !going.has(x)));
   const parking = from !== null && (!s.map.holding || stays.size > 0 || !!s.scene);
   capCheck(s, { parkingFrom: parking && !s.map.holding, unparking: battleRecord(t.rec) && !crossedRecord(t.rec), adding: false });   // the place arrived at is in play, not parked
@@ -274,6 +286,7 @@ export function arrive(s, a, ev, { to, ids, entry = null, pin = null, portal = f
   if (battle) ((s.world ??= emptyWorld()).came ??= {})[to] = entry;
   ev.push({ type: 'map', map: s.map.id, name: s.map.name });
   ev.push({ type: 'arrived', node: to, name, from, ids: [...going], ...(entry !== null ? { entry } : {}), ...(pin !== null ? { pin } : {}) });
+  if (shared.length) ev.push({ type: 'manual', actor: order[0].id, name: 'Arrival', partial: true, text: `${shared.join(', ')} stands where the party was set down at ${name}: the party did not know of ${shared.length === 1 ? 'it' : 'them'}, so they share a cell. Move ${shared.length === 1 ? 'it' : 'them'} or the party as you judge.` });
   lookAround(s, ev);
 }
 

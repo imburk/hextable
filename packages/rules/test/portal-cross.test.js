@@ -1,5 +1,6 @@
 // Teleportation Circle, Engine 2 (docs/specs/rules-expansion.md, C4; #963): the cast lays a portal and takes a minute, stepping in crosses the party
 // whole or partly, the portal closes by its rules, a refusal changes nothing, and undo gives the game back.
+import { col } from "../src/grid.js";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { apply } from "../src/engine.js";
@@ -8,6 +9,7 @@ import { loadWorld, indexOf, nodeMapOf, storedWorld } from "../src/worldpack.js"
 import { createHistory, describeStep, mark } from "../src/history.js";
 import { view } from "../src/view.js";
 import { playerEntry, playerNode } from "../src/known.js";
+import { arrivalSpots } from "../src/places.js";
 import { riverPack } from "./fixtures/world-pack.js";
 
 const DM = { role: "dm", userId: "dm" };
@@ -292,4 +294,54 @@ test("a move that was held for a reaction answer and finished by `react` crosses
   assert.deepEqual(asked, ["tavern"]);
   assert.ok(!r.events.some((e) => e.type === "manual" && e.partial));
   assert.equal(s.pending, undefined);
+});
+
+// #1332 (DEBT W78 (6)): a creature the party does not know of does not take a landing cell (the party shares it and the DM alone is told); one it knows of does (the party lands beside it).
+function landWith(ghost, sight = null) {
+  const s = game();
+  if (sight) s.settings.sight = sight;
+  ok(cast(s));
+  if (ghost) {
+    const g = { ...structuredClone(s.entities.fighter), id: "ghost", name: "Ghost", side: "foe", owner: undefined, ...ghost };
+    const rec = s.parked.tavern, spot = arrivalSpots(rec.map, 7, "circle").spots[0];
+    if (g.__crossed) { delete g.__crossed; rec.crossed = true; }
+    rec.entities.ghost = Object.assign(g, { pos: { ...spot } });
+    if (sight) { const lv = spot.level ?? rec.map.levels[0].id; ((rec.map.seen ??= {}).tiles ??= {})[lv] = [...(rec.map.seen.tiles[lv] ?? []), col(spot)]; }     // a tile the party remembers
+  }
+  const r = ok(apply(s, { type: "move", actor: "fighter", to: portals(s)[0].at }, DM));
+  return { s, r, note: r.events.some((e) => e.type === "manual" && e.partial && /set down/.test(e.text ?? "")) };
+}
+test("a hidden creature on the far circle's first cell does not shift where the party lands, and the DM is told", () => {
+  const plain = landWith(null), hid = landWith({ hidden: true });
+  assert.deepEqual(hid.s.entities.fighter.pos, plain.s.entities.fighter.pos, "the party lands where it would with no one there");
+  assert.deepEqual(hid.s.entities.fighter.pos, hid.s.entities.ghost.pos, "and shares the cell");
+  assert.ok(hid.note && /Ghost stands where/.test(hid.r.events.find((e) => e.type === "manual" && /set down/.test(e.text ?? "")).text));
+  assert.ok(!plain.note);
+});
+test("a creature that came into the far place after the party left it was never seen, and does not shift the landing either", () => {
+  const plain = landWith(null);
+  const s = game(); ok(cast(s));
+  const rec = s.parked.tavern, spot = arrivalSpots(rec.map, 7, "circle").spots[0];
+  rec.entities.ghost = { ...structuredClone(s.entities.fighter), id: "ghost", name: "Ghost", side: "foe", owner: undefined, pos: { ...spot } };
+  rec.sinceOf = { ghost: rec.since + 1 };
+  ok(apply(s, { type: "move", actor: "fighter", to: portals(s)[0].at }, DM));
+  assert.deepEqual(s.entities.fighter.pos, plain.s.entities.fighter.pos);
+});
+test("a creature the party knows of, standing on the first cell, still takes it: the party lands beside it", () => {
+  const plain = landWith(null), known = landWith({});
+  assert.notDeepEqual(known.s.entities.fighter.pos, plain.s.entities.fighter.pos, "the party is shifted as before");
+  assert.notDeepEqual(known.s.entities.fighter.pos, known.s.entities.ghost.pos);
+  assert.ok(!known.note, "no note: nothing is shared");
+});
+test("under los and light the party remembers no creatures, so one standing on the first cell never shifts the landing (#1332, lead)", () => {
+  for (const sight of ["los", "light"]) {
+    const plain = landWith(null, sight), there = landWith({}, sight);
+    assert.deepEqual(there.s.entities.fighter.pos, plain.s.entities.fighter.pos, sight);
+    assert.ok(there.note, `${sight}: the DM is told`);
+  }
+});
+test("a place made by creatures crossing alone holds nothing the party knows: one standing on the first cell does not shift the landing (#1332, review)", () => {
+  const plain = landWith(null), there = landWith({ __crossed: true });
+  assert.deepEqual(there.s.entities.fighter.pos, plain.s.entities.fighter.pos);
+  assert.ok(there.note, "the DM is told");
 });
