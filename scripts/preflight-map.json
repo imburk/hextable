@@ -208,5 +208,10 @@
     "when": ["packages/rules/src/engine/*.js"],
     "tests": ["packages/rules/test/portal-close.test.js"],
     "why": "every actor-keyed handler under engine/ must be classified (crossing.js NOT_ACTING, or acting): a new DM action naming an `actor` fails portal-close.test.js (caught by the branch shards on #1309, not by preflight)"
+  },
+  {
+    "when": ["packages/rules/src/reactions.js"],
+    "tests": ["packages/client/test/actionpanel.test.js"],
+    "why": "free instructions are counted in the action panel (caught by branch shards on #1312)"
   }
 ]
