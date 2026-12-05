@@ -270,7 +270,8 @@ test("a colour that is not one of the three is refused, and nothing changes", ()
   assert.equal(s.entities.wizard.slots[1], 4, "no slot was spent");
 });
 
-test("a cast that names no colour keeps the old default: the caster's own colour, else blue", () => {
+test("a cast that names no colour is not refused, as a cast without any other choice is: it keeps the old default, the caster's own colour, else blue", () => {
+  assert.deepEqual(SPELLS["faerie-fire"].def.choice, { of: "colour" }, "the spell has a choice, and the cast below names none");
   const s = yard([crate("a", 4, 0)]);
   s.entities.wizard.look = { color: "#8844cc" };
   ok(apply(s, fire(undefined), DM));
