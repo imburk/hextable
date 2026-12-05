@@ -5622,7 +5622,7 @@ test("armour time: a hidden creature that dons a suit is sent to players as the 
 // The foe is made after step 1 in the hidden world (the plain one burns the same id and has none); the DM then gives it Heroic Inspiration, the foe goes down, and is removed.
 test("inspire: a hidden foe given Heroic Inspiration (alive, then dead, then gone) is told to no player, by event, view or patch", () => {
   const ghost = (w) => byName(w, "Ghost")?.id ?? "nobody";
-  const { hidden } = twin({ players: ["Pat", "Sam"],
+  const { plain, hidden } = twin({ players: ["Pat", "Sam"],
     setup(w) { for (const id of Object.keys(w.state.entities)) if (w.state.entities[id].side !== "party") delete w.state.entities[id]; Object.assign(w.state.entities.wizard, { owner: w.ids.Pat, ownerName: "Pat" }); },
     steps: [{ by: "Pat", act: { type: "move", actor: "wizard", to: { q: -7, r: 3 } }, allowError: true },
       { by: "dm", act: { type: "inspire", actor: "wizard", on: true } },
@@ -5633,7 +5633,8 @@ test("inspire: a hidden foe given Heroic Inspiration (alive, then dead, then gon
   { at: 2,
     hide: (w) => { w.must({ type: "spawn", monster: "goblin-warrior", at: { q: 8, r: -6 }, name: "Ghost", hidden: true }); },
     plain: (w) => { w.must({ type: "spawn", monster: "goblin-warrior", at: { q: 8, r: -6 }, name: "Ghost", hidden: true }); delete w.state.entities[byName(w, "Ghost").id]; } });
-  console.log(JSON.stringify(hidden.raw.Pat).match(/.{60}inspired.{80}/g), Object.keys(hidden));
+  const given = (r) => (JSON.stringify(r.raw.dm).match(/"inspired":true|"type":"inspired"/g) ?? []).length;      // the DM stream carries the foe (patch) and the events
+  assert.ok(given(hidden) > given(plain), "the hidden case happened: the DM's inspire on the hidden foe was done in the hidden world");
   assert.ok(hidden.raw.Pat.some((m) => JSON.stringify(m).includes('"inspired"')), "Pat is sent her own wizard's");
   for (const who of ["Pat", "Sam"]) assert.ok(!JSON.stringify(hidden.raw[who]).includes("Ghost"), `${who} was told of the foe`);
 });
