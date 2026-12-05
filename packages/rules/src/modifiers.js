@@ -299,6 +299,7 @@ export function armourWorn(e) {
 //                                   `checkBonus` adds the Proficiency Bonus for it once, and only if the creature is not proficient already
 //     retort: [{ dice, type, name }]    for attack.received: damage the attacker takes when the attack hits (Fire Shield; `retort`, `opposite` turns Cold and Fire round)
 //     mirror: [{ by, within, name, fx }]  for damage.taken: the creature (`by`, the effect's caster) that takes the same damage, while within `within` feet (Warding Bond; `mirror`, engine/resolve.js `damage`)
+//     duplicates: [{ part, name }]      for attack.received: the lasting parts that hold a count of duplicates (Mirror Image; `duplicates`, `part.modifier.value` is the number left; engine/resolve.js `rollToHit`)
 //     taken: [{ value, types, name, once, key }] }   for damage.taken: an amount (or dice) added
 //                                   to damage of those types (all, if none), at most once a turn if `once`
 // `side` says which end of an attack `e` is on, for wording the reasons as the log always has
@@ -309,7 +310,7 @@ export const OPPOSITE = { cold: 'fire', fire: 'cold' };
 const D20_TESTS = ['attack.roll', 'check', 'save', 'initiative'];
 export function modifiers(s, e, hook, sit = {}, side = 'attacker') {
   const out = { add: 0, mul: 1, set: null, advantage: [], disadvantage: [], autoFail: false, autoSucceed: false, crit: false, critDie: 0,
-    resist: [], vulnerable: [], immune: [], dice: [], taken: [], dealt: [], retort: [], mirror: [], min: null, max: null, used: [], rescue: [], floor: null, floorBy: null, lent: [], baseAc: null, from: [], unsure: [] };
+    resist: [], vulnerable: [], immune: [], dice: [], taken: [], dealt: [], retort: [], mirror: [], duplicates: [], min: null, max: null, used: [], rescue: [], floor: null, floorBy: null, lent: [], baseAc: null, from: [], unsure: [] };
   // Proficiency for a time (addition C): found first, so that a modifier that asks `check.proficient` (Reliable Talent) counts it, whichever comes first.
   if (hook === 'check') {
     for (const src of sources(s, e)) {
@@ -347,6 +348,8 @@ export function modifiers(s, e, hook, sit = {}, side = 'attacker') {
       if (m.op === 'baseAc') { const sc = e.abil?.[m.value?.ability]; if (Number.isInteger(sc)) { const n = m.value.base + Math.floor((sc - 10) / 2); if (out.baseAc === null || n > out.baseAc) { out.baseAc = n; out.baseAcFrom = src.name; } } continue; }
       // `retort` (Fire Shield): the attacker of a hit takes `value` dice of the type; the roll's maker (engine/resolve.js `retort`) rolls and deals it. A type that is not cold or fire under `opposite` (never from a linted spell) is no retort.
       if (m.op === 'retort') { const type = m.types?.[0], dealt = m.opposite === true ? OPPOSITE[type] : type; if (typeof m.value === 'string' && typeof dealt === 'string') out.retort.push({ dice: m.value, type: dealt, name: src.name }); continue; }
+      // `duplicates` (Mirror Image): a count kept on the lasting part (`value`, counted down as duplicates are hit); the roll's maker (engine/resolve.js `rollToHit`) rolls for them and counts them down. A part with no count left holds none.
+      if (m.op === 'duplicates') { if (src.part && Number.isInteger(m.value) && m.value > 0) out.duplicates.push({ part: src.part, name: src.name }); continue; }
       // `mirror` (Warding Bond): the effect's caster takes the same damage this creature takes; the damage's maker (engine/resolve.js `damage`) deals it. An effect with no caster, or a distance that is no number, shares nothing.
       if (m.op === 'mirror') { if (typeof src.source === 'string' && Number.isFinite(m.within)) out.mirror.push({ by: src.source, within: m.within, name: src.name, fx: src.key }); continue; }
       if (hook === 'ac') out.from.push(src.name);                  // what changed an Armor Class, for the sheet to name
