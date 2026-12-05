@@ -522,7 +522,7 @@ function words(ev) {
     case 'note': return [noteText(ev, n)];
     case 'cond': return [ev.cond === 'prone' ? `${n(ev.id)} is knocked Prone.` : `${n(ev.id)} ${conditionPhrase(ev.cond)}${ev.level ? ` (level ${ev.level})` : ''}.`];
     case 'condEnd': return [ev.cond === 'grappled' ? heldEndText(ev, n) : `${n(ev.id)} no longer ${conditionPhrase(ev.cond)}.`];
-    case 'inspired': return [ev.on ? `${n(ev.id)} has Heroic Inspiration${ev.why ? ` (${ev.why})` : ''}.` : `${n(ev.id)} no longer has Heroic Inspiration.`];
+    case 'inspired': return [ev.on ? `${n(ev.id)} has Heroic Inspiration${ev.why ? ` (${ev.why})` : ''}.` : `${n(ev.id)} no longer has Heroic Inspiration${ev.why ? ` (${ev.why})` : ''}.`];
     case 'manual': return [`${ev.name}: ${ev.text}`, 'head'];
     case 'zoneMoved': return [`${n(ev.by)} moves ${ev.name}${ev.met ? ` into ${n(ev.met)}` : ''}.`];
     case 'effectStart': return [`${ev.name} takes hold${ev.conc ? ` (${n(ev.source)} is concentrating)` : ''}: ${ev.lasts}.`];

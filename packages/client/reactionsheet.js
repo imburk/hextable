@@ -2,7 +2,7 @@
 // is spent, and the standing instruction for each (rules reactions.js). Shown to the creature's
 // controller and the DM only. It decides no rule: the list and the allowed values come from
 // `reactionsOf`, and a change is sent as { type: 'reactions', actor, set: { id: when } }.
-import { reactionsOf, instruction, defaultOf, WHEN, canReact } from './shared/reactions.js';
+import { reactionsOf, instruction, defaultOf, WHEN, canReact, INSPIRATION } from './shared/reactions.js';
 import { inFight } from './shared/engine.js';
 import { RESISTANCE, INSTRUCTION, resistLeft, resistMax, lairShowHtml, isLegendary, countsText } from './legendary.js';
 
@@ -31,7 +31,7 @@ export function reactionsHtml(S, e, { panel = false, dm = false } = {}) {
   const rows = reactionRows(S, e);
   if (!rows.length) return '';
   const fight = !!S.encounter && inFight(S, e.id), pre = panel ? 'ap-' : '';
-  const lr = rows.find((r) => r.id === RESISTANCE), real = rows.filter((r) => r.kind !== 'free'), free = rows.filter((r) => r.kind === 'free' && r.id !== RESISTANCE);
+  const lr = rows.find((r) => r.id === RESISTANCE), hi = rows.find((r) => r.id === INSPIRATION), real = rows.filter((r) => r.kind !== 'free'), free = rows.filter((r) => r.kind === 'free' && r.id !== RESISTANCE && r.id !== INSPIRATION);
   const status = fight && real.length ? `<p class="note rx-status" data-rx-status="${e.reactionUsed ? 'spent' : 'ready'}">Reaction this round: <b>${e.reactionUsed ? 'spent' : canReact(e) ? 'ready' : 'not available'}</b></p>` : '';
   const row = (r) => `<div class="rx${r.kind === 'free' ? ' rx-free' : ''}" data-rx="${esc(r.id)}">
       <label for="${pre}rx-${esc(r.id)}"><b>${esc(r.name)}</b><small>${esc((r.kind === 'free' ? [FREE_ON[r.on] ?? '', r.now === 'always' ? 'Spends a use when it applies.' : 'Does nothing until set to Always.'] : [TRIGGER[r.on] ?? '', COST[r.kind]]).filter(Boolean).join(' · '))}</small></label>
@@ -44,7 +44,10 @@ export function reactionsHtml(S, e, { panel = false, dm = false } = {}) {
       <select id="${pre}rx-${esc(r.id)}" data-rx-set="${esc(r.id)}">${r.options.map((o) => `<option value="${o}"${o === r.now ? ' selected' : ''}>${esc(INSTRUCTION[o] ?? WHEN[o] ?? o)}${o === r.dflt ? ' (default)' : ''}</option>`).join('')}</select></div>`;
   const legend = lr ? `<section class="rx-group" data-rx-group="legendary"><h4 class="rx-head">Legendary</h4>${lrRow(lr)}${S.settings?.legendaryResistance !== false ? '' : '<p class="note">Legendary Resistance is switched off for this table (DM tools, Table rules).</p>'}
       ${dm && isLegendary(e) ? `<div data-id="${esc(e.id)}">${lairShowHtml(e)}<p class="note">${esc(countsText(e))}</p></div>` : ''}</section>` : '';
-  const body = real.map(row).join('');
+  // Heroic Inspiration (#1312): not a Reaction and not set to Always to work; Ask is the default for a creature a player runs. Its own words.
+  const hiRow = (r) => `<div class="rx rx-free" data-rx="${esc(r.id)}"><label for="${pre}rx-${esc(r.id)}"><b>${esc(r.name)}</b><small>${esc('Reroll a d20 of an attack roll or a saving throw right after rolling it. Costs no Reaction.')}</small></label>
+      <select id="${pre}rx-${esc(r.id)}" data-rx-set="${esc(r.id)}">${r.options.map((o) => `<option value="${o}"${o === r.now ? ' selected' : ''}>${esc(o === 'always' ? 'Always, when the roll would fail' : o === 'ask' ? 'Ask me' : WHEN[o] ?? o)}${o === r.dflt ? ' (default)' : ''}</option>`).join('')}</select></div>`;
+  const body = real.map(row).join('') + (hi ? hiRow(hi) : '');
   if (panel) return `<section id="ap-rx">${status}${body}${apart}${legend}</section>`;
   return `<section id="sheet-reactions"><h3>Reactions</h3>${status}${body}${apart}${legend}<p class="note">Standing instructions: the engine follows them when the moment comes, even on someone else's turn. Only you and the DM see them.</p></section>`;
 }

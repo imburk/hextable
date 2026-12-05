@@ -55,6 +55,9 @@ export const WHEN = {
 };
 // The instruction for Legendary Resistance is kept in `e.reactions` under this id, as any other (engine/rolls.js, resistFailure, reads it).
 export const RESISTANCE = 'legendary-resistance';
+// Heroic Inspiration spent to reroll a d20 of a D20 Test (docs/specs/rules-expansion.md, build note #1312; engine/rolls.js, `inspireReroll`). Kept in `e.reactions` as any other
+// instruction. It uses no Reaction. Listed only while the creature has Heroic Inspiration (or an instruction was set), so a creature without it has nothing to ask.
+export const INSPIRATION = 'heroic-inspiration';
 
 // Actions the table may still take while an action waits for a reaction: the answer itself, and
 // what changes nothing the waiting action could depend on (talk, notes, handouts, seats).
@@ -152,6 +155,8 @@ export function reactionsOf(e) {
   // Legendary Resistance (a creature with a `legendary.resistance` block): a choice made in advance, not a Reaction (`free`), taken at a failed save while a use is left.
   // `matters` is the starting value; `ask` is applied as `manual` note until the question is built (docs/specs/legendary.md, stage L2b).
   if (e.legendary?.resistance) out.push({ id: RESISTANCE, name: 'Legendary Resistance', kind: 'free', on: 'save', options: ['matters', 'ask', 'always', 'never'], dflt: 'matters' });
+  // Heroic Inspiration (#1312): `ask` for a creature a player runs, `never` for the DM's: nothing a foe has is spent unless the DM says so.
+  if (!e.object && (e.inspired || e.reactions?.[INSPIRATION] !== undefined)) out.push({ id: INSPIRATION, name: 'Heroic Inspiration', kind: 'free', on: 'reroll', options: ['never', 'ask', 'always'], dflt: 'never', dfltPlayer: 'ask' });
   for (const f of e.feats ?? []) {
     if (!f.reaction) continue;
     // A reroll of an ally's failed save (Countercharm) is taken by instruction only: no prompt is built for it.
@@ -197,7 +202,9 @@ export const canReact = (e) => !!e && !e.dead && e.hp > 0 && !e.reactionUsed && 
 // when it cannot tell), could stop an action to ask the DM, so a copy is taken. With the setting off this is false at once: no extra copy, nothing changes.
 export const mayAskLegendary = (s) => s.settings?.legendaryResistance !== false && Object.values(s.entities).some((e) => !e.dead && e.legendary?.resistance && resistLeft(e) > 0
   && !['always', 'never'].includes(e.reactions?.[RESISTANCE]));
-export const mayAsk = (s) => mayAskHit(s) || mayAskLegendary(s) || Object.values(s.entities).some((e) => !e.dead && !e.object && ownerOf(s, e)
+// Heroic Inspiration (#1312): a creature that has it and whose instruction is `ask` (the default for a creature a player runs) could stop an action to ask its controller, or the DM for a creature of the DM's.
+export const mayAskInspired = (s) => Object.values(s.entities).some((e) => e.inspired && !e.dead && !e.object && instruction(e, { id: INSPIRATION, options: ['never', 'ask', 'always'], dflt: 'never', dfltPlayer: 'ask' }, s) === 'ask');
+export const mayAsk = (s) => mayAskHit(s) || mayAskLegendary(s) || mayAskInspired(s) || Object.values(s.entities).some((e) => !e.dead && !e.object && ownerOf(s, e)
   && ((e.reactions && Object.values(e.reactions).includes('ask')) || reactionsOf(e).some((r) => r.dfltPlayer === 'ask' && !r.options.includes(e.reactions?.[r.id]))));
 
 // Check a `reactions` action's settings against what the creature has. Returns an error text, or null.
