@@ -855,6 +855,7 @@ function beginTurn(s, e, ev, stepped = false) {
   enc.budget = { move: speed, action: can, bonus: can, dashes: 0 };     // `move` is walking feet left; other ways of moving are worked out from it
   e.reactionUsed = false;
   delete e.cond.dodging;
+  if (!e.inspired && e.feats?.some((f) => f.id === 'heroic-warrior')) { e.inspired = true; ev.push({ type: 'inspired', id: e.id, on: true, why: 'Heroic Warrior' }); }   // Champion 10: Heroic Inspiration at the start of its turn in a fight, when it has none
   if (e.legend) { e.legend.acts = 0; e.legend.again = {}; }              // legendary actions are regained as its turn starts (docs/specs/legendary.md, Decision 2)
   ev.push({ type: 'turn', id: e.id, round: enc.round });
   noteRuns(s, e, 'turn');                                              // abilities the DM runs for this creature (todo.js)

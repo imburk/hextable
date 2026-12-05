@@ -107,6 +107,7 @@ export function rowHTML(S, item, { dm = false, mine = () => false, ticked = new 
   let sf = null; try { sf = e.pos && S.map ? under(S.map, e.pos) : null; } catch { /* no surface: say nothing */ }
   if (sf && e.pos.z - sf.z >= FT) tags.push(`\u2191 ${Math.floor((e.pos.z - sf.z) / FT) * FT} ft`);
   if (e.hidden) tags.push('Hidden from players');
+  if (e.inspired && e.side === 'party') tags.push('\u2605 Inspired');
   // Companions (C8): whose it is, whose turn it is, the words of its order (typed by a person: escaped below with every tag), and riding.
   if (e.bond && S.entities[e.bond.to]) {
     tags.push(`Companion of ${S.entities[e.bond.to].name}`);
@@ -129,7 +130,7 @@ export function rowHTML(S, item, { dm = false, mine = () => false, ticked = new 
   if (!bar.show) hp = '';
   const out = e.dead || (bar.show && (typeof e.hp === 'number' ? e.hp <= 0 : word === 'down'));
   const ctl = (dm ? `${typeof e.maxHp === 'number' ? '<button type="button" data-do="dmg" aria-label="Damage by the typed amount">\u2212</button><button type="button" data-do="heal" aria-label="Heal by the typed amount">+</button>' : ''}` +
-      `${enc && now ? '<button type="button" data-do="skip">Skip turn</button>' : ''}${e.hidden ? '<button type="button" data-do="reveal">Reveal</button>' : ''}` : '') +
+      `${e.side === 'party' && !e.dead ? `<button type="button" data-do="inspire" aria-pressed="${e.inspired ? 'true' : 'false'}" aria-label="${e.inspired ? 'Take' : 'Give'} Heroic Inspiration: ${esc(nm)}">\u2605</button>` : ''}${enc && now ? '<button type="button" data-do="skip">Skip turn</button>' : ''}${e.hidden ? '<button type="button" data-do="reveal">Reveal</button>' : ''}` : '') +
     (e.abil ? `<button type="button" data-do="sheet" aria-label="Sheet: ${esc(nm)}">Sheet</button>` : '');
   return `<li data-id="${esc(e.id)}" data-side="${esc(e.side)}" class="${now ? 'now' : ''} ${out ? 'out' : ''}${e.bond && !item.carried ? ' tr-comp' : ''}${item.carried ? ' tr-carried' : ''}"${now ? ' aria-current="step"' : ''}>
       ${dm && typeof e.maxHp === 'number' ? `<input type="checkbox" class="tr-tick" aria-label="Select ${esc(nm)}" ${ticked.has(e.id) ? 'checked' : ''}>` : '<span class="tr-nobox"></span>'}
@@ -193,6 +194,7 @@ export function createTracker(ctx) {
     else if (w === 'sheet') ctx.openSheet(id);
     else if (w === 'dmg') setHp(id, -1);
     else if (w === 'heal') setHp(id, 1);
+    else if (w === 'inspire') ctx.act({ type: 'inspire', actor: id, on: !ctx.state().entities[id]?.inspired });
     else if (w === 'skip') ctx.act({ type: 'endTurn', actor: id });
     else if (w === 'reveal') ctx.act({ type: 'reveal', actor: id, hidden: false });
   });

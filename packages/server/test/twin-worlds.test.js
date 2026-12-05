@@ -5651,3 +5651,34 @@ test("armour time: a hidden creature that dons a suit is sent to players as the 
   if (r.diffs.length) assert.fail(describe(r.diffs));
   assert.ok(!JSON.stringify(r.hidden.raw.Pat).includes("Ghost"), "the player was told nothing of the creature");
 });
+
+// ---- Heroic Inspiration (#1309): the DM gives it to a creature the party does not know of; no player is sent a byte of it ----
+// The foe is made after step 1 in the hidden world (the plain one burns the same id and has none); the DM then gives it Heroic Inspiration, the foe goes down, and is removed.
+test("inspire: a hidden foe given Heroic Inspiration (alive, then dead, then gone) is told to no player, by event, view or patch", () => {
+  const ghost = (w) => byName(w, "Ghost")?.id ?? "nobody";
+  const { plain, hidden } = twin({ players: ["Pat", "Sam"],
+    setup(w) { for (const id of Object.keys(w.state.entities)) if (w.state.entities[id].side !== "party") delete w.state.entities[id]; Object.assign(w.state.entities.wizard, { owner: w.ids.Pat, ownerName: "Pat" }); },
+    steps: [{ by: "Pat", act: { type: "move", actor: "wizard", to: { q: -7, r: 3 } }, allowError: true },
+      { by: "dm", act: { type: "inspire", actor: "wizard", on: true } },
+      { by: "dm", act: (w) => ({ type: "inspire", actor: ghost(w), on: true }), allowError: true },
+      { by: "dm", act: (w) => ({ type: "setHp", actor: ghost(w), hp: 0 }), allowError: true },
+      { by: "dm", act: (w) => ({ type: "inspire", actor: ghost(w), on: false }), allowError: true },
+      { by: "dm", act: (w) => ({ type: "remove", actor: ghost(w) }), allowError: true }] },
+  { at: 2,
+    hide: (w) => { w.must({ type: "spawn", monster: "goblin-warrior", at: { q: 8, r: -6 }, name: "Ghost", hidden: true }); },
+    plain: (w) => { w.must({ type: "spawn", monster: "goblin-warrior", at: { q: 8, r: -6 }, name: "Ghost", hidden: true }); delete w.state.entities[byName(w, "Ghost").id]; } });
+  const given = (r) => (JSON.stringify(r.raw.dm).match(/"inspired":true|"type":"inspired"/g) ?? []).length;      // the DM stream carries the foe (patch) and the events
+  assert.ok(given(hidden) > given(plain), "the hidden case happened: the DM's inspire on the hidden foe was done in the hidden world");
+  assert.ok(hidden.raw.Pat.some((m) => JSON.stringify(m).includes('"inspired"')), "Pat is sent her own wizard's");
+  for (const who of ["Pat", "Sam"]) assert.ok(!JSON.stringify(hidden.raw[who]).includes("Ghost"), `${who} was told of the foe`);
+});
+
+// A foe the party can see: the DM gives it Heroic Inspiration in one world, and in the other it has it already (so the DM's give is refused). No player is sent the event or the flag.
+test("inspire: a foe the party sees, given Heroic Inspiration, is told to no player (by event, view or patch)", () => {
+  const foe = (w) => byName(w, "Seen");
+  twin({ players: ["Pat", "Sam"],
+    setup(w) { for (const id of Object.keys(w.state.entities)) if (w.state.entities[id].side !== "party") delete w.state.entities[id]; Object.assign(w.state.entities.wizard, { owner: w.ids.Pat, ownerName: "Pat" }); w.must({ type: "spawn", monster: "goblin-warrior", at: { q: -5, r: 3 }, name: "Seen" }); },
+    steps: [{ by: "Pat", act: { type: "move", actor: "wizard", to: { q: -7, r: 3 } }, allowError: true },
+      { by: "dm", act: (w) => ({ type: "inspire", actor: foe(w).id, on: true }), allowError: true }] },
+  { hide: () => {}, plain: (w) => { foe(w).inspired = true; } });
+});

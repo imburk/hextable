@@ -491,9 +491,9 @@ export const fighter = {
         "id": "heroic-warrior",
         "name": "Heroic Warrior",
         "level": 10,
-        "tier": "manual",
+        "tier": "assist",
         "checked": true,
-        "text": "In combat, give yourself Heroic Inspiration whenever you start your turn without it. The engine does not track Heroic Inspiration (rerolling any die), so the DM tracks it and applies the reroll."
+        "text": "In combat, give yourself Heroic Inspiration whenever you start your turn without it. The engine gives it at the start of the fighter's turn and shows it on the sheet, but does not spend it: the table rerolls a die by hand and the DM takes it off."
       },
       {
         "id": "superior-critical",

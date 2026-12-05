@@ -55,6 +55,15 @@ async function rewards(browser, url) {
         const form = await host.textContent('#cc');
         if (!/XP/.test(form) || !/Foes/.test(form)) throw new Error('the DM form has no foes or XP');
       });
+      await run.do('the DM gives the phone character Heroic Inspiration on the form; the phone is sent it and sees the star; the DM takes it off (#1309)', async () => {
+        await host.click(`#cc [data-inspire="${id}"]`);
+        await wait(host, (i) => window.hextable.state.entities[i].inspired === true, id);
+        await wait(phone, (i) => window.hextable.state.entities[i].inspired === true, id);
+        await wait(host, (i) => document.querySelector(`#cc [data-inspire="${i}"]`)?.getAttribute('aria-pressed') === 'true', id);
+        if (!/Inspired/.test(await host.textContent('#cc'))) throw new Error('the form shows no star for an inspired character');
+        await host.click(`#cc [data-inspire="${id}"]`);
+        await wait(phone, (i) => !window.hextable.state.entities[i].inspired, id);
+      });
       await run.do('the DM adds a bonus line with a reason and a loot line for the phone character', async () => {
         await host.fill('[data-nb-amt]', '50'); await host.fill('[data-nb-reason]', 'Freed the prisoner');
         await host.click('[data-badd]');

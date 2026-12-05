@@ -418,6 +418,18 @@ export const handlers = {
     e.ac = a.ac;
     if (e.side === 'party') ev.push({ type: 'note', id: e.id, text: `${e.name}'s Armor Class is now ${a.ac}.` });
   },
+  // Heroic Inspiration (SRD 5.2.1, "Heroic Inspiration"): the DM gives it or takes it off. { type: 'inspire', actor, on: true|false }. A creature has it or not,
+  // never two (`e.inspired`, true while it has it; absent means no). Spending it is the DM's until part 2 (docs/DEBT.md): the table rerolls by hand and the DM takes it off.
+  // Told to the party's own only (view.js).
+  inspire(s, a, ctx, ev) {
+    ctx.role === 'dm' || fail('Only the DM can give or take Heroic Inspiration.');
+    const e = ent(s, a.actor);
+    typeof a.on === 'boolean' || fail('Say whether to give it or take it away ({ on: true } or { on: false }).');
+    !e.dead || fail(`${e.name} is dead.`);
+    if (a.on) { !e.inspired || fail(`${e.name} already has Heroic Inspiration: a creature has one at most.`); e.inspired = true; }
+    else { e.inspired || fail(`${e.name} has no Heroic Inspiration.`); delete e.inspired; }
+    ev.push({ type: 'inspired', id: e.id, on: a.on });
+  },
   // Finish a card of the to-do tray (todo.js): { type: 'todoDone', n } or { type: 'todoDone', all: true }. Nothing is told to anyone.
   todoDone(s, a, ctx, ev) {
     ctx.role === 'dm' || fail('Only the DM can settle the to-do list.');

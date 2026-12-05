@@ -1207,6 +1207,9 @@ function viewEventsOf(events, state, viewer) {
         out.push(e);
         break;
       }
+      case 'inspired':                                 // Heroic Inspiration given or spent: a party creature's, which the party sees; a foe's is never told
+        if (cls(ev.id) === 'open') out.push(pick(ev, ['type', 'id', 'on', 'why']));
+        break;
       case 'coins':                                    // a purse changed: a party creature's, whose record the party is sent; never which shop
         if (cls(ev.id) === 'open') out.push(structuredClone(pick(ev, ['type', 'id', 'coins', 'why', 'given', 'taken'])));
         break;
