@@ -245,6 +245,9 @@ const FIXTURES = [
     effects: [{ portal: true }, { manual: 'The inks and a creature moved onto the portal by force are the DM\'s.' }] }),
   base('upward-fall', 'Upward Fall', { level: 7, school: 'transmutation', range: 100, duration: '1 minute', concentration: true, tier: 'assist', kinds: ['control'], roll: 'save:dex', target: { area: { shape: 'cylinder', size: 50, height: 100 } },
     zone: { on: ['enter'], atCast: true, effects: [{ upfall: true }] }, effects: [{ upfall: true }, { manual: 'A loose object is the DM\'s.' }] }),
+  // #1338: a creature lifted and held in the air by a `levitate` step, moved by a later action (`again.shift`), lowered gently when the spell ends.
+  base('held-aloft', 'Held Aloft', { level: 2, school: 'transmutation', range: 60, duration: '10 minutes', concentration: true, tier: 'assist', kinds: ['control'], roll: 'save:con', target: { creature: { count: 1 } },
+    effects: [{ save: 'con', when: ['target.enemy'], onFail: [{ levitate: true }] }, { levitate: true, when: ['target.ally'] }, { manual: 'A loose object is the DM\'s.' }], again: { time: 'action', shift: true } }),
   // Wave 5 part 3: an area laid out from a space (`area.space`) with a zone that goes off on foes the caster sees, moves with its caster and gives it a modifier beside it; and a circle (`zone.ward`, a choice of `ward`, `higher.slot.hours`).
   base('howling-pack', 'Howling Pack', { level: 3, school: 'conjuration', range: 60, duration: '10 minutes', concentration: true, tier: 'assist', kinds: ['damage'], roll: 'save:dex', target: { area: { shape: 'sphere', size: 10, space: 'large' } },
     zone: { on: ['enter', 'turnEnd'], once: 'turn', spare: true, seen: true, foes: true, move: 30, with: 'move', beside: { feet: 5, modifier: { on: 'save.str', op: 'advantage' } } },

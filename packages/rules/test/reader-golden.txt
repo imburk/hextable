@@ -1638,6 +1638,30 @@ DM: Step effects.0: loose objects and items, a fixed thing the map does not show
 DM: "A loose object is the DM's."
 DM: Whatever the description says beyond the steps above.
 
+== hb-test-held-aloft
+"Held Aloft" (level 2 transmutation, 60 feet, action, 10 minutes, concentration).
+Components: Verbal and Somatic (speaking it gives away a hidden caster).
+On the spell lists of: wizard.
+Sorted under: control.
+Its roll: the target makes a Constitution saving throw.
+One creature within 60 feet makes a Constitution saving throw. This happens only if the target is on another side than the caster.
+On a failure:
+  The creature it works on rises straight up 20 feet, or to just under a ceiling if that is lower, and stays suspended there, held by the spell, for as long as it lasts: it takes no damage and does not fall. It cannot walk or fly up or down by its own power; the caster can change its height by up to 20 feet either way on the caster's turn (the later action). When the spell ends it floats gently down to the surface under it, unhurt.
+The creature it works on rises straight up 20 feet, or to just under a ceiling if that is lower, and stays suspended there, held by the spell, for as long as it lasts: it takes no damage and does not fall. It cannot walk or fly up or down by its own power; the caster can change its height by up to 20 feet either way on the caster's turn (the later action). When the spell ends it floats gently down to the surface under it, unhurt. This happens only if the target is on the caster's side.
+The engine does not do this; the DM does this: "A loose object is the DM's."
+The caster picks the creatures, each one only once; a wall between the caster and a creature keeps it from being picked.
+Saving throws are against the caster's spell save DC.
+On the caster's own turn, while the spell lasts, the caster can change the height of the creature it holds by up to 20 feet up or down (`feet`). If the caster is that creature this costs that much of its movement; otherwise it is a Magic action, and the creature must stay within the spell's range. The creature cannot be raised past a ceiling or lowered past the surface under it. It is not a new casting: no slot, no components, no Counterspell, and Concentration is not made again.
+It lasts up to 10 minutes. The engine times it, and when it ends, so does everything it put on creatures.
+It needs Concentration: it also ends if the caster loses Concentration or begins concentrating on another spell.
+Tier: assist. The engine applies the steps above; the DM applies the rest of the description.
+When it is cast, the DM is shown the author's description (unless a step has already handed something to the DM) to apply what the steps do not.
+Not checked against any rulebook.
+DM: Step effects.0.onFail.0: a loose object (up to 500 pounds), the creature pushing or pulling against a wall or a ceiling to move as if climbing, and a creature that rides or is ridden.
+DM: Step effects.1: a loose object (up to 500 pounds), the creature pushing or pulling against a wall or a ceiling to move as if climbing, and a creature that rides or is ridden.
+DM: "A loose object is the DM's."
+DM: Whatever the description says beyond the steps above.
+
 == hb-test-howling-pack
 "Howling Pack" (level 3 conjuration, 60 feet, action, 10 minutes, concentration).
 Components: Verbal and Somatic (speaking it gives away a hidden caster).
