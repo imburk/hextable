@@ -5780,3 +5780,44 @@ const staged = (state) => twin({
 });
 test("adventure: an encounter of a module staged and not revealed (alive) is sent to players the same as none", () => { staged("alive"); });
 test("adventure: an encounter of a module staged and not revealed (dead) is sent to players the same as none", () => { staged("dead"); });
+
+// ---- Calm Emotions (#1340): a Humanoid the party does not know of, in the Sphere, fails its save; the DM alone is told of its suppressed Frightened (Immunity) or by name of its Indifference ----
+const calmEmotions = (choice, state) => twin({
+  players: ["Pat"],
+  setup(w) {
+    const s = w.state;
+    for (const id of Object.keys(s.entities)) if (s.entities[id].side !== "party") delete s.entities[id];
+    for (const k of Object.keys(s.map.levels[0].tiles)) s.map.levels[0].tiles[k] = { t: "grass" };
+    s.map.regions.push({ id: "vault", name: "The vault", level: s.map.levels[0].id, hexes: Object.keys(s.map.levels[0].tiles).filter((k) => Number(k.split(",")[0]) >= 5), revealed: false });
+    w.must({ type: "setting", key: "autoEngage", value: false });
+    for (const [id, q, r] of [["fighter", -8, 0], ["rogue", -8, 1], ["cleric", 0, 0], ["wizard", -8, 2]]) w.must({ type: "place", actor: id, to: { q, r } });
+    Object.assign(s.entities.cleric, { owner: w.ids.Pat, ownerName: "Pat", spells: [...s.entities.cleric.spells, "calm-emotions"], slots: { 2: 3 }, slotsMax: { 2: 3 } });
+    w.putIn();
+    w.must({ type: "startEncounter", center: { q: 0, r: 0 }, radius: 3 });
+    turnOf(w, "cleric");
+  },
+  steps: [
+    { by: "Pat", act: { type: "cast", actor: "cleric", spell: "calm-emotions", hex: { q: 3, r: 0 }, choice } },
+    (w) => {                                                     // in the world with the creature: it really failed and was calmed, so the twin is not vacuous
+      const g = byName(w, "Ghost");
+      if (!g || g.dead) return;
+      const fx = w.state.effects.find((x) => x.spell === "calm-emotions");
+      assert.equal(fx.parts.some((p) => p.target === g.id && p.modifier?.op === "immune"), choice === "immunity", "Ghost carries the immunity only for that choice");
+      assert.ok(g.cond.frightened, "and keeps its Frightened, suppressed");
+    },
+    { by: "Pat", act: (w) => ({ type: "endTurn", actor: current(w.state) }), allowError: true },
+    { by: "Pat", act: (w) => ({ type: "endTurn", actor: current(w.state) }), allowError: true },
+  ],
+}, {
+  hide: (w) => {
+    w.must({ type: "spawn", monster: "bandit", at: { q: 6, r: 0 }, name: "Ghost" });
+    const g = byName(w, "Ghost");
+    Object.assign(g, { hp: 900, maxHp: 900, saveBonus: { cha: -100 } });
+    w.must({ type: "condition", actor: g.id, condition: "frightened" });
+    if (state === "dead") Object.assign(g, { hp: 0, dead: true });
+  },
+  plain: (w) => { burn(w, { q: 6, r: 0 }); },
+});
+test("calm emotions: a Humanoid in a region the party has not explored, Frightened, given Immunity that suppresses it, changes nothing a player is sent", () => { calmEmotions("immunity", "alive"); });
+test("calm emotions: a Humanoid in a region the party has not explored, made Indifferent (the DM told by name), changes nothing a player is sent", () => { calmEmotions("indifference", "alive"); });
+test("calm emotions: a dead Humanoid in a region the party has not explored, in the Sphere, changes nothing a player is sent", () => { calmEmotions("immunity", "dead"); });
