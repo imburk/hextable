@@ -632,21 +632,28 @@ function zoneLook(steps) {
   };
   return walk(steps);
 }
-// The record a player is sent of a zone, or null where none is. `seen` is the cells they are sent of the map (`seenCols`).
-function zoneRecord(state, fx, seen) {
+// The level a zone is on (#1306): a fixed zone's origin has a height, `under` names the level it is on; a follower is where its creature is. Undefined where none can be read (no origin or height): then its cells are judged by column, as `seenCols`.
+function zoneLevel(state, pos) {
+  if (!pos || pos.z === undefined) return undefined;
+  return under(state.map, pos)?.level.id;
+}
+// The record a player is sent of a zone, or null where none is. Its cells are cut to those sent of the map on the zone's own level (`seenOn`). A zone that spans levels (a tall cylinder or sphere across a floor) keeps only the cells seen on the level of its origin (or creature): conservative, it may send less than the party sees of it, never more (DEBT T162).
+function zoneRecord(state, fx) {
   const z = fx.zone;
   if (!z || !z.area) return null;
   if (CAMOUFLAGED.has(fx.spell) && state.entities[fx.source]?.side !== 'party') return null;
   // A Magic Circle of a caster the party does not know of is not enforced against their creatures (engine/world.js, `circlesFor`: a refusal would tell them something stands
   // there), so it is not drawn either: runes that bar nobody would be a lie. The DM holds it by hand (the cast told them so).
   if (z.ward && classify(state, fx.source) === 'hidden') return null;
-  let cells, origin;
+  let cells, origin, level;
   if (z.follows) {
     const c = state.entities[z.follows];
     if (!c || c.dead || classify(state, z.follows) === 'hidden') return null;
     cells = emanationCells(state, c, z.area.size);
     origin = { q: c.pos.q, r: c.pos.r, z: c.pos.z ?? 0 };
-  } else { cells = z.hexes ?? []; origin = z.origin; }
+    level = zoneLevel(state, origin);
+  } else { cells = z.hexes ?? []; origin = z.origin; level = zoneLevel(state, origin); }
+  const seen = { has: (k) => seenOn(state, level, parse(k)) };
   const hexes = cells.filter((k) => seen.has(k)), whole = hexes.length === cells.length;
   if (!hexes.length) return null;
   const rec = {};
@@ -657,9 +664,9 @@ function zoneRecord(state, fx, seen) {
     else if (k === 'hexes') rec.hexes = hexes;
     else if (k === 'origin') {
       // The place where its cell is sent; else only a height, the lowest surface of a cell of it that is sent (the client draws from the cells), never the origin's own.
-      if (origin) rec.origin = seen.has(col(origin)) ? { q: origin.q, r: origin.r, z: origin.z ?? 0 } : { z: surfaces(state.map, parse(hexes[0]))[0]?.z ?? 0 };
+      if (origin) rec.origin = seenOn(state, level, origin) ? { q: origin.q, r: origin.r, z: origin.z ?? 0 } : { z: surfaces(state.map, parse(hexes[0]))[0]?.z ?? 0 };
     }
-    else if (k === 'body') { if (z.body) rec.body = z.body.filter((x) => seen.has(x)); }
+    else if (k === 'body') { if (z.body) rec.body = z.body.filter((x) => seenOn(state, level, typeof x === 'string' ? parse(x) : x)); }
     // A drift (Cloudkill, Incendiary Cloud) only for a zone of the party's own creature, known to them: its player chooses the way (#1103). Of anyone else's it would say whose turn moves it.
     else if (k === 'drift' || k === 'due') { if (z[k] !== undefined && state.entities[fx.source]?.side === 'party' && classify(state, fx.source) !== 'hidden') rec[k] = structuredClone(z[k]); }
     else if (z[k] !== undefined) rec[k] = structuredClone(z[k]);
@@ -683,20 +690,20 @@ const WHY_PLAIN = new Set(['its time ran out', 'the fight ended', 'a fight began
 // (`z1`, `z2`, in the order of the state): the effect's own number comes from the counter creatures share (T11). Map(effect id -> alias). The alias goes wherever
 // players are told of the effect: its entry in `effects`, a condition's `effect`, and the events `effectStart`, `effectEnd` and `zoneMoved`.
 function zoneAliases(state) {
-  const out = new Map(), seen = seenCols(state);
+  const out = new Map();
   let n = 0;
   for (const fx of state.effects ?? []) {
     if (!fx.zone || classify(state, fx.source) !== 'hidden') continue;
-    if (zoneRecord(state, fx, seen) || fx.parts.some((p) => classify(state, p.target) === 'open')) out.set(fx.id, `z${++n}`);
+    if (zoneRecord(state, fx) || fx.parts.some((p) => classify(state, p.target) === 'open')) out.set(fx.id, `z${++n}`);
   }
   return out;
 }
 // Every zone a player is sent: Map(effect id -> { id, zone }), `id` as `effects` names the effect.
 function viewZones(state) {
-  const out = new Map(), seen = seenCols(state), alias = zoneAliases(state);
+  const out = new Map(), alias = zoneAliases(state);
   for (const fx of state.effects ?? []) {
     if (!fx.zone) continue;
-    const zone = zoneRecord(state, fx, seen);
+    const zone = zoneRecord(state, fx);
     if (zone) out.set(fx.id, { id: alias.get(fx.id) ?? fx.id, zone });
   }
   return out;
@@ -791,7 +798,7 @@ function viewEventsOf(events, state, viewer) {
   // P26: an area reaching into a region not yet revealed does not show its cells there).
   const hexesOf = (hs) => (!hs ? hs : hs.filter((h) => sm.cols.has(col(h))).map((h) => ({ q: h.q, r: h.r })));
   let zonesMemo = null;
-  const zonesNow = () => (zonesMemo ??= viewZones(state)), seenNow = seenCols(state);
+  const zonesNow = () => (zonesMemo ??= viewZones(state));
   const kept = [];
   // Timeline entries are events with the in-world time `t` added; the time survives redaction.
   const out = { push(e) { delete e.unseen; delete e.hb; if (this.ev.t !== undefined) e.t = this.ev.t; kept.push(e); }, ev: null };
@@ -905,7 +912,9 @@ function viewEventsOf(events, state, viewer) {
       case 'zoneMoved': {
         const zone = zonesNow().get(ev.fx);
         if (!zone) break;
-        const at = (h) => h && typeof h.q === 'number' && typeof h.r === 'number' && seenNow.has(col(h)) ? { q: h.q, r: h.r } : undefined;
+        // Both ends are judged on the zone's level as it is now (#1306): the event carries no height. Where that cannot be read, by column.
+        const fx = (state.effects ?? []).find((x) => x.id === ev.fx), lvl = fx?.zone ? zoneLevel(state, fx.zone.follows ? state.entities[fx.zone.follows]?.pos : fx.zone.origin) : undefined;
+        const at = (h) => h && typeof h.q === 'number' && typeof h.r === 'number' && seenOn(state, lvl, h) ? { q: h.q, r: h.r } : undefined;
         const from = at(ev.from), to = at(ev.to);
         if (!from && !to) break;
         out.push({ type: ev.type, fx: zone.id, name: ev.name, ...(from ? { from } : {}), ...(to ? { to } : {}),
