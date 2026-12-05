@@ -185,6 +185,15 @@ export function defaultPick(picks, list) {
   return free.find((p) => !picks.includes(p) && !pickProblem(p, list, picks)) ?? '';
 }
 
+// The heroes a module brings (its `pregens`, sheets the linter has already checked with the engine's own test) as a party for a new game: { party, names, problems }.
+// `party` is null when there are none, more than a party may be, or one cannot be played here. Pure.
+export function modulePregens(data) {
+  const list = Array.isArray(data?.pregens) ? data.pregens : [];
+  const problems = list.flatMap((p, i) => sheetProblems(p?.sheet).slice(0, 1).map((x) => `${p?.id ?? i + 1}: ${x}`));
+  if (list.length > LIMITS.partyMax) problems.push(`A party is ${LIMITS.partyMin} to ${LIMITS.partyMax} characters; the module brings ${list.length}.`);
+  return { party: list.length && !problems.length ? list.map((p) => ({ sheet: structuredClone(p.sheet) })) : null, names: list.map((p) => p?.sheet?.name ?? p?.id ?? '?'), problems };
+}
+
 // ---------- the screens ----------
 const $ = (id) => document.getElementById(id);
 function el(tag, props = {}, ...kids) {
@@ -342,6 +351,97 @@ export function initMyCharacters({ twoTap, toast }) {
   function offer(sheet) { const go = chooser; chooser = null; panel.hidden = true; go?.(structuredClone(sheet)); }
   function openManager() { msg = ''; notes = []; renaming = null; drawManager(); panel.hidden = false; panel.scrollTop = 0; $('mc-close').focus({ preventScroll: true }); }
   $('lobby-mychars').onclick = () => { msg = ''; notes = []; renaming = null; drawManager(); panel.hidden = false; panel.scrollTop = 0; $('mc-close').focus({ preventScroll: true }); };
+
+  // ----- Start from a module, and Add a module (docs/specs/adventure-module.md, Decision 7, solo; build row A4: a minimal form, the import dialog is A5) -----
+  // A zip is read on this device (client/modulezip.js), shown with its title and credit, and then either starts a new solo game (the party chosen above, or the module's
+  // own heroes) or is added to the game in play. The game itself is started by the same button as any solo game: `startFromModule` holds the new game for the next
+  // solo transport, so the writer claim (app.js soloGuard) comes first.
+  const modPanel = el('aside', { id: 'modstart', class: 'panel mc', hidden: true, 'aria-label': 'Start from a module' });
+  document.body.append(modPanel);
+  const modFile = el('input', { type: 'file', id: 'ms-file', accept: '.zip,application/zip', hidden: true });
+  document.body.append(modFile);
+  let modHow = 'start', modBusy = false;
+  const modSay = (text, ...more) => { const m = $('ms-msg'); if (m) m.replaceChildren(...[text, ...more].filter(Boolean).map((x) => el('p', { text: x }))); };
+  const lobbyBack = () => { modPanel.hidden = true; ($('lobby-module') ?? $('lobby-solo'))?.focus?.({ preventScroll: true }); };
+  async function readZip(file) {
+    const { readModuleZip } = await import('./modulezip.js');
+    return readModuleZip(file);
+  }
+  function showModule(read, how) {
+    const m = read.manifest.module, T = import('./transport.js');
+    const mine = buildParty(shown(), list), heroes = modulePregens(read.data);
+    const bar = startBar(el, { backId: 'ms-close', titleId: 'ms-title', onBack: lobbyBack });
+    bar.show([how === 'add' ? 'Add a module' : 'Start from a module']);
+    const choose = how === 'start'
+      ? el('fieldset', { id: 'ms-party' }, el('legend', { text: 'Who plays' }),
+        el('label', { class: 'check' }, el('input', { type: 'radio', name: 'ms-who', value: 'mine', checked: true }), ` The party chosen in Solo party (${mine.party ? shown().length : 'not ready'})`),
+        ...(heroes.names.length ? [el('label', { class: 'check' }, el('input', { type: 'radio', name: 'ms-who', value: 'module', disabled: !heroes.party }), ` The module's own heroes: ${heroes.names.join(', ')}${heroes.party ? '' : ` (cannot be used: ${heroes.problems[0]})`}`)] : []))
+      : null;
+    const go = el('button', { type: 'button', id: 'ms-go', text: how === 'add' ? 'Add to this game' : 'Start the game' });
+    const cancel = el('button', { type: 'button', id: 'ms-cancel', class: 'quiet', text: 'Cancel', onclick: lobbyBack });
+    modPanel.replaceChildren(...[bar.bar,
+      el('h3', { id: 'ms-name', text: `${m.title}${m.version > 1 ? `, edition ${m.version}` : ''}` }),
+      el('p', { class: 'note', text: `By ${m.by}. ${m.blurb ?? ''}` }),
+      m.level ? el('p', { class: 'note', text: `For characters of level ${m.level.min ?? m.level.start} to ${m.level.max ?? m.level.start}.` }) : null,
+      read.missing?.length ? el('p', { class: 'note', text: `${read.missing.length} of its pictures are not in this copy and are left out.` }) : null,
+      choose,
+      how === 'add' ? el('p', { class: 'note', text: 'Adding a module cannot be undone. You can retire it later. The party and what is in play are not touched.' }) : (hasSoloGame_ ? el('p', { class: 'note', id: 'ms-erase', text: 'This replaces the saved solo game on this device.' }) : null),
+      el('div', { id: 'ms-msg', role: 'status', 'aria-live': 'polite' }),
+      el('div', { class: 'row' }, go, cancel)].filter(Boolean));
+    const run = async () => {
+      if (modBusy) return;
+      modBusy = true; go.disabled = true; modSay('Working…');
+      try {
+        const tr = await T;
+        if (how === 'add') {
+          const solo = tr.currentSolo();
+          if (!solo?.addModule) return modSay('There is no solo game in this window to add it to.');
+          const r = await solo.addModule(read);
+          if (!r.ok) return modSay('The module was not added.', ...r.problems.slice(0, 4));
+          modPanel.hidden = true; toast(`${r.title} was added. You can begin it from Scenes and handouts.`, true);
+          return;
+        }
+        const who = modPanel.querySelector('input[name="ms-who"]:checked')?.value ?? 'mine';
+        const party = who === 'module' ? heroes.party : mine.party;
+        if (!party) return modSay(`The party is not ready. ${(who === 'module' ? heroes.problems : mine.problems)[0] ?? ''}`);
+        const r = await tr.startFromModule(read, { party });
+        if (!r.ok) return modSay('The module was not started.', ...r.problems.slice(0, 4));
+        modPanel.hidden = true;
+        $('lobby-solo').click();
+      } catch (err) { modSay(`That did not work: ${String(err?.message ?? err).slice(0, 200)}`); }
+      finally { modBusy = false; go.disabled = false; }
+    };
+    go.onclick = hasSoloGame_ && how === 'start' ? () => twoTap(go, 'Tap again to replace the saved game', '', run) : run;
+    modPanel.hidden = false; modPanel.scrollTop = 0; go.focus?.({ preventScroll: true });
+  }
+  let hasSoloGame_ = false;
+  async function pickModule(how) {
+    modHow = how;
+    try { const tr = await import('./transport.js'); hasSoloGame_ = tr.hasSoloGame(tr.windowSoloKey()); } catch { hasSoloGame_ = false; }
+    modFile.click();
+  }
+  modFile.onchange = async () => {
+    const f = modFile.files?.[0]; modFile.value = '';
+    if (!f) return;
+    const how = modHow;
+    toast(`Reading ${f.name}…`, true);
+    let r;
+    try { r = await readZip(f); } catch (err) { return toast(`${f.name} could not be read: ${String(err?.message ?? err).slice(0, 160)}`); }
+    if (!r.ok) { showProblems(f.name, r.problems); return; }
+    const { lintAdventure, refusal } = await import('./shared/adventure.js');
+    const lint = lintAdventure({ manifest: r.manifest, data: r.data, found: r.found }, { found: r.found });
+    if (!lint.ok) { showProblems(f.name, refusal(lint)); return; }
+    showModule(r, how);
+  };
+  // A file that is refused says why, in the panel, and nothing is changed.
+  function showProblems(name, problems) {
+    const bar = startBar(el, { backId: 'ms-close', titleId: 'ms-title', onBack: lobbyBack });
+    bar.show(['That module was refused']);
+    modPanel.replaceChildren(bar.bar, el('p', { class: 'note', text: `${name} was not used. Nothing was changed.` }), el('ul', { id: 'ms-problems' }, ...problems.slice(0, 10).map((x) => el('li', { text: x }))));
+    modPanel.hidden = false;
+  }
+  $('lobby-module')?.addEventListener('click', () => pickModule('start'));
+  $('dm-add-module')?.addEventListener('click', () => pickModule('add'));
 
   drawParty();
   return {

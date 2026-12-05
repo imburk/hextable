@@ -1,0 +1,157 @@
+{
+  "module": {
+    "id": "flooded-mill",
+    "title": "The Flooded Mill",
+    "version": 1,
+    "by": "Written for the Hextable examples",
+    "blurb": "The miller's cellar has flooded and something is eating the grain.",
+    "kind": "one-shot",
+    "level": {
+      "start": 1,
+      "min": 1,
+      "max": 1
+    },
+    "party": {
+      "min": 3,
+      "max": 5
+    },
+    "length": {
+      "sessions": 1,
+      "hours": 2
+    },
+    "content": "srd-only",
+    "licence": {
+      "name": "CC-BY-4.0",
+      "attribution": "The Flooded Mill, written for the Hextable examples."
+    },
+    "made": "2026-12-05"
+  },
+  "needs": {
+    "rules": "srd-5.2.1",
+    "grid": "hex",
+    "homebrew": []
+  },
+  "settings": {
+    "cover": "on",
+    "conclusion": "dm"
+  },
+  "start": {
+    "map": "mill",
+    "clock": 1080,
+    "light": {
+      "cellar": "dark"
+    },
+    "weather": "Rain since noon; the river is high.",
+    "scene": "gate",
+    "stage": [
+      "cellar-rats"
+    ]
+  },
+  "links": [
+    {
+      "to": "drowned-chapel",
+      "text": "The ledger's last line names the chapel downriver."
+    }
+  ],
+  "maps": {},
+  "encounters": [
+    {
+      "id": "cellar-rats",
+      "name": "Rats in the cellar",
+      "map": "mill",
+      "region": "cellar",
+      "creatures": [
+        {
+          "monster": "giant-rat",
+          "count": 6,
+          "at": {
+            "region": "cellar"
+          },
+          "hidden": true
+        }
+      ],
+      "budget": {
+        "difficulty": "low",
+        "level": 1,
+        "size": 4
+      },
+      "tactics": "They swarm whoever comes down the ladder first and scatter when three are down.",
+      "stage": "start"
+    },
+    {
+      "id": "loft-goblins",
+      "name": "Goblins in the loft",
+      "map": "mill",
+      "region": "loft",
+      "creatures": [
+        {
+          "monster": "goblin-warrior",
+          "count": 4,
+          "at": {
+            "region": "loft"
+          },
+          "hidden": true
+        }
+      ],
+      "budget": {
+        "difficulty": "low",
+        "level": 1,
+        "size": 4
+      },
+      "tactics": "They opened the sluice to flood the cellar. Two shoot from the loft; two hide and wait.",
+      "stage": "dm"
+    }
+  ],
+  "npcs": [
+    {
+      "id": "miller",
+      "name": "Oswin the miller",
+      "monster": "commoner",
+      "roleplay": "Frightened, and ashamed he let the goblins in for a sack of coin.",
+      "scenes": [
+        "gate"
+      ]
+    }
+  ],
+  "scenes": [
+    {
+      "id": "gate",
+      "title": "At the mill gate",
+      "present": [
+        "miller"
+      ],
+      "notes": "Oswin pays 10 GP each if the cellar is cleared. He will not mention the loft unless pressed (Insight).",
+      "readAloud": "@text/gate.txt"
+    }
+  ],
+  "handouts": [
+    {
+      "id": "ledger",
+      "title": "A torn ledger page",
+      "text": "Paid: one sack of coin, to the small folk, for the loft.",
+      "asset": "a-ledger"
+    }
+  ],
+  "notes": [
+    {
+      "id": "n-cellar",
+      "at": {
+        "map": "mill",
+        "region": "cellar"
+      },
+      "title": "The cellar",
+      "readAloud": "Knee-deep black water. Something swims.",
+      "dm": "The water is difficult terrain in the editor's paint."
+    },
+    {
+      "id": "n-loft",
+      "at": {
+        "map": "mill",
+        "region": "loft"
+      },
+      "title": "The loft",
+      "readAloud": "Grain sacks, slashed open. The sluice lever is pulled down.",
+      "dm": "Stage the goblins when the party climbs, or when they make noise below."
+    }
+  ]
+}

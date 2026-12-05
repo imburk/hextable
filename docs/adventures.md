@@ -1,0 +1,106 @@
+# Making an adventure module
+
+A module is one adventure you can add to a Hextable game: its maps, its
+encounters, the people in it, its scenes, its handouts and its notes for the DM.
+This guide is for the person who writes one, and for an agent helping them. The
+format is specified in [docs/specs/adventure-module.md](specs/adventure-module.md);
+this page says how to make a module with the tools that ship with the game.
+
+## The example
+
+`examples/adventures/flooded-mill/` is a small, invented module written for the
+project. It is SRD-only and CC-BY-4.0, and a test builds it, lints it and checks
+every monster id against the SRD pack. Copy it to start your own. Its one picture
+is a flat placeholder drawn for the project.
+
+## The folder
+
+A module is a folder, not a zip. Write the folder; the script builds the zip.
+
+- `adventure.json`: the `module` block (id, title, version, `by`, blurb, kind,
+  level, party, length, `content`, `licence` with `name` and `attribution`, `made`),
+  `needs`, and the sections of the adventure: `settings`, `start`, `links`, `maps`,
+  `encounters`, `npcs`, `scenes`, `handouts`, `notes`.
+- `maps/<id>.json`: one map document per map, the map editor's export or a small
+  map written by hand. The script puts each in `maps` in `adventure.json` under its
+  id. Write `"maps": {}` where you want the maps to sit; otherwise they go last.
+- `text/<name>.txt`: long read-aloud or notes. Write `"@text/<name>.txt"` in place of
+  the string. Line endings become LF and one trailing line break is dropped.
+- `pictures/<name>.png|jpg|webp`: a picture. Its id in the module is `a-<name>`; the
+  script takes its type from its bytes.
+
+Do not write `manifest`, `data` or `pictures` in `adventure.json`: the script writes
+them. Do not write `licence.srd`: the script writes the SRD sentence.
+
+## Build, lint and read
+
+Run these from the repository root. Nothing is installed.
+
+    npm run adventure -- lint examples/adventures/flooded-mill
+    npm run adventure -- read examples/adventures/flooded-mill
+    npm run adventure -- build examples/adventures/flooded-mill
+
+- `lint` runs the checks of the format and prints one sentence a line for each
+  problem; exit code 1 on a problem.
+- `read` prints a plain summary: title, licence, counts, every encounter with its
+  creatures and XP, and the hash. Read it before you call a module done.
+- `build` writes `<id>.hextable-adventure.zip` in the working folder (`-o <file>`
+  chooses another). It refuses, and writes nothing, on a problem. `--lean` leaves
+  the pictures out; the hash does not change. `--json` writes the JSON form.
+
+The author raises `version` by hand. The script never raises it.
+
+## The agent brief
+
+When an agent writes a module from an outline, it follows this brief (the
+authoring route of the spec, Decision 10):
+
+- Write the folder, never the built file.
+- Monsters are SRD ids, chosen from `npm run content` and the SRD pack. For a
+  creature the outline takes from a book that is not the SRD, use a stand-in id,
+  name the creature as the outline names it, and write the substitution in the
+  module's notes for the DM.
+- Maps are map documents. A small map can be written as JSON; a real one comes from
+  the map editor, or from a Universal VTT file the owner supplies.
+- Every number comes from the pack or the SRD text, never from memory. An
+  encounter's XP is the pack's `xp`, summed.
+- Read-aloud and notes are in the agent's own words.
+- Run `lint` until it is clean, then `read`. The owner approves the `read` output.
+
+## What may not go in a module
+
+- For `content: "srd-only"`: anything that is not SRD 5.2.1. Such a module names only
+  SRD ids, and its prose and pictures are its author's own or openly licensed.
+- Pictures or text taken from a published adventure. (A module that is private may
+  hold purchased material; see below.)
+- Anything presented as SRD when it is not.
+
+A private module (`content: "private"`) may hold purchased or the DM's own material.
+It stays the DM's file: do not commit it to this repository, upload it or share it.
+Assemble it in a folder outside the repo.
+
+## Wording
+
+The game, its docs and its tools say "5E compatible". The project's own files keep
+to that; the example folder and this guide do not use the trademark words. The SRD
+attribution sentence the script writes into a module's licence is the one place they
+appear.
+
+## Licences
+
+`licence.name` is an SPDX id (`CC-BY-4.0`, `CC0-1.0`, `CC-BY-SA-4.0`), or
+`all-rights-reserved`, or `other` with `licence.text`. `licence.attribution` is the
+credit you ask for. `content` is `srd-only` or `private`. The linter checks the
+structure; the statement that the prose and pictures are yours is yours to make.
+
+## Campaigns and links
+
+A module added to a campaign has its ids prefixed with its own id, so the example's
+encounter is `flooded-mill/cellar-rats` and its map `flooded-mill/mill`. The `links` section names the
+modules this one leads to. Nothing is placed in the party's world until the DM begins
+the module (the campaign design is Decision 11 of the spec).
+
+## Not in the example
+
+The example has no market or shop: the linter does not accept them yet. What is still
+open is listed in `docs/DEBT.md`.

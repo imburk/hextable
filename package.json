@@ -14,6 +14,7 @@
     "content": "node scripts/content-report.mjs",
     "smoke": "node scripts/smoke.mjs",
     "hb": "node scripts/hb.mjs",
-    "world": "node scripts/world.mjs"
+    "world": "node scripts/world.mjs",
+    "adventure": "node scripts/adventure.mjs"
   }
 }
