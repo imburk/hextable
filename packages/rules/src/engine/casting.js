@@ -4,7 +4,7 @@ import { gridOf, col, key, parse } from '../grid.js';
 import { CONTENT, SPELLS } from '../content/index.js';
 import { BRANCHES, CHOICES } from '../content/schema.js';
 import { areaAt, begin, durationAt, laterOf, rangeAt, run, scaleSteps, sharedRolls, targetCount, walk as walkSteps } from '../effects.js';
-import { breakConcentration, castBar, durationMinutes, effectsOf, actsParts, endActs, endEffect, glyphKnown, endWards, LEAVING, ON, startEffect, thisTurn, turnKey, useUp } from '../durations.js';
+import { breakConcentration, castBar, durationMinutes, effectsOf, actsParts, endActs, endEffect, endPart, glyphKnown, endWards, LEAVING, ON, startEffect, thisTurn, turnKey, useUp } from '../durations.js';
 import { bandOf, entered, holds, shiftZone, snapshot, spaceOf, wallWay, waveHit, zonesOf } from '../zones.js';
 import { globesOf, inGlobe, silentAt } from '../terrain.js';
 import { apart, apartAt, footprint, FT, gap, ground, hasColumn, landing, overlapAt, sizeOf, under, unseenAt } from '../space.js';
@@ -930,6 +930,18 @@ export const handlers = {
     // A glyph the party does not know of is no effect to them: the answer is the one for an id that names nothing.
     if (ctx.role !== 'dm' && fx.glyph && !glyphKnown(s, fx)) fail('No such effect.');
     ctx.role === 'dm' || own || fail(`${fx.name} isn't yours to end.`);
+    // `target` (#1367): the DM ends only what the effect changes about one creature's rolls (its modifier parts), and the spell goes on (Heat Metal: a creature that failed its save and could drop the object has no
+    // Disadvantage). The DM's alone: a caster ends the whole spell. An effect with nothing left on anyone afterwards ends, as one whose parts all ran out does (unless its parts say the spell outlives them: `ends.keeps`).
+    if (a.target !== undefined) {
+      ctx.role === 'dm' || fail(`Only the DM can end ${fx.name} on one creature.`);
+      const t = typeof a.target === 'string' && Object.hasOwn(s.entities, a.target) ? s.entities[a.target] : fail('No such creature.');
+      const mine = fx.parts.filter((p) => !p.ended && p.target === t.id && p.modifier);
+      mine.length || fail(`${fx.name} changes none of ${t.name}'s rolls.`);
+      for (const p of mine) endPart(s, ev, fx, p);
+      ev.push({ type: 'note', id: t.id, text: `${fx.name} no longer affects ${t.name}'s rolls: the DM ended it on ${t.name}` });
+      if (fx.parts.every((p) => p.ended && !p.ends?.keeps)) endEffect(s, ev, fx, 'the DM ended it');
+      return;
+    }
     // Leaving the stone costs 5 feet of movement (`unmeld`); a player may not end the spell any cheaper.
     if (ctx.role !== 'dm' && fx.parts.some((p) => p.meld && !p.ended)) fail(`${fx.name} ends when its caster leaves the stone: use unmeld.`);
     endEffect(s, ev, fx, own || !src ? `${src?.name ?? 'its caster'} ended it` : 'the DM ended it');

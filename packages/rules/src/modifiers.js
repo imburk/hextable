@@ -420,6 +420,14 @@ export function leapOf(s, e) {
   return best;
 }
 
+// Whether the healing a creature regains counts its dice at their highest (Beacon of Hope: `{ on: 'healing', op: 'max' }`, #1367): the name of the first lasting effect that says so, or null.
+// engine/rolls.js `heal` asks it for every healing that was rolled.
+export function healsMax(s, e) {
+  if (!e) return null;
+  for (const src of sources(s, e)) for (const m of src.modifiers) if (m.on === 'healing' && m.op === 'max') return src.name;
+  return null;
+}
+
 // Does a lasting effect let the creature walk on this surface (Water Walk: `{ on: 'surface', op: 'immune', scope: { surface: 'water' } }`)? Only water is known so far.
 export function walksOn(s, e, surface = 'water') {
   for (const src of sources(s, e)) for (const m of src.modifiers) if (m.on === 'surface' && m.op === 'immune' && m.scope?.surface === surface) return true;

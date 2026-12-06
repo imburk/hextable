@@ -6045,3 +6045,28 @@ test("wall of fire: a hidden caster's wall on ground the party sees, its band al
   r.hidden.w.state.map.regions.find((g) => g.id === "vault").revealed = true;
   assert.deepEqual(playerView(r.hidden.w.state).effects.find((x) => x.spell === "wall-of-fire")?.zone.band, fx.zone.area.band, "explored, the band is sent whole");
 });
+
+// ---- Beacon of Hope (#1367): healing at its highest on a creature the party does not know of ----
+// A hidden creature of the DM's (a built character, so that it carries a Potion of Healing) is under a Beacon of Hope of its own and drinks the potion: the healing counts its dice at their
+// highest, and a note says so in words. In the other world the creature and its Beacon of Hope are gone (the DM's `use` is refused). The heal and the note name only a creature the party
+// does not know of, so every player is sent the same bytes. (A cast at a hidden creature would show it, by the rule for targets: the potion keeps it hidden.)
+const hopeful = (w) => {
+  const s = w.state, x = structuredClone(s.entities.rogue);
+  delete x.owner; delete x.ownerName;
+  Object.assign(x, { id: "ward", name: "Ward", side: "foe", kind: "npc", hidden: true, pos: { q: 10, r: 3, z: 0 }, hp: 1, maxHp: 500 });
+  x.sheet.items = [{ id: "p1", item: "potion-of-healing" }];
+  s.entities.ward = x;
+  const fx = startEffect(s, { name: "Beacon of Hope", spell: "beacon-of-hope", source: "ward", conc: true, duration: "1 minute", level: 3 });
+  for (const on of ["save.wis", "save.death", "healing"]) fx.parts.push({ target: "ward", modifier: on === "healing" ? { on, op: "max" } : { on, op: "advantage" } });
+};
+const hopeless = (w) => { hopeful(w); delete w.state.entities.ward; w.state.effects = w.state.effects.filter((fx) => fx.spell !== "beacon-of-hope"); };
+test("beacon of hope (twin): a hidden creature's healing at its highest under its own Beacon of Hope is sent the same as no such creature", () => {
+  const r = twin(GLYPH([
+    { by: "dm", act: { type: "use", actor: "ward", item: "p1" }, allowError: true },
+    { by: "Pat", act: { type: "move", actor: "wizard", to: { q: 1, r: 0 } } },
+  ]), { hide: hopeful, plain: hopeless });
+  const ward = r.hidden.w.state.entities.ward;
+  assert.equal(ward.hp, 1 + 10, "the hidden case happened: the potion healed 2d4 + 2 at its highest");
+  assert.ok(ward.hidden, "and the creature is still unknown to the party");
+  assert.ok(!JSON.stringify(r.hidden.raw.Pat).includes("at its highest"), "no player is told of it");
+});
