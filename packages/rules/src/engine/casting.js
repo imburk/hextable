@@ -834,16 +834,18 @@ function openFissures(s, ev, fx, named) {
     for (const h of fissureBand(G, cells, f.from, f.to)) depths[col(h)] = Math.max(depths[col(h)] ?? 0, depth);
     opened.push(depth);
   }
-  const { map, cut, left } = trench(s.map, { depths, lo: z.origin.z - FT / 2, hi: z.origin.z + (z.area.height ?? FT) });
+  const { map, cut, left } = trench(s.map, { depths, lo: z.origin.z - FT / 2, hi: z.origin.z + (z.area.height ?? FT), sent: (level, k) => tileSent(s, level, parse(k)) });
   const problems = cut.length ? lintMap(map) : [];
   // The roll, the count and the depths are the DM's alone (`hush`: view.js sends a player no event that carries it): how many of the named ones stayed shut, and how deep one is on ground the
   // players are not sent, is not theirs to know. Players are sent what they can see: the ground that dropped, as the map's tiles, and what befell the creatures they know of.
   const said = `${name}: ${FISSURES.count} rolled ${count.total}, so ${n} of the ${named.length} fissure${named.length === 1 ? '' : 's'} named open${n === 1 ? 's' : ''}${opened.length ? ` (${opened.map((d) => `${d} feet deep`).join(', ')})` : ''}`;
   if (caster) ev.push({ type: 'note', id: caster.id, text: said, hush: true }); else tell(`${said}.`);
   if (problems.length) return tell(`${name}: the engine could not cut the fissures into this map (${problems[0]}) Nothing was changed; the DM cuts them by hand with the map's tools and calls the Dexterity saves (DC ${z.src.dc}).`);
-  const cellsOf = (k) => `${k} ${k === 1 ? G.word.one : G.word.many}`, wet = left.filter((x) => x.why === 'water').length, floored = left.filter((x) => x.why === 'floor').length, off = left.filter((x) => x.why === 'height').length;
+  const cellsOf = (k) => `${k} ${k === 1 ? G.word.one : G.word.many}`, sunk = cut.filter((x) => x.under).length, wet = left.filter((x) => x.why === 'water').length, floored = left.filter((x) => x.why === 'floor').length, off = left.filter((x) => x.why === 'height').length;
   if (left.length) tell(`${name}: ${[wet ? `${cellsOf(wet)} of water (or of ground the water has changed)` : '', floored ? `${cellsOf(floored)} with a floor of another level within the fissure's depth below` : '', off ? `${cellsOf(off)} whose ground lies more than 5 feet above or 2.5 feet below the point the spell was aimed at (outside the 5-foot height that stands for the ground of the circle)` : ''].filter(Boolean).join(', and ')} in the fissures' path ${left.length === 1 ? 'was' : 'were'} left as ${left.length === 1 ? 'it is' : 'they are'}. The DM cuts ${left.length === 1 ? 'it' : 'them'} by hand if the fissure should run there.`);
   if (!cut.length) return;
+  // A floor of a level the party has not explored under a fissure's ground went down with it (map.js `trench`): the ground the players are sent is cut as if it were not there, and what falls in falls the same distance. The DM is told, nobody else.
+  if (sunk) tell(`${name}: ${cellsOf(sunk)} of a floor the party has not explored lay within the fissures' depth under the ground that was cut, and went down with it, so that the players learn nothing of the floor from the ground they see. The DM puts the floor back where it should be, if it should not have gone.`);
   s.map = map;
   ev.push({ type: 'mapEdit', count: cut.length });
   const over = standingOn(s, cut);
