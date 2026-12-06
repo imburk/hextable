@@ -128,3 +128,25 @@ test("a table that has not got a world sends its players what it always did", ()
   const state = p.last("update").state;
   for (const k of ["atlas", "away", "watching"]) assert.equal(state[k], undefined);
 });
+
+// #1379 (code review B1): the server lays a player's own part (handouts, shops, reactions, prompt, waiting) over the shared view with the same
+// function `view()` uses, so a player whose characters are parked, under `watching: 'off'`, is sent no shop of the place in play.
+test("under watching off, a parked player is sent no shop of the place in play, as view() gives; one in play is sent it", () => {
+  const { t, dm, pat, sam, act } = seatedWithWorld();
+  const market = { format: "hextable-market", v: 1, id: "port-goods", name: "Port city goods", version: 1,
+    lists: [{ id: "standard", name: "Standard goods", lines: [{ id: "rope", name: "Rope", price: "1 GP", kind: "gear" }] }],
+    stores: [{ id: "outfitter", name: "Outfitter", lists: ["standard"], special: [] }], loot: [] };
+  assert.equal(act(dm, { type: "setting", key: "watching", value: "off" }), undefined);
+  assert.equal(act(dm, { type: "market", add: market }), undefined);
+  assert.equal(act(dm, { type: "openShop", kind: "store", market: "port-goods", template: "outfitter", name: "TAVERN-STORE" }), undefined);
+  assert.equal(act(dm, { type: "showShop", shop: t.state.shops.find((x) => x.name === "TAVERN-STORE").id, to: "all" }), undefined);
+  for (const c of [pat, sam]) c.say({ t: "sync" });
+  const ctx = (c) => ({ role: "player", userId: c.last("welcome").userId });
+  const s = sam.last("update").state, p = pat.last("update").state;
+  assert.equal(s.watching.mode, "off");
+  assert.deepEqual(s.shops, [], "the parked player is sent no shop");
+  assert.ok(!sam.raw.some((x) => x.includes("TAVERN-STORE")), "nor its name, in anything");
+  assert.deepEqual(p.shops.map((x) => x.name), ["TAVERN-STORE"], "the player in play is sent it");
+  // What each is sent over the socket is what view() gives for them.
+  for (const [c, got] of [[sam, s], [pat, p]]) assert.deepEqual(got, JSON.parse(JSON.stringify(view(t.state, ctx(c)))));
+});
