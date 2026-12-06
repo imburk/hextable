@@ -43,7 +43,7 @@ const live = (s) => s.effects.find((x) => x.spell === "faerie-fire");
 
 test("the entry: Faerie Fire carries the step, lints, is read, and its manual line is the Advantage against objects alone", () => {
   const sp = SPELLS["faerie-fire"].def;
-  assert.deepEqual(sp.effects.find((st) => st.objects)?.objects, { outline: { dim: 10 } });
+  assert.deepEqual(sp.effects.find((st) => st.objects)?.objects, { outline: { dim: 10, colour: "chosen" } });      // #1358: the colour is the cast's choice (packages/rules/test/mark-find-colour.test.js)
   assert.equal(sp.tier, "assist");
   assert.deepEqual(lintEntry("spells", { ...structuredClone(sp), id: "hb-t-ff", name: "T ff", source: "homebrew:t", checked: false }, { pack: "t" }), []);
   const man = sp.effects.filter((st) => "manual" in st);

@@ -179,6 +179,8 @@ function castOf(sp, game, opts) {
 }
 const CONTENT_CHOICES = Object.freeze({
   skill: ['athletics'], ability: ['str'], damageType: ['fire'], condition: ['poisoned'], command: ['halt'], curse: ['str'], affliction: ['charmed'], shape: ['passage'], beast: ['rat'], form: ['rat'], symbol: ['stunning'],
+  // The newer choices (#1360): the first word of each list in schema.js (`RESIZES`, `WATERS`, `CALMS`, `SIDES`, `COLOURS`). A side of `left` is a straight wall's: the dry run casts no ring.
+  resize: ['enlarge'], water: ['flood'], calm: ['immunity'], side: ['left'], colour: ['blue'],
 });
 
 // ---------- one cast ----------

@@ -326,7 +326,10 @@ export const CALMS = ['immunity', 'indifference'];
 // `side` (Wall of Fire; docs/specs/rules-expansion.md, "Build notes: Wall of Fire's hot side"): which side of a wall works on creatures near it (`zone.side`). A straight wall has a `left` and a `right`, looking along it from the space
 // aimed at toward the space it runs toward (a wall cast with no `toward` runs to its caster's right, so `left` is the side away from the caster and `right` the caster's own); a ring has an `inside` and an `outside`.
 export const SIDES = ['left', 'right', 'inside', 'outside'];
-export const CHOICES = { skill: Object.keys(SKILLS), ability: ABILITIES, damageType: DAMAGE_TYPES, condition: CONDITIONS.filter((c) => c !== 'exhaustion'), command: COMMANDS, curse: CURSES, familiarity: FAMILIARITY, affliction: AFFLICTIONS, shape: STONE_SHAPES, resize: RESIZES, water: WATERS, ward: WARDS, beast: BEASTS, form: FORMS, symbol: SYMBOLS, calm: CALMS, side: SIDES };
+// `colour` (Faerie Fire: "outlined in blue, green, or violet light (your choice)"; docs/specs/rules-expansion.md, "Build notes: Hunter's Mark finds, Faerie Fire's colour (#1358)"): the colour of the light a spell
+// outlines things in, where its step says `objects: { outline: { dim, colour: "chosen" } }`. The one choice a cast may leave out: with none the outline is drawn as it was before the choice existed (the caster's own colour, else blue).
+export const COLOURS = ['blue', 'green', 'violet'];
+export const CHOICES = { skill: Object.keys(SKILLS), ability: ABILITIES, damageType: DAMAGE_TYPES, condition: CONDITIONS.filter((c) => c !== 'exhaustion'), command: COMMANDS, curse: CURSES, familiarity: FAMILIARITY, affliction: AFFLICTIONS, shape: STONE_SHAPES, resize: RESIZES, water: WATERS, ward: WARDS, beast: BEASTS, form: FORMS, symbol: SYMBOLS, calm: CALMS, side: SIDES, colour: COLOURS };
 function lintModifier(m, say, rolledOk = false, stepOk = false) {      // `rolledOk`: the modifier is a step of a subclass feature's action (`{ rolled: true }`, `proficient`)
   if (!HOOKS.includes(m.on)) say(`modifier on unknown hook "${m.on}"`);
   if (!OPS.includes(m.op)) say(`modifier with unknown op "${m.op}"`);
@@ -376,7 +379,7 @@ function lintModifier(m, say, rolledOk = false, stepOk = false) {      // `rolle
   if (m.scope !== undefined) {
     const sc = m.scope;
     // `scope.condition`: a save to avoid or end that condition (Protection from Poison). `scope.tool`: a check made with that tool (addition C: a tool is a kebab-case id such as thieves-tools).
-    if (!sc || typeof sc !== 'object' || !Object.keys(sc).length || Object.keys(sc).some((k) => !['skill', 'ability', 'condition', 'tool', 'sense', 'surface'].includes(k))) say('`scope` gives a skill, an ability, a tool, a condition, a sense or a surface');
+    if (!sc || typeof sc !== 'object' || !Object.keys(sc).length || Object.keys(sc).some((k) => !['skill', 'ability', 'condition', 'tool', 'sense', 'surface', 'find'].includes(k))) say('`scope` gives a skill, an ability, a tool, a condition, a sense, a surface or `find`');
     else {
       if (sc.tool !== undefined && !((typeof sc.tool === 'string' && sc.tool.length <= 40 && ID.test(sc.tool)) || sc.tool === 'chosen')) say('`scope.tool` is a tool id in kebab-case, such as thieves-tools');
       if (sc.tool !== undefined && m.on !== 'check') say('`scope.tool` is for checks');
@@ -385,6 +388,10 @@ function lintModifier(m, say, rolledOk = false, stepOk = false) {      // `rolle
       if (sc.skill !== undefined && sc.tool !== undefined) say('`scope` names a skill or a tool, not both');
       if (sc.condition !== undefined && !(CONDITIONS.includes(sc.condition) && (m.on === 'save' || m.on.startsWith('save.') || m.on === 'condition'))) say('`scope.condition` names a condition, on a save (or the condition hook)');
       if (sc.skill !== undefined && !(Object.hasOwn(SKILLS, sc.skill) || sc.skill === 'chosen')) say(`unknown skill "${sc.skill}" in scope`);
+      // `scope.find: true` (#1358, Hunter's Mark: "Advantage on any Wisdom (Perception or Survival) check you make to find it"): the modifier holds only for a check made to find a creature, and with `against: "target"` only
+      // to find the spell's target. The one check the engine makes to find a creature is the Search action's Wisdom (Perception) check (engine/features.js `search`), so the scope names that skill and nothing else; a Survival
+      // check to track is the DM's. modifiers.js `finds` reads it; it is no part of what `modifiers()` adds up for any other check.
+      if (sc.find !== undefined && !(sc.find === true && stepOk && m.on === 'check' && m.op === 'advantage' && sc.skill === 'perception' && Object.keys(sc).length === 2 && m.against === 'target' && Object.keys(m).length === 4)) say('`scope.find` is true, on a modifier step `{ on: "check", op: "advantage", scope: { skill: "perception", find: true }, against: "target" }` put on the caster: Advantage on the Search action\'s Wisdom (Perception) check to find the spell\'s target');
       if (sc.ability !== undefined && !(ABILITIES.includes(sc.ability) || sc.ability === 'chosen')) say(`unknown ability "${sc.ability}" in scope`);
       if (sc.sense !== undefined && !(m.on === 'senses' && Object.keys(sc).length === 1 && ['truesight', 'darkvision', 'blindsight', 'tremorsense'].includes(sc.sense))) say('`scope.sense` is truesight, darkvision, blindsight or tremorsense, alone, on the senses hook');
       else if (sc.surface !== undefined && !(m.on === 'surface' && Object.keys(sc).length === 1 && sc.surface === 'water')) say('`scope.surface` is "water", alone, on the surface hook');
@@ -696,6 +703,7 @@ function lintChoice(e, say) {
   walkSteps(e.effects, (st) => { if ('damage' in st && st.type === 'chosen' || st.glyph === 'rune') used.add('damageType'); if (st.glyph === 'symbol') used.add('symbol'); if (Array.isArray(st.cure) && st.cure.includes('chosen')) used.add('condition'); if (st.command === 'chosen') used.add('command'); if (st.polymorph === 'chosen') used.add(Array.isArray(st.not) ? 'form' : 'beast'); if (st.familiarity === 'chosen') used.add('familiarity'); });
   if (e.zone?.ward === true || e.zone?.ward === 'bar') used.add('ward');
   if (e.zone?.side !== undefined) used.add('side');
+  walkSteps(e.effects, (st) => { if (st.objects?.outline?.colour === 'chosen') used.add('colour'); });      // #1358: the colour of an outline (Faerie Fire)
   if (c !== undefined) {
     if (!c || !Object.hasOwn(CHOICES, c.of)) return say(`\`choice.of\` is one of ${Object.keys(CHOICES).join(', ')}`);
     if (c.from !== undefined && !(Array.isArray(c.from) && c.from.length > 1 && c.from.every((x) => CHOICES[c.of].includes(x)))) say(`\`choice.from\` lists ${c.of} values`);
@@ -1077,7 +1085,7 @@ function lintSteps(steps, say, seen = { manual: false }, under = false, inMonste
     if (kind === 'overgrow') { if (step.overgrow !== true) say('`overgrow` is true'); seen.overgrow = true; }
     if (kind === 'objects') {
       if (!seen.objectsOk) say('an `objects` step is for a spell aimed at an area (not a zone\'s steps, an action\'s or a later action\'s)');
-      if (!(step.objects && typeof step.objects === 'object' && !Array.isArray(step.objects) && Object.keys(step.objects).length === 1 && (step.objects.ignite === true || step.objects.damage === true || step.objects.disintegrate === true || (Number.isInteger(step.objects.push) && step.objects.push > 0 && step.objects.push % 5 === 0) || (step.objects.outline && typeof step.objects.outline === 'object' && !Array.isArray(step.objects.outline) && Object.keys(step.objects.outline).length === 1 && Number.isInteger(step.objects.outline.dim) && step.objects.outline.dim > 0 && step.objects.outline.dim % 5 === 0)))) say('`objects` is { ignite: true }, { damage: true }, { disintegrate: true }, { push: <feet> } (a positive multiple of 5) or { outline: { dim: <feet> } } (a positive multiple of 5), one op per step');
+      if (!(step.objects && typeof step.objects === 'object' && !Array.isArray(step.objects) && Object.keys(step.objects).length === 1 && (step.objects.ignite === true || step.objects.damage === true || step.objects.disintegrate === true || (Number.isInteger(step.objects.push) && step.objects.push > 0 && step.objects.push % 5 === 0) || (step.objects.outline && typeof step.objects.outline === 'object' && !Array.isArray(step.objects.outline) && Object.keys(step.objects.outline).length === (step.objects.outline.colour === undefined ? 1 : 2) && (step.objects.outline.colour === undefined || step.objects.outline.colour === 'chosen') && Number.isInteger(step.objects.outline.dim) && step.objects.outline.dim > 0 && step.objects.outline.dim % 5 === 0)))) say('`objects` is { ignite: true }, { damage: true }, { disintegrate: true }, { push: <feet> } (a positive multiple of 5) or { outline: { dim: <feet>, colour?: "chosen" } } (a positive multiple of 5; `colour: "chosen"` takes the cast\'s choice of a colour), one op per step');
       if (step.objects?.damage === true) seen.objectsDamage = true;
       if (step.objects?.disintegrate === true) seen.objectsDisintegrate = true; else if (step.objects?.outline !== undefined) seen.objectsOutline = true; else seen.objects = true;
     }
@@ -4146,7 +4154,7 @@ const SHAPES = {
   creature: { what: 'a creature target', keys: ['count', 'repeat', 'within', 'reach', 'range', 'types', 'dead'] },
   modifier: { what: 'a modifier', keys: ['on', 'op', 'value', 'types', 'scope', 'against', 'uses', 'once', 'onFail', 'cost', 'except', 'stack', 'spell', 'from', 'magic', 'when', 'atLeast', 'fades', 'inZone', 'opposite', 'within', 'hover'] },
   value: { what: 'a modifier value', keys: [...AMOUNT_KEYS, 'rolled', 'base', 'ability', 'speed'] },
-  scope: { what: 'a scope', keys: ['skill', 'ability', 'condition', 'tool', 'sense', 'surface'] },
+  scope: { what: 'a scope', keys: ['skill', 'ability', 'condition', 'tool', 'sense', 'surface', 'find'] },
   ends: { what: 'an ending', keys: ['on', 'after', 'of', 'by', 'save', 'at', 'dc', 'orDamaged', 'keeps', 'whole', 'tally', 'onFails', 'stays'] },
   again: { what: 'a spell\'s later action', keys: ['time', 'aim', 'open', 'move', 'moves', 'turn', 'shift', 'unsaved', 'bolts', 'target', 'range', 'effects', 'higher', 'ends', 'other'] },
   other: { what: 'a spell\'s second later action', keys: ['target', 'range', 'effects', 'higher'] },
@@ -4713,7 +4721,7 @@ export const HOMEBREW_TYPES = Object.freeze({
   creature: { count: 'i', repeat: 'b', within: 'i', reach: 'i', range: 'i[]', types: 's[]', dead: 'b' },
   modifier: { on: 's', op: 's', value: 'i|s|o', types: 's[]', scope: 'o', against: 's', uses: 'i', once: 's', onFail: 'b', cost: 's', except: 's', stack: 'b', spell: 's', from: 's[]', magic: 'b', when: 's[]', atLeast: 'i', fades: 's', inZone: 'b', opposite: 'b', within: 'i', hover: 'b' },
   value: { perLevel: 'i', column: 's', mod: 's', min: 'i', die: 's', byLevel: 'o', prof: 'i', base: 'i', ability: 's', speed: 'i' },
-  scope: { skill: 's', ability: 's', condition: 's', tool: 's', sense: 's', surface: 's' },
+  scope: { skill: 's', ability: 's', condition: 's', tool: 's', sense: 's', surface: 's', find: 'b' },
   ends: { on: 's', after: 's', of: 's', by: 's', save: 's', at: 's', dc: 'i', orDamaged: 'b', keeps: 'b', whole: 'b', tally: 'i', onFails: 'a', stays: 'b' },
   higher: { level: 'o', targets: 'o', slot: 'o', range: 'o', duration: 'o' },
   again: { time: 's', aim: 's', open: 'b', move: 'i', moves: 'b', turn: 'b', shift: 'b', unsaved: 'b', bolts: 'b', target: 'o', range: 'i|s', effects: 'a', higher: 'o', ends: 'b', other: 'o' },

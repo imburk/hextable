@@ -13,7 +13,7 @@ import { concentrationLost, effectsOf, endEffect, ON, startEffect, turnKey, useU
 import { apart, FT, submerged } from '../space.js';
 import { canSee, COVER, coverOf, sees } from '../sight.js';
 import { canReact, INSPIRATION, instruction, reactionsOf, RESISTANCE } from '../reactions.js';
-import { bounded, breathOf, conditionDef, conditionName, conditionPhrase, immuneTo, incapacitated, modifiers, speedOf, untrainedGear, wardName } from '../modifiers.js';
+import { bounded, breathOf, conditionDef, conditionName, conditionPhrase, finds, immuneTo, incapacitated, modifiers, speedOf, untrainedGear, wardName } from '../modifiers.js';
 import { derive } from '../derive.js';
 import { ask, askDM, castAbilOf, ownerOf, current, dying, fail, hostile, inFight, living, mod, resistLeft, rollDice, rolledOf, up } from './shared.js';
 import { baked, weaponKey } from '../imbue.js';
@@ -1154,6 +1154,11 @@ export function checkBonus(e, { ability, skill, tool }, lent = []) {
 export const checkSit = (e, what, ability, proficient) => ({ target: e, ability, proficient, escape: what.escape === true, ...(what.skill ? { skill: what.skill } : {}), ...(what.tool ? { tool: what.tool } : {}) });
 // `offer`, if given as `{ ev, dc, secret? }` (`secret`: the player is not told the DC or the result, so the offer is made on every roll), lets a creature with Heroic Inspiration reroll a failed check's d20 (#1312; `inspireReroll`): its caller passes the events and the DC it judges the total by.
 // Without it no offer is made (the roll stands and the DM rerolls by hand). For a check also worked out for Dim Light (`dimToo`: Search) the new d20 stands in both totals; the question names only the dice of the normal total, so it tells nothing of Dim Light.
+// `what.find: true` (#1358; Search): the check is made to find creatures. One creature may be sought with Advantage the rest of the check does not have (Hunter's Mark: `scope: { find: true }`, modifiers.js `finds`), and it
+// is not rolled again for it: the pair of d20s is the check's own, the first counting for everything else and, for a marked creature, the higher of the two (the first alone if the check has Disadvantage, which the Advantage
+// cancels; in Dim Light too, whose Disadvantage it cancels). The answer then has `find: { ids, why, mode: 'adv' | 'normal', roll, total, dimTotal, rolls? }`: `ids` and `dimTotal` are the caller's to use and take off, the rest
+// is for the event. It is there whenever the searcher holds such a mark, whatever has become of the marked creature, and the second d20 is one the check rolls with or without the mark (Dim Light's, or its own Advantage or
+// Disadvantage), so neither the dice used nor what is shown tells where the marked creature is.
 export function abilityCheck(s, e, what, dimToo = false, dis = [], adv = [], offer = null) {
   const ability = what.ability ?? SKILLS[what.skill];
   // Whether the check uses one of its skill or tool proficiencies (Reliable Talent); a monster's listed skill bonus counts as one.
@@ -1167,9 +1172,10 @@ export function abilityCheck(s, e, what, dimToo = false, dis = [], adv = [], off
   if (what.tool && what.skill && (e.tools?.includes(what.tool) || lends('tool', what.tool)) && (e.skills?.includes(what.skill) || lends('skill', what.skill))) m.advantage = [...m.advantage, 'tool and skill'];
   const mode = m.advantage.length && !m.disadvantage.length ? 'adv' : m.disadvantage.length && !m.advantage.length ? 'dis' : 'normal';
   const dimMode = !dimToo ? 'normal' : m.advantage.length ? 'normal' : 'dis';
+  const marks = what.find === true ? finds(s, e, checkSit(e, what, ability, proficient)) : [], findMode = marks.length && !m.disadvantage.length ? 'adv' : 'normal';
   // Reliable Talent: each d20 under its `floor` counts as it.
   const luck = [], lift = (d) => (d !== null && m.floor !== null ? Math.max(d, m.floor) : d);
-  let raw1 = d20(s, e, luck), raw2 = mode === 'normal' && dimMode === 'normal' ? null : d20(s, e, luck);
+  let raw1 = d20(s, e, luck), raw2 = mode === 'normal' && dimMode === 'normal' && findMode === 'normal' ? null : d20(s, e, luck);
   let r1 = lift(raw1), r2 = lift(raw2);
   const floored = m.floor !== null && (raw1 < m.floor || (raw2 !== null && raw2 < m.floor));
   const pickOf = (md) => (md === 'adv' ? Math.max(r1, r2) : md === 'dis' ? Math.min(r1, r2) : r1);
@@ -1184,7 +1190,8 @@ export function abilityCheck(s, e, what, dimToo = false, dis = [], adv = [], off
   // The dice are the faces rolled; `roll` is the d20 as it counts, and `floor.was` what it showed.
   const shown = pickOf(mode) === r1 ? raw1 : raw2;
   return { roll: r, total: r + bonus + more.total, bonus, ...(luck.length ? { luck } : {}), dice: [...d20Faces(raw1, mode === 'normal' ? null : raw2, shown), ...more.dice], ...(floored ? { floor: { name: m.floorBy, value: m.floor, was: shown } } : {}), ...(mode === 'normal' ? {} : { rolls: [r1, r2], mode, why: mode === 'adv' ? m.advantage : m.disadvantage }), ...(more.extra.length ? { extra: more.extra } : {}),
-    ...(dimToo ? { dimTotal: pickOf(dimMode) + bonus + more.total } : {}) };
+    ...(dimToo ? { dimTotal: pickOf(dimMode) + bonus + more.total } : {}),
+    ...(marks.length ? { find: { ids: marks.map((x) => x.id), why: [...new Set(marks.map((x) => x.name))], mode: findMode, roll: pickOf(findMode), total: pickOf(findMode) + bonus + more.total, dimTotal: r1 + bonus + more.total, ...(findMode === 'adv' ? { rolls: [r1, r2] } : {}) } } : {}) };
 }
 // A passive score: 10 plus the bonus, 5 more with Advantage, 5 less with Disadvantage.
 // Dice from modifiers (Guidance) are not rolled for a passive score: it is not a roll.

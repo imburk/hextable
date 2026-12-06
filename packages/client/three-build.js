@@ -610,6 +610,15 @@ export function buildOverlay({ state: s, hl, theme: th, pins = [], pinZ = 0, bar
       b.flatHex(w.x, w.z, y, 0, rim ? 0.8 : 1.02, [...rgb, 0.3]);
       if (rim) b.flatHex(w.x, w.z, y, 0.8, 0.98, [...rgb, 0.12]);
     }
+    // Wall of Fire's burning side (#1360): the band's cells in a fainter tint of the wall's own colour, with dashes round each so it is never colour alone. A player is sent them as
+    // `band`, cut to the cells they are sent of the map (view.js); the DM's and a solo table's are the zone's own `area.band`. A cell of the wall itself is drawn as the wall.
+    const band = fx.zone.band ?? fx.zone.area?.band;
+    if (Array.isArray(band)) for (const k of band) {
+      const h = cellParse(k); if (have.has(cellCol(h))) continue;
+      const w = G.toWorld(h), y = stand(s.map, { q: h.q, r: h.r, z: zh.at }).y + 0.012;
+      b.flatHex(w.x, w.z, y, 0, 1.02, [...rgb, 0.12]);
+      dashes(b, w.x, w.z, y + 0.003, 0.72, 0.84, [...rgb, 0.32]);
+    }
   }
   // The reach, shaded by the third of it each place's cost falls in when the app says so (`moveBand`, C3); with no word about a place it is the theme's one move colour.
   for (const k of hl.move) { const w = at(k); b.flatHex(w.x, w.z, top(k), 0, 0.78, moveTint(th, hl.moveBand?.[k])); }

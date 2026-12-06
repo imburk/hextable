@@ -187,7 +187,7 @@ for (const side of ["inside", "outside"]) {
   });
 }
 
-test("the band grows with the slot as the wall does; the DM's cast event says the side, a player is sent neither the side nor the band; it ends with the spell", () => {
+test("the band grows with the slot as the wall does; the DM's cast event says the side, a player is sent the band's cells (#1360) and not the side; it ends with the spell", () => {
   const s = field();
   const g = spawn(s, 7, 0);
   s.entities.wizard.owner = "pat";
@@ -197,8 +197,10 @@ test("the band grows with the slot as the wall does; the DM's cast event says th
   assert.ok(fx.zone.area.band.includes("7,0") && fx.zone.area.band.includes("6,1"));
   const sent = view(s, { role: "player", userId: "pat" }).effects.find((x) => x.zone);
   assert.ok(sent && sent.zone.hexes.length === fx.zone.hexes.length, "the wall itself is sent");
-  assert.deepEqual([sent.zone.area.band, sent.zone.area.side], [undefined, undefined], "which side burns and where is not sent");
-  assert.ok(!JSON.stringify(sent).includes('"band"'));
+  assert.deepEqual([sent.zone.area.band, sent.zone.area.side], [undefined, undefined], "the area is sent as its shape alone: no side, no band");
+  // Since #1360 the band's cells are sent as a zone field of their own, cut to the cells sent of the map (wall-of-fire-band.test.js); here the party sees them all.
+  assert.deepEqual(sent.zone.band, fx.zone.area.band, "the band's cells are sent, as a field of the zone");
+  assert.ok(!JSON.stringify(sent).includes('"left"'), "the side's word is not");
   // The engine's `cast` event carries the side, as it carries any cast's choice: the DM and the history have it. A player is sent a cast without its choice (view.js), the caster's own player too.
   assert.equal(done.events.find((e) => e.type === "cast").choice, "left");
   for (const who of ["pat", "sam"]) {
