@@ -78,3 +78,17 @@ test("a table is hosted, joined and played in a process where those prototypes a
   assert.ok(out.updates >= 5, `${out.updates} updates`);
   assert.deepEqual(out.errors, [], "every action was answered by the rules, none by a crash");
 });
+
+test("a crash report keeps an action whose keys are names on Object.prototype, with the prototype frozen (#1401 review)", () => {
+  const CRASHES = pathToFileURL(fileURLToPath(new URL("../src/crashes.js", import.meta.url))).href;
+  const out = child(`
+    const { scrubAction } = await import(${JSON.stringify(CRASHES)});
+    Object.freeze(Object.prototype); Object.freeze(Function.prototype);
+    const a = JSON.parse('{"type":"x","constructor":1,"toString":"t","valueOf":{"hasOwnProperty":2},"__proto__":{"y":3}}');
+    const s = scrubAction(a, []);
+    console.log(JSON.stringify({ keys: Object.keys(s.action ?? s), proto: Object.getPrototypeOf(s.action ?? s) === Object.prototype, json: JSON.stringify(s.action ?? s) }));
+  `);
+  assert.deepEqual(out.keys, ["type", "constructor", "toString", "valueOf", "__proto__"]);
+  assert.equal(out.proto, true);
+  assert.equal(out.json, '{"type":"x","constructor":1,"toString":"t","valueOf":{"hasOwnProperty":2},"__proto__":{"y":3}}');
+});

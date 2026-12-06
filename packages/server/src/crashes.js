@@ -65,7 +65,8 @@ export function scrubAction(action, members = []) {
     const out = {};
     const keys = Object.keys(v);
     if (keys.length > 100) cut.push(path);
-    for (const k of keys.slice(0, 100)) out[k] = walk(v[k], `${path}.${k}`, depth + 1);
+    // Own properties by definition, not assignment (#1401 review): `out[k] =` throws for `constructor`, `toString` and the like once Object.prototype is frozen, and sets the prototype for `__proto__`.
+    for (const k of keys.slice(0, 100)) Object.defineProperty(out, k, { value: walk(v[k], `${path}.${k}`, depth + 1), enumerable: true, writable: true, configurable: true });
     return out;
   };
   const copy = action && typeof action === "object" ? { ...action } : {};
