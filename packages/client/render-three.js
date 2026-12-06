@@ -738,6 +738,16 @@ export class ThreeRenderer {
     this.three.setPixelRatio(dpr);
     this.three.setSize(Math.max(1, c.clientWidth), Math.max(1, c.clientHeight), false);
   }
+  // The camera's matrices as the last frame left them, made again when anything they come from has changed since (a tap, `screenOf` and the like are
+  // asked between frames, and a table at rest has no frame to bring them up to date: the editor sets `inset` and its caller asks at once, #1400).
+  #camKey() { const c = this.cam; return `${c.x},${c.y},${c.z},${c.yaw},${c.pitch},${c.dist},${this.inset},${this.canvas.width},${this.canvas.height}`; }
+  get C() {
+    if (!this.Cs) return null;
+    const k = this.#camKey();
+    if (k !== this.Ckey) { this.Cs = this.#camera(); this.Ckey = k; this.dirty = true; }
+    return this.Cs;
+  }
+  set C(v) { this.Cs = v; this.Ckey = v ? this.#camKey() : ''; }
   // The camera: the eye on a sphere round the focus, a 0.75 rad lens, and the picture slid up by the inset.
   #camera() {
     const c = this.cam, cp = Math.cos(c.pitch), cam = this.camera;
