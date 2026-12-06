@@ -53,6 +53,24 @@ export function landing(map, hex, hint = 0) {
   return best ? { q: hex.q, r: hex.r, z: best.z } : null;
 }
 
+// ---------- rolling along the ground (Flaming Sphere; docs/specs/rules-expansion.md, "Build notes: Flaming Sphere's path (#1373)") ----------
+// "You can direct it over barriers up to 5 feet tall and jump it across pits up to 10 feet wide" (SRD 5.2.1, Flaming Sphere).
+export const ROLL_CLIMB = 5, ROLL_JUMP = 10;
+// What a thing rolling at height `z` finds in the column of `h`: { ground } (the surface it rolls onto: the one within 5 feet up or
+// down of `z` nearest it, the lower on a tie, as `landing` reads a tap), { rise } (a surface more than 5 feet above `z`, raised from a
+// level whose floor is within 5 feet of it: a step or barrier too tall; its height in feet over `z`), or { gap } (nothing to roll on
+// there: 'water' when the surface within reach is water, which is not ground; 'pit' when the column's ground lies more than 5 feet
+// below; 'nothing' when the column is empty). A floor of a level higher up (a bridge, a balcony) is overhead, not in the way.
+export function rollOnto(map, h, z) {
+  const column = surfaces(map, h);
+  let near = null;
+  for (const sf of column) if (Math.abs(sf.z - z) <= ROLL_CLIMB && (!near || Math.abs(sf.z - z) < Math.abs(near.z - z))) near = sf;
+  if (near) return near.tile.t === 'water' ? { gap: 'water' } : { ground: near };
+  const wall = column.find((sf) => sf.z > z + ROLL_CLIMB && sf.level.z <= z + ROLL_CLIMB);
+  if (wall) return { rise: wall.z - z };
+  return { gap: column.some((sf) => sf.z < z) ? 'pit' : 'nothing' };
+}
+
 // Every tile of the map with where it is: [{ q, r, z, tile, level }].
 export function allTiles(map) {
   const out = [];

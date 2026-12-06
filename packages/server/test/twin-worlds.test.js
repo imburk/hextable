@@ -666,6 +666,49 @@ test("flaming sphere: a player's cast on the very hex of a hidden creature is ac
   });
 });
 
+// #1373 (DEBT W45 (5)): the sphere's roll follows the ground. A hidden creature beyond a closed door on its way is never reached (the door refuses the roll, in words that name the door),
+// and one at the bottom of a pit it jumps is passed over in the air (not met, not revealed). Each world is sent the same, the creature alive or dead.
+for (const state of ["alive", "dead"]) {
+  test(`flaming sphere's path: a hidden creature (${state}) beyond a closed door, and one in a pit the sphere jumps, are sent the same as no creature there`, () => {
+    const make = (w, at, name) => { w.must({ type: "spawn", monster: "goblin-warrior", at, name, hidden: true }); const g = byName(w, name); Object.assign(g, { hp: 500, maxHp: 500 }); if (state === "dead") w.must({ type: "harm", actor: g.id, amount: 900 }); return g; };
+    const r = twin({
+      players: ["Pat"],
+      setup(w) {
+        const s = w.state;
+        for (const id of Object.keys(s.entities)) if (s.entities[id].side !== "party") delete s.entities[id];
+        const lv = s.map.levels[0];
+        for (const k of Object.keys(lv.tiles)) lv.tiles[k] = { t: "grass" };
+        for (const k of ["5,0", "6,0"]) lv.tiles[k] = { t: "grass", h: -10 };      // a pit 10 feet wide and 10 deep on the way east
+        s.map.walls = [];
+        s.map.objects = [{ id: "gate", def: "door-wooden", level: lv.id, at: { q: 3, r: 1 }, edge: 5, state: "closed" }];      // between (3,1) and (3,2), on the way south
+        w.must({ type: "setting", key: "autoEngage", value: false });
+        for (const [id, q, r] of [["fighter", -8, 0], ["rogue", -8, 1], ["wizard", 0, 0], ["cleric", -8, 2]]) w.must({ type: "place", actor: id, to: { q, r } });
+        Object.assign(s.entities.wizard, { owner: w.ids.Pat, ownerName: "Pat", spells: [...s.entities.wizard.spells, "flaming-sphere"], slots: { ...s.entities.wizard.slots, 2: 2 }, slotsMax: { ...s.entities.wizard.slotsMax, 2: 2 } });
+        w.putIn();
+        w.must({ type: "startEncounter", center: { q: 0, r: 0 }, radius: 3 });
+        turnOf(w, "wizard");
+      },
+      steps: [
+        { by: "Pat", act: { type: "cast", actor: "wizard", spell: "flaming-sphere", slot: 2, hex: { q: 3, r: 0 } } },
+        { by: "Pat", act: { type: "moveZone", actor: "wizard", to: { q: 3, r: 4 } }, allowError: true },
+        { by: "Pat", act: { type: "moveZone", actor: "wizard", to: { q: 7, r: 0 } } },
+        { by: "Pat", act: (w) => ({ type: "endTurn", actor: current(w.state) }), allowError: true },
+      ],
+    }, {
+      hide: (w) => { make(w, { q: 3, r: 2 }, "Ghost"); make(w, { q: 5, r: 0 }, "Pit"); },
+      plain: (w) => { burn(w, { q: 3, r: 2 }); burn(w, { q: 5, r: 0 }); },
+    });
+    const pit = byName(r.hidden.w, "Pit"), ghost = byName(r.hidden.w, "Ghost");
+    assert.equal(pit.pos.z, -10, "the hidden case happened: a creature stands at the bottom of the pit");
+    assert.deepEqual([ghost.pos.q, ghost.pos.r], [3, 2], "and one just beyond the door");
+    if (state === "alive") assert.ok(pit.hidden && ghost.hidden, "neither was met, so neither was revealed");
+    const fx = r.hidden.w.state.effects.find((x) => x.spell === "flaming-sphere");
+    assert.deepEqual([fx.zone.origin.q, fx.zone.origin.r, fx.zone.origin.z], [7, 0, 0], "the sphere jumped the pit");
+    const told = JSON.stringify(r.hidden.raw.Pat);
+    assert.ok(/closed wooden door/.test(told), "the roll south was refused at the door, in words that name it");
+  });
+}
+
 // ---- Revivify (#726 job 6): a hidden body, and a player's cast of a spell aimed at the dead ----
 test("revivify: a hidden dead creature beside a player's Revivify of a seen body, and an aim at the hidden body, is sent the same as with no creature there", () => {
   twin({
