@@ -13,6 +13,7 @@ after(() => rmSync(tmp, { recursive: true, force: true }));
 
 const mem = new Map(); let full = false;
 globalThis.localStorage = { getItem: (k) => (mem.has(k) ? mem.get(k) : null), setItem: (k, v) => { if (full) throw new Error('QuotaExceededError'); mem.set(k, String(v)); }, removeItem: (k) => mem.delete(k) };
+globalThis.requestIdleCallback = (fn) => { fn(); return 0; };       // the idle write (#1399) runs at once here: these tests read storage right after an action
 const T = await import(pathToFileURL(join(tmp, 'transport.js')));
 const open = (opts) => {
   const t = T.localTransport(opts), seen = { errors: [], saveErrors: [], updates: 0 };

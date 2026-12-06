@@ -15,6 +15,7 @@ after(() => rmSync(tmp, { recursive: true, force: true }));
 // a browser's storage: a map, which can be made full
 const mem = new Map(); let full = false, reads = 0;
 globalThis.localStorage = { getItem: (k) => { reads++; return mem.has(k) ? mem.get(k) : null; }, setItem: (k, v) => { if (full && k === 'hextable.solo.packs') throw new Error('QuotaExceededError'); mem.set(k, String(v)); }, removeItem: (k) => mem.delete(k) };
+globalThis.requestIdleCallback = (fn) => { fn(); return 0; };       // the idle write (#1399) runs at once here: these tests read storage right after an action
 const T = await import(pathToFileURL(join(tmp, 'transport.js')));
 const { SPELLS } = await import(pathToFileURL(join(tmp, 'shared/content/index.js')));
 const { installed } = await import(pathToFileURL(join(tmp, 'shared/content/registry.js')));
