@@ -1,4 +1,4 @@
-import { scenario, wait, state, shown, open, playSolo, closeMenu, closePanels, openTab, waitShown, calm, sleep, openMenu } from './lib.mjs';
+import { scenario, wait, state, shown, open, playSolo, closeMenu, closePanels, openTab, waitShown, calm, sleep, openMenu, openSec } from './lib.mjs';
 
 // ---------- Level up where the player looks (#672) ----------
 // The four starters are built from sheets, so Level up works for them; the button is on the rewards card, on the character card at the bottom of the screen
@@ -220,6 +220,121 @@ async function player(browser, url) {
   });
 }
 
+// ---------- Multiclass characters on the build and level-up screens (#1361, DEBT C12 client) ----------
+// A sheet with `classes` is shown whole and kept whole; a level-up asks which class takes the level; a second class added at a level-up turns the sheet into `classes`; a
+// class the character may not take is refused in the engine's own words (derive.js `validate`: 13 in the primary ability). The engine decides, the screen shows its words.
+const VEX = { name: 'Vex', classes: [{ class: 'fighter', level: 4, subclass: 'champion' }, { class: 'wizard', level: 3, subclass: 'evoker', spells: ['fire-bolt', 'light', 'mage-hand', 'shield', 'magic-missile', 'sleep'] }],
+  abilities: { str: 16, dex: 12, con: 14, int: 14, wis: 10, cha: 8 }, skills: ['athletics', 'perception'], extraSkills: ['history', 'insight'], choices: { 'fighting-style': 'archery' },
+  armour: 'chain-mail', shield: true, weapons: ['longsword'], look: { color: '#5b6fb5' } };
+const sorted = (v) => (Array.isArray(v) ? v.map(sorted) : v && typeof v === 'object' ? Object.fromEntries(Object.keys(v).sort().map((k) => [k, sorted(v[k])])) : v);
+
+export async function multiclass(browser, url, label, opts, touch) {
+  await scenario(label, async (run) => {
+    const ctx = await browser.newContext(opts);
+    const tag = touch ? 'phone' : 'desktop';
+    try {
+      const page = await ctx.newPage(); run.watch(page);
+      const tap = (sel) => (touch ? page.locator(sel).tap() : page.locator(sel).click());
+      const val = (sel) => page.$eval(sel, (e) => e.value);
+      const sheetOf = (id) => state(page, (S, i) => S.entities[i].sheet, id);
+      const dmOpen = async (id, button) => {
+        await closePanels(page);
+        await page.evaluate((i) => window.hextable.select(i), id);
+        await openTab(page, 'dm'); await waitShown(page, '#tab-dm');
+        await tap(button); await waitShown(page, '#qb');
+      };
+      let vex;
+      await run.do('a two-class hero opens in Edit sheet with both classes, levels and subclasses, and saved unchanged keeps the sheet as it was', async () => {
+        await open(page, url); await playSolo(page); await closePanels(page);
+        await page.evaluate((sh) => window.hextable.act({ type: 'setSheet', sheet: sh }), VEX);
+        await wait(page, () => Object.values(window.hextable.state.entities).some((e) => e.name === 'Vex'));
+        vex = await page.evaluate(() => Object.values(window.hextable.state.entities).find((e) => e.name === 'Vex').id);
+        await dmOpen(vex, '#qe-edit');
+        const got = await page.evaluate(() => ['qb-class', 'qb-levelsel', 'qb-subclass', 'qb-class-2', 'qb-levelsel-2', 'qb-subclass-2'].map((i) => document.getElementById(i)?.value));
+        if (got.join() !== 'fighter,4,champion,wizard,3,evoker') throw new Error(`the Who section shows ${got}`);
+        if (!touch && !/Fighter \(Champion\) 4 \/ Wizard \(Evoker\) 3/.test(await page.textContent('#qb-derived'))) throw new Error('the live sheet does not name both classes');      // the phone's strip has no heading; its Who bar names them
+        await shot(page, `multiclass-${tag}-1-edit`);
+        await tap('#qb-save');
+        await waitShown(page, '#qb', false);
+        // What the screen always normalises (and a sheet that was already so shows no change): `look` is kept as { color }, empty lists (`expertise`, `feats`, a class's `spells`) are dropped, and `skills` is always present.
+        const after = await sheetOf(vex);
+        if (JSON.stringify(sorted(after)) !== JSON.stringify(sorted(VEX))) throw new Error(`the sheet changed: ${JSON.stringify(sorted(after))}`);
+      });
+      await run.do('Level up asks which class takes the level; a level in the second class keeps the first class, both subclasses and the spells, and shows the Hit Point Dice the engine works out', async () => {
+        await dmOpen(vex, '#qb-levelup');
+        await waitShown(page, '#qb-take');
+        const chips = await page.$$eval('#qb-take label', (l) => l.map((x) => x.textContent.trim()));
+        if (chips.join('|') !== 'Fighter 4 to 5|Wizard 3 to 4|A new class') throw new Error(`the choice is ${chips}`);
+        await shot(page, `multiclass-${tag}-2-which`);
+        await tap('#qb-take label:has(#qb-take-o-1)');
+        await wait(page, () => /Wizard goes from level 3 to 4/.test(document.getElementById('qb-take-note')?.textContent ?? ''));
+        const gain = await page.textContent('#qb-gain');
+        if (!/Level 7 to 8/.test(gain) || !/Hit Point Dice 4d10 \+ 3d6 to 4d10 \+ 4d6/.test(gain)) throw new Error(`what the level brings says "${gain.slice(0, 300)}"`);
+        await shot(page, `multiclass-${tag}-3-wizard`);
+        await openSec(page, 'who');
+        const lv = await page.evaluate(() => ['qb-levelsel', 'qb-levelsel-2'].map((i) => [document.getElementById(i).value, document.getElementById(i).disabled]));
+        if (JSON.stringify(lv) !== '[["4",true],["4",true]]') throw new Error(`the levels are ${JSON.stringify(lv)}`);
+        if (!/Level up to 8/.test(await page.textContent('#qb-save'))) throw new Error('the button does not say level 8');
+        await shot(page, `multiclass-${tag}-3b-who`);
+        await tap('#qb-save');
+        await wait(page, (i) => window.hextable.state.entities[i].level === 8, vex);
+        await waitShown(page, '#qb', false);
+        const sh = await sheetOf(vex);
+        const want = { ...VEX, classes: [VEX.classes[0], { ...VEX.classes[1], level: 4 }] };
+        if (JSON.stringify(sorted(sh)) !== JSON.stringify(sorted(want))) throw new Error(`the sheet is ${JSON.stringify(sorted(sh))}`);
+      });
+      await run.do('a single-class hero takes a second class at a level-up: the sheet turns into `classes`, and the skill the new class gives is asked for', async () => {
+        await dmOpen('fighter', '#qb-levelup');
+        await waitShown(page, '#qb-take');
+        const chips = await page.$$eval('#qb-take label', (l) => l.map((x) => x.textContent.trim()));
+        if (chips.join('|') !== 'Fighter 1 to 2|A new class') throw new Error(`the choice is ${chips}`);
+        await tap('#qb-take label:has(#qb-take-o-new)');
+        await waitShown(page, '#qb-take-new');
+        const classes = await page.$$eval('#qb-take-new option', (o) => o.map((x) => x.value));
+        if (classes.includes('fighter') || !classes.includes('rogue')) throw new Error(`the new class list is ${classes}`);
+        await page.selectOption('#qb-take-new', 'rogue');
+        await wait(page, () => /Rogue starts at level 1/.test(document.getElementById('qb-take-why')?.textContent ?? ''));
+        if (!(await page.$eval('#qb-save', (b) => b.disabled))) throw new Error('Save is on before the Rogue skill is chosen');
+        if (!/1 skill/.test(await page.textContent('#qb-save-why'))) throw new Error(`the screen says "${await page.textContent('#qb-save-why')}"`);
+        await shot(page, `multiclass-${tag}-4-new-class`);
+        await openSec(page, 'skills');
+        await tap('label:has(#qb-skill-stealth)');
+        await wait(page, () => !document.getElementById('qb-save').disabled);
+        await tap('#qb-save');
+        await wait(page, () => window.hextable.state.entities.fighter.level === 2);
+        await waitShown(page, '#qb', false);
+        const sh = await sheetOf('fighter');
+        if (sh.class !== undefined || sh.level !== undefined || JSON.stringify(sh.classes.map((k) => [k.class, k.level])) !== '[["fighter",1],["rogue",1]]') throw new Error(`the sheet is ${JSON.stringify(sh)}`);
+        if (!sh.skills.includes('stealth')) throw new Error('the Rogue skill is not on the sheet');
+      });
+      await run.do('a class the hero may not take is refused in the engine\'s words, on the screen and when the sheet is sent', async () => {
+        await dmOpen('cleric', '#qb-levelup');
+        await waitShown(page, '#qb-take');
+        await tap('#qb-take label:has(#qb-take-o-new)');
+        await waitShown(page, '#qb-take-new');
+        await page.selectOption('#qb-take-new', 'wizard');
+        await wait(page, () => /of 13 or more/.test(document.getElementById('qb-take-why')?.textContent ?? ''));
+        const why = (await page.textContent('#qb-take-why')).trim();
+        if (!/Intelligence of 13 or more/.test(why)) throw new Error(`the words are "${why}"`);
+        if (!(await page.$eval('#qb-save', (b) => b.disabled))) throw new Error('Save is on for a class the hero may not take');
+        if (!(await page.textContent('#qb-problems')).includes(why)) throw new Error('the problems list does not say it');
+        await shot(page, `multiclass-${tag}-5-refused`);
+        // The engine says the same when the sheet is sent.
+        const said = await page.evaluate(() => {
+          const h = window.hextable, e = h.state.entities.cleric, s = structuredClone(e.sheet), first = { class: s.class, level: s.level, ...(s.subclass ? { subclass: s.subclass } : {}), ...(s.spells ? { spells: s.spells } : {}) };
+          delete s.class; delete s.level; delete s.subclass; delete s.spells; s.classes = [first, { class: 'wizard', level: 1 }];
+          h.act({ type: 'levelUp', actor: 'cleric', sheet: s });
+          return null;
+        });
+        void said;
+        await wait(page, (w) => document.getElementById('toast')?.textContent.includes(w), why);
+        if (await state(page, (S) => S.entities.cleric.level) !== 1) throw new Error('the refused sheet changed the cleric');
+        await tap('#qb-cancel'); await waitShown(page, '#qb', false);
+      });
+    } finally { await ctx.close(); }
+  });
+}
+
 // Registered in scripts/smoke.mjs as SMOKE_ONLY=levelup.
 export default async function (browser, url) {
   await solo(browser, url, 'level up in solo at 1280x800 with a mouse', { viewport: { width: 1280, height: 800 } }, false);
@@ -227,4 +342,6 @@ export default async function (browser, url) {
   await levelCard(browser, url, 'the level card in solo at 1280x800 with a mouse', { viewport: { width: 1280, height: 800 } }, false);
   await levelCard(browser, url, 'the level card in solo at 390x844 with touch', { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true }, true);
   await player(browser, url);
+  await multiclass(browser, url, 'multiclass build and level-up in solo at 1280x800 with a mouse', { viewport: { width: 1280, height: 800 } }, false);
+  await multiclass(browser, url, 'multiclass build and level-up in solo at 390x844 with touch', { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true }, true);
 }

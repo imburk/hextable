@@ -436,3 +436,14 @@ body.readonly #sheet button, body.readonly #sheet input, body.readonly #sheet se
 /* Heroic Inspiration (#1309): a small star on a sheet, a Turns row and the rewards card */
 .insp, .cc-insp { color: var(--accent); font-weight: 700; } .facts .insp { border-color: var(--accent); }
 .tr-ctl button[data-do="inspire"][aria-pressed="true"] { background: var(--accent); color: var(--accent-ink); }
+/* Build and level-up screens for a character with several classes (#1361). style.css is read before buildsheet.css and pickui.css, so these name the build panel to win. */
+aside.qb .qb-cls { border: 1px solid var(--line); border-radius: var(--radius); padding: 6px 10px 10px; margin: 8px 0; }
+aside.qb .qb-cls-head { margin: 4px 0 6px; font-size: 13px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); }
+aside.qb .qb-cls-remove { min-height: 44px; margin-top: 8px; }
+aside.qb #qb-add-class, aside.qb #qb-take-new { min-height: 44px; width: 100%; }
+aside.qb .qb-take { margin: 0 0 10px; } aside.qb .qb-take h3 { margin: 0 0 4px; font-size: 15px; }
+aside.qb .qb-take .chipset label { min-height: 44px; display: inline-flex; align-items: center; }
+aside.qb .qb-take .note.alert { border-left: 4px solid var(--bad); padding-left: 8px; }
+/* Which class takes the level is the first thing asked: its section is given room on a phone, where the closed bars below would leave a strip of 120 px. */
+aside.qb .acc-body:has(.qb-take) { min-height: min(300px, 42vh); }
+aside.qb .qb-left > .acc:has(.qb-take) { overflow-y: auto; }
