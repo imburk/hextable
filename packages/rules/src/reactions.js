@@ -39,6 +39,7 @@ import { incapacitated } from './modifiers.js';
 import { SIZES } from './content/schema.js';
 import { ownerOf, resistLeft } from './engine/shared.js';
 import { mayAskHit } from './hitchoices.js';
+import { mayAskLight } from './zones.js';
 
 export const OPPORTUNITY = 'opportunity-attack';
 // The answer to an Opportunity Attack prompt that Grapples with the Unarmed Strike instead of making its damage (stage G6 of
@@ -204,7 +205,8 @@ export const mayAskLegendary = (s) => s.settings?.legendaryResistance !== false 
   && !['always', 'never'].includes(e.reactions?.[RESISTANCE]));
 // Heroic Inspiration (#1312): a creature that has it and whose instruction is `ask`, or `always` (#1319: a secret-DC check asks under `always` too, so that the question tells nothing; `always` asks nowhere else, since `inspireReroll` turns it into a question only for `any`) (the default for a creature a player runs) could stop an action to ask its controller, or the DM for a creature of the DM's.
 export const mayAskInspired = (s) => Object.values(s.entities).some((e) => e.inspired && !e.dead && !e.object && ['ask', 'always'].includes(instruction(e, { id: INSPIRATION, options: ['never', 'ask', 'always'], dflt: 'never', dfltPlayer: 'ask' }, s)));
-export const mayAsk = (s) => mayAskHit(s) || mayAskLegendary(s) || mayAskInspired(s) || Object.values(s.entities).some((e) => !e.dead && !e.object && ownerOf(s, e)
+// A zone whose caster picks its light (Conjure Celestial, #1395; zones.js `mayAskLight`): while one cast by a creature a player controls is up, an action may stop to ask that player which light.
+export const mayAsk = (s) => mayAskHit(s) || mayAskLegendary(s) || mayAskInspired(s) || mayAskLight(s) || Object.values(s.entities).some((e) => !e.dead && !e.object && ownerOf(s, e)
   && ((e.reactions && Object.values(e.reactions).includes('ask')) || reactionsOf(e).some((r) => r.dfltPlayer === 'ask' && !r.options.includes(e.reactions?.[r.id]))));
 
 // Check a `reactions` action's settings against what the creature has. Returns an error text, or null.

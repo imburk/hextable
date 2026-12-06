@@ -457,6 +457,14 @@ const rollDamage = (s, step, crit, max = false) => {
 
 // In an area, damage is rolled once and shared by everyone caught in it. Returns
 // { path: total } for every damage step that is not under an attack roll. `max`: see rollDamage.
+// The side the caster chose for a creature (`src.sides: { [id]: 'ally' | 'enemy' | 'none' }`; a zone with `lights`, Conjure Celestial: docs/specs/rules-expansion.md, "Build notes: Conjure Celestial's
+// lights (#1395)"). Steps `when: ['target.ally']` and `when: ['target.enemy']` are two things the effect can do to a creature, and where the caster chose, for that creature the two side tags answer by the choice and not by the side it is on; `none` fails
+// both, so neither part runs. undefined: no choice was made for it (or the tag is another), and the tag is judged as ever.
+function sideTag(f, t, tag) {
+  if ((tag !== 'target.ally' && tag !== 'target.enemy') || !t || !f.src?.sides || !Object.hasOwn(f.src.sides, t.id)) return undefined;
+  return f.src.sides[t.id] === (tag === 'target.ally' ? 'ally' : 'enemy');
+}
+
 export function sharedRolls(s, steps, max = false) {
   const shared = {};
   walk(steps, (step, at, inAttack) => { if ('damage' in step && !inAttack) shared[at] = rollDamage(s, step, false, max); });
@@ -690,7 +698,7 @@ function exec(s, ev, kit, f, step, at) {
   if (f.src.turn && t?.dead) return;  // a turn's steps (eachTurn) stop when an earlier one killed the creature
   if (t === null) return handOver(`The engine has nobody to apply this part of ${f.src.name} to. ${kit.whyNobody?.(f.src) ?? ''}The DM applies it.`);
   for (const tag of step.when ?? []) {
-    const ok = kit.judge(tag, { attacker: e, target: t, mode: f.mode }, s);
+    const ok = sideTag(f, t, tag) ?? kit.judge(tag, { attacker: e, target: t, mode: f.mode }, s);
     if (ok === null) { if (kind === 'damage') { f.dealt = 0; f.dealtBy = {}; } return handOver(`Part of ${f.src.name} depends on "${tag}", which the engine cannot judge yet. The DM applies it if it holds.`); }
     if (!ok) { if (kind === 'damage') { f.dealt = 0; f.dealtBy = {}; } return; }       // a damage step that did not run dealt nothing, whatever an earlier one did (a drain after it heals 0)
   }
@@ -809,7 +817,7 @@ function exec(s, ev, kit, f, step, at) {
       const r = typeof r0 === 'number' ? { total: r0 } : r0;
       f.rolled = r.total;                                        // `{ rolled: true }` (below): the number this roll made, before a save halves it or a Resistance cuts it
       return { amount: f.half || f.evade ? Math.floor(r.total / 2) : r.total, ...(r.dice ? { dice: r.dice, bonus: r.bonus } : {}), by: f.actor ?? null }; };
-    const holds = (st) => { let r = true; for (const tag of st.when ?? []) { const ok = kit.judge(tag, { attacker: e, target: t, mode: f.mode }, s); if (ok === null) return null; if (!ok) r = false; } return r; };
+    const holds = (st) => { let r = true; for (const tag of st.when ?? []) { const ok = sideTag(f, t, tag) ?? kit.judge(tag, { attacker: e, target: t, mode: f.mode }, s); if (ok === null) return null; if (!ok) r = false; } return r; };
     const parts = [{ ...amount(step, at), type: step.type }], landed = [[step, at]];
     while (f.i < f.steps.length && stepKind(f.steps[f.i]) === 'damage') {
       const next = f.steps[f.i], ok = holds(next);

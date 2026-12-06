@@ -5,7 +5,7 @@ import { CONTENT, SPELLS } from '../content/index.js';
 import { BRANCHES, CHOICES } from '../content/schema.js';
 import { areaAt, begin, durationAt, laterOf, rangeAt, run, scaleSteps, sharedRolls, targetCount, walk as walkSteps } from '../effects.js';
 import { breakConcentration, castBar, durationMinutes, effectsOf, actsParts, endActs, endEffect, endPart, glyphKnown, endWards, LEAVING, ON, startEffect, thisTurn, turnKey, useUp } from '../durations.js';
-import { bandOf, entered, gasReaches, holds, rolls, shiftZone, snapshot, spaceOf, wallWay, waveHit, zonesOf } from '../zones.js';
+import { bandOf, entered, gasReaches, holds, LIGHTS, rolls, shiftZone, snapshot, spaceOf, wallWay, waveHit, zonesOf } from '../zones.js';
 import { globesOf, inGlobe, silentAt, windGauges } from '../terrain.js';
 import { apart, apartAt, footprint, FT, gap, ground, hasColumn, landing, overlapAt, ROLL_CLIMB, ROLL_JUMP, rollOnto, sizeOf, under, unseenAt } from '../space.js';
 import { canSee, hiddenFrom, lightAt } from '../sight.js';
@@ -1506,6 +1506,23 @@ function castSpell(s, a, ctx, ev, item) {
       zoneDef?.spare || fail(`${sp.name} spares nobody by choice.`);
       (Array.isArray(a.spare) && a.spare.length <= 100 && a.spare.every((id) => typeof id === 'string' && Object.hasOwn(s.entities, id))) || fail('Name the creatures it spares.');
     }
+    // The caster's lights (Conjure Celestial: "For each creature you can see in the Cylinder, choose which of these lights shines on it"; docs/specs/rules-expansion.md, "Build notes: Conjure Celestial's
+    // lights (#1395)"): `a.lights` is { [creature id]: 'healing' | 'searing' | 'none' }, for a spell whose zone says `lights: true` (content/schema.js) and goes off as it appears
+    // (`atCast`). A creature not named gets the light of its side, so a cast that names nobody plays as it always did. `lights` is not one of the fields apply() checks for creature ids
+    // (it is a map, not a list), so it is checked here in the same words: an id a player names that the party does not know of is an id that names nothing, before its value is looked at.
+    let sides = null;
+    if (a.lights !== undefined) {
+      (zoneDef?.lights && zoneDef.atCast) || fail(`${sp.name} has no lights to choose.`);
+      const L = a.lights, words = `Name a light for each creature: { id: ${[...Object.keys(LIGHTS), 'none'].map((k) => `"${k}"`).join(' | ')} }.`;
+      (L && typeof L === 'object' && !Array.isArray(L) && Object.keys(L).length <= 100) || fail(words);
+      sides = {};
+      for (const id of Object.keys(L)) {
+        const t = Object.hasOwn(s.entities, id) ? s.entities[id] : null;
+        if (!t || (ctx.role !== 'dm' && unknown(s, t))) fail('No such creature.');
+        (typeof L[id] === 'string' && (L[id] === 'none' || Object.hasOwn(LIGHTS, L[id]))) || fail(words);
+        sides[id] = L[id] === 'none' ? 'none' : LIGHTS[L[id]];
+      }
+    }
     // Who or what it is aimed at. A spell aimed at creatures takes `target` (one) or `targets`.
     const slot = item ? item.level : ritual ? sp.level : sp.level > 0 ? (via?.freeCast.level ?? a.slot ?? sp.level) : 0;      // a free cast at a level (`freeCast.level`) is as from a slot of it
     const casterLevel = item ? 1 : e.level;           // an item casts at the lowest caster level
@@ -1592,6 +1609,9 @@ function castSpell(s, a, ctx, ev, item) {
       // `zone.seen` (Conjure Celestial: "each creature you can see in the Cylinder", #1194): as the zone's later triggers do (zones.js), a creature the caster cannot see is left out as it appears: not caught, not revealed, not named
       // by the cast's events, and its turn's one go not used. Judged as `kit.seen` does, on what the caster's side knows, never on who is there.
       if (zoneDef?.seen) targets = targets.filter((t) => t === e || KIT.seen(s, e, t));
+      // A light is named only for a creature the spell shines on: one the caster sees in the area. One that is not there and one the caster cannot see there are refused in the same words, with no name,
+      // so the refusal says nothing of where a creature the caster cannot see stands.
+      if (sides) Object.keys(sides).every((id) => targets.some((t) => t.id === id)) || fail(`${sp.name} shines on the creatures ${e.name} can see in its area: a light was named for one that is not.`);
       // `terrain.gas` (#1364): a cloud of gas, fog or smoke has no effect in a space of a wind wall, so a creature that stands in the wall's spaces is not caught as it appears: not made to save, not revealed. Judged on where it stands, as the wall is
       // drawn to every player, so it depends on nothing hidden. A creature with one cell in the wall and another in the cloud outside it is caught.
       if (sp.def.terrain?.gas) { const walls = windGauges(s), keys = new Set(hexes.map(col)); if (walls.length) targets = targets.filter((t) => gasReaches(s, t, keys, walls)); }
@@ -1785,7 +1805,7 @@ function castSpell(s, a, ctx, ev, item) {
         spare, ...(zoneDef.budget ? { budget: zoneDef.budget, spent: 0 } : {}), ...(zoneDef.move ? { move: zoneDef.move } : {}), ...(zoneDef.drift ? { drift: { ...zoneDef.drift } } : {}), ...(zoneDef.wane ? { wane: { ...zoneDef.wane } } : {}),
         ...(zoneDef.phases ? { phases: zoneDef.phases.map((p) => ({ ...structuredClone(p), ...(p.effects ? { effects: scaleSteps({ ...sp.def, effects: p.effects }, casterLevel, slot).steps } : {}), ...(p.bolts ? { bolts: { ...p.bolts, effects: scaleSteps({ ...sp.def, effects: p.bolts.effects }, casterLevel, slot).steps } } : {}) })), turn: 1 } : {}),
         // The steps it runs later: the zone's own `effects` if it has them (grown by the slot as the spell's are), else the cast's.
-        steps: structuredClone(zoneDef.effects ? scaleSteps({ ...sp.def, effects: zoneDef.effects }, casterLevel, slot).steps : steps), src: { name: sp.name, dc: st.dc, attack: st.attack, range: sp.range, ...(sp.area.types ? { types: [...sp.area.types] } : {}), ...(sp.level === 0 ? { cantrip: true } : {}), healMod }, last: {} };
+        steps: structuredClone(zoneDef.effects ? scaleSteps({ ...sp.def, effects: zoneDef.effects }, casterLevel, slot).steps : steps), src: { name: sp.name, dc: st.dc, attack: st.attack, range: sp.range, ...(sp.area.types ? { types: [...sp.area.types] } : {}), ...(sp.level === 0 ? { cantrip: true } : {}), healMod, ...(zoneDef.lights ? { lights: true } : {}) }, last: {} };
       // `zone.side` (Wall of Fire): the side chosen and the cells within so many feet of it are kept with the wall's area (zones.js `bandOf`); a creature that ends its turn there takes the zone's steps.
       if (zoneDef.side) Object.assign(fx.zone.area, { side: a.choice, band: bandOf(s, hexes, zoneDef.side, a.choice, { at: areaOrigin, dir: wallWay(s, e.pos, areaOrigin, a.toward) }) });
       // `zone.wind` (Wind Wall): the wall stays as a barrier of moving air, and binds all its cells whoever cast it (zones.js `windGauges`). The flag is kept in the zone's `area`, of which a player is sent the shape alone
@@ -1797,6 +1817,8 @@ function castSpell(s, a, ctx, ev, item) {
       if (zoneDef.light) fx.glow = { bright: zoneDef.light.bright ?? 0, dim: zoneDef.light.dim ?? 0 };
       if (zoneDef.touch && sp.area.shape !== 'emanation') { fx.touch = structuredClone(zoneDef.touch); igniteTouched(s, ev, fx, [{ hexes, origin: fx.zone.origin }]); }
       hit = zoneDef.atCast ? targets.filter((t) => !spare.includes(t.id)) : [];
+      // The caster's lights (#1395): a creature named `none` is left alone as the zone appears, and its turn's one go is not used (it was not affected).
+      if (sides) hit = hit.filter((t) => !(Object.hasOwn(sides, t.id) && sides[t.id] === 'none'));
       const now = turnKey(s);
       if (now !== null) for (const t of hit) fx.zone.last[t.id] = now;     // "only once per turn": appearing counts
     }
@@ -1835,7 +1857,7 @@ function castSpell(s, a, ctx, ev, item) {
       src: { name: sp.name, ...(object ? { object: object.id } : {}), ...(point ? { at: point } : {}), ...(wall ? { wall } : {}), dc: st.dc, attack: st.attack, range, ...(sp.level === 0 ? { cantrip: true } : {}), healMod, ...(fx ? { fx: fx.id } : {}),
         ...(mm.has.careful ? { careful: [...a.careful] } : {}), ...(mm.has.heightened ? { heightened: a.heightened } : {}), ...(areaOrigin ? { origin: areaOrigin } : {}), ...(except ? { except } : {}), ...(blocked.length ? { blocked } : {}), ...(tpTo ? { to: tpTo } : {}), ...(carried.length ? { bring: carried } : {}),
         ...(evo.overchannel ? { max: true } : {}), ...(evo.empower && !evo.empower.done ? { empower: evo.empower } : {}),
-        spell: sp.id, slot: Math.max(slot, sp.level), ...(wardDone ? { wardDone: true } : {}), ...(weapon ? { weapon } : {}), ...(sp.def.again?.unsaved === true && fx ? { unsaved: true } : {}), ...(via?.freeCast.sureSave ? { sure: [e.id] } : {}), ...(via?.freeCast.maxTemp ? { maxTemp: true } : {}),
+        spell: sp.id, slot: Math.max(slot, sp.level), ...(sides ? { sides } : {}), ...(wardDone ? { wardDone: true } : {}), ...(weapon ? { weapon } : {}), ...(sp.def.again?.unsaved === true && fx ? { unsaved: true } : {}), ...(via?.freeCast.sureSave ? { sure: [e.id] } : {}), ...(via?.freeCast.maxTemp ? { maxTemp: true } : {}),
         ...(summoning ? { summon: { ...summoning, slot: Math.max(slot, sp.level), caster: summonCaster(s, e, sp.id) } } : {}), ...(toucher ? { via: toucher.id } : {}) },
       // Damage from one effect that several creatures save against at once is rolled once (SRD
       // "Damage against Multiple Targets"); rays, darts and beams each roll their own.

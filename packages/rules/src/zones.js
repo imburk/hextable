@@ -25,8 +25,30 @@ import { effectsOf, endEffect, endPart, thisTurn, turnKey } from './durations.js
 import { unknown } from './vision.js';
 import { FT, footprint, gap, ground, hasColumn, landing, rise, sizeOf } from './space.js';
 import { gasTerrain, gasWalls, windCell, windGauges } from './terrain.js';
+import { ask, ownerOf } from './engine/shared.js';
 
 export const zonesOf = (s) => effectsOf(s).filter((fx) => fx.zone);
+
+// ---------- the caster's choice of light (Conjure Celestial; docs/specs/rules-expansion.md, "Build notes: Conjure Celestial's lights (#1395)") ----------
+// "For each creature you can see in the Cylinder, choose which of these lights shines on it ... you can bathe it in one of the lights." A zone whose data says `lights: true` (content/schema.js)
+// is one whose caster picks, creature by creature, which part of its steps runs: the part for its own side (Healing Light), the part for another (Searing Light), or neither. The cast keeps the
+// flag with what the zone's steps run with (`src.lights`, engine/casting.js): `src` is withheld from players whole (view-fields.js), and the choice is a way of running the steps.
+// `LIGHTS` are the words of the choice (a cast's `lights` field, a question's answers) and the side each stands for; `lightOf` is the word for a side.
+export const LIGHTS = { healing: 'ally', searing: 'enemy' };
+export const LIGHT_NAMES = { healing: 'Healing Light', searing: 'Searing Light' };
+export const lightOf = (side) => Object.keys(LIGHTS).find((k) => LIGHTS[k] === side);
+export const picks = (fx) => fx?.zone?.src?.lights === true;
+// Could a zone stop an action to ask its caster's player which light? Read by `mayAsk` (reactions.js), so the engine keeps a copy of the game before an action only while such a zone is up.
+export const mayAskLight = (s) => effectsOf(s).some((fx) => picks(fx) && !!ownerOf(s, s.entities[fx.source]));
+// The caster's choice for creature `t` as the zone goes off on it later (it enters, ends its turn there, the Cylinder moves onto it): { side: 'ally' | 'enemy' | 'none', by: 'caster' }, or
+// { side: the side `t` is on, by: 'side' } where nobody can be asked: a caster no player controls (the DM's, a monster's), or a moment the action cannot stop at (engine/shared.js `ask`).
+// The question names `t`, which the caster sees (`seen` was judged before this is reached): view.js sends `target` only where the party knows of the creature.
+function lightFor(s, fx, t) {
+  const c = s.entities[fx.source];
+  const a = ask(s, c, { trigger: 'light', target: t.id, ...(fx.spell ? { spell: fx.spell } : {}) }, Object.keys(LIGHTS).map((k) => ({ reaction: k, name: LIGHT_NAMES[k] })));
+  if (a === null) return { side: c.side === t.side ? 'ally' : 'enemy', by: 'side' };
+  return { side: a.take === null || a.take === undefined ? 'none' : LIGHTS[a.take], by: 'caster' };
+}
 // Does this zone roll along the ground (Flaming Sphere)? A zone that can move (`zone.move`, feet) and does not move with its caster (`with`, a pack or a Cylinder that
 // goes where it does) rolls: the schema allows `move` without `with` only on a sphere, the key `touch` already reads it so, and no other key is needed to say it.
 // Its roll (engine/casting.js `moveZone`) follows the ground, over a step or barrier up to 5 feet tall and across a gap up to 10 feet wide (space.js `rollOnto`).
@@ -304,26 +326,30 @@ function trigger(s, ev, kit, fx, t, why, pre = () => {}) {
   }
   if (z.once === 'turn' && now !== null && thisTurn(s, z.last[t.id])) return false;
   // `once: 'round'` (Tsunami: "A creature can take this damage only once per round"): the round is the stamp, so the creature's own turn does not matter.
-  if (z.once === 'round' && s.encounter) {
-    const round = `${s.encounter.id}:${s.encounter.round}`;
-    if (z.last[`${t.id}/round`] === round) return false;
-    z.last[`${t.id}/round`] = round;
-  }
+  const round = z.once === 'round' && s.encounter ? `${s.encounter.id}:${s.encounter.round}` : null;
+  if (round !== null && z.last[`${t.id}/round`] === round) return false;
   // `once: 'enter'` (Wall of Fire: "when it enters the wall for the first time on a turn or ends its turn there"): only entering is held to the one go; the end of a turn is its own.
-  if (z.once === 'enter' && why === 'enter') {
-    if (now !== null && thisTurn(s, z.last[`${t.id}/enter`])) return false;
-    if (now !== null) z.last[`${t.id}/enter`] = now;
-  } else if (now !== null && z.once !== 'enter' && z.once !== 'round') z.last[t.id] = now;
-  if (s.stack?.length) { (s.zoneQueue ??= []).push({ fx: fx.id, id: t.id, why }); return true; }
+  const entering = z.once === 'enter' && why === 'enter';
+  if (entering && now !== null && thisTurn(s, z.last[`${t.id}/enter`])) return false;
+  // The caster's light (#1395): asked here, after every check that can stop the zone going off on this creature and before any go is used (the stamps below). "Neither" is no light: nothing goes
+  // off, nothing is said, and no go is used ("only once per turn" counts a creature the spell affected), so the caster may still bathe it at the next moment the rules give.
+  const light = picks(fx) ? lightFor(s, fx, t) : null;
+  if (light?.side === 'none') return false;
+  if (round !== null) z.last[`${t.id}/round`] = round;
+  if (entering) { if (now !== null) z.last[`${t.id}/enter`] = now; }
+  else if (now !== null && z.once !== 'enter' && z.once !== 'round') z.last[t.id] = now;
+  if (s.stack?.length) { (s.zoneQueue ??= []).push({ fx: fx.id, id: t.id, why, ...(light ? { light } : {}) }); return true; }
   pre();
-  fire(s, ev, kit, fx, t, why);
+  fire(s, ev, kit, fx, t, why, light);
   return true;
 }
-function fire(s, ev, kit, fx, t, why) {
+// `light` (a zone whose caster picks: `lightFor`): { side, by }. The steps run with the side chosen for this creature (`src.sides`, effects.js), and the event says which light and who chose:
+// `chosen: 'caster'`, or `chosen: 'side'` where nobody could be asked. The `zone` event is the DM's and the timeline's; players are sent the save, the damage or the healing as ever.
+function fire(s, ev, kit, fx, t, why, light = null) {
   if (fx.line?.stale) ev.push({ type: 'manual', actor: fx.source, name: fx.name, partial: true, text: `${fx.name}: ${t.name} was judged on the Line as the players were last shown it, not the Line from its caster now (the caster is hiding and has moved or turned it). The DM judges whether ${t.name} is in the Line from ${s.entities[fx.source]?.name ?? 'its caster'} and undoes or applies the save by hand.` });
-  ev.push({ type: 'zone', fx: fx.id, name: fx.name, id: t.id, why });
+  ev.push({ type: 'zone', fx: fx.id, name: fx.name, id: t.id, why, ...(light ? { light: lightOf(light.side), chosen: light.by } : {}) });
   const from = ev.length;
-  begin(s, { steps: structuredClone(fx.zone.steps), actor: s.entities[fx.source] ? fx.source : null, targets: [t.id], src: { ...structuredClone(fx.zone.src), fx: fx.id, ...(fx.spell ? { magic: true } : {}) } });
+  begin(s, { steps: structuredClone(fx.zone.steps), actor: s.entities[fx.source] ? fx.source : null, targets: [t.id], src: { ...structuredClone(fx.zone.src), fx: fx.id, ...(fx.spell ? { magic: true } : {}), ...(light ? { sides: { [t.id]: light.side } } : {}) } });
   run(s, ev, kit);
   // A zone with a `budget` (Guardian of Faith) is used up by the damage its steps deal: what its source dealt to this creature now is added, and at the budget the effect ends.
   if (fx.zone.budget && effectsOf(s).includes(fx)) {
@@ -348,9 +374,9 @@ export function shiftZone(s, ev, kit, fx, { hexes, origin, body }, met = null) {
 // Run what waited for the effect stack to empty.
 export function flushZones(s, ev, kit) {
   while (s.zoneQueue?.length) {
-    const { fx: id, id: who, why } = s.zoneQueue.shift();
+    const { fx: id, id: who, why, light } = s.zoneQueue.shift();
     const fx = zonesOf(s).find((x) => x.id === id), t = s.entities[who];
-    if (fx && t && !t.dead) fire(s, ev, kit, fx, t, why);
+    if (fx && t && !t.dead) fire(s, ev, kit, fx, t, why, light ?? null);
   }
   delete s.zoneQueue;
 }

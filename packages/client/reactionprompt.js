@@ -1,6 +1,6 @@
 // The question a reaction asks (rules engine, "Asking in the moment"; packages/server/README.md, Reactions).
 // When a player's standing instruction for a reaction is "ask", the engine pauses the action and the view says so:
-//   the player asked:  state.prompt = { n, reactor, trigger, options: [{ reaction, name, slots?, ac? }], by?, attack?, total?, ac?, crit?, spell? }
+//   the player asked:  state.prompt = { n, reactor, trigger, options: [{ reaction, name, slots?, ac? }], by?, attack?, total?, ac?, crit?, spell?, target? }
 //   every other player: state.prompt = { waiting: true }, and nothing more
 //   the DM:            state.pending = { n, action, ctx, answers, ask }, the whole record
 // This file draws that and sends the answer, { type: 'react', prompt: n, take: reactionId | null, slot? }, through `act`.
@@ -26,6 +26,13 @@ export function triggerText(q, whom, nameOf = () => undefined) {
     case 'attacks': return q.by !== undefined ? `${by}, under ${you === 'you' ? 'your' : `${you}'s`} effect, is making an attack.` : `A creature under ${you === 'you' ? 'your' : `${you}'s`} effect is making an attack.`;       // `by` only where the party is told of the attacker
     default: return 'Something has happened that a reaction answers.';
   }
+}
+
+// The light question (rules: zones.js `lightFor`; `trigger: 'light'`, Conjure Celestial): which creature the spell can bathe, in words. `q.target` is sent only where the asker's party knows of the
+// creature, and `nameOf` is the name the asker's own view has for it; with neither it is "a creature". The caster's own player is told "you" when it is the caster. `whom` is the caster, for the DM.
+export function lightText(q, whom, nameOf = () => undefined) {
+  const spell = (q.spell && SPELLS[q.spell]?.name) || 'The spell', who = !whom && q.target !== undefined && q.target === q.reactor ? 'you' : (q.target !== undefined && nameOf(q.target)) || 'a creature';
+  return `${whom ? `${whom}'s ${spell}` : spell} can bathe ${who} in one of its lights.`;
 }
 
 export function initReactionPrompt({ act, state, isDM }) {
@@ -81,10 +88,25 @@ export function initReactionPrompt({ act, state, isDM }) {
       <p class="rp-err" id="rp-err" role="alert"${error ? '' : ' hidden'}>${esc(error)}</p></div>`;
   }
 
+  // The light question (#1395; `trigger: 'light'`): a choice of the caster's, not a reaction. One button for each light the question offers and one for neither; it costs nothing, and the card says so
+  // in place of a cost line. The creature is named only as far as the question and the asker's own view name it (`lightText`).
+  function lightCard(q, who, dm) {
+    const opts = q.options.map((o) => `<button type="button" class="rp-take" style="margin-bottom:8px" data-take="${esc(o.reaction)}"${sent ? ' disabled' : ''}>${esc(o.name)}</button>`).join('');
+    return `<div class="rp-card rp-light" role="alertdialog" aria-modal="${dm ? 'false' : 'true'}" aria-labelledby="rp-title" aria-describedby="rp-why">
+      <h2 id="rp-title">${dm ? `${esc(who)}: which light?` : 'Which light?'}</h2>
+      <p id="rp-why" class="rp-why">${esc(lightText(q, dm ? who : null, nameOf))}</p>
+      <p class="note">Choosing costs no action and no Reaction. A creature can be affected only once a turn; Neither leaves it alone for now.</p>
+      ${dm ? `<p class="rp-dm note">A player is being asked. The table waits until it is answered; you may answer for them.</p>` : ''}
+      ${opts}
+      <button type="button" class="rp-no" data-take=""${sent ? ' disabled' : ''}>Neither</button>
+      <p class="rp-err" id="rp-err" role="alert"${error ? '' : ' hidden'}>${esc(error)}</p></div>`;
+  }
+
   // The sheet that asks. `q` has n, trigger, options; `dm` is whether it is the DM answering for a player.
   function card(q, who, dm) {
     if (q.trigger === 'save') return lrCard(q, who, dm);
     if (q.trigger === 'reroll') return rerollCard(q, who, dm);
+    if (q.trigger === 'light') return lightCard(q, who, dm);
     const opts = q.options.map((o, i) => {
       const slots = o.slots ?? [], pick = slots.includes(slotPick[`${q.n}:${o.reaction}`]) ? slotPick[`${q.n}:${o.reaction}`] : slots[0];
       const pickers = slots.length > 1 ? `<div class="rp-slots" role="group" aria-label="Spell slot level">${slots.map((l) => `<button type="button" data-slot="${l}" data-for="${esc(o.reaction)}" aria-pressed="${l === pick}">${lv(l)}</button>`).join('')}</div>` : '';
@@ -105,11 +127,11 @@ export function initReactionPrompt({ act, state, isDM }) {
     if (!st) { modal.hidden = bar.hidden = true; key = ''; return; }
     const dm = isDM(), pend = dm ? st.pending : null, q = dm ? (pend ? { n: pend.n, ...pend.ask } : null) : st.prompt;
     const waiting = !dm && q?.waiting;
-    const k = !q ? '' : waiting ? 'w' : JSON.stringify([dm, q.n, q.reactor, q.trigger, q.options, q.by, q.total, q.ac, q.spell, q.left, q.dc, q.roll, q.rolled]);
+    const k = !q ? '' : waiting ? 'w' : JSON.stringify([dm, q.n, q.reactor, q.trigger, q.options, q.by, q.total, q.ac, q.spell, q.left, q.dc, q.roll, q.rolled, q.target]);
     if (!again && k === key) return;
     if (k !== key) { key = k; sent = false; error = ''; slotPick = {}; armedAt = performance.now() + (q && !waiting ? ARM_MS : 0); }
     bar.hidden = !waiting;
-    if (waiting) bar.textContent = 'The table is waiting for a reaction to be answered…';
+    if (waiting) bar.textContent = 'The table is waiting for a reaction to be answered…';       // the others are not told what is asked, so the words stay the same for a light question
     modal.hidden = !q || waiting;
     modal.classList.toggle('rp-dm', dm);
     document.body.classList.toggle('rp-open', !modal.hidden && !dm);

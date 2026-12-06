@@ -499,7 +499,9 @@ function main() {
     const tail = (r.stdout || '').trim().split('\n').slice(-3).map((l) => clip(l));
     if (!stage(`smoke ${p}`, r.status === 0, r.secs, r.status === 0 ? [] : tail)) stop(`smoke ${p}`);
   }
-  console.log(`preflight: all ${tests.size} test files and the cheap checks passed (${Math.round((Date.now() - t0) / 1000)}s)`);
+  const secs = Math.round((Date.now() - t0) / 1000);
+  if (smoke.size && !withSmoke) console.log(`preflight: ${tests.size} test files and the cheap checks passed (${secs}s); NOT RUN: smoke ${[...smoke.keys()].join(', ')} was picked, run with --smoke`);
+  else console.log(`preflight: all ${tests.size} test files and the cheap checks passed (${secs}s)`);
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) main();
