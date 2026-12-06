@@ -6459,4 +6459,25 @@ for (const to of ["all", "sam"]) {
     assert.ok(r.plain.w.state.map.levels[0].tiles["6,0"], "and in the plain world there is");
     for (const w of [r.hidden.w, r.plain.w]) assert.ok(w.state.map.levels[0].tiles["5,0"].h <= -10, "the fissure opened to the end named");
   });
+  // Two levels: the ground the party knows at a fissure's end lies 5 feet down, and a second level, in a region nobody has explored, holds one tile nearer the height of the circle. In one
+  // world that tile is in the end's own column; in the other it is elsewhere. The end is explored ground in both (a tile of its column is sent), so the cast is taken in both. Judged by the
+  // surface nearest the circle's height among all levels, the hidden tile would be the one asked, and the cast refused in that world alone.
+  test("earthquake's fissures: a tile of a level nobody has explored, in the column of a player's end, changes nothing of what the player may name", () => {
+    const base = scenario(-50, { sight: "rooms", early: false }), endKey = (w) => { const e = rowEnd(w, -1); return `${e.q},${e.r}`; };
+    // The second level and its one tile, in a region nobody has explored (made whole in each world: `regionAt` keeps an index by the regions' sizes, which a cell swapped in place would not renew).
+    const vault = (w, key) => { const m = w.state.map; m.levels.push({ id: "vault", name: "The vault", z: 0, tiles: { [key]: { t: "stone", h: 2.5 } } }); m.regions.push({ id: "vault", name: "The vault", level: "vault", hexes: [key], revealed: false }); };
+    const r = twin({
+      ...base,
+      setup(w) {
+        base.setup(w);
+        const s = w.state, k = endKey(w);
+        s.map.levels[0].tiles[k] = { t: "grass", h: -5 };      // the ground the party knows there, below the circle's 5-foot height: it is not cut in either world
+      },
+    }, { hide: (w) => vault(w, endKey(w)), plain: (w) => vault(w, "0,5") });
+    const k = endKey(r.hidden.w), vaultOf = (w) => w.state.map.levels.find((l) => l.id === "vault");
+    assert.ok(vaultOf(r.hidden.w).tiles[k] && !vaultOf(r.plain.w).tiles[k], "the hidden case happened: the unexplored tile is in the end's column");
+    assert.deepEqual(r.hidden.raw.Pat.filter((m) => m.t === "error"), [], "the player's cast was taken");
+    for (const w of [r.hidden.w, r.plain.w]) { assert.ok(w.state.map.levels[0].tiles["0,0"].h <= -10, "the fissure opened"); assert.equal(w.state.map.levels[0].tiles[k].h, -5, "the low ground at its end is as it was"); }
+    assert.ok(!JSON.stringify(r.hidden.raw.Pat).includes("The vault"), "nothing of the vault reaches the player");
+  });
 }

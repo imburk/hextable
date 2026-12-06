@@ -415,3 +415,20 @@ test("ground in a fissure's path that lies outside the circle's 5-foot height is
   const told = r.events.find((e) => e.type === "manual" && e.partial && /left as/.test(e.text));
   assert.match(told.text, /3 hexes whose ground lies more than 5 feet above or 2\.5 feet below/);
 });
+
+// The reviewer's map (#1403, re-review): the party knows the ground at an end (2.5 feet up), and a second level, in a region nobody has explored, has a tile in the same column at the height
+// the spell is aimed at. Whether the end is explored is asked of the tiles the players are sent only: the cast is taken with the hidden tile there and without it.
+test("a tile of an unexplored level in the column of a player's end neither hides the end nor shows it: the cast is taken either way", () => {
+  const make = (hiddenTile) => {
+    const s = field();
+    s.entities.wizard.owner = PLAYER.userId;
+    s.map.levels[0].tiles["-20,0"] = { t: "grass", h: 2.5 };
+    if (hiddenTile) {
+      s.map = { ...s.map, levels: [...s.map.levels, { id: "vault", name: "Vault", z: 0, tiles: { "-20,0": { t: "stone" } } }], regions: [{ id: "v", name: "v", level: "vault", hexes: ["-20,0"], revealed: false }] };
+      assert.deepEqual(lintMap(s.map), []);
+    }
+    return fight(s);
+  };
+  const got = [false, true].map((h) => apply(make(h), { type: "cast", actor: "wizard", spell: "earthquake", slot: 8, hex: { q: 0, r: 0 }, fissures: [WEST_EAST] }, PLAYER));
+  assert.deepEqual(got.map((r) => [r.ok, r.error]), [[true, undefined], [true, undefined]]);
+});

@@ -7,7 +7,7 @@ import { areaAt, begin, durationAt, laterOf, rangeAt, run, scaleSteps, sharedRol
 import { breakConcentration, castBar, durationMinutes, effectsOf, actsParts, endActs, endEffect, endPart, glyphKnown, endWards, LEAVING, ON, startEffect, thisTurn, turnKey, useUp } from '../durations.js';
 import { bandOf, entered, FISSURES, fissureBand, gasReaches, holds, LIGHTS, namedFissures, rolls, shiftZone, snapshot, spaceOf, wallWay, waveHit, zonesOf } from '../zones.js';
 import { globesOf, inGlobe, silentAt, windGauges } from '../terrain.js';
-import { apart, apartAt, footprint, FT, gap, ground, hasColumn, landing, overlapAt, ROLL_CLIMB, ROLL_JUMP, rollOnto, sizeOf, under, unseenAt } from '../space.js';
+import { apart, apartAt, footprint, FT, gap, ground, hasColumn, landing, overlapAt, ROLL_CLIMB, ROLL_JUMP, rollOnto, sizeOf, surfaces, under, unseenAt } from '../space.js';
 import { canSee, hiddenFrom, lightAt } from '../sight.js';
 import { knownAs, objectKnown, seenName, sightRule, tileSent, unknown } from '../vision.js';
 import { canReact, instruction, reactionsOf } from '../reactions.js';
@@ -1726,7 +1726,9 @@ function castSpell(s, a, ctx, ev, item) {
       (zoneDef?.fissures === true && hexes) || fail(`${sp.name} opens no fissures.`);
       // A player's ends are on ground the party has explored: a cell whose tile the players are sent (`tileSent`: its region revealed and, under the light rule, made out). To a player the area
       // is its cells on such ground, so whether an end is on the edge never hangs on ground the players are not sent; the DM names any cell of the area's real edge.
-      const z0 = areaOrigin?.z ?? e.pos.z, sent = (c) => { const p = landing(s.map, c, z0), sf = p && ground(s.map, p); return !!sf && tileSent(s, sf.level.id, c); };
+      // Any tile of the cell's column that the players are sent makes it explored: only sent tiles are asked, so a tile of another level that they are not sent (a vault under or over the
+      // ground they know) can neither hide the cell from this nor show it.
+      const sent = (c) => surfaces(s.map, c).some((sf) => tileSent(s, sf.level.id, c));
       const named = ctx.role === 'dm' ? namedFissures(gridOf(s.map), new Set(hexes.map(col)), a.fissures, sp.name) : namedFissures(gridOf(s.map), new Set(hexes.filter(sent).map(col)), a.fissures, sp.name, sent);
       named.list || fail(named.problem);
       fissures = named.list;
