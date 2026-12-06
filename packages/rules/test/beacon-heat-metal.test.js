@@ -231,3 +231,18 @@ test("Heat Metal: a success keeps the object and the Disadvantage (as before); t
   turnOf(s, gid);
   assert.equal(goblinAttack(s, gid).mode ?? "normal", "normal");
 });
+
+test("healing a feature cut to what the creature can take keeps its true amount under Beacon of Hope (#1367 review)", async () => {
+  const { heal } = await import("../src/engine/rolls.js");
+  const { s } = table();
+  beacon(s);
+  const t = s.entities.fighter; t.hp = 95;
+  const ev = [], r = { total: 12, bonus: 0, dice: [{ sides: 8, value: 5 }, { sides: 8, value: 7 }] };
+  heal(s, t, Math.min(r.total, t.maxHp - t.hp), ev, r);       // as features.js does
+  assert.equal(t.hp, 100);
+  assert.equal(ev.find((e) => e.type === "heal").amount, 5, "the event says what was regained, not the dice at their highest");
+  assert.ok(!ev.some((e) => e.type === "note" && /at its highest/.test(e.text)));
+  const ev2 = [], t2 = s.entities.rogue; t2.hp = 10;
+  heal(s, t2, r.total, ev2, r);                                // not cut: the most still applies
+  assert.equal(ev2.find((e) => e.type === "heal").amount, 16);
+});

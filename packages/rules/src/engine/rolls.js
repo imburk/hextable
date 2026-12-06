@@ -315,6 +315,7 @@ const noAmount = (t, amount, what, ev, f) => {
 function maximized(s, t, amount, r) {
   const by = r?.dice?.length ? healsMax(s, t) : null;
   if (!by) return null;
+  if (Number.isFinite(r.total) && amount < r.total) return null; // the caller already cut it to what the creature can take (features.js: a feature's heal): the most is no more, and the event keeps the true amount (#1367 review)
   const dice = r.dice.map((d) => (d.drop || d.neg ? d : { sides: d.sides, value: d.sides, max: true }));
   const top = faceSum(dice) + (r.bonus ?? 0);
   if (!(top > amount)) return null;
