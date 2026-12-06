@@ -14,7 +14,7 @@ import { conditionDef, visibleConditions } from './modifiers.js';
 import { glyphKnown } from './durations.js';
 import { DAMAGE_TYPES } from './content/schema.js';
 import { FT, concealed, footprint, inArea, surfaces, under } from './space.js';
-import { memoryOf, partyView, rememberedAs, seenName, sightRule, tileSent } from './vision.js';
+import { memoryOf, partyView, rememberedAs, seenName, sightRule, tileSent, withPartyView } from './vision.js';
 import { lightAt, lightSources } from './sight.js';
 import { shownTo } from './handouts.js';
 import { playerShop } from './shopids.js';
@@ -259,13 +259,13 @@ const foeName = (state, f) => (state.entities[f.id] ? seenName(state.entities[f.
 
 export function view(state, viewer) {
   if (isDM(viewer)) return state;
-  return { ...forViewer(playerView(state), state, viewer), ...viewOwn(state, viewer) };
+  return withPartyView(state, () => ({ ...forViewer(playerView(state), state, viewer), ...viewOwn(state, viewer) }));
 }
 // The part of a player's view that is theirs alone, laid over the party's shared view: their handouts, the shops shown to them (none to a
 // player who is off watching, `watching: 'off'`), their own creatures' standing instructions, a reaction question, and what they wait on.
 // The table server lays it over the shared view it keeps (server tables.js, stateFor), so `view()` and the server send the same (#1379).
 export function viewOwn(state, viewer) {
-  return { handouts: viewHandouts(state, viewer), shops: offWatcher(state, viewer) ? [] : viewShops(state, viewer), reactions: viewReactions(state, viewer), prompt: viewPrompt(state, viewer), waiting: orNone(viewWaiting(state, viewer)) };
+  return withPartyView(state, () => ({ handouts: viewHandouts(state, viewer), shops: offWatcher(state, viewer) ? [] : viewShops(state, viewer), reactions: viewReactions(state, viewer), prompt: viewPrompt(state, viewer), waiting: orNone(viewWaiting(state, viewer)) }));
 }
 // An empty list is not sent at all, so a player who waits on nothing is sent what they were sent before the tray (and no field named for waiting).
 const orNone = (list) => (list.length ? list : undefined);
@@ -360,7 +360,8 @@ const hiddenIds = (state) => new Set(Object.keys(state.entities).filter((id) => 
 // An open Short Rest: only the creatures of it that the party knows of (#1238).
 const restField = (state) => (Array.isArray(state.restOpen?.ids) ? { restOpen: { ids: state.restOpen.ids.filter((id) => typeof id === 'string' && Object.hasOwn(state.entities, id) && classify(state, id) === 'open') } } : {});
 
-export function playerView(state) {
+export const playerView = (state) => withPartyView(state, () => playerViewOf(state));
+function playerViewOf(state) {
   const entities = {}, hidden = hiddenIds(state), alias = zoneAliases(state);
   for (const [id, e] of Object.entries(state.entities)) {
     const c = classify(state, id);
@@ -766,6 +767,9 @@ export function viewEvents(events, state, viewer) {
   if (isDM(viewer)) return events;
   // A player whose characters are in another place, with the table rule `watching: 'off'`, is told the table's out-of-character talk and what is shown
   // to them, and nothing of the place in play.
+  return withPartyView(state, () => viewEventsFor(events, state, viewer));
+}
+function viewEventsFor(events, state, viewer) {
   return inOrder(viewEventsOf(offWatcher(state, viewer) ? events.filter((ev) => (ev?.type === 'say' && (ev.as === null || (ev.far === true && Array.isArray(ev.to) && typeof viewer?.userId === 'string' && ev.to.includes(viewer.userId)))) || ev?.type === 'handoutShown') : events, state, viewer));
 }
 // Every event a player is sent has its fields in one fixed order (#779): keys sorted, recursively, in plain string order;
