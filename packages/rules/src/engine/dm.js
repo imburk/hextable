@@ -166,7 +166,7 @@ export const handlers = {
   joinFight(s, a, ctx, ev) {
     ctx.role === 'dm' || fail('Only the DM can bring the others into the fight.');
     s.encounter || fail('There is no fight to join.');
-    a.who === undefined || (Array.isArray(a.who) && a.who.every((id) => s.entities[id]?.side === 'party')) || fail('Name party members to bring in.');
+    a.who === undefined || (Array.isArray(a.who) && a.who.every((id) => typeof id === 'string' && Object.hasOwn(s.entities, id) && s.entities[id].side === 'party')) || fail('Name party members to bring in.');
     const { joined, refused } = bringIn(s, a.who, ev);
     joined.length || refused.length || fail('Everyone in the party is in the fight already.');
   },

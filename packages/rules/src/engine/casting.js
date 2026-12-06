@@ -1498,7 +1498,7 @@ function castSpell(s, a, ctx, ev, item) {
     const zoneDef = sp.def.zone;
     if (a.spare !== undefined) {
       zoneDef?.spare || fail(`${sp.name} spares nobody by choice.`);
-      (Array.isArray(a.spare) && a.spare.length <= 100 && a.spare.every((id) => typeof id === 'string' && s.entities[id])) || fail('Name the creatures it spares.');
+      (Array.isArray(a.spare) && a.spare.length <= 100 && a.spare.every((id) => typeof id === 'string' && Object.hasOwn(s.entities, id))) || fail('Name the creatures it spares.');
     }
     // Who or what it is aimed at. A spell aimed at creatures takes `target` (one) or `targets`.
     const slot = item ? item.level : ritual ? sp.level : sp.level > 0 ? (via?.freeCast.level ?? a.slot ?? sp.level) : 0;      // a free cast at a level (`freeCast.level`) is as from a slot of it

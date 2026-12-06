@@ -429,7 +429,7 @@ export const handlers = {
       // As for a spell's zone, the user may name creatures it leaves alone (`a.spare`), where the zone says it spares.
       if (a.spare !== undefined) {
         zoneDef.spare || fail(`${f.name} spares nobody by choice.`);
-        (Array.isArray(a.spare) && a.spare.length <= 100 && a.spare.every((id) => typeof id === 'string' && s.entities[id])) || fail('Name the creatures it spares.');
+        (Array.isArray(a.spare) && a.spare.length <= 100 && a.spare.every((id) => typeof id === 'string' && Object.hasOwn(s.entities, id))) || fail('Name the creatures it spares.');
       }
     }
 
