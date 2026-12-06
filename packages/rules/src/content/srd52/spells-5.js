@@ -426,7 +426,7 @@ export const spells5 = [
     kinds: ["control", "utility"],
     roll: "save:str",
     tier: "assist", checked: true,
-    text: "The caster moves a creature by thought (Strength save) up to 30 feet, to a space the caster names, and it is Restrained until the end of the caster's next turn; for up to 10 minutes of Concentration a Magic action on a later turn does it again, to the same creature or another one in range that the caster sees. The engine runs all of that: the save, the move to a space on the ground, the Restrained condition (made new when the same creature is moved again) and the end of the hold on a creature the caster turns away from. The DM runs the object part, lifting a creature into the air and fine control.",
+    text: "The caster moves a creature by thought (Strength save) up to 30 feet, to a space the caster names, and it is Restrained until the end of the caster's next turn. For up to 10 minutes of Concentration, a Magic action on a later turn does it again to the same creature or another in range, which lets go of the first. The engine runs all of that; the DM runs objects, lifting a creature into the air and fine control.",
   },
   {
     id: "telepathic-bond", name: "Telepathic Bond", source: "SRD 5.2.1",
