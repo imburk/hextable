@@ -12,7 +12,7 @@
 import { BRANCHES, COLOURS, SIZES, SPELL_KINDS, SPELL_ROLLS, STEPS } from './content/schema.js';
 import { roll } from './rng.js';
 import { srcOf } from './homebrew.js';
-import { effectsOf, endEffect, endNoCast, lowerMaxHp, release, startEffect, useUp } from './durations.js';
+import { effectsOf, endEffect, endNoCast, lowerMaxHp, release, startEffect, turnKey, useUp } from './durations.js';
 import { controlWater } from './tides.js';
 import { apart, FT } from './space.js';
 
@@ -897,6 +897,12 @@ function exec(s, ev, kit, f, step, at) {
       const p = fx && Number.isFinite(f.src.dc) ? fx.parts.slice(n).find((q) => q.target === t.id && q.cond === step.condition) : null;
       if (p) { p.escape = { skill: step.escape.skill, ends: step.escape.ends, ...(step.escape.helpers ? { helpers: step.escape.helpers } : {}) }; fx.escapeDc = f.src.dc; }
       return;
+    }
+    // A later action of the same lasting effect puts the condition on a creature it already holds (Telekinesis, #1376: "Restrained until the end of your next turn", again): the part it has is made new, so the condition
+    // lasts to the end of the caster's next turn from now and the creature has the one part, not two. Only where the part ends at a turn's end, which skips the turn it was made in (durations.js `boundaryRun`).
+    if (step.ends?.on === 'turnEnd' && f.src.fx && t.cond[step.condition]) {
+      const live = effectsOf(s).find((x) => x.id === f.src.fx)?.parts.find((p) => p.target === t.id && p.cond === step.condition && !p.ended && p.ends?.on === 'turnEnd' && p.ends.of === step.ends.of);
+      if (live) { live.born = turnKey(s); return; }
     }
     return kit.condition(s, t, step.condition, ev, f, step);
   }

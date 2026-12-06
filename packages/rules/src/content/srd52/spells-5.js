@@ -419,13 +419,14 @@ export const spells5 = [
     duration: "10 minutes", concentration: true, ritual: false,
     target: {"creature":{"count":1}},
     effects: [
-      {"save":"str","onFail":[{"move":30,"dir":"chosen","largest":"huge"},{"condition":"restrained","largest":"huge","ends":{"on":"turnEnd","of":"source"}}]},
-      {"manual":"Telekinesis lasts up to 10 minutes of Concentration. On each later turn the caster uses a Magic action on one creature or object in range, seen: the creature part again (the DM runs it, with the same Strength save), or the object part. Object: a Huge or smaller object that is not worn or carried moves automatically up to 30 feet within range; a worn or carried one needs its bearer to fail a Strength save. A creature lifted into the air is suspended there and falls at the end of the caster's next turn unless the caster uses this on it again and it fails the save (the engine moves it only along the ground). The caster can also exert fine control over objects, such as simple manipulations. The DM runs these."}
+      {"save":"str","onFail":[{"move":30,"dir":"chosen","largest":"huge"},{"condition":"restrained","largest":"huge","ends":{"on":"turnEnd","of":"source","keeps":true}}]},
+      {"manual":"Telekinesis, the parts the engine does not run. On a later turn the caster may use the Magic action on an object instead: a Huge or smaller object that is not worn or carried moves automatically up to 30 feet within range, and one that is worn or carried needs its bearer to fail a Strength save. A creature lifted into the air is suspended there and falls at the end of the caster's next turn unless the caster uses this on it again and it fails the save (the engine moves a creature only along the ground). The caster can also exert fine control over objects, such as simple manipulations. The DM runs these."}
     ],
+    again: {"time":"action","aim":"new"},
     kinds: ["control", "utility"],
     roll: "save:str",
     tier: "assist", checked: true,
-    text: "The caster moves a creature by thought (Strength save) up to 30 feet, to a space the cast names, and it is Restrained until the end of the caster's next turn; the effect can be used again as a Magic action on later turns for up to 10 minutes. The engine runs the first cast on a creature: the save, the move to a space on the ground and the Restrained condition. The DM runs the later turns, lifting a creature into the air, objects and fine control.",
+    text: "The caster moves a creature by thought (Strength save) up to 30 feet, to a space the caster names, and it is Restrained until the end of the caster's next turn; for up to 10 minutes of Concentration a Magic action on a later turn does it again, to the same creature or another one in range that the caster sees. The engine runs all of that: the save, the move to a space on the ground, the Restrained condition (made new when the same creature is moved again) and the end of the hold on a creature the caster turns away from. The DM runs the object part, lifting a creature into the air and fine control.",
   },
   {
     id: "telepathic-bond", name: "Telepathic Bond", source: "SRD 5.2.1",

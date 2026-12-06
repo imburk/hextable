@@ -2393,7 +2393,7 @@ Numbers compared with `reference/srd52/srd52-flow.txt` (Telekinesis 31380: level
 
 | Spell | Before | After | What the DM still does |
 |---|---|---|---|
-| Telekinesis | manual | assist | the Magic action on later turns (the creature again, or the object part), lifting a creature so it hangs in the air and falls, fine control of objects |
+| Telekinesis | manual | assist | the object part of the Magic action on later turns, lifting a creature so it hangs in the air and falls, fine control of objects (the creature part again: #1376) |
 
 **Vocabulary.** A `move` step takes a third `dir`, `"chosen"`: the target goes to the space the cast names. `largest` works as for push and pull (a bigger creature is passed over, with a note).
 
@@ -2404,6 +2404,17 @@ Numbers compared with `reference/srd52/srd52-flow.txt` (Telekinesis 31380: level
 **A creature the caster's side does not know of on the space** (#911 review). The cast is refused only for an occupant the caster knows of. At the move, a teleport's rule holds, with what the mover's side knows counted too (`step.by`): the target lands on the named space, as on a bare cell, and the DM alone is told to settle it. A twin() scenario holds it.
 
 **Gaps.** The client's aim for `hex` (DEBT T115).
+
+#### Build notes: Telekinesis's later turns (#1376)
+
+The SRD 5.2.1 sentences the entry is built to (`reference/srd52/srd52-flow.txt`, 31380): "When you cast the spell and as a Magic action on your later turns before the spell ends, you can exert your will on one creature or object that you can see within range, causing the appropriate effect below. You can affect the same target round after round or choose a new one at any time. If you switch targets, the prior target is no longer affected by the spell." And, for a creature: "Until the end of your next turn, the creature has the Restrained condition, and if you lift it into the air, it is suspended there. It falls at the end of your next turn unless you use this option on it again and it fails the save."
+
+1. **The later action is the existing `again` form**, data only for its shape: `again: { time: "action", aim: "new" }` (a Magic action, `magicBar` and Action Surge as for Eyebite). A new aim of the spell's own `target`: one creature in range that the caster sees, the same one or another.
+2. **The space (`casting.js` `againSpell`).** The cast's `chosenSpot` is asked of the later action too: `hex` must be given and suit the creature, judged before the action is spent, in the same words as a cast's, and the space goes to the steps as `src.to`. Without it the move would be handed to the DM, as a cast with no `hex` is.
+3. **Restrained's end.** Two things were found. (a) The cast's Restrained part had `ends: { on: "turnEnd", of: "source" }` and nothing else, so when it ended at the end of the caster's next turn the effect had no part left and ended with it, Concentration included ("nothing is left of it"): the spell lasted a round. The part now has `keeps: true` (as Eyebite's and Heat Metal's), and the spell goes on. (b) A creature that already had Restrained from the same effect got no new part (`rolls.js` `alsoHeld` adds a part only when the effect has none for it), so the hold ended at the end of the turn after the cast, not the turn after the later action. `effects.js`, at a `condition` step with `ends.on: "turnEnd"` run for a creature the same effect already holds, makes that part new (`born` is the turn now being taken) instead of adding one: the hold lasts to the end of the caster's next turn from this action, is not ended at the end of the turn it was renewed in (`durations.js` `boundaryRun` skips a part born in the turn), and the creature has the one part. A later action the creature saves against renews nothing: the old hold ends when it was to, as the SRD says ("unless you use this option on it again and it fails the save").
+4. **Switching targets.** A later action at another creature ends the effect's live parts on every creature not now aimed at, with the usual `condEnd`; the spell and the caster's Concentration go on (`keeps`). The creature stays where it was put.
+5. **The `manual` step** says only what the engine does not run: the object part, lifting a creature into the air (it hangs and falls), and fine control. An `again` spell may hold a `manual` step beside its steps; it is handed over with each later action, as for the cast.
+6. **Refusals** (out of range, not seen, no space or a bad one, no action, a different caster, Concentration ended) change nothing, byte for byte. A creature the party does not know of is refused to a player as a creature that is not there. `packages/rules/test/telekinesis-again.test.js`, on hexes and on squares.
 
 
 #### Build notes: manual spells B5a, Hit Point gates (amendment, #786, #907)
