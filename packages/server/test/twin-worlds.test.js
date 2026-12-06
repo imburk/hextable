@@ -24,7 +24,7 @@ import { layLine } from "../../rules/src/engine/world.js";
 import { gridOf } from "../../rules/src/grid.js";
 import { rand } from "../../rules/src/rng.js";
 import { unknown } from "../../rules/src/vision.js";
-import { playerView } from "../../rules/src/view.js";
+import { playerView, viewShops } from "../../rules/src/view.js";
 import { describe, diffStreams, twin, twinRun } from "./twin.js";
 
 // ---- an outline (#1285): Faerie Fire's colour is sent with an object the party is sent while it is in view, and only then ----
@@ -6236,3 +6236,42 @@ test("beacon of hope (twin): a hidden creature's healing at its highest under it
   assert.ok(ward.hidden, "and the creature is still unknown to the party");
   assert.ok(!JSON.stringify(r.hidden.raw.Pat).includes("at its highest"), "no player is told of it");
 });
+
+// ---- shops under watching off (#1379, code review B1): a shop of the place in play, shown to all or to the parked player alone, is in nothing a
+// player whose characters are all parked is sent while the table rule `watching` is off. The server once laid the shops over the shared view
+// without the off-watcher test `view()` has, and sent them.
+for (const to of ["all", "sam"]) {
+  test(`travel: under watching off, a shop of the place in play shown to ${to === "all" ? "all" : "the parked player"} is in nothing the parked player is sent`, () => {
+    const dir = mkdtempSync(join(tmpdir(), "hextable-twin-"));
+    dirs.push(dir);
+    const store = (w) => w.state.shops.find((x) => x.name === "TAVERN-STORE").id;
+    const { plain, hidden } = twin({
+      players: ["Sam"],
+      tables: () => worldAssets(() => createAssets({ dir })),
+      mask: (w) => Object.values(w.t.world?.assets ?? {}).map((a) => a.id),
+      setup(w) {
+        w.dm.say({ t: "world", pack: riverPack() });
+        assert.equal(w.last("dm", "error")?.error, undefined);
+        for (const id of ["cleric", "wizard"]) w.state.entities[id].owner = w.ids.Sam;
+        w.must({ type: "loadMap", node: "keep", entry: "gate" });
+        w.must({ type: "loadMap", node: "tavern", entry: "door", who: ["fighter", "rogue"] });       // the cleric and the wizard stay at the keep
+        w.must({ type: "setting", key: "watching", value: "off" });
+        w.must({ type: "market", add: market(false) });
+        w.must({ type: "openShop", kind: "store", market: "port-goods", template: "outfitter", name: "TAVERN-STORE" });
+      },
+      steps: [
+        { by: "dm", act: { type: "advanceTime", minutes: 5 } },
+        { by: "dm", act: { type: "give", actor: "fighter", coins: { gp: 5 } } },
+        { by: "dm", act: (w) => ({ type: "buy", actor: "fighter", shop: store(w), line: "rope" }) },
+        { by: "Sam", send: { t: "sync" } },
+        { by: "Sam", act: { type: "say", as: null, text: "Anything new?" } },
+      ],
+    }, (w) => w.must({ type: "showShop", shop: store(w), to: to === "all" ? "all" : [w.ids.Sam] }));
+    // The hidden case happened: the shop is shown to Sam by its own rule, and only the table rule keeps it from him.
+    const ctx = { role: "player", userId: hidden.w.ids.Sam };
+    assert.deepEqual(viewShops(hidden.w.state, ctx).map((x) => x.name), ["TAVERN-STORE"], "the shop is shown to the parked player");
+    assert.deepEqual(viewShops(plain.w.state, ctx), [], "and in the plain world to nobody");
+    assert.equal(hidden.raw.Sam.findLast((m) => m.t === "update" && m.state)?.state.watching.mode, "off", "Sam watches, with the rule off");
+    assert.ok(!JSON.stringify(hidden.raw.Sam).includes("TAVERN-STORE"), "its name reaches him in nothing");
+  });
+}
