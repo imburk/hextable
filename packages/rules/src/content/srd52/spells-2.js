@@ -336,7 +336,11 @@ export const spells2 = [
     effects: [
       {"damage": "2d8", "type": "fire"},
       {"save": "con",
-        "onFail": [{"manual": "Heat Metal: the creature drops the red-hot object if it can (the DM moves it to the ground). If it holds or wears the object and cannot drop it (worn armour), it does not, and has Disadvantage on attack rolls and ability checks until the start of the caster's next turn: the DM applies that."}],
+        "onFail": [
+          {"modifier": {"on": "attack.roll", "op": "disadvantage"}, "ends": {"on": "turnStart", "of": "source", "keeps": true}},
+          {"modifier": {"on": "check", "op": "disadvantage"}, "ends": {"on": "turnStart", "of": "source", "keeps": true}},
+          {"manual": "Heat Metal: the creature failed its Constitution save, so it drops the red-hot object if it can (the DM moves it to the ground). The engine cannot tell which object the caster chose or whether the creature can let go of it, so it gives the creature the Disadvantage on attack rolls and ability checks until the start of the caster's next turn that a creature which does not drop the object has (worn armour cannot be dropped). If the creature did drop it (a weapon it could let go of), it has no Disadvantage: the DM ends Heat Metal on that creature alone (the endEffect action with its target), and the spell goes on."}
+        ],
         "onSuccess": [
           {"modifier": {"on": "attack.roll", "op": "disadvantage"}, "ends": {"on": "turnStart", "of": "source", "keeps": true}},
           {"modifier": {"on": "check", "op": "disadvantage"}, "ends": {"on": "turnStart", "of": "source", "keeps": true}},
@@ -348,7 +352,7 @@ export const spells2 = [
     kinds: ["damage", "control"],
     roll: "save:con",
     tier: "assist", checked: true,
-    text: "A manufactured metal object glows red-hot: the creature holding or wearing it (the target) takes 2d8 fire and makes a Constitution save or drops it; if it keeps it, it has Disadvantage on attack rolls and ability checks until the start of the caster's next turn. The engine does the first hit and what follows from the save; the DM runs the object and other creatures touching it. On later turns the caster repeats the heat with a Bonus Action (the again action).",
+    text: "A manufactured metal object glows red-hot: the creature holding or wearing it (the target) takes 2d8 fire and makes a Constitution save or drops it if it can; if it keeps it, it has Disadvantage on attack rolls and ability checks until the start of the caster's next turn. The engine does the first hit and gives that Disadvantage after the save either way; if a creature that failed could drop the object, the DM moves it and ends the Disadvantage on that creature. The DM runs the object and others touching it. Later turns: a Bonus Action repeats the heat (the again action).",
   },
   {
     id: "hold-person", name: "Hold Person", source: "SRD 5.2.1",

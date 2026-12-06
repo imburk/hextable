@@ -190,7 +190,10 @@ export const HOOKS = ['check', 'save', 'attack.roll', 'attack.received', 'damage
   'breath',
   // `leap`: `{ on: 'leap', op: 'set', value: <feet> }`, a modifier step: once on each of its turns the creature may leap up to `value` feet for 10 feet of movement (Jump);
   // engine/movement.js `leap` reads it through modifiers.js `leapOf`. docs/specs/rules-expansion.md, "Build notes: wave 4 part 8".
-  'leap'];
+  'leap',
+  // `healing` (#1367, Beacon of Hope: "regains the maximum number of Hit Points possible from any healing"): only a modifier step `{ on: 'healing', op: 'max' }`, with no value: while the effect lasts, healing
+  // dice the creature regains Hit Points from count at their highest (the bonus is added as rolled); engine/rolls.js `heal` reads it through modifiers.js `healsMax`. docs/specs/rules-expansion.md, "Build notes: Beacon of Hope and Heat Metal (#1367)".
+  'healing'];
 export const OPS = ['add', 'set', 'min', 'max', 'advantage', 'disadvantage', 'autoFail', 'autoSucceed', 'resist', 'vulnerable', 'immune', 'crit',
   // `floor`: a d20 rolled lower than `value` counts as `value` (Reliable Talent, on checks).
   'floor',
@@ -351,6 +354,8 @@ function lintModifier(m, say, rolledOk = false, stepOk = false) {      // `rolle
   // `deny` (Faerie Fire, Starry Wisp, Shining Smite: "can't benefit from the Invisible condition"): only `{ on: 'invisible', op: 'deny' }`, as a modifier step, on the creature that is denied.
   if (m.on === 'invisible' && !((m.op === 'immune' && Object.keys(m).length === 2) || (m.op === 'deny' && stepOk && Object.keys(m).length === 2))) say('a modifier on invisible is `{ on: "invisible", op: "immune" }` (the creature sees Invisible creatures and objects as if they were visible) or, as a modifier step, `{ on: "invisible", op: "deny" }` (the creature gets no benefit from the Invisible condition while the effect lasts)');
   if (m.op === 'deny' && m.on !== 'invisible') say('`deny` is for the hook invisible: `{ on: "invisible", op: "deny" }`');
+  // `healing` (#1367, Beacon of Hope): only a modifier step `{ on: 'healing', op: 'max' }`: healing dice count at their highest while the effect lasts.
+  if (m.on === 'healing' && !(stepOk && m.op === 'max' && Object.keys(m).length === 2)) say('a modifier on healing is a modifier step `{ on: "healing", op: "max" }`: healing the creature regains counts its dice at their highest while the effect lasts');
   // `leap` (Jump): only a modifier step `{ on: 'leap', op: 'set', value: <5 to 40 feet, a multiple of 5> }`.
   if (m.on === 'leap' && !(stepOk && m.op === 'set' && Number.isInteger(m.value) && m.value >= 5 && m.value <= 40 && m.value % 5 === 0 && Object.keys(m).length === 3)) say('a modifier on leap is a modifier step `{ on: "leap", op: "set", value: <5 to 40 feet, a multiple of 5> }`: once on each of its turns the creature may leap that far for 10 feet of movement');
   // `mul` (Haste): only a modifier step `{ on: 'speed', op: 'mul', value: 2 }`: every Speed the creature has is doubled for as long as the effect lasts.
@@ -373,7 +378,7 @@ function lintModifier(m, say, rolledOk = false, stepOk = false) {      // `rolle
   const ownSpeed = !!m.value && typeof m.value === 'object' && !Array.isArray(m.value) && m.value.speed === 1 && Object.keys(m.value).length === 1 && ['speed.fly', 'speed.climb', 'speed.swim'].includes(m.on) && m.op === 'set' && stepOk;      // a spell's modifier step only: a species' is baked to a number first, a monster's trait may not
   const numeric = rolled || ownSpeed || typeof m.value === 'number' || (m.value && typeof m.value.perLevel === 'number');
   const dice = m.op === 'add' && typeof m.value === 'string' && /^[+-]?\d+d\d+([+-]\d+)?$/.test(m.value);
-  if (['add', 'set', 'min', 'max'].includes(m.op) && !numeric && !dice) say(`modifier op "${m.op}" needs a number in \`value\`${m.op === 'add' ? ' (or dice like 1d4)' : ''}`);
+  if (['add', 'set', 'min', 'max'].includes(m.op) && !numeric && !dice && m.on !== 'healing') say(`modifier op "${m.op}" needs a number in \`value\`${m.op === 'add' ? ' (or dice like 1d4)' : ''}`);
   if (m.types !== undefined && !(Array.isArray(m.types) && m.types.every((t) => DAMAGE_TYPES.includes(t) || t === 'chosen'))) say('`types` must be a list of damage types (or "chosen")');
   // `scope` limits a check or a save to one skill or ability; "chosen" is the caster's choice.
   if (m.scope !== undefined) {
