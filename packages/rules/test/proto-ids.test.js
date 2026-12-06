@@ -19,12 +19,9 @@ const MORE = ["toString", "hasOwnProperty", "valueOf"];
 // The fields that name creatures (engine.js, CREATURE_FIELDS), and those of them that are lists.
 const CREATURE_FIELDS = ["actor", "target", "entity", "targets", "spare", "ids", "order", "deliver", "who"];
 const LISTS = ["targets", "spare", "ids", "order"];
-// Where such a field is not a creature of the map in play, and its handler answers instead (engine.js, dispatch): `order` is a word for
-// a companion's turn or a command; for the DM, `who` is a word for Glyph of Warding (`cast`), and a creature of any place for `sigil`
-// and for `place` with a `node` (as its `actor` is).
-const elsewhere = (role, a, k) => (k === "order" && (a.type === "companionOrder" || a.type === "command"))
-  || (role === "dm" && k === "who" && (a.type === "cast" || a.type === "sigil"))
-  || (role === "dm" && (k === "who" || k === "actor") && a.type === "place" && a.node !== undefined);
+// Where such a field is not a creature, and its handler answers instead (engine.js, dispatch): `order` is a word for a companion's turn
+// or a command.
+const elsewhere = (role, a, k) => k === "order" && (a.type === "companionOrder" || a.type === "command");
 
 // ----- what must not change outside the game -----
 const SHARED = [["Object.prototype", Object.prototype], ["Object", Object], ["Function.prototype", Function.prototype], ["Array.prototype", Array.prototype], ["String.prototype", String.prototype],
@@ -209,6 +206,9 @@ const TEMPLATES = [
   { type: "stepAway", user: "u1" },
   { type: "water", level: "x", region: "x", surface: 5 },
   { type: "endTurn", actor: "wizard" },
+  { type: "spawn", monster: "goblin-warrior", at: { q: -3, r: 3 } },
+  { type: "spawn", monster: "goblin-warrior", at: { q: -3, r: 3 }, slot: 3, caster: "wizard" },
+  { type: "feature", actor: "wizard", feature: "wild-shape", form: "wolf" },
 ];
 const byType = new Map(ACTION_TYPES.map((type) => [type, [{ type }, { type, actor: "wizard" }]]));
 for (const t of TEMPLATES) byType.get(t.type)?.push(t);
@@ -246,7 +246,9 @@ test("a name every object has, in a field that names creatures, is no creature: 
       for (const v of bare ? (role === "dm" ? [...NAMES, ...MORE] : NAMES) : NAMES.flatMap((n) => forms(n).slice(0, 3))) {
         const a = { ...structuredClone(tpl), [k]: v }, r = play(w, a, ctx);
         tried++;
-        if (!elsewhere(role, a, k) && !(r.ok === false && r.error === "No such creature.")) wrong.push(`${role} ${say(a)}: ${say(r).slice(0, 120)}`);
+        // `prototype` is on no plain object: to a player it is an id that is nothing; to the DM, whose handler answers for such an id, it need only be harmless.
+        const named = role === "player" || [v].flat().some((n) => n in {});
+        if (named && !elsewhere(role, a, k) && !(r.ok === false && r.error === "No such creature.")) wrong.push(`${role} ${say(a)}: ${say(r).slice(0, 120)}`);
       }
     }
     unchanged(w, `${role} ${type}`);
@@ -271,7 +273,7 @@ for (const [role, ctx, fight] of [["dm", DM, false], ["dm", DM, true], ["player"
         if (seen.has(key)) continue;
         seen.add(key);
         for (const k of reads(w, structuredClone(tpl), ctx)) {
-          if (CREATURE_FIELDS.includes(k) && !elsewhere(role, tpl, k)) continue;      // refused before the handler: the test above
+          if (CREATURE_FIELDS.includes(k) && !elsewhere(role, tpl, k)) continue;      // the test above plays those
           for (const name of NAMES) for (const v of forms(name)) {
             play(w, { ...structuredClone(tpl), [k]: v }, ctx);
             tried++;
@@ -308,6 +310,19 @@ test("the DM tools that wrote to Object.prototype are refused, and nothing is wr
   assert.equal(JSON.stringify(s), before);
 });
 
+test("a name every object has is no monster, condition or spell either", () => {
+  const s = base(false), before = JSON.stringify(s);
+  for (const name of [...NAMES, ...MORE]) {
+    assert.equal(apply(s, { type: "spawn", monster: name, at: { q: -3, r: 3 } }, DM).error, "Unknown monster.", name);
+    assert.equal(apply(s, { type: "condition", actor: "wizard", condition: name, on: true }, DM).error, "Unknown condition.", name);
+    assert.equal(apply(s, { type: "condition", actor: "wizard", condition: name, on: false }, DM).error, "Unknown condition.", name);
+    assert.equal(apply(s, { type: "save", who: ["wizard"], ability: "dex", dc: 40, condition: name }, DM).error, "Unknown condition.", name);
+    assert.equal(apply(s, { type: "cast", actor: "wizard", spell: name }, DM).ok, false, name);
+  }
+  assert.equal(JSON.stringify(s), before);
+  assert.deepEqual(spoiled(), []);
+});
+
 test("valid ids are answered as before: the DM's tools still work on a creature that is there, and on what is not a creature of the map in play", () => {
   const s = base(false);
   ok(apply(s, { type: "reveal", actor: "m2", hidden: true }, DM));
@@ -316,7 +331,7 @@ test("valid ids are answered as before: the DM's tools still work on a creature 
   assert.equal(s.entities.wizard.ac, 19);
   ok(apply(s, { type: "marchingOrder", order: ["wizard", "cleric"] }, DM));
   ok(apply(s, { type: "save", who: ["wizard", "cleric"], ability: "dex", dc: 12 }, DM));
-  // An id that is nothing, and one that is not a string, are the DM's "No such creature." too.
+  // An id that is nothing (the handler's answer, as before), and one that is not a string, are the DM's "No such creature." too.
   for (const v of ["m99", 7, { id: "wizard" }, [["wizard"]]]) assert.equal(apply(s, { type: "setAc", actor: v, ac: 12 }, DM).error, "No such creature.", say(v));
   // Glyph of Warding's `who` is a word, not a creature: the DM's cast is not refused for it.
   const g = ok(apply(s, { type: "spawn", monster: "goblin-warrior", at: { q: -3, r: 3 }, name: "Gob" }, DM)).events[0].id;

@@ -1409,7 +1409,7 @@ function imbueFor(s, e, sp, a, targets, ctx) {
 function castSpell(s, a, ctx, ev, item) {
     const e = ent(s, a.actor); control(s, e, ctx);
     confusedOnly(s, e, 'cast a spell');
-    let sp = SPELLS[a.spell];
+    let sp = Object.hasOwn(SPELLS, a.spell) ? SPELLS[a.spell] : undefined;      // an own entry only: `SPELLS['__proto__']` is no spell (#1378)
     if (item) for (const k of ['via', 'slot', 'metamagic', 'empower', 'overchannel', 'repel', 'ritual']) a[k] === undefined || fail(`"${k}" is not for a spell cast from ${item.name}.`);
     // Cast through a feature (`a.via`, a feature with `freeCast`: Divine Intervention): any spell
     // of its list up to its level, prepared or not, with no slot, as part of the feature's action,

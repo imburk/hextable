@@ -123,9 +123,10 @@ export const handlers = {
   // creature (the DM may bond it), the same as a summoned one but for the bond (docs/specs/companions.md, C3).
   spawn(s, a, ctx, ev) {
     ctx.role === 'dm' || fail('Only the DM can add creatures.');
-    const block = CONTENT.summons[a.monster];
+    // Own entries only (#1378): `CONTENT.summons.constructor` is the `Object` function, not a summon block, and `MONSTERS['__proto__']` is no monster.
+    const block = Object.hasOwn(CONTENT.summons, a.monster) ? CONTENT.summons[a.monster] : undefined;
     for (const k of ['slot', 'variant', 'kind', 'caster']) block || a[k] === undefined || fail(`"${k}" is for a summon block.`);
-    let tpl = MONSTERS[a.monster], type;
+    let tpl = Object.hasOwn(MONSTERS, a.monster) ? MONSTERS[a.monster] : undefined, type;
     if (block) {
       (Number.isInteger(a.slot) && a.slot >= block.level && a.slot <= 9) || fail(`${block.id} is made by a spell of level ${block.level} to 9: give its \`slot\`.`);
       !block.variants || block.variants.includes(a.variant) || fail(`Choose one of: ${block.variants.join(', ')}.`);
@@ -317,7 +318,7 @@ export const handlers = {
   condition(s, a, ctx, ev) {
     ctx.role === 'dm' || fail('Only the DM can set conditions.');
     const e = ent(s, a.actor), def = conditionDef(a.condition);
-    (def && CONTENT.conditions[a.condition]) || fail('Unknown condition.');
+    (def && Object.hasOwn(CONTENT.conditions, a.condition)) || fail('Unknown condition.');
     if (a.on === false) {
       e.cond[a.condition] || fail(`${e.name} isn't ${def.name}.`);
       delete e.cond[a.condition];
@@ -385,7 +386,7 @@ export const handlers = {
     }
     if (a.condition !== undefined) {
       const def = typeof a.condition === 'string' ? conditionDef(a.condition) : null;
-      (def && CONTENT.conditions[a.condition]) || fail('Unknown condition.');
+      (def && Object.hasOwn(CONTENT.conditions, a.condition)) || fail('Unknown condition.');
     }
     (a.magic === undefined || typeof a.magic === 'boolean') || fail('`magic` is true or false: whether the effect is a spell or other magic (Magic Resistance).');
     const r = dmg ? roll(s, dmg.dice) : null;

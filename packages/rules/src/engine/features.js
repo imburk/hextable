@@ -783,7 +783,7 @@ function shapeShift(s, e, f, act, a, ev) {
     leaveForm(e);
     return ev.push({ type: 'form', id: e.id, form: null });
   }
-  const F = act.form, m = typeof a.form === 'string' ? CONTENT.monsters[a.form] : null, tpl = m && MONSTERS[a.form];
+  const F = act.form, m = typeof a.form === 'string' && Object.hasOwn(CONTENT.monsters, a.form) ? CONTENT.monsters[a.form] : null, tpl = m && Object.hasOwn(MONSTERS, a.form) ? MONSTERS[a.form] : null;
   tpl || fail('No such creature.');
   // A form a subclass names (`form.forms`, addition J) is allowed whatever its type and rating; any other is of a type the feature takes (`types`, with those a subclass added),
   // within its rating: the feature's own, or the rating a subclass gave an added type alone (`form.typeMaxCr`).

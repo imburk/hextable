@@ -131,11 +131,6 @@ function look(s, ev) {
 // familiar, stage C5c; `dismiss` and `recall` look at their `id` in companions.js, as `companionOrder` does.)
 const CREATURE_FIELDS = ['actor', 'target', 'entity', 'targets', 'spare', 'ids', 'order', 'deliver', 'who'];
 
-// The DM's fields that name something other than a creature of the map in play, which the check below leaves to the handler:
-// `cast`'s `who` (Glyph of Warding's is 'any' or 'foes'; engine/glyphs.js refuses anything else), `sigil`'s `who` and, with a `node`,
-// `place`'s `who` and `actor` (a creature of any place, parked ones too; engine/travel.js looks only at own entries).
-const dmNamesElsewhere = (a, k) => (k === 'who' && (a?.type === 'cast' || a?.type === 'sigil')) || ((k === 'who' || k === 'actor') && a?.type === 'place' && a.node !== undefined);
-
 // Run one action's handler. Also how a waiting action is run again when its reaction is answered.
 function dispatch(s, action, ctx, ev) {
   // To anyone but the DM a hidden creature does not exist. Answering "it's 40 ft away" or
@@ -143,14 +138,15 @@ function dispatch(s, action, ctx, ev) {
   // So every creature id a player sends, in any field that names creatures, must be one the party
   // knows of, and one that is not gets the very answer an id that is nothing gets, before anything
   // else is looked at (issue #136). tests/hidden-ids.test.js walks every field every handler reads.
-  // The DM's ids are checked too (#1378), without the test of what the party knows: each must be a string naming an own entry of
-  // `s.entities`. `s.entities['__proto__']` is `Object.prototype` and `s.entities.constructor` is the `Object` function, both truthy,
+  // The DM's ids are checked too (#1378), though not against what the party knows: each is a string, and none is a name every object
+  // answers to. `s.entities['__proto__']` is `Object.prototype` and `s.entities.constructor` is the `Object` function, both truthy,
   // and a DM tool that wrote to one (`reveal`, `claim`, `setAc`, `mend`) changed every object in the server process, on every table.
-  // tests/proto-ids.test.js plays every action type with those names in each field.
+  // An id of the DM's that names nothing at all is left to the handler, which answers as it always did (an open cast does not read
+  // its aim; Glyph of Warding's `who` is a word; `sigil` and `place` name creatures of parked places). tests/proto-ids.test.js plays
+  // every action type with those names in each field.
   const dm = ctx.role === 'dm';
   for (const k of CREATURE_FIELDS) {
     if (k === 'order' && (action?.type === 'companionOrder' || action?.type === 'command')) continue;    // there `order` is 'before' or 'after', or a command's words, not creatures; companionOrder's `id` is looked at in companions.js
-    if (dm && dmNamesElsewhere(action, k)) continue;
     const v = action?.[k];
     // A field that names creatures is an id or a flat list of ids, or it is not there (undefined or null). Anything else (a number, an object, a list inside a list,
     // a list with a non-id in it) is refused as an id that is nothing, before a handler can coerce it: `s.entities[['m15']]` is `s.entities.m15` (review of #532, H1).
@@ -159,7 +155,7 @@ function dispatch(s, action, ctx, ev) {
     if (!ids.every((id) => typeof id === 'string')) fail('No such creature.');
     for (const id of ids) {
       const e = Object.hasOwn(s.entities, id) ? s.entities[id] : null;
-      if (!e || (!dm && unknown(s, e))) fail('No such creature.');
+      if (dm ? !e && id in s.entities : !e || unknown(s, e)) fail('No such creature.');
     }
   }
   // Only a string type that is in the table is an action; anything else (no action, no type, a type
