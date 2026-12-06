@@ -130,3 +130,16 @@ test('applyArmourChoice off: a magic suit is only unequipped (no gear entry); a 
   const s = untrainedSuit(magic);
   assert.equal(s.item, 'i1'); const off = applyArmourChoice(magic, 'off'); assert.equal(off.items[0].equipped, false); assert.deepEqual(off.gear, magic.gear);
 });
+
+test('fitChronicle: a long report is cut so the whole action fits the server cap (4,096 bytes), even in multi-byte text; a short one is untouched', async () => {
+  const { fitChronicle, ACTION_MAX_BYTES } = await imp('importfg.js');
+  const make = (t) => ({ type: 'chronicle', title: 'Mira Testwell', text: t, tags: ['import'] });
+  const size = (a) => Buffer.byteLength(JSON.stringify(a));
+  const short = 'Short report.'; assert.equal(fitChronicle(make, short).text, short);
+  for (const unit of ['abcdefgh\n', 'éé ', '\u{1F409}x', '"\\q']) {
+    const a = fitChronicle(make, unit.repeat(8000 / unit.length + 1));
+    assert.ok(size(a) <= ACTION_MAX_BYTES, `${unit}: ${size(a)}`);
+    assert.match(a.text, /the rest is in the saved text file\]$/);
+    assert.ok(!/[\ud800-\udbff](?![\udc00-\udfff])/.test(a.text), 'no split surrogate');
+  }
+});

@@ -259,7 +259,13 @@ const foeName = (state, f) => (state.entities[f.id] ? seenName(state.entities[f.
 
 export function view(state, viewer) {
   if (isDM(viewer)) return state;
-  return { ...forViewer(playerView(state), state, viewer), handouts: viewHandouts(state, viewer), shops: offWatcher(state, viewer) ? [] : viewShops(state, viewer), reactions: viewReactions(state, viewer), prompt: viewPrompt(state, viewer), waiting: orNone(viewWaiting(state, viewer)) };
+  return { ...forViewer(playerView(state), state, viewer), ...viewOwn(state, viewer) };
+}
+// The part of a player's view that is theirs alone, laid over the party's shared view: their handouts, the shops shown to them (none to a
+// player who is off watching, `watching: 'off'`), their own creatures' standing instructions, a reaction question, and what they wait on.
+// The table server lays it over the shared view it keeps (server tables.js, stateFor), so `view()` and the server send the same (#1379).
+export function viewOwn(state, viewer) {
+  return { handouts: viewHandouts(state, viewer), shops: offWatcher(state, viewer) ? [] : viewShops(state, viewer), reactions: viewReactions(state, viewer), prompt: viewPrompt(state, viewer), waiting: orNone(viewWaiting(state, viewer)) };
 }
 // An empty list is not sent at all, so a player who waits on nothing is sent what they were sent before the tray (and no field named for waiting).
 const orNone = (list) => (list.length ? list : undefined);

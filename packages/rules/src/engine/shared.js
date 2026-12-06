@@ -50,7 +50,9 @@ export const spellStats = (e, s = null, spell = null) => {
 // A place on the map as an action names it: { q, r } whole numbers, and `z` (a height) only if it is a number. Anything else is
 // refused with a sentence before a handler reads it (#691): `null.q` and `undefined.q` are crashes, not refusals.
 export const spot = (h, what = 'a place on the map') => (h && typeof h === 'object' && !Array.isArray(h) && Number.isInteger(h.q) && Number.isInteger(h.r) && (h.z === undefined || Number.isFinite(h.z)) ? h : fail(`Name ${what}: a hex with whole-number q and r.`));
-export const ent = (s, id) => s.entities[id] || fail('No such creature.');
+// The creature an id names. Only an own entry is one: `s.entities['__proto__']` is `Object.prototype` and `s.entities.constructor`
+// is the `Object` function, and a handler that wrote to either would change every object in the process (#1378).
+export const ent = (s, id) => (Object.hasOwn(s.entities, id) ? s.entities[id] : fail('No such creature.'));
 // Who plays a creature: its own player, or for a companion (a creature with a `bond`; engine/companions.js,
 // docs/specs/companions.md, Decision 1) its master's player. A bonded creature has no `owner` of its own, so
 // a player still owns one creature, and a familiar goes to the DM and back with its master. null: the DM's.

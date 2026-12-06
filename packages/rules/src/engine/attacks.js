@@ -256,7 +256,7 @@ function preyFor(s, e, t, id) {
   const part = effectsOf(s).filter((fx) => fx.source === e.id && fx.spell === sp).flatMap((fx) => fx.parts).find((p) => !p.ended && p.target === e.id && p.against === t.id && p.modifier?.on === 'damage.dealt');
   part || fail(`${f.name} works on a creature ${e.name} has marked; ${t.name} is not.`);
   !s.encounter.flags[`prey:${e.id}`] || fail(`${e.name} has already used ${f.name} this turn.`);
-  const o = typeof id === 'string' ? s.entities[id] : null;
+  const o = typeof id === 'string' && Object.hasOwn(s.entities, id) ? s.entities[id] : null;      // an own entry only: `__proto__` is no creature (#1378)
   (o && !o.dead && o.id !== t.id && o.id !== e.id && !unknown(s, o)) || fail(`Name another creature for ${f.name}.`);
   canSee(s, e, o) !== 'no' || fail(`${e.name} can't see ${o.name}.`);
   apart(s, t, o) * FT <= f.markSpread.range || fail(`${o.name} is more than ${f.markSpread.range} ft from ${t.name}.`);

@@ -17,7 +17,7 @@ import { capTimeline, TIMELINE_CAP } from "../../rules/src/timeline.js";
 import { migrate as rawMigrate } from "../../rules/src/migrate.js";
 import { keyedRng } from "../../rules/src/rng.js";
 import { newGame } from "../../rules/src/scenario.js";
-import { forViewer as rawForViewer, playerView as rawPlayerView, view as rawView, viewEvents as rawViewEvents, viewHandouts as rawViewHandouts, viewShops as rawViewShops, viewPrompt as rawViewPrompt, viewReactions as rawViewReactions, viewWaiting as rawViewWaiting } from "../../rules/src/view.js";
+import { forViewer as rawForViewer, playerView as rawPlayerView, view as rawView, viewEvents as rawViewEvents, viewOwn as rawViewOwn } from "../../rules/src/view.js";
 import { forPlayers as packFilteredCopy, packForPlayer, packsMatch, PLAYER_PACK_KINDS, cleanPacks, usesIn, inUse, vetAdd, vetPacks, vetUpdate } from "../../rules/src/content/packs.js";
 import { installed, overlayOf, PackError, using } from "../../rules/src/content/registry.js";
 import { HOMEBREW_LIMITS } from "../../rules/src/content/schema.js";
@@ -202,11 +202,8 @@ export function createTables({ load = () => [], save = () => {}, loadHistory = (
     playerView: (t, state) => scoped(t, () => rawPlayerView(state)),
     forViewer: (t, base, state, ctx) => scoped(t, () => rawForViewer(base, state, ctx)),
     viewEvents: (t, events, state, ctx) => scoped(t, () => rawViewEvents(events, state, ctx)),
-    viewHandouts: (t, state, ctx) => scoped(t, () => rawViewHandouts(state, ctx)),
-    viewShops: (t, state, ctx) => scoped(t, () => rawViewShops(state, ctx)),
-    viewPrompt: (t, state, ctx) => scoped(t, () => rawViewPrompt(state, ctx)),
-    viewWaiting: (t, state, ctx) => scoped(t, () => rawViewWaiting(state, ctx)),
-    viewReactions: (t, state, ctx) => scoped(t, () => rawViewReactions(state, ctx)),
+    // A player's own part of their view (handouts, shops, reactions, prompt, waiting): the one rules view.js lays over the shared view in `view()`.
+    viewOwn: (t, state, ctx) => scoped(t, () => rawViewOwn(state, ctx)),
   };
   // ===== end of the scoped engine =====
   // Dice from a key the server made (docs/specs/hidden-information.md, section 7). `key` returning
@@ -347,10 +344,7 @@ export function createTables({ load = () => [], save = () => {}, loadHistory = (
   // (rules view.js, forViewer; #457). The shared base itself when nothing changes, which is every table with no such creature.
   const baseFor = (t, m) => engine.forViewer(t, forPlayers(t).base, t.state, { role: m.role, userId: m.id });
   const stateFor = (t, m) => (m.role === "dm" ? { ...engine.view(t, t.state, { role: m.role, userId: m.id }), timeline: undefined }
-    : { ...baseFor(t, m), handouts: engine.viewHandouts(t, t.state, { role: m.role, userId: m.id }), shops: engine.viewShops(t, t.state, { role: m.role, userId: m.id }), reactions: engine.viewReactions(t, t.state, { role: m.role, userId: m.id }),
-      prompt: engine.viewPrompt(t, t.state, { role: m.role, userId: m.id }), waiting: orNone(engine.viewWaiting(t, t.state, { role: m.role, userId: m.id })) });
-  // A player who waits on the DM for nothing is sent no `waiting` field at all, as in rules view.js.
-  function orNone(list) { return Array.isArray(list) && list.length ? list : undefined; }
+    : { ...baseFor(t, m), ...engine.viewOwn(t, t.state, { role: m.role, userId: m.id }) });
   // What was sent, for the next difference: a player's is the shared one with their handouts, the shops shown to them, their
   // own creatures' standing instructions for reactions, and a reaction they are asked about (or
   // only that the table is waiting). A player who was sent a creature as a seen record in place of the open one
@@ -1100,7 +1094,8 @@ export function createTables({ load = () => [], save = () => {}, loadHistory = (
         }
       }
       t.members = t.members.filter((m) => m !== gone);
-      for (const c of conns(gone)) if (c !== conn) c.send({ t: "error", error: "You left the table.", expired: true });
+      // The member's other connections (another tab) are closed and ended, so none of them reads or acts as a seat that is gone (#1379).
+      dropConns(gone, [...conns(gone)].filter((c) => c !== conn), "You left the table.");
       online.delete(gone.id);
       table = null; me = null;
       save(t);
@@ -1114,7 +1109,10 @@ export function createTables({ load = () => [], save = () => {}, loadHistory = (
         if (msg.t === "claim" || msg.t === "pair" || msg.t === "devices" || msg.t === "signOut" || msg.t === "removeDevice") return handlers[msg.t](msg);     // sent seated or not: each is answered to the asker alone, proved by a desk key, and seats nobody
         const seated = ["approve", "reseatCode", "act", "undo", "redo", "rewind", "leave", "history", "sync", "export", "pack", "packData", "world"].includes(msg.t);
         if (seated ? !me : me) return error(seated ? "Join a table first." : "You are already at a table.");
-        const handle = handlers[msg.t];
+        // A seat that is no longer one of the table's members (it left from another connection, or was declined) acts and reads nothing (#1379).
+        if (seated && !table.members.includes(me)) return error("Join a table first.");
+        // Only the table's own handlers: a name of Object.prototype (`hasOwnProperty`, `__defineGetter__`) is an unknown message like any other.
+        const handle = Object.hasOwn(handlers, msg.t) ? handlers[msg.t] : undefined;
         if (typeof handle !== "function") return;
         // Everything a seated member's message does runs with the table's homebrew lent to the content lookups. `pack` alone
         // runs outside, because it changes which packs there are (it scopes each of its own engine calls).

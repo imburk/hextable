@@ -1415,7 +1415,7 @@ function imbueFor(s, e, sp, a, targets, ctx) {
 function castSpell(s, a, ctx, ev, item) {
     const e = ent(s, a.actor); control(s, e, ctx);
     confusedOnly(s, e, 'cast a spell');
-    let sp = SPELLS[a.spell];
+    let sp = Object.hasOwn(SPELLS, a.spell) ? SPELLS[a.spell] : undefined;      // an own entry only: `SPELLS['__proto__']` is no spell (#1378)
     if (item) for (const k of ['via', 'slot', 'metamagic', 'empower', 'overchannel', 'repel', 'ritual']) a[k] === undefined || fail(`"${k}" is not for a spell cast from ${item.name}.`);
     // Cast through a feature (`a.via`, a feature with `freeCast`: Divine Intervention): any spell
     // of its list up to its level, prepared or not, with no slot, as part of the feature's action,
@@ -1504,7 +1504,7 @@ function castSpell(s, a, ctx, ev, item) {
     const zoneDef = sp.def.zone;
     if (a.spare !== undefined) {
       zoneDef?.spare || fail(`${sp.name} spares nobody by choice.`);
-      (Array.isArray(a.spare) && a.spare.length <= 100 && a.spare.every((id) => typeof id === 'string' && s.entities[id])) || fail('Name the creatures it spares.');
+      (Array.isArray(a.spare) && a.spare.length <= 100 && a.spare.every((id) => typeof id === 'string' && Object.hasOwn(s.entities, id))) || fail('Name the creatures it spares.');
     }
     // Who or what it is aimed at. A spell aimed at creatures takes `target` (one) or `targets`.
     const slot = item ? item.level : ritual ? sp.level : sp.level > 0 ? (via?.freeCast.level ?? a.slot ?? sp.level) : 0;      // a free cast at a level (`freeCast.level`) is as from a slot of it
