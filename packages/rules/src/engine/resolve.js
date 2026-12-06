@@ -3,7 +3,7 @@
 // a fight starts, passes from turn to turn and ends.
 import { noteRuns } from '../todo.js';
 import { gridOf, col } from '../grid.js';
-import { d20Faces, DiceError, die, rand, roll } from '../rng.js';
+import { d20Faces, die, rand, roll } from '../rng.js';
 import { CONTENT, MONSTERS, MONSTER_ACTIONS, SPELLS, summonTemplate, TILES } from '../content/index.js';
 import { leaveForm, takeForm } from '../forms.js';
 import { DAMAGE_TYPES } from '../content/schema.js';
@@ -2422,12 +2422,11 @@ function spendExtras(s, e, atk0, hit, ev) {
 }
 
 // A weapon's damage dice, rolled as an attack does: counted in the action's work (effects.js `chargeDice`, as a step's are). An attack that would roll more than the work
-// allows, or whose dice `roll` will not throw (a saved game or an import that never went through the checker), is refused as a rule failure naming the attack, so the action
-// changes nothing, the dice seed included, and not stopped half-way with a note (#1380).
+// allows is refused as a rule failure naming the attack, so the action changes nothing, the dice seed included, and not stopped half-way with a note (#1380). Dice `roll` will
+// not throw (a saved game or an import that never went through the checker) are refused by `roll` itself, a RuleError since #1407.
 function damageRoll(s, expr, crit, name = 'That attack') {
   try { chargeDice(expr, crit); return roll(s, expr, { crit }); } catch (err) {
     if (err instanceof WorkLimit) fail(`${name} would roll more than ${WORK.dice.toLocaleString('en-US')} dice, which is more than the engine allows.`);
-    if (err instanceof DiceError) fail(err.message);
     throw err;
   }
 }

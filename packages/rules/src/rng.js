@@ -66,9 +66,12 @@ export const die = (state, sides) => 1 + Math.floor(rand(state) * sides);
 // The most dice one `roll` throws (after a Critical Hit doubles them) and the most sides a die has. A record's dice are bounded at 999 of 999
 // (schema.js `DICE`), so 1,998 is the most a checked record can ask; past either the roll is refused before any die is thrown (#1380).
 export const ROLL_MOST = Object.freeze({ dice: 2000, sides: 1000 });
-// What `roll` throws for an expression it will not roll. Not a RuleError (engine/shared.js sits above this file): the engine puts the game back and
-// the error goes up, as it does for "Bad dice expression"; resolve.js turns it into a refusal where a typed record's dice are rolled.
-export class DiceError extends Error {}
+// A rule refusal: what `fail` (engine/shared.js) throws and `apply` answers in words, the game put back as it was. It is declared here, the lowest module
+// that refuses anything, and re-exported unchanged by engine/shared.js, where every importer takes it from (#1407, T178 (2)).
+export class RuleError extends Error {}
+// What `roll` throws for an expression it will not roll: a rule refusal, so whoever rolls it (a weapon's damage, a feature, a spell's cost) refuses the
+// action in words and changes nothing. "Bad dice expression" stays a plain Error: that is a bug or a broken save, and a bug is not hidden.
+export class DiceError extends RuleError {}
 
 // "2d6+3", "1d4", "5". crit doubles the dice, not the modifier (SRD 5.2).
 // A total below 0 is clamped to 0 (a "1d4-10" does no damage, and no less); `rolls`, `bonus` and `dice` keep what was thrown, unclamped (#1380, pinned by dice-ceiling.test.js).
