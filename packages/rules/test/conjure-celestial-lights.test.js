@@ -62,6 +62,8 @@ test("the entry says `zone.lights`, lints and reads; the key is refused where th
   assert.match(read.lines.join(" "), /the caster chooses which light shines on it: Healing Light .* Searing Light .* or neither/);
   assert.doesNotMatch(d.text, /the DM overrides the light/);
   assert.match(d.text, /caster chooses/);
+  assert.doesNotMatch(d.text, /lights|`/, "the words a player reads have no code word in them");
+  assert.ok(!d.effects.some((st) => "manual" in st), "no note that would follow every bathing");
   const with_ = (f) => { const x = structuredClone(d); f(x); return lint(x); };
   assert.match(with_((x) => { x.zone.lights = false; }), /zone\.lights/);
   assert.match(with_((x) => { delete x.zone.seen; }), /zone\.lights/, "only where the caster sees whom it works on");
@@ -150,8 +152,8 @@ test("refusals change nothing: no lights to choose, a bad map, a bad light, an i
 });
 
 // A later moment: the goblin's turn ends in the Cylinder (the DM put it there, so no entering by walking). Returns the result of the `endTurn`.
-function later(owned = true) {
-  const s = field({ owned });
+function later(owned = true, grid = undefined) {
+  const s = field({ owned, grid });
   const g = foe(s, 9, 0);
   fight(s); turnOf(s, "cleric");
   ok(apply(s, castAct(), DM));
@@ -180,8 +182,20 @@ test("later, the caster's player is asked: the turn waits, only that player gets
   assert.ok(s.entities[g].hp > 500, "the foe was healed, as the player chose");
   const z = a.events.find((e) => e.type === "zone");
   assert.deepEqual([z.light, z.chosen, z.why], ["healing", "caster", "turnEnd"]);
+  assert.ok(!a.events.some((e) => e.type === "manual"), "the caster chose: the DM is handed nothing");
   assert.notEqual(current(s), g, "and the turn went on");
   assert.equal(s.pending, undefined);
+});
+
+test("squares: later, the caster's player is asked and the answer is applied; no note follows the bathing", () => {
+  const { s, g, r } = later(true, "square");
+  assert.deepEqual(r.events.map((e) => e.type), ["reactionAsked"]);
+  assert.equal(s.pending.ask.target, g);
+  const a = ok(apply(s, { type: "react", prompt: s.pending.n, take: "healing" }, PAT));
+  assert.deepEqual(about(a, g), ["heal"]);
+  assert.deepEqual(a.events.filter((e) => e.type === "zone").map((e) => [e.light, e.chosen]), [["healing", "caster"]]);
+  assert.ok(!a.events.some((e) => e.type === "manual"), "the caster chose: the DM is handed nothing");
+  assert.ok(s.entities[g].hp > 500);
 });
 
 test("later: Searing Light on the answer, and the DM may answer for the player", () => {

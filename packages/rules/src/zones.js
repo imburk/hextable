@@ -325,21 +325,19 @@ function trigger(s, ev, kit, fx, t, why, pre = () => {}) {
     ev.push({ type: 'manual', actor: fx.source, name: fx.name, partial: true, text: `${fx.name} already holds ${h.name}, so by the rules it would not have forced ${t.name} to save. The engine did, because the party does not know of ${h.name}; undo it if you want the rule kept.` });
   }
   if (z.once === 'turn' && now !== null && thisTurn(s, z.last[t.id])) return false;
-  // The caster's light (#1395): asked here, once the zone would go off on this creature and before its turn's one go is used. "Neither" is no light: nothing goes off, nothing is said, and the
-  // go is not used ("only once per turn" counts a creature the spell affected), so the caster may still bathe it at the next moment the rules give.
+  // `once: 'round'` (Tsunami: "A creature can take this damage only once per round"): the round is the stamp, so the creature's own turn does not matter.
+  const round = z.once === 'round' && s.encounter ? `${s.encounter.id}:${s.encounter.round}` : null;
+  if (round !== null && z.last[`${t.id}/round`] === round) return false;
+  // `once: 'enter'` (Wall of Fire: "when it enters the wall for the first time on a turn or ends its turn there"): only entering is held to the one go; the end of a turn is its own.
+  const entering = z.once === 'enter' && why === 'enter';
+  if (entering && now !== null && thisTurn(s, z.last[`${t.id}/enter`])) return false;
+  // The caster's light (#1395): asked here, after every check that can stop the zone going off on this creature and before any go is used (the stamps below). "Neither" is no light: nothing goes
+  // off, nothing is said, and no go is used ("only once per turn" counts a creature the spell affected), so the caster may still bathe it at the next moment the rules give.
   const light = picks(fx) ? lightFor(s, fx, t) : null;
   if (light?.side === 'none') return false;
-  // `once: 'round'` (Tsunami: "A creature can take this damage only once per round"): the round is the stamp, so the creature's own turn does not matter.
-  if (z.once === 'round' && s.encounter) {
-    const round = `${s.encounter.id}:${s.encounter.round}`;
-    if (z.last[`${t.id}/round`] === round) return false;
-    z.last[`${t.id}/round`] = round;
-  }
-  // `once: 'enter'` (Wall of Fire: "when it enters the wall for the first time on a turn or ends its turn there"): only entering is held to the one go; the end of a turn is its own.
-  if (z.once === 'enter' && why === 'enter') {
-    if (now !== null && thisTurn(s, z.last[`${t.id}/enter`])) return false;
-    if (now !== null) z.last[`${t.id}/enter`] = now;
-  } else if (now !== null && z.once !== 'enter' && z.once !== 'round') z.last[t.id] = now;
+  if (round !== null) z.last[`${t.id}/round`] = round;
+  if (entering) { if (now !== null) z.last[`${t.id}/enter`] = now; }
+  else if (now !== null && z.once !== 'enter' && z.once !== 'round') z.last[t.id] = now;
   if (s.stack?.length) { (s.zoneQueue ??= []).push({ fx: fx.id, id: t.id, why, ...(light ? { light } : {}) }); return true; }
   pre();
   fire(s, ev, kit, fx, t, why, light);

@@ -43,7 +43,10 @@ test("the three entries are assist, checked, lint clean and say what stays the D
   assert.equal(SPELLS["wind-walk"].def.checked, true);
   assert.deepEqual(lint(SPELLS["wind-walk"].def), []);
   assert.ok(json(SPELLS["wind-walk"].def.effects).includes("speed.fly"));
-  assert.ok(SPELLS["conjure-celestial"].def.effects.some((x) => "manual" in x));
+  // Conjure Celestial has no `manual` step since #1395: it ran each time the Cylinder bathed a creature, also when the caster had chosen the light. What stays the DM's (the light of a caster the DM
+  // runs, by side) is in its `text`, which the DM is shown once when it is cast.
+  assert.ok(!SPELLS["conjure-celestial"].def.effects.some((x) => "manual" in x));
+  assert.match(SPELLS["conjure-celestial"].def.text, /a caster the DM runs, the light falls by side/);
   assert.equal(SPELLS["conjure-fey"].def.effects[0].summon, "fey-spirit");
   assert.equal(CONTENT.summons["fey-spirit"].tier, "auto");
 });
