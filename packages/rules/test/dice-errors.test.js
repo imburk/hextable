@@ -3,8 +3,9 @@
 // and the reader judges dice with the checker's own test.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { SPELLS } from "../src/content/index.js";
-import { lintRecord } from "../src/content/schema.js";
+import { CONTENT, SPELLS } from "../src/content/index.js";
+import { readEntry } from "../src/content/reader.js";
+import { lintEntry, lintRecord } from "../src/content/schema.js";
 import { derive } from "../src/derive.js";
 import { apply, current, makeEntity } from "../src/engine.js";
 import * as shared from "../src/engine/shared.js";
@@ -163,4 +164,31 @@ test("roll refuses a flat part past its limit before throwing a die, as a RuleEr
   const before = JSON.stringify(g0);
   no(apply(g0, { type: "act", actor: g.id, action: "gout", target: "wizard" }, DM), /"1d6\+5000" adds 5,000; the most is 1,000\./);
   assert.equal(JSON.stringify(g0), before);
+});
+
+// ---------- (5) the reader judges dice with the checker's test ----------
+const P = "ember-folk";
+const cinderling = (damage) => ({
+  id: `hb-${P}-cinderling`, name: "Cinderling", source: `homebrew:${P}`, size: "small", type: "elemental", cr: 0.25, xp: 50, pb: 2, ac: 13, hp: 9, speed: { walk: 30 },
+  abilities: { str: 8, dex: 14, con: 10, int: 6, wis: 10, cha: 8 }, resist: [], vulnerable: [], immune: [], traits: [],
+  actions: [{ id: "scorch", name: "Scorch", text: "A burning touch.", target: { creature: { reach: 5 } }, effects: [{ attack: "melee", kind: "weapon", bonus: 4, onHit: [{ damage, type: "fire" }] }] }],
+  tier: "auto", checked: false, text: "A small spirit of embers.",
+});
+
+test("a homebrew dice string over the bound: the checker refuses it and the reader says the same words, where it used to read it as dice", () => {
+  const fine = cinderling("1d6+2");
+  assert.deepEqual(lintEntry("monsters", fine, { pack: P, srd: CONTENT }), []);
+  const good = readEntry("monsters", fine, { pack: P, srd: CONTENT });
+  assert.deepEqual(good.problems, []);
+  assert.equal(good.refused, false);
+  assert.ok(good.numbers.some((n) => n.value === "1d6+2"), "dice the checker takes are read as dice");
+  for (const bad of ["1000d6", "1d1000", "1d6+5000", "2d6-99999999999"]) {
+    const m = cinderling(bad);
+    const lint = lintEntry("monsters", m, { pack: P, srd: CONTENT }).join(" | ");
+    assert.match(lint, /actions\[0\]\.effects\[0\]\.onHit\[0\]\.damage must be dice like 2d6\+3/, bad);
+    const r = readEntry("monsters", m, { pack: P, srd: CONTENT });
+    assert.ok(r.problems.some((x) => /onHit\.0: the damage is not dice like 2d6\+3\./.test(x)), `${bad}: ${JSON.stringify(r.problems)}`);
+    assert.equal(r.refused, true, bad);
+    assert.ok(!r.numbers.some((n) => n.value === bad), `${bad} is not listed among the entry's numbers as dice`);
+  }
 });

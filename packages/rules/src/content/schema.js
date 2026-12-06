@@ -271,7 +271,8 @@ const ID = /^[a-z0-9]+(-[a-z0-9]+)*$/;
 // than 26 dice, sides past 100 or a flat part past 70; the bound is what three digits say, so a typed record (a DM's `addCharacter`) cannot ask `roll` for
 // millions (#1380; the flat part #1407, T178 (4)). `rng.roll` holds the same three numbers a little wider (`ROLL_MOST`).
 const DICE = /^((?:[1-9]\d{0,2}|0)d[1-9]\d{0,2})?([+-]\d{1,3})?$/;
-const isDice = (x) => typeof x === 'string' && x.length > 0 && DICE.test(x);
+// Exported for reader.js, which judges dice with this test and no other, so the reader never reads as dice what the checker refuses (#1407, T178 (5)).
+export const isDice = (x) => typeof x === 'string' && x.length > 0 && DICE.test(x);
 // Why a string that looks like dice is not, or '' when that is not the reason: too many dice, a die with no sides or too many, or too large a flat part.
 const diceWhy = (x) => {
   const m = /^(?:(\d+)d(\d+))?([+-]\d+)?$/.exec(String(x ?? ''));
