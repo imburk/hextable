@@ -525,7 +525,7 @@ test("a table that is saved and loaded again keeps its packs, its overlay and it
   assert.equal(rec.packs[0].data.monsters[0].id, WRAITH);
   // A new server: the table is read back from its file.
   const again = createTables({ seed: () => 9, load: () => [JSON.parse(JSON.stringify(rec))] });
-  const dm2 = client(again), token = rec.members[0].token;
+  const dm2 = client(again), token = dm.last("welcome").token;          // the save holds only a hash of it (#1392)
   dm2.say({ t: "resume", code, token });
   assert.equal(dm2.last("welcome").role, "dm");
   assert.deepEqual(dm2.last("packs").packs.map((p) => p.id), ["ember-folk", "frost-kin"]);
@@ -565,7 +565,7 @@ test("a table whose saved packs fail the check is loaded without them: the DM is
     try {
       again = createTables({ seed: () => 5, load: () => [rec] });
       dm2 = client(again);
-      dm2.say({ t: "resume", code, token: rec.members[0].token });
+      dm2.say({ t: "resume", code, token: dm.last("welcome").token });       // the save holds only a hash of it (#1392)
     } finally { console.error = quiet; }
     assert.equal(dm2.last("welcome")?.role, "dm", `${what}: the table loads`);
     assert.ok(logged.some((m) => /dropped at load/.test(m)), `${what}: logged`);

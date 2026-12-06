@@ -18,7 +18,7 @@ npm start        # from the repo root: builds the site, then serves it on http:/
 | `TIMELINE_CAP` | `5000` | Timeline entries a table keeps besides chronicle entries (see below) |
 | `TRUST_PROXY` | `0` | Proxies in front of the server that append to `x-forwarded-for`. `0`: use the socket's address and ignore the header (see Address below) |
 | `CLIENT_IP_HEADER` | none | A header the platform sets itself and overwrites, such as `x-real-ip`; read instead of `x-forwarded-for` when `TRUST_PROXY` is above 0 |
-| `LIMIT_CONNECTIONS` | `20` | Open WebSocket connections per address |
+| `LIMIT_CONNECTIONS` | `20` | Open WebSocket connections per address (an IPv6 address counts as its /64) |
 | `LIMIT_HOSTS` / `LIMIT_HOST_WINDOW_MS` | `5` / `3600000` | `host` messages per address per window |
 | `LIMIT_JOINS` / `LIMIT_JOIN_WINDOW_MS` | `20` / `600000` | `join` messages per address per window |
 | `LIMIT_DESK_FAILURES` / `LIMIT_OPEN_FAILURES` / `LIMIT_CLAIM_FAILURES` / `LIMIT_RESUME_FAILURES` | `10` / `10` / `10` / `20` | Refused `desk` (and `host` with a key), `open`, `claim` and `resume` messages per address per `LIMIT_FAILURE_WINDOW_MS` (`600000`). Only refusals count, so a DM who gets it right is never held back; the budgets are per address, so many players behind one NAT or proxy share one `resume` budget (raise `LIMIT_RESUME_FAILURES` for a big venue or a school network); an address over its budget is answered "Too many requests" until the window passes, even with a right key |
@@ -45,6 +45,16 @@ npm start        # from the repo root: builds the site, then serves it on http:/
    sends the result to everyone at the table.
 6. Tables are saved a second after each change and reloaded on restart.
    Players who reload or lose their connection rejoin automatically.
+
+**What a save holds of a seat (#1392).** `DATA_DIR/<code>.json` holds each member as `{ id, name, role, approved, tokenHashes }`: the
+SHA-256 of each seat token that seats the member, never a token, so a copy of the data folder (a backup) seats nobody. `resume`, `claim`
+and the file routes hash the token they are shown and compare hashes in constant time. While it runs the server remembers the token it
+last made for a member or was last shown, to put in a `welcome`; it is in memory only. A save written before this change holds
+`token` itself: when the table is next read its tokens are hashed, the members resume with the tokens they have, and the save is
+written again without them within a second. A table that is never read again (and any backup made before) keeps the old form.
+`open` seats a DM without being shown a token. If the server holds none then (the table was read from its save and no DM has resumed
+since), that device is given a token of its own and the ones other devices hold keep working: a DM seat has at most 8, and the one
+unused longest goes first. A sign-out replaces them all, as before.
 
 When the game is opened from a host with no table server (such as GitHub
 Pages), `/api/ping` fails and the game runs solo in the browser instead.
@@ -554,12 +564,26 @@ with no entries.
   at the right is you and `TRUST_PROXY=1` is right. If it connects, the right-hand entry is
   something else (a Railway hop) or the header was replaced: repeat with `CLIENT_IP_HEADER=x-real-ip`.
   Never run production with `LIMIT_CONNECTIONS=1`; restore the default afterwards.
-- **Connections and messages.** At most 20 open connections per address; at most 5 `host`
+- **Connections and messages.** At most 20 open connections per address (an IPv6 address
+  counts as its /64, as it does for the failure budgets); at most 5 `host`
   messages per address per hour and 20 `join` messages per address per 10 minutes; each
   connection may burst 20 messages and sustain 5 a second. Over a limit the client gets
   `{t:"error", error:"Too many requests. Wait a moment and try again."}`. Too many
   connections, or too many messages on one connection, also closes the connection; an
   over-limit `host` or `join` is refused and the connection stays open.
+- **WebSocket frames (#1392).** A control frame (close, ping, pong) of more than 125 bytes, or one
+  split across frames, closes the connection with code 1002 (RFC 6455, 5.5). A WebSocket ping or
+  pong frame takes a token from the connection's message bucket as a message does; over the
+  budget the connection is told "Too many requests" and closed. A frame that arrives in many
+  pieces is joined once, when all of it is there.
+- **A peer that stops reading.** What waits to be sent to one connection is limited to 8 MiB
+  (`MAX_BACKLOG` in `ws.js`: eight times the largest map document a DM may send, so several whole
+  views of the largest map may be waiting for a slow phone). Past it the connection is destroyed
+  and the log gets `{"event":"ws-backlog","at","table","role","waiting","limit"}` (no address, no
+  name); the page reconnects and resumes as after any drop. The largest frame the server sends,
+  the DM's table export (up to 24 MiB of files as 32 MiB of base64, a world pack of up to 4 MiB,
+  and the state), is larger than the limit: one frame larger than the limit may wait whole when
+  it is sent to a connection that had caught up, and the limit then counts what queues behind it.
 - **Origin.** A WebSocket upgrade is refused (403) when it has an `Origin` header whose host
   differs from the `Host` header, so a page on another site cannot drive a table from a
   visitor's browser. No `Origin` (scripts, tests) is allowed. A proxy that rewrites `Host`

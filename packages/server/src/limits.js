@@ -2,7 +2,7 @@
 // timers of its own except an optional sweep; the clock is injectable so tests do not wait.
 //
 //   const limits = createLimits(limitsFromEnv(process.env));
-//   const release = limits.openConnection(addr);    // null when the address has too many open
+//   const release = limits.openConnection(addr);    // null when the address has too many open; IPv6 counts by /64
 //   limits.allowHost(addr) / limits.allowJoin(addr) // false when over the window's budget
 //   const bucket = limits.messageBucket();          // one per connection; bucket.take() -> boolean
 //   limits.blocked(kind, addr) / limits.failed(kind, addr)   the failure budgets of the desk messages and of `resume` (kind: "desk" | "open" | "claim" | "resume" | "pair" | "rescue" | "pairDesk" | "reseat" | "reseatMember"; "pairDesk" is keyed by a desk id and "reseatMember" by a table code and member id, not an address: the per-desk lockout after bad pairing codes and the per-member lockout after bad seat codes): `failed` is called for a refusal only, `blocked` before the work; a good DM is never counted
@@ -22,7 +22,7 @@ export const LIMIT_MESSAGE = "Too many requests. Wait a moment and try again.";
 
 
 export const DEFAULT_LIMITS = {
-  connections: 20,           // open WebSocket connections per address
+  connections: 20,           // open WebSocket connections per address (an IPv6 one as its /64)
   hosts: 5,                  // host messages per address per hostWindowMs
   hostWindowMs: 60 * 60 * 1000,
   joins: 20,                 // join messages per address per joinWindowMs
@@ -114,7 +114,9 @@ export function createLimits(config = {}, now = Date.now) {
   }
 
   return {
-    openConnection(addr) {
+    // Counted as the failure budgets are: an IPv6 address by its /64, so one subscriber's 2^64 addresses share one count (#1392).
+    openConnection(address) {
+      const addr = rateKey(address);
       const n = open.get(addr) ?? 0;
       if (n >= c.connections) return null;
       open.set(addr, n + 1);
@@ -218,7 +220,7 @@ export function createLimits(config = {}, now = Date.now) {
   };
 }
 
-// The key a feedback budget is kept under: an IPv4 address as it is, an IPv4-mapped IPv6 address (::ffff:a.b.c.d) as that IPv4 address, any other IPv6 address as its /64 (one subscriber holds 2^64 of them).
+// The key a feedback budget, a failure budget or the count of open connections is kept under: an IPv4 address as it is, an IPv4-mapped IPv6 address (::ffff:a.b.c.d) as that IPv4 address, any other IPv6 address as its /64 (one subscriber holds 2^64 of them).
 export function rateKey(addr) {
   const a = String(addr ?? "");
   if (!a.includes(":")) return a;
