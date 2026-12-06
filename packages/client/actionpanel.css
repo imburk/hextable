@@ -156,3 +156,8 @@ button.ap-ch.off { border-style: dashed; } button.ap-ch.off .ap-ch-t { opacity: 
 body:is(.drawer-open, .menu-arc, .df-open, .cc-open) #rest-chip { display: none; }
 #rest-chip .rc-short { display: none; }
 @media (max-width: 480px) { #rest-chip .rc-long { display: none; } #rest-chip .rc-short { display: inline; } }
+
+/* Naming Earthquake's fissures (fissureaim.js): Undo last and Skip beside Done in the hint bar; a thumb's size on a touch screen */
+#fissure-bar { display: inline-flex; gap: 8px; } #fissure-bar[hidden] { display: none; }
+#fissure-bar button:disabled { opacity: .4; }
+@media (pointer: coarse) { #hint #fissure-bar button { min-height: 44px; } }

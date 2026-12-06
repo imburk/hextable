@@ -116,6 +116,7 @@ const REGISTRY = {
   species: ['species'],
   speciesplay: ['speciesplay'],
   drift: ['drift'],
+  fissures: ['fissures'],
   wallshape: ['wallshape'],
   cubes: ['cubes'],
   dmscreens: ['dmscreens', 'askroll'],
