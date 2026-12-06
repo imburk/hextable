@@ -560,7 +560,7 @@ function formation(s, leader, walked, pending, ev) {
 // A held or custom formation forgets the places of those no longer following its leader, or gone.
 function pruneSlots(s, leader) {
   const sl = leader.formation?.slots;
-  if (sl) for (const id of Object.keys(sl)) { const x = s.entities[id]; if (!x || x.dead || x.follow !== leader.id) delete sl[id]; }
+  if (sl) for (const id of Object.keys(sl)) { const x = Object.hasOwn(s.entities, id) ? s.entities[id] : null; if (!x || x.dead || x.follow !== leader.id) delete sl[id]; }
 }
 
 // The slots of `followers` as they stand around `leader`, the shape the party is in. Facing as the
@@ -1176,7 +1176,7 @@ export const handlers = {
       return unfollow(s, e, ev);
     }
     // One message for a creature that is not there and one that is not in the party, so nothing is given away.
-    const l = s.entities[a.leader];
+    const l = typeof a.leader === 'string' && Object.hasOwn(s.entities, a.leader) ? s.entities[a.leader] : null;      // an own entry only: `__proto__` is no creature (#1378)
     (l && l.side === 'party' && !l.dead) || fail('Only a member of the party can be followed.');
     !e.riding || fail(`${e.name} is riding: it goes where its mount goes.`);
     riderOf(s, e) !== l || fail(`${e.name} carries ${l.name}: it can't follow its own rider.`);
@@ -1199,7 +1199,7 @@ export const handlers = {
     ctx.role === 'dm' || fail('Only the DM can set the marching order.');
     const order = Array.isArray(a.order) ? a.order : fail('Give the marching order as a list.');
     new Set(order).size === order.length || fail('Someone is in the marching order twice.');
-    for (const id of order) s.entities[id]?.side === 'party' || fail('Only party members have a place in the marching order.');
+    for (const id of order) (typeof id === 'string' && Object.hasOwn(s.entities, id) && s.entities[id].side === 'party') || fail('Only party members have a place in the marching order.');
     // Those not named keep their order, after those who are.
     const rest = Object.values(s.entities).filter((x) => x.side === 'party' && !order.includes(x.id)).sort(byMarch).map((x) => x.id);
     [...order, ...rest].forEach((id, i) => { s.entities[id].march = i; });
@@ -1210,7 +1210,7 @@ export const handlers = {
   // preset (SHAPES) or 'held' (as they stand now); without it the leader keeps the formation it has,
   // and one leading for the first time keeps the shape the party stands in.
   partyFollow(s, a, ctx, ev) {
-    const l = s.entities[a.leader];
+    const l = typeof a.leader === 'string' && Object.hasOwn(s.entities, a.leader) ? s.entities[a.leader] : null;      // an own entry only: `__proto__` is no creature (#1378)
     (l && l.side === 'party' && !l.dead) || fail('Only a member of the party can lead.');
     control(s, l, ctx);
     !s.encounter || fail('Nobody falls into line in the middle of a fight.');
@@ -1231,7 +1231,7 @@ export const handlers = {
   // or { type: 'formation', leader, slots: { [follower id]: { back, side } } } to place some by hand
   // (the rest keep theirs). The DM, or the leader's controller while it leads.
   formation(s, a, ctx, ev) {
-    const l = s.entities[a.leader];
+    const l = typeof a.leader === 'string' && Object.hasOwn(s.entities, a.leader) ? s.entities[a.leader] : null;      // an own entry only: `__proto__` is no creature (#1378)
     (l && l.side === 'party' && !l.dead) || fail('Only a member of the party can lead.');
     control(s, l, ctx);
     !s.encounter || fail('Nobody falls into line in the middle of a fight.');
