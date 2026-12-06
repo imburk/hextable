@@ -3,7 +3,8 @@
 // and the reader judges dice with the checker's own test.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { apply, current } from "../src/engine.js";
+import { derive } from "../src/derive.js";
+import { apply, current, makeEntity } from "../src/engine.js";
 import * as shared from "../src/engine/shared.js";
 import * as rng from "../src/rng.js";
 import { newGame } from "../src/scenario.js";
@@ -60,4 +61,49 @@ test("an effect step (not a weapon's damageRoll) that meets dice `roll` refuses:
     // The same game goes on.
     ok(apply(s, { type: "act", actor: g.id, action: g.actions.find((a) => a.id !== "gout").id, target: "wizard" }, DM));
   }
+});
+
+// ---------- (3) Overchannel ----------
+// SRD 5.2.1, Evoker, "Level 14: Overchannel": from the second use before a Long Rest the caster takes 2d12 Necrotic damage per level of the slot, and
+// 1d12 more per level with each use after. The text sets no ceiling, so the engine does not cap it: it refuses the use whose dice `roll` would not throw.
+const A = { str: 8, dex: 14, con: 14, int: 18, wis: 12, cha: 10 };
+function evoker() {
+  const s = newGame(7);
+  for (const id of Object.keys(s.entities)) if (!["m1", "m2"].includes(id)) delete s.entities[id];
+  for (const t of Object.values(s.map.levels[0].tiles)) t.t = "grass";
+  s.settings.autoEngage = false;
+  s.entities.hero = makeEntity(derive({ name: "Vex", class: "wizard", level: 14, subclass: "evoker", abilities: A, skills: ["arcana", "history"], spells: ["fire-bolt", "fireball", "cone-of-cold"] }).record, { id: "hero", kind: "pc", side: "party", pos: { q: 0, r: 0, z: 0 } });
+  ok(apply(s, { type: "place", actor: "m1", to: { q: 6, r: 0 } }, DM));
+  ok(apply(s, { type: "place", actor: "m2", to: { q: 7, r: 0 } }, DM));
+  for (const e of Object.values(s.entities)) { e.hp = e.maxHp = 400; e.ac = 1; }
+  s.rng = 11;
+  ok(apply(s, { type: "startEncounter", center: { q: 0, r: 0 }, radius: 10 }, DM));
+  for (let i = 0; i < 30 && current(s) !== "hero"; i++) ok(apply(s, { type: "endTurn", actor: current(s) }, DM));
+  return s;
+}
+const fireball = (s, slot) => apply(s, { type: "cast", actor: "hero", spell: "fireball", hex: { q: 6, r: 0 }, slot, overchannel: true }, DM);
+const selfHit = (r) => r.events.find((x) => x.type === "damage" && x.target === "hero");
+
+test("Overchannel: the use whose Necrotic dice pass the limit is refused in words and changes nothing; the uses before it roll", () => {
+  // The 300th use with a level 5 slot (the highest it takes): 300d12 per level, 1,500 dice, within the 2,000 one roll throws. It is rolled, not capped.
+  const s = evoker(), e = s.entities.hero;
+  e.uses.overchannel = 299;
+  const r = ok(fireball(s, 5));
+  assert.equal(selfHit(r).dice.length, 1500);
+  assert.equal(e.uses.overchannel, 300);
+  // The 400th at level 5 is the last that fits (2,000 dice); the 401st (2,005) is refused.
+  const t = evoker(), w = t.entities.hero;
+  w.uses.overchannel = 400;
+  const before = JSON.stringify(t);
+  let refused;
+  assert.doesNotThrow(() => { refused = fireball(t, 5); });
+  no(refused, /^Overchannel: Vex has used it 400 times since a Long Rest, and this use would deal 2,005d12 Necrotic damage to Vex; the engine rolls at most 2,000 dice at once\. A Long Rest starts the count again\.$/);
+  assert.deepEqual(refused.events, []);
+  assert.equal(JSON.stringify(t), before, "no slot spent, no use counted, no die thrown");
+  // A lower slot still fits (4 x 401 = 1,604 dice), the spell without Overchannel is cast as ever, and a Long Rest starts the count again.
+  assert.equal(selfHit(ok(fireball(structuredClone(t), 4))).dice.length, 1604);
+  ok(apply(structuredClone(t), { type: "cast", actor: "hero", spell: "fireball", hex: { q: 6, r: 0 }, slot: 5 }, DM));
+  w.uses.overchannel = 399;
+  assert.equal(selfHit(ok(fireball(t, 5))).dice.length, 2000);
+  assert.equal(w.uses.overchannel, 400);
 });
