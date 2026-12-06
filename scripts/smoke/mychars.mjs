@@ -519,6 +519,8 @@ async function scrollPass(browser, url, label, opts, grid) {
       const tap = (sel) => (touch ? page.tap(sel) : page.click(sel));
       const card = () => page.evaluate(() => { const c = document.querySelector('#scrolltip'); if (!c) return null; const r = c.getBoundingClientRect(); return { text: c.querySelector('p')?.textContent, title: c.querySelector('b')?.textContent, sub: c.querySelector('small')?.textContent, l: r.left, t: r.top, r: r.right, b: r.bottom, vw: document.documentElement.clientWidth, vh: innerHeight }; });
       const gone = () => wait(page, () => !document.querySelector('#scrolltip'));
+      // The card hides on any scroll, an event that lands a frame after the scroll (#611): bring the button into view and let that land before a tap, so the tap's own scroll cannot hide the card it opens.
+      const settle = async (sel) => { await page.$eval(sel, (e) => e.scrollIntoView({ block: 'center' })); await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))); };
       // The spell card (#787) is what a spell row shows; the scroll card above is still what a feature, option or item shows.
       const scard = () => page.evaluate(() => { const c = document.querySelector('#spellcard'); if (!c) return null; const r = c.getBoundingClientRect(); return { text: c.querySelector('.sc-text')?.textContent, title: c.querySelector('.sc-name-h')?.textContent, sub: c.querySelector('.sc-meta')?.textContent, l: r.left, t: r.top, r: r.right, b: r.bottom, vw: document.documentElement.clientWidth, vh: innerHeight }; });
       const sgone = () => wait(page, () => !document.querySelector('#spellcard'));
@@ -538,7 +540,7 @@ async function scrollPass(browser, url, label, opts, grid) {
         const bad = rows.filter(([id, off, np, cost]) => id !== 'qb-armour-none' && (off || !np || !cost)); if (bad.length || rows.length < 5) throw new Error(`armour rows: ${JSON.stringify(rows)}`);
         const sh = await page.$eval('#qb-shield', (e) => [e.disabled, /Not proficient/.test(e.closest('.opt').textContent), /No AC bonus without training/.test(e.closest('.opt').textContent)]); if (sh[0] || !sh[1] || !sh[2]) throw new Error(`the Shield is not pickable and marked: ${sh}`);
         // The info card says the penalty (a tap on the i button, which is a touch target).
-        await tap('[data-row="qb-armour-plate-armor"] .ibtn'); await wait(page, () => !!document.querySelector('#scrolltip'));
+        await settle('[data-row="qb-armour-plate-armor"] .ibtn'); await tap('[data-row="qb-armour-plate-armor"] .ibtn'); await wait(page, () => !!document.querySelector('#scrolltip'));
         const ic = await text(page, '#scrolltip'); if (!/no training with heavy armour/.test(ic) || !/Disadvantage on every Strength and Dexterity D20 Test/.test(ic) || !/can.t cast spells/.test(ic)) throw new Error(`info card: ${ic}`);
         const box = await page.$eval('#scrolltip', (e) => { const r = e.getBoundingClientRect(); return { l: r.left, t: r.top, r: r.right, b: r.bottom, w: r.width, h: r.height, vw: document.documentElement.clientWidth, vh: innerHeight, vis: getComputedStyle(e).visibility, op: getComputedStyle(e).opacity }; });
         if (!(box.l >= 0 && box.t >= 0 && box.r <= box.vw && box.b <= box.vh && box.w > 50 && box.h > 20)) throw new Error(`info card is not inside the screen: ${JSON.stringify(box)}`);
@@ -575,7 +577,7 @@ async function scrollPass(browser, url, label, opts, grid) {
         if (l[0] || !l[1] || !l[2]) throw new Error(`longsword row: ${l}`);
         await tap('[data-row="qb-weapon-longsword"] label'); await wait(page, () => document.querySelector('#qb-weapon-longsword')?.checked);
         const hw = await text(page, '#qb-heads'); if (!/No Proficiency Bonus or Weapon Mastery with the Longsword/.test(hw)) throw new Error(`weapon heads-up: ${hw}`);
-        await tap('[data-row="qb-weapon-longsword"] .ibtn'); await wait(page, () => !!document.querySelector('#scrolltip'));
+        await settle('[data-row="qb-weapon-longsword"] .ibtn'); await tap('[data-row="qb-weapon-longsword"] .ibtn'); await wait(page, () => !!document.querySelector('#scrolltip'));
         if (!/not proficient with this weapon.*no Weapon Mastery/.test(await text(page, '#scrolltip'))) throw new Error('weapon info card lacks the penalty');
         await page.keyboard.press('Escape'); await page.mouse.click(2, 2).catch(() => {});
         await tap('[data-row="qb-weapon-longsword"] label'); await wait(page, () => !document.querySelector('#qb-weapon-longsword')?.checked);
@@ -623,6 +625,8 @@ async function scrollPass(browser, url, label, opts, grid) {
         const c = await scard(); if (!c || c.text !== want.text) throw new Error(`key card: ${JSON.stringify(c)}`);
         await page.keyboard.press('Escape'); await sgone();
         if (await page.isChecked(`#qb-spell-${SP}`)) throw new Error('the I key ticked the spell');
+        // A scroll card left over from an earlier step (a press that ran long on a slow runner) sits over the bar and takes its click (CI 2 and 6 Dec): hide it and wait until it is gone, then click.
+        await page.keyboard.press('Escape'); await gone(); await page.waitForSelector('#qb-acc-bar-who', { state: 'visible' });
         await openSec(page, 'who'); await page.selectOption('#qb-class', 'sorcerer'); await page.selectOption('#qb-levelsel', '2'); await openSec(page, 'choices');
         const opt = await page.$('#qb [data-option]');
         if (opt) {
