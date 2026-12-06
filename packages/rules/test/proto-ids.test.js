@@ -340,3 +340,37 @@ test("valid ids are answered as before: the DM's tools still work on a creature 
   const r = apply(s, { type: "cast", actor: g, spell: "glyph-of-warding", slot: 3, choice: "fire", at, who: "foes" }, DM);
   assert.notEqual(r.error, "No such creature.");
 });
+
+// A content id on a sheet (#1401, DEBT T176): `CONTENT.classes.constructor` is the Object function, truthy, so a sheet whose class, weapon or spell
+// was such a name threw deep in the build. It is refused in words, as any id that is nothing is, and nothing is written.
+test("a name every object has, as a class, weapon or spell on a sheet, is refused in words and changes nothing", () => {
+  const s = base(false), before = JSON.stringify(s);
+  const A = { str: 12, dex: 14, con: 14, int: 17, wis: 12, cha: 10 };
+  const fighter = { name: "Una", class: "fighter", level: 1, abilities: A, skills: ["athletics", "perception"], weapons: ["longsword"], choices: { "fighting-style": "defense" } };
+  const wizard = { name: "Vee", class: "wizard", level: 1, abilities: A, skills: ["arcana", "history"], weapons: ["dagger"], spells: ["fire-bolt", "magic-missile", "burning-hands"] };
+  const multi = { name: "Wen", classes: [{ class: "wizard", level: 2 }, { class: "fighter", level: 2 }], choices: { "fighting-style": "defense" }, abilities: A, skills: ["arcana", "history"], weapons: ["dagger"] };
+  // The sheets as they are play: the refusals below are for the name, not for a sheet that was never good.
+  for (const sh of [fighter, wizard, multi]) ok(apply(structuredClone(s), { type: "setSheet", sheet: sh }, DM));
+  let tried = 0;
+  for (const name of [...NAMES, ...MORE]) {
+    const bad = [
+      { ...fighter, class: name }, { ...fighter, weapons: [name] }, { ...fighter, weapons: ["longsword", name] },
+      { ...wizard, class: name }, { ...wizard, spells: [name] }, { ...wizard, spells: ["fire-bolt", name] },
+      { ...multi, classes: [{ class: name, level: 2 }, { class: "fighter", level: 2 }] }, { ...multi, classes: [{ class: "wizard", level: 2 }, { class: name, level: 2 }] },
+    ];
+    for (const sheet of bad) for (const a of [{ type: "setSheet", sheet }, { type: "setSheet", actor: "wizard", sheet }]) {
+      let r;
+      try { r = apply(s, a, DM); } catch (err) { assert.fail(`${say(a)} threw ${err.message}`); }
+      assert.equal(r.ok, false, say(a));
+      assert.match(r.error, /^That sheet can't be played yet\. /, say(a));
+      tried++;
+    }
+    // A player offering it: the same words, and nothing is kept.
+    const r = apply(s, { type: "offer", sheet: { ...fighter, class: name } }, { role: "player", userId: "u9" });
+    assert.equal(r.ok, false, name);
+    assert.match(r.error, /^That character can.t be offered\. /, name);
+  }
+  assert.ok(tried >= 90, `walked ${tried}`);
+  assert.equal(JSON.stringify(s), before);
+  assert.deepEqual(spoiled(), []);
+});
