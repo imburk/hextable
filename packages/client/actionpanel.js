@@ -390,7 +390,7 @@ export function waterWalkRows(S, e, row = (r) => ({ sub: '', why: '', armed: fal
     if (!place?.canStop) why = below ? 'No way up to the surface from here with the movement left.' : 'No place to go under here, or no movement left.';
   }
   return [row({ id: below ? 'surface' : 'dive', kind: 'send', label: below ? 'Surface' : 'Go under', sub: below ? `Up to the surface · ${cost}` : `Down ${FT} ft into the water · ${cost}`,
-    chip: time ? CHIP.bonus : 'Move', time, why, send: { type: 'move', actor: e.id, to }, std: true })];
+    chip: time ? CHIP.bonus : 'Move', time, why, send: { type: 'move', actor: e.id, to }, std: true, keep: true })];
 }
 // Put a Shield away or take it up (the `shield` action): one row for a built creature that carries a Shield, the sheet's own or a magic one. In a fight it costs the
 // action and is greyed with the engine's reason when that is spent or it is not the creature's turn; outside one it is free. The outcome is the engine's: a refusal is shown as it says it.
@@ -646,7 +646,8 @@ const HEAL_ROW = /^feat:(second-?wind|lay-on-hands)$/i;
 const spellHeals = (id) => !!(SPELLS[id]?.heals || SPELLS[id]?.heal);
 export const healsRow = (r) => HEAL_ROW.test(r.id) || ((r.kind === 'spell' || r.kind === 'ritual') && spellHeals(r.spell)) || (r.kind === 'item' && ((!!r.spell && spellHeals(r.spell)) || /heal/i.test(r.label)));
 // Whether a row is offered in a fight: usable, or armed (so a tap can put it down again).
-export const offered = (r) => !r.why || !!r.armed;
+// `keep`: a row that stays on the screen greyed, with its reason, in a fight too (Go under and Surface once the Bonus Action is spent).
+export const offered = (r) => !r.why || !!r.armed || !!r.keep;
 
 // The rows of one group for `e`, every one (greyed ones too: `groupsFor` takes them out of a fight). `o`: { mode, fly, dm, found, comp: { attacks, features, move } (companions.js), inv (an `itemRows`) }.
 export function groupRows(S, e, id, { mode = null, fly = null, dm = false, found = false, comp = null, inv = null, dry = null, wallDry = null } = {}) {
@@ -663,8 +664,8 @@ export function groupRows(S, e, id, { mode = null, fly = null, dm = false, found
     case 'use': return [...moveRows(S, e, { fly }).filter((r) => r.id.startsWith('use:')), ...items().uses.filter((r) => !healsRow(r))];
     case 'features': return featureRows(S, e, { mode }).filter((r) => !healsRow(r));
     case 'companions': return [...cr.features, ...cr.move];
-    // Out of a fight there is no Move group: a flyer finds Fly… here, among the first tiles (it is the word a player looks for); Higher and Lower are under More.
-    case 'explore': return [...std('fly').map((r) => ({ ...r, grid: true })), ...rankExplore(S, e, { dm, mode, found, dry }), ...wallRows(S, e, { dry: wallDry, mode }).map((r) => ({ ...r, grid: true })), ...std('leap', 'leap-jump', 'dive', 'surface', 'fly-up', 'fly-down', 'fly-to')].filter((r) => r.kind !== 'jump' && r.id !== 'shortRest' && r.id !== 'longRest');
+    // Out of a fight there is no Move group: a flyer finds Fly… here, among the first tiles (it is the word a player looks for), and a Water Walker its Go under and Surface; Higher and Lower are under More.
+    case 'explore': return [...std('fly', 'dive', 'surface').map((r) => ({ ...r, grid: true })), ...rankExplore(S, e, { dm, mode, found, dry }), ...wallRows(S, e, { dry: wallDry, mode }).map((r) => ({ ...r, grid: true })), ...std('leap', 'leap-jump', 'fly-up', 'fly-down', 'fly-to')].filter((r) => r.kind !== 'jump' && r.id !== 'shortRest' && r.id !== 'longRest');
     case 'rest': return [...hitDieRows(S, e), ...(dm && S.restOpen && !S.encounter ? [{ id: 'closeRest', kind: 'send', label: 'Close the rest', sub: 'Players stop spending Hit Point Dice', why: '', send: { type: 'closeRest' } }] : []), ...rankExplore(S, e, { dm, mode, found, dry }).filter((r) => r.id === 'shortRest' || r.id === 'longRest')];
     case 'items': { const it = items(); return [...it.uses, ...(it.light ? [it.light] : [])]; }
     default: return [];

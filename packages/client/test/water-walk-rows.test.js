@@ -11,7 +11,7 @@ const here = dirname(fileURLToPath(import.meta.url)), tmp = mkdtempSync(join(tmp
 cpSync(join(here, '../../rules/src'), join(tmp, 'shared'), { recursive: true });
 cpSync(join(here, '..'), tmp, { recursive: true, filter: (p) => !/[\\/](vendor|test)$/.test(p) });
 after(() => rmSync(tmp, { recursive: true, force: true }));
-const { waterWalkRows, moveRows, groupRows } = await import(pathToFileURL(join(tmp, 'actionpanel.js')));
+const { waterWalkRows, moveRows, groupRows, offered } = await import(pathToFileURL(join(tmp, 'actionpanel.js')));
 const { apply, current } = await import(pathToFileURL(join(tmp, 'shared/engine.js')));
 const { newGame } = await import(pathToFileURL(join(tmp, 'shared/scenario.js')));
 
@@ -66,7 +66,7 @@ test('in a fight the row takes the Bonus Action and is greyed with the engine\'s
   ok(apply(s, r.send, DM));
   assert.equal(s.encounter.budget.bonus, 0);
   const [up] = one(s);
-  assert.equal(up.id, 'surface'); assert.match(up.why, /Bonus Action/);
+  assert.equal(up.id, 'surface'); assert.match(up.why, /Bonus Action/); assert.ok(offered(up), 'stays on the screen in a fight, greyed');
   const refused = apply(s, up.send, DM);
   assert.equal(refused.ok, false); assert.match(refused.error, /Bonus Action/);
 });
