@@ -568,7 +568,10 @@ function words(ev) {
       const end = ev.search ? (ev.found ? ` and finds ${ev.found === 1 ? 'something' : `${ev.found} things`}.` : ' and finds nothing.') : ev.success === true ? ' Success.' : ev.success === false ? ' Failed.' : '';
       // Reliable Talent and the like: `floor` is { name, value, was }; the dice show the real face, the d20 counted as `value`.
       const floor = ev.floor ? ` ${ev.floor.name}: the d20 showed ${ev.floor.was} and counts as ${ev.floor.value}.` : '';
-      return [`${n(ev.id)} ${what}${how}: ${ev.total}${ev.dc !== undefined ? ` vs DC ${ev.dc}` : ''}${ev.search ? '' : '.'}${end}${floor}`];
+      // A Search that holds a mark to find by (Hunter's Mark, #1358): `find` is { why, mode, roll, total, rolls? }, the marked creature's own count of the check's d20s. Said only when the event carries it.
+      const f = ev.search && ev.find && typeof ev.find === 'object' ? ev.find : null, gap = f ? f.total - f.roll : 0;
+      const mark = f ? ` For the marked creature (${[].concat(f.why ?? 'a mark').join(' and ')}): ${Array.isArray(f.rolls) ? `${f.rolls[0]} and ${f.rolls[1]} with Advantage, the ${f.roll} counts` : `${f.roll}, no Advantage here`}, ${f.roll}${gap ? ` ${gap < 0 ? '-' : '+'} ${Math.abs(gap)}` : ''} = ${f.total}.` : '';
+      return [`${n(ev.id)} ${what}${how}: ${ev.total}${ev.dc !== undefined ? ` vs DC ${ev.dc}` : ''}${ev.search ? '' : '.'}${end}${floor}${mark}`];
     }
     case 'noticed': return [`${n(ev.id)} notices a ${ev.name.toLowerCase()}.`];
     case 'triggered': return [`${n(ev.id)} sets off a ${ev.name.toLowerCase()}!`];
