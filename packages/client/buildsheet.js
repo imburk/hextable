@@ -316,6 +316,7 @@ export function initBuild({ act, toast, getState, getSelected, importButton, me 
   const wait = () => { clearTimeout(waiting?.timer); waiting = { timer: setTimeout(() => { waiting = null; if (!panel.hidden) build(); }, 4000) }; };      // a refusal does not come back as an event: the buttons come back after a moment
   const unwait = () => { clearTimeout(waiting?.timer); waiting = null; };
   const refs = {};
+  let moved = '';       // what the last Move up or Move down did, said in a status line
   // The classes of the draft in the order taken: the first class is `b.class` and the rest are `b.also` (a character with one class has none), each { class, level, subclass?, spells }.
   // `lvl` (level-up only): the level each class had, and which class takes the new one (an index into them, or the id of a class the character does not have yet).
   let lvl = null;
@@ -333,7 +334,7 @@ export function initBuild({ act, toast, getState, getSelected, importButton, me 
   function fresh(cls = classIds[0]) {
     const c = CONTENT.classes[cls];
     return { name: '', class: cls, subclass: undefined, level: 1, abilities: { str: 10, dex: 10, con: 10, int: 10, wis: 10, cha: 10 }, abilText: null, hand: null, sc: freshScores(keepRead(RULE_KEY)),
-      skills: [], expertise: [], choices: {}, feats: [], armour: null, shield: false, weapons: [], spells: [], also: [], color: DEFAULT_COLOR, keep: {}, c };
+      skills: [], skillAt: {}, expertise: [], choices: {}, feats: [], armour: null, shield: false, weapons: [], spells: [], also: [], color: DEFAULT_COLOR, keep: {}, c };
   }
   // The sheet the engine takes: choices only, nothing empty.
   function sheet() {
@@ -408,7 +409,13 @@ export function initBuild({ act, toast, getState, getSelected, importButton, me 
       return { i: k.i, c: k.c, cast, level: k.level, lists, top: cast.kind === 'pact' ? cast.slotLevel[k.level - 1] : cast.slots[k.level - 1].length,
         cantrips: cast.cantrips[k.level - 1] + own.reduce((n, g) => n + (g.cantrips ?? 0), 0), prepared: cast.prepared[k.level - 1] };
     });
-    return { c, feats, skills: c.skills.choose + extraClass + extraAny + later, extraAny: extraAny + later, later, fromClass: c.skills.from === 'any' ? Object.keys(SKILLS) : c.skills.from,
+    // Where each skill may come from (SRD, Multiclassing: the table of what a class gives when taken later): the first class's list, a later Bard's any skill or a later Ranger's or Rogue's own list
+    // (each class's `multiclass.skills`, read from the pack: `from: 'class'` is that class's `skills.from`), and what features allow of any skill.
+    const everySkill = Object.keys(SKILLS), listOf = (cl) => (cl.skills.from === 'any' ? everySkill : cl.skills.from);
+    const groups = [{ key: 'class', cls: c, n: c.skills.choose + extraClass, from: listOf(c) },
+      ...ks.slice(1).filter((k) => k.c?.multiclass?.skills?.choose).map((k) => ({ key: `c${k.i + 1}`, cls: k.c, i: k.i, n: k.c.multiclass.skills.choose, from: k.c.multiclass.skills.from === 'class' ? listOf(k.c) : everySkill })),
+      ...(extraAny ? [{ key: 'any', cls: null, n: extraAny, from: everySkill }] : [])];
+    return { c, feats, groups, skills: c.skills.choose + extraClass + extraAny + later, extraAny: extraAny + later, later, fromClass: c.skills.from === 'any' ? Object.keys(SKILLS) : c.skills.from,
       expertise: G.reduce((n, g) => n + (g.expertise ?? 0), 0), cast: casters[0]?.cast ?? null, casters, armour, words };
   }
 
@@ -529,6 +536,18 @@ export function initBuild({ act, toast, getState, getSelected, importButton, me 
     const note = subclassNote(c, k.subclass);
     return { fields, note: note ? el('p', { class: 'note', id: `qb-subclass-note${sfx}`, text: note }) : null, c };
   }
+  // Swap the class in place `i` with the one in place `to`. The sheet is sent in this order and the engine says whether it may be (a class's skills, hit point rolls and the
+  // training of the first class are checked by `validate`; a level-up refuses any change of order). Each class keeps its level, subclass and spells; the skills ticked stay ticked.
+  function moveClass(i, to) {
+    const list = entries().map((k) => ({ ...k, spells: [...(k.spells ?? [])] }));
+    [list[i], list[to]] = [list[to], list[i]];
+    const first = list[0];
+    Object.assign(b, { class: first.class, level: first.level, subclass: first.subclass, spells: first.spells, c: CONTENT.classes[first.class], also: list.slice(1), skillAt: {} });
+    moved = `${cname(list[to].class)} is now ${to === 0 ? 'the first class' : `class ${to + 1}`}.`;
+    prune(); build();
+    const keep = document.getElementById(`qb-class-${to < i ? 'up' : 'down'}-${to + 1}`) ?? document.getElementById(`qb-class-${to < i ? 'down' : 'up'}-${to + 1}`);
+    keep?.focus({ preventScroll: true });
+  }
   function whoSection(c, locked) {
     const name = el('input', { id: 'qb-name', type: 'text', value: b.name, maxLength: 40, autocomplete: 'off', autocapitalize: 'words', spellcheck: false, oninput: (ev) => { b.name = ev.target.value; update(); } });
     const sec = el('section', {});
@@ -542,11 +561,17 @@ export function initBuild({ act, toast, getState, getSelected, importButton, me 
     } else {
       // Several classes: one block for each, in the order taken, with its own level and subclass.
       sec.append(el('div', { class: 'qe-grid qe-2' }, nameField));
+      sec.append(el('p', { class: 'note', id: 'qb-order-note', text: `${cname(b.class)} is the first class: the one ${b.name.trim() || 'the character'} started with, so its saving throws and its starting proficiencies are the ones the character has. `
+        + (locked ? 'At a level-up the classes stay in the order they were taken, and a new class goes at the end.' : 'Move a class up or down to change which one that is; a class after the first gives only its multiclass training.') }));
+      sec.append(el('p', { class: 'note', id: 'qb-order-moved', role: 'status', 'aria-live': 'polite', text: moved, hidden: !moved })); moved = '';
       entries().forEach((k, i) => {
         const one = classFields(i, locked), head = el('h4', { class: 'qb-cls-head', text: `${i === 0 ? 'First class' : `Class ${i + 1}`}: ${cname(k.class)}` });
+        const go = (to) => el('button', { type: 'button', class: 'qb-cls-move', id: `qb-class-${to < i ? 'up' : 'down'}-${i + 1}`, text: to < i ? 'Move up' : 'Move down',
+          'aria-label': `Move ${cname(k.class)} ${to < i ? 'up' : 'down'}, to ${to === 0 ? 'first' : `place ${to + 1}`}`, onclick: () => moveClass(i, to) });
+        const order = !locked ? el('div', { class: 'qb-cls-order row' }, ...(i > 0 ? [go(i - 1)] : []), ...(i < entries().length - 1 ? [go(i + 1)] : [])) : null;
         const drop = i > 0 && !locked ? el('button', { type: 'button', class: 'qb-cls-remove', id: `qb-class-remove-${i + 1}`, text: `Remove ${cname(k.class)}`,
           onclick: () => { b.also.splice(i - 1, 1); prune(); if (b.keep.species) b.keep.species = speciesTidy(b.keep.species, total()); build(); } }) : null;
-        sec.append(el('div', { class: 'qb-cls', id: `qb-cls-${i + 1}` }, head, el('div', { class: 'qe-grid qe-2' }, ...one.fields), ...(one.note ? [one.note] : []), ...(drop ? [drop] : [])));
+        sec.append(el('div', { class: 'qb-cls', id: `qb-cls-${i + 1}` }, head, el('div', { class: 'qe-grid qe-2' }, ...one.fields), ...(one.note ? [one.note] : []), ...(order ? [order] : []), ...(drop ? [drop] : [])));
       });
     }
     const free = classIds.filter((id) => !entries().some((k) => k.class === id));
@@ -647,17 +672,65 @@ export function initBuild({ act, toast, getState, getSelected, importButton, me 
 
   // ---------- Skills ----------
   // Chips (a short list of single words): tick up to the class's number; Expertise, where a feature gives it, is a second row of chips for the skills ticked.
-  function skillsSection(L) {
-    const picked = b.skills.length, full = picked >= L.skills;
-    const chipTick = (id, text, on, off, onchange) => el('label', {}, el('input', { type: 'checkbox', id, checked: on, disabled: off, onchange }), el('span', { text }));
-    const skillTick = (k) => chipTick(`qb-skill-${k}`, `${nice(k)} (${SKILLS[k].toUpperCase()})`, b.skills.includes(k), !b.skills.includes(k) && full, (ev) => { toggle(b.skills, k, ev.target.checked); if (!ev.target.checked) toggle(b.expertise, k, false); build(); });
-    const sec = el('section', {}, el('h3', { text: `Skills: ${picked} of ${L.skills}` }), el('p', { class: 'pk-lead', text: `Choose ${L.skills} from the ${L.c.name}'s list${L.later ? `, and ${L.later} more for the class${L.later === 1 ? '' : 'es'} taken later` : ''}. ${picked} of ${L.skills} chosen.${full ? ' Untick one to change your mind.' : ''}` }), el('div', { class: 'chipset' }, ...L.fromClass.map(skillTick)));
-    if (L.extraAny) sec.append(groupHead('Any other skill', L.later ? 'a feature or a class taken later allows these' : 'a feature allows these'), el('div', { class: 'chipset' }, ...Object.keys(SKILLS).filter((k) => !L.fromClass.includes(k)).map(skillTick)));
+  // A class taken later that gives a skill (a Bard, Ranger or Rogue) gives it from its own list: where the picks stand, group by group. A pick the sheet does not say the group of
+  // (b.skillAt) is placed where the lists allow it: a skill on two lists may stand in either, so the picks are matched to the places with room (an augmenting path, a handful of skills).
+  // A pick that no list has room for is left under "Other skills on the sheet": validate says what is wrong with it.
+  function skillPlan(L) {
+    const at = {}, count = Object.fromEntries(L.groups.map((g) => [g.key, 0])), by = Object.fromEntries(L.groups.map((g) => [g.key, g]));
+    const rest = [];
+    for (const k of b.skills) {
+      const g = by[b.skillAt?.[k]];
+      if (g && g.from.includes(k) && count[g.key] < g.n) { at[k] = g.key; count[g.key]++; } else rest.push(k);
+    }
+    const free = new Set(rest), movable = (g) => Object.keys(at).filter((k) => at[k] === g.key && free.has(k));
+    const place = (k, seen) => {
+      for (const g of L.groups) {
+        if (seen.has(g.key) || !g.from.includes(k)) continue;
+        seen.add(g.key);
+        if (count[g.key] < g.n) { at[k] = g.key; count[g.key]++; return true; }
+        for (const k2 of movable(g)) { const was = at[k2]; delete at[k2]; count[was]--; if (place(k2, seen)) { at[k] = g.key; count[g.key]++; return true; } at[k2] = was; count[was]++; }
+      }
+      return false;
+    };
+    const lost = [];
+    for (const k of rest) if (!place(k, new Set())) lost.push(k);
+    return { at, count, lost, by };
+  }
+  function laterSkills(L) {
+    const plan = skillPlan(L), picked = b.skills.length, full = picked >= L.skills, g0 = L.groups[0];
+    const chipTick = (id, text, on, off, onchange, title) => el('label', { title }, el('input', { type: 'checkbox', id, checked: on, disabled: off, onchange }), el('span', { text }));
+    const sec = el('section', {}, el('h3', { text: `Skills: ${picked} of ${L.skills}` }));
+    const parts = L.groups.map((g) => `${g.n} from ${g.cls ? (g.key === 'class' ? `the ${g.cls.name}'s list` : g.from.length === Object.keys(SKILLS).length ? `any skill, for the ${g.cls.name} taken later` : `the ${g.cls.name}'s list, for the class taken later`) : 'any skill, which a feature allows'}`);
+    sec.append(el('p', { class: 'pk-lead', id: 'qb-skills-lead', text: `Choose ${L.skills}: ${parts.join('; ')}. ${picked} of ${L.skills} chosen.${full ? ' Untick one to change your mind.' : ''}` }));
+    for (const g of L.groups) {
+      const mine = plan.count[g.key];
+      sec.append(groupHead(g.key === 'class' ? `${g0.cls.name} list` : g.cls ? `${g.cls.name} list, taken later` : 'Any skill', `${mine} of ${g.n}`));
+      sec.append(el('div', { class: 'chipset', id: `qb-skills-${g.key}`, role: 'group', 'aria-label': g.key === 'class' ? `${g0.cls.name} skills` : g.cls ? `${g.cls.name} skills, taken later` : 'Any skill' },
+        ...g.from.map((k) => {
+          const here = plan.at[k] === g.key, elsewhere = b.skills.includes(k) && !here;
+          return chipTick(g.key === 'class' ? `qb-skill-${k}` : `qb-skill-${g.key}-${k}`, `${nice(k)} (${SKILLS[k].toUpperCase()})`, here, elsewhere || (!here && (mine >= g.n || full)),
+            (ev) => { if (ev.target.checked) { toggle(b.skills, k, true); b.skillAt = { ...b.skillAt, [k]: g.key }; } else { toggle(b.skills, k, false); toggle(b.expertise, k, false); delete b.skillAt?.[k]; } build(); }, elsewhere ? 'Already chosen under another heading' : undefined);
+        })));
+    }
+    if (plan.lost.length) sec.append(groupHead('Other skills on the sheet', 'on no list that has room'), el('div', { class: 'chipset', id: 'qb-skills-lost' },
+      ...plan.lost.map((k) => chipTick(`qb-skill-lost-${k}`, `${nice(k)} (${SKILLS[k].toUpperCase()})`, true, false, () => { toggle(b.skills, k, false); toggle(b.expertise, k, false); delete b.skillAt?.[k]; build(); }))));
+    return expertiseOf(sec, L, chipTick);
+  }
+  function expertiseOf(sec, L, chipTick) {
     if (L.expertise) {
       sec.append(groupHead('Expertise', `${b.expertise.length} of ${L.expertise}`), b.skills.length ? el('div', { class: 'chipset' }, ...b.skills.map((k) => chipTick(`qb-exp-${k}`, nice(k), b.expertise.includes(k), !b.expertise.includes(k) && b.expertise.length >= L.expertise, (ev) => { toggle(b.expertise, k, ev.target.checked); build(); })))
         : el('p', { class: 'pk-lead', text: 'Tick a skill above first.' }));
     }
     return sec;
+  }
+  function skillsSection(L) {
+    if (L.groups.length > 1 && L.groups.some((g) => g.cls && g.key !== 'class')) return laterSkills(L);
+    const picked = b.skills.length, full = picked >= L.skills;
+    const chipTick = (id, text, on, off, onchange) => el('label', {}, el('input', { type: 'checkbox', id, checked: on, disabled: off, onchange }), el('span', { text }));
+    const skillTick = (k) => chipTick(`qb-skill-${k}`, `${nice(k)} (${SKILLS[k].toUpperCase()})`, b.skills.includes(k), !b.skills.includes(k) && full, (ev) => { toggle(b.skills, k, ev.target.checked); if (!ev.target.checked) toggle(b.expertise, k, false); build(); });
+    const sec = el('section', {}, el('h3', { text: `Skills: ${picked} of ${L.skills}` }), el('p', { class: 'pk-lead', text: `Choose ${L.skills} from the ${L.c.name}'s list${L.later ? `, and ${L.later} more for the class${L.later === 1 ? '' : 'es'} taken later` : ''}. ${picked} of ${L.skills} chosen.${full ? ' Untick one to change your mind.' : ''}` }), el('div', { class: 'chipset' }, ...L.fromClass.map(skillTick)));
+    if (L.extraAny) sec.append(groupHead('Any other skill', L.later ? 'a feature or a class taken later allows these' : 'a feature allows these'), el('div', { class: 'chipset' }, ...Object.keys(SKILLS).filter((k) => !L.fromClass.includes(k)).map(skillTick)));
+    return expertiseOf(sec, L, chipTick);
   }
 
   // ---------- Class resource and features ----------
@@ -994,21 +1067,19 @@ export function initBuild({ act, toast, getState, getSelected, importButton, me 
   }
 
   // ---------- spells ----------
-  // Each class that casts has its own spells, its own limits (by its own level) and its own list; with more than one a row of chips picks whose list is shown.
+  // Each class that casts has its own block: its own spells, its own limits (by its own level) and its own list. With more than one, every block is on the screen, one under the other.
   // The slots are the character's one set, which derive works out from the combined levels.
-  let spellTab = 0;
   const counts = (q) => { const have = spellsOf(q.i).map((id) => CONTENT.spells[id]).filter(Boolean), cantrips = have.filter((x) => x.level === 0).length; return { cantrips, prepared: have.length - cantrips }; };
   const spellTip = (L) => L.casters.map((q) => { const n = counts(q); return `${L.casters.length > 1 ? `${q.c.name}: ` : ''}${n.cantrips} of ${q.cantrips} cantrips · ${n.prepared} of ${q.prepared} prepared`; }).join(' | ');
-  function spellsSection(L) {
-    const q = L.casters.find((x) => x.i === spellTab) ?? L.casters[0], mineList = spellsOf(q.i), { cantrips, prepared } = counts(q), multi = L.casters.length > 1;
-    const slots = derive(sheet())?.record?.slots ?? {};
-    const slotText = Object.entries(slots).map(([l, n]) => `level ${l}: ${n}`).join(' · ');
+  const slotsText = () => Object.entries(derive(sheet())?.record?.slots ?? {}).map(([l, n]) => `level ${l}: ${n}`).join(' · ');
+  function spellBlock(L, q, always, multi) {
+    const mineList = spellsOf(q.i), { cantrips, prepared } = counts(q), slotText = slotsText();
     const idOf = (sid) => (q.i === 0 ? `qb-spell-${sid}` : `qb-spell-${q.c.id}-${sid}`);
-    const sec = el('section', {}, el('h3', { text: multi ? `Spells: ${q.c.name}` : 'Spells' }));
-    if (multi) sec.append(chipRadios('qb-spell-tab', 'Whose spells', L.casters.map((x) => { const n = counts(x); return [String(x.i), `${x.c.name} (${n.cantrips + n.prepared} of ${x.cantrips + x.prepared})`]; }), String(q.i), (v) => { spellTab = +v; build(); }));
-    sec.append(el('p', { class: 'pk-lead', id: 'qb-spell-counts', text: `${multi ? `${q.c.name} (level ${q.level}): ` : ''}Cantrips ${cantrips} of ${q.cantrips} · Prepared spells ${prepared} of ${q.prepared} · Spell slots ${slotText || 'none'}${q.cast.kind === 'pact' ? ' (Pact Magic: back on a Short Rest)' : ''}` }));
+    const sec = el('section', { class: 'qb-spells', id: multi ? `qb-spells-${q.c.id}` : 'qb-spells' }, el('h3', { text: multi ? `Spells: ${q.c.name}` : 'Spells' }));
+    sec.append(el('p', { class: 'pk-lead', id: multi ? `qb-spell-counts-${q.c.id}` : 'qb-spell-counts', text: multi
+      ? `${q.c.name} (level ${q.level}): Cantrips ${cantrips} of ${q.cantrips} · Prepared spells ${prepared} of ${q.prepared}${q.cast.kind === 'pact' ? ' · Pact Magic: back on a Short Rest' : ''}`
+      : `Cantrips ${cantrips} of ${q.cantrips} · Prepared spells ${prepared} of ${q.prepared} · Spell slots ${slotText || 'none'}${q.cast.kind === 'pact' ? ' (Pact Magic: back on a Short Rest)' : ''}` }));
     const all = Object.values(CONTENT.spells).filter((x) => x.classes.some((k) => q.lists.has(k)) && x.level <= q.top);
-    const always = new Set(derive(sheet())?.record?.spells ?? []);
     for (let lv = 0; lv <= q.top; lv++) {
       const list = all.filter((x) => x.level === lv).sort((a, z) => a.name.localeCompare(z.name));
       if (!list.length) continue;
@@ -1018,6 +1089,14 @@ export function initBuild({ act, toast, getState, getSelected, importButton, me 
         return spellRow(x, { id: idOf(x.id), on: on || auto, off: auto || (!on && full), why: auto ? 'Always prepared' : '', onchange: (c2) => { toggle(spellsOf(q.i), x.id, c2); build(); } });
       }));
     }
+    return sec;
+  }
+  function spellsSection(L) {
+    const multi = L.casters.length > 1, always = new Set(derive(sheet())?.record?.spells ?? []);
+    if (!multi) return spellBlock(L, L.casters[0], always, false);
+    const sec = el('section', { class: 'qb-spells-all' });
+    sec.append(el('p', { class: 'pk-lead', id: 'qb-spell-slots', text: `Spell slots, shared by every class: ${slotsText() || 'none'}.` }));
+    for (const q of L.casters) sec.append(spellBlock(L, q, always, multi));
     return sec;
   }
 
@@ -1222,7 +1301,7 @@ export function initBuild({ act, toast, getState, getSelected, importButton, me 
     // { mode: 'add' } | { mode: 'edit', entity } | { mode: 'levelup', entity } | { mode: 'mine', sheet?, onSave }
     open(o = { mode: 'add' }) {
       if (!getState()) { heard = null; checked = false; rolledOut = false; }                // no game: whatever an earlier table said is no one's now
-      unwait(); mode = o.mode; pending = null; lvl = null; spellTab = 0; acc = o.mode === 'levelup' ? 'gain' : 'who'; gearOpen.armour = gearOpen.weapons = false; lastSig = {}; liveFolded = false; target = o.entity ? { id: o.entity.id, name: o.entity.name } : null;
+      unwait(); mode = o.mode; pending = null; lvl = null; moved = ''; acc = o.mode === 'levelup' ? 'gain' : 'who'; gearOpen.armour = gearOpen.weapons = false; lastSig = {}; liveFolded = false; target = o.entity ? { id: o.entity.id, name: o.entity.name } : null;
       keep = mode === 'mine' ? o.onSave : null;
       trail = o.trail ?? ['New character']; draftKey = mode === 'mine' ? (o.cid ?? 'new') : null; base0 = mode === 'mine' ? (o.sheet ?? null) : null; pickedUp = null; moreOpen = false;
       panel.classList.toggle('over-lobby', mode === 'mine');             // it opens over the lobby, which is above the usual panels

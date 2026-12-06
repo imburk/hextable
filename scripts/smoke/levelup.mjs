@@ -226,6 +226,11 @@ async function player(browser, url) {
 const VEX = { name: 'Vex', classes: [{ class: 'fighter', level: 4, subclass: 'champion' }, { class: 'wizard', level: 3, subclass: 'evoker', spells: ['fire-bolt', 'light', 'mage-hand', 'shield', 'magic-missile', 'sleep'] }],
   abilities: { str: 16, dex: 12, con: 14, int: 14, wis: 10, cha: 8 }, skills: ['athletics', 'perception'], extraSkills: ['history', 'insight'], choices: { 'fighting-style': 'archery' },
   armour: 'chain-mail', shield: true, weapons: ['longsword'], look: { color: '#5b6fb5' } };
+// A Fighter 3 / Rogue 2 (taken in that order) for the order controls, and a three-class sheet with two casting classes (Wizard and Cleric) for the spell blocks (#1365).
+const RHO = { name: 'Rho', classes: [{ class: 'fighter', level: 3, subclass: 'champion' }, { class: 'rogue', level: 2 }], abilities: { str: 16, dex: 14, con: 14, int: 14, wis: 14, cha: 8 }, skills: ['athletics', 'perception', 'stealth'],
+  choices: { 'fighting-style': 'archery' }, armour: 'chain-mail', shield: true, weapons: ['longsword'], look: { color: '#5b6fb5' } };
+const TRI = { name: 'Tri', classes: [{ class: 'wizard', level: 3, subclass: 'evoker', spells: ['fire-bolt', 'light', 'mage-hand', 'shield', 'magic-missile', 'sleep'] }, { class: 'cleric', level: 2, spells: ['guidance', 'sacred-flame', 'bless'] }, { class: 'fighter', level: 1 }],
+  abilities: { str: 14, dex: 12, con: 14, int: 16, wis: 14, cha: 8 }, skills: ['arcana', 'history'], choices: { 'divine-order': 'protector', 'fighting-style': 'archery' }, look: { color: '#5b6fb5' } };
 const sorted = (v) => (Array.isArray(v) ? v.map(sorted) : v && typeof v === 'object' ? Object.fromEntries(Object.keys(v).sort().map((k) => [k, sorted(v[k])])) : v);
 
 export async function multiclass(browser, url, label, opts, touch) {
@@ -298,7 +303,17 @@ export async function multiclass(browser, url, label, opts, touch) {
         if (!/1 skill/.test(await page.textContent('#qb-save-why'))) throw new Error(`the screen says "${await page.textContent('#qb-save-why')}"`);
         await shot(page, `multiclass-${tag}-4-new-class`);
         await openSec(page, 'skills');
-        await tap('label:has(#qb-skill-stealth)');
+        // A later Rogue gives one skill from the Rogue's own list (the pack's `skills.from`), not from any skill: its block offers those and no others, apart from the Fighter's own list above it.
+        const lists = await page.evaluate(async () => {
+          const { CONTENT } = await import('./shared/content/index.js');
+          return { rogue: [...CONTENT.classes.rogue.skills.from].sort(), later: [...document.querySelectorAll('#qb-skills-c2 input')].map((i) => i.id.replace('qb-skill-c2-', '')).sort(), fighter: [...document.querySelectorAll('#qb-skills-class input')].map((i) => i.id.replace('qb-skill-', '')).sort(), fighterOwn: [...CONTENT.classes.fighter.skills.from].sort() };
+        });
+        if (JSON.stringify(lists.later) !== JSON.stringify(lists.rogue)) throw new Error(`the Rogue's block offers ${lists.later}, not ${lists.rogue}`);
+        if (JSON.stringify(lists.fighter) !== JSON.stringify(lists.fighterOwn)) throw new Error(`the Fighter's block offers ${lists.fighter}`);
+        if (lists.later.includes('survival') || lists.later.includes('history')) throw new Error('the Rogue block offers a skill that is not on its list');
+        if (!/Rogue list, taken later/.test(await page.textContent('#qb'))) throw new Error('the Rogue block is not named');
+        await shot(page, `multiclass-${tag}-4b-rogue-skills`);
+        await tap('label:has(#qb-skill-c2-stealth)');
         await wait(page, () => !document.getElementById('qb-save').disabled);
         await tap('#qb-save');
         await wait(page, () => window.hextable.state.entities.fighter.level === 2);
@@ -329,6 +344,74 @@ export async function multiclass(browser, url, label, opts, touch) {
         void said;
         await wait(page, (w) => document.getElementById('toast')?.textContent.includes(w), why);
         if (await state(page, (S) => S.entities.cleric.level) !== 1) throw new Error('the refused sheet changed the cleric');
+        await tap('#qb-cancel'); await waitShown(page, '#qb', false);
+      });
+      let rho;
+      await run.do('the classes of a two-class sheet are moved up and down; the first class is named in plain words, the engine\'s words show what the new order needs, and the saved order is kept', async () => {
+        await page.evaluate((sh) => window.hextable.act({ type: 'setSheet', sheet: sh }), RHO);
+        await wait(page, () => Object.values(window.hextable.state.entities).some((e) => e.name === 'Rho'));
+        rho = await page.evaluate(() => Object.values(window.hextable.state.entities).find((e) => e.name === 'Rho').id);
+        await dmOpen(rho, '#qe-edit');
+        const note = await page.textContent('#qb-order-note');
+        if (!/Fighter is the first class: the one Rho started with, so its saving throws and its starting proficiencies/.test(note)) throw new Error(`the note says "${note}"`);
+        const ids = await page.$$eval('.qb-cls-move', (b) => b.map((x) => x.id));
+        if (ids.join() !== 'qb-class-down-1,qb-class-up-2') throw new Error(`the move buttons are ${ids}`);
+        const h = await page.$$eval('.qb-cls-move', (b) => b.map((x) => x.getBoundingClientRect().height));
+        if (h.some((x) => x < 44)) throw new Error(`a move button is ${h} px high`);
+        await shot(page, `multiclass-${tag}-6-order`);
+        await tap('#qb-class-up-2');
+        await wait(page, () => document.getElementById('qb-class')?.value === 'rogue');
+        const got = await page.evaluate(() => ['qb-class', 'qb-levelsel', 'qb-class-2', 'qb-levelsel-2', 'qb-subclass-2'].map((i) => document.getElementById(i)?.value));
+        if (got.join() !== 'rogue,2,fighter,3,champion') throw new Error(`after the move: ${got}`);
+        if (!/Rogue is now the first class/.test(await page.textContent('#qb-order-moved'))) throw new Error('the move is not said');
+        if (!/Rogue is the first class/.test(await page.textContent('#qb-order-note'))) throw new Error('the note still names the Fighter');
+        if (!(await page.$eval('#qb-save', (b) => b.disabled))) throw new Error('Save is on with too few skills for the new first class');
+        const said = await page.textContent('#qb-problems');
+        if (!/This character chooses 4 skills \(4 from the Rogue list\); 3 are ticked\./.test(said)) throw new Error(`the engine's words are "${said}"`);
+        await shot(page, `multiclass-${tag}-7-moved`);
+        await openSec(page, 'skills');
+        await tap('label:has(#qb-skill-acrobatics)');
+        await wait(page, () => !document.getElementById('qb-save').disabled);
+        await tap('#qb-save');
+        await waitShown(page, '#qb', false);
+        const sh = await sheetOf(rho);
+        if (JSON.stringify(sh.classes.map((k) => [k.class, k.level, k.subclass ?? null])) !== '[["rogue",2,null],["fighter",3,"champion"]]') throw new Error(`the saved order is ${JSON.stringify(sh.classes)}`);
+        if (!sh.skills.includes('acrobatics')) throw new Error('the new skill is not on the sheet');
+      });
+      await run.do('at a level-up the order is not offered, and the engine refuses a sheet that changes it, in its own words', async () => {
+        await dmOpen(rho, '#qb-levelup');
+        await waitShown(page, '#qb-take');
+        await openSec(page, 'who');
+        if (await page.$('.qb-cls-move')) throw new Error('a level-up offers to move a class');
+        if (!/stay in the order they were taken/.test(await page.textContent('#qb-order-note'))) throw new Error('the level-up does not say the order stays');
+        await tap('#qb-cancel'); await waitShown(page, '#qb', false);
+        await page.evaluate(() => {
+          const h = window.hextable, s = structuredClone(h.state.entities.rho ? h.state.entities.rho.sheet : Object.values(h.state.entities).find((e) => e.name === 'Rho').sheet);
+          s.classes = [s.classes[1], { ...s.classes[0], level: s.classes[0].level + 1 }];
+          h.act({ type: 'levelUp', actor: Object.values(h.state.entities).find((e) => e.name === 'Rho').id, sheet: s });
+        });
+        await wait(page, () => /in the order taken/.test(document.getElementById('toast')?.textContent ?? ''));
+        if ((await sheetOf(rho)).classes[0].class !== 'rogue' || (await state(page, (S, i) => S.entities[i].level, rho)) !== 5) throw new Error('the refused sheet changed the character');
+      });
+      await run.do('a three-class sheet with two casting classes shows a spell block for each, one under the other, and none for the class that does not cast', async () => {
+        await page.evaluate((sh) => window.hextable.act({ type: 'setSheet', sheet: sh }), TRI);
+        await wait(page, () => Object.values(window.hextable.state.entities).some((e) => e.name === 'Tri'));
+        const tri = await page.evaluate(() => Object.values(window.hextable.state.entities).find((e) => e.name === 'Tri').id);
+        await dmOpen(tri, '#qe-edit');
+        await openSec(page, 'spells');
+        await waitShown(page, '#qb-spells-wizard'); await waitShown(page, '#qb-spells-cleric');
+        const blocks = await page.$$eval('#qb section.qb-spells', (b) => b.map((x) => x.id));
+        if (blocks.join() !== 'qb-spells-wizard,qb-spells-cleric') throw new Error(`the spell blocks are ${blocks}`);
+        if (await page.$('#qb-spell-tab')) throw new Error('the spells are still one class at a time');
+        const own = await page.evaluate(() => ({ w: !!document.getElementById('qb-spell-fire-bolt') && !document.getElementById('qb-spell-sacred-flame'), c: !!document.getElementById('qb-spell-cleric-sacred-flame') && !document.getElementById('qb-spell-cleric-fire-bolt') }));
+        if (!own.w || !own.c) throw new Error(`each block should hold its own class's list: ${JSON.stringify(own)}`);
+        const counts = await page.evaluate(() => ['qb-spell-counts-wizard', 'qb-spell-counts-cleric'].map((i) => document.getElementById(i).textContent));
+        if (!/^Wizard \(level 3\): Cantrips 3 of \d+ · Prepared spells 3 of \d+/.test(counts[0]) || !/^Cleric \(level 2\): Cantrips 2 of \d+ · Prepared spells 1 of \d+/.test(counts[1])) throw new Error(`the counts say ${counts}`);
+        if (!/Spell slots, shared by every class: level 1: \d/.test(await page.textContent('#qb-spell-slots'))) throw new Error('the shared slots are not said');
+        await shot(page, `multiclass-${tag}-8-spells`);
+        await tap('.opt:has(#qb-spell-cleric-bless) > label');
+        await wait(page, () => /Prepared spells 0 of/.test(document.getElementById('qb-spell-counts-cleric')?.textContent ?? ''));
+        if (!/Prepared spells 3 of/.test(await page.textContent('#qb-spell-counts-wizard'))) throw new Error('the Wizard count moved with the Cleric tick');
         await tap('#qb-cancel'); await waitShown(page, '#qb', false);
       });
     } finally { await ctx.close(); }
