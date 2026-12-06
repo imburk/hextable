@@ -329,7 +329,7 @@ export const spells1 = [
     time: "action", range: 120, components: ["v", "s"],
     duration: "1 hour", concentration: true, ritual: false,
     target: {"area": {"shape": "sphere", "size": 20}},
-    terrain: {"obscured": "heavy"},
+    terrain: {"obscured": "heavy", "gas": true},
     higher: {"slot": {"size": 20}},
     effects: [{"manual": "Fog Cloud: the sphere of fog is Heavily Obscured, which the engine applies. Cast with a higher slot its radius grows by 20 feet per slot level above 1, which the engine applies. A strong wind (such as Gust of Wind) disperses it: the DM ends the spell."}],
     roll: "none",

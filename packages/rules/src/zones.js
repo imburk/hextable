@@ -24,6 +24,7 @@ import { begin, run, walk } from './effects.js';
 import { effectsOf, endEffect, endPart, thisTurn, turnKey } from './durations.js';
 import { unknown } from './vision.js';
 import { FT, footprint, gap, ground, hasColumn, landing, rise, sizeOf } from './space.js';
+import { gasTerrain, gasWalls, windCell, windGauges } from './terrain.js';
 
 export const zonesOf = (s) => effectsOf(s).filter((fx) => fx.zone);
 
@@ -82,21 +83,19 @@ export function wallWay(s, from, at, toward) {
 // A wall of wind binds ALL its cells, always: whoever cast it, whether the caster is hiding or in sight or gone, and whatever the party has seen of the map. Binding that followed what the party can see would switch the wall off
 // without a word when its caster hid or walked out of sight, and the engine would pretend. A creature that runs into the wind, or an arrow it deflects, is something the character meets, so the words and events name the wall
 // (its spell's name) and never the caster. A caster that is gone leaves the wall to the effect's own end.
-// `windGauges` reads each wall once into a gauge ({ fx, keys: a Set of its columns, tall: its height, base(cell): the ground it stands on there, kept as asked }), which a caller reuses for every step and every cell
+// `windGauges` (terrain.js, where the obscured read can ask it) reads each wall once into a gauge ({ fx, keys: a Set of its columns, tall: its height, base(cell): the ground it stands on there, kept as asked }), which a caller reuses for every step and every cell
 // it judges; building one is the only per-wall work, so a search of many steps (`moveOptions`) or a shot pays for it once.
-export function windGauges(s) {
-  const out = [];
-  for (const fx of zonesOf(s)) {
-    if (fx.zone.area?.wind !== true || !Array.isArray(fx.zone.hexes) || !fx.zone.hexes.length) continue;
-    const memo = new Map(), z0 = fx.zone.origin?.z ?? 0;
-    out.push({ fx, keys: new Set(fx.zone.hexes), tall: fx.zone.area.height ?? FT, base: (cell) => { const k = col(cell); if (!memo.has(k)) memo.set(k, landing(s.map, cell, z0)?.z ?? z0); return memo.get(k); } });
-  }
-  return out;
-}
+export { windGauges };
 // Does creature `e`, standing at `pos`, have any of its space in the wall `w` (a gauge): a cell of it, from the ground there up to the wall's height? Each wall binds on its own height only.
 export function windHolds(s, w, e, pos, G = gridOf(s.map)) {
   const high = sizeOf(e).height, z = pos.z ?? 0;
-  return footprint(e, pos, G).some((f) => { if (!w.keys.has(col(f))) return false; const base = w.base(f); return z < base + w.tall && z + high > base; });
+  return footprint(e, pos, G).some((f) => windCell(w, f, z, high));
+}
+// Gases kept at bay (`terrain.gas`, docs/specs/rules-expansion.md, "Build notes: gases kept at bay (#1364)"): can a gas cloud that covers the columns `keys` reach creature `t` standing at `pos`? Only by a cell of its space that is one of those
+// columns and is not in a space of a wind wall (`walls`: the gauges, read once by the caller). A creature wholly in the wall's spaces is not in the cloud.
+export function gasReaches(s, t, keys, walls, pos = t.pos, G = gridOf(s.map)) {
+  const high = sizeOf(t).height, z = pos.z ?? 0;
+  return footprint(t, pos, G).some((f) => keys.has(col(f)) && !(walls?.length && walls.some((w) => windCell(w, f, z, high))));
 }
 // The line rule for an ordinary projectile: the straight line from the middle of the shooter's space to the middle of the target's (on the map, `G.center`; for a creature of more than one cell the
 // mean of its cells' centres), with its height running in a straight line from the shooter's feet to the target's. It enters a cell of the wall when the stretch of the line inside that cell's own shape
@@ -151,6 +150,8 @@ export function holds(s, fx, t) {
   const z = fx.zone;
   if (!t || t.dead || t.melded || z.spare.includes(t.id)) return false;      // merged with stone (Meld into Stone): in no zone
   const n = z.area.size / FT, G = gridOf(s.map);
+  // A gas cloud (`terrain.gas`, on the same effect) is kept at bay by a wind wall: a space of the wall is none of its cells, so a creature is in it only by a cell of its own that stands outside every wall (gasReaches).
+  const walls = gasTerrain(fx) ? gasWalls(s) : null, reach = (keys) => gasReaches(s, t, keys, walls, t.pos, G);
   // On squares (docs/specs/square-grid.md, S7): an Emanation is laid out afresh round its creature's
   // whole space by the table rule `areaFill`, as engine/world.js lays it out when it is cast, and a
   // creature is in a zone by any of its squares; heights as on hexes, from the zone's origin.
@@ -162,8 +163,7 @@ export function holds(s, fx, t) {
       return footprint(t, t.pos, G).some((f) => keys.has(col(f))) && rise(t.pos.z - c.pos.z) <= n;
     }
     if (z.area.shape === 'sphere') {
-      const keys = new Set(z.hexes);
-      return footprint(t, t.pos, G).some((f) => keys.has(col(f))) && rise(t.pos.z - z.origin.z) <= n;
+      return reach(new Set(z.hexes)) && rise(t.pos.z - z.origin.z) <= n;
     }
   }
   if (z.follows) {
@@ -171,8 +171,7 @@ export function holds(s, fx, t) {
     if (!c || c.dead || c.id === t.id) return false;
     return footprint(t, t.pos, gridOf(s.map)).some((f) => gridOf(s.map).dist(f, c.pos) <= n) && gap(s, c.pos, t.pos) <= n;
   }
-  const keys = new Set(z.hexes);
-  if (!footprint(t, t.pos, gridOf(s.map)).some((f) => keys.has(col(f)))) return false;
+  if (!reach(new Set(z.hexes))) return false;
   const o = z.origin, shape = z.area.shape, tall = z.area.height ?? z.area.size;
   if (shape === 'cylinder') return t.pos.z > o.z - FT / 2 && t.pos.z <= o.z + tall;
   if (shape === 'cube') return t.pos.z < o.z + z.area.size && t.pos.z + sizeOf(t).height > o.z;
@@ -339,7 +338,7 @@ export function shiftZone(s, ev, kit, fx, { hexes, origin, body }, met = null) {
   freeLeavers(s, ev);                                   // a creature the zone has left behind (#1194)
   // The ground or air the same spell changes (Cloudkill's Heavy Obscurement) goes with it: one record of where the area is, not two.
   if (fx.terrain && !fx.terrain.follows && Array.isArray(fx.terrain.hexes) && fx.terrain.hexes.length) { fx.terrain.hexes = hexes.map(col); fx.terrain.origin = { ...origin }; }
-  if (met && !met.dead) fire(s, ev, kit, fx, met, 'rolled');
+  if (met && !met.dead && (!gasTerrain(fx) || holds(s, fx, met))) fire(s, ev, kit, fx, met, 'rolled');      // a cloud has no effect on one in a space of a wind wall (#1364)
 }
 
 // Run what waited for the effect stack to empty.

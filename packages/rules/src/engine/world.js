@@ -49,13 +49,15 @@ export function forcedStride(s, a, b, odd = false) {
   return G.kind !== 'square' || !G.beside(a, b).length ? FT : rule === 'real' ? FT * Math.SQRT2 : rule === 'alternate' && odd ? 2 * FT : FT;
 }
 // The next step of a forced move of `t` away from (`sign` 1) or toward (-1) the point `from`: { h } the place it would go to, or { why }
-// ('aloft': it stands on nothing; 'blocked': a wall, a drop, a creature or the arena's edge stops it). `left` feet of the move are left and
+// ('aloft': it stands on nothing; 'blocked': a wall, a drop, a creature or the arena's edge stops it; 'wind': only a Wind Wall stops it, with `wall` its effect and `gas` or `small` the reason it is held). `left` feet of the move are left and
 // `odd` is whether an odd number of diagonals has been taken (squares). Changes nothing: `push` (resolve.js) takes the step; a grappler's
 // drag asks it first, so that it knows before it moves whether what it holds can follow.
 export function forcedStep(s, t, from, sign, left = Infinity, odd = false) {
   const B = barriers(s.map), G = gridOf(s.map), square = G.kind === 'square', r0 = riderOf(s, t), here = ground(s.map, t.pos);
   if (!here) return { why: 'aloft' };
   const d0 = G.dist(t.pos, from), w = G.toWorld(t.pos), o = G.toWorld(from);
+  // Wind Wall (#1364): a creature the wall keeps out (a Small or smaller flyer, a creature in gaseous form: `windBinds`) is not forced into it, any more than into a solid wall; one already inside may be moved on. The walls are read once.
+  const wind = windBinds(s, t);
   let best = null;
   for (const n of G.neighbors(t.pos)) {
     if (G.dist(n, from) !== d0 + sign || (inFight(s, t.id) && !s.encounter.arena[col(n)])) continue;
@@ -65,10 +67,12 @@ export function forcedStep(s, t, from, sign, left = Infinity, odd = false) {
     if (living(s).some((c) => c.id !== t.id && c.id !== r0?.id && overlapAt(c, c.pos, t, h, G)) || !fitsOn(s.map, t, h, B)) continue;
     if (square && below(left, forcedStride(s, t.pos, n, odd))) continue;                                                // not enough of the push left for this step
     if (square && !footprint(t, t.pos, G).every((f, j) => { const g = footprint(t, h, G)[j]; return !B.blocked(here.level.id, f, g) && cornerFree(s.map, G, B, f, g, t.pos.z); })) continue;     // every part: no wall, no corner
+    const barred = wind && wind.walls.find((g) => !windHolds(s, g, t, t.pos, G) && windHolds(s, g, t, h, G));
     const nw = G.toWorld(n), straight = ((nw.x - w.x) * (w.x - o.x) + (nw.z - w.z) * (w.z - o.z)) * sign;       // most nearly straight along the line from the source
-    if (!best || straight > best.straight + 1e-9) best = { h, straight };
+    if (!best || straight > best.straight + 1e-9) best = { h, straight, ...(barred ? { bar: { wall: barred.fx, gas: wind.gas, small: wind.small } } : {}) };
   }
-  return best ? { h: best.h } : { why: 'blocked' };
+  // The step most nearly straight on is into the wall: the push stops where it is, as a push stops at a solid wall (it is not turned aside along the wall), and says so.
+  return best?.bar ? { why: 'wind', ...best.bar } : best ? { h: best.h } : { why: 'blocked' };
 }
 // A pull is one grid step: 5 ft, or on squares by the real diagonal rule the 7.07 ft a diagonal is, so one step is taken whichever way it goes.
 export const pullFeet = (s) => (gridOf(s.map).kind === 'square' && (s.settings.diagonals ?? 'real') === 'real' ? FT * Math.SQRT2 : FT);

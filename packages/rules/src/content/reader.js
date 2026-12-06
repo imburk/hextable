@@ -839,7 +839,7 @@ class Reading {
     const t = this.def.terrain;
     if (t === undefined) return;
     if (!isObj(t)) return this.bad('`terrain` is not an object.');
-    this.odd(t, ['difficult', 'obscured', 'lasts', 'silence', 'light', 'bright', 'dark', 'globe', 'shell', 'size', 'cost', 'toward'], 'The terrain');
+    this.odd(t, ['difficult', 'obscured', 'gas', 'lasts', 'silence', 'light', 'bright', 'dark', 'globe', 'shell', 'size', 'cost', 'toward'], 'The terrain');
     if (t.difficult === 'foes' || t.difficult === 'others') {
       if (!isInt(t.size)) return this.bad(`\`terrain.difficult: "${t.difficult}"\` needs its \`size\`, the Emanation in feet.`);
       this.num('terrain.size', t.size, 'feet');
@@ -885,6 +885,8 @@ class Reading {
     }
     if (!what.length) return this.bad('`terrain` makes the area neither difficult, obscured, silent nor lit.');
     this.line(`The area is ${list(what)} ${t.lasts === 'nextTurnEnd' ? 'until the end of the caster\'s next turn' : 'for as long as the spell lasts'}.`);
+    // `gas: true`: the area is a cloud of gas, fog or smoke, and a Wind Wall keeps it at bay (the SRD's Wind Wall: "keeps fog, smoke, and other gases at bay").
+    if (t.gas === true) this.line('The area is a cloud of gas, fog or smoke: a Wind Wall keeps it at bay, so in a space of the wall the cloud hides nothing and has no effect on a creature standing there (whichever came first; the cloud is back in those spaces when the wall ends).');
   }
 
   // A later action (`again`, engine/casting.js): the caster runs the spell's own steps again while its effect lasts.

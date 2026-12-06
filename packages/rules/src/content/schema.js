@@ -652,7 +652,7 @@ function lintTerrain(e, say) {
   const t = e.terrain;
   if (t === undefined) return;
   if (!t || typeof t !== 'object' || !Object.keys(t).length) return say('`terrain` must be an object');
-  for (const k of Object.keys(t)) if (!['difficult', 'obscured', 'lasts', 'silence', 'light', 'bright', 'dark', 'globe', 'shell', 'size', 'cost', 'toward'].includes(k)) say(`\`terrain.${k}\` is not something terrain has`);
+  for (const k of Object.keys(t)) if (!['difficult', 'obscured', 'gas', 'lasts', 'silence', 'light', 'bright', 'dark', 'globe', 'shell', 'size', 'cost', 'toward'].includes(k)) say(`\`terrain.${k}\` is not something terrain has`);
   if (t.difficult !== undefined && t.difficult !== true && t.difficult !== 'foes' && t.difficult !== 'others') say('`terrain.difficult` is true, "foes", "others" or left out');
   // `difficult: "others"` (#1048, Investiture of Ice: "Difficult Terrain except for you"): the same Emanation that moves with its caster, Difficult Terrain for every creature but the caster.
   // `difficult: "foes"` (Conjure Minor Elementals, #916): an Emanation that moves with its caster and is Difficult Terrain only for creatures hostile to it. It is the whole of its terrain, on a lasting spell.
@@ -660,6 +660,9 @@ function lintTerrain(e, say) {
   if ((t.difficult === 'foes' || t.difficult === 'others') && !(Object.keys(t).length === 2 && Number.isInteger(t.size) && t.size >= 5 && t.size <= 30 && t.size % 5 === 0 && e.duration !== 'instant' && e.target?.self === true && e.target.area === undefined)) say('`terrain.difficult: "foes"` or "others"` comes with its `size` (feet, a multiple of 5 up to 30) and nothing else, on a lasting spell aimed at its caster: the Emanation moves with the caster');
   if (t.size !== undefined && t.difficult !== 'foes' && t.difficult !== 'others') say('`terrain.size` is for `difficult: "foes"` or "others"');
   if (t.obscured !== undefined && !['heavy', 'light'].includes(t.obscured)) say('`terrain.obscured` is "heavy" or "light"');
+  // `gas: true` (#1364: Fog Cloud, Stinking Cloud, Cloudkill, Incendiary Cloud): the area is a cloud of gas, fog or smoke, which a Wind Wall keeps at bay ("The strong wind keeps fog, smoke, and other gases at bay"): in a space of a wall it obscures nothing
+  // and has no effect on a creature there (terrain.js `gasTerrain`, zones.js `holds`). It comes with `obscured` (a cloud hides what is in it), on a lasting spell whose area is a sphere. docs/specs/rules-expansion.md, "Build notes: gases kept at bay (#1364)".
+  if (t.gas !== undefined && !(t.gas === true && t.obscured !== undefined && t.dark === undefined && e.duration !== 'instant' && e.target?.area?.shape === 'sphere')) say('`terrain.gas` is true, with `obscured` (and not `dark`), on a lasting spell whose area is a sphere');
   if (t.silence !== undefined && !(t.silence === true && e.duration !== 'instant' && e.target?.area?.shape === 'sphere')) say('`terrain.silence` is true, on a lasting spell whose area is a sphere');
   const barrier = t.globe !== undefined || t.shell !== undefined || t.difficult === 'foes' || t.difficult === 'others';
   for (const k of ['globe', 'shell']) if (t[k] !== undefined && !(t[k] === true && e.duration !== 'instant' && e.target?.area?.shape === 'emanation' && Object.keys(t).length === 1)) say(`\`terrain.${k}\` is true, alone, on a lasting spell whose area is an Emanation`);
@@ -4167,7 +4170,7 @@ const SHAPES = {
   drift: { what: 'how a zone drifts', keys: ['feet', 'choose', 'carry'] },
   wane: { what: 'how a wall wanes', keys: ['height', 'dice'] },
   beside: { what: 'what a zone gives its caster beside it', keys: ['feet', 'modifier'] },
-  terrain: { what: 'terrain', keys: ['difficult', 'obscured', 'noRanged', 'lasts', 'silence', 'light', 'bright', 'dark', 'globe', 'shell', 'size', 'cost', 'toward'] },
+  terrain: { what: 'terrain', keys: ['difficult', 'obscured', 'gas', 'noRanged', 'lasts', 'silence', 'light', 'bright', 'dark', 'globe', 'shell', 'size', 'cost', 'toward'] },
   reaction: { what: 'a reaction', keys: ['on', 'blocks', 'of', 'ac', 'attack', 'manual'] },
   bond: { what: 'a summon bond', keys: SUMMON_BOND_KEYS },
   count: { what: 'a summon count', keys: ['slot', 'base', 'above'] },
@@ -4734,7 +4737,7 @@ export const HOMEBREW_TYPES = Object.freeze({
   drift: { feet: 'i', choose: 'b', carry: 'b' },
   wane: { height: 'i', dice: 'i' },
   beside: { feet: 'i', modifier: 'o' },
-  terrain: { difficult: 'b|s', obscured: 's', noRanged: 'b', lasts: 's', silence: 'b', light: 'i', bright: 'b', dark: 'b', globe: 'b', shell: 'b', size: 'i', cost: 'i', toward: 'b' },
+  terrain: { difficult: 'b|s', obscured: 's', gas: 'b', noRanged: 'b', lasts: 's', silence: 'b', light: 'i', bright: 'b', dark: 'b', globe: 'b', shell: 'b', size: 'i', cost: 'i', toward: 'b' },
   reaction: { on: 's', blocks: 's[]', of: 's[]', ac: 'i', attack: 's', manual: 's' },
   hitRider: { with: 's' },
   bond: { kind: 's', turn: 's', orders: 's', range: 'i', at0: 's', ends: 's[]', leash: 'i', noAttack: 'b', mount: 's', first: 's', cost: 's', thing: 'b', teleport: 'i' },
