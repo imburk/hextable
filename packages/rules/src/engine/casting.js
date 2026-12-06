@@ -1108,6 +1108,10 @@ function againSpell(s, a, ctx, ev) {
     (fx.saved ?? []).includes(t.id) && fail(`${t.name} succeeded on a saving throw against this ${fx.name}: it can't be targeted by it again.`);
     fx.parts.some((p) => p.target === t.id && !p.ended) && fail(`${t.name} is already held by this ${fx.name}: pick another creature.`);
   }
+  // A move to a chosen space (Telekinesis, #1376: "you can exert your will on one creature ... on your later turns"): the later action names the space in `hex`, as the cast does, and it is judged now, before anything is spent,
+  // by the cast's own rule (`chosenSpot`).
+  let to = null;
+  if (sp.chosen && !own && !same) { targets.length === 1 || fail(`${sp.name} moves one creature.`); to = chosenSpot(s, e, targets[0], sp, a.hex, range, ctx.role !== 'dm'); }
   // A harmful one aimed at others outside a fight starts the fight and is not taken, as a cast does.
   const aimed = sp.aim === 'area' || sp.aim === 'creature';
   // (Where the fight is placed must not depend on a creature the party does not know of: with only such creatures the steps run outside a fight.)
@@ -1140,10 +1144,12 @@ function againSpell(s, a, ctx, ev) {
   }
   for (const t of untyped) ev.push({ type: 'manual', actor: e.id, name: sp.name, partial: true, text: `${sp.name} works only on ${typeWords(sp.types)}, and the engine cannot tell what kind of creature ${t.name} is. It was treated as one; if it is not, the DM undoes what the spell did to it.` });
   const run_ = invalid.length ? targets.filter((t) => !invalid.includes(t)) : targets;
+  // "If you switch targets, the prior target is no longer affected by the spell" (Telekinesis): what the effect still holds on any other creature lets go, before the new target is dealt with.
+  if (sp.chosen && !own && !same) for (const p of fx.parts) if (!p.ended && p.cond && !targets.some((t) => t.id === p.target)) endPart(s, ev, fx, p);
   const shared = sp.aim === 'area' || (run_.length > 1 && !sp.repeat) ? sharedRolls(s, steps, false) : null;
   if (run_.length || !invalid.length) begin(s, {
     steps, actor: e.id, targets: run_.map((t) => t.id),
-    src: { name: sp.name, dc: st.dc, attack: st.attack, range, ...(sp.level === 0 ? { cantrip: true } : {}), healMod, fx: fx.id, ...(areaOrigin ? { origin: areaOrigin } : {}), spell: sp.id, slot: Math.max(slot, sp.level), ...(again.unsaved === true ? { unsaved: true } : {}) },
+    src: { name: sp.name, dc: st.dc, attack: st.attack, range, ...(sp.level === 0 ? { cantrip: true } : {}), healMod, fx: fx.id, ...(areaOrigin ? { origin: areaOrigin } : {}), spell: sp.id, slot: Math.max(slot, sp.level), ...(again.unsaved === true ? { unsaved: true } : {}), ...(to ? { to } : {}) },
     shared,
   });
   const from = ev.length;
