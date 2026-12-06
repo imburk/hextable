@@ -3,6 +3,8 @@
 // and the reader judges dice with the checker's own test.
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { SPELLS } from "../src/content/index.js";
+import { lintRecord } from "../src/content/schema.js";
 import { derive } from "../src/derive.js";
 import { apply, current, makeEntity } from "../src/engine.js";
 import * as shared from "../src/engine/shared.js";
@@ -106,4 +108,59 @@ test("Overchannel: the use whose Necrotic dice pass the limit is refused in word
   w.uses.overchannel = 399;
   assert.equal(selfHit(ok(fireball(t, 5))).dice.length, 2000);
   assert.equal(w.uses.overchannel, 400);
+});
+
+// ---------- (4) the flat part of a dice string ----------
+const ranger = (damage = "1d8+4", die) => ({
+  name: "Shale", cls: "Ranger", level: 5, ac: 16, hp: 44, speed: 30, prof: 3, size: "medium",
+  abil: { str: 12, dex: 18, con: 14, int: 10, wis: 16, cha: 8 }, saveProf: ["str", "dex"],
+  skills: ["perception", "stealth", "survival"], expertise: ["survival"], tools: ["thieves-tools"],
+  attacks: [{ id: "longsword", name: "Longsword", type: "melee", bonus: 30, damage, dtype: "slashing", reach: 5, ...(die ? { die } : {}) }],
+  castAbil: "wis", spells: ["cure-wounds"], slots: { 1: 4, 2: 2 }, gear: ["Longsword", "Studded Leather"], look: { color: "#3a7d44" },
+});
+const lint = (damage, die) => lintRecord(ranger(damage, die), { spells: SPELLS }).join(" | ");
+
+test("DICE: a flat part of up to 999 either way passes; more is refused by the checker with a reason", () => {
+  for (const d of ["1d8+4", "1d8+999", "1d8-999", "+999", "-999", "999d999+999", "1d8+0"]) assert.equal(lint(d), "", d);
+  assert.match(lint("1d8+99999999999"), /its damage "1d8\+99999999999" is not dice like 1d8\+3 \(adds 99,999,999,999; the most is 999\)\./);
+  assert.match(lint("1d8+1000"), /\(adds 1,000; the most is 999\)/);
+  assert.match(lint("2d6-1000"), /\(takes off 1,000; the most is 999\)/);
+  assert.match(lint("+5000"), /\(adds 5,000; the most is 999\)/);
+  assert.match(lint("1d8", "1d8+123456"), /die is the dice its damage rolls \(adds 123,456; the most is 999\)/);
+  assert.match(lint("1000d6+99999"), /\(1,000 dice; the most is 999\)/, "the count is said first");
+});
+
+test("a DM-typed record with an over-limit flat part is refused in words by addCharacter and editCharacter, and the game is the same to the byte", () => {
+  const s = newGame(21);
+  for (const bad of ["1d8+99999999999", "1d8-1000", "+1000"]) {
+    const before = JSON.stringify(s);
+    const r = no(apply(s, { type: "addCharacter", record: ranger(bad) }, DM), /can't be added/);
+    assert.match(r.error, /the most is 999/, bad);
+    assert.deepEqual(r.events, []);
+    assert.equal(JSON.stringify(s), before, `${bad} added nothing`);
+  }
+  const id = ok(apply(s, { type: "addCharacter", record: ranger("1d8+999") }, DM)).events[0].id;          // the bound itself is allowed
+  const before = JSON.stringify(s);
+  const r = no(apply(s, { type: "editCharacter", actor: id, record: ranger("1d8+99999999999") }, DM), /can't be made/);
+  assert.match(r.error, /adds 99,999,999,999; the most is 999/);
+  assert.equal(JSON.stringify(s), before, "the edit changed nothing");
+});
+
+test("roll refuses a flat part past its limit before throwing a die, as a RuleError; an action that meets one is refused and changes nothing", () => {
+  const s = { rng: 7 };
+  for (const [x, words] of [["1d8+99999999999", /"1d8\+99999999999" adds 99,999,999,999; the most is 1,000\./], ["2d6-1001", /takes off 1,001; the most is 1,000/], ["1001", /adds 1,001/], ["+ 5000", /adds 5,000/]]) {
+    const err = thrown(() => rng.roll(s, x));
+    assert.ok(err instanceof shared.RuleError, x);
+    assert.match(err.message, words, x);
+  }
+  assert.equal(s.rng, 7, "no die was thrown");
+  assert.equal(rng.ROLL_MOST.flat, 1000);
+  assert.equal(rng.roll(s, "1d1+1000").total, 1001);                                                            // the limit itself rolls
+  assert.equal(rng.roll(s, "1d1-1000").bonus, -1000);
+  assert.equal(rng.roll(s, "999").total, 999);
+  // A saved game or an import that skipped the checker: the step's dice are refused where they are rolled.
+  const { s: g0, g } = field([step("gout", "1d6+5000")]);
+  const before = JSON.stringify(g0);
+  no(apply(g0, { type: "act", actor: g.id, action: "gout", target: "wizard" }, DM), /"1d6\+5000" adds 5,000; the most is 1,000\./);
+  assert.equal(JSON.stringify(g0), before);
 });
