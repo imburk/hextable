@@ -65,7 +65,7 @@ import { initScenes } from './scenes.js';
 import { initReactionPrompt } from './reactionprompt.js';
 import { initLegendary, creaturesHtml, bindSwitches, selfPlay } from './legendary.js';
 import { initClasses, formOf, formName, skillBonus, isLent, lentList, nice as niceId } from './classes.js';
-import { createDice, MAX_DICE, titleOf, nextSource } from './dice.js';
+import { createDice, MAX_DICE, titleOf, nextSource, checkDice, checkSub } from './dice.js';
 import { createTimeline, paceFor, settle } from './timeline.js';
 import { initLogView, kindOf, stdLine, objectLogWords } from './logview.js';
 import { showSkills } from './pickui.js';
@@ -394,7 +394,7 @@ function throwsOf(state, events) {
     }
     if (!ev.dice?.length) continue;
     const who = ev.type === 'attack' ? ev.actor : ['damage', 'heal', 'tempHp'].includes(ev.type) ? (ev.by !== undefined ? ev.by : actor) : ev.id;
-    const g = { type: ev.type, side: state.entities[who]?.side ?? null, dice: ev.dice, color: colorOf(state, who), from: state.entities[who]?.side === 'party' ? 'bottom' : 'top', label: titleOf(ev, state, was, isDM()) || 'The dice' };
+    const g = { type: ev.type, side: state.entities[who]?.side ?? null, dice: ev.type === 'check' ? checkDice(ev) : ev.dice, color: colorOf(state, who), from: state.entities[who]?.side === 'party' ? 'bottom' : 'top', label: titleOf(ev, state, was, isDM()) || 'The dice' };
     switch (ev.type) {
       case 'attack': g.label += behalf(ev.opportunity ? who : null); g.sub = wallSub(ev); g.mark = ev.crit ? 'crit' : ev.nat === 1 ? 'fumble' : null; break;
       case 'damage': g.sub = `${ev.rolled ?? ev.amount} ${ev.dtype}`; g.key = JSON.stringify([ev.dice, ev.bonus, ev.dtype]); g.to = nm(ev.target); break;
@@ -402,7 +402,7 @@ function throwsOf(state, events) {
       case 'tempHp': g.sub = `${ev.rolled ?? ev.amount}`; break;
       case 'save': g.label += behalf(who); g.sub = `${ev.total}${ev.dc !== undefined ? ` vs DC ${ev.dc}` : ''} · ${ev.success ? 'Saved' : 'Failed'}`; break;
       case 'concentration': g.label += behalf(who); g.sub = `${ev.total} vs DC ${ev.dc} · ${ev.success ? 'Held' : 'Lost'}`; break;
-      case 'check': g.sub = `${ev.total}`; break;
+      case 'check': g.sub = checkSub(ev); break;
       case 'deathSave': g.label += behalf(who); g.sub = `${ev.roll}`; g.mark = ev.roll === 20 ? 'crit' : ev.roll === 1 ? 'fumble' : null; break;
       case 'recharge': g.sub = ev.ready ? 'recharged' : 'not yet'; break;
       case 'joined': g.sub = `${ev.init}`; break;
@@ -568,7 +568,10 @@ function words(ev) {
       const end = ev.search ? (ev.found ? ` and finds ${ev.found === 1 ? 'something' : `${ev.found} things`}.` : ' and finds nothing.') : ev.success === true ? ' Success.' : ev.success === false ? ' Failed.' : '';
       // Reliable Talent and the like: `floor` is { name, value, was }; the dice show the real face, the d20 counted as `value`.
       const floor = ev.floor ? ` ${ev.floor.name}: the d20 showed ${ev.floor.was} and counts as ${ev.floor.value}.` : '';
-      return [`${n(ev.id)} ${what}${how}: ${ev.total}${ev.dc !== undefined ? ` vs DC ${ev.dc}` : ''}${ev.search ? '' : '.'}${end}${floor}`];
+      // A Search that holds a mark to find by (Hunter's Mark, #1358): `find` is { why, mode, roll, total, rolls? }, the marked creature's own count of the check's d20s. Said only when the event carries it.
+      const f = ev.search && ev.find && typeof ev.find === 'object' ? ev.find : null, gap = f ? f.total - f.roll : 0;
+      const mark = f ? ` For the marked creature (${[].concat(f.why ?? 'a mark').join(' and ')}): ${Array.isArray(f.rolls) ? `${f.rolls[0]} and ${f.rolls[1]} with Advantage, the ${f.roll} counts` : `${f.roll}, no Advantage here`}, ${f.roll}${gap ? ` ${gap < 0 ? '-' : '+'} ${Math.abs(gap)}` : ''} = ${f.total}.` : '';
+      return [`${n(ev.id)} ${what}${how}: ${ev.total}${ev.dc !== undefined ? ` vs DC ${ev.dc}` : ''}${ev.search ? '' : '.'}${end}${floor}${mark}`];
     }
     case 'noticed': return [`${n(ev.id)} notices a ${ev.name.toLowerCase()}.`];
     case 'triggered': return [`${n(ev.id)} sets off a ${ev.name.toLowerCase()}!`];

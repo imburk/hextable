@@ -5,8 +5,8 @@ import { CONTENT, SPELLS } from '../content/index.js';
 import { BRANCHES, CHOICES } from '../content/schema.js';
 import { areaAt, begin, durationAt, laterOf, rangeAt, run, scaleSteps, sharedRolls, targetCount, walk as walkSteps } from '../effects.js';
 import { breakConcentration, castBar, durationMinutes, effectsOf, actsParts, endActs, endEffect, glyphKnown, endWards, LEAVING, ON, startEffect, thisTurn, turnKey, useUp } from '../durations.js';
-import { bandOf, entered, holds, shiftZone, snapshot, spaceOf, wallWay, waveHit, zonesOf } from '../zones.js';
-import { globesOf, inGlobe, silentAt } from '../terrain.js';
+import { bandOf, entered, gasReaches, holds, shiftZone, snapshot, spaceOf, wallWay, waveHit, zonesOf } from '../zones.js';
+import { globesOf, inGlobe, silentAt, windGauges } from '../terrain.js';
 import { apart, apartAt, footprint, FT, gap, ground, hasColumn, landing, overlapAt, sizeOf, under, unseenAt } from '../space.js';
 import { canSee, hiddenFrom, lightAt } from '../sight.js';
 import { knownAs, objectKnown, seenName, sightRule, tileSent, unknown } from '../vision.js';
@@ -1501,6 +1501,9 @@ function castSpell(s, a, ctx, ev, item) {
       // `zone.seen` (Conjure Celestial: "each creature you can see in the Cylinder", #1194): as the zone's later triggers do (zones.js), a creature the caster cannot see is left out as it appears: not caught, not revealed, not named
       // by the cast's events, and its turn's one go not used. Judged as `kit.seen` does, on what the caster's side knows, never on who is there.
       if (zoneDef?.seen) targets = targets.filter((t) => t === e || KIT.seen(s, e, t));
+      // `terrain.gas` (#1364): a cloud of gas, fog or smoke has no effect in a space of a wind wall, so a creature that stands in the wall's spaces is not caught as it appears: not made to save, not revealed. Judged on where it stands, as the wall is
+      // drawn to every player, so it depends on nothing hidden. A creature with one cell in the wall and another in the cloud outside it is caught.
+      if (sp.def.terrain?.gas) { const walls = windGauges(s), keys = new Set(hexes.map(col)); if (walls.length) targets = targets.filter((t) => gasReaches(s, t, keys, walls)); }
       // `except`: cells of the area left out of what the spell does to the ground. Only a spell with an `overgrow` step has the choice; every cell must lie in the area (the cast event's own cells).
       if (a.except !== undefined) {
         const inside = new Set(hexes.map(col));
@@ -1717,7 +1720,7 @@ function castSpell(s, a, ctx, ev, item) {
       }
       // A Globe's columns include the caster's own space (the Emanation's list leaves it out); a Shell keeps none and moves with its caster.
       const own = ter.globe ? footprint(e, e.pos, gridOf(s.map)).map(col) : [], follows = ter.difficult === 'foes' || ter.difficult === 'others';
-      fx.terrain = { area: follows ? { shape: 'emanation', size: ter.size } : { ...sp.area }, hexes: ter.shell || follows ? [] : [...new Set([...hexes.map(col), ...own])], origin: { ...(areaOrigin ?? e.pos) }, ...(ter.difficult ? { difficult: follows ? ter.difficult : true } : {}), ...(ter.obscured ? { obscured: ter.obscured } : {}), ...(ter.dark ? { obscured: 'heavy', dark: true } : {}), ...(ter.silence ? { silence: true } : {}), ...(ter.light ? { light: ter.light } : {}), ...(ter.bright ? { bright: true } : {}), ...(ter.globe ? { globe: true } : {}), ...(ter.shell ? { shell: true, follows: e.id } : {}), ...(follows ? { follows: e.id } : {}), ...(ter.cost ? { cost: ter.cost, ...(ter.toward ? { toward: true } : {}) } : {}) };
+      fx.terrain = { area: follows ? { shape: 'emanation', size: ter.size } : { ...sp.area }, hexes: ter.shell || follows ? [] : [...new Set([...hexes.map(col), ...own])], origin: { ...(areaOrigin ?? e.pos) }, ...(ter.difficult ? { difficult: follows ? ter.difficult : true } : {}), ...(ter.obscured ? { obscured: ter.obscured } : {}), ...(ter.gas ? { gas: true } : {}), ...(ter.dark ? { obscured: 'heavy', dark: true } : {}), ...(ter.silence ? { silence: true } : {}), ...(ter.light ? { light: ter.light } : {}), ...(ter.bright ? { bright: true } : {}), ...(ter.globe ? { globe: true } : {}), ...(ter.shell ? { shell: true, follows: e.id } : {}), ...(follows ? { follows: e.id } : {}), ...(ter.cost ? { cost: ter.cost, ...(ter.toward ? { toward: true } : {}) } : {}) };
       if (follows && !shellSeen(s, e)) ev.push({ type: 'manual', actor: e.id, name: sp.name, partial: true, text: `${sp.name}: the caster is hiding, so the engine does not make the ground difficult for the party's creatures (their cost would tell the players something is there). The DM judges it for them.` });
       if (ter.toward && !shellSeen(s, e)) ev.push({ type: 'manual', actor: e.id, name: sp.name, partial: true, text: `${sp.name}: the caster is hiding, so the engine does not double the party's steps toward it (the cost would tell the players which way it lies). The DM charges 2 feet for every 1 foot moved closer to the caster, for the party's creatures in the Line.` });
       if (ter.shell && !shellSeen(s, e)) ev.push({ type: 'manual', actor: e.id, name: sp.name, partial: true, text: `${sp.name}: the caster is hiding, so the engine does not enforce the aura (a refusal would tell the players something is there). The DM keeps creatures other than Constructs and Undead from passing into it or reaching through it.` });

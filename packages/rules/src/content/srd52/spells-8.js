@@ -151,7 +151,7 @@ export const spells8 = [
     duration: "1 minute", concentration: true, ritual: false,
     target: {"area":{"shape":"sphere","size":20}},
     zone: {"on": ["enter", "turnEnd"], "once": "turn", "atCast": true, "drift": {"feet": 10, "choose": true}},
-    terrain: {"obscured": "heavy"},
+    terrain: {"obscured": "heavy", "gas": true},
     effects: [{"save":"dex","half":true,"onFail":[{"damage":"10d8","type":"fire"}]}],
     roll: "save:dex",
     tier: "assist", checked: true,

@@ -42,7 +42,7 @@ const REGISTRY = {
   spellcard: ['spellcard'],
   upcast: ['upcast'],
   imbue: ['imbue'],
-  dice: ['dice'],
+  dice: ['dice', 'findpair'],
   reactions: ['reactions'],
   scenes: ['scenes'],
   prompt: ['prompt'],

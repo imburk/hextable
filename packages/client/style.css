@@ -440,10 +440,15 @@ body.readonly #sheet button, body.readonly #sheet input, body.readonly #sheet se
 aside.qb .qb-cls { border: 1px solid var(--line); border-radius: var(--radius); padding: 6px 10px 10px; margin: 8px 0; }
 aside.qb .qb-cls-head { margin: 4px 0 6px; font-size: 13px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); }
 aside.qb .qb-cls-remove { min-height: 44px; margin-top: 8px; }
+aside.qb .qb-cls-order { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+aside.qb .qb-cls-move { min-height: 44px; min-width: 44px; flex: 1 1 120px; }
+aside.qb #qb-order-moved { margin: 4px 0; font-weight: 600; }
+aside.qb .qb-spells + .qb-spells { margin-top: 18px; padding-top: 10px; border-top: 2px solid var(--line); }
+aside.qb .qb-spells h3 { position: sticky; top: 0; z-index: 1; background: var(--panel-solid); padding: 4px 0; }
 aside.qb #qb-add-class, aside.qb #qb-take-new { min-height: 44px; width: 100%; }
 aside.qb .qb-take { margin: 0 0 10px; } aside.qb .qb-take h3 { margin: 0 0 4px; font-size: 15px; }
 aside.qb .qb-take .chipset label { min-height: 44px; display: inline-flex; align-items: center; }
 aside.qb .qb-take .note.alert { border-left: 4px solid var(--bad); padding-left: 8px; }
 /* Which class takes the level is the first thing asked: its section is given room on a phone, where the closed bars below would leave a strip of 120 px. */
-aside.qb .acc-body:has(.qb-take) { min-height: min(300px, 42vh); }
-aside.qb .qb-left > .acc:has(.qb-take) { overflow-y: auto; }
+aside.qb .acc-body:has(.qb-take), aside.qb .acc-body:has(.qb-cls), aside.qb .acc-body:has(.qb-spells-all), aside.qb .acc-body:has(#qb-skills-lead) { min-height: min(300px, 42vh); }
+aside.qb .qb-left > .acc:has(.qb-take), aside.qb .qb-left > .acc:has(.qb-cls), aside.qb .qb-left > .acc:has(.qb-spells-all), aside.qb .qb-left > .acc:has(#qb-skills-lead) { overflow-y: auto; }
