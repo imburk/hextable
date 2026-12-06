@@ -5,20 +5,21 @@ import { CONTENT, SPELLS } from '../content/index.js';
 import { BRANCHES, CHOICES } from '../content/schema.js';
 import { areaAt, begin, durationAt, laterOf, rangeAt, run, scaleSteps, sharedRolls, targetCount, walk as walkSteps } from '../effects.js';
 import { breakConcentration, castBar, durationMinutes, effectsOf, actsParts, endActs, endEffect, endPart, glyphKnown, endWards, LEAVING, ON, startEffect, thisTurn, turnKey, useUp } from '../durations.js';
-import { bandOf, entered, gasReaches, holds, LIGHTS, rolls, shiftZone, snapshot, spaceOf, wallWay, waveHit, zonesOf } from '../zones.js';
+import { bandOf, entered, FISSURES, fissureBand, gasReaches, holds, LIGHTS, namedFissures, rolls, shiftZone, snapshot, spaceOf, wallWay, waveHit, zonesOf } from '../zones.js';
 import { globesOf, inGlobe, silentAt, windGauges } from '../terrain.js';
 import { apart, apartAt, footprint, FT, gap, ground, hasColumn, landing, overlapAt, ROLL_CLIMB, ROLL_JUMP, rollOnto, sizeOf, under, unseenAt } from '../space.js';
 import { canSee, hiddenFrom, lightAt } from '../sight.js';
 import { knownAs, objectKnown, seenName, sightRule, tileSent, unknown } from '../vision.js';
 import { canReact, instruction, reactionsOf } from '../reactions.js';
 import { able, ask, BOND_MAX, castAbilOf, control, current, ent, ownerOf, clear, fail, mountOf, riderOf, RuleError, featOf, ft, hostile, inFight, living, magicBar, mod, need, roomForCompanions, spellStats, tellDM, turnBudget, unblocked, up } from './shared.js';
-import { carryPlan, targetable, aimArea, aimObject, aimWall, areaHexes, below, feetLeft, creatureType, creatures, layLine, lineGuarded, lineWay, lookAround, objectShown, panelCells, panelCuts, shellSeen, fitsOn, placeCreature, reveal, roomAt, showPlace, summonCaster, unhide } from './world.js';
+import { carry, carryPlan, edgeSpot, objectName, standingOn, targetable, aimArea, aimObject, aimWall, areaHexes, below, feetLeft, creatureType, creatures, layLine, lineGuarded, lineWay, lookAround, objectShown, panelCells, panelCuts, shellSeen, fitsOn, placeCreature, reveal, roomAt, showPlace, summonCaster, unhide } from './world.js';
 import { barriers, crosses, objectBlocks, objectDef, objectSegment, WALL_KINDS } from '../walls.js';
-import { lintMap, MAP_LIMITS } from '../map.js';
+import { lintMap, MAP_LIMITS, trench } from '../map.js';
 import { boundEffect, resistFailure, savingThrow, settle, slotsFor, spellOffer } from './rolls.js';
 import { timePasses } from './travel.js';
-import { beastWhy, castReaction, CORPSE, checkEnd, confusedOnly, HOOKS, KIT, counterWindow, levitateShift, levitateWhy, seesFor, damage, igniteTouched, wardCheck, engage, oneOf, reactAgainst, resolve, startEncounter, strikesFirst, strikeStart, summonCount, summonMade, thenFight } from './resolve.js';
+import { beastWhy, castReaction, CORPSE, checkEnd, confusedOnly, fall, HOOKS, KIT, counterWindow, levitateShift, levitateWhy, seesFor, damage, igniteTouched, wardCheck, engage, oneOf, reactAgainst, resolve, startEncounter, strikesFirst, strikeStart, summonCount, summonMade, thenFight } from './resolve.js';
 import { roll } from '../rng.js';
+import { srcOf } from '../homebrew.js';
 import { glyphStep, inscribe, planGlyph } from './glyphs.js';
 import { layPortal, planPortal } from './crossing.js';
 import { weaponsFor } from '../imbue.js';
@@ -816,9 +817,83 @@ function casterTurn(s, ev, e, fx, when) {
   begin(s, { steps: structuredClone(steps), actor: s.entities[fx.source] ? fx.source : null, targets: targets.map((t) => t.id), src: { ...structuredClone(z.src), fx: fx.id, ...(fx.spell ? { magic: true } : {}) }, shared: sharedRolls(s, steps) });
   if (floor) run(s, ev, KIT, floor); else resolve(s, ev);
 }
+// ---------- Earthquake's fissures (`zone.fissures`, #1403; docs/specs/rules-expansion.md, "Build notes: #1403, Earthquake's fissures") ----------
+// The fissures a cast named wait on its lasting effect (`fx.fissures: { list, turn }`, the turn it was cast in; an effect's own field, which a player is never sent) until the end of that turn,
+// or are opened at once after a cast made outside a fight. Then: 1d6 is rolled and the first that many of the named ones open, each 1d10 x 10 feet deep; the ground of every cell of their
+// bands drops by that much (map.js `trench`: the tiles' own heights, a lasting change of the map that stays when the spell ends and that an undo of the action takes back); where two cross,
+// the deeper one counts. Every creature standing on ground that dropped makes a Dexterity save against the spell's DC: on a failure it falls in (resolve.js `fall`: damage by the depth,
+// Prone, as any fall), on a success it stands at the nearest free space beside the fissures (world.js `edgeSpot`). Creatures the party knows of go first and land blind to those it does
+// not, so nothing a player is sent of them (their saves, their falls, where they land) depends on a creature the party does not know of; those go last, their dice after everybody else's.
+// What the engine does not do is said to the DM: an object or a wall over a fissure (it "can't be under structures"; the engine has none), water, and a floor of another level under it.
+function openFissures(s, ev, fx, named) {
+  const z = fx.zone, G = gridOf(s.map), name = fx.name, caster = Object.hasOwn(s.entities, fx.source) ? s.entities[fx.source] : null;
+  const tell = (text) => ev.push({ type: 'manual', actor: caster?.id ?? null, name, partial: true, text });
+  const count = roll(s, FISSURES.count), n = Math.min(count.total, named.length), cells = new Set(z.hexes), depths = {}, opened = [];
+  for (const f of named.slice(0, n)) {
+    const depth = roll(s, FISSURES.depth).total * FISSURES.feet;
+    for (const h of fissureBand(G, cells, f.from, f.to)) depths[col(h)] = Math.max(depths[col(h)] ?? 0, depth);
+    opened.push(depth);
+  }
+  const { map, cut, left } = trench(s.map, { depths, lo: z.origin.z - FT / 2, hi: z.origin.z + (z.area.height ?? FT) });
+  const problems = cut.length ? lintMap(map) : [];
+  if (caster) ev.push({ type: 'note', id: caster.id, text: `${name}: ${FISSURES.count} rolled ${count.total}, so ${n} of the ${named.length} fissure${named.length === 1 ? '' : 's'} named open${n === 1 ? 's' : ''}${opened.length ? ` (${opened.map((d) => `${d} feet deep`).join(', ')})` : ''}` });
+  if (problems.length) return tell(`${name}: the engine could not cut the fissures into this map (${problems[0]}) Nothing was changed; the DM cuts them by hand with the map's tools and calls the Dexterity saves (DC ${z.src.dc}).`);
+  if (!cut.length) return left.length ? tell(`${name}: the fissures run only over water or over ground with a floor of another level under it, which the engine leaves as it is. The DM cuts them by hand.`) : undefined;
+  s.map = map;
+  ev.push({ type: 'mapEdit', count: cut.length });
+  const wet = left.filter((x) => x.why === 'water').length, floored = left.length - wet;
+  if (left.length) tell(`${name}: ${[wet ? `${wet} ${wet === 1 ? G.word.one : G.word.many} of water (or of ground the water has changed)` : '', floored ? `${floored} ${floored === 1 ? G.word.one : G.word.many} with a floor of another level within the fissure's depth below` : ''].filter(Boolean).join(' and ')} in the fissures' path ${left.length === 1 ? 'was' : 'were'} left as ${left.length === 1 ? 'it is' : 'they are'}. The DM cuts ${left.length === 1 ? 'it' : 'them'} by hand if the fissure should run there.`);
+  const over = standingOn(s, cut);
+  if (over.objects.length || over.walls.length) tell(`${name}: a fissure can't open under a structure, and the engine does not know what is one. The fissures were opened under ${[...over.objects.map((o) => `${objectName(o)} (${o.id})`), ...(over.walls.length ? [`${over.walls.length === 1 ? 'the wall' : 'the walls'} ${over.walls.map((w) => w.id).join(', ')}`] : [])].join(', ')}. If one of those is a structure, the DM undoes the cast and has the caster choose again, or moves it.`);
+  // Who stands on ground that dropped: by any cell of its space, standing within a step of that ground's old height (not one flying over it, nor one on a floor above).
+  const lowered = new Map();
+  for (const c of cut) { if (!lowered.has(c.key)) lowered.set(c.key, []); lowered.get(c.key).push(c.from); }
+  const keys = new Set(lowered.keys());
+  const mine = (t) => footprint(t, t.pos, G).filter((c) => (lowered.get(col(c)) ?? []).some((top) => Math.abs(top - (t.pos.z ?? 0)) < FT));
+  const caught = living(s).filter((t) => t.pos && !mountOf(s, t) && mine(t).length);
+  const known = caught.filter((t) => !unknown(s, t)), zonesBefore = snapshot(s), moved = [];
+  for (const t of [...known, ...caught.filter((t) => !known.includes(t))]) {
+    if (t.dead) continue;
+    const { used, ...sv } = savingThrow(s, t, FISSURES.save, z.src.dc, null, null, null, null, ev, null, true);
+    const saved = { type: 'save', id: t.id, abil: FISSURES.save, dc: z.src.dc, ...sv, against: name, ...srcOf(s, fx.source, fx.id) };
+    ev.push(saved);
+    useUp(s, ev, used ?? []);
+    resistFailure(s, t, sv, { matters: true }, ev, saved);
+    if (sv.success) {
+      const to = edgeSpot(s, t, keys, caster?.pos ?? null, known.includes(t) ? (o) => unknown(s, o) : null);
+      if (!to) { tell(`${t.name} kept its feet as a fissure of ${name} opened under it, but the engine found no free space beside the fissure for it. It is left where it stood, over the fissure, and falls as anything with nothing under it does; the DM puts it at the edge and takes the fall back.`); continue; }
+      t.pos = { q: to.q, r: to.r, z: to.z };
+      const r = carry(s, t);
+      ev.push({ type: 'moved', id: t.id, path: [{ ...t.pos }], forced: true });
+      if (r) ev.push({ type: 'moved', id: r.id, path: [{ ...t.pos }], forced: true });
+      moved.push(t);
+      continue;
+    }
+    // It falls in. A big creature whose own cell did not drop tips into the nearest cell of its space that did.
+    const cellsIn = mine(t);
+    if (!cellsIn.some((c) => c.q === t.pos.q && c.r === t.pos.r)) {
+      const c = cellsIn.sort((a, b) => G.dist(a, t.pos) - G.dist(b, t.pos) || a.q - b.q || a.r - b.r)[0];
+      t.pos = { q: c.q, r: c.r, z: t.pos.z ?? 0 };
+      carry(s, t);
+    }
+    fall(s, t, 'surface', ev);
+  }
+  // A creature the party knows of landed blind to those it does not: one of them may now share its space. The DM is told, and nobody else.
+  for (const t of moved) if (known.includes(t)) for (const u of living(s)) if (u.id !== t.id && u.pos && unknown(s, u) && overlapAt(t, t.pos, u, u.pos, G)) tell(`${t.name} stepped back from a fissure of ${name} into the space where ${u.name} stands, which the party does not know of (where it landed was chosen without ${u.name}, so that the players learn nothing). The DM moves one of them.`);
+  entered(s, ev, KIT, zonesBefore);                                  // moved into another zone: it goes off
+  lookAround(s, ev);
+}
 HOOKS.drift = (s, ev, e, when) => {
   if (!s.encounter) return;
+  // Fissures named on a cast of this turn open at its end, after the tremor of that end (the tremor's dice first; a caster whose own Concentration that tremor breaks still opens them: the two
+  // happen together). A spell that ended earlier in the turn opens none, and ones left waiting by a fight that ended before the turn did are the DM's.
+  const due = when === 'end' ? effectsOf(s).filter((fx) => fx.fissures && fx.zone).map((fx) => ({ fx, ...fx.fissures })) : [];
+  for (const d of due) delete d.fx.fissures;
   for (const fx of [...zonesOf(s)]) if (fx.source === e.id && effectsOf(s).includes(fx) && fx.zone.on.some((x) => x === 'casterTurnStart' || x === 'casterTurnEnd')) casterTurn(s, ev, e, fx, when);
+  for (const d of due) {
+    if (thisTurn(s, d.turn)) openFissures(s, ev, d.fx, d.list);
+    else ev.push({ type: 'manual', actor: Object.hasOwn(s.entities, d.fx.source) ? d.fx.source : null, name: d.fx.name, partial: true, text: `${d.fx.name}: the turn its fissures were named in did not end in the ordinary way (the fight ended first), so the engine did not open them. The DM cuts them by hand.` });
+  }
   for (const fx of zonesOf(s)) {
     const z = fx.zone;
     if (fx.source !== e.id || !z.drift || !z.origin || z.follows) continue;
@@ -1641,6 +1716,15 @@ function castSpell(s, a, ctx, ev, item) {
     // `target.creature.types` (Hold Person's Humanoid): a creature of another type is an invalid target. SRD 5.2.1, "Invalid Targets": "nothing
     // happens to that target, but if you used a spell slot to cast the spell, the slot is still expended." So the cast is made and paid for as
     // aimed, and those creatures are left out of what it does (`invalid`, below). One whose type the engine cannot tell is the DM's to judge.
+    // Earthquake's fissures (`zone.fissures`, #1403): `a.fissures`, up to six of { from, to }, each end a cell on the edge of the circle, in the caster's order (zones.js `namedFissures`). Checked here,
+    // before anything is spent, on the circle's cells alone (nothing of the map or of who stands where). A cast that names none opens none.
+    let fissures = null;
+    if (a.fissures !== undefined) {
+      (zoneDef?.fissures === true && hexes) || fail(`${sp.name} opens no fissures.`);
+      const named = namedFissures(gridOf(s.map), new Set(hexes.map(col)), a.fissures, sp.name);
+      named.list || fail(named.problem);
+      fissures = named.list;
+    }
     const warded = sp.aim === 'creature' && globes.length ? new Set(targets.filter(globed)) : new Set();      // Globe of Invulnerability
     const invalid = sp.aim === 'creature' ? [...new Set([...(sp.types ? targets.filter((t) => { const ty = creatureType(t); return ty !== null && !sp.types.includes(ty); }) : []), ...warded])] : [];
     const untyped = sp.aim === 'creature' && sp.types ? targets.filter((t) => creatureType(t) === null && !warded.has(t)) : [];
@@ -1821,6 +1905,8 @@ function castSpell(s, a, ctx, ev, item) {
       if (sides) hit = hit.filter((t) => !(Object.hasOwn(sides, t.id) && sides[t.id] === 'none'));
       const now = turnKey(s);
       if (now !== null) for (const t of hit) fx.zone.last[t.id] = now;     // "only once per turn": appearing counts
+      // The fissures the caster named wait on the effect for the end of this turn (`HOOKS.drift`), or for the end of this cast outside a fight (below).
+      if (fissures?.length) fx.fissures = { list: fissures, turn: now };
     }
     // Ground or air the spell changes for as long as it lasts (terrain.js). An instant one that says
     // `lasts: 'nextTurnEnd'` (Ice Storm) gets an effect that ends at the end of the caster's next turn.
@@ -1894,6 +1980,8 @@ function castSpell(s, a, ctx, ev, item) {
     if (unscaled && !open) note(`Cast ${item ? `at level ${slot}` : `with a level ${slot} slot`}. The engine could not add ${unscaled}; the DM does.`);
     if (fx?.bound) settle(s, ev, fx, targets);
     else if (fx && fx.until === null) note(`${sp.name} lasts ${durationAt(sp.def, slot)}. The engine cannot time that; the DM ends it.`);
+    // Outside a fight there is no turn to end: the fissures open at once after the cast, if the spell still stands (a caster whose own save at the cast broke its Concentration opens none).
+    if (fx?.fissures && !s.encounter) { const list = fx.fissures.list; delete fx.fissures; if (effectsOf(s).includes(fx) && fx.zone) openFissures(s, ev, fx, list); }
     done();
 }
 

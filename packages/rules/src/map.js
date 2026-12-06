@@ -455,6 +455,33 @@ export function overgrow(map, { hexes, origin, except = [] }) {
   return { map: cells ? { ...map, levels } : map, cells };
 }
 
+// A trench (Earthquake's fissures; docs/specs/rules-expansion.md, "Build notes: #1403, Earthquake's fissures"). Lowered ground is what a tile's own height already says: `h`, feet above its
+// level's base, any number (below the base it is negative), and everything that reads the ground reads the tile's top (`space.js` `surfaces`). So a trench is no new thing in a map: it is the
+// tiles of its cells with `h` less by its depth, and it stays, is undone and is edited as any tile is. `depths` is { "q,r": feet } and the ground cut is the tile of each cell whose top lies
+// above `lo` and at or below `hi` (the ground an area on the ground holds). Two kinds of cell are left as they are and named in `left`, for the DM: water, and ground the water has changed
+// (a tile that is water or keeps a `dry` tile: tides.js would put the old ground back), `why: 'water'`; and ground with the floor of another level within the trench's depth under it
+// (`why: 'floor'`: the trench would come out through a ceiling). Returns { map, cut, left }: `map` a new document (the old one is not written to; the same one when nothing was cut), `cut`
+// the tiles lowered as [{ level, key, from, to }] (tops in feet, before and after) and `left` as [{ level, key, why }]. Pure.
+export function trench(map, { depths, lo, hi }) {
+  const cut = [], left = [], keys = Object.keys(depths);
+  const levels = map.levels.map((l) => {
+    let tiles = l.tiles;
+    for (const k of keys) {
+      const t = l.tiles[k], depth = depths[k];
+      if (!t || !(depth > 0)) continue;
+      const top = l.z + (t.h ?? 0);
+      if (!(top > lo && top <= hi)) continue;
+      if (t.t === 'water' || t.dry !== undefined) { left.push({ level: l.id, key: k, why: 'water' }); continue; }
+      if (map.levels.some((o) => { const u = o !== l && o.tiles[k]; if (!u) return false; const z = o.z + (u.h ?? 0); return z < top && z >= top - depth; })) { left.push({ level: l.id, key: k, why: 'floor' }); continue; }
+      if (tiles === l.tiles) tiles = { ...l.tiles };
+      tiles[k] = { ...t, h: (t.h ?? 0) - depth };
+      cut.push({ level: l.id, key: k, from: top, to: top - depth });
+    }
+    return tiles === l.tiles ? l : { ...l, tiles };
+  });
+  return { map: cut.length ? { ...map, levels } : map, cut, left };
+}
+
 // ---------- deltas: a map as the table left it, relative to the map as prepared ----------
 // docs/specs/adventure-module.md, Decision 11 ("Deltas"). A module's map is prep; the table's map is progress. When the party
 // leaves a map that came from a module, what play and the DM changed in it is kept as a delta: `diffMap(prepared, played)`
