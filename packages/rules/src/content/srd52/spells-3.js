@@ -465,7 +465,7 @@ export const spells3 = [
     kinds: ["control"],
     roll: "save:con",
     tier: "assist", checked: true,
-    text: "A 20-foot-radius sphere of yellow gas, Heavily Obscured, for up to a minute of Concentration. A creature that starts its turn in it makes a Constitution save, which the engine rolls. On a failure the DM makes it Poisoned until the end of that turn and bars it from taking an action or a Bonus Action; the DM also ends the cloud if a strong wind such as Gust of Wind disperses it.",
+    text: "A 20-foot-radius sphere of yellow gas, Heavily Obscured, for up to a minute of Concentration. A creature that starts its turn in it makes a Constitution save, which the engine rolls. On a failure the DM makes it Poisoned until the end of that turn and bars it from taking an action or a Bonus Action. The engine ends it when a Gust of Wind's Line overlaps it; the DM ends it for any other strong wind.",
   },
   {
     id: "tiny-hut", name: "Tiny Hut", source: "SRD 5.2.1",

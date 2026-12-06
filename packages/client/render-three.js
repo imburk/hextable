@@ -25,6 +25,7 @@ const smooth = (p) => p * p * (3 - 2 * p);
 const accel = (p) => p * p;
 const tweenAt = (tw, now) => { const p = Math.max(0, Math.min(1, (now - tw.t0) / tw.dur)); return { v: tw.from + (tw.to - tw.from) * (tw.ease ?? smooth)(p), done: p >= 1 }; };
 const clock = () => performance.now() / 1000;
+const IDLE_MODEL_S = 1 / 15;       // the longest a table with a model on it goes undrawn: its idle breathing plays at this rate when nothing else moves (#1400)
 const norm = (a) => { const l = Math.hypot(...a) || 1; return [a[0] / l, a[1] / l, a[2] / l]; };
 
 // The shader is the old hand-written renderer's, in Three's clothes: the model matrix, the view and projection come from Three.
@@ -133,7 +134,7 @@ const dot3 = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 // order: draw order among the blended things (the default renderer's order); blend: drawn with alpha and without writing depth.
 class Piece {
   constructor(R, { flat = false, lit = 1, blend = false, offset = false, order = 0, recv = false, cast = false } = {}) {
-    this.R = R; this.geom = null; this.own = true; this.on = true; this.n = 0; this.blend = blend;
+    this.R = R; this.geom = null; this.own = true; this.on = true; this.n = 0; this.blend = blend; this.m = null; this.t = null;      // m, t: the last matrix and tint drawn (a frame with no change in them is not drawn again, #1400)
     this.mat = new THREE.ShaderMaterial({
       uniforms: { uLight: R.u.light, uGrade: flat ? R.u.flat : R.u.grade, uFog: R.u.fog, uSky: R.u.sky, uTint: { value: new THREE.Vector4(1, 1, 1, 1) }, uLit: { value: lit }, ...(recv ? R.u.sh : {}) },
       vertexShader: recv ? VS_R : VS, fragmentShader: recv ? FS_R : FS, transparent: blend, depthWrite: !blend, polygonOffset: offset, polygonOffsetFactor: -2, polygonOffsetUnits: -2,
@@ -157,12 +158,21 @@ class Piece {
     if (this.geom && this.own) this.geom.dispose();
     this.geom = g; this.own = own; this.n = n;
     if (g) this.mesh.geometry = g;
-    this.mesh.visible = this.on && n > 0;
+    this.mesh.visible = this.on && n > 0; this.R.dirty = true;
   }
-  show(v) { this.on = v; this.mesh.visible = v && this.n > 0; }
-  tint(r, g, b, a) { this.mat.uniforms.uTint.value.set(r, g, b, a); this.mat.transparent = this.blend || a < 1; this.mat.depthWrite = !this.blend; }
-  place(m) { this.mesh.matrixWorld.fromArray(m); }
-  free() { if (this.geom && this.own) this.geom.dispose(); this.geom = null; this.n = 0; this.R.scene.remove(this.mesh); this.R.receivers.delete(this.mat); this.mat.dispose(); }
+  show(v) { if (this.on !== v) this.R.dirty = true; this.on = v; this.mesh.visible = v && this.n > 0; }
+  tint(r, g, b, a) {
+    const t = this.t;
+    if (!t || t[0] !== r || t[1] !== g || t[2] !== b || t[3] !== a) { this.R.dirty = true; this.t = [r, g, b, a]; }
+    this.mat.uniforms.uTint.value.set(r, g, b, a); this.mat.transparent = this.blend || a < 1; this.mat.depthWrite = !this.blend;
+  }
+  place(m) {
+    const o = this.m;
+    if (!o) { this.m = m.slice(); this.R.dirty = true; }
+    else for (let i = 0; i < 16; i++) if (o[i] !== m[i]) { this.R.dirty = true; for (let j = i; j < 16; j++) o[j] = m[j]; break; }
+    this.mesh.matrixWorld.fromArray(m);
+  }
+  free() { this.R.dirty = true; if (this.geom && this.own) this.geom.dispose(); this.geom = null; this.n = 0; this.R.scene.remove(this.mesh); this.R.receivers.delete(this.mat); this.mat.dispose(); }
 }
 
 export class ThreeRenderer {
@@ -203,6 +213,9 @@ export class ThreeRenderer {
     this.onShadows = (ev) => this.setShadows(ev.detail);          // the Settings tab says so (settings.js), for it has no other way to this renderer
     window.addEventListener('hextable-shadows', this.onShadows);
     this.frameTimes = []; this.drawCalls = 0; this.dead = false;
+    this.dirty = true; this.renders = 0; this.sig = ''; this.drawnAt = 0;      // dirty: something drawn has changed since the last render (Piece sets it on a real change; every path that changes the scene without a Piece sets it too)
+    this.onWake = () => { this.dirty = true; };
+    canvas.addEventListener('webglcontextrestored', this.onWake); document.addEventListener('visibilitychange', this.onWake);
     let cw = 0, ch = 0;
     this.ro = new ResizeObserver(() => { if (canvas.clientWidth !== cw || canvas.clientHeight !== ch) { cw = canvas.clientWidth; ch = canvas.clientHeight; this.gov.reset(); } this.#resize(); }); this.ro.observe(canvas);
     this.#resize();
@@ -211,8 +224,8 @@ export class ThreeRenderer {
     const loop = (t) => {
       if (this.dead) return;
       const ms = t - last;
-      this.#frame(Math.min(0.05, ms / 1000)); last = t;
-      this.#measure(ms, t / 1000);
+      const drew = this.#frame(Math.min(0.05, ms / 1000)); last = t;
+      if (drew) this.#measure(ms, t / 1000);       // a frame not drawn says nothing of how fast the device draws
       this.raf = requestAnimationFrame(loop);
     };
     this.raf = requestAnimationFrame(loop);
@@ -226,9 +239,10 @@ export class ThreeRenderer {
     const k = Math.hypot(n.x - w.x, n.z - w.z) / (Math.hypot(nf[0] - cf[0], nf[1] - cf[1]) || 1);       // drawing units in a foot
     return { x: w.x + (m.x - cf[0]) * k, y: stand(map, { q: c.q, r: c.r, z: lv?.z ?? e.pos.z }).y - MELD_SINK, z: w.z + (m.y - cf[1]) * k };
   }
-  setTheme(theme) { this.theme = theme; this.#dropModels(); this.#makeBlob(); this.terrainKey = ''; for (const a of this.actors.values()) a.key = ''; if (this.state) this.setState(this.state, []); }
+  setTheme(theme) { this.dirty = true; this.theme = theme; this.#dropModels(); this.#makeBlob(); this.terrainKey = ''; for (const a of this.actors.values()) a.key = ''; if (this.state) this.setState(this.state, []); }
 
   setState(state, events = [], opt = {}) {
+    this.dirty = true;
     const prev = this.state, now = (this.now = clock());
     const snap = !!opt.instant || !prev || prev.map.id !== state.map.id || events.some((e) => e.type === 'map' || e.type === 'mapEdit' || e.type === 'undone' || e.type === 'redone');
     const idsOf = (type) => new Set(events.filter((e) => e.type === type && e.id !== undefined).map((e) => e.id));
@@ -424,7 +438,7 @@ export class ThreeRenderer {
     for (const ev of events) { const v = ev.type === 'region' && this.veils.get(ev.region); if (v && !v.tw) v.tw = { from: 1, to: 0, t0: now, dur: SECS.region }; }
   }
 
-  settle() { this.now = clock(); this.#finish(true); }
+  settle() { this.dirty = true; this.now = clock(); this.#finish(true); }
   #finish(build) {
     for (const a of this.actors.values()) {
       a.tiltTw = null; a.tiltNow = a.tilt; a.fadeTw = null; a.hold = false; a.fade = 1;
@@ -443,7 +457,7 @@ export class ThreeRenderer {
   #dropGhost(g) { if (g.label) { g.el.remove(); g.src.piece.free(); } g.piece.free(); }
 
   setCeiling(z) { if (z !== this.ceiling) { this.ceiling = z; this.terrainKey = ''; if (this.state) this.setState(this.state, []); } }
-  setHighlights(hl) { this.hl = { move: [], area: [], range: [], areaBad: false, targets: [], allies: [], selected: null, turn: null, column: null, plane: null, ...hl }; if (this.state) this.#buildOverlay(); }
+  setHighlights(hl) { this.dirty = true; this.hl = { move: [], area: [], range: [], areaBad: false, targets: [], allies: [], selected: null, turn: null, column: null, plane: null, ...hl }; if (this.state) this.#buildOverlay(); }
   focus(id, snap = false) {
     const a = this.actors.get(id); if (!a) return;
     const end = a.way.length ? a.way[a.way.length - 1] : a;
@@ -504,11 +518,11 @@ export class ThreeRenderer {
   zoom(f) { this.cam.dist = Math.max(7, Math.min(48, this.cam.dist * f)); }
   stats() {
     const f = this.frameTimes, s = [...f].sort((a, b) => a - b);
-    return { frameMs: s.length ? s[s.length >> 1] : 0, quality: this.gov.step, pixelRatio: this.gov.ratio, drawCalls: this.drawCalls, shadows: this.sh.on, shadowMode: this.shMode, shadowCalls: this.sh.calls, shadowPasses: this.sh.passes, shadowSize: this.sh.on ? this.sh.size : 0 };
+    return { frameMs: s.length ? s[s.length >> 1] : 0, quality: this.gov.step, pixelRatio: this.gov.ratio, drawCalls: this.drawCalls, shadows: this.sh.on, shadowMode: this.shMode, shadowCalls: this.sh.calls, shadowPasses: this.sh.passes, renders: this.renders, shadowSize: this.sh.on ? this.sh.size : 0 };
   }
   dispose() {
     if (this.dead) return;
-    this.dead = true; cancelAnimationFrame(this.raf); this.ro.disconnect(); this.off?.(); window.removeEventListener('hextable-shadows', this.onShadows); window.removeEventListener('hextable-arena-flash', this.onFlash); this.#shadowFree();
+    this.dead = true; cancelAnimationFrame(this.raf); this.ro.disconnect(); this.off?.(); this.canvas.removeEventListener('webglcontextrestored', this.onWake); document.removeEventListener('visibilitychange', this.onWake); window.removeEventListener('hextable-shadows', this.onShadows); window.removeEventListener('hextable-arena-flash', this.onFlash); this.#shadowFree();
     for (const a of this.actors.values()) { a.el.remove(); a.piece.free(); a.blob.free(); a.dying?.piece.free(); a.pup?.dispose(); }
     this.models = null;
     for (const g of this.ghosts) this.#dropGhost(g);
@@ -720,9 +734,20 @@ export class ThreeRenderer {
   // ---------- frame ----------
   #resize() {
     const dpr = this.gov.ratio, c = this.canvas;
+    this.dirty = true;
     this.three.setPixelRatio(dpr);
     this.three.setSize(Math.max(1, c.clientWidth), Math.max(1, c.clientHeight), false);
   }
+  // The camera's matrices as the last frame left them, made again when anything they come from has changed since (a tap, `screenOf` and the like are
+  // asked between frames, and a table at rest has no frame to bring them up to date: the editor sets `inset` and its caller asks at once, #1400).
+  #camKey() { const c = this.cam; return `${c.x},${c.y},${c.z},${c.yaw},${c.pitch},${c.dist},${this.inset},${this.canvas.width},${this.canvas.height}`; }
+  get C() {
+    if (!this.Cs) return null;
+    const k = this.#camKey();
+    if (k !== this.Ckey) { this.Cs = this.#camera(); this.Ckey = k; this.dirty = true; }
+    return this.Cs;
+  }
+  set C(v) { this.Cs = v; this.Ckey = v ? this.#camKey() : ''; }
   // The camera: the eye on a sphere round the focus, a 0.75 rad lens, and the picture slid up by the inset.
   #camera() {
     const c = this.cam, cp = Math.cos(c.pitch), cam = this.camera;
@@ -755,7 +780,7 @@ export class ThreeRenderer {
         if (d <= step) { Object.assign(a, { x: w.x, y: w.y, z: w.z }); a.way.shift(); step -= d; walked += d; }
         else { a.x += (dx / d) * step; a.z += (dz / d) * step; a.y += (w.y - a.y) * Math.min(1, step / d); walked += step; step = 0; }
       }
-      if (a.face !== undefined) { const turn = Math.atan2(Math.sin(a.face - a.yaw), Math.cos(a.face - a.yaw)); a.yaw += turn * Math.min(1, dt * 16); }
+      if (a.face !== undefined) { const turn = Math.atan2(Math.sin(a.face - a.yaw), Math.cos(a.face - a.yaw)); a.yaw += Math.abs(turn) < 0.0005 ? turn : turn * Math.min(1, dt * 16); }
       a.walk = a.way.length ? (a.walk ?? 0) + walked : 0;
       a.flash = Math.max(0, (a.flash ?? 0) - dt); a.shake = Math.max(0, (a.shake ?? 0) - dt);
       a.hop = a.way.length && !a.air ? 0.13 * Math.abs(Math.sin((Math.PI * a.walk) / 1.732)) : 0;
@@ -764,17 +789,32 @@ export class ThreeRenderer {
     this.#puppets(dt);
     const C = (this.C = this.#camera());
     const td = this.tod, k = Math.min(1, dt * 1.5);
-    if (td) { const n = td.now, g = td.goal; td.now = { light: n.light.map((v, i) => v + (g.light[i] - v) * k), sky: n.sky + (g.sky - n.sky) * k }; }
+    if (td) {
+      const n = td.now, g = td.goal;
+      td.now = Math.abs(g.sky - n.sky) < 0.0005 && n.light.every((v, i) => Math.abs(g.light[i] - v) < 0.0005) ? { light: g.light.slice(), sky: g.sky }       // arrived: the ease would never quite end
+        : { light: n.light.map((v, i) => v + (g.light[i] - v) * k), sky: n.sky + (g.sky - n.sky) * k };
+    }
     const lt = td?.now ?? { light: [1, 1, 1], sky: 1 }, sky = th.sky.map((v, i) => v * lt.sky * (0.5 + 0.5 * lt.light[i]));
     this.three.setClearColor(new THREE.Color().setRGB(sky[0], sky[1], sky[2], THREE.LinearSRGBColorSpace), 1);
     this.u.sky.value.set(...sky); this.u.grade.value.set(...lt.light); this.u.fog.value.set(c.dist + th.fog[0] * 0.5, th.fog[1]);
-    if (!this.state) { this.three.clear(); return; }
+    const sig = [c.x, c.y, c.z, c.yaw, c.pitch, c.dist, this.inset, this.canvas.width, this.canvas.height, ...sky, ...lt.light, th.fog[1], this.sh.on, !!this.state].join();
+    if (sig !== this.sig) { this.sig = sig; this.dirty = true; }       // the camera, the picture's size, the light of the hour, the shadow setting
+    if (!this.state) { if (this.dirty) { this.three.clear(); this.dirty = false; this.renders++; return true; } return false; }
     if (this.cutYaw === null || Math.abs(Math.atan2(Math.sin(c.yaw - this.cutYaw), Math.cos(c.yaw - this.cutYaw))) > 0.015) this.#buildWalls();
     this.#placeThings(dt);
-    if (this.sh.on) this.#shadowPass(c);
-    this.three.render(this.scene, this.camera);
     this.anim += dt;
-    this.#labels(C, dt);
+    // A model's skeleton moves with no Piece to say so (its idle clip breathes): while one is shown, the table is drawn at least IDLE_MODEL_S apart
+    // (a walk, a blow or a turn changes a Piece and so is drawn every frame). A table of pawns, or of nothing but still things, is not drawn at all.
+    if (!this.dirty && this.now - this.drawnAt >= IDLE_MODEL_S) for (const a of this.actors.values()) if (a.pup?.root.visible) { this.dirty = true; break; }
+    const drew = this.dirty;
+    if (drew) {
+      this.dirty = false; this.drawnAt = this.now;
+      if (this.sh.on) this.#shadowPass(c);
+      this.three.render(this.scene, this.camera);
+      this.renders++;
+    }
+    if (drew || this.floaters.length) this.#labels(C, dt);
+    return drew;
   }
   // Each model plays what its creature is doing: down, walking, flying, or standing; a blow or a hit has played once already (setState).
   #puppets(dt) {

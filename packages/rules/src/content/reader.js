@@ -842,7 +842,7 @@ class Reading {
     const t = this.def.terrain;
     if (t === undefined) return;
     if (!isObj(t)) return this.bad('`terrain` is not an object.');
-    this.odd(t, ['difficult', 'obscured', 'gas', 'lasts', 'silence', 'light', 'bright', 'dark', 'globe', 'shell', 'size', 'cost', 'toward'], 'The terrain');
+    this.odd(t, ['difficult', 'obscured', 'gas', 'lasts', 'silence', 'light', 'bright', 'dark', 'globe', 'shell', 'size', 'cost', 'toward', 'disperses'], 'The terrain');
     if (t.difficult === 'foes' || t.difficult === 'others') {
       if (!isInt(t.size)) return this.bad(`\`terrain.difficult: "${t.difficult}"\` needs its \`size\`, the Emanation in feet.`);
       this.num('terrain.size', t.size, 'feet');
@@ -861,6 +861,11 @@ class Reading {
       return this.dm('The changed ground: the engine cannot lay out the area.');
     }
     const what = [t.difficult === true ? 'Difficult Terrain' : null, t.obscured === 'heavy' ? 'Heavily Obscured' : t.obscured === 'light' ? 'Lightly Obscured' : null].filter(Boolean);
+    // `disperses: "gas"`: the area is a strong wind that ends a cloud of gas it overlaps (the SRD's Gust of Wind: "The gust disperses gas or vapor").
+    if (t.disperses !== undefined) {
+      if (t.disperses !== 'gas') return this.bad('`terrain.disperses` is not "gas".');
+      this.line('The area is a strong wind that disperses gas: a cloud of gas, fog or smoke (Fog Cloud, Stinking Cloud, Cloudkill, Incendiary Cloud) whose area shares a space with it ends, whole, as if its time had run out, and its caster concentrates on it no longer. That is judged when this spell is cast, whenever its area is laid out again or the cloud moves, and when a cloud is cast onto it. While its caster is one the party does not know of and has moved, the area stays where the players were last shown it and is judged there; the DM ends a cloud the wind really reaches.');
+    }
     if (t.silence === true) {
       this.line('The area is a Sphere of Silence for as long as the spell lasts: a creature in it cannot cast a spell with a Verbal component (the cast is refused), and a creature entirely inside takes no Thunder damage.');
       if (!what.length) return;
