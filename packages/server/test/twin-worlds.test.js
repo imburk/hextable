@@ -6276,7 +6276,7 @@ const fireField = (vault) => (w) => {
 };
 // A wall of fire laid by hand as the cast lays it (a hidden creature's harmful cast would start the fight and show it): twelve spaces at q = `q` from r = -6, running south, the band on `side`.
 const handWall = (q, side) => (w) => {
-  w.must({ type: "spawn", monster: "goblin-warrior", at: { q: 9, r: -3 }, name: "Ghost", hidden: true });
+  w.must({ type: "spawn", monster: "goblin-warrior", at: { q: 9, r: -6 }, name: "Ghost", hidden: true });
   const g = byName(w, "Ghost"), sp = SPELLS["wall-of-fire"].def, s = w.state;
   const fx = startEffect(s, { name: "Wall of Fire", spell: "wall-of-fire", source: g.id, conc: true, duration: "1 minute", level: 4 });
   fx.parts.push({ target: g.id, ends: { on: "concentration" } });
