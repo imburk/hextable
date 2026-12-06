@@ -106,21 +106,28 @@ test("a weapon attack's damage dice are counted in the action's work, as an effe
   assert.equal(snapshot(a.s), snapshot(b.s));
   assert.deepEqual(one.events, two.events);
   assert.ok(a.s.entities.m1.hp < 0 || a.s.entities.m1.dead || a.s.entities.m1.hp === 0, "600 dice of d6 leave nothing standing");
-  // Past it: the meter stops the attack before one die is thrown. An attack has no copy to go back to, so, as for a step that runs over the meter,
-  // the DM is told what was not applied (a `manual` event) and the damage is not rolled.
+  // Past it: the meter refuses the attack, naming it, and the game is exactly as it was (the attack roll, the action and the dice seed too).
   for (const bad of ["3000000d6", "99999999999d6", "1201d6"]) {
     const c = fight(bad); reach(c.s, c.id);
-    const hp = c.s.entities.m1.hp, t0 = Date.now();
+    const before = snapshot(c.s), t0 = Date.now();
     const r = apply(c.s, stab(c.id), DM);
     assert.ok(Date.now() - t0 < 1000, bad);
-    const stop = r.events?.find((e) => e.type === "manual");
-    assert.ok(stop && /more than 1,200 dice/.test(stop.text), `${bad}: ${r.error ?? JSON.stringify(r.events).slice(0, 200)}`);
-    assert.equal(c.s.entities.m1.hp, hp, `${bad}: no damage was dealt`);
+    assert.equal(r.ok, false, bad);
+    assert.match(r.error, /^Longsword would roll more than 1,200 dice/, bad);
+    assert.equal(snapshot(c.s), before, `${bad}: nothing changed`);
+    assert.equal(JSON.stringify(c.s.rng), JSON.stringify(JSON.parse(before).rng), `${bad}: the seed did not move`);
   }
   // A Critical Hit doubles the dice before they are counted: 700 dice are 1,400 on a crit.
   const c = fight("700d6"); reach(c.s, c.id);
   c.s.entities.m1.cond = { ...(c.s.entities.m1.cond ?? {}), paralyzed: true };
-  const r = apply(c.s, stab(c.id), DM);
-  assert.equal(r.events.find((e) => e.type === "attack")?.crit, true, "the paralyzed creature was hit by a Critical Hit");
-  assert.ok(r.events.some((e) => e.type === "manual" && /1,200 dice/.test(e.text)));
+  const before = snapshot(c.s), r = apply(c.s, stab(c.id), DM);
+  assert.equal(r.ok, false);
+  assert.match(r.error, /^Longsword would roll more than 1,200 dice/);
+  assert.equal(snapshot(c.s), before, "a crit of 700 dice (1,400) changed nothing");
+  // The same hit with 600 dice (1,200 on a crit) goes through as a Critical Hit.
+  const d = fight("600d6"); reach(d.s, d.id);
+  d.s.entities.m1.cond = { ...(d.s.entities.m1.cond ?? {}), paralyzed: true };
+  const ok600 = apply(d.s, stab(d.id), DM);
+  assert.equal(ok600.ok, true, ok600.error);
+  assert.equal(ok600.events.find((e) => e.type === "attack")?.crit, true, "the paralyzed creature was hit by a Critical Hit");
 });
