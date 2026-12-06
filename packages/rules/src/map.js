@@ -460,7 +460,8 @@ export function overgrow(map, { hexes, origin, except = [] }) {
 // tiles of its cells with `h` less by its depth, and it stays, is undone and is edited as any tile is. `depths` is { "q,r": feet } and the ground cut is the tile of each cell whose top lies
 // above `lo` and at or below `hi` (the ground an area on the ground holds). Two kinds of cell are left as they are and named in `left`, for the DM: water, and ground the water has changed
 // (a tile that is water or keeps a `dry` tile: tides.js would put the old ground back), `why: 'water'`; and ground with the floor of another level within the trench's depth under it
-// (`why: 'floor'`: the trench would come out through a ceiling). Returns { map, cut, left }: `map` a new document (the old one is not written to; the same one when nothing was cut), `cut`
+// (`why: 'floor'`: the trench would come out through a ceiling). A named cell that has ground but none of it within the height (a hillside, a hollow: nothing of it was cut or left for another
+// reason) is named too, `why: 'height'`, with the level of its highest tile, so that nothing in a fissure's path is passed over silently. Returns { map, cut, left }: `map` a new document (the old one is not written to; the same one when nothing was cut), `cut`
 // the tiles lowered as [{ level, key, from, to }] (tops in feet, before and after) and `left` as [{ level, key, why }]. Pure.
 export function trench(map, { depths, lo, hi }) {
   const cut = [], left = [], keys = Object.keys(depths);
@@ -479,6 +480,12 @@ export function trench(map, { depths, lo, hi }) {
     }
     return tiles === l.tiles ? l : { ...l, tiles };
   });
+  const touched = new Set([...cut, ...left].map((x) => x.key));
+  for (const k of keys) {
+    if (!(depths[k] > 0) || touched.has(k)) continue;
+    const has = map.levels.filter((l) => l.tiles[k]).sort((a, b) => (b.z + (b.tiles[k].h ?? 0)) - (a.z + (a.tiles[k].h ?? 0)))[0];
+    if (has) left.push({ level: has.id, key: k, why: 'height' });
+  }
   return { map: cut.length ? { ...map, levels } : map, cut, left };
 }
 

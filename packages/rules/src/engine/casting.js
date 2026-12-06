@@ -836,13 +836,16 @@ function openFissures(s, ev, fx, named) {
   }
   const { map, cut, left } = trench(s.map, { depths, lo: z.origin.z - FT / 2, hi: z.origin.z + (z.area.height ?? FT) });
   const problems = cut.length ? lintMap(map) : [];
-  if (caster) ev.push({ type: 'note', id: caster.id, text: `${name}: ${FISSURES.count} rolled ${count.total}, so ${n} of the ${named.length} fissure${named.length === 1 ? '' : 's'} named open${n === 1 ? 's' : ''}${opened.length ? ` (${opened.map((d) => `${d} feet deep`).join(', ')})` : ''}` });
+  // The roll, the count and the depths are the DM's alone (`hush`: view.js sends a player no event that carries it): how many of the named ones stayed shut, and how deep one is on ground the
+  // players are not sent, is not theirs to know. Players are sent what they can see: the ground that dropped, as the map's tiles, and what befell the creatures they know of.
+  const said = `${name}: ${FISSURES.count} rolled ${count.total}, so ${n} of the ${named.length} fissure${named.length === 1 ? '' : 's'} named open${n === 1 ? 's' : ''}${opened.length ? ` (${opened.map((d) => `${d} feet deep`).join(', ')})` : ''}`;
+  if (caster) ev.push({ type: 'note', id: caster.id, text: said, hush: true }); else tell(`${said}.`);
   if (problems.length) return tell(`${name}: the engine could not cut the fissures into this map (${problems[0]}) Nothing was changed; the DM cuts them by hand with the map's tools and calls the Dexterity saves (DC ${z.src.dc}).`);
-  if (!cut.length) return left.length ? tell(`${name}: the fissures run only over water or over ground with a floor of another level under it, which the engine leaves as it is. The DM cuts them by hand.`) : undefined;
+  const cellsOf = (k) => `${k} ${k === 1 ? G.word.one : G.word.many}`, wet = left.filter((x) => x.why === 'water').length, floored = left.filter((x) => x.why === 'floor').length, off = left.filter((x) => x.why === 'height').length;
+  if (left.length) tell(`${name}: ${[wet ? `${cellsOf(wet)} of water (or of ground the water has changed)` : '', floored ? `${cellsOf(floored)} with a floor of another level within the fissure's depth below` : '', off ? `${cellsOf(off)} whose ground lies more than 5 feet above or 2.5 feet below the point the spell was aimed at (outside the 5-foot height that stands for the ground of the circle)` : ''].filter(Boolean).join(', and ')} in the fissures' path ${left.length === 1 ? 'was' : 'were'} left as ${left.length === 1 ? 'it is' : 'they are'}. The DM cuts ${left.length === 1 ? 'it' : 'them'} by hand if the fissure should run there.`);
+  if (!cut.length) return;
   s.map = map;
   ev.push({ type: 'mapEdit', count: cut.length });
-  const wet = left.filter((x) => x.why === 'water').length, floored = left.length - wet;
-  if (left.length) tell(`${name}: ${[wet ? `${wet} ${wet === 1 ? G.word.one : G.word.many} of water (or of ground the water has changed)` : '', floored ? `${floored} ${floored === 1 ? G.word.one : G.word.many} with a floor of another level within the fissure's depth below` : ''].filter(Boolean).join(' and ')} in the fissures' path ${left.length === 1 ? 'was' : 'were'} left as ${left.length === 1 ? 'it is' : 'they are'}. The DM cuts ${left.length === 1 ? 'it' : 'them'} by hand if the fissure should run there.`);
   const over = standingOn(s, cut);
   if (over.objects.length || over.walls.length) tell(`${name}: a fissure can't open under a structure, and the engine does not know what is one. The fissures were opened under ${[...over.objects.map((o) => `${objectName(o)} (${o.id})`), ...(over.walls.length ? [`${over.walls.length === 1 ? 'the wall' : 'the walls'} ${over.walls.map((w) => w.id).join(', ')}`] : [])].join(', ')}. If one of those is a structure, the DM undoes the cast and has the caster choose again, or moves it.`);
   // Who stands on ground that dropped: by any cell of its space, standing within a step of that ground's old height (not one flying over it, nor one on a floor above).
@@ -1721,9 +1724,10 @@ function castSpell(s, a, ctx, ev, item) {
     let fissures = null;
     if (a.fissures !== undefined) {
       (zoneDef?.fissures === true && hexes) || fail(`${sp.name} opens no fissures.`);
-      const named = namedFissures(gridOf(s.map), new Set(hexes.map(col)), a.fissures, sp.name);
-      // A player names ends the party has seen (as it picks any place): an end on ground it has not seen is refused in these words whatever is there, before its place on the edge is looked at.
-      if (ctx.role !== 'dm' && Array.isArray(a.fissures)) for (const f of a.fissures) for (const c of [f?.from, f?.to]) if (c && Number.isInteger(c.q) && Number.isInteger(c.r)) (hasColumn(s.map, c) && !unseenAt(s.map, landing(s.map, c, areaOrigin?.z ?? e.pos.z) ?? { q: c.q, r: c.r, z: e.pos.z })) || fail(`Pick places the party has seen for the ends of ${sp.name}'s fissures.`);
+      // A player's ends are on ground the party has explored: a cell whose tile the players are sent (`tileSent`: its region revealed and, under the light rule, made out). To a player the area
+      // is its cells on such ground, so whether an end is on the edge never hangs on ground the players are not sent; the DM names any cell of the area's real edge.
+      const z0 = areaOrigin?.z ?? e.pos.z, sent = (c) => { const p = landing(s.map, c, z0), sf = p && ground(s.map, p); return !!sf && tileSent(s, sf.level.id, c); };
+      const named = ctx.role === 'dm' ? namedFissures(gridOf(s.map), new Set(hexes.map(col)), a.fissures, sp.name) : namedFissures(gridOf(s.map), new Set(hexes.filter(sent).map(col)), a.fissures, sp.name, sent);
       named.list || fail(named.problem);
       fissures = named.list;
     }

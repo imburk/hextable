@@ -90,8 +90,8 @@ test("map.js trench: the tiles' own heights drop, water and ground over another 
   assert.deepEqual(r.map.levels[0].tiles["0,0"], { t: "grass", h: -30 });
   assert.deepEqual(r.map.levels[0].tiles["1,0"], { t: "stone", h: -27.5 });
   assert.deepEqual(r.cut, [{ level: "g", key: "0,0", from: 0, to: -30 }, { level: "g", key: "1,0", from: 2.5, to: -27.5 }]);
-  assert.deepEqual(r.left, [{ level: "g", key: "2,0", why: "water" }, { level: "g", key: "3,0", why: "floor" }]);
-  assert.deepEqual(r.map.levels[0].tiles["4,0"], { t: "grass", h: 20 }, "ground above the area's height is not the area's");
+  assert.deepEqual(r.left, [{ level: "g", key: "2,0", why: "water" }, { level: "g", key: "3,0", why: "floor" }, { level: "g", key: "4,0", why: "height" }]);
+  assert.deepEqual(r.map.levels[0].tiles["4,0"], { t: "grass", h: 20 }, "ground above the area's height is not the area's: it is left, and named");
   assert.equal(r.map.levels[1], map.levels[1], "a level nothing was cut on is the same record");
   assert.equal(trench(map, { depths: { "9,9": 30 }, lo: -2.5, hi: 5 }).map, map, "nothing cut: the same map");
 });
@@ -314,6 +314,9 @@ test("a hidden creature on a fissure is told to no player: its save, its fall an
     for (const id of ["fighter", "rogue", "cleric", "wizard"]) s.entities[id].owner = PLAYER.userId;
     const gid = ok(apply(s, { type: "spawn", monster: "goblin-warrior", at: { q: 27, r: 0 }, name: "Ghost" }, DM)).events.find((e) => e.type === "spawned").id;
     Object.assign(s.entities[gid], { hp: 900, maxHp: 900, hidden: true }); bonus(s.entities[gid], -50);
+    // The hidden creature comes first among the game's creatures, before everyone the party knows of: it must still save last, or its dice would shift theirs.
+    { const { [gid]: ghost, ...rest } = s.entities; s.entities = { [gid]: ghost, ...rest }; }
+    assert.equal(Object.keys(s.entities)[0], gid);
     fight(s);
     ok(cast(s, [WEST_EAST]));
     s.entities[gid].hidden = true;      // (the start of a fight shows whoever is in its arena)
@@ -330,4 +333,85 @@ test("a hidden creature on a fissure is told to no player: its save, its fall an
   assert.equal(b.seen, a.seen, "and the same view");
   assert.ok(!b.sent.join("").includes(`"${b.gid}"`) && !b.seen.includes(`"${b.gid}"`), "the hidden creature is named in nothing the party is sent");
   assert.ok(b.sent.some((e) => /"fell"/.test(e) && /"fighter"/.test(e)), "the party's own fall is told");
+});
+
+// The guard of the landing: a creature the party knows of lands blind to one it does not. A hidden creature stands on the very space the rogue steps back to; the rogue lands there all the same
+// (where it lands must not say the space is taken), the DM alone is told, and a player is sent the same events as in a world where the hidden creature stands elsewhere in the circle.
+test("a creature that saves lands blind to a hidden creature on its landing space: the same place, the same events to a player, and the DM is told", () => {
+  const world = (onSpot) => seeded((seed) => {
+    const s = field({ seed, where: { rogue: [-5, 0] } });
+    for (const id of ["fighter", "rogue", "cleric", "wizard"]) s.entities[id].owner = PLAYER.userId;
+    const gid = ok(apply(s, { type: "spawn", monster: "goblin-warrior", at: { q: 27, r: 0 }, name: "Ghost" }, DM)).events.find((e) => e.type === "spawned").id;
+    Object.assign(s.entities[gid], { hp: 900, maxHp: 900 }); bonus(s.entities[gid], -50);
+    fight(s);
+    ok(cast(s, [WEST_EAST]));
+    bonus(s.entities.rogue, 50);
+    s.entities[gid].hidden = true;
+    s.entities[gid].pos = onSpot ? { q: -6, r: 2, z: 0 } : { q: 9, r: 8, z: 0 };      // inside the circle and off the fissure in both worlds: the same dice
+    const r = endTurn(s);
+    return { s, r, gid, sent: viewEvents(r.events, s, PLAYER).map((e) => JSON.stringify(e)) };
+  }, ({ r }) => rolled(r.events)?.count >= 1, 20);
+  const a = world(false), b = world(true);
+  assert.deepEqual(a.s.entities.rogue.pos, { q: -6, r: 2, z: 0 });
+  assert.deepEqual(b.s.entities.rogue.pos, { q: -6, r: 2, z: 0 }, "the rogue lands where it would have with nobody there");
+  assert.deepEqual(b.s.entities[b.gid].pos, { q: -6, r: 2, z: 0 }, "the hidden creature is on that space (the case happened)");
+  assert.deepEqual(b.sent, a.sent, "the party is sent the same events in both");
+  const told = b.r.events.filter((e) => e.type === "manual" && e.partial && /into the space where Ghost stands/.test(e.text));
+  assert.equal(told.length, 1, "the DM is told the two share a space");
+  assert.ok(!a.r.events.some((e) => e.type === "manual" && /into the space where/.test(e.text ?? "")));
+});
+
+// What a player is sent of the opening: the ground (the map's tiles), and what befell the creatures it knows of. The roll, how many of the named fissures opened and their depths are the DM's.
+test("the roll, the count and the depths are told to the DM alone; a player is sent no event that carries them", () => {
+  const { s, r } = seeded((seed) => {
+    const s = fight(field({ seed }));
+    for (const id of ["fighter", "rogue", "cleric", "wizard"]) s.entities[id].owner = PLAYER.userId;
+    ok(cast(s, [WEST_EAST, SOUTH, EAST]));
+    return { s, r: endTurn(s) };
+  }, ({ r }) => { const x = rolled(r.events); return x && x.count < 3; });
+  const note = r.events.find((e) => e.type === "note" && /fissure/.test(e.text));
+  assert.equal(note.hush, true); assert.equal(note.id, "wizard");
+  const sent = JSON.stringify(viewEvents(r.events, s, PLAYER));
+  assert.ok(!/fissure/i.test(sent), "nothing a player is sent says 'fissure'");
+  assert.ok(!/feet deep/.test(sent) && !/rolled \d/.test(sent));
+  assert.ok(JSON.stringify(view(s, PLAYER)).includes(`"h":${tile(s, 0, 0).h}`), "the ground that dropped is in the player's view, as tiles");
+});
+
+// A player's ends are on ground the party has explored, and to a player the area ends where explored ground does: nothing a player is refused or allowed hangs on ground it is not sent.
+test("a player names ends on ground the party has explored: an end on unexplored ground is refused (byte-identical); an explored end beside unexplored ground is an edge to a player", () => {
+  const make = () => {
+    const s = field({ where: { cleric: [-26, 0] } });
+    s.entities.wizard.owner = PLAYER.userId;
+    s.map.regions = [{ id: "far", name: "The far side", level: s.map.levels[0].id, hexes: Object.keys(s.map.levels[0].tiles).filter((k) => parse(k).q >= 10), revealed: false }];
+    assert.deepEqual(lintMap(s.map), []);
+    return fight(s);
+  };
+  const across = [WEST_EAST], toFrontier = [{ from: { q: -20, r: 0 }, to: { q: 9, r: 0 } }];
+  const s = make(), before = JSON.stringify(s);
+  const refused = apply(s, { type: "cast", actor: "wizard", spell: "earthquake", slot: 8, hex: { q: 0, r: 0 }, fissures: across }, PLAYER);
+  assert.equal(refused.ok, false); assert.match(refused.error, /Pick places the party has explored for the ends of Earthquake's fissures/);
+  assert.equal(JSON.stringify(s), before, "a refused cast changes nothing");
+  // The same refusal whatever is there: an unexplored cell inside the circle that is no edge, and one with no ground at all.
+  for (const to of [{ q: 12, r: 0 }, { q: 40, r: 0 }]) { const r = apply(s, { type: "cast", actor: "wizard", spell: "earthquake", slot: 8, hex: { q: 0, r: 0 }, fissures: [{ from: { q: -20, r: 0 }, to }] }, PLAYER); assert.equal(r.error, refused.error); assert.equal(JSON.stringify(s), before); }
+  // The DM names the real edge, explored or not; and to the DM the frontier of explored ground is no edge.
+  ok(apply(structuredClone(s), { type: "cast", actor: "wizard", spell: "earthquake", slot: 8, hex: { q: 0, r: 0 }, fissures: across }, DM));
+  assert.match(apply(structuredClone(s), { type: "cast", actor: "wizard", spell: "earthquake", slot: 8, hex: { q: 0, r: 0 }, fissures: toFrontier }, DM).error, /edge/);
+  // To a player the last explored cell before unexplored ground is an edge: the cast is taken, and the fissure runs between the two ends named and no further.
+  const got = seeded(() => { const g = make(); ok(apply(g, { type: "cast", actor: "wizard", spell: "earthquake", slot: 8, hex: { q: 0, r: 0 }, fissures: toFrontier }, PLAYER)); return { s: g, r: endTurn(g) }; }, ({ r }) => rolled(r.events)?.count >= 1, 1);
+  assert.ok(tile(got.s, 0, 0).h < 0 && tile(got.s, 9, 0).h < 0);
+  assert.equal(tile(got.s, 12, 0).h, undefined, "no further than the end named");
+  // An explored cell with explored ground all round it is no edge to a player either.
+  assert.match(apply(make(), { type: "cast", actor: "wizard", spell: "earthquake", slot: 8, hex: { q: 0, r: 0 }, fissures: [{ from: { q: -20, r: 0 }, to: { q: 3, r: 0 } }] }, PLAYER).error, /edge/);
+});
+
+test("ground in a fissure's path that lies outside the circle's 5-foot height is left, and the DM is told (not passed over silently)", () => {
+  const { s, r } = seeded((seed) => {
+    const s = field({ seed });
+    for (const q of [12, 13, 14]) s.map.levels[0].tiles[`${q},0`] = { t: "grass", h: 15 };      // a rise on the fissure's line
+    return { s, r: ok(cast(s, [WEST_EAST])) };
+  }, ({ r }) => rolled(r.events)?.count >= 1);
+  assert.equal(tile(s, 13, 0).h, 15, "the rise is not cut");
+  assert.ok(tile(s, 0, 0).h < 0);
+  const told = r.events.find((e) => e.type === "manual" && e.partial && /left as/.test(e.text));
+  assert.match(told.text, /3 hexes whose ground lies more than 5 feet above or 2\.5 feet below/);
 });

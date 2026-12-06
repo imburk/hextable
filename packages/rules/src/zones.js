@@ -45,10 +45,13 @@ export function fissureBand(G, cells, from, to) {
   return G.band(from, to, -FT / 2, length + FT / 2, FISSURES.width / 2).filter((h) => cells.has(col(h)));
 }
 // The fissures a cast names, checked: a list of 0 to `most` of { from: { q, r }, to: { q, r } }, both ends on the edge of the area and not the same cell. Returns { list } (plain copies, in the
-// caster's order) or { problem } in words. It reads the area's cells and nothing of who stands where.
-export function namedFissures(G, cells, named, name) {
+// caster's order) or { problem } in words. It reads the area's cells and nothing of who stands where. For a player `cells` is the area's cells on ground the party has explored and `explored(c)`
+// says whether a cell is such ground: every end must be, and one that is not is refused in one set of words, before any end's place on the edge is looked at, whatever is or is not there. So
+// what a player is refused or allowed hangs on nothing of ground the players are not sent: to a player the area ends where explored ground does.
+export function namedFissures(G, cells, named, name, explored = null) {
   const cell = (c) => c && typeof c === 'object' && Number.isInteger(c.q) && Number.isInteger(c.r);
   if (!Array.isArray(named) || named.length > FISSURES.most || !named.every((f) => f && typeof f === 'object' && !Array.isArray(f) && cell(f.from) && cell(f.to))) return { problem: `Name ${name}'s fissures as a list of up to ${FISSURES.most} of { from: { q, r }, to: { q, r } }.` };
+  if (explored && !named.every((f) => explored(f.from) && explored(f.to))) return { problem: `Pick places the party has explored for the ends of ${name}'s fissures.` };
   const list = [];
   for (const [i, f] of named.entries()) {
     const from = { q: f.from.q, r: f.from.r }, to = { q: f.to.q, r: f.to.r };
