@@ -41,8 +41,8 @@ function whenIdle(fn) {
   if (g.requestIdleCallback) { const id = g.requestIdleCallback(fn, { timeout: 1000 }); return () => g.cancelIdleCallback?.(id); }
   const id = setTimeout(fn, 250); return () => clearTimeout(id);
 }
-const pendingWrites = new Set();
-export function flushSaves() { for (const w of [...pendingWrites]) w(); pendingWrites.clear(); }
+const pendingWrites = new Map();       // a transport's waiting write -> { key, drop }; it leaves when it has written or been dropped
+export function flushSaves() { for (const w of [...pendingWrites.keys()]) w(); }
 globalThis.addEventListener?.('pagehide', flushSaves);
 globalThis.document?.addEventListener?.('visibilitychange', () => { if (globalThis.document.visibilityState === 'hidden') flushSaves(); });
 
@@ -308,18 +308,21 @@ export function localTransport({ timelineCap = TIMELINE_CAP, grid, party, saveKe
   let dirty = false, queued = false, cancelIdle = null;
   const writeNow = () => {
     if (queued) { queued = false; cancelIdle?.(); }
+    pendingWrites.delete(writeNow);
     if (!dirty) return;
     dirty = false;
+    if (soloNow !== t) return;       // a transport that was replaced never writes over its successor's save
     if (store.set(saveKey, state)) { saveFailing = false; return; }
     if (saveFailing) return;
     saveFailing = true;
     t.on.saveError?.('This browser could not save your game: its storage is full or turned off. You can go on playing, but what you do now is lost if this window closes. Free some space, or use Export in the menu to keep a copy.');
   };
+  const drop = () => { dirty = false; if (queued) { queued = false; cancelIdle?.(); } pendingWrites.delete(writeNow); };
   const keep = () => {
     if (readOnly) return;
     dirty = true;
     if (!queued) { queued = true; cancelIdle = whenIdle(() => { queued = false; writeNow(); }); }
-    pendingWrites.add(writeNow);
+    pendingWrites.set(writeNow, { key: saveKey, drop });
   };
   const step = (kind, done) => {
     const s = history[kind](state);
@@ -774,7 +777,7 @@ export const forgetSession = () => keeper.forget();
 export const forgetLastSession = () => keeper.forgetSuggestion();
 // Does this device hold a solo game, or a table it remembers? (The lobby offers Continue / Rejoin from these.)
 export const hasSoloGame = (key = SOLO_KEY) => !!store.get(key);
-export const forgetSolo = (key = SOLO_KEY) => { store.del(key); store.del(`${key}.pins`); };
+export const forgetSolo = (key = SOLO_KEY) => { for (const w of [...pendingWrites.values()]) if (w.key === key) w.drop(); store.del(key); store.del(`${key}.pins`); };
 // Which solo save this window plays: its own copy if it made one (kept for the window in sessionStorage, so a reload goes on with it), else the browser's.
 const WINDOW_SOLO = 'hextable.solo.window';
 export const windowSoloKey = () => { try { const k = sessionStorage.getItem(WINDOW_SOLO); return typeof k === 'string' && k.startsWith(`${SOLO_KEY}.copy.`) ? k : SOLO_KEY; } catch { return SOLO_KEY; } };

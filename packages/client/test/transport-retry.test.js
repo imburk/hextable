@@ -49,3 +49,20 @@ test('a burst of actions writes the save once, when idle; a hidden page writes a
   assert.equal(JSON.parse(mem.get('hextable.solo')).entities.fighter.hp, 2);
   T.flushSaves(); assert.equal(writes, 2, 'nothing waiting, nothing written');
 });
+
+test('a forgotten game is not written back by a waiting save, on idle or on hide; a replaced transport does not write', () => {
+  mem.clear(); writes = 0; idle.length = 0;
+  const quiet = (t) => { t.on.error = () => {}; t.on.saveError = () => {}; t.on.update = () => {}; t.on.packs = () => {}; t.on.packData = () => {}; t.start(); };
+  const a = T.localTransport(); quiet(a);
+  a.send({ type: 'setHp', actor: 'fighter', hp: 4 });
+  T.forgetSolo();
+  for (const f of idle) f?.();
+  T.flushSaves();
+  assert.equal(mem.get('hextable.solo'), undefined, 'the key stays empty');
+  idle.length = 0;
+  const b = T.localTransport(); quiet(b);       // a newer transport under the same key
+  a.send({ type: 'setHp', actor: 'fighter', hp: 1 });
+  b.send({ type: 'setHp', actor: 'fighter', hp: 6 });
+  T.flushSaves();
+  assert.equal(JSON.parse(mem.get('hextable.solo')).entities.fighter.hp, 6, 'only the current transport writes');
+});
