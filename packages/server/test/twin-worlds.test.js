@@ -6332,3 +6332,63 @@ for (const to of ["all", "sam"]) {
     assert.ok(!JSON.stringify(hidden.raw.Sam).includes("TAVERN-STORE"), "its name reaches him in nothing");
   });
 }
+
+// ---- Earthquake's fissures (#1403; docs/specs/rules-expansion.md, "Build notes: #1403, Earthquake's fissures"): a creature the party does not know of on a fissure ----
+// The caster names a fissure on the cast; at the end of that turn the ground of its band drops, and whoever stands on it saves or falls in. Both worlds hold the same Invisible creature inside
+// the circle (so the tremor rolls the same dice in both); in one it stands on the fissure. There it saves after everybody the party knows of, and falls in (or keeps its feet and steps to the
+// edge, or is a body that drops with the ground): a player is sent the same bytes either way. The ground itself is sent to everyone, the same in both.
+{
+  const ABIL = ["str", "dex", "con", "int", "wis", "cha"];
+  const saves = (e, n) => { e.saveBonus = Object.fromEntries(ABIL.map((k) => [k, n])); };
+  const ghostAt = (at, state) => (w) => {
+    // Put in on the state itself, not through the table (a spawn is sent before the creature can be made Invisible), as twin-caster-turn.test.js does.
+    const DM = { role: "dm", userId: "dm" }, made = apply(w.state, { type: "spawn", monster: "goblin-warrior", at, name: "Ghost" }, DM);
+    assert.ok(made.ok, made.error);
+    const g = byName(w, "Ghost");
+    Object.assign(g, { hp: 500, maxHp: 500 }); saves(g, state === "saves" ? 50 : -50);
+    const c = apply(w.state, { type: "condition", actor: g.id, condition: "invisible" }, DM);
+    assert.ok(c.ok, c.error);
+    if (state === "dead") Object.assign(g, { hp: 0, dead: true });
+  };
+  // The fissure runs along the row r = 0 from one edge of the area to the other: the valley is smaller than the circle, so the area's edge there is the map's (the last cell of the row each way).
+  const rowEnd = (w, way) => { let q = 0; while (Math.abs(q + way) <= 20 && w.state.map.levels[0].tiles[`${q + way},0`]) q += way; return { q, r: 0 }; };
+  const scenario = () => ({
+    players: ["Pat"],
+    setup(w) {
+      const s = w.state;
+      for (const id of Object.keys(s.entities)) if (s.entities[id].side !== "party") delete s.entities[id];
+      for (const k of Object.keys(s.map.levels[0].tiles)) s.map.levels[0].tiles[k] = { t: "grass" };
+      w.must({ type: "setting", key: "autoEngage", value: false });
+      w.must({ type: "setting", key: "sight", value: "light" });
+      for (const [id, q, r] of [["fighter", -8, 0], ["rogue", -8, 1], ["cleric", -8, 2], ["wizard", -8, 3]]) w.must({ type: "place", actor: id, to: { q, r } });
+      for (const id of ["fighter", "wizard"]) Object.assign(s.entities[id], { owner: w.ids.Pat, ownerName: "Pat", hp: 500, maxHp: 500 });
+      saves(s.entities.fighter, -50); saves(s.entities.wizard, 50);
+      Object.assign(s.entities.wizard, { slots: { ...s.entities.wizard.slots, 8: 1 }, slotsMax: { ...s.entities.wizard.slotsMax, 8: 1 }, spells: [...s.entities.wizard.spells, "earthquake"] });
+      w.must({ type: "spawn", monster: "goblin-warrior", at: { q: -12, r: 3 }, name: "Decoy" });      // a foe the party sees, so there is a fight
+      Object.assign(byName(w, "Decoy"), { hp: 500, maxHp: 500 });
+      w.putIn();
+      w.must({ type: "startEncounter", center: { q: 0, r: 0 }, radius: 14 });
+      for (let i = 0; i < 30 && current(w.state) !== "wizard"; i++) w.must({ type: "endTurn", actor: current(w.state) });
+      assert.equal(current(w.state), "wizard");
+    },
+    steps: [
+      { by: "Pat", act: (w) => ({ type: "cast", actor: "wizard", spell: "earthquake", slot: 8, hex: { q: 0, r: 0 }, fissures: [{ from: rowEnd(w, -1), to: rowEnd(w, 1) }] }) },
+      { by: "Pat", act: { type: "endTurn", actor: "wizard" } },
+    ],
+  });
+  for (const state of ["fails", "saves", "dead"]) {
+    test(`earthquake's fissures: a creature the party does not know of on a fissure (${state === "fails" ? "it falls in" : state === "saves" ? "it keeps its feet and steps to the edge" : "a body, which drops with the ground"}) is sent the same as one standing clear of it`, () => {
+      const r = twin(scenario(), { hide: ghostAt({ q: 5, r: 0 }, state), plain: ghostAt({ q: 5, r: 5 }, state) });
+      const tileAt = (w, q, r0) => w.state.map.levels[0].tiles[`${q},${r0}`], depth = -tileAt(r.hidden.w, 0, 0).h;
+      assert.ok(depth >= 10, "the fissure opened");
+      assert.equal(tileAt(r.plain.w, 0, 0).h, -depth, "the same in both worlds");
+      assert.equal(r.hidden.w.state.entities.fighter.pos.z, -depth, "the party's fighter fell in");
+      const g = byName(r.hidden.w, "Ghost"), p = byName(r.plain.w, "Ghost");
+      assert.ok(unknown(r.hidden.w.state, g), "the party does not know of the creature");
+      if (state === "saves") { assert.equal(g.pos.z, 0); assert.ok(!(g.pos.q === 5 && g.pos.r === 0) && tileAt(r.hidden.w, g.pos.q, g.pos.r).h === undefined, "the hidden case happened: it stepped off the fissure to the edge"); }
+      else assert.equal(g.pos.z, -depth, "the hidden case happened: it is at the bottom of the fissure");
+      assert.deepEqual(p.pos, { q: 5, r: 5, z: 0 }, "and in the plain world it stands where it stood");
+      assert.ok(!JSON.stringify(r.hidden.raw.Pat).includes(`"${g.id}"`), "its id reaches the player in nothing");
+    });
+  }
+}

@@ -35,7 +35,8 @@ export const zonesOf = (s) => effectsOf(s).filter((fx) => fx.zone);
 // `fissures: true` (content/schema.js) is one whose caster may name fissures as it casts (a cast's `fissures`: up to `most` of { from, to }, each a cell on the edge of the circle); these are the
 // SRD's numbers for them. `depth` is rolled for each fissure and multiplied by `feet`.
 export const FISSURES = Object.freeze({ count: '1d6', most: 6, depth: '1d10', feet: 10, width: 10, save: 'dex' });
-// Is this cell on the edge of an area (`cells`, a Set of "q,r" keys)? It is one of the area's cells with a neighbour that is not.
+// Is this cell on the edge of an area (`cells`, a Set of "q,r" keys: the area as it lies on the map)? It is one of the area's cells with a neighbour that is not: where the circle runs off
+// the map, the map's last cell is the area's edge.
 export const onEdge = (G, cells, h) => cells.has(col(h)) && G.neighbors(h).some((n) => !cells.has(col(n)));
 // The cells of a fissure from `from` to `to`: a band `FISSURES.width` feet wide between the two, laid out as a Line of that width is (the grid's `band`: a cell is in it by its centre, and a
 // centre exactly on the band's side counts on one side only), and only the cells of the area. In order along the band is not promised.
@@ -44,7 +45,7 @@ export function fissureBand(G, cells, from, to) {
   return G.band(from, to, -FT / 2, length + FT / 2, FISSURES.width / 2).filter((h) => cells.has(col(h)));
 }
 // The fissures a cast names, checked: a list of 0 to `most` of { from: { q, r }, to: { q, r } }, both ends on the edge of the area and not the same cell. Returns { list } (plain copies, in the
-// caster's order) or { problem } in words. It reads the area's cells and nothing of the map or of who stands where, so a refusal tells a player nothing.
+// caster's order) or { problem } in words. It reads the area's cells and nothing of who stands where.
 export function namedFissures(G, cells, named, name) {
   const cell = (c) => c && typeof c === 'object' && Number.isInteger(c.q) && Number.isInteger(c.r);
   if (!Array.isArray(named) || named.length > FISSURES.most || !named.every((f) => f && typeof f === 'object' && !Array.isArray(f) && cell(f.from) && cell(f.to))) return { problem: `Name ${name}'s fissures as a list of up to ${FISSURES.most} of { from: { q, r }, to: { q, r } }.` };

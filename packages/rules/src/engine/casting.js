@@ -1717,11 +1717,13 @@ function castSpell(s, a, ctx, ev, item) {
     // happens to that target, but if you used a spell slot to cast the spell, the slot is still expended." So the cast is made and paid for as
     // aimed, and those creatures are left out of what it does (`invalid`, below). One whose type the engine cannot tell is the DM's to judge.
     // Earthquake's fissures (`zone.fissures`, #1403): `a.fissures`, up to six of { from, to }, each end a cell on the edge of the circle, in the caster's order (zones.js `namedFissures`). Checked here,
-    // before anything is spent, on the circle's cells alone (nothing of the map or of who stands where). A cast that names none opens none.
+    // before anything is spent, on the area's cells alone (the circle as it lies on the map: nothing of who stands where). A cast that names none opens none.
     let fissures = null;
     if (a.fissures !== undefined) {
       (zoneDef?.fissures === true && hexes) || fail(`${sp.name} opens no fissures.`);
       const named = namedFissures(gridOf(s.map), new Set(hexes.map(col)), a.fissures, sp.name);
+      // A player names ends the party has seen (as it picks any place): an end on ground it has not seen is refused in these words whatever is there, before its place on the edge is looked at.
+      if (ctx.role !== 'dm' && Array.isArray(a.fissures)) for (const f of a.fissures) for (const c of [f?.from, f?.to]) if (c && Number.isInteger(c.q) && Number.isInteger(c.r)) (hasColumn(s.map, c) && !unseenAt(s.map, landing(s.map, c, areaOrigin?.z ?? e.pos.z) ?? { q: c.q, r: c.r, z: e.pos.z })) || fail(`Pick places the party has seen for the ends of ${sp.name}'s fissures.`);
       named.list || fail(named.problem);
       fissures = named.list;
     }
