@@ -30,6 +30,22 @@ import { sessionKeeper, deskKeeper } from './windowseat.js';
 import { LINK, LINK_FAST, start as linkStart, step as linkStep, explain as linkExplain, average as linkAverage } from './linkquality.js';
 
 export const SOLO_KEY = 'hextable.solo';              // the browser's solo save; a window that plays a copy has its own key (#625)
+// Reconnect delay (#1399): equal jitter on the same cap, so seats do not all resume together after a server restart. `rand` is a number in [0, 1).
+export function reconnectDelay(retry, rand = Math.random(), base = 500, cap = 8000) {
+  const top = Math.min(cap, base * 2 ** Math.min(retry, 30));
+  return Math.floor(top / 2 + rand * (top / 2));
+}
+// Run `fn` once when the browser is idle (a timer where there is no idle callback; never later than a second).
+function whenIdle(fn) {
+  const g = globalThis;
+  if (g.requestIdleCallback) { const id = g.requestIdleCallback(fn, { timeout: 1000 }); return () => g.cancelIdleCallback?.(id); }
+  const id = setTimeout(fn, 250); return () => clearTimeout(id);
+}
+const pendingWrites = new Map();       // a transport's waiting write -> { key, drop }; it leaves when it has written or been dropped
+export function flushSaves() { for (const w of [...pendingWrites.keys()]) w(); }
+globalThis.addEventListener?.('pagehide', flushSaves);
+globalThis.document?.addEventListener?.('visibilitychange', () => { if (globalThis.document.visibilityState === 'hidden') flushSaves(); });
+
 const store = {
   get(k) { try { return JSON.parse(localStorage.getItem(k)); } catch { return null; } },
   set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); return true; } catch { return false; } },
@@ -288,12 +304,25 @@ export function localTransport({ timelineCap = TIMELINE_CAP, grid, party, saveKe
   const told = () => { t.undoInfo = { undo: history.list(), redo: history.listRedo(), pins: history.pins(), ...(pinsError && { pinsError }) }; t.on.undoable?.(t.undoInfo); };
   // Keeping the game. A refusal (the browser's storage is full or off) is SAID, once until a save works again, never swallowed (review R17): the page shows `on.saveError`.
   let saveFailing = false;
-  const keep = () => {
-    if (readOnly) return;
+  // Writes are coalesced (#1399): a burst of actions writes once, when the browser is idle; `pagehide` and a hidden tab write at once (`flushSaves`).
+  let dirty = false, queued = false, cancelIdle = null;
+  const writeNow = () => {
+    if (queued) { queued = false; cancelIdle?.(); }
+    pendingWrites.delete(writeNow);
+    if (!dirty) return;
+    dirty = false;
+    if (soloNow !== t) return;       // a transport that was replaced never writes over its successor's save
     if (store.set(saveKey, state)) { saveFailing = false; return; }
     if (saveFailing) return;
     saveFailing = true;
     t.on.saveError?.('This browser could not save your game: its storage is full or turned off. You can go on playing, but what you do now is lost if this window closes. Free some space, or use Export in the menu to keep a copy.');
+  };
+  const drop = () => { dirty = false; if (queued) { queued = false; cancelIdle?.(); } pendingWrites.delete(writeNow); };
+  const keep = () => {
+    if (readOnly) return;
+    dirty = true;
+    if (!queued) { queued = true; cancelIdle = whenIdle(() => { queued = false; writeNow(); }); }
+    pendingWrites.set(writeNow, { key: saveKey, drop });
   };
   const step = (kind, done) => {
     const s = history[kind](state);
@@ -503,7 +532,7 @@ export function localTransport({ timelineCap = TIMELINE_CAP, grid, party, saveKe
     try { await worldStore('readwrite', (st) => st.delete('current')); } catch { /* the browser keeps it; it is read again and not used by a game without a world */ }
     for (const a of Object.values(was.assets ?? {})) if (a?.id && !shown.has(a.id)) { try { await t.assets.remove(a.id); } catch { /* best effort */ } }
   }
-  t.readOnly = readOnly; t.saveKey = saveKey;
+  t.readOnly = readOnly; t.saveKey = saveKey; t.flushSaves = writeNow;
   if (!readOnly) soloNow = t;
   if (fresh) { queueMicrotask(keep); worldChain = worldChain.then(dropWorld).catch(() => {}); }       // a new game from a module is kept from the start, and has no world but its own
   if (copyOf && !readOnly && store.get(saveKey) == null) queueMicrotask(keep);      // a copy is kept from the start, so a reload goes on with it
@@ -688,7 +717,7 @@ export function serverTransport(first, { link: cfg = linkConfig() } = {}) {
       else if (msg.t === 'error' && pendingPack && !msg.expired && answersPack(msg)) { clearTimeout(pendingPack.timer); const p = pendingPack; pendingPack = null; p.reject(msg); }
       else if (msg.t === 'error') { if (msg.expired) { keeper.forget(); hello = null; } t.on.error(msg.error, msg.expired); }
     };
-    ws.onclose = () => { waitingPong = null; if (pinger) down(); if (hello?.t === 'resume') setTimeout(open, Math.min(8000, 500 * 2 ** retry++)); };
+    ws.onclose = () => { waitingPong = null; if (pinger) down(); if (hello?.t === 'resume') setTimeout(open, reconnectDelay(retry++)); };
   };
   t.start = open;
   // Drop this connection for good (used when the player starts over with a different table).
@@ -748,7 +777,7 @@ export const forgetSession = () => keeper.forget();
 export const forgetLastSession = () => keeper.forgetSuggestion();
 // Does this device hold a solo game, or a table it remembers? (The lobby offers Continue / Rejoin from these.)
 export const hasSoloGame = (key = SOLO_KEY) => !!store.get(key);
-export const forgetSolo = (key = SOLO_KEY) => { store.del(key); store.del(`${key}.pins`); };
+export const forgetSolo = (key = SOLO_KEY) => { for (const w of [...pendingWrites.values()]) if (w.key === key) w.drop(); store.del(key); store.del(`${key}.pins`); };
 // Which solo save this window plays: its own copy if it made one (kept for the window in sessionStorage, so a reload goes on with it), else the browser's.
 const WINDOW_SOLO = 'hextable.solo.window';
 export const windowSoloKey = () => { try { const k = sessionStorage.getItem(WINDOW_SOLO); return typeof k === 'string' && k.startsWith(`${SOLO_KEY}.copy.`) ? k : SOLO_KEY; } catch { return SOLO_KEY; } };

@@ -15,6 +15,7 @@ cpSync(join(here, '..'), tmp, { recursive: true, filter: (p) => !/[\\/](vendor|t
 after(() => rmSync(tmp, { recursive: true, force: true }));
 
 const mem = new Map();
+globalThis.requestIdleCallback = (fn) => { fn(); return 0; };       // the idle write (#1399) runs at once here: a test opens a game the one before saved
 globalThis.localStorage = { getItem: (k) => (mem.has(k) ? mem.get(k) : null), setItem: (k, v) => mem.set(k, String(v)), removeItem: (k) => mem.delete(k) };
 // ---------- a stand-in for IndexedDB ----------
 const dbs = new Map();
