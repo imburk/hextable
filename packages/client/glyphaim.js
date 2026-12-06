@@ -76,7 +76,6 @@ export const SYMBOL_FACTS = {
   sleep: 'Wisdom save or Unconscious for 10 minutes',
   stunning: 'Wisdom save or Stunned for 1 minute',
 };
-export const SYMBOL_LIST = SYMBOLS;
 const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
 // When it goes off, in words.
 export const goesOffWords = (st) => (st.within ? 'when the container is opened' : st.on === 'near' ? `when a creature comes within ${st.feet ?? 5} ft` : 'when a creature steps onto it');

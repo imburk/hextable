@@ -14,8 +14,8 @@ import { CONTENT } from './shared/content/index.js';
 import { derive, heldItems, itemBase } from './shared/derive.js';
 import { untrainedGear } from './shared/modifiers.js';
 import { PREGEN_SHEETS } from './shared/content/index.js';
+import { esc } from './esc.js';
 
-const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 const MAX_BYTES = 6_000_000;               // the importer reads 4,000,000 characters at most; this only stops a huge file being read at all
 // The table server refuses any non-map action over this many bytes of JSON (MAX_ACTION_BYTES in packages/server/src/tables.js, 4 * 1024); keep the two equal.
 // The server is not importable from the browser, so the number is repeated here. SLACK leaves room for fields the client adds on the way out.

@@ -11,8 +11,8 @@ import { actionProfile } from './shared/effects.js';
 import { SPELLS, MONSTERS, CONTENT } from './shared/content/index.js';
 import { CHOICES } from './shared/content/schema.js';
 import { gridOf } from './shared/grid.js';
+import { esc } from './esc.js';
 
-const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 const human = (s) => String(s ?? '').replace(/[-_]/g, ' ').replace(/^./, (c) => c.toUpperCase());
 const SIDES = ['after', 'before'];
 

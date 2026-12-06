@@ -39,8 +39,8 @@ import { againRows, isOpen } from './againaim.js';
 import { leapState } from './leapui.js';
 import { wallRows } from './hitwall.js';
 import { strikeRows, holdRows, heldText, howHeldEnds } from './grapple.js';
+import { esc } from './esc.js';
 
-const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 const signed = (n) => (n >= 0 ? `+${n}` : `${n}`);
 
 // ---------- which tabs, when ----------

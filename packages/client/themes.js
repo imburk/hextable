@@ -101,7 +101,6 @@ export const THEMES = {
     hl: { move: [1, 0.85, 0.25, 0.4], area: [1, 0.4, 0.3, 0.55], target: [1, 0.3, 0.3, 0.95], ally: [0.2, 0.2, 0.3, 0.95], select: [1, 1, 1, 0.95], range: [0.1, 0.55, 0.9, 0.6], bad: [0.55, 0.1, 0.2, 0.4] },
   },
 };
-export const hexColor = rgb;
 
 // Shading the reach by cost (docs/specs/fly-swim-control.md, C3): three tints of a theme's own move colour, for the nearest third of a
 // creature's reach, the middle third and the farthest. The same family, lighter to stronger: the nearest is paler and thinner, the

@@ -231,7 +231,6 @@ export async function startFromModule(read, { party, seed = (Math.random() * 1e9
   pending = { state, at: Date.now() };
   return { ok: true, title: read.manifest.module.title };
 }
-export const cancelStart = () => { pending = null; };
 const takePending = () => { const p = pending; pending = null; return p && Date.now() - p.at < PENDING_MS ? p.state : null; };
 // The solo game being played in this window, so a button outside this file can add a module to it (`currentSolo()?.addModule(read)`).
 let soloNow = null;

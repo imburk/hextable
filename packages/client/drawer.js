@@ -29,9 +29,9 @@ import { dieName } from './confirm.js';
 import { dwellTimer } from './scrolltip.js';
 import { mountAccordion } from './accordion.js';
 import { GROUPS, FIXED, normalOrder, normalHidden, moveTo, moveBy, canMove, setHidden, rank, shows, slotOf } from './menuorder.js';
+import { esc } from './esc.js';
 
 const $ = (id) => document.getElementById(id);
-const esc = (t) => String(t ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 // A screen -> its panel, its button on the strip, and its heading (a character's page is headed by the character's name).
 export const TABS = {
   sheet: { panel: 'sheet', button: 'tab-sheet', title: 'Character' },

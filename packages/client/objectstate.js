@@ -27,7 +27,6 @@ export function stateAction(S, id, state) {
 }
 // The object a tap on `hex` means (one covering it, or the nearest within a hex: a door is thin), or null.
 export const objectTapped = (S, hex) => objectAt(S, objectRows(S), hex);
-export const stateWords = (r) => `${r.name}: ${r.stateName}`;
 
 // What stands in a hero's way to `hex` as a move-blocking object in its present state: one that covers the hex, or a door or gate across the straight line from the hero. Null if none.
 // Reads only the party's own view (`S.map.objects` is what the table sent), so it tells nothing a player does not know.

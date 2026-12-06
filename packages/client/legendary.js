@@ -18,8 +18,8 @@ import { actionProfile } from './shared/effects.js';
 import { speedOf } from './shared/modifiers.js';
 import { key as cellKey, col as cellCol } from './shared/grid.js';
 import { legendaryPick } from './shared/ai.js';
+import { esc } from './esc.js';
 
-const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 export const RESISTANCE = 'legendary-resistance';
 
 // ---------- counts (as engine/legendary.js and engine/shared.js reckon them) ----------

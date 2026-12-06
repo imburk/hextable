@@ -14,8 +14,6 @@ import { Builder, UNIT, girth } from './three-build.js';
 
 // ---------- pure ----------
 
-// The beats a model may have a clip for (Decision 4).
-export const BEATS = ['idle', 'walk', 'run', 'fly', 'attack', 'shoot', 'cast', 'hit', 'dodge', 'fall', 'die', 'prone', 'stand'];
 // What plays when a model has no clip for a beat: the first of these it has. No `shoot`: `attack` (the spec); no `die`: `fall`, and the other
 // way about; no `run`: `walk`; no `cast`: `attack`, so a spell is at least a gesture. A beat with nothing is not played: the model keeps
 // doing what it was, and the renderer does what the pawn does (moves the whole model).
