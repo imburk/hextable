@@ -8,6 +8,7 @@
 // engine.js. The popup only offers what those say, and the engine checks again on every action.
 import { presetSlots, slotsFor, SLOT_MAX } from './shared/engine.js';
 import { gridOf, key as cellKey } from './shared/grid.js';
+import { escStrict as esc } from './esc.js';
 
 // The presets in the order they are shown. `held` is "as they stand": the leader's capture of where the party is.
 export const PRESETS = [
@@ -60,8 +61,6 @@ export function shownSlots(S, leader, shape, followers = followersOf(S, leader.i
 }
 // The shape in force on the leader now: what the engine keeps, and `column` when it keeps none (and walks the column).
 export const currentShape = (leader) => leader.formation?.shape ?? 'column';
-// What the preset's own list says when the leader keeps `held` or `custom` places that `slotsFor` would call a column (single file).
-export const placesNow = (leader, followers) => slotsFor(leader, followers);
 
 // A token dropped on a cell: the new places for everyone shown, `null` when it cannot go there. The leader's own cell is not a place
 // and nothing goes ahead of the leader; a token dropped on another's place swaps with it.
@@ -105,7 +104,6 @@ export function ghostCells(S, leader, slots) {
 }
 
 // ---------- the popup ----------
-const esc = (t) => String(t).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
 const initial = (name) => ([...String(name).trim()][0] ?? '?').toUpperCase();
 
 // ctx: { state(), act(action), isDM(), mine(e), refresh() (redraw the map so its ghosts follow) }. Returns { open(leaderId), close(), cancel(),

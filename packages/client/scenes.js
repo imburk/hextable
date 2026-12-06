@@ -13,9 +13,9 @@
 //   SC.fresh()            a new state from scratch (joining, resuming, a new solo world)
 import { SKILLS } from './shared/content/schema.js';
 import { checkBonus, recall } from './shared/engine.js';
+import { escStrict as esc } from './esc.js';
 
 const $ = (id) => document.getElementById(id);
-const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const signed = (n) => (n >= 0 ? `+${n}` : `${n}`);
 const skillName = (id) => id.split('-').map((w) => w[0].toUpperCase() + w.slice(1)).join(' ');
 const initials = (name) => String(name).split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0].toUpperCase()).join('') || '?';

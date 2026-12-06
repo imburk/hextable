@@ -156,7 +156,6 @@ export function deviceRow(d, now = Date.now()) {
 export const deviceRows = (list, now = Date.now()) => (Array.isArray(list) ? list : []).filter((d) => d && typeof d.id === 'string').map((d) => deviceRow(d, now));
 
 // ---------- Seat codes (dm-desks.md, step 5): a lost player seat, given back with a code the DM makes ----------
-export const SEAT_HOURS = 24;
 export const SEAT_BAD = 'That seat code did not work.';
 // What was typed, as the 10 characters of the table-code alphabet the server wants (two that name the player, then eight): upper case, spaces and dashes dropped.
 export const SEAT_LENGTH = 10;

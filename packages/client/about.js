@@ -1,3 +1,4 @@
+import { esc } from './esc.js';
 // About: the legal statements and credits, as data. One file holds every word, so a legal change is one edit here,
 // and nothing is fetched when the page opens. The test in test/about.test.js compares each statement with its source
 // (the SRD's Legal Information page, LICENSE, vendor/three/LICENSE, vendor/zip.js/LICENSE, package.json) so they cannot drift.
@@ -754,7 +755,6 @@ export const FONTS = [
 // An entry is { name, author, licence, url }.
 export const MODEL_PACKS = [];
 
-const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 // Escaped text with each web address made a link that opens in a new tab.
 export const linked = (s) => esc(s).replace(/https?:\/\/[^\s<>"]*[^\s<>".,;:)]/g, (u) => `<a href="${u}" target="_blank" rel="noopener noreferrer">${u}</a>`);
 

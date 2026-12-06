@@ -10,8 +10,8 @@
 // find them as they were. This module only draws them and sends actions; it keeps one thing in memory, which tool is open.
 // It is its own module with one mount point, so the one-token menu (docs/specs/one-token-menu.md, M6) can move it to "Waiting for you".
 import { CONTENT } from './shared/content/index.js';
+import { escStrict as esc } from './esc.js';
 
-const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const TYPES = ['untyped', 'acid', 'bludgeoning', 'cold', 'fire', 'force', 'lightning', 'necrotic', 'piercing', 'poison', 'psychic', 'radiant', 'slashing', 'thunder'];
 const TOOLS = [['place', 'Place'], ['harm', 'Damage'], ['mend', 'Heal'], ['cond', 'Condition'], ['ac', 'AC']];
 

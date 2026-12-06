@@ -1,7 +1,7 @@
+import { escStrict as esc } from './esc.js';
 // The host card (docs/specs/table-ui.md, "The host card", #1240): once a DM hosts a table, a card over the map holds the two things hosting needs first, the
 // table code (large, one tap to copy) and the players waiting to be let in, each with a Let in button. Dismissable; the DM tools' table box has a button that
 // brings it back. It reads the transport's lobby and sends only what the old rows sent (`approve`).
-const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 
 // What the card says, from the table's code and lobby: pure, so a test can run it.
 export function hostWords(code, lobby) {

@@ -4,8 +4,8 @@
 // only lists them and sends { type: 'feature', actor, feature }.
 import { blocked, up, ownerOf } from './shared/engine.js';
 import { needsChoice, chooserButtons, usesLeft } from './classes.js';
+import { esc } from './esc.js';
 
-const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
 const TIME = { action: 'Action', bonus: 'Bonus Action', reaction: 'Reaction', free: 'Free' };
 
 export function usesText(u) {

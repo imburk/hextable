@@ -11,7 +11,6 @@ import { nearObject, objectName, objectShown } from './shared/engine.js';
 
 // The spell opens a portal (its entry has a `portal` step).
 export const isPortalSpell = (sp) => (sp?.def?.effects ?? []).some((st) => st && typeof st === 'object' && 'portal' in st);
-export const portalMost = glyphMost;
 
 // The cells after a tap on `hex`: as a glyph's (the first is the cell, a touching cell is added or taken off, the first clears), in a portal's words.
 export function portalTap(cells, hex, G) {

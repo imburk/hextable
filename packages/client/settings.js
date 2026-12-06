@@ -6,9 +6,9 @@
 // Nothing here sends an action.
 import { THEMES, LOOK, lookLocked } from './themes.js';
 import { PRESETS, presetId, presetOf, keyList } from './keys.js';
+import { esc } from './esc.js';
 
 const $ = (id) => document.getElementById(id);
-const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 
 const SIGHT = { rooms: 'players are sent everything in a room they have revealed', los: 'players are sent only what the party can see', light: 'players are sent what the party can see, given light and senses' };
 const VERTICAL = { max: 'the longer of across and up counts (a diagonal counts once)', sum: 'across plus up', true: 'a straight line' };
