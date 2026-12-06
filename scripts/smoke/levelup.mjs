@@ -312,6 +312,7 @@ export async function multiclass(browser, url, label, opts, touch) {
         if (JSON.stringify(lists.fighter) !== JSON.stringify(lists.fighterOwn)) throw new Error(`the Fighter's block offers ${lists.fighter}`);
         if (lists.later.includes('survival') || lists.later.includes('history')) throw new Error('the Rogue block offers a skill that is not on its list');
         if (!/Rogue list, taken later/.test(await page.textContent('#qb'))) throw new Error('the Rogue block is not named');
+        await page.locator('#qb-skills-c2').scrollIntoViewIfNeeded();
         await shot(page, `multiclass-${tag}-4b-rogue-skills`);
         await tap('label:has(#qb-skill-c2-stealth)');
         await wait(page, () => !document.getElementById('qb-save').disabled);
@@ -408,6 +409,7 @@ export async function multiclass(browser, url, label, opts, touch) {
         const counts = await page.evaluate(() => ['qb-spell-counts-wizard', 'qb-spell-counts-cleric'].map((i) => document.getElementById(i).textContent));
         if (!/^Wizard \(level 3\): Cantrips 3 of \d+ · Prepared spells 3 of \d+/.test(counts[0]) || !/^Cleric \(level 2\): Cantrips 2 of \d+ · Prepared spells 1 of \d+/.test(counts[1])) throw new Error(`the counts say ${counts}`);
         if (!/Spell slots, shared by every class: level 1: \d/.test(await page.textContent('#qb-spell-slots'))) throw new Error('the shared slots are not said');
+        await page.locator('#qb-spells-cleric h3').scrollIntoViewIfNeeded();
         await shot(page, `multiclass-${tag}-8-spells`);
         await tap('.opt:has(#qb-spell-cleric-bless) > label');
         await wait(page, () => /Prepared spells 0 of/.test(document.getElementById('qb-spell-counts-cleric')?.textContent ?? ''));
