@@ -24,7 +24,7 @@ import { begin, run, walk } from './effects.js';
 import { effectsOf, endEffect, endPart, thisTurn, turnKey } from './durations.js';
 import { unknown } from './vision.js';
 import { FT, footprint, gap, ground, hasColumn, landing, rise, sizeOf } from './space.js';
-import { gasTerrain, gasWalls, windCell, windGauges } from './terrain.js';
+import { dispersesGas, gasTerrain, gasWalls, terrainsOf, windCell, windGauges } from './terrain.js';
 import { ask, ownerOf } from './engine/shared.js';
 
 export const zonesOf = (s) => effectsOf(s).filter((fx) => fx.zone);
@@ -281,11 +281,52 @@ export function turnInZones(s, ev, kit, e, when) {
 // is freed of the condition unless another effect holds it (`endPart`). Called wherever a creature may have changed place (`lookAround`, engine/world.js) and where a zone is moved. A dead creature
 // keeps the condition as it keeps any other (nothing ends it at death), but where the body lies is judged all the same (`holds` says no to the dead, so it is asked as of a living body): a body moved out of the webs
 // is freed, so a creature revived there is not left Restrained by webs it is not in. A creature set aside (Banishment: `melded`) is in no zone, so it is freed when it goes. A creature caught afresh (the zone going off on it) gets a new part.
+// It is also the one place every change of a creature's place and every Line laid out again comes through (`lookAround` and `layLine`, engine/world.js), so a strong wind's dispersal of gas (`disperse`, below) is judged here as well.
 export function freeLeavers(s, ev) {
+  freeParts(s, ev);
+  disperse(s, ev);
+}
+function freeParts(s, ev) {
   for (const fx of zonesOf(s)) for (const p of fx.parts) {
     if (!p.whileIn || p.ended) continue;
     const t = s.entities[p.target];
     if (t && !holds(s, fx, t.dead ? { ...t, dead: false } : t)) endPart(s, ev, fx, p);
+  }
+}
+
+// ---------- a strong wind disperses gas (`terrain.disperses: "gas"`, Gust of Wind; docs/specs/rules-expansion.md, "Build notes: Gust of Wind disperses gas clouds (#1398)") ----------
+// SRD 5.2.1, Gust of Wind: "The gust disperses gas or vapor"; Fog Cloud, Stinking Cloud, Cloudkill and Incendiary Cloud each last "until a strong wind (such as the one created by Gust of Wind) disperses it".
+// Every gas cloud (`terrain.gas`, terrain.js `gasTerrain`) whose area shares a column with the area of a wind that says it disperses gas (`terrain.disperses`, `dispersesGas`) ends, whole ("disperses it"), through
+// `endEffect`: the path a duration that ran out or Concentration that ended takes, so its caster concentrates on nothing and its obscurement, its zone and what its steps put on creatures go with it. One `effectEnd` for
+// each cloud, whose `why` names the wind's spell. Columns alone are compared (`areaCells`: heights are not judged, as for Dispel Magic at a place; a Line has no height in the engine). It is asked wherever the two
+// can come to overlap: a cast (engine/casting.js, after the spell has resolved: the Gust's own, or a cloud laid onto a standing Line), a Line laid out again (turned, or following its caster: `freeLeavers`), and a zone
+// moved (`shiftZone`: Cloudkill drifting, Incendiary Cloud moved). A wall of wind (`zone.wind`, Wind Wall) keeps gas at bay and disperses nothing: it does not say `disperses`.
+// A hidden caster's Line (`fx.line.stale`: the engine left it where the players were last shown it, engine/world.js `lineGuarded`) is judged where it lies in the state, as its saves and its cost are, so nothing a player is
+// sent depends on where that caster went; the DM alone is told, once for each place and direction (`fx.line.gas`, never sent), to end by hand a cloud the Line from the caster now reaches, and told again for a cloud the old Line dispersed.
+// A wind whose caster the party does not know of is not named in the reason: "a strong wind dispersed it".
+const casterKnown = (s, c) => !!c && (c.side === 'party' || (!c.hidden && !c.hiding && !unknown(s, c)));
+export function disperse(s, ev) {
+  const winds = terrainsOf(s).filter(dispersesGas);
+  if (!winds.length) return;
+  for (const wind of winds) {
+    if (!effectsOf(s).includes(wind)) continue;
+    const clouds = terrainsOf(s).filter((fx) => fx !== wind && gasTerrain(fx)), L = wind.line, c = s.entities[wind.source];
+    if (L && !L.stale) delete L.gas;
+    if (!clouds.length) continue;
+    const cells = areaCells(s, wind) ?? new Set(), left = [];
+    for (const cloud of clouds) {
+      const own = areaCells(s, cloud);
+      if (!own || ![...own].some((k) => cells.has(k))) { left.push(cloud); continue; }
+      if (L?.stale) ev.push({ type: 'manual', actor: wind.source, name: wind.name, partial: true, text: `${wind.name} dispersed ${cloud.name}, judged on the Line as the players were last shown it, not the Line from its caster now (the caster is hiding and has moved or turned it). The DM judges whether the Line from ${c?.name ?? 'its caster'} reaches the cloud and undoes it if not.` });
+      endEffect(s, ev, cloud, casterKnown(s, c) ? `${wind.name} dispersed it` : 'a strong wind dispersed it');
+    }
+    if (L?.stale && c?.pos && left.length) {
+      const key = `${c.pos.q},${c.pos.r},${c.pos.z ?? 0}/${L.dir.q},${L.dir.r}/${left.map((x) => x.id).join(',')}`;
+      if (L.gas !== key) {
+        L.gas = key;
+        ev.push({ type: 'manual', actor: wind.source, name: wind.name, partial: true, text: `${wind.name}: ${c.name} is hiding and has moved or turned the Line, so the engine judges the gas it disperses on the Line as the players were last shown it (ending a cloud the Line now reaches would draw where ${c.name} is). The DM ends by hand (endEffect) any of ${left.map((x) => x.name).join(', ')} that the Line from ${c.name} now reaches.` });
+      }
+    }
   }
 }
 
@@ -365,9 +406,11 @@ export function shiftZone(s, ev, kit, fx, { hexes, origin, body }, met = null) {
   fx.zone.hexes = hexes.map(col);
   fx.zone.origin = { ...origin };
   if (body) fx.zone.body = body.map(col);
-  freeLeavers(s, ev);                                   // a creature the zone has left behind (#1194)
+  freeParts(s, ev);                                     // a creature the zone has left behind (#1194)
   // The ground or air the same spell changes (Cloudkill's Heavy Obscurement) goes with it: one record of where the area is, not two.
   if (fx.terrain && !fx.terrain.follows && Array.isArray(fx.terrain.hexes) && fx.terrain.hexes.length) { fx.terrain.hexes = hexes.map(col); fx.terrain.origin = { ...origin }; }
+  disperse(s, ev);                                      // a gas cloud moved into a strong wind is dispersed (#1398): asked once the zone and its ground are both in the new place
+  if (!effectsOf(s).includes(fx)) return;
   if (met && !met.dead) fire(s, ev, kit, fx, met, 'rolled');
 }
 

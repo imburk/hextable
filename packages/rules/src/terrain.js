@@ -83,6 +83,9 @@ export function gasWalls(s) {
   const walls = windGauges(s);
   return walls.length ? walls : null;
 }
+// `terrain.disperses: "gas"` (Gust of Wind, #1398; docs/specs/rules-expansion.md, "Build notes: Gust of Wind disperses gas clouds (#1398)"): the area is a strong wind that disperses a cloud of gas ("The gust disperses gas or vapor").
+// Copied from the spell's entry at the cast (engine/casting.js), so it is the data that says it, never the spell's id or the shape of its area. zones.js `disperse` ends every gas cloud (`gasTerrain`) such an area overlaps.
+export const dispersesGas = (fx) => fx.terrain?.disperses === 'gas';
 // How obscured a spell makes this place: 'heavy', 'light' or null. `seeThroughDark` (a viewer with Truesight in range: "You can see in normal and magical Darkness") leaves out what magical
 // Darkness (`terrain.dark`) obscures; fog it does not see through.
 // A gas cloud gives no obscurement in a space of a wind wall (`walls`: the gauges `gasWalls` read, passed by a caller that asks about many places; read here if not): the place is judged at the height it is asked at, as a body one foot high.

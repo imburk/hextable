@@ -155,7 +155,7 @@ export const spells8 = [
     effects: [{"save":"dex","half":true,"onFail":[{"damage":"10d8","type":"fire"}]}],
     roll: "save:dex",
     tier: "assist", checked: true,
-    text: "A 20-foot-radius cloud of embers, Heavily Obscured. Each creature in it makes a Dexterity save (fire damage on a failure, half on a success), and again when the cloud moves into its space or when it enters or ends its turn there, once a turn. In a fight, at the start of each of the caster's turns its 10-foot move is due: the caster makes it that turn (moveZone with drift, exactly 10 feet away and no nearer the caster) or it goes straight away from the caster at the turn's end. The DM ends it in a strong wind such as Gust of Wind.",
+    text: "A 20-foot-radius cloud of embers, Heavily Obscured. Each creature in it makes a Dexterity save (fire damage on a failure, half on a success), and again when the cloud moves into its space or when it enters or ends its turn there, once a turn. In a fight, at the start of each of the caster's turns its 10-foot move is due: the caster makes it that turn (moveZone with drift, exactly 10 feet away and no nearer the caster) or it goes straight away from the caster at the turn's end. The engine ends it when a Gust of Wind's Line overlaps it; the DM ends it for any other strong wind.",
   },
   {
     id: "maze", name: "Maze", source: "SRD 5.2.1",
