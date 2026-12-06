@@ -9,16 +9,17 @@
 // decides a rule: what can be done, and why not, is `usesFor`, `blocked`, `hideProblem` and `reactionsOf`; a tap sends the same
 // action the bar sends.
 import { gridOf, col as cellCol } from './shared/grid.js';
-import { acShown, unblocked, inFight, current, up, blocked, bonusActsOf, targetsFor, usesFor, itemUsesFor, hideProblem, passTargets, pickUpsFor, interactionOf, clockText, mod, aloft, FT, fromPool, attacksLeft, actionSpent } from './shared/engine.js';
+import { moveOptions, acShown, unblocked, inFight, current, up, blocked, bonusActsOf, targetsFor, usesFor, itemUsesFor, hideProblem, passTargets, pickUpsFor, interactionOf, clockText, mod, aloft, FT, fromPool, attacksLeft, actionSpent } from './shared/engine.js';
 import { actionProfile, rangeAt } from './shared/effects.js';
 import { armed } from './shared/imbue.js';
 import { heldItems, itemName, attuneMax, attuneProblem } from './shared/derive.js';
 import { LIGHTS } from './shared/content/lights.js';
 import { reactionsOf, canReact, WHEN } from './shared/reactions.js';
-import { conditionName, conditionDef, untrainedGear } from './shared/modifiers.js';
+import { conditionName, conditionDef, untrainedGear, walksOn } from './shared/modifiers.js';
 import { SPELLS, MONSTERS, CONTENT, rollLabel } from './shared/content/index.js';
 import { lightAt } from './shared/sight.js';
-import { under, apart } from './shared/space.js';
+import { under, apart, waterAt } from './shared/space.js';
+import { key as cellKey } from './shared/grid.js';
 import { reactionsHtml, bindReactions, reactionRows } from './reactionsheet.js';
 import { noObjectWhy } from './objectaim.js';
 import { studyOffers, studyRow } from './portalaim.js';
@@ -363,6 +364,7 @@ export function moveRows(S, e, { fly = null, mode = null } = {}) {
   if (sh) rows.push(sh);
   for (const u of usesFor(S, e)) rows.push(row({ id: `use:${u.object}:${u.verb}`, kind: 'send', label: u.label, sub: u.name, chip: u.time === 'free' ? 'Free once a turn' : CHIP.action, time: u.time === 'free' ? 'free' : 'action', why: u.why,
     send: { type: 'use', actor: e.id, object: u.object, verb: u.verb }, std: false }));
+  rows.push(...waterWalkRows(S, e, row));
   if (fly?.aloft) {
     // One press, one block (docs/specs/fly-swim-control.md): the next height the engine has a place at, up or down. Without `up` and `down` (an older caller) it is 5 ft a press.
     const alt = fly.alt, up = 'up' in fly ? fly.up : alt + FT, down = 'down' in fly ? fly.down : alt ? alt - FT : null;
@@ -370,6 +372,25 @@ export function moveRows(S, e, { fly = null, mode = null } = {}) {
     rows.push(row({ id: 'fly-down', kind: 'fly', label: alt ? 'Lower' : 'On the ground', sub: down !== null ? `Fly at ${down} ft${down === 0 ? ' (land)' : ''}` : alt ? `At ${alt} ft` : 'Tap Higher to take off', delta: -FT, time: null, std: false, why: down !== null ? '' : alt ? 'Nowhere lower in reach.' : 'Already as low as it goes.' }));
   }
   return rows;
+}
+// Water Walk (T155 (2), docs/specs/fly-swim-control.md, "Build notes (Water Walk's Bonus Action, #1150)"): a creature standing on the water it walks on is offered "Go under", one step straight
+// down; one under the surface that has the spell is offered "Surface", straight up to it. Each is the ordinary `move` to that place; the engine decides, and the row is offered only where
+// `moveOptions` (with `dive`, as `move` searches) has the place. In a fight a pass takes the Bonus Action: the row is greyed with the engine's reason when it is spent or it is not the creature's turn.
+export function waterWalkRows(S, e, row = (r) => ({ sub: '', why: '', armed: false, std: true, ...r })) {
+  if (!e?.pos || e.dead || !S.map || !walksOn(S, e, 'water')) return [];
+  const w = waterAt(S.map, e.pos);
+  if (!w) return [];
+  const z = e.pos.z ?? 0, below = z < w.z, fight = !!S.encounter && inFight(S, e.id), time = fight ? 'bonus' : null;
+  const to = { q: e.pos.q, r: e.pos.r, z: below ? w.z : z - FT };
+  const cost = fight ? 'takes a Bonus Action' : 'a Bonus Action in a fight';
+  let why = (fight ? blocked(S, e, 'bonus') : blocked(S, e, null)) || '';
+  if (!why) {
+    let place = null;
+    try { place = moveOptions(S, e, below ? {} : { dive: true }).get(cellKey(to)); } catch { /* the search refused: nowhere to offer */ }
+    if (!place?.canStop) why = below ? 'No way up to the surface from here with the movement left.' : 'No place to go under here, or no movement left.';
+  }
+  return [row({ id: below ? 'surface' : 'dive', kind: 'send', label: below ? 'Surface' : 'Go under', sub: below ? `Up to the surface · ${cost}` : `Down ${FT} ft into the water · ${cost}`,
+    chip: time ? CHIP.bonus : 'Move', time, why, send: { type: 'move', actor: e.id, to }, std: true, keep: true })];
 }
 // Put a Shield away or take it up (the `shield` action): one row for a built creature that carries a Shield, the sheet's own or a magic one. In a fight it costs the
 // action and is greyed with the engine's reason when that is spent or it is not the creature's turn; outside one it is free. The outcome is the engine's: a refusal is shown as it says it.
@@ -625,7 +646,8 @@ const HEAL_ROW = /^feat:(second-?wind|lay-on-hands)$/i;
 const spellHeals = (id) => !!(SPELLS[id]?.heals || SPELLS[id]?.heal);
 export const healsRow = (r) => HEAL_ROW.test(r.id) || ((r.kind === 'spell' || r.kind === 'ritual') && spellHeals(r.spell)) || (r.kind === 'item' && ((!!r.spell && spellHeals(r.spell)) || /heal/i.test(r.label)));
 // Whether a row is offered in a fight: usable, or armed (so a tap can put it down again).
-export const offered = (r) => !r.why || !!r.armed;
+// `keep`: a row that stays on the screen greyed, with its reason, in a fight too (Go under and Surface once the Bonus Action is spent).
+export const offered = (r) => !r.why || !!r.armed || !!r.keep;
 
 // The rows of one group for `e`, every one (greyed ones too: `groupsFor` takes them out of a fight). `o`: { mode, fly, dm, found, comp: { attacks, features, move } (companions.js), inv (an `itemRows`) }.
 export function groupRows(S, e, id, { mode = null, fly = null, dm = false, found = false, comp = null, inv = null, dry = null, wallDry = null } = {}) {
@@ -637,13 +659,13 @@ export function groupRows(S, e, id, { mode = null, fly = null, dm = false, found
     case 'attacks': return [...attackRows(S, e, { mode }), ...cr.attacks, ...spellRows(S, e, { mode }).filter((r) => r.roll === 'attack')];
     case 'spells': return [...spellRows(S, e, { mode }), ...againRows(S, e, { mode })];       // #1011: "<Spell> again" (Call Lightning, Sunbeam, Heat Metal)
     case 'heal': return [...stabilizeRows(S, e), ...spellRows(S, e, { mode }).filter(healsRow), ...featureRows(S, e, { mode }).filter(healsRow), ...items().uses.filter(healsRow)];
-    case 'move': { const h = holdRows(S, e); return [...moveRows(S, e, { fly, mode }).filter((r) => r.drift), ...std('fly'), ...h.escape, ...std('dash', 'disengage', 'leap', 'leap-jump', 'fly-up', 'fly-down', 'fly-to'), ...moveRows(S, e, { fly, mode }).filter((r) => r.pack), ...bonusStd('dash-bonus', 'disengage-bonus'), ...h.letGo]; }
+    case 'move': { const h = holdRows(S, e); return [...moveRows(S, e, { fly, mode }).filter((r) => r.drift), ...std('fly'), ...h.escape, ...std('dash', 'disengage', 'leap', 'leap-jump', 'dive', 'surface', 'fly-up', 'fly-down', 'fly-to'), ...moveRows(S, e, { fly, mode }).filter((r) => r.pack), ...bonusStd('dash-bonus', 'disengage-bonus'), ...h.letGo]; }
     case 'defend': return [...std('dodge', 'hide', 'search', 'shield'), ...bonusStd('hide-bonus')];
     case 'use': return [...moveRows(S, e, { fly }).filter((r) => r.id.startsWith('use:')), ...items().uses.filter((r) => !healsRow(r))];
     case 'features': return featureRows(S, e, { mode }).filter((r) => !healsRow(r));
     case 'companions': return [...cr.features, ...cr.move];
-    // Out of a fight there is no Move group: a flyer finds Fly… here, among the first tiles (it is the word a player looks for); Higher and Lower are under More.
-    case 'explore': return [...std('fly').map((r) => ({ ...r, grid: true })), ...rankExplore(S, e, { dm, mode, found, dry }), ...wallRows(S, e, { dry: wallDry, mode }).map((r) => ({ ...r, grid: true })), ...std('leap', 'leap-jump', 'fly-up', 'fly-down', 'fly-to')].filter((r) => r.kind !== 'jump' && r.id !== 'shortRest' && r.id !== 'longRest');
+    // Out of a fight there is no Move group: a flyer finds Fly… here, among the first tiles (it is the word a player looks for), and a Water Walker its Go under and Surface; Higher and Lower are under More.
+    case 'explore': return [...std('fly', 'dive', 'surface').map((r) => ({ ...r, grid: true })), ...rankExplore(S, e, { dm, mode, found, dry }), ...wallRows(S, e, { dry: wallDry, mode }).map((r) => ({ ...r, grid: true })), ...std('leap', 'leap-jump', 'fly-up', 'fly-down', 'fly-to')].filter((r) => r.kind !== 'jump' && r.id !== 'shortRest' && r.id !== 'longRest');
     case 'rest': return [...hitDieRows(S, e), ...(dm && S.restOpen && !S.encounter ? [{ id: 'closeRest', kind: 'send', label: 'Close the rest', sub: 'Players stop spending Hit Point Dice', why: '', send: { type: 'closeRest' } }] : []), ...rankExplore(S, e, { dm, mode, found, dry }).filter((r) => r.id === 'shortRest' || r.id === 'longRest')];
     case 'items': { const it = items(); return [...it.uses, ...(it.light ? [it.light] : [])]; }
     default: return [];
