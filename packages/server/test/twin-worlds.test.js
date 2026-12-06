@@ -1898,6 +1898,95 @@ test("gust of wind: a hidden caster that walks and turns its Line is told to the
   });
 });
 
+// ---- Gust of Wind disperses gas clouds (#1398; docs/specs/rules-expansion.md, "Build notes: Gust of Wind disperses gas clouds (#1398)") ----
+// (a) A hidden caster's Line. Both worlds have the hidden Ghost, its Line (which says `disperses: "gas"`) and the party's own Fog Cloud, clear of the Line as the players were shown it. In the hidden world the Ghost walks and
+// turns so that the Line from it now runs through the fog; in the plain world it walks and turns away. The engine judges the Line the players were shown (zones.js `disperse`), so the fog stays in both and the DM alone is told;
+// were the cloud ended by the Line from where the Ghost went, the hidden world's players would be sent the fog's end. The Line is not laid out again for a hidden caster (engine/world.js `lineGuarded`): without that guard this fails.
+const windOf = (w, caster) => { const fx = lineOf(w, caster); fx.terrain.disperses = "gas"; return fx; };
+const cellsOf = (w, at, n) => gridOf(w.state.map).range(at, n).filter((h) => w.state.map.levels[0].tiles[`${h.q},${h.r}`]).map((h) => `${h.q},${h.r}`);
+test("gust of wind disperses gas: a hidden caster whose Line would now reach the party's fog is told to the players as one whose Line would not", () => {
+  twin({
+    players: ["Pat", "Sam"],
+    setup(w) {
+      const s = w.state;
+      for (const id of Object.keys(s.entities)) if (s.entities[id].side !== "party") delete s.entities[id];
+      for (const k of Object.keys(s.map.levels[0].tiles)) s.map.levels[0].tiles[k] = { t: "grass" };
+      w.must({ type: "setting", key: "autoEngage", value: false });
+      for (const [id, q, r] of [["fighter", 0, -2], ["rogue", -8, 0], ["cleric", -8, 1], ["wizard", -8, 2]]) w.must({ type: "place", actor: id, to: { q, r } });
+      Object.assign(s.entities.fighter, { owner: w.ids.Pat, ownerName: "Pat", hp: 500, maxHp: 500 });
+      Object.assign(s.entities.cleric, { owner: w.ids.Sam, ownerName: "Sam" });
+      Object.assign(s.entities.wizard, { slots: { 1: 4 }, slotsMax: { 1: 4 } });
+      if (!s.entities.wizard.spells.includes("fog-cloud")) s.entities.wizard.spells.push("fog-cloud");
+      w.must({ type: "cast", actor: "wizard", spell: "fog-cloud", slot: 1, hex: { q: 1, r: 6 } });
+      w.fog = s.effects.find((x) => x.spell === "fog-cloud");
+      w.must({ type: "spawn", monster: "goblin-warrior", at: { q: 9, r: -3 }, name: "Ghost", hidden: true });
+      w.must({ type: "place", actor: byName(w, "Ghost").id, to: { q: 9, r: 0 } });
+      w.fx = windOf(w, "Ghost");
+      assert.ok(!w.fog.terrain.hexes.some((k) => w.fx.zone.hexes.includes(k)), "the fog is clear of the Line as it is first laid out");
+      w.putIn();
+    },
+    steps: [
+      { by: "dm", act: (w) => ({ type: "place", actor: byName(w, "Ghost").id, to: w.dest }) },
+      { by: "dm", act: (w) => ({ type: "again", actor: byName(w, "Ghost").id, effect: w.fx.id, hex: w.turnTo }) },
+      { by: "Pat", act: { type: "move", actor: "fighter", to: { q: 2, r: -2 } }, allowError: true },
+      { by: "Sam", act: { type: "say", as: "cleric", text: "Is the fog holding?" } },
+      (w) => {
+        // The hidden case happened: the Line from where the Ghost now stands, the way it now points, runs through the fog in the hidden world and misses it in the plain one; the fog lasts in both.
+        const c = structuredClone(w.state), f = c.effects.find((x) => x.id === w.fx.id), g = c.entities[f.source];
+        g.hidden = false; g.side = "party";
+        layLine(c, [], f, g);
+        assert.equal(f.zone.hexes.some((k) => w.fog.terrain.hexes.includes(k)), w.reaches, "where the Line from the Ghost now runs");
+        assert.ok(w.state.effects.includes(w.fog), "the fog lasts: the engine judged the Line the players were shown");
+        assert.equal(typeof w.fx.line.gas, "string", "and the DM was told the gas is theirs to judge");
+      },
+    ],
+  }, {
+    hide: (w) => { w.dest = { q: 8, r: 5 }; w.turnTo = { q: 7, r: 5 }; w.reaches = true; },
+    plain: (w) => { w.dest = { q: 6, r: -5 }; w.turnTo = { q: 7, r: -5 }; w.reaches = false; },
+  });
+});
+// (b) A cloud of a caster the party does not know of, dispersed by the party's own Gust of Wind. Both worlds have two hidden goblins and one Stinking Cloud, drawn to the party under an id of its own; they differ in which
+// goblin holds it. The wizard's Line is laid over it and it ends: nothing the players are sent says whose it was (its `effectEnd` carries the caster, which view.js withholds, #1208).
+const stinkOf = (w, caster, at) => {
+  const g = byName(w, caster), fx = startEffect(w.state, { name: "Stinking Cloud", spell: "stinking-cloud", source: g.id, conc: true, duration: "1 minute", level: 3 });
+  fx.parts.push({ target: g.id, ends: { on: "concentration" } });
+  const area = { shape: "sphere", size: 20 }, hexes = cellsOf(w, at, 4), origin = { q: at.q, r: at.r, z: 0 };
+  fx.zone = { area: { ...area }, on: ["turnStart"], hexes: [...hexes], origin: { ...origin }, spare: [], steps: [], src: { name: "Stinking Cloud" }, last: {} };
+  fx.terrain = { area: { ...area }, hexes: [...hexes], origin: { ...origin }, obscured: "heavy", gas: true };
+  return fx;
+};
+test("gust of wind disperses gas: the party's Line ends a cloud of a hidden caster, and nothing says whose it was", () => {
+  twin({
+    players: ["Pat", "Sam"],
+    setup(w) {
+      const s = w.state;
+      for (const id of Object.keys(s.entities)) if (s.entities[id].side !== "party") delete s.entities[id];
+      for (const k of Object.keys(s.map.levels[0].tiles)) s.map.levels[0].tiles[k] = { t: "grass" };
+      w.must({ type: "setting", key: "autoEngage", value: false });
+      for (const [id, q, r] of [["fighter", -8, -1], ["rogue", -8, 0], ["cleric", -8, 1], ["wizard", -2, 0]]) w.must({ type: "place", actor: id, to: { q, r } });
+      Object.assign(s.entities.wizard, { owner: w.ids.Pat, ownerName: "Pat", slots: { 2: 4 }, slotsMax: { 2: 4 } });
+      Object.assign(s.entities.cleric, { owner: w.ids.Sam, ownerName: "Sam" });
+      if (!s.entities.wizard.spells.includes("gust-of-wind")) s.entities.wizard.spells.push("gust-of-wind");
+      w.must({ type: "spawn", monster: "goblin-warrior", at: { q: 9, r: -3 }, name: "Ghost", hidden: true });
+      w.must({ type: "spawn", monster: "goblin-warrior", at: { q: 6, r: -5 }, name: "Wraith", hidden: true });
+      w.must({ type: "startEncounter", center: { q: -2, r: 0 }, radius: 1 });      // the wizard alone, on its own turn: the cast is an action of a fight, not one that starts it
+      w.putIn();
+    },
+    steps: [
+      { by: "Sam", act: { type: "say", as: "cleric", text: "That cloud again." } },
+      { by: "Pat", act: { type: "cast", actor: "wizard", spell: "gust-of-wind", slot: 2, hex: { q: -1, r: 0 } } },
+      (w) => {
+        assert.ok(!w.state.effects.includes(w.cloud), "the Line dispersed it");
+        assert.ok(w.state.effects.some((x) => x.spell === "gust-of-wind"), "and the Gust goes on");
+      },
+      { by: "Sam", act: { type: "say", as: "cleric", text: "Gone." } },
+    ],
+  }, {
+    hide: (w) => { w.cloud = stinkOf(w, "Ghost", { q: 5, r: 0 }); },
+    plain: (w) => { w.cloud = stinkOf(w, "Wraith", { q: 5, r: 0 }); },
+  });
+});
+
 // ---- Wall of Thorns (#1179): a hidden caster's wall ----
 // A wall's zone is drawn to the party whoever cast it, so the 4-for-1 cost tells nothing more and is charged whoever the caster is. The plain world's wall is the seen goblin's, the hidden
 // world's the hidden Ghost's: a walk that costs 40 feet is refused in both, with the same bytes. If the cost hung on whether the caster is known, the fighter would be let in the hidden world.
@@ -6187,7 +6276,7 @@ const fireField = (vault) => (w) => {
 };
 // A wall of fire laid by hand as the cast lays it (a hidden creature's harmful cast would start the fight and show it): twelve spaces at q = `q` from r = -6, running south, the band on `side`.
 const handWall = (q, side) => (w) => {
-  w.must({ type: "spawn", monster: "goblin-warrior", at: { q: 9, r: -6 }, name: "Ghost", hidden: true });
+  w.must({ type: "spawn", monster: "goblin-warrior", at: { q: 9, r: -3 }, name: "Ghost", hidden: true });
   const g = byName(w, "Ghost"), sp = SPELLS["wall-of-fire"].def, s = w.state;
   const fx = startEffect(s, { name: "Wall of Fire", spell: "wall-of-fire", source: g.id, conc: true, duration: "1 minute", level: 4 });
   fx.parts.push({ target: g.id, ends: { on: "concentration" } });
