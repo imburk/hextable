@@ -5,8 +5,8 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { SPELLS } from "../src/content/index.js";
 import { lintEntry } from "../src/content/schema.js";
+import { readEntry } from "../src/content/reader.js";
 import { effectsOf } from "../src/durations.js";
-import { bySide } from "../src/effects.js";
 import { apply, current } from "../src/engine.js";
 import { mayAsk } from "../src/reactions.js";
 import { newGame } from "../src/scenario.js";
@@ -52,13 +52,36 @@ function both(opts) {
   return { s, g };
 }
 
-test("the entry: its steps are split by side, its zone is one whose caster picks, and it lints", () => {
-  const d = SPELLS["conjure-celestial"].def;
-  assert.ok(bySide(d.effects));
-  assert.deepEqual(lintEntry("spells", d, { strict: false }), []);
+test("the entry says `zone.lights`, lints and reads; the key is refused where the caster has nothing to choose between", () => {
+  const d = SPELLS["conjure-celestial"].def, lint = (def) => lintEntry("spells", def, { strict: false }).join("|");
+  assert.equal(d.zone.lights, true);
+  assert.equal(lint(d), "");
+  assert.equal(lintEntry("spells", { ...structuredClone(d), id: "hb-t-pillar", name: "Pillar", source: "homebrew:t", checked: false }, { strict: true, pack: "t" }).join("|"), "", "a homebrew pack may say it");
+  const read = readEntry("spell", d);
+  assert.deepEqual(read.problems, []);
+  assert.match(read.lines.join(" "), /the caster chooses which light shines on it: Healing Light .* Searing Light .* or neither/);
   assert.doesNotMatch(d.text, /the DM overrides the light/);
   assert.match(d.text, /caster chooses/);
-  assert.ok(!bySide(SPELLS.moonbeam.def.effects), "a zone with one thing to do has nothing to pick");
+  const with_ = (f) => { const x = structuredClone(d); f(x); return lint(x); };
+  assert.match(with_((x) => { x.zone.lights = false; }), /zone\.lights/);
+  assert.match(with_((x) => { delete x.zone.seen; }), /zone\.lights/, "only where the caster sees whom it works on");
+  assert.match(with_((x) => { x.effects = x.effects.filter((st) => !st.when?.includes("target.ally")); }), /zone\.lights/, "two things to choose between");
+  assert.match(lint({ ...structuredClone(SPELLS.moonbeam.def), zone: { ...SPELLS.moonbeam.def.zone, lights: true } }), /zone\.lights/);
+});
+
+test("a zone of the same shape without the key is decided by side, as before: nobody is asked", () => {
+  const s = field();
+  const g = foe(s, 9, 0);
+  fight(s); turnOf(s, "cleric");
+  ok(apply(s, castAct(), DM));
+  delete fxOf(s).zone.src.lights;                                  // the zone as an entry without `lights` would have made it
+  assert.equal(picks(fxOf(s)), false); assert.equal(mayAsk(s), false);
+  turnOf(s, g);
+  s.entities[g].pos = { ...at, z: 0 };
+  const r = ok(apply(s, { type: "endTurn", actor: g }, DM));
+  assert.equal(s.pending, undefined);
+  assert.deepEqual(about(r, g), ["save", "damage"]);
+  assert.equal(r.events.find((e) => e.type === "zone").light, undefined);
 });
 
 for (const grid of [undefined, "square"]) {

@@ -514,7 +514,7 @@ function lintZone(e, say, action = false) {
   const z = e.zone;
   if (z === undefined) return;
   if (!z || typeof z !== 'object' || Array.isArray(z)) return say('`zone` must be an object');
-  for (const k of Object.keys(z)) if (!['on', 'once', 'atCast', 'spare', 'budget', 'effects', 'move', 'seen', 'foes', 'hold', 'with', 'beside', 'ward', 'caster', 'still', 'drift', 'wane', 'phases', 'anchor', 'touch', 'light', 'side', 'wind'].includes(k)) say(`\`zone.${k}\` is not something a zone has`);
+  for (const k of Object.keys(z)) if (!['on', 'once', 'atCast', 'spare', 'budget', 'effects', 'move', 'seen', 'foes', 'hold', 'with', 'beside', 'ward', 'caster', 'still', 'drift', 'wane', 'phases', 'anchor', 'touch', 'light', 'side', 'wind', 'lights'].includes(k)) say(`\`zone.${k}\` is not something a zone has`);
   // `anchor: "caster"` (Gust of Wind, #1189; docs/specs/rules-expansion.md, "Build notes: a Line that goes with its caster (#1189)"): a Line that "blasts from you": it is laid out again from where the caster stands, in the direction it was given, whenever the
   // caster's place changes, and the caster may turn it with a Bonus Action (`again: { time: "bonus", turn: true }`). A lasting spell aimed at its caster whose area is a Line that starts from the caster (not a wall), and nothing else about the zone moves it.
   if (z.anchor !== undefined && !(z.anchor === 'caster' && !action && e.duration !== 'instant' && e.range === 'self' && e.target?.area?.shape === 'line' && !e.target.area.placed && !e.target.area.count && z.move === undefined && z.drift === undefined && z.with === undefined && z.ward === undefined && z.phases === undefined && z.hold === undefined)) say('`zone.anchor` is "caster", on the zone of a lasting spell with range self whose area is a Line that starts from the caster (not a wall), and that does not roll, drift, move with its caster by `with`, guard or hold');
@@ -525,6 +525,14 @@ function lintZone(e, say, action = false) {
   // `beside: { feet, modifier }`: while the caster is within `feet` of the zone's own space it has that modifier (Advantage on Strength saves); only on a zone that is laid out from a space (`area.space`).
   for (const k of ['seen', 'foes']) if (z[k] !== undefined && !(z[k] === true && !action && z.ward === undefined)) say(`\`zone.${k}\` is true or left out, on a spell's zone`);
   if (z.with !== undefined && !(z.with === 'move' && z.move !== undefined)) say('`zone.with` is "move", on a zone that can move (`zone.move`): it moves when its caster does');
+  // `lights: true` (Conjure Celestial, #1395: "For each creature you can see in the Cylinder, choose which of these lights shines on it"; docs/specs/rules-expansion.md, "Build notes: Conjure Celestial's lights"):
+  // the zone's caster chooses, for each creature it goes off on, which of two things it does: the steps for a creature of the caster's side (`when: ["target.ally"]`, Healing Light), the steps for a
+  // creature of another (`when: ["target.enemy"]`, Searing Light), or neither. A spell's zone that goes off only on creatures its caster sees (`seen: true`), whose steps (the spell's own, and
+  // `zone.effects` where it has them) have at the top a step for each side. Without the key such steps are decided by the side the creature is on, as ever.
+  if (z.lights !== undefined) {
+    const split = (steps) => Array.isArray(steps) && ['target.ally', 'target.enemy'].every((tag) => steps.some((st) => st && typeof st === 'object' && Array.isArray(st.when) && st.when.includes(tag)));
+    if (!(z.lights === true && !action && z.seen === true && z.ward === undefined && split(e.effects) && (z.effects === undefined || split(z.effects)))) say('`zone.lights` is true or left out, on a spell\'s zone that goes off only on creatures its caster sees (`seen: true`) and whose steps have, at the top, one `when: ["target.ally"]` and one `when: ["target.enemy"]`: the caster chooses which of the two works on each creature');
+  }
   if (z.beside !== undefined) {
     const b = z.beside;
     if (!(b && typeof b === 'object' && !Array.isArray(b) && Object.keys(b).every((k) => ['feet', 'modifier'].includes(k)) && isInt(b.feet) && b.feet >= 5 && b.feet <= 30 && b.feet % 5 === 0 && b.modifier && typeof b.modifier === 'object' && !action && e.target?.area?.space !== undefined)) say('`zone.beside` is { feet: 5 to 30, a multiple of 5, modifier: a modifier }, on a spell whose area is laid out from a space (`area.space`)');
@@ -4180,7 +4188,7 @@ const SHAPES = {
   higher: { what: 'casting higher', keys: ['level', 'targets', 'slot', 'range', 'duration'] },
   slot: { what: 'casting with a higher slot', keys: ['damage', 'heal', 'tempHp', 'times', 'targets', 'value', 'hours', 'size', 'allDamage'] },
   choice: { what: 'a choice', keys: ['of', 'from'] },
-  zone: { what: 'a zone', keys: ['on', 'once', 'atCast', 'spare', 'budget', 'effects', 'move', 'seen', 'foes', 'hold', 'with', 'beside', 'ward', 'caster', 'still', 'drift', 'wane', 'phases', 'anchor', 'touch', 'light', 'side', 'wind'] },
+  zone: { what: 'a zone', keys: ['on', 'once', 'atCast', 'spare', 'budget', 'effects', 'move', 'seen', 'foes', 'hold', 'with', 'beside', 'ward', 'caster', 'still', 'drift', 'wane', 'phases', 'anchor', 'touch', 'light', 'side', 'wind', 'lights'] },
   phase: { what: 'a phase of a zone', keys: ['from', 'to', 'effects', 'bolts', 'terrain', 'manual'] },
   bolts: { what: 'the bolts a phase lets the caster call', keys: ['count', 'effects'] },
   drift: { what: 'how a zone drifts', keys: ['feet', 'choose', 'carry'] },
@@ -4747,7 +4755,7 @@ export const HOMEBREW_TYPES = Object.freeze({
   other: { target: 'o', range: 'i|s', effects: 'a', higher: 'o' },
   slot: { damage: 'd', heal: 'd', tempHp: 'd', times: 'i', targets: 'i', value: 'i', hours: 'i', size: 'i', allDamage: 'b' },
   choice: { of: 's', from: 's[]' },
-  zone: { on: 's[]', once: 's', atCast: 'b', spare: 'b', budget: 'i', effects: 'a', move: 'i', seen: 'b', foes: 'b', hold: 'b', with: 's', beside: 'o', ward: 'b|s', caster: 'a', still: 'b', drift: 'o', wane: 'o', phases: 'a', anchor: 's', touch: 'o', light: 'o', side: 'i', wind: 'b' },
+  zone: { on: 's[]', once: 's', atCast: 'b', spare: 'b', budget: 'i', effects: 'a', move: 'i', seen: 'b', foes: 'b', hold: 'b', with: 's', beside: 'o', ward: 'b|s', caster: 'a', still: 'b', drift: 'o', wane: 'o', phases: 'a', anchor: 's', touch: 'o', light: 'o', side: 'i', wind: 'b', lights: 'b' },
   phase: { from: 'i', to: 'i', effects: 'a', bolts: 'o', terrain: 'o', manual: 's' },
   bolts: { count: 'i', effects: 'a' },
   drift: { feet: 'i', choose: 'b', carry: 'b' },

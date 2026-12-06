@@ -3,7 +3,7 @@
 import { gridOf, col, key, parse } from '../grid.js';
 import { CONTENT, SPELLS } from '../content/index.js';
 import { BRANCHES, CHOICES } from '../content/schema.js';
-import { areaAt, begin, bySide, durationAt, laterOf, rangeAt, run, scaleSteps, sharedRolls, targetCount, walk as walkSteps } from '../effects.js';
+import { areaAt, begin, durationAt, laterOf, rangeAt, run, scaleSteps, sharedRolls, targetCount, walk as walkSteps } from '../effects.js';
 import { breakConcentration, castBar, durationMinutes, effectsOf, actsParts, endActs, endEffect, endPart, glyphKnown, endWards, LEAVING, ON, startEffect, thisTurn, turnKey, useUp } from '../durations.js';
 import { bandOf, entered, gasReaches, holds, LIGHTS, rolls, shiftZone, snapshot, spaceOf, wallWay, waveHit, zonesOf } from '../zones.js';
 import { globesOf, inGlobe, silentAt, windGauges } from '../terrain.js';
@@ -1507,12 +1507,12 @@ function castSpell(s, a, ctx, ev, item) {
       (Array.isArray(a.spare) && a.spare.length <= 100 && a.spare.every((id) => typeof id === 'string' && Object.hasOwn(s.entities, id))) || fail('Name the creatures it spares.');
     }
     // The caster's lights (Conjure Celestial: "For each creature you can see in the Cylinder, choose which of these lights shines on it"; docs/specs/rules-expansion.md, "Build notes: Conjure Celestial's
-    // lights (#1395)"): `a.lights` is { [creature id]: 'healing' | 'searing' | 'none' }, for a spell whose zone goes off as it appears on creatures the caster sees and whose steps are split by side
-    // (effects.js `bySide`). A creature not named gets the light of its side, so a cast that names nobody plays as it always did. `lights` is not one of the fields apply() checks for creature ids
+    // lights (#1395)"): `a.lights` is { [creature id]: 'healing' | 'searing' | 'none' }, for a spell whose zone says `lights: true` (content/schema.js) and goes off as it appears
+    // (`atCast`). A creature not named gets the light of its side, so a cast that names nobody plays as it always did. `lights` is not one of the fields apply() checks for creature ids
     // (it is a map, not a list), so it is checked here in the same words: an id a player names that the party does not know of is an id that names nothing, before its value is looked at.
     let sides = null;
     if (a.lights !== undefined) {
-      (zoneDef?.seen && zoneDef.atCast && bySide(sp.def.effects)) || fail(`${sp.name} has no lights to choose.`);
+      (zoneDef?.lights && zoneDef.atCast) || fail(`${sp.name} has no lights to choose.`);
       const L = a.lights, words = `Name a light for each creature: { id: ${[...Object.keys(LIGHTS), 'none'].map((k) => `"${k}"`).join(' | ')} }.`;
       (L && typeof L === 'object' && !Array.isArray(L) && Object.keys(L).length <= 100) || fail(words);
       sides = {};
@@ -1805,7 +1805,7 @@ function castSpell(s, a, ctx, ev, item) {
         spare, ...(zoneDef.budget ? { budget: zoneDef.budget, spent: 0 } : {}), ...(zoneDef.move ? { move: zoneDef.move } : {}), ...(zoneDef.drift ? { drift: { ...zoneDef.drift } } : {}), ...(zoneDef.wane ? { wane: { ...zoneDef.wane } } : {}),
         ...(zoneDef.phases ? { phases: zoneDef.phases.map((p) => ({ ...structuredClone(p), ...(p.effects ? { effects: scaleSteps({ ...sp.def, effects: p.effects }, casterLevel, slot).steps } : {}), ...(p.bolts ? { bolts: { ...p.bolts, effects: scaleSteps({ ...sp.def, effects: p.bolts.effects }, casterLevel, slot).steps } } : {}) })), turn: 1 } : {}),
         // The steps it runs later: the zone's own `effects` if it has them (grown by the slot as the spell's are), else the cast's.
-        steps: structuredClone(zoneDef.effects ? scaleSteps({ ...sp.def, effects: zoneDef.effects }, casterLevel, slot).steps : steps), src: { name: sp.name, dc: st.dc, attack: st.attack, range: sp.range, ...(sp.area.types ? { types: [...sp.area.types] } : {}), ...(sp.level === 0 ? { cantrip: true } : {}), healMod }, last: {} };
+        steps: structuredClone(zoneDef.effects ? scaleSteps({ ...sp.def, effects: zoneDef.effects }, casterLevel, slot).steps : steps), src: { name: sp.name, dc: st.dc, attack: st.attack, range: sp.range, ...(sp.area.types ? { types: [...sp.area.types] } : {}), ...(sp.level === 0 ? { cantrip: true } : {}), healMod, ...(zoneDef.lights ? { lights: true } : {}) }, last: {} };
       // `zone.side` (Wall of Fire): the side chosen and the cells within so many feet of it are kept with the wall's area (zones.js `bandOf`); a creature that ends its turn there takes the zone's steps.
       if (zoneDef.side) Object.assign(fx.zone.area, { side: a.choice, band: bandOf(s, hexes, zoneDef.side, a.choice, { at: areaOrigin, dir: wallWay(s, e.pos, areaOrigin, a.toward) }) });
       // `zone.wind` (Wind Wall): the wall stays as a barrier of moving air, and binds all its cells whoever cast it (zones.js `windGauges`). The flag is kept in the zone's `area`, of which a player is sent the shape alone

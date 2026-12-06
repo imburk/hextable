@@ -21,7 +21,7 @@ export const spells7 = [
     time: "action", range: 90, components: ["v","s"],
     duration: "10 minutes", concentration: true, ritual: false,
     target: {"area": {"shape": "cylinder", "size": 10, "height": 40}},
-    zone: {"on": ["enter", "turnEnd"], "once": "turn", "atCast": true, "seen": true, "move": 30, "with": "move"},
+    zone: {"on": ["enter", "turnEnd"], "once": "turn", "atCast": true, "seen": true, "move": 30, "with": "move", "lights": true},
     terrain: {"bright": true},
     effects: [{"save": "dex", "half": true, "onFail": [{"damage": "6d12", "type": "radiant"}], "when": ["target.enemy"]}, {"heal": "4d12", "addMod": true, "when": ["target.ally"]}, {"manual": "Conjure Celestial: the caster chooses the light for each creature it sees in the Cylinder (the cast's `lights`, or the question its player is put later). Where nobody can be asked (a caster the DM runs, or a moment the engine cannot stop at) the light falls by side: Searing Light for a creature not on the caster's side, Healing Light for one that is. The DM who wants another light for such a creature changes its Hit Points by hand."}],
     higher: {"slot": {"damage": "1d12", "heal": "1d12"}},

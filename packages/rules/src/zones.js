@@ -20,7 +20,7 @@
 // Thunderwave) waits in `s.zoneQueue` until that one is done, so the effect stack is never run
 // from inside itself. Design: docs/specs/rules-expansion.md, build notes.
 import { gridOf, col, parse, boxOf, squareAround, clipToCell, ENTERS } from './grid.js';
-import { begin, bySide, run, walk } from './effects.js';
+import { begin, run, walk } from './effects.js';
 import { effectsOf, endEffect, endPart, thisTurn, turnKey } from './durations.js';
 import { unknown } from './vision.js';
 import { FT, footprint, gap, ground, hasColumn, landing, rise, sizeOf } from './space.js';
@@ -30,14 +30,14 @@ import { ask, ownerOf } from './engine/shared.js';
 export const zonesOf = (s) => effectsOf(s).filter((fx) => fx.zone);
 
 // ---------- the caster's choice of light (Conjure Celestial; docs/specs/rules-expansion.md, "Build notes: Conjure Celestial's lights (#1395)") ----------
-// "For each creature you can see in the Cylinder, choose which of these lights shines on it ... you can bathe it in one of the lights." A zone that goes off only on creatures its caster sees
-// (`seen`) and whose steps are split by side (effects.js `bySide`) is one whose caster picks, creature by creature, which part runs: the part for its own side (Healing Light), the part for another
-// (Searing Light), or neither. The zone record has no key for it (view-fields.js says what every key of it is to a player), so it is read from the steps, as `holding` is.
+// "For each creature you can see in the Cylinder, choose which of these lights shines on it ... you can bathe it in one of the lights." A zone whose data says `lights: true` (content/schema.js)
+// is one whose caster picks, creature by creature, which part of its steps runs: the part for its own side (Healing Light), the part for another (Searing Light), or neither. The cast keeps the
+// flag with what the zone's steps run with (`src.lights`, engine/casting.js): `src` is withheld from players whole (view-fields.js), and the choice is a way of running the steps.
 // `LIGHTS` are the words of the choice (a cast's `lights` field, a question's answers) and the side each stands for; `lightOf` is the word for a side.
 export const LIGHTS = { healing: 'ally', searing: 'enemy' };
 export const LIGHT_NAMES = { healing: 'Healing Light', searing: 'Searing Light' };
 export const lightOf = (side) => Object.keys(LIGHTS).find((k) => LIGHTS[k] === side);
-export const picks = (fx) => !!fx?.zone?.seen && bySide(fx.zone.steps);
+export const picks = (fx) => fx?.zone?.src?.lights === true;
 // Could a zone stop an action to ask its caster's player which light? Read by `mayAsk` (reactions.js), so the engine keeps a copy of the game before an action only while such a zone is up.
 export const mayAskLight = (s) => effectsOf(s).some((fx) => picks(fx) && !!ownerOf(s, s.entities[fx.source]));
 // The caster's choice for creature `t` as the zone goes off on it later (it enters, ends its turn there, the Cylinder moves onto it): { side: 'ally' | 'enemy' | 'none', by: 'caster' }, or

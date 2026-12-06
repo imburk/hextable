@@ -457,11 +457,8 @@ const rollDamage = (s, step, crit, max = false) => {
 
 // In an area, damage is rolled once and shared by everyone caught in it. Returns
 // { path: total } for every damage step that is not under an attack roll. `max`: see rollDamage.
-// Steps split by side (Conjure Celestial; docs/specs/rules-expansion.md, "Build notes: Conjure Celestial's lights (#1395)"): among the top-level steps, one that runs only on a creature of the
-// caster's side (`when: ['target.ally']`) and one that runs only on a creature of another (`when: ['target.enemy']`). Such steps are two things the effect can do to a creature, and a zone that
-// goes off on creatures its caster sees (`zone.seen`) lets the caster say which (zones.js `picks`). No key says it: it is read from the steps, as `holding` is.
-export const bySide = (steps) => Array.isArray(steps) && ['target.ally', 'target.enemy'].every((tag) => steps.some((st) => st && typeof st === 'object' && Array.isArray(st.when) && st.when.includes(tag)));
-// The side the caster chose for a creature (`src.sides: { [id]: 'ally' | 'enemy' | 'none' }`): for that creature the two side tags answer by the choice and not by the side it is on; `none` fails
+// The side the caster chose for a creature (`src.sides: { [id]: 'ally' | 'enemy' | 'none' }`; a zone with `lights`, Conjure Celestial: docs/specs/rules-expansion.md, "Build notes: Conjure Celestial's
+// lights (#1395)"). Steps `when: ['target.ally']` and `when: ['target.enemy']` are two things the effect can do to a creature, and where the caster chose, for that creature the two side tags answer by the choice and not by the side it is on; `none` fails
 // both, so neither part runs. undefined: no choice was made for it (or the tag is another), and the tag is judged as ever.
 function sideTag(f, t, tag) {
   if ((tag !== 'target.ally' && tag !== 'target.enemy') || !t || !f.src?.sides || !Object.hasOwn(f.src.sides, t.id)) return undefined;
