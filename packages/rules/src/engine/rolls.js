@@ -226,7 +226,10 @@ export function d20(s, e, luck = null) {
 // names each; `always` takes the lower one. The new die is rolled from the game's seed (a Halfling's Luck applies to it) and stands: the offer is not made again for it. Where the action cannot stop
 // the roll stands and the DM is told (a `manual` note). `r` is the d20s as rolled, `[r1, r2 | null]`; returns the new `[r1, r2]` and what changed, or null (the caller keeps its roll).
 // `free`: under `ask` offer it on any roll though nothing fails (Initiative has no DC; `always` then does nothing). `any`: offer it whatever the roll (a check whose result the player is not told; `always` then asks). `kind`: 'attack' | 'save' | 'check' | 'initiative'. `total`: the roll's total as it stands, for the words of the question. `fails`: whether it would fail; `could`: whether a new roll could still succeed (`always` does not spend it on one that cannot). `luck`: the caller's list for Luck.
-export function inspireReroll(s, e, ev, { kind, r, mode, total, fails, could = true, luck = null, any = false, free = false }) {
+// `pair` (#1371; a Search by a creature that holds a mark to find a creature by, `abilityCheck` with `what.find`), `{ why: [names] }`: the roll itself is plain (`mode: 'normal'`) and `r[1]` is the second d20 its creature
+// rolled, which counts only against a creature it has Advantage to find. Either may be rerolled, as the two d20s of a roll with Advantage may (the same two options, `heroic-inspiration:0` and `:1`), and each option's name
+// says which it is: the name is all a player's client is sent of it, and it names the effect (`why`, which the check's event tells too) and never a creature. `always` rerolls the roll's own d20, the one a failure hangs on.
+export function inspireReroll(s, e, ev, { kind, r, mode, total, fails, could = true, luck = null, any = false, free = false, pair = null }) {
   if (!e?.inspired || e.object || e.dead) return null;
   const rx = reactionsOf(e).find((x) => x.id === INSPIRATION);
   let how = rx ? instruction(e, rx, s) : 'never';
@@ -236,10 +239,11 @@ export function inspireReroll(s, e, ev, { kind, r, mode, total, fails, could = t
   if (how === 'ask' && kind !== 'attack' && !fails && !any && !free) return null;
   const two = r[1] !== null;
   const lower = two && r[1] < r[0] ? 1 : 0;
-  let die = lower;
+  let die = pair ? 0 : lower;
   const counted = mode === 'adv' ? Math.max(...r) : mode === 'dis' ? Math.min(...r) : r[0];
   if (how === 'ask') {
-    const options = two ? [0, 1].map((i) => ({ reaction: `${INSPIRATION}:${i}`, name: `Reroll the ${r[i]}` })) : [{ reaction: INSPIRATION, name: `Reroll the ${r[0]}` }];
+    const said = pair ? [' (the check\'s own d20)', ` (the second d20, for ${pair.why.join(', ')}: it counts to find the marked creature)`] : ['', ''];
+    const options = two ? [0, 1].map((i) => ({ reaction: `${INSPIRATION}:${i}`, name: `Reroll the ${r[i]}${said[i]}` })) : [{ reaction: INSPIRATION, name: `Reroll the ${r[0]}` }];
     const q = { trigger: 'reroll', roll: kind, rolled: counted, total };
     const a = ownerOf(s, e) ? ask(s, e, q, options) : askDM(s, e, q, options);
     if (!a) {
@@ -252,7 +256,7 @@ export function inspireReroll(s, e, ev, { kind, r, mode, total, fails, could = t
   const was = r[die], now = d20(s, e, luck);
   const next = die === 0 ? [now, r[1]] : [r[0], now];
   delete e.inspired;
-  ev.push({ type: 'inspired', id: e.id, on: false, why: `rerolled ${kind === 'attack' ? 'an attack roll' : kind === 'check' ? 'an ability check' : kind === 'initiative' ? 'Initiative' : 'a saving throw'}: ${was}, now ${now}` });
+  ev.push({ type: 'inspired', id: e.id, on: false, why: `rerolled ${kind === 'attack' ? 'an attack roll' : kind === 'check' ? (pair && die === 1 ? `the second d20 of an ability check (${pair.why.join(', ')})` : 'an ability check') : kind === 'initiative' ? 'Initiative' : 'a saving throw'}: ${was}, now ${now}` });
   return { r: next, was, now, die };
 }
 // A Death Saving Throw: a d20, with what modifiers add to saves (`save.death`, and `save` for any
@@ -1173,6 +1177,8 @@ export function checkBonus(e, { ability, skill, tool }, lent = []) {
 export const checkSit = (e, what, ability, proficient) => ({ target: e, ability, proficient, escape: what.escape === true, ...(what.skill ? { skill: what.skill } : {}), ...(what.tool ? { tool: what.tool } : {}) });
 // `offer`, if given as `{ ev, dc, secret? }` (`secret`: the player is not told the DC or the result, so the offer is made on every roll), lets a creature with Heroic Inspiration reroll a failed check's d20 (#1312; `inspireReroll`): its caller passes the events and the DC it judges the total by.
 // Without it no offer is made (the roll stands and the DM rerolls by hand). For a check also worked out for Dim Light (`dimToo`: Search) the new d20 stands in both totals; the question names only the dice of the normal total, so it tells nothing of Dim Light.
+// A check with a find pair that is otherwise plain (#1371) offers the second d20 of the pair too (`inspireReroll`, `pair`): it is one of the check's own two dice, so its new roll stands wherever that die counts (the mark's
+// total, and the Dim Light total, which is never shown), and the check's own `roll` and `total` do not change by it. The offer hangs on the mark being held, as `find` does, never on where the marked creature is.
 // `what.find: true` (#1358; Search): the check is made to find creatures. One creature may be sought with Advantage the rest of the check does not have (Hunter's Mark: `scope: { find: true }`, modifiers.js `finds`), and it
 // is not rolled again for it: the pair of d20s is the check's own, the first counting for everything else and, for a marked creature, the higher of the two (the first alone if the check has Disadvantage, which the Advantage
 // cancels; in Dim Light too, whose Disadvantage it cancels). The answer then has `find: { ids, why, mode: 'adv' | 'normal', roll, total, dimTotal, rolls? }`: `ids` and `dimTotal` are the caller's to use and take off, the rest
@@ -1202,7 +1208,8 @@ export function abilityCheck(s, e, what, dimToo = false, dis = [], adv = [], off
   const more = rollDice(s, m.dice);
   // Heroic Inspiration (#1312): a failed check's d20 rerolled at once, before a die is added to it. The new d20 stands (Reliable Talent still lifts it).
   if (offer?.ev && (offer.secret || r + bonus + more.total < offer.dc) && e.inspired) {
-    const h = inspireReroll(s, e, offer.ev, { kind: 'check', r: [r1, mode === 'normal' ? null : r2], mode, total: r + bonus + more.total, fails: true, could: 20 + bonus + more.total >= offer.dc, luck, any: offer.secret === true });
+    const pair = mode === 'normal' && findMode === 'adv' ? { why: [...new Set(marks.map((x) => x.name))] } : null;
+    const h = inspireReroll(s, e, offer.ev, { kind: 'check', r: [r1, mode === 'normal' && !pair ? null : r2], mode, total: r + bonus + more.total, fails: true, could: 20 + bonus + more.total >= offer.dc, luck, any: offer.secret === true, pair });
     if (h) { if (h.die === 0) { raw1 = h.now; r1 = lift(raw1); } else { raw2 = h.now; r2 = lift(raw2); } r = pickOf(mode); }
   }
   if (m.used.length) useUp(s, [], m.used);
