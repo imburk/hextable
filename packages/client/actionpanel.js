@@ -765,14 +765,16 @@ const untilText = (S, fx) => (!fx.until ? '' : fx.until.clock !== undefined ? `u
 const CONC = 'Ends if you take damage and fail a Constitution save (DC 10 or half the damage, at most 30), cast another spell that needs Concentration, or are incapacitated.';
 
 // The small card a pill opens: { title, lines, end }. `key`: `fx:<id>`, `cond:<id>` or `dying`. `end`: the effect `mine` may end.
-export function howItEnds(S, e, key, { mine = false } = {}) {
+export function howItEnds(S, e, key, { mine = false, dm = false } = {}) {
   const [kind, id] = String(key).split(':');
   if (kind === 'fx') {
     const fx = (S.effects ?? []).find((x) => x.id === id);
     if (!fx) return null;
     const lines = [fx.lasts ? `Lasts ${fx.lasts}.` : '', untilText(S, fx) ? `${untilText(S, fx)[0].toUpperCase()}${untilText(S, fx).slice(1)}.` : fx.until ? '' : 'Until the DM ends it.'].filter(Boolean);
     if (fx.conc) lines.unshift(`${S.entities[fx.source]?.id === e.id ? 'Concentrating' : `${S.entities[fx.source]?.name ?? 'Someone'} is concentrating`} on ${fx.name}.`, CONC);
-    return { title: fx.name, lines, end: mine && S.entities[fx.source] ? fx.id : null };
+    // The DM, on a creature the effect changes the rolls of (Heat Metal's Disadvantage, Beacon of Hope) that is not its caster, may end it on that creature alone (#1369): the spell goes on.
+    const endOn = dm && fx.source !== e.id && fx.parts.some((p) => p.target === e.id && p.modifier && !p.ended) ? { effect: fx.id, target: e.id, name: e.name } : null;
+    return { title: fx.name, lines, end: mine && S.entities[fx.source] ? fx.id : null, endOn };
   }
   if (kind === 'dying') {
     const stable = e.cond?.stable;
@@ -1105,10 +1107,10 @@ export function initActionPanel(ctx) {
   }
 
   function renderHow(S, e) {
-    const k = howKey && howItEnds(S, e, howKey, { mine: ctx.mine(e) });
+    const k = howKey && howItEnds(S, e, howKey, { mine: ctx.mine(e), dm: ctx.isDM() });
     if (!k) { howKey = null; how.hidden = true; how.textContent = ''; for (const b of $('c-res').querySelectorAll('[aria-expanded="true"]')) b.setAttribute('aria-expanded', 'false'); return; }
     how.hidden = false;
-    const html = `<b>${esc(k.title)}</b>${k.lines.map((l) => `<p>${esc(l)}</p>`).join('')}<span class="row">${k.end ? `<button type="button" data-end="${esc(k.end)}">End it</button>` : ''}<button type="button" data-close="1">Close</button></span>`;
+    const html = `<b>${esc(k.title)}</b>${k.lines.map((l) => `<p>${esc(l)}</p>`).join('')}<span class="row">${k.end ? `<button type="button" data-end="${esc(k.end)}">End it</button>` : ''}${k.endOn ? `<button type="button" data-end-on="${esc(k.endOn.target)}" data-effect="${esc(k.endOn.effect)}">End on ${esc(k.endOn.name)}</button>` : ''}<button type="button" data-close="1">Close</button></span>`;
     setHtml(how, html);
     for (const b of $('c-res').querySelectorAll('[data-how]')) b.setAttribute('aria-expanded', String(b.dataset.how === howKey));
   }
@@ -1116,6 +1118,7 @@ export function initActionPanel(ctx) {
   how.addEventListener('click', (ev) => {
     const b = ev.target.closest('button'); if (!b) return;
     if (b.dataset.end) { ctx.act({ type: 'endEffect', effect: b.dataset.end }); howKey = null; }
+    else if (b.dataset.endOn) { ctx.act({ type: 'endEffect', effect: b.dataset.effect, target: b.dataset.endOn }); howKey = null; }
     else howKey = null;
     ctx.render();
   });

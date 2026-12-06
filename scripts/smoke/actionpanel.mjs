@@ -1,4 +1,4 @@
-import { sleep, scenario, wait, state, shown, waitShown, onCanvas, closeMenu, openTab, open, chip, chipPick, openMenu, openChar, panelTab, openGroup, menuStill } from './lib.mjs';
+import { spawnNear, sleep, scenario, wait, state, shown, waitShown, onCanvas, closeMenu, openTab, open, chip, chipPick, openMenu, openChar, panelTab, openGroup, menuStill } from './lib.mjs';
 
 // ---------- the action panel (docs/specs/table-ui.md, Decision 6, task T3; moved into the Character screen by M4 of docs/specs/one-token-menu.md) ----------
 // Solo as the DM at 1280x800 and at 390x844 with touch: the groups of the Character screen (Explore first with the ranking and the DM's rests in Rest), the Features group
@@ -207,6 +207,40 @@ async function solo(browser, url, label, opts) {
         if ((await page.$eval('#ap-body .ap-bar[aria-expanded="true"]', (b) => b.dataset.sec)) !== 'attacks') throw new Error('the group the player opened was taken back');
         await shot('wizard');
       });
+      await run.do('the DM ends Heat Metal on one creature from its pill ("End on Goblin"); the spell goes on, and a player has no such control (#1369)', async () => {
+        // A level 20 druid (Wisdom 30: DC 24) so the goblin cannot pass its Constitution save and has the Disadvantage.
+        await page.evaluate(async () => {
+          const D = await import('./shared/derive.js'), h = window.hextable;
+          const rec = D.derive({ name: 'Fenn', class: 'druid', level: 20, abilities: { str: 8, dex: 14, con: 14, int: 10, wis: 30, cha: 10 }, skills: [], spells: ['heat-metal'] }).record;
+          h.act({ type: 'addCharacter', record: rec, at: { q: -4, r: 3, z: 0 } });
+          return null;
+        });
+        await wait(page, () => Object.values(window.hextable.state.entities).some((e) => e.name === 'Fenn'));
+        const fenn = await state(page, (S) => Object.values(S.entities).find((e) => e.name === 'Fenn').id);
+        await page.evaluate(() => { document.getElementById('dm-auto').checked = false; });
+        const gob = await spawnNear(page, 'goblin-warrior', { near: fenn, radius: 8, min: 3, sightFrom: fenn, name: 'Goblin' });
+        await page.evaluate((g) => { const h = window.hextable; if (!h.state.encounter) h.act({ type: 'startEncounter', center: h.state.entities[g].pos, radius: 14 }); }, gob);
+        await wait(page, () => window.hextable.state.encounter && window.hextable.waiting === 0, null, 10000);
+        await walkTo(page, fenn);
+        await page.evaluate(([f, g]) => window.hextable.act({ type: 'cast', actor: f, spell: 'heat-metal', slot: 2, target: g }), [fenn, gob]);
+        await wait(page, (id) => (window.hextable.state.effects ?? []).some((x) => x.spell === 'heat-metal' && x.parts.some((p) => p.target === id && p.modifier && !p.ended)), gob, 10000);
+        await page.evaluate((g) => window.hextable.select(g), gob);
+        await openChar(page);
+        const pill = '#c-res [data-how^="fx:"]';
+        await waitShown(page, pill); await page.click(pill); await waitShown(page, '#ap-how');
+        const btn = await page.$eval('#ap-how [data-end-on]', (b) => ({ t: b.textContent.trim(), h: b.getBoundingClientRect().height }));
+        if (btn.t !== 'End on Goblin') throw new Error(`the control says "${btn.t}"`);
+        if (btn.h < 43.5) throw new Error(`the control is ${btn.h}px high, under 44`);
+        await shot('end-on');
+        // A player's panel is built with dm false: the same card has no such control (and the engine would refuse it anyway).
+        const asPlayer = await page.evaluate(async ([g]) => { const A = await import('./actionpanel.js'), S = window.hextable.state, fx = S.effects.find((x) => x.spell === 'heat-metal'); const k = A.howItEnds(S, S.entities[g], `fx:${fx.id}`, { mine: true, dm: false }); return { endOn: k.endOn, end: k.end }; }, [gob]);
+        if (asPlayer.endOn) throw new Error(`a player's card offers End on: ${JSON.stringify(asPlayer)}`);
+        await page.click('#ap-how [data-end-on]');
+        await wait(page, (id) => { const fx = (window.hextable.state.effects ?? []).find((x) => x.spell === 'heat-metal'); return !!fx && !fx.parts.some((p) => p.target === id && p.modifier && !p.ended); }, gob, 10000);
+        if (!(await state(page, () => window.hextable.state.effects.some((x) => x.spell === 'heat-metal')))) throw new Error('the spell ended with the creature\'s part');
+        await closeMenu(page);
+      });
+
     } finally { await ctx.close(); }
   });
 }
