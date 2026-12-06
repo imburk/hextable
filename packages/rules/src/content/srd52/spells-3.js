@@ -540,6 +540,6 @@ export const spells3 = [
     kinds: ["damage", "control", "utility"],
     roll: "save:str",
     tier: "assist", checked: true,
-    text: "A wall of strong wind up to 50 feet long, 15 feet high and 1 foot thick, along any path of spaces the caster names (or straight), for up to a minute of Concentration. Each creature in it as it appears makes a Strength save: 4d8 bludgeoning, half on a success. An arrow, bolt or thrown weapon launched across it below its top misses (not a spell attack). A Small or smaller creature with a Fly Speed (even walking) or a gaseous one cannot enter it, whoever cast it. A lasting cloud of gas, fog or smoke has no effect in a space of the wall, and a Small flyer or gaseous creature pushed or pulled at it stops before it. The DM handles loose objects, a monster's ranged attack that may be a projectile, boulders, gases the engine does not lay out, and a creature already in the wall as it appears.",
+    text: "A wall of strong wind up to 50 feet long, 15 feet high and 1 foot thick, along any path of spaces the caster names (or straight), for up to a minute of Concentration. Each creature in it as it appears makes a Strength save: 4d8 bludgeoning, half on a success. An arrow, bolt or thrown weapon launched across it below its top misses. A Small or smaller creature with a Fly Speed, or a gaseous one, cannot enter it or be pushed into it. A cloud of gas, fog or smoke has no effect in its spaces. The DM handles loose objects, a monster's attack that may be a projectile, boulders and other gases.",
   },
 ];
