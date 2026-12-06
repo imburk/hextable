@@ -20,7 +20,7 @@
 // throws) gets a short plain answer and never a throw. Every kind of entry a pack can hold is read: spells, monsters, items, feats,
 // weapons, armour, objects and subclasses (task B13, three parts; docs/specs/homebrew-subclasses.md, stage B3).
 import { SPELL_HIT_WITH, SIZES, ABILITIES, ACTION_TIMES, AREA_SHAPES, ARMOUR_CATEGORIES, BONUS_ACTS, BRANCHES, CAST_TIMES, CHOICES, CONDITIONS, CREATURE_TYPES, AFFLICTIONS, STONE_SHAPES, RESIZES, WATERS, WARDS, COMMANDS, CURSES, DAMAGE_TYPES, FEAT_CATEGORIES, FEAT_FEATURES,
-  GRANTS, HOOKS, ITEM_CATEGORIES, ITEM_VARIANTS, OPS, RARITIES, REACTION_TRIGGERS, REMAINS, SCHOOLS, SKILLS, SPELL_KINDS, SPELL_ROLLS, STEPS, SUMMON_ENDS, SUMMON_KINDS, SUMMON_ONE, SUMMON_TURNS, TAGS,
+  GRANTS, HOOKS, ITEM_CATEGORIES, ITEM_VARIANTS, OPS, RARITIES, REACTION_TRIGGERS, REMAINS, SCHOOLS, SKILLS, SPELL_KINDS, SPELL_ROLLS, STEPS, SUMMON_ENDS, SUMMON_KINDS, SUMMON_ONE, SUMMON_TURNS,
   TIERS, WEAPON_PROPERTIES, WEAR, WEAR_ONE, MASTERIES, OBJECT_BLOCKS, OBJECT_KINDS, TRIGGERS, USE_TIMES, HP_TAG, WITHIN_TAG, withinOk, isDuration, lintEntry } from './schema.js';
 // index.js first: it loads effects.js whole (effects.js reached first would meet a cycle through durations.js).
 import { CONTENT } from './index.js';
@@ -189,8 +189,6 @@ export const NEVER_TRUE = { 'save.death': ['self.notIncapacitated'] };
 export const ON_FAIL_JUDGED = ['target.prone', 'target.unconscious', 'target.notFiend', 'target.fiendOrUndead', 'target.largeOrLarger', 'self.notIncapacitated'];
 // Tags that, at a hook where the creature itself is the "target", are about that creature.
 export const SELF_TAG_WORDS = { 'target.prone': 'it is Prone', 'target.unconscious': 'it is Unconscious', 'target.notFiend': 'it is not a Fiend', 'target.fiendOrUndead': 'it is a Fiend or an Undead' };
-// Kept for the older name: the tags no place can judge at all.
-export const UNJUDGED_TAGS = TAGS.filter((t) => !JUDGED_STEP_AFTER_ATTACK.includes(t) && !Object.values(JUDGED_ON).some((l) => l.includes(t)));
 
 // ---------- small helpers ----------
 const isInt = Number.isInteger;
@@ -735,7 +733,7 @@ class Reading {
   zone(aim) {
     const z = this.def.zone;
     if (!isObj(z) || (z.ward !== true && z.ward !== 'bar' && !Array.isArray(z.on))) return this.bad('The zone is not an object with a list `on`.');
-    this.odd(z, ['on', 'once', 'atCast', 'spare', 'budget', 'effects', 'move', 'seen', 'foes', 'hold', 'with', 'beside', 'ward', 'caster', 'still', 'drift', 'wane', 'phases', 'anchor', 'touch', 'light', 'side', 'wind', 'lights'], 'The zone');
+    this.odd(z, ['on', 'once', 'atCast', 'spare', 'budget', 'effects', 'move', 'seen', 'foes', 'hold', 'with', 'beside', 'ward', 'caster', 'still', 'drift', 'wane', 'phases', 'anchor', 'touch', 'light', 'side', 'wind', 'lights', 'fissures'], 'The zone');
     if (z.anchor !== undefined && z.anchor !== 'caster') this.bad('The zone\'s `anchor` is not "caster".');
     if (z.move !== undefined && !isInt(z.move)) this.bad('The zone\'s `move` is not a whole number of feet.');
     if (z.budget !== undefined && !isInt(z.budget)) this.bad('The zone\'s `budget` is not a whole number.');
@@ -778,6 +776,8 @@ class Reading {
     if (z.seen === true) this.line('It goes off only on a creature the caster can see: not one that is Invisible to the caster, hiding from it, out of its sight, or one the DM has hidden. Nothing is rolled, said or sent of a creature it leaves alone.');
     // `lights` (#1395): the caster's choice between the steps for its own side and the steps for another, creature by creature.
     if (z.lights === true) this.line('For each creature it goes off on, the caster chooses which light shines on it: Healing Light (the steps below that are for a creature on the caster\'s side), Searing Light (the steps below that are for a creature on another side) or neither, whichever side the creature is on. The caster names the lights as it casts, and a creature it does not name gets the light of its side. Afterwards the player who runs the caster is asked each time; a caster no player runs is not asked, and each creature gets the light of its side.');
+    // `fissures` (#1403): the fissures the caster names across the area, opened at the end of the turn of the cast.
+    if (z.fissures === true) this.line('As it casts, the caster may name up to 6 fissures, each from one space on the edge of the area to another. At the end of the turn of the cast (at once, outside a fight) 1d6 is rolled and the first that many of the named ones open: the ground in a band 10 feet wide between the two spaces drops by 1d10 x 10 feet, rolled for each fissure, and stays so after the spell ends. A creature standing on ground that drops makes a Dexterity save against the spell\'s DC: on a failure it falls in (falling damage by the depth, and Prone), on a success it stands at the nearest free space beside the fissure. A cast that names none opens none. What stands over a fissure (an object, a wall) is the DM\'s to judge.');
     if (z.hold === true) this.line('While a creature is Restrained by the spell it goes off on no one else: the steps wait until that creature is let go (or dies). A creature it Restrained and let go is the zone\'s no more, and the zone may take another.');
     if (isInt(z.move) && z.with === 'move') { this.num('zone.move', z.move, 'feet'); this.line(`The area is not rolled with an action: when the caster has moved at least 5 feet on its own turn, it may move the area up to ${z.move} feet, once that turn, to an unoccupied space it can see (outside a fight there is no turn: only the distance limits it). The area goes there at once. A creature newly inside it as it moves is made to save as one that entered it; one already inside is not made to save again by the move.`); }
     else if (isInt(z.move)) { this.num('zone.move', z.move, 'feet'); this.line(`As a Bonus Action the caster may roll the area up to ${z.move} feet along the ground. It stops in the first space a creature stands in, and the steps run on that creature at once.`); }

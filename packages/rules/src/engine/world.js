@@ -887,6 +887,37 @@ export function nearestFree(s, body, at) {
   }
   return null;
 }
+// ---------- ground that opens under a creature (Earthquake's fissures; docs/specs/rules-expansion.md, "Build notes: #1403, Earthquake's fissures") ----------
+// Where a creature that kept its feet stands when the ground of `keys` (a Set of "q,r") opens under it: "A creature that successfully saves moves with the fissure's edge as it opens." The
+// space nearest where it stood (centre to centre) in which no cell of its body is one of `keys`, on ground within a step of the height it stood at, where it fits (`placeCreature`, `roomAt`:
+// room for its size, the arena of its fight) and nobody stands; of two as near, the one farther from `away` (the caster), then by q and r, so that it replays. `ignore(o)`: creatures that do
+// not stop it (those the party does not know of, for a creature the party knows: where it lands then says nothing of them). Null when there is none within `EDGE_REACH` cells.
+export const EDGE_REACH = 8;
+export function edgeSpot(s, t, keys, away = null, ignore = null) {
+  const G = gridOf(s.map), from = G.center(t.pos), z = t.pos.z ?? 0, far = away ? G.center(away) : null;
+  const d = (h, p) => Math.hypot(G.center(h)[0] - p[0], G.center(h)[1] - p[1]), rider = riderOf(s, t);
+  const spots = [];
+  for (const h of G.range(t.pos, EDGE_REACH)) {
+    const spot = landing(s.map, { q: h.q, r: h.r }, z);
+    if (!spot || Math.abs(spot.z - z) > STEP_MAX || footprint(t, spot, G).some((f) => keys.has(col(f)))) continue;
+    try {
+      placeCreature(s, t, spot, { ignore: (o) => o.id === t.id || o === rider || !!(ignore && ignore(o)) });
+      if (roomAt(s, t, spot)) continue;
+    } catch (err) { if (err instanceof RuleError) continue; throw err; }
+    spots.push(spot);
+  }
+  spots.sort((a, b) => d(a, from) - d(b, from) || (far ? d(b, far) - d(a, far) : 0) || a.q - b.q || a.r - b.r);
+  return spots[0] ?? null;
+}
+// What stands on ground that is to change (`cells`: [{ level, key }]): the map's objects with a cell among them, and its walls that run through one or along its side. A fissure "can't be
+// under structures", and the engine has no structures: the DM is told of these by name.
+export function standingOn(s, cells) {
+  const G = gridOf(s.map), by = new Map();
+  for (const c of cells) { if (!by.has(c.level)) by.set(c.level, new Set()); by.get(c.level).add(c.key); }
+  const objects = s.map.objects.filter((o) => by.has(o.level) && objectHexes(o, G).some((h) => by.get(o.level).has(col(h))));
+  const walls = s.map.walls.filter((w) => by.has(w.level) && [...by.get(w.level)].some((k) => distToSegment(G.center(parse(k)), [w.a, w.b]) <= FT / 2 + 1e-6));
+  return { objects, walls };
+}
 // The numbers of a master that a summon block reads (summons.js, `{ caster }`): its spell attack bonus and spell
 // save DC for this spell, its Proficiency Bonus and its spellcasting ability modifier.
 export function summonCaster(s, e, spell) {

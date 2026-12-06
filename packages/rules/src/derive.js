@@ -24,6 +24,9 @@ import { CONTENT } from './content/index.js';
 import { ABILITIES, DAMAGE_TYPES, SKILLS, WEAR_ONE } from './content/schema.js';
 import { checkScores } from './scores.js';
 import { checkHpRolls, fixedOf, levelsOwed, rollsFor } from './hitpoints.js';
+// A table of content looked up by an id a sheet gave: only an id the table has itself. `CONTENT.classes.constructor` is the Object function and
+// `CONTENT.classes.__proto__` is Object.prototype, both truthy; taken for a class or a spell they threw deep in the build (#1401, DEBT T176).
+const inTable = (table, id) => (typeof id === 'string' && Object.hasOwn(table, id) ? table[id] : undefined);
 
 export const mod = (score) => Math.floor((score - 10) / 2);
 export const proficiencyFor = (level) => 2 + Math.floor((level - 1) / 4);
@@ -36,13 +39,13 @@ const bigger = (a, b) => (sides(b) > sides(a) ? b : a);
 
 const ABILITY_NAMES = { str: 'Strength', dex: 'Dexterity', con: 'Constitution', int: 'Intelligence', wis: 'Wisdom', cha: 'Charisma' };
 // The first class (the one a character started in).
-export const classOf = (sheet) => CONTENT.classes[Array.isArray(sheet?.classes) ? sheet.classes[0]?.class : sheet?.class] ?? null;
+export const classOf = (sheet) => inTable(CONTENT.classes, Array.isArray(sheet?.classes) ? sheet.classes[0]?.class : sheet?.class) ?? null;
 export const multiclassed = (sheet) => Array.isArray(sheet?.classes);
 // Each class the sheet has, in the order taken: { c, level, subclass, spells, first, i }. A sheet with one
 // class gives one, from its `class`, `level`, `subclass` and `spells`.
 export function classesOf(sheet) {
   const list = multiclassed(sheet) ? sheet.classes : [{ class: sheet?.class, level: sheet?.level, subclass: sheet?.subclass, spells: sheet?.spells }];
-  return list.map((x, i) => ({ c: CONTENT.classes[x?.class] ?? null, level: x?.level | 0, subclass: x?.subclass, spells: x?.spells, first: i === 0, i }));
+  return list.map((x, i) => ({ c: inTable(CONTENT.classes, x?.class) ?? null, level: x?.level | 0, subclass: x?.subclass, spells: x?.spells, first: i === 0, i }));
 }
 // The subclass a class of the sheet plays: the SRD one, a loaded homebrew one of that class, or none
 // (docs/specs/homebrew-subclasses.md, Decision 3). `k` is an entry of `classesOf`. A homebrew subclass is
@@ -136,7 +139,7 @@ function classFeatures(sheet) {
         // A feature with `pick: n` takes a list of n options (Metamagic); otherwise one.
         const chose = sheet.choices?.[f.id], ids = Array.isArray(chose) ? (f.pick ? chose : []) : [chose];   // a picked list, or one option
         // An option that is a feat (a Fighting Style feat) grants what the feat grants.
-        for (const o of f.options.filter((x) => ids.includes(x.id))) out.push({ f: { ...o, ...(o.feat ? { grants: CONTENT.feats[o.feat]?.grants } : {}), id: `${f.id}-${o.id}`, level: f.level, checked: f.checked }, option: true, of: f.id, cls: k });
+        for (const o of f.options.filter((x) => ids.includes(x.id))) out.push({ f: { ...o, ...(o.feat ? { grants: inTable(CONTENT.feats, o.feat)?.grants } : {}), id: `${f.id}-${o.id}`, level: f.level, checked: f.checked }, option: true, of: f.id, cls: k });
       }
     }
   }
@@ -180,7 +183,7 @@ function chosenFeats(sheet, cf) {
   const slots = featSlots(sheet, cf), order = new Map(slots.map((sl, i) => [sl.at, i]));
   const out = [];
   sheet.feats.forEach((x, i) => {
-    const def = x && typeof x === 'object' ? CONTENT.feats[x.id] : null, slot = def ? slots.find((sl) => sl.at === x.at) : null;
+    const def = x && typeof x === 'object' ? inTable(CONTENT.feats, x.id) : null, slot = def ? slots.find((sl) => sl.at === x.at) : null;
     if (def && slot) out.push({ x, def, slot, i });
   });
   out.sort((a, b) => order.get(a.slot.at) - order.get(b.slot.at) || a.i - b.i);
@@ -202,8 +205,8 @@ function featFeature(y, total) {
   const d = y.def, x = y.x, grants = structuredClone(d.grants ?? {});
   let name = d.name, uses = null;
   if (d.spellPick && d.spellPick.lists.includes(x.list)) {
-    name = `${d.name} (${CONTENT.classes[x.list]?.name ?? x.list})`;
-    const l1 = listOf(x.spells).filter((id) => CONTENT.spells[id]?.level === 1);
+    name = `${d.name} (${inTable(CONTENT.classes, x.list)?.name ?? x.list})`;
+    const l1 = listOf(x.spells).filter((id) => inTable(CONTENT.spells, id)?.level === 1);
     if (l1.length) { grants.freeCast = { spells: l1 }; uses = { max: 1, recharge: 'long' }; }
   }
   return { f: { id: y.rid, name, level: y.slot.level, tier: d.tier, text: d.text, checked: d.checked, ...(Object.keys(grants).length ? { grants } : {}), ...(uses ? { uses } : {}) },
@@ -231,7 +234,7 @@ export const attuneMax = (sheet) => Math.max(ATTUNE_MAX, ...classFeatures(sheet)
 export const ORBIT_MAX = 3;
 export function heldItems(sheet) {
   if (!Array.isArray(sheet?.items)) return [];
-  return sheet.items.filter((x) => x && typeof x === 'object' && Object.hasOwn(CONTENT.items, x.item)).map((x) => ({ x, def: CONTENT.items[x.item] }));
+  return sheet.items.filter((x) => x && typeof x === 'object' && Object.hasOwn(CONTENT.items, x.item)).map((x) => ({ x, def: inTable(CONTENT.items, x.item) }));
 }
 // The mundane weapon or armour a magic item is: the sheet's `base` if the item allows it, else the one item it names.
 export function itemBase(def, x) {
@@ -248,13 +251,13 @@ const usableShield = (a) => (a && a.category === 'shield' && Number.isInteger(a.
 export function shieldEntry(sheet, item) {
   if (item) return usableShield(itemBase(item.def, item.x)) ?? CONTENT.armour.shield ?? null;
   const v = sheet?.shield;
-  return v === true ? usableShield(CONTENT.armour.shield) : typeof v === 'string' && Object.hasOwn(CONTENT.armour, v) ? usableShield(CONTENT.armour[v]) : null;
+  return v === true ? usableShield(CONTENT.armour.shield) : typeof v === 'string' && Object.hasOwn(CONTENT.armour, v) ? usableShield(inTable(CONTENT.armour, v)) : null;
 }
 // "Spear +1" for a Weapon, +1 made from a Spear; a named item keeps its name.
 export function itemName(def, x) {
   if (!def) return '';
   if (/^(Weapon|Armor|Shield), \+\d$/.test(def.name)) return `${def.wear === 'shield' ? 'Shield' : itemBase(def, x)?.name ?? def.name.split(',')[0]} +${def.bonus}`;
-  if (def.variant === 'spell' && CONTENT.spells[x?.spell]) return `${def.name} (${CONTENT.spells[x.spell].name})`;
+  if (def.variant === 'spell' && inTable(CONTENT.spells, x?.spell)) return `${def.name} (${inTable(CONTENT.spells, x.spell).name})`;
   if (def.variant === 'damageType' && typeof x?.type === 'string') return `${def.name} (${nice(x.type)})`;
   return def.name;
 }
@@ -364,7 +367,7 @@ function innateOf(sheet, feats) {
     if (!ABILITIES.includes(ab)) continue;                          // validate says so
     const raw = x.species && inn.pick && !x.option && sheet.species.spells && typeof sheet.species.spells === 'object' && Object.hasOwn(sheet.species.spells, x.key) ? sheet.species.spells[x.key] : undefined;
     const picked = raw === undefined ? null : listOf([raw].flat());
-    const fits = (id) => CONTENT.spells[id]?.level === inn.pick.level && (CONTENT.spells[id].classes ?? []).includes(inn.pick.list);
+    const fits = (id) => inTable(CONTENT.spells, id)?.level === inn.pick.level && (inTable(CONTENT.spells, id).classes ?? []).includes(inn.pick.list);
     const good = picked && picked.length === inn.pick.n && new Set(picked).size === picked.length && picked.every(fits);
     out.push({ x, ab, inn, picked, ids: good ? picked : [...(inn.spells ?? [])] });
   }
@@ -412,7 +415,7 @@ export function derive(sheet, opts = {}) {
   const abil = { ...abilFull }, taken = {};
   for (const [a, n] of Object.entries(opts?.lost ?? {})) if (ABILITIES.includes(a) && Number.isInteger(n) && n > 0) { const take = Math.min(n, Math.max(0, abil[a] - 1)); if (take > 0) { abil[a] -= take; taken[a] = take; } }
   // Magic armour or a magic Shield worn is the armour or Shield (validate refuses a second); its bonus only with the Attunement it needs.
-  const armour = suit ? itemBase(suit.def, suit.x) : sheet.armour ? CONTENT.armour[sheet.armour] : null, gone = typeof sheet.shield === 'string' && !sheet.shieldStowed && !shieldEntry(sheet),
+  const armour = suit ? itemBase(suit.def, suit.x) : sheet.armour ? inTable(CONTENT.armour, sheet.armour) : null, gone = typeof sheet.shield === 'string' && !sheet.shieldStowed && !shieldEntry(sheet),
     shield = (!!sheet.shield && !sheet.shieldStowed && !gone) || !!shieldItem;   // a Shield id whose entry is not loaded (a pack removed) is no Shield held
   const shieldOk = shield && armourWords.has('shield');
   // SRD "Armor Training": armour worn without training gives Disadvantage on D20 Tests that use Strength or Dexterity and bars spellcasting.
@@ -534,7 +537,7 @@ export function derive(sheet, opts = {}) {
   };
   for (const id of sheet.weapons ?? []) {
     if (id === 'unarmed-strike') continue;
-    const w = CONTENT.weapons[id];
+    const w = inTable(CONTENT.weapons, id);
     if (w) weaponAttacks(w);
   }
   // Magic weapons held (a Staff of Striking is a magic Quarterstaff). Without the Attunement one needs, it is its plain weapon.
@@ -567,7 +570,7 @@ export function derive(sheet, opts = {}) {
     for (const x of feats) if (x.cls.i === k.i) for (const id of x.f.grants?.spells ?? []) always.add(id);
     for (const [l, list] of Object.entries(subclassOf(k)?.spells ?? {})) if (+l <= k.level) list.forEach((id) => always.add(id));
     for (const id of [...(k.spells ?? []), ...always]) {
-      if (!CONTENT.spells[id]) continue;
+      if (!inTable(CONTENT.spells, id)) continue;
       // A spell two classes prepare is cast with the better of their abilities.
       if (!spells.includes(id)) { spells.push(id); if (ab !== castAbil) spellAbil[id] = ab; }
       else if (mod(abil[ab]) > mod(abil[spellAbil[id] ?? castAbil])) { if (ab === castAbil) delete spellAbil[id]; else spellAbil[id] = ab; }
@@ -590,8 +593,8 @@ export function derive(sheet, opts = {}) {
     if (!sp0 || !sp0.lists.includes(y.x.list) || !sp0.abilities.includes(ab)) continue;
     firstAbil ??= ab;
     for (const id of listOf(y.x.spells)) {
-      if (!CONTENT.spells[id]) continue;
-      featCast.push(`${CONTENT.spells[id].name} (${y.def.name}, ${nice(ab)})`);
+      if (!inTable(CONTENT.spells, id)) continue;
+      featCast.push(`${inTable(CONTENT.spells, id).name} (${y.def.name}, ${nice(ab)})`);
       if (!spells.includes(id)) { spells.push(id); if (ab !== firstAbil) spellAbil[id] = ab; }
       else if (mod(abil[ab]) > mod(abil[spellAbil[id] ?? firstAbil])) { if (ab === firstAbil) delete spellAbil[id]; else spellAbil[id] = ab; }
     }
@@ -601,8 +604,8 @@ export function derive(sheet, opts = {}) {
   for (const { x, ab, ids } of innateOf(sheet, feats)) {
     firstAbil ??= ab;
     for (const id of ids) {
-      if (!CONTENT.spells[id]) continue;
-      featCast.push(`${CONTENT.spells[id].name} (${x.f.name}, ${nice(ab)})`);
+      if (!inTable(CONTENT.spells, id)) continue;
+      featCast.push(`${inTable(CONTENT.spells, id).name} (${x.f.name}, ${nice(ab)})`);
       if (!spells.includes(id)) { spells.push(id); if (ab !== firstAbil) spellAbil[id] = ab; }
       else if (mod(abil[ab]) > mod(abil[spellAbil[id] ?? firstAbil])) { if (ab === firstAbil) delete spellAbil[id]; else spellAbil[id] = ab; }
     }
@@ -771,7 +774,7 @@ export function derive(sheet, opts = {}) {
     ...(sheet.look ? { look: { ...sheet.look } } : {}),
   };
   why.prof = [`Level ${level}: ${signed(pb)}`];
-  why.attacks = Object.fromEntries(attacks.map((a) => [a.id, [`${nice(a.abil)} ${signed(mod(abil[a.abil]))}`, ...(a.weapon && !weaponTrained(CONTENT.weapons[a.weapon], [...weaponWords]) ? ['not proficient'] : [`Proficiency ${signed(pb)}`]), ...(a.type === 'ranged' && ranged && !a.id.endsWith('-thrown') ? [`Archery ${signed(ranged)}`] : []), ...(magicPlus[a.id] ? [magicPlus[a.id]] : [])]]));
+  why.attacks = Object.fromEntries(attacks.map((a) => [a.id, [`${nice(a.abil)} ${signed(mod(abil[a.abil]))}`, ...(a.weapon && !weaponTrained(inTable(CONTENT.weapons, a.weapon), [...weaponWords]) ? ['not proficient'] : [`Proficiency ${signed(pb)}`]), ...(a.type === 'ranged' && ranged && !a.id.endsWith('-thrown') ? [`Archery ${signed(ranged)}`] : []), ...(magicPlus[a.id] ? [magicPlus[a.id]] : [])]]));
   if (casters.length) why.spells = [`${nice(castAbil)} ${signed(mod(abil[castAbil]))}`, `Proficiency ${signed(pb)}`, `save DC ${8 + pb + mod(abil[castAbil])}`, `attack ${signed(pb + mod(abil[castAbil]))}`,
     ...casters.filter((k) => k.c.casting.ability !== castAbil).map((k) => `${k.c.name} spells: ${nice(k.c.casting.ability)}, save DC ${8 + pb + mod(abil[k.c.casting.ability])}, attack ${signed(pb + mod(abil[k.c.casting.ability]))}`)];
   if (featCast.length) why.spells = [...(why.spells ?? []), ...featCast];
@@ -809,7 +812,7 @@ export function validate(sheet) {
     const list = sheet.classes;
     if (!(list.length >= 2 && list.length <= 12)) return [...bad, 'A character with several classes lists 2 to 12 of them, the first class first.'];
     if (!list.every((x) => x && typeof x === 'object' && !Array.isArray(x) && Object.keys(x).every((k) => ['class', 'level', 'subclass', 'spells'].includes(k)))) return [...bad, 'Each class is { class, level, subclass?, spells? }.'];
-    if (list.some((x) => !CONTENT.classes[x.class])) return [...bad, choose];
+    if (list.some((x) => !inTable(CONTENT.classes, x.class))) return [...bad, choose];
     if (new Set(list.map((x) => x.class)).size !== list.length) say('A class is listed twice: add its levels together.');
     if (!list.every((x) => Number.isInteger(x.level) && x.level >= 1)) return [...bad, 'Each class has a level of 1 or more.'];
   }
@@ -824,7 +827,7 @@ export function validate(sheet) {
     const sc = subclassOf(k), own = Object.values(CONTENT.subclasses).filter((h) => h.class === k.c.id);
     const there = typeof k.subclass === 'string' && Object.hasOwn(CONTENT.subclasses, k.subclass) ? CONTENT.subclasses[k.subclass] : null;
     const fine = sc !== null || missingSubclass({ ...k, level: 3 });   // `missingSubclass` checks the id's shape
-    if (there && there.class !== k.c.id) say(`${k.subclass} is a ${CONTENT.classes[there.class]?.name ?? there.class} subclass, not a ${k.c.name} one.`);
+    if (there && there.class !== k.c.id) say(`${k.subclass} is a ${inTable(CONTENT.classes, there.class)?.name ?? there.class} subclass, not a ${k.c.name} one.`);
     else if (typeof k.subclass === 'string' && k.subclass.startsWith('hb-') && !HB_ID.test(k.subclass)) say(`The ${k.c.name}'s subclass is not the id of a homebrew subclass: that is "hb-", the pack's id, a dash and a name, in lower case letters, digits and dashes (hb-ember-folk-oath-of-the-ember).`);
     else if (k.subclass !== undefined && !fine) say(`The ${k.c.name} subclass in the SRD is ${k.c.subclass.name} (${k.c.subclass.id}).${own.length ? ` This table also has ${own.map((h) => `${h.name} (${h.id})`).join(', ')}.` : ''}`);
     if (k.level >= 3 && !fine) say(`A level ${k.level} ${k.c.name} has a subclass: choose ${k.c.subclass.name}${own.length ? ` or one of this table's (${own.map((h) => h.name).join(', ')})` : ''}.`);
@@ -928,7 +931,7 @@ export function validate(sheet) {
         const q = o.requires;
         if (q?.level !== undefined && x.cls.level < q.level) say(`${o.name} needs ${x.species ? 'character' : x.cls.c.name} level ${q.level}.`);
         if (q?.option !== undefined && !list.includes(q.option)) say(`${o.name} needs ${f.options.find((y) => y.id === q.option)?.name ?? q.option}.`);
-        if (q?.spell !== undefined && !(x.cls.spells ?? []).includes(q.spell)) say(`${o.name} needs ${CONTENT.spells[q.spell]?.name ?? q.spell} among the ${x.cls.c.name}'s spells.`);
+        if (q?.spell !== undefined && !(x.cls.spells ?? []).includes(q.spell)) say(`${o.name} needs ${inTable(CONTENT.spells, q.spell)?.name ?? q.spell} among the ${x.cls.c.name}'s spells.`);
       }
     } else if (pick === undefined) say(`Choose an option for ${f.name}: ${f.options.map((o) => o.name).join(', ')}.`);
     else if (!f.options.some((o) => o.id === pick)) say(`${f.name} has no option "${pick}".`);
@@ -939,17 +942,17 @@ export function validate(sheet) {
 
   // Armour and weapons.
   if (sheet.armour !== undefined && sheet.armour !== null) {
-    const a = CONTENT.armour[sheet.armour];
+    const a = inTable(CONTENT.armour, sheet.armour);
     if (!a) say(`"${sheet.armour}" is not armour in the equipment tables.`);
     else if (a.category === 'shield') say(`"${sheet.armour}" is a Shield, not armour: use the Shield field of the sheet.`);
   }
   if (sheet.armourCarried !== undefined) {      // a plain suit carried, not worn (no AC, no Stealth or Strength rule); `equip` puts it on
-    const a = typeof sheet.armourCarried === 'string' ? CONTENT.armour[sheet.armourCarried] : null;
+    const a = typeof sheet.armourCarried === 'string' ? inTable(CONTENT.armour, sheet.armourCarried) : null;
     if (!a || a.category === 'shield') say('The armour a character carries (armourCarried) is the id of a suit of armour in the equipment tables, not a Shield.');
   }
   for (const id of sheet.weapons ?? []) {
     if (id === 'unarmed-strike') continue;
-    if (!CONTENT.weapons[id]) say(`"${id}" is not a weapon in the equipment tables.`);
+    if (!inTable(CONTENT.weapons, id)) say(`"${id}" is not a weapon in the equipment tables.`);
   }
 
   // Spells, for each class by its own level, as if it were the only one (Multiclassing, Spells Prepared).
@@ -964,7 +967,7 @@ export function validate(sheet) {
     const top = cast.kind === 'pact' ? cast.slotLevel[at - 1] : cast.slots[at - 1].length;
     let cantrips = 0, prepared = 0;
     for (const id of chosen) {
-      const sp = CONTENT.spells[id];
+      const sp = inTable(CONTENT.spells, id);
       if (!sp) { say(`"${id}" is not a spell in the game.`); continue; }
       if (!sp.classes.some((x) => lists.has(x))) say(`${sp.name} is not on the ${[...lists].map(nice).join(', ')} spell list${lists.size > 1 ? 's' : ''}.`);
       if (sp.level > top) say(`${sp.name} is level ${sp.level}; a level ${at} ${cc.name} casts spells up to level ${top}.`);
@@ -1023,12 +1026,12 @@ function checkSpecies(sheet, sp, say) {
     else for (const [k, v] of Object.entries(s.spells)) {
       const f = open.get(k);
       if (!f) { say(`The ${sp.name}${lin ? ` (${lin.name})` : ''} has no feature "${k.slice(0, 60)}" with a spell to pick.`); continue; }
-      const p = f.grants.innate.pick, list = [v].flat(), what = `${p.level === 0 ? 'cantrip' : `level ${p.level} spell`}${p.n === 1 ? '' : 's'} of the ${CONTENT.classes[p.list]?.name ?? nice(p.list)} list`;
+      const p = f.grants.innate.pick, list = [v].flat(), what = `${p.level === 0 ? 'cantrip' : `level ${p.level} spell`}${p.n === 1 ? '' : 's'} of the ${inTable(CONTENT.classes, p.list)?.name ?? nice(p.list)} list`;
       if (list.length !== p.n || new Set(list).size !== list.length) say(`${f.name}: pick ${p.n} ${what}.`);
       for (const id of list) {
-        const d = CONTENT.spells[id];
+        const d = inTable(CONTENT.spells, id);
         if (!d) say(`${f.name}: "${id.slice(0, 60)}" is not a spell in the game.`);
-        else if (d.level !== p.level || !(d.classes ?? []).includes(p.list)) say(`${f.name}: ${d.name} is not a ${p.level === 0 ? 'cantrip' : `level ${p.level} spell`} of the ${CONTENT.classes[p.list]?.name ?? nice(p.list)} list.`);
+        else if (d.level !== p.level || !(d.classes ?? []).includes(p.list)) say(`${f.name}: ${d.name} is not a ${p.level === 0 ? 'cantrip' : `level ${p.level} spell`} of the ${inTable(CONTENT.classes, p.list)?.name ?? nice(p.list)} list.`);
       }
     }
   }
@@ -1036,7 +1039,7 @@ function checkSpecies(sheet, sp, say) {
   { const lin = lineageOf(sp, sheet), total = levelOf(sheet);
     for (const f of [...sp.features, ...(lin ? lin.features : [])]) {
       const inn = f.grants?.innate;
-      if (inn?.pick && !inn.spells && f.level <= total && !(s.spells && typeof s.spells === 'object' && Object.hasOwn(s.spells, f.id))) say(`Pick ${inn.pick.n} ${inn.pick.level === 0 ? 'cantrip' : `level ${inn.pick.level} spell`}${inn.pick.n === 1 ? '' : 's'} of the ${CONTENT.classes[inn.pick.list]?.name ?? nice(inn.pick.list)} list for ${f.name} (the sheet's species spells).`);
+      if (inn?.pick && !inn.spells && f.level <= total && !(s.spells && typeof s.spells === 'object' && Object.hasOwn(s.spells, f.id))) say(`Pick ${inn.pick.n} ${inn.pick.level === 0 ? 'cantrip' : `level ${inn.pick.level} spell`}${inn.pick.n === 1 ? '' : 's'} of the ${inTable(CONTENT.classes, inn.pick.list)?.name ?? nice(inn.pick.list)} list for ${f.name} (the sheet's species spells).`);
     } }
 }
 
@@ -1053,7 +1056,7 @@ function checkFeats(sheet, { cf, chosen, before, skills }, say) {
   const slots = featSlots(sheet, cf), used = new Set();
   for (const x of sheet.feats) {
     if (!x || typeof x !== 'object' || Array.isArray(x) || Object.keys(x).some((k) => !FEAT_ENTRY.includes(k))) { say('A feat is { id, at } and the feat\'s choices: abilities, skills, tools, list, ability, spells.'); continue; }
-    const def = CONTENT.feats[x.id];
+    const def = inTable(CONTENT.feats, x.id);
     if (!def) { say(`There is no feat "${String(x.id)}" in the game.`); continue; }
     const slot = slots.find((sl) => sl.at === x.at);
     const spHere = x.at === 'species' ? speciesOf(sheet) : null;
@@ -1110,12 +1113,12 @@ function checkFeats(sheet, { cf, chosen, before, skills }, say) {
         if (x.list !== undefined && !sp.lists.includes(x.list)) say(`${def.name} takes its spells from the ${sp.lists.map(nice).join(', ')} list.`);
         if (x.ability !== undefined && !sp.abilities.includes(x.ability)) say(`${def.name}'s spellcasting ability is ${sp.abilities.map((a) => ABILITY_NAMES[a]).join(', ')}.`);
         if (x.spells !== undefined) {
-          if (!Array.isArray(x.spells) || x.spells.some((id) => !CONTENT.spells[id])) say(`${def.name}: its spells must be spells in the game.`);
+          if (!Array.isArray(x.spells) || x.spells.some((id) => !inTable(CONTENT.spells, id))) say(`${def.name}: its spells must be spells in the game.`);
           else {
             if (x.list === undefined) say(`${def.name}: choose a spell list before its spells.`);
-            for (const id of x.spells) if (x.list !== undefined && !CONTENT.spells[id].classes.includes(x.list)) say(`${CONTENT.spells[id].name} is not on the ${nice(String(x.list))} spell list.`);
-            const c0 = x.spells.filter((id) => CONTENT.spells[id].level === 0).length, c1 = x.spells.filter((id) => CONTENT.spells[id].level === 1).length;
-            if (x.spells.some((id) => CONTENT.spells[id].level > 1)) say(`${def.name} gives cantrips and level 1 spells only.`);
+            for (const id of x.spells) if (x.list !== undefined && !inTable(CONTENT.spells, id).classes.includes(x.list)) say(`${inTable(CONTENT.spells, id).name} is not on the ${nice(String(x.list))} spell list.`);
+            const c0 = x.spells.filter((id) => inTable(CONTENT.spells, id).level === 0).length, c1 = x.spells.filter((id) => inTable(CONTENT.spells, id).level === 1).length;
+            if (x.spells.some((id) => inTable(CONTENT.spells, id).level > 1)) say(`${def.name} gives cantrips and level 1 spells only.`);
             if (c0 > sp.cantrips || c1 > sp.level1) say(`${def.name} gives ${sp.cantrips} cantrips and ${sp.level1} level 1 spell.`);
             if (new Set(x.spells).size !== x.spells.length) say(`${def.name}: a spell is chosen twice.`);
             if (x.spells.length && x.ability === undefined) say(`${def.name}: choose its spellcasting ability.`);
@@ -1140,7 +1143,7 @@ export function featChoices(sheet) {
       if (d.repeatable === 'list') { const free = (d.spellPick?.lists ?? []).find((l) => !others.feats.some((x) => x?.id === d.id && x.list === l)); if (free === undefined) return false; e.list = free; }
       return validate({ ...others, feats: [...others.feats, e] }).every((p) => was.has(p));
     }).map((d) => d.id);
-    const def = taken && CONTENT.feats[taken.id], open = [];
+    const def = taken && inTable(CONTENT.feats, taken.id), open = [];
     if (def?.increase && taken.abilities === undefined) open.push('abilities');
     if (def?.proficiencies && (taken.skills ?? []).length + (taken.tools ?? []).length < def.proficiencies.n) open.push('skills');
     if (def?.spellPick) { for (const k of ['list', 'ability']) if (taken[k] === undefined) open.push(k); if ((taken.spells ?? []).length < def.spellPick.cantrips + def.spellPick.level1) open.push('spells'); }
@@ -1153,7 +1156,7 @@ export function featChoices(sheet) {
 const ITEM_ENTRY = ['id', 'item', 'base', 'type', 'spell', 'equipped', 'attuned', 'charges', 'from'];
 // Can the character cast a spell by its own traits or features (an item's Attunement "by a Spellcaster")?
 const castsSpells = (sheet) => classesOf(sheet).some((k) => k.c?.casting && k.level >= (k.c.casting.from ?? 1) && (k.c.casting.cantrips[k.level - 1] > 0 || (k.c.casting.kind === 'pact' ? k.c.casting.slots[k.level - 1] > 0 : k.c.casting.slots[k.level - 1]?.length > 0)))
-  || (Array.isArray(sheet.feats) && sheet.feats.some((x) => CONTENT.feats[x?.id]?.spellPick && Array.isArray(x.spells) && x.spells.length));
+  || (Array.isArray(sheet.feats) && sheet.feats.some((x) => inTable(CONTENT.feats, x?.id)?.spellPick && Array.isArray(x.spells) && x.spells.length));
 // What a character may attune to: the item needs it, and the character meets its prerequisite (SRD "Attunement Prerequisites").
 export function attuneProblem(sheet, def) {
   if (!def.attune) return `${def.name} does not need Attunement.`;
@@ -1172,7 +1175,7 @@ function checkItems(sheet, { armourWords, weaponWords, trainedSuit, multi, who }
     if (!x || typeof x !== 'object' || Array.isArray(x) || Object.keys(x).some((k) => !ITEM_ENTRY.includes(k))) { say('An item is { id, item } with base, type, spell, equipped, attuned, charges or from.'); continue; }
     if (!(typeof x.id === 'string' && /^[a-z0-9]+(-[a-z0-9]+)*$/.test(x.id) && x.id.length <= 12) || keys.has(x.id)) say('Each item has its own short id, like "i1".');
     keys.add(x.id);
-    const def = CONTENT.items[x.item];
+    const def = inTable(CONTENT.items, x.item);
     if (!def) { say(`There is no magic item "${String(x.item)}" in the game.`); continue; }
     const name = itemName(def, x);
     if (x.from !== undefined && !(typeof x.from === 'string' && /^fx\d{1,9}$/.test(x.from))) say(`${name}: from is the id of a lasting effect.`);
@@ -1180,10 +1183,10 @@ function checkItems(sheet, { armourWords, weaponWords, trainedSuit, multi, who }
     // What it is made from.
     if (def.base) {
       const b = itemBase(def, x), want = def.base.weapon ?? def.base.armour;
-      if (!b) say(x.base !== undefined ? `${def.name} can't be made from "${String(x.base)}".` : `Choose what ${def.name} is: ${want === 'any' ? (def.base.weapon ? 'any weapon' : 'any armour') : want === 'melee' ? 'any Melee weapon' : want.map((id) => (CONTENT.weapons[id] ?? CONTENT.armour[id]).name).join(' or ')}.`);
+      if (!b) say(x.base !== undefined ? `${def.name} can't be made from "${String(x.base)}".` : `Choose what ${def.name} is: ${want === 'any' ? (def.base.weapon ? 'any weapon' : 'any armour') : want === 'melee' ? 'any Melee weapon' : want.map((id) => (inTable(CONTENT.weapons, id) ?? inTable(CONTENT.armour, id)).name).join(' or ')}.`);
     } else if (x.base !== undefined) say(`${def.name} is not made from another item.`);
     if (def.variant === 'damageType' ? !DAMAGE_TYPES.includes(x.type) : x.type !== undefined) say(def.variant === 'damageType' ? `Choose the damage type of ${def.name}.` : `${def.name} has no damage type to choose.`);
-    if (def.variant === 'spell' ? !CONTENT.spells[x.spell] : x.spell !== undefined) say(def.variant === 'spell' ? `Name the spell on the ${def.name}.` : `${def.name} holds no spell.`);
+    if (def.variant === 'spell' ? !inTable(CONTENT.spells, x.spell) : x.spell !== undefined) say(def.variant === 'spell' ? `Name the spell on the ${def.name}.` : `${def.name} holds no spell.`);
     if (x.charges !== undefined && !(def.charges && Number.isInteger(x.charges) && x.charges >= 0 && x.charges <= def.charges.max)) say(def.charges ? `${name} has 0 to ${def.charges.max} charges.` : `${name} has no charges.`);
     // Worn or held.
     if (x.equipped === true && def.wear !== 'carried') (worn[def.wear] ??= []).push(name);
@@ -1194,19 +1197,19 @@ function checkItems(sheet, { armourWords, weaponWords, trainedSuit, multi, who }
       if (why) say(why); else attuned.push(x.item);
     }
   }
-  if (sheet.armour && worn.armour) say(`It wears ${CONTENT.armour[sheet.armour]?.name ?? 'armour'} and ${worn.armour[0]}: one suit of armour at a time.`);
+  if (sheet.armour && worn.armour) say(`It wears ${inTable(CONTENT.armour, sheet.armour)?.name ?? 'armour'} and ${worn.armour[0]}: one suit of armour at a time.`);
   if (sheet.shield && !sheet.shieldStowed && worn.shield) say(`It holds a Shield and ${worn.shield[0]}: one Shield at a time.`);
   const WORDS = { feet: 'pair of footwear', hands: 'pair of gloves or gauntlets', wrists: 'pair of bracers', armour: 'suit of armour', head: 'item of headwear', cloak: 'cloak', shield: 'Shield' };
   for (const [k, list] of Object.entries(worn)) if (WEAR_ONE.includes(k) && list.length > 1) say(`One ${WORDS[k]} at a time: ${list.join(' and ')}.`);
   if ((worn.orbit ?? []).length > ORBIT_MAX) say(`Up to ${ORBIT_MAX} Ioun Stones orbit a head at once.`);
   if (attuned.length > attuneMax(sheet)) say(`A creature is attuned to ${attuneMax(sheet)} magic items at most; ${attuned.length} are marked attuned.`);
   const twice = attuned.find((id, i) => attuned.indexOf(id) !== i);
-  if (twice) say(`Attuned to two copies of ${CONTENT.items[twice].name}: one at most.`);
+  if (twice) say(`Attuned to two copies of ${inTable(CONTENT.items, twice).name}: one at most.`);
   // The item it will spend its next Short Rest attuning to, or ending its Attunement to.
   const at = sheet.attuning;
   if (at !== undefined) {
     const x = at && typeof at === 'object' && Object.keys(at).every((k) => ['item', 'end'].includes(k)) && (at.end === undefined || typeof at.end === 'boolean') ? sheet.items.find((y) => y?.id === at.item) : null;
-    const def = x && CONTENT.items[x.item];
+    const def = x && inTable(CONTENT.items, x.item);
     if (!def) say('Attuning names an item the character has.');
     else if (at.end) { if (x.attuned !== true) say(`It is not attuned to ${itemName(def, x)}.`); }
     else if (x.attuned === true) say(`It is already attuned to ${itemName(def, x)}.`);

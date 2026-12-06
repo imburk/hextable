@@ -23,8 +23,7 @@ import { emptyCampaign } from './engine/dm.js';
 import { VERSION } from './migrate.js';
 import { partyProblems, seatParty } from './scenario.js';
 import { validate } from './derive.js';
-import { col, gridOf } from './grid.js';
-import { footprint } from './space.js';
+import { col } from './grid.js';
 import { newPlacing, placeAt, placeInRegion, placeWith } from './engine/dm.js';
 
 export const ADVENTURE_FORMAT = 'hextable-adventure';
@@ -792,9 +791,6 @@ export function readAdventureJson(input, opts = {}) {
   if (more) bad.push(`and ${more} more.`);
   return { ok: bad.length === 0, problems: bad, notices, unpacked: { manifest: doc.manifest, data: doc.data, found, pictures } };
 }
-
-// Where a creature's footprint lies, for a caller that wants to draw or count it (the same cells `spawn` would fill).
-export const footprintAt = (map, body, pos) => footprint(body, pos, gridOf(map));
 
 // ---------- a module in a game (stage A2: docs/specs/adventure-module.md, Decisions 7 and 11) ----------
 //   moduleRecord(alias, unpacked, hash)       what `campaign { add }` carries: the module's id, edition, hash, title, credit and level range

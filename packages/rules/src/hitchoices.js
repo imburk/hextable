@@ -18,7 +18,6 @@ import { isWeapon } from './imbue.js';
 import { ownerOf } from './engine/shared.js';
 
 export const HIT_OPTIONS = ['ask', 'crit', 'always', 'never'];
-export const HIT_WHEN = { ask: 'Ask', crit: 'Only on a Critical Hit', always: 'Always', never: 'Never' };
 
 // What an attack must be for a `hit.with` of a spell (Decision 2). The ones the spec lists for later stages (`monk`, `flurry`, `pact`, `this`) fit nothing yet.
 // A Melee weapon is one by the weapon's kind, so a thrown handaxe counts (DEBT C11); an Unarmed Strike is a melee attack made with the body.

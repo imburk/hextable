@@ -17,6 +17,7 @@
 // again rolls the same dice. The history is not part of the game state: it is never saved with the
 // game and never sent to players. Pure: no network, no clock, no randomness.
 import { viewEvents, classify, seenName } from './view.js';
+import { withPartyView } from './vision.js';
 import { learnShops } from './shopids.js';
 import { RESISTANCE } from './reactions.js';
 
@@ -242,7 +243,12 @@ const ACTS = { dash: 'took the Dash action', disengage: 'took the Disengage acti
 // How a formation reads in a step's label (engine/world.js, SHAPES).
 const SHAPE_WORDS = { column: 'in single file', pairs: 'two abreast', line: 'four across', wedge: 'in a wedge', held: 'as they stand' };
 
+// Under the los and light sight rules `classify` and `viewEvents` ask for the party's sight of `after`: described under `withPartyView`,
+// as a view is built, a step works it out once, not once for each creature it names and each viewer it asks (#1401, DEBT T180).
 export function describeStep(action, events, before, after) {
+  return withPartyView(after, () => describeStepOf(action, events, before, after));
+}
+function describeStepOf(action, events, before, after) {
   const prior = before?.tree ?? before;
   // A familiar in a pocket dimension (stage C5c) is in its master's record, not among the creatures.
   const pocketed = (st, id) => { const m = st?.entities?.[action.actor]; return m?.pocket && Object.hasOwn(m.pocket, id) ? m.pocket[id] : null; };
@@ -269,7 +275,11 @@ export function describeStep(action, events, before, after) {
   // it (view.js, classify: one now in a parked place is in neither, and is not named); none of those: null, and players are
   // told nothing of the step (review of #580, L2).
   function shownIds(ids) {
-    return (Array.isArray(ids) ? ids : []).filter((id) => find(id)?.side === 'party' && (classify(after, id) === 'open' || (prior?.entities && classify(prior, id) === 'open')));
+    const party = (Array.isArray(ids) ? ids : []).filter((id) => find(id)?.side === 'party');
+    const now = new Set(party.filter((id) => classify(after, id) === 'open'));
+    // Before the move is another state: its sight is pinned for these asks together, then `after`'s is the pinned one again.
+    const was = prior?.entities ? withPartyView(prior, () => new Set(party.filter((id) => !now.has(id) && classify(prior, id) === 'open'))) : new Set();
+    return party.filter((id) => now.has(id) || was.has(id));
   }
   function names(ids, name, party = false) {
     const list = (party ? shownIds(ids) : Array.isArray(ids) ? ids : []).map(name);
