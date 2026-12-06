@@ -140,6 +140,8 @@ for (const grid of GRIDS) {
     refused(s, /30 ft/, g, { q: 6 + 7, r: 3 });
     refused(s, /already there/, g, { q: 6, r: 3 });
     refused(s, /occupied/, g, { q: 4, r: 4 });
+    // A space within 30 ft of the goblin but 75 ft from the caster, on hexes (on squares every space 30 ft from it is within 60 ft of the caster).
+    if (grid === "hex") refused(s, /reaches 60 ft/, g, { q: 12, r: 3 });
     // Out of range: the second goblin walked off to 70 ft.
     ok(apply(s, { type: "place", actor: h, to: { q: 14, r: 0 } }, DM));
     refused(s, /reaches 60 ft|away/, h, { q: 14, r: 3 });
