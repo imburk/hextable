@@ -324,12 +324,14 @@
     "tests": [
       "packages/client/test/smoke-matrix.test.js"
     ],
-    "smoke": [],
-    "why": "a new smoke pass goes in both scripts/smoke.mjs and smoke.yml (smoke-matrix.test.js)"
+    "smoke": [
+      "base"
+    ],
+    "why": "a new smoke pass goes in both scripts/smoke.mjs and smoke.yml (smoke-matrix.test.js); the runner itself is exercised by any pass, base is the quickest (#1396)"
   },
   {
     "when": [
-      "scripts/smoke/lib.mjs"
+      "scripts/smoke/lib*.mjs"
     ],
     "tests": [],
     "smoke": [
