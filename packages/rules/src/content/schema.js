@@ -267,17 +267,20 @@ export const SKILLS = { acrobatics: 'dex', 'animal-handling': 'wis', arcana: 'in
   persuasion: 'cha', religion: 'int', 'sleight-of-hand': 'dex', stealth: 'dex', survival: 'wis' };
 
 const ID = /^[a-z0-9]+(-[a-z0-9]+)*$/;
-// Dice a record may write: 0 to 999 dice of 1 to 999 sides, and a flat part. No SRD entry, sample-pack entry or test fixture has more than 26 dice
-// or sides past 100; the bound is what three digits say, so a typed record (a DM's `addCharacter`) cannot ask `roll` for millions (#1380).
-const DICE = /^((?:[1-9]\d{0,2}|0)d[1-9]\d{0,2})?([+-]\d+)?$/;
-const isDice = (x) => typeof x === 'string' && x.length > 0 && DICE.test(x);
-// Why a string that looks like dice is not, or '' when that is not the reason: too many dice, or a die with no sides or too many.
+// Dice a record may write: 0 to 999 dice of 1 to 999 sides, and a flat part of at most 999 either way. No SRD entry, sample-pack entry or test fixture has more
+// than 26 dice, sides past 100 or a flat part past 70; the bound is what three digits say, so a typed record (a DM's `addCharacter`) cannot ask `roll` for
+// millions (#1380; the flat part #1407, T178 (4)). `rng.roll` holds the same three numbers a little wider (`ROLL_MOST`).
+const DICE = /^((?:[1-9]\d{0,2}|0)d[1-9]\d{0,2})?([+-]\d{1,3})?$/;
+// Exported for reader.js, which judges dice with this test and no other, so the reader never reads as dice what the checker refuses (#1407, T178 (5)).
+export const isDice = (x) => typeof x === 'string' && x.length > 0 && DICE.test(x);
+// Why a string that looks like dice is not, or '' when that is not the reason: too many dice, a die with no sides or too many, or too large a flat part.
 const diceWhy = (x) => {
-  const m = /^(\d+)d(\d+)/.exec(String(x ?? ''));
-  if (!m) return '';
-  if (+m[1] > 999) return ` (${(+m[1]).toLocaleString('en-US')} dice; the most is 999)`;
-  if (+m[2] < 1) return ' (a die has at least 1 side)';
-  if (+m[2] > 999) return ` (dice of ${(+m[2]).toLocaleString('en-US')} sides; the most is 999)`;
+  const m = /^(?:(\d+)d(\d+))?([+-]\d+)?$/.exec(String(x ?? ''));
+  if (!m || (m[1] === undefined && m[3] === undefined)) return '';
+  if (m[1] !== undefined && +m[1] > 999) return ` (${(+m[1]).toLocaleString('en-US')} dice; the most is 999)`;
+  if (m[1] !== undefined && +m[2] < 1) return ' (a die has at least 1 side)';
+  if (m[1] !== undefined && +m[2] > 999) return ` (dice of ${(+m[2]).toLocaleString('en-US')} sides; the most is 999)`;
+  if (m[3] !== undefined && Math.abs(+m[3]) > 999) return ` (${m[3][0] === '-' ? 'takes off' : 'adds'} ${Math.abs(+m[3]).toLocaleString('en-US')}; the most is 999)`;
   return '';
 };
 const isInt = Number.isInteger;

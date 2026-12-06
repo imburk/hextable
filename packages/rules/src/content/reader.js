@@ -21,7 +21,7 @@
 // weapons, armour, objects and subclasses (task B13, three parts; docs/specs/homebrew-subclasses.md, stage B3).
 import { SPELL_HIT_WITH, SIZES, ABILITIES, ACTION_TIMES, AREA_SHAPES, ARMOUR_CATEGORIES, BONUS_ACTS, BRANCHES, CAST_TIMES, CHOICES, CONDITIONS, CREATURE_TYPES, AFFLICTIONS, STONE_SHAPES, RESIZES, WATERS, WARDS, COMMANDS, CURSES, DAMAGE_TYPES, FEAT_CATEGORIES, FEAT_FEATURES,
   GRANTS, HOOKS, ITEM_CATEGORIES, ITEM_VARIANTS, OPS, RARITIES, REACTION_TRIGGERS, REMAINS, SCHOOLS, SKILLS, SPELL_KINDS, SPELL_ROLLS, STEPS, SUMMON_ENDS, SUMMON_KINDS, SUMMON_ONE, SUMMON_TURNS,
-  TIERS, WEAPON_PROPERTIES, WEAR, WEAR_ONE, MASTERIES, OBJECT_BLOCKS, OBJECT_KINDS, TRIGGERS, USE_TIMES, HP_TAG, WITHIN_TAG, withinOk, isDuration, lintEntry } from './schema.js';
+  TIERS, WEAPON_PROPERTIES, WEAR, WEAR_ONE, MASTERIES, OBJECT_BLOCKS, OBJECT_KINDS, TRIGGERS, USE_TIMES, HP_TAG, WITHIN_TAG, withinOk, isDuration, lintEntry, isDice } from './schema.js';
 // index.js first: it loads effects.js whole (effects.js reached first would meet a cycle through durations.js).
 import { CONTENT } from './index.js';
 import { actionProfile, aimable, BENEFICIAL_CONDITIONS, spellKinds, spellRoll, WORK } from '../effects.js';
@@ -193,8 +193,8 @@ export const SELF_TAG_WORDS = { 'target.prone': 'it is Prone', 'target.unconscio
 // ---------- small helpers ----------
 const isInt = Number.isInteger;
 const isObj = (x) => !!x && typeof x === 'object' && !Array.isArray(x);
-const DICE = /^(\d+d\d+)?([+-]\d+)?$/;
-const isDice = (x) => typeof x === 'string' && x.length > 0 && x.length < 40 && DICE.test(x);
+// Dice are what the checker calls dice (schema.js `DICE`: up to 999 dice of 1 to 999 sides and a flat part up to 999), imported above as `isDice`: a string the
+// checker refuses ("1000d6", "1d8+5000") is "not dice" here too, in the same words (#1407, T178 (5)).
 const MOD_DICE = /^[+-]?\d+d\d+([+-]\d+)?$/;
 const cap = (s, n) => (s.length > n ? `${s.slice(0, n)}…` : s);
 // Author text for display: no control characters, one line, capped.

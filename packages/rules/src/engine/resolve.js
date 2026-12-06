@@ -803,7 +803,9 @@ export function thenFight(s, e, ev, lands, { area = false, target = null, owed =
   try {
     if (area || !target) startEncounter(s, e.pos, ev, undefined, null, opts); else engage(s, e, target, ev, null, opts);
   } catch (err) {
-    if (!(err instanceof RuleError)) throw err;                     // "Nobody is close enough to fight here.": refused before anything changed
+    // "Nobody is close enough to fight here." is refused before anything changed, and is taken as "no fight". Dice `roll` will not throw are refused part way (a turn-start
+    // step of the first creature's turn, after the fight has begun), so that refusal goes on up and `apply` puts the whole action back (#1407, review).
+    if (!(err instanceof RuleError) || err instanceof DiceError) throw err;
   }
 }
 
@@ -2422,12 +2424,11 @@ function spendExtras(s, e, atk0, hit, ev) {
 }
 
 // A weapon's damage dice, rolled as an attack does: counted in the action's work (effects.js `chargeDice`, as a step's are). An attack that would roll more than the work
-// allows, or whose dice `roll` will not throw (a saved game or an import that never went through the checker), is refused as a rule failure naming the attack, so the action
-// changes nothing, the dice seed included, and not stopped half-way with a note (#1380).
+// allows is refused as a rule failure naming the attack, so the action changes nothing, the dice seed included, and not stopped half-way with a note (#1380). Dice `roll` will
+// not throw (a saved game or an import that never went through the checker) are refused by `roll` itself, a RuleError since #1407.
 function damageRoll(s, expr, crit, name = 'That attack') {
   try { chargeDice(expr, crit); return roll(s, expr, { crit }); } catch (err) {
     if (err instanceof WorkLimit) fail(`${name} would roll more than ${WORK.dice.toLocaleString('en-US')} dice, which is more than the engine allows.`);
-    if (err instanceof DiceError) fail(err.message);
     throw err;
   }
 }
