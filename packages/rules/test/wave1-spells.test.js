@@ -135,7 +135,7 @@ test("Heat Metal: 2d8 Fire to the creature holding the object, then a Constituti
   assert.ok(live(s, "heat-metal"), "the spell itself goes on (Concentration, a minute)");
 });
 
-test("Heat Metal: a failed save hands the drop to the DM; a higher slot adds a die; Concentration ending ends the Disadvantage", () => {
+test("Heat Metal: a failed save hands the drop to the DM and gives the Disadvantage (#1367: the DM ends it if the creature could drop the object); a higher slot adds a die; Concentration ending ends the Disadvantage", () => {
   const { s, g } = table();
   s.entities[g].abil.con = 1;                                    // -5
   s.entities[g].hp = s.entities[g].maxHp = 500;
@@ -145,7 +145,8 @@ test("Heat Metal: a failed save hands the drop to the DM; a higher slot adds a d
   assert.equal(dmg.dice.length, 3, "3d8 from a level 3 slot");
   assert.ok(r.events.some((e) => e.type === "save" && e.id === g && !e.success));
   assert.ok(r.events.some((e) => e.type === "manual" && /drops the red-hot object/.test(e.text)), "the DM moves the object");
-  assert.equal(live(s, "heat-metal").parts.length, 0, "a failed save puts no Disadvantage on the engine's books: the DM decides whether it could drop it");
+  // #1367: a failed save gives the Disadvantage too (the engine cannot tell whether the creature could drop the object); the DM ends it on a creature that did (beacon-heat-metal.test.js).
+  assert.deepEqual(live(s, "heat-metal").parts.filter((p) => p.target === g && !p.ended).map((p) => p.modifier.on).sort(), ["attack.roll", "check"]);
   assert.ok(r.events.some((e) => e.type === "manual" && /with a Bonus Action \(the again action\)/.test(e.text)), "the repeat is the caster's again action (#1009), no longer the DM's to roll");
 });
 

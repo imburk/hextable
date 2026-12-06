@@ -5,7 +5,7 @@ import { silentAt } from '../terrain.js';
 import { areaCells } from '../zones.js';
 import { col } from '../grid.js';
 import { unknown } from '../vision.js';
-import { d20Faces, die, negate, roll } from '../rng.js';
+import { d20Faces, die, faceSum, negate, roll } from '../rng.js';
 import { ABILITIES, COMMANDS, DAMAGE_TYPES, OUTSIDERS, SKILLS, STEPS } from '../content/schema.js';
 import { CONTENT, SPELLS } from '../content/index.js';
 import { walk as walkSteps } from '../effects.js';
@@ -13,7 +13,7 @@ import { concentrationLost, effectsOf, endEffect, ON, startEffect, turnKey, useU
 import { apart, FT, submerged } from '../space.js';
 import { canSee, COVER, coverOf, sees } from '../sight.js';
 import { canReact, INSPIRATION, instruction, reactionsOf, RESISTANCE } from '../reactions.js';
-import { bounded, breathOf, conditionDef, conditionName, conditionPhrase, finds, immuneTo, incapacitated, modifiers, speedOf, untrainedGear, wardName } from '../modifiers.js';
+import { bounded, breathOf, conditionDef, conditionName, conditionPhrase, finds, healsMax, immuneTo, incapacitated, modifiers, speedOf, untrainedGear, wardName } from '../modifiers.js';
 import { derive } from '../derive.js';
 import { ask, askDM, castAbilOf, ownerOf, current, dying, fail, hostile, inFight, living, mod, resistLeft, rollDice, rolledOf, up } from './shared.js';
 import { baked, weaponKey } from '../imbue.js';
@@ -309,12 +309,31 @@ const noAmount = (t, amount, what, ev, f) => {
   return true;
 };
 // `f`, from an effect step, is its frame: a spell's healing says which spell (`f.src.spell`), for spellHealed below.
+// Healing at its highest (Beacon of Hope, `{ on: 'healing', op: 'max' }`, #1367: "regains the maximum number of Hit Points possible from any healing"): healing that was rolled (`r` has its dice) counts each
+// die at its highest number, its bonus added as rolled, whatever path rolled it (a spell's or a potion's step, a feature, a Hit Point Die). The faces say so (`max: true`, as Overchannel's do) and a note says it in
+// words. The dice were rolled all the same, so the game's dice run the same whether or not the creature is under it. Healing with no dice (Lay on Hands, a drain, Life Bond's "the same number") is the most it can be already.
+function maximized(s, t, amount, r) {
+  const by = r?.dice?.length ? healsMax(s, t) : null;
+  if (!by) return null;
+  if (Number.isFinite(r.total) && amount < r.total) return null; // the caller already cut it to what the creature can take (features.js: a feature's heal): the most is no more, and the event keeps the true amount (#1367 review)
+  const dice = r.dice.map((d) => (d.drop || d.neg ? d : { sides: d.sides, value: d.sides, max: true }));
+  const top = faceSum(dice) + (r.bonus ?? 0);
+  if (!(top > amount)) return null;
+  return { amount: top, r: { ...r, dice } };
+}
 export function heal(s, t, amount, ev, r = null, f = null) {
   if (noAmount(t, amount, 'Healing', ev, f)) return;
+  const most = maximized(s, t, amount, r);
+  if (most) ({ amount, r } = most);
   const was = Math.max(0, t.hp);
   if (t.hp <= 0) { delete t.cond.unconscious; delete t.cond.stable; t.death = { s: 0, f: 0 }; }
   t.hp = Math.min(t.maxHp, t.hp + amount);
   ev.push({ type: 'heal', target: t.id, amount, hp: t.hp, ...rolledOf(r, amount) });
+  if (most) {
+    const sizes = new Map(); for (const d of r.dice) if (d.max) sizes.set(d.sides, (sizes.get(d.sides) ?? 0) + 1);
+    const b = r.bonus ?? 0, dice = [...sizes].map(([sides, n]) => `${n}d${sides}`).join(' and ');
+    ev.push({ type: 'note', id: t.id, text: `${t.name}'s healing counts every die at its highest: ${dice} at ${faceSum(r.dice)}${b ? `, ${b > 0 ? 'plus' : 'minus'} ${Math.abs(b)}` : ''}, ${amount} Hit Points` });
+  }
   // In a fight a revived creature stays Prone until its turn, when standing costs half its Speed.
   // Outside one, movement isn't budgeted, so it simply gets up.
   if (t.cond.prone && !inFight(s, t.id)) { delete t.cond.prone; ev.push({ type: 'stood', id: t.id }); }

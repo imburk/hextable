@@ -131,11 +131,12 @@ test("Moonbeam: Dim Light fills the 5-foot-radius column and ends with the spell
 });
 
 // ---------- Beacon of Hope ----------
-test("Beacon of Hope: Advantage on Wisdom saves and on Death Saving Throws for the target; assist (the maximum healing is the DM's)", () => {
+// #1367: the maximum healing is the engine's now (`healing: max`), the spell takes up to 20 targets and is auto (beacon-heat-metal.test.js); a cast at one creature is as it was.
+test("Beacon of Hope: Advantage on Wisdom saves and on Death Saving Throws for the target; auto (the maximum healing is the engine's, #1367)", () => {
   const d = SPELLS["beacon-of-hope"].def;
-  assert.equal(d.tier, "assist");
-  assert.deepEqual(d.effects, [{ modifier: { on: "save.wis", op: "advantage" } }, { modifier: { on: "save.death", op: "advantage" } }]);
-  assert.deepEqual(d.target, { creature: {} }, "any number of creatures: the SRD names no count");
+  assert.equal(d.tier, "auto");
+  assert.deepEqual(d.effects, [{ modifier: { on: "save.wis", op: "advantage" } }, { modifier: { on: "save.death", op: "advantage" } }, { modifier: { on: "healing", op: "max" } }]);
+  assert.deepEqual(d.target, { creature: { count: 20 } }, "any number of creatures: the engine's cap of 20, as Animal Shapes");
   assert.deepEqual(lint(d), []);
   assert.ok(!/does not read modifiers/.test(d.text));
   const s = field(["beacon-of-hope"]); foe(s, 5, 5); fight(s, "cleric");
