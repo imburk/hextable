@@ -616,6 +616,63 @@ test("conjure celestial: a hidden caster that walks to different places and move
   });
 });
 
+// ---- Conjure Celestial's lights (#1395): the caster names a light for each creature it sees in the Cylinder, and its player is asked about a creature the Cylinder later moves onto ----
+// A DM-hidden goblin stands where the Cylinder appears, and where it is then moved to (alive / dead / absent). The player (a) names a light for the hidden creature's id, which must be refused in the
+// words an id that names nothing gets, (b) casts with a light for the foe it sees, and (c) moves the Cylinder onto a foe it sees with the hidden creature beside it: one question, about the foe alone.
+const celestialLights = (state) => twin({
+  players: ["Pat"],
+  setup(w) {
+    const s = w.state;
+    for (const id of Object.keys(s.entities)) if (s.entities[id].side !== "party") delete s.entities[id];
+    for (const k of Object.keys(s.map.levels[0].tiles)) s.map.levels[0].tiles[k] = { t: "grass" };
+    w.must({ type: "setting", key: "autoEngage", value: false });
+    for (const [id, q, r] of [["fighter", -8, 0], ["rogue", -8, 1], ["cleric", 0, 0], ["wizard", -8, 2]]) w.must({ type: "place", actor: id, to: { q, r } });
+    Object.assign(s.entities.cleric, { owner: w.ids.Pat, ownerName: "Pat", spells: [...s.entities.cleric.spells, "conjure-celestial"], slots: { 7: 2 }, slotsMax: { 7: 2 }, hp: 900, maxHp: 900 });
+    for (const [name, q] of [["Near", 4], ["Far", 9]]) { w.must({ type: "spawn", monster: "goblin-warrior", at: { q, r: 0 }, name }); Object.assign(byName(w, name), { hp: 900, maxHp: 900, saveBonus: { dex: -100 } }); }
+    w.putIn();                                                   // the hidden creature is made last, so its id is the one the plain world burns
+    w.must({ type: "startEncounter", center: { q: 0, r: 0 }, radius: 1 });
+    turnOf(w, "cleric");
+  },
+  steps: [
+    { by: "Pat", act: (w) => ({ type: "cast", actor: "cleric", spell: "conjure-celestial", slot: 7, hex: { q: 4, r: 0 }, lights: { [w.gid]: "searing" } }), allowError: true },
+    (w) => { assert.equal(w.state.effects.some((x) => x.spell === "conjure-celestial"), false, "a light named for the hidden creature: the cast was refused"); assert.equal(w.state.entities.cleric.slots[7], 2); },
+    { by: "Pat", act: (w) => ({ type: "cast", actor: "cleric", spell: "conjure-celestial", slot: 7, hex: { q: 4, r: 0 }, lights: { [byName(w, "Near").id]: "healing" } }) },
+    (w) => {                                                     // where the creature is: left alone by the cast, still hidden, so the twin is not vacuous
+      const g = byName(w, "Ghost"), fx = w.state.effects.find((x) => x.spell === "conjure-celestial");
+      assert.ok(fx, "the cast went through"); assert.ok(byName(w, "Near").hp > 900 - 1 && fx.zone.last[byName(w, "Near").id] !== undefined, "the foe it sees was bathed in Healing Light");
+      if (!g) return;
+      assert.equal(g.hidden, true, "Ghost is still hidden"); assert.equal(fx.zone.last[g.id], undefined, "and was not bathed");
+    },
+    { by: "Pat", act: { type: "move", actor: "cleric", to: { q: 1, r: 0 } } },
+    { by: "Pat", act: { type: "moveZone", actor: "cleric", to: { q: 9, r: 0 } } },
+    (w) => {                                                     // one question, about the foe the caster sees; nothing about the hidden creature beside it
+      assert.equal(w.state.pending?.ask.target, byName(w, "Far").id, "Pat is asked about the foe the Cylinder moved onto");
+    },
+    { by: "Pat", act: (w) => ({ type: "react", prompt: w.state.pending.n, take: "searing" }) },
+    (w) => {
+      const fx = w.state.effects.find((x) => x.spell === "conjure-celestial"), g = byName(w, "Ghost");
+      assert.equal(w.state.pending, undefined, "no second question"); assert.ok(fx.zone.hexes.includes("9,0")); assert.ok(byName(w, "Far").hp < 900, "Searing Light, as answered");
+      if (!g) return;
+      assert.equal(g.hidden, true); assert.equal(fx.zone.last[g.id], undefined);
+      if (state !== "dead") assert.equal(g.hp, 900, "the hidden creature took nothing");
+    },
+    { by: "Pat", act: { type: "say", as: "fighter", text: "Anything?" } },
+  ],
+}, {
+  hide: (w) => {
+    // It stands where the Cylinder is moved to, beside the foe the caster sees there: the move's question is the one that could name it. The cast's refusal does not depend on where it stands
+    // (its id is refused before the area is looked at).
+    w.must({ type: "spawn", monster: "goblin-warrior", at: { q: 8, r: 0 }, name: "Ghost", hidden: true });
+    const g = byName(w, "Ghost");
+    w.gid = g.id;
+    Object.assign(g, { hp: 900, maxHp: 900, saveBonus: { dex: -100 } });
+    if (state === "dead") Object.assign(g, { hp: 0, dead: true });
+  },
+  plain: (w) => { w.must({ type: "spawn", monster: "goblin-warrior", at: { q: 8, r: 0 }, name: "Burnt", hidden: true }); w.gid = byName(w, "Burnt").id; delete w.state.entities[w.gid]; },
+});
+test("conjure celestial's lights: a light named for a hidden creature is refused as an id that is nothing, and the question about the Cylinder's move names only the foe the caster sees", () => { celestialLights("alive"); });
+test("conjure celestial's lights: a dead hidden creature changes nothing a player is sent", () => { celestialLights("dead"); });
+
 // ---- Flaming Sphere (#786 wave 2): a zone that rolls, and a placed wall's hexes, are never sent ----
 test("flaming sphere: a player's cast with a hidden creature in the area, and the sphere rolled away, are sent the same as with no creature there", () => {
   twin({

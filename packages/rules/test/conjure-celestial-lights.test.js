@@ -256,16 +256,20 @@ test("a monster's cast, as the AI makes it (no `lights`), plays by side and neve
   assert.deepEqual(about(end, "rogue"), ["save", "damage"]);
 });
 
-test("the Cylinder moved onto a hidden creature asks nothing about it", () => {
+test("the Cylinder moved onto a hidden creature and a seen one asks about the seen one alone", () => {
   const s = field();
-  const ghost = foe(s, 8, 0, { hidden: true });
+  const ghost = foe(s, 8, 0, { hidden: true }), seen = foe(s, 8, 1);
   smallFight(s); turnOf(s, "cleric");
   assert.equal(s.entities[ghost].hidden, true);
   ok(apply(s, castAct(), PAT));
   ok(apply(s, { type: "move", actor: "cleric", to: { q: -2, r: 1 } }, PAT));
   const r = ok(apply(s, { type: "moveZone", actor: "cleric", to: { q: 8, r: 0 } }, PAT));
-  assert.equal(s.pending, undefined, "no question");
-  assert.ok(!r.events.some((e) => e.type === "zone" || e.type === "reactionAsked"));
+  assert.deepEqual(r.events.map((e) => e.type), ["reactionAsked"]);
+  assert.equal(s.pending.ask.target, seen, "the question is about the creature the caster sees");
+  const a = ok(apply(s, { type: "react", prompt: s.pending.n, take: "searing" }, PAT));
+  assert.equal(s.pending, undefined, "no question about the hidden one");
+  assert.deepEqual(a.events.filter((e) => e.type === "zone").map((e) => e.id), [seen]);
+  assert.ok(!json(view(s, PAT)).includes(`"${ghost}"`) && !json(viewEvents(a.events, s, PAT)).includes(`"${ghost}"`), "and the player is sent nothing of it");
   assert.equal(s.entities[ghost].hidden, true);
   assert.equal(s.entities[ghost].hp, 500);
 });
