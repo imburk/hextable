@@ -71,7 +71,7 @@ test("the data: Gust of Wind says it disperses gas, lints and reads; no other sp
   no("gust-of-wind", (x) => { x.duration = "instant"; x.concentration = false; }, "instant");
   no("fog-cloud", (x) => { x.terrain.disperses = "gas"; }, "on a cloud, a sphere");
   // The texts no longer leave Gust's dispersal to the DM; the flames stay the DM's.
-  assert.match(d.text, /ends a cloud of gas or fog/);
+  assert.match(d.text, /ends a cloud of gas or fog the line overlaps/);
   assert.match(d.text, /The DM handles the flames/);
   for (const id of CLOUDS) assert.match(SPELLS[id].def.text, /The engine ends it when a Gust of Wind's Line overlaps it/, id);
 });
