@@ -129,6 +129,32 @@ const isHex64 = (h) => typeof h === "string" && /^[0-9a-f]{64}$/.test(h);
 const seatHash = (salt, code) => createHash("sha256").update(String(salt)).update(":").update(String(code)).digest();
 export const DESKS_OFF = "DM desks are not available on this server.";
 const digest = (s) => createHash("sha256").update(String(s)).digest();
+// Seat tokens (#1392). A member's token is a secret only its holder keeps: the table holds `tokenHashes`, the SHA-256 of each token that
+// seats the member (64 hex characters), and that is all a save holds. The token itself is random (192 bits), so a plain hash is enough.
+// While the server runs it also remembers the token it last made for a member or was last shown, as a property of the member that is not
+// enumerable, so it is in no JSON written anywhere (the save, an export, a crash bundle); it is what `welcome` sends. A player has one
+// token. A DM has one too, unless `open` had to seat a device when the server did not hold the token (the table was read from its
+// save and nobody had resumed yet): the device is then given a token of its own and the others keep working, up to
+// TOKEN_HASHES_MAX of them, the one unused longest going first. A sign-out or a reseat replaces them all.
+export const TOKEN_HASHES_MAX = 8;
+const tokenHash = (token) => digest(token).toString("hex");
+const hashesOf = (m) => (Array.isArray(m?.tokenHashes) ? m.tokenHashes : []);
+const remember = (m, token) => { Object.defineProperty(m, "token", { value: token, writable: true, configurable: true, enumerable: false }); };
+// This token and no other seats the member from now on.
+const setToken = (m, token) => { m.tokenHashes = [tokenHash(token)]; remember(m, token); return m; };
+// One more token seats the member; the others still do.
+const addToken = (m, token) => { m.tokenHashes = [...hashesOf(m), tokenHash(token)].slice(-TOKEN_HASHES_MAX); remember(m, token); };
+// A member as a save holds it, made ready for use: a save from before #1392 holds the token itself, which is hashed here, once, and
+// not kept. True when the save held a token and should be written again without it.
+function readToken(m) {
+  const clear = typeof m.token === "string" && m.token ? m.token : null, had = Object.hasOwn(m, "token");
+  delete m.token;
+  const kept = hashesOf(m).filter(isHex64);
+  if (clear !== null && !kept.includes(tokenHash(clear))) kept.push(tokenHash(clear));
+  m.tokenHashes = kept.slice(-TOKEN_HASHES_MAX);
+  if (clear !== null) remember(m, clear);
+  return had;
+}
 // The action journal (journal.js, #659) is told of every accepted action; with none given the calls do nothing.
 const NO_JOURNAL = { setCap() {}, before: () => null, accepted() {}, restored() {}, reset() {}, close() {} };
 // Lazy loading (#662): with `index` (a function giving [{ code, active }], from the files' timestamps) and `loadOne(code)` the tables are
@@ -142,7 +168,7 @@ export function createTables({ load = () => [], save = () => {}, loadHistory = (
   // rolls (an integer rng, as before version 16) unless they also give a key.
   key ??= seed ? () => null : () => randomBytes(32).toString("hex");
   seed ??= () => randomInt(1e9);
-  // code -> { code, state, packs: [{ id, version, hash, data }], members: [{ id, token, name, role, approved }] }
+  // code -> { code, state, packs: [{ id, version, hash, data }], members: [{ id, tokenHashes, name, role, approved }] }
   const tables = new Map();
 
   // Counters kept for this process (never saved): engine exceptions and refusals, by action type. An exception is the engine
@@ -241,15 +267,18 @@ export function createTables({ load = () => [], save = () => {}, loadHistory = (
     if (!Number.isInteger(t.gen) || t.gen < 0) delete t.gen;
     // "Sign out other devices" does not load the desk's archived tables; it counts a generation on the desk. A table read in under an older one
     // (an archived table coming back, or one saved before the sign-out) gets its DM tokens replaced here, before any token is compared with it.
+    // A save from before #1392 holds its members' tokens as they are: they are hashed now and the save is written again without them.
+    let hashed = false;
+    for (const m of Array.isArray(t.members) ? t.members : []) if (m && typeof m === "object" && readToken(m)) hashed = true;
     const stale = typeof t.owner === "string" && desks && (t.gen ?? 0) !== desks.generation(t.owner);      // not `<`: a desk restored from a backup with a lower count must not hide stale tables
-    if (stale) { for (const m of Array.isArray(t.members) ? t.members : []) if (m?.role === "dm") m.token = makeToken(); t.gen = desks.generation(t.owner); }
+    if (stale) { for (const m of Array.isArray(t.members) ? t.members : []) if (m?.role === "dm") setToken(m, makeToken()); t.gen = desks.generation(t.owner); }
     // A reseat code a member holds (dm-desks.md): a salted hash with its expiry. One that is not that shape, or is out of date, is dropped.
     for (const m of Array.isArray(t.members) ? t.members : []) {
       const r = m?.reseat;
       if (r !== undefined && !(r && typeof r.salt === "string" && isHex64(r.hash) && RESEAT_PART.test(r.part) && Number(r.expires) > now())) delete m.reseat;     // a code of the older shape (no part) is dropped: the DM makes another
     }
     engine.migrate(t); t.active ??= now(); tables.set(t.code, t);
-    if (stale) save(t);
+    if (stale || hashed) save(t);
     try { if (t.state && typeof t.state === "object") resyncPacks(t); } catch (err) { console.error(`Table ${t.code}: could not set its packs in the game: ${err.message}`); }     // saved tables may predate the current content ids
     // A table whose dice still come from a 32-bit seed is given a key, once, now: from here on
     // nobody can work its rolls out from the ones they see (rules rng.js). Its undo history is
@@ -496,13 +525,24 @@ export function createTables({ load = () => [], save = () => {}, loadHistory = (
   const worldMessage = (t, warnings) => ({ t: "world", world: t.world ? worldSummary(t.world.data, t.world.hash) : null, ...(t.worldDropped ? { dropped: true } : {}), ...(Array.isArray(warnings) && warnings.length ? { warnings: warnings.slice(0, WORLD_PROBLEMS_SHOWN).map((x) => String(x).slice(0, 300)) } : {}) });
   const tellWorld = (t, warnings) => { for (const m of t.members) if (m.role === "dm" && m.approved) tell(m, worldMessage(t, warnings)); };
   // Only the DM's own welcome names the desk (dm-desks.md); a player's welcome is the same whoever owns the table.
-  const welcome = (t, m) => ({ t: "welcome", role: m.role, userId: m.id, name: m.name, code: t.code, token: m.token, approved: m.approved, ...(m.role === "dm" && typeof t.owner === "string" && { desk: t.owner }) });
-  // The member holding this token, found by comparing every member's token (hashed, so lengths agree) with no early exit.
+  // The token a welcome carries: the one the server holds for the member. When it holds none (the table was read from its save, which has
+  // only hashes, and this member has not shown a token since: only `open` seats anyone without one) the member is given one more.
+  const seatToken = (t, m) => {
+    if (typeof m.token === "string") return m.token;
+    addToken(m, makeToken());
+    save(t);
+    return m.token;
+  };
+  const welcome = (t, m) => ({ t: "welcome", role: m.role, userId: m.id, name: m.name, code: t.code, token: seatToken(t, m), approved: m.approved, ...(m.role === "dm" && typeof t.owner === "string" && { desk: t.owner }) });
+  // The member holding this token, found by comparing the token's hash with every hash of every member, with no early exit.
+  // The token that matched is remembered as the member's (it is the one a welcome to this connection must carry) and its hash
+  // counts as the one used last.
   function memberByToken(t, token) {
     if (!t || typeof token !== "string" || token.length > 256) return undefined;
     const want = digest(token);
-    let found;
-    for (const m of t.members) { const hit = timingSafeEqual(digest(m.token), want); if (hit && !found) found = m; }
+    let found, at = -1;
+    for (const m of t.members) hashesOf(m).forEach((h, i) => { const hit = isHex64(h) && timingSafeEqual(Buffer.from(h, "hex"), want); if (hit && !found) { found = m; at = i; } });
+    if (found) { found.tokenHashes.push(...found.tokenHashes.splice(at, 1)); remember(found, token); }
     return found;
   }
   // Connections the server has closed on purpose (a seat moved, a desk signed out): anything they still send is dropped, so the closing
@@ -529,7 +569,7 @@ export function createTables({ load = () => [], save = () => {}, loadHistory = (
       let closed = 0;
       for (const m of t.members) {
         if (m.role !== "dm") continue;
-        m.token = makeToken();
+        setToken(m, makeToken());
         const old = [...conns(m)].filter((c) => c !== keep);
         closed += old.length;
         dropConns(m, old, SIGNED_OUT);
@@ -611,7 +651,7 @@ export function createTables({ load = () => [], save = () => {}, loadHistory = (
         // here from that one word, never taken from the client.
         const t = { code, state: newGame(seed(), msg.grid === "square" ? { grid: "square" } : undefined), packs: [], members: [], active: now() };
         rekey(t.state);
-        const m = { id: makeId(), token: makeToken(), name: cleanName(msg.name), role: "dm", approved: true };
+        const m = setToken({ id: makeId(), name: cleanName(msg.name), role: "dm", approved: true }, makeToken());
         t.members.push(m);
         if (desks) {
           // The desk is written before the table exists, so a desk that cannot be saved leaves no table behind.
@@ -635,7 +675,7 @@ export function createTables({ load = () => [], save = () => {}, loadHistory = (
         const t = tableFor(String(msg.code ?? "").trim().toUpperCase());
         if (!t) return error("No table has that code. Check it with your DM.", true);
         if (t.members.length >= MAX_MEMBERS) return error("That table is full.", true);
-        const m = { id: makeId(), token: makeToken(), name: cleanName(msg.name), role: "player", approved: false };
+        const m = setToken({ id: makeId(), name: cleanName(msg.name), role: "player", approved: false }, makeToken());
         t.members.push(m);
         save(t);
         sit(t, m);
@@ -668,7 +708,7 @@ export function createTables({ load = () => [], save = () => {}, loadHistory = (
         if (!hit) { if (lockKey) budget.failed("reseatMember", lockKey); return refuse("reseat", RESEAT_REFUSED); }
         tableFor(code);                      // being sat at counts as use
         delete hit.reseat;                   // one use
-        hit.token = makeToken();
+        setToken(hit, makeToken());
         dropConns(hit, [...conns(hit)], SEAT_MOVED);
         save(t);
         sit(t, hit);
@@ -1135,12 +1175,11 @@ export function createTables({ load = () => [], save = () => {}, loadHistory = (
   }
 
   // Who holds this session token at this table, if they have been let in: for requests that do not
-  // come over the socket (fetching and uploading files). Compared in constant time.
+  // come over the socket (fetching and uploading files). Compared by hash, in constant time.
   function member(code, token) {
     const t = tableFor(code, { peek: true });
     if (!t || typeof token !== "string" || token.length < 16 || token.length > 64) return null;
-    const want = Buffer.from(token);
-    const m = t.members.find((x) => { const have = Buffer.from(x.token); return have.length === want.length && timingSafeEqual(have, want); });
+    const m = memberByToken(t, token);
     return m?.approved ? { table: t, member: m } : null;
   }
 

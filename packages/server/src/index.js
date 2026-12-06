@@ -315,6 +315,10 @@ server.on("upgrade", (req, socket) => {
     return;
   }
   const bucket = limits.messageBucket();
+  // A WebSocket ping or pong frame costs a bucket token as a message does; over the budget the connection is told and closed (ws.js).
+  ws.oncontrol = () => { if (bucket.take()) return true; ws.send(JSON.stringify({ t: "error", error: LIMIT_MESSAGE })); ws.close(); return false; };
+  // A peer that stopped reading is closed by ws.js once too much is waiting for it; say so, without saying who (no address, no name).
+  ws.onbacklog = (waiting, limit) => console.error(JSON.stringify({ event: "ws-backlog", at: new Date().toISOString(), table: peer.code, role: peer.role, waiting, limit }));
   let seat = null;                                         // this connection's seat, for `online`
   const peer = { send: (text) => ws.send(text), code: null, role: null, userId: null, approved: false, report: null, at: 0 };
   const session = tables.connect({

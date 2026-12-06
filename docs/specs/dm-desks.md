@@ -7,7 +7,7 @@ A DM today holds a table by one secret, the seat token the browser keeps in `ses
 ## How it works today
 
 - Hosting makes a six-character code and one DM member record: a random id and a 24-byte token (`tables.js`, `host`). Joining does the same for a player, unapproved until the DM lets them in.
-- The token is the only proof of identity. `{t:"resume", code, token}` matches it. Tokens sit in plain text in the table's save file.
+- The token is the only proof of identity. `{t:"resume", code, token}` matches it. The table's save file holds only hashes of the tokens (#1392); a save from before that is hashed when it is read and written again.
 - The server has no list of tables per person. Saves are in `DATA_DIR`, idle tables leave memory after 30 minutes, are archived after 90 days, and return on a join or resume. The table persists; the DM does not.
 - `host` and `join` are limited per address; `resume` is not.
 
