@@ -883,17 +883,23 @@ const GAP_WORDS = { pit: 'a pit', water: 'water', nothing: 'a drop' };
 // cell where it is on the ground and a living creature stands there (`standsIn`, at that ground's height). It is stopped by a wall, a window or a closed door across a step (on the
 // level it rolls from and on the one it rolls onto), by a rise over 5 feet, on squares by a diagonal step past a corner that is too tall or solid, and by a thing that fills its cell (in that order).
 // Changes nothing; every refusal names the obstacle, never a creature (it is judged before any creature beyond it is looked for). Returns { steps: [{ q, r, z, air? }], met }.
-function rollPath(s, fx, to) {
+// It binds the DM too. For a player (`player`), every cell of the way must be one the party has seen, judged as the other aimed handlers judge it (`unseenAt`, the DM's regions; a cell with
+// no tile counts as unseen, since a player's map does not tell no ground from unseen ground: world.js, the shaped walls), and that is asked of each cell before anything there is judged: a
+// cell the party has not seen is refused in the neutral words, whatever stands in it.
+function rollPath(s, fx, to, player = false) {
   const G = gridOf(s.map), B = barriers(s.map), name = fx.name, o = fx.zone.origin;
   let at = { q: o.q, r: o.r }, z = o.z ?? 0, lvl = under(s.map, { q: o.q, r: o.r, z })?.level.id ?? null, air = 0, gapKind = null, met = null;
   const steps = [];
   const barred = (sf, h) => (sf ? B.solid(sf.level.id, h) : false);
+  const unsent = (h) => !hasColumn(s.map, h) || unseenAt(s.map, landing(s.map, h, z) ?? { q: h.q, r: h.r, z });
   // Why the sphere cannot go from `a` into `b`, in words, or { look }: what it finds there.
   const judge = (a, b) => {
+    if (player && unsent(b)) return { why: `Pick a place the party has seen for ${name}.` };
     const look = rollOnto(s.map, b, z), lv2 = look.ground?.level.id;
     const wall = rollBarrier(s, G, lvl, a, b) ?? (lv2 !== undefined && lv2 !== lvl ? rollBarrier(s, G, lv2, a, b) : null);
     if (wall) return { why: `${name} can't roll through ${wall}: it goes over barriers up to ${ROLL_CLIMB} feet tall.` };
     if (look.rise !== undefined) return { why: `${name} can't roll up a rise of ${look.rise} feet: it goes over barriers up to ${ROLL_CLIMB} feet tall.` };
+    if (G.kind === 'square' && player && G.beside(a, b).some(unsent)) return { why: `Pick a place the party has seen for ${name}.` };      // a corner the party has not seen is not judged for a player
     if (G.kind === 'square' && G.beside(a, b).some((c) => { const k = rollOnto(s.map, c, z); return k.rise !== undefined || barred(k.ground, c); })) return { why: `${name} can't cut that corner: what stands there is too tall to roll over.` };
     if (barred(look.ground, b)) { const th = s.map.objects.find((x) => x.level === lv2 && !objectSegment(x, G) && objectBlocks(x, 'move') && G.dist(x.at, b) === 0); const def = th && objectDef(th); return { why: `${name} can't roll through ${def && !def.states[th.state]?.hidden ? `the ${def.name.toLowerCase()}` : 'what fills that space'}.` }; }
     return { look };
@@ -947,9 +953,12 @@ export const handlers = {
     const feet = G.dist(z.origin, to) * FT;
     feet > 0 || fail(`${fx.name} is there already.`);
     feet <= z.move || fail(`That is ${feet} ft. ${fx.name} rolls ${z.move} ft.`);
+    // A player names a place the party has seen (as every aimed handler asks; no tile is unseen to a player), before the ground there is judged. The DM is not held to it.
+    const player = ctx.role !== 'dm';
+    if (player && (!hasColumn(s.map, to) || unseenAt(s.map, landing(s.map, to, z.origin.z) ?? { q: to.q, r: to.r, z: z.origin.z }))) fail(`Pick a place the party has seen for ${fx.name}.`);
     landing(s.map, to, z.origin.z) || fail("There's nothing there to roll on.");
     need(s, e, 'bonus');                                 // before the path: a refusal for want of a Bonus Action is the same whatever stands in the way
-    const { steps, met } = rollPath(s, fx, to);
+    const { steps, met } = rollPath(s, fx, to, player);
     if (s.encounter) s.encounter.budget.bonus--;
     const from = { ...z.origin }, last = steps.at(-1);
     // Where the zone has been on the way (`zone.touch`): each cell it rolled through on the ground, as it was laid out there; over a gap it is in the air and touches nothing.

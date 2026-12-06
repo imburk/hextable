@@ -124,6 +124,34 @@ for (const grid of GRIDS) {
     assert.deepEqual(sphere(u), { ...along(grid, 3), z: 0 });
   });
 
+  test(`${grid}: a player's roll into a room the party has not explored is refused in the same words whatever stands there (nothing, a wall, a pit, a rise, water, a closed door); the DM's is judged`, () => {
+    // The room is every cell from column 2 east, or (`strip`) only columns 2 and 3, so that the place named is one the party has seen and only the way crosses the room.
+    const dark = (s, strip = false) => { s.map.regions.push({ id: "hid", name: "Hid", level: "g", hexes: Object.keys(s.map.levels[0].tiles).filter((k) => { const q = Number(k.split(",")[0]); return q >= 2 && (!strip || q <= 3); }), revealed: false }); return s; };
+    const rooms = {
+      empty: {},
+      wall: { walls: [{ id: "w", level: "g", a: [17.5, -80], b: [17.5, 80], kind: "wall" }] },
+      pit: { stripe: (q) => (q >= 3 && q <= 5 ? { t: "grass", h: -10 } : null) },
+      rise: { stripe: (q) => (q === 3 ? { t: "grass", h: 10 } : null) },
+      water: { stripe: (q) => (q >= 3 && q <= 5 ? { t: "water", depth: 10 } : null) },
+      door: { objects: [{ id: "d", def: "door-wooden", level: "g", at: along(grid, 2), seg: { a: LINE.a, b: LINE.b }, state: "closed" }] },
+      hole: { stripe: (q) => (q === 3 ? undefined : null) },
+    };
+    const said = new Set();
+    for (const [kind, room] of Object.entries(rooms)) for (const strip of [false, true]) {
+      const s = dark(yard(grid, room), strip), before = JSON.stringify(s);
+      const r = roll(s, along(grid, 5), PAT);
+      assert.ok(!r.ok, `${kind}${strip ? " (strip)" : ""}`);
+      said.add(r.error);
+      assert.equal(JSON.stringify(s), before, `${kind}: nothing changed`);
+      // Short of the room, on ground the party has seen, the same player's roll goes.
+      ok(roll(s, along(grid, 1), PAT));
+    }
+    assert.deepEqual([...said], ["Pick a place the party has seen for Flaming Sphere."], "one answer, whatever is in the room");
+    // The DM is not held to what the party has seen; the ground binds the DM all the same.
+    refused(dark(yard(grid, rooms.wall)), along(grid, 5), /can't roll through a wall/);
+    ok(roll(dark(yard(grid, rooms.empty)), along(grid, 5)));
+  });
+
   test(`${grid}: a refused roll spends no Bonus Action, and the same roll made after the door is opened goes and replays`, () => {
     const s = yard(grid, { objects: [{ id: "d", def: "door-wooden", level: "g", at: along(grid, 2), seg: { a: LINE.a, b: LINE.b }, state: "closed" }] });
     const bonus = s.encounter.budget.bonus;
