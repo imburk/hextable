@@ -96,7 +96,8 @@ test("Stinking Cloud: a Constitution save at the start of a turn in the cloud, n
   assert.equal(h.cond.poisoned, undefined);
   const sv = SPELLS["stinking-cloud"].def;
   assert.ok(!JSON.stringify(sv.effects).includes('"condition"'));
-  assert.deepEqual(sv.terrain, { obscured: "heavy" }); assert.deepEqual(sv.zone.on, ["turnStart"]);
+  assert.deepEqual(sv.terrain, { obscured: "heavy", gas: true });      // #1364: the cloud is a gas, which a Wind Wall keeps at bay (docs/specs/rules-expansion.md)
+  assert.deepEqual(sv.zone.on, ["turnStart"]);
 });
 
 test("Holy Aura: Advantage on saves and Disadvantage against attacks for the caster and the chosen, only inside the aura", () => {

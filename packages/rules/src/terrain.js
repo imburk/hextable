@@ -7,7 +7,7 @@
 // laid out as the spell's area was, and gone when the effect ends. Movement reads difficultAt()
 // (engine/world.js, moveOptions); sight reads obscuredAt() (sight.js, sees).
 import { boxOf, col, gridOf, squareAround } from './grid.js';
-import { FT, footprint, gap, rise, sizeOf } from './space.js';
+import { FT, footprint, gap, landing, rise, sizeOf } from './space.js';
 
 export const terrainsOf = (s) => (s.effects ?? []).filter((fx) => fx.terrain);
 
@@ -61,13 +61,37 @@ export function costAt(s, from, pos, mover, seen = () => true) {
 export function staleCharges(s, mover, pos) {
   return terrainsOf(s).filter((fx) => fx.line?.stale && fx.terrain.cost && fx.source !== mover.id && footprint(mover, pos, gridOf(s.map)).some((f) => inside(s, fx.terrain, { q: f.q, r: f.r, z: pos.z ?? 0 })));
 }
+// ---------- Wind Wall's gauge, and the gases it keeps at bay (docs/specs/rules-expansion.md, "Build notes: gases kept at bay (#1364)") ----------
+// A wall of wind (`fx.zone.area.wind`, #1355) is read once into a gauge ({ fx, keys: a Set of its columns, tall: its height, base(cell): the ground it stands on there, kept as asked }), which a caller reuses for every step and every
+// cell it judges; building one is the only per-wall work. It lives here, below zones.js, because the obscured read (`obscuredAt`) must ask it and zones.js imports vision.js, which imports this file.
+export function windGauges(s) {
+  const out = [];
+  for (const fx of s.effects ?? []) {
+    if (!fx.zone || fx.zone.area?.wind !== true || !Array.isArray(fx.zone.hexes) || !fx.zone.hexes.length) continue;
+    const memo = new Map(), z0 = fx.zone.origin?.z ?? 0;
+    out.push({ fx, keys: new Set(fx.zone.hexes), tall: fx.zone.area.height ?? FT, base: (cell) => { const k = col(cell); if (!memo.has(k)) memo.set(k, landing(s.map, cell, z0)?.z ?? z0); return memo.get(k); } });
+  }
+  return out;
+}
+// Is a body of `high` feet standing at height `z` in this cell inside the wall (a gauge): the cell is one of its columns, and the body overlaps the wall's span from the ground there up to its height? Each wall binds at its own height only.
+export const windCell = (w, cell, z, high) => { if (!w.keys.has(col(cell))) return false; const base = w.base(cell); return z < base + w.tall && z + high > base; };
+// `terrain.gas` (Fog Cloud, Stinking Cloud, Cloudkill, Incendiary Cloud): a lasting cloud of gas, fog or smoke. "The strong wind keeps fog, smoke, and other gases at bay": it has no effect in a space of a wind wall.
+export const gasTerrain = (fx) => fx.terrain?.gas === true;
+// The wall gauges a gas cloud must be asked against, read once for a whole search or a whole look: null when no gas cloud lasts or no wall stands (so a game with neither pays for one scan of its effects).
+export function gasWalls(s) {
+  if (!terrainsOf(s).some(gasTerrain)) return null;
+  const walls = windGauges(s);
+  return walls.length ? walls : null;
+}
 // How obscured a spell makes this place: 'heavy', 'light' or null. `seeThroughDark` (a viewer with Truesight in range: "You can see in normal and magical Darkness") leaves out what magical
 // Darkness (`terrain.dark`) obscures; fog it does not see through.
-export function obscuredAt(s, pos, seeThroughDark = false) {
+// A gas cloud gives no obscurement in a space of a wind wall (`walls`: the gauges `gasWalls` read, passed by a caller that asks about many places; read here if not): the place is judged at the height it is asked at, as a body one foot high.
+export function obscuredAt(s, pos, seeThroughDark = false, walls) {
   let out = null;
   for (const fx of terrainsOf(s)) {
     const o = fx.terrain.obscured;
     if (!o || (seeThroughDark && fx.terrain.dark) || !inside(s, fx.terrain, pos)) continue;
+    if (gasTerrain(fx) && (walls === undefined ? (walls = gasWalls(s)) : walls)?.some((w) => windCell(w, pos, pos.z ?? 0, 1))) continue;
     if (o === 'heavy') return 'heavy';
     out = 'light';
   }

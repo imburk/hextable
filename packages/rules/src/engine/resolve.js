@@ -157,7 +157,7 @@ function featherFall(s, t, feet, ev, from) {
 // SRD gives no rule for (it is not the mount that is moved): the engine does not move it, and the DM is told.
 // It returns what became of it, for a caller that has to say: 'mount' (a riding creature: the DM is told, nothing moves), 'aloft' (the
 // creature stands on nothing, so no step is found), 'blocked' (a wall, a drop, a creature, or a boundary stops the first step),
-// 'moved'. The step it takes is `forcedStep` (world.js), which the drag of a held creature asks too, before its grappler moves.
+// 'wind' (only a Wind Wall stops the first step: the creature is one the wall keeps out, and the event says so), 'moved'. The step it takes is `forcedStep` (world.js), which the drag of a held creature asks too, before its grappler moves.
 function push(s, t, feet, dir, from, ev) {
   if (mountOf(s, t)) {
     ev.push({ type: 'manual', actor: null, name: 'Mounted combat', partial: true,
@@ -168,10 +168,10 @@ function push(s, t, feet, dir, from, ev) {
   const r0 = riderOf(s, t), was = { ...t.pos };
   let rider = r0, asked = false, fallen = null;
   const square = G.kind === 'square';
-  let left = feet, odd = false, why = 'blocked';
+  let left = feet, odd = false, why = 'blocked', wind = null;
   for (let i = 0; square ? left > 0 : i < Math.floor(feet / FT); i++) {
     const best = forcedStep(s, t, from, sign, left, odd);
-    if (!best.h) { if (best.why === 'aloft') why = 'aloft'; break; }
+    if (!best.h) { if (best.why === 'aloft') why = 'aloft'; else if (best.why === 'wind') { why = 'wind'; wind = best; } break; }
     // The save is made once a step is found (the effect is about to move it).
     if (rider && !asked) { asked = true; if (!staysOn(s, rider, ev)) { fallen = rider; rider = null; } }
     if (square) { const d = G.beside(t.pos, best.h).length > 0; left -= forcedStride(s, t.pos, best.h, odd); if (d) odd = !odd; }
@@ -181,9 +181,13 @@ function push(s, t, feet, dir, from, ev) {
     entered(s, ev, KIT, zonesBefore);                                    // pushed into a zone: it goes off once this effect is done
     stepped(s, ev, KIT, t);                                              // and each 5 feet it is moved through ground that hurts (Spike Growth)
   }
-  if (!path.length) return why;
+  // Wind Wall (#1364): the push stopped in the last space before the wall, as at a solid wall. It is said in plain words that name the wall and the creature it held, never anyone who cast it (a creature the party cannot see is told nothing:
+  // `view.js` leaves out every event that names one).
+  const stopped = () => wind && ev.push({ type: 'note', id: t.id, text: `${wind.wall.name} stops ${t.name}: a ${wind.gas ? 'creature in gaseous form' : 'Small or smaller flyer'} cannot be ${dir === 'toward' ? 'pulled' : 'pushed'} through it.` });
+  if (!path.length) { stopped(); return why; }
   ev.push({ type: 'moved', id: t.id, path, forced: true });
   if (rider) ev.push({ type: 'moved', id: rider.id, path: path.map((h) => ({ ...h })), forced: true });
+  stopped();
   lookAround(s, ev, rider ? [t, rider] : [t]);
   if (fallen && !putOff(s, fallen, t, dir === 'toward' ? 'pulled' : 'pushed', ev, true, was)) {
     carry(s, t);                                                         // nowhere to land: it stays on, carried along

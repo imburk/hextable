@@ -59,7 +59,7 @@ export const spells5 = [
     duration: "10 minutes", concentration: true, ritual: false,
     target: {"area":{"shape":"sphere","size":20}},
     zone: {"on": ["enter", "turnEnd"], "once": "turn", "atCast": true, "drift": {"feet": 10}},
-    terrain: {"obscured": "heavy"},
+    terrain: {"obscured": "heavy", "gas": true},
     effects: [{"save":"con","half":true,"onFail":[{"damage":"5d8","type":"poison"}]}],
     higher: {"slot":{"damage":"1d8"}},
     roll: "save:con",

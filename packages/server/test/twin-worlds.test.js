@@ -5905,6 +5905,50 @@ test("wind wall: a caster the party knew of that hides after the wall is up chan
   assert.ok(!sent.includes('"type":"attack","why":[]'), "neither was rolled as with no wall");
 });
 
+// ---- Wind Wall keeps gases at bay (#1364): a cloud has no effect in a space of a wall, so a creature standing in the wall's spaces is not caught by a Cloudkill cast over it ----
+// The wall (laid by hand, as the cast lays it, by the party's cleric) stands in a region nobody has explored. A hidden creature stands in one of its spaces, and the Cloudkill is cast at that space: a hidden creature the cloud catches is
+// revealed, but this one is in the wall, so it is not caught, not made to save and not revealed. The creature is the one thing that differs: hidden (alive, dead, or taken out of the game), against none. Were the cloud to catch it, the
+// worlds would differ in the save, the reveal and the damage the players are sent. (Tried: with the cast's catch not leaving out the wall's spaces, the alive case is sent a `revealed` event and the plain world is not.)
+const windGas = (state) => ({
+  hide: (w) => {
+    w.must({ type: "spawn", monster: "goblin-warrior", at: { q: 0, r: 0 }, name: "Shade", hidden: true });
+    const g = byName(w, "Shade");
+    Object.assign(g, { hp: 900, maxHp: 900 });
+    if (state === "dead") Object.assign(g, { hp: 0, dead: true });
+    if (state === "gone") delete w.state.entities[g.id];
+  },
+  plain: (w) => { burn(w, { q: 0, r: 0 }); },
+});
+const windGasRun = (state) => {
+  const r = twin({
+    players: ["Pat"],
+    setup(w) {
+      windField(w);
+      const s = w.state, sp = SPELLS["wind-wall"].def;
+      Object.assign(s.entities.wizard, { slots: { 5: 2 }, slotsMax: { 5: 2 } });
+      s.entities.wizard.spells.push("cloudkill");
+      const fx = startEffect(s, { name: "Wind Wall", spell: "wind-wall", source: "cleric", conc: true, duration: "1 minute", level: 3 });
+      fx.parts.push({ target: "cleric", ends: { on: "concentration" } });
+      const path = Array.from({ length: 10 }, (_, i) => ({ q: 0, r: i - 5 }));
+      fx.zone = { area: { ...sp.target.area, wind: true }, on: [], hexes: path.map(H.col), origin: { q: 0, r: -5, z: 0 }, spare: [], steps: structuredClone(sp.effects), src: { name: "Wind Wall" }, last: {} };
+      w.putIn();
+    },
+    steps: [
+      { by: "dm", act: { type: "startEncounter", center: { q: 0, r: 0 }, radius: 7 } },
+      (w) => { while (current(w.state) !== "wizard") w.must({ type: "endTurn", actor: current(w.state) }); },
+      { by: "dm", act: { type: "cast", actor: "wizard", spell: "cloudkill", slot: 5, hex: { q: 0, r: 0 } } },
+      (w) => { const g = byName(w, "Shade"); if (g && !g.dead) assert.equal(g.hidden, true, "a hidden creature in a wall space is not caught by the cloud, so it is not revealed"); },
+      { by: "Pat", act: { type: "say", as: "rogue", text: "Anything?" } },
+    ],
+  }, windGas(state));
+  const sent = JSON.stringify(r.hidden.raw.Pat);
+  assert.ok(!sent.includes("Shade"), "Pat was sent nothing of it");
+  return r;
+};
+for (const state of ["alive", "dead", "gone"]) {
+  test(`wind wall (gas): a creature ${state === "gone" ? "taken out of the game" : state}, hidden in a space of the wall, is not caught by a Cloudkill cast over it: changes nothing a player is sent`, () => { windGasRun(state); });
+}
+
 // ---- Hunter's Mark's Advantage to find its target (#1358; docs/specs/rules-expansion.md, "Build notes: Hunter's Mark finds, Faerie Fire's colour"). The caster's Search counts the higher of its two d20s against the marked
 // creature. A marked creature the party has lost (it hides) is hiding within the caster's sight in one world, unfound even by the higher d20, and in the other is dead or gone from the game: the search's check,
 // with the mark's pair in it, is sent the same, for it is told of whenever the caster holds the mark and never of where the marked creature is. (Tried: with the pair told only when the

@@ -94,6 +94,18 @@ export function expand(dice) {
 }
 
 
+// A Search that holds a mark to find by (Hunter's Mark, #1358) carries `find: { why, mode, roll, total, rolls? }`: its two d20s, one of them the check's own. When the check itself rolled one d20 the event's
+// `dice` shows only that one, so the pair is drawn from `find.rolls` and the die the marked creature's check does not count is set aside, as for any Advantage roll. An event with no `find`, or whose dice
+// already show two d20s, is thrown as it was sent.
+export function checkDice(ev) {
+  const dice = Array.isArray(ev?.dice) ? ev.dice : [], pair = ev?.find?.rolls;
+  if (!Array.isArray(pair) || pair.length !== 2 || dice.filter((d) => d.sides === 20).length !== 1) return dice;
+  const i = dice.findIndex((d) => d.sides === 20), [a, b] = pair, first = ev.find.roll === a;
+  return [...dice.slice(0, i), { sides: 20, value: a, ...(first ? {} : { drop: true }) }, { sides: 20, value: b, ...(first ? { drop: true } : {}) }, ...dice.slice(i + 1)];
+}
+// The words under a check's dice: its total, and for a Search with a mark, the marked creature's total too.
+export const checkSub = (ev) => (ev?.find && ev.find.total !== ev.total ? `${ev.total} · ${ev.find.total} for the marked creature` : `${ev.total}`);
+
 // ---------- titles: who rolled, and what for ----------
 // Every throw carries a title taken from the event that caused it and the events before it in the same update, never
 // from log text. A viewer is shown only what their own view already tells them: a creature the view does not send is
