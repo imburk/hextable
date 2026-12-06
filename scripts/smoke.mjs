@@ -96,6 +96,7 @@ const REGISTRY = {
   followfight: ['followfight'],
   fly: ['fly'],
   leap: ['leap'],
+  findpair: ['findpair'],
   wallpick: ['wallpick'],
   meld: ['meld'],
   menuclose: ['menuclose'],

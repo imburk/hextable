@@ -65,7 +65,7 @@ import { initScenes } from './scenes.js';
 import { initReactionPrompt } from './reactionprompt.js';
 import { initLegendary, creaturesHtml, bindSwitches, selfPlay } from './legendary.js';
 import { initClasses, formOf, formName, skillBonus, isLent, lentList, nice as niceId } from './classes.js';
-import { createDice, MAX_DICE, titleOf, nextSource } from './dice.js';
+import { createDice, MAX_DICE, titleOf, nextSource, checkDice, checkSub } from './dice.js';
 import { createTimeline, paceFor, settle } from './timeline.js';
 import { initLogView, kindOf, stdLine, objectLogWords } from './logview.js';
 import { showSkills } from './pickui.js';
@@ -394,7 +394,7 @@ function throwsOf(state, events) {
     }
     if (!ev.dice?.length) continue;
     const who = ev.type === 'attack' ? ev.actor : ['damage', 'heal', 'tempHp'].includes(ev.type) ? (ev.by !== undefined ? ev.by : actor) : ev.id;
-    const g = { type: ev.type, side: state.entities[who]?.side ?? null, dice: ev.dice, color: colorOf(state, who), from: state.entities[who]?.side === 'party' ? 'bottom' : 'top', label: titleOf(ev, state, was, isDM()) || 'The dice' };
+    const g = { type: ev.type, side: state.entities[who]?.side ?? null, dice: ev.type === 'check' ? checkDice(ev) : ev.dice, color: colorOf(state, who), from: state.entities[who]?.side === 'party' ? 'bottom' : 'top', label: titleOf(ev, state, was, isDM()) || 'The dice' };
     switch (ev.type) {
       case 'attack': g.label += behalf(ev.opportunity ? who : null); g.sub = wallSub(ev); g.mark = ev.crit ? 'crit' : ev.nat === 1 ? 'fumble' : null; break;
       case 'damage': g.sub = `${ev.rolled ?? ev.amount} ${ev.dtype}`; g.key = JSON.stringify([ev.dice, ev.bonus, ev.dtype]); g.to = nm(ev.target); break;
@@ -402,7 +402,7 @@ function throwsOf(state, events) {
       case 'tempHp': g.sub = `${ev.rolled ?? ev.amount}`; break;
       case 'save': g.label += behalf(who); g.sub = `${ev.total}${ev.dc !== undefined ? ` vs DC ${ev.dc}` : ''} · ${ev.success ? 'Saved' : 'Failed'}`; break;
       case 'concentration': g.label += behalf(who); g.sub = `${ev.total} vs DC ${ev.dc} · ${ev.success ? 'Held' : 'Lost'}`; break;
-      case 'check': g.sub = `${ev.total}`; break;
+      case 'check': g.sub = checkSub(ev); break;
       case 'deathSave': g.label += behalf(who); g.sub = `${ev.roll}`; g.mark = ev.roll === 20 ? 'crit' : ev.roll === 1 ? 'fumble' : null; break;
       case 'recharge': g.sub = ev.ready ? 'recharged' : 'not yet'; break;
       case 'joined': g.sub = `${ev.init}`; break;
