@@ -263,7 +263,25 @@ function inScope(m, sit) {
   if (m.scope.tool !== undefined && m.scope.tool !== sit.tool) return false;
   // A save to avoid or end a condition: `sit.conditions` are those the save is about.
   if (m.scope.condition !== undefined && !(sit.conditions ?? []).includes(m.scope.condition)) return false;
+  // A check made to find a creature (#1358, Hunter's Mark) is no part of what `modifiers()` adds up: one Search is rolled against everything hidden, and `finds` says which creatures it is made against with Advantage.
+  if (m.scope.find !== undefined) return false;
   return true;
+}
+// `scope: { find: true }` with `against` (#1358; docs/specs/rules-expansion.md, "Build notes: Hunter's Mark finds, Faerie Fire's colour"): the creatures `e` has Advantage to find when it makes this check
+// (`sit.skill`: the Search action's Perception), as [{ id, name }]: the creature each lasting part is held against and the effect's name. It reads the searcher's own lasting effects and nothing else:
+// not where the marked creature is, whether it hides, lives, or is in play at all, so that what a roll shows of the mark never hangs on a creature the party may not know of.
+export function finds(s, e, sit = {}) {
+  const out = [];
+  for (const src of sources(s, e)) {
+    if (typeof src.against !== 'string') continue;
+    for (const m of src.modifiers) {
+      if (m.on !== 'check' || m.op !== 'advantage' || m.scope?.find !== true) continue;
+      if (m.scope.skill !== undefined && m.scope.skill !== sit.skill) continue;
+      if (!(m.when ?? []).every((tag) => judge(tag, { ...sit, self: e }, s) === true)) continue;
+      out.push({ id: src.against, name: src.name });
+    }
+  }
+  return out;
 }
 
 // The armour a built character wears, from its sheet: the suit named on it, or a worn magic suit's base (a magic suit is

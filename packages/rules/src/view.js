@@ -685,6 +685,9 @@ function zoneRecord(state, fx) {
       if (origin) rec.origin = seenOn(state, level, origin) ? { q: origin.q, r: origin.r, z: origin.z ?? 0 } : { z: surfaces(state.map, parse(hexes[0]))[0]?.z ?? 0 };
     }
     else if (k === 'body') { if (z.body) rec.body = z.body.filter((x) => seenOn(state, level, parse(x))); }
+    // Wall of Fire's burning side (#1360): the band's cells kept in the area (`area.band`), cut as `hexes` are, on the zone's level. Only here, where the zone itself is sent (a wall
+    // none of whose cells is sent has returned above, so no band of it is sent either), and not at all when none of its cells is sent. The side's word (`area.side`) is not sent.
+    else if (k === 'band') { const band = Array.isArray(z.area.band) ? z.area.band.filter((x) => seen.has(x)) : []; if (band.length) rec.band = band; }
     // A drift (Cloudkill, Incendiary Cloud) only for a zone of the party's own creature, known to them: its player chooses the way (#1103). Of anyone else's it would say whose turn moves it.
     else if (k === 'drift' || k === 'due') { if (z[k] !== undefined && state.entities[fx.source]?.side === 'party' && classify(state, fx.source) !== 'hidden') rec[k] = structuredClone(z[k]); }
     else if (z[k] !== undefined) rec[k] = structuredClone(z[k]);
