@@ -3,7 +3,7 @@
 // a fight starts, passes from turn to turn and ends.
 import { noteRuns } from '../todo.js';
 import { gridOf, col } from '../grid.js';
-import { d20Faces, die, rand, roll } from '../rng.js';
+import { d20Faces, DiceError, die, rand, roll } from '../rng.js';
 import { CONTENT, MONSTERS, MONSTER_ACTIONS, SPELLS, summonTemplate, TILES } from '../content/index.js';
 import { leaveForm, takeForm } from '../forms.js';
 import { DAMAGE_TYPES } from '../content/schema.js';
@@ -803,7 +803,9 @@ export function thenFight(s, e, ev, lands, { area = false, target = null, owed =
   try {
     if (area || !target) startEncounter(s, e.pos, ev, undefined, null, opts); else engage(s, e, target, ev, null, opts);
   } catch (err) {
-    if (!(err instanceof RuleError)) throw err;                     // "Nobody is close enough to fight here.": refused before anything changed
+    // "Nobody is close enough to fight here." is refused before anything changed, and is taken as "no fight". Dice `roll` will not throw are refused part way (a turn-start
+    // step of the first creature's turn, after the fight has begun), so that refusal goes on up and `apply` puts the whole action back (#1407, review).
+    if (!(err instanceof RuleError) || err instanceof DiceError) throw err;
   }
 }
 

@@ -280,7 +280,7 @@ const diceWhy = (x) => {
   if (m[1] !== undefined && +m[1] > 999) return ` (${(+m[1]).toLocaleString('en-US')} dice; the most is 999)`;
   if (m[1] !== undefined && +m[2] < 1) return ' (a die has at least 1 side)';
   if (m[1] !== undefined && +m[2] > 999) return ` (dice of ${(+m[2]).toLocaleString('en-US')} sides; the most is 999)`;
-  if (m[3] !== undefined && m[3].length > 4) return ` (${m[3][0] === '-' ? 'takes off' : 'adds'} ${Math.abs(+m[3]).toLocaleString('en-US')}; the most is 999)`;
+  if (m[3] !== undefined && Math.abs(+m[3]) > 999) return ` (${m[3][0] === '-' ? 'takes off' : 'adds'} ${Math.abs(+m[3]).toLocaleString('en-US')}; the most is 999)`;
   return '';
 };
 const isInt = Number.isInteger;

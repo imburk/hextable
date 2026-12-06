@@ -10,6 +10,7 @@ import { derive } from "../src/derive.js";
 import { apply, current, makeEntity } from "../src/engine.js";
 import * as shared from "../src/engine/shared.js";
 import * as rng from "../src/rng.js";
+import { game as portalGame, cast as castCircle } from "./portal-cross.test.js";
 import { newGame } from "../src/scenario.js";
 
 const DM = { role: "dm", userId: "dm" };
@@ -129,6 +130,8 @@ test("DICE: a flat part of up to 999 either way passes; more is refused by the c
   assert.match(lint("+5000"), /\(adds 5,000; the most is 999\)/);
   assert.match(lint("1d8", "1d8+123456"), /die is the dice its damage rolls \(adds 123,456; the most is 999\)/);
   assert.match(lint("1000d6+99999"), /\(1,000 dice; the most is 999\)/, "the count is said first");
+  // Leading zeros are not dice either, but the reason given never contradicts itself ("adds 999; the most is 999"): no reason is given, as for "0999d6".
+  for (const d of ["1d8+0999", "1d8-0005", "0999d6"]) { assert.match(lint(d), /is not dice like 1d8\+3\./, d); assert.doesNotMatch(lint(d), /most is/, d); }
 });
 
 test("a DM-typed record with an over-limit flat part is refused in words by addCharacter and editCharacter, and the game is the same to the byte", () => {
@@ -191,4 +194,66 @@ test("a homebrew dice string over the bound: the checker refuses it and the read
     assert.equal(r.refused, true, bad);
     assert.ok(!r.numbers.some((n) => n.value === bad), `${bad} is not listed among the entry's numbers as dice`);
   }
+});
+
+// ---------- a dice refusal is not taken as "no" by a catch that carries on (review of #1407) ----------
+// `thenFight` (engine/resolve.js) takes a RuleError from starting the fight as "no fight" and carries on. Dice `roll` refuses at the first creature's
+// turn-start step come after the fight has begun: swallowed, they left a fight with no turn begun and frames on the stack. They go on up instead.
+const B = { str: 8, dex: 14, con: 14, int: 10, wis: 12, cha: 18 };
+function ambush(seed, tempHp) {
+  const s = newGame(seed);
+  for (const id of Object.keys(s.entities)) if (s.entities[id].side !== "party") delete s.entities[id];
+  for (const k of Object.keys(s.map.levels[0].tiles)) s.map.levels[0].tiles[k] = { t: "grass" };
+  s.entities.bard = makeEntity(derive({ name: "Bo", class: "bard", level: 5, subclass: "lore", abilities: B, skills: ["performance", "persuasion", "arcana"], spells: ["heroism"] }).record, { id: "bard", kind: "pc", side: "party", pos: { q: 0, r: 0, z: 0 } });
+  ok(apply(s, { type: "setting", key: "autoEngage", value: false }, DM));
+  ok(apply(s, { type: "setting", key: "strikeFirst", value: "all" }, DM));
+  ok(apply(s, { type: "place", actor: "wizard", to: { q: 1, r: 0 } }, DM));
+  ok(apply(s, { type: "place", actor: "fighter", to: { q: -6, r: 0 } }, DM));
+  const g = s.entities[ok(apply(s, { type: "spawn", monster: "goblin-warrior", at: { q: 2, r: 0 } }, DM)).events[0].id];
+  ok(apply(s, { type: "cast", actor: "bard", spell: "heroism", target: "wizard", slot: 1 }, DM));
+  // Heroism's turn-start step, as a saved game that skipped the checker might hold it.
+  const was = JSON.stringify(s.effects), now = was.replace(/"tempHp":"\+0"/, `"tempHp":"${tempHp}"`);
+  if (tempHp !== "+0") assert.notEqual(now, was, "the step was found");
+  s.effects = JSON.parse(now);
+  return { s, hit: () => apply(s, { type: "act", actor: g.id, action: g.actions[0].id, target: "wizard" }, DM) };
+}
+test("a hostile act that starts a fight whose first turn meets refused dice is refused whole: no fight half begun, nothing left on the stack", () => {
+  let tried = 0;
+  for (let seed = 1; seed <= 40 && tried < 3; seed++) {
+    // Only the seeds where the warded wizard acts first reach the step as the fight begins.
+    const plain = ambush(seed, "+0");
+    ok(plain.hit());
+    if (!plain.s.encounter || current(plain.s) !== "wizard") continue;
+    tried++;
+    for (const bad of ["1d5000", "+5000"]) {
+      const { s, hit } = ambush(seed, bad);
+      const before = JSON.stringify(s);
+      let r;
+      assert.doesNotThrow(() => { r = hit(); }, `seed ${seed}`);
+      no(r, bad === "+5000" ? /"\+5000" adds 5,000; the most is 1,000\./ : /"1d5000" has dice of 5,000 sides; the most is 1,000\./);
+      assert.deepEqual(r.events, []);
+      assert.equal(JSON.stringify(s), before, `seed ${seed}, ${bad}: no fight, no stack, the attack not made, the dice where they were`);
+      assert.equal(s.encounter, null);
+      assert.equal(s.stack, undefined);
+    }
+  }
+  assert.ok(tried > 0, "some seed puts the wizard first");
+});
+
+// `through` (engine/crossing.js) tells the DM of a crossing a place will not take and leaves the creature where it stood. A dice refusal inside the
+// arrival is not that. No route to one through checked content was found, so the host's map callback stands in for it here: the refusal goes up, the
+// settle phase treats it as it treats every refusal after the handler is done (a throw, the game put back), and nothing is half-arrived.
+test("a dice refusal inside a portal crossing is not told as 'could not be taken through': it goes up and the game is put back", () => {
+  const s = portalGame();
+  ok(castCircle(s));
+  delete s.parked.tavern;
+  const o = s.map.objects.find((x) => x.def === "portal");
+  ok(apply(s, { type: "place", actor: "fighter", to: { q: o.at.q - 1, r: o.at.r } }, DM));
+  const before = JSON.stringify(s);
+  const ctx = { ...DM, nodeMap: () => { throw new rng.DiceError('"1d5000" has dice of 5,000 sides; the most is 1,000.'); } };
+  assert.throws(() => apply(s, { type: "move", actor: "fighter", to: o.at }, ctx), /settle phase refused an action that had been applied: "1d5000" has dice of 5,000 sides/);
+  assert.equal(JSON.stringify(s), before, "the fighter is where it stood and nothing else changed");
+  // An ordinary refusal there is still told to the DM alone, and the step into the portal stands.
+  const r = ok(apply(s, { type: "move", actor: "fighter", to: o.at }, DM));
+  assert.ok(r.events.some((e) => e.type === "manual" && e.partial && /could not be taken through/.test(e.text)));
 });
