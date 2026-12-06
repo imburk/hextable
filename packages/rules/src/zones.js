@@ -338,7 +338,7 @@ export function shiftZone(s, ev, kit, fx, { hexes, origin, body }, met = null) {
   freeLeavers(s, ev);                                   // a creature the zone has left behind (#1194)
   // The ground or air the same spell changes (Cloudkill's Heavy Obscurement) goes with it: one record of where the area is, not two.
   if (fx.terrain && !fx.terrain.follows && Array.isArray(fx.terrain.hexes) && fx.terrain.hexes.length) { fx.terrain.hexes = hexes.map(col); fx.terrain.origin = { ...origin }; }
-  if (met && !met.dead && (!gasTerrain(fx) || holds(s, fx, met))) fire(s, ev, kit, fx, met, 'rolled');      // a cloud has no effect on one in a space of a wind wall (#1364)
+  if (met && !met.dead) fire(s, ev, kit, fx, met, 'rolled');
 }
 
 // Run what waited for the effect stack to empty.

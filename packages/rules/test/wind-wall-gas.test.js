@@ -10,6 +10,7 @@ import { newGame } from "../src/scenario.js";
 import { newMap } from "../src/map.js";
 import { obscuredAt } from "../src/terrain.js";
 import { canSee } from "../src/sight.js";
+import { partyView } from "../src/vision.js";
 
 const DM = { role: "dm", userId: "dm" };
 const ok = (r) => { assert.ok(r.ok, r.error); return r; };
@@ -272,3 +273,21 @@ test("a push the wall does not stop is as it was: with no wall the Small flyer i
   }
   throw new Error("no seed made it fail the save");
 });
+
+// What the party sees is cached on a signature of everything it depends on (vision.js `signature`): a wind wall that appears or ends changes the fog a party sees, so the signature holds each wall. Without it a foe in the fog on a wall space
+// would stay "seen" (or unseen) from the answer taken before the wall came or went, and a hidden creature could reach players.
+for (const grid of [undefined, "square"]) {
+  test(`${grid ?? "hex"}: the party's view follows the wall: a foe in the fog on a wall space is unseen, then seen once the wall stands, then unseen once it ends (light rule, cached view)`, () => {
+    const { s, gid } = yard({ grid });
+    ok(apply(s, { type: "setting", key: "sight", value: "light" }, DM));
+    put(s, gid, 0, 0); put(s, "rogue", -6, 0);
+    const seen = () => partyView(s).creatures.has(gid);
+    assert.equal(seen(), true, "no cloud: seen");
+    cloud(s, "fog-cloud", { q: 0, r: 0 }, 1);
+    assert.equal(seen(), false, "in the fog");
+    const fx = wall(s);
+    assert.equal(seen(), true, "the wall keeps the fog from its space");
+    ok(apply(s, { type: "endEffect", effect: fx.id }, DM));
+    assert.equal(seen(), false, "the wall has ended: the fog is back");
+  });
+}
