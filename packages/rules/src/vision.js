@@ -83,6 +83,7 @@ export function seesPlace(s, v, pos, rule, sources) {
 // ---------- the party's view ----------
 // Everything partyView depends on, as text: if this is the same, so is the answer.
 function signature(s, rule) {
+  counts.signatures++;
   const m = s.map, parts = [rule, barriers(m).sig, m.levels.map((l) => `${l.id}:${l.z}:${l.light ?? ''}:${Object.keys(l.tiles).length}`).join(),
     m.regions.map((r) => `${r.id}:${r.level}:${r.revealed ? 1 : 0}:${r.light ?? ''}:${r.hexes.length}`).join(), s.settings?.vertical ?? '',
     (s.effects ?? []).filter((fx) => fx.terrain?.obscured || fx.terrain?.light || fx.terrain?.bright || fx.terrain?.dark).map((fx) => `${fx.id}@${fx.terrain.origin ? `${fx.terrain.origin.q},${fx.terrain.origin.r},${fx.terrain.origin.z}` : ''}`).join(),
@@ -98,10 +99,26 @@ function signature(s, rule) {
 const ROOMS = Object.freeze({ rule: 'rooms', n: 0 });
 let serial = 0;                 // each new answer gets a number, so that what is built from it can tell it is new
 const views = new WeakMap();
+// How many times a signature was worked out: for the test that pins what one view costs (view-cost.test.js). Counts only; nothing reads it.
+export const counts = { signatures: 0 };
+// While a view is built (view.js: `playerView`, `viewOwn`, `viewEvents`) the state is not changed, so the party's view of it is
+// worked out once, the first time it is asked for, and every `classify` and `unknown` of that build is given it. Held only for the
+// call, and put back in `finally`, so nothing outlives it (#1391).
+let pinned = null;
+export function withPartyView(s, build) {
+  if (pinned?.s === s) return build();
+  const before = pinned;
+  pinned = { s, pv: null };
+  try { return build(); } finally { pinned = before; }
+}
 // { rule, creatures: Set of ids the party can see, objects: Set of ids of things in view now,
 //   sight: Map of the tiles in someone's line of sight, seen: Map of the tiles someone can make out }
 // For 'rooms', just { rule }.
 export function partyView(s) {
+  if (pinned?.s === s) return (pinned.pv ??= partyViewOf(s));
+  return partyViewOf(s);
+}
+function partyViewOf(s) {
   const rule = sightRule(s);
   if (rule === 'rooms') return ROOMS;
   const sig = signature(s, rule), had = views.get(s);
