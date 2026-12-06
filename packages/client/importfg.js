@@ -17,7 +17,19 @@ import { PREGEN_SHEETS } from './shared/content/index.js';
 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 const MAX_BYTES = 6_000_000;               // the importer reads 4,000,000 characters at most; this only stops a huge file being read at all
-const CHRONICLE_MAX = 8000;
+// The table server refuses any non-map action over this many bytes of JSON (MAX_ACTION_BYTES in packages/server/src/tables.js, 4 * 1024); keep the two equal.
+// The server is not importable from the browser, so the number is repeated here. SLACK leaves room for fields the client adds on the way out.
+export const ACTION_MAX_BYTES = 4096, ACTION_SLACK = 128;
+const CUT_LINE = '\n[cut here: the rest is in the saved text file]';
+const bytes = (a) => new TextEncoder().encode(JSON.stringify(a)).length;
+// The chronicle action for a report, trimmed so the whole action's JSON fits the server's cap. Pure.
+export function fitChronicle(make, text, max = ACTION_MAX_BYTES - ACTION_SLACK) {
+  if (bytes(make(text)) <= max) return make(text);
+  let lo = 0, hi = text.length;
+  while (lo < hi) { const mid = (lo + hi + 1) >> 1; if (bytes(make(text.slice(0, mid) + CUT_LINE)) <= max) lo = mid; else hi = mid - 1; }
+  let cut = lo; const c = text.charCodeAt(cut - 1); if (cut > 0 && c >= 0xd800 && c <= 0xdbff) cut--;      // never split a surrogate pair
+  return make(text.slice(0, cut) + CUT_LINE);
+}
 const cap = (s) => s.replace(/^./, (c) => c.toUpperCase());
 // "level 5 Fighter", or "level 3 Cleric / level 2 Wizard" for a sheet built from several classes (it has `classes`, no `class` or `level`).
 export const builtAs = (sh, up = true) => { const w = (x) => (up ? cap(String(x)) : String(x)); return Array.isArray(sh.classes) && sh.classes.length ? sh.classes.map((c) => `level ${c.level} ${w(c.class)}`).join(' / ') : `level ${sh.level} ${w(sh.class)}`; };
@@ -152,7 +164,7 @@ export function initImport({ act, toast, getState, getSelected, id = 'fgi' }) {
   panel.id = id;
   panel.setAttribute('aria-label', 'Import a Fantasy Grounds character');
   document.body.append(file, panel);
-  let cur = null, pending = null, busy = false, mode = null, dropIds = [], dropWanted = true, queue = [];      // `mode`: { use } for the bring route
+  let cur = null, pending = null, busy = false, mode = null, dropIds = [], dropWanted = true, queue = [], sentAt = 0;      // `mode`: { use } for the bring route
 
   function pick() { file.value = ''; file.click(); }
   file.onchange = async () => {
@@ -252,6 +264,7 @@ export function initImport({ act, toast, getState, getSelected, id = 'fgi' }) {
     },
     // The table refused the sheet: say so in the panel, in the engine's words, and let the DM choose again.
     refused(msg) {
+      if (sentAt && Date.now() - sentAt < 5000 && /too large/i.test(String(msg))) { sentAt = 0; toast('The character is added, but the table refused to keep the import report in the chronicle: it is too long.'); return; }
       if (!pending || panel.hidden) return;
       pending = null; busy = false;
       draw();
@@ -260,17 +273,19 @@ export function initImport({ act, toast, getState, getSelected, id = 'fgi' }) {
     },
     events(events) {
       // The ready-made heroes go one at a time, each after the table has answered the last: act() drops what is sent while beats play.
-      if (queue.length && events.some((ev) => ev.type === 'removed' || ev.type === 'chronicle')) { const next = untouchedStarters(getState()).find((i) => queue.includes(i)); queue = next ? queue.filter((i) => i !== next) : []; if (next) act({ type: 'remove', actor: next }); }
+      if (queue.length && events.some((ev) => ev.type === 'removed')) { const next = untouchedStarters(getState()).find((i) => queue.includes(i)); queue = next ? queue.filter((i) => i !== next) : []; if (next) act({ type: 'remove', actor: next }); }
       if (!pending || panel.hidden) return;
       const done = events.find((ev) => ev.type === pending);
       if (!done) return;
       const name = getState()?.entities[done.id]?.name ?? cur?.character?.name ?? 'The character', was = pending;
       const gone = was === 'spawned' ? untouchedStarters(getState()).filter((i) => dropIds.includes(i)) : [];      // asked for, and still untouched now
-      queue = gone;      // the chronicle entry sent next starts them off (above)
+      queue = gone;
       if (cur) {
         const text = reportText(cur.report, cur.character);
-        act(importEntry(name, text.length > CHRONICLE_MAX ? `${text.slice(0, CHRONICLE_MAX)}\n[cut here: save the report as a file for the rest]` : text));
+        sentAt = Date.now(); act(fitChronicle((t) => importEntry(name, t), text));
       }
+      // The removal starts from the character's own event, whether or not the chronicle entry is sent or refused; each later one waits for the last 'removed' (above).
+      if (queue.length) { const next = untouchedStarters(getState()).find((i) => queue.includes(i)); queue = next ? queue.filter((i) => i !== next) : []; if (next) act({ type: 'remove', actor: next }); }
       close();
       toast(`${name} ${was === 'edited' ? 'was made again from the import' : 'joins the party'}${gone.length ? `; the ${gone.length === 4 ? 'four ' : ''}ready-made hero${gone.length === 1 ? '' : 'es'} ${gone.length === 1 ? 'is' : 'are'} removed` : ''}.`, true);
     },
