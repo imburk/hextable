@@ -253,6 +253,16 @@ export function initImport({ act, toast, getState, getSelected, id = 'fgi' }) {
     q('fgi-add').onclick = () => go(null);
     if (q('fgi-replace')) q('fgi-replace').onclick = () => go(cur.target);
   }
+  // Remove the next untouched ready-made hero in the queue. act() drops what is sent while beats play, so if the hero is still there a little later, ask again.
+  let tries = 0, timer = 0;
+  function pump() {
+    clearTimeout(timer);
+    const next = untouchedStarters(getState()).find((i) => queue.includes(i));
+    if (!next) { queue = []; tries = 0; return; }
+    if (++tries > 30) { queue = []; tries = 0; return; }
+    act({ type: 'remove', actor: next });
+    timer = setTimeout(pump, 800);
+  }
   function close() { panel.hidden = true; pending = null; busy = false; cur = null; mode = null; }
 
   return {
@@ -272,20 +282,20 @@ export function initImport({ act, toast, getState, getSelected, id = 'fgi' }) {
       if (r) { r.textContent = msg; r.hidden = false; r.scrollIntoView({ block: 'nearest' }); }
     },
     events(events) {
-      // The ready-made heroes go one at a time, each after the table has answered the last: act() drops what is sent while beats play.
-      if (queue.length && events.some((ev) => ev.type === 'removed')) { const next = untouchedStarters(getState()).find((i) => queue.includes(i)); queue = next ? queue.filter((i) => i !== next) : []; if (next) act({ type: 'remove', actor: next }); }
+      // The ready-made heroes go one at a time (see pump); a 'removed' event answers the last one at once.
+      if (queue.length && events.some((ev) => ev.type === 'removed')) pump();
       if (!pending || panel.hidden) return;
       const done = events.find((ev) => ev.type === pending);
       if (!done) return;
       const name = getState()?.entities[done.id]?.name ?? cur?.character?.name ?? 'The character', was = pending;
       const gone = was === 'spawned' ? untouchedStarters(getState()).filter((i) => dropIds.includes(i)) : [];      // asked for, and still untouched now
-      queue = gone;
+      queue = gone; tries = 0;
       if (cur) {
         const text = reportText(cur.report, cur.character);
         sentAt = Date.now(); act(fitChronicle((t) => importEntry(name, t), text));
       }
       // The removal starts from the character's own event, whether or not the chronicle entry is sent or refused; each later one waits for the last 'removed' (above).
-      if (queue.length) { const next = untouchedStarters(getState()).find((i) => queue.includes(i)); queue = next ? queue.filter((i) => i !== next) : []; if (next) act({ type: 'remove', actor: next }); }
+      pump();
       close();
       toast(`${name} ${was === 'edited' ? 'was made again from the import' : 'joins the party'}${gone.length ? `; the ${gone.length === 4 ? 'four ' : ''}ready-made hero${gone.length === 1 ? '' : 'es'} ${gone.length === 1 ? 'is' : 'are'} removed` : ''}.`, true);
     },
