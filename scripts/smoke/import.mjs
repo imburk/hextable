@@ -100,6 +100,8 @@ async function importFg(browser, url, label, opts) {
         await waitShown(page, '#fgi', false);
         await wait(page, () => Object.values(window.hextable.state.entities).some((e) => e.name === 'Mira Testwell' && e.sheet?.class === 'cleric'));
         await wait(page, () => window.hextable.state.timeline.some((e) => e.type === 'chronicle' && /Mira Testwell/.test(e.title) && /Divine Order/.test(e.text) && !e.public));
+        const size = await state(page, (S) => { const c = S.timeline.find((e) => e.type === 'chronicle' && /Mira Testwell/.test(e.title)); return new TextEncoder().encode(JSON.stringify({ type: 'chronicle', title: c.title, text: c.text, tags: c.tags })).length; });
+        if (size > 4096) throw new Error(`the chronicle entry is ${size} bytes of JSON: a hosted table refuses an action over 4,096`);
         const sheet = await state(page, (S) => Object.values(S.entities).find((e) => e.name === 'Mira Testwell').sheet);
         if (sheet.subclass !== 'life' || sheet.level !== 5) throw new Error(`sheet: ${JSON.stringify(sheet).slice(0, 200)}`);
       });
