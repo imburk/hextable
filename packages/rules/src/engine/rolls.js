@@ -242,7 +242,7 @@ export function inspireReroll(s, e, ev, { kind, r, mode, total, fails, could = t
   let die = pair ? 0 : lower;
   const counted = mode === 'adv' ? Math.max(...r) : mode === 'dis' ? Math.min(...r) : r[0];
   if (how === 'ask') {
-    const said = pair ? [' (the check\'s own d20)', ` (the second d20, for ${pair.why.join(', ')}: it counts only to find the marked creature)`] : ['', ''];
+    const said = pair ? [' (the check\'s own d20)', ` (the second d20, for ${pair.why.join(', ')}: it counts to find the marked creature)`] : ['', ''];
     const options = two ? [0, 1].map((i) => ({ reaction: `${INSPIRATION}:${i}`, name: `Reroll the ${r[i]}${said[i]}` })) : [{ reaction: INSPIRATION, name: `Reroll the ${r[0]}` }];
     const q = { trigger: 'reroll', roll: kind, rolled: counted, total };
     const a = ownerOf(s, e) ? ask(s, e, q, options) : askDM(s, e, q, options);

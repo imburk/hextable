@@ -6019,7 +6019,7 @@ for (const state of ["dead", "gone"]) for (const [die, take] of [["second", "her
     for (const w of [r.hidden.w, r.plain.w]) assert.equal(w.state.entities.wizard.inspired, undefined, "the reroll was taken and Heroic Inspiration spent");
     const sent = JSON.stringify(r.hidden.raw.Pat).replace(/\\+"/g, '"');
     assert.ok(/"prompt":\{[^\]]*"reaction":"heroic-inspiration:0","name":"Reroll the \d+ \(the check's own d20\)"/.test(sent), "Pat was asked about the check's own d20");
-    assert.ok(/"prompt":\{[^\]]*"reaction":"heroic-inspiration:1","name":"Reroll the \d+ \(the second d20, for Hunter's Mark: it counts only to find the marked creature\)"/.test(sent), "and about the second, in words");
+    assert.ok(/"prompt":\{[^\]]*"reaction":"heroic-inspiration:1","name":"Reroll the \d+ \(the second d20, for Hunter's Mark: it counts to find the marked creature\)"/.test(sent), "and about the second, in words");
     assert.ok((die === "second" ? /"why":"rerolled the second d20 of an ability check \(Hunter's Mark\): \d+, now \d+"/ : /"why":"rerolled an ability check: \d+, now \d+"/).test(sent), "Pat's answer was taken and told");
     assert.ok(/"find":\{[^}]*"rolls":\[\d+,\d+\][^}]*"why":\["Hunter's Mark"\]/.test(sent), "Pat was sent the mark's pair with the check");
     const since = sent.slice(sent.indexOf('"reactionAsked"') - 400);      // from the message that asks: the quarry was in plain view before it hid, so earlier messages name it

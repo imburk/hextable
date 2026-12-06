@@ -77,7 +77,7 @@ for (const grid of GRIDS) {
       assert.equal(q.total, probe.total);
       assert.deepEqual(q.options.map((o) => o.reaction), [FIRST, SECOND], "the two options of a roll with two d20s");
       assert.equal(q.options[0].name, `Reroll the ${probe.find.rolls[0]} (the check's own d20)`);
-      assert.equal(q.options[1].name, `Reroll the ${probe.find.rolls[1]} (the second d20, for Hunter's Mark: it counts only to find the marked creature)`);
+      assert.equal(q.options[1].name, `Reroll the ${probe.find.rolls[1]} (the second d20, for Hunter's Mark: it counts to find the marked creature)`);
       // What Pat is sent of it: the same two options and their words, and nothing that names the marked creature.
       const sent = viewPrompt(s, P);
       assert.deepEqual(sent.options, q.options.map((o) => ({ reaction: o.reaction, name: o.name })));
