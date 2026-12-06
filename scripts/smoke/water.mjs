@@ -1,4 +1,4 @@
-import { scenario, wait, calm, state, open, playSolo, closeMenu, openMenu, tapAt, sleep, spawnNear } from './lib.mjs';
+import { scenario, wait, calm, state, open, playSolo, closeMenu, openMenu, tapAt, sleep, spawnNear, panelTab, waitShown } from './lib.mjs';
 
 // ---------- the DM's water and tide controls (#854, docs/specs/fly-swim-control.md E3) ----------
 // As the DM, in solo: choose cells on the map by tapping, start a tide on them, see it in the list, end turns of a fight until it rises, stop it, and be told why a change is refused.
@@ -7,7 +7,83 @@ const SIZES = [['wide', { viewport: { width: 1280, height: 800 } }], ['phone', {
 const tides = (page) => state(page, (S) => (S.tides ?? []).map((t) => ({ id: t.id, n: t.cells.length, at: t.at, to: t.to })));
 const says = (page) => page.evaluate(() => { const e = document.getElementById('water-says'); return e.hidden ? '' : e.textContent; });
 
+// ---------- a Water Walker goes under and comes up from the Move panel (#1372, DEBT T155 (2)) ----------
+// Solo, a stone table with a pool 20 ft deep; the wizard casts Water Walk on the fighter, who stands on the surface. "Go under" and "Surface" are rows of Move: out of a fight the round trip
+// works; in a fight "Go under" spends the Bonus Action and "Surface" is then greyed with the reason. On a phone the rows are 44 px tall.
+const ID = 'fighter';
+const rowState = (page, id) => page.evaluate((i) => { const b = [...document.querySelectorAll(`#ap-body [data-row="${i}"]`)].find((x) => x.getClientRects().length > 0); if (!b) return null; const r = b.getBoundingClientRect(); return { off: b.getAttribute('aria-disabled') === 'true', why: b.dataset.why ?? '', h: Math.round(r.height), text: b.textContent }; }, id);
+async function walkerSmoke(browser, url) {
+  for (const [tag, opts] of SIZES) {
+    await scenario(`Water Walk: go under and surface at ${tag}`, async (run) => {
+      const touch = !!opts.hasTouch, ctx = await browser.newContext(opts);
+      await ctx.addInitScript(() => { try { if (localStorage.getItem('hextable.seen.ring') === null) localStorage.setItem('hextable.seen.ring', 'true'); } catch { /* storage unavailable */ } });
+      try {
+        const page = await ctx.newPage(); run.watch(page);
+        const z = () => state(page, (S, id) => S.entities[id].pos.z ?? 0, ID);
+        // Out of a fight the row is in Explore (there is no Move group); in a fight it is in Move.
+        const tab = () => state(page, (S) => (S.encounter ? 'move' : 'explore'));
+        const sel = (id) => `#ap-body .ap-sec:not([hidden]) [data-row="${id}"]`;
+        const visit = async () => panelTab(page, await tab());
+        const tapRow = async (id) => { await visit(); await waitShown(page, sel(id)); if (touch) await page.tap(sel(id)); else await page.click(sel(id)); await calm(page); };
+        await run.do('a pool 20 ft deep, Water Walk on the fighter on the surface', async () => {
+          await open(page, url); await playSolo(page); await closeMenu(page);
+          await page.evaluate(async () => {
+            const o = {}; for (let q = -6; q <= 6; q++) for (let r = Math.max(-6, -q - 6); r <= Math.min(6, -q + 6); r++) o[`${q},${r}`] = q >= 1 && q <= 4 ? { t: 'water', depth: 20 } : { t: 'stone' };
+            const { newMap } = await import('./shared/map.js');
+            await window.hextable.act({ type: 'loadMap', map: newMap({ id: 'ww', name: 'Water Walk', starts: [{ q: -3, r: 0 }], levels: [{ id: 'ground', name: 'Ground', z: 0, tiles: o }] }) });
+          });
+          await wait(page, () => window.hextable.state.map.id === 'ww');
+          await page.evaluate(() => { const S = window.hextable.state; for (const id of Object.keys(S.entities)) if (!['fighter', 'wizard'].includes(id)) delete S.entities[id];
+            Object.assign(S.entities.wizard, { pos: { q: -3, r: 1, z: 0 }, hp: 500, maxHp: 500, slots: { 3: 3 }, slotsMax: { 3: 3 } }); S.entities.wizard.spells.push('water-walk');
+            Object.assign(S.entities.fighter, { pos: { q: 2, r: 0, z: 0 }, hp: 500, maxHp: 500 }); S.settings.autoEngage = false; });
+          await page.evaluate(() => window.hextable.act({ type: 'cast', actor: 'wizard', spell: 'water-walk', targets: ['fighter'], slot: 3 }));
+          await wait(page, () => (window.hextable.state.effects ?? []).some((f) => f.spell === 'water-walk'));
+          await page.evaluate((id) => window.hextable.select(id), ID); await calm(page);
+        });
+        await run.do('Move offers "Go under" (and not "Surface"), with the Bonus Action in its words; a phone target is 44 px tall', async () => {
+          await visit(); await waitShown(page, sel('dive'));
+          const d = await rowState(page, 'dive');
+          if (d.off || !/Go under/.test(d.text) || !/Bonus Action/.test(d.text)) throw new Error(JSON.stringify(d));
+          if (touch && d.h < 44) throw new Error(`target ${d.h} px`);
+          if (await rowState(page, 'surface')) throw new Error('Surface on the surface');
+        });
+        await run.do('out of a fight: Go under takes it under the surface, Surface brings it back up', async () => {
+          await tapRow('dive'); await wait(page, () => window.hextable.state.entities.fighter.pos.z < 0);
+          await visit(); await waitShown(page, sel('surface'));
+          if (await rowState(page, 'dive')) throw new Error('Go under while under');
+          await tapRow('surface'); await wait(page, () => (window.hextable.state.entities.fighter.pos.z ?? 0) === 0);
+        });
+        await run.do('in a fight: Go under spends the Bonus Action, and Surface is greyed with the reason', async () => {
+          await closeMenu(page);
+          await page.evaluate(() => { const S = window.hextable.state; window.hextable.act({ type: 'spawn', monster: 'goblin-warrior', at: { q: -6, r: 3 } }); });
+          await wait(page, () => Object.values(window.hextable.state.entities).some((e) => e.side !== 'party'));
+          await page.evaluate(() => { const S = window.hextable.state; for (const e of Object.values(S.entities)) if (e.side !== 'party') Object.assign(e, { hp: 500, maxHp: 500 }); window.hextable.act({ type: 'startEncounter', center: { q: 0, r: 0 }, radius: 8 }); });
+          await wait(page, () => !!window.hextable.state.encounter);
+          for (let i = 0; i < 20; i++) {
+            if (await page.evaluate(() => { const S = window.hextable.state; return S.encounter.order[S.encounter.turn]?.id === 'fighter'; })) break;
+            await calm(page);
+            await page.evaluate(() => { const S = window.hextable.state, id = S.encounter.order[S.encounter.turn]?.id; if (id) window.hextable.act({ type: 'endTurn', actor: id }); });
+            await sleep(200);
+          }
+          await calm(page);
+          const b0 = await state(page, (S) => S.encounter.budget.bonus);
+          await page.evaluate((id) => window.hextable.select(id), ID);
+          await tapRow('dive'); await wait(page, () => window.hextable.state.entities.fighter.pos.z < 0);
+          const b1 = await state(page, (S) => S.encounter.budget.bonus);
+          if (b1 !== b0 - 1) throw new Error(`Bonus Action ${b0} -> ${b1}`);
+          await visit(); await waitShown(page, sel('surface'));
+          const u = await rowState(page, 'surface');
+          if (!u.off || !/already used a Bonus Action/.test(u.text)) throw new Error(JSON.stringify(u));
+          if (touch && u.h < 44) throw new Error(`target ${u.h} px`);
+          if ((await z()) >= 0) throw new Error('not under the surface');
+        });
+      } finally { await ctx.close(); }
+    });
+  }
+}
+
 export default async function water(browser, url) {
+  await walkerSmoke(browser, url);
   for (const [tag, opts] of SIZES) {
     await scenario(`water and tides at ${tag}`, async (run) => {
       const touch = !!opts.hasTouch, ctx = await browser.newContext(opts);
