@@ -331,10 +331,10 @@ export const spells1 = [
     target: {"area": {"shape": "sphere", "size": 20}},
     terrain: {"obscured": "heavy", "gas": true},
     higher: {"slot": {"size": 20}},
-    effects: [{"manual": "Fog Cloud: the sphere of fog is Heavily Obscured, which the engine applies. Cast with a higher slot its radius grows by 20 feet per slot level above 1, which the engine applies. A strong wind (such as Gust of Wind) disperses it: the DM ends the spell."}],
+    effects: [{"manual": "Fog Cloud: the sphere of fog is Heavily Obscured, which the engine applies. Cast with a higher slot its radius grows by 20 feet per slot level above 1, which the engine applies. A Gust of Wind whose Line overlaps the fog disperses it and ends the spell, which the engine applies; whether any other strong wind does is the DM's to judge, who then ends the spell."}],
     roll: "none",
     tier: "assist", checked: true,
-    text: "A 20-foot-radius sphere of fog that is Heavily Obscured while the caster concentrates, up to an hour. The engine lays it out 20 feet wide, and 20 feet more for each slot level above 1; the DM ends it when a strong wind disperses it.",
+    text: "A 20-foot-radius sphere of fog that is Heavily Obscured while the caster concentrates, up to an hour. The engine lays it out 20 feet wide, and 20 feet more for each slot level above 1. The engine ends it when a Gust of Wind's Line overlaps it; the DM ends it for any other strong wind.",
   },
   {
     id: "floating-disk", name: "Floating Disk", source: "SRD 5.2.1",

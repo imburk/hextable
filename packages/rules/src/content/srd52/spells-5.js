@@ -64,7 +64,7 @@ export const spells5 = [
     higher: {"slot":{"damage":"1d8"}},
     roll: "save:con",
     tier: "assist", checked: true,
-    text: "A 20-foot-radius sphere of poisonous fog, Heavily Obscured. Each creature in it makes a Constitution save, taking poison damage on a failure or half on a success; damage grows with higher slots. A creature saves again when the sphere moves into its space and when it enters it or ends its turn there, once per turn. In a fight the sphere moves 10 feet straight away from the caster at the start of each of the caster's turns (out of a fight there are no turns, so it stays put). The DM ends it when a strong wind such as Gust of Wind disperses it.",
+    text: "A 20-foot-radius sphere of poisonous fog, Heavily Obscured. Each creature in it makes a Constitution save, taking poison damage on a failure or half on a success; damage grows with higher slots. A creature saves again when the sphere moves into its space and when it enters it or ends its turn there, once per turn. In a fight the sphere moves 10 feet straight away from the caster at the start of each of the caster's turns (out of a fight there are no turns, so it stays put). The engine ends it when a Gust of Wind's Line overlaps it; the DM ends it for any other strong wind.",
   },
   {
     id: "commune", name: "Commune", source: "SRD 5.2.1",

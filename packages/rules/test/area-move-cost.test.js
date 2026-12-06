@@ -40,7 +40,7 @@ const turnOf = (s, id) => { for (let i = 0; i < 30 && current(s) !== id; i++) ok
 
 test("the entries use `terrain.cost`, lint, and read", () => {
   assert.deepEqual(SPELLS["wall-of-thorns"].def.terrain, { obscured: "heavy", cost: 4 });
-  assert.deepEqual(SPELLS["gust-of-wind"].def.terrain, { cost: 2, toward: true });
+  assert.deepEqual(SPELLS["gust-of-wind"].def.terrain, { cost: 2, toward: true, disperses: "gas" });      // `disperses` added by #1398 (the gust disperses gas clouds): the cost is as it was
   for (const id of ["wall-of-thorns", "gust-of-wind"]) {
     assert.deepEqual(lintEntry("spells", SPELLS[id].def).filter((x) => /terrain/.test(String(x))), [], id);
     assert.match(readEntry("spells", SPELLS[id].def, { pack: "t" }).lines.join(" "), id === "gust-of-wind" ? /2 feet of movement for every 1 foot it moves when the step brings it closer to the caster/ : /4 feet of movement for every 1 foot, walking/, id);
