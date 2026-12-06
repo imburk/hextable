@@ -552,5 +552,17 @@
       "three"
     ],
     "why": "render-three.js draws what a tap on the map picks: #1400 changed it, preflight picked no picking pass and CI smoke pitdepth caught it"
+  },
+  {
+    "when": [
+      "packages/client/fissureaim.js"
+    ],
+    "tests": [
+      "packages/client/test/fissureaim.test.js"
+    ],
+    "smoke": [
+      "fissures"
+    ],
+    "why": "the fissure step of Earthquake's cast is pinned by its smoke pass (taps on the circle's edge, Undo last, Done and Skip at both sizes) and by the unit test of its edge cells (#1408)"
   }
 ]

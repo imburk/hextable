@@ -16,6 +16,7 @@ import { wallsFor, wallAt, wallOptions, stoneWords, wallArg, isWallAim, wallNeed
 import { luckWords, withLuck } from './luck.js';
 import { strikeOf, isWallAttack, wallTarget, wallResult, wallFloat, wallSub, wallable, wallsToHit, wallTapped, wallHovered, hoverWords, hitWallAction, hitWords, wallOk } from './hitwall.js';
 import { againAct, againChoice, againChoiceWhy, againMode, againLine, castsUnaimed, aimSpell, laterSpell, laterTargets, laterWhy, exploredOnly, moveOf, moveHexes, moveWhy, moveEdge, moveWords, moveAct } from './againaim.js';
+import { isFissureSpell, newFissures, fissureEdge, fissureTap, fissureUndo, fissureBegun, fissureArgs, fissureKeys, fissureProblem, fissureWords, mountFissureBar } from './fissureaim.js';
 import { isCubes, cubeMost, cubeTap, looseCubes, cubeArgs, cubeWords } from './cubeaim.js';
 import { wallTap, wallToward, towardArg, wallWords, isWall, isPathWall, hasRing, isRing, pathMost, pathTap, ringCells, shapeArgs, pathWords, ringWords, shapeOptions, isStone, stoneMost, panelFeet, chainTap, chainPanels, stoneArgs, panelKeys, stonePreview, panelWords, rollMode, rollWords, rollAct, rollers, isWard, wardKinds, wardToggle, wardArg, wardWords, wardOptions, reverseOptions } from './wallaim.js';
 import { leapState } from './leapui.js';
@@ -358,6 +359,7 @@ function preview(e, a) {
 const SHAPE_WORDS = { column: 'in single file', pairs: 'two abreast', line: 'four across', wedge: 'in a wedge', held: 'as they stand' };
 let flick = null, closeTray = null, armed = null;
 let bringUi = false;       // #1088: the teleport's destination is marked and waits for who comes (Done / Bring nobody, hintWords)
+let fissureUi = false;       // #1408: Earthquake's centre is marked and its fissures are being named (fissureaim.js; hintWords: Done, with Undo last and Skip beside it)
 let exceptUi = false;       // #934: Plant Growth's aim is marked and waits for its Done (hintWords)
 let owedUi = null, owedWho = [];      // what the hint bar is saying about an Opportunity Attack's movement: 'offer' (to its holder) or 'wait' (to the DM, whose auto-play waits for owedWho)
 let refreshAsk = null;   // set when the DM taps Refresh from sheet or Refresh the party: the next update says what was remade (refresh.js)
@@ -997,12 +999,13 @@ function flyAim(e, hl) {
 // The hint bar's two buttons, put to the words of the movement an Opportunity Attack gave (and back to the aiming ones, 'Cast' and 'Cancel', when it is not that).
 // 44 px high, the size of a thumb: the bar's own are smaller.
 function hintWords(offer, waits) {
-  const go = $('hint-go'), cancel = $('hint-cancel'), big = owedUi || exceptUi || bringUi || mode.kind === 'fly' ? '44px' : '';      // a thumb's size too while a flyer's column is open: Go sends a move
+  const go = $('hint-go'), cancel = $('hint-cancel'), big = owedUi || exceptUi || bringUi || fissureUi || mode.kind === 'fly' ? '44px' : '';      // a thumb's size too while a flyer's column is open: Go sends a move
   go.style.minHeight = cancel.style.minHeight = big;
   cancel.hidden = owedUi === 'wait' || tapUi;       // #1244: the tap hint is a line to read, there is nothing to cancel
   cancel.textContent = owedUi === 'offer' ? forgoLabel : 'Cancel';
-  go.textContent = owedUi === 'offer' ? moveLabel(offer) : owedUi === 'wait' ? giveUpLabel(waits) : exceptUi ? 'Done' : bringUi ? bringLabel(mode.bring?.length ?? 0) : '';
-  if (exceptUi || bringUi) go.hidden = false;
+  go.textContent = owedUi === 'offer' ? moveLabel(offer) : owedUi === 'wait' ? giveUpLabel(waits) : exceptUi || fissureUi ? 'Done' : bringUi ? bringLabel(mode.bring?.length ?? 0) : '';
+  if (exceptUi || bringUi || fissureUi) go.hidden = false;
+  FQ.show(fissureUi, { canUndo: fissureBegun(mode.fiss) });
   if (owedUi === 'offer') go.hidden = mode.kind === 'owed';       // pressed: the next tap on a shaded place is the move
   else if (owedUi === 'wait') go.hidden = false;
 }
@@ -1224,7 +1227,7 @@ function refresh() {
   // selected creature card
   const hl = { selected: selId, turn: enc ? cur : null };
   let hint = '', go = false, multi = null;
-  exceptUi = false; bringUi = false;
+  exceptUi = false; bringUi = false; fissureUi = false;
   choicesNow = e && mine(e) && !ED.on ? choicesFor() : null;
   AP.render(e, mode, { my: !!e && mine(e), full: !!e?.abil });
   breathLine(e);
@@ -1357,6 +1360,12 @@ function refresh() {
             const player = !isDM(), why = laterWhy(S, e, sp, mode.aim, { player });
             if (player && hl.range) hl.range = exploredOnly(S, e, hl.range);
             if (why) { hint = why; go = false; hl.areaBad = true; }
+          }
+          if (!far && isFissureSpell(sp) && aimed && mode.pinned && mode.aim && !mode.again) {       // #1408 (fissureaim.js): the fissures are named on the circle's edge; the circle is shaded, the edge outlined, each band lit as the engine would open it
+            const G = gridOf(S.map), st = (mode.fiss ??= newFissures()), fe = fissureEdge(S, e, sp, mode.aim, G, { player: !isDM() }), bad = fissureProblem(G, fe.cells, st, sp.name, fe.sent);
+            hl.move = [...fe.cells]; hl.range = fe.edge.map(cellKey); hl.area = fissureKeys(st, fe.cells, G);
+            if (bad) hl.areaBad = true;
+            hint = gridWords(fissureWords(sp.name, st, bad), G); go = true; fissureUi = true;
           }
           if (!far && hasExcept(sp) && aimed && mode.pinned) { hint = gridWords(exceptWords(sp.name, mode.except.length), gridOf(S.map)); exceptUi = go; }
           if (hasExcept(sp) && aimed && mode.pinned && mode.except?.length) hl.range = [...(hl.range ?? []), ...mode.except];       // the cells left out, outlined where they sit
@@ -1853,6 +1862,15 @@ function aimTap(hex) {
     pinnedAt = Date.now(); mode.aim = next.aim; mode.toward = next.toward; mode.hoverTo = null; mode.pinned = true;
     return refresh();
   }
+  if (mode.kind === 'spell' && mode.pinned && mode.aim && hex && isFissureSpell(aimOf()) && !mode.again && cellKey(hex) !== cellKey(mode.aim)) {       // #1408: a tap on the circle's edge names a fissure; once one is begun a tap elsewhere does not move the centre
+    const sp = aimOf(), st = (mode.fiss ??= newFissures()), fe = fissureEdge(S, S.entities[selId], sp, mode.aim, gridOf(S.map), { player: !isDM() });
+    if (fissureBegun(st) || fe.edge.some((c) => c.q === hex.q && c.r === hex.r)) {
+      const r = fissureTap(st, hex, fe.edge);
+      aimRefusal = null;
+      if (r.why) toast(r.why); else mode.fiss = r.st;
+      return refresh();
+    }
+  }
   const same = mode.pinned && mode.aim && cellKey(mode.aim) === cellKey(hex);
   if (same && Date.now() - pinnedAt > 400 && waitFor) return confirmDie();
   if (!same) pinnedAt = Date.now();
@@ -2077,8 +2095,12 @@ $('hint-tap').onclick = () => {       // #1244: the foe the hint names, the atta
   if (!t || !e || skipping() || !S.entities[t.foe]) return;
   setMode({ kind: 'spell', id: t.spell, aim: null, keep: false, picked: [t.foe] });
 };
+const FQ = mountFissureBar($('hint'), $('hint-go'), {       // #1408: Undo last takes back the last thing named; Skip casts with none named
+  onUndo: () => { if (mode.fiss && !skipping()) { mode.fiss = fissureUndo(mode.fiss); refresh(); } },
+  onSkip: () => { if (skipping()) return; mode.fiss = newFissures(); confirmDie(); },
+});
 $('hint-go').onclick = () => {
-  if (exceptUi || bringUi) return void confirmDie();       // #934: Done sends the Plant Growth cast with the cells left out      // only the movement an Opportunity Attack gave (Move up to, Give it up): every other confirm is the die's (#750)
+  if (exceptUi || bringUi || fissureUi) return void confirmDie();       // #934: Done sends the Plant Growth cast with the cells left out      // only the movement an Opportunity Attack gave (Move up to, Give it up): every other confirm is the die's (#750)
   if (owedUi === 'offer') return setMode(OWED);
   if (owedUi === 'wait') return owedWho.forEach((id) => act({ type: 'forgoMove', actor: id }));      // the DM gives it up for them; the engine lets the DM
 };
@@ -2102,7 +2124,7 @@ function castAimed() {
     if (isCubes(sp)) { const a = cubeArgs(mode); if (!a) return void (confirming = 0); return act(castAct({ ...a, ...chosen(sp) })); }       // #1111: Fire Storm's cubes
     const shape = shapeArgs(sp, mode);       // #1107: Wind Wall's path, a ring's `ring: true`
     if (!shape) return void (confirming = 0);
-    act(castAct({ hex: mode.aim ?? undefined, ...(hasExcept(sp) ? exceptArg(mode.except ?? [], areaHexes(S, me, sp, mode.aim).map(cellKey)) : {}), ...(isWall(sp) && !isRing(sp, mode) && !isPathWall(sp) ? towardArg(mode) : {}), ...shape, ...(sp.area.choose ? { targets: mode.picked ?? [] } : {}), ...(spare ? { spare } : {}), ...chosen(sp) }));
+    act(castAct({ hex: mode.aim ?? undefined, ...(hasExcept(sp) ? exceptArg(mode.except ?? [], areaHexes(S, me, sp, mode.aim).map(cellKey)) : {}), ...(isWall(sp) && !isRing(sp, mode) && !isPathWall(sp) ? towardArg(mode) : {}), ...shape, ...(sp.area.choose ? { targets: mode.picked ?? [] } : {}), ...(isFissureSpell(sp) && !mode.again ? fissureArgs(mode.fiss) : {}), ...(spare ? { spare } : {}), ...chosen(sp) }));
   }
   else if (isPlaceSpell(aimOf()) && mode.place) act(castAct({ hex: { q: mode.place.q, r: mode.place.r }, ...chosen(aimOf()) }));       // #1097
   else { const sp = aimOf(), one = spellMost(S.entities[selId], sp) <= 1 && !imbueOf(sp); act(castAct({ ...(one ? { target: mode.picked?.[0] } : { targets: mode.picked ?? [] }), ...chosen(sp, mode.picked?.[0] ?? null), ...destArg() })); }
