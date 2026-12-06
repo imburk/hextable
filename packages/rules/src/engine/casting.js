@@ -5,15 +5,15 @@ import { CONTENT, SPELLS } from '../content/index.js';
 import { BRANCHES, CHOICES } from '../content/schema.js';
 import { areaAt, begin, durationAt, laterOf, rangeAt, run, scaleSteps, sharedRolls, targetCount, walk as walkSteps } from '../effects.js';
 import { breakConcentration, castBar, durationMinutes, effectsOf, actsParts, endActs, endEffect, endPart, glyphKnown, endWards, LEAVING, ON, startEffect, thisTurn, turnKey, useUp } from '../durations.js';
-import { bandOf, entered, gasReaches, holds, shiftZone, snapshot, spaceOf, wallWay, waveHit, zonesOf } from '../zones.js';
+import { bandOf, entered, gasReaches, holds, rolls, shiftZone, snapshot, spaceOf, wallWay, waveHit, zonesOf } from '../zones.js';
 import { globesOf, inGlobe, silentAt, windGauges } from '../terrain.js';
-import { apart, apartAt, footprint, FT, gap, ground, hasColumn, landing, overlapAt, sizeOf, under, unseenAt } from '../space.js';
+import { apart, apartAt, footprint, FT, gap, ground, hasColumn, landing, overlapAt, ROLL_CLIMB, ROLL_JUMP, rollOnto, sizeOf, under, unseenAt } from '../space.js';
 import { canSee, hiddenFrom, lightAt } from '../sight.js';
 import { knownAs, objectKnown, seenName, sightRule, tileSent, unknown } from '../vision.js';
 import { canReact, instruction, reactionsOf } from '../reactions.js';
 import { able, ask, BOND_MAX, castAbilOf, control, current, ent, ownerOf, clear, fail, mountOf, riderOf, RuleError, featOf, ft, hostile, inFight, living, magicBar, mod, need, roomForCompanions, spellStats, tellDM, turnBudget, unblocked, up } from './shared.js';
 import { carryPlan, targetable, aimArea, aimObject, aimWall, areaHexes, below, feetLeft, creatureType, creatures, layLine, lineGuarded, lineWay, lookAround, objectShown, panelCells, panelCuts, shellSeen, fitsOn, placeCreature, reveal, roomAt, showPlace, summonCaster, unhide } from './world.js';
-import { barriers, crosses, objectBlocks, objectDef, objectSegment } from '../walls.js';
+import { barriers, crosses, objectBlocks, objectDef, objectSegment, WALL_KINDS } from '../walls.js';
 import { lintMap, MAP_LIMITS } from '../map.js';
 import { boundEffect, resistFailure, savingThrow, settle, slotsFor, spellOffer } from './rolls.js';
 import { timePasses } from './travel.js';
@@ -861,42 +861,115 @@ function driftChosen(s, a, ctx, ev, e) {
   checkEnd(s, ev);
 }
 
+// ---------- the path of a zone that rolls (Flaming Sphere; docs/specs/rules-expansion.md, "Build notes: Flaming Sphere's path (#1373)") ----------
+// What stands across the step from cell `a` to cell `b` on a level, in words, or null: a wall or a window (a rail is a low wall the sphere rolls over; a curtain stops nothing),
+// or a door or other thing on a cell's side that blocks movement now. A secret door not yet found is "a wall", as the players are shown it.
+function rollBarrier(s, G, levelId, a, b) {
+  if (levelId === null || levelId === undefined) return null;
+  const p = G.center(a), q = G.center(b);
+  for (const w of s.map.walls) if (w.level === levelId && WALL_KINDS[w.kind]?.move && w.kind !== 'rail' && crosses(p, q, w.a, w.b)) return w.kind === 'window' ? 'a window' : 'a wall';
+  for (const o of s.map.objects) {
+    if (o.level !== levelId || !objectBlocks(o, 'move')) continue;
+    const seg = objectSegment(o, G), def = objectDef(o);
+    if (seg && crosses(p, q, seg[0], seg[1])) return def.states[o.state]?.hidden ? 'a wall' : `a closed ${def.name.toLowerCase()}`;
+  }
+  return null;
+}
+const GAP_WORDS = { pit: 'a pit', water: 'water', nothing: 'a drop' };
+// The cells a rolling zone goes through from where it is toward `to`, one at a time: each the neighbour nearest `to`; on a tie the first found that it can enter (nothing below
+// stops it there), and if none can, the first found. A cell is judged from the height the sphere rolls at (space.js `rollOnto`): ground within 5 feet up or down is rolled onto
+// (a step or a barrier up to 5 feet tall); a gap (ground more than 5 feet down, water, nothing) is jumped: the sphere keeps the height it left from and meets nobody in the air, and
+// must come down on ground within 5 feet of that height in no more than 10 feet (two cells, a diagonal on squares counted as the roll's 30 feet count it: 5). It stops in the first
+// cell where it is on the ground and a living creature stands there (`standsIn`, at that ground's height). It is stopped by a wall, a window or a closed door across a step (on the
+// level it rolls from and on the one it rolls onto), by a rise over 5 feet, on squares by a diagonal step past a corner that is too tall or solid, and by a thing that fills its cell (in that order).
+// Changes nothing; every refusal names the obstacle, never a creature (it is judged before any creature beyond it is looked for). Returns { steps: [{ q, r, z, air? }], met }.
+// It binds the DM too. For a player (`player`), every cell of the way must be one the party has seen, judged as the other aimed handlers judge it (`unseenAt`, the DM's regions; a cell with
+// no tile counts as unseen, since a player's map does not tell no ground from unseen ground: world.js, the shaped walls), and that is asked of each cell before anything there is judged: a
+// cell the party has not seen is refused in the neutral words, whatever stands in it.
+function rollPath(s, fx, to, player = false) {
+  const G = gridOf(s.map), B = barriers(s.map), name = fx.name, o = fx.zone.origin;
+  let at = { q: o.q, r: o.r }, z = o.z ?? 0, lvl = under(s.map, { q: o.q, r: o.r, z })?.level.id ?? null, air = 0, gapKind = null, met = null;
+  const steps = [];
+  const barred = (sf, h) => (sf ? B.solid(sf.level.id, h) : false);
+  const unsent = (h) => !hasColumn(s.map, h) || unseenAt(s.map, landing(s.map, h, z) ?? { q: h.q, r: h.r, z });
+  // Why the sphere cannot go from `a` into `b`, in words, or { look }: what it finds there.
+  const judge = (a, b) => {
+    if (player && unsent(b)) return { why: `Pick a place the party has seen for ${name}.` };
+    const look = rollOnto(s.map, b, z), lv2 = look.ground?.level.id;
+    const wall = rollBarrier(s, G, lvl, a, b) ?? (lv2 !== undefined && lv2 !== lvl ? rollBarrier(s, G, lv2, a, b) : null);
+    if (wall) return { why: `${name} can't roll through ${wall}: it goes over barriers up to ${ROLL_CLIMB} feet tall.` };
+    if (look.rise !== undefined) return { why: `${name} can't roll up a rise of ${look.rise} feet: it goes over barriers up to ${ROLL_CLIMB} feet tall.` };
+    if (G.kind === 'square' && player && G.beside(a, b).some(unsent)) return { why: `Pick a place the party has seen for ${name}.` };      // a corner the party has not seen is not judged for a player
+    if (G.kind === 'square' && G.beside(a, b).some((c) => { const k = rollOnto(s.map, c, z); return k.rise !== undefined || barred(k.ground, c); })) return { why: `${name} can't cut that corner: what stands there is too tall to roll over.` };
+    if (barred(look.ground, b)) { const th = s.map.objects.find((x) => x.level === lv2 && !objectSegment(x, G) && objectBlocks(x, 'move') && G.dist(x.at, b) === 0); const def = th && objectDef(th); return { why: `${name} can't roll through ${def && !def.states[th.state]?.hidden ? `the ${def.name.toLowerCase()}` : 'what fills that space'}.` }; }
+    return { look };
+  };
+  while (G.dist(at, to) > 0) {
+    const near = G.range(at, 1).filter((h) => G.dist(h, at) === 1).sort((p, q) => G.dist(p, to) - G.dist(q, to));
+    const best = G.dist(near[0], to);
+    let pick = null, why = null;
+    for (const h of near) {
+      if (G.dist(h, to) !== best) break;
+      const j = judge(at, h);
+      if (!j.why) { pick = { h, look: j.look }; break; }
+      why ??= j.why;
+    }
+    if (!pick) fail(why);
+    at = { q: pick.h.q, r: pick.h.r };
+    if (pick.look.gap) {
+      gapKind ??= pick.look.gap;
+      air++;
+      air * FT <= ROLL_JUMP || fail(`${name} can't jump ${GAP_WORDS[gapKind]} more than ${ROLL_JUMP} feet across: it jumps pits up to ${ROLL_JUMP} feet wide.`);
+      steps.push({ q: at.q, r: at.r, z, air: true });
+      continue;
+    }
+    air = 0; gapKind = null;
+    z = pick.look.ground.z; lvl = pick.look.ground.level.id;
+    steps.push({ q: at.q, r: at.r, z });
+    met = living(s).find((t) => standsIn(t, col(at), z, G)) ?? null;
+    if (met) break;
+  }
+  if (air) fail(`${name} can't stop over ${GAP_WORDS[gapKind]}: it jumps across one up to ${ROLL_JUMP} feet wide and comes down on the ground beyond.`);
+  return { steps, met };
+}
+
 export const handlers = {
 
   // { type: 'cast', actor, spell, target? | hex?, slot? }
   cast(s, a, ctx, ev) { castSpell(s, a, ctx, ev, null); },
-  // { type: 'moveZone', actor, to: hex, effect? }: a Bonus Action to roll a zone of the actor's that can move (`zone.move`, Flaming Sphere) up to that many feet, one 5-foot step at a time toward `to`.
-  // It stops in the first space a creature stands in, and that creature takes what the zone does to a creature it rolls into (the save); the engine does not look at the barriers or pits in the way
-  // ("over barriers up to 5 feet tall and pits up to 10 feet wide": the DM judges). Nothing is spent if it is refused.
+  // { type: 'moveZone', actor, to: hex, effect? }: a Bonus Action to roll a zone of the actor's that can move (`zone.move`, Flaming Sphere) up to that many feet, one 5-foot step at a time toward `to`,
+  // along the ground (`rollPath`, #1373): over a step or barrier up to 5 feet tall and across a gap up to 10 feet wide, never through a wall or a closed door. It stops in the first space a creature
+  // stands in, and that creature takes what the zone does to a creature it rolls into (the save); a creature hidden there is revealed (DEBT W45 (8)), and a note says whom it met. Nothing is spent
+  // if it is refused, and every refusal comes before anything changes.
   moveZone(s, a, ctx, ev) {
     const e = ent(s, a.actor); control(s, e, ctx);
     up(e) || fail(`${e.name} is down.`);
     a.drift === undefined || a.drift === true || fail('`drift` is true, to make the drift of a cloud that is due.');
     if (a.drift === true) return driftChosen(s, a, ctx, ev, e);
     const fx = zonesOf(s).find((x) => x.source === e.id && x.zone.move && (a.effect === undefined || x.id === a.effect)) || fail(`${e.name} has nothing to roll.`);
-    if (fx.zone.with === 'move') return movePack(s, a, ev, e, fx);
+    if (!rolls(fx)) return movePack(s, a, ev, e, fx);
     const z = fx.zone, G = gridOf(s.map), to = a.to;
     (to && Number.isInteger(to.q) && Number.isInteger(to.r)) || fail(`Pick where ${fx.name} rolls to.`);
     const feet = G.dist(z.origin, to) * FT;
     feet > 0 || fail(`${fx.name} is there already.`);
     feet <= z.move || fail(`That is ${feet} ft. ${fx.name} rolls ${z.move} ft.`);
-    const ground = landing(s.map, to, z.origin.z) || fail("There's nothing there to roll on.");
-    need(s, e, 'bonus');
+    // A player names a place the party has seen (as every aimed handler asks; no tile is unseen to a player), before the ground there is judged. The DM is not held to it.
+    const player = ctx.role !== 'dm';
+    if (player && (!hasColumn(s.map, to) || unseenAt(s.map, landing(s.map, to, z.origin.z) ?? { q: to.q, r: to.r, z: z.origin.z }))) fail(`Pick a place the party has seen for ${fx.name}.`);
+    landing(s.map, to, z.origin.z) || fail("There's nothing there to roll on.");
+    need(s, e, 'bonus');                                 // before the path: a refusal for want of a Bonus Action is the same whatever stands in the way
+    const { steps, met } = rollPath(s, fx, to, player);
     if (s.encounter) s.encounter.budget.bonus--;
-    // One step at a time, toward the space named (the neighbour nearest it, the first found on a tie): it stops at a creature.
-    const at = { q: z.origin.q, r: z.origin.r }, from = { ...z.origin };
-    let met = null;
-    const passed = [];       // where the zone has been on the way (`zone.touch`): each step's cells, as it was laid out there
-    while (G.dist(at, to) > 0 && !met) {
-      const step = G.range(at, 1).filter((h) => G.dist(h, at) === 1).sort((p, q) => G.dist(p, to) - G.dist(q, to))[0];
-      at.q = step.q; at.r = step.r;
-      met = living(s).find((t) => standsIn(t, col(at), z.origin.z, G)) ?? null;
-      if (fx.touch) { const o = { q: at.q, r: at.r, z: landing(s.map, at, z.origin.z)?.z ?? ground.z }; passed.push({ hexes: areaHexes(s, e, { area: z.area, range: 1 }, o), origin: o }); }
-    }
-    const origin = { q: at.q, r: at.r, z: landing(s.map, at, z.origin.z)?.z ?? ground.z };
+    const from = { ...z.origin }, last = steps.at(-1);
+    // Where the zone has been on the way (`zone.touch`): each cell it rolled through on the ground, as it was laid out there; over a gap it is in the air and touches nothing.
+    const passed = fx.touch ? steps.filter((st) => !st.air).map((st) => { const o = { q: st.q, r: st.r, z: st.z }; return { hexes: areaHexes(s, e, { area: z.area, range: 1 }, o), origin: o }; }) : [];
+    const origin = { q: last.q, r: last.r, z: last.z };
     const hexes = areaHexes(s, e, { area: z.area, range: 1 }, origin);
-    ev.push({ type: 'zoneMoved', fx: fx.id, name: fx.name, by: e.id, from: { q: from.q, r: from.r }, to: { q: at.q, r: at.r }, ...(met ? { met: met.id } : {}) });
-    if (met) reveal(s, met, ev);
+    ev.push({ type: 'zoneMoved', fx: fx.id, name: fx.name, by: e.id, from: { q: from.q, r: from.r }, to: { q: last.q, r: last.r }, ...(met ? { met: met.id } : {}) });
+    if (met) {
+      reveal(s, met, ev);
+      ev.push({ type: 'note', id: met.id, text: `${fx.name} rolled into ${seenName(met)}'s space and stopped there: ${seenName(met)} makes the save` });
+    }
     shiftZone(s, ev, KIT, fx, { hexes, origin }, met);
     if (fx.touch && effectsOf(s).includes(fx)) igniteTouched(s, ev, fx, passed);       // what it rolled over, after what it did to a creature it met
     checkEnd(s, ev);

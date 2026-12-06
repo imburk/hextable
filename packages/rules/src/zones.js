@@ -27,6 +27,10 @@ import { FT, footprint, gap, ground, hasColumn, landing, rise, sizeOf } from './
 import { gasTerrain, gasWalls, windCell, windGauges } from './terrain.js';
 
 export const zonesOf = (s) => effectsOf(s).filter((fx) => fx.zone);
+// Does this zone roll along the ground (Flaming Sphere)? A zone that can move (`zone.move`, feet) and does not move with its caster (`with`, a pack or a Cylinder that
+// goes where it does) rolls: the schema allows `move` without `with` only on a sphere, the key `touch` already reads it so, and no other key is needed to say it.
+// Its roll (engine/casting.js `moveZone`) follows the ground, over a step or barrier up to 5 feet tall and across a gap up to 10 feet wide (space.js `rollOnto`).
+export const rolls = (fx) => !!fx?.zone && fx.zone.move !== undefined && fx.zone.with === undefined;
 
 // An area laid out from a space (`area.space`, Conjure Animals' pack: "every space within 10 feet of the pack"): the space is the footprint of a creature of that size
 // anchored at `origin`, and the area is its own cells and every cell within `area.size` feet of any of them. On hexes a cell is within so many hexes of one of the space's
