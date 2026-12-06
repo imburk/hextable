@@ -352,12 +352,12 @@ export function sees(s, viewer, target, { sources, ignoreHiding = false } = {}) 
   // Merged with stone (Meld into Stone): it sees nothing outside, and nothing of it is visible or otherwise detectable by nonmagical senses (Truesight is the DM's).
   if (viewer.melded || target.melded) return { see: 'no', why: 'merged with stone' };
   const senses = sensesOf(s, viewer), d = apart(s, viewer, target) * FT;
-  if ((senses.blindsight ?? 0) >= d && coverOf(s, viewer, target) !== 'total') return { see: 'yes' };
+  if ((senses.blindsight ?? 0) > 0 && senses.blindsight >= d && coverOf(s, viewer, target) !== 'total') return { see: 'yes' };
   viewer = lift(s, viewer); target = lift(s, target);
   if (has(viewer, 'blinded')) return { see: 'no', why: 'blinded' };
   if (!inViewOf(s.map, viewer, target)) return { see: 'no', why: 'out of sight' };
   // Truesight in range, or a spell that shows the Invisible (See Invisibility: `{ on: 'invisible', op: 'immune' }`, whatever the distance): the Invisible condition, and hiding, hide nothing.
-  const truesight = (senses.truesight ?? 0) >= d;
+  const truesight = (senses.truesight ?? 0) > 0 && senses.truesight >= d;
   const piercing = truesight || ((has(target, 'invisible') || hiddenFrom(target, viewer)) && modifiers(s, viewer, 'invisible').immune === true);
   // A creature that cannot benefit from Invisible (Faerie Fire, Starry Wisp, Shining Smite: modifiers.js `denied`, or immune to the condition) is seen as if it were not Invisible, and its hiding (the Invisible condition against its enemies) hides nothing.
   const nothing = denied(s, target);
@@ -367,12 +367,12 @@ export function sees(s, viewer, target, { sources, ignoreHiding = false } = {}) 
   // in a Lightly Obscured one it sees as in Dim Light. The least obscured part of a big creature
   // counts. Truesight does not see through fog; Blindsight (above) does.
   let fog = 2;
-  if (terrainsOf(s).length) { const walls = gasWalls(s); fog = Math.max(...(target.pos ? footprint(target, target.pos, gridOf(s.map)) : [target]).map((p) => ({ heavy: 0, light: 1 })[obscuredAt(s, p, (senses.truesight ?? 0) >= d, walls)] ?? 2)); }      // a gas cloud obscures nothing in a space of a wind wall (terrain.js, #1364): the walls are read once for the look;
+  if (terrainsOf(s).length) { const walls = gasWalls(s); fog = Math.max(...(target.pos ? footprint(target, target.pos, gridOf(s.map)) : [target]).map((p) => ({ heavy: 0, light: 1 })[obscuredAt(s, p, (senses.truesight ?? 0) > 0 && senses.truesight >= d, walls)] ?? 2)); }      // a gas cloud obscures nothing in a space of a wind wall (terrain.js, #1364): the walls are read once for the look;
   if (fog === 0) return { see: 'no', why: 'obscured' };
   if (truesight) return fog === 1 ? { see: 'dim', why: 'obscured' } : { see: 'yes' };
   const src = sources ?? lightSources(s);
   let best = Math.max(...(target.pos ? footprint(target, target.pos, gridOf(s.map)) : [target]).map((p) => LEVEL[lightAt(s, p, src)]));
-  if ((senses.darkvision ?? 0) >= d) best = Math.min(2, best + 1);
+  if ((senses.darkvision ?? 0) > 0 && senses.darkvision >= d) best = Math.min(2, best + 1);
   if (fog < best) return { see: 'dim', why: 'obscured' };
   return best === 2 ? { see: 'yes' } : best === 1 ? { see: 'dim', why: 'dim' } : { see: 'no', why: 'dark' };
 }

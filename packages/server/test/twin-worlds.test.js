@@ -6589,7 +6589,7 @@ for (const to of ["all", "sam"]) {
   // Leak 1 of #1404. Under the light rule a creature shares a space with an Invisible one it cannot see (a landing is chosen blind): `sees` took "Blindsight, Truesight or Darkvision of range 0 or
   // more" as a sense of range 0 for a creature with none, so the one standing in the space "saw" it, and the party was told of the creature: its tremor save, then its record in every view.
   // Both worlds hold the same Invisible creature in the circle; in one it stands where the fighter keeps its feet and steps back to (the fighter lands on it all the same).
-  for (const name of ["a landing", "standing in the space"]) test(`an Invisible creature the party does not know of that shares a space with a party creature (${name}) is sent the same as one standing elsewhere (#1404)`, { todo: "#1404: the fix is in sight.js `sees` and vision.js `seesPlace` (a sense with no range is not a range of 0), outside the issue's files: see DEBT T185" }, () => {
+  for (const name of ["a landing", "standing in the space"]) test(`an Invisible creature the party does not know of that shares a space with a party creature (${name}) is sent the same as one standing elsewhere (#1404)`, () => {
     const spot = { q: -7, r: -2 };
     const lurk = (at) => ghostAt(at, "fails");
     const sit = (on) => (w) => { ghostAt({ q: 5, r: 5 }, "fails")(w); if (on) byName(w, "Ghost").pos = { ...w.state.entities.fighter.pos }; };
