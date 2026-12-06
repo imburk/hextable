@@ -2,9 +2,9 @@
 // Once the circle's centre is chosen (the ordinary area aim) the caster may name up to six fissures: a tap on one cell of the circle's edge, then another, is one fissure, drawn as the 10-foot band the engine
 // would open between them. Done sends the cast with the fissures named (a half-named one is left out); Skip sends it with none. Pure: plain data in, plain data out; it decides no rule. Which cells are an
 // edge, what a band covers and what a cast may name are the rules package's own (`onEdge`, `fissureBand`, `FISSURES`, `namedFissures`), and the engine still refuses what it will not take, in its own words.
+import { areaHexes } from './shared/engine.js';       // first: the engine is the entry the rules' older import cycles are safe from
 import { key as cellKey, col as cellCol } from './shared/grid.js';
 import { onEdge, fissureBand, FISSURES, namedFissures } from './shared/zones.js';
-import { areaHexes } from './shared/engine.js';
 import { tileSent } from './shared/vision.js';
 import { surfaces } from './shared/space.js';
 

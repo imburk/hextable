@@ -538,5 +538,17 @@
       "packages/rules/test/haste.test.js"
     ],
     "why": "the DM's remove ends effects: #313 L1 and Haste's lethargy on a removed creature pin what it ends (caught by branch shards on #1346's split build in part D, not by preflight)"
+  },
+  {
+    "when": [
+      "packages/client/fissureaim.js"
+    ],
+    "tests": [
+      "packages/client/test/fissureaim.test.js"
+    ],
+    "smoke": [
+      "fissures"
+    ],
+    "why": "the fissure step of Earthquake's cast is pinned by its smoke pass (taps on the circle's edge, Undo last, Done and Skip at both sizes) and by the unit test of its edge cells (#1408)"
   }
 ]

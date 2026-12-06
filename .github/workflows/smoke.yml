@@ -11,7 +11,7 @@ name: Smoke
 # hextable-ops reports/flow-2026-12-01.passes.json (`passMed`, 3 days) were not needed; they run 10 to 40 percent lower than this one run. Re-bin from a newer run when the bins drift.
 # actionpanel 5.2, again 11.8, aimrange 1.2, allowance 4.5, armed 3.9, base 5.4, beats 0.2, breath 0.8, bring 2.0, bringchar 1.8, cast-aims 3.7, circle
 # 3.0, classes 9.6, companions 14.6, controls 0.6, cubes 1.6, defeat 2.1, destaim 0.9, dice 2.3, dieconfirm 1.9, drawer 10.4, drift 2.9, editorbar 1.0,
-# feedback 3.2, fly 1.1, followfight 0.9, formation 2.7, glyph 1.0, grapple 5.5, healthbars 2.1, homebrew-choice 2.6, homebrew-solo 7.8, homebrew-subclass 5.8, homebrew-table 6.7, imbue 2.5, import 1.0, interface 0.4, items 3.6, keys 1.2, leap 3.4, legendary 5.3, levelup 2.4, link 1.8, log 1.8,
+# feedback 3.2, fissures 2.5 (#1408, one local run, not yet from CI's log), fly 1.1, followfight 0.9, formation 2.7, glyph 1.0, grapple 5.5, healthbars 2.1, homebrew-choice 2.6, homebrew-solo 7.8, homebrew-subclass 5.8, homebrew-table 6.7, imbue 2.5, import 1.0, interface 0.4, items 3.6, keys 1.2, leap 3.4, legendary 5.3, levelup 2.4, link 1.8, log 1.8,
 # maps 3.2, meld 1.8, menuclose 7.6, menushift 1.3, models 1.4, mychars 6.5, newgame 2.8, newversion 0.5, objectaim 0.7, overgrowth 0.6, paneltabs 10.7,
 # pinch 0.1, ping 1.3, pitdepth 0.5, placeaim 1.2, portal 1.5, prompt 2.5, reactions 2.4, rewards 2.0, rolledhp 1.6, scenes 2.3, seating 1.1, slotforms
 # 5.7, spawnfind 2.5, species 1.7, speciesplay 2.3, spellcard 0.6, square 2.5, standin 5.0, stonewall 5.2, strikefirst 0.6, swapstab 1.6, symbol 0.9,
@@ -110,6 +110,7 @@ jobs:
           - {group: g16, minutes: 12.5, timeout: 24, passes: 'dieconfirm link bringchar water species swapstab portal'}
           - {group: g17, minutes: 12.5, timeout: 24, passes: 'rolledhp cubes aimrange placeaim keys windows fly seating import breath'}
           - {group: g18, minutes: 11.9, timeout: 24, passes: 'dmscreens editorbar glyph followfight destaim symbol controls waterdepth overgrowth strikefirst newversion interface adventure'}
+          - {group: g19, minutes: 3.0, timeout: 10, passes: 'fissures'}
     env:
       # The runner image has Google Chrome and the libraries it needs; the browser is not downloaded and nothing is installed with apt.
       # The next step unsets this if the image has no Chrome.
