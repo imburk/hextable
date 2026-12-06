@@ -75,6 +75,14 @@ test("a smoke file picks the passes that list it, a changed smoke registry picks
   assert.ok(picked(["scripts/smoke.mjs"]).tests.has("packages/client/test/smoke-matrix.test.js"));
 });
 
+test("a changed smoke pass, the runner or a shared helper picks a smoke pass (#1396)", () => {
+  assert.ok(registry.has("mychars") && registry.has("base"));
+  assert.deepEqual([...picked(["scripts/smoke/mychars.mjs"]).smoke.keys()], ["mychars"]);
+  assert.ok(picked(["scripts/smoke.mjs"]).smoke.has("base"));
+  assert.ok(picked(["scripts/smoke/lib.mjs"]).smoke.has("base"));
+  assert.ok(picked(["scripts/smoke/lib-extra.mjs"]).smoke.has("base"));
+});
+
 test("a module is picked through the tests that import it, unless it is a hub", () => {
   const refs = new Map();
   refs.set("packages/rules/test/one.test.js", ["packages/rules/src/zones.js"]);
