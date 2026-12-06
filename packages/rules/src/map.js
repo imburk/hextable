@@ -460,23 +460,47 @@ export function overgrow(map, { hexes, origin, except = [] }) {
 // tiles of its cells with `h` less by its depth, and it stays, is undone and is edited as any tile is. `depths` is { "q,r": feet } and the ground cut is the tile of each cell whose top lies
 // above `lo` and at or below `hi` (the ground an area on the ground holds). Two kinds of cell are left as they are and named in `left`, for the DM: water, and ground the water has changed
 // (a tile that is water or keeps a `dry` tile: tides.js would put the old ground back), `why: 'water'`; and ground with the floor of another level within the trench's depth under it
-// (`why: 'floor'`: the trench would come out through a ceiling). A named cell that has ground but none of it within the height (a hillside, a hollow: nothing of it was cut or left for another
+// (`why: 'floor'`: the trench would come out through a ceiling), if players are sent that floor (`sent`, #1404): a floor they are not sent does not stop the cut, and goes down with the ground above it (a `cut` entry with `under: true`), so that the ground they are sent is cut the same whether or not an unexplored floor lies under it. A named cell that has ground but none of it within the height (a hillside, a hollow: nothing of it was cut or left for another
 // reason) is named too, `why: 'height'`, with the level of its highest tile, so that nothing in a fissure's path is passed over silently. Returns { map, cut, left }: `map` a new document (the old one is not written to; the same one when nothing was cut), `cut`
 // the tiles lowered as [{ level, key, from, to }] (tops in feet, before and after) and `left` as [{ level, key, why }]. Pure.
-export function trench(map, { depths, lo, hi }) {
+export function trench(map, { depths, lo, hi, sent }) {
   const cut = [], left = [], keys = Object.keys(depths);
-  const levels = map.levels.map((l) => {
-    let tiles = l.tiles;
+  // `sent(levelId, key)` says whether players are sent that tile (view.js `tileSent`); left out, every tile is one they are sent. A floor of another level under the ground that the party is NOT sent leaves
+  // the ground cut anyway, and the floor goes down with it (below), so that the ground a player is sent is cut or left whether or not an unexplored floor lies under it: left whole over that floor it would say a floor is there (#1404).
+  const known = (o, k) => !sent || sent(o.id, k);
+  const lowered = new Map(), under = [];      // `level|key` of every tile that goes down; and the floors that go down for the ground above them
+  const floorsUnder = (l, k, top, depth) => map.levels.filter((o) => { const u = o !== l && o.tiles[k]; if (!u) return false; const z = o.z + (u.h ?? 0); return z < top && z >= top - depth; });
+  for (const l of map.levels) {
     for (const k of keys) {
       const t = l.tiles[k], depth = depths[k];
       if (!t || !(depth > 0)) continue;
       const top = l.z + (t.h ?? 0);
       if (!(top > lo && top <= hi)) continue;
       if (t.t === 'water' || t.dry !== undefined) { left.push({ level: l.id, key: k, why: 'water' }); continue; }
-      if (map.levels.some((o) => { const u = o !== l && o.tiles[k]; if (!u) return false; const z = o.z + (u.h ?? 0); return z < top && z >= top - depth; })) { left.push({ level: l.id, key: k, why: 'floor' }); continue; }
-      if (tiles === l.tiles) tiles = { ...l.tiles };
-      tiles[k] = { ...t, h: (t.h ?? 0) - depth };
+      const floors = floorsUnder(l, k, top, depth);
+      if (floors.some((o) => known(o, k))) { left.push({ level: l.id, key: k, why: 'floor' }); continue; }
+      lowered.set(`${l.id}|${k}`, depth);
       cut.push({ level: l.id, key: k, from: top, to: top - depth });
+      for (const o of floors) under.push({ o, k, depth });
+    }
+  }
+  // The floors of levels nobody has explored that lay within the trench: they go down by the trench's depth, so that what falls into it falls the same distance whether or not they are there.
+  for (const { o, k, depth } of under) {
+    if (lowered.has(`${o.id}|${k}`)) continue;
+    const at = left.findIndex((x) => x.level === o.id && x.key === k);
+    if (at >= 0) left.splice(at, 1);
+    const top = o.z + (o.tiles[k].h ?? 0);
+    lowered.set(`${o.id}|${k}`, depth);
+    const c = { level: o.id, key: k, from: top, to: top - depth, under: true };
+    cut.push(c);
+  }
+  const levels = map.levels.map((l) => {
+    let tiles = l.tiles;
+    for (const k of keys) {
+      const depth = lowered.get(`${l.id}|${k}`);
+      if (depth === undefined) continue;
+      if (tiles === l.tiles) tiles = { ...l.tiles };
+      tiles[k] = { ...l.tiles[k], h: (l.tiles[k].h ?? 0) - depth };
     }
     return tiles === l.tiles ? l : { ...l, tiles };
   });

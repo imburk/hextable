@@ -6569,4 +6569,38 @@ for (const to of ["all", "sam"]) {
     for (const w of [r.hidden.w, r.plain.w]) { assert.ok(w.state.map.levels[0].tiles["0,0"].h <= -10, "the fissure opened"); assert.equal(w.state.map.levels[0].tiles[k].h, -5, "the low ground at its end is as it was"); }
     assert.ok(!JSON.stringify(r.hidden.raw.Pat).includes("The vault"), "nothing of the vault reaches the player");
   });
+  // Leak 2 of #1404 (DEBT T184 (3)). A floor of a level nobody has explored lies 5 feet under the ground the party sees, in a fissure's path: under the column of the fighter (who fails its save and falls in)
+  // and under the column of the cast's own point. In one world those floors are under the fissure; in the other they are elsewhere. A fissure that left the ground the party sees whole over a floor it
+  // does not know of told the party that a floor is there; and a creature that fell would stop on it. The ground goes down in both, the floor with it, and the fighter falls the same depth in both.
+  test("earthquake's fissures: a floor of a level nobody has explored under ground the party is sent changes nothing it is sent: the ground is cut all the same, and a creature falls as far (#1404)", () => {
+    const base = scenario(-50, { sight: "rooms", early: false });
+    const cols = (w, keys) => { const m = w.state.map; m.levels.push({ id: "vault", name: "The vault", z: -5, tiles: Object.fromEntries(keys.map((k) => [k, { t: "stone" }])) }); m.regions.push({ id: "vault", name: "The vault", level: "vault", hexes: keys, revealed: false }); };
+    const under = ["-8,0", "0,0"], apart = ["6,5", "7,5"];
+    const r = twin(base, { hide: (w) => cols(w, under), plain: (w) => cols(w, apart), at: 1 });
+    const A = (w, k) => w.state.map.levels[0].tiles[k], V = (w, k) => w.state.map.levels.find((l) => l.id === "vault").tiles[k];
+    const depth = -A(r.hidden.w, "0,0").h;
+    assert.ok(depth >= 10, "the fissure opened");
+    for (const w of [r.hidden.w, r.plain.w]) { assert.equal(A(w, "-8,0").h, -depth, "the ground the party is sent is cut"); assert.equal(w.state.entities.fighter.pos.z, -depth, "and the fighter fell the whole depth"); }
+    assert.equal(V(r.hidden.w, "0,0").h, -depth, "the hidden case happened: the floor under the ground went down with it");
+    assert.equal(V(r.plain.w, "7,5").h, undefined, "and in the plain world it is where it was");
+    assert.ok(r.hidden.raw.dm.some((m) => (m.events ?? []).some((e) => e.type === "manual" && /has not explored lay within/.test(e.text ?? ""))), "the DM is told");
+    assert.ok(!JSON.stringify(r.hidden.raw.Pat).includes("The vault"), "nothing of the vault reaches the player");
+  });
+  // Leak 1 of #1404. Under the light rule a creature shares a space with an Invisible one it cannot see (a landing is chosen blind): `sees` took "Blindsight, Truesight or Darkvision of range 0 or
+  // more" as a sense of range 0 for a creature with none, so the one standing in the space "saw" it, and the party was told of the creature: its tremor save, then its record in every view.
+  // Both worlds hold the same Invisible creature in the circle; in one it stands where the fighter keeps its feet and steps back to (the fighter lands on it all the same).
+  for (const name of ["a landing", "standing in the space"]) test(`an Invisible creature the party does not know of that shares a space with a party creature (${name}) is sent the same as one standing elsewhere (#1404)`, { todo: "#1404: the fix is in sight.js `sees` and vision.js `seesPlace` (a sense with no range is not a range of 0), outside the issue's files: see DEBT T185" }, () => {
+    const spot = { q: -7, r: -2 };
+    const lurk = (at) => ghostAt(at, "fails");
+    const sit = (on) => (w) => { ghostAt({ q: 5, r: 5 }, "fails")(w); if (on) byName(w, "Ghost").pos = { ...w.state.entities.fighter.pos }; };
+    const base = scenario(50, { early: false });
+    const r = name === "a landing"
+      ? twin(base, { hide: lurk(spot), plain: lurk({ q: 5, r: 5 }), at: 1 })
+      : twin({ ...base, steps: [{ by: "Pat", act: { type: "cast", actor: "wizard", spell: "earthquake", slot: 8, hex: { q: 0, r: 0 } } }, { by: "Pat", act: { type: "endTurn", actor: "wizard" } }] }, { hide: sit(true), plain: sit(false), at: 1 });
+    const g = byName(r.hidden.w, "Ghost"), f = r.hidden.w.state.entities.fighter;
+    assert.deepEqual(g.pos, f.pos, "the hidden case happened: the creature and the fighter share a space");
+    assert.ok(unknown(r.hidden.w.state, g), "and the party does not know of it");
+    assert.ok(r.hidden.raw.Pat.some((m) => (m.events ?? []).some((e) => e.type === "cast")), "the cast was sent");
+    assert.ok(!JSON.stringify(r.hidden.raw.Pat).includes(`"${g.id}"`), "its id reaches the player in nothing");
+  });
 }

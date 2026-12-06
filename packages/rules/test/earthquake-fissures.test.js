@@ -96,6 +96,19 @@ test("map.js trench: the tiles' own heights drop, water and ground over another 
   assert.equal(trench(map, { depths: { "9,9": 30 }, lo: -2.5, hi: 5 }).map, map, "nothing cut: the same map");
 });
 
+test("map.js trench (#1404): a floor the party is not sent does not stop the cut and goes down with the ground above it; a floor it is sent still does", () => {
+  const map = { levels: [{ id: "g", z: 0, tiles: { "0,0": { t: "grass" }, "1,0": { t: "grass" } } }, { id: "cellar", z: -20, tiles: { "0,0": { t: "stone" }, "1,0": { t: "stone" } } }] };
+  const r = trench(map, { depths: { "0,0": 30, "1,0": 30 }, lo: -2.5, hi: 5, sent: (level, k) => !(level === "cellar" && k === "0,0") });
+  assert.deepEqual(r.map.levels[0].tiles["0,0"], { t: "grass", h: -30 }, "the ground over the floor nobody sent is cut");
+  assert.deepEqual(r.map.levels[1].tiles["0,0"], { t: "stone", h: -30 }, "and the floor went down with it");
+  assert.deepEqual(r.cut, [{ level: "g", key: "0,0", from: 0, to: -30 }, { level: "cellar", key: "0,0", from: -20, to: -50, under: true }]);
+  assert.deepEqual(r.left, [{ level: "g", key: "1,0", why: "floor" }], "a floor that is sent still stops it");
+  assert.equal(r.map.levels[0].tiles["1,0"], map.levels[0].tiles["1,0"]);
+  assert.equal(JSON.stringify(map).includes("-30"), false, "the old map is not written to");
+  const gone = trench(map, { depths: { "0,0": 30 }, lo: -2.5, hi: 5, sent: () => false });
+  assert.equal(gone.cut.length, 2); assert.deepEqual(gone.left, []);
+});
+
 test("in a fight: three fissures named and a 1d6 of 2 opens the first two, at the end of the turn of the cast and not before; each is its own 1d10 x 10 feet deep and 10 feet wide", () => {
   const { s, r } = seeded((seed) => {
     const s = fight(field({ seed }));
