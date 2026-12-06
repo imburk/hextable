@@ -172,8 +172,8 @@ test("8: the save sites are the ones this stage knows (a new one is told here, w
   const files = sites.map((x) => x.split(":")[0]);
   const count = (f) => files.filter((x) => x === f).length;
   assert.deepEqual({ effects: count("effects.js"), durations: count("durations.js"), dm: count("engine/dm.js"), resolve: count("engine/resolve.js"), rolls: count("engine/rolls.js"), casting: count("engine/casting.js") },
-    { effects: 1, durations: 3, dm: 1, resolve: 6, rolls: 2, casting: 1 });      // rolls: the Constitution save a cure of Contagion's Poisoned must beat (`cureHolds`, #1197): Legendary Resistance applies (resistFailure follows it)      // casting: Befuddlement's save every 30 days (`ON.noCast`, #1152): Legendary Resistance applies (resistFailure follows it)      // resolve: the Reverse Gravity grab save (`upfall`, #939) is the sixth: Legendary Resistance applies (resistFailure follows it)
-  assert.equal(sites.length, 14);
+    { effects: 1, durations: 3, dm: 1, resolve: 6, rolls: 2, casting: 2 });      // casting, the second: the Dexterity save of a creature on ground an Earthquake's fissure opens under (`openFissures`, #1403): Legendary Resistance applies (resistFailure follows it)      // rolls: the Constitution save a cure of Contagion's Poisoned must beat (`cureHolds`, #1197): Legendary Resistance applies (resistFailure follows it)      // casting: Befuddlement's save every 30 days (`ON.noCast`, #1152): Legendary Resistance applies (resistFailure follows it)      // resolve: the Reverse Gravity grab save (`upfall`, #939) is the sixth: Legendary Resistance applies (resistFailure follows it)
+  assert.equal(sites.length, 15);
 });
 
 // ---------- the sites played through the engine (tests 8, 10 and 11) ----------

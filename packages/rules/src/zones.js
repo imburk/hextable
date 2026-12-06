@@ -29,6 +29,39 @@ import { ask, ownerOf } from './engine/shared.js';
 
 export const zonesOf = (s) => effectsOf(s).filter((fx) => fx.zone);
 
+// ---------- Earthquake's fissures (docs/specs/rules-expansion.md, "Build notes: #1403, Earthquake's fissures") ----------
+// SRD 5.2.1, Earthquake: "A total of 1d6 fissures open in the spell's area at the end of the turn you cast it. You choose the fissures' locations ... Each fissure is 1d10 x 10 feet deep and 10 feet wide,
+// and it extends from one edge of the spell's area to another edge. A creature in the same space as a fissure must succeed on a Dexterity saving throw or fall in." A zone whose data says
+// `fissures: true` (content/schema.js) is one whose caster may name fissures as it casts (a cast's `fissures`: up to `most` of { from, to }, each a cell on the edge of the circle); these are the
+// SRD's numbers for them. `depth` is rolled for each fissure and multiplied by `feet`.
+export const FISSURES = Object.freeze({ count: '1d6', most: 6, depth: '1d10', feet: 10, width: 10, save: 'dex' });
+// Is this cell on the edge of an area (`cells`, a Set of "q,r" keys: the area as it lies on the map)? It is one of the area's cells with a neighbour that is not: where the circle runs off
+// the map, the map's last cell is the area's edge.
+export const onEdge = (G, cells, h) => cells.has(col(h)) && G.neighbors(h).some((n) => !cells.has(col(n)));
+// The cells of a fissure from `from` to `to`: a band `FISSURES.width` feet wide between the two, laid out as a Line of that width is (the grid's `band`: a cell is in it by its centre, and a
+// centre exactly on the band's side counts on one side only), and only the cells of the area. In order along the band is not promised.
+export function fissureBand(G, cells, from, to) {
+  const length = G.along(from, to, to);
+  return G.band(from, to, -FT / 2, length + FT / 2, FISSURES.width / 2).filter((h) => cells.has(col(h)));
+}
+// The fissures a cast names, checked: a list of 0 to `most` of { from: { q, r }, to: { q, r } }, both ends on the edge of the area and not the same cell. Returns { list } (plain copies, in the
+// caster's order) or { problem } in words. It reads the area's cells and nothing of who stands where. For a player `cells` is the area's cells on ground the party has explored and `explored(c)`
+// says whether a cell is such ground: every end must be, and one that is not is refused in one set of words, before any end's place on the edge is looked at, whatever is or is not there. So
+// what a player is refused or allowed hangs on nothing of ground the players are not sent: to a player the area ends where explored ground does.
+export function namedFissures(G, cells, named, name, explored = null) {
+  const cell = (c) => c && typeof c === 'object' && Number.isInteger(c.q) && Number.isInteger(c.r);
+  if (!Array.isArray(named) || named.length > FISSURES.most || !named.every((f) => f && typeof f === 'object' && !Array.isArray(f) && cell(f.from) && cell(f.to))) return { problem: `Name ${name}'s fissures as a list of up to ${FISSURES.most} of { from: { q, r }, to: { q, r } }.` };
+  if (explored && !named.every((f) => explored(f.from) && explored(f.to))) return { problem: `Pick places the party has explored for the ends of ${name}'s fissures.` };
+  const list = [];
+  for (const [i, f] of named.entries()) {
+    const from = { q: f.from.q, r: f.from.r }, to = { q: f.to.q, r: f.to.r };
+    if (!onEdge(G, cells, from) || !onEdge(G, cells, to)) return { problem: `Fissure ${i + 1} of ${name} must run from one edge of its area to another: both ends are ${G.word.many} on the edge of the circle.` };
+    if (from.q === to.q && from.r === to.r) return { problem: `Fissure ${i + 1} of ${name} must run from one edge of its area to another: its two ends are the same ${G.word.one}.` };
+    list.push({ from, to });
+  }
+  return { list };
+}
+
 // ---------- the caster's choice of light (Conjure Celestial; docs/specs/rules-expansion.md, "Build notes: Conjure Celestial's lights (#1395)") ----------
 // "For each creature you can see in the Cylinder, choose which of these lights shines on it ... you can bathe it in one of the lights." A zone whose data says `lights: true` (content/schema.js)
 // is one whose caster picks, creature by creature, which part of its steps runs: the part for its own side (Healing Light), the part for another (Searing Light), or neither. The cast keeps the

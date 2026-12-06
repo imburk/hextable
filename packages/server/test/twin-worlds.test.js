@@ -6421,3 +6421,152 @@ for (const to of ["all", "sam"]) {
     assert.ok(!JSON.stringify(hidden.raw.Sam).includes("TAVERN-STORE"), "its name reaches him in nothing");
   });
 }
+
+// ---- Earthquake's fissures (#1403; docs/specs/rules-expansion.md, "Build notes: #1403, Earthquake's fissures"): a creature the party does not know of on a fissure ----
+// The caster names a fissure on the cast; at the end of that turn the ground of its band drops, and whoever stands on it saves or falls in. Both worlds hold the same Invisible creature inside
+// the circle (so the tremor rolls the same dice in both); in one it stands on the fissure. There it saves after everybody the party knows of, and falls in (or keeps its feet and steps to the
+// edge, or is a body that drops with the ground): a player is sent the same bytes either way. The ground itself is sent to everyone, the same in both.
+{
+  const ABIL = ["str", "dex", "con", "int", "wis", "cha"];
+  const saves = (e, n) => { e.saveBonus = Object.fromEntries(ABIL.map((k) => [k, n])); };
+  // `first`: the creature is put before every other in the game's own order of creatures (as a creature of an earlier fight would be), so only the engine's own ordering keeps its dice last.
+  const ghostAt = (at, state, first = false) => (w) => {
+    // Put in on the state itself, not through the table (a spawn is sent before the creature can be made Invisible), as twin-caster-turn.test.js does.
+    const DM = { role: "dm", userId: "dm" }, made = apply(w.state, { type: "spawn", monster: "goblin-warrior", at, name: "Ghost" }, DM);
+    assert.ok(made.ok, made.error);
+    const g = byName(w, "Ghost");
+    Object.assign(g, { hp: 500, maxHp: 500 }); saves(g, state === "saves" ? 50 : -50);
+    const c = apply(w.state, { type: "condition", actor: g.id, condition: "invisible" }, DM);
+    assert.ok(c.ok, c.error);
+    if (state === "dead") Object.assign(g, { hp: 0, dead: true });
+    if (first) { const { [g.id]: me, ...rest } = w.state.entities; w.state.entities = { [g.id]: me, ...rest }; assert.equal(Object.keys(w.state.entities)[0], g.id); }
+  };
+  // The fissure runs along the row r = 0 from one edge of the area to the other: the valley is smaller than the circle, so the area's edge there is the map's (the last cell of the row each way).
+  const rowEnd = (w, way) => { let q = 0; while (Math.abs(q + way) <= 20 && w.state.map.levels[0].tiles[`${q + way},0`]) q += way; return { q, r: 0 }; };
+  const scenario = (fighterSaves = -50, { sight = "light", early = true } = {}) => ({
+    players: ["Pat"],
+    setup(w) {
+      const s = w.state;
+      for (const id of Object.keys(s.entities)) if (s.entities[id].side !== "party") delete s.entities[id];
+      for (const k of Object.keys(s.map.levels[0].tiles)) s.map.levels[0].tiles[k] = { t: "grass" };
+      w.must({ type: "setting", key: "autoEngage", value: false });
+      w.must({ type: "setting", key: "sight", value: sight });
+      for (const [id, q, r] of [["fighter", -8, 0], ["rogue", -8, 1], ["cleric", -8, 2], ["wizard", -8, 3]]) w.must({ type: "place", actor: id, to: { q, r } });
+      for (const id of ["fighter", "wizard"]) Object.assign(s.entities[id], { owner: w.ids.Pat, ownerName: "Pat", hp: 500, maxHp: 500 });
+      saves(s.entities.fighter, fighterSaves); saves(s.entities.wizard, 50);
+      Object.assign(s.entities.wizard, { slots: { ...s.entities.wizard.slots, 8: 1 }, slotsMax: { ...s.entities.wizard.slotsMax, 8: 1 }, spells: [...s.entities.wizard.spells, "earthquake"] });
+      w.must({ type: "spawn", monster: "goblin-warrior", at: { q: -12, r: 3 }, name: "Decoy" });      // a foe the party sees, so there is a fight
+      Object.assign(byName(w, "Decoy"), { hp: 500, maxHp: 500 });
+      if (early) w.putIn();
+      w.must({ type: "startEncounter", center: { q: 0, r: 0 }, radius: 14 });
+      for (let i = 0; i < 30 && current(w.state) !== "wizard"; i++) w.must({ type: "endTurn", actor: current(w.state) });
+      assert.equal(current(w.state), "wizard");
+    },
+    steps: [
+      { by: "Pat", act: (w) => ({ type: "cast", actor: "wizard", spell: "earthquake", slot: 8, hex: { q: 0, r: 0 }, fissures: [{ from: rowEnd(w, -1), to: rowEnd(w, 1) }] }) },
+      { by: "Pat", act: { type: "endTurn", actor: "wizard" } },
+    ],
+  });
+  for (const state of ["fails", "saves", "dead"]) {
+    test(`earthquake's fissures: a creature the party does not know of on a fissure (${state === "fails" ? "it falls in" : state === "saves" ? "it keeps its feet and steps to the edge" : "a body, which drops with the ground"}) is sent the same as one standing clear of it`, () => {
+      const r = twin(scenario(), { hide: ghostAt({ q: 5, r: 0 }, state), plain: ghostAt({ q: 5, r: 5 }, state) });
+      const tileAt = (w, q, r0) => w.state.map.levels[0].tiles[`${q},${r0}`], depth = -tileAt(r.hidden.w, 0, 0).h;
+      assert.ok(depth >= 10, "the fissure opened");
+      assert.equal(tileAt(r.plain.w, 0, 0).h, -depth, "the same in both worlds");
+      assert.equal(r.hidden.w.state.entities.fighter.pos.z, -depth, "the party's fighter fell in");
+      const g = byName(r.hidden.w, "Ghost"), p = byName(r.plain.w, "Ghost");
+      assert.ok(unknown(r.hidden.w.state, g), "the party does not know of the creature");
+      if (state === "saves") { assert.equal(g.pos.z, 0); assert.ok(!(g.pos.q === 5 && g.pos.r === 0) && tileAt(r.hidden.w, g.pos.q, g.pos.r).h === undefined, "the hidden case happened: it stepped off the fissure to the edge"); }
+      else assert.equal(g.pos.z, -depth, "the hidden case happened: it is at the bottom of the fissure");
+      assert.deepEqual(p.pos, { q: 5, r: 5, z: 0 }, "and in the plain world it stands where it stood");
+      assert.ok(!JSON.stringify(r.hidden.raw.Pat).includes(`"${g.id}"`), "its id reaches the player in nothing");
+    });
+  }
+  // The same, with the unknown creature first in the game's order of creatures: it still saves after everyone the party knows of. (Without that order in `openFissures` these two fail: the
+  // fighter's save is rolled after the creature's in one world and not in the other.)
+  for (const state of ["fails", "saves"]) {
+    test(`earthquake's fissures: a creature the party does not know of that comes first in the order of creatures, on a fissure (${state === "fails" ? "it falls in" : "it steps to the edge"}), still saves last: sent the same as one standing clear`, () => {
+      const r = twin(scenario(), { hide: ghostAt({ q: 5, r: 0 }, state, true), plain: ghostAt({ q: 5, r: 5 }, state, true) });
+      const tileAt = (w, q, r0) => w.state.map.levels[0].tiles[`${q},${r0}`], depth = -tileAt(r.hidden.w, 0, 0).h, g = byName(r.hidden.w, "Ghost");
+      assert.ok(depth >= 10, "the fissure opened");
+      assert.equal(Object.keys(r.hidden.w.state.entities)[0], g.id, "the creature is the first of the game's creatures");
+      assert.ok(unknown(r.hidden.w.state, g), "and the party does not know of it");
+      assert.equal(r.hidden.w.state.entities.fighter.pos.z, -depth, "the party's fighter fell in");
+      if (state === "saves") assert.ok(g.pos.z === 0 && !(g.pos.q === 5 && g.pos.r === 0), "the hidden case happened: it stepped off the fissure");
+      else assert.equal(g.pos.z, -depth, "the hidden case happened: it is at the bottom of the fissure");
+      assert.deepEqual(byName(r.plain.w, "Ghost").pos, { q: 5, r: 5, z: 0 });
+    });
+  }
+  // The landing: the party's fighter keeps its feet and steps back to the nearest free space beside the fissure. In one world a creature the DM keeps hidden stands on that very space (off
+  // the fissure, so it rolls nothing more than in the other; put in after the cast, since a cast shows whom it catches, and the start of a fight whoever is in its arena). The fighter lands
+  // there all the same: where it lands says nothing of who is there. (Without `edgeSpot`'s blindness it lands elsewhere, and this fails.)
+  test("earthquake's fissures: a hidden creature on the space a saver steps back to: the saver lands there all the same, sent the same as with the space empty", () => {
+    const spot = { q: -7, r: -2 };
+    // Put in on the state itself and then hidden by the DM's flag: a creature spawned into the arena of a fight through the table is shown as it joins.
+    const lurk = (at) => (w) => {
+      const made = apply(w.state, { type: "spawn", monster: "goblin-warrior", at, name: "Ghost" }, { role: "dm", userId: "dm" });
+      assert.ok(made.ok, made.error);
+      const g = byName(w, "Ghost");
+      Object.assign(g, { hp: 500, maxHp: 500, hidden: true }); saves(g, -50);
+    };
+    const r = twin(scenario(50, { early: false }), { hide: lurk(spot), plain: lurk({ q: 5, r: 5 }), at: 1 });
+    const f = r.hidden.w.state.entities.fighter.pos, g = byName(r.hidden.w, "Ghost");
+    assert.ok(r.hidden.w.state.map.levels[0].tiles["0,0"].h <= -10, "the fissure opened");
+    assert.deepEqual(r.plain.w.state.entities.fighter.pos, { ...spot, z: 0 }, "the fighter stepped back to that space");
+    assert.deepEqual(f, { ...spot, z: 0 }, "and in the hidden world too");
+    assert.deepEqual(g.pos, { ...spot, z: 0 }, "the hidden case happened: the creature stands on it");
+    assert.ok(g.hidden && unknown(r.hidden.w.state, g), "and the party still does not know of it");
+    assert.ok(r.hidden.raw.dm.some((m) => (m.events ?? []).some((e) => e.type === "manual" && /into the space where Ghost stands/.test(e.text ?? ""))), "the DM is told");
+    assert.ok(!JSON.stringify(r.hidden.raw.Pat).includes(`"${g.id}"`), "its id reaches the player in nothing");
+  });
+  // Unexplored ground: a region nobody has explored lies east of q = 5, inside the circle. The hidden thing is its shape: in one world the cell just beyond the last explored cell of the row
+  // has no ground. A player names an end on unexplored ground (refused, the same words in both) and then the last explored cell (taken in both: to a player the area ends where explored
+  // ground does). Judged on the area's real cells, the second cast would be refused in one world and taken in the other.
+  test("earthquake's fissures: what a player may name as a fissure's end does not hang on the shape of ground nobody has explored", () => {
+    const base = scenario(-50, { sight: "rooms" });      // (under the los and light rules a region in plain sight is explored at once: here ground is explored when the DM reveals it)
+    const r = twin({
+      ...base,
+      setup(w) {
+        const s = w.state, level = s.map.levels[0];
+        s.map.regions = [{ id: "vault", name: "The vault", level: level.id, hexes: Object.keys(level.tiles).filter((k) => Number(k.split(",")[0]) >= 6), revealed: false }];
+        base.setup(w);
+      },
+      steps: [
+        { by: "Pat", act: { type: "cast", actor: "wizard", spell: "earthquake", slot: 8, hex: { q: 0, r: 0 }, fissures: [{ from: { q: -8, r: 0 }, to: { q: 7, r: 0 } }] } },
+        { by: "Pat", act: (w) => ({ type: "cast", actor: "wizard", spell: "earthquake", slot: 8, hex: { q: 0, r: 0 }, fissures: [{ from: rowEnd(w, -1), to: { q: 5, r: 0 } }] }) },
+        { by: "Pat", act: { type: "endTurn", actor: "wizard" } },
+      ],
+    }, (w) => {
+      const s = w.state;
+      for (const k of ["6,0", "6,-1"]) delete s.map.levels[0].tiles[k];      // the two cells beyond (5,0): no ground there in this world
+      s.map.regions[0].hexes = s.map.regions[0].hexes.filter((k) => k !== "6,0" && k !== "6,-1");
+    });
+    const errors = r.hidden.raw.Pat.filter((m) => m.t === "error").map((m) => m.error);
+    assert.ok(errors.some((e) => /Pick places the party has explored/.test(e)), "the end on unexplored ground was refused");
+    assert.equal(errors.filter((e) => /fissure/i.test(e)).length, 1, "and the end on the last explored cell was taken");
+    assert.equal(r.hidden.w.state.map.levels[0].tiles["6,0"], undefined, "the hidden case happened: no ground beyond the end");
+    assert.ok(r.plain.w.state.map.levels[0].tiles["6,0"], "and in the plain world there is");
+    for (const w of [r.hidden.w, r.plain.w]) assert.ok(w.state.map.levels[0].tiles["5,0"].h <= -10, "the fissure opened to the end named");
+  });
+  // Two levels: the ground the party knows at a fissure's end lies 5 feet down, and a second level, in a region nobody has explored, holds one tile nearer the height of the circle. In one
+  // world that tile is in the end's own column; in the other it is elsewhere. The end is explored ground in both (a tile of its column is sent), so the cast is taken in both. Judged by the
+  // surface nearest the circle's height among all levels, the hidden tile would be the one asked, and the cast refused in that world alone.
+  test("earthquake's fissures: a tile of a level nobody has explored, in the column of a player's end, changes nothing of what the player may name", () => {
+    const base = scenario(-50, { sight: "rooms", early: false }), endKey = (w) => { const e = rowEnd(w, -1); return `${e.q},${e.r}`; };
+    // The second level and its one tile, in a region nobody has explored (made whole in each world: `regionAt` keeps an index by the regions' sizes, which a cell swapped in place would not renew).
+    const vault = (w, key) => { const m = w.state.map; m.levels.push({ id: "vault", name: "The vault", z: 0, tiles: { [key]: { t: "stone", h: 2.5 } } }); m.regions.push({ id: "vault", name: "The vault", level: "vault", hexes: [key], revealed: false }); };
+    const r = twin({
+      ...base,
+      setup(w) {
+        base.setup(w);
+        const s = w.state, k = endKey(w);
+        s.map.levels[0].tiles[k] = { t: "grass", h: -5 };      // the ground the party knows there, below the circle's 5-foot height: it is not cut in either world
+      },
+    }, { hide: (w) => vault(w, endKey(w)), plain: (w) => vault(w, "0,5") });
+    const k = endKey(r.hidden.w), vaultOf = (w) => w.state.map.levels.find((l) => l.id === "vault");
+    assert.ok(vaultOf(r.hidden.w).tiles[k] && !vaultOf(r.plain.w).tiles[k], "the hidden case happened: the unexplored tile is in the end's column");
+    assert.deepEqual(r.hidden.raw.Pat.filter((m) => m.t === "error"), [], "the player's cast was taken");
+    for (const w of [r.hidden.w, r.plain.w]) { assert.ok(w.state.map.levels[0].tiles["0,0"].h <= -10, "the fissure opened"); assert.equal(w.state.map.levels[0].tiles[k].h, -5, "the low ground at its end is as it was"); }
+    assert.ok(!JSON.stringify(r.hidden.raw.Pat).includes("The vault"), "nothing of the vault reaches the player");
+  });
+}
