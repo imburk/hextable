@@ -623,6 +623,8 @@ async function scrollPass(browser, url, label, opts, grid) {
         const c = await scard(); if (!c || c.text !== want.text) throw new Error(`key card: ${JSON.stringify(c)}`);
         await page.keyboard.press('Escape'); await sgone();
         if (await page.isChecked(`#qb-spell-${SP}`)) throw new Error('the I key ticked the spell');
+        // A scroll card left over from an earlier step (a press that ran long on a slow runner) sits over the bar and takes its click (CI 2 and 6 Dec): hide it and wait until it is gone, then click.
+        await page.keyboard.press('Escape'); await gone(); await page.waitForSelector('#qb-acc-bar-who', { state: 'visible' });
         await openSec(page, 'who'); await page.selectOption('#qb-class', 'sorcerer'); await page.selectOption('#qb-levelsel', '2'); await openSec(page, 'choices');
         const opt = await page.$('#qb [data-option]');
         if (opt) {
