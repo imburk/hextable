@@ -250,9 +250,6 @@ function* sources(s, e) {
 // from its pack monster or summon block, or from the stat block of the form it has taken (Wild Shape lays a beast's traits over the druid).
 export const flyby = (s, e) => !!e && speedOf(s, e, 'fly') > 0 && [e.tpl, e.form?.block].some((id) => id !== undefined && [CONTENT.monsters[id], CONTENT.summons?.[id]].some((d) => d?.traits?.some((t) => t.flyby === true)));
 
-// Dice in a modifier's value: "1d4" (Bless) or "-1d4" (Bane). Rolled each time it applies, by the
-// caller that makes the roll; never here, so that asking what applies changes nothing.
-export const DICE_VALUE = /^[+-]?\d+d\d+([+-]\d+)?$/;
 // Does a modifier's `scope` hold for this roll? `scope.skill` or `scope.ability` limits a check
 // (or a save) to one skill or ability; `sit.skill` and `sit.ability` say what the roll is.
 function inScope(m, sit) {

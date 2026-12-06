@@ -38,6 +38,14 @@ import { createDesks, rescueAllowed } from "./desks.js";
 import { backupDue, backupRunning, realish, runBackup } from "./backup.js";
 import { buildInfo } from "./build-info.js";
 
+// Nothing the server runs may change what every object inherits (#1401, review of 2026-12-06, A1): `Object.prototype` and `Function.prototype` are
+// frozen before the first table is made. A write to a name on them (`toString`, `constructor`, `__proto__`'s accessor) then throws in strict mode,
+// where it once changed every object in the process, on every table. Imports run first (they only define functions), and nothing in the rules or the
+// server assigns such a name to a plain object. `Array.prototype` is not frozen: eight server tests force an engine throw by assigning `push` to the
+// timeline of a table's state (`t.state.timeline.push = () => { throw ... }`), which a frozen Array.prototype refuses for every array (the "override
+// mistake"); nothing outside those tests does it. server/test/frozen-proto.test.js holds all this.
+Object.freeze(Object.prototype);
+Object.freeze(Function.prototype);
 const SITE = fileURLToPath(new URL("../../../dist", import.meta.url));
 const DATA = process.env.DATA_DIR || join(process.cwd(), "data");
 const PORT = /^\d+$/.test(process.env.PORT ?? "") ? Number(process.env.PORT) : 8080;

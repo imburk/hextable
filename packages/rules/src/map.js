@@ -613,5 +613,3 @@ export function applyMapDelta(prepared, delta) {
   return root.doc;
 }
 
-// The size of a delta as JSON, in bytes (UTF-16 units, the same count the caps are measured in).
-export const deltaBytes = (delta) => JSON.stringify(delta ?? null).length;

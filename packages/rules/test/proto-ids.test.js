@@ -51,6 +51,10 @@ function odd(v, path = "state", out = []) {
   return out;
 }
 
+const MARKET = { format: "hextable-market", v: 1, id: "port-goods", name: "Port city goods", version: 1,
+  lists: [{ id: "standard", name: "Standard goods", lines: [{ id: "rope", name: "Rope", price: "1 GP", kind: "gear" }] }],
+  stores: [{ id: "outfitter", name: "Outfitter", lists: ["standard"] }], loot: [{ id: "box", name: "A strongbox", lines: [{ id: "dagger", item: "dagger", qty: 2 }], coins: { gp: 5 } }] };
+
 // ----- the game: the valley, with a player on the wizard and the cleric, a creature the party does not know of, and a few things to name -----
 function base(fight) {
   const s = newGame(5);
@@ -60,6 +64,10 @@ function base(fight) {
   ok(apply(s, { type: "spawn", monster: "ogre", name: "Grak", at: { q: -1, r: 3 }, hidden: true }, DM));
   ok(apply(s, { type: "cast", actor: "cleric", spell: "bless", targets: ["wizard", "fighter"] }, DM));
   ok(apply(s, { type: "follow", actor: "rogue", leader: "fighter" }, DM));
+  // A market, a handout and (out of a fight, which has no scene) an open scene with someone in it: what the templates of `handout`, `sceneNpc` and `openShop` name (#1401, DEBT T177).
+  ok(apply(s, { type: "market", add: MARKET }, DM));
+  ok(apply(s, { type: "handout", handout: { title: "A map", text: "X marks it" } }, DM));
+  if (!fight) { ok(apply(s, { type: "scene", scene: { title: "The inn" } }, DM)); ok(apply(s, { type: "sceneNpc", npc: { name: "Innkeeper" } }, DM)); }
   if (fight) ok(apply(s, { type: "startEncounter", center: { q: -7, r: 2 }, radius: 3 }, DM));
   return s;
 }
@@ -162,15 +170,15 @@ const TEMPLATES = [
   { type: "search", actor: "wizard" },
   { type: "setObject", object: "x", state: "open" },
   { type: "revealRegion", region: "x", revealed: true },
-  { type: "handout", id: "x", title: "A map", text: "X marks it" },
-  { type: "showHandout", id: "x", to: ["u1"] },
-  { type: "hideHandout", id: "x" },
-  { type: "removeHandout", id: "x" },
+  { type: "handout", handout: { id: "h1", title: "A map", text: "X marks it" } },
+  { type: "showHandout", handout: "h1", to: ["u1"] },
+  { type: "hideHandout", handout: "h1" },
+  { type: "removeHandout", handout: "h1" },
   { type: "note", to: "u1", text: "psst" },
   { type: "say", as: "wizard", text: "Hello" },
   { type: "askCheck", actor: "wizard", skill: "perception" },
-  { type: "scene", name: "The inn" },
-  { type: "sceneNpc", name: "Innkeeper", id: "x" },
+  { type: "scene", scene: { title: "The inn" } },
+  { type: "sceneNpc", npc: { id: "npc1", name: "Innkeeper" } },
   { type: "setting", key: "sight", value: "rooms" },
   { type: "todoDone", n: 1 },
   { type: "sigil", who: "wizard", node: "x", entry: "e" },
@@ -181,8 +189,8 @@ const TEMPLATES = [
   { type: "forgetPlace", node: "x" },
   { type: "keepPlace", node: "x" },
   { type: "resetPlace", node: "x" },
-  { type: "nodeAdd", id: "x", name: "A place", here: true },
-  { type: "openShop", shop: "x", keeper: "m2" },
+  { type: "nodeAdd", node: { name: "A place", kind: "map", parent: "x" }, here: true },
+  { type: "openShop", kind: "store", market: "port-goods", template: "outfitter", keeper: "m2" },
   { type: "showShop", shop: "x", to: ["u1"] },
   { type: "closeShop", shop: "x" },
   { type: "shopEdit", shop: "x", set: {} },
@@ -339,4 +347,74 @@ test("valid ids are answered as before: the DM's tools still work on a creature 
   const at = { q: s.entities[g].pos.q + 1, r: s.entities[g].pos.r };
   const r = apply(s, { type: "cast", actor: g, spell: "glyph-of-warding", slot: 3, choice: "fire", at, who: "foes" }, DM);
   assert.notEqual(r.error, "No such creature.");
+});
+
+// A content id on a sheet (#1401, DEBT T176): `CONTENT.classes.constructor` is the Object function, truthy, so a sheet whose class, weapon or spell
+// was such a name threw deep in the build. It is refused in words, as any id that is nothing is, and nothing is written.
+test("a name every object has, as a class, weapon or spell on a sheet, is refused in words and changes nothing", () => {
+  const s = base(false), before = JSON.stringify(s);
+  const A = { str: 12, dex: 14, con: 14, int: 17, wis: 12, cha: 10 };
+  const fighter = { name: "Una", class: "fighter", level: 1, abilities: A, skills: ["athletics", "perception"], weapons: ["longsword"], choices: { "fighting-style": "defense" } };
+  const wizard = { name: "Vee", class: "wizard", level: 1, abilities: A, skills: ["arcana", "history"], weapons: ["dagger"], spells: ["fire-bolt", "magic-missile", "burning-hands"] };
+  const multi = { name: "Wen", classes: [{ class: "wizard", level: 2 }, { class: "fighter", level: 2 }], choices: { "fighting-style": "defense" }, abilities: A, skills: ["arcana", "history"], weapons: ["dagger"] };
+  // The sheets as they are play: the refusals below are for the name, not for a sheet that was never good.
+  for (const sh of [fighter, wizard, multi]) ok(apply(structuredClone(s), { type: "setSheet", sheet: sh }, DM));
+  let tried = 0;
+  for (const name of [...NAMES, ...MORE]) {
+    const bad = [
+      { ...fighter, class: name }, { ...fighter, weapons: [name] }, { ...fighter, weapons: ["longsword", name] },
+      { ...wizard, class: name }, { ...wizard, spells: [name] }, { ...wizard, spells: ["fire-bolt", name] },
+      { ...multi, classes: [{ class: name, level: 2 }, { class: "fighter", level: 2 }] }, { ...multi, classes: [{ class: "wizard", level: 2 }, { class: name, level: 2 }] },
+    ];
+    for (const sheet of bad) for (const a of [{ type: "setSheet", sheet }, { type: "setSheet", actor: "wizard", sheet }]) {
+      let r;
+      try { r = apply(s, a, DM); } catch (err) { assert.fail(`${say(a)} threw ${err.message}`); }
+      assert.equal(r.ok, false, say(a));
+      assert.match(r.error, /^That sheet can't be played yet\. /, say(a));
+      tried++;
+    }
+    // A player offering it: the same words, and nothing is kept.
+    const r = apply(s, { type: "offer", sheet: { ...fighter, class: name } }, { role: "player", userId: "u9" });
+    assert.equal(r.ok, false, name);
+    assert.match(r.error, /^That character can.t be offered\. /, name);
+  }
+  assert.ok(tried >= 90, `walked ${tried}`);
+  assert.equal(JSON.stringify(s), before);
+  assert.deepEqual(spoiled(), []);
+});
+
+// The templates above are the actions as the handlers read them (#1401, DEBT T177): `handout` takes `{ handout: {...} }`, `sceneNpc` an `npc`, `nodeAdd` a `node`, `openShop` a
+// `kind`, a `market` and a `template`. With wrong field names they stopped at "needs a record" and never reached the ids behind them. Each goes through when its ids are
+// real, and with a name every object has in place of the id it names, the refusal is that id's, not the record's.
+test("the handout, scene, place and shop templates reach the ids behind them: real ids go through, a name every object has is refused as no such thing", () => {
+  const fresh = () => table(false).s;
+  const REAL = [
+    { type: "handout", handout: { id: "h1", title: "A map", text: "X marks it" } }, { type: "handout", handout: { title: "Another", text: "Y" } },
+    { type: "showHandout", handout: "h1", to: ["u1"] }, { type: "hideHandout", handout: "h1" }, { type: "removeHandout", handout: "h1" },
+    { type: "sceneNpc", npc: { id: "npc1", name: "Innkeeper" } }, { type: "sceneNpc", npc: { id: "npc1" }, remove: true },
+    { type: "nodeAdd", node: { name: "A place", kind: "scene" } },
+    { type: "openShop", kind: "store", market: "port-goods", template: "outfitter", keeper: "m2" }, { type: "openShop", kind: "loot", market: "port-goods", template: "box" },
+  ];
+  for (const a of REAL) { const r = apply(fresh(), a, DM); assert.ok(r.ok, `${say(a)}: ${r.error}`); }
+  let tried = 0;
+  for (const name of [...NAMES, ...MORE]) {
+    const WANT = [
+      [{ type: "handout", handout: { id: name, title: "A map", text: "X" } }, "No such handout."],
+      [{ type: "showHandout", handout: name, to: ["u1"] }, "No such handout."], [{ type: "hideHandout", handout: name }, "No such handout."], [{ type: "removeHandout", handout: name }, "No such handout."],
+      [{ type: "sceneNpc", npc: { id: name, name: "Innkeeper" } }, "Nobody of that name is in the scene."],
+      [{ type: "nodeAdd", node: { name: "A place", kind: "scene", parent: name } }, `There is no place "${name}" to put it under.`],
+      [{ type: "openShop", kind: "store", market: name }, "No such market."],
+      [{ type: "openShop", kind: "store", market: "port-goods", template: name }, `Port city goods has no store template "${name}".`],
+      [{ type: "openShop", kind: "loot", market: "port-goods", template: name }, `Port city goods has no loot template "${name}".`],
+    ];
+    for (const [a, error] of WANT) {
+      const s = fresh(), before = JSON.stringify(s), r = apply(s, a, DM);
+      assert.equal(r.ok, false, say(a));
+      assert.equal(r.error, error, say(a));
+      assert.equal(JSON.stringify(s), before, `${say(a)} changed the game`);
+      tried++;
+    }
+  }
+  assert.ok(tried >= 50, `walked ${tried}`);
+  assert.deepEqual(spoiled(), []);
 });

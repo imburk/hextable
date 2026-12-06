@@ -1076,6 +1076,8 @@ export function createTables({ load = () => [], save = () => {}, loadHistory = (
       else if (!isRecord(data)) return refuse(["Send the world pack as a JSON document."]);
       const r = loadWorld(data);
       if (!r.ok) return refuse(r.problems);
+      // A name every object has is no id for a world: an event that carries it as `id` is looked up among the creatures (`s.entities.constructor` is the Object function), and the load threw (#1401, DEBT T176).
+      if (typeof r.pack.world?.id === "string" && Reflect.has(Object.prototype, r.pack.world.id)) return refuse([`The world's id "${r.pack.world.id}" is a name every object has: give it another.`]);
       const pictures = Object.entries(r.pack.assets ?? {});
       if (pictures.length && !importAssets) return refuse(["This server keeps no files, so a world with pictures cannot be loaded here."]);
       const ctx = { role: me.role, userId: me.id };

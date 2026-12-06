@@ -7,7 +7,6 @@
 // only where the table's method is `rolled` (`derive(sheet, { hp: 'rolled' })`), so a table on the fixed method ignores it. Pure: no state of its own.
 import { roll } from './rng.js';
 
-export const HP_METHODS = Object.freeze(['fixed', 'rolled']);
 // What a roll of 1, or a low roll, does at a rolled table (the SRD has neither rule): keep the roll; roll a 1 again once (the new roll stands); take the fixed value
 // if the roll is lower.
 export const HP_LOW = Object.freeze(['keep', 'reroll1', 'fixedMin']);
