@@ -299,7 +299,7 @@ export const spells2 = [
     kinds: ["damage"],
     roll: "save:dex",
     tier: "assist", checked: true,
-    text: "A 5-foot sphere of fire on the ground within 60 feet, up to a minute of Concentration. A creature ending its turn within 5 feet of it makes a Dexterity save or takes 2d6 fire damage (half on a success; 1d6 more per slot level above 2). As a Bonus Action the caster rolls it up to 30 feet along the ground (moveZone), over barriers up to 5 feet tall and across pits up to 10 feet wide, never through a wall or a closed door; a creature whose space it enters makes the save and stops it. It sheds Bright Light 20 feet and Dim Light 20 more, and lights flammable objects it touches.",
+    text: "A 5-foot sphere of fire on the ground within 60 feet, up to a minute of Concentration. A creature ending its turn within 5 feet of it makes a Dexterity save or takes 2d6 fire damage (half on a success; 1d6 more per slot level above 2). As a Bonus Action the caster rolls it up to 30 feet (moveZone), over barriers up to 5 feet tall and pits up to 10 feet wide, not through walls or closed doors; a creature whose space it enters saves and stops it. It sheds Bright Light 20 feet and Dim Light 20 more and lights flammable objects it touches (the DM judges one with no burning state).",
   },
   {
     id: "gentle-repose", name: "Gentle Repose", source: "SRD 5.2.1",
