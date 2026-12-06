@@ -413,6 +413,9 @@ function spend(kind, n) {
   meter[kind] += n;
   if (meter[kind] > WORK[kind]) throw new WorkLimit(LIMITS[kind](WORK[kind]), meter.what, meter.who);
 }
+// A weapon attack's damage dice, counted as an effect step's are (#1380): `expr` is rolled next, doubled by a Critical Hit. Counting changes no roll; it only refuses an action
+// that would throw more than WORK.dice, as the same dice would in a step. Does nothing outside apply().
+export const chargeDice = (expr, crit = false) => spend('dice', diceIn(expr) * (crit ? 2 : 1));
 // Called with the events an action has written so far.
 export function checkEvents(ev) { if (meter.on && ev.length > WORK.events) throw new WorkLimit(LIMITS.events(WORK.events), meter.what, meter.who); }
 // A heal that is no roll: `{ heal: { drain } }` regains that fraction of what the damage step before it dealt.

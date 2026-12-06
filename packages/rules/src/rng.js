@@ -63,11 +63,22 @@ export function rand(state) {
 }
 export const die = (state, sides) => 1 + Math.floor(rand(state) * sides);
 
+// The most dice one `roll` throws (after a Critical Hit doubles them) and the most sides a die has. A record's dice are bounded at 999 of 999
+// (schema.js `DICE`), so 1,998 is the most a checked record can ask; past either the roll is refused before any die is thrown (#1380).
+export const ROLL_MOST = Object.freeze({ dice: 2000, sides: 1000 });
+// What `roll` throws for an expression it will not roll. Not a RuleError (engine/shared.js sits above this file): the engine puts the game back and
+// the error goes up, as it does for "Bad dice expression"; resolve.js turns it into a refusal where a typed record's dice are rolled.
+export class DiceError extends Error {}
+
 // "2d6+3", "1d4", "5". crit doubles the dice, not the modifier (SRD 5.2).
+// A total below 0 is clamped to 0 (a "1d4-10" does no damage, and no less); `rolls`, `bonus` and `dice` keep what was thrown, unclamped (#1380, pinned by dice-ceiling.test.js).
 export function roll(state, expr, { crit = false } = {}) {
   const m = /^(?:(\d+)d(\d+))?\s*([+-]?\s*\d+)?$/.exec(String(expr).trim());
   if (!m) throw new Error(`Bad dice expression: ${expr}`);
   const n = (m[1] ? +m[1] : 0) * (crit ? 2 : 1), sides = +m[2] || 0;
+  if (m[1] && sides < 1) throw new DiceError(`"${expr}" has a die with no sides.`);
+  if (sides > ROLL_MOST.sides) throw new DiceError(`"${expr}" has dice of ${sides.toLocaleString('en-US')} sides; the most is ${ROLL_MOST.sides.toLocaleString('en-US')}.`);
+  if (n > ROLL_MOST.dice) throw new DiceError(`"${expr}" rolls ${n.toLocaleString('en-US')} dice; the most in one roll is ${ROLL_MOST.dice.toLocaleString('en-US')}.`);
   const bonus = m[3] ? +m[3].replace(/\s/g, '') : 0;
   const rolls = [];
   for (let i = 0; i < n; i++) rolls.push(die(state, sides));

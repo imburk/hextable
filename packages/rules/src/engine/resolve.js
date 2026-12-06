@@ -3,12 +3,12 @@
 // a fight starts, passes from turn to turn and ends.
 import { noteRuns } from '../todo.js';
 import { gridOf, col } from '../grid.js';
-import { d20Faces, die, rand, roll } from '../rng.js';
+import { d20Faces, DiceError, die, rand, roll } from '../rng.js';
 import { CONTENT, MONSTERS, MONSTER_ACTIONS, SPELLS, summonTemplate, TILES } from '../content/index.js';
 import { leaveForm, takeForm } from '../forms.js';
 import { DAMAGE_TYPES } from '../content/schema.js';
 import { srcOf } from '../homebrew.js';
-import { begin, chooseDamageType, CUBE_AIM_MAX, durationAt, run, scaleSteps, sharedRolls, turnSteps, walk as walkSteps } from '../effects.js';
+import { begin, chargeDice, chooseDamageType, CUBE_AIM_MAX, durationAt, run, scaleSteps, sharedRolls, turnSteps, walk as walkSteps, WORK, WorkLimit } from '../effects.js';
 import { breakConcentration, concentrationCheck, confusedNow, concentrationLost, damaged, effectsOf, endActs, endEffect, endWards, nextHolder, passOn, LEAVING, fightOver, holds, ON, restamp, ROUND, roundStarted, startEffect, thisTurn, turnEnded, turnKey, turnStarted, useUp } from '../durations.js';
 import { apart, concealed, footprint, FT, ground, hasColumn, landing, overlapAt, paired, STEP_FREE, STEP_MAX, submerged, surfaces, under, unseenAt, HEADROOM, WALL_HEIGHT } from '../space.js';
 import { knownAs, memoryOf, objectKnown, partyView, raised, seenName, sightRule, unknown } from '../vision.js';
@@ -2421,6 +2421,17 @@ function spendExtras(s, e, atk0, hit, ev) {
   return { used, spent, left: (x) => x.p.imbue.uses };
 }
 
+// A weapon's damage dice, rolled as an attack does: counted in the action's work (effects.js `chargeDice`, as a step's are). An attack that would roll more than the work
+// allows, or whose dice `roll` will not throw (a saved game or an import that never went through the checker), is refused as a rule failure naming the attack, so the action
+// changes nothing, the dice seed included, and not stopped half-way with a note (#1380).
+function damageRoll(s, expr, crit, name = 'That attack') {
+  try { chargeDice(expr, crit); return roll(s, expr, { crit }); } catch (err) {
+    if (err instanceof WorkLimit) fail(`${name} would roll more than ${WORK.dice.toLocaleString('en-US')} dice, which is more than the engine allows.`);
+    if (err instanceof DiceError) fail(err.message);
+    throw err;
+  }
+}
+
 // The weapon's own damage roll of a hit. Savage Attacker (the feat, SRD 5.2.1 "Feats"): once per turn, on a hit with a weapon, the weapon's damage dice are rolled twice and either
 // roll is used. The engine rolls both from the seeded dice on the creature's first weapon hit of a turn and keeps the higher total: more damage is always the better choice for the
 // attacker, so nobody is asked. Which hit of a turn to save it for, and taking the lower roll, are not offered (the feat is `assist` for that). Only `atk.damage` is rolled twice (the
@@ -2428,9 +2439,9 @@ function spendExtras(s, e, atk0, hit, ev) {
 // which is no weapon. The roll set aside stays in the event's `dice` as `drop` faces (docs/specs/dice.md), and `notes` gets a line with both totals. Once per turn is a flag of the
 // fight's turn (cleared when any turn starts, so an Opportunity Attack on another's turn has it again); out of a fight there are no turns to count, as with Sneak Attack.
 function weaponRoll(s, e, atk, crit, notes) {
-  const first = roll(s, atk.damage, { crit }), key = `savage:${e.id}`;
+  const first = damageRoll(s, atk.damage, crit, atk.name), key = `savage:${e.id}`;
   if (atk.spell || isUnarmed(atk) || !first.dice.length || s.encounter?.flags[key] || !(e.feats ?? []).some((f) => f.id === 'feat-savage-attacker')) return first;
-  const second = roll(s, atk.damage, { crit }), [kept, aside] = second.total > first.total ? [second, first] : [first, second];
+  const second = damageRoll(s, atk.damage, crit, atk.name), [kept, aside] = second.total > first.total ? [second, first] : [first, second];
   if (s.encounter) s.encounter.flags[key] = true;
   notes.push(`Savage Attacker: rolled ${first.total} and ${second.total}, kept ${kept.total}`);
   return { ...kept, dice: [...kept.dice, ...aside.dice.map((d) => ({ ...d, drop: true }))] };
@@ -2465,7 +2476,7 @@ export function resolveAttack(s, e, t, atk0, ev, extra = {}, { brutal = null, cu
     if (mode === 'adv' || flank) {
       // Cunning Strike: the dice its effects cost are taken off before the roll.
       const cost = (cunning ?? []).reduce((a, o) => a + o.cost, 0), m = /^(\d+)d(\d+)$/.exec(e.features.sneak);
-      rs.push(roll(s, cost && m ? `${+m[1] - cost}d${m[2]}` : e.features.sneak, { crit }));   // cunningFor leaves at least one die
+      { const sneak = cost && m ? `${+m[1] - cost}d${m[2]}` : e.features.sneak; rs.push(damageRoll(s, sneak, crit, 'Sneak Attack')); }   // cunningFor leaves at least one die
       if (s.encounter) s.encounter.flags[sneakKey] = true;
       notes.push('Sneak Attack', ...(cunning ?? []).map((o) => `Cunning Strike: ${o.name}`));
       paid = cunning;

@@ -267,8 +267,19 @@ export const SKILLS = { acrobatics: 'dex', 'animal-handling': 'wis', arcana: 'in
   persuasion: 'cha', religion: 'int', 'sleight-of-hand': 'dex', stealth: 'dex', survival: 'wis' };
 
 const ID = /^[a-z0-9]+(-[a-z0-9]+)*$/;
-const DICE = /^(\d+d\d+)?([+-]\d+)?$/;
+// Dice a record may write: 0 to 999 dice of 1 to 999 sides, and a flat part. No SRD entry, sample-pack entry or test fixture has more than 26 dice
+// or sides past 100; the bound is what three digits say, so a typed record (a DM's `addCharacter`) cannot ask `roll` for millions (#1380).
+const DICE = /^((?:[1-9]\d{0,2}|0)d[1-9]\d{0,2})?([+-]\d+)?$/;
 const isDice = (x) => typeof x === 'string' && x.length > 0 && DICE.test(x);
+// Why a string that looks like dice is not, or '' when that is not the reason: too many dice, or a die with no sides or too many.
+const diceWhy = (x) => {
+  const m = /^(\d+)d(\d+)/.exec(String(x ?? ''));
+  if (!m) return '';
+  if (+m[1] > 999) return ` (${(+m[1]).toLocaleString('en-US')} dice; the most is 999)`;
+  if (+m[2] < 1) return ' (a die has at least 1 side)';
+  if (+m[2] > 999) return ` (dice of ${(+m[2]).toLocaleString('en-US')} sides; the most is 999)`;
+  return '';
+};
 const isInt = Number.isInteger;
 const isText = (x) => typeof x === 'string' && x.trim().length > 0;
 const oneOf = (list) => (x) => list.includes(x);
@@ -3870,7 +3881,7 @@ export function lintRecord(r, { spells = {} } = {}) {
     if (!(isText(a.name) && a.name.length <= 40)) sub('it needs a name.');
     if (!['melee', 'ranged'].includes(a.type)) sub('it is melee or ranged.');
     if (!within(a.bonus, -5, 30)) sub('its bonus to hit is a whole number.');
-    if (!isDice(a.damage)) sub(`its damage "${a.damage}" is not dice like 1d8+3.`);
+    if (!isDice(a.damage)) sub(`its damage "${a.damage}" is not dice like 1d8+3${diceWhy(a.damage)}.`);
     if (!DAMAGE_TYPES.includes(a.dtype)) sub(`unknown damage type "${a.dtype}".`);
     if (a.type === 'melee' && !(within(a.reach, 5, 30) && a.reach % 5 === 0)) sub('a melee attack needs a reach in feet.');
     if (a.type === 'ranged' && !(Array.isArray(a.range) && a.range.length === 2 && a.range.every((n) => within(n, 5, 2000)) && a.range[0] <= a.range[1])) sub('a ranged attack needs a range of [normal, long] in feet.');
@@ -3879,7 +3890,7 @@ export function lintRecord(r, { spells = {} } = {}) {
     if (a.trained !== undefined && a.trained !== true) sub('trained is true or left out.');
     if (a.magic !== undefined && a.magic !== true) sub('magic is true or left out.');
     if (a.plus !== undefined && !within(a.plus, 0, 3)) sub('plus is a magic bonus from 0 to 3.');
-    if (a.die !== undefined && !isDice(a.die)) sub('die is the dice its damage rolls.');
+    if (a.die !== undefined && !isDice(a.die)) sub(`die is the dice its damage rolls${diceWhy(a.die)}.`);
     if (a.abil !== undefined && !['str', 'dex'].includes(a.abil)) sub('it uses Strength or Dexterity.');
     if (a.dc !== undefined && !['unarmed-strike', 'unarmed-strike-bonus'].includes(a.id)) sub('only an Unarmed Strike has a save DC.');
     else if (a.dc !== undefined && !within(a.dc, 1, 40)) sub('its save DC is a whole number from 1 to 40.');
