@@ -5992,6 +5992,41 @@ for (const state of ["dead", "gone"]) {
   });
 }
 
+// ---- Heroic Inspiration on the marked searcher's Search (#1371; docs/specs/rules-expansion.md, "Build notes: Heroic Inspiration and the find pair"). The caster of the mark has Heroic Inspiration: its Search stops
+// to ask, and the question offers both d20s it rolled, the second being the one that counts only against the marked creature. The marked quarry is hiding within the caster's sight, unfound, in one world, and dead or gone
+// from the game in the other: the question (its two options and their words), the answer, the check with the new pair and everything after are sent the same, for the second d20 is offered whenever the caster holds the
+// mark and never by where the marked creature is. (Tried: with the second d20 offered only while a marked creature is alive in play, all four twins fail at the `reactionAsked` event's `ask.options[0].name`.) ----
+for (const state of ["dead", "gone"]) for (const [die, take] of [["second", "heroic-inspiration:1"], ["first", "heroic-inspiration:0"]]) {
+  test(`hunter's mark and heroic inspiration: the caster's search, its ${die} d20 rerolled, with the marked quarry hiding in sight and unfound is sent the same as with the quarry ${state}`, () => {
+    const elsewhere = (w) => {
+      const g = byName(w, "Quarry");
+      if (state === "dead") Object.assign(g, { hp: 0, dead: true });
+      else delete w.state.entities[g.id];
+    };
+    const r = twin({
+      players: ["Pat"],
+      setup: (w) => { markField(w); w.state.entities.wizard.inspired = true; },
+      steps: [
+        (w) => { byName(w, "Quarry").hiding = { dc: 99 }; },      // the party loses it, in both worlds
+        { by: "Pat", act: { type: "search", actor: "wizard" } },      // the table waits on Pat's answer
+        { by: "Pat", act: (w) => ({ type: "react", prompt: w.state.pending.n, take }) },
+        { by: "Pat", act: { type: "search", actor: "wizard" } },      // Heroic Inspiration is spent: no question now
+        { by: "Pat", act: { type: "say", as: "wizard", text: "Nothing." } },
+      ],
+    }, { hide: () => {}, plain: elsewhere, at: 1 });
+    const q = byName(r.hidden.w, "Quarry");
+    assert.ok(q?.hiding && !q.dead && q.pos.q === 3, "the hidden case happened: the quarry is still hiding where the caster could see it but for its hiding");
+    for (const w of [r.hidden.w, r.plain.w]) assert.equal(w.state.entities.wizard.inspired, undefined, "the reroll was taken and Heroic Inspiration spent");
+    const sent = JSON.stringify(r.hidden.raw.Pat).replace(/\\+"/g, '"');
+    assert.ok(/"prompt":\{[^\]]*"reaction":"heroic-inspiration:0","name":"Reroll the \d+ \(the check's own d20\)"/.test(sent), "Pat was asked about the check's own d20");
+    assert.ok(/"prompt":\{[^\]]*"reaction":"heroic-inspiration:1","name":"Reroll the \d+ \(the second d20, for Hunter's Mark: it counts only to find the marked creature\)"/.test(sent), "and about the second, in words");
+    assert.ok((die === "second" ? /"why":"rerolled the second d20 of an ability check \(Hunter's Mark\): \d+, now \d+"/ : /"why":"rerolled an ability check: \d+, now \d+"/).test(sent), "Pat's answer was taken and told");
+    assert.ok(/"find":\{[^}]*"rolls":\[\d+,\d+\][^}]*"why":\["Hunter's Mark"\]/.test(sent), "Pat was sent the mark's pair with the check");
+    const since = sent.slice(sent.indexOf('"reactionAsked"') - 400);      // from the message that asks: the quarry was in plain view before it hid, so earlier messages name it
+    assert.ok(since.includes('"reactionAsked"') && !since.includes(`"${q.id}"`) && !/"unhidden"/.test(sent), "and from the question on nothing named or found the quarry");
+  });
+}
+
 // ---- Wall of Fire's burning band (#1360; docs/specs/rules-expansion.md, "Build notes: Wall of Fire's hot side"). A player is sent the band's cells (`zone.band`, view.js `zoneRecord`) cut as the
 // wall's own cells are: only those sent of the map, and only with a wall that is sent. (a) The party's own wall, its band running into a region nobody has explored, with a creature the party does
 // not know of standing in the band there: alive, against dead or gone (the band does not hang on any creature, so these hold whatever the cut). (b) A hidden caster's wall wholly in the unexplored
