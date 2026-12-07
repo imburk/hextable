@@ -547,6 +547,14 @@ test("light: Telekinesis to ground made out under a floor never made out that is
   const dm = run(3, { q: 1, r: 0, z: 0 }, { who: DM });
   ok(dm.r);
   assert.deepEqual(dm.s.entities[dm.foe].pos, { q: 1, r: 0, z: 0 });
+  const lowNote = (r) => r.events.filter((e) => dmOnly(e) && e.name === "Telekinesis" && /a floor the party has not made out \(another level\) is less than its height over it/.test(e.text));
+  assert.equal(lowNote(dm.r).length, 1, "and the DM is told of the floor (the review of #1447)");
+  assert.equal(lowNote(ok(run(null, { q: 1, r: 0, z: 0 }, { who: DM }).r)).length, 0, "with no floor, nothing");
+  for (const again of [false, true]) {
+    const later = run(3, { q: 1, r: 0, z: 0 }, { who: DM, again });
+    ok(later.r);
+    assert.equal(lowNote(later.r).length, 1, `the DM is told${again ? " (a later action)" : ""}`);
+  }
 });
 
 // #1444 (DEBT W110): a floor of another level 3 feet over the ground of column 1, inside the space of a creature put on that ground. `airspace` read the column from the bottom and the ground answered

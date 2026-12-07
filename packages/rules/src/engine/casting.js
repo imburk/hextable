@@ -282,6 +282,7 @@ export function teleportSpot(s, e0, step, hex, name, player = false, told = null
   !living(s).some((o) => o.id !== e.id && overlapAt(o, o.pos, e, to, gridOf(s.map)) && knownTo(s, e, o)) || fail('That space is occupied.');
   if (seen !== s && (roomAt(s, e, to) || !sentFor(s, e, to) || (step.see && canSee(s, e, spotOf(e, to)) === 'no')))
     told.push(`${name}: ${e.name} arrives at the place named, where something the party has not made out (a floor or ground of another level) is in or about its space${step.see ? ' or in the way of its sight' : ''}. The engine put it there as named and, if it was in the air there, dropped it to the ground the party has made out, so that the players learn nothing; the DM settles where it ends up.`);
+  else if (seen === s && told) lowFloorTold(s, e, to, told);
   // In the air on what players are sent: the arrival drops it to the surface players are sent under the place (`drop`, resolve.js `teleport`), not to whatever is under it on the real map, so a floor
   // they are not sent at the height named or under it neither holds it up nor breaks its fall (DEBT W103 (5)).
   if (seen !== s && !ground(seen.map, to)) { const sf = under(seen.map, to); if (sf && sf.z < to.z) return { ...to, drop: sf.z }; }
@@ -311,7 +312,16 @@ export function chosenSpot(s, e, t, sp, hex, range, player = false, told = null)
   !living(s).some((o) => o.id !== t.id && overlapAt(o, o.pos, t, to, gridOf(s.map)) && knownTo(s, e, o)) || fail('That space is occupied.');
   if (seen !== s && (roomAt(s, t, to) || !sentFor(s, t, to)))
     told.push(`${sp.name}: ${t.name} is put on the ground named, where something the party has not made out (a floor or ground of another level) is in or about its space. The engine put it there as named so that the players learn nothing; the DM settles where it ends up.`);
+  else if (seen === s && told) lowFloorTold(s, t, to, told);
   return to;
+}
+// The DM's own teleport or Telekinesis of a creature whose room over the ground is read on the tiles players are sent (a party creature, or one the party knows of: `overFor`, DEBT W111, W113): it goes
+// under a floor lower than it that players are not sent, and the DM is told, as at the engine's own placements (`lowFloorNote`; the review of #1447). Its sentence goes in `told`, which the caller tells
+// the DM alone with the action.
+function lowFloorTold(s, t, to, told) {
+  const note = [];
+  lowFloorNote(s, t, to, note);
+  for (const x of note) told.push(x.text);
 }
 
 // "a Humanoid", "a Beast or an Undead": the creature types a spell is limited to, in a sentence.
