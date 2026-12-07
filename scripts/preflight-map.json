@@ -54,6 +54,12 @@
   {
     "when": [
       "packages/rules/src/view.js",
+      "packages/rules/src/view-seen.js",
+      "packages/rules/src/view-places.js",
+      "packages/rules/src/view-map.js",
+      "packages/rules/src/view-zones.js",
+      "packages/rules/src/view-shops.js",
+      "packages/rules/src/view-events.js",
       "packages/rules/src/view-fields.js",
       "packages/server/src/tables.js"
     ],
