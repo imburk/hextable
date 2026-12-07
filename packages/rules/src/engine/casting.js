@@ -7,7 +7,7 @@ import { areaAt, begin, durationAt, laterOf, rangeAt, run, scaleSteps, sharedRol
 import { breakConcentration, castBar, durationMinutes, effectsOf, actsParts, endActs, endEffect, endPart, glyphKnown, endWards, LEAVING, ON, startEffect, thisTurn, turnKey, useUp } from '../durations.js';
 import { bandOf, disperse, entered, FISSURES, fissureBand, gasReaches, holds, LIGHTS, namedFissures, rolls, shiftZone, snapshot, spaceOf, wallWay, waveHit, zonesOf } from '../zones.js';
 import { globesOf, inGlobe, silentAt, windGauges } from '../terrain.js';
-import { apart, apartAt, footprint, FT, gap, ground, hasColumn, landing, overlapAt, ROLL_CLIMB, ROLL_JUMP, rollOnto, sizeOf, surfaces, under, unseenAt } from '../space.js';
+import { apart, apartAt, footprint, FT, gap, ground, hasColumn, landing, overlapAt, ROLL_CLIMB, ROLL_JUMP, rollOnto, sizeOf, STEP_MAX, surfaces, under, unseenAt } from '../space.js';
 import { canSee, hiddenFrom, lightAt } from '../sight.js';
 import { knownAs, objectKnown, seenName, sightRule, tileSent, unknown } from '../vision.js';
 import { canReact, instruction, reactionsOf } from '../reactions.js';
@@ -226,13 +226,38 @@ const knownTo = (s, e, o) => !hiddenFrom(o, e) && !(e.side === 'party' && (o.hid
 const standsIn = (t, k, z, G) => footprint(t, t.pos, G).some((f) => col(f) === k) && t.pos.z <= z + 1e-9 && z < t.pos.z + Math.max(sizeOf(t).height, FT / 2);
 // A creature-shaped stand-in at a position, for asking whether that space can be seen.
 const spotOf = (e, pos) => ({ pos, size: e.size, cond: {}, side: e.side });
+// ---------- what a player's aim may name and have judged (DEBT T188, #1416) ----------
+// A position a player may name or have judged, for every aimed handler here but Flaming Sphere's roll (which has `sentCell`, below): the position is held to what main held it to (`unseenAt`: the region of the
+// tile under it is revealed) AND the tile the action reads there is one players are sent (`tileSent`: its region revealed and, under the light sight rule, made out by the party). The tile read is the one under the
+// position (`under`, the tile `unseenAt` asks of: what a creature put there stands on or falls to, and what an area laid there lies on), and the one at its very height where that is another (`ground`: a floor
+// under another level's water). A position with nothing under it is not seen: a player's map does not tell no ground from ground not yet seen (as the shaped walls and the sphere's roll hold). Asked before
+// anything at the position is judged, so that a refusal says the same neutral words whatever the tile holds, and the game is the same to the byte. The DM is not held to it.
+function sentAt(s, pos) {
+  const sf = under(s.map, pos), on = ground(s.map, pos);
+  return !!sf && tileSent(s, sf.level.id, pos) && (!on || tileSent(s, on.level.id, pos));
+}
+// The column of `h`, read at the surface nearest the height `z` (how a tap with no height is read, `landing`): what an area's point and each of its cells are held to. A column with no tile is not seen.
+function sentNear(s, h, z) {
+  const at = landing(s.map, h, z);
+  return !!at && sentAt(s, at);
+}
+// Every cell a body would fill with its anchor at `to`: the anchor as `sentAt`, and each other cell of its footprint by the tile the fit is judged by there (world.js `fitsOn`: the surface within a step of
+// that height; with none, the one under it; with neither, any tile of the column, as `sentCell` reads a floor overhead). A Large creature is not judged by ground beside the place named that players are not sent.
+function sentFor(s, body, to) {
+  if (!sentAt(s, to)) return false;
+  return footprint(body, to, gridOf(s.map)).slice(1).every((f) => {
+    const column = surfaces(s.map, f), sent = (sf) => tileSent(s, sf.level.id, f);
+    const read = column.find((sf) => Math.abs(sf.z - to.z) <= STEP_MAX) ?? under(s.map, { q: f.q, r: f.r, z: to.z });
+    return read ? sent(read) : column.some(sent);
+  });
+}
 // Where Dispel Magic goes when its caster names a place (`hex`): a column of the map (`hex.z` asks for a height, else the surface nearest the caster), within range, one the caster has a clear line to.
-// A player may name only a place the party has been shown, and is told nothing about any other (as `teleportSpot`).
+// A player may name only a place the party has been shown (`sentAt`), and is told nothing about any other (as `teleportSpot`), not even whether there is ground there.
 function aimPoint(s, e, name, range, hex, player) {
   (hex && Number.isInteger(hex.q) && Number.isInteger(hex.r)) || fail(`Pick where ${name} reaches.`);
   const at = Number.isFinite(hex.z) ? { q: hex.q, r: hex.r, z: hex.z } : landing(s.map, hex, e.pos.z);
+  if (player && !(at && sentAt(s, at))) fail(`Pick a place the party has seen for ${name}.`);
   (at && hasColumn(s.map, at)) || fail("There's nothing there.");
-  if (player && unseenAt(s.map, at)) fail(`Pick a place the party has seen for ${name}.`);
   !e.cond?.blinded || fail(`${e.name} is Blinded and can't see that place.`);
   const G = gridOf(s.map), d = G.kind === 'square' ? Math.min(...footprint(e, e.pos, G).map((f) => gap(s, at, f))) : gap(s, at, e.pos);
   d * FT <= range || fail(`That is ${ft(d)} away. ${name} reaches ${range} ft.`);
@@ -241,13 +266,14 @@ function aimPoint(s, e, name, range, hex, player) {
 }
 // Where a teleport step takes `e` when its caster names `hex`: checked before anything is spent.
 // `hex.z` asks for a height (in the air, say); otherwise the surface in that column nearest `e`.
-// A player may name only a place the party has been shown, and is told nothing about any other.
+// A player may name only a place the party has been shown (`sentFor`: every cell the creature would fill), and is told nothing about any other, not even whether something could stand there.
 export function teleportSpot(s, e0, step, hex, name, player = false) {
   // A rider teleports by its own size: it leaves its mount, which stays (stage C6b; SRD 5.2.1 34458-34461).
   const e = e0.riding ? { ...e0, riding: undefined } : e0;
   (hex && Number.isInteger(hex.q) && Number.isInteger(hex.r)) || fail(`Pick where ${name} takes ${e.name}.`);
-  const to = (Number.isFinite(hex.z) ? { q: hex.q, r: hex.r, z: hex.z } : landing(s.map, hex, e.pos.z)) || fail("There's nothing there to stand on.");
-  if (player && unseenAt(s.map, to)) fail(`Pick a place the party has seen for ${name}.`);
+  const to = Number.isFinite(hex.z) ? { q: hex.q, r: hex.r, z: hex.z } : landing(s.map, hex, e.pos.z);
+  if (player && !(to && sentFor(s, e, to))) fail(`Pick a place the party has seen for ${name}.`);
+  to || fail("There's nothing there to stand on.");
   key(to) !== key(e.pos) || fail(`${e.name} is already there.`);
   const d = gap(s, e.pos, to);
   d * FT <= step.teleport || fail(`That is ${ft(d)} away. ${name} reaches ${step.teleport} ft.`);
@@ -260,11 +286,13 @@ export function teleportSpot(s, e0, step, hex, name, player = false) {
 
 // Where a `move` step with `dir: "chosen"` (Telekinesis) puts `t` when the caster names `hex`: checked before anything is spent. Ground only (a height
 // above the ground there is the DM's "held aloft"), within the step's feet of where `t` stands and the spell's range of the caster, on the map, room for `t`, unoccupied.
+// A player names a place the party has been shown (`sentFor`, by the size of `t`), asked before the ground there is looked at: its height is not told either.
 export function chosenSpot(s, e, t, sp, hex, range, player = false) {
   (hex && Number.isInteger(hex.q) && Number.isInteger(hex.r)) || fail(`Pick the space ${sp.name} moves ${t.name} to.`);
-  const to = landing(s.map, hex, t.pos.z) || fail("There's nothing there to stand on.");
+  const to = landing(s.map, hex, t.pos.z);
+  if (player && !(to && sentFor(s, t, to))) fail(`Pick a place the party has seen for ${sp.name}.`);
+  to || fail("There's nothing there to stand on.");
   !Number.isFinite(hex.z) || Math.abs(hex.z - to.z) < 1e-9 || fail(`${sp.name} puts ${t.name} on the ground only.`);
-  if (player && unseenAt(s.map, to)) fail(`Pick a place the party has seen for ${sp.name}.`);
   key(to) !== key(t.pos) || fail(`${t.name} is already there.`);
   const d = gap(s, t.pos, to);
   d * FT <= sp.chosen || fail(`That is ${ft(d)} from ${t.name}. ${sp.name} moves it ${sp.chosen} ft.`);
@@ -564,11 +592,13 @@ function summonFor(s, e, sp, a, slot, range, ctx, fc) {
   const G = gridOf(s.map), player = ctx.role !== 'dm', at = [];
   for (const want of p.at) {
     (want && typeof want === 'object' && Number.isInteger(want.q) && Number.isInteger(want.r) && (want.z === undefined || Number.isFinite(want.z))) || fail(`Pick a space for ${sp.name}.`);
-    // A player is told nothing about a place the party has not seen, not even whether something could stand there.
-    if (player && unseenAt(s.map, landing(s.map, want) ?? { q: want.q, r: want.r, z: want.z ?? e.pos.z })) fail(`Pick a place the party has seen for ${sp.name}.`);
+    // A player is told nothing about a place the party has not seen, not even whether something could stand there: the surface nearest the place named, and every cell the creature would fill where
+    // `placeCreature` would put it (the height named for one that flies, else that surface), are ones players are sent (`sentAt`, `sentFor`), asked before `placeCreature` judges anything there.
+    const near = landing(s.map, want), spot = flies && Number.isFinite(want.z) ? { q: want.q, r: want.r, z: want.z } : near;
+    if (player && !(near && sentAt(s, near) && sentFor(s, body, spot))) fail(`Pick a place the party has seen for ${sp.name}.`);
     // The creature a new casting replaces (`one: 'replace'`) leaves first, so its space may be named.
     const to = placeCreature(s, body, want, { air: flies, ignore: (o) => !knownTo(s, e, o) || old.includes(o) && step.one === 'replace' });
-    if (player && unseenAt(s.map, to)) fail(`Pick a place the party has seen for ${sp.name}.`);
+    if (player && !sentFor(s, body, to)) fail(`Pick a place the party has seen for ${sp.name}.`);
     const d = gap(s, e.pos, to);
     d * FT <= range || fail(`That is ${ft(d)} away. ${sp.name} reaches ${range} ft.`);
     canSee(s, e, spotOf({ size: body.size, side: e.side }, to)) !== 'no' || fail(`${e.name} can't see that space.`);
@@ -922,7 +952,8 @@ HOOKS.drift = (s, ev, e, when) => {
   }
 };
 // { type: 'moveZone', actor, effect?, to, drift: true }: the caster makes the drift of a cloud that is due (`zone.drift.choose`), once, on its own turn. `to` is exactly the drift's distance from the cloud's centre
-// and no nearer the caster than the centre is now. No Bonus Action. Every refusal comes before anything changes.
+// and no nearer the caster than the centre is now. No Bonus Action. Every refusal comes before anything changes. A player names a place the party has been shown, and the cell the cloud passes through on its
+// way is one too (`sentNear`, at the cloud's height: the ground under the cloud is read at each step), asked before the ground at either is looked at; a place with no ground is not seen.
 function driftChosen(s, a, ctx, ev, e) {
   const fx = zonesOf(s).find((x) => x.source === e.id && x.zone.drift?.choose && (a.effect === undefined || x.id === a.effect)) || fail(`${e.name} has no cloud to move.`);
   const z = fx.zone, G = gridOf(s.map), to = a.to;
@@ -932,15 +963,17 @@ function driftChosen(s, a, ctx, ev, e) {
   const feet = G.dist(z.origin, to) * FT;
   feet === z.drift.feet || fail(`That is ${feet} ft. ${fx.name} moves exactly ${z.drift.feet} ft.`);
   G.dist(to, e.pos) >= G.dist(z.origin, e.pos) || fail(`${fx.name} moves away from ${e.name}, not toward.`);
-  if (ctx.role !== 'dm' && unseenAt(s.map, landing(s.map, to, z.origin.z) ?? { q: to.q, r: to.r, z: z.origin.z })) fail(`Pick a place the party has seen for ${fx.name}.`);
+  const player = ctx.role !== 'dm';
+  if (player && !sentNear(s, to, z.origin.z)) fail(`Pick a place the party has seen for ${fx.name}.`);
   hasColumn(s.map, to) || fail("There's nothing there for it to move over.");
-  delete z.due;
   const path = [];
   let at = { q: z.origin.q, r: z.origin.r };
   while (G.dist(at, to) > 0) {
     const step = G.range(at, 1).filter((h) => G.dist(h, at) === 1 && hasColumn(s.map, h)).sort((p, q) => G.dist(p, to) - G.dist(q, to))[0];
     at = { q: step.q, r: step.r }; path.push(at);
   }
+  if (player && path.some((h) => !sentNear(s, h, z.origin.z))) fail(`Pick a place the party has seen for ${fx.name}.`);
+  delete z.due;
   driftMove(s, ev, e, fx, path);
   checkEnd(s, ev);
 }
@@ -1191,7 +1224,8 @@ function againSpell(s, a, ctx, ev) {
     // `again.move`. It costs no slot, so a blast thrown into rooms nobody has seen would roll dice for whoever stands in them, as often as wanted. Asked before the area is laid out and before any creature
     // is looked at, so the answer never depends on who is there. An area that starts from the caster (a cone, a line, an Emanation) is not held to it, as a cast's is not; nor is the DM.
     const pointed = own && ctx.role !== 'dm' && !(sp.area.shape === 'cone' || sp.area.shape === 'line' || sp.area.shape === 'emanation' || (sp.area.shape === 'cube' && !(range > 0)));
-    const dark = (h, z) => unseenAt(s.map, landing(s.map, h, z) ?? { q: h.q, r: h.r, z });
+    // "Explored" is what players are sent (`sentNear`: the tile nearest that height in the column, its region revealed and, under the light rule, made out; a point with no ground is not seen).
+    const dark = (h, z) => !sentNear(s, h, z);
     if (pointed && a.hex && Number.isInteger(a.hex.q) && Number.isInteger(a.hex.r) && dark(a.hex, a.hex.z ?? e.pos.z)) fail(`Pick a place the party has seen for ${sp.name}.`);
     if (pointed) for (const k of ['toward', 'target']) a[k] === undefined || fail(`${sp.name} is done at a point: leave out "${k}".`);
     ({ targets, hexes, origin: areaOrigin } = aimArea(s, e, sp.name, sp.area, range, a.hex, a.toward));
@@ -1415,12 +1449,12 @@ function againMove(s, a, ctx, ev, e, fx, sp, again) {
   feet > 0 || fail(`${fx.name} is there already.`);
   feet <= again.move || fail(`That is ${feet} ft. ${fx.name} moves ${again.move} ft.`);
   const player = ctx.role !== 'dm';
-  // A player is told nothing about a place the party has not seen, not even whether there is ground there.
-  if (player && unseenAt(s.map, landing(s.map, to, z.origin.z) ?? { q: to.q, r: to.r, z: z.origin.z })) fail(`Pick a place the party has seen for ${fx.name}.`);
+  // A player is told nothing about a place the party has not seen (`sentNear`: what players are sent), not even whether there is ground there.
+  if (player && !sentNear(s, to, z.origin.z)) fail(`Pick a place the party has seen for ${fx.name}.`);
   const ground = landing(s.map, to, z.origin.z) || fail("There's nothing there for it to stand on.");      // the height is found from where the area is now, not from where the caster stands
   const at = { q: to.q, r: to.r, z: ground.z }, lay = aimArea(s, e, fx.name, z.area, Infinity, at), origin = lay.origin ?? at;
   lay.hexes.length > 0 || fail(`The engine cannot lay out ${fx.name} there.`);
-  if (player && lay.hexes.some((h) => unseenAt(s.map, landing(s.map, h, origin.z) ?? { q: h.q, r: h.r, z: origin.z }))) fail(`Pick a place the party has seen for ${fx.name}: part of its area would lie where the party has not been.`);
+  if (player && lay.hexes.some((h) => !sentNear(s, h, origin.z))) fail(`Pick a place the party has seen for ${fx.name}: part of its area would lie where the party has not been.`);
   const zoneBefore = snapshot(s);
   const onto = !s.encounter && sp.harmful ? lay.targets.find((t) => t.side !== e.side && knownTo(s, e, t) && !zoneBefore?.[t.id]?.has(fx.id)) : null;
   if (onto) return engage(s, e, onto, ev);      // the fight is with the one it would land on, wherever that is

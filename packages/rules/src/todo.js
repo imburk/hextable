@@ -114,9 +114,10 @@ export function noteRuns(s, e, why) {
 export function tidy(s) {
   const t = s.todo;
   if (!t || typeof t !== 'object' || !Array.isArray(t.cards)) return;
-  const gone = (id) => !s.entities[id] || s.entities[id].dead;
+  const here = (id) => typeof id === 'string' && Object.hasOwn(s.entities, id);      // an inherited name (`constructor`) is no creature (DEBT T187, T188)
+  const gone = (id) => !here(id) || s.entities[id].dead;
   if (t.cards.some((c) => c.kind === 'run' && gone(c.actor))) t.cards = t.cards.filter((c) => !(c.kind === 'run' && gone(c.actor)));
-  if (t.ran) for (const id of Object.keys(t.ran)) if (!s.entities[id]) delete t.ran[id];
+  if (t.ran) for (const id of Object.keys(t.ran)) if (!here(id)) delete t.ran[id];
 }
 
 // The DM is done with one card, or with all of them.
