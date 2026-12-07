@@ -1332,6 +1332,109 @@ test("again with its own aim (twin): a player's burst named at a creature in an 
   };
   for (const [q, r, dead] of [[10, -3, false], [9, -3, false], [10, -3, true]]) twin(MANTLE_SCRIPT, { hide: lurk(q, r, dead), plain: (w) => burn(w, { q, r }) });
 });
+
+// ---- what a player's aim may name under the `light` sight rule (DEBT T188, #1416) ----
+// The other aimed handlers of casting.js guarded a player's aim by regions alone (`unseenAt`), so a tile of a revealed region that the party has never made out, which players are not sent, could be named and
+// was judged. Each now asks for a tile players are sent (`sentAt` in casting.js) before anything there is judged. The field is the sphere's (#1414): all grass, dark, a wall between the party and the ground
+// east of it (so the party makes out nothing there while the script runs), and what the party has made out set by hand: the columns up to 1, and 6 and beyond.
+const AIM_SEEN = (lv) => Object.keys(lv.tiles).filter((k) => { const q = Number(k.split(",")[0]); return q <= 1 || q >= 6; });
+const aimField = (w, more = () => {}) => {
+  const s = w.state;
+  for (const id of Object.keys(s.entities)) if (s.entities[id].side !== "party") delete s.entities[id];
+  const lv = s.map.levels[0];
+  for (const k of Object.keys(lv.tiles)) lv.tiles[k] = { t: "grass" };
+  s.map.walls = [{ id: "shut", level: lv.id, kind: "wall", a: [-5, -80], b: [-5, 80] }];
+  s.map.objects = [];
+  s.map.regions.push({ id: "far", name: "Far", level: lv.id, hexes: ["-8,8"], revealed: true });      // in both worlds: the players' map is rebuilt for the edits above
+  w.must({ type: "setting", key: "autoEngage", value: false });
+  for (const [id, q, r] of [["fighter", -8, 0], ["rogue", -8, 1], ["wizard", -2, 0], ["cleric", -8, 2]]) w.must({ type: "place", actor: id, to: { q, r } });
+  more(s);
+  w.must({ type: "spawn", monster: "goblin-warrior", at: { q: -8, r: 5 }, name: "Seen" });
+  w.must({ type: "startEncounter", center: { q: -2, r: 0 }, radius: 8 });
+  turnOf(w, "wizard");
+};
+const aimDark = (w) => { w.state.map.levels[0].light = "dark"; w.must({ type: "setting", key: "sight", value: "light" }); };
+const aimSeen = (w) => { const lv = w.state.map.levels[0]; w.state.map.seen = { tiles: { [lv.id]: AIM_SEEN(lv) }, objects: {}, at: {} }; };
+
+// A teleport's destination: the ground never made out (columns 2 to 5) is water, a pit or no ground at all in the hidden world and open floor in the plain one. Dimension Door needs no sight of the space, so
+// without the guard the plain world's wizard arrives there and the hidden world's is told "Nothing can stand there." (or lands 10 feet down, or "There's nothing there to stand on."). With it both are refused
+// in the neutral words, nothing is spent, and a door to ground the party has made out goes.
+for (const [kind, tile] of [["water", { t: "water", depth: 10 }], ["a pit", { t: "grass", h: -10 }], ["no ground", null]]) {
+  test(`a teleport's destination under the light rule: ${kind} on ground the party has never made out is sent the same as open floor`, () => {
+    const r = twin({
+      players: ["Pat"],
+      setup(w) {
+        aimField(w, (s) => Object.assign(s.entities.wizard, { owner: w.ids.Pat, ownerName: "Pat", spells: [...s.entities.wizard.spells, "dimension-door"], slots: { ...s.entities.wizard.slots, 4: 3 }, slotsMax: { ...s.entities.wizard.slotsMax, 4: 3 } }));
+        aimDark(w);
+        w.putIn();      // after the light rule is in: the ground changed is then ground the players are not sent
+      },
+      steps: [
+        aimSeen,
+        (w) => assert.ok(!w.state.map.seen.tiles[w.state.map.levels[0].id].includes("3,0"), "the tile named is not one the party has made out"),
+        { by: "Pat", act: { type: "cast", actor: "wizard", spell: "dimension-door", slot: 4, hex: { q: 3, r: 0 } }, allowError: true },
+        { by: "Pat", act: { type: "cast", actor: "wizard", spell: "dimension-door", slot: 4, hex: { q: 4, r: -1 } }, allowError: true },
+        { by: "Pat", act: { type: "cast", actor: "wizard", spell: "dimension-door", slot: 4, hex: { q: -4, r: 0 } } },      // ground made out: it goes
+        { by: "Pat", act: (w) => ({ type: "endTurn", actor: current(w.state) }), allowError: true },
+      ],
+    }, {
+      hide: (w) => { const t = w.state.map.levels[0].tiles; for (const k of Object.keys(t)) { const q = Number(k.split(",")[0]); if (q >= 2 && q <= 5) { if (tile) t[k] = { ...tile }; else delete t[k]; } } },
+      plain: () => {},
+    });
+    assert.deepEqual(r.hidden.w.state.map.levels[0].tiles["3,0"] ?? null, tile, `the hidden case happened: ${kind} where the door was named`);
+    assert.deepEqual(r.plain.w.state.map.levels[0].tiles["3,0"], { t: "grass" });
+    const told = JSON.stringify(r.hidden.raw.Pat);
+    assert.equal((told.match(/Pick a place the party has seen for Dimension Door/g) ?? []).length, 2, "both doors were refused in the neutral words");
+    assert.ok(!/Nothing can stand there|nothing there to stand on/.test(told), "no refusal tells what the ground is");
+    for (const world of [r.hidden, r.plain]) {
+      const wz = world.w.state.entities.wizard;
+      assert.deepEqual([wz.pos.q, wz.pos.r], [-4, 0], "the wizard went only to ground the party had made out");
+      assert.equal(wz.slots[4], 2, "and only that door spent a slot");
+    }
+  });
+}
+
+// An area's point: Pat's wizard wears the homebrew mantle (#1021: a burst at a point within 60 feet, its own area), and a creature stands on ground the party has never made out in the hidden world, none
+// there in the plain one (alive at the point named, alive where the burst's edge would reach from a point the party has made out, dead at the point). Without the guard the burst was taken, a save was rolled
+// for the creature, and the next roll differed. With it both points are refused in both worlds, no die is rolled, and the check that follows rolls the same; a burst on ground all made out is taken.
+for (const [what, q, r, dead] of [["alive at the point", 3, 0, false], ["alive where the burst's edge reaches", 2, 0, false], ["dead at the point", 3, 0, true]]) {
+  test(`an area's point under the light rule: a creature ${what}, on ground the party has never made out, is sent the same as none there`, () => {
+    const res = twin({
+      players: ["Pat"],
+      setup(w) {
+        w.say("dm", { t: "pack", op: "add", pack: MANTLE_PACK });
+        assert.equal(w.last("dm", "error"), undefined);
+        aimField(w, (s) => Object.assign(s.entities.wizard, { owner: w.ids.Pat, ownerName: "Pat", spells: [...s.entities.wizard.spells, "hb-mantle-storm"], slots: { 2: 3 }, slotsMax: { 2: 3 } }));
+        w.must({ type: "cast", actor: "wizard", spell: "hb-mantle-storm" });
+        w.must({ type: "endTurn", actor: "wizard" });
+        turnOf(w, "wizard");
+        aimDark(w);
+        w.putIn();
+      },
+      steps: [
+        aimSeen,
+        { by: "Pat", act: (w) => ({ type: "again", actor: "wizard", effect: mantleFx(w), hex: { q: 3, r: 0 } }), allowError: true },      // the point is ground never made out
+        { by: "Pat", act: (w) => ({ type: "again", actor: "wizard", effect: mantleFx(w), hex: { q: 0, r: 0 } }), allowError: true },      // the point is made out, the burst's edge (column 2) is not
+        { by: "Pat", act: { type: "check", actor: "wizard", skill: "athletics" } },
+        { by: "Pat", act: (w) => ({ type: "again", actor: "wizard", effect: mantleFx(w), hex: { q: -5, r: -3 } }) },                         // ground all made out: taken
+        { by: "Pat", act: { type: "check", actor: "wizard", skill: "athletics" } },
+      ],
+    }, {
+      hide: (w) => {
+        w.must({ type: "spawn", monster: "goblin-warrior", at: { q, r }, name: "Lurker" });
+        const foe = byName(w, "Lurker");
+        if (dead) { foe.hp = 0; foe.dead = true; }
+        assert.ok(unknown(w.state, foe), "the party does not know of it");
+      },
+      plain: (w) => burn(w, { q, r }),
+    });
+    const foe = byName(res.hidden.w, "Lurker");
+    assert.ok(foe && (dead ? foe.dead : foe.hp === foe.maxHp), "the hidden case happened: the creature is there, and the burst never touched it");
+    const told = JSON.stringify(res.hidden.raw.Pat);
+    assert.equal((told.match(/Pick a place the party has seen for Storm Mantle/g) ?? []).length, 2, "both points were refused in the neutral words");
+    assert.ok(/part of its area would lie where the party has not been/.test(told), "the second for its area");
+  });
+}
+
 // Eyebite's memory of who saved (`again.unsaved`, #1050): the spell's lasting effect keeps the ids of the creatures that succeeded on a save against the casting (`fx.saved`). A creature that saved and
 // is one the party does not know of now (it hid, or the DM hid it) must not show in what Pat is sent: the effect, the patches, the refusals and the next roll. The hidden world gives the memory a hidden
 // creature's id (alive and saved, dead, or gone); the plain world has none there. Pat's wizard is refused on a creature it holds and on the id of the hidden one alike, and takes another.
