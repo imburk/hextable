@@ -435,8 +435,10 @@ export function rollMode(s, e, t, atk) {
   const miss = water.miss;
   if (water.dis) dis.push(water.dis);
   if (GRANT && GRANT.who === e.id) { GRANT.used = true; (GRANT.mode === 'advantage' ? adv : dis).push(GRANTS[GRANT.mode]); }
-  // SRD Ranged Attacks in Close Combat: only an enemy within 5 feet who can see the attacker and is not Incapacitated counts.
-  if (ranged && !e.object && living(s).some((o) => up(o) && hostile(o, e) && !incapacitated(o) && apart(s, o, e) <= 1 && canSee(s, o, e) !== 'no')) dis.push('enemy within 5 ft');
+  // SRD Ranged Attacks in Close Combat: only an enemy within 5 feet who can see the attacker and is not Incapacitated counts. A creature the party does not know of is not counted where the party knows of the attacker
+  // (`closeFoes`); `close` names the ones that would have given it, for the caller to tell the DM (`closeNote`).
+  let close = null;
+  if (ranged && !e.object) { const c = closeFoes(s, e); if (c.close) dis.push('enemy within 5 ft'); close = c.lost; }
   // SRD Unseen Attackers and Targets. Blinded and Invisible say so in their own data (as "attacker
   // blinded" and the like); darkness, something in the way, or hiding are said here. A trap has no eyes.
   if (!e.object) {
@@ -445,7 +447,7 @@ export function rollMode(s, e, t, atk) {
     if (theirs.see === 'no' && !own.includes(theirs.why)) adv.push(`attacker ${UNSEEN[theirs.why]}`);
   }
   // A bonus to rolls against the target (Sundering Blow's +5) adds to the roll as the attacker's own do.
-  return { mode: adv.length && !dis.length ? 'adv' : dis.length && !adv.length ? 'dis' : 'normal', adv, dis, miss, add: mine.add + theirs.add, dice: [...mine.dice, ...theirs.dice], crit: theirs.crit, used: [...mine.used, ...theirs.used] };
+  return { mode: adv.length && !dis.length ? 'adv' : dis.length && !adv.length ? 'dis' : 'normal', adv, dis, miss, add: mine.add + theirs.add, dice: [...mine.dice, ...theirs.dice], crit: theirs.crit, used: [...mine.used, ...theirs.used], close };
 }
 
 // A failed save against an effect that would put one of some conditions on a creature: an ally
@@ -1035,6 +1037,32 @@ export function knownCover(s, from, t, others, by = null) {
 export function coverNote(ev, actor, t, lost, roll) {
   const one = lost.length === 1;
   ev.push({ type: 'manual', actor, name: 'Cover', partial: true, text: `${t.name} has Half Cover by the rules: ${lost.map((o) => o.name).join(' and ')} ${one ? 'stands' : 'stand'} in the way, which the party does not know of. ${roll} The engine rolled as if ${one ? 'that creature were' : 'they were'} not there, so the players learn nothing; the DM settles what the roll did.` });
+}
+
+// ---------- a ranged attack in close combat, as if creatures the party does not know of were not there (#1464, DEBT T229) ----------
+// SRD Ranged Attacks in Close Combat: a ranged attack roll has Disadvantage if an enemy within 5 feet can see the attacker and is not Incapacitated. `rollMode` (and a strike at a wall, hitspells.js) asked every living creature, so
+// a goblin the DM hid on a cell beside the party's fighter gave the javelin Disadvantage and players were sent `mode: "dis"` with the reason: two dice drawn and the lower kept, where with the goblin dead or gone one die. Now, where the
+// party knows of the attacker (the party's own included), a creature the party does not know of (vision.js `unknown`, the view's own test) is not counted: the roll is that of the same table with no such creature, the same dice drawn,
+// and where it would have given the Disadvantage by the rules, `lost` names the creatures that would have and the caller tells the DM alone (`closeNote`). Where the party does not know of the attacker, the real state as before.
+// Another enemy beside the attacker that the party does know of gives the Disadvantage as ever, and nothing is lost. No die is drawn here.
+export function closeFoes(s, e) {
+  const near = living(s).filter((o) => up(o) && hostile(o, e) && !incapacitated(o) && apart(s, o, e) <= 1 && canSee(s, o, e) !== 'no');
+  if (!near.length) return { close: false, lost: null };
+  return withPartyView(s, () => {
+    if (unknown(s, e)) return { close: true, lost: null };
+    return near.some((o) => !unknown(s, o)) ? { close: true, lost: null } : { close: false, lost: near };
+  });
+}
+// The DM is told that an attack roll was made without the Disadvantage creatures the party does not know of give by the rules (`closeFoes`), where it would have changed the roll: a `manual` for the DM alone (`partial`; players are
+// sent none), no dice. `mode`, `adv` are what the roll was made with (as the `attack` event gives them; the lost reason is in neither), `rolls` its d20s, `total` what it came to and `against` what it was against.
+export function closeNote(ev, e, atk, lost, { mode, adv, rolls, total, against }) {
+  if (!lost || (adv.length ? 'normal' : 'dis') === mode) return;
+  const one = lost.length === 1, names = lost.map((o) => o.name).join(' and ');
+  const rule = `${e.name}'s ${atk.name} is a ranged attack roll with ${names} within 5 feet of ${e.name}, which the party does not know of: by the rules that is Disadvantage.`;
+  const roll = mode === 'adv'
+    ? `The engine rolled two d20s (${rolls.join(' and ')}) with Advantage, which the Disadvantage would have cancelled, leaving the first, ${rolls[0]}: the roll came to ${total} against ${against}, and with the first d20 it comes to ${total - Math.max(...rolls) + rolls[0]}.`
+    : `The engine rolled one d20 and the total was ${total} against ${against}; with Disadvantage the DM rolls a second d20 and, if it is lower than ${rolls[0]}, takes it, which lowers the total by the difference.`;
+  ev.push({ type: 'manual', actor: e.id, name: 'Disadvantage', partial: true, text: `${rule} ${roll} The engine rolled as if ${one ? 'that creature were' : 'they were'} not there, so the players learn nothing; the DM settles what the roll did.` });
 }
 
 // `extra` names a second hook to gather modifiers from, such as 'concentration'. The result carries

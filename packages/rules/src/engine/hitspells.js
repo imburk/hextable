@@ -3,14 +3,13 @@ import { d20Faces, roll } from '../rng.js';
 import { SPELLS } from '../content/index.js';
 import { chargeDice, walk as walkSteps, WORK, WorkLimit } from '../effects.js';
 import { effectsOf, endActs, endWards, useUp } from '../durations.js';
-import { apart, FT } from '../space.js';
+import { FT } from '../space.js';
 import { silentAt } from '../terrain.js';
-import { canSee } from '../sight.js';
-import { incapacitated, incapacitatedBy, judge, modifiers, untrainedGear } from '../modifiers.js';
+import { incapacitatedBy, judge, modifiers, untrainedGear } from '../modifiers.js';
 import { fitsHit, freeHitCasts } from '../hitchoices.js';
-import { blocked, fail, hostile, living, rollDice, together, up } from './shared.js';
+import { blocked, fail, rollDice, together } from './shared.js';
 import { editMap, wallActor, unhide } from './world.js';
-import { dealt, bestType, rescue, slotsFor, underwaterWeapon, grantNow, d20, inspireReroll } from './rolls.js';
+import { dealt, bestType, rescue, slotsFor, underwaterWeapon, grantNow, d20, inspireReroll, closeFoes, closeNote } from './rolls.js';
 import { armed, extrasOf } from '../imbue.js';
 import { heavyWeak, isUnarmed } from '../weapons.js';
 
@@ -116,7 +115,8 @@ export function strikeWall(s, e, atk0, picked, ev, { more = [], left = [] } = {}
   const ranged = atk.type === 'ranged', sit = { attacker: e, target: stand, ranged, spell: !!atk.spell, opportunity: false, ...(atk.abil ? { str: atk.abil === 'str', ability: atk.abil } : atk.spell ? { str: false } : {}) };
   const mine = modifiers(s, e, 'attack.roll', sit, 'attacker'), adv = [...mine.advantage], dis = [...mine.disadvantage];
   if (ranged && picked.feet > atk.range[0]) dis.push('long range');
-  if (ranged && living(s).some((o) => up(o) && hostile(o, e) && !incapacitated(o) && apart(s, o, e) <= 1 && canSee(s, o, e) !== 'no')) dis.push('enemy within 5 ft');
+  let close = null;                                                                  // the creatures the party does not know of that would have given it by the rules (rolls.js `closeFoes`)
+  if (ranged) { const c = closeFoes(s, e); if (c.close) dis.push('enemy within 5 ft'); close = c.lost; }
   // Underwater Combat (rolls.js `underwaterWeapon`): judged by the attacker alone; a wall is under nothing.
   const water = underwaterWeapon(s, e, atk, picked.feet / FT, false), miss = water.miss;
   if (water.dis) dis.push(water.dis);
@@ -148,6 +148,7 @@ export function strikeWall(s, e, atk0, picked, ev, { more = [], left = [] } = {}
   ev.push({ type: 'attack', actor: e.id, target: null, wall: true, name: atk.name, rolls: r2 ? [r1, r2] : [r1], nat, total, ...(luck.length ? { luck } : {}), ...(panel ? { ac: w.ac, hit, crit } : { crit }), mode,
     why: miss ? [miss] : mode === 'adv' ? adv : mode === 'dis' ? dis : [], ...(lift ? { rescued: { name: lift.name, dice: lift.dice, add: lift.add } } : {}), ...(extra.extra.length ? { extra: extra.extra } : {}),
     dice: [...d20Faces(r1, r2, nat), ...extra.dice], bonus: atk.bonus + mine.add });
+  if (close) closeNote(ev, e, atk, close, { mode, adv, rolls: r2 ? [r1, r2] : [r1], total, against: panel ? `Armor Class ${w.ac}` : 'a wall with no Armor Class' });
   useUp(s, ev, mine.used);
   endActs(s, ev, e.id, `${e.name} made an attack roll`);
   if (s.encounter) s.encounter.flags[`attacked:${e.id}`] = true;
