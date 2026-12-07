@@ -141,7 +141,7 @@ test("a forced move of a creature the party knows of passes over a hidden creatu
   const at = (t, sign, from = t.frog.pos) => forcedStep(t.s, t.s.entities.wizard, from, sign).h;
   for (const [name, opts, where, sign, from] of [
     ["a pull toward the creature that holds it", { at: hex("1,0") }, into, -1],
-    ["a pull out of its hold's range", { at: hex("1,0"), range: 10 }, into, -1],
+    ["a pull within its hold's range", { at: hex("1,0"), range: 10 }, into, -1],
     ["a pull toward anywhere else", { at: hex("1,0") }, null, -1, { q: -1, r: 0, z: 0 }],
     ["a push away from the frog", { at: hex("3,0") }, behind, 1],
     ["a pull by a frog the party does not know of", { at: hex("1,0"), frogHidden: true }, into, -1],
