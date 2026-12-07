@@ -250,23 +250,24 @@ const over = (s, z, cols = [1]) => {
   for (const q of cols) for (let r = -8; r <= 12; r++) up[`${q},${r}`] = { t: "stone" };
   s.map.levels.push({ id: "up", name: "Up", z, tiles: up });      // never made out: `s.map.seen` has no tile of it
 };
-// Since #1432 (DEBT W103 (5)) such a floor is no refusal, since with no floor there the door goes: the creature arrives as named, and the DM alone is told (a `manual`, partial, with no actor). What
-// players are sent is then what they are sent with no floor there, but where the floor is at the very height named: the creature stands on it, where with none it falls (DEBT W105).
+// Since #1432 (DEBT W103 (5)) such a floor is no refusal, since with no floor there the door goes: the creature arrives as named, and the DM alone is told (a `manual`, partial, with no actor). One
+// left in the air on what players are sent falls to the ground they are sent, through such a floor at the height named or under it, so what players are sent is what they are sent with no floor there.
 const dmOnly = (e) => e.type === "manual" && e.partial && e.actor === null;
 const unsentTold = (r) => r.events.filter((e) => dmOnly(e) && /something the party has not made out/.test(e.text));
 test("light: a floor never made out, inside the space named over ground that is, is no refusal: the creature arrives as with no floor there, and the DM alone is told (a teleport, a summon in the air, the ground under it)", () => {
   const door = (z) => ({ type: "cast", actor: "wizard", spell: "dimension-door", slot: 4, hex: { q: 1, r: 0, ...(z === undefined ? {} : { z }) } });
   const weapon = (z) => ({ type: "cast", actor: "wizard", spell: "spiritual-weapon", slot: 2, summon: { at: [{ q: 1, r: 0, z }] } });
   const run = (z, a) => { const { s } = yard(ROOMS.floor); if (z !== null) over(s, z); const r = ok(apply(s, a, PAT)); return { s, r, sent: JSON.stringify(r.events.filter((e) => !dmOnly(e))) }; };
-  // The floor 8 and 6 feet up, a door or a flying summon named 5 feet up; and a floor 3 feet up, a door named onto the ground under it.
-  for (const [z, a] of [[8, door(5)], [6, door(5)], [8, weapon(5)], [6, weapon(5)], [3, door()], [3, weapon(0)]]) {
+  // The floor 8, 6 and 5 feet up (the last at the very height named), a door or a flying summon named 5 feet up; a floor 3 feet up, a door named onto the ground under it; and a door named 10 feet up over
+  // a floor 3 feet up (below its space: it falls 10 feet to the ground, as with no floor).
+  for (const [z, a] of [[8, door(5)], [6, door(5)], [5, door(5)], [8, weapon(5)], [6, weapon(5)], [3, door()], [3, weapon(0)], [3, door(10)]]) {
     const got = run(z, a), none = run(null, a);
     assert.equal(unsentTold(got.r).length, 1, `floor at ${z}, ${a.spell}: the DM is told`);
     assert.equal(unsentTold(none.r).length, 0, `no floor, ${a.spell}: nothing to tell`);
     assert.equal(got.sent, none.sent, `floor at ${z}, ${a.spell}: the events the players can be sent are those with no floor there`);
   }
-  // The floor at the very height named: the door goes and the DM is told, but the wizard stands on the floor (DEBT W105).
-  { const got = run(5, door(5)); assert.equal(unsentTold(got.r).length, 1); assert.equal(got.s.entities.wizard.pos.z, 5); }
+  // The floor at the very height named: the wizard is dropped to the ground under it, as with no floor.
+  { const got = run(5, door(5)); assert.equal(got.s.entities.wizard.pos.z, 0); }
   // A floor at the height of the creature's head or over it (10 and 12 feet up for one 5 feet tall named 5 feet up) is not in its space: the door goes, and nothing is told.
   for (const z of [10, 12]) assert.equal(unsentTold(run(z, door(5)).r).length, 0);
   // The same floor once the party has made it out is judged: the player is told there is no room.

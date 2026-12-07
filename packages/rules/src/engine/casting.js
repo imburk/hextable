@@ -275,7 +275,10 @@ export function teleportSpot(s, e0, step, hex, name, player = false, told = null
   if (step.see && canSee(seen, e, spotOf(e, to)) === 'no') fail(`${e.name} can't see that space.`);
   !living(s).some((o) => o.id !== e.id && overlapAt(o, o.pos, e, to, gridOf(s.map)) && knownTo(s, e, o)) || fail('That space is occupied.');
   if (seen !== s && (roomAt(s, e, to) || !sentFor(s, e, to) || (step.see && canSee(s, e, spotOf(e, to)) === 'no')))
-    told.push(`${name}: ${e.name} arrives at the place named, where something the party has not made out (a floor or ground of another level) is in or about its space${step.see ? ' or in the way of its sight' : ''}. The engine put it there as named so that the players learn nothing; the DM settles where it ends up.`);
+    told.push(`${name}: ${e.name} arrives at the place named, where something the party has not made out (a floor or ground of another level) is in or about its space${step.see ? ' or in the way of its sight' : ''}. The engine put it there as named and, if it was in the air there, dropped it to the ground the party has made out, so that the players learn nothing; the DM settles where it ends up.`);
+  // In the air on what players are sent: the arrival drops it to the surface players are sent under the place (`drop`, resolve.js `teleport`), not to whatever is under it on the real map, so a floor
+  // they are not sent at the height named or under it neither holds it up nor breaks its fall (DEBT W103 (5)).
+  if (seen !== s && !ground(seen.map, to)) { const sf = under(seen.map, to); if (sf && sf.z < to.z) return { ...to, drop: sf.z }; }
   return to;
 }
 

@@ -1397,9 +1397,9 @@ for (const [kind, tile] of [["water", { t: "water", depth: 10 }], ["a pit", { t:
 // the floor 8 feet up it was told "Nothing can stand there." and with the floor 5 feet up (the door is then onto it) "Pick a place the party has seen", so the words told where the floor is. Both are refused
 // in the neutral words now. The level is in both worlds (its tiles are not sent in either); only how high its floor stands over column 1 differs.
 // What no refusal can do: with NO floor there the door goes, and with one in the space it cannot, so a floor not sent that is in the space named is told from none by the refusal itself (DEBT W103 (5)).
-// Since #1432 neither is refused (W103 (5), the twin "a floor never made out 8 feet over ground that is, in the space named"): the door with the floor 8 feet up goes and the wizard drops to the ground, as
-// with no floor, and the door onto the floor 5 feet up goes and the wizard stands on it. The two worlds of this twin now differ in where the wizard ends up, and no answer can make them the same: DEBT W105.
-test("a teleport's destination under the light rule: a floor never made out 8 feet over ground that is, or 5 feet over it, is sent the same when a door is named 5 feet up", { todo: "DEBT W105: a door named at the very height of a floor players are not sent stands on it" }, () => {
+// Since #1432 neither is refused (W103 (5), the twin "a floor never made out 8 feet over ground that is, in the space named"): both doors go, and the wizard, left in the air on what players are sent, is
+// dropped to the ground they are sent in both, through the floor 5 feet up as well (resolve.js `teleport`, `drop`). Only the DM is told of the floor.
+test("a teleport's destination under the light rule: a floor never made out 8 feet over ground that is, or 5 feet over it, is sent the same when a door is named 5 feet up", () => {
   const r = twin({
     players: ["Pat"],
     setup(w) {
@@ -1426,9 +1426,12 @@ test("a teleport's destination under the light rule: a floor never made out 8 fe
   assert.equal(r.hidden.w.state.map.levels[1].tiles["1,0"].h, 3, "the hidden case happened: the floor stands 8 feet up");
   assert.equal(r.plain.w.state.map.levels[1].tiles["1,0"].h, undefined);
   const told = JSON.stringify(r.hidden.raw.Pat);
-  assert.equal((told.match(/Pick a place the party has seen for Dimension Door/g) ?? []).length, 1, "the door was refused in the neutral words");
-  assert.ok(!/Nothing can stand there/.test(told), "and not for want of room");
-  for (const world of [r.hidden, r.plain]) assert.equal(world.w.state.entities.wizard.slots[4], 2, "only the door to ground made out spent a slot");
+  assert.ok(!/Pick a place the party has seen for Dimension Door|Nothing can stand there/.test(told), "neither door was refused (since #1432)");
+  for (const world of [r.hidden, r.plain]) {
+    const wz = world.w.state.entities.wizard;
+    assert.equal(wz.slots[4], 2, "the door 5 feet up went (the second, the action spent, did not)");
+    assert.deepEqual([wz.pos.q, wz.pos.r, wz.pos.z ?? 0], [1, 0, 0], "and the wizard was dropped to the ground in both worlds");
+  }
 });
 
 // An area's point: Pat's wizard wears the homebrew mantle (#1021: a burst at a point within 60 feet, its own area), and a creature stands on ground the party has never made out in the hidden world, none

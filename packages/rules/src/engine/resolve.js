@@ -2,7 +2,7 @@
 // and teleports, reactions that answer them, the kit lent to the effect runner (effects.js), and how
 // a fight starts, passes from turn to turn and ends.
 import { noteRuns } from '../todo.js';
-import { gridOf, col } from '../grid.js';
+import { gridOf, col, key } from '../grid.js';
 import { d20Faces, DiceError, roll } from '../rng.js';
 import { CONTENT, SPELLS } from '../content/index.js';
 import { DAMAGE_TYPES } from '../content/schema.js';
@@ -224,14 +224,17 @@ function runFrom(s, t, step, f, ev, by) {
 }
 // The effect step: `t` goes to `to` (from teleportSpot). Returns false if it could not go, which
 // runs the step's `blocked` steps instead when it has them.
-function teleport(s, t, step, to, ev, own = true) {
+function teleport(s, t, step, to0, ev, own = true) {
+  // `to0.drop` (a player's teleport into the air, casting.js `teleportSpot`, DEBT W103 (5), #1432): the height of the surface players are sent under the place named. The creature falls to it at once, as
+  // `gravity` would drop it on what players are sent, so that a floor they are not sent at or under the height named neither holds it up nor stops its fall: it lands where it lands with no such floor.
+  const drop = to0?.drop, to = drop === undefined ? to0 : { q: to0.q, r: to0.r, z: to0.z };
   // One of a riding pair teleports alone, so the ride ends (stage C6b; teleportApart).
   if (mountOf(s, t) || riderOf(s, t)) {
     const body = mountOf(s, t) ? { ...t, riding: undefined } : t, G = gridOf(s.map);
     if (step.blocked && living(s).some((o) => o.id !== t.id && !paired(o, t) && overlapAt(o, o.pos, body, to, G))) return false;
   }
   const parted = teleportApart(s, t, ev);
-  if (parted) { const went = teleport(s, t, step, to, ev, own); parted(); return went; }
+  if (parted) { const went = teleport(s, t, step, to0, ev, own); parted(); return went; }
   const G = gridOf(s.map), taken = (pos) => living(s).some((o) => o.id !== t.id && overlapAt(o, o.pos, t, pos, G));
   let at = to;
   if (taken(at)) {
@@ -289,6 +292,13 @@ function teleport(s, t, step, to, ev, own = true) {
   }
   lookAround(s, ev, [t]);
   if (s.encounter?.arena[col(at)] && !inFight(s, t.id) && !t.dead && !step.noJoin) joinEncounter(s, t, ev);
+  // The fall `gravity` gives one left in the air, taken here on what players are sent (`drop`): the same calls, so the same events, whatever they are not sent there. Only where the creature arrived as named.
+  if (drop !== undefined && key(at) === key(to) && t.pos && key(t.pos) === key(to) && !t.dead && !aloft(s, t) && drop < to.z) {
+    const from = { ...t.pos };
+    t.pos = { q: to.q, r: to.r, z: drop };
+    fall(s, t, from.z - drop, ev, null, from);
+    lookAround(s, ev, [t]);
+  }
   return true;
 }
 
