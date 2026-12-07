@@ -24,7 +24,7 @@ const ROOMS = {
   water: { stripe: band(2, 6, { t: "water", depth: 10 }) },
   hole: { stripe: band(2, 6, undefined) },
 };
-const SPELLS = ["dispel-magic", "misty-step", "dimension-door", "telekinesis", "moonbeam", "incendiary-cloud", "spiritual-weapon", "hb-aimsent-orb"];
+const SPELLS = ["find-familiar", "dispel-magic", "misty-step", "dimension-door", "telekinesis", "moonbeam", "incendiary-cloud", "spiritual-weapon", "hb-aimsent-orb"];
 // No SRD spell has a later action with an area of its own at a point (`again: { time, target, range, effects }`, #1021); a table's homebrew can. This one is invented for the test (as again-steps.test.js does).
 const PACK = { format: "hextable-pack", v: 1, pack: { id: "aimsent", name: "The aim pack", version: 1, license: "CC0, by the author", attribution: "Written for a test." },
   spells: [{ id: "hb-aimsent-orb", name: "Storm Mantle", source: "homebrew:aimsent", level: 2, school: "transmutation", classes: ["wizard"], time: "action", range: "self", components: ["v", "s"],
@@ -36,7 +36,7 @@ const SLOTS = { 1: 4, 2: 4, 3: 4, 4: 4, 5: 4, 6: 4, 7: 4, 8: 4, 9: 4 };
 
 // A yard under the `light` rule, on the wizard's turn in a fight: the party has made out the columns up to `seenTo` (default 1) and nothing east of it, though no region is hidden.
 // `prep(s, foe)` runs before the rule is set (the DM casts what the test needs; `foe` is a goblin far to the south). `rule: "rooms"` leaves the sight rule alone.
-function yard({ stripe = () => null, walls = [] } = {}, prep = () => {}, { seenTo = 1, rule = "light", regions = () => [] } = {}) {
+function yard({ stripe = () => null, walls = [] } = {}, prep = () => {}, { seenTo = 1, rule = "light", regions = () => [], fight = true } = {}) {
   const tiles = {};
   for (let q = -8; q <= 12; q++) for (let r = -8; r <= 12; r++) { const t = stripe(q); if (t !== undefined) tiles[`${q},${r}`] = t ?? { t: "grass" }; }
   const map = newMap({ id: "yard", name: "Yard", grid: "hex", starts: [{ q: -4, r: 0 }], levels: [{ id: "g", name: "G", z: 0, tiles }], regions: regions(tiles), walls, objects: [] });
@@ -48,8 +48,7 @@ function yard({ stripe = () => null, walls = [] } = {}, prep = () => {}, { seenT
   s.entities.wizard.spells.push(...SPELLS);
   const foe = ok(apply(s, { type: "spawn", monster: "goblin-warrior", at: { q: -4, r: 6 } }, DM)).events.find((e) => e.type === "spawned").id;
   Object.assign(s.entities[foe], { hp: 5000, maxHp: 5000 });
-  ok(apply(s, { type: "startEncounter", center: { q: -4, r: 0 }, radius: 14 }, DM));
-  turnOf(s);
+  if (fight) { ok(apply(s, { type: "startEncounter", center: { q: -4, r: 0 }, radius: 14 }, DM)); turnOf(s); }
   prep(s, foe);
   if (rule === "light") {
     ok(apply(s, { type: "setting", key: "sight", value: "light" }, DM));
@@ -238,6 +237,114 @@ test("light: a balcony the party has made out does not make the ground under it 
   s.map.levels.push({ id: "up", name: "Up", z: 15, tiles: up });
   s.map.seen.tiles.up = Object.keys(up);
   ok(apply(s, { type: "cast", actor: "wizard", spell: "dimension-door", slot: 4, hex: { q: 2, r: 0, z: 15 } }, PAT));
+});
+
+// ---------- the review of #1416 ----------
+// The reverse of the balcony above: ground the party has made out, and over it a floor of another level that it has not. The fit of a creature reads every surface in its own space (`airspace`), so a door
+// named 5 feet up, under a floor 8 feet up that players are not sent, was answered "Nothing can stand there.": the answer told of the floor. It is refused in the neutral words, as a door named onto that
+// floor is. A floor at the height of its head or over it is read by nothing, and the door goes.
+const over = (s, z, cols = [1]) => {
+  const up = {};
+  for (const q of cols) for (let r = -8; r <= 12; r++) up[`${q},${r}`] = { t: "stone" };
+  s.map.levels.push({ id: "up", name: "Up", z, tiles: up });      // never made out: `s.map.seen` has no tile of it
+};
+test("light: a floor never made out, inside the space named over ground that is, is refused in the neutral words wherever in that space it is (a teleport, a summon in the air, the ground under it)", () => {
+  const door = (z) => ({ type: "cast", actor: "wizard", spell: "dimension-door", slot: 4, hex: { q: 1, r: 0, ...(z === undefined ? {} : { z }) } });
+  const weapon = (z) => ({ type: "cast", actor: "wizard", spell: "spiritual-weapon", slot: 2, summon: { at: [{ q: 1, r: 0, z }] } });
+  const said = new Set();
+  // The floor 8, 6 and 5 feet up (the last is the height named: the door would be onto it), a door or a flying summon named 5 feet up; and a floor 3 feet up, a door named onto the ground under it.
+  for (const [z, a] of [[8, door(5)], [6, door(5)], [5, door(5)], [8, weapon(5)], [6, weapon(5)], [3, door()], [3, weapon(0)]]) {
+    const { s } = yard(ROOMS.floor);
+    over(s, z);
+    const before = JSON.stringify(s), r = apply(s, a, PAT);
+    assert.ok(!r.ok, `floor at ${z}, ${a.spell}: refused`);
+    said.add(r.error.replace(/for .*\.$/, "for it."));
+    assert.equal(JSON.stringify(s), before, `floor at ${z}, ${a.spell}: nothing changed`);
+  }
+  assert.deepEqual([...said], ["Pick a place the party has seen for it."]);
+  // A floor at the height of the creature's head or over it (10 and 12 feet up for one 5 feet tall named 5 feet up) is not in its space: the door goes, as with no floor there.
+  for (const z of [10, 12, null]) {
+    const { s } = yard(ROOMS.floor);
+    if (z !== null) over(s, z);
+    ok(apply(s, door(5), PAT));
+  }
+  // The same floor once the party has made it out is judged: the player is told there is no room.
+  const { s } = yard(ROOMS.floor);
+  over(s, 8);
+  s.map.seen.tiles.up = Object.keys(s.map.levels[1].tiles);
+  assert.match(apply(s, door(5), PAT).error, /Nothing can stand there/);
+  // The DM is judged by the floor whether or not the party has made it out.
+  const d = yard(ROOMS.floor);
+  over(d.s, 8);
+  assert.match(apply(d.s, door(5), DM).error, /Nothing can stand there/);
+});
+
+// A Large creature (10 feet tall, three cells) on a column of two levels: every cell it would fill is ground the party has made out, and a floor it has not is in the creature's space over one of them.
+test("light: a Large creature's teleport to ground made out, under a floor never made out that is in its space over one of its cells, is refused in the neutral words", () => {
+  const said = new Set();
+  for (const z of [3, 8]) for (const cols of [[1], [0, 1]]) {
+    const { s } = yard(ROOMS.floor);
+    s.entities.wizard.size = "large";
+    over(s, z, cols);      // over a cell of its body beside the anchor, or over all of it
+    const before = JSON.stringify(s);
+    const r = apply(s, { type: "cast", actor: "wizard", spell: "dimension-door", slot: 4, hex: { q: 0, r: 0 } }, PAT);
+    assert.ok(!r.ok, `floor at ${z} over ${cols}: refused`);
+    said.add(r.error);
+    assert.equal(JSON.stringify(s), before, "nothing changed");
+  }
+  assert.deepEqual([...said], ["Pick a place the party has seen for Dimension Door."]);
+  // A floor at the height of its head (10 feet) is not in its space, and with the floor made out the fit is judged as ever.
+  const { s } = yard(ROOMS.floor);
+  s.entities.wizard.size = "large";
+  over(s, 10, [0, 1]);
+  ok(apply(s, { type: "cast", actor: "wizard", spell: "dimension-door", slot: 4, hex: { q: 0, r: 0 } }, PAT));
+});
+
+// companions.js `recall`: the place a familiar is called back to, named by its master's player, is held as a summon's is.
+test("light: a familiar called back from its pocket to ground never made out is refused in the same words whatever the ground holds, and nothing changes", () => {
+  const pocketed = (s) => {
+    const id = ok(apply(s, { type: "cast", actor: "wizard", spell: "find-familiar", slot: 1, summon: { form: "owl", type: "fey", at: [{ q: -4, r: 1 }] } }, DM)).events.find((e) => e.type === "summoned").id;
+    ok(apply(s, { type: "dismiss", actor: "wizard", id }, DM));
+    s.owl = id;
+  };
+  const said = new Set();
+  for (const [kind, room] of Object.entries(ROOMS)) for (const at of [{ q: 2, r: 0 }, { q: 2, r: 0, z: 5 }]) {
+    const { s } = yard(room, pocketed, { fight: false }), before = JSON.stringify(s);
+    const r = apply(s, { type: "recall", actor: "wizard", id: s.owl, at }, PAT);
+    assert.ok(!r.ok, `${kind}: refused`);
+    said.add(r.error);
+    assert.equal(JSON.stringify(s), before, `${kind}: nothing changed`);
+  }
+  assert.equal(said.size, 1, "one answer, whatever is there");
+  assert.match([...said][0], /^Pick a place the party has seen for .*\.$/);
+  // Ground made out: it comes back; and under a floor never made out that is in its space, it is refused in the same words.
+  const g = yard(ROOMS.floor, pocketed, { fight: false });
+  ok(apply(g.s, { type: "recall", actor: "wizard", id: g.s.owl, at: { q: 1, r: 0 } }, PAT));
+  const b = yard(ROOMS.floor, pocketed, { fight: false });
+  over(b.s, 8);
+  assert.equal(apply(b.s, { type: "recall", actor: "wizard", id: b.s.owl, at: { q: 1, r: 0, z: 5 } }, PAT).error, [...said][0]);
+  // The DM is not held to it.
+  const d = yard(ROOMS.floor, pocketed, { fight: false });
+  ok(apply(d.s, { type: "recall", actor: "wizard", id: d.s.owl, at: { q: 2, r: 0 } }, DM));
+});
+
+// A cloud's way for a player is found without asking whether a cell players are not sent has a tile: with no tile between the cloud and the place named, the drift is refused as with a tile not sent there
+// (it went round before). The DM's way goes round a cell with no tile, as before.
+test("light: a cloud's drift through a cell never made out is refused the same whether that cell has a tile or none", () => {
+  const prep = SITES["where a cloud drifts to (moveZone with drift, Incendiary Cloud)"].prep, said = new Set();
+  for (const room of [{}, { stripe: band(1, 1, undefined) }]) {
+    const { s } = yard(room, prep);
+    s.map.seen.tiles.g = Object.keys(s.map.levels[0].tiles).filter((k) => Number(k.split(",")[0]) !== 1);
+    const before = JSON.stringify(s), r = apply(s, { type: "moveZone", actor: "wizard", drift: true, to: { q: 2, r: 0 } }, PAT);
+    assert.ok(!r.ok);
+    said.add(r.error);
+    assert.equal(JSON.stringify(s), before, "nothing changed");
+  }
+  assert.deepEqual([...said], ["Pick a place the party has seen for Incendiary Cloud."]);
+  const d = yard({}, prep);
+  delete d.s.map.levels[0].tiles["1,0"];      // one cell with no tile between the cloud and the place named
+  ok(apply(d.s, { type: "moveZone", actor: "wizard", drift: true, to: { q: 2, r: 0 } }, DM));
+  assert.equal(fxOf(d.s, "incendiary-cloud").zone.origin.q, 2, "the DM's cloud went round it");
 });
 
 // todo.js `tidy` (T187 left it): a card or a `ran` entry whose id is an inherited name (`constructor`) belongs to no creature.

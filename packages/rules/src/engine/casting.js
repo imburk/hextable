@@ -7,7 +7,7 @@ import { areaAt, begin, durationAt, laterOf, rangeAt, run, scaleSteps, sharedRol
 import { breakConcentration, castBar, durationMinutes, effectsOf, actsParts, endActs, endEffect, endPart, glyphKnown, endWards, LEAVING, ON, startEffect, thisTurn, turnKey, useUp } from '../durations.js';
 import { bandOf, disperse, entered, FISSURES, fissureBand, gasReaches, holds, LIGHTS, namedFissures, rolls, shiftZone, snapshot, spaceOf, wallWay, waveHit, zonesOf } from '../zones.js';
 import { globesOf, inGlobe, silentAt, windGauges } from '../terrain.js';
-import { apart, apartAt, footprint, FT, gap, ground, hasColumn, landing, overlapAt, ROLL_CLIMB, ROLL_JUMP, rollOnto, sizeOf, STEP_MAX, surfaces, under, unseenAt } from '../space.js';
+import { apart, apartAt, footprint, FT, gap, ground, hasColumn, landing, overlapAt, ROLL_CLIMB, ROLL_JUMP, rollOnto, sizeOf, surfaces, under, unseenAt } from '../space.js';
 import { canSee, hiddenFrom, lightAt } from '../sight.js';
 import { knownAs, objectKnown, seenName, sightRule, tileSent, unknown } from '../vision.js';
 import { canReact, instruction, reactionsOf } from '../reactions.js';
@@ -241,15 +241,26 @@ function sentNear(s, h, z) {
   const at = landing(s.map, h, z);
   return !!at && sentAt(s, at);
 }
-// Every cell a body would fill with its anchor at `to`: the anchor as `sentAt`, and each other cell of its footprint by the tile the fit is judged by there (world.js `fitsOn`: the surface within a step of
-// that height; with none, the one under it; with neither, any tile of the column, as `sentCell` reads a floor overhead). A Large creature is not judged by ground beside the place named that players are not sent.
+// Every tile the fit of a body with its anchor at `to` is judged by: the anchor as `sentAt`, and in every cell of its footprint each surface of the column that the fit reads (world.js `airspace` and `fitsOn`:
+// one in the body's own space, from less than 5 feet under its feet to below the top of its head; a floor at the height of its head or over it is read by nothing). So a floor of another level that players
+// are not sent, inside the space named over ground they are sent, is not answered with "Nothing can stand there." (review of #1416). A cell of the footprint other than the anchor with no surface in that
+// space is read by the one under it; with none under it, by any tile of the column (as `sentCell` reads a floor overhead). A Large creature is not judged by ground beside the place named that players are not sent.
 function sentFor(s, body, to) {
   if (!sentAt(s, to)) return false;
-  return footprint(body, to, gridOf(s.map)).slice(1).every((f) => {
+  const tall = sizeOf(body).height;
+  return footprint(body, to, gridOf(s.map)).every((f, i) => {
     const column = surfaces(s.map, f), sent = (sf) => tileSent(s, sf.level.id, f);
-    const read = column.find((sf) => Math.abs(sf.z - to.z) <= STEP_MAX) ?? under(s.map, { q: f.q, r: f.r, z: to.z });
-    return read ? sent(read) : column.some(sent);
+    const read = column.filter((sf) => sf.z > to.z - FT && sf.z < to.z + tall);
+    if (read.length || i === 0) return read.every(sent);
+    const below = under(s.map, { q: f.q, r: f.r, z: to.z });
+    return below ? sent(below) : column.some(sent);
   });
+}
+// May a player name `want` as the space of a body that `placeCreature` (world.js) will put there (a summoned creature, a familiar called back)? The surface nearest the place named, and every tile the fit is
+// judged by where the body would be put (the height named for one that flies, else that surface), are ones players are sent. Asked before `placeCreature` judges anything there; a place with no ground is not seen.
+export function sentSpace(s, body, want, flies) {
+  const near = landing(s.map, want), spot = flies && Number.isFinite(want.z) ? { q: want.q, r: want.r, z: want.z } : near;
+  return !!near && sentAt(s, near) && sentFor(s, body, spot);
 }
 // Where Dispel Magic goes when its caster names a place (`hex`): a column of the map (`hex.z` asks for a height, else the surface nearest the caster), within range, one the caster has a clear line to.
 // A player may name only a place the party has been shown (`sentAt`), and is told nothing about any other (as `teleportSpot`), not even whether there is ground there.
@@ -593,9 +604,8 @@ function summonFor(s, e, sp, a, slot, range, ctx, fc) {
   for (const want of p.at) {
     (want && typeof want === 'object' && Number.isInteger(want.q) && Number.isInteger(want.r) && (want.z === undefined || Number.isFinite(want.z))) || fail(`Pick a space for ${sp.name}.`);
     // A player is told nothing about a place the party has not seen, not even whether something could stand there: the surface nearest the place named, and every cell the creature would fill where
-    // `placeCreature` would put it (the height named for one that flies, else that surface), are ones players are sent (`sentAt`, `sentFor`), asked before `placeCreature` judges anything there.
-    const near = landing(s.map, want), spot = flies && Number.isFinite(want.z) ? { q: want.q, r: want.r, z: want.z } : near;
-    if (player && !(near && sentAt(s, near) && sentFor(s, body, spot))) fail(`Pick a place the party has seen for ${sp.name}.`);
+    // `placeCreature` would put it (the height named for one that flies, else that surface), are ones players are sent (`sentSpace`), asked before `placeCreature` judges anything there.
+    if (player && !sentSpace(s, body, want, flies)) fail(`Pick a place the party has seen for ${sp.name}.`);
     // The creature a new casting replaces (`one: 'replace'`) leaves first, so its space may be named.
     const to = placeCreature(s, body, want, { air: flies, ignore: (o) => !knownTo(s, e, o) || old.includes(o) && step.one === 'replace' });
     if (player && !sentFor(s, body, to)) fail(`Pick a place the party has seen for ${sp.name}.`);
@@ -953,7 +963,8 @@ HOOKS.drift = (s, ev, e, when) => {
 };
 // { type: 'moveZone', actor, effect?, to, drift: true }: the caster makes the drift of a cloud that is due (`zone.drift.choose`), once, on its own turn. `to` is exactly the drift's distance from the cloud's centre
 // and no nearer the caster than the centre is now. No Bonus Action. Every refusal comes before anything changes. A player names a place the party has been shown, and the cell the cloud passes through on its
-// way is one too (`sentNear`, at the cloud's height: the ground under the cloud is read at each step), asked before the ground at either is looked at; a place with no ground is not seen.
+// way is one too (`sentNear`, at the cloud's height: the ground under the cloud is read at each step), asked before the ground at either is looked at; a place with no ground is not seen. A player's way
+// is found without asking whether a cell players are not sent has a tile (the DM's goes round a cell with none): the cell nearest the place named is the way, and if it is not sent the drift is refused.
 function driftChosen(s, a, ctx, ev, e) {
   const fx = zonesOf(s).find((x) => x.source === e.id && x.zone.drift?.choose && (a.effect === undefined || x.id === a.effect)) || fail(`${e.name} has no cloud to move.`);
   const z = fx.zone, G = gridOf(s.map), to = a.to;
@@ -969,10 +980,10 @@ function driftChosen(s, a, ctx, ev, e) {
   const path = [];
   let at = { q: z.origin.q, r: z.origin.r };
   while (G.dist(at, to) > 0) {
-    const step = G.range(at, 1).filter((h) => G.dist(h, at) === 1 && hasColumn(s.map, h)).sort((p, q) => G.dist(p, to) - G.dist(q, to))[0];
+    const step = G.range(at, 1).filter((h) => G.dist(h, at) === 1 && (player || hasColumn(s.map, h))).sort((p, q) => G.dist(p, to) - G.dist(q, to))[0];
+    if (player && !sentNear(s, step, z.origin.z)) fail(`Pick a place the party has seen for ${fx.name}.`);
     at = { q: step.q, r: step.r }; path.push(at);
   }
-  if (player && path.some((h) => !sentNear(s, h, z.origin.z))) fail(`Pick a place the party has seen for ${fx.name}.`);
   delete z.due;
   driftMove(s, ev, e, fx, path);
   checkEnd(s, ev);
