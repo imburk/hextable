@@ -548,7 +548,8 @@ test("light: Telekinesis to ground made out under a floor never made out that is
 // #1444 (DEBT W110): a floor of another level 3 feet over the ground of column 1, inside the space of a creature put on that ground. `airspace` read the column from the bottom and the ground answered
 // first, so a teleport or a summon onto that ground went (for the DM, and for a player where the party had made the floor out), where the same floor over a creature in the air refused. Now the room over
 // a place to stand is judged as over one in the air: the DM's teleport and summon are refused, as is a player's under a floor the party has made out; a floor players are not sent is still no refusal
-// (judged on what they are sent), and the DM alone is told.
+// (judged on what they are sent), and the DM alone is told. Since the second round of #1444 (DEBT W111) the room over the ground for a creature of the party is read on the floors players are sent
+// whoever acts, so the DM's teleport of the party's wizard goes under a floor never made out too.
 test("a floor 3 feet over the ground named, in the space of the creature put there: refused for the DM and under a floor made out, no refusal under one never made out (teleport, summon on the ground and in the air)", () => {
   const door = { type: "cast", actor: "wizard", spell: "dimension-door", slot: 4, hex: { q: 1, r: 0 } };
   const familiar = (form, z) => ({ type: "cast", actor: "wizard", spell: "find-familiar", slot: 1, summon: { form, type: "fey", at: [{ q: 1, r: 0, ...(z === undefined ? {} : { z }) }] } });
@@ -563,7 +564,11 @@ test("a floor 3 feet over the ground named, in the space of the creature put the
   for (const a of [door, familiar("cat"), familiar("owl", 0)]) {
     const what = a.spell === "dimension-door" ? "a teleport" : `a summoned ${a.summon.form}`;
     ok(run(null, a, DM).r); ok(run(null, a, PAT).r);
-    assert.match(run(3, a, DM).r.error, /Nothing can stand there|can't stand there/, `${what}: the DM is refused`);
+    // The DM's summon is judged on the real map. A teleport of a creature of the party is judged, whoever sends it, on the floors players are sent (DEBT W111: where a party creature may stand
+    // never turns on a level they are not sent), so the DM's Dimension Door for the wizard goes; a foe's space is judged on the real map (Telekinesis, above).
+    if (a === door) ok(run(3, a, DM).r);
+    else assert.match(run(3, a, DM).r.error, /Nothing can stand there|can't stand there/, `${what}: the DM is refused`);
+    assert.match(run(3, a, DM, true).r.error, /Nothing can stand there|can't stand there/, `${what}: the DM is refused under a floor made out`);
     assert.match(run(3, a, PAT, true).r.error, /Nothing can stand there|can't stand there/, `${what}: a player is refused under a floor the party has made out`);
     const got = run(3, a), none = run(null, a);
     ok(got.r);

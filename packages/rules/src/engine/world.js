@@ -135,7 +135,7 @@ export function carry(s, m) {
 export function landingFits(s, e, m, p) {
   const G = gridOf(s.map), B = barriers(s.map), body = { ...e, riding: undefined };
   return !!p && Math.abs(p.z - m.pos.z) <= STEP_MAX && TILES[ground(s.map, p)?.tile.t]?.cost < Infinity && fitsOn(s.map, body, p, B) &&
-    !!airspace(s.map, p) && apartAt(s, m, m.pos, body, p) <= 1 && !overlapAt(m, m.pos, body, p, G) &&
+    !!airspace(s.map, p, undefined, HEADROOM, overFor(s, e, p)) && apartAt(s, m, m.pos, body, p) <= 1 && !overlapAt(m, m.pos, body, p, G) &&
     (!inFight(s, e.id) || footprint(body, p, G).every((f) => s.encounter.arena[col(f)])) && footprint(m, m.pos, G).some((f) => clear(s, f, p));
 }
 const unseenByRider = (s, o, e) => e.side === 'party' && o.side !== 'party' && !o.dead && (o.hidden || hiddenFrom(o, e) || (sightRule(s) !== 'rooms' && unknown(s, o)));
@@ -168,15 +168,31 @@ export function riderLanding(s, e, m0, want = null, from = null) {
 // position's own height does not end the reading, so another level's floor less than `height` over it refuses.
 // "Hanging just above" a floor is of a place in the air only: one standing on a floor (a loft 3 feet over the
 // ground) is not refused for the floor under it (before #1444 the column was read from the bottom and it was).
-export function airspace(map, h, column = surfaces(map, h), height = HEADROOM) {
+// `over(sf)`: which surfaces over a place to stand are read (all without it). For a creature of the party it is the
+// tiles players are sent (`overFor`, DEBT W111): the room over the ground it is put on never turns on a level they
+// are not sent. A place in the air is read as before, every surface of the column.
+export function airspace(map, h, column = surfaces(map, h), height = HEADROOM, over = null) {
   if (!column.length || h.z < column[0].z) return null;
-  let landed = null, hanging = false;
+  const landed = column.find((sf) => sf.z === h.z) ?? null;
+  if (landed && TILES[landed.tile.t].cost === Infinity) return null;
+  let hanging = false;
   for (const sf of column) {
-    if (sf.z === h.z) { if (TILES[sf.tile.t].cost === Infinity) return null; landed = sf; continue; }
-    if (sf.z > h.z && sf.z < h.z + height) return null;
+    if (sf === landed) continue;
+    if (sf.z > h.z && sf.z < h.z + height && (!landed || !over || over(sf))) return null;
     if (sf.z < h.z && sf.z > h.z - FT) hanging = true;
   }
   return hanging && !landed ? null : { landed };
+}
+// The surfaces read over a place where `e` would stand (`airspace`'s `over`): for a creature of the party, the tiles players are sent in the column of `h` (as `sentFor` and `areaCut` read
+// them), so where a party creature may stand, and where the engine puts one, is the same with or without a level they are not sent over that ground (DEBT W111, #1444); null (every
+// surface) for any other creature, which is judged on the real map.
+export const overFor = (s, e, h) => (e?.side === 'party' ? (sf) => tileSent(s, sf.level.id, h) : null);
+// A creature of the party standing at `to` where the real map has a floor in its space that players are not sent (the two readings of `airspace` differ): the DM alone is told and settles it.
+export function lowFloorNote(s, e, to, ev, name = null) {
+  if (!overFor(s, e, to) || !ground(s.map, to)) return;
+  const tall = sizeOf(e).height;
+  if (!airspace(s.map, to, undefined, tall) && airspace(s.map, to, undefined, tall, overFor(s, e, to)))
+    ev.push({ type: 'manual', actor: null, name: name ?? e.name, partial: true, text: `${e.name} was put on ground where a floor the party has not made out (another level) is less than its height over it. The engine put it there so that the players learn nothing; the DM settles where it ends up.` });
 }
 // Is there room for the whole of a creature to stand with its anchor at `h`? Every hex of its
 // footprint needs a floor within a step of that height that can be stood on, and no wall may
@@ -547,8 +563,8 @@ export function moveOptions(s, e, opts = {}) {
       for (const dz of [0, FT, -FT]) for (let i = dz ? -1 : 0; i < G.DIRS.length; i++) {
         const n = i < 0 ? from : around[i];
         if (from.z + dz > top || (fighting && !enc.arena[col(n)])) continue;
-        const h = { q: n.q, r: n.r, z: from.z + dz }, column = columnOf(n), room = airspace(map, h, column, tall);
-        if (!room || (big && footprint(e, h, G).some((f, i) => i > 0 && !airspace(map, f, columnOf(f), tall)))) continue;
+        const h = { q: n.q, r: n.r, z: from.z + dz }, column = columnOf(n), room = airspace(map, h, column, tall, overFor(s, e, h));
+        if (!room || (big && footprint(e, h, G).some((f, i) => i > 0 && !airspace(map, f, columnOf(f), tall, overFor(s, e, f))))) continue;
         // No passing through a floor on the way up or down.
         if (dz > 0 && column.some((sf) => sf.z > from.z && sf.z <= h.z)) continue;
         if (dz < 0 && column.some((sf) => sf.z > h.z && sf.z <= from.z)) continue;
@@ -879,7 +895,7 @@ export function placeCreature(s, body, at, { air = false, ignore = null } = {}) 
   } else {
     to = landing(s.map, at);
     // The room over the floor, as a creature put in the air is judged (`airspace` with its height; DEBT W110, #1444): a floor of another level less than its height over that one refuses.
-    (to && TILES[ground(s.map, to).tile.t].cost < Infinity && !!airspace(s.map, to, undefined, sizeOf(body).height)) || fail("A creature can't stand there.");
+    (to && TILES[ground(s.map, to).tile.t].cost < Infinity && !!airspace(s.map, to, undefined, sizeOf(body).height, overFor(s, body, to))) || fail("A creature can't stand there.");
     fitsOn(s.map, body, to, B) || fail(`There isn't room for something ${body.size} there.`);
   }
   !living(s).some((o) => !(ignore && ignore(o)) && overlapAt(o, o.pos, body, to, G)) || fail(`That ${G.word.one} is occupied.`);
@@ -949,7 +965,7 @@ export function summonCaster(s, e, spell) {
 // Can `e` stand at `to`? Ground or air it fits in, a body that fits, not the hex it is on, and in
 // the arena if it is fighting. '' if so, else why not.
 export function roomAt(s, e, to) {
-  if (!airspace(s.map, to, undefined, sizeOf(e).height)) return 'Nothing can stand there.';
+  if (!airspace(s.map, to, undefined, sizeOf(e).height, overFor(s, e, to))) return 'Nothing can stand there.';
   if (!fitsOn(s.map, e, to, barriers(s.map))) return `${e.name} does not fit there.`;
   if (inItsFight(s, e) && footprint(e, to, gridOf(s.map)).some((f) => !s.encounter.arena[col(f)])) return 'The arena is locked until the fight ends.';
   return '';

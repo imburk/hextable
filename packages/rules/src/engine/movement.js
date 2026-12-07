@@ -12,7 +12,7 @@ import { CONTENT, TILES } from '../content/index.js';
 import { SIZES } from '../content/sizes.js';
 import { SIZES as SIZE_LIST } from '../content/schema.js';
 import { actTime, ARENA_RADIUS, ask, blocked, clear, control, current, ent, fail, fighters, fleetFree, fleetOf, hostile, inFight, less, living, mountOf, need, payAction, riderOf, spot, steering, turnBudget, unblocked, up } from './shared.js';
-import { circlesFor, windBinds, shellSeen, shellsFor, creatureType, airspace, aloft, flies, held, along, beyond, footingOf, dragBlocked, draggedBy, landingFits, pullFeet, riderLanding, below, carry, fitsOn, partnerOf, byMarch, KEEP_UP, peril, captureSlots, frameOf, presetSlots, SHAPES, slotPoint, slotsFor, validSlot, walkFace, feetLeft, findable, findDC, inItsFight, joinEncounter, lookAround, moveOptions, NOTICE_FEET, objectName, objectZ, reveal, route, setObject, trailOf, unfollow, unhide, passes } from './world.js';
+import { lowFloorNote, circlesFor, windBinds, shellSeen, shellsFor, creatureType, airspace, aloft, flies, held, along, beyond, footingOf, dragBlocked, draggedBy, landingFits, pullFeet, riderLanding, below, carry, fitsOn, partnerOf, byMarch, KEEP_UP, peril, captureSlots, frameOf, presetSlots, SHAPES, slotPoint, slotsFor, validSlot, walkFace, feetLeft, findable, findDC, inItsFight, joinEncounter, lookAround, moveOptions, NOTICE_FEET, objectName, objectZ, reveal, route, setObject, trailOf, unfollow, unhide, passes } from './world.js';
 import { abilityCheck, condition, passive } from './rolls.js';
 import { difficultAt, inShell, shellsOf, staleCharges } from '../terrain.js';
 import { endEffect } from '../durations.js';
@@ -1160,6 +1160,7 @@ export const handlers = {
     e.pos = to;
     if (fighting) { if (controlled) dismountOrder(s, m, e); if (current(s) === e.id) delete s.encounter.budget.mount; }
     ev.push({ type: 'dismounted', id: e.id, mount: m.id, at: { ...to }, ...(lifted ? { why: 'dm' } : {}) });
+    lowFloorNote(s, e, to, ev, 'Dismount');                                // a party rider's space is judged on what players are sent (world.js `overFor`, DEBT W111)
     for (const o of near) if (apartAt(s, o, o.pos, e, to) > 1) ev.push({ type: 'manual', actor: o.id, name: 'Opportunity Attack', partial: true,
       text: `${e.name} dismounts out of ${o.name}'s reach. Opportunity Attacks for a rider are not in the engine yet: if ${o.name} takes one, the DM makes it and marks its Reaction used.` });
     lookAround(s, ev, [e]);
