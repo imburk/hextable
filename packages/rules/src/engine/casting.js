@@ -12,7 +12,7 @@ import { canSee, hiddenFrom, inSight, lightAt } from '../sight.js';
 import { knownAs, objectKnown, seenName, sightRule, tileSent, unknown } from '../vision.js';
 import { canReact, instruction, reactionsOf } from '../reactions.js';
 import { able, ask, BOND_MAX, castAbilOf, control, current, ent, ownerOf, clear, fail, mountOf, riderOf, RuleError, featOf, ft, hostile, inFight, living, magicBar, mod, need, roomForCompanions, spellStats, tellDM, turnBudget, unblocked, up } from './shared.js';
-import { carry, carryPlan, sentAt, sentFor, sentLanding, sentMap, offSent, standsSent, leftOutText, edgeSpot, lowFloorNote, objectName, standingOn, targetable, aimArea, aimObject, aimWall, areaHexes, below, feetLeft, creatureType, creatures, layLine, lineGuarded, lineWay, lookAround, objectShown, panelCells, panelCuts, shellSeen, fitsOn, placeCreature, reveal, roomAt, showPlace, summonCaster, unhide } from './world.js';
+import { carry, carryPlan, sentAt, sentFor, sentLanding, sentMap, offSent, standsSent, leftOutText, edgeSpot, lowFloorNote, seenBody, objectName, standingOn, targetable, aimArea, aimObject, aimWall, areaHexes, below, feetLeft, creatureType, creatures, layLine, lineGuarded, lineWay, lookAround, objectShown, panelCells, panelCuts, shellSeen, fitsOn, placeCreature, reveal, roomAt, showPlace, summonCaster, unhide } from './world.js';
 import { barriers, crosses, objectBlocks, objectDef, objectSegment, WALL_KINDS } from '../walls.js';
 import { lintMap, MAP_LIMITS, trench } from '../map.js';
 import { boundEffect, resistFailure, savingThrow, settle, slotsFor, spellOffer } from './rolls.js';
@@ -138,6 +138,9 @@ export function wallPlan(s, e, name, most, range, a, player = false) {
 // (the caster's choice, falling back to the other when there is no room: the plan said "either side"); one with no room is told to the DM. The effect remembers the walls so that it can take them away.
 function raiseWall(s, e, sp, fx, plan, ev) {
   const G = gridOf(s.map), note = (text) => ev.push({ type: 'manual', actor: e.id, name: sp.name, text, partial: true });
+  // Who the party knows of is asked before the panels go up (a panel through a creature's space may hide it): the room over the ground a creature it knows of is pushed onto is read on the tiles
+  // players are sent (`seenBody`, `overFor`; DEBT W113), since they see where it lands.
+  const seen = new Map(living(s).map((t) => [t.id, seenBody(s, t)]));
   const ids = [];
   plan.panels.forEach((p, i) => {
     const id = `${fx.id}-${i + 1}`;
@@ -165,8 +168,8 @@ function raiseWall(s, e, sp, fx, plan, ev) {
           const spot = landing(s.map, { q: h.q, r: h.r }, t.pos.z);
           if (!spot || ground(s.map, spot)?.level.id !== plan.level || cut(spot, t)) continue;
           try {
-            placeCreature(s, t, spot, { ignore: (o) => o.id === t.id || !knownTo(s, e, o) });
-            if (roomAt(s, t, spot)) continue;
+            placeCreature(s, seen.get(t.id), spot, { ignore: (o) => o.id === t.id || !knownTo(s, e, o) });
+            if (roomAt(s, seen.get(t.id), spot)) continue;
           } catch (err) { if (err instanceof RuleError) continue; throw err; }      // a probe of where it fits: geometry only, no die is rolled, so no dice refusal can be met here (#1418, T186 (1))
           to = spot; other = k === 1;
           break;
@@ -178,7 +181,7 @@ function raiseWall(s, e, sp, fx, plan, ev) {
     t.pos = { ...to };
     moved.push(t);
     ev.push({ type: 'moved', id: t.id, path: [{ ...to }], forced: true });
-    lowFloorNote(s, t, to, ev, sp.name);                                // a party creature's room is read on what players are sent (`roomAt`, `overFor`; DEBT W112)
+    lowFloorNote(s, seen.get(t.id), to, ev, sp.name);                   // the room of one the party knows of is read on what players are sent (`roomAt`, `overFor`; DEBT W112, W113)
     if (other) note(`${t.name} was pushed to the other side of the wall: there was no room on the side the caster chose.`);
   }
   // A creature the caster's side does not know of may now share a space with one that was pushed (the landing was chosen blind to it, so that where a seen creature lands tells nothing), or with
@@ -195,7 +198,7 @@ function raiseWall(s, e, sp, fx, plan, ev) {
       for (const h of ring) {
         const spot = landing(s.map, { q: h.q, r: h.r }, u.pos.z);
         if (!spot || ground(s.map, spot)?.level.id !== own || cut(spot, u)) continue;      // it stays on its own level
-        try { placeCreature(s, u, spot, { ignore: (o) => o.id === u.id }); if (roomAt(s, u, spot)) continue; } catch (err) { if (err instanceof RuleError) continue; throw err; }      // geometry only, no die (#1418, T186 (1))
+        try { placeCreature(s, seen.get(u.id) ?? u, spot, { ignore: (o) => o.id === u.id }); if (roomAt(s, seen.get(u.id) ?? u, spot)) continue; } catch (err) { if (err instanceof RuleError) continue; throw err; }      // geometry only, no die (#1418, T186 (1))
         free.push(spot);
       }
       if (free.some((spot) => !seenByParty(u, spot))) break;
@@ -204,7 +207,7 @@ function raiseWall(s, e, sp, fx, plan, ev) {
     if (!spot) { note(`${u.name} shares a space with another creature after ${sp.name} and the engine found no free space near it. The DM moves one of them.`); continue; }
     u.pos = { ...spot };
     ev.push({ type: 'moved', id: u.id, path: [{ ...spot }], forced: true });
-    lowFloorNote(s, u, spot, ev, sp.name);
+    lowFloorNote(s, seen.get(u.id) ?? u, spot, ev, sp.name);
     if (seenByParty(u, spot)) { reveal(s, u, ev); unhide(s, u, ev, 'found'); note(`${u.name} was in the way of ${sp.name} and every free space on its level is in the party's sight, so it was moved there and is found.`); }
     else note(`${u.name} was in the way of ${sp.name} (cut by a panel, or where a pushed creature landed) and was moved to the nearest free space the party cannot see.`);
   }
@@ -798,6 +801,7 @@ function waveMove(s, ev, e, fx) {
   z.movedOn = turnKey(s);
   if (!path.length) return;
   const last = path[path.length - 1], walked = new Map(), left = new Set(), stuck = new Set(), touched = new Set(), low = new Set();
+  const seen = new Map(living(s).map((t) => [t.id, !!seenBody(s, t).knownToParty]));      // who the party knows of as the wall sets off (DEBT W113): their room is read on what players are sent
   ev.push({ type: 'zoneMoved', fx: fx.id, name: fx.name, by: e.id, from: { q: z.origin.q, r: z.origin.r }, to: { q: last.q, r: last.r } });
   // One go of the wave on one creature (`once: 'round'` is the zone's own): a Gargantuan one is left alone and the DM told; a hidden one it reaches is revealed, as in any area.
   const hit = (t, inside = true) => {
@@ -820,7 +824,8 @@ function waveMove(s, ev, e, fx) {
     for (const t of carried) {
       touched.add(t.id);
       moving.delete(t.id);
-      const p = carryTo(s, t, dq, dr, moving);
+      const body = seen.get(t.id) && t.side !== 'party' ? { ...t, knownToParty: true } : t;
+      const p = carryTo(s, body, dq, dr, moving);
       if (!p) {
         if (!stuck.has(t.id)) { stuck.add(t.id); ev.push({ type: 'manual', actor: fx.source, name: fx.name, partial: true, text: `${fx.name} could not carry ${t.name} along (the arena of its fight is locked, there is nothing to stand on, or no free space). It stays where it is; the DM places it if it should go.` }); }
         continue;
@@ -828,7 +833,7 @@ function waveMove(s, ev, e, fx) {
       t.pos = { ...p };
       (walked.get(t.id) ?? walked.set(t.id, []).get(t.id)).push({ ...p });
       // A party creature is carried by the room players are sent over the ground (`roomAt`, `overFor`): where the real map has a floor lower than it there, the DM alone is told, once a move (DEBT W112).
-      if (!low.has(t.id)) { const n = ev.length; lowFloorNote(s, t, p, ev, fx.name); if (ev.length > n) low.add(t.id); }
+      if (!low.has(t.id)) { const n = ev.length; lowFloorNote(s, body, p, ev, fx.name); if (ev.length > n) low.add(t.id); }
     }
     for (const t of Object.values(s.entities)) if (!t.dead && !t.bond?.thing && t.pos && !moving.has(t.id) && !before?.[t.id]?.has(fx.id) && holds(s, fx, t)) { touched.add(t.id); hit(t); }
     at = next;
@@ -935,12 +940,14 @@ function openFissures(s, ev, fx, named) {
     useUp(s, ev, used ?? []);
     resistFailure(s, t, sv, { matters: true }, ev, saved);
     if (sv.success) {
-      const to = edgeSpot(s, t, keys, caster?.pos ?? null, known.includes(t) ? (o) => unknown(s, o) : null);
+      // One the party knows of (`known`, asked before anything moved) is judged for the room over the ground on the tiles players are sent (`seenBody`, DEBT W113): they see where it stands.
+      const body = known.includes(t) ? seenBody(s, t) : t;
+      const to = edgeSpot(s, body, keys, caster?.pos ?? null, known.includes(t) ? (o) => unknown(s, o) : null);
       if (!to) { tell(`${t.name} kept its feet as a fissure of ${name} opened under it, but the engine found no free space beside the fissure for it. It is left where it stood, over the fissure, and falls as anything with nothing under it does; the DM puts it at the edge and takes the fall back.`); continue; }
       t.pos = { q: to.q, r: to.r, z: to.z };
       const r = carry(s, t);
       ev.push({ type: 'moved', id: t.id, path: [{ ...t.pos }], forced: true });
-      lowFloorNote(s, t, t.pos, ev, name);                              // a party creature's room is read on what players are sent (`placeCreature`, `roomAt`, `overFor`; DEBT W112)
+      lowFloorNote(s, body, t.pos, ev, name);                           // the room is read on what players are sent for one they know of (`placeCreature`, `roomAt`, `overFor`; DEBT W112, W113)
       if (r) ev.push({ type: 'moved', id: r.id, path: [{ ...t.pos }], forced: true });
       moved.push(t);
       continue;

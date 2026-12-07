@@ -100,6 +100,27 @@ test("a party creature a wall pushes aside onto ground under a floor never made 
   assert.notDeepEqual(run(under, true).at, none.at, "a floor made out keeps it from that ground");
 });
 
+// W113: a creature not the party's that the party knows of is placed as a party creature is (its room read on the tiles players are sent, the DM told); one it does not know of keeps the real map.
+test("a goblin the party sees, pushed aside by a wall onto ground under a floor never made out, lands as with no floor and the DM is told; one the DM hid is placed by the real map, and nothing is told", () => {
+  const run = (cells, hidden = false) => {
+    const s = field();
+    s.entities.wizard.spells.push("wall-of-stone");
+    Object.assign(s.entities.wizard, { slots: { 5: 3 }, slotsMax: { 5: 3 } });
+    ok(apply(s, { type: "spawn", monster: "goblin-warrior", at: { q: 4, r: 0 }, name: "Goblin", ...(hidden ? { hidden: true } : {}) }, DM));
+    if (cells) loft(s, cells);
+    const r = ok(apply(s, { type: "cast", actor: "wizard", spell: "wall-of-stone", slot: 5, hex: { q: 4, r: 0 } }, DM));
+    return { events: r.events, at: byName(s, "Goblin").pos };
+  };
+  const under = band([2, 3], range(-4, 4)), none = run(null), got = run(under);
+  assert.ok(none.at.q < 4, `pushed to the caster's side: ${JSON.stringify(none.at)}`);
+  assert.deepEqual(got.at, none.at, "the goblin the party sees lands where it does with no floor");
+  assert.equal(lowTold(got.events, "Wall of Stone").length, 1, "the DM is told");
+  assert.equal(sentOf(got.events), sentOf(none.events));
+  const hid = run(under, true), bare = run(null, true);
+  assert.notDeepEqual(hid.at, bare.at, "the goblin the DM hid is kept from ground under the floor: the real map");
+  assert.equal(lowTold(hid.events, "Wall of Stone").length, 0, "and nothing is told of a floor");
+});
+
 // ---------- W112: Earthquake's edge ----------
 function seeded(run, want, seeds = 80) {
   for (let seed = 1; seed <= seeds; seed++) { const got = run(seed); if (want(got)) return got; }

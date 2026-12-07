@@ -184,10 +184,20 @@ export function airspace(map, h, column = surfaces(map, h), height = HEADROOM, o
   return hanging && !landed ? null : { landed };
 }
 // The surfaces read over a place where `e` would stand (`airspace`'s `over`): for a creature of the party, the tiles players are sent in the column of `h` (as `sentFor` and `areaCut` read
-// them), so where a party creature may stand, and where the engine puts one, is the same with or without a level they are not sent over that ground (DEBT W111, #1444); null (every
-// surface) for any other creature, which is judged on the real map.
-export const overFor = (s, e, h) => (e?.side === 'party' ? (sf) => tileSent(s, sf.level.id, h) : null);
-// A creature of the party standing at `to` where the real map has a floor in its space that players are not sent (the two readings of `airspace` differ): the DM alone is told and settles it.
+// them), so where a party creature may stand, and where the engine puts one, is the same with or without a level they are not sent over that ground (DEBT W111, #1444). The same for a creature
+// of another side that the party knows of (not `unknown` to it: players see where it is put; DEBT W113, #1447), so that a visible foe pushed aside, carried or put at an edge lands where it does
+// with no such level. A creature the party does not know of is judged on the real map (every surface: the reading answers true), as is a body with no side or no place (a summon's `{ size }`).
+// Whether the party knows of it is asked only when a floor is over a place to stand (`airspace` calls `over` then alone), so a search that reads many places pays for it rarely. A caller that changes
+// what the party sees before it places the creature (a wall raised through its space) asks first and hands a stand-in with `knownToParty: true` (`seenBody`).
+export const overFor = (s, e, h) => {
+  if (e?.side === 'party' || e?.knownToParty === true) return (sf) => tileSent(s, sf.level.id, h);
+  if (!e?.side || !e.pos) return null;
+  let seen;
+  return (sf) => ((seen ??= !unknown(s, e)) ? tileSent(s, sf.level.id, h) : true);
+};
+export const seenBody = (s, e) => (e.side !== 'party' && e.pos && !unknown(s, e) ? { ...e, knownToParty: true } : e);
+// A creature standing at `to`, judged by `overFor` on the tiles players are sent (a party creature, or one the party knows of), where the real map has a floor in its space that players are not sent
+// (the two readings of `airspace` differ): the DM alone is told and settles it.
 export function lowFloorNote(s, e, to, ev, name = null) {
   if (!overFor(s, e, to) || !ground(s.map, to)) return;
   const tall = sizeOf(e).height;
@@ -904,8 +914,8 @@ export function placeCreature(s, body, at, { air = false, ignore = null } = {}) 
 // The nearest place to `at` where `body` fits and nobody stands (the first found on each ring, out to 6), or
 // null. `ignore(o)`: creatures that do not count as standing there (`arrival`, below).
 // The room over a spot it finds is read (DEBT W112, #1447): a floor of another level less than the body's height over that ground rules the spot out, if it is a tile players are sent (as `overFor`
-// reads a party creature's room), whatever the body is. Before #1447 no floor was read here; reading the real map for a creature not the party's (as `overFor` would) would make where a visible foe
-// lands in a pit, or where a bare summon's body (`{ size }`, which says nothing of whose it is) is put, turn on a level players are not sent, which they would see. The DM settles such a floor (W115).
+// reads a party creature's room), whatever the body is. Before #1447 no floor was read here; `overFor` reads the real map for a bare summon's body (`{ size }`, which says nothing of whose it is),
+// so where a party's summon is put aside would turn on a level players are not sent, which they would see. The DM settles such a floor (W115).
 export function nearestFree(s, body, at, ignore = null) {
   const G = gridOf(s.map), B = barriers(s.map), taken = (p) => living(s).some((o) => !(ignore && ignore(o)) && overlapAt(o, o.pos, body, p, G));
   if (!taken(at)) return at;
