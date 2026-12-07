@@ -38,7 +38,8 @@ function lurk(s, who, at) {
 }
 // What a player is sent of an action, and what it left: the events as Pat is sent them, where the creatures are, the order of the fight, the dice, and then the next roll.
 const told = (s, r, ...ids) => JSON.stringify({ ok: r.ok, error: r.error ?? null, events: r.ok ? viewEvents(r.events, s, PAT) : null, at: ids.map((id) => s.entities[id]?.pos), order: s.encounter?.order.map((o) => o.id) ?? null, rng: s.rng });
-const notes = (r) => (r.events ?? []).filter((x) => x.type === "manual" && /does not know of/.test(x.text ?? ""));
+// The DM's notes of a shared space. The harpoon's line is the pull's, so with the goblin alive on it the DM is also told of the cover not counted (#1462, `Cover`): that note is cover-hidden.test.js's.
+const notes = (r) => (r.events ?? []).filter((x) => x.type === "manual" && x.name !== "Cover" && /does not know of/.test(x.text ?? ""));
 const pathOf = (r, id) => (r.events ?? []).filter((x) => x.type === "moved" && x.id === id).flatMap((x) => x.path).map(key);
 
 // The ways a creature is pushed or pulled. Each returns { s, r, moved } with `moved` the creature that was.
@@ -67,8 +68,7 @@ const WAYS = {
   // A Merrow the party sees (Large: it holds 0,0 and the cells beside it), at 0,0, throws its harpoon at the wizard at 5,0, which pulls it 15 feet toward the Merrow (4,0, 3,0, 2,0). It hits unless the die shows a 1 (the wizard's AC is put down; the table's seed does not).
   harpoon(who, at, hide = false) {
     const s = field([{ q: 5, r: 0 }, { q: 8, r: 3 }, { q: 8, r: 4 }, { q: 8, r: 5 }]);
-    s.entities.wizard.ac = 1;                                     // only a 1 on the die misses
-    s.settings.creatureCover = "off";                             // a creature on the line of an attack gives half cover, whether or not the party knows of it: the harpoon's own line is the pull's (DEBT T226)
+    s.entities.wizard.ac = 1;                                     // only a 1 on the die misses. A hidden goblin on the harpoon's line gives no cover since #1462 (DEBT T226), so the table's `creatureCover` stays on
     must(s, { type: "spawn", monster: "merrow", at: { q: 0, r: 0 }, name: "Merrow", ...(hide ? { hidden: true } : {}) });
     must(s, { type: "startEncounter", center: { q: 2, r: 0 }, radius: 7 });
     const m = byName(s, "Merrow");
