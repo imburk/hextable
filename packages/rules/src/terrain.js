@@ -7,15 +7,19 @@
 // laid out as the spell's area was, and gone when the effect ends. Movement reads difficultAt()
 // (engine/world.js, moveOptions); sight reads obscuredAt() (sight.js, sees).
 import { boxOf, col, gridOf, squareAround } from './grid.js';
-import { FT, footprint, gap, landing, rise, sizeOf } from './space.js';
+import { FT, cutOff, footprint, gap, landing, rise, sizeOf } from './space.js';
 
 export const terrainsOf = (s) => (s.effects ?? []).filter((fx) => fx.terrain);
 
 // Is a position (a hex at a height) inside this area? As zones.js holds a creature: the hexes it
-// was laid out on, and the height of a cylinder, a cube or a sphere from where it went off.
+// was laid out on, the height of a cylinder, a cube or a sphere from where it went off, and no floor between the position and that
+// point of origin (#1438, DEBT T198; space.js `cutOff`, the test `holds` makes): a fog or a Darkness on the ground does not fill the loft over it.
 function inside(s, t, pos) {
   if (!t.hexes.includes(col(pos))) return false;
   const o = t.origin, z = pos.z ?? 0, shape = t.area.shape, tall = t.area.height ?? t.area.size;
+  return within(s, t, o, z, pos, shape, tall) && !cutOff(s.map, pos, o);
+}
+function within(s, t, o, z, pos, shape, tall) {
   if (shape === 'cylinder') return z > o.z - FT / 2 && z <= o.z + tall;
   if (shape === 'cube') return z >= o.z && z < o.z + t.area.size;
   if (shape === 'sphere') return gap(s, o, pos) <= t.area.size / FT;

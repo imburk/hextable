@@ -52,6 +52,13 @@ export function floorBetween(map, a, b) {
   const lo = a.z <= b.z ? a : b, hi = lo === a ? b : a;
   return hi.z > lo.z && surfaces(map, lo).some((sf) => sf.z > lo.z && sf.z <= hi.z && !(col(lo) === col(hi) && sf.z === hi.z && !ground(map, hi)));
 }
+// An area's point of origin as the floor test reads it (#1433; one place since #1438): a height that lies below the lowest surface of its column by no more than a step (`STEP_MAX`, 5 feet: ground that rises,
+// which a creature walks up) is taken as on that surface, so a cloud centred at the foot of a rise is not under the rise. A column whose lowest surface is higher than that (a balcony 20 feet up, nothing under it)
+// keeps a floor over a height below it. zones.js (`holds`, `beside`, `inBody`, `areaCells`, a Gust of Wind's Line) and terrain.js (`inside`) settle an origin before they ask `floorBetween`; a creature's own
+// place is never settled (a flyer under a balcony is under it).
+export const settled = (map, pos) => { const z = pos.z ?? 0, low = surfaces(map, pos)[0]; return { ...pos, z: low && z < low.z && low.z - z <= STEP_MAX ? low.z : z }; };
+// Is a floor between a place (a creature's, or a point asked about; read where it is) and an area's point of origin (settled)? The test every reader of "is it in the area" makes (#1433, #1438).
+export const cutOff = (map, pos, origin) => !!(pos && origin) && floorBetween(map, { ...pos, z: pos.z ?? 0 }, settled(map, origin));
 
 // The position on the surface in this column nearest a height: the hex's own z if it has one,
 // otherwise `hint`. Null if the column is empty. This is how a tap without a height is read.

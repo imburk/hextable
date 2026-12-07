@@ -884,7 +884,7 @@ function dispelArea(s, step, ev, f) {
   for (const fx of [...effectsOf(s)]) {
     if (!effectsOf(s).includes(fx) || fx.glyph || fx.id === f.src.fx || typeof fx.spell !== 'string') continue;
     if (step.zones !== undefined && !step.zones.includes(fx.spell)) continue;
-    const area = areaCells(s, fx);
+    const area = areaCells(s, fx, at ?? f.src.origin ?? null);       // an area with a floor between it and the point (Dispel Magic's, or the cast area's origin) does not cover it (#1438)
     if (!area) {
       // A lasting spell of the kind the step names that keeps no area: the engine cannot tell whether it overlaps.
       if (step.zones !== undefined && (Number.isInteger(fx.level) ? fx.level : SPELLS[fx.spell]?.level ?? 0) <= step.dispel) ev.push({ type: 'manual', actor: f.actor, name, partial: true, text: `${name}: ${fx.name} (cast by ${s.entities[fx.source]?.name ?? 'someone'}) is still going, and the engine keeps no area for it, so it cannot tell whether it overlaps ${name}. If it does, the DM ends it with endEffect.` });

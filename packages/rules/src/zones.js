@@ -23,7 +23,7 @@ import { gridOf, col, parse, boxOf, squareAround, clipToCell, ENTERS } from './g
 import { begin, run, walk } from './effects.js';
 import { effectsOf, endEffect, endPart, thisTurn, turnKey } from './durations.js';
 import { unknown } from './vision.js';
-import { FT, STEP_MAX, floorBetween, footprint, gap, ground, hasColumn, landing, rise, sizeOf, surfaces } from './space.js';
+import { FT, cutOff, floorBetween, footprint, gap, ground, hasColumn, landing, rise, settled, sizeOf } from './space.js';
 import { dispersesGas, gasTerrain, gasWalls, terrainsOf, windCell, windGauges } from './terrain.js';
 import { ask, ownerOf } from './engine/shared.js';
 
@@ -180,12 +180,13 @@ export function windShot(s, e, t) {
   return null;
 }
 
-// Is creature `t` in the band of the zone's chosen side now? Judged as `holds` judges a wall: by any cell of its space, from the surface the wall stands on up to the wall's height.
+// Is creature `t` in the band of the zone's chosen side now? Judged as `holds` judges a wall: by any cell of its space, from the surface the wall stands on up to the wall's height, and with no floor between it and
+// the wall's origin (#1438, DEBT T198: the test `holds` makes).
 function beside(s, fx, t) {
   const z = fx.zone, band = z.area.band;
   if (!band || !t || t.dead || t.melded || z.spare.includes(t.id)) return false;
   const keys = new Set(band), o = z.origin;
-  return footprint(t, t.pos, gridOf(s.map)).some((f) => keys.has(col(f))) && t.pos.z < o.z + (z.area.height ?? FT) && t.pos.z + sizeOf(t).height > o.z;
+  return footprint(t, t.pos, gridOf(s.map)).some((f) => keys.has(col(f))) && t.pos.z < o.z + (z.area.height ?? FT) && t.pos.z + sizeOf(t).height > o.z && !cutOff(s.map, t.pos, o);      // the band stops at a floor as the wall does (#1438)
 }
 
 // Make the zone of a lasting effect just started: by a spell (engine/casting.js builds the same record inline) or by a feature's action
@@ -204,19 +205,17 @@ export function startZone(s, fx, { def, area, holder, hexes, origin, spare = [],
   return hit;
 }
 
-// A floor between two positions of a lasting area (#1433, DEBT T191): space.js `floorBetween`, the test a spell's line of effect makes, with a height that lies below the lowest surface of its column by no more than a
-// step (`STEP_MAX`, 5 feet: ground that rises, which a creature walks up) taken as on that surface, as a cloud at the foot of a rise and a Line along the top of it have always met. A column whose lowest
-// surface is higher than that (a balcony 20 feet up, nothing under it) keeps a floor over a height below it.
-const settled = (map, pos) => { const z = pos.z ?? 0, low = surfaces(map, pos)[0]; return { ...pos, z: low && z < low.z && low.z - z <= STEP_MAX ? low.z : z }; };
+// A floor between two positions of a lasting area (#1433, DEBT T191): space.js `floorBetween`, the test a spell's line of effect makes, with both heights settled (space.js `settled`: a height below the lowest
+// surface of its column by no more than a step is on that surface), as a cloud at the foot of a rise and a Line along the top of it have always met. A creature is judged by `cutOff`, which settles the origin only.
 const floored = (map, a, b) => floorBetween(map, settled(map, a), settled(map, b));
+// The point an area extends from: the zone's `origin`, or where the creature an Emanation follows stands now.
+const originOf = (s, a) => (a.follows ? s.entities[a.follows]?.pos : a.origin);
 
 // Is creature `t` inside this zone now? Spared creatures and the dead never are. A creature in the area's cells and heights is in it only if no floor lies between it and the area's point of origin (#1433, DEBT T191;
 // docs/specs/rules-expansion.md, "Build note: a lasting area stops at a floor"): SRD 5.2.1, "Areas of Effect": an area's effect "extends from its point of origin" and is blocked by total cover, which a floor over the
 // lower one's head is (the line of effect of sight.js `fromPoint`). The origin is the zone's (`origin`), or the creature an Emanation follows.
 export function holds(s, fx, t) {
-  if (!reaches(s, fx, t)) return false;
-  const z = fx.zone, o = z.follows ? s.entities[z.follows]?.pos : z.origin;
-  return !(o && t.pos && floorBetween(s.map, { ...t.pos, z: t.pos.z ?? 0 }, settled(s.map, o)));      // only the origin is settled: a creature is where it is (a flyer under a balcony is under it)
+  return reaches(s, fx, t) && !cutOff(s.map, t.pos, originOf(s, fx.zone));      // only the origin is settled: a creature is where it is (a flyer under a balcony is under it)
 }
 function reaches(s, fx, t) {
   const z = fx.zone;
@@ -256,12 +255,15 @@ function reaches(s, fx, t) {
 // ground (`fx.terrain`) that stays where it was laid out is its `hexes`; one that follows a creature (an Emanation: Spirit Guardians, an aura, a Shell) is the cells round that
 // creature now, as `holds` counts them (a creature that is gone, or dead, leaves it none). Heights are not judged: the columns are what Dispel Magic at a place and a spell's
 // "overlaps" read (docs/specs/rules-expansion.md, "Build notes: Dispel Magic at a place").
-export function areaCells(s, fx) {
+// `from` (#1438, DEBT T198): the point the caller asks from (Dispel Magic's point, the origin of the area that overlaps). An area with a floor between that point and its own origin (both settled: two points
+// of origin, `floored`) covers none of its columns for that caller: it stops at the floor, as `holds` says. The area is still kept (a Set, not null), so the DM is not told it keeps none.
+export function areaCells(s, fx, from = null) {
   const out = new Set();
   let any = false;
   for (const a of [fx.zone, fx.terrain]) {
     if (!a?.area) continue;
-    const follows = a.follows, own = Array.isArray(a.hexes) && a.hexes.length ? a.hexes : null;
+    const follows = a.follows, own = Array.isArray(a.hexes) && a.hexes.length ? a.hexes : null, o = originOf(s, a);
+    if (from && o && (follows || own) && floored(s.map, from, o)) { any = true; continue; }
     if (follows) {
       const c = s.entities[follows];
       if (!c || c.dead || !c.pos) { any = true; continue; }
@@ -425,7 +427,8 @@ const holding = (fx) => { let yes = false; walk(fx.zone.steps, (st) => { if ('re
 // Does a creature the zone Restrained, and still living, hold it now? Then the zone goes off on no one else.
 const heldBy = (s, fx) => fx.parts.find((p) => p.cond === 'restrained' && !p.ended && s.entities[p.target] && !s.entities[p.target].dead);
 // A hold zone that has the spirit's own cells (`body`) goes off on entering only when a creature enters one of them ("enters the spirit's space"); starting a turn keeps the whole area's reach.
-const inBody = (s, fx, t) => { const keys = new Set(fx.zone.body); return footprint(t, t.pos, gridOf(s.map)).some((f) => keys.has(col(f))); };
+// A creature over a floor from the space (on a loft over the spirit, or under one it stands on) is not in it (#1438, DEBT T198: the floor test `holds` makes, from the zone's origin, the space's anchor).
+const inBody = (s, fx, t) => { const keys = new Set(fx.zone.body); return footprint(t, t.pos, gridOf(s.map)).some((f) => keys.has(col(f))) && !cutOff(s.map, t.pos, fx.zone.origin); };
 const bodyRule = (fx) => !!fx.zone.body && holding(fx);
 
 // One zone goes off on one creature, at most once a turn if it says so. Returns whether it did.
