@@ -112,7 +112,7 @@ export const spells8 = [
     kinds: ["damage", "control"],
     roll: "save:dex",
     tier: "assist", checked: true,
-    text: "A tremor shakes a 100-foot-radius circle on the ground for up to a minute of Concentration; its ground is Difficult Terrain. When cast, and at the end of each of the caster's turns in a fight, each creature in the circle makes a Dexterity save or falls Prone and loses Concentration. The caster is in the circle and saves too; a failure ends the spell. The engine runs those saves, the Prone (it clears when the spell ends), the terrain, and the fissures the caster names as it casts (a monster's cast names none); other fissures and the collapsing structures, and saves outside a fight are the DM's.",
+    text: "A tremor shakes a 100-foot-radius circle on the ground for up to a minute of Concentration; its ground is Difficult Terrain. When cast, and at the end of each of the caster's turns in a fight, each creature in the circle makes a Dexterity save or falls Prone and loses Concentration. The caster is in the circle and saves too; a failure ends the spell. The engine runs those saves, the Prone (it clears when the spell ends), the terrain, and the fissures the caster names as it casts (a monster's names none); other fissures and the collapsing structures, and saves outside a fight are the DM's.",
   },
   {
     id: "glibness", name: "Glibness", source: "SRD 5.2.1",
