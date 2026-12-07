@@ -4,7 +4,8 @@
 // Each twin plays a real action (the party's javelin, a goblin's arrow at the party, the party's spell that asks a Dexterity save) with the hidden goblin on the line (alive, dead, or nobody: put in by the DM,
 // hidden, once the fight is on, so it is not in it; the plain world burns its id, DEBT T11), then eight turns played by the brain (the goblin the party sees shoots across the same line again), and Pat's check
 // last, so that the later rolls and the order of the fight are compared too. Each asserts its hidden case happened (by the rules, every creature counted, the target has Half Cover as the roll is made: the
-// creature is on the line), that Pat is sent a roll with no cover, and the DM's note only with the goblin alive. The `alive` ones fail with the guard out (engine/rolls.js `knownCover` giving back `coverOf`'s
+// creature is on the line), that Pat is sent a roll with no cover, and the DM's note only with the goblin alive. Players are sent less of a foe's roll than of their own (of a goblin's save, only whether it
+// succeeded), so each table is set so that the cover would have turned the roll: the javelin and the arrow hit by less than 2, the save fails by no more than 2. That is asserted too, from the DM's event. The `alive` ones fail with the guard out (engine/rolls.js `knownCover` giving back `coverOf`'s
 // answer over every creature); the `dead` and `nobody` ones pass then too, as controls. No `todo` twin.
 import assert from "node:assert/strict";
 import { test } from "node:test";
@@ -34,7 +35,7 @@ const field = (w, party) => {
   s.entities.wizard.spells.push("disintegrate");
   for (const id of ["wizard", "fighter"]) s.entities[id].hp = s.entities[id].maxHp = 300;       // the fight lasts the eight turns
 };
-const seen = (w, at) => { w.must({ type: "spawn", monster: "goblin-warrior", at, name: "Seen" }); const g = byName(w, "Seen"); g.hp = g.maxHp = 500; };
+const seen = (w, at, more = {}) => { w.must({ type: "spawn", monster: "goblin-warrior", at, name: "Seen" }); const g = byName(w, "Seen"); Object.assign(g, { hp: 500, maxHp: 500 }, more); };
 // The creature the party does not know of, on the line.
 const lurker = (who) => (w) => {
   const s = w.state;
@@ -63,24 +64,27 @@ const told = (world, re) => JSON.stringify(world.raw.dm).match(re)?.length ?? 0;
 const NOTE = /Half Cover by the rules: Lurker stands in the way/g;
 const id = (w, who) => (w.state.entities[who] ? who : byName(w, who).id);
 
-// The ways a roll meets cover. `from` and `to`: the creature that attacks and the one aimed at (an id, or a name); `roll`: the type of the event the roll is told by.
+// The ways a roll meets cover. `from` and `to`: the creature that attacks and the one aimed at (an id, or a name); `roll`: the type of the event the roll is told by. The table's dice give a 15 for the roll
+// (the seed's; `turned` fails if they change): each target's Armor Class or save bonus is set so that Half Cover's 2 would have turned it.
+const hitByLessThan2 = (x) => x.hit && x.nat !== 20 && x.total >= x.ac && x.total < x.ac + 2;
+const failedByNoMoreThan2 = (x) => !x.success && x.total < x.dc && x.total + 2 >= x.dc;
 const WAYS = {
   // The issue's own: Pat's fighter at 0,0 throws a javelin at `Seen`, a goblin the party sees at 4,0.
   "Pat's fighter throws a javelin at a goblin the party sees": {
-    from: "fighter", to: "Seen", roll: "attack", by: "Pat",
-    setup(w) { field(w, [FAR[0], { q: 0, r: 0 }, FAR[1], FAR[2]]); seen(w, { q: 4, r: 0 }); },
+    from: "fighter", to: "Seen", roll: "attack", by: "Pat", turned: hitByLessThan2,
+    setup(w) { field(w, [FAR[0], { q: 0, r: 0 }, FAR[1], FAR[2]]); seen(w, { q: 4, r: 0 }, { ac: 19 }); },       // 15 and 5: 20 against 19
     act: (w) => ({ type: "attack", actor: "fighter", attack: "javelin-thrown", target: byName(w, "Seen").id }),
   },
   // `Seen` at 0,0 shoots Pat's wizard at 4,0.
   "a goblin the party sees shoots Pat's wizard": {
-    from: "Seen", to: "wizard", roll: "attack", by: "dm",
-    setup(w) { field(w, [{ q: 4, r: 0 }, ...FAR]); seen(w, { q: 0, r: 0 }); },
+    from: "Seen", to: "wizard", roll: "attack", by: "dm", turned: hitByLessThan2,
+    setup(w) { field(w, [{ q: 4, r: 0 }, ...FAR]); seen(w, { q: 0, r: 0 }); w.state.entities.wizard.ac = 18; },   // 15 and 4: 19 against 18
     act: (w) => ({ type: "act", actor: byName(w, "Seen").id, action: "shortbow", target: "wizard" }),
   },
   // Pat's wizard at 0,0 casts Disintegrate at `Seen` at 4,0: a Dexterity save, which cover against the caster helps.
-  "Pat's wizard casts Disintegrate at a goblin the party sees, which saves": {
-    from: "wizard", to: "Seen", roll: "save", by: "Pat",
-    setup(w) { field(w, [{ q: 0, r: 0 }, ...FAR]); seen(w, { q: 4, r: 0 }); },
+  "Pat's wizard casts Disintegrate at a goblin the party sees": {
+    from: "wizard", to: "Seen", roll: "save", by: "Pat", turned: failedByNoMoreThan2,
+    setup(w) { field(w, [{ q: 0, r: 0 }, ...FAR]); seen(w, { q: 4, r: 0 }, { saveBonus: { dex: -4 } }); },        // 15 less 4: 11 against DC 13
     act: (w) => ({ type: "cast", actor: "wizard", spell: "disintegrate", target: byName(w, "Seen").id, slot: 6 }),
   },
 };
@@ -94,9 +98,9 @@ for (const [name, c] of Object.entries(WAYS)) {
         { by: "dm", act: { type: "startEncounter", center: { q: 0, r: 0 }, radius: 7 } },
         turnOf((w) => id(w, c.from)),
         // The cover by the rules as the roll is about to be made, every living creature counted.
-        (w) => { const s = w.state; w.byRules = coverOf(s, s.entities[id(w, c.from)], s.entities[id(w, c.to)], living(s)); w.sentBefore = events(w, "Pat").length; },
+        (w) => { const s = w.state; w.byRules = coverOf(s, s.entities[id(w, c.from)], s.entities[id(w, c.to)], living(s)); w.sentBefore = events(w, "Pat").length; w.dmBefore = events(w, "dm").length; },
         { by: c.by, act: c.act },
-        (w) => { w.toldThen = told(w, NOTE); w.roll = events(w, "Pat").slice(w.sentBefore).find((e) => e.type === c.roll); },
+        (w) => { w.toldThen = told(w, NOTE); w.roll = events(w, "Pat").slice(w.sentBefore).find((e) => e.type === c.roll); w.dmRoll = events(w, "dm").slice(w.dmBefore).find((e) => e.type === c.roll); },
         ...turns(8),
         check,
       ],
@@ -111,6 +115,7 @@ for (const [name, c] of Object.entries(WAYS)) {
     assert.equal(res.plain.w.byRules, "none");
     assert.ok(hidden.w.roll && !("cover" in hidden.w.roll), "Pat is sent the roll, with no cover");
     assert.deepEqual(hidden.w.roll, res.plain.w.roll);
+    assert.ok(c.turned(hidden.w.dmRoll), `the cover would have turned the roll: ${JSON.stringify(hidden.w.dmRoll)}`);
     assert.equal(hidden.w.toldThen > 0, who === "alive", "the DM is told of the cover not counted, only with the creature alive");
     assert.equal(told(res.plain, NOTE), 0);
   });
