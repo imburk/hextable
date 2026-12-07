@@ -575,5 +575,19 @@
       "packages/client/test/about.test.js"
     ],
     "why": "the About page credits every font the page loads, read from where the fonts stylesheet is added (app.js since #1419); caught by CI shards on #1419's train, not by preflight"
+  },
+  {
+    "when": [
+      "packages/client/transport.js"
+    ],
+    "tests": [
+      "packages/client/test/solotimeline.test.js"
+    ],
+    "smoke": [
+      "newgame",
+      "log",
+      "mychars"
+    ],
+    "why": "a solo reload must give the page the whole game, timeline included, in its first update: the log, its groups and a kept ability roll are built from it (caught by CI smoke on #1425, not by preflight)"
   }
 ]
