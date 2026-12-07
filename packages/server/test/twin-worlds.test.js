@@ -1681,37 +1681,46 @@ test("a teleport's destination under the light rule: a floor never made out 8 fe
   assert.ok(!/something the party has not made out/.test(told), "only the DM is told");
 });
 
-// W103 (4). Pat's wizard, at column 0, casts Dispel Magic at column 7, ground the party has made out, 35 feet away; the line to it runs over columns 2 to 5, which the party has never made out. In the hidden world a
-// stretch of wall stands there across the line; in the plain world there is none. On main the hidden world was told "can't see that place from here" and the plain world's cast went, so the refusal told
-// the wall was there. Now both go and are paid for, the players are told that no spell ends (nothing is there to end), and only the DM is told that the line was blocked and nothing was dispelled.
-test("Dispel Magic at a place under the light rule: a wall on ground never made out across the line to it is sent the same as none", () => {
-  const res = twin({
-    players: ["Pat"],
-    setup(w) {
-      aimField(w, (s) => Object.assign(s.entities.wizard, { owner: w.ids.Pat, ownerName: "Pat", spells: [...s.entities.wizard.spells, "dispel-magic"], slots: { 3: 3 }, slotsMax: { 3: 3 } }));
-      w.must({ type: "place", actor: "wizard", to: { q: 0, r: 0 } });      // east of the field's wall: nothing the party is sent stands between it and the place
-      aimDark(w);
-      w.putIn();
-    },
-    steps: [
-      aimSeen,
-      { by: "Pat", act: { type: "cast", actor: "wizard", spell: "dispel-magic", slot: 3, hex: { q: 7, r: 0 } }, allowError: true },
-      { by: "Pat", act: { type: "check", actor: "wizard", skill: "athletics" } },
-    ],
-  }, {
-    hide: (w) => {
-      const G = gridOf(w.state.map), a = G.center({ q: 3, r: 0 }), b = G.center({ q: 4, r: 0 }), len = Math.hypot(b[0] - a[0], b[1] - a[1]);
-      const m = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2], p = [-(b[1] - a[1]) / len, (b[0] - a[0]) / len];
-      w.state.map.walls.push({ id: "across", level: w.state.map.levels[0].id, kind: "wall", a: [m[0] - 6 * p[0], m[1] - 6 * p[1]], b: [m[0] + 6 * p[0], m[1] + 6 * p[1]] });
-    },
-    plain: () => {},
+// W103 (4). Pat's wizard, at column 0, casts Dispel Magic at column 7, ground the party has made out, 35 feet away; the line to it runs over columns 2 to 5, which the party has never made out. In the
+// hidden world a stretch of wall stands there across the line; in the plain world there is none. On main the hidden world was told "can't see that place from here" and the plain world's cast went, so the
+// refusal told the wall was there. Now both go and are paid for, the dispel is run as if the line were clear (with nothing at the place no spell ends; the wizard's own Web there, which the players are sent,
+// ends in both: leaving it would tell the wall), and only the DM is told that the line was blocked.
+for (const web of [false, true]) {
+  test(`Dispel Magic at a place under the light rule: a wall on ground never made out across the line to it is sent the same as none${web ? " (a Web the party can see at the place)" : ""}`, () => {
+    const res = twin({
+      players: ["Pat"],
+      setup(w) {
+        aimField(w, (s) => Object.assign(s.entities.wizard, { owner: w.ids.Pat, ownerName: "Pat", spells: [...s.entities.wizard.spells, "dispel-magic", "web"], slots: { 2: 3, 3: 3 }, slotsMax: { 2: 3, 3: 3 } }));
+        w.must({ type: "place", actor: "wizard", to: { q: 0, r: 0 } });      // east of the field's wall: nothing the party is sent stands between it and the place
+        if (web) { w.must({ type: "cast", actor: "wizard", spell: "web", slot: 2, hex: { q: 7, r: 0 } }); w.must({ type: "endTurn", actor: "wizard" }); turnOf(w, "wizard"); }
+        aimDark(w);
+        w.putIn();
+      },
+      steps: [
+        aimSeen,
+        (w) => assert.equal(!!w.state.effects.find((x) => x.spell === "web"), web),
+        { by: "Pat", act: { type: "cast", actor: "wizard", spell: "dispel-magic", slot: 3, hex: { q: 7, r: 0 } }, allowError: true },
+        { by: "Pat", act: { type: "check", actor: "wizard", skill: "athletics" } },
+      ],
+    }, {
+      hide: (w) => {
+        const G = gridOf(w.state.map), a = G.center({ q: 3, r: 0 }), b = G.center({ q: 4, r: 0 }), len = Math.hypot(b[0] - a[0], b[1] - a[1]);
+        const m = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2], p = [-(b[1] - a[1]) / len, (b[0] - a[0]) / len];
+        w.state.map.walls.push({ id: "across", level: w.state.map.levels[0].id, kind: "wall", a: [m[0] - 6 * p[0], m[1] - 6 * p[1]], b: [m[0] + 6 * p[0], m[1] + 6 * p[1]] });
+      },
+      plain: () => {},
+    });
+    assert.ok(res.hidden.w.state.map.walls.some((x) => x.id === "across"), "the hidden case happened: the wall is there");
+    for (const world of [res.hidden, res.plain]) {
+      assert.equal(world.w.state.entities.wizard.slots[3], 2, "the cast went and was paid for");
+      assert.ok(!world.w.state.effects.some((x) => x.spell === "web"), "nothing is left of the Web");
+    }
+    const told = JSON.stringify(res.hidden.raw.Pat);
+    assert.ok(!/can't see that place/.test(told), "not refused");
+    assert.ok(!/blocks the line/.test(told), "only the DM is told");
+    if (!web) assert.ok(/Dispel Magic: no spell ends/.test(told), "with nothing there, the players are told no spell ends");
   });
-  assert.ok(res.hidden.w.state.map.walls.some((x) => x.id === "across"), "the hidden case happened: the wall is there");
-  for (const world of [res.hidden, res.plain]) assert.equal(world.w.state.entities.wizard.slots[3], 2, "the cast went and was paid for");
-  const told = JSON.stringify(res.hidden.raw.Pat);
-  assert.ok(!/can't see that place/.test(told), "not refused");
-  assert.ok(/Dispel Magic: no spell ends/.test(told), "the players are told no spell ends");
-});
+}
 
 // Eyebite's memory of who saved (`again.unsaved`, #1050): the spell's lasting effect keeps the ids of the creatures that succeeded on a save against the casting (`fx.saved`). A creature that saved and
 // is one the party does not know of now (it hid, or the DM hid it) must not show in what Pat is sent: the effect, the patches, the refusals and the next roll. The hidden world gives the memory a hidden

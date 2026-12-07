@@ -238,7 +238,7 @@ export function sentSpace(s, body, want, flies) {
 // A player may name only a place the party has been shown (`sentAt`), and is told nothing about any other (as `teleportSpot`), not even whether there is ground there. A player's place is read on the tiles
 // players are sent (`sentLanding`), and the line to it is judged on what they are sent (`sentMap` with its walls, DEBT W103 (4), #1432): a line blocked by what they are sent is refused in the words of
 // any blocked line; one blocked only by what they are not sent (a wall, a floor or a door on ground the party has not made out) is no refusal, since that would tell the players something is there. Then
-// the place is returned with `unreached` set: the cast goes and is paid for, the engine ends nothing there (SRD 5.2.1, "A Clear Path to the Target"), and the caller tells the DM alone.
+// the place is returned with `unreached` set: the cast goes, the dispel is run as if the line were clear (ending nothing, or ending only what it can see, would tell them too), and the DM alone is told.
 function aimPoint(s, e, name, range, hex, player) {
   (hex && Number.isInteger(hex.q) && Number.isInteger(hex.r)) || fail(`Pick where ${name} reaches.`);
   const seen = player ? { ...s, map: sentMap(s, true) } : s;
@@ -1713,7 +1713,7 @@ function castSpell(s, a, ctx, ev, item) {
     const range = typeof (mm.range ?? grown) === 'number' && spear ? (mm.range ?? grown) + spear : mm.range ?? grown;
     const most = targetCount(sp.def, casterLevel, Math.max(slot, sp.level) + (mm.has.twinned ? 1 : 0));
     let targets = [], hexes = null, areaOrigin = null, object = null, wall = null, spaceBody = null, point = null;
-    let unreached = false;      // a player's Dispel Magic at a place whose line only what players are not sent blocks (`aimPoint`, DEBT W103 (4))
+    let unreached = false;      // a player's Dispel Magic at a place whose line only what players are not sent blocks (`aimPoint`, DEBT W103 (4)): run as if clear, the DM told
     // Wall of Stone: a `wall` step. The cast names its `panels` (up to 10 of { a: [x, y], b: [x, y] } in feet), or a place for a straight wall (`hex`, and `toward` to say which way it runs); `thick` (default true) picks the 6-inch form,
     // `side` ('near', the caster's, or 'far') the side a creature the wall cuts is pushed to, `level` the level (default the caster's). All checked here, before anything is spent.
     const wallStep = sp.def.effects.find((st) => st && 'wall' in st);
@@ -2044,9 +2044,9 @@ function castSpell(s, a, ctx, ev, item) {
       evo.empower.done = true;
     }
     if (!open) begin(s, {
-      steps: object && sp.orObject === 'disintegrate' ? steps.filter((st) => st.objects?.disintegrate === true) : unreached ? steps.filter((st) => !('dispel' in st)) : steps,      // a Dispel Magic whose line is blocked by what players are not sent ends nothing (below)      // aimed at an object, Disintegrate does only that: its save and damage are for a creature
+      steps: object && sp.orObject === 'disintegrate' ? steps.filter((st) => st.objects?.disintegrate === true) : steps,      // aimed at an object, Disintegrate does only that: its save and damage are for a creature
       actor: e.id, targets: sp.aim === 'none' ? null : sp.aim === 'object' || sp.aim === 'wall' || object ? [e.id] : hit.map((t) => t.id),
-      src: { name: sp.name, ...(object ? { object: object.id } : {}), ...(point && !unreached ? { at: point } : {}), ...(wall ? { wall } : {}), dc: st.dc, attack: st.attack, range, ...(sp.level === 0 ? { cantrip: true } : {}), healMod, ...(fx ? { fx: fx.id } : {}),
+      src: { name: sp.name, ...(object ? { object: object.id } : {}), ...(point ? { at: point } : {}), ...(wall ? { wall } : {}), dc: st.dc, attack: st.attack, range, ...(sp.level === 0 ? { cantrip: true } : {}), healMod, ...(fx ? { fx: fx.id } : {}),
         ...(mm.has.careful ? { careful: [...a.careful] } : {}), ...(mm.has.heightened ? { heightened: a.heightened } : {}), ...(areaOrigin ? { origin: areaOrigin } : {}), ...(except ? { except } : {}), ...(blocked.length ? { blocked } : {}), ...(tpTo ? { to: tpTo } : {}), ...(carried.length ? { bring: carried } : {}),
         ...(evo.overchannel ? { max: true } : {}), ...(evo.empower && !evo.empower.done ? { empower: evo.empower } : {}),
         spell: sp.id, slot: Math.max(slot, sp.level), ...(sides ? { sides } : {}), ...(wardDone ? { wardDone: true } : {}), ...(weapon ? { weapon } : {}), ...(sp.def.again?.unsaved === true && fx ? { unsaved: true } : {}), ...(via?.freeCast.sureSave ? { sure: [e.id] } : {}), ...(via?.freeCast.maxTemp ? { maxTemp: true } : {}),
@@ -2061,12 +2061,8 @@ function castSpell(s, a, ctx, ev, item) {
       if (pick) chooseIn(csteps, pick.of, a.choice);
       begin(s, { steps: csteps, actor: e.id, targets: [e.id], src: { name: sp.name, dc: st.dc, attack: st.attack, range, healMod, fx: fx.id, spell: sp.id, slot: Math.max(slot, sp.level) } });
     }
-    // Nothing ends where the line is blocked (SRD 5.2.1, "A Clear Path to the Target"): the players are told what they are told of a place where no spell ends (rolls.js `dispelArea`), which is true, and
-    // the DM alone why (DEBT W103 (4)).
-    if (unreached) {
-      ev.push({ type: 'note', id: e.id, actor: e.id, text: `${sp.name}: no spell ends` });
-      ev.push({ type: 'manual', actor: null, name: sp.name, partial: true, text: `${sp.name} was cast at a place the party has made out, but something the party has not made out (a wall, a door, a floor of another level) blocks the line to it, so the engine ended nothing there (a spell needs a clear path to its target) and told the players only that no spell ends. The DM settles it.` });
-    }
+    // The line is blocked by what players are not sent: the dispel was run as if it were clear (anything else would tell the players the blocker is there), and the DM alone is told (DEBT W103 (4)).
+    if (unreached) ev.push({ type: 'manual', actor: null, name: sp.name, partial: true, text: `${sp.name} was cast at a place the party has made out, but something the party has not made out (a wall, a door, a floor of another level) blocks the line to it. By the rules a spell needs a clear path to its target, so nothing there should be reached; the engine dispelled there as if the line were clear, so that the players learn nothing. The DM settles it, putting back what was ended if the blocker should have stopped it.` });
     resolve(s, ev);
     // A strong wind disperses gas (`terrain.disperses`, Gust of Wind, #1398): asked once the cast has resolved, for a Gust laid over a cloud and for a cloud laid onto a standing Line (zones.js `disperse`).
     if (fx?.terrain) disperse(s, ev);

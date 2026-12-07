@@ -302,15 +302,16 @@ test("light: a Large creature's teleport to ground made out, under a floor never
 
 // ---------- #1432: refusals that told of what players are not sent (DEBT W103 (4), (5) and W104) ----------
 // W103 (4): Dispel Magic at a place the party has made out, 50 feet away, with the line to it over ground it has not (columns 2 to 4). A short wall across the line there, on that ground, blocked it, and the
-// player was told "can't see that place from here", where with no wall the cast went. Now the line is judged on what players are sent (`sentMap` with its walls): the cast goes and is paid for, the players
-// are told no spell ends (true: the engine ends nothing, the line being blocked), and the DM alone is told why. A wall the party has made out is refused as before, and so is the DM's cast.
+// player was told "can't see that place from here", where with no wall the cast went. Now the line is judged on what players are sent (`sentMap` with its walls): the cast goes, the dispel is run as if the
+// line were clear (the review of #1432: ending nothing would tell the wall where a spell the party can see is there), and the DM alone is told. A wall the party has made out is refused as before, and so is
+// the DM's cast.
 const across = (s, q) => {
   const G = gridOf(s.map), a = G.center({ q, r: 0 }), b = G.center({ q: q + 1, r: 0 }), len = Math.hypot(b[0] - a[0], b[1] - a[1]);
   const m = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2], p = [-(b[1] - a[1]) / len, (b[0] - a[0]) / len];
   s.map.walls.push({ id: "across", level: "g", kind: "wall", a: [m[0] - 6 * p[0], m[1] - 6 * p[1]], b: [m[0] + 6 * p[0], m[1] + 6 * p[1]] });
 };
 const madeOut = (s, test) => { s.map.seen.tiles.g = Object.keys(s.map.levels[0].tiles).filter((k) => test(Number(k.split(",")[0]))); };
-test("light: Dispel Magic at a place made out, past a wall on ground never made out, goes and ends nothing; the players are told as with no wall, the DM why", () => {
+test("light: Dispel Magic at a place made out, past a wall on ground never made out, goes as with no wall, and the DM alone is told", () => {
   const dispel = { type: "cast", actor: "wizard", spell: "dispel-magic", slot: 3, hex: { q: 6, r: 0 } };
   const run = (wall, moon) => {
     const { s } = yard(ROOMS.floor, moon ? (s) => { ok(apply(s, { type: "cast", actor: "wizard", spell: "moonbeam", slot: 2, hex: { q: 6, r: 0 } }, DM)); later(s); } : () => {});
@@ -325,9 +326,10 @@ test("light: Dispel Magic at a place made out, past a wall on ground never made 
   assert.equal(got.s.entities.wizard.slots[3], SLOTS[3] - 1, "paid for");
   assert.equal(got.r.events.filter((e) => dmOnly(e) && /blocks the line/.test(e.text)).length, 1, "the DM is told why");
   assert.equal(none.r.events.filter((e) => dmOnly(e) && /blocks the line/.test(e.text)).length, 0);
-  // A Moonbeam at that place: with no wall the dispel ends it; past the wall it is left (the line is blocked), and the DM settles it.
-  assert.ok(!fxOf(run(false, true).s, "moonbeam"), "no wall: the Moonbeam ends");
-  assert.ok(fxOf(run(true, true).s, "moonbeam"), "past the wall: nothing is ended");
+  // A Moonbeam at that place ends either way, and the players are sent the same.
+  const m = run(true, true), n = run(false, true);
+  assert.ok(!fxOf(n.s, "moonbeam") && !fxOf(m.s, "moonbeam"), "the Moonbeam ends with the wall or without it");
+  assert.equal(m.sent, n.sent);
   // The wall made out: the line is blocked by what players are sent, refused in the words of any blocked line.
   { const { s } = yard(ROOMS.floor); across(s, 3); madeOut(s, (q) => q <= 6); assert.equal(apply(s, dispel, PAT).error, `${s.entities.wizard.name} can't see that place from here.`); }
   // The DM is judged by the wall whether or not the party has made it out.
