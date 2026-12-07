@@ -903,7 +903,7 @@ export function edgeSpot(s, t, keys, away = null, ignore = null) {
     try {
       placeCreature(s, t, spot, { ignore: (o) => o.id === t.id || o === rider || !!(ignore && ignore(o)) });
       if (roomAt(s, t, spot)) continue;
-    } catch (err) { if (err instanceof RuleError) continue; throw err; }
+    } catch (err) { if (err instanceof RuleError) continue; throw err; }      // a probe of where it fits: geometry only, no die is rolled in `placeCreature` or `roomAt`, so no dice refusal can be met here (#1418, T186 (1))
     spots.push(spot);
   }
   spots.sort((a, b) => d(a, from) - d(b, from) || (far ? d(b, far) - d(a, far) : 0) || a.q - b.q || a.r - b.r);
@@ -1936,6 +1936,7 @@ export const shellRefusal = (s, a, t, reach = 5) => shelledReach(s, a, t, reach)
 
 // Who an area action would catch if aimed at `hex`, or null if it cannot be aimed there. For the AI and the UI.
 export function areaTargets(s, e, def, hex) {
+  // `aimAction` only measures and looks (it rolls no die, and a probe for the screen must not move the dice), so no dice refusal can be met here (#1418, T186 (1)).
   try { return aimAction(s, e, def, { hex }, true).targets; } catch (err) { if (err instanceof RuleError) return null; throw err; }
 }
 

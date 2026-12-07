@@ -167,7 +167,7 @@ function raiseWall(s, e, sp, fx, plan, ev) {
           try {
             placeCreature(s, t, spot, { ignore: (o) => o.id === t.id || !knownTo(s, e, o) });
             if (roomAt(s, t, spot)) continue;
-          } catch (err) { if (err instanceof RuleError) continue; throw err; }
+          } catch (err) { if (err instanceof RuleError) continue; throw err; }      // a probe of where it fits: geometry only, no die is rolled, so no dice refusal can be met here (#1418, T186 (1))
           to = spot; other = k === 1;
           break;
         }
@@ -194,7 +194,7 @@ function raiseWall(s, e, sp, fx, plan, ev) {
       for (const h of ring) {
         const spot = landing(s.map, { q: h.q, r: h.r }, u.pos.z);
         if (!spot || ground(s.map, spot)?.level.id !== own || cut(spot, u)) continue;      // it stays on its own level
-        try { placeCreature(s, u, spot, { ignore: (o) => o.id === u.id }); if (roomAt(s, u, spot)) continue; } catch (err) { if (err instanceof RuleError) continue; throw err; }
+        try { placeCreature(s, u, spot, { ignore: (o) => o.id === u.id }); if (roomAt(s, u, spot)) continue; } catch (err) { if (err instanceof RuleError) continue; throw err; }      // geometry only, no die (#1418, T186 (1))
         free.push(spot);
       }
       if (free.some((spot) => !seenByParty(u, spot))) break;
