@@ -7,15 +7,15 @@
 // into numbers or animations; the server broadcasts them; the timeline records them;
 // an AI DM or AI character is just another caller of apply().
 import { noteManual, tidy } from './todo.js';
-import { FT, ground, under } from './space.js';
+import { FT } from './space.js';
 import { fightEndsScene } from './scenes.js';
 import { remember, sightRule, unknown } from './vision.js';
 import { BETWEEN_OK, mayAsk, opportunityAttack, WHILE_WAITING } from './reactions.js';
 import { DiceError } from './rng.js';
 import { control, controllerOf, current, fail, homebrewBlock, homebrewCreatures, homebrewSources, ownerOf, Pause, RuleError, RUN, setRun } from './engine/shared.js';
-import { aloft, lookAround, mayBeHeavy } from './engine/world.js';
+import { lookAround, mayBeHeavy } from './engine/world.js';
 import { checkEvents, startWork, stopWork, WorkLimit } from './effects.js';
-import { checkEnd, fall, NotBattleMap, settleBonds, settleHolds } from './engine/resolve.js';
+import { checkEnd, comeDown, fall, NotBattleMap, settleBonds, settleHolds } from './engine/resolve.js';
 import { NO_WALK, staleCheck } from './places.js';
 import { learn, translate } from './known.js';
 import { learnShops, translateShops } from './shopids.js';
@@ -103,17 +103,17 @@ export const ACTION_TYPES = [...handlers.keys()];
 
 // Whatever has nothing under it and no way to stay up, falls. Run after every action, so that a
 // flyer knocked Prone, a floor that gives way and a creature set down in mid-air all come out the same.
-function gravity(s, ev) {
+// `before`: the game as the action found it (the copy `apply` keeps to put back), for what `comeDown` asks of it.
+function gravity(s, ev, before) {
   let any = false, mended = false;
   for (const x of Object.values(s.entities)) {
     // After a fall was taken back (below) a creature that fall had replaced is the copy's object, not the one listed when the pass began.
     const e = mended && Object.hasOwn(s.entities, x.id) ? s.entities[x.id] : x;
-    if (ground(s.map, e.pos) || aloft(s, e)) continue;
-    const sf = under(s.map, e.pos);
-    if (!sf) continue;                                   // nothing below at all: the DM's to sort out
-    const feet = e.pos.z - sf.z, from = { ...e.pos };
-    e.pos = { q: e.pos.q, r: e.pos.r, z: sf.z };
-    if (e.dead) continue;
+    // Where it comes down is resolve.js `comeDown`'s to say (#1452, DEBT T213): a creature the party knows of comes down on the floors players are sent, a body as well as one that falls, and a level they are
+    // not sent does not hold up a creature they were told of as in the air; the DM alone is told, before the fall is rolled, so the note stays if the dice refuse. Others come down on the real map.
+    const down = comeDown(s, e, ev, before);             // null: it stands, or stays up, or nothing at all is below it (the DM's to sort out)
+    if (!down || e.dead) continue;
+    const { feet, from } = down;
     // A fall whose dice `roll` refuses (a record that skipped the checker: a modifier on the damage the faller takes, say) is not the fault of the
     // action being settled, which may be anyone's and about anything, and refusing that action tells its player that some creature is there
     // (DEBT T189, #1422). So the fall is left to the DM: the game goes back to this moment (the creature on the surface under it, no dice thrown,
@@ -123,7 +123,7 @@ function gravity(s, ev) {
     const id = e.id, name = e.name, mark = ev.length, here = freeze(s, false);
     let who = e;
     try {
-      fall(s, e, feet, ev, null, from);                  // range and sight (Feather Fall) from where the fall began (DEBT W58(5), #819)
+      fall(s, e, feet, ev, null, from, true);            // range and sight (Feather Fall) from where the fall began (DEBT W58(5), #819); the floors are read (`comeDown`)
       any = true;
     } catch (err) {
       if (!(err instanceof DiceError)) throw err;
@@ -348,7 +348,7 @@ function applyInner(s, action, ctx) {
   // A companion that has dropped to 0, lost its master or strayed past its leash leaves the map (resolve.js, settleBonds);
   // a grapple whose grappler is gone, Incapacitated or out of range ends (settleHolds).
   // A joint purchase that can no longer be paid ends (engine/trade.js, settleShops: a fight, a buyer out of the shop area, stock gone).
-  try { crossOver(s, ev, action, ctx); gravity(s, ev); settleBonds(s, ev); settleHolds(s, ev); watch(s, ev); look(s, ev); staleCheck(s, ev); settleShops(s, ev); learn(s); learnShops(s); checkEvents(ev); } catch (err) {
+  try { crossOver(s, ev, action, ctx); gravity(s, ev, net); settleBonds(s, ev); settleHolds(s, ev); watch(s, ev); look(s, ev); staleCheck(s, ev); settleShops(s, ev); learn(s); learnShops(s); checkEvents(ev); } catch (err) {
     if (err instanceof NotBattleMap) { stopWork(); delete s.stack; if (net) thaw(s, net); return { ok: false, error: err.message, events: [] }; }
     if (err instanceof WorkLimit) { stopWork(); delete s.stack; return safe(() => overWork(s, snap, err, ev, action, was)); }
     // A refusal here is not a refusal of the action: the handler is done and has changed the game. Letting it pass would leave that half-applied
