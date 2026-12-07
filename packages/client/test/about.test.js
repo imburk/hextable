@@ -36,7 +36,9 @@ test("zip.js's licence is the file that ships, for the pinned release, and the p
 });
 
 test('every font the page loads is credited', () => {
-  const page = decodeURIComponent(read('packages/client/index.html').match(/fonts\.googleapis\.com\/css2\?([^"]+)"/)[1]);
+  // The fonts stylesheet is added by app.js at startup since #1419 (in index.html's head it held the lobby back); index.html must not load it again.
+  assert.ok(!/fonts\.googleapis\.com\/css2/.test(read('packages/client/index.html')), 'index.html loads no fonts stylesheet of its own');
+  const page = decodeURIComponent(read('packages/client/app.js').match(/fonts\.googleapis\.com\/css2\?([^"'`]+)['"`]/)[1]);
   const loaded = [...page.matchAll(/family=([^:&]+)/g)].map((m) => m[1].replace(/\+/g, ' ')).sort();
   assert.deepEqual(FONTS.map((f) => f.name).sort(), loaded);
 });
