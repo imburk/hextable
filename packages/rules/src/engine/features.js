@@ -933,7 +933,7 @@ export function itemUsesFor(s, e) {
     if (!def?.activate) continue;
     def.activate.forEach((u, which) => {
       let why = '';
-      try { planItem(s, e, { item: x.id, which }); } catch (err) { if (!(err instanceof RuleError)) throw err; why = err.message; }
+      try { planItem(s, e, { item: x.id, which }); } catch (err) { if (!(err instanceof RuleError)) throw err; why = err.message; }      // `planItem` only plans (checks, charges, reach): no die is rolled, so no dice refusal can be met here (#1418, T186 (1))
       const sp = def.variant === 'spell' ? SPELLS[x.spell] : u.spell ? SPELLS[u.spell] : null;
       out.push({ key: x.id, item: itemName(def, x), pack: def.id, which, label: useLabel(def, u, x), time: sp ? sp.time : u.time,
         cost: u.cost ?? 0, ...(def.charges ? { charges: x.charges ?? def.charges.max, max: def.charges.max } : {}), ...(u.consumed ? { consumed: true } : {}),

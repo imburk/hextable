@@ -564,5 +564,16 @@
       "fissures"
     ],
     "why": "the fissure step of Earthquake's cast is pinned by its smoke pass (taps on the circle's edge, Undo last, Done and Skip at both sizes) and by the unit test of its edge cells (#1408)"
+  },
+  {
+    "when": [
+      "packages/client/index.html",
+      "packages/client/app.js",
+      "packages/client/about.js"
+    ],
+    "tests": [
+      "packages/client/test/about.test.js"
+    ],
+    "why": "the About page credits every font the page loads, read from where the fonts stylesheet is added (app.js since #1419); caught by CI shards on #1419's train, not by preflight"
   }
 ]

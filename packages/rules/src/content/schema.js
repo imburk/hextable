@@ -273,8 +273,9 @@ const ID = /^[a-z0-9]+(-[a-z0-9]+)*$/;
 const DICE = /^((?:[1-9]\d{0,2}|0)d[1-9]\d{0,2})?([+-]\d{1,3})?$/;
 // Exported for reader.js, which judges dice with this test and no other, so the reader never reads as dice what the checker refuses (#1407, T178 (5)).
 export const isDice = (x) => typeof x === 'string' && x.length > 0 && DICE.test(x);
-// Why a string that looks like dice is not, or '' when that is not the reason: too many dice, a die with no sides or too many, or too large a flat part.
-const diceWhy = (x) => {
+// Why a string that looks like dice is not, or '' when that is not the reason: too many dice, a die with no sides or too many, or too large a flat part. Exported for
+// reader.js, which says the same reason the linter does (#1418, T186 (4)).
+export const diceWhy = (x) => {
   const m = /^(?:(\d+)d(\d+))?([+-]\d+)?$/.exec(String(x ?? ''));
   if (!m || (m[1] === undefined && m[3] === undefined)) return '';
   if (m[1] !== undefined && +m[1] > 999) return ` (${(+m[1]).toLocaleString('en-US')} dice; the most is 999)`;
@@ -858,14 +859,14 @@ function lintImbue(i, say) {
   if (i.weapons !== undefined && !(Array.isArray(i.weapons) && i.weapons.length && i.weapons.length <= 20 && i.weapons.every((w) => typeof w === 'string' && ID.test(w)))) say('imbue.weapons lists weapon ids');
   for (const k of ['melee', 'nonmagical']) if (i[k] !== undefined && i[k] !== true) say(`imbue.${k} is true or left out`);
   if (i.abil !== undefined && i.abil !== 'spell') say('imbue.abil is "spell" (the spellcasting ability) or left out');
-  if (i.die !== undefined && !(isDice(i.die) && !/[+-]/.test(i.die)) && !(i.die && typeof i.die === 'object' && Object.keys(i.die).length === 1 && byKey(i.die.byLevel, (v) => isDice(v) && !/[+-]/.test(v)))) say('imbue.die is dice like 1d8, or { byLevel: { level: dice } }');
+  if (i.die !== undefined && !(isDice(i.die) && !/[+-]/.test(i.die)) && !(i.die && typeof i.die === 'object' && Object.keys(i.die).length === 1 && byKey(i.die.byLevel, (v) => isDice(v) && !/[+-]/.test(v)))) say(`imbue.die is dice like 1d8, or { byLevel: { level: dice } }${diceWhy(i.die)}`);
   if (i.plus !== undefined && !(i.plus === 1 || i.plus === 2 || i.plus === 3 || (i.plus && typeof i.plus === 'object' && Object.keys(i.plus).length === 1 && byKey(i.plus.bySlot, (v) => isInt(v) && v >= 1 && v <= 3)))) say('imbue.plus is 1 to 3, or { bySlot: { slot level: 1 to 3 } }');
   const a = i.attackAdd;
   if (a !== undefined && !(isInt(a) || (a && typeof a === 'object' && Object.keys(a).every((k) => ['mod', 'min'].includes(k)) && ABILITIES.includes(a.mod) && (a.min === undefined || isInt(a.min))))) say('imbue.attackAdd is a number, or { mod: ability, min? }');
   if (i.types !== undefined && !(Array.isArray(i.types) && i.types.length && i.types.every((x) => DAMAGE_TYPES.includes(x)))) say('imbue.types lists damage types');
   // `extra` (#1048: Elemental Weapon, Flame Arrows): a die of `extraType` added to each of the weapon's hits, with more dice for a higher slot; `uses` is how many hits (or, with `per: 'attack'`, how many
   // attacks, hit or miss) it lasts for: at 0 the imbue ends.
-  if (i.extra !== undefined && !((isDice(i.extra) && !/[+-]/.test(i.extra) && /d/.test(i.extra)) || (i.extra && typeof i.extra === 'object' && Object.keys(i.extra).length === 1 && byKey(i.extra.bySlot, (v) => isDice(v) && !/[+-]/.test(v) && /d/.test(v))))) say('imbue.extra is dice like 1d6, or { bySlot: { slot level: dice } }');
+  if (i.extra !== undefined && !((isDice(i.extra) && !/[+-]/.test(i.extra) && /d/.test(i.extra)) || (i.extra && typeof i.extra === 'object' && Object.keys(i.extra).length === 1 && byKey(i.extra.bySlot, (v) => isDice(v) && !/[+-]/.test(v) && /d/.test(v))))) say(`imbue.extra is dice like 1d6, or { bySlot: { slot level: dice } }${diceWhy(i.extra)}`);
   if (i.extraType !== undefined && !(DAMAGE_TYPES.includes(i.extraType) || i.extraType === 'chosen')) say('imbue.extraType is a damage type, or "chosen" (the caster\'s choice)');
   if ((i.extra === undefined) !== (i.extraType === undefined)) say('imbue.extra and imbue.extraType go together: the dice and their damage type');
   if (i.uses !== undefined && !(isInt(i.uses) && i.uses >= 1 && i.uses <= 100 && i.extra !== undefined)) say('imbue.uses is a whole number from 1 to 100, with `extra`: the hits (or attacks) the extra dice last for');
@@ -942,7 +943,7 @@ function lintSteps(steps, say, seen = { manual: false }, under = false, inMonste
       }
     }
     if (kind === 'damage') {
-      if (!isDice(step.damage)) say(`damage "${step.damage}" is not dice like 2d6+3`);
+      if (!isDice(step.damage)) say(`damage "${step.damage}" is not dice like 2d6+3${diceWhy(step.damage)}`);
       if (!DAMAGE_TYPES.includes(step.type) && step.type !== 'chosen') say(`unknown damage type "${step.type}"`);
       if (step.times !== undefined && !(isInt(step.times) && step.times > 0)) say('`times` must be a positive whole number');
       // `withHit: true` (docs/specs/on-hit.md, Decision 2): rolled with the damage of the attack that was just hit, and doubled on a Critical Hit.
@@ -958,7 +959,7 @@ function lintSteps(steps, say, seen = { manual: false }, under = false, inMonste
       lintOf(step.heal.of, steps, stepAt, say, 'a drain heal');
       if (!steps.slice(0, stepAt).some((x) => x && typeof x === 'object' && 'damage' in x)) say('a drain heal comes after a `damage` step in the same list: it regains a part of the damage that step dealt');
       for (const k of ['addMod', 'atLeast']) if (step[k] !== undefined) say(`a drain heal has no \`${k}\`: it is no roll`);
-    } else if (kind === 'heal' && !isDice(step.heal)) say(`heal "${step.heal}" is not dice like 2d8`);
+    } else if (kind === 'heal' && !isDice(step.heal)) say(`heal "${step.heal}" is not dice like 2d8${diceWhy(step.heal)}`);
     // `maxHp: { drain: 1, of? }` (docs/specs/rules-expansion.md, "Healing from damage dealt", #1015): the target's Hit Point maximum goes down by the damage the damage step before it dealt.
     if (kind === 'maxHp') {
       const m = step.maxHp;
@@ -973,7 +974,7 @@ function lintSteps(steps, say, seen = { manual: false }, under = false, inMonste
       const a = step.abilityDrop;
       if (!(a && typeof a === 'object' && !Array.isArray(a) && Object.keys(a).every((k) => ['ability', 'dice'].includes(k)) && ABILITIES.includes(a.ability) && typeof a.dice === 'string' && /^[1-9]\d*d[1-9]\d*$/.test(a.dice) && +a.dice.split('d')[0] <= 10 && +a.dice.split('d')[1] <= 12)) say('`abilityDrop` is `{ ability: "str", dice: "1d4" }`: an ability and dice of one kind (up to 10 dice of up to 12 sides)');
     }
-    if (kind === 'tempHp' && !isDice(step.tempHp)) say(`tempHp "${step.tempHp}" is not dice like 2d4+4`);
+    if (kind === 'tempHp' && !isDice(step.tempHp)) say(`tempHp "${step.tempHp}" is not dice like 2d4+4${diceWhy(step.tempHp)}`);
     if ((kind === 'heal' || kind === 'tempHp') && step.addMod !== undefined && step.addMod !== true) say('`addMod` is true or left out');
     if ((kind === 'heal' || kind === 'tempHp') && step.atLeast !== undefined && !(isInt(step.atLeast) && step.atLeast > 0)) say('`atLeast` is the fewest Hit Points a heal (or Temporary Hit Points a tempHp step: Tireless) gives');
     if (kind === 'condition' && !CONDITIONS.includes(step.condition)) say(`unknown condition "${step.condition}"`);
@@ -1782,7 +1783,7 @@ function lintHigher(e, say) {
   if (h.range !== undefined && typeof e.range !== 'number') say('`higher.range` is for a spell with a range in feet');
   if (h.slot !== undefined) {
     for (const k of Object.keys(h.slot ?? {})) if (!['damage', 'heal', 'tempHp', 'times', 'targets', 'value', 'hours', 'size', 'allDamage'].includes(k)) say(`\`higher.slot.${k}\` is not something a spell can grow by`);
-    for (const k of ['damage', 'heal', 'tempHp']) if (h.slot[k] !== undefined && !isDice(h.slot[k])) say(`\`higher.slot.${k}\` must be dice`);
+    for (const k of ['damage', 'heal', 'tempHp']) if (h.slot[k] !== undefined && !isDice(h.slot[k])) say(`\`higher.slot.${k}\` must be dice${diceWhy(h.slot[k])}`);
     for (const k of ['times', 'targets', 'value', 'hours', 'size']) if (h.slot[k] !== undefined && !(isInt(h.slot[k]) && h.slot[k] > 0)) say(`\`higher.slot.${k}\` must be a positive whole number`);
     // `hours` (Magic Circle: "The duration increases by 1 hour for each spell slot level above 3"): hours of duration added for each slot level above the spell's own, on a spell that lasts a whole number of hours.
     if (h.slot.hours !== undefined && !(/^\d+ hours?$/.test(e.duration) && e.zone?.ward === true)) say('`higher.slot.hours` is for a spell whose duration is a number of hours, and a circle (`zone.ward`)');
@@ -2145,7 +2146,7 @@ function lintWeapon(e, say) {
   if (typeof e.checked !== 'boolean') say('needs `checked: true` or `checked: false`');
   if (!['simple', 'martial'].includes(e.category)) say('category is simple or martial');
   if (!['melee', 'ranged'].includes(e.kind)) say('kind is melee or ranged');
-  if (!(isDice(e.damage) || /^\d+$/.test(e.damage ?? ''))) say(`damage "${e.damage}" is not dice`);
+  if (!(isDice(e.damage) || /^\d+$/.test(e.damage ?? ''))) say(`damage "${e.damage}" is not dice${diceWhy(e.damage)}`);
   if (!DAMAGE_TYPES.includes(e.type)) say(`unknown damage type "${e.type}"`);
   if (!allOf(WEAPON_PROPERTIES)(e.properties)) say(`properties are drawn from ${WEAPON_PROPERTIES.join(', ')}`);
   const has = (p) => e.properties?.includes(p);
@@ -2310,7 +2311,7 @@ function lintActionCost(a, say) {
   const h = c.higher;
   if (!h || typeof h !== 'object' || Array.isArray(h) || !Object.keys(h).length) return say('cost.higher is { damage?, heal?, tempHp?, times?, value? }, what each slot level above the lowest adds');
   for (const k of Object.keys(h)) if (!SLOT_GROWS.includes(k)) say(`cost.higher.${k} is not something a slot level can add (${SLOT_GROWS.join(', ')})`);
-  for (const k of ['damage', 'heal', 'tempHp']) if (h[k] !== undefined && !isDice(h[k])) say(`cost.higher.${k} must be dice`);
+  for (const k of ['damage', 'heal', 'tempHp']) if (h[k] !== undefined && !isDice(h[k])) say(`cost.higher.${k} must be dice${diceWhy(h[k])}`);
   for (const k of ['times', 'value']) if (h[k] !== undefined && !(isInt(h[k]) && h[k] > 0 && h[k] <= (k === 'times' ? 10 : 40))) say(`cost.higher.${k} must be a positive whole number${k === 'times' ? ' up to 10' : ' up to 40'}`);
   // It grows the step `scaleSteps` grows: the FIRST step of that kind, in the same order (a step, then its branches), and says in a sentence what it cannot grow, instead of a
   // note to the DM on every use. Dice grow by dice of the same size (`addDice`); a modifier's number must be a plain number.
@@ -2655,7 +2656,7 @@ function lintGrants(g, cls, say, owner = null) {
     if (!b || typeof b !== 'object' || Array.isArray(b) || !Object.keys(b).every((k) => ['after', 'dice', 'options'].includes(k))) say('brutal is { after?, dice?, options }');
     else {
       if (b.after !== undefined && !ID.test(b.after)) say('brutal.after names a feature');
-      if (b.dice !== undefined && !isDice(b.dice)) say('brutal.dice is dice');
+      if (b.dice !== undefined && !isDice(b.dice)) say(`brutal.dice is dice${diceWhy(b.dice)}`);
       if ((b.after === undefined) !== (b.dice === undefined)) say('brutal gives after and dice together (the feature itself), or neither (more options)');
       if (!(Array.isArray(b.options) && b.options.length)) say('brutal.options lists options');
       else for (const o of b.options) {
@@ -4838,7 +4839,8 @@ function typeProblem(shape, key, value) {
   const T = HOMEBREW_TYPES[shape];
   const spec = T?.[key] ?? T?.['*'] ?? (shape.startsWith('step.') && (key === 'when' || key === 'ifChoice') ? 's[]' : undefined);
   if (!spec || spec === '?' || fits(spec, value)) return null;
-  return `must be ${describe(spec)}`;
+  // Dice refused for a count or a bound say why, as a typed record's attack does (`diceWhy`; #1418, T186 (4)).
+  return `must be ${describe(spec)}${spec.split('|').includes('d') ? diceWhy(value) : ''}`;
 }
 
 const PACK_DOC_KEYS = ['format', 'v', 'pack', ...HOMEBREW_ENTRY_KINDS];

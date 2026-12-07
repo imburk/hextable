@@ -92,6 +92,7 @@ function partFull(s, e, def, targets) {
 export function legendaryAct(s, e, def, a, ev, ctx) { return takeAction(s, e, def, a, ev, ctx, true); }
 // The aim of `def` for `a` from where `e` stands, as `act` checks it ('' if all is well, else the refusal in words); changes nothing.
 export function aimRefusal(s, e, def, a, ctx) {
+  // `aimAction` and `partRefusal` measure, look and count holds; they roll no die, so no dice refusal can be met here (#1418, T186 (1)).
   try { const { targets } = aimAction(s, e, def, a, false, ctx); partFull(s, e, def, def.target.creature ? targets : null); return ''; } catch (err) { if (err instanceof RuleError) return err.message; throw err; }
 }
 

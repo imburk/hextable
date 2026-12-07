@@ -11,7 +11,7 @@ import { costAt, difficultAt, inShell, shellsOf, terrainsOf } from '../terrain.j
 import { knownAs, objectKnown, regionsInSight, sightRule, tileSent, unknown } from '../vision.js';
 import { EDITS, lintMap, OVERGROWN_COST } from '../map.js';
 import { hiddenFrom } from '../sight.js';
-import { freeLeavers, holds, windGauges, windHolds, zonesOf } from '../zones.js';
+import { disperse, freeLeavers, holds, windGauges, windHolds, zonesOf } from '../zones.js';
 import { barriers, clipWall, crosses, distToSegment, HIT_ON, nearestSegment, objectBlocks, objectDef, objectHexes, objectSegment, reachOf, SQUARE_CLIP } from '../walls.js';
 import { itemName } from '../derive.js';
 import { inspireReroll } from './rolls.js';       // Heroic Inspiration on Initiative (rolls.js imports nothing of this module)
@@ -586,6 +586,7 @@ export function revealRegion(s, r, ev) {
 export function lookAround(s, ev, who = living(s), before = null) {
   followLines(s, ev);                              // every way a creature changes place comes through here: a Line that goes with its caster follows it (below)
   freeLeavers(s, ev);                              // a creature that has left a zone's area is freed of what it held it with only while it was in it (`whileIn`, #1194)
+  disperse(s, ev);                                 // a strong wind's Line and a gas cloud that have come to overlap: the cloud is dispersed (zones.js, #1398)
   who = who.filter((e) => !e.bond?.thing);        // the Mage Hand is no one's eyes (C10)
   if (sightRule(s) !== 'rooms') {
     const seen = regionsInSight(s, who);
@@ -628,8 +629,10 @@ export function layLine(s, ev, fx, c) {
   fx.zone.hexes = hexes; fx.zone.origin = origin;
   if (fx.terrain && !fx.terrain.follows) { fx.terrain.hexes = [...hexes]; fx.terrain.origin = { ...origin }; }
   L.at = { ...c.pos }; delete L.told; delete L.stale;
+  if (L.band) L.band.base = c.pos.z ?? 0;           // its band (zones.js `windBand`, #1420) goes up from where the caster's feet are now: the surface it stands on, or its own height when it flies
   ev.push({ type: 'zoneMoved', fx: fx.id, name: fx.name, by: c.id, from, to: { q: origin.q, r: origin.r } });
   freeLeavers(s, ev);
+  disperse(s, ev);                                 // the gas the Line now reaches is dispersed (zones.js, #1398)
 }
 function followLines(s, ev) {
   for (const fx of effectsOf(s)) {
@@ -903,7 +906,7 @@ export function edgeSpot(s, t, keys, away = null, ignore = null) {
     try {
       placeCreature(s, t, spot, { ignore: (o) => o.id === t.id || o === rider || !!(ignore && ignore(o)) });
       if (roomAt(s, t, spot)) continue;
-    } catch (err) { if (err instanceof RuleError) continue; throw err; }
+    } catch (err) { if (err instanceof RuleError) continue; throw err; }      // a probe of where it fits: geometry only, no die is rolled in `placeCreature` or `roomAt`, so no dice refusal can be met here (#1418, T186 (1))
     spots.push(spot);
   }
   spots.sort((a, b) => d(a, from) - d(b, from) || (far ? d(b, far) - d(a, far) : 0) || a.q - b.q || a.r - b.r);
@@ -1688,7 +1691,7 @@ export function mayBeHeavy(s, a) {
       return 'copy';       // an item's effect, a feature's, an object's: not read from here, so the copy is taken (a few ms for a rare action)
     } else return false;
     return load.steps * per > WORK.steps / 4 || load.dice * per > WORK.dice / 4;
-  } catch (err) {
+  } catch {
     return true;
   }
 }
@@ -1936,6 +1939,7 @@ export const shellRefusal = (s, a, t, reach = 5) => shelledReach(s, a, t, reach)
 
 // Who an area action would catch if aimed at `hex`, or null if it cannot be aimed there. For the AI and the UI.
 export function areaTargets(s, e, def, hex) {
+  // `aimAction` only measures and looks (it rolls no die, and a probe for the screen must not move the dice), so no dice refusal can be met here (#1418, T186 (1)).
   try { return aimAction(s, e, def, { hex }, true).targets; } catch (err) { if (err instanceof RuleError) return null; throw err; }
 }
 

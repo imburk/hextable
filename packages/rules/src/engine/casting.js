@@ -3,7 +3,7 @@
 import { gridOf, col, key, parse } from '../grid.js';
 import { CONTENT, SPELLS } from '../content/index.js';
 import { BRANCHES, CHOICES } from '../content/schema.js';
-import { areaAt, begin, durationAt, laterOf, rangeAt, run, scaleSteps, sharedRolls, targetCount, walk as walkSteps } from '../effects.js';
+import { areaAt, begin, chargeDice, durationAt, laterOf, rangeAt, run, scaleSteps, sharedRolls, targetCount, walk as walkSteps, WORK, WorkLimit } from '../effects.js';
 import { breakConcentration, castBar, durationMinutes, effectsOf, actsParts, endActs, endEffect, endPart, glyphKnown, endWards, LEAVING, ON, startEffect, thisTurn, turnKey, useUp } from '../durations.js';
 import { bandOf, disperse, entered, FISSURES, fissureBand, gasReaches, holds, LIGHTS, namedFissures, rolls, shiftZone, snapshot, spaceOf, wallWay, waveHit, zonesOf } from '../zones.js';
 import { globesOf, inGlobe, silentAt, windGauges } from '../terrain.js';
@@ -167,7 +167,7 @@ function raiseWall(s, e, sp, fx, plan, ev) {
           try {
             placeCreature(s, t, spot, { ignore: (o) => o.id === t.id || !knownTo(s, e, o) });
             if (roomAt(s, t, spot)) continue;
-          } catch (err) { if (err instanceof RuleError) continue; throw err; }
+          } catch (err) { if (err instanceof RuleError) continue; throw err; }      // a probe of where it fits: geometry only, no die is rolled, so no dice refusal can be met here (#1418, T186 (1))
           to = spot; other = k === 1;
           break;
         }
@@ -194,7 +194,7 @@ function raiseWall(s, e, sp, fx, plan, ev) {
       for (const h of ring) {
         const spot = landing(s.map, { q: h.q, r: h.r }, u.pos.z);
         if (!spot || ground(s.map, spot)?.level.id !== own || cut(spot, u)) continue;      // it stays on its own level
-        try { placeCreature(s, u, spot, { ignore: (o) => o.id === u.id }); if (roomAt(s, u, spot)) continue; } catch (err) { if (err instanceof RuleError) continue; throw err; }
+        try { placeCreature(s, u, spot, { ignore: (o) => o.id === u.id }); if (roomAt(s, u, spot)) continue; } catch (err) { if (err instanceof RuleError) continue; throw err; }      // geometry only, no die (#1418, T186 (1))
         free.push(spot);
       }
       if (free.some((spot) => !seenByParty(u, spot))) break;
@@ -1978,7 +1978,8 @@ function castSpell(s, a, ctx, ev, item) {
       // (view-fields.js `ZONE_AREA_FIELDS`), so it is not sent.
       if (zoneDef.wind) fx.zone.area.wind = true;
       // `zone.anchor: "caster"` (Gust of Wind, #1189): the Line goes with its caster. `dir` is the way it points, as the offset of the space aimed at from the caster's, so it holds wherever the caster stands (engine/world.js, `followLines`).
-      if (zoneDef.anchor === 'caster' && a.hex) fx.line = { dir: { q: a.hex.q - e.pos.q, r: a.hex.r - e.pos.r }, at: { ...e.pos }, cast: turnKey(s) };
+      // `band` (#1420): the heights the Line is judged at when it disperses gas (zones.js `windBand`): as high as it is wide, up from its caster's feet (the surface it stands on, or its own height when it flies).
+      if (zoneDef.anchor === 'caster' && a.hex) fx.line = { dir: { q: a.hex.q - e.pos.q, r: a.hex.r - e.pos.r }, at: { ...e.pos }, cast: turnKey(s), band: { base: e.pos.z ?? 0, height: sp.area.width ?? FT } };
       // `zone.light` (Flaming Sphere) is kept on the effect, which players are not sent (sight.js `lightSources` reads it); `zone.touch` sets the objects it lies on alight as it appears (resolve.js `igniteTouched`).
       if (zoneDef.light) fx.glow = { bright: zoneDef.light.bright ?? 0, dim: zoneDef.light.dim ?? 0 };
       if (zoneDef.touch && sp.area.shape !== 'emanation') { fx.touch = structuredClone(zoneDef.touch); igniteTouched(s, ev, fx, [{ hexes, origin: fx.zone.origin }]); }
@@ -2046,7 +2047,14 @@ function castSpell(s, a, ctx, ev, item) {
       const of = evo.overchannel, n = e.uses[of.id] ?? 0;
       e.uses[of.id] = n + 1;
       if (n >= 1 && !e.dead) {
-        const r = roll(s, `${slot * (n + 1)}d${of.overchannel.die}`);
+        // The Necrotic dice are counted in the action's work with the spell's own, as a weapon's damage dice are (resolve.js `damageRoll`; #1418, T186 (5), T178 (1)). One that would pass the
+        // meter is refused as a rule failure naming the feature, so `apply` puts the whole cast back (the spell, the slot, the use counted), not stopped half-way.
+        const expr = `${slot * (n + 1)}d${of.overchannel.die}`;
+        try { chargeDice(expr); } catch (err) {
+          if (err instanceof WorkLimit) fail(`${of.name}: ${expr} Necrotic damage to ${e.name}, with the dice of the cast itself, would roll more than ${WORK.dice.toLocaleString('en-US')} dice in one action, which is more than the engine allows.`);
+          throw err;
+        }
+        const r = roll(s, expr);
         ev.push({ type: 'note', id: e.id, text: `${of.name}: ${n + 1}d${of.overchannel.die} Necrotic per slot level, ignoring Resistance and Immunity` });
         damage(s, e, [{ amount: r.total, type: 'necrotic', dice: r.dice, bonus: r.bonus, by: null }], null, ev, { pierce: true });
       }

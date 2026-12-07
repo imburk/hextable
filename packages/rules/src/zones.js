@@ -314,12 +314,8 @@ export function turnInZones(s, ev, kit, e, when) {
 // is freed of the condition unless another effect holds it (`endPart`). Called wherever a creature may have changed place (`lookAround`, engine/world.js) and where a zone is moved. A dead creature
 // keeps the condition as it keeps any other (nothing ends it at death), but where the body lies is judged all the same (`holds` says no to the dead, so it is asked as of a living body): a body moved out of the webs
 // is freed, so a creature revived there is not left Restrained by webs it is not in. A creature set aside (Banishment: `melded`) is in no zone, so it is freed when it goes. A creature caught afresh (the zone going off on it) gets a new part.
-// It is also the one place every change of a creature's place and every Line laid out again comes through (`lookAround` and `layLine`, engine/world.js), so a strong wind's dispersal of gas (`disperse`, below) is judged here as well.
+// A strong wind's dispersal of gas is not judged here: `layLine` and `lookAround` (engine/world.js), where a Line is laid out again, call `disperse` (below) by name (#1420, DEBT T181 (4)).
 export function freeLeavers(s, ev) {
-  freeParts(s, ev);
-  disperse(s, ev);
-}
-function freeParts(s, ev) {
   for (const fx of zonesOf(s)) for (const p of fx.parts) {
     if (!p.whileIn || p.ended) continue;
     const t = s.entities[p.target];
@@ -331,9 +327,41 @@ function freeParts(s, ev) {
 // SRD 5.2.1, Gust of Wind: "The gust disperses gas or vapor"; Fog Cloud, Stinking Cloud, Cloudkill and Incendiary Cloud each last "until a strong wind (such as the one created by Gust of Wind) disperses it".
 // Every gas cloud (`terrain.gas`, terrain.js `gasTerrain`) whose area shares a column with the area of a wind that says it disperses gas (`terrain.disperses`, `dispersesGas`) ends, whole ("disperses it"), through
 // `endEffect`: the path a duration that ran out or Concentration that ended takes, so its caster concentrates on nothing and its obscurement, its zone and what its steps put on creatures go with it. One `effectEnd` for
-// each cloud, whose `why` names the wind's spell. Columns alone are compared (`areaCells`: heights are not judged, as for Dispel Magic at a place; a Line has no height in the engine). It is asked wherever the two
-// can come to overlap: a cast (engine/casting.js, after the spell has resolved: the Gust's own, or a cloud laid onto a standing Line), a Line laid out again (turned, or following its caster: `freeLeavers`), and a zone
-// moved (`shiftZone`: Cloudkill drifting, Incendiary Cloud moved). A wall of wind (`zone.wind`, Wind Wall) keeps gas at bay and disperses nothing: it does not say `disperses`.
+// each cloud, whose `why` names the wind's spell. The columns are compared (`areaCells`, as for Dispel Magic at a place), and then the heights (#1420, DEBT T181 (1)): a Line that keeps a band (`fx.line.band`, below)
+// reaches a cloud only where that band overlaps the cloud's own heights (`areaSpan`). It is asked wherever the two can come to overlap: a cast (engine/casting.js, after the spell has resolved: the Gust's own, or a cloud
+// laid onto a standing Line), a Line laid out again (turned, or following its caster: engine/world.js `layLine` and `lookAround` call it by name), and a zone moved (`shiftZone`: Cloudkill drifting, Incendiary Cloud moved).
+// A wall of wind (`zone.wind`, Wind Wall) keeps gas at bay and disperses nothing: it does not say `disperses`.
+// The band of a Line that goes with its caster (`fx.line.band = { base, height }`, kept from the cast, engine/casting.js; docs/specs/rules-expansion.md, "Build notes: a Gust of Wind's Line has a height (#1420)"): the
+// engine has no height for a Line, so the Line of strong wind is taken to be as high as it is wide (Gust of Wind: 10 feet), from `base`, the height of its caster's feet when it was last laid out (the surface it stands on,
+// or its own height when it is flying); `layLine` sets `base` afresh each time it lays the Line out, and a Line left where the players were last shown it (`stale`) keeps the band it was shown with. A Line with no
+// band (one cast before #1420) is judged by its columns alone, as before.
+export const windBand = (fx) => { const b = fx.line?.band; return b && Number.isFinite(b.base) && Number.isFinite(b.height) ? [b.base, b.base + b.height] : null; };
+// The heights a lasting effect's area spans, [low, high] in feet, as `holds` measures a creature's height in it: a Sphere or an Emanation `size` feet above and below its centre (the origin, or the creature it
+// surrounds), and half a cell more, as `holds` rounds a height to whole cells (space.js `rise`: a creature 22.5 feet above the centre of a 20-foot Sphere is in it); a Cylinder from half a cell below its origin
+// (as `holds`) to its `height` (else its `size`) up; a Cube its `size` up; a placed Line (a wall) its `height` (else 5 feet) up from the surface it stands on. Null when the engine gives the
+// area no height (`holds` takes any height in its cells: a Cone, a Line from its caster) or keeps none (zone and ground both gone). Of a zone and its ground (`fx.zone`, `fx.terrain`), the lowest and the highest.
+export function areaSpan(s, fx) {
+  let lo = Infinity, hi = -Infinity;
+  for (const a of [fx.zone, fx.terrain]) {
+    if (!a?.area) continue;
+    const ar = a.area, c = a.follows ? s.entities[a.follows] : null, o = a.follows ? c?.pos : a.origin;
+    if (!o) continue;
+    const z = o.z ?? 0, shape = a.follows ? 'emanation' : ar.shape;
+    let span = null;
+    if (shape === 'sphere' || shape === 'emanation') span = [z - ar.size - FT / 2, z + ar.size + FT / 2];
+    else if (shape === 'cylinder') span = [z - FT / 2, z + (ar.height ?? ar.size)];
+    else if (shape === 'cube') span = [z, z + ar.size];
+    else if (shape === 'line' && ar.placed) span = [z, z + (ar.height ?? FT)];
+    if (!span) return null;
+    lo = Math.min(lo, span[0]); hi = Math.max(hi, span[1]);
+  }
+  return lo <= hi ? [lo, hi] : null;
+}
+// Does the wind's band reach the cloud's heights? A band that touches the cloud's span reaches it (ruling, review of #1420): so a cloud that holds the Line's caster is always dispersed by the Line. True when either has no height in the engine.
+const bandReaches = (s, wind, cloud) => {
+  const b = windBand(wind), c = b && areaSpan(s, cloud);
+  return !b || !c || (b[0] <= c[1] && c[0] <= b[1]);
+};
 // A hidden caster's Line (`fx.line.stale`: the engine left it where the players were last shown it, engine/world.js `lineGuarded`) is judged where it lies in the state, as its saves and its cost are, so nothing a player is
 // sent depends on where that caster went; the DM alone is told, once for each place and direction (`fx.line.gas`, never sent), to end by hand a cloud the Line from the caster now reaches, and told again for a cloud the old Line dispersed.
 // A wind whose caster the party does not know of is not named in the reason: "a strong wind dispersed it".
@@ -349,7 +377,7 @@ export function disperse(s, ev) {
     const cells = areaCells(s, wind) ?? new Set(), left = [];
     for (const cloud of clouds) {
       const own = areaCells(s, cloud);
-      if (!own || ![...own].some((k) => cells.has(k))) { left.push(cloud); continue; }
+      if (!own || ![...own].some((k) => cells.has(k)) || !bandReaches(s, wind, cloud)) { left.push(cloud); continue; }
       if (L?.stale) ev.push({ type: 'manual', actor: wind.source, name: wind.name, partial: true, text: `${wind.name} dispersed ${cloud.name}, judged on the Line as the players were last shown it, not the Line from its caster now (the caster is hiding and has moved or turned it). The DM judges whether the Line from ${c?.name ?? 'its caster'} reaches the cloud and undoes it if not.` });
       endEffect(s, ev, cloud, casterKnown(s, c) ? `${wind.name} dispersed it` : 'a strong wind dispersed it');
     }
@@ -439,7 +467,7 @@ export function shiftZone(s, ev, kit, fx, { hexes, origin, body }, met = null) {
   fx.zone.hexes = hexes.map(col);
   fx.zone.origin = { ...origin };
   if (body) fx.zone.body = body.map(col);
-  freeParts(s, ev);                                     // a creature the zone has left behind (#1194)
+  freeLeavers(s, ev);                                   // a creature the zone has left behind (#1194)
   // The ground or air the same spell changes (Cloudkill's Heavy Obscurement) goes with it: one record of where the area is, not two.
   if (fx.terrain && !fx.terrain.follows && Array.isArray(fx.terrain.hexes) && fx.terrain.hexes.length) { fx.terrain.hexes = hexes.map(col); fx.terrain.origin = { ...origin }; }
   disperse(s, ev);                                      // a gas cloud moved into a strong wind is dispersed (#1398): asked once the zone and its ground are both in the new place
