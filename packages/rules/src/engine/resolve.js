@@ -3,37 +3,48 @@
 // a fight starts, passes from turn to turn and ends.
 import { noteRuns } from '../todo.js';
 import { gridOf, col } from '../grid.js';
-import { d20Faces, DiceError, die, rand, roll } from '../rng.js';
-import { CONTENT, MONSTERS, MONSTER_ACTIONS, SPELLS, summonTemplate, TILES } from '../content/index.js';
-import { leaveForm, takeForm } from '../forms.js';
+import { d20Faces, DiceError, roll } from '../rng.js';
+import { CONTENT, SPELLS } from '../content/index.js';
 import { DAMAGE_TYPES } from '../content/schema.js';
 import { srcOf } from '../homebrew.js';
-import { begin, chargeDice, chooseDamageType, CUBE_AIM_MAX, durationAt, run, scaleSteps, sharedRolls, turnSteps, walk as walkSteps, WORK, WorkLimit } from '../effects.js';
-import { breakConcentration, concentrationCheck, confusedNow, concentrationLost, damaged, effectsOf, endActs, endEffect, endWards, nextHolder, passOn, LEAVING, fightOver, holds, ON, restamp, ROUND, roundStarted, startEffect, thisTurn, turnEnded, turnKey, turnStarted, useUp } from '../durations.js';
-import { apart, concealed, footprint, FT, ground, hasColumn, landing, overlapAt, paired, STEP_FREE, STEP_MAX, submerged, surfaces, under, unseenAt, HEADROOM, WALL_HEIGHT } from '../space.js';
-import { knownAs, memoryOf, objectKnown, partyView, raised, seenName, sightRule, unknown } from '../vision.js';
-import { OBJECT_SIZES } from '../content/schema.js';
-import { concludeFight } from '../rewards.js';
-import { silentAll, silentAt } from '../terrain.js';
-import { entered, flushZones, freeLeavers, snapshot, stepped, turnInZones, windShot } from '../zones.js';
-import { canSee, COVER, coverOf, hiddenFrom, inViewOf } from '../sight.js';
-import { barriers, distToSegment, objectDef, objectHexes, objectSegment, WALL_KINDS } from '../walls.js';
+import { begin, chooseDamageType, CUBE_AIM_MAX, durationAt, run, scaleSteps, sharedRolls, turnSteps, walk as walkSteps } from '../effects.js';
+import { breakConcentration, concentrationCheck, confusedNow, concentrationLost, damaged, effectsOf, endActs, endEffect, endWards, holds, ON, ROUND, roundStarted, startEffect, turnEnded, turnKey, turnStarted, useUp } from '../durations.js';
+import { apart, footprint, FT, ground, hasColumn, landing, overlapAt, paired, STEP_MAX, submerged, surfaces, under, unseenAt, HEADROOM, WALL_HEIGHT } from '../space.js';
+import { knownAs, objectKnown, seenName, sightRule, unknown } from '../vision.js';
+import { silentAll } from '../terrain.js';
+import { entered, flushZones, freeLeavers, snapshot, stepped, turnInZones } from '../zones.js';
+import { canSee, COVER, coverOf, hiddenFrom } from '../sight.js';
+import { distToSegment, objectDef, objectHexes, WALL_KINDS } from '../walls.js';
 import { LIGHTS } from '../content/lights.js';
-import { overgrow } from '../map.js';
 import { SIZES } from '../content/sizes.js';
 import { canReact, instruction, reactionsOf } from '../reactions.js';
-import { conditionName, has, incapacitated, incapacitatedBy, judge, modifiers, sensesOf, speedOf, untrainedGear, warded } from '../modifiers.js';
-import { fitsHit, freeHitCasts, hitChoicesOf, hitInstruction } from '../hitchoices.js';
-import { ARENA_RADIUS, ask, blocked, fillMove, unblocked, castAbilOf, current, ownerOf, dying, fail, fighters, hostile, inFight, living, mod, mountOf, partyOf, pocketOf, riderOf, rollDice, rolledOf, RUN, RuleError, spellStats, steering, tellDM, together, turnBudget, up } from './shared.js';
-import { plunge, circlesFor, cutWall, editMap, wallActor, resize, sizeEnd, aloft, below, creatureType, carry, forcedStep, forcedStride, holdsOf, catchUp, riderLanding, cornerFree, fightPlace, fitsOn, followMasters, initiativeSort, joinEncounter, joinLead, lookAround, objectShown, sideOf, tieOf, nearestFree, objectActor, objectName, objectStep, objectZ, isPile, sense, ownCount, pileAt, pileId, reveal, rollInit, roomAt, showPlace, unfollow, unhide, areaObjects, setObject, objectPlan, planBlocker, moveObject, objectBlocker, objectSharing } from './world.js';
-import { acOf, passive, attackTypes, bestSave, boundEffect, condition, grip, cure, dealt, deathSave, heal, kill, modifier, eachTurn, endSpell, arm, ward, command, confuse, COMMAND_WORDS, imbue, bestType, recharge, renew, rerollSave, rescue, resistFailure, rollMode, savingThrow, settle, freeReaction, slotsFor, spellOffer, tempHp, underwaterWeapon, grantNow } from './rolls.js';
+import { conditionName, incapacitated, judge, modifiers, speedOf, warded } from '../modifiers.js';
+import { freeHitCasts, hitChoicesOf, hitInstruction } from '../hitchoices.js';
+import { ARENA_RADIUS, ask, fillMove, castAbilOf, current, ownerOf, fail, hostile, inFight, living, mod, mountOf, riderOf, rollDice, rolledOf, RuleError, spellStats, steering, tellDM, together, up } from './shared.js';
+import { plunge, circlesFor, cutWall, resize, sizeEnd, aloft, creatureType, carry, forcedStep, forcedStride, catchUp, riderLanding, fightPlace, followMasters, initiativeSort, joinEncounter, joinLead, lookAround, objectShown, sideOf, tieOf, nearestFree, objectActor, objectName, objectStep, objectZ, sense, ownCount, reveal, rollInit, roomAt, showPlace, unfollow, unhide } from './world.js';
+import { acOf, attackTypes, bestSave, boundEffect, condition, grip, cure, deathSave, heal, kill, modifier, eachTurn, endSpell, arm, ward, command, confuse, imbue, bestType, recharge, renew, rerollSave, rescue, resistFailure, rollMode, savingThrow, settle, freeReaction, slotsFor, spellOffer, tempHp } from './rolls.js';
 import { abilityDrop, d20, died, inspireReroll, dispel, revive, shine, stabilise } from './rolls.js';       // `stabilize`, `light` and `dispel` steps (KIT)
 import { makeEntity, redrain, tryLand } from './sheets.js';
-import { armed, extrasOf, weaponKey } from '../imbue.js';
-import { handsFull, heavyWeak, isUnarmed, projectile, steadiest } from '../weapons.js';
-import { investIn } from '../summons.js';
+import { armed, weaponKey } from '../imbue.js';
+import { handsFull, heavyWeak, isUnarmed, steadiest } from '../weapons.js';
 import { nextFight } from '../shopids.js';
-import { refill, stepTides } from '../tides.js';
+import { stepTides } from '../tides.js';
+import { HOOKS, awayHow, checkEnd, commandsOn, confusedOn, endEncounter, findFor, moveToEnd, newRound, presentAfter, seesFor, sensesFor, settleFound, settleOrder, takeCommand, takeUpOrders } from './encounter.js';
+import { RIDE_DC, mountBudget, mountOwed, mountable, offEvent, rank, ridden, riderToCome, unride } from './riding.js';
+import { afterHit, bondHolds, braceAgainst, dealtHit, duplicatesTake, lessenDamage, levitate, meldInto, settleWards, studied, wardFor, warded0, windMiss } from './defences.js';
+import { objectsStep, overgrowTiles } from './objectsteps.js';
+import { damageRoll, endingsTakeSaveDc, hitParts, hitWays, spendExtras, weaponRoll } from './hitspells.js';
+import { heldCondition, hold } from './grapples.js';
+import { LEFT_IN_POCKET, corpseHandOver, invested, lapse, leaveGear, masterDc, outOfOrder, overRecord, raise, reform, settleSeen, summonHandOver, summonMade, vanishUnseen } from './companionsteps.js';
+import { polymorph } from './polymorph.js';
+export { beastWhy, formWhy, polymorph } from './polymorph.js';
+export { CORPSE, oneOf, summonCount, summonMade, unpocket, unpocketForever } from './companionsteps.js';
+export { endHold, settleHolds } from './grapples.js';
+export { hitNamed, strikeWall } from './hitspells.js';
+export { igniteTouched } from './objectsteps.js';
+export { LEVITATE, levitateShift, levitateWhy, settleWards } from './defences.js';
+export { MOUNT_ONCE_A_ROUND, RIDE_DC, dismountOrder, mountAct, mountBudget, mountHadTurn, mountTurnBudget } from './riding.js';
+export { AWAY, HOOKS, awayHow, checkEnd, confusedFoe, confusedOnly, endEncounter, findFor, heldBack, moveToEnd, presentAfter, seesFor, sensesFor, settleOrder, strikeStart, strikesFirst, unfind } from './encounter.js';
 
 // ---------- objects, falls, pushes and teleports (the effect steps that move things) ----------
 
@@ -295,215 +306,8 @@ export function bringAlong(s, t, step, group, ev) {
   for (const { c, at } of group) teleport(s, c, { teleport: step.teleport, name: step.name ?? 'Teleport', said: 'was carried into' }, at, ev, false);
 }
 
-// The `objects` step (`{ ignite: true }`: Burning Hands, Fireball), once for the cast: every map object in the area that has a `lit` state is put in it (`setObject`: its light follows, and what a lit object is linked to).
-// The area is the one the cast event names (its cells) with the heights the spell's shape reaches (world.js `areaObjects`). Objects carry no mark for what is flammable, so only a `lit` state counts; the others the
-// area reaches (a door, a chest) are named to the DM in one note, who judges them. Before anything changes, each object's whole plan (itself and what its links would change) is checked (world.js `planBlocker`):
-// one that is not found yet, or would shut a creature in or block a way, is left to the DM with all of its plan, and nothing is half done. The guard for the players: an object whose state is `hidden` is left as it
-// is (a lit object would show itself, its light and its line in the log); the DM alone is told. A spell that reaches no object says nothing.
-function igniteObjects(s, ev, f, handOver) {
-  const cast = ev.findLast((x) => x.type === 'cast' && x.actor === f.actor && x.spell === f.src.spell), caster = s.entities[f.actor], area = SPELLS[f.src.spell]?.area;
-  if (!cast?.hexes || !caster || !area || !s.map || s.map.holding) return handOver(`${f.src.name} sets flammable objects in its area alight, which the engine cannot find on this map. The DM puts them in their burning state.`);
-  igniteList(s, ev, f.actor, f.src.name, areaObjects(s, caster, { hexes: cast.hexes, origin: f.src.origin ?? null, area }));
-}
-// The core of both: put each of `objs` that can burn in its `lit` state, and tell the DM what was left (see above). An object marked `held` ("not being worn or carried") is left in both; `held: true` (a zone's touch) also gives it a note to the DM, the cast's step (the engine can tell from the mark) says nothing.
-function igniteList(s, ev, actor, name, objs, { held: heldToo = false } = {}) {
-  const lit = [], left = [], other = [], worn = [];
-  for (const o of objs) {
-    const d = objectDef(o);
-    if (d.states[o.state]?.hidden) { if (Object.hasOwn(d.states, 'lit')) left.push(o); continue; }
-    if (o.held) { if (heldToo) worn.push(o); continue; }       // worn or carried: the cast's step is told so by the mark and leaves it silently; a zone's touch names it to the DM
-    if (!Object.hasOwn(d.states, 'lit')) { other.push(o); continue; }
-    if (o.state === 'lit') continue;
-    const plan = objectPlan(s, o, 'lit');
-    if (planBlocker(s, plan)) left.push(o);
-    else lit.push(o);
-  }
-  for (const o of lit) if (o.state !== 'lit') setObject(s, o, 'lit', ev);       // an earlier one's links may have lit it already
-  const names = (xs) => xs.map(objectName).join(', ');
-  if (left.length) ev.push({ type: 'manual', actor, name, partial: true, text: `${name}: ${names(left)} could burn but the engine left ${left.length === 1 ? 'it' : 'them'} as ${left.length === 1 ? 'it was' : 'they were'} (not found yet, or linked to something that is, or setting ${left.length === 1 ? 'it' : 'them'} alight would change a way through or shut a creature in). The DM sets ${left.length === 1 ? 'it' : 'them'} alight if the fire would reach.` });
-  if (worn.length) ev.push({ type: 'manual', actor, name, partial: true, text: `${name}: ${names(worn)} ${worn.length === 1 ? 'is' : 'are'} worn or carried, so the engine did not set ${worn.length === 1 ? 'it' : 'them'} alight. The DM says whether the fire reaches ${worn.length === 1 ? 'it' : 'them'}.` });
-  if (other.length) ev.push({ type: 'manual', actor, name, partial: true, text: `${name}: ${names(other)} in the area ${other.length === 1 ? 'has' : 'have'} no burning state. The DM says whether ${other.length === 1 ? 'it is' : 'they are'} flammable and starts ${other.length === 1 ? 'it' : 'them'} burning.` });
-}
-// A zone that touches objects (`zone.touch`, Flaming Sphere): `places` are the spots the zone has been over since last time, each { hexes, origin } as the zone was laid out there (its cells now, and each step of a roll). The objects
-// each reaches (world.js `areaObjects`, the zone's own shape from `origin`) are put alight once between them, by the same rule as a cast's `ignite` (`igniteList`: hidden or unfound ones are left silently to the players and named to the DM alone).
-export function igniteTouched(s, ev, fx, places) {
-  const caster = s.entities[fx.source], area = fx.zone?.area;
-  if (!caster || !area || !s.map || s.map.holding) return;
-  const seen = new Set(), objs = [];
-  // "Touched" is the sphere's own cell (#1287), not the cells round it that its area lays out for damage: the cells are cut to the one `origin` stands on.
-  for (const { origin } of places) for (const o of areaObjects(s, caster, { hexes: [origin], origin, area })) if (!seen.has(o)) { seen.add(o); objs.push(o); }
-  igniteList(s, ev, fx.source, fx.name, objs, { held: true });
-}
-
-// The `objects` step's other op, `{ damage: true }` (Shatter: "a nonmagical object that isn't being worn or carried also takes the damage if it's in the spell's area"), once for the cast: the spell's damage
-// total (the shared roll of its first damage step, the same for every creature and every object), with no save, comes off the Hit Points of each map object the area reaches (`areaObjects`). Hit Points are the
-// placed object's `hp`, else its definition's (the first blow writes both `hp` and `maxHp`). At 0 the object goes to the state its definition `breaks` into (`setObject`, so its links follow). Left alone: an object
-// worn or carried (`held`), a magical one, one already broken, and one the party has not found (a state that is `hidden`: breaking it would show it); Poison and Psychic damage, which objects are immune to,
-// does nothing. The DM alone is told (`partial` notes) what the engine cannot do: an object with no Hit Points, one with no state to break into, one whose breaking would shut a creature in or block a way
-// (left whole), and the objects left because they are not found. Players are sent an `object` event (verb `damaged` or `broke`) only for what they can see, and never a number.
-function damageObjects(s, ev, f, handOver) {
-  const cast = ev.findLast((x) => x.type === 'cast' && x.actor === f.actor && x.spell === f.src.spell), caster = s.entities[f.actor], area = SPELLS[f.src.spell]?.area;
-  let dmg = null;
-  walkSteps(f.steps, (st, at, inAttack) => { if (!dmg && 'damage' in st && !inAttack) dmg = { st, at }; });
-  const r0 = dmg && f.shared?.[dmg.at], total = typeof r0 === 'number' ? r0 : r0?.total;
-  if (!cast?.hexes || !caster || !area || !s.map || s.map.holding || !Number.isInteger(total)) return handOver(`${f.src.name} damages the objects in its area, which the engine cannot find on this map. The DM damages the unworn, uncarried nonmagical objects there.`);
-  if (['poison', 'psychic'].includes(dmg.st.type) || total <= 0) return;
-  const noHp = [], noBreak = [], left = [], stuck = [];
-  for (const o of areaObjects(s, caster, { hexes: cast.hexes, origin: f.src.origin ?? null, area })) {
-    const d = objectDef(o);
-    if (o.held || o.magical || (d.breaks !== undefined && o.state === d.breaks)) continue;
-    if (d.states[o.state]?.hidden) { left.push(o); continue; }
-    const had = o.hp ?? d.hp;
-    if (!Number.isInteger(had)) { noHp.push(o); continue; }
-    const to = had - total <= 0 ? d.breaks : null;
-    if (to !== null && to !== undefined) {
-      // The whole plan is checked first: nothing is half done. A state that newly blocks a way, or a creature in its place, or a linked object not found yet, leaves it whole.
-      const plan = objectPlan(s, o, to);
-      if (plan.some(([x, st]) => { const xd = objectDef(x); return xd.states[x.state]?.hidden || !Object.hasOwn(xd.states, st) || (xd.states[st].blocks.includes('move') && (!xd.states[x.state].blocks.includes('move') || living(s).some((c) => col(c.pos) === col(x.at) && c.pos.z === objectZ(s, x))) && !objectSegment(x, gridOf(s.map))); })) { stuck.push(o); continue; }
-    }
-    o.maxHp ??= had;
-    o.hp = Math.max(0, had - total);
-    if (o.hp > 0) ev.push({ type: 'object', object: o.id, name: objectName(o), state: o.state, stateName: d.states[o.state].name, verb: 'damaged' });
-    else if (to === null || to === undefined) { ev.push({ type: 'object', object: o.id, name: objectName(o), state: o.state, stateName: d.states[o.state].name, verb: 'damaged' }); noBreak.push(o); }
-    else setObject(s, o, to, ev, null, 'broke');
-  }
-  const names = (xs) => xs.map(objectName).join(', '), is = (xs) => (xs.length === 1 ? 'is' : 'are'), it = (xs) => (xs.length === 1 ? 'it' : 'them');
-  const tell = (text) => ev.push({ type: 'manual', actor: f.actor, name: f.src.name, partial: true, text: `${f.src.name}: ${text}` });
-  if (left.length) tell(`${names(left)} ${is(left)} in the area but not found yet, so the engine left ${it(left)} as ${it(left)} ${is(left) === 'is' ? 'was' : 'were'}. The DM applies ${total} damage if the blast would reach ${it(left)}.`);
-  if (stuck.length) tell(`${names(stuck)} would break (${total} damage), but breaking ${it(stuck)} would change a way through, shut a creature in or change something not found yet, so the engine left ${it(stuck)} whole. The DM breaks ${it(stuck)}.`);
-  if (noBreak.length) tell(`${names(noBreak)} ${is(noBreak)} at 0 Hit Points and has nothing to break into. The DM says what is left of ${it(noBreak)}.`);
-  if (noHp.length) tell(`${names(noHp)} in the area ${noHp.length === 1 ? 'has' : 'have'} no Hit Points. The DM applies ${total} damage to ${it(noHp)} if ${noHp.length === 1 ? 'it is' : 'they are'} not worn, carried or magical.`);
-}
-// The `objects` step's third op, `{ push: <feet> }` (Thunderwave: "unsecured objects that are completely within the Cube are automatically pushed 10 feet away from you"), once for the cast. Each map object the area
-// holds entirely (`areaObjects` with `whole`: a one-cell object in a cell of the area, its 5 feet inside the shape's height) that is `loose` (its own mark, else its definition's; not loose by default) and not `held`
-// goes `push / 5` cells straight away from where the area starts (the caster), one object at a time, the far ones first so that a near one is not stopped by a far one it would have followed. It stops short at the
-// last good cell (world.js `objectBlocker`: the map's edge, water or a rise, a wall, a thing that fills the cell, a creature the party knows of) and the DM is told how far it went. The DM alone is told of the rest:
-// objects not marked loose, an object the party has not found (left as it is: moving it would show it), one under the caster, an object that landed with something the party has not found, and a plate it landed on.
-// Players are sent an `object` event (verb `moved`, from and to) for the ends they can see (view.js).
-function pushObjects(s, ev, f, handOver, feet) {
-  const cast = ev.findLast((x) => x.type === 'cast' && x.actor === f.actor && x.spell === f.src.spell), caster = s.entities[f.actor], area = SPELLS[f.src.spell]?.area;
-  if (!cast?.hexes || !caster || !area || !s.map || s.map.holding) return handOver(`${f.src.name} pushes the unsecured objects in its area ${feet} feet away from the caster, which the engine cannot find on this map. The DM moves them.`);
-  const G = gridOf(s.map), from = f.src.origin ?? caster.pos, cells = feet / FT;
-  const found = areaObjects(s, caster, { hexes: cast.hexes, origin: f.src.origin ?? null, area, whole: true }).map((o) => ({ o, d: G.dist(from, o.at) })).sort((a, b) => b.d - a.d).map((x) => x.o);
-  const fixed = [], left = [], under = [], short = [], sharing = [];
-  for (const o of found) {
-    const d = objectDef(o);
-    if (o.held) continue;
-    if (d.states[o.state]?.hidden) { left.push(o); continue; }
-    if (!(o.loose ?? d.loose ?? false)) { fixed.push(o); continue; }
-    const d0 = G.dist(from, o.at);
-    if (d0 === 0) { under.push(o); continue; }
-    let cur = { q: o.at.q, r: o.at.r }, why = null, steps = 0;
-    for (; steps < cells; steps++) {
-      const w = G.toWorld(cur), c = G.toWorld(from), dc = G.dist(from, cur);
-      const next = G.neighbors(cur).filter((n) => G.dist(from, n) === dc + 1).map((n) => { const nw = G.toWorld(n); return { n, straight: (nw.x - w.x) * (w.x - c.x) + (nw.z - w.z) * (w.z - c.z) }; }).sort((a, b) => b.straight - a.straight);
-      const step = next[0]?.n;                                                    // the straightest cell only: it does not slide round what is in the way
-      why = step ? objectBlocker(s, o, cur, step) : 'edge';
-      if (why) break;
-      cur = { q: step.q, r: step.r };
-    }
-    if (cur.q === o.at.q && cur.r === o.at.r) { short.push({ o, why, did: 0 }); continue; }
-    const share = objectSharing(s, o, cur);
-    if (moveObject(s, o, cur, ev)) { short.push({ o, why: 'blocked', did: 0 }); continue; }
-    if (steps < cells) short.push({ o, why, did: steps });
-    if (share.length) sharing.push({ o, share });
-  }
-  lookAround(s, ev);
-  const names = (xs) => xs.map(objectName).join(', '), is = (xs) => (xs.length === 1 ? 'is' : 'are'), it = (xs) => (xs.length === 1 ? 'it' : 'them');
-  const tell = (text) => ev.push({ type: 'manual', actor: f.actor, name: f.src.name, partial: true, text: `${f.src.name}: ${text}` });
-  const because = { edge: 'the edge of the map', ground: 'ground it cannot cross (water or a rise)', wall: 'a wall', blocked: 'something that fills the cell', creature: 'a creature' };
-  for (const { o, why, did } of short) tell(`${objectName(o)} ${did ? `was pushed only ${did * FT} of ${feet} feet` : 'did not move'}: ${because[why] ?? 'something'} stopped it. The DM moves it if it should go farther.`);
-  if (left.length) tell(`${names(left)} ${is(left)} in the area but not found yet, so the engine left ${it(left)} as ${it(left)} ${is(left) === 'is' ? 'was' : 'were'}. The DM pushes ${it(left)} ${feet} feet if the blast would reach ${it(left)}.`);
-  if (fixed.length) tell(`${names(fixed)} ${is(fixed)} in the area but not marked loose, so the engine left ${it(fixed)}. The DM says whether ${it(fixed)} ${is(fixed) === 'is' ? 'is' : 'are'} unsecured and pushes ${it(fixed)} ${feet} feet if so.`);
-  if (under.length) tell(`${names(under)} ${is(under)} in the caster's own cell, which has no direction away from the caster, so the engine left ${it(under)}. The DM moves ${it(under)} if the blast would.`);
-  for (const { o, share } of sharing) tell(`${objectName(o)} landed in the same cell as ${share.join(', ')}, which the party has not found. The DM places ${objectName(o)} if that cannot be.`);
-}
-// The `objects` step's fourth op, `{ disintegrate: true }` (Disintegrate: "the target can also be a nonmagical object or a creation of magical force ... A Large or smaller object or creation of force is automatically disintegrated;
-// a Huge or larger one has a 10-foot Cube portion disintegrated"). The cast names the object (`f.src.object`, checked at the cast by world.js `aimObject`: a player cannot name one the party has not found, and is told "No such
-// object." as for a place with none). An object with no `size` of its own is one cell, Medium. The engine removes an object that is nonmagical (no `magical` mark, no `glyph`), not `held`, Large or smaller, not a pile, with no `links`
-// of its own to others (what a removed object would unset is not a thing the engine can work out: it is left whole), not in a state that is `hidden` (only the DM can name one: it is left as it is, as every op leaves it) and, under los
-// and light, not one the party remembers but cannot see now (its going would be sent where they cannot look). Everything else is left as it is and the DM alone is told, in one `partial` note: a magical or held object (not a valid
-// target), a Huge or larger one (the DM takes the 10-foot cube), a pile or a linked object, and the rest. A creation of force (a spell's wall) is the DM's too. Players are sent an `object` event (verb `disintegrated`, `gone`)
-// only if they could see the object (`seen`, as for a pile taken to nothing).
-function disintegrateObject(s, ev, f, handOver) {
-  const o = f.src.object !== undefined ? s.map?.objects.find((x) => x.id === f.src.object) : null;
-  if (!o) return handOver(`${f.src.name} disintegrates the object it was aimed at, which the engine cannot find on this map. The DM removes it if it is nonmagical, not worn or carried, and Large or smaller.`);
-  const d = objectDef(o), tell = (text) => ev.push({ type: 'manual', actor: f.actor, name: f.src.name, partial: true, text: `${f.src.name}: ${text}` });
-  const name = objectName(o), size = o.size ?? d.size ?? 'medium', rooms = sightRule(s) === 'rooms';
-  const links = (o.links ?? []).some((l) => s.map.objects.some((y) => y.id === l.object));
-  if (d.states[o.state]?.hidden) return tell(`${name} is not found yet, so the engine left it as it was. The DM disintegrates it if it is a valid target.`);
-  if (o.magical || o.glyph || o.held) return tell(`${name} is ${o.held ? 'worn or carried' : 'magical'}, which ${f.src.name} does not disintegrate, so nothing happens to it. The DM judges it if the mark is wrong.`);
-  if (OBJECT_SIZES.indexOf(size) > OBJECT_SIZES.indexOf('large')) return tell(`${name} is ${size}, so a 10-foot cube of it is disintegrated, not all of it. The DM takes that portion from the object.`);
-  if (isPile(o) || links) return tell(`${name} is ${isPile(o) ? 'a pile of things' : 'linked to other objects'}, so the engine left it whole: removing it would change what it holds or sets. The DM disintegrates it and what follows.`);
-  if (!rooms && memoryOf(s.map).objects[o.id] !== undefined && !partyView(s).objects.has(o.id)) return tell(`${name} is one the party remembers but cannot see now, so the engine left it where it was (its going would be sent where they cannot look). The DM disintegrates it.`);
-  const seen = rooms ? objectShown(s.map, o) : objectKnown(s, o);
-  s.map.objects.splice(s.map.objects.indexOf(o), 1);
-  if (s.map.seen?.objects) { delete s.map.seen.objects[o.id]; if (s.map.seen.at) delete s.map.seen.at[o.id]; }
-  ev.push({ type: 'object', object: o.id, name, state: o.state, stateName: d.states[o.state].name, actor: f.actor, verb: 'disintegrated', gone: true, ...(seen ? { seen: true } : {}) });
-  lookAround(s, ev);                                    // what it hid or shut off is in view now
-  // Another object's link that led to it (a lever that opens this gate) now leads nowhere: nothing else is changed; the DM alone is told.
-  const leading = s.map.objects.filter((x) => (x.links ?? []).some((l) => l.object === o.id));
-  if (leading.length) tell(`${leading.map(objectName).join(', ')} ${leading.length === 1 ? 'has a link' : 'have links'} to ${name}, which is gone, so ${leading.length === 1 ? 'it now leads' : 'they now lead'} nowhere. The DM decides what ${leading.length === 1 ? 'it' : 'they'} should do now.`);
-}
-// The `objects` step's fifth op, `{ outline: { dim: <feet> } }` (Faerie Fire: "Objects in a 20-foot Cube within range are outlined in blue, green, or violet light ... objects and affected creatures shed Dim Light in a
-// 10-foot radius"), once for the cast, for as long as the spell lasts (Concentration). Each map object the area reaches (`areaObjects`) that the party knows of and is not `held` (worn or carried) gets `outlined: { colour, dim,
-// fx: [the spell's effect] }` on its placed record: the caster's own colour (`look.color`, else blue), the Dim Light it sheds, and the lasting effects that hold it (a second Faerie Fire adds its own: the mark stays while any
-// is up). The spell's effect keeps `outlined: { map, ids }` (a field of the effect that view.js does not name, so it is never sent) and durations.js `endOutline` takes the marks off when it ends, however it ends. Left alone:
-// an object in a state that is `hidden` (marking it would, through its light, show what the party has not found: it is skipped, and the DM alone is told) and one worn or carried (the DM alone is told). A mark is on the
-// placed record and is not in what players are sent of an object (view.js lists the fields it sends). A spell that reaches no object says nothing. Advantage on attacks against an outlined object is the spell's manual line:
-// no action attacks an object.
-function outlineObjects(s, ev, f, handOver, dim) {
-  const cast = ev.findLast((x) => x.type === 'cast' && x.actor === f.actor && x.spell === f.src.spell), caster = s.entities[f.actor], area = SPELLS[f.src.spell]?.area;
-  const fx = f.src.fx !== undefined ? effectsOf(s).find((x) => x.id === f.src.fx) : null;
-  if (!cast?.hexes || !caster || !area || !s.map || s.map.holding || !fx) return handOver(`${f.src.name} outlines the objects in its area, which the engine cannot find on this map. The DM says which objects are outlined and ends it when the spell ends.`);
-  const colour = caster.look?.color ?? 'blue', marked = [], held = [], left = [];
-  for (const o of areaObjects(s, caster, { hexes: cast.hexes, origin: f.src.origin ?? null, area })) {
-    if (objectDef(o).states[o.state]?.hidden) { left.push(o); continue; }
-    if (o.held) { held.push(o); continue; }
-    const had = o.outlined?.fx ?? [];
-    o.outlined = { colour, dim: Math.max(dim, o.outlined?.dim ?? 0), fx: had.includes(fx.id) ? had : [...had, fx.id] };
-    marked.push(o.id);
-  }
-  if (marked.length) fx.outlined = { map: s.map.id, ids: [...new Set([...(fx.outlined?.ids ?? []), ...marked])] };
-  const names = (xs) => xs.map(objectName).join(', '), is = (xs) => (xs.length === 1 ? 'is' : 'are'), it = (xs) => (xs.length === 1 ? 'it' : 'them');
-  const tell = (text) => ev.push({ type: 'manual', actor: f.actor, name: f.src.name, partial: true, text: `${f.src.name}: ${text}` });
-  if (left.length) tell(`${names(left)} ${is(left)} in the area but not found yet, so the engine left ${it(left)} as ${it(left)} ${is(left) === 'is' ? 'was' : 'were'} (an outlined object sheds light). The DM outlines ${it(left)} if the spell would reach ${it(left)}.`);
-  if (held.length) tell(`${names(held)} ${is(held)} worn or carried, so the engine did not outline ${it(held)}. The DM says whether ${it(held)} ${is(held) === 'is' ? 'is' : 'are'} outlined with the creature that has ${it(held)}.`);
-}
-function objectsStep(s, ev, f, handOver, step) {
-  const op = step?.objects;
-  if (op?.outline !== undefined) return outlineObjects(s, ev, f, handOver, op.outline.dim);
-  if (op?.disintegrate === true) return f.src.object === undefined ? undefined : disintegrateObject(s, ev, f, handOver);      // a cast at a creature has nothing for this step to do
-  return op?.damage === true ? damageObjects(s, ev, f, handOver) : Number.isInteger(op?.push) ? pushObjects(s, ev, f, handOver, op.push) : igniteObjects(s, ev, f, handOver);
-}
-
 // ---------- Meld into Stone (docs/specs/rules-expansion.md, "Build notes: wave 4 part 10") ----------
-// The `overgrow` step (Plant Growth), once for the cast: the grass and forest tiles of the sphere the cast event names become overgrown (map.js `overgrow`), but for the cells the cast spared
-// (`f.src.except`, checked at the cast). A change of the map, as a tide is: no lasting effect holds it, so nothing undoes it but the DM's map edit. Every table is told the same words whatever the
-// ground held (a tile out of sight must not be given away by a count); the DM alone is told how many tiles changed.
-function overgrowTiles(s, ev, f, handOver) {
-  const cast = ev.findLast((x) => x.type === 'cast' && x.actor === f.actor && x.spell === f.src.spell), origin = f.src.origin;
-  if (!cast?.hexes || !origin || !s.map || s.map.holding) return handOver(`${f.src.name} makes the plants of its area overgrown, which the engine cannot find on this map. The DM paints the tiles overgrown in the map editor.`);
-  const r = overgrow(s.map, { hexes: cast.hexes, origin, except: f.src.except ?? [] });
-  s.map = r.map;
-  ev.push({ type: 'note', id: f.actor, text: `${f.src.name}: the plants in the area become thick and overgrown` });
-  ev.push({ type: 'manual', actor: f.actor, name: f.src.name, partial: true, text: r.cells ? `${f.src.name} made ${r.cells} tile${r.cells === 1 ? '' : 's'} overgrown (4 feet of movement for every 1 foot on foot).` : `${f.src.name} found no plants in its area that were not overgrown already.` });
-}
 
-// The `meld` step: the caster (`t`) is merged with the wall the cast aimed at (`f.src.wall`) for as long as the spell's effect lasts. The mark is `melded`
-// on the creature: { fx, level, x, y, at }, the effect that holds it, the point on the wall, and the space it went in from (its `pos` stays there; it
-// fills no space, see `living`). It has no hiding left to keep, and a hold or a ride is not part of this (the cast refuses a mounted caster). The effect's
-// part (`meld: true`) is what brings it out again when the effect ends, by whatever means (`ON.meldEnd` below). False when there is no effect to hang it on.
-function meldInto(s, t, f, ev) {
-  const fx = f.src.fx ? effectsOf(s).find((x) => x.id === f.src.fx) : null, w = f.src.wall;
-  if (!fx || !w || t.melded) return false;
-  delete t.hiding;
-  if (t.follow) unfollow(s, t, ev);
-  t.melded = { fx: fx.id, level: w.level, x: w.x, y: w.y, at: { q: t.pos.q, r: t.pos.r, z: t.pos.z } };
-  fx.parts.push({ target: t.id, meld: true });
-  ev.push({ type: 'note', id: t.id, text: `${t.name} steps into the stone` });
-  return true;
-}
 // The `banish` step (Banishment; docs/specs/rules-expansion.md, "Build notes: #1078"): the target is sent to a harmless demiplane for as long as the spell's effect lasts. It is kept
 // as meld keeps a creature: in `state.entities`, with the `melded` mark ({ fx, banish: true, at }: the effect that holds it, and the space it left), so every place that asks "who is
 // there" through `living` already leaves it out (it fills no space, is not seen, targeted, caught in an area or found, and sees nothing: a creature of the party gives the party no sight).
@@ -587,53 +391,6 @@ function upfall(s, t, f, ev) {
   if (!t.dead) fx.parts.push({ target: t.id, held: { q: t.pos.q, r: t.pos.r, z: t.pos.z ?? 0 } });
   lookAround(s, ev, [t]);
 }
-// The `levitate` step (Levitate; docs/specs/rules-expansion.md, "Build notes: Levitate"): one creature rises vertically up to 20 feet (to a ceiling's headroom if that is lower) and is held there by the lasting effect
-// (a `held` part, the Reverse Gravity one, with `gentle: true`). It is hurt by no fall and is not struck by a ceiling: it stops under it. Ending the spell lowers it gently (`ON.levitateEnd`).
-export const LEVITATE = 20;
-function levitate(s, t, f, ev) {
-  const fx = f.src.fx ? effectsOf(s).find((x) => x.id === f.src.fx) : null;
-  const note = (text) => ev.push({ type: 'manual', actor: f.actor, name: f.src.name, partial: true, text });
-  if (!fx || !s.map) return note(`${f.src.name} lifts ${t.name} into the air, which the engine cannot place on this map. The DM raises ${t.name} up to ${LEVITATE} feet and holds it there until the spell ends.`);
-  for (const q of fx.parts) if (q.held && q.target === t.id && !q.ended && !(q.held.q === t.pos.q && q.held.r === t.pos.r && q.held.z === (t.pos.z ?? 0))) q.ended = true;
-  if (t.dead || t.melded || fx.parts.some((q) => q.held && q.target === t.id && !q.ended)) return;
-  if (t.riding || t.rider) return note(`${t.name} is riding or being ridden and would be lifted, and the engine would part the pair. The DM raises ${t.name} up to ${LEVITATE} feet and holds it there until ${f.src.name} ends.`);
-  const from = { ...t.pos }, z0 = from.z ?? 0;
-  const ceiling = surfaces(s.map, from).find((x) => x.z > z0 + HEADROOM - 1e-9), stop = Math.min(z0 + LEVITATE, ceiling ? ceiling.z - HEADROOM : Infinity);
-  if (stop > z0 + 1e-9) {
-    t.pos = { q: from.q, r: from.r, z: stop };
-    ev.push({ type: 'moved', id: t.id, path: [from, { ...t.pos }], forced: true });
-  }
-  fx.parts.push({ target: t.id, held: { q: t.pos.q, r: t.pos.r, z: t.pos.z ?? 0 }, gentle: true });
-  lookAround(s, ev, [t]);
-}
-// The caster's change of altitude (`again: { time, shift: true }`, casting.js `againShift`): the held creature moves `dz` feet up (positive) or down in its own column. `levitateWhy` says why it cannot, or '' (it stays
-// above the surface under it, and under a ceiling by its headroom); it changes nothing. `levitateShift` does it.
-export function levitateWhy(s, t, dz) {
-  const z = t.pos.z ?? 0, now = z + dz;
-  if (dz > 0) { const c = surfaces(s.map, t.pos).find((x) => x.z > z + HEADROOM - 1e-9); if (c && now > c.z - HEADROOM + 1e-9) return `${t.name} can rise only to ${c.z - HEADROOM} feet there: a ceiling stops it.`; }
-  else { const sf = under(s.map, t.pos); if (!sf) return `The engine finds no surface under ${t.name}.`; if (now < sf.z - 1e-9) return `${t.name} can go down only to the surface under it, ${sf.z} feet.`; }
-  return '';
-}
-export function levitateShift(s, t, p, dz, ev) {
-  const from = { ...t.pos }, now = (from.z ?? 0) + dz;
-  t.pos = { q: from.q, r: from.r, z: now };
-  p.held = { q: t.pos.q, r: t.pos.r, z: now };
-  ev.push({ type: 'moved', id: t.id, path: [from, { ...t.pos }], forced: true });
-  lookAround(s, ev, [t]);
-}
-// The spell ends (a `held` part with `gentle`, durations.js `endPart`): a creature still where the spell put it floats down to the surface under it, with no fall and no damage; one moved by other means, or
-// held up by something else (its own flight, another spell), is the gravity pass's as ever.
-ON.levitateEnd = (s, ev, t, p) => {
-  if (t.dead || !s.map || !(p.held.q === t.pos.q && p.held.r === t.pos.r && p.held.z === (t.pos.z ?? 0))) return;
-  if (ground(s.map, t.pos) || aloft(s, t)) return;
-  const sf = under(s.map, t.pos);
-  if (!sf) return;
-  const from = { ...t.pos };
-  t.pos = { q: from.q, r: from.r, z: sf.z };
-  ev.push({ type: 'note', id: t.id, text: `${t.name} floats gently to the ground` });
-  ev.push({ type: 'moved', id: t.id, path: [from, { ...t.pos }], forced: true });
-  lookAround(s, ev, [t]);
-};
 // A counted repeat save (`ends.tally`, durations.js `tallied`) reached its failures: the ending's `onFails` condition steps are run on the creature as part of the same lasting effect, by the spell's
 // caster, so they end with it. `stays` marks what they put on it, to be kept if the spell runs its whole time under Concentration (durations.js `expire`).
 ON.tallyFail = (s, ev, fx, p, t) => {
@@ -746,31 +503,6 @@ export function engage(s, e, t, ev, walked = null, opts = null) {
 }
 
 // ---------- Strike first (the table rule `strikeFirst`; docs/specs/table-ui.md, E23 as amended by #585) ----------
-// Off (the SRD's way; a new table has it off): an attack, a hostile cast or a creature's harmful action outside a fight
-// starts the fight and is not made. Everyone rolls Initiative, and the creature
-// makes it on its turn. 'casts' or 'all' (house rules; see strikesFirst): it lands first, then the fight starts, in the
-// same action, so one undo takes back both (casting.js, attacks.js).
-// Does `e`'s harmful act at `targets` land first? `kind` is 'cast', 'attack' or 'act'. No fight on, and:
-//   - 'all' (#585, new rule): one it is aimed at or catches is of another side (the DM's creature at the party, or a
-//     party member at a foe), whoever sends it;
-//   - 'casts' (the rule as #372 built it, kept byte for byte for tables saved before #585): the DM's cast, by a creature
-//     not of the party, aimed at or catching a party member, while `autoEngage` is on;
-//   - 'off' (or absent): never.
-export function strikesFirst(s, e, targets, kind, ctx) {
-  if (s.encounter) return false;
-  const mode = s.settings?.strikeFirst ?? 'off';
-  if (mode === 'all') return targets.some((t) => t && t.id !== e.id && hostile(e, t));
-  if (mode === 'casts') return kind === 'cast' && ctx?.role === 'dm' && s.settings.autoEngage === true && e.side !== 'party' && targets.some((t) => t?.side === 'party');
-  return false;
-}
-// Taken before the act does anything: where its events begin, whose Reaction was spent already, and who the party does
-// not know of now (review of #594, M1: a hiding creature's own attack roll or Verbal component gives it away during the
-// act, and its act must still be told as an unseen creature's).
-export const strikeStart = (s, ev) => ({
-  from: ev.length,
-  used: new Set(living(s).filter((o) => o.reactionUsed).map((o) => o.id)),
-  unknown: new Set(Object.values(s.entities).filter((o) => !o.object && unknown(s, o)).map((o) => o.id)),
-});
 // The act has run (its rolls, saves, damage, conditions, the reactions it allowed, a Counterspell that undid it): now the
 // fight starts. Initiative is rolled as for any fight.
 //   - What the party did not know of when the act began (until it is told of it during the act: found by a party
@@ -809,33 +541,6 @@ export function thenFight(s, e, ev, lands, { area = false, target = null, owed =
   }
 }
 
-export function endEncounter(s, ev, result) {
-  for (const e of fighters(s)) {
-    delete e.cond.dodging; delete e.cond.disengaged; e.reactionUsed = false;
-    if (e.legend) { e.legend.acts = 0; e.legend.again = {}; }          // and when a fight ends (`resisted` stays until a Long Rest)
-    if (up(e)) delete e.cond.prone;                       // nothing stops you standing once the fight is over
-  }
-  // Stepping away is for a fight: whoever was set aside, or asked to be, is back when it ends.
-  for (const e of Object.values(s.entities)) if (e.away) { delete e.away; ev.push({ type: 'back', id: e.id, why: 'fightOver' }); }
-  ev.push({ type: 'encounterEnd', result, rounds: s.encounter.round, fight: s.encounter.id });
-  for (const fx of s.effects ?? []) if (fx.zone?.due) delete fx.zone.due;       // a drift left to choose (Incendiary Cloud) goes with the fight: no drift out of one (#1101)
-  refill(s, ev);                                       // a trench Control Water left to fill by the next round fills now (tides.js)
-  fightOver(s, ev);
-  concludeFight(s, ev, result, s.encounter, fighters(s), tryLand);      // XP and loot for a fight won or ended (rewards.js)
-  s.encounter = null;
-}
-
-export function checkEnd(s, ev) {
-  if (!s.encounter) return;
-  const f = fighters(s);
-  // A party lying at 0 Hit Points is down, not beaten: the fight goes on while anyone is still rolling.
-  const foes = f.some((e) => e.side === 'foe' && up(e)), party = partyOf(f).some((e) => up(e) || dying(e));
-  if (!foes || !party) endEncounter(s, ev, !foes ? 'victory' : 'defeat');
-}
-
-// The window for legendary actions (engine/legendary.js, docs/specs/legendary.md, Decision 3) is opened from here, but it is made in a module
-// above this one (it plays turns, so it imports advanceTurn): it hands its opener over when it loads (engine.js imports it), so no import cycle.
-export const HOOKS = { window: null, drift: null, walk: null };      // `drift` (casting.js): a drifting zone of the creature whose turn starts or ends moves (docs/specs/rules-expansion.md, "Build notes: #1101")
 // `taken` is the creature whose turn has just been taken (ended by `endTurn`, played for it as set aside, or a death save rolled): the table may then
 // stop for a legendary creature (HOOKS.window, which sets `enc.between` and says so), and goes on from where it stopped when the DM closes the window
 // (legendary.js calls this again, with nothing taken). A fight with no legendary creature that could act goes by exactly as it did.
@@ -940,106 +645,6 @@ function beginTurn(s, e, ev, stepped = false) {
   confusedOn(s, e, ev);                                                // Confusion: no Bonus Action, no Reaction, and a d10 for what it does
 }
 
-// Command (the `command` step, rolls.js): at the start of the creature's turn, the commands put on it before this turn are carried out. Halt, Grovel and Drop leave it no movement, no action and no Bonus Action (its Reaction is its own);
-// Grovel also makes it Prone (after it has stood up, as it would have). Approach and Flee are walked by the engine (movement.js, `HOOKS.walk`: the ordinary walk, #1117; the DM walks one the engine cannot), and what a Drop lets go of is not kept: the DM does that, told here.
-function commandsOn(s, e, ev) {
-  const b = s.encounter.budget;
-  for (const fx of [...effectsOf(s)]) for (const p of fx.parts) {
-    if (p.ended || p.target !== e.id || !p.command || thisTurn(s, p.born)) continue;
-    const by = s.entities[fx.source], caster = by?.name ?? 'the caster', what = COMMAND_WORDS[p.command];
-    if (p.command === 'grovel') condition(s, e, 'prone', ev, { actor: fx.source, src: { name: fx.name } });
-    if (['halt', 'grovel', 'drop'].includes(p.command)) { b.move = 0; b.action = 0; b.extraUsed = true; b.bonus = 0; }
-    ev.push({ type: 'manual', actor: fx.source, name: fx.name, partial: true, text: `${e.name} ${p.command === 'halt' ? 'does not move and takes no action or Bonus Action this turn' : `must ${what} on this turn`}.` });   // for the DM alone (a note would name a creature the players may not see)
-    if (p.command === 'approach' || p.command === 'flee') {
-      const near = p.command === 'approach', w = by && !by.dead ? HOOKS.walk?.(s, e, near ? { mode: 'toward', of: by } : { mode: 'away', from: by }, ev) : null;
-      if (!w && !near && by && !by.dead) { b.move = 0; b.action = 0; b.extraUsed = true; b.bonus = 0; }       // Flee spends its turn moving: one the engine cannot walk (Speed 0, grappled) has spent it, and the DM moves it if it can
-      if (!w) ev.push({ type: 'manual', actor: fx.source, name: fx.name, partial: true, text: near
-        ? `${e.name} moves toward ${caster} by the shortest, most direct route, and its turn ends if it moves within 5 feet of ${caster}. The engine could not walk it (it is ridden or riding, held aloft, has no Speed, or ${caster} is gone): the DM moves it.`
-        : `${e.name} spends its turn moving away from ${caster} by the fastest means it has (it may Dash). The engine could not walk it (it is ridden or riding, held aloft, has no Speed, or ${caster} is gone): the DM moves it.` });
-      else {
-        // Approach: its turn ends only if it moved within 5 feet of the caster (the SRD's words; short of that it keeps its action). Flee: the turn is spent moving, so it ends.
-        const ends = near ? w.near && w.steps > 0 : true;
-        if (ends && w.alive) { b.move = 0; b.action = 0; b.extraUsed = true; b.bonus = 0; }
-        const way = near && w.near && !w.steps ? `is already within 5 feet of ${caster}, so it does not move and keeps its action` : near ? `walked ${w.steps} step${w.steps === 1 ? '' : 's'} (${w.feet} ft) toward ${caster}${w.near ? ' and is within 5 feet of it, so its turn ends' : w.steps ? ', and is not within 5 feet of it, so it keeps its action' : w.alive ? ': it could get no closer, so it keeps its action' : ''}`
-          : `Dashed and moved ${w.steps} step${w.steps === 1 ? '' : 's'} (${w.feet} ft) away from ${caster}, and its turn ends. The engine walks, flies or swims it by its best Speed; if it has a quicker means (a teleport, say), the DM moves it instead`;
-        ev.push({ type: 'manual', actor: fx.source, name: fx.name, partial: true, text: `${e.name} ${way}.${w.alive ? '' : ` ${e.name} did not live to finish the walk.`}` });
-      }
-    }
-    if (p.command === 'drop') ev.push({ type: 'manual', actor: fx.source, name: fx.name, partial: true, text: `${e.name} drops whatever it is holding, then its turn ends (the engine has taken its movement, action and Bonus Action). The DM puts what it held on the ground.` });
-  }
-}
-
-// Confusion (the `confuse` step, rolls.js): at the start of the creature's turn it has no Bonus Action and (its Reaction marked spent again, as the turn gave it back) no Reaction, and the engine rolls 1d10 for its behavior.
-// 1: it uses all its movement to move in a direction (1d4: north, east, south, west) and takes no action: the engine takes the action and walks it that way as far as its movement goes (`HOOKS.walk`, movement.js, #1117: `grid.compass` says which hexes or squares are north; on hexes it alternates the two that lean that way).
-// 2 to 6: it neither moves nor acts: the engine takes the movement and the action. 7 and 8: it does not move, and it takes the Attack action for one melee attack against a random creature within reach: the engine takes the movement and
-// picks the creature (one draw, whatever the number of creatures, so the dice do not depend on who is near) from those in its longest melee reach that the party knows of (never one hidden from it: a pick must not tell a player of a creature it
-// cannot see; the DM adds any it hides to the pool), and the attack handler allows the one attack at that creature only (`confusedFoe`, attacks.js). 9 and 10: it chooses. All told to the DM alone (`partial` manual: a note would name a creature).
-const COMPASS = ['north', 'east', 'south', 'west'];
-// On a 7 or 8 the only action a Confused creature may take is the one melee attack (`attack`, and `act` at the creature chosen); anything else is refused, with the reason. `what`: the action it asked for.
-export function confusedOnly(s, e, what) {
-  if (!s.encounter || current(s) !== e.id || !s.encounter.flags?.[`confused:${e.id}`]) return;
-  const foe = confusedFoe(s, e);
-  fail(foe ? `${e.name} is Confused: this turn it can only make one melee attack at ${s.entities[foe]?.name ?? 'the creature the dice chose'}, so it cannot ${what}.`
-    : `${e.name} is Confused: the dice called for one melee attack, but no creature it may attack is within its reach, so it takes no action this turn and cannot ${what}.`);
-}
-export const confusedFoe = (s, e) => {
-  if (!s.encounter || current(s) !== e.id) return null;
-  const pre = `confusedFoe:${e.id}:`, k = Object.keys(s.encounter.flags ?? {}).find((x) => x.startsWith(pre));
-  return k ? k.slice(pre.length) : null;
-};
-function confusedOn(s, e, ev) {
-  const enc = s.encounter, b = enc.budget;
-  for (const fx of [...effectsOf(s)]) for (const p of fx.parts) {
-    if (p.ended || p.target !== e.id || !p.confuse) continue;
-    e.reactionUsed = true; p.confuse.had = false; b.bonus = 0;
-    const r = die(s, 10), draw = rand(s), name = fx.name;
-    // A party creature's own player is told the roll and what it may do (a plain `note`: the pick is only among creatures the party knows of, so it names no one hidden); the DM's `manual` stays.
-    const tell = (text, plain) => { ev.push({ type: 'manual', actor: fx.source, name, partial: true, text }); if (e.side === 'party') ev.push({ type: 'note', id: e.id, text: `${e.name} is Confused and rolled ${r} on the d10: ${plain}` }); };
-    if (r === 1) {
-      const way = COMPASS[die(s, 4) - 1], feet = b.move;
-      b.action = 0; b.extraUsed = true;
-      const w = HOOKS.walk?.(s, e, { mode: 'compass', way }, ev);        // the d4 is rolled first, and rolled for a creature that cannot walk too (one stream of dice)
-      b.move = 0;
-      if (!w) return tell(`${e.name} is Confused and rolled 1 on the d10: it takes no action and uses all its movement (${feet} feet) to move ${way}. The engine has taken its movement and action; it could not walk it (it is ridden or riding, held aloft, or has no Speed), so the DM moves it ${way}, as far as it can go.`, `it takes no action and uses all its movement to move ${way}; the DM moves it.`);
-      const far = `${w.steps} step${w.steps === 1 ? '' : 's'} (${w.feet} ft)`;
-      return tell(`${e.name} is Confused and rolled 1 on the d10: it takes no action and uses all its movement to move ${way}. The engine walked it ${w.steps ? far : 'no distance'} ${way}${w.alive ? ', as far as it could go' : ` and it did not live to finish`}.`,
-        w.steps ? `it takes no action and uses all its movement to move ${way}.` : `it takes no action and would use all its movement to move ${way}, but it cannot go that way.`);
-    }
-    if (r <= 6) {
-      b.move = 0; b.action = 0; b.extraUsed = true;
-      return tell(`${e.name} is Confused and rolled ${r} on the d10: it does not move and takes no action (the engine has taken its movement, action and Bonus Action).`, 'it does not move and takes no action.');
-    }
-    if (r <= 8) {
-      b.move = 0; b.extraUsed = true;                                    // its one attack is the Attack action's: no extra action beside it
-      enc.flags[`confused:${e.id}`] = true;
-      const reach = Math.max(FT, ...(e.attacks ?? []).filter((a) => a.type === 'melee').map((a) => a.reach ?? FT), ...(e.actions ?? []).map((a) => a.target?.creature?.reach ?? 0));
-      const pool = living(s).filter((o) => o.id !== e.id && !o.object && inFight(s, o.id) && !unknown(s, o) && apart(s, e, o) * FT <= reach && unblocked(s, e, o)).sort((x, y) => (x.id < y.id ? -1 : 1));
-      const v = pool.length ? pool[Math.min(pool.length - 1, Math.floor(draw * pool.length))] : null;
-      if (v) enc.flags[`confusedFoe:${e.id}:${v.id}`] = true; else { b.action = 0; b.extraUsed = true; }       // nobody it may attack: it takes no action
-      return tell(`${e.name} is Confused and rolled ${r} on the d10: it does not move, and takes the Attack action to make one melee attack against a random creature within reach. ${v ? `The engine picked ${v.name} from the ${pool.length} within ${reach} feet that the party knows of, and allows that one attack at it only; no spell or other action. The DM adds any creature the party does not know of to the pool and, if one is picked instead, makes the attack by hand.` : `No creature the party knows of is within ${reach} feet, so the engine has taken its action; if the DM finds one the party does not know of, the DM makes its one attack by hand.`}`, v ? `it does not move, and its one action is a single melee attack at ${v.name}; nothing else.` : 'it does not move and takes no action.');
-    }
-    return tell(`${e.name} is Confused and rolled ${r} on the d10: it chooses its behavior this turn, with no Bonus Action and no Reaction.`, 'it chooses what to do, with no Bonus Action and no Reaction.');
-  }
-}
-
-// A command (`command`, companions.js; Decision 6, amendment A2) is for the commanded creature's next turn: at the
-// start of that turn it is stamped with it (`commanded.turn`), and for that turn `ownerOf` gives the master's player
-// (shared.js). Spent once that turn is over: the start of its next turn clears it, as it does a command given in
-// another fight or outside one (`at` not of this fight), so a command never carries into a later fight. Returns the
-// prompt for the master's player ("Brenna's Zombie is yours this turn."), or null when the master has no player.
-function takeCommand(s, e) {
-  const b = e.bond, c = b?.commanded;
-  if (b?.orders !== 'command' || !c || typeof c !== 'object') return null;
-  const key = turnKey(s), fight = typeof c.at === 'string' ? c.at.slice(0, c.at.indexOf(':')) : null;
-  if (c.turn === key) return null;
-  if (c.turn !== undefined || fight !== String(s.encounter.id)) { b.commanded = null; return null; }
-  c.turn = key;
-  const m = s.entities[b.to], to = ownerOf(s, m);
-  if (!to) return null;
-  const text = `${e.name.startsWith(`${m.name}'s `) ? e.name : `${m.name}'s ${e.name}`} is yours this turn.`;
-  return { type: 'commandedTurn', id: e.id, by: m.id, to, ...(c.order ? { order: c.order } : {}), text };
-}
-
 // The end of the current creature's turn, after what its player chose (endTurn, attacks.js, or a
 // turn played for a creature set aside). `pick`: the condition its Self-Restoration ends, if it was
 // given. False if the fight ended.
@@ -1068,72 +673,6 @@ export function finishTurn(s, e, ev, pick = undefined) {
 
 // ---------- riding (docs/specs/companions.md, Decision 8; stage C6a) ----------
 
-// A controlled mount's Dash, Disengage or Dodge (stage C6a; SRD "Controlling a Mount": its only three action options):
-// on its rider's turn, from its own action (`budget.mount`), never the rider's and never as a Bonus Action. Its Dash adds
-// its Speed to its own movement; its Disengage lasts the rest of the turn; its Dodge until the start of its next turn,
-// which is its rider's (mountTurnStarts). Used by movement.js (dash, disengage) and attacks.js (dodge).
-export function mountAct(s, m, a, what, ev) {
-  const r = steering(s, m);
-  !a.bonus || fail(`A controlled mount's ${what} takes its action.`);
-  inFight(s, m.id) || fail(`${m.name} is outside the battle.`);
-  const bud = turnBudget(s, m) || fail(`${m.name} acts on ${r.name}'s turn.`);
-  up(m) || fail(`${m.name} is down.`);
-  const by = incapacitated(m);
-  !by || fail(`${m.name} is ${by} and can't act.`);
-  bud.action >= 1 || fail(`${m.name} has already used its action this turn.`);
-  bud.action--;
-  if (what === 'Dash') { bud.move += speedOf(s, m); bud.dashes = (bud.dashes | 0) + 1; } else if (what === 'Dodge') m.cond.dodging = {}; else m.cond.disengaged = {};
-  ev.push({ type: 'std', id: m.id, action: what });
-}
-
-// The controlled mount this creature rides in the fight going on, or null.
-const ridden = (s, r) => { const m = r?.riding?.controlled ? mountOf(s, r) : null; return m && steering(s, m) === r && inFight(s, m.id) ? m : null; };
-// Is this a controlled mount whose rider, steering it, has its turn still to come this round? Its own place is then
-// passed by: its turn's worth is on its rider's turn. One whose rider's turn has gone by without giving it its worth
-// (the rider was down or Incapacitated then) takes its own turn (fix round 2, M1).
-const riderToCome = (s, m) => {
-  const r = steering(s, m), enc = s.encounter;
-  return !!r && inFight(s, r.id) && enc.order.findIndex((o) => o.id === r.id) > enc.turn;
-};
-// The rider's place has come round and it can't steer its controlled mount now (down, Incapacitated): a mount that has
-// not had its turn's worth this round and whose own place has gone by (passed by, waiting for its rider) is seated
-// straight behind its rider, so that it takes its own turn this round (fix round 2, M1). Nobody else's place moves.
-function mountOwed(s, r) {
-  const enc = s.encounter, m = r.riding?.controlled ? mountOf(s, r) : null;
-  if (!m || m.dead || steering(s, m) === r || enc.rode?.[m.id] === enc.round || enc.moved?.[m.id]) return;
-  const mi = enc.order.findIndex((o) => o.id === m.id), ri = enc.order.findIndex((o) => o.id === r.id);
-  if (mi < 0 || ri < 0 || mi > ri) return;
-  const [o] = enc.order.splice(mi, 1);
-  enc.order.splice(enc.order.findIndex((x) => x.id === r.id) + 1, 0, o);
-  enc.turn = enc.order.findIndex((x) => x.id === r.id);
-}
-// The owner's question (re-review of #350, M2; open): a controlled mount mounted after it has had its turn this round,
-// its own or on another rider's. true: it carries its new rider but gets no more this round, one turn's worth a round
-// (fix round 1, M1). false: it moves and acts again, as the SRD's "A controlled mount can move and act even on the turn
-// that you mount it" reads with no exception. Either answer is this one constant (riding.test.js tests both).
-export const MOUNT_ONCE_A_ROUND = true;
-// What a controlled mount has on its rider's turn (`budget.mount`): its Speed, and one action, for Dash, Disengage
-// or Dodge ("it has only three action options during that turn"). None if it is Incapacitated.
-export const mountBudget = (s, m) => ({ move: speedOf(s, m), action: incapacitated(m) ? 0 : 1, dashes: 0 });
-// One turn's worth a round for a mount, however many riders it has in the round (fix round 1, M1): a mount that has had
-// its turn this round, its own (its place in the order is behind the turn going on, so it has come: settleOrder keeps
-// that true) or on a rider's (`enc.rode`), gets nothing more this round. Mounted after that it carries its rider but
-// moves and acts again only on its rider's next turn.
-export function mountHadTurn(s, m) {
-  const enc = s.encounter;
-  if (!enc) return false;
-  if (enc.rode?.[m.id] === enc.round) return true;
-  const i = enc.order.findIndex((o) => o.id === m.id);
-  return i >= 0 && i < enc.turn;
-}
-// The turn's worth a controlled mount has on its rider's turn: its budget, marking the round as its turn's (`enc.rode`),
-// or none if it has had its turn this round.
-export function mountTurnBudget(s, m, once = MOUNT_ONCE_A_ROUND) {
-  const enc = s.encounter;
-  if (once && mountHadTurn(s, m)) return { move: 0, action: 0, dashes: 0 };
-  (enc.rode ??= {})[m.id] = enc.round;
-  return mountBudget(s, m);
-}
 // The rider's turn begins: so does its controlled mount's, which "moves on your turn". What ends at the start of the
 // mount's turn ends, a zone it starts in works on it, its Reaction comes back, a recharge, and its budget.
 function mountTurnStarts(s, r, ev) {
@@ -1159,48 +698,7 @@ function mountTurnStarts(s, r, ev) {
     ev.push({ type: 'stood', id: m.id });
   }
 }
-// A controlled mount's rider got down (or the pair came apart) in the fight: "The Initiative of a controlled mount
-// changes to match yours when you mount it", so its place is now straight behind its rider (and the rider's `after`
-// companions), on the rider's count, unless its bond ties it to its master (Decision 3, A1: the bond keeps its place).
-// A mount that has had its turn's worth this round (`enc.rode`) takes no other. One that has not (its rider's turn went
-// by while it could not steer, and the DM took it down) still takes its turn this round: if the place behind its rider
-// has gone by, it is seated straight behind the creature whose turn it is (fix round 2, M1).
-export function dismountOrder(s, m, r) {
-  const enc = s.encounter;
-  if (!enc) return;
-  const cur = enc.turn >= 0 ? current(s) : null;
-  const ri = enc.order.findIndex((o) => o.id === r.id), o = enc.order.find((x) => x.id === m.id);
-  if (!o || ri < 0 || enc.moved?.[m.id] || enc.moved?.[r.id]) return;
-  if (cur === m.id) return;                                         // its own turn is going on: it keeps its place (C6b)
-  const had = enc.rode?.[m.id] === enc.round, mi = enc.order.indexOf(o);
-  if (tieOf(o) && (had || mi > enc.turn)) return;                   // the bond keeps its place (A1)
-  if (!had && mi > enc.turn && ri < enc.turn) return;               // its own place is still to come: it takes its turn there
-  enc.order.splice(mi, 1);
-  let i = enc.order.findIndex((x) => x.id === r.id);
-  if (!had && i < enc.order.findIndex((x) => x.id === cur)) i = enc.order.findIndex((x) => x.id === cur);
-  const lead = enc.order[i].id;
-  while (i + 1 < enc.order.length && enc.order[i + 1].after === lead) i++;
-  if (lead === r.id) o.init = enc.order.find((x) => x.id === r.id).init;
-  enc.order.splice(i + 1, 0, o);
-  if (cur) enc.turn = enc.order.findIndex((x) => x.id === cur);
-}
 // ---------- falling off, and the pair moved (stage C6b; SRD 5.2.1 "Falling Off", 2126-2133) ----------
-// "If an effect is about to move your mount against its will while you're on it, you must succeed on a DC 10 Dexterity
-// saving throw or fall off, landing with the Prone condition in an unoccupied space within 5 feet of the mount. While
-// mounted, you must make the same save if you're knocked Prone or the mount is."
-export const RIDE_DC = 10;
-// Could this creature be a controlled mount (a trained animal, a steed; Decision 8)? Only such a mount's place in the order moves.
-const mountable = (e) => (CONTENT.monsters[e.tpl]?.mount === 'trained' && !e.form) || e.bond?.mount === 'controlled';
-// The ride ends: the two fields go, a controlled mount takes its place in the order back (dismountOrder), the rider's
-// turn loses the mount's budget. Then `dismounted` (at where the rider is now, which the caller has set).
-function unride(s, r, m) {
-  const controlled = r.riding?.controlled === true;
-  delete r.riding;
-  if (m && m.rider === r.id) delete m.rider;
-  if (m && controlled && s.encounter && inFight(s, m.id) && !m.dead) dismountOrder(s, m, r);
-  if (s.encounter?.budget?.mount && current(s) === r.id) delete s.encounter.budget.mount;
-}
-const offEvent = (r, id, why, more = {}) => ({ type: 'dismounted', id: r.id, mount: id, at: { q: r.pos.q, r: r.pos.r, z: r.pos.z ?? 0 }, why, ...more });
 // A creature left with nothing under it falls now, as the gravity pass after every action would make it (engine.js):
 // a rider whose flying mount vanished, teleported away or was moved off from under it.
 function drop(s, e, ev) {
@@ -1280,7 +778,6 @@ export function settleRiders(s, ev) {
   for (const e of Object.values(s.entities)) if (e.riding) settleRide(s, e, ev);
   for (const m of Object.values(s.entities)) if (m.rider !== undefined && !(typeof m.rider === 'string' && s.entities[m.rider]?.riding?.on === m.id)) delete m.rider;
 }
-const rank = (x) => Object.keys(SIZES).indexOf(SIZES[x.size] ? x.size : 'medium');
 export function settleRide(s, e, ev) {
   if (!e.riding) return;
   const id = e.riding.on, m = typeof id === 'string' && Object.hasOwn(s.entities, id) ? s.entities[id] : null;
@@ -1313,148 +810,6 @@ export function settleRide(s, e, ev) {
 }
 
 // ---------- stepping away (docs/specs/table-ui.md, "E20: stepping away") ----------
-// A table convenience the SRD has no rule for (it has no "delay your turn"): a creature whose player
-// has stepped away (a break, a phone call, a lost connection) is set aside in the turn order, and the
-// table rule `away` says what becomes of its turns while it is (SETTING_TEXT.away, dm.js):
-//   dodge    (the default) it takes the Dodge action on its turn and stays where it is;
-//   end      its turn moves to the end of the round, its place given back next round;
-//   endKeep  the same, and it keeps the place at the end;
-//   hold     its turn passes untaken; back within the round, it takes it after the turn going on;
-//   standIn  a stand-in plays it (the client's monster AI, ai.js; the engine plays nothing itself).
-// A creature moved to the end that is still away there, or that has no one present after it, takes
-// the Dodge action. The engine never sets anyone aside by itself: only the DM or the creature's player.
-export const AWAY = ['dodge', 'end', 'endKeep', 'hold', 'standIn'];
-// What is done with this creature's turns now: one of AWAY, or null if it is present (or has only asked to step away).
-export const awayHow = (s, e) => (e?.away && !e.away.asked ? e.away.how : null);
-
-// Is anyone after this place in the order who will take a turn of their own?
-export function presentAfter(s, i) {
-  return s.encounter.order.slice(i + 1).some((o) => { const x = s.entities[o.id]; return x && up(x) && !awayHow(s, x); });
-}
-
-// Put a creature's turn at the end of this round's order. `turn`: the budget and flags of a turn
-// set aside part-way through, to go on with there.
-export function moveToEnd(s, id, keep, turn, ev) {
-  const enc = s.encounter, moved = (enc.moved ??= {});
-  const n = Math.max(0, ...Object.values(moved).map((m) => m.n ?? 0)) + 1;
-  moved[id] = { n, keep, round: enc.round, ...(turn ? { turn } : {}) };
-  ev.push({ type: 'turnMoved', id, to: 'end', keep, round: enc.round });
-  settleOrder(s);
-}
-
-// Bring a creature whose turn was held this round back in, to take that turn after the one going on.
-export function heldBack(s, e, ev) {
-  const enc = s.encounter, cur = current(s);
-  if (!enc || enc.held?.[e.id] !== enc.round || cur === e.id || !cur) return;
-  delete enc.held[e.id];
-  (enc.moved ??= {})[e.id] = { after: cur, keep: false, round: enc.round };
-  ev.push({ type: 'turnMoved', id: e.id, to: 'next', round: enc.round });
-  settleOrder(s);
-}
-
-// Lay the order out again from who was moved where: everyone else in the order as it stands, a creature
-// taken back in after another just after it, then those moved to the end, first moved first. The turn stays
-// with the creature whose turn it is. A creature joining the fight is put in without moving anyone
-// (insertSlot, world.js), before those moved to the end; the order is sorted whole only at the start of a
-// fight and at a round start that gives a place back (newRound, below), and this then puts the moved ones back.
-export function settleOrder(s) {
-  const enc = s.encounter, moved = enc?.moved;
-  if (!moved) return;
-  // A stamp from before state version 22 names a place in the order (durations.js, thisTurn): name it by
-  // its creature before the places move, so it still means that creature's turn after.
-  for (const fx of effectsOf(s)) {
-    for (const p of fx.parts) if (p.born !== undefined) p.born = restamp(enc, p.born);
-    if (fx.zone?.last) for (const k of Object.keys(fx.zone.last)) fx.zone.last[k] = restamp(enc, fx.zone.last[k]);
-  }
-  const cur = enc.turn >= 0 ? current(s) : null;
-  for (const id of Object.keys(moved)) if (!enc.order.some((o) => o.id === id)) delete moved[id];
-  // A creature taken back in after another (heldBack: `after`) is seated once, when it comes back, and from then
-  // on stays where it stands for the rest of the round (`placed`): seating it again behind its anchor on every
-  // later turn would carry it with the anchor when a companion's place changes (a bond, a free), past creatures
-  // that have had their turn, and give them a second one (review of #317, round 2, B1 and B2).
-  // A creature taken back in while the creature whose turn it is was moved to the end of the round (`end`,
-  // `endKeep`) is seated straight behind it in that end block, as one moved there right after it: seated in
-  // initiative order it would sit behind the turn, among those who have had theirs, and lose its own (#320).
-  // Every creature that is up and stays up acts once a round: those before the turn have acted, those after
-  // it have not, so a creature brought back in goes after the turn and nobody already past it moves.
-  const atEnd = (id) => moved[id] && !moved[id].after && !moved[id].placed && enc.order.some((o) => o.id === id);
-  // An anchor that is itself waiting to be seated (two records of the old form, from a save) is seated first.
-  const back = [], waiting = enc.order.filter((x) => moved[x.id]?.after);
-  while (waiting.length) {
-    const i = Math.max(0, waiting.findIndex((o) => !waiting.some((w) => w.id === moved[o.id].after)));
-    back.push(...waiting.splice(i, 1));
-  }
-  for (const o of back) {
-    // Behind the creature it was taken back in after, wherever the turn is: a record of the old form is kept all
-    // round with the creature seated straight behind its anchor, so an anchor that has had its turn means the
-    // creature has had its own too, or is taking it. Only if the anchor is gone is it seated behind the creature
-    // whose turn it is, and if it is that creature itself, it stays where it stands.
-    const gone = !enc.order.some((x) => x.id === moved[o.id].after);
-    const anchor = !gone ? moved[o.id].after : cur !== o.id ? cur : null;
-    if (!anchor) { delete moved[o.id].after; moved[o.id].placed = true; continue; }
-    if (atEnd(anchor)) {
-      const n = moved[anchor].n;
-      for (const m of Object.values(moved)) if (m.n > n) m.n++;
-      moved[o.id] = { n: n + 1, keep: false, round: moved[o.id].round };
-      continue;
-    }
-    moved[o.id].after = anchor;
-  }
-  const rest = enc.order.filter((o) => !moved[o.id] || moved[o.id].placed);
-  for (const o of back.filter((x) => moved[x.id].after)) {
-    let at = rest.findIndex((x) => x.id === moved[o.id].after);
-    // Behind the companions that take their turn straight after that creature's (or after its master's, if it is
-    // one), not between them (review of #317, L4).
-    // A creature taken back in after a companion that acts before its master (A1) goes behind that master's whole
-    // group, the master and its `after` companions too, so the group is not split.
-    const lead = at < 0 ? null : tieOf(rest[at]) ?? rest[at].id;
-    while (at >= 0 && rest[at + 1] && (tieOf(rest[at + 1]) === lead || rest[at + 1].id === lead)) at++;
-    rest.splice(at < 0 ? rest.length : at + 1, 0, o);
-    delete moved[o.id].after;
-    moved[o.id].placed = true;
-  }
-  const ends = enc.order.filter((x) => moved[x.id] && !moved[x.id].after && !moved[x.id].placed).sort((a, b) => moved[a.id].n - moved[b.id].n);
-  enc.order = [...rest, ...ends];
-  if (cur) enc.turn = enc.order.findIndex((o) => o.id === cur);
-  if (!Object.keys(moved).length) delete enc.moved;
-}
-
-// A new round: turns held last round are gone (a creature has one turn a round), and every place
-// moved for one round only is given back (initiative order, as `initiativeSort` keeps it).
-function newRound(s) {
-  const enc = s.encounter;
-  delete enc.held;
-  delete enc.rode;                                     // a mount got down from last round has its turns again (stage C6a)
-  takeUpOrders(s);                                     // a before or after choice made last round takes effect now (A1)
-  // A companion whose place behind its master could not change in the middle of the last round (bonded or
-  // freed then, or a master who joined after it) takes it now (followMasters, world.js).
-  if (followMasters(s, false)) enc.turn = 0;
-  if (!enc.moved) return;
-  let back = false;
-  for (const [id, m] of Object.entries(enc.moved)) {
-    delete m.turn;
-    if (!m.keep || m.after || m.placed) { delete enc.moved[id]; back = true; }
-  }
-  if (back) { initiativeSort(enc.order); enc.turn = 0; }
-  settleOrder(s);
-  enc.turn = 0;
-  // A companion whose master (or itself) was set aside last round only, and so could not change sides above, does so
-  // now that the place is given back: nobody has had a turn in this round yet.
-  followMasters(s, false);
-  enc.turn = 0;
-}
-// A before or after choice for a companion (`companionOrder`, companions.js; A1) is kept in `bond.orderNext` while a
-// fight goes on and taken up here, at a round's start, never in the middle of one: moving a companion round a master
-// who is mid-turn could give it a second turn or take its turn away. Every bond, in the fight or not: one that joins
-// later this round joins by the round's choice.
-function takeUpOrders(s) {
-  for (const e of Object.values(s.entities)) {
-    if (!e.bond?.orderNext) continue;
-    if (steering(s, e)) continue;                      // a ridden steed has no place of its own: its choice waits (A1, C6a)
-    e.bond.order = e.bond.orderNext;
-    delete e.bond.orderNext;
-  }
-}
 
 // The turn of a creature set aside, played for it: the Dodge action if it can still take an action,
 // and it stays where it is. Ends the turn. False if the fight ended.
@@ -1490,19 +845,6 @@ export function damage(s, t, amount, dtype, ev, o = {}) {
   return r;
 }
 
-// Warding Bond (`mirror` on damage.taken; docs/specs/rules-expansion.md, "Build notes: #1148"). The effects that carry one: [{ fx, part, caster }].
-const bondsOn = (s, id) => effectsOf(s).flatMap((fx) => fx.parts.filter((p) => !p.ended && p.modifier?.op === 'mirror' && (id === undefined || p.target === id)).map((part) => ({ fx, part, caster: s.entities[fx.source] })));
-// Why a bond is over: its caster is at 0 Hit Points (or gone), or the two are more than `within` feet apart. Null while it holds, or when the engine cannot measure (no place for one of them).
-function bondWhy({ fx, part, caster }, s) {
-  const w = s.entities[part.target];
-  if (!caster || caster.dead || caster.hp <= 0) return `${caster?.name ?? 'The caster'} is at 0 Hit Points`;
-  if (w && !w.dead && caster.pos && w.pos && Number.isFinite(part.modifier.within) && apart(s, caster, w) * FT > part.modifier.within) return `${caster.name} and ${w.name} are more than ${part.modifier.within} feet apart`;
-  return null;
-}
-// The bonds on creature `t` (or all, with none), each ended that is over.
-function bondHolds(s, ev, t) {
-  for (const b of bondsOn(s, t?.id)) { const why = bondWhy(b, s); if (why) endEffect(s, ev, b.fx, why); }
-}
 // Each damage part that landed on the warded creature `t` is dealt to the caster of its bond, of the same type, as one instance; the caster's own defences apply. Magical, from no attack, no save and no creature (`by`), so no Reaction is
 // asked and no rider or ward is touched. Nothing is dealt to a caster already in the chain, so a ring of bonds does not run round. A caster the share brings to 0 Hit Points ends the bond.
 function share(s, t, landed, ev, chain) {
@@ -1522,8 +864,6 @@ function share(s, t, landed, ev, chain) {
     if (c.hp <= 0 && effectsOf(s).includes(fx)) endEffect(s, ev, fx, `${c.name} is at 0 Hit Points`);
   }
 }
-// After every action: a bond whose caster is down or too far from the warded creature ends (settleBonds).
-export function settleWards(s, ev) { bondHolds(s, ev, null); }
 
 function hurt(s, t, amount, dtype, ev, { crit = false, raw = false, cut = null, pierce = false, source = null } = {}, landed = []) {
   if (t.dead) return;                                      // a dart or ray that lands after an earlier one killed it (Magic Missile's darts strike together): nothing left to hurt
@@ -1643,28 +983,6 @@ function absorbAgainst(s, t, parts, ev) {
   return false;
 }
 
-// A feature reaction `{ on: 'damaged', cut: { dice } }` (docs/specs/species.md, S10: Stone's Endurance): when its creature takes damage, of any kind and from
-// anything, it may take its Reaction and spend a use of the feature to reduce the damage by the dice rolled (derive.js has put the modifier into them). Its instruction
-// decides (never, always, or ask its player). Returns the cut for `damage`, or null. Not for damage that is nothing, nor with no use left.
-function lessenDamage(s, t, parts, ev) {
-  if (t.object || !canReact(t) || !parts.some((p) => p.amount > 0)) return null;
-  const r = reactionsOf(t).find((x) => x.kind === 'feature' && x.on === 'damaged' && x.reaction.cut && (t.uses?.[x.id] ?? 0) > 0);
-  if (!r || !/^\d+d\d+([+-]\d+)?$/.test(r.reaction.cut.dice ?? '')) return null;
-  const w = instruction(t, r);
-  if (w === 'never') return null;
-  if (w === 'ask') {
-    const by = parts.find((p) => typeof p.by === 'string')?.by, src = by ? s.entities[by] : null;
-    const a = ask(s, t, { trigger: 'damaged', ...(src && seesFor(s, t, src) ? { by: src.id } : {}) }, [{ reaction: r.id, name: r.name }]);
-    if (a === null) { tellDM(t, r, `${t.name} takes damage.`, ev); return null; }
-    if (a.take !== r.id) return null;
-  }
-  t.reactionUsed = true;
-  t.uses[r.id]--;
-  ev.push({ type: 'reaction', id: t.id, reaction: r.id, name: r.name, trigger: 'damaged' });
-  const rr = roll(s, r.reaction.cut.dice);
-  return { less: Math.max(0, rr.total), name: r.name, dice: rr.dice, bonus: rr.bonus };
-}
-
 // A feature reaction `{ on: 'damaged', within, effects }` (species.md, S10: Storm's Thunder): `t` took damage from `e`, a creature within `within` feet, and may take
 // its Reaction and spend a use of the feature to run the steps on `e`. Its instruction decides. A party creature never answers a creature the party does not know of
 // (`unknown`: one the DM has hidden, one in a place not yet revealed), as for every reaction; nothing else is asked of sight or of sides: the rule says "a creature".
@@ -1725,102 +1043,6 @@ function hitRiders(s, e, t, ev, crit = false) {
     if (t.dead || !(t.hp > 0)) return;
   }
 }
-// The damage of an attack that hit, as `dealt` works it out (rolls.js), with its first part marked as a hit's (`hit`): what a rider on a damaging hit goes by (above).
-function dealtHit(s, e, t, parts, sit, crit) {
-  const out = dealt(s, e, t, parts, sit, crit);
-  if (!sit?.hit || !e || e.object || !out.length) return out;
-  return out.map((p, i) => (i === 0 ? { ...p, hit: true } : p));
-}
-
-// A feature reaction `{ on: 'damaged', resist: true }` (Superior Hunter's Defense): when its creature
-// takes damage it may take its Reaction for Resistance to that damage, and to any other of that type
-// until the end of the current turn (a part that ends then, `ends.who`). Not for a type it already
-// resists or is immune to; damage of several types at once is the player's pick, so the DM is told and
-// nothing is spent. Its instruction decides (always, never, or ask its player). Returns the type, or null.
-function braceAgainst(s, t, parts, m, ev) {
-  if (t.object || !canReact(t)) return null;
-  const r = reactionsOf(t).find((x) => x.kind === 'feature' && x.on === 'damaged' && x.reaction.resist);
-  if (!r) return null;
-  const w = instruction(t, r);
-  if (w === 'never') return null;
-  const has = (list, own, ty) => list === true || list.includes(ty) || (own ?? []).includes(ty);
-  // Only damage of a type (the DM's untyped damage is none), and not a type it already resists or is immune to.
-  const all = [...new Set(parts.filter((p) => p.amount > 0).map((p) => p.type))];
-  if (!all.length || !all.every((ty) => DAMAGE_TYPES.includes(ty))) return null;
-  const types = all.filter((ty) => !has(m.resist, t.resist, ty) && !has(m.immune, t.immune, ty));
-  if (!types.length) return null;
-  if (types.length > 1) {
-    ev.push({ type: 'manual', actor: t.id, name: r.name, partial: true, text: `${t.name} takes ${types.join(' and ')} damage at once. ${r.name} gives Resistance to one type the player picks; if taken, the DM applies it and marks the Reaction used.` });
-    return null;
-  }
-  if (w === 'ask') {
-    const a = ask(s, t, { trigger: 'damaged', dtype: types[0] }, [{ reaction: r.id, name: r.name }]);
-    if (a === null) { tellDM(t, r, `${t.name} takes ${types[0]} damage.`, ev); return null; }
-    if (a.take !== r.id) return null;
-  }
-  t.reactionUsed = true;
-  ev.push({ type: 'reaction', id: t.id, reaction: r.id, name: r.name, trigger: 'damaged', dtype: types[0] });
-  if (s.encounter) {
-    const fx = startEffect(s, { name: r.name, spell: null, source: t.id, conc: false, duration: 'special' });
-    fx.bound = true;
-    fx.parts.push({ target: t.id, modifier: { on: 'damage.taken', op: 'resist', types: [types[0]] }, ends: { on: 'turnEnd', who: current(s) } });
-    ev.push({ type: 'effectStart', fx: fx.id, name: fx.name, source: t.id, conc: false, lasts: 'until the end of the current turn', targets: [t.id] });
-  }
-  return types[0];
-}
-
-// Investment of the Chain Master's Resistance (`invest.ward`; docs/specs/companions.md, C9c): "When the familiar takes damage,
-// you can take a Reaction to grant it Resistance against that damage." `t` is a familiar its master made with the feature's
-// spell; the master, able to take a Reaction, takes it by its instruction (reactions.js: always by default, never, or ask its
-// player; the DM is told for one of the DM's). Resistance then applies to every part of this damage. Not taken when there is
-// nothing to resist (no damage, or only damage of types it resists or is immune to already). Returns whether it was taken.
-function wardFor(s, t, parts, m, ev) {
-  const b = t.bond, mm = b?.kind === 'familiar' && typeof b.to === 'string' && Object.hasOwn(s.entities, b.to) ? s.entities[b.to] : null;
-  if (!mm || mm.id === t.id || mm.object || !canReact(mm)) return false;
-  const r = reactionsOf(mm).find((x) => x.on === 'familiarDamaged' && x.spell === b.source);
-  if (!r) return false;
-  const w = instruction(mm, r, s);             // `ask` by default for a master a player runs (reactions.js, defaultOf)
-  if (w === 'never') return false;
-  const has = (list, own, ty) => list === true || list.includes(ty) || (own ?? []).includes(ty);
-  // Only damage of a type, as Superior Hunter's Defense (the DM's untyped damage is none; review of #467, 4).
-  if (!parts.some((p) => p.amount > 0 && DAMAGE_TYPES.includes(p.type) && !has(m.resist, t.resist, p.type) && !has(m.immune, t.immune, p.type))) return false;
-  if (w === 'ask') {
-    const types = [...new Set(parts.filter((p) => p.amount > 0).map((p) => p.type))];
-    const a = ask(s, mm, { trigger: 'familiarDamaged', ...(types.length === 1 && DAMAGE_TYPES.includes(types[0]) ? { dtype: types[0] } : {}) }, [{ reaction: r.id, name: `${r.name}: Resistance for ${t.name}` }]);
-    if (a === null) { tellDM(mm, r, `${t.name} takes damage.`, ev); return false; }
-    if (a.take !== r.id) return false;
-  }
-  mm.reactionUsed = true;
-  ev.push({ type: 'reaction', id: mm.id, reaction: r.id, name: r.name, trigger: 'familiarDamaged', for: t.id });
-  return true;
-}
-
-// When a creature hits one with `afterHit` (Multiattack Defense) with an attack roll, the attacker gets
-// that modifier against it until the end of the current turn, once a turn.
-function afterHit(s, e, t, ev) {
-  if (!s.encounter || e.object || t.object) return;
-  for (const f of t.feats ?? []) {
-    if (!f.afterHit) continue;
-    const now = current(s);
-    if (effectsOf(s).some((fx) => fx.feature === f.id && fx.source === t.id && fx.parts.some((p) => !p.ended && p.target === e.id && p.ends?.who === now))) continue;
-    const fx = startEffect(s, { name: f.name, spell: null, source: t.id, conc: false, duration: 'special' });
-    Object.assign(fx, { bound: true, feature: f.id });
-    fx.parts.push({ target: e.id, modifier: structuredClone(f.afterHit.modifier), against: t.id, ends: { on: 'turnEnd', who: now } });
-    ev.push({ type: 'effectStart', fx: fx.id, name: fx.name, source: t.id, conc: false, lasts: 'until the end of the current turn', targets: [e.id] });
-  }
-}
-
-// A creature that would drop to 0 Hit Points and has a modifier on `hp.zero` (Death Ward: `{ op: 'min', value: 1, uses: 1 }`) drops to that many
-// instead, and the use ends the ward (SRD 5.2.1, Death Ward: "the target instead drops to 1 Hit Point, and the spell ends"). True if one held.
-function warded0(s, t, ev) {
-  const z = modifiers(s, t, 'hp.zero', { target: t });
-  if (z.min === null) return false;
-  const name = effectsOf(s).find((fx) => z.used.some((p) => fx.parts.includes(p)))?.name ?? 'A ward';
-  t.hp = Math.max(1, Math.min(t.maxHp, z.min));
-  ev.push({ type: 'note', id: t.id, text: `${name}: ${t.hp} Hit Point${t.hp === 1 ? '' : 's'} left instead of 0` });
-  useUp(s, ev, z.used);
-  return true;
-}
 
 // A creature with `relentless` (Relentless Rage) has dropped to 0 Hit Points while the feature it
 // names has its effect going: a Constitution save, DC `dc` plus `step` for each use since its last
@@ -1854,39 +1076,8 @@ function relentlessSave(s, t, ev) {
   ev.push({ type: 'heal', target: t.id, amount: t.hp, hp: t.hp });
 }
 
-// A creature that missed with an attack roll and has `missed` (Studied Attacks) gains its modifier
-// against that target, on a lasting effect bound to it, until `ends` (in a fight: there are no turns
-// outside one, and an attack roll starts one).
-function studied(s, e, t, ev) {
-  if (!s.encounter || e.object) return;
-  for (const f of e.feats ?? []) {
-    if (!f.missed) continue;
-    const fx = startEffect(s, { name: f.name, spell: null, source: e.id, conc: false, duration: 'special' });
-    fx.bound = true;
-    fx.parts.push({ target: e.id, modifier: structuredClone(f.missed.modifier), against: t.id, ends: { ...f.missed.ends }, born: turnKey(s) });
-    ev.push({ type: 'effectStart', fx: fx.id, name: fx.name, source: e.id, conc: false, lasts: 'until its parts end', targets: [e.id] });
-  }
-}
-
 // Heavy lives in weapons.js (the AI asks it too); re-exported here for the importers that had it from this module.
 export { heavyWeak };
-
-// Does a Wind Wall (zones.js `windShot`) stand across this ranged attack, and may the engine say it deflects it? Returns the reason the attack automatically misses, or null. Only an ordinary projectile counts (weapons.js `projectile`: an
-// Ammunition or thrown weapon, as the attack names it); a spell attack and a melee attack are not affected. A ranged attack the engine cannot tell is one (a monster's stat-block attack, which names no weapon) is not changed: it is rolled as
-// usual and the DM is told once, for that attacker and attack while the wall stands, that the wall may deflect it (a partial `manual`: the DM alone). Docs/specs/rules-expansion.md, "Build notes: Wind Wall's barrier".
-function windMiss(s, e, t, atk, ev) {
-  const kind = projectile(atk);
-  if (kind === 'no') return null;
-  const fx = windShot(s, e, t);
-  if (!fx) return null;
-  if (kind === 'yes') return `deflected upward by ${fx.name}`;
-  // Said once for each attacker and attack while the wall stands: kept on the effect (a record players are sent only the named fields of, view.js `viewEffects`), not in the fight's flags, which are cleared at every turn.
-  const key = `${e.id}:${atk.id ?? atk.name}`;
-  if ((fx.told ??= []).includes(key)) return null;
-  fx.told.push(key);
-  ev.push({ type: 'manual', actor: e.id, name: fx.name, partial: true, text: `${fx.name} stands across ${atk.name}'s line from ${e.name} to ${t.name}. Ordinary projectiles (arrows, bolts, bullets, needles, thrown weapons) are deflected upward and miss automatically; boulders hurled by Giants and siege engines are not. The engine cannot tell whether ${atk.name} is one of them, so it rolled it as usual: the DM decides whether it was deflected and undoes the hit if so.` });
-  return null;
-}
 
 // The d20 part of an attack: roll, compare with Armor Class, record it. Returns { hit, crit, mode }.
 // `forgo`: the attacker gives up any Advantage on this roll (Brutal Strike).
@@ -1981,23 +1172,6 @@ function rollToHit(s, e, t, atk, ev, extra = {}, { forgo = false, keepHidden = f
   return { hit, crit, mode, ...(cut ? { cut } : {}) };
 }
 
-// Duplicates that take a hit (`duplicates` on attack.received, Mirror Image; docs/specs/rules-expansion.md, "Build notes: #1336"): `t` has been hit by an attack roll of `e`. A d6 is rolled for
-// each duplicate left; on any 3 or higher one is hit in its place and destroyed (the count on the part goes down by one, and the effect ends at 0). Nothing is rolled or changed for a
-// creature that is Blinded or has Blindsight or Truesight, which the spell does not fool. Returns { name, rolls, left, fx } when the hit is turned aside (`fx`: the effect to end, when no duplicate is left; the caller ends it once the attack is told), else null.
-function duplicatesTake(s, e, t) {
-  if (e.dead || e.melded) return null;
-  const { duplicates: list } = modifiers(s, t, 'attack.received', { attacker: e, target: t, hit: true }, 'target');
-  if (!list.length) return null;
-  const senses = sensesOf(s, e);
-  if (has(e, 'blinded') || senses.blindsight > 0 || senses.truesight > 0) return null;
-  const { part, name } = list[0];
-  const rolls = roll(s, `${part.modifier.value}d6`).rolls;
-  if (!rolls.some((r) => r >= 3)) return null;
-  part.modifier.value--;
-  const left = part.modifier.value, fx = effectsOf(s).find((x) => x.parts.includes(part));
-  return { name, rolls, left, ...(left <= 0 && fx ? { fx } : {}) };
-}
-
 // A shield that answers a hit (`retort` on attack.received, Fire Shield; docs/specs/rules-expansion.md, "Build notes: #1132"): once an attack roll against `t` is a hit,
 // the attacker takes the dice of each such modifier `t` has, as damage of the type it names. `from` is the attacker as the attack is made from (a familiar's space for a
 // touch it delivers). No Reaction, no save, no attack roll, no critical hit; the damage is a spell's. Nothing is done for a thing on the map or a creature that is not up.
@@ -2013,75 +1187,6 @@ function retort(s, e, from, t, atk, ev) {
 }
 
 // ---------- reactions (asking a player is ask() in shared.js) ----------
-
-// Can `t` see `e` for a reaction whose trigger says "that you can see" (Counterspell: "when you see a creature ... casting a
-// spell"; Hellish Rebuke: "a creature that you can see"; Uncanny Dodge: "an attacker that you can see"; the Opportunity
-// Attack: "a creature that you can see leaves your reach", SRD 2093-2094)? Its senses must find it (`canSee`), and a
-// party creature never sees a creature the party does not know of: one the DM has hidden, one hiding, one in a place not
-// yet revealed, or under `los`/`light` one nobody in the party sees (vision.js `unknown`; fix round 1 of #373, M1). A
-// creature is never asked, and never reacts, against what its side does not know is there.
-export const seesFor = (s, t, e) => !!e && !e.object && canSee(s, t, e) !== 'no' && !(t.side === 'party' && unknown(s, e));
-// A party creature whose own senses find a creature that is hiding from it (Blindsight within range sees it whatever it
-// does; Truesight sees the Invisible, and hiding is the Invisible condition against its enemies: sight.js) can see it,
-// though the party is not yet told of it. It may then react to it (#374, B1; the re-review of #373, L1). Only hiding
-// gives way: a creature the DM has hidden, one somewhere not revealed, or one nobody in the party would see once it
-// stopped hiding (`los`, `light`, read as vision.js partyView reads them) stays unknown, and nobody in the party reacts
-// to it. Asked of a copy: the state is not touched (fix round 1 of #378, L2).
-function foundBySense(s, t, e) {
-  if (!e || e.object || t.side !== 'party' || !e.hiding || e.hidden || canSee(s, t, e) === 'no') return false;
-  const shadow = { ...e, hiding: undefined };
-  if (concealed(s.map, shadow)) return false;
-  const rule = sightRule(s);
-  if (rule === 'rooms') return true;
-  const eyes = Object.values(s.entities).filter((v) => v.side === 'party' && up(v)).map(raised), at = raised(shadow);
-  return eyes.some((v) => (rule === 'los' ? inViewOf(s.map, v, at) : canSee(s, v, at) !== 'no'));
-}
-// May `t` react to `e` by a trigger that says "that you can see": it sees it and its side knows of it (`seesFor`), or
-// its own senses find it (above). Offering or asking needs nothing more: a question about a creature the party is not
-// told of names nobody (no `by`). The finding itself is made only when the reaction is taken (`findFor`), so a
-// reaction set to `never` and one asked and declined send every player the same (fix round 1 of #378, M1).
-export const sensesFor = (s, t, e) => seesFor(s, t, e) || foundBySense(s, t, e);
-// The events of the action so far that name a creature.
-const NAMED = (x, id) => [x.id, x.actor, x.target, x.by, x.against, x.source, ...(Array.isArray(x.targets) ? x.targets : [])].includes(id);
-// `t` takes a reaction against `e`, which its own senses found: `e` stops hiding (`unhidden`, why `found`, by `t`) just
-// before the reaction, so the party is told first. What happened earlier in the action happened while the party did not
-// know of `e`, and stays told so: each earlier event naming it carries it in `unseen` (as an E23 cast marks its own,
-// casting.js; apply()'s record keeps the mark). Returns what was done, for `unfind`, or null when nothing was.
-export function findFor(s, t, e, ev) {
-  if (seesFor(s, t, e) || !foundBySense(s, t, e)) return null;
-  const marked = [], dc = e.hiding.dc;
-  for (const x of ev) {
-    if (!x || !NAMED(x, e.id) || (Array.isArray(x.unseen) && x.unseen.includes(e.id))) continue;
-    x.unseen = [...(Array.isArray(x.unseen) ? x.unseen : []), e.id];
-    marked.push(x);
-  }
-  unhide(s, e, ev, 'found', t);
-  return { e, dc, marked };
-}
-// A finding made by a reaction inside an attack or a cast. In a fight the creature does not move again before the action
-// ends, so whether the end would have found it anyway is asked now (unfind). Outside a fight the only attack or harmful
-// spell that reaches a reaction is an E23 cast (casting.js, landThenFight), which marks what the party did not know of
-// while it was cast whatever happens after: the marks stay, as that cast would have made them.
-function settleFound(s, found) { if (found && s.encounter) unfind(s, found); }
-// Would the end of the action have found this creature anyway, had it still been hiding (features.js `watch`: an enemy
-// that sees it, or, with the table rule passiveFind 'all', one whose passive Perception meets its DC and that has it in
-// view)? Then the events before the finding are told as the end of the action would have told them: the marks go.
-export function unfind(s, found) {
-  if (!found) return;
-  const h = { ...found.e, hiding: { dc: found.dc } };
-  const anyway = living(s).some((o) => {
-    if (!up(o) || !hostile(o, h)) return false;
-    if (canSee(s, o, h) !== 'no') return true;
-    if (s.settings.passiveFind !== 'all') return false;
-    const w = canSee(s, o, h, { ignoreHiding: true });
-    return w !== 'no' && passive(s, o, 'perception', w === 'dim' ? ['dim light'] : []) >= found.dc;
-  });
-  if (!anyway) return;
-  for (const x of found.marked) {
-    x.unseen = x.unseen.filter((id) => id !== found.e.id);
-    if (!x.unseen.length) delete x.unseen;
-  }
-}
 
 // `e` is casting `sp`. Anyone who would counter it (Counterspell) gets the chance, in the order
 // the table lists them, until one does. Returns the id of the creature that countered it, or null.
@@ -2243,48 +1348,6 @@ function strikeBack(s, t, e, r, ev, why) {
 
 // ---------- choices after a hit (hitchoices.js; docs/specs/on-hit.md, Decisions 1 to 3 and 5) ----------
 
-// How `e` could cast hit spell `sp` now, after a hit with `atk`: { slots: [levels that may pay], free: [features that cast it with no slot] }, both empty
-// when it cannot. A smite is a Bonus Action on the caster's own turn (`blocked`), so it is never offered on an Opportunity Attack, and one slot is spent
-// on a spell a turn (`slotsFor` reads the turn's flag), while a feature's free cast spends none. `spare` Bonus Actions are already taken by the attack.
-function hitWays(s, e, sp, atk, spare = 0) {
-  const none = { slots: [], free: [] };
-  if (!s.encounter || e.object || e.bond?.noAttack || e.form || incapacitatedBy(e) || untrainedGear(e).length) return none;
-  if (effectsOf(s).some((fx) => fx.source === e.id && fx.noSpells)) return none;
-  if (sp.def.components?.includes('v') && silentAt(s, e.pos)) return none;       // Silence: no Verbal component can be spoken there
-  if (!fitsHit(sp.def.hit.with, atk) || blocked(s, e, 'bonus') || s.encounter.budget.bonus - spare < 1) return none;
-  return {
-    slots: (e.spells ?? []).includes(sp.id) ? slotsFor(s, e, sp) : [],
-    free: freeHitCasts(e).filter((x) => x.spell.id === sp.id && (e.uses?.[x.feat.id] ?? 0) > 0).map((x) => x.feat),
-  };
-}
-
-// The choices an `attack` names ahead (`onHit`), checked before anything is spent: [{ spell, slot?, via?, on }]. A refusal refuses the attack.
-export function hitNamed(s, e, atk, list, spare = 0) {
-  if (list === undefined) return null;
-  (Array.isArray(list) && list.length <= 3) || fail('`onHit` is a list of what to do if the attack hits: [{ spell, slot?, via?, on? }].');
-  s.encounter || fail('A choice named for a hit goes with an attack on a turn in a fight.');
-  const out = [];
-  for (const c of list) {
-    (c && typeof c === 'object' && !Array.isArray(c) && Object.keys(c).every((k) => ['spell', 'slot', 'via', 'on'].includes(k))) || fail('A choice for a hit is { spell, slot?, via?, on? }.');
-    const sp = typeof c.spell === 'string' && Object.hasOwn(SPELLS, c.spell) && SPELLS[c.spell].def.hit ? SPELLS[c.spell] : fail('Name a spell that is cast right after a hit.');
-    (c.on === undefined || c.on === 'hit' || c.on === 'crit') || fail('`on` is "hit" (the default) or "crit".');
-    const ways = hitWays(s, e, sp, atk, spare);
-    if (!ways.slots.length && !ways.free.length) {
-      const why = blocked(s, e, 'bonus') || (!fitsHit(sp.def.hit.with, atk) ? `${sp.name} goes with ${sp.def.hit.with === 'melee' ? 'a Melee weapon or an Unarmed Strike' : 'a weapon'}.` : `${e.name} can't cast ${sp.name} after this hit now (it needs a Bonus Action and a spell slot not yet spent this turn).`);
-      fail(why);
-    }
-    if (c.via !== undefined) {
-      (typeof c.via === 'string' && ways.free.some((f) => f.id === c.via)) || fail(`${e.name} has no use of a feature that casts ${sp.name} that way left.`);
-      c.slot === undefined || fail('A cast through a feature uses no spell slot: leave out the slot.');
-    } else {
-      (Number.isInteger(c.slot ?? ways.slots[0]) && ways.slots.includes(c.slot ?? ways.slots[0])) || fail(ways.slots.length ? `${sp.name} can be cast with a level ${ways.slots.join(', ')} slot.` : `${e.name} has no spell slot to cast ${sp.name} with: name the feature that casts it (via).`);
-    }
-    out.push({ spell: sp.id, ...(c.via === undefined ? { slot: c.slot ?? ways.slots[0] } : { via: c.via }), on: c.on ?? 'hit' });      // no slot named: the lowest that may pay (as an instruction takes it)
-  }
-  out.length <= 1 || fail('A creature has one Bonus Action a turn: name one spell to cast after a hit.');
-  return out;
-}
-
 // Pay for and cast hit spell `sp` on `t`, `e`'s attack having hit: the Bonus Action, and a slot of level `slot` or a use of the feature `via`. A foe who sees it
 // may Counterspell it: that wastes the Bonus Action, keeps the slot (as `castSpell` does) and leaves the attack's own damage. Otherwise returns what the cast
 // adds: its scaled `steps`, to be rolled with the damage (`withHit`) or run after it. A lasting spell starts its effect (Concentration replaces the old).
@@ -2358,19 +1421,6 @@ function hitStage(s, e, t, atk, crit, ev, named) {
   return out;
 }
 
-// What a hit spell adds to the attack's damage: one part for each of its `withHit` damage steps (whose `when` holds), rolled now with `{ crit }`, so a Critical
-// Hit doubles its dice, and dealt in the same `damage()` call as the weapon's, where Resistance applies by type and Uncanny Dodge's half takes it too.
-function hitParts(s, e, t, casts, crit) {
-  const parts = [];
-  for (const k of casts) for (const st of k.steps) {
-    if (!('damage' in st) || !st.withHit) continue;
-    if (st.when && !st.when.every((tag) => judge(tag, { attacker: e, target: t }, s) === true)) continue;
-    const r = roll(s, st.damage, { crit });
-    parts.push({ amount: r.total, type: st.type, dice: r.dice, bonus: r.bonus, by: e.id, from: k.sp.name, spell: true });
-  }
-  return parts;
-}
-
 // The rest of what a hit spell does, after the damage: the steps that are not `withHit`, run on the creature hit, and the notes for what the engine did not do.
 function hitAfter(s, e, t, casts, ev) {
   for (const k of casts) {
@@ -2410,42 +1460,6 @@ export function wardCheck(s, e, t, ev, what = 'attack') {
     return true;
   }
   return false;
-}
-
-// The extra dice an imbued weapon adds to a hit (imbue.js `extrasOf`: Elemental Weapon, Flame Arrows), and the uses they spend. A use is spent by a hit, or (`per: 'attack'`) by every attack, hit or miss.
-// Returns the parts the hit adds and the parts that ran out of uses, which the caller ends once the damage is dealt.
-function spendExtras(s, e, atk0, hit, ev) {
-  const spent = [], used = [];
-  for (const x of extrasOf(s, e, atk0)) {
-    if (x.uses !== undefined) { if (!hit && x.per !== 'attack') continue; x.p.imbue.uses--; if (x.p.imbue.uses <= 0) spent.push(x.p); }
-    if (hit) used.push(x);
-  }
-  return { used, spent, left: (x) => x.p.imbue.uses };
-}
-
-// A weapon's damage dice, rolled as an attack does: counted in the action's work (effects.js `chargeDice`, as a step's are). An attack that would roll more than the work
-// allows is refused as a rule failure naming the attack, so the action changes nothing, the dice seed included, and not stopped half-way with a note (#1380). Dice `roll` will
-// not throw (a saved game or an import that never went through the checker) are refused by `roll` itself, a RuleError since #1407.
-function damageRoll(s, expr, crit, name = 'That attack') {
-  try { chargeDice(expr, crit); return roll(s, expr, { crit }); } catch (err) {
-    if (err instanceof WorkLimit) fail(`${name} would roll more than ${WORK.dice.toLocaleString('en-US')} dice, which is more than the engine allows.`);
-    throw err;
-  }
-}
-
-// The weapon's own damage roll of a hit. Savage Attacker (the feat, SRD 5.2.1 "Feats"): once per turn, on a hit with a weapon, the weapon's damage dice are rolled twice and either
-// roll is used. The engine rolls both from the seeded dice on the creature's first weapon hit of a turn and keeps the higher total: more damage is always the better choice for the
-// attacker, so nobody is asked. Which hit of a turn to save it for, and taking the lower roll, are not offered (the feat is `assist` for that). Only `atk.damage` is rolled twice (the
-// weapon's dice, doubled on a Critical Hit, and its flat bonus once), never the dice a feature or a spell adds. Not a spell's attack and not an Unarmed Strike (weapons.js `isUnarmed`),
-// which is no weapon. The roll set aside stays in the event's `dice` as `drop` faces (docs/specs/dice.md), and `notes` gets a line with both totals. Once per turn is a flag of the
-// fight's turn (cleared when any turn starts, so an Opportunity Attack on another's turn has it again); out of a fight there are no turns to count, as with Sneak Attack.
-function weaponRoll(s, e, atk, crit, notes) {
-  const first = damageRoll(s, atk.damage, crit, atk.name), key = `savage:${e.id}`;
-  if (atk.spell || isUnarmed(atk) || !first.dice.length || s.encounter?.flags[key] || !(e.feats ?? []).some((f) => f.id === 'feat-savage-attacker')) return first;
-  const second = damageRoll(s, atk.damage, crit, atk.name), [kept, aside] = second.total > first.total ? [second, first] : [first, second];
-  if (s.encounter) s.encounter.flags[key] = true;
-  notes.push(`Savage Attacker: rolled ${first.total} and ${second.total}, kept ${kept.total}`);
-  return { ...kept, dice: [...kept.dice, ...aside.dice.map((d) => ({ ...d, drop: true }))] };
 }
 
 export function resolveAttack(s, e, t, atk0, ev, extra = {}, { brutal = null, cunning = null, onHit = null } = {}) {
@@ -2496,87 +1510,6 @@ export function resolveAttack(s, e, t, atk0, ev, extra = {}, { brutal = null, cu
   if (brutal && !t.dead) strikeEffect(s, e, t, brutal, ev);
   for (const o of paid ?? []) if (o.effects && !t.dead) strikeEffect(s, e, t, o, ev);
   hitAfter(s, e, t, casts, ev);
-}
-
-// `hitWall` (docs/specs/rules-expansion.md, C2 "Build notes (hitWall)"): one attack made at a wall of the map, after the handler (attacks.js) has picked it, checked its reach and
-// taken what the attack costs. `picked` is world.js `pickWall`. A panel (a wall with `hp` and `ac`, from Wall of Stone) is rolled against: the attacker's own Advantage, Disadvantage and
-// bonuses apply and nothing of a target does (the stand-in has no condition, trait or cover; world.js `wallActor`); a hit rolls damage as an attack does, Poison and Psychic do nothing, the
-// rest lowers `hp`, and 0 removes the wall by the map's own `unwall` edit. Any other wall has no Armor Class to roll against: the roll and the damage are made and told, the DM judges
-// it (`manual`), and the map is not changed. `more`: damage the attack deals besides `atk.damage`, [{ damage, type }]; `left`: what of the attack the engine did not apply (text for the DM).
-export function strikeWall(s, e, atk0, picked, ev, { more = [], left = [] } = {}) {
-  const w = picked.wall, panel = !!w && Number.isInteger(w.hp) && Number.isInteger(w.ac) && w.hp > 0;
-  const stand = wallActor(panel ? w : { hp: 0, maxHp: 0, ac: undefined }, e.pos);
-  endWards(s, ev, e.id, `${e.name} made an attack roll`);
-  const atk0b = armed(s, e, atk0), atk = atk0b.alt ? { ...atk0b, dtype: bestType(s, stand, [atk0b.dtype, ...atk0b.alt]) } : atk0b;
-  if (!Number.isFinite(atk.bonus)) {
-    ev.push({ type: 'manual', actor: e.id, name: atk.name, partial: true, text: `${atk.name} has no attack bonus the engine can use, so the roll at the wall was not made. The DM rolls it.` });
-    return { hit: false, crit: false };
-  }
-  const ranged = atk.type === 'ranged', sit = { attacker: e, target: stand, ranged, spell: !!atk.spell, opportunity: false, ...(atk.abil ? { str: atk.abil === 'str', ability: atk.abil } : atk.spell ? { str: false } : {}) };
-  const mine = modifiers(s, e, 'attack.roll', sit, 'attacker'), adv = [...mine.advantage], dis = [...mine.disadvantage];
-  if (ranged && picked.feet > atk.range[0]) dis.push('long range');
-  if (ranged && living(s).some((o) => up(o) && hostile(o, e) && !incapacitated(o) && apart(s, o, e) <= 1 && canSee(s, o, e) !== 'no')) dis.push('enemy within 5 ft');
-  // Underwater Combat (rolls.js `underwaterWeapon`): judged by the attacker alone; a wall is under nothing.
-  const water = underwaterWeapon(s, e, atk, picked.feet / FT, false), miss = water.miss;
-  if (water.dis) dis.push(water.dis);
-  const heavy = heavyWeak(e, atk);
-  if (heavy) dis.push(heavy);
-  const grant = grantNow(e);                                                         // the DM's `adv` (rolls.js `withGrant`)
-  if (grant) (grant.mode === 'advantage' ? adv : dis).push(grant.label);
-  const mode = adv.length && !dis.length ? 'adv' : dis.length && !adv.length ? 'dis' : 'normal';
-  unhide(s, e, ev, 'attack');                                                        // an attack roll gives away where it is
-  // Luck (docs/specs/species.md, S11; rolls.js `d20`): a 1 on a d20 of the attack roll of a creature that has it is rolled again, and the new roll is used.
-  const luck = [];
-  let r1 = d20(s, e, luck), r2 = mode === 'normal' ? null : d20(s, e, luck);
-  const pick = () => (mode === 'adv' ? Math.max(r1, r2) : mode === 'dis' ? Math.min(r1, r2) : r1);
-  let nat = pick();
-  const extra = rollDice(s, mine.dice), bonus = atk.bonus + mine.add + extra.total;
-  let critRoll = nat === 20 || (!atk.spell && e.critOn && nat >= e.critOn);
-  let hit = panel ? !miss && nat !== 1 && (critRoll || nat + bonus >= w.ac) : undefined, lift = null;
-  // Heroic Inspiration (#1319), as `rollToHit` offers it: before a die is added. A wall with no Armor Class has nothing to miss, so `always` leaves its roll.
-  if (e.inspired && !miss) {
-    const h = inspireReroll(s, e, ev, { kind: 'attack', r: [r1, r2], mode, total: nat + bonus, fails: panel && !hit, luck });
-    if (h) {
-      [r1, r2] = h.r; nat = pick();
-      critRoll = nat === 20 || (!atk.spell && e.critOn && nat >= e.critOn);
-      if (panel) hit = nat !== 1 && (critRoll || nat + bonus >= w.ac);
-    }
-  }
-  if (panel && !hit && !miss && nat !== 1) { lift = rescue(s, e, 'attack.roll', w.ac - (nat + bonus), ev); if (lift?.success) hit = true; }
-  const total = nat + bonus + (lift?.add ?? 0), crit = miss ? false : panel ? !!(hit && critRoll) : !!critRoll;
-  ev.push({ type: 'attack', actor: e.id, target: null, wall: true, name: atk.name, rolls: r2 ? [r1, r2] : [r1], nat, total, ...(luck.length ? { luck } : {}), ...(panel ? { ac: w.ac, hit, crit } : { crit }), mode,
-    why: miss ? [miss] : mode === 'adv' ? adv : mode === 'dis' ? dis : [], ...(lift ? { rescued: { name: lift.name, dice: lift.dice, add: lift.add } } : {}), ...(extra.extra.length ? { extra: extra.extra } : {}),
-    dice: [...d20Faces(r1, r2, nat), ...extra.dice], bonus: atk.bonus + mine.add });
-  useUp(s, ev, mine.used);
-  endActs(s, ev, e.id, `${e.name} made an attack roll`);
-  if (s.encounter) s.encounter.flags[`attacked:${e.id}`] = true;
-  // An imbued weapon's extra dice (imbue.js `extrasOf`) and their uses, as a hit on a creature has them (#1054, T128 (2)). A wall with no Armor Class is never rolled against, so its damage is rolled and counts as a hit.
-  const boost = spendExtras(s, e, atk0, miss ? false : panel ? !!hit : true, ev);
-  if (miss) { useUp(s, ev, boost.spent); return { hit: panel ? false : undefined, crit: false }; }                  // under water, beyond the weapon's normal range: no roll can hit
-  if (panel && !hit) { useUp(s, ev, boost.spent); return { hit, crit: false }; }
-  // Damage as an attack rolls it (a critical hit doubles the dice), what its features add (`dealt`), then what the wall takes.
-  const savage = [], rs = [weaponRoll(s, e, atk, crit, savage)];
-  if (savage.length) ev.push({ type: 'note', id: e.id, text: savage.join(', ') });
-  if (atk.bonusOnAdv && mode === 'adv') rs.push(roll(s, atk.bonusOnAdv, { crit }));
-  const unarmed = isUnarmed(atk), r = together(...rs);
-  const extras = boost.used.map((x) => { const y = roll(s, x.dice, { crit }); return { amount: y.total, type: x.type, dice: y.dice, bonus: y.bonus, by: e.id }; });
-  if (boost.used.length) ev.push({ type: 'note', id: e.id, text: boost.used.map((x) => `${x.name}: +${x.dice} ${x.type}${x.uses !== undefined ? ` (${Math.max(0, boost.left(x))} left)` : ''}`).join(', ') });
-  const parts = dealt(s, e, stand, [{ amount: r.total, type: atk.dtype, dice: r.dice, bonus: r.bonus, by: e.id }, ...extras, ...more.map((m) => { const x = roll(s, m.damage, { crit }); return { amount: x.total, type: m.type, dice: x.dice, bonus: x.bonus, by: e.id }; })],
-    { hit: true, weapon: !atk.spell && !unarmed, unarmed, ranged, ...(atk.abil ? { str: atk.abil === 'str' } : {}) }, crit);
-  const told = parts.filter((p) => p.amount > 0).map((p) => `${p.amount} ${p.type}`).join(' and ') || '0';
-  useUp(s, ev, boost.spent);                                                         // the last use of an imbue's extra dice is spent with this hit
-  if (!panel) {
-    ev.push({ type: 'manual', actor: e.id, name: atk.name, partial: true, text: `${e.name} attacked a wall with ${atk.name}: ${total} to hit${crit ? ' (a natural critical)' : ''}, ${told} damage${crit ? ', critical dice' : ''} if it hurts it. This wall has no Armor Class or Hit Points on the map, so the engine does not know what it is made of or whether the attack touches it. The DM judges it; nothing was changed.${left.length ? ` ${left.join(' ')}` : ''}` });
-    return { hit: undefined, crit };
-  }
-  const taken = parts.reduce((n, p) => n + (stand.immune.includes(p.type) ? 0 : p.amount), 0);
-  // The wall's record is replaced, never written to: `apply()` keeps the terrain (`map.walls`) by reference for its restore copy unless the action is in TERRAIN_ACTIONS (engine.js).
-  const hp = Math.max(0, w.hp - taken);
-  if (taken > 0) s.map = { ...s.map, walls: s.map.walls.map((x) => (x.id === w.id ? { ...x, hp } : x)) };
-  ev.push({ type: 'note', id: e.id, text: taken > 0 ? `${atk.name} hits the wall: ${taken} damage` : `${atk.name} hits the wall and does nothing to it` });
-  if (left.length) ev.push({ type: 'manual', actor: e.id, name: atk.name, partial: true, text: left.join(' ') });
-  if (hp <= 0) editMap(s, [{ op: 'unwall', id: w.id }], ev, { footing: false });
-  return { hit, crit };
 }
 
 // The Shove option of an Unarmed Strike (SRD "Unarmed Strike", Shove; docs/specs/grapple-shove.md, Decision 1): no attack roll, so
@@ -2634,15 +1567,6 @@ export function strikeEffect(s, e, t, o, ev) {
   else if (fx && !fx.parts.length) endEffect(s, ev, fx, 'it took no hold');
 }
 
-// A creature's action has no save DC of its own (a spell has the caster's): a condition or a modifier it puts on that ends on a
-// repeated save is rolled against the entry's `ends.dc` if it has one, else the DC of the save that put it on (the SRD's "repeats
-// the save": the same DC). Written on the action's own copy of its steps, so the entry is not changed. The innermost save wins.
-function endingsTakeSaveDc(steps) {
-  const saves = [];
-  walkSteps(steps, (st) => { if ('save' in st && Number.isInteger(st.dc)) saves.push(st); });
-  for (const sv of saves.reverse()) walkSteps([sv], (st) => { if (st.ends?.on === 'save' && st.ends.dc === undefined) st.ends.dc = sv.dc; });
-}
-
 // Run an action's effect steps against its targets. Costs are the caller's. `tag` marks the
 // attack event (an Opportunity Attack).
 export function runAction(s, e, def, targets, hexes, origin, ev, tag = null) {
@@ -2663,164 +1587,7 @@ export function runAction(s, e, def, targets, hexes, origin, ev, tag = null) {
   if (fx) settle(s, ev, fx, targets ?? []);
 }
 
-// ---------- companions leaving the map (docs/specs/companions.md, Decision 4) ----------
-
-// What a bonded creature carried stays where it was (SRD Find Familiar: "leaves behind anything it was
-// wearing or carrying"): its gear by name, and any magic items on a sheet, go onto the pile in its cell
-// (or a new one), past PILE_MAX if need be, so nothing is lost and nothing is made twice. With nothing
-// at all under it, the DM is told what it carried.
-// One the party did not know of leaves them as `drop` does for such a creature: on a pile of its own, marked
-// `by` it (world.js, pileOpen), and `left`, since it is gone and the party can never come to know of it:
-// `seePiles` keeps such a pile the DM's (they open it, with the map editor, when the party finds it), and so
-// every pile it dropped unseen before. Players are told nothing: their view is as if it had simply died
-// unseen with nothing on it (review of #313, M1).
-function leaveGear(s, e, ev, unseen, went = 'vanished') {
-  if (unseen) for (const o of s.map.objects) if (isPile(o) && o.by === e.id) o.left = true;
-  const items = [...(Array.isArray(e.gear) ? e.gear : []).map((g) => ({ name: String(g) })),
-    ...(Array.isArray(e.sheet?.items) ? e.sheet.items : []).filter((x) => x && typeof x === 'object').map(({ id: _k, equipped: _q, attuned: _a, ...spec }) => spec)];
-  if (!items.length) return;
-  const sf = under(s.map, e.pos);
-  if (!sf) {
-    ev.push({ type: 'manual', actor: e.id, name: e.name, partial: true, text: `${e.name} ${went} with nothing under it. What it carried is the DM's to place: ${items.map((x) => x.name ?? CONTENT.items[x.item]?.name ?? x.item).join(', ')}.` });
-    return;
-  }
-  const by = unseen ? e.id : null;
-  let o = pileAt(s, sf.level.id, e.pos, by);
-  const placed = !o;
-  if (!o) {
-    o = { id: pileId(s, sf.level.id, e.pos, by), def: 'pile', level: sf.level.id, at: { q: e.pos.q, r: e.pos.r }, state: CONTENT.objects.pile.initial, contents: [], ...(by ? { by, left: true } : {}) };
-    s.map.objects.push(o);
-  }
-  if (!Array.isArray(o.contents)) o.contents = [];
-  for (const x of items) {
-    let n = 1;
-    while (o.contents.some((y) => y?.id === `c${n}`)) n++;
-    o.contents.push({ id: `c${n}`, ...x });
-  }
-  // Seen by the party, `seen` lets the line reach them though the creature is gone (view.js, `object`).
-  ev.push({ type: 'object', object: o.id, name: objectName(o), state: o.state, stateName: CONTENT.objects.pile.states[o.state]?.name, actor: e.id, verb: 'drop', ...(placed ? { placed: true } : {}) });
-  if (unseen) ev.push({ type: 'manual', actor: e.id, name: e.name, partial: true,
-    text: `${e.name} ${went} where the party could not see it. What it carried (${items.map((x) => x.name ?? CONTENT.items[x.item]?.name ?? x.item).join(', ')}) lies in ${o.id}, which only you see: when the party finds it, open it to them with the map editor: the pile without \`by\` or \`left\`, and with the id of the cell's own pile (\`pile-<level>-<q>_<r>\`, no \`-h\`), or onto that pile if there is one.` });
-}
-
-// What a companion the party could see leaves undone ends with it. A part on it, or one that was to end with
-// a turn of its (`ends.who`: "until the end of its next turn"), ends: that turn will not come (review of #313,
-// L7). A condition it put on another with no lasting effect behind it: a grapple ends, since there is nobody
-// left to hold on (SRD Grappled); any other loses the name of a creature that is no longer there, and the DM
-// is told it is theirs to end (L3).
-function settleSeen(s, e, ev, went = 'vanished') {
-  const name = e.name, its = (p) => !p.ended && (p.target === e.id || p.ends?.who === e.id);
-  LEAVING.add(e.id);
-  try {
-    for (const fx of [...effectsOf(s)]) {
-      if (fx.source === e.id) { endEffect(s, ev, fx, `${name} ${went}`); continue; }
-      const on = fx.parts.filter(its);
-      if (!on.length) continue;
-      if (fx.parts.every((p) => p.ended || its(p))) endEffect(s, ev, fx, `${name} ${went}`);
-      else useUp(s, ev, on);
-    }
-  } finally { LEAVING.delete(e.id); }
-  for (const x of Object.values(s.entities)) {
-    if (x.id === e.id || !x.cond) continue;
-    for (const [c, v] of Object.entries(x.cond)) {
-      if (v?.source !== e.id || v.effect !== undefined) continue;
-      if ((c === 'grappled' && Array.isArray(v.holds)) || tiedTo(v).includes(e.id)) continue;      // holds, and what ends with them: below
-      if (c === 'grappled') { delete x.cond[c]; ev.push({ type: 'condEnd', id: x.id, cond: c }); continue; }
-      delete v.source;
-      ev.push({ type: 'manual', actor: null, name, partial: true, text: `${x.name} is still ${conditionName(c)} from ${name}, which has ${went === 'vanished' ? 'vanished' : 'gone'}. Whether that ends is the DM's.` });
-    }
-  }
-  // A grapple it held ends, and only that one: the creature may be held by another too (docs/specs/grapple-shove.md, Decision 3).
-  for (const { t } of holdsOf(s, e)) endHold(s, t, e.id, 'gone', ev);
-}
-
 // ---------- grapples (docs/specs/grapple-shove.md, Decisions 2 and 3) ----------
-// One hold on `t`, the one `by` has, ends: it leaves the list, `source` names the first hold left, and the Grappled condition
-// goes when none is left (`condEnd` with `by` and `why`), or stays (`holdEnd`). A condition tied to the hold (`grapple: by`, a
-// stat block's "Restrained until the grapple ends") ends with it. `why`: 'escaped', 'released', 'incapacitated', 'distance', 'gone'.
-// The grapples that hold a `whileHeld` condition: `grapples` (every grappler's id); an older entry has a single `grapple`.
-const tiedTo = (v) => (Array.isArray(v?.grapples) ? v.grapples : typeof v?.grapple === 'string' ? [v.grapple] : []);
-// The last grapple a `whileHeld` condition was tied to is over: a live lasting effect's part for it on the creature holds it now (`alsoHeld`), so it is pointed at that effect and stays (true); else it goes (false; #1185).
-function tieEnds(s, t, c) {
-  const next = nextHolder(s, t, c);
-  if (next) passOn(t, c, next); else delete t.cond[c];
-  return !!next;
-}
-export function endHold(s, t, by, why, ev) {
-  const g = t.cond.grappled;
-  if (!Array.isArray(g?.holds) || !g.holds.some((h) => h.by === by)) return false;
-  g.holds = g.holds.filter((h) => h.by !== by);
-  if (g.holds.length) { g.source = g.holds[0].by; ev.push({ type: 'holdEnd', id: t.id, by, why }); }
-  else { delete t.cond.grappled; ev.push({ type: 'condEnd', id: t.id, cond: 'grappled', by, why }); }
-  for (const [c, v] of Object.entries(t.cond)) {
-    const list = tiedTo(v);
-    if (!list.includes(by)) continue;
-    const rest = list.filter((x) => x !== by);
-    if (rest.length) { v.grapples = rest; delete v.grapple; if (v.effect === undefined && v.source !== undefined && !rest.includes(v.source)) v.source = rest[0]; }       // another grapple still holds it: `source` follows
-    else if (!tieEnds(s, t, c)) ev.push({ type: 'condEnd', id: t.id, cond: c, by, why });
-  }
-  return true;
-}
-// A creature's hold put on by a condition step with `escape` (docs/specs/grapple-shove.md, Decision 7): `e` is the grappler, `src` the
-// action running (its id is the part that holds, its reach or range the hold's range), `step` the Grappled step. A target above
-// `largest` is not grappled, and nothing is said. One part holds `holds` creatures (1 if left out): while it holds that many it
-// holds no other (`takeAction` refuses the action; this is for a way round it, an Opportunity Attack).
-function hold(s, e, t, src, step, ev) {
-  if (step.largest && rank(t) > rank({ size: step.largest })) return;
-  const part = src.action ?? src.name, mine = holdsOf(s, e).filter((x) => x.hold.with === part);
-  if (!mine.some((x) => x.t.id === t.id) && mine.length >= (step.holds ?? 1)) {
-    return ev.push({ type: 'note', id: e.id, text: `${src.name} already holds ${mine.length === 1 ? mine[0].t.name : `${mine.length} creatures`}, so it can't hold ${t.name} too` });
-  }
-  grip(s, t, { by: e.id, with: part, escape: step.escape, range: src.range ?? src.reach ?? 5, ...(step.escapeDis ? { escapeDis: true } : {}) }, ev);
-}
-// A condition of the same action that lasts only as long as the grapple (`whileHeld`: the Restrained of a kraken's Tentacle): it goes on
-// only if `e` holds `t`, is tied to that hold (`grapple`), and ends with it (`endHold`). One `t` already has is left as it was.
-function heldCondition(s, e, t, step, f, ev) {
-  if (!(t.cond.grappled?.holds ?? []).some((h) => h.by === e.id)) return;
-  const was = t.cond[step.condition];
-  if (was) {                                                                          // from another grapple: this one holds it too; from another source: untagged, left alone
-    const list = tiedTo(was);
-    if (list.length && !list.includes(e.id)) { was.grapples = [...list, e.id]; delete was.grapple; }
-    // Held by a lasting effect (a spell's Restrained): this grapple is a second holder beside it, and `source` and `effect` stay as they were (#1192); `endPart` leaves it when the effect's part ends.
-    else if (!list.length && was.effect !== undefined && step.condition !== 'grappled') was.grapples = [e.id];
-    return;
-  }
-  condition(s, t, step.condition, ev, f, step, undefined, true);
-  if (!t.cond[step.condition]) return;
-  t.cond[step.condition].grapples = [e.id];
-  const also = CONTENT.conditions[step.condition]?.also;
-  if (also) ev.push({ type: 'manual', actor: e.id, name: f.src.name, partial: true, text: `${t.name} is ${conditionName(step.condition)}. The engine applies what it can; the DM applies the rest: ${also}` });
-}
-// What the DM is told when a hold ends by distance: what moved the two apart. A grappler's own walk never ends a hold, for it drags
-// (movement.js); so it is a teleport, or a push, a fall or the DM's placing, said for what it was.
-function holdNote(s, g, t, h, ev) {
-  const what = ev.some((x) => x.type === 'moved' && x.id === g.id && x.teleport) ? `${g.name} teleported away from ${t.name}` : `${g.name} and ${t.name} are now more than ${h.range} ft apart`;
-  ev.push({ type: 'note', id: t.id, text: `${what}, so the grapple ended` });
-}
-// After every action (engine.js, apply, beside settleBonds): every hold whose grappler is gone from the map, is dead, down or
-// Incapacitated (any condition that includes it), or is farther from the held creature than the hold's range, ends (SRD
-// "Grappling", Ending a Grapple). A pass after the action cannot miss a way of moving (a push, a teleport, a fall). A condition
-// tied to a hold that is no longer there (the DM took the Grappled condition off) ends too. In the order the creatures are kept.
-export function settleHolds(s, ev) {
-  for (const t of Object.values(s.entities)) {
-    for (const h of [...(t.cond?.grappled?.holds ?? [])]) {
-      const g = Object.hasOwn(s.entities, h.by) ? s.entities[h.by] : null;
-      // A dead creature is held by no one (a removed one takes its holds with it): the hold ends, and the hand is free.
-      const why = t.dead ? 'released' : !g ? 'gone' : g.dead || !up(g) || incapacitated(g) ? 'incapacitated' : apart(s, g, t) * FT > h.range ? 'distance' : null;
-      if (!why) continue;
-      endHold(s, t, h.by, why, ev);
-      if (why === 'distance') holdNote(s, g, t, h, ev);
-    }
-    for (const [c, v] of Object.entries(t.cond ?? {})) {
-      const list = tiedTo(v);
-      if (!list.length) continue;
-      const live = list.filter((id) => (t.cond.grappled?.holds ?? []).some((h) => h.by === id));
-      if (live.length === list.length) continue;
-      if (live.length) { v.grapples = live; delete v.grapple; if (v.effect === undefined && v.source !== undefined && !live.includes(v.source)) v.source = live[0]; continue; }
-      if (!tieEnds(s, t, c)) ev.push({ type: 'condEnd', id: t.id, cond: c, by: list[0], why: 'released' });
-    }
-  }
-}
 // A bonded creature leaves the map: `why` is 'hp0' (it dropped to 0 Hit Points and its bond says it
 // vanishes), 'ended' (the lasting effect that kept it ended), 'master' (its master died), 'rest' (its master
 // finished a Long Rest, rests.js), 'leash' (it ended too far from its master), 'dismissed', and in a later
@@ -2870,38 +1637,6 @@ export function vanish(s, e, why, ev, knew = true) {
   if (s.encounter && theirs) advanceTurn(s, ev);
 }
 
-// A companion the party could not see (round 3 of the review of #313, N2). Taking its record away would
-// change what it did as an unseen creature's death never does: a zone it left would lose its caster and stop
-// working, conditions and effects would point at nothing, its turn would pass at once. So it stays in the
-// state as what such a death leaves: dead, at 0 Hit Points, hidden by the DM's switch for good (`vanished`
-// marks it: `reveal` refuses it, settleBonds passes it by), in the fight order as the dead are (skipped, and
-// its turn, if it is going on, waits for the DM as a dead creature's does). Only what it carried leaves it,
-// onto a pile players are not sent (leaveGear). Everything it did goes on as after any death; the DM is told
-// what is left, to end by hand, and may `remove` the record when nothing of it is needed.
-function vanishUnseen(s, e, why, ev) {
-  const name = e.name, left = [], kind = e.bond?.kind;
-  // The husk is no one's companion: it does not count toward its master's companions (BOND_MAX, and a master
-  // can't itself be bonded while it has any), and it is what any unseen death leaves (review of #313, round 4, L2).
-  delete e.bond;
-  leaveGear(s, e, ev, true);
-  e.gear = [];
-  if (Array.isArray(e.sheet?.items)) { e.sheet.items = []; delete e.sheet.attuning; }
-  if (!e.dead) { e.hp = 0; e.dead = true; concentrationLost(s, ev, e, `${name} vanished`); }      // gone, not killed: no `died`
-  e.hidden = true;
-  e.vanished = why;
-  for (const fx of effectsOf(s)) {
-    if (fx.source === e.id) left.push(`${fx.name} (its own)`);
-    else if (fx.parts.some((p) => !p.ended && (p.target === e.id || p.ends?.who === e.id))) left.push(`${fx.name} (a part on it, or ending with its turn)`);
-  }
-  for (const x of Object.values(s.entities)) for (const [c, v] of Object.entries(x.cond ?? {})) if (x.id !== e.id && v?.source === e.id) left.push(`${x.name} is ${conditionName(c)} from it`);
-  ev.push({ type: 'vanished', id: e.id, name, why });
-  ev.push({ type: 'manual', actor: null, name, partial: true,
-    text: `${name} vanished where the party could not see it. So that the party learns nothing it could not, its record stays, dead and hidden, and what it did goes on as after a death${left.length ? `: ${left.join('; ')}` : ''}. End what should end (endEffect, condition) when the party could know, and remove ${name} when nothing of it is needed.${inFight(s, e.id) ? ` If this fight is won, ${name} counts toward its XP as any death does, unless you untick it.` : ''}` });
-  if (why === 'hp0' && kind === 'object')
-    ev.push({ type: 'manual', actor: null, name, partial: true, text: `${name} reverts to the object it was. The damage that took it past 0 carries over to that object: the DM's to apply.` });
-  checkEnd(s, ev);
-}
-
 // A weapon changed for a while (imbue.js) that its creature no longer has a record for (put away, a remake without it, the creature gone) is not changed any more
 // ("The spell ends early if ... you let go of the weapon"; Sacred Weapon: "if you aren't carrying the weapon"). Run with the settle pass after every action.
 export function settleImbue(s, ev) {
@@ -2945,120 +1680,7 @@ export function settleBonds(s, ev) {
   followMasters(s, true);
 }
 
-// The 24 hours of control of a creature raised from a corpse ran out (Decision 7; owner's question 5; stage C5b): the
-// bond ends, the creature stays where it is, and it "stops obeying any command you've given it": no longer its
-// master's, a foe the DM plays. That happens in the middle of a fight too (the SRD gives it no choice), where it keeps
-// its place in the order. The DM is told (`manual`, the DM's alone); the party's own caster's player is told that it
-// no longer obeys, which they would know (the control is the caster's own); nothing reaches players of a foe's. One
-// that is dead by then is only freed: a corpse has nothing to obey.
-function lapse(s, e, m, ev) {
-  const from = e.bond.to, src = SPELLS[e.bond.source]?.name ?? 'the spell', was = e.side, mine = !!m && m.side === 'party';
-  delete e.bond;
-  ev.push({ type: 'unbonded', id: e.id, from, why: 'lapsed' });
-  if (e.dead) return;
-  if (was !== 'foe') {
-    if (e.follow) unfollow(s, e, ev);
-    for (const x of Object.values(s.entities)) if (x.follow === e.id) unfollow(s, x, ev);
-    e.side = 'foe';
-  }
-  const who = m?.name ?? 'its master';
-  if (mine) ev.push({ type: 'manual', actor: m.id, name: src, text: `${e.name} no longer obeys ${who}: ${src}'s 24 hours of control are over.` });
-  ev.push({ type: 'manual', actor: null, name: src, partial: true,
-    text: `${e.name} is no longer under ${who}'s control: ${src}'s 24 hours ran out without the spell being cast on it again. It obeys no command and ${was === 'foe' ? 'is the DM\'s to play as it likes' : 'has joined the foes, the DM\'s to play'}.` });
-  // A new foe in a fight going on: whether the fight still stands is settled now, not at the next action. (A party
-  // creature that is not a character does not keep the party standing, partyOf, so this can only keep a fight going.)
-  checkEnd(s, ev);
-}
-
 // ---------- the summon step (docs/specs/companions.md, Decision 2; stage C3) ----------
-
-// How many creatures a step's `count` (or `reassert`) gives at spell level `slot`: a whole number, or { slot, base, above }.
-export const summonCount = (c, slot) => (c === undefined ? 1 : Number.isInteger(c) ? c : (c.base ?? 0) + c.slot * (slot - (c.above ?? 0)));
-// What `on: 'corpse'` works on (Decision 7; both SRD spells that raise corpses, Animate Dead and Create Undead, say the
-// same): the corpse of a Medium or Small Humanoid. Control lasts 24 hours.
-export const CORPSE = { sizes: ['small', 'medium'], type: 'humanoid', control: '24 hours' };
-
-// What a summon step makes, for its master `m` and the choices `pick` ({ variant?, type?, form? }) at spell level
-// `slot` with the master's numbers `caster`: { tplId, record, type, name }. The cast checked all of it.
-export function summonMade(step, pick, slot, caster) {
-  if (step.forms !== undefined) {
-    const m = CONTENT.monsters[pick.form];
-    return { tplId: pick.form, record: MONSTERS[pick.form], type: pick.type ?? m.type, name: m.name };
-  }
-  if (CONTENT.summons[step.summon]) {
-    const t = summonTemplate(step.summon, { slot, caster, ...(pick.variant !== undefined ? { variant: pick.variant } : {}), ...(pick.type !== undefined ? { type: pick.type } : {}) });
-    return { tplId: step.summon, record: t.record, type: t.type, name: t.name };
-  }
-  const m = CONTENT.monsters[step.summon];
-  return { tplId: step.summon, record: MONSTERS[step.summon], type: pick.type ?? m.type, name: m.name };
-}
-// `over` (Phantom Steed's Speed 100): its speeds replaced on the made record.
-function overRecord(record, over) {
-  if (!over?.speed) return record;
-  const r = structuredClone(record);
-  for (const [k, v] of Object.entries(over.speed)) { if (k === 'walk') r.speed = v; else (r.speeds ??= {})[k] = v; }
-  return r;
-}
-// A summon cast with no `summon` field (engine/casting.js, summonFor; #332): nothing is made. The DM is told what
-// this casting would make and with which numbers (each choice of the block baked at this level with the master's
-// numbers, as the step would bake it), where it may go and how to add it. That line is the DM's alone (`partial`): the
-// numbers are the block's. The player's own line says only that the DM adds what it summons (#331 review, M1/M2).
-const signed = (n) => (n >= 0 ? `+${n}` : `${n}`);
-const or = (xs) => (xs.length < 2 ? xs.join('') : `${xs.slice(0, -1).join(', ')} or ${xs[xs.length - 1]}`);
-const an = (w) => `${/^[aeiou]/i.test(w) ? 'an' : 'a'} ${w}`;
-function summonHandOver(s, m, step, src, ev) {
-  const { slot, caster, count } = src.summon, block = !!CONTENT.summons[step.summon], def = SPELLS[src.spell]?.def;
-  const cap = (w) => `${w[0].toUpperCase()}${w.slice(1)}`;
-  // The numbers `spawn` gives: a block baked for this casting, or the pack monster as it is (`over`, a Speed the spell
-  // replaces, is not something `spawn` or any DM tool sets, so it is said apart).
-  const core = (made) => {
-    const r = made.record, moves = Object.entries(r.speeds ?? {}).map(([k, v]) => `${cap(k)} ${v} ft.`);
-    return `${made.name} (AC ${r.ac}, ${r.hp} Hit Points, Speed ${[`${r.speed} ft.`, ...moves].join(', ')}`;
-  };
-  let what, over = '', single = false;
-  if (step.forms !== undefined) {
-    what = Array.isArray(step.forms) ? or(step.forms.map((f) => CONTENT.monsters[f]?.name ?? f)) : `any ${step.forms.type} of Challenge Rating ${step.forms.cr}`;
-  } else {
-    // Picks that bake to the same numbers are listed once, with every size or creature type they cover (Draconic
-    // Spirit's five breath types; Animated Object's Tiny, Small and Medium; the steed's three creature types).
-    const groups = new Map();
-    for (const variant of step.variants ?? [undefined]) for (const type of (block ? step.types : null) ?? [undefined]) {
-      const pick = { ...(variant !== undefined ? { variant } : {}), ...(type !== undefined ? { type } : {}) };
-      const made = summonMade(step, pick, slot, caster), key = core(made), g = groups.get(key) ?? { sizes: [], types: [] };
-      if (!g.sizes.includes(made.record.size)) g.sizes.push(made.record.size);
-      if (type !== undefined) g.types.push(type);
-      groups.set(key, g);
-    }
-    what = or([...groups].map(([key, g]) => `${key.replace(' (AC', g.types.length ? ` as a ${or(g.types)} (AC` : ' (AC')}, ${or(g.sizes.map(cap))})`));
-    single = groups.size === 1 && !!step.variants;
-    const o = step.over?.speed;
-    if (o && !block) over = ` The spell gives it Speed ${or(Object.entries(o).map(([k, v]) => `${k === 'walk' ? '' : `${k} `}${v} ft.`))}, which \`spawn\` does not set: the DM notes that by hand.`;
-  }
-  const choose = step.forms !== undefined || step.variants || (block && step.types);
-  const objects = step.summon === 'animated-object';
-  const types = step.types && !block ? `, of a creature type the caster picks (${or(step.types)}; \`spawn\` takes no creature type for a pack monster, so the DM notes the type by hand)` : '';
-  const picked = single ? ` The caster's pick (${or(step.variants)}) changes none of these numbers; it is in the block's text.` : '';
-  const numbers = block ? ` Its numbers are baked from ${m.name}'s: spell attack ${signed(caster.attack)}, spell save DC ${caster.dc}, Proficiency Bonus ${signed(caster.pb)}.${picked}` : '';
-  const spawn = block ? `spawn with monster ${step.summon}, slot ${slot}${step.variants ? ', the variant' : ''}${step.types ? ', kind (its creature type)' : ''} and caster ${m.id}`
-    : `spawn with the monster${step.forms !== undefined ? ' picked' : ` ${step.summon}`}`;
-  const rest = (def?.effects ?? []).some((x) => !('summon' in x) && !('manual' in x)) ? ` The rest of ${src.name} that needs no creature, such as a Resistance it gives ${m.name}, was applied as usual.` : '';
-  const tier = def && def.tier !== 'auto' ? ` ${def.text}` : '';
-  const adds = objects ? `up to ${Math.max(caster.mod, 0)} objects (a Large counts as two, a Huge as three), of the size the caster picks`
-    : count === 1 ? `the creature${choose ? ' the caster picks' : ''}` : `${count} creatures${choose ? ', of the kind the caster picks' : ''}`;
-  const b = step.bond ?? {};
-  // One per master (C5c): what the casting does to the one the master has, which the cast with picks would have done.
-  const olds = (src.summon.had ?? []).map((id) => s.entities[id]?.name ?? m.pocket?.[id]?.name ?? id);
-  const had = !olds.length ? '' : step.one === 'reform'
-    ? ` ${m.name} already has ${olds[0]}: by the spell it takes the new form instead, where it is. The cast with \`summon: { form, type }\` (no space) does that; or the DM edits it.`
-    : ` ${m.name} already has ${or(olds)}: by the spell the new one replaces it. The cast with picks does that; by hand the DM removes the old one.`;
-  // Players are told only that the DM has something to add: no numbers, and nothing that says a creature exists.
-  // (A hidden caster's line is dropped by the view, as any manual line of a creature the party does not know of.)
-  ev.push({ type: 'manual', actor: m.id, name: src.name, text: `${src.name}: the DM adds what it summons.` });
-  ev.push({ type: 'manual', actor: m.id, name: src.name, partial: true,
-    text: `${src.name} was cast at level ${slot} with nothing picked for the engine to summon, so it made nothing. The DM adds ${adds}: ${what}${types}.${over}${numbers}`
-      + ` ${count === 1 && !objects ? 'It goes' : 'Each goes'} in an unoccupied space within ${src.range} ft. that ${m.name} can see (inside the arena in a fight). The DM's ${spawn} makes ${count === 1 && !objects ? 'it' : 'each'}; bond ${count === 1 && !objects ? 'it' : 'each'} to ${m.name} as ${an(b.kind ?? 'companion')}${b.turn ? ` with turn ${b.turn}` : ''}.`
-      + `${src.fx ? ` A creature added so is not kept by the spell: the DM removes it when ${src.name} ends.` : ''}${had}${rest}${tier}` });
-}
 
 // Make the creatures `src.summon` names (checked when the spell was cast, engine/casting.js): each an ordinary
 // creature from the baked block or the pack monster, on its master's side, with a bond to it. One made by a
@@ -3098,83 +1720,8 @@ function summon(s, m, step, src, ev) {
   }
 }
 
-// Investment of the Chain Master (docs/specs/companions.md, C9c): the casting's choices baked into the creature it made or
-// reformed (summons.js, investIn). A caster with the feature who left the choices out (a client with no chooser for them yet)
-// gets the creature as the spell alone makes it, and the DM is told what the feature would have given.
-function invested(m, e, pick, ev) {
-  if (pick.invest) investIn(e, pick.invest, pick.caster.dc);
-  if (!pick.uninvested) return;
-  const f = (m.feats ?? []).find((x) => x.id === pick.uninvested), I = f?.invest;
-  if (!I) return;
-  ev.push({ type: 'manual', actor: m.id, name: f.name, partial: true,
-    text: `${m.name} cast without ${f.name}'s choices, so ${e.name} was made without them: ${[I.speed ? `a ${I.speed.of.join(' or ')} Speed of ${I.speed.feet} feet` : '', I.damage ? `${I.damage.to.join(' or ')} damage instead of ${I.damage.from.join(', ')}, if chosen` : ''].filter(Boolean).join('; ')}. Cast again with them, or the DM applies them.${I.saveDc ? ` It uses ${m.name}'s spell save DC all the same.` : ''}` });
-}
-// The save DC of a familiar's action (Investment of the Chain Master's `saveDc`; review of #467, 2): "If the familiar forces a
-// creature to make a saving throw, it uses your spell save DC" is a standing rule, so while its master is on the map and has the
-// feature for the spell that made it, every save its actions force is against the master's spell save DC now (a level gained or a
-// Charisma raised counts). The number baked at the casting stays as the fallback for a master who is gone. `steps` is a copy.
-function masterDc(s, e, steps) {
-  const b = e.bond, m = b?.kind === 'familiar' && typeof b.to === 'string' && Object.hasOwn(s.entities, b.to) ? s.entities[b.to] : null;
-  const f = m && (m.feats ?? []).find((x) => x.invest?.saveDc && x.invest.spell === b.source);
-  if (!f) return;
-  const dc = spellStats(m, s, f.invest.spell).dc;
-  if (Number.isInteger(dc)) walkSteps(steps, (st) => { if (typeof st.save === 'string' && typeof st.dc === 'number') st.dc = dc; });
-}
-
 // ---------- one per master, and the pocket dimension (Decisions 2 and 6; stage C5c) ----------
 
-// The creatures a step with `one` acts on: master `m`'s companions of the step's kind made by this same spell, on the map
-// (and, for `reform`, in its pocket dimension: a familiar there is still the master's). The SRD's "you can't have more
-// than one familiar at a time" and "if you already have a steed from this spell" (Find Familiar, Find Steed).
-export function oneOf(s, m, step, spell) {
-  if (!step?.one) return [];
-  const mine = (x) => x?.bond?.to === m.id && x.bond.kind === step.bond?.kind && x.bond.source === spell && !x.vanished;
-  return [...Object.values(s.entities).filter(mine), ...(step.one === 'reform' ? pocketOf(m).filter(mine) : [])];
-}
-// What a familiar keeps when it takes a new form (`reform`): where it is and what is going on with it. The rest is the new
-// form's statistics, Hit Points at the new form's maximum ("the familiar has the statistics of the chosen form").
-const KEPT_ON_REFORM = ['cond', 'reactionUsed', 'gear', 'hidden', 'hiding', 'follow', 'light', 'look', 'away'];
-// Find Familiar cast while the master has a familiar (`one: 'reform'`; SRD "One Familiar Only": "you instead cause it to
-// adopt a new eligible form"): the same creature, same id, where it is (on the map, or in the pocket dimension), takes the
-// form and creature type picked. It is made again from the new form's block, so its statistics and Hit Points (at the
-// form's maximum) are the new form's; its place, conditions, Reaction, what it carries, its light and look, whether it is
-// hidden or hiding and whom it follows stay, as does its place in a fight. `reformed { id, by, form, name, pocket? }`.
-function reform(s, m, step, src, ev) {
-  const pick = src.summon, id = pick.reform, inPocket = !Object.hasOwn(s.entities, id);
-  const old = inPocket ? m.pocket[id] : s.entities[id];
-  const made = summonMade(step, pick, pick.slot, pick.caster), record = overRecord(made.record, step.over), b = step.bond;
-  const fx = src.fx ? effectsOf(s).find((x) => x.id === src.fx) ?? null : null;
-  const n = Object.values(s.entities).filter((o) => o.id !== id && o.tpl === made.tplId).length + 1;
-  const bond = { to: m.id, kind: b.kind, source: src.spell ?? null, fx: fx ? fx.id : null, turn: b.turn, orders: b.orders ?? 'free', at0: b.at0, ends: [...(b.ends ?? [])],
-    ...(b.range !== undefined ? { range: b.range } : {}), ...(b.leash ? { leash: b.leash } : {}), ...(b.noAttack ? { noAttack: true } : {}), ...(b.cost ? { cost: b.cost } : {}), ...(b.thing ? { thing: true } : {}), ...(b.mount ? { mount: b.mount } : {}), slot: pick.slot, commanded: null, auto: old.bond?.auto === true };
-  const e = makeEntity(record, { id, tpl: made.tplId, name: m.side === 'party' ? `${m.name}'s ${made.name}` : `${made.name} ${n}`, pos: { ...old.pos }, side: old.side, ...(made.type ? { type: made.type } : {}), bond });
-  invested(m, e, pick, ev);
-  for (const k of KEPT_ON_REFORM) if (old[k] !== undefined) e[k] = structuredClone(old[k]);
-  if (old.bond?.order !== undefined) e.bond.order = old.bond.order;
-  if (inPocket) m.pocket[id] = e; else s.entities[id] = e;
-  if (fx) fx.parts.push({ target: id, summon: true });
-  ev.push({ type: 'reformed', id, by: m.id, form: made.tplId, name: e.name, ...(inPocket ? { pocket: true } : {}) });
-}
-
-// Take a creature out of the fight's order, as a vanish does (it is no longer on the map). True if it was its own turn.
-function outOfOrder(s, e) {
-  const enc = s.encounter;
-  if (!enc) return false;
-  const i = enc.order.findIndex((o) => o.id === e.id);
-  let theirs = false;
-  if (i >= 0) {
-    theirs = i === enc.turn;
-    enc.order.splice(i, 1);
-    if (i <= enc.turn) enc.turn--;
-    if (enc.moved) { delete enc.moved[e.id]; if (!Object.keys(enc.moved).length) delete enc.moved; }
-    if (enc.held) delete enc.held[e.id];
-  }
-  for (const k of Object.keys(enc.flags ?? {})) if (k.split(':').includes(e.id)) delete enc.flags[k];
-  return theirs;
-}
-// What the familiar loses as it goes into the pocket dimension: nobody holds it there, it is not lying down, and what it
-// did with its turn is over.
-const LEFT_IN_POCKET = ['grappled', 'prone', 'dodging', 'disengaged'];
 // A familiar dismissed to its master's pocket dimension (companions.js, `dismiss`; Decision 6): it leaves the map. What it
 // wore or carried stays in its space (SRD: "Whenever the familiar ... disappears into the pocket dimension, it leaves behind
 // in its space anything it was wearing or carrying"; leaveGear). What it did that lasts ends, and what was on it, as for a
@@ -3208,109 +1755,6 @@ export function pocket(s, m, e, ev) {
   checkEnd(s, ev);
   if (s.encounter && theirs) advanceTurn(s, ev);
 }
-// A familiar brought back from the pocket dimension (companions.js, `recall`) to `at`, checked there: the same record, id
-// and Hit Points. A party one looks around (what it sees, the party sees); in the arena of a fight going on it joins it as
-// any creature that arrives does (world.js, joinEncounter, with the C2 rules: a familiar rolls its own Initiative).
-// `recalled { id, by, at }`; players who do not know of the master are told what a creature the DM adds tells them (view.js).
-export function unpocket(s, m, id, at, ev) {
-  const e = m.pocket[id];
-  delete m.pocket[id];
-  if (!Object.keys(m.pocket).length) delete m.pocket;
-  e.pos = { q: at.q, r: at.r, z: at.z ?? 0 };
-  s.entities[id] = e;
-  ev.push({ type: 'recalled', id, by: m.id, at: { ...e.pos } });
-  if (e.side === 'party') lookAround(s, ev, [e]);
-  if (s.encounter?.arena[col(e.pos)]) joinEncounter(s, e, ev);
-  // Back in the fight it went from, it is one of the fight's creatures again, not one that left it (A3; review of #343, L6).
-  const enc = s.encounter;
-  if (enc?.gone && inFight(s, id)) { enc.gone = enc.gone.filter((g) => g.id !== id); if (!enc.gone.length) delete enc.gone; }
-}
-// A familiar in the pocket dimension dismissed forever: its record goes. Nothing of it is on the map, so nothing else ends.
-export function unpocketForever(s, m, id, ev) {
-  const e = m.pocket[id], party = e.side === 'party';
-  delete m.pocket[id];
-  if (!Object.keys(m.pocket).length) delete m.pocket;
-  // Players know of it only where they know of its master's pocket: the party's own (view.js).
-  ev.push({ type: 'vanished', id, name: e.name, why: 'dismissed', ...(party ? { seen: true, party: true } : {}), pocket: true });
-}
-
-// ---------- corpses (Decision 7; stage C5b, #340) ----------
-
-// Its 24 hours of control, a lasting effect of its own for each creature (so ending one, by the DM's `remove` or a
-// vanish, frees no other), held by a `bond` part (durations.js, holds): when it ends, settleBonds frees it (lapse).
-function control24(s, m, src, id) {
-  const fx = startEffect(s, { name: src.name, spell: src.spell, source: m.id, conc: false, duration: CORPSE.control });
-  fx.parts.push({ target: id, bond: true });
-  return fx;
-}
-// The corpses `src.summon.ids` names rise, or the master's own creatures of this spell are kept under control for
-// another 24 hours (checked when the spell was cast, engine/casting.js, corpsesFor). A corpse leaves as the DM's
-// `remove` takes a creature (`removed`, with `seen` and `party` for view.js; what was still on it ends as for a seen
-// vanish; its companions are freed; what it carried stays in its space, as a vanish leaves it), and the step's
-// creature is made in its space (the nearest unoccupied one if a creature stands there now), named as a summon is:
-// "Ven's Zombie" for the party, "Zombie 2" for a foe, so its name says nothing of the corpse or of a master.
-// Players who do not know of the master are sent `spawned` as for any creature the DM adds (view.js).
-function raise(s, m, step, src, ev) {
-  const pick = src.summon, b = step.bond, made = summonMade(step, {}, pick.slot, pick.caster);
-  if (!pick.raise) {
-    for (const id of pick.ids) {
-      const t = s.entities[id], old = effectsOf(s).find((x) => x.id === t.bond.fx);
-      const fx = control24(s, m, src, id);
-      t.bond.fx = fx.id;
-      if (old) endEffect(s, ev, old, `${m.name} renewed it`);
-      ev.push({ type: 'effectStart', fx: fx.id, name: fx.name, source: m.id, conc: false, lasts: fx.lasts, targets: [id] });
-      ev.push({ type: 'reasserted', id, by: m.id, fx: fx.id });
-    }
-    return;
-  }
-  for (const id of pick.ids) {
-    const t = s.entities[id], at0 = { ...t.pos }, seen = !unknown(s, t);
-    // As the DM's `remove` does, and what was still on it ends as for a creature that vanished where the party saw it.
-    settleSeen(s, t, ev, 'is gone');
-    for (const x of Object.values(s.entities)) if (x.bond?.to === t.id) { delete x.bond; ev.push({ type: 'unbonded', id: x.id, from: t.id }); }
-    // A familiar in the dead master's pocket dimension (stage C5c) has nowhere to come back to: the master is no more. It
-    // goes, as dismissed forever, and the DM is told (the SRD says nothing of it; the DM may `spawn` it again).
-    for (const x of pocketOf(t)) {
-      ev.push({ type: 'vanished', id: x.id, name: x.name, why: 'master', ...(t.side === 'party' ? { seen: true, party: true } : {}), pocket: true });
-      ev.push({ type: 'manual', actor: null, name: x.name, partial: true, text: `${x.name} was in ${t.name}'s pocket dimension when ${t.name}'s corpse rose, so it is gone with its master's record. The SRD says nothing of this; the DM may spawn it again.` });
-    }
-    leaveGear(s, t, ev, !seen, 'rose as undead');
-    // On a fight's card that is not yet published it is named as one the party saw go (A3), if it did.
-    const due = !s.encounter && s.conclusion && !s.conclusion.published ? s.conclusion.foes.find((f) => f.id === t.id && !f.gone) : null;
-    if (due && seen) Object.assign(due, { gone: true, shown: seenName(t) });
-    ev.push({ type: 'removed', id: t.id, name: t.name, ...(seen ? { seen: true } : {}), ...(t.side === 'party' ? { party: true } : {}) });
-    for (const x of Object.values(s.entities)) if (x.follow === t.id) unfollow(s, x, ev);
-    delete s.entities[t.id];
-    const at = nearestFree(s, { size: made.record.size }, at0);
-    if (!at) { ev.push({ type: 'manual', actor: m.id, name: src.name, partial: true, text: `${t.name}'s corpse rose, but the engine found no unoccupied space near it for the ${made.name}, so nothing appeared. The DM places it (the player has not been told why).` }); continue; }
-    if (at.q !== at0.q || at.r !== at0.r) ev.push({ type: 'manual', actor: m.id, name: src.name, partial: true, text: `A creature stands where ${t.name}'s corpse lay, so the ${made.name} rose in the nearest unoccupied space.` });
-    const nid = `m${++s.seq}`;
-    const fx = control24(s, m, src, nid);
-    const n = Object.values(s.entities).filter((o) => o.tpl === made.tplId).length + 1;
-    const bond = { to: m.id, kind: b.kind, source: src.spell ?? null, fx: fx.id, turn: b.turn, orders: b.orders, range: b.range, at0: b.at0, ends: [...(b.ends ?? [])],
-      lapse: 'foe', slot: pick.slot, commanded: null, auto: false };
-    const e = makeEntity(made.record, { id: nid, tpl: made.tplId, name: m.side === 'party' ? `${m.name}'s ${made.name}` : `${made.name} ${n}`, pos: at, side: m.side, bond });
-    s.entities[nid] = e;
-    ev.push({ type: 'summoned', id: nid, by: m.id, kind: b.kind, fx: fx.id, corpse: t.id });
-    ev.push({ type: 'effectStart', fx: fx.id, name: fx.name, source: m.id, conc: false, lasts: fx.lasts, targets: [nid] });
-    if (e.side === 'party') lookAround(s, ev, [e]);
-    if (s.encounter?.arena[col(at)]) joinEncounter(s, e, ev);
-  }
-}
-// A corpse spell cast with no `summon` field (#332, as summonHandOver): nothing changes. The DM is told what this
-// casting could have done, with the creature's numbers, and how to do it by hand; players are told only that the DM
-// applies it, with no number and nothing that says a corpse or a creature exists.
-function corpseHandOver(m, step, src, ev) {
-  const { slot, caster, count, reassert } = src.summon, def = SPELLS[src.spell]?.def, b = step.bond ?? {};
-  const made = summonMade(step, {}, slot, caster), r = made.record;
-  const moves = Object.entries(r.speeds ?? {}).map(([k, v]) => `${k[0].toUpperCase()}${k.slice(1)} ${v} ft.`);
-  const stat = `${made.name} (AC ${r.ac}, ${r.hp} Hit Points, Speed ${[`${r.speed} ft.`, ...moves].join(', ')})`;
-  const corpses = count === 1 ? 'the corpse of a Medium or Small Humanoid' : `up to ${count} corpses of Medium or Small Humanoids`;
-  ev.push({ type: 'manual', actor: m.id, name: src.name, text: `${src.name}: the DM applies it.` });
-  ev.push({ type: 'manual', actor: m.id, name: src.name, partial: true,
-    text: `${src.name} was cast at level ${slot} with no corpse or creature named for the engine, so it changed nothing. It could have raised ${corpses} within ${src.range} ft. of ${m.name}, each as a ${stat}, or kept up to ${reassert} of the creatures ${m.name} made with ${src.name} under control for another 24 hours.`
-      + ` By hand: remove each corpse, spawn the monster ${step.summon} in its space, and bond it to ${m.name} as undead with orders command. A creature bonded so has no command range (the spell's is ${b.range} ft.) and its 24 hours are not timed: when they run out, free it (bond with to: null) and play it as a foe.${def && def.tier !== 'auto' ? ` ${def.text}` : ''}` });
-}
 
 // ---------- actions ----------
 
@@ -3329,73 +1773,6 @@ function whyNobody(src) {
 ON.sizeEnd = sizeEnd;
 
 // ---------- Polymorph (a `polymorph` step; docs/specs/rules-expansion.md, "Build notes: wave 5 part 4") ----------
-// The Challenge Rating a creature counts as for Polymorph: its stat block's, or its level (a character's total level) where it has none.
-const crOf = (t) => { const m = Object.hasOwn(CONTENT.monsters, t.tpl ?? '') ? CONTENT.monsters[t.tpl] : null; return m && typeof m.cr === 'number' ? m.cr : (t.level ?? 0); };
-const crWord = (n) => ({ 0.125: '1/8', 0.25: '1/4', 0.5: '1/2' })[n] ?? String(n);
-// Why the form `id` is not one a `polymorph` step may turn `t` into: `rule` is what the table may be told whatever the target is (not a stat block of the pack, a type the step does not allow, a size above its `size`, a Challenge Rating above a
-// fixed `cr`), `cr` what the target's own Challenge Rating or level says (its level, for a creature with none), which a player must not be told of a creature that is not of the party. Both null: it may. `step` is the `polymorph` step (none: Polymorph's own, a Beast).
-export function formWhy(t, id, step = {}) {
-  const m = Object.hasOwn(CONTENT.monsters, id) ? CONTENT.monsters[id] : null;
-  if (!m) return { rule: `${id} is not a creature the engine has a stat block for.`, cr: null };
-  const types = Array.isArray(step.types) ? step.types : Array.isArray(step.not) ? null : ['beast'];
-  if (types ? !types.includes(m.type) : step.not.includes(m.type)) return { rule: types ? (types.length === 1 && types[0] === 'beast' ? `${id} is not a Beast.` : `The ${m.name} is a ${m.type}: it must be a ${types.join(' or ')}.`) : `The ${m.name} is a ${m.type}, which this spell cannot turn a creature into.`, cr: null };
-  const order = Object.keys(SIZES);
-  if (typeof step.size === 'string' && order.indexOf(m.size) > order.indexOf(step.size)) return { rule: `The ${m.name} is ${m.size}: this spell allows ${step.size} or smaller.`, cr: null };
-  if (typeof step.cr === 'number') return { rule: m.cr <= step.cr ? null : `The ${m.name} has Challenge Rating ${crWord(m.cr)}: this spell allows ${crWord(step.cr)} or lower.`, cr: null };
-  const cap = crOf(t);
-  return { rule: null, cr: m.cr <= cap ? null : `The ${m.name} has Challenge Rating ${crWord(m.cr)}, and ${t.name}'s is ${crWord(cap)}${Object.hasOwn(CONTENT.monsters, t.tpl ?? '') ? '' : ' (its level)'}: Polymorph turns a creature only into a Beast of its own Challenge Rating or lower.` };
-}
-// Polymorph's own check (engine/casting.js reads it at the cast): a Beast of the creature's Challenge Rating or lower. Reads the target's Challenge Rating or level, so a cast must not say it to a player about a creature that is not of the party.
-// The step it is asked about is the cast's own (`RUN.action`, a cast of a spell with a `polymorph` step): Animal Shapes' fixed Challenge Rating 4 is not the target's.
-export function beastWhy(t, id) {
-  const a = RUN?.action, def = a?.type === 'cast' && typeof a.spell === 'string' && Object.hasOwn(SPELLS, a.spell) ? SPELLS[a.spell].def : null;
-  const w = formWhy(t, id, def?.effects.find((st) => 'polymorph' in st) ?? {});
-  return w.rule ?? w.cr;
-}
-// The largest size, no bigger than the Beast's own, that `t` fits in where it stands, judged on what the caster's side knows: a creature the DM keeps hidden or the party cannot know of is never counted (a refusal or a smaller size would tell the
-// players it is there), and the DM is told of it instead (`told`). The same rule as Enlarge's (world.js `inTheWay`), over every size down from the Beast's.
-function fitFor(s, t, size) {
-  const G = gridOf(s.map), order = Object.keys(SIZES), B = barriers(s.map);
-  for (let i = Math.max(0, order.indexOf(SIZES[size] ? size : 'medium')); i >= 0; i--) {
-    const body = { ...t, size: order[i] }, told = [];
-    let found = false;
-    for (const o of living(s)) {
-      if (o.id === t.id || !o.pos || !overlapAt(o, o.pos, body, t.pos, G)) continue;
-      if (o.side !== 'party' && (o.hidden || unknown(s, o))) told.push(o); else found = true;
-    }
-    if (!found && (!ground(s.map, t.pos) || fitsOn(s.map, body, t.pos, B))) return { size: order[i], told };
-  }
-  return { size: order[0], told: [] };
-}
-// `polymorph: <Beast id>` (the spell's choice put in by the cast): the creature takes the Beast's whole stat block (forms.js, `takeForm` with `whole`) for as long as the lasting effect runs, and the Beast's Hit Points as Temporary Hit Points
-// tied to that effect, which ends it on the creature when they are gone (`damage`, above). A Beast too strong for the creature does nothing and the DM alone is told. A Beast that does not fit is taken at the largest size that does.
-export function polymorph(s, t, step, f, ev) {
-  const fx = f?.src.fx ? effectsOf(s).find((x) => x.id === f.src.fx) : null;
-  if (!fx || fx.bound) return false;
-  if (t.dead || t.object || !t.pos) return true;
-  // `chosen`: put in by the cast for a `beast` choice (casting.js); a `form` choice (Shapechange) is read from the cast itself.
-  const id = step.polymorph === 'chosen' && RUN?.action?.type === 'cast' ? RUN.action.choice : step.polymorph, tpl = Object.hasOwn(MONSTERS, id) ? MONSTERS[id] : undefined, m = Object.hasOwn(CONTENT.monsters, id) ? CONTENT.monsters[id] : undefined, name = f.src.name;
-  if (!tpl || !m) return false;
-  const dm = (text) => ev.push({ type: 'manual', actor: f.actor ?? t.id, name, partial: true, text });
-  // What the table may know is a refusal (nothing is changed, the cast is not made). A Challenge Rating above the target's own is too, where the number is the caster's own (a spell on itself) or the step's; a player is not told it of a creature that is not
-  // of the party (Polymorph): it does nothing and the DM alone is told.
-  const w = formWhy(t, id, step);
-  if (w.rule) fail(w.rule);
-  if (w.cr) { if (f.actor === t.id) fail(w.cr); dm(`${w.cr} ${name} did nothing to ${t.name}.`); return true; }
-  const { size, told } = fitFor(s, t, m.size);
-  // Already in a form (Wild Shape, or another Polymorph): the new one takes its place.
-  const holding = t.form ? effectsOf(s).find((x) => x.id === t.form.fx) : null;
-  if (holding) endEffect(s, ev, holding, `${t.name} took another form`); else if (t.form) leaveForm(t);
-  const was = t.size;
-  fx.parts.push({ target: t.id, form: true });
-  takeForm(t, id, m.name, tpl, MONSTER_ACTIONS[id] ?? [], fx.id, { whole: true, size, ...(step.early === false ? { lasting: true } : {}), ...(Array.isArray(step.keep) ? { keep: step.keep, ...(step.keep.includes('spellcasting') ? { spells: true } : {}) } : {}) });
-  ev.push({ type: 'form', id: t.id, form: id, name: m.name });
-  if (t.size !== was) ev.push({ type: 'size', id: t.id, size: t.size });
-  if (size !== m.size) ev.push({ type: 'note', id: t.id, ...(f.actor ? { actor: f.actor } : {}), text: `${name}: there is no room for ${t.name} as a ${m.name} (${m.size}), so it takes the largest size that fits (${size})` });
-  if (told.length) dm(`${t.name} became a ${m.name} in ${name}, and ${told.map((o) => o.name).join(', ')} (which the party does not know of) is in its new space. The engine did not count ${told.length === 1 ? 'it' : 'them'}, so as not to tell the players: the DM moves whoever should not be there.`);
-  tempHp(s, t, tpl.hp, ev, f, null, { replace: true });
-  return true;
-}
 // "A creature you can see" (Conjure Animals, zones.js `seen`): `c` sees `t` by the sight rules (sight.js), and `t` is not hiding from it; for a caster of the party, not a creature the DM hid or one the party does not
 // know of either (what the players could not be shown is not forced to save). Judged on what the caster's side knows, never on who is there.
 const seenBy = (s, c, t) => canSee(s, c, t) !== 'no' && !hiddenFrom(t, c) && !(c.side === 'party' && (t.hidden || unknown(s, t)));
@@ -3416,4 +1793,3 @@ export function grantItems(s, t, step, f, ev) {
   return true;
 }
 export const KIT = { endActs, seen: seenBy, resize, polymorph, meldInto, banishFrom, expelMelded, confuse, wardCheck, endWards, stabilise, shine, dispel, revive, hold, heldCondition, creatureType, whyNobody, evades, rollToHit, savingThrow, rerollSave, resistFailure, damage, dealt: dealtHit, heal, tempHp, condition, modifier, eachTurn, endSpell, arm, ward, command, imbue, grant: grantItems, judge, objectActor, objectStep, cutWall, sense, fall, push, runFrom, reveal, renew, teleport, bringAlong, bringClash, cure: cureK, abilityDrop: drainK, kill, breakConcentration, summon, overgrow: overgrowTiles, objects: objectsStep, upfall, levitate };
-
