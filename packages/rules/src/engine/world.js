@@ -46,7 +46,7 @@ export function dragExtra(g, t) {
 // The creatures a mover passes over as if they were not there (#1456): for a creature not of the party that the party knows of, the ids of the living creatures the party does not
 // know of; null for any other mover, or when there are none. The party's own already move on what the party knows (movement.js, `knownWays`), and a creature the party does not know
 // of moves on the real map (nothing of its move is sent). The party's view is worked out once for the lot.
-// It joins a fight going on where it steps into the arena whether or not one of them stands there (movement.js `walk`, #1458). What it drags is pulled past them by the creature that is moved (`passedOver`, #1461), not by who drags it.
+// It joins a fight going on where it steps into the arena whether or not one of them stands there (movement.js `walk`, #1458). What it drags is pulled past them by the creature that is moved (`passedOver`, #1461), unless the one that drags is the party's (`dragStep`).
 export const unknownTo = (s, e) => {
   if (!e || e.side === 'party') return null;
   return withPartyView(s, () => {
@@ -58,11 +58,16 @@ export const unknownTo = (s, e) => {
 // The creatures a forced move of `t` (a push, a pull, a drag's pull) passes over as if they were not there (#1461, DEBT T223, T224; the lead's ruling): what decides it is the creature that is moved, not who
 // moves it. A creature the party knows of (its own included) is moved as if the creatures the party does not know of were not there, so where it goes says nothing of one; where it ends in such a space the DM
 // alone is told (`forcedSpaceNote`, `sharedSpaceNote`). A creature the party does not know of is moved on the real state (null). `lurkersOf` is the set of the creatures the party does not know of.
+// The one move it does not decide is the party's own drag (#474, the lead's amended ruling): when a party creature walks and drags what it holds, the move is made on what the party knows, and a bump into a
+// creature the party does not know of finds it and the move does not go (movement.js `dragCheck`). `dragStep` hands no set for it, and `passedOver` knows the pull `walk` makes of it by its shape (`partyPull`).
 export const lurkersOf = (s) => withPartyView(s, () => {
   const out = new Set(living(s).filter((o) => unknown(s, o)).map((o) => o.id));
   return out.size ? out : null;
 });
-export const passedOver = (s, t) => { const all = lurkersOf(s); return all && !withPartyView(s, () => unknown(s, t)) ? all : null; };
+// The pull of the party's own drag (#474; `from` and `sign` as `forcedStep` has them): a held creature beyond its hold's range, pulled toward where the party creature that holds it stands, which is the one pull
+// `walk` makes of a creature out of its hold's range (movement.js `pullAlong`, through `push`, which hands no mover). It is known by that shape (DEBT T224): a parameter from `pullAlong` is the plainer way, and `movement.js` was outside #1461's files.
+const partyPull = (s, t, from, sign) => sign === -1 && !!from && (t.cond?.grappled?.holds ?? []).some((h) => { const g = s.entities[h.by]; return g?.side === 'party' && g.pos && g.pos.q === from.q && g.pos.r === from.r && (g.pos.z ?? 0) === (from.z ?? 0) && beyond(s, g, t, h); });
+export const passedOver = (s, t, from, sign) => { if (partyPull(s, t, from, sign)) return null; const all = lurkersOf(s); return all && !withPartyView(s, () => unknown(s, t)) ? all : null; };
 // How far one step of a forced move (a push, a pull) goes: 5 ft, or on squares what the table's diagonal rule says a diagonal costs.
 export function forcedStride(s, a, b, odd = false) {
   const G = gridOf(s.map), rule = s.settings.diagonals ?? 'real';
@@ -75,7 +80,7 @@ export function forcedStride(s, a, b, odd = false) {
 // `blind` (#1461): the ids of the creatures that are not in the way of this step (a Set, or null for none), as `passedOver` gives them for the creature that is moved: those the party does not know of, unless
 // `t` is one itself. One that stands on `from` (the creature that pushes or pulls: it acts, so it is no creature "not there") is still in the way. `push` (resolve.js) asks once for the whole move; `dragStep`
 // hands it the ones it worked out on the game as it stands (it asks on copies).
-export function forcedStep(s, t, from, sign, left = Infinity, odd = false, blind = passedOver(s, t)) {
+export function forcedStep(s, t, from, sign, left = Infinity, odd = false, blind = passedOver(s, t, from, sign)) {
   const B = barriers(s.map), G = gridOf(s.map), square = G.kind === 'square', r0 = riderOf(s, t), here = ground(s.map, t.pos);
   if (!here) return { why: 'aloft' };
   const d0 = G.dist(t.pos, from), w = G.toWorld(t.pos), o = G.toWorld(from);
@@ -112,14 +117,14 @@ const placed = (s, e, pos) => {
 // creatures. Returns { blocked } (the first creature that could not follow; a riding one is left to the DM, as `push` does) or
 // { next }, the game as it would stand (the grappler at `step`, what it holds pulled), to ask the step after it from.
 // `lurking`: the creatures the party does not know of (`lurkersOf`), worked out on the game as it stands and not on a copy; a creature held is pulled as if they were not there unless it is one itself (#1461, as
-// a push is: what decides it is the creature that is moved, whoever drags it). `moveOptions` hands the one it laid its ways out with.
+// a push is: what decides it is the creature that is moved), and unless the creature that holds it is the party's: the party's own drag is made on the real state, which `dragCheck` has asked as the party knows it (#474). `moveOptions` hands the one it laid its ways out with.
 export function dragStep(s, e, step, lurking = lurkersOf(s)) {
   let cur = placed(s, e, step);
   for (const { t, hold } of draggedBy(s, e)) {
     for (let i = 0; i < 4; i++) {
       const g = cur.entities[hold.by], now = cur.entities[t.id];
       if (!beyond(cur, g, now, hold)) break;
-      const f = mountOf(cur, now) ? { why: 'mount' } : forcedStep(cur, now, g.pos, -1, pullFeet(cur), false, lurking && !lurking.has(t.id) ? lurking : null);
+      const f = mountOf(cur, now) ? { why: 'mount' } : forcedStep(cur, now, g.pos, -1, pullFeet(cur), false, lurking && g.side !== 'party' && !lurking.has(t.id) ? lurking : null);
       if (!f.h) return { blocked: t };
       cur = placed(cur, now, f.h);
     }
@@ -420,13 +425,13 @@ function sharedSpaceNote(s, ev, who) {
     SHARED.add(n);
     ev.push(n);
   }
-  // What such a mover drags is pulled as if those creatures were not there too (#1458), and since #1461 whoever drags it (`passedOver`): a held creature the party knows of that is left in the space of
-  // one is told of in the same way, under the mover's name (so the note of an earlier step is taken back with the mover's own, above). The pull is a push (`forcedSpaceNote`), which tells of it under the
-  // held creature's name: that one is taken back here, so the drag tells once.
+  // What such a mover drags is pulled as if those creatures were not there too (#1458), and since #1461 a held creature the party knows of that a creature not of the party drags (`passedOver`): it is told of
+  // in the same way when left in the space of one, under the mover's name (so the note of an earlier step is taken back with the mover's own, above). The pull is a push (`forcedSpaceNote`), which tells of it
+  // under the held creature's name: that one is taken back here, so the drag tells once. The party's own drag is made on what the party knows and finds a creature in the way instead (#474): it never leaves one there.
   for (const e of who) {
     if (!e?.pos || e.dead || mountOf(s, e)) continue;
     for (const { g, t } of draggedBy(s, e)) {                                         // `g`: the creature that holds it, the mover or its rider
-      if (!t?.pos || t.dead) continue;
+      if (!t?.pos || t.dead || g?.side === 'party') continue;
       for (let i = ev.length - 1; i >= 0; i--) if (SHARED.has(ev[i]) && ev[i].actor === t.id) ev.splice(i, 1);
       if (unknown(s, t)) continue;                                                    // one the party does not know of is moved on the real map
       const lurkers = lurkingWith(s, t, e);

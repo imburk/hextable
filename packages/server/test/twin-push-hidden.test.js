@@ -5,6 +5,8 @@
 // in it; the plain world burns its id, DEBT T11), then eight turns played by the brain, and Pat's check last, so that the order of the fight and the dice after are compared too. Each asserts its hidden case
 // happened (the moved creature went by the goblin's cell, or ended in it), that it ends where it does with nobody there, and the DM's note only with the goblin alive. The `alive` ones fail with the guard out
 // (engine/resolve.js `push` asking the creature it moves, `passedOver`, world.js); the `dead` and `nobody` ones pass then too, as controls. No `todo` twin.
+// The party's own drag is not here: it is made on what the party knows, so with the creature alive the walk finds it and players are told (#474, the lead's amended ruling; rules tests `grapple-drag.test.js` and
+// `push-hidden.test.js`). That is an honest find, not a leak, and a twin compares worlds that should send the same bytes. A Shove or a spell the party casts is a forced move like any other and stays in.
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { aiStep } from "../../rules/src/ai.js";

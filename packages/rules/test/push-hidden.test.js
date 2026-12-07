@@ -120,6 +120,21 @@ test("the DM's note for a creature pushed into a hidden creature's space: one, f
   assert.match(notes(c.r)[0].text, /^Tavin was pulled into the space where Lurker stands/);
 });
 
+// The same drag where the pull has a way round: `Held` at 1,0, the fighter walking from 0,0 to 0,-1, and the hidden goblin at 1,-1 (the cell nearest the fighter). The party's drag is made on the real state, so
+// `Held` is pulled into the free cell the fighter left (0,0) and never into the hidden goblin's space; a pull as for a creature the party knows of would have put it there and told the DM (`partyPull`).
+test("the party's own drag takes a way round a hidden creature on the real state, and leaves nobody in its space (#474)", () => {
+  const s = field([{ q: 6, r: 0 }, { q: 0, r: 0 }, { q: 6, r: 2 }, { q: 6, r: 4 }]);
+  must(s, { type: "spawn", monster: "goblin-warrior", at: { q: 1, r: 0 }, name: "Held" });
+  const held = byName(s, "Held");
+  held.cond.grappled = { source: "fighter", holds: [{ by: "fighter", with: "hand", escape: 11, range: 5 }] };
+  lurk(s, "alive", { q: 1, r: -1 });
+  const r = apply(s, { type: "move", actor: "fighter", to: { q: 0, r: -1 } }, DM);
+  assert.ok(r.ok, r.error);
+  assert.equal(key(s.entities.fighter.pos), "0,-1");
+  assert.equal(key(held.pos), "0,0", "pulled into the cell the fighter left, not into the hidden goblin's space at 1,-1");
+  assert.equal(notes(r).length, 0, "and the DM is told of no shared space");
+});
+
 test("a creature the party does not know of is moved on the real state: the goblin in the dark pushed by Thunderwave is turned aside by the one beyond it", () => {
   const a = run("thunderwave", "alive", hex("4,0"), true), b = run("thunderwave", "nobody", hex("4,0"), true);
   assert.ok(a.r.ok && b.r.ok);
@@ -130,29 +145,30 @@ test("a creature the party does not know of is moved on the real state: the gobl
   assert.equal(key(c.s.entities.wizard.pos), "2,0");
 });
 
-// The party's own drag: the fighter holds `Held`, a goblin the party sees, at 1,0 and walks to 0,-1; the pull is into 1,-1, where the hidden goblin stands. Before #1461 a party mover's drag asked the real
-// map (movement.js `dragCheck` found the creature and stopped the walk, revealing it, for the pull that would go into its space); now the held creature is pulled as for any creature the party knows of.
-test("a goblin the party sees, held and dragged by the party's own fighter, is pulled as with nobody there, and the DM is told where it is left", () => {
+// The party's own drag stands as #474 has it (the lead's amended ruling): the fighter at 0,0 holds `A`, a goblin the party sees at 1,0, and `B`, another at 1,-1, and walks to -1,0; the hidden goblin stands at
+// 0,-1, the one place B can be pulled to. The party moves on what it knows, so the bump into the creature finds it (movement.js `dragCheck`) and the move does not go; the drag is not a forced move that passes over a
+// hidden creature (grapple-drag.test.js, "a hidden creature standing where a held creature would be pulled is found by the move"). With the creature dead or nobody there both are pulled, and nothing is told.
+test("goblins the party sees, held and dragged by the party's own fighter, are not pulled over a hidden creature: the move finds it and does not go (#474)", () => {
   const drag = (who) => {
     const s = field([{ q: 6, r: 0 }, { q: 0, r: 0 }, { q: 6, r: 2 }, { q: 6, r: 4 }]);
-    must(s, { type: "spawn", monster: "goblin-warrior", at: { q: 1, r: 0 }, name: "Held" });
-    const held = byName(s, "Held");
-    held.cond.grappled = { source: "fighter", holds: [{ by: "fighter", with: "hand", escape: 11, range: 5 }] };
-    must(s, { type: "spawn", monster: "goblin-warrior", at: { q: 5, r: 5 }, name: "Foe" });
-    must(s, { type: "startEncounter", center: { q: 0, r: 0 }, radius: 7 });
-    turnOf(s, "fighter");
-    lurk(s, who, { q: 1, r: -1 });
-    const r = apply(s, { type: "move", actor: "fighter", to: { q: 0, r: -1 } }, DM);
-    return { s, r, held: held.id, sent: told(s, r, "fighter", held.id) };
+    const held = ["A", "B"].map((name, i) => {
+      must(s, { type: "spawn", monster: "goblin-warrior", at: i ? { q: 1, r: -1 } : { q: 1, r: 0 }, name });
+      const g = byName(s, name);
+      g.hp = g.maxHp = 500; g.ac = 1;
+      g.cond.grappled = { source: "fighter", holds: [{ by: "fighter", with: "hand", escape: 11, range: 5 }] };
+      return g.id;
+    });
+    lurk(s, who, { q: 0, r: -1 });                                          // outside a fight: the walk of a party creature looks for a creature the DM hid only where no fight is on (movement.js `move`)
+    const r = apply(s, { type: "move", actor: "fighter", to: { q: -1, r: 0 } }, DM);
+    return { s, r, held, lurker: byName(s, "Lurker")?.id, sent: told(s, r, "fighter", ...held) };
   };
   const a = drag("alive"), b = drag("nobody"), c = drag("dead");
-  assert.ok(b.r.ok, b.r.error);
-  assert.equal(key(b.s.entities[b.held].pos), "1,-1", "with nobody there it is pulled into 1,-1");
-  assert.equal(key(a.s.entities[a.held].pos), "1,-1", "the hidden case happened");
-  assert.equal(a.sent, b.sent);
-  assert.equal(c.sent, b.sent);
-  assert.equal(notes(a.r).length, 1);
-  assert.match(notes(a.r)[0].text, /^Held, which .* holds and drags, is in the space where Lurker stands/);
-  assert.equal(notes(b.r).length + notes(c.r).length, 0);
-  assert.equal(a.s.rng, b.s.rng);
+  assert.ok(a.r.ok && b.r.ok && c.r.ok, a.r.error);
+  assert.equal(key(b.s.entities.fighter.pos), "-1,0", "with nobody there the walk goes");
+  assert.deepEqual(b.held.map((id) => key(b.s.entities[id].pos)), ["0,0", "0,-1"], "and both are pulled, B into 0,-1");
+  assert.equal(key(a.s.entities.fighter.pos), "0,0", "with the creature there the step was not taken");
+  assert.deepEqual(a.held.map((id) => key(a.s.entities[id].pos)), ["1,0", "1,-1"]);
+  assert.ok(!unknown(a.s, a.s.entities[a.lurker]), "the hidden case happened: the creature in the way is found");
+  assert.equal(c.sent, b.sent, "a dead creature is no creature in the way");
+  assert.equal(notes(a.r).length + notes(b.r).length + notes(c.r).length, 0, "the DM is told of no shared space: the party's drag never ends in one");
 });

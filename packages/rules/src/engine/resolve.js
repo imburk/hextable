@@ -236,7 +236,8 @@ function push(s, t, feet, dir, from, ev) {
   const r0 = riderOf(s, t), was = { ...t.pos };
   // What decides which creatures stand in its way is the creature that is moved, not who moves it (#1461, DEBT T223): one the party knows of (its own included) is moved as if the creatures the party does not know
   // of were not there, and the DM alone is told where it ends in the space of one; one the party does not know of is moved on the real state. Asked once, for the whole move.
-  const blind = passedOver(s, t);
+  // The one exception is the pull of the party's own drag (#474): `dragCheck` asked the step on what the party knows, and it is taken on the real state (`passedOver` knows it by its shape).
+  const blind = passedOver(s, t, from, sign);
   let rider = r0, asked = false, fallen = null;
   const square = G.kind === 'square';
   let left = feet, odd = false, why = 'blocked', wind = null;
