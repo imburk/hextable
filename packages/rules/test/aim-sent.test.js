@@ -10,6 +10,7 @@ import { newGame } from "../src/scenario.js";
 import { newMap } from "../src/map.js";
 import { loadPack, overlayOf, using } from "../src/content/registry.js";
 import { tidy } from "../src/todo.js";
+import { gridOf } from "../src/grid.js";
 
 const DM = { role: "dm", userId: "dm" };
 const PAT = { role: "player", userId: "pat" };
@@ -211,31 +212,32 @@ test("rooms: an aim into a room not revealed is refused in the same words whatev
 }));
 
 // A column of two levels (the review of #1414): a balcony the party has made out, 15 feet over ground it has not. The aim reads the ground (the surface nearest the caster's height), so it is refused.
+// Since #1432 (DEBT W104, W103 (4), (5)) a tap with no height is read at the surface nearest the caster among those players are sent: here the balcony, the only one. The ground under it is never read,
+// so the answer is the same whatever it holds; a door lands on the balcony.
 test("light: a balcony the party has made out does not make the ground under it made out", () => {
   const up = {};
   for (let q = 2; q <= 3; q++) for (let r = -8; r <= 12; r++) up[`${q},${r}`] = { t: "stone" };
-  const said = new Set();
+  const said = new Map();
   for (const kind of ["floor", "pit", "water"]) {
-    const { s } = yard(ROOMS[kind]);
-    s.map.levels.push({ id: "up", name: "Up", z: 15, tiles: up });
-    s.map.seen.tiles.up = Object.keys(up);
-    const before = JSON.stringify(s);
     for (const a of [
       { type: "cast", actor: "wizard", spell: "dimension-door", slot: 4, hex: { q: 2, r: 0 } },
       { type: "cast", actor: "wizard", spell: "dispel-magic", slot: 3, hex: { q: 3, r: 0 } },
       { type: "cast", actor: "wizard", spell: "spiritual-weapon", slot: 2, summon: { at: [{ q: 2, r: 0 }] } },
     ]) {
+      const { s } = yard(ROOMS[kind]);
+      s.map.levels.push({ id: "up", name: "Up", z: 15, tiles: up });
+      s.map.seen.tiles.up = Object.keys(up);
       const r = apply(s, a, PAT);
-      assert.ok(!r.ok, `${kind} ${a.spell}: refused`);
-      said.add(r.error.replace(/for .*\.$/, "for it."));
-      assert.equal(JSON.stringify(s), before, `${kind} ${a.spell}: nothing changed`);
+      const got = JSON.stringify(r.ok ? r.events.filter((e) => !(e.type === "manual" && e.partial && e.actor === null)) : r.error);
+      if (said.has(a.spell)) assert.equal(got, said.get(a.spell), `${kind} ${a.spell}: as over any other ground`); else said.set(a.spell, got);
+      if (a.spell === "dimension-door") assert.equal(s.entities.wizard.pos.z, 15, `${kind}: the door is onto the balcony`);
     }
   }
-  assert.deepEqual([...said], ["Pick a place the party has seen for it."]);
-  // The balcony itself, named by its height, is a place the party has made out.
+  // The balcony itself, named by its height, is a place the party has made out; the ground under it, named by its height, is not.
   const { s } = yard(ROOMS.floor);
   s.map.levels.push({ id: "up", name: "Up", z: 15, tiles: up });
   s.map.seen.tiles.up = Object.keys(up);
+  assert.equal(apply(s, { type: "cast", actor: "wizard", spell: "dimension-door", slot: 4, hex: { q: 2, r: 0, z: 0 } }, PAT).error, "Pick a place the party has seen for Dimension Door.");
   ok(apply(s, { type: "cast", actor: "wizard", spell: "dimension-door", slot: 4, hex: { q: 2, r: 0, z: 15 } }, PAT));
 });
 
@@ -248,26 +250,26 @@ const over = (s, z, cols = [1]) => {
   for (const q of cols) for (let r = -8; r <= 12; r++) up[`${q},${r}`] = { t: "stone" };
   s.map.levels.push({ id: "up", name: "Up", z, tiles: up });      // never made out: `s.map.seen` has no tile of it
 };
-test("light: a floor never made out, inside the space named over ground that is, is refused in the neutral words wherever in that space it is (a teleport, a summon in the air, the ground under it)", () => {
+// Since #1432 (DEBT W103 (5)) such a floor is no refusal, since with no floor there the door goes: the creature arrives as named, and the DM alone is told (a `manual`, partial, with no actor). One
+// left in the air on what players are sent falls to the ground they are sent, through such a floor at the height named or under it, so what players are sent is what they are sent with no floor there.
+const dmOnly = (e) => e.type === "manual" && e.partial && e.actor === null;
+const unsentTold = (r) => r.events.filter((e) => dmOnly(e) && /something the party has not made out/.test(e.text));
+test("light: a floor never made out, inside the space named over ground that is, is no refusal: the creature arrives as with no floor there, and the DM alone is told (a teleport, a summon in the air, the ground under it)", () => {
   const door = (z) => ({ type: "cast", actor: "wizard", spell: "dimension-door", slot: 4, hex: { q: 1, r: 0, ...(z === undefined ? {} : { z }) } });
   const weapon = (z) => ({ type: "cast", actor: "wizard", spell: "spiritual-weapon", slot: 2, summon: { at: [{ q: 1, r: 0, z }] } });
-  const said = new Set();
-  // The floor 8, 6 and 5 feet up (the last is the height named: the door would be onto it), a door or a flying summon named 5 feet up; and a floor 3 feet up, a door named onto the ground under it.
-  for (const [z, a] of [[8, door(5)], [6, door(5)], [5, door(5)], [8, weapon(5)], [6, weapon(5)], [3, door()], [3, weapon(0)]]) {
-    const { s } = yard(ROOMS.floor);
-    over(s, z);
-    const before = JSON.stringify(s), r = apply(s, a, PAT);
-    assert.ok(!r.ok, `floor at ${z}, ${a.spell}: refused`);
-    said.add(r.error.replace(/for .*\.$/, "for it."));
-    assert.equal(JSON.stringify(s), before, `floor at ${z}, ${a.spell}: nothing changed`);
+  const run = (z, a) => { const { s } = yard(ROOMS.floor); if (z !== null) over(s, z); const r = ok(apply(s, a, PAT)); return { s, r, sent: JSON.stringify(r.events.filter((e) => !dmOnly(e))) }; };
+  // The floor 8, 6 and 5 feet up (the last at the very height named), a door or a flying summon named 5 feet up; a floor 3 feet up, a door named onto the ground under it; and a door named 10 feet up over
+  // a floor 3 feet up (below its space: it falls 10 feet to the ground, as with no floor).
+  for (const [z, a] of [[8, door(5)], [6, door(5)], [5, door(5)], [8, weapon(5)], [6, weapon(5)], [3, door()], [3, weapon(0)], [3, door(10)]]) {
+    const got = run(z, a), none = run(null, a);
+    assert.equal(unsentTold(got.r).length, 1, `floor at ${z}, ${a.spell}: the DM is told`);
+    assert.equal(unsentTold(none.r).length, 0, `no floor, ${a.spell}: nothing to tell`);
+    assert.equal(got.sent, none.sent, `floor at ${z}, ${a.spell}: the events the players can be sent are those with no floor there`);
   }
-  assert.deepEqual([...said], ["Pick a place the party has seen for it."]);
-  // A floor at the height of the creature's head or over it (10 and 12 feet up for one 5 feet tall named 5 feet up) is not in its space: the door goes, as with no floor there.
-  for (const z of [10, 12, null]) {
-    const { s } = yard(ROOMS.floor);
-    if (z !== null) over(s, z);
-    ok(apply(s, door(5), PAT));
-  }
+  // The floor at the very height named: the wizard is dropped to the ground under it, as with no floor.
+  { const got = run(5, door(5)); assert.equal(got.s.entities.wizard.pos.z, 0); }
+  // A floor at the height of the creature's head or over it (10 and 12 feet up for one 5 feet tall named 5 feet up) is not in its space: the door goes, and nothing is told.
+  for (const z of [10, 12]) assert.equal(unsentTold(run(z, door(5)).r).length, 0);
   // The same floor once the party has made it out is judged: the player is told there is no room.
   const { s } = yard(ROOMS.floor);
   over(s, 8);
@@ -280,25 +282,81 @@ test("light: a floor never made out, inside the space named over ground that is,
 });
 
 // A Large creature (10 feet tall, three cells) on a column of two levels: every cell it would fill is ground the party has made out, and a floor it has not is in the creature's space over one of them.
-test("light: a Large creature's teleport to ground made out, under a floor never made out that is in its space over one of its cells, is refused in the neutral words", () => {
-  const said = new Set();
-  for (const z of [3, 8]) for (const cols of [[1], [0, 1]]) {
+test("light: a Large creature's teleport to ground made out, under a floor never made out that is in its space over one of its cells, is no refusal: it arrives, and the DM alone is told", () => {
+  const run = (z, cols) => {
     const { s } = yard(ROOMS.floor);
     s.entities.wizard.size = "large";
-    over(s, z, cols);      // over a cell of its body beside the anchor, or over all of it
-    const before = JSON.stringify(s);
-    const r = apply(s, { type: "cast", actor: "wizard", spell: "dimension-door", slot: 4, hex: { q: 0, r: 0 } }, PAT);
-    assert.ok(!r.ok, `floor at ${z} over ${cols}: refused`);
-    said.add(r.error);
-    assert.equal(JSON.stringify(s), before, "nothing changed");
+    if (z !== null) over(s, z, cols);      // over a cell of its body beside the anchor, or over all of it
+    const r = ok(apply(s, { type: "cast", actor: "wizard", spell: "dimension-door", slot: 4, hex: { q: 0, r: 0 } }, PAT));
+    return { s, r, sent: JSON.stringify(r.events.filter((e) => !dmOnly(e))) };
+  };
+  const none = run(null);
+  for (const z of [3, 8]) for (const cols of [[1], [0, 1]]) {
+    const got = run(z, cols);
+    assert.equal(unsentTold(got.r).length, 1, `floor at ${z} over ${cols}: the DM is told`);
+    assert.equal(got.sent, none.sent, `floor at ${z} over ${cols}: as with no floor`);
   }
-  assert.deepEqual([...said], ["Pick a place the party has seen for Dimension Door."]);
-  // A floor at the height of its head (10 feet) is not in its space, and with the floor made out the fit is judged as ever.
-  const { s } = yard(ROOMS.floor);
-  s.entities.wizard.size = "large";
-  over(s, 10, [0, 1]);
-  ok(apply(s, { type: "cast", actor: "wizard", spell: "dimension-door", slot: 4, hex: { q: 0, r: 0 } }, PAT));
+  // A floor at the height of its head (10 feet) is not in its space: nothing is told.
+  assert.equal(unsentTold(run(10, [0, 1]).r).length, 0);
 });
+
+// ---------- #1432: refusals that told of what players are not sent (DEBT W103 (4), (5) and W104) ----------
+// W103 (4): Dispel Magic at a place the party has made out, 50 feet away, with the line to it over ground it has not (columns 2 to 4). A short wall across the line there, on that ground, blocked it, and the
+// player was told "can't see that place from here", where with no wall the cast went. Now the line is judged on what players are sent (`sentMap` with its walls): the cast goes, the dispel is run as if the
+// line were clear (the review of #1432: ending nothing would tell the wall where a spell the party can see is there), and the DM alone is told. A wall the party has made out is refused as before, and so is
+// the DM's cast.
+const across = (s, q) => {
+  const G = gridOf(s.map), a = G.center({ q, r: 0 }), b = G.center({ q: q + 1, r: 0 }), len = Math.hypot(b[0] - a[0], b[1] - a[1]);
+  const m = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2], p = [-(b[1] - a[1]) / len, (b[0] - a[0]) / len];
+  s.map.walls.push({ id: "across", level: "g", kind: "wall", a: [m[0] - 6 * p[0], m[1] - 6 * p[1]], b: [m[0] + 6 * p[0], m[1] + 6 * p[1]] });
+};
+const madeOut = (s, test) => { s.map.seen.tiles.g = Object.keys(s.map.levels[0].tiles).filter((k) => test(Number(k.split(",")[0]))); };
+test("light: Dispel Magic at a place made out, past a wall on ground never made out, goes as with no wall, and the DM alone is told", () => {
+  const dispel = { type: "cast", actor: "wizard", spell: "dispel-magic", slot: 3, hex: { q: 6, r: 0 } };
+  const run = (wall, moon) => {
+    const { s } = yard(ROOMS.floor, moon ? (s) => { ok(apply(s, { type: "cast", actor: "wizard", spell: "moonbeam", slot: 2, hex: { q: 6, r: 0 } }, DM)); later(s); } : () => {});
+    if (wall) across(s, 3);
+    madeOut(s, (q) => q <= 1 || q >= 5);
+    const r = ok(apply(s, dispel, PAT));
+    return { s, r, sent: JSON.stringify(r.events.filter((e) => !dmOnly(e))) };
+  };
+  const got = run(true), none = run(false);
+  assert.equal(got.sent, none.sent, "the players are sent the same events");
+  assert.ok(got.r.events.some((e) => e.type === "note" && e.text === "Dispel Magic: no spell ends"));
+  assert.equal(got.s.entities.wizard.slots[3], SLOTS[3] - 1, "paid for");
+  assert.equal(got.r.events.filter((e) => dmOnly(e) && /blocks the line/.test(e.text)).length, 1, "the DM is told why");
+  assert.equal(none.r.events.filter((e) => dmOnly(e) && /blocks the line/.test(e.text)).length, 0);
+  // A Moonbeam at that place ends either way, and the players are sent the same.
+  const m = run(true, true), n = run(false, true);
+  assert.ok(!fxOf(n.s, "moonbeam") && !fxOf(m.s, "moonbeam"), "the Moonbeam ends with the wall or without it");
+  assert.equal(m.sent, n.sent);
+  // The wall made out: the line is blocked by what players are sent, refused in the words of any blocked line.
+  { const { s } = yard(ROOMS.floor); across(s, 3); madeOut(s, (q) => q <= 6); assert.equal(apply(s, dispel, PAT).error, `${s.entities.wizard.name} can't see that place from here.`); }
+  // The DM is judged by the wall whether or not the party has made it out.
+  { const { s } = yard(ROOMS.floor); across(s, 3); madeOut(s, (q) => q <= 1 || q >= 5); assert.match(apply(s, dispel, DM).error, /can't see that place from here/); }
+});
+
+// A tap with no height is read at the surface nearest the caster among those players are sent (`sentLanding`, `landing` on the sent tiles). The wizard stands on a platform 10 feet up; over column 2, whose
+// ground the party has made out, a balcony 10 feet up that it has not. The real surface nearest the wizard's height there is the balcony, so a door or a burst tapped there was refused in the neutral words,
+// where with no balcony it went to the ground: the refusal told the balcony was there. Now both read the ground the party has made out, the same with the balcony or without it.
+test("light: a tap with no height is read at the surface players are sent nearest the caster, never at a balcony they are not sent (a door, a burst)", withPack(() => {
+  const run = (balcony, a) => {
+    const { s } = yard(ROOMS.floor, (s) => { ok(apply(s, { type: "cast", actor: "wizard", spell: "hb-aimsent-orb", slot: 2 }, DM)); later(s); }, { seenTo: 3 });
+    s.map.levels.push({ id: "plat", name: "Plat", z: 10, tiles: { "-4,0": { t: "stone" } } });
+    s.map.seen.tiles.plat = ["-4,0"];
+    s.entities.wizard.pos = { q: -4, r: 0, z: 10 };
+    if (balcony) over(s, 10, [2]);
+    const r = ok(apply(s, a(s), PAT));
+    return { s, sent: JSON.stringify(r.events.filter((e) => !dmOnly(e))) };
+  };
+  const door = () => ({ type: "cast", actor: "wizard", spell: "dimension-door", slot: 4, hex: { q: 2, r: 0 } });
+  const burst = (s) => ({ type: "again", actor: "wizard", effect: fxOf(s, "hb-aimsent-orb").id, hex: { q: 2, r: 0 } });
+  for (const a of [door, burst]) {
+    const got = run(true, a), none = run(false, a);
+    assert.equal(got.sent, none.sent, "the same with the balcony as without it");
+  }
+  assert.equal(run(true, door).s.entities.wizard.pos.z, 0, "the door is to the ground the party has made out");
+}));
 
 // companions.js `recall`: the place a familiar is called back to, named by its master's player, is held as a summon's is.
 test("light: a familiar called back from its pocket to ground never made out is refused in the same words whatever the ground holds, and nothing changes", () => {

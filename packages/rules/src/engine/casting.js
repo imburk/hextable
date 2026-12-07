@@ -8,11 +8,11 @@ import { breakConcentration, castBar, durationMinutes, effectsOf, actsParts, end
 import { bandOf, disperse, entered, FISSURES, fissureBand, gasReaches, holds, LIGHTS, namedFissures, rolls, shiftZone, snapshot, spaceOf, wallWay, waveHit, zonesOf } from '../zones.js';
 import { globesOf, inGlobe, silentAt, windGauges } from '../terrain.js';
 import { apart, apartAt, footprint, FT, gap, ground, hasColumn, landing, overlapAt, ROLL_CLIMB, ROLL_JUMP, rollOnto, sizeOf, surfaces, under, unseenAt } from '../space.js';
-import { canSee, hiddenFrom, lightAt } from '../sight.js';
+import { canSee, hiddenFrom, inSight, lightAt } from '../sight.js';
 import { knownAs, objectKnown, seenName, sightRule, tileSent, unknown } from '../vision.js';
 import { canReact, instruction, reactionsOf } from '../reactions.js';
 import { able, ask, BOND_MAX, castAbilOf, control, current, ent, ownerOf, clear, fail, mountOf, riderOf, RuleError, featOf, ft, hostile, inFight, living, magicBar, mod, need, roomForCompanions, spellStats, tellDM, turnBudget, unblocked, up } from './shared.js';
-import { carry, carryPlan, sentAt, sentNear, sentFor, reachedSurfaces, edgeSpot, objectName, standingOn, targetable, aimArea, aimObject, aimWall, areaHexes, below, feetLeft, creatureType, creatures, layLine, lineGuarded, lineWay, lookAround, objectShown, panelCells, panelCuts, shellSeen, fitsOn, placeCreature, reveal, roomAt, showPlace, summonCaster, unhide } from './world.js';
+import { carry, carryPlan, sentAt, sentNear, sentFor, sentLanding, sentMap, offSent, standsSent, leftOutText, edgeSpot, objectName, standingOn, targetable, aimArea, aimObject, aimWall, areaHexes, below, feetLeft, creatureType, creatures, layLine, lineGuarded, lineWay, lookAround, objectShown, panelCells, panelCuts, shellSeen, fitsOn, placeCreature, reveal, roomAt, showPlace, summonCaster, unhide } from './world.js';
 import { barriers, crosses, objectBlocks, objectDef, objectSegment, WALL_KINDS } from '../walls.js';
 import { lintMap, MAP_LIMITS, trench } from '../map.js';
 import { boundEffect, resistFailure, savingThrow, settle, slotsFor, spellOffer } from './rolls.js';
@@ -228,8 +228,6 @@ const standsIn = (t, k, z, G) => footprint(t, t.pos, G).some((f) => col(f) === k
 const spotOf = (e, pos) => ({ pos, size: e.size, cond: {}, side: e.side });
 // ---------- what a player's aim may name and have judged (DEBT T188, #1416) ----------
 // `sentAt`, `sentNear` and `sentFor` (what a player's aim is held to) are in world.js, where `carryPlan` and the shaped walls ask them too (DEBT W103).
-// Is every surface of the column of `h` that an area reaches (world.js `reachedSurfaces`, by the area's own height test `high`) one players are sent? Under `rooms` and `los` `tileSent` asks the level's region alone: a level in a room not revealed.
-const sentReached = (s, high, h) => reachedSurfaces(s, high, h).every((sf) => tileSent(s, sf.level.id, h));
 // May a player name `want` as the space of a body that `placeCreature` (world.js) will put there (a summoned creature, a familiar called back)? The surface nearest the place named, and every tile the fit is
 // judged by where the body would be put (the height named for one that flies, else that surface), are ones players are sent. Asked before `placeCreature` judges anything there; a place with no ground is not seen.
 export function sentSpace(s, body, want, flies) {
@@ -237,35 +235,50 @@ export function sentSpace(s, body, want, flies) {
   return !!near && sentAt(s, near) && sentFor(s, body, spot);
 }
 // Where Dispel Magic goes when its caster names a place (`hex`): a column of the map (`hex.z` asks for a height, else the surface nearest the caster), within range, one the caster has a clear line to.
-// A player may name only a place the party has been shown (`sentAt`), and is told nothing about any other (as `teleportSpot`), not even whether there is ground there.
+// A player may name only a place the party has been shown (`sentAt`), and is told nothing about any other (as `teleportSpot`), not even whether there is ground there. A player's place is read on the tiles
+// players are sent (`sentLanding`), and the line to it is judged on what they are sent (`sentMap` with its walls, DEBT W103 (4), #1432): a line blocked by what they are sent is refused in the words of
+// any blocked line; one blocked only by what they are not sent (a wall, a floor or a door on ground the party has not made out) is no refusal, since that would tell the players something is there. Then
+// the place is returned with `unreached` set: the cast goes, the dispel is run as if the line were clear (ending nothing, or ending only what it can see, would tell them too), and the DM alone is told.
 function aimPoint(s, e, name, range, hex, player) {
   (hex && Number.isInteger(hex.q) && Number.isInteger(hex.r)) || fail(`Pick where ${name} reaches.`);
-  const at = Number.isFinite(hex.z) ? { q: hex.q, r: hex.r, z: hex.z } : landing(s.map, hex, e.pos.z);
-  if (player && !(at && sentAt(s, at))) fail(`Pick a place the party has seen for ${name}.`);
+  const seen = player ? { ...s, map: sentMap(s, true) } : s;
+  const at = Number.isFinite(hex.z) ? { q: hex.q, r: hex.r, z: hex.z } : landing(seen.map, hex, e.pos.z);
+  if (player && !(at && sentAt(seen, at))) fail(`Pick a place the party has seen for ${name}.`);
   (at && hasColumn(s.map, at)) || fail("There's nothing there.");
   !e.cond?.blinded || fail(`${e.name} is Blinded and can't see that place.`);
   const G = gridOf(s.map), d = G.kind === 'square' ? Math.min(...footprint(e, e.pos, G).map((f) => gap(s, at, f))) : gap(s, at, e.pos);
   d * FT <= range || fail(`That is ${ft(d)} away. ${name} reaches ${range} ft.`);
-  clear(s, e.pos, at) || fail(`${e.name} can't see that place from here.`);      // a clear line, as for an object: a Heavily Obscured place can still be named
-  return at;
+  if (clear(s, e.pos, at)) return at;
+  (player && inSight(seen.map, e.pos, at)) || fail(`${e.name} can't see that place from here.`);      // a clear line, as for an object: a Heavily Obscured place can still be named
+  return { ...at, unreached: true };
 }
 // Where a teleport step takes `e` when its caster names `hex`: checked before anything is spent.
 // `hex.z` asks for a height (in the air, say); otherwise the surface in that column nearest `e`.
 // A player may name only a place the party has been shown (`sentFor`: every cell the creature would fill), and is told nothing about any other, not even whether something could stand there.
-export function teleportSpot(s, e0, step, hex, name, player = false) {
+// With `told` (a list), a player's place is judged on the tiles players are sent alone (`sentMap`, DEBT W103 (5), #1432): the surface a tap is read at, the room the creature needs and its sight of the space
+// are all asked of what players are sent, so a floor they are not sent in the space named over ground they are sent is no refusal. The creature arrives as named; where what players are not sent would
+// have refused it (no room, a floor in its space, no sight of it), a sentence for the DM is put in `told` and the caller tells the DM alone, who settles where it ends up (as for a creature the party
+// does not know of in the space, resolve.js `teleport`). Without `told` (a familiar's teleport, companions.js) the guard is as before: such a floor is refused in the neutral words.
+export function teleportSpot(s, e0, step, hex, name, player = false, told = null) {
   // A rider teleports by its own size: it leaves its mount, which stays (stage C6b; SRD 5.2.1 34458-34461).
   const e = e0.riding ? { ...e0, riding: undefined } : e0;
   (hex && Number.isInteger(hex.q) && Number.isInteger(hex.r)) || fail(`Pick where ${name} takes ${e.name}.`);
-  const to = Number.isFinite(hex.z) ? { q: hex.q, r: hex.r, z: hex.z } : landing(s.map, hex, e.pos.z);
-  if (player && !(to && sentFor(s, e, to))) fail(`Pick a place the party has seen for ${name}.`);
+  const seen = player && told ? { ...s, map: sentMap(s, true) } : s;      // with the walls players are sent: a wall on ground they are not sent neither blocks the sight `step.see` asks for nor the fit
+  const to = Number.isFinite(hex.z) ? { q: hex.q, r: hex.r, z: hex.z } : landing(seen.map, hex, e.pos.z);
+  if (player && !(to && sentFor(seen, e, to))) fail(`Pick a place the party has seen for ${name}.`);
   to || fail("There's nothing there to stand on.");
   key(to) !== key(e.pos) || fail(`${e.name} is already there.`);
   const d = gap(s, e.pos, to);
   d * FT <= step.teleport || fail(`That is ${ft(d)} away. ${name} reaches ${step.teleport} ft.`);
-  const why = roomAt(s, e, to);
+  const why = roomAt(seen, e, to);
   if (why) fail(why);
-  if (step.see && canSee(s, e, spotOf(e, to)) === 'no') fail(`${e.name} can't see that space.`);
+  if (step.see && canSee(seen, e, spotOf(e, to)) === 'no') fail(`${e.name} can't see that space.`);
   !living(s).some((o) => o.id !== e.id && overlapAt(o, o.pos, e, to, gridOf(s.map)) && knownTo(s, e, o)) || fail('That space is occupied.');
+  if (seen !== s && (roomAt(s, e, to) || !sentFor(s, e, to) || (step.see && canSee(s, e, spotOf(e, to)) === 'no')))
+    told.push(`${name}: ${e.name} arrives at the place named, where something the party has not made out (a floor or ground of another level) is in or about its space${step.see ? ' or in the way of its sight' : ''}. The engine put it there as named and, if it was in the air there, dropped it to the ground the party has made out, so that the players learn nothing; the DM settles where it ends up.`);
+  // In the air on what players are sent: the arrival drops it to the surface players are sent under the place (`drop`, resolve.js `teleport`), not to whatever is under it on the real map, so a floor
+  // they are not sent at the height named or under it neither holds it up nor breaks its fall (DEBT W103 (5)).
+  if (seen !== s && !ground(seen.map, to)) { const sf = under(seen.map, to); if (sf && sf.z < to.z) return { ...to, drop: sf.z }; }
   return to;
 }
 
@@ -500,6 +513,8 @@ function evokerFor(e, sp, a, slot, via, targets) {
 // tells the DM what to add, with the numbers the block would be baked with (resolve.js, `summon`). Returns
 // { count } then. A companion still can't cast one and the cap still holds: neither depends on the picks.
 // Any other value (null, a string, an array, an object with a key it does not take or no spaces) is refused.
+// What `summonFor` tells the DM alone of a player's summons put where something players are not sent is (DEBT W103 (5)): kept beside the record it returns, never in it, so nothing of it is in the state.
+const UNSENT = new WeakMap();
 function summonFor(s, e, sp, a, slot, range, ctx, fc) {
   const step = sp.def.effects.find((x) => 'summon' in x);
   if (!step) { a.summon === undefined || fail(`${sp.name} summons nothing.`); return null; }
@@ -575,23 +590,33 @@ function summonFor(s, e, sp, a, slot, range, ctx, fc) {
   const made = summonMade(step, out, slot, summonCaster(s, e, sp.id));
   const body = { size: made.record.size }, flies = (step.over?.speed?.fly ?? made.record.speeds?.fly ?? 0) > 0;
   const G = gridOf(s.map), player = ctx.role !== 'dm', at = [];
+  // A player's space is judged on the tiles players are sent alone (`sentMap`, DEBT W103 (5), #1432): where the creature is put, the room it needs and the caster's sight of it. A floor players are not sent
+  // in the space named, over ground they are sent, is no refusal: the creature is put there as named, and where what they are not sent would have refused it the DM alone is told and settles it (`unsent`).
+  const seen = player ? { ...s, map: sentMap(s, true) } : s, unsent = [];
   for (const want of p.at) {
     (want && typeof want === 'object' && Number.isInteger(want.q) && Number.isInteger(want.r) && (want.z === undefined || Number.isFinite(want.z))) || fail(`Pick a space for ${sp.name}.`);
     // A player is told nothing about a place the party has not seen, not even whether something could stand there: the surface nearest the place named, and every cell the creature would fill where
     // `placeCreature` would put it (the height named for one that flies, else that surface), are ones players are sent (`sentSpace`), asked before `placeCreature` judges anything there.
-    if (player && !sentSpace(s, body, want, flies)) fail(`Pick a place the party has seen for ${sp.name}.`);
+    if (player && !sentSpace(seen, body, want, flies)) fail(`Pick a place the party has seen for ${sp.name}.`);
     // The creature a new casting replaces (`one: 'replace'`) leaves first, so its space may be named.
-    const to = placeCreature(s, body, want, { air: flies, ignore: (o) => !knownTo(s, e, o) || old.includes(o) && step.one === 'replace' });
-    if (player && !sentFor(s, body, to)) fail(`Pick a place the party has seen for ${sp.name}.`);
+    const opts = { air: flies, ignore: (o) => !knownTo(s, e, o) || old.includes(o) && step.one === 'replace' };
+    const to = placeCreature(seen, body, want, opts);
+    if (player && !sentFor(seen, body, to)) fail(`Pick a place the party has seen for ${sp.name}.`);
     const d = gap(s, e.pos, to);
     d * FT <= range || fail(`That is ${ft(d)} away. ${sp.name} reaches ${range} ft.`);
-    canSee(s, e, spotOf({ size: body.size, side: e.side }, to)) !== 'no' || fail(`${e.name} can't see that space.`);
+    canSee(seen, e, spotOf({ size: body.size, side: e.side }, to)) !== 'no' || fail(`${e.name} can't see that space.`);
+    if (seen !== s) {
+      let real = null;
+      try { real = placeCreature(s, body, want, opts); } catch (err) { if (!(err instanceof RuleError)) throw err; }      // a probe of the fit: geometry only, no die is rolled
+      if (!real || key(real) !== key(to) || !sentFor(s, body, to) || canSee(s, e, spotOf({ size: body.size, side: e.side }, to)) === 'no') unsent.push(to);
+    }
     if (inFight(s, e.id)) footprint(body, to, G).every((f) => s.encounter.arena[col(f)]) || fail('The arena is locked until the fight ends.');
     !at.some((x) => overlapAt({ size: body.size }, x, body, to, G)) || fail('Pick a different space for each creature.');
     at.push(to);
   }
   out.at = at;
   if (step.one === 'replace' && old.length) out.replace = old.map((x) => x.id);
+  if (unsent.length) UNSENT.set(out, `${sp.name}: ${unsent.length === 1 ? 'a creature is' : `${unsent.length} creatures are`} put where something the party has not made out (a floor or ground of another level) is in or about the space named, or in the way of the caster's sight of it. The engine put ${unsent.length === 1 ? 'it' : 'them'} there as named so that the players learn nothing; the DM settles where ${unsent.length === 1 ? 'it ends' : 'they end'} up.`);
   return out;
 }
 
@@ -1188,6 +1213,7 @@ function againSpell(s, a, ctx, ev) {
   const globes = globesOf(s).filter((g) => Math.max(slot, sp.level) <= g.level - 1 && !inGlobe(s, g, e)), globed = (x) => globes.some((g) => inGlobe(s, g, x));
   let targets = [], hexes = null, areaOrigin = null;
   let skipped = 0;      // creatures aimed at that are down or gone, which a player is not told of (`aim: 'same'`)
+  let offArea = [];      // creatures a player's area left out: they stand on ground players are not sent (`offSent`, DEBT W104)
   const unseen = [];      // creatures of the later action the party does not know of (`aim: 'same'` only)
   if (same) {
     // The creatures the cast first caught, as the cast's own aim would be checked (range from the caster, sight).
@@ -1214,14 +1240,20 @@ function againSpell(s, a, ctx, ev) {
     // `again.move`. It costs no slot, so a blast thrown into rooms nobody has seen would roll dice for whoever stands in them, as often as wanted. Asked before the area is laid out and before any creature
     // is looked at, so the answer never depends on who is there. An area that starts from the caster (a cone, a line, an Emanation) is not held to it, as a cast's is not; nor is the DM.
     const pointed = own && ctx.role !== 'dm' && !(sp.area.shape === 'cone' || sp.area.shape === 'line' || sp.area.shape === 'emanation' || (sp.area.shape === 'cube' && !(range > 0)));
-    // "Explored" is what players are sent (`sentNear`: the tile nearest that height in the column, its region revealed and, under the light rule, made out; a point with no ground is not seen).
-    const dark = (h, z) => !sentNear(s, h, z);
-    if (pointed && a.hex && Number.isInteger(a.hex.q) && Number.isInteger(a.hex.r) && dark(a.hex, a.hex.z ?? e.pos.z)) fail(`Pick a place the party has seen for ${sp.name}.`);
+    // "Explored" is what players are sent, read on the tiles they are sent alone (`sentLanding`: the surface nearest that height among them; a column with none is not seen), so that no refusal turns on
+    // a tile they are not sent (DEBT W104, #1432). A point named with no height is read at that surface, never at one players are not sent.
+    let aimAt = a.hex;
+    if (pointed && a.hex && Number.isInteger(a.hex.q) && Number.isInteger(a.hex.r)) {
+      const at = sentLanding(s, a.hex, a.hex.z ?? e.pos.z);
+      at || fail(`Pick a place the party has seen for ${sp.name}.`);
+      if (!Number.isFinite(a.hex.z)) aimAt = { q: a.hex.q, r: a.hex.r, z: at.z };
+    }
     if (pointed) for (const k of ['toward', 'target']) a[k] === undefined || fail(`${sp.name} is done at a point: leave out "${k}".`);
-    let reach = null;
-    ({ targets, hexes, origin: areaOrigin, high: reach } = aimArea(s, e, sp.name, sp.area, range, a.hex, a.toward));
-    // Each cell is read at the surface nearest the point's height (`dark`) and at every other surface of its column that the area reaches at its heights (`reachedSurfaces`: a balcony over ground the party has seen, the ground under a balcony it has not), DEBT W103 (1).
-    if (pointed && hexes.some((h) => dark(h, areaOrigin?.z ?? e.pos.z) || !sentReached(s, reach, h))) fail(`Pick a place the party has seen for ${sp.name}: part of its area would lie where the party has not been.`);
+    ({ targets, hexes, origin: areaOrigin } = aimArea(s, e, sp.name, sp.area, range, aimAt, a.toward));
+    // Each cell must be one players are sent some tile of. A surface of it they are not sent (a balcony over ground the party has made out, the ground under a balcony it has made out) is no refusal: the
+    // area is taken, and a creature standing on such a surface is left out of it and handed to the DM alone (`offSent`), whoever it is and whatever the party knows of it (DEBT W104).
+    if (pointed && hexes.some((h) => !sentLanding(s, h, areaOrigin?.z ?? e.pos.z))) fail(`Pick a place the party has seen for ${sp.name}: part of its area would lie where the party has not been.`);
+    if (pointed) { offArea = offSent(s, targets); if (offArea.length) targets = targets.filter((t) => !offArea.includes(t)); }
     if (globes.length) { targets = targets.filter((x) => !globed(x)); hexes = hexes.filter((h) => !globes.some((g) => g.terrain.hexes.includes(col(h)))); }
     if (sp.area.choose) targets = chosen(e, sp.name, targets, a.targets, most);
   } else if (sp.aim === 'creature') {
@@ -1258,6 +1290,7 @@ function againSpell(s, a, ctx, ev) {
   const st = spellStats(e, s, sp.id), { steps, unscaled } = scaleSteps(sp.def, casterLevel, slot), healMod = mod(e.abil[castAbilOf(e, sp.id)] ?? 10);
   if (pick) chooseIn(steps, pick.of, a.choice);
   ev.push({ type: 'act', actor: e.id, action: `again:${sp.id}`, name: sp.name, hexes, targets: targets.map((t) => t.id) });
+  if (offArea.length) ev.push({ type: 'manual', actor: null, name: sp.name, partial: true, text: leftOutText(sp.name, offArea) });      // the DM's alone (view.js sends no partial `manual`)
   // `target.creature.types` of a later action of its own (#1119, Dismissal): a creature of another type is an invalid target, as a cast's is (SRD, "Invalid Targets"): the action is taken and spent as aimed, the creature appears to
   // have succeeded on its save with no die rolled (or the spell does nothing to it), and it is left out of the steps. One whose type the engine cannot tell is treated as one, and the DM is told.
   const invalid = own && sp.aim === 'creature' && sp.types ? targets.filter((t) => { const ty = creatureType(t); return ty !== null && !sp.types.includes(ty); }) : [];
@@ -1441,14 +1474,16 @@ function againMove(s, a, ctx, ev, e, fx, sp, again) {
   feet > 0 || fail(`${fx.name} is there already.`);
   feet <= again.move || fail(`That is ${feet} ft. ${fx.name} moves ${again.move} ft.`);
   const player = ctx.role !== 'dm';
-  // A player is told nothing about a place the party has not seen (`sentNear`: what players are sent), not even whether there is ground there.
-  if (player && !sentNear(s, to, z.origin.z)) fail(`Pick a place the party has seen for ${fx.name}.`);
-  const ground = landing(s.map, to, z.origin.z) || fail("There's nothing there for it to stand on.");      // the height is found from where the area is now, not from where the caster stands
+  // A player is told nothing about a place the party has not seen, not even whether there is ground there: the place and each cell are read on the tiles players are sent alone (`sentLanding`), and the
+  // height is found among them, so that no refusal, and no height the area is laid at, turns on a tile players are not sent (DEBT W104, #1432).
+  if (player && !sentLanding(s, to, z.origin.z)) fail(`Pick a place the party has seen for ${fx.name}.`);
+  const ground = (player ? sentLanding(s, to, z.origin.z) : landing(s.map, to, z.origin.z)) || fail("There's nothing there for it to stand on.");      // the height is found from where the area is now, not from where the caster stands
   const at = { q: to.q, r: to.r, z: ground.z }, lay = aimArea(s, e, fx.name, z.area, Infinity, at), origin = lay.origin ?? at;
   lay.hexes.length > 0 || fail(`The engine cannot lay out ${fx.name} there.`);
-  if (player && lay.hexes.some((h) => !sentNear(s, h, origin.z) || !sentReached(s, lay.high, h))) fail(`Pick a place the party has seen for ${fx.name}: part of its area would lie where the party has not been.`);
+  if (player && lay.hexes.some((h) => !sentLanding(s, h, origin.z))) fail(`Pick a place the party has seen for ${fx.name}: part of its area would lie where the party has not been.`);
   const zoneBefore = snapshot(s);
-  const onto = !s.encounter && sp.harmful ? lay.targets.find((t) => t.side !== e.side && knownTo(s, e, t) && !zoneBefore?.[t.id]?.has(fx.id)) : null;
+  // A creature on a surface players are not sent (a balcony, a loft the party has not made out) is neither a refusal nor caught by a player's move: the zone goes off on it only by the DM's hand (below).
+  const onto = !s.encounter && sp.harmful ? lay.targets.find((t) => t.side !== e.side && knownTo(s, e, t) && !zoneBefore?.[t.id]?.has(fx.id) && (!player || standsSent(s, t))) : null;
   if (onto) return engage(s, e, onto, ev);      // the fight is with the one it would land on, wherever that is
   if (s.encounter) {
     need(s, e, time);
@@ -1461,6 +1496,11 @@ function againMove(s, a, ctx, ev, e, fx, sp, again) {
   ev.push({ type: 'act', actor: e.id, action: `again:${sp.id}`, name: sp.name, hexes: lay.hexes, targets: [] });
   ev.push({ type: 'zoneMoved', fx: fx.id, name: fx.name, by: e.id, from, to: { q: origin.q, r: origin.r } });
   shiftZone(s, ev, KIT, fx, { hexes: lay.hexes, origin });
+  // A player's move: a creature the zone now holds, and did not before, that stands where players are not sent the ground (`standsSent`) is spared by the zone (`zone.spare`, which players are never sent,
+  // view-fields.js), so it goes off on it neither now nor at its turns (either would tell the players something is there: the dice of its save would be rolled), and the DM alone is told (DEBT W104).
+  const off = player && before ? Object.values(s.entities).filter((t) => !t.dead && !t.bond?.thing && t.pos && before[t.id] && !before[t.id].has(fx.id) && holds(s, fx, t) && !standsSent(s, t)) : [];
+  for (const t of off) fx.zone.spare = [...(fx.zone.spare ?? []), t.id];
+  if (off.length) ev.push({ type: 'manual', actor: null, name: fx.name, partial: true, text: `${leftOutText(fx.name, off)} The zone spares ${off.length === 1 ? 'it' : 'them'} from now on, at ${off.length === 1 ? 'its' : 'their'} turns too, until the spell ends.` });
   // Those the zone went off on are revealed, and the players are told of them before what happened to them (the `revealed` events are put ahead of the zone's own).
   const evAt = ev.length, found = [];
   for (const id of entered(s, ev, KIT, before)) if (s.entities[id]) reveal(s, s.entities[id], found);
@@ -1673,6 +1713,7 @@ function castSpell(s, a, ctx, ev, item) {
     const range = typeof (mm.range ?? grown) === 'number' && spear ? (mm.range ?? grown) + spear : mm.range ?? grown;
     const most = targetCount(sp.def, casterLevel, Math.max(slot, sp.level) + (mm.has.twinned ? 1 : 0));
     let targets = [], hexes = null, areaOrigin = null, object = null, wall = null, spaceBody = null, point = null;
+    let unreached = false;      // a player's Dispel Magic at a place whose line only what players are not sent blocks (`aimPoint`, DEBT W103 (4)): run as if clear, the DM told
     // Wall of Stone: a `wall` step. The cast names its `panels` (up to 10 of { a: [x, y], b: [x, y] } in feet), or a place for a straight wall (`hex`, and `toward` to say which way it runs); `thick` (default true) picks the 6-inch form,
     // `side` ('near', the caster's, or 'far') the side a creature the wall cuts is pushed to, `level` the level (default the caster's). All checked here, before anything is spent.
     const wallStep = sp.def.effects.find((st) => st && 'wall' in st);
@@ -1755,6 +1796,7 @@ function castSpell(s, a, ctx, ev, item) {
       // Dispel Magic aimed at a place (`hex`): the lasting spells whose zone or changed ground covers it end (rolls.js `dispelArea`). No creature is named; the point is within range and seen.
       a.target === undefined && a.targets === undefined || fail(`Name a creature or a place for ${sp.name}, not both.`);
       point = aimPoint(s, e, sp.name, range, a.hex, ctx.role !== 'dm');
+      if (point.unreached) { unreached = true; point = { q: point.q, r: point.r, z: point.z }; }
     } else if (sp.aim === 'creature' && sp.orObject && a.object !== undefined) {
       // Dispel Magic aimed at a glyph (`target.object`): one or the other, never both. A glyph the party does not know of is an id that names nothing (aimObject).
       a.target === undefined && a.targets === undefined || fail(`Name a creature or a glyph for ${sp.name}, not both.`);
@@ -1794,7 +1836,8 @@ function castSpell(s, a, ctx, ev, item) {
     // A teleport goes where `a.hex` names (Misty Step), checked now, before anything is spent.
     // With no `hex` the engine has nowhere to take the caster and the DM moves it.
     const tpStep = sp.teleport ? sp.def.effects.find((x) => 'teleport' in x) : null;
-    let tpTo = tpStep && a.hex !== undefined ? teleportSpot(s, e, tpStep, a.hex, sp.name, ctx.role !== 'dm') : null;
+    const unsentAt = [];      // a player's teleport to a place where something players are not sent would have refused it: told to the DM alone with the cast (DEBT W103 (5))
+    let tpTo = tpStep && a.hex !== undefined ? teleportSpot(s, e, tpStep, a.hex, sp.name, ctx.role !== 'dm', unsentAt) : null;
     // A teleport that carries willing creatures (`bring`): the cast names them in `targets`, each checked now (world.js `carryPlan`) with the space it will land in.
     // A player's companion with no space to land in that players are sent is left behind for the DM (`left`, told with the cast below), never refused for (DEBT W103 (3)).
     const left = [], carried = tpStep?.bring ? carryPlan(s, e, sp.name, tpStep.bring, a.targets, tpTo, ctx.role !== 'dm', left) : [];
@@ -1898,6 +1941,8 @@ function castSpell(s, a, ctx, ev, item) {
     if (repel) walkSteps(steps, (x) => { if ('attack' in x) (x.onHit ??= []).push({ move: repel, dir: 'away', largest: 'large' }); });
     if (mm.has.transmuted) walkSteps(steps, (st) => { if ('damage' in st && TRANSMUTE.includes(st.type)) st.type = a.transmute; });
     ev.push({ type: 'cast', actor: e.id, spell: a.spell, name: sp.name, hexes: point ? [{ q: point.q, r: point.r }] : hexes, targets: targets.map((t) => t.id), ...(object ? { object: object.id } : {}), ...(wall ? { wall: { level: wall.level, x: wall.x, y: wall.y } } : {}), ...(slot > sp.level ? { slot } : {}), ...(ritual ? { ritual: true } : {}), ...(pick && !glyph ? { choice: a.choice } : {}), ...(via ? { via: via.name } : {}), ...(item ? { item: item.name } : {}) });
+    if (summoning && UNSENT.has(summoning)) unsentAt.push(UNSENT.get(summoning));
+    for (const text of unsentAt) ev.push({ type: 'manual', actor: null, name: sp.name, partial: true, text });
     if (left.length) ev.push({ type: 'manual', actor: null, name: sp.name, partial: true, text: `${sp.name}: ${left.map((id) => s.entities[id].name).join(', ')} could not be placed beside the destination in a space the party has seen, so ${left.length === 1 ? 'it was' : 'they were'} left behind. The DM brings ${left.length === 1 ? 'it' : 'them'} along or not.` });
     if (toucher) ev.push({ type: 'delivered', id: toucher.id, by: e.id, spell: a.spell });
     // A target may answer the spell with a reaction that keeps its damage off (Shield against Magic Missile).
@@ -2016,6 +2061,8 @@ function castSpell(s, a, ctx, ev, item) {
       if (pick) chooseIn(csteps, pick.of, a.choice);
       begin(s, { steps: csteps, actor: e.id, targets: [e.id], src: { name: sp.name, dc: st.dc, attack: st.attack, range, healMod, fx: fx.id, spell: sp.id, slot: Math.max(slot, sp.level) } });
     }
+    // The line is blocked by what players are not sent: the dispel was run as if it were clear (anything else would tell the players the blocker is there), and the DM alone is told (DEBT W103 (4)).
+    if (unreached) ev.push({ type: 'manual', actor: null, name: sp.name, partial: true, text: `${sp.name} was cast at a place the party has made out, but something the party has not made out (a wall, a door, a floor of another level) blocks the line to it. By the rules a spell needs a clear path to its target, so nothing there should be reached; the engine dispelled there as if the line were clear, so that the players learn nothing. The DM settles it, putting back what was ended if the blocker should have stopped it.` });
     resolve(s, ev);
     // A strong wind disperses gas (`terrain.disperses`, Gust of Wind, #1398): asked once the cast has resolved, for a Gust laid over a cloud and for a cloud laid onto a standing Line (zones.js `disperse`).
     if (fx?.terrain) disperse(s, ev);
