@@ -336,7 +336,7 @@ export function localTransport({ timelineCap = TIMELINE_CAP, grid, party, saveKe
   let dirty = false, queued = false, cancelIdle = null;
   // The timeline (T182): `joined` is false until it has been read from IndexedDB; a write waits for that. `confirmed` is true once IndexedDB holds this save's timeline, after which
   // the string is written without it. `idbOff` is set when IndexedDB refused: the string then holds the whole game, as it did before.
-  let joined = !readsTimeline, confirmed = false, idbOff = readOnly || typeof indexedDB === 'undefined', started = false;
+  let joined = !readsTimeline, confirmed = false, idbOff = readOnly || typeof indexedDB === 'undefined';
   const timelineReady = readsTimeline ? (async () => {
     try {
       const got = timelineOf(await timelineStore('readonly', (st) => st.get(tlFrom))), have = state.timeline;
@@ -345,7 +345,6 @@ export function localTransport({ timelineCap = TIMELINE_CAP, grid, party, saveKe
       confirmed = !!got && tlFrom === saveKey;
     } catch { idbOff = true; }            // unreadable: the game goes on with what the string holds, and is written whole from now on
     joined = true;
-    if (started) t.on.update?.(state, []);
   })() : Promise.resolve();
   const sayFailing = () => {
     if (saveFailing) return;
@@ -396,7 +395,8 @@ export function localTransport({ timelineCap = TIMELINE_CAP, grid, party, saveKe
   const announce = (msg = packsMsg(), only = null, data = true) => { t.on.packs?.(msg); if (data) for (const p of only ? [only] : records) t.on.packData?.(dataMsg(p)); };
   const t = {
     solo: true, you: { role: 'dm', userId: 'local', name: 'You' }, on: {}, undoInfo: { undo: [], redo: [] }, assets: localAssets(),
-    start() { started = true; announce(); told(); t.on.update(state, []); if (world) t.on.world?.({ t: 'world', world: worldSummary(world.data, world.hash) }); },
+    // The first update waits for the timeline (a moment, from this browser): the page builds its log and groups from what it is first given.
+    start() { if (!joined) return void timelineReady.then(() => t.start()); announce(); told(); t.on.update(state, []); if (world) t.on.world?.({ t: 'world', world: worldSummary(world.data, world.hash) }); },
     // The packs, as the table would say them to the DM, so the page's store builds and installs the overlay (packmanager.js): the list, then each pack's data.
     // Asked for again (the store does when it lacks one), the data comes at once.
     packData(id) { const r = records.find((p) => p.id === id); if (r) queueMicrotask(() => t.on.packData?.(dataMsg(r))); },

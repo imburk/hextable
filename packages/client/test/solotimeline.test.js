@@ -83,20 +83,20 @@ test('a long game: the string holds no timeline, IndexedDB holds all of it, and 
   assert.equal((await t3.export()).state.timeline.length, TL().timeline.length);
 });
 
-test('an action sent before the timeline has been read waits for it and finds it in place', async () => {
+test('the first update and an action sent at once wait for the timeline and find it in place', async () => {
   reset();
   await oldSave(40); const a = T.localTransport(); quiet(a); a.start(); a.send({ type: 'setHp', actor: 'fighter', hp: 5 }); a.flushSaves(); await settle();
   const t = T.localTransport(); const seen = []; quiet(t);
   t.on.update = (s) => seen.push(s.timeline.length);
   t.start();
-  assert.equal(seen[0], 0, 'the game shows at once, its timeline not yet');
+  assert.equal(seen.length, 0, 'nothing is shown before the timeline has joined');
   t.send({ type: 'setHp', actor: 'fighter', hp: 3 });          // sent at once: applied only after the timeline joined
   await settle();
   const ex = (await t.export()).state;
   assert.equal(ex.entities.fighter.hp, 3);
   assert.ok(ex.timeline.length >= 40, 'the older entries are first, nothing was lost');
   assert.equal(ex.timeline[0].text, 'entry 0');
-  assert.ok(seen.includes(ex.timeline.length - 0) || seen.at(-1) >= 40);
+  assert.ok(seen[0] >= 40, 'the first update the page gets has the timeline');
   t.undo(); await settle();
   assert.equal((await t.export()).state.entities.fighter.hp, 5, 'undo works on a game whose timeline came from IndexedDB');
 });
