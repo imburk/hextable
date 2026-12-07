@@ -429,6 +429,26 @@ for (const who of LYING) for (const lz of [8, 30]) test(`a foe level with a loft
   assert.ok(JSON.stringify(res.hidden.raw.dm).includes("has not made out"), "the DM is told of the level");
   assert.ok(!JSON.stringify(res.plain.raw.dm).includes("has not made out"));
 });
+// The step alone, at a foe that can still fly level with the loft: it is in the air there, as players are told, so the step says it flies (to the DM alone), as over bare ground. It read the loft as the
+// floor under it and said, in a note players are sent, that the foe stands on a surface. Each fails with the step asking `sentUnder` as before (not `through`) for a creature known as it is.
+const DROP = { ...KNOCK, id: "hb-tw-drop", name: "Tw drop", effects: [{ fall: "surface" }] };
+assert.deepEqual(lintPack({ pack: { id: "tw", name: "tw", license: "x", attribution: "x" }, spells: [DROP] }), []);
+SPELLS[DROP.id] = spellProfile(DROP);
+for (const who of LYING) test(`a foe flying level with a loft not revealed (${who} on it) that a spell would drop to the surface flies on, as over bare ground`, () => {
+  const res = twin({
+    players: ["Pat"],
+    setup(w) { field(w); dropped(8)(w); beside(w); armed(w); w.state.entities.wizard.spells.push(DROP.id); w.putIn(); },
+    steps: [begin, toWizard, check, { by: "Pat", act: (w) => ({ type: "cast", actor: "wizard", spell: DROP.id, target: byName(w, "Wing").id }) }, check],
+  }, { hide: loftWith(who), plain: burn });
+  happened(res, who);
+  for (const world of [res.hidden, res.plain]) {
+    const foe = byName(world.w, "Wing");
+    assert.ok(foe.pos.z === 8 && !unknown(world.w.state, foe), "the foe flies where it was, and the party knows of it");
+    assert.ok(JSON.stringify(world.raw.Pat).includes(`"spell":"${DROP.id}"`), "Pat is sent the cast");
+    assert.ok(!JSON.stringify(world.raw.Pat).includes("standing on a surface"), "and no word that it stands on a surface");
+    assert.ok(JSON.stringify(world.raw.dm).includes("flying or hovering by its own Speed"), "the DM is told it flies");
+  }
+});
 // A rider that can itself fly (so the party knows of it level with the loft: space.js `flier`, DEBT T210) on a flying mount level with the loft. It dies in the saddle and its body comes down (`drop`:
 // these five fail with `drop` handed no copy); or it is Incapacitated (it rides on) and then its mount is taken away, and it falls 8 feet (the gravity pass reaches that one first, with its own copy
 // since #1452, so these five hold with `drop`'s guard out and fail with `comeDown`'s `through` out: kept as the same rider's other way down).

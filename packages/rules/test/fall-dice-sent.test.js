@@ -244,16 +244,33 @@ const KNOCK = { id: "hb-fd-knock", name: "Fd knock", source: "homebrew:fd", leve
   ritual: false, target: { creature: { count: 1 } }, effects: [{ condition: "prone" }, { fall: "surface" }], tier: "auto", checked: false, text: "Invented for a test." };
 assert.deepEqual(lintPack({ pack: { id: "fd", name: "fd", license: "x", attribution: "x" }, spells: [KNOCK] }), []);
 SPELLS[KNOCK.id] = spellProfile(KNOCK);
+// And one that only drops its target to the surface.
+const DROP = { ...KNOCK, id: "hb-fd-drop", name: "Fd drop", effects: [{ fall: "surface" }] };
+assert.deepEqual(lintPack({ pack: { id: "fd", name: "fd", license: "x", attribution: "x" }, spells: [DROP] }), []);
+SPELLS[DROP.id] = spellProfile(DROP);
 // The caster casts it at the foe on its turn in a fight.
-function cast(t, caster = "wizard") {
+function cast(t, spell = KNOCK, caster = "wizard") {
   const c = t.s.entities[caster];
-  c.spells = [...(c.spells ?? []), KNOCK.id];
+  c.spells = [...(c.spells ?? []), spell.id];
   Object.assign(c, { slots: { 1: 4 }, slotsMax: { 1: 4 } });
   must(t.s, { type: "startEncounter", center: { q: 2, r: 0 }, radius: 8 });
   for (let i = 0; i < 30 && current(t.s) !== caster; i++) must(t.s, { type: "endTurn", actor: current(t.s) });
   assert.equal(current(t.s), caster);
-  return must(t.s, { type: "cast", actor: caster, spell: KNOCK.id, target: t.id });
+  return must(t.s, { type: "cast", actor: caster, spell: spell.id, target: t.id });
 }
+// A flyer that can still fly is in the air level with the loft, as players are told: the step says it flies (to the DM alone), as over bare ground. Before, it read the loft as the floor under it and
+// said, in a note players are sent, that the foe stands on a surface.
+test("a foe the players are sent, flying level with a loft not revealed, that a spell would drop to the surface: it flies, as over bare ground, and no player is told it stands on a surface", () => {
+  const a = table({ z: 8 }), b = table({ z: 8, loft: "none" });
+  const ra = cast(a, DROP), rb = cast(b, DROP);
+  assert.ok(rb.events.some((e) => e.type === "manual" && /flying or hovering by its own Speed/.test(e.text)));
+  assert.ok(!ra.events.some((e) => e.type === "note"), "no note that it stands on a surface");
+  assert.deepEqual(told(ra), told(rb));
+  assert.deepEqual(viewEvents(ra.events, a.s, PAT), viewEvents(rb.events, b.s, PAT), "players are sent the same");
+  assert.deepEqual(a.s.entities[a.id], b.s.entities[b.id]);
+  assert.equal(a.s.entities[a.id].pos.z, 8, "it stays where it flies");
+  assert.ok(ra.events.filter((e) => e.type === "manual").every((e) => e.partial === true));
+});
 for (const z of [8, 30]) test(`a foe the players are sent, level with a loft ${z} feet up and knocked Prone by the spell that drops it to the surface, falls ${z} feet as over bare ground, and the DM alone is told`, () => {
   const a = table({ z, lz: z }), b = table({ z, loft: "none" });
   assert.ok(!unknown(a.s, a.foe), "the party knows of the flyer level with the loft");
