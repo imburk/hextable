@@ -1496,11 +1496,11 @@ function againMove(s, a, ctx, ev, e, fx, sp, again) {
   ev.push({ type: 'act', actor: e.id, action: `again:${sp.id}`, name: sp.name, hexes: lay.hexes, targets: [] });
   ev.push({ type: 'zoneMoved', fx: fx.id, name: fx.name, by: e.id, from, to: { q: origin.q, r: origin.r } });
   shiftZone(s, ev, KIT, fx, { hexes: lay.hexes, origin });
-  // A player's move: a creature the zone now holds, and did not before, that stands where players are not sent the ground (`standsSent`) is counted as in it already, so the zone does not go off on it
-  // (that would tell the players something is there), and the DM alone is told (DEBT W104). It is in the zone from now on, as anyone in it is.
+  // A player's move: a creature the zone now holds, and did not before, that stands where players are not sent the ground (`standsSent`) is spared by the zone (`zone.spare`, which players are never sent,
+  // view-fields.js), so it goes off on it neither now nor at its turns (either would tell the players something is there: the dice of its save would be rolled), and the DM alone is told (DEBT W104).
   const off = player && before ? Object.values(s.entities).filter((t) => !t.dead && !t.bond?.thing && t.pos && before[t.id] && !before[t.id].has(fx.id) && holds(s, fx, t) && !standsSent(s, t)) : [];
-  for (const t of off) { const was = before[t.id]; before[t.id] = new Set([...was, fx.id, `${fx.id}/body`]); before[t.id].at = was.at; }
-  if (off.length) ev.push({ type: 'manual', actor: null, name: fx.name, partial: true, text: leftOutText(fx.name, off) });
+  for (const t of off) fx.zone.spare = [...(fx.zone.spare ?? []), t.id];
+  if (off.length) ev.push({ type: 'manual', actor: null, name: fx.name, partial: true, text: `${leftOutText(fx.name, off)} The zone spares ${off.length === 1 ? 'it' : 'them'} from now on, at ${off.length === 1 ? 'its' : 'their'} turns too, until the spell ends.` });
   // Those the zone went off on are revealed, and the players are told of them before what happened to them (the `revealed` events are put ahead of the zone's own).
   const evAt = ev.length, found = [];
   for (const id of entered(s, ev, KIT, before)) if (s.entities[id]) reveal(s, s.entities[id], found);

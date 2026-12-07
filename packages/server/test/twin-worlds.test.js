@@ -1645,6 +1645,57 @@ for (const who of ["alive", "dead", "nobody"]) {
   });
 }
 
+// W104, a moved zone (the review of #1432). Pat's wizard's Moonbeam (a cylinder 40 feet high) is moved to column 0; in the hidden world a balcony 5 feet over column 1 (under the top of the field's wall), which the party has never made out,
+// holds a creature (alive) that the moved beam now holds; in the plain world there is no balcony, and the same creature stands on ground never made out far from the beam. The beam does not go off on it when it moves (it is counted as in it already, the DM alone told), and the
+// turns that follow, the creature's own included (its turn ends in the beam), are sent the same; the checks after them roll the same.
+test("a moved zone under the light rule: a creature on a balcony never made out that the moved beam now holds is sent the same as no balcony, across its later turn", () => {
+  const res = twin({
+    players: ["Pat"],
+    setup(w) {
+      aimField(w, (s) => Object.assign(s.entities.wizard, { owner: w.ids.Pat, ownerName: "Pat", spells: [...s.entities.wizard.spells, "moonbeam"], slots: { 2: 3 }, slotsMax: { 2: 3 } }));
+      w.must({ type: "cast", actor: "wizard", spell: "moonbeam", slot: 2, hex: { q: -3, r: -3 } });
+      w.must({ type: "endTurn", actor: "wizard" });
+      turnOf(w, "wizard");
+      aimDark(w);
+      w.putIn();
+    },
+    steps: [
+      (w) => turnOf(w, "wizard"),
+      (w) => { const lv = w.state.map.levels[0]; w.state.map.seen = { tiles: { [lv.id]: Object.keys(lv.tiles).filter((k) => Number(k.split(",")[0]) <= 4) }, objects: {}, at: {} }; },
+      (w) => assert.ok(w.state.effects.some((x) => x.spell === "moonbeam") && current(w.state) === "wizard"),
+      { by: "Pat", act: (w) => ({ type: "again", actor: "wizard", effect: w.state.effects.find((x) => x.spell === "moonbeam")?.id ?? "fx999", hex: { q: 0, r: 0 } }), allowError: true },
+      (w) => assert.deepEqual(w.state.effects.find((x) => x.spell === "moonbeam")?.zone.origin, { q: 0, r: 0, z: 0 }, "the beam was moved"),
+      { by: "Pat", act: { type: "check", actor: "wizard", skill: "athletics" } },
+      { by: "Pat", act: { type: "endTurn", actor: "wizard" } },
+      (w) => turnOf(w, "wizard"),
+      { by: "Pat", act: { type: "check", actor: "wizard", skill: "athletics" } },
+    ],
+  }, {
+    hide: (w) => {
+      const tiles = {};
+      for (let r = -8; r <= 12; r++) tiles[`1,${r}`] = { t: "stone" };
+      w.state.map.levels.push({ id: "up", name: "Up", z: 5, tiles });
+      w.must({ type: "spawn", monster: "goblin-warrior", at: { q: 1, r: 0 }, name: "Lurker" });
+      const foe = byName(w, "Lurker");
+      foe.pos = { q: 1, r: 0, z: 5 };
+      Object.assign(foe, { hp: 500, maxHp: 500 });
+      assert.ok(unknown(w.state, foe), "the party does not know of it");
+    },
+    // The same creature in the fight, on ground the party has never made out out of the beam's reach: it is in the order of turns as "someone" in both worlds.
+    plain: (w) => {
+      w.must({ type: "spawn", monster: "goblin-warrior", at: { q: 1, r: 0 }, name: "Lurker" });
+      const foe = byName(w, "Lurker");
+      foe.pos = { q: 5, r: 6, z: 0 };
+      Object.assign(foe, { hp: 500, maxHp: 500 });
+      assert.ok(unknown(w.state, foe), "the party does not know of it");
+    },
+  });
+  const foe = byName(res.hidden.w, "Lurker");
+  assert.ok(foe && foe.pos.z === 5, "the hidden case happened: the creature is on the balcony");
+  assert.ok(res.hidden.w.state.effects.find((x) => x.spell === "moonbeam").zone.hexes.includes("1,0"), "and in the beam's columns");
+  assert.ok(!/Pick a place the party has seen for Moonbeam/.test(JSON.stringify(res.hidden.raw.Pat)), "the beam was moved");
+});
+
 // W103 (5). Pat's wizard names a Dimension Door 5 feet up over column 1, ground the party has made out. In the hidden world a floor of another level that the party has never made out stands 8 feet up
 // over that ground, in the space the wizard would fill; in the plain world there is no floor. On main the hidden world's door was refused in the neutral words and the plain world's went (the wizard
 // arrives in the air and drops to the ground), so the refusal told the floor was there. Now both go and land the same, and only the DM is told of the floor. A floor at the very height named is not this

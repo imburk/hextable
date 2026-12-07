@@ -106,7 +106,8 @@ test("light: a burst on a balcony made out that reaches ground under it never ma
     const hp = s.entities[foe].hp, r = ok(apply(s, burst(s, { q: 2, r: 0, z: 5 }), PAT));
     assert.ok(!saved(r, foe), `${kind}: no save rolled for it`);
     assert.equal(s.entities[foe].hp, hp, `${kind}: untouched`);
-    assert.ok(leftOut(r).length <= 1, `${kind}: (the floor between keeps it from the burst in any case)`);
+    // Under the balcony the creature is behind its floor from the point: the burst does not reach it at all (`clear`), so it is neither caught nor left out, and the DM is told nothing.
+    assert.equal(leftOut(r).length, 0, `${kind}: the floor between keeps it from the burst`);
     if (kind !== "dead") said.add(told(r));
   }
   assert.equal(said.size, 1);
@@ -131,6 +132,7 @@ test("light: a zone moved to ground made out whose area reaches a balcony never 
     assert.ok(!saved(r, foe), `${kind}: the beam did not go off on it`);
     assert.equal(leftOut(r).length, kind === "alive" ? 1 : 0, `${kind}: the DM is told`);
     assert.deepEqual(fxOf(s, "moonbeam").zone.origin, { q: 0, r: 0, z: 0 }, `${kind}: moved`);
+    assert.equal(fxOf(s, "moonbeam").zone.spare.includes(foe), kind === "alive", `${kind}: the beam spares it from now on (its turns too)`);
     said.add(told(r));
   }
   assert.equal(said.size, 1, "the same events, whoever is on the balcony and whether it is there");
