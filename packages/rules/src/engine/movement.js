@@ -1,7 +1,7 @@
 // Movement actions (engine.js): move, dash, stand, disengage, and walking together (follow,
 // marchingOrder, partyFollow). Walking itself: Opportunity Attacks, noticing, traps, engaging.
 import { gridOf, col, key } from '../grid.js';
-import { apart, apartAt, concealed, footprint, FT, ground, inWater, landing, measure, overlapAt, STEP_MAX, unseenAt } from '../space.js';
+import { apart, apartAt, concealed, footprint, FT, ground, inWater, landing, measure, overlapAt, STEP_MAX, unseenCreature } from '../space.js';
 import { entered, holds, snapshot, stepped, zonesOf } from '../zones.js';
 import { canSee, hiddenFrom } from '../sight.js';
 import { seenName, sightRule, unknown } from '../vision.js';
@@ -302,9 +302,10 @@ function walk(s, e, reach, tk, ev, fighting, bud = s.encounter?.budget, unseen =
     for (const o of living(s)) if (o.hidden && hostile(o, e) && apart(s, o, e) <= ENGAGE_RANGE && unblocked(s, o, e)) { flush(); reveal(s, o, ev); revealed = true; }
     const free = !living(s).some((o) => o.id !== e.id && o !== rider && key(o.pos) === k);
     if (s.encounter && s.encounter.arena[col(step)] && free) { flush(); joinEncounter(s, e, ev); if (rider && !inFight(s, rider.id)) joinEncounter(s, rider, ev); break; }
-    // The table's engage distance: the walker stops this far from the first enemy it has a clear line to.
+    // The table's engage distance: the walker stops this far from the first enemy it has a clear line to. An enemy somewhere not seen stops nobody: the creature is asked (`unseenCreature`, #1449), so one
+    // flying over a loft not revealed stops the walker as it does over bare ground.
     const foe = !s.encounter && s.settings.autoEngage && free &&
-      living(s).find((o) => up(o) && hostile(o, e) && apart(s, o, e) <= range && unblocked(s, o, e) && !unseenAt(s.map, o.pos) && !o.hiding && !e.hiding && !(e.side === 'party' && sightRule(s) !== 'rooms' && unknown(s, o)));
+      living(s).find((o) => up(o) && hostile(o, e) && apart(s, o, e) <= range && unblocked(s, o, e) && !unseenCreature(s.map, o) && !o.hiding && !e.hiding && !(e.side === 'party' && sightRule(s) !== 'rooms' && unknown(s, o)));
     if (foe) {
       flush();
       const trail = { id: e.id, path: walked.slice().reverse() };

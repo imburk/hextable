@@ -5,7 +5,7 @@ import { HEX, gridOf, col, key, parse, pathTo, reachable, boxMiddle, boxOf, squa
 import { d20Faces, DiceError, die } from '../rng.js';
 import { CONTENT, SPELLS, TILES } from '../content/index.js';
 import { actionProfile, CUBE_AIM_MAX, loadOf, rangeAt, scaleSteps, targetCount, WORK } from '../effects.js';
-import { apart, apartAt, concealed, footprint, FT, gap, ground, hasColumn, HEADROOM, landing, measure, overlapAt, regionAt, rise, shapeOf, shown, sizeOf, STEP_FREE, STEP_MAX, surfaces, under, unseenAt, WALL_HEIGHT, waterAt, waterIn } from '../space.js';
+import { apart, apartAt, concealed, footprint, FT, gap, ground, hasColumn, HEADROOM, landing, measure, overlapAt, regionAt, rise, shapeOf, shown, sizeOf, STEP_FREE, STEP_MAX, surfaces, under, unseenAt, unseenCreature, WALL_HEIGHT, waterAt, waterIn } from '../space.js';
 import { SIZES } from '../content/sizes.js';
 import { costAt, difficultAt, inShell, shellsOf, terrainsOf } from '../terrain.js';
 import { knownAs, objectKnown, regionsInSight, sightRule, tileSent, unknown } from '../vision.js';
@@ -2268,7 +2268,7 @@ function formationPlace(s, f, leader, mine, theirs, arena) {
   for (const [k, v] of mine) {
     if (!v.canStop || !arena[col(v.h)]) continue;
     const lc = theirs.get(k)?.cost;
-    if (lc === undefined || lc > CATCH_UP || unseenAt(s.map, v.h)) continue;           // a place the party has not seen is no place for the shape: the trail, as if it were blocked
+    if (lc === undefined || lc > CATCH_UP || unseenAt(s.map, v.h)) continue;           // a place the party has not seen is no place for the shape: the trail, as if it were blocked (a place asked about, so `unseenAt`: #1449)
     if (lc > 2 * FT * (G.dist(leader.pos, v.h) + KEEP_UP) || peril(s, f, v.h)) continue;   // joined to the leader (no thin wall between) and no known trap or zone, as the walking layout asks
     const w = G.toWorld(v.h), d = Math.hypot(w.x - T.x, w.z - T.z) / cell, fwd = ((w.x - F.x) * F.u.x + (w.z - F.z) * F.u.z) / uu;
     if (d > 0.75 + 1e-9 || fwd > 0.5 + 1e-9) continue;
@@ -2313,7 +2313,7 @@ export function catchUp(s, arena, walked, ev) {
   const inArena = (e) => !!arena[col(e.pos)];
   const party = new Set(living(s).filter((e) => e.side === 'party' && inArena(e)).map((e) => e.id));
   const pending = living(s).filter((e) => e.follow && e.side === 'party' && !inArena(e) && !draggedBy(s, e).length).sort(byMarch);      // one that holds a creature does not follow or keep a place (Decision 6; march says so)
-  const foes = living(s).filter((o) => o.side !== 'party' && inArena(o) && !o.hiding && !unseenAt(s.map, o.pos));       // a creature that took the Hide action stays hidden through the fight start and sets no trail; one the DM hid is revealed as the fight starts, straight after, and is a visible blocker here
+  const foes = living(s).filter((o) => o.side !== 'party' && inArena(o) && !o.hiding && !unseenCreature(s.map, o));       // a creature that took the Hide action stays hidden through the fight start and sets no trail; one the DM hid is revealed as the fight starts, straight after, and is a visible blocker here; one somewhere not seen sets none either, asked of the creature as `startEncounter` asks (`unseenCreature`, #1449: a foe flying over a loft not revealed sets the trail)
   for (;;) {
     const f = pending.find((x) => party.has(x.follow));
     if (!f) return;
@@ -2336,7 +2336,7 @@ export function catchUp(s, arena, walked, ev) {
 // One that cannot get in stays out and is told so. Returns { joined, refused }: the ids of each.
 export function bringIn(s, ids, ev) {
   const arena = s.encounter.arena, G = gridOf(s.map), joined = [], refused = [];
-  const foes = living(s).filter((o) => o.side !== 'party' && inFight(s, o.id) && !o.hidden && !o.hiding && !unseenAt(s.map, o.pos));
+  const foes = living(s).filter((o) => o.side !== 'party' && inFight(s, o.id) && !o.hidden && !o.hiding && !unseenCreature(s.map, o));      // the foes the trail leads away from, as `catchUp` counts them (#1449)
   const out = living(s).filter((e) => e.side === 'party' && !inFight(s, e.id) && e.bond?.turn !== 'none' && !e.riding && !draggedBy(s, e).length && (ids ? ids.includes(e.id) : up(e))).sort(byMarch);      // one named that cannot act is told so; unnamed, the fallen are left be
   for (const f of out) {
     const near = living(s).filter((e) => e.side === 'party' && inFight(s, e.id)).sort((a, b) => G.dist(a.pos, f.pos) - G.dist(b.pos, f.pos));
