@@ -97,7 +97,7 @@ for (const who of ["alive", "dead", "nobody"]) test(`a foe standing on a loft no
 
 // A fight begins with the flyer over the loft. `startEncounter` (engine/resolve.js, `unseenAt` on a creature's position) still leaves a foe in the air over a loft not revealed out of the fight, so the order
 // of initiative the players are sent has one more name in the plain world than in the hidden one. Left to DEBT T209 (an engine file #1448 may not touch); the body passes once resolve.js asks `unseenCreature`.
-for (const who of ["alive", "nobody"]) test(`a fight begun with a foe flying over a loft not revealed (${who} on it) is sent the same as over bare ground`, { todo: "T209" }, () => {
+for (const who of ["alive", "nobody"]) test(`a fight begun with a foe flying over a loft not revealed (${who} on it) is sent the same as over bare ground`, { todo: "#1449 (DEBT T209)" }, () => {
   const res = twin({
     players: ["Pat"],
     setup(w) { field(w); wing(18)(w); w.putIn(); },
