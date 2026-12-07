@@ -133,7 +133,7 @@ test("a frog the party does not know of walks on the real map, and drags the wiz
   assert.equal(notes(f.r).length, 0);
 });
 
-// #1461 changed this one too: #1458 passed over hidden creatures for a drag's pull only (and said so by its shape, `pulledBlind`, T224); now every forced move of a creature the party knows of does, whoever moves it, except the pull of the party's own drag, which stands as #474 has it (push-hidden.test.js, grapple-drag.test.js).
+// #1461 changed this one too: #1458 passed over hidden creatures for a drag's pull only (and knew it by its shape, `pulledBlind`, T224); now every forced move of a creature the party knows of does, whoever moves it, except the pull of the party's own drag, which stands as #474 has it (push-hidden.test.js, grapple-drag.test.js).
 test("a forced move of a creature the party knows of passes over a hidden creature, whoever moves it and whichever way; one the party does not know of does not", () => {
   // The wizard put two cells from the frog by hand, the goblin between them.
   const apartBy2 = (opts) => { const t = dragTable(opts); t.s.entities.wizard.pos = { q: 2, r: 0, z: 0 }; return t; };

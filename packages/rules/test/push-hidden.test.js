@@ -121,7 +121,7 @@ test("the DM's note for a creature pushed into a hidden creature's space: one, f
 });
 
 // The same drag where the pull has a way round: `Held` at 1,0, the fighter walking from 0,0 to 0,-1, and the hidden goblin at 1,-1 (the cell nearest the fighter). The party's drag is made on the real state, so
-// `Held` is pulled into the free cell the fighter left (0,0) and never into the hidden goblin's space; a pull as for a creature the party knows of would have put it there and told the DM (`partyPull`).
+// `Held` is pulled into the free cell the fighter left (0,0) and never into the hidden goblin's space; a pull as for a creature the party knows of would have put it there and told the DM (`pullAlong` tells `push` it is the party's drag).
 test("the party's own drag takes a way round a hidden creature on the real state, and leaves nobody in its space (#474)", () => {
   const s = field([{ q: 6, r: 0 }, { q: 0, r: 0 }, { q: 6, r: 2 }, { q: 6, r: 4 }]);
   must(s, { type: "spawn", monster: "goblin-warrior", at: { q: 1, r: 0 }, name: "Held" });

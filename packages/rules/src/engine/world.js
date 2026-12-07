@@ -59,15 +59,12 @@ export const unknownTo = (s, e) => {
 // moves it. A creature the party knows of (its own included) is moved as if the creatures the party does not know of were not there, so where it goes says nothing of one; where it ends in such a space the DM
 // alone is told (`forcedSpaceNote`, `sharedSpaceNote`). A creature the party does not know of is moved on the real state (null). `lurkersOf` is the set of the creatures the party does not know of.
 // The one move it does not decide is the party's own drag (#474, the lead's amended ruling): when a party creature walks and drags what it holds, the move is made on what the party knows, and a bump into a
-// creature the party does not know of finds it and the move does not go (movement.js `dragCheck`). `dragStep` hands no set for it, and `passedOver` knows the pull `walk` makes of it by its shape (`partyPull`).
+// creature the party does not know of finds it and the move does not go (movement.js `dragCheck`). `dragStep` hands no set for it, and `pullAlong` tells `push` (its trailing `blind`: null) that its pull is that drag's.
 export const lurkersOf = (s) => withPartyView(s, () => {
   const out = new Set(living(s).filter((o) => unknown(s, o)).map((o) => o.id));
   return out.size ? out : null;
 });
-// The pull of the party's own drag (#474; `from` and `sign` as `forcedStep` has them): a held creature beyond its hold's range, pulled toward where the party creature that holds it stands, which is the one pull
-// `walk` makes of a creature out of its hold's range (movement.js `pullAlong`, through `push`, which hands no mover). It is known by that shape (DEBT T224): a parameter from `pullAlong` is the plainer way, and `movement.js` was outside #1461's files.
-const partyPull = (s, t, from, sign) => sign === -1 && !!from && (t.cond?.grappled?.holds ?? []).some((h) => { const g = s.entities[h.by]; return g?.side === 'party' && g.pos && g.pos.q === from.q && g.pos.r === from.r && (g.pos.z ?? 0) === (from.z ?? 0) && beyond(s, g, t, h); });
-export const passedOver = (s, t, from, sign) => { if (partyPull(s, t, from, sign)) return null; const all = lurkersOf(s); return all && !withPartyView(s, () => unknown(s, t)) ? all : null; };
+export const passedOver = (s, t) => { const all = lurkersOf(s); return all && !withPartyView(s, () => unknown(s, t)) ? all : null; };
 // How far one step of a forced move (a push, a pull) goes: 5 ft, or on squares what the table's diagonal rule says a diagonal costs.
 export function forcedStride(s, a, b, odd = false) {
   const G = gridOf(s.map), rule = s.settings.diagonals ?? 'real';
@@ -80,7 +77,7 @@ export function forcedStride(s, a, b, odd = false) {
 // `blind` (#1461): the ids of the creatures that are not in the way of this step (a Set, or null for none), as `passedOver` gives them for the creature that is moved: those the party does not know of, unless
 // `t` is one itself. One that stands on `from` (the creature that pushes or pulls: it acts, so it is no creature "not there") is still in the way. `push` (resolve.js) asks once for the whole move; `dragStep`
 // hands it the ones it worked out on the game as it stands (it asks on copies).
-export function forcedStep(s, t, from, sign, left = Infinity, odd = false, blind = passedOver(s, t, from, sign)) {
+export function forcedStep(s, t, from, sign, left = Infinity, odd = false, blind = passedOver(s, t)) {
   const B = barriers(s.map), G = gridOf(s.map), square = G.kind === 'square', r0 = riderOf(s, t), here = ground(s.map, t.pos);
   if (!here) return { why: 'aloft' };
   const d0 = G.dist(t.pos, from), w = G.toWorld(t.pos), o = G.toWorld(from);

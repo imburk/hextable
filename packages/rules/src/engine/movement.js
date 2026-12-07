@@ -129,7 +129,7 @@ function pullAlong(s, e, flush, ev) {
   const pev = [], G = gridOf(s.map);
   for (const x of owed) {
     for (let i = 0; i < 4 && beyond(s, x.g, x.t, x.hold); i++) {
-      if (KIT.push(s, x.t, pullFeet(s), 'toward', x.g.pos, pev) !== 'moved') {
+      if (KIT.push(s, x.t, pullFeet(s), 'toward', x.g.pos, pev, x.g.side === 'party' ? null : undefined) !== 'moved') {
         pev.push({ type: 'manual', actor: e.id, name: 'Grapple', partial: true, text: `${e.name} could not drag ${x.t.name} along: something changed on the way. The hold ends if they are now more than ${x.hold.range} ft apart; the DM places ${x.t.name} if it should have come.` });
         break;
       }
