@@ -31,7 +31,7 @@ const isDM = (viewer) => viewer?.role === 'dm';
 // How a viewer may know a creature: 'open' (full record), 'seen' (what you could
 // tell by looking) or 'hidden' (not at all). A missing creature counts as hidden.
 export function classify(state, id) {
-  const e = state.entities[id];
+  const e = Object.hasOwn(state.entities, id) ? state.entities[id] : undefined;
   if (!e) return 'hidden';
   if (e.side === 'party') return 'open';
   if (e.melded) return 'hidden';                             // merged with stone (Meld into Stone): known to nobody, as if it were not there

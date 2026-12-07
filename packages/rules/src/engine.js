@@ -390,7 +390,7 @@ function overWork(s, snap, err, ev, action, was) {
 // no such creature: a game could not have one before #457. The stamp is never sent to a player.
 function stampHomebrew(s, ev) {
   // An effect made in this action by a creature with a homebrew block is told who runs it now (`hbSrc.by`; null: the DM's).
-  for (const fx of s.effects ?? []) if (fx.hbSrc && fx.hbSrc.by === undefined) fx.hbSrc.by = s.entities[fx.hbSrc.id] ? controllerOf(s, s.entities[fx.hbSrc.id]) : (BEFORE?.get(fx.hbSrc.id) ?? null);
+  for (const fx of s.effects ?? []) if (fx.hbSrc && fx.hbSrc.by === undefined) fx.hbSrc.by = Object.hasOwn(s.entities, fx.hbSrc.id) ? controllerOf(s, s.entities[fx.hbSrc.id]) : (BEFORE?.get(fx.hbSrc.id) ?? null);
   const now = homebrewCreatures(s), fromFx = homebrewSources(s);
   if (!now && !BEFORE && !fromFx && !BEFORE_SRC) return;
   const who = new Map([...(BEFORE ?? []), ...(now ?? [])]);

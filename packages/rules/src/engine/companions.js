@@ -13,12 +13,12 @@
 import { BOND_MAX, companionsOf, ent, control, fail, fillMove, ft, inFight, magicBar, need, pocketOf, roomForCompanions, up } from './shared.js';
 import { followMasters, lookAround, nearestFree, placeCreature, unfollow } from './world.js';
 import { unknown } from '../vision.js';
-import { apart, footprint, FT, gap, landing, unseenAt } from '../space.js';
+import { apart, footprint, FT, gap } from '../space.js';
 import { effectsOf, endEffect, turnKey } from '../durations.js';
 import { canSee, hiddenFrom } from '../sight.js';
 import { gridOf, col } from '../grid.js';
 import { KIT, pocket, unpocket, unpocketForever, vanish } from './resolve.js';
-import { teleportSpot } from './casting.js';
+import { sentSpace, teleportSpot } from './casting.js';
 import { SPELLS } from '../content/index.js';
 import { incapacitatedBy } from '../modifiers.js';
 
@@ -302,10 +302,10 @@ export const handlers = {
     }
     const G = gridOf(s.map), player = ctx.role !== 'dm', want = a.at;
     (want && typeof want === 'object' && Number.isInteger(want.q) && Number.isInteger(want.r) && (want.z === undefined || Number.isFinite(want.z))) || fail(`Pick a space for ${p.name} within ${RECALL_FEET} ft.`);
-    if (player && unseenAt(s.map, landing(s.map, want) ?? { q: want.q, r: want.r, z: want.z ?? m.pos.z })) fail(`Pick a place the party has seen for ${p.name}.`);
     const flies = (p.speeds?.fly ?? 0) > 0, body = { size: p.size };
+    // A place players are sent (casting.js `sentSpace`, as a summon's: DEBT T188, #1416), asked before anything there is judged: under the light rule a tile never made out is no place to name.
+    if (player && !sentSpace(s, body, want, flies)) fail(`Pick a place the party has seen for ${p.name}.`);
     let to = placeCreature(s, body, want, { air: flies, ignore: (o) => !knownTo(s, m, o) });
-    if (player && unseenAt(s.map, to)) fail(`Pick a place the party has seen for ${p.name}.`);
     const d = gap(s, m.pos, to);
     d * FT <= RECALL_FEET || fail(`That is ${ft(d)} away. ${p.name} comes back within ${RECALL_FEET} ft of ${m.name}.`);
     if (inFight(s, m.id)) footprint(body, to, G).every((f) => s.encounter.arena[col(f)]) || fail('The arena is locked until the fight ends.');

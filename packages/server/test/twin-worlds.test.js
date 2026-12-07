@@ -809,6 +809,162 @@ test("flaming sphere's path: a player's rolls into an unexplored room with a wal
   assert.deepEqual([fx.zone.origin.q, fx.zone.origin.r], [3, 0], "and the sphere did not move");
 });
 
+// A player's roll under the `light` sight rule (DEBT W101 (3), #1414): a tile of a revealed region that the party has never made out is not sent, so a roll to it, or across it, is refused in the neutral words
+// whatever it holds. The unmade-out ground east of column 1 holds a wall in the hidden world and open floor in the plain one; one roll names a tile of it, one names a tile the party has made out beyond it
+// (the way crosses it). It fails if the target or the path judges the ground of a tile the players are not sent: the plain world's roll would go, or the words would name the wall.
+test("flaming sphere's roll under the light rule: a wall on ground the party has never made out, named or crossed, is sent the same as open floor", () => {
+  const SEEN = (lv) => [...Object.keys(lv.tiles).filter((k) => Number(k.split(",")[0]) <= 1), ...Object.keys(lv.tiles).filter((k) => Number(k.split(",")[0]) >= 6)];
+  const r = twin({
+    players: ["Pat"],
+    setup(w) {
+      const s = w.state;
+      for (const id of Object.keys(s.entities)) if (s.entities[id].side !== "party") delete s.entities[id];
+      const lv = s.map.levels[0];
+      for (const k of Object.keys(lv.tiles)) lv.tiles[k] = { t: "grass" };
+      s.map.walls = [{ id: "shut", level: lv.id, kind: "wall", a: [-5, -80], b: [-5, 80] }];      // between the party and the sphere's ground, in both worlds: no sight of it
+      s.map.objects = [];
+      s.map.regions.push({ id: "far", name: "Far", level: lv.id, hexes: ["-8,8"], revealed: true });      // in both worlds: the players' map is rebuilt for the edits above whether or not the wall is in
+      w.must({ type: "setting", key: "autoEngage", value: false });
+      for (const [id, q, r] of [["fighter", -8, 0], ["rogue", -8, 1], ["wizard", -2, 0], ["cleric", -8, 2]]) w.must({ type: "place", actor: id, to: { q, r } });
+      Object.assign(s.entities.wizard, { owner: w.ids.Pat, ownerName: "Pat", spells: [...s.entities.wizard.spells, "flaming-sphere"], slots: { ...s.entities.wizard.slots, 2: 2 }, slotsMax: { ...s.entities.wizard.slotsMax, 2: 2 } });
+      w.must({ type: "startEncounter", center: { q: -2, r: 0 }, radius: 3 });
+      turnOf(w, "wizard");
+      w.state.map.levels[0].light = "dark";
+      w.must({ type: "setting", key: "sight", value: "light" });
+      w.putIn();      // after the light rule is in: the wall is then on ground the players are not sent
+    },
+    steps: [
+      { by: "Pat", act: { type: "cast", actor: "wizard", spell: "flaming-sphere", slot: 2, hex: { q: 0, r: 0 } } },
+      // What the party has made out: columns up to 1, and 6 and beyond. (The wall of the setup keeps the sphere's light out of the party's sight, so nothing else is.)
+      (w) => { const lv = w.state.map.levels[0]; w.state.map.seen = { tiles: { [lv.id]: SEEN(lv) }, objects: {}, at: {} }; },
+      (w) => assert.ok(!w.state.map.seen.tiles[w.state.map.levels[0].id].includes("3,0"), "the tile named is not one the party has made out"),
+      { by: "Pat", act: { type: "moveZone", actor: "wizard", to: { q: 3, r: 0 } }, allowError: true },      // a tile never made out
+      { by: "Pat", act: { type: "moveZone", actor: "wizard", to: { q: 6, r: 0 } }, allowError: true },      // a tile made out, beyond ground that is not
+      { by: "Pat", act: { type: "moveZone", actor: "wizard", to: { q: 1, r: 0 } } },                         // ground made out: it goes
+      { by: "Pat", act: (w) => ({ type: "endTurn", actor: current(w.state) }), allowError: true },
+    ],
+  }, {
+    hide: (w) => { w.state.map.walls.push({ id: "hw", level: w.state.map.levels[0].id, kind: "wall", a: [12.5, -2], b: [12.5, 2] }); },      // between (2,0) and (3,0), far from any tile the players are sent
+    plain: () => {},
+  });
+  assert.ok(r.hidden.w.state.map.walls.some((x) => x.id === "hw"), "the hidden case happened: the unmade-out ground holds a wall");
+  const told = JSON.stringify(r.hidden.raw.Pat);
+  assert.equal((told.match(/Pick a place the party has seen for Flaming Sphere/g) ?? []).length, 2, "both rolls were refused in the neutral words");
+  assert.ok(!/can't roll through/.test(told), "no refusal names the wall");
+  const fx = r.hidden.w.state.effects.find((x) => x.spell === "flaming-sphere");
+  assert.deepEqual([fx.zone.origin.q, fx.zone.origin.r], [1, 0], "the sphere rolled only over ground the party had made out");
+});
+
+// DEBT W101 (4): the path guard under the default sight rule, by a twin: the target is a tile the party has seen, beyond a room it has not explored (a region not revealed) that holds a wall in one world.
+test("flaming sphere's path: a target beyond an unexplored room holding a wall is refused, and sent the same as with open floor there", () => {
+  const r = twin({
+    players: ["Pat"],
+    setup(w) {
+      const s = w.state;
+      for (const id of Object.keys(s.entities)) if (s.entities[id].side !== "party") delete s.entities[id];
+      const lv = s.map.levels[0];
+      for (const k of Object.keys(lv.tiles)) lv.tiles[k] = { t: "grass" };
+      s.map.walls = [];
+      s.map.objects = [];
+      s.map.regions.push({ id: "hid", name: "Hid", level: lv.id, hexes: Object.keys(lv.tiles).filter((k) => { const q = Number(k.split(",")[0]); return q >= 2 && q <= 4; }), revealed: false });
+      w.must({ type: "setting", key: "autoEngage", value: false });
+      for (const [id, q, r] of [["fighter", -8, 0], ["rogue", -8, 1], ["wizard", 0, 0], ["cleric", -8, 2]]) w.must({ type: "place", actor: id, to: { q, r } });
+      Object.assign(s.entities.wizard, { owner: w.ids.Pat, ownerName: "Pat", spells: [...s.entities.wizard.spells, "flaming-sphere"], slots: { ...s.entities.wizard.slots, 2: 2 }, slotsMax: { ...s.entities.wizard.slotsMax, 2: 2 } });
+      w.putIn();
+      w.must({ type: "startEncounter", center: { q: 0, r: 0 }, radius: 3 });
+      turnOf(w, "wizard");
+    },
+    steps: [
+      { by: "Pat", act: { type: "cast", actor: "wizard", spell: "flaming-sphere", slot: 2, hex: { q: 1, r: 0 } } },
+      { by: "Pat", act: { type: "moveZone", actor: "wizard", to: { q: 5, r: 0 } }, allowError: true },      // seen ground beyond the room; the way crosses it
+    ],
+  }, {
+    hide: (w) => { w.state.map.walls.push({ id: "hw", level: w.state.map.levels[0].id, kind: "wall", a: [17.5, -2], b: [17.5, 2] }); },      // between (3,0) and (4,0), inside the room
+    plain: () => {},
+  });
+  assert.ok(r.hidden.w.state.map.walls.some((x) => x.id === "hw"), "the hidden case happened: the unexplored room holds a wall");
+  const told = JSON.stringify(r.hidden.raw.Pat);
+  assert.equal((told.match(/Pick a place the party has seen for Flaming Sphere/g) ?? []).length, 1, "the roll was refused in the neutral words");
+  const fx = r.hidden.w.state.effects.find((x) => x.spell === "flaming-sphere");
+  assert.deepEqual([fx.zone.origin.q, fx.zone.origin.r], [1, 0], "and the sphere did not move");
+});
+
+// Review of #1414, a column of two levels: the ground of columns 2 and 3 is not explored (a region not revealed, or, under light, not made out) and a balcony 15 feet over it is sent. The roll reads the ground
+// the sphere would roll onto, so a player is refused in the neutral words whether that ground is flat or a pit: the balcony being sent does not make it seen. It fails if `sentCell` asks any level of the column.
+for (const rule of ["rooms", "light"]) {
+  test(`flaming sphere's roll under ${rule}: a pit or flat ground under a balcony the party can see is sent the same`, () => {
+    const r = twin({
+      players: ["Pat"],
+      setup(w) {
+        const s = w.state;
+        for (const id of Object.keys(s.entities)) if (s.entities[id].side !== "party") delete s.entities[id];
+        const lv = s.map.levels[0];
+        for (const k of Object.keys(lv.tiles)) lv.tiles[k] = { t: "grass" };
+        const up = {};
+        for (let q = 2; q <= 3; q++) for (let r = -8; r <= 8; r++) if (lv.tiles[`${q},${r}`]) up[`${q},${r}`] = { t: "stone" };
+        s.map.levels.push({ id: "balcony", name: "Balcony", z: 15, tiles: up });
+        s.map.walls = rule === "light" ? [{ id: "shut", level: lv.id, kind: "wall", a: [-5, -80], b: [-5, 80] }] : [];
+        s.map.objects = [];
+        if (rule === "rooms") s.map.regions.push({ id: "room", name: "Room", level: lv.id, hexes: Object.keys(lv.tiles).filter((k) => { const q = Number(k.split(",")[0]); return q >= 2 && q <= 3; }), revealed: false });
+        else s.map.regions.push({ id: "far", name: "Far", level: lv.id, hexes: ["-8,8"], revealed: true });
+        w.must({ type: "setting", key: "autoEngage", value: false });
+        for (const [id, q, r] of [["fighter", -8, 0], ["rogue", -8, 1], ["wizard", -2, 0], ["cleric", -8, 2]]) w.must({ type: "place", actor: id, to: { q, r } });
+        Object.assign(s.entities.wizard, { owner: w.ids.Pat, ownerName: "Pat", spells: [...s.entities.wizard.spells, "flaming-sphere"], slots: { ...s.entities.wizard.slots, 2: 2 }, slotsMax: { ...s.entities.wizard.slotsMax, 2: 2 } });
+        w.must({ type: "startEncounter", center: { q: -2, r: 0 }, radius: 3 });
+        turnOf(w, "wizard");
+        if (rule === "light") { w.state.map.levels[0].light = "dark"; w.must({ type: "setting", key: "sight", value: "light" }); }
+        w.putIn();
+      },
+      steps: [
+        { by: "Pat", act: { type: "cast", actor: "wizard", spell: "flaming-sphere", slot: 2, hex: { q: 0, r: 0 } } },
+        (w) => { if (rule === "light") { const m = w.state.map, g = m.levels[0]; m.seen = { tiles: { [g.id]: Object.keys(g.tiles).filter((k) => Number(k.split(",")[0]) <= 1), balcony: Object.keys(m.levels[1].tiles) }, objects: {}, at: {} }; } },
+        { by: "Pat", act: { type: "moveZone", actor: "wizard", to: { q: 2, r: 0 } }, allowError: true },
+        { by: "Pat", act: { type: "moveZone", actor: "wizard", to: { q: 3, r: 0 } }, allowError: true },
+      ],
+    }, {
+      hide: (w) => { for (let r = -8; r <= 8; r++) if (w.state.map.levels[0].tiles[`2,${r}`]) w.state.map.levels[0].tiles[`2,${r}`] = { t: "grass", h: -10 }; },
+      plain: () => {},
+    });
+    assert.equal(r.hidden.w.state.map.levels[0].tiles["2,0"].h, -10, "the hidden case happened: a pit under the balcony");
+    const told = JSON.stringify(r.hidden.raw.Pat);
+    assert.equal((told.match(/Pick a place the party has seen for Flaming Sphere/g) ?? []).length, 2, "both rolls were refused in the neutral words");
+    assert.ok(!/can't stop over|rise of/.test(told), "and neither names the ground");
+  });
+}
+
+// Review of #1414: the target alone. A target cell with a tile in an unexplored room, and one with no tile at all, are refused in the same words ("Pick a place the party has seen"), not "There's nothing
+// there to roll on" for the empty one. It fails without the guard on the place named (`moveZone`, before the ground there is looked up).
+test("flaming sphere's roll: a target with no tile and one in an unexplored room are refused in the same words", () => {
+  const r = twin({
+    players: ["Pat"],
+    setup(w) {
+      const s = w.state;
+      for (const id of Object.keys(s.entities)) if (s.entities[id].side !== "party") delete s.entities[id];
+      const lv = s.map.levels[0];
+      for (const k of Object.keys(lv.tiles)) lv.tiles[k] = { t: "grass" };
+      s.map.walls = [];
+      s.map.objects = [];
+      s.map.regions.push({ id: "room", name: "Room", level: lv.id, hexes: Object.keys(lv.tiles).filter((k) => Number(k.split(",")[0]) >= 3), revealed: false });
+      w.must({ type: "setting", key: "autoEngage", value: false });
+      for (const [id, q, r] of [["fighter", -8, 0], ["rogue", -8, 1], ["wizard", 0, 0], ["cleric", -8, 2]]) w.must({ type: "place", actor: id, to: { q, r } });
+      Object.assign(s.entities.wizard, { owner: w.ids.Pat, ownerName: "Pat", spells: [...s.entities.wizard.spells, "flaming-sphere"], slots: { ...s.entities.wizard.slots, 2: 2 }, slotsMax: { ...s.entities.wizard.slotsMax, 2: 2 } });
+      w.putIn();
+      w.must({ type: "startEncounter", center: { q: 0, r: 0 }, radius: 3 });
+      turnOf(w, "wizard");
+    },
+    steps: [
+      { by: "Pat", act: { type: "cast", actor: "wizard", spell: "flaming-sphere", slot: 2, hex: { q: 1, r: 0 } } },
+      { by: "Pat", act: { type: "moveZone", actor: "wizard", to: { q: 4, r: 0 } }, allowError: true },
+    ],
+  }, {
+    hide: () => {},
+    plain: (w) => { delete w.state.map.levels[0].tiles["4,0"]; },      // no tile at all there
+  });
+  const told = JSON.stringify(r.hidden.raw.Pat);
+  assert.equal((told.match(/Pick a place the party has seen for Flaming Sphere/g) ?? []).length, 1, "refused in the neutral words");
+  assert.ok(!/nothing there to roll on/.test(told) && !/nothing there to roll on/.test(JSON.stringify(r.plain.raw.Pat)), "in neither world");
+});
+
 // ---- Revivify (#726 job 6): a hidden body, and a player's cast of a spell aimed at the dead ----
 test("revivify: a hidden dead creature beside a player's Revivify of a seen body, and an aim at the hidden body, is sent the same as with no creature there", () => {
   twin({
@@ -1176,6 +1332,145 @@ test("again with its own aim (twin): a player's burst named at a creature in an 
   };
   for (const [q, r, dead] of [[10, -3, false], [9, -3, false], [10, -3, true]]) twin(MANTLE_SCRIPT, { hide: lurk(q, r, dead), plain: (w) => burn(w, { q, r }) });
 });
+
+// ---- what a player's aim may name under the `light` sight rule (DEBT T188, #1416) ----
+// The other aimed handlers of casting.js guarded a player's aim by regions alone (`unseenAt`), so a tile of a revealed region that the party has never made out, which players are not sent, could be named and
+// was judged. Each now asks for a tile players are sent (`sentAt` in casting.js) before anything there is judged. The field is the sphere's (#1414): all grass, dark, a wall between the party and the ground
+// east of it (so the party makes out nothing there while the script runs), and what the party has made out set by hand: the columns up to 1, and 6 and beyond.
+const AIM_SEEN = (lv) => Object.keys(lv.tiles).filter((k) => { const q = Number(k.split(",")[0]); return q <= 1 || q >= 6; });
+const aimField = (w, more = () => {}) => {
+  const s = w.state;
+  for (const id of Object.keys(s.entities)) if (s.entities[id].side !== "party") delete s.entities[id];
+  const lv = s.map.levels[0];
+  for (const k of Object.keys(lv.tiles)) lv.tiles[k] = { t: "grass" };
+  s.map.walls = [{ id: "shut", level: lv.id, kind: "wall", a: [-5, -80], b: [-5, 80] }];
+  s.map.objects = [];
+  s.map.regions.push({ id: "far", name: "Far", level: lv.id, hexes: ["-8,8"], revealed: true });      // in both worlds: the players' map is rebuilt for the edits above
+  w.must({ type: "setting", key: "autoEngage", value: false });
+  for (const [id, q, r] of [["fighter", -8, 0], ["rogue", -8, 1], ["wizard", -2, 0], ["cleric", -8, 2]]) w.must({ type: "place", actor: id, to: { q, r } });
+  more(s);
+  w.must({ type: "spawn", monster: "goblin-warrior", at: { q: -8, r: 5 }, name: "Seen" });
+  w.must({ type: "startEncounter", center: { q: -2, r: 0 }, radius: 8 });
+  turnOf(w, "wizard");
+};
+const aimDark = (w) => { w.state.map.levels[0].light = "dark"; w.must({ type: "setting", key: "sight", value: "light" }); };
+const aimSeen = (w) => { const lv = w.state.map.levels[0]; w.state.map.seen = { tiles: { [lv.id]: AIM_SEEN(lv) }, objects: {}, at: {} }; };
+
+// A teleport's destination: the ground never made out (columns 2 to 5) is water, a pit or no ground at all in the hidden world and open floor in the plain one. Dimension Door needs no sight of the space, so
+// without the guard the plain world's wizard arrives there and the hidden world's is told "Nothing can stand there." (or lands 10 feet down, or "There's nothing there to stand on."). With it both are refused
+// in the neutral words, nothing is spent, and a door to ground the party has made out goes.
+for (const [kind, tile] of [["water", { t: "water", depth: 10 }], ["a pit", { t: "grass", h: -10 }], ["no ground", null]]) {
+  test(`a teleport's destination under the light rule: ${kind} on ground the party has never made out is sent the same as open floor`, () => {
+    const r = twin({
+      players: ["Pat"],
+      setup(w) {
+        aimField(w, (s) => Object.assign(s.entities.wizard, { owner: w.ids.Pat, ownerName: "Pat", spells: [...s.entities.wizard.spells, "dimension-door"], slots: { ...s.entities.wizard.slots, 4: 3 }, slotsMax: { ...s.entities.wizard.slotsMax, 4: 3 } }));
+        aimDark(w);
+        w.putIn();      // after the light rule is in: the ground changed is then ground the players are not sent
+      },
+      steps: [
+        aimSeen,
+        (w) => assert.ok(!w.state.map.seen.tiles[w.state.map.levels[0].id].includes("3,0"), "the tile named is not one the party has made out"),
+        { by: "Pat", act: { type: "cast", actor: "wizard", spell: "dimension-door", slot: 4, hex: { q: 3, r: 0 } }, allowError: true },
+        { by: "Pat", act: { type: "cast", actor: "wizard", spell: "dimension-door", slot: 4, hex: { q: 4, r: -1 } }, allowError: true },
+        { by: "Pat", act: { type: "cast", actor: "wizard", spell: "dimension-door", slot: 4, hex: { q: -4, r: 0 } } },      // ground made out: it goes
+        { by: "Pat", act: (w) => ({ type: "endTurn", actor: current(w.state) }), allowError: true },
+      ],
+    }, {
+      hide: (w) => { const t = w.state.map.levels[0].tiles; for (const k of Object.keys(t)) { const q = Number(k.split(",")[0]); if (q >= 2 && q <= 5) { if (tile) t[k] = { ...tile }; else delete t[k]; } } },
+      plain: () => {},
+    });
+    assert.deepEqual(r.hidden.w.state.map.levels[0].tiles["3,0"] ?? null, tile, `the hidden case happened: ${kind} where the door was named`);
+    assert.deepEqual(r.plain.w.state.map.levels[0].tiles["3,0"], { t: "grass" });
+    const told = JSON.stringify(r.hidden.raw.Pat);
+    assert.equal((told.match(/Pick a place the party has seen for Dimension Door/g) ?? []).length, 2, "both doors were refused in the neutral words");
+    assert.ok(!/Nothing can stand there|nothing there to stand on/.test(told), "no refusal tells what the ground is");
+    for (const world of [r.hidden, r.plain]) {
+      const wz = world.w.state.entities.wizard;
+      assert.deepEqual([wz.pos.q, wz.pos.r], [-4, 0], "the wizard went only to ground the party had made out");
+      assert.equal(wz.slots[4], 2, "and only that door spent a slot");
+    }
+  });
+}
+
+// The review of #1416: a floor of another level that the party has never made out, over ground it has. A door named 5 feet up over that ground reads every surface in the wizard's space (`airspace`): with
+// the floor 8 feet up it was told "Nothing can stand there." and with the floor 5 feet up (the door is then onto it) "Pick a place the party has seen", so the words told where the floor is. Both are refused
+// in the neutral words now. The level is in both worlds (its tiles are not sent in either); only how high its floor stands over column 1 differs.
+// What no refusal can do: with NO floor there the door goes, and with one in the space it cannot, so a floor not sent that is in the space named is told from none by the refusal itself (DEBT W103 (5)).
+test("a teleport's destination under the light rule: a floor never made out 8 feet over ground that is, or 5 feet over it, is sent the same when a door is named 5 feet up", () => {
+  const r = twin({
+    players: ["Pat"],
+    setup(w) {
+      aimField(w, (s) => {
+        Object.assign(s.entities.wizard, { owner: w.ids.Pat, ownerName: "Pat", spells: [...s.entities.wizard.spells, "dimension-door"], slots: { ...s.entities.wizard.slots, 4: 3 }, slotsMax: { ...s.entities.wizard.slotsMax, 4: 3 } });
+        const up = {};
+        for (let r = -2; r <= 2; r++) if (s.map.levels[0].tiles[`1,${r}`]) up[`1,${r}`] = { t: "stone" };      // east of the wall, out of the party's sight
+        s.map.levels.push({ id: "loft", name: "Loft", z: 5, tiles: up });
+      });
+      aimDark(w);
+      w.putIn();
+    },
+    steps: [
+      aimSeen,
+      (w) => assert.ok(w.state.map.seen.tiles[w.state.map.levels[0].id].includes("1,0") && !w.state.map.seen.tiles.loft, "the ground named over is made out, the floor over it is not"),
+      { by: "Pat", act: { type: "cast", actor: "wizard", spell: "dimension-door", slot: 4, hex: { q: 1, r: 0, z: 5 } }, allowError: true },
+      { by: "Pat", act: { type: "cast", actor: "wizard", spell: "dimension-door", slot: 4, hex: { q: -4, r: 0 } } },      // ground made out, nothing over it: it goes
+      { by: "Pat", act: (w) => ({ type: "endTurn", actor: current(w.state) }), allowError: true },
+    ],
+  }, {
+    hide: (w) => { const t = w.state.map.levels[1].tiles; for (const k of Object.keys(t)) t[k] = { t: "stone", h: 3 }; },      // 8 feet up: in the wizard's space, over its feet
+    plain: () => {},                                                                                                          // 5 feet up: the door would be onto it
+  });
+  assert.equal(r.hidden.w.state.map.levels[1].tiles["1,0"].h, 3, "the hidden case happened: the floor stands 8 feet up");
+  assert.equal(r.plain.w.state.map.levels[1].tiles["1,0"].h, undefined);
+  const told = JSON.stringify(r.hidden.raw.Pat);
+  assert.equal((told.match(/Pick a place the party has seen for Dimension Door/g) ?? []).length, 1, "the door was refused in the neutral words");
+  assert.ok(!/Nothing can stand there/.test(told), "and not for want of room");
+  for (const world of [r.hidden, r.plain]) assert.equal(world.w.state.entities.wizard.slots[4], 2, "only the door to ground made out spent a slot");
+});
+
+// An area's point: Pat's wizard wears the homebrew mantle (#1021: a burst at a point within 60 feet, its own area), and a creature stands on ground the party has never made out in the hidden world, none
+// there in the plain one (alive at the point named, alive where the burst's edge would reach from a point the party has made out, dead at the point). Without the guard the burst was taken, a save was rolled
+// for the creature, and the next roll differed. With it both points are refused in both worlds, no die is rolled, and the check that follows rolls the same; a burst on ground all made out is taken.
+for (const [what, q, r, dead] of [["alive at the point", 3, 0, false], ["alive where the burst's edge reaches", 2, 0, false], ["dead at the point", 3, 0, true]]) {
+  test(`an area's point under the light rule: a creature ${what}, on ground the party has never made out, is sent the same as none there`, () => {
+    const res = twin({
+      players: ["Pat"],
+      setup(w) {
+        w.say("dm", { t: "pack", op: "add", pack: MANTLE_PACK });
+        assert.equal(w.last("dm", "error"), undefined);
+        aimField(w, (s) => Object.assign(s.entities.wizard, { owner: w.ids.Pat, ownerName: "Pat", spells: [...s.entities.wizard.spells, "hb-mantle-storm"], slots: { 2: 3 }, slotsMax: { 2: 3 } }));
+        w.must({ type: "cast", actor: "wizard", spell: "hb-mantle-storm" });
+        w.must({ type: "endTurn", actor: "wizard" });
+        turnOf(w, "wizard");
+        aimDark(w);
+        w.putIn();
+      },
+      steps: [
+        aimSeen,
+        { by: "Pat", act: (w) => ({ type: "again", actor: "wizard", effect: mantleFx(w), hex: { q: 3, r: 0 } }), allowError: true },      // the point is ground never made out
+        { by: "Pat", act: (w) => ({ type: "again", actor: "wizard", effect: mantleFx(w), hex: { q: 0, r: 0 } }), allowError: true },      // the point is made out, the burst's edge (column 2) is not
+        { by: "Pat", act: { type: "check", actor: "wizard", skill: "athletics" } },
+        { by: "Pat", act: (w) => ({ type: "again", actor: "wizard", effect: mantleFx(w), hex: { q: -5, r: -3 } }) },                         // ground all made out: taken
+        { by: "Pat", act: { type: "check", actor: "wizard", skill: "athletics" } },
+      ],
+    }, {
+      hide: (w) => {
+        w.must({ type: "spawn", monster: "goblin-warrior", at: { q, r }, name: "Lurker" });
+        const foe = byName(w, "Lurker");
+        if (dead) { foe.hp = 0; foe.dead = true; }
+        assert.ok(unknown(w.state, foe), "the party does not know of it");
+      },
+      plain: (w) => burn(w, { q, r }),
+    });
+    const foe = byName(res.hidden.w, "Lurker");
+    assert.ok(foe && (dead ? foe.dead : foe.hp === foe.maxHp), "the hidden case happened: the creature is there, and the burst never touched it");
+    const told = JSON.stringify(res.hidden.raw.Pat);
+    assert.equal((told.match(/Pick a place the party has seen for Storm Mantle/g) ?? []).length, 2, "both points were refused in the neutral words");
+    assert.ok(/part of its area would lie where the party has not been/.test(told), "the second for its area");
+  });
+}
+
 // Eyebite's memory of who saved (`again.unsaved`, #1050): the spell's lasting effect keeps the ids of the creatures that succeeded on a save against the casting (`fx.saved`). A creature that saved and
 // is one the party does not know of now (it hid, or the DM hid it) must not show in what Pat is sent: the effect, the patches, the refusals and the next roll. The hidden world gives the memory a hidden
 // creature's id (alive and saved, dead, or gone); the plain world has none there. Pat's wizard is refused on a creature it holds and on the id of the hidden one alike, and takes another.
