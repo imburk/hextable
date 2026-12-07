@@ -49,7 +49,7 @@ by the engine. Must work on PC, phone and tablet.
   (the DM's world pack: atlas, pins, routes), `known.js` (which places of a world players know, and their player ids),
   `adventure.js` (an adventure module's format and its checker) and `shopids.js` (the numbers players are
   given for shops).
-  `view-fields.js` classifies every field of a party creature and every setting as sent, scrubbed or withheld; `view.js` builds a player's view from it. `view-seen.js` (what a viewer may know of a creature: classify, the record of one only seen, the scrubbing helpers; the base the other view modules build on).
+  `view-fields.js` classifies every field of a party creature and every setting as sent, scrubbed or withheld; `view.js` builds a player's view from it. `view-seen.js` (what a viewer may know of a creature: classify, the record of one only seen, the scrubbing helpers; the base the other view modules build on). `view-places.js` (the places of a world as a player is told of them: the atlas, the party kept away, a player who watches).
   `content/sizes.js` is the table of creature sizes. Design:
   `docs/specs/maps-and-objects.md`, whose build notes say what was settled.
 - **Engine layout.** `engine.js` is the entry point: `apply()`, its
