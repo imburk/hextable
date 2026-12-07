@@ -137,7 +137,7 @@ const digest = (s) => createHash("sha256").update(String(s)).digest();
 // save and nobody had resumed yet): the device is then given a token of its own and the others keep working, up to
 // TOKEN_HASHES_MAX of them, the one unused longest going first. A sign-out or a reseat replaces them all.
 export const TOKEN_HASHES_MAX = 8;
-const tokenHash = (token) => digest(token).toString("hex");
+export const tokenHash = (token) => digest(token).toString("hex");
 const hashesOf = (m) => (Array.isArray(m?.tokenHashes) ? m.tokenHashes : []);
 const remember = (m, token) => { Object.defineProperty(m, "token", { value: token, writable: true, configurable: true, enumerable: false }); };
 // This token and no other seats the member from now on.
