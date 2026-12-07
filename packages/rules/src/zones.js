@@ -256,14 +256,15 @@ function reaches(s, fx, t) {
 // creature now, as `holds` counts them (a creature that is gone, or dead, leaves it none). Heights are not judged: the columns are what Dispel Magic at a place and a spell's
 // "overlaps" read (docs/specs/rules-expansion.md, "Build notes: Dispel Magic at a place").
 // `from` (#1438, DEBT T198): the point the caller asks from (Dispel Magic's point, the origin of the area that overlaps). An area with a floor between that point and its own origin (both settled: two points
-// of origin, `floored`) covers none of its columns for that caller: it stops at the floor, as `holds` says. The area is still kept (a Set, not null), so the DM is not told it keeps none.
-export function areaCells(s, fx, from = null) {
+// of origin, `floored`) covers none of its columns for that caller: it stops at the floor, as `holds` says. The area is still kept (a Set, not null), so the DM is not told it keeps none. `map` is the map the
+// floor is read on: the real one, or for a player's dispel the ground players are sent (engine/rolls.js `dispelArea`).
+export function areaCells(s, fx, from = null, map = s.map) {
   const out = new Set();
   let any = false;
   for (const a of [fx.zone, fx.terrain]) {
     if (!a?.area) continue;
     const follows = a.follows, own = Array.isArray(a.hexes) && a.hexes.length ? a.hexes : null, o = originOf(s, a);
-    if (from && o && (follows || own) && floored(s.map, from, o)) { any = true; continue; }
+    if (from && o && (follows || own) && floored(map, from, o)) { any = true; continue; }
     if (follows) {
       const c = s.entities[follows];
       if (!c || c.dead || !c.pos) { any = true; continue; }

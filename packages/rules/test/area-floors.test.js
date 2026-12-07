@@ -155,3 +155,14 @@ test("Daylight on the ground under a loft leaves a Darkness on the loft over it;
   cast(t, "daylight", { q: 10, r: -4, z: 0 }, "wizard");
   assert.ok(!effectsOf(t).some((x) => x.spell === "darkness"), "no floor: dispelled as before");
 });
+
+test("a party caster's Dispel Magic reads the floor on the ground players are sent: under a loft in a room not revealed it ends the Darkness on the loft, and the DM alone is told", () => {
+  const s = yard();
+  cast(s, "darkness", { q: 8, r: 8, z: 20 });
+  s.map.regions.push({ id: "loftroom", name: "Loft", level: "loft", hexes: Object.keys(s.map.levels[1].tiles), revealed: false });
+  const r = cast(s, "dispel-magic", { q: 8, r: 8, z: 0 }, "wizard").r;
+  assert.ok(!effectsOf(s).some((x) => x.spell === "darkness"), "ended, as with no floor: the players are not sent the loft");
+  const told = r.events.filter((e) => e.type === "manual" && /a floor of a level the party has not made out/.test(e.text));
+  assert.equal(told.length, 1);
+  assert.equal(told[0].actor, null, "no actor: the DM's alone");
+});
