@@ -337,7 +337,8 @@ export function freeLeavers(s, ev) {
 // band (one cast before #1420) is judged by its columns alone, as before.
 export const windBand = (fx) => { const b = fx.line?.band; return b && Number.isFinite(b.base) && Number.isFinite(b.height) ? [b.base, b.base + b.height] : null; };
 // The heights a lasting effect's area spans, [low, high] in feet, as `holds` measures a creature's height in it: a Sphere or an Emanation `size` feet above and below its centre (the origin, or the creature it
-// surrounds); a Cylinder its `height` (else its `size`) up from its origin; a Cube its `size` up; a placed Line (a wall) its `height` (else 5 feet) up from the surface it stands on. Null when the engine gives the
+// surrounds), and half a cell more, as `holds` rounds a height to whole cells (space.js `rise`: a creature 22.5 feet above the centre of a 20-foot Sphere is in it); a Cylinder from half a cell below its origin
+// (as `holds`) to its `height` (else its `size`) up; a Cube its `size` up; a placed Line (a wall) its `height` (else 5 feet) up from the surface it stands on. Null when the engine gives the
 // area no height (`holds` takes any height in its cells: a Cone, a Line from its caster) or keeps none (zone and ground both gone). Of a zone and its ground (`fx.zone`, `fx.terrain`), the lowest and the highest.
 export function areaSpan(s, fx) {
   let lo = Infinity, hi = -Infinity;
@@ -347,8 +348,8 @@ export function areaSpan(s, fx) {
     if (!o) continue;
     const z = o.z ?? 0, shape = a.follows ? 'emanation' : ar.shape;
     let span = null;
-    if (shape === 'sphere' || shape === 'emanation') span = [z - ar.size, z + ar.size];
-    else if (shape === 'cylinder') span = [z, z + (ar.height ?? ar.size)];
+    if (shape === 'sphere' || shape === 'emanation') span = [z - ar.size - FT / 2, z + ar.size + FT / 2];
+    else if (shape === 'cylinder') span = [z - FT / 2, z + (ar.height ?? ar.size)];
     else if (shape === 'cube') span = [z, z + ar.size];
     else if (shape === 'line' && ar.placed) span = [z, z + (ar.height ?? FT)];
     if (!span) return null;
@@ -356,10 +357,10 @@ export function areaSpan(s, fx) {
   }
   return lo <= hi ? [lo, hi] : null;
 }
-// Does the wind's band reach the cloud's heights? Overlapping, not only touching; true when either has no height in the engine.
+// Does the wind's band reach the cloud's heights? A band that touches the cloud's span reaches it (ruling, review of #1420): so a cloud that holds the Line's caster is always dispersed by the Line. True when either has no height in the engine.
 const bandReaches = (s, wind, cloud) => {
   const b = windBand(wind), c = b && areaSpan(s, cloud);
-  return !b || !c || (b[0] < c[1] && c[0] < b[1]);
+  return !b || !c || (b[0] <= c[1] && c[0] <= b[1]);
 };
 // A hidden caster's Line (`fx.line.stale`: the engine left it where the players were last shown it, engine/world.js `lineGuarded`) is judged where it lies in the state, as its saves and its cost are, so nothing a player is
 // sent depends on where that caster went; the DM alone is told, once for each place and direction (`fx.line.gas`, never sent), to end by hand a cloud the Line from the caster now reaches, and told again for a cloud the old Line dispersed.
