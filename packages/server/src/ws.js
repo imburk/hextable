@@ -8,6 +8,9 @@
 //   conn.oncontrol = () => boolean   asked before a ping or pong frame is handled; false drops the frame and closes the connection
 //                                    (the table server takes a token from the connection's message bucket there)
 //   conn.onbacklog = (waiting, limit) => {}   told, once, that the connection is being closed because its peer stopped reading
+//   conn.drained(deadlineMs?) -> Promise   settles once everything sent so far has left the server's memory (the kernel took it; it is not a
+//                                    receipt from the peer), or the connection is gone; with a deadline, a peer still not reading when it
+//                                    passes is closed as a backlog is (`onbacklog`, socket destroyed) and the promise settles
 import { createHash } from "node:crypto";
 
 const GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11";
@@ -17,8 +20,10 @@ const CONTROL_MAX = 125;
 // server's memory. Eight times the largest map document a DM may send (1 MiB, `MAX_MAP_ACTION_BYTES`), so several whole views of the
 // largest map may be waiting for a slow phone. The largest frame the server sends is larger than any sensible limit: the DM's table
 // export (`export`: the table's files as base64, up to 24 MiB of files = 32 MiB of text, a world pack of up to 4 MiB, and the state).
-// So one frame larger than the limit may wait whole when it was sent to a socket that had caught up; the limit then counts what is
-// queued behind it. At most the limit, one such frame and the limit again are ever held for one connection.
+// So one frame that does not fit (what is waiting and the frame together pass the limit) may wait whole when it was sent to a socket
+// that had caught up and has no such frame still waiting; the limit then counts what is queued behind it. At most the limit, one such
+// frame and the limit again are ever held for one connection (#1426: the rule was once "a frame larger than the limit", which closed a
+// 7 MiB frame sent with 2 MiB waiting and let a 9 MiB one through).
 export const MAX_BACKLOG = 8 * 1024 * 1024;
 
 export function acceptWebSocket(req, socket, { maxPayload = 256 * 1024, maxBacklog = MAX_BACKLOG } = {}) {
@@ -80,15 +85,21 @@ export function acceptWebSocket(req, socket, { maxPayload = 256 * 1024, maxBackl
   // and `bigEnd` where the one large frame that may wait whole ends in that count (see MAX_BACKLOG).
   let queued = 0, bigEnd = 0;
   const put = (data) => {
-    const caughtUp = socket.writableLength <= conn.maxBacklog;
+    const before = socket.writableLength;
+    // The one frame that may wait whole is a frame that does not fit, sent to a socket that has caught up (at most the limit waiting)
+    // while no earlier such frame is still waiting: `queued - before` is what the kernel has taken, `bigEnd` where that frame ends.
+    const mayWait = before + data.length > conn.maxBacklog && before <= conn.maxBacklog && bigEnd <= queued - before;
     queued += data.length;
     socket.write(data);
-    if (data.length > conn.maxBacklog && caughtUp) bigEnd = queued;
+    if (mayWait) bigEnd = queued;
     const waiting = socket.writableLength;
     if (Math.min(waiting, queued - bigEnd) <= conn.maxBacklog) return;
-    // The peer is not reading. Nothing more is queued and the socket is destroyed now, which frees what was waiting; a close frame
-    // would only wait behind it. `onclose` is not called from here but when the socket reports that it closed: `send` is called
-    // from inside the table's loops over its connections, and a seat must not leave the table in the middle of one.
+    overflow(waiting);
+  };
+  // The peer is not reading. Nothing more is queued and the socket is destroyed now, which frees what was waiting; a close frame
+  // would only wait behind it. `onclose` is not called from here but when the socket reports that it closed: `send` is called
+  // from inside the table's loops over its connections, and a seat must not leave the table in the middle of one.
+  const overflow = (waiting) => {
     conn.open = false;
     draining = true;
     chunks = []; have = 0; parts = []; partsSize = 0;
@@ -96,6 +107,18 @@ export function acceptWebSocket(req, socket, { maxPayload = 256 * 1024, maxBackl
     socket.destroy();
   };
   conn.send = (text) => { if (conn.open) put(frame(0x1, Buffer.from(String(text)))); };
+  // Settles when nothing is waiting for the peer any more (the kernel has taken it all), or the connection has ended: the table server holds
+  // an export's place until then. A peer that has not taken it by `deadlineMs` is closed as one whose backlog is too long (#1426). Polled, so it
+  // works the same on any socket; only a caller that asked for it pays for it.
+  conn.drained = (deadlineMs) => new Promise((resolve) => {
+    const end = deadlineMs > 0 ? Date.now() + deadlineMs : Infinity;
+    const check = () => {
+      if (!conn.open || socket.destroyed || socket.writableLength === 0) return resolve();
+      if (Date.now() >= end) { overflow(socket.writableLength); return resolve(); }
+      setTimeout(check, 100).unref?.();
+    };
+    check();
+  });
   // Too large: say so with the standard close code (1009) rather than just dropping the line.
   const tooBig = () => {
     if (!conn.open) return;

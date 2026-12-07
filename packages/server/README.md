@@ -582,8 +582,9 @@ with no entries.
   and the log gets `{"event":"ws-backlog","at","table","role","waiting","limit"}` (no address, no
   name); the page reconnects and resumes as after any drop. The largest frame the server sends,
   the DM's table export (up to 24 MiB of files as 32 MiB of base64, a world pack of up to 4 MiB,
-  and the state), is larger than the limit: one frame larger than the limit may wait whole when
-  it is sent to a connection that had caught up, and the limit then counts what queues behind it.
+  and the state), is larger than the limit: one frame that does not fit (what is waiting and the
+  frame together pass the limit) may wait whole when it is sent to a connection that had caught up
+  and has no such frame still waiting, and the limit then counts what queues behind it.
 - **Origin.** A WebSocket upgrade is refused (403) when it has an `Origin` header whose host
   differs from the `Host` header, so a page on another site cannot drive a table from a
   visitor's browser. No `Origin` (scripts, tests) is allowed. A proxy that rewrites `Host`
@@ -707,6 +708,10 @@ files the game refers to first (handouts, level pictures), then the rest oldest 
 `assetLimit` bytes of files (24 MB, `EXPORT_ASSET_BYTES` in `handouts.js`; a table may keep 50 MB
 but an export is one message). A file that would pass the limit is left out and its record is
 listed in `assetsSkipped`, so nothing is dropped unseen; the client says how many in a toast.
+A table has at most one export in progress or waiting to be read (`MAX_EXPORTS_WAITING` at once for the
+whole server): an export asked for meanwhile is answered with `{t:"error", error}` ("An export of this table is
+already being sent. Wait for it to arrive, then ask again." or, over the server's cap, "The server is sending other
+tables' exports just now. Try again in a minute."), without `expired` and without closing the connection.
 In solo play the same button saves the local state without
 contacting a server, with the files kept in the tab. There is no import yet: loading a file back means accepting game state
 from a browser, which needs validation designed first.

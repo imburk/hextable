@@ -166,7 +166,9 @@ test("a peer that stops reading is closed once too much is waiting for it; one t
     }
     assert.equal(stuck.conn.open, false, `still open after ${sent} bytes were sent to a peer that reads nothing`);
     assert.equal(told.length, 1, "the server is told once");
-    assert.ok(told[0][0] > LIMIT && told[0][0] <= LIMIT + FRAME.length + 16 && told[0][1] === LIMIT, `it was closed at the first frame past the limit (${told[0]})`);
+    // The frame that first passes the limit does not fit a socket that had caught up, so it may wait whole (#1426: any frame that does not fit,
+    // not only one larger than the limit); what queues behind it is held to the limit. So the close comes at most a limit and a frame later.
+    assert.ok(told[0][0] > LIMIT && told[0][0] <= 2 * LIMIT + 2 * (FRAME.length + 16) && told[0][1] === LIMIT, `it was closed once a limit more than the one frame was waiting (${told[0]})`);
     assert.equal(closedInsideSend, false, "onclose is not called from inside send: a table is in the middle of telling its members");
     assert.ok(await until(() => closes.length === 1), "onclose follows, once");
     stuck.conn.send(FRAME);                                         // and nothing more is queued
