@@ -23,7 +23,7 @@ import { gridOf, col, parse, boxOf, squareAround, clipToCell, ENTERS } from './g
 import { begin, run, walk } from './effects.js';
 import { effectsOf, endEffect, endPart, thisTurn, turnKey } from './durations.js';
 import { unknown } from './vision.js';
-import { FT, STEP_MAX, floorBetween, footprint, gap, ground, hasColumn, landing, rise, sizeOf, surfaces } from './space.js';
+import { FT, STEP_MAX, allSent, areaCut, cutOff, floorBetween, footprint, gap, ground, hasColumn, landing, rise, sentCounts, sentTile, settled, sizeOf, surfaces } from './space.js';
 import { dispersesGas, gasTerrain, gasWalls, terrainsOf, windCell, windGauges } from './terrain.js';
 import { ask, ownerOf } from './engine/shared.js';
 
@@ -180,12 +180,13 @@ export function windShot(s, e, t) {
   return null;
 }
 
-// Is creature `t` in the band of the zone's chosen side now? Judged as `holds` judges a wall: by any cell of its space, from the surface the wall stands on up to the wall's height.
+// Is creature `t` in the band of the zone's chosen side now? Judged as `holds` judges a wall: by any cell of its space, from the surface the wall stands on up to the wall's height, and with no floor between it and
+// the wall's origin (#1438, DEBT T198: the test `holds` makes).
 function beside(s, fx, t) {
   const z = fx.zone, band = z.area.band;
   if (!band || !t || t.dead || t.melded || z.spare.includes(t.id)) return false;
   const keys = new Set(band), o = z.origin;
-  return footprint(t, t.pos, gridOf(s.map)).some((f) => keys.has(col(f))) && t.pos.z < o.z + (z.area.height ?? FT) && t.pos.z + sizeOf(t).height > o.z;
+  return footprint(t, t.pos, gridOf(s.map)).some((f) => keys.has(col(f))) && t.pos.z < o.z + (z.area.height ?? FT) && t.pos.z + sizeOf(t).height > o.z && !areaCut(s, t.pos, o, ours(s, fx), t);      // the band stops at a floor as the wall does (#1438), read as `holds` reads it (#1440)
 }
 
 // Make the zone of a lasting effect just started: by a spell (engine/casting.js builds the same record inline) or by a feature's action
@@ -204,20 +205,44 @@ export function startZone(s, fx, { def, area, holder, hexes, origin, spare = [],
   return hit;
 }
 
-// A floor between two positions of a lasting area (#1433, DEBT T191): space.js `floorBetween`, the test a spell's line of effect makes, with a height that lies below the lowest surface of its column by no more than a
-// step (`STEP_MAX`, 5 feet: ground that rises, which a creature walks up) taken as on that surface, as a cloud at the foot of a rise and a Line along the top of it have always met. A column whose lowest
-// surface is higher than that (a balcony 20 feet up, nothing under it) keeps a floor over a height below it.
-const settled = (map, pos) => { const z = pos.z ?? 0, low = surfaces(map, pos)[0]; return { ...pos, z: low && z < low.z && low.z - z <= STEP_MAX ? low.z : z }; };
-const floored = (map, a, b) => floorBetween(map, settled(map, a), settled(map, b));
+// A floor between two positions of a lasting area (#1433, DEBT T191): space.js `floorBetween`, the test a spell's line of effect makes, with both heights settled (space.js `settled`: a height below the lowest
+// surface of its column by no more than a step is on that surface), as a cloud at the foot of a rise and a Line along the top of it have always met. A creature is judged by `areaCut`, which settles the origin only.
+// `counts` (#1440): the surfaces read, when not all of them (space.js `sentCounts`: the tiles players are sent).
+const floored = (map, a, b, counts) => floorBetween(map, settled(map, a, counts), settled(map, b, counts), counts);
+// The point an area extends from: the zone's `origin`, or where the creature an Emanation follows stands now.
+const originOf = (s, a) => (a.follows ? s.entities[a.follows]?.pos : a.origin);
+// Is the area the party's: laid by a creature of the party (its caster, `fx.source`)? Players know where such an area's point is, so its floors are read as they are sent the ground (space.js `areaCut`).
+const ours = (s, fx) => s.entities[fx.source]?.side === 'party';
 
 // Is creature `t` inside this zone now? Spared creatures and the dead never are. A creature in the area's cells and heights is in it only if no floor lies between it and the area's point of origin (#1433, DEBT T191;
 // docs/specs/rules-expansion.md, "Build note: a lasting area stops at a floor"): SRD 5.2.1, "Areas of Effect": an area's effect "extends from its point of origin" and is blocked by total cover, which a floor over the
 // lower one's head is (the line of effect of sight.js `fromPoint`). The origin is the zone's (`origin`), or the creature an Emanation follows.
+// The floor is read as players are sent the ground (#1440, DEBT T200; space.js `areaCut`, "Build note: a level not sent is no floor to what players are sent"): a level they are not sent is no floor to a party
+// creature, nor to any creature on ground they are sent, so who is made to save never tells them such a level is there. Where the real map says the creature is cut off, the DM alone is told when the zone goes off on it (`fire`).
 export function holds(s, fx, t) {
-  if (!reaches(s, fx, t)) return false;
-  const z = fx.zone, o = z.follows ? s.entities[z.follows]?.pos : z.origin;
-  return !(o && t.pos && floorBetween(s.map, { ...t.pos, z: t.pos.z ?? 0 }, settled(s.map, o)));      // only the origin is settled: a creature is where it is (a flyer under a balcony is under it)
+  return reaches(s, fx, t) && !areaCut(s, t.pos, originOf(s, fx.zone), ours(s, fx), t);      // only the origin is settled: a creature is where it is (a flyer under a balcony is under it)
 }
+// Is the creature in the zone (or beside its wall, or in its body) only because a floor of a level players are not sent was not read: the real map has a floor between it and the point of origin?
+const throughUnsent = (s, fx, t) => !allSent(s) && !!t.pos && cutOff(s.map, t.pos, originOf(s, fx.zone)) && !areaCut(s, t.pos, originOf(s, fx.zone), ours(s, fx), t);
+// The levels players are not sent that floor part of this effect's area on the real map and that the engine does not read as floors for what players are sent (space.js `areaCut`): their names, for the DM's
+// note when the area is laid out or moved (engine/casting.js, `shiftZone`). A tile counts when players are not sent it, it lies in the area's columns within the heights the area spans (`areaSpan`; any
+// height where the engine keeps none), and something of the area can lie under it: it is not the lowest surface of its column, or it is more than a step over the area's lowest height. None for an area
+// that follows a creature (it keeps no columns; `fire` tells the DM of each creature), and none where the real map is kept (an area not the party's whose point stands on a tile players are not sent).
+export function unsentFloors(s, fx) {
+  if (allSent(s)) return [];
+  const out = [];
+  for (const a of [fx.zone, fx.terrain]) {
+    if (!a?.area || a.follows || !Array.isArray(a.hexes) || !a.hexes.length || !a.origin) continue;
+    if (!ours(s, fx)) { const at = ground(s.map, a.origin); if (at && !sentTile(s, at.level.id, a.origin)) continue; }
+    const span = areaSpan(s, { [a === fx.zone ? 'zone' : 'terrain']: a }) ?? [-Infinity, Infinity];
+    for (const k of a.hexes) {
+      const h = parse(k), column = surfaces(s.map, h);
+      column.forEach((sf, i) => { if (sf.z > span[0] && sf.z <= span[1] && (i > 0 || sf.z - span[0] > STEP_MAX) && !sentTile(s, sf.level.id, h) && !out.includes(sf.level.name ?? sf.level.id)) out.push(sf.level.name ?? sf.level.id); });
+    }
+  }
+  return out;
+}
+export const unsentFloorsText = (name, levels) => `${name}: part of its area lies under or over ground the party has not made out (${levels.join(', ')}). By the rules a lasting area stops at a floor. So that the players learn nothing of that ground, the engine reads the area as they see the place, with no such floor, for the party's creatures and for every creature and place on ground the players are sent (who is in it and saves, what it darkens, silences or makes difficult); a creature in a room not revealed is judged on the real map. Where that floor should have kept the area out, the DM settles it by hand.`;
 function reaches(s, fx, t) {
   const z = fx.zone;
   if (!t || t.dead || t.melded || z.spare.includes(t.id)) return false;      // merged with stone (Meld into Stone): in no zone
@@ -256,12 +281,16 @@ function reaches(s, fx, t) {
 // ground (`fx.terrain`) that stays where it was laid out is its `hexes`; one that follows a creature (an Emanation: Spirit Guardians, an aura, a Shell) is the cells round that
 // creature now, as `holds` counts them (a creature that is gone, or dead, leaves it none). Heights are not judged: the columns are what Dispel Magic at a place and a spell's
 // "overlaps" read (docs/specs/rules-expansion.md, "Build notes: Dispel Magic at a place").
-export function areaCells(s, fx) {
+// `from` (#1438, DEBT T198): the point the caller asks from (Dispel Magic's point, the origin of the area that overlaps). An area with a floor between that point and its own origin (both settled: two points
+// of origin, `floored`) covers none of its columns for that caller: it stops at the floor, as `holds` says. The area is still kept (a Set, not null), so the DM is not told it keeps none. `map` is the map the
+// floor is read on: the real one, or for a player's dispel the ground players are sent (engine/rolls.js `dispelArea`).
+export function areaCells(s, fx, from = null, map = s.map) {
   const out = new Set();
   let any = false;
   for (const a of [fx.zone, fx.terrain]) {
     if (!a?.area) continue;
-    const follows = a.follows, own = Array.isArray(a.hexes) && a.hexes.length ? a.hexes : null;
+    const follows = a.follows, own = Array.isArray(a.hexes) && a.hexes.length ? a.hexes : null, o = originOf(s, a);
+    if (from && o && (follows || own) && floored(map, from, o)) { any = true; continue; }
     if (follows) {
       const c = s.entities[follows];
       if (!c || c.dead || !c.pos) { any = true; continue; }
@@ -380,11 +409,22 @@ function areaParts(s, fx) {
 // (its caster's feet) and the height the cloud is laid out from, so a cloud centred on a loft is not dispersed by a Line on the ground under that loft, though its Sphere reaches down past the floor; where the cloud
 // spreads past the loft's edge or over an opening in it, into a column of the Line with no floor between, it is reached there and ends whole. Since #1433 (DEBT T191) `holds` judges floors too, so the exception #1422 kept
 // (a cloud whose columns hold the place the Line is laid out from is reached whatever floor is between) is gone: a caster on a loft over a cloud's centre is not in the cloud, and the Line does not reach it.
-const bandReaches = (s, wind, cloud, shared) => {
+// `counts` (#1440, DEBT T200): the surfaces read as floors when not all of them: the tiles players are sent (`bandFloors`).
+const bandReaches = (s, wind, cloud, shared, counts) => {
   const b = windBand(wind), c = b && areaSpan(s, cloud);
   if (!b || !c) return true;
   if (!(b[0] <= c[1] && c[0] <= b[1])) return false;
-  return areaParts(s, cloud).some((p) => shared.some((k) => !floored(s.map, { ...parse(k), z: b[0] }, { ...parse(k), z: p.z })));
+  return areaParts(s, cloud).some((p) => shared.some((k) => !floored(s.map, { ...parse(k), z: b[0] }, { ...parse(k), z: p.z }, counts)));
+};
+// The floors between a wind and a cloud are read as players are sent the ground (the tiles they are sent alone) when the cloud is the party's, or the wind is and the cloud's point does not stand on a tile
+// they are not sent (a foe's cloud in a loft not revealed keeps the real map, as `areaCut` keeps it): what a player's Gust of Wind disperses, and what disperses a player's cloud, must not tell of a level
+// they are not sent. Undefined: the real map.
+const bandFloors = (s, wind, cloud) => {
+  if (allSent(s)) return undefined;
+  if (ours(s, cloud)) return sentCounts(s);
+  if (!ours(s, wind)) return undefined;
+  const a = cloud.terrain?.area ? cloud.terrain : cloud.zone, o = a ? originOf(s, a) : null, at = o ? ground(s.map, o) : null;
+  return at && !sentTile(s, at.level.id, o) ? undefined : sentCounts(s);
 };
 // A hidden caster's Line (`fx.line.stale`: the engine left it where the players were last shown it, engine/world.js `lineGuarded`) is judged where it lies in the state, as its saves and its cost are, so nothing a player is
 // sent depends on where that caster went; the DM alone is told, once for each place and direction (`fx.line.gas`, never sent), to end by hand a cloud the Line from the caster now reaches, and told again for a cloud the old Line dispersed.
@@ -401,7 +441,10 @@ export function disperse(s, ev) {
     const cells = areaCells(s, wind) ?? new Set(), left = [];
     for (const cloud of clouds) {
       const own = areaCells(s, cloud), shared = own ? [...own].filter((k) => cells.has(k)) : [];
-      if (!shared.length || !bandReaches(s, wind, cloud, shared)) { left.push(cloud); continue; }
+      const counts = shared.length ? bandFloors(s, wind, cloud) : undefined;
+      if (!shared.length || !bandReaches(s, wind, cloud, shared, counts)) { left.push(cloud); continue; }
+      // Reached only because a floor of a level players are not sent was not read (#1440): the DM's alone.
+      if (counts && !bandReaches(s, wind, cloud, shared)) ev.push({ type: 'manual', actor: null, name: wind.name, partial: true, text: `${wind.name} dispersed ${cloud.name}, though a floor of a level the party has not made out lies between the two, so by the rules the wind does not reach the cloud. The engine judged it as the players see the place, with no such floor, so that they learn nothing of it. The DM settles it: a cloud the floor should have kept is put back by hand.` });
       if (L?.stale) ev.push({ type: 'manual', actor: wind.source, name: wind.name, partial: true, text: `${wind.name} dispersed ${cloud.name}, judged on the Line as the players were last shown it, not the Line from its caster now (the caster is hiding and has moved or turned it). The DM judges whether the Line from ${c?.name ?? 'its caster'} reaches the cloud and undoes it if not.` });
       endEffect(s, ev, cloud, casterKnown(s, c) ? `${wind.name} dispersed it` : 'a strong wind dispersed it');
     }
@@ -425,7 +468,8 @@ const holding = (fx) => { let yes = false; walk(fx.zone.steps, (st) => { if ('re
 // Does a creature the zone Restrained, and still living, hold it now? Then the zone goes off on no one else.
 const heldBy = (s, fx) => fx.parts.find((p) => p.cond === 'restrained' && !p.ended && s.entities[p.target] && !s.entities[p.target].dead);
 // A hold zone that has the spirit's own cells (`body`) goes off on entering only when a creature enters one of them ("enters the spirit's space"); starting a turn keeps the whole area's reach.
-const inBody = (s, fx, t) => { const keys = new Set(fx.zone.body); return footprint(t, t.pos, gridOf(s.map)).some((f) => keys.has(col(f))); };
+// A creature over a floor from the space (on a loft over the spirit, or under one it stands on) is not in it (#1438, DEBT T198: the floor test `holds` makes, from the zone's origin, the space's anchor).
+const inBody = (s, fx, t) => { const keys = new Set(fx.zone.body); return footprint(t, t.pos, gridOf(s.map)).some((f) => keys.has(col(f))) && !areaCut(s, t.pos, fx.zone.origin, ours(s, fx), t); };      // the floor read as `holds` reads it (#1440)
 const bodyRule = (fx) => !!fx.zone.body && holding(fx);
 
 // One zone goes off on one creature, at most once a turn if it says so. Returns whether it did.
@@ -473,6 +517,8 @@ function trigger(s, ev, kit, fx, t, why, pre = () => {}) {
 // `chosen: 'caster'`, or `chosen: 'side'` where nobody could be asked. The `zone` event is the DM's and the timeline's; players are sent the save, the damage or the healing as ever.
 function fire(s, ev, kit, fx, t, why, light = null) {
   if (fx.line?.stale) ev.push({ type: 'manual', actor: fx.source, name: fx.name, partial: true, text: `${fx.name}: ${t.name} was judged on the Line as the players were last shown it, not the Line from its caster now (the caster is hiding and has moved or turned it). The DM judges whether ${t.name} is in the Line from ${s.entities[fx.source]?.name ?? 'its caster'} and undoes or applies the save by hand.` });
+  // A floor of a level players are not sent lies between the creature and the area's point of origin, and the engine did not read it (#1440, DEBT T200): the DM's alone (view.js sends no partial `manual`).
+  if (throughUnsent(s, fx, t)) ev.push({ type: 'manual', actor: null, name: fx.name, partial: true, text: `${fx.name}: a floor of a level the party has not made out lies between ${t.name} and the point ${fx.name} extends from, so by the rules ${t.name} is not in its area. The engine judged ${t.name} as the players see the place, with no such floor, so that they learn nothing of it. The DM settles it: what ${fx.name} now does to ${t.name} is undone by hand if the floor should have kept it out.` });
   ev.push({ type: 'zone', fx: fx.id, name: fx.name, id: t.id, why, ...(light ? { light: lightOf(light.side), chosen: light.by } : {}) });
   const from = ev.length;
   begin(s, { steps: structuredClone(fx.zone.steps), actor: s.entities[fx.source] ? fx.source : null, targets: [t.id], src: { ...structuredClone(fx.zone.src), fx: fx.id, ...(fx.spell ? { magic: true } : {}), ...(light ? { sides: { [t.id]: light.side } } : {}) } });
@@ -488,12 +534,15 @@ function fire(s, ev, kit, fx, t, why, light = null) {
 // the sphere"): it keeps its steps and what each creature has had of it, and has new hexes and a new origin. `met` is the creature whose space it rolled into, if any: it goes off on
 // that creature at once (outside the once-a-turn count: it is the moving that does it, not the creature's own turn).
 export function shiftZone(s, ev, kit, fx, { hexes, origin, body }, met = null) {
+  const floorsWere = unsentFloors(s, fx).join();
   fx.zone.hexes = hexes.map(col);
   fx.zone.origin = { ...origin };
   if (body) fx.zone.body = body.map(col);
   freeLeavers(s, ev);                                   // a creature the zone has left behind (#1194)
   // The ground or air the same spell changes (Cloudkill's Heavy Obscurement) goes with it: one record of where the area is, not two.
   if (fx.terrain && !fx.terrain.follows && Array.isArray(fx.terrain.hexes) && fx.terrain.hexes.length) { fx.terrain.hexes = hexes.map(col); fx.terrain.origin = { ...origin }; }
+  // The area has come under or over ground players are not sent, other than where it was: the DM alone is told how its floors are read there (#1440; `unsentFloors`).
+  { const floors = unsentFloors(s, fx); if (floors.length && floors.join() !== floorsWere) ev.push({ type: 'manual', actor: null, name: fx.name, partial: true, text: unsentFloorsText(fx.name, floors) }); }
   disperse(s, ev);                                      // a gas cloud moved into a strong wind is dispersed (#1398): asked once the zone and its ground are both in the new place
   if (!effectsOf(s).includes(fx)) return;
   if (met && !met.dead) fire(s, ev, kit, fx, met, 'rolled');

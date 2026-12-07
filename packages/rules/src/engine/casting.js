@@ -5,7 +5,7 @@ import { CONTENT, SPELLS } from '../content/index.js';
 import { BRANCHES, CHOICES } from '../content/schema.js';
 import { areaAt, begin, chargeDice, durationAt, laterOf, rangeAt, run, scaleSteps, sharedRolls, targetCount, walk as walkSteps, WORK, WorkLimit } from '../effects.js';
 import { breakConcentration, castBar, durationMinutes, effectsOf, actsParts, endActs, endEffect, endPart, glyphKnown, endWards, LEAVING, ON, startEffect, thisTurn, turnKey, useUp } from '../durations.js';
-import { bandOf, disperse, entered, FISSURES, fissureBand, gasReaches, holds, LIGHTS, namedFissures, rolls, shiftZone, snapshot, spaceOf, wallWay, waveHit, zonesOf } from '../zones.js';
+import { bandOf, disperse, entered, FISSURES, fissureBand, gasReaches, holds, LIGHTS, namedFissures, rolls, shiftZone, snapshot, spaceOf, unsentFloors, unsentFloorsText, wallWay, waveHit, zonesOf } from '../zones.js';
 import { globesOf, inGlobe, silentAt, windGauges } from '../terrain.js';
 import { apart, apartAt, footprint, FT, gap, ground, hasColumn, landing, overlapAt, ROLL_CLIMB, ROLL_JUMP, rollOnto, sizeOf, surfaces, under, unseenAt } from '../space.js';
 import { canSee, hiddenFrom, inSight, lightAt } from '../sight.js';
@@ -2048,6 +2048,8 @@ function castSpell(s, a, ctx, ev, item) {
       if (ter.toward && !shellSeen(s, e)) ev.push({ type: 'manual', actor: e.id, name: sp.name, partial: true, text: `${sp.name}: the caster is hiding, so the engine does not double the party's steps toward it (the cost would tell the players which way it lies). The DM charges 2 feet for every 1 foot moved closer to the caster, for the party's creatures in the Line.` });
       if (ter.shell && !shellSeen(s, e)) ev.push({ type: 'manual', actor: e.id, name: sp.name, partial: true, text: `${sp.name}: the caster is hiding, so the engine does not enforce the aura (a refusal would tell the players something is there). The DM keeps creatures other than Constructs and Undead from passing into it or reaching through it.` });
     }
+    // A lasting area laid under or over ground players are not sent (#1440, DEBT T200): its floors are read as players are sent the ground (space.js `areaCut`), and the DM alone is told (view.js sends no partial `manual`).
+    if (fx && (fx.zone || fx.terrain)) { const floors = unsentFloors(s, fx); if (floors.length) ev.push({ type: 'manual', actor: null, name: sp.name, partial: true, text: unsentFloorsText(sp.name, floors) }); }
     if (plan && fx) raiseWall(s, e, sp, fx, plan, ev);
     if (portal && fx) layPortal(s, e, portal, fx, st.dc);
     if (glyph && fx) inscribe(s, e, sp, glyph, fx, { slot: Math.max(slot, sp.level), dc: st.dc, type: a.choice }, ev);

@@ -339,7 +339,7 @@ export function localTransport({ timelineCap = TIMELINE_CAP, timelineWait = TL_W
   let joined = !readsTimeline, confirmed = false, idbOff = readOnly || typeof indexedDB === 'undefined';
   // T192 (4): the read has a deadline. Past it `waiting` is true and the game starts with what the string holds; until the read answers, the string is written with the new
   // entries only (still flagged, so a reload reads the record again) and IndexedDB is not written. When it answers late, the old timeline is kept in `older`, in front of
-  // the live one in every write (the live timeline is not changed: undo's steps count its entries).
+  // the live one in every write (the live timeline is not changed: undo's steps count its entries). `on.older(entries)` tells the page, which keeps them apart too (T196).
   let waiting = false, older = [], toldOld = false;
   const sayOld = () => { if (toldOld || readOnly) return; toldOld = true; t.on.note?.('This browser would not keep the timeline apart, so it stays in the saved game, which grows as you play.'); };       // T192 (1)
   const persisted = () => (older.length ? (() => { const all = [...older, ...state.timeline]; capTimeline(all, timelineCap); return all; })() : state.timeline);
@@ -349,7 +349,7 @@ export function localTransport({ timelineCap = TIMELINE_CAP, timelineWait = TL_W
     if (!waiting) { state.timeline = [...(got ?? []), ...state.timeline]; confirmed = !!got && tlFrom === saveKey; return; }
     waiting = false; confirmed = false;
     if (!got) return void (readOnly || keep());
-    if (readOnly) { state.timeline = [...got, ...state.timeline]; t.on.update?.(state, [], true); } else { older = got; keep(); }
+    if (readOnly) { state.timeline = [...got, ...state.timeline]; t.on.update?.(state, [], true); } else { older = got; keep(); t.on.older?.(got); }       // T196: the page shows them in front of the live ones (a copy: the page may not change what is written)
   };
   const timelineReady = readsTimeline ? new Promise((resolve) => {
     const read = timelineStore('readonly', (st) => st.get(tlFrom)).then((rec) => ({ got: timelineOf(rec) }), () => ({ err: true }));

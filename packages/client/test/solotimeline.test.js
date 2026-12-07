@@ -219,6 +219,20 @@ test('an IndexedDB that answers late: the old timeline is not lost, it is writte
   assert.equal((await r.export()).state.timeline.length, old, 'a reload has the old timeline in front, and the undone entry is gone');
 });
 
+test('an IndexedDB that answers late tells the page the old entries (T196), and the live timeline is left alone', async () => {
+  reset();
+  const { t, old } = await hangingOpen(40);
+  let got = null; t.on.older = (e) => { got = e; };
+  await new Promise((r) => setTimeout(r, 60));
+  t.send({ type: 'setHp', actor: 'fighter', hp: 3 }); await settle();
+  const live = (await t.export()).state.timeline.length;
+  assert.equal(got, null, 'nothing before the read answers');
+  mode.hang = false; for (const f of held.splice(0)) f(); await settle();
+  assert.equal(got.length, old, 'the page was given the old entries');
+  assert.equal(got[0].text, 'entry 0');
+  assert.equal((await t.export()).state.timeline.length, live, 'the live timeline is the same length (undo counts it)');
+});
+
 test('a late read that errs: the game goes on whole in the string and the player is told once', async () => {
   reset();
   const { t, errs } = await hangingOpen(30);

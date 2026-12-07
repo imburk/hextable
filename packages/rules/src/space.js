@@ -40,17 +40,34 @@ export const submerged = (s, e) => { const w = e?.pos ? waterAt(s.map, e.pos) : 
 // The surface a position stands on, or null if it is in the air (or off the map). The water holds a creature up: a position in
 // the water below its surface stands on the water (the surface's own record, with `z` the surface, above the position).
 export function ground(map, pos) {
-  const column = surfaces(map, pos), z = pos.z ?? 0;
-  return column.find((sf) => sf.z === z) ?? waterIn(column, z);
+  return standsOn(surfaces(map, pos), pos.z ?? 0);
 }
+const standsOn = (column, z) => column.find((sf) => sf.z === z) ?? waterIn(column, z);
 
 // A floor between two positions (line of effect, #240; a lasting area's reach, #1433, DEBT T191): a surface over the head of the lower one and at or below the higher one, so something standing on a floor
 // is above it and something under it is below. Only the lower position's own column is read (the surfaces a creature has over its head), unless the higher simply stands at its own edge: the exemption is for a
 // surface at the higher one's height when that one is not on any ground. Every level's tile in the column is a surface, so a column whose only tile is a balcony 20 feet up has a floor between a position under it and one on it.
 // Written once: sight.js (`sightline`, cover) and zones.js (`holds`, a Gust of Wind's Line) both read it.
-export function floorBetween(map, a, b) {
+// `counts(sf, h)` (#1440): with it, only the surfaces it says yes to are read (a lasting area's floor as players are sent the ground, `areaCut` below); without it every surface is, as for sight.
+const columnOf = (map, h, counts) => (counts ? surfaces(map, h).filter((sf) => counts(sf, h)) : surfaces(map, h));
+export function floorBetween(map, a, b, counts) {
   const lo = a.z <= b.z ? a : b, hi = lo === a ? b : a;
-  return hi.z > lo.z && surfaces(map, lo).some((sf) => sf.z > lo.z && sf.z <= hi.z && !(col(lo) === col(hi) && sf.z === hi.z && !ground(map, hi)));
+  return hi.z > lo.z && flooredIn(map, columnOf(map, lo, counts), lo, hi);
+}
+// The test itself, on the surfaces read of the lower position's column.
+const flooredIn = (map, column, lo, hi) => column.some((sf) => sf.z > lo.z && sf.z <= hi.z && !(col(lo) === col(hi) && sf.z === hi.z && !ground(map, hi)));
+// An area's point of origin as the floor test reads it (#1433; one place since #1438): a height that lies below the lowest surface of its column by no more than a step (`STEP_MAX`, 5 feet: ground that rises,
+// which a creature walks up) is taken as on that surface, so a cloud centred at the foot of a rise is not under the rise. A column whose lowest surface is higher than that (a balcony 20 feet up, nothing under it)
+// keeps a floor over a height below it. zones.js (`holds`, `beside`, `inBody`, `areaCells`, a Gust of Wind's Line) and terrain.js (`inside`) settle an origin before they ask `floorBetween`; a creature's own
+// place is never settled (a flyer under a balcony is under it).
+export const settled = (map, pos, counts) => settledIn(columnOf(map, pos, counts), pos);
+const settledIn = (column, pos) => { const z = pos.z ?? 0, low = column[0]; return { ...pos, z: low && z < low.z && low.z - z <= STEP_MAX ? low.z : z }; };
+// Is a floor between a place (a creature's, or a point asked about; read where it is) and an area's point of origin (settled)? The test every reader of "is it in the area" makes (#1433, #1438).
+export const cutOff = (map, pos, origin, counts) => !!(pos && origin) && floorBetween(map, { ...pos, z: pos.z ?? 0 }, settled(map, origin, counts), counts);
+// `cutOff` on the surfaces already read of the place's column and of the origin's (`areaCut`, which reads each column once): the same test, word for word.
+function cutOffIn(map, pos, origin, columnP, columnO) {
+  const a = { ...pos, z: pos.z ?? 0 }, b = settledIn(columnO, origin), lo = a.z <= b.z ? a : b, hi = lo === a ? b : a;
+  return hi.z > lo.z && flooredIn(map, lo === a ? columnP : columnO, lo, hi);
 }
 
 // The position on the surface in this column nearest a height: the hex's own z if it has one,
@@ -101,15 +118,21 @@ export function under(map, pos) {
 // A region is a named set of hexes on one level (a room, a corridor) that players are sent only
 // once it is revealed. Hexes in no region are always sent.
 const regionIndex = new WeakMap();
-export function regionAt(map, levelId, h) {
-  const sig = map.regions.map((r) => `${r.id}:${r.level}:${r.hexes.length}`).join();
-  let had = regionIndex.get(map);
-  if (!had || had.sig !== sig) {
-    had = { sig, at: new Map() };
-    for (const r of map.regions) for (const k of r.hexes) had.at.set(`${r.level}|${k}`, r);
+// The regions of a map by `level|q,r`, checked against the map's regions as they are now: each region's id, level and count of hexes, in order (what the text signature held before #1440, compared
+// without building a string, since `areaCut` asks in sight's inner loop). A caller that asks about several tiles at once reads it once.
+function regionsBy(map) {
+  const rs = map.regions;
+  let had = regionIndex.get(map), same = !!had && had.sig.length === rs.length;
+  for (let i = 0; same && i < rs.length; i++) { const r = rs[i], c = had.sig[i]; same = c[0] === r.id && c[1] === r.level && c[2] === r.hexes.length; }
+  if (!same) {
+    had = { sig: rs.map((r) => [r.id, r.level, r.hexes.length]), at: new Map() };
+    for (const r of rs) for (const k of r.hexes) had.at.set(`${r.level}|${k}`, r);
     regionIndex.set(map, had);
   }
-  return had.at.get(`${levelId}|${col(h)}`) ?? null;
+  return had.at;
+}
+export function regionAt(map, levelId, h) {
+  return regionsBy(map).get(`${levelId}|${col(h)}`) ?? null;
 }
 // May players be sent this hex of this level?
 export const shown = (map, levelId, h) => { const r = regionAt(map, levelId, h); return !r || !!r.revealed; };
@@ -118,6 +141,50 @@ export const unseenAt = (map, pos) => { const sf = under(map, pos); return !!sf 
 // A creature the players are not told about: the DM hid it, it took the Hide action and nobody in
 // the party has found it, or it is somewhere they have not seen.
 export const concealed = (map, e) => !!e && e.side !== 'party' && (!!e.hidden || !!e.hiding || unseenAt(map, e.pos));
+
+// ---------- a lasting area's floor, as players are sent the ground (#1440, DEBT T200) ----------
+// May players be sent this tile: its region is revealed and, under the `light` sight rule, the party has made it out (`map.seen.tiles`)? It is vision.js `tileSent`, written here for the readers below
+// vision.js (terrain.js, which vision.js imports, and so cannot ask it); `packages/rules/test/area-floors-sent.test.js` holds the two to one answer.
+const madeOut = new WeakMap();
+export const sentTile = (s, levelId, h) => sentIn(s, s.map.regions?.length ? regionsBy(s.map) : null, levelId, col(h));
+// `by`: the map's regions by tile (`regionsBy`), or null when it has none; `k`: the tile's column key.
+function sentIn(s, by, levelId, k) {
+  if (by) { const r = by.get(`${levelId}|${k}`); if (r && !r.revealed) return false; }
+  if ((s.settings?.sight ?? 'rooms') !== 'light') return true;
+  const cols = s.map.seen?.tiles?.[levelId];
+  if (!cols) return false;
+  let had = madeOut.get(cols);
+  if (!had || had.n !== cols.length) madeOut.set(cols, had = { n: cols.length, keys: new Set(cols) });
+  return had.keys.has(k);
+}
+// Are players sent every tile of the map (no region waits to be revealed, and the sight rule is not `light`)? Then the ground they are sent is the map, and nothing below is asked.
+export const allSent = (s) => (s.settings?.sight ?? 'rooms') !== 'light' && !s.map.regions?.some((r) => !r.revealed);
+// Is a floor between a place and a lasting area's point of origin, as the game judges it (every reader of "is it in the area": zones.js `holds`, `beside`, `inBody`; terrain.js `inside`)?
+// The rule is `cutOff` (SRD 5.2.1, "Areas of Effect": an area stops at total cover). The floors it reads are the tiles players are sent, and the tile the place itself stands on: a level they are not sent (a
+// loft in a room not revealed; under `light`, ground the party has never made out) is no floor to a creature or a place they are sent, so that what they are told (who saves, what is dark, silent or
+// difficult) is the same whether such a level is there or not. The DM alone is told where the real map says otherwise (zones.js `fire`, `unsentFloors`). Two cases keep the real map, where nothing a player
+// is sent can turn on it:
+//  - a place that stands on a tile of a region not revealed (a creature in a room the players have not seen, or that room's own floor), unless it is a party creature's (`who`);
+//  - an area that is not the party's (`ours` false) whose point of origin stands on a tile players are not sent: it was laid where they have not seen, by a creature that is not theirs, and it stops at
+//    the floors of that place as the rules say (a foe's Darkness in a loft not revealed does not darken the hall under it).
+// `who` is the creature at the place, if one is asked about.
+export function areaCut(s, pos, origin, ours = false, who = null) {
+  const map = s.map;
+  if (!pos || !origin) return false;
+  if (allSent(s)) return cutOff(map, pos, origin);
+  const k = col(pos), ko = col(origin), columnP = surfaces(map, pos), columnO = ko === k ? columnP : surfaces(map, origin);      // each column read once
+  // No surface of either column lies over the lower of the two heights: nothing can be a floor between them, whatever is sent (settling only raises the origin). Most places asked about: flat ground.
+  const low = Math.min(pos.z ?? 0, origin.z ?? 0);
+  if (!columnP.some((sf) => sf.z > low) && (ko === k || !columnO.some((sf) => sf.z > low))) return false;
+  const by = map.regions?.length ? regionsBy(map) : null;                                                                       // the regions read once
+  if (!ours) { const at = standsOn(columnO, origin.z ?? 0); if (at && !sentIn(s, by, at.level.id, ko)) return cutOffIn(map, pos, origin, columnP, columnO); }
+  const on = standsOn(columnP, pos.z ?? 0), own = on ? on.level.id : null;
+  if (on && who?.side !== 'party') { const r = by?.get(`${own}|${k}`); if (r && !r.revealed) return cutOffIn(map, pos, origin, columnP, columnO); }
+  const sentP = columnP.filter((sf) => sf.level.id === own || sentIn(s, by, sf.level.id, k));
+  return cutOffIn(map, pos, origin, sentP, ko === k ? sentP : columnO.filter((sf) => sentIn(s, by, sf.level.id, ko)));
+}
+// The same test between two points of two areas (a Gust of Wind's band and a cloud's centre: zones.js `bandReaches`), both settled: on the tiles players are sent when either area is the party's, else on the real map.
+export const sentCounts = (s) => { const by = s.map.regions?.length ? regionsBy(s.map) : null; return (sf, h) => sentIn(s, by, sf.level.id, col(h)); };
 
 // ---------- shop areas ----------
 // Is a creature inside a shop area (docs/specs/shops.md, Decision 4)? It is when any cell of its footprint, by

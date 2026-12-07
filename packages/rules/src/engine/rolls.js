@@ -3,8 +3,8 @@
 // lasting effects an action leaves behind.
 import { silentAt } from '../terrain.js';
 import { areaCells } from '../zones.js';
-import { col } from '../grid.js';
-import { unknown } from '../vision.js';
+import { col, parse } from '../grid.js';
+import { sightRule, tileSent, unknown } from '../vision.js';
 import { d20Faces, die, faceSum, negate, roll } from '../rng.js';
 import { ABILITIES, COMMANDS, DAMAGE_TYPES, OUTSIDERS, SKILLS, STEPS } from '../content/schema.js';
 import { CONTENT, SPELLS } from '../content/index.js';
@@ -869,8 +869,13 @@ function dispelOne(s, step, ev, f, fx, where, id, quiet = false) {
 // step with `zones` (Daylight, Sunburst: the lasting spells it names, of the level it names or lower, whose area overlaps the cast's own, which the cast event lists). A spell that keeps
 // no area (Darkness is a spell whose steps the DM applies) cannot be judged to overlap: the DM is told, alone. What the party does not know of (an effect of a creature it does not
 // know of) is dispelled, or left, without a word to the players and without a die (`dispelOne`), and is not counted in what they are told.
+// The point the areas are judged from (#1438, DEBT T198): Dispel Magic's place, or the origin of the cast's own area. An area with a floor between it and that point is not reached (zones.js `areaCells`). For
+// a player's cast the floor is read on the ground players are sent (`sentGround`), so that a level they are not sent changes nothing they are told; where the real map has a floor there that the sent ground
+// lacks, the engine ends the spell as players would expect and the DM alone is told, as for a place whose line only such a blocker stops (casting.js `aimPoint`, DEBT W106 (2)).
+// Built afresh for each party dispel at a place or by overlap (a copy of every level's tiles, once a cast): not kept, since the tiles players are sent change with what they see.
+const sentGround = (s) => { const rule = sightRule(s); return { ...s.map, levels: s.map.levels.map((l) => ({ ...l, tiles: Object.fromEntries(Object.entries(l.tiles).filter(([k]) => tileSent(s, l.id, parse(k), rule))) })) }; };
 function dispelArea(s, step, ev, f) {
-  const caster = s.entities[f.actor] ?? null, name = f.src.name, at = f.src.at;
+  const caster = s.entities[f.actor] ?? null, name = f.src.name, at = f.src.at, from = at ?? f.src.origin ?? null;
   let cells;
   if (at) cells = new Set([col(at)]);
   else {
@@ -878,13 +883,13 @@ function dispelArea(s, step, ev, f) {
     if (!Array.isArray(cast?.hexes)) return ev.push({ type: 'manual', actor: f.actor, name, text: `${name} ends spells whose area overlaps its own, which the engine cannot find here. The DM ends them with endEffect.` });
     cells = new Set(cast.hexes.map(col));
   }
-  const party = caster?.side === 'party';
+  const party = caster?.side === 'party', judge = party && from ? sentGround(s) : s.map;
   const known = (fx) => !party || ((x) => !!x && !(x.hidden || unknown(s, x)))(s.entities[fx.source]);      // an effect whose caster is not on the table is judged unknown: nothing may be said of it
   let ended = 0;
   for (const fx of [...effectsOf(s)]) {
     if (!effectsOf(s).includes(fx) || fx.glyph || fx.id === f.src.fx || typeof fx.spell !== 'string') continue;
     if (step.zones !== undefined && !step.zones.includes(fx.spell)) continue;
-    const area = areaCells(s, fx);
+    const area = areaCells(s, fx, from, judge);       // an area with a floor between it and the point (Dispel Magic's, or the cast area's origin) does not cover it (#1438)
     if (!area) {
       // A lasting spell of the kind the step names that keeps no area: the engine cannot tell whether it overlaps.
       if (step.zones !== undefined && (Number.isInteger(fx.level) ? fx.level : SPELLS[fx.spell]?.level ?? 0) <= step.dispel) ev.push({ type: 'manual', actor: f.actor, name, partial: true, text: `${name}: ${fx.name} (cast by ${s.entities[fx.source]?.name ?? 'someone'}) is still going, and the engine keeps no area for it, so it cannot tell whether it overlaps ${name}. If it does, the DM ends it with endEffect.` });
@@ -892,6 +897,7 @@ function dispelArea(s, step, ev, f) {
     }
     if (![...cells].some((k) => area.has(k))) continue;
     const plain = known(fx);
+    if (judge !== s.map && ![...cells].some((k) => areaCells(s, fx, from, s.map).has(k))) ev.push({ type: 'manual', actor: null, name, partial: true, text: `${name}: a floor of a level the party has not made out lies between ${fx.name} (cast by ${s.entities[fx.source]?.name ?? 'someone'}) and the place it was aimed at, so by the rules it does not reach that spell; the engine judged it as the players see the place, so that they learn nothing. The DM settles it: a spell this dispel ended that the floor should have kept is put back by hand.` });
     if (dispelOne(s, step, ev, f, fx, 'that place', f.actor, !plain) && plain) ended++;
   }
   ev.push({ type: 'note', id: f.actor, ...(f.actor ? { actor: f.actor } : {}), text: `${name}: ${ended === 0 ? 'no spell ends' : ended === 1 ? '1 spell ends' : `${ended} spells end`}` });
