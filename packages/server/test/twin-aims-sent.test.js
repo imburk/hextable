@@ -4,10 +4,11 @@
 // level is there. Now each is read on what players are sent, the action goes the same in both worlds, and only the DM is told of the level.
 //   W105: a companion's commanded teleport (Conjure Fey's spirit), the place a familiar is called back to, the space Telekinesis moves a creature to.
 //   W107: a cloud's chosen drift, a shaped wall (a path and a ring).
-// Where a creature on the level matters (it stands in the space named) the hidden world has one there, which the party does not know of; the plain world burns its id.
+// Where a creature on the level matters (it stands in the space named, or beside it) the hidden world has one there, which the party does not know of (alive, dead, or nobody); the plain world burns its id.
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { current } from "../../rules/src/engine.js";
+import { gridOf } from "../../rules/src/grid.js";
 import { unknown } from "../../rules/src/vision.js";
 import { twin } from "./twin.js";
 
@@ -31,7 +32,7 @@ const field = (w, spells, places, tile = () => null) => {
   Object.assign(s.entities.wizard, { owner: w.ids.Pat, ownerName: "Pat", level: 17, spells: [...s.entities.wizard.spells, ...spells], slots: { ...SLOTS }, slotsMax: { ...SLOTS }, hp: 300, maxHp: 300 });
 };
 // The level players are not sent: a floor `z` feet up over `cells`, the whole of it a room the DM has not revealed. With `lurker` ({ q, r }), a creature stands on it there, which the party cannot know of.
-const loft = (z, cells, lurker = null) => (w) => {
+const loft = (z, cells, lurker = null, who = "alive") => (w) => {
   const s = w.state, tiles = {};
   for (const [q, r] of cells) { assert.ok(s.map.levels[0].tiles[`${q},${r}`], `there is ground under ${q},${r}`); tiles[`${q},${r}`] = { t: "stone" }; }
   s.map.levels.push({ id: "loft", name: "Loft", z, tiles });
@@ -41,6 +42,8 @@ const loft = (z, cells, lurker = null) => (w) => {
     const foe = byName(w, "Lurker");
     assert.deepEqual(foe.pos, { ...lurker, z }, "the creature stands on the loft");
     assert.ok(unknown(w.state, foe), "and the party does not know of it");
+    if (who === "dead") { foe.hp = 0; foe.dead = true; }
+    if (who === "nobody") delete w.state.entities[foe.id];
   }
 };
 const happened = (res, { lurker = false } = {}) => {
@@ -48,7 +51,7 @@ const happened = (res, { lurker = false } = {}) => {
   assert.equal(s.map.levels[1]?.id, "loft", "the hidden case happened: the level is there");
   assert.equal(s.map.regions.find((r) => r.id === "loftroom").revealed, false, "and no player was sent it");
   assert.equal(res.plain.w.state.map.levels.length, 1, "the plain world has no such level");
-  if (lurker) assert.ok(unknown(s, byName(res.hidden.w, "Lurker")), "the creature on it is still one the party does not know of");
+  if (lurker && byName(res.hidden.w, "Lurker")) assert.ok(unknown(s, byName(res.hidden.w, "Lurker")), "the creature on it is still one the party does not know of");
   const told = JSON.stringify(res.hidden.raw.Pat);
   assert.ok(!/Pick a place the party has seen/.test(told), "nothing was refused for a place not seen");
   assert.ok(!/has not made out/.test(told), "only the DM is told of the level");
@@ -61,7 +64,7 @@ const PARTY = [["wizard", 0, 0], ["fighter", -3, 0], ["rogue", -4, 4], ["cleric"
 // W105, a companion's teleport. Pat's wizard conjures the Fey spirit beside it and commands it to a space 5 feet up over column 5. In the hidden world a loft 8 feet up is over that ground, in the space the
 // spirit would fill, and a creature stands on the loft there; in the plain world there is neither. On main the hidden world's command was refused; now the spirit arrives in both (it flies, so it stays at
 // the height named), shares its space with the creature it could not know of, and only the DM is told.
-test("a companion's teleport: a loft not revealed 8 feet over the ground named, in the space it would fill, a creature on it, is sent the same as no loft", () => {
+for (const who of ["alive", "dead", "nobody"]) test(`a companion's teleport: a loft not revealed 8 feet over the ground named, in the space it would fill, ${who === "nobody" ? "nobody" : `a creature ${who}`} on it, is sent the same as no loft`, () => {
   const res = twin({
     players: ["Pat"],
     setup(w) { field(w, ["conjure-fey"], PARTY); w.putIn(); },
@@ -71,15 +74,50 @@ test("a companion's teleport: a loft not revealed 8 feet over the ground named, 
       { by: "Pat", act: (w) => ({ type: "command", actor: "wizard", ids: [w.spirit], to: { q: 5, r: 0, z: 5 } }), allowError: true },
       { by: "Pat", act: { type: "check", actor: "wizard", skill: "athletics" } },
     ],
-  }, { hide: loft(8, around(5, 0), { q: 5, r: 0 }), plain: (w) => burn(w) });
+  }, { hide: loft(8, around(5, 0), { q: 5, r: 0 }, who), plain: (w) => burn(w) });
   happened(res, { lurker: true });
+  if (who !== "nobody") assert.deepEqual(byName(res.hidden.w, "Lurker").pos, { q: 5, r: 0, z: 8 }, "the creature on the loft was not moved");
   for (const world of [res.hidden, res.plain]) assert.deepEqual(world.w.state.entities[world.w.spirit].pos, { q: 5, r: 0, z: 5 }, "the spirit went where it was told in both worlds");
   assert.ok(dmTold(res, /something the party has not made out/), "the DM is told of the floor");
 });
 
+// W105, the master's sight of the space. Columns 3 and 4 are a room the DM has not revealed, in both worlds; in the hidden world a stretch of wall stands in it across the wizard's line to column 6, in the
+// plain world none. On main the hidden world's command was refused ("can't see that space") and the plain world's went. Now the sight is judged on the walls players are sent: the spirit goes in both.
+test("a companion's teleport: a wall on ground not revealed, across its master's line to a space that is, is sent the same as no wall", () => {
+  const res = twin({
+    players: ["Pat"],
+    setup(w) {
+      field(w, ["conjure-fey"], PARTY);
+      const lv = w.state.map.levels[0];
+      w.state.map.regions.push({ id: "strip", name: "Strip", level: lv.id, hexes: Object.keys(lv.tiles).filter((k) => [3, 4].includes(Number(k.split(",")[0]))), revealed: false });
+      w.putIn();
+    },
+    steps: [
+      { by: "Pat", act: { type: "cast", actor: "wizard", spell: "conjure-fey", slot: 6, summon: { at: [{ q: 1, r: 0 }] } } },
+      (w) => { w.spirit = Object.values(w.state.entities).find((e) => e.bond?.teleport).id; },
+      { by: "Pat", act: (w) => ({ type: "command", actor: "wizard", ids: [w.spirit], to: { q: 6, r: 0 } }), allowError: true },
+      { by: "Pat", act: { type: "check", actor: "wizard", skill: "athletics" } },
+    ],
+  }, {
+    hide: (w) => {
+      const G = gridOf(w.state.map), a = G.center({ q: 3, r: 0 }), b = G.center({ q: 4, r: 0 }), len = Math.hypot(b[0] - a[0], b[1] - a[1]);
+      const m = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2], p = [-(b[1] - a[1]) / len, (b[0] - a[0]) / len];
+      w.state.map.walls.push({ id: "across", level: w.state.map.levels[0].id, kind: "wall", a: [m[0] - 6 * p[0], m[1] - 6 * p[1]], b: [m[0] + 6 * p[0], m[1] + 6 * p[1]] });
+    },
+    plain: () => {},
+  });
+  assert.ok(res.hidden.w.state.map.walls.some((x) => x.id === "across"), "the hidden case happened: the wall is there");
+  assert.equal(res.hidden.w.state.map.regions.find((r) => r.id === "strip").revealed, false, "on ground no player was sent");
+  for (const world of [res.hidden, res.plain]) assert.deepEqual(world.w.state.entities[world.w.spirit].pos, { q: 6, r: 0, z: 0 }, "the spirit went where it was told in both worlds");
+  const told = JSON.stringify(res.hidden.raw.Pat);
+  assert.ok(!/can't see that space/.test(told), "not refused");
+  assert.ok(!/has not made out/.test(told), "only the DM is told");
+  assert.ok(dmTold(res, /has no sight of the space/), "the DM is told of the wall");
+});
+
 // W105, a familiar called back. Pat's wizard has an owl in its pocket dimension and calls it back 5 feet up over column 3. In the hidden world a loft 6 feet up is over that ground, in the owl's space (a
 // creature stands on the loft beside that space); in the plain world there is none. On main the hidden world's recall was refused; now the owl comes back in both, and only the DM is told.
-test("a familiar called back: a loft not revealed 6 feet over the ground named, in the space it would fill, is sent the same as no loft", () => {
+for (const who of ["alive", "dead", "nobody"]) test(`a familiar called back: a loft not revealed 6 feet over the ground named, in the space it would fill, ${who === "nobody" ? "nobody" : `a creature ${who}`} on it beside that space, is sent the same as no loft`, () => {
   const res = twin({
     players: ["Pat"],
     setup(w) {
@@ -93,7 +131,7 @@ test("a familiar called back: a loft not revealed 6 feet over the ground named, 
       { by: "Pat", act: (w) => ({ type: "recall", actor: "wizard", id: w.owl, at: { q: 3, r: 0, z: 5 } }), allowError: true },
       { by: "Pat", act: { type: "check", actor: "wizard", skill: "athletics" } },
     ],
-  }, { hide: loft(6, around(3, 0), { q: 2, r: 0 }), plain: (w) => burn(w) });
+  }, { hide: loft(6, around(3, 0), { q: 2, r: 0 }, who), plain: (w) => burn(w) });
   happened(res, { lurker: true });
   for (const world of [res.hidden, res.plain]) assert.deepEqual(world.w.state.entities[world.w.owl]?.pos, { q: 3, r: 0, z: 5 }, "the owl came back where it was called in both worlds");
   assert.ok(dmTold(res, /something the party has not made out/), "the DM is told of the floor");
@@ -102,7 +140,7 @@ test("a familiar called back: a loft not revealed 6 feet over the ground named, 
 // W105, Telekinesis. In a fight, Pat's wizard moves a goblin the party sees onto the ground of column 5. In the hidden world a loft 3 feet up is over that ground, in the space the goblin would fill, and a
 // creature stands on it; in the plain world there is neither. On main the hidden world's cast was refused; now the goblin is put on the ground named in both (it shares its space with the creature the
 // party could not know of), the contest rolls the same, and only the DM is told.
-test("Telekinesis: a loft not revealed 3 feet over the ground named, in the space the creature would fill, a creature on it, is sent the same as no loft", () => {
+for (const who of ["alive", "dead", "nobody"]) test(`Telekinesis: a loft not revealed 3 feet over the ground named, in the space the creature would fill, ${who === "nobody" ? "nobody" : `a creature ${who}`} on it, is sent the same as no loft`, () => {
   const res = twin({
     players: ["Pat"],
     setup(w) {
@@ -117,7 +155,7 @@ test("Telekinesis: a loft not revealed 3 feet over the ground named, in the spac
       { by: "Pat", act: (w) => ({ type: "cast", actor: "wizard", spell: "telekinesis", slot: 5, target: byName(w, "Seen").id, hex: { q: 5, r: 0 } }), allowError: true },
       { by: "Pat", act: { type: "check", actor: "wizard", skill: "athletics" } },
     ],
-  }, { hide: loft(3, [[5, 0]], { q: 5, r: 0 }), plain: (w) => burn(w) });
+  }, { hide: loft(3, [[5, 0]], { q: 5, r: 0 }, who), plain: (w) => burn(w) });
   happened(res, { lurker: true });
   for (const world of [res.hidden, res.plain]) {
     assert.deepEqual(byName(world.w, "Seen").pos, { q: 5, r: 0, z: 0 }, "the goblin was put on the ground named in both worlds");
