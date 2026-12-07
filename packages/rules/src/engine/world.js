@@ -1696,6 +1696,36 @@ export function mayBeHeavy(s, a) {
   }
 }
 
+// ---------- what a player's aim may name and have judged (DEBT T188, #1416; used by casting.js, `carryPlan` and the shaped walls, DEBT W103) ----------
+// A position a player may name or have judged, for every aimed handler here but Flaming Sphere's roll (which has `sentCell`, below): the position is held to what main held it to (`unseenAt`: the region of the
+// tile under it is revealed) AND the tile the action reads there is one players are sent (`tileSent`: its region revealed and, under the light sight rule, made out by the party). The tile read is the one under the
+// position (`under`, the tile `unseenAt` asks of: what a creature put there stands on or falls to, and what an area laid there lies on), and the one at its very height where that is another (`ground`: a floor
+// under another level's water). A position with nothing under it is not seen: a player's map does not tell no ground from ground not yet seen (as the shaped walls and the sphere's roll hold). Asked before
+// anything at the position is judged, so that a refusal says the same neutral words whatever the tile holds, and the game is the same to the byte. The DM is not held to it.
+export function sentAt(s, pos) {
+  const sf = under(s.map, pos), on = ground(s.map, pos);
+  return !!sf && tileSent(s, sf.level.id, pos) && (!on || tileSent(s, on.level.id, pos));
+}
+// The column of `h`, read at the surface nearest the height `z` (how a tap with no height is read, `landing`): what an area's point and each of its cells are held to. A column with no tile is not seen.
+export function sentNear(s, h, z) {
+  const at = landing(s.map, h, z);
+  return !!at && sentAt(s, at);
+}
+// Every tile the fit of a body with its anchor at `to` is judged by: the anchor as `sentAt`, and in every cell of its footprint each surface of the column that the fit reads (world.js `airspace` and `fitsOn`:
+// one in the body's own space, from less than 5 feet under its feet to below the top of its head; a floor at the height of its head or over it is read by nothing). So a floor of another level that players
+// are not sent, inside the space named over ground they are sent, is not answered with "Nothing can stand there." (review of #1416). A cell of the footprint other than the anchor with no surface in that
+// space is read by the one under it; with none under it, by any tile of the column (as `sentCell` reads a floor overhead). A Large creature is not judged by ground beside the place named that players are not sent.
+export function sentFor(s, body, to) {
+  if (!sentAt(s, to)) return false;
+  const tall = sizeOf(body).height;
+  return footprint(body, to, gridOf(s.map)).every((f, i) => {
+    const column = surfaces(s.map, f), sent = (sf) => tileSent(s, sf.level.id, f);
+    const read = column.filter((sf) => sf.z > to.z - FT && sf.z < to.z + tall);
+    if (read.length || i === 0) return read.every(sent);
+    const below = under(s.map, { q: f.q, r: f.r, z: to.z });
+    return below ? sent(below) : column.some(sent);
+  });
+}
 // A wall the caster shapes (docs/specs/rules-expansion.md, "Build notes: #1105"): a placed Line laid out as the cells of a `path` (Wind Wall) or as a ring round the space aimed at
 // (Wall of Thorns, Wall of Fire). `form` is { path } (a list of { q, r }, the cast's own, already known to be a list of whole-number pairs) or { ring: true }, and `player` says
 // the caster is a player's. Everything is checked here, before anything is changed. A player may name only cells the party has seen, and that is judged before the ground is,
@@ -1709,7 +1739,8 @@ function shapedWall(s, e, name, area, aim, form) {
     cells = form.path.map(flat);
     cells.length >= 1 || fail(`Name at least one space for ${name}.`);
     cells.length <= area.size / FT || fail(`${name} is up to ${area.size} feet long: at most ${area.size / FT} spaces.`);
-    if (form.player) for (const c of cells) if (!hasColumn(s.map, c) || unseenAt(s.map, landing(s.map, c, e.pos.z) ?? { q: c.q, r: c.r, z: e.pos.z })) fail(`Pick a place the party has seen for ${name}.`);      // a player cannot tell no ground from unseen ground (review of #1106)
+    // a player cannot tell no ground from unseen ground (review of #1106), nor a tile the party has not made out from one it has (`sentNear`, the surface the wall is laid on: DEBT W103 (3))
+    if (form.player) for (const c of cells) if (!hasColumn(s.map, c) || unseenAt(s.map, landing(s.map, c, e.pos.z) ?? { q: c.q, r: c.r, z: e.pos.z }) || !sentNear(s, c, e.pos.z)) fail(`Pick a place the party has seen for ${name}.`);
     const seen = new Set();
     cells.forEach((c, i) => {
       seen.has(col(c)) && fail(`${name} cannot use the same space twice.`);
@@ -1719,7 +1750,7 @@ function shapedWall(s, e, name, area, aim, form) {
   } else {
     const n = area.ring.size / (2 * FT);
     cells = G.range(aim, n).filter((c) => G.dist(aim, c) === n).map(flat);
-    if (form.player) for (const c of cells) if (!hasColumn(s.map, c) || unseenAt(s.map, landing(s.map, c, e.pos.z) ?? { q: c.q, r: c.r, z: e.pos.z })) fail(`Pick a place the party has seen for ${name}: part of its ring would lie where the party has not been.`);
+    if (form.player) for (const c of cells) if (!hasColumn(s.map, c) || unseenAt(s.map, landing(s.map, c, e.pos.z) ?? { q: c.q, r: c.r, z: e.pos.z }) || !sentNear(s, c, e.pos.z) || !sentNear(s, c, aim.z ?? e.pos.z)) fail(`Pick a place the party has seen for ${name}: part of its ring would lie where the party has not been.`);      // the surface the ring is laid on is the one at the centre's height (below)
   }
   const zs = new Map();
   for (const c of cells) {
@@ -1750,12 +1781,13 @@ export function aimArea(s, e, name, area, range, hex0, toward, form) {
     }
     const order = living(s);
     targets.sort((x, y) => order.indexOf(x) - order.indexOf(y));
-    return { targets, hexes, origin: lays[0].origin };
+    return { targets, hexes, origin: lays[0].origin, high: (t, f) => lays.some((l) => l.high(t, f)) };
   }
   const hex = form?.path ? form.path[0] : hex0;
   const shape = area.shape, fromSelf = shape === 'cone' || (shape === 'line' && !area.placed) || (shape === 'cube' && !(range > 0));
   // A player's shaped wall: an unseen or groundless first space (or ring centre; a player cannot tell the two apart) is refused before the range is measured from its ground (review of #1106).
-  if (form?.player && hex && (!hasColumn(s.map, hex) || unseenAt(s.map, landing(s.map, hex, e.pos.z) ?? { q: hex.q, r: hex.r, z: e.pos.z }))) fail(`Pick a place the party has seen for ${name}.`);
+  // Under `light` it is held to the tile players are sent as well (`sentNear`, DEBT W103 (3)).
+  if (form?.player && hex && (!hasColumn(s.map, hex) || unseenAt(s.map, landing(s.map, hex, e.pos.z) ?? { q: hex.q, r: hex.r, z: e.pos.z }) || !sentNear(s, hex, e.pos.z))) fail(`Pick a place the party has seen for ${name}.`);
   if (fromSelf) (hex && gridOf(s.map).dist(hex, e.pos) > 0) || fail(`Pick a direction for ${name}.`);
   else if (shape !== 'emanation') {
     hex || fail(`Pick where ${name} goes off.`);
@@ -1770,7 +1802,19 @@ export function aimArea(s, e, name, area, range, hex0, toward, form) {
     ? living(s).filter((t) => (!area.exceptCaster || t.id !== e.id) && footprint(t, t.pos, G).some((f) => keys.has(col(f)) && l.high(t, f)) && footprint(t, t.pos, G).some((f) => l.from.some((o) => clear(s, o, f))))
     : living(s).filter((t) => (!area.exceptCaster || t.id !== e.id) && footprint(t, t.pos, G).some((f) => keys.has(col(f))) && l.high(t) && footprint(t, t.pos, G).some((f) => clear(s, origin, f)));      // a wall shelters what is behind it
   // `types` (Turn Undead: Undead only): a spell's area and a monster action's are held to it the same way, here.
-  return { targets: area.types ? targets.filter((x) => area.types.includes(creatureType(x))) : targets, hexes, origin: origin === e.pos ? null : origin };
+  // `high(t, f)` is the area's own height test (a creature, or a stand-in with a position and a size, and for squares the cell `f` of it in the area): `reachedSurfaces` asks it of each surface of a column.
+  return { targets: area.types ? targets.filter((x) => area.types.includes(creatureType(x))) : targets, hexes, origin: origin === e.pos ? null : origin, high: l.high };
+}
+
+// The surfaces of the column of `h` that an area reaches at their heights: one counts if a creature standing on it, the tallest size the room above it allows (up to Gargantuan, and at least Medium), would be within the
+// area's height test (`high`, from `aimArea`), whatever stands in the way of it (a floor between does not take a surface out of the reach: a player's guard asks every one of them, DEBT W103 (1)). Nothing is changed.
+export function reachedSurfaces(s, high, h) {
+  const column = surfaces(s.map, h), sizes = ['gargantuan', 'huge', 'large', 'medium'];
+  return column.filter((sf, i) => {
+    const room = i + 1 < column.length ? column[i + 1].z - sf.z : Infinity;
+    const size = sizes.find((n) => SIZES[n].height <= room) ?? 'medium';
+    return high({ pos: { q: h.q, r: h.r, z: sf.z }, size }, { q: h.q, r: h.r });
+  });
 }
 
 // The creatures a spell or action aimed at creatures goes to: `a.targets` (a list of ids) or
@@ -1799,8 +1843,9 @@ export function creatures(s, e, name, { range, harmful, repeat, within, most, sp
 // Who a teleport carries (a `bring` on a teleport step: Dimension Door's one willing creature, Teleport's eight; docs/specs/rules-expansion.md, "Build notes: #1083"), checked when the spell is cast, before
 // anything is spent. `ids` are the creatures the cast names (its `targets`), `w` is the step's `bring` (`count`, `within`, `size`), `to` the space the caster arrives in. Each must be willing (`willing`, shared.js: one the casting player controls, or for the DM one on the caster's side; and able to act), within `w.within` feet of the caster, not dead, and no larger than `w.size` ('caster': its own size). Each is given the nearest space around the destination that fits it and
 // that no creature the caster's side knows of stands in, no further from it than `w.within` feet, the first found on each ring: a creature the side does not know of is never counted, so that neither a refusal nor
-// where the companion goes tells a player something is there (resolve.js `carry` settles a space that turns out taken). A space for each is needed: with none, the cast is refused. Returns [{ id, at }]; nothing is changed.
-export function carryPlan(s, e, name, w, ids, to, player = false) {
+// where the companion goes tells a player something is there (resolve.js `carry` settles a space that turns out taken). A space for each is needed: with none, the DM's cast is refused; a player's is not, and the ids of those
+// with none are put in `left` (only spaces whose tiles players are sent are asked, and a refusal could tell what is unseen: DEBT W103 (3)). Returns [{ id, at }]; nothing is changed.
+export function carryPlan(s, e, name, w, ids, to, player = false, left = []) {
   if (ids === undefined || ids === null || (Array.isArray(ids) && !ids.length)) return [];
   Array.isArray(ids) || fail(`Pick who ${name} brings.`);
   to || fail(`Name the destination to bring someone with ${name}.`);
@@ -1823,11 +1868,13 @@ export function carryPlan(s, e, name, w, ids, to, player = false) {
     let at = null;
     for (let n = 1; n <= rings && !at; n++) for (const h of G.range(to, n).filter((x) => G.dist(x, to) === n)) {
       const p = landing(s.map, h, to.z);
-      if (!p || Math.abs(p.z - to.z) > STEP_MAX || roomAt(s, c, p)) continue;
+      if (!p || Math.abs(p.z - to.z) > STEP_MAX || (player && !sentFor(s, c, p)) || roomAt(s, c, p)) continue;      // for a player, only a space whose tiles players are sent (`sentFor`, as the caster's own is): ground the party has not made out is not asked, as nothing there is told (DEBT W103 (3))
       if (placed.some((x) => overlapAt(x.c, x.at, c, p, G))) continue;
       if (living(s).some((o) => !going.has(o.id) && knows(o) && overlapAt(o, o.pos, c, p, G))) continue;
       at = p; break;
     }
+    // A player's cast with no such space for a companion is not refused (what makes one fit or not may stand on ground not sent): it goes, and the companion is left for the DM (`left`, which casting.js tells the DM alone).
+    if (!at && player) { left.push(c.id); continue; }
     at || fail(`There is no room beside the destination for ${c.name}.`);
     placed.push(body(c, at)); out.push({ id: c.id, at });
   }
