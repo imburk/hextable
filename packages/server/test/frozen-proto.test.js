@@ -1,6 +1,6 @@
-// The server freezes what every object inherits (#1401, review of 2026-12-06, A1's second line): `Object.prototype` and `Function.prototype` at start, so a write
-// to a name on them throws in strict mode instead of changing every object in the process. `Array.prototype` is left alone (see index.js: eight server tests force
-// an engine throw by assigning `push` to a timeline, which a frozen Array.prototype refuses for every array).
+// The server freezes what every object inherits (#1401, review of 2026-12-06, A1's second line; #1411, DEBT T183 (2)): `Object.prototype`, `Function.prototype` and
+// `Array.prototype` at start, so a write to a name on them throws in strict mode instead of changing every object in the process. A test that forces an engine throw
+// defines `push` on the one timeline with Object.defineProperty, which a frozen Array.prototype allows (an assignment would meet the "override mistake").
 // 1. the real entry point freezes them (in a child, as the server runs); 2. a table is played in a process where they are frozen: the "override mistake" would show
 // as a TypeError from some assignment of `toString`, `constructor`, `valueOf` and the like to a plain object.
 import assert from "node:assert/strict";
@@ -26,7 +26,7 @@ function child(source, env = {}) {
   return JSON.parse(r.stdout.trim().split("\n").at(-1));
 }
 
-test("the server's entry point freezes Object.prototype and Function.prototype, and a write to a name on them throws", () => {
+test("the server's entry point freezes Object.prototype, Function.prototype and Array.prototype, and a write to a name on them throws", () => {
   const out = child(`
     await import(${JSON.stringify(INDEX)});
     const tries = {};
@@ -35,21 +35,25 @@ test("the server's entry point freezes Object.prototype and Function.prototype, 
     attempt("valueOf on a plain object", () => { "use strict"; const o = {}; o.valueOf = () => 1; });
     attempt("a new name on Object.prototype", () => { "use strict"; Object.prototype.hidden = true; });
     attempt("a name on Function.prototype", () => { "use strict"; Function.prototype.tag = 1; });
+    attempt("a name on Array.prototype", () => { "use strict"; Array.prototype.tag = 1; });
+    attempt("push on an array", () => { "use strict"; const a = []; a.push = () => 0; });
     attempt("an ordinary name on a plain object", () => { "use strict"; const o = {}; o.hidden = true; o.name = "ok"; });
+    attempt("push defined on one array", () => { "use strict"; const a = []; Object.defineProperty(a, "push", { value: () => 0, configurable: true }); if (a.push() !== 0 || [].push(1) !== 1) throw new Error("not that array alone"); });
     console.log(JSON.stringify({ object: Object.isFrozen(Object.prototype), fn: Object.isFrozen(Function.prototype), array: Object.isFrozen(Array.prototype), tries }));
     process.exit(0);`);
   assert.equal(out.object, true, "Object.prototype is frozen");
   assert.equal(out.fn, true, "Function.prototype is frozen");
-  assert.equal(out.array, false, "Array.prototype is left alone (index.js says why)");
+  assert.equal(out.array, true, "Array.prototype is frozen");
   assert.deepEqual(out.tries, {
     "toString on a plain object": "TypeError", "valueOf on a plain object": "TypeError", "a new name on Object.prototype": "TypeError", "a name on Function.prototype": "TypeError",
-    "an ordinary name on a plain object": "wrote",
+    "a name on Array.prototype": "TypeError", "push on an array": "TypeError",
+    "an ordinary name on a plain object": "wrote", "push defined on one array": "wrote",
   });
 });
 
 test("a table is hosted, joined and played in a process where those prototypes are frozen, and nothing throws", () => {
   const out = child(`
-    Object.freeze(Object.prototype); Object.freeze(Function.prototype);
+    Object.freeze(Object.prototype); Object.freeze(Function.prototype); Object.freeze(Array.prototype);
     const { createTables } = await import(${JSON.stringify(TABLES)});
     const { current } = await import(${JSON.stringify(ENGINE)});
     const tables = createTables({ seed: () => 5 });
@@ -83,7 +87,7 @@ test("a crash report keeps an action whose keys are names on Object.prototype, w
   const CRASHES = pathToFileURL(fileURLToPath(new URL("../src/crashes.js", import.meta.url))).href;
   const out = child(`
     const { scrubAction } = await import(${JSON.stringify(CRASHES)});
-    Object.freeze(Object.prototype); Object.freeze(Function.prototype);
+    Object.freeze(Object.prototype); Object.freeze(Function.prototype); Object.freeze(Array.prototype);
     const a = JSON.parse('{"type":"x","constructor":1,"toString":"t","valueOf":{"hasOwnProperty":2},"__proto__":{"y":3}}');
     const s = scrubAction(a, []);
     console.log(JSON.stringify({ keys: Object.keys(s.action ?? s), proto: Object.getPrototypeOf(s.action ?? s) === Object.prototype, json: JSON.stringify(s.action ?? s) }));

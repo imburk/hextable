@@ -38,15 +38,15 @@ import { createDesks, rescueAllowed } from "./desks.js";
 import { backupDue, backupRunning, realish, runBackup } from "./backup.js";
 import { buildInfo } from "./build-info.js";
 
-// Nothing the server runs may change what every object inherits (#1401, review of 2026-12-06, A1): `Object.prototype` and `Function.prototype` are
-// frozen before the first table is made. A write to a name on them (`toString`, `constructor`, `__proto__`'s accessor) then throws in strict mode,
-// where it once changed every object in the process, on every table. Imports run first (they only define functions), and nothing in the rules or the
-// server assigns such a name to a plain object. `Array.prototype` is not frozen yet: the server tests that force an engine throw now define `push`
-// on the one timeline (`Object.defineProperty(timeline, "push", { value, configurable: true })`), which a frozen Array.prototype allows where an
-// assignment would hit the "override mistake", and nothing in the rules or the server writes a name of Array.prototype; the freeze waits on
-// server/test/frozen-proto.test.js, which still pins it unfrozen (#1411, DEBT T183 (2)). That test holds all this.
+// Nothing the server runs may change what every object inherits (#1401, review of 2026-12-06, A1; #1411, DEBT T183 (2)): `Object.prototype`,
+// `Function.prototype` and `Array.prototype` are frozen before the first table is made. A write to a name on them (`toString`, `constructor`, `push`,
+// `__proto__`'s accessor) then throws in strict mode, where it once changed every object in the process, on every table. Imports run first (they only
+// define functions), and nothing in the rules or the server assigns such a name to a plain object or an array. A test that forces an engine throw
+// defines `push` on the one timeline (`Object.defineProperty(timeline, "push", { value, configurable: true })`): a plain assignment would meet the
+// "override mistake" on a frozen Array.prototype. server/test/frozen-proto.test.js holds all this.
 Object.freeze(Object.prototype);
 Object.freeze(Function.prototype);
+Object.freeze(Array.prototype);
 const SITE = fileURLToPath(new URL("../../../dist", import.meta.url));
 const DATA = process.env.DATA_DIR || join(process.cwd(), "data");
 const PORT = /^\d+$/.test(process.env.PORT ?? "") ? Number(process.env.PORT) : 8080;
