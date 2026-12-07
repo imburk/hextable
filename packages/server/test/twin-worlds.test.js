@@ -809,6 +809,86 @@ test("flaming sphere's path: a player's rolls into an unexplored room with a wal
   assert.deepEqual([fx.zone.origin.q, fx.zone.origin.r], [3, 0], "and the sphere did not move");
 });
 
+// A player's roll under the `light` sight rule (DEBT W101 (3), #1414): a tile of a revealed region that the party has never made out is not sent, so a roll to it, or across it, is refused in the neutral words
+// whatever it holds. The unmade-out ground east of column 1 holds a wall in the hidden world and open floor in the plain one; one roll names a tile of it, one names a tile the party has made out beyond it
+// (the way crosses it). It fails if the target or the path judges the ground of a tile the players are not sent: the plain world's roll would go, or the words would name the wall.
+test("flaming sphere's roll under the light rule: a wall on ground the party has never made out, named or crossed, is sent the same as open floor", () => {
+  const SEEN = (lv) => [...Object.keys(lv.tiles).filter((k) => Number(k.split(",")[0]) <= 1), ...Object.keys(lv.tiles).filter((k) => Number(k.split(",")[0]) >= 6)];
+  const r = twin({
+    players: ["Pat"],
+    setup(w) {
+      const s = w.state;
+      for (const id of Object.keys(s.entities)) if (s.entities[id].side !== "party") delete s.entities[id];
+      const lv = s.map.levels[0];
+      for (const k of Object.keys(lv.tiles)) lv.tiles[k] = { t: "grass" };
+      s.map.walls = [{ id: "shut", level: lv.id, kind: "wall", a: [-5, -80], b: [-5, 80] }];      // between the party and the sphere's ground, in both worlds: no sight of it
+      s.map.objects = [];
+      s.map.regions.push({ id: "far", name: "Far", level: lv.id, hexes: ["-8,8"], revealed: true });      // in both worlds: the players' map is rebuilt for the edits above whether or not the wall is in
+      w.must({ type: "setting", key: "autoEngage", value: false });
+      for (const [id, q, r] of [["fighter", -8, 0], ["rogue", -8, 1], ["wizard", -2, 0], ["cleric", -8, 2]]) w.must({ type: "place", actor: id, to: { q, r } });
+      Object.assign(s.entities.wizard, { owner: w.ids.Pat, ownerName: "Pat", spells: [...s.entities.wizard.spells, "flaming-sphere"], slots: { ...s.entities.wizard.slots, 2: 2 }, slotsMax: { ...s.entities.wizard.slotsMax, 2: 2 } });
+      w.must({ type: "startEncounter", center: { q: -2, r: 0 }, radius: 3 });
+      turnOf(w, "wizard");
+      w.state.map.levels[0].light = "dark";
+      w.must({ type: "setting", key: "sight", value: "light" });
+      w.putIn();      // after the light rule is in: the wall is then on ground the players are not sent
+    },
+    steps: [
+      { by: "Pat", act: { type: "cast", actor: "wizard", spell: "flaming-sphere", slot: 2, hex: { q: 0, r: 0 } } },
+      // What the party has made out: columns up to 1, and 6 and beyond. (The wall of the setup keeps the sphere's light out of the party's sight, so nothing else is.)
+      (w) => { const lv = w.state.map.levels[0]; w.state.map.seen = { tiles: { [lv.id]: SEEN(lv) }, objects: {}, at: {} }; },
+      (w) => assert.ok(!w.state.map.seen.tiles[w.state.map.levels[0].id].includes("3,0"), "the tile named is not one the party has made out"),
+      { by: "Pat", act: { type: "moveZone", actor: "wizard", to: { q: 3, r: 0 } }, allowError: true },      // a tile never made out
+      { by: "Pat", act: { type: "moveZone", actor: "wizard", to: { q: 6, r: 0 } }, allowError: true },      // a tile made out, beyond ground that is not
+      { by: "Pat", act: { type: "moveZone", actor: "wizard", to: { q: 1, r: 0 } } },                         // ground made out: it goes
+      { by: "Pat", act: (w) => ({ type: "endTurn", actor: current(w.state) }), allowError: true },
+    ],
+  }, {
+    hide: (w) => { w.state.map.walls.push({ id: "hw", level: w.state.map.levels[0].id, kind: "wall", a: [12.5, -2], b: [12.5, 2] }); },      // between (2,0) and (3,0), far from any tile the players are sent
+    plain: () => {},
+  });
+  assert.ok(r.hidden.w.state.map.walls.some((x) => x.id === "hw"), "the hidden case happened: the unmade-out ground holds a wall");
+  const told = JSON.stringify(r.hidden.raw.Pat);
+  assert.equal((told.match(/Pick a place the party has seen for Flaming Sphere/g) ?? []).length, 2, "both rolls were refused in the neutral words");
+  assert.ok(!/can't roll through/.test(told), "no refusal names the wall");
+  const fx = r.hidden.w.state.effects.find((x) => x.spell === "flaming-sphere");
+  assert.deepEqual([fx.zone.origin.q, fx.zone.origin.r], [1, 0], "the sphere rolled only over ground the party had made out");
+});
+
+// DEBT W101 (4): the path guard under the default sight rule, by a twin: the target is a tile the party has seen, beyond a room it has not explored (a region not revealed) that holds a wall in one world.
+test("flaming sphere's path: a target beyond an unexplored room holding a wall is refused, and sent the same as with open floor there", () => {
+  const r = twin({
+    players: ["Pat"],
+    setup(w) {
+      const s = w.state;
+      for (const id of Object.keys(s.entities)) if (s.entities[id].side !== "party") delete s.entities[id];
+      const lv = s.map.levels[0];
+      for (const k of Object.keys(lv.tiles)) lv.tiles[k] = { t: "grass" };
+      s.map.walls = [];
+      s.map.objects = [];
+      s.map.regions.push({ id: "hid", name: "Hid", level: lv.id, hexes: Object.keys(lv.tiles).filter((k) => { const q = Number(k.split(",")[0]); return q >= 2 && q <= 4; }), revealed: false });
+      w.must({ type: "setting", key: "autoEngage", value: false });
+      for (const [id, q, r] of [["fighter", -8, 0], ["rogue", -8, 1], ["wizard", 0, 0], ["cleric", -8, 2]]) w.must({ type: "place", actor: id, to: { q, r } });
+      Object.assign(s.entities.wizard, { owner: w.ids.Pat, ownerName: "Pat", spells: [...s.entities.wizard.spells, "flaming-sphere"], slots: { ...s.entities.wizard.slots, 2: 2 }, slotsMax: { ...s.entities.wizard.slotsMax, 2: 2 } });
+      w.putIn();
+      w.must({ type: "startEncounter", center: { q: 0, r: 0 }, radius: 3 });
+      turnOf(w, "wizard");
+    },
+    steps: [
+      { by: "Pat", act: { type: "cast", actor: "wizard", spell: "flaming-sphere", slot: 2, hex: { q: 1, r: 0 } } },
+      { by: "Pat", act: { type: "moveZone", actor: "wizard", to: { q: 5, r: 0 } }, allowError: true },      // seen ground beyond the room; the way crosses it
+    ],
+  }, {
+    hide: (w) => { w.state.map.walls.push({ id: "hw", level: w.state.map.levels[0].id, kind: "wall", a: [17.5, -2], b: [17.5, 2] }); },      // between (3,0) and (4,0), inside the room
+    plain: () => {},
+  });
+  assert.ok(r.hidden.w.state.map.walls.some((x) => x.id === "hw"), "the hidden case happened: the unexplored room holds a wall");
+  const told = JSON.stringify(r.hidden.raw.Pat);
+  assert.equal((told.match(/Pick a place the party has seen for Flaming Sphere/g) ?? []).length, 1, "the roll was refused in the neutral words");
+  const fx = r.hidden.w.state.effects.find((x) => x.spell === "flaming-sphere");
+  assert.deepEqual([fx.zone.origin.q, fx.zone.origin.r], [1, 0], "and the sphere did not move");
+});
+
 // ---- Revivify (#726 job 6): a hidden body, and a player's cast of a spell aimed at the dead ----
 test("revivify: a hidden dead creature beside a player's Revivify of a seen body, and an aim at the hidden body, is sent the same as with no creature there", () => {
   twin({

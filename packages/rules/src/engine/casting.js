@@ -959,6 +959,9 @@ function rollBarrier(s, G, levelId, a, b) {
   }
   return null;
 }
+// A cell of the map whose ground the players are sent: any tile of its column that `tileSent` allows (its region revealed and, under the light rule, made out), as the fissures' ends are asked (above).
+// A column with no tile is not sent, since a player's map does not tell no ground from ground not yet seen. What stands in a cell that is not sent is never read for a player.
+const sentCell = (s, h) => surfaces(s.map, h).some((sf) => tileSent(s, sf.level.id, h));
 const GAP_WORDS = { pit: 'a pit', water: 'water', nothing: 'a drop' };
 // The cells a rolling zone goes through from where it is toward `to`, one at a time: each the neighbour nearest `to`; on a tie the first found that it can enter (nothing below
 // stops it there), and if none can, the first found. A cell is judged from the height the sphere rolls at (space.js `rollOnto`): ground within 5 feet up or down is rolled onto
@@ -969,13 +972,14 @@ const GAP_WORDS = { pit: 'a pit', water: 'water', nothing: 'a drop' };
 // Changes nothing; every refusal names the obstacle, never a creature (it is judged before any creature beyond it is looked for). Returns { steps: [{ q, r, z, air? }], met }.
 // It binds the DM too. For a player (`player`), every cell of the way must be one the party has seen, judged as the other aimed handlers judge it (`unseenAt`, the DM's regions; a cell with
 // no tile counts as unseen, since a player's map does not tell no ground from unseen ground: world.js, the shaped walls), and that is asked of each cell before anything there is judged: a
-// cell the party has not seen is refused in the neutral words, whatever stands in it.
+// cell the party has not seen is refused in the neutral words, whatever stands in it. "Seen" is what players are sent (`sentCell`): under the light sight rule a tile in a revealed region that the party
+// has never made out is not sent, and so is not named or judged either (DEBT W101 (3), #1414).
 function rollPath(s, fx, to, player = false) {
   const G = gridOf(s.map), B = barriers(s.map), name = fx.name, o = fx.zone.origin;
   let at = { q: o.q, r: o.r }, z = o.z ?? 0, lvl = under(s.map, { q: o.q, r: o.r, z })?.level.id ?? null, air = 0, gapKind = null, met = null;
   const steps = [];
   const barred = (sf, h) => (sf ? B.solid(sf.level.id, h) : false);
-  const unsent = (h) => !hasColumn(s.map, h) || unseenAt(s.map, landing(s.map, h, z) ?? { q: h.q, r: h.r, z });
+  const unsent = (h) => !sentCell(s, h);
   // Why the sphere cannot go from `a` into `b`, in words, or { look }: what it finds there.
   const judge = (a, b) => {
     if (player && unsent(b)) return { why: `Pick a place the party has seen for ${name}.` };
@@ -1039,7 +1043,7 @@ export const handlers = {
     feet <= z.move || fail(`That is ${feet} ft. ${fx.name} rolls ${z.move} ft.`);
     // A player names a place the party has seen (as every aimed handler asks; no tile is unseen to a player), before the ground there is judged. The DM is not held to it.
     const player = ctx.role !== 'dm';
-    if (player && (!hasColumn(s.map, to) || unseenAt(s.map, landing(s.map, to, z.origin.z) ?? { q: to.q, r: to.r, z: z.origin.z }))) fail(`Pick a place the party has seen for ${fx.name}.`);
+    if (player && !sentCell(s, to)) fail(`Pick a place the party has seen for ${fx.name}.`);
     landing(s.map, to, z.origin.z) || fail("There's nothing there to roll on.");
     need(s, e, 'bonus');                                 // before the path: a refusal for want of a Bonus Action is the same whatever stands in the way
     const { steps, met } = rollPath(s, fx, to, player);
