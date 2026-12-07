@@ -889,6 +889,82 @@ test("flaming sphere's path: a target beyond an unexplored room holding a wall i
   assert.deepEqual([fx.zone.origin.q, fx.zone.origin.r], [1, 0], "and the sphere did not move");
 });
 
+// Review of #1414, a column of two levels: the ground of columns 2 and 3 is not explored (a region not revealed, or, under light, not made out) and a balcony 15 feet over it is sent. The roll reads the ground
+// the sphere would roll onto, so a player is refused in the neutral words whether that ground is flat or a pit: the balcony being sent does not make it seen. It fails if `sentCell` asks any level of the column.
+for (const rule of ["rooms", "light"]) {
+  test(`flaming sphere's roll under ${rule}: a pit or flat ground under a balcony the party can see is sent the same`, () => {
+    const r = twin({
+      players: ["Pat"],
+      setup(w) {
+        const s = w.state;
+        for (const id of Object.keys(s.entities)) if (s.entities[id].side !== "party") delete s.entities[id];
+        const lv = s.map.levels[0];
+        for (const k of Object.keys(lv.tiles)) lv.tiles[k] = { t: "grass" };
+        const up = {};
+        for (let q = 2; q <= 3; q++) for (let r = -8; r <= 8; r++) if (lv.tiles[`${q},${r}`]) up[`${q},${r}`] = { t: "stone" };
+        s.map.levels.push({ id: "balcony", name: "Balcony", z: 15, tiles: up });
+        s.map.walls = rule === "light" ? [{ id: "shut", level: lv.id, kind: "wall", a: [-5, -80], b: [-5, 80] }] : [];
+        s.map.objects = [];
+        if (rule === "rooms") s.map.regions.push({ id: "room", name: "Room", level: lv.id, hexes: Object.keys(lv.tiles).filter((k) => { const q = Number(k.split(",")[0]); return q >= 2 && q <= 3; }), revealed: false });
+        else s.map.regions.push({ id: "far", name: "Far", level: lv.id, hexes: ["-8,8"], revealed: true });
+        w.must({ type: "setting", key: "autoEngage", value: false });
+        for (const [id, q, r] of [["fighter", -8, 0], ["rogue", -8, 1], ["wizard", -2, 0], ["cleric", -8, 2]]) w.must({ type: "place", actor: id, to: { q, r } });
+        Object.assign(s.entities.wizard, { owner: w.ids.Pat, ownerName: "Pat", spells: [...s.entities.wizard.spells, "flaming-sphere"], slots: { ...s.entities.wizard.slots, 2: 2 }, slotsMax: { ...s.entities.wizard.slotsMax, 2: 2 } });
+        w.must({ type: "startEncounter", center: { q: -2, r: 0 }, radius: 3 });
+        turnOf(w, "wizard");
+        if (rule === "light") { w.state.map.levels[0].light = "dark"; w.must({ type: "setting", key: "sight", value: "light" }); }
+        w.putIn();
+      },
+      steps: [
+        { by: "Pat", act: { type: "cast", actor: "wizard", spell: "flaming-sphere", slot: 2, hex: { q: 0, r: 0 } } },
+        (w) => { if (rule === "light") { const m = w.state.map, g = m.levels[0]; m.seen = { tiles: { [g.id]: Object.keys(g.tiles).filter((k) => Number(k.split(",")[0]) <= 1), balcony: Object.keys(m.levels[1].tiles) }, objects: {}, at: {} }; } },
+        { by: "Pat", act: { type: "moveZone", actor: "wizard", to: { q: 2, r: 0 } }, allowError: true },
+        { by: "Pat", act: { type: "moveZone", actor: "wizard", to: { q: 3, r: 0 } }, allowError: true },
+      ],
+    }, {
+      hide: (w) => { for (let r = -8; r <= 8; r++) if (w.state.map.levels[0].tiles[`2,${r}`]) w.state.map.levels[0].tiles[`2,${r}`] = { t: "grass", h: -10 }; },
+      plain: () => {},
+    });
+    assert.equal(r.hidden.w.state.map.levels[0].tiles["2,0"].h, -10, "the hidden case happened: a pit under the balcony");
+    const told = JSON.stringify(r.hidden.raw.Pat);
+    assert.equal((told.match(/Pick a place the party has seen for Flaming Sphere/g) ?? []).length, 2, "both rolls were refused in the neutral words");
+    assert.ok(!/can't stop over|rise of/.test(told), "and neither names the ground");
+  });
+}
+
+// Review of #1414: the target alone. A target cell with a tile in an unexplored room, and one with no tile at all, are refused in the same words ("Pick a place the party has seen"), not "There's nothing
+// there to roll on" for the empty one. It fails without the guard on the place named (`moveZone`, before the ground there is looked up).
+test("flaming sphere's roll: a target with no tile and one in an unexplored room are refused in the same words", () => {
+  const r = twin({
+    players: ["Pat"],
+    setup(w) {
+      const s = w.state;
+      for (const id of Object.keys(s.entities)) if (s.entities[id].side !== "party") delete s.entities[id];
+      const lv = s.map.levels[0];
+      for (const k of Object.keys(lv.tiles)) lv.tiles[k] = { t: "grass" };
+      s.map.walls = [];
+      s.map.objects = [];
+      s.map.regions.push({ id: "room", name: "Room", level: lv.id, hexes: Object.keys(lv.tiles).filter((k) => Number(k.split(",")[0]) >= 3), revealed: false });
+      w.must({ type: "setting", key: "autoEngage", value: false });
+      for (const [id, q, r] of [["fighter", -8, 0], ["rogue", -8, 1], ["wizard", 0, 0], ["cleric", -8, 2]]) w.must({ type: "place", actor: id, to: { q, r } });
+      Object.assign(s.entities.wizard, { owner: w.ids.Pat, ownerName: "Pat", spells: [...s.entities.wizard.spells, "flaming-sphere"], slots: { ...s.entities.wizard.slots, 2: 2 }, slotsMax: { ...s.entities.wizard.slotsMax, 2: 2 } });
+      w.putIn();
+      w.must({ type: "startEncounter", center: { q: 0, r: 0 }, radius: 3 });
+      turnOf(w, "wizard");
+    },
+    steps: [
+      { by: "Pat", act: { type: "cast", actor: "wizard", spell: "flaming-sphere", slot: 2, hex: { q: 1, r: 0 } } },
+      { by: "Pat", act: { type: "moveZone", actor: "wizard", to: { q: 4, r: 0 } }, allowError: true },
+    ],
+  }, {
+    hide: () => {},
+    plain: (w) => { delete w.state.map.levels[0].tiles["4,0"]; },      // no tile at all there
+  });
+  const told = JSON.stringify(r.hidden.raw.Pat);
+  assert.equal((told.match(/Pick a place the party has seen for Flaming Sphere/g) ?? []).length, 1, "refused in the neutral words");
+  assert.ok(!/nothing there to roll on/.test(told) && !/nothing there to roll on/.test(JSON.stringify(r.plain.raw.Pat)), "in neither world");
+});
+
 // ---- Revivify (#726 job 6): a hidden body, and a player's cast of a spell aimed at the dead ----
 test("revivify: a hidden dead creature beside a player's Revivify of a seen body, and an aim at the hidden body, is sent the same as with no creature there", () => {
   twin({

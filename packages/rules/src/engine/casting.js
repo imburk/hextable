@@ -959,9 +959,22 @@ function rollBarrier(s, G, levelId, a, b) {
   }
   return null;
 }
-// A cell of the map whose ground the players are sent: any tile of its column that `tileSent` allows (its region revealed and, under the light rule, made out), as the fissures' ends are asked (above).
-// A column with no tile is not sent, since a player's map does not tell no ground from ground not yet seen. What stands in a cell that is not sent is never read for a player.
-const sentCell = (s, h) => surfaces(s.map, h).some((sf) => tileSent(s, sf.level.id, h));
+// A cell of the map that a player may name or have judged for a roll at height `z`: the cell is held to what main held it to (`unseenAt`, the DM's regions, on the ground nearest `z`, and a column with no tile
+// is not seen, since a player's map does not tell no ground from ground not yet seen), AND every tile the roll reads there is one players are sent (`tileSent`: its region revealed and, under the light rule,
+// made out). The tiles it reads are those `rollOnto` judges by, not the whole column (a balcony the party made out does not make the ground under it out): the surface it rolls onto if one is within 5 feet of
+// `z`; else the raised surface that is a rise; else, for a pit, any ground below (one sent is enough: the answer is "a pit" whatever else lies below); a floor overhead is read by nothing, and with only that
+// in the column the cell counts as seen if it is sent (as `unseenAt` counts it). What stands in a cell that is not sent is never read for a player (DEBT W101 (3), #1414).
+function sentCell(s, h, z) {
+  if (!hasColumn(s.map, h) || unseenAt(s.map, landing(s.map, h, z) ?? { q: h.q, r: h.r, z })) return false;
+  const column = surfaces(s.map, h), sent = (sf) => tileSent(s, sf.level.id, h);
+  let near = null;
+  for (const sf of column) if (Math.abs(sf.z - z) <= ROLL_CLIMB && (!near || Math.abs(sf.z - z) < Math.abs(near.z - z))) near = sf;
+  if (near) return sent(near);
+  const rise = column.find((sf) => sf.z > z + ROLL_CLIMB && sf.level.z <= z + ROLL_CLIMB);
+  if (rise) return sent(rise);
+  const below = column.filter((sf) => sf.z < z);
+  return below.length ? below.some(sent) : column.some(sent);
+}
 const GAP_WORDS = { pit: 'a pit', water: 'water', nothing: 'a drop' };
 // The cells a rolling zone goes through from where it is toward `to`, one at a time: each the neighbour nearest `to`; on a tie the first found that it can enter (nothing below
 // stops it there), and if none can, the first found. A cell is judged from the height the sphere rolls at (space.js `rollOnto`): ground within 5 feet up or down is rolled onto
@@ -979,7 +992,7 @@ function rollPath(s, fx, to, player = false) {
   let at = { q: o.q, r: o.r }, z = o.z ?? 0, lvl = under(s.map, { q: o.q, r: o.r, z })?.level.id ?? null, air = 0, gapKind = null, met = null;
   const steps = [];
   const barred = (sf, h) => (sf ? B.solid(sf.level.id, h) : false);
-  const unsent = (h) => !sentCell(s, h);
+  const unsent = (h) => !sentCell(s, h, z);
   // Why the sphere cannot go from `a` into `b`, in words, or { look }: what it finds there.
   const judge = (a, b) => {
     if (player && unsent(b)) return { why: `Pick a place the party has seen for ${name}.` };
@@ -1043,7 +1056,7 @@ export const handlers = {
     feet <= z.move || fail(`That is ${feet} ft. ${fx.name} rolls ${z.move} ft.`);
     // A player names a place the party has seen (as every aimed handler asks; no tile is unseen to a player), before the ground there is judged. The DM is not held to it.
     const player = ctx.role !== 'dm';
-    if (player && !sentCell(s, to)) fail(`Pick a place the party has seen for ${fx.name}.`);
+    if (player && !sentCell(s, to, z.origin.z)) fail(`Pick a place the party has seen for ${fx.name}.`);
     landing(s.map, to, z.origin.z) || fail("There's nothing there to roll on.");
     need(s, e, 'bonus');                                 // before the path: a refusal for want of a Bonus Action is the same whatever stands in the way
     const { steps, met } = rollPath(s, fx, to, player);

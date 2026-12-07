@@ -28,3 +28,22 @@ test("todo: an actor that is an inherited name is no creature", () => {
   const cards = s.todo?.cards ?? [];
   assert.ok(cards.every((c) => c.actor === null || Object.hasOwn(s.entities, c.actor)));
 });
+
+test("stampHomebrew: an effect whose source id is an inherited name is no creature's (its controller is nobody's, and nothing throws)", async () => {
+  const { apply } = await import("../src/engine.js");
+  const DM = { role: "dm", userId: "dm" };
+  for (const id of ["constructor", "__proto__", "toString"]) {
+    const s = newGame(5);
+    const c = apply(s, { type: "cast", actor: "cleric", spell: "shield-of-faith", slot: 1, target: "fighter" }, DM);
+    assert.ok(c.ok, c.error);
+    const fx = s.effects.find((x) => x.id);
+    assert.ok(fx, "a lasting effect was made");
+    fx.hbSrc = { id };      // a source that is an inherited name (the stamp is told who runs it at the next action)
+    // A plain read of the name finds the function (or the prototype) every object inherits; give them an owner for the length of the action, so that a lookup that takes one for a creature is told so.
+    Object.prototype.owner = "intruder";
+    let r;
+    try { r = apply(s, { type: "setting", key: "autoEngage", value: false }, DM); } finally { delete Object.prototype.owner; }
+    assert.ok(r.ok, r.error);
+    assert.equal(fx.hbSrc.by, null, `${id} is told as nobody's`);
+  }
+});
