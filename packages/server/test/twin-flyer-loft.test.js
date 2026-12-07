@@ -223,7 +223,7 @@ for (const who of WHO) for (const fight of [false, true]) test(`a foe knocked Pr
 // Left to DEBT T213 (`engine.js` `gravity`, outside #1451's lane): the pass that follows every action reads the real map for what holds a creature up (`ground`) and where it comes to rest (`under`) before it calls `fall`.
 // A foe level with the loft (8 feet, over bare ground with no loft) knocked Prone is standing on the loft by the real map, so it does not fall and, standing there, is sent no more; and a foe that dies in the air falls
 // no distance and is put on the loft, where it is sent no more. Each is sent as over bare ground only once `gravity` reads the floors players are sent for a creature they know of.
-for (const who of WHO) test(`a foe knocked Prone level with a loft not revealed (${who} on it) falls as over bare ground`, { todo: "#1451 (DEBT T213)" }, () => {
+for (const who of WHO) test(`a foe knocked Prone level with a loft not revealed (${who} on it) falls as over bare ground`, { todo: "#1452 (DEBT T213)" }, () => {
   const res = twin({
     players: ["Pat"],
     setup(w) { field(w); dropped(8)(w); byName(w, "Wing").pos = { q: 4, r: 0, z: 8 }; w.putIn(); },
@@ -231,7 +231,7 @@ for (const who of WHO) test(`a foe knocked Prone level with a loft not revealed 
   }, { hide: loftWith(who), plain: burn });
   happened(res, who);
 });
-for (const who of WHO) test(`a foe that dies in the air over a loft not revealed (${who} on it) comes down as over bare ground`, { todo: "#1451 (DEBT T213)" }, () => {
+for (const who of WHO) test(`a foe that dies in the air over a loft not revealed (${who} on it) comes down as over bare ground`, { todo: "#1452 (DEBT T213)" }, () => {
   const res = twin({
     players: ["Pat"],
     setup(w) { field(w); wing(18)(w); w.putIn(); },
