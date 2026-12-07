@@ -36,3 +36,35 @@ test("the same fall with dice inside the limit is dealt as before (the other set
   const r = ok(apply(s, { type: "setting", key: "autoEngage", value: false }, DM));
   assert.ok(r.events.some((e) => e.type === "fell" && e.id === "wizard"), "the fall is dealt, its dice rolled");
 });
+
+// ---------- (4) the linter's and the reader's dice messages give the reason ----------
+import { CONTENT, SPELLS } from "../src/content/index.js";
+import { readEntry } from "../src/content/reader.js";
+import { lintEntry } from "../src/content/schema.js";
+
+const setAll = (o, key, value) => { if (Array.isArray(o)) o.forEach((x) => setAll(x, key, value)); else if (o && typeof o === "object") { if (typeof o[key] === "string") o[key] = value; Object.values(o).forEach((x) => setAll(x, key, value)); } return o; };
+test("the linter says why dice are refused for a count or a bound, as a typed record's attack does", () => {
+  const sp = setAll(structuredClone(SPELLS["dissonant-whispers"].def), "damage", "1000d6");
+  assert.ok(lintEntry("spells", sp, { strict: false }).some((m) => /damage "1000d6" is not dice like 2d6\+3 \(1,000 dice; the most is 999\)$/.test(m)));
+  const cure = setAll(structuredClone(SPELLS["cure-wounds"].def), "heal", "1d1000");
+  const lint = lintEntry("spells", cure, { strict: false });
+  assert.ok(lint.some((m) => /heal "1d1000" is not dice like 2d8 \(dice of 1,000 sides; the most is 999\)$/.test(m)), lint.join(" | "));
+  assert.ok(lint.some((m) => /`higher\.slot\.heal` must be dice \(dice of 1,000 sides; the most is 999\)$/.test(m)), lint.join(" | "));
+  const sword = { ...structuredClone(CONTENT.weapons.longsword), damage: "1d8+5000" };
+  assert.ok(lintEntry("weapons", sword, { strict: false }).some((m) => /damage "1d8\+5000" is not dice \(adds 5,000; the most is 999\)$/.test(m)));
+  // No reason is invented where the count and the bounds are not the trouble.
+  const odd = setAll(structuredClone(SPELLS["dissonant-whispers"].def), "damage", "lots");
+  assert.ok(lintEntry("spells", odd, { strict: false }).some((m) => /damage "lots" is not dice like 2d6\+3$/.test(m)));
+});
+test("the reader says the same reason", () => {
+  const sp = setAll(structuredClone(SPELLS["dissonant-whispers"].def), "damage", "1000d6");
+  assert.ok(readEntry("spells", sp, { srd: CONTENT }).problems.some((m) => /the damage is not dice like 2d6\+3 \(1,000 dice; the most is 999\)\.$/.test(m)));
+  const cure = setAll(structuredClone(SPELLS["cure-wounds"].def), "heal", "1d1000");
+  assert.ok(readEntry("spells", cure, { srd: CONTENT }).problems.some((m) => /the healing is not dice \(dice of 1,000 sides; the most is 999\)\.$/.test(m)));
+  const sword = { ...structuredClone(CONTENT.weapons.longsword), damage: "1000d6", versatile: "1d10+5000" };
+  const r = readEntry("weapons", sword, { srd: CONTENT }).problems;
+  assert.ok(r.includes("The damage is not dice like 1d8 (1,000 dice; the most is 999), or a whole number."), r.join(" | "));
+  assert.ok(r.includes("`versatile` is not dice (adds 5,000; the most is 999)."), r.join(" | "));
+  const odd = setAll(structuredClone(SPELLS["dissonant-whispers"].def), "damage", "lots");
+  assert.ok(readEntry("spells", odd, { srd: CONTENT }).problems.some((m) => /the damage is not dice like 2d6\+3\.$/.test(m)));
+});

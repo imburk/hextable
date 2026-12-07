@@ -21,7 +21,7 @@
 // weapons, armour, objects and subclasses (task B13, three parts; docs/specs/homebrew-subclasses.md, stage B3).
 import { SPELL_HIT_WITH, SIZES, ABILITIES, ACTION_TIMES, AREA_SHAPES, ARMOUR_CATEGORIES, BONUS_ACTS, BRANCHES, CAST_TIMES, CHOICES, CONDITIONS, CREATURE_TYPES, AFFLICTIONS, STONE_SHAPES, RESIZES, WATERS, WARDS, COMMANDS, CURSES, DAMAGE_TYPES, FEAT_CATEGORIES, FEAT_FEATURES,
   GRANTS, HOOKS, ITEM_CATEGORIES, ITEM_VARIANTS, OPS, RARITIES, REACTION_TRIGGERS, REMAINS, SCHOOLS, SKILLS, SPELL_KINDS, SPELL_ROLLS, STEPS, SUMMON_ENDS, SUMMON_KINDS, SUMMON_ONE, SUMMON_TURNS,
-  TIERS, WEAPON_PROPERTIES, WEAR, WEAR_ONE, MASTERIES, OBJECT_BLOCKS, OBJECT_KINDS, TRIGGERS, USE_TIMES, HP_TAG, WITHIN_TAG, withinOk, isDuration, lintEntry, isDice } from './schema.js';
+  TIERS, WEAPON_PROPERTIES, WEAR, WEAR_ONE, MASTERIES, OBJECT_BLOCKS, OBJECT_KINDS, TRIGGERS, USE_TIMES, HP_TAG, WITHIN_TAG, withinOk, isDuration, lintEntry, isDice, diceWhy } from './schema.js';
 // index.js first: it loads effects.js whole (effects.js reached first would meet a cycle through durations.js).
 import { CONTENT } from './index.js';
 import { actionProfile, aimable, BENEFICIAL_CONDITIONS, spellKinds, spellRoll, WORK } from '../effects.js';
@@ -194,7 +194,8 @@ export const SELF_TAG_WORDS = { 'target.prone': 'it is Prone', 'target.unconscio
 const isInt = Number.isInteger;
 const isObj = (x) => !!x && typeof x === 'object' && !Array.isArray(x);
 // Dice are what the checker calls dice (schema.js `DICE`: up to 999 dice of 1 to 999 sides and a flat part up to 999), imported above as `isDice`: a string the
-// checker refuses ("1000d6", "1d8+5000") is "not dice" here too, in the same words (#1407, T178 (5)).
+// checker refuses ("1000d6", "1d8+5000") is "not dice" here too, in the same words (#1407, T178 (5)), and with the reason the checker gives for a count or a bound
+// (`diceWhy`: "1,000 dice; the most is 999"), so a reading says why (#1418, T186 (4)).
 const MOD_DICE = /^[+-]?\d+d\d+([+-]\d+)?$/;
 const cap = (s, n) => (s.length > n ? `${s.slice(0, n)}…` : s);
 // Author text for display: no control characters, one line, capped.
@@ -1002,7 +1003,7 @@ class Reading {
       for (const l of keys) {
         this.num(`higher.level.${l}:key`, +l, 'character level');
         const v = h.level[l];
-        if (isDice(v)) { this.num(`higher.level.${l}`, v, 'dice'); parts.push(`${v} at character level ${l}`); } else this.bad(`\`higher.level.${l}\` is not dice.`);
+        if (isDice(v)) { this.num(`higher.level.${l}`, v, 'dice'); parts.push(`${v} at character level ${l}`); } else this.bad(`\`higher.level.${l}\` is not dice${diceWhy(v)}.`);
       }
       if (parts.length) this.line(dmg ? `As the caster gains levels, the first damage step (${dmg.st.damage}) becomes ${list(parts)}.` : `The entry grows damage by character level (${list(parts)}), but it has no damage step: nothing grows.`);
     }
@@ -1045,7 +1046,7 @@ class Reading {
       const per = `for each level ${above}`;
       for (const key of ['damage', 'heal', 'tempHp']) {
         if (s[key] === undefined) continue;
-        if (!isDice(s[key])) { this.bad(`\`higher.slot.${key}\` is not dice.`); continue; }
+        if (!isDice(s[key])) { this.bad(`\`higher.slot.${key}\` is not dice${diceWhy(s[key])}.`); continue; }
         this.num(`higher.slot.${key}`, s[key], 'dice');
         let f = firstOf(key);
         // No damage step, but a `damage.dealt` modifier of plain dice (Conjure Minor Elementals): those are the dice that grow (effects.js scaleSteps).
@@ -1333,7 +1334,7 @@ export const STEP_SENTENCES = {
   save(o) { this.saveDcs.push(isInt(o.st.dc) ? o.st.dc : null); try { return saveSentence.call(this, o); } finally { this.saveDcs.pop(); } },
   damage({ st, at, depth, Who, say, o }) {
     const dmg = this.amt(st.damage, `${at}.damage`);
-    if (dmg === null) this.bad(`Step ${at}: the damage is not dice like 2d6+3.`); else if (isDice(st.damage)) this.num(`${at}.damage`, st.damage, 'dice');
+    if (dmg === null) this.bad(`Step ${at}: the damage is not dice like 2d6+3${diceWhy(st.damage)}.`); else if (isDice(st.damage)) this.num(`${at}.damage`, st.damage, 'dice');
     const type = st.type === 'chosen' ? 'damage of the chosen type' : DAMAGE_TYPES.includes(st.type) ? `${st.type} damage` : 'damage of an unreadable type';
     if (st.type !== 'chosen' && !DAMAGE_TYPES.includes(st.type)) this.bad(`Step ${at}: the damage type is not one the engine knows.`);
     let times = '';
@@ -1352,7 +1353,7 @@ export const STEP_SENTENCES = {
       return say(`The attacker regains Hit Points equal to ${st.heal.drain === 1 ? '' : 'half '}the ${ofT}damage dealt (drain ${st.heal.drain}), rounded down.`);
     }
     const hl = this.amt(st.heal, `${at}.heal`);
-    if (hl === null) this.bad(`Step ${at}: the healing is not dice.`); else if (isDice(st.heal)) this.num(`${at}.heal`, st.heal, 'dice');
+    if (hl === null) this.bad(`Step ${at}: the healing is not dice${diceWhy(st.heal)}.`); else if (isDice(st.heal)) this.num(`${at}.heal`, st.heal, 'dice');
     const least = isInt(st.atLeast) ? (this.num(`${at}.atLeast`, st.atLeast, 'Hit Points'), `, and at least ${st.atLeast}`) : '';
     say(`${Who} regains ${hl ?? '(unreadable dice)'}${this.plusMod(st)}${st.addLevel === true && this.sub ? ' plus the class level' : ''}${st.addMod === true && !this.mon && !this.itm && !this.obj ? ' plus the caster\'s spellcasting ability modifier' : ''}${st.addMod === true && this.obj ? ', plus a modifier a thing on the map does not have' : ''} Hit Points${least}${st.addMod === true && this.mon ? ', plus a modifier the engine does not have here' : ''}${st.addMod === true && this.itm ? ', plus 0: an item\'s own steps have no spellcasting modifier to add' : ''}.`);
     if (this.mon && st.addMod === true) this.noMod(at);
@@ -1360,7 +1361,7 @@ export const STEP_SENTENCES = {
   },
   tempHp({ st, at, Who, say }) {
     const th = this.amt(st.tempHp, `${at}.tempHp`);
-    if (th === null) this.bad(`Step ${at}: the Temporary Hit Points are not dice.`); else if (isDice(st.tempHp)) this.num(`${at}.tempHp`, st.tempHp, 'dice');
+    if (th === null) this.bad(`Step ${at}: the Temporary Hit Points are not dice${diceWhy(st.tempHp)}.`); else if (isDice(st.tempHp)) this.num(`${at}.tempHp`, st.tempHp, 'dice');
     const least = isInt(st.atLeast) ? (this.num(`${at}.atLeast`, st.atLeast, 'Temporary Hit Points'), `, at least ${st.atLeast}`) : '';
     if (st.tempHp === '+0' && st.addMod === true && !this.mon && !this.itm && !this.obj) {
       // Heroism: equal to the modifier, with no dice of its own.
@@ -3043,7 +3044,7 @@ export const GRANT_WORDS = {
   moveWith(v) { this.line(`When the holder starts the effect of the feature ${shown(v?.of)} with its action, it also gets up to half its Speed of movement that turn. ${featureNote(v?.of)}`, 1); },
   brutal(v, at) {
     if (!isObj(v) || !Array.isArray(v.options)) return this.bad(`${at} is not { after, dice, options }.`);
-    if (v.dice !== undefined) { if (isDice(v.dice)) this.num(`${at}.dice`, v.dice, 'dice'); else this.bad(`${at}.dice is not dice.`); }
+    if (v.dice !== undefined) { if (isDice(v.dice)) this.num(`${at}.dice`, v.dice, 'dice'); else this.bad(`${at}.dice is not dice${diceWhy(v.dice)}.`); }
     deepNums(this, v.options, `${at}.options`, 'amount');
     const names = v.options.filter(isObj).map((o) => (typeof o.name === 'string' && o.name.trim() ? qt(o.name, 40) : 'an unnamed option'));
     this.line(`Gives a hit one more effect: ${v.after !== undefined ? `once a turn, after the feature ${shown(v.after)} was used that turn, the holder may give up Advantage on one Strength attack roll; on a hit it deals ${isDice(v.dice) ? v.dice : '(unreadable dice)'} more damage of the attack's type and` : 'the holder may add to the options of its Brutal Strike:'} one of ${list(names, 'or')} happens to the target. The engine runs it only for a holder who has that feature.`, 1);
@@ -3333,7 +3334,7 @@ class GrantReading extends Reading {
     const first = (key, list = effects) => { for (const st of list) { if (!isObj(st)) continue; if (key in st) return st; for (const b of BRANCHES) { const f = Array.isArray(st[b]) ? first(key, st[b]) : null; if (f) return f; } } return null; };
     for (const [key, word] of [['damage', 'damage'], ['heal', 'healing'], ['tempHp', 'Temporary Hit Points']]) {
       if (c.higher[key] === undefined) continue;
-      if (!isDice(c.higher[key])) { this.bad(`${at}.cost.higher.${key} is not dice.`); continue; }
+      if (!isDice(c.higher[key])) { this.bad(`${at}.cost.higher.${key} is not dice${diceWhy(c.higher[key])}.`); continue; }
       this.num(`${at}.cost.higher.${key}`, c.higher[key], 'dice');
       const f = first(key);
       if (!f) this.line(`It adds ${c.higher[key]} ${word} ${per}, but the action has no ${key} step: nothing grows.`, 2);
@@ -3475,7 +3476,7 @@ class ItemReading extends GrantReading {
     this.num('charges.max', c.max, 'charges');
     this.line(`It holds up to ${c.max} charges, and starts full.`);
     if (c.regain !== undefined) {
-      if (!isDice(c.regain)) this.bad('`charges.regain` is not dice.'); else this.num('charges.regain', c.regain, 'dice');
+      if (!isDice(c.regain)) this.bad(`\`charges.regain\` is not dice${diceWhy(c.regain)}.`); else this.num('charges.regain', c.regain, 'dice');
       this.line(`At dawn (6 in the morning) the engine rolls ${isDice(c.regain) ? c.regain : '(unreadable dice)'} for each dawn that has passed and adds it back, up to ${c.max}. That happens when a rest or the DM moves the clock past dawn, to an item that has been used; the clock moving round by round in a fight is not watched.`);
     } else { this.line('No charge comes back by itself: the engine never restores them.'); this.dm('Giving charges back to it.'); }
     this.line('When a use spends its last charge the engine tells the DM; what that does (an item may crumble or not) is the DM\'s.');
@@ -4067,7 +4068,7 @@ class WeaponReading extends GearReading {
   fDamage() {
     const d = this.def, dm = d.damage;
     const flat = typeof dm === 'string' && /^\d{1,3}$/.test(dm);
-    if (!(flat || isDice(dm))) this.bad('The damage is not dice like 1d8, or a whole number.'); else this.num('damage', dm, flat ? 'damage' : 'dice');
+    if (!(flat || isDice(dm))) this.bad(`The damage is not dice like 1d8${diceWhy(dm)}, or a whole number.`); else this.num('damage', dm, flat ? 'damage' : 'dice');
     if (!DAMAGE_TYPES.includes(d.type)) this.bad('The damage type is not one the engine knows.');
     const abil = this.has('finesse') ? 'the better of the holder\'s Strength and Dexterity modifiers (Strength on a tie)' : d.kind === 'ranged' ? 'the holder\'s Dexterity modifier' : 'the holder\'s Strength modifier';
     const type = DAMAGE_TYPES.includes(d.type) ? `${d.type} damage` : 'damage of an unreadable type';
@@ -4092,7 +4093,7 @@ class WeaponReading extends GearReading {
   fVersatile() {
     const v = this.def.versatile;
     if (v === undefined) return;
-    if (!isDice(v)) return this.bad('`versatile` is not dice.');
+    if (!isDice(v)) return this.bad(`\`versatile\` is not dice${diceWhy(v)}.`);
     this.num('versatile', v, 'dice');
     this.line(`Used in two hands it deals ${v} instead (plus the same modifier): the engine offers it as a second attack of the same name, "(two hands)", but only while the sheet carries no Shield.`);
   }

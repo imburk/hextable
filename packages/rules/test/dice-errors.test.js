@@ -190,7 +190,8 @@ test("a homebrew dice string over the bound: the checker refuses it and the read
     const lint = lintEntry("monsters", m, { pack: P, srd: CONTENT }).join(" | ");
     assert.match(lint, /actions\[0\]\.effects\[0\]\.onHit\[0\]\.damage must be dice like 2d6\+3/, bad);
     const r = readEntry("monsters", m, { pack: P, srd: CONTENT });
-    assert.ok(r.problems.some((x) => /onHit\.0: the damage is not dice like 2d6\+3\./.test(x)), `${bad}: ${JSON.stringify(r.problems)}`);
+    // #1418 (T186 (4)): the sentence now also says why ("(1,000 dice; the most is 999)"), so the reason is allowed before the full stop; the words before it are the same.
+    assert.ok(r.problems.some((x) => /onHit\.0: the damage is not dice like 2d6\+3( \([^)]*\))?\./.test(x)), `${bad}: ${JSON.stringify(r.problems)}`);
     assert.equal(r.refused, true, bad);
     assert.ok(!r.numbers.some((n) => n.value === bad), `${bad} is not listed among the entry's numbers as dice`);
   }
