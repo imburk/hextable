@@ -20,7 +20,7 @@ import { SIZES } from '../content/sizes.js';
 import { canReact, instruction, reactionsOf } from '../reactions.js';
 import { conditionName, incapacitated, judge, modifiers, speedOf, warded } from '../modifiers.js';
 import { freeHitCasts, hitChoicesOf, hitInstruction } from '../hitchoices.js';
-import { ARENA_RADIUS, ask, fillMove, castAbilOf, current, ownerOf, fail, hostile, inFight, living, mod, mountOf, riderOf, rollDice, rolledOf, RuleError, spellStats, steering, tellDM, together, up } from './shared.js';
+import { ARENA_RADIUS, ask, fillMove, castAbilOf, current, FOUND, ownerOf, fail, hostile, inFight, living, mod, mountOf, riderOf, rollDice, rolledOf, RuleError, spellStats, steering, tellDM, together, up } from './shared.js';
 import { knownAt, plunge, circlesFor, cutWall, resize, sizeEnd, aloft, creatureType, carry, forcedStep, forcedStride, catchUp, riderLanding, fightPlace, followMasters, initiativeSort, joinEncounter, joinLead, lookAround, lowFloorNote, objectShown, sideOf, tieOf, nearestFree, objectActor, objectName, objectStep, objectZ, sense, ownCount, reveal, rollInit, roomAt, showPlace, unfollow, unhide } from './world.js';
 import { acOf, attackTypes, bestSave, boundEffect, condition, grip, cure, deathSave, heal, kill, modifier, eachTurn, endSpell, arm, ward, command, confuse, imbue, bestType, recharge, renew, rerollSave, rescue, resistFailure, rollMode, savingThrow, settle, freeReaction, slotsFor, spellOffer, tempHp } from './rolls.js';
 import { abilityDrop, d20, died, inspireReroll, dispel, revive, shine, stabilise } from './rolls.js';       // `stabilize`, `light` and `dispel` steps (KIT)
@@ -66,9 +66,28 @@ export function objectEffects(s, o, steps, targets, ev) {
 // is the floor it lands on, so the distance of the `fell` event, the dice rolled and what the creature is sent after are the same whether that level is there or not. By the rules it lands on that level
 // (the real map is the table's); the engine puts it on the floor players are sent instead, because a fall onto a level they are not sent tells of it (the creature, standing there, is sent no more, and the
 // distance and the damage differ), and the DM alone is told (`fellOnSent`, `manual`, partial) and settles where it ends up. The note is pushed with no roll of its own, and the fall draws the dice it
-// would draw with no such level. A creature the party does not know of falls on the real map: nothing of it is sent. `sent`: the floors have been read already (a pit's own landing, a fall to the surface below).
+// would draw with no such level. A creature the party does not know of falls on the real map: nothing of it is sent (but the dice of its fall are those of the floors players are sent: `rolledOnSent`, #1455).
+// `sent`: the floors have been read already (a pit's own landing, a fall to the surface below).
 function fellOnSent(s, t, real, at, ev, what) {
   ev.push({ type: 'manual', actor: null, name: 'Falling', partial: true, text: `${t.name} ${what} onto a level the party has not made out (a floor ${(real.z ?? 0) - (at.z ?? 0)} feet over the floor players are sent), where by the rules it lands. A fall there would tell the players of that level (the distance, the damage and the creature's absence), so the engine worked the fall out on the floor they are sent and put ${t.name} there. The DM settles where ${t.name} ends up and what the fall did (1d6 bludgeoning damage for each 10 feet, up to 20d6, and Prone if that hurt).` });
+}
+// A creature the party does not know of comes to rest on the real map, and nothing of its fall is sent. But the dice are one stream (#1455, DEBT T215, the lead's ruling): a fall of 12 feet onto a loft in a
+// room not revealed draws 1d6 where with no loft the same creature falls 20 feet and draws 2d6, and the next roll a player is sent then differs. So the fall of every creature is ROLLED on the floors
+// players are sent: the distance from where it began (`from`) to the floor players are sent under it (`sentSf`), with everything that distance brings (the damage, Prone, Feather Fall), while the creature
+// rests on the real surface (`real`), where its caller has put it or leaves it. The DM alone is told the real distance, in a note that draws no dice, and settles the damage and Prone: the mirror of
+// `fellOnSent`. Only where the two distances draw different dice: a fall that rolls the same either way (18 feet over a loft 8 feet up: 1d6 both ways) is the real one, untouched, with no note.
+// Returns the distance to roll. `rests`: it does not fall at all by the real map (it is level with that floor; `comeDown`).
+const fallDice = (feet) => Math.min(20, Math.floor(feet / 10));
+function rolledOnSent(s, t, from, real, sentSf, ev, rests = false) {
+  const z = from.z ?? 0, fell = z - (real.z ?? 0);
+  if (!sentSf || sentSf.z >= (real.z ?? 0)) return fell;
+  const feet = z - sentSf.z, dice = fallDice(feet), by = fallDice(fell);
+  if (dice === by) return fell;
+  const over = (real.z ?? 0) - sentSf.z, rule = by ? `${by}d6 bludgeoning damage, and Prone if that hurt` : 'no damage, and it does not land Prone';
+  ev.push({ type: 'manual', actor: null, name: 'Falling', partial: true, text: `${rests
+    ? `${t.name} can no longer stay in the air, and it is on a level the party has not made out (a floor ${over} feet over the floor players are sent), where by the rules it comes to rest without a fall. It is still there.`
+    : `${t.name} fell ${fell} feet onto a level the party has not made out (a floor ${over} feet over the floor players are sent), and is there.`} The party does not know of ${t.name}, but the dice are one stream: rolled by the real distance, its fall would draw other dice than with no such level, and the next roll a player is sent would tell of it. So the engine rolled the fall as far as the floor players are sent (${feet} feet: ${dice}d6, and Prone if that hurt) and dealt that to ${t.name}. By the rules ${rests ? 'there was no fall' : `the fall was ${fell} feet`} (${rests ? 'no damage, and it is not knocked Prone by it' : rule}): the DM settles the damage and Prone.` });
+  return feet;
 }
 export function fall(s, t, feet, ev, into = null, from = null, sent = false) {
   if (into && feet > 10 && Number.isInteger(feet)) {
@@ -94,15 +113,26 @@ export function fall(s, t, feet, ev, into = null, from = null, sent = false) {
       }
       const drop = z - to.z, top = { ...t.pos };
       t.pos = { q: to.q, r: to.r, z: to.z };
-      fall(s, t, drop, ev, null, top, true);
+      // One the party does not know of lands on the real floor, and its fall is rolled as far as the highest floor of the pit's depth that players are sent (`rolledOnSent`, #1455, DEBT T215).
+      fall(s, t, known ? drop : rolledOnSent(s, t, top, to, deep.findLast((x) => sentTile(s, x.level.id, top)), ev), ev, null, top, true);
       return lookAround(s, ev, [t]);
     }
   }
   if (feet === 'surface') {
     const said = (text, manual) => ev.push(manual ? { type: 'manual', actor: null, name: 'Falling', partial: true, text } : { type: 'note', id: t.id, text });
     // A creature the party knows of stands, and falls, by the floors players are sent (#1451): where the real map differs the DM alone is told (`fellOnSent`).
-    const known = knownAt(s, t, t.pos), sentSf = known ? sentUnder(s, t.pos) : null, realSf = ground(s.map, t.pos) ?? under(s.map, t.pos);
-    const standing = sentSf ? sentSf.z >= (t.pos.z ?? 0) : !!ground(s.map, t.pos);
+    // One level with a floor players are not sent that has a floor they are sent under it (#1455, DEBT T214) is, as they are told, in the air there, when it can fly (space.js `unseenCreature`) or was told to
+    // them as in the air when the action began and can no longer stay up (`inAirAsTold`, asked of the game as the action found it: knocked Prone by this very action it stands on that floor by the real map,
+    // and as it is the party does not know of it). It is known, and the floor under it is the one players are sent (`through`), as for the gravity pass (`comeDown`).
+    const on = ground(s.map, t.pos), level = on && t.side !== 'party' && !shown(s.map, on.level.id, t.pos) ? sentUnder(s, t.pos, true) : null, through = level && level.z < on.z ? level : null;
+    const told = !!through && (knownAt(s, t, t.pos) || (!aloft(s, t) && inAirAsTold(FOUND, t)));
+    const known = told || knownAt(s, t, t.pos), sentSf = told ? through : known ? sentUnder(s, t.pos) : null, realSf = on ?? under(s.map, t.pos);
+    const standing = sentSf ? sentSf.z >= (t.pos.z ?? 0) : !!on;
+    // A creature the party does not know of, level with such a floor, that was held up when the action began and no longer is: it rests there by the real map, and its fall is rolled on the floors players are sent (`rolledOnSent`, #1455, T215).
+    if (through && !known && !t.dead && !aloft(s, t) && !t.riding && !t.rider && wasUp(FOUND, t)) {
+      const top = { ...t.pos }, far = rolledOnSent(s, t, top, on, through, ev, true);
+      if (far) { fall(s, t, far, ev, null, top, true); return lookAround(s, ev, [t]); }
+    }
     if (known && realSf && sentSf && sentSf.z !== realSf.z && !t.dead) ev.push({ type: 'manual', actor: null, name: 'Falling', partial: true, text: `${t.name} is to fall to the surface below, and by the rules a level the party has not made out (a floor ${realSf.z - sentSf.z} feet over the floor players are sent) is where it comes to rest. The engine worked it out on the floors players are sent, so that they learn nothing of that level, and the DM settles where ${t.name} ends up.` });
     if (standing) return said(`${t.name} is standing on a surface, so it does not fall`);
     if (aloft(s, t) && !t.dead) return said(`${t.name} is flying or hovering by its own Speed, so by the SRD's Flying rule it does not fall: a flying creature falls only if it has the Incapacitated or Prone condition or its Fly Speed is reduced to 0, unless it can hover. The engine leaves ${t.name} where it is; if the effect should bring it down, the DM moves it down and works out the fall (1d6 bludgeoning damage for each 10 feet, up to 20d6, and Prone if that hurt).`, true);
@@ -113,6 +143,7 @@ export function fall(s, t, feet, ev, into = null, from = null, sent = false) {
     const top = { ...t.pos };
     t.pos = { q: t.pos.q, r: t.pos.r, z: sf.z };
     if (t.dead) { ev.push({ type: 'fell', id: t.id, feet }); return lookAround(s, ev, [t]); }          // a body comes down with no damage, as the gravity pass puts it
+    if (!known) feet = rolledOnSent(s, t, top, sf, sentUnder(s, top), ev);                             // one the party does not know of rests on the real floor, and its fall is rolled on the floors players are sent (#1455, T215)
     fall(s, t, feet, ev, null, top, true);
     return lookAround(s, ev, [t]);
   }
@@ -741,7 +772,7 @@ function mountTurnStarts(s, r, ev) {
 // a rider whose flying mount vanished, teleported away or was moved off from under it.
 // Where it comes down is `comeDown`'s to say, as for the gravity pass (#1452, DEBT T213): on the floors players are sent, for a creature the party knows of.
 function drop(s, e, ev) {
-  const down = comeDown(s, e, ev);
+  const down = comeDown(s, e, ev, FOUND);                              // the game as the action found it (engine/shared.js; #1455, DEBT T214): what the gravity pass is handed
   if (!down || e.dead) return;                                         // a body comes down with it, as the gravity pass puts it (no damage)
   fall(s, e, down.feet, ev, null, down.from, true);
   lookAround(s, ev, [e]);
@@ -759,14 +790,24 @@ function drop(s, e, ev) {
 //    up (Prone, Incapacitated, its Speed 0, dead) it stood there, did not fall, and, standing there, was sent no more, where with no such level it falls. What it is now cannot say whether the party knew of
 //    it: knocked Prone on that level a moment ago, and lying there unknown since the map was made, are one and the same state. So this is asked of the game as the action found it (`before`, the copy
 //    `apply` keeps; the gravity pass hands it over): `inAirAsTold`, the party knew of it and nothing players are sent held it up. Then it falls from where it is to the floor players are sent under it.
-//    A creature that was not known, or stood on a floor players are sent (the DM has since put it on that level: that is the DM settling it), or was not there, stands on that level as before. `drop` has
-//    no such copy and reads the real map for this (a rider with nothing under it is in the air on any map, so only a rider level with such a floor is left to it).
+//    A creature that was not known, or stood on a floor players are sent (the DM has since put it on that level: that is the DM settling it), or was not there, stands on that level as before. `drop`
+//    hands over the same copy (#1455, DEBT T214: it is kept for the length of one `apply`, engine/shared.js `FOUND`), and so does the fall to the surface (`fall`).
 // Only regions are read for the second (`shown`, as `unseenCreature` reads them): under `light` a tile of a revealed room that the party has not made out still holds a creature up.
+// #1455 (DEBT T215): a creature the party does not know of still comes to rest on the real map, but its fall is rolled on the floors players are sent (`rolledOnSent`), so that the dice drawn are the same
+// whatever level is hidden; where that draws other dice than the real distance the DM alone is told. That holds for one in the air over such a level, and for one level with it that was held up as the
+// action found it (`wasUp`) and no longer is: with no such level it falls, so the dice of that fall are drawn though it stays where it is. One that stood, lay or walked there is not asked (it was not up).
+const asFound = (before, e) => (before?.entities && Object.hasOwn(before.entities, e.id) ? before.entities[e.id] : null);
 function inAirAsTold(before, e) {
-  const was = before?.entities && Object.hasOwn(before.entities, e.id) ? before.entities[e.id] : null;
+  const was = asFound(before, e);
   if (!was?.pos || !before.map || unknown(before, was)) return false;
   const stood = ground(before.map, was.pos);
   return !stood || !shown(before.map, stood.level.id, was.pos);
+}
+// Was the creature held up as the action found it: it was there, and it stood on nothing or could stay in the air (`aloft`, asked of the copy)? For a creature the party does not know of that is level
+// with a floor players are not sent (#1455, DEBT T215): one that flew there and has now lost its flight would fall with no such floor, and one that has lain or walked there would not be there at all.
+function wasUp(before, e) {
+  const was = asFound(before, e);
+  return !!was?.pos && !!before.map && (!ground(before.map, was.pos) || aloft(before, was));
 }
 export function comeDown(s, e, ev, before = null) {
   const on = ground(s.map, e.pos);
@@ -774,13 +815,22 @@ export function comeDown(s, e, ev, before = null) {
   // On a floor players are not sent: the floor they are sent under it, if there is one (a creature in a room not revealed with nothing sent below it stands there, and no more is asked).
   const through = on ? sentUnder(s, e.pos, true) : null;
   if (on && !(through && through.z < on.z)) return null;
-  if (aloft(s, e) || (on && !inAirAsTold(before, e))) return null;
+  if (aloft(s, e)) return null;
+  if (on && !inAirAsTold(before, e)) {
+    // Not told to the players as in the air: it stands on that floor, as before. But one that was held up as the action found it and no longer is would fall with no such floor, and the dice of that fall are
+    // drawn here too (#1455, DEBT T215; `rolledOnSent`): it stays where it is, the fall is rolled as far as the floor players are sent, and the DM alone is told. A body draws no dice and lies there.
+    if (e.dead || !wasUp(before, e)) return null;
+    const from = { ...e.pos }, feet = rolledOnSent(s, e, from, on, through, ev, true);
+    return feet ? { feet, from } : null;
+  }
   const real = on ?? under(s.map, e.pos);
   if (!real) return null;
-  const known = through ?? (knownAt(s, e, e.pos) ? sentUnder(s, e.pos) : null);
+  const told = !!through || knownAt(s, e, e.pos), under0 = through ?? sentUnder(s, e.pos);
+  const known = told ? under0 : null;
   const sf = known && known.z < real.z ? known : real, from = { ...e.pos }, feet = (e.pos.z ?? 0) - sf.z;
   e.pos = { q: e.pos.q, r: e.pos.r, z: sf.z };
-  if (sf === real) return { feet, from };
+  // A creature the party does not know of rests on the real map; its fall is rolled on the floors players are sent (`rolledOnSent`). A body draws no dice.
+  if (sf === real) return { feet: told || e.dead ? feet : rolledOnSent(s, e, from, real, under0, ev), from };
   const over = real.z - sf.z, who = e.dead ? `${e.name}'s body` : e.name;
   if (through) ev.push({ type: 'manual', actor: null, name: 'Falling', partial: true, text: `${who} can no longer stay in the air, and it is level with a floor the party has not made out (${over} feet over the floor players are sent), where by the rules it comes to rest without a fall. The players were told of ${e.name} as a creature in the air, and its resting there would tell them of that level (it would not fall, and would be sent no more), so the engine worked its fall out on the floor they are sent and put ${who} there. The DM settles where ${who} ends up${e.dead ? '' : ' and what the fall did (1d6 bludgeoning damage for each 10 feet, up to 20d6, and Prone if that hurt)'}.` });
   else if (e.dead) ev.push({ type: 'manual', actor: null, name: 'Falling', partial: true, text: `${who} fell ${(from.z ?? 0) - real.z} feet onto a level the party has not made out (a floor ${over} feet over the floor players are sent), where by the rules it lies. A body lying there would tell the players of that level (it would be sent no more), so the engine put the body on the floor they are sent. The DM settles where it lies.` });
