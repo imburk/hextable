@@ -302,6 +302,7 @@ export const handlers = {
       if (e.kind !== 'pc' || e.side !== 'party' || !e.sheet) continue;
       const mark = ev.length;
       try { refreshOne(s, e, ev); } catch (err) {
+        // No dice can be rolled inside `refreshOne` (derive reads the rolls a sheet keeps, `remake` and `donned` end effects but throw no die; the `afterEnd` steps they run come from checked content, which the linter limits to condition and modifier steps), so a RuleError here is only ever a sheet's problem, and taking it as "not refreshed" cannot take a dice refusal for one (#1418, DEBT T186 (1)).
         if (!(err instanceof RuleError)) throw err;
         ev.length = mark;
         ev.push({ type: 'manual', actor: e.id, name: e.name, partial: true, text: `Not refreshed from its sheet. ${err.message}` });      // `partial`: for the DM alone (view.js), a sheet's problem is not the table's

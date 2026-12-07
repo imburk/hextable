@@ -88,6 +88,7 @@ export function landItem(s, e, specs, ev) {
 // For loot (rewards.js): the items land on the sheet, or, if the sheet cannot take them, nothing changes and null is returned.
 export function tryLand(s, e, specs, ev) {
   if (!e.sheet) return null;
+  // `landItem` is a sheet edit: `resheet` derives and `remake` ends the effects the new gear ends (`afterEnd` steps are conditions and modifiers); no die is rolled, so no dice refusal can be met here (#1418, T186 (1)).
   try { return landItem(s, e, specs, ev); } catch (err) { if (err instanceof RuleError) return null; throw err; }
 }
 // A Speed the DM sets (`setSpeed`), written onto a creature: the one rule, used when the DM sets it and again when a
