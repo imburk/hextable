@@ -12,6 +12,7 @@
 //   the page      initLogView(ctx)                                        chips, <details> groups, the open state, lazy load
 import { foeLine, shares } from './conclusion.js';
 import { decorateLine, initSpellCards } from './spellcard.js';
+import { esc } from './esc.js';
 
 export const CHIPS = [['combat', 'Fights'], ['explore', 'Exploring'], ['loot', 'Loot and trades'], ['talk', 'Talk'], ['dm', 'DM only']];
 const FILTER = 'hextable.logFilter';
@@ -249,7 +250,6 @@ export function rounds(entries) {
   return out;
 }
 
-const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 // The list's markup. `line(entry, inFight)` gives one entry's <li> (the app adds the dice glyphs); `isOpen(group)` the open state.
 export function html(groups, { line, isOpen, filtered = false }) {
   const spelled = (h, e) => (e.spell ? decorateLine(h, e.spell) : h);      // a cast's spell name opens the spell card (#787)

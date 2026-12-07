@@ -13,9 +13,9 @@
 import { xpFor, levelForXp } from './shared/rewards.js';
 import { levelUpHtml, levelReady } from './levelup.js';
 import { CONTENT } from './shared/content/index.js';
+import { esc } from './esc.js';
 
 const $ = (id) => document.getElementById(id);
-const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 const num = (n) => Number(n).toLocaleString('en-US');
 const SEEN = 'hextable.conclusionSeen';
 

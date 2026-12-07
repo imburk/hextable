@@ -1,3 +1,4 @@
+import { escStrict as esc } from './esc.js';
 // The connection dot (issue #246): how it looks and what a tap says. The judging is linkquality.js; the measuring is transport.js.
 // Each state has its own shape as well as its colour (a circle, a triangle, a crossed square), a word, and an aria-label.
 // This file touches the DOM only inside `mountDot`, so tracker.js may import `dotHTML` and tests may load it without a document.
@@ -7,7 +8,6 @@ const SHAPES = {
   shaky: '<path d="M8 1.5 15 14H1z"/>',
   lost: '<path d="M2 2h12v12H2z"/><path class="x" d="m5 5 6 6m0-6-6 6"/>',
 };
-const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
 // The dot alone, as markup: `who` names whose connection it is (the DM's tracker), `text` is the sentence for the label.
 export function dotHTML(state, { who = '', text = '' } = {}) {

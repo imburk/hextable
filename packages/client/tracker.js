@@ -11,8 +11,8 @@ import { MONSTERS } from './shared/content/index.js';
 import { rowDotHTML } from './linkdot.js';
 import { countsText } from './legendary.js';
 import { splitLine } from './portalaim.js';
+import { escStrict as esc } from './esc.js';
 
-const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const WORD = { dead: 'Dead', down: 'Down', bloodied: 'Bloodied', healthy: 'Healthy' };
 
 // The rows, in order. In a fight: one per slot of the order, { e, init, now } for a creature the viewer is sent and { unseen: true, now }

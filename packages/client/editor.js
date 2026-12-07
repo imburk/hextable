@@ -9,9 +9,9 @@ import { WALL_KINDS, barriers, objectHexes, objectSegment } from './shared/walls
 import { newMap, lintMap, migrateMap } from './shared/map.js';
 import { UvttError, importUvtt } from './shared/import-uvtt.js';
 import { STOCK_MAPS } from './shared/content/maps/index.js';
+import { escStrict as esc } from './esc.js';
 
 const $ = (id) => document.getElementById(id);
-const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const TOOLS = { paint: 'Paint', erase: 'Erase', wall: 'Walls', trace: 'Trace', object: 'Doors & things', region: 'Rooms', height: 'Height', props: 'Properties', start: 'Start', level: 'Levels', file: 'Map file' };
 const HINTS = {
   paint: 'Tap or drag across hexes to paint them, empty ones too.',

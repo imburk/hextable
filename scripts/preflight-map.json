@@ -538,5 +538,19 @@
       "packages/rules/test/haste.test.js"
     ],
     "why": "the DM's remove ends effects: #313 L1 and Haste's lethargy on a removed creature pin what it ends (caught by branch shards on #1346's split build in part D, not by preflight)"
+  },
+  {
+    "when": [
+      "packages/client/render-three.js"
+    ],
+    "tests": [],
+    "smoke": [
+      "pitdepth",
+      "wallpick",
+      "objectaim",
+      "pinch",
+      "three"
+    ],
+    "why": "render-three.js draws what a tap on the map picks: #1400 changed it, preflight picked no picking pass and CI smoke pitdepth caught it"
   }
 ]

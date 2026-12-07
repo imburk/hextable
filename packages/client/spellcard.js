@@ -13,6 +13,7 @@
 import { SPELLS, CONTENT } from './shared/content/index.js';
 import { readEntry } from './shared/content/reader.js';
 import { dwellTimer, placeCard, PRESS_MS } from './scrolltip.js';
+import { esc } from './esc.js';
 
 export const HOVER_MS = 400;           // a computer: the mouse rests on a spell this long (the scroll card's own 3 s is for text that is not a spell)
 export const CARD_KEYS = ['i', '?'];   // focus plus one of these
@@ -85,7 +86,6 @@ export function placeClear(a, w, h, vw, vh, avoid = null, gap = 10, margin = 12)
 }
 
 // ---------- markup for callers ----------
-const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 // The attribute that makes a node open the card (for markup built as a string). Only the id is written: the page looks the rest up.
 export const spellAttrs = (id) => (id ? ` data-spellcard="${esc(id)}"` : '');
 // For a node built by hand.
@@ -211,5 +211,3 @@ export function initSpellCards() {
 // Escape closes the card before anything else hears it (the menu's own Escape would close the menu too). The drawer listens on the window, capturing, from the moment the app starts,
 // so this is put there when the module loads, which is before.
 if (typeof window !== 'undefined') window.addEventListener('keydown', (e) => { if (e.key === 'Escape' && card) { e.preventDefault(); e.stopImmediatePropagation(); closeSpellCard(); } }, true);
-export const spellCardOpen = () => !!card;
-export const spellCardFor = () => anchorNow?.dataset.spellcard ?? null;

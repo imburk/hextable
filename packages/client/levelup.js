@@ -2,8 +2,8 @@
 // The engine's `levelUp` is the DM's alone (engine/characters.js); this only says it where the player is looking (the rewards card and
 // the sheet) and, when it cannot be tapped, says why in words on the page: a title shows nothing on a phone.
 import { levelForXp } from './shared/rewards.js';
+import { escStrict as esc } from './esc.js';
 
-const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 
 // The experience is there for a level more than the character has.
 export const levelReady = (e) => e?.kind === 'pc' && typeof e.xp === 'number' && levelForXp(e.xp) > (e.level ?? 1);

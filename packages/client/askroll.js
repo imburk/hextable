@@ -4,8 +4,8 @@
 // The top of the file is pure (a state in, plain data out); `initAskRoll` draws the form into a host and is the only part that touches the page.
 import { ABILITIES, SKILLS, DAMAGE_TYPES } from './shared/content/schema.js';
 import { CONTENT } from './shared/content/index.js';
+import { esc } from './esc.js';
 
-const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 export const ABILITY_NAMES = { str: 'Strength', dex: 'Dexterity', con: 'Constitution', int: 'Intelligence', wis: 'Wisdom', cha: 'Charisma' };
 export const skillName = (k) => k.replace(/-/g, ' ').replace(/^./, (c) => c.toUpperCase());
 const cap = (s) => s.replace(/^./, (c) => c.toUpperCase());

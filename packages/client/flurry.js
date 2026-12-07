@@ -96,8 +96,6 @@ export function tapWords(plan, foeName) {
   return '';
 }
 export const cantripWords = (c) => `${c.name} ${signed(c.bonus)}, ${c.damage}`;
-// The foe a tap hint speaks of: the one the pointer is over if it is a foe the tap may attack, else the nearest such foe (the list is `foes`, already the ones a tap may attack; `dist` their feet).
-export const hintFoe = (foes, dist, over = null) => foes.find((f) => f.id === over) ?? [...foes].sort((a, b) => dist(a) - dist(b) || String(a.id).localeCompare(String(b.id)))[0] ?? null;
 
 // After an update, should the granted attack be armed? Yes when the feature was just used, or one of its strikes was just made.
 export function rearm(S, e, events) {

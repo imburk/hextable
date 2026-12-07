@@ -1,3 +1,4 @@
+import { escStrict as esc } from './esc.js';
 // Handouts and notes to one player: the DM's "Handouts" section, the players' Handouts panel,
 // the full-screen viewer, and the note box under the log. Everything goes through actions; the
 // pictures come from the transport's file store (server or IndexedDB). Design:
@@ -7,7 +8,6 @@
 //   HO.refresh()        after every update
 //   HO.describe(ev)     a log line for the events this module knows, or null
 const $ = (id) => document.getElementById(id);
-const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const TITLE_MAX = 80, TEXT_MAX = 2000, NOTE_MAX = 1000;
 
 export function initHandouts({ act, toast, transport, state, isDM, openPanel }) {

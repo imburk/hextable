@@ -5,8 +5,8 @@
 import { reactionsOf, instruction, defaultOf, WHEN, canReact, INSPIRATION } from './shared/reactions.js';
 import { inFight } from './shared/engine.js';
 import { RESISTANCE, INSTRUCTION, resistLeft, resistMax, lairShowHtml, isLegendary, countsText } from './legendary.js';
+import { esc } from './esc.js';
 
-const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 export const TRIGGER = { leave: 'when a creature leaves its reach', hit: 'when it is hit by an attack', targeted: 'when a spell targets it', cast: 'when a creature it can see casts a spell', damaged: 'when a creature damages it',
   familiarDamaged: 'when its familiar takes damage: Resistance to it', attacks: 'when a creature under its effect makes an attack' };
 const COST = { attack: 'Costs only the Reaction.', spell: 'Spends a spell slot.', feature: '', trait: '' };

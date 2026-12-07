@@ -7,8 +7,8 @@
 // It decides nothing: what is offered, what it costs and whether the answer is allowed are the engine's; a refusal is shown as it came.
 import { SPELLS } from './shared/content/index.js';
 import { resistMax, RESISTANCE } from './legendary.js';
+import { esc } from './esc.js';
 
-const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 const ARM_MS = 600;      // a tap meant for the map, a moment before the question came, must not answer it
 
 // What set a question off, in words (`q` as the view sends it; `whom` the creature asked, for the DM; `nameOf` an id's name).

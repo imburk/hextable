@@ -10,9 +10,9 @@
 // the history, not an action ({t:'rewind', to}, packages/server/README.md, Rewind): the transport sends it, the engine does it, and a
 // refusal is shown in the engine's own words.
 import { fallen } from './shared/engine.js';
+import { esc } from './esc.js';
 
 const $ = (id) => document.getElementById(id);
-const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 
 // How each character ended, in the words of the card.
 export const HOW = { died: 'died', stable: 'down, stable', dying: 'down, dying' };
