@@ -1,6 +1,7 @@
 // The effect steps that work on map objects and tiles: ignite, damage, push, disintegrate, outline, overgrow.
 import { gridOf, col } from '../grid.js';
 import { SPELLS } from '../content/index.js';
+import { OBJECT_SIZES } from '../content/schema.js';
 import { walk as walkSteps } from '../effects.js';
 import { effectsOf } from '../durations.js';
 import { FT } from '../space.js';

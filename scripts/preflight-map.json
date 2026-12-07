@@ -231,6 +231,14 @@
     "when": [
       "packages/rules/src/engine/rolls.js",
       "packages/rules/src/engine/resolve.js",
+      "packages/rules/src/engine/encounter.js",
+      "packages/rules/src/engine/riding.js",
+      "packages/rules/src/engine/defences.js",
+      "packages/rules/src/engine/objectsteps.js",
+      "packages/rules/src/engine/hitspells.js",
+      "packages/rules/src/engine/grapples.js",
+      "packages/rules/src/engine/companionsteps.js",
+      "packages/rules/src/engine/polymorph.js",
       "packages/rules/src/engine/legendary.js",
       "packages/rules/src/effects.js"
     ],
@@ -243,7 +251,15 @@
   {
     "when": [
       "packages/rules/src/engine/casting.js",
-      "packages/rules/src/engine/resolve.js"
+      "packages/rules/src/engine/resolve.js",
+      "packages/rules/src/engine/encounter.js",
+      "packages/rules/src/engine/riding.js",
+      "packages/rules/src/engine/defences.js",
+      "packages/rules/src/engine/objectsteps.js",
+      "packages/rules/src/engine/hitspells.js",
+      "packages/rules/src/engine/grapples.js",
+      "packages/rules/src/engine/companionsteps.js",
+      "packages/rules/src/engine/polymorph.js"
     ],
     "tests": [
       "packages/server/test/twin-worlds.test.js"
@@ -255,7 +271,15 @@
     "when": [
       "packages/rules/src/effects.js",
       "packages/rules/src/engine/casting.js",
-      "packages/rules/src/engine/resolve.js"
+      "packages/rules/src/engine/resolve.js",
+      "packages/rules/src/engine/encounter.js",
+      "packages/rules/src/engine/riding.js",
+      "packages/rules/src/engine/defences.js",
+      "packages/rules/src/engine/objectsteps.js",
+      "packages/rules/src/engine/hitspells.js",
+      "packages/rules/src/engine/grapples.js",
+      "packages/rules/src/engine/companionsteps.js",
+      "packages/rules/src/engine/polymorph.js"
     ],
     "tests": [
       "packages/rules/test/effects.test.js"

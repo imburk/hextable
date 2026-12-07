@@ -10,7 +10,7 @@ import { incapacitated, incapacitatedBy, judge, modifiers, untrainedGear } from 
 import { fitsHit, freeHitCasts } from '../hitchoices.js';
 import { blocked, fail, hostile, living, rollDice, together, up } from './shared.js';
 import { editMap, wallActor, unhide } from './world.js';
-import { dealt, bestType, rescue, slotsFor, underwaterWeapon, grantNow } from './rolls.js';
+import { dealt, bestType, rescue, slotsFor, underwaterWeapon, grantNow, d20, inspireReroll } from './rolls.js';
 import { armed, extrasOf } from '../imbue.js';
 import { heavyWeak, isUnarmed } from '../weapons.js';
 

@@ -75,7 +75,10 @@ by the engine. Must work on PC, phone and tablet.
   `control`, dice, asking a player) ← `world.js` (moving and fitting,
   regions, objects, hidden creatures, areas and targets, marching) and
   `rolls.js` (healing, rolls, saves, conditions, checks) ← `sheets.js`
-  (`makeEntity`, remaking a creature from its sheet) ← `resolve.js` (damage,
+  (`makeEntity`, remaking a creature from its sheet) ← the pieces split out of `resolve.js`
+  (`encounter.js`, `riding.js`, `objectsteps.js`, `hitspells.js` and `polymorph.js` import only the layers below;
+  `defences.js` also imports `encounter.js`, `grapples.js` imports `riding.js`, and `companionsteps.js` imports
+  `grapples.js` and `encounter.js`) ← `resolve.js` (damage,
   the attack roll, reactions, falls, pushes, teleports, the `KIT` lent to
   `effects.js`, and starting, turning and ending fights). There are no
   import cycles in `engine/`; the rules package has three older ones (two
