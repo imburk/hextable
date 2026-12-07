@@ -195,6 +195,9 @@ export const overFor = (s, e, h) => {
   let seen;
   return (sf) => ((seen ??= !unknown(s, e)) ? tileSent(s, sf.level.id, h) : true);
 };
+// Does the party know of `e` as it stood at `at` (a party creature, or one that is not `unknown` there)? A creature that has just fallen is asked as it was where it began to fall, not where it has been put (#1451):
+// one that lands on a level players are not sent would else be judged unknown by where it landed, and its fall read on the real map would tell of that level.
+export const knownAt = (s, e, at) => e.side === 'party' || (!!e.side && !!at && !unknown(s, { ...e, pos: at }));
 export const seenBody = (s, e) => (e.side !== 'party' && e.pos && !unknown(s, e) ? { ...e, knownToParty: true } : e);
 // A creature standing at `to`, judged by `overFor` on the tiles players are sent (a party creature, or one the party knows of), where the real map has a floor in its space that players are not sent
 // (the two readings of `airspace` differ): the DM alone is told and settles it.

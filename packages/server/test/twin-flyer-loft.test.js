@@ -192,12 +192,12 @@ for (const who of WHO) for (const [z, q, r] of ALOFT) test(`a party member broug
   for (const world of [res.hidden, res.plain]) assert.deepEqual(world.w.state.entities.fighter.pos, { q: 1, r: 0, z: 0 }, "behind the party, away from the flyer");
 });
 
-// Found by #1449 and left to DEBT T211 (`engine/resolve.js` `fall`, outside its lane): a foe the players are sent that cannot hover is knocked Prone over the loft. It falls to the loft (10 feet, and is on
-// a level not sent, so it is sent no more) where with no loft it falls to the ground (18 feet, still sent): the `fell` event's distance, its damage and the creature's absence tell of the loft, in a fight
-// and out of one. The body passes once a creature the party knows of falls by the floors players are sent (as #1447 places one), or however the fall is ruled.
+// Found by #1449, settled by #1451 (DEBT T211, `engine/resolve.js` `fall`): a foe the players are sent that cannot hover is knocked Prone over the loft. It fell to the loft (10 feet, and on a level not sent, so it was
+// sent no more) where with no loft it falls to the ground (18 feet, still sent): the `fell` event's distance, its damage and the creature's absence told of the loft, in a fight and out of one. Now the fall of a
+// creature the party knows of is read on the floors players are sent; by the rules it lands on the loft, and the DM alone is told and settles where it ends up. Each body fails with `fall` reading the real map again.
 const dropped = (z) => (w) => { wing(z)(w); delete byName(w, "Wing").hover; };
 const knock = { by: "dm", act: (w) => ({ type: "condition", actor: byName(w, "Wing").id, condition: "prone", on: true }) };
-for (const who of WHO) for (const fight of [false, true]) test(`a foe knocked Prone in the air over a loft not revealed (${who} on it)${fight ? ", in a fight," : ""} falls as over bare ground`, { todo: "#1451 (DEBT T211)" }, () => {
+for (const who of WHO) for (const fight of [false, true]) test(`a foe knocked Prone in the air over a loft not revealed (${who} on it)${fight ? ", in a fight," : ""} falls as over bare ground`, () => {
   const res = twin({
     players: ["Pat"],
     setup(w) { field(w); dropped(18)(w); w.putIn(); },
@@ -207,6 +207,35 @@ for (const who of WHO) for (const fight of [false, true]) test(`a foe knocked Pr
       knock,
       check,
     ],
+  }, { hide: loftWith(who), plain: burn });
+  happened(res, who);
+  // The fall was worked out on the floor players are sent (18 feet, not 10 onto the loft): the foe is on the ground in both worlds and is sent with its fall; only the DM is told of the loft.
+  const wingId = byName(res.hidden.w, "Wing").id;
+  for (const world of [res.hidden, res.plain]) {
+    assert.equal(byName(world.w, "Wing").pos.z, 0, "the foe is on the ground");
+    assert.ok(JSON.stringify(world.raw.Pat).includes(`"feet":18`), "Pat is sent a fall of 18 feet");
+    assert.ok(JSON.stringify(world.raw.Pat).includes(`"${wingId}"`), "and the foe");
+  }
+  assert.ok(JSON.stringify(res.hidden.raw.dm).includes("has not made out"), "the DM is told of the level");
+  assert.ok(!JSON.stringify(res.plain.raw.dm).includes("has not made out"));
+});
+
+// Left to DEBT T213 (`engine.js` `gravity`, outside #1451's lane): the pass that follows every action reads the real map for what holds a creature up (`ground`) and where it comes to rest (`under`) before it calls `fall`.
+// A foe level with the loft (8 feet, over bare ground with no loft) knocked Prone is standing on the loft by the real map, so it does not fall and, standing there, is sent no more; and a foe that dies in the air falls
+// no distance and is put on the loft, where it is sent no more. Each is sent as over bare ground only once `gravity` reads the floors players are sent for a creature they know of.
+for (const who of WHO) test(`a foe knocked Prone level with a loft not revealed (${who} on it) falls as over bare ground`, { todo: "#1451 (DEBT T213)" }, () => {
+  const res = twin({
+    players: ["Pat"],
+    setup(w) { field(w); dropped(8)(w); byName(w, "Wing").pos = { q: 4, r: 0, z: 8 }; w.putIn(); },
+    steps: [check, knock, check],
+  }, { hide: loftWith(who), plain: burn });
+  happened(res, who);
+});
+for (const who of WHO) test(`a foe that dies in the air over a loft not revealed (${who} on it) comes down as over bare ground`, { todo: "#1451 (DEBT T213)" }, () => {
+  const res = twin({
+    players: ["Pat"],
+    setup(w) { field(w); wing(18)(w); w.putIn(); },
+    steps: [check, { by: "dm", act: (w) => ({ type: "harm", actor: byName(w, "Wing").id, amount: 99 }) }, check],
   }, { hide: loftWith(who), plain: burn });
   happened(res, who);
 });
