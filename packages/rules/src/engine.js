@@ -11,6 +11,7 @@ import { FT, ground, under } from './space.js';
 import { fightEndsScene } from './scenes.js';
 import { remember, sightRule, unknown } from './vision.js';
 import { BETWEEN_OK, mayAsk, opportunityAttack, WHILE_WAITING } from './reactions.js';
+import { DiceError } from './rng.js';
 import { control, controllerOf, current, fail, homebrewBlock, homebrewCreatures, homebrewSources, ownerOf, Pause, RuleError, RUN, setRun } from './engine/shared.js';
 import { aloft, lookAround, mayBeHeavy } from './engine/world.js';
 import { checkEvents, startWork, stopWork, WorkLimit } from './effects.js';
@@ -334,6 +335,9 @@ function applyInner(s, action, ctx) {
     // A refusal here is not a refusal of the action: the handler is done and has changed the game. Letting it pass would leave that half-applied
     // and tell nobody, so the game goes back as it was and it is thrown as a crash (the server answers "couldn't make sense"; review R3, L4).
     stopWork(); delete s.stack;
+    // A dice refusal is the exception to that crash: `roll` refused the dice of a record (a modifier a creature carries, met by the fall `gravity` dealt), which is a sentence
+    // the DM can act on, not a bug. The game goes back as it was all the same, and the dice's own words are what the player is told (#1418, T186 (2)).
+    if (err instanceof DiceError) { restoreAfter(s, net, tlLen, err); return { ok: false, error: err.message, events: [] }; }
     throw restoreAfter(s, net, tlLen, err instanceof RuleError ? new Error(`The settle phase refused an action that had been applied: ${err.message}`) : err);
   }
   stopWork();

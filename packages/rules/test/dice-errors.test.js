@@ -251,7 +251,10 @@ test("a dice refusal inside a portal crossing is not told as 'could not be taken
   ok(apply(s, { type: "place", actor: "fighter", to: { q: o.at.q - 1, r: o.at.r } }, DM));
   const before = JSON.stringify(s);
   const ctx = { ...DM, nodeMap: () => { throw new rng.DiceError('"1d5000" has dice of 5,000 sides; the most is 1,000.'); } };
-  assert.throws(() => apply(s, { type: "move", actor: "fighter", to: o.at }, ctx), /settle phase refused an action that had been applied: "1d5000" has dice of 5,000 sides/);
+  // #1418 (T186 (2)): a dice refusal after the handler is refused in the dice's own words (it was the settle-phase sentence, thrown), the game put back all the same.
+  const refused = apply(s, { type: "move", actor: "fighter", to: o.at }, ctx);
+  assert.equal(refused.ok, false);
+  assert.equal(refused.error, '"1d5000" has dice of 5,000 sides; the most is 1,000.');
   assert.equal(JSON.stringify(s), before, "the fighter is where it stood and nothing else changed");
   // An ordinary refusal there is still told to the DM alone, and the step into the portal stands.
   const r = ok(apply(s, { type: "move", actor: "fighter", to: o.at }, DM));
