@@ -1,11 +1,9 @@
 // Riding: a controlled mount's turn and order, and a rider who stays on or comes off.
 import { CONTENT } from '../content/index.js';
-import { useUp } from '../durations.js';
 import { SIZES } from '../content/sizes.js';
 import { incapacitated, speedOf } from '../modifiers.js';
 import { current, fail, inFight, mountOf, steering, turnBudget, up } from './shared.js';
 import { tieOf } from './world.js';
-import { resistFailure, savingThrow } from './rolls.js';
 
 // A controlled mount's Dash, Disengage or Dodge (stage C6a; SRD "Controlling a Mount": its only three action options):
 // on its rider's turn, from its own action (`budget.mount`), never the rider's and never as a Bonus Action. Its Dash adds
@@ -113,13 +111,4 @@ export function unride(s, r, m) {
   if (s.encounter?.budget?.mount && current(s) === r.id) delete s.encounter.budget.mount;
 }
 export const offEvent = (r, id, why, more = {}) => ({ type: 'dismounted', id: r.id, mount: id, at: { q: r.pos.q, r: r.pos.r, z: r.pos.z ?? 0 }, why, ...more });
-// The rider's DC 10 Dexterity save against falling off. True if it stays on.
-export function staysOn(s, r, ev) {
-  const { used, ...sv } = savingThrow(s, r, 'dex', RIDE_DC, null, null, null, null, ev, null, false);
-  const saved = { type: 'save', id: r.id, abil: 'dex', dc: RIDE_DC, ...sv, against: 'Falling Off' };
-  ev.push(saved);
-  useUp(s, ev, used ?? []);
-  resistFailure(s, r, sv, { matters: true }, ev, saved);                // Legendary Resistance (rolls.js): it would fall off
-  return sv.success;
-}
 export const rank = (x) => Object.keys(SIZES).indexOf(SIZES[x.size] ? x.size : 'medium');

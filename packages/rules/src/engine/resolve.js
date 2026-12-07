@@ -30,7 +30,7 @@ import { handsFull, heavyWeak, isUnarmed, steadiest } from '../weapons.js';
 import { nextFight } from '../shopids.js';
 import { stepTides } from '../tides.js';
 import { HOOKS, awayHow, checkEnd, commandsOn, confusedOn, endEncounter, findFor, moveToEnd, newRound, presentAfter, seesFor, sensesFor, settleFound, settleOrder, takeCommand, takeUpOrders } from './encounter.js';
-import { mountBudget, mountOwed, mountable, offEvent, rank, ridden, riderToCome, staysOn, unride } from './riding.js';
+import { RIDE_DC, mountBudget, mountOwed, mountable, offEvent, rank, ridden, riderToCome, unride } from './riding.js';
 import { afterHit, bondHolds, braceAgainst, dealtHit, duplicatesTake, lessenDamage, levitate, meldInto, settleWards, studied, wardFor, warded0, windMiss } from './defences.js';
 import { objectsStep, overgrowTiles } from './objectsteps.js';
 import { damageRoll, endingsTakeSaveDc, hitParts, hitWays, spendExtras, weaponRoll } from './hitspells.js';
@@ -712,6 +712,15 @@ function drop(s, e, ev) {
   fall(s, e, feet, ev, null, top);
   lookAround(s, ev, [e]);
   checkEnd(s, ev);
+}
+// The rider's DC 10 Dexterity save against falling off. True if it stays on.
+function staysOn(s, r, ev) {
+  const { used, ...sv } = savingThrow(s, r, 'dex', RIDE_DC, null, null, null, null, ev, null, false);
+  const saved = { type: 'save', id: r.id, abil: 'dex', dc: RIDE_DC, ...sv, against: 'Falling Off' };
+  ev.push(saved);
+  useUp(s, ev, used ?? []);
+  resistFailure(s, r, sv, { matters: true }, ev, saved);                // Legendary Resistance (rolls.js): it would fall off
+  return sv.success;
 }
 // The rider comes off: into the unoccupied space within 5 ft of its mount nearest it, chosen by what its side knows
 // (world.js, riderLanding). A space held by a creature the party did not know of: the rider finds it, as a move onto
