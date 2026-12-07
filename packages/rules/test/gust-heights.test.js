@@ -83,18 +83,34 @@ test("touching heights: a cloud centred 32.5 feet up reaches down to the band's 
   assert.ok(lasts(s, clear), "a band 2.5 feet short of it does not");
 });
 
-test("a Stinking Cloud that holds the caster is dispersed by the caster's Gust: the caster on a loft 20 or 22.5 feet above the cloud's centre", () => {
+test("a Stinking Cloud that holds the caster is dispersed by the caster's Gust: the caster flying 20 or 22.5 feet above the cloud's centre, with no floor between", () => {
+  for (const height of [20, 22.5]) {
+    const s = yard();
+    Object.assign(s.entities.wizard, { pos: { q: 0, r: 0, z: height }, speeds: { ...s.entities.wizard.speeds, fly: 30 } });      // in the air over open ground: nothing under it
+    s.entities.wizard.abil.con = 50;                      // it shrugs off the cloud's save at its turn's start, so it can cast
+    const fx = cloud(s, "stinking-cloud", { q: 2, r: 0, z: 0 });      // on the ground below: up to 22.5 ft
+    assert.ok(holds(s, fx, s.entities.wizard), `the cloud holds the caster ${height} ft above its centre`);
+    const r = gust(s, { q: 1, r: 0, z: height });
+    assert.deepEqual(line(s).line.band, { base: height, height: 10 });
+    assert.ok(columns(s, fx));
+    assert.ok(!lasts(s, fx), `dispersed (${height} ft)`);
+    assert.equal(ends(r.events, fx)[0].why, "Gust of Wind dispersed it");
+  }
+});
+
+// Changed by #1433 (DEBT T191): the same two heights with the caster standing on a loft over the cloud's centre. `holds` judges floors now, so the cloud on the ground under the loft does not hold the caster,
+// and the Line (whose own floor test #1422 made) does not reach it: the old test asserted both through the floor.
+test("a caster on a loft 20 or 22.5 feet above a cloud's centre is not in the cloud, and its Gust leaves it: the floor is between", () => {
   for (const loft of [20, 22.5]) {
     const s = yard({ loft });
     s.entities.wizard.pos = { q: 0, r: 6, z: loft };      // on the loft
-    s.entities.wizard.abil.con = 50;                      // it shrugs off the cloud's save at its turn's start, so it can cast
-    const fx = cloud(s, "stinking-cloud", { q: 2, r: 6, z: 0 });      // on the ground below: up to 22.5 ft
-    assert.ok(holds(s, fx, s.entities.wizard), `the cloud holds the caster ${loft} ft above its centre`);
+    const fx = cloud(s, "stinking-cloud", { q: 2, r: 6, z: 0 });      // on the ground below: its Sphere reaches up to 22.5 ft
+    assert.ok(!holds(s, fx, s.entities.wizard), `the cloud does not hold the caster ${loft} ft above its centre, over a floor`);
     const r = gust(s, { q: 1, r: 6, z: loft });
     assert.deepEqual(line(s).line.band, { base: loft, height: 10 });
     assert.ok(columns(s, fx));
-    assert.ok(!lasts(s, fx), `dispersed (${loft} ft)`);
-    assert.equal(ends(r.events, fx)[0].why, "Gust of Wind dispersed it");
+    assert.ok(lasts(s, fx), `not dispersed (${loft} ft)`);
+    assert.equal(ends(r.events, fx).length, 0);
   }
 });
 

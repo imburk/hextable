@@ -44,6 +44,15 @@ export function ground(map, pos) {
   return column.find((sf) => sf.z === z) ?? waterIn(column, z);
 }
 
+// A floor between two positions (line of effect, #240; a lasting area's reach, #1433, DEBT T191): a surface over the head of the lower one and at or below the higher one, so something standing on a floor
+// is above it and something under it is below. Only the lower position's own column is read (the surfaces a creature has over its head), unless the higher simply stands at its own edge: the exemption is for a
+// surface at the higher one's height when that one is not on any ground. Every level's tile in the column is a surface, so a column whose only tile is a balcony 20 feet up has a floor between a position under it and one on it.
+// Written once: sight.js (`sightline`, cover) and zones.js (`holds`, a Gust of Wind's Line) both read it.
+export function floorBetween(map, a, b) {
+  const lo = a.z <= b.z ? a : b, hi = lo === a ? b : a;
+  return hi.z > lo.z && surfaces(map, lo).some((sf) => sf.z > lo.z && sf.z <= hi.z && !(col(lo) === col(hi) && sf.z === hi.z && !ground(map, hi)));
+}
+
 // The position on the surface in this column nearest a height: the hex's own z if it has one,
 // otherwise `hint`. Null if the column is empty. This is how a tap without a height is read.
 export function landing(map, hex, hint = 0) {

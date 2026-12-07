@@ -23,7 +23,7 @@ import { gridOf, col, parse, boxOf, squareAround, clipToCell, ENTERS } from './g
 import { begin, run, walk } from './effects.js';
 import { effectsOf, endEffect, endPart, thisTurn, turnKey } from './durations.js';
 import { unknown } from './vision.js';
-import { FT, footprint, gap, ground, hasColumn, landing, rise, sizeOf, surfaces } from './space.js';
+import { FT, STEP_MAX, floorBetween, footprint, gap, ground, hasColumn, landing, rise, sizeOf, surfaces } from './space.js';
 import { dispersesGas, gasTerrain, gasWalls, terrainsOf, windCell, windGauges } from './terrain.js';
 import { ask, ownerOf } from './engine/shared.js';
 
@@ -204,8 +204,21 @@ export function startZone(s, fx, { def, area, holder, hexes, origin, spare = [],
   return hit;
 }
 
-// Is creature `t` inside this zone now? Spared creatures and the dead never are.
+// A floor between two positions of a lasting area (#1433, DEBT T191): space.js `floorBetween`, the test a spell's line of effect makes, with a height that lies below the lowest surface of its column by no more than a
+// step (`STEP_MAX`, 5 feet: ground that rises, which a creature walks up) taken as on that surface, as a cloud at the foot of a rise and a Line along the top of it have always met. A column whose lowest
+// surface is higher than that (a balcony 20 feet up, nothing under it) keeps a floor over a height below it.
+const settled = (map, pos) => { const z = pos.z ?? 0, low = surfaces(map, pos)[0]; return { ...pos, z: low && z < low.z && low.z - z <= STEP_MAX ? low.z : z }; };
+const floored = (map, a, b) => floorBetween(map, settled(map, a), settled(map, b));
+
+// Is creature `t` inside this zone now? Spared creatures and the dead never are. A creature in the area's cells and heights is in it only if no floor lies between it and the area's point of origin (#1433, DEBT T191;
+// docs/specs/rules-expansion.md, "Build note: a lasting area stops at a floor"): SRD 5.2.1, "Areas of Effect": an area's effect "extends from its point of origin" and is blocked by total cover, which a floor over the
+// lower one's head is (the line of effect of sight.js `fromPoint`). The origin is the zone's (`origin`), or the creature an Emanation follows.
 export function holds(s, fx, t) {
+  if (!reaches(s, fx, t)) return false;
+  const z = fx.zone, o = z.follows ? s.entities[z.follows]?.pos : z.origin;
+  return !(o && t.pos && floored(s.map, t.pos, o));
+}
+function reaches(s, fx, t) {
   const z = fx.zone;
   if (!t || t.dead || t.melded || z.spare.includes(t.id)) return false;      // merged with stone (Meld into Stone): in no zone
   const n = z.area.size / FT, G = gridOf(s.map);
@@ -362,23 +375,16 @@ function areaParts(s, fx) {
   }
   return out.length ? out : null;
 }
-// A floor or a ceiling between two heights of one column (#1422, DEBT T190), by space.js's reading of levels (`surfaces`: every level's tile in the column is a surface) and the comparison line of effect makes
-// (sight.js `floored`): a surface above the lower height and at or below the higher one, so something standing on a floor is above it and something under it is below. The lowest surface of a column is its
-// ground: nothing is under it, so it is between nothing (a height below it is taken as on it: a cloud at the foot of a rise and a Line along the top of it meet as before).
-const floorBetween = (map, k, a, b) => { const lo = Math.min(a, b), hi = Math.max(a, b); return lo < hi && surfaces(map, parse(k)).slice(1).some((sf) => sf.z > lo && sf.z <= hi); };
-// Does the wind's band reach the cloud's heights? A band that touches the cloud's span reaches it (ruling, review of #1420): so a cloud that holds the Line's caster is always dispersed by the Line. True when either has no height in the engine.
-// And, for this meeting alone (#1422, DEBT T190; how every other lasting area meets heights is unchanged, `holds` judges no floor): it reaches the cloud only in a column they share (`shared`) where no floor or ceiling
-// lies between the band's base (its caster's feet) and the height the cloud is laid out from, so a cloud centred on a loft is not dispersed by a Line on the ground under that loft, though its Sphere reaches down
-// past the floor; where the cloud spreads past the loft's edge or over an opening in it, into a column of the Line with no floor between, it is reached there and ends whole.
-// The ruling of #1420 stands across a floor too: a cloud whose columns (`own`) hold the place the Line is laid out from (`fx.line.at`, its caster's; a stale Line's is where it was last shown from), at heights the
-// band touches, is reached. `holds` puts that caster in the cloud whatever floor is between (it makes the cloud's saves there), and gas the engine says is at the caster's feet is in the wind that starts at them. When
-// `holds` comes to judge floors (DEBT T191) this goes with it.
-const bandReaches = (s, wind, cloud, own, shared) => {
+// Does the wind's band reach the cloud's heights? A band that touches the cloud's span reaches it (ruling, review of #1420): so a cloud that holds the Line's caster is dispersed by the Line (the caster's feet are the band's
+// base and lie in the cloud's span). True when either has no height in the engine. And (#1422, DEBT T190) it reaches the cloud only in a column they share (`shared`) where no floor or ceiling lies between the band's base
+// (its caster's feet) and the height the cloud is laid out from, so a cloud centred on a loft is not dispersed by a Line on the ground under that loft, though its Sphere reaches down past the floor; where the cloud
+// spreads past the loft's edge or over an opening in it, into a column of the Line with no floor between, it is reached there and ends whole. Since #1433 (DEBT T191) `holds` judges floors too, so the exception #1422 kept
+// (a cloud whose columns hold the place the Line is laid out from is reached whatever floor is between) is gone: a caster on a loft over a cloud's centre is not in the cloud, and the Line does not reach it.
+const bandReaches = (s, wind, cloud, shared) => {
   const b = windBand(wind), c = b && areaSpan(s, cloud);
   if (!b || !c) return true;
   if (!(b[0] <= c[1] && c[0] <= b[1])) return false;
-  if (wind.line.at && own.has(col(wind.line.at))) return true;
-  return areaParts(s, cloud).some((p) => shared.some((k) => !floorBetween(s.map, k, b[0], p.z)));
+  return areaParts(s, cloud).some((p) => shared.some((k) => !floored(s.map, { ...parse(k), z: b[0] }, { ...parse(k), z: p.z })));
 };
 // A hidden caster's Line (`fx.line.stale`: the engine left it where the players were last shown it, engine/world.js `lineGuarded`) is judged where it lies in the state, as its saves and its cost are, so nothing a player is
 // sent depends on where that caster went; the DM alone is told, once for each place and direction (`fx.line.gas`, never sent), to end by hand a cloud the Line from the caster now reaches, and told again for a cloud the old Line dispersed.
@@ -395,7 +401,7 @@ export function disperse(s, ev) {
     const cells = areaCells(s, wind) ?? new Set(), left = [];
     for (const cloud of clouds) {
       const own = areaCells(s, cloud), shared = own ? [...own].filter((k) => cells.has(k)) : [];
-      if (!shared.length || !bandReaches(s, wind, cloud, own, shared)) { left.push(cloud); continue; }
+      if (!shared.length || !bandReaches(s, wind, cloud, shared)) { left.push(cloud); continue; }
       if (L?.stale) ev.push({ type: 'manual', actor: wind.source, name: wind.name, partial: true, text: `${wind.name} dispersed ${cloud.name}, judged on the Line as the players were last shown it, not the Line from its caster now (the caster is hiding and has moved or turned it). The DM judges whether the Line from ${c?.name ?? 'its caster'} reaches the cloud and undoes it if not.` });
       endEffect(s, ev, cloud, casterKnown(s, c) ? `${wind.name} dispersed it` : 'a strong wind dispersed it');
     }

@@ -1,7 +1,7 @@
 // Sight: line of sight and cover, worked out on hexes from the centre and the corners, and light.
 // Design: docs/specs/sight.md, decisions 1 to 3.
 import { gridOf, col } from './grid.js';
-import { FT, WALL_HEIGHT, apart, footprint, gap, ground, regionAt, shapeOf, surfaces, under } from './space.js';
+import { FT, WALL_HEIGHT, apart, floorBetween, footprint, gap, regionAt, shapeOf, under } from './space.js';
 import { barriers, objectBlocks, objectDef, objectSegment } from './walls.js';
 import { denied, has, immuneTo, modifiers, sensesOf } from './modifiers.js';
 import { darkAt, gasWalls, obscuredAt, terrainsOf } from './terrain.js';
@@ -32,12 +32,6 @@ function stopped(map, B, p, zp, q, zq, lists) {
   }
   return false;
 }
-// A floor between two positions: one over the head of the lower, unless the higher simply stands at its own edge.
-function floored(map, a, b) {
-  const lo = a.z <= b.z ? a : b, hi = lo === a ? b : a;
-  return hi.z > lo.z && surfaces(map, lo).some((sf) => sf.z > lo.z && sf.z <= hi.z && !(col(lo) === col(hi) && sf.z === hi.z && !ground(map, hi)));
-}
-
 const memo = new WeakMap();
 const MEMO_MAX = 200000;                                   // lines kept per map before the table is started afresh
 // What can be made out of hex `b` from the centre of hex `a`: { centre, corners } where corners
@@ -52,7 +46,7 @@ export function sightline(map, a, b, what = 'both') {
   const k = `${what}|${a.q},${a.r},${a.z}|${b.q},${b.r},${b.z}`;
   let v = had.at.get(k);
   if (v) return v;
-  if (floored(map, a, b)) v = { centre: false, corners: 0, low: false };
+  if (floorBetween(map, a, b)) v = { centre: false, corners: 0, low: false };
   else if (a.q === b.q && a.r === b.r) v = { centre: true, corners: CORNERS[G.kind], low: false };
   else {
     const p = G.center(a), c = G.center(b);
@@ -223,7 +217,7 @@ function tableDegree(centre, corners) {
 // The degree of cover a space has from one point (the centre of one of the attacker's squares), by
 // the walls and things in the way: the table of the owner's rule (#240).
 function fromPoint(map, B, G, o, sp) {
-  if (floored(map, o, sp.at)) return { degree: 'total' };
+  if (floorBetween(map, o, sp.at)) return { degree: 'total' };
   const p = G.center(o), zp = o.z ?? 0, centre = lineFinds(map, B, G, p, zp, sp.mid, sp.z);
   // A corner is seen if the line reaches it and it is on the target's own side of anything solid.
   const corners = sp.corners.map((k) => {
