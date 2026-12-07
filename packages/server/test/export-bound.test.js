@@ -6,7 +6,7 @@ import { createServer, request } from "node:http";
 import { after, test } from "node:test";
 import { createTables, EXPORT_SERVER_BUSY, EXPORT_TABLE_BUSY, MAX_EXPORTS_WAITING, tokenHash } from "../src/tables.js";
 import { acceptWebSocket } from "../src/ws.js";
-import { stopAll } from "./helpers.js";
+import { startServer, stopAll } from "./helpers.js";
 
 after(stopAll);
 
@@ -153,6 +153,59 @@ test("on real sockets: an export that waits for a slow DM is not followed by a s
     assert.ok(await until(() => sent.filter((t) => t === "export").length === 2), "after it was read the DM may ask again");
     assert.equal(conn.open, true);
   } finally { socket.destroy(); theirs?.destroy(); await new Promise((r) => server.close(r)); }
+});
+
+test("on the live server (index.js's own wiring): an export that waits is not followed by a second, and the DM may ask again once it was read", async () => {
+  const { port } = await startServer({ env: { LIMIT_ASSET_BYTES: String(6 * 1024 * 1024) } });
+  const PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=", "base64");
+  const socket = await new Promise((resolve, reject) => {
+    const req = request({ port, path: "/ws", headers: { Connection: "Upgrade", Upgrade: "websocket", "Sec-WebSocket-Version": "13", "Sec-WebSocket-Key": "dGhlIHNhbXBsZSBub25jZQ==" } });
+    req.on("upgrade", (res, sock) => resolve(sock));
+    req.on("error", reject);
+    req.end();
+  });
+  // What the server sent, as messages: frames are cut out of the bytes as they arrive.
+  let buf = Buffer.alloc(0);
+  const seen = [];
+  socket.on("data", (d) => {
+    buf = Buffer.concat([buf, d]);
+    for (;;) {
+      if (buf.length < 2) return;
+      let len = buf[1] & 0x7f, off = 2;
+      if (len === 126) { if (buf.length < 4) return; len = buf.readUInt16BE(2); off = 4; }
+      else if (len === 127) { if (buf.length < 10) return; len = Number(buf.readBigUInt64BE(2)); off = 10; }
+      if (buf.length < off + len) return;
+      if ((buf[0] & 15) === 1) seen.push(JSON.parse(buf.subarray(off, off + len).toString()));
+      buf = buf.subarray(off + len);
+    }
+  });
+  const clientSays = (obj) => { const body = Buffer.from(JSON.stringify(obj)), mask = Buffer.from([1, 2, 3, 4]); for (let i = 0; i < body.length; i++) body[i] ^= mask[i & 3]; socket.write(Buffer.concat([Buffer.from([0x81, 0x80 | body.length]), mask, body])); };
+  const until = async (fn, ms = 20_000) => { for (const end = Date.now() + ms; Date.now() < end;) { if (fn()) return true; await new Promise((r) => setTimeout(r, 20)); } return false; };
+  const count = (t) => seen.filter((m) => m.t === t).length;
+  try {
+    clientSays({ t: "host", name: "Dana" });
+    assert.ok(await until(() => count("welcome") === 1));
+    const { code, token } = seen.find((m) => m.t === "welcome");
+    for (let i = 0; i < 4; i++) {                                   // 4 files of 4.5 MB: an export of 24 MB of base64, more than the kernel buffers for a peer that reads nothing
+      const r = await fetch(`http://localhost:${port}/assets/${code}`, { method: "POST", headers: { "content-type": "image/png", "x-hextable-token": token }, body: Buffer.concat([PNG, Buffer.alloc(4.5 * 1024 * 1024, i + 1)]) });
+      assert.equal(r.status, 200, `upload ${i}`);
+    }
+    socket.pause();                                                 // the DM's connection stops reading
+    clientSays({ t: "export" });
+    await new Promise((r) => setTimeout(r, 300));
+    clientSays({ t: "export" });
+    clientSays({ t: "export" });
+    await new Promise((r) => setTimeout(r, 300));
+    socket.resume();
+    assert.ok(await until(() => count("export") === 1 && count("error") === 2), `read ${count("export")} exports and ${count("error")} errors`);
+    assert.deepEqual(seen.filter((m) => m.t === "error"), [REFUSAL(EXPORT_TABLE_BUSY), REFUSAL(EXPORT_TABLE_BUSY)]);
+    assert.ok(seen.find((m) => m.t === "export").table.assets.length >= 3, "the export holds the files");
+    clientSays({ t: "ping", n: 7 });
+    assert.ok(await until(() => count("pong") === 1), "the connection was not closed for asking");
+    await new Promise((r) => setTimeout(r, 400));                   // the server notices that it was all read
+    clientSays({ t: "export" });
+    assert.ok(await until(() => count("export") === 2), "after it was read the DM may ask again");
+  } finally { socket.destroy(); }
 });
 
 // ---- T179 (4c): the order of a seat's tokens ----
