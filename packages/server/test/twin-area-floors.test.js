@@ -234,7 +234,7 @@ for (const who of WHO) {
   });
 }
 
-// DEBT T202: what #1440 could not close, in a file it may not touch. A zone whose point of origin is ON a level players are not sent is not drawn for them at all: view-zones.js `zoneLevel` reads the level
+// DEBT T202: what #1440 could not close, in files it may not touch (the two `todo` twins below). (1) A zone whose point of origin is ON a level players are not sent is not drawn for them at all: view-zones.js `zoneLevel` reads the level
 // under the origin on the real map (`under`), finds the loft, and cuts the zone's cells to the cells sent of that level, which are none; with no loft the level is the ground and the zone is drawn
 // (`patch.effects[0].zone`, at the cast). The saves under it are the same in both worlds since #1440.
 test("a Zone of Truth at a point on a loft not revealed is drawn for the players as at a point in the air", { todo: "DEBT T202: view-zones.js reads the level of a zone's origin on the real map" }, () => {
@@ -243,6 +243,29 @@ test("a Zone of Truth at a point on a loft not revealed is drawn for the players
     setup(w) { fightField(w, null, ["zone-of-truth"]); w.putIn(); },
     steps: [
       { by: "Pat", act: { type: "cast", actor: "wizard", spell: "zone-of-truth", slot: 2, hex: POINT }, allowError: true },
+      check,
+    ],
+  }, { hide: loftWith(OVER, { q: 5, r: 0 }, "nobody"), plain: burn });
+});
+
+// DEBT T202 (2), under the `light` sight rule with the ground dark and nobody carrying a light: Pat's wizard casts Daylight at the point. sight.js reads the floor between a light and a place on the real
+// map, so in the hidden world the ground under the loft is not lit by the Daylight and not made out (`map.seen`: 540 tiles against 547), and Pat is sent less of it: the twin first differs in the cells of
+// the `cast` event Pat is sent (362 against 369, the loft's seven columns; the DM is sent 369 in both), then in the ground. Not a reader #1440 changed (terrain.js `inside` does not judge a spell's light),
+// and so before #1433.
+test("Daylight at a point on a loft not revealed, over dark ground under the light sight rule, is sent the same as at a point in the air", { todo: "DEBT T202: sight.js reads the floor between a spell's light and a place on the real map" }, () => {
+  twin({
+    players: ["Pat"],
+    setup(w) {
+      field(w);
+      const s = w.state;
+      s.map.levels[0].light = "dark";
+      w.must({ type: "setting", key: "sight", value: "light" });
+      for (const id of ["wizard", "fighter", "rogue", "cleric"]) { delete s.entities[id].light; s.entities[id].senses = {}; }
+      s.entities.wizard.spells.push("daylight");
+      w.putIn();
+    },
+    steps: [
+      { by: "Pat", act: { type: "cast", actor: "wizard", spell: "daylight", slot: 3, hex: POINT }, allowError: true },
       check,
     ],
   }, { hide: loftWith(OVER, { q: 5, r: 0 }, "nobody"), plain: burn });
