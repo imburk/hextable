@@ -143,3 +143,11 @@ test("a rise in the ground is no floor: a Sphere laid out at 0 on ground 5 feet 
   const fx = cast(s, "stinking-cloud", { q: 8, r: -8, z: 0 });                  // centred at 0 ft over a column whose ground is at 5
   assert.ok(holds(s, zoneOf(fx), put(s, "fighter", { q: 8, r: -8, z: 5 })), "a creature on the rise: the origin is taken as on it");
 });
+
+test("a flyer under a balcony is not in a Sphere whose origin is on it: only the origin is settled, not the creature", () => {
+  const s = yard();
+  const fx = cast(s, "stinking-cloud", { q: 18, r: 0, z: LOFT });                  // a column whose only tile is the balcony
+  assert.ok(fx.terrain.hexes.includes("18,0"));
+  for (const z of [0, 15, 17, 19]) assert.ok(!holds(s, zoneOf(fx), put(s, "fighter", { q: 18, r: 0, z })), `a flyer at ${z} ft under the balcony`);
+  assert.ok(holds(s, zoneOf(fx), put(s, "fighter", { q: 18, r: 0, z: LOFT })), "on the balcony");
+});

@@ -216,7 +216,7 @@ const floored = (map, a, b) => floorBetween(map, settled(map, a), settled(map, b
 export function holds(s, fx, t) {
   if (!reaches(s, fx, t)) return false;
   const z = fx.zone, o = z.follows ? s.entities[z.follows]?.pos : z.origin;
-  return !(o && t.pos && floored(s.map, t.pos, o));
+  return !(o && t.pos && floorBetween(s.map, { ...t.pos, z: t.pos.z ?? 0 }, settled(s.map, o)));      // only the origin is settled: a creature is where it is (a flyer under a balcony is under it)
 }
 function reaches(s, fx, t) {
   const z = fx.zone;
