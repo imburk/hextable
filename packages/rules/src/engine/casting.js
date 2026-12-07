@@ -1736,6 +1736,7 @@ function castSpell(s, a, ctx, ev, item) {
     wallStep || ['panels', 'thick', 'side', 'level'].every((k) => a[k] === undefined) || fail(`${sp.name} is not a wall of panels.`);
     let plan = null;
     a.except === undefined || (sp.aim === 'area' && sp.def.effects.some((st) => 'overgrow' in st)) || fail(`${sp.name} has no part of its area to leave out.`);
+    let laidOff = false;      // a player's shaped wall or cube laid on the ground players are sent where a level they are not sent is nearer the height asked (world.js `aimArea`, #1436): told to the DM alone
     let except = null;       // Plant Growth: the cells of its area the caster leaves out ("The caster can exclude areas of any size"), as keys
     // Globe of Invulnerability: a spell of a level below the Globe's (its slot level less one; a spell cast with a higher slot "takes on the higher level for that casting", SRD, so the slot counts) cast from outside it cannot affect anything within it. A spell
     // aimed at creatures may target one inside, and has no effect on it (as an invalid target: `warded`, below); the inside is left out of the area of one aimed at an area. What the caster stands in is judged by where it stands, never by who is hidden in it.
@@ -1775,7 +1776,7 @@ function castSpell(s, a, ctx, ev, item) {
       }
       // The side of a wall its caster chooses (`zone.side`, Wall of Fire): a straight wall has a left and a right, a ring an inside and an outside. Settled here, with the shape, before anything is spent.
       if (pick?.of === 'side') (form?.ring ? ['inside', 'outside'] : ['left', 'right']).includes(a.choice) || fail(chooseWords(pick, sp.name));
-      ({ targets, hexes, origin: areaOrigin } = aimArea(s, e, sp.name, sp.area, range, a.hex, a.toward, form));
+      ({ targets, hexes, origin: areaOrigin, unsent: laidOff } = aimArea(s, e, sp.name, sp.area, range, a.hex, a.toward, form));
       if (globes.length) { targets = targets.filter((x) => !globed(x)); hexes = hexes.filter((h) => !globes.some((fx) => fx.terrain.hexes.includes(col(h)))); }
       // A zone that rolls (Flaming Sphere) is a thing on the ground: "an unoccupied space", so not one a creature stands in.
       // A creature the caster does not know of does not count (as in a teleport's landing): the error must not tell a player it is there.
@@ -1959,6 +1960,7 @@ function castSpell(s, a, ctx, ev, item) {
     ev.push({ type: 'cast', actor: e.id, spell: a.spell, name: sp.name, hexes: point ? [{ q: point.q, r: point.r }] : hexes, targets: targets.map((t) => t.id), ...(object ? { object: object.id } : {}), ...(wall ? { wall: { level: wall.level, x: wall.x, y: wall.y } } : {}), ...(slot > sp.level ? { slot } : {}), ...(ritual ? { ritual: true } : {}), ...(pick && !glyph ? { choice: a.choice } : {}), ...(via ? { via: via.name } : {}), ...(item ? { item: item.name } : {}) });
     if (summoning && UNSENT.has(summoning)) unsentAt.push(UNSENT.get(summoning));
     for (const text of unsentAt) ev.push({ type: 'manual', actor: null, name: sp.name, partial: true, text });
+    if (laidOff) ev.push({ type: 'manual', actor: null, name: sp.name, partial: true, text: `${sp.name}: under part of it a level the party has not made out is nearer the height it was aimed at than the ground the party has. The engine laid it on the ground the party has made out, as with no such level, so that the players learn nothing; the DM settles the height it stands at and who it catches there.` });
     if (left.length) ev.push({ type: 'manual', actor: null, name: sp.name, partial: true, text: `${sp.name}: ${left.map((id) => s.entities[id].name).join(', ')} could not be placed beside the destination in a space the party has seen, so ${left.length === 1 ? 'it was' : 'they were'} left behind. The DM brings ${left.length === 1 ? 'it' : 'them'} along or not.` });
     if (toucher) ev.push({ type: 'delivered', id: toucher.id, by: e.id, spell: a.spell });
     // A target may answer the spell with a reaction that keeps its damage off (Shield against Magic Missile).

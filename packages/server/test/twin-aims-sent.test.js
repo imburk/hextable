@@ -3,7 +3,7 @@
 // aims read the real map there, and the hidden world's player was refused in the neutral words ("Pick a place the party has seen for ...") where the plain world's action went: the refusal told that a
 // level is there. Now each is read on what players are sent, the action goes the same in both worlds, and only the DM is told of the level.
 //   W105: a companion's commanded teleport (Conjure Fey's spirit), the place a familiar is called back to, the space Telekinesis moves a creature to.
-//   W107: a cloud's chosen drift, a shaped wall (a path and a ring).
+//   W107: a cloud's chosen drift, a shaped wall (a path and a ring), each with a creature on the level too.
 // Where a creature on the level matters (it stands in the space named, or beside it) the hidden world has one there, which the party does not know of (alive, dead, or nobody); the plain world burns its id.
 import assert from "node:assert/strict";
 import { test } from "node:test";
@@ -172,7 +172,9 @@ const strip = (cols) => cols.flatMap((q) => [-1, 0, 1].map((r) => [q, r]));
 
 // A cloud's drift. Pat's wizard's Incendiary Cloud, centred on column 0, is due its move, and Pat names column 2, through column 1. On main the hidden world's drift was refused (the floor not sent is the
 // surface nearest the cloud in both columns) and the plain world's went down onto the sunk ground. Now it goes in both, to the same height, and only the DM is told.
-test("a cloud's drift: a floor not revealed over sunk ground that is sent, nearer the cloud's height, on its way and at the place named, is sent the same as no floor", () => {
+// A creature stands on that floor (alive, dead, or nobody), outside the cloud as it is cast and in the columns of the cloud once it has moved. It is not caught: the cloud is down on the sunk ground and
+// the floor, over the cloud's centre, is between them (zones.js `holds`, #1433). One on a tile not sent that no floor keeps from the cloud is caught, as by any drift (DEBT W109).
+for (const who of ["alive", "dead", "nobody"]) test(`a cloud's drift: a floor not revealed over sunk ground that is sent, nearer the cloud's height, on its way and at the place named, ${who === "nobody" ? "nobody" : `a creature ${who}`} on it, is sent the same as no floor`, () => {
   const res = twin({
     players: ["Pat"],
     setup(w) {
@@ -190,15 +192,18 @@ test("a cloud's drift: a floor not revealed over sunk ground that is sent, neare
       { by: "Pat", act: { type: "moveZone", actor: "wizard", drift: true, to: { q: 2, r: 0 } }, allowError: true },
       { by: "Pat", act: { type: "check", actor: "wizard", skill: "athletics" } },
     ],
-  }, { hide: loft(0, strip([1, 2])), plain: () => {} });
-  happened(res);
+  }, { hide: loft(0, [...strip([1, 2]), [5, 0], [6, 0]], { q: 6, r: 0 }, who), plain: (w) => burn(w) });
+  happened(res, { lurker: true });
+  if (who === "alive") { const foe = byName(res.hidden.w, "Lurker"); assert.ok(foe.hp === foe.maxHp && !foe.dead, "the creature on the floor was not caught by the cloud"); }
   for (const world of [res.hidden, res.plain]) assert.deepEqual(world.w.state.effects.find((x) => x.spell === "incendiary-cloud").zone.origin, { q: 2, r: 0, z: -10 }, "the cloud went, down onto the ground players are sent, in both worlds");
   assert.ok(dmTold(res, /a level the party has not made out is nearer the cloud's height/), "the DM is told of the floor");
 });
 
 // A shaped wall. Pat's wizard lays a Wind Wall along columns 2 to 4 and, on its next turn, a Wall of Fire as a ring round column 5. On main the hidden world's casts were refused (the floor not sent is the
-// surface nearest the caster's height in those columns) and the plain world's were laid on the sunk ground. Now both are laid there in both worlds.
-test("a shaped wall: a floor not revealed over sunk ground that is sent, nearer the caster's height, under its cells, is sent the same as no floor (a path, then a ring)", () => {
+// surface nearest the caster's height in those columns) and the plain world's were laid on the sunk ground. Now both are laid there in both worlds, and only the DM is told that the real map would have
+// laid them on the floor. A creature stands on that floor (alive, dead, or nobody) over a cell of both walls. It is not caught by either: the walls are down on the sunk ground and the floor, over the
+// first space of the path and over the ring's centre, is between each wall's origin and the creature (`aimArea`, `clear`).
+for (const who of ["alive", "dead", "nobody"]) test(`a shaped wall: a floor not revealed over sunk ground that is sent, nearer the caster's height, under its cells, ${who === "nobody" ? "nobody" : `a creature ${who}`} on it, is sent the same as no floor (a path, then a ring)`, () => {
   const res = twin({
     players: ["Pat"],
     setup(w) {
@@ -217,8 +222,10 @@ test("a shaped wall: a floor not revealed over sunk ground that is sent, nearer 
       { by: "Pat", act: { type: "cast", actor: "wizard", spell: "wall-of-fire", slot: 4, hex: { q: 5, r: 0 }, ring: true, choice: "inside" }, allowError: true },
       { by: "Pat", act: { type: "check", actor: "wizard", skill: "athletics" } },
     ],
-  }, { hide: loft(0, [...strip([2, 3, 4]), ...around(5, 0), [7, 0], [7, -1], [6, 1]].filter(([q, r], i, all) => all.findIndex(([a, b]) => a === q && b === r) === i)), plain: () => {} });
-  happened(res);
+  }, { hide: loft(0, [...strip([2, 3, 4]), ...around(5, 0), [7, 0], [7, -1], [6, 1]].filter(([q, r], i, all) => all.findIndex(([a, b]) => a === q && b === r) === i), { q: 3, r: 0 }, who), plain: (w) => burn(w) });
+  happened(res, { lurker: true });
+  if (who === "alive") { const foe = byName(res.hidden.w, "Lurker"); assert.ok(foe.hp === foe.maxHp && !foe.dead, "the creature on the floor was not caught by either wall"); }
+  assert.ok(dmTold(res, /a level the party has not made out is nearer the height it was aimed at/), "the DM is told of the floor");
   for (const world of [res.hidden, res.plain]) {
     assert.deepEqual(world.w.wind, { q: 2, r: 0, z: -10 }, "the Wind Wall was laid on the ground players are sent in both worlds");
     assert.equal(world.w.state.effects.find((x) => x.spell === "wall-of-fire")?.zone?.origin?.z, -10, "and the Wall of Fire's ring too");

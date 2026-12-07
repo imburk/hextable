@@ -1749,16 +1749,19 @@ function shapedWall(s, e, name, area, aim, form) {
     cells = G.range(aim, n).filter((c) => G.dist(aim, c) === n).map(flat);
     if (form.player) for (const c of cells) if (!sentLanding(s, c, aim.z ?? e.pos.z)) fail(`Pick a place the party has seen for ${name}: part of its ring would lie where the party has not been.`);      // the surface the ring is laid on is the one players are sent nearest the centre's height (below)
   }
+  // `unsent`: a player's wall laid, in some cell, on another surface than the real map's nearest (a level players are not sent is nearer the height asked): the caller tells the DM alone.
   const zs = new Map(), read = (c, z) => (form.player ? sentLanding(s, c, z) : landing(s.map, c, z));
+  let unsent = false;
   for (const c of cells) {
-    const at = read(c, form.path ? e.pos.z : aim.z ?? e.pos.z);
+    const want = form.path ? e.pos.z : aim.z ?? e.pos.z, at = read(c, want);
+    if (form.player && at && landing(s.map, c, want)?.z !== at.z) unsent = true;
     if (at && hasColumn(s.map, at)) zs.set(col(c), at.z);
     else if (form.path) fail("There's nothing there to stand on.");
   }
   const first = form.path ? cells[0] : aim, aimZ = zs.get(col(first)) ?? aim?.z ?? read(first, e.pos.z)?.z ?? e.pos.z;
   const origin = { q: first.q, r: first.r, z: aimZ };
   const high = (t, f) => (f ? [f] : footprint(t, t.pos, G)).some((c) => { const z = zs.get(col(c)); return z !== undefined && t.pos.z < z + tall && t.pos.z + sizeOf(t).height > z; });
-  return { hexes: cells, origin, high, ...(square ? { from: [origin] } : {}) };
+  return { hexes: cells, origin, high, ...(square ? { from: [origin] } : {}), ...(unsent ? { unsent } : {}) };
 }
 
 // Who an area catches when `e` aims it at `hex`: { targets, hexes, origin }. See layout().
@@ -1778,7 +1781,7 @@ export function aimArea(s, e, name, area, range, hex0, toward, form) {
     }
     const order = living(s);
     targets.sort((x, y) => order.indexOf(x) - order.indexOf(y));
-    return { targets, hexes, origin: lays[0].origin, high: (t, f) => lays.some((l) => l.high(t, f)) };
+    return { targets, hexes, origin: lays[0].origin, high: (t, f) => lays.some((l) => l.high(t, f)), ...(lays.some((l) => l.unsent) ? { unsent: true } : {}) };
   }
   const hex = form?.path ? form.path[0] : hex0;
   const shape = area.shape, fromSelf = shape === 'cone' || (shape === 'line' && !area.placed) || (shape === 'cube' && !(range > 0));
@@ -1788,6 +1791,8 @@ export function aimArea(s, e, name, area, range, hex0, toward, form) {
   const tapped = form?.player && hex ? sentLanding(s, hex, hex.z ?? e.pos.z) : null;
   if (form?.player && hex && !tapped) fail(`Pick a place the party has seen for ${name}.`);
   const aim = tapped && hex.z === undefined && !form.path && !form.ring ? { ...hex, z: tapped.z } : hex;      // a cube's tap; a wall's cells are read in `shapedWall`
+  // `unsent` (handed back): a player's cube or wall laid on another surface than the real map's nearest, for a level players are not sent is nearer the height asked. The caller tells the DM alone (#1436).
+  const offTap = !!tapped && hex.z === undefined && landing(s.map, hex, e.pos.z)?.z !== tapped.z;      // the tap itself: a cube's point, a wall's first space, a ring's centre
   if (fromSelf) (hex && gridOf(s.map).dist(hex, e.pos) > 0) || fail(`Pick a direction for ${name}.`);
   else if (shape !== 'emanation') {
     hex || fail(`Pick where ${name} goes off.`);
@@ -1803,7 +1808,7 @@ export function aimArea(s, e, name, area, range, hex0, toward, form) {
     : living(s).filter((t) => (!area.exceptCaster || t.id !== e.id) && footprint(t, t.pos, G).some((f) => keys.has(col(f))) && l.high(t) && footprint(t, t.pos, G).some((f) => clear(s, origin, f)));      // a wall shelters what is behind it
   // `types` (Turn Undead: Undead only): a spell's area and a monster action's are held to it the same way, here.
   // `high(t, f)` is the area's own height test (a creature, or a stand-in with a position and a size, and for squares the cell `f` of it in the area).
-  return { targets: area.types ? targets.filter((x) => area.types.includes(creatureType(x))) : targets, hexes, origin: origin === e.pos ? null : origin, high: l.high };
+  return { targets: area.types ? targets.filter((x) => area.types.includes(creatureType(x))) : targets, hexes, origin: origin === e.pos ? null : origin, high: l.high, ...(offTap || l.unsent ? { unsent: true } : {}) };
 }
 
 // ---------- a player's aim read on what players are sent (DEBT W104 and W103 (4), (5), #1432) ----------

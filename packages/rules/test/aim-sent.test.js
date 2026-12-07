@@ -545,7 +545,7 @@ test("light: Telekinesis to ground made out under a floor never made out that is
   assert.equal(unsentTold(ok(run(3, { q: 1, r: 0, z: 0 }, { who: DM }).r)).length, 0);
 });
 
-// W107. A cloud's drift and the shaped walls read a column at the surface nearest a height on the real map (`sentNear`). Here the ground east of column 0 lies 10 feet down, all made out, and in the
+// W107. A cloud's drift and the shaped walls read a column at the surface nearest a height on the real map (`sentNear`, before #1436). Here the ground east of column 0 lies 10 feet down, all made out, and in the
 // hidden case a floor the party has never made out covers part of it at the height of the yard: the real surface nearest the cloud (or the caster) is that floor, so the drift or the wall was refused in the
 // neutral words, where with no floor it went down onto the ground. Now each reads the tiles players are sent (`sentLanding`): it goes, and is laid at the same height, with the floor or without it.
 const sunk = { stripe: band(1, 12, { t: "grass", h: -10 }) };
@@ -601,12 +601,23 @@ test("light: a shaped wall over ground made out, under a floor never made out th
       ok(got.r);
       assert.equal(got.sent, none.sent, `${spell}, floor over ${cols}: the events the players can be sent are those with no floor`);
       assert.equal(got.zone, none.zone, `${spell}, floor over ${cols}: the wall is laid where it is with no floor`);
+      // The real map would have laid it (some cell of it, or the point tapped) on the floor: the DM alone is told that it was not. A floor over column 2 alone is under the Wind Wall's first space, and
+      // under no cell of the ring round column 5 and not at the cube's point (column 4): there the real map lays them the same, and nothing is told.
+      const under = spell === "wind-wall" || cols.length > 1;
+      assert.equal(got.r.events.filter((e) => dmOnly(e) && /a level the party has not made out is nearer the height it was aimed at/.test(e.text)).length, under ? 1 : 0, `${spell}, floor over ${cols}: the DM is told`);
     }
+    assert.equal(none.r.events.filter((e) => dmOnly(e) && /has not made out/.test(e.text)).length, 0, `${spell}: with no floor there is nothing to tell`);
     if (none.zone) assert.equal(JSON.parse(none.zone).origin.z, -10, `${spell}: on the sunk ground`);
     // The DM's is read on the real map: laid on the floor.
     const dm = run(spell, [2, 3, 4, 5, 6, 7], DM);
     ok(dm.r);
     if (dm.zone) assert.equal(JSON.parse(dm.zone).origin.z, 0, `${spell}: the DM's wall is on the floor`);
+    assert.equal(dm.r.events.filter((e) => dmOnly(e) && /has not made out/.test(e.text)).length, 0, `${spell}: nothing of the kind is told of the DM's own cast`);
+    // The floor made out: the player's wall is laid on it, as the DM's, and nothing is told.
+    const made = run(spell, [2, 3, 4, 5, 6, 7], PAT, true);
+    ok(made.r);
+    assert.equal(made.zone, dm.zone, `${spell}: laid on the floor the party has made out`);
+    assert.equal(made.r.events.filter((e) => dmOnly(e) && /has not made out/.test(e.text)).length, 0);
   }
   // A column with no tile players are sent is still refused in the neutral words.
   const dark = yard(sunk, () => {}, { seenTo: 3 });
