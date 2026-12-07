@@ -18,6 +18,7 @@ import { FT, footprint, measure, STEP_MAX, surfaces } from '../space.js';
 import { objectDef } from '../walls.js';
 import { hasWorld, sigilsOf } from '../known.js';
 import { isBattle, nodeOf, parkedOf, placeName } from '../places.js';
+import { DiceError } from '../rng.js';
 import { fail, RuleError } from './shared.js';
 import { objectShown } from './world.js';
 import { arrive, placeIn } from './travel.js';
@@ -163,7 +164,9 @@ function through(s, ev, fx, ids, party, ctx) {
       placeIn(s, { who: ids, node: to, entry: fx.portal.entry }, ctx, ev, map === undefined ? {} : { map });
     }
   } catch (err) {
-    if (!(err instanceof RuleError)) throw err;
+    // A place that will not take them is told to the DM. Dice `roll` will not throw are not that: they are refused part way through the arrival, so the refusal goes on
+    // up and the game is put back (engine.js, the settle phase), never left half-arrived (#1407, review).
+    if (!(err instanceof RuleError) || err instanceof DiceError) throw err;
     ev.push({ type: 'manual', actor: ids[0], name: fx.name, partial: true, text: `${names.join(' and ')} stepped into the portal to ${placeName(s, to)}, but could not be taken through: ${err.message} ${ids.length > 1 ? 'They stay' : `${names[0]} stays`} where ${ids.length > 1 ? 'they' : 'it'} stood. If the portal should have taken ${ids.length > 1 ? 'them' : 'it'}, send ${ids.length > 1 ? 'them' : 'it'} with \`place\`.` });
   }
 }

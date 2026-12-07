@@ -18,7 +18,7 @@ import { lintMap, MAP_LIMITS, trench } from '../map.js';
 import { boundEffect, resistFailure, savingThrow, settle, slotsFor, spellOffer } from './rolls.js';
 import { timePasses } from './travel.js';
 import { beastWhy, castReaction, CORPSE, checkEnd, confusedOnly, fall, HOOKS, KIT, counterWindow, levitateShift, levitateWhy, seesFor, damage, igniteTouched, wardCheck, engage, oneOf, reactAgainst, resolve, startEncounter, strikesFirst, strikeStart, summonCount, summonMade, thenFight } from './resolve.js';
-import { roll } from '../rng.js';
+import { roll, ROLL_MOST } from '../rng.js';
 import { srcOf } from '../homebrew.js';
 import { glyphStep, inscribe, planGlyph } from './glyphs.js';
 import { layPortal, planPortal } from './crossing.js';
@@ -464,6 +464,10 @@ function evokerFor(e, sp, a, slot, via, targets) {
     onList(x.list) || fail(`${of.name} is for ${nice(x.list)} spells.`);
     (sp.level >= 1 && !via && slot >= 1 && slot <= x.maxSlot) || fail(`${of.name} is for a spell cast with a spell slot of level 1 to ${x.maxSlot}.`);
     paths.length || fail(`${sp.name} deals no damage for ${of.name} to make the most of.`);
+    // The Necrotic dice grow by one per slot level with every use since a Long Rest, and the SRD sets no ceiling (reference/srd52/srd52-flow.txt, "Level 14: Overchannel"), so the
+    // engine does not cap them: a use whose dice pass what one roll throws (rng.js ROLL_MOST) is refused here, in words, before anything is spent (#1407, T178 (3)).
+    const n = e.uses?.[of.id] ?? 0, dice = slot * (n + 1);
+    (n < 1 || dice <= ROLL_MOST.dice) || fail(`${of.name}: ${e.name} has used it ${n.toLocaleString('en-US')} times since a Long Rest, and this use would deal ${dice.toLocaleString('en-US')}d${x.die} Necrotic damage to ${e.name}; the engine rolls at most ${ROLL_MOST.dice.toLocaleString('en-US')} dice at once. A Long Rest starts the count again.`);
     out.overchannel = of;
   }
   return out;

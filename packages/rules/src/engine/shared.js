@@ -1,6 +1,6 @@
 // The engine's basics, used by every other part of it (engine.js): constants, who a creature is
 // and who controls it, refusing an action, rolling dice, and stopping an action to ask a player.
-import { faceSum, negate, roll } from '../rng.js';
+import { faceSum, negate, roll, RuleError } from '../rng.js';
 import { FT } from '../space.js';
 import { coverOf, inSight } from '../sight.js';
 import { bounded, incapacitatedBy, modifiers, speedOf } from '../modifiers.js';
@@ -13,7 +13,8 @@ export const EXPLORE_BUDGET = 300;   // feet per tap while free roaming
 export const FLY_CEILING = 40;       // how far above the highest floor (or itself) the engine looks for a flyer's routes, in feet
 export const mod = (score) => Math.floor((score - 10) / 2);
 
-export class RuleError extends Error {}
+// Declared in rng.js (the dice refuse too, and sit below this file); the same class, so every `instanceof RuleError` holds (#1407).
+export { RuleError };
 export const fail = (msg) => { throw new RuleError(msg); };
 
 export const up = (e) => !e.dead && e.hp > 0;

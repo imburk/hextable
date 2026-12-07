@@ -110,6 +110,7 @@ jobs:
           - {group: g16, minutes: 12.5, timeout: 24, passes: 'dieconfirm link bringchar water species swapstab portal'}
           - {group: g17, minutes: 12.5, timeout: 24, passes: 'rolledhp cubes aimrange placeaim keys windows fly seating import breath'}
           - {group: g18, minutes: 11.9, timeout: 24, passes: 'dmscreens editorbar glyph followfight destaim symbol controls waterdepth overgrowth strikefirst newversion interface adventure'}
+          - {group: g19, minutes: 3.0, timeout: 10, passes: 'fissures'}
     env:
       # The runner image has Google Chrome and the libraries it needs; the browser is not downloaded and nothing is installed with apt.
       # The next step unsets this if the image has no Chrome.

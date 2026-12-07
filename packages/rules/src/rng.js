@@ -63,12 +63,16 @@ export function rand(state) {
 }
 export const die = (state, sides) => 1 + Math.floor(rand(state) * sides);
 
-// The most dice one `roll` throws (after a Critical Hit doubles them) and the most sides a die has. A record's dice are bounded at 999 of 999
-// (schema.js `DICE`), so 1,998 is the most a checked record can ask; past either the roll is refused before any die is thrown (#1380).
-export const ROLL_MOST = Object.freeze({ dice: 2000, sides: 1000 });
-// What `roll` throws for an expression it will not roll. Not a RuleError (engine/shared.js sits above this file): the engine puts the game back and
-// the error goes up, as it does for "Bad dice expression"; resolve.js turns it into a refusal where a typed record's dice are rolled.
-export class DiceError extends Error {}
+// The most dice one `roll` throws (after a Critical Hit doubles them), the most sides a die has and the most its flat part adds or takes off. A record's
+// dice are bounded at 999 of 999 and a flat part of 999 (schema.js `DICE`), so 1,998 is the most a checked record can ask; past any of them the roll is
+// refused before any die is thrown (#1380; the flat part #1407).
+export const ROLL_MOST = Object.freeze({ dice: 2000, sides: 1000, flat: 1000 });
+// A rule refusal: what `fail` (engine/shared.js) throws and `apply` answers in words, the game put back as it was. It is declared here, the lowest module
+// that refuses anything, and re-exported unchanged by engine/shared.js, where every importer takes it from (#1407, T178 (2)).
+export class RuleError extends Error {}
+// What `roll` throws for an expression it will not roll: a rule refusal, so whoever rolls it (a weapon's damage, a feature, a spell's cost) refuses the
+// action in words and changes nothing. "Bad dice expression" stays a plain Error: that is a bug or a broken save, and a bug is not hidden.
+export class DiceError extends RuleError {}
 
 // "2d6+3", "1d4", "5". crit doubles the dice, not the modifier (SRD 5.2).
 // A total below 0 is clamped to 0 (a "1d4-10" does no damage, and no less); `rolls`, `bonus` and `dice` keep what was thrown, unclamped (#1380, pinned by dice-ceiling.test.js).
@@ -80,6 +84,7 @@ export function roll(state, expr, { crit = false } = {}) {
   if (sides > ROLL_MOST.sides) throw new DiceError(`"${expr}" has dice of ${sides.toLocaleString('en-US')} sides; the most is ${ROLL_MOST.sides.toLocaleString('en-US')}.`);
   if (n > ROLL_MOST.dice) throw new DiceError(`"${expr}" rolls ${n.toLocaleString('en-US')} dice; the most in one roll is ${ROLL_MOST.dice.toLocaleString('en-US')}.`);
   const bonus = m[3] ? +m[3].replace(/\s/g, '') : 0;
+  if (Math.abs(bonus) > ROLL_MOST.flat) throw new DiceError(`"${expr}" ${bonus < 0 ? 'takes off' : 'adds'} ${Math.abs(bonus).toLocaleString('en-US')}; the most is ${ROLL_MOST.flat.toLocaleString('en-US')}.`);
   const rolls = [];
   for (let i = 0; i < n; i++) rolls.push(die(state, sides));
   return { total: Math.max(0, rolls.reduce((a, b) => a + b, 0) + bonus), rolls, bonus, dice: rolls.map((value) => ({ sides, value })) };
