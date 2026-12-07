@@ -142,8 +142,17 @@ export const shown = (map, levelId, h) => { const r = regionAt(map, levelId, h);
 // Is this position somewhere the players have not seen yet?
 export const unseenAt = (map, pos) => { const sf = under(map, pos); return !!sf && !shown(map, sf.level.id, pos); };
 // A creature the players are not told about: the DM hid it, it took the Hide action and nobody in
-// the party has found it, or it is somewhere they have not seen.
-export const concealed = (map, e) => !!e && e.side !== 'party' && (!!e.hidden || !!e.hiding || unseenAt(map, e.pos));
+// the party has found it, or it is somewhere they have not seen (`unseenCreature`).
+export const concealed = (map, e) => !!e && e.side !== 'party' && (!!e.hidden || !!e.hiding || unseenCreature(map, e.pos));
+// Is a creature at this position somewhere the players have not seen (#1448, DEBT T207)? A creature on a surface is where `unseenAt` says. A creature in the air is judged by the level under it on the tiles
+// players are sent (the regions revealed, as `sentUnder` reads them), so a foe flying over a loft in a room not revealed is over the ground players are sent under it, as if there were no loft: the loft's
+// existence is not told by the foe's absence. Where no level players are sent lies under it, the level under it on the real map judges it as before (a flyer over a room not revealed stays unseen, loft or none).
+// `unseenAt` is the answer for a position that is asked about, not a creature's (an engine caller's cell, a point named for a spell): it is unchanged.
+export function unseenCreature(map, pos) {
+  const column = surfaces(map, pos), z = pos.z ?? 0, sf = underIn(column, z);
+  if (!sf || shown(map, sf.level.id, pos)) return false;
+  return !!standsOn(column, z) || !underIn(column.filter((o) => shown(map, o.level.id, pos)), z);
+}
 
 // ---------- a lasting area's floor, as players are sent the ground (#1440, DEBT T200) ----------
 // May players be sent this tile: its region is revealed and, under the `light` sight rule, the party has made it out (`map.seen.tiles`)? It is vision.js `tileSent`, written here for the readers below
