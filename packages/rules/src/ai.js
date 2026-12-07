@@ -49,7 +49,9 @@ export function aiStep(s, id, opts) {
   // Confusion (resolve.js `confusedOn`): on a 7 or 8 it makes one melee attack at the creature the dice chose, and nothing else (it does not move); on any other roll its movement and action were taken away.
   if (s.encounter?.flags?.[`confused:${id}`]) return confusedStep(s, e);
   // A party creature acts only on what the party knows (ai-casting.md, Decision 2): it reads the copy the companion brain reads,
-  // with the creatures the party is not told of left out. A foe reads the true state, as it always has (`knownTo` returns `s`).
+  // with the creatures the party is not told of left out. A foe reads the true state, as it always has (`knownTo` returns `s`), but for where it moves:
+  // the ways it is offered (engine `moveOptions`) are, for a foe the party knows of, laid out as if a creature the party does not know of were not there,
+  // so its path and where it stops are those of the same table without that creature (#1456, DEBT T212). One the party does not know of plans on the real map.
   const k = knownTo(s, e);
   // About to run out of breath under the surface: it comes up first.
   const air = surfacing(s, e, k);
@@ -162,7 +164,8 @@ function moveOptions(s, e, opts) {
   return reach;
 }
 
-// Move to the spot that brings it nearest to any foe, if that is nearer than where it stands.
+// Move to the spot that brings it nearest to any foe, if that is nearer than where it stands. For a foe the party knows of, a space where only creatures the party
+// does not know of stand is a spot like any other (`moveOptions`, #1456): it may end there, and the DM is told.
 function approach(s, e, foes) {
   const near = (pos) => Math.min(...foes.map((f) => apartAt(s, e, pos, f, f.pos)));       // between the nearest parts of the two, whatever their size
   let best = null;

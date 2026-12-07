@@ -8,7 +8,7 @@ import { actionProfile, CUBE_AIM_MAX, loadOf, rangeAt, scaleSteps, targetCount, 
 import { apart, apartAt, concealed, footprint, FT, gap, ground, hasColumn, HEADROOM, landing, measure, overlapAt, regionAt, rise, shapeOf, shown, sizeOf, STEP_FREE, STEP_MAX, surfaces, under, unseenAt, unseenCreature, WALL_HEIGHT, waterAt, waterIn } from '../space.js';
 import { SIZES } from '../content/sizes.js';
 import { costAt, difficultAt, inShell, shellsOf, terrainsOf } from '../terrain.js';
-import { knownAs, objectKnown, regionsInSight, sightRule, tileSent, unknown } from '../vision.js';
+import { knownAs, objectKnown, regionsInSight, sightRule, tileSent, unknown, withPartyView } from '../vision.js';
 import { EDITS, lintMap, OVERGROWN_COST } from '../map.js';
 import { hiddenFrom } from '../sight.js';
 import { disperse, freeLeavers, holds, windGauges, windHolds, zonesOf } from '../zones.js';
@@ -378,6 +378,35 @@ export function followingChain(s, e) {
 export const inItsFight = (s, e) => inFight(s, e.id) || (e.bond?.turn === 'none' && !!s.encounter && inFight(s, e.bond.to));
 // Can this creature be aimed at in the fight going on? One in the order can; so can a servant whose master is in it (not a `thing`: the Mage Hand is no creature).
 export const targetable = (s, t) => inFight(s, t.id) || (t.bond?.turn === 'none' && !t.bond.thing && !!s.encounter && inFight(s, t.bond.to));
+// The creatures a mover passes over as if they were not there (#1456): for a creature not of the party that the party knows of, the ids of the living creatures the party does not
+// know of; null for any other mover, or when there are none. The party's own already move on what the party knows (movement.js, `knownWays`), and a creature the party does not know
+// of moves on the real map (nothing of its move is sent). The party's view is worked out once for the lot.
+const unknownTo = (s, e) => {
+  if (!e || e.side === 'party') return null;
+  return withPartyView(s, () => {
+    if (unknown(s, e)) return null;
+    const out = new Set(living(s).filter((o) => o.id !== e.id && unknown(s, o)).map((o) => o.id));
+    return out.size ? out : null;
+  });
+};
+// The DM is told where a creature the party knows of ended a walk sharing the space of creatures the party does not know of (#1456): it went there as if they were not there
+// (`moveOptions`), so the engine leaves it there and the DM settles where each ends up. A note for the DM alone (`partial`), no dice. `lookAround` asks it after each step of a
+// walk; a note for an earlier step of the same walk is taken back, so only where the walk ended is told.
+const SHARED = new WeakSet();
+function sharedSpaceNote(s, ev, who) {
+  const G = gridOf(s.map);
+  for (const e of who) {
+    if (!e?.pos) continue;
+    for (let i = ev.length - 1; i >= 0; i--) if (SHARED.has(ev[i]) && ev[i].actor === e.id) ev.splice(i, 1);
+    if (e.dead || e.side === 'party' || mountOf(s, e)) continue;                   // a rider is where its mount is: the mount's note says it. One that walked into a room not revealed is told of too (it went as known)
+    const pair = partnerOf(s, e), there = living(s).filter((o) => o.id !== e.id && o !== pair && overlapAt(o, o.pos, e, e.pos, G));
+    const lurkers = there.filter((o) => unknown(s, o)), share = sizeOf(e).shares;
+    if (!lurkers.length || (share && there.length < share && there.every((o) => sizeOf(o).shares))) continue;      // a few Tiny creatures may share a space by the rules
+    const n = { type: 'manual', actor: e.id, name: e.name, partial: true, text: `${e.name} ended its move in the space where ${lurkers.map((o) => o.name).join(' and ')} ${lurkers.length === 1 ? 'stands' : 'stand'}, which the party does not know of. The engine moved it as if ${lurkers.length === 1 ? 'that creature were' : 'they were'} not there, so the players learn nothing; the DM settles where each of them ends up.` };
+    SHARED.add(n);
+    ev.push(n);
+  }
+}
 export function moveOptions(s, e, opts = {}) {
   // A rider goes where its mount goes (stage C6a): its ways are the mount's, and `move` sent for it moves the mount.
   const steed = mountOf(s, e);
@@ -397,7 +426,9 @@ export function moveOptions(s, e, opts = {}) {
   // `opts.through`: outside a fight, a party creature may step into the place of one that follows it, directly or down the chain
   // (those walk after it and make room: `march`).
   const giving = opts.through && !fighting ? followingChain(s, e) : null;
-  const map = s.map, G = gridOf(map), B = barriers(map), others = living(s).filter((o) => o.id !== e.id && o !== pair && !giving?.has(o.id));
+  // A creature the party knows of that is not the party's (a foe they are sent) moves as if a creature the party does not know of were not there (#1456, DEBT T212):
+  // its space neither blocks the way nor costs more nor is refused as a place to stop, so where it goes and stops says nothing of one. The DM is told of a shared space (`sharedSpaceNote`).
+  const blind = unknownTo(s, e), map = s.map, G = gridOf(map), B = barriers(map), others = living(s).filter((o) => o.id !== e.id && o !== pair && !giving?.has(o.id) && !blind?.has(o.id));
   // The surfaces of each column are looked up many times over; keep them for the length of this search.
   const columns = new Map(), columnOf = (h) => { const k = h.q * 100003 + h.r; let c = columns.get(k); if (!c) columns.set(k, c = surfaces(map, h)); return c; };
   const walled_ = map.walls.length > 0 || map.objects.length > 0, tiers = map.levels.map((l) => l.z);
@@ -622,6 +653,7 @@ export function lookAround(s, ev, who = living(s), before = null) {
   followLines(s, ev);                              // every way a creature changes place comes through here: a Line that goes with its caster follows it (below)
   freeLeavers(s, ev);                              // a creature that has left a zone's area is freed of what it held it with only while it was in it (`whileIn`, #1194)
   disperse(s, ev);                                 // a strong wind's Line and a gas cloud that have come to overlap: the cloud is dispersed (zones.js, #1398)
+  if (before) sharedSpaceNote(s, ev, who);         // a step of a walk (movement.js `walk` is the one caller that hands `before`): where it ends sharing a space with creatures the party does not know of (#1456)
   who = who.filter((e) => !e.bond?.thing);        // the Mage Hand is no one's eyes (C10)
   if (sightRule(s) !== 'rooms') {
     const seen = regionsInSight(s, who);

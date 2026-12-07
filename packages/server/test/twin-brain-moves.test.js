@@ -1,0 +1,112 @@
+// #1456 (DEBT T212): the monster brain (ai.js) plans a foe's move on the ways the engine offers it, and those avoided every occupied space, so a foe the players are sent whose way ended where a
+// creature they do not know of stands stopped elsewhere than with that creature dead or gone, and players were sent the difference (found by the review of #1449: a flyer stopped a cell short beside
+// a creature on a loft not revealed). Now a foe the party knows of moves as if a creature the party does not know of were not there (engine/world.js `moveOptions`): it may end in its space, and
+// the DM alone is told. Here the foe's turns are played through `aiStep`, as the DM's auto-play plays them, and the party's turns are ended by the DM.
+// The hidden thing is the creature (alive, dead, or nobody) with, for the flyer, the loft it stands on in a room not revealed; the plain world has no loft and burns the creature's id (DEBT T11).
+// Each body asserts its hidden case happened (the foe's way ends in the creature's space in the hidden world) and fails with `moveOptions` counting every creature again.
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { aiStep } from "../../rules/src/ai.js";
+import { current } from "../../rules/src/engine.js";
+import { unknown } from "../../rules/src/vision.js";
+import { twin } from "./twin.js";
+
+const around = (q, r) => [[q, r], [q + 1, r], [q - 1, r], [q, r + 1], [q, r - 1], [q + 1, r - 1], [q - 1, r + 1]];
+const byName = (w, name) => Object.values(w.state.entities).find((e) => e.name === name);
+const key = (h) => `${h.q},${h.r},${h.z ?? 0}`;
+const AWAY = { q: -6, r: 0 };      // outside the arena: a creature spawned here and put in by hand does not join the fight
+const field = (w, wizard) => {
+  const s = w.state;
+  for (const id of Object.keys(s.entities)) if (s.entities[id].side !== "party") delete s.entities[id];
+  const lv = s.map.levels[0];
+  for (const k of Object.keys(lv.tiles)) lv.tiles[k] = { t: "grass" };
+  s.map.walls = [];
+  s.map.objects = [];
+  s.map.regions.push({ id: "yard", name: "Yard", level: lv.id, hexes: ["5,0", "6,0", "4,0", "3,0", "2,0", "5,1", "4,1", "3,1", "5,-1", "6,-1"], revealed: true });
+  w.must({ type: "setting", key: "autoEngage", value: false });
+  for (const [id, to] of [["wizard", wizard], ["fighter", { q: -5, r: 5 }], ["rogue", { q: -4, r: 4 }], ["cleric", { q: -3, r: 1 }]]) w.must({ type: "place", actor: id, to });
+  for (const id of ["wizard", "fighter", "rogue", "cleric"]) s.entities[id].owner = w.ids.Pat, s.entities[id].ownerName = "Pat";
+};
+// The foe the party sees: `monster` at 7,-1, `z` feet up.
+const foe = (monster, z) => (w) => {
+  w.must({ type: "spawn", monster, at: { q: 7, r: -1 }, name: "Wing" });
+  byName(w, "Wing").pos = { q: 7, r: -1, z };
+};
+// The creature the party does not know of at `at` (`who`: "alive", "dead", "nobody"): on a loft 8 feet up over the cells round 5,0 in a room not revealed (`loft`), or on open ground hidden by the DM.
+const lurker = (who, at, loft) => (w) => {
+  const s = w.state;
+  if (loft) {
+    const tiles = {};
+    for (const [q, r] of around(5, 0)) tiles[`${q},${r}`] = { t: "stone" };
+    s.map.levels.push({ id: "loft", name: "Loft", z: 8, tiles });
+    s.map.regions.push({ id: "loftroom", name: "Loft", level: "loft", hexes: Object.keys(tiles), revealed: false });
+  }
+  w.must({ type: "spawn", monster: "goblin-warrior", at: AWAY, name: "Lurker", hidden: true });
+  const o = byName(w, "Lurker");
+  o.pos = { ...at };
+  if (loft) delete o.hidden;      // the room not revealed is what hides it
+  if (who === "dead") { o.hp = 0; o.dead = true; }
+  if (who === "nobody") delete s.entities[o.id];
+  else assert.ok(unknown(s, o) && !s.encounter?.order.some((x) => x.id === o.id), "the party does not know of it, and it is not in a fight");
+};
+const burn = (w) => { w.must({ type: "spawn", monster: "goblin-warrior", at: AWAY, name: "Lurker", hidden: true }); delete w.state.entities[byName(w, "Lurker").id]; };
+const check = { by: "Pat", act: { type: "check", actor: "wizard", skill: "athletics" } };
+// One turn's step: the brain's action for a foe (the DM's auto-play sends it), the DM's end of turn for a party creature, as the client's auto-play does.
+const brain = {
+  by: "dm", allowError: true,
+  act: (w) => {
+    const s = w.state, id = s.encounter ? current(s) : null;
+    if (!id) return { type: "check", actor: "wizard", skill: "athletics" };
+    return (s.entities[id].side === "party" ? null : aiStep(s, id)) ?? { type: "endTurn", actor: id };
+  },
+};
+// Where the foe stood after each step, and the notes the DM was told: kept in both worlds (a step that only reads).
+const track = (w) => { (w.where ??= []).push(key(byName(w, "Wing").pos)); };
+const turns = (n) => Array.from({ length: n }, () => [brain, track]).flat();
+const WHO = ["alive", "dead", "nobody"];
+const told = (world) => JSON.stringify(world.raw.dm).match(/Wing ended its move in the space where Lurker stands/g)?.length ?? 0;      // in the DM's events, sync and to-do tray
+function happened(res, who, at) {
+  const s = res.hidden.w.state, o = byName(res.hidden.w, "Lurker");
+  if (who === "nobody") assert.equal(o, undefined);
+  else assert.ok(o && key(o.pos) === key(at) && (who === "dead" ? o.dead : o.hp === o.maxHp) && unknown(s, o), "the creature is where it was put, untouched and unknown");
+  assert.ok(res.hidden.w.where.includes(key(at)), "the hidden case happened: the foe's way ended in the creature's space");
+  assert.deepEqual(res.hidden.w.where, res.plain.w.where, "the foe went where it goes with no such creature");
+  assert.equal(told(res.hidden) > 0, who === "alive", "the DM is told of a shared space, only with the creature there alive");
+  assert.equal(told(res.plain), 0);
+  assert.ok(!JSON.stringify(res.hidden.raw.Pat).includes("Lurker"), "Pat is told nothing of the creature");
+}
+// The foe attacked after its move, so the dice drawn after it are compared too (the check Pat rolls last compares them in every body).
+const struck = (res) => { const id = byName(res.hidden.w, "Wing").id; assert.ok(res.hidden.raw.Pat.some((m) => (m.events ?? []).some((e) => e.type === "attack" && e.actor === id)), "the foe attacked after it moved"); };
+
+// A flying sword the party sees, 18 feet up, flies at the wizard; its way ends on the loft's cell 5,-1, where the goblin stands. Two rounds, so its attacks' dice come after.
+for (const who of WHO) test(`a seen flyer played by the brain ends its way where a creature on a loft not revealed stands (${who}), as with no loft`, () => {
+  const at = { q: 5, r: -1, z: 8 };
+  const res = twin({
+    players: ["Pat"],
+    setup(w) { field(w, { q: 3, r: 0 }); foe("animated-flying-sword", 18)(w); w.putIn(); },
+    steps: [
+      check,
+      { by: "dm", act: { type: "startEncounter", center: { q: 4, r: 0 }, radius: 7 } },
+      ...turns(11),
+      check,
+    ],
+  }, { hide: lurker(who, at, true), plain: burn });
+  happened(res, who, at);
+});
+
+// A goblin the party sees walks at the wizard on open ground; its way ends where a creature the DM put in, hidden, during the fight stands.
+for (const who of WHO) test(`a seen walker played by the brain ends its way where a creature the DM hid stands (${who}), as with none there`, () => {
+  const at = { q: 3, r: 0, z: 0 };
+  const res = twin({
+    players: ["Pat"],
+    setup(w) { field(w, { q: 2, r: 1 }); foe("goblin-warrior", 0)(w); },
+    steps: [
+      check,
+      { by: "dm", act: { type: "startEncounter", center: { q: 4, r: 0 }, radius: 7 } },
+      ...turns(11),
+      check,
+    ],
+  }, { hide: lurker(who, at, false), plain: burn, at: 2 });
+  happened(res, who, at);
+  struck(res);
+});
