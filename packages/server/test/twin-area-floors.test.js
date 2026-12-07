@@ -7,6 +7,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { current } from "../../rules/src/engine.js";
 import { unknown } from "../../rules/src/vision.js";
+import { view } from "../../rules/src/view.js";
 import { twin } from "./twin.js";
 
 const SLOTS = { 1: 4, 2: 4, 3: 4, 4: 4, 5: 4 };
@@ -129,7 +130,7 @@ for (const [where, cells, at] of [["on", OVER, { q: 5, r: 0 }], ["beside", BESID
 }
 
 // `rooms`, a zone's save. Pat's wizard lays a Zone of Truth at the point; the fighter is then put on the ground under the loft, 5 feet from the point's column and within the Sphere, and its turn comes.
-// The loft is beside the point, not under it (a zone whose point is on a level not sent is not drawn at all: DEBT T202, issue #1441, the first `todo` twin at the end). Fails with `holds` on the real map, where the fighter is
+// The loft is beside the point, not under it (a zone whose point is on a level not sent was not drawn at all until #1441: the zone twins at the end). Fails with `holds` on the real map, where the fighter is
 // put: the plain world's fighter saves and the hidden world's does not.
 for (const who of WHO) {
   test(`a zone's save under rooms: a party creature under a loft not revealed (${who} on it), beside the point of a Zone of Truth, saves as with no loft`, () => {
@@ -296,39 +297,60 @@ for (const who of WHO) {
   });
 }
 
-// DEBT T202 (issue #1441): what #1440 could not close, in files it may not touch (the two `todo` twins below). (1) A zone whose point of origin is ON a level players are not sent is not drawn for them at all: view-zones.js `zoneLevel` reads the level
-// under the origin on the real map (`under`), finds the loft, and cuts the zone's cells to the cells sent of that level, which are none; with no loft the level is the ground and the zone is drawn
-// (`patch.effects[0].zone`, at the cast). The saves under it are the same in both worlds since #1440.
-test("a Zone of Truth at a point on a loft not revealed is drawn for the players as at a point in the air", { todo: "#1441 (DEBT T202 (1)): view-zones.js reads the level of a zone's origin on the real map" }, () => {
-  twin({
-    players: ["Pat"],
-    setup(w) { fightField(w, null, ["zone-of-truth"]); w.putIn(); },
-    steps: [
-      { by: "Pat", act: { type: "cast", actor: "wizard", spell: "zone-of-truth", slot: 2, hex: POINT }, allowError: true },
-      check,
-    ],
-  }, { hide: loftWith(OVER, { q: 5, r: 0 }, "nobody"), plain: burn });
-});
+// ---- #1441 (DEBT T202): what tells of a level players are not sent, past the readers of #1440 ----
+// (1) A zone whose point of origin is ON a level players are not sent was not drawn for them at all: view-zones.js `zoneLevel` read the level under the origin on the real map (`under`), found the loft, and
+// cut the zone's cells to the cells sent of that level, which are none; with no loft the level is the ground and the zone is drawn (`patch.effects[0].zone`, at the cast). Now the level is read on the tiles
+// players are sent (space.js `sentUnder`), as the engine reads the zone's floors: the ground. Fails at the cast with `zoneLevel` back on `under`.
+const PAT = (w) => ({ role: "player", userId: w.ids.Pat });
+for (const who of WHO) {
+  test(`a Zone of Truth at a point on a loft not revealed (${who} on it) is drawn for the players as at a point in the air`, () => {
+    const res = twin({
+      players: ["Pat"],
+      setup(w) { fightField(w, null, ["zone-of-truth"]); w.putIn(); },
+      steps: [
+        { by: "Pat", act: { type: "cast", actor: "wizard", spell: "zone-of-truth", slot: 2, hex: POINT }, allowError: true },
+        check,
+      ],
+    }, { hide: loftWith(OVER, { q: 5, r: 0 }, who), plain: burn });
+    happened(res, who);
+    for (const world of [res.hidden, res.plain]) {
+      const zone = view(world.w.state, PAT(world.w)).effects.find((x) => x.spell === "zone-of-truth")?.zone;
+      assert.ok(zone?.hexes.includes("5,0") && zone.hexes.includes("4,1"), "the zone is drawn on the ground under the point in both worlds");
+    }
+    assert.equal(toldDm(res, /^Zone of Truth: part of its area lies under or over ground the party has not made out \(Loft\)/).length, 1, "the DM alone is told, once, at the cast");
+  });
+}
 
-// DEBT T202 (2) (issue #1441), under the `light` sight rule with the ground dark and nobody carrying a light: Pat's wizard casts Daylight at the point. sight.js reads the floor between a light and a place on the real
-// map, so in the hidden world the ground under the loft is not lit by the Daylight and not made out (`map.seen`: 540 tiles against 547), and Pat is sent less of it: the twin first differs in the cells of
-// the `cast` event Pat is sent (362 against 369, the loft's seven columns; the DM is sent 369 in both), then in the ground. Not a reader #1440 changed (terrain.js `inside` does not judge a spell's light),
-// and so before #1433.
-test("Daylight at a point on a loft not revealed, over dark ground under the light sight rule, is sent the same as at a point in the air", { todo: "#1441 (DEBT T202 (2)): sight.js reads the floor between a spell's light and a place on the real map" }, () => {
-  twin({
-    players: ["Pat"],
-    setup(w) {
-      field(w);
-      const s = w.state;
-      s.map.levels[0].light = "dark";
-      w.must({ type: "setting", key: "sight", value: "light" });
-      for (const id of ["wizard", "fighter", "rogue", "cleric"]) { delete s.entities[id].light; s.entities[id].senses = {}; }
-      s.entities.wizard.spells.push("daylight");
-      w.putIn();
-    },
-    steps: [
-      { by: "Pat", act: { type: "cast", actor: "wizard", spell: "daylight", slot: 3, hex: POINT }, allowError: true },
-      check,
-    ],
-  }, { hide: loftWith(OVER, { q: 5, r: 0 }, "nobody"), plain: burn });
-});
+// (2) Under the `light` sight rule with the ground dark and nobody carrying a light, Pat's wizard casts Daylight at the point. sight.js read the floor between a light and a place on the real map, so in the
+// hidden world the ground under the loft was not lit by the Daylight and not made out (`map.seen`: 540 tiles against 547), and Pat was sent less of it: the twin first differed in the cells of the `cast`
+// event Pat is sent (362 against 369, the loft's seven columns; the DM is sent 369 in both), then in the ground. Now a lit sphere of the party's reads the floor as players are sent the ground
+// (sight.js `shine`, space.js `areaCut`). Fails at the cast without that reading.
+for (const who of WHO) {
+  test(`Daylight at a point on a loft not revealed (${who} on it), over dark ground under the light sight rule, is sent the same as at a point in the air`, () => {
+    const res = twin({
+      players: ["Pat"],
+      setup(w) {
+        field(w);
+        const s = w.state;
+        s.map.levels[0].light = "dark";
+        w.must({ type: "setting", key: "sight", value: "light" });
+        for (const id of ["wizard", "fighter", "rogue", "cleric"]) { delete s.entities[id].light; s.entities[id].senses = {}; }
+        s.entities.wizard.spells.push("daylight");
+        w.putIn();
+      },
+      steps: [
+        { by: "Pat", act: { type: "cast", actor: "wizard", spell: "daylight", slot: 3, hex: POINT }, allowError: true },
+        check,
+      ],
+    }, { hide: loftWith(OVER, { q: 5, r: 0 }, who), plain: burn });
+    happened(res, who);
+    for (const world of [res.hidden, res.plain]) {
+      const s = world.w.state, ground = s.map.levels[0].id;
+      assert.ok(s.effects.some((x) => x.spell === "daylight"), "the Daylight was laid");
+      assert.ok(OVER.every(([q, r]) => s.map.seen.tiles[ground].includes(`${q},${r}`)), "and the ground under the point is lit and made out in both worlds");
+    }
+    assert.ok(!res.hidden.w.state.map.seen.tiles.loft, "the loft itself is never made out");
+    // The DM alone is told at the cast (#1440 `unsentFloors`; it names the ground too, which under `light` is not made out round the point in either world: DEBT T204).
+    assert.equal(toldDm(res, /^Daylight: part of its area lies under or over ground the party has not made out \(Ground, Loft\)/).length, 1, "the DM alone is told of the loft, once, at the cast");
+  });
+}

@@ -50,15 +50,23 @@ test("a zone whose origin has no height is judged by the column, as it was", () 
   assert.deepEqual(sentZone(s)?.hexes, HEXES);
 });
 
+// #1441 (DEBT T202 (1)) changed the case on a level not revealed: the level is read on the tiles players are sent (space.js `sentUnder`), so the zone of a party caster whose creature stands on the loft
+// not revealed is drawn on the revealed floor under it, as it is with the creature in the air there; a zone that is not the party's keeps the real map there and is not sent, as before.
 test("a follower is judged where its creature is (under rooms: the loft is not revealed)", () => {
   const s = tower("rooms");
   const hexes = []; for (let q = -2; q <= 8; q++) for (let r = -2; r <= 2; r++) hexes.push(`${q},${r}`);
   s.map.regions.push({ id: "gr", name: "Hall", level: "g", hexes, revealed: true }, { id: "ur", name: "Loft", level: "up", hexes, revealed: false });
   const fx = startEffect(s, { name: "Spirit Guardians", spell: "spirit-guardians", source: "wizard", conc: true, duration: "1 minute", level: 3 });
   fx.zone = { area: { shape: "emanation", size: 15 }, on: ["enter", "turnEnd"], follows: "gob", spare: [], steps: [], src: { name: "Spirit Guardians" }, last: {} };
-  assert.ok(sentZone(s), "the goblin stands on the revealed floor");
+  const ground = sentZone(s)?.hexes;
+  assert.ok(ground?.length, "the goblin stands on the revealed floor");
   s.entities.gob.pos = { q: 3, r: 0, z: 10 };
-  assert.equal(sentZone(s), undefined, "on the unrevealed loft its zone is not sent, though the columns below are revealed");
+  assert.deepEqual(sentZone(s)?.hexes, ground, "on the unrevealed loft its zone (the party's) is drawn on the revealed floor under it, as with the goblin flying there");
+  s.entities.foe = { id: "foe", name: "Cultist", side: "foe", pos: { q: -2, r: 0, z: 0 }, hp: 9, hpMax: 9, speed: 30, ac: 12, size: "medium", conditions: [], abilities: { str: 10, dex: 10, con: 10, int: 10, wis: 10, cha: 10 } };
+  fx.source = "foe";
+  assert.equal(sentZone(s), undefined, "a zone not the party's, round a creature on the unrevealed loft, is not sent, though the columns below are revealed");
+  s.entities.gob.pos = { q: 3, r: 0, z: 0 };
+  assert.ok(sentZone(s), "on the revealed floor it is");
 });
 
 test("a zone across both floors keeps only the cells seen on its own level: the cells are those of its origin's floor", () => {
@@ -73,10 +81,17 @@ test("under rooms only a revealed region on the zone's own level counts", () => 
   const s = tower("rooms");
   const hexes = []; for (let q = -2; q <= 8; q++) for (let r = -2; r <= 2; r++) hexes.push(`${q},${r}`);
   s.map.regions.push({ id: "gr", name: "Hall", level: "g", hexes, revealed: true }, { id: "ur", name: "Loft", level: "up", hexes, revealed: false });
-  zoneAt(s, 10);
-  assert.equal(sentZone(s), undefined, "the loft is not revealed");
+  const fx = zoneAt(s, 10);
+  // #1441 (DEBT T202 (1)): a zone of the party's whose point is on the loft not revealed is drawn on the revealed floor under it (its level read on the tiles sent, space.js `sentUnder`), as at a point in
+  // the air; one that is not the party's keeps the loft and is not sent, as before.
+  assert.deepEqual(sentZone(s)?.hexes, HEXES, "the loft is not revealed: the party's zone is drawn on the floor under it");
+  s.entities.foe = { id: "foe", name: "Cultist", side: "foe", pos: { q: -2, r: 0, z: 0 }, hp: 9, hpMax: 9, speed: 30, ac: 12, size: "medium", conditions: [], abilities: { str: 10, dex: 10, con: 10, int: 10, wis: 10, cha: 10 } };
+  fx.source = "foe";
+  assert.equal(sentZone(s), undefined, "the loft is not revealed: a foe's zone on it is not sent");
   s.map.regions.find((r) => r.id === "ur").revealed = true;
   assert.deepEqual(sentZone(s)?.hexes, HEXES, "revealed");
+  fx.source = "wizard";
+  assert.deepEqual(sentZone(s)?.hexes, HEXES, "revealed, the party's too");
 });
 
 test("a pack's body is cut on the zone's level too", () => {
@@ -95,4 +110,17 @@ test("zoneMoved: the ends are judged on the zone's level", () => {
   assert.equal(sent().length, 1, "on the floor they see");
   fx.zone.origin.z = 10;
   assert.equal(sent().length, 0, "on the loft: nothing");
+});
+
+// #1441 (DEBT T202 (1)): view-events.js names a zone's level by its origin alone (`zoneLevel(state, pos)`); the zone is found by that record, so a moved zone's ends are judged as its cells are.
+test("zoneMoved under rooms: the ends of a zone on a loft not revealed are judged as its cells (the party's on the floor under it; a foe's not at all)", () => {
+  const s = tower("rooms");
+  const hexes = []; for (let q = -2; q <= 8; q++) for (let r = -2; r <= 2; r++) hexes.push(`${q},${r}`);
+  s.map.regions.push({ id: "gr", name: "Hall", level: "g", hexes, revealed: true }, { id: "ur", name: "Loft", level: "up", hexes, revealed: false });
+  const fx = zoneAt(s, 10);
+  const sent = () => viewEvents([{ type: "zoneMoved", fx: fx.id, name: "Moonbeam", by: "wizard", from: { q: 3, r: 0 }, to: { q: 4, r: 0 } }], s, ANA).filter((e) => e.type === "zoneMoved");
+  assert.deepEqual(sent().map((e) => [e.from, e.to]), [[{ q: 3, r: 0 }, { q: 4, r: 0 }]], "the party's: both ends, on the revealed floor");
+  s.entities.foe = { id: "foe", name: "Cultist", side: "foe", pos: { q: -2, r: 0, z: 0 }, hp: 9, hpMax: 9, speed: 30, ac: 12, size: "medium", conditions: [], abilities: { str: 10, dex: 10, con: 10, int: 10, wis: 10, cha: 10 } };
+  fx.source = "foe";
+  assert.equal(sent().length, 0, "a foe's: not sent");
 });

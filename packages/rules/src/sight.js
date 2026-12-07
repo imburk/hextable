@@ -1,7 +1,7 @@
 // Sight: line of sight and cover, worked out on hexes from the centre and the corners, and light.
 // Design: docs/specs/sight.md, decisions 1 to 3.
 import { gridOf, col } from './grid.js';
-import { FT, WALL_HEIGHT, apart, floorBetween, footprint, gap, regionAt, shapeOf, under } from './space.js';
+import { FT, WALL_HEIGHT, allSent, apart, areaCut, cutOff, floorBetween, footprint, gap, regionAt, shapeOf, under } from './space.js';
 import { barriers, objectBlocks, objectDef, objectSegment } from './walls.js';
 import { denied, has, immuneTo, modifiers, sensesOf } from './modifiers.js';
 import { darkAt, gasWalls, obscuredAt, terrainsOf } from './terrain.js';
@@ -39,14 +39,15 @@ const MEMO_MAX = 200000;                                   // lines kept per map
 // `low` says whether a rail or low wall lies on the way to the centre.
 // With `what` = 'sight' the lines are stopped by whatever blocks sight alone (a curtain too, a
 // window or a rail not): that is seeing, where 'both' is reaching.
-export function sightline(map, a, b, what = 'both') {
+// `floors` false reads no floor between the two, only what stands on the way (a spell's light through a level players are not sent: `shine`).
+export function sightline(map, a, b, what = 'both', floors = true) {
   const B = barriers(map), G = gridOf(map);
   let had = memo.get(map);
   if (!had || had.sig !== B.sig || had.at.size > MEMO_MAX) memo.set(map, had = { sig: B.sig, at: new Map() });
-  const k = `${what}|${a.q},${a.r},${a.z}|${b.q},${b.r},${b.z}`;
+  const k = `${floors ? what : `~${what}`}|${a.q},${a.r},${a.z}|${b.q},${b.r},${b.z}`;
   let v = had.at.get(k);
   if (v) return v;
-  if (floorBetween(map, a, b)) v = { centre: false, corners: 0, low: false };
+  if (floors && floorBetween(map, a, b)) v = { centre: false, corners: 0, low: false };
   else if (a.q === b.q && a.r === b.r) v = { centre: true, corners: CORNERS[G.kind], low: false };
   else {
     const p = G.center(a), c = G.center(b);
@@ -297,7 +298,8 @@ export function lightSources(s, { party = false } = {}) {
   // A lasting spell's lit sphere (Daylight: terrain.js, `terrain.light`): Bright Light throughout the sphere, Dim Light that far beyond, held at the point it was laid out round.
   // Unlike a zone, a terrain effect is not sent to players when its caster is hidden from them (view.js `viewEffects` sends an effect that is not theirs only for its `zone`, and Daylight has none), so for the party's view the sphere of a hidden caster is left out as well:
   // lighting its cells would tell them it is there (#1273). The engine's own judgements keep it.
-  for (const fx of terrainsOf(s)) if ((fx.terrain.light || fx.terrain.bright) && !(party && s.entities[fx.source]?.hidden && s.entities[fx.source].side !== 'party')) out.push({ pos: fx.terrain.origin, bright: fx.terrain.area.size, dim: fx.terrain.light ?? 0, fx: fx.id });
+  // `ours`: the sphere is the party's (its caster is of the party), so the floors between its point and a place are read as players are sent the ground (`shine`, #1441).
+  for (const fx of terrainsOf(s)) if ((fx.terrain.light || fx.terrain.bright) && !(party && s.entities[fx.source]?.hidden && s.entities[fx.source].side !== 'party')) out.push({ pos: fx.terrain.origin, bright: fx.terrain.area.size, dim: fx.terrain.light ?? 0, fx: fx.id, ...(s.entities[fx.source]?.side === 'party' ? { ours: true } : {}) });
   // A lasting zone that sheds light (Flaming Sphere, `zone.light`, kept on the effect as `glow`): from where it lies now. The zone itself is sent to players whenever they see its cells (view.js `zoneRecord`), so its light is physical like any other:
   // it lights the same cells whoever cast it, a creature the DM keeps hidden included. Nothing here names the caster.
   for (const fx of s.effects ?? []) if (fx.glow && fx.zone?.origin) out.push({ pos: fx.zone.origin, bright: fx.glow.bright, dim: fx.glow.dim, fx: fx.id });
@@ -317,8 +319,15 @@ function shine(s, src, pos) {
   if (!per) had.per.set(sk, per = new Map());
   let v = per.get(pk);
   if (v === undefined) per.set(pk, v = !inView(s.map, src.pos, pos) ? 0 : src.bright > 0 && d <= src.bright ? 2 : 1);
+  // A lit sphere of the party's (Daylight) is an area laid at a point its player chose: a level players are not sent is no floor to it, as it is none to the party's other areas (#1441, DEBT T202;
+  // space.js `areaCut`, "Build note: a level not sent is no floor to what players are sent"). Where the real map has a floor between the point and the place that the ground players are sent lacks, the
+  // place is lit as far as nothing else stands in the way: so a sphere on a loft in a room not revealed lights the ground under it, as a sphere in the air there would. Not kept with `v`: what players are
+  // sent changes without the walls changing. Asked only where the real map lights nothing, so a map whose every tile is sent, and every other light, are as they were.
+  if (v === 0 && src.ours && !allSent(s) && cutOff(s.map, pos, src.pos) && !areaCut(s, pos, src.pos, true) && pastFloors(s.map, src.pos, pos)) return src.bright > 0 && d <= src.bright ? 2 : 1;
   return v;
 }
+// Can anything at one position see the other past whatever blocks sight on the way, any floor between them aside? `inView` without the floor (`shine`).
+const pastFloors = (map, a, b) => { const ab = sightline(map, a, b, 'sight', false); if (ab.centre || ab.corners > 0) return true; const ba = sightline(map, b, a, 'sight', false); return ba.centre || ba.corners > 0; };
 // How light it is at a position: 'bright', 'dim' or 'dark'. `sources` may be passed in when many
 // places are asked about at once.
 export function lightAt(s, pos, sources = lightSources(s)) {
