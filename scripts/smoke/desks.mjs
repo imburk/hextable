@@ -18,17 +18,7 @@ async function host(page, url, name) {
   return codeOf(page);
 }
 
-// #1419: a fresh browser context has no cached Google Fonts, and the stylesheet in index.html's head holds back every module script (so `#lobby` stays hidden)
-// until it answers; on a loaded CI runner that took past `open`'s 5 s (seating failed twice). Nothing here is about fonts, so every context this pass makes answers them locally.
-const withLocalFonts = (browser) => ({ newContext: async (...a) => {
-  const c = await browser.newContext(...a);
-  await c.route('https://fonts.googleapis.com/**', (r) => r.fulfill({ status: 200, contentType: 'text/css', body: '' }));
-  await c.route('https://fonts.gstatic.com/**', (r) => r.fulfill({ status: 204, body: '' }));
-  return c;
-} });
-
-export default async function desks(realBrowser, url) {
-  const browser = withLocalFonts(realBrowser);
+export default async function desks(browser, url) {
   for (const [label, vp, touch] of [['desktop', { width: 1280, height: 800 }, false], ['phone', { width: 390, height: 844 }, true]]) {
     await scenario(`desks: ${label}: host, open from My tables in a fresh window, two windows at two tables`, async (run) => {
       const ctx = await browser.newContext({ viewport: vp, ...(touch && { hasTouch: true, isMobile: true }) });
