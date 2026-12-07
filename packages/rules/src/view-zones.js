@@ -4,7 +4,7 @@ import { boxOf, gridOf, col, parse, squareAround } from './grid.js';
 import { conditionDef } from './modifiers.js';
 import { glyphKnown } from './durations.js';
 import { DAMAGE_TYPES } from './content/schema.js';
-import { FT, footprint, surfaces, under } from './space.js';
+import { FT, footprint, sentUnder, surfaces } from './space.js';
 import { sightRule } from './vision.js';
 import { ZONE_AREA_FIELDS, ZONE_FIELDS } from './view-fields.js';
 import { classify, hiddenIds, scrub } from './view-seen.js';
@@ -92,11 +92,17 @@ function zoneLook(steps) {
   return walk(steps);
 }
 
-// The level a zone is on (#1306): a fixed zone's origin has a height, `under` names the level it is on; a follower is where its creature is. Undefined where none can be read (no origin or height): then its cells are judged by column, as `seenCols`.
-function zoneLevel(state, pos) {
+// The level a zone is on (#1306): a fixed zone's origin has a height, the surface under it names the level it is on; a follower is where its creature is. Undefined where none can be read (no origin or
+// height, or no tile players are sent under it): then its cells are judged by column, as `seenCols`.
+// The surface is read on the tiles players are sent (#1441, DEBT T202; space.js `sentUnder`), as the engine reads the zone's floors (`areaCut`): a zone of the party's whose point is on a level they are not
+// sent (a loft in a room not revealed) is drawn on the level under it that they are sent, as it is at a point in the air, and it holds a party creature there as it is drawn. A zone that is not the party's
+// whose point stands on a tile not sent keeps that tile's level, as it keeps its floor. `fx` is the zone's effect; view-events.js names only the position (the record the state holds: the zone's origin, or
+// the place of the creature it follows), and the effect is found by it (`zoneAt`).
+function zoneLevel(state, pos, fx = zoneAt(state, pos)) {
   if (!pos || pos.z === undefined) return undefined;
-  return under(state.map, pos)?.level.id;
+  return sentUnder(state, pos, !!fx && state.entities[fx.source]?.side === 'party')?.level.id;
 }
+const zoneAt = (state, pos) => (pos ? (state.effects ?? []).find((x) => x.zone && (x.zone.origin === pos || (!!x.zone.follows && state.entities[x.zone.follows]?.pos === pos))) : undefined);
 
 // The record a player is sent of a zone, or null where none is. Its cells are cut to those sent of the map on the zone's own level (`seenOn`). A zone that spans levels (a tall cylinder or sphere across a floor) keeps only the cells seen on the level of its origin (or creature): conservative, it may send less than the party sees of it, never more (DEBT T162).
 function zoneRecord(state, fx) {
@@ -112,8 +118,8 @@ function zoneRecord(state, fx) {
     if (!c || c.dead || classify(state, z.follows) === 'hidden') return null;
     cells = emanationCells(state, c, z.area.size);
     origin = { q: c.pos.q, r: c.pos.r, z: c.pos.z ?? 0 };
-    level = zoneLevel(state, origin);
-  } else { cells = z.hexes ?? []; origin = z.origin; level = zoneLevel(state, origin); }
+    level = zoneLevel(state, origin, fx);
+  } else { cells = z.hexes ?? []; origin = z.origin; level = zoneLevel(state, origin, fx); }
   const seen = { has: (k) => seenOn(state, level, parse(k)) };
   const hexes = cells.filter((k) => seen.has(k)), whole = hexes.length === cells.length;
   if (!hexes.length) return null;

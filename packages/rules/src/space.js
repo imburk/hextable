@@ -106,7 +106,10 @@ export function allTiles(map) {
 
 // The surface under a position: what it stands on, or the nearest one below it if it is in the air.
 export function under(map, pos) {
-  const column = surfaces(map, pos), z = pos.z ?? 0;
+  return underIn(surfaces(map, pos), pos.z ?? 0);
+}
+// `under` on the surfaces already read of a column (`sentUnder` reads only those players are sent).
+function underIn(column, z) {
   const wet = column.length && column.some((sf) => sf.z > z) ? waterIn(column, z) : null;
   if (wet) return wet;                                      // in the water below its surface: the water is what it is in
   let best = null;
@@ -182,6 +185,17 @@ export function areaCut(s, pos, origin, ours = false, who = null) {
   if (on && who?.side !== 'party') { const r = by?.get(`${own}|${k}`); if (r && !r.revealed) return cutOffIn(map, pos, origin, columnP, columnO); }
   const sentP = columnP.filter((sf) => sf.level.id === own || sentIn(s, by, sf.level.id, k));
   return cutOffIn(map, pos, origin, sentP, ko === k ? sentP : columnO.filter((sf) => sentIn(s, by, sf.level.id, ko)));
+}
+// The surface under a lasting area's point of origin as players are sent the ground (#1441, DEBT T202): `under` on the tiles players are sent, so a level they are not sent (a loft in a room not
+// revealed; under `light`, a tile never made out) is not the level the area is drawn on, and the level under it that they are sent is. Undefined where no tile sent lies under the point. As `areaCut`
+// reads the floors, an area that is not the party's (`ours` false) whose point stands on a tile players are not sent keeps the real map: it stops at that tile's floor, and is drawn on its level.
+// view-zones.js `zoneLevel` reads it for the cells of a zone players are sent.
+export function sentUnder(s, pos, ours = false) {
+  const map = s.map;
+  if (allSent(s)) return under(map, pos);
+  const column = surfaces(map, pos), z = pos.z ?? 0, k = col(pos), by = map.regions?.length ? regionsBy(map) : null;
+  if (!ours) { const at = standsOn(column, z); if (at && !sentIn(s, by, at.level.id, k)) return underIn(column, z); }
+  return underIn(column.filter((sf) => sentIn(s, by, sf.level.id, k)), z);
 }
 // The same test between two points of two areas (a Gust of Wind's band and a cloud's centre: zones.js `bandReaches`), both settled: on the tiles players are sent when either area is the party's, else on the real map.
 export const sentCounts = (s) => { const by = s.map.regions?.length ? regionsBy(s.map) : null; return (sf, h) => sentIn(s, by, sf.level.id, col(h)); };
