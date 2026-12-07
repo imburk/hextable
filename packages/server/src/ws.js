@@ -150,6 +150,10 @@ export function acceptWebSocket(req, socket, { maxPayload = 256 * 1024, maxBackl
       if (!conn.open) return;
     }
   });
+  // A peer that sends a FIN and no close frame has gone away (T179): the HTTP server's sockets allow half-open, so without this
+  // nothing runs until a write fails, and an idle connection keeps its place in its address's count for as long as the server runs.
+  // After our own close (`farewell`) the peer's FIN is what we were waiting for, and the socket closes by itself.
+  socket.on("end", () => { if (conn.open) shut(); });
   socket.on("close", () => { if (conn.open) shut(); else finish(); });
   socket.on("error", () => { shut(); socket.destroy(); });
   return conn;

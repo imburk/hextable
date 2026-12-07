@@ -51,7 +51,7 @@ SHA-256 of each seat token that seats the member, never a token, so a copy of th
 and the file routes hash the token they are shown and compare hashes in constant time. While it runs the server remembers the token it
 last made for a member or was last shown, to put in a `welcome`; it is in memory only. A save written before this change holds
 `token` itself: when the table is next read its tokens are hashed, the members resume with the tokens they have, and the save is
-written again without them within a second. A table that is never read again (and any backup made before) keeps the old form.
+written again without them within a second. A table that is never read again (and any backup made before) keeps the old form. To hash every old save at once, stop the server and run `node scripts/hash-seat-tokens.mjs [DATA_DIR]` (the folder as the argument, else `DATA_DIR`, else `./data`): it lists the saves, archived ones included, that still hold a token and changes nothing; the same with `--write` rewrites them (temporary file and rename, the file's time kept; the seats resume with the tokens they have). It leaves backups alone: they age out with `BACKUP_KEEP`.
 `open` seats a DM without being shown a token. If the server holds none then (the table was read from its save and no DM has resumed
 since), that device is given a token of its own and the ones other devices hold keep working: a DM seat has at most 8, and the one
 unused longest goes first. A sign-out replaces them all, as before.
