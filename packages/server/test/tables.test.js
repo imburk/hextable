@@ -1277,7 +1277,7 @@ test("an action that throws part way through leaves the table's game exactly as 
   const t = tables.get(code);
   const before = JSON.stringify(t.state);
   // advanceTime moves the clock, then the record is written; make writing it fail.
-  t.state.timeline.push = () => { throw new TypeError("disk on fire"); };
+  Object.defineProperty(t.state.timeline, "push", { value: () => { throw new TypeError("disk on fire"); }, configurable: true });
   dm.say({ t: "act", action: { type: "advanceTime", minutes: 60 } });
   assert.equal(dm.last("error").error, "The table couldn't make sense of that action.");
   delete t.state.timeline.push;

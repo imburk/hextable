@@ -62,7 +62,7 @@ test("an engine crash writes a bundle with the scrubbed action, role, member id,
   const code = got.find((m) => m.t === "welcome").code;
   session.receive({ t: "act", action: { type: "advanceTime", minutes: 10 } });
   const t = tables.get(code);
-  t.state.timeline.push = () => { throw new TypeError("disk on fire"); };
+  Object.defineProperty(t.state.timeline, "push", { value: () => { throw new TypeError("disk on fire"); }, configurable: true });
   const lines = []; const real = console.error; console.error = (...a) => lines.push(a.join(" "));
   try { session.receive({ t: "act", action: { type: "advanceTime", minutes: 60, note: SECRET + "z".repeat(400) } }); } finally { console.error = real; }
   await journal.idle();
@@ -100,7 +100,7 @@ test("a bundle that cannot be written never changes the answer or the log line",
   const got = [];
   const session = tables.connect({ send: (m) => got.push(JSON.parse(JSON.stringify(m))) });
   session.receive({ t: "host", name: "Dana" });
-  tables.get(got.find((m) => m.t === "welcome").code).state.timeline.push = () => { throw new Error("x"); };
+  Object.defineProperty(tables.get(got.find((m) => m.t === "welcome").code).state.timeline, "push", { value: () => { throw new Error("x"); }, configurable: true });
   const real = console.error, lines = []; console.error = (...a) => lines.push(a.join(" "));
   try { session.receive({ t: "act", action: { type: "advanceTime", minutes: 1 } }); } finally { console.error = real; }
   assert.equal(got.findLast((m) => m.t === "error").error, "The table couldn't make sense of that action.");
@@ -388,7 +388,7 @@ test("the health count names only action types the engine knows; bundles are cut
   const got = [];
   const session = tables.connect({ send: (m) => got.push(JSON.parse(JSON.stringify(m))) });
   session.receive({ t: "host", name: "Dana" });
-  tables.get(got.find((m) => m.t === "welcome").code).state.timeline.push = () => { throw new Error("x"); };
+  Object.defineProperty(tables.get(got.find((m) => m.t === "welcome").code).state.timeline, "push", { value: () => { throw new Error("x"); }, configurable: true });
   const real = console.error; console.error = () => {};
   try { session.receive({ t: "act", action: { type: "advanceTime", minutes: 1 } }); } finally { console.error = real; }
   assert.deepEqual(tables.stats().crashesByType, { advanceTime: 1 });

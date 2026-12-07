@@ -2,7 +2,7 @@
 // objects set, hidden creatures revealed, joining a fight, finding hidden things, aiming areas and
 // choosing creatures, and the party walking in marching order.
 import { HEX, gridOf, col, key, parse, pathTo, reachable, boxMiddle, boxOf, squareAlong, squareAround, squareBlock, squareCone, squareDisc, squareStrip } from '../grid.js';
-import { d20Faces, die } from '../rng.js';
+import { d20Faces, DiceError, die } from '../rng.js';
 import { CONTENT, SPELLS, TILES } from '../content/index.js';
 import { actionProfile, CUBE_AIM_MAX, loadOf, rangeAt, scaleSteps, targetCount, WORK } from '../effects.js';
 import { apart, apartAt, concealed, footprint, FT, gap, ground, hasColumn, HEADROOM, landing, measure, overlapAt, regionAt, rise, shapeOf, shown, sizeOf, STEP_FREE, STEP_MAX, surfaces, under, unseenAt, WALL_HEIGHT, waterAt, waterIn } from '../space.js';
@@ -617,7 +617,7 @@ export const lineGuarded = (s, c) => c.side !== 'party' && !shellSeen(s, c);
 export function layLine(s, ev, fx, c) {
   const L = fx.line, aim = { q: c.pos.q + L.dir.q, r: c.pos.r + L.dir.r };
   let lay = null;
-  try { lay = aimArea(s, c, fx.name, fx.zone.area, 0, aim); } catch (err) { if (err?.name !== 'RuleError') throw err; }
+  try { lay = aimArea(s, c, fx.name, fx.zone.area, 0, aim); } catch (err) { if (!(err instanceof RuleError) || err instanceof DiceError) throw err; }
   if (!lay || !lay.hexes.length) {       // it cannot be laid out from here (the map's edge, a wall): the zone and the ground stay as they were, and the DM lays it by hand
     const here = `${c.pos.q},${c.pos.r},${c.pos.z ?? 0}`;
     L.stale = true;

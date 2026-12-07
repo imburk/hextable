@@ -20,7 +20,8 @@ import { startZone } from '../zones.js';
 import { effectsOf, endEffect, ON, ROUND } from '../durations.js';
 import { FT, footprint, measure, STEP_MAX, surfaces } from '../space.js';
 import { objectDef, objectHexes } from '../walls.js';
-import { fail } from './shared.js';
+import { DiceError } from '../rng.js';
+import { fail, RuleError } from './shared.js';
 import { aimArea, creatureType, objectActor, objectName, objectOf, objectShown, objectZ, reveal, setObject } from './world.js';
 import { resolve } from './resolve.js';
 
@@ -178,7 +179,7 @@ export function goesOff(s, o, e, ev, before = () => {}) {
   // The Explosive Rune: every creature in the Sphere centred on the glyph, found as a Fireball's targets are (height and total cover count).
   if (spec.kind === 'rune') {
     let caught = null;
-    try { caught = aimArea(s, { ...objectActor(s, o.id), size: 'medium' }, src.name, spec.area, 1000, at).targets; } catch (err) { if (err?.name !== 'RuleError') throw err; }
+    try { caught = aimArea(s, { ...objectActor(s, o.id), size: 'medium' }, src.name, spec.area, 1000, at).targets; } catch (err) { if (!(err instanceof RuleError) || err instanceof DiceError) throw err; }
     if (!caught) ev.push({ type: 'manual', actor: null, name: src.name, partial: true, text: `${src.name} went off, but the engine could not lay out its Sphere there. The DM works out who is caught: ${spec.steps[0].onFail[0].damage} ${spec.steps[0].onFail[0].type}, a Dexterity save against DC ${src.dc} for half.` });
     else {
       for (const t of caught) reveal(s, t, ev);
@@ -201,7 +202,7 @@ function startSymbol(s, o, fx, at, ev) {
   fx.lasts = `${SYMBOL_MINUTES} minutes`;
   fx.until = s.encounter ? { enc: s.encounter.id, round: s.encounter.round + Math.round(SYMBOL_MINUTES / ROUND) } : { clock: s.clock + SYMBOL_MINUTES };
   let lay = null;
-  try { lay = aimArea(s, { ...objectActor(s, o.id), size: 'medium' }, src.name, spec.area, 1000, at); } catch (err) { if (err?.name !== 'RuleError') throw err; }
+  try { lay = aimArea(s, { ...objectActor(s, o.id), size: 'medium' }, src.name, spec.area, 1000, at); } catch (err) { if (!(err instanceof RuleError) || err instanceof DiceError) throw err; }
   if (!lay) {
     ev.push({ type: 'manual', actor: null, name: src.name, partial: true, text: `${src.name} went off, but the engine could not lay out its Sphere there. The DM runs it: a ${spec.effect} symbol, DC ${src.dc}, in a 60-foot-radius Sphere for ${SYMBOL_MINUTES} minutes.` });
     endEffect(s, ev, fx, 'triggered');

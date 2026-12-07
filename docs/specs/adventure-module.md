@@ -1487,8 +1487,8 @@ What was settled while building A2, where the spec was silent or two parts disag
   through its `handlers` object: `engine.js` is not changed. The placing of a module's creatures (`placeIn` and its helpers) moved there from
   `adventure.js`, which re-exports `placeIn`: `engine/dm.js` cannot import `adventure.js` (which imports `engine.js`), and `stage` and the
   linter must place alike. `adventure.js` has the pure parts: `moduleRecord`, `rewriteAssets`, `itemOf`, `fillStage` (the table's fill of
-  both forms of `stage`, from its own copy), `startAdventure`, `rebase` and `rebaseOnto`. `map.js` has `diffMap`, `applyMapDelta`,
-  `mapDeltaShape` and `deltaBytes`.
+  both forms of `stage`, from its own copy), `startAdventure`, `rebase` and `rebaseOnto`. `map.js` has `diffMap`, `applyMapDelta`
+  and `mapDeltaShape` (its `deltaBytes`, which nothing used, went in #1401).
 - **`campaign` is the table's.** The engine refuses it unless `ctx.server` is true, which the server (A3) and the solo transport (A4) set and
   nothing a client sends can. Forms: `add` (a record from `moduleRecord`), `update` (a new edition, with the rebased `delta`), `remove` (only
   a module nothing names: not begun, nothing staged, entered, opened or edited, no handout, scene, map or creature from it, not current), and

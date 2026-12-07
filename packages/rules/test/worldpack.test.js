@@ -134,7 +134,8 @@ test("a pack with a __proto__ key, anywhere, is refused before anything reads it
   assert.equal(r.problems.length, 1);
   for (const k of ["constructor", "prototype"]) {
     const p = riverPack();
-    p.maps["keep-map"].levels[0][k] = 1;
+    // Defined, not assigned: under a frozen Object.prototype (the server freezes it) `x.constructor = 1` throws (DEBT T183).
+    Object.defineProperty(p.maps["keep-map"].levels[0], k, { value: 1, enumerable: true, writable: true, configurable: true });
     refusedWorld(p, new RegExp(`It has a key "${k}"`));
   }
   const top = JSON.parse('{"__proto__": 1}');

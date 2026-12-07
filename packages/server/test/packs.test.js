@@ -282,7 +282,7 @@ test("if the engine refuses or throws on the new list the table's record is not 
   const t = tables.get(code);
   add(dm, FROST());
   const before = snapshotOf(tables, code);
-  t.state.timeline.push = () => { throw new TypeError("disk on fire"); };      // setPacks leaves no event, so make the state itself fail
+  Object.defineProperty(t.state.timeline, "push", { value: () => { throw new TypeError("disk on fire"); }, configurable: true });      // setPacks leaves no event, so make the state itself fail
   Object.defineProperty(t.state, "packs", { get() { return []; }, set() { throw new TypeError("no"); }, configurable: true, enumerable: true });
   add(dm, EMBER());
   assert.equal(dm.last("error").t, "error");
@@ -411,7 +411,7 @@ test("two tables with different packs, called in turn, never see each other's id
   assert.equal(JSON.stringify(sa.state).includes("frost-kin"), sa.state.packs.some((p) => p.id === "frost-kin"));
   assert.equal(sb.state.packs.some((p) => p.id === "ember-folk"), false);
   // A throw part way through leaves the table as it was and the lookups clean.
-  sa.state.timeline.push = () => { throw new TypeError("disk on fire"); };
+  Object.defineProperty(sa.state.timeline, "push", { value: () => { throw new TypeError("disk on fire"); }, configurable: true });
   const before = JSON.stringify(sa.state);
   a.dm.say({ t: "act", action: { type: "advanceTime", minutes: 60 } });
   assert.equal(a.dm.last("error").error, "The table couldn't make sense of that action.");

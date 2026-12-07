@@ -419,7 +419,9 @@ function stampHomebrew(s, ev) {
 // so that reading the record later never tells players about what they could not see then.
 function record(s, ev) {
   stampHomebrew(s, ev);
-  const unseen = (x) => typeof x === 'string' && unknown(s, s.entities[x]);
+  // Only a creature's own key is a creature: an event's id may be a name every object has (a world's id `constructor`),
+  // and `s.entities.constructor` is the Object function (#1411, DEBT T183).
+  const unseen = (x) => typeof x === 'string' && Object.hasOwn(s.entities, x) && unknown(s, s.entities[x]);
   for (const e of ev) {
     if (e.type === 'moved' || e.type === 'ping') continue;       // a ping is seen once by those at the table and kept nowhere (docs/specs/table-ui.md, Ping)
     const ids = [e.id, e.actor, e.target, e.by, e.src, e.against, ...(Array.isArray(e.targets) ? e.targets : []), ...(e.type === 'arrived' && Array.isArray(e.ids) ? e.ids : []), ...(Array.isArray(e.order) ? e.order.map((o) => o.id) : [])].filter(unseen);

@@ -28,7 +28,7 @@ test("a forced engine throw is logged once with table, action type, role and sta
   dm.say({ t: "host", name: "Dana-The-Secret-Name" });
   const welcome = dm.last("welcome");
   const t = tables.get(welcome.code);
-  t.state.timeline.push = () => { throw new TypeError("disk on fire"); };
+  Object.defineProperty(t.state.timeline, "push", { value: () => { throw new TypeError("disk on fire"); }, configurable: true });
   const lines = capture(() => dm.say({ t: "act", action: { type: "advanceTime", minutes: 60, note: SECRET_TEXT } }));
   assert.equal(dm.last("error").error, "The table couldn't make sense of that action.", "the player's answer is unchanged");
   assert.equal(lines.length, 1, "logged once");
@@ -53,7 +53,7 @@ test("an action type that is not a plain name is counted as ? and never logged a
   const dm = client(tables);
   dm.say({ t: "host", name: "Dana" });
   const t = tables.get(dm.last("welcome").code);
-  t.state.timeline.push = () => { throw new Error("x"); };
+  Object.defineProperty(t.state.timeline, "push", { value: () => { throw new Error("x"); }, configurable: true });
   const lines = capture(() => dm.say({ t: "act", action: { type: `advanceTime ${SECRET_TEXT}`, minutes: 1 } }));
   assert.ok(lines.every((l) => !l.includes(SECRET_TEXT)));
   assert.ok(!JSON.stringify(tables.stats()).includes(SECRET_TEXT));

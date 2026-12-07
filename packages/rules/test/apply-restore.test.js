@@ -53,6 +53,8 @@ const CASES = [
 
 // Runs `fn` with `Array.prototype.push` set to throw a plain Error the first time an event of `type` is pushed (not onto the timeline).
 // Gives { err, changed }: what was thrown, and whether the state was already different when it was.
+// It swaps the prototype's `push`, not one array's: the events array is made inside `apply` and no test can reach it. Rules tests run
+// with `Array.prototype` writable; the server freezes it in its own process only (index.js; DEBT T183).
 function throwingAt(s, type, fn) {
   const real = Array.prototype.push, before = json(s), out = { err: null, changed: null, injected: null };
   Array.prototype.push = function (...items) {
@@ -140,7 +142,7 @@ test("a throw while the record is written takes back what was written, and the g
   const { s } = table();
   const before = json(s), tl = s.timeline.length;
   let n = 0;
-  s.timeline.push = function (...a) { if (++n === 2) throw new Error("record boom"); return Array.prototype.push.apply(this, a); };
+  Object.defineProperty(s.timeline, "push", { value: function (...a) { if (++n === 2) throw new Error("record boom"); return Array.prototype.push.apply(this, a); }, configurable: true });
   assert.throws(() => apply(s, { type: "move", actor: "wizard", to: { q: -1, r: 0 } }, DM), /record boom/);
   assert.ok(n >= 2, "the first entry had been written");
   delete s.timeline.push;
