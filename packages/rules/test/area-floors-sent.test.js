@@ -240,25 +240,25 @@ test("zones.js `beside`: a party creature in the air over a loft not revealed is
 });
 
 test("zones.js `inBody`: a party creature under a loft not revealed is in the space of a party caster's zone laid out from a point on the loft; a foe on a loft over a space on the ground is not", () => {
-  const body = (s, z, source = "cleric") => {
+  const body = (s, z, source = "cleric", space = "large") => {
     const fx = startEffect(s, { name: "Conjure Elemental", spell: "conjure-elemental", source, conc: true, duration: "1 minute", level: 5 });
-    fx.zone = { area: { shape: "sphere", size: 5, space: "large" }, on: ["enter"], hexes: ["8,8", "8,9", "9,8", "7,8"], origin: { q: 8, r: 8, z }, body: ["8,8", "8,9", "9,8"], spare: [],
+    fx.zone = { area: { shape: "sphere", size: 5, space }, on: ["enter"], hexes: ["8,8", "8,9", "9,8", "7,8"], origin: { q: 8, r: 8, z }, body: ["8,8", "8,9", "9,8"], spare: [],
       steps: [{ save: "dex", condition: "restrained" }, { release: true }], src: { name: "Conjure Elemental", dc: 15 }, last: {} };
     return fx;
   };
-  // The space is laid out from a point 10 feet up, in fact on the loft; the fighter stands on the ground in its columns (`inBody` judges no height: DEBT T201).
+  // The space is laid out from a point 10 feet up, in fact on the loft; the space stands from there up (DEBT T201: `inBody` judges height), so the party creature under the loft is a Huge one whose head (15 feet) reaches it.
   const { s, gid } = yard();
   const fx = body(s, 10);
-  put(s, "fighter", { q: 9, r: 8, z: 0 });
+  put(s, "fighter", { q: 9, r: 8, z: 0 }).size = "huge";
   put(s, gid, { q: 8, r: 9, z: 10 });
   let snap = snapshot(s);
   assert.ok(snap.fighter.has(`${fx.id}/body`), "under the loft: in the space, as under a point in the air");
   assert.ok(snap[gid].has(`${fx.id}/body`), "a foe on the loft in the space: the real map, no floor between");
   s.map.regions.find((x) => x.id === "loftroom").revealed = true;
   assert.ok(!snapshot(s).fighter.has(`${fx.id}/body`), "with the room revealed the loft is a floor");
-  // The other way up: the space on the ground, a party creature in the air over the loft and a foe standing on it.
+  // The other way up: the space on the ground, a party creature in the air over the loft and a foe standing on it. The loft is 10 feet up, as high as a Large space stands, so the space is a Huge one (15 feet) here.
   const { s: t, gid: foe } = yard();
-  const fy = body(t, 0);
+  const fy = body(t, 0, "cleric", "huge");
   put(t, "fighter", { q: 9, r: 8, z: 12.5 });
   put(t, foe, { q: 8, r: 9, z: 10 });
   snap = snapshot(t);
@@ -267,6 +267,6 @@ test("zones.js `inBody`: a party creature under a loft not revealed is in the sp
   // A foe's space laid out from the loft keeps the real map for the party creature under it.
   const { s: u, gid: caster } = yard();
   const fz = body(u, 10, caster);
-  put(u, "fighter", { q: 9, r: 8, z: 0 });
+  put(u, "fighter", { q: 9, r: 8, z: 0 }).size = "huge";
   assert.ok(!snapshot(u).fighter.has(`${fz.id}/body`), "a foe's zone laid on a tile players are not sent stops at that floor");
 });

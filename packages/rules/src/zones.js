@@ -227,15 +227,19 @@ const throughUnsent = (s, fx, t) => !allSent(s) && !!t.pos && cutOff(s.map, t.po
 // The levels players are not sent that floor part of this effect's area on the real map and that the engine does not read as floors for what players are sent (space.js `areaCut`): their names, for the DM's
 // note when the area is laid out or moved (engine/casting.js, `shiftZone`). A tile counts when players are not sent it, it lies in the area's columns within the heights the area spans (`areaSpan`; any
 // height where the engine keeps none), and something of the area can lie under it: it is not the lowest surface of its column, or it is more than a step over the area's lowest height. None for an area
-// that follows a creature (it keeps no columns; `fire` tells the DM of each creature), and none where the real map is kept (an area not the party's whose point stands on a tile players are not sent).
+// that follows a creature (it keeps no columns; `fire` tells the DM of each creature), except an Antilife Shell's, read from where its caster stands, and none where the real map is kept (an area not the party's whose point stands on a tile players are not sent).
 export function unsentFloors(s, fx) {
   if (allSent(s)) return [];
   const out = [];
   for (const a of [fx.zone, fx.terrain]) {
-    if (!a?.area || a.follows || !Array.isArray(a.hexes) || !a.hexes.length || !a.origin) continue;
-    if (!ours(s, fx)) { const at = ground(s.map, a.origin); if (at && !sentTile(s, at.level.id, a.origin)) continue; }
+    // An Antilife Shell goes with its caster and keeps no columns (#1445, DEBT T201): the cells round the caster now are read, so that the DM is told at the cast, as for a Globe. Where the caster goes after, DEBT T206.
+    const shell = !!a?.shell && !!a.follows, caster = shell ? s.entities[a.follows] : null;
+    if (!a?.area || (a.follows && !(shell && caster?.pos)) || (!shell && (!Array.isArray(a.hexes) || !a.hexes.length || !a.origin))) continue;
+    const origin = shell ? caster.pos : a.origin;
+    if (!ours(s, fx)) { const at = ground(s.map, origin); if (at && !sentTile(s, at.level.id, origin)) continue; }
     const span = areaSpan(s, { [a === fx.zone ? 'zone' : 'terrain']: a }) ?? [-Infinity, Infinity];
-    for (const k of a.hexes) {
+    const G = gridOf(s.map), n = a.area.size / FT;
+    for (const k of shell ? (G.kind === 'square' ? squareAround(boxOf(footprint(caster, caster.pos, G)), n, s.settings?.areaFill ?? 'round') : G.range(caster.pos, n)).map(col) : a.hexes) {
       const h = parse(k), column = surfaces(s.map, h);
       column.forEach((sf, i) => { if (sf.z > span[0] && sf.z <= span[1] && (i > 0 || sf.z - span[0] > STEP_MAX) && !sentTile(s, sf.level.id, h) && !out.includes(sf.level.name ?? sf.level.id)) out.push(sf.level.name ?? sf.level.id); });
     }
@@ -282,7 +286,8 @@ function reaches(s, fx, t) {
 // creature now, as `holds` counts them (a creature that is gone, or dead, leaves it none). Heights are not judged: the columns are what Dispel Magic at a place and a spell's
 // "overlaps" read (docs/specs/rules-expansion.md, "Build notes: Dispel Magic at a place").
 // `from` (#1438, DEBT T198): the point the caller asks from (Dispel Magic's point, the origin of the area that overlaps). An area with a floor between that point and its own origin (both settled: two points
-// of origin, `floored`) covers none of its columns for that caller: it stops at the floor, as `holds` says. The area is still kept (a Set, not null), so the DM is not told it keeps none. `map` is the map the
+// of origin, `floored`) stops at the floor, as `holds` says: it covers only the columns that both reach with no floor between (#1445, DEBT T201: past the floor's edge or through a hole in it, at the height of
+// the area's origin or of the point). The area is still kept (a Set, not null), so the DM is not told it keeps none. `map` is the map the
 // floor is read on: the real one, or for a player's dispel the ground players are sent (engine/rolls.js `dispelArea`).
 export function areaCells(s, fx, from = null, map = s.map) {
   const out = new Set();
@@ -290,16 +295,27 @@ export function areaCells(s, fx, from = null, map = s.map) {
   for (const a of [fx.zone, fx.terrain]) {
     if (!a?.area) continue;
     const follows = a.follows, own = Array.isArray(a.hexes) && a.hexes.length ? a.hexes : null, o = originOf(s, a);
-    if (from && o && (follows || own) && floored(map, from, o)) { any = true; continue; }
+    let cells;
     if (follows) {
       const c = s.entities[follows];
       if (!c || c.dead || !c.pos) { any = true; continue; }
       const G = gridOf(s.map), n = a.area.size / FT;
-      for (const k of (G.kind === 'square' ? squareAround(boxOf(footprint(c, c.pos, G)), n, s.settings?.areaFill ?? 'round') : G.range(c.pos, n)).map(col)) out.add(k);
-      any = true;
-    } else if (own) { for (const k of own) out.add(k); any = true; }
+      cells = (G.kind === 'square' ? squareAround(boxOf(footprint(c, c.pos, G)), n, s.settings?.areaFill ?? 'round') : G.range(c.pos, n)).map(col);
+    } else if (own) cells = own;
+    else continue;
+    any = true;
+    // A floor between the point and the area's own origin (both settled: two points of origin, `floored`) cuts the area off from the point, but only where it is cut: a column the area spreads to past the floor's edge
+    // (or through an opening in it) is one the point reaches too (#1445, DEBT T201), so two areas whose origins a floor parts still meet there.
+    if (from && o && floored(map, from, o)) { const zs = reachHeights(s, fx, a, from, o); for (const k of cells) if (zs.some((z) => { const x = { ...parse(k), z }; return !floored(map, from, x) && !floored(map, o, x); })) out.add(k); }
+    else for (const k of cells) out.add(k);
   }
   return any ? out : null;
+}
+// The heights at which a column is looked at, to see whether both the point asked from and the area's own origin reach it with no floor between: the area's origin height, and the point's, taken within the heights the
+// area spans (`areaParts`; any where the engine gives it none), so that a place is never found at a height the area does not reach.
+function reachHeights(s, fx, a, from, o) {
+  const parts = areaParts(s, { [a === fx.zone ? 'zone' : 'terrain']: a });
+  return [...new Set([o.z ?? 0, parts ? Math.min(Math.max(from.z ?? 0, parts[0].span[0]), parts[0].span[1]) : from.z ?? 0])];
 }
 
 const where = (t) => `${t.pos.q},${t.pos.r},${t.pos.z}`;
@@ -469,7 +485,14 @@ const holding = (fx) => { let yes = false; walk(fx.zone.steps, (st) => { if ('re
 const heldBy = (s, fx) => fx.parts.find((p) => p.cond === 'restrained' && !p.ended && s.entities[p.target] && !s.entities[p.target].dead);
 // A hold zone that has the spirit's own cells (`body`) goes off on entering only when a creature enters one of them ("enters the spirit's space"); starting a turn keeps the whole area's reach.
 // A creature over a floor from the space (on a loft over the spirit, or under one it stands on) is not in it (#1438, DEBT T198: the floor test `holds` makes, from the zone's origin, the space's anchor).
-const inBody = (s, fx, t) => { const keys = new Set(fx.zone.body); return footprint(t, t.pos, gridOf(s.map)).some((f) => keys.has(col(f))) && !areaCut(s, t.pos, fx.zone.origin, ours(s, fx), t); };      // the floor read as `holds` reads it (#1440)
+// Nor is one above or below it (#1445, DEBT T201): the space has a height, the height of a creature of the size that fills it (SRD 5.2.1, Conjure Elemental: a "Large, intangible spirit", and a creature "enters the spirit's space";
+// a space is a creature's, whose size the engine gives a height: content/sizes.js), standing from the origin up, as a wall of `holds` stands from its surface up. A creature is in it by any foot of its own height that lies in that band.
+function inBody(s, fx, t) {
+  const z = fx.zone, o = z.origin, keys = new Set(z.body);
+  if (!footprint(t, t.pos, gridOf(s.map)).some((f) => keys.has(col(f)))) return false;
+  const base = o.z ?? 0, foot = t.pos.z ?? 0;
+  return foot < base + sizeOf({ size: z.area.space }).height && foot + sizeOf(t).height > base && !areaCut(s, t.pos, o, ours(s, fx), t);      // the floor read as `holds` reads it (#1440)
+}
 const bodyRule = (fx) => !!fx.zone.body && holding(fx);
 
 // One zone goes off on one creature, at most once a turn if it says so. Returns whether it did.
