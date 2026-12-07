@@ -872,6 +872,7 @@ function dispelOne(s, step, ev, f, fx, where, id, quiet = false) {
 // The point the areas are judged from (#1438, DEBT T198): Dispel Magic's place, or the origin of the cast's own area. An area with a floor between it and that point is not reached (zones.js `areaCells`). For
 // a player's cast the floor is read on the ground players are sent (`sentGround`), so that a level they are not sent changes nothing they are told; where the real map has a floor there that the sent ground
 // lacks, the engine ends the spell as players would expect and the DM alone is told, as for a place whose line only such a blocker stops (casting.js `aimPoint`, DEBT W106 (2)).
+// Built afresh for each party dispel at a place or by overlap (a copy of every level's tiles, once a cast): not kept, since the tiles players are sent change with what they see.
 const sentGround = (s) => { const rule = sightRule(s); return { ...s.map, levels: s.map.levels.map((l) => ({ ...l, tiles: Object.fromEntries(Object.entries(l.tiles).filter(([k]) => tileSent(s, l.id, parse(k), rule))) })) }; };
 function dispelArea(s, step, ev, f) {
   const caster = s.entities[f.actor] ?? null, name = f.src.name, at = f.src.at, from = at ?? f.src.origin ?? null;

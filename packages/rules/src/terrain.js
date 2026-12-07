@@ -7,17 +7,21 @@
 // laid out as the spell's area was, and gone when the effect ends. Movement reads difficultAt()
 // (engine/world.js, moveOptions); sight reads obscuredAt() (sight.js, sees).
 import { boxOf, col, gridOf, squareAround } from './grid.js';
-import { FT, cutOff, footprint, gap, landing, rise, sizeOf } from './space.js';
+import { FT, areaCut, footprint, gap, landing, rise, sizeOf } from './space.js';
 
 export const terrainsOf = (s) => (s.effects ?? []).filter((fx) => fx.terrain);
 
-// Is a position (a hex at a height) inside this area? As zones.js holds a creature: the hexes it
+// Is a position (a hex at a height) inside this effect's area (`fx.terrain`)? As zones.js holds a creature: the hexes it
 // was laid out on, the height of a cylinder, a cube or a sphere from where it went off, and no floor between the position and that
-// point of origin (#1438, DEBT T198; space.js `cutOff`, the test `holds` makes): a fog or a Darkness on the ground does not fill the loft over it.
-function inside(s, t, pos) {
+// point of origin (#1438, DEBT T198; the test `holds` makes): a fog or a Darkness on the ground does not fill the loft over it.
+// The floor is read as players are sent the ground (#1440, DEBT T200; space.js `areaCut`, which says when the real map is kept): a level they are not sent is no floor to a place they are sent, so the
+// ground under a Darkness a player laid at a point that is in fact a loft in a room not revealed is dark, as under a point in the air. This file cannot ask vision.js what is sent (vision.js imports it);
+// space.js answers. Asked last: most places asked about are in no area's columns.
+function inside(s, fx, pos) {
+  const t = fx.terrain;
   if (!t.hexes.includes(col(pos))) return false;
   const o = t.origin, z = pos.z ?? 0, shape = t.area.shape, tall = t.area.height ?? t.area.size;
-  return within(s, t, o, z, pos, shape, tall) && !cutOff(s.map, pos, o);
+  return within(s, t, o, z, pos, shape, tall) && !areaCut(s, pos, o, s.entities?.[fx.source]?.side === 'party');
 }
 function within(s, t, o, z, pos, shape, tall) {
   if (shape === 'cylinder') return z > o.z - FT / 2 && z <= o.z + tall;
@@ -37,7 +41,7 @@ export function difficultAt(s, pos, mover, seen = () => true) {
       // `others` (Investiture of Ice): difficult for every creature but the caster, its allies too.
       const c = s.entities[t.follows];
       if (mover && c && !c.dead && c.id !== mover.id && (t.difficult === 'others' || c.side !== mover.side) && (mover.side !== 'party' || seen(s, c)) && inShell(s, fx, mover, pos)) return true;
-    } else if (t.difficult && inside(s, t, pos)) return true;
+    } else if (t.difficult && inside(s, fx, pos)) return true;
   }
   return false;
 }
@@ -57,13 +61,13 @@ export function costAt(s, from, pos, mover, seen = () => true) {
     if (rule.toward) {
       if (!c || c.dead || !c.pos || G.dist(pos, c.pos) >= G.dist(from, c.pos)) continue;
     }
-    if (footprint(mover, pos, G).some((f) => inside(s, t, { q: f.q, r: f.r, z: pos.z ?? 0 }))) out = rule.cost;
+    if (footprint(mover, pos, G).some((f) => inside(s, fx, { q: f.q, r: f.r, z: pos.z ?? 0 }))) out = rule.cost;
   }
   return out;
 }
 // The Lines that go with a hidden caster and were moved or turned since the players were last shown them (`fx.line.stale`) that a step into `pos` is charged by: the engine charged it on the old Line, which the DM is told.
 export function staleCharges(s, mover, pos) {
-  return terrainsOf(s).filter((fx) => fx.line?.stale && fx.terrain.cost && fx.source !== mover.id && footprint(mover, pos, gridOf(s.map)).some((f) => inside(s, fx.terrain, { q: f.q, r: f.r, z: pos.z ?? 0 })));
+  return terrainsOf(s).filter((fx) => fx.line?.stale && fx.terrain.cost && fx.source !== mover.id && footprint(mover, pos, gridOf(s.map)).some((f) => inside(s, fx, { q: f.q, r: f.r, z: pos.z ?? 0 })));
 }
 // ---------- Wind Wall's gauge, and the gases it keeps at bay (docs/specs/rules-expansion.md, "Build notes: gases kept at bay (#1364)") ----------
 // A wall of wind (`fx.zone.area.wind`, #1355) is read once into a gauge ({ fx, keys: a Set of its columns, tall: its height, base(cell): the ground it stands on there, kept as asked }), which a caller reuses for every step and every
@@ -97,7 +101,7 @@ export function obscuredAt(s, pos, seeThroughDark = false, walls) {
   let out = null;
   for (const fx of terrainsOf(s)) {
     const o = fx.terrain.obscured;
-    if (!o || (seeThroughDark && fx.terrain.dark) || !inside(s, fx.terrain, pos)) continue;
+    if (!o || (seeThroughDark && fx.terrain.dark) || !inside(s, fx, pos)) continue;
     if (gasTerrain(fx) && (walls === undefined ? (walls = gasWalls(s)) : walls)?.some((w) => windCell(w, pos, pos.z ?? 0, 1))) continue;
     if (o === 'heavy') return 'heavy';
     out = 'light';
@@ -111,7 +115,7 @@ export function rangedBarred(s, e, t, atk) {
   if (!atk || atk.spell || atk.type !== 'ranged') return '';
   for (const fx of terrainsOf(s)) {
     if (!fx.terrain.noRanged) continue;
-    if ((e.pos && inside(s, fx.terrain, e.pos)) || (t?.pos && inside(s, fx.terrain, t.pos))) return `${atk.name}: ranged attacks with weapons are impossible in ${fx.name}'s area, from inside it or at a creature inside it.`;
+    if ((e.pos && inside(s, fx, e.pos)) || (t?.pos && inside(s, fx, t.pos))) return `${atk.name}: ranged attacks with weapons are impossible in ${fx.name}'s area, from inside it or at a creature inside it.`;
   }
   return '';
 }
@@ -123,12 +127,12 @@ export function makesRangedWeapon(def) {
 // Is this place inside magical Darkness (the `dark` terrain: Darkness)? Nonmagical light cannot illuminate it, and Darkvision does not see through it (it is Heavily Obscured too: the cast lays
 // `obscured: 'heavy'` with it). The engine cannot tell a magical light from a nonmagical one, so every light is put out there (DEBT T141).
 export function darkAt(s, pos) {
-  for (const fx of terrainsOf(s)) if (fx.terrain.dark && inside(s, fx.terrain, pos)) return true;
+  for (const fx of terrainsOf(s)) if (fx.terrain.dark && inside(s, fx, pos)) return true;
   return false;
 }
 // Is this place inside a Sphere of Silence (the `silence` terrain: Silence)? No sound is made there, and a spell with a Verbal component cannot be cast from it.
 export function silentAt(s, pos) {
-  for (const fx of terrainsOf(s)) if (fx.terrain.silence && inside(s, fx.terrain, pos)) return true;
+  for (const fx of terrainsOf(s)) if (fx.terrain.silence && inside(s, fx, pos)) return true;
   return false;
 }
 // Is the creature entirely inside such a sphere (Silence: Immunity to Thunder damage, Deafened)? Every hex of its space, at its feet and at its head.
@@ -136,7 +140,7 @@ export function silentAll(s, t) {
   if (!t.pos) return false;
   const G = gridOf(s.map), z0 = t.pos.z ?? 0, z1 = z0 + Math.max(0, (sizeOf(t).height ?? FT) - 1);
   const cells = footprint(t, t.pos, G);
-  return terrainsOf(s).some((fx) => fx.terrain.silence && cells.every((c) => inside(s, fx.terrain, { ...c, z: z0 }) && inside(s, fx.terrain, { ...c, z: z1 })));
+  return terrainsOf(s).some((fx) => fx.terrain.silence && cells.every((c) => inside(s, fx, { ...c, z: z0 }) && inside(s, fx, { ...c, z: z1 })));
 }
 
 // ---------- Globe of Invulnerability and Antilife Shell (docs/specs/rules-expansion.md, "Build notes: wave 3b part 1") ----------

@@ -5,6 +5,8 @@
 // ended (the test fails at the dispel step without `dispelArea`'s `sentGround`); now a player's dispel reads the floor on the ground players are sent, and the DM alone is told.
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { current } from "../../rules/src/engine.js";
+import { unknown } from "../../rules/src/vision.js";
 import { twin } from "./twin.js";
 
 const SLOTS = { 1: 4, 2: 4, 3: 4, 4: 4, 5: 4 };
@@ -51,17 +53,197 @@ test("Darkness laid at a point on a loft not revealed, and Dispel Magic aimed at
   assert.ok(!JSON.stringify(res.hidden.raw.Pat).includes("has not made out"), "Pat is not");
 });
 
-// DEBT T200: the leak #1438 leaves. Under the `light` sight rule the party remembers the ground it sees lit, and magical Darkness lets nothing light the ground under it (terrain.js `darkAt`). Since #1438 that
-// ground is not in a Darkness whose point is on a floor over it, read on the real map: in the hidden world the loft not revealed is that floor and the ground under it is lit and seen; in the plain world it is
-// dark. Pat is sent different ground at the cast (`patch.sight.now.ground`). The same holds for every reader of an area on the real map (zones.js `holds` since #1433, `beside`, `inBody`, and terrain.js's
-// obscurement, Silence and Difficult Terrain since #1438) when a party creature is on the other side of a level players are not sent. terrain.js cannot read what players are sent (vision.js imports it).
-test("Darkness at a point on a loft not revealed, under the light sight rule: the ground under it is sent the same as under a point in the air", { todo: "DEBT T200: a level not sent is a floor to a lasting area" }, () => {
+// ---- #1440 (DEBT T200): a level players are not sent is no floor to what players are sent ----
+// #1433 and #1438 read the floor between a place and a lasting area's point of origin on the real map, so a level players are not sent (a loft in a room the DM has not revealed) was a floor to a party creature
+// and to ground they are sent on its other side: under the `light` sight rule the ground under a Darkness was lit and remembered in the hidden world and dark in the plain one (`patch.sight.now.ground`); under
+// `rooms` a party creature under the loft was not made to save, not silenced, not slowed and not pricked. Now every reader (zones.js `holds`, `beside`, `inBody`; terrain.js `inside`; a Gust of Wind's band)
+// reads the floor on the tiles players are sent (space.js `areaCut`), and the DM alone is told where the real map says otherwise. Each twin below fails with that reading taken out (terrain.js `inside` or
+// zones.js `holds` asking `cutOff` on the real map again), at the step its name says.
+// The hidden thing is the loft, with a creature the party does not know of on it (alive, dead) or nobody; the plain world has no loft and burns the creature's id (DEBT T11).
+const turnOf = (w, id) => { for (let i = 0; i < 30 && current(w.state) !== id; i++) w.must({ type: "endTurn", actor: current(w.state) }); };
+const byName = (w, name) => Object.values(w.state.entities).find((e) => e.name === name);
+const FAR = { q: 8, r: -6 };      // outside the arena: a creature spawned there joins no fight
+const burn = (w) => { w.must({ type: "spawn", monster: "goblin-warrior", at: FAR, name: "Lurker", hidden: true }); delete w.state.entities[byName(w, "Lurker").id]; };
+const disc = (q, r, n) => { const out = []; for (let dq = -n; dq <= n; dq++) for (let dr = Math.max(-n, -dq - n); dr <= Math.min(n, -dq + n); dr++) out.push([q + dq, r + dr]); return out; };
+// The field in a fight, the wizard's turn; Pat plays the wizard, the fighter and the cleric. `Seen` is a foe the party sees, far from everything.
+const fightField = (w, sight, spells = []) => {
+  field(w, sight);
+  const s = w.state;
+  for (const id of ["wizard", "cleric"]) Object.assign(s.entities[id], { owner: w.ids.Pat, ownerName: "Pat", spells: [...new Set([...s.entities[id].spells, ...spells])], slots: { ...SLOTS }, slotsMax: { ...SLOTS }, hp: 300, maxHp: 300 });
+  Object.assign(s.entities.fighter, { owner: w.ids.Pat, ownerName: "Pat", hp: 300, maxHp: 300 });
+  w.must({ type: "spawn", monster: "goblin-warrior", at: { q: -4, r: 6 }, name: "Seen" });
+  Object.assign(byName(w, "Seen"), { hp: 500, maxHp: 500 });
+  w.must({ type: "startEncounter", center: { q: 2, r: 2 }, radius: 7 });
+  turnOf(w, "wizard");
+};
+// A loft 8 feet up over `cells`, in a room not revealed, and on it at `at` a creature the party does not know of (`who`: "alive", "dead") or "nobody".
+const loftWith = (cells, at, who) => (w) => {
+  const s = w.state, tiles = {};
+  for (const [q, r] of cells) tiles[`${q},${r}`] = { t: "stone" };
+  s.map.levels.push({ id: "loft", name: "Loft", z: 8, tiles });
+  s.map.regions.push({ id: "loftroom", name: "Loft", level: "loft", hexes: Object.keys(tiles), revealed: false });
+  w.must({ type: "spawn", monster: "goblin-warrior", at: FAR, name: "Lurker", hidden: true });      // as `burn` spawns it, so the two worlds are sent the same of the spawn
+  const foe = byName(w, "Lurker");
+  foe.pos = { q: at.q, r: at.r, z: 8 };
+  delete foe.hidden;      // the room not revealed is what hides it
+  if (who === "dead") { foe.hp = 0; foe.dead = true; }
+  if (who === "nobody") delete s.entities[foe.id];
+  else assert.ok(unknown(s, foe), "the party does not know of it");
+};
+// What every twin here asserts of its two worlds: the loft is there in one and not in the other, nobody was sent it, and the creature on it is as it was put.
+const happened = (res, who) => {
+  const s = res.hidden.w.state;
+  assert.equal(s.map.levels[1]?.id, "loft", "the hidden case happened: the level is there");
+  assert.equal(s.map.regions.find((r) => r.id === "loftroom").revealed, false, "and no player was sent it");
+  assert.equal(res.plain.w.state.map.levels.length, 1, "the plain world has no such level");
+  const foe = byName(res.hidden.w, "Lurker");
+  if (who === "nobody") assert.equal(foe, undefined);
+  else assert.ok(foe && foe.pos.z === 8 && (who === "dead" ? foe.dead : foe.hp === foe.maxHp) && !s.encounter?.order?.includes(foe.id), "the creature is on the loft, untouched and in no fight");
+  assert.ok(!JSON.stringify(res.hidden.raw.Pat).includes("has not made out"), "Pat is told nothing of the level");
+};
+const events = (world, type) => world.raw.dm.flatMap((m) => (m.events ?? []).filter((e) => e.type === type));
+const toldDm = (res, re) => events(res.hidden, "manual").filter((e) => e.partial && e.actor === null && re.test(e.text));
+const check = { by: "Pat", act: { type: "check", actor: "wizard", skill: "athletics" } };
+const POINT = { q: 5, r: 0, z: 8 };      // 8 feet over ground the players are sent
+const OVER = around(5, 0);                // a loft the point is on
+const BESIDE = around(3, 1);              // a loft beside the point, over the ground at 4,1 and 4,0
+const WHO = ["alive", "dead", "nobody"];
+
+// The `light` sight rule: the party remembers the ground it sees lit, and magical Darkness lets nothing light the ground in it (terrain.js `darkAt`). The point is on the loft (the `todo` twin of #1438) or
+// in the air beside it; in both the ground under the loft is in the Darkness as players see the place. Fails at the cast with `inside` on the real map.
+for (const [where, cells, at] of [["on", OVER, { q: 5, r: 0 }], ["beside", BESIDE, { q: 3, r: 1 }]]) for (const who of WHO) {
+  test(`Darkness at a point ${where} a loft not revealed (${who} on it), under the light sight rule: the ground under the loft is sent the same as with no loft`, () => {
+    const res = twin({
+      players: ["Pat"],
+      setup(w) { field(w, "light"); w.putIn(); },
+      steps: [
+        { by: "Pat", act: { type: "cast", actor: "wizard", spell: "darkness", slot: 2, hex: POINT }, allowError: true },
+        check,
+      ],
+    }, { hide: loftWith(cells, at, who), plain: burn });
+    happened(res, who);
+    for (const world of [res.hidden, res.plain]) assert.ok(world.w.state.effects.some((x) => x.spell === "darkness"), "the Darkness was laid in both worlds");
+    assert.equal(toldDm(res, /^Darkness: part of its area lies under or over ground the party has not made out \(Loft\)/).length, 1, "the DM alone is told, once, at the cast");
+    assert.equal(events(res.plain, "manual").filter((e) => e.partial).length, 0, "and nothing in the plain world");
+  });
+}
+
+// `rooms`, a zone's save. Pat's wizard lays a Zone of Truth at the point; the fighter is then put on the ground under the loft, 5 feet from the point's column and within the Sphere, and its turn comes.
+// The loft is beside the point, not under it (a zone whose point is on a level not sent is not drawn at all: DEBT T202, the `todo` twin at the end). Fails with `holds` on the real map, where the fighter is
+// put: the plain world's fighter saves and the hidden world's does not.
+for (const who of WHO) {
+  test(`a zone's save under rooms: a party creature under a loft not revealed (${who} on it), beside the point of a Zone of Truth, saves as with no loft`, () => {
+    const res = twin({
+      players: ["Pat"],
+      setup(w) { fightField(w, null, ["zone-of-truth"]); w.putIn(); },
+      steps: [
+        { by: "Pat", act: { type: "cast", actor: "wizard", spell: "zone-of-truth", slot: 2, hex: POINT }, allowError: true },
+        check,
+        { by: "dm", act: { type: "place", actor: "fighter", to: { q: 4, r: 1 } } },
+        check,
+        (w) => turnOf(w, "fighter"),
+        check,
+        { by: "Pat", act: { type: "endTurn", actor: "fighter" } },
+        check,
+      ],
+    }, { hide: loftWith(BESIDE, { q: 3, r: 1 }, who), plain: burn });
+    happened(res, who);
+    for (const world of [res.hidden, res.plain]) assert.ok(events(world, "save").some((e) => e.id === "fighter" && e.abil === "cha"), "the fighter was made to save in both worlds");
+    assert.equal(toldDm(res, /^Zone of Truth: part of its area lies under or over ground the party has not made out \(Loft\)/).length, 1, "the DM alone is told at the cast");
+    assert.ok(toldDm(res, /^Zone of Truth: a floor of a level the party has not made out lies between Brenna and the point/).length >= 1, "and each time the zone goes off on the fighter through the floor");
+    assert.equal(events(res.plain, "manual").filter((e) => e.partial && /has not made out/.test(e.text)).length, 0);
+  });
+}
+
+// `rooms`, Silence. Pat's wizard lays Silence at the point and is then put on the ground under the loft; on its next turn a spell with a Verbal component is refused, as in a Sphere of Silence with no loft.
+// Fails with `inside` on the real map: the hidden world's Fire Bolt is cast.
+for (const who of WHO) {
+  test(`Silence under rooms: a party caster under a loft not revealed (${who} on it), beside the point, is silenced as with no loft`, () => {
+    const res = twin({
+      players: ["Pat"],
+      setup(w) { fightField(w, null, ["silence"]); w.putIn(); },
+      steps: [
+        { by: "Pat", act: { type: "cast", actor: "wizard", spell: "silence", slot: 2, hex: POINT }, allowError: true },
+        check,
+        { by: "dm", act: { type: "place", actor: "wizard", to: { q: 4, r: 1 } } },
+        (w) => { turnOf(w, "fighter"); turnOf(w, "wizard"); },
+        { by: "Pat", act: (w) => ({ type: "cast", actor: "wizard", spell: "fire-bolt", target: byName(w, "Seen").id }), allowError: true },
+        check,
+      ],
+    }, { hide: loftWith(BESIDE, { q: 3, r: 1 }, who), plain: burn });
+    happened(res, who);
+    for (const world of [res.hidden, res.plain]) {
+      assert.ok(world.w.state.effects.some((x) => x.spell === "silence"), "Silence was laid");
+      assert.ok(world.raw.Pat.some((m) => m.t === "error" && /stands in a Sphere of Silence/.test(m.error)), "and the Fire Bolt was refused in both worlds");
+    }
+    assert.equal(toldDm(res, /^Silence: part of its area lies under or over ground the party has not made out \(Loft\)/).length, 1, "the DM alone is told at the cast");
+  });
+}
+
+// `rooms`, Difficult Terrain. Pat's wizard lays Spike Growth at the point; the fighter is put on the ground under the loft and on its turn walks 5 feet there, still under the loft: the step costs what
+// Difficult Terrain costs and the spikes prick it, as with no loft. Fails at the walk with `inside` on the real map (the feet the step cost) and with `holds` on the real map (the damage).
+for (const who of WHO) {
+  test(`Difficult Terrain under rooms: a party creature under a loft not revealed (${who} on it), beside the point of a Spike Growth, pays for its step and is pricked as with no loft`, () => {
+    const res = twin({
+      players: ["Pat"],
+      setup(w) { fightField(w, null, ["spike-growth"]); w.putIn(); },
+      steps: [
+        { by: "Pat", act: { type: "cast", actor: "wizard", spell: "spike-growth", slot: 2, hex: POINT }, allowError: true },
+        check,
+        { by: "dm", act: { type: "place", actor: "fighter", to: { q: 4, r: 1 } } },
+        (w) => turnOf(w, "fighter"),
+        { by: "Pat", act: { type: "move", actor: "fighter", to: { q: 4, r: 0 } }, allowError: true },
+        check,
+      ],
+    }, { hide: loftWith(BESIDE, { q: 3, r: 1 }, who), plain: burn });
+    happened(res, who);
+    for (const world of [res.hidden, res.plain]) {
+      const f = world.w.state.entities.fighter;
+      assert.deepEqual([f.pos.q, f.pos.r, f.pos.z], [4, 0, 0], "the fighter walked");
+      assert.ok(f.hp < 300, "and was pricked");
+      assert.equal(world.w.state.encounter.budget.move, res.plain.w.state.encounter.budget.move, "at the same cost");
+    }
+    assert.ok(res.plain.w.state.encounter.budget.move <= res.plain.w.state.entities.fighter.speed - 10, "the step cost 10 feet: Difficult Terrain");
+    assert.ok(toldDm(res, /^Spike Growth: a floor of a level the party has not made out lies between Brenna and the point/).length >= 1, "the DM alone is told the fighter was pricked through the floor");
+  });
+}
+
+// `rooms`, a strong wind and a cloud (zones.js `disperse`, `bandReaches`). Pat's wizard lays a Fog Cloud at the point, which is on a loft that covers every column of the cloud; Pat's cleric, on the ground
+// under the loft's edge, then casts Gust of Wind along the ground under it. The Line's band and the cloud's centre have the loft between them in every column they share: on the real map the cloud is left,
+// with no loft it is dispersed. Fails at the Gust with `bandFloors` taken out.
+for (const who of WHO) {
+  test(`Gust of Wind under rooms: a Line on the ground under a loft not revealed (${who} on it) disperses a Fog Cloud laid at a point on it, as with no loft`, () => {
+    const res = twin({
+      players: ["Pat"],
+      setup(w) { fightField(w, null, ["fog-cloud", "gust-of-wind"]); w.putIn(); },
+      steps: [
+        { by: "Pat", act: { type: "cast", actor: "wizard", spell: "fog-cloud", slot: 1, hex: POINT }, allowError: true },
+        check,
+        { by: "dm", act: { type: "place", actor: "cleric", to: { q: 0, r: 2 } } },
+        (w) => turnOf(w, "cleric"),
+        { by: "Pat", act: { type: "cast", actor: "cleric", spell: "gust-of-wind", slot: 2, hex: { q: 6, r: 2 } }, allowError: true },
+        check,
+      ],
+    }, { hide: loftWith(disc(5, 0, 5), { q: 5, r: 0 }, who), plain: burn });
+    happened(res, who);
+    for (const world of [res.hidden, res.plain]) {
+      assert.ok(world.w.state.effects.some((x) => x.spell === "gust-of-wind"), "the Gust was cast");
+      assert.ok(!world.w.state.effects.some((x) => x.spell === "fog-cloud"), "and the cloud was dispersed in both worlds");
+    }
+    assert.equal(toldDm(res, /^Gust of Wind dispersed Fog Cloud, though a floor of a level the party has not made out lies between the two/).length, 1, "the DM alone is told the floor should have kept the cloud");
+  });
+}
+
+// DEBT T202: what #1440 could not close, in a file it may not touch. A zone whose point of origin is ON a level players are not sent is not drawn for them at all: view-zones.js `zoneLevel` reads the level
+// under the origin on the real map (`under`), finds the loft, and cuts the zone's cells to the cells sent of that level, which are none; with no loft the level is the ground and the zone is drawn
+// (`patch.effects[0].zone`, at the cast). The saves under it are the same in both worlds since #1440.
+test("a Zone of Truth at a point on a loft not revealed is drawn for the players as at a point in the air", { todo: "DEBT T202: view-zones.js reads the level of a zone's origin on the real map" }, () => {
   twin({
     players: ["Pat"],
-    setup(w) { field(w, "light"); w.putIn(); },
+    setup(w) { fightField(w, null, ["zone-of-truth"]); w.putIn(); },
     steps: [
-      { by: "Pat", act: { type: "cast", actor: "wizard", spell: "darkness", slot: 2, hex: { q: 5, r: 0, z: 8 } }, allowError: true },
-      { by: "Pat", act: { type: "check", actor: "wizard", skill: "athletics" } },
+      { by: "Pat", act: { type: "cast", actor: "wizard", spell: "zone-of-truth", slot: 2, hex: POINT }, allowError: true },
+      check,
     ],
-  }, { hide: loft, plain: () => {} });
+  }, { hide: loftWith(OVER, { q: 5, r: 0 }, "nobody"), plain: burn });
 });
