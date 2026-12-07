@@ -43,6 +43,26 @@ export function dragExtra(g, t) {
 }
 
 // ---------- forced moves and dragging ----------
+// The creatures a mover passes over as if they were not there (#1456): for a creature not of the party that the party knows of, the ids of the living creatures the party does not
+// know of; null for any other mover, or when there are none. The party's own already move on what the party knows (movement.js, `knownWays`), and a creature the party does not know
+// of moves on the real map (nothing of its move is sent). The party's view is worked out once for the lot.
+// What it drags is pulled past the same creatures (`dragStep`, `forcedStep`, #1458), and it joins a fight going on where it steps into the arena whether or not one of them stands there (movement.js `walk`).
+export const unknownTo = (s, e) => {
+  if (!e || e.side === 'party') return null;
+  return withPartyView(s, () => {
+    if (unknown(s, e)) return null;
+    const out = new Set(living(s).filter((o) => o.id !== e.id && unknown(s, o)).map((o) => o.id));
+    return out.size ? out : null;
+  });
+};
+// Is this forced step the pull of a drag (#1458)? A creature held (`t`) that is beyond its hold's range, pulled toward where the creature that holds it stands: `walk` pulls what a grappler
+// holds after each step through `push` (movement.js `pullAlong`), and that is the one pull made of a creature out of its hold's range. Then the creatures the mover (the grappler, or the
+// mount that carries it) passes over are passed over by the pull too; any other forced move, and a drag by the party's own or by a creature the party does not know of, reads every creature.
+const pulledBlind = (s, t, from, sign) => {
+  if (sign !== -1 || !from) return null;
+  const g = (t.cond?.grappled?.holds ?? []).map((h) => [s.entities[h.by], h]).find(([g, h]) => g?.pos && g.pos.q === from.q && g.pos.r === from.r && (g.pos.z ?? 0) === (from.z ?? 0) && beyond(s, g, t, h))?.[0];
+  return g ? unknownTo(s, mountOf(s, g) ?? g) : null;
+};
 // How far one step of a forced move (a push, a pull) goes: 5 ft, or on squares what the table's diagonal rule says a diagonal costs.
 export function forcedStride(s, a, b, odd = false) {
   const G = gridOf(s.map), rule = s.settings.diagonals ?? 'real';
@@ -52,7 +72,10 @@ export function forcedStride(s, a, b, odd = false) {
 // ('aloft': it stands on nothing; 'blocked': a wall, a drop, a creature or the arena's edge stops it; 'wind': only a Wind Wall stops it, with `wall` its effect and `gas` or `small` the reason it is held). `left` feet of the move are left and
 // `odd` is whether an odd number of diagonals has been taken (squares). Changes nothing: `push` (resolve.js) takes the step; a grappler's
 // drag asks it first, so that it knows before it moves whether what it holds can follow.
-export function forcedStep(s, t, from, sign, left = Infinity, odd = false) {
+// `blind` (#1458): the ids of creatures that are not in the way of this step (a Set, or null for none): a drag by a creature the party knows of that is not the party's goes as if the creatures
+// the party does not know of were not there (`unknownTo`), as that creature's own walk does (#1456). `dragStep` hands it; a caller that does not (`push`, resolve.js) is asked whether the step is a
+// drag's pull (`pulledBlind`), so the pull `walk` makes after a step goes where `dragStep` said it would.
+export function forcedStep(s, t, from, sign, left = Infinity, odd = false, blind = pulledBlind(s, t, from, sign)) {
   const B = barriers(s.map), G = gridOf(s.map), square = G.kind === 'square', r0 = riderOf(s, t), here = ground(s.map, t.pos);
   if (!here) return { why: 'aloft' };
   const d0 = G.dist(t.pos, from), w = G.toWorld(t.pos), o = G.toWorld(from);
@@ -64,7 +87,7 @@ export function forcedStep(s, t, from, sign, left = Infinity, odd = false) {
     const sf = surfaces(s.map, n).find((x) => Math.abs(x.z - t.pos.z) <= STEP_FREE);
     if (!sf || TILES[sf.tile.t].cost === Infinity || B.solid(sf.level.id, n) || B.blocked(here.level.id, t.pos, n) || (sf.level !== here.level && B.blocked(sf.level.id, t.pos, n))) continue;
     const h = { q: n.q, r: n.r, z: sf.z };
-    if (living(s).some((c) => c.id !== t.id && c.id !== r0?.id && overlapAt(c, c.pos, t, h, G)) || !fitsOn(s.map, t, h, B)) continue;
+    if (living(s).some((c) => c.id !== t.id && c.id !== r0?.id && !blind?.has(c.id) && overlapAt(c, c.pos, t, h, G)) || !fitsOn(s.map, t, h, B)) continue;
     if (square && below(left, forcedStride(s, t.pos, n, odd))) continue;                                                // not enough of the push left for this step
     if (square && !footprint(t, t.pos, G).every((f, j) => { const g = footprint(t, h, G)[j]; return !B.blocked(here.level.id, f, g) && cornerFree(s.map, G, B, f, g, t.pos.z); })) continue;     // every part: no wall, no corner
     const barred = wind && wind.walls.find((g) => !windHolds(s, g, t, t.pos, G) && windHolds(s, g, t, h, G));
@@ -88,13 +111,15 @@ const placed = (s, e, pos) => {
 // (two held creatures that need the same cell: the second can't), as `walk` pulls them. Changes nothing: it works on copies of the
 // creatures. Returns { blocked } (the first creature that could not follow; a riding one is left to the DM, as `push` does) or
 // { next }, the game as it would stand (the grappler at `step`, what it holds pulled), to ask the step after it from.
-export function dragStep(s, e, step) {
+// `blind`: the creatures the pulls pass over as if they were not there (#1458; `unknownTo`: for a mover the party knows of that is not the party's, the creatures the party does not know of).
+// `moveOptions` hands the one it laid its ways out with, worked out on the game as it stands and not on a copy.
+export function dragStep(s, e, step, blind = unknownTo(s, e)) {
   let cur = placed(s, e, step);
   for (const { t, hold } of draggedBy(s, e)) {
     for (let i = 0; i < 4; i++) {
       const g = cur.entities[hold.by], now = cur.entities[t.id];
       if (!beyond(cur, g, now, hold)) break;
-      const f = mountOf(cur, now) ? { why: 'mount' } : forcedStep(cur, now, g.pos, -1, pullFeet(cur), false);
+      const f = mountOf(cur, now) ? { why: 'mount' } : forcedStep(cur, now, g.pos, -1, pullFeet(cur), false, blind);
       if (!f.h) return { blocked: t };
       cur = placed(cur, now, f.h);
     }
@@ -378,20 +403,9 @@ export function followingChain(s, e) {
 export const inItsFight = (s, e) => inFight(s, e.id) || (e.bond?.turn === 'none' && !!s.encounter && inFight(s, e.bond.to));
 // Can this creature be aimed at in the fight going on? One in the order can; so can a servant whose master is in it (not a `thing`: the Mage Hand is no creature).
 export const targetable = (s, t) => inFight(s, t.id) || (t.bond?.turn === 'none' && !t.bond.thing && !!s.encounter && inFight(s, t.bond.to));
-// The creatures a mover passes over as if they were not there (#1456): for a creature not of the party that the party knows of, the ids of the living creatures the party does not
-// know of; null for any other mover, or when there are none. The party's own already move on what the party knows (movement.js, `knownWays`), and a creature the party does not know
-// of moves on the real map (nothing of its move is sent). The party's view is worked out once for the lot.
-const unknownTo = (s, e) => {
-  if (!e || e.side === 'party') return null;
-  return withPartyView(s, () => {
-    if (unknown(s, e)) return null;
-    const out = new Set(living(s).filter((o) => o.id !== e.id && unknown(s, o)).map((o) => o.id));
-    return out.size ? out : null;
-  });
-};
 // The DM is told where a creature the party knows of ended a walk sharing the space of creatures the party does not know of (#1456): it went there as if they were not there
 // (`moveOptions`), so the engine leaves it there and the DM settles where each ends up. A note for the DM alone (`partial`), no dice. `lookAround` asks it after each step of a
-// walk; a note for an earlier step of the same walk is taken back, so only where the walk ended is told.
+// walk; a note for an earlier step of the same walk is taken back, so only where the walk ended is told. The same for a creature it drags (#1458).
 const SHARED = new WeakSet();
 function sharedSpaceNote(s, ev, who) {
   const G = gridOf(s.map);
@@ -405,6 +419,20 @@ function sharedSpaceNote(s, ev, who) {
     const n = { type: 'manual', actor: e.id, name: e.name, partial: true, text: `${e.name} ended its move in the space where ${lurkers.map((o) => o.name).join(' and ')} ${lurkers.length === 1 ? 'stands' : 'stand'}, which the party does not know of. The engine moved it as if ${lurkers.length === 1 ? 'that creature were' : 'they were'} not there, so the players learn nothing; the DM settles where each of them ends up.` };
     SHARED.add(n);
     ev.push(n);
+  }
+  // What such a mover drags is pulled as if those creatures were not there too (#1458): a held creature left in the space of one is told of in the same way, under the mover's name
+  // (so the note of an earlier step is taken back with the mover's own, above). The party's own drag never puts one there (movement.js `dragCheck` finds the creature instead).
+  for (const e of who) {
+    if (!e?.pos || e.dead || e.side === 'party' || mountOf(s, e)) continue;
+    for (const { g, t } of draggedBy(s, e)) {                                         // `g`: the creature that holds it, the mover or its rider
+      if (!t?.pos || t.dead) continue;
+      const pair = partnerOf(s, t), there = living(s).filter((o) => o.id !== t.id && o.id !== e.id && o !== pair && overlapAt(o, o.pos, t, t.pos, G));
+      const lurkers = there.filter((o) => unknown(s, o)), share = sizeOf(t).shares;
+      if (!lurkers.length || (share && there.length < share && there.every((o) => sizeOf(o).shares))) continue;
+      const n = { type: 'manual', actor: e.id, name: e.name, partial: true, text: `${t.name}, which ${g?.name ?? e.name} holds and drags, is in the space where ${lurkers.map((o) => o.name).join(' and ')} ${lurkers.length === 1 ? 'stands' : 'stand'}, which the party does not know of. The engine dragged it as if ${lurkers.length === 1 ? 'that creature were' : 'they were'} not there, so the players learn nothing; the DM settles where each of them ends up.` };
+      SHARED.add(n);
+      ev.push(n);
+    }
   }
 }
 export function moveOptions(s, e, opts = {}) {
@@ -513,7 +541,7 @@ export function moveOptions(s, e, opts = {}) {
     const swim = (h, n, w, diag, level) => {
       const hard = !easy && (crowded(h) || spelled(h)) ? 1 : 0, dear = areaCost(from, h);
       let next = null;
-      if (checked) { const d = dragStep(there ?? s, e, h); if (d.blocked) return; next = d.next; }                    // what it holds could not follow
+      if (checked) { const d = dragStep(there ?? s, e, h, blind); if (d.blocked) return; next = d.next; }             // what it holds could not follow
       const fl = [];
       if (swimSpeed > 0) fl.push([Math.max(1 + hard, dear) + toll, limit.swim]);
       if (walk > 0) fl.push([Math.max(2 + hard, dear) + toll, limit.walk]);
@@ -553,7 +581,7 @@ export function moveOptions(s, e, opts = {}) {
             if (B.blocked(here.id, from, n) || (sf.level !== here && B.blocked(sf.level.id, from, n))) continue;   // a wall or a shut door
             const flat = Math.max(terrain, !easy && (up_ > STEP_FREE || crowded(h) || spelled(h)) ? 2 : 1) + toll;               // Difficult Terrain does not stack; dragging adds to it
             let next = null;
-            if (checked) { const d = dragStep(there ?? s, e, h); if (d.blocked) continue; next = d.next; }                       // what it holds could not follow
+            if (checked) { const d = dragStep(there ?? s, e, h, blind); if (d.blocked) continue; next = d.next; }                // what it holds could not follow
             out.push({ h, cost: flat * FT, max: limit.walk, flat, extra: 0, diag, level: up_ <= STEP_FREE });     // a rise the cost does not count
             if (checked) { const c = (dist.get(fromKey) ?? 0) + flat * FT, k = key(h); if (c < (dist.get(k) ?? Infinity)) { dist.set(k, c); layout.set(k, next); } }
           } else if (climbs && !grounded) {
