@@ -12,7 +12,7 @@ import { canSee, hiddenFrom, inSight, lightAt } from '../sight.js';
 import { knownAs, objectKnown, seenName, sightRule, tileSent, unknown } from '../vision.js';
 import { canReact, instruction, reactionsOf } from '../reactions.js';
 import { able, ask, BOND_MAX, castAbilOf, control, current, ent, ownerOf, clear, fail, mountOf, riderOf, RuleError, featOf, ft, hostile, inFight, living, magicBar, mod, need, roomForCompanions, spellStats, tellDM, turnBudget, unblocked, up } from './shared.js';
-import { carry, carryPlan, sentAt, sentFor, sentLanding, sentMap, offSent, standsSent, leftOutText, edgeSpot, objectName, standingOn, targetable, aimArea, aimObject, aimWall, areaHexes, below, feetLeft, creatureType, creatures, layLine, lineGuarded, lineWay, lookAround, objectShown, panelCells, panelCuts, shellSeen, fitsOn, placeCreature, reveal, roomAt, showPlace, summonCaster, unhide } from './world.js';
+import { carry, carryPlan, sentAt, sentFor, sentLanding, sentMap, offSent, standsSent, leftOutText, edgeSpot, lowFloorNote, objectName, standingOn, targetable, aimArea, aimObject, aimWall, areaHexes, below, feetLeft, creatureType, creatures, layLine, lineGuarded, lineWay, lookAround, objectShown, panelCells, panelCuts, shellSeen, fitsOn, placeCreature, reveal, roomAt, showPlace, summonCaster, unhide } from './world.js';
 import { barriers, crosses, objectBlocks, objectDef, objectSegment, WALL_KINDS } from '../walls.js';
 import { lintMap, MAP_LIMITS, trench } from '../map.js';
 import { boundEffect, resistFailure, savingThrow, settle, slotsFor, spellOffer } from './rolls.js';
@@ -178,6 +178,7 @@ function raiseWall(s, e, sp, fx, plan, ev) {
     t.pos = { ...to };
     moved.push(t);
     ev.push({ type: 'moved', id: t.id, path: [{ ...to }], forced: true });
+    lowFloorNote(s, t, to, ev, sp.name);                                // a party creature's room is read on what players are sent (`roomAt`, `overFor`; DEBT W112)
     if (other) note(`${t.name} was pushed to the other side of the wall: there was no room on the side the caster chose.`);
   }
   // A creature the caster's side does not know of may now share a space with one that was pushed (the landing was chosen blind to it, so that where a seen creature lands tells nothing), or with
@@ -203,6 +204,7 @@ function raiseWall(s, e, sp, fx, plan, ev) {
     if (!spot) { note(`${u.name} shares a space with another creature after ${sp.name} and the engine found no free space near it. The DM moves one of them.`); continue; }
     u.pos = { ...spot };
     ev.push({ type: 'moved', id: u.id, path: [{ ...spot }], forced: true });
+    lowFloorNote(s, u, spot, ev, sp.name);
     if (seenByParty(u, spot)) { reveal(s, u, ev); unhide(s, u, ev, 'found'); note(`${u.name} was in the way of ${sp.name} and every free space on its level is in the party's sight, so it was moved there and is found.`); }
     else note(`${u.name} was in the way of ${sp.name} (cut by a panel, or where a pushed creature landed) and was moved to the nearest free space the party cannot see.`);
   }
@@ -746,19 +748,35 @@ function driftPath(s, e, fx, steps) {
   }
   return path;
 }
-function driftMove(s, ev, e, fx, path) {
+// `party`: the drift is read as players are sent the ground (a player's chosen drift, or the automatic drift of a party caster's cloud; DEBT W109, #1447). The height in a cell with no `z` of its own
+// is then the surface nearest the cloud's height among the tiles players are sent (`sentLanding`; with none, the height it had), and where the real map would have put it at another height the DM
+// alone is told. A creature the cloud comes to hold that stands where players are not sent the ground (`standsSent`) is spared by it until the spell ends (`zone.spare`, never sent to a player), as a
+// player's moved zone spares one (#1432): the cloud goes off on it neither on entering nor at its turns, and the DM alone is told. Making it save would roll dice and reveal it, which the players see.
+function driftMove(s, ev, e, fx, path, party = false) {
   if (!path.length) return;
-  const z = fx.zone, from = { q: z.origin.q, r: z.origin.r }, last = path[path.length - 1];
+  const z = fx.zone, from = { q: z.origin.q, r: z.origin.r }, last = path[path.length - 1], spared = [];
+  let off = false;
   ev.push({ type: 'zoneMoved', fx: fx.id, name: fx.name, by: e.id, from, to: { q: last.q, r: last.r } });
   for (const at of path) {
-    if (!effectsOf(s).includes(fx)) return;      // a creature it caught died and Concentration went with it
-    const origin = { q: at.q, r: at.r, z: at.z ?? landing(s.map, at, z.origin.z)?.z ?? z.origin.z };      // `at.z`: a player's chosen drift, read on what players are sent (`driftChosen`)
+    if (!effectsOf(s).includes(fx)) break;      // a creature it caught died and Concentration went with it
+    // `at.z`: a player's chosen drift, already read on what players are sent (`driftChosen`).
+    let high = at.z;
+    if (!Number.isFinite(high)) {
+      const real = landing(s.map, at, z.origin.z)?.z ?? z.origin.z;
+      high = party ? sentLanding(s, at, z.origin.z)?.z ?? z.origin.z : real;
+      if (high !== real) off = true;
+    }
+    const origin = { q: at.q, r: at.r, z: high };
     const hexes = areaHexes(s, e, { area: z.area, range: 1 }, origin), before = snapshot(s);
     shiftZone(s, ev, KIT, fx, { hexes, origin });
+    const left = party && before ? Object.values(s.entities).filter((t) => !t.dead && !t.bond?.thing && t.pos && before[t.id] && !before[t.id].has(fx.id) && holds(s, fx, t) && !standsSent(s, t)) : [];
+    for (const t of left) { z.spare = [...(z.spare ?? []), t.id]; spared.push(t); }
     const evAt = ev.length, found = [];
     for (const id of entered(s, ev, KIT, before)) if (s.entities[id]) reveal(s, s.entities[id], found);
     ev.splice(evAt, 0, ...found);
   }
+  if (off) ev.push({ type: 'manual', actor: null, name: fx.name, partial: true, text: `${fx.name}: on its way a level the party has not made out is nearer the cloud's height than the ground the party has, or the party has made out no ground there. The engine moved the cloud over the ground the party has made out (or kept its height), as with no such level, so that the players learn nothing; the DM settles the height it is at and who it catches there.` });
+  if (spared.length) ev.push({ type: 'manual', actor: null, name: fx.name, partial: true, text: `${leftOutText(fx.name, spared)} The zone spares ${spared.length === 1 ? 'it' : 'them'} from now on, at ${spared.length === 1 ? 'its' : 'their'} turns too, until the spell ends.` });
 }
 // ---------- a wall that drifts and carries (Tsunami; `zone.drift.carry` and `zone.wane`, docs/specs/rules-expansion.md, "Build notes: #1113") ----------
 // At the start of each of its caster's turns in a fight the wall moves `feet` away from the caster, one 5-foot step at a time (the way a cloud's steps go: `driftPath`), every cell by the same step, so its shape is kept (cells that
@@ -779,7 +797,7 @@ function waveMove(s, ev, e, fx) {
   const z = fx.zone, path = driftPath(s, e, fx, z.drift.feet / FT);
   z.movedOn = turnKey(s);
   if (!path.length) return;
-  const last = path[path.length - 1], walked = new Map(), left = new Set(), stuck = new Set(), touched = new Set();
+  const last = path[path.length - 1], walked = new Map(), left = new Set(), stuck = new Set(), touched = new Set(), low = new Set();
   ev.push({ type: 'zoneMoved', fx: fx.id, name: fx.name, by: e.id, from: { q: z.origin.q, r: z.origin.r }, to: { q: last.q, r: last.r } });
   // One go of the wave on one creature (`once: 'round'` is the zone's own): a Gargantuan one is left alone and the DM told; a hidden one it reaches is revealed, as in any area.
   const hit = (t, inside = true) => {
@@ -809,6 +827,8 @@ function waveMove(s, ev, e, fx) {
       }
       t.pos = { ...p };
       (walked.get(t.id) ?? walked.set(t.id, []).get(t.id)).push({ ...p });
+      // A party creature is carried by the room players are sent over the ground (`roomAt`, `overFor`): where the real map has a floor lower than it there, the DM alone is told, once a move (DEBT W112).
+      if (!low.has(t.id)) { const n = ev.length; lowFloorNote(s, t, p, ev, fx.name); if (ev.length > n) low.add(t.id); }
     }
     for (const t of Object.values(s.entities)) if (!t.dead && !t.bond?.thing && t.pos && !moving.has(t.id) && !before?.[t.id]?.has(fx.id) && holds(s, fx, t)) { touched.add(t.id); hit(t); }
     at = next;
@@ -920,6 +940,7 @@ function openFissures(s, ev, fx, named) {
       t.pos = { q: to.q, r: to.r, z: to.z };
       const r = carry(s, t);
       ev.push({ type: 'moved', id: t.id, path: [{ ...t.pos }], forced: true });
+      lowFloorNote(s, t, t.pos, ev, name);                              // a party creature's room is read on what players are sent (`placeCreature`, `roomAt`, `overFor`; DEBT W112)
       if (r) ev.push({ type: 'moved', id: r.id, path: [{ ...t.pos }], forced: true });
       moved.push(t);
       continue;
@@ -959,10 +980,10 @@ HOOKS.drift = (s, ev, e, when) => {
     }
     if (when === 'start') {
       if (z.drift.choose) z.due = true;
-      else driftMove(s, ev, e, fx, driftPath(s, e, fx, z.drift.feet / FT));
+      else driftMove(s, ev, e, fx, driftPath(s, e, fx, z.drift.feet / FT), e.side === 'party');
     } else if (z.due) {
       delete z.due;
-      driftMove(s, ev, e, fx, driftPath(s, e, fx, z.drift.feet / FT));
+      driftMove(s, ev, e, fx, driftPath(s, e, fx, z.drift.feet / FT), e.side === 'party');
       ev.push({ type: 'manual', actor: e.id, name: fx.name, partial: true, text: `${e.name} did not move ${fx.name} during its turn, so at the turn's end it moved ${z.drift.feet} feet straight away from ${e.name}. Undo it and use moveZone with drift if the caster chose another way.` });
     }
   }
@@ -1002,7 +1023,7 @@ function driftChosen(s, a, ctx, ev, e) {
     else path.push(at);
   }
   delete z.due;
-  driftMove(s, ev, e, fx, path);
+  driftMove(s, ev, e, fx, path, player);
   if (off) ev.push({ type: 'manual', actor: null, name: fx.name, partial: true, text: `${fx.name}: on its way a level the party has not made out is nearer the cloud's height than the ground the party has. The engine moved the cloud over the ground the party has made out, as with no such level, so that the players learn nothing; the DM settles the height it is at and who it catches there.` });
   checkEnd(s, ev);
 }

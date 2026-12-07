@@ -903,12 +903,16 @@ export function placeCreature(s, body, at, { air = false, ignore = null } = {}) 
 }
 // The nearest place to `at` where `body` fits and nobody stands (the first found on each ring, out to 6), or
 // null. `ignore(o)`: creatures that do not count as standing there (`arrival`, below).
+// The room over a spot it finds is read (DEBT W112, #1447): a floor of another level less than the body's height over that ground rules the spot out, if it is a tile players are sent (as `overFor`
+// reads a party creature's room), whatever the body is. Before #1447 no floor was read here; reading the real map for a creature not the party's (as `overFor` would) would make where a visible foe
+// lands in a pit, or where a bare summon's body (`{ size }`, which says nothing of whose it is) is put, turn on a level players are not sent, which they would see. The DM settles such a floor (W115).
 export function nearestFree(s, body, at, ignore = null) {
   const G = gridOf(s.map), B = barriers(s.map), taken = (p) => living(s).some((o) => !(ignore && ignore(o)) && overlapAt(o, o.pos, body, p, G));
   if (!taken(at)) return at;
+  const tall = sizeOf(body).height, over = (p) => (sf) => tileSent(s, sf.level.id, p);
   for (let n = 1; n <= 6; n++) for (const h of G.range(at, n).filter((x) => G.dist(x, at) === n)) {
     const p = landing(s.map, h, at.z);
-    if (p && Math.abs(p.z - at.z) <= STEP_MAX && TILES[ground(s.map, p).tile.t].cost < Infinity && fitsOn(s.map, body, p, B) && !taken(p)) return p;
+    if (p && Math.abs(p.z - at.z) <= STEP_MAX && TILES[ground(s.map, p).tile.t].cost < Infinity && !!airspace(s.map, p, undefined, tall, over(p)) && fitsOn(s.map, body, p, B) && !taken(p)) return p;
   }
   return null;
 }

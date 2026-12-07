@@ -987,7 +987,14 @@ export const handlers = {
 
   move(s, a, ctx, ev) {
     const own = {};
+    // The creature that moves (a rider moves its mount). A flyer's way is found by the room players are sent over the ground for a party creature (world.js `moveOptions`, `overFor`), so one that
+    // ends a move on ground where the real map has a floor lower than it there is the DM's alone to settle (`lowFloorNote`, DEBT W112). The engine keeps no note of how the last step was taken, so
+    // a flyer that walked in is told of as well: the floor is over it either way.
+    const mover = () => { const x = typeof a.actor === 'string' && Object.hasOwn(s.entities, a.actor) ? s.entities[a.actor] : null; return x ? mountOf(s, x) ?? x : null; };
+    const was = mover()?.pos ? key(mover().pos) : null;
     moveOn(s, a, ctx, ev, own);
+    const m = mover();
+    if (m?.pos && key(m.pos) !== was && flies(s, m)) lowFloorNote(s, m, m.pos, ev);
     // What is left of the movement an Opportunity Attack's rider gave is kept for another step; none left, the flag goes.
     if (own.bud && s.encounter) {
       const k = `${OWED_MOVE}:${a.actor}`, d = `${DIAG}:${a.actor}`;
