@@ -94,6 +94,8 @@ import { createHold, HOLD_MS } from './hold.js';
 import { createPings, cellAtPoint, pingColor } from './ping.js';
 import { isPair, targetNote, slotOptions, pickOptions, weaponOptions } from './confirm.js';
 import { escStrict as esc } from './esc.js';
+// #1419: the fonts stylesheet is added here, not in index.html's head: a stylesheet in the head holds the module scripts back, so a slow font host kept the lobby hidden. Loaded as print and switched to all on load, so the page paints and runs while it comes.
+{ const fonts = document.createElement('link'); fonts.rel = 'stylesheet'; fonts.media = 'print'; fonts.onload = () => { fonts.media = 'all'; }; fonts.href = 'https://fonts.googleapis.com/css2?family=Baloo+2:wght@600;700&family=Nunito:wght@400;600;800&family=Silkscreen&family=Source+Sans+3:wght@400;600;700&family=Vollkorn+SC:wght@600&display=swap'; document.head.append(fonts); }
 
 const $ = (id) => document.getElementById(id);
 const signed = (n) => (n >= 0 ? `+${n}` : `${n}`);
