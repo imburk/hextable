@@ -1393,6 +1393,42 @@ for (const [kind, tile] of [["water", { t: "water", depth: 10 }], ["a pit", { t:
   });
 }
 
+// The review of #1416: a floor of another level that the party has never made out, over ground it has. A door named 5 feet up over that ground reads every surface in the wizard's space (`airspace`): with
+// the floor 8 feet up it was told "Nothing can stand there." and with the floor 5 feet up (the door is then onto it) "Pick a place the party has seen", so the words told where the floor is. Both are refused
+// in the neutral words now. The level is in both worlds (its tiles are not sent in either); only how high its floor stands over column 1 differs.
+// What no refusal can do: with NO floor there the door goes, and with one in the space it cannot, so a floor not sent that is in the space named is told from none by the refusal itself (DEBT W103 (5)).
+test("a teleport's destination under the light rule: a floor never made out 8 feet over ground that is, or 5 feet over it, is sent the same when a door is named 5 feet up", () => {
+  const r = twin({
+    players: ["Pat"],
+    setup(w) {
+      aimField(w, (s) => {
+        Object.assign(s.entities.wizard, { owner: w.ids.Pat, ownerName: "Pat", spells: [...s.entities.wizard.spells, "dimension-door"], slots: { ...s.entities.wizard.slots, 4: 3 }, slotsMax: { ...s.entities.wizard.slotsMax, 4: 3 } });
+        const up = {};
+        for (let r = -2; r <= 2; r++) if (s.map.levels[0].tiles[`1,${r}`]) up[`1,${r}`] = { t: "stone" };      // east of the wall, out of the party's sight
+        s.map.levels.push({ id: "loft", name: "Loft", z: 5, tiles: up });
+      });
+      aimDark(w);
+      w.putIn();
+    },
+    steps: [
+      aimSeen,
+      (w) => assert.ok(w.state.map.seen.tiles[w.state.map.levels[0].id].includes("1,0") && !w.state.map.seen.tiles.loft, "the ground named over is made out, the floor over it is not"),
+      { by: "Pat", act: { type: "cast", actor: "wizard", spell: "dimension-door", slot: 4, hex: { q: 1, r: 0, z: 5 } }, allowError: true },
+      { by: "Pat", act: { type: "cast", actor: "wizard", spell: "dimension-door", slot: 4, hex: { q: -4, r: 0 } } },      // ground made out, nothing over it: it goes
+      { by: "Pat", act: (w) => ({ type: "endTurn", actor: current(w.state) }), allowError: true },
+    ],
+  }, {
+    hide: (w) => { const t = w.state.map.levels[1].tiles; for (const k of Object.keys(t)) t[k] = { t: "stone", h: 3 }; },      // 8 feet up: in the wizard's space, over its feet
+    plain: () => {},                                                                                                          // 5 feet up: the door would be onto it
+  });
+  assert.equal(r.hidden.w.state.map.levels[1].tiles["1,0"].h, 3, "the hidden case happened: the floor stands 8 feet up");
+  assert.equal(r.plain.w.state.map.levels[1].tiles["1,0"].h, undefined);
+  const told = JSON.stringify(r.hidden.raw.Pat);
+  assert.equal((told.match(/Pick a place the party has seen for Dimension Door/g) ?? []).length, 1, "the door was refused in the neutral words");
+  assert.ok(!/Nothing can stand there/.test(told), "and not for want of room");
+  for (const world of [r.hidden, r.plain]) assert.equal(world.w.state.entities.wizard.slots[4], 2, "only the door to ground made out spent a slot");
+});
+
 // An area's point: Pat's wizard wears the homebrew mantle (#1021: a burst at a point within 60 feet, its own area), and a creature stands on ground the party has never made out in the hidden world, none
 // there in the plain one (alive at the point named, alive where the burst's edge would reach from a point the party has made out, dead at the point). Without the guard the burst was taken, a save was rolled
 // for the creature, and the next roll differed. With it both points are refused in both worlds, no die is rolled, and the check that follows rolls the same; a burst on ground all made out is taken.
