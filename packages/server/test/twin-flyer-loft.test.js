@@ -197,7 +197,7 @@ for (const who of WHO) for (const [z, q, r] of ALOFT) test(`a party member broug
 // and out of one. The body passes once a creature the party knows of falls by the floors players are sent (as #1447 places one), or however the fall is ruled.
 const dropped = (z) => (w) => { wing(z)(w); delete byName(w, "Wing").hover; };
 const knock = { by: "dm", act: (w) => ({ type: "condition", actor: byName(w, "Wing").id, condition: "prone", on: true }) };
-for (const who of WHO) for (const fight of [false, true]) test(`a foe knocked Prone in the air over a loft not revealed (${who} on it)${fight ? ", in a fight," : ""} falls as over bare ground`, { todo: "DEBT T211 (found by #1449; no issue yet)" }, () => {
+for (const who of WHO) for (const fight of [false, true]) test(`a foe knocked Prone in the air over a loft not revealed (${who} on it)${fight ? ", in a fight," : ""} falls as over bare ground`, { todo: "#1451 (DEBT T211)" }, () => {
   const res = twin({
     players: ["Pat"],
     setup(w) { field(w); dropped(18)(w); w.putIn(); },
