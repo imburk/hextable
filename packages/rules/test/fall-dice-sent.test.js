@@ -10,7 +10,9 @@ import { lintPack } from "../src/content/schema.js";
 import { spellProfile } from "../src/effects.js";
 import { apply, current } from "../src/engine.js";
 import { fall } from "../src/engine/resolve.js";
-import { FOUND } from "../src/engine/shared.js";
+import { FOUND, setFound } from "../src/engine/shared.js";
+import * as H from "../src/hex.js";
+import { newMap } from "../src/map.js";
 import { newGame } from "../src/scenario.js";
 import { viewEvents } from "../src/view.js";
 import { unknown } from "../src/vision.js";
@@ -184,6 +186,56 @@ test("the fall to the surface of a foe the DM hid, 20 feet up over the loft, res
   const c = table({ z: 18, hide: true }), rc = surface(c);
   assert.equal(fell(rc).feet, 10);
   assert.equal(notes(rc).length, 0);
+});
+
+// The same step for one level with a loft 30 feet up that flew there as the action found it. No action of the game reaches this (a cast shows its caster, and a fight everyone in it), so the step is
+// called by hand with the copy `apply` would hold: the game before the creature lost its flight.
+test("the fall to the surface of a foe the DM hid, level with a loft 30 feet up, that flew as the action found it: it stays on the loft and draws the 3d6 of the fall with no loft; one that lay there draws nothing", () => {
+  const surface = (t, flew = true) => {
+    if (!flew) t.foe.cond.prone = {};
+    setFound(structuredClone(t.s));
+    try { t.foe.cond.prone = {}; const ev = []; fall(t.s, t.foe, "surface", ev); return { events: ev }; } finally { setFound(null); }
+  };
+  const a = table({ z: 30, lz: 30, hide: true }), b = table({ z: 30, hide: true, loft: "none" });
+  const ra = surface(a), rb = surface(b);
+  assert.equal(dice(rb), 3);
+  assert.equal(dice(ra), 3);
+  assert.deepEqual(a.s.rng, b.s.rng);
+  assert.equal(a.foe.pos.z, 30, "it has not moved");
+  assert.equal(a.foe.hp, b.foe.hp);
+  assert.deepEqual(told(ra), told(rb));
+  assert.match(notes(ra)[0].text, /^Foe can no longer stay in the air.*By the rules there was no fall/);
+  const c = table({ z: 30, lz: 30, hide: true }), rng = JSON.stringify(c.s.rng), rc = surface(c, false);
+  assert.equal(JSON.stringify(c.s.rng), rng, "no dice");
+  assert.deepEqual(rc.events.map((e) => e.type), ["note"], "it stands on a surface, as before");
+});
+
+// A pit that reaches under a floor not revealed (the step called as a pit trap calls it): a creature the party does not know of lands on that floor, and the fall is rolled to the floor players are sent.
+test("a foe the DM hid that falls into a pit 60 feet deep over a floor 20 feet down in a room not revealed lands on that floor, and its fall draws the 4d6 of the cellar 40 feet down", () => {
+  const tiles = (n) => Object.fromEntries(H.range({ q: 0, r: 0 }, n).map((h) => [H.col(h), { t: "stone" }]));
+  const pit = (mid) => {
+    const s = newGame(8);
+    const levels = [{ id: "ground", name: "Ground", z: 0, tiles: tiles(6) }, { id: "cellar", name: "Cellar", z: -40, tiles: tiles(6) }];
+    if (mid) levels.push({ id: "mid", name: "Mid", z: -20, tiles: tiles(6) });
+    const regions = mid ? [{ id: "midroom", name: "Mid", level: "mid", hexes: Object.keys(tiles(6)), revealed: false }] : [];
+    must(s, { type: "loadMap", map: newMap({ id: "p", name: "Pits", starts: [{ q: -4, r: 0 }], levels, regions, objects: [{ id: "pit", def: "pit-trap", level: "ground", at: { q: 1, r: 0 }, state: "open", fall: 60 }] }) });
+    must(s, { type: "spawn", monster: "ogre", at: { q: 3, r: 0 }, name: "Foe", hidden: true });
+    const foe = Object.values(s.entities).find((e) => e.name === "Foe");
+    foe.pos = { q: 1, r: 0, z: 0 };
+    const ev = [];
+    fall(s, foe, 60, ev, s.map.objects.find((o) => o.id === "pit"));
+    return { s, foe, events: ev };
+  };
+  const a = pit(true), b = pit(false);
+  assert.equal(dice(b), 4);
+  assert.equal(dice(a), 4, "not the 2d6 of 20 feet");
+  assert.deepEqual(a.s.rng, b.s.rng);
+  assert.equal(a.foe.pos.z, -20, "it lies on the floor not revealed");
+  assert.equal(b.foe.pos.z, -40);
+  assert.equal(a.foe.hp, b.foe.hp);
+  assert.equal(notes(a).length, 1);
+  assert.match(notes(a)[0].text, /^Foe fell 20 feet onto a level the party has not made out \(a floor 20 feet over the floor players are sent\).*\(40 feet: 4d6.*the fall was 20 feet \(2d6/);
+  assert.equal(notes(b).length, 0);
 });
 
 // ---------- T214: the fall to the surface and a rider's drop ask the game as the action found it ----------

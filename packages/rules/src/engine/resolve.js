@@ -113,7 +113,8 @@ export function fall(s, t, feet, ev, into = null, from = null, sent = false) {
       }
       const drop = z - to.z, top = { ...t.pos };
       t.pos = { q: to.q, r: to.r, z: to.z };
-      fall(s, t, drop, ev, null, top, true);
+      // One the party does not know of lands on the real floor, and its fall is rolled as far as the highest floor of the pit's depth that players are sent (`rolledOnSent`, #1455, DEBT T215).
+      fall(s, t, known ? drop : rolledOnSent(s, t, top, to, deep.findLast((x) => sentTile(s, x.level.id, top)), ev), ev, null, top, true);
       return lookAround(s, ev, [t]);
     }
   }

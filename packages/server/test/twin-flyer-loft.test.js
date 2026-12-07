@@ -429,8 +429,9 @@ for (const who of LYING) for (const lz of [8, 30]) test(`a foe level with a loft
   assert.ok(JSON.stringify(res.hidden.raw.dm).includes("has not made out"), "the DM is told of the level");
   assert.ok(!JSON.stringify(res.plain.raw.dm).includes("has not made out"));
 });
-// A rider that can itself fly (so the party knows of it level with the loft: space.js `flier`, DEBT T210) on a flying mount level with the loft. It dies in the saddle and its body comes down; or it is
-// Incapacitated (it rides on) and then its mount is taken away, and it falls 8 feet.
+// A rider that can itself fly (so the party knows of it level with the loft: space.js `flier`, DEBT T210) on a flying mount level with the loft. It dies in the saddle and its body comes down (`drop`:
+// these five fail with `drop` handed no copy); or it is Incapacitated (it rides on) and then its mount is taken away, and it falls 8 feet (the gravity pass reaches that one first, with its own copy
+// since #1452, so these five hold with `drop`'s guard out and fail with `comeDown`'s `through` out: kept as the same rider's other way down).
 const pairLevel = (w) => {
   w.must({ type: "spawn", monster: "giant-eagle", at: { q: 2, r: -3 }, name: "Eagle" });
   w.must({ type: "spawn", monster: "animated-flying-sword", at: { q: 3, r: 0 }, name: "Wing" });
