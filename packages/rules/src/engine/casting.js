@@ -1978,7 +1978,8 @@ function castSpell(s, a, ctx, ev, item) {
       // (view-fields.js `ZONE_AREA_FIELDS`), so it is not sent.
       if (zoneDef.wind) fx.zone.area.wind = true;
       // `zone.anchor: "caster"` (Gust of Wind, #1189): the Line goes with its caster. `dir` is the way it points, as the offset of the space aimed at from the caster's, so it holds wherever the caster stands (engine/world.js, `followLines`).
-      if (zoneDef.anchor === 'caster' && a.hex) fx.line = { dir: { q: a.hex.q - e.pos.q, r: a.hex.r - e.pos.r }, at: { ...e.pos }, cast: turnKey(s) };
+      // `band` (#1420): the heights the Line is judged at when it disperses gas (zones.js `windBand`): as high as it is wide, up from its caster's feet (the surface it stands on, or its own height when it flies).
+      if (zoneDef.anchor === 'caster' && a.hex) fx.line = { dir: { q: a.hex.q - e.pos.q, r: a.hex.r - e.pos.r }, at: { ...e.pos }, cast: turnKey(s), band: { base: e.pos.z ?? 0, height: sp.area.width ?? FT } };
       // `zone.light` (Flaming Sphere) is kept on the effect, which players are not sent (sight.js `lightSources` reads it); `zone.touch` sets the objects it lies on alight as it appears (resolve.js `igniteTouched`).
       if (zoneDef.light) fx.glow = { bright: zoneDef.light.bright ?? 0, dim: zoneDef.light.dim ?? 0 };
       if (zoneDef.touch && sp.area.shape !== 'emanation') { fx.touch = structuredClone(zoneDef.touch); igniteTouched(s, ev, fx, [{ hexes, origin: fx.zone.origin }]); }

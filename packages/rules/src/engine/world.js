@@ -628,6 +628,7 @@ export function layLine(s, ev, fx, c) {
   fx.zone.hexes = hexes; fx.zone.origin = origin;
   if (fx.terrain && !fx.terrain.follows) { fx.terrain.hexes = [...hexes]; fx.terrain.origin = { ...origin }; }
   L.at = { ...c.pos }; delete L.told; delete L.stale;
+  if (L.band) L.band.base = c.pos.z ?? 0;           // its band (zones.js `windBand`, #1420) goes up from where the caster's feet are now: the surface it stands on, or its own height when it flies
   ev.push({ type: 'zoneMoved', fx: fx.id, name: fx.name, by: c.id, from, to: { q: origin.q, r: origin.r } });
   freeLeavers(s, ev);
 }

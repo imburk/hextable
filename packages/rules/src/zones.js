@@ -331,9 +331,40 @@ function freeParts(s, ev) {
 // SRD 5.2.1, Gust of Wind: "The gust disperses gas or vapor"; Fog Cloud, Stinking Cloud, Cloudkill and Incendiary Cloud each last "until a strong wind (such as the one created by Gust of Wind) disperses it".
 // Every gas cloud (`terrain.gas`, terrain.js `gasTerrain`) whose area shares a column with the area of a wind that says it disperses gas (`terrain.disperses`, `dispersesGas`) ends, whole ("disperses it"), through
 // `endEffect`: the path a duration that ran out or Concentration that ended takes, so its caster concentrates on nothing and its obscurement, its zone and what its steps put on creatures go with it. One `effectEnd` for
-// each cloud, whose `why` names the wind's spell. Columns alone are compared (`areaCells`: heights are not judged, as for Dispel Magic at a place; a Line has no height in the engine). It is asked wherever the two
-// can come to overlap: a cast (engine/casting.js, after the spell has resolved: the Gust's own, or a cloud laid onto a standing Line), a Line laid out again (turned, or following its caster: `freeLeavers`), and a zone
-// moved (`shiftZone`: Cloudkill drifting, Incendiary Cloud moved). A wall of wind (`zone.wind`, Wind Wall) keeps gas at bay and disperses nothing: it does not say `disperses`.
+// each cloud, whose `why` names the wind's spell. The columns are compared (`areaCells`, as for Dispel Magic at a place), and then the heights (#1420, DEBT T181 (1)): a Line that keeps a band (`fx.line.band`, below)
+// reaches a cloud only where that band overlaps the cloud's own heights (`areaSpan`). It is asked wherever the two can come to overlap: a cast (engine/casting.js, after the spell has resolved: the Gust's own, or a cloud
+// laid onto a standing Line), a Line laid out again (turned, or following its caster: `freeLeavers`), and a zone moved (`shiftZone`: Cloudkill drifting, Incendiary Cloud moved).
+// A wall of wind (`zone.wind`, Wind Wall) keeps gas at bay and disperses nothing: it does not say `disperses`.
+// The band of a Line that goes with its caster (`fx.line.band = { base, height }`, kept from the cast, engine/casting.js; docs/specs/rules-expansion.md, "Build notes: a Gust of Wind's Line has a height (#1420)"): the
+// engine has no height for a Line, so the Line of strong wind is taken to be as high as it is wide (Gust of Wind: 10 feet), from `base`, the height of its caster's feet when it was last laid out (the surface it stands on,
+// or its own height when it is flying); `layLine` sets `base` afresh each time it lays the Line out, and a Line left where the players were last shown it (`stale`) keeps the band it was shown with. A Line with no
+// band (one cast before #1420) is judged by its columns alone, as before.
+export const windBand = (fx) => { const b = fx.line?.band; return b && Number.isFinite(b.base) && Number.isFinite(b.height) ? [b.base, b.base + b.height] : null; };
+// The heights a lasting effect's area spans, [low, high] in feet, as `holds` measures a creature's height in it: a Sphere or an Emanation `size` feet above and below its centre (the origin, or the creature it
+// surrounds); a Cylinder its `height` (else its `size`) up from its origin; a Cube its `size` up; a placed Line (a wall) its `height` (else 5 feet) up from the surface it stands on. Null when the engine gives the
+// area no height (`holds` takes any height in its cells: a Cone, a Line from its caster) or keeps none (zone and ground both gone). Of a zone and its ground (`fx.zone`, `fx.terrain`), the lowest and the highest.
+export function areaSpan(s, fx) {
+  let lo = Infinity, hi = -Infinity;
+  for (const a of [fx.zone, fx.terrain]) {
+    if (!a?.area) continue;
+    const ar = a.area, c = a.follows ? s.entities[a.follows] : null, o = a.follows ? c?.pos : a.origin;
+    if (!o) continue;
+    const z = o.z ?? 0, shape = a.follows ? 'emanation' : ar.shape;
+    let span = null;
+    if (shape === 'sphere' || shape === 'emanation') span = [z - ar.size, z + ar.size];
+    else if (shape === 'cylinder') span = [z, z + (ar.height ?? ar.size)];
+    else if (shape === 'cube') span = [z, z + ar.size];
+    else if (shape === 'line' && ar.placed) span = [z, z + (ar.height ?? FT)];
+    if (!span) return null;
+    lo = Math.min(lo, span[0]); hi = Math.max(hi, span[1]);
+  }
+  return lo <= hi ? [lo, hi] : null;
+}
+// Does the wind's band reach the cloud's heights? Overlapping, not only touching; true when either has no height in the engine.
+const bandReaches = (s, wind, cloud) => {
+  const b = windBand(wind), c = b && areaSpan(s, cloud);
+  return !b || !c || (b[0] < c[1] && c[0] < b[1]);
+};
 // A hidden caster's Line (`fx.line.stale`: the engine left it where the players were last shown it, engine/world.js `lineGuarded`) is judged where it lies in the state, as its saves and its cost are, so nothing a player is
 // sent depends on where that caster went; the DM alone is told, once for each place and direction (`fx.line.gas`, never sent), to end by hand a cloud the Line from the caster now reaches, and told again for a cloud the old Line dispersed.
 // A wind whose caster the party does not know of is not named in the reason: "a strong wind dispersed it".
@@ -349,7 +380,7 @@ export function disperse(s, ev) {
     const cells = areaCells(s, wind) ?? new Set(), left = [];
     for (const cloud of clouds) {
       const own = areaCells(s, cloud);
-      if (!own || ![...own].some((k) => cells.has(k))) { left.push(cloud); continue; }
+      if (!own || ![...own].some((k) => cells.has(k)) || !bandReaches(s, wind, cloud)) { left.push(cloud); continue; }
       if (L?.stale) ev.push({ type: 'manual', actor: wind.source, name: wind.name, partial: true, text: `${wind.name} dispersed ${cloud.name}, judged on the Line as the players were last shown it, not the Line from its caster now (the caster is hiding and has moved or turned it). The DM judges whether the Line from ${c?.name ?? 'its caster'} reaches the cloud and undoes it if not.` });
       endEffect(s, ev, cloud, casterKnown(s, c) ? `${wind.name} dispersed it` : 'a strong wind dispersed it');
     }
