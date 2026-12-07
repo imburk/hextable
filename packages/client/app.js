@@ -216,9 +216,11 @@ function flyBar(e) {
 const flyRow = (e) => { if (!aloft(S, e)) return null; const H = flyH(e), live = livePick(flyPick, S, e, H); if (flyPick?.id === e.id && !live) flyPick = null; return rowOf(H, live); };
 
 const SCORE_EVENTS = ['scoresRolled', 'scoreRerolled'];
+const soloRecall = (types, limit = 200) => [...olderTl.filter((e) => types.includes(e.type)), ...recall(S, { types, limit })].slice(-limit);       // the whole solo timeline, the late-read part first
 let T = null, S = null, selId = null, mode = MOVE, aiTimer = null, toastTimer = null, aiSent = null;
 let themeId = THEMES[prefs.get('hextable.theme')] ? prefs.get('hextable.theme') : 'classic';
 let seeded = false;      // whether the log has been given the table's recent history yet
+let olderTl = [];         // solo: a timeline that was read after its deadline (T196): shown in front of the live one, never put in the state (undo counts its entries)
 let chron = [];          // the DM's chronicle when playing online; solo reads it from the local state
 
 function applyTheme() {
@@ -678,14 +680,14 @@ function onUpdate(state, events, fresh) {
   for (const ev of events) if (ev.type === 'note' && ev.why === 'joinFight') toast(String(ev.text), true);      // a hero who could not get into the fight (`joinFight`)
   TL.setPace(pace());
   if (first) {
-    LV.reset(); selId = null; mode = MOVE; chron = []; seeded = false; SC.fresh(); RP.fresh(); LG.fresh(); AP.fresh(); CP.fresh(); DF.fresh(); CC.fresh(); D.reset(); HC.reset(); LC.reset();
+    LV.reset(); selId = null; mode = MOVE; chron = []; olderTl = []; seeded = false; SC.fresh(); RP.fresh(); LG.fresh(); AP.fresh(); CP.fresh(); DF.fresh(); CC.fresh(); D.reset(); HC.reset(); LC.reset();
     splashDone();
     if (hostFresh && !T.solo && isDM()) HC.open();
     hostFresh = false;
     QE.fresh();
     if (!T.solo && isDM()) T.history({ types: ['chronicle'], limit: 200 });
     if (!T.solo) T.history({ types: SCORE_EVENTS, limit: 200 });      // this member's own rolled scores, for the build sheet (the answer is in T.on.history)
-    if (T.solo) { QE.events(recall(S, { types: SCORE_EVENTS, limit: Infinity })); QE.scoresChecked(); }
+    if (T.solo) { QE.events(soloRecall(SCORE_EVENTS, Infinity)); QE.scoresChecked(); }
     if (T.solo) { seeded = true; LV.seed(recall(S, { limit: Infinity }).map((e) => [e, describe(e)])); }      // the whole timeline is here: a reload rebuilds the groups
   }
   if (first && pendingMap && isDM()) { act(pendingMap); pendingMap = null; }      // the lobby's chosen map, once the new table has its first state
@@ -1510,7 +1512,7 @@ function renderSheet() {
   const story = storyHtml(e);
   $('sheet-body').innerHTML = `
     <h2 class="sr-only">${esc(e.name)}</h2>
-    ${isDM() ? importLine(T.solo ? recall(S, { types: ['chronicle'] }) : chron, e) : ''}
+    ${isDM() ? importLine(T.solo ? soloRecall(['chronicle']) : chron, e) : ''}
     ${levelUpHtml(S, e, { dm: isDM(), tag: 'sheet' })}
     ${isDM() && missingText(e) ? `<p class="note" id="sheet-subclass-missing">${esc(missingText(e))}</p>` : ''}
     ${CLS.sheetBanner(e)}
@@ -1649,7 +1651,7 @@ function renderDM() {
     };
     row.append(document.createTextNode(x.name), sel); chars.append(row);
   }
-  $('chron-list').innerHTML = (T.solo ? recall(S, { types: ['chronicle'] }) : chron).slice().reverse().map((c) => `<li><time>${clockText(c.t)}</time>${esc(c.title)}</li>`).join('');
+  $('chron-list').innerHTML = (T.solo ? soloRecall(['chronicle']) : chron).slice().reverse().map((c) => `<li><time>${clockText(c.t)}</time>${esc(c.title)}</li>`).join('');
 }
 
 // Characters people bring (#757). The offers wait in `S.offers` (the DM's alone). Each is a row under the player's "has no character" line: who offered what, a way to
@@ -2498,6 +2500,11 @@ function start(transport, map = null) {
   $('readonly-bar').hidden = $('readonly-frame').hidden = !T.readOnly; document.body.classList.toggle('readonly', !!T.readOnly);
   T.on.world = (msg) => { const w = isDM() ? worldWarningText(msg) : null; if (w) toast(w, false, 12000); };       // #974: the pack's warnings, once, to the DM that loaded it
   T.on.reconnected = () => NV.onReconnect();       // a table that comes back may have been redeployed meanwhile
+  T.on.older = (entries) => {      // T196: the solo timeline answered after the read's deadline
+    olderTl = entries.slice();
+    LV.seed(olderTl.map((e) => [e, describe(e)]));
+    QE.events(olderTl.filter((e) => SCORE_EVENTS.includes(e.type)));
+  };
   T.on.note = (msg) => toast(msg, true, 4000);               // one quiet line (a claim of an old table that did not go through)
   T.on.saveError = (msg) => toast(msg, false, 12000);          // the browser would not keep the game (review R17)
   PK.attach(T);                 // the table's homebrew packs: kept while this table is open (packmanager.js)
