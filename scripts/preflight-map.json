@@ -619,5 +619,15 @@
       "mychars"
     ],
     "why": "a solo reload must give the page the whole game, timeline included, in its first update: the log, its groups and a kept ability roll are built from it (caught by CI smoke on #1425, not by preflight)"
+  },
+  {
+    "when": [
+      "packages/rules/src/engine/world.js"
+    ],
+    "tests": [
+      "packages/rules/test/grapple-drag.test.js"
+    ],
+    "smoke": [],
+    "why": "the party's own drag is made on what the party knows, and a bump into a hidden creature finds it and the move does not go (#474): a forced move that passes over hidden creatures (#1456, #1458, #1461) broke it on #1461 (caught by CI, not by preflight)"
   }
 ]
