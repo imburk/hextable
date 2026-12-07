@@ -49,7 +49,14 @@ by the engine. Must work on PC, phone and tablet.
   (the DM's world pack: atlas, pins, routes), `known.js` (which places of a world players know, and their player ids),
   `adventure.js` (an adventure module's format and its checker) and `shopids.js` (the numbers players are
   given for shops).
-  `view-fields.js` classifies every field of a party creature and every setting as sent, scrubbed or withheld; `view.js` builds a player's view from it.
+  `view-fields.js` classifies every field of a party creature and every setting as sent, scrubbed or withheld; `view.js` builds a player's view from it
+  and re-exports the modules beside it, which hold the rest of what a player may know (none imports `view.js`):
+  `view-seen.js` (what a viewer may know of a creature: `classify`, the record of one only seen, the scrubbing helpers; the base the others build on),
+  `view-places.js` (the places of a world as a player is told of them: the atlas, the party kept away, a player who watches),
+  `view-map.js` (the map as players are sent it: revealed regions, walls, objects, and what the party remembers),
+  `view-zones.js` (lasting effects and the zones among them as players are sent them),
+  `view-shops.js` (the shops and shop areas shown to a viewer) and
+  `view-events.js` (the events a viewer may see, redacted, and the waiting question an event quotes).
   `content/sizes.js` is the table of creature sizes. Design:
   `docs/specs/maps-and-objects.md`, whose build notes say what was settled.
 - **Engine layout.** `engine.js` is the entry point: `apply()`, its
@@ -58,19 +65,30 @@ by the engine. Must work on PC, phone and tablet.
   so import from `engine.js`, never from `engine/`. The handlers live in
   `packages/rules/src/engine/`, one module per domain, each exporting a
   `handlers` object that `engine.js` spreads into its table:
-  `movement.js` (move, dash, stand, disengage, follow, marching order;
-  walking itself), `attacks.js` (attack, act, dodge, reaction instructions,
-  endTurn; Multiattack pools), `casting.js` (cast, Metamagic, Counterspell, `moveZone` to roll a lasting area,
-  teleport targets, endEffect), `features.js` (secondWind, feature with Font
-  of Magic and Wild Shape, use, check, search, hide), `characters.js`
-  (adding, editing, levelling, gear, attunement), `rests.js` (rests, time,
-  chronicle, rewards) and `dm.js` (DM tools, the map, light, settings,
-  handouts, scenes), `companions.js` (the DM's `bond`, a master's `command`,
-  and a familiar's `dismiss` and `recall`; design `docs/specs/companions.md`), `trade.js` (purses and shops:
-  `market`, `openShop`, `shopEdit`, `showShop`, `revealGoods`, `closeShop`, `quote`, `buy`, `chipIn`, `sell`,
-  `take`, the place rule; design `docs/specs/shops.md`, its money arithmetic in the pure `market.js` beside
-  `engine.js`) and `travel.js` (the atlas's places: `enter`, `leave`, `goTo`, parking; design
-  `docs/specs/travel.md`) and `legendary.js` (legendary actions: the window that opens between turns when a legendary creature could act, `legendary` with `skip` and `done`, `legendarySet`; design `docs/specs/legendary.md`) and `glyphs.js` (Glyph of Warding: inscribing a glyph, what sets it off, the Explosive Rune, breaking it; design `docs/specs/rules-expansion.md`, C3; it sits above `resolve.js` and below the handlers) and `crossing.js` (Teleportation Circle: the cast's portal, the crossing queued by a step into it and taken through after the action, closing it; design `docs/specs/rules-expansion.md`, C4), `encounter.js` (fights and turns: a hidden creature found by a reaction, the order of a round and stepping away, the end of a fight, strike first, Command and Confusion at the start of a turn; split out of `resolve.js`, #1427), `riding.js` (riding: a controlled mount's turn and order, and a rider who stays on or comes off; split out of `resolve.js`, #1427), `defences.js` (what a creature's features and spells do about a hit or damage it takes: Warding Bond, lessening, resisting, wards; and the Levitate and Meld into Stone steps; split out of `resolve.js`, #1427), `objectsteps.js` (the effect steps that work on map objects and tiles: ignite, damage, push, disintegrate, outline, overgrow; split out of `resolve.js`, #1427), `hitspells.js` (weapon damage rolls, a strike at a wall, and the choices after a hit; split out of `resolve.js`, #1427), `grapples.js` (grapples and holds: starting one, a condition that lasts only as long as it, and ending it; split out of `resolve.js`, #1427), `companionsteps.js` (a companion leaving the map, the summon step's parts, one familiar per master and the pocket dimension, corpses that rise; split out of `resolve.js`, #1427), `polymorph.js` (Polymorph: which forms a creature may take, where it fits, and the step; split out of `resolve.js`, #1427). Under them, helpers used by more than one domain, in
+  - `movement.js` (move, dash, stand, disengage, follow, marching order; walking itself).
+  - `attacks.js` (attack, act, dodge, reaction instructions, endTurn; Multiattack pools).
+  - `casting.js` (cast, Metamagic, Counterspell, `moveZone` to roll a lasting area, teleport targets, endEffect).
+  - `features.js` (secondWind, feature with Font of Magic and Wild Shape, use, check, search, hide).
+  - `characters.js` (adding, editing, levelling, gear, attunement).
+  - `rests.js` (rests, time, chronicle, rewards).
+  - `dm.js` (DM tools, the map, light, settings, handouts, scenes).
+  - `companions.js` (the DM's `bond`, a master's `command`, and a familiar's `dismiss` and `recall`; design `docs/specs/companions.md`).
+  - `trade.js` (purses and shops: `market`, `openShop`, `shopEdit`, `showShop`, `revealGoods`, `closeShop`, `quote`, `buy`, `chipIn`, `sell`, `take`, the place rule; design `docs/specs/shops.md`, its money arithmetic in the pure `market.js` beside `engine.js`).
+  - `travel.js` (the atlas's places: `enter`, `leave`, `goTo`, parking; design `docs/specs/travel.md`).
+  - `legendary.js` (legendary actions: the window that opens between turns when a legendary creature could act, `legendary` with `skip` and `done`, `legendarySet`; design `docs/specs/legendary.md`).
+  - `glyphs.js` (Glyph of Warding: inscribing a glyph, what sets it off, the Explosive Rune, breaking it; design `docs/specs/rules-expansion.md`, C3; it sits above `resolve.js` and below the handlers).
+  - `crossing.js` (Teleportation Circle: the cast's portal, the crossing queued by a step into it and taken through after the action, closing it; design `docs/specs/rules-expansion.md`, C4).
+  - Split out of `resolve.js` (#1427):
+    - `encounter.js` (fights and turns: a hidden creature found by a reaction, the order of a round and stepping away, the end of a fight, strike first, Command and Confusion at the start of a turn).
+    - `riding.js` (riding: a controlled mount's turn and order, and a rider who stays on or comes off).
+    - `defences.js` (what a creature's features and spells do about a hit or damage it takes: Warding Bond, lessening, resisting, wards; and the Levitate and Meld into Stone steps).
+    - `objectsteps.js` (the effect steps that work on map objects and tiles: ignite, damage, push, disintegrate, outline, overgrow).
+    - `hitspells.js` (weapon damage rolls, a strike at a wall, and the choices after a hit).
+    - `grapples.js` (grapples and holds: starting one, a condition that lasts only as long as it, and ending it).
+    - `companionsteps.js` (a companion leaving the map, the summon step's parts, one familiar per master and the pocket dimension, corpses that rise).
+    - `polymorph.js` (Polymorph: which forms a creature may take, where it fits, and the step).
+
+  Under them, helpers used by more than one domain, in
   layers that import only downwards: `shared.js` (basics: `fail`, `ent`,
   `control`, dice, asking a player) ← `world.js` (moving and fitting,
   regions, objects, hidden creatures, areas and targets, marching) and
