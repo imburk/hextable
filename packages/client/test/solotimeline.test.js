@@ -16,7 +16,7 @@ const mem = new Map();
 globalThis.requestIdleCallback = (fn) => { fn(); return 0; };
 globalThis.localStorage = { getItem: (k) => (mem.has(k) ? mem.get(k) : null), setItem: (k, v) => mem.set(k, String(v)), removeItem: (k) => mem.delete(k) };
 // IndexedDB: rows per store; each request is answered on the next turn. `mode.refuse` makes a write fail (a full or private-mode browser).
-const rows = new Map(), mode = { refuse: false };
+const rows = new Map(), mode = { refuse: false, hang: false }, held = [];
 const later = (f) => setTimeout(f, 0);
 globalThis.indexedDB = {
   open(name) {
@@ -36,7 +36,8 @@ globalThis.indexedDB = {
             put: (v, k) => { const c = structuredClone(v); return ask(() => { if (mode.refuse) throw new Error('quota'); st.set(String(k), c); }); },
             delete: (k) => ask(() => { st.delete(String(k)); }),
           });
-          later(() => (m === 'readwrite' && mode.refuse ? tx.onabort?.() : tx.oncomplete?.()));
+          const done = () => (m === 'readwrite' && mode.refuse ? tx.onabort?.() : tx.oncomplete?.());
+          if (mode.hang && m === 'readonly') held.push((fail) => later(fail ? () => tx.onerror?.() : done)); else later(done);       // a hung read: it answers only when released
           return tx;
         },
       };
@@ -48,7 +49,7 @@ globalThis.indexedDB = {
 const T = await import(pathToFileURL(join(tmp, 'transport.js')));
 const settle = () => new Promise((r) => setTimeout(r, 30));
 const TL = (k = 'hextable.solo') => rows.get('hextable-solo-timeline')?.get('timeline')?.get(k);
-const quiet = (t, errs = []) => { t.on.error = (m) => errs.push(m); t.on.saveError = (m) => errs.push(`save: ${m}`); t.on.update = () => {}; t.on.packs = () => {}; t.on.packData = () => {}; return errs; };
+const quiet = (t, errs = []) => { t.on.note = (m) => errs.push(`note: ${m}`); t.on.error = (m) => errs.push(m); t.on.saveError = (m) => errs.push(`save: ${m}`); t.on.update = () => {}; t.on.packs = () => {}; t.on.packData = () => {}; return errs; };
 const entry = (i) => ({ t: i, type: 'note', text: `entry ${i}` });
 // A saved game with `n` timeline entries, the old way (all in the string).
 const oldSave = async (n, key = 'hextable.solo') => {
@@ -57,7 +58,7 @@ const oldSave = async (n, key = 'hextable.solo') => {
   mem.set(key, JSON.stringify(s));
   T.forgetSolo('zz'); return s;
 };
-const reset = () => { mem.clear(); for (const db of rows.values()) for (const st of db.values()) st.clear(); mode.refuse = false; };
+const reset = () => { mem.clear(); for (const db of rows.values()) for (const st of db.values()) st.clear(); mode.refuse = false; mode.hang = false; held.length = 0; };
 
 test('a long game: the string holds no timeline, IndexedDB holds all of it, and a reload gets it back', async () => {
   reset();
@@ -152,7 +153,8 @@ test('where IndexedDB refuses, the single string holds the whole game, as before
   const s = JSON.parse(mem.get('hextable.solo'));
   assert.ok(s.timeline.length > 0, 'the timeline is in the string');
   assert.equal(s.timelineIn, undefined);
-  assert.deepEqual(errs, [], 'the string kept the game, so nothing is lost and nothing is said');
+  assert.deepEqual(errs.filter((e) => !e.startsWith('note:')), [], 'the string kept the game, so nothing is lost and nothing alarming is said');
+  assert.equal(errs.filter((e) => e.startsWith('note:')).length, 1, 'the player is told once, quietly, that the timeline is kept the old way');
   // Later writes stay whole and a reload plays on.
   t.send({ type: 'setHp', actor: 'fighter', hp: 1 }); t.flushSaves();
   assert.equal(JSON.parse(mem.get('hextable.solo')).entities.fighter.hp, 1);
@@ -172,4 +174,60 @@ test('with no IndexedDB at all, and a string that will not fit, the player is to
     globalThis.localStorage.setItem = set;
     assert.equal(errs.filter((e) => e.startsWith('save:')).length, 1);
   } finally { globalThis.indexedDB = keep; }
+});
+
+// T192 (4): the read of the timeline has a deadline.
+const hangingOpen = async (n, wait = 20) => {       // a saved game with `n` entries in IndexedDB, then a start whose IndexedDB read does not answer
+  await oldSave(n); const a = T.localTransport(); quiet(a); a.start(); a.send({ type: 'setHp', actor: 'fighter', hp: 5 }); a.flushSaves(); await settle();
+  assert.deepEqual(JSON.parse(mem.get('hextable.solo')).timeline, []);
+  const old = TL().timeline.length;
+  mode.hang = true; T.forgetSolo('zz');
+  const seen = [], errs = []; const t = T.localTransport({ timelineWait: wait }); quiet(t, errs); t.on.update = (s) => seen.push(s.timeline.length);
+  t.start();
+  return { t, seen, errs, old };
+};
+
+test('an IndexedDB that never answers: the game starts after the deadline and plays on from the string', async () => {
+  reset();
+  const { t, seen, old } = await hangingOpen(40);
+  assert.equal(seen.length, 0, 'nothing before the deadline');
+  await new Promise((r) => setTimeout(r, 60));
+  assert.equal(seen.length, 1, 'the game is shown past the deadline');
+  t.send({ type: 'setHp', actor: 'fighter', hp: 3 }); t.flushSaves(); await settle();
+  assert.equal((await t.export()).state.entities.fighter.hp, 3);
+  const s = JSON.parse(mem.get('hextable.solo'));
+  assert.equal(s.timelineIn, true, 'still flagged, so a reload reads the record again');
+  assert.ok(s.timeline.length > 0, 'the new entries are in the string');
+  assert.ok(old > 0 && TL().timeline.length === old, 'the old record is untouched');
+});
+
+test('an IndexedDB that answers late: the old timeline is not lost, it is written in front of the new', async () => {
+  reset();
+  const { t, old } = await hangingOpen(40);
+  await new Promise((r) => setTimeout(r, 60));
+  t.send({ type: 'setHp', actor: 'fighter', hp: 3 }); t.flushSaves(); await settle();
+  const fresh = JSON.parse(mem.get('hextable.solo')).timeline.length;
+  mode.hang = false; for (const f of held.splice(0)) f(); await settle();
+  t.flushSaves(); await settle(); t.flushSaves(); await settle();
+  const rec = TL().timeline;
+  assert.equal(rec.length, old + fresh, 'the record has the old timeline and the new entries');
+  assert.equal(rec[0].text, 'entry 0');
+  assert.deepEqual(JSON.parse(mem.get('hextable.solo')).timeline, [], 'the string is light again');
+  t.undo(); await settle();
+  assert.equal((await t.export()).state.entities.fighter.hp, 5, 'undo still works');
+  const r = T.localTransport(); quiet(r); r.start(); await settle();
+  assert.equal((await r.export()).state.timeline.length, old, 'a reload has the old timeline in front, and the undone entry is gone');
+});
+
+test('a late read that errs: the game goes on whole in the string and the player is told once', async () => {
+  reset();
+  const { t, errs } = await hangingOpen(30);
+  await new Promise((r) => setTimeout(r, 60));
+  t.send({ type: 'setHp', actor: 'fighter', hp: 3 }); t.flushSaves(); await settle();
+  assert.equal(errs.filter((e) => e.startsWith('note:')).length, 0, 'nothing is said while the read is only slow');
+  mode.hang = false; for (const f of held.splice(0)) f(true); await settle(); t.flushSaves(); await settle();
+  const s = JSON.parse(mem.get('hextable.solo'));
+  assert.equal(s.timelineIn, undefined, 'whole in the string now');
+  assert.equal(s.entities.fighter.hp, 3);
+  assert.equal(errs.filter((e) => e.startsWith('note:')).length, 1);
 });
