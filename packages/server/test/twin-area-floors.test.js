@@ -129,7 +129,7 @@ for (const [where, cells, at] of [["on", OVER, { q: 5, r: 0 }], ["beside", BESID
 }
 
 // `rooms`, a zone's save. Pat's wizard lays a Zone of Truth at the point; the fighter is then put on the ground under the loft, 5 feet from the point's column and within the Sphere, and its turn comes.
-// The loft is beside the point, not under it (a zone whose point is on a level not sent is not drawn at all: DEBT T202, the `todo` twin at the end). Fails with `holds` on the real map, where the fighter is
+// The loft is beside the point, not under it (a zone whose point is on a level not sent is not drawn at all: DEBT T202, issue #1441, the first `todo` twin at the end). Fails with `holds` on the real map, where the fighter is
 // put: the plain world's fighter saves and the hidden world's does not.
 for (const who of WHO) {
   test(`a zone's save under rooms: a party creature under a loft not revealed (${who} on it), beside the point of a Zone of Truth, saves as with no loft`, () => {
@@ -234,10 +234,10 @@ for (const who of WHO) {
   });
 }
 
-// DEBT T202: what #1440 could not close, in files it may not touch (the two `todo` twins below). (1) A zone whose point of origin is ON a level players are not sent is not drawn for them at all: view-zones.js `zoneLevel` reads the level
+// DEBT T202 (issue #1441): what #1440 could not close, in files it may not touch (the two `todo` twins below). (1) A zone whose point of origin is ON a level players are not sent is not drawn for them at all: view-zones.js `zoneLevel` reads the level
 // under the origin on the real map (`under`), finds the loft, and cuts the zone's cells to the cells sent of that level, which are none; with no loft the level is the ground and the zone is drawn
 // (`patch.effects[0].zone`, at the cast). The saves under it are the same in both worlds since #1440.
-test("a Zone of Truth at a point on a loft not revealed is drawn for the players as at a point in the air", { todo: "DEBT T202: view-zones.js reads the level of a zone's origin on the real map" }, () => {
+test("a Zone of Truth at a point on a loft not revealed is drawn for the players as at a point in the air", { todo: "#1441 (DEBT T202 (1)): view-zones.js reads the level of a zone's origin on the real map" }, () => {
   twin({
     players: ["Pat"],
     setup(w) { fightField(w, null, ["zone-of-truth"]); w.putIn(); },
@@ -248,11 +248,11 @@ test("a Zone of Truth at a point on a loft not revealed is drawn for the players
   }, { hide: loftWith(OVER, { q: 5, r: 0 }, "nobody"), plain: burn });
 });
 
-// DEBT T202 (2), under the `light` sight rule with the ground dark and nobody carrying a light: Pat's wizard casts Daylight at the point. sight.js reads the floor between a light and a place on the real
+// DEBT T202 (2) (issue #1441), under the `light` sight rule with the ground dark and nobody carrying a light: Pat's wizard casts Daylight at the point. sight.js reads the floor between a light and a place on the real
 // map, so in the hidden world the ground under the loft is not lit by the Daylight and not made out (`map.seen`: 540 tiles against 547), and Pat is sent less of it: the twin first differs in the cells of
 // the `cast` event Pat is sent (362 against 369, the loft's seven columns; the DM is sent 369 in both), then in the ground. Not a reader #1440 changed (terrain.js `inside` does not judge a spell's light),
 // and so before #1433.
-test("Daylight at a point on a loft not revealed, over dark ground under the light sight rule, is sent the same as at a point in the air", { todo: "DEBT T202: sight.js reads the floor between a spell's light and a place on the real map" }, () => {
+test("Daylight at a point on a loft not revealed, over dark ground under the light sight rule, is sent the same as at a point in the air", { todo: "#1441 (DEBT T202 (2)): sight.js reads the floor between a spell's light and a place on the real map" }, () => {
   twin({
     players: ["Pat"],
     setup(w) {

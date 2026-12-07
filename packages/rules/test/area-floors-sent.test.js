@@ -5,8 +5,9 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { apply, current } from "../src/engine.js";
+import { SPELLS } from "../src/content/index.js";
 import { effectsOf, startEffect } from "../src/durations.js";
-import { holds, unsentFloors } from "../src/zones.js";
+import { bandOf, holds, snapshot, unsentFloors, wallWay } from "../src/zones.js";
 import { darkAt, difficultAt, obscuredAt, silentAt } from "../src/terrain.js";
 import { allSent, areaCut, cutOff, sentTile } from "../src/space.js";
 import { tileSent } from "../src/vision.js";
@@ -70,6 +71,14 @@ test("space.js `sentTile` gives vision.js `tileSent`'s answer for every tile, un
   }
   s.map.seen.tiles.g.push("5,5");
   assert.equal(sentTile(s, "g", { q: 5, r: 5 }), true, "a tile made out since the last ask (the memory grew)");
+  assert.equal(tileSent(s, "g", { q: 5, r: 5 }), true);      // (asked here too: vision.js keeps its sets by the count of tiles made out, and the next lines take one list away, DEBT T203 (4))
+  // A level the party has made out no tile of (no list for it in `seen.tiles`), and no memory at all: nothing of it is sent under `light`.
+  delete s.map.seen.tiles.loft;
+  for (const l of s.map.levels) for (const k of Object.keys(l.tiles)) assert.equal(sentTile(s, l.id, parse(k)), tileSent(s, l.id, parse(k)), `light, no list for the loft: ${l.id} ${k}`);
+  assert.equal(sentTile(s, "loft", { q: 2, r: 8 }), false, "the loft's room is revealed here or not: with no tile of the level made out, none is sent");
+  delete s.map.seen;
+  for (const l of s.map.levels) for (const k of Object.keys(l.tiles)) assert.equal(sentTile(s, l.id, parse(k)), tileSent(s, l.id, parse(k)), `light, no memory: ${l.id} ${k}`);
+  assert.equal(sentTile(s, "g", { q: 0, r: 0 }), false);
   s.settings.sight = "rooms";
   for (const r of s.map.regions) r.revealed = true;
   assert.equal(allSent(s), true, "every region revealed under rooms: the ground players are sent is the map");
@@ -175,4 +184,89 @@ test("a moved zone: the DM alone is told when the area comes under ground the pa
   assert.equal(dmOnly(under.events, /^Moonbeam: part of its area lies under or over ground the party has not made out \(Loft\)/).length, 1);
   const on = move({ q: -2, r: 6, z: 0 });
   assert.equal(dmOnly(on.events, /part of its area lies under or over/).length, 0, "moved again under the same loft: not told again");
+});
+
+// ---- `beside` and `inBody` (review of #1440): each fails when its reader asks `cutOff` on the real map again ----
+// A Wall of Fire laid by hand as the cast lays it (area-floors.test.js `handWall`): twelve spaces at q = 4 from r = 4 running south, the band on its left (east), standing at `z`.
+function handWall(s, z, source = "cleric") {
+  const sp = SPELLS["wall-of-fire"].def;
+  const fx = startEffect(s, { name: "Wall of Fire", spell: "wall-of-fire", source, conc: true, duration: "1 minute", level: 4 });
+  const hexes = Array.from({ length: 12 }, (_, i) => ({ q: 4, r: 4 + i })), at = { q: 4, r: 4, z };
+  const { ring, ...area } = sp.target.area;
+  fx.zone = { area: { ...area, side: "left", band: bandOf(s, hexes, sp.zone.side, "left", { at, dir: wallWay(s, at, at, { q: 4, r: 5 }) }) }, on: [...sp.zone.on], once: sp.zone.once, hexes: hexes.map((h) => `${h.q},${h.r}`),
+    origin: at, spare: [], steps: structuredClone(sp.zone.effects), src: { name: "Wall of Fire", dc: 15 }, last: {} };
+  return fx;
+}
+// Ends `id`'s turn at `pos` and says what the wall did to it there.
+function turnEndAt(s, fx, id, pos) {
+  turnOf(s, id);
+  put(s, id, pos);
+  fx.zone.last = {};
+  const ev = ok(apply(s, { type: "endTurn", actor: id }, DM)).events;
+  return { burnt: ev.some((e) => e.type === "save" && e.id === id) || ev.some((e) => e.type === "damage" && e.target === id && e.dtype === "fire"),
+    told: dmOnly(ev, /^Wall of Fire: a floor of a level the party has not made out lies between /).length };
+}
+
+test("zones.js `beside`: a party creature under a loft not revealed is burnt at its turn's end by the band of a party caster's Wall of Fire that stands at a point on the loft, and the DM alone is told", () => {
+  const { s, gid } = yard();
+  const fx = handWall(s, 10);      // its origin 10 feet up: on the loft, which no player is sent
+  assert.ok(fx.zone.area.band.includes("6,6") && !fx.zone.hexes.includes("6,6"), "premise: 6,6 is in the band, east of the wall");
+  // The band's heights start at the wall's origin, so only a creature whose head reaches them from the ground is beside it: a Huge one (15 feet), its space clear of the wall's own cells.
+  s.entities.fighter.size = "huge";
+  assert.equal(holds(s, fx, put(s, "fighter", { q: 6, r: 6, z: 0 })), false, "premise: it is not in the wall itself, so only `beside` can burn it");
+  const under = turnEndAt(s, fx, "fighter", { q: 6, r: 6, z: 0 });
+  assert.ok(under.burnt, "burnt, as beside a wall that stands at a point in the air: the loft is no floor players are sent");
+  assert.equal(under.told, 1, "the DM alone is told the floor should have kept it out");
+  // A foe on the loft itself, beside the wall there: the real map (it stands in the room not revealed), no floor between, burnt, and nothing to tell.
+  const on = turnEndAt(s, fx, gid, { q: 5, r: 6, z: 10 });
+  assert.ok(on.burnt && on.told === 0, "a foe on the loft beside the wall is burnt by the rules");
+  // The room revealed: the loft is a floor, as #1438 rules.
+  s.map.regions.find((x) => x.id === "loftroom").revealed = true;
+  const open = turnEndAt(s, fx, "fighter", { q: 6, r: 6, z: 0 });
+  assert.ok(!open.burnt && open.told === 0, "with the room revealed the creature under the loft is not beside the wall");
+});
+
+test("zones.js `beside`: a party creature in the air over a loft not revealed is burnt by the band of a wall on the ground under it; a foe standing on that loft is not", () => {
+  const { s, gid } = yard();
+  const fx = handWall(s, 0);       // on the ground under the loft, 20 feet high
+  const over = turnEndAt(s, fx, "fighter", { q: 5, r: 6, z: 12.5 });
+  assert.ok(over.burnt, "a party creature just over the loft, within the wall's height, over the band: the loft is no floor players are sent");
+  assert.equal(over.told, 1, "the DM alone is told");
+  const on = turnEndAt(s, fx, gid, { q: 5, r: 6, z: 10 });
+  assert.ok(!on.burnt && on.told === 0, "a foe on the loft, in the room not revealed: the real map, its floor keeps the fire out");
+  s.map.regions.find((x) => x.id === "loftroom").revealed = true;
+  const open = turnEndAt(s, fx, "fighter", { q: 5, r: 6, z: 12.5 });
+  assert.ok(!open.burnt && open.told === 0, "with the room revealed the loft is a floor");
+});
+
+test("zones.js `inBody`: a party creature under a loft not revealed is in the space of a party caster's zone laid out from a point on the loft; a foe on a loft over a space on the ground is not", () => {
+  const body = (s, z, source = "cleric") => {
+    const fx = startEffect(s, { name: "Conjure Elemental", spell: "conjure-elemental", source, conc: true, duration: "1 minute", level: 5 });
+    fx.zone = { area: { shape: "sphere", size: 5, space: "large" }, on: ["enter"], hexes: ["8,8", "8,9", "9,8", "7,8"], origin: { q: 8, r: 8, z }, body: ["8,8", "8,9", "9,8"], spare: [],
+      steps: [{ save: "dex", condition: "restrained" }, { release: true }], src: { name: "Conjure Elemental", dc: 15 }, last: {} };
+    return fx;
+  };
+  // The space is laid out from a point 10 feet up, in fact on the loft; the fighter stands on the ground in its columns (`inBody` judges no height: DEBT T201).
+  const { s, gid } = yard();
+  const fx = body(s, 10);
+  put(s, "fighter", { q: 9, r: 8, z: 0 });
+  put(s, gid, { q: 8, r: 9, z: 10 });
+  let snap = snapshot(s);
+  assert.ok(snap.fighter.has(`${fx.id}/body`), "under the loft: in the space, as under a point in the air");
+  assert.ok(snap[gid].has(`${fx.id}/body`), "a foe on the loft in the space: the real map, no floor between");
+  s.map.regions.find((x) => x.id === "loftroom").revealed = true;
+  assert.ok(!snapshot(s).fighter.has(`${fx.id}/body`), "with the room revealed the loft is a floor");
+  // The other way up: the space on the ground, a party creature in the air over the loft and a foe standing on it.
+  const { s: t, gid: foe } = yard();
+  const fy = body(t, 0);
+  put(t, "fighter", { q: 9, r: 8, z: 12.5 });
+  put(t, foe, { q: 8, r: 9, z: 10 });
+  snap = snapshot(t);
+  assert.ok(snap.fighter.has(`${fy.id}/body`), "a party creature over the loft: the loft is no floor players are sent");
+  assert.ok(!snap[foe].has(`${fy.id}/body`), "the foe in the room not revealed: the real map, its floor keeps it out of the space");
+  // A foe's space laid out from the loft keeps the real map for the party creature under it.
+  const { s: u, gid: caster } = yard();
+  const fz = body(u, 10, caster);
+  put(u, "fighter", { q: 9, r: 8, z: 0 });
+  assert.ok(!snapshot(u).fighter.has(`${fz.id}/body`), "a foe's zone laid on a tile players are not sent stops at that floor");
 });
