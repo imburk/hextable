@@ -1688,7 +1688,7 @@ export function mayBeHeavy(s, a) {
       return 'copy';       // an item's effect, a feature's, an object's: not read from here, so the copy is taken (a few ms for a rare action)
     } else return false;
     return load.steps * per > WORK.steps / 4 || load.dice * per > WORK.dice / 4;
-  } catch (err) {
+  } catch {
     return true;
   }
 }

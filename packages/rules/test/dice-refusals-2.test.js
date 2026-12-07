@@ -32,6 +32,28 @@ test("a dice refusal in the settle phase is refused in the dice's words, not the
   assert.equal(JSON.stringify(s), before, "the fall, the setting and the dice are all where they were");
   assert.equal(s.stack, undefined);
 });
+test("a player is not told the dice's words: the settle phase covers hidden creatures, so a player gets one neutral sentence, the same whatever the record holds", () => {
+  const NEUTRAL = "That could not be done: the table could not settle it, and nothing was changed. Ask the DM.";
+  const seen = [];
+  for (const dice of ["1d5000", "9999d6", "1d0"]) {
+    const s = airborne(dice);
+    s.entities.wizard.hidden = true;                                    // the broken record is on a creature the party does not know of
+    Object.assign(s.entities.fighter, { owner: "p1", ownerName: "Pat" });
+    const before = JSON.stringify(s);
+    const r = apply(s, { type: "search", actor: "fighter" }, { role: "player", userId: "p1" });
+    assert.equal(r.ok, false, dice);
+    assert.equal(r.error, NEUTRAL, dice);
+    assert.deepEqual(r.events, []);
+    assert.equal(JSON.stringify(s), before, "the game is the same to the byte");
+    seen.push(r.error);
+    // The DM, who sees every creature, is told the dice's words.
+    const t = airborne(dice);
+    const d = apply(t, { type: "setting", key: "autoEngage", value: false }, DM);
+    assert.equal(d.ok, false);
+    assert.match(d.error, /^"[^"]+" (has|rolls)|^"1d0"/, "the DM reads the dice's own words");
+  }
+  assert.equal(new Set(seen).size, 1, "one sentence whatever the dice");
+});
 test("the same fall with dice inside the limit is dealt as before (the other settle-phase refusals stay a crash: refusal-mend.test.js)", () => {
   const s = airborne("1d4");
   const r = ok(apply(s, { type: "setting", key: "autoEngage", value: false }, DM));

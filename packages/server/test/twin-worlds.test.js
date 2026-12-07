@@ -6899,3 +6899,35 @@ for (const to of ["all", "sam"]) {
     assert.ok(!JSON.stringify(r.hidden.raw.Pat).includes(`"${g.id}"`), "its id reaches the player in nothing");
   });
 }
+
+// ---- the settle phase's dice refusal (#1418, DEBT T186 (2)): a hidden creature's broken dice are not quoted to a player ----
+// `gravity` deals every creature's fall, a hidden one's too, and a modifier whose dice `roll` refuses makes the settle phase refuse the player's action. The words of the refusal
+// quote the record, so a player is sent one neutral sentence. Both worlds hold such a creature and refuse (that something refused is T189, below); only its dice string differs.
+test("settle phase: a hidden creature whose fall meets dice `roll` refuses is not quoted to a player: the refusal is the same bytes whatever its dice", () => {
+  const broken = (dice) => (w) => {
+    w.must({ type: "spawn", monster: "goblin-warrior", at: { q: 5, r: 0 }, name: "Ghost", hidden: true });
+    const g = byName(w, "Ghost");
+    g.feats = [{ name: "Warding", modifiers: [{ on: "damage.taken", op: "add", value: dice }] }];
+    g.pos = { ...g.pos, z: 30 };
+  };
+  const r = twin({
+    players: ["Pat"],
+    setup(w) {
+      const s = w.state;
+      for (const id of Object.keys(s.entities)) if (s.entities[id].side !== "party") delete s.entities[id];
+      for (const k of Object.keys(s.map.levels[0].tiles)) s.map.levels[0].tiles[k] = { t: "grass" };
+      w.must({ type: "setting", key: "autoEngage", value: false });
+      Object.assign(s.entities.wizard, { owner: w.ids.Pat, ownerName: "Pat" });
+      w.putIn();
+    },
+    steps: [
+      { by: "Pat", act: { type: "search", actor: "wizard" }, allowError: true },
+      { by: "Pat", act: { type: "say", as: "wizard", text: "Hm." } },
+    ],
+  }, { hide: broken("1d5000"), plain: broken("9999d6") });
+  const g = byName(r.hidden.w, "Ghost");
+  assert.ok(g && unknown(r.hidden.w.state, g), "the hidden case happened: the party does not know of the creature");
+  const told = JSON.stringify(r.hidden.raw.Pat);
+  assert.match(told, /the table could not settle it/, "the player's search was refused by the settle phase, in the neutral sentence");
+  assert.ok(!/1d5000|9999d6|5,000 sides|9,999 dice/.test(told), "nothing of the record's dice reaches the player");
+});
