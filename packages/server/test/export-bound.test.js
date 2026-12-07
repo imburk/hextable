@@ -188,7 +188,7 @@ test("on the live server (index.js's own wiring): an export that waits is not fo
     const { code, token } = seen.find((m) => m.t === "welcome");
     for (let i = 0; i < 4; i++) {                                   // 4 files of 4.5 MB: an export of 24 MB of base64, more than the kernel buffers for a peer that reads nothing
       const r = await fetch(`http://localhost:${port}/assets/${code}`, { method: "POST", headers: { "content-type": "image/png", "x-hextable-token": token }, body: Buffer.concat([PNG, Buffer.alloc(4.5 * 1024 * 1024, i + 1)]) });
-      assert.equal(r.status, 200, `upload ${i}`);
+      assert.equal(r.status, 201, `upload ${i}`);
     }
     socket.pause();                                                 // the DM's connection stops reading
     clientSays({ t: "export" });
