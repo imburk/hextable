@@ -576,6 +576,11 @@ test("a floor 3 feet over the ground named, in the space of the creature put the
   const { s } = yard(ROOMS.floor, () => {}, { fight: false });
   over(s, 3);
   assert.match(apply(s, { type: "spawn", monster: "goblin-warrior", at: { q: 1, r: 0 } }, DM).error, /can't stand there/);
+  // On the floor 3 feet up there is room: the ground under it is not judged as a floor it would hang just above (before #1444 the column was read from the bottom, and the DM's teleport there was refused).
+  const up = run(3, { ...door, hex: { q: 1, r: 0, z: 3 } }, DM);
+  ok(up.r);
+  assert.deepEqual(up.s.entities.wizard.pos, { q: 1, r: 0, z: 3 });
+  ok(apply(s, { type: "spawn", monster: "goblin-warrior", at: { q: 1, r: 0, z: 3 } }, DM));
 });
 
 // W107. A cloud's drift and the shaped walls read a column at the surface nearest a height on the real map (`sentNear`, before #1436). Here the ground east of column 0 lies 10 feet down, all made out, and in the

@@ -166,14 +166,17 @@ export function riderLanding(s, e, m0, want = null, from = null) {
 // and not hanging just above one. `landed` says whether it would be standing.
 // A floor over a place to stand is judged as over a place in the air (DEBT W110, #1444): the surface at the
 // position's own height does not end the reading, so another level's floor less than `height` over it refuses.
+// "Hanging just above" a floor is of a place in the air only: one standing on a floor (a loft 3 feet over the
+// ground) is not refused for the floor under it (before #1444 the column was read from the bottom and it was).
 export function airspace(map, h, column = surfaces(map, h), height = HEADROOM) {
   if (!column.length || h.z < column[0].z) return null;
-  let landed = null;
+  let landed = null, hanging = false;
   for (const sf of column) {
     if (sf.z === h.z) { if (TILES[sf.tile.t].cost === Infinity) return null; landed = sf; continue; }
-    if ((sf.z > h.z && sf.z < h.z + height) || (sf.z < h.z && sf.z > h.z - FT)) return null;
+    if (sf.z > h.z && sf.z < h.z + height) return null;
+    if (sf.z < h.z && sf.z > h.z - FT) hanging = true;
   }
-  return { landed };
+  return hanging && !landed ? null : { landed };
 }
 // Is there room for the whole of a creature to stand with its anchor at `h`? Every hex of its
 // footprint needs a floor within a step of that height that can be stood on, and no wall may
