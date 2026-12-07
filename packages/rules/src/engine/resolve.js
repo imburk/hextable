@@ -21,7 +21,7 @@ import { canReact, instruction, reactionsOf } from '../reactions.js';
 import { conditionName, incapacitated, judge, modifiers, speedOf, warded } from '../modifiers.js';
 import { freeHitCasts, hitChoicesOf, hitInstruction } from '../hitchoices.js';
 import { ARENA_RADIUS, ask, fillMove, castAbilOf, current, FOUND, ownerOf, fail, hostile, inFight, living, mod, mountOf, riderOf, rollDice, rolledOf, RuleError, spellStats, steering, tellDM, together, up } from './shared.js';
-import { knownAt, plunge, circlesFor, cutWall, resize, sizeEnd, aloft, creatureType, carry, forcedStep, forcedStride, catchUp, riderLanding, fightPlace, followMasters, initiativeSort, joinEncounter, joinLead, lookAround, lowFloorNote, objectShown, sideOf, tieOf, nearestFree, objectActor, objectName, objectStep, objectZ, sense, ownCount, reveal, rollInit, roomAt, showPlace, unfollow, unhide } from './world.js';
+import { knownAt, plunge, circlesFor, cutWall, resize, sizeEnd, aloft, creatureType, carry, forcedStep, forcedStride, forcedSpaceNote, passedOver, catchUp, riderLanding, fightPlace, followMasters, initiativeSort, joinEncounter, joinLead, lookAround, lowFloorNote, objectShown, sideOf, tieOf, nearestFree, objectActor, objectName, objectStep, objectZ, sense, ownCount, reveal, rollInit, roomAt, showPlace, unfollow, unhide } from './world.js';
 import { acOf, attackTypes, bestSave, boundEffect, condition, grip, cure, deathSave, heal, kill, modifier, eachTurn, endSpell, arm, ward, command, confuse, imbue, bestType, recharge, renew, rerollSave, rescue, resistFailure, rollMode, savingThrow, settle, freeReaction, slotsFor, spellOffer, tempHp } from './rolls.js';
 import { abilityDrop, d20, died, inspireReroll, dispel, revive, shine, stabilise } from './rolls.js';       // `stabilize`, `light` and `dispel` steps (KIT)
 import { makeEntity, redrain, tryLand } from './sheets.js';
@@ -234,11 +234,14 @@ function push(s, t, feet, dir, from, ev) {
   }
   const G = gridOf(s.map), path = [], sign = dir === 'toward' ? -1 : 1;
   const r0 = riderOf(s, t), was = { ...t.pos };
+  // What decides which creatures stand in its way is the creature that is moved, not who moves it (#1461, DEBT T223): one the party knows of (its own included) is moved as if the creatures the party does not know
+  // of were not there, and the DM alone is told where it ends in the space of one; one the party does not know of is moved on the real state. Asked once, for the whole move.
+  const blind = passedOver(s, t);
   let rider = r0, asked = false, fallen = null;
   const square = G.kind === 'square';
   let left = feet, odd = false, why = 'blocked', wind = null;
   for (let i = 0; square ? left > 0 : i < Math.floor(feet / FT); i++) {
-    const best = forcedStep(s, t, from, sign, left, odd);
+    const best = forcedStep(s, t, from, sign, left, odd, blind);
     if (!best.h) { if (best.why === 'aloft') why = 'aloft'; else if (best.why === 'wind') { why = 'wind'; wind = best; } break; }
     // The save is made once a step is found (the effect is about to move it).
     if (rider && !asked) { asked = true; if (!staysOn(s, rider, ev)) { fallen = rider; rider = null; } }
@@ -257,6 +260,7 @@ function push(s, t, feet, dir, from, ev) {
   if (rider) ev.push({ type: 'moved', id: rider.id, path: path.map((h) => ({ ...h })), forced: true });
   stopped();
   lookAround(s, ev, rider ? [t, rider] : [t]);
+  if (blind) forcedSpaceNote(s, ev, t, dir);
   if (fallen && !putOff(s, fallen, t, dir === 'toward' ? 'pulled' : 'pushed', ev, true, was)) {
     carry(s, t);                                                         // nowhere to land: it stays on, carried along
     ev.push({ type: 'moved', id: fallen.id, path: path.map((h) => ({ ...h })), forced: true });

@@ -114,38 +114,49 @@ test("a drag that only passes the wizard through the goblin's space tells the DM
   assert.equal(notes(a.r).length, 0, "the note of the step that left it there is taken back");
 });
 
-test("a frog the party does not know of drags on the real map: the goblin in the way still refuses the drag", () => {
-  const a = drag({ at: hex("-1,0"), frogHidden: true }, "-3,0"), b = drag({ who: "nobody", at: hex("-1,0"), frogHidden: true }, "-3,0");
-  assert.equal(a.r.ok, false);
-  assert.match(a.r.error, /Frog can't drag Tavin that way/);
+// #1461 changed this one (the lead's ruling: what decides it is the creature that is moved, not who moves it). Before it, a frog the party does not know of dragged on the real map and the goblin in the way refused
+// the drag; now the frog plans its own way on the real map (it may not stop on the goblin's cell), but the wizard it drags is a creature the party knows of and is pulled as if the goblin were not there, as by a seen frog.
+test("a frog the party does not know of walks on the real map, and drags the wizard as if the goblin were not there (#1461)", () => {
+  const a = drag({ at: hex("-1,0"), frogHidden: true }, "-1,0"), b = drag({ who: "nobody", at: hex("-1,0"), frogHidden: true }, "-1,0");
+  assert.equal(a.r.ok, false, "the frog's own way is the real map: it may not stop on the goblin's cell");
+  assert.match(a.r.error, /occupied/);
   assert.ok(b.r.ok, b.r.error);
-  // And where the pull would go by the goblin's cell, it goes by another.
-  const c = drag({ at: hex("1,-1"), frogHidden: true }, "0,-1");
-  assert.ok(c.r.ok, c.r.error);
-  assert.ok(!pathOf(c.r, "wizard").includes("1,-1") && key(c.s.entities.wizard.pos) !== "1,-1", "the wizard is not pulled into the goblin's space");
-  assert.equal(notes(c.r).length, 0);
+  // Through the goblin's cell, and where the pull goes into it, the wizard goes as with nobody there, and the DM is told where it is left.
+  const c = drag({ at: hex("-1,0"), frogHidden: true }, "-3,0"), d = drag({ who: "nobody", at: hex("-1,0"), frogHidden: true }, "-3,0");
+  assert.ok(c.r.ok && d.r.ok);
+  assert.equal(c.sent, d.sent);
+  const e = drag({ at: hex("1,-1"), frogHidden: true }, "0,-1"), f = drag({ who: "nobody", at: hex("1,-1"), frogHidden: true }, "0,-1");
+  assert.ok(e.r.ok, e.r.error);
+  assert.equal(e.sent, f.sent);
+  assert.equal(key(e.s.entities.wizard.pos), "1,-1", "the wizard is pulled into the goblin's space");
+  assert.equal(notes(e.r).length, 1);
+  assert.equal(notes(f.r).length, 0);
 });
 
-test("only a drag's pull passes over a hidden creature: any other forced move of the wizard counts it", () => {
-  // The wizard put two cells from the frog by hand, the goblin between them: `range` is how far the hold reaches.
-  const apartBy2 = (opts) => { const t = dragTable(opts); t.s.entities.wizard.pos = { q: 2, r: 0, z: 0 }; assert.ok(t.s.entities.wizard.cond.grappled.holds.length === 1); return t; };
-  // A hold that reaches 5 feet: the wizard is out of its hold's range, as after a step of the frog's, and the pull toward the frog goes into the goblin's cell.
-  const far = apartBy2({ at: hex("1,0") }), into = { q: 1, r: 0, z: 0 };
-  assert.deepEqual(forcedStep(far.s, far.s.entities.wizard, far.frog.pos, -1).h, into);
-  // A pull toward anywhere but the creature that holds it is no drag.
-  assert.notDeepEqual(forcedStep(far.s, far.s.entities.wizard, { q: -1, r: 0, z: 0 }, -1).h, into);
-  // A push away from the frog is no drag: it does not go into the cell behind the wizard where the goblin stands, as it does with nobody there.
-  const behind = apartBy2({ at: hex("3,0") }), empty = apartBy2({ who: "nobody", at: hex("3,0") });
-  assert.notDeepEqual(forcedStep(behind.s, behind.s.entities.wizard, behind.frog.pos, 1).h, { q: 3, r: 0, z: 0 });
-  assert.deepEqual(forcedStep(empty.s, empty.s.entities.wizard, empty.frog.pos, 1).h, { q: 3, r: 0, z: 0 });
-  // Nor is a pull of a creature within its hold's range (a hold that reaches 10 feet).
-  const near = apartBy2({ at: hex("1,0"), range: 10 });
-  assert.notDeepEqual(forcedStep(near.s, near.s.entities.wizard, near.frog.pos, -1).h, into);
-  // The frog the party does not know of pulls on the real map.
-  const unseen = apartBy2({ at: hex("1,0"), frogHidden: true });
-  assert.notDeepEqual(forcedStep(unseen.s, unseen.s.entities.wizard, unseen.frog.pos, -1).h, into);
-  // With nobody there, each of them goes into that cell (the straight one), but the pull toward somewhere else.
-  for (const t of [apartBy2({ who: "nobody", at: hex("1,0"), range: 10 }), apartBy2({ who: "nobody", at: hex("1,0"), frogHidden: true })]) assert.deepEqual(forcedStep(t.s, t.s.entities.wizard, t.frog.pos, -1).h, into);
+// #1461 changed this one too: #1458 passed over hidden creatures for a drag's pull only (and said so by its shape, `pulledBlind`, T224); now every forced move of a creature the party knows of does, and the shape is gone.
+test("a forced move of a creature the party knows of passes over a hidden creature, whoever moves it and whichever way; one the party does not know of does not", () => {
+  // The wizard put two cells from the frog by hand, the goblin between them.
+  const apartBy2 = (opts) => { const t = dragTable(opts); t.s.entities.wizard.pos = { q: 2, r: 0, z: 0 }; return t; };
+  const into = { q: 1, r: 0, z: 0 }, behind = { q: 3, r: 0, z: 0 };
+  const at = (t, sign, from = t.frog.pos) => forcedStep(t.s, t.s.entities.wizard, from, sign).h;
+  for (const [name, opts, where, sign, from] of [
+    ["a pull toward the creature that holds it", { at: hex("1,0") }, into, -1],
+    ["a pull out of its hold's range", { at: hex("1,0"), range: 10 }, into, -1],
+    ["a pull toward anywhere else", { at: hex("1,0") }, null, -1, { q: -1, r: 0, z: 0 }],
+    ["a push away from the frog", { at: hex("3,0") }, behind, 1],
+    ["a pull by a frog the party does not know of", { at: hex("1,0"), frogHidden: true }, into, -1],
+  ]) {
+    const hidden = apartBy2(opts), empty = apartBy2({ ...opts, who: "nobody" });
+    assert.deepEqual(at(hidden, sign, from), at(empty, sign, from), name);
+    assert.ok(where === null || key(at(hidden, sign, from)) === key(where), `${name}: goes into the cell where the goblin stands`);
+  }
+  // A creature the party does not know of is moved on the real state: the frog, pushed away from the wizard onto the goblin's cell, is turned aside; with nobody there it goes in.
+  const frogs = (who) => { const t = dragTable({ who, at: hex("-1,0"), frogHidden: true }); return forcedStep(t.s, t.frog, t.s.entities.wizard.pos, 1).h; };
+  assert.deepEqual(frogs("nobody"), { q: -1, r: 0, z: 0 });
+  assert.notDeepEqual(frogs("alive"), { q: -1, r: 0, z: 0 });
+  // The creature that pushes or pulls is still in the way: a pull toward the cell where a creature the party does not know of stands, as when that creature is the one that pulls, stops short of it.
+  const puller = apartBy2({ at: hex("1,0") });
+  assert.equal(forcedStep(puller.s, puller.s.entities.wizard, { q: 1, r: 0, z: 0 }, -1).why, "blocked");
 });
 
 // ---------- the walker that joins a fight ----------
