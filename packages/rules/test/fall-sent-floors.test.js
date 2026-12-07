@@ -4,6 +4,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { apply } from "../src/engine.js";
+import { fall } from "../src/engine/resolve.js";
 import * as H from "../src/hex.js";
 import { newMap } from "../src/map.js";
 import { newGame } from "../src/scenario.js";
@@ -106,4 +107,43 @@ test("a pit 60 feet deep over a floor 20 feet down in a room not revealed drops 
   assert.deepEqual(a.rng, b.rng);
   assert.equal(a.entities.fighter.pos.z, -40);
   assert.equal(notes(ra).length, 1);
+});
+
+test("a creature of the party that falls into a pit over two floors in rooms not revealed lands on the highest of them, and the DM is told of nothing", () => {
+  const s = newGame(8);
+  const levels = [{ id: "ground", name: "Ground", z: 0, tiles: tiles(6) }, { id: "a", name: "A", z: -20, tiles: tiles(6) }, { id: "b", name: "B", z: -30, tiles: tiles(6) }];
+  const regions = ["a", "b"].map((l) => ({ id: `${l}room`, name: l, level: l, hexes: Object.keys(tiles(6)), revealed: false }));
+  must(s, { type: "loadMap", map: newMap({ id: "p", name: "Pits", starts: [{ q: -4, r: 0 }], levels, regions, objects: [{ id: "pit", def: "pit-trap", level: "ground", at: { q: 1, r: 0 }, state: "open", fall: 40 }] }) });
+  apply(s, { type: "setting", key: "autoEngage", value: false }, DM);
+  must(s, { type: "claim", entity: "fighter", user: "pat", userName: "Pat" }, PAT);
+  must(s, { type: "place", actor: "fighter", to: { q: -2, r: 0 } });
+  const r = must(s, { type: "move", actor: "fighter", to: { q: 1, r: 0 } }, PAT);
+  assert.equal(s.entities.fighter.pos.z, -20);
+  assert.equal(fell(r).feet, 20);
+  assert.equal(notes(r).length, 0);
+});
+
+// The fall to the surface below (a fissure's, `fall(s, t, "surface", ev)`): read on the floors players are sent for a foe they are sent.
+const surfaceFall = (a) => { a.foe.cond = { prone: true }; const ev = []; fall(a.s, a.foe, "surface", ev); return ev; };
+test("a foe the players are sent, Prone 18 feet up over a loft not revealed, falls 18 feet to the surface below as over bare ground, and the DM alone is told", () => {
+  const a = table(), b = table({ loft: "none" });
+  const ea = surfaceFall(a), eb = surfaceFall(b);
+  assert.equal(eb.find((e) => e.type === "fell").feet, 18);
+  assert.equal(ea.find((e) => e.type === "fell").feet, 18, "not 10, onto the loft");
+  assert.deepEqual(ea.filter((e) => e.type !== "manual"), eb.filter((e) => e.type !== "manual"));
+  assert.deepEqual(a.s.rng, b.s.rng);
+  assert.equal(a.foe.pos.z, 0);
+  assert.equal(ea.filter((e) => e.type === "manual").length, 1);
+  const c = table({ hide: true }), ec = surfaceFall(c);
+  assert.equal(ec.find((e) => e.type === "fell").feet, 10, "a foe the party does not know of falls on the real map");
+  assert.equal(ec.filter((e) => e.type === "manual").length, 0);
+});
+
+// Left to DEBT T213 (issue #1452): a flyer level with the loft (8 feet, over bare ground) that is Prone is standing on the loft by the real map, so `unseenCreature` makes it unknown to the party and every reader of the
+// real map (the gravity pass, the fall to the surface) lets it stand there, where with no loft it falls 8 feet and is sent. The fix is in what makes such a creature unknown or in `gravity`, not in `fall`.
+test("a foe level with a loft not revealed, Prone, falls to the surface below 8 feet as over bare ground", { todo: "#1452 (DEBT T213)" }, () => {
+  const a = table({ z: 8 }), b = table({ z: 8, loft: "none" });
+  const ea = surfaceFall(a), eb = surfaceFall(b);
+  assert.equal(eb.find((e) => e.type === "fell").feet, 8);
+  assert.equal(ea.find((e) => e.type === "fell")?.feet, 8);
 });
