@@ -12,7 +12,7 @@ import { fightEndsScene } from './scenes.js';
 import { remember, sightRule, unknown } from './vision.js';
 import { BETWEEN_OK, mayAsk, opportunityAttack, WHILE_WAITING } from './reactions.js';
 import { DiceError } from './rng.js';
-import { control, controllerOf, current, fail, homebrewBlock, homebrewCreatures, homebrewSources, ownerOf, Pause, RuleError, RUN, setRun } from './engine/shared.js';
+import { control, controllerOf, current, fail, FOUND, homebrewBlock, homebrewCreatures, homebrewSources, ownerOf, Pause, RuleError, RUN, setFound, setRun } from './engine/shared.js';
 import { lookAround, mayBeHeavy } from './engine/world.js';
 import { checkEvents, startWork, stopWork, WorkLimit } from './effects.js';
 import { checkEnd, comeDown, fall, NotBattleMap, settleBonds, settleHolds } from './engine/resolve.js';
@@ -279,9 +279,9 @@ export function mend(s, snap) {      // exported for refusal-mend.test.js only
 // goes down, a form that ends) is named by events of the same action, and is no longer there to be asked afterwards.
 let BEFORE = null, BEFORE_SRC = null;
 export function apply(s, action, ctx = { role: 'dm' }) {
-  const outer = BEFORE, outerSrc = BEFORE_SRC;
+  const outer = BEFORE, outerSrc = BEFORE_SRC, outerFound = FOUND;
   BEFORE = homebrewCreatures(s); BEFORE_SRC = homebrewSources(s);
-  try { return applyInner(s, action, ctx); } finally { BEFORE = outer; BEFORE_SRC = outerSrc; stopWork(); }
+  try { return applyInner(s, action, ctx); } finally { BEFORE = outer; BEFORE_SRC = outerSrc; setFound(outerFound); stopWork(); }      // the copy of the game as the action found it is cleared however the action ends (#1455)
 }
 function applyInner(s, action, ctx) {
   let ev = [];
@@ -297,6 +297,7 @@ function applyInner(s, action, ctx) {
   // error goes on up (#421 for `act` and `cast`, #425 for every action). So a copy is kept for every action a handler exists for (an
   // unknown action changes nothing). `freeze` costs about 1.4 ms at 70 creatures (docs/DEBT.md, T55).
   const net = snap ?? (handlers.has(action?.type) ? copyFor(s, action) : null);
+  setFound(net);                                         // the game as the action found it, for the falls of this action (engine/shared.js `FOUND`; #1455, DEBT T214); `apply` clears it
   const tlLen = s.timeline?.length;
   // `record` (inside `overWork` and the pause too) writes the timeline: a plain throw from it takes the game back as well (#425, review Low 4).
   const safe = (fn) => { try { return fn(); } catch (err) { throw err instanceof RuleError ? err : restoreAfter(s, net, tlLen, err); } };

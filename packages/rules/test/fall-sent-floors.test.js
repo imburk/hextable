@@ -3,7 +3,10 @@
 // differs. A creature the party does not know of falls on the real map. By the rules it lands on the loft: the engine settles it on the floor players are sent instead, and the DM settles where it ends up.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { apply } from "../src/engine.js";
+import { SPELLS } from "../src/content/index.js";
+import { lintPack } from "../src/content/schema.js";
+import { spellProfile } from "../src/effects.js";
+import { apply, current } from "../src/engine.js";
 import { fall } from "../src/engine/resolve.js";
 import * as H from "../src/hex.js";
 import { newMap } from "../src/map.js";
@@ -139,12 +142,27 @@ test("a foe the players are sent, Prone 18 feet up over a loft not revealed, fal
   assert.equal(ec.filter((e) => e.type === "manual").length, 0);
 });
 
-// Left to DEBT T214 (by #1452, which settled the gravity pass: `gravity-sent-floors.test.js`): a flyer level with the loft (8 feet, over bare ground) that is Prone is standing on the loft by the real map, so
-// `unseenCreature` makes it unknown to the party as it is, and the fall to the surface lets it stand there, where with no loft it drops 8 feet. The gravity pass asks the game as the action found it
-// (resolve.js `comeDown`) and brings it down after the action; `fall` has no such copy, so a step that drops a creature to the surface in the action that knocked it Prone still differs.
-test("a foe level with a loft not revealed, Prone, falls to the surface below 8 feet as over bare ground", { todo: "DEBT T214 (left by #1452)" }, () => {
+// DEBT T214, left by #1452 and settled by #1455: a flyer level with the loft (8 feet, over bare ground) that is Prone is standing on the loft by the real map, so `unseenCreature` makes it unknown to the party
+// as it is, and the fall to the surface let it stand there, where with no loft it drops 8 feet. Now `fall` asks the game as the action found it (engine/shared.js `FOUND`, the copy `apply` keeps for the
+// length of one action), as the gravity pass does (resolve.js `comeDown`). That copy is only there inside `apply`, so this test, a `todo` that called `fall` by hand, now casts a spell that knocks its
+// target Prone and drops it to the surface in one action (invented for the test, as vocab-gaps.test.js invents its own): the case the copy is for. More of it in `fall-dice-sent.test.js`.
+const KNOCK = { id: "hb-fs-knock", name: "Fs knock", source: "homebrew:fs", level: 1, school: "evocation", classes: ["wizard"], time: "action", range: 120, components: ["v", "s"], duration: "instant", concentration: false,
+  ritual: false, target: { creature: { count: 1 } }, effects: [{ condition: "prone" }, { fall: "surface" }], tier: "auto", checked: false, text: "Invented for a test." };
+assert.deepEqual(lintPack({ pack: { id: "fs", name: "fs", license: "x", attribution: "x" }, spells: [KNOCK] }), []);
+SPELLS[KNOCK.id] = spellProfile(KNOCK);
+const knockDown = (a) => {
+  a.s.entities.wizard.spells.push(KNOCK.id);
+  Object.assign(a.s.entities.wizard, { slots: { 1: 4 }, slotsMax: { 1: 4 } });
+  must(a.s, { type: "startEncounter", center: { q: 2, r: 0 }, radius: 8 });
+  for (let i = 0; i < 30 && current(a.s) !== "wizard"; i++) must(a.s, { type: "endTurn", actor: current(a.s) });
+  return must(a.s, { type: "cast", actor: "wizard", spell: KNOCK.id, target: a.foe.id }).events;
+};
+test("a foe level with a loft not revealed, Prone, falls to the surface below 8 feet as over bare ground", () => {
   const a = table({ z: 8 }), b = table({ z: 8, loft: "none" });
-  const ea = surfaceFall(a), eb = surfaceFall(b);
+  const ea = knockDown(a), eb = knockDown(b);
   assert.equal(eb.find((e) => e.type === "fell").feet, 8);
   assert.equal(ea.find((e) => e.type === "fell")?.feet, 8);
+  assert.deepEqual(ea.filter((e) => e.type !== "manual"), eb.filter((e) => e.type !== "manual"));
+  assert.deepEqual(a.s.rng, b.s.rng);
+  assert.equal(a.s.entities[a.foe.id].pos.z, 0);
 });

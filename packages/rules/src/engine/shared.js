@@ -264,6 +264,11 @@ export function together(...rs) {
 export class Pause { constructor(ask) { this.ask = ask; } }
 export let RUN = null;     // while apply() runs: { action, ctx, answers, i, canPause }
 export const setRun = (run) => { RUN = run; };
+// The game as the action found it, for the length of one `apply` (#1455, DEBT T214): the copy `apply` keeps to put a refused action back (engine.js `net`), set once it is taken and cleared when `apply`
+// returns. It is here, where the run's context lives, so that what must be asked of the game before the action (was a creature told to the players as in the air? was it held up? resolve.js `comeDown`,
+// `fall`) need not be threaded through every effect step. Read only: it is the copy a refusal puts back. Null outside `apply`, and for an action no handler exists for.
+export let FOUND = null;
+export const setFound = (copy) => { FOUND = copy; };
 
 // The answer at this point of the action, { reactor, take, slot? } (`take` null: declined), or
 // null for a creature the DM controls (the caller tells the DM, and nothing waits). Otherwise
