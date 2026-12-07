@@ -73,6 +73,25 @@ for (const who of WHO) test(`a foe flying over a loft not revealed (${who} on it
   for (const world of [res.hidden, res.plain]) assert.ok(JSON.stringify(world.raw.Pat).includes(`"${wingId}"`), "Pat is sent the flyer in both worlds");
 });
 
+// A flyer level with the loft (z 8, beside the creature on it): in the air there, as with no loft, so it is sent; the creature on the loft is not.
+for (const who of WHO) test(`a foe flying level with a loft not revealed (${who} on it) is sent the same as over bare ground`, () => {
+  const res = twin({
+    players: ["Pat"],
+    setup(w) { field(w); wing(18)(w); w.putIn(); },
+    steps: [
+      check,
+      { by: "dm", act: { type: "place", actor: "m11", to: { q: 4, r: 0, z: 8 } }, allowError: true },
+      check,
+      { by: "dm", act: { type: "place", actor: "m11", to: { q: 6, r: 0, z: 8 } }, allowError: true },
+      check,
+    ],
+  }, { hide: loftWith(who), plain: burn });
+  happened(res, who);
+  const wingId = byName(res.hidden.w, "Wing").id;
+  assert.equal(byName(res.hidden.w, "Wing").pos.z, 8, "the flyer is level with the loft");
+  for (const world of [res.hidden, res.plain]) assert.ok(JSON.stringify(world.raw.Pat).includes(`"${wingId}"`), "Pat is sent the flyer in both worlds");
+});
+
 // The foe on the loft walks about it, and the flyer passes over it: what is sent of the one standing on the loft is nothing, whoever stands there, and the flyer is sent over every cell.
 for (const who of ["alive", "dead", "nobody"]) test(`a foe standing on a loft not revealed (${who} on it) stays concealed while a foe flies over it`, () => {
   const lurker = (to) => (w) => ({ type: "place", actor: byName(w, "Lurker")?.id ?? "none", to });

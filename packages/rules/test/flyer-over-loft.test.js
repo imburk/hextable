@@ -11,7 +11,7 @@ import { view } from "../src/view.js";
 const DM = { role: "dm", userId: "dm" }, PAT = { role: "player", userId: "pat" };
 const CELLS = ["5,0", "6,0", "4,0"];
 // A game with one foe at `z` over 5,0 and a loft 8 feet up over CELLS in a region revealed or not (`loft`: "none", "hidden", "shown"); the ground's own region is revealed unless `ground` is "hidden".
-function room({ z, loft = "hidden", ground = "shown" }) {
+function room({ z, loft = "hidden", ground = "shown", monster = "goblin-warrior" }) {
   const s = newGame(5);
   for (const id of Object.keys(s.entities)) if (s.entities[id].side !== "party") delete s.entities[id];
   const lv = s.map.levels[0];
@@ -22,7 +22,7 @@ function room({ z, loft = "hidden", ground = "shown" }) {
     s.map.levels.push({ id: "loft", name: "Loft", z: 8, tiles: Object.fromEntries(CELLS.map((k) => [k, { t: "stone" }])) });
     s.map.regions.push({ id: "loftroom", name: "Loft", level: "loft", hexes: CELLS, revealed: loft === "shown" });
   }
-  const r = apply(s, { type: "spawn", monster: "goblin-warrior", at: { q: 5, r: 0 }, name: "Foe" }, DM);
+  const r = apply(s, { type: "spawn", monster, at: { q: 5, r: 0 }, name: "Foe" }, DM);
   assert.ok(r.ok, r.error);
   const foe = Object.values(s.entities).find((e) => e.name === "Foe");
   foe.pos = { q: 5, r: 0, z };
@@ -67,4 +67,27 @@ test("`unseenAt`, asked of a position, still reads the level under it", () => {
   assert.equal(unseenAt(s.map, { q: 5, r: 0, z: 10 }), true);
   assert.equal(unseenAt(s.map, { q: 5, r: 0, z: 0 }), false);
   assert.equal(unseenAt(s.map, { q: 3, r: 0, z: 10 }), false);
+});
+
+// A creature level with the loft: one that can fly is in the air there, as it would be with no loft; one that cannot is standing on the loft.
+test("a foe that can fly, level with a loft not revealed, is sent as with no loft; one that walks, and a flyer that cannot hold itself up, are not", () => {
+  const plain = room({ z: 8, loft: "none", monster: "animated-flying-sword" });
+  assert.equal(concealed(plain.s.map, plain.foe), false);
+  const a = room({ z: 8, monster: "animated-flying-sword" });
+  assert.ok((a.foe.speeds.fly ?? 0) > 0);
+  assert.equal(concealed(a.s.map, a.foe), false, "level with the loft, in the air");
+  assert.ok(sentTo(a.s, a.foe));
+  const walker = room({ z: 8 });
+  assert.equal(concealed(walker.s.map, walker.foe), true, "a creature that walks there stands on the loft");
+  delete a.foe.hover;
+  assert.equal(concealed(a.s.map, a.foe), false, "a flyer with no hover, awake");
+  a.foe.cond = { prone: true };
+  assert.equal(concealed(a.s.map, a.foe), true, "a Prone flyer is down on the loft");
+  a.foe.hover = true;
+  assert.equal(concealed(a.s.map, a.foe), false, "unless it hovers");
+  a.foe.cond = {};
+  a.foe.hp = 0;
+  assert.equal(concealed(a.s.map, a.foe), true, "a flyer that is down lies on it");
+  const hid = room({ z: 8, monster: "animated-flying-sword", ground: "hidden" });
+  assert.equal(concealed(hid.s.map, hid.foe), true, "over a room not revealed it stays unseen, level with the loft too");
 });
