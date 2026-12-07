@@ -234,6 +234,68 @@ for (const who of WHO) {
   });
 }
 
+// ---- #1445 (DEBT T201): Globe of Invulnerability and Antilife Shell stop at a floor, as every other reader of an area ----
+// terrain.js `inGlobe` and `inShell` judged no floor between a creature and where the area is laid out from. Pat's wizard stands under a loft that covers its column, in the hidden world a loft not revealed and
+// in the plain world nothing; Pat's fighter hangs in the air over the loft, 10 feet up, within the Emanation's height. On the real map the loft is between them, so the fighter was in no area in the hidden world and
+// in the area in the plain one: a Healing Word from outside the Globe healed the fighter in one world and not in the other, and the fighter's attack through the Shell was let through in one and refused in the other.
+// Now both read the floor as players are sent the ground (space.js `areaCut`), and the DM alone is told where the real map says otherwise (the cast: zones.js `unsentFloors`). The creature on the loft (alive, dead or nobody)
+// is in the room the players have not seen: it changes nothing they are sent. Each fails with `inGlobe` or `inShell` reading `cutOff` on the real map (the base reads no floor, and passes: it is the floor read on the real map that tells).
+const UNDER = around(5, 0).concat(around(4, 0), around(6, 0));      // the loft over the wizard's column and the hexes about it
+const hurt = (w, id, hp) => { w.state.entities[id].hp = hp; };
+
+for (const who of WHO) {
+  test(`Globe of Invulnerability: a party creature in the air over a loft not revealed (${who} on it) is inside the Globe of a caster under it, as with no loft`, () => {
+    const res = twin({
+      players: ["Pat"],
+      setup(w) {
+        fightField(w, null, ["globe-of-invulnerability", "healing-word"]);
+        Object.assign(w.state.entities.wizard, { slots: { ...SLOTS, 6: 4 }, slotsMax: { ...SLOTS, 6: 4 } });
+        for (const id of ["fighter", "cleric"]) w.state.entities[id].speeds = { fly: 30 };      // they hang in the air
+        w.putIn();
+      },
+      steps: [
+        { by: "dm", act: { type: "place", actor: "wizard", to: { q: 5, r: 0 } } },
+        { by: "Pat", act: { type: "cast", actor: "wizard", spell: "globe-of-invulnerability", slot: 6 }, allowError: true },
+        check,
+        (w) => turnOf(w, "cleric"),
+        (w) => { hurt(w, "fighter", 100); w.state.entities.fighter.pos = { q: 6, r: 0, z: 10 }; w.state.entities.cleric.pos = { q: 9, r: 0, z: 10 }; },      // in the air, after the turns that would have dropped them
+        { by: "Pat", act: { type: "cast", actor: "cleric", spell: "healing-word", slot: 1, target: "fighter" }, allowError: true },
+        check,
+      ],
+    }, { hide: loftWith(around(5, 0).concat(around(6, 0), around(4, 0)), { q: 4, r: 0 }, who), plain: burn });
+    happened(res, who);
+    for (const world of [res.hidden, res.plain]) {
+      assert.ok(world.w.state.effects.some((x) => x.spell === "globe-of-invulnerability"), "the Globe was laid in both worlds");
+      assert.equal(world.w.state.entities.fighter.hp, 100, "and the Healing Word from outside it did not reach the fighter in both");
+    }
+    assert.equal(toldDm(res, /^Globe of Invulnerability: part of its area lies under or over ground the party has not made out \(Loft\)/).length, 1, "the DM alone is told at the cast");
+  });
+}
+
+for (const who of WHO) {
+  test(`Antilife Shell: a party creature in the air over a loft not revealed (${who} on it) is inside the Shell of a caster under it, and cannot reach a foe outside, as with no loft`, () => {
+    const res = twin({
+      players: ["Pat"],
+      setup(w) { fightField(w, null, ["antilife-shell"]); for (const id of ["fighter", "Seen"]) (w.state.entities[id] ?? byName(w, id)).speeds = { fly: 30 }; w.putIn(); },      // they hang in the air
+      steps: [
+        { by: "dm", act: { type: "place", actor: "wizard", to: { q: 5, r: 0 } } },
+        { by: "Pat", act: { type: "cast", actor: "wizard", spell: "antilife-shell", slot: 5 }, allowError: true },
+        check,
+        (w) => turnOf(w, "fighter"),
+        (w) => { w.state.entities.fighter.pos = { q: 7, r: 0, z: 10 }; byName(w, "Seen").pos = { q: 8, r: 0, z: 10 }; },      // in the air, after the turns that would have dropped them
+        { by: "Pat", act: (w) => ({ type: "attack", actor: "fighter", attack: "longsword", target: byName(w, "Seen").id }), allowError: true },
+        check,
+      ],
+    }, { hide: loftWith(disc(5, 0, 2), { q: 4, r: 0 }, who), plain: burn });      // the foe's column is clear of the loft: a creature in the air over a room not revealed is not shown (not a reader this twin is about)
+    happened(res, who);
+    for (const world of [res.hidden, res.plain]) {
+      assert.ok(world.w.state.effects.some((x) => x.spell === "antilife-shell"), "the Shell was laid in both worlds");
+      assert.ok(world.raw.Pat.some((m) => m.t === "error" && /Antilife Shell keeps Brenna from reaching through it|keeps .* from reaching through it/.test(m.error)), "and the fighter's attack through it was refused in both");
+    }
+    assert.equal(toldDm(res, /^Antilife Shell: part of its area lies under or over ground the party has not made out \(Loft\)/).length, 1, "the DM alone is told at the cast");
+  });
+}
+
 // DEBT T202 (issue #1441): what #1440 could not close, in files it may not touch (the two `todo` twins below). (1) A zone whose point of origin is ON a level players are not sent is not drawn for them at all: view-zones.js `zoneLevel` reads the level
 // under the origin on the real map (`under`), finds the loft, and cuts the zone's cells to the cells sent of that level, which are none; with no loft the level is the ground and the zone is drawn
 // (`patch.effects[0].zone`, at the cast). The saves under it are the same in both worlds since #1440.
