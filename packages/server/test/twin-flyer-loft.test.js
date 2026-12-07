@@ -22,10 +22,10 @@ const field = (w) => {
   for (const [id, q, r] of [["wizard", 0, 0], ["fighter", 5, 5], ["rogue", -4, 4], ["cleric", -3, 1]]) w.must({ type: "place", actor: id, to: { q, r } });
   for (const id of ["wizard", "fighter", "rogue", "cleric"]) s.entities[id].owner = w.ids.Pat, s.entities[id].ownerName = "Pat";
 };
-// A foe the party sees, in the air at `z` over 5,0.
-const wing = (z) => (w) => {
-  w.must({ type: "spawn", monster: "animated-flying-sword", at: { q: 5, r: 0 }, name: "Wing" });
-  byName(w, "Wing").pos = { q: 5, r: 0, z };
+// A foe the party sees, in the air at `z` over 5,0 (or `q`,`r`).
+const wing = (z, q = 5, r = 0) => (w) => {
+  w.must({ type: "spawn", monster: "animated-flying-sword", at: { q, r }, name: "Wing" });
+  byName(w, "Wing").pos = { q, r, z };
 };
 // The hidden world: a loft 8 feet up over 5,0 and its neighbours, in a room not revealed, and on it at 5,0 a creature the party does not know of (`who`: "alive", "dead") or nobody.
 const loftWith = (who) => (w) => {
@@ -114,16 +114,128 @@ for (const who of ["alive", "dead", "nobody"]) test(`a foe standing on a loft no
   if (who !== "nobody") assert.ok(!JSON.stringify(res.hidden.raw.Pat).includes(byName(res.hidden.w, "Lurker").id), "the creature on the loft is not");
 });
 
-// A fight begins with the flyer over the loft. `startEncounter` (engine/resolve.js, `unseenAt` on a creature's position) still leaves a foe in the air over a loft not revealed out of the fight, so the order
-// of initiative the players are sent has one more name in the plain world than in the hidden one. Left to DEBT T209 (an engine file #1448 may not touch); the body passes once resolve.js asks `unseenCreature`.
-for (const who of ["alive", "nobody"]) test(`a fight begun with a foe flying over a loft not revealed (${who} on it) is sent the same as over bare ground`, { todo: "#1449 (DEBT T209)" }, () => {
+// #1449 (DEBT T209): the engine's readers of a foe's own position ask what `concealed` asks of it (`unseenCreature`), so a foe the players are sent flying over, or level with, a loft not revealed is in
+// what they judge as it is over bare ground: who is in a fight that begins (`startEncounter`), the foe a walker stops short of (`autoEngage`), and the foe a party member brought up to a fight is placed
+// away from (`catchUp`, `bringIn`). Each body below fails with its caller reading `unseenAt` of the position again: the flyer is then out of the order of initiative, the walker walks on, or the one brought
+// up lands on another cell, in the hidden world alone. The creature standing on the loft stays out of all of it.
+const inOrder = (w, name) => !!w.state.encounter?.order.some((o) => o.id === byName(w, name)?.id);
+const fought = (res, who) => {
+  happened(res, who);
+  for (const world of [res.hidden, res.plain]) assert.ok(inOrder(world.w, "Wing"), "the flyer is in the fight in both worlds");
+  assert.ok(!inOrder(res.hidden.w, "Lurker"), "the creature on the loft is not");
+};
+const endTurn = { by: "dm", act: (w) => ({ type: "endTurn", actor: w.state.encounter?.order[w.state.encounter.turn]?.id ?? "none" }), allowError: true };
+// The flyer `z` feet up at `at`: 10 and 30 feet over the loft, and level with it beside the creature on it.
+const ALOFT = [[18, 5, 0], [38, 5, 0], [8, 4, 0]];
+
+for (const who of WHO) for (const [z, q, r] of ALOFT) test(`a fight begun with a foe flying at ${z} feet by a loft not revealed (${who} on it) is sent the same as over bare ground`, () => {
   const res = twin({
     players: ["Pat"],
-    setup(w) { field(w); wing(18)(w); w.putIn(); },
+    setup(w) { field(w); wing(z, q, r)(w); w.putIn(); },
     steps: [
       { by: "dm", act: { type: "startEncounter", center: { q: 4, r: 0 }, radius: 7 } },
       check,
+      endTurn,
+      check,
     ],
+  }, { hide: loftWith(who), plain: burn });
+  fought(res, who);
+});
+
+// A walker comes within the table's engage distance of the flyer and stops there as the fight starts: at the default distance (the fight is round the walker) and at 30 and 60 feet (round both, `engage`).
+for (const who of WHO) for (const [z, feet] of [[10, 10], [8, 10], [18, 30], [38, 60]]) test(`a walker stops short of a foe flying at ${z} feet over a loft not revealed (${who} on it), engaging at ${feet} feet, as over bare ground`, () => {
+  const res = twin({
+    players: ["Pat"],
+    setup(w) { field(w); wing(z)(w); w.must({ type: "setting", key: "engageRange", value: feet }); w.putIn(); w.must({ type: "setting", key: "autoEngage", value: true }); },
+    steps: [
+      check,
+      { by: "Pat", act: { type: "move", actor: "wizard", to: { q: 3, r: 0 } } },
+      check,
+    ],
+  }, { hide: loftWith(who), plain: burn });
+  fought(res, who);
+  assert.notDeepEqual(res.hidden.w.state.entities.wizard.pos, { q: 0, r: 0, z: 0 }, "the walker set off");
+});
+
+// One following the party's leader is brought up as the fight starts, to the trail that leads away from the nearest foe: the flyer. It comes from the north, so with the flyer left out of the foes it would
+// land north of the leader (2,-1), and with it behind the leader on the line away from the flyer (1,0).
+const behind = (w) => {
+  w.must({ type: "place", actor: "wizard", to: { q: 2, r: 0 } });
+  w.must({ type: "place", actor: "fighter", to: { q: 2, r: -4 } });
+};
+for (const who of WHO) for (const [z, q, r] of ALOFT) test(`a follower brought up to a fight with a foe flying at ${z} feet by a loft not revealed (${who} on it) lands as over bare ground`, () => {
+  const res = twin({
+    players: ["Pat"],
+    setup(w) { field(w); wing(z, q, r)(w); behind(w); w.must({ type: "follow", actor: "fighter", leader: "wizard" }); w.putIn(); },
+    steps: [
+      { by: "dm", act: { type: "startEncounter", center: { q: 4, r: 0 }, radius: 3 } },
+      check,
+    ],
+  }, { hide: loftWith(who), plain: burn });
+  fought(res, who);
+  for (const world of [res.hidden, res.plain]) assert.deepEqual(world.w.state.entities.fighter.pos, { q: 1, r: 0, z: 0 }, "behind the leader, away from the flyer");
+});
+
+// The same for one the DM brings into a fight that is running (`joinFight`).
+for (const who of WHO) for (const [z, q, r] of ALOFT) test(`a party member brought into a fight with a foe flying at ${z} feet by a loft not revealed (${who} on it) lands as over bare ground`, () => {
+  const res = twin({
+    players: ["Pat"],
+    setup(w) { field(w); wing(z, q, r)(w); behind(w); w.putIn(); },
+    steps: [
+      { by: "dm", act: { type: "startEncounter", center: { q: 4, r: 0 }, radius: 3 } },
+      check,
+      { by: "dm", act: { type: "joinFight", who: ["fighter"] } },
+      check,
+    ],
+  }, { hide: loftWith(who), plain: burn });
+  fought(res, who);
+  for (const world of [res.hidden, res.plain]) assert.deepEqual(world.w.state.entities.fighter.pos, { q: 1, r: 0, z: 0 }, "behind the party, away from the flyer");
+});
+
+// Found by #1449, settled by #1451 (DEBT T211, `engine/resolve.js` `fall`): a foe the players are sent that cannot hover is knocked Prone over the loft. It fell to the loft (10 feet, and on a level not sent, so it was
+// sent no more) where with no loft it falls to the ground (18 feet, still sent): the `fell` event's distance, its damage and the creature's absence told of the loft, in a fight and out of one. Now the fall of a
+// creature the party knows of is read on the floors players are sent; by the rules it lands on the loft, and the DM alone is told and settles where it ends up. Each body fails with `fall` reading the real map again.
+const dropped = (z) => (w) => { wing(z)(w); delete byName(w, "Wing").hover; };
+const knock = { by: "dm", act: (w) => ({ type: "condition", actor: byName(w, "Wing").id, condition: "prone", on: true }) };
+for (const who of WHO) for (const fight of [false, true]) test(`a foe knocked Prone in the air over a loft not revealed (${who} on it)${fight ? ", in a fight," : ""} falls as over bare ground`, () => {
+  const res = twin({
+    players: ["Pat"],
+    setup(w) { field(w); dropped(18)(w); w.putIn(); },
+    steps: [
+      ...(fight ? [{ by: "dm", act: { type: "startEncounter", center: { q: 4, r: 0 }, radius: 7 } }] : []),
+      check,
+      knock,
+      check,
+    ],
+  }, { hide: loftWith(who), plain: burn });
+  happened(res, who);
+  // The fall was worked out on the floor players are sent (18 feet, not 10 onto the loft): the foe is on the ground in both worlds and is sent with its fall; only the DM is told of the loft.
+  const wingId = byName(res.hidden.w, "Wing").id;
+  for (const world of [res.hidden, res.plain]) {
+    assert.equal(byName(world.w, "Wing").pos.z, 0, "the foe is on the ground");
+    assert.ok(JSON.stringify(world.raw.Pat).includes(`"feet":18`), "Pat is sent a fall of 18 feet");
+    assert.ok(JSON.stringify(world.raw.Pat).includes(`"${wingId}"`), "and the foe");
+  }
+  assert.ok(JSON.stringify(res.hidden.raw.dm).includes("has not made out"), "the DM is told of the level");
+  assert.ok(!JSON.stringify(res.plain.raw.dm).includes("has not made out"));
+});
+
+// Left to DEBT T213 (`engine.js` `gravity`, outside #1451's lane): the pass that follows every action reads the real map for what holds a creature up (`ground`) and where it comes to rest (`under`) before it calls `fall`.
+// A foe level with the loft (8 feet, over bare ground with no loft) knocked Prone is standing on the loft by the real map, so it does not fall and, standing there, is sent no more; and a foe that dies in the air falls
+// no distance and is put on the loft, where it is sent no more. Each is sent as over bare ground only once `gravity` reads the floors players are sent for a creature they know of.
+for (const who of WHO) test(`a foe knocked Prone level with a loft not revealed (${who} on it) falls as over bare ground`, { todo: "#1452 (DEBT T213)" }, () => {
+  const res = twin({
+    players: ["Pat"],
+    setup(w) { field(w); dropped(8)(w); byName(w, "Wing").pos = { q: 4, r: 0, z: 8 }; w.putIn(); },
+    steps: [check, knock, check],
+  }, { hide: loftWith(who), plain: burn });
+  happened(res, who);
+});
+for (const who of WHO) test(`a foe that dies in the air over a loft not revealed (${who} on it) comes down as over bare ground`, { todo: "#1452 (DEBT T213)" }, () => {
+  const res = twin({
+    players: ["Pat"],
+    setup(w) { field(w); wing(18)(w); w.putIn(); },
+    steps: [check, { by: "dm", act: (w) => ({ type: "harm", actor: byName(w, "Wing").id, amount: 99 }) }, check],
   }, { hide: loftWith(who), plain: burn });
   happened(res, who);
 });

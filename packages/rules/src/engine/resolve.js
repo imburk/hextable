@@ -9,7 +9,7 @@ import { DAMAGE_TYPES } from '../content/schema.js';
 import { srcOf } from '../homebrew.js';
 import { begin, chooseDamageType, CUBE_AIM_MAX, durationAt, run, scaleSteps, sharedRolls, turnSteps, walk as walkSteps } from '../effects.js';
 import { breakConcentration, concentrationCheck, confusedNow, concentrationLost, damaged, effectsOf, endActs, endEffect, endWards, holds, ON, ROUND, roundStarted, startEffect, turnEnded, turnKey, turnStarted, useUp } from '../durations.js';
-import { apart, footprint, FT, ground, hasColumn, landing, overlapAt, paired, STEP_MAX, submerged, surfaces, under, unseenAt, HEADROOM, WALL_HEIGHT } from '../space.js';
+import { apart, footprint, FT, ground, hasColumn, landing, overlapAt, paired, sentTile, sentUnder, STEP_MAX, submerged, surfaces, under, unseenCreature, HEADROOM, WALL_HEIGHT } from '../space.js';
 import { knownAs, objectKnown, seenName, sightRule, unknown } from '../vision.js';
 import { silentAll } from '../terrain.js';
 import { entered, flushZones, freeLeavers, snapshot, stepped, turnInZones } from '../zones.js';
@@ -21,7 +21,7 @@ import { canReact, instruction, reactionsOf } from '../reactions.js';
 import { conditionName, incapacitated, judge, modifiers, speedOf, warded } from '../modifiers.js';
 import { freeHitCasts, hitChoicesOf, hitInstruction } from '../hitchoices.js';
 import { ARENA_RADIUS, ask, fillMove, castAbilOf, current, ownerOf, fail, hostile, inFight, living, mod, mountOf, riderOf, rollDice, rolledOf, RuleError, spellStats, steering, tellDM, together, up } from './shared.js';
-import { plunge, circlesFor, cutWall, resize, sizeEnd, aloft, creatureType, carry, forcedStep, forcedStride, catchUp, riderLanding, fightPlace, followMasters, initiativeSort, joinEncounter, joinLead, lookAround, lowFloorNote, objectShown, sideOf, tieOf, nearestFree, objectActor, objectName, objectStep, objectZ, sense, ownCount, reveal, rollInit, roomAt, showPlace, unfollow, unhide } from './world.js';
+import { knownAt, plunge, circlesFor, cutWall, resize, sizeEnd, aloft, creatureType, carry, forcedStep, forcedStride, catchUp, riderLanding, fightPlace, followMasters, initiativeSort, joinEncounter, joinLead, lookAround, lowFloorNote, objectShown, sideOf, tieOf, nearestFree, objectActor, objectName, objectStep, objectZ, sense, ownCount, reveal, rollInit, roomAt, showPlace, unfollow, unhide } from './world.js';
 import { acOf, attackTypes, bestSave, boundEffect, condition, grip, cure, deathSave, heal, kill, modifier, eachTurn, endSpell, arm, ward, command, confuse, imbue, bestType, recharge, renew, rerollSave, rescue, resistFailure, rollMode, savingThrow, settle, freeReaction, slotsFor, spellOffer, tempHp } from './rolls.js';
 import { abilityDrop, d20, died, inspireReroll, dispel, revive, shine, stabilise } from './rolls.js';       // `stabilize`, `light` and `dispel` steps (KIT)
 import { makeEntity, redrain, tryLand } from './sheets.js';
@@ -62,11 +62,24 @@ export function objectEffects(s, o, steps, targets, ev) {
 // `into`: the pit object that drops it (a placement's own depth, `fall` on the object, docs/specs/maps-and-objects.md
 // "Amendment: deep pits"). When the pit is deeper than its own 10 feet and a floor lies within its depth in this column,
 // the creature lands on the highest such floor and falls only the actual drop; with no object, or none such, nothing moves.
-export function fall(s, t, feet, ev, into = null, from = null) {
+// The fall of a creature the party knows of is read on the floors players are sent (#1451, DEBT T211), as `overFor` reads a room: a level they are not sent (a loft in a room not revealed) neither stops it nor
+// is the floor it lands on, so the distance of the `fell` event, the dice rolled and what the creature is sent after are the same whether that level is there or not. By the rules it lands on that level
+// (the real map is the table's); the engine puts it on the floor players are sent instead, because a fall onto a level they are not sent tells of it (the creature, standing there, is sent no more, and the
+// distance and the damage differ), and the DM alone is told (`fellOnSent`, `manual`, partial) and settles where it ends up. The note is pushed with no roll of its own, and the fall draws the dice it
+// would draw with no such level. A creature the party does not know of falls on the real map: nothing of it is sent. `sent`: the floors have been read already (a pit's own landing, a fall to the surface below).
+function fellOnSent(s, t, real, at, ev, what) {
+  ev.push({ type: 'manual', actor: null, name: 'Falling', partial: true, text: `${t.name} ${what} onto a level the party has not made out (a floor ${(real.z ?? 0) - (at.z ?? 0)} feet over the floor players are sent), where by the rules it lands. A fall there would tell the players of that level (the distance, the damage and the creature's absence), so the engine worked the fall out on the floor they are sent and put ${t.name} there. The DM settles where ${t.name} ends up and what the fall did (1d6 bludgeoning damage for each 10 feet, up to 20d6, and Prone if that hurt).` });
+}
+export function fall(s, t, feet, ev, into = null, from = null, sent = false) {
   if (into && feet > 10 && Number.isInteger(feet)) {
-    const z = t.pos.z ?? 0, sf = surfaces(s.map, t.pos).filter((x) => x.z <= z - 10 && x.z >= z - feet).pop();
+    // A creature the party knows of is dropped to a floor of the pit's depth that players are sent; the real floor, if it is another, is the DM's to settle.
+    const z = t.pos.z ?? 0, deep = surfaces(s.map, t.pos).filter((x) => x.z <= z - 10 && x.z >= z - feet), known = knownAt(s, t, t.pos);
+    // A creature of the party with no floor players are sent within the depth lands on the real one, as before: where it lands it reveals the room (deep-pits twin of twin-worlds.test.js).
+    const sentDeep = known ? deep.filter((x) => sentTile(s, x.level.id, t.pos)) : deep;
+    const sf = (t.side === 'party' && !sentDeep.length ? deep : sentDeep).at(-1);
+    if (known && !t.dead && sf && deep.at(-1) !== sf) ev.push({ type: 'manual', actor: null, name: 'Falling', partial: true, text: `${t.name} falls into a pit ${feet} feet deep, and a floor within that depth is a level the party has not made out (z ${deep.at(-1).z}). By the rules it lands there. The engine worked the fall out on the floors players are sent, so that they learn nothing of that level, and the DM settles where ${t.name} ends up.` });
     if (!sf && !t.dead) {
-      ev.push({ type: 'manual', actor: null, name: 'Falling', partial: true, text: `${t.name} falls into a pit ${feet} feet deep, but there is no floor within that depth under the hex it stands on (a big creature's other hexes do not count). The DM places ${t.name} and works out the fall: 1d6 bludgeoning damage for each 10 feet, up to 20d6, and Prone if that hurt.` });
+      ev.push({ type: 'manual', actor: null, name: 'Falling', partial: true, text: `${t.name} falls into a pit ${feet} feet deep, but there is no floor within that depth under the hex it stands on${known && deep.length ? ', on the floors players are sent (by the rules it lands on a level the party has not made out, z ' + deep.at(-1).z + ')' : ''} (a big creature's other hexes do not count). The DM places ${t.name} and works out the fall: 1d6 bludgeoning damage for each 10 feet, up to 20d6, and Prone if that hurt.` });
       return;
     }
     if (sf && !t.dead) {
@@ -81,23 +94,36 @@ export function fall(s, t, feet, ev, into = null, from = null) {
       }
       const drop = z - to.z, top = { ...t.pos };
       t.pos = { q: to.q, r: to.r, z: to.z };
-      fall(s, t, drop, ev, null, top);
+      fall(s, t, drop, ev, null, top, true);
       return lookAround(s, ev, [t]);
     }
   }
   if (feet === 'surface') {
     const said = (text, manual) => ev.push(manual ? { type: 'manual', actor: null, name: 'Falling', partial: true, text } : { type: 'note', id: t.id, text });
-    if (ground(s.map, t.pos)) return said(`${t.name} is standing on a surface, so it does not fall`);
+    // A creature the party knows of stands, and falls, by the floors players are sent (#1451): where the real map differs the DM alone is told (`fellOnSent`).
+    const known = knownAt(s, t, t.pos), sentSf = known ? sentUnder(s, t.pos) : null, realSf = ground(s.map, t.pos) ?? under(s.map, t.pos);
+    const standing = sentSf ? sentSf.z >= (t.pos.z ?? 0) : !!ground(s.map, t.pos);
+    if (known && realSf && sentSf && sentSf.z !== realSf.z && !t.dead) ev.push({ type: 'manual', actor: null, name: 'Falling', partial: true, text: `${t.name} is to fall to the surface below, and by the rules a level the party has not made out (a floor ${realSf.z - sentSf.z} feet over the floor players are sent) is where it comes to rest. The engine worked it out on the floors players are sent, so that they learn nothing of that level, and the DM settles where ${t.name} ends up.` });
+    if (standing) return said(`${t.name} is standing on a surface, so it does not fall`);
     if (aloft(s, t) && !t.dead) return said(`${t.name} is flying or hovering by its own Speed, so by the SRD's Flying rule it does not fall: a flying creature falls only if it has the Incapacitated or Prone condition or its Fly Speed is reduced to 0, unless it can hover. The engine leaves ${t.name} where it is; if the effect should bring it down, the DM moves it down and works out the fall (1d6 bludgeoning damage for each 10 feet, up to 20d6, and Prone if that hurt).`, true);
     if (t.riding || t.rider) return said(`${t.name} is to fall to the surface below, but it is riding or being ridden, and the engine would part the pair. The DM moves ${t.name} down and works out the fall: 1d6 bludgeoning damage for each 10 feet, up to 20d6, and Prone if that hurt.`, true);
-    const sf = under(s.map, t.pos);
+    const sf = known && sentSf ? sentSf : under(s.map, t.pos);
     if (!sf) return said(`${t.name} is to fall to the surface below, but the engine finds no surface under it. The DM places ${t.name} and works out the fall.`, true);
     feet = (t.pos.z ?? 0) - sf.z;
     const top = { ...t.pos };
     t.pos = { q: t.pos.q, r: t.pos.r, z: sf.z };
     if (t.dead) { ev.push({ type: 'fell', id: t.id, feet }); return lookAround(s, ev, [t]); }          // a body comes down with no damage, as the gravity pass puts it
-    fall(s, t, feet, ev, null, top);
+    fall(s, t, feet, ev, null, top, true);
     return lookAround(s, ev, [t]);
+  }
+  // The gravity pass and a fall's callers have put the creature on the real floor below it. One the party knows of (as it was where it began to fall) lands on the floor players are sent under that place, if that is lower.
+  if (!sent && from && Number.isInteger(feet) && t.pos && !t.dead && knownAt(s, t, from)) {
+    const sf = sentUnder(s, from), real = t.pos;
+    if (sf && sf.z < (real.z ?? 0)) {
+      feet = (from.z ?? 0) - sf.z;
+      t.pos = { q: real.q, r: real.r, z: sf.z };
+      fellOnSent(s, t, real, sf, ev, `fell ${(from.z ?? 0) - (real.z ?? 0)} feet`);
+    }
   }
   const dice = Math.min(20, Math.floor(feet / 10));
   if (dice && !t.dead && featherFall(s, t, feet, ev, from)) { plunge(s, t, ev); return; }
@@ -470,8 +496,9 @@ export function startEncounter(s, center, ev, radius = ARENA_RADIUS, walked = nu
   const arena = {}, G = gridOf(s.map);
   for (const h of G.range(center, radius)) if (hasColumn(s.map, h)) arena[col(h)] = 1;    // a fight locks whole columns, every level
   catchUp(s, arena, walked, ev);                         // those walking with the party are with it
-  // Whatever is somewhere the party has not seen stays out of it until that place is revealed.
-  const who = Object.values(s.entities).filter((e) => !e.dead && (e.side === 'party' || !e.melded)).filter((e) => arena[col(e.pos)] && (e.side === 'party' || !unseenAt(s.map, e.pos)));
+  // Whatever is somewhere the party has not seen stays out of it until that place is revealed. The creature is asked, not its position (`unseenCreature`, as `concealed` asks: #1449, DEBT T209): a foe in
+  // the air over a loft not revealed is over the ground players are sent under it and fights, as with no loft; one standing on the loft stays out.
+  const who = Object.values(s.entities).filter((e) => !e.dead && (e.side === 'party' || !e.melded)).filter((e) => arena[col(e.pos)] && (e.side === 'party' || !unseenCreature(s.map, e)));
   if (!who.length) fail('Nobody is close enough to fight here.');
   if (!who.some((e) => e.side === 'party')) fail('No party creature is in range of the fight.');   // foes alone would end it at once as a defeat (#771)
   for (const e of who) { if (!opts?.keep?.has(e.id)) e.reactionUsed = confusedNow(s, e); reveal(s, e, ev); }   // nobody fights unseen
