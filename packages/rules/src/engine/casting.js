@@ -3,7 +3,7 @@
 import { gridOf, col, key, parse } from '../grid.js';
 import { CONTENT, SPELLS } from '../content/index.js';
 import { BRANCHES, CHOICES } from '../content/schema.js';
-import { areaAt, begin, durationAt, laterOf, rangeAt, run, scaleSteps, sharedRolls, targetCount, walk as walkSteps } from '../effects.js';
+import { areaAt, begin, chargeDice, durationAt, laterOf, rangeAt, run, scaleSteps, sharedRolls, targetCount, walk as walkSteps, WORK, WorkLimit } from '../effects.js';
 import { breakConcentration, castBar, durationMinutes, effectsOf, actsParts, endActs, endEffect, endPart, glyphKnown, endWards, LEAVING, ON, startEffect, thisTurn, turnKey, useUp } from '../durations.js';
 import { bandOf, disperse, entered, FISSURES, fissureBand, gasReaches, holds, LIGHTS, namedFissures, rolls, shiftZone, snapshot, spaceOf, wallWay, waveHit, zonesOf } from '../zones.js';
 import { globesOf, inGlobe, silentAt, windGauges } from '../terrain.js';
@@ -2046,7 +2046,14 @@ function castSpell(s, a, ctx, ev, item) {
       const of = evo.overchannel, n = e.uses[of.id] ?? 0;
       e.uses[of.id] = n + 1;
       if (n >= 1 && !e.dead) {
-        const r = roll(s, `${slot * (n + 1)}d${of.overchannel.die}`);
+        // The Necrotic dice are counted in the action's work with the spell's own, as a weapon's damage dice are (resolve.js `damageRoll`; #1418, T186 (5), T178 (1)). One that would pass the
+        // meter is refused as a rule failure naming the feature, so `apply` puts the whole cast back (the spell, the slot, the use counted), not stopped half-way.
+        const expr = `${slot * (n + 1)}d${of.overchannel.die}`;
+        try { chargeDice(expr); } catch (err) {
+          if (err instanceof WorkLimit) fail(`${of.name}: ${expr} Necrotic damage to ${e.name}, with the dice of the cast itself, would roll more than ${WORK.dice.toLocaleString('en-US')} dice in one action, which is more than the engine allows.`);
+          throw err;
+        }
+        const r = roll(s, expr);
         ev.push({ type: 'note', id: e.id, text: `${of.name}: ${n + 1}d${of.overchannel.die} Necrotic per slot level, ignoring Resistance and Immunity` });
         damage(s, e, [{ amount: r.total, type: 'necrotic', dice: r.dice, bonus: r.bonus, by: null }], null, ev, { pierce: true });
       }

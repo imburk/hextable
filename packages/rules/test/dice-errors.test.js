@@ -89,12 +89,13 @@ const fireball = (s, slot) => apply(s, { type: "cast", actor: "hero", spell: "fi
 const selfHit = (r) => r.events.find((x) => x.type === "damage" && x.target === "hero");
 
 test("Overchannel: the use whose Necrotic dice pass the limit is refused in words and changes nothing; the uses before it roll", () => {
-  // The 300th use with a level 5 slot (the highest it takes): 300d12 per level, 1,500 dice, within the 2,000 one roll throws. It is rolled, not capped.
+  // The 200th use with a level 5 slot (the highest it takes): 200d12 per level, 1,000 dice, within what one roll throws and what the action's work allows. It is rolled, not capped.
+  // (#1418, T186 (5): it was the 300th use, 1,500 dice; the Necrotic dice are now counted in the action's work, 1,200 with the cast's own, so past that the use is refused: dice-refusals-2.test.js.)
   const s = evoker(), e = s.entities.hero;
-  e.uses.overchannel = 299;
+  e.uses.overchannel = 199;
   const r = ok(fireball(s, 5));
-  assert.equal(selfHit(r).dice.length, 1500);
-  assert.equal(e.uses.overchannel, 300);
+  assert.equal(selfHit(r).dice.length, 1000);
+  assert.equal(e.uses.overchannel, 200);
   // The 400th at level 5 is the last that fits (2,000 dice); the 401st (2,005) is refused.
   const t = evoker(), w = t.entities.hero;
   w.uses.overchannel = 400;
@@ -104,12 +105,11 @@ test("Overchannel: the use whose Necrotic dice pass the limit is refused in word
   no(refused, /^Overchannel: Vex has used it 400 times since a Long Rest, and this use would deal 2,005d12 Necrotic damage to Vex; the engine rolls at most 2,000 dice at once\. A Long Rest starts the count again\.$/);
   assert.deepEqual(refused.events, []);
   assert.equal(JSON.stringify(t), before, "no slot spent, no use counted, no die thrown");
-  // A lower slot still fits (4 x 401 = 1,604 dice), the spell without Overchannel is cast as ever, and a Long Rest starts the count again.
-  assert.equal(selfHit(ok(fireball(structuredClone(t), 4))).dice.length, 1604);
+  // The spell without Overchannel is cast as ever, and a lower slot with fewer uses behind it still fits (4 x 251 = 1,004 dice; the 1,604 and 2,000 this once rolled are past the work meter now, #1418).
   ok(apply(structuredClone(t), { type: "cast", actor: "hero", spell: "fireball", hex: { q: 6, r: 0 }, slot: 5 }, DM));
-  w.uses.overchannel = 399;
-  assert.equal(selfHit(ok(fireball(t, 5))).dice.length, 2000);
-  assert.equal(w.uses.overchannel, 400);
+  w.uses.overchannel = 250;
+  assert.equal(selfHit(ok(fireball(t, 4))).dice.length, 1004);
+  assert.equal(w.uses.overchannel, 251);
 });
 
 // ---------- (4) the flat part of a dice string ----------

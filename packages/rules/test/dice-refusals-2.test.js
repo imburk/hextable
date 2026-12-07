@@ -2,7 +2,8 @@
 // reader's dice messages say why dice are refused; Overchannel's Necrotic dice are counted in the work meter. (1) is an audit, said in comments at the catches.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { apply } from "../src/engine.js";
+import { derive } from "../src/derive.js";
+import { apply, current, makeEntity } from "../src/engine.js";
 import { newGame } from "../src/scenario.js";
 
 const DM = { role: "dm", userId: "dm" };
@@ -67,4 +68,50 @@ test("the reader says the same reason", () => {
   assert.ok(r.includes("`versatile` is not dice (adds 5,000; the most is 999)."), r.join(" | "));
   const odd = setAll(structuredClone(SPELLS["dissonant-whispers"].def), "damage", "lots");
   assert.ok(readEntry("spells", odd, { srd: CONTENT }).problems.some((m) => /the damage is not dice like 2d6\+3\.$/.test(m)));
+});
+
+// ---------- (5) Overchannel's Necrotic dice are counted in the work meter ----------
+// The evoker of dice-errors.test.js, written again here.
+const A = { str: 8, dex: 14, con: 14, int: 18, wis: 12, cha: 10 };
+function evoker() {
+  const s = newGame(7);
+  for (const id of Object.keys(s.entities)) if (!["m1", "m2"].includes(id)) delete s.entities[id];
+  for (const t of Object.values(s.map.levels[0].tiles)) t.t = "grass";
+  s.settings.autoEngage = false;
+  s.entities.hero = makeEntity(derive({ name: "Vex", class: "wizard", level: 14, subclass: "evoker", abilities: A, skills: ["arcana", "history"], spells: ["fire-bolt", "fireball", "cone-of-cold"] }).record, { id: "hero", kind: "pc", side: "party", pos: { q: 0, r: 0, z: 0 } });
+  ok(apply(s, { type: "place", actor: "m1", to: { q: 6, r: 0 } }, DM));
+  ok(apply(s, { type: "place", actor: "m2", to: { q: 7, r: 0 } }, DM));
+  for (const e of Object.values(s.entities)) { e.hp = e.maxHp = 400; e.ac = 1; }
+  s.rng = 11;
+  ok(apply(s, { type: "startEncounter", center: { q: 0, r: 0 }, radius: 10 }, DM));
+  for (let i = 0; i < 30 && current(s) !== "hero"; i++) ok(apply(s, { type: "endTurn", actor: current(s) }, DM));
+  return s;
+}
+const fireball = (s, slot) => apply(s, { type: "cast", actor: "hero", spell: "fireball", hex: { q: 6, r: 0 }, slot, overchannel: true }, DM);
+const selfHit = (r) => r.events.find((x) => x.type === "damage" && x.target === "hero");
+test("Overchannel: Necrotic dice that pass the action's work are refused in words, as a weapon's are, and the whole cast is put back", () => {
+  // The 260th use at level 5: 1,300 dice of Necrotic, within the 2,000 one roll throws but past the 1,200 an action may roll.
+  const s = evoker();
+  s.entities.hero.uses.overchannel = 259;
+  const before = JSON.stringify(s);
+  let r;
+  assert.doesNotThrow(() => { r = fireball(s, 5); });
+  assert.equal(r.ok, false);
+  assert.match(r.error, /^Overchannel: 1300d12 Necrotic damage to Vex, with the dice of the cast itself, would roll more than 1,200 dice in one action, which is more than the engine allows\.$/);
+  assert.deepEqual(r.events, []);
+  assert.equal(JSON.stringify(s), before, "no slot spent, no use counted, the spell's own damage not dealt, no die thrown");
+  // The same use with a lower slot (4 x 260 = 1,040 dice, and the cast's own) fits the meter, and is rolled whole.
+  const t = evoker();
+  t.entities.hero.uses.overchannel = 259;
+  assert.equal(selfHit(ok(fireball(t, 4))).dice.length, 1040);
+});
+test("Overchannel: the dice of the cast itself count with the Necrotic dice", () => {
+  // 1,196 Necrotic dice (a level 4 slot, the 299th use) are under 1,200 alone; with Fireball's own damage dice (9d6 or more a roll) the action passes it.
+  const s = evoker();
+  s.entities.hero.uses.overchannel = 298;
+  const before = JSON.stringify(s);
+  const r = fireball(s, 4);
+  assert.equal(r.ok, false, "refused");
+  assert.match(r.error, /1196d12 Necrotic damage.*more than 1,200 dice in one action/);
+  assert.equal(JSON.stringify(s), before);
 });
