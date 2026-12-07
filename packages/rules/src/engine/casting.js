@@ -12,7 +12,7 @@ import { canSee, hiddenFrom, lightAt } from '../sight.js';
 import { knownAs, objectKnown, seenName, sightRule, tileSent, unknown } from '../vision.js';
 import { canReact, instruction, reactionsOf } from '../reactions.js';
 import { able, ask, BOND_MAX, castAbilOf, control, current, ent, ownerOf, clear, fail, mountOf, riderOf, RuleError, featOf, ft, hostile, inFight, living, magicBar, mod, need, roomForCompanions, spellStats, tellDM, turnBudget, unblocked, up } from './shared.js';
-import { carry, carryPlan, edgeSpot, objectName, standingOn, targetable, aimArea, aimObject, aimWall, areaHexes, below, feetLeft, creatureType, creatures, layLine, lineGuarded, lineWay, lookAround, objectShown, panelCells, panelCuts, shellSeen, fitsOn, placeCreature, reveal, roomAt, showPlace, summonCaster, unhide } from './world.js';
+import { carry, carryPlan, sentAt, sentNear, sentFor, reachedSurfaces, edgeSpot, objectName, standingOn, targetable, aimArea, aimObject, aimWall, areaHexes, below, feetLeft, creatureType, creatures, layLine, lineGuarded, lineWay, lookAround, objectShown, panelCells, panelCuts, shellSeen, fitsOn, placeCreature, reveal, roomAt, showPlace, summonCaster, unhide } from './world.js';
 import { barriers, crosses, objectBlocks, objectDef, objectSegment, WALL_KINDS } from '../walls.js';
 import { lintMap, MAP_LIMITS, trench } from '../map.js';
 import { boundEffect, resistFailure, savingThrow, settle, slotsFor, spellOffer } from './rolls.js';
@@ -227,35 +227,9 @@ const standsIn = (t, k, z, G) => footprint(t, t.pos, G).some((f) => col(f) === k
 // A creature-shaped stand-in at a position, for asking whether that space can be seen.
 const spotOf = (e, pos) => ({ pos, size: e.size, cond: {}, side: e.side });
 // ---------- what a player's aim may name and have judged (DEBT T188, #1416) ----------
-// A position a player may name or have judged, for every aimed handler here but Flaming Sphere's roll (which has `sentCell`, below): the position is held to what main held it to (`unseenAt`: the region of the
-// tile under it is revealed) AND the tile the action reads there is one players are sent (`tileSent`: its region revealed and, under the light sight rule, made out by the party). The tile read is the one under the
-// position (`under`, the tile `unseenAt` asks of: what a creature put there stands on or falls to, and what an area laid there lies on), and the one at its very height where that is another (`ground`: a floor
-// under another level's water). A position with nothing under it is not seen: a player's map does not tell no ground from ground not yet seen (as the shaped walls and the sphere's roll hold). Asked before
-// anything at the position is judged, so that a refusal says the same neutral words whatever the tile holds, and the game is the same to the byte. The DM is not held to it.
-function sentAt(s, pos) {
-  const sf = under(s.map, pos), on = ground(s.map, pos);
-  return !!sf && tileSent(s, sf.level.id, pos) && (!on || tileSent(s, on.level.id, pos));
-}
-// The column of `h`, read at the surface nearest the height `z` (how a tap with no height is read, `landing`): what an area's point and each of its cells are held to. A column with no tile is not seen.
-function sentNear(s, h, z) {
-  const at = landing(s.map, h, z);
-  return !!at && sentAt(s, at);
-}
-// Every tile the fit of a body with its anchor at `to` is judged by: the anchor as `sentAt`, and in every cell of its footprint each surface of the column that the fit reads (world.js `airspace` and `fitsOn`:
-// one in the body's own space, from less than 5 feet under its feet to below the top of its head; a floor at the height of its head or over it is read by nothing). So a floor of another level that players
-// are not sent, inside the space named over ground they are sent, is not answered with "Nothing can stand there." (review of #1416). A cell of the footprint other than the anchor with no surface in that
-// space is read by the one under it; with none under it, by any tile of the column (as `sentCell` reads a floor overhead). A Large creature is not judged by ground beside the place named that players are not sent.
-function sentFor(s, body, to) {
-  if (!sentAt(s, to)) return false;
-  const tall = sizeOf(body).height;
-  return footprint(body, to, gridOf(s.map)).every((f, i) => {
-    const column = surfaces(s.map, f), sent = (sf) => tileSent(s, sf.level.id, f);
-    const read = column.filter((sf) => sf.z > to.z - FT && sf.z < to.z + tall);
-    if (read.length || i === 0) return read.every(sent);
-    const below = under(s.map, { q: f.q, r: f.r, z: to.z });
-    return below ? sent(below) : column.some(sent);
-  });
-}
+// `sentAt`, `sentNear` and `sentFor` (what a player's aim is held to) are in world.js, where `carryPlan` and the shaped walls ask them too (DEBT W103).
+// Is every surface of the column of `h` that an area reaches (world.js `reachedSurfaces`, by the area's own height test `high`) one players are sent? Under `rooms` and `los` `tileSent` asks the level's region alone: a level in a room not revealed.
+const sentReached = (s, high, h) => reachedSurfaces(s, high, h).every((sf) => tileSent(s, sf.level.id, h));
 // May a player name `want` as the space of a body that `placeCreature` (world.js) will put there (a summoned creature, a familiar called back)? The surface nearest the place named, and every tile the fit is
 // judged by where the body would be put (the height named for one that flies, else that surface), are ones players are sent. Asked before `placeCreature` judges anything there; a place with no ground is not seen.
 export function sentSpace(s, body, want, flies) {
@@ -1244,8 +1218,10 @@ function againSpell(s, a, ctx, ev) {
     const dark = (h, z) => !sentNear(s, h, z);
     if (pointed && a.hex && Number.isInteger(a.hex.q) && Number.isInteger(a.hex.r) && dark(a.hex, a.hex.z ?? e.pos.z)) fail(`Pick a place the party has seen for ${sp.name}.`);
     if (pointed) for (const k of ['toward', 'target']) a[k] === undefined || fail(`${sp.name} is done at a point: leave out "${k}".`);
-    ({ targets, hexes, origin: areaOrigin } = aimArea(s, e, sp.name, sp.area, range, a.hex, a.toward));
-    if (pointed && hexes.some((h) => dark(h, areaOrigin?.z ?? e.pos.z))) fail(`Pick a place the party has seen for ${sp.name}: part of its area would lie where the party has not been.`);
+    let reach = null;
+    ({ targets, hexes, origin: areaOrigin, high: reach } = aimArea(s, e, sp.name, sp.area, range, a.hex, a.toward));
+    // Each cell is read at the surface nearest the point's height (`dark`) and at every other surface of its column that the area reaches at its heights (`reachedSurfaces`: a balcony over ground the party has seen, the ground under a balcony it has not), DEBT W103 (1).
+    if (pointed && hexes.some((h) => dark(h, areaOrigin?.z ?? e.pos.z) || !sentReached(s, reach, h))) fail(`Pick a place the party has seen for ${sp.name}: part of its area would lie where the party has not been.`);
     if (globes.length) { targets = targets.filter((x) => !globed(x)); hexes = hexes.filter((h) => !globes.some((g) => g.terrain.hexes.includes(col(h)))); }
     if (sp.area.choose) targets = chosen(e, sp.name, targets, a.targets, most);
   } else if (sp.aim === 'creature') {
@@ -1470,7 +1446,7 @@ function againMove(s, a, ctx, ev, e, fx, sp, again) {
   const ground = landing(s.map, to, z.origin.z) || fail("There's nothing there for it to stand on.");      // the height is found from where the area is now, not from where the caster stands
   const at = { q: to.q, r: to.r, z: ground.z }, lay = aimArea(s, e, fx.name, z.area, Infinity, at), origin = lay.origin ?? at;
   lay.hexes.length > 0 || fail(`The engine cannot lay out ${fx.name} there.`);
-  if (player && lay.hexes.some((h) => !sentNear(s, h, origin.z))) fail(`Pick a place the party has seen for ${fx.name}: part of its area would lie where the party has not been.`);
+  if (player && lay.hexes.some((h) => !sentNear(s, h, origin.z) || !sentReached(s, lay.high, h))) fail(`Pick a place the party has seen for ${fx.name}: part of its area would lie where the party has not been.`);
   const zoneBefore = snapshot(s);
   const onto = !s.encounter && sp.harmful ? lay.targets.find((t) => t.side !== e.side && knownTo(s, e, t) && !zoneBefore?.[t.id]?.has(fx.id)) : null;
   if (onto) return engage(s, e, onto, ev);      // the fight is with the one it would land on, wherever that is
@@ -1820,7 +1796,8 @@ function castSpell(s, a, ctx, ev, item) {
     const tpStep = sp.teleport ? sp.def.effects.find((x) => 'teleport' in x) : null;
     let tpTo = tpStep && a.hex !== undefined ? teleportSpot(s, e, tpStep, a.hex, sp.name, ctx.role !== 'dm') : null;
     // A teleport that carries willing creatures (`bring`): the cast names them in `targets`, each checked now (world.js `carryPlan`) with the space it will land in.
-    const carried = tpStep?.bring ? carryPlan(s, e, sp.name, tpStep.bring, a.targets, tpTo, ctx.role !== 'dm') : [];
+    // A player's companion with no space to land in that players are sent is left behind for the DM (`left`, told with the cast below), never refused for (DEBT W103 (3)).
+    const left = [], carried = tpStep?.bring ? carryPlan(s, e, sp.name, tpStep.bring, a.targets, tpTo, ctx.role !== 'dm', left) : [];
     // A move to a chosen space (Telekinesis): the cast names it in `hex`, and it must suit the creature moved, now.
     if (sp.chosen) { targets.length === 1 || fail(`${sp.name} moves one creature.`); tpTo = chosenSpot(s, e, targets[0], sp, a.hex, range, ctx.role !== 'dm'); }
     // A summon names its choices and a space for each creature (`a.summon`), checked now, before anything is spent.
@@ -1921,6 +1898,7 @@ function castSpell(s, a, ctx, ev, item) {
     if (repel) walkSteps(steps, (x) => { if ('attack' in x) (x.onHit ??= []).push({ move: repel, dir: 'away', largest: 'large' }); });
     if (mm.has.transmuted) walkSteps(steps, (st) => { if ('damage' in st && TRANSMUTE.includes(st.type)) st.type = a.transmute; });
     ev.push({ type: 'cast', actor: e.id, spell: a.spell, name: sp.name, hexes: point ? [{ q: point.q, r: point.r }] : hexes, targets: targets.map((t) => t.id), ...(object ? { object: object.id } : {}), ...(wall ? { wall: { level: wall.level, x: wall.x, y: wall.y } } : {}), ...(slot > sp.level ? { slot } : {}), ...(ritual ? { ritual: true } : {}), ...(pick && !glyph ? { choice: a.choice } : {}), ...(via ? { via: via.name } : {}), ...(item ? { item: item.name } : {}) });
+    if (left.length) ev.push({ type: 'manual', actor: null, name: sp.name, partial: true, text: `${sp.name}: ${left.map((id) => s.entities[id].name).join(', ')} could not be placed beside the destination in a space the party has seen, so ${left.length === 1 ? 'it was' : 'they were'} left behind. The DM brings ${left.length === 1 ? 'it' : 'them'} along or not.` });
     if (toucher) ev.push({ type: 'delivered', id: toucher.id, by: e.id, spell: a.spell });
     // A target may answer the spell with a reaction that keeps its damage off (Shield against Magic Missile).
     const blocked = sp.harmful && sp.aim === 'creature' ? blockSpell(s, e, a.spell, targets, ev) : [];
