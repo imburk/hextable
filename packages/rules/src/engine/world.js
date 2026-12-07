@@ -1706,11 +1706,6 @@ export function sentAt(s, pos) {
   const sf = under(s.map, pos), on = ground(s.map, pos);
   return !!sf && tileSent(s, sf.level.id, pos) && (!on || tileSent(s, on.level.id, pos));
 }
-// The column of `h`, read at the surface nearest the height `z` (how a tap with no height is read, `landing`): what an area's point and each of its cells are held to. A column with no tile is not seen.
-export function sentNear(s, h, z) {
-  const at = landing(s.map, h, z);
-  return !!at && sentAt(s, at);
-}
 // Every tile the fit of a body with its anchor at `to` is judged by: the anchor as `sentAt`, and in every cell of its footprint each surface of the column that the fit reads (world.js `airspace` and `fitsOn`:
 // one in the body's own space, from less than 5 feet under its feet to below the top of its head; a floor at the height of its head or over it is read by nothing). So a floor of another level that players
 // are not sent, inside the space named over ground they are sent, is not answered with "Nothing can stand there." (review of #1416). A cell of the footprint other than the anchor with no surface in that
@@ -1730,7 +1725,9 @@ export function sentFor(s, body, to) {
 // (Wall of Thorns, Wall of Fire). `form` is { path } (a list of { q, r }, the cast's own, already known to be a list of whole-number pairs) or { ring: true }, and `player` says
 // the caster is a player's. Everything is checked here, before anything is changed. A player may name only cells the party has seen, and that is judged before the ground is,
 // so a refusal says nothing of a place the party has not been to. The wall's cells are one cell thick; its height is the area's (a ring's own `ring.height` if it has one), from the
-// surface at each cell. Returns the same { hexes, origin, high, from } as layout().
+// surface at each cell. A player's cells are read on the tiles players are sent alone (`sentLanding`, DEBT W107, #1436): a cell needs some tile they are sent, and the surface the wall is laid on there is
+// the one nearest the wall's height among those tiles, so a level they are not sent that is nearer that height (a balcony, a loft) neither refuses the wall nor lifts it. Returns the same
+// { hexes, origin, high, from } as layout().
 function shapedWall(s, e, name, area, aim, form) {
   const G = gridOf(s.map), square = G.kind === 'square', tall = form.ring ? area.ring.height ?? area.height ?? FT : area.height ?? FT;
   const flat = (c) => ({ q: c.q, r: c.r });
@@ -1739,8 +1736,8 @@ function shapedWall(s, e, name, area, aim, form) {
     cells = form.path.map(flat);
     cells.length >= 1 || fail(`Name at least one space for ${name}.`);
     cells.length <= area.size / FT || fail(`${name} is up to ${area.size} feet long: at most ${area.size / FT} spaces.`);
-    // a player cannot tell no ground from unseen ground (review of #1106), nor a tile the party has not made out from one it has (`sentNear`, the surface the wall is laid on: DEBT W103 (3))
-    if (form.player) for (const c of cells) if (!hasColumn(s.map, c) || unseenAt(s.map, landing(s.map, c, e.pos.z) ?? { q: c.q, r: c.r, z: e.pos.z }) || !sentNear(s, c, e.pos.z)) fail(`Pick a place the party has seen for ${name}.`);
+    // a player cannot tell no ground from unseen ground (review of #1106), nor a tile the party has not made out from none (`sentLanding`: some tile of the column is one players are sent)
+    if (form.player) for (const c of cells) if (!sentLanding(s, c, e.pos.z)) fail(`Pick a place the party has seen for ${name}.`);
     const seen = new Set();
     cells.forEach((c, i) => {
       seen.has(col(c)) && fail(`${name} cannot use the same space twice.`);
@@ -1750,18 +1747,21 @@ function shapedWall(s, e, name, area, aim, form) {
   } else {
     const n = area.ring.size / (2 * FT);
     cells = G.range(aim, n).filter((c) => G.dist(aim, c) === n).map(flat);
-    if (form.player) for (const c of cells) if (!hasColumn(s.map, c) || unseenAt(s.map, landing(s.map, c, e.pos.z) ?? { q: c.q, r: c.r, z: e.pos.z }) || !sentNear(s, c, e.pos.z) || !sentNear(s, c, aim.z ?? e.pos.z)) fail(`Pick a place the party has seen for ${name}: part of its ring would lie where the party has not been.`);      // the surface the ring is laid on is the one at the centre's height (below)
+    if (form.player) for (const c of cells) if (!sentLanding(s, c, aim.z ?? e.pos.z)) fail(`Pick a place the party has seen for ${name}: part of its ring would lie where the party has not been.`);      // the surface the ring is laid on is the one players are sent nearest the centre's height (below)
   }
-  const zs = new Map();
+  // `unsent`: a player's wall laid, in some cell, on another surface than the real map's nearest (a level players are not sent is nearer the height asked): the caller tells the DM alone.
+  const zs = new Map(), read = (c, z) => (form.player ? sentLanding(s, c, z) : landing(s.map, c, z));
+  let unsent = false;
   for (const c of cells) {
-    const at = landing(s.map, c, form.path ? e.pos.z : aim.z ?? e.pos.z);
+    const want = form.path ? e.pos.z : aim.z ?? e.pos.z, at = read(c, want);
+    if (form.player && at && landing(s.map, c, want)?.z !== at.z) unsent = true;
     if (at && hasColumn(s.map, at)) zs.set(col(c), at.z);
     else if (form.path) fail("There's nothing there to stand on.");
   }
-  const first = form.path ? cells[0] : aim, aimZ = zs.get(col(first)) ?? aim?.z ?? landing(s.map, first, e.pos.z)?.z ?? e.pos.z;
+  const first = form.path ? cells[0] : aim, aimZ = zs.get(col(first)) ?? aim?.z ?? read(first, e.pos.z)?.z ?? e.pos.z;
   const origin = { q: first.q, r: first.r, z: aimZ };
   const high = (t, f) => (f ? [f] : footprint(t, t.pos, G)).some((c) => { const z = zs.get(col(c)); return z !== undefined && t.pos.z < z + tall && t.pos.z + sizeOf(t).height > z; });
-  return { hexes: cells, origin, high, ...(square ? { from: [origin] } : {}) };
+  return { hexes: cells, origin, high, ...(square ? { from: [origin] } : {}), ...(unsent ? { unsent } : {}) };
 }
 
 // Who an area catches when `e` aims it at `hex`: { targets, hexes, origin }. See layout().
@@ -1781,29 +1781,34 @@ export function aimArea(s, e, name, area, range, hex0, toward, form) {
     }
     const order = living(s);
     targets.sort((x, y) => order.indexOf(x) - order.indexOf(y));
-    return { targets, hexes, origin: lays[0].origin, high: (t, f) => lays.some((l) => l.high(t, f)) };
+    return { targets, hexes, origin: lays[0].origin, high: (t, f) => lays.some((l) => l.high(t, f)), ...(lays.some((l) => l.unsent) ? { unsent: true } : {}) };
   }
   const hex = form?.path ? form.path[0] : hex0;
   const shape = area.shape, fromSelf = shape === 'cone' || (shape === 'line' && !area.placed) || (shape === 'cube' && !(range > 0));
-  // A player's shaped wall: an unseen or groundless first space (or ring centre; a player cannot tell the two apart) is refused before the range is measured from its ground (review of #1106).
-  // Under `light` it is held to the tile players are sent as well (`sentNear`, DEBT W103 (3)).
-  if (form?.player && hex && (!hasColumn(s.map, hex) || unseenAt(s.map, landing(s.map, hex, e.pos.z) ?? { q: hex.q, r: hex.r, z: e.pos.z }) || !sentNear(s, hex, e.pos.z))) fail(`Pick a place the party has seen for ${name}.`);
+  // A player's shaped wall (or a cube of Fire Storm): an unseen or groundless first space (or ring centre; a player cannot tell the two apart) is refused before the range is measured from its ground (review
+  // of #1106). It is read on the tiles players are sent alone (`sentLanding`, DEBT W107, #1436): the column needs some tile they are sent, and a tap with no height is read at the surface nearest the caster
+  // among those tiles, for the range and for the layout, so a level they are not sent that is nearer the caster's height neither refuses the cast nor is what it is laid on.
+  const tapped = form?.player && hex ? sentLanding(s, hex, hex.z ?? e.pos.z) : null;
+  if (form?.player && hex && !tapped) fail(`Pick a place the party has seen for ${name}.`);
+  const aim = tapped && hex.z === undefined && !form.path && !form.ring ? { ...hex, z: tapped.z } : hex;      // a cube's tap; a wall's cells are read in `shapedWall`
+  // `unsent` (handed back): a player's cube or wall laid on another surface than the real map's nearest, for a level players are not sent is nearer the height asked. The caller tells the DM alone (#1436).
+  const offTap = !!tapped && hex.z === undefined && landing(s.map, hex, e.pos.z)?.z !== tapped.z;      // the tap itself: a cube's point, a wall's first space, a ring's centre
   if (fromSelf) (hex && gridOf(s.map).dist(hex, e.pos) > 0) || fail(`Pick a direction for ${name}.`);
   else if (shape !== 'emanation') {
     hex || fail(`Pick where ${name} goes off.`);
-    const at = hex.z !== undefined ? hex : landing(s.map, hex, e.pos.z) ?? hex, G = gridOf(s.map);
+    const at = hex.z !== undefined ? hex : (tapped ? { q: hex.q, r: hex.r, z: tapped.z } : landing(s.map, hex, e.pos.z)) ?? hex, G = gridOf(s.map);
     // On squares range is counted from the nearest of the caster's squares (SRD 1826-1829).
     const d = G.kind === 'square' ? Math.min(...footprint(e, e.pos, G).map((f) => gap(s, at, f))) : gap(s, at, e.pos);
     if (d * FT > range) fail(`That is ${ft(d)} away. ${name} reaches ${range} ft.`);
   }
-  const l = ((form?.path || form?.ring) && shapedWall(s, e, name, area, hex, form)) || layout(s, e, area, range, hex, toward) || fail(`The engine cannot lay out ${name} there.`);
+  const l = ((form?.path || form?.ring) && shapedWall(s, e, name, area, hex, form)) || layout(s, e, area, range, aim, toward) || fail(`The engine cannot lay out ${name} there.`);
   const hexes = l.hexes.filter((h) => hasColumn(s.map, h)), keys = new Set(hexes.map(key)), origin = l.origin, G = gridOf(s.map);
   const targets = G.kind === 'square'
     ? living(s).filter((t) => (!area.exceptCaster || t.id !== e.id) && footprint(t, t.pos, G).some((f) => keys.has(col(f)) && l.high(t, f)) && footprint(t, t.pos, G).some((f) => l.from.some((o) => clear(s, o, f))))
     : living(s).filter((t) => (!area.exceptCaster || t.id !== e.id) && footprint(t, t.pos, G).some((f) => keys.has(col(f))) && l.high(t) && footprint(t, t.pos, G).some((f) => clear(s, origin, f)));      // a wall shelters what is behind it
   // `types` (Turn Undead: Undead only): a spell's area and a monster action's are held to it the same way, here.
   // `high(t, f)` is the area's own height test (a creature, or a stand-in with a position and a size, and for squares the cell `f` of it in the area).
-  return { targets: area.types ? targets.filter((x) => area.types.includes(creatureType(x))) : targets, hexes, origin: origin === e.pos ? null : origin, high: l.high };
+  return { targets: area.types ? targets.filter((x) => area.types.includes(creatureType(x))) : targets, hexes, origin: origin === e.pos ? null : origin, high: l.high, ...(offTap || l.unsent ? { unsent: true } : {}) };
 }
 
 // ---------- a player's aim read on what players are sent (DEBT W104 and W103 (4), (5), #1432) ----------

@@ -146,13 +146,15 @@ test("a rise in the ground is no floor: a cloud on ground 5 feet higher than the
   assert.equal(ends(r.events, hill).length, 1);
 });
 
-test("the ruling of #1420 stands across a floor: a cloud whose columns hold the Line's caster is dispersed by its Gust (`holds` puts the caster in it whatever floor is between)", () => {
+// Changed by #1433 (DEBT T191): #1422 kept the ruling of #1420 across a floor ("a cloud whose columns hold the caster is dispersed", `holds` putting the caster in the cloud under its floor). `holds` judges floors now, so
+// the caster under the cloud's floor is not in it, and the exception (`bandReaches` reading `fx.line.at`) is gone: the cloud on the loft is left, as it is by a Line in any other column under the same floor.
+test("the ruling of #1420 across a floor, as #1433 reads it: a caster on the ground under a cloud on the loft, in the cloud's own columns, is not in it, and its Gust leaves it", () => {
   const s = yard({ q: 6, r: 8, z: 0 });                                // on the ground under the loft, in the columns of the cloud up on it
   const up = cloud(s, "stinking-cloud", { q: 8, r: 8, z: LOFT }, "fighter");
-  assert.ok(holds(s, up, s.entities.wizard), "by `holds` the cloud on the loft holds the caster under its floor (DEBT T191)");
+  assert.ok(!holds(s, up, s.entities.wizard), "the cloud on the loft does not hold the caster under its floor");
   const r = gust(s);
   meets(s, up);
   assert.ok(shared(s, up).every((k) => floors(s, k).includes(LOFT)), "the floor is over every column they share");
-  assert.ok(!lasts(s, up), "the gas the engine puts at the caster's feet is in its wind");
-  assert.equal(ends(r.events, up)[0].why, "Gust of Wind dispersed it");
+  assert.ok(lasts(s, up), "the Line does not reach through the floor");
+  assert.equal(ends(r.events, up).length, 0);
 });

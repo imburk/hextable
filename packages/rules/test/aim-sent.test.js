@@ -25,7 +25,7 @@ const ROOMS = {
   water: { stripe: band(2, 6, { t: "water", depth: 10 }) },
   hole: { stripe: band(2, 6, undefined) },
 };
-const SPELLS = ["find-familiar", "dispel-magic", "misty-step", "dimension-door", "telekinesis", "moonbeam", "incendiary-cloud", "spiritual-weapon", "hb-aimsent-orb"];
+const SPELLS = ["find-familiar", "dispel-magic", "misty-step", "dimension-door", "telekinesis", "moonbeam", "incendiary-cloud", "spiritual-weapon", "hb-aimsent-orb", "conjure-fey", "wind-wall", "wall-of-fire", "fire-storm"];
 // No SRD spell has a later action with an area of its own at a point (`again: { time, target, range, effects }`, #1021); a table's homebrew can. This one is invented for the test (as again-steps.test.js does).
 const PACK = { format: "hextable-pack", v: 1, pack: { id: "aimsent", name: "The aim pack", version: 1, license: "CC0, by the author", attribution: "Written for a test." },
   spells: [{ id: "hb-aimsent-orb", name: "Storm Mantle", source: "homebrew:aimsent", level: 2, school: "transmutation", classes: ["wizard"], time: "action", range: "self", components: ["v", "s"],
@@ -375,12 +375,9 @@ test("light: a familiar called back from its pocket to ground never made out is 
   }
   assert.equal(said.size, 1, "one answer, whatever is there");
   assert.match([...said][0], /^Pick a place the party has seen for .*\.$/);
-  // Ground made out: it comes back; and under a floor never made out that is in its space, it is refused in the same words.
+  // Ground made out: it comes back. (Under a floor never made out that is in its space it was refused in the same words; since #1436 it comes back as with no floor, below.)
   const g = yard(ROOMS.floor, pocketed, { fight: false });
   ok(apply(g.s, { type: "recall", actor: "wizard", id: g.s.owl, at: { q: 1, r: 0 } }, PAT));
-  const b = yard(ROOMS.floor, pocketed, { fight: false });
-  over(b.s, 8);
-  assert.equal(apply(b.s, { type: "recall", actor: "wizard", id: b.s.owl, at: { q: 1, r: 0, z: 5 } }, PAT).error, [...said][0]);
   // The DM is not held to it.
   const d = yard(ROOMS.floor, pocketed, { fight: false });
   ok(apply(d.s, { type: "recall", actor: "wizard", id: d.s.owl, at: { q: 2, r: 0 } }, DM));
@@ -430,6 +427,203 @@ test("a drift whose way is barred by cells with no tile is refused in words, and
   const flat = yard({}, prep, { rule: "rooms" }).s;
   const r = ok(drift(flat, { q: 2, r: 0 }));
   assert.deepEqual(r.events.find((e) => e.type === "zoneMoved").to, { q: 2, r: 0 });
+});
+
+// ---------- #1436: the aims #1432 did not reach (DEBT W105 and W107) ----------
+// W105. A companion's commanded teleport (Conjure Fey's spirit, `commandSpot`), the place a familiar is called back to (`recall`) and the space Telekinesis moves a creature to (`chosenSpot`) were still
+// judged on the real map: a floor players are not sent in the space named, over ground they are sent, was refused in the neutral words where with no floor the action went. Each is now judged on what
+// players are sent (`sentMap` with its walls): the creature arrives as named, the events a player can be sent are those of no floor, and the DM alone is told.
+const sentOf = (r) => JSON.stringify(r.events.filter((e) => !dmOnly(e)));
+const spirit = (s) => {
+  const id = ok(apply(s, { type: "cast", actor: "wizard", spell: "conjure-fey", slot: 6, summon: { at: [{ q: -2, r: 0 }] } }, DM)).events.find((e) => e.type === "summoned").id;
+  s.fey = id;
+  later(s);      // it teleports on a later turn than the one it appeared on
+};
+test("light: a companion's commanded teleport under a floor never made out that is in the space named goes as with no floor, and the DM alone is told (Conjure Fey)", () => {
+  const run = (z, to, who = PAT, made = false) => {
+    const { s } = yard(ROOMS.floor, spirit);
+    if (z !== null) over(s, z);
+    if (made) s.map.seen.tiles.up = Object.keys(s.map.levels[1].tiles);
+    const r = apply(s, { type: "command", actor: "wizard", ids: [s.fey], to }, who);
+    return { s, r, sent: r.ok ? sentOf(r) : r.error };
+  };
+  for (const [z, to] of [[8, { q: 1, r: 0, z: 5 }], [6, { q: 1, r: 0, z: 5 }], [5, { q: 1, r: 0, z: 5 }], [3, { q: 1, r: 0 }], [3, { q: 1, r: 0, z: 0 }]]) {
+    const got = run(z, to), none = run(null, to);
+    ok(got.r); ok(none.r);
+    assert.equal(unsentTold(got.r).length, 1, `floor at ${z}: the DM is told`);
+    assert.equal(unsentTold(none.r).length, 0, `no floor: nothing to tell`);
+    assert.equal(got.sent, none.sent, `floor at ${z}: the events the players can be sent are those with no floor there`);
+    assert.deepEqual(got.s.entities[got.s.fey].pos, none.s.entities[none.s.fey].pos, `floor at ${z}: it is where it is with no floor`);
+  }
+  // A floor at the height of its head or over it is not in its space: nothing is told.
+  assert.equal(unsentTold(ok(run(10, { q: 1, r: 0, z: 5 }).r)).length, 0);
+  // The same floor once the party has made it out is judged, and the DM is judged by it whether or not the party has.
+  assert.match(run(8, { q: 1, r: 0, z: 5 }, PAT, true).r.error, /Nothing can stand there/);
+  assert.match(run(8, { q: 1, r: 0, z: 5 }, DM).r.error, /Nothing can stand there/);
+  // Ground never made out is still no place to name, whatever it holds.
+  assert.match(run(null, { q: 2, r: 0 }).r.error, /^Pick a place the party has seen for .*Fey Spirit\.$/);
+});
+
+// The master's sight of the space: a wall on ground never made out across the wizard's line to a space the party has made out. With the wall the command was refused ("can't see that space"), with none it
+// went. Now it goes either way, judged on the walls players are sent, and the DM alone is told. The wall made out is refused as before, and so is the DM's command.
+test("light: a companion's commanded teleport to a space made out, past a wall on ground never made out across its master's line, goes as with no wall, and the DM alone is told", () => {
+  const run = (wall, seenCols, who = PAT) => {
+    const { s } = yard(ROOMS.floor, (s) => {
+      const id = ok(apply(s, { type: "cast", actor: "wizard", spell: "conjure-fey", slot: 6, summon: { at: [{ q: 5, r: 3 }] } }, DM)).events.find((e) => e.type === "summoned").id;
+      s.fey = id;
+      later(s);
+    });
+    if (wall) across(s, 3);
+    madeOut(s, seenCols);
+    const r = apply(s, { type: "command", actor: "wizard", ids: [s.fey], to: { q: 6, r: 0 } }, who);
+    return { s, r, sent: r.ok ? sentOf(r) : r.error };
+  };
+  const got = run(true, (q) => q <= 1 || q >= 5), none = run(false, (q) => q <= 1 || q >= 5);
+  ok(got.r); ok(none.r);
+  assert.equal(got.sent, none.sent, "the players are sent the same events");
+  assert.equal(got.r.events.filter((e) => dmOnly(e) && /has no sight of the space/.test(e.text)).length, 1, "the DM is told why");
+  assert.equal(none.r.events.filter(dmOnly).length, 0);
+  assert.deepEqual([got.s.entities[got.s.fey].pos.q, got.s.entities[got.s.fey].pos.r], [6, 0]);
+  assert.match(run(true, () => true).r.error, /can't see that space/, "the wall made out: refused as any blocked sight");
+  assert.match(run(true, (q) => q <= 1 || q >= 5, DM).r.error, /can't see that space/, "the DM is judged by the wall");
+});
+
+test("light: a familiar called back under a floor never made out that is in the space named comes back as with no floor, and the DM alone is told", () => {
+  const pocketed = (s) => {
+    const id = ok(apply(s, { type: "cast", actor: "wizard", spell: "find-familiar", slot: 1, summon: { form: "owl", type: "fey", at: [{ q: -4, r: 1 }] } }, DM)).events.find((e) => e.type === "summoned").id;
+    ok(apply(s, { type: "dismiss", actor: "wizard", id }, DM));
+    s.owl = id;
+  };
+  const run = (z, at, who = PAT, made = false) => {
+    const { s } = yard(ROOMS.floor, pocketed, { fight: false });
+    if (z !== null) over(s, z);
+    if (made) s.map.seen.tiles.up = Object.keys(s.map.levels[1].tiles);
+    const r = apply(s, { type: "recall", actor: "wizard", id: s.owl, at }, who);
+    return { s, r, sent: r.ok ? sentOf(r) : r.error };
+  };
+  // An owl is Tiny (2.5 feet tall): a floor 6 feet up is in its space when it is named 5 feet up; one 2 feet up is in its space on the ground, and is the real surface nearest a tap with no height.
+  for (const [z, at] of [[6, { q: 1, r: 0, z: 5 }], [5, { q: 1, r: 0, z: 5 }], [2, { q: 1, r: 0 }], [2, { q: 1, r: 0, z: 0 }]]) {
+    const got = run(z, at), none = run(null, at);
+    ok(got.r); ok(none.r);
+    assert.equal(unsentTold(got.r).length, 1, `floor at ${z}: the DM is told`);
+    assert.equal(unsentTold(none.r).length, 0);
+    assert.equal(got.sent, none.sent, `floor at ${z}: the events the players can be sent are those with no floor there`);
+    assert.deepEqual(got.s.entities[got.s.owl].pos, none.s.entities[none.s.owl].pos, `floor at ${z}: it is where it is with no floor`);
+  }
+  assert.equal(unsentTold(ok(run(10, { q: 1, r: 0, z: 5 }).r)).length, 0, "a floor over its head is not in its space");
+  // The floor made out is judged; the DM is judged by it whether or not the party has made it out.
+  assert.ok(!run(6, { q: 1, r: 0, z: 5 }, PAT, true).r.ok);
+  assert.ok(!run(6, { q: 1, r: 0, z: 5 }, DM).r.ok);
+});
+
+test("light: Telekinesis to ground made out under a floor never made out that is in the space named moves the creature as with no floor, and the DM alone is told (the cast and a later action)", () => {
+  const place = (s, foe) => { ok(apply(s, { type: "place", actor: foe, to: { q: -1, r: 0 } }, DM)); s.entities[foe].saveBonus = { str: -40 }; };
+  const cast = (foe, hex) => ({ type: "cast", actor: "wizard", spell: "telekinesis", slot: 5, target: foe, hex });
+  const run = (z, hex, { who = PAT, made = false, again = false } = {}) => {
+    const { s, foe } = yard(ROOMS.floor, again ? (s, foe) => { place(s, foe); ok(apply(s, cast(foe, { q: 0, r: 1 }), DM)); later(s); } : place);
+    if (z !== null) over(s, z);
+    if (made) s.map.seen.tiles.up = Object.keys(s.map.levels[1].tiles);
+    const r = apply(s, again ? { type: "again", actor: "wizard", effect: fxOf(s, "telekinesis").id, target: foe, hex } : cast(foe, hex), who);
+    return { s, foe, r, sent: r.ok ? sentOf(r) : r.error };
+  };
+  for (const again of [false, true]) for (const [z, hex] of [[3, { q: 1, r: 0 }], [3, { q: 1, r: 0, z: 0 }], [4, { q: 1, r: 0 }]]) {
+    const got = run(z, hex, { again }), none = run(null, hex, { again });
+    ok(got.r); ok(none.r);
+    assert.equal(unsentTold(got.r).length, 1, `floor at ${z}${again ? ", again" : ""}: the DM is told`);
+    assert.equal(unsentTold(none.r).length, 0);
+    assert.equal(got.sent, none.sent, `floor at ${z}${again ? ", again" : ""}: the events the players can be sent are those with no floor there`);
+    assert.deepEqual(got.s.entities[got.foe].pos, { q: 1, r: 0, z: 0 }, "the creature is on the ground named");
+    assert.deepEqual(none.s.entities[none.foe].pos, { q: 1, r: 0, z: 0 });
+  }
+  // A height named that is not the ground players are sent: answered the same with a floor at that height as with none (before, the floor was read and refused in the neutral words).
+  assert.equal(run(3, { q: 1, r: 0, z: 3 }).sent, run(null, { q: 1, r: 0, z: 3 }).sent);
+  assert.match(run(3, { q: 1, r: 0, z: 3 }).r.error, /on the ground only/);
+  // A floor over its head is not in its space: nothing is told. Nor is anything told of a floor the party has made out, or to the DM of the DM's own cast (a creature on the ground under a low floor
+  // is no refusal on the real map: `airspace` reads the ground it stands on first).
+  assert.equal(unsentTold(ok(run(10, { q: 1, r: 0 }).r)).length, 0);
+  assert.equal(unsentTold(ok(run(3, { q: 1, r: 0, z: 0 }, { made: true }).r)).length, 0);
+  assert.equal(unsentTold(ok(run(3, { q: 1, r: 0, z: 0 }, { who: DM }).r)).length, 0);
+});
+
+// W107. A cloud's drift and the shaped walls read a column at the surface nearest a height on the real map (`sentNear`, before #1436). Here the ground east of column 0 lies 10 feet down, all made out, and in the
+// hidden case a floor the party has never made out covers part of it at the height of the yard: the real surface nearest the cloud (or the caster) is that floor, so the drift or the wall was refused in the
+// neutral words, where with no floor it went down onto the ground. Now each reads the tiles players are sent (`sentLanding`): it goes, and is laid at the same height, with the floor or without it.
+const sunk = { stripe: band(1, 12, { t: "grass", h: -10 }) };
+const lid = (s, cols) => { over(s, 0, cols); };      // a floor at the yard's height over the sunk ground, never made out
+test("light: a cloud's drift over ground made out, under a floor never made out that is nearer the cloud's height, goes as with no floor, at the same height, and the DM alone is told", () => {
+  const prep = SITES["where a cloud drifts to (moveZone with drift, Incendiary Cloud)"].prep;
+  const run = (cols, who = PAT, made = false) => {
+    const { s } = yard(sunk, prep, { seenTo: 12 });
+    if (cols) lid(s, cols);
+    if (made) s.map.seen.tiles.up = Object.keys(s.map.levels[1].tiles);
+    const r = apply(s, { type: "moveZone", actor: "wizard", drift: true, to: { q: 2, r: 0 } }, who);
+    return { s, r, sent: r.ok ? sentOf(r) : r.error, origin: fxOf(s, "incendiary-cloud").zone.origin };
+  };
+  const none = run(null);
+  ok(none.r);
+  assert.deepEqual(none.origin, { q: 2, r: 0, z: -10 }, "with no floor the cloud goes down onto the sunk ground");
+  for (const cols of [[1], [2], [1, 2]]) {      // over the cell of the way, over the place named, over both
+    const got = run(cols);
+    ok(got.r);
+    assert.equal(got.sent, none.sent, `floor over ${cols}: the events the players can be sent are those with no floor`);
+    assert.deepEqual(got.origin, none.origin, `floor over ${cols}: the cloud is at the height it has with no floor`);
+    // The DM is told where the real map would have put the cloud on the floor: over the cell of the way (the cloud, level with the floor, steps onto it). Over the place named alone it would not have:
+    // by then the cloud is down on the sunk ground, which is nearer.
+    assert.equal(got.r.events.filter((e) => dmOnly(e) && /a level the party has not made out is nearer the cloud's height/.test(e.text)).length, cols.includes(1) ? 1 : 0, `floor over ${cols}: the DM is told`);
+  }
+  assert.equal(none.r.events.filter(dmOnly).length, 0);
+  // The floor made out is where the cloud goes, for the player as for the DM; the DM's drift is read on the real map whether or not the party has made the floor out.
+  assert.deepEqual(run([1, 2], PAT, true).origin, { q: 2, r: 0, z: 0 });
+  assert.deepEqual(run([1, 2], DM).origin, { q: 2, r: 0, z: 0 });
+  // A column with no tile players are sent is still no place to name or pass.
+  const dark = yard(sunk, prep, { seenTo: 0 });
+  assert.equal(apply(dark.s, { type: "moveZone", actor: "wizard", drift: true, to: { q: 2, r: 0 } }, PAT).error, "Pick a place the party has seen for Incendiary Cloud.");
+});
+
+test("light: a shaped wall over ground made out, under a floor never made out that is nearer the caster's height, is laid as with no floor (a path, a ring, a cube of Fire Storm)", () => {
+  const CASTS = {
+    "wind-wall": { type: "cast", actor: "wizard", spell: "wind-wall", slot: 3, path: [{ q: 2, r: 0 }, { q: 3, r: 0 }, { q: 4, r: 0 }] },
+    "wall-of-fire": { type: "cast", actor: "wizard", spell: "wall-of-fire", slot: 4, hex: { q: 5, r: 0 }, ring: true, choice: "inside" },
+    "fire-storm": { type: "cast", actor: "wizard", spell: "fire-storm", slot: 7, cubes: [{ q: 4, r: 0 }] },
+  };
+  const run = (spell, cols, who = PAT, made = false) => {
+    const { s } = yard(sunk, () => {}, { seenTo: 12 });
+    if (cols) lid(s, cols);
+    if (made) s.map.seen.tiles.up = Object.keys(s.map.levels[1].tiles);
+    const r = apply(s, CASTS[spell], who), fx = fxOf(s, spell);
+    return { s, r, sent: r.ok ? sentOf(r) : r.error, zone: fx?.zone ? JSON.stringify({ origin: fx.zone.origin, hexes: fx.zone.hexes }) : null };
+  };
+  for (const spell of Object.keys(CASTS)) {
+    const none = run(spell, null);
+    ok(none.r);
+    for (const cols of [[2], [3, 4], [2, 3, 4, 5, 6, 7]]) {      // over the first space, over later cells, over all of it
+      const got = run(spell, cols);
+      ok(got.r);
+      assert.equal(got.sent, none.sent, `${spell}, floor over ${cols}: the events the players can be sent are those with no floor`);
+      assert.equal(got.zone, none.zone, `${spell}, floor over ${cols}: the wall is laid where it is with no floor`);
+      // The real map would have laid it (some cell of it, or the point tapped) on the floor: the DM alone is told that it was not. A floor over column 2 alone is under the Wind Wall's first space, and
+      // under no cell of the ring round column 5 and not at the cube's point (column 4): there the real map lays them the same, and nothing is told.
+      const under = spell === "wind-wall" || cols.length > 1;
+      assert.equal(got.r.events.filter((e) => dmOnly(e) && /a level the party has not made out is nearer the height it was aimed at/.test(e.text)).length, under ? 1 : 0, `${spell}, floor over ${cols}: the DM is told`);
+    }
+    assert.equal(none.r.events.filter((e) => dmOnly(e) && /has not made out/.test(e.text)).length, 0, `${spell}: with no floor there is nothing to tell`);
+    if (none.zone) assert.equal(JSON.parse(none.zone).origin.z, -10, `${spell}: on the sunk ground`);
+    // The DM's is read on the real map: laid on the floor.
+    const dm = run(spell, [2, 3, 4, 5, 6, 7], DM);
+    ok(dm.r);
+    if (dm.zone) assert.equal(JSON.parse(dm.zone).origin.z, 0, `${spell}: the DM's wall is on the floor`);
+    assert.equal(dm.r.events.filter((e) => dmOnly(e) && /has not made out/.test(e.text)).length, 0, `${spell}: nothing of the kind is told of the DM's own cast`);
+    // The floor made out: the player's wall is laid on it, as the DM's, and nothing is told.
+    const made = run(spell, [2, 3, 4, 5, 6, 7], PAT, true);
+    ok(made.r);
+    assert.equal(made.zone, dm.zone, `${spell}: laid on the floor the party has made out`);
+    assert.equal(made.r.events.filter((e) => dmOnly(e) && /has not made out/.test(e.text)).length, 0);
+  }
+  // A column with no tile players are sent is still refused in the neutral words.
+  const dark = yard(sunk, () => {}, { seenTo: 3 });
+  assert.equal(apply(dark.s, CASTS["wind-wall"], PAT).error, "Pick a place the party has seen for Wind Wall.");
+  assert.match(apply(dark.s, { ...CASTS["wall-of-fire"], hex: { q: 3, r: 0 } }, PAT).error, /^Pick a place the party has seen for Wall of Fire/);
+  assert.equal(apply(dark.s, CASTS["fire-storm"], PAT).error, "Pick a place the party has seen for Fire Storm.");
 });
 
 // todo.js `tidy` (T187 left it): a card or a `ran` entry whose id is an inherited name (`constructor`) belongs to no creature.

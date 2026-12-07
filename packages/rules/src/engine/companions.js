@@ -10,8 +10,8 @@
 // itself is in resolve.js, pocket and unpocket). Bonds made by spells (`fx`, `source`, `ends`, `leash`) come from the summon step;
 // a turn of none (C10, the Unseen Servant) is made by a spell only: the DM's bond refuses it. A turn straight after the
 // master's (stage C2) is kept in the fight order (world.js, initiativeSort and followMasters).
-import { BOND_MAX, companionsOf, ent, control, fail, fillMove, ft, inFight, magicBar, need, pocketOf, roomForCompanions, up } from './shared.js';
-import { followMasters, lookAround, nearestFree, placeCreature, unfollow } from './world.js';
+import { BOND_MAX, companionsOf, ent, control, fail, fillMove, ft, inFight, magicBar, need, pocketOf, roomForCompanions, RuleError, up } from './shared.js';
+import { followMasters, lookAround, nearestFree, placeCreature, sentFor, sentMap, unfollow } from './world.js';
 import { unknown } from '../vision.js';
 import { apart, footprint, FT, gap } from '../space.js';
 import { effectsOf, endEffect, turnKey } from '../durations.js';
@@ -35,13 +35,18 @@ export const BOND_SIDES = ['after', 'before'];
 const AT0_BY_KIND = { familiar: 'vanish', steed: 'vanish', summon: 'vanish', servant: 'vanish', object: 'vanish', undead: 'dies', pet: 'dies' };
 // The space a command's `to` names (`bond.teleport`): one creature, one that teleports, not on the turn it appeared, a space the master can see
 // that `teleportSpot` accepts for it (within its feet of the creature, room, unoccupied by any creature known of). Fails before anything changes.
-function commandSpot(s, m, list, to, ctx) {
+// A player's space is judged on what players are sent alone, as a caster's own teleport is (`teleportSpot` with `told`; DEBT W105, #1436): the surface a tap is read at, the room the creature needs and
+// the master's sight of the space are asked of the map as players are sent it (`sentMap` with its walls). A floor or a wall players are not sent in or about the space named, or across the master's
+// line to it, is no refusal: the creature arrives as named (one that does not fly, left in the air, drops to the ground players are sent: `drop`), and a sentence for the DM alone is put in `told`.
+function commandSpot(s, m, list, to, ctx, told) {
   list.length === 1 || fail('A teleport moves one creature: name it alone.');
-  const e = list[0], feet = e.bond.teleport;
+  const e = list[0], feet = e.bond.teleport, player = ctx.role !== 'dm';
   Number.isInteger(feet) || fail(`${e.name} does not teleport.`);
   !(e.bond.commanded?.first && e.bond.commanded.at === turnKey(s)) || fail(`${e.name} has only just appeared: it teleports on a later turn.`);
-  const at = teleportSpot(s, e, { teleport: feet }, to, e.name, ctx.role !== 'dm');
-  canSee(s, m, { pos: at, size: e.size, cond: {}, side: e.side }) !== 'no' || fail(`${m.name} can't see that space.`);
+  const at = teleportSpot(s, e, { teleport: feet }, to, e.name, player, player ? told : null);
+  const seen = player ? { ...s, map: sentMap(s, true) } : s, spot = { pos: { q: at.q, r: at.r, z: at.z }, size: e.size, cond: {}, side: e.side };
+  canSee(seen, m, spot) !== 'no' || fail(`${m.name} can't see that space.`);
+  if (seen !== s && canSee(s, m, spot) === 'no') told.push(`${e.name}: ${m.name} has no sight of the space it was sent to, for something the party has not made out (a wall, a floor or ground of another level) is in the way. The engine teleported it there as named so that the players learn nothing; the DM settles where it ends up.`);
   return at;
 }
 const FIELDS = ['kind', 'turn', 'orders', 'at0', 'noAttack'];
@@ -216,7 +221,8 @@ export const handlers = {
       return e;
     });
     // `to`: a teleport as part of the command (`bond.teleport`; docs/specs/companions.md, the Conjure Fey amendment). Checked now, before anything is spent.
-    const tpTo = a.to === undefined ? null : commandSpot(s, m, list, a.to, ctx);
+    const unsentAt = [];      // a player's teleport to a space where something players are not sent would have refused it: told to the DM alone (DEBT W105, #1436)
+    const tpTo = a.to === undefined ? null : commandSpot(s, m, list, a.to, ctx, unsentAt);
     // A Bonus Action in a fight: on the master's turn, with one left. Outside a fight it costs nothing, but the master
     // must be up and able to act.
     // `cost: 'magic'` (the Mage Hand): a Magic action; any other, a Bonus Action. A command for both costs both.
@@ -228,6 +234,7 @@ export const handlers = {
     if (tpTo) {
       const spell = SPELLS[list[0].bond.source]?.name ?? 'Teleport';
       KIT.teleport(s, list[0], { name: spell, said: 'was teleported into' }, tpTo, ev, false);
+      for (const text of unsentAt) ev.push({ type: 'manual', actor: null, name: spell, partial: true, text });
     }
     // A command without `to` replaces `bond.commanded` and drops `first`; a second command on the turn the creature appeared needs a second Bonus Action, which no one has.
     for (const e of list) {
@@ -304,11 +311,21 @@ export const handlers = {
     (want && typeof want === 'object' && Number.isInteger(want.q) && Number.isInteger(want.r) && (want.z === undefined || Number.isFinite(want.z))) || fail(`Pick a space for ${p.name} within ${RECALL_FEET} ft.`);
     const flies = (p.speeds?.fly ?? 0) > 0, body = { size: p.size };
     // A place players are sent (casting.js `sentSpace`, as a summon's: DEBT T188, #1416), asked before anything there is judged: under the light rule a tile never made out is no place to name.
-    if (player && !sentSpace(s, body, want, flies)) fail(`Pick a place the party has seen for ${p.name}.`);
-    let to = placeCreature(s, body, want, { air: flies, ignore: (o) => !knownTo(s, m, o) });
+    // A player's space is judged on the tiles players are sent alone, as a summon's is since #1432 (`sentMap` with its walls; DEBT W105, #1436): where the familiar is put and the room it needs. A floor
+    // players are not sent in the space named, over ground they are sent, is no refusal: it comes back as named, and where the real map would have refused it or put it elsewhere the DM alone is told.
+    const seen = player ? { ...s, map: sentMap(s, true) } : s, opts = { air: flies, ignore: (o) => !knownTo(s, m, o) };
+    if (player && !sentSpace(seen, body, want, flies)) fail(`Pick a place the party has seen for ${p.name}.`);
+    let to = placeCreature(seen, body, want, opts);
+    if (player && !sentFor(seen, body, to)) fail(`Pick a place the party has seen for ${p.name}.`);
     const d = gap(s, m.pos, to);
     d * FT <= RECALL_FEET || fail(`That is ${ft(d)} away. ${p.name} comes back within ${RECALL_FEET} ft of ${m.name}.`);
     if (inFight(s, m.id)) footprint(body, to, G).every((f) => s.encounter.arena[col(f)]) || fail('The arena is locked until the fight ends.');
+    let unsent = false;
+    if (seen !== s) {
+      let real = null;
+      try { real = placeCreature(s, body, want, opts); } catch (err) { if (!(err instanceof RuleError)) throw err; }      // a probe of the fit: geometry only, no die is rolled
+      unsent = !real || real.q !== to.q || real.r !== to.r || real.z !== to.z || !sentFor(s, body, to);
+    }
     // A creature the master did not know of stands there: the nearest unoccupied space instead, as a summon (resolve.js).
     const free = nearestFree(s, body, to);
     // In a fight, where it would come back out of the party's sight: refused (review of #343, M1; see unseenInFight). Worked
@@ -325,6 +342,7 @@ export const handlers = {
     if (free !== to) ev.push({ type: 'manual', actor: m.id, name: p.name, partial: true, text: `A creature ${m.name} did not know of stands in the space named for ${p.name}, so it appeared in the nearest unoccupied space.` });
     to = free;
     unpocket(s, m, a.id, to, ev);
+    if (unsent) ev.push({ type: 'manual', actor: null, name: p.name, partial: true, text: `${p.name} came back to the space named, where something the party has not made out (a floor or ground of another level) is in or about it. The engine put it there as named so that the players learn nothing; the DM settles where it ends up.` });
   },
 
   // { type: 'companion', actor, auto }: whether the engine's companion brain may play this companion's
