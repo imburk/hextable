@@ -74,7 +74,9 @@ export function fall(s, t, feet, ev, into = null, from = null, sent = false) {
   if (into && feet > 10 && Number.isInteger(feet)) {
     // A creature the party knows of is dropped to a floor of the pit's depth that players are sent; the real floor, if it is another, is the DM's to settle.
     const z = t.pos.z ?? 0, deep = surfaces(s.map, t.pos).filter((x) => x.z <= z - 10 && x.z >= z - feet), known = knownAt(s, t, t.pos);
-    const sf = (known ? deep.filter((x) => sentTile(s, x.level.id, t.pos)) : deep).pop();
+    // A creature of the party with no floor players are sent within the depth lands on the real one, as before: where it lands it reveals the room (deep-pits twin of twin-worlds.test.js).
+    const sentDeep = known ? deep.filter((x) => sentTile(s, x.level.id, t.pos)) : deep;
+    const sf = (t.side === 'party' && !sentDeep.length ? deep : sentDeep).pop();
     if (known && !t.dead && deep.length && deep[deep.length - 1] !== sf) ev.push({ type: 'manual', actor: null, name: 'Falling', partial: true, text: `${t.name} falls into a pit ${feet} feet deep, and a floor within that depth is a level the party has not made out (${deep[deep.length - 1].z} feet up from the base). By the rules it lands there. The engine worked the fall out on the floors players are sent, so that they learn nothing of that level, and the DM settles where ${t.name} ends up.` });
     if (!sf && !t.dead) {
       ev.push({ type: 'manual', actor: null, name: 'Falling', partial: true, text: `${t.name} falls into a pit ${feet} feet deep, but there is no floor within that depth under the hex it stands on (a big creature's other hexes do not count). The DM places ${t.name} and works out the fall: 1d6 bludgeoning damage for each 10 feet, up to 20d6, and Prone if that hurt.` });
