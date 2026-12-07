@@ -538,11 +538,23 @@ test("light: Telekinesis to ground made out under a floor never made out that is
   // A height named that is not the ground players are sent: answered the same with a floor at that height as with none (before, the floor was read and refused in the neutral words).
   assert.equal(run(3, { q: 1, r: 0, z: 3 }).sent, run(null, { q: 1, r: 0, z: 3 }).sent);
   assert.match(run(3, { q: 1, r: 0, z: 3 }).r.error, /on the ground only/);
-  // A floor over its head is not in its space: nothing is told. A floor in its space that the party has made out refuses, and so does any such floor the DM's own cast: since #1444 (DEBT W110) `airspace`
-  // judges the room over the ground as over a place in the air (before, it read the ground the creature stands on first, and both went).
+  // A floor over its head is not in its space: nothing is told. A floor in its space that the party has made out refuses: since #1444 (DEBT W110) `airspace` judges the room over the ground as over a
+  // place in the air (before, it read the ground the creature stands on first, and it went). The DM's own cast under a floor never made out went refused after #1444 (the creature, not the party's, was
+  // judged on the real map); since #1447 (DEBT W113) the room over the ground of a creature the party knows of is read on the floors players are sent, whoever acts, as the party's own is (#1444): it goes.
   assert.equal(unsentTold(ok(run(10, { q: 1, r: 0 }).r)).length, 0);
   assert.match(run(3, { q: 1, r: 0, z: 0 }, { made: true }).r.error, /Nothing can stand there/);
-  assert.match(run(3, { q: 1, r: 0, z: 0 }, { who: DM }).r.error, /Nothing can stand there/);
+  assert.match(run(3, { q: 1, r: 0, z: 0 }, { who: DM, made: true }).r.error, /Nothing can stand there/);
+  const dm = run(3, { q: 1, r: 0, z: 0 }, { who: DM });
+  ok(dm.r);
+  assert.deepEqual(dm.s.entities[dm.foe].pos, { q: 1, r: 0, z: 0 });
+  const lowNote = (r) => r.events.filter((e) => dmOnly(e) && e.name === "Telekinesis" && /a floor the party has not made out \(another level\) is less than its height over it/.test(e.text));
+  assert.equal(lowNote(dm.r).length, 1, "and the DM is told of the floor (the review of #1447)");
+  assert.equal(lowNote(ok(run(null, { q: 1, r: 0, z: 0 }, { who: DM }).r)).length, 0, "with no floor, nothing");
+  for (const again of [false, true]) {
+    const later = run(3, { q: 1, r: 0, z: 0 }, { who: DM, again });
+    ok(later.r);
+    assert.equal(lowNote(later.r).length, 1, `the DM is told${again ? " (a later action)" : ""}`);
+  }
 });
 
 // #1444 (DEBT W110): a floor of another level 3 feet over the ground of column 1, inside the space of a creature put on that ground. `airspace` read the column from the bottom and the ground answered
