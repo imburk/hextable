@@ -134,6 +134,27 @@ for (const grid of [null, "square"]) {
     }
   });
 
+  // #1444 (DEBT W108): a creature Nia does not know of (one the DM hid) standing on the corpse is shared with, as a summon's space and a teleport's are: the Zombie rises in the corpse's space and the DM
+  // alone is told (before, it rose in the nearest unoccupied space, which told the player something stands there). One Nia knows of standing there still sends it to the nearest unoccupied space.
+  test(`a corpse that rises under a creature its caster does not know of rises in its own space, and the DM alone is told; under one it knows of, beside it${on}`, () => {
+    for (const hidden of [true, false]) {
+      const s = table(grid), c = corpse(s, "bandit", 5), pos = { ...s.entities[c].pos };
+      const gob = spawn(s, "goblin-warrior", pos, { hidden });
+      const r = ok(raise(s, [c]));
+      const [z] = made(r), e = s.entities[z];
+      const told = r.events.filter((x) => x.type === "manual" && x.partial);
+      if (hidden) {
+        assert.deepEqual(e.pos, pos, "in the corpse's space, shared with the hidden goblin");
+        assert.ok(told.some((x) => /did not know of/.test(x.text) && x.text.includes(s.entities[gob].name)), "the DM is told");
+        assert.ok(!told.some((x) => /nearest unoccupied/.test(x.text)));
+        assert.ok(!json(viewEvents(r.events, s, PAT)).includes(gob) && !viewEvents(r.events, s, PAT).some((x) => x.type === "manual"), "the player hears nothing of it");
+      } else {
+        assert.notDeepEqual({ q: e.pos.q, r: e.pos.r }, { q: pos.q, r: pos.r }, "beside the goblin Nia sees");
+        assert.ok(told.some((x) => /nearest unoccupied/.test(x.text)));
+      }
+    }
+  });
+
   test(`what a corpse carried stays in its space; an effect still on it ends; its companions are freed${on}`, () => {
     const s = table(grid), c = corpse(s, "bandit", 5), pos = { ...s.entities[c].pos };
     s.entities[c].gear = ["Shortsword"];

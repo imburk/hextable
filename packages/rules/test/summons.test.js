@@ -202,13 +202,14 @@ for (const grid of [null, "square"]) {
     ok(apply(b, { type: "condition", actor: "ven", condition: "blinded" }, DM));
     refused(b, { type: "cast", actor: "ven", spell: "giant-insect", slot: 4, summon: { variant: "wasp", at: [good] } }, PAT, /can't see that space/);
     // A creature Ven cannot know of in that space does not stop the spell (a refusal would give it away): the
-    // insect appears in the nearest free space, and the DM is told why.
+    // insect appears in the space named, sharing it (anywhere else would give it away too; DEBT W108, #1444), and the DM alone is told.
     const h = structuredClone(s);
     const gob = ok(apply(h, { type: "spawn", monster: "goblin-warrior", at: good, hidden: true }, DM)).events[0].id;
     const r = ok(cast(h, good));
     const e = h.entities[summonedId(r)];
-    assert.ok(!footprint(e, e.pos, G).some((f) => f.q === h.entities[gob].pos.q && f.r === h.entities[gob].pos.r), "beside, not on, the hidden goblin");
-    assert.ok(r.events.some((x) => x.type === "manual" && x.partial && /did not know of/.test(x.text)));
+    assert.ok(footprint(e, e.pos, G).some((f) => f.q === h.entities[gob].pos.q && f.r === h.entities[gob].pos.r), "in the space named, sharing it with the hidden goblin");
+    assert.deepEqual({ q: e.pos.q, r: e.pos.r }, { q: good.q, r: good.r });
+    assert.ok(r.events.some((x) => x.type === "manual" && x.partial && /did not know of/.test(x.text) && x.text.includes(h.entities[gob].name)));
     assert.ok(!json(viewEvents(r.events, h, PAT)).includes(gob), "players hear nothing of the goblin");
     ok(cast(s, good));                                            // and the good space is fine
   });
@@ -454,7 +455,9 @@ for (const grid of [null, "square"]) {
 // hidden goblins on every other cell. Players get exactly the same whether the goblin in the space is an unbonded
 // creature the DM added or a hidden foe's companion.
 for (const grid of ["hex", "square"]) {
-  test(`a player's summon with no free space near: nothing reaches the player of the creatures there or of why (${grid === "hex" ? "hexes" : "squares"})`, () => {
+  // Before #1444 the insect went to the nearest free space, and with none near nothing appeared; now it shares the space named with the hidden goblins (DEBT W108), so this pins that no
+  // player hears of them either way.
+  test(`a player's summon into a space only hidden creatures stand in, with no free space near: nothing reaches the player of the creatures there (${grid === "hex" ? "hexes" : "squares"})`, () => {
     const run = (bonded) => {
       const s = newGame(9), G0 = gridOf({ grid }), tiles = {};
       for (const h of G0.range({ q: 0, r: 0 }, 4)) tiles[`${h.q},${h.r}`] = { t: "stone" };
@@ -474,11 +477,13 @@ for (const grid of ["hex", "square"]) {
       const under = gobs.find((id) => footprint({ size: "large" }, want, G).some((f) => f.q === s.entities[id].pos.q && f.r === s.entities[id].pos.r));
       if (bonded) { s.entities[under].hidden = false; ok(apply(s, { type: "bond", actor: under, to: gobs.find((x) => x !== under), kind: "summon" }, DM)); s.entities[under].hidden = true; }
       const r = ok(cast(s, want));
-      return { s, r, gobs, seen: [PAT, U2].map((u) => [json(viewEvents(r.events, s, u)), json(view(s, u)), json(viewEvents(s.timeline.slice(-r.events.length), s, u))]), seq: s.seq };
+      return { s, r, gobs, want, seen: [PAT, U2].map((u) => [json(viewEvents(r.events, s, u)), json(view(s, u)), json(viewEvents(s.timeline.slice(-r.events.length), s, u))]), seq: s.seq };
     };
     const A = run(false), B = run(true);
-    assert.ok(!A.r.events.some((e) => e.type === "summoned"), "nothing appeared");
-    const told = A.r.events.find((e) => e.type === "manual" && /found no unoccupied space/.test(e.text));
+    const made = A.r.events.find((e) => e.type === "summoned");
+    assert.ok(made, "the insect appeared");
+    assert.deepEqual(A.s.entities[made.id].pos, { ...A.want, z: 0 }, "in the space named, shared with the hidden goblins");
+    const told = A.r.events.find((e) => e.type === "manual" && /did not know of/.test(e.text));
     assert.ok(told && told.partial, "the DM is told, and only the DM");
     const mine = viewEvents(A.r.events, A.s, PAT);
     assert.ok(!mine.some((e) => e.type === "manual"), "no line for the player");

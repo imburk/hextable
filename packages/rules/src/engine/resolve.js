@@ -35,7 +35,7 @@ import { afterHit, bondHolds, braceAgainst, dealtHit, duplicatesTake, lessenDama
 import { objectsStep, overgrowTiles } from './objectsteps.js';
 import { damageRoll, endingsTakeSaveDc, hitParts, hitWays, spendExtras, weaponRoll } from './hitspells.js';
 import { heldCondition, hold } from './grapples.js';
-import { LEFT_IN_POCKET, corpseHandOver, invested, lapse, leaveGear, masterDc, outOfOrder, overRecord, raise, reform, settleSeen, summonHandOver, summonMade, vanishUnseen } from './companionsteps.js';
+import { LEFT_IN_POCKET, corpseHandOver, invested, lapse, leaveGear, masterDc, outOfOrder, overRecord, raise, reform, settleSeen, summonHandOver, summonMade, summonSpot, vanishUnseen } from './companionsteps.js';
 import { polymorph } from './polymorph.js';
 export { beastWhy, formWhy, polymorph } from './polymorph.js';
 export { CORPSE, oneOf, summonCount, summonMade, unpocket, unpocketForever } from './companionsteps.js';
@@ -1711,10 +1711,8 @@ function summon(s, m, step, src, ev) {
   // One per master (`one: 'replace'`, Find Steed): the one the master had goes first, so its space is free for the new one.
   for (const id of pick.replace ?? []) if (Object.hasOwn(s.entities, id)) vanish(s, s.entities[id], 'replaced', ev);
   for (const want of pick.at) {
-    const at = nearestFree(s, { size: record.size }, want);
-    // Both lines are the DM's alone (`partial`): a player caster must not be told a creature it does not know of is there.
-    if (!at) { ev.push({ type: 'manual', actor: m.id, name: src.name, partial: true, text: `The space named for ${src.name} is taken by a creature ${m.name} did not know of, and the engine found no unoccupied space near it, so nothing appeared. The DM places the creature (the player has not been told why).` }); continue; }
-    if (at !== want) ev.push({ type: 'manual', actor: m.id, name: src.name, partial: true, text: `A creature ${m.name} did not know of stands in the space named for ${src.name}, so the creature appeared in the nearest unoccupied space.` });
+    const at = summonSpot(s, m, src, { size: record.size }, want, ev);      // shared with creatures the master did not know of (companionsteps.js, DEBT W108)
+    if (!at) continue;
     const id = `m${++s.seq}`;
     const n = Object.values(s.entities).filter((o) => o.tpl === made.tplId && (!CONTENT.summons[made.tplId] || o.name?.startsWith(`${made.name} `))).length + 1;
     const bond = { to: m.id, kind: b.kind, source: src.spell ?? null, fx: fx ? fx.id : null, turn: b.turn, orders: b.orders ?? 'free', at0: b.at0, ends: [...(b.ends ?? [])],

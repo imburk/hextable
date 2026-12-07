@@ -164,13 +164,16 @@ export function riderLanding(s, e, m0, want = null, from = null) {
 }
 // Would a creature fit at this position? Not inside the ground, not with its head through a floor,
 // and not hanging just above one. `landed` says whether it would be standing.
+// A floor over a place to stand is judged as over a place in the air (DEBT W110, #1444): the surface at the
+// position's own height does not end the reading, so another level's floor less than `height` over it refuses.
 export function airspace(map, h, column = surfaces(map, h), height = HEADROOM) {
   if (!column.length || h.z < column[0].z) return null;
+  let landed = null;
   for (const sf of column) {
-    if (sf.z === h.z) return TILES[sf.tile.t].cost === Infinity ? null : { landed: sf };
+    if (sf.z === h.z) { if (TILES[sf.tile.t].cost === Infinity) return null; landed = sf; continue; }
     if ((sf.z > h.z && sf.z < h.z + height) || (sf.z < h.z && sf.z > h.z - FT)) return null;
   }
-  return { landed: null };
+  return { landed };
 }
 // Is there room for the whole of a creature to stand with its anchor at `h`? Every hex of its
 // footprint needs a floor within a step of that height that can be stood on, and no wall may
@@ -862,7 +865,7 @@ export const pileAt = (s, level, h, by = null) => s.map.objects.find((o) => isPi
 // Where a new creature with this body (`{ size }`) can stand when it is put at `at`: the floor in that column
 // (as `spawn` has always taken it), or, with `air` and a height in `at.z`, exactly there in the air (a flyer).
 // Refused with the same words for both. `ignore(o)`: creatures that do not stop it (those its caster does not
-// know of; the summon step places it beside them instead, below). Returns the position.
+// know of; the summon step puts it in their space, `arrival` below). Returns the position.
 export function placeCreature(s, body, at, { air = false, ignore = null } = {}) {
   (at && Number.isInteger(at.q) && Number.isInteger(at.r)) || fail('Pick a place for it.');
   const G = gridOf(s.map), B = barriers(s.map);
@@ -872,23 +875,35 @@ export function placeCreature(s, body, at, { air = false, ignore = null } = {}) 
     footprint(body, to, G).every((f) => !!airspace(s.map, { q: f.q, r: f.r, z: to.z }, undefined, sizeOf(body).height)) || fail("A creature can't stand there.");
   } else {
     to = landing(s.map, at);
-    (to && TILES[ground(s.map, to).tile.t].cost < Infinity) || fail("A creature can't stand there.");
+    // The room over the floor, as a creature put in the air is judged (`airspace` with its height; DEBT W110, #1444): a floor of another level less than its height over that one refuses.
+    (to && TILES[ground(s.map, to).tile.t].cost < Infinity && !!airspace(s.map, to, undefined, sizeOf(body).height)) || fail("A creature can't stand there.");
     fitsOn(s.map, body, to, B) || fail(`There isn't room for something ${body.size} there.`);
   }
   !living(s).some((o) => !(ignore && ignore(o)) && overlapAt(o, o.pos, body, to, G)) || fail(`That ${G.word.one} is occupied.`);
   return to;
 }
 // The nearest place to `at` where `body` fits and nobody stands (the first found on each ring, out to 6), or
-// null: where a summoned creature goes when the space named turns out taken by a creature its caster did not
-// know of (as a teleport does; resolve.js).
-export function nearestFree(s, body, at) {
-  const G = gridOf(s.map), B = barriers(s.map), taken = (p) => living(s).some((o) => overlapAt(o, o.pos, body, p, G));
+// null. `ignore(o)`: creatures that do not count as standing there (`arrival`, below).
+export function nearestFree(s, body, at, ignore = null) {
+  const G = gridOf(s.map), B = barriers(s.map), taken = (p) => living(s).some((o) => !(ignore && ignore(o)) && overlapAt(o, o.pos, body, p, G));
   if (!taken(at)) return at;
   for (let n = 1; n <= 6; n++) for (const h of G.range(at, n).filter((x) => G.dist(x, at) === n)) {
     const p = landing(s.map, h, at.z);
     if (p && Math.abs(p.z - at.z) <= STEP_MAX && TILES[ground(s.map, p).tile.t].cost < Infinity && fitsOn(s.map, body, p, B) && !taken(p)) return p;
   }
   return null;
+}
+// Where a creature its master calls up arrives (the summon step, a corpse that rises, a familiar called back; DEBT W108, #1444): the space named, shared with whoever stands there if
+// that is only creatures the master does not know of (`knows(o)` false), as a teleport shares one (resolve.js `teleport`): putting it anywhere else would tell the players something is
+// there. The SRD wants an unoccupied space ("appears in an unoccupied space", Find Familiar): the space is unoccupied as far as the master can know, and the DM settles who ends up
+// where. Only a creature the master knows of standing there (one that came since the space was named) sends it to the nearest space where none it knows of stands (`nearestFree`).
+// Returns { at, lurkers } (`at` null when there is no such space; `lurkers`: the creatures it does not know of in the space it arrives in, for the DM's note). `knownTo(s, m, o)`: does
+// master `m` know of `o` (as casting.js and companions.js ask it): not hidden from it, and for the party not a creature the DM hid or one the party has no way to know of.
+export const knownTo = (s, m, o) => !hiddenFrom(o, m) && !(m.side === 'party' && (o.hidden || unknown(s, o)));
+export function arrival(s, body, want, knows) {
+  const G = gridOf(s.map), there = (p) => living(s).filter((o) => overlapAt(o, o.pos, body, p, G));
+  const at = there(want).some(knows) ? nearestFree(s, body, want, (o) => !knows(o)) : want;
+  return { at, lurkers: at ? there(at) : [] };
 }
 // ---------- ground that opens under a creature (Earthquake's fissures; docs/specs/rules-expansion.md, "Build notes: #1403, Earthquake's fissures") ----------
 // Where a creature that kept its feet stands when the ground of `keys` (a Set of "q,r") opens under it: "A creature that successfully saves moves with the fissure's edge as it opens." The

@@ -7,7 +7,7 @@ import { under } from '../space.js';
 import { seenName, unknown } from '../vision.js';
 import { conditionName } from '../modifiers.js';
 import { inFight, pocketOf, spellStats } from './shared.js';
-import { holdsOf, joinEncounter, lookAround, nearestFree, objectName, isPile, pileAt, pileId, unfollow } from './world.js';
+import { arrival, holdsOf, joinEncounter, knownTo, lookAround, objectName, isPile, pileAt, pileId, unfollow } from './world.js';
 import { makeEntity } from './sheets.js';
 import { investIn } from '../summons.js';
 import { endHold, tiedTo } from './grapples.js';
@@ -364,9 +364,11 @@ export function raise(s, m, step, src, ev) {
     ev.push({ type: 'removed', id: t.id, name: t.name, ...(seen ? { seen: true } : {}), ...(t.side === 'party' ? { party: true } : {}) });
     for (const x of Object.values(s.entities)) if (x.follow === t.id) unfollow(s, x, ev);
     delete s.entities[t.id];
-    const at = nearestFree(s, { size: made.record.size }, at0);
+    // A creature the master did not know of standing there is shared with (`arrival`, DEBT W108, #1444), and the DM alone is told.
+    const { at, lurkers } = arrival(s, { size: made.record.size }, at0, (o) => knownTo(s, m, o));
     if (!at) { ev.push({ type: 'manual', actor: m.id, name: src.name, partial: true, text: `${t.name}'s corpse rose, but the engine found no unoccupied space near it for the ${made.name}, so nothing appeared. The DM places it (the player has not been told why).` }); continue; }
     if (at.q !== at0.q || at.r !== at0.r) ev.push({ type: 'manual', actor: m.id, name: src.name, partial: true, text: `A creature stands where ${t.name}'s corpse lay, so the ${made.name} rose in the nearest unoccupied space.` });
+    if (lurkers.length) ev.push({ type: 'manual', actor: m.id, name: src.name, partial: true, text: sharedText(`The ${made.name} rose`, lurkers, m) });
     const nid = `m${++s.seq}`;
     const fx = control24(s, m, src, nid);
     const n = Object.values(s.entities).filter((o) => o.tpl === made.tplId).length + 1;
@@ -379,6 +381,18 @@ export function raise(s, m, step, src, ev) {
     if (e.side === 'party') lookAround(s, ev, [e]);
     if (s.encounter?.arena[col(at)]) joinEncounter(s, e, ev);
   }
+}
+// What the DM alone is told of a creature that arrived in a space shared with creatures its master did not know of (`arrival`, DEBT W108, #1444).
+export const sharedText = (what, lurkers, m) => `${what} in the space where ${lurkers.map((o) => o.name).join(' and ')} ${lurkers.length === 1 ? 'stands' : 'stand'}, which ${m.name} did not know of. The engine put it there so the players learn nothing; the DM decides where each of them ends up (the spell wants an unoccupied space).`;
+// Where the summon step puts a creature named for `want` (resolve.js `summon`): the space named, shared with creatures the master did not know of (`arrival`); one it knows of there now
+// (the space was taken since it was named) sends it to the nearest space where none it knows of stands. Every line is the DM's alone (`partial`): a player caster must not be told a creature it
+// does not know of is there. Null when there is no such space (the DM is told).
+export function summonSpot(s, m, src, body, want, ev) {
+  const { at, lurkers } = arrival(s, body, want, (o) => knownTo(s, m, o));
+  if (!at) { ev.push({ type: 'manual', actor: m.id, name: src.name, partial: true, text: `The space named for ${src.name} is taken by a creature ${m.name} knows of, and the engine found no unoccupied space near it, so nothing appeared. The DM places the creature.` }); return null; }
+  if (at !== want) ev.push({ type: 'manual', actor: m.id, name: src.name, partial: true, text: `A creature ${m.name} knows of stands in the space named for ${src.name}, so the creature appeared in the nearest unoccupied space.` });
+  if (lurkers.length) ev.push({ type: 'manual', actor: m.id, name: src.name, partial: true, text: sharedText(`The creature ${src.name} summoned appeared`, lurkers, m) });
+  return at;
 }
 // A corpse spell cast with no `summon` field (#332, as summonHandOver): nothing changes. The DM is told what this
 // casting could have done, with the creature's numbers, and how to do it by hand; players are told only that the DM

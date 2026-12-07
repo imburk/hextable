@@ -11,13 +11,14 @@
 // a turn of none (C10, the Unseen Servant) is made by a spell only: the DM's bond refuses it. A turn straight after the
 // master's (stage C2) is kept in the fight order (world.js, initiativeSort and followMasters).
 import { BOND_MAX, companionsOf, ent, control, fail, fillMove, ft, inFight, magicBar, need, pocketOf, roomForCompanions, RuleError, up } from './shared.js';
-import { followMasters, lookAround, nearestFree, placeCreature, sentFor, sentMap, unfollow } from './world.js';
+import { arrival, followMasters, lookAround, placeCreature, sentFor, sentMap, unfollow } from './world.js';
 import { unknown } from '../vision.js';
 import { apart, footprint, FT, gap } from '../space.js';
 import { effectsOf, endEffect, turnKey } from '../durations.js';
 import { canSee, hiddenFrom } from '../sight.js';
 import { gridOf, col } from '../grid.js';
 import { KIT, pocket, unpocket, unpocketForever, vanish } from './resolve.js';
+import { sharedText } from './companionsteps.js';
 import { sentSpace, teleportSpot } from './casting.js';
 import { SPELLS } from '../content/index.js';
 import { incapacitatedBy } from '../modifiers.js';
@@ -293,7 +294,7 @@ export const handlers = {
   // from its master's pocket dimension into an unoccupied space within 30 ft of the master (SRD Find Familiar), with the
   // same id and Hit Points (resolve.js, unpocket). The space is checked as a summon's is (casting.js, summonFor): a player
   // names a place the party has seen; the familiar fits there; nothing the master knows of stands there (a creature it
-  // does not know of does not stop it: the familiar appears in the nearest unoccupied space instead, and the DM is told);
+  // does not know of does not stop it: the familiar comes back into that space, sharing it, and the DM alone is told);
   // in a fight, inside the arena. No sight is needed: the SRD says only "within 30 feet of you".
   recall(s, a, ctx, ev) {
     const m = ent(s, a.actor); control(s, m, ctx);
@@ -326,8 +327,9 @@ export const handlers = {
       try { real = placeCreature(s, body, want, opts); } catch (err) { if (!(err instanceof RuleError)) throw err; }      // a probe of the fit: geometry only, no die is rolled
       unsent = !real || real.q !== to.q || real.r !== to.r || real.z !== to.z || !sentFor(s, body, to);
     }
-    // A creature the master did not know of stands there: the nearest unoccupied space instead, as a summon (resolve.js).
-    const free = nearestFree(s, body, to);
+    // A creature the master did not know of stands there: the familiar shares its space, as a summon does and a teleport (`arrival`, DEBT W108, #1444), and the DM alone is told. Only one it
+    // knows of (none can be: `placeCreature` refused it above) would send it to the nearest space where none it knows of stands.
+    const { at: free, lurkers } = arrival(s, body, to, (o) => knownTo(s, m, o));
     // In a fight, where it would come back out of the party's sight: refused (review of #343, M1; see unseenInFight). Worked
     // out on a copy of the creatures with it in that space, so nothing changes.
     if (s.encounter && p.side !== 'party') {
@@ -336,12 +338,13 @@ export const handlers = {
     }
     magicAction(s, m);
     if (!free) {
-      ev.push({ type: 'manual', actor: m.id, name: p.name, partial: true, text: `The space named for ${p.name} is taken by a creature ${m.name} did not know of, and the engine found no unoccupied space near it, so ${p.name} stays in the pocket dimension. The DM places it (the player has not been told why).` });
+      ev.push({ type: 'manual', actor: m.id, name: p.name, partial: true, text: `The space named for ${p.name} is taken by a creature ${m.name} knows of, and the engine found no unoccupied space near it, so ${p.name} stays in the pocket dimension. The DM places it.` });
       return;
     }
-    if (free !== to) ev.push({ type: 'manual', actor: m.id, name: p.name, partial: true, text: `A creature ${m.name} did not know of stands in the space named for ${p.name}, so it appeared in the nearest unoccupied space.` });
+    if (free !== to) ev.push({ type: 'manual', actor: m.id, name: p.name, partial: true, text: `A creature ${m.name} knows of stands in the space named for ${p.name}, so it appeared in the nearest unoccupied space.` });
     to = free;
     unpocket(s, m, a.id, to, ev);
+    if (lurkers.length) ev.push({ type: 'manual', actor: m.id, name: p.name, partial: true, text: sharedText(`${p.name} came back`, lurkers, m) });
     if (unsent) ev.push({ type: 'manual', actor: null, name: p.name, partial: true, text: `${p.name} came back to the space named, where something the party has not made out (a floor or ground of another level) is in or about it. The engine put it there as named so that the players learn nothing; the DM settles where it ends up.` });
   },
 

@@ -538,11 +538,44 @@ test("light: Telekinesis to ground made out under a floor never made out that is
   // A height named that is not the ground players are sent: answered the same with a floor at that height as with none (before, the floor was read and refused in the neutral words).
   assert.equal(run(3, { q: 1, r: 0, z: 3 }).sent, run(null, { q: 1, r: 0, z: 3 }).sent);
   assert.match(run(3, { q: 1, r: 0, z: 3 }).r.error, /on the ground only/);
-  // A floor over its head is not in its space: nothing is told. Nor is anything told of a floor the party has made out, or to the DM of the DM's own cast (a creature on the ground under a low floor
-  // is no refusal on the real map: `airspace` reads the ground it stands on first).
+  // A floor over its head is not in its space: nothing is told. A floor in its space that the party has made out refuses, and so does any such floor the DM's own cast: since #1444 (DEBT W110) `airspace`
+  // judges the room over the ground as over a place in the air (before, it read the ground the creature stands on first, and both went).
   assert.equal(unsentTold(ok(run(10, { q: 1, r: 0 }).r)).length, 0);
-  assert.equal(unsentTold(ok(run(3, { q: 1, r: 0, z: 0 }, { made: true }).r)).length, 0);
-  assert.equal(unsentTold(ok(run(3, { q: 1, r: 0, z: 0 }, { who: DM }).r)).length, 0);
+  assert.match(run(3, { q: 1, r: 0, z: 0 }, { made: true }).r.error, /Nothing can stand there/);
+  assert.match(run(3, { q: 1, r: 0, z: 0 }, { who: DM }).r.error, /Nothing can stand there/);
+});
+
+// #1444 (DEBT W110): a floor of another level 3 feet over the ground of column 1, inside the space of a creature put on that ground. `airspace` read the column from the bottom and the ground answered
+// first, so a teleport or a summon onto that ground went (for the DM, and for a player where the party had made the floor out), where the same floor over a creature in the air refused. Now the room over
+// a place to stand is judged as over one in the air: the DM's teleport and summon are refused, as is a player's under a floor the party has made out; a floor players are not sent is still no refusal
+// (judged on what they are sent), and the DM alone is told.
+test("a floor 3 feet over the ground named, in the space of the creature put there: refused for the DM and under a floor made out, no refusal under one never made out (teleport, summon on the ground and in the air)", () => {
+  const door = { type: "cast", actor: "wizard", spell: "dimension-door", slot: 4, hex: { q: 1, r: 0 } };
+  const familiar = (form, z) => ({ type: "cast", actor: "wizard", spell: "find-familiar", slot: 1, summon: { form, type: "fey", at: [{ q: 1, r: 0, ...(z === undefined ? {} : { z }) }] } });
+  const run = (z, a, who = PAT, made = false) => {
+    const { s } = yard(ROOMS.floor, (s) => { s.entities.wizard.pos = { q: -1, r: 0, z: 0 }; }, { fight: false });      // within Find Familiar's 10 feet
+    if (z !== null) over(s, z);
+    if (made) s.map.seen.tiles.up = Object.keys(s.map.levels[1].tiles);
+    const r = apply(s, a, who);
+    return { s, r, sent: r.ok ? sentOf(r) : r.error };
+  };
+  // A cat walks (the summon is put on the floor of the column), an owl flies (put at the height named, here the ground).
+  for (const a of [door, familiar("cat"), familiar("owl", 0)]) {
+    const what = a.spell === "dimension-door" ? "a teleport" : `a summoned ${a.summon.form}`;
+    ok(run(null, a, DM).r); ok(run(null, a, PAT).r);
+    assert.match(run(3, a, DM).r.error, /Nothing can stand there|can't stand there/, `${what}: the DM is refused`);
+    assert.match(run(3, a, PAT, true).r.error, /Nothing can stand there|can't stand there/, `${what}: a player is refused under a floor the party has made out`);
+    const got = run(3, a), none = run(null, a);
+    ok(got.r);
+    assert.equal(unsentTold(got.r).length, 1, `${what}: under a floor never made out the DM alone is told`);
+    assert.equal(got.sent, none.sent, `${what}: and the players are sent what they are with no floor there`);
+    // A floor at the height of its head (5 feet) is not in its space.
+    ok(run(5, a, DM).r);
+  }
+  // The DM's spawn is the same fit.
+  const { s } = yard(ROOMS.floor, () => {}, { fight: false });
+  over(s, 3);
+  assert.match(apply(s, { type: "spawn", monster: "goblin-warrior", at: { q: 1, r: 0 } }, DM).error, /can't stand there/);
 });
 
 // W107. A cloud's drift and the shaped walls read a column at the surface nearest a height on the real map (`sentNear`, before #1436). Here the ground east of column 0 lies 10 feet down, all made out, and in the
