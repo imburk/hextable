@@ -41,9 +41,10 @@ import { buildInfo } from "./build-info.js";
 // Nothing the server runs may change what every object inherits (#1401, review of 2026-12-06, A1): `Object.prototype` and `Function.prototype` are
 // frozen before the first table is made. A write to a name on them (`toString`, `constructor`, `__proto__`'s accessor) then throws in strict mode,
 // where it once changed every object in the process, on every table. Imports run first (they only define functions), and nothing in the rules or the
-// server assigns such a name to a plain object. `Array.prototype` is not frozen: eight server tests force an engine throw by assigning `push` to the
-// timeline of a table's state (`t.state.timeline.push = () => { throw ... }`), which a frozen Array.prototype refuses for every array (the "override
-// mistake"); nothing outside those tests does it. server/test/frozen-proto.test.js holds all this.
+// server assigns such a name to a plain object. `Array.prototype` is not frozen yet: the server tests that force an engine throw now define `push`
+// on the one timeline (`Object.defineProperty(timeline, "push", { value, configurable: true })`), which a frozen Array.prototype allows where an
+// assignment would hit the "override mistake", and nothing in the rules or the server writes a name of Array.prototype; the freeze waits on
+// server/test/frozen-proto.test.js, which still pins it unfrozen (#1411, DEBT T183 (2)). That test holds all this.
 Object.freeze(Object.prototype);
 Object.freeze(Function.prototype);
 const SITE = fileURLToPath(new URL("../../../dist", import.meta.url));
