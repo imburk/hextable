@@ -329,7 +329,7 @@ test("light: a familiar called back from its pocket to ground never made out is 
 });
 
 // A cloud's way for a player is found without asking whether a cell players are not sent has a tile: with no tile between the cloud and the place named, the drift is refused as with a tile not sent there
-// (it went round before). The DM's way goes round a cell with no tile, as before.
+// (it went round before).
 test("light: a cloud's drift through a cell never made out is refused the same whether that cell has a tile or none", () => {
   const prep = SITES["where a cloud drifts to (moveZone with drift, Incendiary Cloud)"].prep, said = new Set();
   for (const room of [{}, { stripe: band(1, 1, undefined) }]) {
@@ -341,10 +341,37 @@ test("light: a cloud's drift through a cell never made out is refused the same w
     assert.equal(JSON.stringify(s), before, "nothing changed");
   }
   assert.deepEqual([...said], ["Pick a place the party has seen for Incendiary Cloud."]);
-  const d = yard({}, prep);
-  delete d.s.map.levels[0].tiles["1,0"];      // one cell with no tile between the cloud and the place named
-  ok(apply(d.s, { type: "moveZone", actor: "wizard", drift: true, to: { q: 2, r: 0 } }, DM));
-  assert.equal(fxOf(d.s, "incendiary-cloud").zone.origin.q, 2, "the DM's cloud went round it");
+});
+
+// The way of a drift always ends (review of #1416). It went round a cell with no tile by any neighbour that had one, nearer the place named or not, so with such cells barring the way (a whole column of
+// them between the cloud and the place named) the walk never ended and `apply` did not return: the table hung. Every step now brings the cloud nearer; with no nearer cell that has a tile the DM's drift is
+// refused in words and nothing changes, and the drift stays due (the DM names another place).
+test("a drift whose way is barred by cells with no tile is refused in words, and the call returns (it never did)", { timeout: 20000 }, () => {
+  const prep = SITES["where a cloud drifts to (moveZone with drift, Incendiary Cloud)"].prep;
+  const drift = (s, to, who = DM) => apply(s, { type: "moveZone", actor: "wizard", drift: true, to }, who);
+  for (const rule of ["rooms", "light"]) {
+    // A whole column with no tile between the cloud (at column 0) and the place named (column 2): this is the call that did not return.
+    const { s } = yard({ stripe: band(1, 1, undefined) }, prep, { rule });
+    if (rule === "light") s.map.seen.tiles.g = Object.keys(s.map.levels[0].tiles);
+    const before = JSON.stringify(s), r = drift(s, { q: 2, r: 0 });
+    assert.equal(r.ok, false, rule);
+    assert.equal(r.error, "Incendiary Cloud can't move there: there is nothing between for it to move over.");
+    assert.equal(JSON.stringify(s), before, "nothing changed, and the drift is still due");
+    // The player's is refused too (a cell with no tile is not one players are sent), and returns.
+    assert.equal(drift(s, { q: 2, r: 0 }, PAT).error, "Pick a place the party has seen for Incendiary Cloud.");
+    assert.equal(JSON.stringify(s), before);
+  }
+  // One cell with no tile straight between: refused the same (the way is as long as the drift, never round).
+  const one = yard({}, prep, { rule: "rooms" }).s;
+  delete one.map.levels[0].tiles["1,0"];
+  assert.match(drift(one, { q: 2, r: 0 }).error, /nothing between for it to move over/);
+  // A place named that two cells lead to, one of them with no tile: the way takes the other, and the cloud arrives.
+  ok(drift(one, { q: 1, r: 1 }));
+  assert.deepEqual([fxOf(one, "incendiary-cloud").zone.origin.q, fxOf(one, "incendiary-cloud").zone.origin.r], [1, 1]);
+  // With every cell there, the way is the straight one, as before.
+  const flat = yard({}, prep, { rule: "rooms" }).s;
+  const r = ok(drift(flat, { q: 2, r: 0 }));
+  assert.deepEqual(r.events.find((e) => e.type === "zoneMoved").to, { q: 2, r: 0 });
 });
 
 // todo.js `tidy` (T187 left it): a card or a `ran` entry whose id is an inherited name (`constructor`) belongs to no creature.

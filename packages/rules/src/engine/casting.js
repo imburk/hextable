@@ -964,7 +964,8 @@ HOOKS.drift = (s, ev, e, when) => {
 // { type: 'moveZone', actor, effect?, to, drift: true }: the caster makes the drift of a cloud that is due (`zone.drift.choose`), once, on its own turn. `to` is exactly the drift's distance from the cloud's centre
 // and no nearer the caster than the centre is now. No Bonus Action. Every refusal comes before anything changes. A player names a place the party has been shown, and the cell the cloud passes through on its
 // way is one too (`sentNear`, at the cloud's height: the ground under the cloud is read at each step), asked before the ground at either is looked at; a place with no ground is not seen. A player's way
-// is found without asking whether a cell players are not sent has a tile (the DM's goes round a cell with none): the cell nearest the place named is the way, and if it is not sent the drift is refused.
+// is found without asking whether a cell players are not sent has a tile: the cell nearest the place named is the way, and if it is not sent the drift is refused. The DM's way takes only cells with a tile,
+// each nearer the place named than the last; where none is, the drift is refused in words and nothing changes.
 function driftChosen(s, a, ctx, ev, e) {
   const fx = zonesOf(s).find((x) => x.source === e.id && x.zone.drift?.choose && (a.effect === undefined || x.id === a.effect)) || fail(`${e.name} has no cloud to move.`);
   const z = fx.zone, G = gridOf(s.map), to = a.to;
@@ -980,8 +981,12 @@ function driftChosen(s, a, ctx, ev, e) {
   const path = [];
   let at = { q: z.origin.q, r: z.origin.r };
   while (G.dist(at, to) > 0) {
-    const step = G.range(at, 1).filter((h) => G.dist(h, at) === 1 && (player || hasColumn(s.map, h))).sort((p, q) => G.dist(p, to) - G.dist(q, to))[0];
+    // Every step brings it nearer the place named, so the way is as long as the drift and the walk always ends (review of #1416: a way that went round a cell with no tile by any neighbour that had one
+    // never ended where such cells barred it, and the call did not return). With no nearer cell that has a tile, the drift is refused in words; the DM names another place.
+    const left = G.dist(at, to);
+    const step = G.range(at, 1).filter((h) => G.dist(h, at) === 1 && G.dist(h, to) < left && (player || hasColumn(s.map, h))).sort((p, q) => G.dist(p, to) - G.dist(q, to))[0];
     if (player && !sentNear(s, step, z.origin.z)) fail(`Pick a place the party has seen for ${fx.name}.`);
+    step || fail(`${fx.name} can't move there: there is nothing between for it to move over.`);
     at = { q: step.q, r: step.r }; path.push(at);
   }
   delete z.due;
