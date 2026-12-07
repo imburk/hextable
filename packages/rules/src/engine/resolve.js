@@ -9,7 +9,7 @@ import { leaveForm, takeForm } from '../forms.js';
 import { DAMAGE_TYPES } from '../content/schema.js';
 import { srcOf } from '../homebrew.js';
 import { begin, chooseDamageType, CUBE_AIM_MAX, durationAt, run, scaleSteps, sharedRolls, turnSteps, walk as walkSteps } from '../effects.js';
-import { breakConcentration, concentrationCheck, confusedNow, concentrationLost, damaged, effectsOf, endActs, endEffect, endWards, nextHolder, passOn, LEAVING, holds, ON, ROUND, roundStarted, startEffect, turnEnded, turnKey, turnStarted, useUp } from '../durations.js';
+import { breakConcentration, concentrationCheck, confusedNow, concentrationLost, damaged, effectsOf, endActs, endEffect, endWards, LEAVING, holds, ON, ROUND, roundStarted, startEffect, turnEnded, turnKey, turnStarted, useUp } from '../durations.js';
 import { apart, footprint, FT, ground, hasColumn, landing, overlapAt, paired, STEP_MAX, submerged, surfaces, under, unseenAt, HEADROOM, WALL_HEIGHT } from '../space.js';
 import { knownAs, objectKnown, seenName, sightRule, unknown } from '../vision.js';
 import { silentAll } from '../terrain.js';
@@ -36,6 +36,8 @@ import { mountBudget, mountOwed, mountable, offEvent, rank, ridden, riderToCome,
 import { afterHit, bondHolds, braceAgainst, dealtHit, duplicatesTake, lessenDamage, levitate, meldInto, settleWards, studied, wardFor, warded0, windMiss } from './defences.js';
 import { objectsStep, overgrowTiles } from './objectsteps.js';
 import { damageRoll, endingsTakeSaveDc, hitParts, hitWays, spendExtras, weaponRoll } from './hitspells.js';
+import { endHold, heldCondition, hold, tiedTo } from './grapples.js';
+export { endHold, settleHolds } from './grapples.js';
 export { hitNamed, strikeWall } from './hitspells.js';
 export { igniteTouched } from './objectsteps.js';
 export { LEVITATE, levitateShift, levitateWhy, settleWards } from './defences.js';
@@ -1646,92 +1648,6 @@ function settleSeen(s, e, ev, went = 'vanished') {
 }
 
 // ---------- grapples (docs/specs/grapple-shove.md, Decisions 2 and 3) ----------
-// One hold on `t`, the one `by` has, ends: it leaves the list, `source` names the first hold left, and the Grappled condition
-// goes when none is left (`condEnd` with `by` and `why`), or stays (`holdEnd`). A condition tied to the hold (`grapple: by`, a
-// stat block's "Restrained until the grapple ends") ends with it. `why`: 'escaped', 'released', 'incapacitated', 'distance', 'gone'.
-// The grapples that hold a `whileHeld` condition: `grapples` (every grappler's id); an older entry has a single `grapple`.
-const tiedTo = (v) => (Array.isArray(v?.grapples) ? v.grapples : typeof v?.grapple === 'string' ? [v.grapple] : []);
-// The last grapple a `whileHeld` condition was tied to is over: a live lasting effect's part for it on the creature holds it now (`alsoHeld`), so it is pointed at that effect and stays (true); else it goes (false; #1185).
-function tieEnds(s, t, c) {
-  const next = nextHolder(s, t, c);
-  if (next) passOn(t, c, next); else delete t.cond[c];
-  return !!next;
-}
-export function endHold(s, t, by, why, ev) {
-  const g = t.cond.grappled;
-  if (!Array.isArray(g?.holds) || !g.holds.some((h) => h.by === by)) return false;
-  g.holds = g.holds.filter((h) => h.by !== by);
-  if (g.holds.length) { g.source = g.holds[0].by; ev.push({ type: 'holdEnd', id: t.id, by, why }); }
-  else { delete t.cond.grappled; ev.push({ type: 'condEnd', id: t.id, cond: 'grappled', by, why }); }
-  for (const [c, v] of Object.entries(t.cond)) {
-    const list = tiedTo(v);
-    if (!list.includes(by)) continue;
-    const rest = list.filter((x) => x !== by);
-    if (rest.length) { v.grapples = rest; delete v.grapple; if (v.effect === undefined && v.source !== undefined && !rest.includes(v.source)) v.source = rest[0]; }       // another grapple still holds it: `source` follows
-    else if (!tieEnds(s, t, c)) ev.push({ type: 'condEnd', id: t.id, cond: c, by, why });
-  }
-  return true;
-}
-// A creature's hold put on by a condition step with `escape` (docs/specs/grapple-shove.md, Decision 7): `e` is the grappler, `src` the
-// action running (its id is the part that holds, its reach or range the hold's range), `step` the Grappled step. A target above
-// `largest` is not grappled, and nothing is said. One part holds `holds` creatures (1 if left out): while it holds that many it
-// holds no other (`takeAction` refuses the action; this is for a way round it, an Opportunity Attack).
-function hold(s, e, t, src, step, ev) {
-  if (step.largest && rank(t) > rank({ size: step.largest })) return;
-  const part = src.action ?? src.name, mine = holdsOf(s, e).filter((x) => x.hold.with === part);
-  if (!mine.some((x) => x.t.id === t.id) && mine.length >= (step.holds ?? 1)) {
-    return ev.push({ type: 'note', id: e.id, text: `${src.name} already holds ${mine.length === 1 ? mine[0].t.name : `${mine.length} creatures`}, so it can't hold ${t.name} too` });
-  }
-  grip(s, t, { by: e.id, with: part, escape: step.escape, range: src.range ?? src.reach ?? 5, ...(step.escapeDis ? { escapeDis: true } : {}) }, ev);
-}
-// A condition of the same action that lasts only as long as the grapple (`whileHeld`: the Restrained of a kraken's Tentacle): it goes on
-// only if `e` holds `t`, is tied to that hold (`grapple`), and ends with it (`endHold`). One `t` already has is left as it was.
-function heldCondition(s, e, t, step, f, ev) {
-  if (!(t.cond.grappled?.holds ?? []).some((h) => h.by === e.id)) return;
-  const was = t.cond[step.condition];
-  if (was) {                                                                          // from another grapple: this one holds it too; from another source: untagged, left alone
-    const list = tiedTo(was);
-    if (list.length && !list.includes(e.id)) { was.grapples = [...list, e.id]; delete was.grapple; }
-    // Held by a lasting effect (a spell's Restrained): this grapple is a second holder beside it, and `source` and `effect` stay as they were (#1192); `endPart` leaves it when the effect's part ends.
-    else if (!list.length && was.effect !== undefined && step.condition !== 'grappled') was.grapples = [e.id];
-    return;
-  }
-  condition(s, t, step.condition, ev, f, step, undefined, true);
-  if (!t.cond[step.condition]) return;
-  t.cond[step.condition].grapples = [e.id];
-  const also = CONTENT.conditions[step.condition]?.also;
-  if (also) ev.push({ type: 'manual', actor: e.id, name: f.src.name, partial: true, text: `${t.name} is ${conditionName(step.condition)}. The engine applies what it can; the DM applies the rest: ${also}` });
-}
-// What the DM is told when a hold ends by distance: what moved the two apart. A grappler's own walk never ends a hold, for it drags
-// (movement.js); so it is a teleport, or a push, a fall or the DM's placing, said for what it was.
-function holdNote(s, g, t, h, ev) {
-  const what = ev.some((x) => x.type === 'moved' && x.id === g.id && x.teleport) ? `${g.name} teleported away from ${t.name}` : `${g.name} and ${t.name} are now more than ${h.range} ft apart`;
-  ev.push({ type: 'note', id: t.id, text: `${what}, so the grapple ended` });
-}
-// After every action (engine.js, apply, beside settleBonds): every hold whose grappler is gone from the map, is dead, down or
-// Incapacitated (any condition that includes it), or is farther from the held creature than the hold's range, ends (SRD
-// "Grappling", Ending a Grapple). A pass after the action cannot miss a way of moving (a push, a teleport, a fall). A condition
-// tied to a hold that is no longer there (the DM took the Grappled condition off) ends too. In the order the creatures are kept.
-export function settleHolds(s, ev) {
-  for (const t of Object.values(s.entities)) {
-    for (const h of [...(t.cond?.grappled?.holds ?? [])]) {
-      const g = Object.hasOwn(s.entities, h.by) ? s.entities[h.by] : null;
-      // A dead creature is held by no one (a removed one takes its holds with it): the hold ends, and the hand is free.
-      const why = t.dead ? 'released' : !g ? 'gone' : g.dead || !up(g) || incapacitated(g) ? 'incapacitated' : apart(s, g, t) * FT > h.range ? 'distance' : null;
-      if (!why) continue;
-      endHold(s, t, h.by, why, ev);
-      if (why === 'distance') holdNote(s, g, t, h, ev);
-    }
-    for (const [c, v] of Object.entries(t.cond ?? {})) {
-      const list = tiedTo(v);
-      if (!list.length) continue;
-      const live = list.filter((id) => (t.cond.grappled?.holds ?? []).some((h) => h.by === id));
-      if (live.length === list.length) continue;
-      if (live.length) { v.grapples = live; delete v.grapple; if (v.effect === undefined && v.source !== undefined && !live.includes(v.source)) v.source = live[0]; continue; }
-      if (!tieEnds(s, t, c)) ev.push({ type: 'condEnd', id: t.id, cond: c, by: list[0], why: 'released' });
-    }
-  }
-}
 // A bonded creature leaves the map: `why` is 'hp0' (it dropped to 0 Hit Points and its bond says it
 // vanishes), 'ended' (the lasting effect that kept it ended), 'master' (its master died), 'rest' (its master
 // finished a Long Rest, rests.js), 'leash' (it ended too far from its master), 'dismissed', and in a later
