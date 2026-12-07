@@ -144,6 +144,30 @@ async function worldStore(mode, fn) {
 const isRec = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
 export const soloWorldShape = (w) => isRec(w) && typeof w.id === 'string' && Number.isInteger(w.version) && typeof w.hash === 'string' && isRec(w.data)
   && isRec(w.data.world) && Array.isArray(w.data.nodes) && (w.data.maps === undefined || isRec(w.data.maps)) && isRec(w.assets);
+// ---------- solo: the timeline, kept apart from the saved game (DEBT T182) ----------
+// The solo save is one string in localStorage; the timeline (up to 5,000 entries) is most of it. It lives in IndexedDB instead, one record `{ v: 1, timeline }` per save key,
+// and the string holds the game with an empty timeline and the flag `timelineIn`. A save without the flag is an old one: its timeline is in the string and is moved over on
+// the next write. Where IndexedDB is missing or refuses, the string holds the whole game as before.
+const TL_DB = 'hextable-solo-timeline', TL_STORE = 'timeline', TL_FLAG = 'timelineIn';
+let tlDb = null;
+const timelineDb = () => (tlDb ??= new Promise((resolve, reject) => {
+  if (typeof indexedDB === 'undefined') return reject(new Error('This browser has no IndexedDB.'));
+  let req; try { req = indexedDB.open(TL_DB, 1); } catch (err) { return reject(err); }
+  req.onupgradeneeded = () => req.result.createObjectStore(TL_STORE);
+  req.onsuccess = () => resolve(req.result);
+  req.onerror = req.onblocked = () => reject(new Error('This browser will not keep the timeline.'));
+}).catch((err) => { tlDb = null; throw err; }));
+async function timelineStore(mode, fn) {
+  const d = await timelineDb();
+  return new Promise((resolve, reject) => {
+    const tx = d.transaction(TL_STORE, mode), out = fn(tx.objectStore(TL_STORE));
+    tx.oncomplete = () => resolve(out.result);
+    tx.onerror = tx.onabort = () => reject(new Error('This browser could not keep the timeline.'));
+  });
+}
+const timelineOf = (rec) => (isRec(rec) && Array.isArray(rec.timeline) ? rec.timeline : null);
+const forgotten = new Map();           // save key -> how many times it was forgotten; a write still waiting on IndexedDB does not bring a forgotten game back
+const forgottenCount = (k) => forgotten.get(k) ?? 0;
 async function sha256Hex(bytes) {
   const d = new Uint8Array(await crypto.subtle.digest('SHA-256', bytes));
   return [...d].map((b) => b.toString(16).padStart(2, '0')).join('');
@@ -247,9 +271,14 @@ const valleyOptions = (grid, party) => ({ follow: true, ...(grid === 'square' &&
 // writes nothing. `copyOf` is the save a NEW copy starts from (read once; the copy keeps its own from the first change).
 export function localTransport({ timelineCap = TIMELINE_CAP, grid, party, saveKey = SOLO_KEY, readOnly = false, copyOf = null } = {}) {
   const fresh = readOnly ? null : takePending();           // a game started from a module (startFromModule) is played in place of the saved one
-  let state = fresh ?? migrate(store.get(saveKey) ?? (copyOf ? store.get(copyOf) : null));       // a saved solo game may predate the current content ids
+  const own = fresh ? null : store.get(saveKey), src = own ?? (copyOf && !fresh ? store.get(copyOf) : null);
+  const tlFrom = src?.[TL_FLAG] ? (own ? saveKey : copyOf) : null;       // the save whose timeline is in IndexedDB, not in the string (a copy reads its source's)
+  if (src) delete src[TL_FLAG];
+  let state = fresh ?? migrate(src);       // a saved solo game may predate the current content ids
   if (fresh) store.del(`${saveKey}.pins`);                  // the copies kept to go back to belong to the game that was there
-  if (!state || state.version !== VERSION) state = newGame((Math.random() * 1e9) | 0, valleyOptions(grid, party));
+  let readsTimeline = !!tlFrom;
+  if (!state || state.version !== VERSION) { state = newGame((Math.random() * 1e9) | 0, valleyOptions(grid, party)); readsTimeline = false; }
+  if (readsTimeline) state.timeline = [];                // it joins when IndexedDB answers (below); until then nothing the player does is applied
   capTimeline(state.timeline, timelineCap);       // a game saved before the cap, or under a larger one
   // The browser's packs, checked again now (storage is not trusted): `records` are the packs that passed, `dropped` what did not and what the saved game
   // lost, told to the DM (the player) until the next change to the packs. The page's pack store installs them in the content lookups (start() hands them over).
@@ -305,16 +334,46 @@ export function localTransport({ timelineCap = TIMELINE_CAP, grid, party, saveKe
   let saveFailing = false;
   // Writes are coalesced (#1399): a burst of actions writes once, when the browser is idle; `pagehide` and a hidden tab write at once (`flushSaves`).
   let dirty = false, queued = false, cancelIdle = null;
+  // The timeline (T182): `joined` is false until it has been read from IndexedDB; a write waits for that. `confirmed` is true once IndexedDB holds this save's timeline, after which
+  // the string is written without it. `idbOff` is set when IndexedDB refused: the string then holds the whole game, as it did before.
+  let joined = !readsTimeline, confirmed = false, idbOff = readOnly || typeof indexedDB === 'undefined';
+  const timelineReady = readsTimeline ? (async () => {
+    try {
+      const got = timelineOf(await timelineStore('readonly', (st) => st.get(tlFrom))), have = state.timeline;
+      if (got) capTimeline(got, timelineCap);
+      state.timeline = [...(got ?? []), ...have];
+      confirmed = !!got && tlFrom === saveKey;
+    } catch { idbOff = true; }            // unreadable: the game goes on with what the string holds, and is written whole from now on
+    joined = true;
+  })() : Promise.resolve();
+  const sayFailing = () => {
+    if (saveFailing) return;
+    saveFailing = true;
+    t.on.saveError?.('This browser could not save your game: its storage is full or turned off. You can go on playing, but what you do now is lost if this window closes. Free some space, or use Export in the menu to keep a copy.');
+  };
+  const wholeString = () => { if (store.set(saveKey, state)) saveFailing = false; else sayFailing(); };      // today's single string, timeline in it
   const writeNow = () => {
     if (queued) { queued = false; cancelIdle?.(); }
     pendingWrites.delete(writeNow);
     if (!dirty) return;
+    if (!joined) return void timelineReady.then(writeNow);       // the timeline is not back yet: writing now would save the game without it
     dirty = false;
     if (soloNow !== t) return;       // a transport that was replaced never writes over its successor's save
-    if (store.set(saveKey, state)) { saveFailing = false; return; }
-    if (saveFailing) return;
-    saveFailing = true;
-    t.on.saveError?.('This browser could not save your game: its storage is full or turned off. You can go on playing, but what you do now is lost if this window closes. Free some space, or use Export in the menu to keep a copy.');
+    if (idbOff || !Array.isArray(state.timeline)) return wholeString();
+    const light = JSON.stringify({ ...state, timeline: [], [TL_FLAG]: true }), forgot = forgottenCount(saveKey);
+    const lightString = () => { try { localStorage.setItem(saveKey, light); saveFailing = false; return true; } catch { return false; } };
+    let put;
+    try { put = timelineStore('readwrite', (st) => st.put({ v: 1, timeline: state.timeline }, saveKey)); } catch { put = Promise.reject(new Error('no store')); }       // put copies the timeline now, so what is kept is this moment's
+    if (confirmed) { if (!lightString()) sayFailing(); }            // IndexedDB already holds this save's timeline: the string goes at once, small
+    else wholeString();                                             // not yet (a new or an old save): the whole string stays the safe copy until IndexedDB has kept the timeline
+    put.then(() => {
+      if (soloNow !== t || forgottenCount(saveKey) !== forgot) return;
+      confirmed = true;
+      if (!lightString()) sayFailing();
+    }, () => {
+      idbOff = true; confirmed = false;
+      if (soloNow === t && forgottenCount(saveKey) === forgot) wholeString();
+    });
   };
   const drop = () => { dirty = false; if (queued) { queued = false; cancelIdle?.(); } pendingWrites.delete(writeNow); };
   const keep = () => {
@@ -336,7 +395,8 @@ export function localTransport({ timelineCap = TIMELINE_CAP, grid, party, saveKe
   const announce = (msg = packsMsg(), only = null, data = true) => { t.on.packs?.(msg); if (data) for (const p of only ? [only] : records) t.on.packData?.(dataMsg(p)); };
   const t = {
     solo: true, you: { role: 'dm', userId: 'local', name: 'You' }, on: {}, undoInfo: { undo: [], redo: [] }, assets: localAssets(),
-    start() { announce(); told(); t.on.update(state, []); if (world) t.on.world?.({ t: 'world', world: worldSummary(world.data, world.hash) }); },
+    // The first update waits for the timeline (a moment, from this browser): the page builds its log and groups from what it is first given.
+    start() { if (!joined) return void timelineReady.then(() => t.start()); announce(); told(); t.on.update(state, []); if (world) t.on.world?.({ t: 'world', world: worldSummary(world.data, world.hash) }); },
     // The packs, as the table would say them to the DM, so the page's store builds and installs the overlay (packmanager.js): the list, then each pack's data.
     // Asked for again (the store does when it lacks one), the data comes at once.
     packData(id) { const r = records.find((p) => p.id === id); if (r) queueMicrotask(() => t.on.packData?.(dataMsg(r))); },
@@ -532,6 +592,11 @@ export function localTransport({ timelineCap = TIMELINE_CAP, grid, party, saveKe
     for (const a of Object.values(was.assets ?? {})) if (a?.id && !shown.has(a.id)) { try { await t.assets.remove(a.id); } catch { /* best effort */ } }
   }
   t.readOnly = readOnly; t.saveKey = saveKey; t.flushSaves = writeNow;
+  // Until the timeline has joined the game, nothing that changes the game is applied: the call waits, in order, and runs once it has (a game that has no timeline to wait for is not held).
+  if (!joined) for (const k of ['send', 'undo', 'redo', 'rewind', 'reset', 'packOp', 'worldOp', 'addModule']) {
+    const run = t[k];
+    t[k] = (...a) => (joined ? run(...a) : timelineReady.then(() => run(...a)));
+  }
   if (!readOnly) soloNow = t;
   if (fresh) { queueMicrotask(keep); worldChain = worldChain.then(dropWorld).catch(() => {}); }       // a new game from a module is kept from the start, and has no world but its own
   if (copyOf && !readOnly && store.get(saveKey) == null) queueMicrotask(keep);      // a copy is kept from the start, so a reload goes on with it
@@ -543,7 +608,12 @@ export function localTransport({ timelineCap = TIMELINE_CAP, grid, party, saveKe
     globalThis.addEventListener?.('storage', (e) => {
       if (e.key !== saveKey || !e.newValue) return;
       let next = null; try { next = migrate(JSON.parse(e.newValue)); } catch { /* not readable: keep what is shown */ }
-      if (next && next.version === VERSION) { state = next; t.on.update(state, [], true); }
+      if (next && next.version === VERSION) {
+        const from = next[TL_FLAG]; delete next[TL_FLAG];
+        if (!from) { state = next; t.on.update(state, [], true); return; }
+        next.timeline = [];                          // the timeline is in IndexedDB: shown with the game when it has been read (the playing window keeps it first)
+        timelineStore('readonly', (st) => st.get(saveKey)).then((r) => timelineOf(r) ?? [], () => []).then((tl) => { if (e.newValue === localStorage.getItem(saveKey)) { next.timeline = tl; state = next; t.on.update(state, [], true); } });
+      }
     });
   }
   return t;
@@ -776,7 +846,7 @@ export const forgetSession = () => keeper.forget();
 export const forgetLastSession = () => keeper.forgetSuggestion();
 // Does this device hold a solo game, or a table it remembers? (The lobby offers Continue / Rejoin from these.)
 export const hasSoloGame = (key = SOLO_KEY) => !!store.get(key);
-export const forgetSolo = (key = SOLO_KEY) => { for (const w of [...pendingWrites.values()]) if (w.key === key) w.drop(); store.del(key); store.del(`${key}.pins`); };
+export const forgetSolo = (key = SOLO_KEY) => { for (const w of [...pendingWrites.values()]) if (w.key === key) w.drop(); store.del(key); store.del(`${key}.pins`); forgotten.set(key, forgottenCount(key) + 1); timelineStore('readwrite', (st) => st.delete(key)).catch(() => {}); };
 // Which solo save this window plays: its own copy if it made one (kept for the window in sessionStorage, so a reload goes on with it), else the browser's.
 const WINDOW_SOLO = 'hextable.solo.window';
 export const windowSoloKey = () => { try { const k = sessionStorage.getItem(WINDOW_SOLO); return typeof k === 'string' && k.startsWith(`${SOLO_KEY}.copy.`) ? k : SOLO_KEY; } catch { return SOLO_KEY; } };
