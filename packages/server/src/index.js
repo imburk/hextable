@@ -333,7 +333,7 @@ server.on("upgrade", (req, socket) => {
   const session = tables.connect({
     addr,
     close() { try { ws.close(); } catch { /* already closed */ } },      // the table closes an old seat's socket (a reseat, a sign-out)
-    drained: () => ws.drained(),                   // settles when what was sent has been read: an export holds its place until then (#1426)
+    drained: (ms) => ws.drained(ms),               // settles when the kernel has taken what was sent: an export holds its place until then (#1426)
     rescue: rescueAllowed(req, process.env),       // the localhost last resort (dm-desks.md): decided here, from this request alone
     send(msg) {
       if (msg.t === "welcome") {

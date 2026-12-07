@@ -86,6 +86,9 @@ export const MAX_ACTION_BYTES = 4 * 1024;
 // Table exports in progress or waiting for their DM to read them, over the whole server (#1426, T179). An export is one frame of up to about
 // 40 MB that waits whole in the server's memory (ws.js `MAX_BACKLOG`); a table has at most one, and this many tables at once.
 export const MAX_EXPORTS_WAITING = 4;
+// How long an export may wait for its connection to take it. A peer that never reads would hold a place for as long as it stays connected,
+// and a few of them the whole server's: past this the connection is closed (ws.js, as for a backlog) and the place is free.
+export const EXPORT_DRAIN_MS = 120 * 1000;
 export const EXPORT_TABLE_BUSY = "An export of this table is already being sent. Wait for it to arrive, then ask again.";
 export const EXPORT_SERVER_BUSY = "The server is sending other tables' exports just now. Try again in a minute.";
 export const MAX_MAP_ACTION_BYTES = 1024 * 1024;
@@ -167,7 +170,7 @@ const NO_JOURNAL = { setCap() {}, before: () => null, accepted() {}, restored() 
 // writes a table's save and undo history now and returns false if it could not: eviction needs it, and without it nothing is evicted.
 // `archive(code)` and `restore(code)` move a table's files away and back (store.js) and return whether they did. `sweep()` does the
 // evicting and archiving; the server calls it once a minute.
-export function createTables({ load = () => [], save = () => {}, loadHistory = () => null, timelineCap = TIMELINE_CAP, seed, key, now = Date.now, idleMs = IDLE_MS, evictMs = EVICT_MS, archiveMs = ARCHIVE_MS, index = null, loadOne = null, archived = () => [], archive = null, restore = null, flushNow = null, exportAssets = () => ({ assets: [], skipped: [], limit: 0 }), allowPack = () => true, allowPackData = () => true, importAssets = null, dropAssets = () => {}, desks = null, budget = NO_BUDGET, journal = NO_JOURNAL, crashes = null, crashTest = null } = {}) {
+export function createTables({ load = () => [], save = () => {}, loadHistory = () => null, timelineCap = TIMELINE_CAP, seed, key, now = Date.now, idleMs = IDLE_MS, evictMs = EVICT_MS, archiveMs = ARCHIVE_MS, index = null, loadOne = null, archived = () => [], archive = null, restore = null, flushNow = null, exportAssets = () => ({ assets: [], skipped: [], limit: 0 }), exportDrainMs = EXPORT_DRAIN_MS, allowPack = () => true, allowPackData = () => true, importAssets = null, dropAssets = () => {}, desks = null, budget = NO_BUDGET, journal = NO_JOURNAL, crashes = null, crashTest = null } = {}) {
   journal.setCap(timelineCap);          // one source of truth: the journal writes the cap this table applies into every file's header
   // A server makes its own seeds and dice keys. Tests that give a seed get the dice that seed
   // rolls (an integer rng, as before version 16) unless they also give a key.
@@ -888,8 +891,8 @@ export function createTables({ load = () => [], save = () => {}, loadHistory = (
         // The files the game shows and those its world uses go first, so an export over the byte limit leaves out none of them before another.
         const files = exportAssets(table.code, table.state, exportFirst(table.state, table.world));
         conn.send({ t: "export", table: { code: table.code, exportedAt: new Date().toISOString(), state: table.state, packs: table.packs.map((p) => ({ id: p.id, version: p.version, hash: p.hash, data: p.data })), world: table.world ? { id: table.world.id, version: table.world.version, hash: table.world.hash, data: table.world.data, assets: table.world.assets } : null, assets: files.assets, assetsSkipped: files.skipped, assetLimit: files.limit } });
-        // Its place is held until the frame has been read or the connection is gone. A connection that cannot say (no `drained`) holds none.
-        const read = conn.drained?.();
+        // Its place is held until the connection has taken the frame (or is gone, or is closed at the deadline). No `drained`: no place held.
+        const read = conn.drained?.(exportDrainMs);
         if (typeof read?.then === "function") {
           const code = table.code, release = () => { exportsWaiting.delete(code); };
           exportsWaiting.add(code);

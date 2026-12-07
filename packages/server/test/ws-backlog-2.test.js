@@ -3,7 +3,7 @@
 // holds an export's place by. A fake socket whose waiting bytes the test sets, so sizes need not fight the kernel's buffers.
 import assert from "node:assert/strict";
 import { EventEmitter } from "node:events";
-import { test } from "node:test";
+import { after, test } from "node:test";
 import { acceptWebSocket } from "../src/ws.js";
 
 class FakeSocket extends EventEmitter {
@@ -105,4 +105,30 @@ test("drained settles when what was sent has been read, or the connection ends",
   await new Promise((r) => setTimeout(r, 250));
   assert.equal(ended, true, "a connection that was closed settles it");
   assert.equal(await fake().conn.drained(), undefined, "nothing waiting: at once");
+});
+
+test("drained with a deadline closes a peer that has not taken what waits, as a backlog does, and settles", async () => {
+  const keep = setTimeout(() => {}, 5000);                        // a real connection keeps the process alive; the fake one does not
+  after(() => clearTimeout(keep));
+  const c = fake();
+  c.conn.send(text(5000));                                        // never read
+  const closes = [];
+  c.conn.onclose = () => closes.push(1);
+  const began = Date.now();
+  await c.conn.drained(150);
+  assert.ok(Date.now() - began >= 140, "not before the deadline");
+  assert.equal(c.conn.open, false);
+  assert.equal(c.socket.destroyed, true);
+  assert.equal(c.told.length, 1, "told once, like a backlog: the server logs ws-backlog");
+  assert.equal(c.told[0][1], LIMIT);
+  await new Promise((r) => setTimeout(r, 20));
+  assert.deepEqual(closes, [1], "onclose follows from the socket, once");
+
+  const d = fake();
+  d.conn.send(text(5000));
+  const waiting = d.conn.drained(5000);
+  d.socket.read(10_000);                                          // taken in time: no close
+  await waiting;
+  assert.equal(d.conn.open, true);
+  assert.equal(d.told.length, 0);
 });

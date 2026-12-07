@@ -4,7 +4,7 @@
 import assert from "node:assert/strict";
 import { createServer, request } from "node:http";
 import { after, test } from "node:test";
-import { createTables, EXPORT_SERVER_BUSY, EXPORT_TABLE_BUSY, MAX_EXPORTS_WAITING, tokenHash } from "../src/tables.js";
+import { createTables, EXPORT_DRAIN_MS, EXPORT_SERVER_BUSY, EXPORT_TABLE_BUSY, MAX_EXPORTS_WAITING, tokenHash } from "../src/tables.js";
 import { acceptWebSocket } from "../src/ws.js";
 import { startServer, stopAll } from "./helpers.js";
 
@@ -206,6 +206,46 @@ test("on the live server (index.js's own wiring): an export that waits is not fo
     clientSays({ t: "export" });
     assert.ok(await until(() => count("export") === 2), "after it was read the DM may ask again");
   } finally { socket.destroy(); }
+});
+
+test("an export that its connection does not take within the deadline closes that connection and gives the place back", async () => {
+  assert.ok(Number.isInteger(EXPORT_DRAIN_MS) && EXPORT_DRAIN_MS >= 30_000 && EXPORT_DRAIN_MS <= 300_000, "about two minutes");
+  const FILE = "f".repeat(16 * 1024 * 1024);
+  const tables = createTables({ seed: () => 5, exportDrainMs: 800, exportAssets: () => ({ assets: [{ name: "a.png", data: FILE }], skipped: [], limit: 1 }) });
+  const server = createServer();
+  let conn = null, theirs = null, session = null;
+  const backlog = [], welcomes = [];
+  server.on("upgrade", (req, socket) => {
+    theirs = socket;
+    conn = acceptWebSocket(req, socket, { maxPayload: 1024 * 1024, maxBacklog: 64 * 1024 });
+    conn.onbacklog = (waiting, limit) => backlog.push([waiting, limit]);
+    session = tables.connect({ send: (m) => { if (m.t === "welcome") welcomes.push(m); conn.send(JSON.stringify(m)); }, drained: (ms) => conn.drained(ms), close: () => conn.close() });
+    conn.onmessage = (text) => session.receive(JSON.parse(text));
+    conn.onclose = () => session.disconnect();
+  });
+  await new Promise((r) => server.listen(0, r));
+  const socket = await new Promise((resolve, reject) => {
+    const req = request({ port: server.address().port, path: "/ws", headers: { Connection: "Upgrade", Upgrade: "websocket", "Sec-WebSocket-Version": "13", "Sec-WebSocket-Key": "dGhlIHNhbXBsZSBub25jZQ==" } });
+    req.on("upgrade", (res, s) => { s.pause(); resolve(s); });
+    req.on("error", reject);
+    req.end();
+  });
+  try {
+    const say = (obj) => { const body = Buffer.from(JSON.stringify(obj)), mask = Buffer.from([1, 2, 3, 4]); for (let i = 0; i < body.length; i++) body[i] ^= mask[i & 3]; socket.write(Buffer.concat([Buffer.from([0x81, 0x80 | body.length]), mask, body])); };
+    const until = async (fn) => { for (const end = Date.now() + 10_000; Date.now() < end;) { if (fn()) return true; await new Promise((r) => setTimeout(r, 10)); } return false; };
+    say({ t: "host", name: "Dana" });
+    assert.ok(await until(() => welcomes.length === 1));
+    say({ t: "export" });                                        // and the client reads nothing from here on
+    await new Promise((r) => setTimeout(r, 150));                // the server has the ask
+    const other = client(tables, { hold: true }), { code, token } = welcomes[0];
+    other.say({ t: "resume", code, token });
+    other.say({ t: "export" });
+    assert.equal(other.all("export").length, 0, "while the first waits the table's export place is taken");
+    assert.ok(await until(() => backlog.length === 1), "the connection was closed at the deadline, as a backlog is");
+    assert.equal(conn.open, false);
+    assert.ok(backlog[0][0] > 0);
+    assert.ok(await until(() => { other.say({ t: "export" }); return other.all("export").length === 1; }), "the place is free once it was closed");
+  } finally { socket.destroy(); theirs?.destroy(); await new Promise((r) => server.close(r)); }
 });
 
 // ---- T179 (4c): the order of a seat's tokens ----
