@@ -8,25 +8,25 @@ import { CONTENT, MONSTERS, MONSTER_ACTIONS, SPELLS, summonTemplate } from '../c
 import { leaveForm, takeForm } from '../forms.js';
 import { DAMAGE_TYPES } from '../content/schema.js';
 import { srcOf } from '../homebrew.js';
-import { begin, chargeDice, chooseDamageType, CUBE_AIM_MAX, durationAt, run, scaleSteps, sharedRolls, turnSteps, walk as walkSteps, WORK, WorkLimit } from '../effects.js';
+import { begin, chooseDamageType, CUBE_AIM_MAX, durationAt, run, scaleSteps, sharedRolls, turnSteps, walk as walkSteps } from '../effects.js';
 import { breakConcentration, concentrationCheck, confusedNow, concentrationLost, damaged, effectsOf, endActs, endEffect, endWards, nextHolder, passOn, LEAVING, holds, ON, ROUND, roundStarted, startEffect, turnEnded, turnKey, turnStarted, useUp } from '../durations.js';
 import { apart, footprint, FT, ground, hasColumn, landing, overlapAt, paired, STEP_MAX, submerged, surfaces, under, unseenAt, HEADROOM, WALL_HEIGHT } from '../space.js';
 import { knownAs, objectKnown, seenName, sightRule, unknown } from '../vision.js';
-import { silentAll, silentAt } from '../terrain.js';
+import { silentAll } from '../terrain.js';
 import { entered, flushZones, freeLeavers, snapshot, stepped, turnInZones } from '../zones.js';
 import { canSee, COVER, coverOf, hiddenFrom } from '../sight.js';
 import { barriers, distToSegment, objectDef, objectHexes, WALL_KINDS } from '../walls.js';
 import { LIGHTS } from '../content/lights.js';
 import { SIZES } from '../content/sizes.js';
 import { canReact, instruction, reactionsOf } from '../reactions.js';
-import { conditionName, incapacitated, incapacitatedBy, judge, modifiers, speedOf, untrainedGear, warded } from '../modifiers.js';
-import { fitsHit, freeHitCasts, hitChoicesOf, hitInstruction } from '../hitchoices.js';
-import { ARENA_RADIUS, ask, blocked, fillMove, castAbilOf, current, ownerOf, fail, hostile, inFight, living, mod, mountOf, pocketOf, riderOf, rollDice, rolledOf, RUN, RuleError, spellStats, steering, tellDM, together, up } from './shared.js';
-import { plunge, circlesFor, cutWall, editMap, wallActor, resize, sizeEnd, aloft, creatureType, carry, forcedStep, forcedStride, holdsOf, catchUp, riderLanding, fightPlace, fitsOn, followMasters, initiativeSort, joinEncounter, joinLead, lookAround, objectShown, sideOf, tieOf, nearestFree, objectActor, objectName, objectStep, objectZ, isPile, sense, ownCount, pileAt, pileId, reveal, rollInit, roomAt, showPlace, unfollow, unhide } from './world.js';
-import { acOf, attackTypes, bestSave, boundEffect, condition, grip, cure, dealt, deathSave, heal, kill, modifier, eachTurn, endSpell, arm, ward, command, confuse, imbue, bestType, recharge, renew, rerollSave, rescue, resistFailure, rollMode, savingThrow, settle, freeReaction, slotsFor, spellOffer, tempHp, underwaterWeapon, grantNow } from './rolls.js';
+import { conditionName, incapacitated, judge, modifiers, speedOf, warded } from '../modifiers.js';
+import { freeHitCasts, hitChoicesOf, hitInstruction } from '../hitchoices.js';
+import { ARENA_RADIUS, ask, fillMove, castAbilOf, current, ownerOf, fail, hostile, inFight, living, mod, mountOf, pocketOf, riderOf, rollDice, rolledOf, RUN, RuleError, spellStats, steering, tellDM, together, up } from './shared.js';
+import { plunge, circlesFor, cutWall, resize, sizeEnd, aloft, creatureType, carry, forcedStep, forcedStride, holdsOf, catchUp, riderLanding, fightPlace, fitsOn, followMasters, initiativeSort, joinEncounter, joinLead, lookAround, objectShown, sideOf, tieOf, nearestFree, objectActor, objectName, objectStep, objectZ, isPile, sense, ownCount, pileAt, pileId, reveal, rollInit, roomAt, showPlace, unfollow, unhide } from './world.js';
+import { acOf, attackTypes, bestSave, boundEffect, condition, grip, cure, deathSave, heal, kill, modifier, eachTurn, endSpell, arm, ward, command, confuse, imbue, bestType, recharge, renew, rerollSave, rescue, resistFailure, rollMode, savingThrow, settle, freeReaction, slotsFor, spellOffer, tempHp } from './rolls.js';
 import { abilityDrop, d20, died, inspireReroll, dispel, revive, shine, stabilise } from './rolls.js';       // `stabilize`, `light` and `dispel` steps (KIT)
 import { makeEntity, redrain, tryLand } from './sheets.js';
-import { armed, extrasOf, weaponKey } from '../imbue.js';
+import { armed, weaponKey } from '../imbue.js';
 import { handsFull, heavyWeak, isUnarmed, steadiest } from '../weapons.js';
 import { investIn } from '../summons.js';
 import { nextFight } from '../shopids.js';
@@ -35,6 +35,8 @@ import { HOOKS, awayHow, checkEnd, commandsOn, confusedOn, endEncounter, findFor
 import { mountBudget, mountOwed, mountable, offEvent, rank, ridden, riderToCome, staysOn, unride } from './riding.js';
 import { afterHit, bondHolds, braceAgainst, dealtHit, duplicatesTake, lessenDamage, levitate, meldInto, settleWards, studied, wardFor, warded0, windMiss } from './defences.js';
 import { objectsStep, overgrowTiles } from './objectsteps.js';
+import { damageRoll, endingsTakeSaveDc, hitParts, hitWays, spendExtras, weaponRoll } from './hitspells.js';
+export { hitNamed, strikeWall } from './hitspells.js';
 export { igniteTouched } from './objectsteps.js';
 export { LEVITATE, levitateShift, levitateWhy, settleWards } from './defences.js';
 export { MOUNT_ONCE_A_ROUND, RIDE_DC, dismountOrder, mountAct, mountBudget, mountHadTurn, mountTurnBudget } from './riding.js';
@@ -1333,48 +1335,6 @@ function strikeBack(s, t, e, r, ev, why) {
 
 // ---------- choices after a hit (hitchoices.js; docs/specs/on-hit.md, Decisions 1 to 3 and 5) ----------
 
-// How `e` could cast hit spell `sp` now, after a hit with `atk`: { slots: [levels that may pay], free: [features that cast it with no slot] }, both empty
-// when it cannot. A smite is a Bonus Action on the caster's own turn (`blocked`), so it is never offered on an Opportunity Attack, and one slot is spent
-// on a spell a turn (`slotsFor` reads the turn's flag), while a feature's free cast spends none. `spare` Bonus Actions are already taken by the attack.
-function hitWays(s, e, sp, atk, spare = 0) {
-  const none = { slots: [], free: [] };
-  if (!s.encounter || e.object || e.bond?.noAttack || e.form || incapacitatedBy(e) || untrainedGear(e).length) return none;
-  if (effectsOf(s).some((fx) => fx.source === e.id && fx.noSpells)) return none;
-  if (sp.def.components?.includes('v') && silentAt(s, e.pos)) return none;       // Silence: no Verbal component can be spoken there
-  if (!fitsHit(sp.def.hit.with, atk) || blocked(s, e, 'bonus') || s.encounter.budget.bonus - spare < 1) return none;
-  return {
-    slots: (e.spells ?? []).includes(sp.id) ? slotsFor(s, e, sp) : [],
-    free: freeHitCasts(e).filter((x) => x.spell.id === sp.id && (e.uses?.[x.feat.id] ?? 0) > 0).map((x) => x.feat),
-  };
-}
-
-// The choices an `attack` names ahead (`onHit`), checked before anything is spent: [{ spell, slot?, via?, on }]. A refusal refuses the attack.
-export function hitNamed(s, e, atk, list, spare = 0) {
-  if (list === undefined) return null;
-  (Array.isArray(list) && list.length <= 3) || fail('`onHit` is a list of what to do if the attack hits: [{ spell, slot?, via?, on? }].');
-  s.encounter || fail('A choice named for a hit goes with an attack on a turn in a fight.');
-  const out = [];
-  for (const c of list) {
-    (c && typeof c === 'object' && !Array.isArray(c) && Object.keys(c).every((k) => ['spell', 'slot', 'via', 'on'].includes(k))) || fail('A choice for a hit is { spell, slot?, via?, on? }.');
-    const sp = typeof c.spell === 'string' && Object.hasOwn(SPELLS, c.spell) && SPELLS[c.spell].def.hit ? SPELLS[c.spell] : fail('Name a spell that is cast right after a hit.');
-    (c.on === undefined || c.on === 'hit' || c.on === 'crit') || fail('`on` is "hit" (the default) or "crit".');
-    const ways = hitWays(s, e, sp, atk, spare);
-    if (!ways.slots.length && !ways.free.length) {
-      const why = blocked(s, e, 'bonus') || (!fitsHit(sp.def.hit.with, atk) ? `${sp.name} goes with ${sp.def.hit.with === 'melee' ? 'a Melee weapon or an Unarmed Strike' : 'a weapon'}.` : `${e.name} can't cast ${sp.name} after this hit now (it needs a Bonus Action and a spell slot not yet spent this turn).`);
-      fail(why);
-    }
-    if (c.via !== undefined) {
-      (typeof c.via === 'string' && ways.free.some((f) => f.id === c.via)) || fail(`${e.name} has no use of a feature that casts ${sp.name} that way left.`);
-      c.slot === undefined || fail('A cast through a feature uses no spell slot: leave out the slot.');
-    } else {
-      (Number.isInteger(c.slot ?? ways.slots[0]) && ways.slots.includes(c.slot ?? ways.slots[0])) || fail(ways.slots.length ? `${sp.name} can be cast with a level ${ways.slots.join(', ')} slot.` : `${e.name} has no spell slot to cast ${sp.name} with: name the feature that casts it (via).`);
-    }
-    out.push({ spell: sp.id, ...(c.via === undefined ? { slot: c.slot ?? ways.slots[0] } : { via: c.via }), on: c.on ?? 'hit' });      // no slot named: the lowest that may pay (as an instruction takes it)
-  }
-  out.length <= 1 || fail('A creature has one Bonus Action a turn: name one spell to cast after a hit.');
-  return out;
-}
-
 // Pay for and cast hit spell `sp` on `t`, `e`'s attack having hit: the Bonus Action, and a slot of level `slot` or a use of the feature `via`. A foe who sees it
 // may Counterspell it: that wastes the Bonus Action, keeps the slot (as `castSpell` does) and leaves the attack's own damage. Otherwise returns what the cast
 // adds: its scaled `steps`, to be rolled with the damage (`withHit`) or run after it. A lasting spell starts its effect (Concentration replaces the old).
@@ -1448,19 +1408,6 @@ function hitStage(s, e, t, atk, crit, ev, named) {
   return out;
 }
 
-// What a hit spell adds to the attack's damage: one part for each of its `withHit` damage steps (whose `when` holds), rolled now with `{ crit }`, so a Critical
-// Hit doubles its dice, and dealt in the same `damage()` call as the weapon's, where Resistance applies by type and Uncanny Dodge's half takes it too.
-function hitParts(s, e, t, casts, crit) {
-  const parts = [];
-  for (const k of casts) for (const st of k.steps) {
-    if (!('damage' in st) || !st.withHit) continue;
-    if (st.when && !st.when.every((tag) => judge(tag, { attacker: e, target: t }, s) === true)) continue;
-    const r = roll(s, st.damage, { crit });
-    parts.push({ amount: r.total, type: st.type, dice: r.dice, bonus: r.bonus, by: e.id, from: k.sp.name, spell: true });
-  }
-  return parts;
-}
-
 // The rest of what a hit spell does, after the damage: the steps that are not `withHit`, run on the creature hit, and the notes for what the engine did not do.
 function hitAfter(s, e, t, casts, ev) {
   for (const k of casts) {
@@ -1500,42 +1447,6 @@ export function wardCheck(s, e, t, ev, what = 'attack') {
     return true;
   }
   return false;
-}
-
-// The extra dice an imbued weapon adds to a hit (imbue.js `extrasOf`: Elemental Weapon, Flame Arrows), and the uses they spend. A use is spent by a hit, or (`per: 'attack'`) by every attack, hit or miss.
-// Returns the parts the hit adds and the parts that ran out of uses, which the caller ends once the damage is dealt.
-function spendExtras(s, e, atk0, hit, ev) {
-  const spent = [], used = [];
-  for (const x of extrasOf(s, e, atk0)) {
-    if (x.uses !== undefined) { if (!hit && x.per !== 'attack') continue; x.p.imbue.uses--; if (x.p.imbue.uses <= 0) spent.push(x.p); }
-    if (hit) used.push(x);
-  }
-  return { used, spent, left: (x) => x.p.imbue.uses };
-}
-
-// A weapon's damage dice, rolled as an attack does: counted in the action's work (effects.js `chargeDice`, as a step's are). An attack that would roll more than the work
-// allows is refused as a rule failure naming the attack, so the action changes nothing, the dice seed included, and not stopped half-way with a note (#1380). Dice `roll` will
-// not throw (a saved game or an import that never went through the checker) are refused by `roll` itself, a RuleError since #1407.
-function damageRoll(s, expr, crit, name = 'That attack') {
-  try { chargeDice(expr, crit); return roll(s, expr, { crit }); } catch (err) {
-    if (err instanceof WorkLimit) fail(`${name} would roll more than ${WORK.dice.toLocaleString('en-US')} dice, which is more than the engine allows.`);
-    throw err;
-  }
-}
-
-// The weapon's own damage roll of a hit. Savage Attacker (the feat, SRD 5.2.1 "Feats"): once per turn, on a hit with a weapon, the weapon's damage dice are rolled twice and either
-// roll is used. The engine rolls both from the seeded dice on the creature's first weapon hit of a turn and keeps the higher total: more damage is always the better choice for the
-// attacker, so nobody is asked. Which hit of a turn to save it for, and taking the lower roll, are not offered (the feat is `assist` for that). Only `atk.damage` is rolled twice (the
-// weapon's dice, doubled on a Critical Hit, and its flat bonus once), never the dice a feature or a spell adds. Not a spell's attack and not an Unarmed Strike (weapons.js `isUnarmed`),
-// which is no weapon. The roll set aside stays in the event's `dice` as `drop` faces (docs/specs/dice.md), and `notes` gets a line with both totals. Once per turn is a flag of the
-// fight's turn (cleared when any turn starts, so an Opportunity Attack on another's turn has it again); out of a fight there are no turns to count, as with Sneak Attack.
-function weaponRoll(s, e, atk, crit, notes) {
-  const first = damageRoll(s, atk.damage, crit, atk.name), key = `savage:${e.id}`;
-  if (atk.spell || isUnarmed(atk) || !first.dice.length || s.encounter?.flags[key] || !(e.feats ?? []).some((f) => f.id === 'feat-savage-attacker')) return first;
-  const second = damageRoll(s, atk.damage, crit, atk.name), [kept, aside] = second.total > first.total ? [second, first] : [first, second];
-  if (s.encounter) s.encounter.flags[key] = true;
-  notes.push(`Savage Attacker: rolled ${first.total} and ${second.total}, kept ${kept.total}`);
-  return { ...kept, dice: [...kept.dice, ...aside.dice.map((d) => ({ ...d, drop: true }))] };
 }
 
 export function resolveAttack(s, e, t, atk0, ev, extra = {}, { brutal = null, cunning = null, onHit = null } = {}) {
@@ -1586,87 +1497,6 @@ export function resolveAttack(s, e, t, atk0, ev, extra = {}, { brutal = null, cu
   if (brutal && !t.dead) strikeEffect(s, e, t, brutal, ev);
   for (const o of paid ?? []) if (o.effects && !t.dead) strikeEffect(s, e, t, o, ev);
   hitAfter(s, e, t, casts, ev);
-}
-
-// `hitWall` (docs/specs/rules-expansion.md, C2 "Build notes (hitWall)"): one attack made at a wall of the map, after the handler (attacks.js) has picked it, checked its reach and
-// taken what the attack costs. `picked` is world.js `pickWall`. A panel (a wall with `hp` and `ac`, from Wall of Stone) is rolled against: the attacker's own Advantage, Disadvantage and
-// bonuses apply and nothing of a target does (the stand-in has no condition, trait or cover; world.js `wallActor`); a hit rolls damage as an attack does, Poison and Psychic do nothing, the
-// rest lowers `hp`, and 0 removes the wall by the map's own `unwall` edit. Any other wall has no Armor Class to roll against: the roll and the damage are made and told, the DM judges
-// it (`manual`), and the map is not changed. `more`: damage the attack deals besides `atk.damage`, [{ damage, type }]; `left`: what of the attack the engine did not apply (text for the DM).
-export function strikeWall(s, e, atk0, picked, ev, { more = [], left = [] } = {}) {
-  const w = picked.wall, panel = !!w && Number.isInteger(w.hp) && Number.isInteger(w.ac) && w.hp > 0;
-  const stand = wallActor(panel ? w : { hp: 0, maxHp: 0, ac: undefined }, e.pos);
-  endWards(s, ev, e.id, `${e.name} made an attack roll`);
-  const atk0b = armed(s, e, atk0), atk = atk0b.alt ? { ...atk0b, dtype: bestType(s, stand, [atk0b.dtype, ...atk0b.alt]) } : atk0b;
-  if (!Number.isFinite(atk.bonus)) {
-    ev.push({ type: 'manual', actor: e.id, name: atk.name, partial: true, text: `${atk.name} has no attack bonus the engine can use, so the roll at the wall was not made. The DM rolls it.` });
-    return { hit: false, crit: false };
-  }
-  const ranged = atk.type === 'ranged', sit = { attacker: e, target: stand, ranged, spell: !!atk.spell, opportunity: false, ...(atk.abil ? { str: atk.abil === 'str', ability: atk.abil } : atk.spell ? { str: false } : {}) };
-  const mine = modifiers(s, e, 'attack.roll', sit, 'attacker'), adv = [...mine.advantage], dis = [...mine.disadvantage];
-  if (ranged && picked.feet > atk.range[0]) dis.push('long range');
-  if (ranged && living(s).some((o) => up(o) && hostile(o, e) && !incapacitated(o) && apart(s, o, e) <= 1 && canSee(s, o, e) !== 'no')) dis.push('enemy within 5 ft');
-  // Underwater Combat (rolls.js `underwaterWeapon`): judged by the attacker alone; a wall is under nothing.
-  const water = underwaterWeapon(s, e, atk, picked.feet / FT, false), miss = water.miss;
-  if (water.dis) dis.push(water.dis);
-  const heavy = heavyWeak(e, atk);
-  if (heavy) dis.push(heavy);
-  const grant = grantNow(e);                                                         // the DM's `adv` (rolls.js `withGrant`)
-  if (grant) (grant.mode === 'advantage' ? adv : dis).push(grant.label);
-  const mode = adv.length && !dis.length ? 'adv' : dis.length && !adv.length ? 'dis' : 'normal';
-  unhide(s, e, ev, 'attack');                                                        // an attack roll gives away where it is
-  // Luck (docs/specs/species.md, S11; rolls.js `d20`): a 1 on a d20 of the attack roll of a creature that has it is rolled again, and the new roll is used.
-  const luck = [];
-  let r1 = d20(s, e, luck), r2 = mode === 'normal' ? null : d20(s, e, luck);
-  const pick = () => (mode === 'adv' ? Math.max(r1, r2) : mode === 'dis' ? Math.min(r1, r2) : r1);
-  let nat = pick();
-  const extra = rollDice(s, mine.dice), bonus = atk.bonus + mine.add + extra.total;
-  let critRoll = nat === 20 || (!atk.spell && e.critOn && nat >= e.critOn);
-  let hit = panel ? !miss && nat !== 1 && (critRoll || nat + bonus >= w.ac) : undefined, lift = null;
-  // Heroic Inspiration (#1319), as `rollToHit` offers it: before a die is added. A wall with no Armor Class has nothing to miss, so `always` leaves its roll.
-  if (e.inspired && !miss) {
-    const h = inspireReroll(s, e, ev, { kind: 'attack', r: [r1, r2], mode, total: nat + bonus, fails: panel && !hit, luck });
-    if (h) {
-      [r1, r2] = h.r; nat = pick();
-      critRoll = nat === 20 || (!atk.spell && e.critOn && nat >= e.critOn);
-      if (panel) hit = nat !== 1 && (critRoll || nat + bonus >= w.ac);
-    }
-  }
-  if (panel && !hit && !miss && nat !== 1) { lift = rescue(s, e, 'attack.roll', w.ac - (nat + bonus), ev); if (lift?.success) hit = true; }
-  const total = nat + bonus + (lift?.add ?? 0), crit = miss ? false : panel ? !!(hit && critRoll) : !!critRoll;
-  ev.push({ type: 'attack', actor: e.id, target: null, wall: true, name: atk.name, rolls: r2 ? [r1, r2] : [r1], nat, total, ...(luck.length ? { luck } : {}), ...(panel ? { ac: w.ac, hit, crit } : { crit }), mode,
-    why: miss ? [miss] : mode === 'adv' ? adv : mode === 'dis' ? dis : [], ...(lift ? { rescued: { name: lift.name, dice: lift.dice, add: lift.add } } : {}), ...(extra.extra.length ? { extra: extra.extra } : {}),
-    dice: [...d20Faces(r1, r2, nat), ...extra.dice], bonus: atk.bonus + mine.add });
-  useUp(s, ev, mine.used);
-  endActs(s, ev, e.id, `${e.name} made an attack roll`);
-  if (s.encounter) s.encounter.flags[`attacked:${e.id}`] = true;
-  // An imbued weapon's extra dice (imbue.js `extrasOf`) and their uses, as a hit on a creature has them (#1054, T128 (2)). A wall with no Armor Class is never rolled against, so its damage is rolled and counts as a hit.
-  const boost = spendExtras(s, e, atk0, miss ? false : panel ? !!hit : true, ev);
-  if (miss) { useUp(s, ev, boost.spent); return { hit: panel ? false : undefined, crit: false }; }                  // under water, beyond the weapon's normal range: no roll can hit
-  if (panel && !hit) { useUp(s, ev, boost.spent); return { hit, crit: false }; }
-  // Damage as an attack rolls it (a critical hit doubles the dice), what its features add (`dealt`), then what the wall takes.
-  const savage = [], rs = [weaponRoll(s, e, atk, crit, savage)];
-  if (savage.length) ev.push({ type: 'note', id: e.id, text: savage.join(', ') });
-  if (atk.bonusOnAdv && mode === 'adv') rs.push(roll(s, atk.bonusOnAdv, { crit }));
-  const unarmed = isUnarmed(atk), r = together(...rs);
-  const extras = boost.used.map((x) => { const y = roll(s, x.dice, { crit }); return { amount: y.total, type: x.type, dice: y.dice, bonus: y.bonus, by: e.id }; });
-  if (boost.used.length) ev.push({ type: 'note', id: e.id, text: boost.used.map((x) => `${x.name}: +${x.dice} ${x.type}${x.uses !== undefined ? ` (${Math.max(0, boost.left(x))} left)` : ''}`).join(', ') });
-  const parts = dealt(s, e, stand, [{ amount: r.total, type: atk.dtype, dice: r.dice, bonus: r.bonus, by: e.id }, ...extras, ...more.map((m) => { const x = roll(s, m.damage, { crit }); return { amount: x.total, type: m.type, dice: x.dice, bonus: x.bonus, by: e.id }; })],
-    { hit: true, weapon: !atk.spell && !unarmed, unarmed, ranged, ...(atk.abil ? { str: atk.abil === 'str' } : {}) }, crit);
-  const told = parts.filter((p) => p.amount > 0).map((p) => `${p.amount} ${p.type}`).join(' and ') || '0';
-  useUp(s, ev, boost.spent);                                                         // the last use of an imbue's extra dice is spent with this hit
-  if (!panel) {
-    ev.push({ type: 'manual', actor: e.id, name: atk.name, partial: true, text: `${e.name} attacked a wall with ${atk.name}: ${total} to hit${crit ? ' (a natural critical)' : ''}, ${told} damage${crit ? ', critical dice' : ''} if it hurts it. This wall has no Armor Class or Hit Points on the map, so the engine does not know what it is made of or whether the attack touches it. The DM judges it; nothing was changed.${left.length ? ` ${left.join(' ')}` : ''}` });
-    return { hit: undefined, crit };
-  }
-  const taken = parts.reduce((n, p) => n + (stand.immune.includes(p.type) ? 0 : p.amount), 0);
-  // The wall's record is replaced, never written to: `apply()` keeps the terrain (`map.walls`) by reference for its restore copy unless the action is in TERRAIN_ACTIONS (engine.js).
-  const hp = Math.max(0, w.hp - taken);
-  if (taken > 0) s.map = { ...s.map, walls: s.map.walls.map((x) => (x.id === w.id ? { ...x, hp } : x)) };
-  ev.push({ type: 'note', id: e.id, text: taken > 0 ? `${atk.name} hits the wall: ${taken} damage` : `${atk.name} hits the wall and does nothing to it` });
-  if (left.length) ev.push({ type: 'manual', actor: e.id, name: atk.name, partial: true, text: left.join(' ') });
-  if (hp <= 0) editMap(s, [{ op: 'unwall', id: w.id }], ev, { footing: false });
-  return { hit, crit };
 }
 
 // The Shove option of an Unarmed Strike (SRD "Unarmed Strike", Shove; docs/specs/grapple-shove.md, Decision 1): no attack roll, so
@@ -1722,15 +1552,6 @@ export function strikeEffect(s, e, t, o, ev) {
   if (depth) run(s, ev, KIT, depth); else resolve(s, ev);
   if (fx?.bound) settle(s, ev, fx, [t]);
   else if (fx && !fx.parts.length) endEffect(s, ev, fx, 'it took no hold');
-}
-
-// A creature's action has no save DC of its own (a spell has the caster's): a condition or a modifier it puts on that ends on a
-// repeated save is rolled against the entry's `ends.dc` if it has one, else the DC of the save that put it on (the SRD's "repeats
-// the save": the same DC). Written on the action's own copy of its steps, so the entry is not changed. The innermost save wins.
-function endingsTakeSaveDc(steps) {
-  const saves = [];
-  walkSteps(steps, (st) => { if ('save' in st && Number.isInteger(st.dc)) saves.push(st); });
-  for (const sv of saves.reverse()) walkSteps([sv], (st) => { if (st.ends?.on === 'save' && st.ends.dc === undefined) st.ends.dc = sv.dc; });
 }
 
 // Run an action's effect steps against its targets. Costs are the caller's. `tag` marks the
