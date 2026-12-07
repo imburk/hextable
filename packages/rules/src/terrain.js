@@ -21,7 +21,7 @@ function inside(s, fx, pos) {
   const t = fx.terrain;
   if (!t.hexes.includes(col(pos))) return false;
   const o = t.origin, z = pos.z ?? 0, shape = t.area.shape, tall = t.area.height ?? t.area.size;
-  return within(s, t, o, z, pos, shape, tall) && !areaCut(s, pos, o, s.entities?.[fx.source]?.side === 'party');
+  return within(s, t, o, z, pos, shape, tall) && !areaCut(s, pos, o, ours(s, fx));
 }
 function within(s, t, o, z, pos, shape, tall) {
   if (shape === 'cylinder') return z > o.z - FT / 2 && z <= o.z + tall;
@@ -148,21 +148,24 @@ export function silentAll(s, t) {
 // Shell: `terrain.shell`, an Emanation that moves with its caster: `follows` is the caster, and it keeps no hexes.
 export const globesOf = (s) => terrainsOf(s).filter((fx) => fx.terrain.globe);
 export const shellsOf = (s) => terrainsOf(s).filter((fx) => fx.terrain.shell && s.entities[fx.terrain.follows] && !s.entities[fx.terrain.follows].dead);
-// Is a creature, standing at `pos` (its own place if none), in this globe: any hex of its space is one of the globe's columns, and within its height of where it went off.
+// The area is the party's: its caster (`fx.source`) is of the party. Players know where such an area's point is, so its floors are read as they are sent the ground (space.js `areaCut`).
+const ours = (s, fx) => s.entities?.[fx.source]?.side === 'party';
+// Is a creature, standing at `pos` (its own place if none), in this globe: any hex of its space is one of the globe's columns, within its height of where it went off, and (#1445, DEBT T201) with no floor between
+// it and where it went off (SRD 5.2.1, "Areas of Effect": an area stops at total cover; the test `holds` and `inside` make), read as players are sent the ground (space.js `areaCut`, #1440). Asked last.
 export function inGlobe(s, fx, t, pos = t.pos) {
   if (!pos) return false;
   const T = fx.terrain, keys = new Set(T.hexes);
-  return footprint(t, pos, gridOf(s.map)).some((f) => keys.has(col(f))) && rise((pos.z ?? 0) - (T.origin.z ?? 0)) <= T.area.size / FT;
+  return footprint(t, pos, gridOf(s.map)).some((f) => keys.has(col(f))) && rise((pos.z ?? 0) - (T.origin.z ?? 0)) <= T.area.size / FT && !areaCut(s, pos, T.origin, ours(s, fx), t);
 }
-// Is a creature, standing at `pos`, within the shell: within its Emanation of the caster's space (the caster is at its centre, so it is in it). `from` is the place the caster
-// is taken to stand (its own, if none): the shell as it stood before a move. As zones.js `holds` measures an Emanation that follows a creature.
+// Is a creature, standing at `pos`, within the shell: within its Emanation of the caster's space (the caster is at its centre, so it is in it) and, as for the globe, with no floor between it and the caster's place
+// (#1445, DEBT T201). `from` is the place the caster is taken to stand (its own, if none): the shell as it stood before a move. As zones.js `holds` measures an Emanation that follows a creature.
 export function inShell(s, fx, t, pos = t.pos, from) {
   const c = s.entities[fx.terrain.follows];
   if (!c || !pos) return false;
   const at = from ?? c.pos, n = fx.terrain.area.size / FT, G = gridOf(s.map), cp = { ...at };
   if (G.kind === 'square') {
     const keys = new Set(squareAround(boxOf(footprint(c, at, G)), n, s.settings?.areaFill ?? 'round').map(col));
-    return footprint(t, pos, G).some((f) => keys.has(col(f))) && rise((pos.z ?? 0) - (at.z ?? 0)) <= n;
+    return footprint(t, pos, G).some((f) => keys.has(col(f))) && rise((pos.z ?? 0) - (at.z ?? 0)) <= n && !areaCut(s, pos, at, ours(s, fx), t);
   }
-  return footprint(t, pos, G).some((f) => G.dist(f, cp) <= n) && gap(s, cp, pos) <= n;
+  return footprint(t, pos, G).some((f) => G.dist(f, cp) <= n) && gap(s, cp, pos) <= n && !areaCut(s, pos, at, ours(s, fx), t);
 }
