@@ -1802,20 +1802,49 @@ export function aimArea(s, e, name, area, range, hex0, toward, form) {
     ? living(s).filter((t) => (!area.exceptCaster || t.id !== e.id) && footprint(t, t.pos, G).some((f) => keys.has(col(f)) && l.high(t, f)) && footprint(t, t.pos, G).some((f) => l.from.some((o) => clear(s, o, f))))
     : living(s).filter((t) => (!area.exceptCaster || t.id !== e.id) && footprint(t, t.pos, G).some((f) => keys.has(col(f))) && l.high(t) && footprint(t, t.pos, G).some((f) => clear(s, origin, f)));      // a wall shelters what is behind it
   // `types` (Turn Undead: Undead only): a spell's area and a monster action's are held to it the same way, here.
-  // `high(t, f)` is the area's own height test (a creature, or a stand-in with a position and a size, and for squares the cell `f` of it in the area): `reachedSurfaces` asks it of each surface of a column.
+  // `high(t, f)` is the area's own height test (a creature, or a stand-in with a position and a size, and for squares the cell `f` of it in the area).
   return { targets: area.types ? targets.filter((x) => area.types.includes(creatureType(x))) : targets, hexes, origin: origin === e.pos ? null : origin, high: l.high };
 }
 
-// The surfaces of the column of `h` that an area reaches at their heights: one counts if a creature standing on it, the tallest size the room above it allows (up to Gargantuan, and at least Medium), would be within the
-// area's height test (`high`, from `aimArea`), whatever stands in the way of it (a floor between does not take a surface out of the reach: a player's guard asks every one of them, DEBT W103 (1)). Nothing is changed.
-export function reachedSurfaces(s, high, h) {
-  const column = surfaces(s.map, h), sizes = ['gargantuan', 'huge', 'large', 'medium'];
-  return column.filter((sf, i) => {
-    const room = i + 1 < column.length ? column[i + 1].z - sf.z : Infinity;
-    const size = sizes.find((n) => SIZES[n].height <= room) ?? 'medium';
-    return high({ pos: { q: h.q, r: h.r, z: sf.z }, size }, { q: h.q, r: h.r });
+// ---------- a player's aim read on what players are sent (DEBT W104 and W103 (4), (5), #1432) ----------
+// The map as players are sent its ground: every level with only the tiles players are sent (`tileSent`). With `walls`, the walls clipped to the sent tiles of their level (as view.js sends them) and
+// only the objects that touch a sent tile, for a line judged on what players know of. What a player's aim may be refused for is read on this map, so that no refusal turns on a tile players are not
+// sent (a balcony, a loft, a level in a room not revealed): it is the same whatever such a tile holds and whether it is there at all. Nothing is changed.
+export function sentMap(s, walls = false) {
+  const map = s.map, G = gridOf(map), rule = sightRule(s), levels = [], centres = new Map();
+  for (const l of map.levels) {
+    const tiles = {}, cs = [];
+    for (const k in l.tiles) { const h = parse(k); if (tileSent(s, l.id, h, rule)) { tiles[k] = l.tiles[k]; if (walls) cs.push(G.center(h)); } }
+    levels.push({ ...l, tiles });
+    if (cs.length) centres.set(l.id, cs);
+  }
+  if (!walls) return { ...map, levels };
+  const has = (lv, h) => !!levels.find((l) => l.id === lv)?.tiles[col(h)];
+  return { ...map, levels,
+    walls: map.walls.flatMap((w) => (centres.has(w.level) ? clipWall(w, centres.get(w.level), reachOf(G), G.kind === 'square' ? SQUARE_CLIP : 0) : [])),
+    objects: map.objects.filter((o) => objectHexes(o, G).some((h) => has(o.level, h))) };
+}
+// The place on the surface of the column of `h` nearest the height `z`, among the surfaces players are sent: how a player's tap is read (`landing` on what they are sent). Null if they are sent no tile
+// of the column (no ground and ground not yet seen are one to a player).
+export function sentLanding(s, h, z) {
+  let best = null;
+  for (const sf of surfaces(s.map, h)) if (tileSent(s, sf.level.id, h) && (!best || Math.abs(sf.z - z) < Math.abs(best.z - z))) best = sf;
+  return best ? { q: h.q, r: h.r, z: best.z } : null;
+}
+// Does `t` stand where players are sent the ground? The surface under each cell of its space, at its height (what it stands on, or would fall to), is a tile players are sent. A creature on a balcony or
+// in a loft the party has not made out (or a level in a room not revealed) is not, whatever the party knows of it. A cell with nothing under it is read by any tile of its column.
+export function standsSent(s, t) {
+  if (!t.pos) return true;
+  const z = t.pos.z ?? 0;
+  return footprint(t, t.pos, gridOf(s.map)).every((f) => {
+    const below = under(s.map, { q: f.q, r: f.r, z }), sent = (sf) => tileSent(s, sf.level.id, f);
+    return below ? sent(below) : surfaces(s.map, f).some(sent);
   });
 }
+// Of the creatures a player's area catches (`targets`), those that stand where players are not sent the ground (`standsSent`). They are left out of what the area does, and the DM alone is told
+// (`leftOutText`): catching one, or refusing the area for its sake, would tell the players that something they have not made out is there (DEBT W104).
+export const offSent = (s, targets) => targets.filter((t) => !standsSent(s, t));
+export const leftOutText = (name, off) => `${name}: ${off.map((t) => t.name).join(', ')} ${off.length === 1 ? 'stands' : 'stand'} in the area on ground the party has not made out, so the engine left ${off.length === 1 ? 'it' : 'them'} out (catching ${off.length === 1 ? 'it' : 'them'}, or refusing the area, would tell the players something is there). The DM decides whether ${off.length === 1 ? 'it is' : 'they are'} caught and applies it by hand.`;
 
 // The creatures a spell or action aimed at creatures goes to: `a.targets` (a list of ids) or
 // `a.target` (one). At most `most`; one creature more than once only for rays, darts and beams

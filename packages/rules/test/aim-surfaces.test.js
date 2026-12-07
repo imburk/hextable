@@ -1,8 +1,9 @@
 // DEBT W103 (1) and (3), left by #1416: what a player's aim may name, read at every surface that matters and not at one.
 // (1) A player's area (a later action's own at a point, a moved zone's) was judged at the surface of each column nearest its point's height, so a burst pointed at ground the party has made out caught a
 //     creature on a balcony over the next cell that the party had never made out (its save was rolled), and the reverse (the point on a balcony made out, the ground under it not) went too. The guard now asks
-//     every surface of each column that the area reaches at its heights (`reachedSurfaces`, from the area's own height test `high`), and refuses in the neutral words if any is not sent (`tileSent`);
-//     under `rooms` a level in a room not revealed is one. A cast's own area at a point (Fireball) is held to no seen ground, by design, and is not asked.
+//     every surface of each column that the area reaches at its heights, and refused in the neutral words if any was not sent (#1424); under `rooms` a level in a room not revealed is one.
+//     Since #1432 (DEBT W104) the refusal itself is gone, since it told a level was there: the area is taken, and a creature standing on a surface players are not sent is left out of it, the DM alone told.
+//     A cast's own area at a point (Fireball) is held to no seen ground, by design, and is not asked.
 // (3) A player's teleport gives a companion a space only among those whose tiles players are sent; with none it goes without the companion and tells the DM alone (never a refusal). A shaped wall's first
 //     space and cells are held to the tile players are sent too, not to the region alone.
 import assert from "node:assert/strict";
@@ -60,18 +61,24 @@ const saved = (r, id) => r.events.some((e) => e.type === "save" && e.id === id);
 
 // ---------- (1) the balcony, both ways ----------
 // A balcony 5 feet up over column 2, which the party has never made out; the ground of columns up to 3 it has. A burst of 10 feet pointed at column 1 reaches column 2 at the balcony's height.
-test("light: a burst at ground made out that reaches a balcony never made out is refused in the neutral words whoever stands there, and nothing changes", withPack(() => {
+// The events a player's burst sends, the DM's `manual` that it left a creature out apart (view.js sends no partial `manual`).
+const told = (r) => JSON.stringify(r.events.filter((e) => !(e.type === "manual" && e.partial && e.actor === null)));
+const leftOut = (r) => r.events.filter((e) => e.type === "manual" && e.partial && e.actor === null && /left (it|them) out/.test(e.text));
+// Since #1432 (DEBT W104): the burst is taken; a creature on the balcony (alive or dead) is left out of it, its save not rolled, and the DM alone is told; the events and the dice are those of a burst with
+// nobody there, and of one with no balcony at all.
+test("light: a burst at ground made out that reaches a balcony never made out is taken, leaves whoever stands there out, and tells the DM alone", withPack(() => {
   const said = new Set();
-  for (const kind of ["alive", "dead", "none"]) {
-    const { s, foe } = field({ seenTo: 3, extra: [up("up", 5, [2])], prep: mantle });
-    if (kind !== "none") s.entities[foe].pos = { q: 2, r: 0, z: 5 };
+  for (const kind of ["alive", "dead", "none", "no balcony"]) {
+    const { s, foe } = field({ seenTo: 3, extra: kind === "no balcony" ? [] : [up("up", 5, [2])], prep: mantle });
+    if (kind === "alive" || kind === "dead") s.entities[foe].pos = { q: 2, r: 0, z: 5 };
     if (kind === "dead") Object.assign(s.entities[foe], { hp: 0, dead: true });
-    const before = JSON.stringify(s), r = apply(s, burst(s, { q: 1, r: 0 }), PAT);
-    assert.ok(!r.ok, `${kind}: refused`);
-    said.add(r.error);
-    assert.equal(JSON.stringify(s), before, `${kind}: nothing changed`);
+    const hp = s.entities[foe].hp, r = ok(apply(s, burst(s, { q: 1, r: 0 }), PAT));
+    assert.ok(!saved(r, foe), `${kind}: no save rolled for it`);
+    assert.equal(s.entities[foe].hp, hp, `${kind}: untouched`);
+    assert.equal(leftOut(r).length, kind === "alive" ? 1 : 0, `${kind}: the DM is told of a living creature left out`);
+    if (kind !== "dead") said.add(told(r));      // (the dead goblin is the field's only foe: the fight ends at the burst wherever it lies)
   }
-  assert.deepEqual([...said], [WORDS], "one answer, whoever is on the balcony");
+  assert.equal(said.size, 1, "the same events, whoever is on the balcony and whether it is there");
 }));
 
 test("light: the same burst goes once the balcony is made out (and catches who stands on it), with no balcony at all, and for the DM", withPack(() => {
@@ -88,21 +95,22 @@ test("light: the same burst goes once the balcony is made out (and catches who s
   { const { s } = mk({ extra: [up("up", 30, [2])] }); ok(apply(s, burst(s, { q: 1, r: 0 }), PAT)); }
 }));
 
-// The reverse: the point on a balcony the party has made out (named by its height), and under it ground it has not. The ground is within the burst's reach whatever is in the way.
-test("light: a burst on a balcony made out that reaches ground under it never made out is refused in the neutral words whoever stands there", withPack(() => {
+// The reverse: the point on a balcony the party has made out (named by its height), and under it ground it has not. The burst is taken; a creature on that ground is left out.
+test("light: a burst on a balcony made out that reaches ground under it never made out is taken and leaves whoever stands there out", withPack(() => {
   const said = new Set();
   for (const kind of ["alive", "dead", "none"]) {
     const { s, foe } = field({ seenTo: 1, extra: [up("up", 5, [2, 3, 4])], prep: mantle });
     s.map.seen.tiles.up = keys(s.map.levels[1]);
     if (kind !== "none") s.entities[foe].pos = { q: 3, r: 0, z: 0 };
     if (kind === "dead") Object.assign(s.entities[foe], { hp: 0, dead: true });
-    const before = JSON.stringify(s), r = apply(s, burst(s, { q: 2, r: 0, z: 5 }), PAT);
-    assert.ok(!r.ok, `${kind}: refused`);
-    said.add(r.error);
-    assert.equal(JSON.stringify(s), before, `${kind}: nothing changed`);
+    const hp = s.entities[foe].hp, r = ok(apply(s, burst(s, { q: 2, r: 0, z: 5 }), PAT));
+    assert.ok(!saved(r, foe), `${kind}: no save rolled for it`);
+    assert.equal(s.entities[foe].hp, hp, `${kind}: untouched`);
+    assert.ok(leftOut(r).length <= 1, `${kind}: (the floor between keeps it from the burst in any case)`);
+    if (kind !== "dead") said.add(told(r));
   }
-  assert.deepEqual([...said], [WORDS]);
-  // With the ground made out as well, it goes; and the DM's goes without.
+  assert.equal(said.size, 1);
+  // With the ground made out as well it goes; and the DM's goes without.
   const g = field({ seenTo: 4, extra: [up("up", 5, [2, 3, 4])], prep: mantle });
   g.s.map.seen.tiles.up = keys(g.s.map.levels[1]);
   ok(apply(g.s, burst(g.s, { q: 2, r: 0, z: 5 }), PAT));
@@ -112,47 +120,46 @@ test("light: a burst on a balcony made out that reaches ground under it never ma
 
 // ---------- a moved zone's area ----------
 // Moonbeam is a cylinder 5 feet in radius and 40 feet high: a balcony 15 feet over column 1, which the party has not made out, is in the columns of a zone moved to column 0.
-test("light: a zone moved to ground made out whose area reaches a balcony never made out is refused in the neutral words, and goes once it is made out", withPack(() => {
+test("light: a zone moved to ground made out whose area reaches a balcony never made out is moved, does not go off on whoever stands there, and goes off once it is made out", withPack(() => {
   const move = (s) => ({ type: "again", actor: "wizard", effect: fxOf(s, "moonbeam").id, hex: { q: 0, r: 0 } });
   const prep = (s) => { ok(apply(s, { type: "cast", actor: "wizard", spell: "moonbeam", slot: 2, hex: { q: -1, r: 0 } }, DM)); later(s); };
   const said = new Set();
-  for (const kind of ["alive", "none"]) {
-    const { s, foe } = field({ seenTo: 1, extra: [up("up", 15, [1])], prep });
+  for (const kind of ["alive", "none", "no balcony"]) {
+    const { s, foe } = field({ seenTo: 1, extra: kind === "no balcony" ? [] : [up("up", 15, [1])], prep });
     if (kind === "alive") s.entities[foe].pos = { q: 1, r: 0, z: 15 };
-    const before = JSON.stringify(s), r = apply(s, move(s), PAT);
-    assert.ok(!r.ok, `${kind}: refused`);
-    said.add(r.error);
-    assert.equal(JSON.stringify(s), before, `${kind}: nothing changed`);
+    const r = ok(apply(s, move(s), PAT));
+    assert.ok(!saved(r, foe), `${kind}: the beam did not go off on it`);
+    assert.equal(leftOut(r).length, kind === "alive" ? 1 : 0, `${kind}: the DM is told`);
+    assert.deepEqual(fxOf(s, "moonbeam").zone.origin, { q: 0, r: 0, z: 0 }, `${kind}: moved`);
+    said.add(told(r));
   }
-  assert.deepEqual([...said], ["Pick a place the party has seen for Moonbeam: part of its area would lie where the party has not been."]);
-  const seen = field({ seenTo: 1, extra: [up("up", 15, [1])], prep }); seen.s.map.seen.tiles.up = keys(seen.s.map.levels[1]);
-  ok(apply(seen.s, move(seen.s), PAT));
-  const dm = field({ seenTo: 1, extra: [up("up", 15, [1])], prep });
-  ok(apply(dm.s, move(dm.s), DM));
-  const none = field({ seenTo: 1, prep });
-  ok(apply(none.s, move(none.s), PAT));
+  assert.equal(said.size, 1, "the same events, whoever is on the balcony and whether it is there");
+  const seen = field({ seenTo: 1, extra: [up("up", 15, [1])], prep }); seen.s.map.seen.tiles.up = keys(seen.s.map.levels[1]); seen.s.entities[seen.foe].pos = { q: 1, r: 0, z: 15 };
+  assert.ok(saved(ok(apply(seen.s, move(seen.s), PAT)), seen.foe), "made out: it goes off on it");
+  const dm = field({ seenTo: 1, extra: [up("up", 15, [1])], prep }); dm.s.entities[dm.foe].pos = { q: 1, r: 0, z: 15 };
+  assert.ok(saved(ok(apply(dm.s, move(dm.s), DM)), dm.foe), "the DM's goes off on it");
 }));
 
 // ---------- under rooms: a level in a room not revealed ----------
-test("rooms: a burst whose area reaches a level in a room not revealed is refused in the neutral words, and goes once the room is revealed", withPack(() => {
+test("rooms: a burst whose area reaches a level in a room not revealed is taken and leaves whoever stands there out, and catches it once the room is revealed", withPack(() => {
   const room = (hexes) => [{ id: "loft", name: "Loft", level: "up", hexes, revealed: false }];
   const level = up("up", 5, [2]);
   const said = new Set();
   for (const kind of ["alive", "none"]) {
     const { s, foe } = field({ rule: "rooms", extra: [level], regions: room(keys(level)), prep: mantle });
     if (kind === "alive") s.entities[foe].pos = { q: 2, r: 0, z: 5 };
-    const before = JSON.stringify(s), r = apply(s, burst(s, { q: 1, r: 0 }), PAT);
-    assert.ok(!r.ok, `${kind}: refused`);
-    said.add(r.error);
-    assert.equal(JSON.stringify(s), before, `${kind}: nothing changed`);
+    const r = ok(apply(s, burst(s, { q: 1, r: 0 }), PAT));
+    assert.ok(!saved(r, foe), `${kind}: not caught`);
+    said.add(told(r));
   }
-  assert.deepEqual([...said], [WORDS]);
+  assert.equal(said.size, 1);
   const { s, foe } = field({ rule: "rooms", extra: [level], regions: room(keys(level)), prep: mantle });
   s.entities[foe].pos = { q: 2, r: 0, z: 5 };
   ok(apply(s, { type: "revealRegion", region: "loft", revealed: true }, DM));
   assert.ok(saved(ok(apply(s, burst(s, { q: 1, r: 0 }), PAT)), foe), "revealed: it goes, and catches the creature on the level");
   const d = field({ rule: "rooms", extra: [level], regions: room(keys(level)), prep: mantle });
-  ok(apply(d.s, burst(d.s, { q: 1, r: 0 }), DM));
+  d.s.entities[d.foe].pos = { q: 2, r: 0, z: 5 };
+  assert.ok(saved(ok(apply(d.s, burst(d.s, { q: 1, r: 0 }), DM)), d.foe));
 }));
 
 // A cast's own area at a point (Fireball) is held to no seen ground, by design, under any rule: the balcony never made out changes nothing.
