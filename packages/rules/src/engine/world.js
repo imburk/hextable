@@ -11,7 +11,7 @@ import { costAt, difficultAt, inShell, shellsOf, terrainsOf } from '../terrain.j
 import { knownAs, objectKnown, regionsInSight, sightRule, tileSent, unknown } from '../vision.js';
 import { EDITS, lintMap, OVERGROWN_COST } from '../map.js';
 import { hiddenFrom } from '../sight.js';
-import { freeLeavers, holds, windGauges, windHolds, zonesOf } from '../zones.js';
+import { disperse, freeLeavers, holds, windGauges, windHolds, zonesOf } from '../zones.js';
 import { barriers, clipWall, crosses, distToSegment, HIT_ON, nearestSegment, objectBlocks, objectDef, objectHexes, objectSegment, reachOf, SQUARE_CLIP } from '../walls.js';
 import { itemName } from '../derive.js';
 import { inspireReroll } from './rolls.js';       // Heroic Inspiration on Initiative (rolls.js imports nothing of this module)
@@ -586,6 +586,7 @@ export function revealRegion(s, r, ev) {
 export function lookAround(s, ev, who = living(s), before = null) {
   followLines(s, ev);                              // every way a creature changes place comes through here: a Line that goes with its caster follows it (below)
   freeLeavers(s, ev);                              // a creature that has left a zone's area is freed of what it held it with only while it was in it (`whileIn`, #1194)
+  disperse(s, ev);                                 // a strong wind's Line and a gas cloud that have come to overlap: the cloud is dispersed (zones.js, #1398)
   who = who.filter((e) => !e.bond?.thing);        // the Mage Hand is no one's eyes (C10)
   if (sightRule(s) !== 'rooms') {
     const seen = regionsInSight(s, who);
@@ -631,6 +632,7 @@ export function layLine(s, ev, fx, c) {
   if (L.band) L.band.base = c.pos.z ?? 0;           // its band (zones.js `windBand`, #1420) goes up from where the caster's feet are now: the surface it stands on, or its own height when it flies
   ev.push({ type: 'zoneMoved', fx: fx.id, name: fx.name, by: c.id, from, to: { q: origin.q, r: origin.r } });
   freeLeavers(s, ev);
+  disperse(s, ev);                                 // the gas the Line now reaches is dispersed (zones.js, #1398)
 }
 function followLines(s, ev) {
   for (const fx of effectsOf(s)) {
