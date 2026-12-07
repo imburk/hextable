@@ -191,3 +191,22 @@ for (const who of WHO) for (const [z, q, r] of ALOFT) test(`a party member broug
   fought(res, who);
   for (const world of [res.hidden, res.plain]) assert.deepEqual(world.w.state.entities.fighter.pos, { q: 1, r: 0, z: 0 }, "behind the party, away from the flyer");
 });
+
+// Found by #1449 and left to DEBT T211 (`engine/resolve.js` `fall`, outside its lane): a foe the players are sent that cannot hover is knocked Prone over the loft. It falls to the loft (10 feet, and is on
+// a level not sent, so it is sent no more) where with no loft it falls to the ground (18 feet, still sent): the `fell` event's distance, its damage and the creature's absence tell of the loft, in a fight
+// and out of one. The body passes once a creature the party knows of falls by the floors players are sent (as #1447 places one), or however the fall is ruled.
+const dropped = (z) => (w) => { wing(z)(w); delete byName(w, "Wing").hover; };
+const knock = { by: "dm", act: (w) => ({ type: "condition", actor: byName(w, "Wing").id, condition: "prone", on: true }) };
+for (const who of WHO) for (const fight of [false, true]) test(`a foe knocked Prone in the air over a loft not revealed (${who} on it)${fight ? ", in a fight," : ""} falls as over bare ground`, { todo: "DEBT T211 (found by #1449; no issue yet)" }, () => {
+  const res = twin({
+    players: ["Pat"],
+    setup(w) { field(w); dropped(18)(w); w.putIn(); },
+    steps: [
+      ...(fight ? [{ by: "dm", act: { type: "startEncounter", center: { q: 4, r: 0 }, radius: 7 } }] : []),
+      check,
+      knock,
+      check,
+    ],
+  }, { hide: loftWith(who), plain: burn });
+  happened(res, who);
+});
