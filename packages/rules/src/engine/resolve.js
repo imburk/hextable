@@ -9,7 +9,7 @@ import { DAMAGE_TYPES } from '../content/schema.js';
 import { srcOf } from '../homebrew.js';
 import { begin, chooseDamageType, CUBE_AIM_MAX, durationAt, run, scaleSteps, sharedRolls, turnSteps, walk as walkSteps } from '../effects.js';
 import { breakConcentration, concentrationCheck, confusedNow, concentrationLost, damaged, effectsOf, endActs, endEffect, endWards, holds, ON, ROUND, roundStarted, startEffect, turnEnded, turnKey, turnStarted, useUp } from '../durations.js';
-import { apart, footprint, FT, ground, hasColumn, landing, overlapAt, paired, sentTile, sentUnder, STEP_MAX, submerged, surfaces, under, unseenCreature, HEADROOM, WALL_HEIGHT } from '../space.js';
+import { apart, footprint, FT, ground, hasColumn, landing, overlapAt, paired, sentTile, sentUnder, shown, STEP_MAX, submerged, surfaces, under, unseenCreature, HEADROOM, WALL_HEIGHT } from '../space.js';
 import { knownAs, objectKnown, seenName, sightRule, unknown } from '../vision.js';
 import { silentAll } from '../terrain.js';
 import { entered, flushZones, freeLeavers, snapshot, stepped, turnInZones } from '../zones.js';
@@ -739,17 +739,53 @@ function mountTurnStarts(s, r, ev) {
 // ---------- falling off, and the pair moved (stage C6b; SRD 5.2.1 "Falling Off", 2126-2133) ----------
 // A creature left with nothing under it falls now, as the gravity pass after every action would make it (engine.js):
 // a rider whose flying mount vanished, teleported away or was moved off from under it.
+// Where it comes down is `comeDown`'s to say, as for the gravity pass (#1452, DEBT T213): on the floors players are sent, for a creature the party knows of.
 function drop(s, e, ev) {
-  if (ground(s.map, e.pos) || aloft(s, e)) return;
-  const sf = under(s.map, e.pos);
-  if (!sf) return;
-  const feet = e.pos.z - sf.z;
-  const top = { ...e.pos };
-  e.pos = { q: e.pos.q, r: e.pos.r, z: sf.z };
-  if (e.dead) return;                                                  // a body comes down with it, as the gravity pass puts it (no damage)
-  fall(s, e, feet, ev, null, top);
+  const down = comeDown(s, e, ev);
+  if (!down || e.dead) return;                                         // a body comes down with it, as the gravity pass puts it (no damage)
+  fall(s, e, down.feet, ev, null, down.from, true);
   lookAround(s, ev, [e]);
   checkEnd(s, ev);
+}
+// A creature with nothing to hold it up is put on the surface it comes down to: the gravity pass (engine.js `gravity`) and `drop` both ask here, and then call `fall` (with `sent`: the floors are read) for one
+// that is not dead. Returns null for a creature that stays where it is (it stands, or stays up by itself, or nothing at all is below it: the DM's to sort out), else { feet, from }: the distance and where it began.
+// #1452 (DEBT T213), by the ruling of #1451 that `fall` keeps: a creature the party knows of comes down on the floors players are sent (`sentUnder`), and a level they are not sent (a loft in a room not
+// revealed) neither holds it up nor is where it comes to rest, so that what players are sent of it is the same whether that level is there or not. The DM alone is told (`manual`, partial, pushed with no
+// roll, so the dice after it are the same either way) and settles where it ends up. A creature the party does not know of comes down on the real map, as before. Two things the real map said before `fall`
+// was asked, and now do not:
+//  - A body: a creature that dies in the air over such a level was put on it (no `fall` is called for the dead) and was sent no more, where with no such level its body comes down to the ground. It is known
+//    as `fall` asks (`knownAt`, where it is as it begins to fall: in the air, it is judged by the floor players are sent under it).
+//  - A creature level with such a level: one that can fly there is, as players are told, in the air (space.js `unseenCreature`), though by the real map it stands on that level. When it can no longer stay
+//    up (Prone, Incapacitated, its Speed 0, dead) it stood there, did not fall, and, standing there, was sent no more, where with no such level it falls. What it is now cannot say whether the party knew of
+//    it: knocked Prone on that level a moment ago, and lying there unknown since the map was made, are one and the same state. So this is asked of the game as the action found it (`before`, the copy
+//    `apply` keeps; the gravity pass hands it over): `inAirAsTold`, the party knew of it and nothing players are sent held it up. Then it falls from where it is to the floor players are sent under it.
+//    A creature that was not known, or stood on a floor players are sent (the DM has since put it on that level: that is the DM settling it), or was not there, stands on that level as before. `drop` has
+//    no such copy and reads the real map for this (a rider with nothing under it is in the air on any map, so only a rider level with such a floor is left to it).
+// Only regions are read for the second (`shown`, as `unseenCreature` reads them): under `light` a tile of a revealed room that the party has not made out still holds a creature up.
+function inAirAsTold(before, e) {
+  const was = before?.entities && Object.hasOwn(before.entities, e.id) ? before.entities[e.id] : null;
+  if (!was?.pos || !before.map || unknown(before, was)) return false;
+  const stood = ground(before.map, was.pos);
+  return !stood || !shown(before.map, stood.level.id, was.pos);
+}
+export function comeDown(s, e, ev, before = null) {
+  const on = ground(s.map, e.pos);
+  if (on && (e.side === 'party' || shown(s.map, on.level.id, e.pos))) return null;      // it stands on a floor players are sent: the common case, kept cheap
+  // On a floor players are not sent: the floor they are sent under it, if there is one (a creature in a room not revealed with nothing sent below it stands there, and no more is asked).
+  const through = on ? sentUnder(s, e.pos, true) : null;
+  if (on && !(through && through.z < on.z)) return null;
+  if (aloft(s, e) || (on && !inAirAsTold(before, e))) return null;
+  const real = on ?? under(s.map, e.pos);
+  if (!real) return null;
+  const known = through ?? (knownAt(s, e, e.pos) ? sentUnder(s, e.pos) : null);
+  const sf = known && known.z < real.z ? known : real, from = { ...e.pos }, feet = (e.pos.z ?? 0) - sf.z;
+  e.pos = { q: e.pos.q, r: e.pos.r, z: sf.z };
+  if (sf === real) return { feet, from };
+  const over = real.z - sf.z, who = e.dead ? `${e.name}'s body` : e.name;
+  if (through) ev.push({ type: 'manual', actor: null, name: 'Falling', partial: true, text: `${who} can no longer stay in the air, and it is level with a floor the party has not made out (${over} feet over the floor players are sent), where by the rules it comes to rest without a fall. The players were told of ${e.name} as a creature in the air, and its resting there would tell them of that level (it would not fall, and would be sent no more), so the engine worked its fall out on the floor they are sent and put ${who} there. The DM settles where ${who} ends up${e.dead ? '' : ' and what the fall did (1d6 bludgeoning damage for each 10 feet, up to 20d6, and Prone if that hurt)'}.` });
+  else if (e.dead) ev.push({ type: 'manual', actor: null, name: 'Falling', partial: true, text: `${who} fell ${(from.z ?? 0) - real.z} feet onto a level the party has not made out (a floor ${over} feet over the floor players are sent), where by the rules it lies. A body lying there would tell the players of that level (it would be sent no more), so the engine put the body on the floor they are sent. The DM settles where it lies.` });
+  else fellOnSent(s, e, real, sf, ev, `fell ${(from.z ?? 0) - real.z} feet`);
+  return { feet, from };
 }
 // The rider's DC 10 Dexterity save against falling off. True if it stays on.
 function staysOn(s, r, ev) {

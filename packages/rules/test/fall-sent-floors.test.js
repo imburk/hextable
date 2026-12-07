@@ -139,9 +139,10 @@ test("a foe the players are sent, Prone 18 feet up over a loft not revealed, fal
   assert.equal(ec.filter((e) => e.type === "manual").length, 0);
 });
 
-// Left to DEBT T213 (issue #1452): a flyer level with the loft (8 feet, over bare ground) that is Prone is standing on the loft by the real map, so `unseenCreature` makes it unknown to the party and every reader of the
-// real map (the gravity pass, the fall to the surface) lets it stand there, where with no loft it falls 8 feet and is sent. The fix is in what makes such a creature unknown or in `gravity`, not in `fall`.
-test("a foe level with a loft not revealed, Prone, falls to the surface below 8 feet as over bare ground", { todo: "#1452 (DEBT T213)" }, () => {
+// Left to DEBT T214 (by #1452, which settled the gravity pass: `gravity-sent-floors.test.js`): a flyer level with the loft (8 feet, over bare ground) that is Prone is standing on the loft by the real map, so
+// `unseenCreature` makes it unknown to the party as it is, and the fall to the surface lets it stand there, where with no loft it drops 8 feet. The gravity pass asks the game as the action found it
+// (resolve.js `comeDown`) and brings it down after the action; `fall` has no such copy, so a step that drops a creature to the surface in the action that knocked it Prone still differs.
+test("a foe level with a loft not revealed, Prone, falls to the surface below 8 feet as over bare ground", { todo: "DEBT T214 (left by #1452)" }, () => {
   const a = table({ z: 8 }), b = table({ z: 8, loft: "none" });
   const ea = surfaceFall(a), eb = surfaceFall(b);
   assert.equal(eb.find((e) => e.type === "fell").feet, 8);

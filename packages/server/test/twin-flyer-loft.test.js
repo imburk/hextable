@@ -28,16 +28,20 @@ const wing = (z, q = 5, r = 0) => (w) => {
   byName(w, "Wing").pos = { q, r, z };
 };
 // The hidden world: a loft 8 feet up over 5,0 and its neighbours, in a room not revealed, and on it at 5,0 a creature the party does not know of (`who`: "alive", "dead") or nobody.
+// `who` may also be "prone flyer" or "dead flyer" (#1452): a flying sword lying on the loft, Prone or dead, which the room hides as it hides the goblin (one that could fly there would be told, #1448).
 const loftWith = (who) => (w) => {
   const s = w.state, tiles = {};
   for (const [q, r] of around(5, 0)) tiles[`${q},${r}`] = { t: "stone" };
   s.map.levels.push({ id: "loft", name: "Loft", z: 8, tiles });
   s.map.regions.push({ id: "loftroom", name: "Loft", level: "loft", hexes: Object.keys(tiles), revealed: false });
-  w.must({ type: "spawn", monster: "goblin-warrior", at: FAR, name: "Lurker", hidden: true });
+  const flyer = who.endsWith("flyer");
+  w.must({ type: "spawn", monster: flyer ? "animated-flying-sword" : "goblin-warrior", at: FAR, name: "Lurker", hidden: true });
   const foe = byName(w, "Lurker");
   foe.pos = { q: 5, r: 0, z: 8 };
   delete foe.hidden;      // the room not revealed is what hides it
-  if (who === "dead") { foe.hp = 0; foe.dead = true; }
+  if (flyer) delete foe.hover;
+  if (who === "prone flyer") foe.cond.prone = {};
+  if (who.startsWith("dead")) { foe.hp = 0; foe.dead = true; }
   if (who === "nobody") delete s.entities[foe.id];
   else assert.ok(unknown(s, foe), "the party does not know of it");
 };
@@ -51,7 +55,7 @@ const happened = (res, who) => {
   assert.equal(res.plain.w.state.map.levels.length, 1, "the plain world has no such level");
   const foe = byName(res.hidden.w, "Lurker");
   if (who === "nobody") assert.equal(foe, undefined);
-  else assert.ok(foe && foe.pos.z === 8 && (who === "dead" ? foe.dead : foe.hp === foe.maxHp), "the creature is on the loft, untouched");
+  else assert.ok(foe && foe.pos.z === 8 && (who.startsWith("dead") ? foe.dead : foe.hp === foe.maxHp) && unknown(s, foe), "the creature is on the loft, untouched and unknown");
   assert.ok(!JSON.stringify(res.hidden.raw.Pat).includes("has not made out"), "Pat is told nothing of the level");
 };
 
@@ -220,22 +224,95 @@ for (const who of WHO) for (const fight of [false, true]) test(`a foe knocked Pr
   assert.ok(!JSON.stringify(res.plain.raw.dm).includes("has not made out"));
 });
 
-// Left to DEBT T213 (`engine.js` `gravity`, outside #1451's lane): the pass that follows every action reads the real map for what holds a creature up (`ground`) and where it comes to rest (`under`) before it calls `fall`.
-// A foe level with the loft (8 feet, over bare ground with no loft) knocked Prone is standing on the loft by the real map, so it does not fall and, standing there, is sent no more; and a foe that dies in the air falls
-// no distance and is put on the loft, where it is sent no more. Each is sent as over bare ground only once `gravity` reads the floors players are sent for a creature they know of.
-for (const who of WHO) test(`a foe knocked Prone level with a loft not revealed (${who} on it) falls as over bare ground`, { todo: "#1452 (DEBT T213)" }, () => {
+// #1452 (DEBT T213, found by #1451): the gravity pass that follows every action (`engine.js` `gravity`) and a rider's drop (`engine/resolve.js` `drop`) read the real map for what holds a creature up and where it
+// comes to rest, before `fall` was asked. A foe level with the loft (8 feet up, over bare ground with no loft) that could no longer fly stood on the loft by the real map: it did not fall and, standing there, was
+// sent no more. A foe that died in the air was put on the loft (a body is not dropped by `fall`) and was sent no more. Now both ask `comeDown`, which reads the floors players are sent for a creature the party
+// knows of: by the rules it rests on the loft, and the DM alone is told and settles it. Each body fails with `comeDown` reading the real map again (the guard each names).
+// The guard must not itself tell (a flyer knocked Prone level with the loft, and one that has lain there unknown, are one state afterwards; `comeDown` asks the game as the action found it), so the creature
+// on the loft is also a flyer lying there, Prone or dead: with the guard asking the state as it is, that one came down through the loft and was sent.
+const LYING = [...WHO, "prone flyer", "dead flyer"];
+const down = (res, who, feet = null) => {
+  happened(res, who);
+  const wingId = byName(res.hidden.w, "Wing").id;
+  assert.equal(byName(res.plain.w, "Wing").id, wingId, "the same creature in both worlds");
+  for (const world of [res.hidden, res.plain]) {
+    const foe = byName(world.w, "Wing");
+    assert.equal(foe.pos.z, 0, "the foe is on the ground");
+    assert.ok(!unknown(world.w.state, foe), "and the party still knows of it");
+    if (feet) assert.ok(JSON.stringify(world.raw.Pat).includes(`"feet":${feet}`), `Pat is sent a fall of ${feet} feet`);
+    else assert.ok(!JSON.stringify(world.raw.Pat).includes('"type":"fell"'), "a body comes down with no fall told");
+  }
+  assert.ok(JSON.stringify(res.hidden.raw.dm).includes("has not made out"), "the DM is told of the level");
+  assert.ok(!JSON.stringify(res.plain.raw.dm).includes("has not made out"));
+};
+const begin = { by: "dm", act: { type: "startEncounter", center: { q: 4, r: 0 }, radius: 7 } };
+const beside = (w) => { byName(w, "Wing").pos = { q: 4, r: 0, z: 8 }; };      // level with the loft, beside the creature on it
+const wingAct = (a) => ({ by: "dm", act: (w) => ({ ...a, actor: byName(w, "Wing").id }) });
+const slay = wingAct({ type: "harm", amount: 99 });
+// The guard: `comeDown`'s `through` (a creature the party was told of as in the air, now level with a floor not sent and unable to stay up, falls to the floor they are sent).
+for (const who of LYING) for (const fight of [false, true]) test(`a foe knocked Prone level with a loft not revealed (${who} on it)${fight ? ", in a fight," : ""} falls as over bare ground`, () => {
   const res = twin({
     players: ["Pat"],
-    setup(w) { field(w); dropped(8)(w); byName(w, "Wing").pos = { q: 4, r: 0, z: 8 }; w.putIn(); },
-    steps: [check, knock, check],
+    setup(w) { field(w); dropped(8)(w); beside(w); w.putIn(); },
+    steps: [...(fight ? [begin] : []), check, knock, check],
   }, { hide: loftWith(who), plain: burn });
-  happened(res, who);
+  down(res, who, 8);
 });
-for (const who of WHO) test(`a foe that dies in the air over a loft not revealed (${who} on it) comes down as over bare ground`, { todo: "#1452 (DEBT T213)" }, () => {
+// The same of a flyer that is Incapacitated and not Prone: it cannot stay up (`aloft`), though its record still reads as a flyer's (space.js `flier`), so it was sent in the air where with no loft it falls.
+for (const who of LYING) test(`a foe Incapacitated level with a loft not revealed (${who} on it) falls as over bare ground`, () => {
+  const res = twin({
+    players: ["Pat"],
+    setup(w) { field(w); dropped(8)(w); beside(w); w.putIn(); },
+    steps: [check, wingAct({ type: "condition", condition: "incapacitated", on: true }), check],
+  }, { hide: loftWith(who), plain: burn });
+  down(res, who, 8);
+});
+// The guard: `comeDown`'s reading of `sentUnder` for a creature the party knows of, which a body now gets as a faller does.
+for (const who of LYING) for (const fight of [false, true]) test(`a foe that dies in the air over a loft not revealed (${who} on it)${fight ? ", in a fight," : ""} comes down as over bare ground`, () => {
   const res = twin({
     players: ["Pat"],
     setup(w) { field(w); wing(18)(w); w.putIn(); },
-    steps: [check, { by: "dm", act: (w) => ({ type: "harm", actor: byName(w, "Wing").id, amount: 99 }) }, check],
+    steps: [...(fight ? [begin] : []), check, slay, check],
   }, { hide: loftWith(who), plain: burn });
-  happened(res, who);
+  down(res, who);
+  assert.ok(byName(res.hidden.w, "Wing").dead, "it died");
+});
+// Both guards: a flyer that dies level with the loft.
+for (const who of LYING) test(`a foe that dies level with a loft not revealed (${who} on it) comes down as over bare ground`, () => {
+  const res = twin({
+    players: ["Pat"],
+    setup(w) { field(w); wing(8)(w); beside(w); w.putIn(); },
+    steps: [check, slay, check],
+  }, { hide: loftWith(who), plain: burn });
+  down(res, who);
+  assert.ok(byName(res.hidden.w, "Wing").dead, "it died");
+});
+// A rider left in the air (`drop`): a foe on a flying mount 18 feet up over the loft (the pair set by hand, as riding-c6b.test.js sets one: the mount is the DM's to fly). Its mount is taken away and it
+// falls 18 feet, or it dies in the saddle and its body comes down; the mount stays up.
+const pair = (w) => {
+  w.must({ type: "spawn", monster: "giant-eagle", at: { q: 5, r: 0 }, name: "Eagle" });
+  w.must({ type: "spawn", monster: "goblin-warrior", at: { q: 3, r: 0 }, name: "Wing" });
+  const eagle = byName(w, "Eagle"), rider = byName(w, "Wing");
+  eagle.pos = { q: 5, r: 0, z: 18 };
+  rider.pos = { q: 5, r: 0, z: 18 };
+  rider.riding = { on: eagle.id, controlled: false, size: eagle.size };
+  eagle.rider = rider.id;
+};
+for (const who of LYING) test(`a rider whose flying mount is taken away over a loft not revealed (${who} on it) falls as over bare ground`, () => {
+  const res = twin({
+    players: ["Pat"],
+    setup(w) { field(w); pair(w); w.putIn(); },
+    steps: [check, { by: "dm", act: (w) => ({ type: "remove", actor: byName(w, "Eagle").id }) }, check],
+  }, { hide: loftWith(who), plain: burn });
+  down(res, who, 18);
+  assert.equal(byName(res.hidden.w, "Wing").riding, undefined, "it rides no more");
+});
+for (const who of LYING) test(`a rider that dies on a flying mount over a loft not revealed (${who} on it) comes down as over bare ground`, () => {
+  const res = twin({
+    players: ["Pat"],
+    setup(w) { field(w); pair(w); w.putIn(); },
+    steps: [check, slay, check],
+  }, { hide: loftWith(who), plain: burn });
+  down(res, who);
+  assert.ok(byName(res.hidden.w, "Wing").dead && byName(res.hidden.w, "Eagle").pos.z === 18, "it died, and its mount flies on");
 });
