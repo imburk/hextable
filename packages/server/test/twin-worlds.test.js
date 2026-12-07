@@ -6900,34 +6900,52 @@ for (const to of ["all", "sam"]) {
   });
 }
 
-// ---- the settle phase's dice refusal (#1418, DEBT T186 (2)): a hidden creature's broken dice are not quoted to a player ----
-// `gravity` deals every creature's fall, a hidden one's too, and a modifier whose dice `roll` refuses makes the settle phase refuse the player's action. The words of the refusal
-// quote the record, so a player is sent one neutral sentence. Both worlds hold such a creature and refuse (that something refused is T189, below); only its dice string differs.
-test("settle phase: a hidden creature whose fall meets dice `roll` refuses is not quoted to a player: the refusal is the same bytes whatever its dice", () => {
-  const broken = (dice) => (w) => {
-    w.must({ type: "spawn", monster: "goblin-warrior", at: { q: 5, r: 0 }, name: "Ghost", hidden: true });
-    const g = byName(w, "Ghost");
-    g.feats = [{ name: "Warding", modifiers: [{ on: "damage.taken", op: "add", value: dice }] }];
-    g.pos = { ...g.pos, z: 30 };
-  };
-  const r = twin({
-    players: ["Pat"],
-    setup(w) {
-      const s = w.state;
-      for (const id of Object.keys(s.entities)) if (s.entities[id].side !== "party") delete s.entities[id];
-      for (const k of Object.keys(s.map.levels[0].tiles)) s.map.levels[0].tiles[k] = { t: "grass" };
-      w.must({ type: "setting", key: "autoEngage", value: false });
-      Object.assign(s.entities.wizard, { owner: w.ids.Pat, ownerName: "Pat" });
-      w.putIn();
-    },
-    steps: [
-      { by: "Pat", act: { type: "search", actor: "wizard" }, allowError: true },
-      { by: "Pat", act: { type: "say", as: "wizard", text: "Hm." } },
-    ],
-  }, { hide: broken("1d5000"), plain: broken("9999d6") });
-  const g = byName(r.hidden.w, "Ghost");
-  assert.ok(g && unknown(r.hidden.w.state, g), "the hidden case happened: the party does not know of the creature");
-  const told = JSON.stringify(r.hidden.raw.Pat);
-  assert.match(told, /the table could not settle it/, "the player's search was refused by the settle phase, in the neutral sentence");
-  assert.ok(!/1d5000|9999d6|5,000 sides|9,999 dice/.test(told), "nothing of the record's dice reaches the player");
-});
+// ---- a hidden creature's fall the dice refuse (#1422, DEBT T189; before it #1418, T186 (2)) ----
+// `gravity` deals every creature's fall after every action, a hidden one's too. A modifier whose dice `roll` refuses (a record that skipped the checker) used to make the settle
+// phase refuse the player's action, in a neutral sentence: the words told nothing, the refusal did (the twin here compared two worlds that both refused). Now that fall is left to
+// the DM (a `manual` event, the DM's alone) and the action stands, so the hidden world is compared with one that has no such creature at all. Whatever the record's dice, and
+// for a creature that is dead (a body is put down with no fall to roll: nothing is handed to the DM).
+for (const [state, dice] of [["alive", "1d5000"], ["alive", "9999d6"], ["alive", "1d0"], ["dead", "1d5000"]]) {
+  test(`settle phase: a hidden creature (${state}) whose fall meets dice \`roll\` refuses (${dice}) changes nothing a player is sent: the action stands, as with no such creature`, () => {
+    const r = twin({
+      players: ["Pat"],
+      setup(w) {
+        const s = w.state;
+        for (const id of Object.keys(s.entities)) if (s.entities[id].side !== "party") delete s.entities[id];
+        for (const k of Object.keys(s.map.levels[0].tiles)) s.map.levels[0].tiles[k] = { t: "grass" };
+        w.must({ type: "setting", key: "autoEngage", value: false });
+        Object.assign(s.entities.wizard, { owner: w.ids.Pat, ownerName: "Pat" });
+        w.putIn();
+      },
+      steps: [
+        { by: "Pat", act: { type: "search", actor: "wizard" } },
+        { by: "Pat", act: (w) => ({ type: "move", actor: "wizard", to: { q: w.state.entities.wizard.pos.q + 1, r: w.state.entities.wizard.pos.r } }) },
+        { by: "Pat", act: { type: "say", as: "wizard", text: "Hm." } },
+        { by: "dm", act: { type: "setting", key: "passiveFind", value: "all" } },
+        { by: "Pat", act: { type: "search", actor: "wizard" } },
+      ],
+    }, {
+      // The record is broken and the creature lifted by hand: no action is run between, so the first fall the settle phase deals it is the one after the player's search.
+      hide(w) {
+        w.must({ type: "spawn", monster: "goblin-warrior", at: { q: 5, r: 0 }, name: "Ghost", hidden: true });
+        const g = byName(w, "Ghost");
+        g.feats = [{ name: "Warding", modifiers: [{ on: "damage.taken", op: "add", value: dice }] }];
+        if (state === "dead") Object.assign(g, { dead: true, hp: 0 });
+        g.pos = { ...g.pos, z: 30 };
+      },
+      plain: (w) => burn(w, { q: 5, r: 0 }),               // the world without it: one made and dropped, for the id counter both worlds share (T11)
+    });
+    const g = byName(r.hidden.w, "Ghost"), manual = (m) => (m.events ?? []).some((e) => e.type === "manual" && /Ghost fell 30 feet/.test(e.text ?? ""));
+    assert.ok(g && unknown(r.hidden.w.state, g), "the hidden case happened: the party does not know of the creature");
+    assert.equal(g.pos.z, 0, "and it came down");
+    if (state === "alive") {
+      assert.equal(g.hp, g.maxHp, "unhurt: the fall was not dealt");
+      assert.equal(r.hidden.raw.dm.filter(manual).length, 1, "the DM was handed the fall, once");
+      assert.ok(r.hidden.raw.dm.some((m) => (m.events ?? []).some((e) => e.type === "manual" && e.text.includes(`"${dice}"`))), "in the dice's own words");
+    } else assert.equal(r.hidden.raw.dm.filter(manual).length, 0, "a body has no fall to roll");
+    const told = JSON.stringify(r.hidden.raw.Pat);
+    assert.ok(r.hidden.raw.Pat.some((m) => (m.events ?? []).some((e) => e.type === "check" && e.search === true)), "the player's search was made, not refused");
+    assert.ok(!/could not settle|could not roll|Ghost|Falling|Warding/.test(told), "nothing of the fall or of a refusal reaches the player");
+    assert.ok(!/1d5000|9999d6|1d0|5,000 sides|9,999 dice/.test(told), "nor anything of the record's dice");
+  });
+}

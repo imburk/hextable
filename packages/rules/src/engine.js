@@ -104,17 +104,36 @@ export const ACTION_TYPES = [...handlers.keys()];
 // Whatever has nothing under it and no way to stay up, falls. Run after every action, so that a
 // flyer knocked Prone, a floor that gives way and a creature set down in mid-air all come out the same.
 function gravity(s, ev) {
-  let any = false;
-  for (const e of Object.values(s.entities)) {
+  let any = false, mended = false;
+  for (const x of Object.values(s.entities)) {
+    // After a fall was taken back (below) a creature that fall had replaced is the copy's object, not the one listed when the pass began.
+    const e = mended && Object.hasOwn(s.entities, x.id) ? s.entities[x.id] : x;
     if (ground(s.map, e.pos) || aloft(s, e)) continue;
     const sf = under(s.map, e.pos);
     if (!sf) continue;                                   // nothing below at all: the DM's to sort out
     const feet = e.pos.z - sf.z, from = { ...e.pos };
     e.pos = { q: e.pos.q, r: e.pos.r, z: sf.z };
     if (e.dead) continue;
-    any = true;
-    fall(s, e, feet, ev, null, from);                    // range and sight (Feather Fall) from where the fall began (DEBT W58(5), #819)
-    lookAround(s, ev, [e]);
+    // A fall whose dice `roll` refuses (a record that skipped the checker: a modifier on the damage the faller takes, say) is not the fault of the
+    // action being settled, which may be anyone's and about anything, and refusing that action tells its player that some creature is there
+    // (DEBT T189, #1422). So the fall is left to the DM: the game goes back to this moment (the creature on the surface under it, no dice thrown,
+    // no damage, no event of the fall), a `manual` event for the DM alone (`partial`, view.js) says whose fall it was and gives the dice's own
+    // words, and the action stands. This holds for every creature, not only the ones players are not sent: see the build note in
+    // docs/specs/rules-expansion.md ("Build note: a fall the dice refuse"). The copy is taken only for a creature that does fall.
+    const id = e.id, name = e.name, mark = ev.length, here = freeze(s, false);
+    let who = e;
+    try {
+      fall(s, e, feet, ev, null, from);                  // range and sight (Feather Fall) from where the fall began (DEBT W58(5), #819)
+      any = true;
+    } catch (err) {
+      if (!(err instanceof DiceError)) throw err;
+      mend(s, here);
+      mended = true;
+      who = s.entities[id];
+      ev.length = mark;
+      ev.push({ type: 'manual', actor: null, name: 'Falling', partial: true, text: `${name} fell ${feet} feet, but the engine could not roll the fall: ${err.message} The engine has put ${name} on the surface below and dealt no damage. The DM works out the fall (1d6 bludgeoning damage for each 10 feet, up to 20d6, and Prone if that hurt) and mends the record that holds those dice.` });
+    }
+    lookAround(s, ev, [who]);
   }
   if (any) checkEnd(s, ev);
 }
@@ -335,9 +354,11 @@ function applyInner(s, action, ctx) {
     // A refusal here is not a refusal of the action: the handler is done and has changed the game. Letting it pass would leave that half-applied
     // and tell nobody, so the game goes back as it was and it is thrown as a crash (the server answers "couldn't make sense"; review R3, L4).
     stopWork(); delete s.stack;
-    // A dice refusal is the exception to that crash: `roll` refused the dice of a record (a modifier a creature carries, met by the fall `gravity` dealt), which is a sentence
+    // A dice refusal is the exception to that crash: `roll` refused the dice of a record (a modifier a creature carries), which is a sentence
     // the DM can act on, not a bug. The game goes back as it was all the same. The settle phase covers every creature, hidden ones too, so the dice's own words (they quote the
     // record) go to the DM alone; anyone else is told one sentence that says nothing of whose dice or what (#1418, T186 (2), review).
+    // A fall `gravity` deals no longer comes here: it leaves a fall the dice refuse to the DM and the action stands (#1422, T189). This is for a refusal met
+    // anywhere else in the settle phase (a crossing, bonds, holds, what comes into sight after a fall).
     if (err instanceof DiceError) {
       restoreAfter(s, net, tlLen, err);
       return { ok: false, error: ctx.role === 'dm' ? err.message : 'That could not be done: the table could not settle it, and nothing was changed. Ask the DM.', events: [] };
