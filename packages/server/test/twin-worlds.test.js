@@ -1722,6 +1722,47 @@ for (const web of [false, true]) {
   });
 }
 
+// The review of #1432 (W103 (5)): Misty Step needs sight of the space. Dark field under the light rule; the cleric's Moonbeam at column 7 is the only light (dim, in its cylinder), and the cleric, east of the
+// field's wall at (7, -3), sees every lit cell. Pat's wizard, at column 0, names column 6, 30 feet away, in the moonbeam's light; the dark columns 2 to 5 between are ground the party has never made out.
+// In the hidden world a stretch of wall stands there across the wizard's line; in the plain world there is none. What the party sees now is the same in both (the cleric sees what the wall hides from the
+// wizard), so before #1432 only the refusal ("can't see that space") told the wall. The sight Misty Step asks for is judged on what players are sent (the walls as they are sent them): the wizard
+// arrives in both, the moonbeam goes off on it the same, and only the DM is told.
+test("a teleport that needs sight of the space under the light rule: a wall on ground never made out across the caster's line is sent the same as none", () => {
+  const res = twin({
+    players: ["Pat"],
+    setup(w) {
+      aimField(w, (s) => {
+        Object.assign(s.entities.wizard, { owner: w.ids.Pat, ownerName: "Pat", spells: [...s.entities.wizard.spells, "misty-step"], slots: { 2: 3 }, slotsMax: { 2: 3 }, hp: 200, maxHp: 200 });
+        Object.assign(s.entities.cleric, { spells: [...s.entities.cleric.spells, "moonbeam"], slots: { ...s.entities.cleric.slots, 2: 3 } });
+      });
+      w.must({ type: "place", actor: "wizard", to: { q: 0, r: 0 } });
+      w.must({ type: "place", actor: "cleric", to: { q: 7, r: -3 } });
+      turnOf(w, "cleric");
+      w.must({ type: "cast", actor: "cleric", spell: "moonbeam", slot: 2, hex: { q: 7, r: 0 } });
+      turnOf(w, "wizard");
+      aimDark(w);
+      w.putIn();
+    },
+    steps: [
+      aimSeen,
+      { by: "Pat", act: { type: "cast", actor: "wizard", spell: "misty-step", slot: 2, hex: { q: 6, r: 0 } }, allowError: true },
+      { by: "Pat", act: { type: "check", actor: "wizard", skill: "athletics" } },
+    ],
+  }, {
+    hide: (w) => {
+      const G = gridOf(w.state.map), a = G.center({ q: 3, r: 0 }), b = G.center({ q: 4, r: 0 }), len = Math.hypot(b[0] - a[0], b[1] - a[1]);
+      const m = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2], p = [-(b[1] - a[1]) / len, (b[0] - a[0]) / len];
+      w.state.map.walls.push({ id: "across", level: w.state.map.levels[0].id, kind: "wall", a: [m[0] - 6 * p[0], m[1] - 6 * p[1]], b: [m[0] + 6 * p[0], m[1] + 6 * p[1]] });
+    },
+    plain: () => {},
+  });
+  assert.ok(res.hidden.w.state.map.walls.some((x) => x.id === "across"), "the hidden case happened: the wall is there");
+  for (const world of [res.hidden, res.plain]) assert.deepEqual([world.w.state.entities.wizard.pos.q, world.w.state.entities.wizard.pos.r], [6, 0], "the wizard went");
+  const told = JSON.stringify(res.hidden.raw.Pat);
+  assert.ok(!/can't see that space/.test(told), "not refused");
+  assert.ok(!/something the party has not made out/.test(told), "only the DM is told");
+});
+
 // Eyebite's memory of who saved (`again.unsaved`, #1050): the spell's lasting effect keeps the ids of the creatures that succeeded on a save against the casting (`fx.saved`). A creature that saved and
 // is one the party does not know of now (it hid, or the DM hid it) must not show in what Pat is sent: the effect, the patches, the refusals and the next roll. The hidden world gives the memory a hidden
 // creature's id (alive and saved, dead, or gone); the plain world has none there. Pat's wizard is refused on a creature it holds and on the id of the hidden one alike, and takes another.

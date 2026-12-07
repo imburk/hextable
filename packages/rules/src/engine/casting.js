@@ -263,7 +263,7 @@ export function teleportSpot(s, e0, step, hex, name, player = false, told = null
   // A rider teleports by its own size: it leaves its mount, which stays (stage C6b; SRD 5.2.1 34458-34461).
   const e = e0.riding ? { ...e0, riding: undefined } : e0;
   (hex && Number.isInteger(hex.q) && Number.isInteger(hex.r)) || fail(`Pick where ${name} takes ${e.name}.`);
-  const seen = player && told ? { ...s, map: sentMap(s) } : s;
+  const seen = player && told ? { ...s, map: sentMap(s, true) } : s;      // with the walls players are sent: a wall on ground they are not sent neither blocks the sight `step.see` asks for nor the fit
   const to = Number.isFinite(hex.z) ? { q: hex.q, r: hex.r, z: hex.z } : landing(seen.map, hex, e.pos.z);
   if (player && !(to && sentFor(seen, e, to))) fail(`Pick a place the party has seen for ${name}.`);
   to || fail("There's nothing there to stand on.");
@@ -592,7 +592,7 @@ function summonFor(s, e, sp, a, slot, range, ctx, fc) {
   const G = gridOf(s.map), player = ctx.role !== 'dm', at = [];
   // A player's space is judged on the tiles players are sent alone (`sentMap`, DEBT W103 (5), #1432): where the creature is put, the room it needs and the caster's sight of it. A floor players are not sent
   // in the space named, over ground they are sent, is no refusal: the creature is put there as named, and where what they are not sent would have refused it the DM alone is told and settles it (`unsent`).
-  const seen = player ? { ...s, map: sentMap(s) } : s, unsent = [];
+  const seen = player ? { ...s, map: sentMap(s, true) } : s, unsent = [];
   for (const want of p.at) {
     (want && typeof want === 'object' && Number.isInteger(want.q) && Number.isInteger(want.r) && (want.z === undefined || Number.isFinite(want.z))) || fail(`Pick a space for ${sp.name}.`);
     // A player is told nothing about a place the party has not seen, not even whether something could stand there: the surface nearest the place named, and every cell the creature would fill where
