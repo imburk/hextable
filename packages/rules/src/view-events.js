@@ -423,13 +423,23 @@ function viewEventsOf(events, state, viewer) {
         if (sm.live ? sm.live.has(ev.object) : sm.doc.objects.some((o) => o.id === ev.object)) { const e = structuredClone(ev); delete e.seen; out.push(e); }
         else if (ev.type === 'object' && ev.seen && !state.map.objects.some((o) => o.id === ev.object)) { const e = structuredClone(ev); delete e.seen; out.push(e); }
         break;
-      case 'moved':                                    // under los and light, a creature not theirs is seen only where it is in view
+      case 'moved': {                                  // a creature not theirs is seen only on ground they are sent: under los and light where it is in view, under the regions rule on the tiles of revealed regions
+        // A step's level is read from its height (`under`: the surface it stands on, or the nearest below if it is in the air, as in a fall), so a path that changes level is cut step by step (#1304). A step with no height is judged by its column.
+        const sentSteps = (path) => path.filter((h) => seenOn(state, h.z === undefined ? undefined : under(state.map, h)?.level.id, h));
         if (byRule && cls(ev.id) !== 'open') {
-          // A step's level is read from its height (`under`: the surface it stands on, or the nearest below if it is in the air, as in a fall), so a path that changes level is cut step by step (#1304). A step with no height is judged by its column.
-          const path = ev.path.filter((h) => seenOn(state, h.z === undefined ? undefined : under(state.map, h)?.level.id, h));
-          if (path.length) out.push({ ...structuredClone(ev), path });
+          const e = structuredClone(ev);
+          e.path = sentSteps(e.path);
+          if (e.path.length) out.push(e);
+        // Under the regions rule (#1506, DEBT T261 (1)): a creature not of the party that walks, or is pushed or pulled, out of a room not revealed is told of from where it comes onto ground the
+        // players are sent, so its path says nothing of that room's floor. A creature of the party's side keeps its whole path, whoever runs it (its place is sent wherever it stands). A path nothing
+        // is cut from goes out as it is; one with no step left is not told of, as under los and light.
+        } else if (!byRule && Array.isArray(ev.path) && (gone.get(ev.id) ?? classify(state, ev.id)) !== 'open') {
+          const e = structuredClone(ev), all = e.path.length;
+          e.path = sentSteps(e.path);
+          if (e.path.length || !all) out.push(e);
         } else out.push(structuredClone(ev));
         break;
+      }
       case 'unhidden': {                               // a creature stopped hiding; who found it, only if they know of the finder
         const e = pick(ev, ['type', 'id', 'why']);
         if (ev.by !== undefined && cls(ev.by) !== 'hidden') e.by = ev.by;
