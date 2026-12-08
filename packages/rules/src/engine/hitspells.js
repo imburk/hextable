@@ -133,12 +133,12 @@ export function strikeWall(s, e, atk0, picked, ev, { more = [], left = [] } = {}
   let nat = pick();
   const extra = rollDice(s, mine.dice), bonus = atk.bonus + mine.add + extra.total;
   let critRoll = nat === 20 || (!atk.spell && e.critOn && nat >= e.critOn);
-  let hit = panel ? !miss && nat !== 1 && (critRoll || nat + bonus >= w.ac) : undefined, lift = null;
+  let hit = panel ? !miss && nat !== 1 && (critRoll || nat + bonus >= w.ac) : undefined, lift = null, rerolled = false;
   // Heroic Inspiration (#1319), as `rollToHit` offers it: before a die is added. A wall with no Armor Class has nothing to miss, so `always` leaves its roll.
   if (e.inspired && !miss) {
     const h = inspireReroll(s, e, ev, { kind: 'attack', r: [r1, r2], mode, total: nat + bonus, fails: panel && !hit, luck });
     if (h) {
-      [r1, r2] = h.r; nat = pick();
+      [r1, r2] = h.r; nat = pick(); rerolled = true;
       critRoll = nat === 20 || (!atk.spell && e.critOn && nat >= e.critOn);
       if (panel) hit = nat !== 1 && (critRoll || nat + bonus >= w.ac);
     }
@@ -148,7 +148,9 @@ export function strikeWall(s, e, atk0, picked, ev, { more = [], left = [] } = {}
   ev.push({ type: 'attack', actor: e.id, target: null, wall: true, name: atk.name, rolls: r2 ? [r1, r2] : [r1], nat, total, ...(luck.length ? { luck } : {}), ...(panel ? { ac: w.ac, hit, crit } : { crit }), mode,
     why: miss ? [miss] : mode === 'adv' ? adv : mode === 'dis' ? dis : [], ...(lift ? { rescued: { name: lift.name, dice: lift.dice, add: lift.add } } : {}), ...(extra.extra.length ? { extra: extra.extra } : {}),
     dice: [...d20Faces(r1, r2, nat), ...extra.dice], bonus: atk.bonus + mine.add });
-  if (close) closeNote(ev, e, atk, close, { mode, adv, rolls: r2 ? [r1, r2] : [r1], total, against: panel ? `Armor Class ${w.ac}` : 'a wall with no Armor Class' });
+  // Only where the Disadvantage could have changed the roll (#1472, T242 (1); rolls.js `coverMoot` says what `open` is): a miss of a panel stays one. A wall with no Armor Class has no miss: the DM judges every roll at it.
+  const open = { cannot: !!miss, spent: rerolled || !!lift, landed: panel ? !!hit : true, crit: !!critRoll, reads: !!atk.bonusOnAdv };
+  if (close) closeNote(ev, e, atk, close, { mode, adv, rolls: r2 ? [r1, r2] : [r1], total, against: panel ? `Armor Class ${w.ac}` : 'a wall with no Armor Class', open });
   useUp(s, ev, mine.used);
   endActs(s, ev, e.id, `${e.name} made an attack roll`);
   if (s.encounter) s.encounter.flags[`attacked:${e.id}`] = true;

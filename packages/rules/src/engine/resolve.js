@@ -23,7 +23,7 @@ import { freeHitCasts, hitChoicesOf, hitInstruction } from '../hitchoices.js';
 import { ARENA_RADIUS, ask, fillMove, castAbilOf, current, FOUND, ownerOf, fail, hostile, inFight, living, mod, mountOf, riderOf, rollDice, rolledOf, RuleError, spellStats, steering, tellDM, together, up } from './shared.js';
 import { knownAt, plunge, circlesFor, cutWall, resize, sizeEnd, aloft, creatureType, carry, forcedStep, forcedStride, forcedSpaceNote, passedOver, catchUp, riderLanding, fightPlace, followMasters, initiativeSort, joinEncounter, joinLead, lookAround, lowFloorNote, objectShown, sideOf, tieOf, nearestFree, objectActor, objectName, objectStep, objectZ, sense, ownCount, reveal, rollInit, roomAt, showPlace, unfollow, unhide } from './world.js';
 import { acOf, attackTypes, bestSave, boundEffect, condition, grip, cure, deathSave, heal, kill, modifier, eachTurn, endSpell, arm, ward, command, confuse, imbue, bestType, recharge, renew, rerollSave, rescue, resistFailure, rollMode, savingThrow, settle, freeReaction, slotsFor, spellOffer, tempHp } from './rolls.js';
-import { abilityDrop, closeNote, coverMoot, coverNote, d20, died, flankers, inspireReroll, dispel, knownCover, packNote, realMode, revive, shine, sneakNote, stabilise } from './rolls.js';       // `stabilize`, `light` and `dispel` steps (KIT)
+import { abilityDrop, closeNote, coverMoot, coverNote, d20, died, flankers, inspireReroll, dispel, knownCover, packNote, realMode, revive, shine, sneakNote, sneakOwedNote, stabilise } from './rolls.js';       // `stabilize`, `light` and `dispel` steps (KIT)
 import { makeEntity, redrain, tryLand } from './sheets.js';
 import { armed, weaponKey } from '../imbue.js';
 import { handsFull, heavyWeak, isUnarmed, steadiest } from '../weapons.js';
@@ -445,7 +445,9 @@ function upfall(s, t, f, ev) {
   if (t.dead || t.melded || fx.parts.some((q) => q.held && q.target === t.id && !q.ended)) return;
   if (t.riding || t.rider) return note(`${t.name} is riding or being ridden and would fall upward, and the engine would part the pair. The DM lifts ${t.name}, works out the fall if it strikes a ceiling (1d6 bludgeoning for each 10 feet, up to 20d6, and Prone if that hurt), and holds it there until ${f.src.name} ends.`);
   if (fixedNear(s, t)) {
-    const { used, ...sv } = savingThrow(s, t, 'dex', f.src.dc, null, f.src.origin ?? z.origin, null, null, ev, null, true);
+    // The cover from the point is read as for a spell's save step (#1472, T242 (2)): the zone's caster is handed, so that where the party knows of neither it nor the target the real state holds (rolls.js `knownCover`).
+    const by = s.entities[f.actor] ?? s.entities[fx.source] ?? null;
+    const { used, ...sv } = savingThrow(s, t, 'dex', f.src.dc, null, f.src.origin ?? z.origin, null, null, ev, null, true, by);
     const saved = { type: 'save', id: t.id, abil: 'dex', dc: f.src.dc, ...sv, against: f.src.name, ...srcOf(s, f.actor, f.src?.fx) };
     ev.push(saved);
     useUp(s, ev, used ?? []);
@@ -1245,6 +1247,9 @@ function rollToHit(s, e, t, atk, ev, extra = {}, { forgo = false, keepHidden = f
   // What the mode is by the rules, with the creatures the party does not know of counted (rolls.js `packNote`): the same dice are drawn either way. Forgoing Advantage forgoes it whichever creatures gave it.
   let real = realMode(adv, dis, hidden);
   if (forgo && real === 'adv') real = 'normal';
+  // The mode Sneak Attack is read from (#1472, T243): by the rules, with the close-combat Disadvantage creatures the party does not know of would have given (`close`) counted too.
+  let owed = realMode(adv, dis, hidden, close);
+  if (forgo && owed === 'adv') owed = 'normal';
   if (!keepHidden) unhide(s, e, ev, 'attack');                                           // an attack roll gives away where it is, hit or miss
   // Luck (docs/specs/species.md, S11; rolls.js `d20`): a 1 on a d20 of the attack roll of a creature that has it is rolled again, and the new roll is used.
   const luck = [];
@@ -1310,7 +1315,7 @@ function rollToHit(s, e, t, atk, ev, extra = {}, { forgo = false, keepHidden = f
   if (hit && s.encounter && !e.object && !atk.spell && !isUnarmed(atk)) s.encounter.flags[`whit:${e.id}:${t.id}`] = true;
   renew(s, e, t);
   if (hit) retort(s, e, from, t, atk, ev);
-  return { hit, crit, mode, real: real ?? mode, ...(cut ? { cut } : {}) };
+  return { hit, crit, mode, real: owed ?? mode, ...(cut ? { cut } : {}) };
 }
 
 // A shield that answers a hit (`retort` on attack.received, Fire Shield; docs/specs/rules-expansion.md, "Build notes: #1132"): once an attack roll against `t` is a hit,
@@ -1626,17 +1631,20 @@ export function resolveAttack(s, e, t, atk0, ev, extra = {}, { brutal = null, cu
   }
   if (atk.bonusOnAdv && mode === 'adv') rs.push(roll(s, atk.bonusOnAdv, { crit }));
   const sneakKey = `sneak:${e.id}`;
-  let paid = null, sneakLost = null;
+  let paid = null, sneakLost = null, sneakOwed = null;
   if (e.features.sneak && !atk.spell && (atk.finesse || atk.type === 'ranged') && !s.encounter?.flags[sneakKey] && (mode !== 'dis' || real !== 'dis')) {
     // An ally who is not Incapacitated: one the party does not know of is not counted where it knows of the attacker (T233; rolls.js `flankers`), and where it would have given Sneak Attack the DM is told after the damage.
     const { flank, lost } = flankers(s, e, t, living(s));
     if (mode !== 'dis' && (mode === 'adv' || flank)) {
       // Cunning Strike: the dice its effects cost are taken off before the roll.
       const cost = (cunning ?? []).reduce((a, o) => a + o.cost, 0), m = /^(\d+)d(\d+)$/.exec(e.features.sneak);
-      { const sneak = cost && m ? `${+m[1] - cost}d${m[2]}` : e.features.sneak; rs.push(damageRoll(s, sneak, crit, 'Sneak Attack')); }   // cunningFor leaves at least one die
+      const sneak = cost && m ? `${+m[1] - cost}d${m[2]}` : e.features.sneak, sr = damageRoll(s, sneak, crit, 'Sneak Attack');   // cunningFor leaves at least one die
+      rs.push(sr);
       if (s.encounter) s.encounter.flags[sneakKey] = true;
       notes.push('Sneak Attack', ...(cunning ?? []).map((o) => `Cunning Strike: ${o.name}`));
       paid = cunning;
+      // Dealt as at the same table with nobody there; where by the rules it is not owed (a Disadvantage, or no Advantage and no ally beside, with the creatures the party does not know of counted), the DM is told after the damage.
+      if (real === 'dis' || (real !== 'adv' && !flank && !lost)) sneakOwed = { dice: sneak, total: sr.total, crit, how: real === 'dis' ? 'dis' : 'normal', cunning };
     } else if (real !== 'dis' && (real === 'adv' || flank || lost)) sneakLost = { lost, how: lost ? 'flank' : real };
   }
   if (cunning && !paid) notes.push('No Sneak Attack, so no Cunning Strike');
@@ -1652,6 +1660,7 @@ export function resolveAttack(s, e, t, atk0, ev, extra = {}, { brutal = null, cu
   if (brutal && !t.dead) strikeEffect(s, e, t, brutal, ev);
   for (const o of paid ?? []) if (o.effects && !t.dead) strikeEffect(s, e, t, o, ev);
   if (sneakLost) sneakNote(ev, e, t, atk, sneakLost.lost, e.features.sneak, crit, sneakLost.how);      // the players are told nothing: the DM settles it
+  if (sneakOwed) sneakOwedNote(ev, e, t, atk, sneakOwed);                                          // the same, the other way: dealt and not owed
   hitAfter(s, e, t, casts, ev);
 }
 
