@@ -86,7 +86,8 @@ const stranger = (who) => [{
 
 const CASES = [
   ["a goblin the party sees walks through the space of a creature hostile to it that the DM hid", seen, "1,0", "-1,0", ["2,0", "1,0", "0,0", "-1,0"]],
-  ["a goblin the party does not know of walks out of a room through the space of a creature hostile to it", stranger, "4,0", "1,0", ["5,0", "4,0", "3,0", "2,0", "1,0"]],
+  // #1506 (DEBT T261 (1)): Pat is sent the walk from where it comes into the yard, not the room's cells 5,0 and 4,0 (view-events.js `moved`: a creature not the party's is told of only where players may know of it).
+  ["a goblin the party does not know of walks out of a room through the space of a creature hostile to it", stranger, "4,0", "1,0", ["3,0", "2,0", "1,0"]],
 ];
 for (const [name, scenario, at, end, path] of CASES) for (const who of WHO) test(`${name} (${who}): players are sent the same bytes as with none there${who === "alive" ? ", and the DM alone is told of the pass" : ""}`, () => {
   const res = twin(...scenario(who));
