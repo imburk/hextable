@@ -1,7 +1,7 @@
 import { join } from 'node:path';
 import { mkdirSync } from 'node:fs';
 import { martial } from './paneltabs.mjs';
-import { tapGuarded, placeBeside, scenario, sleep, wait, state, shown, waitShown, open, playSolo, settle, tapAt, onCanvas, closePanels, openTab, panelTab, openSec, chip, openMenu, tapDie, waitDie } from './lib.mjs';
+import { tapGuarded, placeBeside, scenario, sleep, wait, state, shown, waitShown, open, playSolo, settle, tapAt, onCanvas, closePanels, openTab, panelTab, openSec, chip, openMenu, tapDie, waitDie, viewStill } from './lib.mjs';
 
 // ---------- class features that need a choice (#170) ----------
 // A cleric uses Divine Spark in each of its three modes, a druid takes a form and leaves it, a sorcerer
@@ -214,6 +214,8 @@ async function classes(browser, url, label, opts) {
         // Cure Wounds has a level to choose (#750 part 2: on the sheet), so the sheet opens (350 ms after it is armed): let it, then close it, as the first tap on the map would
         await wait(page, () => !document.getElementById('drawer').hidden && !!document.querySelector('#ap-choices:not([hidden])'), null, 5000).catch(() => {});
         await closePanels(page);
+        await viewStill(page);      // the drawer's closing moves the picture: tap only when it has stopped, and the sheet has not come back
+        if (await shown(page, '#drawer')) { await closePanels(page); await viewStill(page); }
         await tapCreature(ids.Pala); await tapDie(page, touch);
         await wait(page, ([i, b]) => window.hextable.state.entities[i].uses['divine-intervention'] === b - 1, [ids.Cleo, before], 25000).catch(async (e) => { throw new Error(`${e.message} DIAG ${await page.evaluate(() => { const S = window.hextable.state; return JSON.stringify({ enc: S.encounter && { cur: S.encounter.order[S.encounter.turn].id, order: S.encounter.order.map((o) => o.id) }, mode: window.hextable.mode, toast: document.getElementById('toast').textContent, hint: document.getElementById('hint-text')?.textContent, waiting: window.hextable.waiting, tl: S.timeline.slice(-4).map((t) => t.type) }); })}`); });
         if ((await state(page, (S, i) => JSON.stringify(S.entities[i].slots), ids.Cleo)) !== slots) throw new Error('a spell slot was spent');
