@@ -254,7 +254,7 @@ export const OBJECT_KINDS = ['door', 'thing', 'pile'];
 export const OBJECT_BLOCKS = ['move', 'sight'];
 export const OBJECT_SIZES = ['tiny', 'small', 'medium', 'large', 'huge', 'gargantuan'];
 export const USE_TIMES = ['free', 'action'];
-export const TRIGGERS = ['enter', 'leave', 'near'];
+export const TRIGGERS = ['enter', 'leave', 'near', 'turn'];
 // What sets off a reaction given in data (a spell's, a feature's or a monster trait's `reaction`;
 // reactions.js). `hit`: its creature is hit by an attack roll. `cast`: it sees a hostile creature
 // within the spell's range casting a spell (Counterspell). `damaged`: it takes damage from a hostile
@@ -945,7 +945,8 @@ function lintSteps(steps, say, seen = { manual: false }, under = false, inMonste
     if (kind === 'damage') {
       if (!isDice(step.damage)) say(`damage "${step.damage}" is not dice like 2d6+3${diceWhy(step.damage)}`);
       if (!DAMAGE_TYPES.includes(step.type) && step.type !== 'chosen') say(`unknown damage type "${step.type}"`);
-      if (step.times !== undefined && !(isInt(step.times) && step.times > 0)) say('`times` must be a positive whole number');
+      // `times` of a step an object runs (a trap's trigger or use, #1523) may be dice instead: the darts of Poisoned Darts, "1d3 darts, each 1d6". It is rolled once each time the object goes off (engine/objectsteps.js `rolledSteps`), shared by everyone caught, and the rolled number is the `times`.
+      if (step.times !== undefined && !((isInt(step.times) && step.times > 0) || (seen.diceTimesOk && typeof step.times === 'string' && /^[1-9]\d*d[1-9]\d*$/.test(step.times) && step.times.split('d').reduce((n, d) => n * Number(d), 1) <= 10))) say(seen.diceTimesOk ? '`times` must be a positive whole number, or plain dice (like 1d3) of at most 10 in all' : '`times` must be a positive whole number');
       // `withHit: true` (docs/specs/on-hit.md, Decision 2): rolled with the damage of the attack that was just hit, and doubled on a Critical Hit.
       if (step.withHit !== undefined) {
         if (step.withHit !== true) say('`withHit` is true or left out');
@@ -2146,6 +2147,17 @@ function lintObject(e, say) {
   const anyHidden = states.some((st) => e.states[st]?.hidden);
   if (anyHidden && !(e.find && states.includes(e.find.to) && !e.states[e.find.to]?.hidden && isInt(e.dc?.find))) say('something with a hidden state needs `find: { to }` naming the state it is found in, and `dc.find`');
   if (!anyHidden && e.find !== undefined) say('`find` is only for something with a hidden state');
+  // #1523: `reset: { from, to, times? }`: at the start of the next turn of a fight (any creature's), an object in `from` goes back to `to` (the Fire-Casting Statue and Poisoned Darts: "the trap resets at the start of the next turn"). `times`:
+  // only if it has gone off fewer than so many times (Poisoned Darts: "fewer than three times"), counted by the engine on the placed object; a trap that has gone off that many times stays as it is.
+  if (e.reset !== undefined) {
+    const r = e.reset;
+    if (!(r && typeof r === 'object' && !Array.isArray(r) && Object.keys(r).every((k) => ['from', 'to', 'times'].includes(k)))) say('`reset` is { from, to, times? }');
+    else {
+      if (!states.includes(r.from) || !states.includes(r.to) || r.from === r.to) say('`reset.from` and `reset.to` are two of its states');
+      if (r.times !== undefined && !(isInt(r.times) && r.times >= 1 && r.times <= 6)) say('`reset.times` is a whole number from 1 to 6');
+      if (e.kind !== 'thing') say('only a thing in a hex can reset');
+    }
+  }
   let manual = false;
   for (const [i, t] of (e.triggers ?? []).entries()) {
     const sub = (m) => say(`trigger ${i}: ${m}`);
@@ -2156,7 +2168,15 @@ function lintObject(e, say) {
     if (t.on === 'near' && !(isInt(t.feet) && t.feet > 0 && t.feet % 5 === 0)) sub('a near trigger needs `feet`, a multiple of 5');
     if (t.who !== undefined && !['any', 'party'].includes(t.who)) sub('`who` must be any or party');
     if (t.area !== undefined && !(isInt(t.area) && t.area > 0 && t.area % 5 === 0)) sub('`area` must be a radius in feet, a multiple of 5');
-    if (t.effects !== undefined) { const seen = lintSteps(t.effects, sub); manual ||= seen.manual; if (seen.counter) sub('a `counter` step is for a spell cast as a Reaction to a spell being cast'); }
+    // #1523: `cone` is the length in feet of a Cone that starts at the object (a statue that breathes fire), aimed where the placed object's `aim` says; it takes the place of `area`. `calm` is for a trigger that only
+    // matters while no fight is on (it puts a plate back when a creature leaves it: in a fight the plate is put back at the start of the next turn, `reset`).
+    if (t.cone !== undefined && !(isInt(t.cone) && t.cone > 0 && t.cone % 5 === 0)) sub('`cone` must be the length of a Cone in feet, a multiple of 5');
+    if (t.cone !== undefined && t.area !== undefined) sub('a trigger has an `area` or a `cone`, not both');
+    if (t.cone !== undefined && t.effects === undefined) sub('a `cone` needs effects to run in it');
+    if (t.calm !== undefined && t.calm !== true) sub('`calm` is true or left out');
+    if (t.calm && t.effects !== undefined) sub('a `calm` trigger only puts the object back: it has no effects');
+    if (t.on === 'turn' && t.to === undefined && t.effects === undefined) sub('needs effects or a state to go to');
+    if (t.effects !== undefined) { const seen = lintSteps(t.effects, sub, { manual: false, diceTimesOk: true }); manual ||= seen.manual; if (seen.counter) sub('a `counter` step is for a spell cast as a Reaction to a spell being cast'); }
     if (t.effects === undefined && t.to === undefined) sub('needs effects or a state to go to');
   }
   if (!Array.isArray(e.use)) return say('needs a `use` list (it may be empty)');
@@ -2172,7 +2192,7 @@ function lintObject(e, say) {
     if (!USE_TIMES.includes(u.time)) sub(`time must be one of ${USE_TIMES.join(', ')}`);
     if (u.key !== undefined && typeof u.key !== 'boolean') sub('key must be true or false');
     if (u.check !== undefined) lintCheck(u.check, sub);
-    if (u.effects !== undefined) { const seen = lintSteps(u.effects, sub); manual ||= seen.manual; if (seen.counter) sub('a `counter` step is for a spell cast as a Reaction to a spell being cast'); }
+    if (u.effects !== undefined) { const seen = lintSteps(u.effects, sub, { manual: false, diceTimesOk: true }); manual ||= seen.manual; if (seen.counter) sub('a `counter` step is for a spell cast as a Reaction to a spell being cast'); }
     if (u.to === undefined && u.effects === undefined) sub('needs effects or a state to go to');
   }
   if (e.tier === 'auto' && manual) say('marked auto but contains a manual step');
@@ -4237,7 +4257,7 @@ const SHAPES = {
   monsters: { what: 'a monster', keys: ['id', 'name', 'source', 'size', 'type', 'cr', 'xp', 'pb', 'ac', 'hp', 'speed', 'senses', 'abilities', 'initiative', 'languages', 'skills', 'resist', 'vulnerable', 'immune', 'conditionImmune', 'saves', 'hover', 'mount', 'traits', 'actions', 'legendary', 'tier', 'checked', 'text'] },
   items: { what: 'an item', keys: ['id', 'name', 'category', 'rarity', 'attune', 'wear', 'base', 'bonus', 'damageType', 'properties', 'trained', 'mithral', 'grants', 'variant', 'charges', 'activate', 'tier', 'source', 'checked', 'text'] },
   feats: { what: 'a feat', keys: ['id', 'name', 'category', 'prerequisite', 'repeatable', 'tier', 'source', 'checked', 'text', 'increase', 'proficiencies', 'spellPick', 'grants'] },
-  objects: { what: 'an object', keys: ['id', 'name', 'kind', 'source', 'tier', 'checked', 'text', 'states', 'initial', 'use', 'triggers', 'find', 'dc', 'connects', 'magic', 'hp', 'breaks', 'size', 'loose'] },
+  objects: { what: 'an object', keys: ['id', 'name', 'kind', 'source', 'tier', 'checked', 'text', 'states', 'initial', 'use', 'triggers', 'find', 'dc', 'connects', 'magic', 'hp', 'breaks', 'size', 'loose', 'reset'] },
   weapons: { what: 'a weapon', keys: ['id', 'name', 'category', 'kind', 'damage', 'type', 'properties', 'mastery', 'range', 'versatile', 'ammo', 'twoHandedUnlessMounted', 'weight', 'cost', 'source', 'checked'] },
   armour: { what: 'armour', keys: ['id', 'name', 'category', 'ac', 'dex', 'stealth', 'strength', 'weight', 'cost', 'source', 'checked'] },
   // A subclass of an SRD class (docs/specs/homebrew-subclasses.md, Decision 2): what an SRD class's `subclass` holds, with the class it belongs to.
@@ -4299,7 +4319,8 @@ const SHAPES = {
   light: { what: 'light', keys: ['bright', 'dim'] },
   objectDc: { what: 'DCs', keys: ['save', 'find'] },
   find: { what: '`find`', keys: ['to'] },
-  trigger: { what: 'a trigger', keys: ['on', 'from', 'to', 'feet', 'who', 'area', 'effects'] },
+  trigger: { what: 'a trigger', keys: ['on', 'from', 'to', 'feet', 'who', 'area', 'cone', 'calm', 'effects'] },
+  reset: { what: '`reset`', keys: ['from', 'to', 'times'] },
   use: { what: 'a use', keys: ['id', 'name', 'from', 'to', 'time', 'key', 'check', 'effects'] },
   check: { what: 'a check', keys: ['ability', 'skill', 'tool', 'dc'] },
   activate: { what: 'an item use', keys: ['name', 'time', 'cost', 'consumed', 'spell', 'level', 'upTo', 'self', 'dc', 'effects'] },
@@ -4348,7 +4369,7 @@ const CHILD = {
   legendaryOption: { target: 'target', effects: 'steps', move: 'legendaryMove' },
   items: { attune: 'attune', base: 'base', charges: 'charges', grants: 'grants', activate: 'activate[]' },
   feats: { prerequisite: 'prerequisite', increase: 'increase', proficiencies: 'proficiencies', spellPick: 'spellPick', grants: 'grants' },
-  objects: { states: 'states', find: 'find', dc: 'objectDc', triggers: 'trigger[]', use: 'use[]' },
+  objects: { states: 'states', find: 'find', dc: 'objectDc', reset: 'reset', triggers: 'trigger[]', use: 'use[]' },
   subclasses: { spells: 'spellMap', features: 'feature[]' },
   species: { features: 'speciesFeature[]', lineage: 'lineage' },
   lineage: { options: 'lineageOption[]' },
@@ -4493,7 +4514,7 @@ export const HOMEBREW_RANGES = Object.freeze({
   'items.bonus': [1, 3], 'charges.max': [1, 50], 'activate.cost': [1, 20], 'activate.dc': [5, 30], 'activate.level': [1, 9], 'activate.upTo': [1, 9],
   'increase.max': [20, 30], 'increase.points': [1, 2], 'prerequisite.level': [1, 20], 'proficiencies.n': [1, 5], 'spellPick.cantrips': [0, 4], 'spellPick.level1': [0, 2],
   'grants.armouredAc': [0, 10], 'grants.bareAc': [0, 10], 'grants.rangedAttack': [0, 10], 'aura.range': [5, 100],
-  'light.bright': [0, 100], 'light.dim': [0, 100], 'dc.save': [1, 50], 'dc.find': [1, 50], 'check.dc': [1, 50], 'trigger.feet': [5, 100], 'trigger.area': [5, 100],
+  'light.bright': [0, 100], 'light.dim': [0, 100], 'dc.save': [1, 50], 'dc.find': [1, 50], 'check.dc': [1, 50], 'trigger.feet': [5, 100], 'trigger.area': [5, 100], 'trigger.cone': [5, 30], 'reset.times': [1, 6],
   'weapons.range': [1, 1200], 'weapons.weight': [0, 40, 16], 'weapons.cost': [0, 3000], 'armour.ac': [1, 20], 'armour.dex': [0, 10], 'armour.strength': [1, 30],
   'armour.weight': [0, 130, 16], 'armour.cost': [0, 3000],
   // a subclass's features: a subclass comes at class level 3 (SRD 5.2), and `uses.max` may be a number or an amount (`max.*`)
@@ -4813,7 +4834,7 @@ export const HOMEBREW_TYPES = Object.freeze({
   monsters: { id: 's', name: 's', source: 's', size: 's', type: 's', cr: 'n', xp: 'i', pb: 'i', ac: 'i', hp: 'i', speed: 'o', senses: 'o', abilities: 'o', initiative: 'i', languages: 's[]', skills: 'o', resist: 's[]', vulnerable: 's[]', immune: 's[]', conditionImmune: 's[]', saves: 'o', hover: '?', mount: 's', traits: 'a', actions: 'a', legendary: 'o', tier: 's', checked: 'b', text: 's' },
   items: { id: 's', name: 's', category: 's', rarity: 's', attune: 'b|o', wear: 's', base: 'o', bonus: 'i', damageType: 's', properties: 's[]', trained: 'b', mithral: 'b', grants: 'o', variant: 's', charges: 'o', activate: 'a', tier: 's', source: 's', checked: 'b', text: 's' },
   feats: { id: 's', name: 's', category: 's', prerequisite: 'o', repeatable: 's|b', tier: 's', source: 's', checked: 'b', text: 's', increase: 'o', proficiencies: 'o', spellPick: 'o', grants: 'o' },
-  objects: { id: 's', name: 's', kind: 's', source: 's', tier: 's', checked: 'b', text: 's', states: 'o', initial: 's', use: 'a', triggers: 'a', find: 'o', dc: 'o', connects: 'b', magic: 'b', hp: 'i', breaks: 's', size: 's', loose: 'b' },
+  objects: { id: 's', name: 's', kind: 's', source: 's', tier: 's', checked: 'b', text: 's', states: 'o', initial: 's', use: 'a', triggers: 'a', find: 'o', dc: 'o', connects: 'b', magic: 'b', hp: 'i', breaks: 's', size: 's', loose: 'b', reset: 'o' },
   weapons: { id: 's', name: 's', category: 's', kind: 's', damage: 'd', type: 's', properties: 's[]', mastery: 's', range: 'i[]', versatile: 'd', ammo: 's', twoHandedUnlessMounted: '?', weight: 'n', cost: 's|i', source: 's', checked: 'b' },
   armour: { id: 's', name: 's', category: 's', ac: 'i', dex: 'i|s', stealth: 's', strength: 'i', weight: 'n', cost: 's|i', source: 's', checked: 'b' },
   subclasses: { id: 's', name: 's', class: 's', source: 's', checked: 'b', text: 's', spells: 'o', features: 'a', dmNotes: 's' },
@@ -4872,7 +4893,8 @@ export const HOMEBREW_TYPES = Object.freeze({
   light: { bright: 'i', dim: 'i' },
   objectDc: { save: 'i', find: 'i' },
   find: { to: 's' },
-  trigger: { on: 's', from: 's[]', to: 's', feet: 'i', who: 's', area: 'i', effects: 'a' },
+  trigger: { on: 's', from: 's[]', to: 's', feet: 'i', who: 's', area: 'i', cone: 'i', calm: 'b', effects: 'a' },
+  reset: { from: 's', to: 's', times: 'i' },
   use: { id: 'id', name: 's', from: 's[]', to: 's', time: 's', key: 'b', check: 'o', effects: 'a' },
   check: { ability: 's', skill: 's', tool: 'id', dc: 'i' },
   activate: { name: 's', time: 's', cost: 'i', consumed: 'b', spell: 'id', level: 'i', upTo: 'i', self: 'b', dc: 'i', effects: 'a' },
@@ -4895,7 +4917,7 @@ export const HOMEBREW_TYPES = Object.freeze({
   states: { '*': 'o' }, 'trait[]': { '*': 'o' }, 'monsterCastGroup[]': { '*': 'o' }, 'phase[]': { '*': 'o' }, 'legendaryOption[]': { '*': 'o' }, 'action[]': { '*': 'o' }, 'modifier[]': { '*': 'o' }, 'trigger[]': { '*': 'o' }, 'use[]': { '*': 'o' }, 'activate[]': { '*': 'o' }, 'attackEntry[]': { '*': 'o' }, 'feature[]': { '*': 'o' }, 'option[]': { '*': 'o' }, 'speciesFeature[]': { '*': 'o' }, 'speciesOption[]': { '*': 'o' }, 'lineageOption[]': { '*': 'o' },
   'step.attack': { attack: 's', kind: 's', bonus: 'i', advantageIf: 's[]', onHit: 'a', onMiss: 'a' },
   'step.save': { save: 's', dc: 'i', around: 'i', half: 'b', advantageIf: 's[]', types: 'o', onFail: 'a', onSuccess: 'a' },
-  'step.damage': { damage: 'd', type: 's', times: 'i', onZero: 'a', onKill: 'a', withHit: 'b' },
+  'step.damage': { damage: 'd', type: 's', times: 'i|d', onZero: 'a', onKill: 'a', withHit: 'b' },
   'step.heal': { heal: 'd|o', addMod: 'b', atLeast: 'i' }, 'step.maxHp': { maxHp: 'o' }, 'step.abilityDrop': { abilityDrop: 'o' }, 'step.tempHp': { tempHp: 'd', addMod: 'b', atLeast: 'i' },
   'step.condition': { condition: 's', ends: 'o', escape: 'i|o', largest: 's', holds: 'i', escapeDis: 'b', whileHeld: 'b', whileIn: 'b', cureSave: 's' }, 'step.modifier': { modifier: 'o', ends: 'o', to: 's', whileCond: 's' },
   'step.move': { move: 'i|s', dir: 's', largest: 's', reaction: 'b' }, 'step.fall': { fall: 'i|s' }, 'step.set': { set: 's', of: 's', from: 's' }, 'step.reveal': { reveal: 's' }, 'step.resource': { resource: 's' },

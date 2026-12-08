@@ -1881,7 +1881,16 @@ export const monsters = [
         id: "spellcasting",
         name: "Spellcasting",
         modifiers: [],
-        text: "Charisma, spell save DC 15, no Material components. At will: Disguise Self, Etherealness. 1 a day each: Dream, Hypnotic Pattern. The DM casts these."
+        cast: {
+          ability: "cha",
+          dc: 15,
+          groups: [
+            { spells: ["disguise-self", "etherealness"], atWill: true },
+            { spells: ["dream"], day: 1 },
+            { spells: ["hypnotic-pattern"], day: 1 }
+          ]
+        },
+        text: "Charisma, spell save DC 15, no Material components. At will: Disguise Self, Etherealness. 1 a day each: Dream, Hypnotic Pattern. The engine casts these when the DM names one."
       }
     ],
     actions: [
@@ -2812,7 +2821,17 @@ export const monsters = [
         id: "spellcasting",
         name: "Spellcasting",
         modifiers: [],
-        text: "Charisma, spell save DC 13, no Material components. At will: Disguise Self (can appear as a Large or Medium biped), Minor Illusion. 1 a day each: Geas, Major Image, Scrying. The DM casts these."
+        cast: {
+          ability: "cha",
+          dc: 13,
+          groups: [
+            { spells: ["disguise-self", "minor-illusion"], atWill: true },
+            { spells: ["geas"], day: 1 },
+            { spells: ["major-image"], day: 1 },
+            { spells: ["scrying"], day: 1 }
+          ]
+        },
+        text: "Charisma, spell save DC 13, no Material components. At will: Disguise Self, Minor Illusion. 1 a day each: Geas, Major Image, Scrying. Disguise Self can make it look like a Large or Medium biped: the DM keeps to that. The engine casts these when the DM names one."
       },
       {
         id: "leap",
@@ -3027,7 +3046,22 @@ export const monsters = [
         id: "spellcasting",
         name: "Spellcasting",
         modifiers: [],
-        text: "Intelligence, spell save DC 20. At will: Detect Magic, Detect Thoughts, Dispel Magic, Fireball (level 5), Invisibility, Lightning Bolt (level 5), Mage Hand, Prestidigitation. 2 a day each: Animate Dead, Dimension Door, Plane Shift. 1 a day each: Chain Lightning, Finger of Death, Power Word Kill, Scrying. The DM casts these."
+        cast: {
+          ability: "int",
+          dc: 20,
+          groups: [
+            { spells: ["detect-magic", "detect-thoughts", "dispel-magic", "invisibility", "mage-hand", "prestidigitation"], atWill: true },
+            { spells: ["fireball", "lightning-bolt"], atWill: true, level: 5 },
+            { spells: ["animate-dead"], day: 2 },
+            { spells: ["dimension-door"], day: 2 },
+            { spells: ["plane-shift"], day: 2 },
+            { spells: ["chain-lightning"], day: 1 },
+            { spells: ["finger-of-death"], day: 1 },
+            { spells: ["power-word-kill"], day: 1 },
+            { spells: ["scrying"], day: 1 }
+          ]
+        },
+        text: "Intelligence, spell save DC 20. At will: Detect Magic, Detect Thoughts, Dispel Magic, Invisibility, Mage Hand, Prestidigitation, Fireball (level 5), Lightning Bolt (level 5). 2 a day each: Animate Dead, Dimension Door, Plane Shift. 1 a day each: Chain Lightning, Finger of Death, Power Word Kill, Scrying. The engine casts these when the DM names one."
       },
       {
         id: "protective-magic",
@@ -3368,7 +3402,18 @@ export const monsters = [
         id: "spellcasting",
         name: "Spellcasting",
         modifiers: [],
-        text: "Intelligence, spell save DC 14, no Material components. At will: Detect Magic, Light, Mage Armor (included in AC), Mage Hand, Prestidigitation. 2 a day each: Fireball (level 4), Invisibility. 1 a day each: Cone of Cold, Fly. The DM casts these."
+        cast: {
+          ability: "int",
+          dc: 14,
+          groups: [
+            { spells: ["detect-magic", "light", "mage-armor", "mage-hand", "prestidigitation"], atWill: true },
+            { spells: ["fireball"], day: 2, level: 4 },
+            { spells: ["invisibility"], day: 2 },
+            { spells: ["cone-of-cold"], day: 1 },
+            { spells: ["fly"], day: 1 }
+          ]
+        },
+        text: "Intelligence, spell save DC 14, no Material components. At will: Detect Magic, Light, Mage Armor, Mage Hand, Prestidigitation. 2 a day each: Fireball (level 4), Invisibility. 1 a day each: Cone of Cold, Fly. Mage Armor is already counted in its Armor Class, so the DM does not cast it. The engine casts these when the DM names one."
       },
       {
         id: "misty-step",
@@ -4998,7 +5043,18 @@ export const monsters = [
         id: "spellcasting",
         name: "Spellcasting",
         modifiers: [],
-        text: "Wisdom, spell save DC 17, +9 to hit with spell attacks, no Material components. At will: Dispel Magic, Thaumaturgy. 1 a day each: Animate Dead, Harm, Insect Plague (level 7). The DM casts these."
+        cast: {
+          ability: "wis",
+          dc: 17,
+          attack: 9,
+          groups: [
+            { spells: ["dispel-magic", "thaumaturgy"], atWill: true },
+            { spells: ["animate-dead"], day: 1 },
+            { spells: ["harm"], day: 1 },
+            { spells: ["insect-plague"], day: 1, level: 7 }
+          ]
+        },
+        text: "Wisdom, spell save DC 17, +9 to hit with spells, no Material components. At will: Dispel Magic, Thaumaturgy. 1 a day each: Animate Dead, Harm, Insect Plague (level 7). The engine casts these when the DM names one."
       },
       {
         id: "whirlwind-of-sand",
@@ -5344,7 +5400,17 @@ export const monsters = [
         id: "spellcasting",
         name: "Spellcasting",
         modifiers: [],
-        text: "Intelligence, spell save DC 14, no Material components. At will: Detect Magic, Etherealness, Magic Missile (level 4). 2 a day each: Phantasmal Killer, Plane Shift (self only). The DM casts these."
+        cast: {
+          ability: "int",
+          dc: 14,
+          groups: [
+            { spells: ["detect-magic", "etherealness"], atWill: true },
+            { spells: ["magic-missile"], atWill: true, level: 4 },
+            { spells: ["phantasmal-killer"], day: 2 },
+            { spells: ["plane-shift"], day: 2, self: true }
+          ]
+        },
+        text: "Intelligence, spell save DC 14, no Material components. At will: Detect Magic, Etherealness, Magic Missile (level 4). 2 a day each: Phantasmal Killer, Plane Shift (self only). The engine casts these when the DM names one."
       },
       {
         id: "shape-shift",
@@ -5876,7 +5942,17 @@ export const monsters = [
         id: "spellcasting",
         name: "Spellcasting",
         modifiers: [],
-        text: "Charisma, spell save DC 13, no Material components. 1 a day each: Charm Person (level 2), Darkness, Gaseous Form, Sleep. The DM casts these."
+        cast: {
+          ability: "cha",
+          dc: 13,
+          groups: [
+            { spells: ["charm-person"], day: 1, level: 2 },
+            { spells: ["darkness"], day: 1 },
+            { spells: ["gaseous-form"], day: 1 },
+            { spells: ["sleep"], day: 1 }
+          ]
+        },
+        text: "Charisma, spell save DC 13, no Material components. 1 a day each: Charm Person (level 2), Darkness, Gaseous Form, Sleep. The engine casts these when the DM names one."
       },
       {
         id: "invisibility",

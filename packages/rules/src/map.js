@@ -252,6 +252,10 @@ export function lintMap(doc, extra = []) {
       const g = o.outlined;
       if (!(g && typeof g === 'object' && !Array.isArray(g) && (g.colour === undefined || text(g.colour)) && Number.isInteger(g.dim) && g.dim >= 5 && Array.isArray(g.fx) && g.fx.length >= 1 && g.fx.every(text))) bad.push(`Object "${o.id}" has an outline record that is not well formed.`);
     }
+    // #1523: `aim` is the hex a thing that breathes a Cone (a trigger with `cone`) faces, on its level; `fired` is how many times a trap that resets only so many times has gone off (engine/movement.js `goOff`).
+    if (o.aim !== undefined && !(o.aim && Number.isInteger(o.aim.q) && Number.isInteger(o.aim.r) && level.tiles[col(o.aim)])) bad.push(`Object "${o.id}" has an aim that is not a ${G.word.one} of its level.`);
+    if (o.aim !== undefined && !(def.triggers ?? []).some((x) => x.cone !== undefined)) bad.push(`Object "${o.id}" has an aim, and its kind has no Cone to aim.`);
+    if (o.fired !== undefined && !(Number.isInteger(o.fired) && o.fired >= 0)) bad.push(`Object "${o.id}" has a count of times gone off that is not a whole number.`);
     for (const f of ['loose', 'held', 'magical']) if (o[f] !== undefined && typeof o[f] !== 'boolean') bad.push(`Object "${o.id}" has a ${f} that is not true or false.`);
     if (o.size !== undefined && !OBJECT_SIZES.includes(o.size)) bad.push(`Object "${o.id}" has a size that is not one of ${OBJECT_SIZES.join(', ')}.`);
     if (o.dc !== undefined && !(o.dc && typeof o.dc === 'object' && Object.values(o.dc).every((n) => Number.isInteger(n) && n > 0 && n <= 40))) bad.push(`Object "${o.id}" has DCs that are not whole numbers.`);

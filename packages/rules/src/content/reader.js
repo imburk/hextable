@@ -1338,7 +1338,11 @@ export const STEP_SENTENCES = {
     const type = st.type === 'chosen' ? 'damage of the chosen type' : DAMAGE_TYPES.includes(st.type) ? `${st.type} damage` : 'damage of an unreadable type';
     if (st.type !== 'chosen' && !DAMAGE_TYPES.includes(st.type)) this.bad(`Step ${at}: the damage type is not one the engine knows.`);
     let times = '';
-    if (st.times !== undefined) { if (isInt(st.times) && st.times > 0) { this.num(`${at}.times`, st.times, 'rolls'); if (st.times > 1) times = `, rolled ${st.times} times and added up`; } else this.bad(`Step ${at}: \`times\` is not a positive whole number.`); }
+    if (st.times !== undefined) {
+      if (isInt(st.times) && st.times > 0) { this.num(`${at}.times`, st.times, 'rolls'); if (st.times > 1) times = `, rolled ${st.times} times and added up`; }
+      else if (this.obj && typeof st.times === 'string' && /^[1-9]\d*d[1-9]\d*$/.test(st.times)) { this.num(`${at}.times`, st.times, 'dice'); times = `, rolled as many times as the dice ${st.times} show (the dice are rolled once, each time the object goes off, before any save; each roll is its own, and they are added up)`; }
+      else this.bad(`Step ${at}: \`times\` is not a positive whole number${this.obj ? ' or plain dice like 1d3' : ''}.`);
+    }
     say(`${Who} takes ${dmg ?? '(unreadable dice)'}${this.plusMod(st)} ${type}${times}.${o.afterDamage ? ' It lands together with the damage before it, as one instance of damage.' : ''}${st.withHit === true ? ' It is rolled with the damage of the attack that was hit, as one more part of it, and its dice are doubled on a Critical Hit.' : ''}`);
     if (st.onZero !== undefined) { this.line('If this damage drops it to 0 Hit Points:', depth); this.steps(st.onZero, `${at}.onZero`, depth + 1, this.it()); }
     if (st.onKill !== undefined) { this.line('If this damage kills it:', depth); this.steps(st.onKill, `${at}.onKill`, depth + 1, this.it()); }
@@ -3990,14 +3994,15 @@ export const ARMOUR_FIELDS = {
   id: 'skip', name: 'skip', source: 'skip', category: 'header', ac: 'fAc', dex: 'fDex', strength: 'fStrength', stealth: 'fStealth', weight: 'fWeight', cost: 'fCost', checked: 'fChecked',
 };
 export const OBJECT_FIELDS = {
-  id: 'skip', name: 'skip', source: 'skip', text: 'skip', kind: 'header', states: 'fStates', initial: 'fInitial', use: 'fUses', triggers: 'fTriggers', find: 'fFind', dc: 'fDc', connects: 'fConnects', magic: 'fMagic', hp: 'fHp', breaks: 'fBreaks', size: 'fSize', loose: 'fLoose',
+  id: 'skip', name: 'skip', source: 'skip', text: 'skip', kind: 'header', states: 'fStates', initial: 'fInitial', use: 'fUses', triggers: 'fTriggers', find: 'fFind', dc: 'fDc', connects: 'fConnects', magic: 'fMagic', reset: 'fReset', hp: 'fHp', breaks: 'fBreaks', size: 'fSize', loose: 'fLoose',
   tier: 'fTier', checked: 'fChecked',
 };
 export const STATE_FIELDS = ['name', 'blocks', 'hidden', 'light'];
 export const LIGHT_FIELDS = ['bright', 'dim'];
 export const USE_FIELDS = ['id', 'name', 'from', 'to', 'time', 'key', 'check', 'effects'];
 export const CHECK_FIELDS = ['ability', 'skill', 'tool', 'dc'];
-export const TRIGGER_FIELDS = ['on', 'from', 'to', 'feet', 'who', 'area', 'effects'];
+export const TRIGGER_FIELDS = ['on', 'from', 'to', 'feet', 'who', 'area', 'cone', 'calm', 'effects'];
+export const RESET_FIELDS = ['from', 'to', 'times'];
 export const OBJECT_DC_FIELDS = ['save', 'find'];
 export const FIND_FIELDS = ['to'];
 export const WEAPON_CATEGORY_WORDS = { simple: 'a simple', martial: 'a martial' };
@@ -4017,6 +4022,7 @@ export const TRIGGER_ON_WORDS = {
   enter: (t) => 'a creature standing on the ground steps into its hex from outside it',
   leave: (t) => 'a creature standing on the ground steps out of its hex',
   near: (t) => `a creature standing on the ground comes within ${isInt(t.feet) ? t.feet : '?'} feet of it, from farther away`,
+  turn: (t) => 'a creature that is standing in its hex starts its turn in a fight',
 };
 export const OBJECT_TIER_WORDS = {
   auto: 'Tier: auto. The engine runs all of this.',
@@ -4364,7 +4370,7 @@ class ObjectReading extends Reading {
     const at = `triggers.${i}`;
     if (!isObj(t)) { this.bad(`${at} is not a trigger.`); return this.line('(A trigger the reader cannot read.)'); }
     this.odd(t, TRIGGER_FIELDS, `Trigger ${i + 1}`);
-    if (!Object.hasOwn(TRIGGER_ON_WORDS, t.on)) this.bad(`${at}.on is not enter, leave or near.`);
+    if (!Object.hasOwn(TRIGGER_ON_WORDS, t.on)) this.bad(`${at}.on is not enter, leave, near or turn.`);
     if (t.on === 'near') { if (isInt(t.feet)) this.num(`${at}.feet`, t.feet, 'feet'); else this.bad(`${at}.feet is not feet.`); }
     if (t.who !== undefined && t.who !== 'any' && t.who !== 'party') this.bad(`${at}.who is any or party.`);
     if (t.to !== undefined && !this.states.includes(t.to)) this.bad(`${at}.to is not one of its states.`);
@@ -4372,11 +4378,16 @@ class ObjectReading extends Reading {
     this.line(`Trigger ${i + 1}: when ${Object.hasOwn(TRIGGER_ON_WORDS, t.on) ? TRIGGER_ON_WORDS[t.on](t) : 'something the reader cannot read happens'}, while it is in ${this.stateList(t.from)}${t.who === 'party' ? ', and only for a creature on the party\'s side' : ', whichever side the creature is on'}.`);
     if (t.to !== undefined && this.states.includes(t.to)) this.line(`It goes to ${this.stateWord(t.to)}.`, 1);
     if (t.area !== undefined) { if (isInt(t.area)) this.num(`${at}.area`, t.area, 'feet'); else this.bad(`${at}.area is not feet.`); }
+    if (t.cone !== undefined) { if (isInt(t.cone)) this.num(`${at}.cone`, t.cone, 'feet'); else this.bad(`${at}.cone is not feet.`); if (t.area !== undefined) this.bad(`${at} has an area and a cone, not both.`); }
+    if (t.calm !== undefined) { if (t.calm !== true) this.bad(`${at}.calm is true or left out.`); else this.line('It only matters while no fight is on: in a fight the object is put back by its reset, at the start of the next turn. Outside a fight a creature leaving puts it back, unless it has already gone off as often as its reset allows.', 1); }
     if (t.effects !== undefined) {
       if (!Array.isArray(t.effects) || !t.effects.length) return this.bad(`${at}.effects is not a list of steps.`);
-      const area = isInt(t.area);
-      this.line(`The creature's walk ends where it stands, and the table is told it was set off. Its steps run, from the object, on ${area ? `every living creature within ${t.area} feet of the object, on its level (the one that set it off too, if it is that close)${plainDamage(t.effects) ? '; damage rolled by a step that is not under an attack is rolled once and shared by all of them' : ''}` : 'the creature that set it off'}:`, 1);
-      this.stepsFor(t.effects, `${at}.effects`, area ? 'each creature in the area' : 'the creature that set it off', 2);
+      const area = isInt(t.area), cone = isInt(t.cone), shared = plainDamage(t.effects) ? '; damage rolled by a step that is not under an attack is rolled once and shared by all of them' : '';
+      const reach = area ? `every living creature within ${t.area} feet of the object, on its level (the one that set it off too, if it is that close)${shared}`
+        : cone ? `the creature that set it off and every creature the party knows of in a ${t.cone}-foot Cone that starts at the object and points at the hex the placed object faces (\`aim\`, set by the DM on the map)${shared}. A creature in the Cone that the party does not know of is left out and the DM alone is told. With no \`aim\` on the placed object the Cone has no direction: the steps run on the creature that set it off alone, and the DM adds the rest`
+        : 'the creature that set it off';
+      this.line(`${t.on === 'turn' ? 'The table is told it was set off.' : 'The creature\'s walk ends where it stands, and the table is told it was set off.'} Its steps run, from the object, on ${reach}:`, 1);
+      this.stepsFor(t.effects, `${at}.effects`, area || cone ? 'each creature in the area' : 'the creature that set it off', 2);
     } else {
       if (t.area !== undefined) this.line('It has an area but no steps: the area is not used.', 1);
       if (t.to === undefined) this.bad(`${at} goes to a state or has steps.`); else this.line('With no steps, nobody is told and the creature\'s walk goes on.', 1);
@@ -4412,6 +4423,17 @@ class ObjectReading extends Reading {
     if (m === undefined) return;
     if (typeof m !== 'boolean') return this.bad('`magic` is true or false.');
     if (m) this.line('It is magical: a saving throw one of its steps forces counts as against a magical effect, so a creature with Magic Resistance has Advantage on it.');
+  }
+  // #1523: `reset: { from, to, times? }`: a trap that comes back at the start of the next turn of a fight (engine/movement.js `plates`).
+  fReset() {
+    const r = this.def.reset;
+    if (r === undefined) return;
+    if (!isObj(r)) return this.bad('`reset` is not { from, to, times }.');
+    this.odd(r, RESET_FIELDS, 'The reset');
+    if (!this.states.includes(r.from) || !this.states.includes(r.to) || r.from === r.to) return this.bad('`reset.from` and `reset.to` are not two of its states.');
+    let only = '';
+    if (r.times !== undefined) { if (isInt(r.times) && r.times >= 1 && r.times <= 6) { this.num('reset.times', r.times, 'times'); only = `, if it has gone off fewer than ${r.times} times (the engine counts each time a trigger with steps goes off, on the placed object; one that has gone off ${r.times} times stays as it is)`; } else this.bad('`reset.times` is a whole number from 1 to 6.'); }
+    this.line(`In a fight, at the start of each creature's turn, it goes from ${this.stateWord(r.from)} back to ${this.stateWord(r.to)}${only}. ${Array.isArray(this.def.triggers) && this.def.triggers.some((x) => isObj(x) && x.on === 'turn') ? 'Then a trigger `turn` goes off for a creature that starts its turn in its hex.' : ''}`.trim());
   }
   fHp() {
     const h = this.def.hp;
