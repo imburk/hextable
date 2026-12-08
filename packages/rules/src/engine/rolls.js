@@ -226,10 +226,11 @@ export function d20(s, e, luck = null) {
 // names each; `always` takes the lower one. The new die is rolled from the game's seed (a Halfling's Luck applies to it) and stands: the offer is not made again for it. Where the action cannot stop
 // the roll stands and the DM is told (a `manual` note). `r` is the d20s as rolled, `[r1, r2 | null]`; returns the new `[r1, r2]` and what changed, or null (the caller keeps its roll).
 // `free`: under `ask` offer it on any roll though nothing fails (Initiative has no DC; `always` then does nothing). `any`: offer it whatever the roll (a check whose result the player is not told; `always` then asks). `kind`: 'attack' | 'save' | 'check' | 'initiative'. `total`: the roll's total as it stands, for the words of the question. `fails`: whether it would fail; `could`: whether a new roll could still succeed (`always` does not spend it on one that cannot). `luck`: the caller's list for Luck.
+// `hush` (#1514, DEBT T259 (2); hitspells.js `strikeWall`): the question belongs to a strike at a wall panel players are not sent, so it is marked `hush` and the table is not told to wait on it (view-events.js `viewPrompt`).
 // `pair` (#1371; a Search by a creature that holds a mark to find a creature by, `abilityCheck` with `what.find`), `{ why: [names] }`: the roll itself is plain (`mode: 'normal'`) and `r[1]` is the second d20 its creature
 // rolled, which counts only against a creature it has Advantage to find. Either may be rerolled, as the two d20s of a roll with Advantage may (the same two options, `heroic-inspiration:0` and `:1`), and each option's name
 // says which it is: the name is all a player's client is sent of it, and it names the effect (`why`, which the check's event tells too) and never a creature. `always` rerolls the roll's own d20, the one a failure hangs on.
-export function inspireReroll(s, e, ev, { kind, r, mode, total, fails, could = true, luck = null, any = false, free = false, pair = null }) {
+export function inspireReroll(s, e, ev, { kind, r, mode, total, fails, could = true, luck = null, any = false, free = false, pair = null, hush = false }) {
   if (!e?.inspired || e.object || e.dead) return null;
   const rx = reactionsOf(e).find((x) => x.id === INSPIRATION);
   let how = rx ? instruction(e, rx, s) : 'never';
@@ -244,7 +245,7 @@ export function inspireReroll(s, e, ev, { kind, r, mode, total, fails, could = t
   if (how === 'ask') {
     const said = pair ? [' (the check\'s own d20)', ` (the second d20, for ${pair.why.join(', ')}: it counts to find the marked creature)`] : ['', ''];
     const options = two ? [0, 1].map((i) => ({ reaction: `${INSPIRATION}:${i}`, name: `Reroll the ${r[i]}${said[i]}` })) : [{ reaction: INSPIRATION, name: `Reroll the ${r[0]}` }];
-    const q = { trigger: 'reroll', roll: kind, rolled: counted, total };
+    const q = { trigger: 'reroll', roll: kind, rolled: counted, total, ...(hush ? { hush: true } : {}) };
     const a = ownerOf(s, e) ? ask(s, e, q, options) : askDM(s, e, q, options);
     if (!a) {
       ev.push({ type: 'manual', actor: e.id, name: 'Heroic Inspiration', partial: true, text: `${e.name} has Heroic Inspiration and its instruction is to ask, but this roll cannot stop to ask. The roll stands; if it rerolls the die, the DM does it by hand and takes Heroic Inspiration off with inspire.` });

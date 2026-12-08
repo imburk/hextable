@@ -21,14 +21,14 @@ import { nodeIn, offWatcher, partyParked } from './view-places.js';
 // waits, but not on whom or for what, nor what action is waiting; and only when the party can
 // perceive what set it off (its creature and the waiting action's actor are known to the party),
 // so that a hidden creature's attack does not show itself by making the table wait. When the party
-// cannot, the asked player still gets the question and every other player null. Nothing waits:
+// cannot, the asked player still gets the question and every other player null; so it is for a question marked `hush` (#1514: asked by a strike at a wall panel players are not sent, engine/hitspells.js `strikeWall`). Nothing waits:
 // null. The DM has the whole record in the state (`pending`) and gets it here too.
 export function viewPrompt(state, viewer) {
   const p = state.pending;
   if (!p) return null;
   if (isDM(viewer)) return { n: p.n, ...structuredClone(p.ask), action: structuredClone(p.action) };
   const t = state.entities[p.ask.reactor];
-  if (!t || typeof viewer?.userId !== 'string' || ownerOf(state, t) !== viewer.userId) return !offWatcher(state, viewer) && perceived(state, p) ? { waiting: true } : null;
+  if (!t || typeof viewer?.userId !== 'string' || ownerOf(state, t) !== viewer.userId) return !offWatcher(state, viewer) && !p.ask?.hush && perceived(state, p) ? { waiting: true } : null;
   const q = p.ask, out = { n: p.n, reactor: t.id, trigger: q.trigger, options: q.options.map((o) => ({ ...pick(o, ['reaction', 'name', 'slots', 'ac', 'kind', 'ends', 'free']), ...(typeof o.against === 'string' && classify(state, o.against) !== 'hidden' ? { against: o.against } : {}) })) };
   if (typeof q.by === 'string' && classify(state, q.by) !== 'hidden') out.by = q.by;
   // A choice after the creature's own hit (docs/specs/on-hit.md, Decision 6): the target only where the party knows of it.

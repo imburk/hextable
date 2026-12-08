@@ -343,8 +343,8 @@ for (const sent of [false, true]) test(`a lit archer the party sees, warded by t
 // #1495 (2), the probe of a Reaction such a strike sets off. A wall is no creature, so none of the SRD's Reactions is set off by a strike at one: nothing is hit, damaged or targeted, no spell is cast and nobody leaves a
 // reach. The one question the strike asks is Heroic Inspiration's reroll (rolls.js `inspireReroll`; not a Reaction, but asked as one): the lit archer has it from the DM, with the instruction to ask, so the strike stops
 // to ask the DM on every attack roll, hit or miss. Played with the worlds differing in the panel as above, the DM rerolling a die or letting the roll stand: Pat is sent the same bytes, so nothing of the panel is told.
-// What Pat is sent is that the table waits (`prompt: { waiting: true }`: view-events.js `perceived` reads who acts, not what is struck), as for the same archer's attack at a creature the party does not know of:
-// DEBT T259 (2). No engine code was changed for it.
+// The question was first told to Pat as a wait (`prompt: { waiting: true }`: view-events.js `perceived` reads who acts, not what is struck; DEBT T259 (2)). Since #1514 the question is marked `hush` where it is asked
+// (hitspells.js `strikeWall`: the strike is one players are told nothing of) and `viewPrompt` sends no player a wait for it: Pat's prompt is null, as it is for a question a creature the party does not know of sets off.
 for (const take of ["heroic-inspiration:0", null]) test(`a lit archer with Heroic Inspiration (the DM is asked) shoots a wall panel in no hex the party is sent, and ${take ? "rerolls a die" : "lets the roll stand"}: struck and destroyed, or missed, Pat is sent the same`, () => {
   const res = twin({
     players: ["Pat"],
@@ -361,7 +361,8 @@ for (const take of ["heroic-inspiration:0", null]) test(`a lit archer with Heroi
   for (const world of [hidden, plain]) {
     assert.equal(world.w.known, true, "the party knows of the archer");
     assert.ok(world.w.asked?.trigger === "reroll" && world.w.asked.roll === "attack", "the strike stopped to ask, hit or miss");
-    assert.deepEqual(world.w.waits, { waiting: true }, "Pat is sent that the table waits, and no more");
+    assert.equal(world.w.waits, null, "Pat is sent no prompt: the question is the DM's alone");
+    assert.equal(world.w.asked.hush, true, "the question was marked");
     assert.equal(world.w.state.pending ?? null, null, "the question was answered");
     assert.deepEqual(world.w.pat, [], "Pat is sent no event of the strike");
   }
@@ -393,4 +394,35 @@ test("a lit archer the party sees, warded by the party's Sanctuary, destroys a w
     assert.deepEqual(world.w.pat, [{ type: "region", region: "vault", name: "The vault" }], "Pat is sent the region, and no other event");
     assert.ok(!JSON.stringify(world.raw.Pat).includes("made an attack roll"), "nor the roll's words anywhere");
   }
+});
+
+// #1514 (DEBT T259 (2)), against the table where the strike was never made. Pat is compared with a world in which the DM never has the archer shoot: where the strike is made the DM is asked (the archer's Heroic Inspiration, to
+// ask), answers (rerolling a die or leaving the roll), and the panel is struck and destroyed or missed; where it is not, the DM makes two changes in its place that tell players nothing (`reactions`, set to what it is), one
+// where the question is asked and one where it is answered. Pat is sent the same bytes in both, message for message: while the DM is asked, the update of the action that waits is the same (empty) as the other's, with no
+// `waiting` prompt (this twin fails with `hush` out: the prompt is then `{ waiting: true }`), and what the DM answers, and how the roll fell, is told to nobody. Nothing differs that players are sent; what differs is the DM's
+// own stream, and the state players are not sent (the archer's Heroic Inspiration, spent on a reroll; the panel).
+for (const [panel, hit] of [["struck and destroyed", true], ["missed", false]]) for (const take of ["heroic-inspiration:0", null]) test(`a lit archer with Heroic Inspiration (the DM is asked) shoots a wall panel in no hex the party is sent, ${panel}, the DM ${take ? "rerolling a die" : "letting the roll stand"}: Pat is sent the same as at the table where it was never made`, () => {
+  const strike = (w) => w.variant === "hidden";
+  const quiet = (w) => ({ type: "reactions", actor: byName(w, "Archer").id, set: { "heroic-inspiration": "ask" } });
+  const res = twin({
+    players: ["Pat"],
+    setup: (w) => { fieldU({ sight: "light" })(w); const a = byName(w, "Archer"); a.light = { bright: 5, dim: 5 }; w.must({ type: "inspire", actor: a.id, on: true }); w.must({ type: "reactions", actor: a.id, set: { "heroic-inspiration": "ask" } }); },
+    steps: [
+      (w) => { w.known = !unknown(w.state, byName(w, "Archer")); w.dmBefore = events(w, "dm").length; w.patBefore = events(w, "Pat").length; },
+      { by: "dm", act: (w) => (strike(w) ? { type: "hitWall", actor: byName(w, "Archer").id, at: { x: 20, y: 1 }, attack: "shortbow" } : quiet(w)) },
+      (w) => { w.asked = structuredClone(w.state.pending?.ask ?? null); w.say("Pat", { t: "sync" }); w.waits = w.raw.Pat.findLast((m) => m.state).state.prompt; },
+      { by: "dm", act: (w) => (strike(w) ? { type: "react", prompt: w.state.pending.n, take } : quiet(w)) },
+      (w) => { w.dm = events(w, "dm").slice(w.dmBefore); w.pat = events(w, "Pat").slice(w.patBefore); },
+    ],
+  }, { hide: panelU(hit), plain: () => {}, at: 0 });
+  const struck = res.hidden, never = res.plain;
+  assert.equal(struck.w.known, true, "the party knows of the archer");
+  assert.ok(struck.w.asked?.trigger === "reroll" && struck.w.asked.roll === "attack" && struck.w.asked.hush === true, "the strike stopped to ask the DM, and marked the question");
+  assert.equal(never.w.asked, null, "the other table never asked");
+  for (const world of [struck, never]) {
+    assert.equal(world.w.waits, null, "Pat is sent no prompt");
+    assert.equal(world.w.state.pending ?? null, null);
+    assert.deepEqual(world.w.pat, [], "Pat is sent no event");
+  }
+  assert.equal(struck.w.dm.find((e) => e.type === "attack").hit, hit, "the shot hit the panel, or missed it");
 });
