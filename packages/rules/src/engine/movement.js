@@ -12,7 +12,7 @@ import { CONTENT, TILES } from '../content/index.js';
 import { SIZES } from '../content/sizes.js';
 import { SIZES as SIZE_LIST } from '../content/schema.js';
 import { actTime, ARENA_RADIUS, ask, blocked, clear, control, current, ent, fail, fighters, fleetFree, fleetOf, hostile, inFight, less, living, mountOf, need, payAction, riderOf, spot, steering, turnBudget, unblocked, up } from './shared.js';
-import { lowFloorNote, circlesFor, windBinds, shellSeen, shellsFor, creatureType, airspace, aloft, flies, held, along, beyond, footingOf, dragBlocked, draggedBy, landingFits, pullFeet, riderLanding, below, carry, fitsOn, partnerOf, byMarch, KEEP_UP, peril, captureSlots, frameOf, presetSlots, SHAPES, slotPoint, slotsFor, validSlot, walkFace, feetLeft, findable, findDC, inItsFight, joinEncounter, lookAround, moveOptions, passedBy, NOTICE_FEET, objectName, objectZ, reveal, route, setObject, trailOf, unfollow, unhide, unknownTo, passes } from './world.js';
+import { lowFloorNote, circlesFor, windBinds, shellSeen, shellsFor, creatureType, airspace, aloft, flies, held, along, beyond, footingOf, dragBlocked, draggedBy, landingFits, pullFeet, riderLanding, below, carry, fitsOn, partnerOf, byMarch, KEEP_UP, peril, captureSlots, frameOf, presetSlots, SHAPES, slotPoint, slotsFor, validSlot, walkFace, feetLeft, findable, findDC, inItsFight, joinEncounter, lookAround, moveOptions, passedBy, NOTICE_FEET, objectName, objectZ, reveal, route, setObject, trailOf, unfollow, unhide, unknownTo, stopsPast, passes } from './world.js';
 import { abilityCheck, condition, passive } from './rolls.js';
 import { difficultAt, inShell, shellsOf, staleCharges } from '../terrain.js';
 import { endEffect } from '../durations.js';
@@ -303,8 +303,8 @@ function walk(s, e, reach, tk, ev, fighting, bud = s.encounter?.budget, unseen =
     const free = !living(s).some((o) => o.id !== e.id && o !== rider && key(o.pos) === k);
     // A walker that steps into the arena of a fight going on joins it there and stops, on a cell where nobody else stands. For one the party knows of that is not the party's, a creature the party
     // does not know of is not there (#1458, as its ways are laid out since #1456: world.js `unknownTo`): it joins on the cell where it would with that creature gone, and the DM is told of the
-    // shared space (`lookAround`, above). Asked only where somebody stands on the cell.
-    const joins = !!s.encounter && s.encounter.arena[col(step)] && (free || (() => { const blind = unknownTo(s, e); return !!blind && !living(s).some((o) => o.id !== e.id && o !== rider && key(o.pos) === k && !blind.has(o.id)); })());
+    // shared space (`lookAround`, above). Asked only where somebody stands on the cell. One the party does not know of joins only where nobody stands: its stop is the real map's (#1501, `stopsPast`).
+    const joins = !!s.encounter && s.encounter.arena[col(step)] && (free || (() => { const blind = stopsPast(unknownTo(s, e)); return !!blind && !living(s).some((o) => o.id !== e.id && o !== rider && key(o.pos) === k && !blind.has(o.id)); })());
     if (joins) { flush(); joinEncounter(s, e, ev); if (rider && !inFight(s, rider.id)) joinEncounter(s, rider, ev); break; }
     // The table's engage distance: the walker stops this far from the first enemy it has a clear line to. An enemy somewhere not seen stops nobody: the creature is asked (`unseenCreature`, #1449), so one
     // flying over a loft not revealed stops the walker as it does over bare ground.

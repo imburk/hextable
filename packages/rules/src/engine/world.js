@@ -44,19 +44,27 @@ export function dragExtra(g, t) {
 
 // ---------- forced moves and dragging ----------
 // The creatures a mover passes over as if they were not there (#1456): for a creature not of the party that the party knows of, the ids of the living creatures the party does not
-// know of; null for any other mover, or when there are none. The party's own already move on what the party knows (movement.js, `knownWays`), and a creature the party does not know
-// of moves on the real map (nothing of its move is sent). The party's view is worked out once for the lot.
+// know of; null for a party mover, or when there are none. The party's own already move on what the party knows (movement.js, `knownWays`); a creature the party does not know of, see
+// below (#1501). The party's view is worked out once for the lot.
 // A creature the party saw that took the Hide action is read as the party knows of it but for its hiding (#1486, DEBT T253 (3); rolls.js `onceRolled`, as ai.js `unseenPlanner` plans it): it shows itself
-// when it strikes, so where it walks is sent then, and a goblin that hid went round a creature the DM hid where it would stop. One unknown for another reason too moves on the real map, as before.
+// when it strikes, so where it walks is sent then, and a goblin that hid went round a creature the DM hid where it would stop. One unknown for another reason too moved on the real map until #1501.
 // It joins a fight going on where it steps into the arena whether or not one of them stands there (movement.js `walk`, #1458). What it drags is pulled past them by the creature that is moved (`passedOver`, #1461), unless the one that drags is the party's (`dragStep`).
+// A creature the party does not know of (#1501, DEBT T260 (2); the lead's ruling) moves as if the *other* creatures the party does not know of were not there, as one it knows of does: nothing of its walk is
+// sent while it is unknown, but once it comes into view players are sent its path, and a turn the real map made for a creature they know nothing of would tell of one. Its rider or mount and what it holds
+// are not among them (they go with it). Where it may stop is still the real map's (the lead's refinement): a stop in the same cell as another creature the party does not know of is no more seen by
+// players than that creature is, and two creatures sharing a space would break the rules for a note; so the set it hands back is marked as one for the ways only (`stopsPast`).
+const WAYS_ONLY = new WeakSet();
 export const unknownTo = (s, e) => {
   if (!e || e.side === 'party') return null;
   return withPartyView(s, () => {
-    if (onceRolled(s, e)) return null;
-    const out = new Set(living(s).filter((o) => o.id !== e.id && unknown(s, o)).map((o) => o.id));
+    const mine = onceRolled(s, e) ? new Set([partnerOf(s, e)?.id, ...draggedBy(s, e).map((x) => x.t.id)]) : null;
+    const out = new Set(living(s).filter((o) => o.id !== e.id && !mine?.has(o.id) && unknown(s, o)).map((o) => o.id));
+    if (mine && out.size) WAYS_ONLY.add(out);
     return out.size ? out : null;
   });
 };
+// Of a set `unknownTo` gave, the creatures a mover may also stop on (#1501): all of them for a creature the party knows of, none for one it does not know of (its stop is the real map's).
+export const stopsPast = (blind) => (blind && !WAYS_ONLY.has(blind) ? blind : null);
 // The creatures a forced move of `t` (a push, a pull, a drag's pull) passes over as if they were not there (#1461, DEBT T223, T224; the lead's ruling): what decides it is the creature that is moved, not who
 // moves it. A creature the party knows of (its own included) is moved as if the creatures the party does not know of were not there, so where it goes says nothing of one; where it ends in such a space the DM
 // alone is told (`forcedSpaceNote`, `sharedSpaceNote`). A creature the party does not know of is moved on the real state (null). `lurkersOf` is the set of the creatures the party does not know of.
@@ -144,13 +152,16 @@ const placed = (s, e, pos) => {
 // { next }, the game as it would stand (the grappler at `step`, what it holds pulled), to ask the step after it from.
 // `lurking`: the creatures the party does not know of (`lurkersOf`), worked out on the game as it stands and not on a copy; a creature held is pulled as if they were not there unless it is one itself (#1461, as
 // a push is: what decides it is the creature that is moved), and unless the creature that holds it is the party's: the party's own drag is made on the real state, which `dragCheck` has asked as the party knows it (#474). `moveOptions` hands the one it laid its ways out with.
+// A held creature the party does not know of (#1501, DEBT T260 (1)) is judged with the set its pull itself is made past (`passedOver`, asked of the pull as `push` will make it, on the game as it would stand):
+// one that the pull brings into the party's view (out of a room not revealed, into the light) is pulled as if those creatures were not there, so the step asked beforehand is the one taken, and the ways
+// laid out with it (the mover's walk, which players are sent) are those of the table with nobody there. One the pull keeps out of view is judged on the real state, as before.
 export function dragStep(s, e, step, lurking = lurkersOf(s)) {
   let cur = placed(s, e, step);
   for (const { t, hold } of draggedBy(s, e)) {
     for (let i = 0; i < 4; i++) {
       const g = cur.entities[hold.by], now = cur.entities[t.id];
       if (!beyond(cur, g, now, hold)) break;
-      const f = mountOf(cur, now) ? { why: 'mount' } : forcedStep(cur, now, g.pos, -1, pullFeet(cur), false, lurking && g.side !== 'party' && !lurking.has(t.id) ? lurking : null);
+      const f = mountOf(cur, now) ? { why: 'mount' } : forcedStep(cur, now, g.pos, -1, pullFeet(cur), false, pastFor(cur, g, now, lurking));
       if (!f.h) return { blocked: t };
       cur = placed(cur, now, f.h);
     }
@@ -158,6 +169,8 @@ export function dragStep(s, e, step, lurking = lurkersOf(s)) {
   }
   return { next: cur };
 }
+// The creatures the pull of `t` by `g` (on `cur`, the game as it would stand) passes over: none for the party's own drag (#474), `lurking` for a held creature the party knows of, else what `passedOver` says.
+const pastFor = (cur, g, t, lurking) => (!lurking || g.side === 'party' ? null : !lurking.has(t.id) ? lurking : passedOver(cur, t, { feet: pullFeet(cur), from: g.pos, sign: -1 }));
 // The first creature `e` holds that could not follow it to `step` (changes nothing), or null.
 export const dragBlocked = (s, e, step) => (draggedBy(s, e).length ? dragStep(s, e, step).blocked ?? null : null);
 
@@ -262,6 +275,15 @@ export function lowFloorNote(s, e, to, ev, name = null) {
   const tall = sizeOf(e).height;
   if (!airspace(s.map, to, undefined, tall) && airspace(s.map, to, undefined, tall, overFor(s, e, to)))
     ev.push({ type: 'manual', actor: null, name: name ?? e.name, partial: true, text: `${e.name} was put on ground where a floor the party has not made out (another level) is less than its height over it. The engine put it there so that the players learn nothing; the DM settles where it ends up.` });
+}
+// A creature `body` that `nearestFree` put at `to` (which reads the room over a spot on the tiles players are sent, whatever the body), where the real map has a floor in its space that players are not sent
+// (the two readings of `airspace` differ): the DM alone is told and settles it (DEBT W115, #1499). Unlike `lowFloorNote` it asks nothing of whose the creature is: `nearestFree` judged the spot on what players are sent
+// for a creature of any side, and for a summon's bare `{ size }` (its caller names it in `who`, as "The creature Conjure Animals summoned", for a body that has no name). It tells and moves nothing.
+export function nearestFloorNote(s, body, to, ev, who = null, name = null) {
+  if (!to || !ground(s.map, to)) return;
+  const tall = sizeOf(body).height, sent = (sf) => tileSent(s, sf.level.id, to), called = who ?? body.name;
+  if (!airspace(s.map, to, undefined, tall) && airspace(s.map, to, undefined, tall, sent))
+    ev.push({ type: 'manual', actor: null, name: name ?? body.name ?? called, partial: true, text: `${called} was put on ground where a floor the party has not made out (another level) is less than its height over it. The engine put it there so that the players learn nothing; the DM settles where it ends up.` });
 }
 // Is there room for the whole of a creature to stand with its anchor at `h`? Every hex of its
 // footprint needs a floor within a step of that height that can be stood on, and no wall may
@@ -740,9 +762,11 @@ export function moveOptions(s, e, opts = {}) {
   const reach = square ? squareSearch(e.pos, budget, steps, s.settings.diagonals ?? 'real', fighting ? (bud.diagonals | 0) & 1 : 0) : reachable(e.pos, budget, steps);
   const start = key(e.pos);
   // Nobody stops in another creature's space, except that a few Tiny ones can share a hex.
-  const share = sizeOf(e).shares;
+  const share = sizeOf(e).shares, past = stopsPast(blind);
+  // A creature the party does not know of stops by the real map (#1501): every creature but its own pair, and those that make room for it, is in the way of a stop.
+  const standing = past === blind ? others : living(s).filter((o) => o.id !== e.id && o !== pair && !giving?.has(o.id));
   for (const [k, v] of reach) {
-    const there = others.filter((o) => overlapAt(o, o.pos, e, v.h, G));
+    const there = standing.filter((o) => overlapAt(o, o.pos, e, v.h, G));
     v.canStop = k !== start && !wet.has(k) && (!there.length || (!!share && there.length < share && there.every((o) => sizeOf(o).shares)));
   }
   if (blind) PASSED.set(reach, blind);              // what these ways were laid out past (`passedBy`, #1498)
@@ -1064,7 +1088,7 @@ export function placeCreature(s, body, at, { air = false, ignore = null } = {}) 
 // null. `ignore(o)`: creatures that do not count as standing there (`arrival`, below).
 // The room over a spot it finds is read (DEBT W112, #1447): a floor of another level less than the body's height over that ground rules the spot out, if it is a tile players are sent (as `overFor`
 // reads a party creature's room), whatever the body is. Before #1447 no floor was read here; `overFor` reads the real map for a bare summon's body (`{ size }`, which says nothing of whose it is),
-// so where a party's summon is put aside would turn on a level players are not sent, which they would see. The DM settles such a floor (W115).
+// so where a party's summon is put aside would turn on a level players are not sent, which they would see. The DM settles such a floor (W115): the callers tell the DM alone with `nearestFloorNote` after it moved a creature.
 export function nearestFree(s, body, at, ignore = null) {
   const G = gridOf(s.map), B = barriers(s.map), taken = (p) => living(s).some((o) => !(ignore && ignore(o)) && overlapAt(o, o.pos, body, p, G));
   if (!taken(at)) return at;

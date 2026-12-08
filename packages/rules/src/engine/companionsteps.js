@@ -7,7 +7,7 @@ import { under } from '../space.js';
 import { seenName, unknown } from '../vision.js';
 import { conditionName } from '../modifiers.js';
 import { inFight, pocketOf, spellStats } from './shared.js';
-import { arrival, holdsOf, joinEncounter, knownTo, lookAround, objectName, isPile, pileAt, pileId, unfollow } from './world.js';
+import { arrival, holdsOf, joinEncounter, knownTo, lookAround, nearestFloorNote, objectName, isPile, pileAt, pileId, unfollow } from './world.js';
 import { makeEntity } from './sheets.js';
 import { investIn } from '../summons.js';
 import { endHold, tiedTo } from './grapples.js';
@@ -369,6 +369,7 @@ export function raise(s, m, step, src, ev) {
     if (!at) { ev.push({ type: 'manual', actor: m.id, name: src.name, partial: true, text: `${t.name}'s corpse rose, but the engine found no unoccupied space near it for the ${made.name}, so nothing appeared. The DM places it (the player has not been told why).` }); continue; }
     if (at.q !== at0.q || at.r !== at0.r) ev.push({ type: 'manual', actor: m.id, name: src.name, partial: true, text: `A creature stands where ${t.name}'s corpse lay, so the ${made.name} rose in the nearest unoccupied space.` });
     if (lurkers.length) ev.push({ type: 'manual', actor: m.id, name: src.name, partial: true, text: sharedText(`The ${made.name} rose`, lurkers, m) });
+    if (at.q !== at0.q || at.r !== at0.r) nearestFloorNote(s, { size: made.record.size }, at, ev, `The ${made.name} that rose`, src.name);      // the nearest space was read on what players are sent (DEBT W115, #1499)
     const nid = `m${++s.seq}`;
     const fx = control24(s, m, src, nid);
     const n = Object.values(s.entities).filter((o) => o.tpl === made.tplId).length + 1;
@@ -392,6 +393,7 @@ export function summonSpot(s, m, src, body, want, ev) {
   if (!at) { ev.push({ type: 'manual', actor: m.id, name: src.name, partial: true, text: `The space named for ${src.name} is taken by a creature ${m.name} knows of, and the engine found no unoccupied space near it, so nothing appeared. The DM places the creature.` }); return null; }
   if (at !== want) ev.push({ type: 'manual', actor: m.id, name: src.name, partial: true, text: `A creature ${m.name} knows of stands in the space named for ${src.name}, so the creature appeared in the nearest unoccupied space.` });
   if (lurkers.length) ev.push({ type: 'manual', actor: m.id, name: src.name, partial: true, text: sharedText(`The creature ${src.name} summoned appeared`, lurkers, m) });
+  if (at !== want) nearestFloorNote(s, body, at, ev, `The creature ${src.name} summoned`, src.name);      // the nearest space was read on what players are sent (DEBT W115, #1499)
   return at;
 }
 // A corpse spell cast with no `summon` field (#332, as summonHandOver): nothing changes. The DM is told what this

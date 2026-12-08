@@ -85,12 +85,15 @@ const walker = (who, at) => [{
   ],
 }, { hide: (w) => { lurker(who, at)(w); const o = byName(w, "Lurker"); if (o && at === "4,0") o.hidden = false; }, plain: burn, at: 1 }];
 
-// What was found (DEBT T260): with the creature alive, players are sent different bytes in both. Marked `todo` with the DEBT line (a fix moves creatures differently: for the lead's ruling); dead or gone,
-// the same bytes.
-// (a) The frog does not step to 1,1: the step asked beforehand finds no way for the goblin (the hidden creature on 3,0, rock on 3,1), so its ways lead round, by 2,-1 and 1,0, and on the first of those
-//     steps the goblin is pulled to 3,0 all the same (the pull itself passes over the hidden creature): Pat is sent the frog's longer walk.
-// (b) `room`: the walker is turned aside in the room (by 6,-1 to 3,-1), and Pat is sent its whole path once it comes into the yard, the cells in the room included. `yard`: the walker is turned aside in the
-//     room in the same way, before it comes near enough to find the creature the DM hid (which the rule then shows): Pat is sent a path that turns before anything was found.
+// What was found (DEBT T260), fixed in #1501 (the lead's ruling: moves asked beforehand plan as if the creatures players are not sent were not there):
+// (a) The frog did not step to 1,1: the step asked beforehand found no way for the goblin (the hidden creature on 3,0, rock on 3,1), so its ways led round, by 2,-1 and 1,0, and Pat was sent the frog's
+//     longer walk. Now the step is judged with the set the pull itself passes over (world.js `dragStep`, `passedOver`): the same bytes.
+// (b) `room`: the walker was turned aside in the room (by 6,-1 to 3,-1), and Pat was sent its whole path once it came into the yard, the cells in the room included. Now it lays its ways out as if the
+//     other creatures the party does not know of were not there (world.js `unknownTo`): the same bytes. `yard`: it was turned aside in the room in the same way, before it came near enough to find the
+//     creature the DM hid. Now it walks straight on, and the rule that finds a creature lying in wait this close (movement.js `walk`) shows the creature on the way, as it does wherever it stands: that
+//     reveal is the one difference, and the path Pat is sent is the same.
+// The cells Pat is sent of the walker's moves.
+const walked = (world) => world.raw.Pat.flatMap((m) => m.events ?? []).filter((x) => x.type === "moved" && x.id === byName(world.w, "Walker").id).flatMap((x) => x.path.map(key));
 const aCase = (res) => {
   assert.deepEqual(res.hidden.w.where, ["1,1", "3,0"], "the frog ends on 1,1 and the goblin on 3,0");
   assert.deepEqual(res.plain.w.where, ["1,1", "3,0"]);
@@ -100,7 +103,7 @@ for (const who of ["dead", "nobody"]) test(`a frog the party sees drags a goblin
   aCase(res);
   assert.ok(!JSON.stringify(res.hidden.raw.Pat).includes("Lurker"), "Pat is told nothing of the creature");
 });
-test("a frog the party sees drags a goblin it does not see out of a room, past a creature the DM hid (alive): as with none there", { todo: "DEBT T260 (1): the drag's step asked beforehand judges the held goblin where it stands" }, () => {
+test("a frog the party sees drags a goblin it does not see out of a room, past a creature the DM hid (alive): as with none there", () => {
   const res = twinRun(...drag("alive"));
   aCase(res);
   assert.equal(key(byName(res.hidden.w, "Lurker").pos), "3,0", "the hidden case happened: the goblin was pulled onto the creature's cell");
@@ -112,9 +115,18 @@ for (const [at, where_] of [["4,0", "in the room"], ["2,0", "in the yard"]]) {
     assert.deepEqual(res.hidden.w.where, ["1,0"]);
     assert.ok(!JSON.stringify(res.hidden.raw.Pat).includes("Lurker"), "Pat is told nothing of the creature");
   });
-  test(`a goblin the party does not know of walks out of a room past a creature ${where_} (alive): as with none there`, { todo: "DEBT T260 (2): a creature the party does not know of walks on the real map all the way" }, () => {
+  test(`a goblin the party does not know of walks out of a room past a creature ${where_} (alive): as with none there`, () => {
     const res = twinRun(...walker("alive", at));
-    assert.deepEqual(res.hidden.w.where, ["1,0"], "the hidden case happened: the walker went round the creature to the same end");
-    assert.equal(res.diffs.length, 0, describe(res.diffs));
+    assert.deepEqual(res.hidden.w.where, ["1,0"], "the walker ends where it was sent");
+    assert.deepEqual(walked(res.hidden), walked(res.plain), "Pat is sent the same path: straight on, not turned aside");
+    assert.deepEqual(walked(res.plain), ["5,0", "4,0", "3,0", "2,0", "1,0"]);
+    if (at === "4,0") {
+      assert.ok(unknown(res.hidden.w.state, byName(res.hidden.w, "Lurker")), "the hidden case happened: the creature in the room is still unknown");
+      assert.equal(res.diffs.length, 0, describe(res.diffs));
+    } else {
+      // The creature the DM hid in the yard is found by the walk's own rule as the walker comes this close: shown, where it stands, as it would be wherever the walker went by.
+      assert.ok(!byName(res.hidden.w, "Lurker").hidden, "the rule found it");
+      assert.ok(res.diffs.every((d) => d.step === res.diffs[0].step && /revealed/.test(d.hiddenMsg)), describe(res.diffs));
+    }
   });
 }
