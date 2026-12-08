@@ -65,7 +65,9 @@ function play(opts) {
   return { ...t, acts, events, rng: t.s.rng };
 }
 const notes = (events) => events.filter((x) => x.type === "manual" && /does not know of/.test(x.text ?? ""));
-const plain = (events) => JSON.stringify(events.filter((x) => !notes([x]).length));
+// The note of a foe the party sees that ended standing on a floor players are not sent (world.js `unsentFloorNote`, #1508, DEBT T252): the loft here. For the DM alone as well.
+const floorNotes = (events) => events.filter((x) => x.type === "manual" && /ended its move standing on a floor the party has not made out/.test(x.text ?? ""));
+const plain = (events) => JSON.stringify(events.filter((x) => !notes([x]).length && !floorNotes([x]).length));
 
 test("the case: with the goblin on the loft alive, Wing's way ends where it stands", () => {
   const p = play({ who: "nobody" });
@@ -81,6 +83,11 @@ for (const who of ["alive", "dead", "nobody"]) test(`a foe the party sees moves 
   assert.equal(plain(a.events), plain(b.events), "every event but the DM's note is the same");
   assert.equal(a.rng, b.rng, "the same dice");
   if (who === "alive") assert.equal(key(a.wing.pos), key(a.lurker.pos), "it shares the goblin's space");
+  assert.equal(floorNotes(b.events).length, 0, "with no loft there is no floor to tell of");
+  const f = floorNotes(a.events);
+  assert.equal(f.length, 1, "the DM is told once that it stands on the loft");
+  assert.equal(f[0].partial, true, "for the DM alone");
+  assert.equal(f[0].actor, a.wing.id);
 });
 
 test("the DM alone is told, once, where it ended in the space of a creature the party does not know of; no die is drawn", () => {

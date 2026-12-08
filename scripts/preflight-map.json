@@ -635,10 +635,11 @@
       "packages/rules/src/engine/world.js"
     ],
     "tests": [
-      "packages/server/test/twin-brain-moves.test.js"
+      "packages/server/test/twin-brain-moves.test.js",
+      "packages/rules/test/brain-moves-hidden.test.js"
     ],
     "smoke": [],
-    "why": "a flyer's flight steps decide where a seen foe the brain plays ends its way: its twins put the foe in the air over a field it cannot land on, and fail (\"the hidden case happened\") when a change lets it land (#1481, caught by the review, not by preflight)"
+    "why": "a flyer's flight steps decide where a seen foe the brain plays ends its way: its twins put the foe in the air over a field it cannot land on, and fail (\"the hidden case happened\") when a change lets it land (#1481, caught by the review, not by preflight); brain-moves-hidden compares every event but the DM's notes, so a new DM note on a seen foe's walk breaks it (#1508, caught by the review)"
   },
   {
     "when": [

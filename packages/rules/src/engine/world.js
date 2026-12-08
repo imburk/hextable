@@ -467,6 +467,21 @@ const SHARED = new WeakMap();
 const PASSED = new WeakMap();
 export const passedBy = (reach) => PASSED.get(reach) ?? null;
 const spot = (h) => `${h.q},${h.r},${h.z ?? 0}`;
+// The DM is told where a creature the party sees (not the party's own) ended a walk standing on a surface players are not sent (#1508, DEBT T252; the lead's ruling, as T260's: where it stands stays the real
+// map's, and nothing is moved differently). A flyer's landing straight down (`moveOptions`) reads the real column, so a loft in a room not revealed takes it where bare ground would have, and the players see it
+// at that height with no floor under it: they are told nothing of why, the DM alone is (`partial`, no dice) and settles it. Asked after each step of a walk (`sharedSpaceNote`), and the note of an earlier step is
+// taken back, so only where the walk ended is told. Landed only: a flyer hovering over such a floor stands on none (its way over it is T252's difference, which the ruling accepts). A creature the party does not
+// know of is seen by none, so nothing is told for it; a rider is where its mount is (the mount's note says it).
+const FLOOR = new WeakSet();
+function unsentFloorNote(s, ev, e, G) {
+  if (!e?.pos || e.dead || e.side === 'party' || mountOf(s, e) || unknown(s, e)) return;
+  const z = e.pos.z ?? 0, cells = footprint(e, e.pos, G);
+  const on = cells.map((f) => surfaces(s.map, f).find((sf) => sf.z === z)).filter((sf, i) => sf && !tileSent(s, sf.level.id, cells[i]));
+  if (!on.length) return;
+  const n = { type: 'manual', actor: e.id, name: e.name, partial: true, text: `${e.name}, which the party sees, ended its move standing on a floor the party has not made out (${on[0].level.name ?? on[0].level.id}, ${z} feet up). The engine put it where the real map has it, so a flyer that came down straight lands on that floor as over bare ground it would have come to the one below, and the players are sent it at that height with no floor under it; the DM settles where it ends up.` };
+  FLOOR.add(n);
+  ev.push(n);
+}
 // How the note says the party stands to the creatures it names: it still knows of none of them, or (#1478) the move itself showed them (a party creature pushed into a room not revealed, or carrying its
 // light into the dark, is moved past the creatures the party did not know of when the move began, and what it then sees it is shown).
 // `settles` (#1503): what is left to the DM, where it is not where each ends up (a walk that passed through a space and went on: `passNote`).
@@ -509,6 +524,8 @@ function sharedSpaceNote(s, ev, who, over = null) {
   for (const e of who) {
     if (!e?.pos) continue;
     for (let i = ev.length - 1; i >= 0; i--) if (SHARED.has(ev[i]) && ev[i].actor === e.id) { const m = SHARED.get(ev[i]); if (m.held) dragged.set(m.held, m); ev.splice(i, 1); }
+    for (let i = ev.length - 1; i >= 0; i--) if (FLOOR.has(ev[i]) && ev[i].actor === e.id) ev.splice(i, 1);
+    unsentFloorNote(s, ev, e, G);                                                   // where it ended on a floor players are not sent (#1508)
     passNote(s, ev, e, over, G);                                                    // where the walk went through the space of a creature hostile to it (#1503)
     if (e.dead || e.side === 'party' || mountOf(s, e)) continue;                   // a rider is where its mount is: the mount's note says it. One that walked into a room not revealed is told of too (it went as known)
     const pair = partnerOf(s, e), there = living(s).filter((o) => o.id !== e.id && o !== pair && overlapAt(o, o.pos, e, e.pos, G));
