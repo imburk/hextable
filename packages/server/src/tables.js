@@ -1018,7 +1018,8 @@ export function createTables({ load = () => [], save = () => {}, loadHistory = (
         try { filled = fillMap(table.state, action, table.world?.data ?? null); } catch (err) { crashed(table.code, action?.type, me.role, err, { table, me, action }); return error("The table couldn't make sense of that action."); }
         // A module's maps, encounters and start scene are the table's to put in a `stage`, from its own copies (adventure.js, `fillStage`): what
         // the client put in the fields the table fills is replaced. A module the table has no file of is the filler's sentence.
-        if (filled?.type === "stage" && me.role === "dm") { try { filled = fillStage(table.state, moduleData(table), filled); } catch (err) { return error(String(err?.message ?? err).slice(0, 300)); } }
+        // A table server that keeps no module files (a test's createTables) does not fill: the DM's own `stage` goes to the engine as sent.
+        if (filled?.type === "stage" && me.role === "dm" && moduleFiles) { try { filled = fillStage(table.state, moduleData(table), filled); } catch (err) { return error(String(err?.message ?? err).slice(0, 300)); } }
         // Taken before every action: for the undo history (claiming a seat is not undone), and to
         // put the game back if the engine throws part way through (review #132, L6).
         const ticket = journal.before(table);        // never throws, never waits for the disk
