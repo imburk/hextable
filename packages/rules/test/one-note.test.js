@@ -121,3 +121,106 @@ test("T245: where only one applies, the note reads as before", () => {
   assert.match(d[0].text, /has Crowded by the rules, because of Lurker, which the party does not know of: Disadvantage\./);
   assert.doesNotMatch(d[0].text, /Close Combat/);
 });
+
+// ---------- (2) T246 probes ----------
+// The Sneak Attack note (the dice dealt and not owed) under each sight rule, on hexes and on squares: Pat is sent what the table with nobody there is sent, and the DM is told only with the creature alive.
+for (const grid of [undefined, "square"]) for (const sight of ["rooms", "los", "light"]) test(`${grid ?? "hex"}, sight ${sight}: Sneak Attack dealt and not owed: as with nobody there, the DM told only with the creature alive`, () => {
+  const p = shot("alive", { grid, sight }), d = shot("dead", { grid, sight }), n = shot("nobody", { grid, sight });
+  assert.equal(closeBy(p.s, p.s.entities.rogue), true, "by the rules the shot is in close combat");
+  assert.equal(closeBy(d.s, d.s.entities.rogue), false);
+  const a = run(p), b = run(n), c = run(d);
+  assert.equal(a.sent, b.sent);
+  assert.equal(c.sent, b.sent);
+  assert.deepEqual([rolled(a.r).mode, rolled(a.r).rolls.length, rolled(a.r).hit], ["normal", 1, true]);
+  assert.equal(sneaked(a.r), 1);
+  assert.equal(told(a.r, OWED).length, 1, JSON.stringify(a.r.events.filter((x) => x.type === "manual")));
+  assert.equal(told(a.r, CLOSE).length, 1);
+  assert.equal(told(c.r, OWED).length + told(c.r, CLOSE).length + told(b.r, OWED).length + told(b.r, CLOSE).length, 0);
+  assert.equal(viewEvents(a.r.events, a.s, PAT).some((x) => x.type === "manual"), false, "Pat is sent no note");
+});
+
+// Under `light` a creature is unknown to the party also where nobody in it can see it, though the DM has not hidden it: an Invisible one beside Pip, which sees her. The same notes, on hexes and squares. (Under `los`
+// only geometry hides a creature, and none that sees Pip beside her is out of her sight: the hidden ones above are the case there.)
+for (const grid of [undefined, "square"]) for (const sight of ["light"]) test(`${grid ?? "hex"}, sight ${sight}: an Invisible creature beside the shooter, not hidden by the DM, is left out as a hidden one is`, () => {
+  const more = { lurkMore: { hidden: false, cond: { invisible: {} } }, grid, sight };
+  const p = shot("alive", more), n = shot("nobody", more);
+  assert.equal(p.s.entities[byName(p.s, "Lurker").id].hidden, false);
+  const a = run(p), b = run(n), c = run(shot("dead", more));
+  assert.equal(a.sent, b.sent);
+  assert.equal(c.sent, b.sent);
+  assert.equal(sneaked(a.r), 1);
+  assert.equal(told(a.r, OWED).length, 1);
+  assert.equal(told(a.r, CLOSE).length, 1);
+  assert.equal(told(c.r, OWED).length + told(c.r, CLOSE).length, 0);
+});
+
+// ---------- Sneak Attack through an Opportunity Attack (the same `resolveAttack`) ----------
+// Pip, put on the foes' side with her Shortsword (as the tests of #1467 do), has an Opportunity Attack on Tavin (at 1,0), who walks out of her reach (to 2,-1) on his turn. A foe the DM hid stands at 2,0, beside him
+// where he is and where he goes: by the rules Pip has an ally beside her target, so Sneak Attack; the party does not know of it, so the engine deals none (the same table with nobody there) and the DM is told it is owed.
+// (The other way, the dice dealt and not owed, cannot be had here: a Disadvantage a hidden creature gives a melee attack comes through a test feat that the target, beside her when she strikes, gives the roll too.)
+function leaves(who) {
+  const s = field([{ q: 1, r: 0 }, FAR[0], { q: 0, r: 0 }, FAR[2]]);
+  Object.assign(s.entities.rogue, { side: "foe", owner: null });
+  Object.assign(s.entities.wizard, { ac: -40 });
+  fight(s); turnOf(s, "wizard"); lurk(s, who, { q: 2, r: 0 }, "Ally", { side: "foe" });
+  dice(s, (d) => d > 1);
+  return { s, to: "wizard", act: { type: "move", actor: "wizard", to: { q: 2, r: -1 } } };
+}
+test("Sneak Attack through an Opportunity Attack: not dealt as with nobody there, the DM told it is owed only with the hidden ally alive", () => {
+  const a = run(leaves("alive")), b = run(leaves("nobody")), c = run(leaves("dead"));
+  const oa = a.r.events.filter((x) => x.type === "attack" && x.actor === "rogue");
+  assert.equal(oa.length, 1, "Pip made the Opportunity Attack");
+  assert.equal(oa[0].opportunity, true);
+  assert.equal(oa[0].hit, true);
+  assert.equal(a.sent, b.sent);
+  assert.equal(c.sent, b.sent);
+  assert.equal(sneaked(a.r) + sneaked(b.r) + sneaked(c.r), 0, "no Sneak Attack dealt, as with nobody there");
+  assert.equal(told(a.r, LOST).length, 1, "the DM is told it is owed");
+  assert.equal(told(b.r, LOST).length + told(c.r, LOST).length, 0);
+  assert.equal(viewEvents(a.r.events, a.s, PAT).some((x) => x.type === "manual"), false);
+});
+
+// ---------- a Reverse Gravity hold whose caster is no longer there ----------
+// The cylinder's point of origin at 0,0; the target at -4,0 beside a crate (something fixed to grab, so it saves); a creature the party does not know of on the line at -2,0, which gives the target Half Cover from the
+// point. The caster has left `s.entities` (killed and cleared away, or removed by the DM) but the effect is still on: `KIT.upfall` is handed its id and finds nobody, so the save is handed no caster (rolls.js `knownCover`).
+function holdWithoutCaster(targetKnown, lurkerThere) {
+  const tiles = {};
+  for (let q = -16; q <= 16; q++) for (let r = -12; r <= 12; r++) tiles[`${q},${r}`] = { t: "grass" };
+  const s = newGame(7);
+  for (const id of Object.keys(s.entities)) if (id !== "wizard") delete s.entities[id];
+  must(s, { type: "loadMap", map: newMap({ id: "yard", name: "Yard", starts: [{ q: -15, r: 0 }], levels: [{ id: "g", name: "G", z: 0, tiles }], objects: [{ id: "crate1", def: "crate", level: "g", at: { q: -5, r: 0 }, state: "standing" }] }) });
+  s.settings.autoEngage = false;
+  s.entities.wizard.pos = { q: -15, r: 0, z: 0 };
+  const c = spawn(s, "Caster", { q: 3, r: 6 }), t = spawn(s, "Mark", { q: 8, r: 8 }, targetKnown ? {} : { hidden: true });
+  t.pos = { q: -4, r: 0, z: 0 };
+  if (lurkerThere) { const l = spawn(s, "Lurker", { q: 9, r: 9 }, { hidden: true }); l.pos = { q: -2, r: 0, z: 0 }; }
+  const origin = { q: 0, r: 0, z: 0 };
+  s.effects = [{ id: "fx-rg", name: "Reverse Gravity", source: c.id, spell: "reverse-gravity", parts: [], zone: { origin, area: { shape: "cylinder", size: 50, height: 100 } } }];
+  const gone = c.id;
+  delete s.entities[gone];
+  dice(s, (d) => d === 12);                                                     // 12 and the bonus of 2 is 14 against DC 15: the 2 of Half Cover would have turned it
+  const ev = [];
+  KIT.upfall(s, t, { actor: gone, src: { name: "Reverse Gravity", dc: 15, fx: "fx-rg", origin } }, ev);
+  return { ev, s, save: ev.find((x) => x.type === "save"), t };
+}
+test("Reverse Gravity's hold with its caster gone: the hidden creature's cover is left out for a target the party knows of, as with nobody there; the DM is told", () => {
+  const a = holdWithoutCaster(true, true), b = holdWithoutCaster(true, false);
+  assert.ok(a.save && b.save, "the target saved");
+  assert.equal(a.save.cover ?? "none", "none");
+  assert.equal(JSON.stringify(viewEvents(a.ev, a.s, PAT)), JSON.stringify(viewEvents(b.ev, b.s, PAT)), "what Pat is sent is that of the table with nobody there");
+  assert.equal(JSON.stringify(a.s.rng), JSON.stringify(b.s.rng), "the same dice are drawn");
+  assert.equal(a.ev.filter((x) => x.type === "manual" && x.name === "Cover").length, 1, "the DM is told of the cover left out");
+  assert.equal(b.ev.filter((x) => x.type === "manual" && x.name === "Cover").length, 0);
+});
+// A target the party does not know of: players are sent nothing of it in either world, so nothing leaks, and the DM is told of the cover left out. But the save is made without the cover the creature has by the rules, where
+// with the caster there the party knows of neither and the real state holds (the first test of (3) in sneak-owed.test.js): `knownCover` is handed no caster, so it leaves out a hidden creature's cover whoever the target is. DEBT T248.
+test("Reverse Gravity's hold with its caster gone and a target the party does not know of: players are sent the same, the DM is told", () => {
+  const a = holdWithoutCaster(false, true), b = holdWithoutCaster(false, false);
+  assert.equal(JSON.stringify(viewEvents(a.ev, a.s, PAT)), JSON.stringify(viewEvents(b.ev, b.s, PAT)));
+  assert.equal(JSON.stringify(a.s.rng), JSON.stringify(b.s.rng));
+  assert.equal(a.ev.filter((x) => x.type === "manual" && x.name === "Cover").length, 1, "the DM is told of the cover left out");
+});
+test("Reverse Gravity's hold with its caster gone and a target the party does not know of: the real state holds, as with the caster there (T248)", { todo: "DEBT T248: knownCover is handed no caster, so the cover of a hidden creature is left out of the save of a target no one knows of" }, () => {
+  const a = holdWithoutCaster(false, true);
+  assert.equal(a.save.cover, "half");
+});
