@@ -37,8 +37,7 @@ test("a sword 18 feet up comes down: 13, 8, then the ground, which costs the 10 
   assert.ok(ground, "straight down to the ground from 8 feet up");
   assert.equal(ground.cost, 10, "8 feet down, to the next 5");
   assert.equal(o.get("7,-1,3"), undefined, "never hanging 3 feet over it");
-  assert.ok(o.get("6,-1"), "down and across in the same step");
-  assert.equal(o.get("6,-1").cost, 10);
+  assert.equal(o.get("6,-1").cost, 15, "across and down is not a landing: it goes down first, then across");
   assert.ok(o.get("7,-1,13") && o.get("7,-1,13").cost === 5, "up is as before");
   must(s, { type: "move", actor: wing.id, to: { q: 7, r: -1, z: 0 } });
   assert.equal(here(wing), "7,-1,0");
@@ -96,14 +95,23 @@ test("it lands on a surface beneath that is not the ground: a platform 3 feet ov
   assert.ok(low.get("7,-1").cost > 10, "no passing through its floor: round it");
 });
 
+test("a flyer on the 5-foot steps moves exactly as before, beside a tile that is not on them", () => {
+  // At 10 feet, beside a tile 3 feet up (7 feet down from it, off the steps): the step across is the 5 feet it was, and no one step of 10 lands on the tile (#1481's review: it did).
+  const { s, wing } = table({ from: { q: 7, r: -1, z: 10 } });
+  s.map.levels.push({ id: "step", name: "Step", z: 3, tiles: { "8,-1": { t: "stone" } } });
+  const o = moveOptions(s, wing);
+  assert.equal(o.get("8,-1,10").cost, 5, "across, as it was");
+  assert.equal(o.get("8,-1,5"), undefined, "across and down is 2 feet over the tile: refused, as it was");
+  assert.equal(o.get("8,-1,3").cost, 15, "across, then straight down onto it from 10 (5 and 10): never in one step from the neighbour");
+  assert.equal(o.get("7,-1,5").cost, 5);
+  assert.equal(o.get("7,-1").cost, 10);
+});
+
 test("squares: the same", () => {
   const { s, wing } = table({ grid: "square", from: { q: 7, r: -1, z: 8 } });
   const o = moveOptions(s, wing);
   assert.equal(o.get("7,-1").cost, 10);
   assert.equal(o.get("7,-1,3"), undefined);
-  const around = [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]].map(([dq, dr]) => o.get(`${7 + dq},${-1 + dr}`));
-  assert.ok(around.every((v) => v && v.cost >= 10), "down and across, orthogonally or by a diagonal, onto the ground");
-  assert.equal(around[0].cost, 10);
   must(s, { type: "move", actor: wing.id, to: { q: 7, r: -1, z: 0 } });
   assert.equal(here(wing), "7,-1,0");
 });
