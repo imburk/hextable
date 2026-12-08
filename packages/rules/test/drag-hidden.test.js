@@ -2,7 +2,7 @@
 // not there, as its own walk is since #1456. Before, the drag's pulls (engine/world.js `dragStep`, `forcedStep`) counted every creature, so a seen Giant Frog holding the wizard was refused
 // ("Frog can't drag Tavin that way"), or pulled the wizard by another cell, with a goblin the DM hid in the way, and players were sent the difference (the review of #1456: 45 of 1260 cases
 // of the sweep below); and a seen goblin that stepped into the arena on the cell where a hidden one stands walked on instead of joining the fight there (engine/movement.js `walk`).
-// Each case is held to the same table with the creature dead and with nobody there. A mover the party does not know of kept the real map until #1501 (DEBT T260 (2)).
+// Each case is held to the same table with the creature dead and with nobody there. A mover the party does not know of keeps the real map.
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { apply, current } from "../src/engine.js";
@@ -115,16 +115,12 @@ test("a drag that only passes the wizard through the goblin's space tells the DM
 });
 
 // #1461 changed this one (the lead's ruling: what decides it is the creature that is moved, not who moves it). Before it, a frog the party does not know of dragged on the real map and the goblin in the way refused
-// the drag; then the frog planned its own way on the real map (it might not stop on the goblin's cell), but the wizard it drags is a creature the party knows of and is pulled as if the goblin were not there, as by a seen frog.
-// #1501 changed it again (DEBT T260 (2), the lead's ruling): a creature the party does not know of lays its own ways out as if the other creatures the party does not know of were not there, so the frog
-// may stop on the goblin's cell, as with nobody there, and the DM alone is told of the shared space.
-test("a frog the party does not know of walks as if the goblin were not there, and drags the wizard as if the goblin were not there (#1461, #1501)", () => {
+// the drag; now the frog plans its own way on the real map (it may not stop on the goblin's cell), but the wizard it drags is a creature the party knows of and is pulled as if the goblin were not there, as by a seen frog.
+test("a frog the party does not know of walks on the real map, and drags the wizard as if the goblin were not there (#1461)", () => {
   const a = drag({ at: hex("-1,0"), frogHidden: true }, "-1,0"), b = drag({ who: "nobody", at: hex("-1,0"), frogHidden: true }, "-1,0");
-  assert.ok(a.r.ok, a.r.error);
+  assert.equal(a.r.ok, false, "the frog's own way is the real map: it may not stop on the goblin's cell");
+  assert.match(a.r.error, /occupied/);
   assert.ok(b.r.ok, b.r.error);
-  assert.equal(a.sent, b.sent, "the frog may stop on the goblin's cell: the same as with nobody there");
-  assert.equal(key(a.frog.pos), "-1,0", "the hidden case happened: it stopped in the goblin's space");
-  assert.equal(notes(a.r).filter((n) => /^Frog ended its move in the space where Lurker stands/.test(n.text)).length, 1, "the DM is told of the shared space");
   // Through the goblin's cell, and where the pull goes into it, the wizard goes as with nobody there, and the DM is told where it is left.
   const c = drag({ at: hex("-1,0"), frogHidden: true }, "-3,0"), d = drag({ who: "nobody", at: hex("-1,0"), frogHidden: true }, "-3,0");
   assert.ok(c.r.ok && d.r.ok);
@@ -189,15 +185,10 @@ for (const to of ["3,0", "2,1", "1,0"]) for (const who of ["alive", "dead"]) tes
   assert.equal(notes(b.r).length, 0);
 });
 
-// #1501 changed this one (DEBT T260 (2), the lead's ruling): a walker the party does not know of joined a fight by the real map, walking on over the cell where the hidden goblin stands; it now joins
-// where it would with nobody there (its ways are laid out as if the other creatures the party does not know of were not there, world.js `unknownTo`), and the DM alone is told of the shared space.
-test("a walker the party does not know of joins a fight on the cell where the hidden goblin stands, as with nobody there (#1501)", () => {
+test("a walker the party does not know of joins a fight by the real map: it walks on over the cell where the hidden goblin stands", () => {
   const a = arena({ walkerHidden: true }, "2,1"), b = arena({ who: "nobody", walkerHidden: true }, "2,1");
   assert.ok(a.r.ok && b.r.ok);
   assert.equal(key(b.walker.pos), "3,0", "with nobody there it joins on 3,0");
-  assert.equal(key(a.walker.pos), "3,0", "the hidden case happened: with the goblin there it joins on 3,0 too");
-  assert.ok(a.joined && b.joined);
-  assert.equal(notes(a.r).length, 1, "the DM is told of the shared space");
-  assert.match(notes(a.r)[0].text, /^Walker ended its move in the space where Lurker stands/);
-  assert.equal(notes(b.r).length, 0);
+  assert.equal(key(a.walker.pos), "2,1", "with the goblin there it joins a cell further on, as before");
+  assert.equal(notes(a.r).length, 0);
 });

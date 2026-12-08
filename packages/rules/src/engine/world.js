@@ -51,15 +51,20 @@ export function dragExtra(g, t) {
 // It joins a fight going on where it steps into the arena whether or not one of them stands there (movement.js `walk`, #1458). What it drags is pulled past them by the creature that is moved (`passedOver`, #1461), unless the one that drags is the party's (`dragStep`).
 // A creature the party does not know of (#1501, DEBT T260 (2); the lead's ruling) moves as if the *other* creatures the party does not know of were not there, as one it knows of does: nothing of its walk is
 // sent while it is unknown, but once it comes into view players are sent its path, and a turn the real map made for a creature they know nothing of would tell of one. Its rider or mount and what it holds
-// are not among them (they go with it). Where it ends sharing a space the DM alone is told (`sharedSpaceNote`).
+// are not among them (they go with it). Where it may stop is still the real map's (the lead's refinement): a stop in the same cell as another creature the party does not know of is no more seen by
+// players than that creature is, and two creatures sharing a space would break the rules for a note; so the set it hands back is marked as one for the ways only (`stopsPast`).
+const WAYS_ONLY = new WeakSet();
 export const unknownTo = (s, e) => {
   if (!e || e.side === 'party') return null;
   return withPartyView(s, () => {
     const mine = onceRolled(s, e) ? new Set([partnerOf(s, e)?.id, ...draggedBy(s, e).map((x) => x.t.id)]) : null;
     const out = new Set(living(s).filter((o) => o.id !== e.id && !mine?.has(o.id) && unknown(s, o)).map((o) => o.id));
+    if (mine && out.size) WAYS_ONLY.add(out);
     return out.size ? out : null;
   });
 };
+// Of a set `unknownTo` gave, the creatures a mover may also stop on (#1501): all of them for a creature the party knows of, none for one it does not know of (its stop is the real map's).
+export const stopsPast = (blind) => (blind && !WAYS_ONLY.has(blind) ? blind : null);
 // The creatures a forced move of `t` (a push, a pull, a drag's pull) passes over as if they were not there (#1461, DEBT T223, T224; the lead's ruling): what decides it is the creature that is moved, not who
 // moves it. A creature the party knows of (its own included) is moved as if the creatures the party does not know of were not there, so where it goes says nothing of one; where it ends in such a space the DM
 // alone is told (`forcedSpaceNote`, `sharedSpaceNote`). A creature the party does not know of is moved on the real state (null). `lurkersOf` is the set of the creatures the party does not know of.
@@ -748,9 +753,11 @@ export function moveOptions(s, e, opts = {}) {
   const reach = square ? squareSearch(e.pos, budget, steps, s.settings.diagonals ?? 'real', fighting ? (bud.diagonals | 0) & 1 : 0) : reachable(e.pos, budget, steps);
   const start = key(e.pos);
   // Nobody stops in another creature's space, except that a few Tiny ones can share a hex.
-  const share = sizeOf(e).shares;
+  const share = sizeOf(e).shares, past = stopsPast(blind);
+  // A creature the party does not know of stops by the real map (#1501): every creature but its own pair, and those that make room for it, is in the way of a stop.
+  const standing = past === blind ? others : living(s).filter((o) => o.id !== e.id && o !== pair && !giving?.has(o.id));
   for (const [k, v] of reach) {
-    const there = others.filter((o) => overlapAt(o, o.pos, e, v.h, G));
+    const there = standing.filter((o) => overlapAt(o, o.pos, e, v.h, G));
     v.canStop = k !== start && !wet.has(k) && (!there.length || (!!share && there.length < share && there.every((o) => sizeOf(o).shares)));
   }
   if (blind) PASSED.set(reach, blind);              // what these ways were laid out past (`passedBy`, #1498)

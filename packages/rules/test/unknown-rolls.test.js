@@ -233,7 +233,7 @@ test("the same with a creature the party knows of, or with a foe the DM hid too:
 
 // (3) Seen, a goblin the party saw (at 0,0), has hidden; the party's wizard stands at 3,0, and a goblin of Seen's side the DM hid at 2,0, where Seen would stop to strike. It walks as if that goblin were not
 // there (engine/world.js `unknownTo`, read as the party knows of it but for its hiding), so it strikes from where it would with nobody there; the DM alone is told of the shared space. One the DM hid as
-// well walked on the real map until #1501 (DEBT T260 (2)); now it walks so too.
+// well walks on the real map, as before.
 const walker = (who, more = {}) => {
   const s = table({ who, party: [{ q: 3, r: 0 }, FAR[0], FAR[1], FAR[2]], sight: "rooms", setup: (g) => { spawn(g, "goblin-warrior", { q: 0, r: 0 }, "Seen"); }, lurk: { at: { q: 2, r: 0 }, side: "foe", hidden: true }, turn: "Seen" });
   const g = byName(s, "Seen");
@@ -248,11 +248,7 @@ test("a foe that hid walks up to the party's wizard as with nobody there, with a
   for (const who of ["alive", "dead"]) assert.deepEqual(walker(who).pos, none.pos, who);
   one(/^Seen ended its move in the space where Lurker stands, which the party does not know of\./)(walker("alive").told.filter((t) => /Lurker/.test(t)));
 });
-// #1501 changed this one (DEBT T260 (2), the lead's ruling): a foe the DM hid as well walked on the real map and stopped short of the goblin's cell; now a creature the party does not know of lays its ways
-// out as if the other creatures the party does not know of were not there, so it too strikes from where it would with nobody there, and the DM alone is told of the shared space.
-test("a foe the DM hid that also took the Hide action walks as with nobody there too (#1501)", () => {
-  const none = walker("nobody", { hidden: true }), a = walker("alive", { hidden: true });
-  assert.deepEqual([none.pos.q, none.pos.r], [2, 0], JSON.stringify(none.pos));
-  assert.deepEqual(a.pos, none.pos);
-  one(/^Seen ended its move in the space where Lurker stands, which the party does not know of\./)(a.told.filter((t) => /Lurker/.test(t)));
+test("a foe the DM hid that also took the Hide action walks on the real map, as before", () => {
+  const a = walker("alive", { hidden: true });
+  assert.notDeepEqual([a.pos.q, a.pos.r], [2, 0], JSON.stringify(a.pos));
 });

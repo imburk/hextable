@@ -1,12 +1,13 @@
 // #1501 (DEBT T260 (1)(2); the lead's ruling): moves asked beforehand plan as if the creatures players are not sent were not there, as the pattern since #1444 holds for the moves themselves.
 // (1) A drag's step asked beforehand (`dragStep`, asked by `moveOptions` and movement.js `dragCheck`): a held creature the party does not know of that the pull brings into its view is judged with the set
 //     the pull itself passes over (`passedOver`), so the grappler's ways are those of the table with nobody there; the DM is told where the held creature is left sharing a space.
-// (2) A creature the party does not know of (`unknownTo`) lays its ways out as if the other creatures the party does not know of were not there (not its rider or mount, not what it holds); the DM is
-//     told where it ends sharing a space.
+// (2) A creature the party does not know of (`unknownTo`) lays its ways out as if the other creatures the party does not know of were not there (not its rider or mount, not what it holds); where it may
+//     stop stays the real map's (the lead's refinement), so it ends in no other creature's space.
 // The twins of both are in packages/server/test/twin-whole-move.test.js.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { apply, current } from "../src/engine.js";
+import { aiStep } from "../src/ai.js";
+import { apply, current, moveOptions } from "../src/engine.js";
 import { unknownTo } from "../src/engine/world.js";
 import { newGame } from "../src/scenario.js";
 import { viewEvents } from "../src/view.js";
@@ -90,13 +91,36 @@ for (const who of WHO) test(`a goblin the party does not know of walks out of a 
   assert.deepEqual(paths(r, w.id), ["5,0", "4,0", "3,0", "2,0", "1,0"], "it was not turned aside in the room");
   assert.equal(shared(r).length, 0);
 });
-test("a goblin the party does not know of ends its walk on a creature players are not sent: it stops there, and the DM alone is told", () => {
-  const { s, r, w } = walker("alive", "4,0");
-  assert.equal(key(w.pos), "4,0");
-  const n = shared(r);
-  assert.equal(n.length, 1);
-  assert.match(n[0].text, /^Walker ended its move in the space where Lurker stands, which the party does not know of/);
-  assert.equal(viewEvents(r.events, s, PAT).filter((x) => x.type === "manual").length, 0, "Pat is told nothing of it");
+// The lead's refinement (#1501): an unknown walker's ways are laid out past the others it does not know of, but where it may stop stays the real map's.
+test("a goblin the party does not know of may pass through the cell of a creature players are not sent, but not stop there: the DM's move onto it is refused", () => {
+  const { s, r, w } = walker("alive", "5,0");
+  assert.ok(unknown(s, w), "still in the room");
+  const ways = moveOptions(s, w);
+  assert.equal(ways.get("3,0")?.cost, 10, "its ways pass straight through 4,0");
+  assert.equal(ways.get("4,0")?.canStop, false, "the creature's cell is no place to stop");
+  assert.equal(apply(s, { type: "move", actor: w.id, to: hex("4,0") }, DM).ok, false);
+  assert.equal(shared(r).length, 0);
+});
+// A fight: the party's wizard at 2,0; `Goblin`, in the fight, put in the room at 6,0 and hid by the DM once the fight is on; the creature players are not sent hid by the DM on 3,0, the cell beside the wizard on the goblin's straight way.
+function brain(who) {
+  const s = field([{ q: 2, r: 0 }, { q: -6, r: -2 }, { q: -6, r: 2 }, { q: -6, r: 4 }]);
+  must(s, { type: "spawn", monster: "goblin-warrior", at: { q: 0, r: 3 }, name: "Goblin" });
+  must(s, { type: "startEncounter", center: { q: 0, r: 0 }, radius: 8 });
+  const g = byName(s, "Goblin");
+  Object.assign(g, { pos: { q: 6, r: 0, z: 0 }, hidden: true });
+  turnOf(s, g.id);
+  lurk(s, who, "3,0");
+  assert.ok(unknown(s, g), "the party does not know of the goblin");
+  const events = [];
+  for (let i = 0; i < 4 && current(s) === g.id; i++) { const a = aiStep(s, g.id); if (!a || a.type === "endTurn") break; events.push(...must(s, a).events); }
+  return { s, g: byName(s, "Goblin"), events };
+}
+test("the brain of a goblin the party does not know of picks a stop it can take: not the cell of a creature players are not sent, no shared space, no note", () => {
+  const none = brain("nobody"), a = brain("alive");
+  assert.equal(key(none.g.pos), "3,0", "with nobody there it stops beside the wizard on 3,0");
+  assert.notEqual(key(a.g.pos), "3,0", "with the creature there it stops elsewhere");
+  assert.ok(!Object.values(a.s.entities).some((o) => o.id !== a.g.id && !o.dead && o.pos && key(o.pos) === key(a.g.pos)), "it shares no space");
+  assert.equal(a.events.filter((x) => x.type === "manual" && /the space where/.test(x.text ?? "")).length, 0, "no note");
 });
 test("what a creature the party does not know of passes over is not itself or what it holds: only the other creatures the party does not know of", () => {
   const s = field([{ q: -2, r: 3 }, { q: -6, r: 0 }, { q: -6, r: 2 }, { q: -6, r: 4 }]);
