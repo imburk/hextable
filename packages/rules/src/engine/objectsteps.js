@@ -3,13 +3,14 @@ import { gridOf, col } from '../grid.js';
 import { SPELLS } from '../content/index.js';
 import { OBJECT_SIZES } from '../content/schema.js';
 import { walk as walkSteps } from '../effects.js';
+import { roll } from '../rng.js';
 import { effectsOf } from '../durations.js';
 import { FT } from '../space.js';
-import { memoryOf, objectKnown, partyView, sightRule } from '../vision.js';
+import { memoryOf, objectKnown, partyView, sightRule, unknown } from '../vision.js';
 import { objectDef, objectSegment } from '../walls.js';
 import { overgrow } from '../map.js';
 import { living } from './shared.js';
-import { lookAround, objectShown, objectName, objectZ, isPile, areaObjects, setObject, objectPlan, planBlocker, moveObject, objectBlocker, objectSharing } from './world.js';
+import { aimArea, lookAround, objectShown, objectName, objectZ, isPile, areaObjects, setObject, objectPlan, planBlocker, moveObject, objectBlocker, objectSharing } from './world.js';
 
 // The `objects` step (`{ ignite: true }`: Burning Hands, Fireball), once for the cast: every map object in the area that has a `lit` state is put in it (`setObject`: its light follows, and what a lit object is linked to).
 // The area is the one the cast event names (its cells) with the heights the spell's shape reaches (world.js `areaObjects`). Objects carry no mark for what is flammable, so only a `lit` state counts; the others the
@@ -201,4 +202,34 @@ export function overgrowTiles(s, ev, f, handOver) {
   s.map = r.map;
   ev.push({ type: 'note', id: f.actor, text: `${f.src.name}: the plants in the area become thick and overgrown` });
   ev.push({ type: 'manual', actor: f.actor, name: f.src.name, partial: true, text: r.cells ? `${f.src.name} made ${r.cells} tile${r.cells === 1 ? '' : 's'} overgrown (4 feet of movement for every 1 foot on foot).` : `${f.src.name} found no plants in its area that were not overgrown already.` });
+}
+
+// ---------- what a trap does when it goes off: rolled counts and a Cone from the object (#1523, docs/specs/maps-and-objects.md, "Build notes: traps for Cliff Keep") ----------
+
+// A trap's steps with each `times` that is dice (Poisoned Darts: "struck by 1d3 darts, each 1d6") rolled, once each time it goes off, and put in place as the number. The steps are copied, never changed (they are the
+// definition's). Returns { steps, rolled }: `rolled` lists what was rolled ({ dice, total }), for the event that tells the table. The count is rolled before the saves, for everyone caught together: the damage of an area is
+// rolled once and shared by all in it, and a count that waited on the saves would change how many dice are drawn with how many were caught.
+export function rolledSteps(s, steps) {
+  const copy = structuredClone(steps), rolled = [];
+  walkSteps(copy, (st) => {
+    if (st && typeof st === 'object' && typeof st.times === 'string') { const r = roll(s, st.times); rolled.push({ dice: st.times, total: r.total }); st.times = r.total; }
+  });
+  return { steps: rolled.length ? copy : steps, rolled };
+}
+
+// Who a trap's effect reaches when its trigger has a `cone` (the Fire-Casting Statue: "a nearby statue exhales a 15-foot Cone of magical flame"). The Cone starts at the object and points at the hex the placed object
+// faces (`aim` on the object, set by the DM on the map). The creature that set it off stands on the object's hex, so it is always caught (a Cone leaves its own origin out). With no `aim` the engine has no direction to
+// lay the Cone in: it reaches that creature alone and the DM is told to add the rest. A creature the party does not know of is left out (and the DM told), as a player's area leaves one out (W104): catching it would
+// roll its save and tell the table of it. Returns { targets, notes }, `notes` being what the DM alone is told.
+export function coneTargets(s, o, cone, e) {
+  const notes = [], name = objectName(o), G = gridOf(s.map), here = (c) => c.id === e.id;
+  if (!o.aim || !Number.isInteger(o.aim.q) || !Number.isInteger(o.aim.r) || G.dist(o.aim, o.at) < 1) {
+    notes.push(`${name} breathes a ${cone}-foot Cone, but the map gives it no direction (\`aim\`, the hex it faces), so the engine applied it to ${e.name} alone. The DM adds every other creature in the Cone, each making the same save.`);
+    return { targets: [e], notes };
+  }
+  const stand = { id: `${o.id}:cone`, name, side: 'dm', size: 'medium', pos: { q: o.at.q, r: o.at.r, z: objectZ(s, o) }, cond: {} };
+  const caught = aimArea(s, stand, name, { shape: 'cone', size: cone }, 0, { q: o.aim.q, r: o.aim.r, z: stand.pos.z }).targets.filter((c) => !here(c));
+  const left = caught.filter((c) => unknown(s, c)), hit = caught.filter((c) => !unknown(s, c));
+  if (left.length) notes.push(`${name}'s Cone catches ${left.map((c) => c.name).join(', ')}, which the party does not know of: the engine left ${left.length === 1 ? 'it' : 'them'} out, since rolling ${left.length === 1 ? 'its' : 'their'} save would tell the table something is there. The DM decides whether ${left.length === 1 ? 'it is' : 'they are'} hurt and applies it by hand.`);
+  return { targets: [e, ...hit], notes };
 }

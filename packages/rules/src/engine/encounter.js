@@ -60,10 +60,11 @@ export function checkEnd(s, ev) {
 }
 // The window for legendary actions (engine/legendary.js, docs/specs/legendary.md, Decision 3) is opened from here, but it is made in a module
 // above this one (it plays turns, so it imports advanceTurn): it hands its opener over when it loads (engine.js imports it), so no import cycle.
-export const HOOKS = { window: null, drift: null, walk: null };      // `drift` (casting.js): a drifting zone of the creature whose turn starts or ends moves (docs/specs/rules-expansion.md, "Build notes: #1101")
+export const HOOKS = { window: null, drift: null, walk: null, plates: null };      // `drift` (casting.js): a drifting zone of the creature whose turn starts or ends moves (docs/specs/rules-expansion.md, "Build notes: #1101")
 // Command (the `command` step, rolls.js): at the start of the creature's turn, the commands put on it before this turn are carried out. Halt, Grovel and Drop leave it no movement, no action and no Bonus Action (its Reaction is its own);
 // Grovel also makes it Prone (after it has stood up, as it would have). Approach and Flee are walked by the engine (movement.js, `HOOKS.walk`: the ordinary walk, #1117; the DM walks one the engine cannot), and what a Drop lets go of is not kept: the DM does that, told here.
 export function commandsOn(s, e, ev) {
+  HOOKS.plates?.(s, e, ev);                        // the last thing a turn's start does (resolve.js `beginTurn`): the traps this creature stands on reset and go off (movement.js `plates`, #1523)
   const b = s.encounter.budget;
   for (const fx of [...effectsOf(s)]) for (const p of fx.parts) {
     if (p.ended || p.target !== e.id || !p.command || thisTurn(s, p.born)) continue;

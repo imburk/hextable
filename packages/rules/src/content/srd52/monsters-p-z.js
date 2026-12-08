@@ -978,6 +978,23 @@ export const monsters = [
         name: "Divine Aid",
         modifiers: [],
         text: "Bonus Action (2/Day): Casts Cure Wounds, Invisibility, Lesser Restoration or Remove Curse, with its Spellcasting ability. The DM applies this."
+      },
+      {
+        id: "spellcasting",
+        name: "Spellcasting",
+        modifiers: [],
+        cast: {
+          ability: "cha",
+          dc: 20,
+          groups: [
+            { spells: ["detect-evil-and-good"], atWill: true },
+            { spells: ["commune"], day: 1 },
+            { spells: ["control-weather"], day: 1 },
+            { spells: ["dispel-evil-and-good"], day: 1 },
+            { spells: ["raise-dead"], day: 1 }
+          ]
+        },
+        text: "Charisma, spell save DC 20, no Material components. At will: Detect Evil and Good. 1 a day each: Commune, Control Weather, Dispel Evil and Good, Raise Dead. The engine casts these when the DM names one."
       }
     ],
     actions: [
@@ -1037,19 +1054,6 @@ export const monsters = [
           }
         ],
         text: "Each enemy in a 20-foot-radius sphere centered on a point the planetar sees within 120 feet makes a Dexterity save (DC 20) or takes radiant damage, half on a success."
-      },
-      {
-        id: "spellcasting",
-        name: "Spellcasting",
-        target: {
-          self: true
-        },
-        effects: [
-          {
-            manual: "Casts one spell per action, with no Material components, using Charisma (spell save DC 20). At will: Detect Evil and Good. 1 a day each: Commune, Control Weather, Dispel Evil and Good, Raise Dead."
-          }
-        ],
-        text: "Casts planetar spells."
       }
     ],
     tier: "assist",
@@ -1093,6 +1097,19 @@ export const monsters = [
         name: "Divine Aid",
         modifiers: [],
         text: "Bonus Action (1/Day): Casts Bless, Healing Word or Sanctuary, with its Spellcasting ability. The DM applies this."
+      },
+      {
+        id: "spellcasting",
+        name: "Spellcasting",
+        modifiers: [],
+        cast: {
+          ability: "wis",
+          dc: 12,
+          groups: [
+            { spells: ["light", "thaumaturgy"], atWill: true }
+          ]
+        },
+        text: "Wisdom, spell save DC 12 (the block prints none; this is 8 + Proficiency Bonus + the modifier). At will: Light, Thaumaturgy. The engine casts these when the DM names one."
       }
     ],
     actions: [
@@ -1148,19 +1165,6 @@ export const monsters = [
           }
         ],
         text: "A ranged attack."
-      },
-      {
-        id: "spellcasting",
-        name: "Spellcasting",
-        target: {
-          self: true
-        },
-        effects: [
-          {
-            manual: "Casts one spell per action, using Wisdom. At will: Light, Thaumaturgy."
-          }
-        ],
-        text: "Casts Light or Thaumaturgy."
       }
     ],
     tier: "assist",
@@ -1205,6 +1209,20 @@ export const monsters = [
         name: "Divine Aid",
         modifiers: [],
         text: "Bonus Action (3/Day): Casts Bless, Dispel Magic, Healing Word or Lesser Restoration, with its Spellcasting ability. The DM applies this."
+      },
+      {
+        id: "spellcasting",
+        name: "Spellcasting",
+        modifiers: [],
+        cast: {
+          ability: "wis",
+          dc: 13,
+          groups: [
+            { spells: ["light", "thaumaturgy"], atWill: true },
+            { spells: ["spirit-guardians"], day: 1 }
+          ]
+        },
+        text: "Wisdom, spell save DC 13. At will: Light, Thaumaturgy. 1 a day: Spirit Guardians. The engine casts these when the DM names one."
       }
     ],
     actions: [
@@ -1266,19 +1284,6 @@ export const monsters = [
           }
         ],
         text: "A ranged attack."
-      },
-      {
-        id: "spellcasting",
-        name: "Spellcasting",
-        target: {
-          self: true
-        },
-        effects: [
-          {
-            manual: "Casts one spell per action, using Wisdom (spell save DC 13). At will: Light, Thaumaturgy. 1 a day: Spirit Guardians."
-          }
-        ],
-        text: "Casts Light, Thaumaturgy or Spirit Guardians."
       }
     ],
     tier: "assist",
@@ -1712,6 +1717,23 @@ export const monsters = [
         modifiers: [],
         text: "If it dies outside the Nine Hells, it gets a new body at once, with all its Hit Points, somewhere in the Nine Hells."
       },
+      {
+        id: "spellcasting",
+        name: "Spellcasting",
+        modifiers: [],
+        cast: {
+          ability: "cha",
+          dc: 18,
+          groups: [
+            { spells: ["detect-magic", "detect-thoughts", "disguise-self", "mage-hand", "minor-illusion"], atWill: true },
+            { spells: ["fly"], day: 1 },
+            { spells: ["invisibility"], day: 1 },
+            { spells: ["major-image"], day: 1 },
+            { spells: ["plane-shift"], day: 1 }
+          ]
+        },
+        text: "Charisma, spell save DC 18, no Material components. At will: Detect Magic, Detect Thoughts, Disguise Self, Mage Hand, Minor Illusion. 1 a day each: Fly, Invisibility, Major Image, Plane Shift. The engine casts these when the DM names one."
+      }
     ],
     actions: [
       {
@@ -1788,19 +1810,6 @@ export const monsters = [
           }
         ],
         text: "Enemies within 30 feet make a Wisdom save (DC 18) or take psychic damage and are Frightened and Incapacitated until the start of the rakshasa's next turn. Recharge 5-6."
-      },
-      {
-        id: "spellcasting",
-        name: "Spellcasting",
-        target: {
-          self: true
-        },
-        effects: [
-          {
-            manual: "Casts one spell per action, with no Material components, using Charisma (spell save DC 18). At will: Detect Magic, Detect Thoughts, Disguise Self, Mage Hand, Minor Illusion. 1 a day each: Fly, Invisibility, Major Image, Plane Shift."
-          }
-        ],
-        text: "Casts rakshasa spells."
       }
     ],
     tier: "assist",
@@ -3702,6 +3711,23 @@ export const monsters = [
         name: "Divine Aid",
         modifiers: [],
         text: "Bonus Action (3/Day): Casts Cure Wounds (level 2 version), Lesser Restoration or Remove Curse, with its Spellcasting ability. The DM applies this."
+      },
+      {
+        id: "spellcasting",
+        name: "Spellcasting",
+        modifiers: [],
+        cast: {
+          ability: "cha",
+          dc: 25,
+          groups: [
+            { spells: ["detect-evil-and-good"], atWill: true },
+            { spells: ["commune"], day: 1 },
+            { spells: ["control-weather"], day: 1 },
+            { spells: ["dispel-evil-and-good"], day: 1 },
+            { spells: ["resurrection"], day: 1 }
+          ]
+        },
+        text: "Charisma, spell save DC 25, no Material components. At will: Detect Evil and Good. 1 a day each: Commune, Control Weather, Dispel Evil and Good, Resurrection. The engine casts these when the DM names one."
       }
     ],
     actions: [
@@ -3800,19 +3826,6 @@ export const monsters = [
           }
         ],
         text: "Dexterity save (DC 21) for a creature within 600 feet, or it dies if it has 100 Hit Points or fewer, and otherwise takes piercing and radiant damage."
-      },
-      {
-        id: "spellcasting",
-        name: "Spellcasting",
-        target: {
-          self: true
-        },
-        effects: [
-          {
-            manual: "Casts one spell per action, with no Material components, using Charisma (spell save DC 25). At will: Detect Evil and Good. 1 a day each: Commune, Control Weather, Dispel Evil and Good, Resurrection."
-          }
-        ],
-        text: "Casts solar spells."
       }
     ],
     // Legendary Resistance / Legendary Actions: the numbers are SRD 5.2.1's; the two traits above stay until the window lands (docs/specs/legendary.md, L1b).
@@ -4071,6 +4084,25 @@ export const monsters = [
         name: "Inscrutable",
         modifiers: [],
         text: "No magic can observe it remotely or read its thoughts without its leave, and Insight checks to judge its intent or sincerity have Disadvantage."
+      },
+      {
+        id: "spellcasting",
+        name: "Spellcasting",
+        modifiers: [],
+        cast: {
+          ability: "int",
+          dc: 16,
+          groups: [
+            { spells: ["detect-magic", "identify", "mage-hand", "minor-illusion", "prestidigitation"], atWill: true },
+            { spells: ["dispel-magic"], day: 1 },
+            { spells: ["legend-lore"], day: 1 },
+            { spells: ["locate-object"], day: 1 },
+            { spells: ["plane-shift"], day: 1 },
+            { spells: ["remove-curse"], day: 1 },
+            { spells: ["tongues"], day: 1 }
+          ]
+        },
+        text: "Intelligence, spell save DC 16, no Material components. At will: Detect Magic, Identify, Mage Hand, Minor Illusion, Prestidigitation. 1 a day each: Dispel Magic, Legend Lore, Locate Object, Plane Shift, Remove Curse, Tongues. The engine casts these when the DM names one."
       }
     ],
     actions: [
@@ -4134,19 +4166,6 @@ export const monsters = [
           }
         ],
         text: "Enemies within 300 feet make a Wisdom save (DC 16) or take psychic damage and are Incapacitated until the start of the sphinx's next turn. Recharge 5-6."
-      },
-      {
-        id: "spellcasting",
-        name: "Spellcasting",
-        target: {
-          self: true
-        },
-        effects: [
-          {
-            manual: "Casts one spell per action, with no Material components, using Intelligence (spell save DC 16). At will: Detect Magic, Identify, Mage Hand, Minor Illusion, Prestidigitation. 1 a day each: Dispel Magic, Legend Lore, Locate Object, Plane Shift, Remove Curse, Tongues."
-          }
-        ],
-        text: "Casts sphinx spells."
       }
     ],
     // Legendary Resistance / Legendary Actions: the numbers are SRD 5.2.1's; the two traits above stay until the window lands (docs/specs/legendary.md, L1b).
@@ -4230,6 +4249,24 @@ export const monsters = [
         name: "Multiattack",
         modifiers: [],
         text: "Makes two Claw attacks and uses Roar."
+      },
+      {
+        id: "spellcasting",
+        name: "Spellcasting",
+        modifiers: [],
+        cast: {
+          ability: "wis",
+          dc: 20,
+          groups: [
+            { spells: ["detect-evil-and-good", "thaumaturgy"], atWill: true },
+            { spells: ["detect-magic"], day: 1 },
+            { spells: ["dispel-magic"], day: 1 },
+            { spells: ["greater-restoration"], day: 1 },
+            { spells: ["heroes-feast"], day: 1 },
+            { spells: ["zone-of-truth"], day: 1 }
+          ]
+        },
+        text: "Wisdom, spell save DC 20, no Material components. At will: Detect Evil and Good, Thaumaturgy. 1 a day each: Detect Magic, Dispel Magic, Greater Restoration, Heroes' Feast, Zone of Truth. The engine casts these when the DM names one."
       }
     ],
     actions: [
@@ -4328,19 +4365,6 @@ export const monsters = [
           }
         ],
         text: "The third of the sphinx's three roars: enemies within 500 feet make a Constitution save (DC 20) or take thunder damage and are knocked Prone."
-      },
-      {
-        id: "spellcasting",
-        name: "Spellcasting",
-        target: {
-          self: true
-        },
-        effects: [
-          {
-            manual: "Casts one spell per action, with no Material components, using Wisdom (spell save DC 20). At will: Detect Evil and Good, Thaumaturgy. 1 a day each: Detect Magic, Dispel Magic, Greater Restoration, Heroes' Feast, Zone of Truth."
-          }
-        ],
-        text: "Casts sphinx spells."
       }
     ],
     // Legendary Resistance / Legendary Actions: the numbers are SRD 5.2.1's; the two traits above stay until the window lands (docs/specs/legendary.md, L1b).
@@ -4410,6 +4434,23 @@ export const monsters = [
         modifiers: [],
         text: "If it dies, it returns to life in 1d6 days with all its Hit Points; only a Wish spell prevents this."
       },
+      {
+        id: "spellcasting",
+        name: "Spellcasting",
+        modifiers: [],
+        cast: {
+          ability: "int",
+          dc: 14,
+          groups: [
+            { spells: ["detect-magic", "mage-hand", "minor-illusion", "water-breathing"], atWill: true },
+            { spells: ["detect-thoughts"], day: 2 },
+            { spells: ["dimension-door"], day: 2 },
+            { spells: ["hold-person"], day: 2, level: 3 },
+            { spells: ["lightning-bolt"], day: 2, level: 4 }
+          ]
+        },
+        text: "Intelligence, spell save DC 14, no Somatic or Material components. At will: Detect Magic, Mage Hand, Minor Illusion, Water Breathing. 2 a day each: Detect Thoughts, Dimension Door, Hold Person (level 3), Lightning Bolt (level 4). The engine still counts each spell's own Somatic part, which a Counterspell can see: the DM allows for that. The engine casts these when the DM names one."
+      }
     ],
     actions: [
       {
@@ -4470,19 +4511,6 @@ export const monsters = [
           }
         ],
         text: "A ranged attack."
-      },
-      {
-        id: "spellcasting",
-        name: "Spellcasting",
-        target: {
-          self: true
-        },
-        effects: [
-          {
-            manual: "Casts one spell per action, with no Somatic or Material components, using Intelligence (spell save DC 14). At will: Detect Magic, Mage Hand, Minor Illusion, Water Breathing. 2 a day each: Detect Thoughts, Dimension Door, Hold Person (level 3 version), Lightning Bolt (level 4 version)."
-          }
-        ],
-        text: "Casts naga spells."
       }
     ],
     tier: "assist",
@@ -5072,6 +5100,20 @@ export const monsters = [
         modifiers: [],
         text: "Breathes air and water."
       },
+      {
+        id: "spellcasting",
+        name: "Spellcasting",
+        modifiers: [],
+        cast: {
+          ability: "wis",
+          dc: 18,
+          groups: [
+            { spells: ["detect-magic", "light"], atWill: true },
+            { spells: ["control-weather"], day: 1 }
+          ]
+        },
+        text: "Wisdom, spell save DC 18, no Material components. At will: Detect Magic, Light. 1 a day: Control Weather. The engine casts these when the DM names one."
+      }
     ],
     actions: [
       {
@@ -5172,19 +5214,6 @@ export const monsters = [
           }
         ],
         text: "A 10-foot-radius, 40-foot-high cylinder centered on a point within 500 feet: Dexterity save (DC 18) or lightning damage, half on a success. Recharge 5-6."
-      },
-      {
-        id: "spellcasting",
-        name: "Spellcasting",
-        target: {
-          self: true
-        },
-        effects: [
-          {
-            manual: "Casts one spell per action, with no Material components, using Wisdom (spell save DC 18). At will: Detect Magic, Light. 1 a day: Control Weather."
-          }
-        ],
-        text: "Casts giant spells."
       }
     ],
     tier: "assist",
@@ -6075,6 +6104,24 @@ export const monsters = [
         name: "Unicorn’s Blessing",
         modifiers: [],
         text: "Bonus Action (3/Day): Touches another creature with its horn and casts Cure Wounds or Lesser Restoration on it, with its Spellcasting ability. The DM applies this."
+      },
+      {
+        id: "spellcasting",
+        name: "Spellcasting",
+        modifiers: [],
+        cast: {
+          ability: "cha",
+          dc: 14,
+          groups: [
+            { spells: ["detect-evil-and-good", "druidcraft"], atWill: true },
+            { spells: ["calm-emotions"], day: 1 },
+            { spells: ["dispel-evil-and-good"], day: 1 },
+            { spells: ["entangle"], day: 1 },
+            { spells: ["pass-without-trace"], day: 1 },
+            { spells: ["word-of-recall"], day: 1 }
+          ]
+        },
+        text: "Charisma, spell save DC 14, no spell components of any kind. At will: Detect Evil and Good, Druidcraft. 1 a day each: Calm Emotions, Dispel Evil and Good, Entangle, Pass without Trace, Word of Recall. The engine still counts each spell's own Verbal part, which gives a hiding caster away and which Counterspell sees: the DM allows for that. The engine casts these when the DM names one."
       }
     ],
     actions: [
@@ -6129,19 +6176,6 @@ export const monsters = [
           }
         ],
         text: "A melee attack."
-      },
-      {
-        id: "spellcasting",
-        name: "Spellcasting",
-        target: {
-          self: true
-        },
-        effects: [
-          {
-            manual: "Casts one spell per action, with no components, using Charisma (spell save DC 14). At will: Detect Evil and Good, Druidcraft. 1 a day each: Calm Emotions, Dispel Evil and Good, Entangle, Pass without Trace, Word of Recall."
-          }
-        ],
-        text: "Casts unicorn spells."
       }
     ],
     // Legendary Resistance / Legendary Actions: the numbers are SRD 5.2.1's; the two traits above stay until the window lands (docs/specs/legendary.md, L1b).

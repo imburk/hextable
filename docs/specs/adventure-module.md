@@ -1533,6 +1533,55 @@ What was settled while building A2, where the spec was silent or two parts disag
 - **Not built in A2**, beside what the A3 to A6 rows hold: editing pictures, scene members and creatures with
   `prep`, keeping the creatures of a map left behind (DEBT T171).
 
+### Build notes: A3 (the table server, #1525)
+
+What was settled while building A3, where the spec was silent or two parts disagreed. Each is the build's choice, open to the owner.
+
+- **The route** is `POST /adventure/<code>` (`packages/server/src/adventure-http.js`) with `alias` and `accept=drop` in the query; the token in
+  `X-Hextable-Token` as for files. The DM with a live seat only; the same origin, upload budget and slow-body checks as the file routes, with a
+  body deadline of its own (15 minutes; a 100 MB zip at the file routes' 32 KB/s minimum would take 52), and its own slots in `limits.js`
+  (`moduleSlot`: one per table, two per server, since each zip is held whole in memory while it is unpacked). `useSettings` is **not** a query
+  word: the answer carries the module's `settings` and the client sends them as ordinary, undoable `setting` actions (Decision 6), so the server
+  never makes an undo step of its own.
+- **Where the code is.** The zip is read with the client's wrapper as the build copies it (`dist/modulezip.js` and `dist/vendor/zip.js`, which
+  the Docker image carries; the run-time image has no `packages/client/`, DEBT T276 (3)). Passes 2 to 4 and pass 5 are in `tables.js`
+  (`prepareModule`, `addModule`): only that file may read the rules (`packs.test.js`). Pass 5 and everything after it is synchronous, so the
+  game cannot change between the campaign check and `campaign` through `apply()`.
+- **The data file is checked** against `module.json`'s `data.bytes` and `data.sha256` (build notes A7 left this to A3).
+- **Pass 5, in words.** The alias defaults to the module's id. Another module's alias: refused with a free alias proposed (`<id>-2`...). The same
+  id and hash: refused, unless the table had lost its file (`missing`), when it is taken back (`op: "found"`; the spec's "a zip with the same id
+  and hash is taken under the same alias"). A higher edition under the alias: the update. The same edition with another hash, or a lower one:
+  refused, with a free alias proposed; sent under that alias it is another module (Decision 11's table). A same-id module under another alias
+  with the same hash: refused.
+- **Conflicts.** An update whose rebase cannot keep every delta entry is refused (`409`, with `conflicts` and `gone`) and keeps nothing; the
+  same zip with `accept=drop` makes the update and drops those entries (the dialog's **Update, and drop these 3 changes**). The rebase is three
+  ways against the old edition's file, two ways (`rebaseOnto`) when that file is lost. It compares the two editions with both pictures' ids
+  already the table's, so a picture that did not change is not a change.
+- **Pictures.** Kept in the table's file store under a **module room** (`assets.js`: `room: "module"` on the record, `LIMIT_TABLE_MODULE_BYTES`
+  400 MB and `LIMIT_TABLE_MODULE_FILES` 1,200, inside the server's 2 GiB), so a module never eats the 50 MB a table has for play, and `GET
+  /assets/<code>` lists only the files for play. Every record now carries the file's SHA-256; a picture is used again when the same table has a
+  file with that hash (hostile case 29: never another table's), and a lean copy's missing picture is matched the same way. Room is checked for
+  the whole set of new pictures before any is written ("the table has N MB left"). A module's picture cannot be deleted through `/assets`
+  (`409`). An update deletes the old edition's module-room pictures that no module, the world or the game names.
+- **What the DM is sent.** `{t:"modules", modules: [{alias, hash, manifest, data}], missing}` on sitting down, one frame, only when the campaign
+  holds a module; `{t:"module", alias, module}` to every seated DM on a change. Nothing else, so the DM's panel (A6) builds from these.
+- **A restart** reads the module files in `adopt`, after the undo history. A file gone, unreadable or of another hash is marked `missing`
+  through the engine (`campaign { missing }`, outside the undo set), and a file that is back is unmarked; the journal starts a new file then.
+  The module files sit in `DATA_DIR/<code>.modules/`, so archiving (which moves every `<code>.*`) and backups carry them; the folder of a table
+  whose save is gone is removed at start, as its files are.
+- **`stage` is filled** in the `act` handler after the world's fill (`fillStage` from the table's copies), for the DM only.
+- **The export.** Only a table whose campaign holds a module changes: its `state` is a copy with the map in play's delta (`diffMap` from the
+  module's prepared map, migrated) written into the module's `delta.maps`, as leaving the map would; `integrity` is `{modules: [{alias, id,
+  version, hash, pictures: [sha256...]}], state: <SHA-256 of JSON.stringify(state)>}` ("the SHA-256 of the export's own body" is taken over the
+  state, the part a restore checks; `pictures` is null for a module whose file is lost). Module pictures are not among the export's `assets`.
+- **The twin.** Players are sent the campaign's credits (A2: title, author, licence), so a table with a module and one without cannot be sent
+  the same bytes. The twin (`twin-adventure.test.js`) adds, through the server's own path, two modules with the same credits: the canary one
+  carries a canary in every text and an encounter, a handout and a note more; the plain one is the example. It fails if the module message is
+  sent to a player.
+- **Measured.** An 88 MB module of 300 stored pictures unpacks and lints in about 0.5 s in Node 22, with no pause of the event loop over about
+  20 ms (a 1 ms timer's longest gap): the 5 s limit stands and the unpack stays on the main thread. The picture writes were not measured.
+- **Not built in A3** (DEBT T276): removing a module (no route sends `campaign { remove }`), the client's side (A5), restoring an export (A14).
+
 ### Build notes: A4 (solo: the module store, Start from a module, Add a module, #1328)
 
 What was settled while building A4, where the spec was silent or two parts disagreed. Each is the build's choice, open to the owner.

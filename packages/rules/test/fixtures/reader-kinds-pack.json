@@ -2274,6 +2274,95 @@
           "to": "quiet"
         }
       ]
+    },
+    {
+      "id": "hb-rk-ember-statue",
+      "source": "homebrew:rk",
+      "tier": "assist",
+      "checked": false,
+      "name": "Ember Statue",
+      "text": "A statue over a plate that coughs flame, and darts from the walls. Invented for the reader tests.",
+      "kind": "thing",
+      "states": {
+        "hidden": {
+          "name": "unnoticed",
+          "blocks": [],
+          "hidden": true
+        },
+        "found": {
+          "name": "spotted",
+          "blocks": []
+        },
+        "pressed": {
+          "name": "pressed",
+          "blocks": []
+        }
+      },
+      "initial": "hidden",
+      "find": {
+        "to": "found"
+      },
+      "dc": {
+        "save": 14,
+        "find": 13
+      },
+      "reset": {
+        "from": "pressed",
+        "to": "found",
+        "times": 2
+      },
+      "use": [],
+      "triggers": [
+        {
+          "on": "enter",
+          "from": [
+            "hidden",
+            "found"
+          ],
+          "to": "pressed",
+          "cone": 20,
+          "effects": [
+            {
+              "save": "dex",
+              "half": true,
+              "onFail": [
+                {
+                  "damage": "1d6",
+                  "type": "poison",
+                  "times": "1d3"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "on": "turn",
+          "from": [
+            "hidden",
+            "found"
+          ],
+          "to": "pressed",
+          "effects": [
+            {
+              "save": "dex",
+              "onFail": [
+                {
+                  "damage": "1d4",
+                  "type": "fire"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "on": "leave",
+          "from": [
+            "pressed"
+          ],
+          "to": "found",
+          "calm": true
+        }
+      ]
     }
   ]
 }

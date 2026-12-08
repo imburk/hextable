@@ -23,6 +23,8 @@ import { installed, overlayOf, PackError, using } from "../../rules/src/content/
 import { HOMEBREW_LIMITS } from "../../rules/src/content/schema.js";
 import { assetRefs } from "../../rules/src/handouts.js";
 import { exportFirst, fillMap, indexOf, nodeMapOf, loadWorld, picturesShown, storedWorld, WORLD_LIMITS, worldPictures, worldSummary } from "../../rules/src/worldpack.js";
+import { budget, canonical, fillStage, lintAdventure, moduleRecord, rebase, rebaseOnto, refusal, rewriteAssets } from "../../rules/src/adventure.js";
+import { diffMap, migrateMap } from "../../rules/src/map.js";
 import { LIMIT_MESSAGE } from "./limits.js";
 
 // A table's world as the server writes it beside the state: { id, version, hash, data, assets }, `data` the pack with its
@@ -53,6 +55,27 @@ export function worldAssets(store) {
     },
     dropAssets(code, ids) { const assets = store(); for (const id of ids) assets.remove(code, id); },
   };
+}
+
+// ---------- passes 1 to 4, on a module zip's bytes (adventure-http.js; here because only this file reads the rules: packs.test.js) ----------
+// The wrapper's checks (pass 1, with its time limit; `readZip` is modulezip.js's readModuleZip), the manifest's budget before anything else is
+// inflated, the data file against the size and fingerprint the manifest gives it (build notes A7: the import's own check), the budget and the
+// linter over the whole module (passes 2 to 4, rules adventure.js), and the module's hash (Decision 4).
+// -> { ok: true, unpacked, read, lint, hash } | { ok: false, problems }. Throws only for a fault of the server (no wrapper).
+export async function prepareModule(bytes, { readZip, fileBytes } = {}) {
+  const sha256 = (b) => createHash("sha256").update(b).digest("hex");
+  const checkManifest = (manifest) => budget({ manifest, data: {} });
+  const read = await readZip(bytes, { sha256, checkManifest, ...(fileBytes && { limits: { fileBytes } }) });
+  if (!read.ok) return { ok: false, problems: read.problems };
+  const ref = read.manifest.data;
+  if (isRecord(ref) && read.dataBytes) {
+    if (Number.isInteger(ref.bytes) && ref.bytes !== read.dataBytes.length) return { ok: false, problems: [`adventure.json: The file in the zip is ${read.dataBytes.length} bytes, not the ${ref.bytes} that module.json names; the zip was changed or is damaged.`] };
+    if (typeof ref.sha256 === "string" && ref.sha256 !== sha256(read.dataBytes)) return { ok: false, problems: ["adventure.json: The file in the zip is not the one module.json names (its fingerprint differs); the zip was changed or is damaged."] };
+  }
+  const unpacked = { manifest: read.manifest, data: read.data, found: read.found };
+  const lint = lintAdventure(unpacked, { found: read.found });
+  if (!lint.ok) return { ok: false, problems: refusal(lint) };
+  return { ok: true, unpacked, read, lint, hash: `sha256:${sha256(canonical(unpacked))}` };
 }
 
 const ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";   // no 0/O or 1/I/L
@@ -170,7 +193,7 @@ const NO_JOURNAL = { setCap() {}, before: () => null, accepted() {}, restored() 
 // writes a table's save and undo history now and returns false if it could not: eviction needs it, and without it nothing is evicted.
 // `archive(code)` and `restore(code)` move a table's files away and back (store.js) and return whether they did. `sweep()` does the
 // evicting and archiving; the server calls it once a minute.
-export function createTables({ load = () => [], save = () => {}, loadHistory = () => null, timelineCap = TIMELINE_CAP, seed, key, now = Date.now, idleMs = IDLE_MS, evictMs = EVICT_MS, archiveMs = ARCHIVE_MS, index = null, loadOne = null, archived = () => [], archive = null, restore = null, flushNow = null, exportAssets = () => ({ assets: [], skipped: [], limit: 0 }), exportDrainMs = EXPORT_DRAIN_MS, allowPack = () => true, allowPackData = () => true, importAssets = null, dropAssets = () => {}, desks = null, budget = NO_BUDGET, journal = NO_JOURNAL, crashes = null, crashTest = null } = {}) {
+export function createTables({ load = () => [], save = () => {}, loadHistory = () => null, timelineCap = TIMELINE_CAP, seed, key, now = Date.now, idleMs = IDLE_MS, evictMs = EVICT_MS, archiveMs = ARCHIVE_MS, index = null, loadOne = null, archived = () => [], archive = null, restore = null, flushNow = null, exportAssets = () => ({ assets: [], skipped: [], limit: 0 }), exportDrainMs = EXPORT_DRAIN_MS, allowPack = () => true, allowPackData = () => true, importAssets = null, dropAssets = () => {}, moduleFiles = null, moduleAssets = null, desks = null, budget = NO_BUDGET, journal = NO_JOURNAL, crashes = null, crashTest = null } = {}) {
   journal.setCap(timelineCap);          // one source of truth: the journal writes the cap this table applies into every file's header
   // A server makes its own seeds and dice keys. Tests that give a seed get the dice that seed
   // rolls (an integer rng, as before version 16) unless they also give a key.
@@ -300,7 +323,41 @@ export function createTables({ load = () => [], save = () => {}, loadHistory = (
       if (data && !rekeyed && data.seq === (t.seq ?? 0) && t.state?.version === was && undoOf(t).restore(data)) kept.set(t.code, data.seq);
       else undoOf(t).clear();
     } catch { undoOf(t).clear(); }         // a damaged history file costs the undo history and nothing else
+    try { readModules(t); } catch (err) { console.error(`Table ${t.code}: its adventure modules could not be read: ${err.message}`); }
   }
+  // ---------- adventure modules (docs/specs/adventure-module.md, Decisions 7 and 11; adventure-http.js) ----------
+  // Each module of a table's campaign is kept in a file beside the table (`moduleFiles`, `<code>.modules/<alias>.json`: { alias, hash, manifest,
+  // data } with the table's picture ids) and, while the table is in memory, here. Never in the table's save, its state or anything a player is
+  // sent: the state holds only each module's small record (`s.campaign`, engine/dm.js). The DM is sent the copies ({t:"modules"} on sitting down,
+  // {t:"module"} on a change) for the module panel, on any device.
+  const moduleCopies = new WeakMap();        // table -> Map(alias -> { alias, hash, manifest, data })
+  const modulesOf = (t) => { let m = moduleCopies.get(t); if (!m) moduleCopies.set(t, (m = new Map())); return m; };
+  const campaignOf = (t) => (isRecord(t.state?.campaign?.modules) && Array.isArray(t.state.campaign.order) ? t.state.campaign : null);
+  const moduleData = (t) => Object.fromEntries([...modulesOf(t)].map(([a, r]) => [a, { manifest: r.manifest, data: r.data }]));
+  const SERVER_CTX = { role: "dm", userId: "server", server: true };
+  // A restart, or a table read in again: each module's file is read, and one that is gone, unreadable or another module (its hash) leaves the
+  // table playing with the module marked `missing` (everything in play is in the state); a file that is back unmarks it. Through apply(), with
+  // the table's own `campaign { missing }`, outside the undo set.
+  function readModules(t) {
+    const c = campaignOf(t);
+    if (!moduleFiles || !c) return;
+    const copies = modulesOf(t);
+    let changed = false;
+    for (const alias of Object.keys(c.modules)) {
+      const rec = c.modules[alias];
+      let file = null;
+      try { file = moduleFiles.read(t.code, alias); } catch { file = null; }
+      const ok = !!file && file.hash === rec?.hash;
+      if (ok) copies.set(alias, file); else console.error(`Table ${t.code}: the file of its module "${alias}" is ${file ? "another module" : "missing or unreadable"}; the table plays on without it.`);
+      if (ok !== !rec?.missing) {
+        const r = engine.apply(t, t.state, { type: "campaign", missing: alias, value: !ok }, SERVER_CTX);
+        if (r.ok) changed = true;
+      }
+    }
+    if (changed) { journal.reset(t, "modules"); save(t); }
+  }
+  // The next alias of this module's id that the campaign does not use.
+  const freeAlias = (c, id) => { const used = new Set(Object.keys(c?.modules ?? {})); if (!used.has(id)) return id; for (let n = 2; ; n++) { const a = `${id.slice(0, 36)}-${n}`; if (!used.has(a)) return a; } };
   for (const t of load()) adopt(t);
   // Tables saved but not in memory: code -> when last active. Archived codes are kept as names only.
   const known = new Map(), archivedCodes = new Set(), retryAt = new Map();
@@ -533,6 +590,11 @@ export function createTables({ load = () => [], save = () => {}, loadHistory = (
   // `warnings`: what the linter noticed about the pack just loaded (a circle whose starts are not within 5 feet of its object...), told once, in the reply to the load, never kept (a DM that reconnects is not sent them).
   const worldMessage = (t, warnings) => ({ t: "world", world: t.world ? worldSummary(t.world.data, t.world.hash) : null, ...(t.worldDropped ? { dropped: true } : {}), ...(Array.isArray(warnings) && warnings.length ? { warnings: warnings.slice(0, WORLD_PROBLEMS_SHOWN).map((x) => String(x).slice(0, 300)) } : {}) });
   const tellWorld = (t, warnings) => { for (const m of t.members) if (m.role === "dm" && m.approved) tell(m, worldMessage(t, warnings)); };
+  // What the DM is told of the campaign's modules: each copy the table holds, in the order added, and the aliases whose file it lacks. One frame.
+  const modulesMessage = (t) => {
+    const c = campaignOf(t), copies = modulesOf(t), order = c?.order ?? [];
+    return { t: "modules", modules: order.filter((a) => copies.has(a)).map((a) => copies.get(a)), missing: order.filter((a) => !copies.has(a)) };
+  };
   // Only the DM's own welcome names the desk (dm-desks.md); a player's welcome is the same whoever owns the table.
   // The token a welcome carries: the one the server holds for the member. When it holds none (the table was read from its save, which has
   // only hashes, and this member has not shown a token since: only `open` seats anyone without one) the member is given one more.
@@ -646,6 +708,7 @@ export function createTables({ load = () => [], save = () => {}, loadHistory = (
         conn.send({ t: "history", entries: history(t, m, { limit: 50 }), recent: true });   // so the log isn't empty
         if (m.role === "dm") conn.send(undoInfo(t));
         if (m.role === "dm" && (t.world || t.worldDropped)) conn.send(worldMessage(t));
+        if (m.role === "dm" && campaignOf(t)?.order.length) conn.send(modulesMessage(t));
       }
       lobby(t);
     }
@@ -890,7 +953,8 @@ export function createTables({ load = () => [], save = () => {}, loadHistory = (
         if (exportsWaiting.size >= MAX_EXPORTS_WAITING) return error(EXPORT_SERVER_BUSY);
         // The files the game shows and those its world uses go first, so an export over the byte limit leaves out none of them before another.
         const files = exportAssets(table.code, table.state, exportFirst(table.state, table.world));
-        conn.send({ t: "export", table: { code: table.code, exportedAt: new Date().toISOString(), state: table.state, packs: table.packs.map((p) => ({ id: p.id, version: p.version, hash: p.hash, data: p.data })), world: table.world ? { id: table.world.id, version: table.world.version, hash: table.world.hash, data: table.world.data, assets: table.world.assets } : null, assets: files.assets, assetsSkipped: files.skipped, assetLimit: files.limit } });
+        const { state: exported, integrity } = exportCampaign(table);
+        conn.send({ t: "export", table: { code: table.code, exportedAt: new Date().toISOString(), state: exported, ...(integrity && { integrity }), packs: table.packs.map((p) => ({ id: p.id, version: p.version, hash: p.hash, data: p.data })), world: table.world ? { id: table.world.id, version: table.world.version, hash: table.world.hash, data: table.world.data, assets: table.world.assets } : null, assets: files.assets, assetsSkipped: files.skipped, assetLimit: files.limit } });
         // Its place is held until the connection has taken the frame (or is gone, or is closed at the deadline). No `drained`: no place held.
         const read = conn.drained?.(exportDrainMs);
         if (typeof read?.then === "function") {
@@ -952,6 +1016,10 @@ export function createTables({ load = () => [], save = () => {}, loadHistory = (
         // the client sent; what is applied and recorded is the action as filled.
         let filled;
         try { filled = fillMap(table.state, action, table.world?.data ?? null); } catch (err) { crashed(table.code, action?.type, me.role, err, { table, me, action }); return error("The table couldn't make sense of that action."); }
+        // A module's maps, encounters and start scene are the table's to put in a `stage`, from its own copies (adventure.js, `fillStage`): what
+        // the client put in the fields the table fills is replaced. A module the table has no file of is the filler's sentence.
+        // A table server that keeps no module files (a test's createTables) does not fill: the DM's own `stage` goes to the engine as sent.
+        if (filled?.type === "stage" && me.role === "dm" && moduleFiles) { try { filled = fillStage(table.state, moduleData(table), filled); } catch (err) { return error(String(err?.message ?? err).slice(0, 300)); } }
         // Taken before every action: for the undo history (claiming a seat is not undone), and to
         // put the game back if the engine throws part way through (review #132, L6).
         const ticket = journal.before(table);        // never throws, never waits for the disk
@@ -1230,6 +1298,7 @@ export function createTables({ load = () => [], save = () => {}, loadHistory = (
   // Returns null, or the sentence the deletion is refused with.
   function keepsAsset(code, id) {
     const t = tableFor(code, { peek: true });
+    if (t && [...modulesOf(t).values()].some((r) => JSON.stringify(r.data).includes(`"${id}"`))) return "That picture belongs to an adventure module of this table.";
     if (!t?.world) return null;
     return worldPictures(t.state, t.world).has(id) ? "That picture belongs to the table's world (a place or one of its maps shows it). Load a world without it first." : null;
   }
@@ -1247,5 +1316,111 @@ export function createTables({ load = () => [], save = () => {}, loadHistory = (
   }
   // The game as `member` is sent it, built inside the table's homebrew like every other view (for assets-http.js, which reads the files it names).
   const viewOf = (table, member) => engine.view(table, table.state, { role: member.role, userId: member.id });
-  return { connect, setOwner, exportHistory, historyFailed, member, viewOf, keepsAsset, get: tableFor, has: (code) => taken(code), sweep, evict, size: () => tables.size, savedSize: () => tables.size + known.size, archivedSize: () => archivedCodes.size, activeSize: activeCount, stats };
+  // The export of a table with modules (Decision 11, "The table export"): the state with the delta of the map in play put in its module's record
+  // (taken from the module's prepared map, as leaving it would), and the integrity note: each module by alias, id, edition, hash and its pictures'
+  // SHA-256 (the pictures themselves are not carried), and the SHA-256 of the exported state as JSON, so a damaged export is told from a wrong module.
+  // A table with no module is exported as before.
+  function exportCampaign(t) {
+    const c = campaignOf(t);
+    if (!c?.order.length) return { state: t.state, integrity: null };
+    const state = structuredClone(t.state), copies = modulesOf(t);
+    const [fa, fm] = typeof state.map?.from === "string" ? state.map.from.split("/") : [];
+    const rec = fa ? state.campaign.modules[fa] : null, copy = fa ? copies.get(fa) : null;
+    if (rec && isRecord(copy?.data?.maps?.[fm])) {
+      try { rec.delta.maps[fm] = { edition: rec.version, ...diffMap(migrateMap(structuredClone(copy.data.maps[fm])), state.map) }; }
+      catch (err) { console.error(`Table ${t.code}: the delta of the map in play could not be taken for its export: ${err.message}`); }
+    }
+    const modules = c.order.map((alias) => {
+      const r = c.modules[alias], f = copies.get(alias);
+      return { alias, id: r?.id, version: r?.version, hash: r?.hash, pictures: f ? Object.values(f.manifest.pictures ?? {}).map((l) => l?.sha256).filter((x) => typeof x === "string") : null };
+    });
+    return { state, integrity: { modules, state: createHash("sha256").update(JSON.stringify(state)).digest("hex") } };
+  }
+
+  // A module sent by the DM (adventure-http.js, after passes 1 to 4), added to the table in play: pass 5 against its campaign, the pictures kept,
+  // the module file written, then `campaign` through apply() with the table's own ctx (`server`). Synchronous from here on, so the game cannot
+  // change under it. A refusal keeps nothing (the pictures this call stored are removed, the module file put back as it was) and is told only to
+  // the DM who sent it, in the HTTP answer. -> { status, body }.
+  //   An id new to the campaign is added under `alias` (the module's id if none is asked). The same id and hash: refused, unless the table had lost
+  //   its file (marked missing), which is then taken back. A higher edition under the alias: an update, each delta entry rebased three ways (two
+  //   ways when the old edition's file is lost); conflicts refuse it unless `accept`, which drops them. A lower edition or the same edition with
+  //   another hash: refused (a module beside it needs another alias).
+  function addModule(code, token, prepared, { alias: asked, accept = false } = {}) {
+    const t = tableFor(code, { peek: true });
+    const m = memberByToken(t, token);
+    if (!t || !m?.approved || m.role !== "dm") return { status: 403, body: { error: "Only the DM of this table can add an adventure module." } };
+    if (!moduleFiles || !moduleAssets) return { status: 503, body: { error: "This server keeps no files, so adventure modules cannot be added here." } };
+    return scoped(t, () => addModuleTo(t, m, prepared, asked, accept));
+  }
+  function addModuleTo(t, me, prepared, asked, accept) {
+    const { unpacked, read, lint, hash } = prepared;
+    const mod = unpacked.manifest.module, c = campaignOf(t) ?? { order: [], modules: {} }, copies = modulesOf(t);
+    const alias = asked ?? mod.id;
+    const no = (status, error, extra = {}) => ({ status, body: { error, ...extra } });
+    const here = Object.hasOwn(c.modules, alias) ? c.modules[alias] : null;
+    let op;
+    if (here) {
+      const other = `Give it another alias to add it beside it, such as "${freeAlias(c, mod.id)}".`;
+      if (here.id !== mod.id) return no(409, `The alias "${alias}" is ${here.title}'s in this campaign. Choose another, such as "${freeAlias(c, mod.id)}".`, { alias: freeAlias(c, mod.id) });
+      if (here.hash === hash) { if (copies.has(alias) && !here.missing) return no(409, `${here.title}, edition ${here.version}, is already in this campaign.`); op = "found"; }
+      else if (mod.version > here.version) op = "updated";
+      else if (mod.version === here.version) return no(409, `This is not the edition this campaign holds (${here.title}, edition ${here.version}). ${other}`, { alias: freeAlias(c, mod.id) });
+      else return no(409, `This campaign holds edition ${here.version} of ${here.title}; an older edition cannot replace it. ${other}`, { alias: freeAlias(c, mod.id) });
+    } else {
+      const same = Object.values(c.modules).find((r) => r?.id === mod.id && r.hash === hash);
+      if (same) return no(409, `${same.title}, edition ${same.version}, is already in this campaign (as "${same.alias}").`);
+      op = "added";
+    }
+    // The pictures: those the zip holds and some section names (an unnamed one is reported and not stored), and for a lean copy's missing ones the
+    // table's own file with the same bytes, if it has one (this table's files only). The data is rewritten to the table's ids.
+    const lines = unpacked.manifest.pictures ?? {}, unused = new Set(lint.unused ?? []);
+    const list = (read.found ?? []).filter((pid) => !unused.has(pid) && read.pictures?.[pid]).map((pid) => ({ pid, bytes: read.pictures[pid], sha256: lines[pid].sha256, name: String(lines[pid].file).split("/").pop() }));
+    const kept = moduleAssets.keep(t.code, list);
+    if (!kept.ok) return no(kept.status ?? 413, kept.error);
+    const ids = { ...kept.ids };
+    for (const pid of lint.missing ?? []) { const had = moduleAssets.find(t.code, lines[pid]?.sha256); if (had) ids[pid] = had; }
+    const { data, dropped: missing } = rewriteAssets(unpacked.data, ids);
+    const stored = { alias, hash, manifest: unpacked.manifest, data };
+    const back = (status, error, extra) => { moduleAssets.drop(t.code, kept.added); return no(status, error, extra); };
+    let action, rb = null;
+    if (op === "added") action = { type: "campaign", add: moduleRecord(alias, unpacked, hash) };
+    else if (op === "found") action = here.missing ? { type: "campaign", missing: alias, value: false } : null;
+    else {
+      const old = copies.get(alias);
+      rb = old ? rebase(old, stored, here.delta, here) : rebaseOnto(stored, here.delta, here);
+      if (rb.conflicts.length && !accept) return back(409, `Edition ${mod.version} of ${here.title} changes what this table changed: ${rb.conflicts.length === 1 ? "1 change" : `${rb.conflicts.length} changes`} cannot be kept. Send it again with accept=drop to update and drop them.`, { conflicts: rb.conflicts, gone: rb.gone });
+      action = { type: "campaign", update: { ...moduleRecord(alias, unpacked, hash), delta: rb.delta } };
+    }
+    // The module file, then the record. A refusal after the file is written puts the file back as it was.
+    const before = copies.get(alias) ?? null;
+    try { moduleFiles.write(t.code, alias, stored); }
+    catch (err) { console.error(`Table ${t.code}: module file ${alias} could not be written: ${err.message}`); return back(507, "The module could not be kept on this server."); }
+    const unwrite = () => { try { if (before) moduleFiles.write(t.code, alias, before); else moduleFiles.remove(t.code, alias); } catch { /* the restart check marks it missing */ } };
+    let res = { ok: true, events: [] };
+    if (action) {
+      const was = mark(t.state);
+      try { res = engine.apply(t, t.state, action, { ...SERVER_CTX, userId: me.id }); }
+      catch (err) { putBack(t.state, was); crashed(t.code, "campaign", me.role, err, { table: t, me, action: { type: "campaign" } }); res = { ok: false, error: "The table couldn't make sense of that module." }; }
+      if (!res.ok) { unwrite(); return back(409, res.error); }
+    }
+    copies.set(alias, stored);
+    // An edition update lets go of the old edition's pictures nothing names any more (no module, the world, the game).
+    if (before && op === "updated") {
+      const named = JSON.stringify([t.state, t.world?.assets ?? null, [...copies.values()].map((r) => r.data)]);
+      // Candidates only: `drop` removes a file of the module room and nothing else, and only one nothing above names.
+      const oldIds = new Set(JSON.stringify(before.data).match(/"[A-Za-z0-9_-]{22}"/g)?.map((x) => x.slice(1, -1)) ?? []);
+      moduleAssets.drop(t.code, [...oldIds].filter((id) => !named.includes(`"${id}"`)));
+    }
+    if (action) journal.reset(t, "module");
+    touch(t);
+    save(t);
+    if (action) broadcast(t, res.events);
+    for (const x of t.members) if (x.role === "dm" && x.approved) tell(x, { t: "module", alias, module: stored });
+    return { status: op === "found" ? 200 : 201, body: {
+      module: { alias, id: mod.id, title: mod.title, version: mod.version, op },
+      missing, unused: [...unused], unsupported: lint.unsupported ?? [], dropped: rb?.conflicts ?? [], gone: rb?.gone ?? [],
+      settings: isRecord(data.settings) ? data.settings : null, kept: kept.added.length, reused: kept.reused,
+    } };
+  }
+  return { connect, setOwner, exportHistory, historyFailed, member, viewOf, keepsAsset, addModule, get: tableFor, has: (code) => taken(code), sweep, evict, size: () => tables.size, savedSize: () => tables.size + known.size, archivedSize: () => archivedCodes.size, activeSize: activeCount, stats };
 }
