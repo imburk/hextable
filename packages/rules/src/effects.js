@@ -778,13 +778,13 @@ function exec(s, ev, kit, f, step, at) {
     // Is the save against magic (Magic Resistance)? A spell's steps say so (`src.spell`, `src.magic`, or the lasting effect or zone they belong to); a thing on the map that no spell made (a trap, a lever) says it is not;
     // a creature's own action or a feature does not say, so it stays unknown and the DM is told (rolls.js `savingThrow`).
     const magical = f.src.magic ?? (f.src.spell || (f.src.fx && effectsOf(s).find((x) => x.id === f.src.fx)?.spell) ? true : f.src.object !== undefined ? false : undefined);
-    let { used, ...sv } = kit.savingThrow(s, t, step.save, dc, null, f.src.origin ?? e, f.src.heightened === t.id ? 'Heightened Spell' : typeDis, adv, ev, about, magical);      // cover is judged from where the effect starts
+    let { used, ...sv } = kit.savingThrow(s, t, step.save, dc, null, f.src.origin ?? e, f.src.heightened === t.id ? 'Heightened Spell' : typeDis, adv, ev, about, magical, e);      // cover is judged from where the effect starts; `e` made it (for a point: rolls.js `knownCover`)
     let saved = { type: 'save', id: t.id, abil: step.save, dc, ...sv, ...srcOf(s, f.actor, f.src?.fx) };
     ev.push(saved);
     useUp(s, ev, used ?? []);                                            // a single-use modifier the save took ends now, after it
     // A failed save against Charmed or Frightened may be rolled again (Countercharm).
     if (!sv.success && kit.rerollSave) {
-      const again = kit.rerollSave(s, t, step.save, dc, step.onFail, f.src.origin ?? e, ev, magical);
+      const again = kit.rerollSave(s, t, step.save, dc, step.onFail, f.src.origin ?? e, ev, magical, e);
       if (again) { const { used: u2, ...sv2 } = again; sv = sv2; saved = { type: 'save', id: t.id, abil: step.save, dc, ...sv, reroll: true, ...srcOf(s, f.actor, f.src?.fx) }; ev.push(saved); useUp(s, ev, u2 ?? []); }
     }
     // Legendary Resistance (engine/rolls.js): the last word on the save, after every reroll; a resisted one goes on as a success.
