@@ -18,6 +18,7 @@ import { difficultAt, inShell, shellsOf, staleCharges } from '../terrain.js';
 import { endEffect } from '../durations.js';
 import { partRefusal } from './attacks.js';
 import { goesOff } from './glyphs.js';
+import { coneTargets, rolledSteps } from './objectsteps.js';
 import { enterPortal } from './crossing.js';
 import { checkEnd, confusedOnly, HOOKS, dismountOrder, engage, findFor, KIT, seesFor, sensesFor, unfind, mountAct, mountHadTurn, mountTurnBudget, objectEffects, resolveAttack, runAction, settleRide, startEncounter, strikeOption } from './resolve.js';
 
@@ -60,18 +61,52 @@ function trip(s, e, prev, ev, before) {
       if ((o.state === 'open' || o.state === 'hidden') && now === 0 && was > 0 && enterPortal(s, e, o)) fired = true;
       continue;
     }
-    const t = def.triggers.find((x) => x.from.includes(o.state) && (x.who !== 'party' || e.side === 'party') &&
+    const t = def.triggers.find((x) => x.from.includes(o.state) && (x.who !== 'party' || e.side === 'party') && x.on !== 'turn' && !(x.calm && (s.encounter || spent(o))) &&
       (x.on === 'enter' ? now === 0 && was > 0 : x.on === 'leave' ? was === 0 && now > 0 : now * FT <= x.feet && was * FT > x.feet));
     if (!t) continue;
-    if (t.effects) {
-      before();
-      ev.push({ type: 'triggered', object: o.id, name: objectName(o), id: e.id });
-      fired = true;
-    }
-    if (t.to && t.to !== o.state) setObject(s, o, t.to, ev);
-    if (t.effects) objectEffects(s, o, t.effects, t.area ? living(s).filter((c) => far(c.pos, o.at) * FT <= t.area && Math.abs(c.pos.z - objectZ(s, o)) <= STEP_MAX) : [e], ev);
+    if (t.effects) fired = true;
+    goOff(s, o, t, e, ev, before);
   }
   return fired;
+}
+// A trigger of a trap goes off for `e` (#1523): the table is told, the object goes to the state the trigger names, and its steps run from the object on the creature, on everyone within its `area`, or on the creature and
+// whoever is in its `cone` (objectsteps.js `coneTargets`). The count of times it has gone off (`fired`, kept for an object that `reset`s only `times` times) rises with each. A count of dice (`times: "1d3"`) is rolled first.
+function goOff(s, o, t, e, ev, before = () => {}) {
+  const def = objectDef(o), far = measure(s, gridOf(s.map));
+  if (t.effects) {
+    before();
+    if (def.reset?.times !== undefined) o.fired = (o.fired ?? 0) + 1;
+  }
+  const mark = ev.length;
+  if (t.effects) ev.push({ type: 'triggered', object: o.id, name: objectName(o), id: e.id });
+  if (t.to && t.to !== o.state) setObject(s, o, t.to, ev);
+  if (!t.effects) return;
+  let targets = [e];
+  if (t.area) targets = living(s).filter((c) => far(c.pos, o.at) * FT <= t.area && Math.abs(c.pos.z - objectZ(s, o)) <= STEP_MAX);
+  else if (t.cone) { const cone = coneTargets(s, o, t.cone, e); targets = cone.targets; for (const text of cone.notes) ev.push({ type: 'manual', actor: null, name: objectName(o), partial: true, text }); }
+  const { steps, rolled } = rolledSteps(s, t.effects);
+  if (rolled.length) ev[mark].rolled = rolled;
+  objectEffects(s, o, steps, targets, ev);
+}
+// Has the object gone off for good: it `reset`s only so many times, and has gone off that many.
+const spent = (o) => { const r = objectDef(o).reset; return r?.times !== undefined && (o.fired ?? 0) >= r.times; };
+// The start of `e`'s turn in a fight (encounter.js `commandsOn`, `HOOKS.plates`): first every object in the state a `reset` names goes back to the state it names, unless it has gone off its `times` (a trap "resets at the
+// start of the next turn"), then each trigger `on: 'turn'` of an object whose hex `e` stands in goes off for it ("or starts its turn there"). The turn of a creature that is down does not start here (no turn is begun for it).
+export function plates(s, e, ev) {
+  if (!s.map || !e.pos || !ground(s.map, e.pos) || e.bond?.thing) return;
+  const G = gridOf(s.map);
+  for (const o of [...s.map.objects]) {
+    const def = objectDef(o), r = def.reset;
+    if (r && o.state === r.from && !spent(o)) setObject(s, o, r.to, ev);
+  }
+  for (const o of [...s.map.objects]) {
+    if (!s.map.objects.includes(o) || o.glyph || o.portal) continue;
+    const def = objectDef(o);
+    if (!def.triggers?.some((x) => x.on === 'turn') || Math.abs(objectZ(s, o) - e.pos.z) > STEP_MAX) continue;
+    if (!footprint(e, e.pos, G).some((f) => G.dist(f, o.at) === 0)) continue;
+    const t = def.triggers.find((x) => x.on === 'turn' && x.from.includes(o.state) && (x.who !== 'party' || e.side === 'party'));
+    if (t) goOff(s, o, t, e, ev);
+  }
 }
 // A party member walked into, or tried to step onto, a creature it did not know was there.
 function bumped(s, o, by, ev) { reveal(s, o, ev); unhide(s, o, ev, 'found', by); }
@@ -991,6 +1026,7 @@ function forcedWalk(s, e, how, ev) {
   return { steps: moved, feet: Math.max(0, feet0 - bud.move), alive, near: !!other && alive && !other.dead && apart(s, e, other) <= 1 };
 }
 HOOKS.walk = forcedWalk;
+HOOKS.plates = plates;                      // encounter.js `commandsOn`: a trap resets, and goes off on a creature that starts its turn on it (#1523)
 
 export const handlers = {
   leap(s, a, ctx, ev) { leapOn(s, a, ctx, ev); },

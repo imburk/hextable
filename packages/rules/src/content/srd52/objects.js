@@ -157,18 +157,16 @@ export const objects = [
       safe: { name: 'wedged', blocks: [] },
     },
     initial: 'hidden', find: { to: 'found' }, dc: { find: 15, save: 15 }, magic: true,
+    // "Instantaneous, and the trap resets at the start of the next turn": it stays pressed until the next turn of the fight begins (`reset`), and then fires again for a creature that starts its turn on the plate (`on: 'turn'`).
+    // Outside a fight there are no turns: the plate comes up when the creature steps off it (`calm`). The Cone is 15 feet, from the object toward the hex the placed object faces (`aim` on the map).
+    reset: { from: 'pressed', to: 'found' },
     use: [{ id: 'wedge', name: 'Wedge an Iron Spike under the plate', from: ['found'], to: 'safe', time: 'action' }],
     triggers: [
-      {
-        on: 'enter', from: ['hidden', 'found'], to: 'pressed',
-        effects: [
-          { save: 'dex', half: true, onFail: [{ damage: '2d10', type: 'fire' }] },
-          { manual: 'The statue breathes a 15-foot Cone of fire; every creature in the Cone makes the same save. The engine applied it to the one on the plate. It also fires when a creature starts its turn on the plate, and resets at the start of the next turn.' },
-        ],
-      },
-      { on: 'leave', from: ['pressed'], to: 'found' },
+      { on: 'enter', from: ['hidden', 'found'], to: 'pressed', cone: 15, effects: [{ save: 'dex', half: true, onFail: [{ damage: '2d10', type: 'fire' }] }] },
+      { on: 'turn', from: ['hidden', 'found'], to: 'pressed', cone: 15, effects: [{ save: 'dex', half: true, onFail: [{ damage: '2d10', type: 'fire' }] }] },
+      { on: 'leave', from: ['pressed'], to: 'found', calm: true },
     ],
-    text: 'A pressure plate makes a nearby statue cast fire. DC 15 Dexterity save or 2d10 Fire (half on a save). The statue bears a glyph: DC 10 Perception finds it (within 5 feet), DC 15 Arcana reads it, and defacing it with a sharp tool as an action disarms the trap; the DM handles that. Deadly at levels 1-4.',
+    text: 'A pressure plate makes a nearby statue exhale a 15-foot Cone of magical flame, when a creature moves onto the plate for the first time on a turn or starts its turn there; the trap resets at the start of the next turn. Each creature in the Cone makes a DC 15 Dexterity save, taking 2d10 Fire on a failed save or half as much on a success. The engine lays the Cone from the object toward the hex the map says it faces and catches every creature the party knows of in it; with no direction on the map it applies the fire to the creature on the plate and tells the DM to add the others. The statue bears a glyph: DC 10 Perception finds it (within 5 feet), a Study action and DC 15 Arcana reads it, and defacing it with a sharp tool as an action disarms the trap; the DM handles those. Wedging an Iron Spike under the plate prevents it: the engine does not take the spike from the gear. Deadly at levels 1-4.',
   },
   {
     id: 'hidden-pit', name: 'Hidden Pit', kind: 'thing', source: 'SRD 5.2.1', tier: 'assist', checked: true,
@@ -211,21 +209,20 @@ export const objects = [
       safe: { name: 'wedged', blocks: [] },
     },
     initial: 'hidden', find: { to: 'found' }, dc: { find: 15, save: 13 },
+    // "Resets at the start of the next turn if it has activated fewer than three times": `reset` with `times`, counted on the placed object. A failed save is struck by 1d3 darts of 1d6 Poison each (`times` is the dice).
+    reset: { from: 'pressed', to: 'found', times: 3 },
     use: [{ id: 'wedge', name: 'Wedge an Iron Spike under the plate', from: ['found'], to: 'safe', time: 'action' }],
     triggers: [
       {
         on: 'enter', from: ['hidden', 'found'], to: 'pressed',
-        effects: [{
-          save: 'dex',
-          onFail: [
-            { damage: '1d6', type: 'poison' },
-            { manual: 'The creature is struck by 1d3 darts, each 1d6 Poison. The engine applied one dart; roll the rest. Other creatures in the darts\' path make the same save.' },
-          ],
-        }],
+        effects: [
+          { save: 'dex', onFail: [{ damage: '1d6', type: 'poison', times: '1d3' }] },
+          { manual: 'The SRD says each creature in the darts\' path makes the same save, and gives no path. The engine applied it to the creature on the plate; the DM judges who else is in the path and has them save.' },
+        ],
       },
-      { on: 'leave', from: ['pressed'], to: 'found' },
+      { on: 'leave', from: ['pressed'], to: 'found', calm: true },
     ],
-    text: 'Darts fly from holes in the walls when a plate is stepped on. DC 13 Dexterity save or 1d3 darts of 1d6 Poison each. It resets at the start of the next turn if it has fired fewer than three times; the DM counts. DC 15 Perception finds the dart holes in the walls, and plugging them all disarms it; the DM handles that. Deadly at levels 1-4.',
+    text: 'Darts fly from holes in the walls when a plate is stepped on for the first time on a turn. DC 13 Dexterity save or 1d3 darts of 1d6 Poison each (the number of darts is rolled, and each dart is its own 1d6). It resets at the start of the next turn if it has gone off fewer than three times; the engine counts. DC 15 Perception finds the dart holes in the walls, and plugging them all disarms it; the DM handles that. Wedging an Iron Spike under the plate prevents it: the engine does not take the spike from the gear. Deadly at levels 1-4.',
   },
   {
     id: 'poisoned-needle', name: 'Poisoned Needle', kind: 'thing', source: 'SRD 5.2.1', tier: 'assist', checked: true,
