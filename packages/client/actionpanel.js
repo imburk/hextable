@@ -26,7 +26,7 @@ import { studyOffers, studyRow } from './portalaim.js';
 import { noWallWhy } from './wallpick.js';
 import { gridPlan } from './accordion.js';
 import { featureRows as baseFeatureRows, CHIP } from './features.js';
-import { strikeChoices, slotAim, slotSub, skillBonus } from './classes.js';
+import { strikeChoices, slotAim, slotSub, skillBonus, isMonsterCast, monsterCast } from './classes.js';
 import { slotChoices } from './upcast.js';
 import { shownName } from './tracker.js';
 import { levelUpChip } from './levelup.js';
@@ -263,6 +263,8 @@ export function featureRows(S, e, { mode = null } = {}) {
   return rows.map((r) => {
     const f = (e.feats ?? []).find((x) => `feat:${x.id}` === r.id);
     if (!f) return r;
+    // A monster's Spellcasting (#1522): the row names its spells and says at will or how many are left today. A line of only Reaction spells has no button: the Reactions tab sets it.
+    if (isMonsterCast(e, f)) { const mc = monsterCast(e, f); return mc.casts.length ? { ...r, sub: mc.sub } : { ...r, label: mc.label, sub: mc.sub, chip: 'Reaction' }; }
     const a = f.action, fr = free.find((x) => x.id === f.id);
     // A feature that only heals its user (Second Wind of a built Fighter) is greyed at full Hit Points, as the hand-typed Second Wind was: the engine would spend the use for nothing.
     if (!r.why && r.kind === 'send' && a?.target?.self && a.effects?.length && a.effects.every((x) => x.heal !== undefined) && e.hp >= e.maxHp) return { ...r, why: `${e.name} is at full Hit Points.` };

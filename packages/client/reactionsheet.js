@@ -12,6 +12,13 @@ export const TRIGGER = { leave: 'when a creature leaves its reach', hit: 'when i
   familiarDamaged: 'when its familiar takes damage: Resistance to it', attacks: 'when a creature under its effect makes an attack' };
 const COST = { attack: 'Costs only the Reaction.', spell: 'Spends a spell slot.', feature: '', trait: '' };
 
+// What a Reaction spell costs. A monster casts it through the line of its Spellcasting that lists it (#1519; #1522): no slot, a use of that line, or nothing when it is at will.
+function costOf(e, r) {
+  const f = r.kind === 'spell' && e.kind !== 'pc' ? (e.feats ?? []).find((x) => x.freeCast?.spells?.includes(r.id)) : null;
+  if (!f) return COST[r.kind];
+  return f.freeCast.atWill ? 'No spell slot: at will.' : `Spends a use of ${f.name}, no spell slot (${e.uses?.[f.id] ?? 0} of ${f.uses?.max ?? '?'} left).`;
+}
+
 // What was set for this creature: the DM is sent it on the creature, a player in `S.reactions`.
 const setFor = (S, e) => e.reactions ?? S.reactions?.[e.id] ?? {};
 
@@ -43,7 +50,7 @@ export function reactionsHtml(S, e, { panel = false, dm = false } = {}) {
   const lr = rows.find((r) => r.id === RESISTANCE), hi = rows.find((r) => r.id === INSPIRATION), real = rows.filter((r) => r.kind !== 'free'), free = rows.filter((r) => r.kind === 'free' && r.id !== RESISTANCE && r.id !== INSPIRATION);
   const status = fight && real.length ? `<p class="note rx-status" data-rx-status="${e.reactionUsed ? 'spent' : 'ready'}">Reaction this round: <b>${e.reactionUsed ? 'spent' : canReact(e) ? 'ready' : 'not available'}</b></p>` : '';
   const row = (r) => `<div class="rx${r.kind === 'free' ? ' rx-free' : ''}" data-rx="${esc(r.id)}">
-      <label for="${pre}rx-${esc(r.id)}"><b>${esc(r.name)}</b><small>${esc((r.kind === 'free' ? [FREE_ON[r.on] ?? '', r.now === 'always' ? 'Spends a use when it applies.' : 'Does nothing until set to Always.'] : [TRIGGER[r.on] ?? '', COST[r.kind]]).filter(Boolean).join(' · '))}</small></label>
+      <label for="${pre}rx-${esc(r.id)}"><b>${esc(r.name)}</b><small>${esc((r.kind === 'free' ? [FREE_ON[r.on] ?? '', r.now === 'always' ? 'Spends a use when it applies.' : 'Does nothing until set to Always.'] : [TRIGGER[r.on] ?? '', costOf(e, r)]).filter(Boolean).join(' · '))}</small></label>
       <select id="${pre}rx-${esc(r.id)}" data-rx-set="${esc(r.id)}">${r.options.map((o) => `<option value="${o}"${o === r.now ? ' selected' : ''}>${esc(WHEN[o] ?? o)}${o === r.dflt ? ' (default)' : ''}</option>`).join('')}</select>
     </div>`;
   const apart = free.length ? `<section class="rx-group" data-rx-group="free"><h4 class="rx-head">Chosen in advance, not Reactions</h4>

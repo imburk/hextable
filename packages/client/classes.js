@@ -157,6 +157,11 @@ export function chooserButtons(st, e) {
   for (const f of e.feats ?? []) {
     const kind = kindOf(f);
     if (!kind || !f.action && !NO_ACTION.includes(kind)) continue;
+    if (kind === 'free' && isMonsterCast(e, f)) {                // a monster's Spellcasting: one row for each line of the stat block, named by its spells; only Reaction spells = no button here
+      const mc = monsterCast(e, f);
+      if (mc.casts.length) out.push({ label: mc.label, sub: mc.sub, cls: '', why: '', feature: f.id, kind, time: null, f });
+      continue;
+    }
     const a = f.action, time = a ? (a.time === 'free' ? null : a.time) : null, left = usesLeft(e, f);
     let label = f.name, sub = '', why = '', cls = a && (a.time === 'bonus' || a.time === 'free') ? 'bonus' : '';
     if (kind === 'evoker') { sub = evokerSub(e, f); out.push({ label, sub, cls: '', why: '', feature: f.id, kind, time: null, f }); continue; }
@@ -199,6 +204,19 @@ const NO_ACTION = ['exchange', 'swap', 'free', 'evoker', 'repel', 'prey'];      
 const spellName = (id) => SPELLS[id]?.name ?? nice(id);
 // A feature that casts for free (`freeCast`): what it costs, in words.
 export const freeSub = (f, left) => (f.freeCast?.atWill ? 'Cast free, as often as you like' : `Cast free · ${left ?? 0} left`) + (f.freeCast?.self ? ' · on yourself' : '') + (f.freeCast?.dark ? ' · in dim light or darkness' : '');
+
+// A monster's Spellcasting (#1519: `makeEntity` gives each line of the stat block's list a feature with `freeCast`, `uses` for "N/Day"). The DM's screen only: a creature that is not a
+// hero, with a feature that lists its spells. `casts` is that feature's spells that cost an Action or a Bonus Action, `reacts` the ones that are a Reaction (the Reactions tab sets those).
+export const isMonsterCast = (e, f) => e.kind !== 'pc' && Array.isArray(f?.freeCast?.spells);
+export function monsterCast(e, f) {
+  const all = f.freeCast.spells.filter((id) => SPELLS[id]), fc = f.freeCast, left = usesLeft(e, f);
+  const casts = all.filter((id) => SPELLS[id].time !== 'reaction'), reacts = all.filter((id) => SPELLS[id].time === 'reaction');
+  const names = (l) => l.map((id) => SPELLS[id].name).join(', ');
+  const level = fc.level ? ` at level ${fc.level}` : '';
+  const how = fc.atWill ? 'At will' : `${f.uses?.max ?? '?'} a day, ${left ?? 0} left`;
+  return { casts, reacts, label: casts.length ? names(casts) : names(reacts), how,
+    sub: casts.length ? `${how}${level}${casts.length > 1 ? ` · ${casts.length} spells` : ''}${fc.self ? ' · on itself' : ''}` : `Reaction, set on the Reactions tab · ${how}` };
+}
 
 // ---------- Empowered Evocation and Overchannel (#232): chosen with a cast ----------
 // The damage rolls a spell makes, counted as the engine counts them (a step with `damage`).
@@ -552,14 +570,14 @@ export function initClasses({ act, state, mine, isDM, toast, arm, armAttack, cas
   // ---------- Divine Intervention, Mystic Arcanum, the at-will Invocations...: cast a spell through the feature ----------
   // `freeCast`: `atWill` (no uses), `self` (on the caster only: the cast is sent at once, aimed at the caster), `dark` (Dim Light or Darkness only; the engine checks), `sureSave`.
   function freePanel(e, f) {
-    const list = freeSpells(f), st = mem(`${e.id}:${f.id}`, () => ({ spell: null })), fc = f.freeCast;
+    const mon = isMonsterCast(e, f), fc = f.freeCast, list = freeSpells(f).filter((sp) => !mon || sp.time !== 'reaction'), st = mem(`${e.id}:${f.id}`, () => ({ spell: null }));
     if (!list.some((s) => s.id === st.spell)) st.spell = list[0]?.id ?? null;
     const sel = h('select', { id: 'cp-spell', 'aria-label': 'Spell', onchange: () => { st.spell = sel.value; } },
-      ...list.map((sp) => h('option', { value: sp.id, text: `${sp.name} (${sp.level ? `level ${sp.level}` : 'cantrip'}${rollLabel(sp.roll) ? ` · ${rollLabel(sp.roll)}` : ''})`, selected: sp.id === st.spell })));
-    const rules = [fc.atWill ? 'As often as you like, with no spell slot.' : `${usesLeft(e, f)} left. Casts with no spell slot.`, fc.self ? `On ${e.name} only.` : '', fc.dark ? 'Works only in Dim Light or Darkness.' : '',
+      ...list.map((sp) => h('option', { value: sp.id, text: `${sp.name} (${sp.level ? `level ${mon && fc.level ? fc.level : sp.level}` : 'cantrip'}${mon && sp.time !== 'action' ? ` · ${TIME[sp.time] ?? sp.time}` : ''}${rollLabel(sp.roll) ? ` · ${rollLabel(sp.roll)}` : ''})`, selected: sp.id === st.spell })));
+    const rules = [fc.atWill ? 'As often as you like, with no spell slot.' : `${usesLeft(e, f)} left${f.uses?.recharge === 'long' ? ' today' : ''}. Casts with no spell slot.`, fc.self ? `On ${e.name} only.` : '', fc.dark ? 'Works only in Dim Light or Darkness.' : '',
       fc.sureSave ? 'Its saving throw is a success, with no roll.' : '', fc.time === 'action' ? 'A Magic action.' : ''].filter(Boolean).join(' ');
     return {
-      key: `${e.id}:${f.id}`, title: f.name, note: `${rules} ${f.text}`,
+      key: `${e.id}:${f.id}`, title: f.name, note: [rules, mon && fc.level ? `Cast at level ${fc.level}, and no higher.` : '', f.text].filter(Boolean).join(' '),
       body: [h('label', { class: 'cp-f' }, h('span', { text: 'Spell' }), sel)],
       buttons: [{ label: fc.self ? 'Cast' : 'Choose targets', primary: true, id: 'cp-use', run: () => {
         if (!st.spell) return;
