@@ -1125,14 +1125,17 @@ export const realMode = (adv, dis, hidden, close = null) => (hidden || close?.le
 // (`partial`; players are sent none), no dice. `real` is the mode by the rules, `mode` and `rolls` what the roll was made with and its d20s, `total` what it came to and `against` what it was against.
 // `open` (see `coverMoot`): what makes the roll worse (Disadvantage; the first d20 for the higher of two) leaves a miss a miss; what makes it better (Advantage; the first d20 for the lower of two) leaves a
 // Critical Hit one; and where two dice become the first and the first is the one kept, the roll is the same. The last two are still told where the damage reads the mode (`reads`).
-export function packNote(ev, e, t, atk, hidden, real, { mode, rolls, total, against, open = null }) {
+// `close` (#1475, T245): the creatures that would have given the Ranged Attacks in Close Combat Disadvantage (rollMode's `close`), where the roll lost that too: then `real` is the mode counting both (`realMode`'s `close`) and the one
+// note tells both, where `closeNote` and this each told half of it (one said Disadvantage, the other what the rules give without it). Called with `close` only with `hidden`; a roll that lost only the close-combat Disadvantage is `closeNote`'s.
+export function packNote(ev, e, t, atk, hidden, real, { mode, rolls, total, against, open = null, close = null }) {
   if (!hidden || real === mode) return;
   if (open) {
     const worse = real === 'dis' || (mode === 'adv' && real === 'normal'), better = real === 'adv' || (mode === 'dis' && real === 'normal');
     const same = real === 'normal' && rolls.length === 2 && (mode === 'adv' ? rolls[0] >= rolls[1] : rolls[0] <= rolls[1]);
     if (open.cannot || (!open.spent && ((worse && !open.landed) || (!open.reads && ((better && open.crit) || same))))) return;
   }
-  const names = hidden.by.map((o) => o.name).join(' and '), why = [...hidden.adv, ...hidden.dis].join(' and ');
+  const lostClose = close?.length ? close : [], who = [...new Map([...hidden.by, ...lostClose].map((o) => [o.id, o])).values()];
+  const names = who.map((o) => o.name).join(' and '), why = [...hidden.adv, ...hidden.dis, ...(lostClose.length ? ['Ranged Attacks in Close Combat'] : [])].join(' and ');
   const rule = `${e.name}'s ${atk.name} against ${t.name} has ${why} by the rules, because of ${names}, which the party does not know of: ${real === 'adv' ? 'Advantage' : real === 'dis' ? 'Disadvantage' : 'a normal roll'}.`;
   const first = rolls[0], kept = mode === 'adv' ? Math.max(...rolls) : mode === 'dis' ? Math.min(...rolls) : first;
   let roll;
@@ -1141,7 +1144,7 @@ export function packNote(ev, e, t, atk, hidden, real, { mode, rolls, total, agai
     : `The engine rolled one d20 and the total was ${total} against ${against}; with Disadvantage the DM rolls a second d20 and, if it is lower than ${first}, takes it, which lowers the total by the difference.`;
   else if (real === 'normal') roll = `The engine rolled two d20s (${rolls.join(' and ')}) with ${mode === 'adv' ? 'Advantage' : 'Disadvantage'}, which that would have cancelled, leaving the first, ${first}: the roll came to ${total} against ${against}, and with the first d20 it comes to ${total - kept + first}.`;
   else roll = `The engine rolled ${rolls.length === 2 ? `two d20s (${rolls.join(' and ')})` : 'one d20'} and the total was ${total} against ${against}; by the rules the roll is made with ${real === 'adv' ? 'Advantage' : 'Disadvantage'}, which the DM works out from the d20s.`;
-  ev.push({ type: 'manual', actor: e.id, name: [...hidden.adv, ...hidden.dis][0], partial: true, text: `${rule} ${roll} The engine rolled as if ${hidden.by.length === 1 ? 'that creature were' : 'they were'} not there, so the players learn nothing; the DM settles what the roll did.` });
+  ev.push({ type: 'manual', actor: e.id, name: [...hidden.adv, ...hidden.dis][0], partial: true, text: `${rule} ${roll} The engine rolled as if ${who.length === 1 ? 'that creature were' : 'they were'} not there, so the players learn nothing; the DM settles what the roll did.` });
 }
 // Sneak Attack: the creatures of the attacker's side within 5 feet of the target that can act, and of them the ones the party's view counts (the rest are `lost`). Where the party does not know of the attacker, all of them count.
 export function flankers(s, e, t, others) {

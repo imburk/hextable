@@ -1297,8 +1297,13 @@ function rollToHit(s, e, t, atk, ev, extra = {}, { forgo = false, keepHidden = f
     dice: [...d20Faces(r1, r2, nat), ...more.dice], bonus: atk.bonus + add, ...(aside ? { turned: aside.name } : {}), ...extra });
   // The DM is told of what a creature the party does not know of was not counted for, only where it could have changed the roll (#1470, T231 (2); rolls.js `coverMoot` says what `open` is).
   const open = { cannot: !!miss, spent: rerolled || !!lift, landed, crit: !!critRoll, reads: !!(e.features?.sneak || atk.bonusOnAdv) };
-  if (close) closeNote(ev, e, atk, close, { mode, adv, rolls: r2 ? [r1, r2] : [r1], total: nat + bonus + lifted, against: `Armor Class ${ac2}`, open });
-  if (hidden) packNote(ev, e, t, atk, hidden, real, { mode, rolls: r2 ? [r1, r2] : [r1], total: nat + bonus + lifted, against: `Armor Class ${ac2}`, open });
+  // One note, with the mode by the rules counting both, where the roll lost an Advantage or Disadvantage and the close-combat Disadvantage (#1475, T245); one each where it lost only one.
+  const noted = { mode, rolls: r2 ? [r1, r2] : [r1], total: nat + bonus + lifted, against: `Armor Class ${ac2}`, open };
+  if (hidden && close?.length) packNote(ev, e, t, atk, hidden, owed, { ...noted, close });
+  else {
+    if (close) closeNote(ev, e, atk, close, { ...noted, adv });
+    if (hidden) packNote(ev, e, t, atk, hidden, real, noted);
+  }
   if (lost && !coverMoot(open, { total: nat + bonus + lifted, ac, ac2, hit, aside: !!aside, warded, wards })) coverNote(ev, e.id, t, lost, `It adds 2 to Armor Class against ${e.name}'s ${atk.name}: the roll was ${nat + bonus + lifted} against ${ac2}, and with the cover it is against ${ac2 + COVER.half}.`);
   // `id` is the creature the duplicates are of and `actor` the attacker, so a player's view keeps the note only where it keeps both creatures' own events.
   if (aside) ev.push({ type: 'note', id: t.id, actor: e.id, text: `${aside.name}: ${aside.rolls.join(', ')} rolled; a duplicate is hit instead of ${t.name} and destroyed (${aside.left} left)`, rolls: aside.rolls, left: aside.left });
