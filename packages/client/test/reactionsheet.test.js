@@ -28,24 +28,26 @@ function game() {
 }
 const sel = (html) => html.match(/<select id="[^"]*" data-hit-set="divine-smite">[\s\S]*?<\/select>/)?.[0];
 
-test('Divine Smite is on the paladin\'s sheet with Ask, Always on a critical hit, Always and Never; an unclaimed hero reads Never (default)', () => {
+// #1527: a party character nobody has claimed is asked through the DM, so its default is Ask, as a claimed hero's is (it read Never before).
+test('Divine Smite is on the paladin\'s sheet with Ask, Always on a critical hit, Always and Never; an unclaimed hero reads Ask (default)', () => {
   const { s, id } = game(), e = s.entities[id];
   const html = RX.reactionsHtml(s, e, { dm: true });
   assert.match(html, /data-hit="divine-smite"/);
   const s1 = sel(html);
   assert.ok(s1, 'the select is there');
   assert.deepEqual([...s1.matchAll(/<option value="(\w+)"/g)].map((m) => m[1]), ['ask', 'crit', 'always', 'never']);
-  assert.match(s1, /<option value="never" selected>Never \(default\)<\/option>/);
+  assert.match(s1, /<option value="ask" selected>Ask me \(default\)<\/option>/);
+  assert.match(s1, /<option value="never">Never<\/option>/);
   assert.match(RX.reactionsHtml(s, e, { panel: true, dm: true }), /id="ap-hit-divine-smite"/, 'the panel copy has its own ids');
 });
 
 test('A change is sent as hitChoices, the engine keeps it, and the sheet reads it back', () => {
-  const { s, id } = game(), sent = [], sv = { dataset: { hitSet: 'divine-smite' }, value: 'ask' };
+  const { s, id } = game(), sent = [], sv = { dataset: { hitSet: 'divine-smite' }, value: 'never' };      // not the default (#1527: it set `ask`, which was not the default then)
   RX.bindReactions({ querySelectorAll: (q) => (q === '[data-hit-set]' ? [sv] : []) }, s.entities[id], (a) => sent.push(a));
   sv.onchange();
-  assert.deepEqual(sent, [{ type: 'hitChoices', actor: id, set: { 'divine-smite': 'ask' } }]);
+  assert.deepEqual(sent, [{ type: 'hitChoices', actor: id, set: { 'divine-smite': 'never' } }]);
   ok(apply(s, sent[0], DM));
-  assert.match(sel(RX.reactionsHtml(s, s.entities[id], { dm: true })), /<option value="ask" selected>Ask me<\/option>/);
+  assert.match(sel(RX.reactionsHtml(s, s.entities[id], { dm: true })), /<option value="never" selected>Never<\/option>/);
 });
 
 test('A claimed hero\'s own view: Ask is the default, and what the player set is read from the reactions sent with the view', () => {

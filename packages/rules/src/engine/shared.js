@@ -273,7 +273,10 @@ export const setFound = (copy) => { FOUND = copy; };
 // The answer at this point of the action, { reactor, take, slot? } (`take` null: declined), or
 // null for a creature the DM controls (the caller tells the DM, and nothing waits). Otherwise
 // stops the action to ask. `q` is what the asked player is told; `options` what they may take.
-export function ask(s, t, q, options) {
+// `dm` (#1527): the question is put to the DM where no player controls the creature, instead of returning null: a party character nobody has claimed is asked at its own
+// hit so (hitchoices.js `heroOfNobody`; resolve.js `hitStage`). `apply` numbers such a question from `askedDM` and sends it to no player (engine.js), and the DM answers with
+// `react`, whose `control` lets nobody else. Still null where the action cannot stop (no copy of the game was taken); the caller then tells the DM in a note.
+export function ask(s, t, q, options, dm = false) {
   if (RUN && RUN.i < RUN.answers.length) {
     const a = RUN.answers[RUN.i++];
     // An answer that does not fit what is asked here (the same state asks the same, so it never
@@ -281,7 +284,7 @@ export function ask(s, t, q, options) {
     const o = a.reactor === t.id && options.find((x) => x.reaction === a.take);
     return o && (a.slot === undefined || o.slots?.includes(a.slot)) ? a : { reactor: t.id, take: null };
   }
-  if (!ownerOf(s, t) || !RUN?.canPause) return null;
+  if ((!dm && !ownerOf(s, t)) || !RUN?.canPause) return null;
   throw new Pause({ reactor: t.id, ...q, options });
 }
 // Legendary Resistance (docs/specs/legendary.md, Decision 6): the one question that is asked of the DM for the DM's own creature, because the brief asks
