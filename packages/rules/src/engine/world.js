@@ -469,12 +469,39 @@ export const passedBy = (reach) => PASSED.get(reach) ?? null;
 const spot = (h) => `${h.q},${h.r},${h.z ?? 0}`;
 // How the note says the party stands to the creatures it names: it still knows of none of them, or (#1478) the move itself showed them (a party creature pushed into a room not revealed, or carrying its
 // light into the dark, is moved past the creatures the party did not know of when the move began, and what it then sees it is shown).
-const lurkWords = (s, lurkers, moved) => {
+// `settles` (#1503): what is left to the DM, where it is not where each ends up (a walk that passed through a space and went on: `passNote`).
+const lurkWords = (s, lurkers, moved, settles = 'the DM settles where each of them ends up') => {
   const one = lurkers.length === 1, names = `${lurkers.map((o) => o.name).join(' and ')} ${one ? 'stands' : 'stand'}`;
   return lurkers.every((o) => unknown(s, o))
-    ? `${names}, which the party does not know of. The engine ${moved} it as if ${one ? 'that creature were' : 'they were'} not there, so the players learn nothing; the DM settles where each of them ends up.`
-    : `${names}, which the party did not know of when the move began. The engine ${moved} it as if ${one ? 'that creature were' : 'they were'} not there, so where it went told the players nothing; the DM settles where each of them ends up.`;
+    ? `${names}, which the party does not know of. The engine ${moved} it as if ${one ? 'that creature were' : 'they were'} not there, so the players learn nothing; ${settles}.`
+    : `${names}, which the party did not know of when the move began. The engine ${moved} it as if ${one ? 'that creature were' : 'they were'} not there, so where it went told the players nothing; ${settles}.`;
 };
+// SRD "Moving around Other Creatures": may `e` move through the space of `o`? Through an ally's, an Incapacitated or Tiny creature's, or that of one two sizes larger or smaller; with Halfling Nimbleness
+// (`nimble`; docs/specs/species.md, S12) also that of any creature at least one size larger. Read by `moveOptions` for the creatures in the way and by `passNote` for those the ways were laid out past.
+const sizeRank = (x) => SIZE_ORDER.indexOf(x.size ?? 'medium');
+const nimbleOf = (e) => (e.feats ?? []).some((f) => f.nimble === true);
+const passableBy = (e, o, nimble = nimbleOf(e)) => !hostile(o, e) || !up(o) || incapacitated(o) || o.size === 'tiny' || Math.abs(sizeRank(o) - sizeRank(e)) >= 2 || (nimble && sizeRank(o) > sizeRank(e));
+// The DM is told where a walk went through the space of a creature hostile to the walker that its ways were laid out past (#1503, DEBT T261 (3); the lead's ruling, as T260's: nothing is moved
+// differently). `moveOptions` leaves every creature in `over` (`passedBy`) out of what blocks a way, so a walker, known to the party (#1456) or not (#1501), goes through the space of one it could not
+// pass by the rules (`passableBy`), and the note of a shared space speaks only of where the walk ends. One note for a walk, for the DM alone (`partial`), no dice, naming each such creature: asked after
+// each step (`sharedSpaceNote`), and the note of an earlier step of the same walk is taken back. `TROD` keeps, for the set a walk was laid out past (one for each call of `moveOptions`, so one for a
+// walk), the ids of those creatures by walker, judged as each stood when the walker was in its space. A creature whose space the walker is still in is not named: if the walk ends there the note of the
+// shared space names it (a walker that died there shares no space, so it is named here), and if it goes on the next step's note does. Nor is one that has died or gone since: nothing is left to settle.
+const TROD = new WeakMap(), PASS = new WeakSet();
+function passNote(s, ev, e, over, G) {
+  if (!over || e.side === 'party' || mountOf(s, e)) return;
+  for (let i = ev.length - 1; i >= 0; i--) if (PASS.has(ev[i]) && ev[i].actor === e.id) ev.splice(i, 1);
+  let walkers = TROD.get(over), trod = walkers?.get(e.id);
+  if (!walkers) TROD.set(over, walkers = new Map());
+  if (!trod) walkers.set(e.id, trod = new Set());
+  const pair = partnerOf(s, e), within = new Set(living(s).filter((o) => over.has(o.id) && o.id !== e.id && o !== pair && overlapAt(o, o.pos, e, e.pos, G)).map((o) => o.id));
+  for (const id of within) if (!passableBy(e, s.entities[id])) trod.add(id);
+  const passed = [...trod].filter((id) => e.dead || !within.has(id)).map((id) => s.entities[id]).filter((o) => o?.pos && !o.dead);
+  if (!passed.length) return;
+  const n = { type: 'manual', actor: e.id, name: e.name, partial: true, text: `${e.name} moved through the space where ${lurkWords(s, passed, 'moved', "by the rules it can't move through the space of a creature hostile to it, so the DM settles what comes of it")}` };
+  PASS.add(n);
+  ev.push(n);
+}
 // `over` (#1498): the ids the walk was laid out past (`passedBy`): one of them it ended on counts though the party knows of it now (the step's own reveal showed it), and the note says the party did not
 // know of it when the move began (`lurkWords`).
 function sharedSpaceNote(s, ev, who, over = null) {
@@ -482,6 +509,7 @@ function sharedSpaceNote(s, ev, who, over = null) {
   for (const e of who) {
     if (!e?.pos) continue;
     for (let i = ev.length - 1; i >= 0; i--) if (SHARED.has(ev[i]) && ev[i].actor === e.id) { const m = SHARED.get(ev[i]); if (m.held) dragged.set(m.held, m); ev.splice(i, 1); }
+    passNote(s, ev, e, over, G);                                                    // where the walk went through the space of a creature hostile to it (#1503)
     if (e.dead || e.side === 'party' || mountOf(s, e)) continue;                   // a rider is where its mount is: the mount's note says it. One that walked into a room not revealed is told of too (it went as known)
     const pair = partnerOf(s, e), there = living(s).filter((o) => o.id !== e.id && o !== pair && overlapAt(o, o.pos, e, e.pos, G));
     const lurkers = there.filter((o) => unknown(s, o) || over?.has(o.id)), share = sizeOf(e).shares;
@@ -562,10 +590,9 @@ export function moveOptions(s, e, opts = {}) {
   // SRD "Moving around Other Creatures": an ally, an Incapacitated or Tiny creature, or one two sizes
   // larger or smaller can be passed through; any other creature's space but a Tiny one or an ally's
   // is Difficult Terrain. Nobody ends a move in an occupied space (canStop, below).
-  const rank = (x) => SIZE_ORDER.indexOf(x.size ?? 'medium');
   // Halfling Nimbleness (`nimble`; docs/specs/species.md, S12): it also passes through the space of any creature at least one size larger. It may not stop there, as nobody may.
-  const nimble = (e.feats ?? []).some((f) => f.nimble === true);
-  const passable = (o) => !hostile(o, e) || !up(o) || incapacitated(o) || o.size === 'tiny' || Math.abs(rank(o) - rank(e)) >= 2 || (nimble && rank(o) > rank(e));
+  const nimble = nimbleOf(e);
+  const passable = (o) => passableBy(e, o, nimble);                 // the same rule tells the DM of a pass through a creature these ways are laid out past (`passNote`, #1503)
   const blocks = (h) => inWay(h, (o) => !passable(o)), crowded = (h) => inWay(h, (o) => hostile(o, e) && o.size !== 'tiny');
   // Ground a spell made Difficult Terrain (terrain.js: Ice Storm, Grease). Walking only: a flyer is not on the ground.
   const spelled = terrainsOf(s).length ? (h) => difficultAt(s, h, e, shellSeen) : () => false;

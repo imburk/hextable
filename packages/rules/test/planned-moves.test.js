@@ -89,7 +89,11 @@ function walker(who, to) {
 for (const who of WHO) test(`a goblin the party does not know of walks out of a room past a creature players are not sent (${who}): straight on, as with nobody there (DEBT T260 (2))`, () => {
   const { r, w } = walker(who, "1,0");
   assert.deepEqual(paths(r, w.id), ["5,0", "4,0", "3,0", "2,0", "1,0"], "it was not turned aside in the room");
-  assert.equal(shared(r).length, 0);
+  // Since #1503 (DEBT T261 (3)) the DM is told that the walk went through the space of a creature hostile to the walker (`Lurker` is of a side of its own): that note alone, none of a shared space.
+  // Until then this asked for no note at all.
+  const n = shared(r);
+  assert.equal(n.filter((x) => !/^Walker moved through the space where Lurker stands/.test(x.text)).length, 0, "it ended in nobody's space");
+  assert.equal(n.length, who === "alive" ? 1 : 0);
 });
 // The lead's refinement (#1501): an unknown walker's ways are laid out past the others it does not know of, but where it may stop stays the real map's.
 test("a goblin the party does not know of may pass through the cell of a creature players are not sent, but not stop there: the DM's move onto it is refused", () => {
