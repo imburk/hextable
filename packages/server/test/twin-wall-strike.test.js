@@ -288,3 +288,83 @@ for (const sight of ["lit", "dm"]) test(`${sight === "lit" ? "a lit archer the p
   assert.equal(plain.w.panelsAfter, plain.w.panels);
   assert.deepEqual(events(hidden, "Pat").filter((e) => e.name === "Shortbow" || /hits the wall|Shortbow/.test(e.text ?? "")), [], "Pat is told nothing of the strike");
 });
+
+// #1495 (DEBT T258 (2)): what the attack roll of such a strike ends. Pat's cleric cast Sanctuary on the lit archer (a creature that is not the party's, which the party sees); the archer then shoots the panel. `endWards`
+// ends the ward for "Archer made an attack roll", and that `effectEnd` named no actor for `unseen` to catch: Pat was sent it, with its words, while the attack itself was dropped. `wallHush` now marks every such event of
+// the strike `hush`, which view-events.js sends no player: Pat is sent no event of the strike at all, as of one never made. What is left is the state: the ward was the party's own, so it is gone
+// from `effects` in Pat's view in both worlds (asserted). The worlds differ as #1494's do: the panel is struck and destroyed, or missed. The ward ends in both, so their bytes were the same before too: with the fix out the
+// twin fails by its assertion on Pat's stream (no `effectEnd`, no "made an attack roll").
+// The control is the same strike at a panel the party is sent (the `rooms` rule), the worlds differing in the panel's Hit Points, which players are never sent: Pat is told the roll and that the ward ended, and why, as ever.
+const warded = (sight) => (w) => {
+  fieldU({ sight })(w);
+  const s = w.state, a = byName(w, "Archer"), c = s.entities.cleric;
+  a.light = { bright: 5, dim: 5 };
+  if (!c.spells.includes("sanctuary")) c.spells.push("sanctuary");
+  Object.assign(c, { slots: { 1: 3 }, slotsMax: { 1: 3 } });
+  w.must({ type: "place", actor: "cleric", to: { q: -1, r: 1 } });
+  w.must({ type: "cast", actor: "cleric", spell: "sanctuary", slot: 1, target: a.id });
+  w.must({ type: "place", actor: "cleric", to: PARTY.find(([id]) => id === "cleric")[1] });
+  assert.ok(s.effects.some((fx) => fx.name === "Sanctuary" && fx.source === "cleric"), "the cleric's ward is on the archer");
+};
+const hpU = (hp) => (w) => { for (const p of w.state.map.walls) if (Number.isInteger(p.hp)) { p.hp = hp; p.maxHp = hp; } };
+const wardSent = (world, who) => JSON.stringify(world.raw[who].findLast((m) => m.state).state.effects).includes("Sanctuary");      // in the last full view that player was sent
+for (const sent of [false, true]) test(`a lit archer the party sees, warded by the party's Sanctuary, shoots a wall panel ${sent ? "the party is sent: the ward's end is told, and why" : "in no hex the party is sent: struck and destroyed, or missed, Pat is sent no event of it"}`, () => {
+  const res = twin({
+    players: ["Pat"],
+    setup: warded(sent ? "rooms" : "light"),
+    steps: [
+      (w) => { w.known = !unknown(w.state, byName(w, "Archer")); w.dmBefore = events(w, "dm").length; w.patBefore = events(w, "Pat").length; w.ward = w.state.effects.some((fx) => fx.name === "Sanctuary"); w.patWard = wardSent(w, "Pat"); },
+      { by: "dm", act: (w) => ({ type: "hitWall", actor: byName(w, "Archer").id, at: { x: 20, y: 1 }, attack: "shortbow" }) },
+      (w) => { w.dm = events(w, "dm").slice(w.dmBefore); w.pat = events(w, "Pat").slice(w.patBefore); w.wardAfter = w.state.effects.some((fx) => fx.name === "Sanctuary"); },
+    ],
+  }, sent ? { hide: hpU(40), plain: hpU(900), at: 0 } : { hide: panelU(true), plain: panelU(false), at: 0 });
+  const hidden = res.hidden, plain = res.plain;
+  for (const world of [hidden, plain]) {
+    // The hidden case happened: the party sees the archer, the ward stood, the roll was made and the ward ended for it. The DM is sent all of it.
+    assert.equal(world.w.known, true, "the party knows of the archer");
+    assert.equal(world.w.ward, true); assert.equal(world.w.wardAfter, false, "the ward ended");
+    assert.ok(world.w.dm.find((e) => e.type === "attack")?.wall, "the roll was made");
+    assert.deepEqual(world.w.dm.filter((e) => e.type === "effectEnd").map((e) => [e.name, e.why]), [["Sanctuary", "Archer made an attack roll"]], "the DM is told the ward ended, and why");
+    // The state itself: the party's own ward is gone from the view Pat is sent last.
+    assert.equal(world.w.patWard, true, "Pat was sent the ward");
+    assert.equal(wardSent(world, "Pat"), false, "and it is gone from Pat's view");
+  }
+  if (sent) {
+    assert.deepEqual(hidden.w.pat.filter((e) => e.type === "effectEnd").map((e) => [e.name, e.why]), [["Sanctuary", "Archer made an attack roll"]], "Pat is told the ward ended, and why");
+    assert.ok(hidden.w.pat.some((e) => e.type === "attack" && e.name === "Shortbow"), "and the roll");
+    return;
+  }
+  assert.equal(hidden.w.dm.find((e) => e.type === "attack").hit, true, "the shot hit the panel in the hidden world");
+  assert.equal(plain.w.dm.find((e) => e.type === "attack").hit, false, "and missed in the plain one");
+  assert.deepEqual(hidden.w.pat, [], "Pat is sent no event of the strike");
+  assert.ok(!JSON.stringify(hidden.raw.Pat).includes("made an attack roll"), "nor its words anywhere, the record included");
+});
+
+// #1495 (2), the probe of a Reaction such a strike sets off. A wall is no creature, so none of the SRD's Reactions is set off by a strike at one: nothing is hit, damaged or targeted, no spell is cast and nobody leaves a
+// reach. The one question the strike asks is Heroic Inspiration's reroll (rolls.js `inspireReroll`; not a Reaction, but asked as one): the lit archer has it from the DM, with the instruction to ask, so the strike stops
+// to ask the DM on every attack roll, hit or miss. Played with the worlds differing in the panel as above, the DM rerolling a die or letting the roll stand: Pat is sent the same bytes, so nothing of the panel is told.
+// What Pat is sent is that the table waits (`prompt: { waiting: true }`: view-events.js `perceived` reads who acts, not what is struck), as for the same archer's attack at a creature the party does not know of:
+// DEBT T259 (2). No engine code was changed for it.
+for (const take of ["heroic-inspiration:0", null]) test(`a lit archer with Heroic Inspiration (the DM is asked) shoots a wall panel in no hex the party is sent, and ${take ? "rerolls a die" : "lets the roll stand"}: struck and destroyed, or missed, Pat is sent the same`, () => {
+  const res = twin({
+    players: ["Pat"],
+    setup: (w) => { fieldU({ sight: "light" })(w); const a = byName(w, "Archer"); a.light = { bright: 5, dim: 5 }; w.must({ type: "inspire", actor: a.id, on: true }); w.must({ type: "reactions", actor: a.id, set: { "heroic-inspiration": "ask" } }); },
+    steps: [
+      (w) => { w.known = !unknown(w.state, byName(w, "Archer")); w.dmBefore = events(w, "dm").length; w.patBefore = events(w, "Pat").length; },
+      { by: "dm", act: (w) => ({ type: "hitWall", actor: byName(w, "Archer").id, at: { x: 20, y: 1 }, attack: "shortbow" }) },
+      (w) => { w.asked = structuredClone(w.state.pending?.ask ?? null); w.say("Pat", { t: "sync" }); w.waits = w.raw.Pat.findLast((m) => m.state).state.prompt; },
+      { by: "dm", act: (w) => ({ type: "react", prompt: w.state.pending.n, take }) },
+      (w) => { w.dm = events(w, "dm").slice(w.dmBefore); w.pat = events(w, "Pat").slice(w.patBefore); },
+    ],
+  }, { hide: panelU(true), plain: panelU(false), at: 0 });
+  const hidden = res.hidden, plain = res.plain;
+  for (const world of [hidden, plain]) {
+    assert.equal(world.w.known, true, "the party knows of the archer");
+    assert.ok(world.w.asked?.trigger === "reroll" && world.w.asked.roll === "attack", "the strike stopped to ask, hit or miss");
+    assert.deepEqual(world.w.waits, { waiting: true }, "Pat is sent that the table waits, and no more");
+    assert.equal(world.w.state.pending ?? null, null, "the question was answered");
+    assert.deepEqual(world.w.pat, [], "Pat is sent no event of the strike");
+  }
+  assert.equal(hidden.w.dm.find((e) => e.type === "attack").hit, true, "the shot hit the panel in the hidden world");
+  assert.equal(plain.w.dm.find((e) => e.type === "attack").hit, false, "and missed in the plain one");
+});

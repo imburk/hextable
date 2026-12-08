@@ -132,7 +132,9 @@ function viewEventsOf(events, state, viewer) {
   let casterOpen = false;                  // whether the one who cast the spell (or used the action) that the following saves answer is theirs
   for (const ev of events) {
     out.ev = ev;
-    if (ev.hush) continue;                 // spent to turn a secret save: the DM's (engine/dm.js `save`)
+    // The DM's alone (`hush`): what was spent to turn a secret save (engine/dm.js `save`), and what the attack roll of a strike at a wall panel players are not sent ended (#1495; engine/hitspells.js `wallHush`:
+    // Sanctuary's `effectEnd` names no actor and says "made an attack roll"). The state is not hushed: an effect of theirs that ended so is gone from `effects` (view-zones.js), with no event.
+    if (ev.hush) continue;
     was = Array.isArray(ev.unseen) ? ev.unseen : null;
     if (ev.type === 'cast' || ev.type === 'act' || ev.type === 'attack' || ev.type === 'strikeOption') casterOpen = cls(ev.actor) === 'open';      // a save on a hit or a Shove answers the attacker: told the DC if the attacker is theirs, as said at the event that began it (a stamp is read there)
     if (ev.type === 'turn') {

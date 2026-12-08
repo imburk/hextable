@@ -7,7 +7,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { apply } from "../src/engine.js";
 import { newGame } from "../src/scenario.js";
-import { viewEvents } from "../src/view.js";
+import { view, viewEvents } from "../src/view.js";
 import { unknown } from "../src/vision.js";
 
 const DM = { role: "dm", userId: "dm" }, PAT = { role: "player", userId: "pat" };
@@ -152,4 +152,70 @@ test("the same strike at a panel the party is sent is told, as before", () => {
   const s = lone("rooms"), a = byName(s, "Archer"), r = strike(s, a.id, "shortbow");
   assert.equal(toldPat(s, r).filter((e) => e.type === "attack").length, 1);
   assert.ok(toldPat(s, r).some((e) => e.type === "note"), "and the damage");
+});
+
+// ---- #1495 (DEBT T258 (2)): what the attack roll of such a strike ends ----
+// The roll ends a Sanctuary on the attacker (`endWards`) and an Invisibility (`endActs`), each with an `effectEnd` that names no actor and says "Archer made an attack roll": players were sent it while the attack was
+// dropped. `wallHush` marks every event of a hushed strike that is not the roll, a note, the attacker's `unhidden` or the DM's own `manual` as `hush`, which view-events.js sends no player. The effect is the party's
+// own (the cleric cast it), so it is gone from `effects` in the view: the state says so, with no event.
+// The twin is in packages/server/test/twin-wall-strike.test.js.
+function warded(sight, spell, setup) {
+  const s = lone(sight), a = byName(s, "Archer"), c = s.entities.cleric;
+  c.spells.push(spell);
+  Object.assign(c, { slots: { 1: 3, 2: 3 }, slotsMax: { 1: 3, 2: 3 }, senses: {} });
+  delete c.light;
+  setup?.(s, a, c);
+  must(s, { type: "place", actor: "cleric", to: { q: -1, r: 1 } });
+  must(s, { type: "cast", actor: "cleric", spell, slot: spell === "sanctuary" ? 1 : 2, target: a.id });
+  assert.ok(!unknown(s, a), "the party sees the archer");
+  return { s, a };
+}
+const fxSent = (s, name) => view(s, PAT).effects.some((fx) => fx.name === name);
+test("Sanctuary on a lit archer that strikes a panel in no hex the party is sent: the DM is told the ward ended and why, players are sent no event; the ward is gone from their view", () => {
+  const { s, a } = warded("light", "sanctuary");
+  assert.ok(fxSent(s, "Sanctuary"), "players are sent the cleric's own ward");
+  const r = strike(s, a.id, "shortbow"), ended = r.events.filter((e) => e.type === "effectEnd");
+  assert.ok(att(r).wall, "the roll was made");
+  assert.deepEqual(ended.map((e) => [e.name, e.why, e.hush]), [["Sanctuary", "Archer made an attack roll", true]], "the DM's event, marked");
+  assert.deepEqual(viewEvents(r.events, s, DM), r.events, "the DM is sent everything");
+  assert.deepEqual(viewEvents(r.events, s, PAT), [], "players are sent no event of the strike");
+  assert.ok(!fxSent(s, "Sanctuary"), "the state says the ward is gone");
+  assert.ok(r.events.filter((e) => e.type === "manual").every((e) => e.partial === true && e.hush === undefined), "the DM's own notes are left as they were");
+});
+test("the same strike at a panel the party is sent tells players the ward ended, and why, as before", () => {
+  const { s, a } = warded("rooms", "sanctuary");
+  const r = strike(s, a.id, "shortbow"), pat = viewEvents(r.events, s, PAT);
+  assert.ok(r.events.every((e) => e.hush === undefined && e.unseen === undefined), "nothing is marked");
+  assert.deepEqual(pat.filter((e) => e.type === "effectEnd").map((e) => [e.name, e.why, e.targets]), [["Sanctuary", "Archer made an attack roll", [a.id]]]);
+  assert.equal(pat.filter((e) => e.type === "attack").length, 1);
+});
+test("the party's own strike at such a panel is told in full, its ward's end included", () => {
+  const s = lone("light"), c = s.entities.cleric;
+  c.spells.push("sanctuary"); Object.assign(c, { slots: { 1: 3 }, slotsMax: { 1: 3 } });
+  must(s, { type: "place", actor: "cleric", to: { q: 2, r: 0 } });
+  must(s, { type: "cast", actor: "cleric", spell: "sanctuary", slot: 1, target: "fighter" });
+  const r = strike(s, "fighter"), pat = viewEvents(r.events, s, PAT);
+  assert.ok(r.events.every((e) => e.hush === undefined), "nothing is marked");
+  assert.deepEqual(pat.filter((e) => e.type === "effectEnd").map((e) => [e.name, e.why]), [["Sanctuary", `${s.entities.fighter.name} made an attack roll`]]);
+  assert.equal(pat.filter((e) => e.type === "attack").length, 1);
+});
+// Invisibility ends after the roll (`endActs`), with the condition's own `condEnd`. The party sees the Invisible archer by the cleric's Truesight of 5 feet, which does not reach the panel.
+test("Invisibility on an archer the party sees by Truesight, striking such a panel: its end and the condition's are the DM's alone", () => {
+  const { s, a } = warded("light", "invisibility", (s_, a_, c) => { c.senses = { truesight: 5 }; });
+  assert.ok(a.cond.invisible && !unknown(s, a), "Invisible, and the party sees it");
+  const r = strike(s, a.id, "shortbow");
+  assert.deepEqual(r.events.filter((e) => e.hush).map((e) => e.type).sort(), ["condEnd", "effectEnd"]);
+  assert.equal(r.events.find((e) => e.type === "effectEnd").why, "Archer made an attack roll");
+  assert.ok(!a.cond.invisible, "the Invisibility ended");
+  assert.deepEqual(viewEvents(r.events, s, PAT), [], "players are sent no event of the strike");
+  const lit = warded("rooms", "invisibility", (s_, a_, c) => { c.senses = { truesight: 5 }; }), rl = strike(lit.s, lit.a.id, "shortbow");
+  assert.deepEqual(viewEvents(rl.events, lit.s, PAT).filter((e) => e.type === "effectEnd").map((e) => e.why), ["Archer made an attack roll"], "at a panel the party is sent it is told, as before");
+});
+// A hider is shown by its attack roll whatever it strikes (the attacker is revealed, not the panel): `unhidden` is the one event of a hushed strike players are sent.
+test("a hider that strikes such a panel is shown: `unhidden` is sent, and nothing else of the strike", () => {
+  const { s, a } = warded("light", "sanctuary");
+  a.hiding = { dc: 30 };
+  const r = strike(s, a.id, "shortbow");
+  assert.ok(r.events.some((e) => e.type === "effectEnd" && e.hush === true));
+  assert.deepEqual(viewEvents(r.events, s, PAT), [{ id: a.id, type: "unhidden", why: "attack" }]);
 });

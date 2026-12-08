@@ -216,11 +216,19 @@ function strikeAt(s, e, atk0, picked, ev, { more = [], left = [] } = {}) {
 // What players are told of a strike at a panel none of them is sent (#1494, DEBT T256 (2)): a strike by a creature that is not the party's, at a panel in no hex players are sent (a hex they have not made out, under `light`), is
 // told as an attack at a creature the party cannot see is: not at all (view-events.js drops an event whose `unseen` names its actor). Otherwise a creature the party sees (a lit archer) was sent whether the shot hit and for how
 // much, of a panel whose Hit Points it is not sent. The party's own strike is told in full, as ever, and the DM is sent everything.
+// Players are sent no event of such a strike but a hider's `unhidden` (#1495). The state is not hushed: an effect of the party's own on the attacker that the roll ended (its cleric's Sanctuary) is gone from `effects`
+// in the view, with no event to say why (DEBT T259 (1)).
 function wallHush(s, e, picked, ev, from) {
   if (e.side === 'party' || e.object || !s.map || !e.pos || !picked.seg) return;
   const rule = sightRule(s);
   if (wallPlaces(s, e, picked).some((h) => tileSent(s, picked.level, h, rule))) return;
-  for (const x of ev.slice(from)) if (x.type === 'attack' || x.type === 'note') x.unseen = [...new Set([...(Array.isArray(x.unseen) ? x.unseen : []), e.id])];
+  for (const x of ev.slice(from)) {
+    if (x.type === 'attack' || x.type === 'note') x.unseen = [...new Set([...(Array.isArray(x.unseen) ? x.unseen : []), e.id])];
+    // What the attack roll ended (#1495, DEBT T258 (2)): Sanctuary (`endWards`), Invisibility (`endActs`), a part the roll used up (`useUp`: "it was used"), and what a part leaves as it goes (`condEnd`). Such an
+    // event names no actor for `unseen` to catch, and its words say the roll was made ("Archer made an attack roll"), so it is the DM's alone (`hush`, which view-events.js sends no player), as what a secret save spent
+    // is (engine/dm.js `save`). Every event of the strike is marked so but `attack` and `note` (above), `unhidden` (a hider is shown by its attack, as ever: the attacker, not the panel) and the DM's own `manual`.
+    else if (x.type !== 'unhidden' && !(x.type === 'manual' && x.partial === true)) x.hush = true;
+  }
 }
 // Can `e` see the panel it strikes? The reason it cannot, as rolls.js `rollMode` words it ("target in darkness"), or null (#1494, DEBT T256 (1)). Read by sight.js `sees`, the read every attack roll at a creature uses, for a stand-in
 // (`stand`, world.js `wallActor`) put in each hex the struck segment touches: the panel is seen if the attacker sees it in any of them (a wall runs through the middle of a hex or along its edge, and sight is blocked by the panel itself on
