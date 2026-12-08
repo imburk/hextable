@@ -9,6 +9,7 @@
 //     before the fix carried the escape the brain sent. Dead and nobody are twins.
 //   - A vampire whose Grave Strike holds Pip and the creature: its Multiattack and its legendary action choose as with nobody there; the real state refuses the Grave Strike at Brenna, to the DM
 //     alone. With the creature alive Pat is sent the same bytes up to that refusal (`twinRun`; the turn then ends, the window waits on the DM: DEBT T247). Dead and nobody are twins.
+//   - Pat's rogue hides in sight of the creature: the Hide is taken, never refused with its name (`twinRun`).
 // With the fixes out the `alive` ones fail on the choice; `dead` and `nobody` pass then too, as controls.
 import assert from "node:assert/strict";
 import { test } from "node:test";
@@ -193,3 +194,30 @@ for (const [name, c] of Object.entries(WAYS)) for (const who of WHO) {
     quiet(res);
   });
 }
+
+// ---------- a character hides (#1474, review) ----------
+// Pat's Pip behind the pillar (at 1,0) from the goblin, outside a fight; the creature the DM hid, a goblin of the foes' side, stands at 1,-4 in plain view of her. By the rules she cannot hide;
+// before #1474 the refusal named it ("Lurker can see Pip"). Now she takes the check, and with the creature alive it finds her at once on the real state. Whatever the world, nothing Pat is sent
+// carries the creature's name or id; with it dead or nobody there the worlds are twins.
+const PIP_HIDES = 5;      // a seed on which Pip's Stealth check succeeds
+for (const who of WHO) test(`Pat's rogue hides in sight of a creature the DM hid (${who}): no refusal names it, and Pat is told nothing of it`, () => {
+  const res = twinRun({
+    players: ["Pat"], seed: PIP_HIDES, setup: hallSetup,
+    steps: [
+      check,
+      { by: "dm", act: { type: "place", actor: "rogue", to: at(1, 0) } },
+      (w) => { w.byRules = /Lurker can see Pip/.test(realState(() => hideProblem(w.state, w.state.entities.rogue))); w.before = w.raw.Pat.length; },
+      (w) => { w.refused = w.act("Pat", { type: "hide", actor: "rogue" }) ?? null; w.hid = !!w.state.entities.rogue.hiding; w.check = events(w, "dm").findLast((e) => e.type === "check" && e.hide); },
+      check,
+    ],
+  }, { hide: lurker(who, { q: 1, r: -4 }), plain: burn, at: 2 });
+  assert.equal(res.hidden.w.byRules, who === "alive", "the hidden case: by the rules, every creature counted, the creature can see Pip");
+  assert.equal(res.plain.w.byRules, false);
+  assert.equal(res.hidden.w.refused, null, "the Hide is taken, not refused");
+  assert.equal(res.plain.w.refused, null);
+  assert.ok(res.plain.w.check?.success && res.plain.w.hid, "the seed's check succeeds: with nobody there she hides");
+  assert.deepEqual(res.hidden.w.check, res.plain.w.check, "the same check, the same dice");
+  if (who === "alive") assert.equal(res.hidden.w.hid, false, "the creature sees her: she is found at once");
+  else assert.deepEqual(res.diffs, [], `a twin: ${describe(res.diffs)}`);
+  quiet(res);
+});
