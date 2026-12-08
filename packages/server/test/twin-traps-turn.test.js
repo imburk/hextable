@@ -104,3 +104,48 @@ for (const who of WHO) test(`a creature the party does not know of that starts i
   }, { hide: onPlate(who), plain: burn, at: 2 });
   if (who === "alive") assert.ok(res.hidden.w.state.map.objects[0].fired === undefined && told(res.hidden, /triggered/g) > 0, "the hidden case happened: the plate went off for it");
 });
+
+// ---------- a plate that fires a statue by a link (#1530), worked by a creature the party does not know of ----------
+// The statue stands at 0,0 in the open and faces 3,0; Pat's wizard stands at 2,0, in its Cone. The plate that fires it lies at -6,0 in a vault the party has not been shown. No creature the party does not know of
+// can walk onto a plate that fires something (a monster's way goes round every trap, and the DM's own placing sets nothing off), so the plate here is one that fires when it is let go: it is down, Lurker, which the DM
+// hid, stands on it, and its link fires the statue when it comes up (`when: found`, `fires: true`). Lurker steps off. By the rules the statue breathes on the wizard. That would tell the table that something moved
+// in a room nobody sees, so a creature the party does not know of fires no link (engine/world.js `firer`): the statue is left as it is and the DM alone is told. Each body asserts its hidden case happened (the
+// plate came up behind the creature and the DM was told, alive only); the `alive` one fails with the guard out (`firer` returning the creature: the statue's `triggered` and state, and the wizard's save and damage, are sent).
+const vault = (w) => {
+  field(w);
+  const s = w.state, lv = s.map.levels[0];
+  s.map.regions.push({ id: "vault", name: "The vault", level: lv.id, hexes: Object.keys(lv.tiles).filter((k) => Number(k.split(",")[0]) <= -5), revealed: false });
+  s.map.objects.push({ id: "plate", def: "pressure-plate", level: lv.id, at: { q: -6, r: 0 }, state: "pressed", links: [{ object: "statue", when: "found", sets: "pressed", fires: true }] });
+  s.entities.fighter.pos = { q: 0, r: 4, z: 0 };                          // off the statue's own plate
+  delete s.entities[byName(w, "Foe").id];                                 // no fight here
+};
+const inVault = (who) => (w) => {
+  const s = w.state;
+  w.must({ type: "spawn", monster: "goblin-warrior", at: AWAY, name: "Lurker", hidden: true });
+  const o = byName(w, "Lurker");
+  o.pos = { q: -6, r: 0, z: 0 };
+  if (who === "dead") { o.hp = 0; o.dead = true; }
+  if (who === "nobody") delete s.entities[o.id];
+  else assert.ok(unknown(s, o), "the party does not know of it");
+};
+const offPlate = { by: "dm", allowError: true, act: (w) => ({ type: "move", actor: byName(w, "Lurker")?.id ?? "nobody", to: { q: -7, r: 0 } }) };
+for (const who of WHO) test(`a creature the party does not know of (${who}) that works a plate wired to a statue they see fires nothing, and Pat is sent the same as with none there`, () => {
+  const res = twin({ players: ["Pat"], setup: vault, steps: [check, offPlate, check, { by: "Pat", act: { type: "move", actor: "rogue", to: { q: 0, r: 3 } } }, check] }, { hide: inVault(who), plain: burn, at: 1 });
+  const s = res.hidden.w.state, plate = s.map.objects.find((x) => x.id === "plate"), statue = s.map.objects.find((x) => x.id === "statue");
+  assert.equal(statue.state, "found", "the statue did not go off");
+  assert.equal(s.entities.wizard.hp, 300, "and the wizard in its Cone is unhurt");
+  assert.equal(plate.state, who === "alive" ? "found" : "pressed", "the hidden case happened: the plate came up behind the creature, and only behind a living one");
+  assert.equal(told(res.hidden, /which the party does not know of, set Pressure plate off/g) > 0, who === "alive", "the DM is told that the statue was left, and only then");
+  assert.ok(!JSON.stringify(res.hidden.raw.Pat).includes("Lurker"), "Pat is told nothing of the creature");
+  assert.equal(told(res.plain, /is linked to set/g), 0);
+});
+
+// The same wiring with the plate in the open, where the party sees it: its own `object` event (it comes up) is sent for a creature the party does not know of, which is DEBT T274 as it stands (the statue is left by the guard above).
+for (const who of WHO) test(`a creature the party does not know of (${who}) that works a wired plate they see sends players the same as with none there`, who === "alive" ? { todo: "DEBT T274: the plate's own `object` event is sent for a creature the party does not know of (the linked statue is left)" } : {}, () => {
+  const res = twin({
+    players: ["Pat"],
+    setup(w) { vault(w); w.state.map.regions.length = 0; },
+    steps: [check, offPlate, check],
+  }, { hide: inVault(who), plain: burn, at: 1 });
+  if (who === "alive") assert.equal(res.hidden.w.state.map.objects.find((x) => x.id === "plate").state, "found", "the hidden case happened");
+});

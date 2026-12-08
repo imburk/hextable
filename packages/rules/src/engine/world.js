@@ -1033,8 +1033,12 @@ export function planBlocker(s, plan, off = false) {
 // be carried out is cut back to the links that only set a state, and the DM is told what did not go off. Each object that goes off is told (`triggered`, as a trap stepped on is), counts toward its `times`, and
 // goes to the state the link sets. Returns what went off, `[{ object, trigger, event }]`, in the plan's order: the caller runs their steps (this module sits below the one that runs effect steps). With no `off`
 // (the DM's tool, a use, a spell's step, a reset) nothing goes off: a link that would have fired is left, and the DM alone is told.
+// The guard for the players: a creature the party does not know of fires no link (`firer`). What it sets off elsewhere (a statue in a hall they see, its Cone on their own creatures) would tell the table that
+// something pressed a plate; the linked object is left as it is and the DM alone is told, as a Cone leaves such a creature out (objectsteps.js `coneTargets`, DEBT W104).
+export const firer = (s, e) => (e && !unknown(s, e) ? e : null);
 export function setObject(s, o, state, ev, by = null, verb = null, off = null) {
-  let plan = objectPlan(s, o, state, off), why = null;
+  const fire = firer(s, off);
+  let plan = objectPlan(s, o, state, fire), why = null;
   if (plan.some((p) => p[2]) && (why = planBlocker(s, plan, true))) plan = objectPlan(s, o, state);
   for (const [x, st] of plan) {
     if (objectSegment(x, gridOf(s.map)) || !objectDef(x).states[st].blocks.includes('move')) continue;
@@ -1044,7 +1048,7 @@ export function setObject(s, o, state, ev, by = null, verb = null, off = null) {
   plan.forEach(([x, st, t], i) => {
     if (t) {
       if (objectDef(x).reset?.times !== undefined) x.fired = (x.fired ?? 0) + 1;
-      const event = { type: 'triggered', object: x.id, name: objectName(x), id: off.id };
+      const event = { type: 'triggered', object: x.id, name: objectName(x), id: fire.id };
       ev.push(event);
       went.push({ object: x, trigger: t, event });
       if (x.state === st) return;                       // out of a fight it was never put back: it is in that state still
@@ -1054,7 +1058,8 @@ export function setObject(s, o, state, ev, by = null, verb = null, off = null) {
   });
   if (left.length) {
     const names = left.map(objectName).join(', '), it = left.length === 1 ? 'it' : 'them';
-    const because = !off ? `no creature set ${objectName(o)} off by stepping on it or starting its turn there (the DM, a use, a spell or a reset changed it)`
+    const because = off && !fire ? `${off.name}, which the party does not know of, set ${objectName(o)} off, and what that fires would tell the table that something is there`
+      : !off ? `no creature set ${objectName(o)} off by stepping on it or starting its turn there (the DM, a use, a spell or a reset changed it)`
       : why ? `the chain of links could not be carried out whole (${why === 'blocks' ? 'something in it would come to fill a space' : 'it names a state that does not exist'})`
         : `the chain of links is more than ${LINK_DEPTH} long`;
     ev.push({ type: 'manual', actor: null, name: objectName(o), partial: true, text: `${objectName(o)} is linked to set ${names} off, but ${because}, so the engine left ${it} as ${left.length === 1 ? 'it was' : 'they were'}. The DM runs ${it} if ${left.length === 1 ? 'it' : 'they'} should go off.` });

@@ -12,7 +12,7 @@ import { CONTENT, TILES } from '../content/index.js';
 import { SIZES } from '../content/sizes.js';
 import { SIZES as SIZE_LIST } from '../content/schema.js';
 import { actTime, ARENA_RADIUS, ask, blocked, clear, control, current, ent, fail, fighters, fleetFree, fleetOf, hostile, inFight, less, living, mountOf, need, payAction, riderOf, spot, steering, turnBudget, unblocked, up } from './shared.js';
-import { lowFloorNote, circlesFor, windBinds, shellSeen, shellsFor, creatureType, airspace, aloft, flies, held, along, beyond, footingOf, dragBlocked, draggedBy, landingFits, pullFeet, riderLanding, below, carry, fitsOn, partnerOf, byMarch, KEEP_UP, peril, captureSlots, frameOf, presetSlots, SHAPES, slotPoint, slotsFor, validSlot, walkFace, feetLeft, findable, findDC, inItsFight, joinEncounter, lookAround, moveOptions, passedBy, NOTICE_FEET, objectName, objectPlan, objectZ, reveal, route, setObject, spent, trailOf, unfollow, unhide, unknownTo, stopsPast, passes } from './world.js';
+import { lowFloorNote, circlesFor, windBinds, shellSeen, shellsFor, creatureType, airspace, aloft, flies, held, along, beyond, footingOf, dragBlocked, draggedBy, landingFits, pullFeet, riderLanding, below, carry, fitsOn, partnerOf, byMarch, KEEP_UP, peril, captureSlots, frameOf, presetSlots, SHAPES, slotPoint, slotsFor, validSlot, walkFace, feetLeft, findable, findDC, firer, inItsFight, joinEncounter, lookAround, moveOptions, passedBy, NOTICE_FEET, objectName, objectPlan, objectZ, reveal, route, setObject, spent, trailOf, unfollow, unhide, unknownTo, stopsPast, passes } from './world.js';
 import { abilityCheck, condition, passive } from './rolls.js';
 import { difficultAt, inShell, shellsOf, staleCharges } from '../terrain.js';
 import { endEffect } from '../durations.js';
@@ -76,7 +76,7 @@ function trip(s, e, prev, ev, before) {
 // (or its `area`, or whoever is in its `cone`: the creature too only if it is in it). Returns true if anything went off, which ends a walk there.
 function goOff(s, o, t, e, ev, before = () => {}) {
   const def = objectDef(o), moves = !!t.to && t.to !== o.state;
-  if (t.effects || (moves && objectPlan(s, o, t.to, e).some((p) => p[2]))) before();
+  if (t.effects || (moves && objectPlan(s, o, t.to, firer(s, e)).some((p) => p[2]))) before();
   if (t.effects && def.reset?.times !== undefined) o.fired = (o.fired ?? 0) + 1;
   const own = t.effects ? { type: 'triggered', object: o.id, name: objectName(o), id: e.id } : null;
   if (own) ev.push(own);

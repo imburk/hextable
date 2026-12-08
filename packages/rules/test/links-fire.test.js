@@ -305,3 +305,32 @@ test("a bare plate wired to a trap is a trap to those who walk: a monster's way 
   const walk = walkTo(s, -4, 2);
   assert.deepEqual(of(walk, "noticed").map((e) => e.object), ["wired"], "the wired plate is a trap; the bare one is not");
 });
+
+test("a creature the party does not know of fires no link: the linked statue is left, the DM alone is told, and no die is rolled", () => {
+  // A plate that fires when it is let go (`when: found`): no creature the party does not know of can walk onto a plate that fires (its way goes round it), but one standing on a plate can step off.
+  const play = (known) => {
+    const s = floor([STATUE(), thing("pl", "pressure-plate", -3, 3, { state: "pressed", links: [{ object: "st", when: "found", sets: "pressed", fires: true }] })]);
+    put(s, "cleric", 2, 0);
+    ok(apply(s, { type: "spawn", monster: "goblin-warrior", at: { q: -4, r: 5 }, name: "Lurker", hidden: !known }, DM));
+    const g = Object.values(s.entities).find((e) => e.name === "Lurker");
+    g.pos = { q: -3, r: 3, z: 0 };
+    assert.equal(unknown(s, g), !known);
+    const rng = s.rng;
+    const r = ok(apply(s, { type: "move", actor: g.id, to: { q: -3, r: 4 } }, DM));
+    return { s, r, drew: s.rng !== rng };
+  };
+  const a = play(false);
+  assert.equal(of(a.r, "triggered").length + of(a.r, "save").length + of(a.r, "damage").length, 0);
+  assert.deepEqual([obj(a.s, "pl").state, obj(a.s, "st").state], ["found", "found"], "the plate came up; the statue is as it was");
+  assert.equal(a.drew, false, "no die was drawn");
+  const note = of(a.r, "manual");
+  assert.equal(note.length, 1);
+  assert.equal(note[0].partial, true);
+  assert.match(note[0].text, /Lurker, which the party does not know of, set Pressure plate off.*The DM runs it/);
+  assert.ok(!JSON.stringify(viewEvents(a.r.events, a.s, PAT)).includes("Lurker"));
+  // One the party knows of fires it, as a hero does.
+  const b = play(true);
+  assert.deepEqual(of(b.r, "triggered").map((e) => e.object), ["st"]);
+  assert.deepEqual(of(b.r, "save").map((e) => e.id), ["cleric"]);
+  assert.equal(of(b.r, "manual").length, 0);
+});
