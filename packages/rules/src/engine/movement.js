@@ -12,7 +12,7 @@ import { CONTENT, TILES } from '../content/index.js';
 import { SIZES } from '../content/sizes.js';
 import { SIZES as SIZE_LIST } from '../content/schema.js';
 import { actTime, ARENA_RADIUS, ask, blocked, clear, control, current, ent, fail, fighters, fleetFree, fleetOf, hostile, inFight, less, living, mountOf, need, payAction, riderOf, spot, steering, turnBudget, unblocked, up } from './shared.js';
-import { lowFloorNote, circlesFor, windBinds, shellSeen, shellsFor, creatureType, airspace, aloft, flies, held, along, beyond, footingOf, dragBlocked, draggedBy, landingFits, pullFeet, riderLanding, below, carry, fitsOn, partnerOf, byMarch, KEEP_UP, peril, captureSlots, frameOf, presetSlots, SHAPES, slotPoint, slotsFor, validSlot, walkFace, feetLeft, findable, findDC, inItsFight, joinEncounter, lookAround, moveOptions, NOTICE_FEET, objectName, objectZ, reveal, route, setObject, trailOf, unfollow, unhide, unknownTo, passes } from './world.js';
+import { lowFloorNote, circlesFor, windBinds, shellSeen, shellsFor, creatureType, airspace, aloft, flies, held, along, beyond, footingOf, dragBlocked, draggedBy, landingFits, pullFeet, riderLanding, below, carry, fitsOn, partnerOf, byMarch, KEEP_UP, peril, captureSlots, frameOf, presetSlots, SHAPES, slotPoint, slotsFor, validSlot, walkFace, feetLeft, findable, findDC, inItsFight, joinEncounter, lookAround, moveOptions, passedBy, NOTICE_FEET, objectName, objectZ, reveal, route, setObject, trailOf, unfollow, unhide, unknownTo, passes } from './world.js';
 import { abilityCheck, condition, passive } from './rolls.js';
 import { difficultAt, inShell, shellsOf, staleCharges } from '../terrain.js';
 import { endEffect } from '../durations.js';
@@ -290,7 +290,7 @@ function walk(s, e, reach, tk, ev, fighting, bud = s.encounter?.budget, unseen =
     spent = cost;
     for (const fx of staleCharges(s, e, step)) if (!ev.some((x) => x.type === 'manual' && x.name === fx.name && x.actor === e.id)) ev.push({ type: 'manual', actor: e.id, name: fx.name, partial: true, text: `${fx.name}: ${e.name}'s step was charged on the Line as the players were last shown it, not the Line from its hiding caster now. The DM judges the cost by hand.` });
     shellCatch(s, ev, e, was, flush);
-    lookAround(s, ev, rider ? [e, rider] : [e], flush);
+    lookAround(s, ev, rider ? [e, rider] : [e], flush, passedBy(reach));
     if (trip(s, e, was, ev, flush) || !up(e)) break;                    // a trap ends the walk where it was sprung
     // Each 5 feet walked within a zone that works on steps (Spike Growth) costs what it says; a creature that is off the ground touches none (a walker with a Fly Speed does: zones.js `stepped`).
     stepped(s, ev, KIT, e, flush);
