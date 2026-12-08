@@ -4407,7 +4407,7 @@ class ObjectReading extends Reading {
     this.odd(r, RESET_FIELDS, 'The reset');
     if (!this.states.includes(r.from) || !this.states.includes(r.to) || r.from === r.to) return this.bad('`reset.from` and `reset.to` are not two of its states.');
     let only = '';
-    if (r.times !== undefined) { if (isInt(r.times) && r.times >= 1 && r.times <= 10) { this.num('reset.times', r.times, 'times'); only = `, if it has gone off fewer than ${r.times} times (the engine counts each time a trigger with steps goes off, on the placed object; one that has gone off ${r.times} times stays as it is)`; } else this.bad('`reset.times` is a whole number from 1 to 10.'); }
+    if (r.times !== undefined) { if (isInt(r.times) && r.times >= 1 && r.times <= 6) { this.num('reset.times', r.times, 'times'); only = `, if it has gone off fewer than ${r.times} times (the engine counts each time a trigger with steps goes off, on the placed object; one that has gone off ${r.times} times stays as it is)`; } else this.bad('`reset.times` is a whole number from 1 to 6.'); }
     this.line(`In a fight, at the start of each creature's turn, it goes from ${this.stateWord(r.from)} back to ${this.stateWord(r.to)}${only}. ${Array.isArray(this.def.triggers) && this.def.triggers.some((x) => isObj(x) && x.on === 'turn') ? 'Then a trigger `turn` goes off for a creature that starts its turn in its hex.' : ''}`.trim());
   }
   fHp() {

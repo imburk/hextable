@@ -2106,7 +2106,7 @@ function lintObject(e, say) {
     if (!(r && typeof r === 'object' && !Array.isArray(r) && Object.keys(r).every((k) => ['from', 'to', 'times'].includes(k)))) say('`reset` is { from, to, times? }');
     else {
       if (!states.includes(r.from) || !states.includes(r.to) || r.from === r.to) say('`reset.from` and `reset.to` are two of its states');
-      if (r.times !== undefined && !(isInt(r.times) && r.times >= 1 && r.times <= 10)) say('`reset.times` is a whole number from 1 to 10');
+      if (r.times !== undefined && !(isInt(r.times) && r.times >= 1 && r.times <= 6)) say('`reset.times` is a whole number from 1 to 6');
       if (e.kind !== 'thing') say('only a thing in a hex can reset');
     }
   }
@@ -4440,7 +4440,7 @@ export const HOMEBREW_RANGES = Object.freeze({
   'items.bonus': [1, 3], 'charges.max': [1, 50], 'activate.cost': [1, 20], 'activate.dc': [5, 30], 'activate.level': [1, 9], 'activate.upTo': [1, 9],
   'increase.max': [20, 30], 'increase.points': [1, 2], 'prerequisite.level': [1, 20], 'proficiencies.n': [1, 5], 'spellPick.cantrips': [0, 4], 'spellPick.level1': [0, 2],
   'grants.armouredAc': [0, 10], 'grants.bareAc': [0, 10], 'grants.rangedAttack': [0, 10], 'aura.range': [5, 100],
-  'light.bright': [0, 100], 'light.dim': [0, 100], 'dc.save': [1, 50], 'dc.find': [1, 50], 'check.dc': [1, 50], 'trigger.feet': [5, 100], 'trigger.area': [5, 100], 'trigger.cone': [5, 120], 'reset.times': [1, 10],
+  'light.bright': [0, 100], 'light.dim': [0, 100], 'dc.save': [1, 50], 'dc.find': [1, 50], 'check.dc': [1, 50], 'trigger.feet': [5, 100], 'trigger.area': [5, 100], 'trigger.cone': [5, 30], 'reset.times': [1, 6],
   'weapons.range': [1, 1200], 'weapons.weight': [0, 40, 16], 'weapons.cost': [0, 3000], 'armour.ac': [1, 20], 'armour.dex': [0, 10], 'armour.strength': [1, 30],
   'armour.weight': [0, 130, 16], 'armour.cost': [0, 3000],
   // a subclass's features: a subclass comes at class level 3 (SRD 5.2), and `uses.max` may be a number or an amount (`max.*`)

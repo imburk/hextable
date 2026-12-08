@@ -69,7 +69,7 @@ test("the pack still lints, and the linter holds the new words to what they mean
   assert.match(bad("fire-casting-statue", (o) => { o.triggers[2].calm = false; }), /`calm` is true or left out/);
   assert.match(bad("fire-casting-statue", (o) => { o.reset = { from: "pressed", to: "pressed" }; }), /two of its states/);
   assert.match(bad("fire-casting-statue", (o) => { o.reset = { from: "pressed", to: "nowhere" }; }), /two of its states/);
-  assert.match(bad("poisoned-darts", (o) => { o.reset.times = 11; }), /`reset.times` is a whole number from 1 to 10/);
+  assert.match(bad("poisoned-darts", (o) => { o.reset.times = 7; }), /`reset.times` is a whole number from 1 to 6/);
   assert.match(bad("poisoned-darts", (o) => { o.reset.when = "never"; }), /reset/);
   assert.match(bad("poisoned-darts", (o) => { o.triggers[0].effects[0].onFail[0].times = "10d10"; }), /plain dice \(like 1d3\) of at most 10 in all/);
   assert.match(bad("poisoned-darts", (o) => { o.triggers[0].effects[0].onFail[0].times = "1d3+1"; }), /plain dice/);
