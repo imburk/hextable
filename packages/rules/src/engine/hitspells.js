@@ -160,6 +160,14 @@ export function strikeWall(s, e, atk0, picked, ev, { more = [], left = [] } = {}
     if (close) closeNote(ev, e, atk, close, { ...noted, adv });
     if (hidden) packNote(ev, e, stand, atk, hidden, realMode(adv, dis, hidden), noted);
   }
+  // Where those creatures take a reason away instead (#1489, DEBT T255 (3); resolve.js `rollToHit`'s `odd`): the mode by the rules is what the real state gives, with what this roll added to its own after (long range, a Heavy weapon,
+  // the DM's grant); the DM alone is told where it is not the mode the roll was made with.
+  const odd = alone?.odd;
+  if (odd) {
+    const ra = [...odd.adv, ...wallBeyond(adv, odd.own.adv)], rd = [...odd.dis, ...wallBeyond(dis, odd.own.dis)];
+    const by = ra.length && !rd.length ? 'adv' : rd.length && !ra.length ? 'dis' : 'normal', why = by === 'adv' ? ra : by === 'dis' ? rd : [];
+    if (by !== mode) ev.push({ type: 'manual', actor: e.id, name: atk.name, partial: true, text: `${e.name}'s ${atk.name} against the wall is ${WALL_MODE[by]} by the rules${why.length ? ` (${why.join(', ')})` : ''}, with ${odd.by.map((o) => o.name).join(' and ')} counted, which the party does not know of. The engine rolled ${noted.rolls.length === 2 ? `two d20s (${noted.rolls.join(' and ')})` : 'one d20'} for ${WALL_MODE[mode]}, as if ${odd.by.length === 1 ? 'that creature were' : 'they were'} not there, and the total was ${noted.total} against ${noted.against}, so the players learn nothing; the DM settles what the roll did.` });
+  }
   useUp(s, ev, mine.used);
   endActs(s, ev, e.id, `${e.name} made an attack roll`);
   if (s.encounter) s.encounter.flags[`attacked:${e.id}`] = true;
@@ -206,10 +214,17 @@ function wallLurkers(s, e) {
 const wallWithout = (s, lurk, keep) => ({ ...s, entities: Object.fromEntries(Object.entries(s.entities).filter(([, o]) => !lurk.includes(o) || keep.includes(o))) });
 const wallBeyond = (all, own) => { const left = [...own]; return all.filter((r) => { const i = left.indexOf(r); if (i >= 0) { left.splice(i, 1); return false; } return true; }); };
 // What those creatures give a strike at a wall by the rules, worked out beside the roll on the real state (no die is drawn): `hidden` is the Advantage and Disadvantage they would add ({ adv, dis, by }, as `packNote` takes it)
-// and `close` the ones that would give Ranged Attacks in Close Combat, each put back alone to say who. Null where they give nothing. A reason they would take away (a light one carries) is not told (DEBT T255).
+// and `close` the ones that would give Ranged Attacks in Close Combat, each put back alone to say who. Null where they give nothing. `odd` (#1489, DEBT T255 (3)), as resolve.js `rollAlone` hands it: where they take a reason away
+// that the roll as with nobody there has (an aura one of them holds makes the attacker immune to a condition that gives it Disadvantage), what the real state gives and what the roll's own read gave (the close-combat Disadvantage
+// counted in `dis` as `strikeWall` pushes it), and who; then nothing is added, as `rollAlone` adds nothing.
+const WALL_CLOSE = 'enemy within 5 ft', WALL_MODE = { adv: 'Advantage', dis: 'Disadvantage', normal: 'a normal roll' };
 function wallLost(s, e, sit, ranged, lurk) {
   const read = (keep) => { const v = wallWithout(s, lurk, keep), m = modifiers(v, e, 'attack.roll', sit, 'attacker'); return { adv: m.advantage, dis: m.disadvantage, close: ranged && closeFoes(v, e).close }; };
-  const own = read([]), all = read(lurk);
+  const own = read([]), all = read(lurk), dis = (x) => (x.close ? [...x.dis, WALL_CLOSE] : x.dis);
+  if (wallBeyond(own.adv, all.adv).length || wallBeyond(dis(own), dis(all)).length) {
+    const by = lurk.filter((o) => !o.dead || o.light);
+    return { hidden: null, close: null, odd: { adv: all.adv, dis: dis(all), own: { adv: own.adv, dis: dis(own) }, by: by.length ? by : lurk } };
+  }
   const more = { adv: wallBeyond(all.adv, own.adv), dis: wallBeyond(all.dis, own.dis) }, nearer = all.close && !own.close;
   if (!more.adv.length && !more.dis.length && !nearer) return { hidden: null, close: null };
   const by = [], near = [];

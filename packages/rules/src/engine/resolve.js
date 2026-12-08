@@ -959,6 +959,7 @@ export function settleRide(s, e, ev) {
   if ([...now].some((c) => !had.includes(c))) {
     e.riding.told = now;
     if (hiddenMount(s, e, m)) rideNote(e, m, now, ev);
+    else if (hiddenRider(s, e, m)) riderNote(e, m, now, ev);                         // the other way about (#1489, DEBT T255 (1))
     else if (!staysOn(s, e, ev)) putOff(s, e, m, 'prone', ev, true);
   } else if (!now && e.riding.told !== undefined) delete e.riding.told;
   else if (now && e.riding.told !== true && now !== had) e.riding.told = now;
@@ -978,6 +979,13 @@ function rideNote(e, m, now, ev) {
   const who = now === 'm' ? m.name : now === 'r' ? e.name : `${e.name} and ${m.name}`;
   ev.push({ type: 'manual', actor: e.id, name: 'Mounted combat', partial: true,
     text: `${who} ${now === 'rm' ? 'are' : 'is'} knocked Prone while ${e.name} rides ${m.name}, which the party does not know of: by the rules ${e.name} makes a DC 10 Dexterity saving throw or falls off, landing Prone in an unoccupied space within 5 feet of ${m.name}. The engine rolled nothing and left ${e.name} on, as if ${m.name} were not there, so the players learn nothing; the DM rolls the save and moves ${e.name} off if it fails.` });
+}
+// A mount the party knows of, knocked Prone (or its rider knocked Prone), carrying a rider the party does not know of (#1489, DEBT T255 (1); `hiddenRider`, as `push` reads it): with no rider there nothing would be
+// rolled, so the save to stay on is not rolled either, and the rider stays on; a fall would also find a creature the party does not know of in the space it lands in. The DM alone is told (`manual`, partial, no dice).
+function riderNote(e, m, now, ev) {
+  const who = now === 'm' ? m.name : now === 'r' ? e.name : `${e.name} and ${m.name}`;
+  ev.push({ type: 'manual', actor: e.id, name: 'Mounted combat', partial: true,
+    text: `${who} ${now === 'rm' ? 'are' : 'is'} knocked Prone while ${e.name} rides ${m.name}, and the party does not know of ${e.name}: by the rules ${e.name} makes a DC 10 Dexterity saving throw or falls off, landing Prone in an unoccupied space within 5 feet of ${m.name}. The engine rolled nothing and left ${e.name} on, as if ${e.name} were not there, so the players learn nothing; the DM rolls the save and moves ${e.name} off if it fails.` });
 }
 
 // ---------- stepping away (docs/specs/table-ui.md, "E20: stepping away") ----------
