@@ -11,7 +11,7 @@ import { breakConcentration, breakFree, effectsOf, escapeParts, endEffect, start
 import { apart, FT, ground, overlapAt } from '../space.js';
 import { canSee, coverOf, hiddenFrom, sees } from '../sight.js';
 import { barriers, objectDef } from '../walls.js';
-import { conditionName, conditionPhrase, incapacitatedBy, modifiers, speedOf } from '../modifiers.js';
+import { conditionName, conditionPhrase, countsFor, incapacitatedBy, modifiers, speedOf } from '../modifiers.js';
 import { able, actTime, castAbilOf, control, current, dying, ent, fail, featOf, fleetFree, hostile, inFight, living, magicBar, mod, need, payAction, extraLeft, rollDice, RuleError, spellStats, up, walled } from './shared.js';
 import { instruction, reactionsOf } from '../reactions.js';
 import { unknown } from '../vision.js';
@@ -59,10 +59,13 @@ export const HIDE_DC = 15;
 // Heavily Obscured or behind Three-Quarters or Total Cover, and out of any enemy's line of sight.
 // It is judged against the enemies it can see itself ("if you can see a creature, you can discern
 // whether it can see you"); one it cannot see, but that sees it, finds it at once (spotter).
+// Where the party knows of the creature that hides, an enemy the party does not know of is not counted (modifiers.js `countsFor`, the test lent for rolls, #1467; #1474, DEBT T239 (1)): the
+// refusal is that of the same table with nobody there, so the monster brain's choice to hide is not turned for such a creature, and a refusal never names one to a player. Such an enemy that sees
+// the creature still finds it at once after the check, on the real state (spotter), as one it cannot see does.
 export function hideProblem(s, e) {
   if (e.hiding) return `${e.name} is already hidden.`;
   for (const o of living(s)) {
-    if (!up(o) || !hostile(o, e) || canSee(s, e, o) === 'no') continue;
+    if (!up(o) || !hostile(o, e) || canSee(s, e, o) === 'no' || !countsFor(s, e, o)) continue;
     const cover = coverOf(s, o, e);
     if (cover === 'threeQuarters' || cover === 'total') continue;
     const w = sees(s, o, e, { ignoreHiding: true });
