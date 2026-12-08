@@ -1685,7 +1685,10 @@ function hitStage(s, e, t, atk, crit, ev, named) {
       if (x.ways.slots.length) options.push({ reaction: x.sp.id, name: x.sp.name, kind: 'spell', slots: x.ways.slots, ...ends });
       for (const f of x.ways.free) options.push({ reaction: `${x.sp.id}@${f.id}`, name: `${x.sp.name} (${f.name}, no slot)`, kind: 'spell', free: true, ...ends });
     }
-    const a = ask(s, e, { trigger: 'ownHit', moment: 'hit', target: t.id, attack: atk.name, ...(crit ? { crit: true } : {}) }, options, dm);
+    // The DM's question at a hit on a creature the party does not know of is the DM's alone (`hush`: view-events.js `viewPrompt` then tells no player that the table waits). The DM is the only one
+    // asked, so a table that waits would tell every player that the hero hit something they are sent nothing of (#1527, its review). A claimed hero's question is left as it was.
+    const hush = dm && t.side !== 'party' && (!!t.hidden || unknown(s, t));
+    const a = ask(s, e, { trigger: 'ownHit', moment: 'hit', target: t.id, attack: atk.name, ...(crit ? { crit: true } : {}), ...(hush ? { hush: true } : {}) }, options, dm);
     if (dm && a === null) told();
     if (!a?.take) break;
     const [id, via] = a.take.split('@'), x = asks.find((y) => y.sp.id === id);

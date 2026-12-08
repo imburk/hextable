@@ -226,10 +226,12 @@ test("a waiting question survives a save and reload, and the answer replays the 
   assert.deepEqual(copy.entities, s.entities);
 });
 
-// The hidden-information rule (the issue: "a question at a hit on a creature the party does not know of follows the existing rules for a claimed hero"). A claimed
-// hero's question names its target only where the party knows of it, and every other player is told only that the table waits (view-events.js `viewPrompt`). The
-// unclaimed hero's question goes to no player at all, so each is sent what a bystander of a claimed hero is sent: the same bytes, target known or not.
-test("a hit on a creature the party does not know of: players are sent what a claimed hero's bystanders are", () => {
+// The hidden-information rule (the issue: "a question at a hit on a creature the party does not know of follows the existing rules for a claimed hero"; then the review of #1527).
+// A claimed hero's question names its target only where the party knows of it, and every other player is told only that the table waits (view-events.js `viewPrompt`). The
+// unclaimed hero's question goes to no player at all. At a target the party knows of each is sent what a bystander of a claimed hero is sent. At one the party does not know
+// of, nobody at the table but the DM is asked, so a table that waits could only be about something they are sent nothing of: the question is the DM's alone (`hush`) and
+// players are sent nothing, as in the world where the creature is not there (packages/server/test/twin-smite-unclaimed.test.js).
+test("a hit on a creature the party does not know of: the DM's question is the DM's alone, and no player is told the table waits", () => {
   const sent = (owner, hidden) => {
     const s = ready();
     if (owner) s.entities.hero.owner = owner;
@@ -238,17 +240,25 @@ test("a hit on a creature the party does not know of: players are sent what a cl
     assert.ok(s.pending, "the question came");
     return { s, kim: JSON.stringify([viewPrompt(s, KIM), viewEvents(r.events, s, KIM)]), pat: JSON.stringify([viewPrompt(s, PAT), viewEvents(r.events, s, PAT)]) };
   };
-  for (const hidden of [false, true]) {
-    const mine = sent(null, hidden), claimed = sent("pat", hidden);
-    assert.equal(mine.kim, claimed.kim, `a bystander, target ${hidden ? "unknown" : "known"}`);
-    assert.equal(mine.kim, JSON.stringify([{ waiting: true }, []]));
-    assert.equal(mine.pat, mine.kim, "no player is the asked one");
-    assert.equal(mine.kim.includes("m1"), false);
-    // The claimed hero's own player is the only one told more, and of a target the party does not know of, not which.
-    assert.equal(JSON.parse(claimed.pat)[0].target, hidden ? undefined : "m1");
-    // The DM, who runs the unclaimed hero, is sent the target either way.
-    assert.equal(viewPrompt(mine.s, DM).target, "m1");
-  }
-  // Whether the target is known changes nothing a player is sent while the question waits.
-  assert.equal(sent(null, true).kim, sent(null, false).kim);
+  // A target the party knows of: as a claimed hero's bystanders.
+  const mine = sent(null, false), claimed = sent("pat", false);
+  assert.equal(mine.s.pending.ask.hush, undefined);
+  assert.equal(mine.kim, claimed.kim);
+  assert.equal(mine.kim, JSON.stringify([{ waiting: true }, []]));
+  assert.equal(mine.pat, mine.kim, "no player is the asked one");
+  assert.equal(JSON.parse(claimed.pat)[0].target, "m1");
+  // A target the DM hid: hushed. No player is sent a prompt, an event, or the creature's id; the DM is sent the whole question and answers it as any other.
+  const dark = sent(null, true);
+  assert.equal(dark.s.pending.ask.hush, true);
+  assert.equal(dark.kim, JSON.stringify([null, []]));
+  assert.equal(dark.pat, dark.kim);
+  assert.equal(viewPrompt(dark.s, DM).target, "m1");
+  assert.equal(viewPrompt(dark.s, DM).trigger, "ownHit");
+  assert.equal(dice(ok(answer(dark.s, "divine-smite", 1)).events), 2);
+  assert.equal(dark.s.pending, undefined);
+  // A claimed hero's question is as it was: its player is asked without the target, and the others are told the table waits.
+  const theirs = sent("pat", true);
+  assert.equal(theirs.s.pending.ask.hush, undefined);
+  assert.equal(JSON.parse(theirs.pat)[0].target, undefined);
+  assert.equal(theirs.kim, JSON.stringify([{ waiting: true }, []]));
 });
