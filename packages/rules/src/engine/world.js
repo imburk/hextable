@@ -44,10 +44,10 @@ export function dragExtra(g, t) {
 
 // ---------- forced moves and dragging ----------
 // The creatures a mover passes over as if they were not there (#1456): for a creature not of the party that the party knows of, the ids of the living creatures the party does not
-// know of; null for any other mover, or when there are none. The party's own already move on what the party knows (movement.js, `knownWays`), and a creature the party does not know
-// of moves on the real map (nothing of its move is sent). The party's view is worked out once for the lot.
+// know of; null for a party mover, or when there are none. The party's own already move on what the party knows (movement.js, `knownWays`); a creature the party does not know of, see
+// below (#1501). The party's view is worked out once for the lot.
 // A creature the party saw that took the Hide action is read as the party knows of it but for its hiding (#1486, DEBT T253 (3); rolls.js `onceRolled`, as ai.js `unseenPlanner` plans it): it shows itself
-// when it strikes, so where it walks is sent then, and a goblin that hid went round a creature the DM hid where it would stop. One unknown for another reason too moves on the real map, as before.
+// when it strikes, so where it walks is sent then, and a goblin that hid went round a creature the DM hid where it would stop. One unknown for another reason too moved on the real map until #1501.
 // It joins a fight going on where it steps into the arena whether or not one of them stands there (movement.js `walk`, #1458). What it drags is pulled past them by the creature that is moved (`passedOver`, #1461), unless the one that drags is the party's (`dragStep`).
 // A creature the party does not know of (#1501, DEBT T260 (2); the lead's ruling) moves as if the *other* creatures the party does not know of were not there, as one it knows of does: nothing of its walk is
 // sent while it is unknown, but once it comes into view players are sent its path, and a turn the real map made for a creature they know nothing of would tell of one. Its rider or mount and what it holds

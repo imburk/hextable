@@ -1,7 +1,7 @@
 // #1456 (DEBT T212): a foe the party knows of moves as if a creature the party does not know of were not there. The monster brain (ai.js) plans on the ways the engine offers
 // (engine/world.js `moveOptions`), and for such a foe those ways leave out the creatures the party does not know of: their space neither blocks it, nor costs more, nor is refused as a
 // place to stop. So a seen flyer whose way ends where a creature stands on a loft not revealed goes where it goes with that creature dead or gone, or with no loft at all; it is left
-// sharing the space, and the DM alone is told (a `manual`, `partial`, no dice). A foe the party does not know of moves on the real map as before. Each case is held to the same table
+// sharing the space, and the DM alone is told (a `manual`, `partial`, no dice). A foe the party does not know of moved on the real map until #1501 (DEBT T260 (2)); now it too moves as if the others were not there. Each case is held to the same table
 // with no loft (or no hidden creature) and fails with `moveOptions` counting every creature again.
 import assert from "node:assert/strict";
 import { test } from "node:test";
@@ -126,14 +126,16 @@ test("on open ground, a walker the party sees goes into the space of a creature 
   assert.equal(notes(d.events).length, 0, "a body is no one to settle with");
 });
 
-test("a foe the party does not know of plans on the real map: it does not stop where a creature stands", () => {
+// #1501 changed this one (DEBT T260 (2), the lead's ruling): a foe the party does not know of planned on the real map and did not stop where a creature stands; now its ways are laid out as if the other
+// creatures the party does not know of were not there (world.js `unknownTo`), as a seen foe's are, so it goes where it would with nobody there.
+test("a foe the party does not know of moves as if the other creatures the party does not know of were not there (#1501)", () => {
   const a = table({ who: "alive", wingHidden: true }), b = table({ who: "nobody", wingHidden: true });
   assert.ok(unknown(a.s, a.wing), "the party does not know of Wing");
-  assert.equal(moveOptions(a.s, a.wing).get("5,-1,8")?.canStop, false, "the goblin's space is no place to stop");
-  assert.equal(moveOptions(b.s, b.wing).get("5,-1,8")?.canStop, true, "with nobody there it is");
+  assert.equal(moveOptions(a.s, a.wing).get("5,-1,8")?.canStop, true, "the goblin's space is a place to stop, as with nobody there");
+  assert.equal(moveOptions(b.s, b.wing).get("5,-1,8")?.canStop, true);
   const mA = aiStep(a.s, a.wing.id), mB = aiStep(b.s, b.wing.id);
   assert.equal(key(mB.to), "5,-1,8");
-  assert.notEqual(key(mA.to), "5,-1,8", "it goes elsewhere, as before #1456");
+  assert.equal(key(mA.to), "5,-1,8", "it goes where it would with nobody there");
 });
 
 test("a creature the party knows of still refuses a place to stop: only those the party does not know of are passed over", () => {
