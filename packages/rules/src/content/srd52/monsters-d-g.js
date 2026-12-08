@@ -1487,7 +1487,7 @@ export const monsters = [
     ],
     tier: "assist",
     checked: true,
-    text: "A winged stone ambusher that stays still among statues.",
+    text: "A winged stone elemental that claws twice a turn. It provokes no Opportunity Attack when it flies out of an enemy's reach; the engine gives it that on foot too, so the DM watches a Gargoyle that walks away.",
   },
   {
     id: "gelatinous-cube",
