@@ -79,10 +79,18 @@ function someCounted(s, a, test) {
   return false;
 }
 
+// A strike at a wall (engine/hitspells.js `strikeWall`) is rolled against a stand-in that stands where the attacker does (engine/world.js `wallActor`, `wall: true`), and a wall is no creature (#1492, DEBT T257).
+// A tag that asks where the target is, or which creatures stand beside it, does not hold there: Pack Tactics is Advantage "against a creature" with an ally "within 5 feet of the creature", Conjure Minor Elementals'
+// extra damage is for "a creature in the Emanation", and the stand-in's place is the attacker's own. `enemy.adjacent` asks for the attacker's place and is read as at a creature; so are the tags of the target's
+// nature (a wall is "any target other than the grappler" of the Grappled condition, and has no type, size or condition to match the rest).
+const AT_TARGET = new Set(['within5', 'beyond5', 'ally.adjacentToTarget']);
+const atTarget = (tag) => AT_TARGET.has(tag) || (typeof tag === 'string' && tag.startsWith('target.within:'));
+
 // Can the engine tell whether this situation holds? true, false, or null for "cannot judge yet".
 // `sit` is { attacker, target, ranged, mode } with whatever is known.
 export function judge(tag, sit, s) {
   const { attacker: a, target: t } = sit;
+  if (t?.wall && atTarget(tag)) return false;
   const near = a && t ? apart(s, a, t) <= 1 : null;
   switch (tag) {
     case 'within5': return near;

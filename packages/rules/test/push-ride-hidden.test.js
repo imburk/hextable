@@ -161,9 +161,9 @@ test("a strike at a wall by an attacker the party does not know of with a creatu
   assert.deepEqual(a.roll.why, ["enemy within 5 ft"]);
   assert.deepEqual(told(a.r), []);
 });
-// Pack Tactics: a wolf the party does not know of bites a panel with a second wolf (a creature of its side the DM hid) beside it. At a wall the "target" stands where the wolf does, so the ally is beside it: by the
-// rules Advantage (two d20s). Read as with nobody there it is a normal roll, and the DM alone is told that it would have had Advantage.
-test("a wolf the party does not know of bites a wall panel with a second wolf beside it (Pack Tactics): rolled as with nobody there, and the DM alone is told", () => {
+// Pack Tactics: a wolf the party does not know of bites a panel with a second wolf (a creature of its side the DM hid) beside it. Read as with nobody there it is a normal roll. #1487 told the DM it would have had
+// Advantage (the "target" stood where the wolf does, so the ally was beside it); since #1492 (DEBT T257) Pack Tactics is "an attack roll against a creature", a wall is none, and no note is owed.
+test("a wolf the party does not know of bites a wall panel with a second wolf beside it: rolled as with nobody there, and no Pack Tactics is owed at a wall (a wall is no creature)", () => {
   const opts = { weapon: "bite", monster: "wolf", mate: { monster: "wolf", side: "foe" }, at: { q: 3, r: 0 }, beside: { q: 2, r: 0 } };
   const none = struck("nobody", "dark", opts);
   assert.deepEqual([none.roll.mode, none.roll.rolls.length], ["normal", 1]);
@@ -172,7 +172,6 @@ test("a wolf the party does not know of bites a wall panel with a second wolf be
     assert.equal(JSON.stringify(roll), JSON.stringify(none.roll), `${who}: the roll`);
     assert.deepEqual(s.rng, none.s.rng, `${who}: the same dice`);
     assert.equal(sentOf(s, r), sentOf(none.s, none.r), `${who}: what Pat is sent`);
-    if (who === "alive") one(/^Archer's Bite against the wall has Pack Tactics by the rules, because of Lurker, which the party does not know of: Advantage\./)(told(r));
-    else assert.deepEqual(told(r), [], who);
+    assert.deepEqual(told(r), [], who);
   }
 });

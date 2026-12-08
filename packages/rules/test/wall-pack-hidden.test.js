@@ -1,11 +1,11 @@
 // #1491 (DEBT T256 (3)), a probe that changed no engine code: a strike at a wall (`hitWall`, engine/hitspells.js `strikeWall`) by an attacker with Pack Tactics that the party knows of, or knows of but for its
-// Hide action, with an ally of its side that the party does not know of beside it. At a wall the "target" is a stand-in where the attacker stands (world.js `wallActor`), so the engine reads an ally beside the
-// attacker as one beside the target (the control below: with the ally seen, two d20s and `why: ["Pack Tactics"]`).
-//   - The party knows of the attacker: modifiers.js `someCounted` leaves the ally out by the lent test (rolls.js), so the roll, the dice after it and what a player is sent are those of the table with nobody
-//     there. The DM is told nothing: `strikeWall` asks `modifiers` outside `gathering`, so what was left out is not kept. He need not be by the SRD, whose Pack Tactics is "an attack roll against a creature":
-//     a wall is none. That the engine gives it at a wall with an ally the party sees, and tells the DM of it in the two cases below, is DEBT T257.
-//   - The attacker took the Hide action: `wallLurkers` reads it as one the party does not know of (no exception for hiding, where resolve.js `lurkersFor` leaves it to rolls.js `onceRolled`), so the ally is
-//     left out of the state the roll is read from and `wallLost` hands it back: the same roll and dice, and the DM alone is told (`packNote`), as for an attacker the DM hid (push-ride-hidden.test.js).
+// Hide action, with an ally of its side that the party does not know of beside it. At a wall the "target" is a stand-in where the attacker stands (world.js `wallActor`); the engine read an ally beside the
+// attacker as one beside the target, gave the bite Advantage with an ally the party sees, and told the DM "has Pack Tactics by the rules" of the hider's hidden ally (DEBT T257).
+// #1492 (DEBT T257): the SRD's Pack Tactics is "an attack roll against a creature", and a wall is none, so modifiers.js `judge` reads `ally.adjacentToTarget` false at a wall. The control below (the same ally,
+// seen) is now one d20 with no Pack Tactics, and no note is owed to the DM in any case: the roll, the dice after it and what a player is sent are those of the table with nobody there.
+//   - The party knows of the attacker: modifiers.js `someCounted` leaves the ally out by the lent test (rolls.js), and since #1492 the tag is false at a wall before it asks.
+//   - The attacker took the Hide action: `wallLurkers` reads it as one the party does not know of, so the ally is left out of the state the roll is read from, and `wallLost` reads the real state for what it
+//     adds: nothing at a wall, so `packNote` is not reached.
 // The twins are in packages/server/test/twin-wall-strike.test.js.
 import assert from "node:assert/strict";
 import { test } from "node:test";
@@ -60,9 +60,10 @@ for (const how of ["seen", "hiding"]) test(`a wolf the party ${how === "seen" ? 
   const none = bitten("nobody", how);
   assert.deepEqual([none.roll.mode, none.roll.rolls.length, none.roll.hit, none.roll.why], ["normal", 1, true, []], "the table with nobody there");
   assert.deepEqual(told(none.r), []);
-  // The hidden case is one: the same ally, seen by the party, gives the bite Pack Tactics as the engine reads a wall (two d20s), and the DM is told nothing then.
+  // The control: the same ally, seen by the party, gives a bite at a wall no Pack Tactics (a wall is no creature: #1492, DEBT T257), one d20, and the DM is told nothing then.
   const seen = bitten("alive", how, { lurkSeen: true });
-  assert.deepEqual([seen.roll.mode, seen.roll.rolls.length, seen.roll.why], ["adv", 2, ["Pack Tactics"]], "the control: an ally the party sees beside it");
+  assert.ok(!unknown(seen.s, byName(seen.s, "Lurker")), "the control: the party knows of the ally");
+  assert.deepEqual([seen.roll.mode, seen.roll.rolls.length, seen.roll.why], ["normal", 1, []], "the control: an ally the party sees beside it gives nothing at a wall");
   assert.deepEqual(told(seen.r), []);
   for (const who of WHO) {
     const { s, r, a, roll } = bitten(who, how);
@@ -73,10 +74,7 @@ for (const how of ["seen", "hiding"]) test(`a wolf the party ${how === "seen" ? 
     assert.ok(r.events.filter((e) => e.type === "manual").every((e) => e.partial === true && !("dice" in e)), "what the DM is told is for the DM alone");
     assert.ok(!unknown(s, a), "the party knows of the attacker after the roll");
     if (how === "hiding") assert.ok(r.events.some((e) => e.type === "unhidden" && e.id === a.id), "the attack ends its hiding");
-    // The DM: told of the ally of a hider (as of an attacker the DM hid), not of the ally of an attacker the party knows of (pinned as found; DEBT T257 says why neither is settled).
-    if (how === "hiding" && who === "alive") {
-      assert.equal(told(r).length, 1, JSON.stringify(told(r)));
-      assert.match(told(r)[0], /^Biter's Bite against the wall has Pack Tactics by the rules, because of Lurker, which the party does not know of: Advantage\. The engine rolled one d20/);
-    } else assert.deepEqual(told(r), [], `${how}, ${who}`);
+    // The DM is told nothing: by the rules the ally gives a bite at a wall nothing (#1492, DEBT T257 (2)).
+    assert.deepEqual(told(r), [], `${how}, ${who}`);
   }
 });

@@ -144,11 +144,9 @@ for (const who of WHO) test(`the foes' archer the DM hid, Poisoned, shoots a wal
 });
 
 // #1491 (DEBT T256 (3)), a probe that changed no engine code: Pack Tactics at a wall. The attacker is a wolf of the foes at 3,0 (named Archer, as `field` names it) that the party knows of ("seen"), or knows of but
-// for its Hide action ("hiding", `hiding` put on by hand once the fight is on); a wolf of its side the DM hid stands beside it at 2,0. At a wall the engine reads an ally beside the attacker as one beside the
-// target (the stand-in stands where the attacker does), so by its own reading the bite has Advantage; packages/rules/test/wall-pack-hidden.test.js holds that control (the same ally, seen: two d20s).
-// Players are sent the same bytes with the ally alive, dead and gone, in both cases, and the dice after it are the same. The DM: for the hider he is told (`wallLurkers` reads a hider as one the party does not
-// know of, so `wallLost` hands the ally back); for the attacker the party knows of he is told nothing (`strikeWall` asks `modifiers` outside `gathering`). He need not be by the SRD, whose Pack Tactics is "an
-// attack roll against a creature": pinned as found, and DEBT T257 has what is not settled.
+// for its Hide action ("hiding", `hiding` put on by hand once the fight is on); a wolf of its side the DM hid stands beside it at 2,0. Players are sent the same bytes with the ally alive, dead and gone, in both
+// cases, and the dice after it are the same. #1492 (DEBT T257): the SRD's Pack Tactics is "an attack roll against a creature", and a wall is none, so the bite has no Pack Tactics with any ally (modifiers.js
+// `judge`; packages/rules/test/wall-pack-hidden.test.js holds the control, the same ally seen: one d20), and the DM is told nothing in any case, the hider's included (before #1492 `wallLost` handed its ally back).
 const packmate = (who) => (w) => {
   const s = w.state;
   w.must({ type: "spawn", monster: "wolf", at: AWAY, name: "Lurker", hidden: true });
@@ -195,8 +193,5 @@ for (const sight of ["seen", "hiding"]) for (const who of WHO) test(`the foes' w
   if (sight === "hiding") assert.ok(hidden.w.dm.some((e) => e.type === "unhidden" && e.id === byName(hidden.w, "Archer").id), "the attack ends its hiding");
   const told = (w) => w.dm.filter((e) => e.type === "manual" && /Lurker/.test(e.text)).map((e) => e.text);
   assert.deepEqual(told(plain.w), []);
-  if (sight === "hiding" && who === "alive") {
-    assert.equal(told(hidden.w).length, 1, JSON.stringify(told(hidden.w)));
-    assert.match(told(hidden.w)[0], /^Archer's Bite against the wall has Pack Tactics by the rules, because of Lurker, which the party does not know of: Advantage\./);
-  } else assert.deepEqual(told(hidden.w), [], "the DM is told nothing (an attacker the party knows of: DEBT T257)");
+  assert.deepEqual(told(hidden.w), [], "the DM is told nothing: by the rules an ally gives a bite at a wall nothing (#1492, DEBT T257 (2))");
 });
