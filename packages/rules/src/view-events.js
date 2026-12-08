@@ -2,7 +2,7 @@
 // an event of a question quotes. Part of view.js; it imports the other view modules, never view.js.
 import { col } from './grid.js';
 import { conditionDef } from './modifiers.js';
-import { under } from './space.js';
+import { under, unseenCreature } from './space.js';
 import { seenName, sightRule, withPartyView } from './vision.js';
 import { playerShop } from './shopids.js';
 import { playerConclusion } from './rewards.js';
@@ -423,13 +423,25 @@ function viewEventsOf(events, state, viewer) {
         if (sm.live ? sm.live.has(ev.object) : sm.doc.objects.some((o) => o.id === ev.object)) { const e = structuredClone(ev); delete e.seen; out.push(e); }
         else if (ev.type === 'object' && ev.seen && !state.map.objects.some((o) => o.id === ev.object)) { const e = structuredClone(ev); delete e.seen; out.push(e); }
         break;
-      case 'moved':                                    // under los and light, a creature not theirs is seen only where it is in view
+      case 'moved': {                                  // a creature not theirs is seen only where players may know of it: under los and light where it is in view, under the regions rule where it is not in a room not revealed
+        // A step's level is read from its height (`under`: the surface it stands on, or the nearest below if it is in the air, as in a fall), so a path that changes level is cut step by step (#1304). A step with no height is judged by its column.
         if (byRule && cls(ev.id) !== 'open') {
-          // A step's level is read from its height (`under`: the surface it stands on, or the nearest below if it is in the air, as in a fall), so a path that changes level is cut step by step (#1304). A step with no height is judged by its column.
-          const path = ev.path.filter((h) => seenOn(state, h.z === undefined ? undefined : under(state.map, h)?.level.id, h));
-          if (path.length) out.push({ ...structuredClone(ev), path });
+          const e = structuredClone(ev);
+          e.path = e.path.filter((h) => seenOn(state, h.z === undefined ? undefined : under(state.map, h)?.level.id, h));
+          if (e.path.length) out.push(e);
+        // Under the regions rule (#1506, DEBT T261 (1)): a creature not of the party that walks, or is pushed or pulled, out of a room not revealed is told of from where it comes out of it, so its
+        // path says nothing of that room's floor. A step is judged as the creature itself is where it stands (space.js `unseenCreature`, with the step as its place): one on a surface players are not
+        // sent is cut, and so is one in the air with no level they are sent under it; a flyer over, or level with, a loft not revealed is over the ground they are sent, as with no loft (a step cut
+        // there would tell of the loft, packages/server/test/twin-brain-moves.test.js). A creature gone from the state is read as one that cannot fly. A step with no height is judged by its column
+        // (`seenOn`). A creature of the party's side keeps its whole path, whoever runs it (its place is sent wherever it stands). A path with no step left is not told of, as under los and light;
+        // one that was empty already goes out as it did.
+        } else if (!byRule && Array.isArray(ev.path) && (gone.get(ev.id) ?? classify(state, ev.id)) !== 'open') {
+          const e = structuredClone(ev), all = e.path.length, who = Object.hasOwn(state.entities, ev.id) ? state.entities[ev.id] : {};
+          e.path = e.path.filter((h) => (h.z === undefined ? seenOn(state, undefined, h) : !unseenCreature(state.map, { ...who, pos: h })));
+          if (e.path.length || !all) out.push(e);
         } else out.push(structuredClone(ev));
         break;
+      }
       case 'unhidden': {                               // a creature stopped hiding; who found it, only if they know of the finder
         const e = pick(ev, ['type', 'id', 'why']);
         if (ev.by !== undefined && cls(ev.by) !== 'hidden') e.by = ev.by;

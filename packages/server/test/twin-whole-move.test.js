@@ -92,11 +92,14 @@ const walker = (who, at) => [{
 //     other creatures the party does not know of were not there (world.js `unknownTo`): the same bytes. `yard`: it was turned aside in the room in the same way, before it came near enough to find the
 //     creature the DM hid. Now it walks straight on, and the rule that finds a creature lying in wait this close (movement.js `walk`) shows the creature on the way, as it does wherever it stands: that
 //     reveal is the one difference, and the path Pat is sent is the same.
-// The cells Pat is sent of the walker's moves.
-const walked = (world) => world.raw.Pat.flatMap((m) => m.events ?? []).filter((x) => x.type === "moved" && x.id === byName(world.w, "Walker").id).flatMap((x) => x.path.map(key));
+// #1506 (DEBT T261 (1)): of a creature not the party's, a player is sent only the steps of a path on ground that player is sent (view-events.js, `moved`), so Pat is told of the walker from where it
+// comes into the yard (3,0), and no longer learns that 5,0 and 4,0 are floor of the room. The DM is sent the whole walk.
+// The cells a member of the table is sent of a creature's moves.
+const walked = (world, who = "Pat", name = "Walker") => world.raw[who].flatMap((m) => m.events ?? []).filter((x) => x.type === "moved" && x.id === byName(world.w, name).id).flatMap((x) => x.path.map(key));
 const aCase = (res) => {
   assert.deepEqual(res.hidden.w.where, ["1,1", "3,0"], "the frog ends on 1,1 and the goblin on 3,0");
   assert.deepEqual(res.plain.w.where, ["1,1", "3,0"]);
+  for (const world of [res.hidden, res.plain]) assert.deepEqual(walked(world, "Pat", "Held"), ["3,0"], "Pat is sent where the goblin lands in the yard and no cell of the room (a pull's event names only where it ends)");
 };
 for (const who of ["dead", "nobody"]) test(`a frog the party sees drags a goblin it does not see out of a room, past a creature the DM hid (${who}): as with none there`, () => {
   const res = twin(...drag(who));
@@ -119,7 +122,8 @@ for (const [at, where_] of [["4,0", "in the room"], ["2,0", "in the yard"]]) {
     const res = twinRun(...walker("alive", at));
     assert.deepEqual(res.hidden.w.where, ["1,0"], "the walker ends where it was sent");
     assert.deepEqual(walked(res.hidden), walked(res.plain), "Pat is sent the same path: straight on, not turned aside");
-    assert.deepEqual(walked(res.plain), ["5,0", "4,0", "3,0", "2,0", "1,0"]);
+    assert.deepEqual(walked(res.plain), ["3,0", "2,0", "1,0"], "only the steps in the yard: the room's cells 5,0 and 4,0 are not sent");
+    for (const world of [res.hidden, res.plain]) assert.deepEqual(walked(world, "dm"), ["5,0", "4,0", "3,0", "2,0", "1,0"], "the DM is sent the whole walk");
     if (at === "4,0") {
       assert.ok(unknown(res.hidden.w.state, byName(res.hidden.w, "Lurker")), "the hidden case happened: the creature in the room is still unknown");
       assert.equal(res.diffs.length, 0, describe(res.diffs));
