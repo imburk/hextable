@@ -7,7 +7,7 @@ const SPELL_IDS = { fireBolt: 'fire-bolt', sacredFlame: 'sacred-flame', magicMis
 const MONSTER_IDS = { goblin: 'goblin-warrior' };
 
 import { migrateMap } from './map.js';
-import { MONSTERS, MONSTER_ACTIONS, PREGENS, PREGEN_SHEETS, SPELLS } from './content/index.js';
+import { CONTENT, MONSTERS, MONSTER_ACTIONS, PREGENS, PREGEN_SHEETS, SPELLS } from './content/index.js';
 import { validPending } from './reactions.js';
 import { leaveForm, validForm } from './forms.js';
 import { xpFor } from './rewards.js';
@@ -17,7 +17,7 @@ import { SIZES } from './content/sizes.js';
 import { copyPacks, packsProblem } from './content/packs.js';
 import { cleanPurse } from './market.js';
 import { derive } from './derive.js';
-import { freshLegend } from './engine/sheets.js';
+import { blockCasts, freshLegend } from './engine/sheets.js';
 
 export const VERSION = 34;
 
@@ -296,6 +296,18 @@ export function migrate(state) {
   // Version 10: a creature made from a pack monster plays from its actions (Multiattack, breath
   // weapons, saves), carried on the creature. One saved before then takes them from its template.
   for (const e of Object.values(state.entities)) if (!e.actions && MONSTER_ACTIONS[e.tpl]) e.actions = structuredClone(MONSTER_ACTIONS[e.tpl]);
+  // A pack monster's spellcasting (DEBT M6, stage 1): a creature made from a monster whose block casts spells, saved before it did, gets the features
+  // and the ability a new one is made with (engine/sheets.js, `blockCasts`), every use unspent. No version of its own, as above: a creature that has
+  // features, or is a character or in a form, is left as it is, so running it again finds nothing to do.
+  for (const e of Object.values(state.entities)) {
+    if (!isRec(e) || e.feats !== undefined || e.kind === 'pc' || e.form || typeof e.tpl !== 'string' || !Object.hasOwn(CONTENT.monsters, e.tpl)) continue;
+    const casts = blockCasts(CONTENT.monsters[e.tpl]);
+    if (!casts) continue;
+    e.feats = casts.feats;
+    e.castAbil ??= casts.castAbil;
+    if (!isRec(e.uses)) e.uses = {};
+    for (const f of casts.feats) if (f.uses && e.uses[f.id] === undefined) e.uses[f.id] = f.uses.max;
+  }
   // Also version 10: condition immunities, from the template.
   for (const e of Object.values(state.entities)) if (!e.conditionImmune && MONSTERS[e.tpl]?.conditionImmune) e.conditionImmune = [...MONSTERS[e.tpl].conditionImmune];
   // Version 11: a monster's saving throw bonuses, from the template.
