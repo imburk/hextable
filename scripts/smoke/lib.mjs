@@ -433,17 +433,27 @@ export async function tapGuarded(page, touch, target) {
   await ev((t) => { const R = window.hextable.R; window.__tap = R.onTap; window.__hits = []; R.onTap = (h) => { window.__hits.push(h.id ?? null); if (h.id === t) window.__tap(h); }; }, target);
   try {
     const turns = [0, Math.PI / 3, -Math.PI / 3, Math.PI / 2, -Math.PI / 2, (2 * Math.PI) / 3, (-2 * Math.PI) / 3, Math.PI];
+    const why = [];      // what became of each view: the next failure says whether the target was off screen, under a panel, or tapped and not picked
     for (let k = 0; k < turns.length; k++) {
       if (k > 0) await ev(([t, turn]) => { const R = window.hextable.R; R.focus(t, true); R.face((window.__yaw0 ??= R.cameraAngles().yaw) + turn, true); }, [target, turns[k]]);
       await settle(page, target);
+      await viewStill(page).catch(() => {});      // a drawer or dock still moving shifts the picture between the look-up and the tap (the pick then finds nothing and the renderer says nothing)
       const pt = await ev((i) => window.hextable.R.screenOf(window.hextable.state.entities[i].pos), target);
-      if (!pt || pt.x < 5 || pt.y < 5 || !(await onCanvas(page, pt.x, pt.y))) continue;      // off screen or under a panel: another view
-      await ev(() => { window.__hits = []; });
-      await tapAt(page, touch, pt.x, pt.y);
-      await wait(page, () => window.__hits.length > 0, null, 3000).catch(() => {});
-      if ((await ev(() => window.__hits)).includes(target)) return;
+      if (!pt || pt.x < 5 || pt.y < 5) { why.push(`view ${k}: ${pt ? `off screen at ${Math.round(pt.x)},${Math.round(pt.y)}` : 'no screen point'}`); continue; }
+      const top = await ev(([x, y]) => { const e = document.elementFromPoint(x, y); return e ? (e.id || e.tagName) : null; }, [pt.x, pt.y]);
+      if (top !== 'gl') { why.push(`view ${k}: under #${top} at ${Math.round(pt.x)},${Math.round(pt.y)}`); continue; }      // off screen or under a panel: another view
+      for (let again = 0; again < 2; again++) {      // a tap the picker misses is made once more after the view is still: a tap that picks nothing calls nobody
+        await ev(() => { window.__hits = []; });
+        await tapAt(page, touch, pt.x, pt.y);
+        await wait(page, () => window.__hits.length > 0, null, 3000).catch(() => {});
+        const hits = await ev(() => window.__hits);
+        if (hits.includes(target)) return;
+        why.push(`view ${k}: tapped ${Math.round(pt.x)},${Math.round(pt.y)}, landed on ${JSON.stringify(hits)}`);
+        if (hits.length) break;
+        await viewStill(page).catch(() => {});
+      }
     }
-    throw new Error(`no view of the map puts ${target} where a tap reaches it (taps landed on ${JSON.stringify(await ev(() => window.__hits))})`);
+    throw new Error(`no view of the map puts ${target} where a tap reaches it (taps landed on ${JSON.stringify(await ev(() => window.__hits))}; ${why.join('; ')})`);
   } finally { await ev(() => { window.hextable.R.onTap = window.__tap; delete window.__yaw0; }); }
 }
 
