@@ -27,6 +27,9 @@ const field = (w, wizard) => {
   for (const [id, to] of [["wizard", wizard], ["fighter", { q: -5, r: 5 }], ["rogue", { q: -4, r: 4 }], ["cleric", { q: -3, r: 1 }]]) w.must({ type: "place", actor: id, to });
   for (const id of ["wizard", "fighter", "rogue", "cleric"]) s.entities[id].owner = w.ids.Pat, s.entities[id].ownerName = "Pat";
 };
+// The field is rock but for where the party stands, so a flyer in the air has nowhere to land (#1481: a flyer 18 feet up over grass now comes down to the ground beside the wizard, and its way no longer ends
+// on the loft). After the foe is spawned: nothing can be put on rock; the cell the creature is spawned on (outside the arena) stays grass.
+const bare = (w) => { const s = w.state, lv = s.map.levels[0], stand = new Set([`${AWAY.q},${AWAY.r}`, ...Object.values(s.entities).filter((e) => e.side === "party").map((e) => `${e.pos.q},${e.pos.r}`)]); for (const k of Object.keys(lv.tiles)) if (!stand.has(k)) lv.tiles[k] = { t: "rock" }; };
 // The foe the party sees: `monster` at 7,-1, `z` feet up.
 const foe = (monster, z) => (w) => {
   w.must({ type: "spawn", monster, at: { q: 7, r: -1 }, name: "Wing" });
@@ -83,7 +86,7 @@ for (const who of WHO) test(`a seen flyer played by the brain ends its way where
   const at = { q: 5, r: -1, z: 8 };
   const res = twin({
     players: ["Pat"],
-    setup(w) { field(w, { q: 3, r: 0 }); foe("animated-flying-sword", 18)(w); w.putIn(); },
+    setup(w) { field(w, { q: 3, r: 0 }); foe("animated-flying-sword", 18)(w); w.putIn(); bare(w); },
     steps: [
       check,
       { by: "dm", act: { type: "startEncounter", center: { q: 4, r: 0 }, radius: 7 } },
