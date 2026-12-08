@@ -418,8 +418,8 @@ for (const rule of ["rooms", "light"]) test(`the party's wizard is pushed ${rule
   assert.equal(notes(n.r).length + notes(d.r).length, 0);
 });
 // A drag is not a push in this: each pull is one step and the party looks round after each, so a room is revealed as the wizard comes beside it, before any pull into it, and the creature in it is in the
-// way of the next step like any creature the party sees: the walk stops there, and players see why. What is left is the walker: it stepped onto the creature's cell before the room was shown, and stands
-// there with nobody told (DEBT T250).
+// way of the next step like any creature the party sees: the walk stops there, and players see why. The walker stepped onto the creature's cell before the room was shown: the DM is told of the shared
+// space (#1498, DEBT T250 (2)), since `sharedSpaceNote` is handed the set the walk was laid out past and not only who is unknown after the step's reveal.
 const dragToRoom = (who) => {
   // The frog at 3,0 holds the wizard at 2,0 and is sent to 5,0 through the room (from 4,0 on), where a goblin nobody has seen stands on 4,0.
   const s = field([{ q: 2, r: 0 }, { q: -6, r: 0 }, { q: -6, r: 2 }, { q: -6, r: 4 }], "rooms", 4);
@@ -442,8 +442,29 @@ test("a frog drags the wizard to a room not revealed: the room is shown as the w
   assert.equal(JSON.stringify(a.pat.slice(0, shown)), JSON.stringify(n.pat.slice(0, shown)), "until then Pat is sent the same as with nobody there");
   assert.ok(a.r.events.some((e) => e.type === "manual" && e.partial && /Frog can't drag Tavin any further/.test(e.text)), "the DM is told why the frog stopped");
 });
-test("the frog that stepped onto the creature's cell before the room was shown: the DM is told of the shared space", { todo: "DEBT T250: the walk's note reads who is unknown after the step's reveal" }, () => {
-  const a = dragToRoom("alive");
+test("the frog that stepped onto the creature's cell before the room was shown: the DM is told of the shared space", () => {
+  const a = dragToRoom("alive"), n = dragToRoom("nobody"), d = dragToRoom("dead");
+  const l = byName(a.s, "Lurker");
   assert.equal(key(a.s.entities[a.frog].pos), "4,0");
-  assert.equal(notes(a.r).length, 1);
+  assert.ok(!unknown(a.s, l) && key(l.pos) === "4,0", "the hidden case happened: the frog stands on a creature the room's reveal showed");
+  assert.equal(notes(a.r).length, 1, "the DM is told, once");
+  assert.match(notes(a.r)[0].text, /^Frog ended its move in the space where Lurker stands, which the party did not know of when the move began\. The engine moved it as if that creature were not there, so where it went told the players nothing; the DM settles where each of them ends up\.$/);
+  assert.equal(notes(a.r)[0].partial, true);
+  assert.equal(notes(a.r)[0].actor, a.frog);
+  assert.ok(!JSON.stringify(a.pat).includes("did not know of"), "for the DM alone");
+  assert.equal(notes(n.r).length + notes(d.r).length, 0, "with nobody there, or the creature dead, nothing is told");
+});
+// The walker's note in the old words where the creature is still unknown when the walk ends: a goblin the party sees walks onto the cell of one the DM hid (#1456), and the set the walk was laid out past
+// changes nothing of that.
+test("a goblin the party sees walks onto a creature the DM hid: told in the words it always was", () => {
+  const s = field([{ q: 0, r: 0 }, { q: -6, r: 0 }, { q: -6, r: 2 }, { q: -6, r: 4 }]);
+  must(s, { type: "spawn", monster: "goblin-warrior", at: { q: 4, r: 0 }, name: "Seen" });
+  must(s, { type: "startEncounter", center: { q: 0, r: 0 }, radius: 7 });
+  const g = byName(s, "Seen");
+  turnOf(s, g.id);
+  lurk(s, "alive", hex("2,0"));
+  const r = must(s, { type: "move", actor: g.id, to: hex("2,0") });
+  assert.equal(key(s.entities[g.id].pos), "2,0");
+  assert.equal(notes(r).length, 1);
+  assert.match(notes(r)[0].text, /^Seen ended its move in the space where Lurker stands, which the party does not know of\. The engine moved it as if that creature were not there, so the players learn nothing; the DM settles where each of them ends up\.$/);
 });
