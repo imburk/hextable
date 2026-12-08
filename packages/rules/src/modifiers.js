@@ -51,6 +51,34 @@ export function grapplersOf(e) {
   return Array.isArray(g.holds) ? g.holds.map((h) => h.by) : null;
 }
 
+// Creatures the party does not know of, and what they are counted for (#1467, DEBT T232, T234): `ally.adjacentToTarget` and `enemy.adjacent` ask for creatures beside a target or an attacker, and the answer is a roll's mode
+// (Pack Tactics) that players are sent. Where the party knows of the creature that attacks, one it does not know of is not counted, so the roll is that of the same table with no such creature (the same dice drawn); where it
+// would have been, `someCounted` records it for the caller to tell the DM alone (`gathering`, and `realState` to ask again with every creature counted). Where the party does not know of the attacker, the real state as before.
+// `counted(s, a, o)`: is creature `o` counted for the roll of `a`? It is lent by engine/rolls.js when that loads, as vision.js imports this file; until then (and in a state it cannot read) every creature counts.
+let counted = () => true;
+export const lendCounted = (fn) => { counted = fn; };
+export const countsFor = (s, a, o) => counted(s, a, o);
+let held = null;
+// Run `fn`, noting in `into` each creature that would have made a tag hold but is not counted.
+export function gathering(into, fn) {
+  const was = held;
+  held = into;
+  try { return fn(); } finally { held = was; }
+}
+// Run `fn` with every creature counted: the state as it is.
+export function realState(fn) {
+  const was = counted;
+  counted = () => true;
+  try { return fn(); } finally { counted = was; }
+}
+function someCounted(s, a, test) {
+  const all = Object.values(s.entities).filter(test);
+  if (!all.length) return false;
+  if (all.some((o) => counted(s, a, o))) return true;
+  if (held) held.push(...all);
+  return false;
+}
+
 // Can the engine tell whether this situation holds? true, false, or null for "cannot judge yet".
 // `sit` is { attacker, target, ranged, mode } with whatever is known.
 export function judge(tag, sit, s) {
@@ -100,9 +128,9 @@ export function judge(tag, sit, s) {
     case 'target.halfCover': return sit.cover === undefined ? null : sit.cover === 'half';
     case 'target.threeQuartersCover': return sit.cover === undefined ? null : sit.cover === 'threeQuarters';
     case 'ally.adjacentToTarget':
-      return a && t ? Object.values(s.entities).some((o) => o.id !== a.id && upright(o) && !incapacitated(o) && o.side === a.side && apart(s, o, t) <= 1) : null;
+      return a && t ? someCounted(s, a, (o) => o.id !== a.id && upright(o) && !incapacitated(o) && o.side === a.side && apart(s, o, t) <= 1) : null;
     case 'enemy.adjacent':
-      return a ? Object.values(s.entities).some((o) => upright(o) && o.side !== a.side && apart(s, o, a) <= 1) : null;
+      return a ? someCounted(s, a, (o) => upright(o) && o.side !== a.side && apart(s, o, a) <= 1) : null;
     default: {
       // `target.hpAtMost:N` / `target.hpAbove:N` (#907): the target's current Hit Points, never its Temporary Hit Points.
       // `target.within:N` (#916): the target is within N feet of the source, as `apart` measures an attack (a multiple of 5 up to 300; the lint holds the rest).

@@ -23,7 +23,7 @@ import { freeHitCasts, hitChoicesOf, hitInstruction } from '../hitchoices.js';
 import { ARENA_RADIUS, ask, fillMove, castAbilOf, current, FOUND, ownerOf, fail, hostile, inFight, living, mod, mountOf, riderOf, rollDice, rolledOf, RuleError, spellStats, steering, tellDM, together, up } from './shared.js';
 import { knownAt, plunge, circlesFor, cutWall, resize, sizeEnd, aloft, creatureType, carry, forcedStep, forcedStride, forcedSpaceNote, passedOver, catchUp, riderLanding, fightPlace, followMasters, initiativeSort, joinEncounter, joinLead, lookAround, lowFloorNote, objectShown, sideOf, tieOf, nearestFree, objectActor, objectName, objectStep, objectZ, sense, ownCount, reveal, rollInit, roomAt, showPlace, unfollow, unhide } from './world.js';
 import { acOf, attackTypes, bestSave, boundEffect, condition, grip, cure, deathSave, heal, kill, modifier, eachTurn, endSpell, arm, ward, command, confuse, imbue, bestType, recharge, renew, rerollSave, rescue, resistFailure, rollMode, savingThrow, settle, freeReaction, slotsFor, spellOffer, tempHp } from './rolls.js';
-import { abilityDrop, coverNote, d20, died, inspireReroll, dispel, knownCover, revive, shine, stabilise } from './rolls.js';       // `stabilize`, `light` and `dispel` steps (KIT)
+import { abilityDrop, closeNote, coverNote, d20, died, flankers, inspireReroll, dispel, knownCover, packNote, realMode, revive, shine, sneakNote, stabilise } from './rolls.js';       // `stabilize`, `light` and `dispel` steps (KIT)
 import { makeEntity, redrain, tryLand } from './sheets.js';
 import { armed, weaponKey } from '../imbue.js';
 import { handsFull, heavyWeak, isUnarmed, steadiest } from '../weapons.js';
@@ -1223,7 +1223,7 @@ function rollToHit(s, e, t, atk, ev, extra = {}, { forgo = false, keepHidden = f
   }
   const v = typeof atk.via === 'string' && Object.hasOwn(s.entities, atk.via) ? s.entities[atk.via] : null;
   const from = v ? { ...e, pos: v.pos, size: v.size } : e;
-  let { mode, adv, dis, miss, add, dice, crit: sureCrit, used } = rollMode(s, from, t, extra.opportunity ? { ...atk, opportunity: true } : atk);
+  let { mode, adv, dis, miss, add, dice, crit: sureCrit, used, close, hidden } = rollMode(s, from, t, extra.opportunity ? { ...atk, opportunity: true } : atk);
   // SRD "Weapon Mastery": a weapon the wielder lacks proficiency with gives no mastery property. The engine applies no mastery property to any
   // weapon (DEBT T60), so there is nothing to withhold; a holder of the feature is told once a fight, so the DM does not apply it by hand.
   if (atk.untrained && e.feats?.some((f) => f.id === 'weapon-mastery') && CONTENT.weapons[atk.weapon]?.mastery && s.encounter && !s.encounter.flags[`nomastery:${e.id}:${atk.weapon}`]) {
@@ -1242,6 +1242,9 @@ function rollToHit(s, e, t, atk, ev, extra = {}, { forgo = false, keepHidden = f
     else if (held.every(Boolean)) { adv = [...adv, atk.advantageIf.length === 1 && atk.advantageIf[0] === 'target.grappledBySelf' ? `${t.name} is Grappled by ${e.name}` : `${atk.name}'s own Advantage`]; mode = dis.length ? 'normal' : 'adv'; }
   }
   if (forgo && mode === 'adv') { mode = 'normal'; adv = []; }
+  // What the mode is by the rules, with the creatures the party does not know of counted (rolls.js `packNote`): the same dice are drawn either way. Forgoing Advantage forgoes it whichever creatures gave it.
+  let real = realMode(adv, dis, hidden);
+  if (forgo && real === 'adv') real = 'normal';
   if (!keepHidden) unhide(s, e, ev, 'attack');                                           // an attack roll gives away where it is, hit or miss
   // Luck (docs/specs/species.md, S11; rolls.js `d20`): a 1 on a d20 of the attack roll of a creature that has it is rolled again, and the new roll is used.
   const luck = [];
@@ -1283,6 +1286,8 @@ function rollToHit(s, e, t, atk, ev, extra = {}, { forgo = false, keepHidden = f
   ev.push({ type: 'attack', actor: e.id, target: t.id, name: atk.name, rolls: r2 ? [r1, r2] : [r1], nat, ...(luck.length ? { luck } : {}),
     total: nat + bonus + lifted, ac: ac2, mode, why: miss ? [miss] : mode === 'adv' ? adv : mode === 'dis' ? dis : [], hit, crit, ...(lift ? { rescued: { name: lift.name, dice: lift.dice, add: lift.add } } : {}), ...(cover !== 'none' ? { cover } : {}), ...(more.extra.length ? { extra: more.extra } : {}),
     dice: [...d20Faces(r1, r2, nat), ...more.dice], bonus: atk.bonus + add, ...(aside ? { turned: aside.name } : {}), ...extra });
+  if (close) closeNote(ev, e, atk, close, { mode, adv, rolls: r2 ? [r1, r2] : [r1], total: nat + bonus + lifted, against: `Armor Class ${ac2}` });
+  if (hidden) packNote(ev, e, t, atk, hidden, real, { mode, rolls: r2 ? [r1, r2] : [r1], total: nat + bonus + lifted, against: `Armor Class ${ac2}` });
   if (lost) coverNote(ev, e.id, t, lost, `It adds 2 to Armor Class against ${e.name}'s ${atk.name}: the roll was ${nat + bonus + lifted} against ${ac2}, and with the cover it is against ${ac2 + COVER.half}.`);
   // `id` is the creature the duplicates are of and `actor` the attacker, so a player's view keeps the note only where it keeps both creatures' own events.
   if (aside) ev.push({ type: 'note', id: t.id, actor: e.id, text: `${aside.name}: ${aside.rolls.join(', ')} rolled; a duplicate is hit instead of ${t.name} and destroyed (${aside.left} left)`, rolls: aside.rolls, left: aside.left });
@@ -1299,7 +1304,7 @@ function rollToHit(s, e, t, atk, ev, extra = {}, { forgo = false, keepHidden = f
   if (hit && s.encounter && !e.object && !atk.spell && !isUnarmed(atk)) s.encounter.flags[`whit:${e.id}:${t.id}`] = true;
   renew(s, e, t);
   if (hit) retort(s, e, from, t, atk, ev);
-  return { hit, crit, mode, ...(cut ? { cut } : {}) };
+  return { hit, crit, mode, real: real ?? mode, ...(cut ? { cut } : {}) };
 }
 
 // A shield that answers a hit (`retort` on attack.received, Fire Shield; docs/specs/rules-expansion.md, "Build notes: #1132"): once an attack roll against `t` is a hit,
@@ -1598,7 +1603,7 @@ export function resolveAttack(s, e, t, atk0, ev, extra = {}, { brutal = null, cu
   // A weapon changed by a spell or a feature (imbue.js): every attack with it reads the record through `armed`; the type that hurts the target most is taken.
   const atk0b = armed(s, e, atk0), atk = atk0b.alt ? { ...atk0b, dtype: bestType(s, t, [atk0b.dtype, ...atk0b.alt]) } : atk0b;
   const keepHidden = !!e.hiding && !!cunning?.some((o) => o.keepHidden);
-  const { hit, crit, mode, cut } = rollToHit(s, e, t, atk, ev, extra, { forgo: !!brutal, keepHidden });
+  const { hit, crit, mode, real, cut } = rollToHit(s, e, t, atk, ev, extra, { forgo: !!brutal, keepHidden });
   endActs(s, ev, e.id, `${e.name} made an attack roll`);      // Invisibility ends after the roll that ends it: the roll had its Advantage (#1206)
   const boost = spendExtras(s, e, atk0, hit, ev);
   if (!hit) { if (keepHidden) unhide(s, e, ev, 'attack'); useUp(s, ev, boost.spent); return; }
@@ -1615,17 +1620,18 @@ export function resolveAttack(s, e, t, atk0, ev, extra = {}, { brutal = null, cu
   }
   if (atk.bonusOnAdv && mode === 'adv') rs.push(roll(s, atk.bonusOnAdv, { crit }));
   const sneakKey = `sneak:${e.id}`;
-  let paid = null;
-  if (e.features.sneak && !atk.spell && (atk.finesse || atk.type === 'ranged') && !s.encounter?.flags[sneakKey] && mode !== 'dis') {
-    const flank = living(s).some((o) => o.id !== e.id && up(o) && !incapacitated(o) && hostile(o, t) && apart(s, o, t) <= 1);     // an ally who is not Incapacitated
-    if (mode === 'adv' || flank) {
+  let paid = null, sneakLost = null;
+  if (e.features.sneak && !atk.spell && (atk.finesse || atk.type === 'ranged') && !s.encounter?.flags[sneakKey] && (mode !== 'dis' || real !== 'dis')) {
+    // An ally who is not Incapacitated: one the party does not know of is not counted where it knows of the attacker (T233; rolls.js `flankers`), and where it would have given Sneak Attack the DM is told after the damage.
+    const { flank, lost } = flankers(s, e, t, living(s));
+    if (mode !== 'dis' && (mode === 'adv' || flank)) {
       // Cunning Strike: the dice its effects cost are taken off before the roll.
       const cost = (cunning ?? []).reduce((a, o) => a + o.cost, 0), m = /^(\d+)d(\d+)$/.exec(e.features.sneak);
       { const sneak = cost && m ? `${+m[1] - cost}d${m[2]}` : e.features.sneak; rs.push(damageRoll(s, sneak, crit, 'Sneak Attack')); }   // cunningFor leaves at least one die
       if (s.encounter) s.encounter.flags[sneakKey] = true;
       notes.push('Sneak Attack', ...(cunning ?? []).map((o) => `Cunning Strike: ${o.name}`));
       paid = cunning;
-    }
+    } else if (real !== 'dis' && (real === 'adv' || flank || lost)) sneakLost = { lost, how: lost ? 'flank' : real };
   }
   if (cunning && !paid) notes.push('No Sneak Attack, so no Cunning Strike');
   if (keepHidden) { if (paid && s.encounter) s.encounter.flags[`stealth:${e.id}`] = true; else unhide(s, e, ev, 'attack'); }
@@ -1639,6 +1645,7 @@ export function resolveAttack(s, e, t, atk0, ev, extra = {}, { brutal = null, cu
   if (atk.onHit === 'prone') condition(s, t, 'prone', ev);
   if (brutal && !t.dead) strikeEffect(s, e, t, brutal, ev);
   for (const o of paid ?? []) if (o.effects && !t.dead) strikeEffect(s, e, t, o, ev);
+  if (sneakLost) sneakNote(ev, e, t, atk, sneakLost.lost, e.features.sneak, crit, sneakLost.how);      // the players are told nothing: the DM settles it
   hitAfter(s, e, t, casts, ev);
 }
 

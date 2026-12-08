@@ -20,7 +20,7 @@ import { isFissureSpell, newFissures, fissureEdge, fissureTap, fissureUndo, fiss
 import { isCubes, cubeMost, cubeTap, looseCubes, cubeArgs, cubeWords } from './cubeaim.js';
 import { wallTap, wallToward, towardArg, wallWords, isWall, isPathWall, hasRing, isRing, pathMost, pathTap, ringCells, shapeArgs, pathWords, ringWords, shapeOptions, isStone, stoneMost, panelFeet, chainTap, chainPanels, stoneArgs, panelKeys, stonePreview, panelWords, rollMode, rollWords, rollAct, rollers, isWard, wardKinds, wardToggle, wardArg, wardWords, wardOptions, reverseOptions } from './wallaim.js';
 import { leapState } from './leapui.js';
-import { usesFor, moveOptions, acShown, current, inFight, up, hostile, targetsFor, areaHexes, areaTargets, aimArea, spellStats, clockText, mod, recall, passive, aloft, FT, fromPool, attacksLeft, actionSpent, ownerOf, BOND_KINDS, apply } from './shared/engine.js';
+import { usesFor, moveOptions, acShown, knownCover, current, inFight, up, hostile, targetsFor, areaHexes, areaTargets, aimArea, spellStats, clockText, mod, recall, passive, aloft, FT, fromPool, attacksLeft, actionSpent, ownerOf, BOND_KINDS, apply } from './shared/engine.js';
 import { actionProfile, rangeAt, targetCount } from './shared/effects.js';
 import { armed as imbued, fitting, weaponsFor } from './shared/imbue.js';
 import { SKILLS, CHOICES } from './shared/content/schema.js';
@@ -474,7 +474,13 @@ function select(id) { selId = id; mode = MOVE; }
 // For the hint line: which of these targets the attacker would find behind cover.
 function coverHint(e, ids) {
   const all = Object.values(S.entities), tags = [];
-  for (const id of ids) { const c = COVER_NAME[coverOf(S, e, S.entities[id], all)]; if (c) tags.push(`${name(id)}: ${c}`); }
+  // The DM holds every creature, hidden ones too: ask what the engine will roll with (`knownCover`, #1465); a player's state holds only what the player is sent, so `coverOf` agrees with the roll already.
+  for (const id of ids) {
+    const t = S.entities[id], k = isDM() ? knownCover(S, e, t, all, e) : { cover: coverOf(S, e, t, all), lost: null };
+    const c = COVER_NAME[k.cover];
+    if (c) tags.push(`${name(id)}: ${c}`);
+    else if (k.lost) tags.push(`${name(id)}: no cover (${COVER_NAME[coverOf(S, e, t, all)].replace(' cover', '')} from a hidden creature: not counted)`);
+  }
   return tags.length ? ` (${tags.join(', ')})` : '';
 }
 const COVER_NAME = { half: 'half cover', threeQuarters: 'three-quarters cover' };

@@ -13,7 +13,7 @@ import { concentrationLost, effectsOf, endEffect, ON, startEffect, turnKey, useU
 import { apart, FT, submerged } from '../space.js';
 import { canSee, COVER, coverOf, sees } from '../sight.js';
 import { canReact, INSPIRATION, instruction, reactionsOf, RESISTANCE } from '../reactions.js';
-import { bounded, breathOf, conditionDef, conditionName, conditionPhrase, finds, healsMax, immuneTo, incapacitated, modifiers, speedOf, untrainedGear, wardName } from '../modifiers.js';
+import { bounded, breathOf, conditionDef, conditionName, conditionPhrase, finds, gathering, countsFor, healsMax, immuneTo, incapacitated, lendCounted, modifiers, realState, speedOf, untrainedGear, wardName } from '../modifiers.js';
 import { derive } from '../derive.js';
 import { ask, askDM, castAbilOf, ownerOf, current, dying, fail, hostile, inFight, living, mod, resistLeft, rollDice, rolledOf, up } from './shared.js';
 import { baked, weaponKey } from '../imbue.js';
@@ -423,8 +423,18 @@ export function rollMode(s, e, t, atk) {
   const d = apart(s, e, t), ranged = atk.type === 'ranged';
   // A built character's attack says which ability it uses (`abil`), for Rage and Reckless Attack.
   const sit = { attacker: e, target: t, ranged, spell: !!atk.spell, opportunity: !!atk.opportunity, ...(atk.abil ? { str: atk.abil === 'str', ability: atk.abil } : atk.spell ? { str: false } : {}) };
-  const theirs = modifiers(s, t, 'attack.received', sit, 'target'), mine = modifiers(s, e, 'attack.roll', sit, 'attacker');
+  // Creatures the party does not know of are not counted where the party knows of the attacker (modifiers.js `someCounted`: Pack Tactics); `unseen` is the ones that would have been, and
+  // `hidden` what they would have changed, for the caller to tell the DM (`packNote`).
+  const unseen = [];
+  const [theirs, mine] = gathering(unseen, () => [modifiers(s, t, 'attack.received', sit, 'target'), modifiers(s, e, 'attack.roll', sit, 'attacker')]);
   const adv = [...theirs.advantage, ...mine.advantage], dis = [...theirs.disadvantage, ...mine.disadvantage];
+  let hidden = null;
+  if (unseen.length) {
+    const [rt, rm] = realState(() => [modifiers(s, t, 'attack.received', sit, 'target'), modifiers(s, e, 'attack.roll', sit, 'attacker')]);
+    const more = (all, own) => { const left = [...own]; return all.filter((r) => { const i = left.indexOf(r); if (i >= 0) { left.splice(i, 1); return false; } return true; }); };
+    const ga = more([...rt.advantage, ...rm.advantage], adv), gd = more([...rt.disadvantage, ...rm.disadvantage], dis);
+    if (ga.length || gd.length) hidden = { adv: ga, dis: gd, by: [...new Map(unseen.map((o) => [o.id, o])).values()] };
+  }
   if (ranged && d * FT > atk.range[0]) dis.push('long range');
   // SRD "Underwater Combat", Impeded Weapons: a melee attack roll with a weapon by a creature under the surface that lacks a Swim Speed has Disadvantage unless the weapon deals
   // Piercing damage; a ranged one automatically misses a target beyond the weapon's normal range and has Disadvantage within it. Our ruling (docs/specs/fly-swim-control.md,
@@ -435,8 +445,10 @@ export function rollMode(s, e, t, atk) {
   const miss = water.miss;
   if (water.dis) dis.push(water.dis);
   if (GRANT && GRANT.who === e.id) { GRANT.used = true; (GRANT.mode === 'advantage' ? adv : dis).push(GRANTS[GRANT.mode]); }
-  // SRD Ranged Attacks in Close Combat: only an enemy within 5 feet who can see the attacker and is not Incapacitated counts.
-  if (ranged && !e.object && living(s).some((o) => up(o) && hostile(o, e) && !incapacitated(o) && apart(s, o, e) <= 1 && canSee(s, o, e) !== 'no')) dis.push('enemy within 5 ft');
+  // SRD Ranged Attacks in Close Combat: only an enemy within 5 feet who can see the attacker and is not Incapacitated counts. A creature the party does not know of is not counted where the party knows of the attacker
+  // (`closeFoes`); `close` names the ones that would have given it, for the caller to tell the DM (`closeNote`).
+  let close = null;
+  if (ranged && !e.object) { const c = closeFoes(s, e); if (c.close) dis.push('enemy within 5 ft'); close = c.lost; }
   // SRD Unseen Attackers and Targets. Blinded and Invisible say so in their own data (as "attacker
   // blinded" and the like); darkness, something in the way, or hiding are said here. A trap has no eyes.
   if (!e.object) {
@@ -445,7 +457,7 @@ export function rollMode(s, e, t, atk) {
     if (theirs.see === 'no' && !own.includes(theirs.why)) adv.push(`attacker ${UNSEEN[theirs.why]}`);
   }
   // A bonus to rolls against the target (Sundering Blow's +5) adds to the roll as the attacker's own do.
-  return { mode: adv.length && !dis.length ? 'adv' : dis.length && !adv.length ? 'dis' : 'normal', adv, dis, miss, add: mine.add + theirs.add, dice: [...mine.dice, ...theirs.dice], crit: theirs.crit, used: [...mine.used, ...theirs.used] };
+  return { mode: adv.length && !dis.length ? 'adv' : dis.length && !adv.length ? 'dis' : 'normal', adv, dis, miss, add: mine.add + theirs.add, dice: [...mine.dice, ...theirs.dice], crit: theirs.crit, used: [...mine.used, ...theirs.used], close, hidden };
 }
 
 // A failed save against an effect that would put one of some conditions on a creature: an ally
@@ -1035,6 +1047,75 @@ export function knownCover(s, from, t, others, by = null) {
 export function coverNote(ev, actor, t, lost, roll) {
   const one = lost.length === 1;
   ev.push({ type: 'manual', actor, name: 'Cover', partial: true, text: `${t.name} has Half Cover by the rules: ${lost.map((o) => o.name).join(' and ')} ${one ? 'stands' : 'stand'} in the way, which the party does not know of. ${roll} The engine rolled as if ${one ? 'that creature were' : 'they were'} not there, so the players learn nothing; the DM settles what the roll did.` });
+}
+
+// ---------- a ranged attack in close combat, as if creatures the party does not know of were not there (#1464, DEBT T229) ----------
+// SRD Ranged Attacks in Close Combat: a ranged attack roll has Disadvantage if an enemy within 5 feet can see the attacker and is not Incapacitated. `rollMode` (and a strike at a wall, hitspells.js) asked every living creature, so
+// a goblin the DM hid on a cell beside the party's fighter gave the javelin Disadvantage and players were sent `mode: "dis"` with the reason: two dice drawn and the lower kept, where with the goblin dead or gone one die. Now, where the
+// party knows of the attacker (the party's own included), a creature the party does not know of (vision.js `unknown`, the view's own test) is not counted: the roll is that of the same table with no such creature, the same dice drawn,
+// and where it would have given the Disadvantage by the rules, `lost` names the creatures that would have and the caller tells the DM alone (`closeNote`). Where the party does not know of the attacker, the real state as before.
+// Another enemy beside the attacker that the party does know of gives the Disadvantage as ever, and nothing is lost. No die is drawn here.
+export function closeFoes(s, e) {
+  const near = living(s).filter((o) => up(o) && hostile(o, e) && !incapacitated(o) && apart(s, o, e) <= 1 && canSee(s, o, e) !== 'no');
+  if (!near.length) return { close: false, lost: null };
+  return withPartyView(s, () => {
+    if (unknown(s, e)) return { close: true, lost: null };
+    return near.some((o) => !unknown(s, o)) ? { close: true, lost: null } : { close: false, lost: near };
+  });
+}
+// The DM is told that an attack roll was made without the Disadvantage creatures the party does not know of give by the rules (`closeFoes`), where it would have changed the roll: a `manual` for the DM alone (`partial`; players are
+// sent none), no dice. `mode`, `adv` are what the roll was made with (as the `attack` event gives them; the lost reason is in neither), `rolls` its d20s, `total` what it came to and `against` what it was against.
+export function closeNote(ev, e, atk, lost, { mode, adv, rolls, total, against }) {
+  if (!lost || (adv.length ? 'normal' : 'dis') === mode) return;
+  const one = lost.length === 1, names = lost.map((o) => o.name).join(' and ');
+  const rule = `${e.name}'s ${atk.name} is a ranged attack roll with ${names} within 5 feet of ${e.name}, which the party does not know of: by the rules that is Disadvantage.`;
+  const roll = mode === 'adv'
+    ? `The engine rolled two d20s (${rolls.join(' and ')}) with Advantage, which the Disadvantage would have cancelled, leaving the first, ${rolls[0]}: the roll came to ${total} against ${against}, and with the first d20 it comes to ${total - Math.max(...rolls) + rolls[0]}.`
+    : `The engine rolled one d20 and the total was ${total} against ${against}; with Disadvantage the DM rolls a second d20 and, if it is lower than ${rolls[0]}, takes it, which lowers the total by the difference.`;
+  ev.push({ type: 'manual', actor: e.id, name: 'Disadvantage', partial: true, text: `${rule} ${roll} The engine rolled as if ${one ? 'that creature were' : 'they were'} not there, so the players learn nothing; the DM settles what the roll did.` });
+}
+
+// ---------- an ally or an enemy beside, as if creatures the party does not know of were not there (#1467, DEBT T232, T233, T234) ----------
+// Pack Tactics ("an ally of the attacker is within 5 feet of the target"), the Sneak Attack rule's "an enemy of the target is within 5 feet of it" and `enemy.adjacent` asked every living creature, so a wolf the party sees biting the wizard with
+// a second wolf the DM hid beside the wizard rolled with Advantage (two dice, `adv: ["Pack Tactics"]`, players were sent both), and with that wolf dead or gone with one die; a creature of the DM's with Sneak Attack, with an ally the DM hid
+// beside the party creature it hit, dealt the extra dice and said `Sneak Attack`. Now, where the party knows of the attacker (the party's own included), a creature the party does not know of (vision.js `unknown`) is not counted: the roll or
+// the damage is that of the same table with no such creature (the same dice drawn), and where it would have counted by the rules the DM alone is told (`packNote`, `sneakNote`). Where the party does not know of the attacker, the real state.
+// The lent test: creature `o` counts for the roll of `a` unless the party knows of `a` and not of `o`. The party's view is worked out once for the call (`withPartyView`); a state it cannot be read from counts everyone.
+lendCounted((s, a, o) => {
+  if (!s.map || !o || !a) return true;
+  return withPartyView(s, () => unknown(s, a) || !unknown(s, o));
+});
+const modeOf = (adv, dis) => (adv.length && !dis.length ? 'adv' : dis.length && !adv.length ? 'dis' : 'normal');
+// What the roll of a creature would have been by the rules, from the Advantage and Disadvantage it had (`adv`, `dis`) and what `hidden` (rollMode) adds: its mode.
+export const realMode = (adv, dis, hidden) => (hidden ? modeOf([...adv, ...hidden.adv], [...dis, ...hidden.dis]) : null);
+// The DM is told that an attack roll was made without the Advantage or Disadvantage creatures the party does not know of give by the rules (`rollMode`'s `hidden`), where it would have changed the roll: a `manual` for the DM alone
+// (`partial`; players are sent none), no dice. `real` is the mode by the rules, `mode` and `rolls` what the roll was made with and its d20s, `total` what it came to and `against` what it was against.
+export function packNote(ev, e, t, atk, hidden, real, { mode, rolls, total, against }) {
+  if (!hidden || real === mode) return;
+  const names = hidden.by.map((o) => o.name).join(' and '), why = [...hidden.adv, ...hidden.dis].join(' and ');
+  const rule = `${e.name}'s ${atk.name} against ${t.name} has ${why} by the rules, because of ${names}, which the party does not know of: ${real === 'adv' ? 'Advantage' : real === 'dis' ? 'Disadvantage' : 'a normal roll'}.`;
+  const first = rolls[0], kept = mode === 'adv' ? Math.max(...rolls) : mode === 'dis' ? Math.min(...rolls) : first;
+  let roll;
+  if (mode === 'normal') roll = real === 'adv'
+    ? `The engine rolled one d20 and the total was ${total} against ${against}; with Advantage the DM rolls a second d20 and, if it is higher than ${first}, takes it, which raises the total by the difference.`
+    : `The engine rolled one d20 and the total was ${total} against ${against}; with Disadvantage the DM rolls a second d20 and, if it is lower than ${first}, takes it, which lowers the total by the difference.`;
+  else if (real === 'normal') roll = `The engine rolled two d20s (${rolls.join(' and ')}) with ${mode === 'adv' ? 'Advantage' : 'Disadvantage'}, which that would have cancelled, leaving the first, ${first}: the roll came to ${total} against ${against}, and with the first d20 it comes to ${total - kept + first}.`;
+  else roll = `The engine rolled ${rolls.length === 2 ? `two d20s (${rolls.join(' and ')})` : 'one d20'} and the total was ${total} against ${against}; by the rules the roll is made with ${real === 'adv' ? 'Advantage' : 'Disadvantage'}, which the DM works out from the d20s.`;
+  ev.push({ type: 'manual', actor: e.id, name: [...hidden.adv, ...hidden.dis][0], partial: true, text: `${rule} ${roll} The engine rolled as if ${hidden.by.length === 1 ? 'that creature were' : 'they were'} not there, so the players learn nothing; the DM settles what the roll did.` });
+}
+// Sneak Attack: the creatures of the attacker's side within 5 feet of the target that can act, and of them the ones the party's view counts (the rest are `lost`). Where the party does not know of the attacker, all of them count.
+export function flankers(s, e, t, others) {
+  const near = others.filter((o) => o.id !== e.id && up(o) && !incapacitated(o) && hostile(o, t) && apart(s, o, t) <= 1);
+  const known = near.filter((o) => countsFor(s, e, o));
+  return { flank: known.length > 0, lost: known.length ? null : near.length ? near : null };
+}
+// The DM is told that an attack did not deal Sneak Attack damage that the rules give it, because the one that would have made it so is a creature the party does not know of (`flankers`): a `manual` for the DM alone (`partial`),
+// no dice. `dice` is the Sneak Attack dice the attack would have dealt (as its feature says them, doubled on a Critical Hit).
+export function sneakNote(ev, e, t, atk, lost, dice, crit, how) {
+  const names = (lost ?? []).map((o) => o.name).join(' and ');
+  const because = how === 'flank' ? `${names} ${lost.length === 1 ? 'is' : 'are'} within 5 feet of ${t.name} and not Incapacitated, which the party does not know of`
+    : `its attack roll is ${how === 'adv' ? 'made with Advantage' : 'not made with Disadvantage'} by the rules (see the note on the roll)`;
+  ev.push({ type: 'manual', actor: e.id, name: 'Sneak Attack', partial: true, text: `${e.name}'s ${atk.name} hit ${t.name}, and by the rules it deals Sneak Attack damage (${dice}${crit ? ', doubled on a Critical Hit' : ''}) because ${because}. The engine dealt none and rolled as if ${how === 'flank' ? (lost.length === 1 ? 'that creature were' : 'they were') : 'that creature were'} not there, so the players learn nothing; the DM rolls the dice and adds them to the damage.` });
 }
 
 // `extra` names a second hook to gather modifiers from, such as 'concentration'. The result carries
