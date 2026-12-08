@@ -3888,7 +3888,17 @@ export const monsters = [
         id: "spellcasting",
         name: "Spellcasting",
         modifiers: [],
-        text: "Charisma, spell save DC 15, no Material components. At will: Detect Magic, Fog Cloud, Light. 1 a day each: Control Weather, Gaseous Form, Telekinesis. Bonus Action: Misty Step. The DM casts these."
+        cast: {
+          ability: "cha",
+          dc: 15,
+          groups: [
+            { spells: ["detect-magic", "fog-cloud", "light", "misty-step"], atWill: true },
+            { spells: ["control-weather"], day: 1 },
+            { spells: ["gaseous-form"], day: 1 },
+            { spells: ["telekinesis"], day: 1 }
+          ]
+        },
+        text: "Charisma, spell save DC 15, no Material components. At will: Detect Magic, Fog Cloud, Light, Misty Step. 1 a day each: Control Weather, Gaseous Form, Telekinesis. Misty Step is its Bonus Action, cast with the same ability. The engine casts these when the DM names one."
       }
     ],
     actions: [
@@ -4135,7 +4145,19 @@ export const monsters = [
         id: "spellcasting",
         name: "Spellcasting",
         modifiers: [],
-        text: "Wisdom, spell save DC 15, no components. At will: Detect Evil and Good, Detect Magic, Detect Thoughts, Shapechange (beast or humanoid only). 1 a day each: Create Food and Water, Dream, Greater Restoration, Scrying, Sleep. The DM casts these."
+        cast: {
+          ability: "wis",
+          dc: 15,
+          groups: [
+            { spells: ["detect-evil-and-good", "detect-magic", "detect-thoughts", "shapechange"], atWill: true },
+            { spells: ["create-food-and-water"], day: 1 },
+            { spells: ["dream"], day: 1 },
+            { spells: ["greater-restoration"], day: 1 },
+            { spells: ["scrying"], day: 1 },
+            { spells: ["sleep"], day: 1 }
+          ]
+        },
+        text: "Wisdom, spell save DC 15, no spell components of any kind. At will: Detect Evil and Good, Detect Magic, Detect Thoughts, Shapechange. 1 a day each: Create Food and Water, Dream, Greater Restoration, Scrying, Sleep. The engine still counts each spell's own Verbal part, which gives a hiding caster away and which Counterspell sees: the DM allows for that. Shapechange is only for a beast or humanoid form, gives no Temporary Hit Points and needs no Concentration to hold: the DM keeps to that. The engine casts these when the DM names one."
       },
       {
         id: "divine-aid",
@@ -4316,7 +4338,18 @@ export const monsters = [
         id: "spellcasting",
         name: "Spellcasting",
         modifiers: [],
-        text: "Wisdom, spell save DC 12, +4 to hit with spells. At will: Light, Thaumaturgy. 2 a day: Command. 1 a day: Hold Person. Bonus Action, 2 a day: Spiritual Weapon. The DM casts these."
+        cast: {
+          ability: "wis",
+          dc: 12,
+          attack: 4,
+          groups: [
+            { spells: ["light", "thaumaturgy"], atWill: true },
+            { spells: ["command"], day: 2 },
+            { spells: ["hold-person"], day: 1 },
+            { spells: ["spiritual-weapon"], day: 2 }
+          ]
+        },
+        text: "Wisdom, spell save DC 12, +4 to hit with spells. At will: Light, Thaumaturgy. 2 a day each: Command, Spiritual Weapon. 1 a day: Hold Person. Spiritual Weapon is its Bonus Action, cast with the same ability. The engine casts these when the DM names one."
       }
     ],
     actions: [
@@ -5598,7 +5631,18 @@ export const monsters = [
         id: "spellcasting",
         name: "Spellcasting",
         modifiers: [],
-        text: "Charisma, spell save DC 17, +9 to hit with spells, no Material components. At will: Acid Arrow (level 3 version), Detect Magic, Fear. 1 a day each: Speak with Dead, Vitriolic Sphere. The DM casts these."
+        cast: {
+          ability: "cha",
+          dc: 17,
+          attack: 9,
+          groups: [
+            { spells: ["detect-magic", "fear"], atWill: true },
+            { spells: ["acid-arrow"], atWill: true, level: 3 },
+            { spells: ["speak-with-dead"], day: 1 },
+            { spells: ["vitriolic-sphere"], day: 1 }
+          ]
+        },
+        text: "Charisma, spell save DC 17, +9 to hit with spells, no Material components. At will: Detect Magic, Fear, Acid Arrow (level 3). 1 a day each: Speak with Dead, Vitriolic Sphere. The engine casts these when the DM names one."
       }
     ],
     actions: [
@@ -5728,7 +5772,16 @@ export const monsters = [
         id: "spellcasting",
         name: "Spellcasting",
         modifiers: [],
-        text: "Charisma, spell save DC 18, no Material components. At will: Detect Magic, Invisibility, Mage Hand, Shatter. 1 a day each: Scrying, Sending. The DM casts these."
+        cast: {
+          ability: "cha",
+          dc: 18,
+          groups: [
+            { spells: ["detect-magic", "invisibility", "mage-hand", "shatter"], atWill: true },
+            { spells: ["scrying"], day: 1 },
+            { spells: ["sending"], day: 1 }
+          ]
+        },
+        text: "Charisma, spell save DC 18, no Material components. At will: Detect Magic, Invisibility, Mage Hand, Shatter. 1 a day each: Scrying, Sending. The engine casts these when the DM names one."
       }
     ],
     actions: [
@@ -5857,7 +5910,17 @@ export const monsters = [
         id: "spellcasting",
         name: "Spellcasting",
         modifiers: [],
-        text: "Charisma, spell save DC 16, no Material components. At will: Detect Magic, Minor Illusion, Scorching Ray, Shapechange (beast or humanoid form only), Speak with Animals. 1 a day each: Detect Thoughts, Control Weather. The DM casts these."
+        cast: {
+          ability: "cha",
+          dc: 16,
+          attack: 8,
+          groups: [
+            { spells: ["detect-magic", "minor-illusion", "scorching-ray", "shapechange", "speak-with-animals"], atWill: true },
+            { spells: ["detect-thoughts"], day: 1 },
+            { spells: ["control-weather"], day: 1 }
+          ]
+        },
+        text: "Charisma, spell save DC 16, +8 to hit with spells (the block prints none; this is Proficiency Bonus + the modifier), no Material components. At will: Detect Magic, Minor Illusion, Scorching Ray, Shapechange, Speak with Animals. 1 a day each: Detect Thoughts, Control Weather. Shapechange is only for a beast or humanoid form, gives no Temporary Hit Points and needs no Concentration to hold: the DM keeps to that. The engine casts these when the DM names one."
       }
     ],
     actions: [
@@ -6025,7 +6088,17 @@ export const monsters = [
         id: "spellcasting",
         name: "Spellcasting",
         modifiers: [],
-        text: "Charisma, spell save DC 17, +10 to hit with spells, no Material components. At will: Detect Magic, Guiding Bolt (level 2 version), Shapechange (beast or humanoid form only), Speak with Animals, Thaumaturgy. 1 a day each: Detect Thoughts, Water Breathing. The DM casts these."
+        cast: {
+          ability: "cha",
+          attack: 10,
+          groups: [
+            { spells: ["detect-magic", "shapechange", "speak-with-animals", "thaumaturgy"], atWill: true },
+            { spells: ["guiding-bolt"], atWill: true, level: 2 },
+            { spells: ["detect-thoughts"], day: 1 },
+            { spells: ["water-breathing"], day: 1 }
+          ]
+        },
+        text: "Charisma, spell save DC 17 as printed (the engine's arithmetic gives 18: DEBT M12; none of these spells asks for a save, so `cast` carries no DC), +10 to hit with spells, no Material components. At will: Detect Magic, Shapechange, Speak with Animals, Thaumaturgy, Guiding Bolt (level 2). 1 a day each: Detect Thoughts, Water Breathing. Shapechange is only for a beast or humanoid form, gives no Temporary Hit Points and needs no Concentration to hold: the DM keeps to that. The engine casts these when the DM names one."
       }
     ],
     actions: [
@@ -6188,7 +6261,17 @@ export const monsters = [
         id: "spellcasting",
         name: "Spellcasting",
         modifiers: [],
-        text: "Charisma, spell save DC 17, no Material components. At will: Detect Magic, Mind Spike (level 4 version), Minor Illusion, Shapechange (beast or humanoid form only). 1 a day each: Greater Restoration, Major Image. The DM casts these."
+        cast: {
+          ability: "cha",
+          dc: 17,
+          groups: [
+            { spells: ["detect-magic", "minor-illusion", "shapechange"], atWill: true },
+            { spells: ["mind-spike"], atWill: true, level: 4 },
+            { spells: ["greater-restoration"], day: 1 },
+            { spells: ["major-image"], day: 1 }
+          ]
+        },
+        text: "Charisma, spell save DC 17, no Material components. At will: Detect Magic, Minor Illusion, Shapechange, Mind Spike (level 4). 1 a day each: Greater Restoration, Major Image. Shapechange is only for a beast or humanoid form, gives no Temporary Hit Points and needs no Concentration to hold: the DM keeps to that. The engine casts these when the DM names one."
       }
     ],
     actions: [
@@ -6354,7 +6437,18 @@ export const monsters = [
         id: "spellcasting",
         name: "Spellcasting",
         modifiers: [],
-        text: "Charisma, spell save DC 21, +13 to hit with spells, no Material components. At will: Detect Magic, Guiding Bolt (level 2 version), Shapechange (beast or humanoid form only). 1 a day each: Flame Strike, Zone of Truth. The DM casts these."
+        cast: {
+          ability: "cha",
+          dc: 21,
+          attack: 13,
+          groups: [
+            { spells: ["detect-magic", "shapechange"], atWill: true },
+            { spells: ["guiding-bolt"], atWill: true, level: 2 },
+            { spells: ["flame-strike"], day: 1 },
+            { spells: ["zone-of-truth"], day: 1 }
+          ]
+        },
+        text: "Charisma, spell save DC 21, +13 to hit with spells, no Material components. At will: Detect Magic, Shapechange, Guiding Bolt (level 2). 1 a day each: Flame Strike, Zone of Truth. Shapechange is only for a beast or humanoid form, gives no Temporary Hit Points and needs no Concentration to hold: the DM keeps to that. The engine casts these when the DM names one."
       }
     ],
     actions: [
@@ -6528,7 +6622,16 @@ export const monsters = [
         id: "spellcasting",
         name: "Spellcasting",
         modifiers: [],
-        text: "Charisma, spell save DC 17, no Material components. At will: Detect Magic, Mind Spike (level 3 version). 1 a day: Geas. The DM casts these."
+        cast: {
+          ability: "cha",
+          dc: 17,
+          groups: [
+            { spells: ["detect-magic"], atWill: true },
+            { spells: ["mind-spike"], atWill: true, level: 3 },
+            { spells: ["geas"], day: 1 }
+          ]
+        },
+        text: "Charisma, spell save DC 17, no Material components. At will: Detect Magic, Mind Spike (level 3). 1 a day: Geas. The engine casts these when the DM names one."
       }
     ],
     actions: [
@@ -6658,7 +6761,17 @@ export const monsters = [
         id: "spellcasting",
         name: "Spellcasting",
         modifiers: [],
-        text: "Charisma, spell save DC 20, +12 to hit with spells, no Material components. At will: Command (level 2 version), Detect Magic, Scorching Ray. 1 a day: Fireball. The DM casts these."
+        cast: {
+          ability: "cha",
+          dc: 20,
+          attack: 12,
+          groups: [
+            { spells: ["detect-magic", "scorching-ray"], atWill: true },
+            { spells: ["command"], atWill: true, level: 2 },
+            { spells: ["fireball"], day: 1 }
+          ]
+        },
+        text: "Charisma, spell save DC 20, +12 to hit with spells, no Material components. At will: Detect Magic, Scorching Ray, Command (level 2). 1 a day: Fireball. The engine casts these when the DM names one."
       }
     ],
     actions: [
@@ -6785,7 +6898,17 @@ export const monsters = [
         id: "spellcasting",
         name: "Spellcasting",
         modifiers: [],
-        text: "Charisma, spell save DC 19, +11 to hit with spells, no Material components. At will: Detect Magic, Hold Monster, Ice Knife, Shapechange (beast or humanoid form only). 1 a day each: Ice Storm (level 5 version), Zone of Truth. The DM casts these."
+        cast: {
+          ability: "cha",
+          dc: 19,
+          attack: 11,
+          groups: [
+            { spells: ["detect-magic", "hold-monster", "ice-knife", "shapechange"], atWill: true },
+            { spells: ["ice-storm"], day: 1, level: 5 },
+            { spells: ["zone-of-truth"], day: 1 }
+          ]
+        },
+        text: "Charisma, spell save DC 19, +11 to hit with spells, no Material components. At will: Detect Magic, Hold Monster, Ice Knife, Shapechange. 1 a day each: Ice Storm (level 5), Zone of Truth. Shapechange is only for a beast or humanoid form, gives no Temporary Hit Points and needs no Concentration to hold: the DM keeps to that. The engine casts these when the DM names one."
       }
     ],
     actions: [
@@ -7083,7 +7206,19 @@ export const monsters = [
         id: "spellcasting",
         name: "Spellcasting",
         modifiers: [],
-        text: "Charisma, spell save DC 21, +13 to hit with spells, no Material components. At will: Acid Arrow (level 4 version), Detect Magic, Fear. 1 a day each: Create Undead, Speak with Dead, Vitriolic Sphere (level 5 version). The DM casts these."
+        cast: {
+          ability: "cha",
+          dc: 21,
+          attack: 13,
+          groups: [
+            { spells: ["detect-magic", "fear"], atWill: true },
+            { spells: ["acid-arrow"], atWill: true, level: 4 },
+            { spells: ["create-undead"], day: 1 },
+            { spells: ["speak-with-dead"], day: 1 },
+            { spells: ["vitriolic-sphere"], day: 1, level: 5 }
+          ]
+        },
+        text: "Charisma, spell save DC 21, +13 to hit with spells, no Material components. At will: Detect Magic, Fear, Acid Arrow (level 4). 1 a day each: Create Undead, Speak with Dead, Vitriolic Sphere (level 5). The engine casts these when the DM names one."
       }
     ],
     actions: [
@@ -7214,7 +7349,17 @@ export const monsters = [
         id: "spellcasting",
         name: "Spellcasting",
         modifiers: [],
-        text: "Charisma, spell save DC 22, no Material components. At will: Detect Magic, Invisibility, Mage Hand, Shatter (level 3 version). 1 a day each: Scrying, Sending. The DM casts these."
+        cast: {
+          ability: "cha",
+          dc: 22,
+          groups: [
+            { spells: ["detect-magic", "invisibility", "mage-hand"], atWill: true },
+            { spells: ["shatter"], atWill: true, level: 3 },
+            { spells: ["scrying"], day: 1 },
+            { spells: ["sending"], day: 1 }
+          ]
+        },
+        text: "Charisma, spell save DC 22, no Material components. At will: Detect Magic, Invisibility, Mage Hand, Shatter (level 3). 1 a day each: Scrying, Sending. The engine casts these when the DM names one."
       }
     ],
     actions: [
@@ -7343,7 +7488,18 @@ export const monsters = [
         id: "spellcasting",
         name: "Spellcasting",
         modifiers: [],
-        text: "Charisma, spell save DC 20, no Material components. At will: Detect Magic, Minor Illusion, Scorching Ray (level 3 version), Shapechange (beast or humanoid form only), Speak with Animals. 1 a day each: Control Weather, Detect Thoughts. The DM casts these."
+        cast: {
+          ability: "cha",
+          dc: 20,
+          attack: 12,
+          groups: [
+            { spells: ["detect-magic", "minor-illusion", "shapechange", "speak-with-animals"], atWill: true },
+            { spells: ["scorching-ray"], atWill: true, level: 3 },
+            { spells: ["control-weather"], day: 1 },
+            { spells: ["detect-thoughts"], day: 1 }
+          ]
+        },
+        text: "Charisma, spell save DC 20, +12 to hit with spells (the block prints none; this is Proficiency Bonus + the modifier), no Material components. At will: Detect Magic, Minor Illusion, Shapechange, Speak with Animals, Scorching Ray (level 3). 1 a day each: Control Weather, Detect Thoughts. Shapechange is only for a beast or humanoid form, gives no Temporary Hit Points and needs no Concentration to hold: the DM keeps to that. The engine casts these when the DM names one."
       }
     ],
     actions: [
@@ -7511,7 +7667,20 @@ export const monsters = [
         id: "spellcasting",
         name: "Spellcasting",
         modifiers: [],
-        text: "Charisma, spell save DC 22, +14 to hit with spells, no Material components. At will: Detect Magic, Guiding Bolt (level 2 version), Shapechange (beast or humanoid form only), Speak with Animals, Thaumaturgy. 1 a day each: Detect Thoughts, Control Water, Scrying, Water Breathing. The DM casts these."
+        cast: {
+          ability: "cha",
+          dc: 22,
+          attack: 14,
+          groups: [
+            { spells: ["detect-magic", "shapechange", "speak-with-animals", "thaumaturgy"], atWill: true },
+            { spells: ["guiding-bolt"], atWill: true, level: 2 },
+            { spells: ["detect-thoughts"], day: 1 },
+            { spells: ["control-water"], day: 1 },
+            { spells: ["scrying"], day: 1 },
+            { spells: ["water-breathing"], day: 1 }
+          ]
+        },
+        text: "Charisma, spell save DC 22, +14 to hit with spells, no Material components. At will: Detect Magic, Shapechange, Speak with Animals, Thaumaturgy, Guiding Bolt (level 2). 1 a day each: Detect Thoughts, Control Water, Scrying, Water Breathing. Shapechange is only for a beast or humanoid form, gives no Temporary Hit Points and needs no Concentration to hold: the DM keeps to that. The engine casts these when the DM names one."
       }
     ],
     actions: [
@@ -7674,7 +7843,18 @@ export const monsters = [
         id: "spellcasting",
         name: "Spellcasting",
         modifiers: [],
-        text: "Charisma, spell save DC 21, no Material components. At will: Detect Magic, Mind Spike (level 5 version), Minor Illusion, Shapechange (beast or humanoid form only). 1 a day each: Greater Restoration, Major Image, Project Image. The DM casts these."
+        cast: {
+          ability: "cha",
+          dc: 21,
+          groups: [
+            { spells: ["detect-magic", "minor-illusion", "shapechange"], atWill: true },
+            { spells: ["mind-spike"], atWill: true, level: 5 },
+            { spells: ["greater-restoration"], day: 1 },
+            { spells: ["major-image"], day: 1 },
+            { spells: ["project-image"], day: 1 }
+          ]
+        },
+        text: "Charisma, spell save DC 21, no Material components. At will: Detect Magic, Minor Illusion, Shapechange, Mind Spike (level 5). 1 a day each: Greater Restoration, Major Image, Project Image. Shapechange is only for a beast or humanoid form, gives no Temporary Hit Points and needs no Concentration to hold: the DM keeps to that. The engine casts these when the DM names one."
       }
     ],
     actions: [
@@ -7841,7 +8021,19 @@ export const monsters = [
         id: "spellcasting",
         name: "Spellcasting",
         modifiers: [],
-        text: "Charisma, spell save DC 24, +16 to hit with spells, no Material components. At will: Detect Magic, Guiding Bolt (level 4 version), Shapechange (beast or humanoid form only). 1 a day each: Flame Strike (level 6 version), Word of Recall, Zone of Truth. The DM casts these."
+        cast: {
+          ability: "cha",
+          dc: 24,
+          attack: 16,
+          groups: [
+            { spells: ["detect-magic", "shapechange"], atWill: true },
+            { spells: ["guiding-bolt"], atWill: true, level: 4 },
+            { spells: ["flame-strike"], day: 1, level: 6 },
+            { spells: ["word-of-recall"], day: 1 },
+            { spells: ["zone-of-truth"], day: 1 }
+          ]
+        },
+        text: "Charisma, spell save DC 24, +16 to hit with spells, no Material components. At will: Detect Magic, Shapechange, Guiding Bolt (level 4). 1 a day each: Flame Strike (level 6), Word of Recall, Zone of Truth. Shapechange is only for a beast or humanoid form, gives no Temporary Hit Points and needs no Concentration to hold: the DM keeps to that. The engine casts these when the DM names one."
       }
     ],
     actions: [
@@ -8015,7 +8207,17 @@ export const monsters = [
         id: "spellcasting",
         name: "Spellcasting",
         modifiers: [],
-        text: "Charisma, spell save DC 21, no Material components. At will: Detect Magic, Mind Spike (level 5 version). 1 a day each: Geas, Modify Memory. The DM casts these."
+        cast: {
+          ability: "cha",
+          dc: 21,
+          groups: [
+            { spells: ["detect-magic"], atWill: true },
+            { spells: ["mind-spike"], atWill: true, level: 5 },
+            { spells: ["geas"], day: 1 },
+            { spells: ["modify-memory"], day: 1 }
+          ]
+        },
+        text: "Charisma, spell save DC 21, no Material components. At will: Detect Magic, Mind Spike (level 5). 1 a day each: Geas, Modify Memory. The engine casts these when the DM names one."
       }
     ],
     actions: [
@@ -8145,7 +8347,19 @@ export const monsters = [
         id: "spellcasting",
         name: "Spellcasting",
         modifiers: [],
-        text: "Charisma, spell save DC 23, +15 to hit with spells, no Material components. At will: Command (level 2 version), Detect Magic, Scorching Ray (level 3 version). 1 a day each: Fireball (level 6 version), Scrying. The DM casts these."
+        cast: {
+          ability: "cha",
+          dc: 23,
+          attack: 15,
+          groups: [
+            { spells: ["detect-magic"], atWill: true },
+            { spells: ["command"], atWill: true, level: 2 },
+            { spells: ["scorching-ray"], atWill: true, level: 3 },
+            { spells: ["fireball"], day: 1, level: 6 },
+            { spells: ["scrying"], day: 1 }
+          ]
+        },
+        text: "Charisma, spell save DC 23, +15 to hit with spells, no Material components. At will: Detect Magic, Command (level 2), Scorching Ray (level 3). 1 a day each: Fireball (level 6), Scrying. The engine casts these when the DM names one."
       }
     ],
     actions: [
@@ -8272,7 +8486,20 @@ export const monsters = [
         id: "spellcasting",
         name: "Spellcasting",
         modifiers: [],
-        text: "Charisma, spell save DC 23, +15 to hit with spells, no Material components. At will: Detect Magic, Hold Monster, Ice Knife (level 2 version), Shapechange (beast or humanoid form only). 1 a day each: Control Weather, Ice Storm (level 7 version), Teleport, Zone of Truth. The DM casts these."
+        cast: {
+          ability: "cha",
+          dc: 23,
+          attack: 15,
+          groups: [
+            { spells: ["detect-magic", "hold-monster", "shapechange"], atWill: true },
+            { spells: ["ice-knife"], atWill: true, level: 2 },
+            { spells: ["control-weather"], day: 1 },
+            { spells: ["ice-storm"], day: 1, level: 7 },
+            { spells: ["teleport"], day: 1 },
+            { spells: ["zone-of-truth"], day: 1 }
+          ]
+        },
+        text: "Charisma, spell save DC 23, +15 to hit with spells, no Material components. At will: Detect Magic, Hold Monster, Shapechange, Ice Knife (level 2). 1 a day each: Control Weather, Ice Storm (level 7), Teleport, Zone of Truth. Shapechange is only for a beast or humanoid form, gives no Temporary Hit Points and needs no Concentration to hold: the DM keeps to that. The engine casts these when the DM names one."
       }
     ],
     actions: [
