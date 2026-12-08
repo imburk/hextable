@@ -4,7 +4,7 @@
 import { silentAt } from '../terrain.js';
 import { areaCells } from '../zones.js';
 import { col, parse } from '../grid.js';
-import { sightRule, tileSent, unknown } from '../vision.js';
+import { sightRule, tileSent, unknown, withPartyView } from '../vision.js';
 import { d20Faces, die, faceSum, negate, roll } from '../rng.js';
 import { ABILITIES, COMMANDS, DAMAGE_TYPES, OUTSIDERS, SKILLS, STEPS } from '../content/schema.js';
 import { CONTENT, SPELLS } from '../content/index.js';
@@ -1008,6 +1008,35 @@ export function bestType(s, t, types) {
   return types.reduce((a, k) => (worth(k) > worth(a) ? k : a), types[0]);
 }
 
+// ---------- cover, as if creatures the party does not know of were not there (#1462, DEBT T226) ----------
+// The cover a roll is made with: an attack roll's Armor Class, a Dexterity save's bonus (the lead's ruling, as #1456 for a move and #1461 for a push). sight.js `coverOf` counts every creature it is handed, and
+// cannot ask who the party knows of (vision.js imports sight.js), so its engine callers ask here. Where the party knows of the creature that attacks or of the one aimed at (the party's own included), a creature
+// the party does not know of (vision.js `unknown`, the view's own test) gives no cover: the `attack` event's `cover` and `ac`, a save's `cover` and total, and then the hit or the save itself, are those of the
+// same table with no such creature. Where it would have given cover by the rules, `lost` names it and the caller tells the DM alone (`coverNote`). Where the party knows of neither, the real state as before.
+// `by` is the creature that attacks or makes the effect; a save judged from a point (an area's point of origin) has none, and the engine is not told there who made the effect, so creatures the party does not
+// know of give no cover from a point whoever the target is (the DM is told as for any other). Walls and objects are read as before: a creature in the way only ever makes no cover Half Cover, so any other answer
+// is theirs and is given back untouched (as is Half Cover the walls give with nobody in the way), and the party's view is asked for only when a creature is what gave the cover. No die is drawn.
+export function knownCover(s, from, t, others, by = null) {
+  const real = coverOf(s, from, t, others);
+  if (real !== 'half' || coverOf(s, from, t) === real) return { cover: real, lost: null };
+  return withPartyView(s, () => {
+    const lurk = others.filter((o) => o.id !== by?.id && o.id !== t.id && unknown(s, o));
+    if (!lurk.length || (by && unknown(s, by) && unknown(s, t))) return { cover: real, lost: null };
+    const known = others.filter((o) => !lurk.includes(o)), cover = coverOf(s, from, t, known);
+    if (cover === real) return { cover, lost: null };
+    // Who gave it: each one that gives it standing alone among the creatures the party knows of; on squares, where every open line must be covered, it may take several together (the fewest that do).
+    let lost = lurk.filter((o) => coverOf(s, from, t, [...known, o]) === real);
+    if (!lost.length) { lost = lurk; for (const o of lurk) { const rest = lost.filter((x) => x !== o); if (coverOf(s, from, t, [...known, ...rest]) === real) lost = rest; } }
+    return { cover, lost };
+  });
+}
+// The DM is told that a roll was made without the Half Cover a creature the party does not know of gives by the rules (`knownCover`): a `manual` for the DM alone (`partial`; players are sent none), no dice.
+// `roll` says what was rolled and how it stands with the cover, in words.
+export function coverNote(ev, actor, t, lost, roll) {
+  const one = lost.length === 1;
+  ev.push({ type: 'manual', actor, name: 'Cover', partial: true, text: `${t.name} has Half Cover by the rules: ${lost.map((o) => o.name).join(' and ')} ${one ? 'stands' : 'stand'} in the way, which the party does not know of. ${roll} The engine rolled as if ${one ? 'that creature were' : 'they were'} not there, so the players learn nothing; the DM settles what the roll did.` });
+}
+
 // `extra` names a second hook to gather modifiers from, such as 'concentration'. The result carries
 // `used`, the single-use parts the save took: the caller leaves it out of its event and passes it to useUp.
 // `from` is the creature or the point the effect comes from: cover against it helps a Dexterity save.
@@ -1019,7 +1048,8 @@ export function savingThrow(s, t, abil, dc, extra = null, from = null, dis = nul
   const m = modifiers(s, t, `save.${abil}`, sit, '');
   if (dis) m.disadvantage.push(dis);                       // Disadvantage from the caster's side (Heightened Spell)
   if (adv) m.advantage.push(adv);                          // Advantage on a reroll (Countercharm)
-  const cover = abil === 'dex' && from && !from.object ? coverOf(s, from, t, living(s)) : 'none';
+  // Cover against where the effect comes from helps a Dexterity save: read as if creatures the party does not know of were not there (#1462, `knownCover`); the DM is told below, once the save is rolled.
+  const { cover, lost } = abil === 'dex' && from && !from.object ? knownCover(s, from, t, living(s), from.id ? from : null) : { cover: 'none', lost: null };
   m.add += COVER[cover] ?? 0;
   // `save` applies to every saving throw (Bless, Bane); `extra` names one more hook, such as 'concentration'.
   for (const hook of ['save', ...(extra ? [extra] : [])]) {
@@ -1071,6 +1101,7 @@ export function savingThrow(s, t, abil, dc, extra = null, from = null, dis = nul
   const lift = ev && total < dc ? rescue(s, t, 'save', dc - total, ev) : null;
   if (lift) total += lift.add;
   const { n: rolled = r, rolls: rolledTwo = r2 === null ? null : [r1, r2], ...rerolled } = again ?? {};
+  if (lost && ev) coverNote(ev, t.id, t, lost, `It adds 2 to this Dexterity saving throw: the total was ${total} against DC ${dc}, and with the cover it is ${total + COVER.half}.`);
   return { roll: rolled, total, success: total >= dc, ...(luck.length ? { luck } : {}), ...(again ? { reroll: rerolled } : {}), ...(lift ? { rescued: { name: lift.name, dice: lift.dice, add: lift.add } } : {}), dice: [...faces, ...more.dice], bonus: base + m.add, ...(cover !== 'none' && cover !== 'total' ? { cover } : {}), ...(rolledTwo === null ? {} : { rolls: rolledTwo, mode, why: mode === 'adv' ? m.advantage : m.disadvantage }), ...(more.extra.length ? { extra: more.extra } : {}), used };
 }
 
@@ -1149,18 +1180,22 @@ export function resistFailure(s, t, sv, site, ev, evt = null) {
 // savingThrow() judges a save, without rolling: an automatic success first (never an automatic failure when another ability has
 // none), then Advantage over neither over Disadvantage, then the higher bonus, then the first listed. `from` is where the effect
 // comes from, for cover on a Dexterity save.
-export function bestSave(s, t, abils, from = null, about = null) {
-  let best = null;
+export function bestSave(s, t, abils, from = null, about = null, ev = null) {
+  let best = null, hid = null;
+  const better = (a, b) => !b || a[0] > b[0] || (a[0] === b[0] && (a[1] > b[1] || (a[1] === b[1] && a[2] > b[2])));
   for (const abil of abils) {
     const sit = { target: t, ability: abil, ...(about?.length ? { conditions: about } : {}) };
     const m = modifiers(s, t, `save.${abil}`, sit, ''), x = modifiers(s, t, 'save', sit, '');
-    const cover = abil === 'dex' && from && !from.object ? coverOf(s, from, t, living(s)) : 'none';
+    const { cover, lost } = abil === 'dex' && from && !from.object ? knownCover(s, from, t, living(s), from.id ? from : null) : { cover: 'none', lost: null };      // as `savingThrow` reads it (#1462)
     const fail = m.autoFail || x.autoFail, win = m.autoSucceed || x.autoSucceed;
     const adv = m.advantage.length + x.advantage.length > 0, dis = m.disadvantage.length + x.disadvantage.length > 0;
     const base = t.saveBonus?.[abil] ?? mod(t.abil[abil]) + (t.saveProf.includes(abil) ? t.prof : 0);
     const rank = [fail ? 0 : win ? 2 : 1, adv && !dis ? 2 : dis && !adv ? 0 : 1, base + m.add + x.add + (COVER[cover] ?? 0)];
-    if (!best || rank[0] > best.rank[0] || (rank[0] === best.rank[0] && (rank[1] > best.rank[1] || (rank[1] === best.rank[1] && rank[2] > best.rank[2])))) best = { abil, rank };
+    if (lost) hid = { abil, lost, rank: [rank[0], rank[1], rank[2] + COVER.half] };
+    if (better(rank, best?.rank)) best = { abil, rank };
   }
+  // The choice was made without the cover a creature the party does not know of gives: where that cover would have made it Dexterity, the DM is told (`savingThrow` tells of a Dexterity save itself).
+  if (hid && ev && best.abil !== hid.abil && better(hid.rank, best.rank)) coverNote(ev, t.id, t, hid.lost, `It adds 2 to a Dexterity saving throw, which would have made Dexterity the better save for ${t.name}; the engine chose ${best.abil.toUpperCase()}.`);
   return best.abil;
 }
 

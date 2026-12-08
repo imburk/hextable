@@ -92,6 +92,8 @@ export const squareCover = (s) => (SQUARE_COVERS.includes(s.settings?.squareCove
 // The cover a target has from an attacker, or from a point an effect starts at: 'none', 'half',
 // 'threeQuarters' or 'total'. For big creatures the most exposed pairing of their hexes counts.
 // `from` is a creature or a position; `others` are creatures that might stand in the way.
+// Every creature handed in `others` is counted: this file cannot ask who the party knows of (vision.js imports it), so the engine's rolls (an attack's Armor Class, a Dexterity save) ask through
+// engine/rolls.js `knownCover`, which leaves out the creatures the party does not know of and tells the DM (#1462, DEBT T226).
 // A rider sits on its mount (docs/specs/companions.md, Decision 8): it sees, and is seen and aimed at, from the mount's
 // height above its own floor (`riding.size`, kept in step with the mount), as vision.js `raised` has it for what the
 // party is sent (stage C6b; this is DEBT W16, stage C7). Only the record in the state is lifted: a copy (vision.js
