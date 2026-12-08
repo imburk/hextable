@@ -118,7 +118,7 @@ for (const who of WHO) test(`a seen walker played by the brain ends its way wher
 // for its way straight down (world.js: the landing a flyer off the 5-foot steps makes), as `airspace` reads the real surfaces for a place in the air, so a flyer 8 feet up over a loft (a floor 3 feet up in a
 // room not revealed) lands on the loft where over the bare ground it comes down to the ground, and the path of its move, which the players are sent, differs. A `todo` twin until T252 is settled:
 // the one hidden thing is the loft; the DM flies the sword to the ground under it.
-test("a seen flyer comes down the same way over a floor players are not sent as over none", { todo: "T252" }, () => {
+test("a seen flyer comes down the same way over a floor players are not sent as over none", { todo: "T252: the difference is accepted by the lead's ruling (V082): the way a flyer takes down, and where it lands, stay the real column's, and the DM is told (world.js `unsentFloorNote`, #1508); the twin below shows the part that is the same" }, () => {
   const res = twin({
     players: ["Pat"],
     setup(w) {
@@ -133,6 +133,38 @@ test("a seen flyer comes down the same way over a floor players are not sent as 
   }, {
     hide: (w) => {
       w.state.map.levels.push({ id: "loft", name: "Loft", z: 3, tiles: { "7,-1": { t: "stone" } } });
+      w.state.map.regions.push({ id: "loftroom", name: "Loft", level: "loft", hexes: ["7,-1"], revealed: false });
+    },
+    plain: () => {},
+  });
+  const told = (world) => world.streams.dm.filter((m) => m.text.includes("ended its move standing on a floor the party has not made out")).length;
+  const spot = (world) => byName(world.w, "Wing").pos;
+  assert.deepEqual(spot(res.plain), { q: 7, r: -1, z: 5 });
+  assert.deepEqual(spot(res.hidden), { q: 7, r: -1, z: 5 }, "it is on the loft's floor in the hidden world");
+  assert.ok(told(res.hidden) > 0, "the DM is told in the hidden world");
+  assert.equal(told(res.plain), 0, "and not in the plain one");
+  assert.equal(res.hidden.streams.Pat.some((m) => m.text.includes("floor the party has not made out")), false, "Pat is sent no word of it");
+});
+
+// DEBT T252 (#1508, the lead's ruling V082): where a seen flyer lands stays the real column's, and the DM alone is told when it comes to stand on a floor players are not sent. The one hidden thing is a loft 5 feet up in a room
+// not revealed; the DM brings the flyer straight down from 10 feet to 5, which over bare ground is a hover 5 feet up (no floor within 5 feet under it) and over the loft is a landing on it. What a player is sent is the same in
+// both worlds (the flyer at the same place, no note), and the DM is told in the hidden world alone.
+test("a seen flyer that lands on a floor players are not sent is sent as one that hovers there, and only the DM is told", () => {
+  const res = twin({
+    players: ["Pat"],
+    setup(w) {
+      field(w, { q: 5, r: 0 });
+      w.must({ type: "spawn", monster: "animated-flying-sword", at: { q: 7, r: -1 }, name: "Wing" });
+      byName(w, "Wing").pos = { q: 7, r: -1, z: 10 };
+      w.putIn();
+    },
+    steps: [
+      { by: "dm", act: (w) => ({ type: "move", actor: byName(w, "Wing").id, to: { q: 7, r: -1, z: 5 } }) },
+      { by: "Pat", act: { type: "check", actor: "wizard", skill: "athletics" } },
+    ],
+  }, {
+    hide: (w) => {
+      w.state.map.levels.push({ id: "loft", name: "Loft", z: 5, tiles: { "7,-1": { t: "stone" } } });
       w.state.map.regions.push({ id: "loftroom", name: "Loft", level: "loft", hexes: ["7,-1"], revealed: false });
     },
     plain: () => {},
