@@ -1,7 +1,7 @@
 // Making creatures from templates and character sheets, and remaking one when its sheet changes
 // (engine.js).
 import { CONTENT, MONSTER_ACTIONS, SPELLS } from '../content/index.js';
-import { lintRecord } from '../content/schema.js';
+import { lintRecord, monsterCastIds } from '../content/schema.js';
 import { gridOf } from '../grid.js';
 import { ground, overlapAt } from '../space.js';
 import { xpFor } from '../rewards.js';
@@ -21,10 +21,37 @@ export function donned(s, e, ev) {
   for (const fx of [...effectsOf(s)]) if (fx.source === e.id && fx.feature && featOf(e, fx.feature)?.action?.unless === 'heavy') endEffect(s, ev, fx, `${e.name} donned Heavy armor`);
 }
 
+// A pack monster's spellcasting (DEBT M6, stage 1; docs/specs/ai-casting.md, "Monster spellcasting (M6), stage 1"): each group of a trait's `cast`
+// (content/schema.js) is a feature with `freeCast`, as a hero's Magic Initiate or Fey Touched is, so the one way a feature casts without a slot
+// (engine/casting.js with `via`; a Reaction spell by `freeReaction`, engine/rolls.js) casts the monster's spells too: at will, or a pool of uses
+// that a Long Rest gives back (rests.js, as any feature's), at the level the stat block says (`freeCast.level`). The ability is the creature's
+// `castAbil`, so its DC and attack bonus are 8 + Proficiency Bonus + the modifier and Proficiency Bonus + the modifier, which the linter holds
+// equal to the numbers the stat block prints. The feature takes the trait's id (one group) or `<trait id>-<n>` (schema.js, `monsterCastIds`).
+// { feats, castAbil } for a monster with a casting trait, or null.
+export function blockCasts(m) {
+  const feats = [];
+  let castAbil = null;
+  for (const t of Array.isArray(m?.traits) ? m.traits : []) {
+    const c = t?.cast;
+    if (!c || !Array.isArray(c.groups)) continue;
+    castAbil ??= c.ability;
+    const ids = monsterCastIds(t);
+    c.groups.forEach((g, i) => feats.push({
+      id: ids[i], name: t.name,
+      freeCast: { spells: [...g.spells], ...(g.atWill ? { atWill: true } : {}), ...(g.level ? { level: g.level } : {}), ...(g.self ? { self: true } : {}) },
+      ...(g.day ? { uses: { max: g.day, recharge: 'long' } } : {}),
+    }));
+  }
+  return feats.length ? { feats, castAbil } : null;
+}
+
 export function makeEntity(tpl, over = {}) {
   const t = structuredClone(tpl);
   // A creature made from a pack monster carries its own copy of the monster's actions.
   if (!t.actions && over.tpl && MONSTER_ACTIONS[over.tpl]) t.actions = structuredClone(MONSTER_ACTIONS[over.tpl]);
+  // And the features of its spellcasting, with the ability they use (above).
+  const casts = !t.feats && over.tpl && Object.hasOwn(CONTENT.monsters, over.tpl) ? blockCasts(CONTENT.monsters[over.tpl]) : null;
+  if (casts) { t.feats = casts.feats; t.castAbil ??= casts.castAbil; }
   if (over.pos && over.pos.z === undefined) over = { ...over, pos: { ...over.pos, z: 0 } };
   return {
     kind: 'npc', side: 'foe', owner: null, level: 0, size: 'medium', speeds: {}, senses: {}, saveProf: [], saveBonus: {}, skills: [], expertise: [], tools: [], skillBonus: {}, features: {}, attacks: [], spells: [],

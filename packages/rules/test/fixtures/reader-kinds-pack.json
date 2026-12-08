@@ -551,6 +551,41 @@
           ]
         },
         {
+          "id": "dusk-casting",
+          "name": "Dusk Casting",
+          "modifiers": [],
+          "cast": {
+            "ability": "cha",
+            "dc": 12,
+            "attack": 4,
+            "groups": [
+              {
+                "spells": [
+                  "light",
+                  "fire-bolt"
+                ],
+                "atWill": true
+              },
+              {
+                "spells": [
+                  "invisibility"
+                ],
+                "day": 1,
+                "self": true
+              },
+              {
+                "spells": [
+                  "fly",
+                  "lightning-bolt"
+                ],
+                "day": 2,
+                "level": 4
+              }
+            ]
+          },
+          "text": "It casts a few spells with Charisma: two cantrips at will, Invisibility on itself once a day, and Fly or Lightning Bolt twice a day between them, at level 4."
+        },
+        {
           "id": "borrowed-craft",
           "name": "Borrowed Craft",
           "text": "Casting numbers it never uses.",

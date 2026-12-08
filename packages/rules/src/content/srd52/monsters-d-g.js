@@ -1487,7 +1487,7 @@ export const monsters = [
     ],
     tier: "auto",
     checked: true,
-    text: "A winged stone ambusher that stays still among statues.",
+    text: "A winged stone elemental that claws twice a turn. It provokes no Opportunity Attack when it flies out of an enemy's reach.",
   },
   {
     id: "gelatinous-cube",

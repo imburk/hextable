@@ -21,7 +21,7 @@
 // weapons, armour, objects and subclasses (task B13, three parts; docs/specs/homebrew-subclasses.md, stage B3).
 import { SPELL_HIT_WITH, SIZES, ABILITIES, ACTION_TIMES, AREA_SHAPES, ARMOUR_CATEGORIES, BONUS_ACTS, BRANCHES, CAST_TIMES, CHOICES, CONDITIONS, CREATURE_TYPES, AFFLICTIONS, STONE_SHAPES, RESIZES, WATERS, WARDS, COMMANDS, CURSES, DAMAGE_TYPES, FEAT_CATEGORIES, FEAT_FEATURES,
   GRANTS, HOOKS, ITEM_CATEGORIES, ITEM_VARIANTS, OPS, RARITIES, REACTION_TRIGGERS, REMAINS, SCHOOLS, SKILLS, SPELL_KINDS, SPELL_ROLLS, STEPS, SUMMON_ENDS, SUMMON_KINDS, SUMMON_ONE, SUMMON_TURNS,
-  TIERS, WEAPON_PROPERTIES, WEAR, WEAR_ONE, MASTERIES, OBJECT_BLOCKS, OBJECT_KINDS, TRIGGERS, USE_TIMES, HP_TAG, WITHIN_TAG, withinOk, isDuration, lintEntry, isDice, diceWhy } from './schema.js';
+  TIERS, WEAPON_PROPERTIES, WEAR, WEAR_ONE, MASTERIES, OBJECT_BLOCKS, OBJECT_KINDS, TRIGGERS, USE_TIMES, HP_TAG, WITHIN_TAG, withinOk, isDuration, lintEntry, isDice, diceWhy, MONSTER_CAST_KEYS, MONSTER_CAST_GROUP_KEYS } from './schema.js';
 // index.js first: it loads effects.js whole (effects.js reached first would meet a cycle through durations.js).
 import { CONTENT } from './index.js';
 import { actionProfile, aimable, BENEFICIAL_CONDITIONS, spellKinds, spellRoll, WORK } from '../effects.js';
@@ -2148,7 +2148,7 @@ export const MONSTER_FIELDS = {
   abilities: 'fAbilities', initiative: 'fInitiative', saves: 'fSaves', skills: 'fSkills', senses: 'fSenses', resist: 'fResist', vulnerable: 'fVulnerable', immune: 'fImmune',
   conditionImmune: 'fConditionImmune', languages: 'fLanguages', mount: 'fMount', traits: 'fTraits', actions: 'fActions', legendary: 'fLegendary', tier: 'fTier', checked: 'fChecked', text: 'skip',
 };
-export const TRAIT_FIELDS = { id: 'skip', name: 'skip', text: 'skip', modifiers: 'modifiers', reaction: 'reaction', dragFree: 'dragFree', flyby: 'flyby' };
+export const TRAIT_FIELDS = { id: 'skip', name: 'skip', text: 'skip', modifiers: 'modifiers', reaction: 'reaction', dragFree: 'dragFree', flyby: 'flyby', cast: 'cast' };
 export const ACTION_FIELDS = { id: 'skip', name: 'skip', text: 'skip', time: 'head', target: 'aim', effects: 'steps', uses: 'limits', recharge: 'limits', multiattack: 'multi' };
 export const CREATURE_FIELDS = ['count', 'repeat', 'within', 'reach', 'range', 'types', 'dead'];
 export const AREA_FIELDS = ['shape', 'size', 'range', 'width', 'height', 'exceptCaster', 'types', 'choose', 'count', 'placed', 'space', 'path', 'ring'];
@@ -2388,11 +2388,12 @@ class MonsterReading extends Reading {
     const name = typeof t.name === 'string' && t.name.trim() ? qt(t.name, 60) : '(no name)';
     const mods = Array.isArray(t.modifiers) ? t.modifiers : null;
     if (!mods) this.bad(`${at} has no list of modifiers (it may be empty).`);
-    const runs = (mods?.length ?? 0) > 0 || t.reaction !== undefined || t.dragFree === true || t.flyby === true || Object.hasOwn(TRAIT_ID_WORDS, t.id);
+    const runs = (mods?.length ?? 0) > 0 || t.reaction !== undefined || t.cast !== undefined || t.dragFree === true || t.flyby === true || Object.hasOwn(TRAIT_ID_WORDS, t.id);
     this.line(`Trait ${name}: ${runs ? 'the engine runs this.' : 'text only. The engine does nothing with it; the DM runs it.'}`);
     if (!runs) { this.textOnly++; this.dm(`The trait ${name}: text only.`); }
     (mods ?? []).forEach((m, j) => this.traitMod(m, `${at}.modifiers.${j}`));
     if (t.reaction !== undefined) this.traitReaction(t.reaction, `${at}.reaction`);
+    if (t.cast !== undefined) this.traitCast(t.cast, `${at}.cast`);
     if (Object.hasOwn(TRAIT_ID_WORDS, t.id)) this.line(TRAIT_ID_WORDS[t.id], 1);
     if (t.dragFree === true) this.line('Moving a creature it is grappling costs it no extra movement: the engine adds no extra feet when it drags what it holds.', 1);
     if (t.flyby === true) this.line('It provokes no Opportunity Attack when it moves out of an enemy\'s reach: the engine offers none, whether it walks or flies.', 1);
@@ -2415,6 +2416,30 @@ class MonsterReading extends Reading {
       this.line(`The engine never reads ${HOOK_WORDS[m.on]} from a trait, so this changes nothing.`, 2);
       this.dm(`The modifier at ${at}: the engine does not read this hook from a trait.`);
     }
+  }
+  // `cast` (DEBT M6, stage 1): the spells the trait casts, each group a feature with `freeCast` on the creature (engine/sheets.js, `blockCasts`).
+  traitCast(c, at) {
+    if (!isObj(c)) return this.bad(`${at} is not a spellcasting.`);
+    this.odd(c, MONSTER_CAST_KEYS, 'The spellcasting');
+    const ab = ABILITY_WORDS[c.ability];
+    if (!ab) this.bad(`${at}.ability is not an ability.`);
+    if (isInt(c.dc)) this.num(`${at}.dc`, c.dc, 'save DC');
+    if (isInt(c.attack)) this.num(`${at}.attack`, c.attack, 'to hit');
+    const nums = [isInt(c.dc) ? `spell save DC ${c.dc}` : null, isInt(c.attack) ? `spell attack bonus +${c.attack}` : null].filter(Boolean);
+    this.line(`It casts spells, with no spell slots, using ${ab ?? 'an unreadable ability'} as its spellcasting ability${nums.length ? ` (${nums.join(', ')})` : ''}. The engine works its DC and attack bonus out from that ability and its Proficiency Bonus, and the checker holds them equal to the numbers given. A cast by the DM need name only what is cast: the engine finds the group below that lists it.`, 1);
+    const gs = Array.isArray(c.groups) ? c.groups : [];
+    if (!gs.length) this.bad(`${at}.groups is not a list of groups.`);
+    gs.forEach((g, i) => {
+      const gat = `${at}.groups.${i}`;
+      if (!isObj(g)) return this.bad(`${gat} is not a group of spells.`);
+      this.odd(g, MONSTER_CAST_GROUP_KEYS, 'The group');
+      const names = list((Array.isArray(g.spells) ? g.spells : []).slice(0, 12).map((x) => nameOf('spells', x)), 'and');
+      if (isInt(g.day)) this.num(`${gat}.day`, g.day, 'uses a day');
+      if (isInt(g.level)) this.num(`${gat}.level`, g.level, 'spell level');
+      const how = g.atWill === true ? 'At will (nothing is spent)' : isInt(g.day) ? `${g.day} a day${Array.isArray(g.spells) && g.spells.length > 1 ? ' between them' : ''}, back on a Long Rest` : 'Neither at will nor so many a day';
+      this.line(`${how}: ${names || '(no spells)'}${isInt(g.level) ? `, cast at level ${g.level} (as from a slot of that level)` : ', at its own level and never higher'}${g.self === true ? ', on itself only' : ''}.`, 2);
+    });
+    this.line('A spell that takes longer than a turn to cast cannot be cast in a fight, and a Reaction spell (Counterspell, Shield) is cast only by the creature\'s standing instruction for it, which starts at "never".', 2);
   }
   traitReaction(r, at) {
     if (!isObj(r)) return this.bad(`${at} is not a reaction.`);

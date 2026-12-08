@@ -1891,7 +1891,15 @@ function lintMonster(e, say, baked = false) {
     // `masterHeal: { within }` (#464, C9c; the Otherworldly Steed's Life Bond): when its master regains Hit Points from a spell
     // of level 1 or higher while within `within` feet of it, it regains the same number (engine/rolls.js, heal).
     if (t.masterHeal !== undefined && !(t.masterHeal && Object.keys(t.masterHeal).length === 1 && isInt(t.masterHeal.within) && t.masterHeal.within > 0 && t.masterHeal.within <= 120 && t.masterHeal.within % 5 === 0)) sub('masterHeal is { within: feet }');
+    // `cast` (DEBT M6, stage 1; docs/specs/ai-casting.md, "Monster spellcasting (M6), stage 1"): the trait casts spells from the stat block.
+    if (t.cast !== undefined) for (const m of monsterCastProblems(t.cast, e)) sub(m);
   }
+  // A creature has one spellcasting ability (`castAbil`): every trait that casts names the same one, as the SRD's "using the same spellcasting ability as Spellcasting" does.
+  const castAbils = new Set((e.traits ?? []).filter((t) => isObj(t?.cast) && ABILITIES.includes(t.cast.ability)).map((t) => t.cast.ability));
+  if (castAbils.size > 1) say('every trait that casts spells uses the same spellcasting ability');
+  // The features the engine makes of them (engine/sheets.js, `blockCasts`) take the trait's id, or the trait's id and a number: no two may meet, nor meet a trait's own id.
+  const castIds = (e.traits ?? []).flatMap((t) => (isObj(t?.cast) && Array.isArray(t.cast.groups) ? monsterCastIds(t) : []));
+  if (new Set(castIds).size !== castIds.length || castIds.some((id) => (e.traits ?? []).some((t) => t?.id === id && !(isObj(t.cast) && Array.isArray(t.cast.groups) && t.cast.groups.length === 1)))) say('the casting traits\' groups take the ids <trait id> or <trait id>-<n>: they may not meet one another or another trait\'s id');
   if (seenCounter(e.actions)) say('a `counter` step is for a spell cast as a Reaction to a spell being cast');
   if (e.conditionImmune !== undefined && !(allOf(CONDITIONS)(e.conditionImmune) && e.conditionImmune.length > 0)) say('conditionImmune must be a list of conditions');
   if (!Array.isArray(e.actions) || !e.actions.length) say('needs one or more actions');
@@ -2019,6 +2027,46 @@ function lintLegendary(e, say) {
 }
 // How often an action can be used: `recharge: [min, 6]` (rolled at the start of each of its turns
 // once spent) or `uses: { per: 'day', n }`. `time: 'bonus'` makes it a Bonus Action.
+// ----- a monster's spellcasting (DEBT M6, stage 1; docs/specs/ai-casting.md, "Monster spellcasting (M6), stage 1") -----
+// A trait's `cast`: { ability, dc?, attack?, groups: [group, ...] }. `ability` is the stat block's spellcasting ability; `dc` and `attack` are
+// its printed spell save DC and spell attack bonus, which must be what the engine works out from the ability (8 + Proficiency Bonus + the
+// modifier, and Proficiency Bonus + the modifier), for the engine reads them that way everywhere a spell of the creature asks (engine/shared.js,
+// `spellStats`). A group is one line of the stat block's list, cast as a hero's feature with `freeCast` casts: { spells, atWill } (no uses), or
+// { spells, day } (a pool of `day` uses shared by its spells, back on a Long Rest: "2/Day Each" is one group for each spell), with `level`
+// (the "level 7 version": cast as from a slot of that level) and `self` (on the caster only).
+export const MONSTER_CAST_KEYS = ['ability', 'dc', 'attack', 'groups'];
+export const MONSTER_CAST_GROUP_KEYS = ['spells', 'atWill', 'day', 'level', 'self'];
+export const MONSTER_CAST_LIMITS = Object.freeze({ groups: 12, spells: 12, day: 6 });
+// The ids the engine gives the features made of a casting trait's groups: the trait's own for one group, else `<trait id>-<n>`.
+export const monsterCastIds = (t) => (t.cast.groups.length === 1 ? [t.id] : t.cast.groups.map((_, i) => `${t.id}-${i + 1}`));
+function monsterCastProblems(c, e) {
+  if (!isObj(c)) return ['cast is { ability, dc?, attack?, groups }'];
+  const out = [], lim = MONSTER_CAST_LIMITS;
+  for (const k of Object.keys(c)) if (!MONSTER_CAST_KEYS.includes(k)) out.push(`cast has no "${String(k).slice(0, 30)}"`);
+  if (!ABILITIES.includes(c.ability)) out.push(`cast.ability is the spellcasting ability (${ABILITIES.join(', ')})`);
+  else if (isInt(e?.pb) && isInt(e?.abilities?.[c.ability])) {
+    const m = e.pb + Math.floor((e.abilities[c.ability] - 10) / 2);
+    if (c.dc !== undefined && c.dc !== 8 + m) out.push(`cast.dc ${c.dc} is not 8 + Proficiency Bonus + the ${c.ability} modifier (${8 + m}), which is the DC the engine uses: a stat block whose printed DC differs is not entered this way (DEBT M6)`);
+    if (c.attack !== undefined && c.attack !== m) out.push(`cast.attack ${c.attack} is not Proficiency Bonus + the ${c.ability} modifier (${m}), which is the bonus the engine uses: a stat block whose printed bonus differs is not entered this way (DEBT M6)`);
+  }
+  if (c.dc !== undefined && !(isInt(c.dc) && c.dc >= 1 && c.dc <= 40)) out.push('cast.dc is the stat block\'s spell save DC, a whole number');
+  if (c.attack !== undefined && !(isInt(c.attack) && c.attack >= -10 && c.attack <= 30)) out.push('cast.attack is the stat block\'s spell attack bonus, a whole number');
+  if (!(Array.isArray(c.groups) && c.groups.length >= 1 && c.groups.length <= lim.groups)) { out.push(`cast.groups is a list of 1 to ${lim.groups} groups`); return out; }
+  const seen = new Set();
+  c.groups.forEach((g, i) => {
+    const at = `cast.groups[${i}]`;
+    if (!isObj(g)) return out.push(`${at} is { spells, atWill or day, level?, self? }`);
+    for (const k of Object.keys(g)) if (!MONSTER_CAST_GROUP_KEYS.includes(k)) out.push(`${at} has no "${String(k).slice(0, 30)}"`);
+    if (!(Array.isArray(g.spells) && g.spells.length >= 1 && g.spells.length <= lim.spells && g.spells.every((id) => typeof id === 'string' && ID.test(id)) && new Set(g.spells).size === g.spells.length)) out.push(`${at}.spells lists 1 to ${lim.spells} spell ids, each once`);
+    else for (const id of g.spells) { if (seen.has(id)) out.push(`${at}: "${id}" is in two groups of the trait`); seen.add(id); }
+    if ((g.atWill !== undefined) === (g.day !== undefined)) out.push(`${at} is at will (atWill: true) or so many a day (day), one of the two`);
+    if (g.atWill !== undefined && g.atWill !== true) out.push(`${at}.atWill is true or left out`);
+    if (g.day !== undefined && !(isInt(g.day) && g.day >= 1 && g.day <= lim.day)) out.push(`${at}.day is how many a day, 1 to ${lim.day}`);
+    if (g.level !== undefined && !(isInt(g.level) && g.level >= 1 && g.level <= 9)) out.push(`${at}.level is the level it is cast at, 1 to 9`);
+    if (g.self !== undefined && g.self !== true) out.push(`${at}.self is true or left out`);
+  });
+  return out;
+}
 function lintUses(a, say) {
   if (a.time !== undefined && !['action', 'bonus'].includes(a.time)) say('time must be "action" or "bonus"');
   if (a.recharge !== undefined && !(Array.isArray(a.recharge) && a.recharge.length === 2 && isInt(a.recharge[0]) && a.recharge[0] >= 2 && a.recharge[0] <= 6 && a.recharge[1] === 6)) say('recharge must be [min, 6] with min 2 to 6');
@@ -3711,6 +3759,27 @@ function lintPackCore(doc, opts) {
       }
     }
   }
+  // A monster's casting trait (DEBT M6, stage 1) names spells of the pack or the SRD; a group's `level` is for a spell of level 1 or more and no lower
+  // than its own; a spell that asks for a save needs the stat block's DC, and one that makes an attack roll its attack bonus (SRD "Spellcasting": the
+  // stat block gives each "if any spells require" it).
+  for (const m of Array.isArray(monsters) ? monsters : []) {
+    for (const t of isObj(m) && Array.isArray(m.traits) ? m.traits : []) {
+      const c = isObj(t) ? t.cast : undefined;
+      if (!isObj(c) || !Array.isArray(c.groups)) continue;
+      const say = (x) => problems.push(`monsters/${shortId(m)}: trait ${t.id}: ${x}`);
+      for (const g of c.groups) for (const id of isObj(g) && Array.isArray(g.spells) ? g.spells : []) {
+        if (typeof id !== 'string' || !ID.test(id)) continue;
+        const sd = speciesCtx.spell(id);
+        if (sd === null) { say(`"${id}" is not a spell of the SRD or of this pack`); continue; }
+        if (!isObj(sd)) continue;
+        if (g.level !== undefined && isInt(sd.level) && (sd.level === 0 || sd.level > g.level)) say(sd.level === 0 ? `a group's level is for spells of level 1 or more: "${id}" is a cantrip` : `a group's level ${g.level} is lower than the level of "${id}" (${sd.level})`);
+        let save = false, roll = false;
+        walkSteps(sd.effects, (st) => { if (st && typeof st === 'object') { if ('save' in st) save = true; if ('attack' in st && st.kind === 'spell') roll = true; } });
+        if (save && c.dc === undefined) say(`"${id}" asks for a saving throw: give the stat block's spell save DC (cast.dc)`);
+        if (roll && c.attack === undefined) say(`"${id}" makes a spell attack roll: give the stat block's spell attack bonus (cast.attack)`);
+      }
+    }
+  }
   // A feat's spell lists are classes of the pack.
   const classIds = new Set(classes.map((c) => c.id));
   for (const ft of feats ?? []) for (const l of ft.spellPick?.lists ?? []) if (!classIds.has(l)) problems.push(`feats/${ft.id}: spell list "${l}" is not a class of the pack`);
@@ -4238,7 +4307,9 @@ const SHAPES = {
   legendaryMove: { what: 'a legendary move', keys: LEGENDARY_MOVE_KEYS },
   legendaryResistance: { what: 'Legendary Resistance', keys: ['day'] },
   legendaryLair: { what: 'the lair numbers', keys: ['uses', 'resistance', 'xp'] },
-  trait: { what: 'a trait', keys: ['id', 'name', 'text', 'modifiers', 'reaction', 'dragFree', 'flyby'] },
+  trait: { what: 'a trait', keys: ['id', 'name', 'text', 'modifiers', 'reaction', 'dragFree', 'flyby', 'cast'] },
+  monsterCast: { what: 'a monster\'s spellcasting', keys: MONSTER_CAST_KEYS },
+  monsterCastGroup: { what: 'a group of a monster\'s spells', keys: MONSTER_CAST_GROUP_KEYS },
   action: { what: 'an action', keys: ['id', 'name', 'text', 'time', 'target', 'effects', 'uses', 'recharge', 'multiattack'] },
   uses: { what: 'uses', keys: ['per', 'n'] },
   attackEntry: { what: 'a multiattack entry', keys: ['action', 'times'] },
@@ -4313,7 +4384,8 @@ const CHILD = {
   modifier: { value: 'value', scope: 'scope' },
   value: { byLevel: 'levelMap' },
   higher: { level: 'levelMap', targets: 'levelMap', slot: 'slot', range: 'levelMap', duration: 'durationMap' },
-  trait: { modifiers: 'modifier[]', reaction: 'reaction' },
+  trait: { modifiers: 'modifier[]', reaction: 'reaction', cast: 'monsterCast' },
+  monsterCast: { groups: 'monsterCastGroup[]' },
   action: { target: 'target', effects: 'steps', uses: 'uses', multiattack: 'multiattack' },
   state: { light: 'light' },
   trigger: { effects: 'steps' }, use: { check: 'check', effects: 'steps' }, activate: { effects: 'steps' },
@@ -4421,7 +4493,9 @@ export const HOMEBREW_RANGES = Object.freeze({
   'objects.push': [5, 20],      // the feet a spell pushes loose objects (Thunderwave: 10; the ceiling is twice that)
   'objects.hp': [1, 67],      // an object's Hit Points (the SRD's Object Hit Points table tops out at 27 for a Large object; the ceiling is 2.5 times that)
   // legendary actions (docs/specs/legendary.md, Decision 1); `lair.xp` is about twice the SRD's largest (41,000)
-  'legendary.uses': [1, 5], 'options.cost': [1, 3], 'resistance.day': [1, 10], 'lair.uses': [1, 5], 'lair.resistance': [1, 10], 'lair.xp': [0, 100000],
+  // a monster's spellcasting (DEBT M6, stage 1): its DC and attack bonus (the Archmage's DC 17; the SRD's highest DC is 24), uses a day (the Archmage's 3) and the level a group casts at
+  'cast.dc': [5, 30], 'cast.attack': [-5, 20], 'groups.day': [1, 6], 'groups.level': [1, 9],
+  'legendary.uses': [1, 5],  'options.cost': [1, 3], 'resistance.day': [1, 10], 'lair.uses': [1, 5], 'lair.resistance': [1, 10], 'lair.xp': [0, 100000],
   // an imbue step (docs/specs/on-hit.md, Decision 8): a magic bonus, a bonus to attack rolls, and the levels and slot levels they are given by
   'grant.count': [1, 20], 'noCast.every': [1, 60], 'imbue.plus': [1, 3], 'imbue.uses': [1, 100], 'imbue.attackAdd': [-5, 10], 'imbue.min': [-5, 10], 'attackAdd.min': [-5, 10], 'bySlot.*': [1, 3],
   // spells
@@ -4475,7 +4549,7 @@ const COIN_GP = { CP: 0.01, SP: 0.1, EP: 0.5, GP: 1, PP: 10 };
 // The length a list may have, by the name of the object that holds it and its key (`*.step` for any owner). About twice the
 // SRD's longest (and never under 8 for a short list); a list with no ceiling is refused. Lists in a feature's grants take GRANTS_LEN.
 export const HOMEBREW_LENGTHS = Object.freeze({
-  '*.step': 20, 'imbue.weapons': 20, 'imbue.types': 14, '*.blocks': 2, 'area.types': 14, 'creature.types': 14, 'freeCast.forms': 20, 'formOf.forms': 20, 'freeCast.spells': 30, 'freeCast.types': 14, 'freeCast.ends': 2, 'monsters.action': 10, 'monsters.trait': 20, 'monsters.reaction': 4, 'legendary.options': 8, 'options.use': 3, 'action.multiattack': 6, 'multiattack.or': 6, 'multiattack.action': 8, 'or.action': 8,
+  '*.step': 20, 'imbue.weapons': 20, 'imbue.types': 14, '*.blocks': 2, 'area.types': 14, 'creature.types': 14, 'freeCast.forms': 20, 'formOf.forms': 20, 'freeCast.spells': 30, 'freeCast.types': 14, 'freeCast.ends': 2, 'monsters.action': 10, 'monsters.trait': 20, 'monsters.reaction': 4, 'cast.groups': 12, 'groups.spells': 12, 'legendary.options': 8, 'options.use': 3, 'action.multiattack': 6, 'multiattack.or': 6, 'multiattack.action': 8, 'or.action': 8,
   'abilities.any': 6, 'action.recharge': 2, 'attune.by': 8, 'aura.modifier': 8, 'base.armour': 20, 'base.weapon': 20, 'bond.ends': 2, 'choice.from': 24, 'creature.range': 2,
   'grants.conditionImmune': 14, 'grants.modifier': 8, 'grants.resist': 13, 'grants.speeds': 3, 'increase.from': 6, 'items.activate': 10, 'items.properties': 9, 'modifier.types': 14,
   'modifier.when': 8, 'modifier.from': 14, 'monsters.conditionImmune': 14, 'monsters.immune': 13, 'monsters.languages': 10, 'monsters.resist': 13, 'monsters.vulnerable': 13, 'objects.trigger': 6,
@@ -4807,7 +4881,9 @@ export const HOMEBREW_TYPES = Object.freeze({
   legendaryMove: { speed: 's', mode: 's', provokes: 'b', after: 'b' },
   legendaryResistance: { day: 'i' },
   legendaryLair: { uses: 'i', resistance: 'i', xp: 'i' },
-  trait: { id: 'id', name: 's', text: 's', modifiers: 'a', reaction: 'o', dragFree: 'b', flyby: 'b' },
+  trait: { id: 'id', name: 's', text: 's', modifiers: 'a', reaction: 'o', dragFree: 'b', flyby: 'b', cast: 'o' },
+  monsterCast: { ability: 's', dc: 'i', attack: 'i', groups: 'a' },
+  monsterCastGroup: { spells: 'id[]', atWill: 't', day: 'i', level: 'i', self: 't' },
   action: { id: 'id', name: 's', text: 's', time: 's', target: 'o', effects: 'a', uses: 'o', recharge: 'i[]', multiattack: 'a|o' },
   uses: { per: 's', n: 'i' },
   attackEntry: { action: 's|s[]', times: 'i' },
@@ -4838,7 +4914,7 @@ export const HOMEBREW_TYPES = Object.freeze({
   grants: { modifiers: 'a', aura: 'o', abilityBonus: 'o', setAbility: 'o', senses: 'o', senseRange: 'o', speeds: 'o|s[]', resist: 's[]', conditionImmune: 's[]', armouredAc: 'i', bareAc: 'i', rangedAttack: 'i', spells: 's[]', bonusActs: 's[]', saves: 's|s[]' },
   aura: { range: 'i|o', modifiers: 'a', immune: 's[]' },
   speedMap: { '*': 'i' }, senseMap: { '*': 'i' }, skillMap: { '*': 'i' }, saveMap: { '*': 'i' }, abilityMap: { '*': 'i' }, levelMap: { '*': 'i|d' }, durationMap: { '*': 's' },
-  states: { '*': 'o' }, 'trait[]': { '*': 'o' }, 'phase[]': { '*': 'o' }, 'legendaryOption[]': { '*': 'o' }, 'action[]': { '*': 'o' }, 'modifier[]': { '*': 'o' }, 'trigger[]': { '*': 'o' }, 'use[]': { '*': 'o' }, 'activate[]': { '*': 'o' }, 'attackEntry[]': { '*': 'o' }, 'feature[]': { '*': 'o' }, 'option[]': { '*': 'o' }, 'speciesFeature[]': { '*': 'o' }, 'speciesOption[]': { '*': 'o' }, 'lineageOption[]': { '*': 'o' },
+  states: { '*': 'o' }, 'trait[]': { '*': 'o' }, 'monsterCastGroup[]': { '*': 'o' }, 'phase[]': { '*': 'o' }, 'legendaryOption[]': { '*': 'o' }, 'action[]': { '*': 'o' }, 'modifier[]': { '*': 'o' }, 'trigger[]': { '*': 'o' }, 'use[]': { '*': 'o' }, 'activate[]': { '*': 'o' }, 'attackEntry[]': { '*': 'o' }, 'feature[]': { '*': 'o' }, 'option[]': { '*': 'o' }, 'speciesFeature[]': { '*': 'o' }, 'speciesOption[]': { '*': 'o' }, 'lineageOption[]': { '*': 'o' },
   'step.attack': { attack: 's', kind: 's', bonus: 'i', advantageIf: 's[]', onHit: 'a', onMiss: 'a' },
   'step.save': { save: 's', dc: 'i', around: 'i', half: 'b', advantageIf: 's[]', types: 'o', onFail: 'a', onSuccess: 'a' },
   'step.damage': { damage: 'd', type: 's', times: 'i|d', onZero: 'a', onKill: 'a', withHit: 'b' },

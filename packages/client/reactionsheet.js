@@ -4,12 +4,20 @@
 // `reactionsOf`, and a change is sent as { type: 'reactions', actor, set: { id: when } }.
 import { reactionsOf, instruction, defaultOf, WHEN, canReact, INSPIRATION } from './shared/reactions.js';
 import { inFight } from './shared/engine.js';
+import { hitChoicesOf, hitInstruction } from './shared/hitchoices.js';
 import { RESISTANCE, INSTRUCTION, resistLeft, resistMax, lairShowHtml, isLegendary, countsText } from './legendary.js';
 import { esc } from './esc.js';
 
 export const TRIGGER = { leave: 'when a creature leaves its reach', hit: 'when it is hit by an attack', targeted: 'when a spell targets it', cast: 'when a creature it can see casts a spell', damaged: 'when a creature damages it',
   familiarDamaged: 'when its familiar takes damage: Resistance to it', attacks: 'when a creature under its effect makes an attack' };
 const COST = { attack: 'Costs only the Reaction.', spell: 'Spends a spell slot.', feature: '', trait: '' };
+
+// What a Reaction spell costs. A monster casts it through the line of its Spellcasting that lists it (#1519; #1522): no slot, a use of that line, or nothing when it is at will.
+function costOf(e, r) {
+  const f = r.kind === 'spell' && e.kind !== 'pc' ? (e.feats ?? []).find((x) => x.freeCast?.spells?.includes(r.id)) : null;
+  if (!f) return COST[r.kind];
+  return f.freeCast.atWill ? 'No spell slot: at will.' : `Spends a use of ${f.name}, no spell slot (${e.uses?.[f.id] ?? 0} of ${f.uses?.max ?? '?'} left).`;
+}
 
 // What was set for this creature: the DM is sent it on the creature, a player in `S.reactions`.
 const setFor = (S, e) => e.reactions ?? S.reactions?.[e.id] ?? {};
@@ -21,6 +29,14 @@ export function reactionRows(S, e) {
   return reactionsOf(e).map((r) => ({ ...r, now: instruction(at, r, S), dflt: defaultOf(r, S, e) }));
 }
 
+// The choices after a hit (Divine Smite; rules hitchoices.js): the DM is sent them on the creature as `hitChoices`, a player inside `S.reactions` with the reactions.
+// Each has the engine's own default (`ask` for a creature a player runs, else `never`), worked out by `hitInstruction` from the creature as the view has it.
+const HIT_WHEN = { ask: 'Ask me', crit: 'Only on a critical hit', always: 'Always, when it fits', never: 'Never' };
+export function hitRows(S, e) {
+  const set = e.hitChoices ?? S.reactions?.[e.id] ?? {}, at = { ...e, hitChoices: set };
+  return hitChoicesOf(e).map((c) => ({ ...c, now: hitInstruction(S, at, c), dflt: hitInstruction(S, { ...e, hitChoices: {} }, c) }));
+}
+
 // What a `free` instruction waits for (#230): not a trigger of a Reaction, a moment of the fight.
 const FREE_ON = { initiative: 'when you roll Initiative', reroll: 'when you fail a saving throw', damagingHit: 'when your hit deals damage (in a fight)' };       // damagingHit: a species' rider (Fire's Burn, Frost's Chill, Hill's Tumble; T122 (7))
 
@@ -28,13 +44,13 @@ const FREE_ON = { initiative: 'when you roll Initiative', reroll: 'when you fail
 // The `free` instructions (Persistent Rage, Uncanny Metabolism, Indomitable, Disciplined Survivor) are not Reactions: they are listed apart, under their own heading,
 // and say that they do nothing until set to Always.
 export function reactionsHtml(S, e, { panel = false, dm = false } = {}) {
-  const rows = reactionRows(S, e);
-  if (!rows.length) return '';
+  const rows = reactionRows(S, e), hits = hitRows(S, e);
+  if (!rows.length && !hits.length) return '';
   const fight = !!S.encounter && inFight(S, e.id), pre = panel ? 'ap-' : '';
   const lr = rows.find((r) => r.id === RESISTANCE), hi = rows.find((r) => r.id === INSPIRATION), real = rows.filter((r) => r.kind !== 'free'), free = rows.filter((r) => r.kind === 'free' && r.id !== RESISTANCE && r.id !== INSPIRATION);
   const status = fight && real.length ? `<p class="note rx-status" data-rx-status="${e.reactionUsed ? 'spent' : 'ready'}">Reaction this round: <b>${e.reactionUsed ? 'spent' : canReact(e) ? 'ready' : 'not available'}</b></p>` : '';
   const row = (r) => `<div class="rx${r.kind === 'free' ? ' rx-free' : ''}" data-rx="${esc(r.id)}">
-      <label for="${pre}rx-${esc(r.id)}"><b>${esc(r.name)}</b><small>${esc((r.kind === 'free' ? [FREE_ON[r.on] ?? '', r.now === 'always' ? 'Spends a use when it applies.' : 'Does nothing until set to Always.'] : [TRIGGER[r.on] ?? '', COST[r.kind]]).filter(Boolean).join(' · '))}</small></label>
+      <label for="${pre}rx-${esc(r.id)}"><b>${esc(r.name)}</b><small>${esc((r.kind === 'free' ? [FREE_ON[r.on] ?? '', r.now === 'always' ? 'Spends a use when it applies.' : 'Does nothing until set to Always.'] : [TRIGGER[r.on] ?? '', costOf(e, r)]).filter(Boolean).join(' · '))}</small></label>
       <select id="${pre}rx-${esc(r.id)}" data-rx-set="${esc(r.id)}">${r.options.map((o) => `<option value="${o}"${o === r.now ? ' selected' : ''}>${esc(WHEN[o] ?? o)}${o === r.dflt ? ' (default)' : ''}</option>`).join('')}</select>
     </div>`;
   const apart = free.length ? `<section class="rx-group" data-rx-group="free"><h4 class="rx-head">Chosen in advance, not Reactions</h4>
@@ -47,7 +63,11 @@ export function reactionsHtml(S, e, { panel = false, dm = false } = {}) {
   // Heroic Inspiration (#1312): not a Reaction and not set to Always to work; Ask is the default for a creature a player runs. Its own words.
   const hiRow = (r) => `<div class="rx rx-free" data-rx="${esc(r.id)}"><label for="${pre}rx-${esc(r.id)}"><b>${esc(r.name)}</b><small>${esc('Reroll a d20 of an attack roll, a saving throw or an ability check right after rolling it. Costs no Reaction.')}</small></label>
       <select id="${pre}rx-${esc(r.id)}" data-rx-set="${esc(r.id)}">${r.options.map((o) => `<option value="${o}"${o === r.now ? ' selected' : ''}>${esc(o === 'always' ? 'Always, when the roll would fail' : o === 'ask' ? 'Ask me' : WHEN[o] ?? o)}${o === r.dflt ? ' (default)' : ''}</option>`).join('')}</select></div>`;
-  const body = real.map(row).join('') + (hi ? hiRow(hi) : '');
+  // After a hit: a spell cast right after the attack lands, as a Bonus Action. Sent as `hitChoices`, not `reactions`.
+  const hitRow = (r) => `<div class="rx" data-hit="${esc(r.id)}"><label for="${pre}hit-${esc(r.id)}"><b>${esc(r.name)}</b><small>${esc('when your attack hits: a Bonus Action, and it spends a spell slot or the free use of its feature')}</small></label>
+      <select id="${pre}hit-${esc(r.id)}" data-hit-set="${esc(r.id)}">${r.options.map((o) => `<option value="${o}"${o === r.now ? ' selected' : ''}>${esc(HIT_WHEN[o] ?? o)}${o === r.dflt ? ' (default)' : ''}</option>`).join('')}</select></div>`;
+  const after = hits.length ? `<section class="rx-group" data-rx-group="hit">${hits.map(hitRow).join('')}</section>` : '';
+  const body = real.map(row).join('') + (hi ? hiRow(hi) : '') + after;
   if (panel) return `<section id="ap-rx">${status}${body}${apart}${legend}</section>`;
   return `<section id="sheet-reactions"><h3>Reactions</h3>${status}${body}${apart}${legend}<p class="note">Standing instructions: the engine follows them when the moment comes, even on someone else's turn. Only you and the DM see them.</p></section>`;
 }
@@ -55,5 +75,6 @@ export function reactionsHtml(S, e, { panel = false, dm = false } = {}) {
 export function bindReactions(root, e, act) {
   for (const c of root.querySelectorAll('[data-lg-set]')) c.onchange = () => act({ type: 'legendarySet', actor: e.id, set: { [c.dataset.lgSet]: c.checked } });
   for (const sel of root.querySelectorAll('[data-lg-self]')) sel.onchange = () => act({ type: 'legendarySet', actor: e.id, set: { self: sel.value === 'self' } });
+  for (const sel of root.querySelectorAll('[data-hit-set]')) sel.onchange = () => act({ type: 'hitChoices', actor: e.id, set: { [sel.dataset.hitSet]: sel.value } });
   for (const sel of root.querySelectorAll('[data-rx-set]')) sel.onchange = () => act({ type: 'reactions', actor: e.id, set: { [sel.dataset.rxSet]: sel.value } });
 }

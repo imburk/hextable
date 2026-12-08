@@ -1634,6 +1634,14 @@ function imbueFor(s, e, sp, a, targets, ctx) {
   return hit[0].id;
 }
 
+// The id of the stat block's feature a pack monster casts `spell` through when the cast names none (DEBT M6, stage 1), or undefined: a creature made
+// from a pack monster (not a character) that does not know the spell the ordinary way, and a feature with `freeCast` that lists it, the one at will
+// first, then the first with a use left, else the first (whose refusal says that no use is left).
+function blockVia(e, spell) {
+  if (e.kind === 'pc' || typeof e.tpl !== 'string' || !Object.hasOwn(CONTENT.monsters, e.tpl) || typeof spell !== 'string' || (e.spells ?? []).includes(spell)) return undefined;
+  const can = (e.feats ?? []).filter((f) => Array.isArray(f.freeCast?.spells) && f.freeCast.spells.includes(spell) && !f.freeCast.cost);
+  return (can.find((f) => f.freeCast.atWill) ?? can.find((f) => (e.uses?.[f.id] ?? 0) > 0) ?? can[0])?.id;
+}
 function castSpell(s, a, ctx, ev, item) {
     const e = ent(s, a.actor); control(s, e, ctx);
     confusedOnly(s, e, 'cast a spell');
@@ -1643,7 +1651,10 @@ function castSpell(s, a, ctx, ev, item) {
     // of its list up to its level, prepared or not, with no slot, as part of the feature's action,
     // for one of its uses. A feature that names its spells (`freeCast.spells`: Magic Initiate's level 1
     // spell) casts one of them at its own level and casting time, with no slot, for one of its uses.
-    const via = a.via !== undefined ? (featOf(e, a.via)?.freeCast ? featOf(e, a.via) : fail(`${e.name} has no feature that casts spells that way.`)) : null;
+    // A pack monster casts from its stat block (DEBT M6, stage 1; engine/sheets.js, `blockCasts`): the DM names the spell, and the feature of
+    // its Spellcasting (or Misty Step ...) that lists it is the one cast through, unless the action names one (`via`).
+    const viaId = a.via !== undefined ? a.via : !item ? blockVia(e, a.spell) : undefined;
+    const via = viaId !== undefined ? (featOf(e, viaId)?.freeCast ? featOf(e, viaId) : fail(`${e.name} has no feature that casts spells that way.`)) : null;
     // Since #232 (Eldritch Invocations, Contact Patron): `atWill`, no uses spent; `self`, only on its
     // caster; `dark`, only while the caster is in Dim Light or Darkness (One with Shadows); `time`, cast
     // in that time instead of its own (Pact of the Chain: a Magic action); `sureSave`, the caster
