@@ -5,10 +5,11 @@
 // What the twin found:
 //  - The mount knocked Prone: the same bytes. The pair comes down together to the floor players are sent (the gravity pass, `comeDown`), and the rider then falls off beside its mount on the ground. These
 //    six fail with `comeDown`'s `through` out (the guard of #1452).
-//  - The rider knocked Prone: a leak, DEBT T268, not fixed here. With no loft there is nothing within 5 feet to land on, so the rider comes off where it is and falls (`drop`). With the loft `putOff` reads
-//    the real map: the mount stands on the loft, a space beside it on the loft is free, and the rider is set down there, Prone, on a floor players are not sent. It is then a creature the party does not
-//    know of, so the players are sent nothing of the action at all (not the condition, the save, the dismount or a fall) and the rider is gone from their view. `putOff` never reaches `drop`. Six `todo`
-//    twins naming T268, and a test that holds the difference as it stands.
+//  - The rider knocked Prone: DEBT T268, accepted by the lead's ruling (V082, as T252's; #1517 adds the DM's note). With no loft there is nothing within 5 feet to land on, so the rider comes off where
+//    it is and falls (`drop`). With the loft `putOff` reads the real map: the mount stands on the loft, a space beside it on the loft is free, and the rider is set down there, Prone, on a floor players are
+//    not sent (it cannot fall through a floor). It is then a creature the party does not know of, unseen as any creature on such a floor is, so the players are sent nothing of the action at all (not the
+//    condition, the save, the dismount or a fall) and the rider is gone from their view. The DM alone is told, naming the rider and where it was set down (`world.js` `floorNote`, with `known`). Six `todo`
+//    twins naming T268 as the record of the difference, and a test that holds it and the note.
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { unknown } from "../../rules/src/vision.js";
@@ -109,15 +110,16 @@ for (const who of WHO) for (const lz of [8, 30]) test(`a rider the party knows o
   assert.ok(!JSON.stringify(res.plain.raw.dm).includes("has not made out"));
 });
 
-// The rider knocked Prone: T218 (4)'s own case. A leak (DEBT T268): `todo` until `putOff` is settled.
-const T268 = "T268: with the loft `putOff` sets the rider down on it, Prone, beside its mount (the real map: the mount stands on the loft), where it is a creature the party does not know of, and the players are sent nothing of the action; with no loft it comes off where it is and falls (`drop`). Not fixed in #1516 (the issue: mark it, do not fix it).";
+// The rider knocked Prone: T218 (4)'s own case (DEBT T268). The difference is accepted by the lead's ruling; the `todo` twins are its record.
+const T268 = "T268: the difference is accepted by the lead's ruling (V082, as T252's): with the loft `putOff` sets the rider down on it, Prone, beside its mount (the real map: the mount stands on the loft, and a creature cannot fall through a floor), where it is unseen to the players as any creature on such a floor is, and they are sent nothing of the action; with no loft it comes off where it is and falls (`drop`). The DM alone is told (world.js `floorNote`, #1517); the test below holds the difference and the note";
 for (const who of WHO) for (const lz of [8, 30]) test(`a rider the party knows of that is knocked Prone and falls off its flying mount level with a loft ${lz} feet up and not revealed (${who} on it) falls as over bare ground`, { todo: T268 }, () => {
   const res = twin(scenario(lz, "Jock"), { hide: loftWith(who, lz), plain: burn });
   happened(res, who, lz);
 });
-// The difference as it stands, so that a change to it is seen: the knock is the first thing Pat is sent differently; with the loft the rider is on it, unknown, and Pat was sent no event of the action,
-// where with no loft Pat is sent the rider coming off and its fall. At 30 feet the fall's dice are drawn in the plain world alone.
-for (const who of WHO) for (const lz of [8, 30]) test(`T268 as it stands: a rider knocked Prone on a flying mount level with a loft ${lz} feet up and not revealed (${who} on it) is set down on the loft, and the players are sent no more of it`, () => {
+// The difference the ruling accepts, so that a change to it is seen: the knock is the first thing Pat is sent differently; with the loft the rider is on it, unknown, and Pat was sent no event of the action,
+// where with no loft Pat is sent the rider coming off and its fall. At 30 feet the fall's dice are drawn in the plain world alone. The DM alone is told, once, naming the rider and where it was set down (#1517).
+const NOTE = /^Jock, which the party saw, fell off Eagle and was set down, Prone, at (-?\d+),(-?\d+) on a floor the party has not made out \(Loft, (\d+) feet up\)\. The engine put it where the real map has it, so standing there it is unseen to the players, as any creature on a floor they are not sent is, and they are sent nothing more of it; the DM settles what they are told of it\.$/;
+for (const who of WHO) for (const lz of [8, 30]) test(`T268, accepted by the ruling: a rider knocked Prone on a flying mount level with a loft ${lz} feet up and not revealed (${who} on it) is set down on the loft, the players are sent no more of it, and the DM alone is told`, () => {
   const res = twinRun(scenario(lz, "Jock"), { hide: loftWith(who, lz), plain: burn });
   loftThere(res, who, lz);
   assert.ok(res.diffs.length > 0, "the leak is there (if this fails it has been closed: take the `todo` off the twins over this test and strike T268)");
@@ -135,4 +137,12 @@ for (const who of WHO) for (const lz of [8, 30]) test(`T268 as it stands: a ride
   assert.ok(b.pos.z === 0 && !unknown(res.plain.w.state, b), "with no loft it is on the ground, known");
   assert.ok(events(res.plain, "Pat").some((e) => e.type === "fell" && e.id === b.id && e.feet === lz), `and Pat was sent its fall of ${lz} feet`);
   assert.equal(JSON.stringify(res.hidden.w.state.rng) === JSON.stringify(res.plain.w.state.rng), lz < 10, "a fall of 10 feet or more draws dice in the plain world alone");
+  // The DM's word (#1517): one note in the hidden world, for the DM alone, naming the rider and the cell and floor it was set down on; none in the plain world; Pat is told nothing of it.
+  const told = events(res.hidden, "dm").filter((e) => e.type === "manual" && NOTE.test(e.text));
+  assert.equal(told.length, 1, "the DM is told once");
+  assert.deepEqual({ ...told[0], text: null }, { type: "manual", actor: a.id, name: "Jock", partial: true, text: null });
+  const [, q, r, z] = told[0].text.match(NOTE);
+  assert.deepEqual([+q, +r, +z], [a.pos.q, a.pos.r, lz], "where it was set down");
+  assert.equal(events(res.plain, "dm").some((e) => e.type === "manual" && /which the party saw/.test(e.text)), false, "with no loft there is nothing to tell");
+  for (const world of [res.hidden, res.plain]) assert.equal(JSON.stringify(world.raw.Pat).includes("which the party saw"), false, "Pat is told nothing of it");
 });

@@ -887,7 +887,10 @@ function staysOn(s, r, ev) {
 // it would (revealed, unhidden), and the next space is chosen with it known. `prone`: it lands Prone (falling off);
 // otherwise it is set down on its feet (it no longer fits on its mount). False, with the DM told, if there is no space:
 // it stays on.
+// A rider the party knew of that is set down on a floor players are not sent (#1517, DEBT T268; the lead's ruling, V082, as T252's): where it is set down stays the real map's (it cannot fall through a
+// floor), and standing there it is unseen to the players as any creature on such a floor is; the DM alone is told (`floorNote`, `known`), naming it and where. Nothing moves differently, no die is drawn.
 function putOff(s, r, m, why, ev, prone, from = null) {
+  const known = r.side !== 'party' && !unknown(s, r);                    // as the party knew of it before it came off (no die is drawn)
   let spot = riderLanding(s, r, m, null, from);
   for (let n = 0; spot?.lurker && n < 50; n++) { reveal(s, spot.lurker, ev); unhide(s, spot.lurker, ev, 'found', r); spot = riderLanding(s, r, m, null, from); }
   // In the air (a flying mount) there is nothing within 5 ft to land on: it comes off where it is and falls, as from a
@@ -912,6 +915,7 @@ function putOff(s, r, m, why, ev, prone, from = null) {
   if (prone) { if (up(r)) condition(s, r, 'prone', ev); else r.cond.prone = {}; }
   entered(s, ev, KIT, zonesBefore);
   lookAround(s, ev, [r]);
+  floorNote(s, ev, r, prone ? `fell off ${m.name} and was set down, Prone,` : `could no longer ride ${m.name} and was set down`, known);
   return true;
 }
 // One creature of a pair teleports (SRD 5.2.1 "Teleportation", 34458-34461: "If you're touching another creature when

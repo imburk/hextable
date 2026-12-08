@@ -4,9 +4,11 @@
 // (3) Reverse Gravity's `upfall` (resolve.js) reads the real map for the ceiling a creature strikes (the lead's ruling, V082, as T252's: a creature cannot rise through a floor). The probe: a creature the
 //     players are sent, on the ground under a loft in a room not revealed, stops under the loft and takes the dice of that distance, where with no loft it rises to the top unhurt. The DM alone is told
 //     (world.js `underFloorNote`).
+// #1517 (DEBT T268; the lead's ruling, V082, as T252's): a rider the party knows of that comes off its mount (`putOff`, resolve.js) is set down where the real map has room, on a floor players are not sent
+//     if that is where (it cannot fall through a floor), and standing there it is unseen to them as any creature on such a floor is. The DM alone is told, naming it and where (world.js `floorNote`, `known`).
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { apply } from "../src/engine.js";
+import { apply, current } from "../src/engine.js";
 import { newMap } from "../src/map.js";
 import { newGame } from "../src/scenario.js";
 import { view, viewEvents } from "../src/view.js";
@@ -226,4 +228,98 @@ test("(3) a rise of less than 10 feet draws no dice and is told all the same; th
   assert.match(under(ra)[0].text, /fell upward 7 feet and was stopped under a floor the party has not made out \(Loft, 12 feet up\)/);
   assert.deepEqual(a.s.rng, b.s.rng);
   assert.deepEqual(told(ra), told(rb));
+});
+
+// ---------- T268: a rider set down on a floor players are not sent ----------
+
+// Open grass, all of it revealed; Jock, a goblin that cannot make the save to stay on, rides Eagle, a Giant Eagle flying `lz` feet up over 4,0. A loft `lz` feet up over 4,0 and the cells round it, in a room
+// not revealed or revealed (`loft`: "none", "hidden", "shown"). `hide`: the DM hid the pair, so the party knows of neither. `wiz`: where the party's wizard stands.
+const LOFT = ["5,0", "6,0", "4,0", "5,1", "5,-1", "6,-1", "4,1", "3,0", "3,1"];
+function ridden({ loft = "hidden", lz = 8, hide = false, wiz = { q: 0, r: 0 } } = {}) {
+  const s = newGame(5);
+  for (const id of Object.keys(s.entities)) if (s.entities[id].side !== "party") delete s.entities[id];
+  const lv = s.map.levels[0];
+  for (const k of Object.keys(lv.tiles)) lv.tiles[k] = { t: "grass" };
+  s.map.walls = []; s.map.objects = [];
+  s.map.regions.push({ id: "yard", name: "Yard", level: lv.id, hexes: Object.keys(lv.tiles), revealed: true });
+  s.settings.autoEngage = false;
+  for (const [id, to] of [["wizard", wiz], ["fighter", { q: -6, r: 0 }], ["rogue", { q: -6, r: 2 }], ["cleric", { q: -6, r: 4 }]]) ok(apply(s, { type: "place", actor: id, to }, DM));
+  Object.assign(s.entities.fighter, { owner: "pat", ownerName: "Pat" });
+  const spawn = (monster, at, name) => ok(apply(s, { type: "spawn", monster, at, name }, DM)).events.find((e) => e.type === "spawned").id;
+  const mid = spawn("giant-eagle", { q: 2, r: -3 }, "Eagle"), rid = spawn("goblin-warrior", { q: -2, r: -5 }, "Jock");
+  const m = s.entities[mid], r = s.entities[rid];
+  Object.assign(m, { pos: { q: 4, r: 0, z: lz }, hp: 500, maxHp: 500, rider: rid });
+  Object.assign(r, { pos: { q: 4, r: 0, z: lz }, hp: 500, maxHp: 500, saveBonus: { dex: -40 }, riding: { on: mid, controlled: false, size: m.size } });
+  if (hide) m.hidden = r.hidden = true;
+  if (loft !== "none") {
+    s.map.levels.push({ id: "loft", name: "Loft", z: lz, tiles: Object.fromEntries(LOFT.map((k) => [k, { t: "stone" }])) });
+    s.map.regions.push({ id: "loftroom", name: "Loft", level: "loft", hexes: LOFT, revealed: loft === "shown" });
+  }
+  assert.equal(unknown(s, r), hide, hide ? "the party knows of neither" : "the party knows of the rider, held up by its mount");
+  return { s, mid, rid };
+}
+const SET = /^Jock, which the party saw, (.+) at (-?\d+),(-?\d+) on a floor the party has not made out \(Loft, (\d+) feet up\)\. The engine put it where the real map has it, so standing there it is unseen to the players, as any creature on a floor they are not sent is, and they are sent nothing more of it; the DM settles what they are told of it\.$/;
+const setDown = (r) => manual(r).filter((n) => SET.test(n.text));
+const knock = (t) => ok(apply(t.s, { type: "condition", actor: t.rid, condition: "prone", on: true }, DM));
+// The mount shrinks to Small, so its Small rider no longer fits and is set down on its feet (`putOff` with `prone` false, why "size"), after any action.
+const shrink = (t) => { t.s.entities[t.mid].size = "small"; return ok(apply(t.s, { type: "check", actor: "wizard", skill: "athletics" }, DM)); };
+const rest = (r) => r.events.filter((e) => !setDown(r).includes(e));
+
+for (const [how, act, words, prone] of [["knocked Prone", knock, "fell off Eagle and was set down, Prone,", true], ["no longer fits, and is set down on its feet", shrink, "could no longer ride Eagle and was set down", false]]) {
+  test(`T268: a rider the party knows of that ${how} on a flying mount level with a loft not revealed is set down on the loft, and the DM alone is told, naming it and where`, () => {
+    const t = ridden(), r = act(t), jock = t.s.entities[t.rid];
+    assert.equal(jock.riding, undefined, "it rides no more");
+    assert.equal(!!jock.cond.prone, prone);
+    assert.equal(jock.pos.z, 8, "on the loft, where the real map has room");
+    assert.ok(unknown(t.s, jock), "standing there it is unseen to the players");
+    assert.equal(setDown(r).length, 1, "one note");
+    const n = setDown(r)[0], [, said, q, rr, z] = n.text.match(SET);
+    assert.deepEqual(shape(n), { type: "manual", actor: t.rid, name: "Jock", partial: true, text: null });
+    assert.equal(said, words);
+    assert.deepEqual([+q, +rr, +z], [jock.pos.q, jock.pos.r, 8], "where it was set down");
+    assert.ok(r.events.indexOf(n) > r.events.findIndex((e) => e.type === "dismounted" && e.id === t.rid), "after the dismount it speaks of");
+    dmAlone(t.s, r, SET);
+    assert.equal(viewEvents(r.events, t.s, PAT).some((e) => e.id === t.rid || e.actor === t.rid), false, "players are sent nothing of the rider");
+  });
+
+  test(`T268: nothing moves differently and no die changes for a rider that ${how}: a loft not revealed and the same loft revealed give the same game but for the note`, () => {
+    const a = ridden(), b = ridden({ loft: "shown" }), ra = act(a), rb = act(b);
+    assert.equal(setDown(ra).length, 1);
+    assert.equal(setDown(rb).length, 0, "a floor players are sent needs no note");
+    assert.ok(!unknown(b.s, b.s.entities[b.rid]), "on a revealed loft the rider is seen");
+    assert.deepEqual(a.s.rng, b.s.rng);
+    assert.deepEqual(a.s.entities, b.s.entities);
+    assert.deepEqual(rest(ra), rb.events);
+  });
+}
+
+test("T268: no note for a rider the party does not know of, nor with no loft (the rider falls, or stays on with no room)", () => {
+  const h = ridden({ hide: true }), rh = shrink(h);
+  assert.equal(h.s.entities[h.rid].pos.z, 8, "set down on the loft all the same");
+  assert.equal(setDown(rh).length, 0, "players were sent nothing of it, so there is nothing to tell");
+  const f = ridden({ loft: "none" }), rf = knock(f);
+  assert.equal(f.s.entities[f.rid].pos.z, 0, "it fell to the ground");
+  assert.equal(setDown(rf).length, 0);
+  const n = ridden({ loft: "none" }), rn = shrink(n);
+  assert.ok(n.s.entities[n.rid].riding, "no room: it stays on");
+  assert.equal(setDown(rn).length, 0);
+});
+
+// A rider off a pushed mount (`push` hands `putOff` where the mount stood): the Eagle, standing on the loft by the real map, is pushed by the wizard's Thunderwave along it; Jock fails the save to stay on
+// and is set down on the loft beside where the Eagle stood. Pushed inside the action, so the gravity pass that follows reads the rider as players were told of it, in the air (#1452, `comeDown`): it falls
+// through to the ground they are sent and the DM is told by that pass's own note. No word of the rider set down on the loft is left: `putOff` asks after the mount has moved, when the rider left level with
+// the loft is already one the party does not know of, and a note there would be taken back by the fall's own `floorNote` (an earlier note for the same creature in the action). It ends known, on the ground.
+test("T268: a rider off a pushed mount level with a loft not revealed comes down to the ground players are sent, and is not told of as set down on the loft", () => {
+  const t = ridden({ wiz: { q: 2, r: 0 } }), s = t.s;
+  Object.assign(s.entities.wizard, { slots: { 1: 4 }, slotsMax: { 1: 4 } });
+  s.entities.wizard.spells.push("thunderwave");
+  s.entities[t.mid].saveBonus = { con: -40 };
+  ok(apply(s, { type: "startEncounter", center: { q: 2, r: 0 }, radius: 8 }, DM));
+  for (let i = 0; i < 12 && current(s) !== "wizard"; i++) ok(apply(s, { type: "endTurn", actor: current(s) }, DM));
+  const r = ok(apply(s, { type: "cast", actor: "wizard", spell: "thunderwave", hex: { q: 3, r: 0 } }, DM)), jock = s.entities[t.rid];
+  assert.ok(r.events.some((e) => e.type === "dismounted" && e.id === t.rid && e.why === "pushed"), "it came off the pushed mount");
+  assert.equal(jock.pos.z, 0, "on the ground players are sent");
+  assert.ok(!unknown(s, jock), "known");
+  assert.ok(manual(r).some((n) => /^Jock can no longer stay in the air, and it is level with a floor the party has not made out/.test(n.text)), "the gravity pass's note");
+  assert.equal(setDown(r).length, 0, "no note of a rider set down on the loft");
 });

@@ -480,13 +480,19 @@ const sentSurface = (s) => {
   const rule = sightRule(s), now = rule === 'light' ? partyView(s).seen : null;
   return (sf, f) => tileSent(s, sf.level.id, f, rule) || (!!now?.has(`${sf.level.id}|${col(f)}`) && shown(s.map, sf.level.id, f));
 };
-function unsentFloorNote(s, ev, e, G, how = null) {
-  if (!e?.pos || e.dead || e.side === 'party' || mountOf(s, e) || unknown(s, e)) return;
+// `known` (#1517, DEBT T268): the party knew of it as the move found it, so it is told of though standing there it is now a creature the party does not know of (a rider set down off its mount): the
+// players are sent nothing more of it, and the note says so and where it is.
+function unsentFloorNote(s, ev, e, G, how = null, known = false) {
+  if (!e?.pos || e.dead || e.side === 'party' || mountOf(s, e)) return;
+  const lost = unknown(s, e);
+  if (lost && !known) return;
   const z = e.pos.z ?? 0, cells = footprint(e, e.pos, G), sent = sentSurface(s);
   const on = cells.map((f) => surfaces(s.map, f).find((sf) => sf.z === z)).filter((sf, i) => sf && !sent(sf, cells[i]));
   if (!on.length) return;
   const floor = `a floor the party has not made out (${on[0].level.name ?? on[0].level.id}, ${z} feet up)`;
-  const text = how
+  const text = how && lost
+    ? `${e.name}, which the party saw, ${how} at ${e.pos.q},${e.pos.r} on ${floor}. The engine put it where the real map has it, so standing there it is unseen to the players, as any creature on a floor they are not sent is, and they are sent nothing more of it; the DM settles what they are told of it.`
+    : how
     ? `${e.name}, which the party sees, ${how} onto ${floor}. The engine put it where the real map has it, so the players are sent it at that height with no floor under it; the DM settles where it ends up.`
     : `${e.name}, which the party sees, ended its move standing on ${floor}. The engine put it where the real map has it, so a flyer that came down straight lands on that floor as over bare ground it would have come to the one below, and the players are sent it at that height with no floor under it; the DM settles where it ends up.`;
   const n = { type: 'manual', actor: e.id, name: e.name, partial: true, text };
@@ -496,10 +502,11 @@ function unsentFloorNote(s, ev, e, G, how = null) {
 // The same word for a move that is not a walk (#1510, DEBT T264): a creature the party sees that a push or a pull left standing on such a floor, that teleported onto one, or that came to rest on one from a fall
 // (`push`, `teleport` and `fall`, resolve.js, each at its end: one call for each kind of move). `how` is what the note says moved it ("was pushed", "fell"). Nothing is moved and no die is drawn; an earlier
 // note for the same creature in this action's events (a walk's, or an earlier push's) is taken back, so one action tells once for a creature, of where it is now.
-export function floorNote(s, ev, e, how) {
+// `known` (#1517): as `unsentFloorNote`'s, for a move after which the creature may be one the party does not know of (a rider set down off its mount, `putOff`).
+export function floorNote(s, ev, e, how, known = false) {
   if (!e?.pos) return;
   for (let i = ev.length - 1; i >= 0; i--) if (FLOOR.has(ev[i]) && ev[i].actor === e.id) ev.splice(i, 1);
-  unsentFloorNote(s, ev, e, gridOf(s.map), how);
+  unsentFloorNote(s, ev, e, gridOf(s.map), how, known);
 }
 // The same word for a creature that falls upward (Reverse Gravity's `upfall`, resolve.js) and is stopped under a floor players are not sent (#1516, DEBT T218 (3); the lead's ruling, V082, as T252's: where it
 // stops and what it takes stay the real map's, since a creature cannot rise through a floor, and nothing is moved differently). The players are sent a creature that stopped short of the top of the Cylinder
