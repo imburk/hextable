@@ -45,6 +45,9 @@ function table({ who = "alive", loft = true, at = { q: 5, r: -1, z: 8 }, wizard 
   if (who === "nobody") delete s.entities[l.id];
   else assert.ok(unknown(s, l) && !s.encounter.order.some((o) => o.id === l.id), "the party does not know of it, and it is not in the fight");
   if (wingHidden) wing.hidden = true;
+  // #1481: a flyer may now land (it could not come down to the ground from 8 feet up, and these tests pinned where it hung). The field is rock but for where the party stands, so a flyer in the
+  // air has nowhere to land and plans as it did: its way is the same one, ending in the loft's cells.
+  if (wz > 0) { const stand = new Set(Object.values(s.entities).filter((e) => e.side === "party").map((e) => `${e.pos.q},${e.pos.r}`)); for (const k of Object.keys(lv.tiles)) if (!stand.has(k)) lv.tiles[k] = { t: "rock" }; }
   for (let i = 0; i < 10 && current(s) !== wing.id; i++) must(s, { type: "endTurn", actor: current(s) });
   assert.equal(current(s), wing.id, "Wing's turn");
   return { s, wing, lurker: byName(s, "Lurker") };

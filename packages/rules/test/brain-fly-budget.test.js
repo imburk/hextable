@@ -56,12 +56,14 @@ test("the hovering sword of #1456's table: it flies 10 feet and keeps its action
   turnOf(s, wing.id);
   assert.equal(s.encounter.budget.move, 5, "its next turn starts with its full movement");
   assert.equal(flight(s, wing), 50);
-  assert.ok(wing.pos.z > 0, "it starts that turn in the air");
+  // #1481: this once read `wing.pos.z > 0`, "it starts that turn in the air": from 18 feet up the sword came down to 8 feet and no lower, and hung there (DEBT T251). It now lands beside the wizard and strikes.
+  assert.equal(wing.pos.z ?? 0, 0, "it has come down to the ground beside the wizard");
+  assert.ok(acts.some((a) => a.type === "act" && a.target === "wizard"), "and struck it");
 });
 
 test("from a height on the 5-foot lattice, a sword more than its Fly Speed away closes on the wizard over its turns and strikes it", () => {
   // 13 hexes and 20 feet up from the wizard: 60 feet of flight to get beside it. (A monster that plays from its actions does not move after its Dash: that is its action's
-  // branch of the brain, not the budget; and from #1456's 18 feet up it cannot come down below 8 feet at all: world.js, outside this change. Both are DEBT T251.)
+  // branch of the brain, not the budget; from #1456's 18 feet up it could not come down below 8 feet at all, which #1481 fixed: world.js. The first is DEBT T251 (2).)
   const { s, wing } = table({ party: [{ q: -2, r: 0 }, { q: -12, r: 5 }, { q: -12, r: 6 }, { q: -11, r: 6 }], from: { q: 11, r: -1, z: 20 }, center: { q: 4, r: 0 }, radius: 8 });
   const wiz = s.entities.wizard, hp = wiz.hp;
   const first = play(s, wing.id);
