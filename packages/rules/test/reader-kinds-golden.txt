@@ -165,6 +165,12 @@ Trait "Warding Light": the engine runs this.
   Disadvantage on attack rolls made against it.
     It does not hold for rolls the creature makes. It holds only when the two are more than 5 feet apart and the target can see the creature. The engine never applies this: at attack rolls made against it it cannot tell whether the target can see the creature, and it skips a modifier it cannot be sure of, without telling anyone.
   Its Fly Speed set to 40 feet.
+Trait "Dusk Casting": the engine runs this.
+  It casts spells, with no spell slots, using Charisma as its spellcasting ability (spell save DC 12, spell attack bonus +4). The engine works its DC and attack bonus out from that ability and its Proficiency Bonus, and the checker holds them equal to the numbers given. A cast by the DM need name only what is cast: the engine finds the group below that lists it.
+    At will (nothing is spent): "Light" and "Fire Bolt", at its own level and never higher.
+    1 a day, back on a Long Rest: "Invisibility", at its own level and never higher, on itself only.
+    2 a day between them, back on a Long Rest: "Fly" and "Lightning Bolt", cast at level 4 (as from a slot of that level).
+    A spell that takes longer than a turn to cast cannot be cast in a fight, and a Reaction spell (Counterspell, Shield) is cast only by the creature's standing instruction for it, which starts at "never".
 Trait "Borrowed Craft": the engine runs this.
   +1 to its spell save DC.
   +1 to its spell attack rolls.

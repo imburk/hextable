@@ -7,7 +7,7 @@
 // Design: docs/specs/rules-expansion.md, decision 3.
 import { CONTENT } from './content/index.js';
 import { col, gridOf } from './grid.js';
-import { apart, footprint, FT, gap } from './space.js';
+import { apart, footprint, FT, gap, ground } from './space.js';
 import { canSee, coverOf } from './sight.js';
 
 // Things a creature can be that are not SRD conditions but work the same way.
@@ -281,10 +281,16 @@ function* sources(s, e) {
   for (const f of e.feats ?? []) if (f.modifiers) yield { name: f.name, modifiers: f.modifiers, level: 1 };
 }
 
-// Whether `e` has Flyby (a trait with `flyby: true`; SRD: "doesn't provoke an Opportunity Attack when it flies out of an enemy's reach"):
-// and only while it has a Speed to fly in its present shape (a flyer with no Fly Speed provokes); a flyer walking on the ground still counts, the engine keeping no movement mode (DEBT W42);
-// from its pack monster or summon block, or from the stat block of the form it has taken (Wild Shape lays a beast's traits over the druid).
-export const flyby = (s, e) => !!e && speedOf(s, e, 'fly') > 0 && [e.tpl, e.form?.block].some((id) => id !== undefined && [CONTENT.monsters[id], CONTENT.summons?.[id]].some((d) => d?.traits?.some((t) => t.flyby === true)));
+// Flyby (a trait with `flyby: true`; SRD: "doesn't provoke an Opportunity Attack when it flies out of an enemy's reach"): does a move of `e` provoke none? It must have the trait, from its pack monster or
+// summon block or from the stat block of the form it has taken (Wild Shape lays a beast's traits over the druid); a Speed to fly in its present shape (a flyer with no Fly Speed provokes); and the move must
+// be a flight (#1521, DEBT W42). `way`: the places the move goes through, in order (none: asked of the creature where it is, as the brain asks before it picks a move). It is a flight when it sets off in
+// the air or goes through the air anywhere on the way (`ground`: a place on no surface and not in water), or when the caller says so (`far`: `walk` in movement.js, for a move along the ground longer than
+// the feet it has without flying). SRD "Speed": a creature with more than one speed chooses which to use when it moves, "fly 10 feet, walk 10 feet, and leap into the air to fly 20 feet more"; "Fly Speed":
+// it can "travel through the air" and "stay aloft until you land". So a move that leaves the ground or comes down to it is flown (taking off is the leap into the air; a flyer coming down is aloft until it
+// has landed), and one that keeps to the ground from end to end, within the feet it has for walking, is walked and provokes as anyone's does. The engine picks the steps of a move, not the mover, so a move
+// that is a flight anywhere is read as flown from its first step to its last: a step along the ground before the take-off or after the landing is not held against it.
+export const flyby = (s, e, way = [], far = false) => !!e?.pos && speedOf(s, e, 'fly') > 0 && [e.tpl, e.form?.block].some((id) => id !== undefined && [CONTENT.monsters[id], CONTENT.summons?.[id]].some((d) => d?.traits?.some((t) => t.flyby === true)))
+  && (far || [e.pos, ...way].some((h) => !ground(s.map, h)));
 
 // Does a modifier's `scope` hold for this roll? `scope.skill` or `scope.ability` limits a check
 // (or a save) to one skill or ability; `sit.skill` and `sit.ability` say what the roll is.

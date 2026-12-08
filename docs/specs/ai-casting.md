@@ -308,7 +308,7 @@ Not cast by the AI (the DM casts them by hand from the character's sheet, as now
 - rituals and spells longer than a Bonus Action; anything outside a fight;
 - Metamagic, Empowered Evocation, Overchannel, Repelling Blast, a familiar delivering a touch (`deliver`), a cast
   through a feature (`via`: Divine Intervention, Magic Initiate) or from an item (`use`);
-- a pack monster's `Spellcasting` trait (text, "The DM casts these."): out of this spec, its own data job.
+- a pack monster's `Spellcasting` trait: the DM casts from it by hand (stage 1 of DEBT M6, "Monster spellcasting (M6), stage 1" below); the AI choosing to cast from it is M6's stage 3.
 
 None of these is approximated: the AI does not cast them, so there is nothing to hand over. What a spell the AI
 does cast cannot apply by itself, the engine hands to the DM with its `manual` events, as for a player.
@@ -488,3 +488,60 @@ What was settled in building; none of it changes a decision.
   touch, then a hosted table with a DM and a phone player. There is no tracker button or player's break button yet (DEBT T20), so the passes send the
   `stepAway` the button would.
 - **Not done here:** the tracker control, the player's button, the hint on a lost link, "auto after N seconds" (T20 (1), what is left of it), and any buff or control spell (AC3).
+
+## Monster spellcasting (M6), stage 1
+
+Issue #1519 (DEBT M6, stage 1; the owner chose M6 on 23 Nov and put Cliff Keep first on 8 Dec). Cliff Keep's Warden is the SRD Archmage, whose
+Spellcasting, Misty Step and Protective Magic were text the DM ran. Stage 1 is the DM's `cast` for a pack monster, by the SRD ("Spellcasting" in the
+Monsters chapter: the block lists the spells and gives the ability, the DC "if any spells require a saving throw" and the attack bonus "if any spells
+require an attack roll"; a spell is cast at its lowest level "unless noted otherwise and can't be cast at a higher level"; "a monster that requires
+Material components has them"). The AI choosing to cast (stage 3) and the DM screen's controls (stage 2) are not part of it.
+
+### What was decided
+
+- **The shape a hero's feature already has.** A monster trait carries `cast: { ability, dc?, attack?, groups }` (`content/schema.js`). Each group is one
+  line of the stat block's list: `{ spells, atWill: true }` or `{ spells, day: n }`, with `level` (the "level 7 version") and `self` ("self only"). A
+  group is what a feature with `freeCast` is for a hero (Magic Initiate, Fey Touched, the 2014 Tiefling's Hellish Rebuke), and `makeEntity`
+  (`engine/sheets.js`, `blockCasts`) makes one such feature on the creature for each group: `freeCast: { spells, atWill?, level?, self? }`, and for a
+  group a day `uses: { max: n, recharge: 'long' }`. So nothing new casts: the `via` path of `castSpell` (`engine/casting.js`) casts the action spells,
+  `freeReaction` (`engine/rolls.js`) the Reaction spells, `reactionsOf` (`reactions.js`) offers those as standing instructions, and a Long Rest gives
+  the uses back as it does a hero's (`rests.js`). No new field is on a creature: `feats`, `uses` and `castAbil` are fields a hero has, classified in
+  `view-fields.js`; a foe's record (`view-seen.js`, `seenRecord`) names its fields one by one and sends none of them.
+- **"2/Day Each" is one group for each spell**, each with its own uses; a group of several spells shares one pool (Protective Magic: three a day,
+  Counterspell or Shield). The features take the trait's id (a trait of one group: `misty-step`, `protective-magic`) or `<trait id>-<n>`
+  (`spellcasting-1` ...), which the linter keeps apart from each other and from the other traits' ids.
+- **The DM names only the spell.** A cast with no `via` by a creature made from a pack monster (not a character) that does not know the spell the
+  ordinary way is cast through the feature that lists it: the at-will one first, then the first with a use left, else the first (whose refusal says
+  no use is left). `via` may still name one. A spell the block does not list is refused ("doesn't know that spell"), so is a slot ("casts a spell at
+  level 7, without a slot"; "at its own level, without a slot"), and so is a cast with no use left; a refused cast changes nothing.
+- **The DC and the attack bonus are the stat block's, by arithmetic.** The creature's `castAbil` is the trait's ability, so `spellStats`
+  (`engine/shared.js`) gives 8 + Proficiency Bonus + the modifier and Proficiency Bonus + the modifier, everywhere a spell of the creature asks (its
+  cast, a zone's later turns, Counterspell's save). The linter holds `dc` and `attack`, as printed, equal to those (the Archmage: Intelligence 20,
+  PB +4, DC 17). This was chosen over a field of the creature's own because `spellStats` is the one place every path reads, and it is not in the
+  issue's files; of the 49 SRD monsters with Spellcasting, only the Adult Bronze Dragon prints a DC that differs (17 against 18: DEBT M12). Every
+  trait that casts names the same ability (a creature has one `castAbil`), as the SRD's "using the same spellcasting ability as Spellcasting" does.
+- **Components.** The SRD Archmage needs Material components and has them (its block does not say "requiring no Material components", which the
+  dragons' do; the old text said otherwise and is corrected). The engine asks no creature for its components, so nothing is spent or checked; the
+  spell's own components still count where they matter (a Verbal one gives a hiding caster away, Counterspell sees it cast). `freeCast.components:
+  'none'` stays for Wild Companion; a group has no key for "no Material components" yet, since the one monster entered does not need it.
+- **What the engine cannot do stays the DM's.** Mage Armor ("included in AC") cast on a monster is a `manual` event and changes nothing (rolls.js: a
+  creature with no worked-out base AC). A spell longer than a turn is refused in a fight (DEBT M13). The Reaction spells start at `never`: the DM
+  sets the Warden's instruction for Shield and Counterspell (`reactions`), as for any creature, until stage 3 lets the AI choose.
+
+### Build notes (#1519)
+
+- Data: the Archmage's three traits (`content/srd52/monsters-a-c.js`), every number compared with SRD 5.2.1 (Monsters, "Archmage"); the trait text is
+  ours. Its tier stays `assist` (Mind Blank's condition immunity is still text).
+- `content/schema.js`: `monsterCastProblems` (shape, the DC and attack arithmetic, the uses), the pack check (each spell is the SRD's or the pack's;
+  `level` is no lower than a spell's own and not for a cantrip; a spell with a save needs `dc`, one with a spell attack roll needs `attack`), the
+  homebrew shape, type, length and range tables (`cast.dc` 5 to 30, `cast.attack` −5 to 20, `groups.day` 1 to 6, `groups.level` 1 to 9, 12 groups of
+  12 spells). `content/reader.js` reads a `cast` back (`traitCast`).
+- `engine/sheets.js` (`blockCasts`, `makeEntity`), `engine/casting.js` (`blockVia`), `migrate.js` (a creature saved before gets the features and
+  `castAbil`, every use unspent; no state version, as the version-10 backfill of actions: it runs on every load and finds nothing the second time).
+- Tests: `packages/rules/test/monster-spellcasting.test.js` (the features; at will; per day, the refusal, the party's rest against one that names it;
+  refusals; Lightning Bolt at level 7, 12d6, DC 17; Misty Step as a Bonus Action beside Cone of Cold; Shield and Counterspell from one pool with
+  DC 17; the migration; the linter; the reader). `packages/server/test/twin-monster-spells.test.js`: a seen Warden with all its uses against none (it
+  fails when `seenRecord` is given `uses`), and a Warden the party does not know of that casts at will, a use a day, and Mind Blank.
+- Not done: the other 48 SRD monsters with Spellcasting (a content job; the shape fits most: the dragons' "level N version" is `level`, the hag's
+  "self only" is `self`; it does not fit a restriction such as Shapechange "beast or humanoid only" or Disguise Self "24-hour duration", which stay
+  text, nor the dragons' Multiattack swap of an attack for a use of Spellcasting, M1), the DM screen (stage 2) and the AI (stage 3).

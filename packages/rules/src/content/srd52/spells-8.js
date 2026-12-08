@@ -175,10 +175,10 @@ export const spells8 = [
     time: "action", range: "touch", components: ["v","s"],
     duration: "24 hours", concentration: false, ritual: false,
     target: {"creature":{"count":1}},
-    effects: [{"modifier":{"on":"damage.taken","op":"immune","types":["psychic"]}}],
+    effects: [{"modifier":{"on":"damage.taken","op":"immune","types":["psychic"]}}, {"modifier":{"on":"condition","op":"immune","scope":{"condition":"charmed"}}}],
     roll: "none",
     tier: "assist", checked: true,
-    text: "A willing creature the caster touches is immune to psychic damage for 24 hours, which the engine applies. The DM also applies the immunity to the Charmed condition and the protection from anything that senses its emotions or alignment, reads its thoughts, detects its location, gathers information about it, observes it remotely or controls its mind, even by Wish.",
+    text: "A willing creature the caster touches is immune to psychic damage and to the Charmed condition for 24 hours, which the engine applies. The DM applies the rest: the protection from anything that senses its emotions or alignment, reads its thoughts, detects its location, gathers information about it, observes it remotely or controls its mind, even by Wish.",
   },
   {
     id: "power-word-stun", name: "Power Word Stun", source: "SRD 5.2.1",

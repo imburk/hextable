@@ -8574,19 +8574,41 @@ export const monsters = [
         id: "spellcasting",
         name: "Spellcasting",
         modifiers: [],
-        text: "Intelligence, spell save DC 17, no Material components. At will: Detect Magic, Detect Thoughts, Disguise Self, Invisibility, Light, Mage Armor (included in AC), Mage Hand, Prestidigitation. 2 a day each: Fly, Lightning Bolt (level 7 version). 1 a day each: Cone of Cold (level 9 version), Mind Blank (cast before combat), Scrying, Teleport. The DM casts these."
+        cast: {
+          ability: "int",
+          dc: 17,
+          groups: [
+            { spells: ["detect-magic", "detect-thoughts", "disguise-self", "invisibility", "light", "mage-armor", "mage-hand", "prestidigitation"], atWill: true },
+            { spells: ["fly"], day: 2 },
+            { spells: ["lightning-bolt"], day: 2, level: 7 },
+            { spells: ["cone-of-cold"], day: 1, level: 9 },
+            { spells: ["mind-blank"], day: 1 },
+            { spells: ["scrying"], day: 1 },
+            { spells: ["teleport"], day: 1 }
+          ]
+        },
+        text: "Intelligence, spell save DC 17, no slots; it has whatever Material components its spells need. At will: Detect Magic, Detect Thoughts, Disguise Self, Invisibility, Light, Mage Armor (already counted in its AC), Mage Hand, Prestidigitation. 2 a day each: Fly, Lightning Bolt (cast at level 7). 1 a day each: Cone of Cold (cast at level 9), Mind Blank (usually cast before a fight), Scrying, Teleport. The engine casts these when the DM names one."
       },
       {
         id: "misty-step",
         name: "Misty Step",
         modifiers: [],
-        text: "Bonus Action, 3 a day: casts Misty Step. The DM applies this."
+        cast: {
+          ability: "int",
+          groups: [{ spells: ["misty-step"], day: 3 }]
+        },
+        text: "Bonus Action, 3 a day: casts Misty Step with its Spellcasting ability. The engine casts it when the DM names it."
       },
       {
         id: "protective-magic",
         name: "Protective Magic",
         modifiers: [],
-        text: "Reaction, 3 a day: casts Counterspell or Shield in response to its trigger. The DM applies this."
+        cast: {
+          ability: "int",
+          dc: 17,
+          groups: [{ spells: ["counterspell", "shield"], day: 3 }]
+        },
+        text: "Reaction, 3 a day between them: casts Counterspell or Shield when that spell's trigger happens, with its Spellcasting ability. Taken by its standing instruction for each spell, as a hero's Reaction spells are."
       }
     ],
     actions: [
