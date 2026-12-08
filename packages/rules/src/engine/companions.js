@@ -11,7 +11,7 @@
 // a turn of none (C10, the Unseen Servant) is made by a spell only: the DM's bond refuses it. A turn straight after the
 // master's (stage C2) is kept in the fight order (world.js, initiativeSort and followMasters).
 import { BOND_MAX, companionsOf, ent, control, fail, fillMove, ft, inFight, magicBar, need, pocketOf, roomForCompanions, RuleError, up } from './shared.js';
-import { arrival, followMasters, lookAround, placeCreature, sentFor, sentMap, unfollow } from './world.js';
+import { arrival, followMasters, lookAround, nearestFloorNote, placeCreature, sentFor, sentMap, unfollow } from './world.js';
 import { unknown } from '../vision.js';
 import { apart, footprint, FT, gap } from '../space.js';
 import { effectsOf, endEffect, turnKey } from '../durations.js';
@@ -342,6 +342,7 @@ export const handlers = {
       return;
     }
     if (free !== to) ev.push({ type: 'manual', actor: m.id, name: p.name, partial: true, text: `A creature ${m.name} knows of stands in the space named for ${p.name}, so it appeared in the nearest unoccupied space.` });
+    if (free !== to) nearestFloorNote(s, p, free, ev);                     // `nearestFree` read the room over the nearest space on what players are sent (DEBT W115, #1499)
     to = free;
     unpocket(s, m, a.id, to, ev);
     if (lurkers.length) ev.push({ type: 'manual', actor: m.id, name: p.name, partial: true, text: sharedText(`${p.name} came back`, lurkers, m) });
