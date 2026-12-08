@@ -1243,12 +1243,15 @@ function rollToHit(s, e, t, atk, ev, extra = {}, { forgo = false, keepHidden = f
     if (held.includes(null)) ev.push({ type: 'manual', actor: e.id, name: atk.name, partial: true, text: `${atk.name} has Advantage on the attack roll against ${t.name} if "${atk.advantageIf.join('", "')}", which the engine cannot judge. The DM decides.` });
     else if (held.every(Boolean)) { adv = [...adv, atk.advantageIf.length === 1 && atk.advantageIf[0] === 'target.grappledBySelf' ? `${t.name} is Grappled by ${e.name}` : `${atk.name}'s own Advantage`]; mode = dis.length ? 'normal' : 'adv'; }
   }
+  const had = adv;                                                                       // the Advantage the roll had before any was forgone
   if (forgo && mode === 'adv') { mode = 'normal'; adv = []; }
   // What the mode is by the rules, with the creatures the party does not know of counted (rolls.js `packNote`): the same dice are drawn either way. Forgoing Advantage forgoes it whichever creatures gave it.
-  let real = realMode(adv, dis, hidden);
+  // Where such a creature gives the roll a Disadvantage, by the rules Brutal Strike cannot be used on it (attacks.js `brutalFor` tells the DM), so no Advantage is forgone and the two cancel: the mode by the
+  // rules is read from the Advantage the roll had (`had`), and is the normal roll the engine made (#1476, T241, T248; before, the note said Disadvantage and had the DM roll a second d20).
+  let real = realMode(had, dis, hidden);
   if (forgo && real === 'adv') real = 'normal';
   // The mode Sneak Attack is read from (#1472, T243): by the rules, with the close-combat Disadvantage creatures the party does not know of would have given (`close`) counted too.
-  let owed = realMode(adv, dis, hidden, close);
+  let owed = realMode(had, dis, hidden, close);
   if (forgo && owed === 'adv') owed = 'normal';
   if (!keepHidden) unhide(s, e, ev, 'attack');                                           // an attack roll gives away where it is, hit or miss
   // Luck (docs/specs/species.md, S11; rolls.js `d20`): a 1 on a d20 of the attack roll of a creature that has it is rolled again, and the new roll is used.
@@ -1301,7 +1304,7 @@ function rollToHit(s, e, t, atk, ev, extra = {}, { forgo = false, keepHidden = f
   const noted = { mode, rolls: r2 ? [r1, r2] : [r1], total: nat + bonus + lifted, against: `Armor Class ${ac2}`, open };
   if (hidden && close?.length) packNote(ev, e, t, atk, hidden, owed, { ...noted, close });
   else {
-    if (close) closeNote(ev, e, atk, close, { ...noted, adv });
+    if (close) closeNote(ev, e, atk, close, { ...noted, adv: forgo ? had : adv });      // with Brutal Strike, the Advantage it had: by the rules none is forgone, and it cancels the Disadvantage
     if (hidden) packNote(ev, e, t, atk, hidden, real, noted);
   }
   if (lost && !coverMoot(open, { total: nat + bonus + lifted, ac, ac2, hit, aside: !!aside, warded, wards })) coverNote(ev, e.id, t, lost, `It adds 2 to Armor Class against ${e.name}'s ${atk.name}: the roll was ${nat + bonus + lifted} against ${ac2}, and with the cover it is against ${ac2 + COVER.half}.`);
@@ -1664,7 +1667,7 @@ export function resolveAttack(s, e, t, atk0, ev, extra = {}, { brutal = null, cu
   if (atk.onHit === 'prone') condition(s, t, 'prone', ev);
   if (brutal && !t.dead) strikeEffect(s, e, t, brutal, ev);
   for (const o of paid ?? []) if (o.effects && !t.dead) strikeEffect(s, e, t, o, ev);
-  if (sneakLost) sneakNote(ev, e, t, atk, sneakLost.lost, e.features.sneak, crit, sneakLost.how);      // the players are told nothing: the DM settles it
+  if (sneakLost) sneakNote(ev, e, t, atk, sneakLost.lost, e.features.sneak, crit, sneakLost.how, cunning);      // the players are told nothing: the DM settles it
   if (sneakOwed) sneakOwedNote(ev, e, t, atk, sneakOwed);                                          // the same, the other way: dealt and not owed
   hitAfter(s, e, t, casts, ev);
 }
