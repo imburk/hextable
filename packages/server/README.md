@@ -33,6 +33,10 @@ npm start        # from the repo root: builds the site, then serves it on http:/
 | `LIMIT_UPLOADS_AT_ONCE` / `LIMIT_ADDRESS_UPLOADS_AT_ONCE` / `LIMIT_TABLE_UPLOADS_AT_ONCE` | `8` / `2` / `2` | Upload bodies read at the same time: on the whole server, from one address, to one table |
 | `LIMIT_UPLOAD_BODY_MS` / `LIMIT_UPLOAD_GRACE_MS` / `LIMIT_UPLOAD_MIN_RATE` | `180000` / `10000` / `32768` | An upload body must arrive within the deadline and, after the grace period, average at least this many bytes a second |
 | `LIMIT_ASSET_READ_BURST` / `LIMIT_ASSET_READ_RATE` | `120` / `10` | `GET` and `HEAD` requests under `/assets` per address: at once, and per second sustained |
+| `LIMIT_MODULE_BYTES` | `104857600` | Largest adventure module zip a DM may send (100 MB; `POST /adventure/<code>`) |
+| `LIMIT_MODULES_AT_ONCE` / `LIMIT_TABLE_MODULES_AT_ONCE` | `2` / `1` | Module uploads read and unpacked at the same time: on the whole server, and to one table (each is held whole in memory) |
+| `LIMIT_MODULE_BODY_MS` | `900000` | A module's body must arrive within this (15 minutes) and, after `LIMIT_UPLOAD_GRACE_MS`, average `LIMIT_UPLOAD_MIN_RATE` |
+| `LIMIT_TABLE_MODULE_BYTES` / `LIMIT_TABLE_MODULE_FILES` | `419430400` / `1200` | The pictures of every adventure module of one table (400 MB, 1,200 files), counted apart from its files for play and inside `LIMIT_ASSETS_TOTAL_BYTES` |
 
 ## How a table works
 
@@ -308,6 +312,59 @@ entries, routes, tables; no maps, no pictures), recorded by the engine action `w
 - The solo game does the same in the browser: the record in IndexedDB (`hextable-world`), the pictures among the
   tab's files, and the same fill (`packages/client/transport.js`).
 - `npm run world -- <world.json> [--pack <homebrew.json> ...]` checks a file with these checks before import.
+
+### Adventure modules (#1525, `docs/specs/adventure-module.md` stage A3)
+
+A DM adds an adventure module (a zip made by `npm run adventure -- build`, `docs/adventures.md`) to a table in play. Adding keeps
+the party, the map in play, the clock, the settings and the undo history; the game becomes a campaign (`s.campaign`, a small record per
+module). The module's text, maps and pictures are kept beside the table, never in its state, and never sent to a player.
+
+- `POST /adventure/<code>[?alias=<kebab>&accept=drop]`, body = the zip itself, `Content-Type: application/zip`, the session token in
+  `X-Hextable-Token` (as for files). The DM only, with the table open (a live connection on that seat); anyone else `403`. The size is
+  checked from `Content-Length` before the body is read (`413` past `LIMIT_MODULE_BYTES`), then as it arrives; `408` too slow; `415`
+  not `application/zip`; `429` over the upload budget, or another module already being added to the table (one at a time per table,
+  `LIMIT_MODULES_AT_ONCE` on the server); `400` an alias that is not kebab of at most 40 letters.
+- **The checks**, all before anything is kept (`adventure-http.js`, `tables.js` `prepareModule` and `addModule`): the zip wrapper
+  (`packages/client/modulezip.js` as the build copies it to `dist/`: every check of pass 1, inflated output counted and stopped at its
+  cap, 200 times its packed size, its declared size or the total, and the whole unpack stopped at 5 seconds); the manifest's budget
+  before anything else is inflated; `adventure.json` against the size and SHA-256 `module.json` gives it; the budget and the linter
+  (`lintAdventure`, strict); the hash (SHA-256 of `canonical`). A refusal is `422 {error, problems}`, the linter's sentences, the first
+  ten and "and N more.". A server started without a build answers `503`.
+- **Against the campaign** (pass 5), with `alias` the module's id unless one is given: an id new to the campaign is added (`201`, `op:
+  "added"`); the alias of another module is `409 {error, alias}` with a free alias proposed; the same id and hash is `409` ("already in this
+  campaign"), unless the table had lost its file (below), which is then taken back (`200`, `op: "found"`); a higher edition under the
+  alias is an **edition update**: each entry of the module's delta (`delta.maps`, `delta.prep`) is rebased three ways against the edition
+  the table held (two ways if its file is lost), and if any cannot be kept the answer is `409 {error, conflicts: [{path, sentence}], gone}`
+  with nothing kept; sent again with `accept=drop`, the update is made and those entries dropped (`201`, `op: "updated"`, `dropped`).
+  The same edition with another hash, or a lower one, is `409` ("an older edition cannot replace it"), with a free alias proposed: under
+  that alias it is another module beside it.
+- **What is kept.** Each picture the zip holds and some section names goes into the table's file store in its **module room**
+  (`LIMIT_TABLE_MODULE_BYTES`, `LIMIT_TABLE_MODULE_FILES`, inside the server's total; refused with the room left if the new pictures do not
+  fit): a file the table already has with the same SHA-256 is used again (this table's files only), so an edition keeps only the pictures that
+  changed, and a lean copy's missing picture is matched the same way. A picture no section names is reported (`unused`) and not kept. The
+  module's data, its picture ids rewritten to the store's, is written to `DATA_DIR/<code>.modules/<alias>.json` as `{alias, hash, manifest,
+  data}`; then `campaign {add | update | missing: false}` goes through `apply()` with the table's own context (`ctx.server`), outside the undo
+  set. A refusal after a picture was stored removes it again and puts the module file back. An update deletes the old edition's pictures
+  that no module, world or anything in the game still names. The answer is `{module: {alias, id, title, version, op}, missing, unused,
+  unsupported, dropped, gone, settings, kept, reused}`; `settings` are the module's, for the client to send as ordinary `setting` actions
+  when the DM ticks **Use this module's settings** (the server applies none).
+- **The DM is told**: `{t:"module", alias, module: {alias, hash, manifest, data}}` to every seated DM on a change, and
+  `{t:"modules", modules: [...], missing: [alias...]}` on sitting down at a table whose campaign holds a module (one frame). A player is
+  sent only the campaign's credits in their view (`campaign: [{title, by, licence}]`, Decision 8), no module message, event or picture:
+  a player's request for a module picture is the one `404` until their own view names it (a handout shown to them, a level they see).
+  `packages/server/test/twin-adventure.test.js` holds that.
+- **`stage`** (the DM's) is filled from the table's copy (`fillStage`): an encounter's creatures and map, and for `begin` the map document
+  with its delta, the start light, scene and encounters, and how the map in play is left. What the client put in those fields is replaced.
+  A module whose file the table lacks is the filler's sentence ("... is not on this table; add it again.").
+- **A restart** (or a table read in again) reads each module's file. One that is gone, unreadable, or of another hash leaves the table
+  playing with the module marked `missing` (`campaign {missing: true}`); `stage` into it is refused. The same zip sent again takes it back.
+- **Export** of a table with modules: `state` has the delta of the map in play put in its module's record (as leaving it would), and
+  `integrity: {modules: [{alias, id, version, hash, pictures: [sha256...]}], state: <SHA-256 of the exported state as JSON>}`; module
+  pictures are not among `assets` (they are named by SHA-256). A table with no module is exported as before.
+- `DELETE /assets/<code>/<id>` of a module's picture is refused with `409` (`That picture belongs to an adventure module of this table.`).
+  `GET /assets/<code>` lists the files for play only.
+- Measured (#1525): an 88 MB module of 300 stored pictures unpacks and lints in about half a second in Node 22, the event loop never held
+  for more than about 20 ms, so the unpack runs on the main thread.
 
 ### Connection quality (#246)
 
