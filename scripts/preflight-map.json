@@ -639,5 +639,17 @@
     ],
     "smoke": [],
     "why": "a flyer's flight steps decide where a seen foe the brain plays ends its way: its twins put the foe in the air over a field it cannot land on, and fail (\"the hidden case happened\") when a change lets it land (#1481, caught by the review, not by preflight)"
+  },
+  {
+    "when": [
+      "packages/rules/src/view-events.js"
+    ],
+    "tests": [
+      "packages/server/test/twin-hostile-pass.test.js",
+      "packages/server/test/twin-whole-move.test.js",
+      "packages/server/test/twin-brain-moves.test.js"
+    ],
+    "smoke": [],
+    "why": "a moved path's clipping: these twins pin the paths players are sent (#1506; preflight missed twin-hostile-pass)"
   }
 ]
