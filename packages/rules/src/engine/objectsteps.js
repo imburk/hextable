@@ -221,15 +221,18 @@ export function rolledSteps(s, steps) {
 // faces (`aim` on the object, set by the DM on the map). The creature that set it off stands on the object's hex, so it is always caught (a Cone leaves its own origin out). With no `aim` the engine has no direction to
 // lay the Cone in: it reaches that creature alone and the DM is told to add the rest. A creature the party does not know of is left out (and the DM told), as a player's area leaves one out (W104): catching it would
 // roll its save and tell the table of it. Returns { targets, notes }, `notes` being what the DM alone is told.
-export function coneTargets(s, o, cone, e) {
+// `linked` (#1530): a link fired the object, so the creature that set it off stands on another object (the plate), not here. The SRD's statue is "nearby" and "each creature in the Cone" saves: that creature is
+// caught only if it is in the Cone, by the same rule as anyone else (one the party does not know of is left out, the DM told), and with no `aim` the Cone reaches nobody and the DM applies it.
+export function coneTargets(s, o, cone, e, linked = false) {
   const notes = [], name = objectName(o), G = gridOf(s.map), here = (c) => c.id === e.id;
   if (!o.aim || !Number.isInteger(o.aim.q) || !Number.isInteger(o.aim.r) || G.dist(o.aim, o.at) < 1) {
-    notes.push(`${name} breathes a ${cone}-foot Cone, but the map gives it no direction (\`aim\`, the hex it faces), so the engine applied it to ${e.name} alone. The DM adds every other creature in the Cone, each making the same save.`);
-    return { targets: [e], notes };
+    if (linked) notes.push(`${name} breathes a ${cone}-foot Cone, but the map gives it no direction (\`aim\`, the hex it faces), and ${e.name} set it off from elsewhere, so the engine applied it to nobody. The DM applies it to every creature in the Cone, each making the same save.`);
+    else notes.push(`${name} breathes a ${cone}-foot Cone, but the map gives it no direction (\`aim\`, the hex it faces), so the engine applied it to ${e.name} alone. The DM adds every other creature in the Cone, each making the same save.`);
+    return { targets: linked ? [] : [e], notes };
   }
   const stand = { id: `${o.id}:cone`, name, side: 'dm', size: 'medium', pos: { q: o.at.q, r: o.at.r, z: objectZ(s, o) }, cond: {} };
-  const caught = aimArea(s, stand, name, { shape: 'cone', size: cone }, 0, { q: o.aim.q, r: o.aim.r, z: stand.pos.z }).targets.filter((c) => !here(c));
+  const caught = aimArea(s, stand, name, { shape: 'cone', size: cone }, 0, { q: o.aim.q, r: o.aim.r, z: stand.pos.z }).targets.filter((c) => linked || !here(c));
   const left = caught.filter((c) => unknown(s, c)), hit = caught.filter((c) => !unknown(s, c));
   if (left.length) notes.push(`${name}'s Cone catches ${left.map((c) => c.name).join(', ')}, which the party does not know of: the engine left ${left.length === 1 ? 'it' : 'them'} out, since rolling ${left.length === 1 ? 'its' : 'their'} save would tell the table something is there. The DM decides whether ${left.length === 1 ? 'it is' : 'they are'} hurt and applies it by hand.`);
-  return { targets: [e, ...hit], notes };
+  return { targets: linked ? hit : [e, ...hit], notes };
 }

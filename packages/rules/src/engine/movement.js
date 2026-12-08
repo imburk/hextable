@@ -12,7 +12,7 @@ import { CONTENT, TILES } from '../content/index.js';
 import { SIZES } from '../content/sizes.js';
 import { SIZES as SIZE_LIST } from '../content/schema.js';
 import { actTime, ARENA_RADIUS, ask, blocked, clear, control, current, ent, fail, fighters, fleetFree, fleetOf, hostile, inFight, less, living, mountOf, need, payAction, riderOf, spot, steering, turnBudget, unblocked, up } from './shared.js';
-import { lowFloorNote, circlesFor, windBinds, shellSeen, shellsFor, creatureType, airspace, aloft, flies, held, along, beyond, footingOf, dragBlocked, draggedBy, landingFits, pullFeet, riderLanding, below, carry, fitsOn, partnerOf, byMarch, KEEP_UP, peril, captureSlots, frameOf, presetSlots, SHAPES, slotPoint, slotsFor, validSlot, walkFace, feetLeft, findable, findDC, inItsFight, joinEncounter, lookAround, moveOptions, passedBy, NOTICE_FEET, objectName, objectZ, reveal, route, setObject, trailOf, unfollow, unhide, unknownTo, stopsPast, passes } from './world.js';
+import { lowFloorNote, circlesFor, windBinds, shellSeen, shellsFor, creatureType, airspace, aloft, flies, held, along, beyond, footingOf, dragBlocked, draggedBy, landingFits, pullFeet, riderLanding, below, carry, fitsOn, partnerOf, byMarch, KEEP_UP, peril, captureSlots, frameOf, presetSlots, SHAPES, slotPoint, slotsFor, validSlot, walkFace, feetLeft, findable, findDC, inItsFight, joinEncounter, lookAround, moveOptions, passedBy, NOTICE_FEET, objectName, objectPlan, objectZ, reveal, route, setObject, spent, trailOf, unfollow, unhide, unknownTo, stopsPast, passes } from './world.js';
 import { abilityCheck, condition, passive } from './rolls.js';
 import { difficultAt, inShell, shellsOf, staleCharges } from '../terrain.js';
 import { endEffect } from '../durations.js';
@@ -66,32 +66,35 @@ function trip(s, e, prev, ev, before) {
     const t = def.triggers.find((x) => x.from.includes(o.state) && (x.who !== 'party' || e.side === 'party') && x.on !== 'turn' && !(x.calm && (s.encounter || spent(o))) &&
       (x.on === 'enter' ? now === 0 && was > 0 : x.on === 'leave' ? was === 0 && now > 0 : now * FT <= x.feet && was * FT > x.feet));
     if (!t) continue;
-    if (t.effects) fired = true;
-    goOff(s, o, t, e, ev, before);
+    if (goOff(s, o, t, e, ev, before)) fired = true;
   }
   return fired;
 }
 // A trigger of a trap goes off for `e` (#1523): the table is told, the object goes to the state the trigger names, and its steps run from the object on the creature, on everyone within its `area`, or on the creature and
 // whoever is in its `cone` (objectsteps.js `coneTargets`). The count of times it has gone off (`fired`, kept for an object that `reset`s only `times` times) rises with each. A count of dice (`times: "1d3"`) is rolled first.
+// A link of the object that fires (#1530, world.js `setObject` with the creature) sets the linked object off for the same creature: its steps run after the object's own, from the linked object, on the creature
+// (or its `area`, or whoever is in its `cone`: the creature too only if it is in it). Returns true if anything went off, which ends a walk there.
 function goOff(s, o, t, e, ev, before = () => {}) {
-  const def = objectDef(o), far = measure(s, gridOf(s.map));
-  if (t.effects) {
-    before();
-    if (def.reset?.times !== undefined) o.fired = (o.fired ?? 0) + 1;
-  }
-  const mark = ev.length;
-  if (t.effects) ev.push({ type: 'triggered', object: o.id, name: objectName(o), id: e.id });
-  if (t.to && t.to !== o.state) setObject(s, o, t.to, ev);
-  if (!t.effects) return;
+  const def = objectDef(o), moves = !!t.to && t.to !== o.state;
+  if (t.effects || (moves && objectPlan(s, o, t.to, e).some((p) => p[2]))) before();
+  if (t.effects && def.reset?.times !== undefined) o.fired = (o.fired ?? 0) + 1;
+  const own = t.effects ? { type: 'triggered', object: o.id, name: objectName(o), id: e.id } : null;
+  if (own) ev.push(own);
+  const went = moves ? setObject(s, o, t.to, ev, null, null, e) : [];
+  if (own) runOff(s, o, t, e, ev, own, false);
+  for (const w of went) runOff(s, w.object, w.trigger, e, ev, w.event, true);
+  return !!own || went.length > 0;
+}
+// The steps of trigger `t` of `o`, which went off for `e` (`event` is the `triggered` event that told it; `linked`: a link fired it, so `e` stands elsewhere).
+function runOff(s, o, t, e, ev, event, linked) {
+  const far = measure(s, gridOf(s.map));
   let targets = [e];
   if (t.area) targets = living(s).filter((c) => far(c.pos, o.at) * FT <= t.area && Math.abs(c.pos.z - objectZ(s, o)) <= STEP_MAX);
-  else if (t.cone) { const cone = coneTargets(s, o, t.cone, e); targets = cone.targets; for (const text of cone.notes) ev.push({ type: 'manual', actor: null, name: objectName(o), partial: true, text }); }
+  else if (t.cone) { const cone = coneTargets(s, o, t.cone, e, linked); targets = cone.targets; for (const text of cone.notes) ev.push({ type: 'manual', actor: null, name: objectName(o), partial: true, text }); }
   const { steps, rolled } = rolledSteps(s, t.effects);
-  if (rolled.length) ev[mark].rolled = rolled;
+  if (rolled.length) event.rolled = rolled;
   objectEffects(s, o, steps, targets, ev);
 }
-// Has the object gone off for good: it `reset`s only so many times, and has gone off that many.
-const spent = (o) => { const r = objectDef(o).reset; return r?.times !== undefined && (o.fired ?? 0) >= r.times; };
 // The start of `e`'s turn in a fight (encounter.js `commandsOn`, `HOOKS.plates`): first every object in the state a `reset` names goes back to the state it names, unless it has gone off its `times` (a trap "resets at the
 // start of the next turn"), then each trigger `on: 'turn'` of an object whose hex `e` stands in goes off for it ("or starts its turn there"). The turn of a creature that is down does not start here (no turn is begun for it).
 export function plates(s, e, ev) {
@@ -118,7 +121,7 @@ function notice(s, e, ev, before) {
   const rule = s.settings.passiveFind;
   if (!rule || rule === 'off' || e.side !== 'party' || !up(e) || e.bond?.thing) return false;
   const score = passive(s, e, 'perception');
-  const found = s.map.objects.filter((o) => (rule === 'all' || objectDef(o).triggers?.some((t) => t.effects)) && findable(s, e, o, NOTICE_FEET) && findDC(o) <= score);
+  const found = s.map.objects.filter((o) => (rule === 'all' || objectDef(o).triggers?.some((t) => t.effects) || (o.links ?? []).some((l) => l.fires === true)) && findable(s, e, o, NOTICE_FEET) && findDC(o) <= score);      // a trap: steps of its own, or a link that fires (#1530)
   if (!found.length) return false;
   before();
   for (const o of found) { ev.push({ type: 'noticed', id: e.id, object: o.id, name: objectName(o) }); setObject(s, o, objectDef(o).find.to, ev); }
