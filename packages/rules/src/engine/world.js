@@ -263,6 +263,15 @@ export function lowFloorNote(s, e, to, ev, name = null) {
   if (!airspace(s.map, to, undefined, tall) && airspace(s.map, to, undefined, tall, overFor(s, e, to)))
     ev.push({ type: 'manual', actor: null, name: name ?? e.name, partial: true, text: `${e.name} was put on ground where a floor the party has not made out (another level) is less than its height over it. The engine put it there so that the players learn nothing; the DM settles where it ends up.` });
 }
+// A creature `body` that `nearestFree` put at `to` (which reads the room over a spot on the tiles players are sent, whatever the body), where the real map has a floor in its space that players are not sent
+// (the two readings of `airspace` differ): the DM alone is told and settles it (DEBT W115, #1499). Unlike `lowFloorNote` it asks nothing of whose the creature is: `nearestFree` judged the spot on what players are sent
+// for a creature of any side, and for a summon's bare `{ size }` (its caller names it in `who`, as "The creature Conjure Animals summoned", for a body that has no name). It tells and moves nothing.
+export function nearestFloorNote(s, body, to, ev, who = null, name = null) {
+  if (!to || !ground(s.map, to)) return;
+  const tall = sizeOf(body).height, sent = (sf) => tileSent(s, sf.level.id, to), called = who ?? body.name;
+  if (!airspace(s.map, to, undefined, tall) && airspace(s.map, to, undefined, tall, sent))
+    ev.push({ type: 'manual', actor: null, name: name ?? body.name ?? called, partial: true, text: `${called} was put on ground where a floor the party has not made out (another level) is less than its height over it. The engine put it there so that the players learn nothing; the DM settles where it ends up.` });
+}
 // Is there room for the whole of a creature to stand with its anchor at `h`? Every hex of its
 // footprint needs a floor within a step of that height that can be stood on, and no wall may
 // run between two parts of it. A creature of one hex is checked by its caller.
@@ -1056,7 +1065,7 @@ export function placeCreature(s, body, at, { air = false, ignore = null } = {}) 
 // null. `ignore(o)`: creatures that do not count as standing there (`arrival`, below).
 // The room over a spot it finds is read (DEBT W112, #1447): a floor of another level less than the body's height over that ground rules the spot out, if it is a tile players are sent (as `overFor`
 // reads a party creature's room), whatever the body is. Before #1447 no floor was read here; `overFor` reads the real map for a bare summon's body (`{ size }`, which says nothing of whose it is),
-// so where a party's summon is put aside would turn on a level players are not sent, which they would see. The DM settles such a floor (W115).
+// so where a party's summon is put aside would turn on a level players are not sent, which they would see. The DM settles such a floor (W115): the callers tell the DM alone with `nearestFloorNote` after it moved a creature.
 export function nearestFree(s, body, at, ignore = null) {
   const G = gridOf(s.map), B = barriers(s.map), taken = (p) => living(s).some((o) => !(ignore && ignore(o)) && overlapAt(o, o.pos, body, p, G));
   if (!taken(at)) return at;
