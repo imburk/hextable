@@ -661,7 +661,7 @@ export const monsters = [
         text: "A melee attack."
       }
     ],
-    tier: "assist",
+    tier: "auto",
     checked: true,
     text: "A winged beast, half eagle and half horse."
   },
@@ -6155,7 +6155,7 @@ export const monsters = [
         text: "A melee attack."
       }
     ],
-    tier: "assist",
+    tier: "auto",
     checked: true,
     text: "A silent night hunter."
   },
