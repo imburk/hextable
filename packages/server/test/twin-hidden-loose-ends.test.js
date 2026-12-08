@@ -1,6 +1,6 @@
 // #1470 (DEBT T231 (3), T234 (3), T237): probes of the chain "a creature the party knows of is handled as if what players are not sent were not there; the DM alone is told" (#1462 cover, #1464 Ranged Attacks
 // in Close Combat, #1467 Pack Tactics), for the attack rolls the earlier twins did not play: a Multiattack, an Opportunity Attack, a touch a familiar delivers (`atk.via`), and a Large creature or one at
-// another height beside the attacker. All of them go through the same `rollToHit`, so each is a twin of the guards that are there, not of a new one.
+// another height beside the attacker or on the line. All of them go through the same `rollToHit`, so each is a twin of the guards that are there, not of a new one.
 // Each twin plays the real actions with the creature the DM hid (alive, dead, or nobody: put in hidden once the fight is on, so it is not in it; the plain world burns its id, DEBT T11), then Pat's check and
 // eight turns of the brain and Pat's check again, so that the dice of later rolls are compared. Each asserts its hidden case (by the rules, every creature counted, as the roll is about to be made) and what
 // the DM is told. Where the rules give the roll something for the creature (cover, Disadvantage, Advantage), the table is set so that the DM is told (#1470: a note is sent only for a roll it could have
@@ -142,6 +142,23 @@ const WAYS = {
     set: (w, e, t) => exact(w, t, 5),
     act: (w) => ({ type: "attack", actor: "fighter", attack: "javelin-thrown", target: byName(w, "Seen").id }),
     tell: ["close"], more: (x) => x.mode === "normal" && x.rolls.length === 1 && !x.why.length && x.hit && x.total === x.ac,
+  },
+  // The same two on the line of the javelin instead, and not beside the fighter: the ogre's space is 2,0, 3,0 and 2,1; the eagle is 5 feet up over 2,0. By the rules each gives the goblin Half Cover.
+  "a Large creature: Pat's fighter throws a javelin at a goblin the party sees, with an ogre the DM hid on the line": {
+    from: "fighter", to: "Seen", lurk: { monster: "ogre", at: { q: 2, r: 0 } }, turn: "fighter", by: "Pat",
+    setup(w) { field(w, [FAR[0], { q: 0, r: 0 }, FAR[1], FAR[2]]); seen(w, { q: 4, r: 0 }); },
+    rules: (s, e, t) => ({ cover: cover(s, e, t), close: closeTo(s, e, t) }), alive: { cover: "half", close: false }, none: { cover: "none", close: false },
+    set: (w, e, t) => exact(w, t, 5),
+    act: (w) => ({ type: "attack", actor: "fighter", attack: "javelin-thrown", target: byName(w, "Seen").id }),
+    tell: ["cover"], more: (x) => x.mode === "normal" && !("cover" in x) && x.hit && x.total === x.ac,
+  },
+  "another height: Pat's fighter throws a javelin at a goblin the party sees, with an eagle the DM hid 5 feet up on the line": {
+    from: "fighter", to: "Seen", lurk: { monster: "eagle", at: { q: 2, r: 0 }, z: 5 }, turn: "fighter", by: "Pat",
+    setup(w) { field(w, [FAR[0], { q: 0, r: 0 }, FAR[1], FAR[2]]); seen(w, { q: 4, r: 0 }); },
+    rules: (s, e, t) => ({ cover: cover(s, e, t), close: closeTo(s, e, t) }), alive: { cover: "half", close: false }, none: { cover: "none", close: false },
+    set: (w, e, t) => exact(w, t, 5),
+    act: (w) => ({ type: "attack", actor: "fighter", attack: "javelin-thrown", target: byName(w, "Seen").id }),
+    tell: ["cover"], more: (x) => x.mode === "normal" && !("cover" in x) && x.hit && x.total === x.ac,
   },
 };
 for (const [name, c] of Object.entries(WAYS)) {
