@@ -15,7 +15,7 @@
 //   IDLE_EVICT_MINUTES (30; 0 = never)   a table with nobody connected for this long is saved and dropped from memory; the next join loads it. Tables are read lazily: only an index is kept at start.
 //   ARCHIVE_DAYS (90; 0 = never)   a table untouched this long moves, files and all, to DATA_DIR/archive/<code>/; joining its code brings it back. Nothing is deleted.
 //   BACKUP_DIR (unset = no backups), BACKUP_KEEP (7), BACKUP_HOUR (3, UTC), BACKUP_ARCHIVE (auto | yes | no), BACKUP_ARCHIVE_MAX_MB (500)   a dated copy of DATA_DIR once a night, see the README and scripts/backup.mjs
-//   Files DMs upload are kept under DATA_DIR/assets/<table code>/.
+//   Files DMs upload are kept under DATA_DIR/assets/<table code>/; adventure modules (POST /adventure/<code>, adventure-http.js) in DATA_DIR/<table code>.modules/, their pictures with the files.
 import { createServer } from "node:http";
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { readFile, stat } from "node:fs/promises";
@@ -29,6 +29,7 @@ import { createTables, MAX_ACTION_BYTES, MAX_MAP_ACTION_BYTES, WORLD_FRAME_BYTES
 import { assetRefs } from "../../rules/src/handouts.js";
 import { createAssets } from "./assets.js";
 import { assetRoute, handleAssets } from "./assets-http.js";
+import { adventureRoute, createModuleFiles, handleAdventure, moduleAssets } from "./adventure-http.js";
 import { acceptWebSocket } from "./ws.js";
 import { createFeedback, feedbackRoute } from "./feedback.js";
 import { createJournal, journalFromEnv } from "./journal.js";
@@ -191,6 +192,8 @@ function save(t) {
 
 // A world pack's pictures go into the table's file store (tables.js, worldAssets).
 const { importAssets, dropAssets } = worldAssets(() => assets);
+// Adventure modules (adventure-http.js): each in its own file beside the table's, its pictures in the table's file store (the module room).
+const moduleFiles = createModuleFiles({ dir: DATA });
 
 // The action journal (journal.js, #659): beside each table's save, never in the way of an action.
 const journal = createJournal({ dir: DATA, ...journalFromEnv(process.env) });
@@ -206,13 +209,14 @@ const tables = createTables({ journal, crashes: crashReports, crashTest, save, l
   // A table's files and journals leave the counts before they move, and come back after they return.
   archive: (code) => { if (backupRunning()) return false; assets.release(code); const ok = store.archive(code); if (ok) journal.forget(code); else assets.adopt(code); return ok; },
   restore: (code) => { const ok = store.restore(code); if (ok) { assets.adopt(code); journal.adopt(code); } return ok; },
-  importAssets, dropAssets, desks, budget: { blocked: (kind, addr) => limits.blocked(kind, addr), failed: (kind, addr) => limits.failed(kind, addr) }, allowPack: (code) => limits.allowPack(code), allowPackData: (id) => limits.allowPackData(id), exportAssets: (code, state, first) => assets.pack(code, { first: first ?? assetRefs(state) }), ...(timelineCap !== undefined && { timelineCap }) });
+  importAssets, dropAssets, moduleFiles, moduleAssets: moduleAssets(() => assets), desks, budget: { blocked: (kind, addr) => limits.blocked(kind, addr), failed: (kind, addr) => limits.failed(kind, addr) }, allowPack: (code) => limits.allowPack(code), allowPackData: (id) => limits.allowPackData(id), exportAssets: (code, state, first) => assets.pack(code, { first: first ?? assetRefs(state) }), ...(timelineCap !== undefined && { timelineCap }) });
 const archivedAtStart = store.archived();
 journal.sweep((code) => existsSync(file(code)) || archivedAtStart.has(code));        // journals of tables whose save file is gone are removed at start; a save that cannot be read still counts as there (its journal is the best evidence)
 
 // Table files. A folder whose table is gone (its file deleted) is cleared away at start.
 const assets = createAssets({ dir: join(DATA, "assets"), limits: limits.config });
 for (const code of assets.codes()) if (!tables.has(code)) assets.removeTable(code);       // `has`: a table not yet read, or in the archive, still counts as there
+for (const code of moduleFiles.codes()) if (!tables.has(code)) moduleFiles.removeTable(code);
 
 // Seats with a live connection: "<code> <token>" -> how many. Changing a table's files needs one, so a
 // token alone (kept from an old session) cannot upload.
@@ -261,6 +265,11 @@ const server = createServer(async (req, res) => {
   if (clientErrorRoute(req.url)) {
     try { return crashReports.handleHttp(req, res, { addr: addressOf(req) }); }
     catch (err) { console.error(`Client error request failed: ${err.message}`); if (!res.headersSent) res.writeHead(500).end(); else res.destroy(); return; }
+  }
+  const adventure = adventureRoute(/^https?:/i.test(req.url) ? new URL(req.url).pathname + new URL(req.url).search : req.url);
+  if (adventure) {
+    try { return handleAdventure(req, res, adventure, { tables, limits, addr: addressOf(req), online }); }
+    catch (err) { console.error(`Adventure request failed: ${err.stack}`); if (!res.headersSent) res.writeHead(500).end(); else res.destroy(); return; }
   }
   const route = assetRoute(/^https?:/i.test(req.url) ? new URL(req.url).pathname : req.url);
   if (route) {

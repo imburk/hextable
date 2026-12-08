@@ -4,17 +4,21 @@
 // crypto.randomBytes, and no part of a path ever comes from the client unchecked.
 //
 //   const assets = createAssets({ dir, limits });   // dir: DATA_DIR/assets; clears leftovers of a crash
-//   assets.put(code, bytes, { name })  -> { ok: true, record } | { ok: false, status, error }
+//   assets.put(code, bytes, { name, room })  -> { ok: true, record } | { ok: false, status, error }
+//     room "module": a picture of an adventure module (adventure-http.js), counted in the table's module room (tableModuleBytes,
+//     tableModuleFiles) instead of its room for play; the server's total counts both.
+//   assets.findSha(code, sha256)       -> the id of a file of this table with those bytes, or null (a module's edition keeps only what changed)
 //   assets.get(code, id)               -> { record, path } | null
-//   assets.list(code) / assets.remove(code, id) / assets.removeTable(code)
-//   assets.room(code)                  -> { bytes, reason: "table" | "server" }: the most one more file may weigh
+//   assets.list(code, { room }) / assets.remove(code, id) / assets.removeTable(code)   list: the files for play, or with room "module" a module's
+//   assets.room(code, { room })        -> { bytes, reason: "table" | "server" }: the most one more file may weigh
 //   assets.usage(code) / assets.totalUsage()
-//   assets.pack(code, { limit, first }) -> { assets: [{ record, data }], skipped: [record], limit }   (for a table export)
+//   assets.pack(code, { limit, first }) -> { assets: [{ record, data }], skipped: [record], limit }   (for a table export; module pictures are
+//     not carried: the export names them by SHA-256 in its integrity note, docs/specs/adventure-module.md, Decision 11)
 //
 // On disk: <dir>/<code>/<id> holds the bytes and <dir>/<code>/<id>.json the record
-// { id, kind, mime, bytes, name, when }. Disk is bounded per file, per table (bytes and count) and
+// { id, kind, mime, bytes, name, when, sha256, room? } (a record written before #1525 has no sha256 and is never matched by it). Disk is bounded per file, per table (bytes and count) and
 // for the whole server (totalAssetBytes), so tables left idle cannot fill it over time.
-import { randomBytes } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join, resolve, sep } from "node:path";
 import { EXPORT_ASSET_BYTES } from "../../rules/src/handouts.js";
@@ -77,7 +81,10 @@ export function createAssets({ dir, limits = {}, writeFile = writeFileSync }) {
     index.set(code, out);
     return out;
   }
-  const used = (code) => { let bytes = 0; for (const r of records(code).values()) bytes += r.bytes; return bytes; };
+  const isModule = (r) => r.room === "module";
+  // The bytes of a table's files: every one (`all`), or those of one room (for play, or "module").
+  const used = (code, room = "all") => { let bytes = 0; for (const r of records(code).values()) if (room === "all" || isModule(r) === (room === "module")) bytes += r.bytes; return bytes; };
+  const count = (code, room) => { let n = 0; for (const r of records(code).values()) if (isModule(r) === (room === "module")) n++; return n; };
   const codes = () => readdirSync(root).filter((n) => CODE.test(n));
 
   // At start: clear what a crash or a failed write left in a table's folder (a .tmp, bytes with no
@@ -95,26 +102,31 @@ export function createAssets({ dir, limits = {}, writeFile = writeFileSync }) {
   }
   let total = 0;
   for (const code of codes()) total += used(code);
-  const room = (code) => {
-    const table = lim.tableAssetBytes - used(code), server = lim.totalAssetBytes - total;
+  const room = (code, { room: which = "play" } = {}) => {
+    const table = (which === "module" ? lim.tableModuleBytes : lim.tableAssetBytes) - used(code, which), server = lim.totalAssetBytes - total;
     return { bytes: Math.max(0, Math.min(table, server)), reason: server < table ? "server" : "table" };
   };
 
   return {
-    put(code, bytes, { name } = {}) {
+    put(code, bytes, { name, room: which } = {}) {
       const d = tableDir(code);
       if (!d) return { ok: false, status: 404, error: "Not found" };
       if (!Buffer.isBuffer(bytes) || bytes.length === 0) return { ok: false, status: 400, error: "The file is empty." };
       if (bytes.length > lim.assetBytes) return { ok: false, status: 413, error: `A file can be at most ${Math.floor(lim.assetBytes / 1048576 * 10) / 10} MB.` };
       const mime = sniff(bytes);
       if (!mime) return { ok: false, status: 415, error: "That file is not a PNG, JPEG or WebP picture." };
-      const recs = records(code);
-      if (recs.size >= lim.tableAssets) return { ok: false, status: 413, error: `A table can keep at most ${lim.tableAssets} files. Delete some first.` };
-      if (used(code) + bytes.length > lim.tableAssetBytes) return { ok: false, status: 413, error: "This table has no room left for files. Delete some first." };
+      const recs = records(code), mod = which === "module";
+      if (mod) {
+        if (count(code, "module") >= lim.tableModuleFiles) return { ok: false, status: 413, error: `A table can keep at most ${lim.tableModuleFiles} pictures of its adventure modules.` };
+        if (used(code, "module") + bytes.length > lim.tableModuleBytes) return { ok: false, status: 413, error: `This table has no room left for adventure modules' pictures (${Math.max(0, Math.floor((lim.tableModuleBytes - used(code, "module")) / 1048576 * 10) / 10)} MB left).` };
+      } else {
+        if (count(code, "play") >= lim.tableAssets) return { ok: false, status: 413, error: `A table can keep at most ${lim.tableAssets} files. Delete some first.` };
+        if (used(code, "play") + bytes.length > lim.tableAssetBytes) return { ok: false, status: 413, error: "This table has no room left for files. Delete some first." };
+      }
       if (total + bytes.length > lim.totalAssetBytes) return { ok: false, status: 507, error: SERVER_FULL };
       let id = makeId();
       while (recs.has(id)) id = makeId();
-      const record = { id, kind: "image", mime, bytes: bytes.length, name: cleanName(name), when: new Date().toISOString() };
+      const record = { id, kind: "image", mime, bytes: bytes.length, name: cleanName(name), when: new Date().toISOString(), sha256: createHash("sha256").update(bytes).digest("hex"), ...(mod && { room: "module" }) };
       const file = fileOf(code, id);
       try {
         mkdirSync(d, { recursive: true });
@@ -134,7 +146,12 @@ export function createAssets({ dir, limits = {}, writeFile = writeFileSync }) {
       const record = path ? records(code).get(id) : undefined;
       return record ? { record, path } : null;
     },
-    list: (code) => (tableDir(code) ? [...records(code).values()] : []),
+    list: (code, { room: which = "play" } = {}) => (tableDir(code) ? [...records(code).values()].filter((r) => isModule(r) === (which === "module")) : []),
+    findSha(code, sha) {
+      if (!tableDir(code) || typeof sha !== "string" || !/^[0-9a-f]{64}$/.test(sha)) return null;
+      for (const r of records(code).values()) if (r.sha256 === sha) return r.id;
+      return null;
+    },
     remove(code, id) {
       const path = fileOf(code, id);
       if (!path || !records(code).has(id)) return false;
@@ -155,7 +172,7 @@ export function createAssets({ dir, limits = {}, writeFile = writeFileSync }) {
     // first; a file that would pass the limit is left out (its record is returned in `skipped`, with
     // no bytes) and later, smaller ones may still go in. A file that cannot be read is skipped too.
     pack(code, { limit = EXPORT_ASSET_BYTES, first = new Set() } = {}) {
-      const recs = tableDir(code) ? [...records(code).values()] : [];
+      const recs = tableDir(code) ? [...records(code).values()].filter((r) => !isModule(r)) : [];
       recs.sort((a, b) => (first.has(b.id) - first.has(a.id)) || String(a.when).localeCompare(String(b.when)));
       const assets = [], skipped = [];
       let bytes = 0;
@@ -174,7 +191,7 @@ export function createAssets({ dir, limits = {}, writeFile = writeFileSync }) {
     adopt(code) { if (!tableDir(code)) return; index.delete(code); total += used(code); },
     // Table codes that have a folder of files, for clearing away those of tables that are gone.
     codes,
-    usage: (code) => ({ files: records(code).size, bytes: used(code) }),
+    usage: (code, { room: which = "play" } = {}) => ({ files: count(code, which), bytes: used(code, which) }),
     totalUsage: () => ({ bytes: total }),
     room,
   };
