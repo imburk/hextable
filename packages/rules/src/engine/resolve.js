@@ -248,7 +248,13 @@ function push(s, t, feet, dir, from, ev, blind) {
     const best = forcedStep(s, t, from, sign, left, odd, blind);
     if (!best.h) { if (best.why === 'aloft') why = 'aloft'; else if (best.why === 'wind') { why = 'wind'; wind = best; } break; }
     // The save is made once a step is found (the effect is about to move it).
-    if (rider && !asked) { asked = true; if (!staysOn(s, rider, ev)) { fallen = rider; rider = null; } }
+    if (rider && !asked) {
+      asked = true;
+      // A mount the party knows of that carries a rider it does not know of (#1487, DEBT T254): with no rider there nothing would be rolled, so the save to stay on is not rolled either, and the rider is carried along.
+      // The DM alone is told that by the rules it saves or falls off (`hiddenRider`, `pushNote`). The other way about (a rider the party sees on a mount it does not know of) is left as it was: DEBT T255 (2).
+      if (hiddenRider(s, rider, t)) pushNote(rider, t, feet, dir, ev);
+      else if (!staysOn(s, rider, ev)) { fallen = rider; rider = null; }
+    }
     if (square) { const d = G.beside(t.pos, best.h).length > 0; left -= forcedStride(s, t.pos, best.h, odd); if (d) odd = !odd; }
     const zonesBefore = snapshot(s);
     t.pos = best.h; path.push(best.h);
@@ -961,6 +967,13 @@ export function settleRide(s, e, ev) {
 // A rider the party knows of on a mount it does not know of (#1486, DEBT T253 (1)): with no mount there nothing would be rolled, so the save to stay on is not rolled either, and the rider stays on.
 // The DM alone is told that by the rules it saves or falls off (`manual`, partial, no dice); players are sent neither the `save` nor the fall.
 const hiddenMount = (s, e, m) => withPartyView(s, () => !unknown(s, e) && unknown(s, m));
+// The mount the party knows of and a rider on it that it does not (#1487, DEBT T254): the forced move of the mount (`push`) rolls the rider's save to stay on for a creature players cannot see, which moves the table's dice
+// and, on a failure, puts the rider off beside the mount. Nothing is rolled instead and the rider is carried along; the DM alone is told (`manual`, partial, no dice).
+const hiddenRider = (s, r, m) => withPartyView(s, () => unknown(s, r) && !unknown(s, m));
+function pushNote(r, m, feet, dir, ev) {
+  ev.push({ type: 'manual', actor: r.id, name: 'Mounted combat', partial: true,
+    text: `${m.name} is ${dir === 'toward' ? 'pulled' : 'pushed'} ${feet} ft while ${r.name} rides it, which the party does not know of: by the rules ${r.name} makes a DC 10 Dexterity saving throw first, and on a failure falls off, landing Prone in an unoccupied space within 5 feet of where ${m.name} stood. The engine rolled nothing and carried ${r.name} along, as if ${r.name} were not there, so the players learn nothing; the DM rolls the save and moves ${r.name} off if it fails.` });
+}
 function rideNote(e, m, now, ev) {
   const who = now === 'm' ? m.name : now === 'r' ? e.name : `${e.name} and ${m.name}`;
   ev.push({ type: 'manual', actor: e.id, name: 'Mounted combat', partial: true,
