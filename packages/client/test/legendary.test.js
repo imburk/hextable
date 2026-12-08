@@ -195,3 +195,51 @@ test("the pick works from the DM's view, which holds no timeline (it was a broke
   assert.deepEqual(L.pickOf(bare, d.id), L.pickOf(s, d.id));
   assert.equal('timeline' in bare, false, 'the state given is not touched');
 });
+
+// #1474: a pick the engine refuses for a creature the players do not know of (a vampire whose Grave Strike holds Pip and a goblin the DM hid) is the DM's to decide. The browser does not play it
+// by itself (the refusal would bring no update, and the window would hang with the bar shut): selfPlay gives nothing, and the bar opens with the pick and its words.
+test('By themselves: a pick kept for the DM (a creature the players do not know of) is not played by the browser; the bar shows it', () => {
+  const make = (hidden) => {
+    const s = newGame(5);
+    for (const id of Object.keys(s.entities)) if (s.entities[id].side !== 'party') delete s.entities[id];
+    const lv = s.map.levels[0];
+    for (const k of Object.keys(lv.tiles)) lv.tiles[k] = { t: 'grass' };
+    s.map.walls = []; s.map.objects = [];
+    for (const [key, value] of [['autoEngage', false], ['legendaryWindows', true]]) ok(apply(s, { type: 'setting', key, value }, DM));
+    [['fighter', { q: 3, r: 0 }], ['rogue', { q: 5, r: -1 }], ['cleric', { q: -5, r: 1 }], ['wizard', { q: -5, r: 0 }]].forEach(([id, to]) => { ok(apply(s, { type: 'place', actor: id, to }, DM)); Object.assign(s.entities[id], { hp: 300, maxHp: 300 }); });
+    ok(apply(s, { type: 'spawn', monster: 'vampire', at: { q: 4, r: 0 }, name: 'Vlad' }, DM));
+    const v = Object.values(s.entities).find((e) => e.name === 'Vlad');
+    ok(apply(s, { type: 'startEncounter', center: { q: 3, r: 0 }, radius: 9 }, DM));
+    const grip = (t) => { t.cond.grappled = { source: v.id, holds: [{ by: v.id, with: 'grave-strike', escape: 14, range: 5 }] }; };
+    grip(s.entities.rogue);
+    if (hidden) {
+      ok(apply(s, { type: 'spawn', monster: 'goblin-warrior', at: { q: -9, r: 9 }, name: 'Lurker', hidden: true }, DM));
+      const l = Object.values(s.entities).find((e) => e.name === 'Lurker');
+      l.pos = { q: 5, r: 0, z: 0 };
+      grip(l);
+    }
+    ok(apply(s, { type: 'legendarySet', actor: v.id, set: { self: true } }, DM));
+    for (let i = 0; i < 30 && !s.encounter.between; i++) ok(apply(s, { type: 'endTurn', actor: current(s) }, DM));
+    assert.ok(s.encounter.between, 'a window opened');
+    return { s, v };
+  };
+  // With nobody there the browser plays it, and the bar stays shut.
+  const bare = make(false);
+  assert.equal(L.selfPlay(bare.s, true)?.action.option, 'deathless-strike');
+  assert.equal(L.playsItself(bare.s, true), true);
+  // With the goblin held too: the same pick, kept for the DM.
+  const { s, v } = make(true), p = L.pickOf(s, v.id);
+  assert.equal(p.action.dm, true);
+  assert.equal(p.action.option, 'deathless-strike');
+  assert.match(p.why, /the DM decides/);
+  assert.equal(apply(structuredClone(s), p.action, DM).ok, false, 'the engine refuses it');
+  assert.equal(L.selfPlay(s, true), null, 'nothing is sent by itself');
+  assert.equal(L.playsItself(s, true), false, 'the bar opens');
+  globalThis.document = { body: { classList: { add() {}, remove() {} } } };
+  const mount = { hidden: true, textContent: '', innerHTML: '', setAttribute() {}, addEventListener() {}, querySelector: () => null };
+  const bar = L.initLegendary({ mount, state: () => s, isDM: () => true, act() {}, toast() {}, dry: () => '', mode: () => ({}), setMode() {}, move: {}, render() {}, auto: () => true });
+  bar.sync();
+  assert.match(mount.innerHTML, /class="lg-pick"/, 'the pick is shown to the DM');
+  assert.ok(mount.innerHTML.includes(p.why.replace(/&/g, '&amp;').replace(/</g, '&lt;')), 'with its words');
+  delete globalThis.document;
+});

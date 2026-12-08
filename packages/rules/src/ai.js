@@ -43,6 +43,20 @@ function there(o) {
   p.real ??= unknown(p.s, p.e);       // a creature the party does not know of plans on the real state
   return p.real || !unknown(p.s, o);
 }
+// The state the brain puts the engine's own questions to (#1474, DEBT T239): `hideProblem` aside (it counts creatures through modifiers.js `countsFor`, so the engine's Hide action reads as the
+// brain does), what the brain asks the engine is asked of the state less the creatures that are not there for the planner: the holds of a creature's part (`partRefusal`, and through it the
+// legendary trial, `bareTakes`) and the creatures it holds (`escaping`). A shallow copy with those creatures left out, made once for the decision and only where one is not there;
+// else `s` itself. A party creature reads `knownTo`'s copy (`there` is always yes for it), so it is handed back as it came.
+function asked(s) {
+  const p = planned;
+  if (!p || p.real) return s;
+  p.asked ??= new Map();
+  if (p.asked.has(s)) return p.asked.get(s);
+  const gone = Object.values(s.entities).filter((o) => !there(o));
+  const out = gone.length ? { ...s, entities: Object.fromEntries(Object.entries(s.entities).filter(([, o]) => !gone.includes(o))) } : s;
+  p.asked.set(s, out);
+  return out;
+}
 function planning(s, e, decide) {
   if (planned?.s === s && planned.e.id === e.id) return decide();
   return withPartyView(s, () => {
@@ -146,9 +160,10 @@ function confusedStep(s, e) {
 // hold with no escape DC in the game (the DM's) cannot be escaped by the engine, so it is left to the DM and the creature fights on.
 // With more than one hold it escapes the one with the lowest DC; `skill` is left out, so the engine takes the better of the two.
 // It never releases a creature it holds: nothing here sends `letGo`.
+// A hold by a creature that is not there for it (#1474, DEBT T239 (2)), or on one, is not weighed: the brain chooses as at the same table with nobody there, and never sends an escape that names such a creature.
 function escaping(s, e, canHit) {
-  if (canHit || holdsOf(s, e).length || s.encounter?.budget.action < 1) return null;
-  const holds = (e.cond.grappled?.holds ?? []).filter((h) => Number.isInteger(h.escape));
+  if (canHit || holdsOf(asked(s), e).length || s.encounter?.budget.action < 1) return null;
+  const holds = (e.cond.grappled?.holds ?? []).filter((h) => Number.isInteger(h.escape) && (!s.entities[h.by] || there(s.entities[h.by])));
   // Held by a spell as well (a lasting effect's part with `escape`: Entangle, Web, Ensnaring Strike; docs/specs/rules-expansion.md, "Build notes: escape from a spell's hold"): the same reasoning, with the spell save DC as cast.
   const spells = escapeParts(s, e).filter(({ fx }) => Number.isInteger(fx.escapeDc)).map(({ fx }) => ({ fx, dc: fx.escapeDc }));
   if (!holds.length && !spells.length) return null;
@@ -220,7 +235,7 @@ function withActions(s, e, foes, lim = {}) {
   // Nearest first, then the most hurt, then by id, so the order never depends on anything else.
   const order = [...foes].sort((x, y) => apart(s, e, x) - apart(s, e, y) || byHp(e, x, y) || (x.id < y.id ? -1 : 1));
   const all = profiled(e.actions).filter((x) => x.p.harmful && !actionSpent(e, x.def) && (x.p.time === 'action' || b.bonus > 0) && !(lim.noAttack && rolled(x.p)));
-  const reaches = (x, t) => x.p.aim === 'creature' && apart(s, e, t) * FT <= x.p.far && unblocked(s, e, t) && !barredDef(s, e, t, x.def) && !partRefusal(s, e, x.def, [t]) && !(x.def.target.creature?.reach !== undefined && shelledReach(s, e, t, x.def.target.creature.reach));      // Antilife Shell: no reaching through it
+  const reaches = (x, t) => x.p.aim === 'creature' && apart(s, e, t) * FT <= x.p.far && unblocked(s, e, t) && !barredDef(s, e, t, x.def) && !partRefusal(asked(s), e, x.def, [t]) && !(x.def.target.creature?.reach !== undefined && shelledReach(s, e, t, x.def.target.creature.reach));      // Antilife Shell: no reaching through it
   const act = (x, extra) => ({ type: 'act', actor: id, action: x.def.id, ...extra });
   // The best attack it can make right now among `list`: at the nearest foe it can reach, melee
   // if that reaches, else ranged, else anything aimed at one creature.
@@ -845,7 +860,8 @@ function protect(s, e, m, foes) {
 // gives the same pick. It prefers, as the SRD's "as quickly and as often as possible" asks: an option that can be taken only so often (`again`, or a `use` action that
 // recharges or has a limited number of uses), then an area that catches two or more foes, then an attack at the foe the brain would attack on its turn (after the move part,
 // if the option moves). It never picks for a creature at 0 Hit Points or one the window does not offer, and never a `manual` option (the DM's: shown, never sent by the AI).
-// Every pick was tried through `apply()` on a copy of the state and was accepted, so it can be sent as it stands. `why` is one plain line for the card.
+// Every pick was tried through `apply()` on a copy of the state and was accepted, so it can be sent as it stands, but for one the real state refuses for a creature the party does not know of
+// (#1474): that one is still the pick, as at the same table with nobody there, marked `dm: true`, and its `why` says the DM decides. `why` is one plain line for the card.
 const LEGEND_DM = Object.freeze({ role: 'dm', userId: 'dm' });
 const MOVE_TRIES = 6;                                              // places beside a foe it tries to move to, at most, for one option and one foe
 export function legendaryPick(s, id) {
@@ -878,7 +894,7 @@ function legendaryPlan(s, e, id, lg, left) {
       if (p.aim === 'creature') {
         const mv = opt.move;
         for (const t of order) {
-          const ok = (pos) => from(pos, t) && unblocked(s, e, t) && !partRefusal(s, e, def, [t]);
+          const ok = (pos) => from(pos, t) && unblocked(s, e, t) && !partRefusal(asked(s), e, def, [t]);
           if (ok(e.pos)) { tries.push({ cls, n: 1, i, action: { ...base, target: t.id }, why: `${opt.name} at ${t.name}${limited ? ', which it can take only so often' : ''}.` }); break; }
           if (!mv || mv.after) continue;
           // It moves first: the places beside this foe it could stop at, nearest to where it stands first.
@@ -907,6 +923,18 @@ function legendaryPlan(s, e, id, lg, left) {
   for (const t of tries) {
     const r = apply(structuredClone(s), t.action, LEGEND_DM);
     if (r.ok) return { ...t.action, why: t.why };
+    // Refused by the real state, and taken by the same table with nobody there (#1474, DEBT T239 (3)): refused for a creature the party does not know of (a hold on one fills the part).
+    // It does not fall through to the next candidate, which players would be sent in its place: it is the pick, and its refusal, when it is sent, goes to the DM alone, who decides.
+    // `dm: true` marks it: the browser does not play it by itself (client legendary.js `selfPlay`), the bar shows it to the DM. The engine reads no such field.
+    if (bareTakes(s, t.action)) return { ...t.action, why: `${t.why} The engine refuses it for a creature the players do not know of: the DM decides.`, dm: true };
   }
   return null;
+}
+// Would the same table with nobody there (the state less the creatures that are not there for the planner, `asked`) take `action`? Only asked where some creature is not there.
+function bareTakes(s, action) {
+  const bare = asked(s);
+  if (bare === s) return false;
+  // A TypeError is taken as a refusal: the copy lacks creatures the real state has (the engine may reach for one by an id it still holds, an order entry or a hold), and a copy that cannot be
+  // run says nothing about the table with nobody there; the candidate then falls through as one the real state refuses, as before #1474. Nothing is changed or logged: the copy is thrown away.
+  try { return apply(structuredClone(bare), action, LEGEND_DM).ok; } catch (err) { if (err instanceof TypeError) return false; throw err; }
 }
