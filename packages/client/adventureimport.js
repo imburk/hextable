@@ -1,0 +1,539 @@
+// The import dialog and the report of an adventure module (docs/specs/adventure-module.md, Decision 6; build row A5).
+//
+// One dialog for the three places a module comes in: the lobby's Start from a module (a new solo game), the solo DM's Add a module, and the DM's Add a module at a table
+// (the zip is sent to `POST /adventure/<code>`, the table server's A3). The zip is read on this device (modulezip.js), the linter runs, and the dialog shows what the module
+// is and what the game finds wanting, BEFORE anything is kept, written or sent. Cancel changes nothing. The one button that changes anything says what it does.
+//
+// The top half is pure (no page, no storage) so a test can run it: the summary, the report's findings, the table's pass 5 as the client can foresee it, the module's
+// settings as `setting` actions, matching a lean copy's pictures by SHA-256, the plan for shrinking pictures a device has no room for, and the zip rebuilt with pictures
+// added. The bottom half draws. It decides no rule: the engine and the table server refuse what is theirs to refuse, and the dialog shows their sentences.
+import { canonical, lintAdventure, refusal } from './shared/adventure.js';
+import { SETTINGS } from './shared/engine.js';
+import { levelOf } from './shared/derive.js';
+import { CONTENT } from './shared/content/index.js';
+import { ZIP_LIMITS, loadZipLibrary, readModuleZip, sniff } from './modulezip.js';
+import { startBar } from './startflow.js';
+
+const isRec = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
+const KEBAB = /^[a-z0-9]+(-[a-z0-9]+)*$/;
+const MB = 1024 * 1024;
+export const MODULE_ROOM = { file: 5 * MB, table: 400 * MB, files: 1200 };       // assets.js's modules' room on a device (kept here so the pure half needs no storage)
+export const mb = (n) => `${Math.round((n / MB) * 10) / 10} MB`;
+const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+
+// ---------- pure: the hash, and pass 5 as the client can foresee it ----------
+
+/** The module's hash, as the table and the device name it: `sha256:` and the SHA-256 of `canonical` (the manifest and data, never the pictures' bytes). */
+export async function hashOf(unpacked, subtle = globalThis.crypto?.subtle) {
+  if (!subtle) throw new Error('This page cannot compute a SHA-256 (it needs https or localhost).');
+  const d = new Uint8Array(await subtle.digest('SHA-256', new TextEncoder().encode(canonical(unpacked))));
+  return `sha256:${Array.from(d, (b) => b.toString(16).padStart(2, '0')).join('')}`;
+}
+
+/** An alias nothing in the campaign has: `flooded-mill-2`, `flooded-mill-3`... */
+export function freeAlias(modules, id) {
+  let a = id;
+  for (let n = 2; Object.hasOwn(modules ?? {}, a); n++) a = `${id}-${n}`;
+  return a;
+}
+
+/** Why an alias may not be used ('' if it may). */
+export function aliasProblem(alias, modules) {
+  if (typeof alias !== 'string' || !alias) return 'An alias is needed.';
+  if (alias.length > 40 || !KEBAB.test(alias)) return 'An alias is lower-case letters and digits joined by single hyphens, at most 40 letters.';
+  if (Object.hasOwn(modules ?? {}, alias)) return `The alias "${alias}" is ${modules[alias]?.title ?? 'a module'}'s in this campaign.`;
+  return '';
+}
+
+/**
+ * Pass 5 (Decision 11's table), the table server's own, as far as the campaign record shows it: what adding `mod` ({ id, version }, hash) under `asked` (or its id) would do.
+ * -> { op: 'added' | 'updated', alias, here? } or { refuse: sentence, alias?: a free one to offer }. The table (the server, or the solo transport's `addModule`) is the one
+ * that decides; the dialog uses this to ask the DM the right question first.
+ */
+export function passFive(campaign, mod, hash, asked) {
+  const mods = isRec(campaign?.modules) ? campaign.modules : {};
+  const alias = asked ?? mod.id, here = Object.hasOwn(mods, alias) ? mods[alias] : null, free = freeAlias(mods, mod.id);
+  if (here) {
+    const other = `Give it another alias to add it beside it, such as "${free}".`;
+    if (here.id !== mod.id) return { refuse: `The alias "${alias}" is ${here.title}'s in this campaign. Choose another, such as "${free}".`, alias: free };
+    if (here.hash === hash) return { refuse: `${here.title}, edition ${here.version}, is already in this campaign.` };
+    if (mod.version > here.version) return { op: 'updated', alias, here };
+    if (mod.version === here.version) return { refuse: `This is not the edition this campaign holds (${here.title}, edition ${here.version}). ${other}`, alias: free };
+    return { refuse: `This campaign holds edition ${here.version} of ${here.title}; an older edition cannot replace it. ${other}`, alias: free };
+  }
+  const same = Object.entries(mods).find(([, r]) => r?.id === mod.id && r.hash === hash);
+  if (same) return { refuse: `${same[1].title}, edition ${same[1].version}, is already in this campaign (as "${same[0]}").` };
+  return { op: 'added', alias };
+}
+
+/** What the DM is asked when the module's id is already in the campaign: { here, alias (a free one), newer } or null. */
+export function clashOf(campaign, mod, hash) {
+  const mods = isRec(campaign?.modules) ? campaign.modules : {};
+  const same = Object.entries(mods).filter(([, r]) => r?.id === mod.id);
+  if (!same.length) return null;
+  const [alias, here] = same.find(([, r]) => r.hash === hash) ?? same[0];
+  return { alias, here, same: here.hash === hash, newer: mod.version > here.version, free: freeAlias(mods, mod.id) };
+}
+
+// ---------- pure: the summary ----------
+
+const KINDS = { 'one-shot': 'One-shot', campaign: 'Campaign' };
+const GRIDS = { hex: 'hexes', square: 'squares', both: 'hexes and squares' };
+const levelWords = (l) => {
+  if (!isRec(l)) return null;
+  const lo = l.min ?? l.start, hi = l.max ?? l.start;
+  if (!Number.isInteger(lo)) return null;
+  return !Number.isInteger(hi) || hi === lo ? `level ${lo}` : `level ${lo} to ${hi}`;
+};
+
+/** The facts of a module as lines for the top of the dialog: { title, edition, by, blurb, facts: [line], counts: line, licence: line }. Reads only what the manifest and data hold. */
+export function summaryOf(manifest, data) {
+  const m = manifest?.module ?? {}, p = m.party, len = (x) => (Array.isArray(x) ? x.length : isRec(x) ? Object.keys(x).length : 0);
+  const facts = [KINDS[m.kind], levelWords(m.level), isRec(p) && Number.isInteger(p.min) ? `${p.min === p.max || !Number.isInteger(p.max) ? p.min : `${p.min} to ${p.max}`} characters` : null].filter(Boolean);
+  const grid = GRIDS[manifest?.needs?.grid];
+  const parts = [[len(data?.maps), 'map', grid ? ` (${grid})` : ''], [len(data?.encounters), 'encounter'], [len(data?.shops), 'store'], [len(data?.scenes), 'scene'], [len(data?.handouts), 'handout'],
+    [len(data?.notes), 'note'], [len(data?.npcs), 'character'], [len(manifest?.pictures), 'picture']];
+  const counts = parts.filter(([n]) => n).map(([n, w, x = '']) => `${plural(n, w)}${x}`).join(' · ');
+  const l = m.licence ?? {};
+  return { title: String(m.title ?? 'A module'), edition: Number.isInteger(m.version) ? m.version : 1, by: String(m.by ?? ''), blurb: String(m.blurb ?? ''), facts,
+    counts: counts || 'Nothing but a start', licence: [l.name, m.content === 'srd-only' ? 'uses SRD 5.2.1 content' : null].filter(Boolean).join(' · ') };
+}
+
+// ---------- pure: the report's findings ----------
+
+/** The party's levels as the dialog warns about them: { text } when some character is outside what the module expects, else null. Never blocks. */
+export function levelWarning(levels, expected) {
+  const list = (levels ?? []).filter(Number.isInteger);
+  const lo = expected?.min ?? expected?.start, hi = expected?.max ?? expected?.start;
+  if (!list.length || !Number.isInteger(lo)) return null;
+  const top = Number.isInteger(hi) ? hi : lo;
+  if (list.every((x) => x >= lo && x <= top)) return null;
+  const a = Math.min(...list), b = Math.max(...list);
+  return `The party is ${a === b ? `level ${a}` : `levels ${a} to ${b}`}; this module expects ${top === lo ? `level ${lo}` : `${lo} to ${top}`}.`;
+}
+
+/** Monsters the module uses that the game does not apply by itself: ['Goblin Boss: some of its actions are applied by the DM (assist)']. */
+export function tierFindings(data, monsters = CONTENT.monsters) {
+  const ids = new Set();
+  for (const e of Array.isArray(data?.encounters) ? data.encounters : []) for (const c of Array.isArray(e?.creatures) ? e.creatures : []) if (typeof c?.monster === 'string') ids.add(c.monster);
+  for (const n of Array.isArray(data?.npcs) ? data.npcs : []) if (typeof n?.monster === 'string') ids.add(n.monster);
+  const out = [];
+  for (const id of ids) {
+    const mon = Object.hasOwn(monsters, id) ? monsters[id] : null;
+    if (mon?.tier === 'assist') out.push(`${mon.name ?? id}: some of its actions are applied by the DM (assist).`);
+    else if (mon?.tier === 'manual') out.push(`${mon.name ?? id}: its actions are done by the DM (manual).`);
+  }
+  return out;
+}
+
+const showValue = (v) => (isRec(v) ? `${v.min ?? ''} to ${v.max ?? ''}` : String(v));
+/** The module's settings as the engine would take them, in the order startAdventure applies them: { actions: [{ type: 'setting', key, value }], lines, left: [key] }. `now` is the game's own. */
+export function settingsOf(data, now = {}) {
+  const out = { actions: [], lines: [], left: [] };
+  if (!isRec(data?.settings)) return out;
+  for (const [key, value] of Object.entries(data.settings)) {
+    if (key !== 'level' && !Object.hasOwn(SETTINGS, key)) { out.left.push(key); continue; }
+    const same = JSON.stringify(now?.[key]) === JSON.stringify(value);
+    out.actions.push({ type: 'setting', key, value });
+    out.lines.push(`${key}: ${showValue(value)}${same ? ' (as it is now)' : now?.[key] !== undefined ? ` (now ${showValue(now[key])})` : ''}`);
+  }
+  return out;
+}
+
+/**
+ * The report (Decision 6's table) as a list of findings { tone: 'ok' | 'warn' | 'info' | 'bad', text }.
+ *   input: { manifest, data, lint, how: 'start' | 'add' | 'table', campaign, levels, settings (the game's now), clash: clashOf(..) }
+ */
+export function reportOf({ manifest, data, lint, how, campaign, levels, clash }) {
+  const out = [];
+  const say = (tone, text) => out.push({ tone, text });
+  if (!lint.ok) { for (const p of refusal(lint, 5)) say('bad', p); return out; }
+  say('ok', 'Every monster and item it names is in this game.');
+  const warn = levelWarning(levels, manifest?.module?.level);
+  if (warn) say('warn', warn);
+  for (const t of tierFindings(data)) say('warn', t);
+  for (const u of lint.unsupported ?? []) say('warn', u.sentence ?? String(u));
+  if (lint.unused?.length) say('info', `${plural(lint.unused.length, 'picture')} in the zip no section uses (${lint.unused.length === 1 ? 'it is' : 'they are'} not kept).`);
+  const mods = Object.values(campaign?.modules ?? {}).filter(Boolean);
+  if (how !== 'start') {
+    if (clash?.same) say('bad', `${clash.here.title}, edition ${clash.here.version}, is already in this campaign.`);
+    else if (clash) say('info', `${clash.here.title} is already here, as edition ${clash.here.version}.`);
+    else say('info', mods.length ? `Added beside ${plural(mods.length, 'module')}; nothing of theirs changes.` : 'Added beside what is here.');
+    say('info', 'Characters, the party, the map in play, progress and the undo history stay. Adding a module cannot be undone; it can be retired.');
+  } else say('info', 'A new game: the party goes to the module\'s start, and the module\'s settings are used.');
+  return out;
+}
+
+// ---------- pure: pictures (a lean copy's, and those a device has no room for) ----------
+
+/**
+ * A lean copy's missing pictures, matched by SHA-256. `files`: [{ name, bytes: Uint8Array }]. -> { matched: { id: bytes }, extra: [names that are no picture of this module],
+ * bad: [names that are not PNG, JPEG or WebP, or are over the size of one] }. A file whose bytes are two missing pictures' (the same picture twice) gives both.
+ */
+export async function matchPictures(manifest, missing, files, sha256 = sha256Hex, limit = ZIP_LIMITS.pictureBytes) {
+  const want = new Map();
+  for (const id of missing) { const sha = manifest?.pictures?.[id]?.sha256; if (sha) (want.get(sha) ?? want.set(sha, []).get(sha)).push(id); }
+  const out = { matched: {}, extra: [], bad: [] };
+  for (const f of files) {
+    if (f.bytes.length > limit || !sniff(f.bytes)) { out.bad.push(f.name); continue; }
+    const ids = want.get(await sha256(f.bytes));
+    if (!ids) { out.extra.push(f.name); continue; }
+    for (const id of ids) out.matched[id] = f.bytes;
+  }
+  return out;
+}
+async function sha256Hex(bytes) {
+  const d = new Uint8Array(await crypto.subtle.digest('SHA-256', bytes));
+  return Array.from(d, (b) => b.toString(16).padStart(2, '0')).join('');
+}
+
+/** A read module with pictures added to it (a lean copy's, as `matchPictures` found them): the same read with those pictures found, not missing. Returns a new object. */
+export function withPictures(read, matched) {
+  const ids = Object.keys(matched ?? {});
+  return { ...read, pictures: { ...read.pictures, ...matched }, found: [...new Set([...(read.found ?? []), ...ids])], missing: (read.missing ?? []).filter((id) => !ids.includes(id)) };
+}
+
+/**
+ * Which pictures to make smaller so a module fits a device's room (the modules' room: assets.js). `items`: [{ id, bytes, held }] where `held` is a picture the device has already
+ * (the same SHA-256: it costs nothing). `room`: bytes left; `files`: how many more files the device will keep.
+ * -> { fits, shrink: [{ id, from, to }], need } or { refuse: sentence }. Nothing is shrunk that need not be; the biggest go first, to at most 40% of their size and never below 50 KB.
+ */
+export function planShrink(items, room, files = MODULE_ROOM.files) {
+  const fresh = items.filter((x) => !x.held);
+  if (fresh.length > files) return { refuse: `This module has ${plural(fresh.length, 'picture')} this device does not hold yet; it has room for ${plural(Math.max(0, files), 'more file')}.` };
+  let need = fresh.reduce((n, x) => n + x.bytes, 0);
+  if (need <= room) return { fits: true, shrink: [], need };
+  const shrink = [], floor = 50 * 1024, size = new Map(fresh.map((x) => [x.id, x.bytes]));
+  while (need > room) {
+    const [id, from] = [...size.entries()].filter(([, b]) => b > floor).sort((a, b) => b[1] - a[1])[0] ?? [];
+    if (!id) return { refuse: `This module's new pictures are ${mb(need)} even when made smaller; this device has ${mb(Math.max(0, room))} left for adventure modules' pictures.` };
+    const to = Math.max(floor, Math.floor(from * 0.4));
+    size.set(id, to); need -= from - to;
+    const own = shrink.find((x) => x.id === id);
+    if (own) own.to = to; else shrink.push({ id, from, to });
+  }
+  return { fits: true, shrink, need };
+}
+
+/** The module's zip written again with pictures added: module.json, the adventure.json bytes exactly as read (the manifest names their SHA-256), then the pictures stored. */
+export async function rebuildZip(read, matched) {
+  const full = withPictures(read, matched), zip = await loadZipLibrary();
+  const writer = new zip.ZipWriter(new zip.Uint8ArrayWriter(), { useWebWorkers: false, zip64: false, dataDescriptor: false, extendedTimestamp: false, lastModDate: new Date(2026, 0, 1), keepOrder: true });
+  await writer.add('module.json', new zip.TextReader(`${JSON.stringify(read.manifest, null, 2)}\n`), { level: 9 });
+  await writer.add('adventure.json', new zip.Uint8ArrayReader(read.dataBytes), { level: 9 });
+  for (const [id, line] of Object.entries(read.manifest.pictures ?? {})) if (full.pictures[id]) await writer.add(line.file, new zip.Uint8ArrayReader(full.pictures[id]), { level: 0 });
+  return writer.close();
+}
+
+/** The table server's answer to the upload as the dialog's next step: { done, notes } | { alias, text } | { conflicts, gone, text } | { refused: [sentence] }. */
+export function answerOf(status, body) {
+  const b = isRec(body) ? body : {};
+  if (status === 200 || status === 201) {
+    const notes = [];
+    if (b.missing?.length) notes.push(`Left without their picture: ${b.missing.join(', ')}.`);
+    for (const u of b.unsupported ?? []) notes.push(u.sentence ?? String(u));
+    if (b.dropped?.length) notes.push(`${plural(b.dropped.length, 'change')} of yours to the old edition ${b.dropped.length === 1 ? 'was' : 'were'} dropped.`);
+    for (const g of b.gone ?? []) notes.push(g);
+    return { done: true, op: b.module?.op ?? 'added', title: b.module?.title, alias: b.module?.alias, notes, settings: isRec(b.settings) ? b.settings : null };
+  }
+  if (status === 409 && Array.isArray(b.conflicts)) return { conflicts: b.conflicts, gone: b.gone ?? [], text: String(b.error ?? '') };
+  if (status === 409 && typeof b.alias === 'string') return { alias: b.alias, text: String(b.error ?? '') };
+  if (status === 422 && Array.isArray(b.problems)) return { refused: b.problems.slice(0, 10).map(String) };
+  return { refused: [String(b.error ?? `The table answered ${status}.`)] };
+}
+
+// ---------- the dialog ----------
+const $ = (id) => document.getElementById(id);
+function el(tag, props = {}, ...kids) {
+  const e = document.createElement(tag);
+  for (const [k, v] of Object.entries(props)) {
+    if (v === undefined || v === false || v === null) continue;
+    if (k === 'class') e.className = v; else if (k === 'text') e.textContent = v; else if (k in e && k !== 'list') e[k] = v; else e.setAttribute(k, v === true ? '' : v);
+  }
+  e.append(...kids.filter((x) => x != null && x !== false));
+  return e;
+}
+const MARK = { ok: ['✓', 'Fine'], warn: ['!', 'Note'], info: ['·', 'For information'], bad: ['✕', 'Refused'] };
+
+let single = null;
+/** The one dialog of the page, made on first use. `importer().pick(ctx)` opens the file chooser (call it inside the tap) and goes on from the file. */
+export function importer() {
+  if (single) return single;
+  const panel = el('aside', { id: 'modimport', class: 'panel mc mi', hidden: true, 'aria-label': 'Adventure module' });
+  const file = el('input', { type: 'file', id: 'mi-file', accept: '.zip,application/zip', hidden: true });
+  const pics = el('input', { type: 'file', id: 'mi-pics', accept: 'image/png,image/jpeg,image/webp', multiple: true, hidden: true });
+  document.body.append(panel, file, pics);
+  let ctx = null, M = null, run = 0, busy = false;
+  const heading = () => (ctx.how === 'start' ? 'Start from a module' : 'Add a module');
+  const close = () => { run++; panel.hidden = true; M = null; busy = false; ctx?.back?.(); };
+  const bar = (title) => { const b = startBar(el, { backId: 'mi-close', titleId: 'mi-title', onBack: () => { if (!busy) close(); } }); b.show([title]); return b.bar; };
+  const transport = async () => { const t = await import('./transport.js'); return ctx.how === 'table' ? t.currentTable() : t.currentSolo(); };
+  panel.addEventListener('keydown', (ev) => { if (ev.key === 'Escape' && !busy && !panel.hidden) { ev.stopPropagation(); close(); } });
+
+  function show(...kids) { panel.replaceChildren(...kids.filter(Boolean)); panel.hidden = false; panel.scrollTop = 0; }
+  // A file that is refused says why, in its first sentences, and nothing is changed.
+  function refused(name, problems, title = 'That module was refused') {
+    ctx.last = { refused: problems };
+    show(bar(title), el('p', { class: 'note', id: 'mi-nothing', text: `${name} was not used. Nothing was changed.` }),
+      el('ul', { id: 'mi-problems', class: 'mi-problems' }, ...problems.slice(0, 5).map((x) => el('li', { text: x }))),
+      problems.length > 5 ? el('p', { class: 'note', text: `and ${problems.length - 5} more.` }) : null,
+      el('div', { class: 'row mi-actions' }, el('button', { type: 'button', id: 'mi-ok', text: 'Close', onclick: close })));
+    panel.querySelector('#mi-ok').focus({ preventScroll: true });
+  }
+  function working(text) {
+    show(bar(heading()), el('p', { id: 'mi-working', class: 'note', role: 'status', text }), el('div', { class: 'row mi-actions' }, el('button', { type: 'button', id: 'mi-cancel', class: 'quiet', text: 'Cancel', onclick: close })));
+  }
+
+  file.onchange = async () => {
+    const f = file.files?.[0]; file.value = '';
+    if (!f || !ctx) return;
+    const mine = ++run;
+    working(`Reading ${f.name}…`);
+    const started = performance.now();
+    let read;
+    try { read = await readModuleZip(f); } catch (err) { if (mine === run) refused(f.name, [`It could not be read: ${String(err?.message ?? err).slice(0, 160)}`]); return; }
+    if (mine !== run) return;
+    panel.dataset.readMs = String(Math.round(performance.now() - started));
+    if (!read.ok) return refused(f.name, read.problems);
+    const unpacked = { manifest: read.manifest, data: read.data, found: read.found };
+    const lint = lintAdventure(unpacked, { found: read.found });
+    if (!lint.ok) return refused(f.name, refusal(lint));
+    let hash;
+    try { hash = await hashOf(unpacked); } catch (err) { return refused(f.name, [String(err.message)]); }
+    if (mine !== run) return;
+    const game = ctx.how === 'start' ? null : ctx.getState?.() ?? null;
+    if (ctx.how === 'start') { try { const t = await import('./transport.js'); ctx.hasSoloGame = t.hasSoloGame(t.windowSoloKey()); } catch { ctx.hasSoloGame = false; } }
+    if (mine !== run) return;
+    M = { f, read, lint, hash, game, extra: {}, extraMsg: '', who: 'mine', ticked: ctx.how === 'start', alias: null, mode: null, accept: false, msg: [], free: [], held: new Set() };
+    const clash = clashOf(game?.campaign, read.manifest.module, hash);
+    if (clash) { M.mode = clash.same ? 'none' : clash.newer ? 'edition' : 'alias'; M.alias = clash.free; }
+    if (ctx.how !== 'table') { try { const { localAssets } = await import('./assets.js'); for (const a of (await localAssets().list({ room: 'module' })).assets) if (a.sha256) M.held.add(a.sha256); } catch { /* none kept yet */ } }
+    if (mine !== run) return;
+    draw();
+  };
+
+  const levelsOf = () => {
+    if (ctx.how === 'start') {
+      const p = M.who === 'module' ? ctx.heroes?.(M.read.data)?.party : ctx.mine?.()?.party;
+      return (p ?? []).map((x) => { try { return levelOf(x.sheet); } catch { return NaN; } });
+    }
+    return Object.values(M.game?.entities ?? {}).filter((e) => e.kind === 'pc' && e.side === 'party').map((e) => e.level);
+  };
+  const shownRead = () => withPictures(M.read, M.extra);
+  const lintNow = () => { const r = shownRead(); return lintAdventure({ manifest: r.manifest, data: r.data, found: r.found }, { found: r.found }); };
+
+  function draw(focus) {
+    const { read, game } = M, lint = lintNow(), sum = summaryOf(read.manifest, read.data), mod = read.manifest.module;
+    const clash = clashOf(game?.campaign, mod, M.hash);
+    const items = reportOf({ manifest: read.manifest, data: read.data, lint, how: ctx.how, campaign: game?.campaign, levels: levelsOf(), clash });
+    const settings = settingsOf(read.data, ctx.how === 'start' ? {} : game?.settings);
+    const edition = M.mode === 'edition', needAlias = clash && !clash.same && !edition;
+    const aliasBad = needAlias ? aliasProblem(M.alias, game?.campaign?.modules) : '';
+    const blocked = !lint.ok || clash?.same || (ctx.how === 'start' && !who().party) || !!aliasBad;
+    const list = el('ul', { id: 'mi-report', class: 'mi-report' }, ...items.map((x) => el('li', { class: `mi-${x.tone}` }, el('span', { class: 'mi-mark', 'aria-hidden': 'true', text: MARK[x.tone][0] }), el('span', { class: 'mi-sr', text: `${MARK[x.tone][1]}: ` }), x.text)));
+    const parts = [bar(heading()),
+      el('h3', { id: 'mi-name', text: `${sum.title}${sum.edition > 1 ? ` · edition ${sum.edition}` : ''}` }),
+      sum.by ? el('p', { class: 'note', id: 'mi-by', text: sum.by }) : null,
+      sum.blurb ? el('p', { class: 'mi-blurb', text: sum.blurb }) : null,
+      sum.facts.length ? el('p', { class: 'note', id: 'mi-facts', text: sum.facts.join(' · ') }) : null,
+      sum.licence ? el('p', { class: 'note', id: 'mi-licence', text: sum.licence }) : null,
+      el('p', { class: 'mi-counts', id: 'mi-counts', text: sum.counts }),
+      el('h4', { text: ctx.how === 'start' ? 'This module and a new game' : 'This module and this campaign' }),
+      list];
+    if (ctx.how === 'start') parts.push(whoBox());
+    if (clash && !clash.same) parts.push(clashBox(clash, aliasBad));
+    if (settings.lines.length || settings.left.length) parts.push(settingsBox(settings));
+    if (lint.missing?.length || Object.keys(M.extra).length) parts.push(picturesBox(lint));
+    const dev = deviceNote(lint);
+    if (dev) parts.push(el('p', { class: 'note', id: 'mi-device', text: dev }));
+    if (ctx.how === 'start' && ctx.hasSoloGame) parts.push(el('p', { class: 'note', id: 'mi-erase', text: 'This replaces the saved solo game on this device.' }));
+    parts.push(el('div', { id: 'mi-msg', role: 'status', 'aria-live': 'polite', tabindex: -1 }, ...M.msg.map((x) => el('p', { text: x }))));
+    const go = el('button', { type: 'button', id: 'mi-go', text: goText(clash, edition), disabled: blocked || busy });
+    go.onclick = ctx.how === 'start' && ctx.hasSoloGame && ctx.twoTap ? () => ctx.twoTap(go, 'Tap again to replace the saved game', '', () => confirm(settings)) : () => confirm(settings);
+    parts.push(el('div', { class: 'row mi-actions' }, el('button', { type: 'button', id: 'mi-cancel', class: 'quiet', text: 'Cancel', onclick: () => { if (!busy) close(); }, disabled: busy }), go));
+    show(...parts);
+    panel.scrollTop = 0;
+    (focus ? panel.querySelector(`#${focus}`) : go)?.focus?.({ preventScroll: true });
+  }
+  const goText = (clash, edition) => (ctx.how === 'start' ? 'Start this module' : edition ? `Replace edition ${clash.here.version} with edition ${M.read.manifest.module.version}` : 'Add this module');
+  const who = () => (M.who === 'module' ? ctx.heroes?.(M.read.data) : ctx.mine?.()) ?? { party: null, problems: [] };
+
+  function whoBox() {
+    const mine = ctx.mine?.() ?? { party: null, problems: [] }, heroes = ctx.heroes?.(M.read.data) ?? { names: [], party: null, problems: [] };
+    const radio = (value, text, off) => el('label', { class: 'check' }, el('input', { type: 'radio', name: 'mi-who', value, checked: M.who === value, disabled: off, onchange: () => { M.who = value; draw('mi-who-' + value); } }), text);
+    const choose = el('fieldset', { id: 'mi-who' }, el('legend', { text: 'Who plays' }),
+      radio('mine', ` The party chosen in Solo party (${mine.party ? ctx.count?.() ?? mine.party.length : 'not ready'})`, false),
+      ...(heroes.names.length ? [radio('module', ` The module's own heroes: ${heroes.names.join(', ')}${heroes.party ? '' : ` (cannot be used: ${heroes.problems[0]})`}`, !heroes.party)] : []));
+    for (const r of choose.querySelectorAll('input')) r.id = `mi-who-${r.value}`;
+    const bad = who();
+    return el('div', {}, choose, !bad.party ? el('p', { class: 'note mi-bad', id: 'mi-party-why', text: `The party is not ready. ${bad.problems?.[0] ?? ''}` }) : null);
+  }
+  function clashBox(clash, aliasBad) {
+    const radio = (value, text, off) => el('label', { class: 'check' }, el('input', { type: 'radio', name: 'mi-clash', value, id: `mi-clash-${value}`, checked: M.mode === value, disabled: off, onchange: () => { M.mode = value; draw(`mi-clash-${value}`); } }), text);
+    const mods = M.game?.campaign?.modules;
+    const input = el('input', { type: 'text', id: 'mi-alias', value: M.alias ?? '', maxLength: 40, autocomplete: 'off', autocapitalize: 'none', spellcheck: false, 'aria-label': 'The new module\'s alias', 'aria-describedby': 'mi-alias-why' });
+    input.oninput = () => { M.alias = input.value.trim(); const why = aliasProblem(M.alias, mods); $('mi-alias-why').textContent = why; $('mi-go').disabled = !!why || busy; };
+    return el('fieldset', { id: 'mi-clash' }, el('legend', { text: `${clash.here.title} is already here` }),
+      radio('edition', ` A new edition of it: replaces edition ${clash.here.version} with edition ${M.read.manifest.module.version}. What the table changed in it is kept where it still fits.`, !clash.newer),
+      radio('alias', ' Another module, beside it, under an alias', false),
+      M.mode === 'alias' ? el('div', { class: 'mi-alias' }, el('label', { for: 'mi-alias', text: 'Alias' }), input, el('p', { class: 'note mi-bad', id: 'mi-alias-why', text: aliasBad })) : null,
+      !clash.newer ? el('p', { class: 'note', text: `This is edition ${M.read.manifest.module.version}; the campaign holds edition ${clash.here.version}, so it can only be added as another module.` }) : null);
+  }
+  function settingsBox(s) {
+    const line = (t) => el('li', { text: t });
+    const tick = ctx.how === 'start' ? null : el('label', { class: 'check' }, el('input', { type: 'checkbox', id: 'mi-settings', checked: M.ticked, onchange: (ev) => { M.ticked = ev.target.checked; } }), ' Use this module\'s settings');
+    return el('div', { id: 'mi-settings-box' }, el('h4', { text: ctx.how === 'start' ? 'Its settings, used in a new game' : 'Its settings' }),
+      s.lines.length ? el('ul', { class: 'mi-settings' }, ...s.lines.map(line)) : null, tick,
+      tick ? el('p', { class: 'note', text: 'Each one is an ordinary table setting, sent as you would set it, and can be undone.' }) : null,
+      s.left.length ? el('p', { class: 'note', text: `Not table settings in this game, so left out: ${s.left.join(', ')}.` }) : null);
+  }
+  function picturesBox(lint) {
+    const lines = M.read.manifest.pictures ?? {}, still = lint.missing ?? [];
+    const named = (id) => String(lines[id]?.file ?? id).split('/').pop();
+    const have = still.filter((id) => M.held.has(lines[id]?.sha256));
+    const ask = still.filter((id) => !have.includes(id));
+    const add = el('button', { type: 'button', id: 'mi-addpics', class: 'quiet', text: 'Choose the picture files…', onclick: () => pics.click() });
+    return el('div', { id: 'mi-pictures' }, el('h4', { text: 'Pictures' }),
+      Object.keys(M.extra).length ? el('p', { class: 'note', id: 'mi-pics-found', text: `Found ${plural(Object.keys(M.extra).length, 'picture')} by their fingerprints: ${Object.keys(M.extra).map(named).join(', ')}.` }) : null,
+      have.length ? el('p', { class: 'note', text: `${plural(have.length, 'picture')} not in this copy ${have.length === 1 ? 'is' : 'are'} already on this device: ${have.map(named).join(', ')}.` }) : null,
+      ask.length ? el('p', { class: 'note', id: 'mi-pics-missing', text: `This is a copy without ${plural(ask.length, 'picture')}: ${ask.map(named).join(', ')}. Choose the files if you have them; each is matched by its fingerprint, so any name will do. Without them the module is added and those pictures are left out.${ctx.how === 'table' ? ' A picture this table already holds from an earlier copy is matched by the table.' : ''}` }) : null,
+      M.extraMsg ? el('p', { class: 'note', id: 'mi-pics-note', text: M.extraMsg }) : null,
+      ask.length ? el('div', { class: 'row' }, add) : null);
+  }
+  const deviceNote = (lint) => {
+    if (ctx.how === 'table') return `Sent to the table as a zip of ${mb(M.f.size)}; the table unpacks and checks it again.`;
+    const lines = M.read.manifest.pictures ?? {}, fresh = Object.entries(shownRead().pictures).filter(([id]) => !M.held.has(lines[id]?.sha256));
+    const bytes = fresh.reduce((n, [, b]) => n + b.length, 0);
+    return fresh.length ? `This device keeps ${plural(fresh.length, 'new picture')}, ${mb(bytes)}, for it (it has room for ${mb(MODULE_ROOM.table)} of module pictures).` : null;
+  };
+
+  pics.onchange = async () => {
+    const list = [...(pics.files ?? [])].slice(0, 400); pics.value = '';
+    if (!list.length || !M) return;
+    const mine = run;
+    const files = [];
+    for (const f of list) { try { files.push({ name: f.name, bytes: new Uint8Array(await f.arrayBuffer()) }); } catch { files.push({ name: f.name, bytes: new Uint8Array(0) }); } }
+    if (mine !== run || !M) return;
+    const r = await matchPictures(M.read.manifest, lintNow().missing, files);
+    Object.assign(M.extra, r.matched);
+    const said = [Object.keys(r.matched).length ? `${plural(Object.keys(r.matched).length, 'picture')} matched.` : 'None of those files is a picture this module names.',
+      r.extra.length ? `Not this module's pictures: ${r.extra.slice(0, 5).join(', ')}${r.extra.length > 5 ? ` and ${r.extra.length - 5} more` : ''}.` : '',
+      r.bad.length ? `Not a PNG, JPEG or WebP picture of at most ${mb(ZIP_LIMITS.pictureBytes)}: ${r.bad.slice(0, 5).join(', ')}.` : ''].filter(Boolean);
+    M.extraMsg = said.join(' ');
+    draw('mi-addpics');
+  };
+
+  // The one button that changes anything.
+  async function confirm(settings) {
+    if (busy || !M) return;
+    busy = true; M.msg = ['Working…']; draw('mi-msg');
+    const mine = run;
+    const say = (...m) => { M.msg = m.flat().filter(Boolean); busy = false; if (mine === run) draw('mi-msg'); };
+    try {
+      const read = shownRead(), tr = ctx.how === 'start' ? await import('./transport.js') : await transport();
+      if (ctx.how === 'start') {
+        const sized = await fitToDevice(read, M.held);
+        if (sized.refuse) return say(sized.refuse);
+        const party = who().party;
+        if (!party) return say('The party is not ready.');
+        const r = await tr.startFromModule(read, { party });
+        if (!r.ok) return say('The module was not started.', r.problems.slice(0, 4));
+        busy = false; run++; panel.hidden = true; M = null;
+        ctx.started?.(r);
+        return;
+      }
+      if (!tr) return say(ctx.how === 'table' ? 'This window is not seated at a table.' : 'There is no solo game in this window to add it to.');
+      const alias = clashAlias(), accept = M.accept;
+      if (ctx.how === 'table') {
+        working(`Sending ${mb(M.f.size)} to the table…`); panel.querySelector('#mi-cancel').disabled = true;
+        const body = Object.keys(M.extra).length ? new Blob([await rebuildZip(M.read, M.extra)], { type: 'application/zip' }) : M.f;
+        const got = await tr.addModule(body, { alias, accept });
+        return after(answerOf(got.status, got.body), tr, settings);
+      }
+      const sized = await fitToDevice(read, M.held);
+      if (sized.refuse) return say(sized.refuse);
+      const r = await tr.addModule(read, { alias, accept });
+      if (r.ok) return after({ done: true, op: r.op, title: r.title, alias: r.alias, notes: [r.missing?.length ? `Left without their picture: ${r.missing.join(', ')}.` : '', ...(sized.notes ?? []), r.dropped?.length ? `${plural(r.dropped.length, 'change')} of yours to the old edition ${r.dropped.length === 1 ? 'was' : 'were'} dropped.` : '', ...(r.gone ?? []), ...(lintNow().unsupported ?? []).map((u) => u.sentence)].filter(Boolean), settings: null }, tr, settings);
+      if (r.conflicts) return after({ conflicts: r.conflicts, gone: r.gone ?? [], text: r.problems?.[0] ?? '' }, tr, settings);
+      if (r.alias) return after({ alias: r.alias, text: r.problems?.[0] ?? '' }, tr, settings);
+      return say('The module was not added.', (r.problems ?? []).slice(0, 4));
+    } catch (err) { say(`That did not work: ${String(err?.message ?? err).slice(0, 200)}`); }
+  }
+  const clashAlias = () => (M.mode === 'alias' ? M.alias : M.mode === 'edition' ? clashOf(M.game?.campaign, M.read.manifest.module, M.hash)?.alias : undefined);
+
+  // What the table answered, as the next screen.
+  function after(a, tr, settings) {
+    busy = false;
+    if (a.done) {
+      if (M.ticked) for (const act of (a.settings ? settingsOf({ settings: a.settings }, M.game?.settings) : settings).actions) tr.send?.(act);
+      ctx.last = { done: a };
+      show(bar(heading()), el('h3', { id: 'mi-added', text: `${a.title ?? M.read.manifest.module.title} was ${a.op === 'updated' ? 'updated' : 'added'}.` }),
+        el('p', { class: 'note', text: ctx.how === 'table' ? 'The players are told only its title, author and licence. Begin it from Scenes and handouts.' : 'You can begin it from Scenes and handouts.' }),
+        a.notes.length ? el('ul', { id: 'mi-notes' }, ...a.notes.map((n) => el('li', { text: n }))) : null,
+        M.ticked && settings.actions.length ? el('p', { class: 'note', text: `${plural(settings.actions.length, 'setting')} of the module ${settings.actions.length === 1 ? 'was' : 'were'} sent.` }) : null,
+        el('div', { class: 'row mi-actions' }, el('button', { type: 'button', id: 'mi-done', text: 'Done', onclick: close })));
+      panel.querySelector('#mi-done').focus({ preventScroll: true });
+      ctx.added?.(a);
+      return;
+    }
+    if (a.conflicts) {
+      M.accept = false;
+      show(bar(heading()), el('h3', { id: 'mi-conflicts-title', text: `Edition ${M.read.manifest.module.version} changes what you changed` }), el('p', { class: 'note', text: a.text }),
+        el('ul', { id: 'mi-conflicts' }, ...a.conflicts.map((c) => el('li', { text: c.sentence ?? String(c) }))),
+        a.gone.length ? el('ul', { id: 'mi-gone' }, ...a.gone.map((g) => el('li', { text: g }))) : null,
+        el('p', { class: 'note', text: 'Nothing has changed yet. Cancel leaves the old edition as it is.' }),
+        el('div', { class: 'row mi-actions' }, el('button', { type: 'button', id: 'mi-cancel', class: 'quiet', text: 'Cancel', onclick: close }),
+          el('button', { type: 'button', id: 'mi-drop', text: `Update, and drop ${plural(a.conflicts.length, 'change')}`, onclick: () => { M.accept = true; confirm(settings); } })));
+      panel.querySelector('#mi-cancel').focus({ preventScroll: true });
+      return;
+    }
+    if (a.alias) { M.mode = 'alias'; M.alias = a.alias; M.msg = [a.text]; draw('mi-alias'); return; }
+    refused(M.f.name, a.refused ?? ['The module was not added.'], 'The module was not added');
+  }
+
+  // A device keeps a module's pictures in a room of its own; what does not fit is made smaller (the way the UVTT import does it: WebP, a smaller size), and named.
+  async function fitToDevice(read, held) {
+    const lines = read.manifest.pictures ?? {}, items = Object.entries(read.pictures).map(([id, b]) => ({ id, bytes: b.length, held: held.has(lines[id]?.sha256) }));
+    if (!items.some((x) => !x.held)) return {};
+    const { localAssets } = await import('./assets.js');
+    let used = 0, count = 0;
+    try { const l = await localAssets().list({ room: 'module' }); used = l.usage.bytes; count = l.usage.files; } catch { /* nothing kept yet */ }
+    let room = MODULE_ROOM.table - used;
+    try { const e = await navigator.storage?.estimate?.(); if (e?.quota) room = Math.min(room, Math.floor((e.quota - (e.usage ?? 0)) * 0.6)); } catch { /* the browser does not say */ }
+    const plan = planShrink(items, room, MODULE_ROOM.files - count);
+    if (plan.refuse) return { refuse: plan.refuse };
+    const notes = [];
+    for (const s of plan.shrink) {
+      const small = await shrinkPicture(read.pictures[s.id], lines[s.id]?.mime, s.to);
+      if (small) { notes.push(`${String(lines[s.id]?.file ?? s.id).split('/').pop()} was made smaller (${mb(s.from)} to ${mb(small.length)}).`); read.pictures[s.id] = small; }
+    }
+    const total = Object.entries(read.pictures).filter(([id]) => !held.has(lines[id]?.sha256)).reduce((n, [, b]) => n + b.length, 0);
+    if (total > room) return { refuse: `This module's new pictures are ${mb(total)}; this device has ${mb(Math.max(0, room))} left for adventure modules' pictures.` };
+    return { notes };
+  }
+
+  single = {
+    panel,
+    /** Open the file chooser (inside the tap); `c`: { how: 'start' | 'add' | 'table', getState, back, ...what that entry point brings }. */
+    pick(c) { ctx = { getState: () => globalThis.hextable?.state ?? null, ...c }; run++; busy = false; file.click(); },
+    get last() { return ctx?.last ?? null; },
+    close,
+  };
+  return single;
+}
+
+/** A picture made smaller: drawn on a canvas at a size that gives about `target` bytes, saved as WebP. Null if the browser cannot. */
+export async function shrinkPicture(bytes, mime, target) {
+  try {
+    const bmp = await createImageBitmap(new Blob([bytes], { type: mime }));
+    let k = Math.sqrt(target / bytes.length) * 1.2;
+    for (let i = 0; i < 6; i++, k *= 0.8) {
+      const cv = document.createElement('canvas'), top = Math.min(1, 4096 / Math.max(bmp.width, bmp.height), Math.max(0.05, k));
+      cv.width = Math.max(1, Math.round(bmp.width * top)); cv.height = Math.max(1, Math.round(bmp.height * top));
+      cv.getContext('2d').drawImage(bmp, 0, 0, cv.width, cv.height);
+      const blob = await new Promise((res) => cv.toBlob(res, 'image/webp', 0.85));
+      if (blob?.type === 'image/webp' && blob.size <= target * 1.05) return new Uint8Array(await blob.arrayBuffer());
+    }
+  } catch { /* the picture cannot be drawn here */ }
+  return null;
+}
