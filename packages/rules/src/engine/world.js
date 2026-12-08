@@ -64,7 +64,34 @@ export const lurkersOf = (s) => withPartyView(s, () => {
   const out = new Set(living(s).filter((o) => unknown(s, o)).map((o) => o.id));
   return out.size ? out : null;
 });
-export const passedOver = (s, t) => { const all = lurkersOf(s); return all && !withPartyView(s, () => unknown(s, t)) ? all : null; };
+// `move` (#1478, DEBT T227 (2)): the forced move itself, { feet, from, sign }, as `push` (resolve.js) is about to make it. A creature the party does not know of when the move starts is still moved as if
+// those creatures were not there when the party would see any part of the move: where it would come into the party's view on the way it takes with nobody there (pulled out of the dark into the light, out
+// of a room not revealed), or on the way the real state would turn it (so a creature in the dark never turns it into the light). Only a move the party sees nothing of, either way, is made on the real
+// state. Both ways are walked here step by step (`forcedStep`, which changes nothing; the creature is put on each cell in turn and put back), and the party's view is asked at each cell: under `rooms` that
+// reads the map alone, under `los` and `light` it is one view for each cell, for a creature the party does not know of that is pushed while others it does not know of are about. Without `move` (a drag's
+// step asked beforehand, `forcedStep`'s own default) it is judged where it stands, as before.
+export const passedOver = (s, t, move = null) => {
+  const all = lurkersOf(s);
+  if (!all) return null;
+  const known = () => !withPartyView(s, () => unknown(s, t));
+  if (known()) return all;
+  if (!move || !t.pos) return null;
+  const G = gridOf(s.map), square = G.kind === 'square', was = t.pos;
+  const seen = (blind) => {
+    let left = move.feet, odd = false;
+    try {
+      for (let i = 0; square ? left > 0 : i < Math.floor(move.feet / FT); i++) {
+        const f = forcedStep(s, t, move.from, move.sign, left, odd, blind);
+        if (!f.h) return false;
+        if (square) { const d = G.beside(t.pos, f.h).length > 0; left -= forcedStride(s, t.pos, f.h, odd); if (d) odd = !odd; }
+        t.pos = f.h;
+        if (known()) return true;
+      }
+      return false;
+    } finally { t.pos = was; }
+  };
+  return seen(all) || seen(null) ? all : null;
+};
 // How far one step of a forced move (a push, a pull) goes: 5 ft, or on squares what the table's diagonal rule says a diagonal costs.
 export function forcedStride(s, a, b, odd = false) {
   const G = gridOf(s.map), rule = s.settings.diagonals ?? 'real';
@@ -408,51 +435,70 @@ export const targetable = (s, t) => inFight(s, t.id) || (t.bond?.turn === 'none'
 // The DM is told where a creature the party knows of ended a walk sharing the space of creatures the party does not know of (#1456): it went there as if they were not there
 // (`moveOptions`), so the engine leaves it there and the DM settles where each ends up. A note for the DM alone (`partial`), no dice. `lookAround` asks it after each step of a
 // walk; a note for an earlier step of the same walk is taken back, so only where the walk ended is told. The same for a creature it drags (#1458).
-const SHARED = new WeakSet();
+// What is kept of each such note (#1478): `held` and `at` for a drag's (the creature dragged, and where it was left), `over` the ids of the creatures told of.
+const SHARED = new WeakMap();
+const spot = (h) => `${h.q},${h.r},${h.z ?? 0}`;
+// How the note says the party stands to the creatures it names: it still knows of none of them, or (#1478) the move itself showed them (a party creature pushed into a room not revealed, or carrying its
+// light into the dark, is moved past the creatures the party did not know of when the move began, and what it then sees it is shown).
+const lurkWords = (s, lurkers, moved) => {
+  const one = lurkers.length === 1, names = `${lurkers.map((o) => o.name).join(' and ')} ${one ? 'stands' : 'stand'}`;
+  return lurkers.every((o) => unknown(s, o))
+    ? `${names}, which the party does not know of. The engine ${moved} it as if ${one ? 'that creature were' : 'they were'} not there, so the players learn nothing; the DM settles where each of them ends up.`
+    : `${names}, which the party did not know of when the move began. The engine ${moved} it as if ${one ? 'that creature were' : 'they were'} not there, so where it went told the players nothing; the DM settles where each of them ends up.`;
+};
 function sharedSpaceNote(s, ev, who) {
-  const G = gridOf(s.map);
+  const G = gridOf(s.map), dragged = new Map();
   for (const e of who) {
     if (!e?.pos) continue;
-    for (let i = ev.length - 1; i >= 0; i--) if (SHARED.has(ev[i]) && ev[i].actor === e.id) ev.splice(i, 1);
+    for (let i = ev.length - 1; i >= 0; i--) if (SHARED.has(ev[i]) && ev[i].actor === e.id) { const m = SHARED.get(ev[i]); if (m.held) dragged.set(m.held, m); ev.splice(i, 1); }
     if (e.dead || e.side === 'party' || mountOf(s, e)) continue;                   // a rider is where its mount is: the mount's note says it. One that walked into a room not revealed is told of too (it went as known)
     const pair = partnerOf(s, e), there = living(s).filter((o) => o.id !== e.id && o !== pair && overlapAt(o, o.pos, e, e.pos, G));
     const lurkers = there.filter((o) => unknown(s, o)), share = sizeOf(e).shares;
     if (!lurkers.length || (share && there.length < share && there.every((o) => sizeOf(o).shares))) continue;      // a few Tiny creatures may share a space by the rules
     const n = { type: 'manual', actor: e.id, name: e.name, partial: true, text: `${e.name} ended its move in the space where ${lurkers.map((o) => o.name).join(' and ')} ${lurkers.length === 1 ? 'stands' : 'stand'}, which the party does not know of. The engine moved it as if ${lurkers.length === 1 ? 'that creature were' : 'they were'} not there, so the players learn nothing; the DM settles where each of them ends up.` };
-    SHARED.add(n);
+    SHARED.set(n, { over: lurkers.map((o) => o.id) });
     ev.push(n);
   }
   // What such a mover drags is pulled as if those creatures were not there too (#1458), and since #1461 a held creature the party knows of that a creature not of the party drags (`passedOver`): it is told of
   // in the same way when left in the space of one, under the mover's name (so the note of an earlier step is taken back with the mover's own, above). The pull is a push (`forcedSpaceNote`), which tells of it
   // under the held creature's name: that one is taken back here, so the drag tells once. The party's own drag is made on what the party knows and finds a creature in the way instead (#474): it never leaves one there.
+  // Only a creature the drag put there is told of (#1478, DEBT T225 (2)): one this step's pull left in such a space (the pull's own note says so), or one an earlier step of this walk left there that has
+  // not been moved since (`dragged`: the note taken back above). A held creature that stood in such a space before the walk and is not pulled (put there by hand, or by an earlier move the DM was told of
+  // then) is nothing this walk did, and nothing is said of it.
   for (const e of who) {
     if (!e?.pos || e.dead || mountOf(s, e)) continue;
     for (const { g, t } of draggedBy(s, e)) {                                         // `g`: the creature that holds it, the mover or its rider
       if (!t?.pos || t.dead || g?.side === 'party') continue;
-      for (let i = ev.length - 1; i >= 0; i--) if (SHARED.has(ev[i]) && ev[i].actor === t.id) ev.splice(i, 1);
-      if (unknown(s, t)) continue;                                                    // one the party does not know of is moved on the real map
-      const lurkers = lurkingWith(s, t, e);
+      const over = new Set(), had = dragged.get(t.id);
+      let put = false;
+      for (let i = ev.length - 1; i >= 0; i--) if (SHARED.has(ev[i]) && ev[i].actor === t.id) { for (const id of SHARED.get(ev[i]).over) over.add(id); put = true; ev.splice(i, 1); }
+      if (had?.at === spot(t.pos)) { for (const id of had.over) over.add(id); put = true; }
+      if (!put) continue;                                                             // not pulled into one by this walk (one the party does not know of is pulled on the real map, and its pull tells nothing)
+      const lurkers = lurkingWith(s, t, e, over);
       if (!lurkers.length) continue;
-      const n = { type: 'manual', actor: e.id, name: e.name, partial: true, text: `${t.name}, which ${g?.name ?? e.name} holds and drags, is in the space where ${lurkers.map((o) => o.name).join(' and ')} ${lurkers.length === 1 ? 'stands' : 'stand'}, which the party does not know of. The engine dragged it as if ${lurkers.length === 1 ? 'that creature were' : 'they were'} not there, so the players learn nothing; the DM settles where each of them ends up.` };
-      SHARED.add(n);
+      const n = { type: 'manual', actor: e.id, name: e.name, partial: true, text: `${t.name}, which ${g?.name ?? e.name} holds and drags, is in the space where ${lurkWords(s, lurkers, 'dragged')}` };
+      SHARED.set(n, { held: t.id, at: spot(t.pos), over: lurkers.map((o) => o.id) });
       ev.push(n);
     }
   }
 }
-// The creatures the party does not know of that share `t`'s space after a move (not `by`, and not the few Tiny ones that may share a space by the rules).
-function lurkingWith(s, t, by) {
+// The creatures the party does not know of that share `t`'s space after a move (not `by`, and not the few Tiny ones that may share a space by the rules). `over` (#1478): ids of creatures the move passed
+// over, which count though the party knows of them now (the move's own end showed them).
+function lurkingWith(s, t, by, over = null) {
   const G = gridOf(s.map), pair = partnerOf(s, t), there = living(s).filter((o) => o.id !== t.id && o.id !== by?.id && o !== pair && overlapAt(o, o.pos, t, t.pos, G));
-  const lurkers = there.filter((o) => unknown(s, o)), share = sizeOf(t).shares;
+  const lurkers = there.filter((o) => o.side !== 'party' && (unknown(s, o) || over?.has(o.id))), share = sizeOf(t).shares;
   return !lurkers.length || (share && there.length < share && there.every((o) => sizeOf(o).shares)) ? [] : lurkers;
 }
 // The DM is told where a push or a pull (a spell's, a monster's, a Shove: `push`, resolve.js) left a creature the party knows of in the space of creatures the party does not know of (#1461): it was moved as
-// if they were not there (`passedOver`), so the engine leaves it there and the DM settles where each ends up. For the DM alone (`partial`), no dice. Called only when the moved creature was one the party knows of.
-export function forcedSpaceNote(s, ev, t, dir) {
+// if they were not there (`passedOver`), so the engine leaves it there and the DM settles where each ends up. For the DM alone (`partial`), no dice. Called only when the move passed over creatures: `over`
+// (#1478) is the set it passed over, those the party did not know of when the move began. One of them that the end of the move showed (the room the pushed creature now stands in is revealed, its light
+// falls on it) is told of all the same: the move went through it or ended on it as if it were not there, and nothing else says so.
+export function forcedSpaceNote(s, ev, t, dir, over = null) {
   if (!t?.pos || t.dead || mountOf(s, t)) return;
-  const lurkers = lurkingWith(s, t, null);
+  const lurkers = lurkingWith(s, t, null, over);
   if (!lurkers.length) return;
-  const n = { type: 'manual', actor: t.id, name: t.name, partial: true, text: `${t.name} was ${dir === 'toward' ? 'pulled' : 'pushed'} into the space where ${lurkers.map((o) => o.name).join(' and ')} ${lurkers.length === 1 ? 'stands' : 'stand'}, which the party does not know of. The engine moved it as if ${lurkers.length === 1 ? 'that creature were' : 'they were'} not there, so the players learn nothing; the DM settles where each of them ends up.` };
-  SHARED.add(n);
+  const n = { type: 'manual', actor: t.id, name: t.name, partial: true, text: `${t.name} was ${dir === 'toward' ? 'pulled' : 'pushed'} into the space where ${lurkWords(s, lurkers, 'moved')}` };
+  SHARED.set(n, { over: lurkers.map((o) => o.id) });
   ev.push(n);
 }
 export function moveOptions(s, e, opts = {}) {

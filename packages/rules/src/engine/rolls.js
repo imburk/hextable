@@ -426,7 +426,8 @@ export function rollMode(s, e, t, atk) {
   // Creatures the party does not know of are not counted where the party knows of the attacker (modifiers.js `someCounted`: Pack Tactics); `unseen` is the ones that would have been, and
   // `hidden` what they would have changed, for the caller to tell the DM (`packNote`).
   const unseen = [];
-  const [theirs, mine] = gathering(unseen, () => [modifiers(s, t, 'attack.received', sit, 'target'), modifiers(s, e, 'attack.roll', sit, 'attacker')]);
+  // An attacker that took the Hide action is read as the party knows of it once the roll is made (`onceRolled`, #1476): the roll ends its hiding and players are sent it.
+  const [theirs, mine] = rollingAs(e, () => gathering(unseen, () => [modifiers(s, t, 'attack.received', sit, 'target'), modifiers(s, e, 'attack.roll', sit, 'attacker')]));
   const adv = [...theirs.advantage, ...mine.advantage], dis = [...theirs.disadvantage, ...mine.disadvantage];
   let hidden = null;
   if (unseen.length) {
@@ -1033,15 +1034,15 @@ export function bestType(s, t, types) {
 // the party does not know of (vision.js `unknown`, the view's own test) gives no cover: the `attack` event's `cover` and `ac`, a save's `cover` and total, and then the hit or the save itself, are those of the
 // same table with no such creature. Where it would have given cover by the rules, `lost` names it and the caller tells the DM alone (`coverNote`). Where the party knows of neither, the real state as before.
 // `by` is the creature that attacks or makes the effect. For a save judged from a point (an area's point of origin) it is the caster, handed beside the point (#1470, T231 (1): `savingThrow`'s `by`): it stands
-// somewhere else, so it is a creature like any other for the cover, and only decides whether the party knows of either end. Where a save from a point is handed no caster (a zone's own save), creatures the party
-// does not know of give no cover whoever the target is (the DM is told as for any other). Walls and objects are read as before: a creature in the way only ever makes no cover Half Cover, so any other answer
+// somewhere else, so it is a creature like any other for the cover, and only decides whether the party knows of either end. Where a save from a point is handed no caster (a zone's own save, or a hold whose
+// caster is no longer there), the target alone is read (#1476, T248): the real state where the party does not know of it, and otherwise no cover from such a creature. Walls and objects are read as before: a creature in the way only ever makes no cover Half Cover, so any other answer
 // is theirs and is given back untouched (as is Half Cover the walls give with nobody in the way), and the party's view is asked for only when a creature is what gave the cover. No die is drawn.
 export function knownCover(s, from, t, others, by = null) {
   const real = coverOf(s, from, t, others);
   if (real !== 'half' || coverOf(s, from, t) === real) return { cover: real, lost: null };
   return withPartyView(s, () => {
     const lurk = others.filter((o) => o.id !== from.id && o.id !== t.id && unknown(s, o));      // `from.id`: the attacker itself; a point has none, and the caster of an area is then one of the others
-    if (!lurk.length || (by && unknown(s, by) && unknown(s, t))) return { cover: real, lost: null };
+    if (!lurk.length || ((!by || unknown(s, by)) && unknown(s, t))) return { cover: real, lost: null };      // no `by`: a point with no caster, so the target alone decides (T248)
     const known = others.filter((o) => !lurk.includes(o)), cover = coverOf(s, from, t, known);
     if (cover === real) return { cover, lost: null };
     // Who gave it: each one that gives it standing alone among the creatures the party knows of; on squares, where every open line must be covered, it may take several together (the fewest that do).
@@ -1089,7 +1090,7 @@ export function closeFoes(s, e) {
   const near = living(s).filter((o) => up(o) && hostile(o, e) && !incapacitated(o) && apart(s, o, e) <= 1 && canSee(s, o, e) !== 'no');
   if (!near.length) return { close: false, lost: null };
   return withPartyView(s, () => {
-    if (unknown(s, e)) return { close: true, lost: null };
+    if (onceRolled(s, e)) return { close: true, lost: null };      // an attacker that took the Hide action: as the party knows of it once the roll is made (#1476)
     return near.some((o) => !unknown(s, o)) ? { close: true, lost: null } : { close: false, lost: near };
   });
 }
@@ -1113,9 +1114,22 @@ export function closeNote(ev, e, atk, lost, { mode, adv, rolls, total, against, 
 // beside the party creature it hit, dealt the extra dice and said `Sneak Attack`. Now, where the party knows of the attacker (the party's own included), a creature the party does not know of (vision.js `unknown`) is not counted: the roll or
 // the damage is that of the same table with no such creature (the same dice drawn), and where it would have counted by the rules the DM alone is told (`packNote`, `sneakNote`). Where the party does not know of the attacker, the real state.
 // The lent test: creature `o` counts for the roll of `a` unless the party knows of `a` and not of `o`. The party's view is worked out once for the call (`withPartyView`); a state it cannot be read from counts everyone.
+// A creature that took the Hide action and makes an attack roll (#1476, T241): the roll ends its hiding (`unhide`, before the roll is recorded) and players are sent it, with its mode and its reasons, so for the roll
+// the attacker is read as the party knows of it once the roll is made, without `hiding`: one the players knew of before it hid is known, and a creature the party does not know of gives its roll nothing (a second
+// wolf the DM hid beside the target gave the bite of a wolf that had hidden `why: ["Pack Tactics", "attacker hidden"]`, and with that wolf dead or gone only the second). One that is unknown for another reason too
+// (the DM hid it, or it is where players have not seen) stays so. The state is not changed: the party's view is asked of a copy whose attacker does not hide. `rollMode` says whose roll is being read (`rollingAs`);
+// any other question put to the lent test (the Hide action's own, engine/features.js) reads the creature as it is.
+let rolling = null;
+const rollingAs = (e, fn) => { const before = rolling; rolling = e; try { return fn(); } finally { rolling = before; } };
+function onceRolled(s, a) {
+  if (!unknown(s, a)) return false;
+  if (!a.hiding || !a.id || !Object.hasOwn(s.entities, a.id)) return true;
+  const { hiding, ...bare } = a;
+  return unknown({ ...s, entities: { ...s.entities, [a.id]: bare } }, bare);
+}
 lendCounted((s, a, o) => {
   if (!s.map || !o || !a) return true;
-  return withPartyView(s, () => unknown(s, a) || !unknown(s, o));
+  return withPartyView(s, () => !unknown(s, o) || (a === rolling ? onceRolled(s, a) : unknown(s, a)));
 });
 const modeOf = (adv, dis) => (adv.length && !dis.length ? 'adv' : dis.length && !adv.length ? 'dis' : 'normal');
 // What the roll of a creature would have been by the rules, from the Advantage and Disadvantage it had (`adv`, `dis`) and what `hidden` (rollMode) adds: its mode. With `close` (rollMode's: the creatures that
@@ -1154,11 +1168,14 @@ export function flankers(s, e, t, others) {
 }
 // The DM is told that an attack did not deal Sneak Attack damage that the rules give it, because the one that would have made it so is a creature the party does not know of (`flankers`): a `manual` for the DM alone (`partial`),
 // no dice. `dice` is the Sneak Attack dice the attack would have dealt (as its feature says them, doubled on a Critical Hit).
-export function sneakNote(ev, e, t, atk, lost, dice, crit, how) {
+// `cunning`: the Cunning Strike options named for the attack (#1476, T241): with no Sneak Attack the engine applied none ("No Sneak Attack, so no Cunning Strike"), and by the rules their cost comes off the dice and their effects happen.
+export function sneakNote(ev, e, t, atk, lost, dice, crit, how, cunning = null) {
   const names = (lost ?? []).map((o) => o.name).join(' and ');
+  const cost = (cunning ?? []).reduce((n, o) => n + o.cost, 0), m = /^(\d+)d(\d+)$/.exec(dice);
+  const strikes = cunning?.length ? ` ${e.name} named Cunning Strike (${cunning.map((o) => o.name).join(', ')}), which the engine did not apply: by the rules it costs ${cost} of those dice${m ? `, so the DM rolls ${+m[1] - cost}d${m[2]}` : ''}, and the DM applies what it does.` : '';
   const because = how === 'flank' ? `${names} ${lost.length === 1 ? 'is' : 'are'} within 5 feet of ${t.name} and not Incapacitated, which the party does not know of`
     : `its attack roll is ${how === 'adv' ? 'made with Advantage' : 'not made with Disadvantage'} by the rules (see the note on the roll)`;
-  ev.push({ type: 'manual', actor: e.id, name: 'Sneak Attack', partial: true, text: `${e.name}'s ${atk.name} hit ${t.name}, and by the rules it deals Sneak Attack damage (${dice}${crit ? ', doubled on a Critical Hit' : ''}) because ${because}. The engine dealt none and rolled as if ${how === 'flank' ? (lost.length === 1 ? 'that creature were' : 'they were') : 'that creature were'} not there, so the players learn nothing; the DM rolls the dice and adds them to the damage.` });
+  ev.push({ type: 'manual', actor: e.id, name: 'Sneak Attack', partial: true, text: `${e.name}'s ${atk.name} hit ${t.name}, and by the rules it deals Sneak Attack damage (${dice}${crit ? ', doubled on a Critical Hit' : ''}) because ${because}. The engine dealt none and rolled as if ${how === 'flank' ? (lost.length === 1 ? 'that creature were' : 'they were') : 'that creature were'} not there, so the players learn nothing; the DM rolls the dice and adds them to the damage.${strikes}` });
 }
 // The reverse (#1472, T243, T237): the attack dealt Sneak Attack damage that the rules do not give it, because a creature the party does not know of gives its roll a Disadvantage (a ranged attack in close combat, `closeFoes`;
 // `enemy.adjacent`) that was not counted, so that by the rules the roll has Disadvantage (`how` 'dis') or has neither Advantage nor an ally beside the target (`how` 'normal'). A `manual` for the DM alone (`partial`), no dice:

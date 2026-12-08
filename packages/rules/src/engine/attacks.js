@@ -205,7 +205,10 @@ function attackActionTaken(s, e, ev) {
 // Brutal Strike (`brutal` on a built character's features): on its own turn, after the feature named
 // in `after` that turn (Reckless Attack), once a turn, on an attack using Strength that has no
 // Disadvantage. Returns the option to apply ({ id, name, dice, effects, unique? }), or refuses.
-function brutalFor(s, e, t, atk, id) {
+// It refuses only for a Disadvantage players are sent (#1476, DEBT T241): `rollMode` leaves out what a creature the party does not know of gives the roll (a thrown weapon with such a creature within 5 feet: Ranged
+// Attacks in Close Combat), and a refusal for its sake would tell the players of it. The engine takes the Brutal Strike as the table with nobody there would, and `barred` (handed by the attack) is given what
+// the DM is told once the attack is made (`brutalBarred`): { name, why, who }, the Disadvantage the rules give the roll and the creatures that give it.
+function brutalFor(s, e, t, atk, id, barred = null) {
   const fs = (e.feats ?? []).filter((f) => f.brutal), base = fs.find((f) => f.brutal.dice);
   base || fail(`${e.name} has no Brutal Strike.`);
   const options = fs.flatMap((f) => f.brutal.options);
@@ -218,7 +221,18 @@ function brutalFor(s, e, t, atk, id) {
   const m = rollMode(s, e, t, atk), heavy = heavyWeak(e, atk);
   if (heavy) m.dis.push(heavy);
   !m.dis.length || fail(`That attack roll has Disadvantage (${m.dis.join(', ')}), so ${base.name} can't be used on it.`);
+  const why = [...(m.hidden?.dis ?? []), ...(m.close?.length ? ['Ranged Attacks in Close Combat'] : [])];
+  if (barred && why.length) Object.assign(barred, { name: base.name, why, who: [...new Map([...(m.hidden?.dis.length ? m.hidden.by : []), ...(m.close ?? [])].map((x) => [x.id, x])).values()] });
   return { ...structuredClone(o), dice: base.brutal.dice };
+}
+// The DM is told that a Brutal Strike was used on a roll that by the rules has Disadvantage from creatures the party does not know of, so that by the rules it could not have been (`brutalFor`): a `manual` for
+// the DM alone (`partial`; players are sent none), no dice. `hit`: whether the attack hit (its extra damage and its effect are then there to take off); `o` is the option used. By the rules no Advantage is
+// forgone, so the roll is what its Advantage and that Disadvantage leave (resolve.js `rollToHit` tells of the roll where it differs from the one made).
+function brutalBarred(ev, e, t, atk, o, hit, { name, why, who }) {
+  const one = who.length === 1, done = hit
+    ? `the attack hit, so the DM takes the ${name} damage (${o.dice}) off and undoes ${o.name}`
+    : 'the attack did not hit, so there is nothing to take off';
+  ev.push({ type: 'manual', actor: e.id, name, partial: true, text: `${e.name}'s ${atk.name} against ${t.name} has Disadvantage by the rules (${why.join(' and ')}), because of ${who.map((x) => x.name).join(' and ')}, which the party does not know of, so by the rules ${name} cannot be used on it. The engine took it as if ${one ? 'that creature were' : 'they were'} not there, so the players learn nothing: ${done}. By the rules no Advantage was forgone for it (see the note on the roll, if there is one), and ${name} was not used this turn; the engine counts it as used, so a later attack this turn that could carry it is the DM's to settle.` });
 }
 
 // Cunning Strike (`cunning` on a built character's features): Cunning Strike effects for this attack,
@@ -471,7 +485,7 @@ const base = {
     targetable(s, t) || fail(`${t.name} is outside the battle.`);
     const using = a.use === undefined ? null : useWithAttack(s, e, a, atk, option, flurry, bonusTime, pooled);
     const named = hitNamed(s, e, atk, a.onHit, bonusTime ? 1 : 0);      // what to do if it hits (on-hit.md, Decision 1): checked before anything is spent
-    const brutal = a.brutal === undefined ? null : brutalFor(s, e, t, atk, a.brutal);
+    const barred = {}, brutal = a.brutal === undefined ? null : brutalFor(s, e, t, atk, a.brutal, barred);
     const cunning = a.cunning === undefined ? null : cunningFor(s, e, t, atk, a.cunning);
     const prey = a.prey === undefined ? null : preyFor(s, e, t, a.prey);
     const grab = !!a.grab && grabFor(s, e, pooled, flurry, bonusTime);
@@ -496,6 +510,7 @@ const base = {
       resolveAttack(s, e, t, atk, ev, {}, { brutal, cunning, onHit: named });
       // Punch and Grab: the Grapple option too, only if the Damage hit, and only then is it used for the turn.
       const last = ev.slice(from).findLast((x) => x.type === 'attack' && x.actor === e.id && x.target === t.id);
+      if (brutal && barred.why) brutalBarred(ev, e, t, atk, brutal, !!last?.hit, barred);      // the DM alone: by the rules it could not be used (#1476)
       if (grab && last?.hit) {
         s.encounter.flags[`grab:${e.id}`] = true;
         if (up(t) && up(e)) strikeOption(s, e, t, atk, 'grapple', undefined, ev);

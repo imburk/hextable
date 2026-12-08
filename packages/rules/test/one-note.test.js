@@ -214,18 +214,21 @@ test("Reverse Gravity's hold with its caster gone: the hidden creature's cover i
   assert.equal(a.ev.filter((x) => x.type === "manual" && x.name === "Cover").length, 1, "the DM is told of the cover left out, with the creature alive");
   assert.equal(b.ev.filter((x) => x.type === "manual" && x.name === "Cover").length + c.ev.filter((x) => x.type === "manual" && x.name === "Cover").length, 0, "and not with it dead or gone");
 });
-// A target the party does not know of: players are sent nothing of it in either world, so nothing leaks, and the DM is told of the cover left out. But the save is made without the cover the creature has by the rules, where
-// with the caster there the party knows of neither and the real state holds (the first test of (3) in sneak-owed.test.js): `knownCover` is handed no caster, so it leaves out a hidden creature's cover whoever the target is. DEBT T248.
-test("Reverse Gravity's hold with its caster gone and a target the party does not know of: players are sent the same, the DM is told", () => {
+// A target the party does not know of: players are sent nothing of it in either world, so nothing leaks. With no caster handed, `knownCover` reads the target alone (#1476, T248): the party does not know of it, so the real
+// state holds, as with the caster there where the party knows of neither (the first test of (3) in sneak-owed.test.js): the cover counts and the DM has nothing to settle. (Before #1476 the cover was left out whoever the
+// target was, the save failed at 14 where 16 saves, and the DM was told.)
+test("Reverse Gravity's hold with its caster gone and a target the party does not know of: players are sent the same, and the DM is told nothing (the real state)", () => {
   const a = holdWithoutCaster(false, "alive"), b = holdWithoutCaster(false, "nobody"), c = holdWithoutCaster(false, "dead");
   for (const x of [a, c]) {
     assert.equal(JSON.stringify(viewEvents(x.ev, x.s, PAT)), JSON.stringify(viewEvents(b.ev, b.s, PAT)));
     assert.equal(JSON.stringify(x.s.rng), JSON.stringify(b.s.rng));
   }
-  assert.equal(a.ev.filter((x) => x.type === "manual" && x.name === "Cover").length, 1, "the DM is told of the cover left out");
-  assert.equal(b.ev.filter((x) => x.type === "manual" && x.name === "Cover").length + c.ev.filter((x) => x.type === "manual" && x.name === "Cover").length, 0);
+  assert.equal(viewEvents(a.ev, a.s, PAT).length, 0, "Pat is sent nothing of a save by a creature the party does not know of");
+  for (const x of [a, b, c]) assert.equal(x.ev.filter((y) => y.type === "manual" && y.name === "Cover").length, 0, "no cover was left out");
 });
-test("Reverse Gravity's hold with its caster gone and a target the party does not know of: the real state holds, as with the caster there (T248)", { todo: "DEBT T248: knownCover is handed no caster, so the cover of a hidden creature is left out of the save of a target no one knows of" }, () => {
-  const a = holdWithoutCaster(false, "alive");
+test("Reverse Gravity's hold with its caster gone and a target the party does not know of: the real state holds, as with the caster there (T248)", () => {
+  const a = holdWithoutCaster(false, "alive"), b = holdWithoutCaster(false, "nobody"), c = holdWithoutCaster(false, "dead");
   assert.equal(a.save.cover, "half");
+  assert.deepEqual([a.save.total, a.save.success], [16, true], "a 12, the bonus of 2 and the cover's 2 against DC 15");
+  for (const x of [b, c]) { assert.equal(x.save.cover ?? "none", "none"); assert.deepEqual([x.save.total, x.save.success], [14, false], "dead or gone, it gives no cover"); }
 });
