@@ -291,7 +291,7 @@ for (const sight of ["lit", "dm"]) test(`${sight === "lit" ? "a lit archer the p
 
 // #1495 (DEBT T258 (2)): what the attack roll of such a strike ends. Pat's cleric cast Sanctuary on the lit archer (a creature that is not the party's, which the party sees); the archer then shoots the panel. `endWards`
 // ends the ward for "Archer made an attack roll", and that `effectEnd` named no actor for `unseen` to catch: Pat was sent it, with its words, while the attack itself was dropped. `wallHush` now marks every such event of
-// the strike `hush`, which view-events.js sends no player: Pat is sent no event of the strike at all, as of one never made. What is left is the state: the ward was the party's own, so it is gone
+// the strike that the roll itself ended or spent `hush`, which view-events.js sends no player: Pat is sent nothing of the roll or of what it ended. What is left is the state: the ward was the party's own, so it is gone
 // from `effects` in Pat's view in both worlds (asserted). The worlds differ as #1494's do: the panel is struck and destroyed, or missed. The ward ends in both, so their bytes were the same before too: with the fix out the
 // twin fails by its assertion on Pat's stream (no `effectEnd`, no "made an attack roll").
 // The control is the same strike at a panel the party is sent (the `rooms` rule), the worlds differing in the panel's Hit Points, which players are never sent: Pat is told the roll and that the ward ended, and why, as ever.
@@ -367,4 +367,30 @@ for (const take of ["heroic-inspiration:0", null]) test(`a lit archer with Heroi
   }
   assert.equal(hidden.w.dm.find((e) => e.type === "attack").hit, true, "the shot hit the panel in the hidden world");
   assert.equal(plain.w.dm.find((e) => e.type === "attack").hit, false, "and missed in the plain one");
+});
+
+// The review of #1495: a panel that falls opens the view. The same warded archer shoots a panel with Armor Class 1 behind which lies a region the party has not seen (the vault): the panel falls, `editMap`'s
+// `lookAround` reveals the region, and Pat is sent `region`, as players always were; the ward's end stays the DM's. The worlds differ in the panel's Hit Points (1 or 3: it falls in both), which players are never sent.
+// The first version of `wallHush` marked every event of the strike but four types, the `region` among them: the region was revealed in Pat's view with no event (this twin fails there, by its assertion).
+const VAULT = ["6,-1", "6,0", "6,1", "6,2", "7,-1", "7,0", "7,1", "7,2"];
+const frail = (hp) => (w) => { for (const p of w.state.map.walls) if (Number.isInteger(p.ac)) { p.ac = 1; p.hp = hp; } };
+test("a lit archer the party sees, warded by the party's Sanctuary, destroys a wall panel in no hex the party is sent and opens a region to its sight: Pat is sent the region, and nothing of the roll", () => {
+  const res = twin({
+    players: ["Pat"],
+    setup: (w) => { warded("light")(w); w.state.map.regions = [{ id: "vault", name: "The vault", level: w.state.map.levels[0].id, hexes: VAULT, revealed: false }]; },
+    steps: [
+      (w) => { w.known = !unknown(w.state, byName(w, "Archer")); w.dmBefore = events(w, "dm").length; w.patBefore = events(w, "Pat").length; w.panels = w.state.map.walls.length; w.shut = w.state.map.regions[0].revealed === false; },
+      { by: "dm", act: (w) => ({ type: "hitWall", actor: byName(w, "Archer").id, at: { x: 20, y: 1 }, attack: "shortbow" }) },
+      (w) => { w.dm = events(w, "dm").slice(w.dmBefore); w.pat = events(w, "Pat").slice(w.patBefore); w.panelsAfter = w.state.map.walls.length; w.open = w.state.map.regions[0].revealed === true; },
+    ],
+  }, { hide: frail(1), plain: frail(3), at: 0 });
+  for (const world of [res.hidden, res.plain]) {
+    assert.equal(world.w.known, true, "the party knows of the archer");
+    assert.equal(world.w.shut, true, "the wall hides the vault");
+    assert.equal(world.w.panelsAfter, world.w.panels - 1, "the panel fell");
+    assert.equal(world.w.open, true, "and the party sees into the vault");
+    assert.deepEqual(world.w.dm.filter((e) => e.type === "effectEnd").map((e) => [e.name, e.why]), [["Sanctuary", "Archer made an attack roll"]], "the DM is told the ward ended, and why");
+    assert.deepEqual(world.w.pat, [{ type: "region", region: "vault", name: "The vault" }], "Pat is sent the region, and no other event");
+    assert.ok(!JSON.stringify(world.raw.Pat).includes("made an attack roll"), "nor the roll's words anywhere");
+  }
 });

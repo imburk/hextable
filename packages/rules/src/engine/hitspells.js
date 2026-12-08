@@ -216,18 +216,23 @@ function strikeAt(s, e, atk0, picked, ev, { more = [], left = [] } = {}) {
 // What players are told of a strike at a panel none of them is sent (#1494, DEBT T256 (2)): a strike by a creature that is not the party's, at a panel in no hex players are sent (a hex they have not made out, under `light`), is
 // told as an attack at a creature the party cannot see is: not at all (view-events.js drops an event whose `unseen` names its actor). Otherwise a creature the party sees (a lit archer) was sent whether the shot hit and for how
 // much, of a panel whose Hit Points it is not sent. The party's own strike is told in full, as ever, and the DM is sent everything.
-// Players are sent no event of such a strike but a hider's `unhidden` (#1495). The state is not hushed: an effect of the party's own on the attacker that the roll ended (its cleric's Sanctuary) is gone from `effects`
-// in the view, with no event to say why (DEBT T259 (1)).
+// What the attack roll itself ended or spent is hushed with it (#1495, DEBT T258 (2)): `HUSHED` below. Everything else the strike pushes is told as it was: a hider's `unhidden`, and what the fall of a destroyed panel
+// does (`editMap`'s `lookAround`: a region the party now sees into, `region`, and who joins the fight from it). The state is not hushed: an effect of the party's own on the attacker that the roll ended (its cleric's
+// Sanctuary) is gone from `effects` in the view, with no event to say why (DEBT T259 (1)).
+// The types the roll's own endings push, by where they come from: `effectEnd` (durations.js `endEffect`, from `endWards`: Sanctuary; `endActs`: Invisibility; `useUp`: a part the roll used, from the roll's modifiers, from
+// `spendExtras`' last use and from `rescue`'s die), `condEnd` (`endPart`: the condition such a part held, Invisible) and `inspired` (rolls.js `inspireReroll`: Heroic Inspiration spent on the roll). An `effectEnd` names no
+// actor for `unseen` to catch, and its words say the roll was made ("Archer made an attack roll"), so these are the DM's alone (`hush`, which view-events.js sends no player), as what a secret save spent is (engine/dm.js
+// `save`). `endPart` pushes other types for parts no ward or `acts` part of the SRD holds (`maxHp`, `form`, `size`): not listed, so told as before.
+const HUSHED = new Set(['effectEnd', 'condEnd', 'inspired']);
 function wallHush(s, e, picked, ev, from) {
   if (e.side === 'party' || e.object || !s.map || !e.pos || !picked.seg) return;
   const rule = sightRule(s);
   if (wallPlaces(s, e, picked).some((h) => tileSent(s, picked.level, h, rule))) return;
+  let roll = true;                                                                   // up to the map's change (`mapEdit`, a destroyed panel): what follows it is the fall's, not the roll's
   for (const x of ev.slice(from)) {
+    if (x.type === 'mapEdit') roll = false;
     if (x.type === 'attack' || x.type === 'note') x.unseen = [...new Set([...(Array.isArray(x.unseen) ? x.unseen : []), e.id])];
-    // What the attack roll ended (#1495, DEBT T258 (2)): Sanctuary (`endWards`), Invisibility (`endActs`), a part the roll used up (`useUp`: "it was used"), and what a part leaves as it goes (`condEnd`). Such an
-    // event names no actor for `unseen` to catch, and its words say the roll was made ("Archer made an attack roll"), so it is the DM's alone (`hush`, which view-events.js sends no player), as what a secret save spent
-    // is (engine/dm.js `save`). Every event of the strike is marked so but `attack` and `note` (above), `unhidden` (a hider is shown by its attack, as ever: the attacker, not the panel) and the DM's own `manual`.
-    else if (x.type !== 'unhidden' && !(x.type === 'manual' && x.partial === true)) x.hush = true;
+    else if (roll && HUSHED.has(x.type)) x.hush = true;
   }
 }
 // Can `e` see the panel it strikes? The reason it cannot, as rolls.js `rollMode` words it ("target in darkness"), or null (#1494, DEBT T256 (1)). Read by sight.js `sees`, the read every attack roll at a creature uses, for a stand-in

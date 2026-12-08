@@ -156,8 +156,8 @@ test("the same strike at a panel the party is sent is told, as before", () => {
 
 // ---- #1495 (DEBT T258 (2)): what the attack roll of such a strike ends ----
 // The roll ends a Sanctuary on the attacker (`endWards`) and an Invisibility (`endActs`), each with an `effectEnd` that names no actor and says "Archer made an attack roll": players were sent it while the attack was
-// dropped. `wallHush` marks every event of a hushed strike that is not the roll, a note, the attacker's `unhidden` or the DM's own `manual` as `hush`, which view-events.js sends no player. The effect is the party's
-// own (the cleric cast it), so it is gone from `effects` in the view: the state says so, with no event.
+// dropped. `wallHush` marks what the roll itself ended or spent (`effectEnd`, `condEnd`, `inspired`, up to the map's change) as `hush`, which view-events.js sends no player. The effect is the party's own (the cleric
+// cast it), so it is gone from `effects` in the view: the state says so, with no event. Everything else is told as it was: a hider's `unhidden`, and what the fall of a destroyed panel shows (`region`, who joins a fight).
 // The twin is in packages/server/test/twin-wall-strike.test.js.
 function warded(sight, spell, setup) {
   const s = lone(sight), a = byName(s, "Archer"), c = s.entities.cleric;
@@ -178,7 +178,7 @@ test("Sanctuary on a lit archer that strikes a panel in no hex the party is sent
   assert.ok(att(r).wall, "the roll was made");
   assert.deepEqual(ended.map((e) => [e.name, e.why, e.hush]), [["Sanctuary", "Archer made an attack roll", true]], "the DM's event, marked");
   assert.deepEqual(viewEvents(r.events, s, DM), r.events, "the DM is sent everything");
-  assert.deepEqual(viewEvents(r.events, s, PAT), [], "players are sent no event of the strike");
+  assert.deepEqual(viewEvents(r.events, s, PAT), [], "players are sent nothing of the roll or of what it ended");
   assert.ok(!fxSent(s, "Sanctuary"), "the state says the ward is gone");
   assert.ok(r.events.filter((e) => e.type === "manual").every((e) => e.partial === true && e.hush === undefined), "the DM's own notes are left as they were");
 });
@@ -207,15 +207,40 @@ test("Invisibility on an archer the party sees by Truesight, striking such a pan
   assert.deepEqual(r.events.filter((e) => e.hush).map((e) => e.type).sort(), ["condEnd", "effectEnd"]);
   assert.equal(r.events.find((e) => e.type === "effectEnd").why, "Archer made an attack roll");
   assert.ok(!a.cond.invisible, "the Invisibility ended");
-  assert.deepEqual(viewEvents(r.events, s, PAT), [], "players are sent no event of the strike");
+  assert.deepEqual(viewEvents(r.events, s, PAT), [], "players are sent nothing of the roll or of what it ended");
   const lit = warded("rooms", "invisibility", (s_, a_, c) => { c.senses = { truesight: 5 }; }), rl = strike(lit.s, lit.a.id, "shortbow");
   assert.deepEqual(viewEvents(rl.events, lit.s, PAT).filter((e) => e.type === "effectEnd").map((e) => e.why), ["Archer made an attack roll"], "at a panel the party is sent it is told, as before");
 });
-// A hider is shown by its attack roll whatever it strikes (the attacker is revealed, not the panel): `unhidden` is the one event of a hushed strike players are sent.
+// A hider is shown by its attack roll whatever it strikes (the attacker is revealed, not the panel): `unhidden` is sent, as before.
 test("a hider that strikes such a panel is shown: `unhidden` is sent, and nothing else of the strike", () => {
   const { s, a } = warded("light", "sanctuary");
   a.hiding = { dc: 30 };
   const r = strike(s, a.id, "shortbow");
   assert.ok(r.events.some((e) => e.type === "effectEnd" && e.hush === true));
   assert.deepEqual(viewEvents(r.events, s, PAT), [{ id: a.id, type: "unhidden", why: "attack" }]);
+});
+
+// The review of #1495: a panel that falls opens the view. `editMap`'s `lookAround` reveals a region the party now has a line of sight into (`region`, which players were always sent) and, in a fight, puts who waits in
+// it into the order (`joined`). Those are the fall's, not the roll's: `wallHush` leaves them alone (it marks only `HUSHED` types, and none after `mapEdit`). The first version marked every event of the strike but four
+// types, so the region was revealed in the view with no event. The vault is a region in the wall's shadow; the panels have Armor Class 1 and 1 Hit Point.
+const VAULT = ["6,-1", "6,0", "6,1", "6,2", "7,-1", "7,0", "7,1", "7,2"];
+const vault = (s) => { for (const w of s.map.walls) if (Number.isInteger(w.ac)) { w.ac = 1; w.hp = 1; } s.map.regions = [{ id: "vault", name: "The vault", level: s.map.levels[0].id, hexes: VAULT, revealed: false }]; };
+for (const fight of [false, true]) test(`a hushed strike that destroys the panel and opens a region to the party's sight${fight ? ", in a fight" : ""}: the roll's ending is the DM's, the region is told to players`, () => {
+  const { s, a } = warded("light", "sanctuary", vault);
+  if (fight) {
+    must(s, { type: "spawn", monster: "goblin-warrior", at: { q: 6, r: 0 }, name: "Guard" });
+    must(s, { type: "startEncounter", center: { q: 0, r: 0 }, radius: 9 });
+    assert.ok(!s.encounter.order.some((o) => o.id === byName(s, "Guard").id), "the guard waits in the vault");
+    for (let i = 0; i < 30 && s.encounter.order[s.encounter.turn].id !== a.id; i++) must(s, { type: "endTurn", actor: s.encounter.order[s.encounter.turn].id });
+  }
+  assert.equal(s.map.regions[0].revealed, false, "the wall hides the vault");
+  const panels = s.map.walls.length, r = strike(s, a.id, "shortbow"), types = r.events.map((e) => e.type);
+  assert.equal(s.map.walls.length, panels - 1, "the panel fell");
+  assert.equal(s.map.regions[0].revealed, true, "and the party sees into the vault");
+  assert.deepEqual(r.events.filter((e) => e.hush).map((e) => [e.type, e.name]), [["effectEnd", "Sanctuary"]], "only what the roll ended is marked");
+  assert.ok(types.indexOf("effectEnd") < types.indexOf("mapEdit") && types.indexOf("mapEdit") < types.indexOf("region"));
+  if (fight) assert.ok(r.events.some((e) => e.type === "joined" && e.id === byName(s, "Guard").id && e.hush === undefined), "the guard joins the fight, and its event is left as it was");
+  const pat = viewEvents(r.events, s, PAT);
+  assert.deepEqual(pat.filter((e) => e.type === "region"), [{ type: "region", region: "vault", name: "The vault" }], "players are sent the region");
+  assert.deepEqual(pat.filter((e) => e.type === "effectEnd" || e.type === "attack" || e.type === "note"), [], "and nothing of the roll or of what it ended");
 });
