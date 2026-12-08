@@ -9,7 +9,7 @@ import { test } from "node:test";
 import { aiStep } from "../../rules/src/ai.js";
 import { current } from "../../rules/src/engine.js";
 import { unknown } from "../../rules/src/vision.js";
-import { twin } from "./twin.js";
+import { twin, twinRun } from "./twin.js";
 
 const around = (q, r) => [[q, r], [q + 1, r], [q - 1, r], [q, r + 1], [q, r - 1], [q + 1, r - 1], [q - 1, r + 1]];
 const byName = (w, name) => Object.values(w.state.entities).find((e) => e.name === name);
@@ -170,4 +170,78 @@ test("a seen flyer that lands on a floor players are not sent is sent as one tha
     plain: () => {},
   });
   assert.ok(res);
+});
+
+// ---------- #1510 (DEBT T264): the DM's note for a move that is not a walk ----------
+// The one hidden thing is a loft 5 feet up in a room not revealed; with no loft the flyer at that height hovers (5 feet over the ground: `airspace` allows it), which is what players are sent of it in both worlds.
+const loftOver = (cells) => (w) => {
+  w.state.map.levels.push({ id: "loft", name: "Loft", z: 5, tiles: Object.fromEntries(cells.map((k) => [k, { t: "stone" }])) });
+  w.state.map.regions.push({ id: "loftroom", name: "Loft", level: "loft", hexes: cells, revealed: false });
+};
+const toldOf = (world, how) => world.streams.dm.filter((m) => m.text.includes(`which the party sees, ${how} onto a floor the party has not made out`)).length;
+const wordTo = (world) => world.streams.Pat.some((m) => m.text.includes("floor the party has not made out"));
+
+// A push. Pat's wizard casts Thunderwave at a flying sword the party sees at 7,0, 5 feet up, which cannot make the save. Over the loft (7,0 to 9,0) it stands on a floor, so it is pushed 10 feet along it; with no loft
+// it is in the air, and the engine pushes nothing that stands on nothing (`forcedStep`: "aloft"). The stop is the real map's (the lead's ruling, V082, as T252's), so the twin is the T252 shape: a `todo` naming the
+// difference (DEBT T265), and beside it what holds: the first thing Pat is sent differently is the push itself, the DM is told in the hidden world alone, and Pat is sent no word of the note.
+const pushed = {
+  players: ["Pat"],
+  setup(w) {
+    field(w, { q: 5, r: 0 });
+    const wiz = w.state.entities.wizard;
+    Object.assign(wiz, { slots: { 1: 4 }, slotsMax: { 1: 4 } });
+    wiz.spells.push("thunderwave");
+    w.must({ type: "spawn", monster: "animated-flying-sword", at: { q: 7, r: 0 }, name: "Wing" });
+    Object.assign(byName(w, "Wing"), { pos: { q: 7, r: 0, z: 5 }, hp: 200, maxHp: 200, saveBonus: { con: -40 } });
+    w.putIn();
+  },
+  steps: [
+    check,
+    { by: "dm", act: { type: "startEncounter", center: { q: 5, r: 0 }, radius: 7 } },
+    (w) => { for (let i = 0; i < 20 && current(w.state) !== "wizard"; i++) w.must({ type: "endTurn", actor: current(w.state) }); },
+    { by: "Pat", act: { type: "cast", actor: "wizard", spell: "thunderwave", hex: { q: 6, r: 0 } } },
+    check,
+  ],
+};
+const lofts = { hide: loftOver(["7,0", "8,0", "9,0"]), plain: () => {} };
+test("a seen flyer level with a floor players are not sent is pushed as one in the air is", { todo: "T265: on the loft it stands and is pushed along it; with no loft it is in the air and is not moved. The stop stays the real map's (the lead's ruling, V082), and the DM is told (world.js `floorNote`, #1510); the test below holds what is the same" }, () => {
+  twin(pushed, lofts);
+});
+test("a seen flyer pushed along a floor players are not sent: the first thing Pat is sent differently is the push itself, and only the DM is told", () => {
+  const res = twinRun(pushed, lofts);
+  assert.deepEqual(byName(res.hidden.w, "Wing").pos, { q: 9, r: 0, z: 5 }, "the hidden case happened: pushed two cells along the loft");
+  assert.deepEqual(byName(res.plain.w, "Wing").pos, { q: 7, r: 0, z: 5 }, "in the air it is not moved");
+  assert.equal(unknown(res.hidden.w.state, byName(res.hidden.w, "Wing")), false, "the party still sees it");
+  assert.ok(toldOf(res.hidden, "was pushed") > 0, "the DM is told in the hidden world");
+  assert.equal(toldOf(res.plain, "was pushed"), 0, "and not in the plain one");
+  assert.equal(wordTo(res.hidden) || wordTo(res.plain), false, "Pat is sent no word of the note");
+  assert.equal(res.diffs.length, 1);
+  assert.match(res.diffs[0].step, /^step 4 \(Pat act .*thunderwave/, "the first thing Pat is sent differently is in the cast's own update");
+  assert.match(res.diffs[0].path, /^events\[\d+\]$/);
+  assert.match(res.diffs[0].hidden, /"forced":true.*"type":"moved"/, "and it is the push itself: the `moved` event the plain world has none of");
+  assert.equal(res.diffs[0].plain, "(absent)");
+});
+
+// A teleport. The flying sword, on the ground in the party's sight, casts Misty Step to 7,-1, 5 feet up: over the loft it arrives standing on it, with no loft it arrives in the air there and hovers. Pat is sent
+// the same bytes in both worlds (the flyer at the same place, no note), and the DM is told in the hidden world alone.
+test("a seen flyer that teleports onto a floor players are not sent is sent as one that arrives in the air there, and only the DM is told", () => {
+  const res = twin({
+    players: ["Pat"],
+    setup(w) {
+      field(w, { q: 5, r: 0 });
+      w.must({ type: "spawn", monster: "animated-flying-sword", at: { q: 7, r: -3 }, name: "Wing" });
+      Object.assign(byName(w, "Wing"), { spells: ["misty-step"], slots: { 2: 1 }, slotsMax: { 2: 1 }, spellcasting: { ability: "int" } });
+      w.putIn();
+    },
+    steps: [
+      check,
+      { by: "dm", act: (w) => ({ type: "cast", actor: byName(w, "Wing").id, spell: "misty-step", hex: { q: 7, r: -1, z: 5 } }) },
+      check,
+    ],
+  }, { hide: loftOver(["7,-1"]), plain: () => {} });
+  for (const world of [res.hidden, res.plain]) assert.deepEqual(byName(world.w, "Wing").pos, { q: 7, r: -1, z: 5 });
+  assert.equal(unknown(res.hidden.w.state, byName(res.hidden.w, "Wing")), false, "the party still sees it");
+  assert.ok(toldOf(res.hidden, "teleported") > 0, "the hidden case happened: the DM is told it stands on the loft");
+  assert.equal(toldOf(res.plain, "teleported"), 0, "and not in the plain world");
+  assert.equal(wordTo(res.hidden) || wordTo(res.plain), false, "Pat is sent no word of the note");
 });
