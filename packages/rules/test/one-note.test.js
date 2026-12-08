@@ -183,7 +183,7 @@ test("Sneak Attack through an Opportunity Attack: not dealt as with nobody there
 // ---------- a Reverse Gravity hold whose caster is no longer there ----------
 // The cylinder's point of origin at 0,0; the target at -4,0 beside a crate (something fixed to grab, so it saves); a creature the party does not know of on the line at -2,0, which gives the target Half Cover from the
 // point. The caster has left `s.entities` (killed and cleared away, or removed by the DM) but the effect is still on: `KIT.upfall` is handed its id and finds nobody, so the save is handed no caster (rolls.js `knownCover`).
-function holdWithoutCaster(targetKnown, lurkerThere) {
+function holdWithoutCaster(targetKnown, lurker) {       // `lurker`: "alive", "dead" or "nobody"
   const tiles = {};
   for (let q = -16; q <= 16; q++) for (let r = -12; r <= 12; r++) tiles[`${q},${r}`] = { t: "grass" };
   const s = newGame(7);
@@ -193,7 +193,7 @@ function holdWithoutCaster(targetKnown, lurkerThere) {
   s.entities.wizard.pos = { q: -15, r: 0, z: 0 };
   const c = spawn(s, "Caster", { q: 3, r: 6 }), t = spawn(s, "Mark", { q: 8, r: 8 }, targetKnown ? {} : { hidden: true });
   t.pos = { q: -4, r: 0, z: 0 };
-  if (lurkerThere) { const l = spawn(s, "Lurker", { q: 9, r: 9 }, { hidden: true }); l.pos = { q: -2, r: 0, z: 0 }; }
+  if (lurker !== "nobody") { const l = spawn(s, "Lurker", { q: 9, r: 9 }, { hidden: true }); l.pos = { q: -2, r: 0, z: 0 }; if (lurker === "dead") { l.hp = 0; l.dead = true; } }
   const origin = { q: 0, r: 0, z: 0 };
   s.effects = [{ id: "fx-rg", name: "Reverse Gravity", source: c.id, spell: "reverse-gravity", parts: [], zone: { origin, area: { shape: "cylinder", size: 50, height: 100 } } }];
   const gone = c.id;
@@ -204,23 +204,28 @@ function holdWithoutCaster(targetKnown, lurkerThere) {
   return { ev, s, save: ev.find((x) => x.type === "save"), t };
 }
 test("Reverse Gravity's hold with its caster gone: the hidden creature's cover is left out for a target the party knows of, as with nobody there; the DM is told", () => {
-  const a = holdWithoutCaster(true, true), b = holdWithoutCaster(true, false);
-  assert.ok(a.save && b.save, "the target saved");
+  const a = holdWithoutCaster(true, "alive"), b = holdWithoutCaster(true, "nobody"), c = holdWithoutCaster(true, "dead");
+  assert.ok(a.save && b.save && c.save, "the target saved");
   assert.equal(a.save.cover ?? "none", "none");
-  assert.equal(JSON.stringify(viewEvents(a.ev, a.s, PAT)), JSON.stringify(viewEvents(b.ev, b.s, PAT)), "what Pat is sent is that of the table with nobody there");
-  assert.equal(JSON.stringify(a.s.rng), JSON.stringify(b.s.rng), "the same dice are drawn");
-  assert.equal(a.ev.filter((x) => x.type === "manual" && x.name === "Cover").length, 1, "the DM is told of the cover left out");
-  assert.equal(b.ev.filter((x) => x.type === "manual" && x.name === "Cover").length, 0);
+  for (const x of [a, c]) {
+    assert.equal(JSON.stringify(viewEvents(x.ev, x.s, PAT)), JSON.stringify(viewEvents(b.ev, b.s, PAT)), "what Pat is sent is that of the table with nobody there");
+    assert.equal(JSON.stringify(x.s.rng), JSON.stringify(b.s.rng), "the same dice are drawn");
+  }
+  assert.equal(a.ev.filter((x) => x.type === "manual" && x.name === "Cover").length, 1, "the DM is told of the cover left out, with the creature alive");
+  assert.equal(b.ev.filter((x) => x.type === "manual" && x.name === "Cover").length + c.ev.filter((x) => x.type === "manual" && x.name === "Cover").length, 0, "and not with it dead or gone");
 });
 // A target the party does not know of: players are sent nothing of it in either world, so nothing leaks, and the DM is told of the cover left out. But the save is made without the cover the creature has by the rules, where
 // with the caster there the party knows of neither and the real state holds (the first test of (3) in sneak-owed.test.js): `knownCover` is handed no caster, so it leaves out a hidden creature's cover whoever the target is. DEBT T248.
 test("Reverse Gravity's hold with its caster gone and a target the party does not know of: players are sent the same, the DM is told", () => {
-  const a = holdWithoutCaster(false, true), b = holdWithoutCaster(false, false);
-  assert.equal(JSON.stringify(viewEvents(a.ev, a.s, PAT)), JSON.stringify(viewEvents(b.ev, b.s, PAT)));
-  assert.equal(JSON.stringify(a.s.rng), JSON.stringify(b.s.rng));
+  const a = holdWithoutCaster(false, "alive"), b = holdWithoutCaster(false, "nobody"), c = holdWithoutCaster(false, "dead");
+  for (const x of [a, c]) {
+    assert.equal(JSON.stringify(viewEvents(x.ev, x.s, PAT)), JSON.stringify(viewEvents(b.ev, b.s, PAT)));
+    assert.equal(JSON.stringify(x.s.rng), JSON.stringify(b.s.rng));
+  }
   assert.equal(a.ev.filter((x) => x.type === "manual" && x.name === "Cover").length, 1, "the DM is told of the cover left out");
+  assert.equal(b.ev.filter((x) => x.type === "manual" && x.name === "Cover").length + c.ev.filter((x) => x.type === "manual" && x.name === "Cover").length, 0);
 });
 test("Reverse Gravity's hold with its caster gone and a target the party does not know of: the real state holds, as with the caster there (T248)", { todo: "DEBT T248: knownCover is handed no caster, so the cover of a hidden creature is left out of the save of a target no one knows of" }, () => {
-  const a = holdWithoutCaster(false, true);
+  const a = holdWithoutCaster(false, "alive");
   assert.equal(a.save.cover, "half");
 });
