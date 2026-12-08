@@ -3,14 +3,17 @@ import { d20Faces, roll } from '../rng.js';
 import { SPELLS } from '../content/index.js';
 import { chargeDice, walk as walkSteps, WORK, WorkLimit } from '../effects.js';
 import { effectsOf, endActs, endWards, useUp } from '../durations.js';
-import { FT } from '../space.js';
+import { FT, footprint, WALL_HEIGHT } from '../space.js';
+import { gridOf, col } from '../grid.js';
+import { distToSegment } from '../walls.js';
+import { sees } from '../sight.js';
 import { silentAt } from '../terrain.js';
 import { incapacitatedBy, judge, modifiers, untrainedGear } from '../modifiers.js';
 import { fitsHit, freeHitCasts } from '../hitchoices.js';
 import { blocked, fail, rollDice, together } from './shared.js';
 import { editMap, wallActor, unhide } from './world.js';
 import { dealt, bestType, rescue, slotsFor, underwaterWeapon, grantNow, d20, inspireReroll, closeFoes, closeNote, packNote, realMode } from './rolls.js';
-import { unknown, withPartyView } from '../vision.js';
+import { sightRule, tileSent, unknown, withPartyView } from '../vision.js';
 import { armed, extrasOf } from '../imbue.js';
 import { heavyWeak, isUnarmed } from '../weapons.js';
 
@@ -104,7 +107,12 @@ export function weaponRoll(s, e, atk, crit, notes) {
 // bonuses apply and nothing of a target does (the stand-in has no condition, trait or cover; world.js `wallActor`); a hit rolls damage as an attack does, Poison and Psychic do nothing, the
 // rest lowers `hp`, and 0 removes the wall by the map's own `unwall` edit. Any other wall has no Armor Class to roll against: the roll and the damage are made and told, the DM judges
 // it (`manual`), and the map is not changed. `more`: damage the attack deals besides `atk.damage`, [{ damage, type }]; `left`: what of the attack the engine did not apply (text for the DM).
-export function strikeWall(s, e, atk0, picked, ev, { more = [], left = [] } = {}) {
+export function strikeWall(s, e, atk0, picked, ev, opts = {}) {
+  const from = ev.length, out = strikeAt(s, e, atk0, picked, ev, opts);
+  wallHush(s, e, picked, ev, from);
+  return out;
+}
+function strikeAt(s, e, atk0, picked, ev, { more = [], left = [] } = {}) {
   const w = picked.wall, panel = !!w && Number.isInteger(w.hp) && Number.isInteger(w.ac) && w.hp > 0;
   const stand = wallActor(panel ? w : { hp: 0, maxHp: 0, ac: undefined }, e.pos);
   endWards(s, ev, e.id, `${e.name} made an attack roll`);
@@ -116,11 +124,15 @@ export function strikeWall(s, e, atk0, picked, ev, { more = [], left = [] } = {}
   const ranged = atk.type === 'ranged', sit = { attacker: e, target: stand, ranged, spell: !!atk.spell, opportunity: false, ...(atk.abil ? { str: atk.abil === 'str', ability: atk.abil } : atk.spell ? { str: false } : {}) };
   // An attacker the party does not know of (in the dark under `light`, hidden by the DM, hiding) rolls as if the other creatures the party does not know of were not there, as at a creature the party knows of (#1487,
   // DEBT T253 (5); resolve.js `rollAlone`): a wall is a thing of the map, known to the party, so the read of the real state (one d20 for two, a creature beside the archer) is not made. `alone` is what they give by the rules.
-  const lurk = wallLurkers(s, e), view = lurk ? wallWithout(s, lurk, []) : s, alone = lurk ? wallLost(s, e, sit, ranged, lurk) : null;
+  const lurk = wallLurkers(s, e), view = lurk ? wallWithout(s, lurk, []) : s, alone = lurk ? wallLost(s, e, sit, ranged, lurk, picked) : null;
   const mine = modifiers(view, e, 'attack.roll', sit, 'attacker'), adv = [...mine.advantage], dis = [...mine.disadvantage];
   if (ranged && picked.feet > atk.range[0]) dis.push('long range');
   let close = null;                                                                  // the creatures the party does not know of that would have given it by the rules (rolls.js `closeFoes`)
   if (ranged) { const c = closeFoes(view, e); if (c.close) dis.push('enemy within 5 ft'); close = lurk ? (c.close ? null : alone.close) : c.lost; }
+  // SRD Unseen Attackers and Targets, as rolls.js `rollMode` reads it for a creature (sight.js `sees`): an attacker that cannot see the panel's place has Disadvantage (#1494, DEBT T256 (1)). Read from the state with the creatures
+  // the party does not know of left out, as the rest of this roll is; where a light such a creature carries would change it, the DM alone is told (`lit`).
+  const glow = lurk ? null : wallGlow(s, e), look = wallSeen(glow ? wallWithout(s, glow, []) : view, e, stand, picked), real = glow ? wallSeen(s, e, stand, picked) : look;
+  if (look) dis.push(look);
   // Underwater Combat (rolls.js `underwaterWeapon`): judged by the attacker alone; a wall is under nothing.
   const water = underwaterWeapon(s, e, atk, picked.feet / FT, false), miss = water.miss;
   if (water.dis) dis.push(water.dis);
@@ -162,6 +174,8 @@ export function strikeWall(s, e, atk0, picked, ev, { more = [], left = [] } = {}
   }
   // Where those creatures take a reason away instead (#1489, DEBT T255 (3); resolve.js `rollToHit`'s `odd`): the mode by the rules is what the real state gives, with what this roll added to its own after (long range, a Heavy weapon,
   // the DM's grant); the DM alone is told where it is not the mode the roll was made with.
+  // Where the light of such a creature changes whether the attacker sees the panel (the attacker is one the party knows of; for one it does not know of `wallLost` says so, as `odd`): the roll was made without it.
+  if (glow && !!real !== !!look) ev.push({ type: 'manual', actor: e.id, name: atk.name, partial: true, text: `${e.name} ${real ? `can't see the wall it strikes (${real.replace('target ', '')})` : 'sees the wall it strikes'} by the rules, with the light of ${glow.map((o) => o.name).join(' and ')} counted, which the party does not know of. The engine rolled ${noted.rolls.length === 2 ? `two d20s (${noted.rolls.join(' and ')})` : 'one d20'} for ${WALL_MODE[mode]}, as if ${glow.length === 1 ? 'that creature were' : 'they were'} not there, and the total was ${noted.total} against ${noted.against}, so the players learn nothing; the DM settles what the roll did, with Disadvantage ${real ? 'added' : 'taken away'} if the rules say so.` });
   const odd = alone?.odd;
   if (odd) {
     const ra = [...odd.adv, ...wallBeyond(adv, odd.own.adv)], rd = [...odd.dis, ...wallBeyond(dis, odd.own.dis)];
@@ -199,6 +213,49 @@ export function strikeWall(s, e, atk0, picked, ev, { more = [], left = [] } = {}
   if (hp <= 0) editMap(s, [{ op: 'unwall', id: w.id }], ev, { footing: false });
   return { hit, crit };
 }
+// What players are told of a strike at a panel none of them is sent (#1494, DEBT T256 (2)): a strike by a creature that is not the party's, at a panel in no hex players are sent (a hex they have not made out, under `light`), is
+// told as an attack at a creature the party cannot see is: not at all (view-events.js drops an event whose `unseen` names its actor). Otherwise a creature the party sees (a lit archer) was sent whether the shot hit and for how
+// much, of a panel whose Hit Points it is not sent. The party's own strike is told in full, as ever, and the DM is sent everything.
+function wallHush(s, e, picked, ev, from) {
+  if (e.side === 'party' || e.object || !s.map || !e.pos || !picked.seg) return;
+  const rule = sightRule(s);
+  if (wallPlaces(s, e, picked).some((h) => tileSent(s, picked.level, h, rule))) return;
+  for (const x of ev.slice(from)) if (x.type === 'attack' || x.type === 'note') x.unseen = [...new Set([...(Array.isArray(x.unseen) ? x.unseen : []), e.id])];
+}
+// Can `e` see the panel it strikes? The reason it cannot, as rolls.js `rollMode` words it ("target in darkness"), or null (#1494, DEBT T256 (1)). Read by sight.js `sees`, the read every attack roll at a creature uses, for a stand-in
+// (`stand`, world.js `wallActor`) put in each hex the struck segment touches: the panel is seen if the attacker sees it in any of them (a wall runs through the middle of a hex or along its edge, and sight is blocked by the panel itself on
+// the far side), else for the reason it gives for the nearest. Blinded and Invisible are said by their own data (modifiers.js), as there; a segment with no tile of the level beside it is not asked.
+const WALL_UNSEEN = { dark: 'in darkness', 'out of sight': 'out of sight', obscured: 'heavily obscured' };
+function wallSeen(s, e, stand, picked) {
+  if (e.object || !s.map || !picked.seg || !e.pos) return null;
+  let first = null;
+  for (const pos of wallPlaces(s, e, picked)) {
+    const r = sees(s, e, { ...stand, pos });
+    if (r.see !== 'no') return null;
+    first ??= r;
+  }
+  return first && first.why !== 'blinded' ? `target ${WALL_UNSEEN[first.why] ?? first.why}` : null;
+}
+// The positions of the hexes the struck segment touches, those nearest the attacker first, at the attacker's own height, or the top of the wall (a panel is `WALL_HEIGHT` above its floor) if it is higher.
+function wallPlaces(s, e, picked) {
+  const G = gridOf(s.map), lv = s.map.levels.find((l) => l.id === picked.level), { a, b } = picked.seg;
+  if (!lv) return [];
+  const mine = footprint(e, e.pos, G).map((h) => G.center(h)), at = (c) => mine.reduce((m, x) => Math.min(m, Math.hypot(x[0] - c[0], x[1] - c[1])), Infinity);
+  const from = mine.reduce((m, c) => (distToSegment(c, [a, b]) < distToSegment(m, [a, b]) ? c : m)), dx = b[0] - a[0], dy = b[1] - a[1], len = dx * dx + dy * dy;
+  const u = len ? Math.max(0, Math.min(1, ((from[0] - a[0]) * dx + (from[1] - a[1]) * dy) / len)) : 0, near = [a[0] + u * dx, a[1] + u * dy];
+  return G.range(G.cell(near[0], near[1]), 2).filter((h) => lv.tiles[col(h)] && distToSegment(G.center(h), [a, b]) <= G.cornerReach + 0.02)
+    .sort((x, y) => at(G.center(x)) - at(G.center(y))).map((h) => { const floor = lv.z + (lv.tiles[col(h)].h ?? 0); return { q: h.q, r: h.r, z: Math.min(e.pos.z ?? floor, floor + WALL_HEIGHT) }; });
+}
+// The creatures the party does not know of that carry a light, where the attacker is one the party knows of (`wallLurkers` is null for it): what they light is left out of the attacker's sight of the panel, as the rest of the roll leaves
+// them out. Null where there are none.
+function wallGlow(s, e) {
+  if (e.object || !s.map || !e.id || !Object.hasOwn(s.entities, e.id)) return null;
+  return withPartyView(s, () => {
+    const tied = new Set([e.id, e.riding?.on, e.rider]);
+    const out = Object.values(s.entities).filter((o) => !o.object && !tied.has(o.id) && o.light && unknown(s, o));
+    return out.length ? out : null;
+  });
+}
 // The creatures an attacker the party does not know of would count for a strike at a wall, as the party does not know of them (#1487, DEBT T253 (5)): every other creature the party does not know of, but for what rides
 // or is ridden by the attacker. Null where the party knows of the attacker (its own included: the lent test of modifiers.js and `closeFoes` already leave them out) or there are none.
 function wallLurkers(s, e) {
@@ -218,20 +275,20 @@ const wallBeyond = (all, own) => { const left = [...own]; return all.filter((r) 
 // that the roll as with nobody there has (an aura one of them holds makes the attacker immune to a condition that gives it Disadvantage), what the real state gives and what the roll's own read gave (the close-combat Disadvantage
 // counted in `dis` as `strikeWall` pushes it), and who; then nothing is added, as `rollAlone` adds nothing.
 const WALL_CLOSE = 'enemy within 5 ft', WALL_MODE = { adv: 'Advantage', dis: 'Disadvantage', normal: 'a normal roll' };
-function wallLost(s, e, sit, ranged, lurk) {
-  const read = (keep) => { const v = wallWithout(s, lurk, keep), m = modifiers(v, e, 'attack.roll', sit, 'attacker'); return { adv: m.advantage, dis: m.disadvantage, close: ranged && closeFoes(v, e).close }; };
-  const own = read([]), all = read(lurk), dis = (x) => (x.close ? [...x.dis, WALL_CLOSE] : x.dis);
+function wallLost(s, e, sit, ranged, lurk, picked) {
+  const read = (keep) => { const v = wallWithout(s, lurk, keep), m = modifiers(v, e, 'attack.roll', sit, 'attacker'); return { adv: m.advantage, dis: m.disadvantage, close: ranged && closeFoes(v, e).close, see: wallSeen(v, e, sit.target, picked) }; };
+  const own = read([]), all = read(lurk), dis = (x) => [...x.dis, ...(x.close ? [WALL_CLOSE] : []), ...(x.see ? [x.see] : [])];
   if (wallBeyond(own.adv, all.adv).length || wallBeyond(dis(own), dis(all)).length) {
     const by = lurk.filter((o) => !o.dead || o.light);
     return { hidden: null, close: null, odd: { adv: all.adv, dis: dis(all), own: { adv: own.adv, dis: dis(own) }, by: by.length ? by : lurk } };
   }
-  const more = { adv: wallBeyond(all.adv, own.adv), dis: wallBeyond(all.dis, own.dis) }, nearer = all.close && !own.close;
+  const more = { adv: wallBeyond(all.adv, own.adv), dis: [...wallBeyond(all.dis, own.dis), ...(all.see && !own.see ? [all.see] : [])] }, nearer = all.close && !own.close;
   if (!more.adv.length && !more.dis.length && !nearer) return { hidden: null, close: null };
   const by = [], near = [];
   for (const o of lurk) {
     const x = read([o]);
     if (nearer && x.close) near.push(o);
-    if (wallBeyond(x.adv, own.adv).length || wallBeyond(x.dis, own.dis).length) by.push(o);
+    if (wallBeyond(x.adv, own.adv).length || wallBeyond(x.dis, own.dis).length || (x.see && !own.see)) by.push(o);
   }
   return { hidden: more.adv.length || more.dis.length ? { ...more, by: by.length ? by : lurk } : null, close: nearer ? (near.length ? near : lurk) : null };
 }
