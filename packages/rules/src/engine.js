@@ -131,7 +131,14 @@ function gravity(s, ev, before) {
       mended = true;
       who = s.entities[id];
       ev.length = mark;
-      ev.push({ type: 'manual', actor: null, name: 'Falling', partial: true, text: `${name} fell ${feet} feet, but the engine could not roll the fall: ${err.message} The engine has put ${name} on the surface below and dealt no damage. The DM works out the fall (1d6 bludgeoning damage for each 10 feet, up to 20d6, and Prone if that hurt) and mends the record that holds those dice.` });
+      // The note says where the creature is (#1516, DEBT T218 (1)). `comeDown` put it on the surface it comes down to before the copy was taken, so that is where the copy has it: `fell` feet down, which is
+      // the distance rolled but for a creature the party does not know of over a floor players are not sent (its fall is rolled as far as the floor they are sent: `rolledOnSent`), and none at all for one
+      // level with such a floor (DEBT T217: it stays where it is, and by the rules there was no fall). `comeDown`'s own note, kept before this one, says the rest.
+      const fell = (from.z ?? 0) - (who.pos?.z ?? 0), far = fell === feet ? `${feet} feet` : `${fell} feet (rolled as a fall of ${feet} feet, as the note before this one says)`;
+      const text = fell > 0
+        ? `${name} fell ${far}, but the engine could not roll the fall: ${err.message} The engine has put ${name} on the surface below and dealt no damage. The DM works out the fall (1d6 bludgeoning damage for each 10 feet, up to 20d6, and Prone if that hurt) and mends the record that holds those dice.`
+        : `The engine was to roll a fall of ${feet} feet for ${name}, which stays where it is (the note before this one says why), but the engine could not roll the fall: ${err.message} The engine has left ${name} where it is and dealt no damage, and by the rules there was no fall to work out. The DM mends the record that holds those dice.`;
+      ev.push({ type: 'manual', actor: null, name: 'Falling', partial: true, text });
     }
     lookAround(s, ev, [who]);
   }
