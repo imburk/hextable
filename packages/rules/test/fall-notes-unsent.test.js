@@ -308,7 +308,7 @@ test("T268: no note for a rider the party does not know of, nor with no loft (th
 // A rider off a pushed mount (`push` hands `putOff` where the mount stood): the Eagle, standing on the loft by the real map, is pushed by the wizard's Thunderwave along it; Jock fails the save to stay on
 // and is set down on the loft beside where the Eagle stood. Pushed inside the action, so the gravity pass that follows reads the rider as players were told of it, in the air (#1452, `comeDown`): it falls
 // through to the ground they are sent and the DM is told by that pass's own note. No word of the rider set down on the loft is left: `putOff` asks after the mount has moved, when the rider left level with
-// the loft is already one the party does not know of, and a note there would be taken back by the fall's own `floorNote` (an earlier note for the same creature in the action). It ends known, on the ground.
+// the loft is already one the party does not know of, so `putOff` gives no note there (the review of #1517 instrumented it). It ends known, on the ground.
 test("T268: a rider off a pushed mount level with a loft not revealed comes down to the ground players are sent, and is not told of as set down on the loft", () => {
   const t = ridden({ wiz: { q: 2, r: 0 } }), s = t.s;
   Object.assign(s.entities.wizard, { slots: { 1: 4 }, slotsMax: { 1: 4 } });
