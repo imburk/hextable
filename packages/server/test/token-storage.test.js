@@ -64,7 +64,7 @@ test("a save holds no seat token, only its hash; members of a table read back fr
   assert.ok(dm.last("update") && pat.last("update"), "and sent the game");
   assert.equal(b.tables.member(s.code, s.pat.token).member.id, s.pat.userId, "the file routes know the token too");
   assert.equal(b.tables.member(s.code, sha(s.pat.token)), null, "the hash in the save is not a token");
-  for (const wrong of [sha(s.dm.token), s.dm.token.slice(0, -1) + "x", "", "undefined", undefined]) {
+  for (const wrong of [sha(s.dm.token), s.dm.token.slice(0, -1) + (s.dm.token.endsWith("x") ? "y" : "x"), "", "undefined", undefined]) {
     const c = resume(b.tables, s.code, wrong);
     assert.equal(c.last("welcome"), undefined);
     assert.equal(c.last("error").expired, true);
