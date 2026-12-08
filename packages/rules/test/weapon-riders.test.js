@@ -27,6 +27,7 @@ function field(sheet, seed, { prone = false } = {}) {
   for (const t of Object.values(s.map.levels[0].tiles)) t.t = "grass";
   s.settings.autoEngage = false;
   s.entities.hero = makeEntity(derive(sheet).record, { id: "hero", kind: "pc", side: "party", pos: { q: 0, r: 0, z: 0 } });
+  s.entities.hero.hitChoices = { "divine-smite": "never" };      // #1527: unclaimed heroes now default to ask
   const foe = ok(apply(s, { type: "spawn", monster: "goblin-warrior", at: { q: 1, r: 0 } }, DM)).events[0].id;
   Object.assign(s.entities[foe], { hp: 900, maxHp: 900, ac: 1 });
   if (prone) s.entities[foe].cond.prone = {};

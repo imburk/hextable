@@ -22,6 +22,7 @@ function field(sheet) {
   for (const t of Object.values(s.map.levels[0].tiles)) t.t = "grass";
   s.settings.autoEngage = false;
   s.entities.hero = makeEntity(derive(sheet).record, { id: "hero", kind: "pc", side: "party", pos: { q: 0, r: 0, z: 0 } });
+  s.entities.hero.hitChoices = { "divine-smite": "never" };      // #1527: unclaimed heroes now default to ask
   ok(apply(s, { type: "place", actor: "rogue", to: { q: -3, r: 0 } }, DM));
   ok(apply(s, { type: "place", actor: "m1", to: { q: 1, r: 0 } }, DM));
   s.entities.m1.hp = s.entities.m1.maxHp = 300;
