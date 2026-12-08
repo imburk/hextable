@@ -28,10 +28,10 @@
   },
   {
    "name": "hex valley seed 5, sight los",
-   "steps": 119,
+   "steps": 83,
    "refused": 0,
-   "actions": "b45568a80dbfb5b0c38f626410f0a203cc4ee2e5319a2117eda7c0f9fa401847",
-   "state": "f24fe4f0fe11b3564827b09bf5a856fd3b583989440a6e6d96248b1d3950258d",
+   "actions": "812277c9f2c585d314445f0a91eba86e8e136f5c6d32f431ab931763f964232e",
+   "state": "4b290dd41cfa7b9c341bfe408edee5578ba7d318e0d41612394c1c5341c484d1",
    "ended": true
   },
   {
@@ -58,5 +58,8 @@
    "state": "04222ed433a3dc90c532bdc16d68320574b3b51d053d56989bd7d8c065a70b78",
    "ended": true
   }
+ ],
+ "rerecorded": [
+  "#1482: a monster that Dashed walks on with its Dash's feet (ai.js withActions), on purpose; re-recorded with HEXTABLE_RECORD_MONSTERS=1 on 1482-dash-moves"
  ]
 }

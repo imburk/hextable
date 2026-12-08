@@ -629,5 +629,15 @@
     ],
     "smoke": [],
     "why": "the party's own drag is made on what the party knows, and a bump into a hidden creature finds it and the move does not go (#474): a forced move that passes over hidden creatures (#1456, #1458, #1461) broke it on #1461 (caught by CI, not by preflight)"
+  },
+  {
+    "when": [
+      "packages/rules/src/engine/world.js"
+    ],
+    "tests": [
+      "packages/server/test/twin-brain-moves.test.js"
+    ],
+    "smoke": [],
+    "why": "a flyer's flight steps decide where a seen foe the brain plays ends its way: its twins put the foe in the air over a field it cannot land on, and fail (\"the hidden case happened\") when a change lets it land (#1481, caught by the review, not by preflight)"
   }
 ]

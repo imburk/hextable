@@ -447,6 +447,18 @@ was silent or a choice had to be made; none of it changes a decision.
   `fixtures/c7-ai-replay.json`, re-recorded on the AC1 head because a party creature's tie rule changed on purpose (steps differ on
   4 of 7 fights); and `ai-casting-replay.test.js` plays them with the party passive against `fixtures/ai-casting-monsters.json`,
   recorded on main's `ai.js` before AC1: the monsters-byte-identical check.
+- **Re-recorded for #1482 (a monster that Dashed walks on).** A monster that plays from its actions now uses its Dash's feet (`ai.js`
+  `withActions`; DEBT T251 (2)), which changes what the monsters choose on purpose, so the two monster recordings were made again, and the
+  casting one with them. Each by its test's own play code and a switch, never by hand: `HEXTABLE_RECORD_MONSTERS=1` for
+  `fixtures/c7-ai-replay.json` (`companions-brain-replay.test.js`) and `fixtures/ai-casting-monsters.json`
+  (`ai-casting-replay.test.js`), with `HEXTABLE_RECORD_NOTE` saying why (kept in the fixture's `rerecorded` list); `HEXTABLE_RECORD=1`
+  for `fixtures/ai-casting-replay.json` as before. The monsters' switch is not the casting one, so re-recording the casters' fights
+  never moves the monsters' pins. Run on the base without the change, the monsters' switch writes both fixtures back byte for byte.
+  What changed: 1 of 7 fights in `c7-ai-replay.json` (hex valley seed 5, sight los), 6 of 7 in `ai-casting-monsters.json` (all but the
+  square room) and 3 of 7 in `ai-casting-replay.json` (hex valley seed 1, square valley seeds 1 and 7). Every one first differs at the
+  same choice: Wolf 1's first turn, where it walked its 40 feet, Dashed, and now walks 10 to 25 feet more to end beside a foe where it
+  ended its turn 3 to 5 cells short; the rest of each fight follows from where it then stands. The other fights are byte for byte as
+  they were.
 - **Not done here:** AC2 (the DM's screen calls `aiStep` for a stand-in; `autoPlays` is unchanged; built in #490, below), buffs and control (AC3).
 
 ## Build notes (AC2, #490)

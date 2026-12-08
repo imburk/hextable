@@ -27,6 +27,9 @@ const field = (w, wizard) => {
   for (const [id, to] of [["wizard", wizard], ["fighter", { q: -5, r: 5 }], ["rogue", { q: -4, r: 4 }], ["cleric", { q: -3, r: 1 }]]) w.must({ type: "place", actor: id, to });
   for (const id of ["wizard", "fighter", "rogue", "cleric"]) s.entities[id].owner = w.ids.Pat, s.entities[id].ownerName = "Pat";
 };
+// The field is rock but for where the party stands, so a flyer in the air has nowhere to land (#1481: a flyer 18 feet up over grass now comes down to the ground beside the wizard, and its way no longer ends
+// on the loft). After the foe is spawned: nothing can be put on rock; the cell the creature is spawned on (outside the arena) stays grass.
+const bare = (w) => { const s = w.state, lv = s.map.levels[0], stand = new Set([`${AWAY.q},${AWAY.r}`, ...Object.values(s.entities).filter((e) => e.side === "party").map((e) => `${e.pos.q},${e.pos.r}`)]); for (const k of Object.keys(lv.tiles)) if (!stand.has(k)) lv.tiles[k] = { t: "rock" }; };
 // The foe the party sees: `monster` at 7,-1, `z` feet up.
 const foe = (monster, z) => (w) => {
   w.must({ type: "spawn", monster, at: { q: 7, r: -1 }, name: "Wing" });
@@ -83,7 +86,7 @@ for (const who of WHO) test(`a seen flyer played by the brain ends its way where
   const at = { q: 5, r: -1, z: 8 };
   const res = twin({
     players: ["Pat"],
-    setup(w) { field(w, { q: 3, r: 0 }); foe("animated-flying-sword", 18)(w); w.putIn(); },
+    setup(w) { field(w, { q: 3, r: 0 }); foe("animated-flying-sword", 18)(w); w.putIn(); bare(w); },
     steps: [
       check,
       { by: "dm", act: { type: "startEncounter", center: { q: 4, r: 0 }, radius: 7 } },
@@ -109,4 +112,30 @@ for (const who of WHO) test(`a seen walker played by the brain ends its way wher
   }, { hide: lurker(who, at, false), plain: burn, at: 2 });
   happened(res, who, at);
   struck(res);
+});
+
+// DEBT T252 (found by the review of #1481): a floor players are not sent in a flyer's column changes whether, and where, a flyer they see can land. `moveOptions` reads the real surfaces of the column
+// for its way straight down (world.js: the landing a flyer off the 5-foot steps makes), as `airspace` reads the real surfaces for a place in the air, so a flyer 8 feet up over a loft (a floor 3 feet up in a
+// room not revealed) lands on the loft where over the bare ground it comes down to the ground, and the path of its move, which the players are sent, differs. A `todo` twin until T252 is settled:
+// the one hidden thing is the loft; the DM flies the sword to the ground under it.
+test("a seen flyer comes down the same way over a floor players are not sent as over none", { todo: "T252" }, () => {
+  const res = twin({
+    players: ["Pat"],
+    setup(w) {
+      w.must({ type: "spawn", monster: "animated-flying-sword", at: { q: 7, r: -1 }, name: "Wing" });
+      byName(w, "Wing").pos = { q: 7, r: -1, z: 8 };
+      w.putIn();
+    },
+    steps: [
+      { by: "dm", act: (w) => ({ type: "move", actor: byName(w, "Wing").id, to: { q: 7, r: -1, z: 0 } }), allowError: true },
+      { by: "Pat", act: { type: "check", actor: "wizard", skill: "athletics" } },
+    ],
+  }, {
+    hide: (w) => {
+      w.state.map.levels.push({ id: "loft", name: "Loft", z: 3, tiles: { "7,-1": { t: "stone" } } });
+      w.state.map.regions.push({ id: "loftroom", name: "Loft", level: "loft", hexes: ["7,-1"], revealed: false });
+    },
+    plain: () => {},
+  });
+  assert.ok(res);
 });

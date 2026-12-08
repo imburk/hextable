@@ -702,7 +702,16 @@ export function moveOptions(s, e, opts = {}) {
       for (const dz of [0, FT, -FT]) for (let i = dz ? -1 : 0; i < G.DIRS.length; i++) {
         const n = i < 0 ? from : around[i];
         if (from.z + dz > top || (fighting && !enc.arena[col(n)])) continue;
-        const h = { q: n.q, r: n.r, z: from.z + dz }, column = columnOf(n), room = airspace(map, h, column, tall, overFor(s, e, h));
+        let h = { q: n.q, r: n.r, z: from.z + dz };
+        const column = columnOf(n);
+        let room = airspace(map, h, column, tall, overFor(s, e, h)), drop = FT;
+        // Straight down (`n === from`) that would hang it less than 5 feet over the surface beneath it (`airspace`) lands on that surface instead, when it is under 10 feet below: the feet it really comes down,
+        // to the next 5 (#1481, DEBT T251). Off the 5-foot steps from the ground (18 feet up over a level at 0: 13, 8, then the ground) a flyer could never come down to it. Only straight down: a step across
+        // that comes down is the 5 feet it always was, so a flyer on the 5-foot steps moves exactly as before. The highest surface in range is the one it lands on.
+        if (!room && dz < 0 && n === from) {
+          const low = column.filter((sf) => sf.z < h.z && sf.z > h.z - FT).sort((a, b) => b.z - a.z)[0];
+          if (low) { h = { q: n.q, r: n.r, z: low.z }; room = airspace(map, h, column, tall, overFor(s, e, h)); drop = Math.ceil((from.z - low.z) / FT) * FT; }
+        }
         if (!room || (big && footprint(e, h, G).some((f, i) => i > 0 && !airspace(map, f, columnOf(f), tall, overFor(s, e, f))))) continue;
         // No passing through a floor on the way up or down.
         if (dz > 0 && column.some((sf) => sf.z > from.z && sf.z <= h.z)) continue;
@@ -712,7 +721,7 @@ export function moveOptions(s, e, opts = {}) {
         if (blocks(h) || shelled(from, h)) continue;
         const diag = diagonal(from, n);
         if (diag && !cornersFree(from, h)) continue;
-        const flat = Math.max(crowded(h) ? 2 : 1, areaCost(from, h));
+        const flat = Math.max(crowded(h) ? 2 : 1, areaCost(from, h)) * (drop / FT);
         out.push({ h, cost: flat * FT, max: limit.fly, flat, extra: 0, diag, level: dz === 0 });
       }
     }

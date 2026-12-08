@@ -2,19 +2,18 @@
  "runs": [
   {
    "name": "hex valley seed 1",
-   "steps": 86,
-   "actions": "dc93d59b2160a7ba9edff33eecacef9bc58fdbf9240bdd8a40c35aba9a61ebcb",
+   "steps": 109,
+   "actions": "d218e546e16b51c6b7501eb8d80f7bb2af9f87f76e70b966775b1378101e7319",
    "casts": {
     "wizard": {
      "magic-missile": 2,
      "fire-bolt": 3
     },
     "cleric": {
-     "healing-word": 2,
-     "sacred-flame": 1
+     "healing-word": 1
     }
    },
-   "end": "2c2c95b22b063b852489290541cb1573fc6dc5932f716365445fcf36da288df6",
+   "end": "565bb3d2578e5c0e7ef1d94bc5f7f96c65d11d6ea9a91c1077d55276ddb91f95",
    "ended": true
   },
   {
@@ -63,30 +62,35 @@
   },
   {
    "name": "square valley seed 1",
-   "steps": 106,
-   "actions": "df261b0078b1ec72d621c154109453ae4dd3f8db41d6e9c00f00e98ee77095c7",
+   "steps": 115,
+   "actions": "541aabbd8d4023dfa6617dbfa3a1a3ca2a2c038bcb8f64fab562d915146e9259",
    "casts": {
     "wizard": {
-     "magic-missile": 2
+     "magic-missile": 2,
+     "fire-bolt": 2
+    },
+    "cleric": {
+     "healing-word": 1
     }
    },
-   "end": "bae9e9d15b61887eb01abdebaa94e8db602bb866661b4393073b311216ab53c9",
+   "end": "c8f0107fb4f1ff250d34676c287f614bd1dc92d95c8d6da1f146d1de7ad720f7",
    "ended": true
   },
   {
    "name": "square valley seed 7",
-   "steps": 95,
-   "actions": "1c40618bf7dd227ba5dc8c99e24abdcc8e03f6e315351adedcdc3ea13f7262d3",
+   "steps": 86,
+   "actions": "4abfa2fb86ec13f2e73b5f684db881ab6ad21c99c740c844d037d6b1ff3c925c",
    "casts": {
     "cleric": {
      "sacred-flame": 1,
-     "healing-word": 2
+     "healing-word": 1
     },
     "wizard": {
-     "magic-missile": 2
+     "magic-missile": 2,
+     "fire-bolt": 1
     }
    },
-   "end": "bbb65a34b430532f9575b2de986d819953257cbd3deaf05d4b697c905e2dc393",
+   "end": "8f73310c7298059f8c3fe1cd4e8dd32d254c14ceaef8fedf384c26188364e438",
    "ended": true
   },
   {

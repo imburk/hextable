@@ -5,48 +5,48 @@
    "name": "hex valley seed 1",
    "steps": 117,
    "refused": 0,
-   "actions": "fc779ca140f038b1615da3f78453cc3b52c1a8eaed5687ee47c38e866b7f9102",
+   "actions": "4411f852d626f384fe48a29e1b379a9db94f806b0fd4ec1878296169bd406210",
    "end": "8dea9c7a6e04917d1497bee02d063aa0eb82a2780960c30e7b7f73e8022c010b",
    "ended": true
   },
   {
    "name": "hex valley seed 2",
-   "steps": 98,
+   "steps": 99,
    "refused": 0,
-   "actions": "e265f7472f411b52bca46a31e85d24dfd6059378577d64defd3aec6f43dfcc15",
+   "actions": "14865c47265a630930227d10fe08931ff536758210e5ef2834c5822d3824751d",
    "end": "c33cdee1aec21072dcc3832d138b965871f9bf1ddcc5a0d9e7934bc4711d7016",
    "ended": true
   },
   {
    "name": "hex valley seed 3",
-   "steps": 79,
+   "steps": 73,
    "refused": 0,
-   "actions": "f036eabb7938a508e6629bf60f28ed3d4d1630ec0199158fca9904dd604412d4",
-   "end": "49c4c0617681371eb1b1368c928ee42abbefb9f32b1190d5019c7503c57f82d6",
+   "actions": "15aa4cbccde61c01fe78099e5cee034aeeaab484c52e933c56ec0d30ada2f9d4",
+   "end": "49886b59bee2319b96b26cd2f18c69c7a5ba36c44d239d65b36d96366dcd2f3f",
    "ended": true
   },
   {
    "name": "hex valley seed 5, sight los",
    "steps": 73,
    "refused": 0,
-   "actions": "0174fab3c48232942bca1814469c0ffbc4bc6c8ae26d41aa8c9add0514691ea4",
+   "actions": "b09fd94b3647b4b0cb3b0e9dc9fe5027355b10f93694acf5b84250266eb8f929",
    "end": "177f0afd1db8ccf550301c8f8de0c7f23cad22e82367ff85da43afff2d665461",
    "ended": true
   },
   {
    "name": "square valley seed 1",
-   "steps": 108,
+   "steps": 101,
    "refused": 0,
-   "actions": "9e73923f7a9ce3cf747563aaf21fbc37b38e9f18d3e16f035f29b534c3d9a5d2",
-   "end": "eebdbea528c2ffaacbf8c849c128c410fe8e74e26792c55a1625f98651cabe97",
+   "actions": "2843c4086023ae640715ad8846b2a472eeb21fd411d587f1465522b95d4de4b3",
+   "end": "dda03e4167639aa51446b84895e135c8f56be5df3b7c6dbb754fad37ea9ceafc",
    "ended": true
   },
   {
    "name": "square valley seed 7",
-   "steps": 80,
+   "steps": 92,
    "refused": 0,
-   "actions": "0c0bbec7ce01b9a086e9c5913343cca02b4a68410972c1654c070e9740133373",
-   "end": "861fed65e5fa6c92e197f4f239cfdb6b584830301586539aabc05122251fafb3",
+   "actions": "e2bc4fb9dafe5cc168a4f03060c3179120538750d9d143d87ec6bd9bcc7ea79b",
+   "end": "a0a98d53275c8a99ae172d820d2f38e7511858db8ba392870d10dc1081b51a57",
    "ended": true
   },
   {
@@ -57,5 +57,8 @@
    "end": "f56b65ace4e5204a39ce30df6744fbba79e0c0f3629874c9a4213a14852eae3f",
    "ended": true
   }
+ ],
+ "rerecorded": [
+  "#1482: a monster that Dashed walks on with its Dash's feet (ai.js withActions), on purpose; re-recorded with HEXTABLE_RECORD_MONSTERS=1 on 1482-dash-moves"
  ]
 }
