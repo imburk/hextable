@@ -7,12 +7,17 @@
 // The top half is pure (no page, no storage) so a test can run it: the summary, the report's findings, the table's pass 5 as the client can foresee it, the module's
 // settings as `setting` actions, matching a lean copy's pictures by SHA-256, the plan for shrinking pictures a device has no room for, and the zip rebuilt with pictures
 // added. The bottom half draws. It decides no rule: the engine and the table server refuse what is theirs to refuse, and the dialog shows their sentences.
-import { canonical, lintAdventure, refusal } from './shared/adventure.js';
-import { SETTINGS } from './shared/engine.js';
-import { levelOf } from './shared/derive.js';
-import { CONTENT } from './shared/content/index.js';
 import { ZIP_LIMITS, loadZipLibrary, readModuleZip, sniff } from './modulezip.js';
-import { startBar } from './startflow.js';
+
+// This file is also the Worker that unpacks a big module off the page's thread (see `readOffThread`): a Worker has no use for the rules, the content or the page, so it loads none of them.
+// Everything below that the page needs is loaded here, once, by the page only (a Worker never calls the functions that use it).
+const inWorker = typeof WorkerGlobalScope !== 'undefined' && globalThis instanceof WorkerGlobalScope;
+const heavy = inWorker ? [] : await Promise.all([import('./shared/adventure.js'), import('./shared/engine.js'), import('./shared/derive.js'), import('./shared/content/index.js'), import('./startflow.js')]);
+const { canonical, lintAdventure, refusal } = heavy[0] ?? {};
+const { SETTINGS } = heavy[1] ?? {};
+const { levelOf } = heavy[2] ?? {};
+const { CONTENT, PREGENS } = heavy[3] ?? {};
+const { startBar } = heavy[4] ?? {};
 
 const isRec = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
 const KEBAB = /^[a-z0-9]+(-[a-z0-9]+)*$/;
@@ -110,6 +115,11 @@ export function levelWarning(levels, expected) {
   if (list.every((x) => x >= lo && x <= top)) return null;
   const a = Math.min(...list), b = Math.max(...list);
   return `The party is ${a === b ? `level ${a}` : `levels ${a} to ${b}`}; this module expects ${top === lo ? `level ${lo}` : `${lo} to ${top}`}.`;
+}
+
+/** The levels of a party as the lobby builds it for a new game: each entry is `{ sheet }` or `{ pregen: id }` (a starter). A character whose level cannot be told is left out. */
+export function partyLevels(party, pregens = PREGENS) {
+  return (party ?? []).map((x) => { try { return x?.sheet ? levelOf(x.sheet) : pregens[x?.pregen]?.level; } catch { return NaN; } }).filter(Number.isInteger);
 }
 
 /** Monsters the module uses that the game does not apply by itself: ['Goblin Boss: some of its actions are applied by the DM (assist)']. */
@@ -242,6 +252,31 @@ export function answerOf(status, body) {
   return { refused: [String(b.error ?? `The table answered ${status}.`)] };
 }
 
+// ---------- reading the zip off the page's thread ----------
+// Measured (docs/specs/adventure-module.md, build notes A5): an 85 MB module of 300 stored pictures holds the page's thread for about 3 seconds on a desktop core and 11 seconds at a 4 times
+// slower processor, though every step awaits (the library's streams run on microtasks, so the page never gets a turn). So the unpack is done in a Worker: this same file, started as a module.
+// A browser with no module Workers, or a Worker that cannot start, reads on the page as before.
+if (inWorker) {
+  self.onmessage = async (ev) => {
+    let r;
+    try { r = await readModuleZip(ev.data.file); } catch (err) { r = { ok: false, problems: [`It could not be read: ${String(err?.message ?? err).slice(0, 160)}`] }; }
+    const bufs = r.ok ? [...Object.values(r.pictures), r.dataBytes].map((b) => b.buffer) : [];
+    self.postMessage(r, [...new Set(bufs)]);
+  };
+}
+/** `readModuleZip(file)` in a Worker. -> the read, as `readModuleZip` gives it. `stop()` ends it (a Cancel). Falls back to the page when no Worker can be had. */
+export function readOffThread(file, onWorker = () => {}) {
+  return new Promise((resolve) => {
+    let w;
+    const here = () => readModuleZip(file).then(resolve, (err) => resolve({ ok: false, problems: [`It could not be read: ${String(err?.message ?? err).slice(0, 160)}`] }));
+    try { w = new Worker(new URL(import.meta.url), { type: 'module' }); } catch { return here(); }
+    onWorker(w);
+    w.onmessage = (ev) => { w.terminate(); resolve(ev.data); };
+    w.onerror = () => { w.terminate(); here(); };
+    w.postMessage({ file });
+  });
+}
+
 // ---------- the dialog ----------
 const $ = (id) => document.getElementById(id);
 function el(tag, props = {}, ...kids) {
@@ -263,9 +298,9 @@ export function importer() {
   const file = el('input', { type: 'file', id: 'mi-file', accept: '.zip,application/zip', hidden: true });
   const pics = el('input', { type: 'file', id: 'mi-pics', accept: 'image/png,image/jpeg,image/webp', multiple: true, hidden: true });
   document.body.append(panel, file, pics);
-  let ctx = null, M = null, run = 0, busy = false;
+  let ctx = null, M = null, run = 0, busy = false, stopRead = null;
   const heading = () => (ctx.how === 'start' ? 'Start from a module' : 'Add a module');
-  const close = () => { run++; panel.hidden = true; M = null; busy = false; ctx?.back?.(); };
+  const close = () => { run++; stopRead?.(); stopRead = null; panel.hidden = true; M = null; busy = false; ctx?.back?.(); };
   const bar = (title) => { const b = startBar(el, { backId: 'mi-close', titleId: 'mi-title', onBack: () => { if (!busy) close(); } }); b.show([title]); return b.bar; };
   const transport = async () => { const t = await import('./transport.js'); return ctx.how === 'table' ? t.currentTable() : t.currentSolo(); };
   panel.addEventListener('keydown', (ev) => { if (ev.key === 'Escape' && !busy && !panel.hidden) { ev.stopPropagation(); close(); } });
@@ -291,7 +326,7 @@ export function importer() {
     working(`Reading ${f.name}…`);
     const started = performance.now();
     let read;
-    try { read = await readModuleZip(f); } catch (err) { if (mine === run) refused(f.name, [`It could not be read: ${String(err?.message ?? err).slice(0, 160)}`]); return; }
+    try { read = await readOffThread(f, (w) => { stopRead = () => w.terminate(); }); } catch (err) { if (mine === run) refused(f.name, [`It could not be read: ${String(err?.message ?? err).slice(0, 160)}`]); return; }
     if (mine !== run) return;
     panel.dataset.readMs = String(Math.round(performance.now() - started));
     if (!read.ok) return refused(f.name, read.problems);
@@ -315,7 +350,7 @@ export function importer() {
   const levelsOf = () => {
     if (ctx.how === 'start') {
       const p = M.who === 'module' ? ctx.heroes?.(M.read.data)?.party : ctx.mine?.()?.party;
-      return (p ?? []).map((x) => { try { return levelOf(x.sheet); } catch { return NaN; } });
+      return partyLevels(p);
     }
     return Object.values(M.game?.entities ?? {}).filter((e) => e.kind === 'pc' && e.side === 'party').map((e) => e.level);
   };
@@ -429,6 +464,7 @@ export function importer() {
     busy = true; M.msg = ['Working…']; draw('mi-msg');
     const mine = run;
     const say = (...m) => { M.msg = m.flat().filter(Boolean); busy = false; if (mine === run) draw('mi-msg'); };
+    const progress = (n, of) => { const m = $('mi-msg'); if (m && of > 20 && mine === run) m.replaceChildren(el('p', { text: `Keeping the pictures on this device: ${n} of ${of}…` })); };
     try {
       const read = shownRead(), tr = ctx.how === 'start' ? await import('./transport.js') : await transport();
       if (ctx.how === 'start') {
@@ -436,7 +472,7 @@ export function importer() {
         if (sized.refuse) return say(sized.refuse);
         const party = who().party;
         if (!party) return say('The party is not ready.');
-        const r = await tr.startFromModule(read, { party });
+        const r = await tr.startFromModule(read, { party, progress });
         if (!r.ok) return say('The module was not started.', r.problems.slice(0, 4));
         busy = false; run++; panel.hidden = true; M = null;
         ctx.started?.(r);
@@ -452,7 +488,7 @@ export function importer() {
       }
       const sized = await fitToDevice(read, M.held);
       if (sized.refuse) return say(sized.refuse);
-      const r = await tr.addModule(read, { alias, accept });
+      const r = await tr.addModule(read, { alias, accept, progress });
       if (r.ok) return after({ done: true, op: r.op, title: r.title, alias: r.alias, notes: [r.missing?.length ? `Left without their picture: ${r.missing.join(', ')}.` : '', ...(sized.notes ?? []), r.dropped?.length ? `${plural(r.dropped.length, 'change')} of yours to the old edition ${r.dropped.length === 1 ? 'was' : 'were'} dropped.` : '', ...(r.gone ?? []), ...(lintNow().unsupported ?? []).map((u) => u.sentence)].filter(Boolean), settings: null }, tr, settings);
       if (r.conflicts) return after({ conflicts: r.conflicts, gone: r.gone ?? [], text: r.problems?.[0] ?? '' }, tr, settings);
       if (r.alias) return after({ alias: r.alias, text: r.problems?.[0] ?? '' }, tr, settings);

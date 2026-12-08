@@ -19,7 +19,7 @@ const EXAMPLE = fileURLToPath(new URL('../../examples/adventures/flooded-mill/',
 const text = (page, sel) => page.$eval(sel, (e) => e.textContent.trim());
 
 // The module as a zip: the example folder built by the script; the second module is the same one under another id and title (written again with writeModuleZip).
-async function zipOf(id, title, { lean = false, settings = null } = {}) {
+async function zipOf(id, title, { lean = false, settings = null, version = null } = {}) {
   const dir = mkdtempSync(join(tmpdir(), 'smoke-adventure-'));
   try {
     const file = join(dir, 'mill.zip');
@@ -28,8 +28,9 @@ async function zipOf(id, title, { lean = false, settings = null } = {}) {
     let bytes = new Uint8Array(readFileSync(file));
     const read = await readModuleZip(bytes);
     if (!read.ok) throw new Error(`the built example does not read: ${read.problems?.join(' ')}`);
-    if (id !== 'flooded-mill' || title !== 'The Flooded Mill' || lean || settings) {
+    if (id !== 'flooded-mill' || title !== 'The Flooded Mill' || lean || settings || version) {
       read.manifest.module.id = id; read.manifest.module.title = title;
+      if (version) read.manifest.module.version = version;
       if (settings) {           // the data file changes, so the manifest's line for it must say its new bytes and fingerprint
         read.data.settings = settings;
         const raw = Buffer.from(`${JSON.stringify(read.data, null, 2)}\n`, 'utf8');
@@ -52,7 +53,7 @@ async function pass(browser, url, label, opts) {
       const shot = (n) => (dir ? page.screenshot({ path: `${dir}/adventure-${n}-${tag}.png` }).catch(() => {}) : null);
       const tap = (sel) => (touch ? page.tap(sel) : page.click(sel));
       const mill = await zipOf('flooded-mill', 'The Flooded Mill'), chapel = await zipOf('drowned-chapel', 'The Drowned Chapel');
-      const retold = await zipOf('flooded-mill', 'The Flooded Mill, retold'), lean = await zipOf('lean-chapel', 'The Lean Chapel', { lean: true });
+      const retold = await zipOf('flooded-mill', 'The Flooded Mill, retold'), second = await zipOf('flooded-mill', 'The Flooded Mill', { version: 2 }), lean = await zipOf('lean-chapel', 'The Lean Chapel', { lean: true });
       const S = (fn, arg) => page.evaluate(`(${fn})(window.hextable.state, ${JSON.stringify(arg ?? null)})`);
       const noSideways = () => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1);
 
@@ -187,6 +188,19 @@ async function pass(browser, url, label, opts) {
         await waitShown(page, '#mi-done');
         const r = await S((st) => Object.entries(st.campaign.modules).map(([k, m]) => `${k}:${m.id}`).sort().join());
         if (r !== 'drowned-chapel:drowned-chapel,flooded-mill:flooded-mill,retold-mill:flooded-mill') throw new Error(r);
+        await tap('#mi-done'); await waitShown(page, '#modimport', false);
+      });
+
+      await run.do('a higher edition of a module the game has is offered as its replacement, and takes its place', async () => {
+        await openTab(page, 'dm'); await waitShown(page, '#tab-dm');
+        await picked('#dm-add-module', second);
+        await waitShown(page, '#mi-clash');
+        if (!(await page.isChecked('#mi-clash-edition'))) throw new Error('the edition is not the default choice');
+        if (!/Replace edition 1 with edition 2/.test(await text(page, '#mi-go'))) throw new Error(await text(page, '#mi-go'));
+        await reachable('the edition choice');
+        await tap('#mi-go'); await waitShown(page, '#mi-done');
+        const r = await S((st) => `${st.campaign.modules['flooded-mill'].version}:${Object.keys(st.campaign.modules).length}`);
+        if (r !== '2:4') throw new Error(r);
         await tap('#mi-done'); await waitShown(page, '#modimport', false);
       });
 

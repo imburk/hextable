@@ -206,7 +206,7 @@ const MODULE_ASSET_ID = /^[A-Za-z0-9_-]{8,64}$/;
 // A module read by `readModuleZip` (client/modulezip.js), checked and kept: the pictures into the modules' room (one the device already has, byte for byte, is used again),
 // the record into IndexedDB. `others` are the aliases the game already has. Resolves { ok, problems } or { ok: true, unpacked, hash, alias, ids, added, record, lint }.
 // `added` are the files this call wrote: `forget(prepared)` takes them and the record back out if the game then refuses the module. Nothing is kept on a refusal.
-export async function keepModule(read, { assets = localAssets(), others = [], alias: asked } = {}) {
+export async function keepModule(read, { assets = localAssets(), others = [], alias: asked, progress } = {}) {
   const unpacked = { manifest: read.manifest, data: read.data, found: read.found };
   const lint = lintAdventure(unpacked, { found: read.found });
   if (!lint.ok) return { ok: false, problems: refusal(lint) };
@@ -218,7 +218,9 @@ export async function keepModule(read, { assets = localAssets(), others = [], al
   try { for (const a of (await assets.list({ room: 'module' })).assets) if (a.sha256) have.set(a.sha256, a.id); } catch { /* no files yet */ }
   const ids = {}, added = [];
   const takeBack = async () => { for (const a of added) { try { await assets.remove(a); } catch { /* best effort */ } } };
+  let done = 0;
   for (const pid of read.found ?? []) {
+    progress?.(done++, read.found.length);       // a big module's pictures take a while on a phone: the dialog says how far it is
     const line = read.manifest.pictures?.[pid], bytes = read.pictures?.[pid];
     if (!line || !bytes) continue;
     if (have.has(line.sha256) && MODULE_ASSET_ID.test(have.get(line.sha256))) { ids[pid] = have.get(line.sha256); continue; }
@@ -248,9 +250,9 @@ export async function forgetModule(kept, { keepRecord = false } = {}) {
 // the save (another window plays it) has not touched it. Resolves { ok, problems } or { ok: true, title }.
 let pending = null;
 const PENDING_MS = 60000;
-export async function startFromModule(read, { party, seed = (Math.random() * 1e9) | 0 } = {}) {
+export async function startFromModule(read, { party, seed = (Math.random() * 1e9) | 0, progress } = {}) {
   pending = null;
-  const kept = await keepModule(read);
+  const kept = await keepModule(read, { progress });
   if (!kept.ok) return kept;
   let state;
   try { state = startAdventure(kept.unpacked, seed, { hash: kept.hash, party, alias: kept.alias, assets: kept.ids }); }
@@ -501,7 +503,7 @@ export function localTransport({ timelineCap = TIMELINE_CAP, timelineWait = TL_W
     // or `campaign { update }` for a higher edition of a module the game has (the delta rebased as the table server does it). `alias` is the DM's choice when the id is
     // already in the game; `accept` drops the changes an update cannot keep. Adding cannot be undone (it is outside the undo set); the DM can retire the module.
     // Resolves { ok: true, title, alias, op, dropped, gone, missing } or { ok: false, problems, alias? (a free one), conflicts?, gone? }.
-    async addModule(read, { alias: asked, accept = false } = {}) {
+    async addModule(read, { alias: asked, accept = false, progress } = {}) {
       await modulesReady;
       const game = state, others = Object.keys(state.campaign?.modules ?? {});
       const unpacked = { manifest: read?.manifest, data: read?.data, found: read?.found };
@@ -509,7 +511,7 @@ export function localTransport({ timelineCap = TIMELINE_CAP, timelineWait = TL_W
       if (!lint.ok) return { ok: false, problems: refusal(lint) };
       const mod = read.manifest.module, five = passFive(state.campaign, mod, await hashOf(unpacked), asked);
       if (five.refuse) return { ok: false, problems: [five.refuse], ...(five.alias && { alias: five.alias }) };
-      const kept = await keepModule(read, { others, alias: five.alias });
+      const kept = await keepModule(read, { others, alias: five.alias, progress });
       if (!kept.ok) return kept;
       const back = async (extra) => { await forgetModule(kept); return { ok: false, ...extra }; };
       if (state !== game) return back({ problems: ['A new game was started while the module was being added. Add it again.'] });

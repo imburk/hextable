@@ -51,6 +51,12 @@ test('the level warning warns and never blocks: only a character outside what th
   assert.equal(I.levelWarning([3], undefined), null);
 });
 
+test('the party\'s levels: a starter by its own level, a sheet by its classes, and one nobody can tell is left out', () => {
+  assert.deepEqual(I.partyLevels([{ pregen: 'a' }, { pregen: 'b' }, { pregen: 'zzz' }, null, {}], { a: { level: 1 }, b: { level: 3 } }), [1, 3]);
+  assert.deepEqual(I.partyLevels(undefined), []);
+  assert.deepEqual(I.partyLevels([{ sheet: { classes: [{ id: 'fighter', level: 4 }] } }]), [4]);
+});
+
 test('the report: the example is fine, a bad module is refused with its sentences, and what the game does not apply by itself is named', () => {
   const lint = lintAdventure({ manifest: read.manifest, data: read.data, found: read.found }, { found: read.found });
   const items = I.reportOf({ manifest: read.manifest, data: read.data, lint, how: 'add', campaign: { modules: {} }, levels: [4, 4], clash: null });

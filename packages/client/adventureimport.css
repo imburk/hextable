@@ -1,5 +1,6 @@
 /* The adventure-module import dialog (adventureimport.js; docs/specs/adventure-module.md, Decision 6). It is a .panel.mc, so it takes My characters' bar and rows. */
 .panel.mi { padding-bottom: 0; }
+.panel.mi .sf-bar { position: static; }
 .panel.mi h3 { margin: 6px 0 2px; overflow-wrap: anywhere; }
 .panel.mi h4 { margin: 14px 0 4px; font-size: 14px; }
 .panel.mi .note, .panel.mi li, .panel.mi .mi-blurb { overflow-wrap: anywhere; }
@@ -20,6 +21,6 @@
 #mi-alias { background: var(--panel-2); color: var(--ink); border: 1px solid var(--line); border-radius: var(--radius); padding: 8px 10px; min-height: 44px; width: 100%; font: inherit; font-size: 16px; box-sizing: border-box; }
 #mi-msg:empty { display: none; } #mi-msg { border-left: 3px solid var(--accent); padding-left: 8px; margin: 8px 0; } #mi-msg p { margin: 2px 0; }
 /* Cancel and the one button that changes anything stay in reach at the foot of the panel, whatever its length. */
-.panel.mi .mi-actions { position: sticky; bottom: 0; background: var(--panel); border-top: 1px solid var(--line); margin: 12px -16px 0; padding: 8px 16px max(10px, env(safe-area-inset-bottom)); z-index: 2; }
+.panel.mi .mi-actions { position: sticky; bottom: 0; background: var(--panel-solid); border-top: 1px solid var(--line); margin: 12px -16px 0; padding: 8px 16px max(10px, env(safe-area-inset-bottom)); z-index: 2; }
 .panel.mi .mi-actions > button { min-height: 48px; }
 @media (max-width: 480px) { .panel.mi .mi-actions { flex-direction: column-reverse; } .panel.mi .mi-actions > button { width: 100%; flex: none; } }
