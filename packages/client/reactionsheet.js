@@ -30,7 +30,7 @@ export function reactionRows(S, e) {
 }
 
 // The choices after a hit (Divine Smite; rules hitchoices.js): the DM is sent them on the creature as `hitChoices`, a player inside `S.reactions` with the reactions.
-// Each has the engine's own default (`ask` for a creature a player runs, else `never`), worked out by `hitInstruction` from the creature as the view has it.
+// Each has the engine's own default (`ask` for a creature a player runs and for a party character nobody has claimed, whose question is the DM's, #1527; else `never`), worked out by `hitInstruction` from the creature as the view has it.
 const HIT_WHEN = { ask: 'Ask me', crit: 'Only on a critical hit', always: 'Always, when it fits', never: 'Never' };
 export function hitRows(S, e) {
   const set = e.hitChoices ?? S.reactions?.[e.id] ?? {}, at = { ...e, hitChoices: set };

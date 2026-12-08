@@ -11,6 +11,12 @@
 // feature that casts it without one (Paladin's Smite) while one is left. The default is `ask` for a creature a player controls and `never` for
 // any other, so a DM's creature never stops: the DM names a choice ahead on its attack or sets an instruction.
 //
+// A party character nobody has claimed (#1527, DEBT T270; `heroOfNobody`) is the one creature with no player that is asked: whoever runs it answers, and
+// that is the DM, so its default is `ask` too and the question at its hit is put to the DM as a claimed hero's is put to its player (the same question,
+// answered with `react`). In a solo game every hero is one of these and the solo player is the DM, so a solo paladin is asked at each hit. A monster, a
+// companion and any other creature of the DM's keep `never`, and `ask` set on one of them is still only a note. Nothing is stored for a default, so a
+// hero a player claims later keeps what was set and otherwise reads `ask` as before.
+//
 // Pure: no I/O, no randomness.
 import { SPELLS, CONTENT } from './content/index.js';
 import { isUnarmed } from './weapons.js';
@@ -50,15 +56,20 @@ export function hitSpellsOf(e) {
 // What a creature can choose at a hit: [{ id, name, kind, spell, options }] (the same shape as reactions.js, reactionsOf).
 export const hitChoicesOf = (e) => hitSpellsOf(e).map((sp) => ({ id: sp.id, name: sp.name, kind: 'spell', spell: sp.id, options: HIT_OPTIONS }));
 
-// The instruction for a choice: what was set, or the default (`ask` for a creature a player controls, else `never`).
+// A party character (`kind: 'pc'`, on the party's side) that no player has claimed (#1527): the DM runs it, and is asked at its hit as its player would be. A foe built as a character is not one.
+export const heroOfNobody = (s, e) => !!e && e.kind === 'pc' && e.side === 'party' && !e.object && !ownerOf(s, e);
+// Is somebody asked at this creature's hit when its instruction says `ask`: its player, or the DM for a party character nobody has claimed?
+export const askedAtHit = (s, e) => !!ownerOf(s, e) || heroOfNobody(s, e);
+
+// The instruction for a choice: what was set, or the default (`ask` for a creature a player controls and for a party character nobody has claimed, else `never`).
 export const hitInstruction = (s, e, c) => {
   const w = e.hitChoices?.[c.id];
-  return HIT_OPTIONS.includes(w) ? w : ownerOf(s, e) ? 'ask' : 'never';
+  return HIT_OPTIONS.includes(w) ? w : askedAtHit(s, e) ? 'ask' : 'never';
 };
 
-// Could any creature a player controls stop an action to ask at a hit? Read by `mayAsk` (reactions.js), so the engine takes a copy of the game
-// before an action only when something could wait (docs/specs/on-hit.md, Decision 5; DEBT T55 gives the cost of a copy).
-export const mayAskHit = (s) => Object.values(s.entities).some((e) => !e.dead && !e.object && hitSpellsOf(e).some((sp) => hitInstruction(s, e, { id: sp.id }) === 'ask') && ownerOf(s, e));
+// Could any creature stop an action to ask at a hit: one a player controls, or a party character nobody has claimed (the DM is asked)? Read by `mayAsk`
+// (reactions.js), so the engine takes a copy of the game before an action only when something could wait (docs/specs/on-hit.md, Decision 5; DEBT T55 gives the cost of a copy).
+export const mayAskHit = (s) => Object.values(s.entities).some((e) => !e.dead && !e.object && askedAtHit(s, e) && hitSpellsOf(e).some((sp) => hitInstruction(s, e, { id: sp.id }) === 'ask'));
 
 // Check a `hitChoices` action's settings against what the creature has. Returns an error text, or null.
 export function checkHitChoices(e, set) {

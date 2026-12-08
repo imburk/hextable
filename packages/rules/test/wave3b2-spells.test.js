@@ -442,6 +442,7 @@ test("Confusion: a feature used with the Attack action (Sacred Weapon) goes with
   const sheet = { name: "Ka", class: "paladin", level: 5, subclass: "devotion", abilities: { str: 16, dex: 10, con: 14, int: 8, wis: 12, cha: 16 },
     skills: ["athletics", "religion"], choices: { "fighting-style": "defense" }, armour: "chain-mail", weapons: ["longsword", "longbow"] };
   s.entities.hero = makeEntity(derive(sheet).record, { id: "hero", kind: "pc", side: "party", pos: { q: 3, r: 0, z: 0 } });
+  s.entities.hero.hitChoices = { "divine-smite": "never" };      // #1527: unclaimed heroes now default to ask
   const sk = spawn(s, "skeleton", 4, 0), other = spawn(s, "skeleton", 4, -1);
   fight(s); turnOf(s, "hero");
   // The dice said 7 or 8 and chose the first skeleton (resolve.js `confusedOn` sets these flags at the start of the turn).

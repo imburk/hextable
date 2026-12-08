@@ -19,7 +19,7 @@ import { LIGHTS } from '../content/lights.js';
 import { SIZES } from '../content/sizes.js';
 import { canReact, instruction, reactionsOf } from '../reactions.js';
 import { conditionName, incapacitated, judge, modifiers, speedOf, warded } from '../modifiers.js';
-import { freeHitCasts, hitChoicesOf, hitInstruction } from '../hitchoices.js';
+import { freeHitCasts, heroOfNobody, hitChoicesOf, hitInstruction } from '../hitchoices.js';
 import { ARENA_RADIUS, ask, fillMove, castAbilOf, current, FOUND, ownerOf, fail, hostile, inFight, living, mod, mountOf, riderOf, rollDice, rolledOf, RuleError, spellStats, steering, tellDM, together, up } from './shared.js';
 import { knownAt, plunge, circlesFor, cutWall, resize, sizeEnd, aloft, creatureType, carry, forcedStep, forcedStride, forcedSpaceNote, floorNote, underFloorNote, passedOver, catchUp, riderLanding, fightPlace, followMasters, initiativeSort, joinEncounter, joinLead, lookAround, lowFloorNote, nearestFloorNote, objectShown, sideOf, tieOf, nearestFree, objectActor, objectName, objectStep, objectZ, sense, ownCount, reveal, rollInit, roomAt, showPlace, unfollow, unhide } from './world.js';
 import { acOf, attackTypes, bestSave, boundEffect, condition, grip, cure, deathSave, heal, kill, modifier, eachTurn, endSpell, arm, ward, command, confuse, imbue, bestType, recharge, renew, rerollSave, rescue, resistFailure, rollMode, savingThrow, settle, freeReaction, slotsFor, spellOffer, tempHp } from './rolls.js';
@@ -1645,8 +1645,9 @@ export function castOnHit(s, e, t, sp, way, ev) {
 }
 
 // The choices at the moment of the hit, before any damage is rolled: named ahead (`named`, from `hitNamed`), or by the creature's instructions, asking its
-// player where one says `ask`. Returns what was cast: [{ sp, steps, ... }]. A player's `ask` stops the action (shared.js, ask); for a creature no player
-// controls the DM is told and nothing waits; while a stand-in plays a character, `ask` is read as `never` (Decision 10).
+// player where one says `ask`. Returns what was cast: [{ sp, steps, ... }]. A player's `ask` stops the action (shared.js, ask), and so does that of a party
+// character nobody has claimed, whose question is the DM's (#1527); for any other creature no player controls the DM is told and nothing waits; while a
+// stand-in plays a character, `ask` is read as `never` (Decision 10).
 function hitStage(s, e, t, atk, crit, ev, named) {
   const out = [];
   if (!s.encounter || e.object || e.actions || current(s) !== e.id) return out;
@@ -1672,10 +1673,11 @@ function hitStage(s, e, t, atk, crit, ev, named) {
     if (sure) { cast(sure.sp, sure.ways.free.length ? { via: sure.ways.free[0].id } : { slot: sure.ways.slots[0] }); continue; }
     const asks = cands.filter((x) => x.w === 'ask');
     if (!asks.length || awayHow(s, e) === 'standIn') break;
-    if (!ownerOf(s, e)) {
-      for (const x of asks) ev.push({ type: 'manual', actor: e.id, name: x.sp.name, partial: true, text: `${e.name} hit ${t.name}. Its instruction for ${x.sp.name} is to ask the DM: if it casts it now, the DM applies it and marks its Bonus Action and slot used.` });
-      break;
-    }
+    // Nobody's: the DM is asked for a party character no player has claimed (#1527; hitchoices.js `heroOfNobody`), with the question a claimed hero's player gets; for any other
+    // creature of the DM's, and where the action cannot stop (no copy of the game was taken), the DM is only told.
+    const dm = !ownerOf(s, e);
+    const told = () => { for (const x of asks) ev.push({ type: 'manual', actor: e.id, name: x.sp.name, partial: true, text: `${e.name} hit ${t.name}. Its instruction for ${x.sp.name} is to ask the DM: if it casts it now, the DM applies it and marks its Bonus Action and slot used.` }); };
+    if (dm && !heroOfNobody(s, e)) { told(); break; }
     const concentrating = effectsOf(s).find((fx) => fx.source === e.id && fx.conc);
     const options = [];
     for (const x of asks) {
@@ -1683,7 +1685,11 @@ function hitStage(s, e, t, atk, crit, ev, named) {
       if (x.ways.slots.length) options.push({ reaction: x.sp.id, name: x.sp.name, kind: 'spell', slots: x.ways.slots, ...ends });
       for (const f of x.ways.free) options.push({ reaction: `${x.sp.id}@${f.id}`, name: `${x.sp.name} (${f.name}, no slot)`, kind: 'spell', free: true, ...ends });
     }
-    const a = ask(s, e, { trigger: 'ownHit', moment: 'hit', target: t.id, attack: atk.name, ...(crit ? { crit: true } : {}) }, options);
+    // The DM's question at a hit on a creature the party does not know of is the DM's alone (`hush`: view-events.js `viewPrompt` then tells no player that the table waits). The DM is the only one
+    // asked, so a table that waits would tell every player that the hero hit something they are sent nothing of (#1527, its review). A claimed hero's question is left as it was.
+    const hush = dm && t.side !== 'party' && (!!t.hidden || unknown(s, t));
+    const a = ask(s, e, { trigger: 'ownHit', moment: 'hit', target: t.id, attack: atk.name, ...(crit ? { crit: true } : {}), ...(hush ? { hush: true } : {}) }, options, dm);
+    if (dm && a === null) told();
     if (!a?.take) break;
     const [id, via] = a.take.split('@'), x = asks.find((y) => y.sp.id === id);
     cast(x.sp, via ? { via } : { slot: a.slot ?? x.ways.slots[0] });

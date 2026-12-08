@@ -265,8 +265,11 @@ test("instructions: always, crit and never; ask is the default for a player's cr
   assert.equal(dice(r.events), 2);
 });
 
+// The DM's own creature: one that is not a party character (#1527: a party character nobody has claimed is asked through the DM instead, test/smite-unclaimed.test.js;
+// this test had such a hero as its creature). `npc` makes the same paladin a creature of the DM's that fights beside the party.
+const npc = (s) => { s.entities.hero.kind = "npc"; return s; };
 test("a DM's creature never waits: default never, and `ask` tells the DM", () => {
-  const s = ready({ owner: null });
+  const s = npc(ready({ owner: null }));
   const r = ok(hit(s, {}, DM));
   assert.equal(s.pending, undefined);
   assert.equal(r.events.some((x) => x.type === "cast"), false);
@@ -278,9 +281,9 @@ test("a DM's creature never waits: default never, and `ask` tells the DM", () =>
   assert.match(m.text, /ask the DM/);
   assert.equal(s.entities.hero.slots[1], 4, "nothing was taken");
   // Named ahead works for the DM's creature, and `always` fires.
-  const t = ready({ owner: null });
+  const t = npc(ready({ owner: null }));
   assert.equal(dice(ok(hit(t, { onHit: [{ spell: "divine-smite", slot: 1 }] }, DM)).events), 2);
-  const u = ready({ owner: null });
+  const u = npc(ready({ owner: null }));
   ok(apply(u, { type: "hitChoices", actor: "hero", set: { "divine-smite": "always" } }, DM));
   assert.equal(dice(ok(hit(u, {}, DM)).events), 2);
 });
