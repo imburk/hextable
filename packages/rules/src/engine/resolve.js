@@ -23,7 +23,7 @@ import { freeHitCasts, hitChoicesOf, hitInstruction } from '../hitchoices.js';
 import { ARENA_RADIUS, ask, fillMove, castAbilOf, current, FOUND, ownerOf, fail, hostile, inFight, living, mod, mountOf, riderOf, rollDice, rolledOf, RuleError, spellStats, steering, tellDM, together, up } from './shared.js';
 import { knownAt, plunge, circlesFor, cutWall, resize, sizeEnd, aloft, creatureType, carry, forcedStep, forcedStride, forcedSpaceNote, passedOver, catchUp, riderLanding, fightPlace, followMasters, initiativeSort, joinEncounter, joinLead, lookAround, lowFloorNote, objectShown, sideOf, tieOf, nearestFree, objectActor, objectName, objectStep, objectZ, sense, ownCount, reveal, rollInit, roomAt, showPlace, unfollow, unhide } from './world.js';
 import { acOf, attackTypes, bestSave, boundEffect, condition, grip, cure, deathSave, heal, kill, modifier, eachTurn, endSpell, arm, ward, command, confuse, imbue, bestType, recharge, renew, rerollSave, rescue, resistFailure, rollMode, savingThrow, settle, freeReaction, slotsFor, spellOffer, tempHp } from './rolls.js';
-import { abilityDrop, closeNote, coverMoot, coverNote, d20, died, flankers, inspireReroll, dispel, knownCover, packNote, realMode, revive, shine, sneakNote, sneakOwedNote, stabilise } from './rolls.js';       // `stabilize`, `light` and `dispel` steps (KIT)
+import { abilityDrop, closeNote, coverMoot, coverNote, d20, died, flankers, inspireReroll, dispel, knownCover, onceRolled, packNote, realMode, revive, shine, sneakNote, sneakOwedNote, stabilise } from './rolls.js';       // `stabilize`, `light` and `dispel` steps (KIT)
 import { makeEntity, redrain, tryLand } from './sheets.js';
 import { armed, weaponKey } from '../imbue.js';
 import { handsFull, heavyWeak, isUnarmed, steadiest } from '../weapons.js';
@@ -732,7 +732,7 @@ export function finishTurn(s, e, ev, pick = undefined) {
   delete e.cond.disengaged;
   // Stealth Attack: still hidden after its attack only if it ends the turn behind Three-Quarters or
   // Total Cover from every enemy that is up.
-  if (s.encounter.flags[`stealth:${e.id}`] && e.hiding && living(s).some((o) => up(o) && hostile(o, e) && !['threeQuarters', 'total'].includes(coverOf(s, o, e)))) unhide(s, e, ev, 'attack');
+  if (s.encounter.flags[`stealth:${e.id}`] && e.hiding) stealthEnds(s, e, ev);
   if (can.length) {
     const c = pick ?? (can.length === 1 ? can[0] : null);
     if (c) { ev.push({ type: 'std', id: e.id, action: sc.name }); cure(s, e, [c], ev); }
@@ -748,6 +748,19 @@ export function finishTurn(s, e, ev, pick = undefined) {
   turnEnded(s, ev, e, KIT);
   if (m && s.encounter && Object.hasOwn(s.entities, m.id)) turnEnded(s, ev, m, KIT);
   return !!s.encounter;
+}
+
+// Stealth Attack's test at the end of the turn (#1486, DEBT T253 (2)). For a creature the party knows of but for its hiding (rolls.js `onceRolled`; the party's own included), an enemy the party does not
+// know of is left out, as with nobody there: players are sent its hiding ended only where a creature they know of ends it. Where only such creatures would end it by the rules, the DM alone is told (`manual`,
+// partial, no dice). A creature the party does not know of even without its hiding is read on the real state, as before.
+function stealthEnds(s, e, ev) {
+  const open = living(s).filter((o) => up(o) && hostile(o, e) && !['threeQuarters', 'total'].includes(coverOf(s, o, e)));
+  if (!open.length) return;
+  const lurk = withPartyView(s, () => (onceRolled(s, e) ? [] : open.filter((o) => unknown(s, o))));
+  if (lurk.length < open.length) { unhide(s, e, ev, 'attack'); return; }
+  const one = lurk.length === 1, names = lurk.map((o) => o.name).join(' and ');
+  ev.push({ type: 'manual', actor: e.id, name: 'Stealth Attack', partial: true,
+    text: `${e.name} ends its turn without Three-Quarters or Total Cover from ${names}, which the party does not know of: by the rules its Stealth Attack ends its hiding. The engine left ${e.name} hidden as if ${one ? 'that creature were' : 'they were'} not there, so the players learn nothing; the DM ends the hiding if it should end.` });
 }
 
 // ---------- riding (docs/specs/companions.md, Decision 8; stage C6a) ----------
@@ -939,9 +952,19 @@ export function settleRide(s, e, ev) {
   const now = `${e.cond?.prone ? 'r' : ''}${m.cond?.prone ? 'm' : ''}`, had = e.riding.told === true ? 'rm' : typeof e.riding.told === 'string' ? e.riding.told : '';
   if ([...now].some((c) => !had.includes(c))) {
     e.riding.told = now;
-    if (!staysOn(s, e, ev)) putOff(s, e, m, 'prone', ev, true);
+    if (hiddenMount(s, e, m)) rideNote(e, m, now, ev);
+    else if (!staysOn(s, e, ev)) putOff(s, e, m, 'prone', ev, true);
   } else if (!now && e.riding.told !== undefined) delete e.riding.told;
   else if (now && e.riding.told !== true && now !== had) e.riding.told = now;
+}
+
+// A rider the party knows of on a mount it does not know of (#1486, DEBT T253 (1)): with no mount there nothing would be rolled, so the save to stay on is not rolled either, and the rider stays on.
+// The DM alone is told that by the rules it saves or falls off (`manual`, partial, no dice); players are sent neither the `save` nor the fall.
+const hiddenMount = (s, e, m) => withPartyView(s, () => !unknown(s, e) && unknown(s, m));
+function rideNote(e, m, now, ev) {
+  const who = now === 'm' ? m.name : now === 'r' ? e.name : `${e.name} and ${m.name}`;
+  ev.push({ type: 'manual', actor: e.id, name: 'Mounted combat', partial: true,
+    text: `${who} ${now === 'rm' ? 'are' : 'is'} knocked Prone while ${e.name} rides ${m.name}, which the party does not know of: by the rules ${e.name} makes a DC 10 Dexterity saving throw or falls off, landing Prone in an unoccupied space within 5 feet of ${m.name}. The engine rolled nothing and left ${e.name} on, as if ${m.name} were not there, so the players learn nothing; the DM rolls the save and moves ${e.name} off if it fails.` });
 }
 
 // ---------- stepping away (docs/specs/table-ui.md, "E20: stepping away") ----------

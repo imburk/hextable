@@ -8,11 +8,13 @@
 //       - in the dark, an archer shooting Pat's wizard with a creature beside the archer; out of sight under `los`, a wolf biting Pat's wizard (down, behind a wall from the party) with a creature beside
 //         the wolf, and a wolf biting a creature the party sees with a second wolf beside it; in the dark, a rogue shooting Pat's wizard with an ally beside the wizard (Sneak Attack). Fixed in #1483:
 //         the real state was read (a d20 more or less, the dice of every later roll, Sneak Attack dice on the wizard); the `alive` twins fail with resolve.js `lurkersFor` handing nothing.
-//   (3) - a mount the DM hid under a rider the party sees: Pat's javelin at the rider and the rider's own attack (probes); the rider knocked Prone saves to stay on (`todo`, DEBT T253 (1));
-//       - Stealth Attack by a creature not of the party: the shot (probe); the end of its turn behind cover (`todo`, DEBT T253 (2));
+//   (3) - a mount the DM hid under a rider the party sees: Pat's javelin at the rider and the rider's own attack (probes); the rider knocked Prone saves to stay on (fixed in #1486,
+//         DEBT T253 (1): nothing is rolled, the DM alone is told);
+//       - Stealth Attack by a creature not of the party: the shot (probe); the end of its turn behind cover (fixed in #1486, DEBT T253 (2): an enemy the
+//         party does not know of is left out, the DM alone is told);
 //       - the brain of a foe that took the Hide action: the spell a caster picks with a creature the DM hid beside it (probe: it hides, so that creature does not see it and the brain weighs no close
 //         combat either way); where it aims an area is fixed in #1483 (ai.js `unseenPlanner`) and held by the rules test alone, since a twin stops being one where the area finds the creature
-//         (DEBT T240 (1)); where it walks (`todo`, DEBT T253 (3));
+//         (DEBT T240 (1)); where it walks (fixed in #1486, DEBT T253 (3): world.js `unknownTo` reads it as the party knows of it but for its hiding);
 //       - a creature that is hiding takes the Hide action again: refused in every world (probe).
 // After the roll the turns are ended by the DM, not played by the brain: the brain of a creature the party does not know of plans on the real state (the ruling of #1468), and a rider on a mount the DM hid
 // does not walk as one on foot does (DEBT W12). The rules tests are packages/rules/test/unknown-rolls.test.js.
@@ -249,13 +251,24 @@ play("a rider the party sees, on a mount the DM hid, strikes Pat's wizard", {
   roll: (x) => x.mode === "normal" && x.rolls.length === 1 && x.hit,
   told: none,
 });
-// Sly, Pat's Rogue, shoots the rider and trips it (Cunning Strike). By the rules a rider knocked Prone saves (Dexterity, DC 10) or falls off: the engine rolls the save and Pat is sent it, and the fall.
+// Sly, Pat's Rogue, shoots the rider and trips it (Cunning Strike). By the rules a rider knocked Prone saves (Dexterity, DC 10) or falls off: the engine rolled the save and Pat was sent it, and the fall,
+// where with no mount nothing is rolled. Now nothing is rolled and the DM alone is told.
 play("Pat's rogue trips a rider the party sees, on a mount the DM hid", {
   party: FAR, turn: "hero", lurk: mount, then: mounted, dice: (a) => a > 1 && a < 20,
   setup(w) { hero(w, { q: 0, r: 0 }); const g = seen(w, { q: 4, r: 0 }); g.ac = -40; g.abil = { ...g.abil, dex: 1 }; seen(w, { q: 5, r: 0 }, "goblin-warrior", "Pal", { side: "party" }); },
   rules: rides, alive: true, none: false,
   steps: [{ by: "Pat", act: (w) => ({ type: "attack", actor: "hero", attack: "shortbow", target: byName(w, "Seen").id, cunning: ["trip"] }) }],
-  todo: "DEBT T253 (1): a rider knocked Prone on a mount the DM hid rolls the save to stay on, and players are sent it and the fall (resolve.js `settleRide`, outside #1483's lane)",
+  roll: (x) => x.mode === "normal" && x.rolls.length === 1 && x.hit,
+  // Fixed in #1486 (resolve.js `settleRide`): no save is rolled, the rider stays on, Prone, and the DM alone is told.
+  told: one(/^Seen is knocked Prone while Seen rides Mount, which the party does not know of: by the rules Seen makes a DC 10 Dexterity saving throw or falls off/),
+  after: (res, who) => {
+    const w = res.hidden.w, g = byName(w, "Seen");
+    const tripped = (x) => x.dmEvents.some((e) => e.type === "cond" && e.cond === "prone" && e.id === byName(x, "Seen").id);
+    assert.ok(tripped(w) && tripped(res.plain.w), "tripped in both worlds");
+    assert.equal(w.dmEvents.some((e) => e.type === "save" && e.against === "Falling Off"), false, "no save to stay on is rolled");
+    assert.equal(!!g.riding, who === "alive", "it stays on the mount");
+    assert.deepEqual(g.pos, byName(res.plain.w, "Seen").pos, "where it is, as with nobody there");
+  },
 });
 
 // ---------- (3) Stealth Attack by a creature not of the party ----------
@@ -272,15 +285,18 @@ play("a foe that hid shoots Pat's wizard with Stealth Attack, with creatures the
   roll: (x, ev) => x.mode === "adv" && JSON.stringify(x.why) === '["attacker hidden"]' && x.hit && ev.some((y) => y.type === "note" && /Sneak Attack, Cunning Strike: Stealth Attack/.test(y.text)),
   told: none,
 });
-// Then Sly walks behind a wall (Total Cover from the whole party) and ends its turn: its hiding lasts. A creature of a third side the DM hid has a clear line to it there: the engine ends the hiding, and
-// Pat is sent `unhidden` and the foe.
+// Then Sly walks behind a wall (Total Cover from the whole party) and ends its turn: its hiding lasts. A creature of a third side the DM hid has a clear line to it there: the engine ended the hiding, and
+// Pat was sent `unhidden` and the foe. Now that creature is left out (the party knew of Sly before it hid) and the DM alone is told.
 play("a foe that hid ends its turn behind cover after a Stealth Attack, with a creature the DM hid that has a clear line to it", {
   party: east, turn: "hero", lurk: [{ name: "Lurker", at: { q: -4, r: 2 } }], dice: (a, b) => a > 1 && a < 20 && b > 1 && b < 20,
   setup(w) { const s = w.state; s.map.walls = [{ id: "screen", level: s.map.levels[0].id, kind: "wall", a: [2.5, 2.9], b: [2.5, 80] }]; hero(w, { q: 0, r: 0 }, FOE); },
   before: (w) => { w.state.entities.wizard.ac = -40; w.state.entities.hero.hiding = { dc: 30 }; },
   rules: (s, w) => !!byName(w, "Lurker") && up(byName(w, "Lurker")), alive: true, none: false,
   steps: [stealthShot, { by: "dm", act: { type: "move", actor: "hero", to: { q: -2, r: 2 } } }, { by: "dm", act: { type: "endTurn", actor: "hero" } }],
-  todo: "DEBT T253 (2): Stealth Attack's test at the end of the turn counts an enemy the party does not know of, so the foe's hiding ends and players are sent it (resolve.js `finishTurn`, outside #1483's lane)",
+  roll: (x) => x.mode === "adv" && JSON.stringify(x.why) === '["attacker hidden"]' && x.hit,
+  // Fixed in #1486 (resolve.js `finishTurn`, `stealthEnds`): the hiding lasts, as with nobody there, and the DM alone is told.
+  told: one(/^Sly ends its turn without Three-Quarters or Total Cover from Lurker, which the party does not know of: by the rules its Stealth Attack ends its hiding\./),
+  after: (res) => { for (const w of [res.hidden.w, res.plain.w]) assert.ok(w.state.entities.hero.hiding && !w.dmEvents.some((e) => e.type === "unhidden"), "its hiding lasts"); },
 });
 
 // ---------- (3) the brain of a foe that took the Hide action ----------
@@ -297,14 +313,17 @@ play("the brain of a caster that hid picks its spell, with a creature the DM hid
   told: one(/^\S+'s Fire Bolt is a ranged attack roll with Lurker within 5 feet of \S+, which the party does not know of: by the rules that is Disadvantage\./),
 });
 // Seen, a goblin the party saw (at 0,0), has hidden; Pat's wizard stands at 3,0. A creature of Seen's side the DM hid stands at 2,0, where Seen would stop to strike: on the real map Seen goes round it and
-// strikes from 3,-1, and Pat is sent where it stands when the strike ends its hiding.
+// strikes from 3,-1, and Pat was sent where it stands when the strike ends its hiding. Now it walks as if that creature were not there.
 play("the brain of a foe that hid walks up to Pat's wizard, with a creature the DM hid where it would stop", {
   party: [{ q: 3, r: 0 }, FAR[0], FAR[1], FAR[2]], turn: "Seen", lurk: [{ name: "Lurker", at: { q: 2, r: 0 }, side: "foe" }],
   setup(w) { seen(w, { q: 0, r: 0 }); },
   before: (w) => { byName(w, "Seen").hiding = { dc: 30 }; },
   rules: (s, w) => !!byName(w, "Lurker") && up(byName(w, "Lurker")), alive: true, none: false,
   steps: [brain, brain, brain],
-  todo: "DEBT T253 (3): a creature that took the Hide action walks on the real map (world.js `unknownTo`, outside #1483's files), so where it stands when it shows itself tells of a creature the DM hid",
+  roll: (x) => x.name === "Scimitar" && x.target === "wizard" && JSON.stringify(x.why) === '["attacker hidden"]',
+  // Fixed in #1486 (world.js `unknownTo`): it walks as if Lurker were not there, ends in its space, and the DM alone is told (`sharedSpaceNote`).
+  told: one(/^Seen ended its move in the space where Lurker stands, which the party does not know of\./),
+  after: (res) => assert.deepEqual(byName(res.hidden.w, "Seen").pos, byName(res.plain.w, "Seen").pos, "it strikes from where it would with nobody there"),
 });
 
 // ---------- (3) a creature that is hiding takes the Hide action again ----------
