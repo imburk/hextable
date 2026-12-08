@@ -23,7 +23,7 @@ import { installed, overlayOf, PackError, using } from "../../rules/src/content/
 import { HOMEBREW_LIMITS } from "../../rules/src/content/schema.js";
 import { assetRefs } from "../../rules/src/handouts.js";
 import { exportFirst, fillMap, indexOf, nodeMapOf, loadWorld, picturesShown, storedWorld, WORLD_LIMITS, worldPictures, worldSummary } from "../../rules/src/worldpack.js";
-import { fillStage, moduleRecord, rebase, rebaseOnto, rewriteAssets } from "../../rules/src/adventure.js";
+import { budget, canonical, fillStage, lintAdventure, moduleRecord, rebase, rebaseOnto, refusal, rewriteAssets } from "../../rules/src/adventure.js";
 import { diffMap, migrateMap } from "../../rules/src/map.js";
 import { LIMIT_MESSAGE } from "./limits.js";
 
@@ -55,6 +55,27 @@ export function worldAssets(store) {
     },
     dropAssets(code, ids) { const assets = store(); for (const id of ids) assets.remove(code, id); },
   };
+}
+
+// ---------- passes 1 to 4, on a module zip's bytes (adventure-http.js; here because only this file reads the rules: packs.test.js) ----------
+// The wrapper's checks (pass 1, with its time limit; `readZip` is modulezip.js's readModuleZip), the manifest's budget before anything else is
+// inflated, the data file against the size and fingerprint the manifest gives it (build notes A7: the import's own check), the budget and the
+// linter over the whole module (passes 2 to 4, rules adventure.js), and the module's hash (Decision 4).
+// -> { ok: true, unpacked, read, lint, hash } | { ok: false, problems }. Throws only for a fault of the server (no wrapper).
+export async function prepareModule(bytes, { readZip, fileBytes } = {}) {
+  const sha256 = (b) => createHash("sha256").update(b).digest("hex");
+  const checkManifest = (manifest) => budget({ manifest, data: {} });
+  const read = await readZip(bytes, { sha256, checkManifest, ...(fileBytes && { limits: { fileBytes } }) });
+  if (!read.ok) return { ok: false, problems: read.problems };
+  const ref = read.manifest.data;
+  if (isRecord(ref) && read.dataBytes) {
+    if (Number.isInteger(ref.bytes) && ref.bytes !== read.dataBytes.length) return { ok: false, problems: [`adventure.json: The file in the zip is ${read.dataBytes.length} bytes, not the ${ref.bytes} that module.json names; the zip was changed or is damaged.`] };
+    if (typeof ref.sha256 === "string" && ref.sha256 !== sha256(read.dataBytes)) return { ok: false, problems: ["adventure.json: The file in the zip is not the one module.json names (its fingerprint differs); the zip was changed or is damaged."] };
+  }
+  const unpacked = { manifest: read.manifest, data: read.data, found: read.found };
+  const lint = lintAdventure(unpacked, { found: read.found });
+  if (!lint.ok) return { ok: false, problems: refusal(lint) };
+  return { ok: true, unpacked, read, lint, hash: `sha256:${sha256(canonical(unpacked))}` };
 }
 
 const ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";   // no 0/O or 1/I/L

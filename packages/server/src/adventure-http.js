@@ -16,18 +16,16 @@
 // A refusal at any step keeps nothing. Nothing of a module is ever sent to a player: the DM is told it ({t:"modules"} and {t:"module"}).
 //
 // Also here: the module files beside a table (`createModuleFiles`) and the pictures' way into its file store (`moduleAssets`).
-import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join, resolve, sep } from "node:path";
-import { budget, canonical, lintAdventure, refusal } from "../../rules/src/adventure.js";
 import { CODE } from "./assets.js";
 import { TOKEN_HEADER } from "./assets-http.js";
 import { LIMIT_MESSAGE } from "./limits.js";
+import { prepareModule } from "./tables.js";
 
 export const ADVENTURE_TYPE = "application/zip";
 const KEBAB = /^[a-z0-9]+(-[a-z0-9]+)*$/;
 export const aliasOk = (v) => typeof v === "string" && v.length <= 40 && KEBAB.test(v);
-const sha256 = (bytes) => createHash("sha256").update(bytes).digest("hex");
 const isRec = (v) => !!v && typeof v === "object" && !Array.isArray(v);
 const mb = (n) => `${Math.floor(n / 1048576 * 10) / 10} MB`;
 
@@ -97,25 +95,6 @@ export function moduleAssets(store) {
     find: (code, sha) => store().findSha(code, sha),
     drop(code, ids) { const assets = store(); for (const id of ids) if (assets.get(code, id)?.record?.room === "module") assets.remove(code, id); },
   };
-}
-
-// ---------- passes 1 to 4, on the zip's bytes ----------
-// The wrapper's checks (pass 1, with its time limit), the manifest's budget before anything else is inflated, the data file against the size and
-// fingerprint the manifest gives it (build notes A7: the import's own check), the budget and the linter over the whole module (passes 2 to 4), and
-// the module's hash (Decision 4). -> { ok: true, unpacked, read, lint, hash } | { ok: false, problems }.
-export async function prepareModule(bytes, { readZip, fileBytes } = {}) {
-  const checkManifest = (manifest) => budget({ manifest, data: {} });
-  const read = await readZip(bytes, { sha256, checkManifest, ...(fileBytes && { limits: { fileBytes } }) });
-  if (!read.ok) return { ok: false, problems: read.problems };
-  const ref = read.manifest.data;
-  if (isRec(ref) && read.dataBytes) {
-    if (Number.isInteger(ref.bytes) && ref.bytes !== read.dataBytes.length) return { ok: false, problems: [`adventure.json: The file in the zip is ${read.dataBytes.length} bytes, not the ${ref.bytes} that module.json names; the zip was changed or is damaged.`] };
-    if (typeof ref.sha256 === "string" && ref.sha256 !== sha256(read.dataBytes)) return { ok: false, problems: ["adventure.json: The file in the zip is not the one module.json names (its fingerprint differs); the zip was changed or is damaged."] };
-  }
-  const unpacked = { manifest: read.manifest, data: read.data, found: read.found };
-  const lint = lintAdventure(unpacked, { found: read.found });
-  if (!lint.ok) return { ok: false, problems: refusal(lint) };
-  return { ok: true, unpacked, read, lint, hash: `sha256:${sha256(canonical(unpacked))}` };
 }
 
 // The wrapper, as the build copies it beside the game (dist/modulezip.js, with dist/vendor/zip.js), loaded the first time a module is sent. The
