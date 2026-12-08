@@ -16,7 +16,7 @@ import { apart, apartAt, ground } from './space.js';
 import { canSee, hiddenFrom } from './sight.js';
 import { makesRangedWeapon, rangedBarred, silentAt } from './terrain.js';
 import { gridOf } from './grid.js';
-import { unknown } from './vision.js';
+import { unknown, withPartyView } from './vision.js';
 
 // A foe's targets: the creatures in the fight, and a servant whose master is in it (not the Mage Hand, which is no creature; as `targetable` in engine/world.js).
 const targetable = (k, o) => inFight(k, o.id) || (o.bond?.turn === 'none' && !o.bond.thing && !!k.encounter && inFight(k, o.bond.to));
@@ -26,6 +26,30 @@ export function aware(s, e, o) {
   if (!hiddenFrom(o, e)) return true;
   const t = e.senses?.tremorsense ?? 0;
   return t > 0 && apart(s, e, o) * FT <= t && !!ground(s.map, e.pos) && !!ground(s.map, o.pos);
+}
+
+// ---------- what is not there for the brain (#1468, DEBT T219 and T234 (2); the lead's ruling, as #1456 for its moves) ----------
+// For a creature the party knows of that is not the party's, the brain plans as if the creatures the party does not know of (vision.js `unknown`, the view's own test) were not there: it does
+// not target them, count them as foes or as its own side, keep an area off them, or take one beside it for an enemy in close combat. What it then does is applied on the real state as any
+// action is (an area it lays finds a creature the DM hid in it); only the choice is made without them, so that the choice players are sent is the one of the same table with nobody there.
+// A party creature reads `knownTo`'s copy, which leaves them out already; a creature the party does not know of plans on the real state, as before.
+// `there(o)` is the one test every read goes through. `planning` holds the party's view for the whole decision (`withPartyView`), so it is worked out at most once however many creatures and
+// candidates are asked about (and the engine's own questions during the decision, `moveOptions` asking `unknownTo` each time it lays out ways, are answered from the same one); and it is not
+// asked for at all where nothing needs it: a party creature is always there, so a foe that weighs only the party (the common case) costs nothing more than before.
+let planned = null;       // the decision being made: { s, e, real }; `real`: it plans on the real state (true), or not (false), or that is not asked yet (undefined)
+function there(o) {
+  const p = planned;
+  if (!p || p.real || o.side === 'party' || o.id === p.e.id) return true;
+  p.real ??= unknown(p.s, p.e);       // a creature the party does not know of plans on the real state
+  return p.real || !unknown(p.s, o);
+}
+function planning(s, e, decide) {
+  if (planned?.s === s && planned.e.id === e.id) return decide();
+  return withPartyView(s, () => {
+    const was = planned;
+    planned = { s, e, real: e.side === 'party' ? true : undefined };
+    try { return decide(); } finally { planned = was; }
+  });
 }
 
 export function aiStep(s, id, opts) {
@@ -52,18 +76,20 @@ export function aiStep(s, id, opts) {
   // with the creatures the party is not told of left out. A foe reads the true state, as it always has (`knownTo` returns `s`), but for where it moves:
   // the ways it is offered (engine `moveOptions`) are, for a foe the party knows of, laid out as if a creature the party does not know of were not there,
   // so its path and where it stops are those of the same table without that creature (#1456, DEBT T212). One the party does not know of plans on the real map.
-  const k = knownTo(s, e);
-  // About to run out of breath under the surface: it comes up first.
-  const air = surfacing(s, e, k);
-  if (air) return air;
-  // It does not act on creatures it has not found.
-  const foes = Object.values(k.entities).filter((o) => up(o) && !o.melded && hostile(o, e) && targetable(k, o) && aware(k, e, o));      // a creature merged with stone is never picked
-  // One whose stat block has Stealth may open the fight by hiding, if it is somewhere it can.
-  const b = k.encounter.budget;
-  const hid = openHide(k, e);
-  if (hid) return hid;
-  if (!foes.length) return end;
-  return e.actions ? withActions(k, e, foes) : withAttacks(k, e, foes);
+  // What such a foe aims at, who it targets and who it counts beside it are read the same way (#1468): `there` leaves out the creatures the party does not know of.
+  return planning(s, e, () => {
+    const k = knownTo(s, e);
+    // About to run out of breath under the surface: it comes up first.
+    const air = surfacing(s, e, k);
+    if (air) return air;
+    // It does not act on creatures it has not found.
+    const foes = Object.values(k.entities).filter((o) => up(o) && !o.melded && hostile(o, e) && targetable(k, o) && aware(k, e, o) && there(o));      // a creature merged with stone is never picked
+    // One whose stat block has Stealth may open the fight by hiding, if it is somewhere it can.
+    const hid = openHide(k, e);
+    if (hid) return hid;
+    if (!foes.length) return end;
+    return e.actions ? withActions(k, e, foes) : withAttacks(k, e, foes);
+  });
 }
 
 // ---------- Bonus Actions it holds (#1123, DEBT T142): Nimble Escape's, Cunning Action's, and one a spell lends (`bonusActsOf`) ----------
@@ -205,13 +231,13 @@ function withActions(s, e, foes, lim = {}) {
     }
     return null;
   };
-  // Where to aim an area so that it catches the most foes and none of its own side (itself included).
+  // Where to aim an area so that it catches the most foes and none of its own side (itself included). Who it would catch is read without the creatures that are not there for it (`there`, #1468).
   const aim = (x) => {
     let best = null;
     const spots = x.p.area.shape === 'emanation' ? [null] : order.map((t) => t.pos);
     const most = x.def.target.area.choose;
     for (const hex of spots) {
-      let caught = areaTargets(s, e, x.def, hex);
+      let caught = areaTargets(s, e, x.def, hex)?.filter(there);
       if (!caught) continue;
       // An area that lets it choose (`choose`): it picks up to that many of the foes caught, the nearest first and then the most hurt (the
       // order it strikes in), and no ally is hurt however many stand in it. Without `choose` every one caught is hit, so it aims where none is an ally.
@@ -380,7 +406,8 @@ export const aiCastable = (sp) => castShape(sp)?.kind ?? null;
 // One action of a built spellcaster's turn, or null if it has none to cast (then `withAttacks` plays on: a weapon, a move, the end
 // of its turn). The order is Decision 5: (1) a creature of its side at 0 Hit Points; (2) one badly hurt, in a hard fight; (3) the best
 // damage, paying for a slot only where the spec says.
-export function casterStep(s, e, foes, lim = {}) {
+export const casterStep = (s, e, foes, lim = {}) => planning(s, e, () => castStep(s, e, foes, lim));
+function castStep(s, e, foes, lim) {
   const enc = s.encounter, b = enc?.budget, id = e.id;
   // Not in a fight, in the middle of an Attack action, or nothing left to cast with.
   if (!enc || !b || b.attacks || (b.action < 1 && b.bonus < 1)) return null;
@@ -396,7 +423,7 @@ export function casterStep(s, e, foes, lim = {}) {
   if (!known.length) return null;
 
   // What it reads of its own side: Hit Points are in every party creature's open record.
-  const mine = Object.values(s.entities).filter((o) => !o.dead && !o.melded && !hostile(o, e) && inFight(s, o.id));
+  const mine = Object.values(s.entities).filter((o) => !o.dead && !o.melded && !hostile(o, e) && inFight(s, o.id) && there(o));
   const upMine = mine.filter(up), downMine = mine.filter((o) => !up(o) && o.id !== id);
   const missing = (o) => o.maxHp - o.hp, badly = (o) => up(o) && o.hp * 4 <= o.maxHp;
   // A hard fight (amendment 1 to Decision 5): the foes able to act outnumber the creatures of its side able to act, or one of its side is
@@ -410,7 +437,8 @@ export function casterStep(s, e, foes, lim = {}) {
   // For a party creature, what the party can know: the foe's senses are a stat block it is not sent, so it assumes a foe beside it sees
   // (unless it is Blinded, which the party sees). A foe's creature reads the engine's own test.
   const sees = (o) => (e.side === 'party' ? !o.cond?.blinded : canSee(s, o, e) !== 'no');
-  const close = Object.values(s.entities).some((o) => up(o) && !o.melded && hostile(o, e) && !incapacitatedBy(o) && apart(s, o, e) <= 1 && sees(o));
+  // An enemy the party does not know of beside a caster it knows of is not there for the choice (`there`, #1468), as it is not for the roll (engine/rolls.js `closeFoes`, #1464).
+  const close = Object.values(s.entities).some((o) => up(o) && !o.melded && hostile(o, e) && !incapacitatedBy(o) && apart(s, o, e) <= 1 && sees(o) && there(o));
   const hit = (kind) => (kind === 'ranged' && close ? DISADV : HIT);
 
   // Slots. One slot a turn (the engine's rule), the lowest that can cast the spell, and one kept back for a downed ally by a caster that
@@ -429,7 +457,7 @@ export function casterStep(s, e, foes, lim = {}) {
   const cast = (x, slot, fields) => ({ type: 'cast', actor: id, spell: x.sp.id, ...(slot > x.sp.level ? { slot } : {}), ...fields });
   // Can the spell, cast from `from`, reach this creature: in range, nothing solid between, and seen.
   const reaches = (sp, t, from = e, harmful = true) => !t.dead && inFight(s, t.id) && (t.id === from.id ? !harmful : apart(s, from, t) * FT <= sp.range && unblocked(s, from, t) && canSee(s, from, t) !== 'no');
-  const caught = (sp, hex) => { try { return aimArea(s, e, sp.name, sp.area, sp.range, hex).targets; } catch (err) { if (refusal(err)) return null; throw err; } };
+  const caught = (sp, hex) => { try { return aimArea(s, e, sp.name, sp.area, sp.range, hex).targets.filter(there); } catch (err) { if (refusal(err)) return null; throw err; } };
   const perTarget = (sp, slot) => worth(scaleSteps(sp.def, e.level, sp.level > 0 ? slot : 0).steps, hit, mod(e.abil?.[castAbilOf(e, sp.id)] ?? 10));
   const hex = (t) => ({ q: t.pos.q, r: t.pos.r, z: t.pos.z });
   const targeting = (ids) => (ids.length === 1 ? { target: ids[0] } : { targets: ids });
@@ -452,7 +480,7 @@ export function casterStep(s, e, foes, lim = {}) {
         let top = null;
         for (const t of ins) {
           if (t.id !== from.id && apart(s, t, from) <= reach) continue;   // the caster, where it would cast from (`from` may be a moved copy)
-          const near1 = Object.values(s.entities).filter((c) => c.id !== t.id && c.id !== e.id && !c.dead && !c.melded && !c.bond?.thing && c.pos && apart(s, t, c) <= reach);
+          const near1 = Object.values(s.entities).filter((c) => c.id !== t.id && c.id !== e.id && !c.dead && !c.melded && !c.bond?.thing && c.pos && apart(s, t, c) <= reach && there(c));
           if (near1.some((c) => !hostile(c, e))) continue;
           const extra = near1.filter((c) => rank.has(c.id)).length, score = p + extra * burst;
           if (!top || score > top.score) top = { t, score, hits: 1 + extra };
@@ -713,8 +741,11 @@ export function companionStep(s, id, opts = {}) {
   // Dropped in its own turn (an Opportunity Attack as it stepped away): its turn is over (review of #368, L3).
   if (!up(e) || e.melded) return { type: 'endTurn', actor: id };
   if (mode === 'hold') return s.encounter.budget.action > 0 && !e.cond?.dodging && !incapacitatedBy(e) ? { type: 'dodge', actor: id } : { type: 'endTurn', actor: id };
-  const k = knownTo(s, e), m = masterOf(s, e);
-  const foes = Object.values(k.entities).filter((o) => up(o) && !o.melded && hostile(o, e) && targetable(k, o) && aware(k, e, o));      // a creature merged with stone is never picked
+  return planning(s, e, () => companionPlan(s, e, mode));
+}
+function companionPlan(s, e, mode) {
+  const id = e.id, k = knownTo(s, e), m = masterOf(s, e);
+  const foes = Object.values(k.entities).filter((o) => up(o) && !o.melded && hostile(o, e) && targetable(k, o) && aware(k, e, o) && there(o));      // a creature merged with stone is never picked; nor one that is not there for it (#1468)
   const leash = typeof e.bond.leash === 'number' && m && (e.side === 'party' || !unknown(s, m)) ? { m, feet: e.bond.leash } : null;
   // A creature it holds goes where it goes (docs/specs/grapple-shove.md, Decision 6): stepping away from it is no escape, so it is
   // not a foe to step away from. Read from the true state: it knows what it holds. It still walks, paying the cost, for any other.
@@ -824,8 +855,11 @@ export function legendaryPick(s, id) {
   if (!lg || !up(e) || e.hp <= 0 || e.away || e.melded || incapacitatedBy(e)) return null;
   const max = (e.legend?.lair && e.legendary.lair?.uses) || lg.uses || 0, left = Math.max(0, max - (e.legend?.acts ?? 0));
   if (left < 1) return null;
+  return planning(s, e, () => legendaryPlan(s, e, id, lg, left));
+}
+function legendaryPlan(s, e, id, lg, left) {
   const k = knownTo(s, e);
-  const foes = Object.values(k.entities).filter((o) => up(o) && !o.melded && hostile(o, e) && targetable(k, o) && aware(k, e, o));
+  const foes = Object.values(k.entities).filter((o) => up(o) && !o.melded && hostile(o, e) && targetable(k, o) && aware(k, e, o) && there(o));      // nor one that is not there for it (#1468)
   if (!foes.length) return null;
   const order = [...foes].sort((x, y) => apart(s, e, x) - apart(s, e, y) || byHp(e, x, y) || idOrder(x, y));
   const tries = [];                                                 // every candidate: { cls, n, i, action, why }
@@ -858,7 +892,7 @@ export function legendaryPick(s, id) {
         const spots = p.area.shape === 'emanation' ? [null] : order.map((t) => t.pos), most = def.target.area.choose;
         let best = null;
         for (const hex of spots) {
-          let caught = areaTargets(s, e, def, hex);
+          let caught = areaTargets(s, e, def, hex)?.filter(there);
           if (!caught) continue;
           if (most) caught = order.filter((t) => caught.includes(t) && up(t) && inFight(s, t.id)).slice(0, most);
           else if (caught.some((t) => !hostile(t, e))) continue;
