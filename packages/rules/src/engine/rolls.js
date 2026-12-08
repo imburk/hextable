@@ -464,7 +464,7 @@ export function rollMode(s, e, t, atk) {
 // within range with a feature reaction on `saveFailed` for those conditions (Countercharm) and a
 // standing instruction of `always` takes its Reaction to have the save rolled again with Advantage.
 // `onFail` is the steps the failure would run. Returns the new save, or null.
-export function rerollSave(s, t, abil, dc, onFail, from, ev, magic = undefined) {
+export function rerollSave(s, t, abil, dc, onFail, from, ev, magic = undefined, by = null) {
   const conds = (onFail ?? []).filter((x) => 'condition' in x).map((x) => x.condition);
   if (!conds.length) return null;
   for (const o of living(s)) {
@@ -473,7 +473,7 @@ export function rerollSave(s, t, abil, dc, onFail, from, ev, magic = undefined) 
     if (!r || (o.id !== t.id && apart(s, o, t) * FT > r.reaction.range)) continue;
     o.reactionUsed = true;
     ev.push({ type: 'reaction', id: o.id, reaction: r.id, name: r.name, trigger: 'saveFailed', against: t.id });
-    return savingThrow(s, t, abil, dc, null, from, null, r.name, ev, conds, magic);
+    return savingThrow(s, t, abil, dc, null, from, null, r.name, ev, conds, magic, by);
   }
   return null;
 }
@@ -996,6 +996,13 @@ export function dealt(s, e, t, parts, sit, crit) {
 // than the dice can make), as a player would; the first that fits is rolled. Returns
 // { add, name, dice, success } or null.
 const diceMax = (d) => { const m = /^(\d+)d(\d+)([+-]\d+)?$/.exec(d); return m ? +m[1] * +m[2] + (+m[3] || 0) : 0; };
+// Which die `rescue` would roll for a roll that fell `short` (its place in the list, -1 for none): asked without rolling, to tell whether something left out of the roll would have changed which die is spent
+// (`savingThrow`'s cover note).
+function rescuer(s, t, hook, short) {
+  if (!t || t.object || !(short > 0)) return -1;
+  const list = [...modifiers(s, t, 'd20', { target: t }, '').rescue, ...modifiers(s, t, hook, { target: t }, '').rescue];
+  return list.findIndex((x) => typeof x.value === 'string' && diceMax(x.value) >= short && !(x.cost && !((t.uses?.[x.cost] ?? 0) > 0)));
+}
 export function rescue(s, t, hook, short, ev) {
   if (!t || t.object || !(short > 0)) return null;
   const list = [...modifiers(s, t, 'd20', { target: t }, '').rescue, ...modifiers(s, t, hook, { target: t }, '').rescue];
@@ -1025,14 +1032,15 @@ export function bestType(s, t, types) {
 // cannot ask who the party knows of (vision.js imports sight.js), so its engine callers ask here. Where the party knows of the creature that attacks or of the one aimed at (the party's own included), a creature
 // the party does not know of (vision.js `unknown`, the view's own test) gives no cover: the `attack` event's `cover` and `ac`, a save's `cover` and total, and then the hit or the save itself, are those of the
 // same table with no such creature. Where it would have given cover by the rules, `lost` names it and the caller tells the DM alone (`coverNote`). Where the party knows of neither, the real state as before.
-// `by` is the creature that attacks or makes the effect; a save judged from a point (an area's point of origin) has none, and the engine is not told there who made the effect, so creatures the party does not
-// know of give no cover from a point whoever the target is (the DM is told as for any other). Walls and objects are read as before: a creature in the way only ever makes no cover Half Cover, so any other answer
+// `by` is the creature that attacks or makes the effect. For a save judged from a point (an area's point of origin) it is the caster, handed beside the point (#1470, T231 (1): `savingThrow`'s `by`): it stands
+// somewhere else, so it is a creature like any other for the cover, and only decides whether the party knows of either end. Where a save from a point is handed no caster (a zone's own save), creatures the party
+// does not know of give no cover whoever the target is (the DM is told as for any other). Walls and objects are read as before: a creature in the way only ever makes no cover Half Cover, so any other answer
 // is theirs and is given back untouched (as is Half Cover the walls give with nobody in the way), and the party's view is asked for only when a creature is what gave the cover. No die is drawn.
 export function knownCover(s, from, t, others, by = null) {
   const real = coverOf(s, from, t, others);
   if (real !== 'half' || coverOf(s, from, t) === real) return { cover: real, lost: null };
   return withPartyView(s, () => {
-    const lurk = others.filter((o) => o.id !== by?.id && o.id !== t.id && unknown(s, o));
+    const lurk = others.filter((o) => o.id !== from.id && o.id !== t.id && unknown(s, o));      // `from.id`: the attacker itself; a point has none, and the caster of an area is then one of the others
     if (!lurk.length || (by && unknown(s, by) && unknown(s, t))) return { cover: real, lost: null };
     const known = others.filter((o) => !lurk.includes(o)), cover = coverOf(s, from, t, known);
     if (cover === real) return { cover, lost: null };
@@ -1047,6 +1055,28 @@ export function knownCover(s, from, t, others, by = null) {
 export function coverNote(ev, actor, t, lost, roll) {
   const one = lost.length === 1;
   ev.push({ type: 'manual', actor, name: 'Cover', partial: true, text: `${t.name} has Half Cover by the rules: ${lost.map((o) => o.name).join(' and ')} ${one ? 'stands' : 'stand'} in the way, which the party does not know of. ${roll} The engine rolled as if ${one ? 'that creature were' : 'they were'} not there, so the players learn nothing; the DM settles what the roll did.` });
+}
+
+// ---------- a note only for a roll the thing left out could have changed (#1470, DEBT T231 (2)) ----------
+// The notes above and below were sent for every roll made without what a creature the party does not know of gives by the rules, also one it could not have changed (a natural 20 against cover, a miss against
+// a Disadvantage). `rollToHit` hands them what the roll left open, `open`:
+//   `cannot`  no roll can hit (a ranged weapon under water beyond its normal range, Wind Wall): nothing changes it;
+//   `spent`   Heroic Inspiration rerolled a d20 of it or a rescue die was rolled for it (Bardic Inspiration): what would have been spent with the creature counted is not worked out, so the note is sent;
+//   `landed`  it hit when first compared with the Armor Class, before Mirror Image and the target's reaction (a duplicate destroyed or a Shield cast is something the roll did);
+//   `crit`    the d20 kept is a Critical Hit, which hits whatever the Armor Class;
+//   `reads`   the damage reads the roll's mode (Sneak Attack, an attack's `bonusOnAdv`), so the mode matters though the d20 kept is the same.
+// A caller that hands none (a strike at a wall, hitspells.js) is told as before. Nothing here draws a die.
+// Half Cover (2 more Armor Class) changes nothing for a miss, a Critical Hit, or a hit by 2 or more that the target would have answered in the same way: `wards` is what each reaction the target could have
+// taken to a hit adds to its Armor Class (one taken under the instruction `miss` only when it would turn the hit may be taken with the cover and not without), `warded` whether it took one, `ac` the Armor
+// Class the roll was first compared with, `ac2` the one it ended against, `aside` a hit that went to a duplicate.
+export function coverMoot(open, { total, ac, ac2, hit, aside = false, warded = false, wards = [] }) {
+  if (!open) return false;
+  if (open.cannot) return true;
+  if (open.spent) return false;
+  if (!open.landed || open.crit) return true;
+  if (total < ac + COVER.half) return false;
+  if (aside) return true;
+  return warded ? !hit || total >= ac2 + COVER.half : !wards.some((w) => total < ac + COVER.half + w);
 }
 
 // ---------- a ranged attack in close combat, as if creatures the party does not know of were not there (#1464, DEBT T229) ----------
@@ -1065,8 +1095,10 @@ export function closeFoes(s, e) {
 }
 // The DM is told that an attack roll was made without the Disadvantage creatures the party does not know of give by the rules (`closeFoes`), where it would have changed the roll: a `manual` for the DM alone (`partial`; players are
 // sent none), no dice. `mode`, `adv` are what the roll was made with (as the `attack` event gives them; the lost reason is in neither), `rolls` its d20s, `total` what it came to and `against` what it was against.
-export function closeNote(ev, e, atk, lost, { mode, adv, rolls, total, against }) {
+// `open` (see `coverMoot`): the Disadvantage only makes a roll worse, so a miss stays one; and where it would have cancelled Advantage and the first d20 is the one that was kept, the roll is the same.
+export function closeNote(ev, e, atk, lost, { mode, adv, rolls, total, against, open = null }) {
   if (!lost || (adv.length ? 'normal' : 'dis') === mode) return;
+  if (open && (open.cannot || (!open.spent && (!open.landed || (mode === 'adv' && rolls[0] >= rolls[1] && !open.reads))))) return;
   const one = lost.length === 1, names = lost.map((o) => o.name).join(' and ');
   const rule = `${e.name}'s ${atk.name} is a ranged attack roll with ${names} within 5 feet of ${e.name}, which the party does not know of: by the rules that is Disadvantage.`;
   const roll = mode === 'adv'
@@ -1090,8 +1122,15 @@ const modeOf = (adv, dis) => (adv.length && !dis.length ? 'adv' : dis.length && 
 export const realMode = (adv, dis, hidden) => (hidden ? modeOf([...adv, ...hidden.adv], [...dis, ...hidden.dis]) : null);
 // The DM is told that an attack roll was made without the Advantage or Disadvantage creatures the party does not know of give by the rules (`rollMode`'s `hidden`), where it would have changed the roll: a `manual` for the DM alone
 // (`partial`; players are sent none), no dice. `real` is the mode by the rules, `mode` and `rolls` what the roll was made with and its d20s, `total` what it came to and `against` what it was against.
-export function packNote(ev, e, t, atk, hidden, real, { mode, rolls, total, against }) {
+// `open` (see `coverMoot`): what makes the roll worse (Disadvantage; the first d20 for the higher of two) leaves a miss a miss; what makes it better (Advantage; the first d20 for the lower of two) leaves a
+// Critical Hit one; and where two dice become the first and the first is the one kept, the roll is the same. The last two are still told where the damage reads the mode (`reads`).
+export function packNote(ev, e, t, atk, hidden, real, { mode, rolls, total, against, open = null }) {
   if (!hidden || real === mode) return;
+  if (open) {
+    const worse = real === 'dis' || (mode === 'adv' && real === 'normal'), better = real === 'adv' || (mode === 'dis' && real === 'normal');
+    const same = real === 'normal' && rolls.length === 2 && (mode === 'adv' ? rolls[0] >= rolls[1] : rolls[0] <= rolls[1]);
+    if (open.cannot || (!open.spent && ((worse && !open.landed) || (!open.reads && ((better && open.crit) || same))))) return;
+  }
   const names = hidden.by.map((o) => o.name).join(' and '), why = [...hidden.adv, ...hidden.dis].join(' and ');
   const rule = `${e.name}'s ${atk.name} against ${t.name} has ${why} by the rules, because of ${names}, which the party does not know of: ${real === 'adv' ? 'Advantage' : real === 'dis' ? 'Disadvantage' : 'a normal roll'}.`;
   const first = rolls[0], kept = mode === 'adv' ? Math.max(...rolls) : mode === 'dis' ? Math.min(...rolls) : first;
@@ -1124,14 +1163,20 @@ export function sneakNote(ev, e, t, atk, lost, dice, crit, how) {
 // `about`: the conditions the save is to avoid or end, for a modifier scoped to one (Protection from Poison).
 // `magic`: whether the save's source is magical (a spell, a magic item's effect): true, false (a breath, a trap, damage: known not to be), or left out (not known). Magic Resistance
 // (`{ on: 'save', op: 'advantage', magic: true }`) gives Advantage only on true; on a source not known it gives none, and with `ev` the DM is told once for the action (a partial `manual` note).
-export function savingThrow(s, t, abil, dc, extra = null, from = null, dis = null, adv = null, ev = null, about = null, magic = undefined) {
+// `by`: the creature that made an effect whose `from` is a point (an area's caster), so that cover from the point follows the same ruling as cover from a creature (`knownCover`; #1470, T231 (1)).
+export function savingThrow(s, t, abil, dc, extra = null, from = null, dis = null, adv = null, ev = null, about = null, magic = undefined, by = null) {
   const sit = { target: t, ability: abil, ...(about?.length ? { conditions: about } : {}), ...(magic === undefined ? {} : { magic }) };
   const m = modifiers(s, t, `save.${abil}`, sit, '');
   if (dis) m.disadvantage.push(dis);                       // Disadvantage from the caster's side (Heightened Spell)
   if (adv) m.advantage.push(adv);                          // Advantage on a reroll (Countercharm)
   // Cover against where the effect comes from helps a Dexterity save: read as if creatures the party does not know of were not there (#1462, `knownCover`); the DM is told below, once the save is rolled.
-  const { cover, lost } = abil === 'dex' && from && !from.object ? knownCover(s, from, t, living(s), from.id ? from : null) : { cover: 'none', lost: null };
+  const { cover, lost } = abil === 'dex' && from && !from.object ? knownCover(s, from, t, living(s), from.id ? from : by && !by.object ? by : null) : { cover: 'none', lost: null };
   m.add += COVER[cover] ?? 0;
+  // Could the cover left out have changed the save (#1470, T231 (2))? Only where one of the comparisons the save turns on goes the other way with its 2: `turns(x)` is asked of every total that is compared
+  // with the DC (the save itself, and whether a reroll could succeed), and a rescue die is looked at for whether another would have been rolled. A save that passes at once, or fails either way with nothing
+  // spent differently, is not told of.
+  let turned = false;
+  const turns = (x) => { if (lost && x < dc && x + COVER.half >= dc) turned = true; };
   // `save` applies to every saving throw (Bless, Bane); `extra` names one more hook, such as 'concentration'.
   for (const hook of ['save', ...(extra ? [extra] : [])]) {
     const x = modifiers(s, t, hook, sit, '');
@@ -1157,10 +1202,12 @@ export function savingThrow(s, t, abil, dc, extra = null, from = null, dis = nul
   // A monster's stat block gives its save outright (`saveBonus`); anyone else adds Proficiency to the modifier for a saving throw they are proficient in.
   const base = t.saveBonus?.[abil] ?? mod(t.abil[abil]) + (t.saveProf.includes(abil) ? t.prof : 0);
   let total = r + base + m.add + more.total;
+  turns(total);
   // Heroic Inspiration (#1312): a failed save's d20 rerolled at once, before Indomitable or a die added to it. The new d20 stands.
   if (ev && total < dc && t.inspired) {
+    turns(20 + base + m.add + more.total);
     const h = inspireReroll(s, t, ev, { kind: 'save', r: [r1, r2], mode, total, fails: true, could: 20 + base + m.add + more.total >= dc, luck });
-    if (h) { [r1, r2] = h.r; r = pick(); total = r + base + m.add + more.total; }
+    if (h) { [r1, r2] = h.r; r = pick(); total = r + base + m.add + more.total; turns(total); }
   }
   // A failed save rolled again for a use of a feature (`reroll`: Indomitable adds the Fighter level;
   // Disciplined Survivor for a Focus Point), by its standing instruction, where the new roll could
@@ -1168,6 +1215,7 @@ export function savingThrow(s, t, abil, dc, extra = null, from = null, dis = nul
   let again = null, faces = d20Faces(r1, r2, r);
   if (ev && total < dc) {
     const mine = reactionsOf(t);
+    if (lost) for (const x of t.feats ?? []) if (x.reroll) turns(20 + base + m.add + more.total + (x.reroll.add ?? 0));
     const f = (t.feats ?? []).find((x) => x.reroll && (t.uses?.[x.reroll.cost] ?? 0) > 0 && instruction(t, mine.find((y) => y.id === x.id)) !== 'never'
       && 20 + base + m.add + more.total + (x.reroll.add ?? 0) >= dc);
     if (f) {
@@ -1176,13 +1224,15 @@ export function savingThrow(s, t, abil, dc, extra = null, from = null, dis = nul
       again = { name: f.name, was: r, ...(add ? { add } : {}), n, rolls: n2 === null ? null : [n1, n2] };
       total = n + base + m.add + more.total + add;
       faces = d20Faces(n1, n2, n);
+      turns(total);
     }
   }
   // A die that may turn a failure (Bardic Inspiration), with `ev` to say what was spent.
+  if (lost && ev && total < dc && rescuer(s, t, 'save', dc - total) !== rescuer(s, t, 'save', dc - total - COVER.half)) turned = true;
   const lift = ev && total < dc ? rescue(s, t, 'save', dc - total, ev) : null;
-  if (lift) total += lift.add;
+  if (lift) { total += lift.add; turns(total); }
   const { n: rolled = r, rolls: rolledTwo = r2 === null ? null : [r1, r2], ...rerolled } = again ?? {};
-  if (lost && ev) coverNote(ev, t.id, t, lost, `It adds 2 to this Dexterity saving throw: the total was ${total} against DC ${dc}, and with the cover it is ${total + COVER.half}.`);
+  if (lost && ev && turned) coverNote(ev, t.id, t, lost, `It adds 2 to this Dexterity saving throw: the total was ${total} against DC ${dc}, and with the cover it is ${total + COVER.half}.`);
   return { roll: rolled, total, success: total >= dc, ...(luck.length ? { luck } : {}), ...(again ? { reroll: rerolled } : {}), ...(lift ? { rescued: { name: lift.name, dice: lift.dice, add: lift.add } } : {}), dice: [...faces, ...more.dice], bonus: base + m.add, ...(cover !== 'none' && cover !== 'total' ? { cover } : {}), ...(rolledTwo === null ? {} : { rolls: rolledTwo, mode, why: mode === 'adv' ? m.advantage : m.disadvantage }), ...(more.extra.length ? { extra: more.extra } : {}), used };
 }
 

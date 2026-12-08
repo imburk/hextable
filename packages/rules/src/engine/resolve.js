@@ -23,7 +23,7 @@ import { freeHitCasts, hitChoicesOf, hitInstruction } from '../hitchoices.js';
 import { ARENA_RADIUS, ask, fillMove, castAbilOf, current, FOUND, ownerOf, fail, hostile, inFight, living, mod, mountOf, riderOf, rollDice, rolledOf, RuleError, spellStats, steering, tellDM, together, up } from './shared.js';
 import { knownAt, plunge, circlesFor, cutWall, resize, sizeEnd, aloft, creatureType, carry, forcedStep, forcedStride, forcedSpaceNote, passedOver, catchUp, riderLanding, fightPlace, followMasters, initiativeSort, joinEncounter, joinLead, lookAround, lowFloorNote, objectShown, sideOf, tieOf, nearestFree, objectActor, objectName, objectStep, objectZ, sense, ownCount, reveal, rollInit, roomAt, showPlace, unfollow, unhide } from './world.js';
 import { acOf, attackTypes, bestSave, boundEffect, condition, grip, cure, deathSave, heal, kill, modifier, eachTurn, endSpell, arm, ward, command, confuse, imbue, bestType, recharge, renew, rerollSave, rescue, resistFailure, rollMode, savingThrow, settle, freeReaction, slotsFor, spellOffer, tempHp } from './rolls.js';
-import { abilityDrop, closeNote, coverNote, d20, died, flankers, inspireReroll, dispel, knownCover, packNote, realMode, revive, shine, sneakNote, stabilise } from './rolls.js';       // `stabilize`, `light` and `dispel` steps (KIT)
+import { abilityDrop, closeNote, coverMoot, coverNote, d20, died, flankers, inspireReroll, dispel, knownCover, packNote, realMode, revive, shine, sneakNote, stabilise } from './rolls.js';       // `stabilize`, `light` and `dispel` steps (KIT)
 import { makeEntity, redrain, tryLand } from './sheets.js';
 import { armed, weaponKey } from '../imbue.js';
 import { handsFull, heavyWeak, isUnarmed, steadiest } from '../weapons.js';
@@ -1258,11 +1258,12 @@ function rollToHit(s, e, t, atk, ev, extra = {}, { forgo = false, keepHidden = f
   // Improved Critical: a weapon attack scores a Critical Hit, and so hits, on a lower roll (`critOn`).
   let critRoll = nat === 20 || (!atk.spell && e.critOn && nat >= e.critOn);
   let hit = !miss && nat !== 1 && (critRoll || nat + bonus >= ac), ac2 = ac, cut = null;         // `miss`: under water, beyond the weapon's normal range: no roll can hit
+  let rerolled = false, warded = false, wards = [];                                              // for the DM's notes on what was left out of the roll (rolls.js `coverMoot`)
   // Heroic Inspiration (#1312): any attack roll may be rolled again, at once, before a die is added (Bardic Inspiration) and before the target reacts. The new d20 stands.
   if (e.inspired && !miss) {
     const h = inspireReroll(s, e, ev, { kind: 'attack', r: [r1, r2], mode, total: nat + bonus, fails: !hit, luck });
     if (h) {
-      [r1, r2] = h.r; nat = pick();
+      [r1, r2] = h.r; nat = pick(); rerolled = true;
       critRoll = nat === 20 || (!atk.spell && e.critOn && nat >= e.critOn);
       hit = nat !== 1 && (critRoll || nat + bonus >= ac);
     }
@@ -1272,12 +1273,15 @@ function rollToHit(s, e, t, atk, ev, extra = {}, { forgo = false, keepHidden = f
   if (lift?.success) hit = true;
   const lifted = lift?.add ?? 0;
   // Mirror Image (#1336): a hit on a creature with duplicates may land on one of them instead. It is settled before the target reacts: Shield answers a hit on the creature, and this is not one.
-  const aside = hit ? duplicatesTake(s, e, t) : null;
+  const landed = hit, aside = hit ? duplicatesTake(s, e, t) : null;
   if (aside) hit = false;
   // The target may react to being hit (reactions.js): Shield raises its Armor Class against this
   // very attack, so the roll is compared again; Uncanny Dodge and Deflect Attacks cut the damage.
   if (hit) {
+    // What each reaction to a hit the target could take adds to its Armor Class (a spell's that does not say: any amount), read only where cover was left out of the roll.
+    if (lost && !t.object && canReact(t)) wards = reactionsOf(t).filter((x) => x.on === 'hit' && (x.ac || x.kind === 'spell') && instruction(t, x) !== 'never').map((x) => x.ac ?? Infinity);
     const r = reactToHit(s, t, e, atk, { total: nat + bonus + lifted, ac, critRoll }, ev);
+    warded = !!(r?.ac || r?.acAdd);
     if (r?.ac) { ac2 = acOf(s, t) + (COVER[cover] ?? 0); hit = critRoll || nat + bonus + lifted >= ac2; }
     if (r?.acAdd) { ac2 = ac + r.acAdd; hit = critRoll || nat + bonus + lifted >= ac2; }
     if (r?.cut) cut = r.cut;
@@ -1286,9 +1290,11 @@ function rollToHit(s, e, t, atk, ev, extra = {}, { forgo = false, keepHidden = f
   ev.push({ type: 'attack', actor: e.id, target: t.id, name: atk.name, rolls: r2 ? [r1, r2] : [r1], nat, ...(luck.length ? { luck } : {}),
     total: nat + bonus + lifted, ac: ac2, mode, why: miss ? [miss] : mode === 'adv' ? adv : mode === 'dis' ? dis : [], hit, crit, ...(lift ? { rescued: { name: lift.name, dice: lift.dice, add: lift.add } } : {}), ...(cover !== 'none' ? { cover } : {}), ...(more.extra.length ? { extra: more.extra } : {}),
     dice: [...d20Faces(r1, r2, nat), ...more.dice], bonus: atk.bonus + add, ...(aside ? { turned: aside.name } : {}), ...extra });
-  if (close) closeNote(ev, e, atk, close, { mode, adv, rolls: r2 ? [r1, r2] : [r1], total: nat + bonus + lifted, against: `Armor Class ${ac2}` });
-  if (hidden) packNote(ev, e, t, atk, hidden, real, { mode, rolls: r2 ? [r1, r2] : [r1], total: nat + bonus + lifted, against: `Armor Class ${ac2}` });
-  if (lost) coverNote(ev, e.id, t, lost, `It adds 2 to Armor Class against ${e.name}'s ${atk.name}: the roll was ${nat + bonus + lifted} against ${ac2}, and with the cover it is against ${ac2 + COVER.half}.`);
+  // The DM is told of what a creature the party does not know of was not counted for, only where it could have changed the roll (#1470, T231 (2); rolls.js `coverMoot` says what `open` is).
+  const open = { cannot: !!miss, spent: rerolled || !!lift, landed, crit: !!critRoll, reads: !!(e.features?.sneak || atk.bonusOnAdv) };
+  if (close) closeNote(ev, e, atk, close, { mode, adv, rolls: r2 ? [r1, r2] : [r1], total: nat + bonus + lifted, against: `Armor Class ${ac2}`, open });
+  if (hidden) packNote(ev, e, t, atk, hidden, real, { mode, rolls: r2 ? [r1, r2] : [r1], total: nat + bonus + lifted, against: `Armor Class ${ac2}`, open });
+  if (lost && !coverMoot(open, { total: nat + bonus + lifted, ac, ac2, hit, aside: !!aside, warded, wards })) coverNote(ev, e.id, t, lost, `It adds 2 to Armor Class against ${e.name}'s ${atk.name}: the roll was ${nat + bonus + lifted} against ${ac2}, and with the cover it is against ${ac2 + COVER.half}.`);
   // `id` is the creature the duplicates are of and `actor` the attacker, so a player's view keeps the note only where it keeps both creatures' own events.
   if (aside) ev.push({ type: 'note', id: t.id, actor: e.id, text: `${aside.name}: ${aside.rolls.join(', ')} rolled; a duplicate is hit instead of ${t.name} and destroyed (${aside.left} left)`, rolls: aside.rolls, left: aside.left });
   if (aside?.fx) endEffect(s, ev, aside.fx, 'none of its duplicates are left');

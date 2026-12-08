@@ -9,6 +9,7 @@ import { test } from "node:test";
 import { apply, current } from "../src/engine.js";
 import { flankers, rollMode } from "../src/engine/rolls.js";
 import { gathering, judge, realState } from "../src/modifiers.js";
+import { die } from "../src/rng.js";
 import { newGame } from "../src/scenario.js";
 import { viewEvents } from "../src/view.js";
 import { unknown } from "../src/vision.js";
@@ -147,9 +148,20 @@ test("Pack Tactics: an Incapacitated wolf beside the wizard gives none, hidden o
 });
 
 test("a Disadvantage the roll has anyway and a hidden Advantage that would have cancelled it: the roll keeps the Disadvantage, and the DM is told", () => {
-  const bite = (who) => { const p = WAYS.biter(who, { bitten: { cond: { poisoned: { level: 1 } } } }); return { ...p, r: apply(p.s, p.act, DM) }; };
+  // #1470 (T231 (2)): the DM is told only where the first d20 is not the one the Disadvantage kept (the roll would have been another); the table's dice are drawn until the next two are so (`first`),
+  // or until the first is the lower, which the note is not sent for.
+  const bite = (who, first = (d1, d2) => d1 > d2) => {
+    const p = WAYS.biter(who, { bitten: { cond: { poisoned: { level: 1 } } } });
+    for (let i = 0; i < 200; i++) { const g = { rng: structuredClone(p.s.rng) }; if (first(die(g, 20), die(g, 20))) break; die(p.s, 20); }
+    return { ...p, r: apply(p.s, p.act, DM) };
+  };
   const a = bite("alive"), b = bite("nobody"), x = rolled(a.r), [n] = told(a.r, PACK);
   assert.deepEqual([x.mode, x.why.length, x.rolls.length], ["dis", 1, 2]);
+  assert.ok(x.rolls[0] > x.rolls[1]);
+  const c = bite("alive", (d1, d2) => d1 < d2 && d1 > 1), d = bite("nobody", (d1, d2) => d1 < d2 && d1 > 1), y = rolled(c.r);
+  assert.ok(y.mode === "dis" && y.rolls[0] < y.rolls[1] && y.nat === y.rolls[0], "the first d20 is the one kept: the roll is the same by the rules");
+  assert.equal(told(c.r, PACK).length, 0, "so the DM is told of nothing");
+  assert.equal(JSON.stringify(c.r.events), JSON.stringify(d.r.events));
   assert.equal(JSON.stringify(x), JSON.stringify(rolled(b.r)));
   assert.equal(told(b.r, PACK).length, 0);
   assert.match(n.text, new RegExp(`^Biter's Bite against Tavin has Pack Tactics by the rules, because of Lurker, which the party does not know of: a normal roll\\. The engine rolled two d20s \\(${x.rolls[0]} and ${x.rolls[1]}\\) with Disadvantage, which that would have cancelled, leaving the first, ${x.rolls[0]}: the roll came to ${x.total} against Armor Class ${x.ac}, and with the first d20 it comes to ${x.total - Math.min(...x.rolls) + x.rolls[0]}\\.`));

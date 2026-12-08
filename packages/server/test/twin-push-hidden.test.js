@@ -90,8 +90,7 @@ const WAYS = {
     moved: "Tavin", at: "2,0", ends: "2,0", shared: true,
     setup(w) {
       field(w, [{ q: 5, r: 0 }, { q: 8, r: 3 }, { q: 8, r: 4 }, { q: 8, r: 5 }]);
-      w.state.entities.wizard.ac = 1;
-      w.state.settings.creatureCover = "off";                        // a creature on the line of an attack gives half cover, known or not (DEBT T226): the pull's line is the attack's
+      w.state.entities.wizard.ac = 1;                                // the creature on the pull's line is on the attack's line too: it gives no cover since #1462 (the table's `creatureCover` was off here until #1470)
       w.must({ type: "spawn", monster: "merrow", at: { q: 0, r: 0 }, name: "Merrow" });
     },
     fight: { center: { q: 2, r: 0 }, radius: 7 }, turn: (w) => byName(w, "Merrow").id, by: "dm",

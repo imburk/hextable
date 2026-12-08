@@ -3,10 +3,13 @@
 // than with it dead or gone (and the hit could go the other way). Now, where the party knows of the attacker or the target, such a creature gives none (engine/rolls.js `knownCover`), the roll is the one of the
 // same table with nobody there, and the DM alone is told that by the rules there was cover (a `manual`, `partial`, no die). Where the party knows of neither, the real state as before. Walls and objects, and
 // creatures the party knows of, give the cover they did.
+// #1470 (T231 (2)): the DM is told only where the cover could have changed the roll, so each table here is set so that it would have (`close`: tried on a copy, then the target's Armor Class is put at the
+// roll's total, or its Dexterity save 1 under the DC); the tests that asserted a note for any roll were changed to that, and the last tests hold the rolls it is not told for. T231 (1): a save from a point
+// is handed the caster.
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { apply, current } from "../src/engine.js";
-import { bestSave, knownCover, savingThrow } from "../src/engine/rolls.js";
+import { bestSave, coverMoot, knownCover, savingThrow } from "../src/engine/rolls.js";
 import { living } from "../src/engine/shared.js";
 import { newGame } from "../src/scenario.js";
 import { coverOf } from "../src/sight.js";
@@ -75,8 +78,17 @@ const WAYS = {
   },
 };
 // What a player is sent of the action, and what it left: the events as Pat is sent them, the Hit Points of the two, the order of the fight and the dice.
-function run(way, who, at = { q: 2, r: 0 }) {
-  const p = WAYS[way](who, at), before = real(p.s, p.from, p.to), r = apply(p.s, p.act, DM), s = p.s;
+// `close(p)`: the table is set so that the cover's 2 would have turned the roll. The action is tried on a copy; then the target's Armor Class is put at the roll's total (a hit by nothing, on a d20 that is
+// neither a 1 nor a 20), or its Dexterity save at 1 under the DC. `by` moves it: `close(p, 2)` is a hit by 2 or a save failed by 3, which the cover does not turn.
+function close(p, by = 0) {
+  const x = rolled(apply(structuredClone(p.s), p.act, DM)), t = p.s.entities[p.to];
+  assert.ok(x && (x.type === "save" || (x.nat > 1 && x.nat < 20)), "a roll the Armor Class decides");
+  if (x.type === "attack") t.ac = x.total - by; else t.saveBonus = { ...(t.saveBonus ?? {}), dex: x.dc - 1 - by - x.roll };
+}
+function run(way, who, at = { q: 2, r: 0 }, by = 0) {
+  const p = WAYS[way](who, at);
+  if (by !== null) close(p, by);
+  const before = real(p.s, p.from, p.to), r = apply(p.s, p.act, DM), s = p.s;
   const sent = JSON.stringify({ ok: r.ok, error: r.error ?? null, events: r.ok ? viewEvents(r.events, s, PAT) : null, hp: [s.entities[p.from]?.hp, s.entities[p.to]?.hp], order: s.encounter?.order.map((o) => o.id) ?? null, rng: s.rng });
   return { ...p, r, before, sent };
 }
@@ -183,7 +195,9 @@ test("under the light rule a goblin in the dark that the party cannot see gives 
     if (dark) dark.pos = { q: 2, r: 0, z: 0 };
     assert.ok(!unknown(s, g), "the party sees the goblin with the light");
     if (dark) assert.ok(unknown(s, dark), "and not the one in the dark");
-    const before = real(s, "fighter", g.id), r = apply(s, { type: "attack", actor: "fighter", attack: "javelin-thrown", target: g.id }, DM);
+    const act = { type: "attack", actor: "fighter", attack: "javelin-thrown", target: g.id };
+    close({ s, act, to: g.id });
+    const before = real(s, "fighter", g.id), r = apply(s, act, DM);
     assert.ok(r.ok, r.error);
     return { s, r, before, sent: JSON.stringify({ events: viewEvents(r.events, s, PAT), rng: s.rng }) };
   };
@@ -212,11 +226,12 @@ test("knownCover: from a point (an area's point of origin) a creature the party 
 });
 
 test("a Dexterity save judged from a point: rolled as with nobody there, and the DM is told once it is rolled", () => {
-  const save = (who) => {
+  const save = (who, more = 0) => {
     const s = field([{ q: 4, r: 0 }, ...FAR]);
     lurk(s, who, { q: 2, r: 0 });
-    const ev = [], sv = savingThrow(s, s.entities.wizard, "dex", 15, null, { q: 0, r: 0, z: 0 }, null, null, ev, null, false);
-    return { s, ev, sv };
+    const dc = savingThrow(structuredClone(s), s.entities.wizard, "dex", 15, null, null, null, null, null, null, false).total + 1 + more;      // failed by 1: the cover's 2 would have turned it
+    const ev = [], sv = savingThrow(s, s.entities.wizard, "dex", dc, null, { q: 0, r: 0, z: 0 }, null, null, ev, null, false);
+    return { s, ev, sv, dc };
   };
   const a = save("alive"), b = save("nobody");
   assert.equal(JSON.stringify(a.sv), JSON.stringify(b.sv));
@@ -225,7 +240,14 @@ test("a Dexterity save judged from a point: rolled as with nobody there, and the
   assert.equal(a.ev.length, 1);
   assert.equal(b.ev.length, 0);
   assert.equal(a.ev[0].partial, true);
-  assert.match(a.ev[0].text, new RegExp(`the total was ${a.sv.total} against DC 15, and with the cover it is ${a.sv.total + 2}\\.`));
+  assert.match(a.ev[0].text, new RegExp(`the total was ${a.sv.total} against DC ${a.dc}, and with the cover it is ${a.sv.total + 2}\\.`));
+  // #1470: a save that fails either way (by 3 or more), and one that succeeds, are not told of; the roll is the same as with nobody there.
+  for (const more of [1, 2, -1, -5]) {
+    const c = save("alive", more), d = save("nobody", more);
+    assert.equal(JSON.stringify(c.sv), JSON.stringify(d.sv));
+    assert.equal(c.ev.length, more === 1 ? 1 : 0, `failed by ${1 + more}`);
+    assert.equal(c.sv.success, more < 0);
+  }
 });
 
 test("bestSave: the ability a Shove's target saves with is chosen as with nobody there, and the DM is told where the cover would have made it Dexterity", () => {
