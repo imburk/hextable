@@ -8577,7 +8577,7 @@ export const monsters = [
         cast: {
           ability: "int",
           dc: 17,
-          spells: [
+          groups: [
             { spells: ["detect-magic", "detect-thoughts", "disguise-self", "invisibility", "light", "mage-armor", "mage-hand", "prestidigitation"], atWill: true },
             { spells: ["fly"], day: 2 },
             { spells: ["lightning-bolt"], day: 2, level: 7 },
@@ -8595,7 +8595,7 @@ export const monsters = [
         modifiers: [],
         cast: {
           ability: "int",
-          spells: [{ spells: ["misty-step"], day: 3 }]
+          groups: [{ spells: ["misty-step"], day: 3 }]
         },
         text: "Bonus Action, 3 a day: casts Misty Step with its Spellcasting ability. The engine casts it when the DM names it."
       },
@@ -8606,7 +8606,7 @@ export const monsters = [
         cast: {
           ability: "int",
           dc: 17,
-          spells: [{ spells: ["counterspell", "shield"], day: 3 }]
+          groups: [{ spells: ["counterspell", "shield"], day: 3 }]
         },
         text: "Reaction, 3 a day between them: casts Counterspell or Shield when that spell's trigger happens, with its Spellcasting ability. Taken by its standing instruction for each spell, as a hero's Reaction spells are."
       }

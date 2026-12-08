@@ -2423,10 +2423,10 @@ class MonsterReading extends Reading {
     if (isInt(c.attack)) this.num(`${at}.attack`, c.attack, 'to hit');
     const nums = [isInt(c.dc) ? `spell save DC ${c.dc}` : null, isInt(c.attack) ? `spell attack bonus +${c.attack}` : null].filter(Boolean);
     this.line(`It casts spells, with no spell slots, using ${ab ?? 'an unreadable ability'} as its spellcasting ability${nums.length ? ` (${nums.join(', ')})` : ''}. The engine works its DC and attack bonus out from that ability and its Proficiency Bonus, and the checker holds them equal to the numbers given. A cast by the DM need name only what is cast: the engine finds the group below that lists it.`, 1);
-    const gs = Array.isArray(c.spells) ? c.spells : [];
-    if (!gs.length) this.bad(`${at}.spells is not a list of groups.`);
+    const gs = Array.isArray(c.groups) ? c.groups : [];
+    if (!gs.length) this.bad(`${at}.groups is not a list of groups.`);
     gs.forEach((g, i) => {
-      const gat = `${at}.spells.${i}`;
+      const gat = `${at}.groups.${i}`;
       if (!isObj(g)) return this.bad(`${gat} is not a group of spells.`);
       this.odd(g, MONSTER_CAST_GROUP_KEYS, 'The group');
       const names = list((Array.isArray(g.spells) ? g.spells : []).slice(0, 12).map((x) => nameOf('spells', x)), 'and');

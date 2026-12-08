@@ -33,10 +33,10 @@ export function blockCasts(m) {
   let castAbil = null;
   for (const t of Array.isArray(m?.traits) ? m.traits : []) {
     const c = t?.cast;
-    if (!c || !Array.isArray(c.spells)) continue;
+    if (!c || !Array.isArray(c.groups)) continue;
     castAbil ??= c.ability;
     const ids = monsterCastIds(t);
-    c.spells.forEach((g, i) => feats.push({
+    c.groups.forEach((g, i) => feats.push({
       id: ids[i], name: t.name,
       freeCast: { spells: [...g.spells], ...(g.atWill ? { atWill: true } : {}), ...(g.level ? { level: g.level } : {}), ...(g.self ? { self: true } : {}) },
       ...(g.day ? { uses: { max: g.day, recharge: 'long' } } : {}),

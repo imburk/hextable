@@ -188,13 +188,13 @@ test("the linter holds a casting trait to its shape and to the stat block's numb
   assert.match(withTrait({ ...good, dc: 18 }).join("\n"), /cast.dc 18 is not 8 \+ Proficiency Bonus/);
   assert.match(withTrait({ ...good, attack: 10 }).join("\n"), /cast.attack 10/);
   assert.match(withTrait({ ...good, ability: "wis" }).join("\n"), /same spellcasting ability/);
-  assert.match(withTrait({ ...good, spells: [{ spells: ["no-such-spell"], day: 1 }] }).join("\n"), /"no-such-spell" is not a spell/);
-  assert.match(withTrait({ ...good, spells: [{ spells: ["fly"], day: 1, level: 2 }] }).join("\n"), /lower than the level of "fly"/);
-  assert.match(withTrait({ ...good, spells: [{ spells: ["light"], atWill: true, level: 3 }] }).join("\n"), /cantrip/);
-  assert.match(withTrait({ ...good, spells: [{ spells: ["fly"] }] }).join("\n"), /at will .* or so many a day/);
-  assert.match(withTrait({ ...good, spells: [{ spells: ["fly"], atWill: true, day: 2 }] }).join("\n"), /one of the two/);
-  assert.match(withTrait({ ability: "int", spells: [{ spells: ["lightning-bolt"], day: 1 }] }).join("\n"), /saving throw: give the stat block's spell save DC/);
-  assert.match(withTrait({ ...good, spells: [{ spells: ["fly"], day: 1 }, { spells: ["fly"], day: 2 }] }).join("\n"), /in two groups/);
+  assert.match(withTrait({ ...good, groups: [{ spells: ["no-such-spell"], day: 1 }] }).join("\n"), /"no-such-spell" is not a spell/);
+  assert.match(withTrait({ ...good, groups: [{ spells: ["fly"], day: 1, level: 2 }] }).join("\n"), /lower than the level of "fly"/);
+  assert.match(withTrait({ ...good, groups: [{ spells: ["light"], atWill: true, level: 3 }] }).join("\n"), /cantrip/);
+  assert.match(withTrait({ ...good, groups: [{ spells: ["fly"] }] }).join("\n"), /at will .* or so many a day/);
+  assert.match(withTrait({ ...good, groups: [{ spells: ["fly"], atWill: true, day: 2 }] }).join("\n"), /one of the two/);
+  assert.match(withTrait({ ability: "int", groups: [{ spells: ["lightning-bolt"], day: 1 }] }).join("\n"), /saving throw: give the stat block's spell save DC/);
+  assert.match(withTrait({ ...good, groups: [{ spells: ["fly"], day: 1 }, { spells: ["fly"], day: 2 }] }).join("\n"), /in two groups/);
   assert.match(withTrait({ ...good, slots: 3 }).join("\n"), /cast has no "slots"/);
 });
 
@@ -204,5 +204,5 @@ test("the reader says what the casting traits do, and the spells are the SRD's",
   assert.match(text, /Lightning Bolt/);
   assert.match(text, /level 7/);
   assert.match(text, /DC 17/);
-  for (const t of CONTENT.monsters.archmage.traits) for (const g of t.cast?.spells ?? []) for (const id of g.spells) assert.ok(SPELLS[id], id);
+  for (const t of CONTENT.monsters.archmage.traits) for (const g of t.cast?.groups ?? []) for (const id of g.spells) assert.ok(SPELLS[id], id);
 });
