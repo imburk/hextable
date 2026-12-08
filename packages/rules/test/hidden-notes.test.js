@@ -246,10 +246,15 @@ test("savingThrow from a point with the caster handed: where the party knows of 
     assert.equal(r.ev.length, 1);
     assert.match(r.ev[0].text, /^Mark has Half Cover by the rules: Lurker stands in the way/);
   }
-  // With no caster handed (a zone's own save), as before: none, whoever the target is.
+  // With no caster handed (a zone's own save, a hold whose caster is gone), the target alone is read (#1476, T248; before, none whoever the target was): the real state where the party does not know of it.
   const none = save(false, false, false);
-  assert.ok(!("cover" in none.sv));
-  assert.equal(none.ev.length, 1);
+  assert.equal(none.sv.cover, "half");
+  assert.equal(none.sv.success, true);
+  assert.equal(none.ev.length, 0);
+  const seen = save(false, true, false);
+  assert.ok(!("cover" in seen.sv) && !seen.sv.success, "a target the party knows of: no cover from a creature it does not know of");
+  assert.equal(seen.ev.length, 1);
+  assert.match(seen.ev[0].text, /^Mark has Half Cover by the rules: Lurker stands in the way/);
 });
 
 test("a hidden caster of an area is a creature like any other on the line from its point of origin: it gives a target the party knows of no cover", () => {

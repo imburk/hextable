@@ -1033,15 +1033,15 @@ export function bestType(s, t, types) {
 // the party does not know of (vision.js `unknown`, the view's own test) gives no cover: the `attack` event's `cover` and `ac`, a save's `cover` and total, and then the hit or the save itself, are those of the
 // same table with no such creature. Where it would have given cover by the rules, `lost` names it and the caller tells the DM alone (`coverNote`). Where the party knows of neither, the real state as before.
 // `by` is the creature that attacks or makes the effect. For a save judged from a point (an area's point of origin) it is the caster, handed beside the point (#1470, T231 (1): `savingThrow`'s `by`): it stands
-// somewhere else, so it is a creature like any other for the cover, and only decides whether the party knows of either end. Where a save from a point is handed no caster (a zone's own save), creatures the party
-// does not know of give no cover whoever the target is (the DM is told as for any other). Walls and objects are read as before: a creature in the way only ever makes no cover Half Cover, so any other answer
+// somewhere else, so it is a creature like any other for the cover, and only decides whether the party knows of either end. Where a save from a point is handed no caster (a zone's own save, or a hold whose
+// caster is no longer there), the target alone is read (#1476, T248): the real state where the party does not know of it, and otherwise no cover from such a creature. Walls and objects are read as before: a creature in the way only ever makes no cover Half Cover, so any other answer
 // is theirs and is given back untouched (as is Half Cover the walls give with nobody in the way), and the party's view is asked for only when a creature is what gave the cover. No die is drawn.
 export function knownCover(s, from, t, others, by = null) {
   const real = coverOf(s, from, t, others);
   if (real !== 'half' || coverOf(s, from, t) === real) return { cover: real, lost: null };
   return withPartyView(s, () => {
     const lurk = others.filter((o) => o.id !== from.id && o.id !== t.id && unknown(s, o));      // `from.id`: the attacker itself; a point has none, and the caster of an area is then one of the others
-    if (!lurk.length || (by && unknown(s, by) && unknown(s, t))) return { cover: real, lost: null };
+    if (!lurk.length || ((!by || unknown(s, by)) && unknown(s, t))) return { cover: real, lost: null };      // no `by`: a point with no caster, so the target alone decides (T248)
     const known = others.filter((o) => !lurk.includes(o)), cover = coverOf(s, from, t, known);
     if (cover === real) return { cover, lost: null };
     // Who gave it: each one that gives it standing alone among the creatures the party knows of; on squares, where every open line must be covered, it may take several together (the fewest that do).
