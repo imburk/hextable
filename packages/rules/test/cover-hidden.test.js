@@ -209,7 +209,7 @@ test("under the light rule a goblin in the dark that the party cannot see gives 
 });
 
 // `knownCover` itself (engine/rolls.js), where an action cannot reach it on this field: from a point, and what it names.
-test("knownCover: from a point (an area's point of origin) a creature the party does not know of gives none, whoever the target is; two on the line are both named", () => {
+test("knownCover: from a point (an area's point of origin) with no caster handed, a creature the party does not know of gives a target the party knows of none, and one it does not know of the real state (#1476, T248); two on the line are both named", () => {
   const s = field([{ q: -5, r: 0 }, ...FAR]), seen = goblin(s, "Seen", { q: 4, r: 0 }), hid = goblin(s, "Mark", { q: 4, r: -4 }, { hidden: true });
   lurk(s, "alive", { q: 2, r: 0 }); lurk(s, "alive", { q: 3, r: 0 }, "Other"); lurk(s, "alive", { q: 2, r: -2 }, "Third");
   const origin = { q: 0, r: 0, z: 0 };
@@ -219,8 +219,11 @@ test("knownCover: from a point (an area's point of origin) a creature the party 
   assert.deepEqual(a.lost.map((o) => o.name).sort(), ["Lurker", "Other"], "each one that gives the cover alone is named, and no other");
   assert.equal(coverOf(s, origin, hid, living(s)), "half");
   const b = knownCover(s, origin, hid, living(s));
-  assert.equal(b.cover, "none", "the engine is not told who made an effect that starts at a point");
-  assert.deepEqual(b.lost.map((o) => o.name), ["Third"]);
+  assert.deepEqual(b, { cover: "half", lost: null }, "no caster is handed, so the target alone is read: the party does not know of it, so the real state (before #1476: none, whoever the target was)");
+  // With a caster the party knows of handed, the party knows of one end: the hidden creature's cover is left out and named.
+  const c = knownCover(s, origin, hid, living(s), seen);
+  assert.equal(c.cover, "none");
+  assert.deepEqual(c.lost.map((o) => o.name), ["Third"]);
   // With nobody on the line, or only walls' answers, it is `coverOf`'s own.
   assert.deepEqual(knownCover(s, origin, s.entities.wizard, living(s)), { cover: "none", lost: null });
 });
