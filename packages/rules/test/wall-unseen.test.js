@@ -2,7 +2,7 @@
 // the panel it strikes (in darkness without Darkvision, behind something, in heavy obscurement) has Disadvantage, with the reason told ("target in darkness"). The panel is seen if the attacker sees it in any hex the struck
 // segment touches. Blinded is the condition's own Disadvantage (modifiers.js), not said twice. A light a creature the party does not know of carries is left out of the roll as the rest of what such a creature changes is
 // (the attacker the party knows of: `wallGlow`; one it does not know of: `wallLost`'s `odd`): the roll is the one of the table with nobody there, and the DM alone is told.
-// The twins are in packages/server/test/twin-wall-unseen.test.js.
+// The twins are in packages/server/test/twin-wall-strike.test.js.
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { apply } from "../src/engine.js";
