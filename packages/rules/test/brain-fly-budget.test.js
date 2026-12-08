@@ -62,8 +62,9 @@ test("the hovering sword of #1456's table: it flies 10 feet and keeps its action
 });
 
 test("from a height on the 5-foot lattice, a sword more than its Fly Speed away closes on the wizard over its turns and strikes it", () => {
-  // 13 hexes and 20 feet up from the wizard: 60 feet of flight to get beside it. (A monster that plays from its actions does not move after its Dash: that is its action's
-  // branch of the brain, not the budget; from #1456's 18 feet up it could not come down below 8 feet at all, which #1481 fixed: world.js. The first is DEBT T251 (2).)
+  // 13 hexes and 20 feet up from the wizard: 60 feet of flight to get beside it. (A monster that plays from its actions did not move after its Dash: that was its action's
+  // branch of the brain, not the budget, DEBT T251 (2); since #1482 it flies on with its Dash and is beside the wizard at the end of its first turn, brain-dash-moves.test.js.
+  // From #1456's 18 feet up it could not come down below 8 feet at all, which #1481 fixed: world.js.)
   const { s, wing } = table({ party: [{ q: -2, r: 0 }, { q: -12, r: 5 }, { q: -12, r: 6 }, { q: -11, r: 6 }], from: { q: 11, r: -1, z: 20 }, center: { q: 4, r: 0 }, radius: 8 });
   const wiz = s.entities.wizard, hp = wiz.hp;
   const first = play(s, wing.id);

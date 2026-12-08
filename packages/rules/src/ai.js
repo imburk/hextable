@@ -291,6 +291,11 @@ function withActions(s, e, foes, lim = {}) {
     if (area) return act(area.x, area.at.extra);
     return end;                                      // whatever is left cannot reach anyone: it is lost
   }
+  // What it attacks with: its weapon attacks, and the parts of its Multiattack.
+  const main = (list) => list.filter((x) => x.p.time === 'action');
+  const weapons = main(all).filter((x) => x.p.aim === 'creature' && (x.p.roll === 'melee' || x.p.roll === 'ranged'));
+  const multi = lim.noAttack ? null : e.actions.find((def) => def.multiattack);
+  const parts = multi ? main(all).filter((x) => actionProfile(multi).lists.some((l) => l.some((en) => (Array.isArray(en.action) ? en.action : [en.action]).includes(x.def.id)))) : null;
   // A Bonus Action (a gaze, a nimbus) when it would catch two or more; then the turn goes on.
   const quick = areas.find((z) => z.x.p.time === 'bonus' && z.at.n >= 2);
   if (quick) return act(quick.x, quick.at.extra);
@@ -305,9 +310,11 @@ function withActions(s, e, foes, lim = {}) {
       if (hit) return hit;
     }
     if (!blocked(s, e, 'action', 'dash') && meleeIn(plain) && moveLeft(s, e, b) < FT && !order.some((t) => plain.some((x) => x.p.roll === 'melee' && reaches(x, t)))) return { type: 'dash', actor: id };
-    return end;
+    // It Dashed this turn and has feet left (#1482, DEBT T251 (2)): it walks on toward its foes as it walks in before its action, and as `withAttacks` does, by the same test
+    // (a melee attack of its own that reaches nobody). Its turn ends when no move brings it nearer. Only in a turn with a Dash: a monster that has attacked, or breathed
+    // from where it stood, does not walk afterwards (playnotes-667.test.js, note 5).
+    return (b.dashes > 0 && ((parts && closeIn(parts)) || closeIn(weapons))) || end;
   }
-  const main = (list) => list.filter((x) => x.p.time === 'action');
   // Held, and nothing to hit from here: it gets out (escaping).
   const freed = escaping(s, e, order.some((t) => main(all).some((x) => x.p.aim === 'creature' && reaches(x, t))) || areas.some((z) => z.x.p.time === 'action'));
   if (freed) return freed;
@@ -315,10 +322,7 @@ function withActions(s, e, foes, lim = {}) {
   // A breath weapon or the like, when it would catch two or more.
   const big = areas.find((z) => z.x.p.time === 'action') ?? null;
   if (big?.at.n >= 2) return act(big.x, big.at.extra);
-  const weapons = main(all).filter((x) => x.p.aim === 'creature' && (x.p.roll === 'melee' || x.p.roll === 'ranged'));
-  const multi = lim.noAttack ? null : e.actions.find((def) => def.multiattack);
   if (multi) {
-    const parts = main(all).filter((x) => actionProfile(multi).lists.some((l) => l.some((en) => (Array.isArray(en.action) ? en.action : [en.action]).includes(x.def.id))));
     const mv = closeIn(parts);
     if (mv) return mv;
     if (strike(parts.filter((x) => x.p.aim === 'creature'))) return { type: 'act', actor: id, action: multi.id };
