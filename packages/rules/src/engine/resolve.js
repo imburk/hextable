@@ -21,7 +21,7 @@ import { canReact, instruction, reactionsOf } from '../reactions.js';
 import { conditionName, incapacitated, judge, modifiers, speedOf, warded } from '../modifiers.js';
 import { freeHitCasts, hitChoicesOf, hitInstruction } from '../hitchoices.js';
 import { ARENA_RADIUS, ask, fillMove, castAbilOf, current, FOUND, ownerOf, fail, hostile, inFight, living, mod, mountOf, riderOf, rollDice, rolledOf, RuleError, spellStats, steering, tellDM, together, up } from './shared.js';
-import { knownAt, plunge, circlesFor, cutWall, resize, sizeEnd, aloft, creatureType, carry, forcedStep, forcedStride, forcedSpaceNote, floorNote, passedOver, catchUp, riderLanding, fightPlace, followMasters, initiativeSort, joinEncounter, joinLead, lookAround, lowFloorNote, nearestFloorNote, objectShown, sideOf, tieOf, nearestFree, objectActor, objectName, objectStep, objectZ, sense, ownCount, reveal, rollInit, roomAt, showPlace, unfollow, unhide } from './world.js';
+import { knownAt, plunge, circlesFor, cutWall, resize, sizeEnd, aloft, creatureType, carry, forcedStep, forcedStride, forcedSpaceNote, floorNote, underFloorNote, passedOver, catchUp, riderLanding, fightPlace, followMasters, initiativeSort, joinEncounter, joinLead, lookAround, lowFloorNote, nearestFloorNote, objectShown, sideOf, tieOf, nearestFree, objectActor, objectName, objectStep, objectZ, sense, ownCount, reveal, rollInit, roomAt, showPlace, unfollow, unhide } from './world.js';
 import { acOf, attackTypes, bestSave, boundEffect, condition, grip, cure, deathSave, heal, kill, modifier, eachTurn, endSpell, arm, ward, command, confuse, imbue, bestType, recharge, renew, rerollSave, rescue, resistFailure, rollMode, savingThrow, settle, freeReaction, slotsFor, spellOffer, tempHp } from './rolls.js';
 import { abilityDrop, closeNote, coverMoot, coverNote, d20, died, flankers, inspireReroll, dispel, knownCover, onceRolled, packNote, realMode, revive, shine, sneakNote, sneakOwedNote, stabilise } from './rolls.js';       // `stabilize`, `light` and `dispel` steps (KIT)
 import { makeEntity, redrain, tryLand } from './sheets.js';
@@ -472,11 +472,13 @@ function upfall(s, t, f, ev) {
   const from = { ...t.pos }, z0 = from.z ?? 0, top = z.origin.z + (z.area.height ?? 100);
   const ceiling = surfaces(s.map, from).find((x) => x.z > z0 + HEADROOM - 1e-9), stop = ceiling ? Math.min(top, ceiling.z - HEADROOM) : top, struck = !!ceiling && ceiling.z - HEADROOM <= top;
   if (aloft(s, t)) note(`${t.name} is flying, and gravity has no hold on a flyer's own wings, but the engine carries it up with the rest. If it should hold its place, the DM undoes the cast for it or puts it back.`);
+  const known = struck && !unknown(s, t);                                    // as the step found it, before it rises (for `underFloorNote`; no die is drawn)
   if (stop > z0 + 1e-9) {
     t.pos = { q: from.q, r: from.r, z: stop };
     ev.push({ type: 'moved', id: t.id, path: [from, { ...t.pos }], forced: true });
     if (struck) fall(s, t, stop - z0, ev);
   }
+  if (struck) underFloorNote(s, ev, t, ceiling, from, known);                 // stopped under a floor players are not sent (#1516, DEBT T218 (3)): the DM alone is told; nothing moves differently
   if (!t.dead) fx.parts.push({ target: t.id, held: { q: t.pos.q, r: t.pos.r, z: t.pos.z ?? 0 } });
   lookAround(s, ev, [t]);
 }
@@ -885,7 +887,10 @@ function staysOn(s, r, ev) {
 // it would (revealed, unhidden), and the next space is chosen with it known. `prone`: it lands Prone (falling off);
 // otherwise it is set down on its feet (it no longer fits on its mount). False, with the DM told, if there is no space:
 // it stays on.
+// A rider the party knew of that is set down on a floor players are not sent (#1517, DEBT T268; the lead's ruling, V082, as T252's): where it is set down stays the real map's (it cannot fall through a
+// floor), and standing there it is unseen to the players as any creature on such a floor is; the DM alone is told (`floorNote`, `known`), naming it and where. Nothing moves differently, no die is drawn.
 function putOff(s, r, m, why, ev, prone, from = null) {
+  const known = r.side !== 'party' && !unknown(s, r);                    // as the party knew of it before it came off (no die is drawn)
   let spot = riderLanding(s, r, m, null, from);
   for (let n = 0; spot?.lurker && n < 50; n++) { reveal(s, spot.lurker, ev); unhide(s, spot.lurker, ev, 'found', r); spot = riderLanding(s, r, m, null, from); }
   // In the air (a flying mount) there is nothing within 5 ft to land on: it comes off where it is and falls, as from a
@@ -910,6 +915,7 @@ function putOff(s, r, m, why, ev, prone, from = null) {
   if (prone) { if (up(r)) condition(s, r, 'prone', ev); else r.cond.prone = {}; }
   entered(s, ev, KIT, zonesBefore);
   lookAround(s, ev, [r]);
+  floorNote(s, ev, r, prone ? `fell off ${m.name} and was set down, Prone,` : `could no longer ride ${m.name} and was set down`, known);
   return true;
 }
 // One creature of a pair teleports (SRD 5.2.1 "Teleportation", 34458-34461: "If you're touching another creature when

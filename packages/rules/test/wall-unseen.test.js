@@ -7,7 +7,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { apply } from "../src/engine.js";
 import { newGame } from "../src/scenario.js";
-import { view, viewEvents } from "../src/view.js";
+import { view, viewEvents, viewPrompt } from "../src/view.js";
 import { unknown } from "../src/vision.js";
 
 const DM = { role: "dm", userId: "dm" }, PAT = { role: "player", userId: "pat" };
@@ -243,4 +243,56 @@ for (const fight of [false, true]) test(`a hushed strike that destroys the panel
   const pat = viewEvents(r.events, s, PAT);
   assert.deepEqual(pat.filter((e) => e.type === "region"), [{ type: "region", region: "vault", name: "The vault" }], "players are sent the region");
   assert.deepEqual(pat.filter((e) => e.type === "effectEnd" || e.type === "attack" || e.type === "note"), [], "and nothing of the roll or of what it ended");
+});
+
+// ---- #1514 (DEBT T259 (2)): the question such a strike asks ----
+// Heroic Inspiration's reroll (rolls.js `inspireReroll`), for a creature the DM gave it with the instruction to ask, stops the strike to ask the DM. At a panel players are not sent the question is the DM's alone: it is marked
+// `hush` where it is asked (engine/hitspells.js `strikeWall`), and view-events.js `viewPrompt` sends no other player `waiting` for it. Nothing is skipped: it is asked, answered and the dice fall as they did. The twin is in
+// packages/server/test/twin-wall-strike.test.js.
+const inspired = (s, a, how = "ask") => { must(s, { type: "inspire", actor: a.id, on: true }); must(s, { type: "reactions", actor: a.id, set: { "heroic-inspiration": how } }); };
+const strikeAsk = (s, a) => { const r = apply(s, { type: "hitWall", actor: a.id, at: { x: 20, y: 1 }, attack: "shortbow" }, DM); assert.ok(r.ok, r.error); return r; };
+test("a lit archer with Heroic Inspiration (ask) strikes a panel in no hex the party is sent: the DM is asked, Pat is sent no waiting prompt, and the answer is taken as ever", () => {
+  const s = lone("light"), a = byName(s, "Archer");
+  inspired(s, a);
+  assert.ok(!unknown(s, a), "the party sees the archer");
+  strikeAsk(s, a);
+  assert.equal(s.pending?.ask.trigger, "reroll", "the strike stopped to ask");
+  assert.equal(s.pending.ask.hush, true, "and marked the question");
+  assert.equal(viewPrompt(s, DM).trigger, "reroll", "the DM is asked");
+  assert.equal(viewPrompt(s, DM).hush, true);
+  assert.equal(viewPrompt(s, PAT), null, "Pat is sent no waiting prompt");
+  assert.equal(view(s, PAT).prompt, null, "nor in the view");
+  assert.ok(!JSON.stringify(view(s, PAT)).includes("reroll"), "nor anything of the question");
+  const n = s.pending.n, r = must(s, { type: "react", prompt: n, take: s.pending.ask.options[0].reaction });
+  assert.equal(s.pending ?? null, null, "answered");
+  assert.ok(att(r).wall && att(r).nat !== undefined, "the roll was made");
+  assert.deepEqual(viewEvents(r.events, s, PAT), [], "players are sent nothing of the roll");
+  const none = lone("light"), b = byName(none, "Archer");
+  inspired(none, b);
+  strikeAsk(none, b);
+  must(none, { type: "react", prompt: none.pending.n, take: null });
+  assert.equal(none.entities[b.id].inspired, true, "declined: Heroic Inspiration is kept");
+});
+test("the same question at a panel the party is sent, and the party's own, tell Pat the table waits, as before", () => {
+  const s = lone("rooms"), a = byName(s, "Archer");
+  inspired(s, a);
+  strikeAsk(s, a);
+  assert.equal(s.pending.ask.trigger, "reroll");
+  assert.equal(s.pending.ask.hush, undefined, "not marked");
+  assert.deepEqual(viewPrompt(s, PAT), { waiting: true });
+  const mine = lone("light"), f = mine.entities.fighter;
+  inspired(mine, f);
+  const r = apply(mine, { type: "hitWall", actor: "fighter", at: { x: 20, y: 1 }, attack: "javelin-thrown" }, DM);
+  assert.ok(r.ok, r.error);
+  assert.equal(mine.pending?.ask.hush, undefined, "the party's own strike is not marked");
+});
+test("the creature case is unchanged: a lit archer's Heroic Inspiration question at a creature the party sees tells Pat the table waits; at one it does not know of, nothing", () => {
+  const s = lone("light"), a = byName(s, "Archer");
+  inspired(s, a);
+  must(s, { type: "place", actor: "fighter", to: { q: 2, r: 0 } });
+  const r = apply(s, { type: "attack", actor: a.id, target: "fighter", attack: "shortbow" }, DM);
+  assert.ok(r.ok, r.error);
+  assert.equal(s.pending?.ask.trigger, "reroll");
+  assert.equal(s.pending.ask.hush, undefined);
+  assert.deepEqual(viewPrompt(s, PAT), { waiting: true });
 });

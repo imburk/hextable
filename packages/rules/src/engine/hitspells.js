@@ -108,11 +108,12 @@ export function weaponRoll(s, e, atk, crit, notes) {
 // rest lowers `hp`, and 0 removes the wall by the map's own `unwall` edit. Any other wall has no Armor Class to roll against: the roll and the damage are made and told, the DM judges
 // it (`manual`), and the map is not changed. `more`: damage the attack deals besides `atk.damage`, [{ damage, type }]; `left`: what of the attack the engine did not apply (text for the DM).
 export function strikeWall(s, e, atk0, picked, ev, opts = {}) {
-  const from = ev.length, out = strikeAt(s, e, atk0, picked, ev, opts);
-  wallHush(s, e, picked, ev, from);
+  const from = ev.length, hush = wallHushed(s, e, picked), out = strikeAt(s, e, atk0, picked, ev, { ...opts, hush });
+  if (hush) wallHush(e, ev, from);
   return out;
 }
-function strikeAt(s, e, atk0, picked, ev, { more = [], left = [] } = {}) {
+// `hush`: the strike is one players are told nothing of (`wallHushed`), so the question it asks (Heroic Inspiration's reroll) is the DM's alone as well (#1514, DEBT T259 (2)).
+function strikeAt(s, e, atk0, picked, ev, { more = [], left = [], hush = false } = {}) {
   const w = picked.wall, panel = !!w && Number.isInteger(w.hp) && Number.isInteger(w.ac) && w.hp > 0;
   const stand = wallActor(panel ? w : { hp: 0, maxHp: 0, ac: undefined }, e.pos);
   endWards(s, ev, e.id, `${e.name} made an attack roll`);
@@ -152,7 +153,7 @@ function strikeAt(s, e, atk0, picked, ev, { more = [], left = [] } = {}) {
   let hit = panel ? !miss && nat !== 1 && (critRoll || nat + bonus >= w.ac) : undefined, lift = null, rerolled = false;
   // Heroic Inspiration (#1319), as `rollToHit` offers it: before a die is added. A wall with no Armor Class has nothing to miss, so `always` leaves its roll.
   if (e.inspired && !miss) {
-    const h = inspireReroll(s, e, ev, { kind: 'attack', r: [r1, r2], mode, total: nat + bonus, fails: panel && !hit, luck });
+    const h = inspireReroll(s, e, ev, { kind: 'attack', r: [r1, r2], mode, total: nat + bonus, fails: panel && !hit, luck, hush });
     if (h) {
       [r1, r2] = h.r; nat = pick(); rerolled = true;
       critRoll = nat === 20 || (!atk.spell && e.critOn && nat >= e.critOn);
@@ -224,10 +225,13 @@ function strikeAt(s, e, atk0, picked, ev, { more = [], left = [] } = {}) {
 // actor for `unseen` to catch, and its words say the roll was made ("Archer made an attack roll"), so these are the DM's alone (`hush`, which view-events.js sends no player), as what a secret save spent is (engine/dm.js
 // `save`). `endPart` pushes other types for parts no ward or `acts` part of the SRD holds (`maxHp`, `form`, `size`): not listed, so told as before.
 const HUSHED = new Set(['effectEnd', 'condEnd', 'inspired']);
-function wallHush(s, e, picked, ev, from) {
-  if (e.side === 'party' || e.object || !s.map || !e.pos || !picked.seg) return;
+// Whether a strike is one players are told nothing of, read before the roll is made (#1514): the question the roll asks (`inspireReroll`, with `hush`) is marked with it, as the events are after it (`wallHush`).
+function wallHushed(s, e, picked) {
+  if (e.side === 'party' || e.object || !s.map || !e.pos || !picked.seg) return false;
   const rule = sightRule(s);
-  if (wallPlaces(s, e, picked).some((h) => tileSent(s, picked.level, h, rule))) return;
+  return !wallPlaces(s, e, picked).some((h) => tileSent(s, picked.level, h, rule));
+}
+function wallHush(e, ev, from) {
   let roll = true;                                                                   // up to the map's change (`mapEdit`, a destroyed panel): what follows it is the fall's, not the roll's
   for (const x of ev.slice(from)) {
     if (x.type === 'mapEdit') roll = false;
