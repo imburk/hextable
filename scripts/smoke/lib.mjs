@@ -88,7 +88,7 @@ export const waitShown = (page, sel, on = true, timeout = 5000) =>
 export async function open(page, url, { grid = 'hex' } = {}) {
   if (grid) await page.context().addInitScript(([k, g]) => { try { if (localStorage.getItem(k) === null) localStorage.setItem(k, g); } catch { /* storage unavailable */ } }, ['hextable.valleyGrid', grid]);
   await page.goto(url);
-  await waitShown(page, '#lobby');
+  await waitShown(page, '#lobby', true, 15000);                         // a page just loaded in a cold context on a busy runner: the 5 s of the other waits ran out (#1485)
 }
 // The action groups (M4: the dock is gone; the rows are the groups of the Character screen, one section open at a time, docs/specs/one-token-menu.md Decision 4).
 // `panelTab(page, id)` opens the menu on the selected character's screen, opens the group that holds what the old tab `id` held, and waits until its rows are on screen.

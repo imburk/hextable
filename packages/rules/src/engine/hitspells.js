@@ -9,7 +9,8 @@ import { incapacitatedBy, judge, modifiers, untrainedGear } from '../modifiers.j
 import { fitsHit, freeHitCasts } from '../hitchoices.js';
 import { blocked, fail, rollDice, together } from './shared.js';
 import { editMap, wallActor, unhide } from './world.js';
-import { dealt, bestType, rescue, slotsFor, underwaterWeapon, grantNow, d20, inspireReroll, closeFoes, closeNote } from './rolls.js';
+import { dealt, bestType, rescue, slotsFor, underwaterWeapon, grantNow, d20, inspireReroll, closeFoes, closeNote, packNote, realMode } from './rolls.js';
+import { unknown, withPartyView } from '../vision.js';
 import { armed, extrasOf } from '../imbue.js';
 import { heavyWeak, isUnarmed } from '../weapons.js';
 
@@ -113,10 +114,13 @@ export function strikeWall(s, e, atk0, picked, ev, { more = [], left = [] } = {}
     return { hit: false, crit: false };
   }
   const ranged = atk.type === 'ranged', sit = { attacker: e, target: stand, ranged, spell: !!atk.spell, opportunity: false, ...(atk.abil ? { str: atk.abil === 'str', ability: atk.abil } : atk.spell ? { str: false } : {}) };
-  const mine = modifiers(s, e, 'attack.roll', sit, 'attacker'), adv = [...mine.advantage], dis = [...mine.disadvantage];
+  // An attacker the party does not know of (in the dark under `light`, hidden by the DM, hiding) rolls as if the other creatures the party does not know of were not there, as at a creature the party knows of (#1487,
+  // DEBT T253 (5); resolve.js `rollAlone`): a wall is a thing of the map, known to the party, so the read of the real state (one d20 for two, a creature beside the archer) is not made. `alone` is what they give by the rules.
+  const lurk = wallLurkers(s, e), view = lurk ? wallWithout(s, lurk, []) : s, alone = lurk ? wallLost(s, e, sit, ranged, lurk) : null;
+  const mine = modifiers(view, e, 'attack.roll', sit, 'attacker'), adv = [...mine.advantage], dis = [...mine.disadvantage];
   if (ranged && picked.feet > atk.range[0]) dis.push('long range');
   let close = null;                                                                  // the creatures the party does not know of that would have given it by the rules (rolls.js `closeFoes`)
-  if (ranged) { const c = closeFoes(s, e); if (c.close) dis.push('enemy within 5 ft'); close = c.lost; }
+  if (ranged) { const c = closeFoes(view, e); if (c.close) dis.push('enemy within 5 ft'); close = lurk ? (c.close ? null : alone.close) : c.lost; }
   // Underwater Combat (rolls.js `underwaterWeapon`): judged by the attacker alone; a wall is under nothing.
   const water = underwaterWeapon(s, e, atk, picked.feet / FT, false), miss = water.miss;
   if (water.dis) dis.push(water.dis);
@@ -150,7 +154,12 @@ export function strikeWall(s, e, atk0, picked, ev, { more = [], left = [] } = {}
     dice: [...d20Faces(r1, r2, nat), ...extra.dice], bonus: atk.bonus + mine.add });
   // Only where the Disadvantage could have changed the roll (#1472, T242 (1); rolls.js `coverMoot` says what `open` is): a miss of a panel stays one. A wall with no Armor Class has no miss: the DM judges every roll at it.
   const open = { cannot: !!miss, spent: rerolled || !!lift, landed: panel ? !!hit : true, crit: !!critRoll, reads: !!atk.bonusOnAdv };
-  if (close) closeNote(ev, e, atk, close, { mode, adv, rolls: r2 ? [r1, r2] : [r1], total, against: panel ? `Armor Class ${w.ac}` : 'a wall with no Armor Class', open });
+  const noted = { mode, rolls: r2 ? [r1, r2] : [r1], total, against: panel ? `Armor Class ${w.ac}` : 'a wall with no Armor Class', open }, hidden = alone?.hidden ?? null;
+  if (hidden && close?.length) packNote(ev, e, stand, atk, hidden, realMode(adv, dis, hidden, close), { ...noted, close });
+  else {
+    if (close) closeNote(ev, e, atk, close, { ...noted, adv });
+    if (hidden) packNote(ev, e, stand, atk, hidden, realMode(adv, dis, hidden), noted);
+  }
   useUp(s, ev, mine.used);
   endActs(s, ev, e.id, `${e.name} made an attack roll`);
   if (s.encounter) s.encounter.flags[`attacked:${e.id}`] = true;
@@ -181,6 +190,35 @@ export function strikeWall(s, e, atk0, picked, ev, { more = [], left = [] } = {}
   if (left.length) ev.push({ type: 'manual', actor: e.id, name: atk.name, partial: true, text: left.join(' ') });
   if (hp <= 0) editMap(s, [{ op: 'unwall', id: w.id }], ev, { footing: false });
   return { hit, crit };
+}
+// The creatures an attacker the party does not know of would count for a strike at a wall, as the party does not know of them (#1487, DEBT T253 (5)): every other creature the party does not know of, but for what rides
+// or is ridden by the attacker. Null where the party knows of the attacker (its own included: the lent test of modifiers.js and `closeFoes` already leave them out) or there are none.
+function wallLurkers(s, e) {
+  if (e.object || e.side === 'party' || !s.map || !e.id || !Object.hasOwn(s.entities, e.id)) return null;
+  return withPartyView(s, () => {
+    if (!unknown(s, e)) return null;
+    const tied = new Set([e.id, e.riding?.on, e.rider]);
+    const out = Object.values(s.entities).filter((o) => !o.object && !tied.has(o.id) && unknown(s, o));
+    return out.length ? out : null;
+  });
+}
+// The state with the creatures the party does not know of left out, but for `keep`. A shallow copy: nothing in `s` is changed.
+const wallWithout = (s, lurk, keep) => ({ ...s, entities: Object.fromEntries(Object.entries(s.entities).filter(([, o]) => !lurk.includes(o) || keep.includes(o))) });
+const wallBeyond = (all, own) => { const left = [...own]; return all.filter((r) => { const i = left.indexOf(r); if (i >= 0) { left.splice(i, 1); return false; } return true; }); };
+// What those creatures give a strike at a wall by the rules, worked out beside the roll on the real state (no die is drawn): `hidden` is the Advantage and Disadvantage they would add ({ adv, dis, by }, as `packNote` takes it)
+// and `close` the ones that would give Ranged Attacks in Close Combat, each put back alone to say who. Null where they give nothing. A reason they would take away (a light one carries) is not told (DEBT T255).
+function wallLost(s, e, sit, ranged, lurk) {
+  const read = (keep) => { const v = wallWithout(s, lurk, keep), m = modifiers(v, e, 'attack.roll', sit, 'attacker'); return { adv: m.advantage, dis: m.disadvantage, close: ranged && closeFoes(v, e).close }; };
+  const own = read([]), all = read(lurk);
+  const more = { adv: wallBeyond(all.adv, own.adv), dis: wallBeyond(all.dis, own.dis) }, nearer = all.close && !own.close;
+  if (!more.adv.length && !more.dis.length && !nearer) return { hidden: null, close: null };
+  const by = [], near = [];
+  for (const o of lurk) {
+    const x = read([o]);
+    if (nearer && x.close) near.push(o);
+    if (wallBeyond(x.adv, own.adv).length || wallBeyond(x.dis, own.dis).length) by.push(o);
+  }
+  return { hidden: more.adv.length || more.dis.length ? { ...more, by: by.length ? by : lurk } : null, close: nearer ? (near.length ? near : lurk) : null };
 }
 // A creature's action has no save DC of its own (a spell has the caster's): a condition or a modifier it puts on that ends on a
 // repeated save is rolled against the entry's `ends.dc` if it has one, else the DC of the save that put it on (the SRD's "repeats

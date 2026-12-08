@@ -10,7 +10,7 @@ import { srcOf } from '../homebrew.js';
 import { begin, chooseDamageType, CUBE_AIM_MAX, durationAt, run, scaleSteps, sharedRolls, turnSteps, walk as walkSteps } from '../effects.js';
 import { breakConcentration, concentrationCheck, confusedNow, concentrationLost, damaged, effectsOf, endActs, endEffect, endWards, holds, ON, ROUND, roundStarted, startEffect, turnEnded, turnKey, turnStarted, useUp } from '../durations.js';
 import { apart, footprint, FT, ground, hasColumn, landing, overlapAt, paired, sentTile, sentUnder, shown, STEP_MAX, submerged, surfaces, under, unseenCreature, HEADROOM, WALL_HEIGHT } from '../space.js';
-import { knownAs, objectKnown, seenName, sightRule, unknown } from '../vision.js';
+import { knownAs, objectKnown, seenName, sightRule, unknown, withPartyView } from '../vision.js';
 import { silentAll } from '../terrain.js';
 import { entered, flushZones, freeLeavers, snapshot, stepped, turnInZones } from '../zones.js';
 import { canSee, COVER, coverOf, hiddenFrom } from '../sight.js';
@@ -23,7 +23,7 @@ import { freeHitCasts, hitChoicesOf, hitInstruction } from '../hitchoices.js';
 import { ARENA_RADIUS, ask, fillMove, castAbilOf, current, FOUND, ownerOf, fail, hostile, inFight, living, mod, mountOf, riderOf, rollDice, rolledOf, RuleError, spellStats, steering, tellDM, together, up } from './shared.js';
 import { knownAt, plunge, circlesFor, cutWall, resize, sizeEnd, aloft, creatureType, carry, forcedStep, forcedStride, forcedSpaceNote, passedOver, catchUp, riderLanding, fightPlace, followMasters, initiativeSort, joinEncounter, joinLead, lookAround, lowFloorNote, objectShown, sideOf, tieOf, nearestFree, objectActor, objectName, objectStep, objectZ, sense, ownCount, reveal, rollInit, roomAt, showPlace, unfollow, unhide } from './world.js';
 import { acOf, attackTypes, bestSave, boundEffect, condition, grip, cure, deathSave, heal, kill, modifier, eachTurn, endSpell, arm, ward, command, confuse, imbue, bestType, recharge, renew, rerollSave, rescue, resistFailure, rollMode, savingThrow, settle, freeReaction, slotsFor, spellOffer, tempHp } from './rolls.js';
-import { abilityDrop, closeNote, coverMoot, coverNote, d20, died, flankers, inspireReroll, dispel, knownCover, packNote, realMode, revive, shine, sneakNote, sneakOwedNote, stabilise } from './rolls.js';       // `stabilize`, `light` and `dispel` steps (KIT)
+import { abilityDrop, closeNote, coverMoot, coverNote, d20, died, flankers, inspireReroll, dispel, knownCover, onceRolled, packNote, realMode, revive, shine, sneakNote, sneakOwedNote, stabilise } from './rolls.js';       // `stabilize`, `light` and `dispel` steps (KIT)
 import { makeEntity, redrain, tryLand } from './sheets.js';
 import { armed, weaponKey } from '../imbue.js';
 import { handsFull, heavyWeak, isUnarmed, steadiest } from '../weapons.js';
@@ -248,7 +248,13 @@ function push(s, t, feet, dir, from, ev, blind) {
     const best = forcedStep(s, t, from, sign, left, odd, blind);
     if (!best.h) { if (best.why === 'aloft') why = 'aloft'; else if (best.why === 'wind') { why = 'wind'; wind = best; } break; }
     // The save is made once a step is found (the effect is about to move it).
-    if (rider && !asked) { asked = true; if (!staysOn(s, rider, ev)) { fallen = rider; rider = null; } }
+    if (rider && !asked) {
+      asked = true;
+      // A mount the party knows of that carries a rider it does not know of (#1487, DEBT T254): with no rider there nothing would be rolled, so the save to stay on is not rolled either, and the rider is carried along.
+      // The DM alone is told that by the rules it saves or falls off (`hiddenRider`, `pushNote`). The other way about (a rider the party sees on a mount it does not know of) is left as it was: DEBT T255 (2).
+      if (hiddenRider(s, rider, t)) pushNote(rider, t, feet, dir, ev);
+      else if (!staysOn(s, rider, ev)) { fallen = rider; rider = null; }
+    }
     if (square) { const d = G.beside(t.pos, best.h).length > 0; left -= forcedStride(s, t.pos, best.h, odd); if (d) odd = !odd; }
     const zonesBefore = snapshot(s);
     t.pos = best.h; path.push(best.h);
@@ -732,7 +738,7 @@ export function finishTurn(s, e, ev, pick = undefined) {
   delete e.cond.disengaged;
   // Stealth Attack: still hidden after its attack only if it ends the turn behind Three-Quarters or
   // Total Cover from every enemy that is up.
-  if (s.encounter.flags[`stealth:${e.id}`] && e.hiding && living(s).some((o) => up(o) && hostile(o, e) && !['threeQuarters', 'total'].includes(coverOf(s, o, e)))) unhide(s, e, ev, 'attack');
+  if (s.encounter.flags[`stealth:${e.id}`] && e.hiding) stealthEnds(s, e, ev);
   if (can.length) {
     const c = pick ?? (can.length === 1 ? can[0] : null);
     if (c) { ev.push({ type: 'std', id: e.id, action: sc.name }); cure(s, e, [c], ev); }
@@ -748,6 +754,19 @@ export function finishTurn(s, e, ev, pick = undefined) {
   turnEnded(s, ev, e, KIT);
   if (m && s.encounter && Object.hasOwn(s.entities, m.id)) turnEnded(s, ev, m, KIT);
   return !!s.encounter;
+}
+
+// Stealth Attack's test at the end of the turn (#1486, DEBT T253 (2)). For a creature the party knows of but for its hiding (rolls.js `onceRolled`; the party's own included), an enemy the party does not
+// know of is left out, as with nobody there: players are sent its hiding ended only where a creature they know of ends it. Where only such creatures would end it by the rules, the DM alone is told (`manual`,
+// partial, no dice). A creature the party does not know of even without its hiding is read on the real state, as before.
+function stealthEnds(s, e, ev) {
+  const open = living(s).filter((o) => up(o) && hostile(o, e) && !['threeQuarters', 'total'].includes(coverOf(s, o, e)));
+  if (!open.length) return;
+  const lurk = withPartyView(s, () => (onceRolled(s, e) ? [] : open.filter((o) => unknown(s, o))));
+  if (lurk.length < open.length) { unhide(s, e, ev, 'attack'); return; }
+  const one = lurk.length === 1, names = lurk.map((o) => o.name).join(' and ');
+  ev.push({ type: 'manual', actor: e.id, name: 'Stealth Attack', partial: true,
+    text: `${e.name} ends its turn without Three-Quarters or Total Cover from ${names}, which the party does not know of: by the rules its Stealth Attack ends its hiding. The engine left ${e.name} hidden as if ${one ? 'that creature were' : 'they were'} not there, so the players learn nothing; the DM ends the hiding if it should end.` });
 }
 
 // ---------- riding (docs/specs/companions.md, Decision 8; stage C6a) ----------
@@ -939,9 +958,26 @@ export function settleRide(s, e, ev) {
   const now = `${e.cond?.prone ? 'r' : ''}${m.cond?.prone ? 'm' : ''}`, had = e.riding.told === true ? 'rm' : typeof e.riding.told === 'string' ? e.riding.told : '';
   if ([...now].some((c) => !had.includes(c))) {
     e.riding.told = now;
-    if (!staysOn(s, e, ev)) putOff(s, e, m, 'prone', ev, true);
+    if (hiddenMount(s, e, m)) rideNote(e, m, now, ev);
+    else if (!staysOn(s, e, ev)) putOff(s, e, m, 'prone', ev, true);
   } else if (!now && e.riding.told !== undefined) delete e.riding.told;
   else if (now && e.riding.told !== true && now !== had) e.riding.told = now;
+}
+
+// A rider the party knows of on a mount it does not know of (#1486, DEBT T253 (1)): with no mount there nothing would be rolled, so the save to stay on is not rolled either, and the rider stays on.
+// The DM alone is told that by the rules it saves or falls off (`manual`, partial, no dice); players are sent neither the `save` nor the fall.
+const hiddenMount = (s, e, m) => withPartyView(s, () => !unknown(s, e) && unknown(s, m));
+// The mount the party knows of and a rider on it that it does not (#1487, DEBT T254): the forced move of the mount (`push`) rolls the rider's save to stay on for a creature players cannot see, which moves the table's dice
+// and, on a failure, puts the rider off beside the mount. Nothing is rolled instead and the rider is carried along; the DM alone is told (`manual`, partial, no dice).
+const hiddenRider = (s, r, m) => withPartyView(s, () => unknown(s, r) && !unknown(s, m));
+function pushNote(r, m, feet, dir, ev) {
+  ev.push({ type: 'manual', actor: r.id, name: 'Mounted combat', partial: true,
+    text: `${m.name} is ${dir === 'toward' ? 'pulled' : 'pushed'} ${feet} ft while ${r.name} rides it, which the party does not know of: by the rules ${r.name} makes a DC 10 Dexterity saving throw first, and on a failure falls off, landing Prone in an unoccupied space within 5 feet of where ${m.name} stood. The engine rolled nothing and carried ${r.name} along, as if ${r.name} were not there, so the players learn nothing; the DM rolls the save and moves ${r.name} off if it fails.` });
+}
+function rideNote(e, m, now, ev) {
+  const who = now === 'm' ? m.name : now === 'r' ? e.name : `${e.name} and ${m.name}`;
+  ev.push({ type: 'manual', actor: e.id, name: 'Mounted combat', partial: true,
+    text: `${who} ${now === 'rm' ? 'are' : 'is'} knocked Prone while ${e.name} rides ${m.name}, which the party does not know of: by the rules ${e.name} makes a DC 10 Dexterity saving throw or falls off, landing Prone in an unoccupied space within 5 feet of ${m.name}. The engine rolled nothing and left ${e.name} on, as if ${m.name} were not there, so the players learn nothing; the DM rolls the save and moves ${e.name} off if it fails.` });
 }
 
 // ---------- stepping away (docs/specs/table-ui.md, "E20: stepping away") ----------
@@ -1214,6 +1250,56 @@ function relentlessSave(s, t, ev) {
 // Heavy lives in weapons.js (the AI asks it too); re-exported here for the importers that had it from this module.
 export { heavyWeak };
 
+// ---------- the roll of an attacker the party does not know of (#1483, DEBT T249 (1)) ----------
+// Where the party knows of the attacker, a creature it does not know of is not counted for the roll (rolls.js: `closeFoes`, the test lent to modifiers.js, `knownCover`). An attacker the party does not know of
+// for another reason than the Hide action (out of everyone's sight under `los` or `light`: in the dark, behind a wall) rolled on the real state, also against a target the party knows of: players are not sent
+// its `attack` event, but a second such creature changed how many d20s were drawn (an archer in the dark shooting the party's wizard, with a creature beside the archer: one die for two; a wolf out of sight
+// biting a creature the party sees, with a second wolf beside it: two for one), so every roll after it, and whether the target was hit. Now such a roll is read from the state with the other creatures the
+// party does not know of left out (`lurkersFor` says which; the attacker, the target, a familiar that delivers the touch and what rides or carries either stay): the roll, its dice and its `attack` event are
+// those of the same table with none of them there. What they give by the rules is worked out beside it, on the real state, and the DM alone is told where it could have changed the roll, with the notes a
+// known attacker's roll gets (`closeNote`, `packNote`: `close` and `hidden` are handed back as `rollMode` hands them); where the creatures take a reason away instead (`odd`), with a note of its own.
+// Where the party does not know of the target either, the real state as before; an attacker unknown only because it took the Hide action is rolls.js `onceRolled`'s. No die is drawn here, and the state is
+// not changed: the copies are shallow, and are made only where such a creature is on the table.
+const MODE_WORDS = { adv: 'Advantage', dis: 'Disadvantage', normal: 'a normal roll' };
+const CLOSE = 'enemy within 5 ft';
+const beyond = (all, own) => { const left = [...own]; return all.filter((r) => { const i = left.indexOf(r); if (i >= 0) { left.splice(i, 1); return false; } return true; }); };
+function lurkersFor(s, e, t, v) {
+  if (e.object || t.object || e.side === 'party' || !s.map || !e.id || !Object.hasOwn(s.entities, e.id)) return null;
+  return withPartyView(s, () => {
+    if (!unknown(s, e) || unknown(s, t)) return null;
+    const tied = new Set([e.id, t.id, v?.id, e.riding?.on, e.rider, t.riding?.on, t.rider]);
+    const out = Object.values(s.entities).filter((o) => !o.object && !tied.has(o.id) && unknown(s, o));
+    if (!out.length) return null;
+    if (e.hiding) { const { hiding, ...shown_ } = e; if (!unknown({ ...s, entities: { ...s.entities, [e.id]: shown_ } }, shown_)) return null; }      // hiding, and known but for that: `onceRolled` (rolls.js) reads its roll
+    return out;
+  });
+}
+// Sneak Attack's ally beside the target, for such a roll: the creatures left out of it are not counted (rolls.js `flankers` counts every creature for an attacker the party does not know of), and where one
+// of them would have given Sneak Attack it is handed back as `lost`, as for a known attacker, for the DM's note (`sneakNote`).
+function flankAlone(s, e, t, lurk) {
+  const known = flankers(s, e, t, living(s).filter((o) => !lurk.includes(o)));
+  if (known.flank) return known;
+  const lost = lurk.filter((o) => flankers(s, e, t, living(s).filter((x) => x === o)).flank);
+  return { flank: false, lost: lost.length ? lost : null };
+}
+function rollAlone(s, lurk, from, t, atk) {
+  const gone = new Set(lurk), without = (keep) => ({ ...s, entities: Object.fromEntries(Object.entries(s.entities).filter(([, o]) => o === keep || !gone.has(o))) });
+  const m = rollMode(without(null), from, t, atk), all = rollMode(s, from, t, atk);
+  const more = (r) => ({ adv: beyond(r.adv, m.adv), dis: beyond(r.dis, m.dis) }), d = more(all);
+  if (beyond(m.adv, all.adv).length || beyond(m.dis, all.dis).length) return { ...m, odd: { adv: all.adv, dis: all.dis, own: { adv: m.adv, dis: m.dis }, by: lurk.filter((o) => !o.dead || o.light) } };      // they take a reason away (a light one of them carries)
+  if (!d.adv.length && !d.dis.length) return m;
+  // Who gave it: each one that gives something of it put back alone; where it takes several together, all of them.
+  const by = [], near = [];
+  for (const o of lurk) {
+    const x = more(rollMode(without(o), from, t, atk));
+    if (x.dis.includes(CLOSE)) near.push(o);
+    if (x.adv.length || x.dis.some((r) => r !== CLOSE)) by.push(o);
+  }
+  const close = d.dis.includes(CLOSE) ? (near.length ? near : lurk) : null;
+  if (close) d.dis.splice(d.dis.indexOf(CLOSE), 1);
+  return { ...m, close, hidden: d.adv.length || d.dis.length ? { ...d, by: by.length ? by : lurk } : null };
+}
+
 // The d20 part of an attack: roll, compare with Armor Class, record it. Returns { hit, crit, mode }.
 // `forgo`: the attacker gives up any Advantage on this roll (Brutal Strike).
 // `keepHidden`: the attack does not end its hiding yet (Stealth Attack; resolveAttack decides).
@@ -1229,7 +1315,9 @@ function rollToHit(s, e, t, atk, ev, extra = {}, { forgo = false, keepHidden = f
   }
   const v = typeof atk.via === 'string' && Object.hasOwn(s.entities, atk.via) ? s.entities[atk.via] : null;
   const from = v ? { ...e, pos: v.pos, size: v.size } : e;
-  let { mode, adv, dis, miss, add, dice, crit: sureCrit, used, close, hidden } = rollMode(s, from, t, extra.opportunity ? { ...atk, opportunity: true } : atk);
+  // An attacker the party does not know of, against a target it knows of, rolls as if the other creatures the party does not know of were not there (#1483, DEBT T249 (1); `lurkersFor`, `rollAlone` below).
+  const asRolled = extra.opportunity ? { ...atk, opportunity: true } : atk, lurk = lurkersFor(s, e, t, v);
+  let { mode, adv, dis, miss, add, dice, crit: sureCrit, used, close, hidden, odd = null } = lurk ? rollAlone(s, lurk, from, t, asRolled) : rollMode(s, from, t, asRolled);
   // SRD "Weapon Mastery": a weapon the wielder lacks proficiency with gives no mastery property. The engine applies no mastery property to any
   // weapon (DEBT T60), so there is nothing to withhold; a holder of the feature is told once a fight, so the DM does not apply it by hand.
   if (atk.untrained && e.feats?.some((f) => f.id === 'weapon-mastery') && CONTENT.weapons[atk.weapon]?.mastery && s.encounter && !s.encounter.flags[`nomastery:${e.id}:${atk.weapon}`]) {
@@ -1311,6 +1399,11 @@ function rollToHit(s, e, t, atk, ev, extra = {}, { forgo = false, keepHidden = f
     if (close) closeNote(ev, e, atk, close, { ...noted, adv: forgo ? had : adv });      // with Brutal Strike, the Advantage it had: by the rules none is forgone, and it cancels the Disadvantage
     if (hidden) packNote(ev, e, t, atk, hidden, real, noted);
   }
+  if (odd) {
+    // The mode by the rules: what the real state gives, with what this roll added to its own after `rollMode` (a Heavy weapon's Disadvantage, the attack's own Advantage); Brutal Strike forgoes an Advantage either way.
+    const ra = [...odd.adv, ...beyond(had, odd.own.adv)], rd = [...odd.dis, ...beyond(dis, odd.own.dis)], by = ra.length && !rd.length ? (forgo ? 'normal' : 'adv') : rd.length && !ra.length ? 'dis' : 'normal', why = by === 'adv' ? ra : by === 'dis' ? rd : [];
+    if (by !== mode) ev.push({ type: 'manual', actor: e.id, name: atk.name, partial: true, text: `${e.name}'s ${atk.name} against ${t.name} is ${MODE_WORDS[by]} by the rules${why.length ? ` (${why.join(', ')})` : ''}, with ${odd.by.map((o) => o.name).join(' and ')} counted, which the party does not know of. The engine rolled ${noted.rolls.length === 2 ? `two d20s (${noted.rolls.join(' and ')})` : 'one d20'} for ${MODE_WORDS[mode]}, as if ${odd.by.length === 1 ? 'that creature were' : 'they were'} not there, and the total was ${noted.total} against ${noted.against}, so the players learn nothing; the DM settles what the roll did.` });
+  }
   if (lost && !coverMoot(open, { total: nat + bonus + lifted, ac, ac2, hit, aside: !!aside, warded, wards })) coverNote(ev, e.id, t, lost, `It adds 2 to Armor Class against ${e.name}'s ${atk.name}: the roll was ${nat + bonus + lifted} against ${ac2}, and with the cover it is against ${ac2 + COVER.half}.`);
   // `id` is the creature the duplicates are of and `actor` the attacker, so a player's view keeps the note only where it keeps both creatures' own events.
   if (aside) ev.push({ type: 'note', id: t.id, actor: e.id, text: `${aside.name}: ${aside.rolls.join(', ')} rolled; a duplicate is hit instead of ${t.name} and destroyed (${aside.left} left)`, rolls: aside.rolls, left: aside.left });
@@ -1327,7 +1420,7 @@ function rollToHit(s, e, t, atk, ev, extra = {}, { forgo = false, keepHidden = f
   if (hit && s.encounter && !e.object && !atk.spell && !isUnarmed(atk)) s.encounter.flags[`whit:${e.id}:${t.id}`] = true;
   renew(s, e, t);
   if (hit) retort(s, e, from, t, atk, ev);
-  return { hit, crit, mode, real: owed ?? mode, ...(cut ? { cut } : {}) };
+  return { hit, crit, mode, real: owed ?? mode, ...(cut ? { cut } : {}), ...(lurk ? { lurk } : {}) };
 }
 
 // A shield that answers a hit (`retort` on attack.received, Fire Shield; docs/specs/rules-expansion.md, "Build notes: #1132"): once an attack roll against `t` is a hit,
@@ -1626,7 +1719,7 @@ export function resolveAttack(s, e, t, atk0, ev, extra = {}, { brutal = null, cu
   // A weapon changed by a spell or a feature (imbue.js): every attack with it reads the record through `armed`; the type that hurts the target most is taken.
   const atk0b = armed(s, e, atk0), atk = atk0b.alt ? { ...atk0b, dtype: bestType(s, t, [atk0b.dtype, ...atk0b.alt]) } : atk0b;
   const keepHidden = !!e.hiding && !!cunning?.some((o) => o.keepHidden);
-  const { hit, crit, mode, real, cut } = rollToHit(s, e, t, atk, ev, extra, { forgo: !!brutal, keepHidden });
+  const { hit, crit, mode, real, cut, lurk = null } = rollToHit(s, e, t, atk, ev, extra, { forgo: !!brutal, keepHidden });
   endActs(s, ev, e.id, `${e.name} made an attack roll`);      // Invisibility ends after the roll that ends it: the roll had its Advantage (#1206)
   const boost = spendExtras(s, e, atk0, hit, ev);
   if (!hit) { if (keepHidden) unhide(s, e, ev, 'attack'); useUp(s, ev, boost.spent); return; }
@@ -1646,7 +1739,8 @@ export function resolveAttack(s, e, t, atk0, ev, extra = {}, { brutal = null, cu
   let paid = null, sneakLost = null, sneakOwed = null;
   if (e.features.sneak && !atk.spell && (atk.finesse || atk.type === 'ranged') && !s.encounter?.flags[sneakKey] && (mode !== 'dis' || real !== 'dis')) {
     // An ally who is not Incapacitated: one the party does not know of is not counted where it knows of the attacker (T233; rolls.js `flankers`), and where it would have given Sneak Attack the DM is told after the damage.
-    const { flank, lost } = flankers(s, e, t, living(s));
+    // For an attacker the party does not know of either, against a target it knows of, the creatures left out of its roll (`lurk`, rollToHit) are not counted here either (#1483; `flankAlone`).
+    const { flank, lost } = lurk ? flankAlone(s, e, t, lurk) : flankers(s, e, t, living(s));
     if (mode !== 'dis' && (mode === 'adv' || flank)) {
       // Cunning Strike: the dice its effects cost are taken off before the roll.
       const cost = (cunning ?? []).reduce((a, o) => a + o.cost, 0), m = /^(\d+)d(\d+)$/.exec(e.features.sneak);

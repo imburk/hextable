@@ -1121,7 +1121,9 @@ export function closeNote(ev, e, atk, lost, { mode, adv, rolls, total, against, 
 // any other question put to the lent test (the Hide action's own, engine/features.js) reads the creature as it is.
 let rolling = null;
 const rollingAs = (e, fn) => { const before = rolling; rolling = e; try { return fn(); } finally { rolling = before; } };
-function onceRolled(s, a) {
+// Exported for the other reads of a creature as the party knows of it but for its hiding (#1486, DEBT T253 (2), (3)): resolve.js `finishTurn` (Stealth Attack's test at the end of the turn) and world.js
+// `unknownTo` (where it walks). True where the party does not know of `a` even without its hiding.
+export function onceRolled(s, a) {
   if (!unknown(s, a)) return false;
   if (!a.hiding || !a.id || !Object.hasOwn(s.entities, a.id)) return true;
   const { hiding, ...bare } = a;

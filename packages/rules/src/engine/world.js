@@ -14,7 +14,7 @@ import { hiddenFrom } from '../sight.js';
 import { disperse, freeLeavers, holds, windGauges, windHolds, zonesOf } from '../zones.js';
 import { barriers, clipWall, crosses, distToSegment, HIT_ON, nearestSegment, objectBlocks, objectDef, objectHexes, objectSegment, reachOf, SQUARE_CLIP } from '../walls.js';
 import { itemName } from '../derive.js';
-import { inspireReroll } from './rolls.js';       // Heroic Inspiration on Initiative (rolls.js imports nothing of this module)
+import { inspireReroll, onceRolled } from './rolls.js';       // Heroic Inspiration on Initiative; a mover read as the party knows of it but for its hiding (rolls.js imports nothing of this module)
 import { confusedNow, effectsOf, restamp } from '../durations.js';
 import { denied, hoversBy, incapacitated, modifiers, speedOf, walksOn, lendCasterSight, wardsBinding, warded } from '../modifiers.js';
 import { castAbilOf, clear, current, ent, EXPLORE_BUDGET, fail, FLY_CEILING, ft, hostile, inFight, less, living, mod, mountOf, riderOf, RuleError, spellStats, steering, turnBudget, unblocked, up, walled, willing } from './shared.js';
@@ -46,11 +46,13 @@ export function dragExtra(g, t) {
 // The creatures a mover passes over as if they were not there (#1456): for a creature not of the party that the party knows of, the ids of the living creatures the party does not
 // know of; null for any other mover, or when there are none. The party's own already move on what the party knows (movement.js, `knownWays`), and a creature the party does not know
 // of moves on the real map (nothing of its move is sent). The party's view is worked out once for the lot.
+// A creature the party saw that took the Hide action is read as the party knows of it but for its hiding (#1486, DEBT T253 (3); rolls.js `onceRolled`, as ai.js `unseenPlanner` plans it): it shows itself
+// when it strikes, so where it walks is sent then, and a goblin that hid went round a creature the DM hid where it would stop. One unknown for another reason too moves on the real map, as before.
 // It joins a fight going on where it steps into the arena whether or not one of them stands there (movement.js `walk`, #1458). What it drags is pulled past them by the creature that is moved (`passedOver`, #1461), unless the one that drags is the party's (`dragStep`).
 export const unknownTo = (s, e) => {
   if (!e || e.side === 'party') return null;
   return withPartyView(s, () => {
-    if (unknown(s, e)) return null;
+    if (onceRolled(s, e)) return null;
     const out = new Set(living(s).filter((o) => o.id !== e.id && unknown(s, o)).map((o) => o.id));
     return out.size ? out : null;
   });
