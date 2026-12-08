@@ -142,10 +142,11 @@ export const shown = (map, levelId, h) => { const r = regionAt(map, levelId, h);
 // Is this position somewhere the players have not seen yet?
 export const unseenAt = (map, pos) => { const sf = under(map, pos); return !!sf && !shown(map, sf.level.id, pos); };
 // A creature the players are not told about: the DM hid it, it took the Hide action and nobody in
-// the party has found it, or it is somewhere they have not seen (`unseenCreature`).
-export const concealed = (map, e) => !!e && e.side !== 'party' && (!!e.hidden || !!e.hiding || unseenCreature(map, e));
+// the party has found it, or it is somewhere they have not seen (`unseenCreature`; `flies` as it takes it).
+export const concealed = (map, e, flies) => !!e && e.side !== 'party' && (!!e.hidden || !!e.hiding || unseenCreature(map, e, flies));
 // Can this creature hold itself in the air, as its record says (a Fly Speed it has, awake and not Prone unless it hovers)? The engine's `aloft` also counts what a lasting effect gives (the Fly spell,
-// Dragon Wings), a hold (Reverse Gravity) and a mount; those are in the state, which this file does not read (DEBT T210), and an Incapacitated flyer falls where this still counts it up.
+// Dragon Wings), a hold (Reverse Gravity) and a mount; those are in the state, which this file does not read, and an Incapacitated flyer falls where this still counts it up. So it is only the reading
+// where no state is at hand: every caller that holds the state passes `flies` (#1513, DEBT T210): the engine's `aloft`, or vision.js `aloftIn`, its equal for the modules below the engine.
 const flier = (e) => !e.dead && e.hp > 0 && (e.speeds?.fly ?? 0) > 0 && (!!e.hover || !e.cond?.prone);
 // Is a creature somewhere the players have not seen (#1448, DEBT T207)? A creature on a surface is where `unseenAt` says: one that walks, and is at the height of a loft in a room not revealed, stands on it
 // and stays concealed. A creature in the air, or one that can fly (`flier`) at the height of a surface players are not sent (it is in the air there, as it would be with no such surface), is judged by the level
@@ -153,10 +154,13 @@ const flier = (e) => !e.dead && e.hp > 0 && (e.speeds?.fly ?? 0) > 0 && (!!e.hov
 // there were no loft: the loft's existence is not told by the foe's absence. Where no level players are sent lies under it, the level under it on the real map judges it as before (a flyer over a room not
 // revealed stays unseen, loft or none). Only regions are read: a revealed region's loft with tiles never made out under `light` is judged at region level (`unknown` holds what the party does not see).
 // `unseenAt` is the answer for a position that is asked about, not a creature's (an engine caller's cell, a point named for a spell): it is unchanged.
-export function unseenCreature(map, e) {
+// `flies` (#1513, DEBT T210): whether the creature can stay up in the air, as the caller reads it from the state (a boolean, or a function of the creature, called only when the answer turns on it, so that
+// the common case reads no effects); left out, the record alone is read (`flier`).
+export function unseenCreature(map, e, flies) {
   const pos = e.pos, column = surfaces(map, pos), z = pos.z ?? 0, sf = underIn(column, z);
   if (!sf || shown(map, sf.level.id, pos)) return false;
-  return (!!standsOn(column, z) && !flier(e)) || !underIn(column.filter((o) => shown(map, o.level.id, pos)), z);
+  const up = () => (flies === undefined ? flier(e) : typeof flies === 'function' ? !!flies(e) : !!flies);
+  return (!!standsOn(column, z) && !up()) || !underIn(column.filter((o) => shown(map, o.level.id, pos)), z);
 }
 
 // ---------- a lasting area's floor, as players are sent the ground (#1440, DEBT T200) ----------

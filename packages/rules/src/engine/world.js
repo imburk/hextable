@@ -8,7 +8,7 @@ import { actionProfile, CUBE_AIM_MAX, loadOf, rangeAt, scaleSteps, targetCount, 
 import { apart, apartAt, concealed, footprint, FT, gap, ground, hasColumn, HEADROOM, landing, measure, overlapAt, regionAt, rise, shapeOf, shown, sizeOf, STEP_FREE, STEP_MAX, surfaces, under, unseenAt, unseenCreature, WALL_HEIGHT, waterAt, waterIn } from '../space.js';
 import { SIZES } from '../content/sizes.js';
 import { costAt, difficultAt, inShell, shellsOf, terrainsOf } from '../terrain.js';
-import { knownAs, objectKnown, regionsInSight, sightRule, tileSent, unknown, withPartyView } from '../vision.js';
+import { knownAs, objectKnown, partyView, regionsInSight, sightRule, tileSent, unknown, withPartyView } from '../vision.js';
 import { EDITS, lintMap, OVERGROWN_COST } from '../map.js';
 import { hiddenFrom } from '../sight.js';
 import { disperse, freeLeavers, holds, windGauges, windHolds, zonesOf } from '../zones.js';
@@ -473,14 +473,30 @@ const spot = (h) => `${h.q},${h.r},${h.z ?? 0}`;
 // taken back, so only where the walk ended is told. Landed only: a flyer hovering over such a floor stands on none (its way over it is T252's difference, which the ruling accepts). A creature the party does not
 // know of is seen by none, so nothing is told for it; a rider is where its mount is (the mount's note says it).
 const FLOOR = new WeakSet();
-function unsentFloorNote(s, ev, e, G) {
+function unsentFloorNote(s, ev, e, G, how = null) {
   if (!e?.pos || e.dead || e.side === 'party' || mountOf(s, e) || unknown(s, e)) return;
   const z = e.pos.z ?? 0, cells = footprint(e, e.pos, G);
-  const on = cells.map((f) => surfaces(s.map, f).find((sf) => sf.z === z)).filter((sf, i) => sf && !tileSent(s, sf.level.id, cells[i]));
+  // Under the `light` rule a tile is sent once the party has made it out, and what it makes out now is kept when the action is done (vision.js `remember`): a tile of a revealed room that the party sees as the
+  // creature stands on it (a foe that carries its light onto dark ground) is sent with this very action, so it is no floor players are not sent (#1510).
+  const rule = sightRule(s), now = rule === 'light' ? partyView(s).seen : null;
+  const sent = (sf, f) => tileSent(s, sf.level.id, f, rule) || (!!now?.has(`${sf.level.id}|${col(f)}`) && shown(s.map, sf.level.id, f));
+  const on = cells.map((f) => surfaces(s.map, f).find((sf) => sf.z === z)).filter((sf, i) => sf && !sent(sf, cells[i]));
   if (!on.length) return;
-  const n = { type: 'manual', actor: e.id, name: e.name, partial: true, text: `${e.name}, which the party sees, ended its move standing on a floor the party has not made out (${on[0].level.name ?? on[0].level.id}, ${z} feet up). The engine put it where the real map has it, so a flyer that came down straight lands on that floor as over bare ground it would have come to the one below, and the players are sent it at that height with no floor under it; the DM settles where it ends up.` };
+  const floor = `a floor the party has not made out (${on[0].level.name ?? on[0].level.id}, ${z} feet up)`;
+  const text = how
+    ? `${e.name}, which the party sees, ${how} onto ${floor}. The engine put it where the real map has it, so the players are sent it at that height with no floor under it; the DM settles where it ends up.`
+    : `${e.name}, which the party sees, ended its move standing on ${floor}. The engine put it where the real map has it, so a flyer that came down straight lands on that floor as over bare ground it would have come to the one below, and the players are sent it at that height with no floor under it; the DM settles where it ends up.`;
+  const n = { type: 'manual', actor: e.id, name: e.name, partial: true, text };
   FLOOR.add(n);
   ev.push(n);
+}
+// The same word for a move that is not a walk (#1510, DEBT T264): a creature the party sees that a push or a pull left standing on such a floor, that teleported onto one, or that came to rest on one from a fall
+// (`push`, `teleport` and `fall`, resolve.js, each at its end: one call for each kind of move). `how` is what the note says moved it ("was pushed", "fell"). Nothing is moved and no die is drawn; an earlier
+// note for the same creature in this action's events (a walk's, or an earlier push's) is taken back, so one action tells once for a creature, of where it is now.
+export function floorNote(s, ev, e, how) {
+  if (!e?.pos) return;
+  for (let i = ev.length - 1; i >= 0; i--) if (FLOOR.has(ev[i]) && ev[i].actor === e.id) ev.splice(i, 1);
+  unsentFloorNote(s, ev, e, gridOf(s.map), how);
 }
 // How the note says the party stands to the creatures it names: it still knows of none of them, or (#1478) the move itself showed them (a party creature pushed into a room not revealed, or carrying its
 // light into the dark, is moved past the creatures the party did not know of when the move began, and what it then sees it is shown).
@@ -2464,7 +2480,7 @@ export function peril(s, f, h) {
     if (def.triggers.some((t) => t.effects && t.from.includes(o.state) && (t.who !== 'party' || f.side === 'party') && (t.on === 'enter' ? near === 0 : t.on !== 'leave' && near * FT <= t.feet))) return true;
   }
   const there = { ...f, pos: h };
-  const known = (o) => !!o && (o.side === 'party' || (!concealed(s.map, o) && (sightRule(s) === 'rooms' || !unknown(s, o))));       // as view.js classifies it
+  const known = (o) => !!o && (o.side === 'party' || (!concealed(s.map, o, (c) => aloft(s, c)) && (sightRule(s) === 'rooms' || !unknown(s, o))));       // as view.js classifies it (its flight read from the state: #1513, DEBT T210)
   return zonesOf(s).some((fx) => known(s.entities[fx.source]) && (fx.zone.on ?? []).length > 0 && holds(s, fx, there) && !holds(s, fx, f));
 }
 // E-P4: where `f` would stand in its leader's formation when a fight starts: the place nearest its slot's point (in the frame
@@ -2530,7 +2546,7 @@ export function catchUp(s, arena, walked, ev) {
   const inArena = (e) => !!arena[col(e.pos)];
   const party = new Set(living(s).filter((e) => e.side === 'party' && inArena(e)).map((e) => e.id));
   const pending = living(s).filter((e) => e.follow && e.side === 'party' && !inArena(e) && !draggedBy(s, e).length).sort(byMarch);      // one that holds a creature does not follow or keep a place (Decision 6; march says so)
-  const foes = living(s).filter((o) => o.side !== 'party' && inArena(o) && !o.hiding && !unseenCreature(s.map, o));       // a creature that took the Hide action stays hidden through the fight start and sets no trail; one the DM hid is revealed as the fight starts, straight after, and is a visible blocker here; one somewhere not seen sets none either, asked of the creature as `startEncounter` asks (`unseenCreature`, #1449: a foe flying over a loft not revealed sets the trail)
+  const foes = living(s).filter((o) => o.side !== 'party' && inArena(o) && !o.hiding && !unseenCreature(s.map, o, (c) => aloft(s, c)));       // a creature that took the Hide action stays hidden through the fight start and sets no trail; one the DM hid is revealed as the fight starts, straight after, and is a visible blocker here; one somewhere not seen sets none either, asked of the creature as `startEncounter` asks (`unseenCreature`, #1449: a foe flying over a loft not revealed sets the trail)
   for (;;) {
     const f = pending.find((x) => party.has(x.follow));
     if (!f) return;
@@ -2553,7 +2569,7 @@ export function catchUp(s, arena, walked, ev) {
 // One that cannot get in stays out and is told so. Returns { joined, refused }: the ids of each.
 export function bringIn(s, ids, ev) {
   const arena = s.encounter.arena, G = gridOf(s.map), joined = [], refused = [];
-  const foes = living(s).filter((o) => o.side !== 'party' && inFight(s, o.id) && !o.hidden && !o.hiding && !unseenCreature(s.map, o));      // the foes the trail leads away from, as `catchUp` counts them (#1449)
+  const foes = living(s).filter((o) => o.side !== 'party' && inFight(s, o.id) && !o.hidden && !o.hiding && !unseenCreature(s.map, o, (c) => aloft(s, c)));      // the foes the trail leads away from, as `catchUp` counts them (#1449; its flight read from the state, #1513)
   const out = living(s).filter((e) => e.side === 'party' && !inFight(s, e.id) && e.bond?.turn !== 'none' && !e.riding && !draggedBy(s, e).length && (ids ? ids.includes(e.id) : up(e))).sort(byMarch);      // one named that cannot act is told so; unnamed, the fallen are left be
   for (const f of out) {
     const near = living(s).filter((e) => e.side === 'party' && inFight(s, e.id)).sort((a, b) => G.dist(a.pos, f.pos) - G.dist(b.pos, f.pos));

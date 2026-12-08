@@ -21,7 +21,7 @@ import { canReact, instruction, reactionsOf } from '../reactions.js';
 import { conditionName, incapacitated, judge, modifiers, speedOf, warded } from '../modifiers.js';
 import { freeHitCasts, hitChoicesOf, hitInstruction } from '../hitchoices.js';
 import { ARENA_RADIUS, ask, fillMove, castAbilOf, current, FOUND, ownerOf, fail, hostile, inFight, living, mod, mountOf, riderOf, rollDice, rolledOf, RuleError, spellStats, steering, tellDM, together, up } from './shared.js';
-import { knownAt, plunge, circlesFor, cutWall, resize, sizeEnd, aloft, creatureType, carry, forcedStep, forcedStride, forcedSpaceNote, passedOver, catchUp, riderLanding, fightPlace, followMasters, initiativeSort, joinEncounter, joinLead, lookAround, lowFloorNote, nearestFloorNote, objectShown, sideOf, tieOf, nearestFree, objectActor, objectName, objectStep, objectZ, sense, ownCount, reveal, rollInit, roomAt, showPlace, unfollow, unhide } from './world.js';
+import { knownAt, plunge, circlesFor, cutWall, resize, sizeEnd, aloft, creatureType, carry, forcedStep, forcedStride, forcedSpaceNote, floorNote, passedOver, catchUp, riderLanding, fightPlace, followMasters, initiativeSort, joinEncounter, joinLead, lookAround, lowFloorNote, nearestFloorNote, objectShown, sideOf, tieOf, nearestFree, objectActor, objectName, objectStep, objectZ, sense, ownCount, reveal, rollInit, roomAt, showPlace, unfollow, unhide } from './world.js';
 import { acOf, attackTypes, bestSave, boundEffect, condition, grip, cure, deathSave, heal, kill, modifier, eachTurn, endSpell, arm, ward, command, confuse, imbue, bestType, recharge, renew, rerollSave, rescue, resistFailure, rollMode, savingThrow, settle, freeReaction, slotsFor, spellOffer, tempHp } from './rolls.js';
 import { abilityDrop, closeNote, coverMoot, coverNote, d20, died, flankers, inspireReroll, dispel, knownCover, onceRolled, packNote, realMode, revive, shine, sneakNote, sneakOwedNote, stabilise } from './rolls.js';       // `stabilize`, `light` and `dispel` steps (KIT)
 import { makeEntity, redrain, tryLand } from './sheets.js';
@@ -158,14 +158,16 @@ export function fall(s, t, feet, ev, into = null, from = null, sent = false) {
     }
   }
   const dice = Math.min(20, Math.floor(feet / 10));
-  if (dice && !t.dead && featherFall(s, t, feet, ev, from)) { plunge(s, t, ev); return; }
+  // Where it has come to rest (every fall ends here: the pit's and the fall to the surface call back with `sent`): one the party sees that rests on a floor players are not sent is told to the DM alone (#1510, DEBT T264).
+  const landed = () => { plunge(s, t, ev); floorNote(s, ev, t, 'fell'); };
+  if (dice && !t.dead && featherFall(s, t, feet, ev, from)) return landed();
   ev.push({ type: 'fell', id: t.id, feet });
-  if (!dice) return plunge(s, t, ev);
+  if (!dice) return landed();
   const mark = ev.length;
   const r = roll(s, `${dice}d6`);
   damage(s, t, [{ amount: r.total, type: 'bludgeoning', dice: r.dice, bonus: r.bonus }], null, ev);
   if (ev.slice(mark).some((x) => x.type === 'damage' && x.amount > 0)) condition(s, t, 'prone', ev);
-  plunge(s, t, ev);
+  landed();
 }
 // Feather Fall (docs/specs/rules-expansion.md, "Build notes: wave 4 part 5"; trigger `fall`): a creature that falls far enough to be hurt (10 feet
 // or more) sets off the Reaction of a caster who is it or an ally (not hostile to it), with the spell's standing instruction not `never`, a
@@ -272,6 +274,7 @@ function push(s, t, feet, dir, from, ev, blind) {
   stopped();
   lookAround(s, ev, rider ? [t, rider] : [t]);
   if (blind) forcedSpaceNote(s, ev, t, dir, blind);
+  floorNote(s, ev, t, dir === 'toward' ? 'was pulled' : 'was pushed');      // where it was left standing on a floor players are not sent (#1510, DEBT T264): the DM alone is told
   if (fallen && !putOff(s, fallen, t, dir === 'toward' ? 'pulled' : 'pushed', ev, true, was)) {
     carry(s, t);                                                         // nowhere to land: it stays on, carried along
     ev.push({ type: 'moved', id: fallen.id, path: path.map((h) => ({ ...h })), forced: true });
@@ -372,6 +375,7 @@ function teleport(s, t, step, to0, ev, own = true) {
     fall(s, t, from.z - drop, ev, null, from);
     lookAround(s, ev, [t]);
   }
+  floorNote(s, ev, t, (step.said ?? 'teleported into').replace(/ into$/, ''));      // where it arrived standing on a floor players are not sent (#1510, DEBT T264): the DM alone is told, in the caller's words (`said`: "was carried into")
   return true;
 }
 
@@ -545,8 +549,8 @@ export function startEncounter(s, center, ev, radius = ARENA_RADIUS, walked = nu
   for (const h of G.range(center, radius)) if (hasColumn(s.map, h)) arena[col(h)] = 1;    // a fight locks whole columns, every level
   catchUp(s, arena, walked, ev);                         // those walking with the party are with it
   // Whatever is somewhere the party has not seen stays out of it until that place is revealed. The creature is asked, not its position (`unseenCreature`, as `concealed` asks: #1449, DEBT T209): a foe in
-  // the air over a loft not revealed is over the ground players are sent under it and fights, as with no loft; one standing on the loft stays out.
-  const who = Object.values(s.entities).filter((e) => !e.dead && (e.side === 'party' || !e.melded)).filter((e) => arena[col(e.pos)] && (e.side === 'party' || !unseenCreature(s.map, e)));
+  // the air over a loft not revealed is over the ground players are sent under it and fights, as with no loft; one standing on the loft stays out. Whether it flies is read from the state (`aloft`, #1513, DEBT T210): one under the Fly spell or on a mount that flies is in the air there too.
+  const who = Object.values(s.entities).filter((e) => !e.dead && (e.side === 'party' || !e.melded)).filter((e) => arena[col(e.pos)] && (e.side === 'party' || !unseenCreature(s.map, e, (c) => aloft(s, c))));
   if (!who.length) fail('Nobody is close enough to fight here.');
   if (!who.some((e) => e.side === 'party')) fail('No party creature is in range of the fight.');   // foes alone would end it at once as a defeat (#771)
   for (const e of who) { if (!opts?.keep?.has(e.id)) e.reactionUsed = confusedNow(s, e); reveal(s, e, ev); }   // nobody fights unseen

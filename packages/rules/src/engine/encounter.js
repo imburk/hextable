@@ -6,7 +6,7 @@ import { raised, sightRule, unknown } from '../vision.js';
 import { concludeFight } from '../rewards.js';
 import { canSee, inViewOf } from '../sight.js';
 import { unblocked, current, ownerOf, dying, fail, fighters, hostile, inFight, living, partyOf, steering, up } from './shared.js';
-import { followMasters, initiativeSort, tieOf, unhide } from './world.js';
+import { aloft, followMasters, initiativeSort, tieOf, unhide } from './world.js';
 import { passive, condition, COMMAND_WORDS } from './rolls.js';
 import { tryLand } from './sheets.js';
 import { refill } from '../tides.js';
@@ -311,7 +311,7 @@ export const seesFor = (s, t, e) => !!e && !e.object && canSee(s, t, e) !== 'no'
 function foundBySense(s, t, e) {
   if (!e || e.object || t.side !== 'party' || !e.hiding || e.hidden || canSee(s, t, e) === 'no') return false;
   const shadow = { ...e, hiding: undefined };
-  if (concealed(s.map, shadow)) return false;
+  if (concealed(s.map, shadow, (c) => aloft(s, c))) return false;           // its flight read from the state (#1513, DEBT T210)
   const rule = sightRule(s);
   if (rule === 'rooms') return true;
   const eyes = Object.values(s.entities).filter((v) => v.side === 'party' && up(v)).map(raised), at = raised(shadow);

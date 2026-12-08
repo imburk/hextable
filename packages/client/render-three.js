@@ -175,6 +175,10 @@ class Piece {
   free() { this.R.dirty = true; if (this.geom && this.own) this.geom.dispose(); this.geom = null; this.n = 0; this.R.scene.remove(this.mesh); this.R.receivers.delete(this.mat); this.mat.dispose(); }
 }
 
+// A creature first made in an update that carries its own `moved` path (it walked into the party's view): the first step of that path,
+// where its piece starts so that it walks the path forward; null when no such walk comes with it (T262).
+export const firstSeenStep = (events, id) => events.find((ev) => ev.type === 'moved' && ev.id === id && ev.path?.length)?.path[0] ?? null;
+
 export class ThreeRenderer {
   constructor(canvas, labels, theme) {
     this.canvas = canvas; this.labels = labels; this.theme = theme;
@@ -275,7 +279,9 @@ export class ThreeRenderer {
         el.querySelector('.alt').addEventListener('click', (ev) => { ev.stopPropagation(); window.dispatchEvent(new CustomEvent('hextable-height-tag', { detail: { id: e.id } })); });
         this.labels.append(el);
         a = { piece: new Piece(this, { order: 5, cast: true }), blob: new Piece(this, { flat: true, lit: 0, blend: true, order: 12, offset: true }).share(this.blobGeom), ...w, yaw: 0, way: [], el, key: '', fade: 1 };
-        if (!calm) { a.fade = 0; a.hold = true; a.holdAt = now; }
+        const walk = calm ? null : firstSeenStep(events, e.id);
+        if (walk) { Object.assign(a, spot(state.map, e, walk)); a.fade = 0; a.fadeTw = { from: 0, to: 1, t0: now, dur: SECS.appear }; }       // it walks in from the first step sent, fading in there, not held (T262)
+        else if (!calm) { a.fade = 0; a.hold = true; a.holdAt = now; }
         this.actors.set(e.id, a);
       }
       a.unseen = !!e.hidden; a.melded = !!e.melded;

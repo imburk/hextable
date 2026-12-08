@@ -307,9 +307,9 @@ function walk(s, e, reach, tk, ev, fighting, bud = s.encounter?.budget, unseen =
     const joins = !!s.encounter && s.encounter.arena[col(step)] && (free || (() => { const blind = stopsPast(unknownTo(s, e)); return !!blind && !living(s).some((o) => o.id !== e.id && o !== rider && key(o.pos) === k && !blind.has(o.id)); })());
     if (joins) { flush(); joinEncounter(s, e, ev); if (rider && !inFight(s, rider.id)) joinEncounter(s, rider, ev); break; }
     // The table's engage distance: the walker stops this far from the first enemy it has a clear line to. An enemy somewhere not seen stops nobody: the creature is asked (`unseenCreature`, #1449), so one
-    // flying over a loft not revealed stops the walker as it does over bare ground.
+    // flying over a loft not revealed stops the walker as it does over bare ground; whether it flies is read from the state (`aloft`: the Fly spell, a mount that flies; #1513, DEBT T210).
     const foe = !s.encounter && s.settings.autoEngage && free &&
-      living(s).find((o) => up(o) && hostile(o, e) && apart(s, o, e) <= range && unblocked(s, o, e) && !unseenCreature(s.map, o) && !o.hiding && !e.hiding && !(e.side === 'party' && sightRule(s) !== 'rooms' && unknown(s, o)));
+      living(s).find((o) => up(o) && hostile(o, e) && apart(s, o, e) <= range && unblocked(s, o, e) && !unseenCreature(s.map, o, (c) => aloft(s, c)) && !o.hiding && !e.hiding && !(e.side === 'party' && sightRule(s) !== 'rooms' && unknown(s, o)));
     if (foe) {
       flush();
       const trail = { id: e.id, path: walked.slice().reverse() };

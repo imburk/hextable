@@ -17,7 +17,7 @@ after(() => rmSync(tmp, { recursive: true, force: true }));
 const load = (f) => import(pathToFileURL(join(tmp, f)).href);
 const { METHODS, PROPS, KINDS, LazyThree, createRenderer, rendererKind } = await load('renderer.js');
 const B = await load('three-build.js');
-const { ThreeRenderer, shadowMode, isPhone, shadowBox, SHADOW_MODES } = await load('render-three.js');
+const { ThreeRenderer, firstSeenStep, shadowMode, isPhone, shadowBox, SHADOW_MODES } = await load('render-three.js');
 const { createGovernor, shadowLevels } = await load('governor.js');
 const { newGame } = await load('shared/scenario.js');
 const { STOCK_MAPS } = await load('shared/content/maps/index.js');
@@ -258,4 +258,12 @@ test('an outlined object is drawn with its colour, and the outline is in the sig
   assert.notEqual(B.outlineSig(s.map), none);
   assert.deepEqual(B.outlineRgb('#ff0000'), [1, 0, 0]);
   assert.deepEqual(B.outlineRgb('nonsense'), B.outlineRgb('blue'), 'an unknown colour is the engine blue');
+});
+
+test('a creature first made with its own walk starts on the first step of the path (T262)', () => {
+  const path = [{ q: 2, r: 0 }, { q: 3, r: 0 }, { q: 4, r: 0 }];
+  assert.deepEqual(firstSeenStep([{ type: 'moved', id: 'a', path: [{ q: 9, r: 9 }] }, { type: 'moved', id: 'b', path }], 'b'), path[0]);
+  assert.equal(firstSeenStep([{ type: 'moved', id: 'b', path }], 'a'), null, "another creature's walk is not its own");
+  assert.equal(firstSeenStep([{ type: 'revealed', id: 'b' }, { type: 'moved', id: 'b', path: [] }], 'b'), null, 'no step, no walk');
+  assert.equal(firstSeenStep([], 'b'), null);
 });
