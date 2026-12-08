@@ -861,7 +861,7 @@ function protect(s, e, m, foes) {
 // recharges or has a limited number of uses), then an area that catches two or more foes, then an attack at the foe the brain would attack on its turn (after the move part,
 // if the option moves). It never picks for a creature at 0 Hit Points or one the window does not offer, and never a `manual` option (the DM's: shown, never sent by the AI).
 // Every pick was tried through `apply()` on a copy of the state and was accepted, so it can be sent as it stands, but for one the real state refuses for a creature the party does not know of
-// (#1474): that one is still the pick, as at the same table with nobody there, and its `why` says the DM decides. `why` is one plain line for the card.
+// (#1474): that one is still the pick, as at the same table with nobody there, marked `dm: true`, and its `why` says the DM decides. `why` is one plain line for the card.
 const LEGEND_DM = Object.freeze({ role: 'dm', userId: 'dm' });
 const MOVE_TRIES = 6;                                              // places beside a foe it tries to move to, at most, for one option and one foe
 export function legendaryPick(s, id) {
@@ -925,7 +925,8 @@ function legendaryPlan(s, e, id, lg, left) {
     if (r.ok) return { ...t.action, why: t.why };
     // Refused by the real state, and taken by the same table with nobody there (#1474, DEBT T239 (3)): refused for a creature the party does not know of (a hold on one fills the part).
     // It does not fall through to the next candidate, which players would be sent in its place: it is the pick, and its refusal, when it is sent, goes to the DM alone, who decides.
-    if (bareTakes(s, t.action)) return { ...t.action, why: `${t.why} The engine refuses it for a creature the players do not know of: the DM decides.` };
+    // `dm: true` marks it: the browser does not play it by itself (client legendary.js `selfPlay`), the bar shows it to the DM. The engine reads no such field.
+    if (bareTakes(s, t.action)) return { ...t.action, why: `${t.why} The engine refuses it for a creature the players do not know of: the DM decides.`, dm: true };
   }
   return null;
 }
@@ -933,5 +934,7 @@ function legendaryPlan(s, e, id, lg, left) {
 function bareTakes(s, action) {
   const bare = asked(s);
   if (bare === s) return false;
+  // A TypeError is taken as a refusal: the copy lacks creatures the real state has (the engine may reach for one by an id it still holds, an order entry or a hold), and a copy that cannot be
+  // run says nothing about the table with nobody there; the candidate then falls through as one the real state refuses, as before #1474. Nothing is changed or logged: the copy is thrown away.
   try { return apply(structuredClone(bare), action, LEGEND_DM).ok; } catch (err) { if (err instanceof TypeError) return false; throw err; }
 }

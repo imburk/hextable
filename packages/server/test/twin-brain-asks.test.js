@@ -46,7 +46,7 @@ const brain = (w) => {
   if (!s.encounter) return void w.act("Pat", { type: "check", actor: "cleric", skill: "athletics" });
   if (s.encounter.between) {
     const id = s.encounter.between.offered.find((x) => !s.encounter.between.done.includes(x)), p = id ? legendaryPick(s, id) : null;
-    if (p) { const { why, ...a } = p; if (!w.act("dm", a)) return; }
+    if (p && !p.dm) { const { why, ...a } = p; if (!w.act("dm", a)) return; }
     return void w.act("dm", { type: "legendary", done: true });
   }
   const id = current(s), a = s.entities[id].side === "party" ? null : aiStep(s, id);
@@ -131,7 +131,7 @@ const fieldScript = (c, who, after) => [{
       : (w) => { w.state.encounter.round = 2; turnOf(foeId)(w); },
     (w) => { w.before = w.raw.Pat.length; },
     c.legendary
-      ? (w) => { const { why, ...a } = legendaryPick(w.state, foeId(w)) ?? {}; w.chose = a; w.why = why; w.refused = w.act("dm", a) ?? null; if (w.refused) w.act("dm", { type: "legendary", done: true }); }
+      ? (w) => { const { why, dm, ...a } = legendaryPick(w.state, foeId(w)) ?? {}; w.chose = a; w.why = why; w.dm = dm; w.refused = w.act("dm", a) ?? null; if (w.refused) w.act("dm", { type: "legendary", done: true }); }
       : (w) => { w.chose = []; for (let i = 0; i < 6; i++) { const a = aiStep(w.state, foeId(w)); w.chose.push(a); const err = w.act("dm", a); if (err) { w.refused = err; w.act("dm", { type: "endTurn", actor: foeId(w) }); break; } if (a.type === "endTurn") break; } },
     ...(after ? [check, ...turns(8), check] : []),
   ],
@@ -177,7 +177,7 @@ for (const [name, c] of Object.entries(WAYS)) for (const who of WHO) {
       // The same choices up to the strike, which the real state refuses for the creature (to the DM alone, who sent it): Pat is sent the same bytes up to then.
       assert.deepEqual(res.hidden.w.chose, c.legendary ? res.plain.w.chose : res.plain.w.chose.slice(0, res.hidden.w.chose.length));
       assert.match(res.hidden.w.refused, /Grave Strike holds .*Lurker/, "the hidden case: the real state refuses it for the creature");
-      if (c.legendary) assert.match(res.hidden.w.why, /the DM decides/);
+      if (c.legendary) { assert.match(res.hidden.w.why, /the DM decides/); assert.equal(res.hidden.w.dm, true); }
       const first = res.diffs[0];
       assert.ok(!first || first.index >= res.plain.w.before + (c.legendary ? 0 : 1), `nothing differs before the strike: ${describe(res.diffs)}`);
       assert.ok(res.diffs.length, "and then the turn goes as the rules allow");

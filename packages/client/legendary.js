@@ -108,10 +108,11 @@ export function selfPlay(S, auto) {
   const rows = windowRows(S);
   if (!rows.length || !rows.every(selfOf)) return null;
   const e = rows[0], p = pickOf(S, e.id);
+  if (p?.action.dm) return null;          // a pick the engine refuses for a creature the players do not know of (ai.js, #1474): the DM's to decide, on the bar
   return p ? { id: e.id, action: p.action, text: `${e.name}: ${p.why}` } : { id: e.id, action: { type: 'legendary', actor: e.id, skip: true }, text: `${e.name}: nothing worth doing, it passes.` };
 }
-// Whether the bar stays shut: the whole window is played by the browser.
-export const playsItself = (S, auto) => { const r = windowRows(S); return !!auto && r.length > 0 && r.every(selfOf); };
+// Whether the bar stays shut: the whole window is played by the browser. Not where the first creature's pick is the DM's to decide (`dm`, #1474): the bar shows it and its words.
+export const playsItself = (S, auto) => { const r = windowRows(S); return !!auto && r.length > 0 && r.every(selfOf) && !pickOf(S, r[0].id)?.action.dm; };
 
 // ---------- the switches of DM tools > Creatures ----------
 export const INSTRUCTION = { matters: 'Only when it matters', ask: 'Ask me every time', always: 'Every failed save', never: 'Never' };

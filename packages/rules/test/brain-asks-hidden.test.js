@@ -164,13 +164,14 @@ for (const who of WHO) {
     const bare = field("nobody", HANDS(true)), t = field(who, HANDS(true));
     const want = legendaryPick(bare.s, bare.e.id), got = legendaryPick(t.s, t.e.id);
     assert.equal(want?.option, "deathless-strike"); assert.equal(want.target, "fighter");
-    const { why: w1, ...a1 } = want, { why: w2, ...a2 } = got ?? {};
+    const { why: w1, ...a1 } = want, { why: w2, dm, ...a2 } = got ?? {};
     assert.deepEqual(a2, a1, "the same pick");
-    const r = apply(structuredClone(t.s), a2, DM);
+    const r = apply(structuredClone(t.s), a2, DM);      // sent without the mark (the engine reads no such field)
     if (who === "alive") {
       assert.match(r.error, /Grave Strike holds .*Lurker/, "the hidden case: the real state refuses it for the creature");
       assert.match(w2, /the DM decides/);
-    } else { assert.ok(r.ok); assert.equal(w2, w1); }
+      assert.equal(dm, true, "marked as the DM's to decide");
+    } else { assert.ok(r.ok); assert.equal(w2, w1); assert.equal(dm, undefined); }
   });
   test(`(4) the vampire's Multiattack strikes as with nobody there, its Grave Strike holding a creature the party does not know of (${who})`, () => {
     const bare = field("nobody", HANDS(false)), t = field(who, HANDS(false));
