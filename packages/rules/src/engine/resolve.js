@@ -549,8 +549,8 @@ export function startEncounter(s, center, ev, radius = ARENA_RADIUS, walked = nu
   for (const h of G.range(center, radius)) if (hasColumn(s.map, h)) arena[col(h)] = 1;    // a fight locks whole columns, every level
   catchUp(s, arena, walked, ev);                         // those walking with the party are with it
   // Whatever is somewhere the party has not seen stays out of it until that place is revealed. The creature is asked, not its position (`unseenCreature`, as `concealed` asks: #1449, DEBT T209): a foe in
-  // the air over a loft not revealed is over the ground players are sent under it and fights, as with no loft; one standing on the loft stays out.
-  const who = Object.values(s.entities).filter((e) => !e.dead && (e.side === 'party' || !e.melded)).filter((e) => arena[col(e.pos)] && (e.side === 'party' || !unseenCreature(s.map, e)));
+  // the air over a loft not revealed is over the ground players are sent under it and fights, as with no loft; one standing on the loft stays out. Whether it flies is read from the state (`aloft`, #1513, DEBT T210): one under the Fly spell or on a mount that flies is in the air there too.
+  const who = Object.values(s.entities).filter((e) => !e.dead && (e.side === 'party' || !e.melded)).filter((e) => arena[col(e.pos)] && (e.side === 'party' || !unseenCreature(s.map, e, (c) => aloft(s, c))));
   if (!who.length) fail('Nobody is close enough to fight here.');
   if (!who.some((e) => e.side === 'party')) fail('No party creature is in range of the fight.');   // foes alone would end it at once as a defeat (#771)
   for (const e of who) { if (!opts?.keep?.has(e.id)) e.reactionUsed = confusedNow(s, e); reveal(s, e, ev); }   // nobody fights unseen

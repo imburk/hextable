@@ -1,8 +1,7 @@
 // What a viewer may know of a creature: how the party can know one (open, seen or hidden), the record of one it only sees, and the
 // helpers that scrub a record sent whole. The base of the views: it imports from no other view module.
 import { visibleConditions } from './modifiers.js';
-import { concealed } from './space.js';
-import { partyView, seenName, sightRule } from './vision.js';
+import { concealedIn, partyView, seenName, sightRule } from './vision.js';
 import { acNow, controllerOf } from './engine.js';
 
 export { acShown, foeName, heldBy, hiddenIds, holdsShown, isDM, pick, scrub, seenRecord, sorted, tiedOpen, turnBeforeUnseen };
@@ -15,7 +14,7 @@ export function classify(state, id) {
   if (!e) return 'hidden';
   if (e.side === 'party') return 'open';
   if (e.melded) return 'hidden';                             // merged with stone (Meld into Stone): known to nobody, as if it were not there
-  if (concealed(state.map, e)) return 'hidden';             // hidden by the DM, hiding, or somewhere not yet seen
+  if (concealedIn(state, e)) return 'hidden';              // hidden by the DM, hiding, or somewhere not yet seen (a flyer read from the state: the Fly spell, a mount that flies; #1513, DEBT T210)
   // Under the los and light table rules, also any creature nobody in the party can see now.
   return sightRule(state) !== 'rooms' && !partyView(state).creatures.has(id) ? 'hidden' : 'seen';
 }

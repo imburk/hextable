@@ -3,7 +3,7 @@
 import { col } from './grid.js';
 import { conditionDef } from './modifiers.js';
 import { under, unseenCreature } from './space.js';
-import { seenName, sightRule, withPartyView } from './vision.js';
+import { aloftIn, seenName, sightRule, withPartyView } from './vision.js';
 import { playerShop } from './shopids.js';
 import { playerConclusion } from './rewards.js';
 import { playerNode } from './known.js';
@@ -435,9 +435,11 @@ function viewEventsOf(events, state, viewer) {
         // there would tell of the loft, packages/server/test/twin-brain-moves.test.js). A creature gone from the state is read as one that cannot fly. A step with no height is judged by its column
         // (`seenOn`). A creature of the party's side keeps its whole path, whoever runs it (its place is sent wherever it stands). A path with no step left is not told of, as under los and light;
         // one that was empty already goes out as it did.
+        // Whether it can stay up is read from the state (vision.js `aloftIn`, as the engine's `aloft`: the Fly spell, a hold, a mount that flies; #1513, DEBT T210), once, as it is now: the view is
+        // built from the state after the action, and what the creature had at each step of the path is not kept, so its flight at the time of the event is taken to be what it is now.
         } else if (!byRule && Array.isArray(ev.path) && (gone.get(ev.id) ?? classify(state, ev.id)) !== 'open') {
-          const e = structuredClone(ev), all = e.path.length, who = Object.hasOwn(state.entities, ev.id) ? state.entities[ev.id] : {};
-          e.path = e.path.filter((h) => (h.z === undefined ? seenOn(state, undefined, h) : !unseenCreature(state.map, { ...who, pos: h })));
+          const e = structuredClone(ev), all = e.path.length, who = Object.hasOwn(state.entities, ev.id) ? state.entities[ev.id] : null, flies = !!who && aloftIn(state, who);
+          e.path = e.path.filter((h) => (h.z === undefined ? seenOn(state, undefined, h) : !unseenCreature(state.map, { ...(who ?? {}), pos: h }, flies)));
           if (e.path.length || !all) out.push(e);
         } else out.push(structuredClone(ev));
         break;

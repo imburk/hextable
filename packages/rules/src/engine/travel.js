@@ -17,7 +17,7 @@ import { indexProblem } from '../worldpack.js';
 import { showPlace as makeKnown, sigilsOf, sigilText, pruneSigils } from '../known.js';
 import { sightRule, unknown } from '../vision.js';
 import { able, control, ent, fail, up } from './shared.js';
-import { lookAround, nearObject, objectOf, unfollow } from './world.js';
+import { aloft, lookAround, nearObject, objectOf, unfollow } from './world.js';
 import { dawn } from './rests.js';
 import { deathSavesOver } from './rolls.js';
 import { endHold } from './resolve.js';
@@ -123,7 +123,9 @@ function spotsFor(map, list, entry, others) {
 // The landing cells skip only creatures the party knows of, so the cells never say whether one it does not know of stands there; the party may share a cell with one, and `arrive` tells the DM alone.
 function unknownThere(s, rec, map, e) {
   if (e.side === 'party') return false;
-  if (!rec || crossedRecord(rec) || e.melded || concealed(map, e) || own(rec.sinceOf, e.id)) return true;
+  // Whether a creature there flies is read from that place's own creatures and effects (`aloft`, #1513, DEBT T210: the Fly spell, a mount that flies), not the place in play's.
+  const there = { ...s, map, entities: rec?.entities ?? {}, effects: rec?.effects ?? [] };
+  if (!rec || crossedRecord(rec) || e.melded || concealed(map, e, (c) => aloft(there, c)) || own(rec.sinceOf, e.id)) return true;
   return sightRule(s) !== 'rooms';     // under los and light the party remembers tiles and objects, never creatures (`vision.js`): none away from it is known
 }
 

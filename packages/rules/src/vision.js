@@ -15,7 +15,7 @@ import { FT, concealed, gap, regionAt, shown } from './space.js';
 import { barriers, objectDef, objectHexes, objectSegment } from './walls.js';
 import { canSee, coverOf, inView, inViewOf, lightAt, lightSources } from './sight.js';
 import { darkAt } from './terrain.js';
-import { denied, has, modifiers, sensesOf } from './modifiers.js';
+import { denied, has, hoversBy, incapacitated, modifiers, sensesOf, speedOf } from './modifiers.js';
 import { SIZES } from './content/sizes.js';
 
 export const SIGHT_RULES = ['rooms', 'los', 'light'];
@@ -126,7 +126,7 @@ function partyViewOf(s) {
   const map = s.map, G = gridOf(map), eyes = eyesOf(s), sources = rule === 'light' ? lightSources(s, { party: true }) : null;
   const creatures = new Set();
   for (const c of Object.values(s.entities)) {
-    if (c.side === 'party' || c.melded || concealed(map, c)) continue;      // merged with stone: seen by nobody
+    if (c.side === 'party' || c.melded || concealedIn(s, c)) continue;      // merged with stone: seen by nobody
     const at = raised(c);
     if (eyes.some((v) => (rule === 'los' ? inViewOf(map, v, at) : canSee(s, v, at, { sources }) !== 'no'))) creatures.add(c.id);
   }
@@ -159,7 +159,26 @@ function partyViewOf(s) {
 // The name players are told for a creature: one not of the party in a form (Wild Shape) is the Beast (view.js).
 export const seenName = (e) => (e.form && e.side !== 'party' ? e.form.name ?? e.name : e.name);
 
-export const unknown = (s, e) => !!e && e.side !== 'party' && (!!e.melded || concealed(s.map, e) || (sightRule(s) !== 'rooms' && !partyView(s).creatures.has(e.id)));
+export const unknown = (s, e) => !!e && e.side !== 'party' && (!!e.melded || concealedIn(s, e) || (sightRule(s) !== 'rooms' && !partyView(s).creatures.has(e.id)));
+
+// ---------- a creature in the air, as the state says (#1513, DEBT T210) ----------
+// Can this creature stay up in the air? The engine's `aloft` (engine/world.js), read here because world.js imports this file and this file may not import it back: held up by a lasting effect
+// (Reverse Gravity's `held` part, not ended, where the spell put it); or up, with a Fly Speed that is not 0 (its own or one a lasting effect gives: the Fly spell, Dragon Wings) and hovering or neither
+// Prone nor Incapacitated; or riding a mount, in its space, that stays up. `packages/rules/test/flyer-by-state.test.js` holds the two to one answer.
+const heldUp = (s, e) => (s.effects ?? []).some((fx) => fx.parts.some((p) => p.held && p.target === e.id && !p.ended && p.held.q === e.pos.q && p.held.r === e.pos.r && p.held.z === (e.pos.z ?? 0)));
+const mounted = (s, r) => {
+  const id = r?.riding?.on, m = typeof id === 'string' && Object.hasOwn(s?.entities ?? {}, id) ? s.entities[id] : null;
+  return m && m.rider === r.id ? m : null;
+};
+export function aloftIn(s, e) {
+  if (!e) return false;
+  if (heldUp(s, e)) return true;
+  if (!e.dead && e.hp > 0 && speedOf(s, e, 'fly') > 0 && (!!e.hover || hoversBy(s, e) || !(e.cond?.prone || incapacitated(e)))) return true;
+  const m = mounted(s, e);
+  return !!m && m.pos.z === e.pos.z && m.pos.q === e.pos.q && m.pos.r === e.pos.r && !m.riding && aloftIn(s, m);
+}
+// space.js `concealed` with the creature's flight read from the state (`aloftIn`), not its record alone: what every reader that holds the state asks.
+export const concealedIn = (s, e) => concealed(s.map, e, (c) => aloftIn(s, c));
 
 // ---------- memory ----------
 // map.seen = { tiles: { [level]: ["q,r", ...] }, objects: { [id]: state }, at: { [id]: { q, r } } }: the tiles the party has

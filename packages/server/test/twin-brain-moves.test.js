@@ -8,6 +8,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { aiStep } from "../../rules/src/ai.js";
 import { current } from "../../rules/src/engine.js";
+import { concealed } from "../../rules/src/space.js";
 import { unknown } from "../../rules/src/vision.js";
 import { twin, twinRun } from "./twin.js";
 
@@ -244,4 +245,41 @@ test("a seen flyer that teleports onto a floor players are not sent is sent as o
   assert.ok(toldOf(res.hidden, "teleported") > 0, "the hidden case happened: the DM is told it stands on the loft");
   assert.equal(toldOf(res.plain, "teleported"), 0, "and not in the plain world");
   assert.equal(wordTo(res.hidden) || wordTo(res.plain), false, "Pat is sent no word of the note");
+});
+
+// ---------- #1513 (DEBT T210): a flyer read from the state ----------
+// A goblin the party sees (no Fly Speed of its own) casts Fly on itself and flies up to 5,0, 10 feet up. The one hidden thing is a loft 10 feet up over the cells round 5,0 in a room not revealed: there the goblin
+// is level with it, and by its record alone (space.js `unseenCreature` with no `flies`) it stood on the loft and was concealed, so Pat was sent its move cut short, then nothing of it, and a fight with it
+// missing, where with no loft it is in the air and sent. Its flight is now read from the state (`aloft`, vision.js `aloftIn`), so Pat is sent the same in both worlds. Fails with the record alone again.
+const flyLoft = (w) => {
+  const tiles = Object.fromEntries(around(5, 0).map(([q, r]) => [`${q},${r}`, { t: "stone" }]));
+  w.state.map.levels.push({ id: "loft", name: "Loft", z: 10, tiles });
+  w.state.map.regions.push({ id: "loftroom", name: "Loft", level: "loft", hexes: Object.keys(tiles), revealed: false });
+};
+test("a seen foe flying by the Fly spell level with a loft not revealed is sent as with no loft: its move, its place and its place in the fight", () => {
+  const res = twin({
+    players: ["Pat"],
+    setup(w) {
+      field(w, { q: 2, r: 1 });
+      w.must({ type: "spawn", monster: "goblin-warrior", at: { q: 8, r: -1 }, name: "Wing" });
+      Object.assign(byName(w, "Wing"), { spells: ["fly"], slots: { 3: 1 }, slotsMax: { 3: 1 }, spellcasting: { ability: "int" } });
+      w.putIn();
+    },
+    steps: [
+      check,
+      { by: "dm", act: (w) => ({ type: "cast", actor: byName(w, "Wing").id, spell: "fly", target: byName(w, "Wing").id }) },
+      { by: "dm", act: (w) => ({ type: "move", actor: byName(w, "Wing").id, to: { q: 8, r: -1, z: 10 } }) },
+      { by: "dm", act: (w) => ({ type: "move", actor: byName(w, "Wing").id, to: { q: 5, r: 0, z: 10 } }) },
+      track,
+      check,
+      { by: "dm", act: { type: "startEncounter", center: { q: 4, r: 0 }, radius: 7 } },
+      check,
+    ],
+  }, flyLoft);
+  const s = res.hidden.w.state, wing = byName(res.hidden.w, "Wing");
+  assert.deepEqual(res.hidden.w.where, ["5,0,10"], "the hidden case happened: it is level with the loft");
+  assert.deepEqual(res.hidden.w.where, res.plain.w.where);
+  assert.ok(s.map.levels.some((l) => l.id === "loft") && concealed(s.map, wing), "by its record alone it would stand on the loft, unseen");
+  assert.equal(unknown(s, wing), false, "the party sees it");
+  assert.ok(s.encounter.order.some((x) => x.id === wing.id), "and it is in the fight");
 });

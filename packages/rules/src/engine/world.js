@@ -2480,7 +2480,7 @@ export function peril(s, f, h) {
     if (def.triggers.some((t) => t.effects && t.from.includes(o.state) && (t.who !== 'party' || f.side === 'party') && (t.on === 'enter' ? near === 0 : t.on !== 'leave' && near * FT <= t.feet))) return true;
   }
   const there = { ...f, pos: h };
-  const known = (o) => !!o && (o.side === 'party' || (!concealed(s.map, o) && (sightRule(s) === 'rooms' || !unknown(s, o))));       // as view.js classifies it
+  const known = (o) => !!o && (o.side === 'party' || (!concealed(s.map, o, (c) => aloft(s, c)) && (sightRule(s) === 'rooms' || !unknown(s, o))));       // as view.js classifies it (its flight read from the state: #1513, DEBT T210)
   return zonesOf(s).some((fx) => known(s.entities[fx.source]) && (fx.zone.on ?? []).length > 0 && holds(s, fx, there) && !holds(s, fx, f));
 }
 // E-P4: where `f` would stand in its leader's formation when a fight starts: the place nearest its slot's point (in the frame
@@ -2546,7 +2546,7 @@ export function catchUp(s, arena, walked, ev) {
   const inArena = (e) => !!arena[col(e.pos)];
   const party = new Set(living(s).filter((e) => e.side === 'party' && inArena(e)).map((e) => e.id));
   const pending = living(s).filter((e) => e.follow && e.side === 'party' && !inArena(e) && !draggedBy(s, e).length).sort(byMarch);      // one that holds a creature does not follow or keep a place (Decision 6; march says so)
-  const foes = living(s).filter((o) => o.side !== 'party' && inArena(o) && !o.hiding && !unseenCreature(s.map, o));       // a creature that took the Hide action stays hidden through the fight start and sets no trail; one the DM hid is revealed as the fight starts, straight after, and is a visible blocker here; one somewhere not seen sets none either, asked of the creature as `startEncounter` asks (`unseenCreature`, #1449: a foe flying over a loft not revealed sets the trail)
+  const foes = living(s).filter((o) => o.side !== 'party' && inArena(o) && !o.hiding && !unseenCreature(s.map, o, (c) => aloft(s, c)));       // a creature that took the Hide action stays hidden through the fight start and sets no trail; one the DM hid is revealed as the fight starts, straight after, and is a visible blocker here; one somewhere not seen sets none either, asked of the creature as `startEncounter` asks (`unseenCreature`, #1449: a foe flying over a loft not revealed sets the trail)
   for (;;) {
     const f = pending.find((x) => party.has(x.follow));
     if (!f) return;
@@ -2569,7 +2569,7 @@ export function catchUp(s, arena, walked, ev) {
 // One that cannot get in stays out and is told so. Returns { joined, refused }: the ids of each.
 export function bringIn(s, ids, ev) {
   const arena = s.encounter.arena, G = gridOf(s.map), joined = [], refused = [];
-  const foes = living(s).filter((o) => o.side !== 'party' && inFight(s, o.id) && !o.hidden && !o.hiding && !unseenCreature(s.map, o));      // the foes the trail leads away from, as `catchUp` counts them (#1449)
+  const foes = living(s).filter((o) => o.side !== 'party' && inFight(s, o.id) && !o.hidden && !o.hiding && !unseenCreature(s.map, o, (c) => aloft(s, c)));      // the foes the trail leads away from, as `catchUp` counts them (#1449; its flight read from the state, #1513)
   const out = living(s).filter((e) => e.side === 'party' && !inFight(s, e.id) && e.bond?.turn !== 'none' && !e.riding && !draggedBy(s, e).length && (ids ? ids.includes(e.id) : up(e))).sort(byMarch);      // one named that cannot act is told so; unnamed, the fallen are left be
   for (const f of out) {
     const near = living(s).filter((e) => e.side === 'party' && inFight(s, e.id)).sort((a, b) => G.dist(a.pos, f.pos) - G.dist(b.pos, f.pos));
