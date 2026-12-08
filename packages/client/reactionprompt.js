@@ -11,6 +11,10 @@ import { esc } from './esc.js';
 
 const ARM_MS = 600;      // a tap meant for the map, a moment before the question came, must not answer it
 
+// The DM's note under a question (T279): a question with a player's number waits for that player, and the DM may answer for them; one with no player (`n < 0`: the hit of a hero
+// nobody has claimed, Legendary Resistance) is the DM's own to answer.
+export const dmNote = (q, who) => (q.n < 0 ? `You are asked for ${who}, whom no player controls.` : 'A player is being asked. The table waits until it is answered; you may answer for them.');
+
 // What set a question off, in words (`q` as the view sends it; `whom` the creature asked, for the DM; `nameOf` an id's name).
 export function triggerText(q, whom, nameOf = () => undefined) {
   const by = q.by !== undefined ? (nameOf(q.by) ?? 'A creature') : 'Something you cannot see';
@@ -96,7 +100,7 @@ export function initReactionPrompt({ act, state, isDM }) {
       <h2 id="rp-title">${dm ? `${esc(who)}: which light?` : 'Which light?'}</h2>
       <p id="rp-why" class="rp-why">${esc(lightText(q, dm ? who : null, nameOf))}</p>
       <p class="note">Choosing costs no action and no Reaction. A creature can be affected only once a turn; Neither leaves it alone for now.</p>
-      ${dm ? `<p class="rp-dm note">A player is being asked. The table waits until it is answered; you may answer for them.</p>` : ''}
+      ${dm ? `<p class="rp-dm note">${esc(dmNote(q, who))}</p>` : ''}
       ${opts}
       <button type="button" class="rp-no" data-take=""${sent ? ' disabled' : ''}>Neither</button>
       <p class="rp-err" id="rp-err" role="alert"${error ? '' : ' hidden'}>${esc(error)}</p></div>`;
@@ -116,7 +120,7 @@ export function initReactionPrompt({ act, state, isDM }) {
     return `<div class="rp-card" role="alertdialog" aria-modal="${dm ? 'false' : 'true'}" aria-labelledby="rp-title" aria-describedby="rp-why">
       <h2 id="rp-title">${q.trigger === 'ownHit' ? (dm ? `${esc(who)} may smite` : 'Add a smite?') : dm ? `${esc(who)} can use a reaction` : 'Use a reaction?'}</h2>
       <p id="rp-why" class="rp-why">${esc(trigger(q, dm ? who : null))}</p>
-      ${dm ? `<p class="rp-dm note">A player is being asked. The table waits until it is answered; you may answer for them.</p>` : ''}
+      ${dm ? `<p class="rp-dm note">${esc(dmNote(q, who))}</p>` : ''}
       ${opts}
       <button type="button" class="rp-no" data-take=""${sent ? ' disabled' : ''}>${q.trigger === 'ownHit' ? 'Not now' : dm ? 'No reaction' : 'Do not react'}</button>
       <p class="rp-err" id="rp-err" role="alert"${error ? '' : ' hidden'}>${esc(error)}</p></div>`;
