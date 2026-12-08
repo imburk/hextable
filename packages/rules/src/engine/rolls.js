@@ -1065,7 +1065,7 @@ export function coverNote(ev, actor, t, lost, roll) {
 //   `landed`  it hit when first compared with the Armor Class, before Mirror Image and the target's reaction (a duplicate destroyed or a Shield cast is something the roll did);
 //   `crit`    the d20 kept is a Critical Hit, which hits whatever the Armor Class;
 //   `reads`   the damage reads the roll's mode (Sneak Attack, an attack's `bonusOnAdv`), so the mode matters though the d20 kept is the same.
-// A caller that hands none (a strike at a wall, hitspells.js) is told as before. Nothing here draws a die.
+// A caller that hands none is told as before (a strike at a wall, hitspells.js, hands one since #1472). Nothing here draws a die.
 // Half Cover (2 more Armor Class) changes nothing for a miss, a Critical Hit, or a hit by 2 or more that the target would have answered in the same way: `wards` is what each reaction the target could have
 // taken to a hit adds to its Armor Class (one taken under the instruction `miss` only when it would turn the hit may be taken with the cover and not without), `warded` whether it took one, `ac` the Armor
 // Class the roll was first compared with, `ac2` the one it ended against, `aside` a hit that went to a duplicate.
@@ -1118,8 +1118,9 @@ lendCounted((s, a, o) => {
   return withPartyView(s, () => unknown(s, a) || !unknown(s, o));
 });
 const modeOf = (adv, dis) => (adv.length && !dis.length ? 'adv' : dis.length && !adv.length ? 'dis' : 'normal');
-// What the roll of a creature would have been by the rules, from the Advantage and Disadvantage it had (`adv`, `dis`) and what `hidden` (rollMode) adds: its mode.
-export const realMode = (adv, dis, hidden) => (hidden ? modeOf([...adv, ...hidden.adv], [...dis, ...hidden.dis]) : null);
+// What the roll of a creature would have been by the rules, from the Advantage and Disadvantage it had (`adv`, `dis`) and what `hidden` (rollMode) adds: its mode. With `close` (rollMode's: the creatures that
+// would have given the Disadvantage of a ranged attack in close combat, `closeFoes`), that Disadvantage is counted too (#1472, T243): the mode Sneak Attack is read from. Null where nothing was left out.
+export const realMode = (adv, dis, hidden, close = null) => (hidden || close?.length ? modeOf([...adv, ...(hidden?.adv ?? [])], [...dis, ...(hidden?.dis ?? []), ...(close?.length ? ['enemy within 5 ft'] : [])]) : null);
 // The DM is told that an attack roll was made without the Advantage or Disadvantage creatures the party does not know of give by the rules (`rollMode`'s `hidden`), where it would have changed the roll: a `manual` for the DM alone
 // (`partial`; players are sent none), no dice. `real` is the mode by the rules, `mode` and `rolls` what the roll was made with and its d20s, `total` what it came to and `against` what it was against.
 // `open` (see `coverMoot`): what makes the roll worse (Disadvantage; the first d20 for the higher of two) leaves a miss a miss; what makes it better (Advantage; the first d20 for the lower of two) leaves a
@@ -1155,6 +1156,14 @@ export function sneakNote(ev, e, t, atk, lost, dice, crit, how) {
   const because = how === 'flank' ? `${names} ${lost.length === 1 ? 'is' : 'are'} within 5 feet of ${t.name} and not Incapacitated, which the party does not know of`
     : `its attack roll is ${how === 'adv' ? 'made with Advantage' : 'not made with Disadvantage'} by the rules (see the note on the roll)`;
   ev.push({ type: 'manual', actor: e.id, name: 'Sneak Attack', partial: true, text: `${e.name}'s ${atk.name} hit ${t.name}, and by the rules it deals Sneak Attack damage (${dice}${crit ? ', doubled on a Critical Hit' : ''}) because ${because}. The engine dealt none and rolled as if ${how === 'flank' ? (lost.length === 1 ? 'that creature were' : 'they were') : 'that creature were'} not there, so the players learn nothing; the DM rolls the dice and adds them to the damage.` });
+}
+// The reverse (#1472, T243, T237): the attack dealt Sneak Attack damage that the rules do not give it, because a creature the party does not know of gives its roll a Disadvantage (a ranged attack in close combat, `closeFoes`;
+// `enemy.adjacent`) that was not counted, so that by the rules the roll has Disadvantage (`how` 'dis') or has neither Advantage nor an ally beside the target (`how` 'normal'). A `manual` for the DM alone (`partial`), no dice:
+// the engine dealt the dice as at the same table with nobody there, so the players learn nothing. `dice` is what the feature rolled, `total` what those dice came to, `cunning` the Cunning Strike options paid from them.
+export function sneakOwedNote(ev, e, t, atk, { dice, total, crit, how, cunning = null }) {
+  const because = how === 'dis' ? 'its attack roll has Disadvantage by the rules (see the note on the roll)' : 'by the rules its attack roll has no Advantage (see the note on the roll) and no ally of it is within 5 feet of the target';
+  const strikes = cunning?.length ? ` The Cunning Strike paid from those dice (${cunning.map((o) => o.name).join(', ')}) is not owed either; the DM undoes what it did.` : '';
+  ev.push({ type: 'manual', actor: e.id, name: 'Sneak Attack', partial: true, text: `${e.name}'s ${atk.name} hit ${t.name}, and the engine dealt Sneak Attack damage (${dice}${crit ? ', doubled on a Critical Hit' : ''}, ${total} on the dice), which by the rules it does not deal: ${because}. The engine rolled as if the creature the party does not know of were not there, so the players learn nothing; the DM takes the Sneak Attack damage off.${strikes} By the rules Sneak Attack was not used this turn; the engine counts it as used, so a later hit this turn that should deal it is the DM's to settle.` });
 }
 
 // `extra` names a second hook to gather modifiers from, such as 'concentration'. The result carries
