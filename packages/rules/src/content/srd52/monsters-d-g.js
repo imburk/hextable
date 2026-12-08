@@ -174,7 +174,16 @@ export const monsters = [
         id: "spellcasting",
         name: "Spellcasting",
         modifiers: [],
-        text: "Charisma, spell save DC 17, no Material components. At will: Detect Evil and Good, Shapechange (beast or humanoid only). 1 a day each: Commune, Raise Dead. The DM casts these.",
+        cast: {
+          ability: "cha",
+          dc: 17,
+          groups: [
+            { spells: ["detect-evil-and-good", "shapechange"], atWill: true },
+            { spells: ["commune"], day: 1 },
+            { spells: ["raise-dead"], day: 1 }
+          ]
+        },
+        text: "Charisma, spell save DC 17, no Material components. At will: Detect Evil and Good, Shapechange. 1 a day each: Commune, Raise Dead. Shapechange is only for a beast or humanoid form, gives no Temporary Hit Points and needs no Concentration to hold: the DM keeps to that. The engine casts these when the DM names one."
       },
       {
         id: "divine-aid",
@@ -253,7 +262,22 @@ export const monsters = [
         id: "spellcasting",
         name: "Spellcasting",
         modifiers: [],
-        text: "Charisma, spell save DC 17, no Material components. At will: Detect Evil and Good, Detect Magic. 2 a day each: Create Food and Water, Tongues, Wind Walk. 1 a day each: Creation, Gaseous Form, Invisibility, Major Image, Plane Shift. The DM casts these.",
+        cast: {
+          ability: "cha",
+          dc: 17,
+          groups: [
+            { spells: ["detect-evil-and-good", "detect-magic"], atWill: true },
+            { spells: ["create-food-and-water"], day: 2 },
+            { spells: ["tongues"], day: 2 },
+            { spells: ["wind-walk"], day: 2 },
+            { spells: ["creation"], day: 1 },
+            { spells: ["gaseous-form"], day: 1 },
+            { spells: ["invisibility"], day: 1 },
+            { spells: ["major-image"], day: 1 },
+            { spells: ["plane-shift"], day: 1 }
+          ]
+        },
+        text: "Charisma, spell save DC 17, no Material components. At will: Detect Evil and Good, Detect Magic. 2 a day each: Create Food and Water, Tongues, Wind Walk. 1 a day each: Creation, Gaseous Form, Invisibility, Major Image, Plane Shift. Create Food and Water may make wine instead of water: the DM says so. The engine casts these when the DM names one."
       },
     ],
     actions: [
@@ -614,7 +638,19 @@ export const monsters = [
         id: "spellcasting",
         name: "Spellcasting",
         modifiers: [],
-        text: "Wisdom, spell save DC 13. At will: Druidcraft, Speak with Animals. 2 a day each: Entangle, Thunderwave. 1 a day each: Animal Messenger, Longstrider, Moonbeam. The DM casts these.",
+        cast: {
+          ability: "wis",
+          dc: 13,
+          groups: [
+            { spells: ["druidcraft", "speak-with-animals"], atWill: true },
+            { spells: ["entangle"], day: 2 },
+            { spells: ["thunderwave"], day: 2 },
+            { spells: ["animal-messenger"], day: 1 },
+            { spells: ["longstrider"], day: 1 },
+            { spells: ["moonbeam"], day: 1 }
+          ]
+        },
+        text: "Wisdom, spell save DC 13. At will: Druidcraft, Speak with Animals. 2 a day each: Entangle, Thunderwave. 1 a day each: Animal Messenger, Longstrider, Moonbeam. The engine casts these when the DM names one."
       },
     ],
     actions: [
@@ -693,7 +729,16 @@ export const monsters = [
         id: "spellcasting",
         name: "Spellcasting",
         modifiers: [],
-        text: "Charisma, spell save DC 14, no Material components. At will: Animal Friendship, Charm Monster (lasts 24 hours), Druidcraft. 1 a day each: Entangle, Pass without Trace. The DM casts these.",
+        cast: {
+          ability: "cha",
+          dc: 14,
+          groups: [
+            { spells: ["animal-friendship", "charm-monster", "druidcraft"], atWill: true },
+            { spells: ["entangle"], day: 1 },
+            { spells: ["pass-without-trace"], day: 1 }
+          ]
+        },
+        text: "Charisma, spell save DC 14, no Material components. At will: Animal Friendship, Charm Monster, Druidcraft. 1 a day each: Entangle, Pass without Trace. Charm Monster lasts 24 hours and ends early if the dryad casts it again: the DM keeps to that. The engine casts these when the DM names one."
       },
       {
         id: "tree-stride",
@@ -839,7 +884,20 @@ export const monsters = [
         id: "spellcasting",
         name: "Spellcasting",
         modifiers: [],
-        text: "Charisma, spell save DC 16, no Material components. At will: Detect Magic, Elementalism. 1 a day each: Gaseous Form, Invisibility, Major Image, Plane Shift, Tongues, Wall of Fire (level 7 version). The DM casts these.",
+        cast: {
+          ability: "cha",
+          dc: 16,
+          groups: [
+            { spells: ["detect-magic", "elementalism"], atWill: true },
+            { spells: ["gaseous-form"], day: 1 },
+            { spells: ["invisibility"], day: 1 },
+            { spells: ["major-image"], day: 1 },
+            { spells: ["plane-shift"], day: 1 },
+            { spells: ["tongues"], day: 1 },
+            { spells: ["wall-of-fire"], day: 1, level: 7 }
+          ]
+        },
+        text: "Charisma, spell save DC 16, no Material components. At will: Detect Magic, Elementalism. 1 a day each: Gaseous Form, Invisibility, Major Image, Plane Shift, Tongues, Wall of Fire (level 7). The engine casts these when the DM names one."
       },
     ],
     actions: [
@@ -1931,7 +1989,17 @@ export const monsters = [
         id: "spellcasting",
         name: "Spellcasting",
         modifiers: [],
-        text: "Intelligence, spell save DC 16, no Material components. At will: Darkness, Detect Magic, Dispel Magic. 1 a day each: Confusion, Fly, Power Word Stun. The DM casts these.",
+        cast: {
+          ability: "int",
+          dc: 16,
+          groups: [
+            { spells: ["darkness", "detect-magic", "dispel-magic"], atWill: true },
+            { spells: ["confusion"], day: 1 },
+            { spells: ["fly"], day: 1 },
+            { spells: ["power-word-stun"], day: 1 }
+          ]
+        },
+        text: "Intelligence, spell save DC 16, no Material components. At will: Darkness, Detect Magic, Dispel Magic. 1 a day each: Confusion, Fly, Power Word Stun. The engine casts these when the DM names one."
       },
     ],
     actions: [
@@ -2649,7 +2717,17 @@ export const monsters = [
         id: "spellcasting",
         name: "Spellcasting",
         modifiers: [],
-        text: "Wisdom, spell save DC 12, +4 to hit with spell attacks, no Material components. At will: Dancing Lights, Disguise Self (24-hour duration), Invisibility (self only), Minor Illusion, Ray of Sickness (level 3 version). The DM casts these.",
+        cast: {
+          ability: "wis",
+          dc: 12,
+          attack: 4,
+          groups: [
+            { spells: ["dancing-lights", "disguise-self", "minor-illusion"], atWill: true },
+            { spells: ["ray-of-sickness"], atWill: true, level: 3 },
+            { spells: ["invisibility"], atWill: true, self: true }
+          ]
+        },
+        text: "Wisdom, spell save DC 12, +4 to hit with spells, no Material components. At will: Dancing Lights, Disguise Self, Minor Illusion, Ray of Sickness (level 3), Invisibility (self only). Disguise Self lasts 24 hours, and the hag leaves no tracks while Invisible: the DM keeps to that. The engine casts these when the DM names one."
       },
     ],
     actions: [
@@ -2859,7 +2937,19 @@ export const monsters = [
         id: "spellcasting",
         name: "Spellcasting",
         modifiers: [],
-        text: "Wisdom, spell save DC 16, no Somatic or Material components. At will: Thaumaturgy. 1 a day each: Clairvoyance, Cure Wounds (level 6 version), Flame Strike (level 6 version), Geas, True Seeing. The DM casts these.",
+        cast: {
+          ability: "wis",
+          dc: 16,
+          groups: [
+            { spells: ["thaumaturgy"], atWill: true },
+            { spells: ["clairvoyance"], day: 1 },
+            { spells: ["cure-wounds"], day: 1, level: 6 },
+            { spells: ["flame-strike"], day: 1, level: 6 },
+            { spells: ["geas"], day: 1 },
+            { spells: ["true-seeing"], day: 1 }
+          ]
+        },
+        text: "Wisdom, spell save DC 16, no Somatic or Material components. At will: Thaumaturgy. 1 a day each: Clairvoyance, Cure Wounds (level 6), Flame Strike (level 6), Geas, True Seeing. The engine still counts each spell's own Somatic part, which a Counterspell can see: the DM allows for that. The engine casts these when the DM names one."
       },
     ],
     actions: [
@@ -4204,7 +4294,14 @@ export const monsters = [
         id: "spellcasting",
         name: "Spellcasting",
         modifiers: [],
-        text: "Wisdom, no components. At will: Detect Evil and Good, Detect Magic. 1 a day: Clairvoyance. The DM casts these.",
+        cast: {
+          ability: "wis",
+          groups: [
+            { spells: ["detect-evil-and-good", "detect-magic"], atWill: true },
+            { spells: ["clairvoyance"], day: 1 }
+          ]
+        },
+        text: "Wisdom, no spell components of any kind. At will: Detect Evil and Good, Detect Magic. 1 a day: Clairvoyance. The engine still counts each spell's own Verbal part, which gives a hiding caster away and which Counterspell sees: the DM allows for that. The engine casts these when the DM names one."
       },
     ],
     actions: [
