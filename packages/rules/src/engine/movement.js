@@ -196,6 +196,11 @@ function walk(s, e, reach, tk, ev, fighting, bud = s.encounter?.budget, unseen =
   const square = gridOf(s.map).kind === 'square', base = bud?.move;
   let spent = 0, rooted = false, ok = true, revealed = false, taken = 0;
   const way = route(reach, tk);
+  // Flyby (#1521, DEBT W42; modifiers.js `flyby`): a move that is a flight provokes no Opportunity Attack; the same creature walking does. It flies by its own power (`flies`), and the way leaves the ground
+  // somewhere, or it runs along the ground further than the feet this turn has left without flying (`afoot`: walking, or climbing or swimming with a Speed for it, as `moveOptions` counts them), which only
+  // flight covers (an Owl's Speed is 5 ft). Read once, before the first step, for the whole way.
+  const afoot = bud ? bud.move + (Math.max(speedOf(s, e), speedOf(s, e, 'climb'), speedOf(s, e, 'swim')) - speedOf(s, e)) * (1 + (bud.dashes | 0)) : Infinity;
+  const flown = fighting && way.length > 0 && flies(s, e) && flyby(s, e, way.map((x) => x.h), below(afoot, way.at(-1).cost));
   for (const [at, { h: step, cost, p }] of way.entries()) {
     ok = false;
     // A creature it holds must be able to follow this step (`move` has already refused a first step none can follow): if one cannot,
@@ -205,7 +210,7 @@ function walk(s, e, reach, tk, ev, fighting, bud = s.encounter?.budget, unseen =
     if (stuck) { stopsDragging(s, e, stuck, ev); break; }
     // A creature it holds that this step pulls along stays within its reach: the grappler leaves no reach it does not take with it.
     const comes = new Set(draggedBy(s, e).filter(({ g, t, hold }) => (!!g && !t.dead && apartAt(s, g, step, t, t.pos) * FT > hold.range)).map((x) => x.t.id));
-    if (fighting && s.encounter && !e.cond.disengaged && !bud?.free && !flyby(s, e) && !e.bond?.thing) {         // `bud.free`: movement an Opportunity Attack's rider gave (below): it provokes nothing; Flyby: nor does a creature with that trait
+    if (fighting && s.encounter && !e.cond.disengaged && !bud?.free && !flown && !e.bond?.thing) {         // `bud.free`: movement an Opportunity Attack's rider gave (below): it provokes nothing; Flyby: nor does a creature with that trait when it flies (`flown`)
       for (const o of threatsAt(s, e, prev, true)) {
         if (apartAt(s, o, o.pos, e, step) <= 1 || comes.has(o.id)) continue;
         // Its standing instruction for the Opportunity Attack (reactions.js). `never`: nothing
