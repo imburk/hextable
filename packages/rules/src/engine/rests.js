@@ -71,6 +71,28 @@ function dieSize(e, size) {
   return size;
 }
 
+// A Long Rest says who got nothing from it, and why (#1386). SRD "Long Rest": "To start a Long Rest, you must have at least 1 Hit Point"; "Stabilizing a Character": "A Stable
+// creature that isn't healed regains 1 Hit Point after 1d4 hours." So a creature that began the rest at 0 Hit Points ends it on 1 (Stable all the while, or made Stable or woken
+// by the Death Saving Throws it rolled as the hours passed) with nothing else back, and before this the only word of it was "regains 1 Hit Points". The rule is kept; it is said.
+// One `manual` note for the party's own, which every player is sent and the client writes in the log, and which makes the card in the DM's to-do tray (todo.js `noteManual`): it
+// names no creature as its actor, since nothing of theirs waits for the DM. A creature that is not the party's (the DM's rest of `ids`) is said to the DM alone (`partial`): the
+// party may not know of it. The dead are not named (their deaths were told), and one still dying has its own note.
+const listed = (names) => (names.length < 3 ? names.join(' and ') : `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`);
+function unrested(missed, ev) {
+  for (const party of [true, false]) {
+    const mine = missed.filter((m) => (m.e.side === 'party') === party);
+    if (!mine.length) continue;
+    const names = mine.map((m) => m.e.name), one = mine.length === 1;
+    const stable = mine.filter((m) => m.how === 'stable'), woke = mine.filter((m) => m.how === 'woke');
+    const how = [
+      ...(stable.length ? [`${listed(stable.map((m) => m.e.name))} ${stable.length === 1 ? 'was' : 'were'} Stable and regained 1 Hit Point, as a Stable creature does after 1d4 hours`] : []),
+      ...(woke.length ? [`${listed(woke.map((m) => m.e.name))} came round on a Death Saving Throw of 20, with 1 Hit Point`] : []),
+    ];
+    ev.push({ type: 'manual', actor: null, name: 'Long Rest', ...(party ? {} : { partial: true }),
+      text: `${listed(names)} began this Long Rest at 0 Hit Points and got none of its benefits: a creature needs at least 1 Hit Point to start a Long Rest. ${how.join('; ')}. ${one ? 'It has' : 'They have'} no other Hit Points, spell slots, features or Hit Point Dice back. The DM may call another Long Rest for ${one ? 'it' : 'them'} now that ${one ? 'it has' : 'they have'} a Hit Point.` });
+  }
+}
+
 export const handlers = {
   rest(s, a, ctx, ev) {
     ctx.role === 'dm' || fail('Only the DM can call a rest.');
@@ -88,10 +110,11 @@ export const handlers = {
     deathSavesOver(s, 480, ev);                                          // the dying roll their saves through the eight hours (a 20 wakes one; the dead are out)
     who = who.filter((x) => !x.dead);
     const rested = new Set();                                            // who finished the Long Rest
+    const missed = [];                                                   // who began it at 0 Hit Points and lives: [{ e, how }], said after the rest (`unrested`, #1386)
     for (const e of who) {
       if (!wasUp.has(e.id)) {                                              // it began the rest at 0 Hit Points: the saves are all it got
-        if (e.hp > 0) continue;                                            // woke on a 20 (1 Hit Point) during them: not rested
-        if (e.cond.stable) heal(s, e, 1, ev);                               // a Stable creature regains 1 HP after 1d4 hours
+        if (e.hp > 0) { missed.push({ e, how: 'woke' }); continue; }       // woke on a 20 (1 Hit Point) during them: not rested
+        if (e.cond.stable) { heal(s, e, 1, ev); missed.push({ e, how: 'stable' }); }   // a Stable creature regains 1 HP after 1d4 hours
         else ev.push({ type: 'manual', actor: e.id, name: 'Long Rest', text: `${e.name} is dying at 0 Hit Points and can't take a Long Rest. The DM settles its Death Saving Throws.` });
         continue;
       }
@@ -118,6 +141,7 @@ export const handlers = {
     const from = s.clock;
     s.clock += 480;
     ev.push({ type: 'rest' });
+    unrested(missed, ev);
     dawn(s, from, ev);
     tick(s, ev);
     // A companion whose bond ends at its master's Long Rest (Wild Companion: "disappears when you finish a Long
