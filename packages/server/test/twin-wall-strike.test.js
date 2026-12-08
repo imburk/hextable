@@ -56,7 +56,11 @@ const lurker = (who, sight) => (w) => {
 };
 const burn = (w) => { w.must({ type: "spawn", monster: "goblin-warrior", at: AWAY, name: "Lurker", hidden: true }); delete w.state.entities[byName(w, "Lurker").id]; };
 
-for (const sight of ["dark", "dm"]) for (const who of WHO) test(`the foes' archer ${sight === "dark" ? "in the dark" : "the DM hid"} shoots a wall panel, with a creature the DM hid beside it (${who}), as with none there`, () => {
+// #1489 (DEBT T255 (4)): "hiding" is an archer the party sees that took the Hide action (its `hiding` put on by hand once the fight is on, as twin-unknown-rolls.test.js does), so the party does not know of it only for its
+// hiding. `strikeWall` reads it as one the party does not know of (`wallLurkers` makes no exception for hiding, as resolve.js `lurkersFor` does): played, and it does not differ, since the creature beside it cannot see a
+// hider either (the roll is made before the attack ends the hiding: `closeFoes`), so by the rules it gives nothing and the DM is told nothing.
+const LABEL = { dark: "in the dark", dm: "the DM hid", hiding: "hiding (the Hide action)" };
+for (const sight of ["dark", "dm", "hiding"]) for (const who of WHO) test(`the foes' archer ${LABEL[sight]} shoots a wall panel, with a creature the DM hid beside it (${who}), as with none there`, () => {
   const res = twin({
     players: ["Pat"],
     setup: field(sight),
@@ -64,8 +68,8 @@ for (const sight of ["dark", "dm"]) for (const who of WHO) test(`the foes' arche
       check,
       { by: "dm", act: { type: "startEncounter", center: { q: 0, r: 0 }, radius: 7 } },
       turnOf("Archer"),
-      (w) => { if (sight === "dm") byName(w, "Archer").hidden = true; },
-      (w) => { w.known = !unknown(w.state, byName(w, "Archer")); w.dmBefore = events(w, "dm").length; w.hpBefore = w.state.map.walls.filter((x) => x.hp !== undefined).map((x) => x.hp); },
+      (w) => { if (sight === "dm") byName(w, "Archer").hidden = true; if (sight === "hiding") { w.seen = !unknown(w.state, byName(w, "Archer")); byName(w, "Archer").hiding = { dc: 30 }; } },
+      (w) => { w.known = !unknown(w.state, byName(w, "Archer")); w.lurk = byName(w, "Lurker"); w.lurkUp = !!w.lurk && !w.lurk.dead && w.lurk.pos.q === 1 && w.lurk.pos.r === 0; w.dmBefore = events(w, "dm").length; w.hpBefore = w.state.map.walls.filter((x) => x.hp !== undefined).map((x) => x.hp); },
       { by: "dm", act: (w) => ({ type: "hitWall", actor: byName(w, "Archer").id, at: { x: 20, y: 1 }, attack: "shortbow" }) },
       (w) => { w.dm = events(w, "dm").slice(w.dmBefore); w.hpAfter = w.state.map.walls.filter((x) => x.hp !== undefined).map((x) => x.hp); },
       pass, pass, pass, pass, check,
@@ -83,8 +87,58 @@ for (const sight of ["dark", "dm"]) for (const who of WHO) test(`the foes' arche
   // The DM alone is told, with the creature alive: by the rules it gives Disadvantage (Ranged Attacks in Close Combat).
   const told = (w) => w.dm.filter((e) => e.type === "manual" && /Lurker/.test(e.text)).map((e) => e.text);
   assert.deepEqual(told(plain.w), []);
-  if (who === "alive") {
+  assert.equal(hidden.w.lurkUp, who === "alive", "the creature stands beside the archer as the roll is made");
+  if (sight === "hiding") {
+    // The hidden case: the party saw the archer, does not know of it only for its hiding as the roll is made, and the attack ends its hiding (Pat is sent that).
+    assert.equal(hidden.w.seen, true, "the party saw the archer before it hid");
+    assert.ok(hidden.w.dm.some((e) => e.type === "unhidden" && e.id === byName(hidden.w, "Archer").id), "the attack ends its hiding");
+    assert.equal(unknown(hidden.w.state, byName(hidden.w, "Archer")), false, "and the party knows of it after");
+    assert.deepEqual(told(hidden.w), [], "a creature that cannot see a hider gives its roll nothing by the rules");
+  } else if (who === "alive") {
     assert.equal(told(hidden.w).length, 1, JSON.stringify(told(hidden.w)));
     assert.match(told(hidden.w)[0], /^Archer's Shortbow is a ranged attack roll with Lurker within 5 feet of Archer, which the party does not know of: by the rules that is Disadvantage\./);
+  } else assert.deepEqual(told(hidden.w), []);
+});
+
+// #1489 (DEBT T255 (3)): a creature the party does not know of that takes a reason away from the strike. The archer, Poisoned, is one the DM hid; a creature of its side the DM hid stands at -1,0 holding an aura (10 feet) that
+// makes its allies immune to Poisoned (the shape of Aura of Courage, against Poisoned, as a homebrew feature would give it: no SRD route was found). By the rules the shot is a normal roll; it is rolled as with nobody there,
+// with Disadvantage (Poisoned), and the DM alone is now told the mode by the rules. The `alive` twin fails with the note out (its assertion on the DM's note); the bytes players are sent were the same before.
+const aura = (who) => (w) => {
+  const s = w.state;
+  w.must({ type: "spawn", monster: "goblin-warrior", at: AWAY, name: "Lurker", hidden: true });
+  const l = byName(w, "Lurker");
+  Object.assign(l, { pos: { q: -1, r: 0, z: 0 }, side: "foe", feats: [{ id: "clean-air", name: "Aura of Clean Air", aura: { range: 10, immune: ["poisoned"] } }] });
+  if (who === "dead") { l.hp = 0; l.dead = true; }
+  if (who === "nobody") delete s.entities[l.id];
+  else assert.ok(unknown(s, l) && !s.encounter?.order.some((x) => x.id === l.id), "the party does not know of it, and it is not in the fight");
+};
+for (const who of WHO) test(`the foes' archer the DM hid, Poisoned, shoots a wall panel, with a creature the DM hid holding an aura against Poisoned (${who}), as with none there`, () => {
+  const res = twin({
+    players: ["Pat"],
+    setup: field("dm"),
+    steps: [
+      check,
+      { by: "dm", act: { type: "startEncounter", center: { q: 0, r: 0 }, radius: 7 } },
+      turnOf("Archer"),
+      (w) => { const a = byName(w, "Archer"); a.hidden = true; a.cond.poisoned = {}; },
+      (w) => { w.known = !unknown(w.state, byName(w, "Archer")); w.lurk = byName(w, "Lurker"); w.dmBefore = events(w, "dm").length; },
+      { by: "dm", act: (w) => ({ type: "hitWall", actor: byName(w, "Archer").id, at: { x: 20, y: 1 }, attack: "shortbow" }) },
+      (w) => { w.dm = events(w, "dm").slice(w.dmBefore); },
+      pass, pass, pass, pass, check,
+    ],
+  }, { hide: aura(who), plain: burn, at: 2 });
+  const hidden = res.hidden, plain = res.plain;
+  assert.ok(!JSON.stringify(hidden.raw.Pat).includes("Lurker"), "Pat is told nothing of the creature");
+  // The hidden case: the party does not know of the archer, the creature holding the aura is up within 10 feet of it, and the roll is the one of the table with nobody there (Disadvantage, Poisoned).
+  assert.equal(hidden.w.known, false, "the party does not know of the archer");
+  assert.equal(!!hidden.w.lurk && !hidden.w.lurk.dead, who === "alive", "the aura's holder is up");
+  const roll = hidden.w.dm.find((e) => e.type === "attack");
+  assert.ok(roll && roll.wall && roll.mode === "dis" && roll.rolls.length === 2 && roll.why.includes("attacker poisoned"), JSON.stringify(roll));
+  assert.deepEqual(roll, plain.w.dm.find((e) => e.type === "attack"), "the DM's own event of the roll is the same in both worlds");
+  const told = (w) => w.dm.filter((e) => e.type === "manual" && /Lurker/.test(e.text)).map((e) => e.text);
+  assert.deepEqual(told(plain.w), []);
+  if (who === "alive") {
+    assert.equal(told(hidden.w).length, 1, JSON.stringify(told(hidden.w)));
+    assert.match(told(hidden.w)[0], /^Archer's Shortbow against the wall is a normal roll by the rules, with Lurker counted, which the party does not know of\. The engine rolled two d20s/);
   } else assert.deepEqual(told(hidden.w), []);
 });
