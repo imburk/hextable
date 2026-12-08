@@ -8,7 +8,7 @@ import { actionProfile, CUBE_AIM_MAX, loadOf, rangeAt, scaleSteps, targetCount, 
 import { apart, apartAt, concealed, footprint, FT, gap, ground, hasColumn, HEADROOM, landing, measure, overlapAt, regionAt, rise, shapeOf, shown, sizeOf, STEP_FREE, STEP_MAX, surfaces, under, unseenAt, unseenCreature, WALL_HEIGHT, waterAt, waterIn } from '../space.js';
 import { SIZES } from '../content/sizes.js';
 import { costAt, difficultAt, inShell, shellsOf, terrainsOf } from '../terrain.js';
-import { knownAs, objectKnown, regionsInSight, sightRule, tileSent, unknown, withPartyView } from '../vision.js';
+import { knownAs, objectKnown, partyView, regionsInSight, sightRule, tileSent, unknown, withPartyView } from '../vision.js';
 import { EDITS, lintMap, OVERGROWN_COST } from '../map.js';
 import { hiddenFrom } from '../sight.js';
 import { disperse, freeLeavers, holds, windGauges, windHolds, zonesOf } from '../zones.js';
@@ -473,14 +473,30 @@ const spot = (h) => `${h.q},${h.r},${h.z ?? 0}`;
 // taken back, so only where the walk ended is told. Landed only: a flyer hovering over such a floor stands on none (its way over it is T252's difference, which the ruling accepts). A creature the party does not
 // know of is seen by none, so nothing is told for it; a rider is where its mount is (the mount's note says it).
 const FLOOR = new WeakSet();
-function unsentFloorNote(s, ev, e, G) {
+function unsentFloorNote(s, ev, e, G, how = null) {
   if (!e?.pos || e.dead || e.side === 'party' || mountOf(s, e) || unknown(s, e)) return;
   const z = e.pos.z ?? 0, cells = footprint(e, e.pos, G);
-  const on = cells.map((f) => surfaces(s.map, f).find((sf) => sf.z === z)).filter((sf, i) => sf && !tileSent(s, sf.level.id, cells[i]));
+  // Under the `light` rule a tile is sent once the party has made it out, and what it makes out now is kept when the action is done (vision.js `remember`): a tile of a revealed room that the party sees as the
+  // creature stands on it (a foe that carries its light onto dark ground) is sent with this very action, so it is no floor players are not sent (#1510).
+  const rule = sightRule(s), now = rule === 'light' ? partyView(s).seen : null;
+  const sent = (sf, f) => tileSent(s, sf.level.id, f, rule) || (!!now?.has(`${sf.level.id}|${col(f)}`) && shown(s.map, sf.level.id, f));
+  const on = cells.map((f) => surfaces(s.map, f).find((sf) => sf.z === z)).filter((sf, i) => sf && !sent(sf, cells[i]));
   if (!on.length) return;
-  const n = { type: 'manual', actor: e.id, name: e.name, partial: true, text: `${e.name}, which the party sees, ended its move standing on a floor the party has not made out (${on[0].level.name ?? on[0].level.id}, ${z} feet up). The engine put it where the real map has it, so a flyer that came down straight lands on that floor as over bare ground it would have come to the one below, and the players are sent it at that height with no floor under it; the DM settles where it ends up.` };
+  const floor = `a floor the party has not made out (${on[0].level.name ?? on[0].level.id}, ${z} feet up)`;
+  const text = how
+    ? `${e.name}, which the party sees, ${how} onto ${floor}. The engine put it where the real map has it, so the players are sent it at that height with no floor under it; the DM settles where it ends up.`
+    : `${e.name}, which the party sees, ended its move standing on ${floor}. The engine put it where the real map has it, so a flyer that came down straight lands on that floor as over bare ground it would have come to the one below, and the players are sent it at that height with no floor under it; the DM settles where it ends up.`;
+  const n = { type: 'manual', actor: e.id, name: e.name, partial: true, text };
   FLOOR.add(n);
   ev.push(n);
+}
+// The same word for a move that is not a walk (#1510, DEBT T264): a creature the party sees that a push or a pull left standing on such a floor, that teleported onto one, or that came to rest on one from a fall
+// (`push`, `teleport` and `fall`, resolve.js, each at its end: one call for each kind of move). `how` is what the note says moved it ("was pushed", "fell"). Nothing is moved and no die is drawn; an earlier
+// note for the same creature in this action's events (a walk's, or an earlier push's) is taken back, so one action tells once for a creature, of where it is now.
+export function floorNote(s, ev, e, how) {
+  if (!e?.pos) return;
+  for (let i = ev.length - 1; i >= 0; i--) if (FLOOR.has(ev[i]) && ev[i].actor === e.id) ev.splice(i, 1);
+  unsentFloorNote(s, ev, e, gridOf(s.map), how);
 }
 // How the note says the party stands to the creatures it names: it still knows of none of them, or (#1478) the move itself showed them (a party creature pushed into a room not revealed, or carrying its
 // light into the dark, is moved past the creatures the party did not know of when the move began, and what it then sees it is shown).
