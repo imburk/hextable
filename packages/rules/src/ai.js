@@ -40,8 +40,18 @@ let planned = null;       // the decision being made: { s, e, real }; `real`: it
 function there(o) {
   const p = planned;
   if (!p || p.real || o.side === 'party' || o.id === p.e.id) return true;
-  p.real ??= unknown(p.s, p.e);       // a creature the party does not know of plans on the real state
+  p.real ??= unseenPlanner(p.s, p.e);       // a creature the party does not know of plans on the real state
   return p.real || !unknown(p.s, o);
+}
+// Does the planner plan on the real state: does the party not know of it, its own hiding aside (#1483, DEBT T249 (3))? A creature the party saw that took the Hide action is `unknown`, so it planned on the
+// real state: a wyrmling that had hidden kept its fire off a goblin the DM hid, and players were sent where the cone went. What it does while hiding is sent once it shows itself (an attack roll or an area
+// ends its hiding), so it is read as the party knows of it without `hiding` (as rolls.js `onceRolled` reads its roll): the party's view is asked of a copy whose planner does not hide, once for the decision.
+// One that is unknown for another reason too (the DM hid it, it is where players have not seen, or out of everyone's sight under `los` or `light`) plans on the real state, as before.
+function unseenPlanner(s, e) {
+  if (!unknown(s, e)) return false;
+  if (!e.hiding || !Object.hasOwn(s.entities, e.id)) return true;
+  const { hiding, ...shown } = e;
+  return unknown({ ...s, entities: { ...s.entities, [e.id]: shown } }, shown);
 }
 // The state the brain puts the engine's own questions to (#1474, DEBT T239): `hideProblem` aside (it counts creatures through modifiers.js `countsFor`, so the engine's Hide action reads as the
 // brain does), what the brain asks the engine is asked of the state less the creatures that are not there for the planner: the holds of a creature's part (`partRefusal`, and through it the
