@@ -356,3 +356,43 @@ The author's description is shown beside this reading; whatever it says beyond t
 Not checked against any rulebook.
 DM: "The idol sings; every listener within earshot hears it and the DM decides who it draws."
 DM: Whatever the description says beyond the lines above.
+
+== object hb-rk-ember-statue
+"Ember Statue" (a thing: it stands inside one hex).
+Placed on a map, the DM can also give it a name, a key, other DCs, links to other objects (when it enters a state, they go to another) and, for a thing that joins two places, where it leads. None of that is in this entry.
+It has 3 states: "hidden", "found" and "pressed". The engine keeps which one it is in, and the DM can set it to any.
+  State "hidden", called "unnoticed": it does not stand in the way of anyone.
+    Hidden: players are not shown it, cannot use it and are not told it is there; the DM sees it. It still acts as said above. It stays so until it is found.
+  State "found", called "spotted": it does not stand in the way of anyone.
+  State "pressed", called "pressed": it does not stand in the way of anyone.
+Placed with no state named, it starts in "hidden" (called "unnoticed").
+It has nothing to use.
+Trigger 1: when a creature standing on the ground steps into its hex from outside it, while it is in "hidden" (called "unnoticed") or "found" (called "spotted"), whichever side the creature is on.
+  It goes to "pressed" (called "pressed").
+  The creature's walk ends where it stands, and the table is told it was set off. Its steps run, from the object, on the creature that set it off and every creature the party knows of in a 20-foot Cone that starts at the object and points at the hex the placed object faces (`aim`, set by the DM on the map); damage rolled by a step that is not under an attack is rolled once and shared by all of them. A creature in the Cone that the party does not know of is left out and the DM alone is told. With no `aim` on the placed object the Cone has no direction: the steps run on the creature that set it off alone, and the DM adds the rest:
+    Each creature in the area makes a Dexterity saving throw.
+    No DC is written in for this save, so the engine uses the thing's own save DC: the one the DM set where it was placed, else its entry's 14.
+    A creature with Evasion (and not Incapacitated) takes none of that damage on a success and half of it on a failure; whatever else a failure does still happens.
+    On a failure:
+      It takes 1d6 poison damage, rolled as many times as the dice 1d3 show (the dice are rolled once, each time the object goes off, before any save; each roll is its own, and they are added up).
+    On a success, the failure steps run at half: their damage is halved, a roll among them is still made, and nothing else in them happens.
+Trigger 2: when a creature that is standing in its hex starts its turn in a fight, while it is in "hidden" (called "unnoticed") or "found" (called "spotted"), whichever side the creature is on.
+  It goes to "pressed" (called "pressed").
+  The table is told it was set off. Its steps run, from the object, on the creature that set it off:
+    The creature that set it off makes a Dexterity saving throw.
+    No DC is written in for this save, so the engine uses the thing's own save DC: the one the DM set where it was placed, else its entry's 14.
+    On a failure:
+      It takes 1d4 fire damage.
+Trigger 3: when a creature standing on the ground steps out of its hex, while it is in "pressed" (called "pressed"), whichever side the creature is on.
+  It goes to "found" (called "spotted").
+  It only matters while no fight is on: in a fight the object is put back by its reset, at the start of the next turn. Outside a fight a creature leaving puts it back, unless it has already gone off as often as its reset allows.
+  With no steps, nobody is told and the creature's walk goes on.
+If several triggers fit one step of a creature's walk, only the first, in the order written, goes off.
+When it is found it goes to "found" (called "spotted"). A creature finds it with the Search action (a Perception check against the find DC, from within 15 feet, with nothing solid between) or, when the table's passive-find setting allows, in passing (its passive Perception against the find DC, within 10 feet; the setting "all" for anything hidden, "traps" only for one with a trigger that has steps). The DM can find it for them.
+Its save DC is 14: a save in one of its steps that gives no DC of its own is made against it, unless the DM set another where it was placed. With none, the DC is 10.
+Its find DC is 13, unless the DM set another where it was placed.
+In a fight, at the start of each creature's turn, it goes from "pressed" (called "pressed") back to "found" (called "spotted"), if it has gone off fewer than 2 times (the engine counts each time a trigger with steps goes off, on the placed object; one that has gone off 2 times stays as it is). Then a trigger `turn` goes off for a creature that starts its turn in its hex.
+Tier: assist. The engine runs what is listed above as run by the engine; the DM applies the rest of the description.
+The author's description is shown beside this reading; whatever it says beyond the lines above, the DM applies.
+Not checked against any rulebook.
+DM: Whatever the description says beyond the lines above.
