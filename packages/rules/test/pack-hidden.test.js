@@ -121,12 +121,17 @@ test("Pack Tactics: a wolf the party knows of beside the wizard gives the Advant
   assert.equal(told(a.r, PACK).length + told(b.r, PACK).length, 0);
 });
 
-test("Pack Tactics: where the party does not know of the attacker, the real state: a hidden wolf with its mate beside the wizard has Advantage, and the DM is told of nothing", () => {
+// Changed by #1483 (DEBT T249 (1)). This test held the real state for an attacker the party does not know of: Advantage and two d20s with its mate beside the wizard, one d20 with nobody there, so the dice of
+// every later roll, and whether the party's wizard was hit, told of the mate. Against a target the party knows of, such a roll is now that of the table with nobody there, and the DM is told
+// (engine/resolve.js `rollAlone`); where the party knows of neither, the real state still (packages/rules/test/unknown-rolls.test.js).
+test("Pack Tactics: where the party does not know of the attacker either, a hidden wolf with its mate beside the party's wizard rolls as with nobody there, and the DM is told", () => {
   const a = run("biter", "alive", { attackerHidden: true }), b = run("biter", "nobody", { attackerHidden: true });
   assert.ok(unknown(a.s, a.s.entities[a.from]), "the party does not know of the attacker");
-  assert.deepEqual([rolled(a.r).mode, rolled(a.r).why], ["adv", ["Pack Tactics"]], "the wolf beside the wizard counts, as before");
-  assert.equal(rolled(b.r).mode, "normal");
-  assert.equal(told(a.r, PACK).length, 0);
+  assert.deepEqual([rolled(a.r).mode, rolled(a.r).why, rolled(a.r).rolls.length], ["normal", [], 1], "the wolf beside the wizard is not counted");
+  assert.deepEqual(rolled(a.r), rolled(b.r));
+  assert.deepEqual(a.s.rng, b.s.rng, "the same dice were drawn");
+  assert.equal(told(a.r, PACK).length, 1);
+  assert.equal(told(b.r, PACK).length, 0);
 });
 
 test("Pack Tactics: a wolf that was hidden and has been found gives the Advantage like any other", () => {
@@ -231,12 +236,17 @@ test("Sneak Attack: an ally the party knows of beside the target gives it as bef
   assert.equal(a.sent, b.sent);
 });
 
-test("Sneak Attack: where the party does not know of the attacker, the real state: the hidden ally beside the target gives it, and the DM is told of nothing", () => {
+// Changed by #1483 (DEBT T249 (1)), as the Pack Tactics test above: this held the real state (Sneak Attack dice on the party's wizard with the hidden ally beside it, none with nobody there). Now none is
+// dealt, as with nobody there, and the DM is told it is owed (engine/resolve.js `flankAlone`).
+test("Sneak Attack: where the party does not know of the attacker either, the hidden ally beside the party's wizard does not give it, and the DM is told", () => {
   const a = run("sneak", "alive", { attackerHidden: true }), b = run("sneak", "nobody", { attackerHidden: true });
   assert.ok(unknown(a.s, a.s.entities[a.from]));
-  assert.equal(noted(a.r).length, 1);
+  assert.equal(noted(a.r).length, 0);
   assert.equal(noted(b.r).length, 0);
-  assert.equal(told(a.r, SNEAK).length, 0);
+  assert.deepEqual(a.r.events.filter((x) => x.type === "damage"), b.r.events.filter((x) => x.type === "damage"), "the damage is that of the table with nobody there");
+  assert.deepEqual(a.s.rng, b.s.rng, "the same dice were drawn");
+  assert.equal(told(a.r, SNEAK).length, 1);
+  assert.equal(told(b.r, SNEAK).length, 0);
 });
 
 test("Sneak Attack: Advantage the DM grants gives it whichever creatures stand there, and the DM is told of nothing", () => {

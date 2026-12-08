@@ -150,12 +150,18 @@ test("a creature the party knows of beside the attacker gives the Disadvantage a
   assert.equal(notes(a.r).length + notes(b.r).length, 0);
 });
 
-test("where the party does not know of the attacker, the real state: a hidden goblin shot from beside a creature of a third side has Disadvantage, and the DM is told of nothing", () => {
+// Changed by #1483 (DEBT T249 (1)). This test held the real state for an attacker the party does not know of: Disadvantage and two d20s with a creature beside it, one d20 with nobody there, so the dice of
+// every later roll, and whether its target was hit, told of that creature. Against a target the party knows of, such a roll is now that of the table with nobody there, and the DM is told
+// (engine/resolve.js `rollAlone`); where the party knows of neither, the real state still (packages/rules/test/unknown-rolls.test.js).
+test("where the party does not know of the attacker either, a hidden goblin shooting a target the party knows of from beside a creature of a third side rolls as with nobody there, and the DM is told", () => {
   const a = run("ambush", "alive"), b = run("ambush", "nobody");
   assert.ok(unknown(a.s, a.s.entities[a.from]), "the party does not know of the attacker");
-  assert.deepEqual([rolled(a.r).mode, rolled(a.r).why], ["dis", ["enemy within 5 ft"]], "the creature beside it counts, as before");
-  assert.equal(rolled(b.r).mode, "normal");
-  assert.equal(notes(a.r).length, 0);
+  assert.ok(!unknown(a.s, a.s.entities[rolled(a.r).target]), "and knows of its target");
+  assert.deepEqual([rolled(a.r).mode, rolled(a.r).why, rolled(a.r).rolls.length], ["normal", [], 1], "the creature beside it is not counted");
+  assert.deepEqual(rolled(a.r), rolled(b.r));
+  assert.deepEqual(a.s.rng, b.s.rng, "the same dice were drawn");
+  assert.equal(notes(a.r).length, 1);
+  assert.equal(notes(b.r).length, 0);
 });
 
 test("a creature that was hidden and has been found gives the Disadvantage like any other", () => {
