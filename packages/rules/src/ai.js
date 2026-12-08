@@ -5,13 +5,13 @@
 // It is called again after each action until it ends the turn. It is simple and deterministic:
 // the same state always gives the same answer. Whoever calls it ends the turn if the engine
 // refuses what it returns, so a refusal can never loop.
-import { moveOptions as ways, holdsOf, current, up, hostile, inFight, unblocked, FT, fromPool, actionSpent, partRefusal, areaTargets, aimArea, castAbilOf, dying, mod, hideProblem, ownerOf, awayHow, commandedNow, steering, opportunityAttack, shelledReach, apply, blocked, bonusActsOf } from './engine.js';
+import { moveOptions as ways, aloft, holdsOf, current, up, hostile, inFight, unblocked, FT, fromPool, actionSpent, partRefusal, areaTargets, aimArea, castAbilOf, dying, mod, hideProblem, ownerOf, awayHow, commandedNow, steering, opportunityAttack, shelledReach, apply, blocked, bonusActsOf } from './engine.js';
 import { attackRefusal, spareStrike, steadiest } from './weapons.js';
 import { SPELLS } from './content/index.js';
 import { escapeParts } from './durations.js';
 import { actionProfile, scaleSteps, stepKind, targetCount, walk } from './effects.js';
 import { breathOf, flyby, incapacitatedBy, speedOf, untrainedGear } from './modifiers.js';
-import { submerged, waterAt } from './space.js';
+import { inWater, submerged, waterAt } from './space.js';
 import { apart, apartAt, ground } from './space.js';
 import { canSee, hiddenFrom } from './sight.js';
 import { makesRangedWeapon, rangedBarred, silentAt } from './terrain.js';
@@ -205,6 +205,18 @@ function moveOptions(s, e, opts) {
   return reach;
 }
 
+// The feet of movement a creature has left this turn, by the best way it has of moving now (#1480, DEBT T221 (2)). The turn's `move` is walking feet, and the engine works every
+// other way out from it (world.js `moveOptions`): what a Speed above the walking one gives more, for the turn and each Dash. So a flyer that has flown past its walking Speed
+// has `move` below 0 with flight to spare (the flying sword, Speed 5 ft and Fly 50 ft, that has flown 10 feet has -5 and 40 feet of flight), and is not out of movement.
+// Flying while it is aloft (as `moveOptions` offers flight), swimming while it is in the water.
+function moveLeft(s, e, b) {
+  const walk = speedOf(s, e), times = 1 + (b.dashes | 0);
+  let best = b.move;
+  if (aloft(s, e)) best = Math.max(best, b.move + (speedOf(s, e, 'fly') - walk) * times);
+  if (inWater(s, e)) best = Math.max(best, b.move + (speedOf(s, e, 'swim') - walk) * times);
+  return best;
+}
+
 // Move to the spot that brings it nearest to any foe, if that is nearer than where it stands. For a foe the party knows of, a space where only creatures the party
 // does not know of stand is a spot like any other (`moveOptions`, #1456): it may end there, and the DM is told.
 function approach(s, e, foes) {
@@ -266,7 +278,7 @@ function withActions(s, e, foes, lim = {}) {
   const areas = all.filter((x) => x.p.aim === 'area').map((x) => ({ x, at: aim(x) })).filter((z) => z.at).sort((p, q) => q.at.n - p.at.n);
   const meleeIn = (list) => list.some((x) => x.p.roll === 'melee');
   // A creature with a melee attack that reaches nobody yet walks in before it shoots.
-  const closeIn = (list) => (meleeIn(list) && b.move >= FT && !order.some((t) => list.some((x) => x.p.roll === 'melee' && reaches(x, t))) ? approach(s, e, foes) : null);
+  const closeIn = (list) => (meleeIn(list) && moveLeft(s, e, b) >= FT && !order.some((t) => list.some((x) => x.p.roll === 'melee' && reaches(x, t))) ? approach(s, e, foes) : null);
 
   // In the middle of a Multiattack: make the next attack, moving first if nothing reaches.
   if (b.attacks) {
@@ -292,7 +304,7 @@ function withActions(s, e, foes, lim = {}) {
       const hit = strike(plain);
       if (hit) return hit;
     }
-    if (!blocked(s, e, 'action', 'dash') && meleeIn(plain) && b.move < FT && !order.some((t) => plain.some((x) => x.p.roll === 'melee' && reaches(x, t)))) return { type: 'dash', actor: id };
+    if (!blocked(s, e, 'action', 'dash') && meleeIn(plain) && moveLeft(s, e, b) < FT && !order.some((t) => plain.some((x) => x.p.roll === 'melee' && reaches(x, t)))) return { type: 'dash', actor: id };
     return end;
   }
   const main = (list) => list.filter((x) => x.p.time === 'action');
@@ -319,7 +331,7 @@ function withActions(s, e, foes, lim = {}) {
   if (big) return act(big.x, big.at.extra);
   const other = strike(main(all).filter((x) => x.p.aim === 'creature'));
   if (other) return other;
-  if (meleeIn(weapons) && b.move < FT) return dashing(s, e);
+  if (meleeIn(weapons) && moveLeft(s, e, b) < FT) return dashing(s, e);
   return end;
 }
 
@@ -355,9 +367,9 @@ function withAttacks(s, e, foes, lim = {}) {
   // Attacks it has but may not make now (a Shield and nothing but a Two-Handed weapon): it takes the Dodge action rather than lose the turn.
   if (b.action > 0 && !b.attacks && !melee && !ranged && e.attacks.some((a) => !spare(a)) && !e.cond?.dodging) return { type: 'dodge', actor: id };
   if (can && melee && d <= 1 && open(target) && !shelledReach(s, e, target, melee.reach)) return { type: 'attack', actor: id, target: target.id, attack: melee.id };
-  if (melee && d > 1 && b.move >= FT && !cast1) { const mv = approach(s, e, foes); if (mv) return mv; }
+  if (melee && d > 1 && moveLeft(s, e, b) >= FT && !cast1) { const mv = approach(s, e, foes); if (mv) return mv; }
   if (can && ranged && d * FT <= ranged.range[1] && open(target)) return { type: 'attack', actor: id, target: target.id, attack: ranged.id };
-  if ((b.action > 0 || xDash) && melee && d > 1 && b.move < FT && !cast1) return dashing(s, e);
+  if ((b.action > 0 || xDash) && melee && d > 1 && moveLeft(s, e, b) < FT && !cast1) return dashing(s, e);
   return end;
 }
 
@@ -566,7 +578,7 @@ function castStep(s, e, foes, lim) {
   // action spell that reaches it, else a step to within Touch for an action spell that needs it. This may spend the slot kept back.
   const downed = downMine.sort((x, y) => (dying(x) ? 0 : 1) - (dying(y) ? 0 : 1) || near(x, y));
   for (const t of downed) { const o = heal('bonus', false, t) ?? heal('action', false, t); if (o) return o.action; }
-  if (b.action > 0 && b.move >= FT && downed.length) {
+  if (b.action > 0 && moveLeft(s, e, b) >= FT && downed.length) {
     for (const t of downed) {
       const touch = known.filter((x) => x.kind === 'heal' && x.sp.time === 'action' && x.sp.aim === 'creature' && usable(x) && x.sp.range <= FT && slotFor(x.sp, false) !== null).sort((a, c) => a.sp.level - c.sp.level || a.i - c.i)[0];
       if (!touch) break;
@@ -597,7 +609,7 @@ function castStep(s, e, foes, lim) {
     const weapon = weaponScore();
     // A cantrip out of reach of every foe is cast from the nearest place it reaches from, not by walking up to them (amendment 2): the
     // place in reach this turn that keeps the most distance from the foes, then the cheapest. No such place, and it does not walk in.
-    if (unreached.length && b.move >= FT) {
+    if (unreached.length && moveLeft(s, e, b) >= FT) {
       stops ??= [...moveOptions(s, e)].filter(([, v]) => v.canStop && !(v.h.q === e.pos.q && v.h.r === e.pos.r && (v.h.z ?? 0) === (e.pos.z ?? 0)));
       for (const x of unreached) {
         let go = null;
@@ -634,7 +646,7 @@ function castStep(s, e, foes, lim) {
     return w;
   }
   const closeIn = () => {
-    if (b.move < FT) return false;
+    if (moveLeft(s, e, b) < FT) return false;
     for (const [, v] of moveOptions(s, e)) if (v.canStop && order.some((t) => apartAt(s, e, v.h, t, t.pos) <= 1)) return true;
     return false;
   };
@@ -839,7 +851,7 @@ function protect(s, e, m, foes) {
       if (w) return { type: 'attack', actor: id, target: t.id, attack: w.id };
     }
   }
-  if (!riderOn(s, e) && b.move >= FT) {
+  if (!riderOn(s, e) && moveLeft(s, e, b) >= FT) {
     const score = (pos) => [apartAt(s, e, pos, m, m.pos) <= 1 ? 0 : 1, close.some((f) => apartAt(s, e, pos, f, f.pos) * FT <= reach) ? 0 : 1, apartAt(s, e, pos, m, m.pos)];
     const less = (x, y) => x[0] - y[0] || x[1] - y[1] || x[2] - y[2];
     const here = score(e.pos);
