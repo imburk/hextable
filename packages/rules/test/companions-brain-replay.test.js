@@ -2,9 +2,12 @@
 // bond. Fixed fights on the hex valley, the square valley and the square room, every creature played by aiStep, were
 // recorded on main before C7 (fixtures/c7-ai-replay.json: a digest of every action chosen and of the end state). The
 // same fights played now must choose the same actions, byte for byte, and end in the same state.
+// A change to what a monster chooses that is made on purpose (the lead's ruling on an issue) re-records it: HEXTABLE_RECORD_MONSTERS=1 writes what the fights below come to,
+// by the play code and the readings-back of this test and nothing else (never edit the fixture by hand); HEXTABLE_RECORD_NOTE says why, and is kept in the fixture's
+// `rerecorded` list. Read the diff fight by fight. (#1482: a monster that Dashed walks on; docs/specs/ai-casting.md, Testing.)
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { readFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { test } from "node:test";
 import { aiStep } from "../src/ai.js";
 import * as E from "../src/engine.js";
@@ -21,7 +24,9 @@ const apply = (s, a, ctx) => {
 import { squareRoom } from "./fixtures/square-room.js";
 import { bringBackSpells, putAwaySpells } from "./ai-casting-kit.js";
 
-const FIX = JSON.parse(readFileSync(new URL("./fixtures/c7-ai-replay.json", import.meta.url), "utf8"));
+const RECORD = process.env.HEXTABLE_RECORD_MONSTERS === "1", NOTE = process.env.HEXTABLE_RECORD_NOTE;
+const FILE = new URL("./fixtures/c7-ai-replay.json", import.meta.url);
+const FIX = JSON.parse(readFileSync(FILE, "utf8"));
 const sha = (x) => createHash("sha256").update(JSON.stringify(x)).digest("hex");
 function scenarios() {
   const DM = { role: "dm", userId: "dm" };
@@ -54,7 +59,7 @@ function playAll(s, max = 3000) {
 }
 
 test("the monster AI is byte-identical to main for creatures with no bond: the recorded fights choose the same actions and end the same", () => {
-  const list = scenarios();
+  const list = scenarios(), out = [];
   assert.equal(list.length, FIX.runs.length);
   for (const [i, sc] of list.entries()) {
     // The casting AI (ai-casting.md, AC1) plays the pregenerated casters' spells since this was recorded, so they cast and the fight goes
@@ -64,9 +69,11 @@ test("the monster AI is byte-identical to main for creatures with no bond: the r
     bringBackSpells(s, kept);
     delete s.timeline;
     assert.equal(sc.name, want.name);
-    assert.equal(actions.length, want.steps, `${sc.name}: steps`);
-    assert.equal(actions.filter((a) => a.refused).length, want.refused, `${sc.name}: refused`);
-    assert.equal(sha(actions), want.actions, `${sc.name}: the actions chosen`);
+    if (!RECORD) {
+      assert.equal(actions.length, want.steps, `${sc.name}: steps`);
+      assert.equal(actions.filter((a) => a.refused).length, want.refused, `${sc.name}: refused`);
+      assert.equal(sha(actions), want.actions, `${sc.name}: the actions chosen`);
+    }
     // Recorded at version 23; the version has moved (24, #390; 25, #557) and `packs: []` and `scoreRolls: {}` are new; nothing else in the state.
     // `campaign` (version 34, #1325) is new as well: a new game's empty campaign is taken out with them.
     const { packs, scoreRolls, fightSeq, campaign, ...rest } = s;      // (`fightSeq` is taken out: see `apply` above)
@@ -76,7 +83,11 @@ test("the monster AI is byte-identical to main for creatures with no bond: the r
     const map = JSON.parse(JSON.stringify(rest.map, (k, v) => (k === "depth" && v === 10 ? undefined : v))); map.format = 2;
     // #1291: what the party remembers also keeps where it saw each thing (`map.seen.at`); taken off, as the fields above are.
     if (map.seen) delete map.seen.at;
-    assert.equal(sha({ ...rest, map, entities, version: 23 }), want.state, `${sc.name}: the end state`);
+    const state = sha({ ...rest, map, entities, version: 23 });
+    out.push({ name: sc.name, steps: actions.length, refused: actions.filter((a) => a.refused).length, actions: sha(actions), state, ended: !s.encounter });
+    if (RECORD) continue;
+    assert.equal(state, want.state, `${sc.name}: the end state`);
     assert.equal(!s.encounter, want.ended);
   }
+  if (RECORD) writeFileSync(FILE, `${JSON.stringify({ ...FIX, ...(NOTE ? { rerecorded: [...(FIX.rerecorded ?? []), NOTE] } : {}), runs: out }, null, 1)}\n`);
 });

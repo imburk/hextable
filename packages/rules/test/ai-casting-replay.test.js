@@ -5,27 +5,35 @@
 //   2. The same fights, the party played by aiStep too, with the spells, which do change (Tavin and Odessa cast), recorded again and pinned
 //      (fixtures/ai-casting-replay.json): a later change to the scores shows up as a changed recording. Re-record with
 //      HEXTABLE_RECORD=1 and read the diff.
+//   The monsters' recording (1) is not re-recorded by that switch. A change to what a monster chooses that is made on purpose (the lead's ruling on an issue) re-records
+//   it with HEXTABLE_RECORD_MONSTERS=1, as companions-brain-replay.test.js does its own, by the play code of this test and nothing else (never edit the fixture by hand);
+//   HEXTABLE_RECORD_NOTE says why, and is kept in the fixture's `rerecorded` list. (#1482: a monster that Dashed walks on; docs/specs/ai-casting.md, Testing.)
 import assert from "node:assert/strict";
 import { readFileSync, writeFileSync } from "node:fs";
 import { test } from "node:test";
 import { endOf, playAll, playMonsters, scenarios, sha } from "./ai-casting-kit.js";
 
 const RECORD = process.env.HEXTABLE_RECORD === "1";
-const MON = JSON.parse(readFileSync(new URL("./fixtures/ai-casting-monsters.json", import.meta.url), "utf8"));
+const RECORD_MON = process.env.HEXTABLE_RECORD_MONSTERS === "1", NOTE = process.env.HEXTABLE_RECORD_NOTE;
+const MON_FILE = new URL("./fixtures/ai-casting-monsters.json", import.meta.url);
+const MON = JSON.parse(readFileSync(MON_FILE, "utf8"));
 const NEW = new URL("./fixtures/ai-casting-replay.json", import.meta.url);
 
 test("monsters choose the same actions as main, byte for byte, with the party passive, in the recorded fights", () => {
-  const list = scenarios();
+  const list = scenarios(), out = [];
   assert.equal(list.length, MON.runs.length);
   for (const [i, sc] of list.entries()) {
     const want = MON.runs[i], s = sc.make(), actions = playMonsters(s);
     assert.equal(sc.name, want.name);
+    out.push({ name: sc.name, steps: actions.length, refused: actions.filter((a) => a.refused).length, actions: sha(actions), end: sha(endOf(s)), ended: !s.encounter });
+    if (RECORD_MON) continue;
     assert.equal(actions.length, want.steps, `${sc.name}: steps`);
     assert.equal(actions.filter((a) => a.refused).length, want.refused, `${sc.name}: refused`);
     assert.equal(sha(actions), want.actions, `${sc.name}: the actions chosen`);
     assert.equal(sha(endOf(s)), want.end, `${sc.name}: the end state`);
     assert.equal(!s.encounter, want.ended);
   }
+  if (RECORD_MON) writeFileSync(MON_FILE, `${JSON.stringify({ ...MON, ...(NOTE ? { rerecorded: [...(MON.rerecorded ?? []), NOTE] } : {}), runs: out }, null, 1)}\n`);
 });
 
 // What a fight came to, in a form that does not move with the state's version: every creature's Hit Points and slots, and who cast what.
