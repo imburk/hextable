@@ -1,6 +1,8 @@
-// #1506 (DEBT T261 (1)): under the regions rule a player is sent, of the `moved` path of a creature not the party's, only the steps on ground that player is sent (the tiles of revealed regions,
-// view-zones.js `seenOn`, as the los and light rules already cut a path to what is in view). So a creature that walks, or is pushed or pulled, out of a room not revealed is told of from where it
-// comes onto ground the party is sent, and its path says nothing of the room's floor. The party's own creatures' paths are whole. The twin is in packages/server/test/twin-whole-move.test.js.
+// #1506 (DEBT T261 (1)): under the regions rule a player is sent, of the `moved` path of a creature not the party's, only the steps where players may know of the creature: not those in a room not
+// revealed (each step is judged as the creature itself is where it stands, space.js `unseenCreature`; the los and light rules already cut a path to what is in view). So a creature that walks, or is
+// pushed or pulled, out of a room not revealed is told of from where it comes onto ground the party is sent, and its path says nothing of the room's floor. A flyer over a loft not revealed is over the
+// ground players are sent, as the creature is, so its path does not tell of the loft. The party's own creatures' paths are whole. The twins: packages/server/test/twin-whole-move.test.js (the walk
+// out of a room) and twin-brain-moves.test.js (a flyer over a loft not revealed, which fails if a step is judged by the surface under it on the real map).
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { apply } from "../src/engine.js";
@@ -137,4 +139,31 @@ test("the regions rule on two floors: a step is judged on the floor it is on, so
   const s = tower("rooms");
   s.map.regions.push({ id: "loft", name: "Loft", level: "up", hexes: Object.keys(s.map.levels.find((l) => l.id === "up").tiles), revealed: false });
   assert.deepEqual(at3(sentOf([{ type: "moved", id: "gob", path: structuredClone(DOWN) }], s)), ["4,0,0", "5,0,0"], "the columns are sent on the ground floor, but not the floor above");
+});
+
+// A flyer is judged as the creature itself is (space.js `unseenCreature`): over a loft not revealed, or level with it, it is over the ground players are sent, as with no loft. Were its steps cut by the
+// loft's tiles, the path would tell players of the loft (packages/server/test/twin-brain-moves.test.js is the twin).
+test("a flyer's path over, and level with, a loft not revealed is sent as it is with no loft; one that walks on the loft is cut", () => {
+  const OVER = [{ q: 3, r: 0, z: 15 }, { q: 4, r: 0, z: 10 }, { q: 5, r: 0, z: 10 }];
+  const loft = (s) => s.map.regions.push({ id: "loft", name: "Loft", level: "up", hexes: Object.keys(s.map.levels.find((l) => l.id === "up").tiles), revealed: false });
+  const run = (fly, withLoft) => {
+    const s = tower("rooms");
+    if (!withLoft) s.map.levels = s.map.levels.filter((l) => l.id !== "up"); else loft(s);
+    if (fly) s.entities.gob.speeds = { walk: 30, fly: 30 };
+    s.entities.gob.pos = { q: 5, r: 0, z: 10 };
+    return JSON.stringify(viewEvents([{ type: "moved", id: "gob", path: structuredClone(OVER) }, { type: "note", text: "after" }], s, PAT));
+  };
+  assert.equal(run(true, true), run(true, false), "the same bytes as with no loft");
+  assert.ok(run(true, true).includes('"z":15') && run(true, true).includes('"moved"'), "and the path is sent");
+  // A goblin that cannot fly, at the loft's height, stands on it: the party does not know of it there, so nothing of it is sent.
+  assert.ok(!run(false, true).includes('"moved"'));
+});
+
+test("a flyer's steps in the air of a room not revealed, with no ground players are sent under them, are cut", () => {
+  const s = field();
+  must(s, { type: "spawn", monster: "animated-flying-sword", at: hex("1,0"), name: "Wing" });
+  const w = byName(s, "Wing");
+  assert.ok((w.speeds?.fly ?? 0) > 0 && !unknown(s, w), "premise: a flyer the party sees");
+  const up = (k) => ({ ...hex(k), z: 15 });
+  assert.deepEqual(cells(sentOf([{ type: "moved", id: w.id, path: [up("5,0"), up("4,0"), up("3,0"), up("2,0")] }], s)), ["3,0", "2,0"]);
 });
