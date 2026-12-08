@@ -64,3 +64,43 @@ for (const who of WHO) test(`the statue's Cone at the start of a turn leaves out
   assert.equal(told(res.hidden, /the engine left it out/g) > 0, who === "alive", "the DM is told of a living creature in the Cone, and only of that");
   assert.equal(told(res.plain, /the engine left it out/g), 0);
 });
+
+// ---------- a creature the party does not know of that sets a plate off (DEBT T274, not fixed here) ----------
+// The Fire-Casting Statue's plate at 0,0 is spotted (the party sees it) and Pat's creatures are off it and out of its Cone. Lurker, which the party does not know of, stands on the plate and is in the fight's order (put there by
+// the test: the DM's own hiding keeps a creature out of the order, and a monster's walk avoids a plate, so a step onto it by its own move cannot be played). At the start of its turn the trap goes off for it, and the
+// reset at the next turn puts the plate back. Nothing about the creature is sent, but the plate going `pressed` and then `found` are `object` events of a thing the party sees, which a world with nobody there does not
+// send (the step-on version of this was there before #1523). Fixing it is a ruling about what an unseen creature may change in view (the same family as T253, T265, T266), so it is a todo with its number; `dead` and
+// `nobody` pass and guard the rest.
+const onPlate = (who) => (w) => {
+  const s = w.state;
+  w.must({ type: "spawn", monster: "goblin-warrior", at: AWAY, name: "Lurker", hidden: true });
+  const o = byName(w, "Lurker");
+  o.pos = { q: 0, r: 0, z: 0 };
+  if (who === "dead") { o.hp = 0; o.dead = true; }
+  if (who === "nobody") delete s.entities[o.id];
+  else {
+    assert.ok(unknown(s, o), "the party does not know of it");
+    if (who === "alive") s.encounter.order.push({ id: o.id, init: 1, dex: 10 });
+  }
+};
+for (const who of WHO) test(`a creature the party does not know of that starts its turn on a plate they see (${who}) sends players the same as with none there`, who === "alive" ? { todo: "DEBT T274: the plate's `object` events (pressed, then found at the reset) are sent for a creature the party does not know of" } : {}, () => {
+  const res = twin({
+    players: ["Pat"],
+    setup(w) {
+      field(w);
+      w.state.entities.fighter.pos = { q: -4, r: 4, z: 0 };                // off the plate, out of the Cone
+      w.state.entities.wizard.pos = { q: 0, r: -4, z: 0 };
+      w.must({ type: "setting", key: "unseenTurns", value: "quiet" });      // so the turn of a creature they do not know of is not itself told ("someone took a turn"): what is left is the plate
+    },
+    steps: [
+      check,
+      { by: "dm", act: { type: "startEncounter", center: { q: 0, r: 0 }, radius: 7 } },
+      ...Array.from({ length: 8 }, () => (w) => {      // end the turn of a creature the party knows of, and of any the party does not know of that follows (its turn is the engine's to end: the DM does it at once)
+        w.must({ type: "endTurn", actor: current(w.state) });
+        for (let i = 0; i < 3 && unknown(w.state, w.state.entities[current(w.state)]); i++) w.must({ type: "endTurn", actor: current(w.state) });
+      }),
+      check,
+    ],
+  }, { hide: onPlate(who), plain: burn, at: 2 });
+  if (who === "alive") assert.ok(res.hidden.w.state.map.objects[0].fired === undefined && told(res.hidden, /triggered/g) > 0, "the hidden case happened: the plate went off for it");
+});

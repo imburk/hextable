@@ -263,3 +263,36 @@ test("the reader says what each part does, in plain words", () => {
   assert.match(darts, /rolled as many times as the dice 1d3 show/);
   assert.match(darts, /fewer than 3 times/);
 });
+
+test("a plate that went off in a fight is live again once the fight is over, whoever steps on or off it; one that has gone off its three times is not", () => {
+  for (const [def, setup] of [["poisoned-darts", {}], ["fire-casting-statue", { aim: { q: 3, r: 0 } }]]) {
+    const s = fight(floor([thing("d", def, 0, 0, { state: "found", ...setup })]));
+    assert.equal(fires(walkTo(s, 0, 0)), 1, def);
+    walkTo(s, 1, 0);                                                    // off it in the fight: it stays pressed
+    assert.equal(obj(s, "d").state, "pressed");
+    ok(apply(s, { type: "endEncounter" }, DM));
+    assert.equal(s.encounter, null);
+    assert.equal(fires(walkTo(s, 0, 0)), 1, `${def}: the fight is over and the plate fires again`);
+    walkTo(s, 1, 0);
+    assert.equal(obj(s, "d").state, "found");
+  }
+  // A creature that was standing on it when the fight ended and steps off puts it back; the next one to step on sets it off.
+  const s = fight(floor([thing("d", "poisoned-darts", 0, 0, { state: "found" })]));
+  walkTo(s, 0, 0);
+  ok(apply(s, { type: "endEncounter" }, DM));
+  walkTo(s, 1, 0);
+  assert.equal(obj(s, "d").state, "found");
+  assert.equal(fires(walkTo(s, 0, 0)), 1);
+  // The darts' count carries over: three firings in all, in a fight or out of one.
+  const t = fight(floor([thing("d", "poisoned-darts", 0, 0, { state: "found" })]));
+  walkTo(t, 0, 0);                                                     // 1st, in the fight
+  ok(apply(t, { type: "endEncounter" }, DM));
+  walkTo(t, 1, 0);
+  assert.equal(fires(walkTo(t, 0, 0)), 1);                              // 2nd
+  walkTo(t, 1, 0);
+  assert.equal(fires(walkTo(t, 0, 0)), 1);                              // 3rd
+  walkTo(t, 1, 0);
+  assert.equal(obj(t, "d").state, "pressed");
+  assert.equal(fires(walkTo(t, 0, 0)), 0);
+  assert.equal(obj(t, "d").fired, 3);
+});

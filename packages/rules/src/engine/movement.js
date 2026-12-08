@@ -50,6 +50,8 @@ function trip(s, e, prev, ev, before) {
     if (!def.triggers?.length || Math.abs(objectZ(s, o) - e.pos.z) > STEP_MAX) continue;
     const nearest = (pos) => Math.min(...footprint(e, pos, G).map((f) => far(f, o.at)));      // any part of a big creature sets a thing off
     const was = nearest(prev), now = nearest(e.pos);
+    // With no fight on there is no next turn to reset a trap that went off in one: a plate left in the state its `reset` names is live again as a creature steps onto or off it (#1523), unless it has gone off its `times`.
+    if (!s.encounter && def.reset && o.state === def.reset.from && !spent(o) && (now === 0 || was === 0)) { before(); setObject(s, o, def.reset.to, ev); }
     // A glyph a spell inscribed (engine/glyphs.js): its own trigger, from the instance (`on`, `feet`), and the spell's effect in place of the definition's.
     if (o.glyph) {
       const g = o.glyph, hit = (o.state === 'hidden' || o.state === 'found') && (g.on === 'enter' ? now === 0 && was > 0 : g.on === 'near' && now * FT <= g.feet && was * FT > g.feet);
