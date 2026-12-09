@@ -71,7 +71,7 @@ test("a hidden pit is not sent to players, stops whoever steps on it, and drops 
   const walk = (c) => apply(c, { type: "move", actor: "fighter", to: { q: 3, r: 0 } }, PAT);
   const failed = until(s0, walk, (r) => r.events.some((e) => e.type === "fell"));
   assert.deepEqual(types(failed.r), ["moved", "triggered", "object", "save", "fell", "damage", "cond"]);
-  assert.deepEqual(failed.s.entities.fighter.pos, { q: 1, r: 0, z: 0 });                 // the walk ended on the trap, not at 3,0
+  assert.deepEqual(failed.s.entities.fighter.pos, { q: 1, r: 0, z: -10 });               // the walk ended in the pit (#1555: the bottom, 10 ft down), not at 3,0
   assert.equal(failed.r.events.at(-1).cond, "prone");
   assert.equal(failed.r.events.find((e) => e.type === "fell").feet, 10);
   assert.equal(failed.r.events.find((e) => e.type === "save").dc, 15);
@@ -208,6 +208,6 @@ test("in a fight a trap ends the move where it is sprung and the movement spent 
   while (current(s) !== "fighter") ok(apply(s, { type: "endTurn", actor: current(s) }, DM));
   const res = ok(apply(s, { type: "move", actor: "fighter", to: { q: 2, r: 0 } }, PAT));
   assert.ok(types(res).includes("triggered"));
-  assert.deepEqual(s.entities.fighter.pos, { q: 0, r: 0, z: 0 });
+  assert.deepEqual(s.entities.fighter.pos, { q: 0, r: 0, z: -10 });                       // at the bottom of the pit (#1555)
   assert.equal(s.encounter.budget.move, 30 - 10);
 });
