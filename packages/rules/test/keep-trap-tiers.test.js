@@ -160,7 +160,7 @@ test("Poisoned Needle: found by a Search, a DC 15 Sleight of Hand disarms it, op
   assert.ok(!held.s.entities.fighter.cond?.poisoned);
 });
 
-test("Falling Net: found by a Search, DC 10 Dexterity or Restrained, the wire can be cut; nothing frees the creature, Huge ones are the DM's to spare", () => {
+test("Falling Net: found by a Search, DC 10 Dexterity or Restrained until it escapes (trap-net-escape.test.js), the wire can be cut; the Net's attack roll and its Immunity to Bludgeoning stay the DM's, so it stays assist", () => {
   const s = floor([thing("n", "falling-net", 0, 0, { ...EASY, dc: { find: 1, save: 40 } })]);
   walkTo(s, -1, 0);
   assert.equal(of(search(s), "check")[0].found, 1);
@@ -171,10 +171,13 @@ test("Falling Net: found by a Search, DC 10 Dexterity or Restrained, the wire ca
   const r = walkTo(s, 0, 0);
   assert.equal(of(r, "save")[0].abil, "dex");
   assert.ok(s.entities.fighter.cond.restrained);
-  // What is missing: a Restrained condition from a trap has no ending (the Escape action is for a grapple or a spell's hold, and the Net has no Hit Points), and a Huge creature's automatic success is text.
-  assert.match(manuals(r).join(" "), /Nothing ends it yet: the DM removes it/);
-  assert.equal(apply(s, { type: "escape", actor: "fighter" }, PAT).ok, false);
-  assert.match(JSON.stringify(CONTENT.objects["falling-net"].triggers[0].effects), /A Huge or larger creature succeeds on the save without rolling/);
+  // Built (#1552): the Restrained has a way out (the `escape` action, a creature within reach, the Net broken, a Huge creature never held: trap-net-escape.test.js).
+  assert.doesNotMatch(manuals(r).join(" "), /Nothing ends it yet/);
+  assert.ok(apply(s, { type: "escape", actor: "fighter" }, PAT).ok);
+  // What is left, so that a later change that builds it fails here and the tier is raised then: the engine makes no attack roll at a map object, so the Net's AC 10 and its Immunity to Bludgeoning, Poison and Psychic
+  // damage (data has no immunity for an object) are the DM's, told when the Net falls; and a Huge creature's automatic success is "never held" after a save that is still rolled.
+  assert.match(manuals(r).join(" "), /attacks the Net \(AC 10, 5 Hit Points, Immune to Bludgeoning, Poison and Psychic damage\), the DM rolls it/);
+  assert.equal(CONTENT.objects["falling-net"].triggers[0].effects[0].onFail[0].largest, "large");
 });
 
 test("Collapsing Roof: found by a Search, the wire can be cut, otherwise DC 13 Dexterity for 2d10 Bludgeoning (half on a save) for the creature that crosses it; the rest beneath the ceiling and the rubble are the DM's", () => {

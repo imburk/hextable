@@ -140,6 +140,11 @@ function escapeSkill(s, e, hold) {
 }
 // The lasting effects whose part holds `e` with a condition it may escape (`escape` on the part, durations.js `breakFree`): [{ fx, p }].
 function spellHolds(s, e) { return escapeParts(s, e); }
+// A hold laid by a map object (a Falling Net, #1552) escaped by a creature the party does not know of: it rolls nothing, as a Search or a Study of one does (`searchingUnknown`), so that no d20 moves every die after it and the
+// table is sent nothing of it. The action is spent as usual and the DM alone is told (a partial `manual`), rolls the check and frees the creature (ends the effect, `endEffect`). `whom`: the creature it frees.
+function escapingUnknown(s, e, hold, whom, ev) {
+  ev.push({ type: 'manual', actor: e.id, name: e.name, partial: true, text: `${e.name}, which the party does not know of, takes an action to free ${whom.id === e.id ? 'itself' : whom.name} from ${hold.fx.name}. The engine rolls nothing for it, so the table is sent nothing of it. The DM rolls its Strength (Athletics) check against DC ${hold.fx.escapeDc}, and on a success ends the effect "${hold.fx.id}" (endEffect), which takes the condition off ${whom.name}.` });
+}
 // A helper's escape (#1205, `escape: { helpers: 'reach' }`: Ensnaring Strike, "a creature within reach of the Restrained creature can take an action to make the check"): `{ type: 'escape', actor: helper, of: heldId, effect? }`.
 // The helper rolls its own Athletics against the spell's DC and takes its own action; a success ends what the spell's `ends` says. A creature that is missing, that the helper does not know of, that no
 // spell of this kind holds or that is out of reach all get the one refusal, word for word, so a refusal never says whether a creature the party does not know of is there.
@@ -158,6 +163,7 @@ function helpEscape(s, e, a, ev) {
   const fighting = !!s.encounter && inFight(s, e.id);
   if (fighting) { current(s) === e.id || fail(`It isn't ${e.name}'s turn.`); need(s, e, 'action'); }
   if (fighting) s.encounter.budget.action--;
+  if (hold.fx.object !== undefined && unknown(s, e)) return escapingUnknown(s, e, hold, o, ev);
   const r = abilityCheck(s, e, { skill: 'athletics' }, false, [], [], { ev, dc: hold.fx.escapeDc });
   const success = r.total >= hold.fx.escapeDc;
   ev.push({ type: 'check', id: e.id, ability: SKILLS.athletics, skill: 'athletics', ...r, escape: hold.fx.source ?? 'someone', effect: hold.fx.name, dc: hold.fx.escapeDc, success });
@@ -178,6 +184,7 @@ function escapeSpell(s, e, a, held, ev) {
   const fighting = !!s.encounter && inFight(s, e.id);
   if (fighting) { current(s) === e.id || fail(`It isn't ${e.name}'s turn.`); need(s, e, 'action'); }
   if (fighting) s.encounter.budget.action--;
+  if (hold.fx.object !== undefined && unknown(s, e)) return escapingUnknown(s, e, hold, e, ev);
   const r = abilityCheck(s, e, { skill: 'athletics' }, false, [], [], { ev, dc: hold.fx.escapeDc });
   const success = r.total >= hold.fx.escapeDc;
   ev.push({ type: 'check', id: e.id, ability: SKILLS.athletics, skill: 'athletics', ...r, escape: hold.fx.source ?? 'someone', effect: hold.fx.name, dc: hold.fx.escapeDc, success });

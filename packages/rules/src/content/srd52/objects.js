@@ -131,22 +131,28 @@ export const objects = [
   },
   {
     id: 'falling-net', name: 'Falling Net', kind: 'thing', source: 'SRD 5.2.1', tier: 'assist', checked: true,
+    // The Net (SRD, Adventuring Gear: AC 10, 5 Hit Points, Immune to Bludgeoning, Poison and Psychic damage): destroying it frees the creature in it. `hp` and `breaks` let an area's damage to objects tear it, and the
+    // engine frees whoever it held when the object is in `torn` (`settleHolds`); an attack roll at the Net is the DM's (the engine makes none at a map object), and so is its Immunity to Bludgeoning.
+    hp: 5, breaks: 'torn',
     states: {
       hidden: { name: 'unnoticed', blocks: [], hidden: true },
       found: { name: 'spotted', blocks: [] },
       sprung: { name: 'fallen', blocks: [] },
       safe: { name: 'cut', blocks: [] },
+      torn: { name: 'destroyed', blocks: [] },
     },
     initial: 'hidden', find: { to: 'found' }, dc: { find: 11, save: 10 },
     use: [{ id: 'cut', name: 'Cut the trip wire', from: ['found'], to: 'safe', time: 'action' }],
     triggers: [{
       on: 'enter', from: ['hidden', 'found'], to: 'sprung',
       effects: [
-        { save: 'dex', onFail: [{ condition: 'restrained' }] },
-        { manual: 'A Huge or larger creature succeeds on the save without rolling. A Restrained creature frees itself or another within reach with an action and a DC 10 Strength (Athletics) check; the DM removes the condition.' },
+        // "Restrained until it escapes": the target, or a creature within 5 feet of it, takes an action for a Strength (Athletics) check against the same DC 10 (the object's `dc.save`), and a success frees it. A Huge or larger
+        // creature "succeeds automatically": it is never Restrained (`largest`), though its save is rolled first (the vocabulary has no save that a size passes without rolling).
+        { save: 'dex', onFail: [{ condition: 'restrained', largest: 'large', escape: { skill: 'athletics', ends: 'spell', helpers: 'reach' } }] },
+        { manual: 'If a creature attacks the Net (AC 10, 5 Hit Points, Immune to Bludgeoning, Poison and Psychic damage), the DM rolls it. At 0 Hit Points the Net is destroyed: the DM sets it to its destroyed state, and every creature in it is freed.' },
       ],
     }],
-    text: 'A trip wire drops a weighted 10-foot-square net on the first creature across. DC 10 Dexterity save or Restrained. A Nuisance at levels 1-4.',
+    text: 'A trip wire drops a weighted 10-foot-square net on the first creature across. DC 10 Dexterity save or Restrained, until it escapes; a Huge or larger creature is never held. The target, or a creature within 5 feet of it, takes an action for a DC 10 Strength (Athletics) check to free it. Destroying the Net (AC 10, 5 Hit Points, Immune to Bludgeoning, Poison and Psychic damage) frees it too: an area\'s damage to objects tears it, an attack on it is the DM\'s. A Nuisance at levels 1-4.',
   },
   {
     id: 'fire-casting-statue', name: 'Fire-Casting Statue', kind: 'thing', source: 'SRD 5.2.1', tier: 'assist', checked: true,
