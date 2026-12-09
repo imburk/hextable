@@ -4,7 +4,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { apply } from "../src/engine.js";
-import { fall } from "../src/engine/resolve.js";
+import { comeDown, fall } from "../src/engine/resolve.js";
 import { moveOptions } from "../src/engine/world.js";
 import * as H from "../src/hex.js";
 import { newMap, lintMap } from "../src/map.js";
@@ -196,17 +196,29 @@ test("the ways out are laid out as they were for anyone not in a pit", () => {
 // ---------- room at the bottom (#1561, DEBT T310 (2), (4), (5)) ----------
 const second = (s, id = "cleric", at = { q: 1, r: 0, z: 0 }) => { s.entities[id].pos = { ...at }; return s.entities[id]; };      // a creature on the rim over the dug hole, as a walk onto it leaves one
 
-test("a creature that falls onto a bottom another creature stands in is not set on it: with no other space at the bottom the DM is told, and nothing moves or is rolled", () => {
+test("a creature that falls onto a bottom another creature stands in is not set on it: with no other space at the bottom it is put on the rim, the DM is told, and no fall is rolled; the gravity pass leaves it there", () => {
   const s = world();
   ok(walk(s, 1, 0));
   const c = second(s), hp = c.hp, ev = [];
   fall(s, c, 10, ev, obj(s));
   assert.deepEqual(s.entities.fighter.pos, BOTTOM);
-  assert.deepEqual(c.pos, { q: 1, r: 0, z: 0 }, "the engine did not move it");
+  assert.equal(c.pos.z, 0, "level with the rim, not over the hole");
+  assert.equal(H.dist(c.pos, { q: 1, r: 0 }), 1, "on the nearest space of the rim");
   assert.equal(c.hp, hp);
   assert.deepEqual(ev.map((e) => e.type), ["manual"]);
-  assert.match(ev[0].text, /the bottom holds no room for it/);
+  assert.match(ev[0].text, /the bottom holds no room for it[^]*nearest space at the rim/);
   assert.ok(!c.cond.prone);
+  assert.equal(comeDown(s, c, ev, null), null, "nothing brings it down onto the one at the bottom");
+  assert.equal(c.pos.z, 0);
+});
+
+test("a walk into a pit whose bottom is full is refused as a place (that hex is occupied): nobody falls and nothing changes", () => {
+  const s = world();
+  ok(walk(s, 1, 0));
+  const r = walk(s, 1, 0, "cleric");
+  assert.ok(!r.ok);
+  assert.match(r.error, /occupied/);
+  assert.deepEqual(s.entities.cleric.pos, { q: 0, r: 1, z: 0 });
 });
 
 test("a creature that falls onto an occupied bottom lands in the nearest free space of the bottom: the next hole, as the deep pit's nearestFree reads it, and takes its fall there", () => {

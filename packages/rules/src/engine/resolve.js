@@ -117,7 +117,15 @@ function intoPit(s, t, feet, ev, o) {
   const bed = s.map.levels.find((l) => l.id === o.level), bottom = { q: t.pos.q, r: t.pos.r, z: bed.z + (bed.tiles[col(o.at)].h ?? 0) };
   const at = nearestFree(s, t, bottom, (x) => x.id === t.id || !knownTo(s, t, x));
   if (!at) {
-    ev.push({ type: 'manual', actor: null, name: 'Falling', partial: true, text: `${t.name} falls into a pit ${feet} feet deep, but the bottom holds no room for it (another creature fills the space, and no other space at the bottom is free). The DM places ${t.name} and works out the fall: 1d6 bludgeoning damage for each 10 feet, up to 20d6, and Prone if that hurt. The engine did not move it.` });
+    // It cannot be left over the hole (the gravity pass that follows an action would bring it down onto the one already there): it is put on the nearest space of the rim, level with where it stood.
+    const G = gridOf(s.map), rim = t.pos.z ?? 0, counts = (x) => x.id !== t.id && knownTo(s, t, x);
+    let rest = null;
+    for (let n = 1; n <= 2 && !rest; n++) for (const h of G.range(bottom, n).filter((x) => G.dist(x, bottom) === n)) {
+      const p = landing(s.map, h, rim);
+      if (p && Math.abs(p.z - rim) <= STEP_MAX && !roomAt(s, t, p) && !living(s).some((x) => counts(x) && overlapAt(x, x.pos, t, p, G))) { rest = p; break; }
+    }
+    if (rest) t.pos = rest;
+    ev.push({ type: 'manual', actor: null, name: 'Falling', partial: true, text: `${t.name} falls into a pit ${feet} feet deep, but the bottom holds no room for it (another creature fills the space, and no other space at the bottom is free). The engine did not drop it: ${rest ? `it is on the nearest space at the rim` : 'it is where it was, over the hole'}, with no fall rolled. The DM places ${t.name} and works out the fall: 1d6 bludgeoning damage for each 10 feet, up to 20d6, and Prone if that hurt.` });
     return true;
   }
   if (at.q !== bottom.q || at.r !== bottom.r) {
