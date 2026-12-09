@@ -23,7 +23,6 @@ import { HOMEBREW_LIMITS } from './shared/content/schema.js';
 import { PackError } from './shared/content/registry.js';
 import { cleanPacks, inUse, packsMatch, vetAdd, vetPacks, vetUpdate } from './shared/content/packs.js';
 import { fillStage, lintAdventure, moduleRecord, rebase, rebaseOnto, refusal, rewriteAssets, startAdventure } from './shared/adventure.js';
-import { hashOf, passFive } from './adventureimport.js';
 import { localAssets, serverAssets } from './assets.js';
 import { assetBytesOf, exportFirst, fillMap, indexOf, loadWorld, needsMap, nodeMapOf, picturesShown, storedWorld, worldSummary } from './shared/worldpack.js';
 import { deskSays } from './startflow.js';
@@ -210,6 +209,7 @@ export async function keepModule(read, { assets = localAssets(), others = [], al
   const unpacked = { manifest: read.manifest, data: read.data, found: read.found };
   const lint = lintAdventure(unpacked, { found: read.found });
   if (!lint.ok) return { ok: false, problems: refusal(lint) };
+  const { hashOf } = await import('./adventureimport.js');       // the dialog's file, loaded when a module is opened (it names the zip wrapper, which no page load does)
   const hash = await hashOf(unpacked);
   const id = read.manifest.module.id;
   let alias = asked ?? id;
@@ -509,6 +509,7 @@ export function localTransport({ timelineCap = TIMELINE_CAP, timelineWait = TL_W
       const unpacked = { manifest: read?.manifest, data: read?.data, found: read?.found };
       const lint = lintAdventure(unpacked, { found: read?.found });
       if (!lint.ok) return { ok: false, problems: refusal(lint) };
+      const { hashOf, passFive } = await import('./adventureimport.js');
       const mod = read.manifest.module, five = passFive(state.campaign, mod, await hashOf(unpacked), asked);
       if (five.refuse) return { ok: false, problems: [five.refuse], ...(five.alias && { alias: five.alias }) };
       const kept = await keepModule(read, { others, alias: five.alias, progress });

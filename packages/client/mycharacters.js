@@ -10,7 +10,6 @@ import { pack } from './shared/content/srd52/pack.js';
 import { openBuild } from './buildsheet.js';
 import { startBar } from './startflow.js';
 import { initImport } from './importfg.js';
-import { importer } from './adventureimport.js';
 
 // Where My characters is reached from in the lobby (the party step of a new solo game): the first name of every trail on these pages.
 export const ROOT = 'New solo game';
@@ -196,6 +195,15 @@ export function modulePregens(data) {
 }
 
 // ---------- the screens ----------
+// The chooser for a module's zip opens at once, inside the tap; the dialog (adventureimport.js, with the zip library behind it) is loaded only when a file is chosen.
+const chooseZip = (onFile) => {
+  const input = document.createElement('input');
+  input.type = 'file'; input.accept = '.zip,application/zip'; input.hidden = true;
+  document.body.append(input);
+  input.onchange = () => { const f = input.files?.[0]; input.remove(); if (f) onFile(f); };
+  input.addEventListener('cancel', () => input.remove());
+  input.click();
+};
 const $ = (id) => document.getElementById(id);
 function el(tag, props = {}, ...kids) {
   const e = document.createElement(tag);
@@ -356,10 +364,10 @@ export function initMyCharacters({ twoTap, toast }) {
   // ----- Start from a module, and Add a module: the import dialog (adventureimport.js; docs/specs/adventure-module.md, Decision 6) -----
   // The dialog reads the zip on this device, shows what the module is and what the game finds wanting, and only its one button changes anything. This file brings it what the lobby knows
   // (the party chosen above, the module's own heroes) and starts the game with the lobby's own Play solo once the module is held, so the writer claim (app.js soloGuard) comes first.
-  const dialog = importer();
   const lobbyBack = () => ($('lobby-module') ?? $('lobby-solo'))?.focus?.({ preventScroll: true });
-  $('lobby-module')?.addEventListener('click', () => dialog.pick({ how: 'start', back: lobbyBack, twoTap, mine: () => buildParty(shown(), list), heroes: modulePregens, count: () => shown().length, started: () => $('lobby-solo').click() }));
-  $('dm-add-module')?.addEventListener('click', () => dialog.pick({ how: 'add', back: () => $('dm-add-module')?.focus?.({ preventScroll: true }) }));
+  const openDialog = (ctx) => chooseZip(async (f) => { const m = await import('./adventureimport.js'); m.importer().open(ctx, f); });
+  $('lobby-module')?.addEventListener('click', () => openDialog({ how: 'start', back: lobbyBack, twoTap, mine: () => buildParty(shown(), list), heroes: modulePregens, count: () => shown().length, started: () => $('lobby-solo').click() }));
+  $('dm-add-module')?.addEventListener('click', () => openDialog({ how: 'add', back: () => $('dm-add-module')?.focus?.({ preventScroll: true }) }));
 
   drawParty();
   return {

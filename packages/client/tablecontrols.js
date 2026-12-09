@@ -5,9 +5,18 @@ import { STOCK_MAPS } from './shared/content/maps/index.js';
 import { SETTINGS, SETTING_TEXT } from './shared/engine.js';
 import { gridOf } from './shared/grid.js';
 import { esc } from './esc.js';
-import { importer } from './adventureimport.js';
 
 const $ = (id) => document.getElementById(id);
+
+// The chooser for a module's zip opens at once, inside the tap; the dialog (adventureimport.js, with the zip library behind it) is loaded only when a file is chosen.
+const chooseZip = (onFile) => {
+  const input = document.createElement('input');
+  input.type = 'file'; input.accept = '.zip,application/zip'; input.hidden = true;
+  document.body.append(input);
+  input.onchange = () => { const f = input.files?.[0]; input.remove(); if (f) onFile(f); };
+  input.addEventListener('cancel', () => input.remove());
+  input.click();
+};
 
 export const PACES = [
   ['wait', 'Wait: each beat plays before the next starts'],
@@ -96,7 +105,7 @@ export function initTableControls({ act, getState, isDM, toast }) {
   $('dm-xpshare').onchange = (ev) => act({ type: 'setting', key: 'xpShare', value: ev.target.value });
 
   // Add a module, at a table (docs/specs/adventure-module.md, Decision 6; adventureimport.js): the DM's zip is read here, shown with its report, and sent to the table only when the DM says so.
-  $('dm-table-module')?.addEventListener('click', () => importer().pick({ how: 'table', getState, back: () => $('dm-table-module')?.focus?.({ preventScroll: true }) }));
+  $('dm-table-module')?.addEventListener('click', () => chooseZip(async (f) => { const m = await import('./adventureimport.js'); m.importer().open({ how: 'table', getState, back: () => $('dm-table-module')?.focus?.({ preventScroll: true }) }, f); }));
 
   // Strike first (#585): after the engage checkbox (app.js keeps that one). The select is at least 44 px high, for touch.
   $('dm-engage').closest('label').insertAdjacentHTML('afterend', `<label class="assign">${esc(STRIKE_FIRST_ASK)} <select id="dm-strike-first" style="min-height:44px">${SETTINGS.strikeFirst.map((v) => `<option value="${esc(v)}">${esc(STRIKE_FIRST_NAMES[v] ?? v)}</option>`).join('')}</select></label>

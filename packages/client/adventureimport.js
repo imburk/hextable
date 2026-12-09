@@ -7,16 +7,15 @@
 // The top half is pure (no page, no storage) so a test can run it: the summary, the report's findings, the table's pass 5 as the client can foresee it, the module's
 // settings as `setting` actions, matching a lean copy's pictures by SHA-256, the plan for shrinking pictures a device has no room for, and the zip rebuilt with pictures
 // added. The bottom half draws. It decides no rule: the engine and the table server refuse what is theirs to refuse, and the dialog shows their sentences.
-import { ZIP_LIMITS, loadZipLibrary, readModuleZip, sniff } from './modulezip.js';
-
 // This file is also the Worker that unpacks a big module off the page's thread (see `readOffThread`): a Worker has no use for the rules, the content or the page, so it loads none of them.
 // Everything below that the page needs is loaded here, once, by the page only (a Worker never calls the functions that use it).
 const inWorker = typeof WorkerGlobalScope !== 'undefined' && globalThis instanceof WorkerGlobalScope;
+// The wrapper is loaded here, by a dynamic import, as everything else of it is (nothing on the default page load names it); this file is itself loaded only when a module is opened.
+const { ZIP_LIMITS, loadZipLibrary, readModuleZip, sniff } = await import('./modulezip.js');
 const heavy = inWorker ? [] : await Promise.all([import('./shared/adventure.js'), import('./shared/engine.js'), import('./shared/derive.js'), import('./shared/content/index.js'), import('./startflow.js')]);
 const { canonical, lintAdventure, refusal } = heavy[0] ?? {};
 const { SETTINGS } = heavy[1] ?? {};
 const { levelOf } = heavy[2] ?? {};
-const { CONTENT, PREGENS } = heavy[3] ?? {};
 const { startBar } = heavy[4] ?? {};
 
 const isRec = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
@@ -118,12 +117,12 @@ export function levelWarning(levels, expected) {
 }
 
 /** The levels of a party as the lobby builds it for a new game: each entry is `{ sheet }` or `{ pregen: id }` (a starter). A character whose level cannot be told is left out. */
-export function partyLevels(party, pregens = PREGENS) {
+export function partyLevels(party, pregens = heavy[3].PREGENS) {
   return (party ?? []).map((x) => { try { return x?.sheet ? levelOf(x.sheet) : pregens[x?.pregen]?.level; } catch { return NaN; } }).filter(Number.isInteger);
 }
 
 /** Monsters the module uses that the game does not apply by itself: ['Goblin Boss: some of its actions are applied by the DM (assist)']. */
-export function tierFindings(data, monsters = CONTENT.monsters) {
+export function tierFindings(data, monsters = heavy[3].CONTENT.monsters) {
   const ids = new Set();
   for (const e of Array.isArray(data?.encounters) ? data.encounters : []) for (const c of Array.isArray(e?.creatures) ? e.creatures : []) if (typeof c?.monster === 'string') ids.add(c.monster);
   for (const n of Array.isArray(data?.npcs) ? data.npcs : []) if (typeof n?.monster === 'string') ids.add(n.monster);
@@ -291,13 +290,12 @@ function el(tag, props = {}, ...kids) {
 const MARK = { ok: ['✓', 'Fine'], warn: ['!', 'Note'], info: ['·', 'For information'], bad: ['✕', 'Refused'] };
 
 let single = null;
-/** The one dialog of the page, made on first use. `importer().pick(ctx)` opens the file chooser (call it inside the tap) and goes on from the file. */
+/** The one dialog of the page, made on first use. `importer().open(ctx, file)` goes on from the zip the DM chose (the entry points ask for it with a file chooser opened inside the tap, before this file is loaded). */
 export function importer() {
   if (single) return single;
   const panel = el('aside', { id: 'modimport', class: 'panel mc mi', hidden: true, 'aria-label': 'Adventure module' });
-  const file = el('input', { type: 'file', id: 'mi-file', accept: '.zip,application/zip', hidden: true });
   const pics = el('input', { type: 'file', id: 'mi-pics', accept: 'image/png,image/jpeg,image/webp', multiple: true, hidden: true });
-  document.body.append(panel, file, pics);
+  document.body.append(panel, pics);
   let ctx = null, M = null, run = 0, busy = false, stopRead = null;
   const heading = () => (ctx.how === 'start' ? 'Start from a module' : 'Add a module');
   const close = () => { run++; stopRead?.(); stopRead = null; panel.hidden = true; M = null; busy = false; ctx?.back?.(); };
@@ -319,9 +317,7 @@ export function importer() {
     show(bar(heading()), el('p', { id: 'mi-working', class: 'note', role: 'status', text }), el('div', { class: 'row mi-actions' }, el('button', { type: 'button', id: 'mi-cancel', class: 'quiet', text: 'Cancel', onclick: close })));
   }
 
-  file.onchange = async () => {
-    const f = file.files?.[0]; file.value = '';
-    if (!f || !ctx) return;
+  async function onFile(f) {
     const mine = ++run;
     working(`Reading ${f.name}…`);
     const started = performance.now();
@@ -345,7 +341,7 @@ export function importer() {
     if (ctx.how !== 'table') { try { const { localAssets } = await import('./assets.js'); for (const a of (await localAssets().list({ room: 'module' })).assets) if (a.sha256) M.held.add(a.sha256); } catch { /* none kept yet */ } }
     if (mine !== run) return;
     draw();
-  };
+  }
 
   const levelsOf = () => {
     if (ctx.how === 'start') {
@@ -550,8 +546,8 @@ export function importer() {
 
   single = {
     panel,
-    /** Open the file chooser (inside the tap); `c`: { how: 'start' | 'add' | 'table', getState, back, ...what that entry point brings }. */
-    pick(c) { ctx = { getState: () => globalThis.hextable?.state ?? null, ...c }; run++; busy = false; file.click(); },
+    /** The dialog on the zip the DM chose; `c`: { how: 'start' | 'add' | 'table', getState, back, ...what that entry point brings }. */
+    open(c, f) { ctx = { getState: () => globalThis.hextable?.state ?? null, ...c }; busy = false; return onFile(f); },
     get last() { return ctx?.last ?? null; },
     close,
   };
@@ -573,3 +569,4 @@ export async function shrinkPicture(bytes, mime, target) {
   } catch { /* the picture cannot be drawn here */ }
   return null;
 }
+
