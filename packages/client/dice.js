@@ -155,7 +155,7 @@ export function titleOf(ev, state, src = null, dm = false) {
     case 'concentration': return line(ev.id, `Concentration${ev.name ? ` (${ev.name})` : ''}`);
     case 'deathSave': return line(ev.id, 'Death Save');
     case 'check': {
-      const what = ev.search ? 'Search' : ev.hide ? 'Hide (Stealth)' : ev.what ? ev.what.replace(/^(.*?): (.*)$/, '$2 ($1)') : `${cap(ev.skill ?? ev.ability)} check${ev.tool ? ` (${cap(ev.tool)})` : ''}`;
+      const what = ev.search ? (ev.study ? 'Study (Investigation)' : 'Search') : ev.hide ? 'Hide (Stealth)' : ev.what ? ev.what.replace(/^(.*?): (.*)$/, '$2 ($1)') : `${cap(ev.skill ?? ev.ability)} check${ev.tool ? ` (${cap(ev.tool)})` : ''}`;
       return line(ev.id, what);
     }
     case 'recharge': return line(ev.id, `${ev.name} recharge`);

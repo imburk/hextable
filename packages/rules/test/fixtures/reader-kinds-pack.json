@@ -2296,11 +2296,19 @@
         "pressed": {
           "name": "pressed",
           "blocks": []
+        },
+        "wedged": {
+          "name": "wedged",
+          "blocks": []
         }
       },
       "initial": "hidden",
       "find": {
-        "to": "found"
+        "to": "found",
+        "action": "study",
+        "skill": "investigation",
+        "feet": 10,
+        "note": "Invented: the DM is told this when the statue is found."
       },
       "dc": {
         "save": 14,
@@ -2311,7 +2319,21 @@
         "to": "found",
         "times": 2
       },
-      "use": [],
+      "use": [
+        {
+          "id": "wedge",
+          "name": "Wedge the plate",
+          "from": [
+            "found"
+          ],
+          "to": "wedged",
+          "time": "action",
+          "cost": {
+            "item": "Iron Wedge",
+            "bundle": 4
+          }
+        }
+      ],
       "triggers": [
         {
           "on": "enter",

@@ -441,6 +441,7 @@ function describeStepOf(action, events, before, after) {
     case 'legendarySet': label = { label: `${who}'s legendary counters were set`, shown: null }; break;
     case 'dismount': label = `${who} dismounted`; break;
     case 'companion': label = a.auto ? `${who} was left to the engine to play` : `${who} waits for its player again`; break;
+    case 'search': label = `${who} ${a.mode === 'study' ? 'studied what lay about' : ACTS.search}`; break;      // the Study action is a `search` with a mode (#1540)
     default: label = ACTS[a.type] ? `${who} ${ACTS[a.type]}` : `${a.type} (an action)`;
   }
   return label;

@@ -147,6 +147,21 @@ export function spellWhy(S, e, sp) {
 // Features and spells that give Hit Points back, found by what the record says.
 const HEAL_FEATS = ['second-wind', 'lay-on-hands'];
 const hurt = (e) => e.maxHp > 0 && e.hp > 0 && e.hp <= e.maxHp / 2;
+
+// Search and Study (#1541, DEBT T302): two ways to find what is hidden, one action each, `{ type: 'search', actor }` and `{ type: 'search', mode: 'study', actor }`. A Search is Wisdom (Perception) within 15 feet;
+// a Study is Intelligence (Investigation) within 5 feet, and the only way to find what the engine keeps for it (the pits). The row is the same in a fight and out of one; `lead` (a fight's "Action · ") and the
+// `chip`/`time` of the Move tab are the caller's. The engine's reason for a spent action greyes both.
+export const FIND = {
+  search: { label: 'Search', skill: 'perception', name: 'Perception', what: 'secret doors, traps, things hiding', feet: 15 },
+  study: { label: 'Study', skill: 'investigation', name: 'Intelligence (Investigation)', what: 'pits, lids and catches in the floor', feet: 5 },
+};
+// How the log words a find (the check event carries `search: true`, and `study: true` for a Study, with `found` the count): { verb, end } or null for any other check.
+export const findWords = (ev) => (ev?.search ? { verb: ev.study ? 'studies (Investigation)' : 'searches', end: ev.found ? ` and finds ${ev.found === 1 ? 'something' : `${ev.found} things`}.` : ' and finds nothing.' } : null);
+export const findRow = (S, e, how, { lead = '', ...rest } = {}) => {
+  const f = FIND[how];
+  return { id: how, kind: 'send', label: f.label, ...rest, sub: `${lead}${f.name} ${signed(skillBonus(S, e, f.skill))} · ${f.what} · ${f.feet} ft`,
+    why: blocked(S, e, 'action'), send: how === 'study' ? { type: 'search', mode: 'study', actor: e.id } : { type: 'search', actor: e.id } };
+};
 const dimHere = (S, e) => {
   if (S.settings?.sight !== 'light') return false;
   if (S.sight?.rule === 'light') return !!S.sight.light?.[under(S.map, e.pos)?.level]?.[cellCol(e.pos)];       // a player is sent which tiles are not Bright
@@ -222,8 +237,7 @@ export function rankExplore(S, e, { dm = false, mode = null, found = false, dry 
     row({ id: 'longRest', kind: 'send', label: 'Long rest', sub: 'The party', send: { type: 'rest' } })] : [];
   const weary = wearyParty(S);
   // 5. Search is always offered. Where nothing else finds things it is in the top four; where passive Perception does part of the work it drops below.
-  const search = row({ id: 'search', kind: 'send', label: 'Search', sub: `${enc ? 'Action · ' : ''}Perception ${signed(skillBonus(S, e, 'perception'))} · secret doors, traps, things hiding · 15 ft`,
-    why: blocked(S, e, 'action'), send: { type: 'search', actor: e.id } });
+  const search = row(findRow(S, e, 'search', { lead: enc ? 'Action · ' : '' })), studied = row(findRow(S, e, 'study', { lead: enc ? 'Action · ' : '' }));       // Study sits next to Search (#1541)
   // 6. Light, when the party sees by light and it is not Bright here and this creature carries none.
   const dark = !e.light && dimHere(S, e) ? [row({ id: 'light', kind: 'send', label: 'Light a torch', sub: 'It is not bright here', why: dm ? '' : 'Only the DM hands out light.', send: { type: 'setLight', actor: e.id, item: 'torch' } })] : [];
   // 7. Hide, with the engine's reason when it cannot be done.
@@ -249,6 +263,7 @@ export function rankExplore(S, e, { dm = false, mode = null, found = false, dry 
     const top = [...head, ...base]; top.splice(Math.min(top.length, 3), 0, search); list = [...top, ...tail];
   } else list = [...head, ...base, search, ...tail];
   if (found) { const i = list.indexOf(search); if (i > 3) { list.splice(i, 1); list.splice(3, 0, search); } }
+  list.splice(list.indexOf(search) + 1, 0, studied);
   if (!weary) list.push(...rests);
   return list.map((r, i) => ({ ...r, grid: i < 4 }));
 }
@@ -360,8 +375,7 @@ export function moveRows(S, e, { fly = null, mode = null } = {}) {
   // A cloud that drifts at its caster's choice (Incendiary Cloud, #1103): due at the start of the turn, no action or Bonus Action spent.
   for (const d of drifters(S, e)) rows.push(row({ id: `drift:${d.id}`, kind: 'arm', label: `Move ${d.name}`, sub: `${d.feet} ft, away from you · tap the map`, chip: 'Move', time: null, std: false, drift: true, armed: !!mode && mode.kind === 'drift' && mode.effect === d.id, mode: driftMode(d) }));
   rows.push(hideRow(S, e, row));
-  rows.push(row({ id: 'search', kind: 'send', label: 'Search', sub: `Perception ${signed(skillBonus(S, e, 'perception'))} · secret doors, traps, things hiding · 15 ft`, chip: CHIP.action, time: 'action',
-    why: blocked(S, e, 'action'), send: { type: 'search', actor: e.id } }));
+  for (const how of ['search', 'study']) rows.push(row({ ...findRow(S, e, how), chip: CHIP.action, time: 'action' }));       // #1541
   const sh = shieldRow(S, e, row);
   if (sh) rows.push(sh);
   for (const u of usesFor(S, e)) rows.push(row({ id: `use:${u.object}:${u.verb}`, kind: 'send', label: u.label, sub: u.name, chip: u.time === 'free' ? 'Free once a turn' : CHIP.action, time: u.time === 'free' ? 'free' : 'action', why: u.why,
@@ -681,7 +695,7 @@ export function groupRows(S, e, id, { mode = null, fly = null, dm = false, found
     case 'spells': return [...spellRows(S, e, { mode }), ...againRows(S, e, { mode })];       // #1011: "<Spell> again" (Call Lightning, Sunbeam, Heat Metal)
     case 'heal': return [...stabilizeRows(S, e), ...spellRows(S, e, { mode }).filter(healsRow), ...featureRows(S, e, { mode }).filter(healsRow), ...items().uses.filter(healsRow)];
     case 'move': { const h = holdRows(S, e); return [...moveRows(S, e, { fly, mode }).filter((r) => r.drift), ...std('fly'), ...h.escape, ...std('dash', 'disengage', 'leap', 'leap-jump', 'dive', 'surface', 'fly-up', 'fly-down', 'fly-to'), ...moveRows(S, e, { fly, mode }).filter((r) => r.pack), ...bonusStd('dash-bonus', 'disengage-bonus'), ...h.letGo]; }
-    case 'defend': return [...std('dodge', 'hide', 'search', 'shield'), ...bonusStd('hide-bonus')];
+    case 'defend': return [...std('dodge', 'hide', 'search', 'study', 'shield'), ...bonusStd('hide-bonus')];
     case 'use': return [...moveRows(S, e, { fly }).filter((r) => r.id.startsWith('use:')), ...items().uses.filter((r) => !healsRow(r))];
     case 'features': return featureRows(S, e, { mode }).filter((r) => !healsRow(r));
     case 'companions': return [...cr.features, ...cr.move];
