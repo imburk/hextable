@@ -685,9 +685,9 @@ export function moveOptions(s, e, opts = {}) {
   // takes a Bonus Action (`passes`, docs/specs/fly-swim-control.md, "Build notes (Water Walk)"): `opts.dive` (a `move`'s own search) offers the way down from the surface, and `move` charges each pass.
   const walker = walksOn(s, e, 'water');
   // `opts.footing`: only where it gets on foot with no climb: no face climbed up or down, no ladder or rope (what shares its footing: a formation's places, #728).
-  const climbSpeed = speedOf(s, e, 'climb'), climbs = !opts.footing && s.settings.climbing !== 'off' && (walk > 0 || climbSpeed > 0);
+  const climbSpeed = speedOf(s, e, 'climb'), climbs = !opts.footing && (s.settings.climbing !== 'off' || !!opts.unpitted) && (walk > 0 || climbSpeed > 0);
   // The smooth walls of a pit (`sunk`, resolve.js `intoPit`): from the bottom of one a creature climbs out only with a Climb Speed (a Climb Speed of its own, or Spider Climb) or climbing gear it carries; walking up
-  // is not climbing, and the walls give no hold (SRD Hidden Pit, Spiked Pit, "Escape"). A way of moving that is not walking (flying, a teleport) is not asked. `opts.unpitted` lays the ways out without the rule.
+  // is not climbing, and the walls give no hold (SRD Hidden Pit, Spiked Pit, "Escape"). A way of moving that is not walking (flying, a teleport) is not asked. `opts.unpitted` lays the ways out without the rule, and with climbing allowed whatever the table's setting (a refusal asks it, to say why).
   const pits = opts.unpitted || climbSpeed > 0 || climbingGear(e) ? null : pitFloors(s);
   // What each way of moving has left this turn. A creature that changes from one to another has
   // already used, of the new one, whatever it has moved so far.

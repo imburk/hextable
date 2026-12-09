@@ -192,3 +192,92 @@ test("the ways out are laid out as they were for anyone not in a pit", () => {
   ok(apply(s, { type: "place", actor: "fighter", to: { q: -2, r: 0, z: 0 } }, DM));
   assert.ok([...moveOptions(s, f).keys()].length > 0 && before > 0);
 });
+
+// ---------- room at the bottom (#1561, DEBT T310 (2), (4), (5)) ----------
+const second = (s, id = "cleric", at = { q: 1, r: 0, z: 0 }) => { s.entities[id].pos = { ...at }; return s.entities[id]; };      // a creature on the rim over the dug hole, as a walk onto it leaves one
+
+test("a creature that falls onto a bottom another creature stands in is not set on it: with no other space at the bottom the DM is told, and nothing moves or is rolled", () => {
+  const s = world();
+  ok(walk(s, 1, 0));
+  const c = second(s), hp = c.hp, ev = [];
+  fall(s, c, 10, ev, obj(s));
+  assert.deepEqual(s.entities.fighter.pos, BOTTOM);
+  assert.deepEqual(c.pos, { q: 1, r: 0, z: 0 }, "the engine did not move it");
+  assert.equal(c.hp, hp);
+  assert.deepEqual(ev.map((e) => e.type), ["manual"]);
+  assert.match(ev[0].text, /the bottom holds no room for it/);
+  assert.ok(!c.cond.prone);
+});
+
+test("a creature that falls onto an occupied bottom lands in the nearest free space of the bottom: the next hole, as the deep pit's nearestFree reads it, and takes its fall there", () => {
+  const s = world([pit(), pit({ id: "pit2", at: { q: 2, r: 0 } })]);
+  ok(walk(s, 1, 0));
+  ok(apply(s, { type: "place", actor: "cleric", to: { q: 3, r: 0 } }, DM));
+  ok(walk(s, 2, 0, "cleric"));
+  ok(apply(s, { type: "place", actor: "cleric", to: { q: 3, r: 1, z: 0 } }, DM));              // pit2 is dug and empty; the fighter fills pit
+  ok(apply(s, { type: "place", actor: "wizard", to: { q: 0, r: -1 } }, DM));
+  const w = second(s, "wizard"), ev = [];
+  fall(s, w, 10, ev, obj(s));
+  assert.deepEqual(w.pos, { q: 2, r: 0, z: -10 });
+  assert.deepEqual(s.entities.fighter.pos, BOTTOM, "the one already there stays");
+  assert.equal(ev.filter((e) => e.type === "fell").length, 1);
+  assert.deepEqual(ev.filter((e) => e.type === "damage").map((e) => [e.dtype, e.dice.length]), [["bludgeoning", 1]]);
+  assert.ok(w.cond.prone);
+});
+
+test("a creature the party does not know of at the bottom does not stop a party creature (as a summon is not stopped by one: the space tells nothing): the DM alone is told", () => {
+  const s = world();
+  ok(walk(s, 1, 0));
+  s.entities.fighter.hidden = true;
+  const c = second(s), ev = [];
+  fall(s, c, 10, ev, obj(s));
+  assert.deepEqual(c.pos, BOTTOM);
+  assert.ok(ev.some((e) => e.type === "fell"));
+  assert.match(ev.find((e) => e.type === "manual").text, /already is, and the party does not know of it/);
+});
+
+test("a Spiked Pit's spikes are at the bottom: a flyer over the lid, a pit that could not be dug and a bottom with no room take no 2d8, and the DM is told", () => {
+  const dmg = (r) => of(r, "damage").map((e) => e.dtype);
+  // A flyer over the lid does not fall, and the spikes are not for it.
+  const a = world([pit({}, "spiked-pit")]);
+  ok(apply(a, { type: "setSpeed", actor: "fighter", mode: "fly", feet: 30 }, DM));
+  const ra = ok(apply(a, { type: "move", actor: "fighter", to: { q: 1, r: 0, z: 0 } }, PAT));
+  assert.deepEqual(dmg(ra), []);
+  assert.equal(a.entities.fighter.pos.z, 0);
+  assert.match(of(ra, "manual").map((e) => e.text).join(" "), /is not at the bottom of Spiked Pit/);
+  // A pit that could not be dug: the fall's damage, as before, and no spikes.
+  const levels = [{ id: "ground", name: "Ground", z: 0, tiles: tiles() }, { id: "crawl", name: "Crawl", z: -5, tiles: { "1,0": { t: "stone" } } }];
+  const b = world([pit({}, "spiked-pit")], levels);
+  const rb = ok(walk(b, 1, 0));
+  assert.deepEqual(dmg(rb), ["bludgeoning"]);
+  assert.match(of(rb, "manual").map((e) => e.text).join(" "), /could not sink the ground[^]*is not at the bottom of Spiked Pit/);
+  // A creature that is at the bottom takes both, as before.
+  const c = world([pit({}, "spiked-pit")]);
+  assert.deepEqual(dmg(ok(walk(c, 1, 0))), ["bludgeoning", "piercing"]);
+});
+
+test("the Climbing setting off allows no climbing: a creature with a Climb Speed or a Climber's Kit is refused out of the pit, and the refusal says why; with it on again they climb out", () => {
+  const s = world();
+  ok(walk(s, 1, 0));
+  ok(apply(s, { type: "setting", key: "climbing", value: "off" }, DM));
+  const kit = ["Climber's Kit"];
+  for (const how of ["none", "kit", "speed"]) {
+    const f = s.entities.fighter;
+    f.gear = how === "kit" ? kit : [];
+    ok(apply(s, { type: "setSpeed", actor: "fighter", mode: "climb", feet: how === "speed" ? 30 : 0 }, DM));
+    const r = walk(s, 0, 0);
+    assert.ok(!r.ok, how);
+    assert.match(r.error, /does not allow climbing faces too high to step up \(the Climbing setting is off\)[^]*no Climb Speed or Climber's Kit/, how);
+    assert.deepEqual(f.pos, BOTTOM);
+  }
+  s.entities.fighter.gear = kit;
+  ok(apply(s, { type: "setting", key: "climbing", value: "on" }, DM));
+  ok(walk(s, 0, 0));
+  assert.equal(s.entities.fighter.pos.z, 0);
+  // A place no climb reaches is refused as it was, not as the setting's.
+  const t = world();
+  ok(walk(t, 1, 0));
+  ok(apply(t, { type: "setting", key: "climbing", value: "off" }, DM));
+  const far = walk(t, 5, 5);
+  assert.ok(!far.ok && !/does not allow climbing/.test(far.error), far.error);
+});
