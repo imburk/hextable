@@ -13,6 +13,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { lightSources } from "../../rules/src/sight.js";
+import { unknown } from "../../rules/src/vision.js";
 import { twin } from "./twin.js";
 
 const byName = (w, name) => Object.values(w.state.entities).find((e) => e.name === name);
@@ -127,6 +128,38 @@ test("a creature the party sees lights a thing in a region it has not explored: 
     steps: [
       { by: "dm", act: () => ({ type: "cast", actor: seen, spell: "light", object: "crate1" }) },
       { by: "Pat", act: { type: "move", actor: "fighter", to: { q: -7, r: 0 } } },
+      (w) => {
+        assert.ok(lit(w), "the thing in the vault is lit");
+        assert.equal(w.state.map.regions.find((r) => r.id === "vault").revealed, false, "the vault is still not explored");
+        assert.ok(w.raw.Pat.some((m) => m.t === "update" && (m.events ?? []).some((e) => e.type === "cast" && e.actor === seen)), "Pat was sent the cast");
+        for (const m of w.raw.Pat) assert.ok(!/sheds light|crate1|idol/i.test(JSON.stringify(m)), "Pat was told of the thing in the vault");
+      },
+    ],
+  }, (w) => { w.state.map.objects.find((o) => o.id === "crate1").name = "Gilded idol"; });
+});
+
+// The same under the sight rule `light` (the note's other branch: the party's view and memory, not shown tiles). A wall along the south edge of the party's row hides one cell from
+// every party member and stops short of the caster, who stands lit beside it and reaches the thing round the wall's end.
+test("under the light rule, a creature the party sees lights a thing behind a wall in a region it has not explored: the players are sent the cast, and nothing that tells what the thing is", () => {
+  let seen = null;
+  twin({
+    players: ["Pat"],
+    setup(w) {
+      base(w);
+      const s = w.state, level = s.map.levels[0].id;
+      w.must({ type: "setting", key: "sight", value: "light" }); s.map.levels[0].light = "dark";
+      s.map.walls.push({ id: "south", level, kind: "wall", a: [-3000, -1.3], b: [18, -1.3] });
+      s.map.regions.push({ id: "vault", name: "The vault", level, hexes: ["4,-1"], revealed: false });
+      s.map.objects.push({ id: "crate1", def: "crate", level, at: { q: 4, r: -1 }, state: "standing" });
+      w.must({ type: "spawn", monster: "mage", at: { q: 4, r: 0 }, name: "Seen" });
+      seen = byName(w, "Seen").id;
+      w.must({ type: "setLight", actor: seen, light: { bright: 20, dim: 20 } });
+      assert.ok(!unknown(w.state, byName(w, "Seen")), "the party sees the caster");
+      assert.equal(s.map.regions.find((r) => r.id === "vault").revealed, false, "and has no line of sight into the vault");
+    },
+    steps: [
+      { by: "dm", act: () => ({ type: "cast", actor: seen, spell: "light", object: "crate1" }) },
+      { by: "dm", act: { type: "setting", key: "autoEngage", value: false } },
       (w) => {
         assert.ok(lit(w), "the thing in the vault is lit");
         assert.equal(w.state.map.regions.find((r) => r.id === "vault").revealed, false, "the vault is still not explored");
