@@ -85,7 +85,7 @@ export const objects = [
       { on: 'enter', from: ['hidden', 'found'], to: 'open', effects: [{ save: 'dex', onFail: [{ fall: 10 }] }] },
       { on: 'enter', from: ['open'], effects: [{ fall: 10 }] },
     ],
-    text: 'A covered pit, 10 feet deep. Whoever steps on the cover must leap clear or fall in. Once it is spotted it can be walked around.',
+    text: 'A covered pit, 10 feet deep. Whoever steps on the cover must leap clear or fall in. Once it is spotted it can be walked around. A creature that falls in is at the bottom, and climbs out only with a Climb Speed, a Climber\'s Kit, or flying or other magic; a rope lowered from the top is the DM\'s.',
   },
   {
     id: 'arrow-trap', name: 'Arrow trap', kind: 'thing', source: 'Hextable', tier: 'auto', checked: false,

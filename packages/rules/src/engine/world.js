@@ -965,7 +965,7 @@ export function pitFloors(s) {
   for (const o of s.map.objects) if (o.sunk) (out ??= new Map()).set(`${o.level}|${col(o.at)}`, objectZ(s, o));
   return out;
 }
-export const climbingGear = (e) => (Array.isArray(e?.gear) ? e.gear : []).some((n) => /^climber[\u2019']?s kit\b/i.test(String(n).trim()));
+export const climbingGear = (e) => (Array.isArray(e?.gear) ? e.gear : []).some((n) => /^(\d+\s*(x\s*)?)?climber[\u2019']?s kits?\b/i.test(String(n).trim()));
 // Is this creature at the bottom of a pit, where the walls are smooth?
 export const inPit = (s, e) => { const f = e?.pos ? pitFloors(s) : null; return !!f && f.get(`${ground(s.map, e.pos)?.level.id}|${col(e.pos)}`) === (e.pos.z ?? 0); };
 export const objectZ = (s, o) => { const level = s.map.levels.find((l) => l.id === o.level); return level.z + (level.tiles[col(o.at)]?.h ?? 0); };
