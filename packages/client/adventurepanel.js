@@ -7,7 +7,7 @@
 //   AP.sync(S)       after every update       AP.describe(ev)   a log line for the events of a module, or null       AP.feed(msg)   a {t:'modules'} or {t:'module'} frame
 //
 // Where the module's text comes from: solo, the device's own store (IndexedDB `hextable-modules`, read by the hash the campaign record names); at a table, the frames
-// the server sends the DM ({t:"modules"} on sitting down, {t:"module"} on a change). The transport does not pass those frames on yet (DEBT T306), so the panel listens
+// the server sends the DM ({t:"modules"} on sitting down, {t:"module"} on a change). The transport does not pass those frames on yet (DEBT T304), so the panel listens
 // to the table's socket itself, read only; nothing else of the page changes.
 //
 // The helpers above `initAdventurePanel` are pure (adventurepanel.test.js).

@@ -503,10 +503,16 @@
       "packages/client/assets.js",
       "packages/client/mycharacters.js",
       "packages/client/modulezip.js",
+      "packages/client/adventureimport.js",
+      "packages/client/adventureimport.css",
+      "packages/client/adventurepanel.js",
+      "packages/client/adventurepanel.css",
       "packages/rules/src/adventure.js",
       "scripts/smoke/adventure.mjs"
     ],
     "tests": [
+      "packages/client/test/adventureimport.test.js",
+      "packages/client/test/adventurepanel.test.js",
       "packages/client/test/mycharacters.test.js",
       "packages/client/test/soloworld.test.js",
       "packages/client/test/solopacks.test.js"
@@ -514,7 +520,7 @@
     "smoke": [
       "adventure"
     ],
-    "why": "the solo module store, Start from a module and Add a module (A4, #1328) are driven only by the adventure smoke pass, which builds the A1 example into a zip"
+    "why": "the solo module store, Start from a module and Add a module (A4, #1328), the import dialog (A5) and the DM's module panel (A6, #1544) are driven only by the adventure smoke pass, which builds the A1 example into a zip"
   },
   {
     "when": [
