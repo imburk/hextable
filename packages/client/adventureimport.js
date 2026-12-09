@@ -23,7 +23,7 @@ const isRec = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
 const KEBAB = /^[a-z0-9]+(-[a-z0-9]+)*$/;
 const MB = 1024 * 1024;
 export const MODULE_ROOM = { file: 5 * MB, table: 400 * MB, files: 1200 };       // assets.js's modules' room on a device (kept here so the pure half needs no storage)
-export const mb = (n) => `${Math.round((n / MB) * 10) / 10} MB`;
+export const mb = (n) => (n >= MB ? `${Math.round((n / MB) * 10) / 10} MB` : n >= 1024 ? `${Math.round(n / 1024)} KB` : `${n} bytes`);
 const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
 // ---------- pure: the hash, and pass 5 as the client can foresee it ----------

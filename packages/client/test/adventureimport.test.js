@@ -93,6 +93,10 @@ test('pass 5 as the client foresees it: an edition, another alias, a copy alread
   assert.equal(I.clashOf(campaign, { id: 'flooded-mill', version: 2 }, hash).same, true);
 });
 
+test('sizes are said in the unit that shows them', () => {
+  assert.equal(I.mb(142), '142 bytes'); assert.equal(I.mb(2048), '2 KB'); assert.equal(I.mb(88.7 * 1048576), '88.7 MB');
+});
+
 test('an alias is kebab, short, and nobody else\'s', () => {
   const mods = { a: { title: 'A' } };
   assert.equal(I.aliasProblem('flooded-mill-2', mods), '');
