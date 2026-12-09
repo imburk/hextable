@@ -316,7 +316,7 @@ async function panelPass(browser, url, label, opts) {
       const D = (fn, arg) => dm.evaluate(`(${fn})(window.hextable.state, ${JSON.stringify(arg ?? null)})`);
       const picked = async (sel, file) => { const [fc] = await Promise.all([dm.waitForEvent('filechooser'), tap(dm, sel)]); await fc.setFiles(file); };
       const calmed = () => calm(dm, 20000);
-      const panel = async () => { await openMenu(dm, ['dm', 'adventure']); await waitShown(dm, '#ap-shown'); };
+      const panel = async () => { await openMenu(dm, ['dm', 'scenes']); await waitShown(dm, '#ap-shown'); };
       // Every button of the panel can be pressed with a thumb, and the panel does not scroll sideways.
       const thumbs = async (what) => {
         const bad = await dm.evaluate(() => {

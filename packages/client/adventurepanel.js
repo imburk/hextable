@@ -1,4 +1,4 @@
-// The DM's module panel (docs/specs/adventure-module.md, Decision 8, build row A6): a section of DM tools, "Adventure", built from the DM's own copies of the campaign's
+// The DM's module panel (docs/specs/adventure-module.md, Decision 8, build row A6): a part of DM tools' "Scenes and handouts" screen, headed "Adventure", built from the DM's own copies of the campaign's
 // modules, each shown as the module with the DM's edits over it (`itemOf`). It sends only actions that exist: `stage` (Begin, Stage, Go there), `prep` (an edit and
 // Undo my edit), `retire`, and the ordinary `say`, `scene`, `sceneNpc`, `endScene`, `handout`, `showHandout` and `time`. A module never reaches the engine by any other way,
 // and players are sent nothing of it: this panel is drawn for the DM alone and no frame of a module is ever sent to a player.
@@ -166,7 +166,6 @@ export function initAdventurePanel({ mount, state, isDM, act, busy = () => false
   const loading = new Set();
   let last = '', queue = [], pump = null, S = null, dirty = false, pendingShow = null;
   const T = () => transport();
-  const section = () => document.querySelector('#dm > .acc-sec[data-sec="adventure"]');
 
   // ---- the module copies ----
   const key = (h) => (String(h).startsWith('sha256:') ? String(h) : `sha256:${h}`);
@@ -292,8 +291,8 @@ export function initAdventurePanel({ mount, state, isDM, act, busy = () => false
 
   function render(force = false) {
     if (!S || !isDM()) return;
-    const rows = moduleRows(S), sec = section();
-    if (sec) sec.hidden = !rows.length;
+    const rows = moduleRows(S);
+    mount.hidden = !rows.length;
     if (!rows.length) { if (mount.innerHTML) mount.innerHTML = ''; last = ''; return; }
     const shown = shownAlias(S, ui.picked);
     const sig = JSON.stringify([S.campaign, S.scene, S.handouts, S.map?.from, S.clock, Object.values(S.entities).filter((e) => e.enc).map((e) => [e.id, e.enc, e.dead, e.hp]), [...ui.editing], [...ui.closed], shown, [...copies].map(([a, c]) => [a, c.hash]), (T()?.lobby?.members ?? []).map((x) => [x.id, x.name, x.role]), Object.values(S.entities).filter((e) => e.kind === 'pc').map((e) => [e.level, e.pos])]);
