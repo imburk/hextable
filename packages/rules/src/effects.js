@@ -950,7 +950,10 @@ function exec(s, ev, kit, f, step, at) {
   if (kind === 'bonusAct') return bonusAct(s, t, step, f) || handOver(`${f.src.name} lets ${t.name} take ${step.bonusAct.join(' or ')} as a Bonus Action, but it has no lasting effect for the engine to hang that on. The DM allows it.`);
   if (kind === 'afterEnd') return afterEnd(s, t, step, f) || handOver(`${f.src.name} does something to ${t.name} when it ends, but it has no lasting effect for the engine to hang that on. The DM applies it when the spell ends.`);
   if (kind === 'ward') return kit.ward(s, t, step, f, ev) || handOver(`${f.src.name} wards ${t.name}, which the engine has no lasting effect or save DC to hang on. The DM runs it: a creature that targets the warded creature with an attack roll or a damaging spell makes a ${step.ward.toUpperCase()} save or loses it.`);
-  if (kind === 'eachTurn') return kit.eachTurn(s, t, step, f, ev) || handOver(`${f.src.name} does something at the start of each of the creature's turns, but it has no lasting effect for the engine to hang that on. The DM applies it on each turn.`);
+  if (kind === 'eachTurn') {
+    if (step.whileCond !== undefined && !t.cond[step.whileCond]) return;       // as for a condition step: held only while the creature has the condition, so not laid when it was refused (#1566)
+    return kit.eachTurn(s, t, step, f, ev) || handOver(`${f.src.name} does something at the start of each of the creature's turns, but it has no lasting effect for the engine to hang that on. The DM applies it on each turn.`);
+  }
   // A light step whose cast named a map object (`object: true`, Light; #1536): the object sheds the light, not the caster (engine/objectsteps.js `lightObject`, through the kit's `objects`).
   if (kind === 'light' && step.object === true && f.src.object !== undefined) return kit.objects(s, ev, f, handOver, step);
   if (kind === 'light') return kit.shine(s, t, step, ev, f) || handOver(`${f.src.name} makes a light, but there is no lasting effect for the engine to hang it on. The DM hands it out with setLight and puts it out.`);

@@ -230,7 +230,7 @@ export const spells3 = [
     effects: [{"save": "wis", "when": ["target.seesSource"], "onFail": [{"condition": "charmed", "ends": {"on": "damaged"}}, {"condition": "incapacitated", "whileCond": "charmed"}, {"modifier": {"on": "speed", "op": "set", "value": 0}, "whileCond": "charmed"}]}],
     roll: "save:wis",
     tier: "assist", checked: true,
-    text: "A twisting pattern in a 30-foot cube: each creature that can see it makes a Wisdom save or is Charmed for up to a minute of Concentration, and while Charmed is Incapacitated with a Speed of 0. The engine lays out the cube and hands each creature in it to the DM, who applies these to those that see the pattern. After that the engine gives the Incapacitated and Speed 0 only to a Charmed creature, and takes them off when the Charmed ends (damage does it); the DM ends it for a creature shaken awake.",
+    text: "A twisting pattern in a 30-foot cube: each creature in it that can see it makes a Wisdom save or is Charmed for up to a minute of Concentration, and while Charmed is Incapacitated with a Speed of 0. The engine reads \"can see the pattern\" as being able to see the caster: a creature that cannot (Blinded, or the caster unseen) makes no save, and the engine does not tell the DM. It gives the Incapacitated and Speed 0 only to a Charmed creature and takes them off when the Charmed ends (damage does it). The DM ends it for a creature that is shaken awake.",
   },
   {
     id: "lightning-bolt", name: "Lightning Bolt", source: "SRD 5.2.1",

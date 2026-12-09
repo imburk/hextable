@@ -348,7 +348,7 @@ test('every tag the reader says the engine can judge somewhere has a case in mod
   const src = readFileSync(new URL('../src/modifiers.js', import.meta.url), 'utf8');
   const somewhere = new Set([...JUDGED_STEP_AFTER_ATTACK, ...JUDGED_ADVANTAGE_IF, ...Object.values(JUDGED_ON).flat(), ...Object.values(JUDGED_SOMETIMES).flat()]);
   for (const t of somewhere) assert.ok(src.includes(`case '${t}'`), `modifiers.js judges ${t}`);
-  assert.deepEqual(TAGS.filter((t) => !somewhere.has(t)).sort(), ['long.range', 'target.halfCover', 'target.seesSource', 'target.threeQuartersCover'], 'the tags no place can judge');
+  assert.deepEqual(TAGS.filter((t) => !somewhere.has(t)).sort(), ['long.range', 'target.halfCover', 'target.threeQuartersCover'], 'the tags no place can judge');
 });
 
 test('the golden readings use every step, branch, shape, hook, op, tag and condition ending', () => {

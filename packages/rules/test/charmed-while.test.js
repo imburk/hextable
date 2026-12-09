@@ -39,13 +39,8 @@ function fight(s) {
   for (let i = 0; i < 40 && current(s) !== "wizard"; i++) ok(apply(s, { type: "endTurn", actor: current(s) }, DM));
   assert.equal(current(s), "wizard");
 }
-// Hypnotic Pattern's `when: ["target.seesSource"]` is one the engine cannot judge yet, so it hands the whole save to the DM (DEBT T312). The steps are run here with that one tag taken off, as the DM's judgement
-// that the creature sees the pattern: what the steps do is what is under test.
-const hypnotic = (s, w) => {
-  const step = SPELLS["hypnotic-pattern"].def.effects[0], was = step.when;
-  step.when = undefined;
-  try { return ok(apply(s, { type: "cast", actor: "wizard", spell: "hypnotic-pattern", slot: 3, hex: { q: w.pos.q, r: w.pos.r } }, DM)); } finally { step.when = was; }
-};
+// Hypnotic Pattern's save is made by a creature that can see the caster (`target.seesSource`, #1566): in these scenes the wolf stands in the open with the wizard in sight.
+const hypnotic = (s, w) => ok(apply(s, { type: "cast", actor: "wizard", spell: "hypnotic-pattern", slot: 3, hex: { q: w.pos.q, r: w.pos.r } }, DM));
 const memory = (s, w) => ok(apply(s, { type: "cast", actor: "wizard", spell: "modify-memory", slot: 5, targets: [w.id], target: w.id }, DM));
 const dance = (s, w) => ok(apply(s, { type: "cast", actor: "wizard", spell: "irresistible-dance", slot: 6, targets: [w.id], target: w.id }, DM));
 // Disadvantage on its Dexterity saves and on its attack rolls; Advantage on attack rolls against it.

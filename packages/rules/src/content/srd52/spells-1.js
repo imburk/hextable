@@ -230,14 +230,14 @@ export const spells1 = [
     effects: [
       {"save": "str", "advantageIf": ["target.largeOrLarger"], "onFail": [
         {"condition": "restrained", "escape": {"skill": "athletics", "ends": "spell", "helpers": "reach"}},
-        {"eachTurn": [{"damage": "1d6", "type": "piercing"}]},
+        {"eachTurn": [{"damage": "1d6", "type": "piercing"}], "whileCond": "restrained"},
       ], "onSuccess": [{"endSpell": true}]},
     ],
     higher: {"slot": {"damage": "1d6"}},
     kinds: ["damage", "control"],
     roll: "save:str",
     tier: "auto", checked: true,
-    text: "Cast as a Bonus Action right after a weapon hit, for up to a minute of Concentration. The target makes a Strength save, with Advantage if Large or larger: a success ends the spell; a failure leaves it Restrained and takes 1d6 piercing damage each turn (1d6 more per slot level above 1). It or a creature within reach can take an action for a Strength (Athletics) check against the spell save DC to end the spell: the engine rolls it (the Escape action; a helper names the creature with `of`).",
+    text: "Cast as a Bonus Action right after a weapon hit, for up to a minute of Concentration. The target makes a Strength save, with Advantage if Large or larger: a success ends the spell; a failure leaves it Restrained and takes 1d6 piercing damage each turn while it is Restrained (1d6 more per slot level above 1; a creature immune to Restrained takes none). It or a creature within reach can take an action for a Strength (Athletics) check against the spell save DC to end the spell: the engine rolls it (the Escape action; a helper names the creature with `of`).",
   },
   {
     id: "entangle", name: "Entangle", source: "SRD 5.2.1",

@@ -748,10 +748,11 @@ export function modifier(s, t, mod_, ev, f, step = {}) {
 // each of its turns, with the numbers this cast had (its name, spell and spellcasting modifier; not its DC, which no step in the list uses). The steps are run
 // without the effect's id, so Temporary Hit Points they give are the creature's own and last as the SRD says, after the spell ends. False when there is
 // no lasting effect to hang it on (an instant spell's bound effect ends only by its own parts), and the step is handed to the DM.
+// `whileCond` (#1566, effects.js does not lay the part when the creature lacks the condition): the part keeps it, and `letGo` and `endPart` (durations.js) end the part when the condition goes (Ensnaring Strike's 1d6 while Restrained).
 export function eachTurn(s, t, step, f, ev) {
   const fx = f?.src.fx ? effectsOf(s).find((x) => x.id === f.src.fx) : null;
   if (!fx || fx.bound || t.dead) return false;
-  fx.parts.push({ target: t.id, turn: { ...(step.atZero === true ? { atZero: true } : {}), steps: structuredClone(step.eachTurn), src: { name: f.src.name, ...(f.src.healMod !== undefined ? { healMod: f.src.healMod } : {}), ...(f.src.spell ? { spell: f.src.spell } : {}), ...(f.src.magic ? { magic: true } : {}), ...(f.src.dc !== undefined ? { dc: f.src.dc } : {}) } } });
+  fx.parts.push({ target: t.id, turn: { ...(step.atZero === true ? { atZero: true } : {}), steps: structuredClone(step.eachTurn), src: { name: f.src.name, ...(f.src.healMod !== undefined ? { healMod: f.src.healMod } : {}), ...(f.src.spell ? { spell: f.src.spell } : {}), ...(f.src.magic ? { magic: true } : {}), ...(f.src.dc !== undefined ? { dc: f.src.dc } : {}) } }, ...(typeof step.whileCond === 'string' ? { whileCond: step.whileCond } : {}) });
   void ev;
   return true;
 }
