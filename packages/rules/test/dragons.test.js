@@ -35,6 +35,7 @@ test("an adult red dragon makes three Rends on its turn, and the AI uses them", 
   for (let i = 0; i < 20 && current(s) !== d.id; i++) ok(apply(s, { type: "endTurn", actor: current(s) }, DM));
   d.spent = { "fire-breath": true };
   delete d.charges;
+  for (const f of d.feats ?? []) if (f.uses) d.uses[f.id] = 0;      // its Spellcasting's uses spent (#1534: the AI casts its Fireball at the party bunched together), so its Multiattack is what is checked
   let attacks = 0;
   for (let i = 0; i < 30 && current(s) === d.id; i++) {
     const a = aiStep(s, d.id);
