@@ -7,7 +7,7 @@
 // refuses what it returns, so a refusal can never loop.
 import { moveOptions as ways, aloft, holdsOf, current, up, hostile, inFight, unblocked, FT, fromPool, actionSpent, partRefusal, areaTargets, aimArea, castAbilOf, dying, mod, hideProblem, ownerOf, awayHow, commandedNow, steering, opportunityAttack, shelledReach, apply, blocked, bonusActsOf } from './engine.js';
 import { attackRefusal, spareStrike, steadiest } from './weapons.js';
-import { SPELLS } from './content/index.js';
+import { CONTENT, SPELLS } from './content/index.js';
 import { escapeParts } from './durations.js';
 import { actionProfile, scaleSteps, stepKind, targetCount, walk } from './effects.js';
 import { breathOf, flyby, incapacitatedBy, speedOf, untrainedGear } from './modifiers.js';
@@ -332,6 +332,9 @@ function withActions(s, e, foes, lim = {}) {
   // A breath weapon or the like, when it would catch two or more.
   const big = areas.find((z) => z.x.p.time === 'action') ?? null;
   if (big?.at.n >= 2) return act(big.x, big.at.extra);
+  // A monster that casts from its stat block (DEBT M6, stage 3): a spell of its Spellcasting when it is worth more than its actions, by the casting AI's
+  // rules (ai-casting.md, Decisions 3 to 5 and "Build notes: M6 stage 3"); otherwise it plays on as before. Nothing is asked of a monster with no such line.
+  if (blockLines(e).length) { const c = casterStep(s, e, foes, lim); if (c) return c; }
   if (multi) {
     const mv = closeIn(parts);
     if (mv) return mv;
@@ -430,7 +433,8 @@ function castShape(sp) {
     walk(d.effects, (st) => {
       const kind = stepKind(st);
       if (kind === 'dispel' && st.zones !== undefined) return;       // Sunburst's dispelling of Darkness (#1091) runs on its own and changes nothing the AI scores
-      if (!['attack', 'save', 'damage', 'heal', 'modifier', 'condition', 'move', 'objects'].includes(kind)) plain = false;
+      // `remains` (Cone of Cold's frozen statue, on a kill: #1534) says what is left of a creature the spell killed; it changes nothing the AI scores.
+      if (!['attack', 'save', 'damage', 'heal', 'modifier', 'condition', 'move', 'objects', 'remains'].includes(kind)) plain = false;
       if (kind === 'save' && st.around !== undefined && (sp.aim !== 'creature' || sp.repeat || targetCount(d, 20, 9) > 1)) plain = false;   // a burst around the target (Ice Knife, #1131) is scored by `damaging`, for a spell aimed at a creature (ai-casting.md, Decision 9)
       if (kind === 'damage') dmg = true;
       if (kind === 'heal') heal = true;
@@ -440,6 +444,13 @@ function castShape(sp) {
   }
   SHAPE.set(sp, out);
   return out;
+}
+// The lines of a pack monster's Spellcasting (and Misty Step and the like) the casting AI may cast through (DEBT M6, stage 3; ai-casting.md, "Build notes: M6 stage 3"):
+// the features `makeEntity` makes of its stat block (engine/sheets.js `blockCasts`), at will or with a use left. Only for a creature made from a pack monster, as the engine's
+// own `blockVia` (engine/casting.js); a line cast on itself only (`self`) is left to the DM, and a hero's kinds of line (a cost, a list, a casting time, darkness) are not a stat block's.
+function blockLines(e) {
+  if (e.kind === 'pc' || typeof e.tpl !== 'string' || !Object.hasOwn(CONTENT.monsters, e.tpl)) return [];
+  return (e.feats ?? []).filter((f) => { const c = f.freeCast; return Array.isArray(c?.spells) && !c.cost && !c.list && !c.time && !c.dark && !c.self && (c.atWill || (e.uses?.[f.id] ?? 0) > 0); });
 }
 // Does the casting AI cast this spell, and as damage or healing? ('damage', 'heal' or null; the tests print the list from the pack.)
 export const aiCastable = (sp) => castShape(sp)?.kind ?? null;
@@ -452,15 +463,22 @@ function castStep(s, e, foes, lim) {
   const enc = s.encounter, b = enc?.budget, id = e.id;
   // Not in a fight, in the middle of an Attack action, or nothing left to cast with.
   if (!enc || !b || b.attacks || (b.action < 1 && b.bonus < 1)) return null;
-  if (!e.spells?.length || e.actions || e.form || untrainedGear(e).length || incapacitatedBy(e) || (s.effects ?? []).some((fx) => fx.source === id && fx.noSpells)) return null;
+  // A built caster (spells and no actions, Decision 1), or a pack monster with lines of a Spellcasting trait it may cast through (M6 stage 3).
+  const hero = !!e.spells?.length && !e.actions, lines = blockLines(e);
+  if ((!hero && !lines.length) || e.form || untrainedGear(e).length || incapacitatedBy(e) || (s.effects ?? []).some((fx) => fx.source === id && fx.noSpells)) return null;
   const flags = enc.flags ?? {};
   const known = [];
   const hushed = silentAt(s, e.pos);        // standing in a Sphere of Silence (Silence): no spell with a Verbal component can be cast, so it is not tried
-  e.spells.forEach((sid, i) => {
+  const take = (sid, i, line) => {
     const sp = Object.hasOwn(SPELLS, sid) ? SPELLS[sid] : null, sh = sp && castShape(sp);
     if (sh && hushed && sp.def.components?.includes('v')) return;
-    if (sh && !(lim.noAttack && sh.attack)) known.push({ sp, i, kind: sh.kind });
-  });
+    // A line's spell: cast through it (`via`), at the line's level (`freeCast.level`, else the spell's own); free when the line is at will.
+    const by = line ? { via: line.id, at: line.freeCast.level ?? sp.level, atWill: !!line.freeCast.atWill } : {};
+    if (sh && !(lim.noAttack && sh.attack)) known.push({ sp, i, kind: sh.kind, ...by });
+  };
+  if (hero) e.spells.forEach((sid, i) => take(sid, i, null));
+  let n = hero ? e.spells.length : 0;
+  for (const f of lines) for (const sid of f.freeCast.spells) if (!(hero && e.spells.includes(sid))) take(sid, n++, f);
   if (!known.length) return null;
 
   // What it reads of its own side: Hit Points are in every party creature's open record.
@@ -485,17 +503,28 @@ function castStep(s, e, foes, lim) {
   // Slots. One slot a turn (the engine's rule), the lowest that can cast the spell, and one kept back for a downed ally by a caster that
   // knows a healing spell: `keep` is true for every cast but the first step's.
   const left = (l) => e.slots?.[l] ?? 0;
-  const mends = known.filter((x) => x.kind === 'heal' && x.sp.level > 0).map((x) => x.sp.level);
+  const mends = known.filter((x) => x.kind === 'heal' && x.sp.level > 0 && !x.via).map((x) => x.sp.level);
   const keepFrom = mends.length ? Math.min(...mends) : null;
   const pool = () => { let n = 0; for (let l = keepFrom; l <= 9; l++) n += left(l); return n; };
-  const slotFor = (sp, keep) => {
+  // A line's uses are its cost, saved as slots are (M6 stage 3): the same rule of twice the best free option spends them (step 3), and a line that
+  // also casts a healing spell keeps its last use for step 1. A line at will costs nothing. The level a line's spell is cast at stands in for the slot.
+  const mendLines = new Set(known.filter((x) => x.via && x.kind === 'heal' && !x.atWill && x.sp.level > 0).map((x) => x.via));
+  const free = (x, slot) => (x.via ? x.sp.level === 0 || x.atWill : slot === 0);
+  const slotFor = (x, keep) => {
+    const sp = x.sp;
+    if (x.via) {
+      if (sp.level === 0) return 0;
+      if (x.atWill) return x.at;
+      const n = e.uses?.[x.via] ?? 0;
+      return n < 1 || (keep && mendLines.has(x.via) && n < 2) ? null : x.at;
+    }
     if (sp.level === 0) return 0;
     if (flags.slot) return null;
     for (let l = sp.level; l <= 9; l++) if (left(l) > 0) return keep && keepFrom !== null && l >= keepFrom && pool() < 2 ? null : l;
     return null;
   };
   const usable = (x) => (x.sp.time === 'action' ? b.action > 0 && !(flags[`surge:${id}`] && flags[`magic:${id}`]) : b.bonus > 0);
-  const cast = (x, slot, fields) => ({ type: 'cast', actor: id, spell: x.sp.id, ...(slot > x.sp.level ? { slot } : {}), ...fields });
+  const cast = (x, slot, fields) => ({ type: 'cast', actor: id, spell: x.sp.id, ...(x.via ? { via: x.via } : slot > x.sp.level ? { slot } : {}), ...fields });
   // Can the spell, cast from `from`, reach this creature: in range, nothing solid between, and seen.
   const reaches = (sp, t, from = e, harmful = true) => !t.dead && inFight(s, t.id) && (t.id === from.id ? !harmful : apart(s, from, t) * FT <= sp.range && unblocked(s, from, t) && canSee(s, from, t) !== 'no');
   const caught = (sp, hex) => { try { return aimArea(s, e, sp.name, sp.area, sp.range, hex).targets.filter(there); } catch (err) { if (refusal(err)) return null; throw err; } };
@@ -582,7 +611,7 @@ function castStep(s, e, foes, lim) {
     const out = [];
     for (const x of known) {
       if (x.kind !== 'heal' || x.sp.time !== time || !usable(x)) continue;
-      const slot = slotFor(x.sp, keep), o = slot === null ? null : healing(x, slot, anchor);
+      const slot = slotFor(x, keep), o = slot === null ? null : healing(x, slot, anchor);
       if (o) out.push(o);
     }
     return out.sort(cheaper)[0] ?? null;
@@ -594,7 +623,7 @@ function castStep(s, e, foes, lim) {
   for (const t of downed) { const o = heal('bonus', false, t) ?? heal('action', false, t); if (o) return o.action; }
   if (b.action > 0 && moveLeft(s, e, b) >= FT && downed.length) {
     for (const t of downed) {
-      const touch = known.filter((x) => x.kind === 'heal' && x.sp.time === 'action' && x.sp.aim === 'creature' && usable(x) && x.sp.range <= FT && slotFor(x.sp, false) !== null).sort((a, c) => a.sp.level - c.sp.level || a.i - c.i)[0];
+      const touch = known.filter((x) => x.kind === 'heal' && x.sp.time === 'action' && x.sp.aim === 'creature' && usable(x) && x.sp.range <= FT && slotFor(x, false) !== null).sort((a, c) => a.sp.level - c.sp.level || a.i - c.i)[0];
       if (!touch) break;
       let go = null;
       for (const [, v] of moveOptions(s, e)) {
@@ -611,37 +640,37 @@ function castStep(s, e, foes, lim) {
   let chosen = null, stops = null;
   const plan = () => {
     if (chosen) return chosen;
-    const free = [], paid = [], unreached = [];
+    const frees = [], paid = [], unreached = [];
     for (const x of known) {
       if (x.kind !== 'damage' || !usable(x)) continue;
-      const slot = slotFor(x.sp, true);
+      const slot = slotFor(x, true);
       if (slot === null) continue;
       const o = damaging(x, slot);
-      if (!o) { if (slot === 0 && x.sp.aim === 'creature') unreached.push(x); continue; }
-      (slot === 0 ? free : paid).push(o);
+      if (!o) { if (free(x, slot) && x.sp.aim === 'creature') unreached.push({ x, slot }); continue; }
+      (free(x, slot) ? frees : paid).push(o);
     }
     const weapon = weaponScore();
     // A cantrip out of reach of every foe is cast from the nearest place it reaches from, not by walking up to them (amendment 2): the
     // place in reach this turn that keeps the most distance from the foes, then the cheapest. No such place, and it does not walk in.
     if (unreached.length && moveLeft(s, e, b) >= FT) {
       stops ??= [...moveOptions(s, e)].filter(([, v]) => v.canStop && !(v.h.q === e.pos.q && v.h.r === e.pos.r && (v.h.z ?? 0) === (e.pos.z ?? 0)));
-      for (const x of unreached) {
+      for (const { x, slot } of unreached) {
         let go = null;
         for (const [, v] of stops) {
-          const o = damaging(x, 0, { ...e, pos: v.h });
+          const o = damaging(x, slot, { ...e, pos: v.h });
           if (!o) continue;
           const far = Math.min(...order.map((f) => apartAt(s, e, v.h, f, f.pos)));
           if (!go || far > go.far || (far === go.far && v.cost < go.cost)) go = { o, far, cost: v.cost, h: v.h };
         }
-        if (go) free.push({ ...go.o, action: disengaging(s, e, foes, { type: 'move', actor: id, to: go.h }) });
+        if (go) frees.push({ ...go.o, action: disengaging(s, e, foes, { type: 'move', actor: id, to: go.h }) });
       }
     }
-    const bestFree = Math.max(weapon, ...free.map((o) => o.score));
+    const bestFree = Math.max(weapon, ...frees.map((o) => o.score));
     const order3 = (a, c) => c.score - a.score || a.slot - c.slot || (a.x.sp.time === 'bonus' ? 0 : 1) - (c.x.sp.time === 'bonus' ? 0 : 1) || a.x.i - c.x.i || a.first - c.first;
     // A slot is spent only on what is worth twice the best free option, and in a fight that is not hard only on an area or several targets
     // that catch two foes or more (Decision 5 as amended): of those, the lowest slot level whose score is within a quarter of the best.
     const worthy = paid.filter((o) => o.score >= 2 * bestFree && (hard || (o.several && o.hits >= 2))).sort(order3);
-    const top = worthy.length ? worthy.filter((o) => o.score >= 0.75 * worthy[0].score).sort((a, c) => a.slot - c.slot || order3(a, c))[0] : [...free].sort(order3)[0];
+    const top = worthy.length ? worthy.filter((o) => o.score >= 0.75 * worthy[0].score).sort((a, c) => a.slot - c.slot || order3(a, c))[0] : [...frees].sort(order3)[0];
     chosen = top && top.score > weapon ? { pick: top, score: top.score, unreached } : { pick: null, score: weapon, unreached };
     return chosen;
   };
@@ -650,6 +679,7 @@ function castStep(s, e, foes, lim) {
   // step would put it there. Spare Unarmed Strike is only a last resort, so it counts for nothing.
   function weaponScore() {
     if (b.action < 1 || lim.noAttack) return 0;
+    if (e.actions) return actionsScore();
     const allowed = (a) => !attackRefusal(s, e, a, fromPool(b, a.id)), atks = e.attacks ?? [], times = 1 + (e.features?.extraAttack ?? 0);
     const melee = steadiest(e, atks.filter((a) => a.type === 'melee' && !spareStrike(e, a) && allowed(a)), s);
     const ranged = steadiest(e, atks.filter((a) => a.type === 'ranged' && allowed(a)), s);
@@ -657,6 +687,19 @@ function castStep(s, e, foes, lim) {
     const value = (a, p) => { const v = p * avgOf(a.damage) * times; return Number.isFinite(v) ? v : 0; };
     if (melee && (order.some((t) => apart(s, e, t) <= 1 && unblocked(s, e, t) && !shelledReach(s, e, t, melee.reach)) || closeIn())) w = value(melee, HIT);
     if (ranged && order.some((t) => apart(s, e, t) * FT <= (ranged.range?.[1] ?? 0) && unblocked(s, e, t) && !rangedBarred(s, e, t, ranged))) w = Math.max(w, value(ranged, hit('ranged')));
+    return w;
+  }
+  // What a monster's actions are worth to compare a spell with (M6 stage 3), as `withActions` would use them after the areas that catch two or more
+  // (those it takes before it is asked to cast): its Multiattack, else its best single attack, each part at what it is worth to one creature
+  // (`worth`, the flat factors of Decision 4: no Armor Class or save bonus is read). A part counts where it reaches a foe now, or, for a melee one,
+  // where a step would put it beside one. An area on one creature is what it does only when nothing else reaches, so it is not counted.
+  function actionsScore() {
+    const all = profiled(e.actions).filter((x) => x.p.harmful && x.p.time === 'action' && !actionSpent(e, x.def) && x.p.aim === 'creature');
+    const reaching = (x) => order.some((t) => apart(s, e, t) * FT <= x.p.far && unblocked(s, e, t) && !barredDef(s, e, t, x.def)) || (x.p.roll === 'melee' && closeIn());
+    const value = new Map(all.filter(reaching).map((x) => { const v = worth(x.def.effects, (k) => (k === 'ranged' ? hit('ranged') : HIT), 0); return [x.def.id, Number.isFinite(v) ? v : 0]; }));
+    let w = Math.max(0, ...value.values());
+    const multi = e.actions.find((def) => def.multiattack);
+    if (multi) for (const l of actionProfile(multi).lists) w = Math.max(w, l.reduce((n, en) => n + (en.times ?? 1) * Math.max(0, ...(Array.isArray(en.action) ? en.action : [en.action]).map((a) => value.get(a) ?? 0)), 0));
     return w;
   }
   const closeIn = () => {
@@ -677,7 +720,8 @@ function castStep(s, e, foes, lim) {
   if (p.pick) return p.pick.action;
   if (p.score > 0) return null;                                     // the weapon is the best: withAttacks makes it
   // A cantrip it could cast with no foe in its reach, and no place in reach this turn to cast it from: it ends its turn rather than walk into melee.
-  if (p.unreached.length && b.action > 0) return { type: 'endTurn', actor: id };
+  // A monster plays on from its actions instead (`withActions`), as it would with no spells.
+  if (p.unreached.length && b.action > 0 && !e.actions) return { type: 'endTurn', actor: id };
   return null;
 }
 
