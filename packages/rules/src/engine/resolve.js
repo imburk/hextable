@@ -98,6 +98,7 @@ function intoPit(s, t, feet, ev, o) {
   const level = s.map.levels.find((l) => l.id === o.level), tile = level?.tiles[col(o.at)];
   if (!tile) return false;
   const top = level.z + (tile.h ?? 0);
+  if (aloft(s, t)) { fall(s, t, 'surface', ev); return true; }                 // a flyer over the lid does not fall (the engine says so): the ground is not dug for it
   if (o.sunk) {
     if ((t.pos.z ?? 0) <= top) return true;                                           // already at the bottom: it is not dropped again
   } else {
