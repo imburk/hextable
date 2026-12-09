@@ -7,7 +7,7 @@
 //       world burns its id, DEBT T11). The engine rolls nothing for it and finds nothing and tells the DM alone (engine/features.js `studying`): the pit stays hidden and the dice of every later roll are the same. Each
 //       body asserts its hidden case (the DM was told, alive only; the pit is still hidden). It fails with the guard out (the `unknown` test: the roll is made and the pit found, so Pat is sent a pit coming to light and
 //       a different die on his next roll).
-// What this does not cover: a Study by a creature the party knows of is the same to everyone by the rules (they see it); the Search action of a creature the party does not know of (it finds what it finds, unchanged: DEBT T301).
+// What this does not cover: a Study by a creature the party knows of is the same to everyone by the rules (they see it); the Search action of a creature the party does not know of is `twin-search.test.js` (#1542).
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { unknown } from "../../rules/src/vision.js";
