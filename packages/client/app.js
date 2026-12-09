@@ -827,7 +827,7 @@ const selfCast = (e, id) => {
 // A spell with nothing to aim when it is cast: one on its caster, or (#1019) one whose cast only opens its later action (`again.open`: the engine reads no aim), unless the mode is that later action's.
 const unaimed = (sp) => castsUnaimed(sp, !!mode.again, !!mode.other);
 // #1541: the objects Light may be put on, for the spell being aimed (none for a later action or an item's cast: the engine's cast of an item names no object).
-const lightFor = (e, sp) => (unaimed(sp) && !mode.again ? lightObjects(S, e, sp) : []);
+const lightFor = (e, sp) => (unaimed(sp) && !mode.again && !mode.item ? lightObjects(S, e, sp) : []);
 // #1034: the spell the aim reads: the later action's own record when the mode is a later action with an aim of its own (its target and range), else the spell.
 // #1064: the area is laid out at the slot picked (or the item's level), as the engine casts it; a later action of a running spell has its own area.
 const aimOf = () => { const sp = aimSpell(SPELLS[mode.id], !!mode.again, !!mode.other); return mode.again ? sp : sizedAt(sp, mode.item ? mode.item.level ?? mode.item.base : slotOf(S.entities[selId], sp)); };
