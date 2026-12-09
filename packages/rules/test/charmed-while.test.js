@@ -10,6 +10,7 @@ import { effectsOf } from "../src/durations.js";
 import { modifiers } from "../src/modifiers.js";
 import { speedOf } from "../src/modifiers.js";
 import { newGame } from "../src/scenario.js";
+import { cure } from "../src/engine/rolls.js";
 
 const DM = { role: "dm", userId: "dm" };
 const ok = (r) => { assert.ok(r.ok, r.error); return r; };
@@ -22,7 +23,7 @@ function field() {
   ok(apply(s, { type: "place", actor: "rogue", to: { q: -2, r: 0 } }, DM));
   const slots = { 1: 4, 2: 3, 3: 3, 4: 3, 5: 3, 6: 2 };
   Object.assign(s.entities.wizard, { slots: { ...slots }, slotsMax: { ...slots } });
-  s.entities.wizard.spells.push("hypnotic-pattern", "modify-memory", "irresistible-dance");
+  s.entities.wizard.spells.push("hypnotic-pattern", "modify-memory", "irresistible-dance", "contagion");
   s.entities.wizard.abil.int = 30;
   return s;
 }
@@ -148,4 +149,43 @@ test("Irresistible Dance: the Disadvantage and Advantage hold only while Charmed
   dance(s, w);
   assert.equal(held(s, w.id).length, 0);
   assert.ok(!dis(s, w, "save.dex") && !dis(s, w, "attack.roll") && !advAgainst(s, w), "an immune creature gets none of it");
+});
+
+test("a cure of the Charmed (Break Enchantment's way, `cure`) takes the Incapacitated and Speed 0 off with it", () => {
+  const s = field(), w = wolfIn(s), speed = w.speed;
+  fight(s);
+  hypnotic(s, w);
+  assert.ok(w.cond.incapacitated && speedOf(s, w) === 0);
+  const ev = [];
+  cure(s, w, ["charmed"], ev);
+  assert.ok(!w.cond.charmed && !w.cond.incapacitated);
+  assert.equal(held(s, w.id).length, 0);
+  assert.equal(speedOf(s, w), speed);
+  assert.ok(ev.some((x) => x.type === "condEnd" && x.cond === "charmed"));
+});
+
+// Contagion (#1197) already has `whileCond: "poisoned"` on its Disadvantage: the same gate and the same end.
+const sickened = (s, w) => ok(apply(s, { type: "cast", actor: "wizard", spell: "contagion", slot: 5, targets: [w.id], target: w.id, choice: "wis" }, DM));
+const disWis = (s, t) => modifiers(s, t, "save", { target: t, ability: "wis" }, "").disadvantage.length > 0;
+
+test("Contagion on a creature immune to Poisoned gives it no Disadvantage", () => {
+  const s = field(), w = wolfIn(s, false, { q: 1, r: 0 });
+  w.hp = w.maxHp = 400; w.abil.con = 1; w.conditionImmune = ["poisoned"];
+  fight(s);
+  sickened(s, w);
+  assert.ok(!w.cond.poisoned);
+  assert.ok(!disWis(s, w), "no Disadvantage without the Poisoned");
+  assert.equal(effectsOf(s).flatMap((x) => x.parts).filter((p) => p.target === w.id && p.whileCond === "poisoned").length, 0);
+});
+
+test("Contagion's tally ending the Poisoned takes the Disadvantage off", () => {
+  const s = field(), w = wolfIn(s, false, { q: 1, r: 0 });
+  w.hp = w.maxHp = 400; w.abil.con = 1;
+  fight(s);
+  sickened(s, w);
+  assert.ok(w.cond.poisoned && disWis(s, w));
+  effectsOf(s).find((x) => x.name === "Contagion").parts.find((p) => p.cond === "poisoned").dc = -99;
+  for (let i = 0; i < 80 && w.cond.poisoned; i++) ok(apply(s, { type: "endTurn", actor: current(s) }, DM));
+  assert.ok(!w.cond.poisoned);
+  assert.ok(!disWis(s, w));
 });
