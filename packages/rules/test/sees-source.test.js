@@ -10,6 +10,7 @@ import { effectsOf } from "../src/durations.js";
 import { judge } from "../src/modifiers.js";
 import { newGame } from "../src/scenario.js";
 import { objectActor } from "../src/engine/world.js";
+import { describe, twinRun } from "../../server/test/twin.js";      // the twin harness lives with the server tests; this one case belongs with the feature
 
 const DM = { role: "dm", userId: "dm" };
 const ok = (r) => { assert.ok(r.ok, r.error); return r; };
@@ -220,3 +221,48 @@ test("Eyebite, Panicked: the reminder is laid only on a Frightened creature and 
   ok(apply(s, { type: "condition", actor: w.id, condition: "frightened", on: false }, DM));
   assert.equal(reminders(s, w).length, 0, "the fear is over: no more reminders");
 });
+
+// ---- what a creature the party does not know of does to what players are sent ----
+// A creature hiding in the cube joins the fight in both worlds (it takes a place in the order, told as "someone"): in the hidden one it stands in the cube, in the plain one far from it. Whether it sees the caster (and saves, and
+// is Charmed, or saves and is not) or is Blinded (and makes no save) must tell the players nothing, whether the creature the party sees was caught or not: its save, its Charmed, and the effect's parts are not sent for it.
+const turnOfW = (w, id) => { for (let i = 0; i < 30 && current(w.state) !== id; i++) w.must({ type: "endTurn", actor: current(w.state) }); };
+const byName = (w, name) => Object.values(w.state.entities).find((e) => e.name === name);
+const lurker = (at, { wis = 1, blind = false }) => (w) => {
+  w.must({ type: "spawn", monster: "goblin-warrior", at: { q: -4, r: 0 }, name: "Lurker", hidden: true });
+  const g = byName(w, "Lurker");
+  Object.assign(g, { pos: at, hp: 500, maxHp: 500, hiding: true }); g.abil.wis = wis; if (blind) g.cond.blinded = {};
+  delete g.hidden;
+};
+for (const seen of ["sees", "blind"]) for (const [what, o] of [["fails the save", {}], ["makes the save", { wis: 30 }], ["is Blinded", { blind: true }]]) {
+  test(`twin: Hypnotic Pattern over a hiding creature that ${what}, with the creature the party sees ${seen === "sees" ? "caught" : "Blinded and not"}, is sent the same as with none there`, () => {
+    const r = twinRun({
+      players: ["Pat", "Sam"],
+      setup(w) {
+        const s = w.state;
+        for (const id of Object.keys(s.entities)) if (s.entities[id].side !== "party") delete s.entities[id];
+        for (const k of Object.keys(s.map.levels[0].tiles)) s.map.levels[0].tiles[k] = { t: "grass" };
+        w.must({ type: "setting", key: "autoEngage", value: false });
+        for (const [id, q, r] of [["wizard", 0, 0], ["rogue", -8, 0], ["cleric", -8, 1], ["fighter", -8, 2]]) w.must({ type: "place", actor: id, to: { q, r } });
+        Object.assign(s.entities.wizard, { owner: w.ids.Pat, ownerName: "Pat", hp: 500, maxHp: 500, slots: { 3: 3 }, slotsMax: { 3: 3 } });
+        s.entities.wizard.spells.push("hypnotic-pattern"); s.entities.wizard.abil.int = 30;
+        w.must({ type: "spawn", monster: "goblin-warrior", at: { q: 3, r: 0 }, name: "A" });
+        const a = byName(w, "A");
+        Object.assign(a, { hp: 500, maxHp: 500 }); a.abil.wis = 1;
+        if (seen === "blind") a.cond.blinded = {};
+      },
+      steps: [
+        { by: "dm", act: { type: "startEncounter", center: { q: 0, r: 0 }, radius: 8 } },
+        (w) => turnOfW(w, "wizard"),
+        { by: "Pat", act: { type: "cast", actor: "wizard", spell: "hypnotic-pattern", slot: 3, hex: { q: 3, r: 0 } } },
+        (w) => {
+          const l = byName(w, "Lurker"), a = byName(w, "A");
+          assert.equal(!!a.cond.charmed, seen === "sees", "the creature the party sees is Charmed only if it sees the caster");
+          if (w.variant === "hidden") assert.equal(!!l.cond.charmed, !o.wis && !o.blind, "the hiding creature in the cube was caught, or not, as the case says");
+          else assert.ok(!l.cond.charmed, "far from the cube, nothing happens to it");
+        },
+        { by: "Pat", act: { type: "endTurn", actor: "wizard" } },
+      ],
+    }, { hide: lurker({ q: 4, r: 0, z: 0 }, o), plain: lurker({ q: 3, r: -6, z: 0 }, o) });
+    for (const d of r.diffs) assert.fail(describe([d]));
+  });
+}
