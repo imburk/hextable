@@ -888,7 +888,8 @@ function shapeShift(s, e, f, act, a, ev) {
 //   spell     a spell cast from the item, through the cast path (casting.js, castFromItem; #284): SRD "Spells
 //             Cast from Items": no slot, no components, its lowest level, its own casting time, the user's own
 //             spellcasting ability unless the item gives a DC (+0 and the Proficiency Bonus for a user with none).
-//             The action takes the spell's aim as `cast` does (`target`, `targets`, `hex`, `choice`, `spare`),
+//             The action takes the spell's aim as `cast` does (`target`, `targets`, `hex`, `choice`, `spare`;
+//             the object it is cast on is `cast: { object }`, as `object` is a map object's own use, #1560),
 //             and `level` where extra charges raise it (`upTo`: one charge a level past the use's own, Wand of
 //             Magic Missiles, Staff of Healing's Cure Wounds). A use with `self` targets only its user.
 //   A Spell Scroll (an item with variant "spell") is read at its spell's casting time, by a creature whose class
@@ -917,7 +918,7 @@ function useLabel(def, u, x) {
 // Checks one use of an item, changing nothing. Returns what using it takes, or refuses.
 function planItem(s, e, a) {
   e.sheet || fail(`${e.name} was typed in by hand, so holds pack items by name only. Build a sheet for them first.`);
-  a.object === undefined || fail('Use an object or an item, not both.');
+  a.object === undefined || fail('Use an object or an item, not both. To name the object a spell from an item is cast on, say cast: { object }.');
   const x = typeof a.item === 'string' && Array.isArray(e.sheet.items) ? e.sheet.items.find((y) => y?.id === a.item) : null;
   x || fail(`${e.name} has no such item.`);
   const def = CONTENT.items[x.item] || fail(`${e.name} has no such item.`), name = itemName(def, x);
@@ -943,6 +944,12 @@ function planItem(s, e, a) {
     time = spell.time;                                   // a spell from an item takes its normal casting time
   }
   time !== 'reaction' || fail(`${label} is a Reaction. The engine does not take that reaction yet; the DM applies it.`);
+  // `cast: { object }` (#1560, T308): the object a spell from an item is cast on, as `cast { spell, object }` takes it (the cast path checks it: what a player may name, Touch, not held, Large or smaller). It is its own key because `object` is a map object's own use.
+  if (a.cast !== undefined) {
+    spell || fail(`${label} casts no spell, so it has no object to name.`);
+    (a.cast && typeof a.cast === 'object' && !Array.isArray(a.cast) && Object.keys(a.cast).every((k) => k === 'object')) || fail(`Name the object a spell from an item is cast on as cast: { object }.`);
+    a.cast.object === undefined || typeof a.cast.object === 'string' || fail('Name the object by its id (cast: { object }).');
+  }
   // The spell's level: the use's own (the spell's lowest, a scroll's spell's), or more for more charges (`upTo`).
   const base = spell ? (def.variant === 'spell' ? spell.level : u.level ?? spell.level) : 0;
   let level = base;
@@ -1047,7 +1054,8 @@ function itemSpell(s, a, ctx, ev, p) {
   const own = e0.castAbil ? spellStats(e0, s, spell.id) : { dc: 8 + (e0.prof ?? 0), attack: e0.prof ?? 0 };
   const st = scroll ? scrollStats(spell.level) : { dc: u.dc ?? own.dc, attack: own.attack };
   const base = scroll ? spell.level : u.level ?? spell.level;
-  const { type: _t, item: _i, which: _w, level: _l, ...aim } = a;
+  const { type: _t, item: _i, which: _w, level: _l, cast: _c, ...aim } = a;
+  if (a.cast?.object !== undefined) aim.object = a.cast.object;       // #1560: `object` beside `item` is refused (planItem), so a spell's object is `cast.object`
   const comps = scroll ? (spell.def.components ?? []).filter((c) => c !== 'm') : [];
   castFromItem(s, { ...aim, type: 'cast', actor: id, spell: spell.id }, ctx, ev, {
     name, level: p.level, dc: st.dc, attack: st.attack, comps, ...(u.self ? { self: true } : {}),
