@@ -1,0 +1,23 @@
+/* The DM's module panel (adventurepanel.js; docs/specs/adventure-module.md, Decision 8): a section of DM tools. Buttons are at least 44 px high for a thumb. */
+.ap h4 { margin: 14px 0 4px; overflow-wrap: anywhere; }
+.ap button, .ap select { min-height: 44px; }
+.ap input, .ap textarea, .ap select { background: var(--panel-2); color: var(--ink); border: 1px solid var(--line); border-radius: var(--radius); padding: 8px 10px; font: inherit; font-size: 16px; width: 100%; box-sizing: border-box; }
+.ap .ap-to { width: auto; max-width: 100%; }
+.ap-mods, .ap-list { list-style: none; margin: 4px 0 8px; padding: 0; display: grid; gap: 8px; }
+.ap-mod, .ap-item { border: 1px solid var(--line); border-radius: var(--radius); padding: 8px; min-width: 0; overflow-wrap: anywhere; }
+.ap-mod.shown { border-color: var(--accent); }
+.ap-head { display: flex; flex-wrap: wrap; gap: 6px; align-items: baseline; }
+.ap-item p, .ap-mod p { margin: 4px 0; }
+.ap-chip { font-size: 12px; border: 1px solid var(--line); border-radius: 999px; padding: 1px 8px; color: var(--muted); }
+.ap-edited, .ap-play, .ap-staged, .ap-begun { color: var(--accent); border-color: var(--accent); }
+.ap-missing, .ap-retired { color: var(--bad, #e06c6c); }
+.ap-warn { color: var(--warn, #e0b341); }
+.ap-aloud { border-left: 3px solid var(--accent); padding-left: 8px; font-style: italic; }
+.ap-aloud small { display: block; font-style: normal; color: var(--muted); }
+.ap-sec { margin: 8px 0; }
+.ap-sec > summary, .ap-more > summary { min-height: 44px; display: flex; align-items: center; gap: 6px; cursor: pointer; font-weight: 700; }
+.ap-more > summary { font-weight: 400; color: var(--muted); }
+.ap-edit { display: grid; gap: 8px; margin-top: 6px; }
+.ap-field { display: grid; gap: 2px; }
+.ap-field label { font-size: 13px; color: var(--muted); }
+.ap-btns { margin: 6px 0 0; }

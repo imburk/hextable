@@ -1,0 +1,200 @@
+// The DM's module panel, the pure part (adventurepanel.js; docs/specs/adventure-module.md, Decision 8, build row A6): the read-aloud lines, the level note, the module rows and
+// their status, encounters' standing and XP, the notes of where the party is, the actions each button sends (and that the engine takes every one of them), the editing of an
+// item through `prep` and its undo, the links and the clock. The page itself is the adventure smoke pass's. The client imports the rules as ./shared, so the test lays the two
+// side by side in a temporary folder, as adventureimport.test.js does.
+import { test, after } from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtempSync, cpSync, rmSync, readFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, dirname } from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+
+const here = dirname(fileURLToPath(import.meta.url)), tmp = mkdtempSync(join(tmpdir(), 'advpanel-'));
+cpSync(join(here, '../../rules/src'), join(tmp, 'shared'), { recursive: true });
+cpSync(join(here, '..'), tmp, { recursive: true, filter: (p) => !/[\\/]test$/.test(p) });
+after(() => rmSync(tmp, { recursive: true, force: true }));
+const P = await import(pathToFileURL(join(tmp, 'adventurepanel.js')));
+const Z = await import(pathToFileURL(join(tmp, 'modulezip.js')));
+const { canonical, fillStage, startAdventure, rewriteAssets, moduleRecord } = await import(pathToFileURL(join(tmp, 'shared/adventure.js')));
+const { apply } = await import(pathToFileURL(join(tmp, 'shared/engine.js')));
+const { PREP_FIELDS } = await import(pathToFileURL(join(tmp, 'shared/engine/dm.js')));
+const { MONSTERS: _m, CONTENT } = await import(pathToFileURL(join(tmp, 'shared/content/index.js')));
+const { run: assemble } = await import(pathToFileURL(join(here, '../../../scripts/adventure.mjs')));
+
+const EXAMPLE = join(here, '../../../examples/adventures/flooded-mill');
+const out = join(mkdtempSync(join(tmpdir(), 'advpanel-zip-')), 'mill.zip');
+assert.equal((await assemble(['build', EXAMPLE, '-o', out])).code, 0);
+const read = await Z.readModuleZip(new Uint8Array(readFileSync(out)));
+assert.ok(read.ok, read.problems?.join(' '));
+const DM = { role: 'dm', userId: 'dm' };
+const sha = async (b) => Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', b)), (x) => x.toString(16).padStart(2, '0')).join('');
+const hash = await sha(new TextEncoder().encode(canonical(read)));
+const mod = { manifest: read.manifest, data: rewriteAssets(read.data, {}).data };
+const game = () => startAdventure(read, 3, { hash });
+const send = (s, a) => { const r = apply(s, a, DM); assert.ok(r.ok, `${a.type}: ${r.error}`); return r.state ?? s; };
+
+test('the panel edits what the engine lets `prep` edit, no more and no less', () => {
+  assert.deepEqual(P.EDITABLE, PREP_FIELDS);
+});
+
+test('read aloud: sentences are kept whole in lines of at most 500 letters', () => {
+  assert.deepEqual(P.aloudLines(''), []);
+  assert.deepEqual(P.aloudLines('  Knee-deep black water.   Something swims. '), ['Knee-deep black water. Something swims.']);
+  const long = Array.from({ length: 12 }, (_, i) => `Sentence number ${i} runs on for a good while about the water in the dark cellar.`).join(' ');
+  const lines = P.aloudLines(long);
+  assert.ok(lines.length > 1);
+  assert.ok(lines.every((l) => l.length <= 500));
+  assert.ok(lines.slice(0, -1).every((l) => /\.$/.test(l)), 'each line ends at the end of a sentence');
+  assert.equal(lines.join(' '), long);
+  const one = P.aloudLines('word '.repeat(300));
+  assert.ok(one.every((l) => l.length <= 500) && one.length === 3);
+  assert.deepEqual(P.sayActions('Hello there.'), [{ type: 'say', as: null, text: 'Hello there.' }]);
+});
+
+test('the level note says what the import dialog says, and never blocks', () => {
+  assert.equal(P.levelNote([4, 4], { start: 1, min: 1, max: 2 }), 'The party is level 4; this module expects 1 to 2.');
+  assert.equal(P.levelNote([1], { start: 1, min: 1, max: 2 }), null);
+  assert.equal(P.levelNote([], { start: 1 }), null);
+  assert.equal(P.levelNote([1, 5], { start: 1, min: 1, max: 1 }), 'The party is levels 1 to 5; this module expects level 1.');
+});
+
+test('the module rows: order, status, and the module in play shown first', () => {
+  let s = game();
+  let rows = P.moduleRows(s);
+  assert.deepEqual(rows.map((r) => [r.alias, r.status, r.current, r.level]), [['flooded-mill', 'begun', true, null]]);
+  assert.equal(P.shownAlias(s, null), 'flooded-mill');
+  assert.equal(P.shownAlias(s, 'nope'), 'flooded-mill');
+  s = send(s, { type: 'retire', module: 'flooded-mill' });
+  assert.equal(P.moduleRows(s)[0].status, 'retired');
+  s = send(s, { type: 'retire', module: 'flooded-mill', back: true });
+  assert.equal(P.moduleRows(s)[0].status, 'begun');
+  s.campaign.modules['flooded-mill'].missing = true;
+  assert.equal(P.moduleRows(s)[0].status, 'missing');
+  assert.deepEqual(P.moduleRows({}), []);
+});
+
+test('encounters: not yet, staged, done; the XP is the pack\'s', () => {
+  let s = game();
+  const goblins = P.itemsOf(mod, s.campaign.modules['flooded-mill'], 'encounters').find((e) => e.id === 'loft-goblins');
+  assert.equal(P.encounterState(s, 'flooded-mill', 'loft-goblins').status, 'not yet');
+  assert.equal(P.encounterState(s, 'flooded-mill', 'cellar-rats').status, 'staged');
+  assert.equal(P.encounterXp(goblins, CONTENT.monsters), 4 * CONTENT.monsters['goblin-warrior'].xp);
+  assert.equal(P.creatureWords(goblins, CONTENT.monsters), `4 ${CONTENT.monsters['goblin-warrior'].name} (hidden)`);
+  s = send(s, fillStage(s, { 'flooded-mill': mod }, { type: 'stage', encounter: 'flooded-mill/loft-goblins' }));
+  const st = P.encounterState(s, 'flooded-mill', 'loft-goblins');
+  assert.deepEqual([st.status, st.alive, st.times], ['staged', 4, 1]);
+  for (const id of st.ids) s.entities[id].dead = true;
+  assert.equal(P.encounterState(s, 'flooded-mill', 'loft-goblins').status, 'done');
+});
+
+test('the notes of where the party is: those of the map in play, and which of them hold the party', () => {
+  const s = game();
+  const notes = P.itemsOf(mod, s.campaign.modules['flooded-mill'], 'notes');
+  const g = P.hereNotes(s, 'flooded-mill', notes);
+  assert.equal(g.here.length + g.map.length, 2);
+  assert.deepEqual(g.elsewhere, []);
+  const cellar = s.map.regions.find((r) => r.id === 'cellar');
+  const pc = Object.values(s.entities).find((e) => e.kind === 'pc');
+  const [q, r] = cellar.hexes[0].split(',').map(Number);
+  pc.pos = { ...pc.pos, q, r };
+  assert.deepEqual(P.hereNotes(s, 'flooded-mill', notes).here.map((n) => n.id), ['n-cellar']);
+  s.map.from = 'flooded-mill/other';
+  assert.equal(P.hereNotes(s, 'flooded-mill', notes).elsewhere.length, 2);
+});
+
+test('opening the gate scene brings Oswin with his roleplay note; a scene going now is ended first; the engine takes every step', () => {
+  let s = game();
+  const rec = s.campaign.modules['flooded-mill'], npcs = P.itemsOf(mod, rec, 'npcs'), gate = P.itemsOf(mod, rec, 'scenes')[0];
+  assert.equal(s.scene.from, 'flooded-mill/gate');
+  assert.deepEqual(P.sceneSteps('flooded-mill', gate, npcs, s.scene), [], 'already open');
+  s = send(s, { type: 'endScene' });
+  const steps = P.sceneSteps('flooded-mill', gate, npcs, s.scene);
+  assert.deepEqual(steps.map((a) => a.type), ['scene', 'sceneNpc']);
+  assert.match(steps[1].npc.notes, /ashamed/);
+  for (const a of steps) s = send(s, a);
+  assert.equal(s.scene.open, true);
+  assert.deepEqual(s.scene.present.map((p) => p.name), ['Oswin the miller']);
+  // prepared, then opened
+  s = send(s, { type: 'endScene' });
+  for (const a of P.prepareSteps('flooded-mill', gate, npcs, s.scene)) s = send(s, a);
+  assert.equal(s.scene.open, false);
+  assert.deepEqual(P.sceneSteps('flooded-mill', gate, npcs, s.scene), [{ type: 'scene', scene: { open: true } }]);
+  assert.deepEqual(P.prepareSteps('flooded-mill', gate, npcs, s.scene), []);
+  // another scene going: ended first
+  const other = { ...gate, id: 'cellar-door', title: 'The door' };
+  assert.equal(P.sceneSteps('flooded-mill', other, npcs, s.scene)[0].type, 'endScene');
+});
+
+test('a handout of the module is made once as the table\'s, then shown to one player', () => {
+  let s = game();
+  const rec = s.campaign.modules['flooded-mill'], ledger = P.itemsOf(mod, rec, 'handouts')[0];
+  const first = P.handoutSteps('flooded-mill', ledger, s.handouts, ['p1']);
+  assert.equal(first.id, null);
+  assert.equal(first.make.handout.from, 'flooded-mill/ledger');
+  s = send(s, first.make);
+  const again = P.handoutSteps('flooded-mill', ledger, s.handouts, ['p1']);
+  assert.equal(again.make, null, 'made already: nothing to remake');
+  assert.ok(again.id);
+  s = send(s, { ...again.show, handout: again.id });
+  assert.deepEqual(s.handouts[0].shown, ['p1']);
+  assert.equal(P.handoutSteps('flooded-mill', ledger, s.handouts, null).show, null);
+});
+
+test('editing: prep sets the changed fields, a field back to the module\'s own goes back, Undo my edit takes every edit away; the edit shows in the item', () => {
+  let s = game();
+  const rec = () => s.campaign.modules['flooded-mill'];
+  const oswin = () => P.itemsOf(mod, rec(), 'npcs').find((n) => n.id === 'miller');
+  assert.equal(P.prepSet(mod, rec(), 'npcs', 'miller', { name: 'Oswin the miller', roleplay: oswin().roleplay }), null, 'nothing changed');
+  const a = P.prepSet(mod, rec(), 'npcs', 'miller', { name: 'Oswin the miller', roleplay: '  Calm, and lying.  ' });
+  assert.deepEqual(a, { type: 'prep', module: 'flooded-mill', item: 'npcs/miller', set: { roleplay: 'Calm, and lying.' } });
+  s = send(s, a);
+  assert.equal(oswin().roleplay, 'Calm, and lying.');
+  assert.deepEqual(oswin().edited, ['roleplay']);
+  assert.equal(P.prepSet(mod, rec(), 'npcs', 'miller', { roleplay: 'Calm, and lying.' }), null, 'the same again changes nothing');
+  assert.equal(P.prepSet(mod, rec(), 'npcs', 'miller', { name: 'Oswin the miller', roleplay: oswin().roleplay, nonsense: 'x' }), null, 'a field not editable is ignored');
+  const second = P.prepSet(mod, rec(), 'npcs', 'miller', { name: 'Oswin', roleplay: 'Calm, and lying.' });
+  assert.deepEqual(second.set, { name: 'Oswin' });
+  s = send(s, second);
+  const back = P.prepSet(mod, rec(), 'npcs', 'miller', { roleplay: read.data.npcs[0].roleplay });
+  assert.deepEqual(back.set, { roleplay: null }, 'the module\'s own text is the field set back');
+  s = send(s, P.prepUndo(rec(), 'npcs', 'miller'));
+  assert.deepEqual(oswin().edited, []);
+  assert.equal(oswin().name, 'Oswin the miller');
+  assert.equal(P.prepUndo(rec(), 'npcs', 'miller'), null);
+  // an encounter's staging is a choice of two
+  const e = P.prepSet(mod, rec(), 'encounters', 'loft-goblins', { stage: 'start' });
+  assert.deepEqual(e.set, { stage: 'start' });
+  send(s, e);
+  // an edited scene opened brings the edited note along
+  s = send(s, P.prepSet(mod, rec(), 'npcs', 'miller', { roleplay: 'Sly.' }));
+  const steps = P.sceneSteps('flooded-mill', P.itemsOf(mod, rec(), 'scenes')[0], P.itemsOf(mod, rec(), 'npcs'), null);
+  assert.equal(steps.find((x) => x.type === 'sceneNpc').npc.notes, 'Sly.');
+});
+
+test('links: Go on when the linked module is in the campaign, otherwise the author\'s words', () => {
+  let s = game();
+  assert.deepEqual(P.linkRows(s, mod), [{ to: 'drowned-chapel', text: 'The ledger\'s last line names the chapel downriver.', alias: null }]);
+  const chapel = { ...read, manifest: { ...read.manifest, module: { ...read.manifest.module, id: 'drowned-chapel', title: 'The Drowned Chapel' } } };
+  const r = apply(s, { type: 'campaign', add: moduleRecord('drowned-chapel', chapel, hash) }, { role: 'dm', server: true });
+  assert.ok(r.ok, r.error); s = r.state ?? s;
+  assert.equal(P.linkRows(s, mod)[0].alias, 'drowned-chapel');
+});
+
+test('the start: the clock advice is the time to let pass to the module\'s hour', () => {
+  const s = { clock: 1080 - 30 };
+  assert.deepEqual(P.clockAdvice(s, mod), { at: 1080, minutes: 30 });
+  assert.equal(P.clockAdvice({ clock: 1080 }, mod).minutes, 0);
+  assert.equal(P.clockAdvice({ clock: 1100 }, mod).minutes, 1420);
+  assert.equal(P.clockAdvice({}, mod), null);
+  assert.equal(P.clockText(1080), '18:00');
+});
+
+test('the panel is the DM\'s: it names no frame of a module for a player and draws nothing without a module', () => {
+  assert.equal(P.moduleRows({ campaign: { order: [], modules: {} } }).length, 0);
+  assert.equal(P.shownAlias({ campaign: { order: [], current: null, modules: {} } }, null), null);
+});
+
+test('editor and section state is keyed by module alias', () => {
+  assert.notEqual(P.stateKey('a', 'notes/n1'), P.stateKey('b', 'notes/n1'));
+  assert.equal(P.stateKey('a', 'here'), 'a/here');
+});
