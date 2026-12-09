@@ -2507,6 +2507,7 @@ function start(transport, map = null) {
   T = transport; S = null; seatCodes.clear(); seatNote.clear();
   if (!T.solo) { soloClaim?.release(); soloClaim = null; }       // a table is not a solo save: let the claim go
   $('readonly-bar').hidden = $('readonly-frame').hidden = !T.readOnly; document.body.classList.toggle('readonly', !!T.readOnly);
+  T.on.modules = T.on.module = (msg) => ADV.feed(msg);       // the DM's copies of the modules, for the panel (adventurepanel.js)
   T.on.world = (msg) => { const w = isDM() ? worldWarningText(msg) : null; if (w) toast(w, false, 12000); };       // #974: the pack's warnings, once, to the DM that loaded it
   T.on.reconnected = () => NV.onReconnect();       // a table that comes back may have been redeployed meanwhile
   T.on.older = (entries) => {      // T196: the solo timeline answered after the read's deadline

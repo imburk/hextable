@@ -7,8 +7,7 @@
 //   AP.sync(S)       after every update       AP.describe(ev)   a log line for the events of a module, or null       AP.feed(msg)   a {t:'modules'} or {t:'module'} frame
 //
 // Where the module's text comes from: solo, the device's own store (IndexedDB `hextable-modules`, read by the hash the campaign record names); at a table, the frames
-// the server sends the DM ({t:"modules"} on sitting down, {t:"module"} on a change). The transport does not pass those frames on yet (DEBT T304), so the panel listens
-// to the table's socket itself, read only; nothing else of the page changes.
+// the server sends the DM ({t:"modules"} on sitting down, {t:"module"} on a change), which the transport hands on (`t.on.modules`, `t.on.module`) and app.js gives to `feed`.
 //
 // The helpers above `initAdventurePanel` are pure (adventurepanel.test.js).
 import { itemOf } from './shared/adventure.js';
@@ -206,14 +205,6 @@ export function initAdventurePanel({ mount, state, isDM, act, busy = () => false
     else return;
     render(true);
   }
-  // The table's socket, listened to for the two frames the DM is sent (see the head of this file). Read only: nothing is sent and no frame is changed.
-  if (typeof WebSocket === 'function' && !WebSocket.__adventurePanel) {
-    const Native = WebSocket;
-    const Tap = class extends Native { constructor(...a) { super(...a); this.addEventListener('message', (m) => { if (typeof m.data === 'string' && m.data.startsWith('{"t":"module')) { try { feed(JSON.parse(m.data)); } catch { /* not ours */ } } }); } };
-    Tap.__adventurePanel = true;
-    globalThis.WebSocket = Tap;
-  }
-
   // ---- sending: one action at a time, each after the beats of the one before have played ----
   function go(actions) {
     const todo = actions.filter(Boolean);
