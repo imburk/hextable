@@ -2132,6 +2132,23 @@ function lintCheck(c, say) {
   if (c.tool !== undefined && !ID.test(c.tool)) say('a tool must be a kebab-case id');
   if (!(isInt(c.dc) && c.dc > 0)) say('a check needs a whole-number DC');
 }
+// #1540 (docs/specs/maps-and-objects.md, "Build notes: Study and item costs"): what a hidden thing is found with. `action` is the action that looks for it (Search, a Wisdom check; Study, an Intelligence check), and the
+// engine rolls one check for the action, so `skill` can only be the skill it rolls (Perception for a Search, Investigation for a Study: the SRD's finds of a trap); it may be left out and is read from the action. `feet` is how
+// close the finder must be (a Search reaches 15, a Study 5, unless it says); `note` is what the DM is told when it is found, for what the SRD asks of the DM there and the engine does not do.
+export const FIND_ACTIONS = Object.freeze({ search: 'perception', study: 'investigation' });
+function lintFind(f, say) {
+  if (f.action !== undefined && !Object.hasOwn(FIND_ACTIONS, f.action)) say(`\`find.action\` is one of ${Object.keys(FIND_ACTIONS).join(', ')}`);
+  const action = Object.hasOwn(FIND_ACTIONS, f.action ?? 'search') ? f.action ?? 'search' : null;
+  if (f.skill !== undefined && action && f.skill !== FIND_ACTIONS[action]) say(`\`find.skill\` for a ${action} is ${FIND_ACTIONS[action]}: it is the one check the action rolls (${SKILLS[FIND_ACTIONS[action]]})`);
+  if (f.feet !== undefined && !(isInt(f.feet) && f.feet >= 5 && f.feet <= 30 && f.feet % 5 === 0)) say('`find.feet` is how close the finder must be: a multiple of 5, from 5 to 30');
+  if (f.note !== undefined && !(isText(f.note) && f.note.length <= 200)) say('`find.note` is text of at most 200 letters: what the DM is told when it is found');
+}
+// An item a use needs and spends (#1540): `item` is a name the user's gear is searched for (a count in the gear name is read, "Iron Spikes (10)"), `bundle` the number a bare plural name stands for ("Iron Spikes" with `bundle: 10`).
+function lintUseCost(c, sub) {
+  if (!(c && typeof c === 'object' && !Array.isArray(c))) return sub('`cost` is { item, bundle? }');
+  if (!(isText(c.item) && c.item.length <= 40 && !/[()\d,]/.test(c.item))) sub('`cost.item` is the name of an item (letters and spaces, at most 40: no count, no brackets)');
+  if (c.bundle !== undefined && !(isInt(c.bundle) && c.bundle >= 2 && c.bundle <= 100)) sub('`cost.bundle` is a whole number from 2 to 100: how many a bare plural name stands for');
+}
 function lintObject(e, say) {
   lintCommon(e, say);
   if (!OBJECT_KINDS.includes(e.kind)) say(`kind must be one of ${OBJECT_KINDS.join(', ')}`);
@@ -2158,6 +2175,7 @@ function lintObject(e, say) {
   const anyHidden = states.some((st) => e.states[st]?.hidden);
   if (anyHidden && !(e.find && states.includes(e.find.to) && !e.states[e.find.to]?.hidden && isInt(e.dc?.find))) say('something with a hidden state needs `find: { to }` naming the state it is found in, and `dc.find`');
   if (!anyHidden && e.find !== undefined) say('`find` is only for something with a hidden state');
+  if (e.find && typeof e.find === 'object' && !Array.isArray(e.find)) lintFind(e.find, say);
   // #1523: `reset: { from, to, times? }`: at the start of the next turn of a fight (any creature's), an object in `from` goes back to `to` (the Fire-Casting Statue and Poisoned Darts: "the trap resets at the start of the next turn"). `times`:
   // only if it has gone off fewer than so many times (Poisoned Darts: "fewer than three times"), counted by the engine on the placed object; a trap that has gone off that many times stays as it is.
   if (e.reset !== undefined) {
@@ -2203,6 +2221,7 @@ function lintObject(e, say) {
     if (!USE_TIMES.includes(u.time)) sub(`time must be one of ${USE_TIMES.join(', ')}`);
     if (u.key !== undefined && typeof u.key !== 'boolean') sub('key must be true or false');
     if (u.check !== undefined) lintCheck(u.check, sub);
+    if (u.cost !== undefined) lintUseCost(u.cost, sub);
     if (u.effects !== undefined) { const seen = lintSteps(u.effects, sub, { manual: false, diceTimesOk: true }); manual ||= seen.manual; if (seen.counter) sub('a `counter` step is for a spell cast as a Reaction to a spell being cast'); }
     if (u.to === undefined && u.effects === undefined) sub('needs effects or a state to go to');
   }
@@ -4329,10 +4348,11 @@ const SHAPES = {
   state: { what: 'a state', keys: ['name', 'blocks', 'hidden', 'light'] },
   light: { what: 'light', keys: ['bright', 'dim'] },
   objectDc: { what: 'DCs', keys: ['save', 'find'] },
-  find: { what: '`find`', keys: ['to'] },
+  find: { what: '`find`', keys: ['to', 'action', 'skill', 'feet', 'note'] },
   trigger: { what: 'a trigger', keys: ['on', 'from', 'to', 'feet', 'who', 'area', 'cone', 'calm', 'effects'] },
   reset: { what: '`reset`', keys: ['from', 'to', 'times'] },
-  use: { what: 'a use', keys: ['id', 'name', 'from', 'to', 'time', 'key', 'check', 'effects'] },
+  use: { what: 'a use', keys: ['id', 'name', 'from', 'to', 'time', 'key', 'check', 'cost', 'effects'] },
+  useCost: { what: 'an item cost', keys: ['item', 'bundle'] },
   check: { what: 'a check', keys: ['ability', 'skill', 'tool', 'dc'] },
   activate: { what: 'an item use', keys: ['name', 'time', 'cost', 'consumed', 'spell', 'level', 'upTo', 'self', 'dc', 'effects'] },
   attune: { what: 'attunement', keys: ['by', 'spellcaster'] },
@@ -4399,7 +4419,7 @@ const CHILD = {
   monsterCast: { groups: 'monsterCastGroup[]' },
   action: { target: 'target', effects: 'steps', uses: 'uses', multiattack: 'multiattack' },
   state: { light: 'light' },
-  trigger: { effects: 'steps' }, use: { check: 'check', effects: 'steps' }, activate: { effects: 'steps' },
+  trigger: { effects: 'steps' }, use: { check: 'check', cost: 'useCost', effects: 'steps' }, activate: { effects: 'steps' },
   prerequisite: { abilities: 'anyAbility' },
   grants: { modifiers: 'modifier[]', aura: 'aura', abilityBonus: 'abilityMap', setAbility: 'abilityMap', senses: 'senseMap', senseRange: 'senseMap', freeCast: 'freeCast', innate: 'innate', formOf: 'formOf', triggers: 'triggers' },
   innate: { pick: 'innatePick' },
@@ -4525,7 +4545,7 @@ export const HOMEBREW_RANGES = Object.freeze({
   'items.bonus': [1, 3], 'charges.max': [1, 50], 'activate.cost': [1, 20], 'activate.dc': [5, 30], 'activate.level': [1, 9], 'activate.upTo': [1, 9],
   'increase.max': [20, 30], 'increase.points': [1, 2], 'prerequisite.level': [1, 20], 'proficiencies.n': [1, 5], 'spellPick.cantrips': [0, 4], 'spellPick.level1': [0, 2],
   'grants.armouredAc': [0, 10], 'grants.bareAc': [0, 10], 'grants.rangedAttack': [0, 10], 'aura.range': [5, 100],
-  'light.bright': [0, 100], 'light.dim': [0, 100], 'dc.save': [1, 50], 'dc.find': [1, 50], 'check.dc': [1, 50], 'trigger.feet': [5, 100], 'trigger.area': [5, 100], 'trigger.cone': [5, 30], 'reset.times': [1, 6],
+  'light.bright': [0, 100], 'light.dim': [0, 100], 'dc.save': [1, 50], 'dc.find': [1, 50], 'check.dc': [1, 50], 'trigger.feet': [5, 100], 'trigger.area': [5, 100], 'trigger.cone': [5, 30], 'reset.times': [1, 6], 'find.feet': [5, 30], 'cost.bundle': [2, 100],
   'weapons.range': [1, 1200], 'weapons.weight': [0, 40, 16], 'weapons.cost': [0, 3000], 'armour.ac': [1, 20], 'armour.dex': [0, 10], 'armour.strength': [1, 30],
   'armour.weight': [0, 130, 16], 'armour.cost': [0, 3000],
   // a subclass's features: a subclass comes at class level 3 (SRD 5.2), and `uses.max` may be a number or an amount (`max.*`)
@@ -4903,10 +4923,11 @@ export const HOMEBREW_TYPES = Object.freeze({
   state: { name: 's', blocks: 's[]', hidden: 'b', light: 'o' },
   light: { bright: 'i', dim: 'i' },
   objectDc: { save: 'i', find: 'i' },
-  find: { to: 's' },
+  find: { to: 's', action: 's', skill: 's', feet: 'i', note: 's' },
   trigger: { on: 's', from: 's[]', to: 's', feet: 'i', who: 's', area: 'i', cone: 'i', calm: 'b', effects: 'a' },
   reset: { from: 's', to: 's', times: 'i' },
-  use: { id: 'id', name: 's', from: 's[]', to: 's', time: 's', key: 'b', check: 'o', effects: 'a' },
+  use: { id: 'id', name: 's', from: 's[]', to: 's', time: 's', key: 'b', check: 'o', cost: 'o', effects: 'a' },
+  useCost: { item: 's', bundle: 'i' },
   check: { ability: 's', skill: 's', tool: 'id', dc: 'i' },
   activate: { name: 's', time: 's', cost: 'i', consumed: 'b', spell: 'id', level: 'i', upTo: 'i', self: 'b', dc: 'i', effects: 'a' },
   attune: { by: 's[]', spellcaster: 'b' },

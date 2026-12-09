@@ -1604,6 +1604,22 @@ export function findable(s, e, o, feet) {
 }
 export const findDC = (o) => o.dc?.find ?? objectDef(o).dc.find;
 
+// What a hidden object is found with (#1540, docs/specs/maps-and-objects.md, "Build notes: Study and item costs"): the action that looks for it and how close the finder stands. A Search
+// (Wisdom (Perception), 15 feet) is what every object kind had before; a kind that says `find.action: 'study'` is found by a Study (Intelligence (Investigation), within 5 feet) and by nothing else, in passing included.
+export const STUDY_FEET = 5;
+export function findBy(o) {
+  const f = objectDef(o).find, action = f?.action === 'study' ? 'study' : 'search';
+  return { action, feet: f?.feet ?? (action === 'study' ? STUDY_FEET : SEARCH_FEET) };
+}
+// The hidden objects this creature could find with that action from where it stands.
+export const findsFor = (s, e, action) => s.map.objects.filter((o) => { const b = findBy(o); return b.action === action && findable(s, e, o, b.feet); });
+// An object is found: it goes to its found state, and the DM alone is told what its kind leaves to the DM there (`find.note`).
+export function finding(s, o, ev) {
+  const f = objectDef(o).find;
+  setObject(s, o, f.to, ev);
+  if (f.note) ev.push({ type: 'manual', actor: null, name: objectName(o), partial: true, text: f.note });
+}
+
 // A spell aimed at a map object (`target.object`, Knock; docs/specs/rules-expansion.md, "Build notes: wave 4 part 6"): the cast names it (`object`, an id).
 // Checked before anything is spent, in this order, and the first two give one answer: an id that names no object and one a player's party does not know of
 // (an undiscovered secret door, a place not yet shown) are both 'No such object.', so a refusal never tells a player a thing is there. Then it must be seen:

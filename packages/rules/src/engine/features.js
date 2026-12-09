@@ -16,7 +16,8 @@ import { able, actTime, castAbilOf, control, current, dying, ent, fail, featOf, 
 import { instruction, reactionsOf } from '../reactions.js';
 import { unknown } from '../vision.js';
 import { dawn } from './rests.js';
-import { aimAction, findable, findDC, fitsOn, nearObject, objectName, objectOf, objectShown, SEARCH_FEET, seePiles, setObject, unhide } from './world.js';
+import { aimAction, finding, findDC, findsFor, fitsOn, nearObject, objectName, objectOf, objectShown, seePiles, setObject, unhide } from './world.js';
+import { spendOne, stockOf } from './characters.js';
 import { abilityCheck, boundEffect, checkBonus, checkSit, GRANTS, grantOf, deathSavesOver, cure, heal, passive, settle, stabilise, tempHp } from './rolls.js';
 import { checkEnd, confusedOnly, endHold, objectEffects, resolve } from './resolve.js';
 import { classesOf, itemActive, itemName } from '../derive.js';
@@ -42,6 +43,7 @@ export function usesFor(s, e) {
         else if (!(u.time === 'free' && !s.encounter.flags.interact) && s.encounter.budget.action < 1 && !extraLeft(s, e, 'utilize')) why = `${e.name} has already used an action this turn.`;
       }
       if (!why && u.key && !hasKey(e, o.key)) why = `${e.name} doesn't have the key.`;
+      if (!why && u.cost && stockOf(e, u.cost) < 0) why = `${e.name} has no ${u.cost.item}.`;
       out.push({ object: o.id, name: objectName(o), verb: u.id, label: u.name, time: u.time, why });
     }
   }
@@ -547,6 +549,7 @@ export const handlers = {
       hasKey(e, o.key) || fail(`${e.name} doesn't have the key.`);
     }
     if (u.check?.tool) hasTool(e, u.check.tool) || fail(`${e.name} needs ${toolName(u.check.tool)} for that.`);
+    if (u.cost) stockOf(e, u.cost) >= 0 || fail(`${e.name} has no ${u.cost.item}: ${u.name.toLowerCase()} needs one.`);      // an item it spends (#1540): asked before anything changes
     // A creature with no turn of its own (the Unseen Servant, the Mage Hand: C10) handles one object for each command, and nothing else costs it anything.
     if (e.bond?.turn === 'none') {
       const c = e.bond.commanded;
@@ -565,6 +568,7 @@ export const handlers = {
       ev.push({ type: 'check', id: e.id, ability: c.ability, ...(c.skill ? { skill: c.skill } : {}), ...(c.tool ? { tool: c.tool } : {}), ...r, dc, success: r.total >= dc, what: `${u.name}: ${name}` });
       if (r.total < dc) return;
     }
+    if (u.cost) { spendOne(e, u.cost); ev.push({ type: 'gear', id: e.id, item: u.cost.item, why: 'used', taken: true }); }      // spent once the use takes effect: a failed check keeps the item
     if (u.to) setObject(s, o, u.to, ev, e, u.id);
     if (u.effects) objectEffects(s, o, u.effects, [e], ev);
     if (u.id === 'open') openedWithin(s, o, e, ev);        // a glyph inscribed within it goes off (glyphs.js)
@@ -656,28 +660,34 @@ export const handlers = {
   },
   // The Search action: one Wisdom (Perception) check against everything hidden within 15 feet, and
   // against every enemy hiding where the searcher could see it but for its hiding (its Stealth total
-  // is the DC; in Dim Light the check has Disadvantage). { type: 'search', actor }
+  // is the DC; in Dim Light the check has Disadvantage). { type: 'search', actor, mode? } with `mode: 'study'` (#1540) it is the Study action, see `studying` below.
   // A searcher that holds a mark to find a creature by (Hunter's Mark: `scope: { find: true }`; #1358, docs/specs/rules-expansion.md, "Build notes: Hunter's Mark finds, Faerie Fire's colour") makes the same one check, and
   // against the marked creature alone it counts with Advantage: the higher of the check's own two d20s (rolls.js `abilityCheck`, `what.find`). The event says so in `find: { why, mode, roll, total, rolls? }` whenever the
   // searcher holds such a mark, whether or not the marked creature is there to be found, so it tells nothing of where that creature is; nothing in it names the creature.
   // Heroic Inspiration (#1371): the question about such a check offers either d20 of the pair, the second being the one that counts only against the marked creature (rolls.js `inspireReroll`, `pair`); the event below is
   // made after the answer, so its `find` is the pair as it stands.
+  // `mode: 'study'` is the Study action (#1540): one Intelligence (Investigation) check against what is found by a Study within 5 feet (below, `studying`). The action's own name, `study`, is the one-minute study of a teleportation
+  // circle (engine/travel.js), so the two are kept apart here: no other mode is taken.
   search(s, a, ctx, ev) {
     const e = ent(s, a.actor); control(s, e, ctx);
-    confusedOnly(s, e, 'Search');
+    a.mode === undefined || a.mode === 'search' || a.mode === 'study' || fail('A search has a mode of "search" or "study".');
+    const study = a.mode === 'study';
+    confusedOnly(s, e, study ? 'Study' : 'Search');
     up(e) || fail(`${e.name} is down.`);
     able(e);
     if (s.encounter && inFight(s, e.id)) { need(s, e, 'action'); s.encounter.budget.action--; }
+    if (study) return studying(s, e, ev);
     const hiders = living(s).filter((o) => hiddenFrom(o, e)).map((o) => ({ o, w: canSee(s, e, o, { ignoreHiding: true }) })).filter((x) => x.w !== 'no');
+    if (unknown(s, e)) return searchingUnknown(s, e, hiders, ev);
     const r = abilityCheck(s, e, { skill: 'perception', find: true }, true, [], [], { ev, secret: true }), dimTotal = r.dimTotal;
     delete r.dimTotal;
     const mark = r.find ? { ids: r.find.ids, total: r.find.total, dimTotal: r.find.dimTotal } : null;
     if (r.find) { delete r.find.ids; delete r.find.dimTotal; }
-    const found = s.map.objects.filter((o) => findable(s, e, o, SEARCH_FEET) && findDC(o) <= r.total);
+    const found = findsFor(s, e, 'search').filter((o) => findDC(o) <= r.total);
     const totalFor = (x) => (mark?.ids.includes(x.o.id) ? (x.w === 'dim' ? mark.dimTotal : mark.total) : x.w === 'dim' ? dimTotal : r.total);
     const spotted = hiders.filter((x) => totalFor(x) >= x.o.hiding.dc).map((x) => x.o);
     ev.push({ type: 'check', id: e.id, ability: 'wis', skill: 'perception', ...r, search: true, found: found.length + spotted.length });
-    for (const o of found) setObject(s, o, objectDef(o).find.to, ev);
+    for (const o of found) finding(s, o, ev);
     for (const o of spotted) unhide(s, o, ev, 'found', e);
   },
   // The Hide action: a DC 15 Dexterity (Stealth) check, taken where no enemy it can see can see it.
@@ -700,6 +710,33 @@ export const handlers = {
     if (o) unhide(s, e, ev, 'found', o);                                // an enemy it could not see was watching all along
   },
 };
+
+// The Search action of a creature the party does not know of (#1542, DEBT T301), ruled as its Study is (`studying`): it rolls nothing, finds nothing and unhides nothing, so the table is sent no object coming to light with no one
+// it sees to find it, no creature found by one it cannot see, and no d20 that moves every later die (a mark's find, Hunter's Mark, is not rolled either). The action is spent in a fight (`search`, above). The DM alone is told, in
+// one partial `manual` event, what lay within its reach (objects found by a Search with their DCs, creatures hiding where it could have seen them but for their hiding with their Stealth totals), and rolls for it.
+function searchingUnknown(s, e, hiders, ev) {
+  const within = findsFor(s, e, 'search');
+  const objs = within.length ? `objects found by a Search: ${within.map((o) => `${objectName(o)} (DC ${findDC(o)})`).join(', ')}` : '';
+  const hiding = hiders.length ? `creatures hiding from it: ${hiders.map((x) => `${x.o.name} (Stealth ${x.o.hiding.dc}${x.w === 'dim' ? ', it searches in Dim Light with Disadvantage' : ''})`).join(', ')}` : '';
+  const what = objs || hiding ? `Within its reach: ${[objs, hiding].filter(Boolean).join('; ')}. The DM rolls its Wisdom (Perception) check and puts what it finds in its found state.` : 'Nothing within its reach is found by a Search.';
+  ev.push({ type: 'manual', actor: e.id, name: e.name, partial: true, text: `${e.name}, which the party does not know of, takes the Search action. The engine rolls nothing for it and finds nothing, so the table is sent nothing of it. ${what}` });
+}
+
+// The Study action against what is hidden (#1540; SRD: "As a Study action, a creature can examine the section of floor that forms the pit's lid and make a DC 15 Intelligence (Investigation) check, detecting the pit"). One check,
+// against every hidden object within reach of its kind (its `find.feet`, 5 unless it says) that is found by a Study, as a Search is one check against all it reaches; it is made the same whether or not anything is there, so
+// the roll and the events say nothing of what lies hidden, and `found` counts what the check found. What the party has not been shown cannot be found (`findable`). A creature the party does not know of rolls nothing and
+// finds nothing: what it found would show the table an object coming to light with no one to find it, and its d20 would move every die after it. The DM alone is told what lay within its reach, and rolls for it.
+function studying(s, e, ev) {
+  const within = findsFor(s, e, 'study');
+  if (unknown(s, e)) {
+    const what = within.length ? `Within its reach and found by a Study: ${within.map((o) => `${objectName(o)} (DC ${findDC(o)})`).join(', ')}. The DM rolls its Intelligence (Investigation) check and puts what it finds in its found state.` : 'Nothing within its reach is found by a Study.';
+    return void ev.push({ type: 'manual', actor: e.id, name: e.name, partial: true, text: `${e.name}, which the party does not know of, takes the Study action. The engine rolls nothing for it and finds nothing, so the table is sent nothing of it. ${what}` });
+  }
+  const r = abilityCheck(s, e, { skill: 'investigation' }, false, [], [], { ev, secret: true });
+  const found = within.filter((o) => findDC(o) <= r.total);
+  ev.push({ type: 'check', id: e.id, ability: 'int', skill: 'investigation', ...r, search: true, study: true, found: found.length });
+  for (const o of found) finding(s, o, ev);
+}
 
 // A pool of points traded with spell slots (Font of Magic: `exchange: { costs, minLevel }`, by slot
 // level). { type: 'feature', actor, feature, make: level } makes a slot of that level as a Bonus

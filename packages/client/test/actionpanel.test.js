@@ -14,6 +14,9 @@ cpSync(join(here, '..'), tmp, { recursive: true, filter: (p) => !/[\\/](vendor|t
 after(() => rmSync(tmp, { recursive: true, force: true }));
 const { SPELLS } = await import(pathToFileURL(join(tmp, 'shared/content/index.js')));
 const { opensOnSpells, panelContext, visibleTabs, defaultTab, rankExplore, howItEnds, statusHtml, reactionState, attackRows, bonusRows, moveRows, moveBudget, tabRows, feetShown, spellRows, readyRows, pinsOf, togglePin, noteCast, RECENT_MAX, slotStrip, filterSpells, sortSpells, noFilters, filtersOn, castGroup, spellRow, findSpells, findShown, FIND_MIN, untrainedLine, itemRows, handRows, gearRows, lightRow, potionTargets, featureRows: panelFeatureRows } = await import(pathToFileURL(join(tmp, 'actionpanel.js')));
+const { skillBonus } = await import(pathToFileURL(join(tmp, 'classes.js')));
+const { findWords, findRow } = await import(pathToFileURL(join(tmp, 'actionpanel.js')));
+const { titleOf } = await import(pathToFileURL(join(tmp, 'dice.js')));
 const { hitDieRows, dieOf, restOpenFor, stabilizeRows, groupRows, groupsFor, stepOutRow, meldedLeft } = await import(pathToFileURL(join(tmp, 'actionpanel.js')));
 const { reactionsHtml } = await import(pathToFileURL(join(tmp, 'reactionsheet.js')));
 const { chooserButtons, kindOf, strikeChoices, payFor, optionWhy } = await import(pathToFileURL(join(tmp, 'classes.js')));
@@ -1078,4 +1081,57 @@ test('#1350: Dice of more than one size left give a Spend a Hit Die row for each
   assert.equal(new Set(rows.map((r) => r.id)).size, 2);
   e.hdBy = { 6: 0, 10: 2 }; e.hd = 2;
   assert.deepEqual(hitDieRows(s, e).map((r) => r.send), [{ type: 'spendHitDie', id: e.id }], 'one size left: one row, no size');
+});
+
+// ---------- Study beside Search (#1541, DEBT T302) ----------
+test('Study: a row next to Search out of a fight, with its skill, bonus and reach, and the Study action to send', () => {
+  const s = newGame(7), e = s.entities.fighter;
+  for (const passive of ['off', 'all']) {
+    s.settings.passiveFind = passive;
+    const list = ids(rankExplore(s, e, { dm: true }));
+    assert.equal(list.indexOf('study'), list.indexOf('search') + 1, `Study follows Search (${passive}): ${list.join()}`);
+  }
+  s.settings.passiveFind = 'off';
+  const rows = rankExplore(s, e), study = rows.find((r) => r.id === 'study'), search = rows.find((r) => r.id === 'search');
+  assert.deepEqual(study.send, { type: 'search', mode: 'study', actor: e.id });
+  assert.deepEqual(search.send, { type: 'search', actor: e.id }, 'a Search is unchanged');
+  assert.equal(study.label, 'Study'); assert.equal(study.kind, 'send'); assert.equal(study.why, '');
+  assert.match(study.sub, /^Intelligence \(Investigation\) [+-]\d+ · .* · 5 ft$/);
+  assert.match(search.sub, /^Perception [+-]\d+ · .* · 15 ft$/);
+  const sb = skillBonus(s, e, 'investigation');
+  assert.ok(study.sub.includes(`(Investigation) ${sb >= 0 ? '+' : ''}${sb} `), `the bonus is the sheet's: ${study.sub}`);
+  const found = ids(rankExplore(s, e, { dm: true, found: true }));
+  assert.ok(found.indexOf('search') <= 3 && found.indexOf('study') === found.indexOf('search') + 1, 'a find moves Search up and Study with it');
+});
+
+test('Study: the same row in a fight (Move and Defend), greyed with the engine\'s own reason once the action is spent', () => {
+  const s = newGame(7), e = inFightAs(s, 'fighter');
+  const rows = moveRows(s, e);
+  assert.equal(ids(rows).indexOf('study'), ids(rows).indexOf('search') + 1);
+  const study = rows.find((r) => r.id === 'study');
+  assert.equal(study.chip, 'Action'); assert.equal(study.time, 'action'); assert.equal(study.why, '');
+  assert.deepEqual(study.send, { type: 'search', mode: 'study', actor: e.id });
+  assert.deepEqual(ids(groupRows(s, e, 'defend')).filter((x) => x === 'search' || x === 'study'), ['search', 'study']);
+  const list = ids(rankExplore(s, e));
+  assert.equal(list.indexOf('study'), list.indexOf('search') + 1);
+  assert.match(rankExplore(s, e).find((r) => r.id === 'study').sub, /^Action · Intelligence \(Investigation\)/);
+  ok(apply(s, { type: 'dash', actor: e.id }, DM));
+  for (const r of [moveRows(s, e), rankExplore(s, e)]) for (const id of ['search', 'study']) assert.match(r.find((x) => x.id === id).why, /already used an action/);
+  assert.equal(groupRows(s, e, 'defend').find((r) => r.id === 'study').why, moveRows(s, e).find((r) => r.id === 'study').why, 'Study is greyed as Search is');
+});
+
+test('Study: the row\'s action is the engine\'s Study, and the log and the dice word its check as a Study', () => {
+  const s = newGame(7), e = s.entities.fighter;
+  const study = findRow(s, e, 'study'), r = ok(apply(s, study.send, DM));
+  const ev = r.events.find((x) => x.type === 'check');
+  assert.ok(ev?.study && ev.search && ev.skill === 'investigation', JSON.stringify(ev));
+  assert.deepEqual(findWords({ ...ev, found: 0 }), { verb: 'studies (Investigation)', end: ' and finds nothing.' });
+  assert.deepEqual(findWords({ ...ev, found: 1 }), { verb: 'studies (Investigation)', end: ' and finds something.' });
+  assert.equal(findWords({ search: true, found: 2 }).end, ' and finds 2 things.');
+  assert.deepEqual(findWords({ search: true, found: 0 }), { verb: 'searches', end: ' and finds nothing.' }, 'a Search is worded as before');
+  assert.equal(findWords({ type: 'check', skill: 'athletics' }), null);
+  assert.equal(titleOf(ev, s), `${e.name}: Study (Investigation)`);
+  assert.equal(titleOf({ ...ev, study: undefined }, s), `${e.name}: Search`);
+  const search = ok(apply(s, findRow(s, e, 'search').send, DM)).events.find((x) => x.type === 'check');
+  assert.ok(!search.study && search.search);
 });
