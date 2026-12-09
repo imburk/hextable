@@ -15,7 +15,7 @@ import { disperse, freeLeavers, holds, windGauges, windHolds, zonesOf } from '..
 import { barriers, clipWall, crosses, distToSegment, HIT_ON, nearestSegment, objectBlocks, objectDef, objectHexes, objectSegment, reachOf, SQUARE_CLIP } from '../walls.js';
 import { itemName } from '../derive.js';
 import { inspireReroll, onceRolled } from './rolls.js';       // Heroic Inspiration on Initiative; a mover read as the party knows of it but for its hiding (rolls.js imports nothing of this module)
-import { confusedNow, effectsOf, restamp } from '../durations.js';
+import { confusedNow, effectsOf, endEffect, restamp } from '../durations.js';
 import { denied, hoversBy, incapacitated, modifiers, speedOf, walksOn, lendCasterSight, wardsBinding, warded } from '../modifiers.js';
 import { castAbilOf, clear, current, ent, EXPLORE_BUDGET, fail, FLY_CEILING, ft, hostile, inFight, less, living, mod, mountOf, riderOf, RuleError, spellStats, steering, turnBudget, unblocked, up, walled, willing } from './shared.js';
 
@@ -1109,7 +1109,21 @@ export function moveObject(s, o, to, ev) {
     if (def?.triggers?.some((x) => x.on === 'enter' && x.from.includes(p.state)) && Math.abs(objectZ(s, p) - z) <= STEP_MAX && objectHexes(p, G).some((h) => col(h) === col(to)))
       ev.push({ type: 'manual', actor: null, name: objectName(o), partial: true, text: `${objectName(o)} was pushed onto ${objectName(p)}. Whether it goes off is the DM's call.` });
   }
+  litFollow(s, ev);
   return null;
+}
+// A map object a spell lit (Light on an object, #1536; objectsteps.js `lightObject`) sheds its light as a lit sphere the spell's effect keeps (`fx.terrain`, read by sight.js `lightSources` as Daylight's is), with the
+// object's id and its map (`terrain.object`, `terrain.map`). The light is the object's: wherever the object is put (a push, the DM's map edit) the sphere's point goes with it, and when the object is gone from
+// the map (disintegrated, taken off by the DM) the spell has nothing left to light and ends. Called by everything in the engine that moves or removes a placed object of the map in play.
+export function litFollow(s, ev) {
+  for (const fx of [...terrainsOf(s)]) {
+    const t = fx.terrain;
+    if (t.object === undefined || t.map !== s.map?.id) continue;
+    const o = s.map.objects.find((x) => x.id === t.object);
+    if (!o || !s.map.levels.some((l) => l.id === o.level)) { endEffect(s, ev, fx, 'nothing is left of it'); continue; }
+    t.origin = { q: o.at.q, r: o.at.r, z: objectZ(s, o) };
+    t.hexes = [col(o.at)];
+  }
 }
 // A stand-in for a thing on the map when one of its effects needs a source: where it is, what it is called.
 export function objectActor(s, id) {
@@ -1605,6 +1619,7 @@ export function aimObject(s, e, name, range, id, ctx, what = 'lock') {
   const d = m(near, e.pos) * FT;
   d <= range || fail(`The ${objectName(o).toLowerCase()} is ${d} ft away. ${name} reaches ${range} ft.`);
   clear(s, e.pos, { q: near.q, r: near.r, z: level.z + (level.tiles[col(near)].h ?? 0) }) || fail(`${e.name} can't see the ${objectName(o).toLowerCase()} from here.`);
+  if (what === 'light') return o;             // what the spell can do to this object is `lightObject`'s (objectsteps.js): a held, huge or hidden one is the DM's, after the cast
   if (what === 'disintegrate') return o;      // what it can do to this object is `disintegrateObject`'s (resolve.js): a magical, held or huge one is the DM's, after the cast
   if (what === 'glyph') { o.glyph && o.state !== 'spent' || fail(`${name} ends a glyph, and the ${objectName(o).toLowerCase()} is none.`); return o; }
   objectDef(o).use?.some((u) => u.id === 'unlock') || fail(`${name} opens a lock, and the ${objectName(o).toLowerCase()} has none.`);
@@ -1630,6 +1645,7 @@ export function editMap(s, ops, ev, { footing = true } = {}) {
   }
   s.map = map;
   ev.push({ type: 'mapEdit', count: ops.length });
+  litFollow(s, ev);                                      // an object a spell lit keeps its light where the edit put it, and the spell ends with an object the edit took away
   lookAround(s, ev);
 }
 

@@ -1,16 +1,16 @@
-// The effect steps that work on map objects and tiles: ignite, damage, push, disintegrate, outline, overgrow.
+// The effect steps that work on map objects and tiles: ignite, damage, push, disintegrate, outline, overgrow, and a light cast on an object.
 import { gridOf, col } from '../grid.js';
 import { SPELLS } from '../content/index.js';
 import { OBJECT_SIZES } from '../content/schema.js';
 import { walk as walkSteps } from '../effects.js';
 import { roll } from '../rng.js';
-import { effectsOf } from '../durations.js';
+import { effectsOf, endEffect } from '../durations.js';
 import { FT } from '../space.js';
 import { memoryOf, objectKnown, partyView, sightRule, unknown } from '../vision.js';
 import { objectDef, objectSegment } from '../walls.js';
 import { overgrow } from '../map.js';
 import { living } from './shared.js';
-import { aimArea, lookAround, objectShown, objectName, objectZ, isPile, areaObjects, setObject, objectPlan, planBlocker, moveObject, objectBlocker, objectSharing } from './world.js';
+import { aimArea, lookAround, objectShown, objectName, objectZ, isPile, areaObjects, setObject, objectPlan, planBlocker, moveObject, objectBlocker, objectSharing, litFollow } from './world.js';
 
 // The `objects` step (`{ ignite: true }`: Burning Hands, Fireball), once for the cast: every map object in the area that has a `lit` state is put in it (`setObject`: its light follows, and what a lit object is linked to).
 // The area is the one the cast event names (its cells) with the heights the spell's shape reaches (world.js `areaObjects`). Objects carry no mark for what is flammable, so only a `lit` state counts; the others the
@@ -156,6 +156,7 @@ function disintegrateObject(s, ev, f, handOver) {
   s.map.objects.splice(s.map.objects.indexOf(o), 1);
   if (s.map.seen?.objects) { delete s.map.seen.objects[o.id]; if (s.map.seen.at) delete s.map.seen.at[o.id]; }
   ev.push({ type: 'object', object: o.id, name, state: o.state, stateName: d.states[o.state].name, actor: f.actor, verb: 'disintegrated', gone: true, ...(seen ? { seen: true } : {}) });
+  litFollow(s, ev);                                     // a Light cast on it has nothing left to light: the spell ends
   lookAround(s, ev);                                    // what it hid or shut off is in view now
   // Another object's link that led to it (a lever that opens this gate) now leads nowhere: nothing else is changed; the DM alone is told.
   const leading = s.map.objects.filter((x) => (x.links ?? []).some((l) => l.object === o.id));
@@ -186,8 +187,31 @@ function outlineObjects(s, ev, f, handOver, dim) {
   if (left.length) tell(`${names(left)} ${is(left)} in the area but not found yet, so the engine left ${it(left)} as ${it(left)} ${is(left) === 'is' ? 'was' : 'were'} (an outlined object sheds light). The DM outlines ${it(left)} if the spell would reach ${it(left)}.`);
   if (held.length) tell(`${names(held)} ${is(held)} worn or carried, so the engine did not outline ${it(held)}. The DM says whether ${it(held)} ${is(held) === 'is' ? 'is' : 'are'} outlined with the creature that has ${it(held)}.`);
 }
+// A `light` step whose cast named a map object (`object: true` on the step, `f.src.object`; Light, #1536: "You touch one Large or smaller object that isn't being worn or carried by someone else. Until the spell ends, the
+// object sheds Bright Light in a 20-foot radius and Dim Light for an additional 20 feet"). The cast checked that the caster sees the object within the spell's reach (world.js `aimObject`: a player cannot name one the party has
+// not found). The light is kept by the spell's lasting effect as a lit sphere round the object's place, `fx.terrain = { area: { shape: 'sphere', size: bright }, light: dim, origin, hexes: [its cell], object, map }`: sight.js
+// `lightSources` reads it as it reads Daylight's (Bright Light to `area.size`, Dim Light `light` feet beyond), so it goes out with the effect however that ends, and it is left out of what the party sees while its caster is a
+// creature the DM keeps hidden (#1273: a light with no visible cause would tell the table someone is there). It has no part on any creature, and `terrain` is never sent. The point follows the object (world.js `litFollow`).
+// `replaces`: the caster's earlier casting ends first ("The spell ends if you cast it again"), whatever becomes of this one. Left as it is, with the DM alone told and the effect kept for the DM to end: an object marked `held`
+// (worn or carried: the mark does not say by whom), a Huge or larger one, a pile, a glyph or a portal (objects the engine removes by other paths), and one in a state that is `hidden` (only the DM can name one: its light would show it).
+// The colour of the light and covering the object are the spell's own text, for the DM.
+function lightObject(s, ev, f, handOver, step) {
+  const o = f.src.object !== undefined ? s.map?.objects.find((x) => x.id === f.src.object) : null, fx = f.src.fx !== undefined ? effectsOf(s).find((x) => x.id === f.src.fx) : null;
+  if (!o || !fx || fx.bound || s.map.holding) return handOver(`${f.src.name} lights the object it was cast on, which the engine cannot find on this map or has no lasting effect to keep the light with. The DM says what is lit and puts it out when the spell ends.`);
+  if (step.replaces) for (const old of [...effectsOf(s)]) if (old !== fx && old.spell === fx.spell && old.source === fx.source) endEffect(s, ev, old, `${f.src.name} was cast again`);
+  const d = objectDef(o), name = objectName(o), size = o.size ?? d.size ?? 'medium', l = step.light;
+  const tell = (text) => ev.push({ type: 'manual', actor: f.actor, name: f.src.name, partial: true, text: `${f.src.name}: ${text}` });
+  if (d.states[o.state]?.hidden) return tell(`${name} is not found yet, so the engine left it dark (its light would show it). The DM lights it if it is a valid target.`);
+  if (o.held) return tell(`${name} is worn or carried, and ${f.src.name} lights an object only if nobody but the caster wears or carries it, so the engine left it dark. If the caster is the one who has it, the DM gives the caster the light (setLight).`);
+  if (OBJECT_SIZES.indexOf(size) > OBJECT_SIZES.indexOf('large')) return tell(`${name} is ${size}, and ${f.src.name} lights a Large or smaller object, so nothing happens to it. The DM judges it if the size is wrong.`);
+  if (isPile(o) || o.glyph || o.portal) return tell(`${name} is ${isPile(o) ? 'a pile of things' : o.glyph ? 'a glyph' : 'a portal'}, which the engine does not light (it comes and goes with what it holds or with its own spell). The DM says which thing is lit and tracks the light.`);
+  fx.terrain = { area: { shape: 'sphere', size: l.bright }, hexes: [col(o.at)], origin: { q: o.at.q, r: o.at.r, z: objectZ(s, o) }, ...(l.dim > 0 ? { light: l.dim } : { bright: true }), object: o.id, map: s.map.id };
+  ev.push({ type: 'note', id: f.actor, text: `${f.src.name}: the ${name.toLowerCase()} sheds light` });
+  lookAround(s, ev);
+}
 export function objectsStep(s, ev, f, handOver, step) {
   const op = step?.objects;
+  if (step?.light !== undefined) return lightObject(s, ev, f, handOver, step);
   if (op?.outline !== undefined) return outlineObjects(s, ev, f, handOver, op.outline.dim);
   if (op?.disintegrate === true) return f.src.object === undefined ? undefined : disintegrateObject(s, ev, f, handOver);      // a cast at a creature has nothing for this step to do
   return op?.damage === true ? damageObjects(s, ev, f, handOver) : Number.isInteger(op?.push) ? pushObjects(s, ev, f, handOver, op.push) : igniteObjects(s, ev, f, handOver);

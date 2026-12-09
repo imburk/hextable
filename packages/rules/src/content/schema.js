@@ -1113,6 +1113,8 @@ function lintSteps(steps, say, seen = { manual: false }, under = false, inMonste
       const l = step.light, feet = (n) => isInt(n) && n >= 0 && n <= 600 && n % 5 === 0;
       if (!(l && typeof l === 'object' && !Array.isArray(l) && Object.keys(l).length === 2 && feet(l.bright) && feet(l.dim) && l.bright + l.dim > 0)) say('`light` is { bright, dim }: feet of Bright and Dim Light, multiples of 5');
       if (step.replaces !== undefined && step.replaces !== true) say('`replaces` is true or left out');
+      // `object: true` (Light, #1536: "You touch one Large or smaller object"): the cast may name a map object the caster touches (`object`), and then that object sheds the light, not the caster.
+      if (step.object !== undefined && step.object !== true) say('`object` on a light step is true or left out');
     } else if (step.replaces !== undefined) say('`replaces` is for a light step');
     // `water: { mode: 'flood', by? }` or `{ mode: 'part' }` (Control Water): in a spell that lasts and is aimed at an area; `by` is 5 to 20 feet, a multiple of 5 (default 20), and only a flood has one.
     if (kind === 'water') {
@@ -1734,6 +1736,8 @@ function lintSpell(e, say) {
   if (e.effects.some((st) => st && 'dispel' in st && st.zones !== undefined) && e.target?.area === undefined) say('a `dispel` step with `zones` is for a spell aimed at an area');
   // `objects: { disintegrate: true }` (Disintegrate: "the target can be a nonmagical object"): a spell aimed at a creature or a map object, one that does not last, with no zone; the cast names the object (`object`).
   if (seen.objectsDisintegrate && !(e.target?.creature !== undefined && e.target.object !== undefined && e.duration === 'instant' && e.zone === undefined)) say('an `objects: { disintegrate: true }` step is for an instant spell with no zone whose target is `{ creature, object: {} }`');
+  // A light step with `object: true` (Light, #1536): the spell is the caster's own (`target: { self: true }`), reaches by touch and lasts, so the object the cast may name is one the caster touches.
+  if (e.effects.some((st) => st && st.light !== undefined && st.object === true) && !(e.target?.self === true && e.range === 'touch' && isDuration(e.duration) && e.duration !== 'instant' && e.zone === undefined && e.terrain === undefined)) say('a light step with `object: true` is for a lasting spell aimed at its caster (`target: { self: true }`) with a range of touch, no zone and no terrain');
   // A spell aimed at a map object names it in the cast and sees it within its range: a range in feet, and nothing that lasts (a zone, terrain or a reaction), which would have no creature or place to hang on.
   if (e.target?.object !== undefined) {
     if (!(isInt(e.range) && e.range > 0)) say('a spell aimed at a map object needs a range in feet');
@@ -2034,7 +2038,7 @@ function lintLegendary(e, say) {
 // `spellStats`). A group is one line of the stat block's list, cast as a hero's feature with `freeCast` casts: { spells, atWill } (no uses), or
 // { spells, day } (a pool of `day` uses shared by its spells, back on a Long Rest: "2/Day Each" is one group for each spell), with `level`
 // (the "level 7 version": cast as from a slot of that level) and `self` (on the caster only).
-export const MONSTER_CAST_KEYS = ['ability', 'dc', 'attack', 'groups'];
+export const MONSTER_CAST_KEYS = ['ability', 'dc', 'attack', 'groups', 'inAc'];
 export const MONSTER_CAST_GROUP_KEYS = ['spells', 'atWill', 'day', 'level', 'self'];
 export const MONSTER_CAST_LIMITS = Object.freeze({ groups: 12, spells: 12, day: 6 });
 // The ids the engine gives the features made of a casting trait's groups: the trait's own for one group, else `<trait id>-<n>`.
@@ -2065,6 +2069,13 @@ function monsterCastProblems(c, e) {
     if (g.level !== undefined && !(isInt(g.level) && g.level >= 1 && g.level <= 9)) out.push(`${at}.level is the level it is cast at, 1 to 9`);
     if (g.self !== undefined && g.self !== true) out.push(`${at}.self is true or left out`);
   });
+  // `inAc: [spell ids]` (#1536; docs/specs/rules-expansion.md, "Build notes: Light on an object and Mage Armor on a monster"): the spells of these groups that the block's Armor Class already counts
+  // (the SRD's Mage and Archmage: "Mage Armor (included in AC)"). Such a spell cast on the creature changes nothing about its Armor Class (engine/rolls.js `modifier`); the number without the
+  // spell is not printed, so the engine holds none.
+  if (c.inAc !== undefined) {
+    if (!(Array.isArray(c.inAc) && c.inAc.length >= 1 && c.inAc.length <= 4 && new Set(c.inAc).size === c.inAc.length && c.inAc.every((id) => typeof id === 'string' && ID.test(id)))) out.push('cast.inAc is a list of one to four different spell ids: the spells the block\'s Armor Class already counts');
+    else if (!c.inAc.every((id) => seen.has(id))) out.push('cast.inAc names spells the trait\'s own groups list');
+  }
   return out;
 }
 function lintUses(a, say) {
@@ -4237,7 +4248,7 @@ export function budgetTable(packs, limits = HOMEBREW_LIMITS) {
 const STEP_KEYS = {
   attack: ['kind', 'bonus', 'advantageIf', 'onHit', 'onMiss'], save: ['dc', 'around', 'half', 'advantageIf', 'types', 'onFail', 'onSuccess'], damage: ['type', 'times', 'onZero', 'onKill', 'withHit'],
   heal: ['addMod', 'atLeast'], tempHp: ['addMod', 'atLeast'], condition: ['ends', ...HOLD_KEYS, 'whileIn', 'cureSave'], modifier: ['ends', 'to', 'whileCond'], confuse: ['ends'], move: ['dir', 'largest', 'reaction'], fall: [], set: ['of', 'from'],
-  reveal: [], resource: [], counter: [], teleport: ['see', 'blocked', 'familiarity', 'bring'], cure: [], kill: [], remains: [], endConcentration: [], maxHp: [], abilityDrop: [], imbue: [], grant: [], stabilize: [], resize: [], polymorph: ['cr', 'types', 'not', 'size', 'keep', 'early'], meld: [], banish: ['home', 'forever'], light: ['replaces'], dispel: ['dc', 'zones'], revive: ['within', 'unit'], eachTurn: ['atZero'], afterEnd: [], extraAction: [], bonusAct: [], endSpell: [], release: [], arm: [], endSpell: [], command: [], ward: [], sense: ['feet'], cut: [], water: [], overgrow: [], objects: [], wall: [], upfall: [], levitate: [],
+  reveal: [], resource: [], counter: [], teleport: ['see', 'blocked', 'familiarity', 'bring'], cure: [], kill: [], remains: [], endConcentration: [], maxHp: [], abilityDrop: [], imbue: [], grant: [], stabilize: [], resize: [], polymorph: ['cr', 'types', 'not', 'size', 'keep', 'early'], meld: [], banish: ['home', 'forever'], light: ['replaces', 'object'], dispel: ['dc', 'zones'], revive: ['within', 'unit'], eachTurn: ['atZero'], afterEnd: [], extraAction: [], bonusAct: [], endSpell: [], release: [], arm: [], endSpell: [], command: [], ward: [], sense: ['feet'], cut: [], water: [], overgrow: [], objects: [], wall: [], upfall: [], levitate: [],
   summon: SUMMON_STEP_KEYS.filter((k) => k !== 'summon'), manual: ['named'], glyph: [], portal: [], noCast: [],
 };
 // Why a key a reader might expect is not one (the sentence follows "is not something ... has").
@@ -4549,7 +4560,7 @@ const COIN_GP = { CP: 0.01, SP: 0.1, EP: 0.5, GP: 1, PP: 10 };
 // The length a list may have, by the name of the object that holds it and its key (`*.step` for any owner). About twice the
 // SRD's longest (and never under 8 for a short list); a list with no ceiling is refused. Lists in a feature's grants take GRANTS_LEN.
 export const HOMEBREW_LENGTHS = Object.freeze({
-  '*.step': 20, 'imbue.weapons': 20, 'imbue.types': 14, '*.blocks': 2, 'area.types': 14, 'creature.types': 14, 'freeCast.forms': 20, 'formOf.forms': 20, 'freeCast.spells': 30, 'freeCast.types': 14, 'freeCast.ends': 2, 'monsters.action': 10, 'monsters.trait': 20, 'monsters.reaction': 4, 'cast.groups': 12, 'groups.spells': 12, 'legendary.options': 8, 'options.use': 3, 'action.multiattack': 6, 'multiattack.or': 6, 'multiattack.action': 8, 'or.action': 8,
+  '*.step': 20, 'imbue.weapons': 20, 'imbue.types': 14, '*.blocks': 2, 'area.types': 14, 'creature.types': 14, 'freeCast.forms': 20, 'formOf.forms': 20, 'freeCast.spells': 30, 'freeCast.types': 14, 'freeCast.ends': 2, 'monsters.action': 10, 'monsters.trait': 20, 'cast.inAc': 4, 'monsters.reaction': 4, 'cast.groups': 12, 'groups.spells': 12, 'legendary.options': 8, 'options.use': 3, 'action.multiattack': 6, 'multiattack.or': 6, 'multiattack.action': 8, 'or.action': 8,
   'abilities.any': 6, 'action.recharge': 2, 'attune.by': 8, 'aura.modifier': 8, 'base.armour': 20, 'base.weapon': 20, 'bond.ends': 2, 'choice.from': 24, 'creature.range': 2,
   'grants.conditionImmune': 14, 'grants.modifier': 8, 'grants.resist': 13, 'grants.speeds': 3, 'increase.from': 6, 'items.activate': 10, 'items.properties': 9, 'modifier.types': 14,
   'modifier.when': 8, 'modifier.from': 14, 'monsters.conditionImmune': 14, 'monsters.immune': 13, 'monsters.languages': 10, 'monsters.resist': 13, 'monsters.vulnerable': 13, 'objects.trigger': 6,
@@ -4882,7 +4893,7 @@ export const HOMEBREW_TYPES = Object.freeze({
   legendaryResistance: { day: 'i' },
   legendaryLair: { uses: 'i', resistance: 'i', xp: 'i' },
   trait: { id: 'id', name: 's', text: 's', modifiers: 'a', reaction: 'o', dragFree: 'b', flyby: 'b', cast: 'o' },
-  monsterCast: { ability: 's', dc: 'i', attack: 'i', groups: 'a' },
+  monsterCast: { ability: 's', dc: 'i', attack: 'i', groups: 'a', inAc: 'id[]' },
   monsterCastGroup: { spells: 'id[]', atWill: 't', day: 'i', level: 'i', self: 't' },
   action: { id: 'id', name: 's', text: 's', time: 's', target: 'o', effects: 'a', uses: 'o', recharge: 'i[]', multiattack: 'a|o' },
   uses: { per: 's', n: 'i' },
@@ -4923,7 +4934,7 @@ export const HOMEBREW_TYPES = Object.freeze({
   'step.move': { move: 'i|s', dir: 's', largest: 's', reaction: 'b' }, 'step.fall': { fall: 'i|s' }, 'step.set': { set: 's', of: 's', from: 's' }, 'step.reveal': { reveal: 's' }, 'step.resource': { resource: 's' },
   'step.counter': { counter: 's' }, 'step.teleport': { teleport: 'i', see: 'b', blocked: 'a', familiarity: 's', bring: 'o' }, 'step.cure': { cure: 's[]' }, 'step.kill': { kill: 'b' }, 'step.remains': { remains: 's' },
   'step[]': { '*': 'o' },
-  'step.endConcentration': { endConcentration: 'b' }, 'step.imbue': { imbue: 'o' }, 'step.noCast': { noCast: 'o' }, 'step.grant': { grant: 'o' }, 'step.stabilize': { stabilize: 'b' }, 'step.resize': { resize: 's' }, 'step.polymorph': { polymorph: 's', cr: 'n', types: 's[]', not: 's[]', size: 's', keep: 's[]', early: 'b' }, 'step.light': { light: 'o', replaces: 'b' }, 'step.dispel': { dispel: 'i', dc: 'i', zones: 'id[]' }, 'step.revive': { revive: 'i|s', within: 'i', unit: 's' }, 'step.eachTurn': { eachTurn: 'a', atZero: 'b' }, 'step.afterEnd': { afterEnd: 'a' }, 'step.extraAction': { extraAction: 'a' }, 'step.bonusAct': { bonusAct: 's[]' }, 'step.endSpell': { endSpell: 'b' }, 'step.release': { release: 'b' }, 'step.arm': { arm: 'o' }, 'step.command': { command: 's' }, 'step.ward': { ward: 's' }, 'step.sense': { sense: 's', feet: 'i' }, 'step.cut': { cut: 'i' }, 'step.meld': { meld: 'b' }, 'step.banish': { banish: 'b', home: 's[]', forever: 'b' }, 'step.water': { water: 'o' }, 'step.overgrow': { overgrow: 'b' }, 'step.objects': { objects: 'o' }, 'step.wall': { wall: 'o' }, 'step.glyph': { glyph: 's' }, 'step.portal': { portal: 'b' }, 'step.upfall': { upfall: 'b' }, 'step.levitate': { levitate: 'b' }, 'step.confuse': { confuse: 'b', ends: 'o' }, 'step.manual': { manual: 's', named: 'b' },
+  'step.endConcentration': { endConcentration: 'b' }, 'step.imbue': { imbue: 'o' }, 'step.noCast': { noCast: 'o' }, 'step.grant': { grant: 'o' }, 'step.stabilize': { stabilize: 'b' }, 'step.resize': { resize: 's' }, 'step.polymorph': { polymorph: 's', cr: 'n', types: 's[]', not: 's[]', size: 's', keep: 's[]', early: 'b' }, 'step.light': { light: 'o', replaces: 'b', object: 'b' }, 'step.dispel': { dispel: 'i', dc: 'i', zones: 'id[]' }, 'step.revive': { revive: 'i|s', within: 'i', unit: 's' }, 'step.eachTurn': { eachTurn: 'a', atZero: 'b' }, 'step.afterEnd': { afterEnd: 'a' }, 'step.extraAction': { extraAction: 'a' }, 'step.bonusAct': { bonusAct: 's[]' }, 'step.endSpell': { endSpell: 'b' }, 'step.release': { release: 'b' }, 'step.arm': { arm: 'o' }, 'step.command': { command: 's' }, 'step.ward': { ward: 's' }, 'step.sense': { sense: 's', feet: 'i' }, 'step.cut': { cut: 'i' }, 'step.meld': { meld: 'b' }, 'step.banish': { banish: 'b', home: 's[]', forever: 'b' }, 'step.water': { water: 'o' }, 'step.overgrow': { overgrow: 'b' }, 'step.objects': { objects: 'o' }, 'step.wall': { wall: 'o' }, 'step.glyph': { glyph: 's' }, 'step.portal': { portal: 'b' }, 'step.upfall': { upfall: 'b' }, 'step.levitate': { levitate: 'b' }, 'step.confuse': { confuse: 'b', ends: 'o' }, 'step.manual': { manual: 's', named: 'b' },
   arm: { damage: 's', type: 's', addMod: 'b', time: 's', range: 'i' },
   water: { mode: 's', by: 'i', size: 'i' },
   wall: { panels: 'i' },

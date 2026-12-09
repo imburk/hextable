@@ -8804,6 +8804,7 @@ export const monsters = [
         cast: {
           ability: "int",
           dc: 17,
+          inAc: ["mage-armor"],
           groups: [
             { spells: ["detect-magic", "detect-thoughts", "disguise-self", "invisibility", "light", "mage-armor", "mage-hand", "prestidigitation"], atWill: true },
             { spells: ["fly"], day: 2 },
