@@ -9,7 +9,7 @@ import { d20Faces, die, faceSum, negate, roll } from '../rng.js';
 import { ABILITIES, COMMANDS, DAMAGE_TYPES, OUTSIDERS, SKILLS, STEPS } from '../content/schema.js';
 import { CONTENT, SPELLS } from '../content/index.js';
 import { walk as walkSteps } from '../effects.js';
-import { concentrationLost, effectsOf, endEffect, ON, startEffect, turnKey, useUp } from '../durations.js';
+import { concentrationLost, effectsOf, endEffect, endPart, ON, startEffect, turnKey, useUp } from '../durations.js';
 import { apart, FT, submerged } from '../space.js';
 import { canSee, COVER, coverOf, sees } from '../sight.js';
 import { canReact, INSPIRATION, instruction, reactionsOf, RESISTANCE } from '../reactions.js';
@@ -610,7 +610,8 @@ function kidFx(s, t, f, ev, key, spec) {
 // `endEmpty`: a cure ends an effect it leaves with nothing to hold (its caster's Concentration goes with it); the DM taking a condition off does not end the spell (false): the DM ends that with endEffect.
 export function letGo(s, ev, t, c, why, endEmpty = true) {
   const touched = [];
-  for (const x of effectsOf(s)) for (const p of x.parts) if (p.target === t.id && (p.cond === c || p.whileCond === c) && !p.ended) { p.ended = true; if (!touched.includes(x)) touched.push(x); }
+  // A part held only while the creature has `c` (`whileCond`) that is itself a condition (#1557: Hypnotic Pattern's Incapacitated while Charmed) takes its condition off with it (`endPart`); a modifier's part is only let go.
+  for (const x of [...effectsOf(s)]) for (const p of x.parts) if (p.target === t.id && (p.cond === c || p.whileCond === c) && !p.ended) { if (p.whileCond === c && p.cond) endPart(s, ev, x, p); else p.ended = true; if (!touched.includes(x)) touched.push(x); }
   if (endEmpty) for (const x of touched) if (!x.zone && !x.terrain && effectsOf(s).includes(x) && x.parts.every((p) => p.ended)) endEffect(s, ev, x, why);
 }
 
@@ -633,7 +634,7 @@ function alsoHeld(s, t, id, ev, f, step) {
   const end = ending(s, step, f, ev, t);
   if (!held || (held.bound && !held.kid && step && (!step.ends || (end.told && !end.part.ends)))) return;
   if (held.parts.some((p) => p.target === t.id && p.cond === id && !p.ended)) return;
-  held.parts.push({ target: t.id, cond: id, ...end.part, ...objectEscape(f, step), ...(step?.whileIn === true ? { whileIn: true } : {}) });
+  held.parts.push({ target: t.id, cond: id, ...end.part, ...objectEscape(f, step), ...(step?.whileIn === true ? { whileIn: true } : {}), ...(typeof step?.whileCond === 'string' ? { whileCond: step.whileCond } : {}) });
 }
 
 // Put a condition on a creature. What the condition does is data (content/srd52/conditions.js).
@@ -661,7 +662,7 @@ export function condition(s, t, id, ev, f = null, step = null, level = undefined
   const end = ending(s, step, f, ev, t);
   const fx = held && !(held.bound && !held.kid && step && (!step.ends || (end.told && !end.part.ends))) ? held : null;
   t.cond[id] = { ...(f ? { source: f.actor } : {}), ...(level ? { level } : {}), ...(fx ? { effect: fx.id } : {}) };
-  if (fx) fx.parts.push({ target: t.id, cond: id, ...end.part, ...objectEscape(f, step), ...(step?.whileIn === true ? { whileIn: true } : {}) });
+  if (fx) fx.parts.push({ target: t.id, cond: id, ...end.part, ...objectEscape(f, step), ...(step?.whileIn === true ? { whileIn: true } : {}), ...(typeof step?.whileCond === 'string' ? { whileCond: step.whileCond } : {}) });
   ev.push({ type: 'cond', id: t.id, cond: id });
   const def = conditionDef(id), name = conditionName(id);
   const rest = def?.also && !ended ? ` The engine applies what it can; the DM applies the rest: ${def.also}` : '';

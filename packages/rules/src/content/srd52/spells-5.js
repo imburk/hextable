@@ -322,10 +322,10 @@ export const spells5 = [
     time: "action", range: 30, components: ["v","s"],
     duration: "1 minute", concentration: true, ritual: false,
     target: {"creature":{"count":1}},
-    effects: [{"save":"wis","onFail":[{"condition":"charmed"},{"condition":"incapacitated"}]}],
+    effects: [{"save":"wis","onFail":[{"condition":"charmed","ends":{"on":"damaged","whole":true}},{"condition":"incapacitated","whileCond":"charmed"}]}],
     roll: "save:wis",
     tier: "assist", checked: true,
-    text: "A visible creature makes a Wisdom save, with Advantage if the caster is fighting it, or is charmed and incapacitated and unaware of its surroundings while the caster concentrates. The engine applies the save and the conditions. The DM ends the spell if the target takes damage or is targeted by another spell, and runs the memory change itself (an event within the last 24 hours that lasted no more than 10 minutes, reaching back further with higher slots).",
+    text: "A visible creature makes a Wisdom save, with Advantage if the caster is fighting it, or is charmed and incapacitated and unaware of its surroundings while the caster concentrates. The engine applies the save and the conditions: the Incapacitated only while the target is Charmed (none for one immune to Charmed), and the whole spell ends when the target takes damage. The DM ends the spell if the target is targeted by another spell, and runs the memory change itself (an event within the last 24 hours that lasted no more than 10 minutes, reaching back further with higher slots).",
   },
   {
     id: "passwall", name: "Passwall", source: "SRD 5.2.1",

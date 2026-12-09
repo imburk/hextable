@@ -127,6 +127,8 @@ export function endPart(s, ev, fx, p) {
     // A grapple's `whileHeld` hold was recorded beside the effect (`heldCondition`, #1192): with no other effect the grapple holds it alone, and it ends with the grapple.
     else if (grapples) t.cond[p.cond] = { source: grapples[0], grapples: [...grapples] };
     else { delete t.cond[p.cond]; ev.push({ type: 'condEnd', id: t.id, cond: p.cond }); }
+    // What is held only while the creature has the condition (`whileCond`, #1557: Hypnotic Pattern's and Modify Memory's Incapacitated while Charmed) goes with it, a condition it holds taken off too; if another holder took the condition over, it stays.
+    if (!t.cond[p.cond]) for (const x of [...effectsOf(s)]) for (const q of x.parts) if (!q.ended && q.target === t.id && q.whileCond === p.cond) endPart(s, ev, x, q);
   }
   // A Hit Point maximum it raised comes down again; current Hit Points stay within it.
   // A maximum a drain has lowered since (`maxLost`) may reach 0 here, and then the creature dies (`lowerMaxHp`).

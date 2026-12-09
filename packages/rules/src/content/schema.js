@@ -986,7 +986,9 @@ function lintSteps(steps, say, seen = { manual: false }, under = false, inMonste
     // condition (a condition step of the spell puts it on), and goes when it does.
     if (step.cureSave !== undefined && !(kind === 'condition' && ABILITIES.includes(step.cureSave) && !inMonster && step.condition !== 'exhaustion' && step.condition !== 'grappled' && step.whileIn === undefined)) say('`cureSave` is an ability, on a condition step of a spell (not Exhaustion, not Grappled, not with `whileIn`)');
     if (step.cureSave !== undefined && kind === 'condition' && !seen.eachOk) say('`cureSave` is for a condition step in a spell that lasts');
-    if (step.whileCond !== undefined && !(kind === 'modifier' && CONDITIONS.includes(step.whileCond) && step.whileCond !== 'exhaustion' && step.whileCond !== 'grappled' && !inMonster && step.ends === undefined && step.to === undefined)) say('`whileCond` is a condition (not Exhaustion, not Grappled), on a modifier step of a spell with no `ends` or `to`');
+    // `whileCond` on a condition step too (#1557, docs/specs/rules-expansion.md, "Build notes: #1557"): Hypnotic Pattern's and Modify Memory's Incapacitated, held only while the creature is Charmed. It is no other condition than the step's own, and the step has no ending of its own
+    // (the condition it follows decides), no `whileIn`, no hold and no `cureSave`.
+    if (step.whileCond !== undefined && !((kind === 'modifier' || (kind === 'condition' && step.whileCond !== step.condition && step.whileIn === undefined && step.cureSave === undefined && HOLD_KEYS.every((k) => step[k] === undefined))) && CONDITIONS.includes(step.whileCond) && step.whileCond !== 'exhaustion' && step.whileCond !== 'grappled' && !inMonster && step.ends === undefined && step.to === undefined)) say('`whileCond` is a condition (not Exhaustion, not Grappled), on a modifier step, or on a condition step that is not that condition, of a spell with no `ends`, `to`, `whileIn`, `cureSave` or hold key');
     if (kind === 'move' && step.largest !== undefined && !SIZES.includes(step.largest)) say(`\`largest\` is one of ${SIZES.join(', ')}`);
     // What ends a condition or a modifier on its own: a turn boundary of the target or the source
     // ("until the end of your next turn"), or a repeat save.
@@ -1702,7 +1704,8 @@ function lintSpell(e, say) {
   if (!(isDuration(e.duration) && e.duration !== 'instant')) walkSteps(e.effects, (st) => { if (st?.escape !== undefined && typeof st.escape === 'object') say('a spell\'s `escape` is for a spell that lasts'); });
   // `whileCond` (#1197): a condition step of the spell puts on the condition it names.
   walkSteps(e.effects, (st) => { if (st?.whileCond !== undefined && !(isDuration(e.duration) && e.duration !== 'instant')) say('`whileCond` is for a spell that lasts'); });
-  { const puts = new Set(); walkSteps(e.effects, (st) => { if (typeof st?.condition === 'string') puts.add(st.condition); }); walkSteps(e.effects, (st) => { if (st?.whileCond !== undefined && !puts.has(st.whileCond)) say('`whileCond` names a condition that a condition step of the spell puts on'); }); }
+  // The step that puts the condition on comes before the one held to it: the held one is laid only if the creature has the condition when its step runs (#1557).
+  { const puts = new Set(); walkSteps(e.effects, (st) => { if (st?.whileCond !== undefined && !puts.has(st.whileCond)) say('`whileCond` names a condition that an earlier condition step of the spell puts on'); if (typeof st?.condition === 'string') puts.add(st.condition); }); }
   // `whileIn` (#1194): the area it is held to is the spell's zone, and it must last.
   if (!(e.zone && isDuration(e.duration) && e.duration !== 'instant')) walkSteps(e.effects, (st) => { if (st?.whileIn !== undefined) say('`whileIn` is for a spell that lasts and has a `zone`'); });
   // A burst around the target (`around` on a save step): the spell's own top-level step, one of it, in a spell aimed at one creature that does not grow its targets with the slot.
@@ -4266,7 +4269,7 @@ export function budgetTable(packs, limits = HOMEBREW_LIMITS) {
 // linter already (a map of skills, of states, of levels); its values are walked for the shapes below.
 const STEP_KEYS = {
   attack: ['kind', 'bonus', 'advantageIf', 'onHit', 'onMiss'], save: ['dc', 'around', 'half', 'advantageIf', 'types', 'onFail', 'onSuccess'], damage: ['type', 'times', 'onZero', 'onKill', 'withHit'],
-  heal: ['addMod', 'atLeast'], tempHp: ['addMod', 'atLeast'], condition: ['ends', ...HOLD_KEYS, 'whileIn', 'cureSave'], modifier: ['ends', 'to', 'whileCond'], confuse: ['ends'], move: ['dir', 'largest', 'reaction'], fall: [], set: ['of', 'from'],
+  heal: ['addMod', 'atLeast'], tempHp: ['addMod', 'atLeast'], condition: ['ends', ...HOLD_KEYS, 'whileIn', 'cureSave', 'whileCond'], modifier: ['ends', 'to', 'whileCond'], confuse: ['ends'], move: ['dir', 'largest', 'reaction'], fall: [], set: ['of', 'from'],
   reveal: [], resource: [], counter: [], teleport: ['see', 'blocked', 'familiarity', 'bring'], cure: [], kill: [], remains: [], endConcentration: [], maxHp: [], abilityDrop: [], imbue: [], grant: [], stabilize: [], resize: [], polymorph: ['cr', 'types', 'not', 'size', 'keep', 'early'], meld: [], banish: ['home', 'forever'], light: ['replaces', 'object'], dispel: ['dc', 'zones'], revive: ['within', 'unit'], eachTurn: ['atZero'], afterEnd: [], extraAction: [], bonusAct: [], endSpell: [], release: [], arm: [], endSpell: [], command: [], ward: [], sense: ['feet'], cut: [], water: [], overgrow: [], objects: [], wall: [], upfall: [], levitate: [],
   summon: SUMMON_STEP_KEYS.filter((k) => k !== 'summon'), manual: ['named'], glyph: [], portal: [], noCast: [],
 };
@@ -4951,7 +4954,7 @@ export const HOMEBREW_TYPES = Object.freeze({
   'step.save': { save: 's', dc: 'i', around: 'i', half: 'b', advantageIf: 's[]', types: 'o', onFail: 'a', onSuccess: 'a' },
   'step.damage': { damage: 'd', type: 's', times: 'i|d', onZero: 'a', onKill: 'a', withHit: 'b' },
   'step.heal': { heal: 'd|o', addMod: 'b', atLeast: 'i' }, 'step.maxHp': { maxHp: 'o' }, 'step.abilityDrop': { abilityDrop: 'o' }, 'step.tempHp': { tempHp: 'd', addMod: 'b', atLeast: 'i' },
-  'step.condition': { condition: 's', ends: 'o', escape: 'i|o', largest: 's', holds: 'i', escapeDis: 'b', whileHeld: 'b', whileIn: 'b', cureSave: 's' }, 'step.modifier': { modifier: 'o', ends: 'o', to: 's', whileCond: 's' },
+  'step.condition': { condition: 's', ends: 'o', escape: 'i|o', largest: 's', holds: 'i', escapeDis: 'b', whileHeld: 'b', whileIn: 'b', cureSave: 's', whileCond: 's' }, 'step.modifier': { modifier: 'o', ends: 'o', to: 's', whileCond: 's' },
   'step.move': { move: 'i|s', dir: 's', largest: 's', reaction: 'b' }, 'step.fall': { fall: 'i|s' }, 'step.set': { set: 's', of: 's', from: 's' }, 'step.reveal': { reveal: 's' }, 'step.resource': { resource: 's' },
   'step.counter': { counter: 's' }, 'step.teleport': { teleport: 'i', see: 'b', blocked: 'a', familiarity: 's', bring: 'o' }, 'step.cure': { cure: 's[]' }, 'step.kill': { kill: 'b' }, 'step.remains': { remains: 's' },
   'step[]': { '*': 'o' },
