@@ -224,6 +224,15 @@ export function lintMap(doc, extra = []) {
       const other = doc.objects.find((x) => x && x.id === l?.object), odef = other && Object.hasOwn(CONTENT.objects, other.def) ? CONTENT.objects[other.def] : null;
       if (!odef || other.id === o.id) bad.push(`Object "${o.id}" is linked to something that is not on the map.`);
       else if (!Object.hasOwn(def.states, l.when) || !Object.hasOwn(odef.states, l.sets)) bad.push(`Object "${o.id}" has a link naming a state that does not exist.`);
+      // #1530: a link's keys are closed. `fires: true` makes the linked object go off (engine/world.js `linkTrigger`) for the creature that set this one off: it must have a trigger with steps that leads to the
+      // state the link `sets`, and one that breathes a Cone must be given the hex it faces, since that creature does not stand on it.
+      else {
+        for (const k of Object.keys(l)) if (!LINK_KEYS.includes(k)) bad.push(`Object "${o.id}" has a link with "${k}", which a link does not have (${LINK_KEYS.join(', ')}).`);
+        if (l.fires !== undefined && l.fires !== true) bad.push(`Object "${o.id}" has a link whose \`fires\` is not true (leave it out for a link that only sets a state).`);
+        const live = l.fires === true ? (odef.triggers ?? []).filter((x) => x.effects && x.to === l.sets) : null;
+        if (live && !live.length) bad.push(`Object "${o.id}" has a link that fires "${other.id}", whose kind has no trigger with steps that leads to "${l.sets}".`);
+        else if (live?.some((x) => x.cone !== undefined) && other.aim === undefined) bad.push(`Object "${o.id}" has a link that fires "${other.id}", which breathes a Cone and has no \`aim\` (the ${G.word.one} it faces).`);
+      }
     }
     if (o.links !== undefined && !Array.isArray(o.links)) bad.push(`Object "${o.id}": links must be a list.`);
     if (o.to !== undefined && !(def.connects && o.to && Number.isInteger(o.to.q) && Number.isInteger(o.to.r) && doc.levels.some((l) => l.tiles?.[col(o.to)]))) bad.push(`Object "${o.id}" leads to a place that is not on the map, or is not something that joins places.`);
@@ -335,6 +344,8 @@ const nextId = (list, prefix) => {
   for (const x of list) { const m = new RegExp(`^${prefix}(\\d+)$`).exec(x.id ?? ''); if (m) n = Math.max(n, +m[1]); }
   return `${prefix}${n + 1}`;
 };
+// What a link of a placed object may say (#1530): the object it works, the state of this one that works it, the state it puts that one in, and `fires` (it sets that one off, for the creature that set this one off).
+const LINK_KEYS = ['object', 'when', 'sets', 'fires'];
 // A pit's depth on a placement (`fall`): a multiple of 10, up to the 200 feet at which falling damage stops growing (20d6).
 export const PIT_MAX = 200;
 const falls = (def) => { let yes = false; const walk = (v) => { if (Array.isArray(v)) v.forEach(walk); else if (v && typeof v === 'object') { if (Number.isInteger(v.fall)) yes = true; Object.values(v).forEach(walk); } }; walk(def.triggers); walk(def.use); return yes; };

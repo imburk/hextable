@@ -652,5 +652,18 @@
     ],
     "smoke": [],
     "why": "a moved path's clipping: these twins pin the paths players are sent (#1506; preflight missed twin-hostile-pass)"
+  },
+  {
+    "when": [
+      "packages/rules/src/hitchoices.js",
+      "packages/rules/src/engine/resolve.js"
+    ],
+    "tests": [
+      "packages/rules/test/imbue.test.js",
+      "packages/rules/test/wave3b2-spells.test.js",
+      "packages/rules/test/weapon-riders.test.js"
+    ],
+    "smoke": [],
+    "why": "three tests pin the default choice after a hit (Divine Smite ask/never) for unclaimed heroes: missed by preflight on #1527, caught by CI (#1533)"
   }
 ]
