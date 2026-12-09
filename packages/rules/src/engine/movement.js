@@ -12,7 +12,7 @@ import { CONTENT, TILES } from '../content/index.js';
 import { SIZES } from '../content/sizes.js';
 import { SIZES as SIZE_LIST } from '../content/schema.js';
 import { actTime, ARENA_RADIUS, ask, blocked, clear, control, current, ent, fail, fighters, fleetFree, fleetOf, hostile, inFight, less, living, mountOf, need, payAction, riderOf, spot, steering, turnBudget, unblocked, up } from './shared.js';
-import { lowFloorNote, circlesFor, windBinds, shellSeen, shellsFor, creatureType, airspace, aloft, flies, held, along, beyond, footingOf, dragBlocked, draggedBy, landingFits, pullFeet, riderLanding, below, carry, fitsOn, partnerOf, byMarch, KEEP_UP, peril, captureSlots, frameOf, presetSlots, SHAPES, slotPoint, slotsFor, validSlot, walkFace, feetLeft, findable, findDC, firingPlan, inItsFight, joinEncounter, lookAround, moveOptions, passedBy, NOTICE_FEET, objectName, objectZ, reveal, route, setObject, spent, springs, trailOf, unfollow, unhide, unknownTo, stopsPast, passes } from './world.js';
+import { lowFloorNote, circlesFor, windBinds, shellSeen, shellsFor, creatureType, airspace, aloft, flies, held, along, beyond, footingOf, dragBlocked, draggedBy, landingFits, pullFeet, riderLanding, below, carry, fitsOn, partnerOf, byMarch, KEEP_UP, peril, captureSlots, frameOf, presetSlots, SHAPES, slotPoint, slotsFor, validSlot, walkFace, feetLeft, findable, findBy, finding, findDC, firingPlan, inItsFight, joinEncounter, lookAround, moveOptions, passedBy, NOTICE_FEET, objectName, objectZ, reveal, route, setObject, spent, springs, trailOf, unfollow, unhide, unknownTo, stopsPast, passes } from './world.js';
 import { abilityCheck, condition, passive } from './rolls.js';
 import { difficultAt, inShell, shellsOf, staleCharges } from '../terrain.js';
 import { endEffect } from '../durations.js';
@@ -121,10 +121,10 @@ function notice(s, e, ev, before) {
   const rule = s.settings.passiveFind;
   if (!rule || rule === 'off' || e.side !== 'party' || !up(e) || e.bond?.thing) return false;
   const score = passive(s, e, 'perception');
-  const found = s.map.objects.filter((o) => (rule === 'all' || objectDef(o).triggers?.some((t) => springs(s, o, t, e))) && findable(s, e, o, NOTICE_FEET) && findDC(o) <= score);      // a trap: steps of its own, or a link that would fire something now (#1530, world.js `springs`)
+  const found = s.map.objects.filter((o) => { const b = findBy(o); return b.action === 'search' && (rule === 'all' || objectDef(o).triggers?.some((t) => springs(s, o, t, e))) && findable(s, e, o, Math.min(b.feet, NOTICE_FEET)) && findDC(o) <= score; });      // what only a Study finds is not noticed in passing (#1540)      // a trap: steps of its own, or a link that would fire something now (#1530, world.js `springs`)
   if (!found.length) return false;
   before();
-  for (const o of found) { ev.push({ type: 'noticed', id: e.id, object: o.id, name: objectName(o) }); setObject(s, o, objectDef(o).find.to, ev); }
+  for (const o of found) { ev.push({ type: 'noticed', id: e.id, object: o.id, name: objectName(o) }); finding(s, o, ev); }
   return true;
 }
 

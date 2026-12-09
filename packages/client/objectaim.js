@@ -11,12 +11,13 @@ export const OBJECT_USE = 'unlock';
 export const isObjectAim = (sp) => sp?.aim === 'object';
 const fits = (o) => !!objectDef(o)?.use?.some((u) => u.id === OBJECT_USE);
 
-// The objects `e` could aim `sp` at: [{ id, name, state, feet, near, hexes }], nearest first. `hexes` are the object's cells (keys) on the map, `near` the nearest of them.
-export function objectsFor(S, e, sp) {
-  if (!S?.map || !e?.pos || !isObjectAim(sp) || e.cond?.blinded) return [];
-  const range = rangeAt(sp.def, e.level), G = gridOf(S.map), m = measure(S, G), out = [];
+// The objects in `S.map.objects` that `keep` lets through, standing within `range` feet of `e` in a clear line: [{ id, name, state, feet, near, hexes }], nearest first. `hexes` are the object's cells (keys) on the map,
+// `near` the nearest of them. Knock's list (`objectsFor`) and Light's (lightaim.js) differ only in `keep` and the range.
+export function objectsWhere(S, e, range, keep) {
+  if (!S?.map || !e?.pos || e.cond?.blinded) return [];
+  const G = gridOf(S.map), m = measure(S, G), out = [];
   for (const o of S.map.objects ?? []) {
-    if (!fits(o)) continue;
+    if (!keep(o)) continue;
     const level = S.map.levels.find((l) => l.id === o.level);
     const cells = level ? objectHexes(o, G).filter((h) => level.tiles[cellCol(h)]).sort((a, b) => m(a, e.pos) - m(b, e.pos)) : [];
     const near = cells[0];
@@ -27,6 +28,9 @@ export function objectsFor(S, e, sp) {
   }
   return out.sort((a, b) => a.feet - b.feet || (a.name < b.name ? -1 : a.name > b.name ? 1 : 0) || (a.id < b.id ? -1 : 1));
 }
+
+// The objects `e` could aim `sp` at (an object whose definition has an `unlock` use, for Knock).
+export const objectsFor = (S, e, sp) => (isObjectAim(sp) && e?.pos ? objectsWhere(S, e, rangeAt(sp.def, e.level), fits) : []);
 
 // The offered object a tap on `hex` means: one that covers the hex; failing that the nearest whose cells are within one hex of the tap (a door is a thin thing, a thumb is not). null if none.
 export function objectAt(S, offers, hex) {

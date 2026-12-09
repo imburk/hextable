@@ -671,5 +671,22 @@
     ],
     "smoke": [],
     "why": "three tests pin the default choice after a hit (Divine Smite ask/never) for unclaimed heroes: missed by preflight on #1527, caught by CI (#1533)"
+  },
+  {
+    "when": [
+      "packages/rules/src/content/schema.js",
+      "packages/rules/src/content/reader.js",
+      "packages/rules/src/content/srd52/objects.js",
+      "packages/rules/test/fixtures/reader-kinds-pack.json"
+    ],
+    "tests": [
+      "packages/rules/test/reader-gear.test.js",
+      "packages/rules/test/reader-gear-truth.test.js",
+      "packages/rules/test/reader-gear-hostile.test.js",
+      "packages/rules/test/homebrew-subclass.test.js",
+      "packages/rules/test/hb-cli.test.js"
+    ],
+    "smoke": [],
+    "why": "every key of an object's `find`, `use` and the rest must be used by an entry of the invented fixture pack (reader-gear.test.js), whose golden and player hash (homebrew-subclass.test.js) pin it (missed by preflight on #1540; the branch shard caught it)"
   }
 ]

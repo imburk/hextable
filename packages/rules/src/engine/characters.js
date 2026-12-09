@@ -566,6 +566,28 @@ export const handlers = {
 };
 
 
+// ---------- things kept by name, with a count (#1540; docs/specs/maps-and-objects.md, "Build notes: Study and item costs") ----------
+// Gear is a list of names with no count, so a count is read out of the name: "Iron Spikes (10)", "10 Iron Spikes" and "Iron Spikes x10" are ten; a bare "Iron Spike" is one; a bare plural ("Iron Spikes") is
+// the use's `bundle` when it names one (the SRD sells Iron Spikes in bundles of ten) and one otherwise. The kind is the name without its count and its plural s, in any case. A use with a `cost` needs one of its
+// item and spends one: the last of a name takes the name out of the gear, any other puts the count down by one in the name, in the form it was written ("Iron Spikes" becomes "Iron Spikes (9)").
+const countOf = (g, cost) => {
+  const name = String(g).trim();
+  let m = /^(.*?)\s*\((\d+)\)$/.exec(name), form = 'paren';
+  if (!m) { m = /^(\d+)\s*[x\u00d7]?\s+(.*)$/i.exec(name); if (m) m = [m[0], m[2], m[1]], form = 'lead'; }
+  if (!m) { m = /^(.*?)\s*[x\u00d7]\s*(\d+)$/i.exec(name); form = 'times'; }
+  const base = m ? m[1].trim() : name, kind = (x) => x.trim().toLowerCase().replace(/\s+/g, ' ').replace(/s$/, '');
+  if (kind(base) !== kind(cost.item)) return null;
+  return m ? { base, form, n: Number(m[2]) } : { base, form: 'bare', n: /s$/i.test(base) && cost.bundle ? cost.bundle : 1 };
+};
+// The place in the gear that can pay the cost (the first name of that kind with one or more left), or -1.
+export const stockOf = (e, cost) => (Array.isArray(e.gear) ? e.gear.findIndex((g) => (countOf(g, cost)?.n ?? 0) >= 1) : -1);
+// Spend one. Call it only after `stockOf` found one: the gear is changed here.
+export function spendOne(e, cost) {
+  const i = stockOf(e, cost), c = countOf(e.gear[i], cost);
+  if (c.n <= 1) e.gear.splice(i, 1);
+  else e.gear[i] = c.form === 'lead' ? `${c.n - 1} ${c.base}` : c.form === 'times' ? `${c.base} x${c.n - 1}` : `${c.base} (${c.n - 1})`;
+}
+
 // ---------- items between creatures (E17; docs/specs/table-ui.md, T6g) ----------
 // `pass` hands an item to a creature on the same side within 5 ft, `drop` lays it on the ground under the creature
 // (a `pile`, world.js), `pickUp` takes from a pile in reach. `item` is what `give` takes: the key of a magic item on

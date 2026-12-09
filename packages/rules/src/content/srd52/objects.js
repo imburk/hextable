@@ -156,17 +156,19 @@ export const objects = [
       pressed: { name: 'pressed', blocks: [] },
       safe: { name: 'wedged', blocks: [] },
     },
-    initial: 'hidden', find: { to: 'found' }, dc: { find: 15, save: 15 }, magic: true,
+    // The plate is found by a Search (Perception, DC 15). The glyph on the statue is a second find, DC 10 within 5 feet: the engine does not keep it, so finding the plate tells the DM of it (`note`).
+    initial: 'hidden', dc: { find: 15, save: 15 }, magic: true,
+    find: { to: 'found', action: 'search', skill: 'perception', note: 'Plate found. The statue\'s glyph is a DC 10 Search (Perception) within 5 feet; reading it is a Study (DC 15 Arcana); defacing it with a sharp tool disarms the trap. The DM rules on these.' },
     // "Instantaneous, and the trap resets at the start of the next turn": it stays pressed until the next turn of the fight begins (`reset`), and then fires again for a creature that starts its turn on the plate (`on: 'turn'`).
     // Outside a fight there are no turns: the plate comes up when the creature steps off it (`calm`). The Cone is 15 feet, from the object toward the hex the placed object faces (`aim` on the map).
     reset: { from: 'pressed', to: 'found' },
-    use: [{ id: 'wedge', name: 'Wedge an Iron Spike under the plate', from: ['found'], to: 'safe', time: 'action' }],
+    use: [{ id: 'wedge', name: 'Wedge an Iron Spike under the plate', from: ['found'], to: 'safe', time: 'action', cost: { item: 'Iron Spike', bundle: 10 } }],
     triggers: [
       { on: 'enter', from: ['hidden', 'found'], to: 'pressed', cone: 15, effects: [{ save: 'dex', half: true, onFail: [{ damage: '2d10', type: 'fire' }] }] },
       { on: 'turn', from: ['hidden', 'found'], to: 'pressed', cone: 15, effects: [{ save: 'dex', half: true, onFail: [{ damage: '2d10', type: 'fire' }] }] },
       { on: 'leave', from: ['pressed'], to: 'found', calm: true },
     ],
-    text: 'A pressure plate makes a nearby statue exhale a 15-foot Cone of magical flame, when a creature moves onto the plate for the first time on a turn or starts its turn there; the trap resets at the start of the next turn. Each creature in the Cone makes a DC 15 Dexterity save, taking 2d10 Fire on a failed save or half as much on a success. The engine lays the Cone from the object toward the hex the map says it faces and catches every creature the party knows of in it; with no direction on the map it applies the fire to the creature on the plate and tells the DM to add the others. The statue bears a glyph: DC 10 Perception finds it (within 5 feet), a Study action and DC 15 Arcana reads it, and defacing it with a sharp tool as an action disarms the trap; the DM handles those. Wedging an Iron Spike under the plate prevents it: the engine does not take the spike from the gear. Deadly at levels 1-4.',
+    text: 'A pressure plate makes a nearby statue exhale a 15-foot Cone of magical flame, when a creature moves onto the plate for the first time on a turn or starts its turn there; the trap resets at the start of the next turn. Each creature in the Cone makes a DC 15 Dexterity save, taking 2d10 Fire on a failed save or half as much on a success. The engine lays the Cone from the object toward the hex the map says it faces and catches every creature the party knows of in it; with no direction on the map it applies the fire to the creature on the plate and tells the DM to add the others. The plate is found by a Search (DC 15 Perception). The statue bears a glyph: DC 10 Perception finds it (within 5 feet), a Study action and DC 15 Arcana reads it, and defacing it with a sharp tool as an action disarms the trap; the DM handles those, and is told of them when the plate is found. Wedging an Iron Spike under the plate prevents it, and the engine takes the spike from the user\'s gear; wedging something else is the DM\'s. Deadly at levels 1-4.',
   },
   {
     id: 'hidden-pit', name: 'Hidden Pit', kind: 'thing', source: 'SRD 5.2.1', tier: 'assist', checked: true,
@@ -176,13 +178,13 @@ export const objects = [
       open: { name: 'open', blocks: [] },
       safe: { name: 'wedged shut', blocks: [] },
     },
-    initial: 'hidden', find: { to: 'found' }, dc: { find: 15 },
-    use: [{ id: 'wedge', name: 'Wedge an Iron Spike under the lid', from: ['found'], to: 'safe', time: 'action' }],
+    initial: 'hidden', find: { to: 'found', action: 'study', skill: 'investigation', feet: 5 }, dc: { find: 15 },
+    use: [{ id: 'wedge', name: 'Wedge an Iron Spike under the lid', from: ['found'], to: 'safe', time: 'action', cost: { item: 'Iron Spike', bundle: 10 } }],
     triggers: [
       { on: 'enter', from: ['hidden', 'found'], to: 'open', effects: [{ fall: 10 }] },
       { on: 'enter', from: ['open'], effects: [{ fall: 10 }] },
     ],
-    text: 'A lid over a 10-foot-deep pit swings open under a foot; the creature falls for 1d6 Bludgeoning and the lid stays open. The SRD finds it with a Study action and DC 15 Intelligence (Investigation), but the engine\'s Search rolls Perception against that DC. Nuisance at levels 1-4. The smooth walls need a Climb Speed, climbing gear or magic to scale.',
+    text: 'A lid over a 10-foot-deep pit swings open under a foot; the creature falls for 1d6 Bludgeoning and the lid stays open. It is found by a Study action (an Intelligence (Investigation) check, DC 15, from within 5 feet): a Search does not find it. Wedging an Iron Spike between the lid and the floor makes it safe to cross, and the engine takes the spike from the user\'s gear; holding the lid shut with Arcane Lock or similar magic, or wedging something else, is the DM\'s. Nuisance at levels 1-4. The smooth walls need a Climb Speed, climbing gear or magic to scale.',
   },
   {
     id: 'spiked-pit', name: 'Spiked Pit', kind: 'thing', source: 'SRD 5.2.1', tier: 'assist', checked: true,
@@ -192,13 +194,13 @@ export const objects = [
       open: { name: 'open', blocks: [] },
       safe: { name: 'wedged shut', blocks: [] },
     },
-    initial: 'hidden', find: { to: 'found' }, dc: { find: 15 },
-    use: [{ id: 'wedge', name: 'Wedge an Iron Spike under the lid', from: ['found'], to: 'safe', time: 'action' }],
+    initial: 'hidden', find: { to: 'found', action: 'study', skill: 'investigation', feet: 5 }, dc: { find: 15 },
+    use: [{ id: 'wedge', name: 'Wedge an Iron Spike under the lid', from: ['found'], to: 'safe', time: 'action', cost: { item: 'Iron Spike', bundle: 10 } }],
     triggers: [
       { on: 'enter', from: ['hidden', 'found'], to: 'open', effects: [{ fall: 10 }, { damage: '2d8', type: 'piercing' }] },
       { on: 'enter', from: ['open'], effects: [{ fall: 10 }, { damage: '2d8', type: 'piercing' }] },
     ],
-    text: 'A lid over a 10-foot-deep pit lined with spikes: 1d6 Bludgeoning from the fall and 2d8 Piercing from the spikes. The SRD finds it with a Study action and DC 15 Intelligence (Investigation), but the engine\'s Search rolls Perception against that DC. Deadly at levels 1-4.',
+    text: 'A lid over a 10-foot-deep pit lined with spikes: 1d6 Bludgeoning from the fall and 2d8 Piercing from the spikes. It is found by a Study action (an Intelligence (Investigation) check, DC 15, from within 5 feet): a Search does not find it. Wedging an Iron Spike between the lid and the floor makes it safe to cross, and the engine takes the spike from the user\'s gear; holding the lid shut with Arcane Lock or similar magic, or wedging something else, is the DM\'s. Deadly at levels 1-4.',
   },
   {
     id: 'poisoned-darts', name: 'Poisoned Darts', kind: 'thing', source: 'SRD 5.2.1', tier: 'assist', checked: true,
@@ -208,10 +210,12 @@ export const objects = [
       pressed: { name: 'pressed', blocks: [] },
       safe: { name: 'wedged', blocks: [] },
     },
-    initial: 'hidden', find: { to: 'found' }, dc: { find: 15, save: 13 },
+    // The plate is found by a Search (Perception, DC 15). The holes in the walls are a second Search, also DC 15: the engine does not keep them, so finding the plate tells the DM of them (`note`).
+    initial: 'hidden', dc: { find: 15, save: 13 },
+    find: { to: 'found', action: 'search', skill: 'perception', note: 'Plate found. The dart holes in the walls are a second Search (DC 15 Perception); plugging every one disarms the trap. The DM rules on it.' },
     // "Resets at the start of the next turn if it has activated fewer than three times": `reset` with `times`, counted on the placed object. A failed save is struck by 1d3 darts of 1d6 Poison each (`times` is the dice).
     reset: { from: 'pressed', to: 'found', times: 3 },
-    use: [{ id: 'wedge', name: 'Wedge an Iron Spike under the plate', from: ['found'], to: 'safe', time: 'action' }],
+    use: [{ id: 'wedge', name: 'Wedge an Iron Spike under the plate', from: ['found'], to: 'safe', time: 'action', cost: { item: 'Iron Spike', bundle: 10 } }],
     triggers: [
       {
         on: 'enter', from: ['hidden', 'found'], to: 'pressed',
@@ -222,7 +226,7 @@ export const objects = [
       },
       { on: 'leave', from: ['pressed'], to: 'found', calm: true },
     ],
-    text: 'Darts fly from holes in the walls when a plate is stepped on for the first time on a turn. DC 13 Dexterity save or 1d3 darts of 1d6 Poison each (the number of darts is rolled, and each dart is its own 1d6). It resets at the start of the next turn if it has gone off fewer than three times; the engine counts. DC 15 Perception finds the dart holes in the walls, and plugging them all disarms it; the DM handles that. Wedging an Iron Spike under the plate prevents it: the engine does not take the spike from the gear. Deadly at levels 1-4.',
+    text: 'Darts fly from holes in the walls when a plate is stepped on for the first time on a turn. DC 13 Dexterity save or 1d3 darts of 1d6 Poison each (the number of darts is rolled, and each dart is its own 1d6). It resets at the start of the next turn if it has gone off fewer than three times; the engine counts. The plate is found by a Search (DC 15 Perception). A second Search of the walls (DC 15 Perception) finds the dart holes, and plugging them all disarms it; the DM handles that, and is told of it when the plate is found. Wedging an Iron Spike under the plate prevents it, and the engine takes the spike from the user\'s gear; wedging something else is the DM\'s. Deadly at levels 1-4.',
   },
   {
     id: 'poisoned-needle', name: 'Poisoned Needle', kind: 'thing', source: 'SRD 5.2.1', tier: 'assist', checked: true,
@@ -253,13 +257,13 @@ export const objects = [
       rolling: { name: 'rolling', blocks: [] },
       safe: { name: 'wedged', blocks: [] },
     },
-    initial: 'hidden', find: { to: 'found' }, dc: { find: 15, save: 15 },
-    use: [{ id: 'wedge', name: 'Wedge an Iron Spike under the plate', from: ['found'], to: 'safe', time: 'action' }],
+    initial: 'hidden', find: { to: 'found', action: 'study', skill: 'investigation', feet: 5 }, dc: { find: 15, save: 15 },
+    use: [{ id: 'wedge', name: 'Wedge an Iron Spike under the plate', from: ['found'], to: 'safe', time: 'action', cost: { item: 'Iron Spike', bundle: 10 } }],
     triggers: [{
       on: 'enter', from: ['hidden', 'found'], to: 'rolling',
       effects: [{ manual: 'A stone with a 5-foot radius rolls. It and nearby creatures roll Initiative; the stone has +8. On its turn it moves 60 feet in a line. A creature it enters the space of, or that enters its space, makes a DC 15 Dexterity save or takes 10d10 Bludgeoning and is Prone. The stone moves through other creatures\' spaces and they through its space, counting it as Difficult Terrain; it stops at a wall. It is a Large object, AC 17, 100 HP, Damage Threshold 10, Immune to Poison and Psychic. An action and a DC 20 Strength (Athletics) check slows it by 15 feet.' }],
     }],
-    text: 'A hidden plate sets a great stone rolling down the corridor. The engine cannot run it, so the DM does; the rules are in the step. The SRD finds the plate with a Study action and DC 15 Intelligence (Investigation). Deadly at levels 11-16, or a Nuisance at levels 17-20.',
+    text: 'A hidden plate sets a great stone rolling down the corridor. The engine cannot run it, so the DM does; the rules are in the step. The plate is found by a Study action (an Intelligence (Investigation) check, DC 15, from within 5 feet). Wedging an Iron Spike under the plate prevents it, and the engine takes the spike from the user\'s gear. Deadly at levels 11-16, or a Nuisance at levels 17-20.',
   },
 
   // ---- Hextable's own furniture ----
