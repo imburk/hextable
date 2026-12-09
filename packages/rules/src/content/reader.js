@@ -294,7 +294,7 @@ const SPELL_KEYS = ['id', 'name', 'source', 'level', 'school', 'classes', 'time'
 const STEP_KEYS = {
   attack: ['kind', 'bonus', 'advantageIf'], save: ['half', 'dc', 'around', 'advantageIf', 'types'], damage: ['type', 'times', 'withHit'], heal: ['addMod', 'atLeast'], tempHp: ['addMod', 'atLeast'], condition: ['ends', 'escape', 'largest', 'holds', 'escapeDis', 'whileHeld', 'whileIn', 'cureSave'],
   modifier: ['ends', 'to', 'whileCond'], confuse: ['ends'], noCast: [], move: ['dir', 'largest', 'reaction'], fall: [], set: ['of', 'from'], reveal: [], resource: [], counter: [], teleport: ['see', 'familiarity', 'bring'], cure: [], kill: [], remains: [],
-  endConcentration: [], maxHp: [], abilityDrop: [], imbue: [], grant: [], stabilize: [], resize: [], polymorph: ['cr', 'types', 'not', 'size', 'keep', 'early'], meld: [], banish: ['home', 'forever'], glyph: [], portal: [], light: ['replaces'], dispel: ['dc', 'zones'], revive: ['within', 'unit'], eachTurn: ['atZero'], afterEnd: [], extraAction: [], bonusAct: [], endSpell: [], release: [], arm: [], command: [], ward: [], sense: ['feet'], cut: [], cut: [], water: [], overgrow: [], objects: [], wall: [], upfall: [], levitate: [], manual: ['named'], summon: ['forms', 'types', 'variants', 'count', 'reassert', 'on', 'over', 'one', 'bond'],
+  endConcentration: [], maxHp: [], abilityDrop: [], imbue: [], grant: [], stabilize: [], resize: [], polymorph: ['cr', 'types', 'not', 'size', 'keep', 'early'], meld: [], banish: ['home', 'forever'], glyph: [], portal: [], light: ['replaces', 'object'], dispel: ['dc', 'zones'], revive: ['within', 'unit'], eachTurn: ['atZero'], afterEnd: [], extraAction: [], bonusAct: [], endSpell: [], release: [], arm: [], command: [], ward: [], sense: ['feet'], cut: [], cut: [], water: [], overgrow: [], objects: [], wall: [], upfall: [], levitate: [], manual: ['named'], summon: ['forms', 'types', 'variants', 'count', 'reassert', 'on', 'over', 'one', 'bond'],
 };
 const MOD_KEYS = ['on', 'op', 'value', 'types', 'scope', 'against', 'uses', 'once', 'onFail', 'cost', 'except', 'stack', 'spell', 'from', 'magic', 'when', 'atLeast', 'fades', 'inZone', 'opposite', 'within', 'hover'];
 
@@ -1860,6 +1860,9 @@ export const STEP_SENTENCES = {
       return this.dm(`The light of step ${at}: ${this.obj ? 'a thing on the map keeps no lasting effect' : 'the spell does not last'}.`);
     }
     this.line(`It goes out when the spell ends${st.replaces === true ? ', or when the caster casts the spell again: that earlier light goes out and this one takes its place' : ''}. A creature carries one light for the engine: one it already carries is not replaced, and the engine tells the DM.`, depth + 1);
+    // engine/objectsteps.js `lightObject` (#1536): the cast may name a map object, which then sheds the light in the caster's place.
+    if (st.object !== undefined && st.object !== true) this.bad(`Step ${at}: \`object\` on a light step is not true.`);
+    if (st.object === true) this.line('The cast may name a map object within 5 feet that the caster sees instead: a Large or smaller one that nobody wears or carries. That object then sheds the light from its place, and the light moves with it. An object marked worn or carried, a Huge or larger one, a pile, a glyph, a portal and one not found yet are left as they are, and the engine tells the DM.', depth + 1);
   },
   summon({ st, at, depth, say }) {
     if (this.obj) { say('This step would make a creature, but a thing on the map names no space for it: the engine tells the DM, who adds the creature.'); return this.dm(`Step ${at}: adding the creature it makes.`); }
@@ -2440,6 +2443,11 @@ class MonsterReading extends Reading {
       this.line(`${how}: ${names || '(no spells)'}${isInt(g.level) ? `, cast at level ${g.level} (as from a slot of that level)` : ', at its own level and never higher'}${g.self === true ? ', on itself only' : ''}.`, 2);
     });
     this.line('A spell that takes longer than a turn to cast cannot be cast in a fight, and a Reaction spell (Counterspell, Shield) is cast only by the creature\'s standing instruction for it, which starts at "never".', 2);
+    // `inAc` (#1536): the spells of these groups the block's Armor Class already counts (engine/rolls.js `modifier`).
+    if (c.inAc !== undefined) {
+      if (!Array.isArray(c.inAc) || !c.inAc.length || !c.inAc.every((x) => typeof x === 'string')) this.bad(`${at}.inAc is not a list of spell ids.`);
+      else this.line(`Its Armor Class already counts ${list(c.inAc.slice(0, 4).map((x) => nameOf('spells', x)), 'and')}: casting that on it changes nothing about its Armor Class, and the DM is told so. The engine holds no Armor Class for it without that magic: if it is dispelled or suppressed, the DM sets the number.`, 2);
+    }
   }
   traitReaction(r, at) {
     if (!isObj(r)) return this.bad(`${at} is not a reaction.`);

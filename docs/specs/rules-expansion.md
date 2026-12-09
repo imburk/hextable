@@ -950,6 +950,66 @@ Three spells the engine used to hand to the DM, built to SRD 5.2.1 with the smal
   A null or a failure is never kept; a kept answer is checked against `ac` and armour on every use, since `sheet.items` is emptied in
   place for a creature that vanishes or goes to a pocket dimension (`engine/resolve.js`).
 
+
+#### Build notes: Light on an object and Mage Armor on a monster (#1536)
+
+Two of the Archmage's spells (Cliff Keep, DEBT T269 (1) and (2)). Tests through `apply()`: `packages/rules/test/light-object.test.js`,
+`packages/rules/test/mage-armor-monster.test.js`; the twin is `packages/server/test/twin-light-object.test.js`. Both spells stay `assist`
+(what is left: DEBT T300).
+
+**Light on a map object.** SRD 5.2.1: "You touch one Large or smaller object that isn't being worn or carried by someone else. Until the
+spell ends, the object sheds Bright Light in a 20-foot radius and Dim Light for an additional 20 feet. The light can be colored as you
+like. Covering the object with something opaque blocks the light. The spell ends if you cast it again." (5.2.1 has no saving throw: an
+object someone else wears or carries is not a valid target.)
+
+1. **Vocabulary: `object: true` on a `light` step.** The spell stays aimed at its caster (`target: { self: true }`, range touch, a
+   lasting spell with no zone and no terrain: the linter holds it to that). The cast may name a map object (`object`, an id, as Knock and
+   Disintegrate name one). With none named the light is on the caster, as before (#674): the object is taken to be the caster's own.
+2. **The cast.** `aimObject` (world.js) checks the name before anything is spent: an id that names nothing and an object the party has
+   not found give a player the same refusal; the object is within the spell's reach (5 feet) and in the caster's sight. A cast put on an
+   object does not show a caster the DM hid (it is aimed at its caster only in form, as a summon is).
+3. **The light.** `lightObject` (engine/objectsteps.js, reached through the kit's `objects`) keeps it on the spell's lasting effect as a
+   lit sphere round the object's place: `fx.terrain = { area: { shape: 'sphere', size: bright }, light: dim, origin, hexes: [its cell],
+   object, map }`. `sight.js` reads it as it reads Daylight's (`lightSources`: Bright Light to `area.size`, Dim Light `light` feet
+   beyond), so no new kind of light source was made, the light goes out with the effect however it ends (its hour, `endEffect`, the
+   caster casting Light again, Dispel Magic aimed at the object's cell), and it has no part on any creature. `terrain` is never sent to
+   players; they are sent the effect (the caster's own) and the cast, which does not name the object. The table is told which thing
+   sheds light (a `note`) only if the party knows of the object once it has looked again by the new light (in its view or remembered;
+   under `rooms`, on a tile it has been shown): of a thing in a place not explored the DM alone is told.
+4. **It moves with the object.** `litFollow` (world.js) is called by what moves or removes a placed object: a push (`moveObject`), the
+   DM's map edit (`editMap`) and Disintegrate. The sphere's point goes where the object is; an object gone from the map ends the spell.
+5. **A target the engine does not light changes nothing.** The target is judged before anything else is done: an object marked `held`
+   (worn or carried: the mark does not say by whom), a Huge or larger one, a pile, a glyph or a portal, and one in a state that is
+   `hidden` (only the DM can name one: its light would show it). The DM alone is told why; this casting's effect ends at once, and the
+   caster's earlier Light, on an object or carried, shines on. Only a cast that lights its object ends the earlier one ("The spell ends
+   if you cast it again").
+6. **Hidden information.** The light of a caster the DM keeps hidden is left out of what the party sees, by the rule Daylight's has
+   (#1273, `lightSources` with `party`): a light with no cause the table can see would say someone is there. When the DM shows the
+   caster, the light is seen, as Daylight's is; a caster killed stays hidden and so does its light, and one taken off the map takes its
+   spell with it. The twin runs, each against a world where the cast was not made or the thing is another: a hidden creature lighting a
+   crate beside the party (the caster alive, dead and gone afterwards), one lighting a crate in the dark the party has never made out,
+   and a creature the party sees lighting a thing in a region not explored (the worlds differ in the thing's name): the same bytes. It
+   fails if the cast shows the caster, if the light is put on the object itself with no caster to hide it by, and if the note is sent
+   whatever the party knows. Not claimed: a creature the party merely cannot see (not hidden) sheds light the party sees, as a torch
+   would; and a creature that casts from inside a region not yet shown shows the region, as any act does (`showPlace`).
+
+**Mage Armor on a monster.** SRD 5.2.1 monster blocks print one Armor Class ("AC 15") and nothing of how it is made; the Mage and the
+Archmage list "Mage Armor (included in AC)" among their at-will spells. Their numbers (15, 17) are the only ones printed: 17 is not
+13 + the Archmage's Dexterity modifier (+2), so the block's number cannot be rebuilt from the spell, and no number without the spell is
+given.
+
+1. **Vocabulary: `inAc: [spell ids]` on a casting trait's `cast`** (one to four ids, each in the trait's own groups): the spells the
+   block's Armor Class already counts. The Mage and the Archmage carry `inAc: ["mage-armor"]`. It is on the trait, where the SRD prints
+   it, not a new field of the block.
+2. **What the engine does.** Such a monster is taken to have the spell in effect as its block stands. A `baseAc` modifier of a spell in
+   that list, cast on it by anyone (`modifier`, engine/rolls.js), changes nothing: no modifier is put on, `acNow` is the block's number
+   with nothing named as changing it, and the DM alone is told once why (players are not told what a block counts). The cast's own
+   lasting effect runs its 8 hours with nothing on it. The engine never lowers the number: if the spell is dispelled or suppressed, the
+   DM sets the Armor Class, since the SRD gives none.
+3. **Every other monster** keeps the `manual` note of #674 ("is not a built character..."), and so does one in another form. No SRD
+   block gives an unarmored base, so none is read or guessed (a block whose number happens to be 10 + Dexterity is not taken to be
+   unarmored). A key for a block that does give one is not built (DEBT T300 (9)).
+
 #### Build notes: a creature-type limit on a target (amendment, #727)
 
 A spell aimed at creatures may say which creature types it works on. Tests through `apply()` in

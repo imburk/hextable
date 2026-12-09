@@ -201,7 +201,9 @@ const MAP_KEYS = {
   level: ['id', 'name', 'z', 'tiles', 'image', 'light'], tile: ['t', 'h', 'lift', 'depth'],
   wall: ['id', 'level', 'a', 'b', 'kind'],
   // `contents` is a pile's loot (a pile the DM placed); `by` and `left` are a pile's play record, which a module never holds.
-  object: ['id', 'def', 'level', 'at', 'state', 'edge', 'seg', 'key', 'name', 'links', 'to', 'dc', 'contents'], link: ['object', 'when', 'sets'],
+  // `aim` (a trap's Cone, #1523), `fall` (a deep pit), `size` and a link's `fires` (#1530) are the author's, as lintMap checks them; `fired`, `hp`, `glyph`
+  // and `outlined` are play record, which a module never holds (#1537).
+  object: ['id', 'def', 'level', 'at', 'state', 'edge', 'seg', 'key', 'name', 'links', 'to', 'dc', 'contents', 'aim', 'fall', 'size'], link: ['object', 'when', 'sets', 'fires'],
   region: ['id', 'name', 'level', 'hexes', 'revealed', 'light'], start: ['level', 'q', 'r', 'z', 'entry'],
   entry: ['id', 'name', 'kind', 'object'], area: ['id', 'name', 'level', 'hexes'],
 };

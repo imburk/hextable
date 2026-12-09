@@ -508,6 +508,12 @@ test("a map carries no field a map does not have, and no height out of range", (
   refused(map((m) => { m.levels[0].tiles["0,0"] = { t: "stone", h: 1e308 }; }), /height is out of range/);
   refused(map((m) => { m.levels[0].z = 1e9; }), /height is out of range/);
   refused(map((m) => { m.objects[0].on = "x"; }), /Object "o1" has "on"/);
+  // The author's fields lintMap checks are a map's (#1537): a Cone's aim, a pit's fall, a size, a link that fires. What lintMap says of them is its own sentence, never "has".
+  for (const f of [(o) => { o.aim = { q: 0, r: 0 }; }, (o) => { o.fall = 10; }, (o) => { o.size = "large"; }, (o) => { o.links = [{ object: "o1", when: "x", sets: "y", fires: true }]; }]) {
+    const r = lint(map((m) => f(m.objects[0])), { found: FOUND });
+    assert.ok(!r.problems.some((p) => /has "(aim|fall|size|fires)"/.test(p)), r.problems.join(" | "));
+  }
+  refused(map((m) => { m.objects[0].fired = 1; }), /Object "o1" has "fired"/);
   refused(map((m) => { m.regions[0].script = 1; }), /Region "yard" has "script"/);
   refused(map((m) => { m.starts[0].x = 1; }), /A start has "x"/);
   refused(map((m) => { m.seen = { tiles: {}, objects: {}, at: {}, oops: 1 }; }), /What the party has seen has "oops"/);

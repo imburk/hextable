@@ -97,11 +97,11 @@ export const spells0 = [
     time: "action", range: "touch", components: ["v", "m"],
     duration: "1 hour", concentration: false, ritual: false,
     target: { self: true },
-    effects: [{ light: { bright: 20, dim: 20 }, replaces: true }],
+    effects: [{ light: { bright: 20, dim: 20 }, replaces: true, object: true }],
     kinds: ["utility"],
     roll: "none",
     tier: "assist", checked: true,
-    text: "A touched Large or smaller object that no one else wears or carries sheds Bright Light in a 20-foot radius and Dim Light 20 feet more for an hour, and the caster casting Light again ends it. The engine keeps the light on the caster, as if the object were carried; a colour, covering the object, an object set down or in someone's hands, and a caster who already carries a light are the DM's.",
+    text: "A touched Large or smaller object that no one else wears or carries sheds Bright Light in a 20-foot radius and Dim Light 20 feet more for an hour, and the caster casting Light again ends it. The cast may name a map object the caster touches, which then sheds the light where it lies and wherever it is moved; with none named the engine keeps the light on the caster, as if the caster carried the object. A colour, covering the object, a lit thing picked up, set down or handed on after the cast, and a caster who already carries a light are the DM's.",
   },
   {
     id: "mage-hand", name: "Mage Hand", source: "SRD 5.2.1",
