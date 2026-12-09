@@ -1,5 +1,4 @@
-import { spawnNear, sleep, scenario, wait, state, shown, waitShown, onCanvas, closeMenu, openTab, open, chip, chipPick, openMenu, openChar, panelTab, openGroup, menuStill } from './lib.mjs';
-
+import { spawnNear, sleep, scenario, wait, state, shown, waitShown, onCanvas, closeMenu, openTab, open, chip, chipPick, openMenu, openChar, panelTab, openGroup, menuStill, tapAt, playSolo } from './lib.mjs';
 // ---------- the action panel (docs/specs/table-ui.md, Decision 6, task T3; moved into the Character screen by M4 of docs/specs/one-token-menu.md) ----------
 // Solo as the DM at 1280x800 and at 390x844 with touch: the groups of the Character screen (Explore first with the ranking and the DM's rests in Rest), the Features group
 // (a greyed row says why on screen), a pill that says how it ends, one group open at a time, a follow armed (the menu folds for the map), a fight (Reactions on another's turn, the
@@ -78,7 +77,13 @@ async function solo(browser, url, label, opts) {
         await page.click('#ap-bar-rest'); await waitShown(page, '#ap-rest [data-row="shortRest"]'); await waitShown(page, '#ap-rest [data-row="longRest"]');
         await page.click('#ap-bar-explore'); await waitShown(page, '#ap-explore');
         const grid = await page.$$eval('#ap-explore .ap-grid [data-row]', (b) => b.length);
-        if (grid !== 4) throw new Error(`${grid} large buttons, not four`);
+        // Study is a tile where a player looks (#1550): four tiles, or five when Search is the fourth, the last then as wide as the grid.
+        if (grid !== 4 && grid !== 5) throw new Error(`${grid} large buttons, not four or five`);
+        if (!(await page.$('#ap-explore .ap-grid [data-row="study"]'))) throw new Error('Study is not a tile of Explore');
+        if (grid === 5) {
+          const w = await page.$$eval('#ap-explore .ap-grid', (g) => { const r = g[0].getBoundingClientRect(), l = g[0].lastElementChild.getBoundingClientRect(); return [Math.round(r.width), Math.round(l.width)]; });
+          if (Math.abs(w[0] - w[1]) > 2) throw new Error(`the fifth tile is ${w[1]} px in a grid of ${w[0]}`);
+        }
         const small = await page.$$eval('#ap-explore [data-row], #ap-body .ap-bar, #c-res button', (bs) => bs.filter((b) => b.getBoundingClientRect().width && b.getBoundingClientRect().height < 44).map((b) => b.textContent.trim()));
         if (small.length) throw new Error(`targets under 44 px: ${small}`);
         await tokenKept(page); await clear(page, touch, false); await shot('explore');
@@ -307,7 +312,63 @@ async function table(browser, url) {
   });
 }
 
+// A tap on a lit object's hex (#1550, DEBT T303 (4); app.js `lightFor` in the map tap): Light armed, a tap on the object within Touch chooses it, the same tap again gives it back to the caster, a tap
+// on bare ground changes nothing. Cast from a Wizard (Ria) beside a chest, as objectaim.mjs does for Knock.
+async function lit(browser, url, label, opts) {
+  await scenario(label, async (run) => {
+    const touch = !!opts.hasTouch;
+    const ctx = await browser.newContext(opts);
+    try {
+      const page = await ctx.newPage();
+      run.watch(page);
+      let pos;
+      const tapHex = async (h) => {
+        await page.evaluate(async (t) => {
+          const G = (await import('./shared/grid.js')).gridOf(window.hextable.state.map), R = window.hextable.R, w = G.toWorld(t);
+          R.cam.x = w.x; R.cam.z = w.z; R.cam.goal = null; R.cam.dist = 22;
+        }, h);
+        await sleep(600);
+        const pt = await page.evaluate((t) => window.hextable.R.screenOf(t), h);
+        if (!pt || !(await onCanvas(page, pt.x, pt.y))) throw new Error(`hex ${JSON.stringify(h)} is not where a tap can reach it: ${JSON.stringify(pt)}`);
+        await tapAt(page, touch, pt.x, pt.y);
+      };
+      await run.do('a wizard with Light and a chest one hex off', async () => {
+        await open(page, url); await playSolo(page);
+        await page.evaluate(async () => {
+          const D = await import('./shared/derive.js'), h = window.hextable;
+          const rec = D.derive({ name: 'Ria', class: 'wizard', level: 3, abilities: { str: 8, dex: 14, con: 14, int: 17, wis: 12, cha: 10 }, skills: ['arcana', 'history'], spells: ['light'] }).record;
+          h.act({ type: 'addCharacter', record: rec, at: { q: -4, r: 3, z: 0 } });
+        });
+        await wait(page, () => Object.values(window.hextable.state.entities).some((e) => e.name === 'Ria'));
+        pos = await state(page, (S) => Object.values(S.entities).find((e) => e.name === 'Ria').pos);
+        await page.evaluate((p) => {
+          const h = window.hextable, level = h.state.map.levels[0].id;
+          h.act({ type: 'mapEdit', ops: [{ op: 'object', object: { id: 'lamp-chest', def: 'chest', level, at: { q: p.q + 1, r: p.r }, state: 'locked' } }] });
+        }, pos);
+        await wait(page, () => window.hextable.state.map.objects.some((o) => o.id === 'lamp-chest'));
+        await closeMenu(page);
+        await pick(page, 'Ria');
+      });
+      await run.do('Light armed: a tap on the bare ground changes nothing, a tap on the chest chooses it, the same tap gives it back', async () => {
+        await panelTab(page, 'spells');
+        await page.click('#ap-spells [data-row="spell:light"]');
+        await wait(page, () => window.hextable.mode.kind === 'spell' && window.hextable.mode.id === 'light');
+        await closeMenu(page);
+        await wait(page, () => window.hextable.mode.kind === 'spell', null, 3000);
+        await tapHex({ q: pos.q - 2, r: pos.r });
+        if (await page.evaluate(() => { const o = window.hextable.mode.object; return o && o !== 'self'; })) throw new Error('a tap on bare ground chose an object');
+        await tapHex({ q: pos.q + 1, r: pos.r });
+        await wait(page, () => window.hextable.mode.object === 'lamp-chest');
+        await tapHex({ q: pos.q + 1, r: pos.r });
+        await wait(page, () => { const o = window.hextable.mode.object; return !o || o === 'self'; });       // the refresh puts an unchosen light back on the caster ('self')
+      });
+    } finally { await ctx.close(); }
+  });
+}
+
 export default async function (browser, url) {
+  await lit(browser, url, 'a tap on a lit object at 1280x800', { viewport: { width: 1280, height: 800 } });
+  await lit(browser, url, 'a tap on a lit object at 390x844 with touch', { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
   await solo(browser, url, 'action panel at 1280x800', { viewport: { width: 1280, height: 800 } });
   await solo(browser, url, 'action panel at 390x844 with touch', { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
   await table(browser, url);

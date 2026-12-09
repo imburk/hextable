@@ -1135,3 +1135,18 @@ test('Study: the row\'s action is the engine\'s Study, and the log and the dice 
   const search = ok(apply(s, findRow(s, e, 'search').send, DM)).events.find((x) => x.type === 'check');
   assert.ok(!search.study && search.search);
 });
+
+// ---------- Study is a tile (#1550, DEBT T303 (2)) ----------
+test('Study is on the grid beside Search, whatever the passive-find setting and a find, and no other tile leaves it', () => {
+  const s = newGame(7), e = s.entities.fighter;
+  for (const passive of ['off', 'all']) for (const found of [false, true]) {
+    s.settings.passiveFind = passive;
+    const rows = rankExplore(s, e, { dm: true, found }), grid = rows.filter((r) => r.grid);
+    if (passive === 'off' || found) { assert.ok(grid.some((r) => r.id === 'study') && grid.some((r) => r.id === 'search'), `Search and Study are tiles (${passive}, ${found}): ${ids(grid)}`); }
+    assert.ok(grid.length === 4 || (grid.length === 5 && grid[4].id === 'study'), `four tiles, or five ending in Study: ${ids(grid)}`);
+  }
+  // With the DM's rests and a hurt party the fourth row is Search and Study makes the fifth tile.
+  s.settings.passiveFind = 'off';
+  const rows = rankExplore(s, e, { dm: true, found: true }), top = rows.slice(0, 5).map((r) => r.id);
+  for (const r of rows) assert.equal(r.grid, rows.indexOf(r) < 4 || r.id === 'study', `${r.id}: ${top}`);
+});
