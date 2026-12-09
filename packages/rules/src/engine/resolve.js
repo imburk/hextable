@@ -110,7 +110,6 @@ function intoPit(s, t, feet, ev, o) {
     s.map = dug.map;
     const own = s.map.objects.find((x) => x.id === o.id);
     own.sunk = feet;
-    ev.push({ type: 'mapEdit', count: dug.cut.length });
   }
   fall(s, t, 'surface', ev);
   return true;

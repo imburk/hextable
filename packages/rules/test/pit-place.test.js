@@ -128,7 +128,6 @@ test("a creature that climbs out and walks back onto the open pit falls in as it
   assert.deepEqual(s.entities.fighter.pos, BOTTOM);
   assert.equal(of(r, "fell").length, 1);
   assert.equal(of(r, "damage").filter((e) => e.dtype === "bludgeoning").length, 1);
-  assert.equal(of(r, "mapEdit").length, 0, "the hole was made the first time");
   assert.equal(tile(s).h, -10, "and is still 10 feet deep, not 20");
 });
 
