@@ -537,7 +537,7 @@ export const spells1 = [
     kinds: ["utility"],
     roll: "none",
     tier: "assist", checked: true,
-    text: "A touched willing creature without armor gets a base AC of 13 plus its Dexterity modifier for 8 hours, if that is better than the way it works its AC out otherwise; a Shield and bonuses still add. It ends early if the target dons armor. The engine applies it to a built character that wears no armor and refuses the cast, before anything is spent, for one that wears armor; it leaves a monster whose stat block already counts the spell in its Armor Class (the Mage, the Archmage) as it is; for any other creature (a monster, a hand-typed creature, one in a form) it tells the DM, who sets the number and decides whether it works. Willingness is the table's.",
+    text: "A touched willing creature without armor gets a base AC of 13 plus its Dexterity modifier for 8 hours, if that is better than its own; a Shield and bonuses still add. It ends early if the target dons armor. The engine applies it to a built character in no armor, refuses one in armor before anything is spent, and leaves a monster whose block counts the spell (the Mage, the Archmage) as it is; any other creature it tells the DM, who sets the number. Willingness is the table's.",
   },
   {
     id: "protection-from-evil-and-good", name: "Protection from Evil and Good", source: "SRD 5.2.1",
