@@ -1117,12 +1117,12 @@ export function moveObject(s, o, to, ev) {
 // the map (disintegrated, taken off by the DM) the spell has nothing left to light and ends. Called by everything in the engine that moves or removes a placed object of the map in play.
 export function litFollow(s, ev) {
   for (const fx of [...terrainsOf(s)]) {
-    const t = fx.terrain;
-    if (t.object === undefined || t.map !== s.map?.id) continue;
-    const o = s.map.objects.find((x) => x.id === t.object);
+    const lit = fx.terrain;
+    if (lit.object === undefined || lit.map !== s.map?.id) continue;
+    const o = s.map.objects.find((x) => x.id === lit.object);
     if (!o || !s.map.levels.some((l) => l.id === o.level)) { endEffect(s, ev, fx, 'nothing is left of it'); continue; }
-    t.origin = { q: o.at.q, r: o.at.r, z: objectZ(s, o) };
-    t.hexes = [col(o.at)];
+    fx.terrain.origin = { q: o.at.q, r: o.at.r, z: objectZ(s, o) };
+    fx.terrain.hexes = [col(o.at)];
   }
 }
 // A stand-in for a thing on the map when one of its effects needs a source: where it is, what it is called.
