@@ -309,9 +309,11 @@ export function derivedKinds(def) {
 
 // Everything the engine and the UI need to know about a spell, worked out once from its data.
 export function spellProfile(def) {
-  let harmful = false, heals = false, healStep = null;
+  let harmful = false, heals = false, healStep = null, noArmour = false;
   walk(def.effects, (st) => {
     const k = stepKind(st);
+    // A base Armor Class that ends when the target dons armour (Mage Armor, "a willing creature who isn't wearing armor", #1564): a creature the engine knows to wear armour is not a valid target (engine/casting.js).
+    if (k === 'modifier' && st.modifier.on === 'ac' && st.modifier.op === 'baseAc' && st.ends?.on === 'armour') noArmour = true;
     // A save asked only of a creature on another side than the caster's (`when: ['target.enemy']`: Enlarge/Reduce, "if the target is unwilling") is not an attack by itself: the spell is a buff first, and casting it outside a fight starts none.
     if (k === 'attack' || (k === 'save' && !(st.when ?? []).includes('target.enemy')) || k === 'damage' || k === 'fall' || (k === 'condition' && !BENEFICIAL_CONDITIONS.includes(st.condition))) harmful = true;
     if (k === 'modifier' && st.modifier.against) harmful = true;     // a mark or curse that works only against its target (Hex, Hunter's Mark) is cast at a foe
@@ -330,6 +332,8 @@ export function spellProfile(def) {
     ...(aim === 'creature' ? { count: t.creature.count ?? 1, ...(t.creature.repeat ? { repeat: true } : {}), ...(t.creature.within ? { within: t.creature.within } : {}),
       // The creature types it works on (Hold Person: Humanoid); one of another type is an invalid target, and the cast does nothing to it.
       ...(t.creature.types ? { types: [...t.creature.types] } : {}),
+      // A target that must wear no armour (Mage Armor): one the engine knows to wear armour is refused at the cast (engine/casting.js `armourRefusal`).
+      ...(noArmour ? { noArmour: true } : {}),
       // Aimed at a dead creature, and at no other (Revivify).
       ...(t.creature.dead ? { dead: true } : {}) } : {}),
     harmful, heals: heals && !harmful,

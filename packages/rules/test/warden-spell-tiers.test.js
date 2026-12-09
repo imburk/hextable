@@ -12,7 +12,7 @@ const manualOf = (id) => steps(id).filter((st) => "manual" in st);
 // id: [tier, has a manual step]
 const HELD = {
   light: ["assist", false],              // colour, covering, a lit thing that changes hands (T300 (2), (3))
-  "mage-armor": ["assist", false],       // a creature the engine does not know the armour of goes to the DM (T300 (9), (10))
+  "mage-armor": ["assist", false],       // a built character in armour is refused (#1564); a creature the engine does not know the armour of goes to the DM (T300 (9), T316)
   "mind-blank": ["assist", false],       // nothing in the vocabulary says "cannot be sensed, read, watched or controlled"
   "detect-magic": ["assist", true],      // the auras seen by a Magic action and the school learned
   teleport: ["assist", true],            // an object carried, a Similar Area or Off Target arrival, a place off the map

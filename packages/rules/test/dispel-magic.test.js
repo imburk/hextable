@@ -35,6 +35,7 @@ function table(seed = 5) {
     s.entities[id].sheet = structuredClone(sheet);
   }
   s.entities.fighter.pos = { q: -1, r: 1, z: 0 };
+  s.entities.fighter.armour = "none";      // Mage Armor is cast on it below as a lasting level 1 spell, and a built character in armor is not a valid target (#1564)
   const b = ok(apply(s, { type: "spawn", monster: "bandit", at: { q: 2, r: 0 } }, DM)).events[0].id;
   Object.assign(s.entities[b], { hp: 500, maxHp: 500 });
   return { s, b };

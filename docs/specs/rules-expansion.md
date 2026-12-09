@@ -1010,6 +1010,24 @@ given.
    block gives an unarmored base, so none is read or guessed (a block whose number happens to be 10 + Dexterity is not taken to be
    unarmored). A key for a block that does give one is not built (DEBT T300 (9)).
 
+#### Build notes: Mage Armor on a creature in armor (#1564)
+
+SRD 5.2.1, Mage Armor: "You touch a willing creature who isn't wearing armor." Tests through `apply()`: `packages/rules/test/mage-armor.test.js`
+(and the rewritten block of `mage-armor-spare-light.test.js`). DEBT T300 (10) is struck; what is left is T316.
+
+1. **Not data: the vocabulary has no target filter for this.** `target.creature` says `count`, `range`, `types`, `dead` and nothing of what the target wears,
+   and `schema.js` is not touched. The smallest engine change: `spellProfile` (`effects.js`) marks a spell `noArmour` when one of its steps is a modifier
+   `{ on: 'ac', op: 'baseAc' }` with `ends: { on: 'armour' }` (only Mage Armor, so the rule follows the data and names no spell), and `armourRefusal` (`engine/world.js`)
+   is asked by the cast (`engine/casting.js`) right after the targets are named, before anything is spent.
+2. **Who is refused.** A creature of kind `pc` (a built character) not in a form whose `armour` is set and is not `none`: the same fact `ends: { on: 'armour' }` reads (`donned`,
+   `engine/sheets.js`). The caster as its own target too (a warlock's Armor of Shadows casts it the same way). The refusal is an ordinary `fail`: "Kay is wearing armor:
+   Mage Armor needs a willing creature who isn't." The state is untouched (no slot, no action, no event).
+3. **Who is not.** A monster, a hand-typed creature and one in a form keep the `manual` note (T300 (9)); a monster whose block counts the spell keeps #1536's rule.
+4. **Hidden information.** A creature the party does not know of never reaches the check: `apply()` refuses its id as "No such creature.", the words for an id that is nothing,
+   before any handler runs (a test pins that, armoured or not). A *known* creature's armour is told to a player only where the view carries it: players are sent `armour` for the
+   party's own creatures only (`view-fields.js`). So a player is refused only for a creature of the party; for a built character of another side that the party sees, the cast is made as
+   for any creature and the DM alone is told (T316). The DM, who has the whole state, is refused for both.
+
 #### Build notes: a creature-type limit on a target (amendment, #727)
 
 A spell aimed at creatures may say which creature types it works on. Tests through `apply()` in

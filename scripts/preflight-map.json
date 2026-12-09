@@ -1,6 +1,17 @@
 [
   {
     "when": [
+      "packages/rules/src/engine/casting.js",
+      "packages/rules/src/content/srd52/spells-1.js"
+    ],
+    "tests": [
+      "packages/rules/test/dispel-magic.test.js"
+    ],
+    "smoke": [],
+    "why": "it casts Mage Armor on an armoured hero as a lasting level 1 spell, so a change to who Mage Armor may be cast on breaks it (missed by preflight on #1564)"
+  },
+  {
+    "when": [
       "packages/rules/src/engine/movement.js"
     ],
     "tests": [
