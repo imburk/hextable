@@ -292,7 +292,7 @@ export function sha256(text) {
 const SPELL_KEYS = ['id', 'name', 'source', 'level', 'school', 'classes', 'time', 'range', 'components', 'costly', 'duration', 'concentration', 'ritual', 'target', 'effects',
   'higher', 'tier', 'checked', 'text', 'kinds', 'roll', 'choice', 'terrain', 'zone', 'reaction', 'hit', 'again'];
 const STEP_KEYS = {
-  attack: ['kind', 'bonus', 'advantageIf'], save: ['half', 'dc', 'around', 'advantageIf', 'types'], damage: ['type', 'times', 'withHit'], heal: ['addMod', 'atLeast'], tempHp: ['addMod', 'atLeast'], condition: ['ends', 'escape', 'largest', 'holds', 'escapeDis', 'whileHeld', 'whileIn', 'cureSave'],
+  attack: ['kind', 'bonus', 'advantageIf'], save: ['half', 'dc', 'around', 'advantageIf', 'types'], damage: ['type', 'times', 'withHit'], heal: ['addMod', 'atLeast'], tempHp: ['addMod', 'atLeast'], condition: ['ends', 'escape', 'largest', 'holds', 'escapeDis', 'whileHeld', 'whileIn', 'cureSave', 'whileCond'],
   modifier: ['ends', 'to', 'whileCond'], confuse: ['ends'], noCast: [], move: ['dir', 'largest', 'reaction'], fall: [], set: ['of', 'from'], reveal: [], resource: [], counter: [], teleport: ['see', 'familiarity', 'bring'], cure: [], kill: [], remains: [],
   endConcentration: [], maxHp: [], abilityDrop: [], imbue: [], grant: [], stabilize: [], resize: [], polymorph: ['cr', 'types', 'not', 'size', 'keep', 'early'], meld: [], banish: ['home', 'forever'], glyph: [], portal: [], light: ['replaces', 'object'], dispel: ['dc', 'zones'], revive: ['within', 'unit'], eachTurn: ['atZero'], afterEnd: [], extraAction: [], bonusAct: [], endSpell: [], release: [], arm: [], command: [], ward: [], sense: ['feet'], cut: [], cut: [], water: [], overgrow: [], objects: [], wall: [], upfall: [], levitate: [], manual: ['named'], summon: ['forms', 'types', 'variants', 'count', 'reassert', 'on', 'over', 'one', 'bond'],
 };
@@ -1403,11 +1403,15 @@ export const STEP_SENTENCES = {
       if (st.whileIn !== true || !this.fx || this.mon) this.bad(`Step ${at}: \`whileIn\` is true, in a spell's zone.`);
       else this.line('The creature keeps it only while it is in the area: it is freed as soon as it is no longer in it (pushed, teleported or pulled out, or the area moves away from it), and it has it again if it is caught afresh.', depth + 1);
     }
+    if (st.whileCond !== undefined) {
+      if (!CONDITIONS.includes(st.whileCond) || st.whileCond === st.condition || !this.fx || this.mon) this.bad(`Step ${at}: \`whileCond\` is another condition, on a condition step of a spell that lasts.`);
+      else this.line(`It goes on only if the creature has the ${cond(st.whileCond)} condition (not when that was refused), and ends when that does, however it ends.`, depth + 1);
+    }
     if (st.cureSave !== undefined) {
       if (!ABILITIES.includes(st.cureSave) || !this.fx || this.mon) this.bad(`Step ${at}: \`cureSave\` is an ability, on a condition step of a spell that lasts.`);
       else this.line(`An effect that would end it (a cure) first needs the creature to succeed on a ${{ str: 'Strength', dex: 'Dexterity', con: 'Constitution', int: 'Intelligence', wis: 'Wisdom', cha: 'Charisma' }[st.cureSave]} saving throw against the spell's save DC as cast; on a failure the condition stays. The DM taking it off is not an effect and needs no save.`, depth + 1);
     }
-    const end = hold ? null : prone ? 'It ends when the creature stands up, as Prone always does.' : this.ending(st, at, 'condition');
+    const end = hold || st.whileCond !== undefined ? null : prone ? 'It ends when the creature stands up, as Prone always does.' : this.ending(st, at, 'condition');
     if (end) this.line(end, depth + 1);
     if (st.condition === 'prone' && this.fx) this.line('The creature can also stand up out of it, as from any Prone.', depth + 1);
     if (!this.fx && !prone && !hold) this.dm(`Removing the ${cond(st.condition)} condition that step ${at} puts on.`);

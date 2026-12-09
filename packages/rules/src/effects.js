@@ -894,6 +894,8 @@ function exec(s, ev, kit, f, step, at) {
     return kind === 'heal' ? kit.heal(s, t, n, ev, rolled, f) : kit.tempHp(s, t, n, ev, f, rolled);
   }
   if (kind === 'condition') {
+    // `whileCond` (#1557): held only while the creature has that condition, so not laid when it was refused (immune, a ward) or never put on; the refusal was already said by the step that tried it.
+    if (step.whileCond !== undefined && !t.cond[step.whileCond]) return;
     // A creature's hold (docs/specs/grapple-shove.md, Decision 7): Grappled with an escape DC is a hold the engine keeps (`grip`);
     // another condition of the same action with `whileHeld` goes on only if the grappler holds the target, and ends with that hold.
     if (step.escape !== undefined && step.condition === 'grappled') return kit.hold(s, e, t, f.src, step, ev);
@@ -956,6 +958,7 @@ function exec(s, ev, kit, f, step, at) {
     return ev.push({ type: 'remains', id: t.id, remains: step.remains });
   }
   if (kind === 'modifier') {
+    if (step.whileCond !== undefined && !t.cond[step.whileCond]) return;       // as for a condition step (above): held only while the creature has the condition, so not laid when it was refused (#1557)
     // `mirror` (Warding Bond, docs/specs/rules-expansion.md, "Build notes: #1148"): a bond is for another creature than the caster, and casting it again on either of the two it joins ends the earlier one.
     if (step.modifier?.op === 'mirror') {
       const fx = f.src.fx ? effectsOf(s).find((x) => x.id === f.src.fx) : null, caster = s.entities[f.actor];

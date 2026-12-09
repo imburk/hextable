@@ -234,7 +234,7 @@ export const spells6 = [
     time: "action", range: 30, components: ["v"],
     duration: "1 minute", concentration: true, ritual: false,
     target: {"creature":{"count":1}},
-    effects: [{"save":"wis","onFail":[{"condition":"charmed"},{"modifier":{"on":"save.dex","op":"disadvantage"}},{"modifier":{"on":"attack.roll","op":"disadvantage"}},{"modifier":{"on":"attack.received","op":"advantage"}}]}],
+    effects: [{"save":"wis","onFail":[{"condition":"charmed"},{"modifier":{"on":"save.dex","op":"disadvantage"},"whileCond":"charmed"},{"modifier":{"on":"attack.roll","op":"disadvantage"},"whileCond":"charmed"},{"modifier":{"on":"attack.received","op":"advantage"},"whileCond":"charmed"}]}],
     roll: "save:wis",
     tier: "assist", checked: true,
     text: "A visible creature makes a Wisdom save. On a failure it is charmed with Disadvantage on Dexterity saves and attack rolls, and attacks against it have Advantage, for up to a minute; the engine applies all of that. The DM handles the dancing (the target must spend all its movement dancing in place, and on a success it does so until the end of its next turn) and the action the target can take to repeat the save and end the spell.",

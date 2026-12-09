@@ -1,0 +1,151 @@
+// #1557: what a Charmed creature has only while it is Charmed (Hypnotic Pattern's and Modify Memory's Incapacitated, Hypnotic Pattern's Speed 0, Irresistible Dance's numbers)
+// is not laid when the Charmed is refused, and goes when the Charmed does. `whileCond` on a condition step; docs/specs/rules-expansion.md, "Build notes: #1557".
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { SPELLS } from "../src/content/index.js";
+import { lintEntry } from "../src/content/schema.js";
+import { readEntry } from "../src/content/reader.js";
+import { apply, current } from "../src/engine.js";
+import { effectsOf } from "../src/durations.js";
+import { modifiers } from "../src/modifiers.js";
+import { speedOf } from "../src/modifiers.js";
+import { newGame } from "../src/scenario.js";
+
+const DM = { role: "dm", userId: "dm" };
+const ok = (r) => { assert.ok(r.ok, r.error); return r; };
+function field() {
+  const s = newGame(5);
+  for (const id of Object.keys(s.entities)) if (!["wizard", "rogue"].includes(id)) delete s.entities[id];
+  for (const k of Object.keys(s.map.levels[0].tiles)) s.map.levels[0].tiles[k] = { t: "grass" };
+  s.settings.autoEngage = false;
+  ok(apply(s, { type: "place", actor: "wizard", to: { q: 0, r: 0 } }, DM));
+  ok(apply(s, { type: "place", actor: "rogue", to: { q: -2, r: 0 } }, DM));
+  const slots = { 1: 4, 2: 3, 3: 3, 4: 3, 5: 3, 6: 2 };
+  Object.assign(s.entities.wizard, { slots: { ...slots }, slotsMax: { ...slots } });
+  s.entities.wizard.spells.push("hypnotic-pattern", "modify-memory", "irresistible-dance");
+  s.entities.wizard.abil.int = 30;
+  return s;
+}
+// A dire wolf that fails every Wisdom save; `immune`: it cannot be Charmed.
+function wolfIn(s, immune = false, at = { q: 2, r: 0 }) {
+  const id = ok(apply(s, { type: "spawn", monster: "dire-wolf", at }, DM)).events[0].id, w = s.entities[id];
+  w.hp = w.maxHp = 400; w.abil.wis = 1;
+  if (immune) w.conditionImmune = [...(w.conditionImmune ?? []), "charmed"];
+  return w;
+}
+function fight(s) {
+  ok(apply(s, { type: "startEncounter", center: { q: 0, r: 0 }, radius: 14 }, DM));
+  for (let i = 0; i < 40 && current(s) !== "wizard"; i++) ok(apply(s, { type: "endTurn", actor: current(s) }, DM));
+  assert.equal(current(s), "wizard");
+}
+// Hypnotic Pattern's `when: ["target.seesSource"]` is one the engine cannot judge yet, so it hands the whole save to the DM (DEBT T312). The steps are run here with that one tag taken off, as the DM's judgement
+// that the creature sees the pattern: what the steps do is what is under test.
+const hypnotic = (s, w) => {
+  const step = SPELLS["hypnotic-pattern"].def.effects[0], was = step.when;
+  step.when = undefined;
+  try { return ok(apply(s, { type: "cast", actor: "wizard", spell: "hypnotic-pattern", slot: 3, hex: { q: w.pos.q, r: w.pos.r } }, DM)); } finally { step.when = was; }
+};
+const memory = (s, w) => ok(apply(s, { type: "cast", actor: "wizard", spell: "modify-memory", slot: 5, targets: [w.id], target: w.id }, DM));
+const dance = (s, w) => ok(apply(s, { type: "cast", actor: "wizard", spell: "irresistible-dance", slot: 6, targets: [w.id], target: w.id }, DM));
+// Disadvantage on its Dexterity saves and on its attack rolls; Advantage on attack rolls against it.
+const dis = (s, t, kind, extra = {}) => modifiers(s, t, kind, kind === "attack.roll" ? { attacker: t, target: s.entities.rogue, ...extra } : { target: t, ...extra }, "").disadvantage.length > 0;
+const advAgainst = (s, t) => modifiers(s, t, "attack.received", { attacker: s.entities.rogue, target: t }, "").advantage.length > 0;
+const held = (s, id) => effectsOf(s).flatMap((x) => x.parts).filter((p) => p.target === id && p.whileCond === "charmed" && !p.ended);
+
+test("the spells lint, read and say what is tied to the Charmed", () => {
+  for (const id of ["hypnotic-pattern", "modify-memory", "irresistible-dance"]) {
+    const d = SPELLS[id].def;
+    assert.deepEqual(lintEntry("spells", d, { strict: false }), [], id);
+    assert.match(JSON.stringify(readEntry("spell", d, {})), /only while the creature has the Charmed condition|only if the creature has the Charmed condition/, id);
+  }
+  const base = { ...SPELLS["hypnotic-pattern"].def };
+  const bad = (steps) => lintEntry("spells", { ...base, effects: [{ save: "wis", onFail: steps }] }, { strict: false });
+  assert.equal(bad([{ condition: "charmed" }, { condition: "incapacitated", whileCond: "charmed" }]).length, 0);
+  assert.ok(bad([{ condition: "incapacitated", whileCond: "charmed" }, { condition: "charmed" }]).length, "the Charmed step comes first");
+  assert.ok(bad([{ condition: "charmed", whileCond: "charmed" }]).length, "not its own condition");
+  assert.ok(bad([{ condition: "charmed" }, { condition: "incapacitated", whileCond: "charmed", ends: { on: "turnEnd", of: "target" } }]).length, "no ending of its own");
+});
+
+test("Hypnotic Pattern: the ordinary case is unchanged, Charmed, Incapacitated and Speed 0", () => {
+  const s = field(), w = wolfIn(s);
+  fight(s);
+  hypnotic(s, w);
+  assert.ok(w.cond.charmed && w.cond.incapacitated);
+  assert.equal(speedOf(s, w), 0);
+  assert.equal(held(s, w.id).length, 2);
+});
+
+test("Hypnotic Pattern: a creature immune to Charmed is not Incapacitated and keeps its Speed", () => {
+  const s = field(), w = wolfIn(s, true), speed = w.speed;
+  fight(s);
+  const r = hypnotic(s, w);
+  assert.ok(!w.cond.charmed);
+  assert.ok(!w.cond.incapacitated, "Incapacitated only while Charmed");
+  assert.equal(held(s, w.id).length, 0);
+  assert.equal(speedOf(s, w), speed);
+  assert.ok(r.events.some((x) => x.type === "note" && /Immune to Charmed/i.test(x.text)));
+});
+
+test("Hypnotic Pattern: damage ends the Charmed, and the Incapacitated and Speed 0 go with it", () => {
+  const s = field(), w = wolfIn(s), speed = w.speed;
+  fight(s);
+  hypnotic(s, w);
+  assert.ok(w.cond.incapacitated);
+  ok(apply(s, { type: "setHp", actor: w.id, hp: w.hp - 1 }, DM));
+  assert.ok(!w.cond.charmed);
+  assert.ok(!w.cond.incapacitated);
+  assert.equal(held(s, w.id).length, 0);
+  assert.equal(speedOf(s, w), speed);
+});
+
+test("Hypnotic Pattern: the DM waking the creature (taking the Charmed off) takes the rest off, and a creature beside it keeps its own", () => {
+  const s = field(), w = wolfIn(s), w2 = wolfIn(s, false, { q: 2, r: 3 });
+  fight(s);
+  hypnotic(s, w);
+  assert.ok(w.cond.charmed && w2.cond.charmed, "both in the cube are caught");
+  ok(apply(s, { type: "condition", actor: w.id, condition: "charmed", on: false }, DM));
+  assert.ok(!w.cond.incapacitated);
+  assert.equal(held(s, w.id).length, 0);
+  assert.ok(w2.cond.charmed && w2.cond.incapacitated, "the other is still held");
+  assert.equal(speedOf(s, w2), 0);
+});
+
+test("Hypnotic Pattern: the spell ending takes everything off", () => {
+  const s = field(), w = wolfIn(s);
+  fight(s);
+  hypnotic(s, w);
+  const fx = effectsOf(s).find((x) => x.spell === "hypnotic-pattern");
+  ok(apply(s, { type: "endEffect", effect: fx.id }, DM));
+  assert.ok(!w.cond.charmed && !w.cond.incapacitated);
+  assert.equal(held(s, w.id).length, 0);
+});
+
+test("Modify Memory: the ordinary case, then an immune creature, then damage ending the spell", () => {
+  let s = field(), w = wolfIn(s);
+  fight(s);
+  memory(s, w);
+  assert.ok(w.cond.charmed && w.cond.incapacitated);
+  ok(apply(s, { type: "setHp", actor: w.id, hp: w.hp - 1 }, DM));
+  assert.ok(!w.cond.charmed && !w.cond.incapacitated);
+  assert.ok(!effectsOf(s).some((x) => x.spell === "modify-memory"), "the spell ends on damage");
+  s = field(); w = wolfIn(s, true);
+  fight(s);
+  memory(s, w);
+  assert.ok(!w.cond.charmed && !w.cond.incapacitated);
+});
+
+test("Irresistible Dance: the Disadvantage and Advantage hold only while Charmed", () => {
+  let s = field(), w = wolfIn(s);
+  fight(s);
+  dance(s, w);
+  assert.ok(w.cond.charmed);
+  assert.ok(dis(s, w, "save.dex") && dis(s, w, "attack.roll") && advAgainst(s, w));
+  assert.equal(held(s, w.id).length, 3);
+  ok(apply(s, { type: "condition", actor: w.id, condition: "charmed", on: false }, DM));
+  assert.ok(!dis(s, w, "save.dex") && !dis(s, w, "attack.roll") && !advAgainst(s, w));
+  s = field(); w = wolfIn(s, true);
+  fight(s);
+  dance(s, w);
+  assert.equal(held(s, w.id).length, 0);
+  assert.ok(!dis(s, w, "save.dex") && !dis(s, w, "attack.roll") && !advAgainst(s, w), "an immune creature gets none of it");
+});

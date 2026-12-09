@@ -227,7 +227,7 @@ export const spells3 = [
     time: "action", range: 120, components: ["s", "m"],
     duration: "1 minute", concentration: true, ritual: false,
     target: {"area": {"shape": "cube", "size": 30}},
-    effects: [{"save": "wis", "when": ["target.seesSource"], "onFail": [{"condition": "charmed"}, {"condition": "incapacitated"}, {"modifier": {"on": "speed", "op": "set", "value": 0}}]}],
+    effects: [{"save": "wis", "when": ["target.seesSource"], "onFail": [{"condition": "charmed", "ends": {"on": "damaged"}}, {"condition": "incapacitated", "whileCond": "charmed"}, {"modifier": {"on": "speed", "op": "set", "value": 0}, "whileCond": "charmed"}]}],
     roll: "save:wis",
     tier: "assist", checked: true,
     text: "A twisting pattern in a 30-foot cube: each creature that can see it makes a Wisdom save or is Charmed for up to a minute of Concentration, and while Charmed is Incapacitated with a Speed of 0. The engine lays out the cube; only a creature that can see the pattern is affected, which it cannot judge yet, so it hands each creature in the cube to the DM, who applies these to those that see it and ends the effect on a creature that takes damage or is shaken awake.",
