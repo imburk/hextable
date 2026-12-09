@@ -1871,7 +1871,12 @@ function castSpell(s, a, ctx, ev, item) {
       object = aimObject(s, e, sp.name, range, a.object, ctx, sp.orObject === 'disintegrate' ? 'disintegrate' : 'glyph');
     } else if (sp.aim === 'creature') {
       targets = creatures(s, toucher ?? e, sp.name, { range, harmful: sp.harmful, repeat: sp.repeat, within: sp.within, most, spell: true, dead: sp.dead === true }, a);
-    } else if (sp.aim === 'self') targets = [e];
+    } else if (sp.aim === 'self') {
+      targets = [e];
+      // Light (a `light` step with `object: true`, #1536): the cast may name a map object the caster touches, which then sheds the light in the caster's place (objectsteps.js `lightObject`).
+      // Checked now, before anything is spent, by what a player may name (`aimObject`: one answer for an object that is not there and one the party has not found).
+      if (a.object !== undefined && sp.def.effects.some((st) => st.light !== undefined && st.object === true)) object = aimObject(s, e, sp.name, range, a.object, ctx, 'light');
+    }
     else if (sp.aim === 'object') object = aimObject(s, e, sp.name, range, a.object, ctx);      // checked now, before anything is spent: one answer for an object that is not there and one the party does not know of
     else if (sp.aim === 'wall' && sp.def.effects.some((st) => ('cut' in st || 'meld' in st) && (st.ifChoice === undefined || st.ifChoice.includes(a.choice)))) wall = aimWall(s, e, sp.name, range, a.wall, ctx);      // checked now, before anything is spent: one answer for a wall that is not there and one the party does not know of (a shape that cuts nothing, Stone Shape's `other`, names no wall)
     // `target.creature.types` (Hold Person's Humanoid): a creature of another type is an invalid target. SRD 5.2.1, "Invalid Targets": "nothing
@@ -1994,7 +1999,9 @@ function castSpell(s, a, ctx, ev, item) {
     const zoneDef0 = sp.def.zone;
     // A lit sphere with no step that works on a creature (Daylight) catches nobody either: the light shows what stands in it, it does not find it (a hidden creature stays hidden).
     const lightOnly = !!sp.def.terrain?.light && sp.def.effects.every((x) => x.manual !== undefined || x.zones !== undefined);
-    if (!lightOnly && (!zoneDef0 || zoneDef0.atCast)) for (const t of targets) if (!(summoning && t === e)) reveal(s, t, ev);
+    // A spell of the caster's own that the cast put on a map object (Light, #1536) is aimed at its caster only in form, as a summon is: it does not show a caster the DM hid.
+    const onObject = !!object && sp.aim === 'self';
+    if (!lightOnly && !onObject && (!zoneDef0 || zoneDef0.atCast)) for (const t of targets) if (!(summoning && t === e)) reveal(s, t, ev);
 
     // What it does: run its effect steps.
     const st = item ? { dc: item.dc, attack: item.attack } : spellStats(e, s, sp.id), { steps, unscaled } = scaleSteps(sp.def, casterLevel, slot);

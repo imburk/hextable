@@ -700,6 +700,13 @@ export function modifier(s, t, mod_, ev, f, step = {}) {
   if (!holder) return false;
   // `baseAc` (Mage Armor, "a willing creature who isn't wearing armor"): put on only where the engine knows the creature wears no armour and how it
   // works its Armor Class out (a built character, `acBase`, not in a form). Any other creature is the DM's: it is told, and nothing is put on.
+  // A monster whose stat block's Armor Class already counts the spell (`inAc` on the block's casting trait: the SRD's Mage and Archmage, "Mage Armor (included in AC)"; #1536, docs/specs/rules-expansion.md,
+  // "Build notes: Light on an object and Mage Armor on a monster"): the spell is in effect on it as the block stands, so casting it changes nothing about the number. The DM alone is told (the
+  // table is not told what a creature's block counts). The SRD prints no Armor Class for the creature without the spell, so the engine holds none: that is the DM's if the spell is ever taken off it.
+  if (mod_.op === 'baseAc' && !holder.form && typeof holder.tpl === 'string' && typeof f.src.spell === 'string' && Object.hasOwn(CONTENT.monsters, holder.tpl) && (CONTENT.monsters[holder.tpl].traits ?? []).some((tr) => tr?.cast?.inAc?.includes(f.src.spell))) {
+    ev.push({ type: 'manual', actor: f.actor ?? holder.id, name: f.src.name, partial: true, text: `${holder.name}'s Armor Class already counts ${f.src.name} (its stat block says so), so the engine changed nothing: the number stands. The SRD gives no Armor Class for it without the spell, so if ${f.src.name} is dispelled or suppressed on it the DM sets the number.` });
+    return true;
+  }
   if (mod_.op === 'baseAc' && !(acBaseOf(holder) !== null && !holder.form && (holder.armour ?? 'none') === 'none')) {
     ev.push({ type: 'manual', actor: f.actor ?? holder.id, name: f.src.name, partial: true, waits: true, text: `${holder.name} ${holder.form ? 'is in a form' : (holder.armour ?? 'none') !== 'none' ? 'is wearing armor' : holder.sheet ? 'has a sheet the engine could not work its Armor Class out from' : 'is not a built character, so the engine does not know whether it wears armor or how its Armor Class is worked out'}. The engine did not change its Armor Class: the DM decides whether ${f.src.name} works and sets the number.` });
     return true;
