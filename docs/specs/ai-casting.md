@@ -625,6 +625,6 @@ A monster the AI plays from its actions keeps its distance with a Bonus Action t
   keep their distance; the teleport is weighed only against the monster's own attacks, and Dimension Door and the like are not chosen; where it lands is the farthest place
   out of reach, not the best for the next round.
 - **Tests.** `packages/server/test/twin-keep-distance.test.js`: a creature the DM hid somewhere irrelevant changes nothing players are sent; one on the place the Warden would land
-  on makes it land elsewhere, which players are sent (`todo`, "leak: see T305"). `ai-keep-distance.test.js` (both grids): the Warden beside a fighter casts Misty Step first, ends out of reach and makes four ranged Arcane Bursts, with no
+  on makes it land elsewhere, which players are sent (`todo`, "leak: #1546 (T305 (1))"). `ai-keep-distance.test.js` (both grids): the Warden beside a fighter casts Misty Step first, ends out of reach and makes four ranged Arcane Bursts, with no
   move and no Opportunity Attack; the last use; no use left, a melee-only part and a foe not in reach each play as with no Misty Step; the same choice on a copy; a fight
   played on every side with nothing refused. `ai-monster-casting.test.js`, `ai-casting*.test.js`, the replays and `dragons.test.js` pass unchanged.

@@ -72,7 +72,7 @@ test("a hidden creature somewhere irrelevant: the Warden teleports as it would, 
   assert.ok(!sent.some((a) => a.type === "move"), "and did not walk");
 });
 
-test("a hidden creature on the place the Warden would land: the Warden still teleports, to a place the engine allows", { todo: "leak: see T305" }, () => {
+test("a hidden creature on the place the Warden would land: the Warden still teleports, to a place the engine allows", { todo: "leak: #1546 (T305 (1))" }, () => {
   const sent = run("landing");
   assert.equal(sent[0].spell, "misty-step", "the hidden case happened: it still teleported");
 });
