@@ -1010,7 +1010,7 @@ What was settled while building `content/reader.js`:
   condition's ending is kept only if the spell makes a lasting effect (an instant one makes one only for a step that
   ends on a turn or a save, so `ends: { on: "damaged" }` alone is dropped); `set`, `reveal` of an object, `resource`
   and a `counter` outside a reaction to a cast go to the DM; a step `when` tag the judge has no test for
-  (`long.range`, `target.seesSource`) asks the DM each time, and a modifier that needs one never applies.
+  (`long.range`; `target.seesSource` is judged since #1566) asks the DM each time, and a modifier that needs one never applies.
 - **Shape of the answer.** `{ kind, title, tier, lines, doesNot, numbers, text, problems, hash }`. Decision 6 named
   the first six and `hash`; `text` is the author's description, capped and on its own; `problems` is what the reader
   could not read (wrong types, unknown keys, too big). It is empty for every SRD spell. Nested steps are indented two
