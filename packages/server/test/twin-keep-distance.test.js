@@ -56,7 +56,7 @@ function run(where) {
   }, {
     at: 2,
     hide: (w) => {
-      const at = where === "landing" ? landing(w) : { q: -4, r: 8 };
+      const at = where === "landing" ? landing(w) : { q: -3, r: 3 };      // within the teleport's 30 feet of the Warden, and nowhere near the place it picks
       goblin(w);
       Object.assign(byName(w, "Lurker"), { pos: { q: at.q, r: at.r, z: 0 }, hidden: true });
       assert.ok(unknown(w.state, byName(w, "Lurker")), "the party does not know of it");

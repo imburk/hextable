@@ -7,6 +7,7 @@ import { test } from "node:test";
 import { aiStep } from "../src/ai.js";
 import { apply, current } from "../src/engine.js";
 import { apart } from "../src/space.js";
+import { unknown } from "../src/vision.js";
 import { newGame } from "../src/scenario.js";
 
 const DM = { role: "dm", userId: "dm" };
@@ -96,6 +97,24 @@ for (const grid of GRIDS) {
     assert.deepEqual(sent.filter((a) => a.type === "cast"), []);
     assert.deepEqual(attacks(sent), Array(4).fill("arcane-burst"));
     assert.equal(nearest(s, id), 1);
+  });
+
+  test(`${grid}: a creature the party does not know of on the place it would pick: the cast it names is accepted, and it lands out of reach elsewhere`, () => {
+    const { s, id } = field(grid, [{ q: 1, r: 2 }]);
+    const first = aiStep(s, id);
+    assert.equal(first.type, "cast");
+    ok(apply(s, { type: "spawn", monster: "goblin-warrior", at: { q: first.hex.q, r: first.hex.r }, name: "Lurker" }, DM));
+    const lurker = Object.values(s.entities).find((e) => e.name === "Lurker");
+    lurker.hidden = true;
+    assert.ok(unknown(s, lurker), "the party does not know of it");
+    assert.deepEqual([lurker.pos.q, lurker.pos.r], [first.hex.q, first.hex.r], "it stands where the Warden would have landed");
+    const again = aiStep(s, id);
+    assert.equal(again.type, "cast", "it casts, it does not end its turn");
+    assert.notDeepEqual(again.hex, first.hex, "and not onto the creature");
+    ok(apply(s, again, DM));
+    const { sent } = turn(s, id);
+    assert.deepEqual(sent.filter((a) => a.type === "cast"), [], "nothing else refused or cast");
+    assert.ok(nearest(s, id) > 1, "out of the fighter's reach");
   });
 
   test(`${grid}: a foe not in reach: no teleport for nothing (it plays as with no Misty Step at all)`, () => {
