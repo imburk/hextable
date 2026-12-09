@@ -308,7 +308,7 @@ Not cast by the AI (the DM casts them by hand from the character's sheet, as now
 - rituals and spells longer than a Bonus Action; anything outside a fight;
 - Metamagic, Empowered Evocation, Overchannel, Repelling Blast, a familiar delivering a touch (`deliver`), a cast
   through a feature (`via`: Divine Intervention, Magic Initiate) or from an item (`use`);
-- a pack monster's `Spellcasting` trait: the DM casts from it by hand (stage 1 of DEBT M6, "Monster spellcasting (M6), stage 1" below); the AI choosing to cast from it is M6's stage 3.
+- a pack monster's `Spellcasting` trait: the DM casts from it by hand (stage 1 of DEBT M6, "Monster spellcasting (M6), stage 1" below); since M6's stage 3 (#1534, "Build notes: M6 stage 3" below) the AI casts from it the damage and healing spells of Decision 3, and the rest of this list holds for it too.
 
 None of these is approximated: the AI does not cast them, so there is nothing to hand over. What a spell the AI
 does cast cannot apply by itself, the engine hands to the DM with its `manual` events, as for a player.
@@ -526,7 +526,8 @@ Material components has them"). The AI choosing to cast (stage 3) and the DM scr
   'none'` stays for Wild Companion; a group has no key for "no Material components" yet, since the one monster entered does not need it.
 - **What the engine cannot do stays the DM's.** Mage Armor ("included in AC") cast on a monster is a `manual` event and changes nothing (rolls.js: a
   creature with no worked-out base AC). A spell longer than a turn is refused in a fight (DEBT M13). The Reaction spells start at `never`: the DM
-  sets the Warden's instruction for Shield and Counterspell (`reactions`), as for any creature, until stage 3 lets the AI choose.
+  sets the Warden's instruction for Shield and Counterspell (`reactions`), as for any creature, until stage 3 lets the AI choose. (Since stage 3, #1534,
+  Shield starts at `miss`; Counterspell is still `never`: "Build notes: M6 stage 3".)
 
 ### Build notes (#1519)
 
@@ -545,3 +546,49 @@ Material components has them"). The AI choosing to cast (stage 3) and the DM scr
 - Not done: the other 48 SRD monsters with Spellcasting (a content job; the shape fits most: the dragons' "level N version" is `level`, the hag's
   "self only" is `self`; it does not fit a restriction such as Shapechange "beast or humanoid only" or Disguise Self "24-hour duration", which stay
   text, nor the dragons' Multiattack swap of an attack for a use of Spellcasting, M1), the DM screen (stage 2) and the AI (stage 3).
+
+## Build notes: M6 stage 3 (#1534)
+
+The AI chooses to cast from a pack monster's stat block (DEBT M6, stage 3; T273 (4)). Built to Decisions 3 to 5 as they stand, with a line's uses in place of
+slots; what was settled in building follows. None of it changes a decision for a built character, whose play is as before.
+
+- **Who.** A creature made from a pack monster (not a character), as the engine's `blockVia` (`engine/casting.js`) reads one, with a line of its stat block
+  (`blockLines` in `ai.js`: a feature with `freeCast.spells`, at will or with a use left; not one cast only on itself, `self`). `withActions` asks `casterStep`
+  after its areas that catch two or more (a breath on two or more is taken first, as before) and before its Multiattack; `casterStep` returns null when no
+  spell wins, and `withActions` plays on exactly as it did. A monster with no such line is never asked: every recorded fight replays byte for byte
+  (`ai-casting-replay.test.js`, `companions-brain-replay.test.js`: the valley's monsters have none), and a Warden whose uses are all spent chooses what a
+  Warden with no Spellcasting chooses (`ai-monster-casting.test.js`).
+- **Candidates.** Each spell of each line, through Decision 3's filter (`castShape`) unchanged, cast through the line (`via`, never a slot) at the line's
+  level (`freeCast.level`, else the spell's own), which stands in for the slot in the score (`scaleSteps`, `targetCount`) and in the order of step 3.
+  The filter now lets a `remains` step through (what a kill leaves: Cone of Cold's frozen statue), which changes no score: Cone of Cold joins the list,
+  30 damage spells and 4 healing spells on the pack (`ai-casting.test.js`); no pregenerated hero knows it.
+- **Uses are the cost.** A line at will is free, as a cantrip is (the Lich's Fireball, the Night Hag's Magic Missile). A line so many a day is paid, as a
+  slot is: amendment 1's rule decides (at least twice the best free option, and a hard fight or two foes caught), and of those that qualify the lowest
+  level within a quarter of the best. A line that also casts a healing spell keeps its last use for step 1, as the slot kept back. One slot a turn
+  (`flags.slot`) is not a line's: no slot is spent.
+- **What the actions are worth** (`actionsScore`), the "best free option" a spell is weighed against for a monster: its Multiattack (for each list, the sum
+  of each entry's best part times its count) or its best single attack aimed at a creature, each part at `worth` of its own steps with the flat
+  factors of Decision 4 (no Armor Class, no save bonus), a ranged part at Disadvantage with an enemy beside it; a part counts where it reaches a foe now,
+  or for a melee part where a step would put it beside one. For the Archmage that is four Arcane Bursts, 4 x 0.65 x 27 = 70.2: Cone of Cold at level 9
+  (12d8, 40.5 a creature) is cast at four foes and not three; Lightning Bolt at level 7 (12d6, 31.5) at five and not four. The Mage's Fireball (level 4,
+  two a day) and the Lich's at-will Fireball (level 5) are cast at foes bunched together. That is the rule as written; the owner may find it too thrifty
+  for a monster (question below).
+- **A cantrip out of reach** moves the caster to cast it, as for a hero, when that beats its actions; a monster never ends its turn for want of a place to
+  cast from (it plays on from its actions).
+- **Reactions.** A Reaction spell a pack monster holds only through a line of its stat block (the Archmage's Protective Magic) starts at `miss` when it
+  adds to Armor Class (Shield: a use is spent only on a hit it turns into a miss, and on a Magic Missile aimed at it, which Shield blocks), as Parry
+  does; anything else (Counterspell) stays `never`, the DM's to set (`reactions.js`, `reactionsOf`). `always` would spend the pool of three that
+  Counterspell shares with Shield on the first cantrip cast within 60 feet, and no instruction says "a spell of level 1 or more" (T295 (2)). A hero's
+  defaults are unchanged.
+- **Misty Step is not cast** (T295 (1)): a monster with a melee part in its Multiattack walks to melee before it (`closeIn`), so a Bonus Action teleport
+  out of reach would be walked back at once; AC1's order of a turn does not allow it cleanly.
+- **What stays the DM's** is what stays the DM's for a hero (Decision 8, "What stays the DM's"): the Archmage's Fly, Invisibility, Mind Blank, Mage Armor,
+  Detect Thoughts and the rest of its at-will list are never cast by the AI, so a monster whose best move is one of them plays as before.
+- **Hidden information.** The monster reads what a foe reads (`there`, #1468): its choice is made without the creatures the party does not know of. A
+  Warden the party does not know of that casts at creatures out of the party's sight sends players nothing (`twin-monster-cast.test.js`: against a
+  goblin the party does not know of in its place in the order, whose turns the DM ends; and a dead Warden against none).
+- **Tests.** `ai-monster-casting.test.js` (both grids: Cone of Cold at four, a use kept at two and with Lightning Bolt at four, Lightning Bolt at five,
+  the Lich's at-will Fireball and no Fireball at one, the spent Warden as one with no Spellcasting, a fight played on every side with nothing refused,
+  Shield on a hit it turns and not on one it cannot); `ai-casting.test.js` (the list, 30 and 4); `twin-monster-cast.test.js`.
+- **Question for the owner.** A use a day is spent by the slot rule, twice the best free option: an Archmage casts Cone of Cold at four foes, not at
+  three. The alternative is to weigh a line's use at less than a slot (a monster's day is one fight), say once its free option.
