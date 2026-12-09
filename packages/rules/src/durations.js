@@ -239,6 +239,9 @@ export const holds = (s, e) => effectsOf(s).some((fx) => fx.id === e.bond?.fx &&
 // taken for spent (`spent`): the spell goes on, and a zone that `hold`s may hold another creature. Everything of other creatures stays.
 export function release(s, ev, fx, id) {
   if (!effectsOf(s).includes(fx)) return;
+  // A hold a map object laid (`fx.object`, a Falling Net's: engine/rolls.js `objectHold`) is for its creature alone and keeps no area: once its creature is out of the game it has nothing to hold, and is dropped as `letGo` drops an effect it leaves
+  // with nothing (T309 (1)). Ended whole, parts and all, so that the event still names the creature it was on (view-events.js tells it only where the party knew of it).
+  if (fx.object !== undefined && !fx.zone && !fx.terrain && fx.parts.every((p) => p.ended || p.target === id)) return endEffect(s, ev, fx, 'nothing is left of it');
   for (const p of fx.parts) if (p.target === id) endPart(s, ev, fx, p);
   fx.parts = fx.parts.filter((p) => p.target !== id);
 }
