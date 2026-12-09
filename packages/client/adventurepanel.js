@@ -160,7 +160,7 @@ export function clockAdvice(s, mod) {
 export const clockText = (m) => `${String(Math.floor(m / 60) % 24).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
 
 // ---------- the panel ----------
-export function initAdventurePanel({ mount, state, isDM, act, busy = () => false, toast = () => {}, transport = () => null, monsters = {}, focus = () => {} }) {
+export function initAdventurePanel({ mount, state, isDM, act, busy = () => false, toast = () => {}, transport = () => null, monsters = () => ({}), focus = () => {} }) {
   const copies = new Map();            // alias -> { hash, manifest, data }
   const ui = { picked: null, editing: new Set(), closed: new Set() };
   const loading = new Set();
@@ -266,8 +266,8 @@ export function initAdventurePanel({ mount, state, isDM, act, busy = () => false
     const noteLi = (n) => item(alias, 'notes', n, { title: n.title ?? n.id, inner: `${aloudBox(n.readAloud)}${dmNote(n.dm)}`, buttons: n.readAloud ? `${btn('Read aloud', `data-do="aloud"`)}${btn('Show as handout', `data-do="notehandout"`, 'quiet')}` : '' });
     out.push(open('here', 'Here', `${inPlay ? '' : `<p class="note">The party is not on a map of ${esc(r.title)}.</p>`}<ol class="ap-list">${[...g.here, ...g.map].map(noteLi).join('') || '<li class="note">No notes for the map in play.</li>'}</ol>${g.elsewhere.length ? `<details class="ap-more"><summary>Notes for other places</summary><ol class="ap-list">${g.elsewhere.map(noteLi).join('')}</ol></details>` : ''}`, g.here.length || undefined));
     out.push(open('encounters', 'Encounters', `<ol class="ap-list">${encs.map((e) => {
-      const st = encounterState(S, alias, e.id), xp = encounterXp(e, monsters);
-      return item(alias, 'encounters', e, { title: e.name ?? e.id, meta: chip(st.status, `ap-${st.status.replace(' ', '-')}`), inner: `<p class="note">${esc(creatureWords(e, monsters))}${xp ? ` · ${xp} XP` : ''} · staged ${esc(STAGE_WORDS[e.stage] ?? 'when you stage it')}</p>${dmNote(e.tactics)}`,
+      const st = encounterState(S, alias, e.id), xp = encounterXp(e, monsters());
+      return item(alias, 'encounters', e, { title: e.name ?? e.id, meta: chip(st.status, `ap-${st.status.replace(' ', '-')}`), inner: `<p class="note">${esc(creatureWords(e, monsters()))}${xp ? ` · ${xp} XP` : ''} · staged ${esc(STAGE_WORDS[e.stage] ?? 'when you stage it')}</p>${dmNote(e.tactics)}`,
         buttons: `${btn(st.times ? 'Stage again' : 'Stage', `data-do="stage" data-again="${st.times ? 1 : 0}"`)}${st.alive ? btn('Go to', `data-do="goto" data-id="${esc(st.ids[0])}"`, 'quiet') : ''}` });
     }).join('') || none}</ol>`, encs.length));
     out.push(open('scenes', 'Scenes', `<ol class="ap-list">${scenes.map((sc) => {
