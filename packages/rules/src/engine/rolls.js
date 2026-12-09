@@ -614,14 +614,26 @@ export function letGo(s, ev, t, c, why, endEmpty = true) {
   if (endEmpty) for (const x of touched) if (!x.zone && !x.terrain && effectsOf(s).includes(x) && x.parts.every((p) => p.ended)) endEffect(s, ev, x, why);
 }
 
+// A condition laid by a step of a map object that names an `escape` ({ skill, ends, helpers? }: a Falling Net's Restrained, #1552, DEBT T307 (5)) is held as a spell's hold is, by a lasting effect of its own for the
+// creature (`kidFx`, the object's name, no end of its own, no caster): its part keeps the `escape`, the effect the DC the object's step ran with (`escapeDc`, the object's `dc.save`) and the object (`object`, with the
+// map's id: the hold is read there only). The `escape` action (engine/features.js) rolls the check, a creature within reach may roll it (`helpers: 'reach'`), `breakFree` ends it, and `settleHolds` (grapples.js)
+// ends it when the object is broken. Needs a DC to roll against: with none (a step run with no DC) the condition is the DM's, as before.
+const objectHeld = (f, step) => f?.src.object !== undefined && !f.src.fx && !f.src.child && Number.isFinite(f.src.dc) && step?.escape !== null && typeof step?.escape === 'object' && !Array.isArray(step.escape);
+function objectHold(s, t, f, step, ev) {
+  const fx = kidFx(s, t, f, ev, `${t.id}|object:${f.src.object}`, { name: f.src.name, source: null, duration: 'until dispelled' });
+  fx.object = f.src.object; fx.map = s.map?.id ?? null; fx.escapeDc = f.src.dc;
+  return fx;
+}
+const objectEscape = (f, step) => (objectHeld(f, step) ? { escape: { skill: step.escape.skill, ends: step.escape.ends, ...(step.escape.helpers ? { helpers: step.escape.helpers } : {}) } } : {});
+
 // A creature that has the condition already is held by one more lasting effect: the effect gets its part (its own ending, DC and turn), with no second `cond` event. A part that names no ending
 // of its own shortens nothing; an effect already holding it on this creature adds nothing.
 function alsoHeld(s, t, id, ev, f, step) {
-  const held = step?.ends?.after && f ? timedKid(s, t, f, ev, step.ends.after) : f?.src.child ? kid(s, t, f, ev) : effectsOf(s).find((x) => x.id === f.src.fx);
+  const held = step?.ends?.after && f ? timedKid(s, t, f, ev, step.ends.after) : f?.src.child ? kid(s, t, f, ev) : objectHeld(f, step) ? objectHold(s, t, f, step, ev) : effectsOf(s).find((x) => x.id === f.src.fx);
   const end = ending(s, step, f, ev, t);
   if (!held || (held.bound && !held.kid && step && (!step.ends || (end.told && !end.part.ends)))) return;
   if (held.parts.some((p) => p.target === t.id && p.cond === id && !p.ended)) return;
-  held.parts.push({ target: t.id, cond: id, ...end.part, ...(step?.whileIn === true ? { whileIn: true } : {}) });
+  held.parts.push({ target: t.id, cond: id, ...end.part, ...objectEscape(f, step), ...(step?.whileIn === true ? { whileIn: true } : {}) });
 }
 
 // Put a condition on a creature. What the condition does is data (content/srd52/conditions.js).
@@ -634,7 +646,7 @@ export function condition(s, t, id, ev, f = null, step = null, level = undefined
   if (!up(t) || t.melded?.gone === true) return;      // not a creature sent home for good this action (`banish` with `forever`): it is already on its way out of the game
   // Already has it: a step tied to a lasting effect still gives that effect its part (a second holder, T158 (5)); `t.cond[id]` stays as it is, so the first holder is the one it names until
   // that ends (durations.js `endPart` then points it at the next). Exhaustion (levels) and Grappled (a hold) are not held this way.
-  if (t.cond[id]) return id === 'exhaustion' || id === 'grappled' || !f || !(f.src.fx || f.src.child || step?.ends?.after) ? undefined : alsoHeld(s, t, id, ev, f, step);
+  if (t.cond[id]) return id === 'exhaustion' || id === 'grappled' || !f || !(f.src.fx || f.src.child || step?.ends?.after || objectHeld(f, step)) ? undefined : alsoHeld(s, t, id, ev, f, step);
   const giver = f?.actor !== undefined ? s.entities[f.actor] : undefined;
   if (immuneTo(s, t, id, giver, f?.src?.spell !== undefined)) {
     // Magic Circle (modifiers.js `wardName`): said with its name, and carrying the giver as `actor`, so the players are told nothing of a giver they cannot see (view.js drops an event whose actor is hidden).
@@ -644,12 +656,12 @@ export function condition(s, t, id, ev, f = null, step = null, level = undefined
   // An instant spell's effect that exists only to hold the endings of its other steps (`bound`) cannot end a condition
   // whose step names no ending: tied to it, the condition would never end and no one would say so. It is kept off the
   // effect instead, and the DM is told below that nothing ends it (T32).
-  const held = step?.ends?.after && f ? timedKid(s, t, f, ev, step.ends.after) : f?.src.child ? kid(s, t, f, ev) : f?.src.fx ? effectsOf(s).find((x) => x.id === f.src.fx) : null;
+  const held = step?.ends?.after && f ? timedKid(s, t, f, ev, step.ends.after) : f?.src.child ? kid(s, t, f, ev) : f?.src.fx ? effectsOf(s).find((x) => x.id === f.src.fx) : objectHeld(f, step) ? objectHold(s, t, f, step, ev) : null;
   // The ending of a step is judged first: a repeated save with no DC is not an ending the engine can run (the DM is told here).
   const end = ending(s, step, f, ev, t);
   const fx = held && !(held.bound && !held.kid && step && (!step.ends || (end.told && !end.part.ends))) ? held : null;
   t.cond[id] = { ...(f ? { source: f.actor } : {}), ...(level ? { level } : {}), ...(fx ? { effect: fx.id } : {}) };
-  if (fx) fx.parts.push({ target: t.id, cond: id, ...end.part, ...(step?.whileIn === true ? { whileIn: true } : {}) });
+  if (fx) fx.parts.push({ target: t.id, cond: id, ...end.part, ...objectEscape(f, step), ...(step?.whileIn === true ? { whileIn: true } : {}) });
   ev.push({ type: 'cond', id: t.id, cond: id });
   const def = conditionDef(id), name = conditionName(id);
   const rest = def?.also && !ended ? ` The engine applies what it can; the DM applies the rest: ${def.also}` : '';

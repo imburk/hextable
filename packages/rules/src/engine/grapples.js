@@ -1,6 +1,7 @@
 // Grapples and holds: starting one, a condition that lasts only as long as it, and ending it.
 import { CONTENT } from '../content/index.js';
-import { nextHolder, passOn } from '../durations.js';
+import { effectsOf, endEffect, nextHolder, passOn } from '../durations.js';
+import { objectDef } from '../walls.js';
 import { apart, FT } from '../space.js';
 import { conditionName, incapacitated } from '../modifiers.js';
 import { up } from './shared.js';
@@ -70,11 +71,22 @@ function holdNote(s, g, t, h, ev) {
   const what = ev.some((x) => x.type === 'moved' && x.id === g.id && x.teleport) ? `${g.name} teleported away from ${t.name}` : `${g.name} and ${t.name} are now more than ${h.range} ft apart`;
   ev.push({ type: 'note', id: t.id, text: `${what}, so the grapple ended` });
 }
+// A hold a map object laid (a Falling Net's Restrained, `escape` on the object's step: engine/rolls.js `objectHold`, #1552) ends when the object is broken: it is in the state its definition `breaks` into (at 0 Hit Points,
+// or the DM broke it) and the creature in it is freed, the effect ending as one whose creature broke free does. Judged on the map the hold was laid on: with another place in play, or the object gone from the map (the DM
+// took the placed object away: that is not the Net destroyed), the hold stands and the creature escapes by the check. Told to the table as the condition ending is (`condEnd`, `effectEnd`).
+function freeFromBroken(s, ev) {
+  for (const fx of [...effectsOf(s)]) {
+    if (fx.object === undefined || fx.map !== (s.map?.id ?? null)) continue;
+    const o = (s.map?.objects ?? []).find((x) => x.id === fx.object), broken = o ? objectDef(o)?.breaks : undefined;
+    if (o && broken !== undefined && o.state === broken) endEffect(s, ev, fx, `${fx.name} was destroyed`);
+  }
+}
 // After every action (engine.js, apply, beside settleBonds): every hold whose grappler is gone from the map, is dead, down or
 // Incapacitated (any condition that includes it), or is farther from the held creature than the hold's range, ends (SRD
 // "Grappling", Ending a Grapple). A pass after the action cannot miss a way of moving (a push, a teleport, a fall). A condition
 // tied to a hold that is no longer there (the DM took the Grappled condition off) ends too. In the order the creatures are kept.
 export function settleHolds(s, ev) {
+  freeFromBroken(s, ev);
   for (const t of Object.values(s.entities)) {
     for (const h of [...(t.cond?.grappled?.holds ?? [])]) {
       const g = Object.hasOwn(s.entities, h.by) ? s.entities[h.by] : null;
