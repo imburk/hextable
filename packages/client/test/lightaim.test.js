@@ -98,7 +98,7 @@ test('a tap on the map names an offered object (objectaim.js objectAt); the word
   const offers = lightObjects(s, e, LIGHT);
   assert.equal(objectAt(s, offers, at(1)), 'a');
   assert.equal(objectAt(s, offers, at(4)), null);
-  assert.match(lightWords('Light', offers, null), /on yourself.*the lit object/);
-  assert.match(lightWords('Light', [...offers, { ...offers[0], id: 'z' }], null), /one of the lit objects/);
-  assert.match(lightWords('Light', offers, 'a'), /on the chest \(locked, 5 ft\)/);
+  assert.match(lightWords('Light', offers, null), /on yourself.*the lit object to light it instead/);
+  assert.match(lightWords('Light', [...offers, { ...offers[0], id: 'z' }], null), /a lit object to light it instead/);
+  assert.match(lightWords('Light', offers, 'a'), /on the chest \(locked, 5 ft\)\. Tap it again for yourself/);
 });

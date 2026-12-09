@@ -36,6 +36,6 @@ export const lightArg = (offers, chosen) => { const p = lightPick(offers, chosen
 
 export const lightWords = (name, offers, chosen) => {
   const c = offers.find((o) => o.id === chosen);
-  if (c) return `${name}: on the ${c.name.toLowerCase()} (${c.state}, ${c.feet} ft). Tap another, or yourself in the list, then the die`;
-  return `${name}: on yourself. Tap ${offers.length === 1 ? 'the lit object' : 'one of the lit objects'} to put it there instead, then the die`;
+  if (c) return `${name}: on the ${c.name.toLowerCase()} (${c.state}, ${c.feet} ft). Tap it again for yourself, then the die`;
+  return `${name}: on yourself. Tap ${offers.length === 1 ? 'the lit object' : 'a lit object'} to light it instead, then the die`;
 };
