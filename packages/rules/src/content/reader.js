@@ -3999,12 +3999,13 @@ export const OBJECT_FIELDS = {
 };
 export const STATE_FIELDS = ['name', 'blocks', 'hidden', 'light'];
 export const LIGHT_FIELDS = ['bright', 'dim'];
-export const USE_FIELDS = ['id', 'name', 'from', 'to', 'time', 'key', 'check', 'effects'];
+export const USE_FIELDS = ['id', 'name', 'from', 'to', 'time', 'key', 'check', 'cost', 'effects'];
+export const COST_FIELDS = ['item', 'bundle'];
 export const CHECK_FIELDS = ['ability', 'skill', 'tool', 'dc'];
 export const TRIGGER_FIELDS = ['on', 'from', 'to', 'feet', 'who', 'area', 'cone', 'calm', 'effects'];
 export const RESET_FIELDS = ['from', 'to', 'times'];
 export const OBJECT_DC_FIELDS = ['save', 'find'];
-export const FIND_FIELDS = ['to'];
+export const FIND_FIELDS = ['to', 'action', 'skill', 'feet', 'note'];
 export const WEAPON_CATEGORY_WORDS = { simple: 'a simple', martial: 'a martial' };
 export const WEAPON_KIND_WORDS = { melee: 'melee', ranged: 'ranged' };
 export const ARMOUR_CATEGORY_WORDS = { light: 'light armor', medium: 'medium armor', heavy: 'heavy armor', shield: 'a Shield' };
@@ -4333,6 +4334,7 @@ class ObjectReading extends Reading {
       else if (u.key) this.line('It needs the key: the DM names a key on the object where it is placed, and the user must carry a gear item of that name. With none named, the engine refuses it ("it has no lock").', 1);
     }
     if (u.check !== undefined) this.check(u.check, at);
+    if (u.cost !== undefined) this.cost(u.cost, at);
     if (u.to !== undefined && this.states.includes(u.to)) {
       const mv = this.def.kind === 'thing' && isObj(this.def.states[u.to]) && Array.isArray(this.def.states[u.to].blocks) && this.def.states[u.to].blocks.includes('move');
       this.line(`Then it goes to ${this.stateWord(u.to)}${mv ? ', and the engine refuses the whole use while a creature stands in its hex, since it would then block movement' : ''}. Whatever the DM linked it to goes to its own state too.`, 1);
@@ -4343,6 +4345,16 @@ class ObjectReading extends Reading {
       this.stepsFor(u.effects, `${at}.effects`, 'the user', 2);
     }
     if (u.to === undefined && u.effects === undefined) this.bad(`${at} goes to a state or has steps.`);
+  }
+  // An item a use needs and spends (#1540). A creature's gear is names with no count, so a count is read from the name.
+  cost(c, at) {
+    if (!isObj(c)) return this.bad(`${at}.cost is not { item, bundle? }.`);
+    this.odd(c, COST_FIELDS, `The cost of ${at}`);
+    if (typeof c.item !== 'string' || !c.item.trim()) return this.bad(`${at}.cost.item is not the name of an item.`);
+    if (c.bundle !== undefined && !(isInt(c.bundle) && c.bundle >= 2)) this.bad(`${at}.cost.bundle is not a whole number of 2 or more.`);
+    const bundle = isInt(c.bundle) && c.bundle >= 2 ? c.bundle : null;
+    if (bundle) this.num(`${at}.cost.bundle`, bundle, 'items');
+    this.line(`The user must have ${/^[aeiou]/i.test(c.item) ? 'an' : 'a'} ${qt(c.item, 40)} in its gear, or the engine refuses it before anything changes, and one is spent when the use takes effect (a failed check keeps it), told as a gear event. A name with a count counts as that many ("${c.item}s (10)", "10 ${c.item}s": ten)${bundle ? `, and a bare plural name ("${c.item}s") as a bundle of ${bundle}` : ''}; a bare "${c.item}" is one. Anything the DM judges to be a similar object is the DM's: the DM sets the object's state, or gives the creature one.`, 1);
   }
   check(c, at) {
     if (!isObj(c)) return this.bad(`${at}.check is not a check.`);
@@ -4408,7 +4420,16 @@ class ObjectReading extends Reading {
     this.odd(f, FIND_FIELDS, 'The find');
     if (!hid.length) this.bad('`find` is for something with a hidden state.');
     if (typeof f.to !== 'string' || !this.states.includes(f.to)) return this.bad('`find.to` is not one of its states.');
-    this.line(`When it is found it goes to ${this.stateWord(f.to)}. A creature finds it with the Search action (a Perception check against the find DC, from within 15 feet, with nothing solid between) or, when the table's passive-find setting allows, in passing (its passive Perception against the find DC, within 10 feet; the setting "all" for anything hidden, "traps" only for one with a trigger that has steps). The DM can find it for them.`);
+    const extra = ['action', 'skill', 'feet', 'note'].some((k) => f[k] !== undefined);
+    if (!extra) return this.line(`When it is found it goes to ${this.stateWord(f.to)}. A creature finds it with the Search action (a Perception check against the find DC, from within 15 feet, with nothing solid between) or, when the table's passive-find setting allows, in passing (its passive Perception against the find DC, within 10 feet; the setting "all" for anything hidden, "traps" only for one with a trigger that has steps). The DM can find it for them.`);
+    // #1540: what it is found with.
+    if (f.action !== undefined && f.action !== 'search' && f.action !== 'study') this.bad('`find.action` is search or study.');
+    const study = f.action === 'study', skill = study ? 'investigation' : 'perception';
+    if (f.skill !== undefined && f.skill !== skill) this.bad(`\`find.skill\` is ${skill}: the one check ${study ? 'a Study' : 'a Search'} rolls.`);
+    if (f.feet !== undefined) { if (isInt(f.feet) && f.feet >= 5) this.num('find.feet', f.feet, 'feet'); else this.bad('`find.feet` is not feet.'); }
+    const feet = isInt(f.feet) && f.feet >= 5 ? f.feet : study ? 5 : 15;
+    this.line(`When it is found it goes to ${this.stateWord(f.to)}. A creature finds it with ${study ? `the Study action (an Intelligence (Investigation) check against the find DC, from within ${feet} feet, with nothing solid between; the Search action does not find it, and neither does a creature's passive score in passing)` : `the Search action (a Perception check against the find DC, from within ${feet} feet, with nothing solid between) or, when the table's passive-find setting allows, in passing (its passive Perception against the find DC, within ${Math.min(feet, 10)} feet; the setting "all" for anything hidden, "traps" only for one with a trigger that has steps)`}. The DM can find it for them.`);
+    if (f.note !== undefined) { if (typeof f.note !== 'string' || !f.note.trim()) this.bad('`find.note` is not text.'); else { this.line('When it is found, the DM alone is told what the engine leaves to them there.', 1); this.dm(`When it is found: ${qt(f.note, 200)}`); } }
   }
   fDc() {
     const dc = this.def.dc;
