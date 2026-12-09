@@ -231,3 +231,72 @@ test("a spell's own escape is as it was (a known creature still rolls); a refusa
   no(s, { type: "escape", actor: "fighter", from: "rogue" }, PAT);
   no(s, { type: "escape", actor: "rogue", of: "fighter", skill: "acrobatics" }, DM, /Strength \(Athletics\)/);
 });
+
+// T309 (1): a hold a net laid is for its creature alone; once the DM takes the creature out of the game the effect has nothing to hold and is dropped, not left in `effects` with no live part.
+test("a held creature the DM removes from the game takes its net's hold with it: the effect is dropped, and the table is told of it only if it knew the creature", () => {
+  const { s } = caught();
+  const fx = heldBy(s, "fighter");
+  assert.ok(fx, "the fighter is held");
+  const r = ok(apply(s, { type: "remove", actor: "fighter" }, DM));
+  assert.equal(effectsOf(s).includes(fx), false, "the hold is gone from the state");
+  assert.equal(effectsOf(s).some((x) => x.object !== undefined), false, "no net's hold is left");
+  assert.deepEqual(of(r, "effectEnd").map((e) => [e.fx, e.targets, e.why]), [[fx.id, ["fighter"], "nothing is left of it"]], "told with the creature it was on");
+  assert.ok(viewEvents(r.events, s, PAT).every((e) => e.type !== "effectEnd" || e.fx === fx.id), "a known creature's hold ending reads as any other");
+  // One the party does not know of: the same, and the table is sent nothing of it.
+  const s0 = hall([net("n", 0, 0, { state: "hidden" })]);
+  ok(apply(s0, { type: "spawn", monster: "goblin-warrior", at: { q: 1, r: 0 }, name: "Lurker", hidden: true }, DM));
+  const lurker = Object.values(s0.entities).find((e) => e.name === "Lurker");
+  lurker.abil.dex = 1;
+  const { s: u } = withDice(s0, (c) => trip(c, lurker.id), (res) => of(res, "save")[0]?.success === false);
+  assert.ok(heldBy(u, lurker.id), "the unseen creature is held");
+  const before = JSON.stringify(view(u, PAT));
+  const rr = ok(apply(u, { type: "remove", actor: lurker.id }, DM));
+  assert.equal(effectsOf(u).some((x) => x.object !== undefined), false, "its hold is dropped");
+  assert.equal(of(rr, "effectEnd").length, 1);
+  assert.deepEqual(viewEvents(rr.events, u, PAT), [], "the table is sent nothing");
+  assert.equal(JSON.stringify(view(u, PAT)), before, "and its view does not change");
+});
+
+// T309 (2): the hold has no end of its own, and nothing in a rest ends it.
+for (const rest of [{ type: "rest" }, { type: "shortRest" }]) test(`a ${rest.type === "rest" ? "Long" : "Short"} Rest leaves the Net's hold on a creature as it was`, () => {
+  const { s } = caught();
+  const fx = heldBy(s, "fighter");
+  assert.ok(fx);
+  ok(apply(s, rest.type === "rest" ? { type: "rest", ids: ["fighter"] } : rest, DM));
+  assert.ok(s.entities.fighter.cond.restrained, "still Restrained");
+  assert.equal(heldBy(s, "fighter"), fx, "the same effect holds it, with its part live");
+  assert.equal(fx.object, "n");
+  assert.equal(fx.escapeDc, 10, "its DC is as it was");
+  // The way out is as it was: the escape action, a check against DC 10.
+  const out = withDice(s, (c) => apply(c, { type: "escape", actor: "fighter" }, PAT), (r) => r.ok && of(r, "check")[0]?.success === true);
+  assert.equal(out.s.entities.fighter.cond.restrained, undefined, "a success after the rest frees it");
+});
+
+// T309 (4): a hidden creature held in a net that escapes each turn is told to the DM once for the hold, not again each turn.
+test("the DM is told once per hold when a creature the party does not know of keeps trying to escape: the action is spent each time, nothing is rolled, and the mark is never sent", () => {
+  const s0 = hall([net("n", 0, 0, { state: "hidden" })]);
+  ok(apply(s0, { type: "spawn", monster: "goblin-warrior", at: { q: 1, r: 0 }, name: "Lurker", hidden: true }, DM));
+  ok(apply(s0, { type: "spawn", monster: "goblin-warrior", at: { q: 1, r: -1 }, name: "Ghost", hidden: true }, DM));
+  const [lurker, ghost] = ["Lurker", "Ghost"].map((n) => Object.values(s0.entities).find((e) => e.name === n));
+  lurker.abil.dex = 1;
+  const { s } = withDice(s0, (c) => trip(c, lurker.id), (res) => of(res, "save")[0]?.success === false);
+  const sent = JSON.stringify(view(s, PAT));
+  const rng = s.rng;
+  const first = ok(apply(s, { type: "escape", actor: lurker.id }, DM));
+  assert.equal(manuals(first).length, 1, "told the first time");
+  const again = ok(apply(s, { type: "escape", actor: lurker.id }, DM));
+  assert.deepEqual(again.events, [], "not again: no manual, no check, nothing");
+  ok(apply(s, { type: "escape", actor: lurker.id }, DM));
+  assert.equal(s.rng, rng, "no die was drawn, any time");
+  assert.ok(heldBy(s, lurker.id), "the DM frees it, as before");
+  // Another creature's try at the same hold is new, and is told once.
+  s.entities[ghost.id].pos = { ...s.entities[lurker.id].pos };
+  const help = ok(apply(s, { type: "escape", actor: ghost.id, of: lurker.id }, DM));
+  assert.equal(manuals(help).length, 1, "a different creature trying is told");
+  assert.deepEqual(manuals(ok(apply(s, { type: "escape", actor: ghost.id, of: lurker.id }, DM))), [], "and only once");
+  assert.equal(JSON.stringify(view(s, PAT)), sent, "the party's view does not change, and `told` is not in it");
+  assert.ok(!JSON.stringify(view(s, PAT)).includes("told"));
+  // The DM frees it: the hold, and its mark with it, is gone.
+  ok(apply(s, { type: "endEffect", effect: heldBy(s, lurker.id).id }, DM));
+  assert.equal(heldBy(s, lurker.id), undefined);
+});

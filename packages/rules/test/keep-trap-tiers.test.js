@@ -1,6 +1,6 @@
 // Cliff Keep traps, their tiers (#1549, DEBT T272, T307): the seven SRD sample traps the keep places, each played through `apply()` from the finding to the effect and the disarming, and what each still hands to the DM.
 //   - No trap is raised: after #1523, #1530 and #1540 every one of them is run for its trigger, its save and damage, its reset and its Iron Spike, but not one is run in full by the SRD text, and an entry's tier says so honestly.
-//   - Each test below plays what the engine does, then pins the one thing it does not (a `manual` step, a missing use, a creature left standing where the SRD puts it in a pit), so that a later change that builds it fails
+//   - Each test below plays what the engine does, then pins the one thing it does not (a `manual` step, a missing use), so that a later change that builds it fails
 //     the test and its comment says to raise the tier then. `trap-study.test.js` holds the same tripwire for the five that are found by a Study or a Search and wedged with a spike (they must not be `auto`).
 //   - What each test plays is on the DM's tools too: the DM's `setObject` for "or a similar object".
 import assert from "node:assert/strict";
@@ -50,7 +50,7 @@ test("every entry still lints, and no one of the seven is raised: each keeps a p
   assert.equal(CONTENT.objects["rolling-stone"].tier, "manual");
 });
 
-test("Hidden Pit: found by a Study, it drops the creature for 1d6 and stays open; a spike wedged under the lid makes it safe. The fall does not put the creature in the pit (it is not held by the walls)", () => {
+test("Hidden Pit: found by a Study, it drops the creature for 1d6 and stays open; a spike wedged under the lid makes it safe. the fall puts the creature at the bottom of the pit, where only a Climb Speed, climbing gear or magic gets it out (pit-place.test.js)", () => {
   const s = floor([thing("p", "hidden-pit", 0, 0, EASY)]);
   walkTo(s, -1, 0);
   assert.equal(of(search(s), "check")[0].found, 0, "a Search does not find it");
@@ -71,13 +71,18 @@ test("Hidden Pit: found by a Study, it drops the creature for 1d6 and stays open
   assert.equal(hit.length, 1);
   assert.deepEqual([hit[0].dice.length, hit[0].dice[0].sides, hit[0].dtype], [1, 6, "bludgeoning"]);
   assert.equal(of(r, "save").length, 0);
-  // What is missing (raise the tier when it is built): the 10-foot pit is not a place. The fighter stands where it was, on its level, and walks out with no Climb Speed, gear or magic: the SRD's "Escape".
-  assert.deepEqual(s.entities.fighter.pos, { q: 0, r: 0, z: 0 });
+  // Built (#1555): the 10-foot pit is a place. The fighter is at the bottom, 10 feet down on the lid's hex, and the smooth walls keep it there without a Climb Speed, climbing gear or magic: the SRD's "Escape" (pit-place.test.js).
+  assert.deepEqual(s.entities.fighter.pos, { q: 0, r: 0, z: -10 });
+  assert.throws(() => walkTo(s, 1, 0), /smooth walls/);
+  assert.deepEqual(s.entities.fighter.pos, { q: 0, r: 0, z: -10 });
+  s.entities.fighter.gear = ["Climber's Kit"];
   walkTo(s, 1, 0);
   assert.deepEqual(s.entities.fighter.pos, { q: 1, r: 0, z: 0 });
   ok(apply(s, { type: "place", actor: "cleric", to: { q: 0, r: 1 } }, DM));
   assert.equal(of(walkTo(s, 0, 0, "cleric"), "fell").length, 1, "the lid stays open: the next creature falls too");
-  assert.match(CONTENT.objects["hidden-pit"].text, /smooth walls need a Climb Speed, climbing gear or magic to scale/);
+  // What is left, so that a later change that builds it fails here and the tier is raised then: "an Iron Spike or a similar object" and Arcane Lock on the lid are the DM's (DEBT T307 (1)); a rope lowered by a creature
+  // at the top is read by nothing, so the DM moves a creature out that way. The tier stays `assist` (trap-study.test.js holds it so as well).
+  assert.match(CONTENT.objects["hidden-pit"].text, /rope lowered by someone at the top is the DM's/);
 });
 
 test("Spiked Pit: the same pit, with 2d8 Piercing after the 1d6 of the fall, and as open for the next creature", () => {
@@ -92,8 +97,8 @@ test("Spiked Pit: the same pit, with 2d8 Piercing after the 1d6 of the fall, and
   const hits = of(r, "damage");
   assert.deepEqual(hits.map((e) => [e.dtype, e.dice.length, e.dice[0].sides]), [["bludgeoning", 1, 6], ["piercing", 2, 8]]);
   assert.equal(obj(s, "p").state, "open");
-  assert.deepEqual(s.entities.fighter.pos, { q: 0, r: 0, z: 0 }, "not held in the pit: the Escape paragraph is not run");
-  walkTo(s, 1, 0);
+  assert.deepEqual(s.entities.fighter.pos, { q: 0, r: 0, z: -10 }, "held in the pit: the Escape paragraph is run (pit-place.test.js)");
+  ok(apply(s, { type: "place", actor: "fighter", to: { q: 1, r: 0 } }, DM));
   ok(apply(s, { type: "place", actor: "cleric", to: { q: 0, r: 1 } }, DM));
   assert.equal(of(walkTo(s, 0, 0, "cleric"), "damage").length, 2, "the lid stays open");
 });

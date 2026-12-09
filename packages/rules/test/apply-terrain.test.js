@@ -203,7 +203,8 @@ const KEYS = Object.keys(POOL);
 // `hitWall` (#976) lowers a panel's Hit Points by putting a new `walls` array with a new record in `map`, and removes a broken panel with `editMap` (a clone): nothing is written in place.
 // `stage` (adventure modules, A2): its `begin` form puts the module's map in play whole, through `loadMap`'s own path (a new document, never the
 // old terrain written to), as a module map is a map loaded; listed here rather than in engine.js's TERRAIN_ACTIONS, as `water` is.
-const COPY_ON_WRITE = new Set(["water", "hitWall", "stage"]);
+// `move` (#1555): a creature that springs a 10-foot pit with no floor under it digs the pit's hex (resolve.js `intoPit`, map.js `trench`), which puts a new `map` in whole, as `water` does; nothing is written in place.
+const COPY_ON_WRITE = new Set(["water", "hitWall", "stage", "move"]);
 const SERVER = { role: "dm", server: true };
 const MODULE = { alias: "mill", id: "mill", version: 1, hash: `sha256:${"0".repeat(64)}`, title: "The Mill", by: "Tests", licence: { name: "CC0-1.0", attribution: "Tests." } };
 

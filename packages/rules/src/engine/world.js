@@ -686,6 +686,9 @@ export function moveOptions(s, e, opts = {}) {
   const walker = walksOn(s, e, 'water');
   // `opts.footing`: only where it gets on foot with no climb: no face climbed up or down, no ladder or rope (what shares its footing: a formation's places, #728).
   const climbSpeed = speedOf(s, e, 'climb'), climbs = !opts.footing && s.settings.climbing !== 'off' && (walk > 0 || climbSpeed > 0);
+  // The smooth walls of a pit (`sunk`, resolve.js `intoPit`): from the bottom of one a creature climbs out only with a Climb Speed (a Climb Speed of its own, or Spider Climb) or climbing gear it carries; walking up
+  // is not climbing, and the walls give no hold (SRD Hidden Pit, Spiked Pit, "Escape"). A way of moving that is not walking (flying, a teleport) is not asked. `opts.unpitted` lays the ways out without the rule.
+  const pits = opts.unpitted || climbSpeed > 0 || climbingGear(e) ? null : pitFloors(s);
   // What each way of moving has left this turn. A creature that changes from one to another has
   // already used, of the new one, whatever it has moved so far.
   const left = (speed) => (fighting ? bud.move + (speed - walk) * (1 + (bud.dashes | 0)) : EXPLORE_BUDGET);
@@ -769,6 +772,7 @@ export function moveOptions(s, e, opts = {}) {
             out.push({ h, cost: flat * FT, max: limit.walk, flat, extra: 0, diag, level: up_ <= STEP_FREE });     // a rise the cost does not count
             if (checked) { const c = (dist.get(fromKey) ?? 0) + flat * FT, k = key(h); if (c < (dist.get(k) ?? Infinity)) { dist.set(k, c); layout.set(k, next); } }
           } else if (climbs && !grounded) {
+            if (dz > 0 && pits?.get(`${here.id}|${col(from)}`) === from.z) continue;       // out of a pit: the walls are smooth
             // Climbing: up a face to a ledge, or down from one. The way must be open above the lower
             // of the two places, and only a wall at the top counts: a wall below is what is climbed.
             const lowCol = dz > 0 ? columnOf(from) : column, lowZ = Math.min(sf.z, from.z), highZ = Math.max(sf.z, from.z);
@@ -954,6 +958,16 @@ export const objectOf = (s, id, ctx = null) => {
   return (o && (!ctx || ctx.role === 'dm' || ((sightRule(s) === 'rooms' ? objectShown(s.map, o) : objectKnown(s, o)) && pileOpen(o))) && o) || fail('No such object.');
 };
 export const objectName = (o) => o.name ?? objectDef(o).name;
+// The pits dug in the map (`sunk`: resolve.js `intoPit`): `level|column` to the height of its bottom, or null if none is dug. Climbing gear the engine can name: a Climber's Kit in the creature's gear (the SRD's
+// kit of boot tips, gloves, pitons and a harness). A rope, or a creature at the top of the pit to lower one, is not read by anything: the DM moves the creature out (`place`).
+export function pitFloors(s) {
+  let out = null;
+  for (const o of s.map.objects) if (o.sunk) (out ??= new Map()).set(`${o.level}|${col(o.at)}`, objectZ(s, o));
+  return out;
+}
+export const climbingGear = (e) => (Array.isArray(e?.gear) ? e.gear : []).some((n) => /^(\d+\s*(x\s*)?)?climber[\u2019']?s kits?\b/i.test(String(n).trim()));
+// Is this creature at the bottom of a pit, where the walls are smooth?
+export const inPit = (s, e) => { const f = e?.pos ? pitFloors(s) : null; return !!f && f.get(`${ground(s.map, e.pos)?.level.id}|${col(e.pos)}`) === (e.pos.z ?? 0); };
 export const objectZ = (s, o) => { const level = s.map.levels.find((l) => l.id === o.level); return level.z + (level.tiles[col(o.at)]?.h ?? 0); };
 // The map objects an area reaches (an `objects` step: Burning Hands, Fireball): those whose cell is one of the cast's `hexes` (as the creatures it catches are), on any level, within the heights the shape reaches, and with no wall between
 // them and where the area starts (as a creature behind a wall is spared). An object has no height of its own here: it fills the 5 feet above its floor. `area` is the spell's own (shape and size), `origin` where it was aimed (null for

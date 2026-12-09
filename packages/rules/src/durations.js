@@ -127,6 +127,8 @@ export function endPart(s, ev, fx, p) {
     // A grapple's `whileHeld` hold was recorded beside the effect (`heldCondition`, #1192): with no other effect the grapple holds it alone, and it ends with the grapple.
     else if (grapples) t.cond[p.cond] = { source: grapples[0], grapples: [...grapples] };
     else { delete t.cond[p.cond]; ev.push({ type: 'condEnd', id: t.id, cond: p.cond }); }
+    // What is held only while the creature has the condition (`whileCond`, #1557: Hypnotic Pattern's and Modify Memory's Incapacitated while Charmed) goes with it, a condition it holds taken off too; if another holder took the condition over, it stays.
+    if (!t.cond[p.cond]) for (const x of [...effectsOf(s)]) for (const q of x.parts) if (!q.ended && q.target === t.id && q.whileCond === p.cond) endPart(s, ev, x, q);
   }
   // A Hit Point maximum it raised comes down again; current Hit Points stay within it.
   // A maximum a drain has lowered since (`maxLost`) may reach 0 here, and then the creature dies (`lowerMaxHp`).
@@ -237,6 +239,9 @@ export const holds = (s, e) => effectsOf(s).some((fx) => fx.id === e.bond?.fx &&
 // taken for spent (`spent`): the spell goes on, and a zone that `hold`s may hold another creature. Everything of other creatures stays.
 export function release(s, ev, fx, id) {
   if (!effectsOf(s).includes(fx)) return;
+  // A hold a map object laid (`fx.object`, a Falling Net's: engine/rolls.js `objectHold`) is for its creature alone and keeps no area: once its creature is out of the game it has nothing to hold, and is dropped as `letGo` drops an effect it leaves
+  // with nothing (T309 (1)). Ended whole, parts and all, so that the event still names the creature it was on (view-events.js tells it only where the party knew of it).
+  if (fx.object !== undefined && !fx.zone && !fx.terrain && fx.parts.every((p) => p.ended || p.target === id)) return endEffect(s, ev, fx, 'nothing is left of it');
   for (const p of fx.parts) if (p.target === id) endPart(s, ev, fx, p);
   fx.parts = fx.parts.filter((p) => p.target !== id);
 }

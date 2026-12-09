@@ -57,14 +57,14 @@ test("a spiked pit adds its piercing damage after it lands", () => {
   assert.ok(r.events.filter((e) => e.type === "damage").some((e) => e.dmgType === "piercing" || e.damageType === "piercing" || JSON.stringify(e).includes("piercing")));
 });
 
-test("the default 10 ft pit plays as before, even over a lower level: the creature stays on its level", () => {
+test("the default 10 ft pit is a hole, even over a lower level: the creature is at its bottom, 10 ft down on its own hex (#1555; pit-place.test.js)", () => {
   const s = world([pit()]);
   const r = walkIn(s);
   assert.equal(fell(r).feet, 10);
-  assert.deepEqual(s.entities.fighter.pos, { q: 1, r: 0, z: 0 });
+  assert.deepEqual(s.entities.fighter.pos, { q: 1, r: 0, z: -10 });
   const t = world([pit({ fall: 10 })]);
   walkIn(t);
-  assert.deepEqual(t.entities.fighter.pos, { q: 1, r: 0, z: 0 });
+  assert.deepEqual(t.entities.fighter.pos, { q: 1, r: 0, z: -10 });
 });
 
 test("a hidden pit with a depth springs by its save, and a creature that leaps clear stays up", () => {

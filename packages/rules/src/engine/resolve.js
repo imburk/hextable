@@ -2,7 +2,7 @@
 // and teleports, reactions that answer them, the kit lent to the effect runner (effects.js), and how
 // a fight starts, passes from turn to turn and ends.
 import { noteRuns } from '../todo.js';
-import { gridOf, col, key } from '../grid.js';
+import { gridOf, col, key, parse } from '../grid.js';
 import { d20Faces, DiceError, roll } from '../rng.js';
 import { CONTENT, SPELLS } from '../content/index.js';
 import { DAMAGE_TYPES } from '../content/schema.js';
@@ -29,6 +29,7 @@ import { armed, weaponKey } from '../imbue.js';
 import { handsFull, heavyWeak, isUnarmed, steadiest } from '../weapons.js';
 import { nextFight } from '../shopids.js';
 import { stepTides } from '../tides.js';
+import { trench } from '../map.js';
 import { HOOKS, awayHow, checkEnd, commandsOn, confusedOn, endEncounter, findFor, moveToEnd, newRound, presentAfter, seesFor, sensesFor, settleFound, settleOrder, takeCommand, takeUpOrders } from './encounter.js';
 import { RIDE_DC, mountBudget, mountOwed, mountable, offEvent, rank, ridden, riderToCome, unride } from './riding.js';
 import { afterHit, bondHolds, braceAgainst, dealtHit, duplicatesTake, lessenDamage, levitate, meldInto, settleWards, studied, wardFor, warded0, windMiss } from './defences.js';
@@ -89,7 +90,32 @@ function rolledOnSent(s, t, from, real, sentSf, ev, rests = false) {
     : `${t.name} fell ${fell} feet onto a level the party has not made out (a floor ${over} feet over the floor players are sent), and is there.`} The party does not know of ${t.name}, but the dice are one stream: rolled by the real distance, its fall would draw other dice than with no such level, and the next roll a player is sent would tell of it. So the engine rolled the fall as far as the floor players are sent (${feet} feet: ${dice}d6, and Prone if that hurt) and dealt that to ${t.name}. By the rules ${rests ? 'there was no fall' : `the fall was ${fell} feet`} (${rests ? 'no damage, and it is not knocked Prone by it' : rule}): the DM settles the damage and Prone.` });
   return feet;
 }
+// A pit with no floor within its depth is a hole (docs/specs/maps-and-objects.md, "Build notes: a pit is a place"): the ground of its hex goes down by its depth, as a trench's does (map.js `trench`: the tile's own
+// height, so everything that reads where a creature stands reads the pit: reach, cover, sight, areas, the way out), and the creature falls onto the bottom as any fall to the surface does. The object keeps `sunk`
+// (the feet its ground went down) so that it is dug once: the next creature that falls in finds the hole made. A creature already at the bottom is not dropped again. What cannot be dug (water, a floor of another
+// level within the depth) is the DM's: the creature takes the fall and stays where it is.
+function intoPit(s, t, feet, ev, o) {
+  const level = s.map.levels.find((l) => l.id === o.level), tile = level?.tiles[col(o.at)];
+  if (!tile) return false;
+  const top = level.z + (tile.h ?? 0);
+  if (aloft(s, t)) { fall(s, t, 'surface', ev); return true; }                 // a flyer over the lid does not fall (the engine says so): the ground is not dug for it
+  if (o.sunk) {
+    if ((t.pos.z ?? 0) <= top) return true;                                           // already at the bottom: it is not dropped again
+  } else {
+    const dug = trench(s.map, { depths: { [col(o.at)]: feet }, lo: top - FT / 2, hi: top, sent: (id, k) => sentTile(s, id, parse(k)) });
+    if (!dug.cut.length || dug.left.length) {
+      ev.push({ type: 'manual', actor: null, name: 'Falling', partial: true, text: `${t.name} falls into a pit ${feet} feet deep, but the engine could not sink the ground there (${dug.left.some((x) => x.why === 'water') ? 'water, or ground the water has changed' : dug.left.some((x) => x.why === 'floor') ? 'a floor of another level lies within the depth under it' : 'it has no ground of its own at that height'}). It stays where it is, with the fall's damage. The DM puts ${t.name} at the bottom of the pit.` });
+      return false;
+    }
+    s.map = dug.map;
+    const own = s.map.objects.find((x) => x.id === o.id);
+    own.sunk = feet;
+  }
+  fall(s, t, 'surface', ev);
+  return true;
+}
 export function fall(s, t, feet, ev, into = null, from = null, sent = false) {
+  if (into && feet === 10 && !t.dead && t.pos && (into.sunk || !surfaces(s.map, t.pos).some((x) => x.z === (t.pos.z ?? 0) - 10)) && intoPit(s, t, feet, ev, into)) return;
   if (into && feet > 10 && Number.isInteger(feet)) {
     // A creature the party knows of is dropped to a floor of the pit's depth that players are sent; the real floor, if it is another, is the DM's to settle.
     const z = t.pos.z ?? 0, deep = surfaces(s.map, t.pos).filter((x) => x.z <= z - 10 && x.z >= z - feet), known = knownAt(s, t, t.pos);
@@ -2073,4 +2099,10 @@ export function grantItems(s, t, step, f, ev) {
   ev.push({ type: 'gear', id: t.id, item: `${count > 1 ? `${count} ` : ''}${CONTENT.items[item].name}`, pack: item, why: 'granted' });
   return true;
 }
-export const KIT = { endActs, seen: seenBy, resize, polymorph, meldInto, banishFrom, expelMelded, confuse, wardCheck, endWards, stabilise, shine, dispel, revive, hold, heldCondition, creatureType, whyNobody, evades, rollToHit, savingThrow, rerollSave, resistFailure, damage, dealt: dealtHit, heal, tempHp, condition, modifier, eachTurn, endSpell, arm, ward, command, imbue, grant: grantItems, judge, objectActor, objectStep, cutWall, sense, fall, push, runFrom, reveal, renew, teleport, bringAlong, bringClash, cure: cureK, abilityDrop: drainK, kill, breakConcentration, summon, overgrow: overgrowTiles, objects: objectsStep, upfall, levitate };
+// The `fall` step of an object's trigger, run for a creature: the pit that is running it is the object the frame names (`src.object`), whether or not the placement gives its own depth (effects.js passes the object only when
+// it does), so that a pit with the definition's 10 feet is a hole too. Any other fall (a spell's step) is as it was.
+function stepFall(s, t, feet, ev, into = null, from = null, sent = false) {
+  const named = into ?? (feet === 10 ? s.map.objects.find((x) => x.id === s.stack?.at(-1)?.src?.object) ?? null : null);
+  return fall(s, t, feet, ev, named, from, sent);
+}
+export const KIT = { endActs, seen: seenBy, resize, polymorph, meldInto, banishFrom, expelMelded, confuse, wardCheck, endWards, stabilise, shine, dispel, revive, hold, heldCondition, creatureType, whyNobody, evades, rollToHit, savingThrow, rerollSave, resistFailure, damage, dealt: dealtHit, heal, tempHp, condition, modifier, eachTurn, endSpell, arm, ward, command, imbue, grant: grantItems, judge, objectActor, objectStep, cutWall, sense, fall: stepFall, push, runFrom, reveal, renew, teleport, bringAlong, bringClash, cure: cureK, abilityDrop: drainK, kill, breakConcentration, summon, overgrow: overgrowTiles, objects: objectsStep, upfall, levitate };

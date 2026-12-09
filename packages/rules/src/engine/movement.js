@@ -12,7 +12,7 @@ import { CONTENT, TILES } from '../content/index.js';
 import { SIZES } from '../content/sizes.js';
 import { SIZES as SIZE_LIST } from '../content/schema.js';
 import { actTime, ARENA_RADIUS, ask, blocked, clear, control, current, ent, fail, fighters, fleetFree, fleetOf, hostile, inFight, less, living, mountOf, need, payAction, riderOf, spot, steering, turnBudget, unblocked, up } from './shared.js';
-import { lowFloorNote, circlesFor, windBinds, shellSeen, shellsFor, creatureType, airspace, aloft, flies, held, along, beyond, footingOf, dragBlocked, draggedBy, landingFits, pullFeet, riderLanding, below, carry, fitsOn, partnerOf, byMarch, KEEP_UP, peril, captureSlots, frameOf, presetSlots, SHAPES, slotPoint, slotsFor, validSlot, walkFace, feetLeft, findable, findBy, finding, findDC, firingPlan, inItsFight, joinEncounter, lookAround, moveOptions, passedBy, NOTICE_FEET, objectName, objectZ, reveal, route, setObject, spent, springs, trailOf, unfollow, unhide, unknownTo, stopsPast, passes } from './world.js';
+import { inPit, lowFloorNote, circlesFor, windBinds, shellSeen, shellsFor, creatureType, airspace, aloft, flies, held, along, beyond, footingOf, dragBlocked, draggedBy, landingFits, pullFeet, riderLanding, below, carry, fitsOn, partnerOf, byMarch, KEEP_UP, peril, captureSlots, frameOf, presetSlots, SHAPES, slotPoint, slotsFor, validSlot, walkFace, feetLeft, findable, findBy, finding, findDC, firingPlan, inItsFight, joinEncounter, lookAround, moveOptions, passedBy, NOTICE_FEET, objectName, objectZ, reveal, route, setObject, spent, springs, trailOf, unfollow, unhide, unknownTo, stopsPast, passes } from './world.js';
 import { abilityCheck, condition, passive } from './rolls.js';
 import { difficultAt, inShell, shellsOf, staleCharges } from '../terrain.js';
 import { endEffect } from '../durations.js';
@@ -63,9 +63,12 @@ function trip(s, e, prev, ev, before) {
       if ((o.state === 'open' || o.state === 'hidden') && now === 0 && was > 0 && enterPortal(s, e, o)) fired = true;
       continue;
     }
+    if (o.sunk && (e.pos.z ?? 0) <= objectZ(s, o) && (prev.z ?? 0) - (e.pos.z ?? 0) <= STEP_MAX) continue;      // already in the pit (it moves from one hole to the next at the bottom): not dropped again
     const t = def.triggers.find((x) => x.from.includes(o.state) && (x.who !== 'party' || e.side === 'party') && x.on !== 'turn' && !(x.calm && (s.encounter || spent(o))) &&
       (x.on === 'enter' ? now === 0 && was > 0 : x.on === 'leave' ? was === 0 && now > 0 : now * FT <= x.feet && was * FT > x.feet));
     if (!t) continue;
+    // Stepping down into a pit that is already dug (a climb down its wall, the only way a foot gets to its bottom): the creature goes over the edge and falls in, as it does onto a closed lid, rather than arriving unhurt.
+    if (o.sunk && t.effects && (prev.z ?? 0) - (e.pos.z ?? 0) > STEP_MAX) e.pos = { q: e.pos.q, r: e.pos.r, z: prev.z };
     if (goOff(s, o, t, e, ev, before)) fired = true;
   }
   return fired;
@@ -819,6 +822,8 @@ function moveOn(s, a, ctx, ev, own) {
         if (shellsFor(s, e).length) fail(`Antilife Shell keeps ${e.name} from passing into it.`);
         fail(`${circles[0].name} bars the way.`);
       }
+      // The smooth walls of a pit (world.js `moveOptions`): a place that only a climb out of the pit reaches is refused as that, whether the creature has no Climb Speed or no gear.
+      if (inPit(refusing, e) && moveOptions(refusing, e, { dive: true, through: true, unpitted: true }).get(tk)?.canStop) fail(`${e.name} is at the bottom of a pit whose smooth walls it cannot walk up: it needs a Climb Speed, climbing gear or magic (Spider Climb, flying) to get out.`);
       fail(fighting ? `Too far. ${e.name} has ${feetLeft(s, bud.move)} ft of movement left.` : "Can't get there.");
     }
     // Water Walk: each step between the surface of the water and the liquid takes a Bonus Action (docs/specs/fly-swim-control.md, "Build notes (Water Walk)"); refused before anything moves. Outside a fight none is counted.

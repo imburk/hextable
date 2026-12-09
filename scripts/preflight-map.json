@@ -688,5 +688,16 @@
     ],
     "smoke": [],
     "why": "every key of an object's `find`, `use` and the rest must be used by an entry of the invented fixture pack (reader-gear.test.js), whose golden and player hash (homebrew-subclass.test.js) pin it (missed by preflight on #1540; the branch shard caught it)"
+  },
+  {
+    "when": [
+      "packages/rules/src/engine/resolve.js",
+      "packages/rules/src/content/srd52/objects.js"
+    ],
+    "tests": [
+      "packages/rules/test/objects.test.js"
+    ],
+    "smoke": [],
+    "why": "objects.test.js pins where a creature stands after a pit's fall (missed by preflight on #1555; the branch shards caught it)"
   }
 ]

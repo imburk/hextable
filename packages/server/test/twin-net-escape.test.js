@@ -9,7 +9,9 @@ import { twin } from "./twin.js";
 const OWN = "m77", HELPER = "m78", FX = `fk:${OWN}:Falling Net:until dispelled`;
 const held = (w) => w.state.effects.find((fx) => fx.id === FX);
 
-const scenario = {
+const WHO = ["alive", "dead", "gone"];
+// The unseen creatures alive (they escape and help), dead (a body in the net: nothing is asked of it) and gone (the DM removes the held one from the game, T309 (1): its hold goes with it, `release`, and the hero is still sent no more than with nobody there).
+const scenario = (who) => ({
   players: ["Pat"],
   seed: 5,
   setup(w) {
@@ -25,31 +27,44 @@ const scenario = {
     assert.ok(s.entities.cleric.cond.restrained, "the hero is caught in the Net (a seed on which its save fails)");
   },
   steps: [
+    ...(who === "gone" ? [{ by: "dm", act: { type: "remove", actor: OWN }, allowError: true }] : []),
     { by: "dm", act: { type: "escape", actor: OWN }, allowError: true },                           // the unseen creature escapes its own net: nothing is rolled, nothing is sent
+    { by: "dm", act: { type: "escape", actor: OWN }, allowError: true },                           // and tries again the next turn: the DM is not told twice (T309 (4)), the table nothing either time
     { by: "dm", act: { type: "escape", actor: HELPER, of: "cleric" }, allowError: true },          // the unseen creature beside the hero tries to free it: the same
     { by: "Pat", act: { type: "escape", actor: "cleric" } },                     // the hero's own check is the same d20 in both worlds, and frees it
   ],
   final: true,
-};
+});
 
 const spawn = (w, name, at) => { const before = new Set(Object.keys(w.state.entities)); w.must({ type: "spawn", monster: "goblin-warrior", at, name, hidden: true }); return Object.keys(w.state.entities).find((k) => !before.has(k)); };
 // Each takes an id from the same counter in both worlds; the hidden world keeps them under fixed ids.
-const hide = (w) => {
+const hide = (who) => (w) => {
   const a = spawn(w, "Snared", { q: 3, r: 3 }), b = spawn(w, "Helper", { q: 1, r: -1 });
   for (const [from, id] of [[a, OWN], [b, HELPER]]) { const g = w.state.entities[from]; delete w.state.entities[from]; Object.assign(g, { id, hidden: true }); w.state.entities[id] = g; }
   w.state.entities[OWN].cond = { restrained: { effect: FX } };
+  if (who === "dead") for (const id of [OWN, HELPER]) Object.assign(w.state.entities[id], { hp: 0, dead: true });
   w.state.effects.push({ id: FX, name: "Falling Net", source: null, conc: false, lasts: "until dispelled", until: null, kid: true, object: "n2", map: w.state.map.id, escapeDc: 10,
     parts: [{ target: OWN, cond: "restrained", escape: { skill: "athletics", ends: "spell", helpers: "reach" } }] });
 };
 const plain = (w) => { for (const [name, at] of [["Snared", { q: 3, r: 3 }], ["Helper", { q: 1, r: -1 }]]) delete w.state.entities[spawn(w, name, at)]; };
 
-test("an unseen creature escaping its own net, and another freeing the hero, roll nothing: the players are sent the same bytes as with nobody there", () => {
-  const { hidden } = twin(scenario, { hide, plain });
+for (const who of WHO) test(`an unseen creature escaping its own net, and another freeing the hero, roll nothing (${who}): the players are sent the same bytes as with nobody there`, () => {
+  const { hidden } = twin(scenario(who), { hide: hide(who), plain });
   const s = hidden.w.state;
-  assert.ok(s.entities[OWN].hidden && s.entities[HELPER].hidden, "both are still unseen");
   const told = JSON.stringify(hidden.raw.dm ?? []);
-  assert.ok(told.includes("Snared, which the party does not know of, takes an action to free itself") && told.includes("Helper, which the party does not know of, takes an action to free Odessa"), "the DM alone was told of both, so the hidden case happened");
-  assert.ok(held(hidden.w), "the unseen creature is still held: the DM frees it, the engine rolled nothing");
+  if (who === "alive") {
+    assert.ok(s.entities[OWN].hidden && s.entities[HELPER].hidden, "both are still unseen");
+    assert.ok(told.includes("Snared, which the party does not know of, takes an action to free itself") && told.includes("Helper, which the party does not know of, takes an action to free Odessa"), "the DM alone was told of both, so the hidden case happened");
+    assert.ok(held(hidden.w), "the unseen creature is still held: the DM frees it, the engine rolled nothing");
+    assert.deepEqual(held(hidden.w).told, [OWN], "its hold remembers the DM was told of it, once, though it tried twice (T309 (4): the rules test pins that the second try says nothing)");
+  } else if (who === "dead") {
+    assert.ok(s.entities[OWN].dead && s.entities[HELPER].dead, "both lie dead and unseen");
+    assert.ok(!told.includes("takes an action to free"), "a body does nothing: the DM is told of no escape");
+  } else {
+    assert.equal(s.entities[OWN], undefined, "the held creature is gone from the game");
+    assert.equal(held(hidden.w), undefined, "and its hold with it (nothing is left of it)");
+    assert.ok(told.includes("nothing is left of it"), "the DM was told the hold ended, so the hidden case happened");
+  }
   assert.equal(s.entities.cleric.cond.restrained, undefined, "the hero's own escape worked");
   const sent = JSON.stringify(hidden.raw.Pat);
   assert.ok(!sent.includes(OWN) && !sent.includes(HELPER) && !sent.includes(FX) && !sent.includes("escapeDc") && !sent.includes("Snared") && !sent.includes("Helper"), "nothing about them was sent");
