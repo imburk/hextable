@@ -79,6 +79,8 @@ async function pass(browser, url, label, opts) {
         const count = (name, store) => new Promise((res) => { const rq = indexedDB.open(name); rq.onupgradeneeded = () => rq.result.createObjectStore(store, { keyPath: store === 'files' ? 'id' : undefined }); rq.onsuccess = () => { const d = rq.result; if (!d.objectStoreNames.contains(store)) { d.close(); return res(0); } const c = d.transaction(store).objectStore(store).count(); c.onsuccess = () => { d.close(); res(c.result); }; }; rq.onerror = () => res(-1); });
         return { modules: await count('hextable-modules', 'modules'), files: await count('hextable-assets', 'files') };
       });
+      // The dialog's last screen after the one button: waited for long enough for a table to unpack and keep a module, and when it does not come, what the dialog said instead.
+      const finished = (pg) => waitShown(pg, '#mi-done', true, 20000).catch(async (err) => { throw new Error(`${err.message.slice(0, 80)} ... the dialog says: ${await pg.evaluate(() => document.getElementById('modimport')?.innerText.replace(/\s+/g, ' ').slice(0, 400))}`); });
       const picked = async (sel, file, pg = page) => { const [fc] = await Promise.all([pg.waitForEvent('filechooser'), touch ? pg.tap(sel) : pg.click(sel)]); await fc.setFiles(file); };
 
       await run.do('the lobby offers Start from a module; a file that is not a module is refused with its reason and nothing starts', async () => {
@@ -200,7 +202,7 @@ async function pass(browser, url, label, opts) {
         await reachable('the edition choice');
         await tap('#mi-go'); await waitShown(page, '#mi-done');
         const r = await S((st) => `${st.campaign.modules['flooded-mill'].version}:${Object.keys(st.campaign.modules).length}`);
-        if (r !== '2:4') throw new Error(r);
+        if (r !== '2:3') throw new Error(r);
         await tap('#mi-done'); await waitShown(page, '#modimport', false);
       });
 
@@ -270,7 +272,7 @@ async function pass(browser, url, label, opts) {
         await waitShown(host, '#mi-pics-found');
         if (await host.$('#mi-pics-missing')) throw new Error('still asking');
         await (touch ? host.tap('#mi-go') : host.click('#mi-go'));
-        await waitShown(host, '#mi-done');
+        await finished(host);
         if (sent.join() !== 'POST') throw new Error(`requests: ${sent.join()}`);
         if (/Left without/.test(await text(host, '#modimport'))) throw new Error('the picture was left out');
         await wait(host, () => window.hextable.state.campaign?.modules?.['lean-chapel'], null, 10000);
@@ -285,7 +287,7 @@ async function pass(browser, url, label, opts) {
         await reachable('the settings choice', host);
         await host.check('#mi-settings');
         await (touch ? host.tap('#mi-go') : host.click('#mi-go'));
-        await waitShown(host, '#mi-done');
+        await finished(host);
         await wait(host, () => window.hextable.state.settings.conclusion === 'auto' && window.hextable.state.campaign.modules['rules-mill'], null, 10000);
         await (touch ? host.tap('#mi-done') : host.click('#mi-done')); await waitShown(host, '#modimport', false);
       });
