@@ -590,5 +590,7 @@ slots; what was settled in building follows. None of it changes a decision for a
 - **Tests.** `ai-monster-casting.test.js` (both grids: Cone of Cold at four, a use kept at two and with Lightning Bolt at four, Lightning Bolt at five,
   the Lich's at-will Fireball and no Fireball at one, the spent Warden as one with no Spellcasting, a fight played on every side with nothing refused,
   Shield on a hit it turns and not on one it cannot); `ai-casting.test.js` (the list, 30 and 4); `twin-monster-cast.test.js`.
-- **Question for the owner.** A use a day is spent by the slot rule, twice the best free option: an Archmage casts Cone of Cold at four foes, not at
-  three. The alternative is to weigh a line's use at less than a slot (a monster's day is one fight), say once its free option.
+- **The lead's rulings (V084).** (1) A use a day is spent by AC1's slot rule, twice the best free option (an Archmage casts Cone of Cold at four foes, not
+  at three); it is not weighed at less than a slot. (2) Counterspell held through a stat block's line stays `never` by default; the DM sets it.
+- **`dragons.test.js`** spends the adult red dragon's Spellcasting uses before its turn: with the party bunched together it now casts its Fireball, and
+  the test checks its three Rends.
