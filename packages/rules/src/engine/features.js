@@ -678,6 +678,7 @@ export const handlers = {
     if (s.encounter && inFight(s, e.id)) { need(s, e, 'action'); s.encounter.budget.action--; }
     if (study) return studying(s, e, ev);
     const hiders = living(s).filter((o) => hiddenFrom(o, e)).map((o) => ({ o, w: canSee(s, e, o, { ignoreHiding: true }) })).filter((x) => x.w !== 'no');
+    if (unknown(s, e)) return searchingUnknown(s, e, hiders, ev);
     const r = abilityCheck(s, e, { skill: 'perception', find: true }, true, [], [], { ev, secret: true }), dimTotal = r.dimTotal;
     delete r.dimTotal;
     const mark = r.find ? { ids: r.find.ids, total: r.find.total, dimTotal: r.find.dimTotal } : null;
@@ -709,6 +710,17 @@ export const handlers = {
     if (o) unhide(s, e, ev, 'found', o);                                // an enemy it could not see was watching all along
   },
 };
+
+// The Search action of a creature the party does not know of (#1542, DEBT T301), ruled as its Study is (`studying`): it rolls nothing, finds nothing and unhides nothing, so the table is sent no object coming to light with no one
+// it sees to find it, no creature found by one it cannot see, and no d20 that moves every later die (a mark's find, Hunter's Mark, is not rolled either). The action is spent in a fight (`search`, above). The DM alone is told, in
+// one partial `manual` event, what lay within its reach (objects found by a Search with their DCs, creatures hiding where it could have seen them but for their hiding with their Stealth totals), and rolls for it.
+function searchingUnknown(s, e, hiders, ev) {
+  const within = findsFor(s, e, 'search');
+  const objs = within.length ? `objects found by a Search: ${within.map((o) => `${objectName(o)} (DC ${findDC(o)})`).join(', ')}` : '';
+  const hiding = hiders.length ? `creatures hiding from it: ${hiders.map((x) => `${x.o.name} (Stealth ${x.o.hiding.dc}${x.w === 'dim' ? ', it searches in Dim Light with Disadvantage' : ''})`).join(', ')}` : '';
+  const what = objs || hiding ? `Within its reach: ${[objs, hiding].filter(Boolean).join('; ')}. The DM rolls its Wisdom (Perception) check and puts what it finds in its found state.` : 'Nothing within its reach is found by a Search.';
+  ev.push({ type: 'manual', actor: e.id, name: e.name, partial: true, text: `${e.name}, which the party does not know of, takes the Search action. The engine rolls nothing for it and finds nothing, so the table is sent nothing of it. ${what}` });
+}
 
 // The Study action against what is hidden (#1540; SRD: "As a Study action, a creature can examine the section of floor that forms the pit's lid and make a DC 15 Intelligence (Investigation) check, detecting the pit"). One check,
 // against every hidden object within reach of its kind (its `find.feet`, 5 unless it says) that is found by a Study, as a Search is one check against all it reaches; it is made the same whether or not anything is there, so
