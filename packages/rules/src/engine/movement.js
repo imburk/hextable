@@ -823,6 +823,8 @@ function moveOn(s, a, ctx, ev, own) {
         fail(`${circles[0].name} bars the way.`);
       }
       // The smooth walls of a pit (world.js `moveOptions`): a place that only a climb out of the pit reaches is refused as that, whether the creature has no Climb Speed or no gear.
+      // The table's Climbing setting off allows no climbing at all, a Climb Speed and a Climber's Kit included (the setting is about faces too high to step up, and a pit's wall is one): the refusal says that, not the walls.
+      if (inPit(refusing, e) && refusing.settings.climbing === 'off' && moveOptions(refusing, e, { dive: true, through: true, unpitted: true }).get(tk)?.canStop) fail(`${e.name} is at the bottom of a pit, and this table does not allow climbing faces too high to step up (the Climbing setting is off), so no Climb Speed or Climber's Kit takes it up the wall. The DM moves it out (or turns the setting on).`);
       if (inPit(refusing, e) && moveOptions(refusing, e, { dive: true, through: true, unpitted: true }).get(tk)?.canStop) fail(`${e.name} is at the bottom of a pit whose smooth walls it cannot walk up: it needs a Climb Speed, climbing gear or magic (Spider Climb, flying) to get out.`);
       fail(fighting ? `Too far. ${e.name} has ${feetLeft(s, bud.move)} ft of movement left.` : "Can't get there.");
     }

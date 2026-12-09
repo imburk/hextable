@@ -1150,3 +1150,19 @@ test('Study is on the grid beside Search, whatever the passive-find setting and 
   const rows = rankExplore(s, e, { dm: true, found: true }), top = rows.slice(0, 5).map((r) => r.id);
   for (const r of rows) assert.equal(r.grid, rows.indexOf(r) < 4 || r.id === 'study', `${r.id}: ${top}`);
 });
+
+test('items: a Light scroll is an armed row while an object is in reach and sends at once when none is (#1562, T313)', () => {
+  const s = newGame(7);
+  for (const id of Object.keys(s.entities)) if (id !== 'wizard') delete s.entities[id];
+  const w = s.entities.wizard, level = s.map.levels[0];
+  w.sheet.items = [{ id: 'sc', item: 'spell-scroll', spell: 'light' }];
+  const at = { q: w.pos.q + 1, r: w.pos.r };
+  level.tiles[`${at.q},${at.r}`] ??= { t: 'grass', h: 0 };
+  const row = () => itemRows(s, w).uses.find((r) => r.id === 'item:sc:0');
+  assert.equal(row().aimed, false, 'no object in reach: the row is sent at once');
+  assert.equal(row().why, '');
+  s.map.objects.push({ id: 'crate1', def: 'crate', level: level.id, at, state: 'standing' });
+  assert.equal(row().aimed, true, 'an object in reach: a tap arms it, and the map asks where it shines');
+  assert.equal(row().why, '', 'armed, not greyed');
+  assert.deepEqual(row().send, { type: 'use', actor: 'wizard', item: 'sc', which: 0 });
+});
