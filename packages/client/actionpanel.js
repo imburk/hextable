@@ -265,7 +265,8 @@ export function rankExplore(S, e, { dm = false, mode = null, found = false, dry 
   if (found) { const i = list.indexOf(search); if (i > 3) { list.splice(i, 1); list.splice(3, 0, search); } }
   list.splice(list.indexOf(search) + 1, 0, studied);
   if (!weary) list.push(...rests);
-  return list.map((r, i) => ({ ...r, grid: i < 4 }));
+  // Study is the one action that finds a pit (#1550, DEBT T303 (2)): it is a tile where a player looks, beside Search. When Search is the fourth tile that makes five (the last spans both columns), and nothing leaves the grid.
+  return list.map((r, i) => ({ ...r, grid: i < 4 || r === studied }));
 }
 
 // ---------- what the martial classes added (#230, DEBT T19) ----------
