@@ -305,7 +305,7 @@ function withActions(s, e, foes, lim = {}) {
   };
   const stays = () => !lim.noAttack && b.bonus < 1 && teleportsOf(e, true).length > 0 && !!atRange();
   // Beside a foe (within its reach), with a Bonus Action teleport to cast and an attack that needs no melee: the cast, to the place out of every foe's reach, within the
-  // teleport's range and as the engine would allow (`teleportSpot`, over what the party knows of), from which a ranged part still reaches a foe it can see; of those the one
+  // teleport's range and as the engine would allow (`teleportSpot`, over what the party knows of and over the real state), from which a ranged part still reaches a foe it can see; of those the one
   // farthest from the foes' reach, then the first the grid lists. Teleporting provokes no Opportunity Attack (SRD); it does not walk away in its place. Only before it has moved or Dashed (one that walked in to melee because it was out of reach stays there, as it always did). Else null.
   const reachOf = (f) => (incapacitatedBy(f) ? 0 : Math.max(0, ...opportunityAttacks(f, s).map((a) => (a.target?.creature?.reach ?? a.reach ?? FT) / FT)));
   const keepAway = () => {
@@ -321,7 +321,8 @@ function withActions(s, e, foes, lim = {}) {
     for (const { line, sp, tp } of tps) {
       for (const h of G.range(e.pos, Math.ceil(tp.feet / FT))) {
         let to;
-        try { to = teleportSpot(seen, e, { teleport: tp.feet, see: tp.see }, { q: h.q, r: h.r }, sp.name); } catch (err) { if (refusal(err)) continue; throw err; }
+        // What the party knows of, and also the real state: a place the engine would refuse (a creature the party does not know of stands there) is never named, so the cast is never refused.
+        try { const step = { teleport: tp.feet, see: tp.see }, at = { q: h.q, r: h.r }; to = teleportSpot(seen, e, step, at, sp.name); if (seen !== s) teleportSpot(s, e, step, at, sp.name); } catch (err) { if (refusal(err)) continue; throw err; }
         const gap = Math.min(...foes.map((f) => apartAt(s, e, to, f, f.pos) - reach.get(f.id)));
         if (gap <= 0) continue;
         const from = { ...e, pos: to };
