@@ -146,15 +146,14 @@ test("Mage Armor takes the better way of working AC out, never both, and a Shiel
   assert.equal(acOf(s, s.entities.orsk), withShield + 3, "base 16 in place of 13; the Shield's bonus stays");
 });
 
-test("Mage Armor is not put on a creature wearing armor, nor one the engine knows nothing of: the DM is told, nothing is applied", () => {
+test("Mage Armor is refused for a built character wearing armor (#1564), and the DM is told for one the engine knows nothing of: nothing is applied", () => {
   const s = table({ vex: wizard(), kay: cleric(1, { armour: "chain-mail" }) });
   assert.notEqual(s.entities.kay.armour, "none");
-  const r = ok(cast(s, "vex", "mage-armor", "kay"));
-  const [m] = manuals(r);
-  assert.match(m.text, /wearing armor/);
-  assert.equal(m.partial, true);
-  assert.equal(acOf(s, s.entities.kay), s.entities.kay.ac, "nothing changed");
-  assert.ok(!(effectsOf(s, "mage-armor")[0]?.parts ?? []).some((p) => p.modifier), "no modifier was put on");
+  const before = json(s);
+  const r = cast(s, "vex", "mage-armor", "kay");
+  assert.equal(r.ok, false);
+  assert.match(r.error, /wearing armor/);
+  assert.equal(json(s), before, "a refused cast changes nothing");
   // A creature typed in by hand (no sheet, so no known base and no known armor) is the DM's too.
   const t = typedGame(7);                   // the starters hand-typed: built ones (#672) have a known base
   const fighter = t.entities.fighter, wiz = t.entities.wizard;

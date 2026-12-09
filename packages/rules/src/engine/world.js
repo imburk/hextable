@@ -2401,6 +2401,16 @@ function pickCaught(e, name, caught, ids, most) {
   (Array.isArray(ids) && ids.length > 0 && ids.length <= most && new Set(ids).size === ids.length && ids.every((id) => typeof id === 'string')) || fail(`${name} affects up to ${most} different creatures.`);
   return ids.map((id) => caught.find((x) => x.id === id) || fail(`That creature is not in the area of ${name}.`));
 }
+// A spell that needs a target wearing no armour (`noArmour` on its profile: Mage Armor, "a willing creature who isn't wearing armor"; #1564, docs/specs/rules-expansion.md, "Build notes: Mage Armor on a creature in armor")
+// is refused, before anything is spent, for a built character the engine knows to wear armour: a creature of kind `pc` whose `armour` is set and is not 'none' (what `ends: { on: 'armour' }` reads, sheets.js `donned`), and not in a form.
+// A creature whose armour the engine does not know (a monster, a hand-typed creature, one in a form) is not refused: the cast goes through and the DM is told (rolls.js `modifier`).
+// A player is refused only for a creature of the party, whose `armour` the player is sent (view-fields.js): for any other creature the refusal would tell more than the view holds, so the cast is made as for any creature and the DM alone is told.
+// A creature the party does not know of never gets here (apply() refuses its id as "No such creature." first), so the sentence never depends on one.
+export function armourRefusal(t, name, player) {
+  if (t.kind !== 'pc' || t.form || !t.armour || t.armour === 'none') return null;
+  if (player && t.side !== 'party') return null;
+  return `${t.name} is wearing armor: ${name} needs a willing creature who isn't.`;
+}
 // A creature's type: a pack monster's, else a character's (Humanoid). Null for one the engine cannot tell.
 export const creatureType = (e) => e.type ?? CONTENT.monsters[e.tpl]?.type ?? (e.kind === 'pc' ? 'humanoid' : null);
 
