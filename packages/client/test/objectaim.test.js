@@ -11,7 +11,7 @@ cpSync(join(here, '../../rules/src'), join(tmp, 'shared'), { recursive: true });
 cpSync(join(here, '..'), tmp, { recursive: true, filter: (p) => !/[\\/](vendor|test)$/.test(p) });
 after(() => rmSync(tmp, { recursive: true, force: true }));
 const imp = (f) => import(pathToFileURL(join(tmp, f)));
-const { objectsFor, objectAt, objectOptions, objectWords, noObjectWhy, isObjectAim } = await imp('objectaim.js');
+const { objectsWhere, objectsFor, objectAt, objectOptions, objectWords, noObjectWhy, isObjectAim } = await imp('objectaim.js');
 const { SPELLS } = await imp('shared/content/index.js');
 const { newGame } = await imp('shared/scenario.js');
 
@@ -82,4 +82,17 @@ test('the Spells tab says when there is nothing to aim at', () => {
   const none = world([['lever', 'lever', 2, 'off']]);
   assert.match(noObjectWhy(none.s, none.e, KNOCK), /Nothing within 60 ft/);
   assert.equal(noObjectWhy(none.s, none.e, SPELLS['fire-bolt']), '');
+});
+
+test('objectsWhere (#1541): any rule of which objects, any reach; objectsFor is it with Knock\'s', () => {
+  const { s, e } = world([['near', 'chest', 1, 'locked'], ['lever', 'lever', 2, 'off'], ['far', 'chest', 14, 'locked']]);
+  assert.deepEqual(objectsWhere(s, e, 5, () => true).map((o) => o.id), ['near']);
+  assert.deepEqual(objectsWhere(s, e, 15, () => true).map((o) => o.id), ['near', 'lever']);
+  assert.deepEqual(objectsWhere(s, e, 100, (o) => o.def === 'lever').map((o) => o.id), ['lever']);
+  assert.deepEqual(objectsWhere(s, e, 100, () => false), []);
+  assert.deepEqual(objectsWhere(s, e, 100, () => true).map((o) => o.feet), [5, 10, 70]);
+  assert.deepEqual(objectsFor(s, e, KNOCK), objectsWhere(s, e, 60, (o) => o.def === 'chest'));
+  e.cond = { ...e.cond, blinded: true };
+  assert.deepEqual(objectsWhere(s, e, 100, () => true), []);
+  assert.deepEqual(objectsWhere(null, e, 100, () => true), []);
 });

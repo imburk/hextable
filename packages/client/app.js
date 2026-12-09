@@ -12,6 +12,7 @@ import { isGlyphSpell, isSymbol, symbolOptions, holdsSpell, glyphTap, closableAt
 import { drifters, driftMode, driftAct, driftWords, driftCells } from './driftaim.js';
 import { isPlaceSpell, coveringAt, litCells, placeWords } from './placeaim.js';
 import { objectsFor, objectAt, objectOptions, objectWords, isObjectAim } from './objectaim.js';
+import { lightObjects, lightPick, lightOptions, lightArg, lightWords } from './lightaim.js';       // #1541: Light on an object
 import { wallsFor, wallAt, wallOptions, stoneWords, wallArg, isWallAim, wallNeeded } from './wallpick.js';
 import { luckWords, withLuck } from './luck.js';
 import { strikeOf, isWallAttack, wallTarget, wallResult, wallFloat, wallSub, wallable, wallsToHit, wallTapped, wallHovered, hoverWords, hitWallAction, hitWords, wallOk } from './hitwall.js';
@@ -44,7 +45,7 @@ import { mountDot } from './linkdot.js';
 import { seenState } from './linkquality.js';
 import { spellAttrs } from './spellcard.js';          // the sheet's spell table opens the spell card (#787)
 import { faceSum } from './shared/rng.js';
-import { initActionPanel, restOpenFor } from './actionpanel.js';
+import { initActionPanel, restOpenFor, findWords } from './actionpanel.js';
 import { initAskRoll } from './askroll.js';
 import { initCompanions, isSummon, orderText, pocketHtml } from './companions.js';
 import { initFormation, formationWhy, leads, whyNoFormation, followersOf } from './formation.js';
@@ -356,7 +357,7 @@ function preview(e, a) {
   else if (a.type === 'cast') { const sp = SPELLS[a.spell]; what = sp?.name ?? 'Spell'; if (/spell attack/.test(sp?.long ?? '')) dice.push(20); from(sp?.heal ? sp.heal.dice : sp?.short); sub = sp?.long ?? ''; }
   else if (a.type === 'feature') { const f = e.feats?.find((y) => y.id === a.feature); what = f?.name ?? 'Feature'; from(JSON.stringify(f?.action?.effects ?? '')); sub = f?.text ?? ''; }
   else if (a.type === 'secondWind') { what = 'Second Wind'; dice.push(10); sub = `heal 1d10+${e.level}`; }
-  else { dice.push(20); what = a.type === 'check' ? `${(a.skill ?? a.ability ?? '').replace(/-/g, ' ')} check` : a.type === 'search' ? 'Search' : a.type === 'hide' ? 'Hide' : 'Check'; }
+  else { dice.push(20); what = a.type === 'check' ? `${(a.skill ?? a.ability ?? '').replace(/-/g, ' ')} check` : a.type === 'search' ? (a.mode === 'study' ? 'Study' : 'Search') : a.type === 'hide' ? 'Hide' : 'Check'; }
   if (!dice.length) dice.push(20);
   return { dice: dice.slice(0, MAX_DICE), what, sub };
 }
@@ -575,9 +576,9 @@ function words(ev) {
       return [`${who.length > 1 ? `${who.slice(0, -1).join(', ')} and ${who[who.length - 1]}` : who[0]} ${who.length > 1 ? 'arrive' : 'arrives'} at ${ev.name}.`];
     }
     case 'check': {
-      const what = ev.search ? 'searches' : ev.hide ? 'tries to hide' : ev.escape !== undefined ? `tries to break free of ${ev.effect ?? (ev.escape === 'someone' ? 'someone' : n(ev.escape))} (${(ev.skill ?? ev.ability ?? 'a check').replace(/-/g, ' ')})` : ev.what ? `tries: ${ev.what}` : `rolls ${ev.skill ? `${SKILLS[ev.skill].toUpperCase()} (${ev.skill.replace(/-/g, ' ')})` : ev.ability.toUpperCase()}`;
+      const fw = findWords(ev), what = fw ? fw.verb : ev.hide ? 'tries to hide' : ev.escape !== undefined ? `tries to break free of ${ev.effect ?? (ev.escape === 'someone' ? 'someone' : n(ev.escape))} (${(ev.skill ?? ev.ability ?? 'a check').replace(/-/g, ' ')})` : ev.what ? `tries: ${ev.what}` : `rolls ${ev.skill ? `${SKILLS[ev.skill].toUpperCase()} (${ev.skill.replace(/-/g, ' ')})` : ev.ability.toUpperCase()}`;
       const how = ev.mode === 'adv' ? ' with Advantage' : ev.mode === 'dis' ? ' with Disadvantage' : '';
-      const end = ev.search ? (ev.found ? ` and finds ${ev.found === 1 ? 'something' : `${ev.found} things`}.` : ' and finds nothing.') : ev.success === true ? ' Success.' : ev.success === false ? ' Failed.' : '';
+      const end = fw ? fw.end : ev.success === true ? ' Success.' : ev.success === false ? ' Failed.' : '';
       // Reliable Talent and the like: `floor` is { name, value, was }; the dice show the real face, the d20 counted as `value`.
       const floor = ev.floor ? ` ${ev.floor.name}: the d20 showed ${ev.floor.was} and counts as ${ev.floor.value}.` : '';
       // A Search that holds a mark to find by (Hunter's Mark, #1358): `find` is { why, mode, roll, total, rolls? }, the marked creature's own count of the check's d20s. Said only when the event carries it.
@@ -820,11 +821,13 @@ const selfCast = (e, id) => {
   const sp = SPELLS[id];
   if (isPortalSpell(sp)) return setMode({ kind: 'spell', id, aim: null, keep: false, picked: [], cells: [], pdest: null });       // #967: a portal is drawn on cells the caster taps, to a circle it names
   if (isGlyphSpell(sp)) return setMode({ kind: 'spell', id, aim: null, keep: false, picked: [], cells: [], within: null });       // #958: a glyph is inscribed on cells the caster taps
-  if (destOf(sp) || slotMenu(e, sp) || choicesOf(sp)) return setMode({ kind: 'spell', id, aim: null, keep: false, picked: [], dest: null });
+  if (destOf(sp) || slotMenu(e, sp) || choicesOf(sp) || lightObjects(S, e, sp).length) return setMode({ kind: 'spell', id, aim: null, keep: false, picked: [], dest: null });       // Light with an object in reach asks where first (#1541)
   act({ type: 'cast', actor: e.id, spell: id, ...slotArg(e, sp), ...chosen(sp) });
 };
 // A spell with nothing to aim when it is cast: one on its caster, or (#1019) one whose cast only opens its later action (`again.open`: the engine reads no aim), unless the mode is that later action's.
 const unaimed = (sp) => castsUnaimed(sp, !!mode.again, !!mode.other);
+// #1541: the objects Light may be put on, for the spell being aimed (none for a later action or an item's cast: the engine's cast of an item names no object).
+const lightFor = (e, sp) => (unaimed(sp) && !mode.again && !mode.item ? lightObjects(S, e, sp) : []);
 // #1034: the spell the aim reads: the later action's own record when the mode is a later action with an aim of its own (its target and range), else the spell.
 // #1064: the area is laid out at the slot picked (or the item's level), as the engine casts it; a later action of a running spell has its own area.
 const aimOf = () => { const sp = aimSpell(SPELLS[mode.id], !!mode.again, !!mode.other); return mode.again ? sp : sizedAt(sp, mode.item ? mode.item.level ?? mode.item.base : slotOf(S.entities[selId], sp)); };
@@ -888,6 +891,7 @@ function choicesFor() {
   if (!e || !sp) return null;
   const groups = [], menu = !mode.item && !mode.again ? slotMenu(e, sp) : null;
   if (menu) groups.push({ id: 'slot', label: `Cast ${sp.name} at which level?`, options: slotOptions(e.slots, sp.level, menu, slotOf(e, sp)) });
+  { const offers = lightFor(e, sp); if (offers.length) groups.push({ id: 'lit', label: `Where does ${sp.name} shine?`, options: lightOptions(offers, mode.object ?? null) }); }       // #1541
   if (isObjectAim(sp)) { const offers = objectsFor(S, e, sp); if (offers.length) groups.push({ id: 'object', label: `Which object does ${sp.name} work on?`, options: objectOptions(offers, mode.object ?? null) }); }
   if (isWard(sp)) {
     groups.push({ id: 'ward', multi: true, label: `Which kinds of creature does ${sp.name} work against? (one or more)`, options: wardOptions(wardKinds(sp), mode.wards ?? []) });
@@ -946,6 +950,7 @@ function chooseOption(group, value) {
   else if (group === 'ward') { aimRefusal = null; mode.wards = wardToggle(mode.wards ?? [], value); }
   else if (group === 'reverse') { aimRefusal = null; mode.reverse = !mode.reverse; }
   else if (group === 'object') { aimRefusal = null; mode.object = String(value); }
+  else if (group === 'lit') { aimRefusal = null; mode.object = lightPick(lightFor(S.entities[selId], SPELLS[mode.id]), String(value)); }       // #1541: an object, or yourself
   else if (group === 'wall') { const o = wallsFor(S, S.entities[selId], SPELLS[mode.id]).find((x) => x.id === String(value)); if (!o) return; aimRefusal = null; mode.wall = { id: o.id, point: o.near }; }
   else return;
   refresh();
@@ -1294,6 +1299,14 @@ function refresh() {
           if (pv.ok === false && hl.area.length) hl.areaBad = true;
           hint = glyphWords(sp.name, st, pv, isSymbol(sp) ? mode.choice ?? choicesOf(sp)?.[0] : null);
           go = !!a && pv.ok !== false;
+        }
+        else if (lightFor(e, sp).length) {       // #1541: Light: on the caster, or on an object within reach
+          const offers = lightFor(e, sp);
+          mode.object = lightPick(offers, mode.object);       // it went out of reach, or out of view: the choice goes back to the caster
+          hl.range = offers.filter((o) => o.id !== mode.object).flatMap((o) => o.hexes);
+          hl.area = offers.find((o) => o.id === mode.object)?.hexes ?? [];
+          hint = lightWords(sp.name, offers, mode.object);
+          go = true;
         }
         else if (unaimed(sp)) { hint = `${sp.name}: choose the ${imbueOf(sp) ? 'weapon' : choicesOf(sp) && !slotMenu(e, sp) ? 'option' : 'slot'}, then tap the die`; go = true; }
         else if (zoneMove()) {       // #1019: a zone's later action puts its area somewhere else: the reach is from where the area is, and a player is offered only what the party has seen
@@ -2002,6 +2015,11 @@ R.onTap = (hit) => {
     if (askNow(sp, mode.picked) && (unaimed(sp) || !tapped)) return destTap(e, sp, hex);       // #912: the space a teleport or a chosen move goes to
     if (isPortalSpell(sp)) return portalTapAt(hex);       // #967
     if (isGlyphSpell(sp)) return glyphTapAt(hex);       // #958
+    if (lightFor(e, sp).length) {       // #1541: a tap on a lit object puts the light there (the same again takes it back to the caster); a tap elsewhere changes nothing
+      const offers = lightFor(e, sp), id = objectAt(S, offers, hex);
+      if (id) { aimRefusal = null; mode.object = mode.object === id ? null : id; refresh(); }
+      return;
+    }
     if (unaimed(sp)) return;       // armed only to choose the slot: Cast or Cancel in the hint bar
     if (isObjectAim(sp)) return objectTap(e, sp, hex);
     if (isWallAim(sp)) return stoneTap(e, sp, hex);
@@ -2119,7 +2137,7 @@ function castAimed() {
   else if (mode.kind === 'feature') act({ type: 'feature', actor: selId, feature: mode.id, hex: mode.aim ?? undefined, ...(mode.extra ?? {}) });       // T121 (1): a feature's area (Breath Weapon's Cone or Line)
   else if (isPortalSpell(SPELLS[mode.id])) { const a = portalArgs(portalDest(portalDests(S, selId), mode.pdest), mode.cells); if (a) act(castAct({ ...a, ...chosen(SPELLS[mode.id]) })); else confirming = 0; }       // #967
   else if (isGlyphSpell(SPELLS[mode.id])) { const a = glyphArgs(glyphSt(), !mode.item); if (a) act(castAct({ ...a, ...chosen(SPELLS[mode.id]) })); else confirming = 0; }       // #958
-  else if (unaimed(SPELLS[mode.id])) act(castAct({ ...chosen(SPELLS[mode.id]), ...destArg() }));
+  else if (unaimed(SPELLS[mode.id])) act(castAct({ ...chosen(SPELLS[mode.id]), ...destArg(), ...(lightFor(S.entities[selId], SPELLS[mode.id]).length ? lightArg(lightFor(S.entities[selId], SPELLS[mode.id]), mode.object) : {}) }));
   else if (zoneMove()) { if (mode.aim) act(moveAct(selId, mode.again, mode.aim)); else confirming = 0; }       // #1019: the point alone
   else if (isObjectAim(SPELLS[mode.id])) act(castAct({ object: mode.object, ...chosen(SPELLS[mode.id]) }));
   else if (isWallAim(SPELLS[mode.id])) {
