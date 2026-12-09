@@ -605,6 +605,14 @@ function keepSaved(s, f, t) {
   const fx = effectsOf(s).find((x) => x.id === f.src.fx);
   if (fx && !(fx.saved ??= []).includes(t.id)) fx.saved.push(t.id);
 }
+// The area a cast laid out, for `target.seesSource` (#1571): `{ area: { hexes, z } }`, the columns the cast event names and the height of its origin (the caster's own for an area that starts at the caster), or nothing when this
+// frame is not a cast's own steps or the cast laid none out. Read for any area, not for a spell by name: a step that has a source only (an attack's hook, a spell with no area) is judged on the creature it comes from (modifiers.js `judge`).
+function castArea(s, ev, f, e) {
+  if (f.src.turn || !f.src.spell || typeof f.actor !== 'string') return {};
+  const cast = ev.findLast((x) => x.type === 'cast' && x.actor === f.actor && x.spell === f.src.spell);
+  return cast?.hexes?.length ? { area: { hexes: cast.hexes, z: f.src.origin?.z ?? e?.pos?.z ?? 0 } } : {};
+}
+
 function exec(s, ev, kit, f, step, at) {
   const t = f.target === null ? null : s.entities[f.target];
   const kind = stepKind(step);
@@ -702,7 +710,7 @@ function exec(s, ev, kit, f, step, at) {
   if (f.src.turn && t?.dead) return;  // a turn's steps (eachTurn) stop when an earlier one killed the creature
   if (t === null) return handOver(`The engine has nobody to apply this part of ${f.src.name} to. ${kit.whyNobody?.(f.src) ?? ''}The DM applies it.`);
   for (const tag of step.when ?? []) {
-    const ok = sideTag(f, t, tag) ?? kit.judge(tag, { attacker: e, target: t, mode: f.mode }, s);
+    const ok = sideTag(f, t, tag) ?? kit.judge(tag, { attacker: e, target: t, mode: f.mode, ...(tag === 'target.seesSource' ? castArea(s, ev, f, e) : {}) }, s);
     if (ok === null) { if (kind === 'damage') { f.dealt = 0; f.dealtBy = {}; } return handOver(`Part of ${f.src.name} depends on "${tag}", which the engine cannot judge yet. The DM applies it if it holds.`); }
     if (!ok) { if (kind === 'damage') { f.dealt = 0; f.dealtBy = {}; } return; }       // a damage step that did not run dealt nothing, whatever an earlier one did (a drain after it heals 0)
   }
@@ -821,7 +829,7 @@ function exec(s, ev, kit, f, step, at) {
       const r = typeof r0 === 'number' ? { total: r0 } : r0;
       f.rolled = r.total;                                        // `{ rolled: true }` (below): the number this roll made, before a save halves it or a Resistance cuts it
       return { amount: f.half || f.evade ? Math.floor(r.total / 2) : r.total, ...(r.dice ? { dice: r.dice, bonus: r.bonus } : {}), by: f.actor ?? null }; };
-    const holds = (st) => { let r = true; for (const tag of st.when ?? []) { const ok = sideTag(f, t, tag) ?? kit.judge(tag, { attacker: e, target: t, mode: f.mode }, s); if (ok === null) return null; if (!ok) r = false; } return r; };
+    const holds = (st) => { let r = true; for (const tag of st.when ?? []) { const ok = sideTag(f, t, tag) ?? kit.judge(tag, { attacker: e, target: t, mode: f.mode, ...(tag === 'target.seesSource' ? castArea(s, ev, f, e) : {}) }, s); if (ok === null) return null; if (!ok) r = false; } return r; };
     const parts = [{ ...amount(step, at), type: step.type }], landed = [[step, at]];
     while (f.i < f.steps.length && stepKind(f.steps[f.i]) === 'damage') {
       const next = f.steps[f.i], ok = holds(next);

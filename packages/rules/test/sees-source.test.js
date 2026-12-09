@@ -10,6 +10,7 @@ import { effectsOf } from "../src/durations.js";
 import { judge } from "../src/modifiers.js";
 import { newGame } from "../src/scenario.js";
 import { objectActor } from "../src/engine/world.js";
+import { gridOf } from "../src/grid.js";
 import { describe, twinRun } from "../../server/test/twin.js";      // the twin harness lives with the server tests; this one case belongs with the feature
 
 const DM = { role: "dm", userId: "dm" };
@@ -31,8 +32,8 @@ function field() {
   s.entities.wizard.abil.int = 30;
   return s;
 }
-function wolfIn(s, at = { q: 2, r: 0 }) {
-  const id = ok(apply(s, { type: "spawn", monster: "dire-wolf", at }, DM)).events[0].id, w = s.entities[id];
+function wolfIn(s, at = { q: 2, r: 0 }, monster = "dire-wolf") {
+  const id = ok(apply(s, { type: "spawn", monster, at }, DM)).events[0].id, w = s.entities[id];
   w.hp = w.maxHp = 400; w.abil.wis = 1;      // fails every Wisdom save
   return w;
 }
@@ -86,24 +87,59 @@ test("Hypnotic Pattern: a Blinded creature makes no save and is not Charmed, and
   assert.deepEqual(askedDm(r), []);
 });
 
-test("Hypnotic Pattern: a creature that cannot see the caster (Invisible) makes no save and is not Charmed", () => {
-  const s = field(), w = wolfIn(s);
-  ok(apply(s, { type: "condition", actor: "wizard", condition: "invisible", on: true }, DM));
-  fight(s);
-  const r = pattern(s, w);
-  assert.equal(savesOf(r, w.id).length, 0);
-  assert.ok(!w.cond.charmed && !w.cond.incapacitated);
-  assert.deepEqual(askedDm(r), []);
-});
+// #1571: "can see the pattern" is read on the cube the cast laid out, not on the caster. The wolf stands at (2, 0), inside the 30-foot cube aimed at it.
+const booth = (s, at) => { const c = gridOf(s.map).corners(at, 1); c.forEach((a, i) => s.map.walls.push({ id: `b${i}`, level: s.map.levels[0].id, kind: "curtain", a, b: c[(i + 1) % c.length] })); };
 
-test("Hypnotic Pattern: an Invisible caster is seen by a creature with Truesight, which saves", () => {
+test("Hypnotic Pattern: an Invisible caster exempts nobody: a creature that sees the cube makes its save and is Charmed", () => {
   const s = field(), w = wolfIn(s);
-  w.senses = { ...(w.senses ?? {}), truesight: 60 };
   ok(apply(s, { type: "condition", actor: "wizard", condition: "invisible", on: true }, DM));
   fight(s);
   const r = pattern(s, w);
   assert.equal(savesOf(r, w.id).length, 1);
+  assert.ok(w.cond.charmed && w.cond.incapacitated);
+  assert.deepEqual(askedDm(r), []);
+});
+
+test("Hypnotic Pattern: a creature that cannot see any of the cube makes no save and is not Charmed: curtains round it, or the dark", () => {
+  for (const [what, set] of [["a booth of curtains", (s, w) => booth(s, w.pos)], ["no light it can see by", (s, w) => { s.map.levels[0].light = "dark"; w.senses = {}; }]]) {
+    const s = field(), w = wolfIn(s, { q: 2, r: 0 }, "goblin-warrior"), w2 = wolfIn(s, { q: 3, r: 1 }, "goblin-warrior");
+    set(s, w);
+    if (what !== "a booth of curtains") w2.senses = {};
+    fight(s);
+    const r = pattern(s, w);
+    assert.equal(savesOf(r, w.id).length, 0, `${what}: no save`);
+    assert.ok(!w.cond.charmed && !w.cond.incapacitated, what);
+    assert.equal(effectsOf(s).flatMap((x) => x.parts).filter((p) => p.target === w.id).length, 0, "nothing laid on it");
+    assert.deepEqual(askedDm(r), []);
+    // Outside the booth its neighbour sees the cube; in the dark nobody does.
+    assert.equal(savesOf(r, w2.id).length, what === "a booth of curtains" ? 1 : 0, `${what}: its neighbour`);
+  }
+});
+
+test("Hypnotic Pattern: a creature with Truesight, and one the caster can see, save whether or not the caster is seen; the caster's own sight does not matter", () => {
+  const s = field(), w = wolfIn(s);
+  w.senses = { ...(w.senses ?? {}), truesight: 60 };
+  ok(apply(s, { type: "condition", actor: "wizard", condition: "invisible", on: true }, DM));
+  fight(s);
+  assert.equal(savesOf(pattern(s, w), w.id).length, 1);
   assert.ok(w.cond.charmed);
+  const s2 = field(), v = wolfIn(s2);
+  s2.entities.wizard.cond.blinded = {};      // a Blinded caster casts at a point it cannot see: the wolf, which sees the cube, still saves
+  fight(s2);
+  assert.equal(savesOf(pattern(s2, v), v.id).length, 1);
+  assert.ok(v.cond.charmed);
+});
+
+test("judge: with an area the source is the area; with none (an attack's hook) it is still the creature, as #1566 left it", () => {
+  const s = field(), w = wolfIn(s, { q: 2, r: 0 }, "goblin-warrior"), wiz = s.entities.wizard;
+  ok(apply(s, { type: "condition", actor: "wizard", condition: "invisible", on: true }, DM));
+  const area = { hexes: [{ q: 3, r: 0 }, { q: 4, r: 0 }], z: 0 };
+  assert.equal(judge("target.seesSource", { attacker: wiz, target: w }, s), false, "an Invisible attacker is not seen: the hook's meaning");
+  assert.equal(judge("target.seesSource", { attacker: wiz, target: w, area }, s), true, "the area is seen whoever cast it");
+  assert.equal(judge("target.seesSource", { target: w, area }, s), true, "no source is needed with an area");
+  assert.equal(judge("target.seesSource", { attacker: wiz, target: w, area: { hexes: [], z: 0 } }, s), false, "an area of no columns is seen by nobody");
+  booth(s, w.pos);
+  assert.equal(judge("target.seesSource", { attacker: wiz, target: w, area }, s), false, "curtains round the target");
 });
 
 test("Hypnotic Pattern: the entry still lints, and stays assist (the shake is the DM's)", () => {
@@ -263,6 +299,40 @@ for (const seen of ["sees", "blind"]) for (const [what, o] of [["fails the save"
         { by: "Pat", act: { type: "endTurn", actor: "wizard" } },
       ],
     }, { hide: lurker({ q: 4, r: 0, z: 0 }, o), plain: lurker({ q: 3, r: -6, z: 0 }, o) });
+    for (const d of r.diffs) assert.fail(describe([d]));
+  });
+}
+
+// #1571: the caster no longer matters to who saves, so a hiding creature that casts the pattern (the DM works it) changes nothing players are sent either: wherever it hides, the creature the party sees
+// that can see the cube is Charmed in both worlds, and the same bytes go to every player. Its cast is told as no one's (an event whose actor is hidden is not sent).
+for (const [what, invisible] of [["hiding", false], ["Invisible and hiding", true]]) {
+  test(`twin: Hypnotic Pattern cast by a creature the party does not know of that is ${what} is sent the same wherever it stands`, () => {
+    const caster = (at) => (w) => {
+      w.must({ type: "spawn", monster: "goblin-warrior", at: { q: -4, r: 0 }, name: "Lurker", hidden: true });
+      const g = byName(w, "Lurker");
+      Object.assign(g, { pos: at, hp: 500, maxHp: 500, hiding: true, spells: ["hypnotic-pattern"], slots: { 3: 3 }, slotsMax: { 3: 3 } }); g.abil.int = 30;
+      if (invisible) g.cond.invisible = {};
+      delete g.hidden;
+    };
+    const r = twinRun({
+      players: ["Pat", "Sam"],
+      setup(w) {
+        const s = w.state;
+        for (const id of Object.keys(s.entities)) if (s.entities[id].side !== "party") delete s.entities[id];
+        for (const k of Object.keys(s.map.levels[0].tiles)) s.map.levels[0].tiles[k] = { t: "grass" };
+        w.must({ type: "setting", key: "autoEngage", value: false });
+        for (const [id, q, r] of [["wizard", 0, 0], ["rogue", -8, 0], ["cleric", -8, 1], ["fighter", -8, 2]]) w.must({ type: "place", actor: id, to: { q, r } });
+        w.must({ type: "spawn", monster: "goblin-warrior", at: { q: 3, r: 0 }, name: "A" });
+        const a = byName(w, "A");
+        Object.assign(a, { hp: 500, maxHp: 500 }); a.abil.wis = 1;
+      },
+      steps: [
+        { by: "dm", act: { type: "startEncounter", center: { q: 0, r: 0 }, radius: 8 } },
+        (w) => turnOfW(w, byName(w, "Lurker").id),
+        { by: "dm", act: (w) => ({ type: "cast", actor: byName(w, "Lurker").id, spell: "hypnotic-pattern", slot: 3, hex: { q: 3, r: 0 } }) },
+        (w) => assert.ok(byName(w, "A").cond.charmed, "the creature the party sees saw the cube, whoever cast it, and failed its save"),
+      ],
+    }, { hide: caster({ q: -4, r: 0, z: 0 }), plain: caster({ q: 3, r: -6, z: 0 }) });
     for (const d of r.diffs) assert.fail(describe([d]));
   });
 }

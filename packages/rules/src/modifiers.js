@@ -8,7 +8,7 @@
 import { CONTENT } from './content/index.js';
 import { col, gridOf } from './grid.js';
 import { apart, footprint, FT, gap, ground } from './space.js';
-import { canSee, coverOf } from './sight.js';
+import { canSee, coverOf, seesArea } from './sight.js';
 
 // Things a creature can be that are not SRD conditions but work the same way.
 const STATUSES = {
@@ -131,7 +131,9 @@ export function judge(tag, sit, s) {
     case 'target.enemy': return a && t ? a.side !== t.side : null;                                    // hostile to the source: another side (Guardian of Faith)
     // The target can see the source (Hypnotic Pattern: "each creature in the area who can see the pattern", read as the pattern's caster, #1566): `attacker.seen` below, from the other side, and engine-only. A source that is a thing on the map
     // (a trap) has no eyes but is seen like anything else: the target needs a line of sight to its space, in light it can use (`canSee` is physical, and does not ask whether the target knows the thing is there).
-    case 'target.seesSource': return a && t ? canSee(s, t, a) !== 'no' : null;
+    // `sit.area` (#1571, effects.js: `{ hexes, z }`, the columns a spell's cast laid out): the source is the area, and the target sees it if it can see at least one space of it (sight.js `seesArea`): an Invisible or hidden caster exempts nobody, a creature whose
+    // view of the whole area is blocked (Blinded, walls, Darkness) is exempt. With no area (an attack's hook, a spell with none, a cast that laid none out) the source is the creature or thing it comes from, as #1566 left it.
+    case 'target.seesSource': return t && sit.area ? seesArea(s, t, sit.area) : a && t ? canSee(s, t, a) !== 'no' : null;
     case 'attacker.unseen': return a && t ? (a.object ? false : canSee(s, t, a) === 'no') : null;
     // Engine-only tags, for the statuses above: not in the content vocabulary.
     case 'attacker.seen': return a && t ? (a.object ? true : canSee(s, t, a) !== 'no') : null;
