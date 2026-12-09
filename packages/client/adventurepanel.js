@@ -159,6 +159,9 @@ export function clockAdvice(s, mod) {
 export const clockText = (m) => `${String(Math.floor(m / 60) % 24).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
 
 // ---------- the panel ----------
+// The editor and section state is kept per module: two modules may share an item id.
+export const stateKey = (alias, k) => `${alias}/${k}`;
+
 export function initAdventurePanel({ mount, state, isDM, act, busy = () => false, toast = () => {}, transport = () => null, monsters = () => ({}), focus = () => {} }) {
   const copies = new Map();            // alias -> { hash, manifest, data }
   const ui = { picked: null, editing: new Set(), closed: new Set() };
@@ -171,7 +174,7 @@ export function initAdventurePanel({ mount, state, isDM, act, busy = () => false
   function readStore(hash) {
     return new Promise((resolve) => {
       let rq;
-      try { rq = indexedDB.open('hextable-modules'); } catch { return resolve(null); }
+      try { rq = indexedDB.open(alias, 'hextable-modules'); } catch { return resolve(null); }
       rq.onerror = () => resolve(null);
       rq.onupgradeneeded = () => { try { rq.result.createObjectStore('modules'); } catch { /* exists */ } };
       rq.onsuccess = () => {
@@ -198,6 +201,7 @@ export function initAdventurePanel({ mount, state, isDM, act, busy = () => false
     }
   }
   function feed(msg) {
+    if (!isDM()) return;
     if (msg?.t === 'modules' && Array.isArray(msg.modules)) {
       copies.clear();
       for (const m of msg.modules) if (typeof m?.alias === 'string' && isRec(m.data)) copies.set(m.alias, { hash: m.hash, manifest: m.manifest, data: m.data });
@@ -208,8 +212,8 @@ export function initAdventurePanel({ mount, state, isDM, act, busy = () => false
   // ---- sending: one action at a time, each after the beats of the one before have played ----
   function go(actions) {
     const todo = actions.filter(Boolean);
-    if (!todo.length || queue.length) return;
-    if (busy()) return;                                // beats are playing: the tap only skipped them (act's own rule)
+    if (!todo.length) return;
+    if (queue.length || busy()) return void toast('One moment, the last step is still playing.', true);   // the tap is not lost silently
     queue = todo;
     next();
   }
@@ -225,7 +229,7 @@ export function initAdventurePanel({ mount, state, isDM, act, busy = () => false
   const rec = (alias) => S?.campaign?.modules?.[alias];
   const chip = (text, cls = '') => `<span class="ap-chip ${cls}">${esc(text)}</span>`;
   const btn = (label, attrs, cls = '') => `<button type="button" class="${cls}" ${attrs}>${esc(label)}</button>`;
-  const open = (k, title, inner, count) => `<details class="ap-sec" data-k="${esc(k)}" ${ui.closed.has(k) ? '' : 'open'}><summary>${esc(title)}${count === undefined ? '' : ` <small>${count}</small>`}</summary>${inner}</details>`;
+  const open = (alias, k, title, inner, count) => `<details class="ap-sec" data-k="${esc(k)}" data-alias="${esc(alias)}" ${ui.closed.has(stateKey(alias, k)) ? '' : 'open'}><summary>${esc(title)}${count === undefined ? '' : ` <small>${count}</small>`}</summary>${inner}</details>`;
 
   function editor(alias, sec, it) {
     const k = `${sec}/${it.id}`;
@@ -237,7 +241,7 @@ export function initAdventurePanel({ mount, state, isDM, act, busy = () => false
     return `<form class="ap-edit" data-k="${esc(k)}" data-alias="${esc(alias)}">${rows}<div class="row">${btn('Save my edit', 'data-do="save"')}${btn('Cancel', 'data-do="cancel"', 'quiet')}</div></form>`;
   }
   const item = (alias, sec, it, { title, meta = '', inner = '', buttons = '' }) => {
-    const k = `${sec}/${it.id}`, editing = ui.editing.has(k);
+    const k = `${sec}/${it.id}`, editing = ui.editing.has(stateKey(alias, k));
     return `<li class="ap-item" data-k="${esc(k)}" data-alias="${esc(alias)}"><div class="ap-head"><b>${esc(title)}</b>${it.edited.length ? chip('edited', 'ap-edited') : ''} ${meta}</div>${inner}
       <div class="row ap-btns">${buttons}${btn(editing ? 'Close editor' : 'Edit', `data-do="${editing ? 'cancel' : 'edit'}"`, 'quiet')}${it.edited.length ? btn('Undo my edit', 'data-do="undo"', 'quiet') : ''}</div>${editing ? editor(alias, sec, it) : ''}</li>`;
   };
@@ -255,28 +259,28 @@ export function initAdventurePanel({ mount, state, isDM, act, busy = () => false
     out.push(`<div class="ap-start">${mod.blurb ? `<p>${esc(mod.blurb)}</p>` : ''}${start.weather ? `<p class="note">Weather: ${esc(start.weather)}</p>` : ''}${adv && adv.minutes ? `<p class="note">It starts at ${clockText(adv.at)}. ${btn(`Set the clock to ${clockText(adv.at)}`, `data-do="clock" data-minutes="${adv.minutes}"`, 'quiet')}</p>` : ''}</div>`);
     const g = hereNotes(S, alias, notes);
     const noteLi = (n) => item(alias, 'notes', n, { title: n.title ?? n.id, inner: `${aloudBox(n.readAloud)}${dmNote(n.dm)}`, buttons: n.readAloud ? `${btn('Read aloud', `data-do="aloud"`)}${btn('Show as handout', `data-do="notehandout"`, 'quiet')}` : '' });
-    out.push(open('here', 'Here', `${inPlay ? '' : `<p class="note">The party is not on a map of ${esc(r.title)}.</p>`}<ol class="ap-list">${[...g.here, ...g.map].map(noteLi).join('') || '<li class="note">No notes for the map in play.</li>'}</ol>${g.elsewhere.length ? `<details class="ap-more"><summary>Notes for other places</summary><ol class="ap-list">${g.elsewhere.map(noteLi).join('')}</ol></details>` : ''}`, g.here.length || undefined));
-    out.push(open('encounters', 'Encounters', `<ol class="ap-list">${encs.map((e) => {
+    out.push(open(alias, 'here', 'Here', `${inPlay ? '' : `<p class="note">The party is not on a map of ${esc(r.title)}.</p>`}<ol class="ap-list">${[...g.here, ...g.map].map(noteLi).join('') || '<li class="note">No notes for the map in play.</li>'}</ol>${g.elsewhere.length ? `<details class="ap-more"><summary>Notes for other places</summary><ol class="ap-list">${g.elsewhere.map(noteLi).join('')}</ol></details>` : ''}`, g.here.length || undefined));
+    out.push(open(alias, 'encounters', 'Encounters', `<ol class="ap-list">${encs.map((e) => {
       const st = encounterState(S, alias, e.id), xp = encounterXp(e, monsters());
       return item(alias, 'encounters', e, { title: e.name ?? e.id, meta: chip(st.status, `ap-${st.status.replace(' ', '-')}`), inner: `<p class="note">${esc(creatureWords(e, monsters()))}${xp ? ` · ${xp} XP` : ''} · staged ${esc(STAGE_WORDS[e.stage] ?? 'when you stage it')}</p>${dmNote(e.tactics)}`,
         buttons: `${btn(st.times ? 'Stage again' : 'Stage', `data-do="stage" data-again="${st.times ? 1 : 0}"`)}${st.alive ? btn('Go to', `data-do="goto" data-id="${esc(st.ids[0])}"`, 'quiet') : ''}` });
     }).join('') || none}</ol>`, encs.length));
-    out.push(open('scenes', 'Scenes', `<ol class="ap-list">${scenes.map((sc) => {
+    out.push(open(alias, 'scenes', 'Scenes', `<ol class="ap-list">${scenes.map((sc) => {
       const here = S.scene?.from === `${alias}/${sc.id}`, on = here && S.scene.open;
       return item(alias, 'scenes', sc, { title: sc.title ?? sc.id, meta: here ? chip(on ? 'open' : 'prepared') : '', inner: `${aloudBox(sc.readAloud)}${dmNote(sc.notes)}<p class="note">${presentOf(sc, npcs).map((n) => esc(n.name)).join(', ')}</p>`,
         buttons: `${on ? '' : btn('Open', 'data-do="sceneopen"')}${here || S.scene ? '' : btn('Prepare', 'data-do="sceneprep"', 'quiet')}${sc.readAloud ? btn('Read aloud', 'data-do="aloud"', 'quiet') : ''}` });
     }).join('') || none}</ol>${S.scene && !String(S.scene.from ?? '').startsWith(`${alias}/`) ? '<p class="note">Opening one of these ends the scene going now.</p>' : ''}`, scenes.length));
     const players = (T()?.lobby?.members ?? []).filter((x) => x.role === 'player' && x.approved !== false);
-    out.push(open('handouts', 'Handouts', `<ol class="ap-list">${handouts.map((h) => {
+    out.push(open(alias, 'handouts', 'Handouts', `<ol class="ap-list">${handouts.map((h) => {
       const made = list(S.handouts).find((x) => x?.from === `${alias}/${h.id}`);
       const pick = T()?.solo ? btn('Make handout', 'data-do="handout"') : `<select class="ap-to" aria-label="Show ${esc(h.title)} to"><option value="">Show to…</option><option value="all">Everyone</option>${players.map((p) => `<option value="${esc(p.id)}">${esc(p.name)}</option>`).join('')}</select>`;
       return item(alias, 'handouts', h, { title: h.title ?? h.id, meta: made ? chip(made.shown === 'all' ? 'shown to everyone' : made.shown?.length ? `shown to ${made.shown.length}` : 'made, not shown') : '', inner: `${h.text ? `<p>${esc(h.text)}</p>` : ''}${h.asset ? '<p class="note">With a picture.</p>' : ''}`, buttons: pick });
     }).join('') || none}</ol>`, handouts.length));
-    out.push(open('npcs', 'People', `<ol class="ap-list">${npcs.map((n) => item(alias, 'npcs', n, { title: n.name ?? n.id, inner: dmNote(n.roleplay), buttons: S.scene ? btn('Add to scene', 'data-do="npc"') : '' })).join('') || none}</ol>`, npcs.length));
+    out.push(open(alias, 'npcs', 'People', `<ol class="ap-list">${npcs.map((n) => item(alias, 'npcs', n, { title: n.name ?? n.id, inner: dmNote(n.roleplay), buttons: S.scene ? btn('Add to scene', 'data-do="npc"') : '' })).join('') || none}</ol>`, npcs.length));
     const maps = Object.keys(d.maps ?? {});
-    if (maps.length > 1 || (maps.length === 1 && !inPlay)) out.push(open('maps', 'Maps', `<ol class="ap-list">${maps.map((id) => `<li class="ap-item"><div class="ap-head"><b>${esc(id)}</b></div><div class="row">${S.map?.from === `${alias}/${id}` ? chip('the party is here') : btn('Go there', `data-do="goto-map" data-alias="${esc(alias)}" data-map="${esc(id)}"`)}</div></li>`).join('')}</ol>`, maps.length));
+    if (maps.length > 1 || (maps.length === 1 && !inPlay)) out.push(open(alias, 'maps', 'Maps', `<ol class="ap-list">${maps.map((id) => `<li class="ap-item"><div class="ap-head"><b>${esc(id)}</b></div><div class="row">${S.map?.from === `${alias}/${id}` ? chip('the party is here') : btn('Go there', `data-do="goto-map" data-alias="${esc(alias)}" data-map="${esc(id)}"`)}</div></li>`).join('')}</ol>`, maps.length));
     const links = linkRows(S, m);
-    if (links.length) out.push(open('next', 'Next', `<ol class="ap-list">${links.map((l) => `<li class="ap-item"><p>${esc(l.text)}</p>${l.alias ? `<div class="row">${btn(`Go on to ${rec(l.alias).title}`, `data-do="begin" data-alias="${esc(l.alias)}"`)}</div>` : `<p class="note">${esc(l.to)} is not in this campaign.</p>`}</li>`).join('')}</ol>`, links.length));
+    if (links.length) out.push(open(alias, 'next', 'Next', `<ol class="ap-list">${links.map((l) => `<li class="ap-item"><p>${esc(l.text)}</p>${l.alias ? `<div class="row">${btn(`Go on to ${rec(l.alias).title}`, `data-do="begin" data-alias="${esc(l.alias)}"`)}</div>` : `<p class="note">${esc(l.to)} is not in this campaign.</p>`}</li>`).join('')}</ol>`, links.length));
     return out.join('');
   }
 
@@ -326,14 +330,14 @@ export function initAdventurePanel({ mount, state, isDM, act, busy = () => false
       case 'sceneprep': return go(prepareSteps(alias, it, itemsOf(m, r, 'npcs'), S.scene));
       case 'npc': return go([npcStep(it)]);
       case 'handout': return go([handoutSteps(alias, it, S.handouts, null).make]);
-      case 'edit': ui.editing.add(k); return render(true);
-      case 'cancel': ui.editing.delete(k); return render(true);
+      case 'edit': ui.editing.add(stateKey(alias, k)); return render(true);
+      case 'cancel': ui.editing.delete(stateKey(alias, k)); return render(true);
       case 'undo': return go([prepUndo(r, sec, id)]);
       case 'save': {
         const values = {};
         for (const f of b.closest('form').querySelectorAll('[data-f]')) values[f.dataset.f] = f.value;
         const a = prepSet(m, r, sec, id, values);
-        ui.editing.delete(k);
+        ui.editing.delete(stateKey(alias, k));
         render(true);
         if (!a) return toast('That changes nothing.', true);
         return go([a]);
@@ -351,7 +355,7 @@ export function initAdventurePanel({ mount, state, isDM, act, busy = () => false
     pendingShow = { from: `${alias}/${it.id}`, show: st.show };       // the table's id for it is known once the first is made
     go([st.make]);
   });
-  mount.addEventListener('toggle', (ev) => { const d = ev.target; if (d.matches?.('details.ap-sec')) { if (d.open) ui.closed.delete(d.dataset.k); else ui.closed.add(d.dataset.k); } }, true);
+  mount.addEventListener('toggle', (ev) => { const d = ev.target; if (d.matches?.('details.ap-sec')) { const sk = stateKey(d.dataset.alias, d.dataset.k); if (d.open) ui.closed.delete(sk); else ui.closed.add(sk); } }, true);
   mount.addEventListener('focusout', () => setTimeout(() => { if (dirty && !mount.contains(document.activeElement)) render(true); }, 0));
 
   function sync(s) {

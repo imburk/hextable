@@ -193,3 +193,8 @@ test('the panel is the DM\'s: it names no frame of a module for a player and dra
   assert.equal(P.moduleRows({ campaign: { order: [], modules: {} } }).length, 0);
   assert.equal(P.shownAlias({ campaign: { order: [], current: null, modules: {} } }, null), null);
 });
+
+test('editor and section state is keyed by module alias', () => {
+  assert.notEqual(P.stateKey('a', 'notes/n1'), P.stateKey('b', 'notes/n1'));
+  assert.equal(P.stateKey('a', 'here'), 'a/here');
+});
