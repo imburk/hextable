@@ -39,3 +39,6 @@ export const lightWords = (name, offers, chosen) => {
   if (c) return `${name}: on the ${c.name.toLowerCase()} (${c.state}, ${c.feet} ft). Tap it again for yourself, then the die`;
   return `${name}: on yourself. Tap ${offers.length === 1 ? 'the lit object' : 'a lit object'} to light it instead, then the die`;
 };
+
+// A spell read from an item is sent as `use`, where `object` is a map object's own use and is refused beside `item`: the object the spell is cast on goes as `cast: { object }` (#1560, DEBT T308).
+export const itemAim = ({ object, ...aim }) => (object === undefined ? aim : { ...aim, cast: { object } });

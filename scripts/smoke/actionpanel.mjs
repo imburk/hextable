@@ -312,6 +312,20 @@ async function table(browser, url) {
   });
 }
 
+// A tap on a hex of the map: the camera is put over it first, and the tap lands where the renderer says the hex is.
+function hexTapper(page, touch) {
+  return async (h) => {
+    await page.evaluate(async (t) => {
+      const G = (await import('./shared/grid.js')).gridOf(window.hextable.state.map), R = window.hextable.R, w = G.toWorld(t);
+      R.cam.x = w.x; R.cam.z = w.z; R.cam.goal = null; R.cam.dist = 22;
+    }, h);
+    await sleep(600);
+    const pt = await page.evaluate((t) => window.hextable.R.screenOf(t), h);
+    if (!pt || !(await onCanvas(page, pt.x, pt.y))) throw new Error(`hex ${JSON.stringify(h)} is not where a tap can reach it: ${JSON.stringify(pt)}`);
+    await tapAt(page, touch, pt.x, pt.y);
+  };
+}
+
 // A tap on a lit object's hex (#1550, DEBT T303 (4); app.js `lightFor` in the map tap): Light armed, a tap on the object within Touch chooses it, the same tap again gives it back to the caster, a tap
 // on bare ground changes nothing. Cast from a Wizard (Ria) beside a chest, as objectaim.mjs does for Knock.
 async function lit(browser, url, label, opts) {
@@ -322,16 +336,7 @@ async function lit(browser, url, label, opts) {
       const page = await ctx.newPage();
       run.watch(page);
       let pos;
-      const tapHex = async (h) => {
-        await page.evaluate(async (t) => {
-          const G = (await import('./shared/grid.js')).gridOf(window.hextable.state.map), R = window.hextable.R, w = G.toWorld(t);
-          R.cam.x = w.x; R.cam.z = w.z; R.cam.goal = null; R.cam.dist = 22;
-        }, h);
-        await sleep(600);
-        const pt = await page.evaluate((t) => window.hextable.R.screenOf(t), h);
-        if (!pt || !(await onCanvas(page, pt.x, pt.y))) throw new Error(`hex ${JSON.stringify(h)} is not where a tap can reach it: ${JSON.stringify(pt)}`);
-        await tapAt(page, touch, pt.x, pt.y);
-      };
+      const tapHex = hexTapper(page, touch);
       await run.do('a wizard with Light and a chest one hex off', async () => {
         await open(page, url); await playSolo(page);
         await page.evaluate(async () => {
@@ -366,9 +371,63 @@ async function lit(browser, url, label, opts) {
   });
 }
 
+// #1562 (DEBT T313 (1)): the Items tab's Light scroll with an object in reach. The row tap arms it (the row is `aimed`, no special case in app.js), a tap on the object chooses it, the die casts it: the object
+// carries the light, the scroll is spent and the reader carries none. Knock from a scroll (T313 (3)) is not covered here.
+async function litItem(browser, url, label, opts) {
+  await scenario(label, async (run) => {
+    const touch = !!opts.hasTouch;
+    const ctx = await browser.newContext(opts);
+    try {
+      const page = await ctx.newPage();
+      run.watch(page);
+      const tapHex = hexTapper(page, touch);
+      let pos;
+      await run.do('a wizard with a Light scroll and a chest one hex off', async () => {
+        await open(page, url); await playSolo(page);
+        await page.evaluate(async () => {
+          const h = window.hextable;
+          h.act({ type: 'setSheet', sheet: { name: 'Ria', class: 'wizard', level: 3, subclass: 'evoker', abilities: { str: 8, dex: 14, con: 14, int: 17, wis: 12, cha: 10 }, skills: ['arcana', 'history'], spells: ['light'], items: [{ id: 'sc', item: 'spell-scroll', spell: 'light' }] } });
+        });
+        await wait(page, () => Object.values(window.hextable.state.entities).some((e) => e.name === 'Ria'));
+        await page.evaluate(() => { const h = window.hextable; h.act({ type: 'place', actor: Object.values(h.state.entities).find((e) => e.name === 'Ria').id, to: { q: -4, r: 3 } }); });
+        await wait(page, () => Object.values(window.hextable.state.entities).find((e) => e.name === 'Ria').pos.q === -4);
+        pos = await state(page, (S) => Object.values(S.entities).find((e) => e.name === 'Ria').pos);
+        await page.evaluate((p) => {
+          const h = window.hextable, level = h.state.map.levels[0].id;
+          h.act({ type: 'mapEdit', ops: [{ op: 'object', object: { id: 'lamp-chest', def: 'chest', level, at: { q: p.q + 1, r: p.r }, state: 'locked' } }] });
+        }, pos);
+        await wait(page, () => window.hextable.state.map.objects.some((o) => o.id === 'lamp-chest'));
+        await closeMenu(page);
+        await pick(page, 'Ria');
+      });
+      await run.do('the scroll row arms Light (nothing is sent), a tap on the chest chooses it and the die waits', async () => {
+        await panelTab(page, 'items');
+        await page.click('#ap-items [data-row="item:sc:0"]');
+        await wait(page, () => window.hextable.mode.kind === 'spell' && window.hextable.mode.id === 'light' && !!window.hextable.mode.item);
+        if (await page.evaluate(() => window.hextable.state.effects?.some((fx) => fx.spell === 'light'))) throw new Error('the row sent the Light at once');
+        await closeMenu(page);
+        await wait(page, () => window.hextable.mode.kind === 'spell', null, 3000);
+        await tapHex({ q: pos.q + 1, r: pos.r });
+        await wait(page, () => window.hextable.mode.object === 'lamp-chest');
+        await wait(page, () => document.getElementById('btn-menu').classList.contains('waiting'));
+      });
+      await run.do('the die casts it: the chest carries the light, the scroll is spent, the reader has none', async () => {
+        await sleep(500);
+        await page.click('#btn-menu');
+        await wait(page, () => window.hextable.state.effects?.some((fx) => fx.spell === 'light' && fx.terrain?.object === 'lamp-chest'), null, 15000);
+        const r = await state(page, (S) => { const e = Object.values(S.entities).find((x) => x.name === 'Ria'); return { carries: !!e.light, scroll: (e.sheet.items ?? []).some((i) => i.id === 'sc') }; });
+        if (r.carries) throw new Error('the reader carries the light');
+        if (r.scroll) throw new Error('the scroll is not spent');
+      });
+    } finally { await ctx.close(); }
+  });
+}
+
 export default async function (browser, url) {
   await lit(browser, url, 'a tap on a lit object at 1280x800', { viewport: { width: 1280, height: 800 } });
   await lit(browser, url, 'a tap on a lit object at 390x844 with touch', { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+  await litItem(browser, url, 'a Light scroll on an object at 1280x800', { viewport: { width: 1280, height: 800 } });
+  await litItem(browser, url, 'a Light scroll on an object at 390x844 with touch', { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
   await solo(browser, url, 'action panel at 1280x800', { viewport: { width: 1280, height: 800 } });
   await solo(browser, url, 'action panel at 390x844 with touch', { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
   await table(browser, url);

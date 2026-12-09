@@ -8,6 +8,9 @@
 // (the lid and the sunken ground are in the map in a hall the party sees: the family of T272 (5), DEBT T310). A creature pushed into the pit is forced movement, which falls as it always has (`fall` to the surface).
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import * as H from "../../rules/src/hex.js";
+import { newMap } from "../../rules/src/map.js";
+import { newGame } from "../../rules/src/scenario.js";
 import { unknown } from "../../rules/src/vision.js";
 import { twin } from "./twin.js";
 
@@ -61,3 +64,31 @@ for (const who of WHO) test(`a creature the party does not know of in the pit ($
   }
   assert.ok(!/smooth walls|Lurker/.test(JSON.stringify(res.hidden.raw.Pat)), "Pat is told none of it");
 });
+
+// #1561 (DEBT T310 (2)): a party creature that falls onto a bottom where a creature the party does not know of stands is not stopped by it (`resolve.js` `intoPit`: only a creature its own side knows of takes a space, as
+// `arrival` reads it), is put in the same space, and the DM alone is told. NO twin() scenario can hold that back through the table server, because nothing sent to it reaches that fall: a walk onto the pit's hex
+// finds the creature first (a bump: it is revealed and the walk stops on the rim, by design, as swim.test.js and the note at twin-worlds.test.js "a creature in the very place asked for is found by the bump"), a pit that
+// is closed has no bottom to stand in, and no push, teleport, `place` or `setObject` springs a pit. The one place a fall onto a taken bottom is run is `fall` itself (pit-place.test.js plays it with the creature hidden and
+// not). This test holds the other half: through the table's own actions the walk never gets as far as the fall, so there is nothing more to send.
+import { apply } from "../../rules/src/engine.js";
+test("a walk onto a pit whose bottom holds a creature the party does not know of is a bump: the creature is found, the party creature stays on the rim, and no fall is run", () => {
+  const PAT = { role: "player", userId: "pat" };
+  const s = twinState();
+  const r = apply(s, { type: "move", actor: "fighter", to: PIT }, PAT);
+  assert.ok(r.ok, r.error);
+  assert.ok(!r.events.some((e) => e.type === "fell" || e.type === "damage"), "no fall");
+  assert.ok(r.events.some((e) => e.type === "revealed"), "the creature is found");
+  assert.equal(s.entities.fighter.pos.z, 0, "on the rim");
+});
+function twinState() {
+  const s = newGame(8);
+  assert.ok(apply(s, { type: "loadMap", map: newMap({ id: "p", name: "Pit", starts: [{ q: -4, r: 0 }], levels: [{ id: "g", name: "G", z: 0, tiles: Object.fromEntries(H.range({ q: 0, r: 0 }, 6).map((h) => [H.col(h), { t: "grass", ...(H.col(h) === "3,0" ? { h: -10 } : {}) }])) }], objects: [{ id: "pit", def: "spiked-pit", level: "g", at: PIT, state: "open", sunk: 10 }] }) }, { role: "dm", userId: "dm" }).ok);
+  apply(s, { type: "setting", key: "autoEngage", value: false }, { role: "dm", userId: "dm" });
+  apply(s, { type: "claim", entity: "fighter", user: "pat", userName: "Pat" }, { role: "player", userId: "pat" });
+  apply(s, { type: "place", actor: "fighter", to: RIM }, { role: "dm", userId: "dm" });
+  apply(s, { type: "spawn", monster: "goblin-warrior", at: { q: 6, r: 0 }, name: "Lurker", hidden: true }, { role: "dm", userId: "dm" });
+  const o = byName({ state: s }, "Lurker");
+  o.pos = { ...PIT, z: -10 };
+  assert.ok(unknown(s, o));
+  return s;
+}
