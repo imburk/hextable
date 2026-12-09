@@ -207,7 +207,10 @@ function lightObject(s, ev, f, handOver, step) {
   if (isPile(o) || o.glyph || o.portal) return tell(`${name} is ${isPile(o) ? 'a pile of things' : o.glyph ? 'a glyph' : 'a portal'}, which the engine does not light (it comes and goes with what it holds or with its own spell). The DM says which thing is lit and tracks the light.`);
   fx.terrain = { area: { shape: 'sphere', size: l.bright }, hexes: [col(o.at)], origin: { q: o.at.q, r: o.at.r, z: objectZ(s, o) }, ...(l.dim > 0 ? { light: l.dim } : { bright: true }), object: o.id, map: s.map.id };
   ev.push({ type: 'note', id: f.actor, text: `${f.src.name}: the ${name.toLowerCase()} sheds light` });
-  lookAround(s, ev);
+  // The party looks again by the new light, unless its caster is one the DM keeps hidden: that light is left out of what the party sees (sight.js), so nothing they see has changed, and a look
+  // made only because a hidden creature acted could show them something at a moment a world without it would not (packages/server/test/twin-light-object.test.js).
+  const caster = s.entities[f.actor];
+  if (!(caster?.hidden && caster.side !== 'party')) lookAround(s, ev);
 }
 export function objectsStep(s, ev, f, handOver, step) {
   const op = step?.objects;
