@@ -142,7 +142,12 @@ function escapeSkill(s, e, hold) {
 function spellHolds(s, e) { return escapeParts(s, e); }
 // A hold laid by a map object (a Falling Net, #1552) escaped by a creature the party does not know of: it rolls nothing, as a Search or a Study of one does (`searchingUnknown`), so that no d20 moves every die after it and the
 // table is sent nothing of it. The action is spent as usual and the DM alone is told (a partial `manual`), rolls the check and frees the creature (ends the effect, `endEffect`). `whom`: the creature it frees.
+// The DM is told once for each creature that tries, for each hold (`told` on the hold's effect: the ids of those it has been said of; never sent, view-zones.js sends an effect's named fields only): a creature the brain sends to escape every turn is not said again
+// each time (T309 (4)). The action is spent and nothing is rolled, as at first; another creature's try is new and is told.
 function escapingUnknown(s, e, hold, whom, ev) {
+  const told = hold.fx.told ??= [];
+  if (told.includes(e.id)) return;
+  told.push(e.id);
   ev.push({ type: 'manual', actor: e.id, name: e.name, partial: true, text: `${e.name}, which the party does not know of, takes an action to free ${whom.id === e.id ? 'itself' : whom.name} from ${hold.fx.name}. The engine rolls nothing for it, so the table is sent nothing of it. The DM rolls its Strength (Athletics) check against DC ${hold.fx.escapeDc}, and on a success ends the effect "${hold.fx.id}" (endEffect), which takes the condition off ${whom.name}.` });
 }
 // A helper's escape (#1205, `escape: { helpers: 'reach' }`: Ensnaring Strike, "a creature within reach of the Restrained creature can take an action to make the check"): `{ type: 'escape', actor: helper, of: heldId, effect? }`.

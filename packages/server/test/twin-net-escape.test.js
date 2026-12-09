@@ -29,6 +29,7 @@ const scenario = (who) => ({
   steps: [
     ...(who === "gone" ? [{ by: "dm", act: { type: "remove", actor: OWN }, allowError: true }] : []),
     { by: "dm", act: { type: "escape", actor: OWN }, allowError: true },                           // the unseen creature escapes its own net: nothing is rolled, nothing is sent
+    { by: "dm", act: { type: "escape", actor: OWN }, allowError: true },                           // and tries again the next turn: the DM is not told twice (T309 (4)), the table nothing either time
     { by: "dm", act: { type: "escape", actor: HELPER, of: "cleric" }, allowError: true },          // the unseen creature beside the hero tries to free it: the same
     { by: "Pat", act: { type: "escape", actor: "cleric" } },                     // the hero's own check is the same d20 in both worlds, and frees it
   ],
@@ -55,6 +56,7 @@ for (const who of WHO) test(`an unseen creature escaping its own net, and anothe
     assert.ok(s.entities[OWN].hidden && s.entities[HELPER].hidden, "both are still unseen");
     assert.ok(told.includes("Snared, which the party does not know of, takes an action to free itself") && told.includes("Helper, which the party does not know of, takes an action to free Odessa"), "the DM alone was told of both, so the hidden case happened");
     assert.ok(held(hidden.w), "the unseen creature is still held: the DM frees it, the engine rolled nothing");
+    assert.equal(told.split("Snared, which the party does not know of, takes an action to free itself").length, 2, "and told once of the second try, not twice");
   } else if (who === "dead") {
     assert.ok(s.entities[OWN].dead && s.entities[HELPER].dead, "both lie dead and unseen");
     assert.ok(!told.includes("takes an action to free"), "a body does nothing: the DM is told of no escape");
