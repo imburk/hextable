@@ -6,7 +6,7 @@ import { SPELLS } from "../src/content/index.js";
 import { lintEntry } from "../src/content/schema.js";
 import { readEntry } from "../src/content/reader.js";
 import { apply, current } from "../src/engine.js";
-import { effectsOf } from "../src/durations.js";
+import { effectsOf, endPart } from "../src/durations.js";
 import { judge } from "../src/modifiers.js";
 import { newGame } from "../src/scenario.js";
 import { objectActor } from "../src/engine/world.js";
@@ -170,7 +170,7 @@ test("whileCond on an eachTurn step: lint and reader", () => {
 });
 
 // The fighter, beside a foe, casts Ensnaring Strike on a weapon hit (as ensnaring-strike.test.js does). `immune`: conditions the foe cannot be given.
-function strike(monster, { immune = [] } = {}) {
+function strike(monster, { immune = [], web = false } = {}) {
   for (let seed = 1; seed < 300; seed++) {
     const s = newGame(seed);
     for (const id of Object.keys(s.entities)) if (s.entities[id].side !== "party") delete s.entities[id];
@@ -183,6 +183,14 @@ function strike(monster, { immune = [] } = {}) {
     const g = ok(apply(s, { type: "spawn", monster, at: { q: -2, r: 0 } }, DM)).events.find((e) => e.type === "spawned").id;
     Object.assign(s.entities[g], { ac: 1, hp: 900, maxHp: 900, conditionImmune: [...(s.entities[g].conditionImmune ?? []), ...immune] }); s.entities[g].abil.str = 1; s.gob = g;
     ok(apply(s, { type: "startEncounter", center: { q: -2, r: 0 }, radius: 14 }, DM));
+    if (web) {      // the wizard webs it first (Restrained by Web, which holds `cond.restrained.effect`), as escape-two-holds.test.js does
+      const w = s.entities.wizard;
+      Object.assign(w, { slots: { 1: 4, 2: 3 }, slotsMax: { 1: 4, 2: 3 } }); w.abil.int = 30; w.spells.push("web");
+      Object.assign(s.entities[g].abil, { dex: 1 });
+      turnOf(s, "wizard"); ok(apply(s, { type: "cast", actor: "wizard", spell: "web", slot: 2, hex: { q: -2, r: 0 } }, DM));
+      turnOf(s, g);
+      assert.ok(s.entities[g].cond.restrained, "Web holds it");
+    }
     turnOf(s, "fighter");
     const att = f.attacks.find((a) => a.type === "melee");
     const r = apply(s, { type: "attack", actor: "fighter", target: g, attack: att.id, onHit: [{ spell: "ensnaring-strike" }] }, DM);
@@ -237,6 +245,50 @@ test("Ensnaring Strike: the 1d6 stops when the Restrained does (the DM takes it 
   was = s.entities[g].hp;
   turnOf(s, "fighter"); turnOf(s, g);
   assert.equal(s.entities[g].hp, was, "nothing after it broke free");
+});
+
+// #1571: "While Restrained by this spell". A creature Restrained by Web already is given the spell as a second holder (the engine's `alsoHeld`: it has the Restrained from both, `cond.restrained.effect` names Web, the first). The 1d6
+// is laid (the spell's own Restrained is a part of it) but runs only while the spell is what holds the Restrained; it stops with the spell's own part for the condition, whoever else holds it.
+const holder = (s, g) => effectsOf(s).find((x) => x.id === s.entities[g].cond.restrained?.effect)?.spell;
+const ownPart = (s, g) => { const fx = effectsOf(s).find((x) => x.spell === "ensnaring-strike"); return { fx, p: fx?.parts.find((p) => p.target === g && p.cond === "restrained" && !p.ended) }; };
+test("Ensnaring Strike on a creature already Restrained by Web: no 1d6 from the strike while Web holds it; the strike is a second holder", () => {
+  const { s, g } = strike("goblin-warrior", { web: true });
+  assert.equal(holder(s, g), "web", "Web is the first holder, and stays the one cond.effect names");
+  assert.ok(ownPart(s, g).p, "the spell has its own Restrained part on it");
+  const hp = s.entities[g].hp;
+  for (let i = 0; i < 2; i++) { turnOf(s, "fighter"); turnOf(s, g); }
+  assert.equal(s.entities[g].hp, hp, "no damage from the strike over two of its turns while Web holds it");
+});
+
+test("Ensnaring Strike on a creature Restrained by Web: when Web ends the spell holds it and the 1d6 runs; the ordinary case is as it was", () => {
+  const { s, g } = strike("goblin-warrior", { web: true });
+  ok(apply(s, { type: "endEffect", actor: "wizard", effect: effectsOf(s).find((x) => x.spell === "web").id }, DM));
+  assert.ok(s.entities[g].cond.restrained, "the spell holds it still");
+  assert.equal(holder(s, g), "ensnaring-strike", "cond.effect was passed on to the spell");
+  const lost = loses(s, g);
+  assert.ok(lost >= 1 && lost <= 6, `lost ${lost}`);
+  const o = strike("goblin-warrior");
+  assert.equal(holder(o.s, o.g), "ensnaring-strike");
+  const l2 = loses(o.s, o.g);
+  assert.ok(l2 >= 1 && l2 <= 6, `lost ${l2}`);
+});
+
+test("Ensnaring Strike: the 1d6 stops when the spell's own Restrained ends, though Web keeps the creature Restrained", () => {
+  const { s, g } = strike("goblin-warrior", { web: true });
+  ok(apply(s, { type: "endEffect", actor: "wizard", effect: effectsOf(s).find((x) => x.spell === "web").id }, DM));
+  assert.equal(turnPart(s, g).length, 1, "laid, and running now that the spell holds it");
+  // Web is cast again over it (the spell holds a second time), then the spell's own part is ended (not the spell: a part with its own ending would be).
+  const { fx, p } = ownPart(s, g);
+  const ev = [];
+  const web2 = { id: "web2", spell: "web", name: "Web", source: "wizard", parts: [{ target: g, cond: "restrained" }] };
+  s.effects.push(web2);
+  endPart(s, ev, fx, p);
+  assert.ok(s.entities[g].cond.restrained, "another holder keeps the Restrained");
+  assert.equal(s.entities[g].cond.restrained.effect, "web2", "and is the one it names");
+  assert.equal(turnPart(s, g).length, 0, "the 1d6 ended with the spell's own Restrained");
+  const hp = s.entities[g].hp;
+  turnOf(s, "fighter"); turnOf(s, g);
+  assert.equal(s.entities[g].hp, hp, "nothing from the strike");
 });
 
 test("Eyebite, Panicked: the reminder is laid only on a Frightened creature and stops with the fear", () => {

@@ -163,7 +163,7 @@ Trait "Warding Light": the engine runs this.
   +1d6 to a D20 Test it fails.
     The dice are added only to a roll that failed, where they could turn it. It spends a use of "ward" when it turns a roll.
   Disadvantage on attack rolls made against it.
-    It does not hold for rolls the creature makes. It holds only when the two are more than 5 feet apart and the target can see the one the effect or attack comes from (the creature, or the attacker).
+    It does not hold for rolls the creature makes. It holds only when the two are more than 5 feet apart and the target can see the one the attack comes from (the attacker), or, for an action that lays out an area, at least one space of its area.
   Its Fly Speed set to 40 feet.
 Trait "Dusk Casting": the engine runs this.
   It casts spells, with no spell slots, using Charisma as its spellcasting ability (spell save DC 12, spell attack bonus +4). The engine works its DC and attack bonus out from that ability and its Proficiency Bonus, and the checker holds them equal to the numbers given. A cast by the DM need name only what is cast: the engine finds the group below that lists it.

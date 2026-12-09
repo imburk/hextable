@@ -550,6 +550,9 @@ export function turnSteps(s, ev, kit, e) {
     for (const p of [...fx.parts]) {
       if (p.ended || !p.turn || p.target !== e.id || !effectsOf(s).includes(fx) || e.dead) continue;
       if (p.turn.atZero === true && !(e.hp <= 0)) continue;                        // `atZero` (Aura of Life): only a creature that is down
+      // `whileCond` (#1571, Ensnaring Strike's 1d6 "While Restrained by this spell"): runs only while this effect is what holds the condition, `cond[c].effect`, as `endPart` reads it. A creature that another holder (Web, the DM) holds is not laid it,
+      // and has it again if the effect becomes the holder when that ends (durations.js `passOn`); the part itself ends with this effect's own part for the condition (`endPart`).
+      if (p.whileCond !== undefined && e.cond[p.whileCond]?.effect !== fx.id) continue;
       const floor = s.stack?.length ?? 0;
       begin(s, { steps: structuredClone(p.turn.steps), actor: s.entities[fx.source] ? fx.source : e.id, targets: [e.id], src: { ...structuredClone(p.turn.src), turn: true, fxEnd: fx.id } });
       run(s, ev, kit, floor);
@@ -611,6 +614,15 @@ function castArea(s, ev, f, e) {
   if (f.src.turn || !f.src.spell || typeof f.actor !== 'string') return {};
   const cast = ev.findLast((x) => x.type === 'cast' && x.actor === f.actor && x.spell === f.src.spell);
   return cast?.hexes?.length ? { area: { hexes: cast.hexes, z: f.src.origin?.z ?? e?.pos?.z ?? 0 } } : {};
+}
+
+// `whileCond` (#1557, #1566, #1571): a step held only while the creature has a condition "by this spell" is laid when this effect holds the condition on the creature: its own live part for it. A condition refused (immune, a ward) or never put on
+// has no part, so nothing is laid; a condition the creature already had from another holder (Web, the DM) is given the effect as a second holder (rolls.js `alsoHeld`), so it has a part and the step is laid; `cond[c].effect` names the first holder only.
+// Where the cast made no lasting effect to hold a part (`f.src.fx` is not one), the creature's having the condition is all there is to ask.
+function laidWhile(s, t, step, f) {
+  if (step.whileCond === undefined) return true;
+  const fx = f.src.fx ? effectsOf(s).find((x) => x.id === f.src.fx) : null;
+  return fx ? fx.parts.some((p) => p.target === t.id && p.cond === step.whileCond && !p.ended) : !!t.cond[step.whileCond];
 }
 
 function exec(s, ev, kit, f, step, at) {
@@ -907,7 +919,7 @@ function exec(s, ev, kit, f, step, at) {
   }
   if (kind === 'condition') {
     // `whileCond` (#1557): held only while the creature has that condition, so not laid when it was refused (immune, a ward) or never put on; the refusal was already said by the step that tried it.
-    if (step.whileCond !== undefined && !t.cond[step.whileCond]) return;
+    if (!laidWhile(s, t, step, f)) return;
     // A creature's hold (docs/specs/grapple-shove.md, Decision 7): Grappled with an escape DC is a hold the engine keeps (`grip`);
     // another condition of the same action with `whileHeld` goes on only if the grappler holds the target, and ends with that hold.
     if (step.escape !== undefined && step.condition === 'grappled') return kit.hold(s, e, t, f.src, step, ev);
@@ -959,7 +971,7 @@ function exec(s, ev, kit, f, step, at) {
   if (kind === 'afterEnd') return afterEnd(s, t, step, f) || handOver(`${f.src.name} does something to ${t.name} when it ends, but it has no lasting effect for the engine to hang that on. The DM applies it when the spell ends.`);
   if (kind === 'ward') return kit.ward(s, t, step, f, ev) || handOver(`${f.src.name} wards ${t.name}, which the engine has no lasting effect or save DC to hang on. The DM runs it: a creature that targets the warded creature with an attack roll or a damaging spell makes a ${step.ward.toUpperCase()} save or loses it.`);
   if (kind === 'eachTurn') {
-    if (step.whileCond !== undefined && !t.cond[step.whileCond]) return;       // as for a condition step: held only while the creature has the condition, so not laid when it was refused (#1566)
+    if (!laidWhile(s, t, step, f)) return;       // as for a condition step: held only while the creature has the condition, so not laid when it was refused (#1566)
     return kit.eachTurn(s, t, step, f, ev) || handOver(`${f.src.name} does something at the start of each of the creature's turns, but it has no lasting effect for the engine to hang that on. The DM applies it on each turn.`);
   }
   // A light step whose cast named a map object (`object: true`, Light; #1536): the object sheds the light, not the caster (engine/objectsteps.js `lightObject`, through the kit's `objects`).
@@ -973,7 +985,7 @@ function exec(s, ev, kit, f, step, at) {
     return ev.push({ type: 'remains', id: t.id, remains: step.remains });
   }
   if (kind === 'modifier') {
-    if (step.whileCond !== undefined && !t.cond[step.whileCond]) return;       // as for a condition step (above): held only while the creature has the condition, so not laid when it was refused (#1557)
+    if (!laidWhile(s, t, step, f)) return;       // as for a condition step (above): held only while the creature has the condition, so not laid when it was refused (#1557)
     // `mirror` (Warding Bond, docs/specs/rules-expansion.md, "Build notes: #1148"): a bond is for another creature than the caster, and casting it again on either of the two it joins ends the earlier one.
     if (step.modifier?.op === 'mirror') {
       const fx = f.src.fx ? effectsOf(s).find((x) => x.id === f.src.fx) : null, caster = s.entities[f.actor];
