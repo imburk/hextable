@@ -21,7 +21,7 @@ import { canReact, instruction, reactionsOf } from '../reactions.js';
 import { conditionName, incapacitated, judge, modifiers, speedOf, warded } from '../modifiers.js';
 import { freeHitCasts, heroOfNobody, hitChoicesOf, hitInstruction } from '../hitchoices.js';
 import { ARENA_RADIUS, ask, fillMove, castAbilOf, current, FOUND, ownerOf, fail, hostile, inFight, living, mod, mountOf, riderOf, rollDice, rolledOf, RuleError, spellStats, steering, tellDM, together, up } from './shared.js';
-import { knownAt, plunge, circlesFor, cutWall, resize, sizeEnd, aloft, creatureType, carry, forcedStep, forcedStride, forcedSpaceNote, floorNote, underFloorNote, passedOver, catchUp, riderLanding, fightPlace, followMasters, initiativeSort, joinEncounter, joinLead, lookAround, lowFloorNote, nearestFloorNote, objectShown, sideOf, tieOf, nearestFree, objectActor, objectName, objectStep, objectZ, sense, ownCount, reveal, rollInit, roomAt, showPlace, unfollow, unhide } from './world.js';
+import { knownAt, plunge, circlesFor, cutWall, resize, sizeEnd, aloft, creatureType, carry, forcedStep, forcedStride, forcedSpaceNote, floorNote, underFloorNote, passedOver, catchUp, riderLanding, fightPlace, followMasters, initiativeSort, joinEncounter, joinLead, lookAround, lowFloorNote, nearestFloorNote, objectShown, sideOf, tieOf, nearestFree, knownTo, objectActor, objectName, objectStep, objectZ, sense, ownCount, reveal, rollInit, roomAt, showPlace, unfollow, unhide } from './world.js';
 import { acOf, attackTypes, bestSave, boundEffect, condition, grip, cure, deathSave, heal, kill, modifier, eachTurn, endSpell, arm, ward, command, confuse, imbue, bestType, recharge, renew, rerollSave, rescue, resistFailure, rollMode, savingThrow, settle, freeReaction, slotsFor, spellOffer, tempHp } from './rolls.js';
 import { abilityDrop, closeNote, coverMoot, coverNote, d20, died, flankers, inspireReroll, dispel, knownCover, onceRolled, packNote, realMode, revive, shine, sneakNote, sneakOwedNote, stabilise } from './rolls.js';       // `stabilize`, `light` and `dispel` steps (KIT)
 import { makeEntity, redrain, tryLand } from './sheets.js';
@@ -111,6 +111,29 @@ function intoPit(s, t, feet, ev, o) {
     const own = s.map.objects.find((x) => x.id === o.id);
     own.sunk = feet;
   }
+  // The bottom is a place with room for what is in it (docs/specs/maps-and-objects.md, "Build notes: room at the bottom of a pit"): a creature that falls onto it where another stands is put where the deep pit puts one, in the
+  // nearest space of the bottom where it fits and nobody stands (`nearestFree`, as the fall below the deep pit does it), and is not set on the other. Only a creature its own side knows of stops it (as `arrival` reads it): one it
+  // does not know of is shared with, and the DM alone is told. The 5-foot bottom of one pit has no other space but a neighbouring hole's: when none is free the DM is told, as for the deep pit, and the creature stays.
+  const bed = s.map.levels.find((l) => l.id === o.level), bottom = { q: t.pos.q, r: t.pos.r, z: bed.z + (bed.tiles[col(o.at)].h ?? 0) };
+  const at = nearestFree(s, t, bottom, (x) => x.id === t.id || !knownTo(s, t, x));
+  if (!at) {
+    // It cannot be left over the hole (the gravity pass that follows an action would bring it down onto the one already there): it is put on the nearest space of the rim, level with where it stood.
+    const G = gridOf(s.map), rim = t.pos.z ?? 0, counts = (x) => x.id !== t.id && knownTo(s, t, x);
+    let rest = null;
+    for (let n = 1; n <= 2 && !rest; n++) for (const h of G.range(bottom, n).filter((x) => G.dist(x, bottom) === n)) {
+      const p = landing(s.map, h, rim);
+      if (p && Math.abs(p.z - rim) <= STEP_MAX && !roomAt(s, t, p) && !living(s).some((x) => counts(x) && overlapAt(x, x.pos, t, p, G))) { rest = p; break; }
+    }
+    if (rest) t.pos = rest;
+    ev.push({ type: 'manual', actor: null, name: 'Falling', partial: true, text: `${t.name} falls into a pit ${feet} feet deep, but the bottom holds no room for it (another creature fills the space, and no other space at the bottom is free). The engine did not drop it: ${rest ? `it is on the nearest space at the rim` : 'it is where it was, over the hole'}, with no fall rolled. The DM places ${t.name} and works out the fall: 1d6 bludgeoning damage for each 10 feet, up to 20d6, and Prone if that hurt.` });
+    return true;
+  }
+  if (at.q !== bottom.q || at.r !== bottom.r) {
+    t.pos = { q: at.q, r: at.r, z: t.pos.z ?? 0 };                                    // over the free space it comes down on: the fall below reads the ground there
+    nearestFloorNote(s, t, at, ev, null, 'Falling');
+  }
+  const lurkers = living(s).filter((x) => x.id !== t.id && overlapAt(x, x.pos, t, at, gridOf(s.map)));
+  if (lurkers.length) ev.push({ type: 'manual', actor: null, name: 'Falling', partial: true, text: `${t.name} fell to the bottom of a pit where ${lurkers.map((x) => x.name).join(' and ')} already ${lurkers.length === 1 ? 'is' : 'are'}, and the party does not know of ${lurkers.length === 1 ? 'it' : 'them'}, so the engine put ${t.name} in the same space as the party could not tell. The DM settles who ends up where.` });
   fall(s, t, 'surface', ev);
   return true;
 }
@@ -2103,6 +2126,14 @@ export function grantItems(s, t, step, f, ev) {
 // it does), so that a pit with the definition's 10 feet is a hole too. Any other fall (a spell's step) is as it was.
 function stepFall(s, t, feet, ev, into = null, from = null, sent = false) {
   const named = into ?? (feet === 10 ? s.map.objects.find((x) => x.id === s.stack?.at(-1)?.src?.object) ?? null : null);
-  return fall(s, t, feet, ev, named, from, sent);
+  // What a pit does after the fall is at its bottom (the Spiked Pit's 2d8 Piercing): a creature the fall did not take down (a pit that could not be dug, a flyer over the lid, a bottom with no room) is not there, so
+  // the steps still to run for it are not run, and the DM is told (docs/specs/maps-and-objects.md, "Build notes: room at the bottom of a pit").
+  const frame = named ? s.stack?.at(-1) : null, was = t.pos?.z ?? 0;
+  const out = fall(s, t, feet, ev, named, from, sent);
+  if (frame && s.stack?.at(-1) === frame && frame.src?.object === named.id && t.pos && (t.pos.z ?? 0) >= was && frame.i < frame.steps.length) {
+    frame.i = frame.steps.length;
+    ev.push({ type: 'manual', actor: null, name: objectName(named), partial: true, text: `${t.name} is not at the bottom of ${objectName(named)}, and what it does there (the spikes) is not done to it. If ${t.name} ends up at the bottom, the DM deals the rest of it.` });
+  }
+  return out;
 }
 export const KIT = { endActs, seen: seenBy, resize, polymorph, meldInto, banishFrom, expelMelded, confuse, wardCheck, endWards, stabilise, shine, dispel, revive, hold, heldCondition, creatureType, whyNobody, evades, rollToHit, savingThrow, rerollSave, resistFailure, damage, dealt: dealtHit, heal, tempHp, condition, modifier, eachTurn, endSpell, arm, ward, command, imbue, grant: grantItems, judge, objectActor, objectStep, cutWall, sense, fall: stepFall, push, runFrom, reveal, renew, teleport, bringAlong, bringClash, cure: cureK, abilityDrop: drainK, kill, breakConcentration, summon, overgrow: overgrowTiles, objects: objectsStep, upfall, levitate };
