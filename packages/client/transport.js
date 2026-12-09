@@ -22,7 +22,7 @@ import { EXPORT_ASSET_BYTES } from './shared/handouts.js';
 import { HOMEBREW_LIMITS } from './shared/content/schema.js';
 import { PackError } from './shared/content/registry.js';
 import { cleanPacks, inUse, packsMatch, vetAdd, vetPacks, vetUpdate } from './shared/content/packs.js';
-import { canonical, fillStage, lintAdventure, moduleRecord, refusal, rewriteAssets, startAdventure } from './shared/adventure.js';
+import { fillStage, lintAdventure, moduleRecord, rebase, rebaseOnto, refusal, rewriteAssets, startAdventure } from './shared/adventure.js';
 import { localAssets, serverAssets } from './assets.js';
 import { assetBytesOf, exportFirst, fillMap, indexOf, loadWorld, needsMap, nodeMapOf, picturesShown, storedWorld, worldSummary } from './shared/worldpack.js';
 import { deskSays } from './startflow.js';
@@ -205,19 +205,22 @@ const MODULE_ASSET_ID = /^[A-Za-z0-9_-]{8,64}$/;
 // A module read by `readModuleZip` (client/modulezip.js), checked and kept: the pictures into the modules' room (one the device already has, byte for byte, is used again),
 // the record into IndexedDB. `others` are the aliases the game already has. Resolves { ok, problems } or { ok: true, unpacked, hash, alias, ids, added, record, lint }.
 // `added` are the files this call wrote: `forget(prepared)` takes them and the record back out if the game then refuses the module. Nothing is kept on a refusal.
-export async function keepModule(read, { assets = localAssets(), others = [] } = {}) {
+export async function keepModule(read, { assets = localAssets(), others = [], alias: asked, progress } = {}) {
   const unpacked = { manifest: read.manifest, data: read.data, found: read.found };
   const lint = lintAdventure(unpacked, { found: read.found });
   if (!lint.ok) return { ok: false, problems: refusal(lint) };
-  const hash = `sha256:${await sha256Hex(new TextEncoder().encode(canonical(unpacked)))}`;
+  const { hashOf } = await import('./adventureimport.js');       // the dialog's file, loaded when a module is opened (it names the zip wrapper, which no page load does)
+  const hash = await hashOf(unpacked);
   const id = read.manifest.module.id;
-  let alias = id;
-  for (let n = 2; others.includes(alias); n++) alias = `${id}-${n}`;
+  let alias = asked ?? id;
+  if (!asked) for (let n = 2; others.includes(alias); n++) alias = `${id}-${n}`;
   const have = new Map();
   try { for (const a of (await assets.list({ room: 'module' })).assets) if (a.sha256) have.set(a.sha256, a.id); } catch { /* no files yet */ }
   const ids = {}, added = [];
   const takeBack = async () => { for (const a of added) { try { await assets.remove(a); } catch { /* best effort */ } } };
+  let done = 0;
   for (const pid of read.found ?? []) {
+    progress?.(done++, read.found.length);       // a big module's pictures take a while on a phone: the dialog says how far it is
     const line = read.manifest.pictures?.[pid], bytes = read.pictures?.[pid];
     if (!line || !bytes) continue;
     if (have.has(line.sha256) && MODULE_ASSET_ID.test(have.get(line.sha256))) { ids[pid] = have.get(line.sha256); continue; }
@@ -226,6 +229,8 @@ export async function keepModule(read, { assets = localAssets(), others = [] } =
       added.push(rec.id); have.set(line.sha256, rec.id); ids[pid] = rec.id;
     } catch (err) { await takeBack(); return { ok: false, problems: [`Picture "${pid}" could not be kept: ${err.message}`] }; }
   }
+  // A lean copy's missing picture is the device's own file when the device holds one with the same SHA-256 (as the table server matches it).
+  for (const pid of lint.missing ?? []) { const sha = read.manifest.pictures?.[pid]?.sha256; if (sha && have.has(sha) && MODULE_ASSET_ID.test(have.get(sha))) ids[pid] = have.get(sha); }
   const data = rewriteAssets(read.data, ids).data;
   const record = { hash, alias, manifest: structuredClone(read.manifest), data };
   try {
@@ -245,9 +250,9 @@ export async function forgetModule(kept, { keepRecord = false } = {}) {
 // the save (another window plays it) has not touched it. Resolves { ok, problems } or { ok: true, title }.
 let pending = null;
 const PENDING_MS = 60000;
-export async function startFromModule(read, { party, seed = (Math.random() * 1e9) | 0 } = {}) {
+export async function startFromModule(read, { party, seed = (Math.random() * 1e9) | 0, progress } = {}) {
   pending = null;
-  const kept = await keepModule(read);
+  const kept = await keepModule(read, { progress });
   if (!kept.ok) return kept;
   let state;
   try { state = startAdventure(kept.unpacked, seed, { hash: kept.hash, party, alias: kept.alias, assets: kept.ids }); }
@@ -259,6 +264,9 @@ const takePending = () => { const p = pending; pending = null; return p && Date.
 // The solo game being played in this window, so a button outside this file can add a module to it (`currentSolo()?.addModule(read)`).
 let soloNow = null;
 export const currentSolo = () => soloNow;
+// The table this window is seated at, so the DM's Add a module can send its zip (`currentTable()?.addModule(zip)`).
+let tableNow = null;
+export const currentTable = () => tableNow;
 
 // The valley's options for a grid and a party: squares if asked, a party if given (newGame's `party`, scenario.js), otherwise the hex valley with the four starters.
 // Every new solo game starts with the party following the first hero (`follow`, #671).
@@ -491,24 +499,36 @@ export function localTransport({ timelineCap = TIMELINE_CAP, timelineWait = TL_W
       keep();
       t.on.update(state, res.events);
     },
-    // Adds a module (the result of `readModuleZip`) to the game in play, without touching the party (Decision 7, 11): checked and kept, then the table's `campaign { add }`.
-    // Adding cannot be undone (it is outside the undo set); the DM can retire the module. Resolves { ok: true, title, alias } or { ok: false, problems }.
-    async addModule(read) {
+    // Adds a module (the result of `readModuleZip`) to the game in play, without touching the party (Decision 7, 11): checked and kept, then the table's `campaign { add }`,
+    // or `campaign { update }` for a higher edition of a module the game has (the delta rebased as the table server does it). `alias` is the DM's choice when the id is
+    // already in the game; `accept` drops the changes an update cannot keep. Adding cannot be undone (it is outside the undo set); the DM can retire the module.
+    // Resolves { ok: true, title, alias, op, dropped, gone, missing } or { ok: false, problems, alias? (a free one), conflicts?, gone? }.
+    async addModule(read, { alias: asked, accept = false, progress } = {}) {
       await modulesReady;
       const game = state, others = Object.keys(state.campaign?.modules ?? {});
-      const id = read?.manifest?.module?.id;
-      const same = Object.values(state.campaign?.modules ?? {}).find((r) => r?.id === id);
-      if (same) return { ok: false, problems: [`This game already has ${same.title} (edition ${same.version}). Replacing it with another edition is not built yet.`] };
-      const kept = await keepModule(read, { others });
+      const unpacked = { manifest: read?.manifest, data: read?.data, found: read?.found };
+      const lint = lintAdventure(unpacked, { found: read?.found });
+      if (!lint.ok) return { ok: false, problems: refusal(lint) };
+      const { hashOf, passFive } = await import('./adventureimport.js');
+      const mod = read.manifest.module, five = passFive(state.campaign, mod, await hashOf(unpacked), asked);
+      if (five.refuse) return { ok: false, problems: [five.refuse], ...(five.alias && { alias: five.alias }) };
+      const kept = await keepModule(read, { others, alias: five.alias, progress });
       if (!kept.ok) return kept;
-      const back = async (problems) => { await forgetModule(kept); return { ok: false, problems }; };
-      if (state !== game) return back(['A new game was started while the module was being added. Add it again.']);
-      const res = apply(state, { type: 'campaign', add: moduleRecord(kept.alias, kept.unpacked, kept.hash) }, { role: 'dm', userId: 'local', server: true });
-      if (!res.ok) return back([res.error]);
+      const back = async (extra) => { await forgetModule(kept); return { ok: false, ...extra }; };
+      if (state !== game) return back({ problems: ['A new game was started while the module was being added. Add it again.'] });
+      let action = { type: 'campaign', add: moduleRecord(kept.alias, kept.unpacked, kept.hash) }, rb = null;
+      if (five.op === 'updated') {
+        const here = five.here, stored = { alias: kept.alias, hash: kept.hash, manifest: kept.record.manifest, data: kept.record.data }, old = modules.get(MODULE_KEY(here.hash));
+        rb = old ? rebase(old, stored, here.delta, here) : rebaseOnto(stored, here.delta, here);
+        if (rb.conflicts.length && !accept) return back({ problems: [`Edition ${mod.version} of ${here.title} changes what you changed here: ${rb.conflicts.length === 1 ? '1 change' : `${rb.conflicts.length} changes`} cannot be kept.`], conflicts: rb.conflicts, gone: rb.gone });
+        action = { type: 'campaign', update: { ...moduleRecord(kept.alias, kept.unpacked, kept.hash), delta: rb.delta } };
+      }
+      const res = apply(state, action, { role: 'dm', userId: 'local', server: true });
+      if (!res.ok) return back({ problems: [res.error] });
       modules.set(kept.hash, kept.record);
       keep();
       t.on.update(state, res.events);
-      return { ok: true, title: read.manifest.module.title, alias: kept.alias };
+      return { ok: true, title: mod.title, alias: kept.alias, op: five.op, dropped: rb?.conflicts ?? [], gone: rb?.gone ?? [], missing: lint.missing.filter((pid) => !Object.hasOwn(kept.ids, pid)) };
     },
     // The DM's world pack, as the table server's `world` message does it, in the same order: the rules' budget and linter; the engine's
     // refusals tried on a copy of the game; the pictures into this tab's files (one the last world had, byte for byte, is used again);
@@ -687,7 +707,21 @@ export function serverTransport(first, { link: cfg = linkConfig() } = {}) {
   t.kind = first?.t;                   // what this connection first asked for: 'host', 'join', 'resume' or 'open'
   let claimSent = false, claimWaiting = false;
   // Table files are fetched over HTTP with the session token in a header (never in a URL).
-  t.assets = serverAssets(() => (hello?.t === 'resume' ? { code: hello.code, token: hello.token } : null));
+  const session = () => (hello?.t === 'resume' ? { code: hello.code, token: hello.token } : null);
+  t.assets = serverAssets(session);
+  tableNow = t;
+  // The DM adds an adventure module to this table (docs/specs/adventure-module.md, Decision 7; `POST /adventure/<code>`, the table server's A3): `body` is the zip, as a Blob or
+  // bytes. Resolves { status, body } as the server answered (a network failure is status 0); the dialog (adventureimport.js) reads the answer, and nothing here decides anything.
+  t.addModule = async (body, { alias, accept = false } = {}) => {
+    const s = session();
+    if (!s) return { status: 0, body: { error: 'This window is not seated at a table.' } };
+    const q = new URLSearchParams(); if (alias) q.set('alias', alias); if (accept) q.set('accept', 'drop');
+    let res;
+    try { res = await fetch(`./adventure/${s.code}${q.size ? `?${q}` : ''}`, { method: 'POST', headers: { 'content-type': 'application/zip', 'x-hextable-token': s.token }, body, cache: 'no-store' }); }
+    catch { return { status: 0, body: { error: 'The table could not be reached, so nothing was added. Check the connection and try again.' } }; }
+    let json = null; try { json = await res.json(); } catch { /* not JSON */ }
+    return { status: res.status, body: json && typeof json === 'object' ? json : { error: `The table answered ${res.status}.` } };
+  };
   // After the first full state the server sends only what changed. The receiver keeps our copy
   // up to date and asks for everything again if an update ever goes missing.
   const receiver = createReceiver(() => { if (ws?.readyState === 1) ws.send(JSON.stringify({ t: 'sync' })); });
@@ -801,7 +835,7 @@ export function serverTransport(first, { link: cfg = linkConfig() } = {}) {
   };
   t.start = open;
   // Drop this connection for good (used when the player starts over with a different table).
-  t.close = () => { hello = null; stopLink(); clearTimeout(pendingSeat?.timer); pendingSeat = null; clearTimeout(heldTimer); held.length = 0; clearTimeout(pendingPack?.timer); pendingPack = null; clearTimeout(pendingWorld?.timer); pendingWorld = null; if (ws) { ws.onmessage = null; ws.close(); } };
+  t.close = () => { if (tableNow === t) tableNow = null; hello = null; stopLink(); clearTimeout(pendingSeat?.timer); pendingSeat = null; clearTimeout(heldTimer); held.length = 0; clearTimeout(pendingPack?.timer); pendingPack = null; clearTimeout(pendingWorld?.timer); pendingWorld = null; if (ws) { ws.onmessage = null; ws.close(); } };
   t.send = (action) => ws?.readyState === 1 ? ws.send(JSON.stringify({ t: 'act', action })) : t.on.error('Reconnecting to the table…');
   // A report of an error the page raised (errorreport.js, #689). Nothing comes back and nothing waits; false when there is no open socket.
   t.reportError = (report) => { if (ws?.readyState !== 1) return false; ws.send(JSON.stringify({ t: 'clientError', report })); return true; };
