@@ -344,9 +344,9 @@ const nextId = (list, prefix) => {
   for (const x of list) { const m = new RegExp(`^${prefix}(\\d+)$`).exec(x.id ?? ''); if (m) n = Math.max(n, +m[1]); }
   return `${prefix}${n + 1}`;
 };
-// A pit's depth on a placement (`fall`): a multiple of 10, up to the 200 feet at which falling damage stops growing (20d6).
 // What a link of a placed object may say (#1530): the object it works, the state of this one that works it, the state it puts that one in, and `fires` (it sets that one off, for the creature that set this one off).
 const LINK_KEYS = ['object', 'when', 'sets', 'fires'];
+// A pit's depth on a placement (`fall`): a multiple of 10, up to the 200 feet at which falling damage stops growing (20d6).
 export const PIT_MAX = 200;
 const falls = (def) => { let yes = false; const walk = (v) => { if (Array.isArray(v)) v.forEach(walk); else if (v && typeof v === 'object') { if (Number.isInteger(v.fall)) yes = true; Object.values(v).forEach(walk); } }; walk(def.triggers); walk(def.use); return yes; };
 const put = (list, item) => { const i = list.findIndex((x) => x.id === item.id); if (i < 0) list.push(item); else list[i] = item; };

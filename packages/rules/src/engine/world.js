@@ -702,7 +702,7 @@ export function moveOptions(s, e, opts = {}) {
   const hazards = new Set();
   for (const o of map.objects) {
     const def = objectDef(o);
-    if (!def.triggers?.some((t) => t.on === 'enter' && springs(s, o, t) && t.from.includes(o.state))) continue;      // steps of its own, or a link that fires (#1530)
+    if (!def.triggers?.some((t) => t.on === 'enter' && springs(s, o, t, e) && t.from.includes(o.state))) continue;      // steps of its own, or a link that fires (#1530)
     const hidden = !!def.states[o.state].hidden;
     let known = e.side !== 'party' || !hidden;
     if (o.glyph) {
@@ -989,8 +989,9 @@ export function linkTrigger(s, x, sets, by = null) {
   return (def.triggers ?? []).find((t) => t.effects && t.to === sets && t.from.includes(state) && (!by || t.who !== 'party' || by.side === 'party')) ?? null;
 }
 // Does trigger `t` of `o` do something to a creature: steps of its own, or a link of `o` that would fire another object now. What a walker avoids and what is noticed in passing are judged by this, so that a
-// bare plate wired to a statue is the trap it is. Only the object's own links are read, not a chain.
-export const springs = (s, o, t) => !!t.effects || (!!t.to && (o.links ?? []).some((l) => l.fires === true && l.when === t.to && s.map.objects.some((x) => x.id === l.object && x !== o && !!linkTrigger(s, x, l.sets))));
+// bare plate wired to a statue is the trap it is, and one wired to a statue that is wedged is only a plate. `by` is the creature that walks, where the caller has one: a linked trigger that is the party's
+// alone (`who`) is then no trap to anyone else, as it would not go off for it. Only the object's own links are read, not a chain.
+export const springs = (s, o, t, by = null) => !!t.effects || (!!t.to && (o.links ?? []).some((l) => l.fires === true && l.when === t.to && s.map.objects.some((x) => x.id === l.object && x !== o && !!linkTrigger(s, x, l.sets, by))));
 export function objectPlan(s, o, state, by = null) {
   const plan = [[o, state]], deep = new Map([[o, 0]]);
   for (let i = 0; i < plan.length && i < 50; i++) {
@@ -1036,10 +1037,14 @@ export function planBlocker(s, plan, off = false) {
 // The guard for the players: a creature the party does not know of fires no link (`firer`). What it sets off elsewhere (a statue in a hall they see, its Cone on their own creatures) would tell the table that
 // something pressed a plate; the linked object is left as it is and the DM alone is told, as a Cone leaves such a creature out (objectsteps.js `coneTargets`, DEBT W104).
 export const firer = (s, e) => (e && !unknown(s, e) ? e : null);
+// The plan `setObject` will carry out for `o` set off by `off`, checked and, if it could not be carried out whole, cut back (`why` says what stopped it). movement.js `goOff` asks it too, so that a walk is
+// told and stopped for what will go off, never for what a cut plan left out.
+export function firingPlan(s, o, state, off = null) {
+  const fire = firer(s, off), plan = objectPlan(s, o, state, fire), why = plan.some((p) => p[2]) ? planBlocker(s, plan, true) : null;
+  return { fire, why, plan: why ? objectPlan(s, o, state) : plan };
+}
 export function setObject(s, o, state, ev, by = null, verb = null, off = null) {
-  const fire = firer(s, off);
-  let plan = objectPlan(s, o, state, fire), why = null;
-  if (plan.some((p) => p[2]) && (why = planBlocker(s, plan, true))) plan = objectPlan(s, o, state);
+  const { fire, why, plan } = firingPlan(s, o, state, off);
   for (const [x, st] of plan) {
     if (objectSegment(x, gridOf(s.map)) || !objectDef(x).states[st].blocks.includes('move')) continue;
     !living(s).some((c) => col(c.pos) === col(x.at) && c.pos.z === objectZ(s, x)) || fail(`Someone is standing where the ${objectName(x).toLowerCase()} would be.`);
@@ -2564,7 +2569,7 @@ export function peril(s, f, h) {
     // A glyph's own distance and way of going off are the instance's (the cast's), not the definition's.
     const g = o.glyph;
     if (g) { if (g.on !== 'use' && def.triggers.some((t) => t.effects && t.from.includes(o.state)) && (g.on === 'enter' ? near === 0 : near * FT <= g.feet)) return true; continue; }
-    if (def.triggers.some((t) => springs(s, o, t) && t.from.includes(o.state) && (t.who !== 'party' || f.side === 'party') && (t.on === 'enter' ? near === 0 : t.on !== 'leave' && near * FT <= t.feet))) return true;
+    if (def.triggers.some((t) => springs(s, o, t, f) && t.from.includes(o.state) && (t.who !== 'party' || f.side === 'party') && (t.on === 'enter' ? near === 0 : t.on !== 'leave' && near * FT <= t.feet))) return true;
   }
   const there = { ...f, pos: h };
   const known = (o) => !!o && (o.side === 'party' || (!concealed(s.map, o, (c) => aloft(s, c)) && (sightRule(s) === 'rooms' || !unknown(s, o))));       // as view.js classifies it (its flight read from the state: #1513, DEBT T210)

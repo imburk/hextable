@@ -334,3 +334,33 @@ test("a creature the party does not know of fires no link: the linked statue is 
   assert.deepEqual(of(b.r, "save").map((e) => e.id), ["cleric"]);
   assert.equal(of(b.r, "manual").length, 0);
 });
+
+test("a wired plate whose chain was cut back is a bare plate to the walk: it does not stop there, and the step is told as over a plate with no links (review of #1530)", () => {
+  const cross = (wired) => {
+    const s = floor([
+      thing("crate", "crate", 4, 0, { state: "broken" }),
+      thing("slit", "arrow-trap", 3, 3, { links: [{ object: "crate", when: "sprung", sets: "standing" }] }),
+      thing("pl", "pressure-plate", 0, 0, wired ? { links: [fires("slit", "sprung")] } : {}),
+    ]);
+    put(s, "fighter", -1, 0);
+    return { s, r: walkTo(s, 1, 0) };                        // straight over the plate nobody has found
+  };
+  const cut = cross(true), bare = cross(false);
+  assert.deepEqual(cut.s.entities.fighter.pos, { q: 1, r: 0, z: 0 }, "nothing went off, so the walk goes on to where it was sent");
+  assert.equal(of(cut.r, "triggered").length, 0);
+  assert.equal(of(cut.r, "manual").length, 1, "the DM is told what was left");
+  const shape = (x) => x.r.events.filter((e) => e.type !== "manual").map((e) => `${e.type} ${e.object ?? e.id} ${e.state ?? JSON.stringify(e.path)}`);
+  assert.deepEqual(shape(cut), shape(bare), "the same events in the same order as over a bare plate");
+  // Where the chain can be carried out, the walk stops on the plate.
+  const s = floor([thing("slit", "arrow-trap", 3, 3), thing("pl", "pressure-plate", 0, 0, { links: [fires("slit", "sprung")] })]);
+  put(s, "fighter", -1, 0);
+  walkTo(s, 1, 0);
+  assert.deepEqual(s.entities.fighter.pos, { q: 0, r: 0, z: 0 });
+});
+
+test("a plate wired to a trap that cannot go off now is not noticed as a trap, nor gone round (review of #1530)", () => {
+  const s = floor([{ ...STATUE(), state: "safe" }, thing("wedged", "pressure-plate", -3, 3, { dc: { find: 1 }, links: [fires("st")] }), thing("live", "pressure-plate", -3, 1, { dc: { find: 1 }, links: [fires("slit", "sprung")] }), thing("slit", "arrow-trap", 3, 3)]);
+  ok(apply(s, { type: "setting", key: "passiveFind", value: "traps" }, DM));
+  put(s, "fighter", -5, 2);
+  assert.deepEqual(of(walkTo(s, -4, 2), "noticed").map((e) => e.object), ["live"], "the statue is wedged: its plate is only a plate");
+});

@@ -12,7 +12,7 @@ import { CONTENT, TILES } from '../content/index.js';
 import { SIZES } from '../content/sizes.js';
 import { SIZES as SIZE_LIST } from '../content/schema.js';
 import { actTime, ARENA_RADIUS, ask, blocked, clear, control, current, ent, fail, fighters, fleetFree, fleetOf, hostile, inFight, less, living, mountOf, need, payAction, riderOf, spot, steering, turnBudget, unblocked, up } from './shared.js';
-import { lowFloorNote, circlesFor, windBinds, shellSeen, shellsFor, creatureType, airspace, aloft, flies, held, along, beyond, footingOf, dragBlocked, draggedBy, landingFits, pullFeet, riderLanding, below, carry, fitsOn, partnerOf, byMarch, KEEP_UP, peril, captureSlots, frameOf, presetSlots, SHAPES, slotPoint, slotsFor, validSlot, walkFace, feetLeft, findable, findDC, firer, inItsFight, joinEncounter, lookAround, moveOptions, passedBy, NOTICE_FEET, objectName, objectPlan, objectZ, reveal, route, setObject, spent, trailOf, unfollow, unhide, unknownTo, stopsPast, passes } from './world.js';
+import { lowFloorNote, circlesFor, windBinds, shellSeen, shellsFor, creatureType, airspace, aloft, flies, held, along, beyond, footingOf, dragBlocked, draggedBy, landingFits, pullFeet, riderLanding, below, carry, fitsOn, partnerOf, byMarch, KEEP_UP, peril, captureSlots, frameOf, presetSlots, SHAPES, slotPoint, slotsFor, validSlot, walkFace, feetLeft, findable, findDC, firingPlan, inItsFight, joinEncounter, lookAround, moveOptions, passedBy, NOTICE_FEET, objectName, objectZ, reveal, route, setObject, spent, springs, trailOf, unfollow, unhide, unknownTo, stopsPast, passes } from './world.js';
 import { abilityCheck, condition, passive } from './rolls.js';
 import { difficultAt, inShell, shellsOf, staleCharges } from '../terrain.js';
 import { endEffect } from '../durations.js';
@@ -76,7 +76,7 @@ function trip(s, e, prev, ev, before) {
 // (or its `area`, or whoever is in its `cone`: the creature too only if it is in it). Returns true if anything went off, which ends a walk there.
 function goOff(s, o, t, e, ev, before = () => {}) {
   const def = objectDef(o), moves = !!t.to && t.to !== o.state;
-  if (t.effects || (moves && objectPlan(s, o, t.to, firer(s, e)).some((p) => p[2]))) before();
+  if (t.effects || (moves && firingPlan(s, o, t.to, e).plan.some((p) => p[2]))) before();      // the plan as it will be carried out: one that was cut back fires nothing, and the step is told as over a bare plate
   if (t.effects && def.reset?.times !== undefined) o.fired = (o.fired ?? 0) + 1;
   const own = t.effects ? { type: 'triggered', object: o.id, name: objectName(o), id: e.id } : null;
   if (own) ev.push(own);
@@ -121,7 +121,7 @@ function notice(s, e, ev, before) {
   const rule = s.settings.passiveFind;
   if (!rule || rule === 'off' || e.side !== 'party' || !up(e) || e.bond?.thing) return false;
   const score = passive(s, e, 'perception');
-  const found = s.map.objects.filter((o) => (rule === 'all' || objectDef(o).triggers?.some((t) => t.effects) || (o.links ?? []).some((l) => l.fires === true)) && findable(s, e, o, NOTICE_FEET) && findDC(o) <= score);      // a trap: steps of its own, or a link that fires (#1530)
+  const found = s.map.objects.filter((o) => (rule === 'all' || objectDef(o).triggers?.some((t) => springs(s, o, t, e))) && findable(s, e, o, NOTICE_FEET) && findDC(o) <= score);      // a trap: steps of its own, or a link that would fire something now (#1530, world.js `springs`)
   if (!found.length) return false;
   before();
   for (const o of found) { ev.push({ type: 'noticed', id: e.id, object: o.id, name: objectName(o) }); setObject(s, o, objectDef(o).find.to, ev); }
