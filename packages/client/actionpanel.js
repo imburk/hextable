@@ -26,7 +26,7 @@ import { studyOffers, studyRow } from './portalaim.js';
 import { noWallWhy } from './wallpick.js';
 import { gridPlan } from './accordion.js';
 import { featureRows as baseFeatureRows, CHIP } from './features.js';
-import { strikeChoices, slotAim, slotSub, skillBonus, isMonsterCast, monsterCast } from './classes.js';
+import { strikeChoices, slotAim, slotSub, skillBonus, isMonsterCast, monsterCast, castVia, usesLeft } from './classes.js';
 import { slotChoices } from './upcast.js';
 import { shownName } from './tracker.js';
 import { levelUpChip } from './levelup.js';
@@ -460,8 +460,26 @@ export const filtersOn = (f) => f.cast.length + f.level.length + f.kind.length +
 
 // The rows of the Spells tab: every spell of `e`, then Metamagic for a sorcerer (`meta`: the button classes.js builds, or null).
 export function spellRows(S, e, { mode = null } = {}) {
-  return (e.spells ?? []).filter((id) => SPELLS[id]).map((id) => spellRow(S, e, id, { mode }));
+  return [...(e.spells ?? []).filter((id) => SPELLS[id]).map((id) => spellRow(S, e, id, { mode })), ...lineRows(S, e, { mode })];
 }
+// T273: a monster's spells are in the lines of its Spellcasting (one feature for each line of the stat block), not in `e.spells`. Each spell that costs an Action or a Bonus Action
+// is a row of the Spells group of its own, so the filters, Ready and the Bonus tab find it; a tap casts it through its line as the Features row does (`via`). The first line that lists a
+// spell has it. What stops it is the creature's turn, the line's uses and the range; there is no slot to be short of.
+export function lineSpells(e) {
+  const seen = new Set(e.spells ?? []), out = [];
+  for (const f of e.feats ?? []) {
+    if (!isMonsterCast(e, f)) continue;
+    for (const id of monsterCast(e, f).casts) if (!seen.has(id)) { seen.add(id); out.push({ id, f }); }
+  }
+  return out;
+}
+export function lineRow(S, e, { id, f }, { mode = null } = {}) {
+  const r = spellRow(S, e, id, { mode }), sp = SPELLS[id], mc = monsterCast(e, f), left = usesLeft(e, f);
+  const why = untrainedLine(e) || blocked(S, e, sp.time) || (left !== null && !f.freeCast.atWill && left < 1 ? `${e.name} has no uses of ${f.name} left.` : '') || rangeWhy(S, e, sp);
+  const at = f.freeCast.level ? ` at level ${f.freeCast.level}` : '';
+  return { ...r, via: f.id, why, sub: [r.sub, `${mc.how}${at}`].join(' · ') };
+}
+const lineRows = (S, e, o) => lineSpells(e).map((x) => lineRow(S, e, x, o));
 // The filters combine: a creature's row must pass every kind of chip that is on, and any one chip of the same kind (Action or Bonus; Cantrips or Prepared;
 // Damage or Healing). The engine has no spellbook, so Prepared is "not a cantrip". A spell whose kind the engine cannot tell (`kinds` empty) passes every Kind chip.
 export function filterSpells(rows, f) {
@@ -502,6 +520,7 @@ export function bonusRows(S, e, { mode = null, fly = null } = {}) {
   for (const r of attackRows(S, e, { mode })) if (r.time === 'bonus') add(r);
   for (const r of featureRows(S, e, { mode })) if (r.time === 'bonus') add(r);
   for (const id of e.spells ?? []) if (SPELLS[id]?.time === 'bonus') add(spellRow(S, e, id, { mode }));
+  for (const x of lineSpells(e)) if (SPELLS[x.id].time === 'bonus') add(lineRow(S, e, x, { mode }));
   const std = moveRows(S, e, { fly }), nimble = !!e.features?.nimbleEscape;
   for (const r of std) if (r.std && r.time === 'bonus') add(r);
   for (const kind of bonusActsOf(S, e)) {
@@ -949,7 +968,7 @@ export function initActionPanel(ctx) {
       case 'arm': return ctx.setMode(r.armed ? ctx.move : r.mode);
       case 'again': return ctx.again(e, r.again, r.armed);
       case 'strike': return ctx.openAttack(e, r.attack);
-      case 'spell': return ctx.castSpell(e, r.spell, r.armed);
+      case 'spell': return r.via && !r.armed ? castVia(e, r.via, r.spell) : ctx.castSpell(e, r.spell, r.armed);
       case 'meta': return ctx.metamagic?.(e)?.onClick();
       case 'chooser': return ctx.openFeature(e, r.feature);
       case 'comp': return ctx.comp?.run(e, r);

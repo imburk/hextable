@@ -702,7 +702,7 @@ export function moveOptions(s, e, opts = {}) {
   const hazards = new Set();
   for (const o of map.objects) {
     const def = objectDef(o);
-    if (!def.triggers?.some((t) => t.on === 'enter' && t.effects && t.from.includes(o.state))) continue;
+    if (!def.triggers?.some((t) => t.on === 'enter' && springs(s, o, t, e) && t.from.includes(o.state))) continue;      // steps of its own, or a link that fires (#1530)
     const hidden = !!def.states[o.state].hidden;
     let known = e.side !== 'party' || !hidden;
     if (o.glyph) {
@@ -973,38 +973,104 @@ export function areaObjects(s, caster, { hexes, origin, area, whole = false }) {
 }
 // Put an object into a state, and whatever it is linked to into theirs. The whole chain is
 // worked out and checked before anything changes.
-export function objectPlan(s, o, state) {
-  const plan = [[o, state]];
+// A link that fires (`fires: true` on the link, #1530, docs/specs/maps-and-objects.md "Build notes: links that fire") does more than set a state: the linked object goes off, as if the creature that set the
+// first object off (`by`) had set it off itself. It is followed only for such a creature (a trigger: a step, the start of a turn), and only `LINK_DEPTH` links from the object it set off; an entry of the plan
+// that goes off carries its trigger as a third part, `[object, state, trigger]`. An object is in a plan once, so a ring of links cannot loop.
+export const LINK_DEPTH = 8;
+// Has the object gone off for good: it `reset`s only so many times, and has gone off that many.
+export const spent = (o) => { const r = objectDef(o).reset; return r?.times !== undefined && (o.fired ?? 0) >= r.times; };
+// The trigger a link that fires sets off on `x`: the first of its kind's that has steps, starts from the state `x` is in and leads to the state the link `sets` (and, when `by` is given, is one that creature can
+// set off: `who`). None fits an object that is wedged, sprung or already gone off this turn, which then stays as it is. With no fight on there is no next turn to reset a trap: one left in the state its `reset`
+// names counts as reset (as a plate stepped on again does, movement.js `trip`), unless it has gone off its `times`. A glyph and a portal have their own ways of going off and are never fired by a link.
+export function linkTrigger(s, x, sets, by = null) {
+  const def = objectDef(x), r = def?.reset;
+  if (!def || x.glyph || x.portal) return null;
+  const state = !s.encounter && r && x.state === r.from && !spent(x) ? r.to : x.state;
+  return (def.triggers ?? []).find((t) => t.effects && t.to === sets && t.from.includes(state) && (!by || t.who !== 'party' || by.side === 'party')) ?? null;
+}
+// Does trigger `t` of `o` do something to a creature: steps of its own, or a link of `o` that would fire another object now. What a walker avoids and what is noticed in passing are judged by this, so that a
+// bare plate wired to a statue is the trap it is, and one wired to a statue that is wedged is only a plate. `by` is the creature that walks, where the caller has one: a linked trigger that is the party's
+// alone (`who`) is then no trap to anyone else, as it would not go off for it. Only the object's own links are read, not a chain.
+export const springs = (s, o, t, by = null) => !!t.effects || (!!t.to && (o.links ?? []).some((l) => l.fires === true && l.when === t.to && s.map.objects.some((x) => x.id === l.object && x !== o && !!linkTrigger(s, x, l.sets, by))));
+export function objectPlan(s, o, state, by = null) {
+  const plan = [[o, state]], deep = new Map([[o, 0]]);
   for (let i = 0; i < plan.length && i < 50; i++) {
     const [x, st] = plan[i];
     for (const l of x.links ?? []) {
       const other = s.map.objects.find((y) => y.id === l.object);
-      if (l.when === st && other && !plan.some(([y]) => y === other) && other.state !== l.sets) plan.push([other, l.sets]);
+      if (l.when !== st || !other || plan.some(([y]) => y === other)) continue;
+      if (l.fires === true) {
+        const t = by && deep.get(x) < LINK_DEPTH ? linkTrigger(s, other, l.sets, by) : null;
+        if (!t) continue;
+        plan.push([other, l.sets, t]);
+      } else if (other.state !== l.sets) plan.push([other, l.sets]);
+      else continue;
+      deep.set(other, deep.get(x) + 1);
     }
   }
   return plan;
 }
+// The objects a plan leaves alone though a link of it would fire them now: nobody set the first object off (`by` null), or the chain is longer than `LINK_DEPTH`, or the plan was cut back. For the DM's note.
+function linksLeft(s, plan, by) {
+  const out = [];
+  for (const [x, st] of plan) for (const l of x.links ?? []) {
+    const other = l.fires === true && l.when === st ? s.map.objects.find((y) => y.id === l.object) : null;
+    if (other && !out.includes(other) && !plan.some(([y]) => y === other) && linkTrigger(s, other, l.sets, by)) out.push(other);
+  }
+  return out;
+}
 // Why a plan cannot be carried out (or null): an object in it is not found yet (changing it would show it), has no such state, or would shut a creature in. Checked before anything changes.
-export function planBlocker(s, plan) {
+// `off`: the plan of something a creature set off, which shows itself and what it works (a trap is found by going off), so an object not found yet does not stop it.
+export function planBlocker(s, plan, off = false) {
   for (const [x, st] of plan) {
     const def = objectDef(x);
-    if (def.states[x.state]?.hidden) return 'hidden';
+    if (!off && def.states[x.state]?.hidden) return 'hidden';
     if (!Object.hasOwn(def.states, st)) return 'unknown';
     if (!objectSegment(x, gridOf(s.map)) && def.states[st].blocks.includes('move')) return 'blocks';
   }
   return null;
 }
-export function setObject(s, o, state, ev, by = null, verb = null) {
-  const plan = objectPlan(s, o, state);
+// `off` is the creature that set `o` off by a trigger (movement.js `goOff`), for whom the links that fire are followed. A plan in which something goes off is checked whole first (`planBlocker`); one that cannot
+// be carried out is cut back to the links that only set a state, and the DM is told what did not go off. Each object that goes off is told (`triggered`, as a trap stepped on is), counts toward its `times`, and
+// goes to the state the link sets. Returns what went off, `[{ object, trigger, event }]`, in the plan's order: the caller runs their steps (this module sits below the one that runs effect steps). With no `off`
+// (the DM's tool, a use, a spell's step, a reset) nothing goes off: a link that would have fired is left, and the DM alone is told.
+// The guard for the players: a creature the party does not know of fires no link (`firer`). What it sets off elsewhere (a statue in a hall they see, its Cone on their own creatures) would tell the table that
+// something pressed a plate; the linked object is left as it is and the DM alone is told, as a Cone leaves such a creature out (objectsteps.js `coneTargets`, DEBT W104).
+export const firer = (s, e) => (e && !unknown(s, e) ? e : null);
+// The plan `setObject` will carry out for `o` set off by `off`, checked and, if it could not be carried out whole, cut back (`why` says what stopped it). movement.js `goOff` asks it too, so that a walk is
+// told and stopped for what will go off, never for what a cut plan left out.
+export function firingPlan(s, o, state, off = null) {
+  const fire = firer(s, off), plan = objectPlan(s, o, state, fire), why = plan.some((p) => p[2]) ? planBlocker(s, plan, true) : null;
+  return { fire, why, plan: why ? objectPlan(s, o, state) : plan };
+}
+export function setObject(s, o, state, ev, by = null, verb = null, off = null) {
+  const { fire, why, plan } = firingPlan(s, o, state, off);
   for (const [x, st] of plan) {
     if (objectSegment(x, gridOf(s.map)) || !objectDef(x).states[st].blocks.includes('move')) continue;
     !living(s).some((c) => col(c.pos) === col(x.at) && c.pos.z === objectZ(s, x)) || fail(`Someone is standing where the ${objectName(x).toLowerCase()} would be.`);
   }
-  plan.forEach(([x, st], i) => {
+  const left = linksLeft(s, plan, off), went = [];
+  plan.forEach(([x, st, t], i) => {
+    if (t) {
+      if (objectDef(x).reset?.times !== undefined) x.fired = (x.fired ?? 0) + 1;
+      const event = { type: 'triggered', object: x.id, name: objectName(x), id: fire.id };
+      ev.push(event);
+      went.push({ object: x, trigger: t, event });
+      if (x.state === st) return;                       // out of a fight it was never put back: it is in that state still
+    }
     x.state = st;
     ev.push({ type: 'object', object: x.id, name: objectName(x), state: st, stateName: objectDef(x).states[st].name, ...(by && i === 0 ? { actor: by.id } : {}), ...(verb && i === 0 ? { verb } : {}) });
   });
+  if (left.length) {
+    const names = left.map(objectName).join(', '), it = left.length === 1 ? 'it' : 'them';
+    const because = off && !fire ? `${off.name}, which the party does not know of, set ${objectName(o)} off, and what that fires would tell the table that something is there`
+      : !off ? `no creature set ${objectName(o)} off by stepping on it or starting its turn there (the DM, a use, a spell or a reset changed it)`
+      : why ? `the chain of links could not be carried out whole (${why === 'blocks' ? 'something in it would come to fill a space' : 'it names a state that does not exist'})`
+        : `the chain of links is more than ${LINK_DEPTH} long`;
+    ev.push({ type: 'manual', actor: null, name: objectName(o), partial: true, text: `${objectName(o)} is linked to set ${names} off, but ${because}, so the engine left ${it} as ${left.length === 1 ? 'it was' : 'they were'}. The DM runs ${it} if ${left.length === 1 ? 'it' : 'they'} should go off.` });
+  }
   lookAround(s, ev);                                    // an opened door shows what is behind it
+  return went;
 }
 // Moving a placed object (Thunderwave's push, docs/specs/rules-expansion.md "Build notes: #1258"). Why an object cannot go from `from` to `to` (null if it can): 'edge' (no ground of its level there), 'ground'
 // (water, a rise or a drop of more than a free step), 'wall', 'blocked' (a thing that fills the cell), 'creature' (one the party knows of stands there: one it does not know of is not counted, so the table is
@@ -2503,7 +2569,7 @@ export function peril(s, f, h) {
     // A glyph's own distance and way of going off are the instance's (the cast's), not the definition's.
     const g = o.glyph;
     if (g) { if (g.on !== 'use' && def.triggers.some((t) => t.effects && t.from.includes(o.state)) && (g.on === 'enter' ? near === 0 : near * FT <= g.feet)) return true; continue; }
-    if (def.triggers.some((t) => t.effects && t.from.includes(o.state) && (t.who !== 'party' || f.side === 'party') && (t.on === 'enter' ? near === 0 : t.on !== 'leave' && near * FT <= t.feet))) return true;
+    if (def.triggers.some((t) => springs(s, o, t, f) && t.from.includes(o.state) && (t.who !== 'party' || f.side === 'party') && (t.on === 'enter' ? near === 0 : t.on !== 'leave' && near * FT <= t.feet))) return true;
   }
   const there = { ...f, pos: h };
   const known = (o) => !!o && (o.side === 'party' || (!concealed(s.map, o, (c) => aloft(s, c)) && (sightRule(s) === 'rooms' || !unknown(s, o))));       // as view.js classifies it (its flight read from the state: #1513, DEBT T210)
