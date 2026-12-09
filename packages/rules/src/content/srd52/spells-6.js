@@ -107,7 +107,7 @@ export const spells6 = [
     kinds: ["control"],
     roll: "save:wis",
     tier: "assist", checked: true,
-    text: "For up to a minute of Concentration one creature the caster sees within 60 feet makes a Wisdom save or gets the effect the caster picks: Asleep (Unconscious until damaged), Panicked (Frightened) or Sickened (Poisoned). Later turns, a Magic action picks another creature, never one that saved against this casting; the engine remembers who saved. The DM wakes a sleeper that is shaken, makes a Panicked creature Dash away each turn (a reminder comes at its turn, and only while the creature is Frightened: not for one immune to it, and not once the fear is over) and ends the fear once it is 60 feet off and out of sight.",
+    text: "For up to a minute of Concentration one creature the caster sees within 60 feet makes a Wisdom save or gets the effect the caster picks: Asleep (Unconscious until damaged), Panicked (Frightened) or Sickened (Poisoned). Later turns, a Magic action picks another creature, never one that saved against this casting; the engine remembers who saved. The DM wakes a sleeper that is shaken, makes a Panicked creature Dash away each turn (a reminder comes at its turn while it is Frightened) and ends the fear once it is 60 feet off and out of sight.",
   },
   {
     id: "find-the-path", name: "Find the Path", source: "SRD 5.2.1",
