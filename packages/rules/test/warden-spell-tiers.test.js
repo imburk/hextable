@@ -1,6 +1,6 @@
 // Cliff Keep k03 (#1548): the Warden's ten spells that are not `auto`, looked at again after #1536 and #1541
 // (Light on a map object, Mage Armor on a monster whose block counts it). None may honestly be raised: each still
-// leaves a part of the spell to the DM that the closed vocabulary cannot say (docs/DEBT.md, T304). This pins the tier
+// leaves a part of the spell to the DM that the closed vocabulary cannot say (docs/DEBT.md, T306). This pins the tier
 // and the shape that holds it, so a later change that really closes a gap has to raise the tier here on purpose.
 import assert from "node:assert/strict";
 import { test } from "node:test";
