@@ -56,7 +56,7 @@ for (const who of WHO) test(`an unseen creature escaping its own net, and anothe
     assert.ok(s.entities[OWN].hidden && s.entities[HELPER].hidden, "both are still unseen");
     assert.ok(told.includes("Snared, which the party does not know of, takes an action to free itself") && told.includes("Helper, which the party does not know of, takes an action to free Odessa"), "the DM alone was told of both, so the hidden case happened");
     assert.ok(held(hidden.w), "the unseen creature is still held: the DM frees it, the engine rolled nothing");
-    assert.equal(told.split("Snared, which the party does not know of, takes an action to free itself").length, 2, "and told once of the second try, not twice");
+    assert.deepEqual(held(hidden.w).told, [OWN], "its hold remembers the DM was told of it, once, though it tried twice (T309 (4): the rules test pins that the second try says nothing)");
   } else if (who === "dead") {
     assert.ok(s.entities[OWN].dead && s.entities[HELPER].dead, "both lie dead and unseen");
     assert.ok(!told.includes("takes an action to free"), "a body does nothing: the DM is told of no escape");
