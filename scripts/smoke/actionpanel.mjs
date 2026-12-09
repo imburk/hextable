@@ -372,7 +372,7 @@ async function lit(browser, url, label, opts) {
 }
 
 // #1562 (DEBT T313 (1)): the Items tab's Light scroll with an object in reach. The row tap arms it (the row is `aimed`, no special case in app.js), a tap on the object chooses it, the die casts it: the object
-// carries the light, the scroll is spent and the reader carries none. Knock from a scroll (T313 (3)) is not covered here.
+// carries the light, the scroll is spent and the reader carries none. Knock from a scroll is `knockItem` below.
 async function litItem(browser, url, label, opts) {
   await scenario(label, async (run) => {
     const touch = !!opts.hasTouch;
@@ -423,11 +423,68 @@ async function litItem(browser, url, label, opts) {
   });
 }
 
+// #1569 (DEBT T313 (3)): the Items tab's Knock scroll aimed at a locked door. The row tap arms Knock (nothing is sent), a tap on the door chooses it (`cast.object`), the die casts it: the door is no longer locked
+// once the beat has played and the scroll is spent.
+async function knockItem(browser, url, label, opts) {
+  await scenario(label, async (run) => {
+    const touch = !!opts.hasTouch;
+    const ctx = await browser.newContext(opts);
+    try {
+      const page = await ctx.newPage();
+      run.watch(page);
+      const tapHex = hexTapper(page, touch);
+      const doorState = () => state(page, (S) => S.map.objects.find((o) => o.id === 'knock-door')?.state);
+      let pos;
+      await run.do('a wizard with a Knock scroll and a locked door two hexes off', async () => {
+        await open(page, url); await playSolo(page);
+        await page.evaluate(async () => {
+          const h = window.hextable;
+          h.act({ type: 'setSheet', sheet: { name: 'Ria', class: 'wizard', level: 3, subclass: 'evoker', abilities: { str: 8, dex: 14, con: 14, int: 17, wis: 12, cha: 10 }, skills: ['arcana', 'history'], spells: ['light'], items: [{ id: 'sk', item: 'spell-scroll', spell: 'knock' }] } });
+        });
+        await wait(page, () => Object.values(window.hextable.state.entities).some((e) => e.name === 'Ria'));
+        await page.evaluate(() => { const h = window.hextable; h.act({ type: 'place', actor: Object.values(h.state.entities).find((e) => e.name === 'Ria').id, to: { q: -4, r: 3 } }); });
+        await wait(page, () => Object.values(window.hextable.state.entities).find((e) => e.name === 'Ria').pos.q === -4);
+        pos = await state(page, (S) => Object.values(S.entities).find((e) => e.name === 'Ria').pos);
+        await page.evaluate((p) => {
+          const h = window.hextable, level = h.state.map.levels[0].id;
+          h.act({ type: 'mapEdit', ops: [{ op: 'object', object: { id: 'knock-door', def: 'door-wooden', level, at: { q: p.q + 2, r: p.r }, edge: 0, state: 'locked' } }] });
+        }, pos);
+        await wait(page, () => window.hextable.state.map.objects.some((o) => o.id === 'knock-door'));
+        await closeMenu(page);
+        await pick(page, 'Ria');
+      });
+      await run.do('the scroll row arms Knock (nothing is sent), a tap on the door chooses it and the die waits', async () => {
+        await panelTab(page, 'items');
+        await page.click('#ap-items [data-row="item:sk:0"]');
+        await wait(page, () => window.hextable.mode.kind === 'spell' && window.hextable.mode.id === 'knock' && !!window.hextable.mode.item);
+        if ((await doorState()) !== 'locked') throw new Error('the row changed the door');
+        await closeMenu(page);
+        await wait(page, () => window.hextable.mode.kind === 'spell', null, 3000);
+        await tapHex({ q: pos.q + 2, r: pos.r });
+        await wait(page, () => window.hextable.mode.object === 'knock-door');
+        await wait(page, () => document.getElementById('btn-menu').classList.contains('waiting'));
+      });
+      await run.do('the die casts it: the door is not locked after the beat, the scroll is spent', async () => {
+        await sleep(500);
+        await page.click('#btn-menu');
+        await wait(page, () => window.hextable.state.map.objects.find((o) => o.id === 'knock-door')?.state !== 'locked', null, 15000);
+        await wait(page, () => !window.hextable.timeline.busy(), null, 15000);
+        const s = await doorState();
+        if (s !== 'closed') throw new Error(`the door is ${s}`);
+        const gone = await state(page, (S) => !(Object.values(S.entities).find((x) => x.name === 'Ria').sheet.items ?? []).some((i) => i.id === 'sk'));
+        if (!gone) throw new Error('the scroll is not spent');
+      });
+    } finally { await ctx.close(); }
+  });
+}
+
 export default async function (browser, url) {
   await lit(browser, url, 'a tap on a lit object at 1280x800', { viewport: { width: 1280, height: 800 } });
   await lit(browser, url, 'a tap on a lit object at 390x844 with touch', { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
   await litItem(browser, url, 'a Light scroll on an object at 1280x800', { viewport: { width: 1280, height: 800 } });
   await litItem(browser, url, 'a Light scroll on an object at 390x844 with touch', { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+  await knockItem(browser, url, 'a Knock scroll on a locked door at 1280x800', { viewport: { width: 1280, height: 800 } });
+  await knockItem(browser, url, 'a Knock scroll on a locked door at 390x844 with touch', { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
   await solo(browser, url, 'action panel at 1280x800', { viewport: { width: 1280, height: 800 } });
   await solo(browser, url, 'action panel at 390x844 with touch', { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
   await table(browser, url);
