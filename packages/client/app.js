@@ -60,6 +60,7 @@ import { initQuickEntry } from './quickentry.js';
 import { initWater } from './water.js';
 import { initObjectState, blockerFor, blockerWords, useChecks } from './objectstate.js';
 import { initHandouts } from './handouts.js';
+import { initAdventurePanel } from './adventurepanel.js';
 import { initTodo, waitingWords } from './todo.js';
 import { initPacks } from './packmanager.js';
 import { initScenes } from './scenes.js';
@@ -633,7 +634,7 @@ function words(ev) {
     case 'redone': return [`Done again: ${ev.label}.`, 'head'];
     // The transcript of a scene, one line each, until the scene screen is built.
     case 'say': return [ev.as === null ? `(${ev.name}, out of character) ${ev.text}` : `${ev.name}: “${ev.text}”`];
-    default: return holdWords(ev, n) ?? HO.describe(ev) ?? SC.describe(ev);       // handouts and private notes; scenes
+    default: return holdWords(ev, n) ?? HO.describe(ev) ?? SC.describe(ev) ?? ADV.describe(ev);       // handouts and private notes; scenes
   }
 }
 // The floating text an event throws, as [id, text, class], or null.
@@ -1471,6 +1472,7 @@ function refresh() {
   if (isDM()) renderDM();
   TD.sync(); TD.waiting(); LG.sync();
   HO.refresh();
+  ADV.sync(S);
   renderWaiting(); renderPick();
   SC.refresh();
   RP.refresh();
@@ -2439,6 +2441,7 @@ const PK = initPacks({ transport: () => T, isDM, toast, changed: () => {
 } });
 const TD = initTodo({ mount: $('todo-mount'), state: () => S, isDM, act, toast, waitLine: $('todo-wait'), place: (id) => { select(id); closeDM(); setMode({ kind: 'place' }); toast('Tap where it goes.', true); } });      // the DM's to-do tray (todo.js)
 const HO = initHandouts({ act, toast, transport: () => T, state: () => S, isDM, openPanel });
+const ADV = initAdventurePanel({ mount: $('dm-adventure'), state: () => S, isDM, act, busy: () => skipping(), toast, transport: () => T, monsters: CONTENT.monsters, focus: (id) => { if (S?.entities[id]) { select(id); R.focus(id); closeDM?.(); } } });      // the DM's module panel (adventurepanel.js, A6)
 const SC = initScenes({ act, toast, transport: () => T, state: () => S, isDM, startFight: () => { if (S.encounter) return; setMode({ kind: 'encounter' }); toast('Tap where the fight is: an open scene ends when it starts.', true); } });
 const TC = initTableControls({ act, getState: () => S, isDM, toast });
 const RP = initReactionPrompt({ act, state: () => shownState(S), isDM });
