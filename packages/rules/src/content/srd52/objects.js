@@ -190,7 +190,7 @@ export const objects = [
       { on: 'enter', from: ['hidden', 'found'], to: 'open', effects: [{ fall: 10 }] },
       { on: 'enter', from: ['open'], effects: [{ fall: 10 }] },
     ],
-    text: 'A lid over a 10-foot-deep pit swings open under a foot; the creature falls for 1d6 Bludgeoning and the lid stays open. It is found by a Study action (an Intelligence (Investigation) check, DC 15, from within 5 feet): a Search does not find it. Wedging an Iron Spike between the lid and the floor makes it safe to cross, and the engine takes the spike from the user\'s gear; holding the lid shut with Arcane Lock or similar magic, or wedging something else, is the DM\'s. Nuisance at levels 1-4. The smooth walls need a Climb Speed, climbing gear or magic to scale.',
+    text: 'A lid over a 10-foot-deep pit swings open under a foot; the creature falls for 1d6 Bludgeoning and the lid stays open. It is found by a Study action (an Intelligence (Investigation) check, DC 15, from within 5 feet): a Search does not find it. Wedging an Iron Spike between the lid and the floor makes it safe to cross, and the engine takes the spike from the user\'s gear; holding the lid shut with Arcane Lock or similar magic, or wedging something else, is the DM\'s. Nuisance at levels 1-4. The creature is at the bottom of the pit, and its smooth walls are climbed only with a Climb Speed (its own or Spider Climb), a Climber\'s Kit it carries or flying or other magic; a rope lowered by someone at the top is the DM\'s.',
   },
   {
     id: 'spiked-pit', name: 'Spiked Pit', kind: 'thing', source: 'SRD 5.2.1', tier: 'assist', checked: true,
@@ -206,7 +206,7 @@ export const objects = [
       { on: 'enter', from: ['hidden', 'found'], to: 'open', effects: [{ fall: 10 }, { damage: '2d8', type: 'piercing' }] },
       { on: 'enter', from: ['open'], effects: [{ fall: 10 }, { damage: '2d8', type: 'piercing' }] },
     ],
-    text: 'A lid over a 10-foot-deep pit lined with spikes: 1d6 Bludgeoning from the fall and 2d8 Piercing from the spikes. It is found by a Study action (an Intelligence (Investigation) check, DC 15, from within 5 feet): a Search does not find it. Wedging an Iron Spike between the lid and the floor makes it safe to cross, and the engine takes the spike from the user\'s gear; holding the lid shut with Arcane Lock or similar magic, or wedging something else, is the DM\'s. Deadly at levels 1-4.',
+    text: 'A lid over a 10-foot-deep pit lined with spikes: 1d6 Bludgeoning from the fall and 2d8 Piercing from the spikes. It is found by a Study action (an Intelligence (Investigation) check, DC 15, from within 5 feet): a Search does not find it. Wedging an Iron Spike between the lid and the floor makes it safe to cross, and the engine takes the spike from the user\'s gear; holding the lid shut with Arcane Lock or similar magic, or wedging something else, is the DM\'s. Deadly at levels 1-4. The creature is at the bottom of the pit, and its smooth walls are climbed only with a Climb Speed (its own or Spider Climb), a Climber\'s Kit it carries or flying or other magic; a rope lowered by someone at the top is the DM\'s.',
   },
   {
     id: 'poisoned-darts', name: 'Poisoned Darts', kind: 'thing', source: 'SRD 5.2.1', tier: 'assist', checked: true,
