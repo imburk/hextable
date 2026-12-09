@@ -660,7 +660,7 @@ export const handlers = {
   },
   // The Search action: one Wisdom (Perception) check against everything hidden within 15 feet, and
   // against every enemy hiding where the searcher could see it but for its hiding (its Stealth total
-  // is the DC; in Dim Light the check has Disadvantage). { type: 'search', actor }
+  // is the DC; in Dim Light the check has Disadvantage). { type: 'search', actor, mode? } with `mode: 'study'` (#1540) it is the Study action, see `studying` below.
   // A searcher that holds a mark to find a creature by (Hunter's Mark: `scope: { find: true }`; #1358, docs/specs/rules-expansion.md, "Build notes: Hunter's Mark finds, Faerie Fire's colour") makes the same one check, and
   // against the marked creature alone it counts with Advantage: the higher of the check's own two d20s (rolls.js `abilityCheck`, `what.find`). The event says so in `find: { why, mode, roll, total, rolls? }` whenever the
   // searcher holds such a mark, whether or not the marked creature is there to be found, so it tells nothing of where that creature is; nothing in it names the creature.
