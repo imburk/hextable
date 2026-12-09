@@ -227,10 +227,10 @@ export const spells3 = [
     time: "action", range: 120, components: ["s", "m"],
     duration: "1 minute", concentration: true, ritual: false,
     target: {"area": {"shape": "cube", "size": 30}},
-    effects: [{"save": "wis", "when": ["target.seesSource"], "onFail": [{"condition": "charmed", "ends": {"on": "damaged"}}, {"condition": "incapacitated", "whileCond": "charmed"}, {"modifier": {"on": "speed", "op": "set", "value": 0}, "whileCond": "charmed"}]}],
+    effects: [{"save": "wis", "when": ["target.seesSource"], "onFail": [{"condition": "charmed", "ends": {"on": "damaged"}}, {"condition": "incapacitated", "whileCond": "charmed"}, {"modifier": {"on": "speed", "op": "set", "value": 0}, "whileCond": "charmed"}, {"manual": "Hypnotic Pattern: the spell ends for a Charmed creature if another creature uses an action to shake it out of its stupor. The DM judges that and takes the Charmed off it (the Incapacitated and the Speed of 0 go with it)."}]}],
     roll: "save:wis",
     tier: "assist", checked: true,
-    text: "A twisting pattern in a 30-foot cube: each creature that can see it makes a Wisdom save or is Charmed for up to a minute of Concentration, and while Charmed is Incapacitated with a Speed of 0. The engine lays out the cube and hands each creature in it to the DM, who applies these to those that see the pattern. After that the engine gives the Incapacitated and Speed 0 only to a Charmed creature, and takes them off when the Charmed ends (damage does it); the DM ends it for a creature shaken awake.",
+    text: "A twisting pattern in a 30-foot cube: each creature in it that can see it makes a Wisdom save or is Charmed for up to a minute of Concentration, and while Charmed is Incapacitated with a Speed of 0. The engine reads \"can see the pattern\" as the creature being able to see the caster, so a Blinded creature, or one that cannot see the caster, makes no save. It gives the Incapacitated and Speed 0 only to a Charmed creature, and takes them off when the Charmed ends (damage does it). The DM ends it for a creature that is shaken awake, and judges a creature that sees the pattern but not the caster.",
   },
   {
     id: "lightning-bolt", name: "Lightning Bolt", source: "SRD 5.2.1",
