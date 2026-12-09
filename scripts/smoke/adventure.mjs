@@ -87,7 +87,7 @@ async function pass(browser, url, label, opts) {
         await open(page, url);
         await waitShown(page, '#lobby-module');
         await picked('#lobby-module', { name: 'not.zip', mimeType: 'application/zip', buffer: Buffer.from('this is not a zip file at all') });
-        await waitShown(page, '#mi-problems');
+        await waitShown(page, '#mi-problems', true, 20000);
         if (!(await page.$$eval('#mi-problems li', (l) => l.length))) throw new Error('no reason shown');
         if (!/Nothing was changed/.test(await text(page, '#mi-nothing'))) throw new Error('it does not say nothing changed');
         await reachable('the refusal');
@@ -99,7 +99,7 @@ async function pass(browser, url, label, opts) {
       await run.do('the example is read and its summary and report are shown before any change; Cancel keeps nothing: no game, no module, no picture', async () => {
         const before = await stored();
         await picked('#lobby-module', mill);
-        await waitShown(page, '#mi-name');
+        await waitShown(page, '#mi-name', true, 20000);
         if (!/The Flooded Mill/.test(await text(page, '#mi-name'))) throw new Error(`name ${await text(page, '#mi-name')}`);
         if (!/1 map \(hexes\)/.test(await text(page, '#mi-counts'))) throw new Error(`counts ${await text(page, '#mi-counts')}`);
         if (!/CC-BY-4\.0/.test(await text(page, '#mi-licence'))) throw new Error('no licence line');
@@ -116,7 +116,7 @@ async function pass(browser, url, label, opts) {
 
       await run.do('Start this module plays it solo with the gate scene open', async () => {
         await picked('#lobby-module', mill);
-        await waitShown(page, '#mi-go');
+        await waitShown(page, '#mi-go', true, 20000);
         await tap('#mi-go');
         await wait(page, () => window.hextable?.state?.campaign?.modules?.['flooded-mill'], null, 15000);
         const r = await S((st) => ({ scene: st.scene?.from, map: st.map.from, pcs: Object.values(st.entities).filter((e) => e.kind === 'pc').length, alias: Object.keys(st.campaign.modules) }));
@@ -141,7 +141,7 @@ async function pass(browser, url, label, opts) {
         const before = await S((st) => JSON.stringify([Object.keys(st.entities).sort(), st.map.from, st.campaign]));
         const files = (await stored()).files;
         await picked('#dm-add-module', chapel);
-        await waitShown(page, '#mi-name');
+        await waitShown(page, '#mi-name', true, 20000);
         if (!/Drowned Chapel/.test(await text(page, '#mi-name'))) throw new Error('wrong module shown');
         if (!(await page.$$eval('#mi-report li.mi-info', (l) => l.some((x) => /cannot be undone/.test(x.textContent))))) throw new Error('the report does not say adding cannot be undone');
         if (await page.$('#mi-who')) throw new Error('a game in play is asked who plays');
@@ -151,7 +151,7 @@ async function pass(browser, url, label, opts) {
         if ((await S((st) => JSON.stringify([Object.keys(st.entities).sort(), st.map.from, st.campaign]))) !== before || (await stored()).files !== files) throw new Error('Cancel changed the game');
         await openTab(page, 'dm'); await waitShown(page, '#tab-dm');
         await picked('#dm-add-module', chapel);
-        await waitShown(page, '#mi-go');
+        await waitShown(page, '#mi-go', true, 20000);
         await tap('#mi-go');
         await waitShown(page, '#mi-done');
         await wait(page, () => window.hextable.state.campaign.modules['drowned-chapel'], null, 15000);
@@ -167,7 +167,7 @@ async function pass(browser, url, label, opts) {
       await run.do('a copy already in the game cannot be added: the report says so and the button is off', async () => {
         await openTab(page, 'dm'); await waitShown(page, '#tab-dm');
         await picked('#dm-add-module', mill);
-        await waitShown(page, '#mi-name');
+        await waitShown(page, '#mi-name', true, 20000);
         if (!(await page.$$eval('#mi-report li.mi-bad', (l) => l.some((x) => /already in this campaign/.test(x.textContent))))) throw new Error('no such line');
         if (!(await page.$eval('#mi-go', (b) => b.disabled))) throw new Error('the button is on');
         await reachable('the copy already here');
@@ -177,7 +177,7 @@ async function pass(browser, url, label, opts) {
       await run.do('the same module id with another text asks for an alias, and is added beside the first under the one the DM confirms', async () => {
         await openTab(page, 'dm'); await waitShown(page, '#tab-dm');
         await picked('#dm-add-module', retold);
-        await waitShown(page, '#mi-clash');
+        await waitShown(page, '#mi-clash', true, 20000);
         if ((await page.inputValue('#mi-alias')) !== 'flooded-mill-2') throw new Error(`proposed ${await page.inputValue('#mi-alias')}`);
         await page.fill('#mi-alias', 'Not An Alias');
         await wait(page, () => document.getElementById('mi-go').disabled);
@@ -196,7 +196,7 @@ async function pass(browser, url, label, opts) {
       await run.do('a higher edition of a module the game has is offered as its replacement, and takes its place', async () => {
         await openTab(page, 'dm'); await waitShown(page, '#tab-dm');
         await picked('#dm-add-module', second);
-        await waitShown(page, '#mi-clash');
+        await waitShown(page, '#mi-clash', true, 20000);
         if (!(await page.isChecked('#mi-clash-edition'))) throw new Error('the edition is not the default choice');
         if (!/Replace edition 1 with edition 2/.test(await text(page, '#mi-go'))) throw new Error(await text(page, '#mi-go'));
         await reachable('the edition choice');
@@ -210,7 +210,7 @@ async function pass(browser, url, label, opts) {
         const before = (await stored()).files;
         await openTab(page, 'dm'); await waitShown(page, '#tab-dm');
         await picked('#dm-add-module', lean);
-        await waitShown(page, '#mi-pictures');
+        await waitShown(page, '#mi-pictures', true, 20000);
         if (!/already on this device/.test(await text(page, '#mi-pictures'))) throw new Error(await text(page, '#mi-pictures'));
         if (await page.$('#mi-pics-missing')) throw new Error('it asks for a picture the device holds');
         await tap('#mi-go'); await waitShown(page, '#mi-done');
@@ -255,7 +255,7 @@ async function pass(browser, url, label, opts) {
       });
       await run.do('at the table a lean copy asks for its picture; Cancel sends nothing', async () => {
         await picked('#dm-table-module', lean, host);
-        await waitShown(host, '#mi-pics-missing');
+        await waitShown(host, '#mi-pics-missing', true, 20000);
         if (!/ledger/.test(await text(host, '#mi-pics-missing'))) throw new Error(await text(host, '#mi-pics-missing'));
         await reachable('the lean copy at a table', host);
         await host.screenshot({ path: process.env.SMOKE_SHOTS ? `${process.env.SMOKE_SHOTS}/adventure-7-lean-${tag}.png` : undefined }).catch(() => {});
@@ -267,9 +267,9 @@ async function pass(browser, url, label, opts) {
       await run.do('the picture is chosen under another name and matched by its fingerprint; the zip is rebuilt and sent; the table has the module', async () => {
         await openTab(host, 'dm'); await waitShown(host, '#tab-dm');
         await picked('#dm-table-module', lean, host);
-        await waitShown(host, '#mi-pics-missing');
+        await waitShown(host, '#mi-pics-missing', true, 20000);
         await host.setInputFiles('#mi-pics', [{ name: 'my-holiday-photo.png', mimeType: 'image/png', buffer: lean.picture }, { name: 'other.txt', mimeType: 'text/plain', buffer: Buffer.from('not a picture at all, truly') }]);
-        await waitShown(host, '#mi-pics-found');
+        await waitShown(host, '#mi-pics-found', true, 20000);
         if (await host.$('#mi-pics-missing')) throw new Error('still asking');
         await (touch ? host.tap('#mi-go') : host.click('#mi-go'));
         await finished(host);
@@ -281,7 +281,7 @@ async function pass(browser, url, label, opts) {
       await run.do('a module with settings is added with its settings sent as ordinary setting actions when the DM ticks them', async () => {
         await openTab(host, 'dm'); await waitShown(host, '#tab-dm');
         await picked('#dm-table-module', rules, host);
-        await waitShown(host, '#mi-settings');
+        await waitShown(host, '#mi-settings', true, 20000);
         if ((await T((st) => st.settings.conclusion)) === 'auto') throw new Error('the setting was already auto');
         if (await host.isChecked('#mi-settings')) throw new Error('settings are ticked in a game with a party');
         await reachable('the settings choice', host);

@@ -10,8 +10,18 @@
 // This file is also the Worker that unpacks a big module off the page's thread (see `readOffThread`): a Worker has no use for the rules, the content or the page, so it loads none of them.
 // Everything below that the page needs is loaded here, once, by the page only (a Worker never calls the functions that use it).
 const inWorker = typeof WorkerGlobalScope !== 'undefined' && globalThis instanceof WorkerGlobalScope;
+// As a Worker this file does only this, and sets its handler before anything is awaited (a message that came before it was set would be lost).
+if (inWorker) {
+  const wrapper = import('./modulezip.js');
+  self.onmessage = async (ev) => {
+    let r;
+    try { r = await (await wrapper).readModuleZip(ev.data.file); } catch (err) { r = { ok: false, problems: [`It could not be read: ${String(err?.message ?? err).slice(0, 160)}`] }; }
+    const bufs = r.ok ? [...Object.values(r.pictures), r.dataBytes].map((b) => b.buffer) : [];
+    self.postMessage(r, [...new Set(bufs)]);
+  };
+}
 // The wrapper is loaded here, by a dynamic import, as everything else of it is (nothing on the default page load names it); this file is itself loaded only when a module is opened.
-const { ZIP_LIMITS, loadZipLibrary, readModuleZip, sniff } = await import('./modulezip.js');
+const { ZIP_LIMITS, loadZipLibrary, readModuleZip, sniff } = inWorker ? {} : await import('./modulezip.js');
 const heavy = inWorker ? [] : await Promise.all([import('./shared/adventure.js'), import('./shared/engine.js'), import('./shared/derive.js'), import('./shared/content/index.js'), import('./startflow.js')]);
 const { canonical, lintAdventure, refusal } = heavy[0] ?? {};
 const { SETTINGS } = heavy[1] ?? {};
@@ -255,14 +265,6 @@ export function answerOf(status, body) {
 // Measured (docs/specs/adventure-module.md, build notes A5): an 85 MB module of 300 stored pictures holds the page's thread for about 3 seconds on a desktop core and 11 seconds at a 4 times
 // slower processor, though every step awaits (the library's streams run on microtasks, so the page never gets a turn). So the unpack is done in a Worker: this same file, started as a module.
 // A browser with no module Workers, or a Worker that cannot start, reads on the page as before.
-if (inWorker) {
-  self.onmessage = async (ev) => {
-    let r;
-    try { r = await readModuleZip(ev.data.file); } catch (err) { r = { ok: false, problems: [`It could not be read: ${String(err?.message ?? err).slice(0, 160)}`] }; }
-    const bufs = r.ok ? [...Object.values(r.pictures), r.dataBytes].map((b) => b.buffer) : [];
-    self.postMessage(r, [...new Set(bufs)]);
-  };
-}
 /** `readModuleZip(file)` in a Worker. -> the read, as `readModuleZip` gives it. `stop()` ends it (a Cancel). Falls back to the page when no Worker can be had. */
 export function readOffThread(file, onWorker = () => {}) {
   return new Promise((resolve) => {
