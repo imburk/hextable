@@ -121,7 +121,7 @@ export function underEffect(s, holder, of, c) {
 // Every reaction this creature has, in the order the engine considers them at a trigger:
 // { id, name, kind: 'attack' | 'spell' | 'feature' | 'trait', on, options, dflt, ... }. The default
 // for a reaction that spends a spell slot is `never`, so nothing is spent that nobody chose to
-// spend; one that costs only the Reaction is `always`, as the Opportunity Attack always was, but
+// spend (a pack monster's Shield cast for a use of its stat block's line is `miss`: below); one that costs only the Reaction is `always`, as the Opportunity Attack always was, but
 // one that only adds to Armor Class (Parry) is `miss`, so the Reaction is not thrown away on a hit
 // it cannot turn. Reactions that add to Armor Class come before those that cut damage.
 export function reactionsOf(e) {
@@ -130,13 +130,17 @@ export function reactionsOf(e) {
   const strikes = !e.bond?.noAttack;
   if (opportunityAttack(e)) out.push({ id: OPPORTUNITY, name: 'Opportunity Attack', kind: 'attack', on: 'leave', options: ['always', 'never', 'ask'], dflt: 'always' });
   // A Reaction spell held only through a feature's `freeCast.spells` (the owner's 2014 Tiefling's Hellish Rebuke) is a reaction too; the SRD Tiefling's is also an innate spell.
-  const held = new Set(e.spells ?? []);
-  for (const f of e.feats ?? []) for (const id of f.freeCast?.spells ?? []) if (SPELLS[id]?.def.reaction && !f.freeCast.cost) held.add(id);
+  const held = new Set(e.spells ?? []), byBlock = new Set();
+  // A pack monster's own line (DEBT M6, stage 3; docs/specs/ai-casting.md, "Build notes: M6 stage 3"): a Reaction spell its stat block casts for a use of the line, not known the ordinary way.
+  const monster = e.kind !== 'pc' && typeof e.tpl === 'string' && Object.hasOwn(CONTENT.monsters, e.tpl);
+  for (const f of e.feats ?? []) for (const id of f.freeCast?.spells ?? []) if (SPELLS[id]?.def.reaction && !f.freeCast.cost) { if (monster && !held.has(id)) byBlock.add(id); held.add(id); }
   for (const id of held) {
     const sp = SPELLS[id], r = sp?.def.reaction;
     if (!r) continue;
     const ac = acGain(sp.def);
-    out.push({ id, name: sp.name, kind: 'spell', on: r.on, options: ['never', ...(ac ? ['miss'] : []), 'always', 'ask'], dflt: 'never', dfltPlayer: 'ask', ac, ...(r.blocks ? { blocks: [...r.blocks] } : {}), ...(r.of ? { of: [...r.of] } : {}) });
+    // Such a spell that adds to Armor Class (the Archmage's Shield, from Protective Magic) starts at `miss`, as Parry does: a use is spent only on a hit it turns,
+    // so the AI-run monster uses it as a careful DM would and spends nothing on a hit it cannot change. Anything else (its Counterspell) stays `never` until the DM sets it.
+    out.push({ id, name: sp.name, kind: 'spell', on: r.on, options: ['never', ...(ac ? ['miss'] : []), 'always', 'ask'], dflt: ac && byBlock.has(id) ? 'miss' : 'never', dfltPlayer: 'ask', ac, ...(r.blocks ? { blocks: [...r.blocks] } : {}), ...(r.of ? { of: [...r.of] } : {}) });
   }
   for (const t of CONTENT.monsters[e.tpl]?.traits ?? []) {
     const r = t.reaction;
