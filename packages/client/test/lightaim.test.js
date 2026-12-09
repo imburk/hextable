@@ -11,7 +11,7 @@ cpSync(join(here, '../../rules/src'), join(tmp, 'shared'), { recursive: true });
 cpSync(join(here, '..'), tmp, { recursive: true, filter: (p) => !/[\\/](vendor|test)$/.test(p) });
 after(() => rmSync(tmp, { recursive: true, force: true }));
 const imp = (f) => import(pathToFileURL(join(tmp, f)));
-const { isLightAim, lightable, lightObjects, lightPick, lightOptions, lightArg, lightWords, SELF } = await imp('lightaim.js');
+const { isLightAim, lightable, lightObjects, lightPick, lightOptions, lightArg, lightWords, itemAim, SELF } = await imp('lightaim.js');
 const { objectAt } = await imp('objectaim.js');
 const { SPELLS } = await imp('shared/content/index.js');
 const { newGame } = await imp('shared/scenario.js');
@@ -101,4 +101,12 @@ test('a tap on the map names an offered object (objectaim.js objectAt); the word
   assert.match(lightWords('Light', offers, null), /on yourself.*the lit object to light it instead/);
   assert.match(lightWords('Light', [...offers, { ...offers[0], id: 'z' }], null), /a lit object to light it instead/);
   assert.match(lightWords('Light', offers, 'a'), /on the chest \(locked, 5 ft\)\. Tap it again for yourself/);
+});
+
+test("an item's cast names its object as `cast: { object }` (#1560): `object` beside `item` is a map object's own use", () => {
+  assert.deepEqual(itemAim({ object: 'c' }), { cast: { object: 'c' } });
+  assert.deepEqual(itemAim({ object: 'c', choice: 'x' }), { choice: 'x', cast: { object: 'c' } });
+  assert.deepEqual(itemAim({}), {}, 'on the caster: nothing is added');
+  assert.deepEqual(itemAim(lightArg([{ id: 'c' }], SELF)), {});
+  assert.deepEqual(itemAim(lightArg([{ id: 'c' }], 'c')), { cast: { object: 'c' } });
 });
