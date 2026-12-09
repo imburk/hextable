@@ -581,7 +581,7 @@ slots; what was settled in building follows. None of it changes a decision for a
   Counterspell shares with Shield on the first cantrip cast within 60 feet, and no instruction says "a spell of level 1 or more" (T295 (2)). A hero's
   defaults are unchanged.
 - **Misty Step is not cast** (T295 (1)): a monster with a melee part in its Multiattack walks to melee before it (`closeIn`), so a Bonus Action teleport
-  out of reach would be walked back at once; AC1's order of a turn does not allow it cleanly.
+  out of reach would be walked back at once; AC1's order of a turn does not allow it cleanly. Built in #1545 ("Build notes: keeping distance" below).
 - **What stays the DM's** is what stays the DM's for a hero (Decision 8, "What stays the DM's"): the Archmage's Fly, Invisibility, Mind Blank, Mage Armor,
   Detect Thoughts and the rest of its at-will list are never cast by the AI, so a monster whose best move is one of them plays as before.
 - **Hidden information.** The monster reads what a foe reads (`there`, #1468): its choice is made without the creatures the party does not know of. A
@@ -594,3 +594,37 @@ slots; what was settled in building follows. None of it changes a decision for a
   at three); it is not weighed at less than a slot. (2) Counterspell held through a stat block's line stays `never` by default; the DM sets it.
 - **`dragons.test.js`** spends the adult red dragon's Spellcasting uses before its turn: with the party bunched together it now casts its Fireball, and
   the test checks its three Rends.
+
+## Build notes: keeping distance (#1545)
+
+A monster the AI plays from its actions keeps its distance with a Bonus Action teleport (DEBT T295 (1), left by #1534: "Misty Step is not cast" above). In `withActions`
+(`ai.js`); no state change, no engine file.
+
+- **The rule.** A monster that stands within a foe's reach, with a Bonus Action teleport it may cast (a line of its stat block, at will or with a use left, whose spell
+  is a Bonus Action `teleport` that carries no one else: Misty Step, `teleportsOf`), and every part of its attack can be made at range for no less than at melee,
+  casts the teleport first, then attacks at range. It plays on from where it landed: nothing walks it back in.
+- **Within a foe's reach.** A foe able to act with a melee attack (`opportunityAttacks`) whose reach, the longest of its melee attacks (5 feet if none says more),
+  takes in the monster and which it can see. A foe with no melee attack has no reach. Only the foes the monster is aware of count (`foes`): a hero it has not found, beside it, does not put it "in reach".
+- **Every part at range.** The monster's Multiattack, each entry of each of its lists (the Archmage's four Arcane Bursts: melee or ranged, so each entry has both),
+  or, with no Multiattack, its weapon attacks as one entry: each has a ranged attack among its alternatives, worth no less than its best melee one (`worth`, the flat
+  factors of Decision 4, a ranged part at no Disadvantage since nothing will be beside it). A part with only a melee form (the dragons' Rends) fails the test, and
+  such a monster plays as before.
+- **Where.** The first of the places within the teleport's range that `teleportSpot` (the engine's own test, read over what the party knows of) would allow, that is
+  out of every able foe's reach, and from which a ranged part reaches a foe it can see (range, nothing solid between, `partRefusal`); of those the one farthest outside
+  the foes' reach (the smallest margin over all of them as large as possible), then the first the grid lists. No such place, and it plays as before. Nothing is
+  random. A place is named only if the engine would accept the cast on the real state too (a creature the party does not know of standing there would refuse it, and the
+  Warden would lose its turn), so the cast is never refused; the place then depends on that creature, which players see in where the Warden lands (T305).
+- **Not in reach, or no teleport.** A monster not in reach of a foe does not teleport; one with no use of its teleport left (or no teleport line at all) plays
+  as before. One that has moved or Dashed this turn (it walked in because nothing reached) does not teleport after it, so it is never sent out and in again.
+- **After the teleport** (`stays`): a monster of the same kind whose Bonus Action is spent does not walk in to melee (`closeIn`) in the same turn, which would
+  walk it straight back; its ranged parts are picked as the strike picks them (melee if one reaches, else ranged). The Bonus Action stands in for "it teleported": a
+  monster with such a line, ranged parts throughout and its Bonus Action spent on something else also shoots from where it stands.
+- **Order.** After an area that catches two or more and after `casterStep` (a spell that beats its actions is still cast), before the Multiattack. A teleport
+  provokes no Opportunity Attack (SRD, Teleportation); the monster never walks away in its place (`disengaging` is not asked).
+- **Left** (DEBT T305). A hero's Misty Step (a spell on the character's list; `castStep` serves a hero) and a monster with flat attack records (`withAttacks`) do not
+  keep their distance; the teleport is weighed only against the monster's own attacks, and Dimension Door and the like are not chosen; where it lands is the farthest place
+  out of reach, not the best for the next round.
+- **Tests.** `packages/server/test/twin-keep-distance.test.js`: a creature the DM hid somewhere irrelevant changes nothing players are sent; one on the place the Warden would land
+  on makes it land elsewhere, which players are sent (`todo`, "leak: #1546 (T305 (1))"). `ai-keep-distance.test.js` (both grids): the Warden beside a fighter casts Misty Step first, ends out of reach and makes four ranged Arcane Bursts, with no
+  move and no Opportunity Attack; the last use; no use left, a melee-only part and a foe not in reach each play as with no Misty Step; the same choice on a copy; a fight
+  played on every side with nothing refused. `ai-monster-casting.test.js`, `ai-casting*.test.js`, the replays and `dragons.test.js` pass unchanged.

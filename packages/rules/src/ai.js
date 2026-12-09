@@ -5,8 +5,9 @@
 // It is called again after each action until it ends the turn. It is simple and deterministic:
 // the same state always gives the same answer. Whoever calls it ends the turn if the engine
 // refuses what it returns, so a refusal can never loop.
-import { moveOptions as ways, aloft, holdsOf, current, up, hostile, inFight, unblocked, FT, fromPool, actionSpent, partRefusal, areaTargets, aimArea, castAbilOf, dying, mod, hideProblem, ownerOf, awayHow, commandedNow, steering, opportunityAttack, shelledReach, apply, blocked, bonusActsOf } from './engine.js';
+import { moveOptions as ways, aloft, holdsOf, current, up, hostile, inFight, unblocked, FT, fromPool, actionSpent, partRefusal, areaTargets, aimArea, castAbilOf, dying, mod, hideProblem, ownerOf, awayHow, commandedNow, steering, opportunityAttack, shelledReach, apply, blocked, bonusActsOf, teleportSpot } from './engine.js';
 import { attackRefusal, spareStrike, steadiest } from './weapons.js';
+import { opportunityAttacks } from './reactions.js';
 import { CONTENT, SPELLS } from './content/index.js';
 import { escapeParts } from './durations.js';
 import { actionProfile, scaleSteps, stepKind, targetCount, walk } from './effects.js';
@@ -286,9 +287,54 @@ function withActions(s, e, foes, lim = {}) {
     return best;
   };
   const areas = all.filter((x) => x.p.aim === 'area').map((x) => ({ x, at: aim(x) })).filter((z) => z.at).sort((p, q) => q.at.n - p.at.n);
+  // What it attacks with: its weapon attacks, and the parts of its Multiattack.
+  const main = (list) => list.filter((x) => x.p.time === 'action');
+  const weapons = main(all).filter((x) => x.p.aim === 'creature' && (x.p.roll === 'melee' || x.p.roll === 'ranged'));
+  const multi = lim.noAttack ? null : e.actions.find((def) => def.multiattack);
+  const parts = multi ? main(all).filter((x) => actionProfile(multi).lists.some((l) => l.some((en) => (Array.isArray(en.action) ? en.action : [en.action]).includes(x.def.id)))) : null;
+  // Keeping its distance (#1545, DEBT T295 (1); ai-casting.md, "Build notes: keeping distance"): a monster with a Bonus Action teleport it may cast, every part of whose
+  // attacks can be made at range, and no worse so, does not walk in to melee: beside a foe it teleports out of reach first (`keepAway`, below), and once its Bonus Action
+  // is spent it does not walk back (`closeIn`). One with no such teleport, or with a part that needs melee, plays as it always did.
+  const value = (x) => { const v = worth(x.def.effects, () => HIT, 0); return Number.isFinite(v) ? v : 0; };
+  const sides = (alts) => { const best = (roll) => Math.max(-1, ...alts.filter((x) => x.p.aim === 'creature' && x.p.roll === roll).map(value)); return { far: best('ranged'), near: best('melee') }; };
+  // Each entry of the Multiattack (its alternatives), or the weapons as one entry: can it be made at range, for no less than at melee? The ranged parts it would use.
+  const atRange = () => {
+    const entries = multi ? actionProfile(multi).lists.flat().map((en) => main(all).filter((x) => (Array.isArray(en.action) ? en.action : [en.action]).includes(x.def.id))) : [weapons];
+    const ok = entries.every((alts) => { const v = sides(alts); return v.far >= 0 && v.far >= v.near; });
+    return ok && entries.length ? entries.flat().filter((x) => x.p.aim === 'creature' && x.p.roll === 'ranged') : null;
+  };
+  const stays = () => !lim.noAttack && b.bonus < 1 && teleportsOf(e, true).length > 0 && !!atRange();
+  // Beside a foe (within its reach), with a Bonus Action teleport to cast and an attack that needs no melee: the cast, to the place out of every foe's reach, within the
+  // teleport's range and as the engine would allow (`teleportSpot`, over what the party knows of and over the real state), from which a ranged part still reaches a foe it can see; of those the one
+  // farthest from the foes' reach, then the first the grid lists. Teleporting provokes no Opportunity Attack (SRD); it does not walk away in its place. Only before it has moved or Dashed (one that walked in to melee because it was out of reach stays there, as it always did). Else null.
+  const reachOf = (f) => (incapacitatedBy(f) ? 0 : Math.max(0, ...opportunityAttacks(f, s).map((a) => (a.target?.creature?.reach ?? a.reach ?? FT) / FT)));
+  const keepAway = () => {
+    if (lim.noAttack || b.bonus < 1 || b.action < 1 || b.attacks || b.dashes > 0 || b.move < speedOf(s, e) || e.form || untrainedGear(e).length || incapacitatedBy(e) || (s.effects ?? []).some((fx) => fx.source === id && fx.noSpells)) return null;
+    const reach = new Map(foes.map((f) => [f.id, reachOf(f)]));
+    if (!foes.some((f) => reach.get(f.id) > 0 && apart(s, e, f) <= reach.get(f.id) && unblocked(s, f, e) && canSee(s, f, e) !== 'no')) return null;
+    const tps = teleportsOf(e, false).filter((x) => !(silentAt(s, e.pos) && x.sp.def.components?.includes('v')));
+    if (!tps.length) return null;
+    const rp = atRange();
+    if (!rp) return null;
+    const G = gridOf(s.map), seen = asked(s);
+    let best = null;
+    for (const { line, sp, tp } of tps) {
+      for (const h of G.range(e.pos, Math.ceil(tp.feet / FT))) {
+        let to;
+        // What the party knows of, and also the real state: a place the engine would refuse (a creature the party does not know of stands there) is never named, so the cast is never refused.
+        try { const step = { teleport: tp.feet, see: tp.see }, at = { q: h.q, r: h.r }; to = teleportSpot(seen, e, step, at, sp.name); if (seen !== s) teleportSpot(s, e, step, at, sp.name); } catch (err) { if (refusal(err)) continue; throw err; }
+        const gap = Math.min(...foes.map((f) => apartAt(s, e, to, f, f.pos) - reach.get(f.id)));
+        if (gap <= 0) continue;
+        const from = { ...e, pos: to };
+        if (!rp.some((x) => foes.some((t) => apartAt(s, e, to, t, t.pos) * FT <= x.p.far && unblocked(s, from, t) && canSee(s, from, t) !== 'no' && !barredDef(s, from, t, x.def) && !partRefusal(seen, from, x.def, [t])))) continue;
+        if (!best || gap > best.gap) best = { gap, action: { type: 'cast', actor: id, spell: sp.id, via: line.id, hex: { q: h.q, r: h.r } } };
+      }
+    }
+    return best?.action ?? null;
+  };
   const meleeIn = (list) => list.some((x) => x.p.roll === 'melee');
   // A creature with a melee attack that reaches nobody yet walks in before it shoots.
-  const closeIn = (list) => (meleeIn(list) && moveLeft(s, e, b) >= FT && !order.some((t) => list.some((x) => x.p.roll === 'melee' && reaches(x, t))) ? approach(s, e, foes) : null);
+  const closeIn = (list) => (meleeIn(list) && !stays() && moveLeft(s, e, b) >= FT && !order.some((t) => list.some((x) => x.p.roll === 'melee' && reaches(x, t))) ? approach(s, e, foes) : null);
 
   // In the middle of a Multiattack: make the next attack, moving first if nothing reaches.
   if (b.attacks) {
@@ -301,11 +347,6 @@ function withActions(s, e, foes, lim = {}) {
     if (area) return act(area.x, area.at.extra);
     return end;                                      // whatever is left cannot reach anyone: it is lost
   }
-  // What it attacks with: its weapon attacks, and the parts of its Multiattack.
-  const main = (list) => list.filter((x) => x.p.time === 'action');
-  const weapons = main(all).filter((x) => x.p.aim === 'creature' && (x.p.roll === 'melee' || x.p.roll === 'ranged'));
-  const multi = lim.noAttack ? null : e.actions.find((def) => def.multiattack);
-  const parts = multi ? main(all).filter((x) => actionProfile(multi).lists.some((l) => l.some((en) => (Array.isArray(en.action) ? en.action : [en.action]).includes(x.def.id)))) : null;
   // A Bonus Action (a gaze, a nimbus) when it would catch two or more; then the turn goes on.
   const quick = areas.find((z) => z.x.p.time === 'bonus' && z.at.n >= 2);
   if (quick) return act(quick.x, quick.at.extra);
@@ -335,6 +376,8 @@ function withActions(s, e, foes, lim = {}) {
   // A monster that casts from its stat block (DEBT M6, stage 3): a spell of its Spellcasting when it is worth more than its actions, by the casting AI's
   // rules (ai-casting.md, Decisions 3 to 5 and "Build notes: M6 stage 3"); otherwise it plays on as before. Nothing is asked of a monster with no such line.
   if (blockLines(e).length) { const c = casterStep(s, e, foes, lim); if (c) return c; }
+  const away = keepAway();
+  if (away) return away;
   if (multi) {
     const mv = closeIn(parts);
     if (mv) return mv;
@@ -448,9 +491,21 @@ function castShape(sp) {
 // The lines of a pack monster's Spellcasting (and Misty Step and the like) the casting AI may cast through (DEBT M6, stage 3; ai-casting.md, "Build notes: M6 stage 3"):
 // the features `makeEntity` makes of its stat block (engine/sheets.js `blockCasts`), at will or with a use left. Only for a creature made from a pack monster, as the engine's
 // own `blockVia` (engine/casting.js); a line cast on itself only (`self`) is left to the DM, and a hero's kinds of line (a cost, a list, a casting time, darkness) are not a stat block's.
-function blockLines(e) {
+function blockFeats(e) {
   if (e.kind === 'pc' || typeof e.tpl !== 'string' || !Object.hasOwn(CONTENT.monsters, e.tpl)) return [];
-  return (e.feats ?? []).filter((f) => { const c = f.freeCast; return Array.isArray(c?.spells) && !c.cost && !c.list && !c.time && !c.dark && !c.self && (c.atWill || (e.uses?.[f.id] ?? 0) > 0); });
+  return (e.feats ?? []).filter((f) => { const c = f.freeCast; return Array.isArray(c?.spells) && !c.cost && !c.list && !c.time && !c.dark && !c.self; });
+}
+const blockLines = (e) => blockFeats(e).filter((f) => f.freeCast.atWill || (e.uses?.[f.id] ?? 0) > 0);
+// The Bonus Action teleports of those lines (Misty Step), each as { line, sp, tp }: with a use left (or at will), or with `spent` any line at all. A teleport that carries others (`bring`) is not one.
+function teleportsOf(e, spent) {
+  const out = [];
+  for (const line of spent ? blockFeats(e) : blockLines(e)) {
+    for (const sid of line.freeCast.spells) {
+      const sp = Object.hasOwn(SPELLS, sid) ? SPELLS[sid] : null, step = sp?.teleport;
+      if (sp && step && !step.bring && sp.time === 'bonus' && sp.def?.effects?.some((x) => 'teleport' in x)) out.push({ line, sp, tp: step });
+    }
+  }
+  return out;
 }
 // Does the casting AI cast this spell, and as damage or healing? ('damage', 'heal' or null; the tests print the list from the pack.)
 export const aiCastable = (sp) => castShape(sp)?.kind ?? null;
