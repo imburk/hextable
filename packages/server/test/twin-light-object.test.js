@@ -5,8 +5,11 @@
 //  - a hidden creature lights a crate in a region of the map the party has never made out (in the dark, beyond its light and Darkvision), under `light`: the cast, its effect and the
 //    lit crate are things players are sent nothing of, and the party looking again afterwards makes out no more than without it. (Under `los` and `light` a region is shown by line of
 //    sight and its tiles are made out by light; a creature that casts from inside a region not yet shown shows the region, by design: world.js `showPlace`.)
-// Each asserts that the hidden cast really happened and really lit the object. What is not claimed: a creature the party merely cannot see yet (not hidden by the DM) that lights an
-// object under `los` or `light` sheds light the party sees, as it would by lighting a torch: light is physical, and that is the same in both worlds only if the cast is.
+//  - a creature the party sees lights a thing in a region it has not explored, under `rooms` (the caster stands beside the region: one that casts from inside it shows it, by
+//    design): the worlds differ in what the thing is called, and the players, who are sent the cast, are sent no word that names it.
+// The hidden caster is twinned alive, dead (`harm`) and gone (`remove`) after its cast. Each case asserts that the hidden cast really happened and really lit the object. What is not
+// claimed: a creature the party merely cannot see yet (not hidden by the DM) that lights an object under `los` or `light` sheds light the party sees, as it would by lighting a
+// torch: light is physical, and that is the same in both worlds only if the cast is.
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { lightSources } from "../../rules/src/sight.js";
@@ -25,7 +28,13 @@ const base = (w) => {
 };
 const crate = (w, q, r) => w.state.map.objects.push({ id: "crate1", def: "crate", level: w.state.map.levels[0].id, at: { q, r }, state: "standing" });
 
-test("a creature the DM keeps hidden lights a crate the party sees: the players are sent what a world where it did not is sent, as the party walks about after", () => {
+// What becomes of the hidden caster after its cast, in both worlds alike: nothing, the DM kills it, or the DM takes it off the map.
+const AFTER = {
+  "alive": [],
+  "dead": [{ type: "harm", amount: 500 }],
+  "gone": [{ type: "remove" }],
+};
+for (const [fate, acts] of Object.entries(AFTER)) test(`a creature the DM keeps hidden lights a crate the party sees (the caster ${fate} afterwards): the players are sent what a world where it did not is sent, as the party walks about after`, () => {
   let lurk = null;
   twin({
     players: ["Pat"],
@@ -41,9 +50,12 @@ test("a creature the DM keeps hidden lights a crate the party sees: the players 
     steps: [
       { by: "dm", act: { type: "setting", key: "autoEngage", value: false } },
       { by: "Pat", act: { type: "move", actor: "fighter", to: { q: -7, r: 0 } } },
+      ...acts.map((act) => ({ by: "dm", act: () => ({ ...act, actor: lurk }) })),
       { by: "Pat", act: { type: "move", actor: "fighter", to: { q: -8, r: -1 } } },
       (w) => {
-        assert.equal(byName(w, "Lurk").hidden, true, "the caster is still hidden");
+        const e = byName(w, "Lurk");
+        if (fate === "gone") assert.equal(e, undefined, "the caster is off the map"); else assert.equal(e.hidden, true, "the caster is still hidden");
+        if (fate === "dead") assert.equal(e.dead, true, "and dead");
         for (const m of w.raw.Pat) assert.ok(!/Lurk|sheds light/.test(JSON.stringify(m)), "Pat was told of the cast");
       },
     ],
@@ -98,4 +110,29 @@ test("a hidden creature lights a crate in a part of the map the party has never 
     },
     plain: (w) => { w.must({ type: "setting", key: "autoEngage", value: false }); },
   });
+});
+
+test("a creature the party sees lights a thing in a region it has not explored: the players are sent the cast, and nothing that tells what the thing is", () => {
+  let seen = null;
+  twin({
+    players: ["Pat"],
+    setup(w) {
+      base(w);
+      const s = w.state;
+      s.map.regions.push({ id: "vault", name: "The vault", level: s.map.levels[0].id, hexes: Object.keys(s.map.levels[0].tiles).filter((k) => Number(k.split(",")[0]) >= 5), revealed: false });
+      crate(w, 5, 0);
+      w.must({ type: "spawn", monster: "mage", at: { q: 4, r: 0 }, name: "Seen" });
+      seen = byName(w, "Seen").id;
+    },
+    steps: [
+      { by: "dm", act: () => ({ type: "cast", actor: seen, spell: "light", object: "crate1" }) },
+      { by: "Pat", act: { type: "move", actor: "fighter", to: { q: -7, r: 0 } } },
+      (w) => {
+        assert.ok(lit(w), "the thing in the vault is lit");
+        assert.equal(w.state.map.regions.find((r) => r.id === "vault").revealed, false, "the vault is still not explored");
+        assert.ok(w.raw.Pat.some((m) => m.t === "update" && (m.events ?? []).some((e) => e.type === "cast" && e.actor === seen)), "Pat was sent the cast");
+        for (const m of w.raw.Pat) assert.ok(!/sheds light|crate1|idol/i.test(JSON.stringify(m)), "Pat was told of the thing in the vault");
+      },
+    ],
+  }, (w) => { w.state.map.objects.find((o) => o.id === "crate1").name = "Gilded idol"; });
 });

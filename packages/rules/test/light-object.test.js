@@ -144,21 +144,56 @@ test("it goes out with the spell: dismissed, cast again on the caster, cast agai
   assert.deepEqual(lights(s), [], "Dispel Magic aimed at the object's place ends it");
 });
 
-test("what the engine leaves to the DM: a worn or carried object, a Huge one, a pile, and one not found yet are left dark, and the DM alone is told", () => {
+test("what the engine leaves to the DM: a worn or carried object, a Huge one, a pile, and one not found yet are not lit, the DM alone is told, and nothing changes", () => {
   const s = yard([obj("h", "crate", 1, 0, "standing", { held: true }), obj("g", "crate", 0, 1, "standing", { size: "huge" }), obj("l", "crate", -1, 0, "standing", { size: "large" }), obj("p", "pit-trap", 0, -1, "hidden")]);
   s.settings.sight = "light"; s.map.levels[0].light = "dark";
   for (const [id, why] of [["h", /worn or carried/], ["g", /huge/], ["p", /not found yet/]]) {
     const r = ok(light(s, id));
     assert.equal(notes(r).length, 1, id);
     assert.match(notes(r)[0].text, why);
-    assert.equal(lights(s).length, 1, "the spell was cast (the DM ends it or lights the thing by hand)");
-    assert.equal(lights(s)[0].terrain, undefined, `${id}: nothing was lit`);
+    assert.match(notes(r)[0].text, /This casting changed nothing\.$/);
+    assert.deepEqual(lights(s), [], `${id}: no Light is left running with nothing lit`);
     assert.equal(s.entities.wizard.light, undefined);
     assert.ok(!r.events.some((e) => e.type === "note" && /sheds light/.test(e.text)));
+    assert.equal(lightAt(s, at(0, 0)), "dark");
   }
   const r = ok(light(s, "l"));
   assert.deepEqual(notes(r), [], "Large is lit");
   assert.equal(lights(s)[0].terrain.object, "l");
+});
+
+test("a cast that lights nothing does not put the earlier Light out: on an object, and on the caster", () => {
+  const s = yard([obj("c", "crate", 1, 0, "standing"), obj("h", "crate", 0, 1, "standing", { held: true }), obj("g", "crate", -1, 0, "standing", { size: "huge" })]);
+  s.settings.sight = "light"; s.map.levels[0].light = "dark";
+  ok(light(s, "c"));
+  const first = structuredClone(lights(s));
+  for (const id of ["h", "g"]) {
+    const r = ok(light(s, id));
+    assert.deepEqual(lights(s), first, `${id}: the earlier Light is as it was, and it is the only one`);
+    assert.equal(lightAt(s, at(1, 0)), "bright");
+    assert.match(notes(r)[0].text, /the caster's earlier Light still shines/);
+    assert.ok(!r.events.some((e) => e.type === "effectEnd" && e.fx === first[0].id), "it was never ended");
+  }
+  ok(light(s));
+  const carried = structuredClone(s.entities.wizard.light), own = structuredClone(lights(s));
+  ok(light(s, "h"));
+  assert.deepEqual(s.entities.wizard.light, carried, "the light the caster carries stays");
+  assert.deepEqual(lights(s), own);
+  ok(light(s, "c"));
+  assert.equal(s.entities.wizard.light, undefined, "a cast that lights its object ends the earlier one");
+  assert.deepEqual(lights(s).map((fx) => fx.terrain?.object), ["c"]);
+});
+
+test("the table is told which thing was lit only if the party knows of it: of one in a room not explored the DM alone is told", () => {
+  const s = yard([obj("c", "crate", 6, 0, "standing")]);
+  s.map.regions.push({ id: "vault", name: "The vault", level: "g", hexes: Object.keys(s.map.levels[0].tiles).filter((k) => Number(k.split(",")[0]) >= 6), revealed: false });
+  const id = ok(apply(s, { type: "spawn", monster: "mage", at: { q: 5, r: 0 }, name: "Seen" }, DM)).events.find((e) => e.type === "spawned").id;
+  const r = ok(apply(s, { type: "cast", actor: id, spell: "light", object: "c" }, DM));
+  assert.equal(lights(s)[0].terrain.object, "c");
+  assert.equal(s.map.regions[0].revealed, false);
+  assert.ok(!r.events.some((e) => e.type === "note"), "no note names the crate");
+  assert.equal(notes(r).length, 1);
+  assert.match(notes(r)[0].text, /sheds light now\. The party has not found it/);
 });
 
 test("a player names only what the party has found, within reach and in sight; a refusal spends and changes nothing", () => {

@@ -192,25 +192,30 @@ function outlineObjects(s, ev, f, handOver, dim) {
 // not found). The light is kept by the spell's lasting effect as a lit sphere round the object's place, `fx.terrain = { area: { shape: 'sphere', size: bright }, light: dim, origin, hexes: [its cell], object, map }`: sight.js
 // `lightSources` reads it as it reads Daylight's (Bright Light to `area.size`, Dim Light `light` feet beyond), so it goes out with the effect however that ends, and it is left out of what the party sees while its caster is a
 // creature the DM keeps hidden (#1273: a light with no visible cause would tell the table someone is there). It has no part on any creature, and `terrain` is never sent. The point follows the object (world.js `litFollow`).
-// `replaces`: the caster's earlier casting ends first ("The spell ends if you cast it again"), whatever becomes of this one. Left as it is, with the DM alone told and the effect kept for the DM to end: an object marked `held`
-// (worn or carried: the mark does not say by whom), a Huge or larger one, a pile, a glyph or a portal (objects the engine removes by other paths), and one in a state that is `hidden` (only the DM can name one: its light would show it).
-// The colour of the light and covering the object are the spell's own text, for the DM.
+// The target is judged first, before anything changes. Not lit, the DM alone told: an object marked `held` (worn or carried: the mark does not say by whom), a Huge or larger one, a pile, a glyph or a portal (objects the engine
+// removes by other paths), and one in a state that is `hidden` (only the DM can name one: its light would show it). Such a cast changes nothing: this casting's effect ends at once, and the caster's earlier Light, if it has one,
+// shines on (the engine does not put a light out for a cast that lit nothing). Only a cast that lights its object ends the earlier one (`replaces`: "The spell ends if you cast it again").
+// The table is told the object sheds light only if the party knows of the object once it has looked again by the new light (in its view now or remembered: `partyView`, `objectKnown`, the memory itself being written after the action; under `rooms`, `objectShown`): of one in a place it has not explored the DM alone is
+// told, since the words would name a thing the players have not found. The colour of the light and covering the object are the spell's own text, for the DM.
 function lightObject(s, ev, f, handOver, step) {
   const o = f.src.object !== undefined ? s.map?.objects.find((x) => x.id === f.src.object) : null, fx = f.src.fx !== undefined ? effectsOf(s).find((x) => x.id === f.src.fx) : null;
   if (!o || !fx || fx.bound || s.map.holding) return handOver(`${f.src.name} lights the object it was cast on, which the engine cannot find on this map or has no lasting effect to keep the light with. The DM says what is lit and puts it out when the spell ends.`);
-  if (step.replaces) for (const old of [...effectsOf(s)]) if (old !== fx && old.spell === fx.spell && old.source === fx.source) endEffect(s, ev, old, `${f.src.name} was cast again`);
   const d = objectDef(o), name = objectName(o), size = o.size ?? d.size ?? 'medium', l = step.light;
   const tell = (text) => ev.push({ type: 'manual', actor: f.actor, name: f.src.name, partial: true, text: `${f.src.name}: ${text}` });
-  if (d.states[o.state]?.hidden) return tell(`${name} is not found yet, so the engine left it dark (its light would show it). The DM lights it if it is a valid target.`);
-  if (o.held) return tell(`${name} is worn or carried, and ${f.src.name} lights an object only if nobody but the caster wears or carries it, so the engine left it dark. If the caster is the one who has it, the DM gives the caster the light (setLight).`);
-  if (OBJECT_SIZES.indexOf(size) > OBJECT_SIZES.indexOf('large')) return tell(`${name} is ${size}, and ${f.src.name} lights a Large or smaller object, so nothing happens to it. The DM judges it if the size is wrong.`);
-  if (isPile(o) || o.glyph || o.portal) return tell(`${name} is ${isPile(o) ? 'a pile of things' : o.glyph ? 'a glyph' : 'a portal'}, which the engine does not light (it comes and goes with what it holds or with its own spell). The DM says which thing is lit and tracks the light.`);
+  const why = d.states[o.state]?.hidden ? `${name} is not found yet, so the engine left it dark (its light would show it). The DM lights it if it is a valid target.`
+    : o.held ? `${name} is worn or carried, and ${f.src.name} lights an object only if nobody but the caster wears or carries it, so the engine left it dark. If the caster is the one who has it, the DM gives the caster the light (setLight).`
+    : OBJECT_SIZES.indexOf(size) > OBJECT_SIZES.indexOf('large') ? `${name} is ${size}, and ${f.src.name} lights a Large or smaller object, so nothing happens to it. The DM judges it if the size is wrong.`
+    : isPile(o) || o.glyph || o.portal ? `${name} is ${isPile(o) ? 'a pile of things' : o.glyph ? 'a glyph' : 'a portal'}, which the engine does not light (it comes and goes with what it holds or with its own spell). The DM says which thing is lit and tracks the light.` : null;
+  if (why) {
+    const old = step.replaces && effectsOf(s).some((x) => x !== fx && x.spell === fx.spell && x.source === fx.source);
+    tell(`${why} This casting changed nothing${old ? `, and the caster's earlier ${f.src.name} still shines` : ''}.`);
+    return endEffect(s, ev, fx, 'it took no hold');
+  }
+  if (step.replaces) for (const old of [...effectsOf(s)]) if (old !== fx && old.spell === fx.spell && old.source === fx.source) endEffect(s, ev, old, `${f.src.name} was cast again`);
   fx.terrain = { area: { shape: 'sphere', size: l.bright }, hexes: [col(o.at)], origin: { q: o.at.q, r: o.at.r, z: objectZ(s, o) }, ...(l.dim > 0 ? { light: l.dim } : { bright: true }), object: o.id, map: s.map.id };
-  ev.push({ type: 'note', id: f.actor, text: `${f.src.name}: the ${name.toLowerCase()} sheds light` });
-  // The party looks again by the new light, unless its caster is one the DM keeps hidden: that light is left out of what the party sees (sight.js), so nothing they see has changed, and a look
-  // made only because a hidden creature acted could show them something at a moment a world without it would not (packages/server/test/twin-light-object.test.js).
-  const caster = s.entities[f.actor];
-  if (!(caster?.hidden && caster.side !== 'party')) lookAround(s, ev);
+  lookAround(s, ev);                                    // the party looks again by the new light
+  if (sightRule(s) === 'rooms' ? objectShown(s.map, o) : partyView(s).objects.has(o.id) || objectKnown(s, o)) ev.push({ type: 'note', id: f.actor, text: `${f.src.name}: the ${name.toLowerCase()} sheds light` });
+  else tell(`${name} sheds light now. The party has not found it, so the table was not told which thing was lit.`);
 }
 export function objectsStep(s, ev, f, handOver, step) {
   const op = step?.objects;

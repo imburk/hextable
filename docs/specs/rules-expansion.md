@@ -973,20 +973,25 @@ object someone else wears or carries is not a valid target.)
    object, map }`. `sight.js` reads it as it reads Daylight's (`lightSources`: Bright Light to `area.size`, Dim Light `light` feet
    beyond), so no new kind of light source was made, the light goes out with the effect however it ends (its hour, `endEffect`, the
    caster casting Light again, Dispel Magic aimed at the object's cell), and it has no part on any creature. `terrain` is never sent to
-   players; they are sent the effect (the caster's own), the cast and a note.
+   players; they are sent the effect (the caster's own) and the cast, which does not name the object. The table is told which thing
+   sheds light (a `note`) only if the party knows of the object once it has looked again by the new light (in its view or remembered;
+   under `rooms`, on a tile it has been shown): of a thing in a place not explored the DM alone is told.
 4. **It moves with the object.** `litFollow` (world.js) is called by what moves or removes a placed object: a push (`moveObject`), the
    DM's map edit (`editMap`) and Disintegrate. The sphere's point goes where the object is; an object gone from the map ends the spell.
-5. **Left dark, the DM alone told, the effect kept for the DM to end:** an object marked `held` (worn or carried: the mark does not say
-   by whom), a Huge or larger one, a pile, a glyph or a portal, and one in a state that is `hidden` (only the DM can name one: its light
-   would show it).
+5. **A target the engine does not light changes nothing.** The target is judged before anything else is done: an object marked `held`
+   (worn or carried: the mark does not say by whom), a Huge or larger one, a pile, a glyph or a portal, and one in a state that is
+   `hidden` (only the DM can name one: its light would show it). The DM alone is told why; this casting's effect ends at once, and the
+   caster's earlier Light, on an object or carried, shines on. Only a cast that lights its object ends the earlier one ("The spell ends
+   if you cast it again").
 6. **Hidden information.** The light of a caster the DM keeps hidden is left out of what the party sees, by the rule Daylight's has
-   (#1273, `lightSources` with `party`): a light with no cause the table can see would say someone is there. Such a cast also makes
-   nobody look again (a look made only because a hidden creature acted could show the party something at a moment a world without it
-   would not). The twin runs a hidden creature lighting a crate beside the party, and one lighting a crate in the dark the party has
-   never made out, each against a world where it did not: the same bytes. It fails if the cast shows the caster, and if the light is
-   put on the object itself with no caster to hide it by. Not claimed: a creature the party merely cannot see (not hidden) sheds light
-   the party sees, as a torch would; and a creature that casts from inside a region not yet shown shows the region, as any act does
-   (`showPlace`).
+   (#1273, `lightSources` with `party`): a light with no cause the table can see would say someone is there. When the DM shows the
+   caster, the light is seen, as Daylight's is; a caster killed stays hidden and so does its light, and one taken off the map takes its
+   spell with it. The twin runs, each against a world where the cast was not made or the thing is another: a hidden creature lighting a
+   crate beside the party (the caster alive, dead and gone afterwards), one lighting a crate in the dark the party has never made out,
+   and a creature the party sees lighting a thing in a region not explored (the worlds differ in the thing's name): the same bytes. It
+   fails if the cast shows the caster, if the light is put on the object itself with no caster to hide it by, and if the note is sent
+   whatever the party knows. Not claimed: a creature the party merely cannot see (not hidden) sheds light the party sees, as a torch
+   would; and a creature that casts from inside a region not yet shown shows the region, as any act does (`showPlace`).
 
 **Mage Armor on a monster.** SRD 5.2.1 monster blocks print one Armor Class ("AC 15") and nothing of how it is made; the Mage and the
 Archmage list "Mage Armor (included in AC)" among their at-will spells. Their numbers (15, 17) are the only ones printed: 17 is not
