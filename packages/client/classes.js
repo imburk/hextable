@@ -208,6 +208,9 @@ export const freeSub = (f, left) => (f.freeCast?.atWill ? 'Cast free, as often a
 // A monster's Spellcasting (#1519: `makeEntity` gives each line of the stat block's list a feature with `freeCast`, `uses` for "N/Day"). The DM's screen only: a creature that is not a
 // hero, with a feature that lists its spells. `casts` is that feature's spells that cost an Action or a Bonus Action, `reacts` the ones that are a Reaction (the Reactions tab sets those).
 export const isMonsterCast = (e, f) => e.kind !== 'pc' && Array.isArray(f?.freeCast?.spells);
+// A row of the Spells group that casts through a line: the actionpanel calls this, and `initClasses` says how (it holds the pending cast).
+let castViaLine = null;
+export const castVia = (e, featId, spell) => castViaLine?.(e, featId, spell);
 export function monsterCast(e, f) {
   const all = f.freeCast.spells.filter((id) => SPELLS[id]), fc = f.freeCast, left = usesLeft(e, f);
   const casts = all.filter((id) => SPELLS[id].time !== 'reaction'), reacts = all.filter((id) => SPELLS[id].time === 'reaction');
@@ -569,6 +572,15 @@ export function initClasses({ act, state, mine, isDM, toast, arm, armAttack, cas
 
   // ---------- Divine Intervention, Mystic Arcanum, the at-will Invocations...: cast a spell through the feature ----------
   // `freeCast`: `atWill` (no uses), `self` (on the caster only: the cast is sent at once, aimed at the caster), `dark` (Dim Light or Darkness only; the engine checks), `sureSave`.
+  // The cast itself, from the panel's button or from a row of the Spells group (a monster's spell through its line, T273): what the cast carries, then the aiming (or the cast at once, on itself).
+  // A hero's label says no slot is spent; a monster's says the line's uses (at will, or how many a day are left).
+  function castFree(e, f, spell) {
+    const fc = f.freeCast, sp = SPELLS[spell], how = isMonsterCast(e, f) ? monsterCast(e, f).how : '';
+    close(); setPending({ actor: e.id, spell, extra: { via: f.id }, label: `${f.name}: ${how ? how[0].toLowerCase() + how.slice(1) : 'no spell slot'}`, reopen: () => freePanel(e, f) });
+    if (fc.self) act({ type: 'cast', actor: e.id, spell, ...(sp.aim === 'self' || sp.aim === 'none' ? {} : { target: e.id }) });
+    else castSpell(e, spell);
+  }
+  castViaLine = (e, featId, spell) => { const f = (e.feats ?? []).find((x) => x.id === featId); if (f && isMonsterCast(e, f) && SPELLS[spell]) castFree(e, f, spell); };
   function freePanel(e, f) {
     const mon = isMonsterCast(e, f), fc = f.freeCast, list = freeSpells(f).filter((sp) => !mon || sp.time !== 'reaction'), st = mem(`${e.id}:${f.id}`, () => ({ spell: null }));
     if (!list.some((s) => s.id === st.spell)) st.spell = list[0]?.id ?? null;
@@ -579,13 +591,7 @@ export function initClasses({ act, state, mine, isDM, toast, arm, armAttack, cas
     return {
       key: `${e.id}:${f.id}`, title: f.name, note: [rules, mon && fc.level ? `Cast at level ${fc.level}, and no higher.` : '', f.text].filter(Boolean).join(' '),
       body: [h('label', { class: 'cp-f' }, h('span', { text: 'Spell' }), sel)],
-      buttons: [{ label: fc.self ? 'Cast' : 'Choose targets', primary: true, id: 'cp-use', run: () => {
-        if (!st.spell) return;
-        const sp = SPELLS[st.spell];
-        close(); setPending({ actor: e.id, spell: st.spell, extra: { via: f.id }, label: `${f.name}: no spell slot`, reopen: () => freePanel(e, f) });
-        if (fc.self) act({ type: 'cast', actor: e.id, spell: st.spell, ...(sp.aim === 'self' || sp.aim === 'none' ? {} : { target: e.id }) });
-        else castSpell(e, st.spell);
-      } }],
+      buttons: [{ label: fc.self ? 'Cast' : 'Choose targets', primary: true, id: 'cp-use', run: () => { if (st.spell) castFree(e, f, st.spell); } }],
       reopen: () => freePanel(e, f),
     };
   }

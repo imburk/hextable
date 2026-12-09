@@ -3,7 +3,7 @@
 // The client imports the rules as ./shared, so the test lays the two side by side in a temporary folder, as reactionsheet.test.js does.
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, cpSync, rmSync } from 'node:fs';
+import { mkdtempSync, cpSync, rmSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -83,4 +83,52 @@ test('a player is sent nothing of the Warden\'s spells', () => {
   const seen = v.entities[w.id];
   if (seen) { assert.equal(seen.feats, undefined); assert.equal(seen.uses, undefined); assert.equal(seen.castAbil, undefined); }
   assert.doesNotMatch(JSON.stringify(v.entities[w.id] ?? {}), /Counterspell|Lightning|Misty|spellcasting|protective-magic/i);
+});
+
+// ---------- T273: each spell of a line is a row of the Spells group ----------
+const spellsOf = (s, w) => AP.tabRows(s, w, 'spells');
+
+test('the Spells group lists each spell of the Warden\'s lines, with the line\'s uses, and not the Reaction spells', () => {
+  const { s, w } = game(), rows = spellsOf(s, w), by = (n) => rows.find((r) => r.label === n);
+  assert.ok(rows.length >= 10, `${rows.length} rows`);
+  for (const n of ['Misty Step', 'Lightning Bolt', 'Cone of Cold', 'Prestidigitation']) assert.ok(by(n), n);
+  assert.ok(!by('Counterspell') && !by('Shield'), 'a Reaction spell has no button');
+  assert.match(by('Misty Step').sub, /3 a day, 3 left$/);
+  assert.match(by('Lightning Bolt').sub, /2 a day, 2 left at level 7$/);
+  assert.match(by('Prestidigitation').sub, /At will$/);
+  assert.equal(by('Misty Step').via, 'misty-step');
+  assert.ok(by('Prestidigitation').via?.startsWith('spellcasting'));
+  assert.equal(by('Misty Step').why, '');
+  assert.equal(by('Lightning Bolt').cast, 'Action');
+  assert.equal(by('Misty Step').cast, 'Bonus');
+});
+
+test('the casting-time filter and the Bonus Action bar find Misty Step', () => {
+  const { s, w } = game(), rows = spellsOf(s, w);
+  const f = { ...AP.noFilters(), cast: ['Bonus'] };
+  assert.deepEqual(AP.filterSpells(rows, f).map((r) => r.label), ['Misty Step']);
+  const bonus = AP.bonusRows(s, w).rows;
+  assert.ok(bonus.some((r) => r.id === 'spell:misty-step' && r.via === 'misty-step'));
+});
+
+test('a line with no uses left greys its spells, with the engine\'s words; at will never does', () => {
+  const { s, w } = game();
+  for (let i = 0; i < 3; i++) ok(apply(s, { type: 'cast', actor: w.id, spell: 'misty-step', via: 'misty-step' }, DM));
+  const rows = spellsOf(s, s.entities[w.id]), by = (n) => rows.find((r) => r.label === n);
+  assert.equal(by('Misty Step').why, `Warden has no uses of ${s.entities[w.id].feats.find((f) => f.id === 'misty-step').name} left.`);
+  assert.equal(by('Lightning Bolt').why, '');
+  assert.equal(by('Prestidigitation').why, '');
+});
+
+test('a hero\'s Spells group is unchanged: no line, no via', () => {
+  const s = newGame(7), hero = Object.values(s.entities).find((e) => e.kind === 'pc');
+  assert.ok(AP.spellRows(s, hero).every((r) => r.via === undefined));
+});
+
+test('the pending cast says the line\'s uses, and a hero\'s free cast keeps its words', () => {
+  const src = readFileSync(join(here, '../classes.js'), 'utf8');
+  assert.match(src, /how \? how\[0\]\.toLowerCase\(\) \+ how\.slice\(1\) : 'no spell slot'/);
+  const { w } = game(), mc = CL.monsterCast(w, w.feats.find((f) => f.id === 'misty-step'));
+  assert.equal(mc.how, '3 a day, 3 left');
+  assert.equal(CL.monsterCast(w, w.feats.find((f) => f.id.startsWith('spellcasting'))).how, 'At will');
 });
