@@ -1,0 +1,54 @@
+// Cliff Keep k03 (#1548): the Warden's ten spells that are not `auto`, looked at again after #1536 and #1541
+// (Light on a map object, Mage Armor on a monster whose block counts it). None may honestly be raised: each still
+// leaves a part of the spell to the DM that the closed vocabulary cannot say (docs/DEBT.md, T304). This pins the tier
+// and the shape that holds it, so a later change that really closes a gap has to raise the tier here on purpose.
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { SPELLS } from "../src/content/index.js";
+
+const steps = (id) => SPELLS[id].def.effects ?? [];
+const manualOf = (id) => steps(id).filter((st) => "manual" in st);
+
+// id: [tier, has a manual step]
+const HELD = {
+  light: ["assist", false],              // colour, covering, a lit thing that changes hands (T300 (2), (3))
+  "mage-armor": ["assist", false],       // a creature the engine does not know the armour of goes to the DM (T300 (9), (10))
+  "mind-blank": ["assist", false],       // nothing in the vocabulary says "cannot be sensed, read, watched or controlled"
+  "detect-magic": ["assist", true],      // the auras seen by a Magic action and the school learned
+  teleport: ["assist", true],            // an object carried, a Similar Area or Off Target arrival, a place off the map
+  "mage-hand": ["assist", true],         // what the hand handles, 10 pounds
+  scrying: ["manual", true],             // the save's modifiers, the sensor, a place beyond the map
+  "detect-thoughts": ["manual", true],   // Sense Thoughts has no `sense`; what a probe learns
+  "disguise-self": ["manual", true],     // no step holds an appearance; the Study action's check
+  prestidigitation: ["manual", true],    // a choice among minor effects
+};
+
+test("the Warden's non-auto spells keep the tier the engine can honestly run", () => {
+  for (const [id, [tier, manual]] of Object.entries(HELD)) {
+    const d = SPELLS[id]?.def;
+    assert.ok(d, `${id} is entered`);
+    assert.equal(d.tier, tier, `${id} tier`);
+    assert.equal(d.checked, true, `${id} checked`);
+    assert.equal(manualOf(id).length > 0, manual, `${id} manual step`);
+  }
+});
+
+test("an auto spell has no manual step, a manual one has: the linter's rule that holds these tiers", () => {
+  for (const id of Object.keys(HELD)) {
+    const d = SPELLS[id].def;
+    if (d.tier === "auto") assert.equal(manualOf(id).length, 0, id);
+    if (d.tier === "manual") assert.ok(manualOf(id).length > 0, id);
+  }
+});
+
+test("Mind Blank still gives only the two immunities the vocabulary can say", () => {
+  const mods = steps("mind-blank").map((st) => st.modifier);
+  assert.deepEqual(mods.map((m) => [m.on, m.op]), [["damage.taken", "immune"], ["condition", "immune"]]);
+});
+
+test("Detect Thoughts and Scrying still have only a manual step: `sense` is traps or magic, and a save has one fixed DC", () => {
+  for (const id of ["detect-thoughts", "scrying", "disguise-self", "prestidigitation"]) {
+    assert.equal(steps(id).length, 1, id);
+    assert.equal(manualOf(id).length, 1, id);
+  }
+});
