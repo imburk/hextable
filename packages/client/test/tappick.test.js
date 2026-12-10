@@ -2,7 +2,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { foeFirst, sideFirst } from '../pickui.js';
+import { foeFirst, sideFirst, tapSide } from '../pickui.js';
+import { CONTENT } from '../../rules/src/content/index.js';
+import { featureProfile } from '../../rules/src/effects.js';
 
 const foes = new Set(['orc', 'imp']), ok = { valid: () => true, foe: (x) => foes.has(x) };
 
@@ -51,6 +53,36 @@ test('the renderer sends the creatures a ray meets, and the app asks foeFirst fo
   const r = readFileSync(new URL('../render-three.js', import.meta.url), 'utf8'), a = readFileSync(new URL('../app.js', import.meta.url), 'utf8');
   assert.match(r, /return first \? \{ id: first, hex: this\.state\.entities\[first\]\.pos, along \}/);
   assert.match(a, /sideFirst\(hit\.along, hit\.id/);
-  assert.match(a, /helps = /);
+  assert.match(a, /tapSide\(/);      // the harms and helps reading moved into pickui.js tapSide (T339); pickui.test.js pins it
   assert.match(a, /\(a friend\)/);
+});
+
+// DEBT T339: a class feature aimed at one creature takes the first foe (it harms) or the first friend (it helps) along the ray, by what the SRD feature's steps do.
+const feature = (id) => { let found = null; const deep = (o) => { if (found || !o || typeof o !== 'object') return; if (Array.isArray(o)) return o.forEach(deep); if (o.id === id && o.grants?.action) { found = o.grants.action; return; } Object.values(o).forEach(deep); }; Object.values(CONTENT.classes).forEach(deep); assert.ok(found, id); return found; };
+const pick = (along, id, a, mode) => {
+  const side = tapSide({ kind: 'feature', feature: featureProfile(a, mode) });
+  return side ? sideFirst(along, id, { valid: () => true, want: (x) => foes.has(x) === (side === 'foe') }) : id;
+};
+test('a feature that helps (Lay on Hands, Bardic Inspiration, Divine Spark: Heal) takes the friend behind a foe, and a foe is not picked past a friend in front', () => {
+  for (const [id, mode] of [['lay-on-hands'], ['bardic-inspiration'], ['divine-spark', 'heal']]) {
+    assert.equal(pick(['orc', 'cleric'], 'orc', feature(id), mode), 'cleric', id);
+    assert.equal(pick(['cleric', 'orc'], 'cleric', feature(id), mode), 'cleric', id);
+  }
+});
+test('a feature that harms (Stunning Strike, Hurl Through Hell, Divine Spark: Radiant) takes the foe behind a friend', () => {
+  for (const [id, mode] of [['stunning-strike'], ['hurl-through-hell'], ['divine-spark', 'radiant'], ['divine-spark', 'necrotic']]) {
+    assert.equal(pick(['cleric', 'orc'], 'cleric', feature(id), mode), 'orc', id);
+    assert.equal(pick(['orc', 'cleric'], 'orc', feature(id), mode), 'orc', id);
+  }
+});
+test('a feature with no side keeps the creature the ray met first; a friend with no foe behind it is still picked by a feature that harms', () => {
+  assert.equal(pick(['cleric', 'orc'], 'cleric', feature('divine-spark')), 'cleric');          // a mode not chosen yet
+  assert.equal(pick(['cleric', 'orc'], 'cleric', feature('divine-sense')), 'cleric');
+  assert.equal(pick(['cleric'], 'cleric', feature('stunning-strike')), 'cleric');
+});
+test('the app reads the feature armed by its own steps (featureProfile, the mode chosen) and no longer leaves it as it was', () => {
+  const a = readFileSync(new URL('../app.js', import.meta.url), 'utf8');
+  assert.match(a, /featureProfile\(a, mode\.extra\?\.mode\)/);
+  assert.match(a, /tapSide\(\{ kind: mode\.kind/);
+  assert.doesNotMatch(a, /A feature aimed at one creature is left as it was/);
 });

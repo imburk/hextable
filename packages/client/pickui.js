@@ -40,6 +40,16 @@ export function sideFirst(along, id, { valid = () => true, want = () => false } 
   return found ?? id;
 }
 
+// Which side a tap on one creature prefers for the pending action (#1599, DEBT T339): 'foe' (an attack, an action, a spell that harms, a feature that harms), 'friend' (a spell or a feature that helps)
+// or null (the creature the ray met first is kept: an area, a thing with no side, a feature that is not aimed at exactly one creature). `spell` is the spell's profile (`harmful`, `area`, `aim`),
+// `feature` the reading of the feature's action (rules `featureProfile`: `harmful`, `helps`, `single`).
+export function tapSide({ kind, spell = null, feature = null } = {}) {
+  if (kind === 'attack' || kind === 'action') return 'foe';
+  if (kind === 'spell') return !spell || spell.area ? null : spell.harmful ? 'foe' : spell.aim === 'creature' ? 'friend' : null;
+  if (kind === 'feature') return !feature?.single ? null : feature.harmful ? 'foe' : feature.helps ? 'friend' : null;
+  return null;
+}
+
 // ---------- the accordion: pure parts ----------
 // Which bars are above the open section, which is open, which below. `open` is an id or null (none open: every bar in one list, with its tip).
 export function accSplit(ids, open) {
