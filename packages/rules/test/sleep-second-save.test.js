@@ -412,3 +412,26 @@ test("Sleep: the Trance holds only against a save that says `sleep`; Exhaustion 
   assert.equal(sv(golem, { ability: "wis", sleep: "magic" }), false, "a Symbol of Sleep: the spell's clause is not its");
   assert.equal(sv(golem, { ability: "wis" }), false);
 });
+
+// ---------- the second save keeps the save's `sleep` (#1620, review of #1617) ----------
+// The save repeated at the end of the next turn is a save against the same magic: a creature that has come to be immune to Exhaustion since the first save (a spell, an aura) succeeds on it without a roll, as on the first.
+
+test("Sleep: a creature that is immune to Exhaustion by the end of its next turn succeeds on the second save without a roll, and stays Incapacitated no longer", () => {
+  const { s, g } = slept();
+  g.conditionImmune = [...(g.conditionImmune ?? []), "exhaustion"];            // given it after the first save
+  const r = endItsTurn(s, g);
+  const [sv] = saves(r, g.id);
+  assert.ok(sv, "the second save was made");
+  assert.deepEqual([sv.success, sv.roll], [true, 0], "an automatic success, no d20");
+  assert.ok(!g.cond.incapacitated && !g.cond.unconscious, "it is awake");
+  assert.equal(parts(s, g.id, "unconscious").length, 0);
+});
+
+test("Sleep: the second save is still rolled for a creature that is not immune (the Wisdom it cannot save with: Unconscious)", () => {
+  const { s, g } = slept();
+  const r = endItsTurn(s, g);
+  const [sv] = saves(r, g.id);
+  assert.equal(sv.success, false);
+  assert.ok(sv.roll >= 1 && sv.roll <= 20, "rolled");
+  assert.ok(g.cond.unconscious, "asleep");
+});

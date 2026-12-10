@@ -206,7 +206,8 @@
           "text": "Tail Slap, invented for the reader's tests.",
           "target": {
             "creature": {
-              "reach": 10
+              "reach": 10,
+              "held": true
             }
           },
           "effects": [

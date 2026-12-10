@@ -3556,7 +3556,8 @@ export const monsters = [
         name: "Paralyzing Tentacles",
         target: {
           creature: {
-            reach: 5
+            reach: 5,
+            held: true
           }
         },
         effects: [
@@ -3581,7 +3582,7 @@ export const monsters = [
             ]
           }
         ],
-        text: "Poisons a creature the chuul has Grappled; while it is Poisoned it is Paralyzed."
+        text: "Poisons a creature the chuul has Grappled (it works on no other); while it is Poisoned it is Paralyzed."
       }
     ],
     tier: "assist",

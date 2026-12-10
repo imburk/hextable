@@ -128,6 +128,7 @@ for (const [monster, action, save, dc, cond, aim] of SRD.filter(([m]) => !ONCE.h
   test(`${monster}: ${action} puts on ${cond}; the ${save.toUpperCase()} save at the end of each turn is against DC ${dc}; a failure keeps it, a success ends it`, () => {
     const { s, m, w } = field(monster);
     w.saveBonus = { [save]: -100 };
+    if (monster === "chuul") w.cond.grappled = { source: m.id, holds: [{ by: m.id, with: "pincer", escape: 14, range: 10 }] };      // Paralyzing Tentacles works only on a creature the Chuul holds (#1620)
     turnOf(s, m.id);
     const r = ok(apply(s, { type: "act", actor: m.id, action, ...(aim === "area" ? { hex: w.pos } : { target: w.id }) }, DM));
     assert.ok(w.cond[cond], `${cond} is on the wizard`);

@@ -33,7 +33,7 @@
 //   after: [{ target, steps }]  (an `afterEnd` step: Haste's lethargy) what is run on the creature when the effect ends, however it ends (`endEffect`, ON.after in engine/resolve.js); on the effect, not a part, so that
 //          it is never sent to players (view.js sends an effect's parts).
 // Ending an effect removes its parts. Design: docs/specs/rules-expansion.md.
-import { has, incapacitated } from './modifiers.js';
+import { has, incapacitated, sleepOfSpell } from './modifiers.js';
 import { submerged } from './space.js';
 import { leaveForm } from './forms.js';
 import { homebrewBlock, srcOf } from './homebrew.js';
@@ -418,8 +418,11 @@ export function roundStarted(s, ev) {
 const whose = (s, fx, p) => (p.ends.of === 'source' ? fx.source : p.ends.of === 'caster' ? s.entities[fx.source]?.bond?.to ?? fx.source : p.ends.who ?? p.target);
 
 // The repeated save of an ending (`ends.on: 'save'` at a turn boundary, and the one `ends.second` makes once): rolled with the part's own DC, a spell's as magical (another source's is not known), with Legendary Resistance's last word. Returns whether it succeeded.
+// A save repeated for a spell that puts a creature to sleep is a save against that magic, as the first was (#1620, review of #1617): it carries the spell's own `sleep` key (modifiers.js `sleepOfSpell`), so that
+// a creature that has come to be immune to Exhaustion, or an elf's Trance, succeeds on the repeat as on the first. Null for a spell with none and for what is not a spell's (a creature's action: no entry has one).
+const sleepOf = (fx) => (fx.spell ? sleepOfSpell(fx.spell) : null);
 function repeatSave(s, ev, fx, p, e, kit) {
-  const { used, ...sv } = kit.savingThrow(s, e, p.ends.save, p.dc, null, null, null, null, ev, p.cond ? [p.cond] : null, fx.spell ? true : undefined);
+  const { used, ...sv } = kit.savingThrow(s, e, p.ends.save, p.dc, null, null, null, null, ev, p.cond ? [p.cond] : null, fx.spell ? true : undefined, null, sleepOf(fx));
   const saved = { type: 'save', id: e.id, abil: p.ends.save, dc: p.dc, ...sv, against: fx.name, ...savedBy(s, fx), ...srcOf(s, fx.source, fx.id) };
   ev.push(saved);
   useUp(s, ev, used ?? []);
@@ -489,7 +492,7 @@ export function damaged(s, ev, t, by = null, kit = null) {
       if (p.ended || p.target !== t.id || !p.ends) continue;
       if ((p.ends.on === 'damaged' || p.ends.orDamaged) && (p.ends.by !== 'source' || (by !== null && side(by) !== undefined && side(by) === side(fx.source)))) { if (p.ends.whole === true) { endEffect(s, ev, fx, 'a creature it held took damage'); break; } endPart(s, ev, fx, p); }
       else if (p.ends.on === 'save' && p.ends.at === 'damaged' && kit && !t.dead) {
-        const { used, ...sv } = kit.savingThrow(s, t, p.ends.save, p.dc, null, null, null, null, ev, p.cond ? [p.cond] : null, fx.spell ? true : undefined);
+        const { used, ...sv } = kit.savingThrow(s, t, p.ends.save, p.dc, null, null, null, null, ev, p.cond ? [p.cond] : null, fx.spell ? true : undefined, null, sleepOf(fx));
         const saved = { type: 'save', id: t.id, abil: p.ends.save, dc: p.dc, ...sv, against: fx.name, ...savedBy(s, fx), ...srcOf(s, fx.source, fx.id) };
         ev.push(saved);
         useUp(s, ev, used ?? []);

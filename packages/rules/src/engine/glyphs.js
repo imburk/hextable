@@ -197,7 +197,8 @@ export function goesOff(s, o, e, ev, before = () => {}) {
 // the glyph, that works at once on every creature in it (found as a Fireball's are) and on each that enters it or ends a turn in it, once a turn (zones.js `startZone` with `atCast`).
 // What a failed save puts on a creature is a child lasting effect of its own length (rolls.js `kid`, `src.child`). The caster may be dead or gone: `src` holds the numbers, `fx.source` the id.
 function startSymbol(s, o, fx, at, ev) {
-  const spec = fx.glyph, src = spec.src;
+  // What the symbol does is read from `SYMBOL` by its kind, not from the copy `inscribe` made when it was cast (#1620, DEBT T361): a Symbol inscribed before the table was changed (Sleep's ending, #1617) goes off as the table says now.
+  const spec = { ...fx.glyph, ...(SYMBOL[fx.glyph.effect] ? { steps: structuredClone(SYMBOL[fx.glyph.effect].steps), lasts: SYMBOL[fx.glyph.effect].lasts } : {}) }, src = spec.src;
   fx.lasts = `${SYMBOL_MINUTES} minutes`;
   fx.until = s.encounter ? { enc: s.encounter.id, round: s.encounter.round + Math.round(SYMBOL_MINUTES / ROUND) } : { clock: s.clock + SYMBOL_MINUTES };
   let lay = null;

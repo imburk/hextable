@@ -51,6 +51,9 @@ export function grapplersOf(e) {
   return Array.isArray(g.holds) ? g.holds.map((h) => h.by) : null;
 }
 
+// The `sleep` key of a spell's save ("magic" or "spell": schema.js SLEEPS), from its entry: the first save step that has one, else null. Durations.js asks it for the save a spell repeats (#1620). Here, not there, as this file already reads the content.
+export const sleepOfSpell = (id) => CONTENT.spells[id]?.effects?.find((st) => st && typeof st === 'object' && 'save' in st && typeof st.sleep === 'string')?.sleep ?? null;
+
 // Creatures the party does not know of, and what they are counted for (#1467, DEBT T232, T234): `ally.adjacentToTarget` and `enemy.adjacent` ask for creatures beside a target or an attacker, and the answer is a roll's mode
 // (Pack Tactics) that players are sent. Where the party knows of the creature that attacks, one it does not know of is not counted, so the roll is that of the same table with no such creature (the same dice drawn); where it
 // would have been, `someCounted` records it for the caller to tell the DM alone (`gathering`, and `realState` to ask again with every creature counted). Where the party does not know of the attacker, the real state as before.
