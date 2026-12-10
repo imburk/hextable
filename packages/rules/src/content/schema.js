@@ -761,6 +761,18 @@ const seenCounter = (actions) => { let n = false; for (const a of actions ?? [])
 function walkSteps(steps, visit) {
   for (const st of Array.isArray(steps) ? steps : []) { visit(st); for (const b of BRANCHES) if (st[b]) walkSteps(st[b], visit); }
 }
+// `whileCond` in a creature's action (#1589): the condition it names is put on by a condition step before it, in the same list or one that holds it (never a branch beside it), and that step has an ending the engine keeps
+// (a turn boundary, a repeated save, damage: they make the action's lasting effect that holds both, rolls.js `boundEffect`). A step with no such ending has no part for the engine to end the held condition with.
+const WHILE_ENDS = ['turnStart', 'turnEnd', 'save', 'damaged'];
+function lintMonsterWhile(steps, say, puts = new Set()) {
+  const here = new Set(puts);
+  for (const st of Array.isArray(steps) ? steps : []) {
+    if (!st || typeof st !== 'object') continue;
+    if (st.whileCond !== undefined && !here.has(st.whileCond)) say('`whileCond` names a condition that an earlier condition step of the same action puts on (in this list or the one that holds it), with an ending of its own (`ends` on a turn boundary, a repeated save or damage)');
+    if (typeof st.condition === 'string' && st.whileCond === undefined && WHILE_ENDS.includes(st.ends?.on) && st.ends.after === undefined) here.add(st.condition);
+    for (const b of BRANCHES) if (st[b]) lintMonsterWhile(st[b], say, here);
+  }
+}
 // A creature's hold (docs/specs/grapple-shove.md, Decision 7), on a condition step of its action: `escape` (the escape DC, on a Grappled
 // step), `largest` (the biggest size it holds), `holds` (how many creatures that action's part holds at once), `escapeDis` (Disadvantage
 // on the checks to escape), and `whileHeld` (on another condition of the same action: it ends with the hold).
@@ -988,7 +1000,8 @@ function lintSteps(steps, say, seen = { manual: false }, under = false, inMonste
     if (step.cureSave !== undefined && kind === 'condition' && !seen.eachOk) say('`cureSave` is for a condition step in a spell that lasts');
     // `whileCond` on a condition step too (#1557, docs/specs/rules-expansion.md, "Build notes: #1557"): Hypnotic Pattern's and Modify Memory's Incapacitated, held only while the creature is Charmed. It is no other condition than the step's own, and the step has no ending of its own
     // (the condition it follows decides), no `whileIn`, no hold and no `cureSave`. On an `eachTurn` step too (#1566: Ensnaring Strike's 1d6 "While Restrained", Eyebite's Panicked): the turn's steps are not laid when the creature does not have the condition, and stop when it ends.
-    if (step.whileCond !== undefined && !((kind === 'modifier' || kind === 'eachTurn' || (kind === 'condition' && step.whileCond !== step.condition && step.whileIn === undefined && step.cureSave === undefined && HOLD_KEYS.every((k) => step[k] === undefined))) && CONDITIONS.includes(step.whileCond) && step.whileCond !== 'exhaustion' && step.whileCond !== 'grappled' && !inMonster && step.ends === undefined && step.to === undefined)) say('`whileCond` is a condition (not Exhaustion, not Grappled), on a modifier step, an `eachTurn` step, or a condition step that is not that condition, of a spell with no `ends`, `to`, `whileIn`, `cureSave` or hold key');
+    // In a creature's action (#1589, docs/specs/rules-expansion.md, "Build notes: a monster's condition held while another lasts"): a condition step only, after the step in the same action that puts the condition it names on, and that one has an ending the engine keeps (checked by `lintMonsterWhile`).
+    if (step.whileCond !== undefined && !((kind === 'modifier' || kind === 'eachTurn' || (kind === 'condition' && step.whileCond !== step.condition && step.whileIn === undefined && step.cureSave === undefined && HOLD_KEYS.every((k) => step[k] === undefined))) && CONDITIONS.includes(step.whileCond) && step.whileCond !== 'exhaustion' && step.whileCond !== 'grappled' && (!inMonster || kind === 'condition') && step.ends === undefined && step.to === undefined)) say(`\`whileCond\` is a condition (not Exhaustion, not Grappled), on ${inMonster ? 'a condition step that is not that condition, of a creature\'s action' : 'a modifier step, an `eachTurn` step, or a condition step that is not that condition, of a spell'} with no \`ends\`, \`to\`, \`whileIn\`, \`cureSave\` or hold key`);
     if (kind === 'move' && step.largest !== undefined && !SIZES.includes(step.largest)) say(`\`largest\` is one of ${SIZES.join(', ')}`);
     // What ends a condition or a modifier on its own: a turn boundary of the target or the source
     // ("until the end of your next turn"), or a repeat save.
@@ -1929,6 +1942,7 @@ function lintMonster(e, say, baked = false) {
     // aim at (a spell has its range on the spell, so this is for a creature's action only; #421).
     if (a.target?.creature && typeof a.target.creature === 'object' && a.target.creature.reach === undefined && a.target.creature.range === undefined) sub('a creature target needs `reach` (feet, for a melee attack) or `range` ([normal, long] feet)');
     const seen = lintSteps(a.effects, sub, undefined, false, true);
+    lintMonsterWhile(a.effects, sub);
     // A creature's action has no spell attack bonus and no spellcasting modifier of its own (a spell takes them from its caster; the engine
     // gives an action neither), so a spell attack roll and a heal or Temporary Hit Points that add a modifier would have no number (#421).
     if (Array.isArray(a.effects)) walkSteps(a.effects, (st) => {
@@ -2008,6 +2022,7 @@ function lintLegendary(e, say) {
               lintTarget(o.target, so);
               if (o.target?.creature && typeof o.target.creature === 'object' && o.target.creature.reach === undefined && o.target.creature.range === undefined) so('a creature target needs `reach` (feet, for a melee attack) or `range` ([normal, long] feet)');
               const sn = lintSteps(o.effects, so, undefined, false, true);
+              lintMonsterWhile(o.effects, so);
               if (Array.isArray(o.effects)) walkSteps(o.effects, (st) => { if (st && 'attack' in st && st.kind === 'spell') so('an option has no spell attack bonus: make it a weapon attack with the bonus the stat block gives'); });
               if (e.tier === 'auto' && sn.manual) so('the monster is marked auto but this option has a manual step');
               if (sn.summons) so('a summon step is for a spell');
