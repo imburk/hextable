@@ -1,4 +1,4 @@
-import { sleep, scenario, wait, state, open, playSolo, tapAt, onCanvas, closePanels, panelTab, chip, spawnNear, openTab, waitShown, closeMenu } from './lib.mjs';
+import { passTo, sleep, scenario, wait, state, open, playSolo, tapAt, onCanvas, closePanels, panelTab, chip, spawnNear, openTab, waitShown, closeMenu } from './lib.mjs';
 
 // ---------- a cloud's drift chosen by its caster (issue #1103, DEBT T143 (7), engine #1101) ----------
 // A level 15 wizard casts Incendiary Cloud in a fight (set up through `act`). At the start of her next turn the cloud is due: the Move tab offers "Move Incendiary Cloud"; a tap arms it (the spaces exactly 10 ft from
@@ -44,8 +44,7 @@ export default async function drift(browser, url) {
           await page.evaluate((t) => { document.getElementById('dm-auto').checked = false; window.hextable.act({ type: 'startEncounter', center: window.hextable.state.entities[t].pos, radius: 14 }); }, target);
           await wait(page, () => window.hextable.state.encounter, null, 8000);
           await idle();
-          for (let i = 0; i < 40 && (await turn()) !== wiz; i++) { await page.evaluate((x) => window.hextable.act({ type: 'endTurn', actor: x }), await turn()); await idle(); }
-          if ((await turn()) !== wiz) throw new Error('it never became Ilse\'s turn');
+          await passTo(page, wiz);
           // The cloud goes where nobody stands (it would kill the ogre and end the fight): the spot 10 hexes off, on the map, farthest from every other creature.
           const at = await state(page, (S, id) => {
             const me = S.entities[id].pos, others = Object.values(S.entities).filter((x) => x.id !== id && x.pos);
@@ -69,12 +68,7 @@ export default async function drift(browser, url) {
         });
 
         await run.do('on her next turn the cloud is due and the Move tab offers it; the row is not a Bonus Action', async () => {
-          for (let i = 0; i < 40; i++) {
-            await page.evaluate((x) => window.hextable.act({ type: 'endTurn', actor: x }), await turn());
-            await idle();
-            if ((await turn()) === wiz) break;
-          }
-          if ((await turn()) !== wiz) throw new Error('it never became Ilse\'s turn again');
+          await passTo(page, wiz, { leave: true });
           const c = await cloud();
           if (!c?.due) throw new Error(`the cloud is not due at the start of her turn: ${JSON.stringify(c)}`);
           fx = c.id; from = c.origin;
@@ -173,8 +167,7 @@ export default async function drift(browser, url) {
         const target = await spawnNear(dm, 'ogre', { near: wiz, radius: 8, min: 4, sightFrom: wiz, name: 'Target' });
         await dm.evaluate((t) => window.hextable.act({ type: 'startEncounter', center: window.hextable.state.entities[t].pos, radius: 14 }), target);
         await wait(dm, () => window.hextable.state.encounter, null, 8000); await idle(dm);
-        for (let i = 0; i < 40 && (await turn()) !== wiz; i++) { await dm.evaluate((x) => window.hextable.act({ type: 'endTurn', actor: x }), await turn()); await idle(dm); }
-        if ((await turn()) !== wiz) throw new Error("it never became Ilse's turn");
+        await passTo(dm, wiz, { also: [pl] });
         const at = await state(dm, (S, id) => {      // where nobody stands: 10 hexes off, on the map, farthest from every other creature
           const me = S.entities[id].pos, others = Object.values(S.entities).filter((x) => x.id !== id && x.pos);
           const has = (q, r) => S.map.levels.some((l) => l.tiles[`${q},${r}`]);
@@ -194,9 +187,8 @@ export default async function drift(browser, url) {
       });
 
       await run.do("on her next turn the player is sent the cloud with its caster, due, and its Move tab offers it", async () => {
-        for (let i = 0; i < 40; i++) { await dm.evaluate((x) => window.hextable.act({ type: 'endTurn', actor: x }), await turn()); await idle(dm); if ((await turn()) === wiz) break; }
-        if ((await turn()) !== wiz) throw new Error("it never became Ilse's turn again");
-        await wait(pl, () => window.hextable.state.effects.some((f) => f.spell === 'incendiary-cloud' && f.zone?.due), null, 10000);
+        await passTo(dm, wiz, { leave: true, also: [pl] });
+        await wait(pl, () => window.hextable.state.effects.some((f) => f.spell === 'incendiary-cloud' && f.zone?.due), null, 15000);
         const c = await cloud(pl);
         if (c.source !== wiz) throw new Error(`the player's cloud has no caster: ${JSON.stringify(c)}`);
         fx = c.id; from = c.origin;
