@@ -1159,7 +1159,8 @@ class Reading {
     if (st.failedBy !== undefined) this.num(`${at}.failedBy`, st.failedBy, 'points');
     if (st.failedByLess !== undefined) this.num(`${at}.failedByLess`, st.failedByLess, 'points');
     const by = st.failedBy !== undefined ? `by ${st.failedBy} or more` : `by less than ${st.failedByLess}`, both = st.failedBy !== undefined && st.failedByLess !== undefined ? `, and by less than ${st.failedByLess}` : '';
-    return ` This happens only if the save was failed ${by}${both} (the save's DC less its total, after any reroll or die added; a save failed with no roll counts as failed by as much as asked; a failure turned into a success by Legendary Resistance is no failure).`;
+    const auto = st.failedByLess !== undefined ? `a save failed with no roll at all (an automatic failure) is never failed by less than ${st.failedByLess}` : 'a save failed with no roll at all (an automatic failure) counts as failed by any amount';
+    return ` This happens only if the save was failed ${by}${both} (the save's DC less its total, after any reroll or die added; ${auto}; a failure turned into a success by Legendary Resistance is no failure).`;
   }
   // A step's `ifChoice` (engine/casting.js `chooseIn`; for a `calm` choice effects.js `exec`): the step is part of the cast only for the curse the caster chose.
   choiceOf(v, at) {
@@ -1188,13 +1189,13 @@ class Reading {
     return text;
   }
   // How a condition or modifier put on a creature ends (rolls.js condition and modifier, durations.js boundary and damaged).
-  // `ends.after` (an instant spell's condition that times out: rolls.js `timedKid`): said after the rest of the ending, or alone.
+  // `ends.after` (an instant spell's condition that times out, a map object's, a creature's action's: rolls.js `timedKid`): said after the rest of the ending, or alone.
   ending(st, at, what) {
     const e = st.ends, after = isObj(e) && e.after !== undefined ? e.after : null;
     if (after !== null && !(isDuration(after) && /^\d/.test(after))) this.bad(`Step ${at}: \`ends.after\` is not a timed duration.`);
     else if (after !== null) this.num(`${at}.ends.after`, after, 'duration');
     if (after === null || !isDuration(after)) return this.ending0(st, at, what);
-    if (e.on === undefined) { this.odd(e, ['after'], `Step ${at}: \`ends\``); return `It ends after ${after}, by the clock (or when the DM ${this.obj ? 'ends' : 'or a spell such as Dispel Magic ends'} it).`; }
+    if (e.on === undefined) { this.odd(e, ['after'], `Step ${at}: \`ends\``); return `It ends after ${after}, by the clock (or when the DM ${this.obj || this.mon ? 'ends' : 'or a spell such as Dispel Magic ends'} it).`; }
     const text = this.ending0(st, at, what);
     return typeof text === 'string' ? `${text.replace(/\.$/, '')}; failing that, it ends after ${after}.` : text;
   }
@@ -1433,8 +1434,8 @@ export const STEP_SENTENCES = {
     const end = hold || st.whileCond !== undefined ? null : prone ? 'It ends when the creature stands up, as Prone always does.' : this.ending(st, at, 'condition');
     if (end) this.line(end, depth + 1);
     if (st.condition === 'prone' && this.fx) this.line('The creature can also stand up out of it, as from any Prone.', depth + 1);
-    // A map object's condition that times out (`ends.after`, #1577) is ended by the engine, by the clock: nothing is left to the DM.
-    if (!this.fx && !prone && !hold && !(this.obj && isObj(st.ends) && st.ends.after !== undefined)) this.dm(`Removing the ${cond(st.condition)} condition that step ${at} puts on.`);
+    // A map object's or a creature's action's condition that times out (`ends.after`, #1577, #1610) is ended by the engine, by the clock: nothing is left to the DM.
+    if (!this.fx && !prone && !hold && !((this.obj || this.mon) && isObj(st.ends) && st.ends.after !== undefined)) this.dm(`Removing the ${cond(st.condition)} condition that step ${at} puts on.`);
     if (CONTENT.conditions[st.condition]?.also) this.line(`The engine applies part of what ${cond(st.condition)} does; the DM applies the rest.`, depth + 1);
   },
   modifier({ st, at, depth, Who, say }) {

@@ -763,6 +763,8 @@ function walkSteps(steps, visit) {
 }
 // `whileCond` in a creature's action (#1589): the condition it names is put on by a condition step before it, in the same list or one that holds it (never a branch beside it), and that step has an ending the engine keeps
 // (a turn boundary, a repeated save, damage: they make the action's lasting effect that holds both, rolls.js `boundEffect`). A step with no such ending has no part for the engine to end the held condition with.
+// A condition with `ends.after` is not one (#1610): the clock holds it in an effect of its own (`timedKid`), not in the action's, and `laidWhile` (effects.js) asks the action's effect for the part a follower needs, so only a follower that
+// ends on damage itself (above) may follow it. The Chuul's Paralyzed, which follows a Poisoned that ends on a save and after a minute, stays the DM's minute (DEBT T348).
 // Unless the step that holds it ends on damage itself (#1605: the Pseudodragon's Unconscious, held to a Poisoned the DM takes off): that ending makes the lasting effect, and the condition it follows may be any earlier condition step of the action.
 const WHILE_ENDS = ['turnStart', 'turnEnd', 'save', 'damaged'];
 function lintMonsterWhile(steps, say, puts = new Set(), any = new Set()) {
@@ -1017,11 +1019,11 @@ function lintSteps(steps, say, seen = { manual: false }, under = false, inMonste
       const ends = step.ends;
       if (ends !== undefined) {
         // `after: "1 minute"` (Divine Word, Sunburst): the condition of an instant spell times out. A condition step only, a duration of rounds, minutes, hours or days, alone or with a repeated save (`on: "save"`, whichever comes first);
-        // in a spell that lasts, the spell's own length is the limit already, so `after` is for an instant spell, or for a step a map object runs (the Poisoned Needle's hour, #1577). docs/specs/rules-expansion.md, "Build notes: timed end of an instant spell's condition".
+        // in a spell that lasts, the spell's own length is the limit already, so `after` is for an instant spell, for a step a map object runs (the Poisoned Needle's hour, #1577), or for a step of a creature's action (the Pseudodragon's hour, #1610). docs/specs/rules-expansion.md, "Build notes: timed end of an instant spell's condition".
         if (ends?.after !== undefined) {
           if (kind !== 'condition') say('`ends.after` is for a condition step');
           else if (!(isDuration(ends.after) && /^\d/.test(ends.after))) say('`ends.after` is a timed duration such as "1 minute", "10 minutes" or "1 hour"');
-          else if (!seen.instantOk && !seen.objectOk) say('`ends.after` is for a spell with duration "instant" or a step of a map object: a spell that lasts times its conditions out already');
+          else if (!seen.instantOk && !seen.objectOk && !inMonster) say('`ends.after` is for a spell with duration "instant", a step of a map object or a creature\'s action: a spell that lasts times its conditions out already');
           else if (ends.on !== undefined && ends.on !== 'save') say('`ends.after` stands alone or goes with `on: "save"`');
         }
         if (!(ends?.on === undefined && ends?.after !== undefined) && !['turnStart', 'turnEnd', 'save', 'damaged', 'armour', 'acts'].includes(ends?.on)) say('`ends.on` must be turnStart, turnEnd, save, damaged, armour or acts');

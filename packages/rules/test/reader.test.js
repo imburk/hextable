@@ -556,3 +556,46 @@ test('the reader is pure and deterministic, and the hash is SHA-256 of the canon
   const changed = structuredClone(EMBER_BURST); changed.effects[0].onFail[0].damage = '8d8';
   assert.notEqual(readEntry('spell', changed).hash, readEntry('spell', EMBER_BURST).hash, 'one character changes the hash');
 });
+
+// ---------- a save's margin (#1605, #1610; DEBT T345 (4)) ----------
+const stingOf = (steps) => {
+  const d = structuredClone(CONTENT.monsters.pseudodragon);
+  d.actions.find((a) => a.id === 'sting').effects[0].onFail = steps;
+  return readEntry('monster', d);
+};
+test('a margin the reader cannot read is a problem, and the line says so', () => {
+  for (const [what, st] of [['0', { condition: 'poisoned', failedBy: 0 }], ['11', { condition: 'poisoned', failedBy: 11 }], ['a fraction', { condition: 'poisoned', failedByLess: 2.5 }], ['a string', { condition: 'poisoned', failedBy: '5' }], ['no band', { condition: 'poisoned', failedBy: 6, failedByLess: 4 }]]) {
+    const r = stingOf([{ damage: '2d4', type: 'poison' }, st]);
+    assert.ok(r.problems.some((p) => /`failedBy` and `failedByLess` are whole numbers of 1 to 10/.test(p)), `${what}: a problem is said`);
+    assert.ok(r.lines.some((l) => /with an unreadable margin/.test(l)), `${what}: the line says the margin is unreadable`);
+    assert.ok(!r.lines.some((l) => /This happens only if the save was failed/.test(l)), `${what}: no margin is made up`);
+  }
+  // Not directly under a save's failure either: the step of an attack's hit, or of the action's own list.
+  const d = structuredClone(CONTENT.monsters.homunculus), hit = d.actions.find((a) => a.id === 'bite').effects[0].onHit;
+  hit.push({ condition: 'poisoned', failedBy: 5 });
+  const r = readEntry('monster', d);
+  assert.ok(r.problems.some((p) => /whole numbers of 1 to 10, on a step directly in a save's failure steps/.test(p)));
+  assert.ok(r.lines.some((l) => /with an unreadable margin/.test(l)));
+});
+test('the reader says "failed by less than 5" plainly, and what an automatic failure does with each margin', () => {
+  const r = stingOf([{ damage: '2d4', type: 'poison' }, { condition: 'poisoned', failedByLess: 5 }, { condition: 'unconscious', failedBy: 5 }, { condition: 'prone', failedBy: 3, failedByLess: 8 }]);
+  assert.deepEqual(r.problems, []);
+  const said = r.lines.filter((l) => /This happens only if the save was failed/.test(l));
+  assert.equal(said.length, 3);
+  assert.match(said[0], /was failed by less than 5 \(/);
+  assert.match(said[0], /an automatic failure\) is never failed by less than 5/);
+  assert.match(said[1], /was failed by 5 or more \(/);
+  assert.match(said[1], /an automatic failure\) counts as failed by any amount/);
+  assert.match(said[2], /was failed by 3 or more, and by less than 8 \(/);
+  assert.match(said[2], /never failed by less than 8/);
+  assert.ok(!r.lines.some((l) => /as much as asked/.test(l)), 'the old wording is gone');
+});
+test('a creature\'s action that times a condition out says the clock ends it, and leaves nothing to the DM (#1610)', () => {
+  for (const [id, words] of [['pseudodragon', /ends after 1 hour, by the clock/], ['homunculus', /ends after 1 minute, by the clock/]]) {
+    const r = readEntry('monster', CONTENT.monsters[id]);
+    assert.deepEqual(r.problems, [], id);
+    assert.ok(r.lines.some((l) => words.test(l)), id);
+    assert.ok(!r.lines.some((l) => /Dispel Magic/.test(l)), `${id}: a creature's action is no spell to dispel`);
+    assert.ok(!r.doesNot.some((l) => /Removing the Poisoned condition/.test(l)), `${id}: the DM removes nothing`);
+  }
+});

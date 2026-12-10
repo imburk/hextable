@@ -1032,6 +1032,9 @@ export const monsters = [
                   },
                   {
                     condition: "poisoned",
+                    ends: {
+                      after: "1 minute"
+                    },
                     failedBy: 5
                   },
                   {
@@ -1040,10 +1043,6 @@ export const monsters = [
                     ends: {
                       on: "damaged"
                     },
-                    failedBy: 5
-                  },
-                  {
-                    manual: "The save failed by 5 or more, so the Poisoned condition lasts 1 minute instead of to the end of the homunculus's next turn, and the target is Unconscious while Poisoned (the engine ends that when the target takes damage). The engine does not time the minute: the DM takes the Poisoned condition off then, and the Unconscious goes with it.",
                     failedBy: 5
                   }
                 ]
@@ -1054,7 +1053,7 @@ export const monsters = [
         text: "A bite that can Poison the target (Constitution save, DC 12); failing by 5 or more makes it last longer and leaves the target Unconscious while it is Poisoned."
       }
     ],
-    tier: "assist",
+    tier: "auto",
     checked: true,
     text: "A tiny winged construct that serves a spellcaster."
   },
