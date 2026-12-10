@@ -611,3 +611,28 @@ test("T346: a history dumped and restored still finds the note; a dump from befo
     assert.deepEqual(names(c), ["Before the fight"]);
   }
 });
+
+test("T346: a note made before the pin is not carried twice by a rewind, with a recorded step after it or none", () => {
+  for (const recorded of [true, false]) {
+    const s = smiteField(), h = createHistory();
+    step(s, h, "first", () => { s.clock = (s.clock ?? 0) + 1; });  // the history has read the tray (empty)
+    manual(s, "H0");
+    leaveNote(s);                                                  // outside history, before the pin
+    if (recorded) step(s, h, "other", () => { s.clock = (s.clock ?? 0) + 1; });
+    pin(s, h);
+    step(s, h, "made", () => manual(s, "History card"));
+    const was = JSON.stringify(s);
+    assert.ok(h.rewind(s, "fight"));
+    assert.deepEqual(names(s), ["H0", "A seat that left"], `recorded: ${recorded}`);
+    numbersOk(s);
+    assert.ok(h.undo(s));
+    assert.equal(JSON.stringify(s), was);
+    assert.ok(h.redo(s));
+    assert.deepEqual(names(s), ["H0", "A seat that left"]);
+    // It is still outside the history: a second rewind keeps it once.
+    assert.ok(h.undo(s));
+    assert.ok(h.rewind(s, "fight"));
+    assert.deepEqual(names(s), ["H0", "A seat that left"]);
+    numbersOk(s);
+  }
+});

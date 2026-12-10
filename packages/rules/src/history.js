@@ -258,11 +258,15 @@ export function createHistory({ limit = UNDO_LIMIT, maxBytes = UNDO_BYTES } = {}
           state.campaign.order.push(alias);
         }
       }
+      // A note made before the pin is in the pin's tray already: the same card (the same number and words) is not carried twice, and is still outside the history. A different card on its number is renumbered.
+      const pinned = isObj(state.todo) && Array.isArray(state.todo.cards) ? state.todo.cards : [];
+      const inPin = (c) => pinned.find((p) => isObj(p) && p.n === c.n && words(p) === words(c));
+      const carry = stay.filter((c) => !inPin(c));
       let kept = [];
-      if (stay.length) ({ tray: state.todo, kept } = mergeTray(isObj(state.todo) && Array.isArray(state.todo.cards) ? state.todo : null, stay));      // renumbered on a clash with the pin's cards, as an undo does
+      if (carry.length) ({ tray: state.todo, kept } = mergeTray(isObj(state.todo) && Array.isArray(state.todo.cards) ? state.todo : null, carry));      // renumbered on a clash with the pin's cards, as an undo does
       const label = REWIND_LABELS[kind];
       this.record(before, state, { label, shown: label });
-      outside = kept.map((c) => c.n);                                                                                  // still made outside the history
+      outside = [...stay.filter(inPin).map((c) => c.n), ...kept.map((c) => c.n)];                                       // still made outside the history
       return { state, label, shown: label };
     },
     // The whole history as plain JSON, to be kept beside the game it belongs to.
