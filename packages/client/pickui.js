@@ -24,6 +24,17 @@ export function el(tag, props = {}, ...kids) {
   return e;
 }
 
+// ---------- which creature a tap picks (#1387) ----------
+// A tap's ray may meet several creatures on its way down to the ground (`along`, nearest first; the map draws a creature as a standing figure, so a friend in the
+// cell nearest the camera hides the hex centre of a foe behind it). An attack or a hostile spell aimed at one creature takes the first FOE among the creatures it may
+// target; where the ray meets no foe, the creature it met first is picked as before, so a friend can still be chosen on purpose (its own token, with no foe behind it).
+// `valid(id)` says whether the pending action may target a creature, `foe(id)` whether it is a foe of the one acting.
+export function foeFirst(along, id, { valid = () => true, foe = () => false } = {}) {
+  const seen = id && !(along ?? []).includes(id) ? [id, ...(along ?? [])] : along ?? [];
+  const found = seen.filter((x) => valid(x) && foe(x))[0];
+  return found ?? id;
+}
+
 // ---------- the accordion: pure parts ----------
 // Which bars are above the open section, which is open, which below. `open` is an id or null (none open: every bar in one list, with its tip).
 export function accSplit(ids, open) {

@@ -31,7 +31,7 @@ export default async function castaims(browser, url) {
           { name: 'Mira', class: 'wizard', level: 5, spells: ['fog-cloud'], at: { q: 0, r: -5, z: 0 }, abilities: { str: 8, dex: 14, con: 14, int: 18, wis: 12, cha: 10 } },
           { name: 'Fenn', class: 'druid', level: 9, spells: ['plant-growth'], at: { q: 4, r: 3, z: 0 }, abilities: { str: 8, dex: 14, con: 14, int: 10, wis: 18, cha: 10 } },
         ];
-        let ria, fenn, rat;       // `rat` is the creature Telekinesis moves
+        let ria, fenn, rat, mira;       // `rat` is the creature Telekinesis moves
 
         await run.do('an open meadow, a wizard with Telekinesis and a druid with Plant Growth', async () => {
           await open(page, url); await playSolo(page);
@@ -132,6 +132,16 @@ export default async function castaims(browser, url) {
         await run.do('a rat joins: the fight starts, and it is the wizard\'s turn', async () => {
           // A harmful cast (Telekinesis has a save) outside a fight only starts one, so the cast waits for the caster's turn. The DM ends the turns before it.
           rat = await spawnNear(page, 'rat', { near: ria, radius: 6, min: 4, sightFrom: ria, range: 50, name: 'Mote' });
+          // Mira (a friend) stands in the free cell next to the rat that is lowest on the screen, the nearest to the camera, for the tap step after this one
+          mira = await page.evaluate(async ([id]) => {
+            const h = window.hextable, S = h.state, R = h.R, G = (await import('./shared/grid.js')).gridOf(S.map), t = S.entities[id], w = G.toWorld(t.pos);
+            R.cam.x = w.x; R.cam.z = w.z; R.cam.goal = null; R.cam.dist = 22;
+            await new Promise((r) => setTimeout(r, 700));
+            const free = G.neighbors(t.pos).filter((c) => S.map.levels[0].tiles[`${c.q},${c.r}`] && !Object.values(S.entities).some((o) => o.pos.q === c.q && o.pos.r === c.r));
+            const best = free.map((c) => ({ c, y: R.screenOf({ ...c, z: 0 })?.y ?? -1 })).sort((a, b) => b.y - a.y)[0], m = Object.values(S.entities).find((e) => e.name === 'Mira');
+            await h.act({ type: 'place', actor: m.id, to: { q: best.c.q, r: best.c.r, z: 0 } });
+            return m.id;
+          }, [rat]);
           await page.evaluate(async ([id]) => window.hextable.act({ type: 'startEncounter', center: window.hextable.state.entities[id].pos }), [ria]);
           await wait(page, () => !!window.hextable.state.encounter);
           for (let i = 0; i < 14; i++) {
@@ -147,10 +157,33 @@ export default async function castaims(browser, url) {
           await closePanels(page);
         });
 
-        await run.do('Telekinesis: tap the rat, then the aim asks for the space and lights what the engine takes', async () => {
+        await run.do('#1387: a friend stands in the cell nearest the camera; a tap on the foe\'s hex centre picks the foe, not the friend', async () => {
           await chip(page, 'Ria');
           await panelTab(page, 'spells');
           await page.click('#ap-spells [data-row="spell:telekinesis"]');
+          await wait(page, () => window.hextable.mode.kind === 'spell' && window.hextable.mode.id === 'telekinesis');
+          await closePanels(page);
+          await page.evaluate(async ([id]) => {       // the camera on the rat
+            const h = window.hextable, G = (await import('./shared/grid.js')).gridOf(h.state.map), w = G.toWorld(h.state.entities[id].pos);
+            h.R.cam.x = w.x; h.R.cam.z = w.z; h.R.cam.goal = null; h.R.cam.dist = 22; h.R.cam.pitch = 0.6;       // a low camera: the friend's body stands over the foe's hex centre
+          }, [rat]);
+          await idle(); await sleep(700);
+          const front = await page.evaluate(([id, m]) => { const R = window.hextable.R, S = window.hextable.state; return { mira: m, y: R.screenOf(S.entities[m].pos)?.y, ratY: R.screenOf(S.entities[id].pos)?.y }; }, [rat, mira]);
+          if (!(front.y > front.ratY)) throw new Error(`the friend is not nearer the camera than the foe: ${JSON.stringify(front)}`);
+          const pt = await page.evaluate(([id]) => window.hextable.R.screenOf(window.hextable.state.entities[id].pos), [rat]);
+          if (!pt || !(await onCanvas(page, pt.x, pt.y))) throw new Error(`the rat is not on screen where a tap can reach it: ${JSON.stringify(pt)} ${await page.evaluate(([x, y]) => { const e = document.elementFromPoint(x, y); return e ? e.tagName + '#' + e.id + '.' + e.className : null; }, [pt.x, pt.y])}`);
+          await tapAt(page, touch, pt.x, pt.y);
+          await wait(page, () => (window.hextable.mode.picked ?? []).length === 1);
+          const got = await state(page, (S, a) => ({ picked: window.hextable.mode.picked[0], rat: a[0], mira: a[1] }), [rat, mira]);
+          if (got.picked !== got.rat) throw new Error(`the tap on the foe behind the friend picked ${got.picked === got.mira ? 'the friend' : got.picked}: ${JSON.stringify(got)}`);
+          await shot('0-tap-foe-behind-friend');
+          await page.evaluate(() => { window.hextable.R.cam.pitch = 0.95; });
+        });
+
+        await run.do('Telekinesis: tap the rat, then the aim asks for the space and lights what the engine takes', async () => {
+          await chip(page, 'Ria');
+          await panelTab(page, 'spells');
+          if (!(await page.evaluate(() => window.hextable.mode.kind === 'spell' && window.hextable.mode.id === 'telekinesis'))) await page.click('#ap-spells [data-row="spell:telekinesis"]');       // armed already by the step before (#1387)
           await wait(page, () => window.hextable.mode.kind === 'spell' && window.hextable.mode.id === 'telekinesis');
           await closePanels(page);
           await page.evaluate(([id]) => window.hextable.R.onTap({ hex: window.hextable.state.entities[id].pos, id }), [rat]);
