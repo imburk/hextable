@@ -187,7 +187,7 @@ test("`times` and `fired` are counted on the object that goes off: darts a plate
   for (const n of [1, 2, 3]) {
     const r = walkTo(s, 0, 0);
     assert.deepEqual(of(r, "triggered").map((e) => `${e.object} ${e.id}`), ["darts fighter"]);
-    assert.equal(of(r, "triggered")[0].rolled.length, 1, "the count of darts is rolled and told, as when the darts' own plate is stepped on");
+    assert.equal(of(r, "triggered")[0].rolled?.length ?? 0, of(r, "save")[0].success ? 0 : 1, "the count of darts is rolled for a creature that failed its save, and told, as when the darts' own plate is stepped on (#1577)");
     assert.deepEqual(of(r, "save").map((e) => e.id), ["fighter"], "the darts have no area: they are for the creature that set them off");
     assert.equal(obj(s, "darts").fired, n);
     assert.equal(obj(s, "pl").fired, undefined);

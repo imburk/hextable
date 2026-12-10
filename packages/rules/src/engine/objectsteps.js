@@ -3,7 +3,6 @@ import { gridOf, col } from '../grid.js';
 import { SPELLS } from '../content/index.js';
 import { OBJECT_SIZES } from '../content/schema.js';
 import { walk as walkSteps } from '../effects.js';
-import { roll } from '../rng.js';
 import { effectsOf, endEffect } from '../durations.js';
 import { FT } from '../space.js';
 import { memoryOf, objectKnown, partyView, sightRule, unknown } from '../vision.js';
@@ -238,15 +237,11 @@ export function overgrowTiles(s, ev, f, handOver) {
 
 // ---------- what a trap does when it goes off: rolled counts and a Cone from the object (#1523, docs/specs/maps-and-objects.md, "Build notes: traps for Cliff Keep") ----------
 
-// A trap's steps with each `times` that is dice (Poisoned Darts: "struck by 1d3 darts, each 1d6") rolled, once each time it goes off, and put in place as the number. The steps are copied, never changed (they are the
-// definition's). Returns { steps, rolled }: `rolled` lists what was rolled ({ dice, total }), for the event that tells the table. The count is rolled before the saves, for everyone caught together: the damage of an area is
-// rolled once and shared by all in it, and a count that waited on the saves would change how many dice are drawn with how many were caught.
+// A trap's steps as they run. Until #1577 this rolled each `times` that is dice (Poisoned Darts: "struck by 1d3 darts, each 1d6") once for everyone caught, before the saves. The count is now each creature's own,
+// rolled by effects.js `rollDamage` when that creature's damage is rolled (after its save, and not at all for a creature whose save holds), so nothing is rolled here and the steps are the definition's own.
+// Kept as a pass-through for `runOff` (engine/movement.js, outside #1577's files), which reads `{ steps, rolled }`; its call can go with the next change to that file.
 export function rolledSteps(s, steps) {
-  const copy = structuredClone(steps), rolled = [];
-  walkSteps(copy, (st) => {
-    if (st && typeof st === 'object' && typeof st.times === 'string') { const r = roll(s, st.times); rolled.push({ dice: st.times, total: r.total }); st.times = r.total; }
-  });
-  return { steps: rolled.length ? copy : steps, rolled };
+  return { steps, rolled: [] };
 }
 
 // Who a trap's effect reaches when its trigger has a `cone` (the Fire-Casting Statue: "a nearby statue exhales a 15-foot Cone of magical flame"). The Cone starts at the object and points at the hex the placed object
