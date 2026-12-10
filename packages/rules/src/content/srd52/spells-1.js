@@ -149,11 +149,11 @@ export const spells1 = [
     time: "action", range: "self", components: ["v", "s"],
     duration: "10 minutes", concentration: true, ritual: true,
     target: {"self": true},
-    effects: [{"sense": "magic", "feet": 30}, {"manual": "Detect Magic: for up to 10 minutes the caster senses magic within 30 feet. The engine tells the DM the magic it keeps track of when the spell is cast; the DM tells the player, adds the rest, and says what appears or moves into range later. With a Magic action the caster sees a faint aura on a visible creature or object that bears magic and learns the school of magic of a spell's effect. 1 foot of stone, dirt or wood, 1 inch of metal, or a thin sheet of lead blocks it."}],
+    effects: [{"sense": "magic", "feet": 30}, {"manual": "Detect Magic: for up to 10 minutes the caster senses magic within 30 feet. The engine tells whoever runs the caster whether it senses the magic the engine keeps track of and the party may know of, at the cast, at the start of each of its turns in a fight and at each Magic action; the Magic action also shows the faint aura on each visible creature or object that bears it and the school of a spell's magic. The DM decides what the caster senses of magic in a monster's stat block and of magic on a creature or thing the party does not know of (the engine tells the DM of the latter), and judges walls: 1 foot of stone, dirt or wood, 1 inch of metal, or a thin sheet of lead blocks it."}],
     kinds: ["utility"],
     roll: "none",
     tier: "assist", checked: true,
-    text: "The caster senses magic within 30 feet while concentrating, and can learn the school of a visible aura. It can be a ritual. The engine tells the DM what it keeps track of when the spell is cast; the DM tells the player.",
+    text: "The caster senses magic within 30 feet while concentrating, and with a Magic action sees the aura on what bears it and learns a spell's school. It can be a ritual. The engine tells the caster's player what it can; the DM adds what the engine does not track.",
   },
   {
     id: "detect-poison-and-disease", name: "Detect Poison and Disease", source: "SRD 5.2.1",

@@ -529,6 +529,17 @@ the uses left now and the most it may spend (the lair's number when it is marked
 what was spent and the options not taken are not sent. A history step for an option reads "Verdigris: Pounce" to
 players who know of the creature, and is not shown to the others.
 
+### Detect Magic (#1568)
+
+Design: `docs/specs/rules-expansion.md`, "Build notes: Detect Magic run by the engine". While a creature's Detect Magic lasts, the engine
+reads it at the cast, at the start of each of its turns in a fight, and at each Magic action, `{type:"search", actor, mode:"aura"}`
+(refused unless the creature runs the spell and senses magic it can be told of; in a fight it costs the action). Whoever runs the caster (its player, or its master's for a
+companion) gets one `privateNote {from:"dm", to:<their user id>, text}`: whether it senses magic ("you sense magic within 30 feet" or "the
+engine finds no magic it can tell you of ..."), and for `mode:"aura"` the creatures and objects it can see that bear magic, with the school
+of a spell's magic. The line is worked out only from what the party may know of, so a creature or thing the players do not know of changes
+nothing they are sent; the DM is told of it in a partial `manual`. Other players are sent nothing of it; the DM gets every event. For the
+DM's caster only the DM is told.
+
 ### Scene actions, events and view
 
 Design: `docs/specs/maps-and-objects.md`, Scenes, and its build notes ("Scenes: for the screen").

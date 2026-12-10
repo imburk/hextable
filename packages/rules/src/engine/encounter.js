@@ -6,7 +6,7 @@ import { raised, sightRule, unknown } from '../vision.js';
 import { concludeFight } from '../rewards.js';
 import { canSee, inViewOf } from '../sight.js';
 import { unblocked, current, ownerOf, dying, fail, fighters, hostile, inFight, living, partyOf, steering, up } from './shared.js';
-import { aloft, followMasters, initiativeSort, tieOf, unhide } from './world.js';
+import { aloft, detectOn, followMasters, initiativeSort, tieOf, unhide } from './world.js';
 import { passive, condition, COMMAND_WORDS } from './rolls.js';
 import { tryLand } from './sheets.js';
 import { refill } from '../tides.js';
@@ -65,6 +65,7 @@ export const HOOKS = { window: null, drift: null, walk: null, plates: null };   
 // Grovel also makes it Prone (after it has stood up, as it would have). Approach and Flee are walked by the engine (movement.js, `HOOKS.walk`: the ordinary walk, #1117; the DM walks one the engine cannot), and what a Drop lets go of is not kept: the DM does that, told here.
 export function commandsOn(s, e, ev) {
   HOOKS.plates?.(s, e, ev);                        // the last thing a turn's start does (resolve.js `beginTurn`): the traps this creature stands on reset and go off (movement.js `plates`, #1523)
+  if (up(e)) detectOn(s, e, ev);                   // a Detect Magic it runs reads again, told to its runner (world.js `magicCheck`, #1568)
   const b = s.encounter.budget;
   for (const fx of [...effectsOf(s)]) for (const p of fx.parts) {
     if (p.ended || p.target !== e.id || !p.command || thisTurn(s, p.born)) continue;

@@ -1,0 +1,129 @@
+// Detect Magic run by the engine (#1568; docs/specs/rules-expansion.md, "Build notes: Detect Magic run by the engine"), as the table server sends it. The caster's
+// player is told whether it senses magic (at the cast, at each Magic action, at the start of its turns in a fight) and the auras it sees, worked out only from
+// what the party may know of (the lead's ruling on #1568, DEBT T320): a creature the party does not know of, with or without a magic item, alive or dead, in
+// range of the spell changes nothing any player is sent. The DM alone is told of its magic.
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { twin } from "./twin.js";
+import { startEffect } from "../../rules/src/durations.js";
+
+const byName = (w, name) => Object.values(w.state.entities).find((e) => e.name === name);
+const current = (s) => (s.encounter ? s.encounter.order[s.encounter.turn]?.id ?? null : null);
+const toWizard = (w) => { for (let i = 0; i < 12 && current(w.state) !== "wizard"; i++) w.act("dm", { type: "endTurn", actor: current(w.state) }); assert.equal(current(w.state), "wizard"); };
+
+const SCRIPTOF = ({ bruteRing = true, vault = false } = {}) => ({
+  players: ["Pat", "Sam"],
+  setup(w) {
+    const s = w.state;
+    for (const id of Object.keys(s.entities)) if (s.entities[id].side !== "party") delete s.entities[id];
+    for (const k of Object.keys(s.map.levels[0].tiles)) s.map.levels[0].tiles[k] = { t: "grass" };
+    w.must({ type: "mapEdit", ops: [{ op: "tile", level: s.map.levels[0].id, at: { q: 0, r: 0 }, tile: { t: "grass" } }] });      // the flattened ground reaches every view, as an edit's would, in both worlds (as twin-worlds.test.js GLYPH does)
+    w.must({ type: "setting", key: "autoEngage", value: false });
+    for (const [id, q, r] of [["fighter", -8, 4], ["rogue", -8, 5], ["cleric", -8, 6], ["wizard", 0, 0]]) w.must({ type: "place", actor: id, to: { q, r } });
+    Object.assign(s.entities.wizard, { owner: w.ids.Pat, ownerName: "Pat", slots: { 1: 4 }, slotsMax: { 1: 4 } });
+    Object.assign(s.entities.fighter, { owner: w.ids.Sam, ownerName: "Sam" });
+    s.entities.wizard.spells.push("detect-magic");
+    w.must({ type: "spawn", monster: "goblin-warrior", at: { q: 2, r: 0 }, name: "Brute" });         // a foe the party sees, with a magic ring
+    if (bruteRing) byName(w, "Brute").sheet = { items: [{ id: "b1", item: "ring-of-protection" }] };
+    w.must({ type: "spawn", monster: "goblin-warrior", at: { q: 5, r: 0 }, name: "Ghost", hidden: true });   // 25 feet away, outside the fight's 3 hexes
+    if (vault) {
+      // A region the DM has not revealed, from 25 feet east, in plain sight of the caster (no wall): a creature the DM did not hide stands in it, and a pile lies in it.
+      s.map.regions.push({ id: "vault", name: "The vault", level: s.map.levels[0].id, hexes: Object.keys(s.map.levels[0].tiles).filter((k) => Number(k.split(",")[0]) >= 5), revealed: false });
+      w.must({ type: "spawn", monster: "goblin-warrior", at: { q: 5, r: -2 }, name: "Lurker" });
+      s.map.objects.push({ id: "cache", def: "pile", level: s.map.levels[0].id, at: { q: 5, r: -1 }, state: "lying", contents: [{ id: "c1", name: "a rope" }] });
+    }
+    w.putIn();
+  },
+  steps: [
+    { by: "Pat", act: { type: "cast", actor: "wizard", spell: "detect-magic", slot: 1 } },
+    { by: "Pat", act: { type: "search", actor: "wizard", mode: "aura" } },
+    { by: "dm", act: { type: "startEncounter", center: { q: 0, r: 0 }, radius: 3 } },
+    (w) => toWizard(w),
+    { by: "Pat", act: { type: "search", actor: "wizard", mode: "aura" } },
+    { by: "Pat", act: { type: "say", as: "wizard", text: "Anything?" } },
+  ],
+});
+const SCRIPT = SCRIPTOF();
+const ring = (w) => { byName(w, "Ghost").sheet = { items: [{ id: "g1", item: "ring-of-protection" }] }; };
+const told = (world, who) => JSON.stringify(world.raw[who]);
+
+test("detect magic: a creature the party does not know of with a magic ring in range changes nothing any player is sent, the caster's player included; the DM is told", () => {
+  const { plain, hidden } = twin(SCRIPT, { hide: ring, plain: () => {} });
+  assert.equal(byName(hidden.w, "Ghost").sheet.items[0].item, "ring-of-protection", "the hidden creature carries its ring");
+  assert.match(told(hidden, "dm"), /magic the party does not know of[^"]*Ghost: Ring of Protection/, "the DM is told of the hidden creature's magic");
+  assert.ok(!/Ghost: Ring of Protection/.test(told(plain, "dm")), "and not in the world without the ring");
+  for (const who of ["Pat", "Sam"]) assert.ok(!told(hidden, who).includes("Ghost"));
+  const pat = told(hidden, "Pat");
+  assert.match(pat, /you sense magic within 30 feet/, "the caster's player is told the presence (the Brute's ring)");
+  assert.match(pat, /faint aura around: [^"]*Brute/, "and the aura on the foe it sees");
+  assert.ok((pat.match(/you sense magic within 30 feet/g) ?? []).length >= 4, "at the cast, at each Magic action and at the start of its turn");
+  assert.ok(!/you sense magic|finds no magic it can tell|faint aura around/.test(told(hidden, "Sam")), "another player is sent nothing of it");
+});
+
+test("detect magic: a creature the party does not know of without magic, or dead with its ring, is sent the same as none there", () => {
+  const gone = (w) => { delete w.state.entities[byName(w, "Ghost").id]; };
+  twin(SCRIPT, { hide: () => {}, plain: gone });                                    // there and without magic, against gone
+  const dead = (w) => { ring(w); Object.assign(byName(w, "Ghost"), { dead: true, hp: 0 }); };
+  const { hidden } = twin(SCRIPT, { hide: dead, plain: () => {} });                // dead with its ring, against alive without
+  assert.ok(byName(hidden.w, "Ghost").dead);
+});
+
+test("detect magic: with no magic the party may know of in range, the caster's player is told the engine finds none it can tell, with or without the hidden ring", () => {
+  const { plain, hidden } = twin(SCRIPTOF({ bruteRing: false }), { hide: ring, plain: () => {} });
+  assert.match(told(hidden, "dm"), /magic the party does not know of[^"]*Ghost: Ring of Protection/, "the hidden case happened: the DM is told of it");
+  for (const world of [plain, hidden]) {
+    assert.match(told(world, "Pat"), /the engine finds no magic it can tell you of within 30 feet; the DM may tell you of more/);
+    assert.ok(!/you sense magic/.test(told(world, "Pat")));
+  }
+});
+
+// ---- review of #1568: what the party may not know of, in each form it takes in range ----
+const level = (w) => w.state.map.levels[0].id;
+// A lasting spell a hidden caster keeps on the foe the players see (its id given, so no counter moves).
+const ghostSpell = (w) => { startEffect(w.state, { id: "fxghost", name: "Shield of Faith", spell: "shield-of-faith", source: byName(w, "Ghost").id, conc: true, duration: "10 minutes", level: 1 }).parts.push({ target: byName(w, "Brute").id, cond: "x" }); };
+// A glyph the hidden creature wrote, not found (state hidden), 15 feet away.
+const glyphBy = (who) => (w) => {
+  const src = w.state.entities[who] ? who : byName(w, who).id, fx = startEffect(w.state, { id: "fxglyph", name: "Glyph of Warding", spell: "glyph-of-warding", source: src, conc: false, duration: "until dispelled", level: 3 });
+  w.state.map.objects.push({ id: "glx", def: "glyph", level: level(w), at: { q: 3, r: -3 }, state: "hidden", dc: { find: 40, save: 15 }, glyph: { fx: fx.id, on: "enter", from: { q: 3, r: -3, z: 0 } } });
+  fx.glyph = { kind: "rune", steps: [{ save: "dex", half: true, onFail: [{ damage: "5d8", type: "fire" }] }], src: { dc: 15, name: "Glyph of Warding", level: 3, caster: src, side: w.state.entities[src].side }, area: { shape: "sphere", size: 20 } };
+  fx.parts.push({ target: src, glyph: { map: w.state.map.id, ids: ["glx"] } });      // the part names its writer as the holder of the glyph: no magic on the writer itself
+};
+const ghostGlyph = glyphBy("Ghost");
+// A hidden caster's Spike Growth (a zone the players are not sent: its ground is camouflaged) reaching within 15 feet.
+const ghostZone = (w) => {
+  const fx = startEffect(w.state, { id: "fxzone", name: "Spike Growth", spell: "spike-growth", source: byName(w, "Ghost").id, conc: true, duration: "10 minutes", level: 2 });
+  fx.zone = { area: { shape: "sphere", size: 5 }, on: [], steps: [], hexes: ["3,-3", "4,-3", "3,-4"], origin: { q: 3, r: -3, z: 0 } };      // it goes off on nothing: only its magic is in question
+};
+const vaultRing = (w) => { w.state.map.objects.find((o) => o.id === "cache").contents = [{ id: "c1", item: "ring-of-protection" }]; };
+const lurkerRing = (w) => { byName(w, "Lurker").sheet = { items: [{ id: "l1", item: "ring-of-protection" }] }; };
+
+test("detect magic: a hidden caster's spell on the foe the players see, its unfound glyph and its camouflaged zone in range change nothing any player is sent", () => {
+  for (const [label, hide, mark] of [["spell on the foe", ghostSpell, /Brute: Shield of Faith/], ["unfound glyph", ghostGlyph, /Glyph: Glyph of Warding/], ["zone", ghostZone, /the area of Spike Growth/]]) {
+    for (const bruteRing of [false, true]) {
+      const { plain, hidden } = twin(SCRIPTOF({ bruteRing }), { hide, plain: () => {} });
+      assert.match(told(hidden, "dm"), mark, `${label}: the hidden case happened (the DM is told)`);
+      assert.ok(!mark.test(told(plain, "dm")), `${label}: and not in the plain world`);
+      assert.match(told(hidden, "Pat"), bruteRing ? /you sense magic/ : /finds no magic it can tell you of/, `${label}: the caster's player is told only what the party may know of`);
+    }
+  }
+});
+
+test("detect magic: a pile, and a creature the DM did not hide, in a region not yet revealed, both in plain sight, change nothing any player is sent", () => {
+  for (const [label, hide, mark] of [["pile", vaultRing, /Items on the ground: Ring of Protection/], ["creature", lurkerRing, /Lurker: Ring of Protection/]]) {
+    for (const bruteRing of [false, true]) {
+      const { plain, hidden } = twin(SCRIPTOF({ bruteRing, vault: true }), { hide, plain: () => {} });
+      assert.match(told(hidden, "dm"), mark, `${label}: the hidden case happened`);
+      assert.ok(!mark.test(told(plain, "dm")));
+      assert.ok(!told(hidden, "Pat").includes("Lurker"), `${label}: the creature in the vault is never named to the caster's player`);
+    }
+  }
+});
+
+test("detect magic: an unfound glyph written by the foe the players see, or by the caster itself, is no magic on its writer: players are sent the same as with no glyph", () => {
+  for (const who of ["Brute", "wizard"]) {
+    const { plain, hidden } = twin(SCRIPTOF({ bruteRing: false }), { hide: glyphBy(who), plain: () => {} });
+    assert.match(told(hidden, "dm"), /Glyph: Glyph of Warding/, `${who}: the hidden case happened (the DM is told of the glyph)`);
+    assert.ok(!/Glyph: Glyph of Warding/.test(told(plain, "dm")));
+    assert.match(told(hidden, "Pat"), /finds no magic it can tell you of/, `${who}: the glyph's part on its writer does not count as magic on the writer`);
+  }
+});
