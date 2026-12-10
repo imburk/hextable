@@ -18,7 +18,7 @@ import { difficultAt, inShell, shellsOf, staleCharges } from '../terrain.js';
 import { endEffect } from '../durations.js';
 import { partRefusal } from './attacks.js';
 import { goesOff } from './glyphs.js';
-import { coneTargets, rolledSteps } from './objectsteps.js';
+import { offTargets } from './objectsteps.js';
 import { enterPortal } from './crossing.js';
 import { checkEnd, confusedOnly, HOOKS, dismountOrder, engage, findFor, KIT, seesFor, sensesFor, unfind, mountAct, mountHadTurn, mountTurnBudget, objectEffects, resolveAttack, runAction, settleRide, startEncounter, strikeOption } from './resolve.js';
 
@@ -84,19 +84,13 @@ function goOff(s, o, t, e, ev, before = () => {}) {
   const own = t.effects ? { type: 'triggered', object: o.id, name: objectName(o), id: e.id } : null;
   if (own) ev.push(own);
   const went = moves ? setObject(s, o, t.to, ev, null, null, e) : [];
-  if (own) runOff(s, o, t, e, ev, own, false);
-  for (const w of went) runOff(s, w.object, w.trigger, e, ev, w.event, true);
+  if (own) runOff(s, o, t, e, ev, false);
+  for (const w of went) runOff(s, w.object, w.trigger, e, ev, true);
   return !!own || went.length > 0;
 }
-// The steps of trigger `t` of `o`, which went off for `e` (`event` is the `triggered` event that told it; `linked`: a link fired it, so `e` stands elsewhere).
-function runOff(s, o, t, e, ev, event, linked) {
-  const far = measure(s, gridOf(s.map));
-  let targets = [e];
-  if (t.area) targets = living(s).filter((c) => far(c.pos, o.at) * FT <= t.area && Math.abs(c.pos.z - objectZ(s, o)) <= STEP_MAX);
-  else if (t.cone) { const cone = coneTargets(s, o, t.cone, e, linked); targets = cone.targets; for (const text of cone.notes) ev.push({ type: 'manual', actor: null, name: objectName(o), partial: true, text }); }
-  const { steps, rolled } = rolledSteps(s, t.effects);
-  if (rolled.length) event.rolled = rolled;
-  objectEffects(s, o, steps, targets, ev);
+// The steps of trigger `t` of `o`, which went off for `e` (`linked`: a link fired it, so `e` stands elsewhere).
+function runOff(s, o, t, e, ev, linked) {
+  objectEffects(s, o, t.effects, offTargets(s, o, t, e, ev, linked), ev);
 }
 // The start of `e`'s turn in a fight (encounter.js `commandsOn`, `HOOKS.plates`): first every object in the state a `reset` names goes back to the state it names, unless it has gone off its `times` (a trap "resets at the
 // start of the next turn"), then each trigger `on: 'turn'` of an object whose hex `e` stands in goes off for it ("or starts its turn there"). The turn of a creature that is down does not start here (no turn is begun for it).

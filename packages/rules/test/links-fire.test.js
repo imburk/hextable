@@ -61,7 +61,7 @@ test("the map linter: a link's keys are closed, `fires` is true or left out, and
   assert.equal(lint(fires("st")), "");
   assert.equal(lint({ object: "st", when: "pressed", sets: "pressed" }), "", "a link that only sets a state is as before");
   assert.equal(lint(fires("darts")), "", "a trap with no Cone needs no aim");
-  assert.match(lint({ ...fires("st"), trigger: 0 }), /has a link with "trigger", which a link does not have \(object, when, sets, fires\)/);
+  assert.match(lint({ ...fires("st"), trigger: 0 }), /has a link with "trigger", which a link does not have \(object, when, sets, fires, uses\)/);
   assert.match(lint({ ...fires("st"), fires: "yes" }), /`fires` is not true/);
   assert.match(lint({ ...fires("st"), fires: false }), /`fires` is not true/);
   assert.match(lint(fires("st", "safe")), /fires "st", whose kind has no trigger with steps that leads to "safe"/);
