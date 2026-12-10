@@ -19,13 +19,13 @@ const turnOf = (s, id) => { for (let i = 0; i < 40 && current(s) !== id; i++) ok
 const grass = (s) => { for (const k of Object.keys(s.map.levels[0].tiles)) s.map.levels[0].tiles[k] = { t: "grass" }; };
 
 // ---- the helpers ----
-test("savedBy and byOf: a creature's own DC names it; a map object's, a source gone from the game and a source that is no creature name none", () => {
+test("savedBy and byOf: a creature's own DC names it, gone from the game or not (#1615); a map object's and a source that is no creature name none", () => {
   const s = { entities: { wizard: { id: "wizard" } } };
   assert.deepEqual(savedBy(s, { source: "wizard" }), { by: "wizard" });
   assert.deepEqual(savedBy(s, { source: "wizard" }, { name: "Earthquake" }), { by: "wizard" });
   assert.deepEqual(savedBy(s, { source: "wizard" }, { object: "o1" }), {}, "a map object set it off");
   assert.deepEqual(savedBy(s, { source: "wizard", byObject: "o1" }), {}, "what an object put on a creature");
-  assert.deepEqual(savedBy(s, { source: "gone" }), {}, "the source is gone from the game");
+  assert.deepEqual(savedBy(s, { source: "gone" }), { by: "gone" }, "the source is gone from the game: it is still named, so that view-events.js reads it as a creature the party does not know of and leaves the DC out (#1615; it was named by nothing, and the DC was sent)");
   assert.deepEqual(savedBy(s, { source: null }), {});
   assert.deepEqual(byOf({ actor: "wizard", src: {} }), { by: "wizard" });
   assert.deepEqual(byOf({ actor: "wizard", src: { object: "o1" } }), {});

@@ -560,6 +560,86 @@ test("a hidden creature's timed condition (twin): a Pseudodragon the party does 
   for (const state of ["alive", "dead"]) stinger(state);
 });
 
+// ---- a hidden creature's second save (#1615, DEBT T356): a brass wyrmling the party does not know of breathes sleep on a party creature, and the Incapacitated ends at the end of its turn with a second save (durations.js `repeatSave`) and a failure lays
+// the Unconscious (`ON.tallyFail`, a timed effect of its own). The breath is made in `hide`, through `apply` (nothing of it is sent) and the dragon hidden again (`reveal`: a creature that acts is revealed, by design); the second save is made in the script,
+// with the fight going on. The party creature's save, the Unconscious and the minute are the party's to see in both worlds, so the plain world is the same breath by a creature that is then gone from play, before the second save. The hidden wyrmling is
+// alive, dead or gone (removed) when the second save is made: the save is sent with no `by` and no `dc`, and the effect of the Unconscious names no source, whichever it is.
+// The creature is gone from the state; its place in the fight's order stays, as a husk (resolve.js `vanishUnseen`), so that the turns still come in the same order, and the same events, in every world.
+const vanish = (w, id) => { delete w.state.entities[id]; };
+// The fight's order is set by hand once the wyrmling has breathed: the fighter is up, then the cleric, and the wyrmling comes after them (a hidden creature's turn is told as someone's, and a gone one's is passed over): the script then compares
+// the same turns in every world, and the second save is at the end of the fighter's turn.
+const seat = (w, id) => {
+  const enc = w.state.encounter, by = (x) => enc.order.find((o) => o.id === x);
+  enc.order = [by("fighter"), by("cleric"), by(id), ...enc.order.filter((o) => !["fighter", "cleric", id].includes(o.id))];
+  enc.turn = 0;
+};
+const sleeper = (state) => twin({
+  players: ["Pat"],
+  setup(w) {
+    const s = w.state;
+    for (const id of Object.keys(s.entities)) if (s.entities[id].side !== "party") delete s.entities[id];
+    for (const k of Object.keys(s.map.levels[0].tiles)) s.map.levels[0].tiles[k] = { t: "grass" };
+    w.must({ type: "setting", key: "autoEngage", value: false });
+    s.settings.legendaryWindows = false;
+    for (const [id, q, r] of [["fighter", 0, 0], ["rogue", -6, 1], ["cleric", -6, 2], ["wizard", -6, 3]]) w.must({ type: "place", actor: id, to: { q, r } });
+    Object.assign(s.entities.fighter, { owner: w.ids.Pat, ownerName: "Pat", hp: 900, maxHp: 900, saveBonus: { con: -100 } });
+    w.must({ type: "spawn", monster: "goblin-warrior", at: { q: 5, r: 0 }, name: "Bystander" });      // a foe in both worlds, so that the fight goes on when the wyrmling is gone
+  },
+  steps: [
+    (w) => {                                                     // the fighter is Incapacitated by a breath of a creature the party does not know of, so the twin is not vacuous
+      const f = w.state.entities.fighter;
+      assert.ok(f.cond.incapacitated && !f.cond.unconscious, "the breath laid the Incapacitated");
+      if (w.lurker) assert.ok(unknown(w.state, w.state.entities[w.lurker]), "the party does not know of it");
+    },
+    (w) => {
+      if (w.variant !== "hidden") return;
+      const g = w.state.entities[w.lurker];
+      if (state === "dead") Object.assign(g, { hp: 0, dead: true });
+      if (state === "gone") vanish(w, w.lurker);
+    },
+    (w) => { assert.equal(current(w.state), "fighter", "the fighter is up"); },
+    { by: "Pat", act: { type: "endTurn", actor: "fighter" } },
+    (w) => {                                                     // the second save was made and failed, and the Unconscious is laid, in both worlds
+      const f = w.state.entities.fighter;
+      assert.ok(f.cond.unconscious && !f.cond.incapacitated, "the second failure");
+      const sv = w.raw.Pat.flatMap((m) => m.events ?? []).filter((e) => e.type === "save" && e.id === "fighter" && e.abil === "con");
+      assert.ok(sv.length >= 1, "the players were sent the second save");
+      assert.ok(sv.every((e) => e.by === undefined && e.dc === undefined), "with no source and no DC");
+      assert.ok(w.state.effects.some((x) => x.kid && x.timed && x.lasts === "1 minute" && x.parts.some((p) => p.target === "fighter" && p.cond === "unconscious")), "a minute, by an effect of its own");
+    },
+    { by: "dm", act: { type: "endEncounter" } },
+    { by: "dm", act: { type: "advanceTime", minutes: 2 } },
+    (w) => { assert.ok(!w.state.entities.fighter.cond.unconscious, "the minute is over"); },
+    { by: "Pat", send: { type: "sync" } },
+  ],
+}, {
+  hide: (w) => {
+    const id = run(w, { type: "spawn", monster: "brass-dragon-wyrmling", at: { q: 1, r: 0 }, name: "Lurker" }).events.find((e) => e.type === "spawned").id;
+    Object.assign(w.state.entities[id], { hp: 900, maxHp: 900 });
+    run(w, { type: "startEncounter", center: { q: 0, r: 0 }, radius: 8 });
+    for (let i = 0; i < 30 && current(w.state) !== id; i++) run(w, { type: "endTurn", actor: current(w.state) });
+    run(w, { type: "act", actor: id, action: "sleep-breath", hex: { q: 0, r: 0 } });
+    run(w, { type: "endTurn", actor: id });
+    seat(w, id);
+    w.state.entities[id].hidden = true;      // what `reveal` with `hidden` does, which a creature in the fight cannot be given: the party does not know of it
+    w.lurker = id;
+  },
+  plain: (w) => {
+    const id = run(w, { type: "spawn", monster: "brass-dragon-wyrmling", at: { q: 1, r: 0 }, name: "Sprite" }).events.find((e) => e.type === "spawned").id;
+    Object.assign(w.state.entities[id], { hp: 900, maxHp: 900 });
+    run(w, { type: "startEncounter", center: { q: 0, r: 0 }, radius: 8 });
+    for (let i = 0; i < 30 && current(w.state) !== id; i++) run(w, { type: "endTurn", actor: current(w.state) });
+    run(w, { type: "act", actor: id, action: "sleep-breath", hex: { q: 0, r: 0 } });
+    run(w, { type: "endTurn", actor: id });
+    seat(w, id);
+    vanish(w, id);      // gone before the second save
+    renamed(w, id, "m77");
+  },
+});
+test("a hidden creature's second save (twin): a brass wyrmling the party does not know of put a party creature to sleep, and what the players are sent of the second save and the Unconscious is the same with it alive, dead or gone", () => {
+  for (const state of ["alive", "dead", "gone"]) sleeper(state);
+});
+
 // ---- Conjure Celestial (#1194, W69 (4)): `zone.seen` applies as the zone appears: a creature the caster cannot see in the Cylinder is not caught, revealed or named ----
 const celestial = (state) => twin({
   players: ["Pat"],

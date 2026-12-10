@@ -54,10 +54,10 @@ export function durationMinutes(text) {
 // Is anyone under the surface of water now (space.js `submerged`)?
 const anyUnder = (s) => Object.values(s.entities ?? {}).some((e) => !e.dead && submerged(s, e));
 export const effectsOf = (s) => (s.effects ??= []);
-// The field a `save` event gets for the creature whose Difficulty Class it is, when the effect (or zone) it belongs to carries its source's own: `by`. Nothing when the source is gone from the game, and none when a map
+// The field a `save` event gets for the creature whose Difficulty Class it is, when the effect (or zone) it belongs to carries its source's own: `by`. The source is named whether it is still in the game or gone (#1615: a gone creature's DC is withheld from players as a hidden one's is, `view-events.js` reads a creature not in the state as hidden), and none when a map
 // object sets the save (a glyph's Symbol: `fx.byObject`, the object, on what it puts on a creature; `src.object` on a zone or a step's source): that DC is the object's, not a creature's, and is told as it is, whoever inscribed it.
 // `view-events.js` leaves the DC out of what a player is sent when `by` is a creature the party does not know of (DEBT T332, T333, T334).
-export const savedBy = (s, fx, src) => (typeof fx?.source === 'string' && s.entities[fx.source] && fx.byObject === undefined && src?.object === undefined ? { by: fx.source } : {});
+export const savedBy = (s, fx, src) => (typeof fx?.source === 'string' && fx.byObject === undefined && src?.object === undefined ? { by: fx.source } : {});
 const inFight = (s, id) => !!s.encounter && s.encounter.order.some((o) => o.id === id);
 
 // Whose turn it is, kept with a fight's time so that the effect ends at the start of THAT creature's turn (the one it began on), not its source's (#993). Nothing when no one is up (a legendary window between turns).
