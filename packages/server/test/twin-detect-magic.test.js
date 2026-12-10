@@ -11,7 +11,7 @@ const byName = (w, name) => Object.values(w.state.entities).find((e) => e.name =
 const current = (s) => (s.encounter ? s.encounter.order[s.encounter.turn]?.id ?? null : null);
 const toWizard = (w) => { for (let i = 0; i < 12 && current(w.state) !== "wizard"; i++) w.act("dm", { type: "endTurn", actor: current(w.state) }); assert.equal(current(w.state), "wizard"); };
 
-const SCRIPTOF = ({ bruteRing = true, vault = false } = {}) => ({
+const SCRIPTOF = ({ bruteRing = true, vault = false, dark = false } = {}) => ({
   players: ["Pat", "Sam"],
   setup(w) {
     const s = w.state;
@@ -32,9 +32,16 @@ const SCRIPTOF = ({ bruteRing = true, vault = false } = {}) => ({
       w.must({ type: "spawn", monster: "goblin-warrior", at: { q: 5, r: -2 }, name: "Lurker" });
       s.map.objects.push({ id: "cache", def: "pile", level: s.map.levels[0].id, at: { q: 5, r: -1 }, state: "lying", contents: [{ id: "c1", name: "a rope" }] });
     }
-    w.putIn();
+    if (dark) {
+      // A pile in plain sight 25 feet from the caster and out of reach of the others' darkvision (60 feet), by the light rule: the party sees it (and so remembers it) while the ground is bright; the steps below turn the ground dark.
+      w.must({ type: "mapEdit", ops: [{ op: "level", level: { id: s.map.levels[0].id, light: "bright" } }] });
+      w.must({ type: "setting", key: "sight", value: "light" });
+      s.map.objects.push({ id: "cache", def: "pile", level: s.map.levels[0].id, at: { q: 5, r: -1 }, state: "lying", contents: [{ id: "c1", name: "a rope" }] });
+    }
+    if (!dark) w.putIn();      // a dark scenario puts the hidden thing in itself, after the party has seen the pile and the ground has gone dark (`at: 2`)
   },
   steps: [
+    ...(dark ? [{ by: "Pat", act: { type: "say", as: "wizard", text: "A rope, there." } }, { by: "dm", act: { type: "mapEdit", ops: [{ op: "level", level: { id: "ground", light: "dark" } }] } }] : []),
     { by: "Pat", act: { type: "cast", actor: "wizard", spell: "detect-magic", slot: 1 } },
     { by: "Pat", act: { type: "search", actor: "wizard", mode: "aura" } },
     { by: "dm", act: { type: "startEncounter", center: { q: 0, r: 0 }, radius: 3 } },
@@ -125,5 +132,34 @@ test("detect magic: an unfound glyph written by the foe the players see, or by t
     assert.match(told(hidden, "dm"), /Glyph: Glyph of Warding/, `${who}: the hidden case happened (the DM is told of the glyph)`);
     assert.ok(!/Glyph: Glyph of Warding/.test(told(plain, "dm")));
     assert.match(told(hidden, "Pat"), /finds no magic it can tell you of/, `${who}: the glyph's part on its writer does not count as magic on the writer`);
+  }
+});
+
+// ---- #1576: a pile the players are not sent, or are sent without its contents ----
+// What a creature the party does not know of dropped lies on a pile of its own, marked `by`: players are not sent it (view-map.js, E17), so it is no magic they may know of.
+const byPile = (ring, dead = false) => (w) => {
+  const ghost = byName(w, "Ghost");
+  if (dead) Object.assign(ghost, { dead: true, hp: 0 });
+  w.state.map.objects.push({ id: "pile-ground-3_0-h1", def: "pile", by: ghost.id, level: level(w), at: { q: 3, r: 0 }, state: "lying", contents: [ring ? { id: "c1", item: "ring-of-protection" } : { id: "c1", name: "a rope" }] });
+};
+test("detect magic: a pile a creature the party does not know of dropped, alive or dead, beside the caster changes nothing any player is sent; the DM is told", () => {
+  for (const dead of [false, true]) for (const bruteRing of [false, true]) {
+    const { plain, hidden } = twin(SCRIPTOF({ bruteRing }), { hide: byPile(true, dead), plain: byPile(false, dead) });
+    assert.ok(hidden.w.state.map.objects.some((o) => o.by && o.contents[0].item === "ring-of-protection"), "the hidden pile is there");
+    assert.match(told(hidden, "dm"), /magic the party does not know of[^"]*Items on the ground: Ring of Protection/, `dead ${dead}: the hidden case happened (the DM is told)`);
+    assert.ok(!/Items on the ground: Ring of Protection/.test(told(plain, "dm")));
+    assert.match(told(hidden, "Pat"), bruteRing ? /you sense magic/ : /finds no magic it can tell you of/, "the caster's player is told only what the party may know of");
+    for (const who of ["Pat", "Sam"]) assert.ok(!/pile-ground|Items on the ground/.test(told(hidden, who)), `${who} is never sent the hidden pile`);
+  }
+});
+
+test("detect magic: a pile the party remembers but cannot see, with a ring put on it unseen, is sent the same as one with a rope on it (its contents are not sent)", () => {
+  for (const bruteRing of [false, true]) {
+    const ringOn = (w) => { w.state.map.objects.find((o) => o.id === "cache").contents = [{ id: "c1", item: "ring-of-protection" }]; };
+    const { plain, hidden } = twin(SCRIPTOF({ bruteRing, dark: true }), { hide: ringOn, plain: () => {}, at: 2 });
+    assert.equal(hidden.w.state.map.objects.find((o) => o.id === "cache").contents[0].item, "ring-of-protection", "the ring lies on the pile");
+    assert.match(told(hidden, "dm"), /Items on the ground: Ring of Protection/, "the hidden case happened (the DM is told)");
+    assert.ok(!/Items on the ground: Ring of Protection/.test(told(plain, "dm")));
+    assert.match(told(hidden, "Pat"), /finds no magic it can tell you of/, "in the dark the foe's ring is not known either: the party sees neither it nor the pile's contents");
   }
 });
