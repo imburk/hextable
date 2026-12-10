@@ -241,3 +241,23 @@ test("a history dump keeps its pins; one from before pins (v 1) loads with none;
   assert.equal(back.restore({ ...d, pins: { fight: { tree: { entities: {} }, tl: 0 } } }), false);
   assert.deepEqual(back.pins(), { fight: false, rest: false });
 });
+
+// DEBT T340 (#1606): the to-do tray is put back by card (op `k`); a step with it survives a dump, and a damaged one is refused.
+test("a step that changed the to-do tray survives a dump and restore; a damaged tray op is refused", () => {
+  const s = newGame(5), h = createHistory();
+  const before = mark(s);
+  s.todo = { n: 1, cards: [{ n: 1, up: 1, t: 0, kind: "manual", actor: null, name: "A", text: "a", ids: [] }] };
+  h.record(before, s, "made a card");
+  const d = JSON.parse(JSON.stringify(h.dump()));
+  assert.ok(d.undos[0].ops.some((o) => o.k && o.p.join() === "todo"));
+  const back = createHistory();
+  assert.equal(back.restore(d), true);
+  const r = JSON.parse(JSON.stringify(s)), had = bytes(newGame(5));
+  back.undo(r);
+  assert.equal(bytes(r), had);
+  for (const bad of [{ p: ["todo", "cards"], k: { from: [], to: null } }, { p: ["todo"], k: { from: ["1"], to: null } }, { p: ["todo"], k: { from: [], to: 3 } }, { p: ["todo"], k: null }]) {
+    const x = JSON.parse(JSON.stringify(d));
+    x.undos[0].ops.push(bad);
+    assert.equal(createHistory().restore(x), false, JSON.stringify(bad));
+  }
+});

@@ -1027,17 +1027,31 @@ export const monsters = [
                     ends: {
                       on: "turnEnd",
                       of: "source"
-                    }
+                    },
+                    failedByLess: 5
                   },
                   {
-                    manual: "If the save fails by 5 or more the target is Poisoned for 1 minute and has the Unconscious condition while Poisoned; that ends early if it takes damage."
+                    condition: "poisoned",
+                    failedBy: 5
+                  },
+                  {
+                    condition: "unconscious",
+                    whileCond: "poisoned",
+                    ends: {
+                      on: "damaged"
+                    },
+                    failedBy: 5
+                  },
+                  {
+                    manual: "The save failed by 5 or more, so the Poisoned condition lasts 1 minute instead of to the end of the homunculus's next turn, and the target is Unconscious while Poisoned (the engine ends that when the target takes damage). The engine does not time the minute: the DM takes the Poisoned condition off then, and the Unconscious goes with it.",
+                    failedBy: 5
                   }
                 ]
               }
             ]
           }
         ],
-        text: "A bite that can Poison the target (Constitution save, DC 12)."
+        text: "A bite that can Poison the target (Constitution save, DC 12); failing by 5 or more makes it last longer and leaves the target Unconscious while it is Poisoned."
       }
     ],
     tier: "assist",

@@ -763,14 +763,15 @@ function walkSteps(steps, visit) {
 }
 // `whileCond` in a creature's action (#1589): the condition it names is put on by a condition step before it, in the same list or one that holds it (never a branch beside it), and that step has an ending the engine keeps
 // (a turn boundary, a repeated save, damage: they make the action's lasting effect that holds both, rolls.js `boundEffect`). A step with no such ending has no part for the engine to end the held condition with.
+// Unless the step that holds it ends on damage itself (#1605: the Pseudodragon's Unconscious, held to a Poisoned the DM takes off): that ending makes the lasting effect, and the condition it follows may be any earlier condition step of the action.
 const WHILE_ENDS = ['turnStart', 'turnEnd', 'save', 'damaged'];
-function lintMonsterWhile(steps, say, puts = new Set()) {
-  const here = new Set(puts);
+function lintMonsterWhile(steps, say, puts = new Set(), any = new Set()) {
+  const here = new Set(puts), put = new Set(any);
   for (const st of Array.isArray(steps) ? steps : []) {
     if (!st || typeof st !== 'object') continue;
-    if (st.whileCond !== undefined && !here.has(st.whileCond)) say('`whileCond` names a condition that an earlier condition step of the same action puts on (in this list or the one that holds it), with an ending of its own (`ends` on a turn boundary, a repeated save or damage)');
-    if (typeof st.condition === 'string' && st.whileCond === undefined && WHILE_ENDS.includes(st.ends?.on) && st.ends.after === undefined) here.add(st.condition);
-    for (const b of BRANCHES) if (st[b]) lintMonsterWhile(st[b], say, here);
+    if (st.whileCond !== undefined && !here.has(st.whileCond) && !(st.ends?.on === 'damaged' && put.has(st.whileCond))) say('`whileCond` names a condition that an earlier condition step of the same action puts on (in this list or the one that holds it), with an ending of its own (`ends` on a turn boundary, a repeated save or damage), or any such step if this one has `ends: { on: "damaged" }`');
+    if (typeof st.condition === 'string' && st.whileCond === undefined) { put.add(st.condition); if (WHILE_ENDS.includes(st.ends?.on) && st.ends.after === undefined) here.add(st.condition); }
+    for (const b of BRANCHES) if (st[b]) lintMonsterWhile(st[b], say, here, put);
   }
 }
 // A creature's hold (docs/specs/grapple-shove.md, Decision 7), on a condition step of its action: `escape` (the escape DC, on a Grappled
@@ -917,6 +918,11 @@ function lintSteps(steps, say, seen = { manual: false }, under = false, inMonste
     if (kinds.length !== 1) { say(`each effect step needs exactly one of: ${STEPS.join(', ')} (found ${kinds.length ? kinds.join(' and ') : 'none'})`); continue; }
     const kind = kinds[0];
     lintWhen(step.when, say, true);
+    // `failedBy: n` / `failedByLess: n` (#1605, docs/specs/rules-expansion.md, "Build notes: a save's margin"): a step directly in a save's `onFail` that runs only when the save was failed by at least `n` (the DC less the total), or by less than `n`.
+    // Anywhere else there is no save whose margin it could ask about, so it is refused (a branch of a step in the `onFail` list belongs to that step, not to the save).
+    for (const k of ['failedBy', 'failedByLess']) if (step[k] !== undefined && !(isInt(step[k]) && step[k] >= 1 && step[k] <= 10)) say(`\`${k}\` is a whole number of 1 to 10: how far, in points, the save missed its DC`);
+    if ((step.failedBy !== undefined || step.failedByLess !== undefined) && !seen.failOk) say('`failedBy` and `failedByLess` go on a step directly in a save\'s `onFail` list: they ask how far that save missed its DC');
+    if (isInt(step.failedBy) && isInt(step.failedByLess) && step.failedBy >= step.failedByLess) say('`failedBy` is less than `failedByLess` when both are given: no margin would pass otherwise');
     if (step.ifChoice !== undefined && !seen.choiceOk) say('`ifChoice` is for a step of a spell whose choice is of a curse, an affliction, a shape, a resize, a water effect, a condition or a calm');
     if (kind === 'attack') {
       if (!['melee', 'ranged'].includes(step.attack)) say('attack must be "melee" or "ranged"');
@@ -1001,7 +1007,9 @@ function lintSteps(steps, say, seen = { manual: false }, under = false, inMonste
     // `whileCond` on a condition step too (#1557, docs/specs/rules-expansion.md, "Build notes: #1557"): Hypnotic Pattern's and Modify Memory's Incapacitated, held only while the creature is Charmed. It is no other condition than the step's own, and the step has no ending of its own
     // (the condition it follows decides), no `whileIn`, no hold and no `cureSave`. On an `eachTurn` step too (#1566: Ensnaring Strike's 1d6 "While Restrained", Eyebite's Panicked): the turn's steps are not laid when the creature does not have the condition, and stop when it ends.
     // In a creature's action (#1589, docs/specs/rules-expansion.md, "Build notes: a monster's condition held while another lasts"): a condition step only, after the step in the same action that puts the condition it names on, and that one has an ending the engine keeps (checked by `lintMonsterWhile`).
-    if (step.whileCond !== undefined && !((kind === 'modifier' || kind === 'eachTurn' || (kind === 'condition' && step.whileCond !== step.condition && step.whileIn === undefined && step.cureSave === undefined && HOLD_KEYS.every((k) => step[k] === undefined))) && CONDITIONS.includes(step.whileCond) && step.whileCond !== 'exhaustion' && step.whileCond !== 'grappled' && (!inMonster || kind === 'condition') && step.ends === undefined && step.to === undefined)) say(`\`whileCond\` is a condition (not Exhaustion, not Grappled), on ${inMonster ? 'a condition step that is not that condition, of a creature\'s action' : 'a modifier step, an `eachTurn` step, or a condition step that is not that condition, of a spell'} with no \`ends\`, \`to\`, \`whileIn\`, \`cureSave\` or hold key`);
+    // `ends: { on: "damaged" }` beside it, in a creature's action only (#1605: the Pseudodragon's and the Homunculus's Unconscious "which ends early if the target takes damage"): the step ends on its own with damage as well as with the condition it follows.
+    const whileDamaged = inMonster && kind === 'condition' && step.ends !== null && typeof step.ends === 'object' && !Array.isArray(step.ends) && Object.keys(step.ends).length === 1 && step.ends.on === 'damaged';
+    if (step.whileCond !== undefined && !((kind === 'modifier' || kind === 'eachTurn' || (kind === 'condition' && step.whileCond !== step.condition && step.whileIn === undefined && step.cureSave === undefined && HOLD_KEYS.every((k) => step[k] === undefined))) && CONDITIONS.includes(step.whileCond) && step.whileCond !== 'exhaustion' && step.whileCond !== 'grappled' && (!inMonster || kind === 'condition') && (step.ends === undefined || whileDamaged) && step.to === undefined)) say(`\`whileCond\` is a condition (not Exhaustion, not Grappled), on ${inMonster ? 'a condition step that is not that condition, of a creature\'s action' : 'a modifier step, an `eachTurn` step, or a condition step that is not that condition, of a spell'} with no \`ends\` (a creature's action may have \`ends: { on: "damaged" }\` and nothing else), \`to\`, \`whileIn\`, \`cureSave\` or hold key`);
     if (kind === 'move' && step.largest !== undefined && !SIZES.includes(step.largest)) say(`\`largest\` is one of ${SIZES.join(', ')}`);
     // What ends a condition or a modifier on its own: a turn boundary of the target or the source
     // ("until the end of your next turn"), or a repeat save.
@@ -1250,7 +1258,9 @@ function lintSteps(steps, say, seen = { manual: false }, under = false, inMonste
       if (branch === 'eachTurn') seen.inTurn = true;
       // A success of a save in a spell that lasts may end it (`endSpell`): the cast's own save, not a repeated one (that is in an `eachTurn`).
       seen.saveWin = branch === 'onSuccess' && kind === 'save' && seen.eachOk && seen.winOk ? true : (branch === 'eachTurn' ? false : wasWin);
-      lintSteps(step[branch], say, seen, under || branch === 'onZero' || branch === 'onKill', inMonster); seen.inTurn = wasTurn; seen.saveWin = wasWin;
+      const wasFail = seen.failOk;
+      seen.failOk = kind === 'save' && branch === 'onFail';
+      lintSteps(step[branch], say, seen, under || branch === 'onZero' || branch === 'onKill', inMonster); seen.inTurn = wasTurn; seen.saveWin = wasWin; seen.failOk = wasFail;
     }
     seen.inAttack = was;
   }
@@ -4482,7 +4492,7 @@ export function lintKeys(kind, entry, say, visit) {
         if (!st || typeof st !== 'object' || Array.isArray(st)) { visit?.('step[]', i, st, `${path}[${i}]`, v); return; }
         const p = `${path}[${i}]`, kinds = STEPS.filter((k) => Object.hasOwn(st, k));
         if (kinds.length !== 1) return;                       // the linter says so already
-        const allowed = ['when', 'ifChoice', kinds[0], ...STEP_KEYS[kinds[0]]];
+        const allowed = ['when', 'ifChoice', 'failedBy', 'failedByLess', kinds[0], ...STEP_KEYS[kinds[0]]];
         for (const k of Object.keys(st)) {
           if (BAD_KEYS.includes(k)) { say(`${p}: has a key "${k}", which no content may have`); continue; }
           if (!allowed.includes(k)) { say(`${p}: "${k}" is not something a ${kinds[0]} step has`); continue; }
@@ -4571,7 +4581,7 @@ export const HOMEBREW_RANGES = Object.freeze({
   'count.slot': [1, 9], 'count.base': [0, 30], 'count.above': [0, 30], 'reassert.slot': [1, 9], 'reassert.base': [0, 30], 'reassert.above': [0, 30],
   'bond.range': [5, 1000], 'bond.leash': [5, 150], 'bond.teleport': [5, 60], 'freeCast.maxLevel': [1, 9], 'freeCast.level': [1, 9],
   // steps and modifiers
-  'step.bonus': [-10, 40], 'step.dc': [1, 50], 'step.dispel': [0, 9], 'step.revive': [1, 2], 'step.within': [1, 500], 'step.feet': [5, 240], 'step.around': [5, 30], 'step.escape': [1, 40], 'step.holds': [1, 20], 'step.times': [1, 10], 'step.atLeast': [1, 100], 'step.move': [5, 120], 'step.fall': [1, 100], 'step.teleport': [5, 1000], 'step.cut': [5, 10], 'step.cr': [0, 4, 8],
+  'step.failedBy': [1, 10], 'step.failedByLess': [1, 10], 'step.bonus': [-10, 40], 'step.dc': [1, 50], 'step.dispel': [0, 9], 'step.revive': [1, 2], 'step.within': [1, 500], 'step.feet': [5, 240], 'step.around': [5, 30], 'step.escape': [1, 40], 'step.holds': [1, 20], 'step.times': [1, 10], 'step.atLeast': [1, 100], 'step.move': [5, 120], 'step.fall': [1, 100], 'step.teleport': [5, 1000], 'step.cut': [5, 10], 'step.cr': [0, 4, 8],
   'modifier.value': [-40, 40], 'modifier.within': [5, 120], 'modifier.atLeast': [1, 20], 'speedModifier.value': [-120, 300], 'senseModifier.value': [5, 240], 'modifier.uses': [1, 1], 'value.perLevel': [1, 10], 'value.min': [0, 20], 'value.prof': [1, 4], 'value.base': [1, 26], 'byLevel.#': [-40, 40],
   'ends.dc': [1, 50], 'ends.tally': [2, 5], 'zone.budget': [1, 120], 'zone.move': [5, 60], 'drift.feet': [5, 50], 'zone.side': [5, 30], 'wane.height': [5, 100], 'wane.dice': [1, 3], 'phases.from': [2, 10], 'bolts.count': [1, 12], 'phases.to': [2, 10], 'ring.size': [10, 50], 'ring.height': [5, 50], 'again.move': [5, 120], 'again.range': [5, 1200], 'beside.feet': [5, 30], 'slot.hours': [1, 8], 'slot.size': [5, 40],
   // items, feats, objects, weapons, armour
@@ -4893,7 +4903,8 @@ const fits = (spec, v) => spec.split('|').some((t) => (t === 'id' ? isId(v) : t 
   : t === 'd' ? typeof v === 'string' && (DICE.test(v) || /^\d{1,3}$/.test(v)) && v.length > 0 : t === 'o' ? !!v && typeof v === 'object' && !Array.isArray(v) : t === 'a' ? Array.isArray(v)
   : t === 's[]' ? Array.isArray(v) && v.every((x) => typeof x === 'string') : t === 'i[]' ? Array.isArray(v) && v.every((x) => typeof x === 'number') : t === '?'));
 const describe = (spec) => spec.split('|').map((t) => WORDS[t] ?? t).join(' or ');
-export const HOMEBREW_TYPES = Object.freeze({
+// Every step shape also takes the margin guards of a step under a save's failure (#1605: `failedBy`, `failedByLess`), added below the table.
+const HOMEBREW_TYPES_BASE = ({
   spells: { id: 's', name: 's', source: 's', level: 'i', school: 's', classes: 'id[]', time: 's', range: 'i|s', components: 'id[]', duration: 's', concentration: 'b', ritual: 'b', target: 'o', effects: 'a', higher: 'o', tier: 's', checked: 'b', text: 's', kinds: 's[]', choice: 'o', costly: 'b', terrain: 'o', zone: 'o', reaction: 'o', roll: 's', hit: 'o', again: 'o' },
   monsters: { id: 's', name: 's', source: 's', size: 's', type: 's', cr: 'n', xp: 'i', pb: 'i', ac: 'i', hp: 'i', speed: 'o', senses: 'o', abilities: 'o', initiative: 'i', languages: 's[]', skills: 'o', resist: 's[]', vulnerable: 's[]', immune: 's[]', conditionImmune: 's[]', saves: 'o', hover: '?', mount: 's', traits: 'a', actions: 'a', legendary: 'o', tier: 's', checked: 'b', text: 's' },
   items: { id: 's', name: 's', category: 's', rarity: 's', attune: 'b|o', wear: 's', base: 'o', bonus: 'i', damageType: 's', properties: 's[]', trained: 'b', mithral: 'b', grants: 'o', variant: 's', charges: 'o', activate: 'a', tier: 's', source: 's', checked: 'b', text: 's' },
@@ -4997,11 +5008,13 @@ export const HOMEBREW_TYPES = Object.freeze({
   grant: { item: 'id', count: 'i' },
   imbue: { weapons: 'id[]', melee: 'b', nonmagical: 'b', abil: 's', die: 's|o', plus: 'i|o', attackAdd: 'i|o', types: 's[]', extra: 's|o', extraType: 's', uses: 'i', per: 's' },
   'step.summon': { summon: 's', forms: 'o|s[]', types: 's[]', variants: 's[]', count: 'i|o', reassert: 'o', on: 's', over: 'o', one: 's', bond: 'o' },
+  'step.manual': { manual: 's', named: 'b' },
 });
+export const HOMEBREW_TYPES = Object.freeze(Object.fromEntries(Object.entries(HOMEBREW_TYPES_BASE).map(([k, v]) => [k, k.startsWith('step.') && k !== 'step[]' ? { ...v, failedBy: 'i', failedByLess: 'i' } : v])));
 // The check a key gets while the key lists are walked: its type, in words, or null.
 function typeProblem(shape, key, value) {
   const T = HOMEBREW_TYPES[shape];
-  const spec = T?.[key] ?? T?.['*'] ?? (shape.startsWith('step.') && (key === 'when' || key === 'ifChoice') ? 's[]' : undefined);
+  const spec = T?.[key] ?? T?.['*'] ?? (shape.startsWith('step.') && (key === 'when' || key === 'ifChoice') ? 's[]' : shape.startsWith('step.') && (key === 'failedBy' || key === 'failedByLess') ? 'i' : undefined);
   if (!spec || spec === '?' || fits(spec, value)) return null;
   // Dice refused for a count or a bound say why, as a typed record's attack does (`diceWhy`; #1418, T186 (4)).
   return `must be ${describe(spec)}${spec.split('|').includes('d') ? diceWhy(value) : ''}`;

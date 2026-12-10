@@ -1137,16 +1137,29 @@ class Reading {
     const kinds = STEPS.filter((k) => k in st);
     if (kinds.length !== 1) { this.bad(`${at} names ${kinds.length ? 'several steps' : 'no step'}; each step names exactly one.`); this.line('(A step the reader cannot read.)', depth); return; }
     const kind = kinds[0];
-    this.odd(st, [kind, 'when', 'ifChoice', ...STEP_KEYS[kind], ...BRANCHES], `Step ${at}`);
+    this.odd(st, [kind, 'when', 'ifChoice', 'failedBy', 'failedByLess', ...STEP_KEYS[kind], ...BRANCHES], `Step ${at}`);
     for (const b of BRANCHES) if (st[b] !== undefined && !this.branchOk(kind, b)) this.bad(`Step ${at} has \`${b}\`, which a ${kind} step does not run.`);
     const Who = cap1(who);
-    const when = this.whenOf(st.when, at) + this.choiceOf(st.ifChoice, at);
+    const when = this.whenOf(st.when, at) + this.choiceOf(st.ifChoice, at) + this.marginOf(st, at, o);
     const say = (text) => this.line(`${text}${when}`, depth);
     const S = STEP_SENTENCES[kind];
     S.call(this, { st, at, depth, who, Who, say, o });
   }
   branchOk(kind, b) {
     return (b === 'onHit' || b === 'onMiss') ? kind === 'attack' : (b === 'onFail' || b === 'onSuccess') ? kind === 'save' : b === 'blocked' ? kind === 'teleport' : b === 'eachTurn' ? kind === 'eachTurn' : kind === 'damage';
+  }
+  // A step's `failedBy` and `failedByLess` (effects.js `exec`, #1605): under a save's failure, the step runs by how far the save missed its DC (the DC less the save's total, once any reroll, rescue die or Legendary Resistance has had its word).
+  marginOf(st, at, o) {
+    if (st.failedBy === undefined && st.failedByLess === undefined) return '';
+    const ok = (v) => isInt(v) && v >= 1 && v <= 10;
+    if ((st.failedBy !== undefined && !ok(st.failedBy)) || (st.failedByLess !== undefined && !ok(st.failedByLess)) || o?.inFail !== true || (st.failedBy !== undefined && st.failedByLess !== undefined && st.failedBy >= st.failedByLess)) {
+      this.bad(`Step ${at}: \`failedBy\` and \`failedByLess\` are whole numbers of 1 to 10, on a step directly in a save's failure steps.`);
+      return ' (with an unreadable margin)';
+    }
+    if (st.failedBy !== undefined) this.num(`${at}.failedBy`, st.failedBy, 'points');
+    if (st.failedByLess !== undefined) this.num(`${at}.failedByLess`, st.failedByLess, 'points');
+    const by = st.failedBy !== undefined ? `by ${st.failedBy} or more` : `by less than ${st.failedByLess}`, both = st.failedBy !== undefined && st.failedByLess !== undefined ? `, and by less than ${st.failedByLess}` : '';
+    return ` This happens only if the save was failed ${by}${both} (the save's DC less its total, after any reroll or die added; a save failed with no roll counts as failed by as much as asked; a failure turned into a success by Legendary Resistance is no failure).`;
   }
   // A step's `ifChoice` (engine/casting.js `chooseIn`; for a `calm` choice effects.js `exec`): the step is part of the cast only for the curse the caster chose.
   choiceOf(v, at) {
@@ -1286,7 +1299,7 @@ function saveSentence({ st, at, depth, Who, say }) {
     return;
   }
   if (half && st.save === 'dex') this.line('A creature with Evasion (and not Incapacitated) takes none of that damage on a success and half of it on a failure; whatever else a failure does still happens.', depth);
-  if (st.onFail !== undefined) { this.line('On a failure:', depth); this.steps(st.onFail, `${at}.onFail`, depth + 1, this.it()); }
+  if (st.onFail !== undefined) { this.line('On a failure:', depth); this.steps(st.onFail, `${at}.onFail`, depth + 1, this.it(), { inFail: true }); }
   if (half) this.line('On a success, the failure steps run at half: their damage is halved, a roll among them is still made, and nothing else in them happens.', depth);
   else if (st.half === true) this.line('It says half on a success, but it has no failure steps to halve: a success runs the success steps.', depth);
   if (succ !== undefined) {
@@ -1407,6 +1420,11 @@ export const STEP_SENTENCES = {
     if (st.whileCond !== undefined) {
       if (!CONDITIONS.includes(st.whileCond) || st.whileCond === st.condition || !this.fx) this.bad(`Step ${at}: \`whileCond\` is another condition, on a condition step of a spell that lasts or of a creature's action whose earlier step has an ending.`);
       else this.line(`It goes on only if the creature has the ${cond(st.whileCond)} condition (not when that was refused), and ends when that does, however it ends.`, depth + 1);
+      // `ends: { on: "damaged" }` beside it, in a creature's action (#1605): it also ends early, for that creature only, when it takes any damage.
+      if (st.ends !== undefined) {
+        if (!this.mon || !isObj(st.ends) || Object.keys(st.ends).length !== 1 || st.ends.on !== 'damaged') this.bad(`Step ${at}: a \`whileCond\` step in a creature's action may have \`ends: { on: "damaged" }\` and no other ending.`);
+        else this.line(`It also ends early, as soon as the creature takes any damage (it keeps the ${cond(st.whileCond)} condition if that is all that ends).`, depth + 1);
+      }
     }
     if (st.cureSave !== undefined) {
       if (!ABILITIES.includes(st.cureSave) || !this.fx || this.mon) this.bad(`Step ${at}: \`cureSave\` is an ability, on a condition step of a spell that lasts.`);

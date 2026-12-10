@@ -176,12 +176,13 @@ test("Harpy: a creature immune to Charmed is not Incapacitated; the DM waking on
   assert.equal(held(s, w.id, "charmed").length, 0);
 });
 
-// ---------- the two that stay with the DM ----------
+// ---------- the two that need a margin (#1605, DEBT T328) ----------
 
-test("Pseudodragon and Homunculus: their Unconscious needs a save failed by 5 or more, which the vocabulary cannot say, so it stays a manual line and nothing is laid by whileCond", () => {
+test("Pseudodragon and Homunculus: their Unconscious is `whileCond: \"poisoned\"` on a save failed by 5 or more (#1605: it was a manual line while the vocabulary had no margin); the hour and the minute stay the DM's", () => {
   for (const [id, a] of [["pseudodragon", "sting"], ["homunculus", "bite"]]) {
     const def = CONTENT.monsters[id].actions.find((x) => x.id === a), text = JSON.stringify(def.effects);
-    assert.ok(!/whileCond/.test(text), id);
-    assert.match(text, /by 5 or more/, id);
+    assert.match(text, /"whileCond":"poisoned"/, id);
+    assert.match(text, /"failedBy":5/, id);
+    assert.match(text, /by 5 or more/, `${id}: the manual line about the longer Poisoned remains`);
   }
 });
