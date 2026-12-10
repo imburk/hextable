@@ -7335,3 +7335,96 @@ for (const who of ["alive", "dead", "gone"]) {
     assert.ok(!("dc" in pat[0]), "without the DC");
   });
 }
+
+// ---- the saves that name no source (#1602, DEBT T334): a hidden caster's no-cast save and a lasting zone's fissure save ----
+// As the save of an ordinary spell above: the DC is the caster's own spell save DC, so the save of a party creature is sent without it when the creature it is the DC of is one the party does not know of.
+// Befuddlement bars the wizard from casting and repeats its Intelligence save every 30 days (`engine/casting.js` `noCast`): that save named no one, so a hidden caster's DC went to Pat with it. The hidden world has
+// a caster with Intelligence 20, the plain world one with Intelligence 8, in the same place and under the same name, or (dead, gone) nobody. The bar's save now names the caster (`fx.dcBy`, effects.js `noCast`).
+// This case is a `todo` for another leak it found at once: the bar is a part on a lasting effect on the wizard, and the part's own `noCast.dc` (like every part's `dc`) is sent to Pat in the state (`patch.effects[0].parts[0].noCast.dc`,
+// 15 against 9). The save event is covered in packages/rules/test/save-source.test.js; DEBT T342 is this leak.
+for (const who of ["alive", "dead", "gone"]) {
+  test(`a bar on casting a hidden caster laid on a party creature repeats its save (${who}): its DC is not sent, the same bytes whoever the caster is`, { todo: who === "alive" ? "DEBT T342: a part's `dc` (here `noCast.dc`) of an effect on a party creature is sent whoever's it is" : false }, () => {
+    const caster = (int) => (w) => {
+      w.must({ type: "spawn", monster: "goblin-warrior", at: { q: 5, r: 0 }, name: "Ghost" });
+      const g = byName(w, "Ghost");
+      Object.assign(g, { spells: ["befuddlement"], level: 17, castAbil: "int", slots: { 8: 1 }, slotsMax: { 8: 1 }, abil: { ...g.abil, int }, hp: 500, maxHp: 500 });
+      if (who === "dead") Object.assign(g, { dead: true, hp: 0 });
+      if (who === "gone") delete w.state.entities[g.id];
+    };
+    const res = twin({
+      players: ["Pat"],
+      setup(w) {
+        const s = w.state;
+        for (const id of Object.keys(s.entities)) if (s.entities[id].side !== "party") delete s.entities[id];
+        for (const k of Object.keys(s.map.levels[0].tiles)) s.map.levels[0].tiles[k] = { t: "grass" };
+        w.must({ type: "setting", key: "autoEngage", value: false });
+        w.must({ type: "setting", key: "sight", value: "light" }); s.map.levels[0].light = "dark";
+        for (const [id, q, r] of [["wizard", -2, 0], ["fighter", -8, 0], ["rogue", -8, 1], ["cleric", -8, 2]]) { w.must({ type: "place", actor: id, to: { q, r } }); Object.assign(s.entities[id], { owner: w.ids.Pat, ownerName: "Pat" }); }
+        Object.assign(s.entities.wizard, { hp: 500, maxHp: 500, saveBonus: { int: -100 } });
+      },
+      steps: [
+        { by: "dm", act: { type: "startEncounter", center: { q: 1, r: 0 }, radius: 8 } },
+        (w) => { const g = byName(w, "Ghost"); if (g && !g.dead) turnOf(w, g.id); },
+        { by: "dm", allowError: true, act: (w) => ({ type: "cast", actor: byName(w, "Ghost")?.id ?? "nobody", spell: "befuddlement", target: "wizard", slot: 8 }) },
+        { by: "dm", act: { type: "endEncounter" }, allowError: true },
+        { by: "dm", act: { type: "advanceTime", minutes: 30 * 1440 } },
+      ],
+    }, who === "alive" ? { hide: caster(20), plain: caster(8), at: 0 } : { hide: caster(20), plain: burn, at: 0 });
+    const bar = (raw) => raw.flatMap((m) => m.events ?? []).filter((e) => e.type === "save" && e.id === "wizard" && e.against === "Befuddlement");
+    const dm = bar(res.hidden.raw.dm), pat = bar(res.hidden.raw.Pat);
+    const g = byName(res.hidden.w, "Ghost");
+    if (who !== "alive") { assert.ok(!g || g.dead, "the hidden case: nobody casts"); assert.equal(dm.length, 0, "no bar, no save"); return; }
+    assert.ok(unknown(res.hidden.w.state, g), "the party does not know of the caster");
+    assert.equal(dm.length >= 1, true, "the bar's save was rolled");
+    assert.equal(typeof dm[0].dc, "number", "the DM is told its DC");
+    assert.equal(pat.length, dm.length, "Pat is told of the save");
+    assert.ok(!("dc" in pat[0]), "without the DC");
+    assert.ok(!("by" in pat[0]), "or whose it is");
+  });
+}
+
+// A hidden caster's Earthquake opens a fissure under the party's fighter (`engine/casting.js`, the fissure save): the save is rolled against the spell's DC, which is the caster's own. Hidden world: a caster with
+// Intelligence 20; plain world: one with Intelligence 8, in the same place and under the same name, or (dead, gone) nobody. The fighter fails the save whatever is rolled and falls in, in both worlds.
+// Without `by` on the fissure save (DEBT T334) the alive case fails on the save's `dc`.
+for (const who of ["alive", "dead", "gone"]) {
+  test(`a fissure a hidden caster's Earthquake opens under a party creature (${who}): the save's DC is not sent, the same bytes whoever the caster is`, () => {
+    const caster = (int) => (w) => {
+      w.must({ type: "spawn", monster: "goblin-warrior", at: { q: 0, r: -15 }, name: "Ghost" });
+      const g = byName(w, "Ghost");
+      Object.assign(g, { spells: ["earthquake"], level: 17, castAbil: "int", slots: { 8: 1 }, slotsMax: { 8: 1 }, abil: { ...g.abil, int }, hp: 900, maxHp: 900, saveBonus: { dex: 50, con: 50 } });
+      if (who === "dead") Object.assign(g, { dead: true, hp: 0 });
+      if (who === "gone") delete w.state.entities[g.id];
+    };
+    const res = twin({
+      players: ["Pat"],
+      setup(w) {
+        const s = w.state;
+        for (const id of Object.keys(s.entities)) if (s.entities[id].side !== "party") delete s.entities[id];
+        const tiles = {};      // a field the circle of the spell (20 cells) is whole on
+        for (let q = -30; q <= 30; q++) for (let r = -30; r <= 30; r++) if (Math.abs(q + r) <= 30) tiles[`${q},${r}`] = { t: "grass" };
+        const level = s.map.levels[0];
+        s.map = { ...s.map, levels: [{ id: level.id, name: level.name, z: 0, tiles }], walls: [], objects: [], regions: [], starts: [] };
+        delete s.map.entries; delete s.map.areas; delete s.map.seen;
+        w.must({ type: "setting", key: "autoEngage", value: false });
+        w.must({ type: "setting", key: "sight", value: "light" }); s.map.levels[0].light = "dark";
+        for (const [id, q, r] of [["wizard", -2, 3], ["fighter", 5, 0], ["rogue", -8, 5], ["cleric", -8, 6]]) { w.must({ type: "place", actor: id, to: { q, r } }); Object.assign(s.entities[id], { owner: w.ids.Pat, ownerName: "Pat" }); }
+        for (const id of ["wizard", "fighter", "rogue", "cleric"]) Object.assign(s.entities[id], { hp: 900, maxHp: 900, saveBonus: { dex: -100 } });
+      },
+      steps: [
+        { by: "dm", act: { type: "startEncounter", center: { q: 0, r: -5 }, radius: 25 } },
+        (w) => { const g = byName(w, "Ghost"); if (g && !g.dead) turnOf(w, g.id); },
+        { by: "dm", allowError: true, act: (w) => ({ type: "cast", actor: byName(w, "Ghost")?.id ?? "nobody", spell: "earthquake", slot: 8, hex: { q: 0, r: 0 }, fissures: [{ from: { q: -20, r: 0 }, to: { q: 20, r: 0 } }] }) },
+        { by: "dm", allowError: true, act: (w) => ({ type: "endTurn", actor: byName(w, "Ghost")?.id ?? "nobody" }) },
+      ],
+    }, who === "alive" ? { hide: caster(20), plain: caster(8), at: 0 } : { hide: caster(20), plain: burn, at: 0 });
+    const fissure = (raw) => raw.flatMap((m) => m.events ?? []).filter((e) => e.type === "save" && e.id === "fighter" && e.against === "Earthquake");
+    const dm = fissure(res.hidden.raw.dm), pat = fissure(res.hidden.raw.Pat);
+    const g = byName(res.hidden.w, "Ghost");
+    if (who !== "alive") { assert.ok(!g || g.dead, "the hidden case: nobody casts"); assert.equal(dm.length, 0, "no fissure, no save"); return; }
+    assert.ok(unknown(res.hidden.w.state, g), "the party does not know of the caster");
+    assert.equal(dm.length, 1, "the fissure's save was rolled");
+    assert.equal(typeof dm[0].dc, "number", "the DM is told its DC");
+    assert.equal(pat.length, 1, "Pat is told of the save");
+    assert.ok(!("dc" in pat[0]), "without the DC");
+  });
+}

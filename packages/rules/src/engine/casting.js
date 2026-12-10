@@ -4,7 +4,7 @@ import { gridOf, col, key, parse } from '../grid.js';
 import { CONTENT, SPELLS } from '../content/index.js';
 import { BRANCHES, CHOICES } from '../content/schema.js';
 import { areaAt, begin, chargeDice, durationAt, laterOf, rangeAt, run, scaleSteps, sharedRolls, targetCount, walk as walkSteps, WORK, WorkLimit } from '../effects.js';
-import { breakConcentration, castBar, durationMinutes, effectsOf, actsParts, endActs, endEffect, endPart, glyphKnown, endWards, LEAVING, ON, startEffect, thisTurn, turnKey, useUp } from '../durations.js';
+import { breakConcentration, castBar, durationMinutes, effectsOf, actsParts, endActs, endEffect, endPart, glyphKnown, endWards, LEAVING, ON, savedBy, startEffect, thisTurn, turnKey, useUp } from '../durations.js';
 import { bandOf, disperse, entered, FISSURES, fissureBand, gasReaches, holds, LIGHTS, namedFissures, rolls, shiftZone, snapshot, spaceOf, unsentFloors, unsentFloorsText, wallWay, waveHit, zonesOf } from '../zones.js';
 import { globesOf, inGlobe, silentAt, windGauges } from '../terrain.js';
 import { apart, apartAt, footprint, FT, gap, ground, hasColumn, landing, overlapAt, ROLL_CLIMB, ROLL_JUMP, rollOnto, sizeOf, surfaces, under, unseenAt } from '../space.js';
@@ -52,7 +52,7 @@ ON.after = (s, ev, fx, mark, atStart) => {
 // True when it passed.
 ON.noCast = (s, ev, fx, p, t) => {
   const { used, ...sv } = savingThrow(s, t, p.noCast.save, p.noCast.dc, null, null, null, null, ev, null, true);
-  const saved = { type: 'save', id: t.id, abil: p.noCast.save, dc: p.noCast.dc, ...sv, against: fx.name };
+  const saved = { type: 'save', id: t.id, abil: p.noCast.save, dc: p.noCast.dc, ...sv, against: fx.name, ...savedBy(s, { source: fx.dcBy }) };      // `fx.source` is the barred creature (effects.js `noCast`)
   ev.push(saved);
   useUp(s, ev, used ?? []);
   resistFailure(s, t, sv, { matters: true }, ev, saved);          // Legendary Resistance: keeping the bar is what the failure would cost it
@@ -945,7 +945,7 @@ function openFissures(s, ev, fx, named) {
   for (const t of [...known, ...caught.filter((t) => !known.includes(t))]) {
     if (t.dead) continue;
     const { used, ...sv } = savingThrow(s, t, FISSURES.save, z.src.dc, null, null, null, null, ev, null, true);
-    const saved = { type: 'save', id: t.id, abil: FISSURES.save, dc: z.src.dc, ...sv, against: name, ...srcOf(s, fx.source, fx.id) };
+    const saved = { type: 'save', id: t.id, abil: FISSURES.save, dc: z.src.dc, ...sv, against: name, ...savedBy(s, fx, z.src), ...srcOf(s, fx.source, fx.id) };
     ev.push(saved);
     useUp(s, ev, used ?? []);
     resistFailure(s, t, sv, { matters: true }, ev, saved);

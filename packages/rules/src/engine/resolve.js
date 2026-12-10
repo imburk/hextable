@@ -7,7 +7,7 @@ import { d20Faces, DiceError, roll } from '../rng.js';
 import { CONTENT, SPELLS } from '../content/index.js';
 import { DAMAGE_TYPES } from '../content/schema.js';
 import { srcOf } from '../homebrew.js';
-import { begin, chooseDamageType, CUBE_AIM_MAX, durationAt, run, scaleSteps, sharedRolls, turnSteps, walk as walkSteps } from '../effects.js';
+import { begin, byOf, chooseDamageType, CUBE_AIM_MAX, durationAt, run, scaleSteps, sharedRolls, turnSteps, walk as walkSteps } from '../effects.js';
 import { breakConcentration, concentrationCheck, confusedNow, concentrationLost, damaged, effectsOf, endActs, endEffect, endWards, holds, ON, ROUND, roundStarted, startEffect, turnEnded, turnKey, turnStarted, useUp } from '../durations.js';
 import { apart, footprint, FT, ground, hasColumn, landing, overlapAt, paired, sentTile, sentUnder, shown, STEP_MAX, submerged, surfaces, under, unseenCreature, HEADROOM, WALL_HEIGHT } from '../space.js';
 import { knownAs, objectKnown, seenName, sightRule, unknown, withPartyView } from '../vision.js';
@@ -512,7 +512,7 @@ function upfall(s, t, f, ev) {
     // The cover from the point is read as for a spell's save step (#1472, T242 (2)): the zone's caster is handed, so that where the party knows of neither it nor the target the real state holds (rolls.js `knownCover`).
     const by = s.entities[f.actor] ?? s.entities[fx.source] ?? null;
     const { used, ...sv } = savingThrow(s, t, 'dex', f.src.dc, null, f.src.origin ?? z.origin, null, null, ev, null, true, by);
-    const saved = { type: 'save', id: t.id, abil: 'dex', dc: f.src.dc, ...sv, against: f.src.name, ...(typeof f.actor === 'string' && f.src?.object === undefined ? { by: f.actor } : {}), ...srcOf(s, f.actor, f.src?.fx) };
+    const saved = { type: 'save', id: t.id, abil: 'dex', dc: f.src.dc, ...sv, against: f.src.name, ...byOf(f), ...srcOf(s, f.actor, f.src?.fx) };
     ev.push(saved);
     useUp(s, ev, used ?? []);
     resistFailure(s, t, sv, { matters: true }, ev, saved);
@@ -1551,9 +1551,9 @@ export function castReaction(s, e, sp, slot, trigger, against, ev, targets = [e.
   begin(s, { steps, actor: e.id, targets: [...targets], src });
   const mark = ev.length;
   run(s, ev, KIT, depth);
-  // A save the Reaction spell made someone roll (Counterspell's Constitution save, Hellish Rebuke's Dexterity save) names the creature whose DC it is, as a Shove's does (`strikeOption`):
-  // `view-events.js` leaves a hidden creature's DC out of what a player is sent (DEBT T332), and can tell only by `by`.
-  for (const x of ev.slice(mark)) if (x.type === 'save' && x.by === undefined && !x.called) x.by = e.id;
+  // A save the Reaction spell made someone roll (Counterspell's Constitution save, Hellish Rebuke's Dexterity save) names the creature whose DC it is, as a Shove's does (`strikeOption`): the `save` step does, in `byOf` (effects.js),
+  // and `view-events.js` leaves a hidden creature's DC out of what a player is sent (DEBT T332). Nothing is stamped here: a save the run makes that no step of the spell rolled is a target's own (Relentless Rage's, a Concentration
+  // check, a fall) and keeps its own DC (DEBT T335 (1)).
   if (sp.def.tier !== 'auto' && !ev.slice(mark).some((x) => x.type === 'manual' && x.name === sp.name)) ev.push({ type: 'manual', actor: e.id, name: sp.name, text: sp.def.text, partial: true });
   if (unscaled) ev.push({ type: 'manual', actor: e.id, name: sp.name, partial: true, text: `Cast with a level ${slot} slot. The engine could not add ${unscaled}; the DM does.` });
   return src;

@@ -9,7 +9,7 @@ import { d20Faces, die, faceSum, negate, roll } from '../rng.js';
 import { ABILITIES, COMMANDS, DAMAGE_TYPES, OUTSIDERS, SKILLS, STEPS } from '../content/schema.js';
 import { CONTENT, SPELLS } from '../content/index.js';
 import { walk as walkSteps } from '../effects.js';
-import { concentrationLost, effectsOf, endEffect, endPart, ON, startEffect, turnKey, useUp } from '../durations.js';
+import { concentrationLost, effectsOf, endEffect, endPart, ON, savedBy, startEffect, turnKey, useUp } from '../durations.js';
 import { apart, FT, submerged } from '../space.js';
 import { canSee, COVER, coverOf, sees } from '../sight.js';
 import { canReact, INSPIRATION, instruction, reactionsOf, RESISTANCE } from '../reactions.js';
@@ -74,7 +74,7 @@ function cureHolds(s, t, c, ev) {
   for (const fx of effectsOf(s)) for (const p of fx.parts) {
     if (p.target !== t.id || p.cond !== c || p.ended || p.cureSave === undefined) continue;
     const { used, ...sv } = savingThrow(s, t, p.cureSave, p.cdc, null, null, null, null, ev, [c], fx.spell ? true : undefined);
-    const saved = { type: 'save', id: t.id, abil: p.cureSave, dc: p.cdc, ...sv, against: fx.name, ...srcOf(s, fx.source, fx.id) };
+    const saved = { type: 'save', id: t.id, abil: p.cureSave, dc: p.cdc, ...sv, against: fx.name, ...savedBy(s, fx), ...srcOf(s, fx.source, fx.id) };
     ev.push(saved);
     useUp(s, ev, used ?? []);
     resistFailure(s, t, sv, { matters: true }, ev, saved);
@@ -579,7 +579,7 @@ function ending(s, step, f, ev, t) {
 // docs/specs/rules-expansion.md, C3, decision 11a.
 function kid(s, t, f, ev) {
   const c = f.src.child;
-  return kidFx(s, t, f, ev, t.id, { name: f.src.name, spell: c.spell, source: c.source ?? f.actor ?? null, duration: c.lasts, level: c.level });
+  return kidFx(s, t, f, ev, t.id, { name: f.src.name, spell: c.spell, source: c.source ?? f.actor ?? null, duration: c.lasts, level: c.level, byObject: f.src.object });
 }
 // A condition step's `ends.after` ("for 1 hour": an instant spell's condition that times out) is put on through the same kind of per-creature effect, of the step's own length, from now:
 // one for each creature and each length in the frame (two conditions of one length share it), named after the spell with its caster as source, so the clock, `endEffect`, a passed save and a cure end it
@@ -600,6 +600,7 @@ function kidFx(s, t, f, ev, key, spec) {
     if (spec.timed) fx.timed = true;      // an instant spell's own (timedKid): nothing a Dispel Magic ends, there is no ongoing spell
     f.kids[key] = fx.id;
     fx.kid = true;
+    if (spec.byObject !== undefined) fx.byObject = spec.byObject;      // what a map object's step put on it (a Symbol's Sphere): its saves are the object's DC, as the first one was, and name no creature (durations.js `savedBy`)
     ev.push({ type: 'effectStart', fx: fx.id, name: fx.name, source: fx.source, conc: false, lasts: fx.lasts, targets: [t.id], kid: true });      // `kid`: view.js tells it only where the party knows of the creature it is on
   }
   return fx;
