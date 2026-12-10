@@ -2,7 +2,7 @@
 //
 // `s.todo` is `{ n, cards, ran? }`: `n` counts the numbers ever given (a card's own `n` is its identity, Done names it; `up` is the number it
 // last came up under, new when it is made again) (so no card number is used twice: an undo puts back the cards the undone step
-// knows, keeps any made since by an action outside history, and never sets the counter below one that stays; history.js, DEBT T340), `cards` are the open ones, oldest first. A card is DM-only: `s.todo` is one top-level key that
+// knows, keeps any made since by an action outside history, and never sets the counter below one that stays; a rewind to a pin carries such cards too; history.js, DEBT T340, T346), `cards` are the open ones, oldest first. A card is DM-only: `s.todo` is one top-level key that
 // `playerView` does not list, so no player is sent it (docs/specs/dm-todo.md). It is kept in the state, not made on
 // the screen, so it survives a reload and a second tab, and an undo takes back both the card and its Done.
 //
