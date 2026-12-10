@@ -13,7 +13,7 @@ globalThis.document = { createElement: fake, createTextNode: (t) => ({ tag: '#te
 globalThis.window = { addEventListener() {} };
 const walk = (n, f) => { f(n); n.children.forEach((c) => walk(c, f)); };
 const all = (n) => { const l = []; walk(n, (x) => l.push(x)); return l; };
-const { accSplit, accNext, oneOpen, pickRow, accordion, el, infoWasOpen, noteDown, pressSeen, showSkills } = await import('../pickui.js');
+const { accSplit, accNext, oneOpen, pickRow, accordion, el, infoWasOpen, noteDown, pressSeen, showSkills, tapSide } = await import('../pickui.js');
 import { HOVER_MS, PRESS_MS } from '../scrolltip.js';
 
 const IDS = ['who', 'scores', 'skills', 'power', 'feats', 'gear'];
@@ -94,4 +94,27 @@ test('showSkills opens the Sheet bar once and scrolls to the skills; an open bar
   assert.equal(showSkills(bar(true), root), true);
   assert.deepEqual(log.splice(0), [['scroll', 'start']]);
   assert.equal(showSkills(null, { querySelector: () => null }), false);
+});
+
+// Which side a tap prefers (#1599; a class feature, DEBT T339).
+test('tapSide: an attack and an action take a foe; a move, a form and the rest keep the creature met first', () => {
+  assert.equal(tapSide({ kind: 'attack' }), 'foe');
+  assert.equal(tapSide({ kind: 'action' }), 'foe');
+  for (const kind of ['move', 'famAttack', 'place', undefined]) assert.equal(tapSide({ kind }), null);
+  assert.equal(tapSide(), null);
+});
+test('tapSide: a spell that harms takes a foe, one that helps a friend, an area or an unaimed one neither', () => {
+  assert.equal(tapSide({ kind: 'spell', spell: { harmful: true, aim: 'creature' } }), 'foe');
+  assert.equal(tapSide({ kind: 'spell', spell: { harmful: false, aim: 'creature' } }), 'friend');
+  assert.equal(tapSide({ kind: 'spell', spell: { harmful: true, area: { shape: 'cone' }, aim: 'area' } }), null);
+  assert.equal(tapSide({ kind: 'spell', spell: { harmful: false, aim: 'object' } }), null);
+  assert.equal(tapSide({ kind: 'spell' }), null);
+});
+test('tapSide: a feature aimed at one creature takes the side its steps say; no side, or not one creature, keeps the creature met first', () => {
+  assert.equal(tapSide({ kind: 'feature', feature: { harmful: true, helps: false, single: true } }), 'foe');
+  assert.equal(tapSide({ kind: 'feature', feature: { harmful: false, helps: true, single: true } }), 'friend');
+  assert.equal(tapSide({ kind: 'feature', feature: { harmful: false, helps: false, single: true } }), null);
+  assert.equal(tapSide({ kind: 'feature', feature: { harmful: true, helps: false, single: false } }), null);
+  assert.equal(tapSide({ kind: 'feature', feature: null }), null);
+  assert.equal(tapSide({ kind: 'feature' }), null);
 });

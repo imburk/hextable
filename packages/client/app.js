@@ -22,7 +22,7 @@ import { isCubes, cubeMost, cubeTap, looseCubes, cubeArgs, cubeWords } from './c
 import { wallTap, wallToward, towardArg, wallWords, isWall, isPathWall, hasRing, isRing, pathMost, pathTap, ringCells, shapeArgs, pathWords, ringWords, shapeOptions, isStone, stoneMost, panelFeet, chainTap, chainPanels, stoneArgs, panelKeys, stonePreview, panelWords, rollMode, rollWords, rollAct, rollers, isWard, wardKinds, wardToggle, wardArg, wardWords, wardOptions, reverseOptions } from './wallaim.js';
 import { leapState } from './leapui.js';
 import { usesFor, moveOptions, acShown, knownCover, current, inFight, up, hostile, targetsFor, areaHexes, areaTargets, aimArea, spellStats, clockText, mod, recall, passive, aloft, FT, fromPool, attacksLeft, actionSpent, ownerOf, BOND_KINDS, apply } from './shared/engine.js';
-import { actionProfile, rangeAt, targetCount } from './shared/effects.js';
+import { actionProfile, featureProfile, rangeAt, targetCount } from './shared/effects.js';
 import { armed as imbued, fitting, weaponsFor } from './shared/imbue.js';
 import { SKILLS, CHOICES } from './shared/content/schema.js';
 import { gap, under, hasColumn } from './shared/space.js';
@@ -71,7 +71,7 @@ import { initClasses, formOf, formName, skillBonus, isLent, lentList, nice as ni
 import { createDice, MAX_DICE, titleOf, nextSource, checkDice, checkSub } from './dice.js';
 import { createTimeline, paceFor, settle } from './timeline.js';
 import { initLogView, kindOf, stdLine, objectLogWords, restLine } from './logview.js';
-import { showSkills, foeFirst, sideFirst } from './pickui.js';
+import { showSkills, foeFirst, sideFirst, tapSide } from './pickui.js';
 import { objectDef } from './shared/walls.js';
 import { refreshReport, refreshNote } from './refresh.js';
 import { classTitle, missingText } from './buildsheet.js';
@@ -1974,12 +1974,21 @@ function stoneTap(e, sp, hex) {
 }
 // #1387: an attack, or a spell that harms, aimed at one creature takes the first foe the tap's ray meets, not a friend drawn in front of it; a friend is picked
 // only where the ray meets no foe. #1599: a spell that helps, aimed at one creature, is the mirror: the first friend (not hostile to the caster) along the ray, else the creature met first.
-// `ids` are the creatures the pending action may target. A feature aimed at one creature is left as it was: the client has no reading of whether a feature harms (DEBT T339).
+// T339: so is a class feature aimed at one creature, by what its steps do (rules `featureProfile`, of the mode chosen where it has modes): a feature that harms takes the first foe, one that helps
+// the first friend, and one with no side (no steps, a choice not yet made) keeps the creature met first.
+// `ids` are the creatures the pending action may target; for a feature, the living ones within its reach or range.
+function featureReading(e) {
+  const a = (e.feats ?? []).find((x) => x.id === mode.id)?.action;
+  return a ? featureProfile(a, mode.extra?.mode) : null;
+}
 function foeUnderTap(e, hit) {
-  const sp = mode.kind === 'spell' ? SPELLS[mode.id] : null, harms = mode.kind === 'attack' || mode.kind === 'action' || (sp && sp.harmful && !sp.area), helps = !!sp && !sp.harmful && !sp.area && sp.aim === 'creature';
-  if (!(harms || helps) || !e || !hit.id || (hit.along?.length ?? 0) < 2) return hit.id;
-  let ids; try { ids = mode.kind === 'spell' ? spellTargets(e, aimOf()) : targetsFor(S, e, mode.kind === 'attack' ? { attack: mode.id } : { action: mode.id }); } catch { return hit.id; }
-  return sideFirst(hit.along, hit.id, { valid: (x) => ids.includes(x) && !!S.entities[x] && !S.entities[x].melded, want: (x) => hostile(S.entities[x], e) === harms });
+  const feature = mode.kind === 'feature' && !mode.area && e ? featureReading(e) : null;
+  const side = tapSide({ kind: mode.kind, spell: mode.kind === 'spell' ? SPELLS[mode.id] : null, feature });
+  if (!side || !e || !hit.id || (hit.along?.length ?? 0) < 2) return hit.id;
+  let ids; try { ids = mode.kind === 'spell' ? spellTargets(e, aimOf()) : mode.kind === 'feature' ? null : targetsFor(S, e, mode.kind === 'attack' ? { attack: mode.id } : { action: mode.id }); } catch { return hit.id; }
+  const valid = feature ? (x) => { const t = S.entities[x]; return !!t && !t.dead && !t.melded && (!(feature.far > 0) || inReach(S, e, t.pos, feature.far)); }
+    : (x) => ids.includes(x) && !!S.entities[x] && !S.entities[x].melded;
+  return sideFirst(hit.along, hit.id, { valid, want: (x) => hostile(S.entities[x], e) === (side === 'foe') });
 }
 R.onTap = (hit) => {
   const { hex } = hit;
