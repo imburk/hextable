@@ -163,6 +163,15 @@ export const findRow = (S, e, how, { lead = '', ...rest } = {}) => {
   return { id: how, kind: 'send', label: f.label, ...rest, sub: `${lead}${f.name} ${signed(skillBonus(S, e, f.skill))} · ${f.what} · ${f.feet} ft`,
     why: blocked(S, e, 'action'), send: how === 'study' ? { type: 'search', mode: 'study', actor: e.id } : { type: 'search', actor: e.id } };
 };
+// The Magic action of a running Detect Magic (#1574, DEBT T321; engine/features.js `search` with `mode: 'aura'`): one row beside Search and Study while the creature's own Detect Magic lasts. It rolls nothing and costs the action
+// in a fight; the engine's own refusal (a reading that senses no magic, a spent action) is the row's `why`, asked of `dry` as Study's is (an answer that cannot be had leaves the row open for the table to decide). What the
+// client reads is the creature's own lasting effects, which a player is sent; the readings come back as a `privateNote` to its runner, which the log shows.
+export const detectsMagic = (S, e) => (S.effects ?? []).some((fx) => fx?.source === e.id && (SPELLS[fx.spell]?.def?.effects ?? []).some((st) => st?.sense === 'magic'));
+export const auraRow = (S, e, dry = null, { lead = '', ...rest } = {}) => {
+  if (!detectsMagic(S, e)) return null;
+  const send = { type: 'search', actor: e.id, mode: 'aura' };
+  return { id: 'aura', kind: 'send', label: 'Aura (Detect Magic)', ...rest, sub: `${lead}Magic action · see the aura and school of what bears magic, within 30 ft`, why: blocked(S, e, 'action') || (typeof dry === 'function' ? dry(send) : ''), send };
+};
 const dimHere = (S, e) => {
   if (S.settings?.sight !== 'light') return false;
   if (S.sight?.rule === 'light') return !!S.sight.light?.[under(S.map, e.pos)?.level]?.[cellCol(e.pos)];       // a player is sent which tiles are not Bright
@@ -265,9 +274,11 @@ export function rankExplore(S, e, { dm = false, mode = null, found = false, dry 
   } else list = [...head, ...base, search, ...tail];
   if (found) { const i = list.indexOf(search); if (i > 3) { list.splice(i, 1); list.splice(3, 0, search); } }
   list.splice(list.indexOf(search) + 1, 0, studied);
+  const aura = auraRow(S, e, dry, { lead: enc ? 'Action · ' : '' }), auraAt = aura ? row(aura) : null;       // the Magic action sits after Study (#1574)
+  if (auraAt) list.splice(list.indexOf(studied) + 1, 0, auraAt);
   if (!weary) list.push(...rests);
   // Study is the one action that finds a pit (#1550, DEBT T303 (2)): it is a tile where a player looks, beside Search. When Search is the fourth tile that makes five (the last spans both columns), and nothing leaves the grid.
-  return list.map((r, i) => ({ ...r, grid: i < 4 || r === studied }));
+  return list.map((r, i) => ({ ...r, grid: i < 4 || r === studied || r === auraAt }));
 }
 
 // ---------- what the martial classes added (#230, DEBT T19) ----------
@@ -358,7 +369,7 @@ export function attackRows(S, e, { mode = null } = {}) {
 }
 
 // The standard actions and the objects in reach, for the Move tab. `fly`: { aloft, alt, up, down } for a creature that can fly (the height its next move goes to, and the next one up and down).
-export function moveRows(S, e, { fly = null, mode = null } = {}) {
+export function moveRows(S, e, { fly = null, mode = null, dry = null } = {}) {
   const enc = S.encounter, nimble = !!e.features?.nimbleEscape, rows = [], row = (r) => ({ sub: '', why: '', armed: false, std: true, ...r });
   // "Fly…" (docs/specs/fly-swim-control.md, "Getting in"): the main road to the column of heights, for a creature with a Fly Speed; greyed with the reason when it cannot fly now.
   if (fly?.has) rows.push(row({ id: 'fly', kind: 'flyOpen', label: 'Fly\u2026', sub: fly.words ?? 'Pick a height, then a place', armed: mode?.kind === 'fly', time: null, std: false, why: fly.why ?? '' }));
@@ -378,6 +389,7 @@ export function moveRows(S, e, { fly = null, mode = null } = {}) {
   for (const d of drifters(S, e)) rows.push(row({ id: `drift:${d.id}`, kind: 'arm', label: `Move ${d.name}`, sub: `${d.feet} ft, away from you · tap the map`, chip: 'Move', time: null, std: false, drift: true, armed: !!mode && mode.kind === 'drift' && mode.effect === d.id, mode: driftMode(d) }));
   rows.push(hideRow(S, e, row));
   for (const how of ['search', 'study']) rows.push(row({ ...findRow(S, e, how), chip: CHIP.action, time: 'action' }));       // #1541
+  { const a = auraRow(S, e, dry); if (a) rows.push(row({ ...a, chip: CHIP.action, time: 'action' })); }       // #1574
   const sh = shieldRow(S, e, row);
   if (sh) rows.push(sh);
   for (const u of usesFor(S, e)) rows.push(row({ id: `use:${u.object}:${u.verb}`, kind: 'send', label: u.label, sub: u.name, chip: u.time === 'free' ? 'Free once a turn' : CHIP.action, time: u.time === 'free' ? 'free' : 'action', why: u.why,
@@ -690,7 +702,7 @@ export const offered = (r) => !r.why || !!r.armed || !!r.keep;
 // The rows of one group for `e`, every one (greyed ones too: `groupsFor` takes them out of a fight). `o`: { mode, fly, dm, found, comp: { attacks, features, move } (companions.js), inv (an `itemRows`) }.
 export function groupRows(S, e, id, { mode = null, fly = null, dm = false, found = false, comp = null, inv = null, dry = null, wallDry = null } = {}) {
   const cr = comp ?? { attacks: [], features: [], move: [] };
-  const std = (...ids) => moveRows(S, e, { fly, mode }).filter((r) => ids.includes(r.id));
+  const std = (...ids) => moveRows(S, e, { fly, mode, dry }).filter((r) => ids.includes(r.id));
   const bonusStd = (...ids) => bonusRows(S, e, { mode, fly }).rows.filter((r) => ids.includes(r.id));
   const items = () => inv ?? itemRows(S, e, { dm, mode });
   switch (id) {
@@ -698,7 +710,7 @@ export function groupRows(S, e, id, { mode = null, fly = null, dm = false, found
     case 'spells': return [...spellRows(S, e, { mode }), ...againRows(S, e, { mode })];       // #1011: "<Spell> again" (Call Lightning, Sunbeam, Heat Metal)
     case 'heal': return [...stabilizeRows(S, e), ...spellRows(S, e, { mode }).filter(healsRow), ...featureRows(S, e, { mode }).filter(healsRow), ...items().uses.filter(healsRow)];
     case 'move': { const h = holdRows(S, e); return [...moveRows(S, e, { fly, mode }).filter((r) => r.drift), ...std('fly'), ...h.escape, ...std('dash', 'disengage', 'leap', 'leap-jump', 'dive', 'surface', 'fly-up', 'fly-down', 'fly-to'), ...moveRows(S, e, { fly, mode }).filter((r) => r.pack), ...bonusStd('dash-bonus', 'disengage-bonus'), ...h.letGo]; }
-    case 'defend': return [...std('dodge', 'hide', 'search', 'study', 'shield'), ...bonusStd('hide-bonus')];
+    case 'defend': return [...std('dodge', 'hide', 'search', 'study', 'aura', 'shield'), ...bonusStd('hide-bonus')];
     case 'use': return [...moveRows(S, e, { fly }).filter((r) => r.id.startsWith('use:')), ...items().uses.filter((r) => !healsRow(r))];
     case 'features': return featureRows(S, e, { mode }).filter((r) => !healsRow(r));
     case 'companions': return [...cr.features, ...cr.move];

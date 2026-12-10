@@ -334,6 +334,7 @@ const ROLLING = new Set(['attack', 'hitWall', 'cast', 'again', 'act', 'check', '
 const autoMonsters = () => prefs.get('hextable.diceMonsters') !== false;       // per device, on unless turned off
 const autoMine = () => prefs.get('hextable.diceAutoMine') === true;
 function rollsDice(a) {
+  if (a.type === 'search' && a.mode === 'aura') return false;       // the Magic action of a Detect Magic rolls nothing (#1574)
   if (ROLLING.has(a.type)) return true;
   if (a.type === 'feature') return /\d+d\d+/.test(JSON.stringify(S.entities[a.actor]?.feats?.find((f) => f.id === a.feature)?.action?.effects ?? ''));
   if (a.type !== 'use') return false;
@@ -358,7 +359,7 @@ function preview(e, a) {
   else if (a.type === 'cast') { const sp = SPELLS[a.spell]; what = sp?.name ?? 'Spell'; if (/spell attack/.test(sp?.long ?? '')) dice.push(20); from(sp?.heal ? sp.heal.dice : sp?.short); sub = sp?.long ?? ''; }
   else if (a.type === 'feature') { const f = e.feats?.find((y) => y.id === a.feature); what = f?.name ?? 'Feature'; from(JSON.stringify(f?.action?.effects ?? '')); sub = f?.text ?? ''; }
   else if (a.type === 'secondWind') { what = 'Second Wind'; dice.push(10); sub = `heal 1d10+${e.level}`; }
-  else { dice.push(20); what = a.type === 'check' ? `${(a.skill ?? a.ability ?? '').replace(/-/g, ' ')} check` : a.type === 'search' ? (a.mode === 'study' ? 'Study' : 'Search') : a.type === 'hide' ? 'Hide' : 'Check'; }
+  else { dice.push(20); what = a.type === 'check' ? `${(a.skill ?? a.ability ?? '').replace(/-/g, ' ')} check` : a.type === 'search' ? (a.mode === 'study' ? 'Study' : a.mode === 'aura' ? 'Aura' : 'Search') : a.type === 'hide' ? 'Hide' : 'Check'; }
   if (!dice.length) dice.push(20);
   return { dice: dice.slice(0, MAX_DICE), what, sub };
 }
