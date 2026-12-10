@@ -73,23 +73,36 @@ function dieSize(e, size) {
 
 // A Long Rest says who got nothing from it, and why (#1386). SRD "Long Rest": "To start a Long Rest, you must have at least 1 Hit Point"; "Stabilizing a Character": "A Stable
 // creature that isn't healed regains 1 Hit Point after 1d4 hours." So a creature that began the rest at 0 Hit Points ends it on 1 (Stable all the while, or made Stable or woken
-// by the Death Saving Throws it rolled as the hours passed) with nothing else back, and before this the only word of it was "regains 1 Hit Points". The rule is kept; it is said.
+// by the Death Saving Throws it rolled as the hours passed) with nothing else back. The 1d4 hours are rolled for each Stable creature on the table's dice (`rest`, #1624) and said:
+// "after 3 hours". The rule is kept; it is said.
 // One `manual` note for the party's own, which every player is sent and the client writes in the log, and which makes the card in the DM's to-do tray (todo.js `noteManual`): it
 // names no creature as its actor, since nothing of theirs waits for the DM. A creature that is not the party's (the DM's rest of `ids`) is said to the DM alone (`partial`): the
-// party may not know of it. The dead are not named (their deaths were told), and one still dying has its own note.
+// party may not know of it. The dead are not named (their deaths were told). A creature still dying at the end (one the engine rolled no saves for: not the party's) is in the
+// same note, which has one shape for all three: who, what each got, what the DM may do (#1624, DEBT T277 (4)).
+// What the rules leave to the DM is said in words and not done: the Stable creature's own Long Rest, begun when it woke, would finish N hours after the others', but the one clock
+// moves a whole eight hours for a rest the DM calls (`rest` with `ids`), and a Long Rest is never moved for the others.
 const listed = (names) => (names.length < 3 ? names.join(' and ') : `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`);
+const hours = (n) => `${n} hour${n === 1 ? '' : 's'}`;
 function unrested(missed, ev) {
   for (const party of [true, false]) {
     const mine = missed.filter((m) => (m.e.side === 'party') === party);
     if (!mine.length) continue;
-    const names = mine.map((m) => m.e.name), one = mine.length === 1;
-    const stable = mine.filter((m) => m.how === 'stable'), woke = mine.filter((m) => m.how === 'woke');
-    const how = [
-      ...(stable.length ? [`${listed(stable.map((m) => m.e.name))} ${stable.length === 1 ? 'was' : 'were'} Stable and regained 1 Hit Point, as a Stable creature does after 1d4 hours`] : []),
-      ...(woke.length ? [`${listed(woke.map((m) => m.e.name))} came round on a Death Saving Throw of 20, with 1 Hit Point`] : []),
+    const stable = mine.filter((m) => m.how === 'stable'), woke = mine.filter((m) => m.how === 'woke'), dying = mine.filter((m) => m.how === 'dying');
+    const names = (l) => listed(l.map((m) => m.e.name)), it = (l) => (l.length === 1 ? 'it' : 'them'), has = (l) => (l.length === 1 ? 'has' : 'have');
+    const up = [...stable, ...woke];
+    const got = [
+      ...(stable.length ? [`${listed(stable.map((m) => `${m.e.name} was Stable and regained 1 Hit Point after ${hours(m.hours)}`))} (a Stable creature that isn't healed does after 1d4 hours, rolled for each)`] : []),
+      ...(woke.length ? [`${names(woke)} came round on a Death Saving Throw of 20, with 1 Hit Point`] : []),
+      ...(dying.length ? [`${names(dying)} ${dying.length === 1 ? 'is' : 'are'} still dying at 0 Hit Points: no Death Saving Throws were rolled for ${it(dying)} through the eight hours`] : []),
+    ];
+    const may = [
+      ...(up.length ? [`${up.length === 1 ? 'It has' : 'They have'} no other Hit Points, spell slots, features or Hit Point Dice back.`] : []),
+      ...(up.length ? [`The DM may call another Long Rest for ${it(up)} now that ${it(up) === 'it' ? 'it has' : 'they have'} a Hit Point.`] : []),
+      ...(stable.length ? [`A Long Rest begun when ${stable.length === 1 ? 'it' : 'each'} woke would finish after the others': ${listed(stable.map((m) => `${m.e.name}'s ${hours(m.hours)} after`))}. The engine's one clock moves a whole 8 hours for a Long Rest the DM calls, so the DM keeps that difference by hand.`] : []),
+      ...(dying.length ? [`The DM settles ${dying.length === 1 ? 'its' : 'their'} Death Saving Throws; a Long Rest can be called for ${it(dying)} once ${it(dying) === 'it' ? 'it has' : 'they have'} a Hit Point.`] : []),
     ];
     ev.push({ type: 'manual', actor: null, name: 'Long Rest', ...(party ? {} : { partial: true }),
-      text: `${listed(names)} began this Long Rest at 0 Hit Points and got none of its benefits: a creature needs at least 1 Hit Point to start a Long Rest. ${how.join('; ')}. ${one ? 'It has' : 'They have'} no other Hit Points, spell slots, features or Hit Point Dice back. The DM may call another Long Rest for ${one ? 'it' : 'them'} now that ${one ? 'it has' : 'they have'} a Hit Point.` });
+      text: `${names(mine)} began this Long Rest at 0 Hit Points and got none of its benefits: a creature needs at least 1 Hit Point to start a Long Rest. ${got.join('; ')}. ${may.join(' ')}` });
   }
 }
 
@@ -114,8 +127,8 @@ export const handlers = {
     for (const e of who) {
       if (!wasUp.has(e.id)) {                                              // it began the rest at 0 Hit Points: the saves are all it got
         if (e.hp > 0) { missed.push({ e, how: 'woke' }); continue; }       // woke on a 20 (1 Hit Point) during them: not rested
-        if (e.cond.stable) { heal(s, e, 1, ev); missed.push({ e, how: 'stable' }); }   // a Stable creature regains 1 HP after 1d4 hours
-        else ev.push({ type: 'manual', actor: e.id, name: 'Long Rest', text: `${e.name} is dying at 0 Hit Points and can't take a Long Rest. The DM settles its Death Saving Throws.` });
+        if (e.cond.stable) { const h = roll(s, '1d4').total; heal(s, e, 1, ev); missed.push({ e, how: 'stable', hours: h }); }   // a Stable creature regains 1 HP after 1d4 hours, on the table's dice; at most 4 of the 8
+        else missed.push({ e, how: 'dying' });
         continue;
       }
       rested.add(e.id);

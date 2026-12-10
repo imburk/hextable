@@ -160,6 +160,18 @@
   },
   {
     "when": [
+      "packages/rules/src/engine/rests.js"
+    ],
+    "tests": [
+      "packages/rules/test/rest-at-zero.test.js",
+      "packages/rules/test/rest-events.test.js",
+      "packages/server/test/twin-worlds.test.js"
+    ],
+    "smoke": [],
+    "why": "a Long Rest's note for those at 0 Hit Points pins the 1d4 hours, its one wording, and who a player may be told of (the twin)"
+  },
+  {
+    "when": [
       "packages/rules/src/effects.js",
       "packages/rules/src/content/schema.js",
       "packages/rules/src/content/dryrun.js",

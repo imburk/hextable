@@ -1222,8 +1222,8 @@ which requires a successful DC 10 Wisdom (Medicine) check ... A Stable creature 
   is rolled, so a death's `diedAt` (Revivify) is the moment of the failed save, then put back; the handler then moves it by the whole time.
   **Nobody dies silently**: the rolls and the `died` result are in the events, and `advanceTime` is the DM's own action. The DM who does not
   want the dice rolled stabilises or heals the creature first (below) or does not let the time pass.
-- **After the saves.** A creature that died is out of the rest (dead: `who` drops it). One made Stable at a Long Rest regains 1 Hit Point as before
-  (the Long Rest is longer than 1d4 hours); at an `advanceTime` or a Short Rest it stays Stable at 0, and the 1 Hit Point after 1d4 hours is still
+- **After the saves.** A creature that died is out of the rest (dead: `who` drops it). One made Stable at a Long Rest regains 1 Hit Point (the Long Rest is longer than the 1d4 hours); `rest` rolls the 1d4 on the table's dice for each Stable creature
+  and says it in the note ("after 3 hours"; #1624, DEBT T277); at an `advanceTime` or a Short Rest it stays Stable at 0, and the 1 Hit Point after 1d4 hours is still
   only across a Long Rest (W10's remainder: a Stable creature's 1d4 hours is not tracked on the clock). One that rolled a 20 is up with 1 Hit Point and rests as any
   creature does (not in the Short Rest it was dying through: its Hit Point Dice were not available when the rest began). A creature still dying
   after fewer than five rounds (a pass of under half a minute) keeps its counts, and a Long Rest or Short Rest still says it cannot rest.
@@ -1243,7 +1243,7 @@ which requires a successful DC 10 Wisdom (Medicine) check ... A Stable creature 
 - **The play note of 15 November** ("during the exploration phase you can stabilize your team mates") was checked. Spare the Dying (15 feet and
   growing with level) and healing spells (Cure Wounds) already worked on a creature at 0 Hit Points outside a fight, with no fight needed
   (tested here); what was missing was the Medicine check, now `stabilize`, and the saves themselves.
-- **Not built:** the 1d4 hours a Stable creature waits before it regains 1 Hit Point (only across a Long Rest, as before); a Help action in general
+- **Not built:** the 1d4 hours a Stable creature waits before it regains 1 Hit Point, outside a Long Rest (inside one they are rolled and said, #1624; the creature's own Long Rest, which would finish those hours after the others', is left to the DM in words, as the one clock moves eight hours for any Long Rest called); a Help action in general
   (Advantage to an ally's check or attack: `stabilize` is its Medicine use only); the client's button for `stabilize` (the client lane); travel
   between places moves no clock, so it rolls nothing.
 
