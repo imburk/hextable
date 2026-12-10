@@ -205,11 +205,76 @@ test("ends.after is allowed on a condition step of a creature's action, alone or
   assert.ok(lintEntry("spells", spell, { strict: false }).some((m) => /ends\.after/.test(m)), "not in a spell that lasts");
 });
 
-test("a condition held while a timed one lasts: only a follower that ends on damage itself (the Sting), not the Chuul's Paralyzed, whose Poisoned the clock holds apart from the action's effect", () => {
+test("a condition held while a timed one lasts: the Sting's Unconscious (ends on damage itself) and, since #1617, the Chuul's Paralyzed (whose Poisoned the clock holds apart from the action's effect)", () => {
   const timed = { condition: "poisoned", ends: { after: "1 hour" } };
   assert.deepEqual(lint([{ ...SAVE, onFail: [timed, { condition: "unconscious", whileCond: "poisoned", ends: { on: "damaged" } }] }]), []);
-  const chuul = structuredClone(CONTENT.monsters.chuul), a = chuul.actions.find((x) => x.id === "paralyzing-tentacles");
-  a.effects[0].onFail[0].ends.after = "1 minute";
-  assert.ok(lintEntry("monsters", chuul, { strict: false }).some((m) => /whileCond/.test(m)), "the Chuul's Paralyzed cannot follow it yet (DEBT T348)");
-  assert.ok(CONTENT.monsters.chuul.actions.find((x) => x.id === "paralyzing-tentacles").effects[0].onFail.some((x) => x.manual), "so the Chuul's minute is still the DM's");
+  assert.deepEqual(lint([{ ...SAVE, onFail: [timed, { condition: "paralyzed", whileCond: "poisoned" }] }]), [], "a follower with no ending of its own may follow a timed condition");
+  assert.deepEqual(lint([{ ...SAVE, onFail: [{ condition: "poisoned", ends: { after: "1 minute", on: "save", save: "con", at: "turnEnd" } }, { condition: "paralyzed", whileCond: "poisoned" }] }]), [], "a timed condition with a repeated save");
+  const bad = (effects) => lint(effects).filter((m) => /whileCond/.test(m));
+  assert.ok(bad([{ ...SAVE, onFail: [{ condition: "paralyzed", whileCond: "poisoned" }, timed] }]).length, "still after the step that puts it on");
+  assert.ok(bad([{ ...SAVE, onFail: [timed, { condition: "paralyzed", whileCond: "poisoned", ends: { after: "1 minute" } }] }]).length, "and no length of its own");
+  assert.ok(bad([{ ...SAVE, onFail: [{ condition: "poisoned" }, { condition: "paralyzed", whileCond: "poisoned" }] }]).length, "a condition with no ending at all is still no ending");
+});
+
+// ---------- the Chuul's minute (#1617, DEBT T348) ----------
+// "The target has the Poisoned condition and repeats the save at the end of each of its turns, ending the effect on itself on a success. After 1 minute, it succeeds automatically. While Poisoned, the target has the Paralyzed condition."
+
+const kidOf = (s, id) => effectsOf(s).filter((x) => x.kid && x.parts.some((p) => p.target === id && !p.ended));
+const rounds = (s, n) => { const to = s.encounter.round + n; for (let i = 0; i < 6000 && s.encounter && s.encounter.round < to; i++) ok(apply(s, { type: "endTurn", actor: current(s) }, DM)); assert.equal(s.encounter.round, to); };
+
+test("Chuul: the Poisoned lasts 1 minute with its repeated save, the Paralyzed is held by the same effect, and nothing is left to the DM", () => {
+  const def = CONTENT.monsters.chuul, onFail = def.actions.find((x) => x.id === "paralyzing-tentacles").effects[0].onFail;
+  assert.deepEqual(lintEntry("monsters", def, { strict: false }), []);
+  assert.deepEqual(onFail[0].ends, { on: "save", save: "con", at: "turnEnd", after: "1 minute" });
+  assert.ok(!JSON.stringify(def.actions).includes('"manual"'), "no manual line");
+  const { s, m, w } = field("chuul");
+  w.saveBonus = { con: -100 };
+  const r = tentacles(s, m, w);
+  const [k, ...more] = kidOf(s, w.id);
+  assert.equal(more.length, 0, "one effect holds all of it");
+  assert.equal(k.lasts, "1 minute");
+  assert.equal(w.cond.poisoned.effect, k.id);
+  assert.equal(w.cond.paralyzed.effect, k.id);
+  assert.deepEqual(k.parts.filter((p) => !p.ended).map((p) => [p.cond, p.whileCond ?? null]).sort(), [["paralyzed", "poisoned"], ["poisoned", null]]);
+  assert.ok(!r.events.some((e) => e.type === "manual" && /Chuul|minute|Poisoned|Paralyzed/i.test(e.text) && !/Sense Magic/.test(e.text)), "no word to the DM");
+});
+
+test("Chuul: after 1 minute of rounds the Poisoned and the Paralyzed are gone together; before it they are not", () => {
+  const { s, m, w } = field("chuul");
+  w.saveBonus = { con: -100 };
+  tentacles(s, m, w);
+  rounds(s, 9);
+  assert.ok(w.cond.poisoned && w.cond.paralyzed, "still held after 9 rounds");
+  rounds(s, 1);
+  assert.ok(w.cond.poisoned && w.cond.paralyzed, "and until the Chuul's own turn comes round again, 10 rounds on");
+  turnOf(s, m.id);
+  assert.ok(!w.cond.poisoned && !w.cond.paralyzed, "a minute is up: both are gone");
+  assert.equal(kidOf(s, w.id).length, 0);
+  assert.equal(held(s, w.id, "poisoned").length, 0);
+});
+
+test("Chuul: out of a fight the minute is world time, and both go with it", () => {
+  const { s, m, w } = field("chuul");
+  w.saveBonus = { con: -100 };
+  tentacles(s, m, w);
+  ok(apply(s, { type: "endEncounter" }, DM));
+  assert.ok(w.cond.poisoned && w.cond.paralyzed, "the fight ending leaves them");
+  ok(apply(s, { type: "advanceTime", minutes: 2 }, DM));
+  assert.ok(!w.cond.poisoned && !w.cond.paralyzed, "the minute is up");
+});
+
+test("Chuul: a second poisoning by another action while the first holds is a second effect, and the Paralyzed of each goes with its own Poisoned", () => {
+  const { s, m, w } = field("chuul");
+  w.saveBonus = { con: -100 };
+  tentacles(s, m, w);
+  endOwnTurn(s, w);
+  assert.ok(w.cond.poisoned, "a failed repeat keeps them");
+  tentacles(s, m, w);
+  const ks = kidOf(s, w.id);
+  assert.equal(ks.length, 2, "one effect for each run of the action");
+  assert.deepEqual(ks.map((k) => k.parts.filter((p) => p.whileCond).length), [1, 1], "each holds its own Paralyzed");
+  w.saveBonus = { con: 100 };
+  endOwnTurn(s, w);
+  assert.ok(!w.cond.poisoned && !w.cond.paralyzed, "a made save ends them all");
+  assert.equal(kidOf(s, w.id).length, 0);
 });

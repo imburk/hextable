@@ -657,11 +657,21 @@ const marginOf = (step, sv, dc) => ((step.onFail ?? []).some((x) => x && (x.fail
 // `whileCond` (#1557, #1566, #1571): a step held only while the creature has a condition "by this spell" is laid when this effect holds the condition on the creature: its own live part for it. A condition refused (immune, a ward) or never put on
 // has no part, so nothing is laid; a condition the creature already had from another holder (Web, the DM) is given the effect as a second holder (rolls.js `alsoHeld`), so it has a part and the step is laid; `cond[c].effect` names the first holder only.
 // Where the cast made no lasting effect to hold a part (`f.src.fx` is not one), the creature's having the condition is all there is to ask.
+// The timed effect of this action that holds condition `c` on `t` with a part still live (engine/rolls.js `timedKid`), or null. A step held while that condition lasts (`whileCond`) is held by the same effect, so that it ends with
+// the part it follows, whoever else holds the condition. The frame remembers its own (`f.kids`); a step in a list inside the one that put the condition on is in a frame that does not, and finds it by what the effect is: timed,
+// of this action's name, with this actor as its source (the latest, as a second run of the action on the creature makes a new one).
+export function whileKid(s, t, f, c) {
+  const live = (x) => !!x?.kid && x.parts.some((p) => p.target === t.id && p.cond === c && !p.ended);
+  for (const id of Object.values(f.kids ?? {})) { const x = effectsOf(s).find((y) => y.id === id); if (live(x)) return x; }
+  return effectsOf(s).findLast((x) => x.timed && x.name === f.src.name && x.source === (f.actor ?? null) && live(x)) ?? null;
+}
 function laidWhile(s, t, step, f) {
   if (step.whileCond === undefined) return true;
   const fx = f.src.fx ? effectsOf(s).find((x) => x.id === f.src.fx) : null;
   if (!fx) return !!t.cond[step.whileCond];
   if (fx.parts.some((p) => p.target === t.id && p.cond === step.whileCond && !p.ended)) return true;
+  // The condition it follows is put on with an ending of a length (`ends.after`, #1617: the Chuul's Poisoned for 1 minute): the clock holds that part in an effect of its own (`timedKid`), not in the action's.
+  if (whileKid(s, t, f, step.whileCond)) return true;
   // A creature's action whose own condition step names no ending the engine keeps (a Poisoned "for 1 hour": the DM takes it off) has no part for it, and the step that ends on damage (the Pseudodragon's and the Homunculus's Unconscious, #1605)
   // is held to the condition the creature has: it goes when the DM takes that off (`letGo`). A condition refused or never put on is not had, so nothing is laid; a part of this effect for it that has ended means it went, so nothing is laid then either.
   return step.ends?.on === 'damaged' && !fx.parts.some((p) => p.target === t.id && p.cond === step.whileCond) && !!t.cond[step.whileCond];
@@ -851,7 +861,7 @@ function exec(s, ev, kit, f, step, at) {
     // Is the save against magic (Magic Resistance)? A spell's steps say so (`src.spell`, `src.magic`, or the lasting effect or zone they belong to); a thing on the map that no spell made (a trap, a lever) says it is not;
     // a creature's own action or a feature does not say, so it stays unknown and the DM is told (rolls.js `savingThrow`).
     const magical = f.src.magic ?? (f.src.spell || (f.src.fx && effectsOf(s).find((x) => x.id === f.src.fx)?.spell) ? true : f.src.object !== undefined ? false : undefined);
-    let { used, ...sv } = kit.savingThrow(s, t, step.save, dc, null, f.src.origin ?? e, f.src.heightened === t.id ? 'Heightened Spell' : typeDis, adv, ev, about, magical, e);      // cover is judged from where the effect starts; `e` made it (for a point: rolls.js `knownCover`)
+    let { used, ...sv } = kit.savingThrow(s, t, step.save, dc, null, f.src.origin ?? e, f.src.heightened === t.id ? 'Heightened Spell' : typeDis, adv, ev, about, magical, e, step.sleep ?? null);      // cover is judged from where the effect starts; `e` made it (for a point: rolls.js `knownCover`)
     let saved = { type: 'save', id: t.id, abil: step.save, dc, ...sv, ...byOf(f), ...srcOf(s, f.actor, f.src?.fx) };
     ev.push(saved);
     useUp(s, ev, used ?? []);                                            // a single-use modifier the save took ends now, after it

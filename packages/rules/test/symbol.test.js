@@ -333,3 +333,55 @@ test("Dispel Magic at a hidden glyph: a player is told what is told for an id th
   assert.equal(s.entities.cleric.slots[7], 1, "nothing spent");
   assert.ok(fxOf(s), "still there");
 });
+
+// ---------- Symbol of Sleep wakes (#1617, DEBT T357) ----------
+// "A creature awakens if it takes damage or if someone takes an action to shake it awake." (SRD, Symbol: Sleep). The Unconscious is held by the creature's own child effect of 10 minutes, with an ending on damage and on a shake
+// (as the Sleep spell's Unconscious has); until #1617 it had no ending but the clock, and the DM was told to wake it.
+
+// The sleep symbol has gone off: the fighter, wizard and rogue are Unconscious in their own child effects. The cleric (who is awake, outside the Sphere's save by a Wisdom of 30) stands beside the fighter.
+function asleep() {
+  const s = field();
+  ok(cast(s, "sleep"));
+  const go = ok(walk(s, "fighter", -6));
+  for (const id of ["fighter", "rogue", "wizard"]) assert.ok(s.entities[id].cond.unconscious, `${id} sleeps`);
+  return { s, go };
+}
+const sleeper = (s, id) => kids(s, id).find((k) => k.parts.some((p) => p.cond === "unconscious"));
+
+test("Symbol of Sleep: the Unconscious carries an ending on damage and on a shake, in the child effect of 10 minutes, and no line is left to the DM", () => {
+  const { s, go } = asleep();
+  const k = sleeper(s, "fighter"), p = k.parts.find((x) => x.cond === "unconscious");
+  assert.equal(k.lasts, "10 minutes");
+  assert.deepEqual(p.ends, { on: "damaged", shake: true });
+  assert.ok(!go.events.some((e) => e.type === "manual" && /wakes if it takes damage|shake/.test(e.text)), "the DM is not told to wake it");
+  assert.ok(!JSON.stringify(SPELLS.symbol.def).includes("Sleep's waking"), "nor does the entry say it is the DM's");
+});
+
+test("Symbol of Sleep: damage wakes the sleeper and only that one; its child effect goes with it", () => {
+  const { s } = asleep();
+  ok(apply(s, { type: "harm", actor: "fighter", amount: 3, dtype: "slashing" }, DM));
+  assert.ok(!s.entities.fighter.cond.unconscious, "the fighter is awake");
+  assert.equal(sleeper(s, "fighter"), undefined, "its effect is gone");
+  assert.ok(s.entities.rogue.cond.unconscious && s.entities.wizard.cond.unconscious, "the others sleep on");
+});
+
+test("Symbol of Sleep: a creature beside the sleeper takes an action to shake it awake; one far from it cannot", () => {
+  const { s } = asleep();
+  ok(apply(s, { type: "place", actor: "cleric", to: { q: -5, r: 0 } }, DM));      // beside the fighter at (-6,0), outside the area's trigger (it has already gone off)
+  s.entities.cleric.abil.wis = 30;
+  bad(s, { type: "use", actor: "cleric", shake: "rogue" }, /5 feet|within|reach|close/i);
+  assert.ok(s.entities.rogue.cond.unconscious, "refused: it is too far");
+  const r = ok(apply(s, { type: "use", actor: "cleric", shake: "fighter" }, DM));
+  assert.ok(r.ok);
+  assert.ok(!s.entities.fighter.cond.unconscious, "the fighter is awake");
+  assert.equal(sleeper(s, "fighter"), undefined);
+  assert.ok(s.entities.wizard.cond.unconscious, "the wizard sleeps on");
+});
+
+test("Symbol of Sleep: left alone the sleeper wakes after the 10 minutes, and not before", () => {
+  const { s } = asleep();
+  minutes(s, 9);
+  assert.ok(s.entities.fighter.cond.unconscious, "still asleep after 9 minutes");
+  minutes(s, 1);
+  for (const id of ["fighter", "rogue", "wizard"]) assert.ok(!s.entities[id].cond.unconscious, `${id} wakes`);
+});
