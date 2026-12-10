@@ -505,6 +505,61 @@ const sunburst = (state) => twin({
 test("sunburst: a creature in a region the party has not explored, blinded by it with a timed end of its own, changes nothing a player is sent", () => { sunburst("alive"); });
 test("sunburst: a dead creature in a region the party has not explored, in the area, changes nothing a player is sent", () => { sunburst("dead"); });
 
+// ---- a creature's timed condition (#1610, DEBT T350): a Pseudodragon stings a party creature, and the Poisoned (an hour of the world's clock, by a `kid` effect of its own, rolls.js `timedKid`) and the Unconscious held to it are laid;
+// then the DM hides it again (`reveal`: a creature that acts is revealed, by design, so it is the state after the sting that the players must not be able to tell from one with no stinger). The sting is made in the hidden world's
+// `hide`, through `apply` (nothing of it is sent), and the world is synced; the Poisoned and the hit points it cost are the party's to see in both worlds, so the plain world is the same sting by a creature that is then gone from play. The hidden Pseudodragon is alive or dead. The effect lasts an hour, so the clock is moved past it: its end must say no more. ----
+const DMROLE = { role: "dm", userId: "dm" };
+const run = (w, a) => { const r = apply(w.state, a, DMROLE); assert.ok(r.ok, r.error); return r; };
+// The two worlds make the stinger with another name and, in the plain one, another id (what it left in the state is renamed: the counter's ids come in one order, DEBT T11), so that a name or an id sent anywhere shows.
+const renamed = (w, from, to) => {
+  const swap = (v) => JSON.parse(JSON.stringify(v).replaceAll(`"${from}"`, `"${to}"`));
+  w.state.effects = swap(w.state.effects);
+  for (const e of Object.values(w.state.entities)) e.cond = swap(e.cond);
+};
+const stung = (w, name) => {
+  const id = run(w, { type: "spawn", monster: "pseudodragon", at: { q: 1, r: 0 }, name }).events.find((e) => e.type === "spawned").id;
+  Object.assign(w.state.entities[id], { hp: 900, maxHp: 900 });
+  run(w, { type: "startEncounter", center: { q: 0, r: 0 }, radius: 8 });
+  for (let i = 0; i < 30 && current(w.state) !== id; i++) run(w, { type: "endTurn", actor: current(w.state) });
+  run(w, { type: "act", actor: id, action: "sting", target: "fighter" });
+  run(w, { type: "endEncounter" });
+  return id;
+};
+const stinger = (state) => twin({
+  players: ["Pat"],
+  setup(w) {
+    const s = w.state;
+    for (const id of Object.keys(s.entities)) if (s.entities[id].side !== "party") delete s.entities[id];
+    for (const k of Object.keys(s.map.levels[0].tiles)) s.map.levels[0].tiles[k] = { t: "grass" };
+    w.must({ type: "setting", key: "autoEngage", value: false });
+    for (const [id, q, r] of [["fighter", 0, 0], ["rogue", -6, 1], ["cleric", -6, 2], ["wizard", -6, 3]]) w.must({ type: "place", actor: id, to: { q, r } });
+    Object.assign(s.entities.fighter, { owner: w.ids.Pat, ownerName: "Pat", hp: 900, maxHp: 900, saveBonus: { con: -100 } });
+  },
+  steps: [
+    (w) => {                                                     // in the world with the creature: the condition really is laid, with a timed effect of its own, so the twin is not vacuous
+      if (!w.lurker) return;
+      const f = w.state.entities.fighter;
+      assert.ok(f.cond.poisoned && f.cond.unconscious, "the Sting laid the Poisoned and the Unconscious");
+      assert.ok(w.state.effects.some((x) => x.kid && x.timed && x.lasts === "1 hour" && x.parts.some((p) => p.target === "fighter" && p.cond === "poisoned")), "by an effect of its own");
+      assert.ok(unknown(w.state, w.state.entities[w.lurker]), "the party does not know of it");
+      const g = w.state.entities[w.lurker];
+      if (state === "dead") Object.assign(g, { hp: 0, dead: true });
+    },
+    { by: "Pat", act: { type: "check", actor: "fighter", skill: "athletics" }, allowError: true },
+    { by: "dm", act: { type: "advanceTime", minutes: 30 } },
+    (w) => { if (w.lurker) assert.ok(w.state.entities.fighter.cond.poisoned, "half an hour on, still Poisoned"); },
+    { by: "dm", act: { type: "advanceTime", minutes: 31 } },
+    (w) => { assert.ok(!w.state.entities.fighter.cond.poisoned && !w.state.entities.fighter.cond.unconscious, "an hour on, the Poisoned and the Unconscious are gone"); },
+    { by: "Pat", send: { type: "sync" } },
+  ],
+}, {
+  hide: (w) => { const id = stung(w, "Lurker"); w.lurker = id; run(w, { type: "reveal", actor: id, hidden: true }); },
+  plain: (w) => { const id = stung(w, "Sprite"); delete w.state.entities[id]; renamed(w, id, "m77"); },      // the same sting by a creature that is then gone: what the players are sent of the hour must not depend on who is left
+});
+test("a hidden creature's timed condition (twin): a Pseudodragon the party does not know of stung a party creature, and what the players are sent is the same with it alive or dead afterwards", () => {
+  for (const state of ["alive", "dead"]) stinger(state);
+});
+
 // ---- Conjure Celestial (#1194, W69 (4)): `zone.seen` applies as the zone appears: a creature the caster cannot see in the Cylinder is not caught, revealed or named ----
 const celestial = (state) => twin({
   players: ["Pat"],
