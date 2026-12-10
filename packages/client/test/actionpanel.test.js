@@ -1166,3 +1166,41 @@ test('items: a Light scroll is an armed row while an object is in reach and send
   assert.equal(row().why, '', 'armed, not greyed');
   assert.deepEqual(row().send, { type: 'use', actor: 'wizard', item: 'sc', which: 0 });
 });
+
+// ---------- the Aura row beside Search and Study (#1574, DEBT T321) ----------
+test('Aura: a row only while the creature runs Detect Magic, in Explore, Move and Defend, with the engine\'s own refusal as its reason', () => {
+  const s = newGame(7), e = s.entities.wizard;
+  Object.assign(e, { slots: { 1: 4 }, slotsMax: { 1: 4 } }); e.spells.push('detect-magic');
+  for (const rows of [rankExplore(s, e), moveRows(s, e), groupRows(s, e, 'defend')]) assert.ok(!ids(rows).includes('aura'), 'no row without the spell running');
+  const dry = (a) => { const r = apply(structuredClone(s), a, DM); return r.ok ? '' : r.error; };
+  ok(apply(s, { type: 'cast', actor: e.id, spell: 'detect-magic', slot: 1 }, DM));
+  const rows = rankExplore(s, e, { dry }), list = ids(rows);
+  assert.equal(list.indexOf('aura'), list.indexOf('study') + 1, `Aura follows Study: ${list}`);
+  const aura = rows.find((r) => r.id === 'aura');
+  assert.deepEqual(aura.send, { type: 'search', actor: e.id, mode: 'aura' });
+  assert.equal(aura.label, 'Aura (Detect Magic)'); assert.equal(aura.kind, 'send');
+  assert.equal(aura.why, dry(aura.send), 'the reason is the engine\'s own words');
+  // A ring of protection in a pile beside it: the aura is allowed, and the engine takes the row's action.
+  const lvl = e.pos.level ?? s.map.levels[0].id;
+  s.map.objects = [...(s.map.objects ?? []), { id: 'cache', def: 'pile', level: lvl, at: { q: e.pos.q + 1, r: e.pos.r }, state: 'lying', contents: [{ id: 'cache1', item: 'ring-of-protection' }] }];
+  const live = rankExplore(s, e, { dry }).find((r) => r.id === 'aura');
+  assert.equal(live.why, '', `allowed once there is magic to see: ${live.why}`);
+  assert.equal(rankExplore(s, e).find((r) => r.id === 'aura').why, '', 'with no dry the row is open for the table to decide');
+  assert.equal(ids(moveRows(s, e)).includes('aura'), true); assert.ok(ids(groupRows(s, e, 'defend', { dry })).includes('aura'));
+  const r = ok(apply(s, live.send, DM));
+  assert.ok(r.events.some((x) => (x.type === 'privateNote' || x.type === 'manual') && /Ring of Protection/.test(x.text)), JSON.stringify(r.events));       // a creature nobody owns is read to the DM; a player's is told by privateNote (detect-magic.test.js)
+  assert.ok(!r.events.some((x) => x.type === 'check'), 'it rolls nothing');
+});
+
+test('Aura: in a fight it is a chip and an action, greyed as Search is once the action is spent', () => {
+  const s = newGame(7), e0 = s.entities.wizard;
+  Object.assign(e0, { slots: { 1: 4 }, slotsMax: { 1: 4 } }); e0.spells.push('detect-magic');
+  ok(apply(s, { type: 'cast', actor: e0.id, spell: 'detect-magic', slot: 1 }, DM));
+  const e = inFightAs(s, 'wizard');
+  const aura = moveRows(s, e).find((r) => r.id === 'aura');
+  assert.equal(aura.chip, 'Action'); assert.equal(aura.time, 'action');
+  assert.match(rankExplore(s, e).find((r) => r.id === 'aura').sub, /^Action · /);
+  ok(apply(s, { type: 'dash', actor: e.id }, DM));
+  assert.equal(moveRows(s, e).find((r) => r.id === 'aura').why, moveRows(s, e).find((r) => r.id === 'search').why);
+  assert.match(groupRows(s, e, 'defend').find((r) => r.id === 'aura').why, /already used an action/);
+});

@@ -478,7 +478,58 @@ async function knockItem(browser, url, label, opts) {
   });
 }
 
+// The Aura row (#1574, DEBT T321): a wizard casts Detect Magic beside a creature with a Ring of Protection, the row appears beside Search and Study, a tap on it sends the Magic action (no die), and the reading is in the log.
+async function auraRow(browser, url, label, opts) {
+  await scenario(label, async (run) => {
+    const touch = !!opts.hasTouch;
+    const ctx = await browser.newContext(opts);
+    try {
+      const page = await ctx.newPage();
+      run.watch(page);
+      await run.do('a wizard (Ria) with Detect Magic cast, a fighter beside her carrying a Ring of Protection', async () => {
+        await open(page, url); await playSolo(page);
+        await page.evaluate(async () => {
+          const D = await import('./shared/derive.js'), h = window.hextable;
+          const rec = D.derive({ name: 'Ria', class: 'wizard', level: 3, abilities: { str: 8, dex: 14, con: 14, int: 17, wis: 12, cha: 10 }, skills: ['arcana', 'history'], spells: ['detect-magic'] }).record;
+          h.act({ type: 'addCharacter', record: rec, at: { q: -4, r: 3, z: 0 } });
+        });
+        await wait(page, () => Object.values(window.hextable.state.entities).some((e) => e.name === 'Ria'));
+        await page.evaluate(() => window.hextable.act({ type: 'give', actor: 'fighter', item: 'ring-of-protection' }));       // a creature beside her wears the magic: a party creature is one the party knows of
+        await wait(page, () => window.hextable.state.timeline.some((e) => e.type === 'gear' && e.pack === 'ring-of-protection'));
+        await closeMenu(page);
+        await pick(page, 'Ria');
+        await panelTab(page, 'explore'); await waitShown(page, '#ap-explore');
+        if ((await rows(page)).includes('aura')) throw new Error('the Aura row is offered before Detect Magic runs');
+      });
+      await run.do('the cast puts the Aura row beside Study; a tap sends the Magic action, rolls no die and the reading reaches the log', async () => {
+        await page.evaluate(() => { const h = window.hextable, ria = Object.values(h.state.entities).find((e) => e.name === 'Ria'); h.act({ type: 'cast', actor: ria.id, spell: 'detect-magic', slot: 1 }); });
+        await wait(page, () => window.hextable.state.effects?.some((x) => x.spell === 'detect-magic'));
+        await wait(page, () => !window.hextable.timeline.busy());
+        await panelTab(page, 'explore'); await waitShown(page, '#ap-explore [data-row="aura"]');
+        const r = await rows(page);
+        if (r.indexOf('aura') !== r.indexOf('study') + 1) throw new Error(`Aura does not follow Study: ${r}`);
+        const small = await page.$$eval('#ap-explore [data-row="aura"]', (bs) => bs.filter((b) => b.getBoundingClientRect().height < 44).length);
+        if (small) throw new Error('the Aura row is under 44 px');
+        const off = await page.$eval('#ap-explore [data-row="aura"]', (b) => (b.getAttribute('aria-disabled') === 'true' ? b.textContent.replace(/\s+/g, ' ') : ''));
+        if (off) throw new Error(`the Aura row is greyed with a ring in reach: ${off}`);
+        const n = await state(page, (S) => S.timeline.length);
+        await page.click('#ap-explore [data-row="aura"]');
+        await wait(page, (k) => window.hextable.state.timeline.length > k, n);
+        await wait(page, () => !window.hextable.timeline.busy());
+        const evs = await state(page, (S, k) => S.timeline.slice(k).map((e) => e.type), n);
+        if (evs.includes('check')) throw new Error(`the Magic action rolled a check: ${evs}`);
+        await openTab(page, 'log');
+        const log = () => page.evaluate(() => [...document.querySelectorAll('#log-list .lg-line')].map((l) => l.textContent).join('\n'));
+        await wait(page, () => /Ring of Protection/.test([...document.querySelectorAll('#log-list .lg-line')].map((l) => l.textContent).join('\n')), null, 8000).catch(async () => { throw new Error(`no reading in the log: ${(await log()).slice(-300)}`); });
+        await closeMenu(page);
+      });
+    } finally { await ctx.close(); }
+  });
+}
+
 export default async function (browser, url) {
+  await auraRow(browser, url, 'the Aura row of a running Detect Magic at 1280x800', { viewport: { width: 1280, height: 800 } });
+  await auraRow(browser, url, 'the Aura row of a running Detect Magic at 390x844 with touch', { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
   await lit(browser, url, 'a tap on a lit object at 1280x800', { viewport: { width: 1280, height: 800 } });
   await lit(browser, url, 'a tap on a lit object at 390x844 with touch', { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
   await litItem(browser, url, 'a Light scroll on an object at 1280x800', { viewport: { width: 1280, height: 800 } });
