@@ -129,7 +129,7 @@ export const species = [
   },
   // ---------- Elf (19720-19788) ----------
   {
-    id: "elf", name: "Elf", source: "SRD 5.2.1", checked: true, tier: "manual", type: "humanoid", sizes: ["medium"], speed: 30, ability: ["int", "wis", "cha"],
+    id: "elf", name: "Elf", source: "SRD 5.2.1", checked: true, tier: "assist", type: "humanoid", sizes: ["medium"], speed: 30, ability: ["int", "wis", "cha"],
     text: "Long-lived people touched by the Feywild, of one of three lineages, each with its own magic.",
     features: [
       { id: "darkvision", name: "Darkvision", level: 1, tier: "auto", checked: true, text: "You see in the dark out to 60 feet.", grants: { senses: { darkvision: 60 } } },

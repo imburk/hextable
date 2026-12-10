@@ -27,7 +27,8 @@ const flunk = (e, abil) => { e.abil[abil] = 1; e.saveBonus = { ...(e.saveBonus ?
 const pass = (e, abil) => { e.abil[abil] = 30; e.saveBonus = { ...(e.saveBonus ?? {}), [abil]: 30 }; };
 
 test("tiers", () => {
-  for (const id of ["sleep", "ray-of-enfeeblement", "pass-without-trace", "sleet-storm"]) assert.equal(SPELLS[id].def.tier, "assist", id);
+  for (const id of ["ray-of-enfeeblement", "pass-without-trace", "sleet-storm"]) assert.equal(SPELLS[id].def.tier, "assist", id);
+  assert.equal(SPELLS.sleep.def.tier, "auto", "Sleep: nothing is left to the DM since #1617 (the elf's and the Exhaustion-immune creature's automatic success are the engine's)");
 });
 
 test("Sleep: a failed save is Incapacitated until the end of its next turn, and the DM is told about the second save", () => {
@@ -38,7 +39,7 @@ test("Sleep: a failed save is Incapacitated until the end of its next turn, and 
   assert.ok(a.cond.incapacitated, "failed: Incapacitated");
   assert.equal(b.cond.incapacitated, undefined, "passed");
   assert.equal(far.cond.incapacitated, undefined, "outside the sphere");
-  assert.ok(cast.events.some((e) => e.type === "manual" && /Unconscious/.test(e.text)));
+  assert.ok(!cast.events.some((e) => e.type === "manual"), "nothing is left to the DM: no manual event (#1617)");
   turnOf(s, a.id);
   assert.ok(a.cond.incapacitated, "still, on its own turn");
   ok(apply(s, { type: "endTurn", actor: a.id }, DM));

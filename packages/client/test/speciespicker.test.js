@@ -72,7 +72,9 @@ test('the Tiefling\'s traits come with their tiers: its own, then the lineage\'s
   const t = speciesTraits(sp, { id: 'tiefling', lineage: 'abyssal' });
   assert.deepEqual(t.map((x) => `${x.f.name}:${x.f.tier}:${x.f.level}:${x.from}`), ['Darkvision:auto:1:', 'Otherworldly Presence:auto:1:', 'Abyssal Resistance:auto:1:Abyssal', 'Poison Spray:auto:1:Abyssal', 'Ray of Sickness:auto:3:Abyssal', 'Hold Person:auto:5:Abyssal']);
   const elf = speciesTraits(CONTENT.species.elf, { id: 'elf' });
-  assert.ok(elf.some((x) => x.f.tier === 'manual'), 'a trait the engine does not play is marked manual');
+  assert.ok(elf.some((x) => x.f.id === 'trance' && x.f.tier === 'assist'), 'a trait the engine plays in part is marked assist (the Elf\'s Trance: the DM keeps its Long Rest)');
+  const dwarf = speciesTraits(CONTENT.species.dwarf, { id: 'dwarf' });
+  assert.ok(dwarf.some((x) => x.f.tier === 'manual'), 'a trait the engine does not play is marked manual (the Dwarf\'s Stonecunning)');
 });
 
 test('the features that ask: an Elf\'s Keen Senses (a skill from a list) and the High Elf\'s cantrip (a spell to pick); a spell pick is the list\'s cantrips', () => {
