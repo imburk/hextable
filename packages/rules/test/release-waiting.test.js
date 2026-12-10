@@ -9,6 +9,8 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { apply, current, makeEntity } from "../src/engine.js";
 import { derive } from "../src/derive.js";
+import { createHistory, mark } from "../src/history.js";
+import { noteManual } from "../src/todo.js";
 import { questionOn } from "../src/reactions.js";
 import { newGame } from "../src/scenario.js";
 import { viewPrompt } from "../src/view.js";
@@ -357,4 +359,78 @@ test("`gone` where the hero is only asked, or its action is the DM's, is a plain
   const t = smiteField();
   ok(strike(t, DM));
   assert.deepEqual(ok(apply(t, { type: "release", entity: "hero", gone: true }, DM)).events.map((e) => e.type), ["released"]);
+});
+
+// DEBT T340 (#1606). A release is never undone (history.js, LOBBY), so its note is in no undo step. An undo of an older step that changed the tray put the tray back
+// whole, as it was before that step, and the note went with it. The tray is now put back by card (history.js, `k`): the cards the step knows are turned back, a card made since stays.
+const manual = (s, name) => noteManual(s, { type: "manual", actor: "hero", name, text: `${name}: the DM runs it.` });
+const names = (s) => (s.todo?.cards ?? []).map((c) => c.name);
+// A step as the server records it: the change, then the step in the history.
+function step(s, h, label, change) {
+  const before = mark(s);
+  change();
+  h.record(before, s, label);
+}
+
+test("T340: a leave note made after an older step survives the undo of that step, and the redo", () => {
+  const s = smiteField(), h = createHistory();
+  manual(s, "Old note");                                  // already in the tray, from before the history
+  step(s, h, "settled", () => { assert.equal(apply(s, { type: "todoDone", n: s.todo.cards[0].n }, DM).ok, true); });
+  assert.deepEqual(names(s), []);
+  step(s, h, "made", () => manual(s, "Newer note"));
+  const n0 = s.todo.n;
+  ok(strike(s, PAT));                                     // the hit's question waits (not a step: the test only needs the question)
+  ok(apply(s, { type: "release", entity: "hero", gone: true }, DM));
+  assert.deepEqual(names(s), ["Newer note", "A seat that left"]);
+  const noteN = s.todo.cards.at(-1).n;
+  assert.ok(noteN > n0);
+  // Undo the step that made "Newer note", then the one that settled "Old note": the leave note stays through both, and the tray's counter is not put back under it.
+  assert.ok(h.undo(s));
+  assert.deepEqual(names(s), ["A seat that left"]);
+  assert.ok(h.undo(s));
+  assert.deepEqual(names(s), ["Old note", "A seat that left"]);
+  assert.ok(s.todo.n >= noteN, "a number given is never given again");
+  assert.ok(s.pending, "the question still waits");
+  assert.equal(s.entities.hero.owner, "pat");
+  // Redo brings the steps' own changes back and keeps the note, too.
+  assert.ok(h.redo(s));
+  assert.deepEqual(names(s), ["A seat that left"]);
+  assert.ok(h.redo(s));
+  assert.deepEqual(names(s), ["Newer note", "A seat that left"]);
+  // A card made later takes a number no card has.
+  manual(s, "Last");
+  assert.equal(new Set(s.todo.cards.map((c) => c.n)).size, s.todo.cards.length);
+});
+
+test("T340: a note made while no tray existed before the step survives the undo of that step", () => {
+  const s = smiteField(), h = createHistory();
+  delete s.todo;
+  step(s, h, "made", () => manual(s, "First note"));
+  ok(strike(s, PAT));
+  ok(apply(s, { type: "release", entity: "hero", gone: true }, DM));
+  assert.ok(h.undo(s));
+  assert.deepEqual(names(s), ["A seat that left"]);
+  assert.ok(h.redo(s));
+  assert.deepEqual(names(s), ["First note", "A seat that left"]);
+  // And with no note outside the history, an undo takes the tray away as it always did.
+  const t = smiteField(), g = createHistory();
+  delete t.todo;
+  const was = JSON.stringify(t);
+  step(t, g, "made", () => manual(t, "First note"));
+  assert.ok(g.undo(t));
+  assert.equal(JSON.stringify(t), was, "byte for byte");
+});
+
+test("T340: an ordinary undo of a step that made a card still takes that card away", () => {
+  const s = smiteField(), h = createHistory();
+  manual(s, "Old note");
+  const was = JSON.stringify(s);
+  step(s, h, "made", () => manual(s, "New note"));
+  step(s, h, "made again", () => manual(s, "New note"));            // counts on the same card, and comes up as new
+  assert.equal(s.todo.cards.find((c) => c.name === "New note").count, 2);
+  assert.ok(h.undo(s));
+  assert.equal(s.todo.cards.find((c) => c.name === "New note").count, undefined);
+  assert.ok(h.undo(s));
+  assert.deepEqual(names(s), ["Old note"]);
+  assert.equal(JSON.stringify(s), was, "byte for byte, the counter too");
 });

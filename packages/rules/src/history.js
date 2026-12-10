@@ -46,6 +46,15 @@ export function mark(state) {
 const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 const same = (a, b) => a === b || JSON.stringify(a) === JSON.stringify(b);
 
+// The DM's to-do tray (`todo`, todo.js) is put back by card, not whole (DEBT T340). A `release` is never undone (`LOBBY`), yet it may add a card (the note
+// that a seat left while its action waits); a step that changed the tray before it would, undone, put the tray back as it was before that step and take
+// the card with it. So the tray's change is the op `{ p: ['todo'], k: { from, to } }`: `from` is the numbers of the cards the step left (the tray it
+// turns back), `to` is the tray as it was. Undone, the cards the step knows (their numbers are in `from`) are replaced by `to`; a card it does not know,
+// made since by an action outside history, stays, after `to`'s, and the counter `n` is never put back below a card that stays (no number is used twice).
+// With none such it is exactly the tray `to`, or no tray, as before. The op that takes the step back is built by `flip` from what it did.
+const cardNs = (t) => (isObj(t) && Array.isArray(t.cards) ? t.cards.map((c) => c?.n).filter(Number.isInteger) : []);
+const trayOp = (a, b) => ({ p: ['todo'], k: { from: cardNs(a), to: b === undefined ? null : b } });
+
 // The changes that turn `a` into `b`, as a list of { p: path, v } (set), { p, d: 1 } (delete) and
 // { p, o: keys } (put an object's keys back in this order). Objects are followed key by key and
 // arrays of the same length item by item; anything else is replaced whole. Values come from `b`,
@@ -55,12 +64,13 @@ function changes(a, b, path = [], ops = []) {
     const ka = Object.keys(a), kb = Object.keys(b);
     for (const k of kb) {
       if (!path.length && k === 'timeline') continue;
+      if (!path.length && k === 'todo') { if (!Object.hasOwn(a, k) || !same(a[k], b[k])) ops.push(trayOp(a[k], b[k])); continue; }
       if (!Object.hasOwn(a, k)) ops.push({ p: [...path, k], v: b[k] });
       // The market packs (`markets`) are an atom: put back whole, never edited item by item, since `mark()` and the pins share the list
       // with the state by reference and nothing may change it in place (docs/specs/shops.md, build notes P3).
       else if (!same(a[k], b[k])) { if (!path.length && k === 'markets') ops.push({ p: [k], v: b[k] }); else changes(a[k], b[k], [...path, k], ops); }
     }
-    for (const k of ka) if (!Object.hasOwn(b, k)) ops.push({ p: [...path, k], d: 1 });
+    for (const k of ka) if (!Object.hasOwn(b, k)) ops.push(!path.length && k === 'todo' ? trayOp(a[k], undefined) : { p: [...path, k], d: 1 });
     const after = [...ka.filter((k) => Object.hasOwn(b, k)), ...kb.filter((k) => !Object.hasOwn(a, k))];
     if (after.some((k, i) => k !== kb[i])) ops.push({ p: path, o: kb });
   } else if (Array.isArray(a) && Array.isArray(b) && a.length === b.length) {
@@ -76,6 +86,17 @@ function applyChanges(state, ops) {
       const o = at(state, op.p), was = { ...o };
       for (const k of Object.keys(o)) delete o[k];
       for (const k of op.o) o[k] = was[k];
+      for (const k of Object.keys(was)) if (!op.o.includes(k)) o[k] = was[k];      // a key the step does not know (a tray that stays, below) keeps its place at the end
+      continue;
+    }
+    if (op.k) {                                          // the to-do tray, by card (above)
+      const gone = new Set(op.k.from), now = state.todo;
+      const stay = isObj(now) && Array.isArray(now.cards) ? now.cards.filter((c) => !(isObj(c) && gone.has(c.n))) : [];
+      if (!stay.length) { if (op.k.to === null) delete state.todo; else state.todo = op.k.to; continue; }
+      const t = isObj(op.k.to) && Array.isArray(op.k.to.cards) ? op.k.to : { n: 0, cards: [] };
+      t.cards = [...t.cards, ...stay];
+      t.n = Math.max(Number.isInteger(t.n) ? t.n : 0, ...stay.map((c) => Math.max(Number.isInteger(c.n) ? c.n : 0, Number.isInteger(c.up) ? c.up : 0)));
+      state.todo = t;
       continue;
     }
     const parent = at(state, op.p.slice(0, -1)), k = op.p.at(-1);
@@ -106,7 +127,8 @@ function flip(state, step) {
 const BAD_KEY = new Set(['__proto__', 'constructor', 'prototype']);
 const isStep = (s) => isObj(s) && typeof s.label === 'string' && (s.shown === null || typeof s.shown === 'string')
   && Array.isArray(s.ops) && s.ops.every((o) => isObj(o) && Array.isArray(o.p) && o.p.every((k) => (typeof k === 'string' && !BAD_KEY.has(k)) || Number.isInteger(k))
-    && ('d' in o || 'o' in o || 'v' in o) && (!('o' in o) || (Array.isArray(o.o) && o.o.every((k) => typeof k === 'string' && !BAD_KEY.has(k)))))
+    && ('d' in o || 'o' in o || 'v' in o || 'k' in o) && (!('k' in o) || (o.p.length === 1 && o.p[0] === 'todo' && isObj(o.k) && Array.isArray(o.k.from) && o.k.from.every(Number.isInteger) && (o.k.to === null || isObj(o.k.to))))
+    && (!('o' in o) || (Array.isArray(o.o) && o.o.every((k) => typeof k === 'string' && !BAD_KEY.has(k)))))
   && splicesOf(s.tl).length > 0 && splicesOf(s.tl).every((t) => isObj(t) && Number.isInteger(t.at) && t.at >= 0 && Number.isInteger(t.remove) && t.remove >= 0 && Array.isArray(t.insert));
 const rebuild = (s) => { const step = { label: s.label, shown: s.shown, ops: s.ops, tl: Array.isArray(s.tl) ? s.tl.map((t) => ({ at: t.at, remove: t.remove, insert: t.insert })) : { at: s.tl.at, remove: s.tl.remove, insert: s.tl.insert } }; step.bytes = JSON.stringify(step).length; return step; };
 
