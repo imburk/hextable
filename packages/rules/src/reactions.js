@@ -37,7 +37,7 @@ import { CONTENT, SPELLS } from './content/index.js';
 import { handsFull, isUnarmed, steadiest } from './weapons.js';
 import { incapacitated } from './modifiers.js';
 import { SIZES } from './content/schema.js';
-import { ownerOf, resistLeft } from './engine/shared.js';
+import { ownerOf, resistLeft, steering } from './engine/shared.js';
 import { mayAskHit } from './hitchoices.js';
 import { mayAskLight } from './zones.js';
 
@@ -63,6 +63,21 @@ export const INSPIRATION = 'heroic-inspiration';
 // Actions the table may still take while an action waits for a reaction: the answer itself, and
 // what changes nothing the waiting action could depend on (talk, notes, handouts, seats).
 export const WHILE_WAITING = new Set(['react', 'say', 'ping', 'note', 'claim', 'release', 'handout', 'showHandout', 'hideHandout', 'removeHandout', 'askCheck']);
+
+// Which part a creature has in the question the table waits on (`s.pending`), for `release` (engine/dm.js; DEBT T278 (1), #1591). The waiting action is run again
+// from the start, as the person who sent it (`pending.ctx`), when the question is answered; that works only while that person still controls the creature the action
+// is for. `sent`: the creature that sent the action's `actor` (or `id`) is this one, or goes by it: a companion's master, the rider of a controlled mount (what `control` lets
+// a player send for it). `asked`: the same for the creature the question is put to. Both false when nothing waits.
+const leansOn = (s, x, e, depth = 0) => {
+  if (typeof x !== 'string' || depth > 4 || !Object.hasOwn(s.entities, x)) return false;
+  const c = s.entities[x], to = c.bond?.to, rider = steering(s, c);
+  return c.id === e.id || leansOn(s, to, e, depth + 1) || (!!rider && leansOn(s, rider.id, e, depth + 1));
+};
+export function questionOn(s, e) {
+  const p = s.pending;
+  if (!p) return { sent: false, asked: false };
+  return { sent: leansOn(s, p.action?.actor, e) || leansOn(s, p.action?.id, e), asked: leansOn(s, p.ask?.reactor, e) };
+}
 
 // Actions the table may take while a window for legendary actions is open (docs/specs/legendary.md, Decision 3): nobody has a turn, so only what
 // changes nothing about whose turn it is. What waits for a reaction is allowed too (a legendary action may ask), and the DM may end the fight.

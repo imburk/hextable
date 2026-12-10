@@ -324,6 +324,7 @@ export function createTables({ load = () => [], save = () => {}, loadHistory = (
       else undoOf(t).clear();
     } catch { undoOf(t).clear(); }         // a damaged history file costs the undo history and nothing else
     try { readModules(t); } catch (err) { console.error(`Table ${t.code}: its adventure modules could not be read: ${err.message}`); }
+    try { releaseOnReadIn(t); } catch (err) { console.error(`Table ${t.code}: its heroes of seats that left could not be released: ${err.message}`); }
   }
   // ---------- adventure modules (docs/specs/adventure-module.md, Decisions 7 and 11; adventure-http.js) ----------
   // Each module of a table's campaign is kept in a file beside the table (`moduleFiles`, `<code>.modules/<alias>.json`: { alias, hash, manifest,
@@ -358,6 +359,41 @@ export function createTables({ load = () => [], save = () => {}, loadHistory = (
   }
   // The next alias of this module's id that the campaign does not use.
   const freeAlias = (c, id) => { const used = new Set(Object.keys(c?.modules ?? {})); if (!used.has(id)) return id; for (let n = 2; ; n++) { const a = `${id.slice(0, 36)}-${n}`; if (!used.has(a)) return a; } };
+  // ---------- a hero whose seat is gone (#1592, DEBT T329) ----------
+  // A player who leaves has their heroes released, as the DM (handlers.leave). `release` refuses that while a question waits on the hero
+  // (a hero whose own action waits is run again, when answered, as the seat that sent it). Nothing is stored for such a hero: it is found
+  // again by what is true of it, a hero whose owner is no member of the table, so it survives a save and a read-in, and an undo that
+  // brings an owner back is found the same way. `watching` only says which tables in memory have one, so an ordinary action does not scan.
+  // The release goes through apply() like any change, is journalled when the table is running, and is not an undo step (a release is
+  // never undone: history.js, LOBBY).
+  const watching = new WeakSet();
+  function releaseSeatless(t, { journaled = true } = {}) {
+    const out = { events: [], held: [] };
+    if (!Array.isArray(t.members) || !t.state?.entities) return out;
+    const seats = new Set(t.members.map((m) => m?.id));
+    const orphans = Object.values(t.state.entities).filter((e) => typeof e?.owner === "string" && !seats.has(e.owner)).map((e) => ({ id: e.id, owner: e.owner, ownerName: e.ownerName, name: e.name }));
+    for (const h of orphans) {
+      const ticket = journaled ? journal.before(t) : null, action = { type: "release", entity: h.id }, ctx = { role: "dm", userId: h.owner };
+      const r = engine.apply(t, t.state, action, ctx);
+      if (r.ok) { if (ticket) journal.accepted(ticket, { role: "dm", uid: h.owner, action }); out.events.push(...r.events); } else out.held.push(h);
+    }
+    if (out.held.length) watching.add(t); else watching.delete(t);
+    return out;
+  }
+  // The events of any release owed now: always after an undo, redo or rewind, and after an action only on a table that has one held.
+  const settle = (t, scan) => (scan || watching.has(t) ? releaseSeatless(t).events : []);
+  // After an undo, redo or rewind (the state was put back, with its own question or none): release what is owed, and tell everyone as an action would.
+  function freeSeatless(t) {
+    const more = settle(t, true);
+    if (!more.length) return;
+    touch(t); save(t);
+    broadcast(t, more);
+  }
+  // A table read in again: a hero left held by a seat that is gone is released if no question waits on it now.
+  function releaseOnReadIn(t) {
+    const r = releaseSeatless(t, { journaled: false });
+    if (r.events.length) { journal.reset(t, "seats"); save(t); }
+  }
   for (const t of load()) adopt(t);
   // Tables saved but not in memory: code -> when last active. Archived codes are kept as names only.
   const known = new Map(), archivedCodes = new Set(), retryAt = new Map();
@@ -1046,6 +1082,9 @@ export function createTables({ load = () => [], save = () => {}, loadHistory = (
         }
         // Journalled after the timeline is capped, so its hash is of the state the table now holds. A ping that changed nothing is not journalled.
         if (action.type !== "ping" || JSON.stringify(mark(table.state).tree) !== pingWas) journal.accepted(ticket, { role: me.role, uid: me.id, action: filled, ...(Object.keys(lent).length && { maps: lent }) });
+        // The answer or the end of a question a gone seat's hero waited on frees the hero now (releaseSeatless); its `released` event goes out with this action's.
+        const freed = settle(table, false);
+        if (freed.length) res.events = res.events.concat(freed);
         // A ping is no activity that keeps a table awake and nothing of it is kept, so it is neither touched nor saved, unless the passes that
         // follow every action changed the game (a tile made out under the light rule, say): then it is saved like any other change.
         if (action.type !== "ping" || JSON.stringify({ ...table.state, timeline: null }) !== pingWas) { touch(table); save(table); }
@@ -1068,6 +1107,7 @@ export function createTables({ load = () => [], save = () => {}, loadHistory = (
         save(table);
         tellUndo(table);
         resend(table, { dm: { type: done, label: step.label }, players: step.shown ? { type: done, label: step.shown } : null });
+        freeSeatless(table);
       };
     }
 
@@ -1088,6 +1128,7 @@ export function createTables({ load = () => [], save = () => {}, loadHistory = (
       save(table);
       tellUndo(table);
       resend(table, { dm: { type: "rewound", to, label: step.label }, players: { type: "rewound", to } });
+      freeSeatless(table);
     };
 
     // The DM adds, updates or removes one of the table's homebrew packs (docs/specs/homebrew.md, Decision 3).
@@ -1223,16 +1264,13 @@ export function createTables({ load = () => [], save = () => {}, loadHistory = (
     handlers.leave = () => {
       if (me.role === "dm") return;
       const t = table, gone = me;
-      let events = [];
-      for (const e of Object.values(t.state.entities)) {
-        if (e.owner === gone.id) {
-          const ticket = journal.before(t), action = { type: "release", entity: e.id };
-          const r = engine.apply(t, t.state, action, { role: "dm", userId: gone.id });
-          if (r.ok) journal.accepted(ticket, { role: "dm", uid: gone.id, action });
-          events = events.concat(r.events);
-        }
-      }
       t.members = t.members.filter((m) => m !== gone);
+      // Their heroes are released as the DM. One whose own action waits for an answer is refused (the answer runs the action again as the seat
+      // that sent it): it stays, and is released by `settle` when the question is answered or undone. The DM alone is told, in the log, as a
+      // note that players are never sent (a `manual` event with `partial`); it is not a card, which only apply() can make (#1592, DEBT T329).
+      const freed = releaseSeatless(t);
+      const events = freed.events.concat(freed.held.map((h) => ({ type: "manual", actor: h.id, name: "A seat that left", partial: true,
+        text: `${h.ownerName ?? "A player"} left the table, but ${h.name} is still theirs: ${h.name}'s own action waits for an answer. ${h.name} is released when it is answered or undone.` })));
       // The member's other connections (another tab) are closed and ended, so none of them reads or acts as a seat that is gone (#1379).
       dropConns(gone, [...conns(gone)].filter((c) => c !== conn), "You left the table.");
       online.delete(gone.id);

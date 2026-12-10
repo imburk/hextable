@@ -112,6 +112,27 @@ test("Hypnotic Pattern on a creature already Charmed by another effect: the spel
   assert.equal(speedOf(s, w), speed);
 });
 
+// #1589 (DEBT T312 (4)): a creature the DM had Charmed (no lasting effect behind it) that the spell then catches. The spell's Charmed ends on damage; the Incapacitated and Speed 0 were only "while Charmed by the spell", so they go
+// with it though the DM's Charmed stays, and a creature beside it in the cube (still held, so the spell goes on) keeps its own.
+test("Hypnotic Pattern on a creature the DM had Charmed: damage ends the spell's Charmed, and the Incapacitated and Speed 0 go with it while the DM's Charmed stays", () => {
+  const s = field(), w = wolfIn(s), w2 = wolfIn(s, false, { q: 2, r: 3 }), speed = w.speed;
+  ok(apply(s, { type: "condition", actor: w.id, condition: "charmed", on: true }, DM));
+  assert.deepEqual(w.cond.charmed, {}, "the DM's, with no effect behind it");
+  fight(s);
+  hypnotic(s, w);
+  assert.ok(w.cond.incapacitated && w2.cond.incapacitated);
+  assert.equal(speedOf(s, w), 0);
+  assert.equal(held(s, w.id).length, 2);
+  ok(apply(s, { type: "setHp", actor: w.id, hp: w.hp - 1 }, DM));
+  assert.ok(w.cond.charmed, "the DM's Charmed stays");
+  assert.ok(!w.cond.incapacitated, "Incapacitated was only while Charmed by the spell");
+  assert.equal(held(s, w.id).length, 0);
+  assert.equal(speedOf(s, w), speed);
+  assert.ok(effectsOf(s).some((x) => x.spell === "hypnotic-pattern"), "the spell goes on for the other creature");
+  assert.ok(w2.cond.charmed && w2.cond.incapacitated);
+  assert.equal(speedOf(s, w2), 0);
+});
+
 test("Hypnotic Pattern: the DM waking the creature (taking the Charmed off) takes the rest off, and a creature beside it keeps its own", () => {
   const s = field(), w = wolfIn(s), w2 = wolfIn(s, false, { q: 2, r: 3 });
   fight(s);
