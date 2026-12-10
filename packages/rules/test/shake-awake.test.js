@@ -165,6 +165,7 @@ test("undo puts the sleeper back to sleep and gives the action back; redo wakes 
 });
 
 // ---------- Hypnotic Pattern, Eyebite, Sleep ----------
+// (#1615: Sleep's second save and the Unconscious after it are the engine's now; the Sleep test below lays one by hand to show a shake does not reach what no effect holds.)
 
 function caster(spells) {
   const s = newGame(5);
@@ -210,7 +211,7 @@ test("Eyebite's Asleep: a shake wakes the creature and the spell goes on", () =>
   assert.ok(effectsOf(s).some((x) => x.name === "Eyebite"), "`ends.keeps`: the spell goes on");
 });
 
-test("Sleep: the Incapacitated the engine holds ends with a shake; the Unconscious after the second save is the DM's, and a shake of it is refused", () => {
+test("Sleep: the Incapacitated ends with a shake (the spell ends on the target); an Unconscious the DM laid by hand is the DM's, and a shake of it is refused (the engine's own second save: sleep-second-save.test.js)", () => {
   const s = caster(["sleep"]), g = wolf(s, { q: 3, r: 0 });
   fight(s);
   ok(apply(s, { type: "cast", actor: "wizard", spell: "sleep", slot: 1, hex: { q: 3, r: 0 } }, DM));

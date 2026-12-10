@@ -1199,11 +1199,35 @@ class Reading {
     const text = this.ending0(st, at, what);
     return typeof text === 'string' ? `${text.replace(/\.$/, '')}; failing that, it ends after ${after}.` : text;
   }
+  // `ends.second` (#1615, durations.js `boundaryRun`, `repeatSave`; engine/resolve.js `ON.tallyFail` lays `onFails`): the ending at a turn's end is a save repeated once. The condition ends then whatever the save says; on a failure the
+  // condition steps of `onFails` are put on the creature (each with the ending it names: Sleep's Unconscious ends on damage and on a shake, Sleep Breath's after a minute too). The DC is the spell's save DC, or the entry's own for a creature's action.
+  secondOf(e, at, whose) {
+    const ab = ABILITY_WORDS[e.save];
+    if (!ab) this.bad(`Step ${at}: the second save names no ability.`);
+    let dc;
+    if (this.mon) {
+      if (isInt(e.dc)) dc = `DC ${e.dc}`;
+      else { dc = null; this.dm(`Ending what step ${at} puts on a creature: its second save has no DC in the entry, so the engine does not roll it.`); }
+    } else dc = 'the caster\'s spell save DC';
+    const fails = Array.isArray(e.onFails) ? e.onFails : [];
+    const laid = fails.map((x, i) => {
+      if (!isObj(x) || typeof x.condition !== 'string') { this.bad(`Step ${at}: a failure of the second save lays something the reader cannot read.`); return 'something unreadable'; }
+      const how = this.ending(x, `${at}.ends.onFails.${i}`, 'condition');
+      return `the ${cond(x.condition)} condition${typeof how === 'string' ? `, which ${how.replace(/^It /, '')}` : '.'}`;
+    });
+    const early = [e.orDamaged === true ? 'any damage it takes' : null, e.shake === true ? 'another creature within 5 feet taking an action to shake it awake' : null].filter(Boolean);
+    const sooner = early.length ? ` ${cap1(list(early, 'or'))} before then ends it with no second save.` : '';
+    const an = /^[AEIOU]/.test(ab ?? '') ? 'an' : 'a';
+    const text = dc === null
+      ? `It ends at the end of ${whose} next turn, or when the fight ends. At that point it would repeat ${an} ${ab} saving throw, but the entry has no DC for it: the engine tells the DM when the condition is put on, and the DM rolls it.${sooner}`
+      : `It ends at the end of ${whose} next turn, when it repeats ${an} ${ab} saving throw against ${dc}, once. On a success nothing more happens. On a failure it has ${list(laid)}${sooner} If the fight ends first the DM makes the save${this.fx === 'spell' ? '; if the spell\'s time runs out first, it ends with it and no save is made' : ''}.`;
+    return text;
+  }
   ending0(st, at, what) {
     const e = st.ends;
     if (e !== undefined && !isObj(e)) this.bad(`Step ${at}: \`ends\` is not an object.`);
     const ends = isObj(e) && ENDS_ON.includes(e.on) ? e : null;
-    if (isObj(e)) this.odd(e, ['on', 'after', 'of', 'save', 'at', 'by', 'orDamaged', 'keeps', 'whole', 'tally', 'onFails', 'stays', 'shake', ...(this.mon || this.itm ? ['dc'] : [])], `Step ${at}: \`ends\``);
+    if (isObj(e)) this.odd(e, ['on', 'after', 'of', 'save', 'at', 'by', 'orDamaged', 'keeps', 'whole', 'tally', 'onFails', 'stays', 'shake', 'second', ...(this.mon || this.itm ? ['dc'] : [])], `Step ${at}: \`ends\``);
     if (isObj(e) && (this.mon || this.itm) && e.dc !== undefined) { if (isInt(e.dc)) this.num(`${at}.ends.dc`, e.dc, 'DC'); else this.bad(`Step ${at}: the ending's DC is not a whole number.`); }
     if (!this.fx) {
       if (what === 'modifier') return null;
@@ -1220,6 +1244,7 @@ class Reading {
       return 'Nothing in the engine ends it: the DM removes it.';
     }
     if (!ends) text = this.fx === 'spell' ? 'It lasts as long as the spell.' : 'Nothing ends it on its own: the DM ends it.';
+    else if (ends.on === 'turnEnd' && ends.second === true) text = this.secondOf(e, at, whose);
     else if (ends.on === 'turnStart' || ends.on === 'turnEnd') text = `It ends at the ${ends.on === 'turnStart' ? 'start' : 'end'} of ${whose} next turn, or when the fight ends${this.inAfter ? '' : this.fx === 'spell' ? ', even if the spell\'s time runs out first; ending the spell early ends it too' : ''}.${ends.keeps === true && this.fx === 'spell' ? ' The spell itself goes on after it ends.' : ''}`;
     else if (ends.on === 'save') {
       const ab = ABILITY_WORDS[ends.save] ?? 'unreadable';
@@ -1257,10 +1282,10 @@ class Reading {
       if (this.fx === 'bound') text += ' Nothing else ends it: it stays through the end of a fight and a rest until then, or until the DM ends it.';
     } else {
       text = `It ends when it takes damage${ends.by === 'source' ? ' from the caster or the caster\'s side' : ''}${this.fx === 'spell' ? ', or with the spell' : ''}.${ends.whole === true ? ' When it ends, the whole spell ends, on every creature it holds.' : ''}${ends.keeps === true && this.fx === 'spell' ? ' The spell itself goes on after it ends.' : ''}`;
-      if (this.fx === 'bound') text += ' Nothing else ends it: it stays through the end of a fight and a rest until then, or until the DM ends it.';
+      if (this.fx === 'bound' && ends.after === undefined) text += ' Nothing else ends it: it stays through the end of a fight and a rest until then, or until the DM ends it.';
     }
     // `shake` (#1612, engine/features.js `shakeAwake`): another creature within 5 feet may take an action to shake its creature awake, and that ends this part as damage would.
-    if (ends?.shake === true && typeof text === 'string') text += ' It also ends if another creature within 5 feet of it takes an action to shake it awake.';
+    if (ends?.shake === true && ends.second !== true && typeof text === 'string') text += ' It also ends if another creature within 5 feet of it takes an action to shake it awake.';
     return text;
   }
 }

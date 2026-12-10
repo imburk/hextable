@@ -141,7 +141,10 @@ function numbersIn(v, path, out) {
   if (typeof v === 'number') out.push(`${path}=${v}`);
   else if (typeof v === 'string') { if (/\d/.test(v)) out.push(`${path}=${v}`); }
   else if (Array.isArray(v)) v.forEach((x, i) => numbersIn(x, `${path}.${i}`, out));
-  else if (v && typeof v === 'object') for (const [k, x] of Object.entries(v)) { if (!NOT_NUMBERS.includes(k) && !(['size', 'type'].includes(k) && typeof x === 'string')) numbersIn(x, path ? `${path}.${k}` : k, out); }
+  else if (v && typeof v === 'object') for (const [k, x] of Object.entries(v)) {
+    // A step's `when` is not a number, but the two tags with one in them are (#907 `target.hpAtMost:N`, `target.hpAbove:N`; #916 `target.within:N`): the reader lists N at the tag's own place (#1615, the Incubus's Nightmare).
+    if (k === 'when' && Array.isArray(x)) x.forEach((t, i) => { const m = typeof t === 'string' ? /^target\.(?:hp(?:AtMost|Above)|within):(\d+)$/.exec(t) : null; if (m) out.push(`${path}.when.${i}=${m[1]}`); });
+    if (!NOT_NUMBERS.includes(k) && !(['size', 'type'].includes(k) && typeof x === 'string')) numbersIn(x, path ? `${path}.${k}` : k, out); }
   return out;
 }
 test('every SRD monster reads without a problem, and its numbers are the entry\'s', () => {
