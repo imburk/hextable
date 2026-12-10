@@ -27,7 +27,8 @@ const flunk = (e, abil) => { e.abil[abil] = 1; e.saveBonus = { ...(e.saveBonus ?
 const pass = (e, abil) => { e.abil[abil] = 30; e.saveBonus = { ...(e.saveBonus ?? {}), [abil]: 30 }; };
 
 test("tiers", () => {
-  for (const id of ["sleep", "ray-of-enfeeblement", "pass-without-trace", "sleet-storm"]) assert.equal(SPELLS[id].def.tier, "assist", id);
+  for (const id of ["ray-of-enfeeblement", "pass-without-trace", "sleet-storm"]) assert.equal(SPELLS[id].def.tier, "assist", id);
+  assert.equal(SPELLS.sleep.def.tier, "auto", "Sleep: nothing is left to the DM since #1617 (the elf's and the Exhaustion-immune creature's automatic success are the engine's)");
 });
 
 test("Sleep: a failed save is Incapacitated until the end of its next turn, and the DM is told about the second save", () => {
@@ -38,11 +39,15 @@ test("Sleep: a failed save is Incapacitated until the end of its next turn, and 
   assert.ok(a.cond.incapacitated, "failed: Incapacitated");
   assert.equal(b.cond.incapacitated, undefined, "passed");
   assert.equal(far.cond.incapacitated, undefined, "outside the sphere");
-  assert.ok(cast.events.some((e) => e.type === "manual" && /Unconscious/.test(e.text)));
+  // The only word to the DM is the Incapacitated and Unconscious conditions' own notes (what the engine cannot apply of a condition); nothing of Sleep, the second save, Unconscious or the creatures that succeed automatically (#1617).
+  const told = (r) => r.events.filter((e) => e.type === "manual" && !/is (Incapacitated|Unconscious)\. The engine applies what it can/.test(e.text));
+  assert.deepEqual(told(cast), [], "no manual event of Sleep's own");
   turnOf(s, a.id);
   assert.ok(a.cond.incapacitated, "still, on its own turn");
-  ok(apply(s, { type: "endTurn", actor: a.id }, DM));
+  const end = ok(apply(s, { type: "endTurn", actor: a.id }, DM));
   assert.equal(a.cond.incapacitated, undefined, "ends at the end of its next turn");
+  assert.ok(a.cond.unconscious, "the second save failed: Unconscious, laid by the engine");
+  assert.deepEqual(told(end), [], "and no manual event for it");
 });
 
 test("Ray of Enfeeblement: a failed save gives Disadvantage on Strength tests and -1d8 to damage", () => {

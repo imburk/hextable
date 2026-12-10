@@ -19,7 +19,7 @@
 // Pure and bounded: no I/O, no clock, no randomness; a hostile entry (huge, deep, odd keys, wrong types, a getter that
 // throws) gets a short plain answer and never a throw. Every kind of entry a pack can hold is read: spells, monsters, items, feats,
 // weapons, armour, objects and subclasses (task B13, three parts; docs/specs/homebrew-subclasses.md, stage B3).
-import { SPELL_HIT_WITH, SIZES, ABILITIES, ACTION_TIMES, AREA_SHAPES, ARMOUR_CATEGORIES, BONUS_ACTS, BRANCHES, CAST_TIMES, CHOICES, CONDITIONS, CREATURE_TYPES, AFFLICTIONS, STONE_SHAPES, RESIZES, WATERS, WARDS, COMMANDS, CURSES, DAMAGE_TYPES, FEAT_CATEGORIES, FEAT_FEATURES,
+import { SPELL_HIT_WITH, SIZES, ABILITIES, ACTION_TIMES, AREA_SHAPES, ARMOUR_CATEGORIES, BONUS_ACTS, BRANCHES, CAST_TIMES, CHOICES, CONDITIONS, CREATURE_TYPES, SLEEPS, AFFLICTIONS, STONE_SHAPES, RESIZES, WATERS, WARDS, COMMANDS, CURSES, DAMAGE_TYPES, FEAT_CATEGORIES, FEAT_FEATURES,
   GRANTS, HOOKS, ITEM_CATEGORIES, ITEM_VARIANTS, OPS, RARITIES, REACTION_TRIGGERS, REMAINS, SCHOOLS, SKILLS, SPELL_KINDS, SPELL_ROLLS, STEPS, SUMMON_ENDS, SUMMON_KINDS, SUMMON_ONE, SUMMON_TURNS,
   TIERS, WEAPON_PROPERTIES, WEAR, WEAR_ONE, MASTERIES, OBJECT_BLOCKS, OBJECT_KINDS, TRIGGERS, USE_TIMES, HP_TAG, WITHIN_TAG, withinOk, isDuration, lintEntry, isDice, diceWhy, MONSTER_CAST_KEYS, MONSTER_CAST_GROUP_KEYS } from './schema.js';
 // index.js first: it loads effects.js whole (effects.js reached first would meet a cycle through durations.js).
@@ -292,7 +292,7 @@ export function sha256(text) {
 const SPELL_KEYS = ['id', 'name', 'source', 'level', 'school', 'classes', 'time', 'range', 'components', 'costly', 'duration', 'concentration', 'ritual', 'target', 'effects',
   'higher', 'tier', 'checked', 'text', 'kinds', 'roll', 'choice', 'terrain', 'zone', 'reaction', 'hit', 'again'];
 const STEP_KEYS = {
-  attack: ['kind', 'bonus', 'advantageIf'], save: ['half', 'dc', 'around', 'advantageIf', 'types'], damage: ['type', 'times', 'withHit'], heal: ['addMod', 'atLeast'], tempHp: ['addMod', 'atLeast'], condition: ['ends', 'escape', 'largest', 'holds', 'escapeDis', 'whileHeld', 'whileIn', 'cureSave', 'whileCond'],
+  attack: ['kind', 'bonus', 'advantageIf'], save: ['half', 'dc', 'around', 'advantageIf', 'types', 'sleep'], damage: ['type', 'times', 'withHit'], heal: ['addMod', 'atLeast'], tempHp: ['addMod', 'atLeast'], condition: ['ends', 'escape', 'largest', 'holds', 'escapeDis', 'whileHeld', 'whileIn', 'cureSave', 'whileCond'],
   modifier: ['ends', 'to', 'whileCond'], confuse: ['ends'], noCast: [], move: ['dir', 'largest', 'reaction'], fall: [], set: ['of', 'from'], reveal: [], resource: [], counter: [], teleport: ['see', 'familiarity', 'bring'], cure: [], kill: [], remains: [],
   endConcentration: [], maxHp: [], abilityDrop: [], imbue: [], grant: [], stabilize: [], resize: [], polymorph: ['cr', 'types', 'not', 'size', 'keep', 'early'], meld: [], banish: ['home', 'forever'], glyph: [], portal: [], light: ['replaces', 'object'], dispel: ['dc', 'zones'], revive: ['within', 'unit'], eachTurn: ['atZero', 'whileCond'], afterEnd: [], extraAction: [], bonusAct: [], endSpell: [], release: [], arm: [], command: [], ward: [], sense: ['feet'], cut: [], cut: [], water: [], overgrow: [], objects: [], wall: [], upfall: [], levitate: [], manual: ['named'], summon: ['forms', 'types', 'variants', 'count', 'reassert', 'on', 'over', 'one', 'bond'],
 };
@@ -1314,6 +1314,11 @@ function saveSentence({ st, at, depth, Who, say }) {
     const BY = { advantage: 'has Advantage on the save', disadvantage: 'has Disadvantage on the save', fail: 'automatically fails the save', succeed: 'automatically succeeds on the save' };
     for (const [ty, how] of Object.entries(st.types)) if (CREATURE_TYPES.includes(ty) && Object.hasOwn(BY, how)) this.line(`A ${ty[0].toUpperCase()}${ty.slice(1)} ${BY[how]}.`, depth);
   }
+  // `sleep` (#1617): the save is against magic that puts a creature to sleep (engine: effects.js, the save step; modifiers.js).
+  if (st.sleep !== undefined) {
+    if (!SLEEPS.includes(st.sleep)) this.bad(`Step ${at}: \`sleep\` on a save is "magic" or "spell".`);
+    else this.line(`This is magic that puts a creature to sleep: a creature whose own trait says magic cannot put it to sleep (an elf's Trance) succeeds on the save without rolling${st.sleep === 'spell' ? ', and so does a creature with Immunity to the Exhaustion condition' : ''}.`, depth);
+  }
   const fail = Array.isArray(st.onFail) ? st.onFail : null, succ = st.onSuccess;
   const half = st.half === true && fail;
   // The plain case: a failure deals damage, a success half of it.
@@ -1996,6 +2001,7 @@ function modPhrase(m, at) {
     if (sc.skill !== undefined) noun = `${sc.skill === 'chosen' ? 'checks with the chosen skill' : typeof sc.skill === 'string' && Object.hasOwn(SKILLS, sc.skill) ? `${cap1(sc.skill.replace(/-/g, ' '))} checks` : 'checks with an unreadable skill'}`;
     else if (sc.ability !== undefined) noun = `${sc.ability === 'chosen' ? 'the chosen ability\'s' : ABILITY_WORDS[sc.ability] ?? 'an unreadable ability\'s'} ${hook === 'check' ? 'checks' : 'saving throws'}`;
     if (sc.condition !== undefined) noun = `${noun} to avoid or end the ${cond(sc.condition)} condition`;
+    if (sc.sleep !== undefined) { if (sc.sleep === true && hook.startsWith('save')) noun = `${noun}, when the save is against magic that puts a creature to sleep`; else this.bad(`${at}: \`scope.sleep\` is true, alone, on a save.`); }
     // #1358 (Hunter's Mark): a check made to find a creature, which is the Search action's (engine/features.js `search`, rolls.js `abilityCheck`).
     if (sc.find !== undefined) {
       if (!(sc.find === true && hook === 'check' && op === 'advantage' && sc.skill === 'perception' && m.against === 'target')) this.bad(`${at}: \`scope.find\` is true, on { on: "check", op: "advantage", scope: { skill: "perception", find: true }, against: "target" }.`);

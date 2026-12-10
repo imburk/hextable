@@ -45,10 +45,12 @@ Level 1: "Keen Senses" (tier auto: the engine plays all of it).
   It claims to be checked against the rules text. A table refuses that: only the DM marks content as checked.
   The character gets what follows (the engine makes these a feature of the character, as for a class's own features).
   1 skill, chosen on the holder's sheet from Insight, Perception or Survival; a sheet that lists the chosen skill among its background's skills too is told to take it out.
-Level 1: "Trance" (tier manual: the DM plays it, and the engine only shows its text).
+Level 1: "Trance" (tier assist: the engine plays what is listed here, and the DM plays the rest).
   It claims to be checked against the rules text. A table refuses that: only the DM marks content as checked.
-  It is always on. The engine applies nothing for it.
-  The engine does not do this; the DM does this: "You don't need sleep and magic can't put you to sleep; a Long Rest can be finished in 4 hours of trance, during which you stay conscious. The engine does not track sleep or the length of a rest; the DM applies it."
+  The character gets what follows (the engine makes these a feature of the character, as for a class's own features).
+  Changes to rolls and numbers:
+  Automatic success on saving throws, when the save is against magic that puts a creature to sleep.
+  Beyond the lines above, the DM does this: "You don't need sleep and magic can't put you to sleep: you succeed on a saving throw against magic that would put you to sleep (the Sleep spell, a Symbol of Sleep) without rolling. A Long Rest can be finished in 4 hours of trance, during which you stay conscious; the engine does not track sleep or the length of a rest, so the DM applies that."
 
 "Elven Lineage": the sheet picks one of 3, once, and the character has that one's traits beside the species' own. A sheet that does not pick is refused.
 
@@ -133,11 +135,11 @@ Level 1: "Trance" (tier manual: the DM plays it, and the engine only shows its t
       A spell that takes longer than a turn to cast cannot be cast in a fight, and a Reaction spell is cast only by the holder's standing instruction for it.
       Each cast spends one use of the feature itself.
     The holder knows "Pass without Trace" and always has it ready, cast with the ability the sheet chose for the species. It counts against no class's cantrips or prepared spells; a spell the table does not have is left out.
-13 of 15 features are played entirely by the engine (13 auto, 1 assist, 1 manual).
-Tier: manual (at least one trait is the DM's to play; each trait says which). It is the lowest tier among its traits, every lineage option's counted.
+13 of 15 features are played entirely by the engine (13 auto, 2 assist, 0 manual).
+Tier: assist (the engine plays what is listed here, and the DM plays the rest). It is the lowest tier among its traits, every lineage option's counted.
 Marked as checked against the rules text.
 If the pack is not at the table, a character that names this species keeps the name and has none of its traits; the DM is told.
-DM: "Trance": "You don't need sleep and magic can't put you to sleep; a Long Rest can be finished in 4 hours of trance, during which you stay conscious. The engine does not track sleep or the length of a rest; the DM applies it."
+DM: "Trance": "You don't need sleep and magic can't put you to sleep: you succeed on a saving throw against magic that would put you to sleep (the Sleep spell, a Symbol of Sleep) without rolling. A Long Rest can be finished in 4 hours of trance, during which you stay conscious; the engine does not track sleep or the length of a rest, so the DM applies that."
 DM: "Prestidigitation": "You know the Prestidigitation cantrip, cast with the ability chosen for your lineage; when you finish a Long Rest you may replace it with another cantrip of the Wizard list. The engine gives the cantrip the sheet names (Prestidigitation until it names another) but does not change the pick on a rest: the player says which cantrip, and the DM sets it on the sheet."
 
 == species human

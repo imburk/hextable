@@ -3570,15 +3570,13 @@ export const monsters = [
                 ends: {
                   on: "save",
                   save: "con",
-                  at: "turnEnd"
+                  at: "turnEnd",
+                  after: "1 minute"
                 }
               },
               {
                 condition: "paralyzed",
                 whileCond: "poisoned"
-              },
-              {
-                manual: "After 1 minute the target succeeds on the save automatically: the DM ends the Poisoned condition (the Paralyzed condition goes with it)."
               }
             ]
           }

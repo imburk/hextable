@@ -41,9 +41,9 @@ test("the nine SRD species are entered, lint clean, checked, Humanoid, with the 
     assert.equal(s.source, "SRD 5.2.1");
     for (const f of allFeatures(s)) assert.equal(f.checked, true, `${s.id} ${f.id}`);
   }
-  // A species is no higher than its lowest feature. Since SP3 (S2 to S4) every trait of the Tiefling plays; each other species still has one the engine cannot.
+  // A species is no higher than its lowest feature. Since SP3 (S2 to S4) every trait of the Tiefling plays; each other species still has one the engine cannot, but the Elf, whose Trance (#1617) the engine plays but for its Long Rest in 4 hours (assist).
   // Since SP4 (S5 to S8) the Dragonborn and the Orc play whole too.
-  assert.deepEqual(Object.fromEntries(species.map((s) => [s.id, s.tier])), { dragonborn: "auto", dwarf: "manual", elf: "manual", gnome: "manual", goliath: "manual", halfling: "manual", human: "manual", orc: "auto", tiefling: "auto" });
+  assert.deepEqual(Object.fromEntries(species.map((s) => [s.id, s.tier])), { dragonborn: "auto", dwarf: "manual", elf: "assist", gnome: "manual", goliath: "manual", halfling: "manual", human: "manual", orc: "auto", tiefling: "auto" });
 });
 
 test("the Draconic Ancestors table: each dragon's Breath Weapon and Resistance carry its damage type", () => {

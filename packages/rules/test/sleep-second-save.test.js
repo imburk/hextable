@@ -10,6 +10,7 @@ import { CONTENT, SPELLS } from "../src/content/index.js";
 import { lintEntry } from "../src/content/schema.js";
 import { readEntry } from "../src/content/reader.js";
 import { effectsOf } from "../src/durations.js";
+import { modifiers } from "../src/modifiers.js";
 import { apply, current } from "../src/engine.js";
 import { newGame } from "../src/scenario.js";
 
@@ -338,4 +339,76 @@ test("Incubus Nightmare: a save passed does nothing; damage and a shake wake the
   turnOf(s, f.id);
   ok(apply(s, shake(f.id, w.id), DM));
   assert.ok(!w.cond.unconscious, "a shake wakes it");
+});
+
+// ---------- the automatic success (#1617, DEBT T358) ----------
+// "Creatures that don't sleep, such as elves, or that have Immunity to the Exhaustion condition automatically succeed on saves against this spell." (Sleep) and "magic can't put you to sleep" (the elf's Trance).
+// docs/specs/rules-expansion.md, "Build notes: sleep". A save step's `sleep` and a modifier's `scope: { sleep: true }`.
+
+const sheet = (name, species) => ({ name, class: "fighter", level: 1, abilities: { str: 16, dex: 12, con: 14, int: 10, wis: 1, cha: 8 }, skills: ["athletics", "perception"], choices: { "fighting-style": "defense" }, armour: "chain-mail", weapons: ["longsword"], species });
+const sheeted = (s, name, species, at) => s.entities[ok(apply(s, { type: "setSheet", sheet: sheet(name, species), at: { ...at, z: 0 } }, DM)).events.find((e) => e.type === "spawned").id];
+const ELF = { id: "elf", lineage: "high-elf", ability: "int", choices: { "keen-senses": "insight" } };
+// The wizard (DC 20 or more) casts Sleep at (3,0); an elf stands there, a dwarf beside it, a clay golem (immune to Exhaustion) beside both, and a wolf (neither) too. Every one of them has a Wisdom it cannot save with.
+function sphere() {
+  const s = caster();
+  const elf = sheeted(s, "Elara", ELF, { q: 3, r: 0 }), man = sheeted(s, "Hob", { id: "dwarf" }, { q: 4, r: 0 });
+  const golem = s.entities[ok(apply(s, { type: "spawn", monster: "clay-golem", at: { q: 2, r: 1 } }, DM)).events[0].id];
+  const wolfy = s.entities[ok(apply(s, { type: "spawn", monster: "wolf", at: { q: 2, r: 0 } }, DM)).events[0].id];
+  Object.assign(wolfy, { hp: 400, maxHp: 400 });
+  wolfy.abil.wis = -100;
+  Object.assign(golem, { hp: 400, maxHp: 400 });
+  golem.abil.wis = -100;
+  return { s, elf, man, golem, wolfy };
+}
+const castSleep = (s) => { ok(apply(s, { type: "startEncounter", center: { q: 0, r: 0 }, radius: 14 }, DM)); turnOf(s, "wizard"); return ok(apply(s, { type: "cast", actor: "wizard", spell: "sleep", slot: 1, hex: { q: 3, r: 0 } }, DM)); };
+
+test("Sleep: an elf (its Trance) and a creature immune to Exhaustion succeed on the save without a roll; a dwarf and a wolf fail and are Incapacitated", () => {
+  const { s, elf, man, golem, wolfy } = sphere();
+  assert.ok(golem.conditionImmune.includes("exhaustion"), "the golem's own immunity");
+  assert.ok(!wolfy.conditionImmune?.includes("exhaustion"));
+  const r = castSleep(s);
+  for (const c of [elf, golem]) {
+    const [sv] = saves(r, c.id);
+    assert.ok(sv, `${c.name} saved`);
+    assert.deepEqual([sv.success, sv.roll], [true, 0], `${c.name}: an automatic success, no d20`);
+    assert.ok(!c.cond.incapacitated, `${c.name} is not Incapacitated`);
+    assert.equal(parts(s, c.id, "incapacitated").length, 0);
+  }
+  for (const c of [man, wolfy]) {
+    const [sv] = saves(r, c.id);
+    assert.equal(sv.success, false, `${c.name} failed`);
+    assert.ok(sv.roll >= 1 && sv.roll <= 20, "and rolled");
+    assert.ok(c.cond.incapacitated, `${c.name} is Incapacitated`);
+  }
+  assert.ok(!r.events.some((e) => e.type === "manual" && /automatically|do not sleep|Exhaustion/i.test(e.text)), "nothing is left to the DM");
+});
+
+test("Sleep: the entry is auto, its save says `sleep: spell`, the reader says who succeeds, and the Trance is the species' own modifier", () => {
+  const d = CONTENT.spells.sleep;
+  assert.equal(d.tier, "auto");
+  assert.equal(d.effects[0].sleep, "spell");
+  assert.ok(!JSON.stringify(d.effects).includes("manual"), "no manual line");
+  assert.match(readEntry("spell", d, { strict: false }).lines.join("\n"), /magic that puts a creature to sleep.*elf's Trance.*Immunity to the Exhaustion condition/);
+  const trance = CONTENT.species.elf.features.find((f) => f.id === "trance");
+  assert.deepEqual(trance.grants.modifiers, [{ on: "save", op: "autoSucceed", scope: { sleep: true } }]);
+  assert.deepEqual(lintEntry("species", CONTENT.species.elf, { strict: false }), []);
+  const lint = (st) => lintEntry("spells", { ...structuredClone(d), effects: [st] }, { strict: false });
+  assert.deepEqual(lint({ save: "wis", sleep: "magic", onFail: [{ condition: "incapacitated" }] }), []);
+  assert.ok(lint({ save: "wis", sleep: true, onFail: [{ condition: "incapacitated" }] }).some((m) => /sleep/.test(m)), "a word, not a flag");
+  assert.ok(lint({ save: "wis", sleep: "always", onFail: [{ condition: "incapacitated" }] }).some((m) => /sleep/.test(m)));
+  const sp = structuredClone(CONTENT.species.elf);
+  sp.features.find((f) => f.id === "trance").grants.modifiers[0].scope = { sleep: false };
+  assert.ok(lintEntry("species", sp, { strict: false }).some((m) => /scope\.sleep/.test(m)), "the scope is true");
+});
+
+test("Sleep: the Trance holds only against a save that says `sleep`; Exhaustion immunity only against the Sleep spell's own (`spell`), not a Symbol's (`magic`)", () => {
+  const { s, elf, golem } = sphere();
+  const sv = (c, sit) => ["save.wis", "save"].some((h) => modifiers(s, c, h, sit).autoSucceed);
+  assert.equal(sv(elf, { ability: "wis", sleep: "magic" }), true, "the Trance against sleep magic");
+  assert.equal(sv(elf, { ability: "wis", sleep: "spell" }), true);
+  assert.equal(sv(elf, { ability: "wis" }), false, "not against another save");
+  assert.equal(sv(elf, { ability: "wis", conditions: ["incapacitated"] }), false, "nor another spell's Incapacitated");
+  assert.equal(sv(golem, { ability: "wis", sleep: "spell" }), true, "the Sleep spell: Immunity to Exhaustion");
+  assert.equal(sv(golem, { ability: "wis", sleep: "magic" }), false, "a Symbol of Sleep: the spell's clause is not its");
+  assert.equal(sv(golem, { ability: "wis" }), false);
 });

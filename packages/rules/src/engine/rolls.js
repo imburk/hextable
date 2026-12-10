@@ -8,7 +8,7 @@ import { sightRule, tileSent, unknown, withPartyView } from '../vision.js';
 import { d20Faces, die, faceSum, negate, roll } from '../rng.js';
 import { ABILITIES, COMMANDS, DAMAGE_TYPES, OUTSIDERS, SKILLS, STEPS } from '../content/schema.js';
 import { CONTENT, SPELLS } from '../content/index.js';
-import { walk as walkSteps } from '../effects.js';
+import { walk as walkSteps, whileKid } from '../effects.js';
 import { concentrationLost, effectsOf, endEffect, endPart, ON, savedBy, startEffect, turnKey, useUp } from '../durations.js';
 import { apart, FT, submerged } from '../space.js';
 import { canSee, COVER, coverOf, sees } from '../sight.js';
@@ -642,7 +642,7 @@ const whileOwn = (step) => typeof step.whileCond === 'string';
 // A creature that has the condition already is held by one more lasting effect: the effect gets its part (its own ending, DC and turn), with no second `cond` event. A part that names no ending
 // of its own shortens nothing; an effect already holding it on this creature adds nothing.
 function alsoHeld(s, t, id, ev, f, step) {
-  const held = step?.ends?.after && f ? timedKid(s, t, f, ev, step.ends.after) : f?.src.child ? kid(s, t, f, ev) : objectHeld(f, step) ? objectHold(s, t, f, step, ev) : effectsOf(s).find((x) => x.id === f.src.fx);
+  const held = (step && whileOwn(step) && f && whileKid(s, t, f, step.whileCond)) || (step?.ends?.after && f ? timedKid(s, t, f, ev, step.ends.after) : f?.src.child ? kid(s, t, f, ev) : objectHeld(f, step) ? objectHold(s, t, f, step, ev) : effectsOf(s).find((x) => x.id === f.src.fx));
   const end = ending(s, step, f, ev, t);
   if (!held || (held.bound && !held.kid && step && !whileOwn(step) && (!step.ends || (end.told && !end.part.ends)))) return;
   if (held.parts.some((p) => p.target === t.id && p.cond === id && !p.ended)) return;
@@ -669,7 +669,8 @@ export function condition(s, t, id, ev, f = null, step = null, level = undefined
   // An instant spell's effect that exists only to hold the endings of its other steps (`bound`) cannot end a condition
   // whose step names no ending: tied to it, the condition would never end and no one would say so. It is kept off the
   // effect instead, and the DM is told below that nothing ends it (T32).
-  const held = step?.ends?.after && f ? timedKid(s, t, f, ev, step.ends.after) : f?.src.child ? kid(s, t, f, ev) : f?.src.fx ? effectsOf(s).find((x) => x.id === f.src.fx) : objectHeld(f, step) ? objectHold(s, t, f, step, ev) : null;
+  // A step held while a condition of a timed length lasts (`whileCond`, #1617) is held by the effect that holds that condition, so that it goes with it.
+  const held = (step && whileOwn(step) && f && whileKid(s, t, f, step.whileCond)) || (step?.ends?.after && f ? timedKid(s, t, f, ev, step.ends.after) : f?.src.child ? kid(s, t, f, ev) : f?.src.fx ? effectsOf(s).find((x) => x.id === f.src.fx) : objectHeld(f, step) ? objectHold(s, t, f, step, ev) : null);
   // The ending of a step is judged first: a repeated save with no DC is not an ending the engine can run (the DM is told here).
   const end = ending(s, step, f, ev, t);
   const fx = held && !(held.bound && !held.kid && step && !whileOwn(step) && (!step.ends || (end.told && !end.part.ends))) ? held : null;
@@ -1229,8 +1230,9 @@ export function sneakOwedNote(ev, e, t, atk, { dice, total, crit, how, cunning =
 // `magic`: whether the save's source is magical (a spell, a magic item's effect): true, false (a breath, a trap, damage: known not to be), or left out (not known). Magic Resistance
 // (`{ on: 'save', op: 'advantage', magic: true }`) gives Advantage only on true; on a source not known it gives none, and with `ev` the DM is told once for the action (a partial `manual` note).
 // `by`: the creature that made an effect whose `from` is a point (an area's caster), so that cover from the point follows the same ruling as cover from a creature (`knownCover`; #1470, T231 (1)).
-export function savingThrow(s, t, abil, dc, extra = null, from = null, dis = null, adv = null, ev = null, about = null, magic = undefined, by = null) {
-  const sit = { target: t, ability: abil, ...(about?.length ? { conditions: about } : {}), ...(magic === undefined ? {} : { magic }) };
+// `sleep` (#1617): a save step's `sleep` ("magic" or "spell"), when the save is against magic that puts a creature to sleep (modifiers.js: the Elf's Trance, and for "spell" Immunity to Exhaustion).
+export function savingThrow(s, t, abil, dc, extra = null, from = null, dis = null, adv = null, ev = null, about = null, magic = undefined, by = null, sleep = null) {
+  const sit = { target: t, ability: abil, ...(about?.length ? { conditions: about } : {}), ...(magic === undefined ? {} : { magic }), ...(sleep ? { sleep } : {}) };
   const m = modifiers(s, t, `save.${abil}`, sit, '');
   if (dis) m.disadvantage.push(dis);                       // Disadvantage from the caster's side (Heightened Spell)
   if (adv) m.advantage.push(adv);                          // Advantage on a reroll (Countercharm)

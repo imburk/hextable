@@ -216,6 +216,8 @@ export const OPS = ['add', 'set', 'min', 'max', 'advantage', 'disadvantage', 'au
   // `deny` (#1074): only `{ on: 'invisible', op: 'deny' }`, a modifier step: "can't benefit from the Invisible condition" (modifiers.js `denied`).
   'deny'];
 // Situations the engine knows how to test. All tags in a `when` list must hold.
+// A save against magic that puts a creature to sleep (a save step's `sleep`, #1617): any such magic (a Symbol of Sleep), or the Sleep spell, whose own words also name creatures immune to Exhaustion.
+export const SLEEPS = ['magic', 'spell'];
 export const TAGS = ['within5', 'beyond5', 'ranged', 'melee', 'attack.advantage', 'attack.disadvantage', 'target.prone', 'target.unconscious',
   'attacker.unseen', 'target.unseen', 'target.seen', 'ally.adjacentToTarget', 'enemy.adjacent', 'long.range', 'target.halfCover', 'target.threeQuartersCover',
   'target.seesSource', 'attack.hit', 'attack.weapon', 'attack.weaponOrUnarmed', 'attack.nonmagical', 'attack.str', 'attack.spell', 'self.notIncapacitated', 'spell.cantrip',
@@ -399,13 +401,15 @@ function lintModifier(m, say, rolledOk = false, stepOk = false) {      // `rolle
   if (m.scope !== undefined) {
     const sc = m.scope;
     // `scope.condition`: a save to avoid or end that condition (Protection from Poison). `scope.tool`: a check made with that tool (addition C: a tool is a kebab-case id such as thieves-tools).
-    if (!sc || typeof sc !== 'object' || !Object.keys(sc).length || Object.keys(sc).some((k) => !['skill', 'ability', 'condition', 'tool', 'sense', 'surface', 'find'].includes(k))) say('`scope` gives a skill, an ability, a tool, a condition, a sense, a surface or `find`');
+    if (!sc || typeof sc !== 'object' || !Object.keys(sc).length || Object.keys(sc).some((k) => !['skill', 'ability', 'condition', 'tool', 'sense', 'surface', 'find', 'sleep'].includes(k))) say('`scope` gives a skill, an ability, a tool, a condition, a sense, a surface, `find` or `sleep`');
     else {
       if (sc.tool !== undefined && !((typeof sc.tool === 'string' && sc.tool.length <= 40 && ID.test(sc.tool)) || sc.tool === 'chosen')) say('`scope.tool` is a tool id in kebab-case, such as thieves-tools');
       if (sc.tool !== undefined && m.on !== 'check') say('`scope.tool` is for checks');
       // Nothing fills a chosen tool in but a feature's action that makes the choice (`choice: { of: 'tool', from }`, which `lintActionChoice` holds to it): not a spell, a monster, a feat's grant or an aura.
       if (sc.tool === 'chosen' && !rolledOk) say('`scope.tool: "chosen"` is for a modifier step of a subclass feature\'s action that has a `choice` of a tool: nothing else fills it in');
       if (sc.skill !== undefined && sc.tool !== undefined) say('`scope` names a skill or a tool, not both');
+      // `scope.sleep: true` (#1617, docs/specs/rules-expansion.md, "Build notes: sleep"): a save against magic that puts a creature to sleep (a save step with `sleep`), alone, on a save hook (the Elf's Trance: automatic success).
+      if (sc.sleep !== undefined && !(sc.sleep === true && Object.keys(sc).length === 1 && (m.on === 'save' || m.on.startsWith('save.')))) say('`scope.sleep` is true, alone, on a save: a save against magic that puts a creature to sleep');
       if (sc.condition !== undefined && !(CONDITIONS.includes(sc.condition) && (m.on === 'save' || m.on.startsWith('save.') || m.on === 'condition'))) say('`scope.condition` names a condition, on a save (or the condition hook)');
       if (sc.skill !== undefined && !(Object.hasOwn(SKILLS, sc.skill) || sc.skill === 'chosen')) say(`unknown skill "${sc.skill}" in scope`);
       // `scope.find: true` (#1358, Hunter's Mark: "Advantage on any Wisdom (Perception or Survival) check you make to find it"): the modifier holds only for a check made to find a creature, and with `against: "target"` only
@@ -763,8 +767,8 @@ function walkSteps(steps, visit) {
 }
 // `whileCond` in a creature's action (#1589): the condition it names is put on by a condition step before it, in the same list or one that holds it (never a branch beside it), and that step has an ending the engine keeps
 // (a turn boundary, a repeated save, damage: they make the action's lasting effect that holds both, rolls.js `boundEffect`). A step with no such ending has no part for the engine to end the held condition with.
-// A condition with `ends.after` is not one (#1610): the clock holds it in an effect of its own (`timedKid`), not in the action's, and `laidWhile` (effects.js) asks the action's effect for the part a follower needs, so only a follower that
-// ends on damage itself (above) may follow it. The Chuul's Paralyzed, which follows a Poisoned that ends on a save and after a minute, stays the DM's minute (DEBT T348).
+// A condition with `ends.after` is one too (#1617, DEBT T348): the clock holds it in an effect of its own (`timedKid`), and the follower is held by that effect (`whileKid`, effects.js), so it goes with the part it follows. The Chuul's Paralyzed
+// follows a Poisoned that ends on a repeated save and after a minute.
 // Unless the step that holds it ends on damage itself (#1605: the Pseudodragon's Unconscious, held to a Poisoned the DM takes off): that ending makes the lasting effect, and the condition it follows may be any earlier condition step of the action.
 const WHILE_ENDS = ['turnStart', 'turnEnd', 'save', 'damaged'];
 function lintMonsterWhile(steps, say, puts = new Set(), any = new Set()) {
@@ -772,7 +776,7 @@ function lintMonsterWhile(steps, say, puts = new Set(), any = new Set()) {
   for (const st of Array.isArray(steps) ? steps : []) {
     if (!st || typeof st !== 'object') continue;
     if (st.whileCond !== undefined && !here.has(st.whileCond) && !(st.ends?.on === 'damaged' && put.has(st.whileCond))) say('`whileCond` names a condition that an earlier condition step of the same action puts on (in this list or the one that holds it), with an ending of its own (`ends` on a turn boundary, a repeated save or damage), or any such step if this one has `ends: { on: "damaged" }`');
-    if (typeof st.condition === 'string' && st.whileCond === undefined) { put.add(st.condition); if (WHILE_ENDS.includes(st.ends?.on) && st.ends.after === undefined) here.add(st.condition); }
+    if (typeof st.condition === 'string' && st.whileCond === undefined) { put.add(st.condition); if (WHILE_ENDS.includes(st.ends?.on) || typeof st.ends?.after === 'string') here.add(st.condition); }
     for (const b of BRANCHES) if (st[b]) lintMonsterWhile(st[b], say, here, put);
   }
 }
@@ -953,6 +957,9 @@ function lintSteps(steps, say, seen = { manual: false }, under = false, inMonste
       if (step.advantageIf !== undefined) { if (!(Array.isArray(step.advantageIf) && step.advantageIf.length)) say('`advantageIf` lists situation tags'); else lintWhen(step.advantageIf, say); }
       // `types: { <creature type>: 'advantage' | 'disadvantage' | 'fail' | 'succeed' }` (docs/specs/rules-expansion.md, "Build notes: a save by creature type", #1072): how a target's creature type changes this save
       // (Shatter: a Construct has Disadvantage; Blight: a Plant automatically fails; Flesh to Stone: a Construct automatically succeeds).
+      // `sleep: 'magic' | 'spell'` (#1617, docs/specs/rules-expansion.md, "Build notes: sleep"): the save is against magic that puts a creature to sleep. A modifier whose `scope` is `{ sleep: true }` (the Elf's Trance) holds on it; `'spell'` is
+      // the Sleep spell's own, where a creature with Immunity to the Exhaustion condition (one that does not sleep) also succeeds automatically. Saves only; a step of a spell or a creature's action.
+      if (step.sleep !== undefined && !SLEEPS.includes(step.sleep)) say(`\`sleep\` on a save is ${SLEEPS.map((x) => `"${x}"`).join(' or ')}`);
       if (step.types !== undefined) {
         const ty = step.types;
         if (!(ty && typeof ty === 'object' && !Array.isArray(ty) && Object.keys(ty).length >= 1)) say('`types` on a save is an object of creature types: `{ construct: "disadvantage" }`');
@@ -4318,7 +4325,7 @@ export function budgetTable(packs, limits = HOMEBREW_LIMITS) {
 // homebrew.md, Decision 6, has shapes.js derive them in B2. A shape of `null` keys has its keys checked by the
 // linter already (a map of skills, of states, of levels); its values are walked for the shapes below.
 const STEP_KEYS = {
-  attack: ['kind', 'bonus', 'advantageIf', 'onHit', 'onMiss'], save: ['dc', 'around', 'half', 'advantageIf', 'types', 'onFail', 'onSuccess'], damage: ['type', 'times', 'onZero', 'onKill', 'withHit'],
+  attack: ['kind', 'bonus', 'advantageIf', 'onHit', 'onMiss'], save: ['dc', 'around', 'half', 'advantageIf', 'types', 'sleep', 'onFail', 'onSuccess'], damage: ['type', 'times', 'onZero', 'onKill', 'withHit'],
   heal: ['addMod', 'atLeast'], tempHp: ['addMod', 'atLeast'], condition: ['ends', ...HOLD_KEYS, 'whileIn', 'cureSave', 'whileCond'], modifier: ['ends', 'to', 'whileCond'], confuse: ['ends'], move: ['dir', 'largest', 'reaction'], fall: [], set: ['of', 'from'],
   reveal: [], resource: [], counter: [], teleport: ['see', 'blocked', 'familiarity', 'bring'], cure: [], kill: [], remains: [], endConcentration: [], maxHp: [], abilityDrop: [], imbue: [], grant: [], stabilize: [], resize: [], polymorph: ['cr', 'types', 'not', 'size', 'keep', 'early'], meld: [], banish: ['home', 'forever'], light: ['replaces', 'object'], dispel: ['dc', 'zones'], revive: ['within', 'unit'], eachTurn: ['atZero', 'whileCond'], afterEnd: [], extraAction: [], bonusAct: [], endSpell: [], release: [], arm: [], endSpell: [], command: [], ward: [], sense: ['feet'], cut: [], water: [], overgrow: [], objects: [], wall: [], upfall: [], levitate: [],
   summon: SUMMON_STEP_KEYS.filter((k) => k !== 'summon'), manual: ['named'], glyph: [], portal: [], noCast: [],
@@ -4365,7 +4372,7 @@ const SHAPES = {
   creature: { what: 'a creature target', keys: ['count', 'repeat', 'within', 'reach', 'range', 'types', 'dead'] },
   modifier: { what: 'a modifier', keys: ['on', 'op', 'value', 'types', 'scope', 'against', 'uses', 'once', 'onFail', 'cost', 'except', 'stack', 'spell', 'from', 'magic', 'when', 'atLeast', 'fades', 'inZone', 'opposite', 'within', 'hover'] },
   value: { what: 'a modifier value', keys: [...AMOUNT_KEYS, 'rolled', 'base', 'ability', 'speed'] },
-  scope: { what: 'a scope', keys: ['skill', 'ability', 'condition', 'tool', 'sense', 'surface', 'find'] },
+  scope: { what: 'a scope', keys: ['skill', 'ability', 'condition', 'tool', 'sense', 'surface', 'find', 'sleep'] },
   ends: { what: 'an ending', keys: ['on', 'after', 'of', 'by', 'save', 'at', 'dc', 'orDamaged', 'keeps', 'whole', 'tally', 'onFails', 'stays', 'shake', 'second'] },
   again: { what: 'a spell\'s later action', keys: ['time', 'aim', 'open', 'move', 'moves', 'turn', 'shift', 'unsaved', 'bolts', 'target', 'range', 'effects', 'higher', 'ends', 'other'] },
   other: { what: 'a spell\'s second later action', keys: ['target', 'range', 'effects', 'higher'] },
@@ -4941,7 +4948,7 @@ const HOMEBREW_TYPES_BASE = ({
   creature: { count: 'i', repeat: 'b', within: 'i', reach: 'i', range: 'i[]', types: 's[]', dead: 'b' },
   modifier: { on: 's', op: 's', value: 'i|s|o', types: 's[]', scope: 'o', against: 's', uses: 'i', once: 's', onFail: 'b', cost: 's', except: 's', stack: 'b', spell: 's', from: 's[]', magic: 'b', when: 's[]', atLeast: 'i', fades: 's', inZone: 'b', opposite: 'b', within: 'i', hover: 'b' },
   value: { perLevel: 'i', column: 's', mod: 's', min: 'i', die: 's', byLevel: 'o', prof: 'i', base: 'i', ability: 's', speed: 'i' },
-  scope: { skill: 's', ability: 's', condition: 's', tool: 's', sense: 's', surface: 's', find: 'b' },
+  scope: { skill: 's', ability: 's', condition: 's', tool: 's', sense: 's', surface: 's', find: 'b', sleep: 'b' },
   ends: { on: 's', after: 's', of: 's', by: 's', save: 's', at: 's', dc: 'i', orDamaged: 'b', keeps: 'b', whole: 'b', tally: 'i', onFails: 'a', stays: 'b', shake: 'b', second: 'b' },
   higher: { level: 'o', targets: 'o', slot: 'o', range: 'o', duration: 'o' },
   again: { time: 's', aim: 's', open: 'b', move: 'i', moves: 'b', turn: 'b', shift: 'b', unsaved: 'b', bolts: 'b', target: 'o', range: 'i|s', effects: 'a', higher: 'o', ends: 'b', other: 'o' },
@@ -5004,7 +5011,7 @@ const HOMEBREW_TYPES_BASE = ({
   speedMap: { '*': 'i' }, senseMap: { '*': 'i' }, skillMap: { '*': 'i' }, saveMap: { '*': 'i' }, abilityMap: { '*': 'i' }, levelMap: { '*': 'i|d' }, durationMap: { '*': 's' },
   states: { '*': 'o' }, 'trait[]': { '*': 'o' }, 'monsterCastGroup[]': { '*': 'o' }, 'phase[]': { '*': 'o' }, 'legendaryOption[]': { '*': 'o' }, 'action[]': { '*': 'o' }, 'modifier[]': { '*': 'o' }, 'trigger[]': { '*': 'o' }, 'use[]': { '*': 'o' }, 'activate[]': { '*': 'o' }, 'attackEntry[]': { '*': 'o' }, 'feature[]': { '*': 'o' }, 'option[]': { '*': 'o' }, 'speciesFeature[]': { '*': 'o' }, 'speciesOption[]': { '*': 'o' }, 'lineageOption[]': { '*': 'o' },
   'step.attack': { attack: 's', kind: 's', bonus: 'i', advantageIf: 's[]', onHit: 'a', onMiss: 'a' },
-  'step.save': { save: 's', dc: 'i', around: 'i', half: 'b', advantageIf: 's[]', types: 'o', onFail: 'a', onSuccess: 'a' },
+  'step.save': { save: 's', dc: 'i', around: 'i', half: 'b', advantageIf: 's[]', types: 'o', sleep: 's', onFail: 'a', onSuccess: 'a' },
   'step.damage': { damage: 'd', type: 's', times: 'i|d', onZero: 'a', onKill: 'a', withHit: 'b' },
   'step.heal': { heal: 'd|o', addMod: 'b', atLeast: 'i' }, 'step.maxHp': { maxHp: 'o' }, 'step.abilityDrop': { abilityDrop: 'o' }, 'step.tempHp': { tempHp: 'd', addMod: 'b', atLeast: 'i' },
   'step.condition': { condition: 's', ends: 'o', escape: 'i|o', largest: 's', holds: 'i', escapeDis: 'b', whileHeld: 'b', whileIn: 'b', cureSave: 's', whileCond: 's' }, 'step.modifier': { modifier: 'o', ends: 'o', to: 's', whileCond: 's' },

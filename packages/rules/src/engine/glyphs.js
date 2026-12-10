@@ -32,7 +32,7 @@ export const NEAR_FEET = [5, 10, 15, 20, 25, 30];
 const RUNE = { dice: 5, die: 8, area: { shape: 'sphere', size: 20 } };
 const SYMBOL_AREA = { shape: 'sphere', size: 60 };
 export const SYMBOL_MINUTES = 10;                    // the Sphere lasts this long from the moment the symbol goes off
-// What each Symbol does to a creature in its Sphere: the save, and what a failure puts on it, with how long that lasts (a minute; Sleep, ten). The Dim Light, Fear's flight, Discord's talk and Sleep's waking are the DM's.
+// What each Symbol does to a creature in its Sphere: the save, and what a failure puts on it, with how long that lasts (a minute; Sleep, ten; the child effect has the length). The Dim Light, Fear's flight and Discord's talk are the DM's. A sleeper wakes on damage or a shake (#1617: `ends`, as the Sleep spell's Unconscious does).
 const SYMBOL = {
   death: { steps: [{ save: 'con', half: true, onFail: [{ damage: '10d10', type: 'necrotic' }] }] },
   discord: { lasts: '1 minute', steps: [{ save: 'wis', onFail: [{ modifier: { on: 'attack.roll', op: 'disadvantage' } }, { modifier: { on: 'check', op: 'disadvantage' } },
@@ -40,8 +40,7 @@ const SYMBOL = {
   fear: { lasts: '1 minute', steps: [{ save: 'wis', onFail: [{ condition: 'frightened' },
     { manual: 'Symbol (Fear): the creature must, on each of its turns for 1 minute, move at least 30 feet away from the symbol, if it can. The engine does not move it: the DM does.' }] }] },
   pain: { lasts: '1 minute', steps: [{ save: 'con', onFail: [{ condition: 'incapacitated' }] }] },
-  sleep: { lasts: '10 minutes', steps: [{ save: 'wis', onFail: [{ condition: 'unconscious' },
-    { manual: 'Symbol (Sleep): the creature is Unconscious for 10 minutes. It wakes if it takes damage or if another creature takes an action to shake it awake: the engine does not wake it, the DM does.' }] }] },
+  sleep: { lasts: '10 minutes', steps: [{ save: 'wis', sleep: 'magic', onFail: [{ condition: 'unconscious', ends: { on: 'damaged', shake: true } }] }] },
   stunning: { lasts: '1 minute', steps: [{ save: 'wis', onFail: [{ condition: 'stunned' }] }] },
 };
 const isHex = (h) => !!h && typeof h === 'object' && Number.isInteger(h.q) && Number.isInteger(h.r);

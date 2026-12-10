@@ -129,7 +129,7 @@ export const species = [
   },
   // ---------- Elf (19720-19788) ----------
   {
-    id: "elf", name: "Elf", source: "SRD 5.2.1", checked: true, tier: "manual", type: "humanoid", sizes: ["medium"], speed: 30, ability: ["int", "wis", "cha"],
+    id: "elf", name: "Elf", source: "SRD 5.2.1", checked: true, tier: "assist", type: "humanoid", sizes: ["medium"], speed: 30, ability: ["int", "wis", "cha"],
     text: "Long-lived people touched by the Feywild, of one of three lineages, each with its own magic.",
     features: [
       { id: "darkvision", name: "Darkvision", level: 1, tier: "auto", checked: true, text: "You see in the dark out to 60 feet.", grants: { senses: { darkvision: 60 } } },
@@ -137,8 +137,9 @@ export const species = [
         grants: { modifiers: [{ on: "save", op: "advantage", scope: { condition: "charmed" } }] } },
       { id: "keen-senses", name: "Keen Senses", level: 1, tier: "auto", checked: true, text: "Proficiency in one of Insight, Perception or Survival, chosen on the sheet.",
         grants: { skills: { n: 1, from: ["insight", "perception", "survival"] } } },
-      { id: "trance", name: "Trance", level: 1, tier: "manual", checked: true,
-        text: "You don't need sleep and magic can't put you to sleep; a Long Rest can be finished in 4 hours of trance, during which you stay conscious. The engine does not track sleep or the length of a rest; the DM applies it." },
+      { id: "trance", name: "Trance", level: 1, tier: "assist", checked: true,
+        text: "You don't need sleep and magic can't put you to sleep: you succeed on a saving throw against magic that would put you to sleep (the Sleep spell, a Symbol of Sleep) without rolling. A Long Rest can be finished in 4 hours of trance, during which you stay conscious; the engine does not track sleep or the length of a rest, so the DM applies that.",
+        grants: { modifiers: [{ on: "save", op: "autoSucceed", scope: { sleep: true } }] } },
     ],
     lineage: { name: "Elven Lineage", options: [
       { id: "drow", name: "Drow", text: "Darkvision out to 120 feet and Dancing Lights; Faerie Fire at level 3 and Darkness at level 5.", features: [

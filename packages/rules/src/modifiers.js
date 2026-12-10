@@ -307,6 +307,8 @@ function inScope(m, sit) {
   if (m.scope.tool !== undefined && m.scope.tool !== sit.tool) return false;
   // A save to avoid or end a condition: `sit.conditions` are those the save is about.
   if (m.scope.condition !== undefined && !(sit.conditions ?? []).includes(m.scope.condition)) return false;
+  // A save against magic that puts a creature to sleep (`sit.sleep`, #1617: a save step's `sleep`): the Elf's Trance.
+  if (m.scope.sleep !== undefined && !sit.sleep) return false;
   // A check made to find a creature (#1358, Hunter's Mark) is no part of what `modifiers()` adds up: one Search is rolled against everything hidden, and `finds` says which creatures it is made against with Advantage.
   if (m.scope.find !== undefined) return false;
   return true;
@@ -373,6 +375,9 @@ const D20_TESTS = ['attack.roll', 'check', 'save', 'initiative'];
 export function modifiers(s, e, hook, sit = {}, side = 'attacker') {
   const out = { add: 0, mul: 1, set: null, advantage: [], disadvantage: [], autoFail: false, autoSucceed: false, crit: false, critDie: 0,
     resist: [], vulnerable: [], immune: [], dice: [], taken: [], dealt: [], retort: [], mirror: [], duplicates: [], min: null, max: null, used: [], rescue: [], floor: null, floorBy: null, lent: [], baseAc: null, from: [], unsure: [] };
+  // The Sleep spell's own words (#1617): "Creatures that don't sleep, such as elves, or that have Immunity to the Exhaustion condition automatically succeed on saves against this spell." A creature with that immunity (a monster's
+  // condition immunities, or a spell or aura that lends it) succeeds; the elf's Trance is a modifier of its species (`scope: { sleep: true }`). Only the Sleep spell's save says `'spell'`: the same magic from a Symbol is the Trance's alone.
+  if (sit.sleep === 'spell' && (hook === 'save' || hook.startsWith('save.')) && immuneTo(s, e, 'exhaustion')) out.autoSucceed = true;
   // Proficiency for a time (addition C): found first, so that a modifier that asks `check.proficient` (Reliable Talent) counts it, whichever comes first.
   if (hook === 'check') {
     for (const src of sources(s, e)) {
