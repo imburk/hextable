@@ -624,13 +624,22 @@ function castArea(s, ev, f, e) {
   return cast?.hexes?.length ? { area: { hexes: cast.hexes, z: f.src.origin?.z ?? e?.pos?.z ?? 0 } } : {};
 }
 
+// How far a failed save missed (#1605): the DC less the total of the save as it stands once every reroll, rescue die and Legendary Resistance has had its word. A save that rolled no die (an automatic failure: a condition,
+// a creature type that fails it) missed by as much as any guard asks (`AUTO_MARGIN`, a finite number: a frame is kept in the game state). Set only where a step under the `onFail` has a guard, so every other save's frames are as they were.
+const NO_ROLL = { roll: 0, total: 0 }, AUTO_MARGIN = 1000;
+const marginOf = (step, sv, dc) => ((step.onFail ?? []).some((x) => x && (x.failedBy !== undefined || x.failedByLess !== undefined)) ? { margin: sv.roll === 0 ? AUTO_MARGIN : dc - sv.total } : {});
+
 // `whileCond` (#1557, #1566, #1571): a step held only while the creature has a condition "by this spell" is laid when this effect holds the condition on the creature: its own live part for it. A condition refused (immune, a ward) or never put on
 // has no part, so nothing is laid; a condition the creature already had from another holder (Web, the DM) is given the effect as a second holder (rolls.js `alsoHeld`), so it has a part and the step is laid; `cond[c].effect` names the first holder only.
 // Where the cast made no lasting effect to hold a part (`f.src.fx` is not one), the creature's having the condition is all there is to ask.
 function laidWhile(s, t, step, f) {
   if (step.whileCond === undefined) return true;
   const fx = f.src.fx ? effectsOf(s).find((x) => x.id === f.src.fx) : null;
-  return fx ? fx.parts.some((p) => p.target === t.id && p.cond === step.whileCond && !p.ended) : !!t.cond[step.whileCond];
+  if (!fx) return !!t.cond[step.whileCond];
+  if (fx.parts.some((p) => p.target === t.id && p.cond === step.whileCond && !p.ended)) return true;
+  // A creature's action whose own condition step names no ending the engine keeps (a Poisoned "for 1 hour": the DM takes it off) has no part for it, and the step that ends on damage (the Pseudodragon's and the Homunculus's Unconscious, #1605)
+  // is held to the condition the creature has: it goes when the DM takes that off (`letGo`). A condition refused or never put on is not had, so nothing is laid; a part of this effect for it that has ended means it went, so nothing is laid then either.
+  return step.ends?.on === 'damaged' && !fx.parts.some((p) => p.target === t.id && p.cond === step.whileCond) && !!t.cond[step.whileCond];
 }
 
 function exec(s, ev, kit, f, step, at) {
@@ -642,6 +651,13 @@ function exec(s, ev, kit, f, step, at) {
     if (step[name]) s.stack.push({ kind: 'seq', steps: step[name], path: `${at}.${name}.`, i: 0, actor: f.actor, target: f.target, src: f.src, shared: f.shared,
       crit: f.crit, mode: f.mode, half: f.half, evade: f.evade, told: f.told, hit: f.hit, weapon: f.weapon, n: f.n, ...extra });
   };
+
+  // `failedBy: n` / `failedByLess: n` (#1605, docs/specs/rules-expansion.md, "Build notes: a save's margin"): a step directly under a save's `onFail` that runs only when the save was failed by at least `n` (its DC less its total), or by less than `n`.
+  // `f.margin` is set by the save below, from the save's last word (a reroll, a rescue die and Legendary Resistance already settled); a frame that has none (a success run at half damage) runs neither.
+  if (step.failedBy !== undefined || step.failedByLess !== undefined) {
+    const m = f.margin;
+    if (!(typeof m === 'number' && (step.failedBy === undefined || m >= step.failedBy) && (step.failedByLess === undefined || m < step.failedByLess))) { if (kind === 'damage') { f.dealt = 0; f.dealtBy = {}; } return; }
+  }
 
   // A teleport that carries willing creatures (`bring`; the cast named and placed them, engine/casting.js): the ones still up. [{ c, at }]
   const group = kind === 'teleport' && step.bring && f.src.bring ? f.src.bring.map((x) => ({ c: s.entities[x.id], at: x.at })).filter((x) => x.c && !x.c.dead && x.c.id !== f.actor) : [];
@@ -804,7 +820,7 @@ function exec(s, ev, kit, f, step, at) {
       ev.push(saved);
       if (!success) kit.resistFailure?.(s, t, saved, { onFail: step.onFail, half: !!step.half }, ev, saved);
       if (saved.success) keepSaved(s, f, t);
-      if (!saved.success) return branch('onFail', { half: false });
+      if (!saved.success) return branch('onFail', { half: false, ...marginOf(step, NO_ROLL, dc) });
       return step.half && step.onFail ? branch('onFail', { half: true }) : branch('onSuccess', { half: false });
     }
     // Is the save against magic (Magic Resistance)? A spell's steps say so (`src.spell`, `src.magic`, or the lasting effect or zone they belong to); a thing on the map that no spell made (a trap, a lever) says it is not;
@@ -827,7 +843,7 @@ function exec(s, ev, kit, f, step, at) {
     // failure's other effects still happen).
     const evade = step.save === 'dex' && step.half && step.onFail && kit.evades?.(t);
     if (evade) ev.push({ type: 'note', id: t.id, text: sv.success ? 'Evasion: no damage' : 'Evasion: half damage' });
-    if (!sv.success) return branch('onFail', { half: false, ...(evade ? { evade: true } : {}) });
+    if (!sv.success) return branch('onFail', { half: false, ...(evade ? { evade: true } : {}), ...marginOf(step, sv, dc) });
     if (evade) return;
     if (step.half && step.onFail) return branch('onFail', { half: true });      // same effect, half the damage
     return branch('onSuccess', { half: false });

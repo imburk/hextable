@@ -763,14 +763,15 @@ function walkSteps(steps, visit) {
 }
 // `whileCond` in a creature's action (#1589): the condition it names is put on by a condition step before it, in the same list or one that holds it (never a branch beside it), and that step has an ending the engine keeps
 // (a turn boundary, a repeated save, damage: they make the action's lasting effect that holds both, rolls.js `boundEffect`). A step with no such ending has no part for the engine to end the held condition with.
+// Unless the step that holds it ends on damage itself (#1605: the Pseudodragon's Unconscious, held to a Poisoned the DM takes off): that ending makes the lasting effect, and the condition it follows may be any earlier condition step of the action.
 const WHILE_ENDS = ['turnStart', 'turnEnd', 'save', 'damaged'];
-function lintMonsterWhile(steps, say, puts = new Set()) {
-  const here = new Set(puts);
+function lintMonsterWhile(steps, say, puts = new Set(), any = new Set()) {
+  const here = new Set(puts), put = new Set(any);
   for (const st of Array.isArray(steps) ? steps : []) {
     if (!st || typeof st !== 'object') continue;
-    if (st.whileCond !== undefined && !here.has(st.whileCond)) say('`whileCond` names a condition that an earlier condition step of the same action puts on (in this list or the one that holds it), with an ending of its own (`ends` on a turn boundary, a repeated save or damage)');
-    if (typeof st.condition === 'string' && st.whileCond === undefined && WHILE_ENDS.includes(st.ends?.on) && st.ends.after === undefined) here.add(st.condition);
-    for (const b of BRANCHES) if (st[b]) lintMonsterWhile(st[b], say, here);
+    if (st.whileCond !== undefined && !here.has(st.whileCond) && !(st.ends?.on === 'damaged' && put.has(st.whileCond))) say('`whileCond` names a condition that an earlier condition step of the same action puts on (in this list or the one that holds it), with an ending of its own (`ends` on a turn boundary, a repeated save or damage), or any such step if this one has `ends: { on: "damaged" }`');
+    if (typeof st.condition === 'string' && st.whileCond === undefined) { put.add(st.condition); if (WHILE_ENDS.includes(st.ends?.on) && st.ends.after === undefined) here.add(st.condition); }
+    for (const b of BRANCHES) if (st[b]) lintMonsterWhile(st[b], say, here, put);
   }
 }
 // A creature's hold (docs/specs/grapple-shove.md, Decision 7), on a condition step of its action: `escape` (the escape DC, on a Grappled
@@ -917,6 +918,11 @@ function lintSteps(steps, say, seen = { manual: false }, under = false, inMonste
     if (kinds.length !== 1) { say(`each effect step needs exactly one of: ${STEPS.join(', ')} (found ${kinds.length ? kinds.join(' and ') : 'none'})`); continue; }
     const kind = kinds[0];
     lintWhen(step.when, say, true);
+    // `failedBy: n` / `failedByLess: n` (#1605, docs/specs/rules-expansion.md, "Build notes: a save's margin"): a step directly in a save's `onFail` that runs only when the save was failed by at least `n` (the DC less the total), or by less than `n`.
+    // Anywhere else there is no save whose margin it could ask about, so it is refused (a branch of a step in the `onFail` list belongs to that step, not to the save).
+    for (const k of ['failedBy', 'failedByLess']) if (step[k] !== undefined && !(isInt(step[k]) && step[k] >= 1 && step[k] <= 30)) say(`\`${k}\` is a whole number of 1 to 30: how far, in points, the save missed its DC`);
+    if ((step.failedBy !== undefined || step.failedByLess !== undefined) && !seen.failOk) say('`failedBy` and `failedByLess` go on a step directly in a save\'s `onFail` list: they ask how far that save missed its DC');
+    if (isInt(step.failedBy) && isInt(step.failedByLess) && step.failedBy >= step.failedByLess) say('`failedBy` is less than `failedByLess` when both are given: no margin would pass otherwise');
     if (step.ifChoice !== undefined && !seen.choiceOk) say('`ifChoice` is for a step of a spell whose choice is of a curse, an affliction, a shape, a resize, a water effect, a condition or a calm');
     if (kind === 'attack') {
       if (!['melee', 'ranged'].includes(step.attack)) say('attack must be "melee" or "ranged"');
@@ -1001,7 +1007,9 @@ function lintSteps(steps, say, seen = { manual: false }, under = false, inMonste
     // `whileCond` on a condition step too (#1557, docs/specs/rules-expansion.md, "Build notes: #1557"): Hypnotic Pattern's and Modify Memory's Incapacitated, held only while the creature is Charmed. It is no other condition than the step's own, and the step has no ending of its own
     // (the condition it follows decides), no `whileIn`, no hold and no `cureSave`. On an `eachTurn` step too (#1566: Ensnaring Strike's 1d6 "While Restrained", Eyebite's Panicked): the turn's steps are not laid when the creature does not have the condition, and stop when it ends.
     // In a creature's action (#1589, docs/specs/rules-expansion.md, "Build notes: a monster's condition held while another lasts"): a condition step only, after the step in the same action that puts the condition it names on, and that one has an ending the engine keeps (checked by `lintMonsterWhile`).
-    if (step.whileCond !== undefined && !((kind === 'modifier' || kind === 'eachTurn' || (kind === 'condition' && step.whileCond !== step.condition && step.whileIn === undefined && step.cureSave === undefined && HOLD_KEYS.every((k) => step[k] === undefined))) && CONDITIONS.includes(step.whileCond) && step.whileCond !== 'exhaustion' && step.whileCond !== 'grappled' && (!inMonster || kind === 'condition') && step.ends === undefined && step.to === undefined)) say(`\`whileCond\` is a condition (not Exhaustion, not Grappled), on ${inMonster ? 'a condition step that is not that condition, of a creature\'s action' : 'a modifier step, an `eachTurn` step, or a condition step that is not that condition, of a spell'} with no \`ends\`, \`to\`, \`whileIn\`, \`cureSave\` or hold key`);
+    // `ends: { on: "damaged" }` beside it, in a creature's action only (#1605: the Pseudodragon's and the Homunculus's Unconscious "which ends early if the target takes damage"): the step ends on its own with damage as well as with the condition it follows.
+    const whileDamaged = inMonster && kind === 'condition' && step.ends !== null && typeof step.ends === 'object' && !Array.isArray(step.ends) && Object.keys(step.ends).length === 1 && step.ends.on === 'damaged';
+    if (step.whileCond !== undefined && !((kind === 'modifier' || kind === 'eachTurn' || (kind === 'condition' && step.whileCond !== step.condition && step.whileIn === undefined && step.cureSave === undefined && HOLD_KEYS.every((k) => step[k] === undefined))) && CONDITIONS.includes(step.whileCond) && step.whileCond !== 'exhaustion' && step.whileCond !== 'grappled' && (!inMonster || kind === 'condition') && (step.ends === undefined || whileDamaged) && step.to === undefined)) say(`\`whileCond\` is a condition (not Exhaustion, not Grappled), on ${inMonster ? 'a condition step that is not that condition, of a creature\'s action' : 'a modifier step, an `eachTurn` step, or a condition step that is not that condition, of a spell'} with no \`ends\` (a creature's action may have \`ends: { on: "damaged" }\` and nothing else), \`to\`, \`whileIn\`, \`cureSave\` or hold key`);
     if (kind === 'move' && step.largest !== undefined && !SIZES.includes(step.largest)) say(`\`largest\` is one of ${SIZES.join(', ')}`);
     // What ends a condition or a modifier on its own: a turn boundary of the target or the source
     // ("until the end of your next turn"), or a repeat save.
@@ -1250,7 +1258,9 @@ function lintSteps(steps, say, seen = { manual: false }, under = false, inMonste
       if (branch === 'eachTurn') seen.inTurn = true;
       // A success of a save in a spell that lasts may end it (`endSpell`): the cast's own save, not a repeated one (that is in an `eachTurn`).
       seen.saveWin = branch === 'onSuccess' && kind === 'save' && seen.eachOk && seen.winOk ? true : (branch === 'eachTurn' ? false : wasWin);
-      lintSteps(step[branch], say, seen, under || branch === 'onZero' || branch === 'onKill', inMonster); seen.inTurn = wasTurn; seen.saveWin = wasWin;
+      const wasFail = seen.failOk;
+      seen.failOk = kind === 'save' && branch === 'onFail';
+      lintSteps(step[branch], say, seen, under || branch === 'onZero' || branch === 'onKill', inMonster); seen.inTurn = wasTurn; seen.saveWin = wasWin; seen.failOk = wasFail;
     }
     seen.inAttack = was;
   }
@@ -4482,7 +4492,7 @@ export function lintKeys(kind, entry, say, visit) {
         if (!st || typeof st !== 'object' || Array.isArray(st)) { visit?.('step[]', i, st, `${path}[${i}]`, v); return; }
         const p = `${path}[${i}]`, kinds = STEPS.filter((k) => Object.hasOwn(st, k));
         if (kinds.length !== 1) return;                       // the linter says so already
-        const allowed = ['when', 'ifChoice', kinds[0], ...STEP_KEYS[kinds[0]]];
+        const allowed = ['when', 'ifChoice', 'failedBy', 'failedByLess', kinds[0], ...STEP_KEYS[kinds[0]]];
         for (const k of Object.keys(st)) {
           if (BAD_KEYS.includes(k)) { say(`${p}: has a key "${k}", which no content may have`); continue; }
           if (!allowed.includes(k)) { say(`${p}: "${k}" is not something a ${kinds[0]} step has`); continue; }
@@ -5001,7 +5011,7 @@ export const HOMEBREW_TYPES = Object.freeze({
 // The check a key gets while the key lists are walked: its type, in words, or null.
 function typeProblem(shape, key, value) {
   const T = HOMEBREW_TYPES[shape];
-  const spec = T?.[key] ?? T?.['*'] ?? (shape.startsWith('step.') && (key === 'when' || key === 'ifChoice') ? 's[]' : undefined);
+  const spec = T?.[key] ?? T?.['*'] ?? (shape.startsWith('step.') && (key === 'when' || key === 'ifChoice') ? 's[]' : shape.startsWith('step.') && (key === 'failedBy' || key === 'failedByLess') ? 'i' : undefined);
   if (!spec || spec === '?' || fits(spec, value)) return null;
   // Dice refused for a count or a bound say why, as a typed record's attack does (`diceWhy`; #1418, T186 (4)).
   return `must be ${describe(spec)}${spec.split('|').includes('d') ? diceWhy(value) : ''}`;
