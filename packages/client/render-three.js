@@ -978,6 +978,10 @@ export class ThreeRenderer {
     const acts = [...this.actors].filter(([id]) => !this.state.entities[id]?.dead);
     // On a phone a creature is never narrower than 44 CSS pixels to a finger (Decision 4): its cylinder is widened to that where it is smaller.
     const pxUnit = this.canvas.clientHeight / (2 * Math.tan((this.camera.fov * Math.PI) / 360)), minR = widen ? (a) => 22 * Math.hypot(a.x - C.eye[0], a.y - C.eye[1], a.z - C.eye[2]) / pxUnit : () => 0;
+    // `along` is every creature the ray meets on its way to the ground, nearest first (#1387): the one met first is the hit as before, but an attack or a hostile spell that
+    // aims at one creature may prefer a foe further along the ray to a friend drawn in front of it (app.js, pickui.js `foeFirst`).
+    const along = []; let first = null;
+    const meet = (id) => { if (id && !along.includes(id)) along.push(id); };
     for (let t = 1; t < 140; t += 0.08) {
       const x = C.eye[0] + d[0] * t, y = C.eye[1] + d[1] * t, z = C.eye[2] + d[2] * t;
       // A ridden pair stands on one spot: the rider's pawn is the higher, so where both are met the rider is the one tapped.
@@ -986,7 +990,7 @@ export class ThreeRenderer {
         const y0 = a.y + (a.lift ?? 0);
         if (y > y0 && y < y0 + 1.7 * (a.k ?? 1) && Math.hypot(x - a.x, z - a.z) < Math.max(0.5 * (a.k ?? 1), minR(a)) && (!top || y0 > top.y0)) top = { id, y0 };
       }
-      if (top) return { id: top.id, hex: this.state.entities[top.id].pos };
+      if (top) { meet(top.id); first ??= top.id; continue; }
       const h = this.G.fromWorld(x, z), column = surfaces(this.state.map, h);
       for (let i = column.length - 1; i >= 0; i--) {
         const top = surfY(column[i].z, column[i].tile);
@@ -994,11 +998,12 @@ export class ThreeRenderer {
         const hex = { q: h.q, r: h.r, z: column[i].z };
         const here = Object.values(this.state.entities).filter((e) => !e.dead && !e.melded && e.pos.z === hex.z && footprint(e, e.pos, this.G).some((f) => f.q === hex.q && f.r === hex.r));
         const occ = here.find((e) => !e.riding) ?? here[0];       // on the ground of a ridden pair: the mount (the rider is on top of it)
-        return { hex, id: occ?.id ?? null };
+        meet(occ?.id);
+        return first ? { id: first, hex: this.state.entities[first].pos, along } : { hex, id: occ?.id ?? null, along };
       }
       if (y < -60) break;
     }
-    return null;
+    return first ? { id: first, hex: this.state.entities[first].pos, along } : null;
   }
   #input() {
     const el = this.canvas, pts = new Map(), c = this.cam, ac = new AbortController(), on = { signal: ac.signal };
