@@ -1203,7 +1203,7 @@ class Reading {
     const e = st.ends;
     if (e !== undefined && !isObj(e)) this.bad(`Step ${at}: \`ends\` is not an object.`);
     const ends = isObj(e) && ENDS_ON.includes(e.on) ? e : null;
-    if (isObj(e)) this.odd(e, ['on', 'after', 'of', 'save', 'at', 'by', 'orDamaged', 'keeps', 'whole', 'tally', 'onFails', 'stays', ...(this.mon || this.itm ? ['dc'] : [])], `Step ${at}: \`ends\``);
+    if (isObj(e)) this.odd(e, ['on', 'after', 'of', 'save', 'at', 'by', 'orDamaged', 'keeps', 'whole', 'tally', 'onFails', 'stays', 'shake', ...(this.mon || this.itm ? ['dc'] : [])], `Step ${at}: \`ends\``);
     if (isObj(e) && (this.mon || this.itm) && e.dc !== undefined) { if (isInt(e.dc)) this.num(`${at}.ends.dc`, e.dc, 'DC'); else this.bad(`Step ${at}: the ending's DC is not a whole number.`); }
     if (!this.fx) {
       if (what === 'modifier') return null;
@@ -1259,6 +1259,8 @@ class Reading {
       text = `It ends when it takes damage${ends.by === 'source' ? ' from the caster or the caster\'s side' : ''}${this.fx === 'spell' ? ', or with the spell' : ''}.${ends.whole === true ? ' When it ends, the whole spell ends, on every creature it holds.' : ''}${ends.keeps === true && this.fx === 'spell' ? ' The spell itself goes on after it ends.' : ''}`;
       if (this.fx === 'bound') text += ' Nothing else ends it: it stays through the end of a fight and a rest until then, or until the DM ends it.';
     }
+    // `shake` (#1612, engine/features.js `shakeAwake`): another creature within 5 feet may take an action to shake its creature awake, and that ends this part as damage would.
+    if (ends?.shake === true && typeof text === 'string') text += ' It also ends if another creature within 5 feet of it takes an action to shake it awake.';
     return text;
   }
 }
@@ -1423,8 +1425,8 @@ export const STEP_SENTENCES = {
       else this.line(`It goes on only if the creature has the ${cond(st.whileCond)} condition (not when that was refused), and ends when that does, however it ends.`, depth + 1);
       // `ends: { on: "damaged" }` beside it, in a creature's action (#1605): it also ends early, for that creature only, when it takes any damage.
       if (st.ends !== undefined) {
-        if (!this.mon || !isObj(st.ends) || Object.keys(st.ends).length !== 1 || st.ends.on !== 'damaged') this.bad(`Step ${at}: a \`whileCond\` step in a creature's action may have \`ends: { on: "damaged" }\` and no other ending.`);
-        else this.line(`It also ends early, as soon as the creature takes any damage (it keeps the ${cond(st.whileCond)} condition if that is all that ends).`, depth + 1);
+        if (!this.mon || !isObj(st.ends) || !Object.keys(st.ends).every((k) => k === 'on' || k === 'shake') || st.ends.on !== 'damaged') this.bad(`Step ${at}: a \`whileCond\` step in a creature's action may have \`ends: { on: "damaged" }\` (with \`shake: true\` if it has one) and no other ending.`);
+        else this.line(`It also ends early, as soon as the creature takes any damage${st.ends.shake === true ? ', or another creature within 5 feet of it takes an action to shake it awake' : ''} (it keeps the ${cond(st.whileCond)} condition if that is all that ends).`, depth + 1);
       }
     }
     if (st.cureSave !== undefined) {

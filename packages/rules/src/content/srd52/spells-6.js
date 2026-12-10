@@ -98,8 +98,7 @@ export const spells6 = [
     target: {"creature": {"count": 1}},
     choice: {"of": "condition", "from": ["unconscious","frightened","poisoned"]},
     effects: [{"save":"wis","onFail":[
-      {"condition":"unconscious","ends":{"on":"damaged","keeps":true},"ifChoice":["unconscious"]},
-      {"manual":"Eyebite, Asleep: the engine makes the creature Unconscious and ends it when the creature takes any damage. It also ends when another creature takes an action to shake it awake, which the DM judges and ends.","ifChoice":["unconscious"]},
+      {"condition":"unconscious","ends":{"on":"damaged","keeps":true,"shake":true},"ifChoice":["unconscious"]},
       {"condition":"frightened","ifChoice":["frightened"]},
       {"eachTurn":[{"manual":"Eyebite, Panicked: on this turn the Frightened creature must take the Dash action and move away from the caster by the safest, shortest route available. The DM moves it. The Frightened condition ends (the DM removes it) once it is at least 60 feet from the caster at a space where it cannot see the caster."}],"whileCond":"frightened","ifChoice":["frightened"]},
       {"condition":"poisoned","ifChoice":["poisoned"]}]}],
@@ -107,7 +106,7 @@ export const spells6 = [
     kinds: ["control"],
     roll: "save:wis",
     tier: "assist", checked: true,
-    text: "For up to a minute of Concentration one creature the caster sees within 60 feet makes a Wisdom save or gets the effect the caster picks: Asleep (Unconscious until damaged), Panicked (Frightened) or Sickened (Poisoned). Later turns, a Magic action picks another creature, never one that saved against this casting; the engine remembers who saved. The DM wakes a sleeper that is shaken, makes a Panicked creature Dash away each turn (a reminder comes at its turn while it is Frightened) and ends the fear once it is 60 feet off and out of sight.",
+    text: "For up to a minute of Concentration one creature the caster sees within 60 feet makes a Wisdom save or gets the effect the caster picks: Asleep (Unconscious until damaged or shaken awake by another creature within 5 feet), Panicked (Frightened) or Sickened (Poisoned). Later turns, a Magic action picks another creature, never one that saved against this casting; the engine remembers who saved. The DM makes a Panicked creature Dash away each turn (a reminder comes at its turn while it is Frightened) and ends the fear once it is 60 feet off and out of sight.",
   },
   {
     id: "find-the-path", name: "Find the Path", source: "SRD 5.2.1",

@@ -18,7 +18,7 @@ const ok = (r) => { assert.ok(r.ok, r.error); return r; };
 // ---------- the linter and the reader ----------
 
 const action = (effects) => ({ id: "x", name: "X", target: { creature: { reach: 5 } }, effects, text: "A test action." });
-const lint = (effects, base = "pseudodragon") => lintEntry("monsters", { ...structuredClone(CONTENT.monsters[base]), actions: [action(effects)] }, { strict: false });
+const lint = (effects, base = "pseudodragon") => lintEntry("monsters", { ...structuredClone(CONTENT.monsters[base]), actions: [action(effects)], tier: "assist" }, { strict: false });      // "assist": a test action may hold a manual step, which an `auto` entry may not
 const SAVE = { save: "con", dc: 12 };
 const POISON = { condition: "poisoned" };
 const SLEEP = { condition: "unconscious", whileCond: "poisoned", ends: { on: "damaged" }, failedBy: 5 };
@@ -72,12 +72,12 @@ test("the Pseudodragon and the Homunculus carry the margin, lint clean, and the 
     assert.match(text, /as soon as the creature takes any damage/, id);
     assert.deepEqual(readEntry("monster", d, {}).problems, [], id);
     assert.equal(d.checked, true, id);
-    assert.equal(d.tier, id === "pseudodragon" ? "assist" : "auto", `${id}: the hour and the minute are the engine's now (#1610); the shake to wake it is still the Pseudodragon's DM's`);
+    assert.equal(d.tier, "auto", `${id}: the hour and the minute are the engine's (#1610), and the shake that wakes the Pseudodragon's sleeper (#1612)`);
   }
   assert.match(JSON.stringify(readEntry("monster", CONTENT.monsters.homunculus, {})), /failed by less than 5/);
   const sting = CONTENT.monsters.pseudodragon.actions.find((a) => a.id === "sting").effects[0];
   assert.deepEqual([sting.save, sting.dc, sting.half], ["con", 12, false]);
-  assert.deepEqual(sting.onFail.find((x) => x.condition === "unconscious"), { condition: "unconscious", whileCond: "poisoned", ends: { on: "damaged" }, failedBy: 5 });
+  assert.deepEqual(sting.onFail.find((x) => x.condition === "unconscious"), { condition: "unconscious", whileCond: "poisoned", ends: { on: "damaged", shake: true }, failedBy: 5 });
   const bite = CONTENT.monsters.homunculus.actions.find((a) => a.id === "bite").effects[0].onHit;
   assert.equal(bite[0].damage, "+1");
   assert.equal(bite[1].dc, 12);
@@ -145,7 +145,7 @@ test("Pseudodragon: the Unconscious is held by the Poisoned and ends with it, or
   let { s, w, r } = withMargin("pseudodragon", sting, 5);
   assert.ok(w.cond.unconscious, "the 2d4 poison of the same Sting is dealt before the condition: it does not wake it");
   assert.ok(!r.events.some((e) => e.type === "manual" && /1 hour|Nothing ends it yet/.test(e.text)), "the hour is the engine's (#1610): the DM is told nothing of it");
-  assert.ok(r.events.some((e) => e.type === "manual" && /within 5 feet of it can take an action to wake/.test(e.text)), "and the shake is theirs");
+  assert.ok(!r.events.some((e) => e.type === "manual" && /wake|shake/.test(e.text)), "the shake that wakes it is the engine's (#1612): the DM is told nothing");
   assert.equal(partsOf(s, w.id, "unconscious").length, 1);
   // Damage wakes it, and the Poisoned stays.
   ok(apply(s, { type: "harm", actor: w.id, amount: 1, dtype: "slashing" }, DM));

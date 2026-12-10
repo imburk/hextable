@@ -1,6 +1,22 @@
 [
   {
     "when": [
+      "packages/rules/src/durations.js",
+      "packages/rules/src/engine/features.js",
+      "packages/rules/src/content/srd52/spells-1.js",
+      "packages/rules/src/content/srd52/spells-3.js",
+      "packages/rules/src/content/srd52/spells-6.js",
+      "packages/rules/src/content/srd52/monsters-h-o.js",
+      "packages/rules/src/content/srd52/monsters-p-z.js"
+    ],
+    "tests": [
+      "packages/rules/test/shake-awake.test.js"
+    ],
+    "smoke": [],
+    "why": "#1612: the entries that end on a shake (`ends.shake`) and the `use` action with `shake` are played together there; eyebite.test.js still says the shake is the DM's"
+  },
+  {
+    "when": [
       "packages/rules/src/engine/casting.js",
       "packages/rules/src/content/srd52/spells-1.js"
     ],

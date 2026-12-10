@@ -179,12 +179,12 @@ test("Harpy: a creature immune to Charmed is not Incapacitated; the DM waking on
 // ---------- the two that need a margin (#1605, DEBT T328) ----------
 
 test("Pseudodragon and Homunculus: their Unconscious is `whileCond: \"poisoned\"` on a save failed by 5 or more (#1605: it was a manual line while the vocabulary had no margin); the hour and the minute are the engine's (#1610)", () => {
-  for (const [id, a, after, manual] of [["pseudodragon", "sting", "1 hour", 1], ["homunculus", "bite", "1 minute", 0]]) {
+  for (const [id, a, after, manual] of [["pseudodragon", "sting", "1 hour", 0], ["homunculus", "bite", "1 minute", 0]]) {
     const def = CONTENT.monsters[id].actions.find((x) => x.id === a), text = JSON.stringify(def.effects);
     assert.match(text, /"whileCond":"poisoned"/, id);
     assert.match(text, /"failedBy":5/, id);
     assert.match(text, new RegExp(`"ends":\\{"after":"${after}"\\}`), `${id}: the Poisoned is timed`);
-    assert.equal((text.match(/"manual"/g) ?? []).length, manual, `${id}: only the shake to wake (the Pseudodragon's) is left to the DM`);
+    assert.equal((text.match(/"manual"/g) ?? []).length, manual, `${id}: nothing is left to the DM (the Pseudodragon's shake to wake is the engine's since #1612)`);
   }
 });
 
