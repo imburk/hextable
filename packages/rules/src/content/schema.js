@@ -945,8 +945,8 @@ function lintSteps(steps, say, seen = { manual: false }, under = false, inMonste
     if (kind === 'damage') {
       if (!isDice(step.damage)) say(`damage "${step.damage}" is not dice like 2d6+3${diceWhy(step.damage)}`);
       if (!DAMAGE_TYPES.includes(step.type) && step.type !== 'chosen') say(`unknown damage type "${step.type}"`);
-      // `times` of a step an object runs (a trap's trigger or use, #1523) may be dice instead: the darts of Poisoned Darts, "1d3 darts, each 1d6". It is rolled once each time the object goes off (engine/objectsteps.js `rolledSteps`), shared by everyone caught, and the rolled number is the `times`.
-      if (step.times !== undefined && !((isInt(step.times) && step.times > 0) || (seen.diceTimesOk && typeof step.times === 'string' && /^[1-9]\d*d[1-9]\d*$/.test(step.times) && step.times.split('d').reduce((n, d) => n * Number(d), 1) <= 10))) say(seen.diceTimesOk ? '`times` must be a positive whole number, or plain dice (like 1d3) of at most 10 in all' : '`times` must be a positive whole number');
+      // `times` of a step an object runs (a trap's trigger or use, #1523) may be dice instead: the darts of Poisoned Darts, "1d3 darts, each 1d6". It is rolled for each creature the steps reach, when that creature's damage is rolled (effects.js `rollDamage`: after its save, so a save that holds rolls none), #1577.
+      if (step.times !== undefined && !((isInt(step.times) && step.times > 0) || (seen.objectOk && typeof step.times === 'string' && /^[1-9]\d*d[1-9]\d*$/.test(step.times) && step.times.split('d').reduce((n, d) => n * Number(d), 1) <= 10))) say(seen.objectOk ? '`times` must be a positive whole number, or plain dice (like 1d3) of at most 10 in all' : '`times` must be a positive whole number');
       // `withHit: true` (docs/specs/on-hit.md, Decision 2): rolled with the damage of the attack that was just hit, and doubled on a Critical Hit.
       if (step.withHit !== undefined) {
         if (step.withHit !== true) say('`withHit` is true or left out');
@@ -996,11 +996,11 @@ function lintSteps(steps, say, seen = { manual: false }, under = false, inMonste
       const ends = step.ends;
       if (ends !== undefined) {
         // `after: "1 minute"` (Divine Word, Sunburst): the condition of an instant spell times out. A condition step only, a duration of rounds, minutes, hours or days, alone or with a repeated save (`on: "save"`, whichever comes first);
-        // in a spell that lasts, the spell's own length is the limit already, so `after` is for an instant spell. docs/specs/rules-expansion.md, "Build notes: timed end of an instant spell's condition".
+        // in a spell that lasts, the spell's own length is the limit already, so `after` is for an instant spell, or for a step a map object runs (the Poisoned Needle's hour, #1577). docs/specs/rules-expansion.md, "Build notes: timed end of an instant spell's condition".
         if (ends?.after !== undefined) {
           if (kind !== 'condition') say('`ends.after` is for a condition step');
           else if (!(isDuration(ends.after) && /^\d/.test(ends.after))) say('`ends.after` is a timed duration such as "1 minute", "10 minutes" or "1 hour"');
-          else if (!seen.instantOk) say('`ends.after` is for a spell with duration "instant": a spell that lasts times its conditions out already');
+          else if (!seen.instantOk && !seen.objectOk) say('`ends.after` is for a spell with duration "instant" or a step of a map object: a spell that lasts times its conditions out already');
           else if (ends.on !== undefined && ends.on !== 'save') say('`ends.after` stands alone or goes with `on: "save"`');
         }
         if (!(ends?.on === undefined && ends?.after !== undefined) && !['turnStart', 'turnEnd', 'save', 'damaged', 'armour', 'acts'].includes(ends?.on)) say('`ends.on` must be turnStart, turnEnd, save, damaged, armour or acts');
@@ -2128,6 +2128,7 @@ function lintCondition(e, say) {
   if (fn) say(`contains a function at ${fn}; content is data only`);
 }
 
+const hasDiceTimes = (steps) => { let yes = false; walkSteps(steps, (st) => { if (st && typeof st.times === 'string') yes = true; }); return yes; };
 // A check an object asks for: an ability, optionally a skill or a tool, and a default DC.
 function lintCheck(c, say) {
   if (!c || !ABILITIES.includes(c.ability)) return say('a check needs an ability');
@@ -2208,7 +2209,9 @@ function lintObject(e, say) {
     if (t.calm !== undefined && t.calm !== true) sub('`calm` is true or left out');
     if (t.calm && t.effects !== undefined) sub('a `calm` trigger only puts the object back: it has no effects');
     if (t.on === 'turn' && t.to === undefined && t.effects === undefined) sub('needs effects or a state to go to');
-    if (t.effects !== undefined) { const seen = lintSteps(t.effects, sub, { manual: false, diceTimesOk: true }); manual ||= seen.manual; if (seen.counter) sub('a `counter` step is for a spell cast as a Reaction to a spell being cast'); }
+    // Dice for `times` are each creature's own roll (#1577), so the creatures a trigger reaches must be the ones the party knows of: an `area` reaches every creature, one the party does not know of too, and its count would be drawn on the one stream of dice.
+    if (t.effects !== undefined && t.area !== undefined && hasDiceTimes(t.effects)) sub('dice for `times` are not for a trigger with an `area`: a creature the party does not know of in it would roll a count of its own (a `cone` leaves such a creature out)');
+    if (t.effects !== undefined) { const seen = lintSteps(t.effects, sub, { manual: false, objectOk: true }); manual ||= seen.manual; if (seen.counter) sub('a `counter` step is for a spell cast as a Reaction to a spell being cast'); }
     if (t.effects === undefined && t.to === undefined) sub('needs effects or a state to go to');
   }
   if (!Array.isArray(e.use)) return say('needs a `use` list (it may be empty)');
@@ -2224,8 +2227,19 @@ function lintObject(e, say) {
     if (!USE_TIMES.includes(u.time)) sub(`time must be one of ${USE_TIMES.join(', ')}`);
     if (u.key !== undefined && typeof u.key !== 'boolean') sub('key must be true or false');
     if (u.check !== undefined) lintCheck(u.check, sub);
+    // #1577: `onFail: { to?, effects? }`, what a use with a `check` does when the check fails (the Poisoned Needle: "On a failed check, the creature triggers the trap"). The same two things a use does when it works: a state to go to and steps run on the user.
+    if (u.onFail !== undefined) {
+      const f = u.onFail;
+      if (u.check === undefined) sub('`onFail` is what happens when the use\'s `check` fails: the use has no `check`');
+      if (!(f && typeof f === 'object' && !Array.isArray(f) && Object.keys(f).every((k) => ['to', 'effects'].includes(k)))) sub('`onFail` is { to?, effects? }');
+      else {
+        if (f.to !== undefined && !states.includes(f.to)) sub('`onFail.to` must be one of its states');
+        if (f.effects !== undefined) { const seen = lintSteps(f.effects, (m) => sub(`onFail: ${m}`), { manual: false, objectOk: true }); manual ||= seen.manual; if (seen.counter) sub('a `counter` step is for a spell cast as a Reaction to a spell being cast'); }
+        if (f.to === undefined && f.effects === undefined) sub('`onFail` needs effects or a state to go to');
+      }
+    }
     if (u.cost !== undefined) lintUseCost(u.cost, sub);
-    if (u.effects !== undefined) { const seen = lintSteps(u.effects, sub, { manual: false, diceTimesOk: true }); manual ||= seen.manual; if (seen.counter) sub('a `counter` step is for a spell cast as a Reaction to a spell being cast'); }
+    if (u.effects !== undefined) { const seen = lintSteps(u.effects, sub, { manual: false, objectOk: true }); manual ||= seen.manual; if (seen.counter) sub('a `counter` step is for a spell cast as a Reaction to a spell being cast'); }
     if (u.to === undefined && u.effects === undefined) sub('needs effects or a state to go to');
   }
   if (e.tier === 'auto' && manual) say('marked auto but contains a manual step');
@@ -4354,7 +4368,8 @@ const SHAPES = {
   find: { what: '`find`', keys: ['to', 'action', 'skill', 'feet', 'note'] },
   trigger: { what: 'a trigger', keys: ['on', 'from', 'to', 'feet', 'who', 'area', 'cone', 'calm', 'effects'] },
   reset: { what: '`reset`', keys: ['from', 'to', 'times'] },
-  use: { what: 'a use', keys: ['id', 'name', 'from', 'to', 'time', 'key', 'check', 'cost', 'effects'] },
+  use: { what: 'a use', keys: ['id', 'name', 'from', 'to', 'time', 'key', 'check', 'cost', 'effects', 'onFail'] },
+  useFail: { what: 'what a failed check does', keys: ['to', 'effects'] },
   useCost: { what: 'an item cost', keys: ['item', 'bundle'] },
   check: { what: 'a check', keys: ['ability', 'skill', 'tool', 'dc'] },
   activate: { what: 'an item use', keys: ['name', 'time', 'cost', 'consumed', 'spell', 'level', 'upTo', 'self', 'dc', 'effects'] },
@@ -4422,7 +4437,7 @@ const CHILD = {
   monsterCast: { groups: 'monsterCastGroup[]' },
   action: { target: 'target', effects: 'steps', uses: 'uses', multiattack: 'multiattack' },
   state: { light: 'light' },
-  trigger: { effects: 'steps' }, use: { check: 'check', cost: 'useCost', effects: 'steps' }, activate: { effects: 'steps' },
+  trigger: { effects: 'steps' }, use: { check: 'check', cost: 'useCost', effects: 'steps', onFail: 'useFail' }, useFail: { effects: 'steps' }, activate: { effects: 'steps' },
   prerequisite: { abilities: 'anyAbility' },
   grants: { modifiers: 'modifier[]', aura: 'aura', abilityBonus: 'abilityMap', setAbility: 'abilityMap', senses: 'senseMap', senseRange: 'senseMap', freeCast: 'freeCast', innate: 'innate', formOf: 'formOf', triggers: 'triggers' },
   innate: { pick: 'innatePick' },
@@ -4929,7 +4944,8 @@ export const HOMEBREW_TYPES = Object.freeze({
   find: { to: 's', action: 's', skill: 's', feet: 'i', note: 's' },
   trigger: { on: 's', from: 's[]', to: 's', feet: 'i', who: 's', area: 'i', cone: 'i', calm: 'b', effects: 'a' },
   reset: { from: 's', to: 's', times: 'i' },
-  use: { id: 'id', name: 's', from: 's[]', to: 's', time: 's', key: 'b', check: 'o', cost: 'o', effects: 'a' },
+  use: { id: 'id', name: 's', from: 's[]', to: 's', time: 's', key: 'b', check: 'o', cost: 'o', effects: 'a', onFail: 'o' },
+  useFail: { to: 's', effects: 'a' },
   useCost: { item: 's', bundle: 'i' },
   check: { ability: 's', skill: 's', tool: 'id', dc: 'i' },
   activate: { name: 's', time: 's', cost: 'i', consumed: 'b', spell: 'id', level: 'i', upTo: 'i', self: 'b', dc: 'i', effects: 'a' },

@@ -107,11 +107,11 @@ test("Poisoned Darts: a failed save is struck by 1d3 darts, each its own 1d6, an
   assert.deepEqual(CONTENT.objects["poisoned-darts"].triggers[0].effects[0].onFail[0].times, "1d3", "the pack's own data says it, the engine does not change it");
 });
 
-test("Poisoned Darts: a save that holds takes no dart; the count is rolled first all the same, so how many dice are drawn does not depend on the save", () => {
+test("Poisoned Darts: a save that holds takes no dart and rolls no count (#1577): the count is each creature's own, rolled after its save", () => {
   const s0 = floor([thing("d", "poisoned-darts", 0, 0, { dc: { save: 1 } })]);
   const held = withDice(s0, (c) => walkTo(c, 0, 0), (r) => of(r, "save")[0].success);
   assert.equal(of(held.r, "damage").length, 0);
-  assert.equal(of(held.r, "triggered")[0].rolled.length, 1);
+  assert.equal(of(held.r, "triggered")[0].rolled, undefined, "nothing was rolled for the creature that saved");
 });
 
 test("Poisoned Darts: in a fight it goes off again for the next turn's first step onto the plate, and has fired three times, it stays pressed", () => {
