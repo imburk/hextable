@@ -30,6 +30,19 @@ import { noteRuns, settle } from '../todo.js';
 import { questionOn } from '../reactions.js';
 import { advanceTurn, AWAY, evades, awayTurn, checkEnd, damage, endEncounter, finishTurn, heldBack, moveToEnd, presentAfter, startEncounter } from './resolve.js';
 
+// While a question waits (#1591, DEBT T278 (1)) the waiting action is run again, when it is answered, as the person who sent it: a hero given up or given to another now
+// would leave that person without the hero, and every answer would be refused as "isn't yours to control". So a player may not give up a hero the question is about,
+// whether it sent the action or is asked. The DM may not take one away whose action a player sent either: the DM's answer would have to run a player's action with the DM's
+// role, which skips the translation of a player's ids and takes every DM branch of every handler, so it could do more than the player could. The DM may give up one that is only
+// asked: the DM answers for it. The words name no creature: that a question waits is told to everyone already (engine.js), and who it is about may not be known to this player.
+const WAITING = 'Answer the waiting question first, or undo.';
+function keepWhileWaiting(s, e, ctx) {
+  if (!s.pending) return;
+  const { sent, asked } = questionOn(s, e);
+  if (ctx.role !== 'dm' && (sent || asked)) fail(WAITING);
+  if (sent && s.pending.ctx?.role !== 'dm') fail(WAITING);
+}
+
 export const handlers = {
 
   // ----- table management -----
@@ -42,6 +55,7 @@ export const handlers = {
     }
     // A companion has no player of its own: it goes with its master's (docs/specs/companions.md, Decision 1).
     !e.bond || fail(`${e.name} goes with ${s.entities[e.bond.to]?.name ?? 'its master'}'s player.`);
+    if (e.owner && (a.user || null) !== e.owner) keepWhileWaiting(s, e, ctx);       // the DM giving an owned hero to another player, or to nobody, is a release (#1591)
     e.owner = a.user || null; e.ownerName = a.userName || null;
     ev.push({ type: 'claimed', id: e.id, userName: e.ownerName });
   },
@@ -50,16 +64,7 @@ export const handlers = {
     const e = ent(s, a.entity);
     e.owner || fail(`Nobody is playing ${e.name}.`);
     ctx.role === 'dm' || e.owner === ctx.userId || fail(`${e.name} isn't yours to give up.`);
-    // While a question waits (#1591, DEBT T278 (1)) the waiting action is run again, when it is answered, as the person who sent it: a hero given up now would
-    // leave that person without the hero, and every answer would be refused as "isn't yours to control". So a player may not give up a hero the question
-    // is about, whether it sent the action or is asked. The DM may not give up the one whose action a player sent either: the DM's answer would have to run a player's
-    // action with the DM's role, which skips the translation of a player's ids and takes every DM branch of every handler (a player's cast filtered by what the party knows, a creature
-    // the player could not lift), so it could do more than the player could. The DM answers the question first, or undoes. The DM may give up one that is only asked: the DM answers for it.
-    if (s.pending) {
-      const { sent, asked } = questionOn(s, e);
-      if (ctx.role !== 'dm' && (sent || asked)) fail(`The table is waiting for an answer about ${e.name}. Answer it first, then give ${e.name} up.`);
-      if (sent && s.pending.ctx?.role !== 'dm') fail(`${e.name}'s action is waiting for an answer. Answer it first (or undo), then release ${e.name}.`);
-    }
+    keepWhileWaiting(s, e, ctx);
     e.owner = null; e.ownerName = null;
     ev.push({ type: 'released', id: e.id });
   },

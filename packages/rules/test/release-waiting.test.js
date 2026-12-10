@@ -48,11 +48,11 @@ test("a player's own release of the hero whose action waits is refused, and the 
   assert.equal(s.pending.ctx.userId, "pat");
   assert.deepEqual(questionOn(s, s.entities.hero), { sent: true, asked: true });
   const kept = JSON.stringify(s);
-  no(release(s, "hero", PAT), /waiting for an answer about Ka\. Answer it first/);
+  no(release(s, "hero", PAT), /Answer the waiting question first, or undo/);
   assert.equal(JSON.stringify(s), kept, "a refusal changes nothing");
   assert.equal(s.entities.hero.owner, "pat");
   // The DM's release of it is refused too: the action is Pat's.
-  no(release(s, "hero", DM), /Ka's action is waiting for an answer\. Answer it first \(or undo\)/);
+  no(release(s, "hero", DM), /Answer the waiting question first, or undo/);
   assert.equal(JSON.stringify(s), kept);
   // The question is still there, and answerable, by Pat and by the DM alike.
   const a = ok(answer(s, "divine-smite", PAT, 1));
@@ -109,7 +109,7 @@ test("a hero that is only asked: its player may not give it up, the DM may, and 
   assert.ok(s.pending.n > 0, "put to a player");
   assert.deepEqual(questionOn(s, s.entities.wizard), { sent: false, asked: true });
   assert.deepEqual(questionOn(s, s.entities.fighter), { sent: true, asked: false });
-  no(release(s, "wizard", PAT), /waiting for an answer about/);
+  no(release(s, "wizard", PAT), /Answer the waiting question first/);
   assert.equal(s.entities.wizard.owner, "pat");
   // The DM's release is allowed: the wizard's question is the DM's now, as an unclaimed hero's is.
   ok(release(s, "wizard", DM));
@@ -132,8 +132,8 @@ test("the player whose action waits may not give up its hero, nor may the DM, wh
   const s = shieldField();
   ok(swing(s));
   const kept = JSON.stringify(s);
-  no(release(s, "fighter", KIM), /waiting for an answer about/);
-  no(release(s, "fighter", DM), /action is waiting for an answer/);
+  no(release(s, "fighter", KIM), /Answer the waiting question first/);
+  no(release(s, "fighter", DM), /Answer the waiting question first/);
   assert.equal(JSON.stringify(s), kept);
   // Pat answers; Kim's action finishes; the release is then fine.
   ok(answer(s, null, PAT));
@@ -145,7 +145,7 @@ test("an action the DM sent, whose hero is released: nothing in the way, since t
   const s = smiteField();
   ok(strike(s, DM));
   assert.equal(s.pending.ctx.role, "dm");
-  no(release(s, "hero", PAT), /waiting for an answer about Ka/);       // a player's own release is refused whoever sent the action
+  no(release(s, "hero", PAT), /Answer the waiting question first/);       // a player's own release is refused whoever sent the action
   ok(release(s, "hero", DM));
   assert.equal(s.entities.hero.owner, null);
   const a = ok(answer(s, "divine-smite", DM, 1));
@@ -210,7 +210,7 @@ test("claimed while the question waits, and the claimer is then released by the 
   const s = smiteField({ owner: null });
   ok(strike(s, DM));
   ok(apply(s, { type: "claim", entity: "hero", user: "pat", userName: "Pat" }, PAT));
-  no(release(s, "hero", PAT), /waiting for an answer about Ka/);                 // the question is now the player's, and is covered as any other
+  no(release(s, "hero", PAT), /Answer the waiting question first/);                 // the question is now the player's, and is covered as any other
   ok(release(s, "hero", DM));                                                       // the action was the DM's: the re-run is the DM's, so nothing is lost
   ok(answer(s, null, DM));
   assert.equal(s.pending, undefined);
@@ -227,4 +227,31 @@ test("why the DM may not give up a hero whose action a player sent: run again as
   const dismount = { type: "dismount", actor: "rogue" };
   no(apply(structuredClone(s), dismount, KIM), /can't move/);
   ok(apply(structuredClone(s), dismount, DM));
+});
+
+test("the DM's claim of an owned hero for another player, or for nobody, is a release: refused while a player's action waits on it", () => {
+  const s = smiteField();
+  ok(strike(s, PAT));
+  const kept = JSON.stringify(s);
+  no(apply(s, { type: "claim", entity: "hero", user: "kim", userName: "Kim" }, DM), /Answer the waiting question first, or undo/);
+  no(apply(s, { type: "claim", entity: "hero" }, DM), /Answer the waiting question first, or undo/);
+  assert.equal(JSON.stringify(s), kept, "a refusal changes nothing");
+  ok(apply(s, { type: "claim", entity: "hero", user: "pat", userName: "Pat" }, DM));      // the same player: nothing changes hands
+  const a = ok(answer(s, null, PAT));
+  assert.equal(s.pending, undefined);
+  assert.ok(a.events.some((e) => e.type === "damage" && e.target === "m1"));
+  ok(apply(s, { type: "claim", entity: "hero", user: "kim", userName: "Kim" }, DM));      // nothing waits now
+
+  // A hero that is only asked may be given to another by the DM: its question follows it, and the sender's action is unchanged.
+  const t = shieldField();
+  ok(swing(t));
+  ok(apply(t, { type: "claim", entity: "wizard", user: "kim", userName: "Kim" }, DM));
+  assert.equal(viewPrompt(t, { userId: "kim", role: "player" }).n, t.pending.n);
+  ok(answer(t, null, KIM));
+  assert.equal(t.pending, undefined);
+  // The words name no creature.
+  const u = shieldField();
+  ok(swing(u));
+  assert.doesNotMatch(release(u, "fighter", DM).error, /Fighter|Wizard/i);
+  assert.doesNotMatch(release(u, "wizard", PAT).error, /Fighter|Wizard/i);
 });

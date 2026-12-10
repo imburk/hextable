@@ -53,16 +53,16 @@ test("Kim's hero, whose attack waits, cannot be given up by Kim; only Kim is tol
   const { s, dm, pat, kim, act } = table();
   const before = { pat: pat.raw.length, dm: dm.raw.length };
   const err = act(kim, { type: "release", entity: "fighter" });
-  assert.match(err, /waiting for an answer about/);
+  assert.match(err, /Answer the waiting question first/);
   assert.equal(s.entities.fighter.owner !== null, true);
   assert.equal(pat.raw.length, before.pat, "Pat is sent nothing");
   assert.equal(dm.raw.length, before.dm, "nor the DM");
-  assert.match(act(dm, { type: "release", entity: "fighter" }), /action is waiting for an answer/);
+  assert.match(act(dm, { type: "release", entity: "fighter" }), /Answer the waiting question first/);
 });
 
 test("the DM releases the wizard that is asked; Pat is no longer asked, and the DM's answer finishes Kim's attack", () => {
   const { s, dm, pat, kim, act, must } = table();
-  assert.match(act(pat, { type: "release", entity: "wizard" }), /waiting for an answer about/);
+  assert.match(act(pat, { type: "release", entity: "wizard" }), /Answer the waiting question first/);
   must(dm, { type: "release", entity: "wizard" });
   assert.equal(s.entities.wizard.owner, null);
   const n = s.pending.n;
