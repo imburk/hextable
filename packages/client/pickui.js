@@ -30,8 +30,13 @@ export function el(tag, props = {}, ...kids) {
 // target; where the ray meets no foe, the creature it met first is picked as before, so a friend can still be chosen on purpose (its own token, with no foe behind it).
 // `valid(id)` says whether the pending action may target a creature, `foe(id)` whether it is a foe of the one acting.
 export function foeFirst(along, id, { valid = () => true, foe = () => false } = {}) {
+  return sideFirst(along, id, { valid, want: foe });
+}
+// The same walk for either side (#1599): `want(id)` says whether a creature is the kind this action prefers (a foe for a harmful one, a friend for a spell that helps). The first wanted
+// creature among those it may target is picked; where the ray meets none, the creature met first, so the other side can still be chosen on purpose.
+export function sideFirst(along, id, { valid = () => true, want = () => false } = {}) {
   const seen = id && !(along ?? []).includes(id) ? [id, ...(along ?? [])] : along ?? [];
-  const found = seen.filter((x) => valid(x) && foe(x))[0];
+  const found = seen.filter((x) => valid(x) && want(x))[0];
   return found ?? id;
 }
 
