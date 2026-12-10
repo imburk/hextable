@@ -268,8 +268,16 @@ Use "cut", "Cut the thread": works while it is in "found" (called "spotted").
   In a fight it costs the creature's action. Outside a fight it costs nothing.
   The user first rolls a Dexterity check against DC 13; the DM can set another DC for this use where the object is placed. Proficiency in the skill (twice with Expertise) or, without it, in the tool adds the Proficiency Bonus.
   The user must carry Thieves' Tools, or the engine refuses it.
-  If the check fails, nothing else happens: no change of state and no steps. The time is spent.
   Then it goes to "spent" (called "spent"). Whatever the DM linked it to goes to its own state too.
+  If the check fails, the time is spent (and any item it costs is kept), and it goes to "sprung" (called "sprung"), and its steps run, from the object, on the user:
+    The user makes a Dexterity saving throw.
+    No DC is written in for this save, so the engine uses the thing's own save DC: the one the DM set where it was placed, else its entry's 13.
+    A creature with Evasion (and not Incapacitated) takes none of that damage on a success and half of it on a failure; whatever else a failure does still happens.
+    On a failure:
+      It takes 2d6 piercing damage.
+      It has the Poisoned condition. (The engine does nothing for a creature that already has it, is at 0 Hit Points, or is immune to it.)
+        It ends after 1 hour, by the clock (or when the DM ends it).
+    On a success, the failure steps run at half: their damage is halved, a roll among them is still made, and nothing else in them happens.
 Trigger 1: when a creature standing on the ground steps into its hex from outside it, while it is in "hidden" (called "unnoticed") or "found" (called "spotted"), and only for a creature on the party's side.
   It goes to "sprung" (called "sprung").
   The creature's walk ends where it stands, and the table is told it was set off. Its steps run, from the object, on the creature that set it off:
@@ -379,7 +387,7 @@ Trigger 1: when a creature standing on the ground steps into its hex from outsid
     No DC is written in for this save, so the engine uses the thing's own save DC: the one the DM set where it was placed, else its entry's 14.
     A creature with Evasion (and not Incapacitated) takes none of that damage on a success and half of it on a failure; whatever else a failure does still happens.
     On a failure:
-      It takes 1d6 poison damage, rolled as many times as the dice 1d3 show (the dice are rolled once, each time the object goes off, before any save; each roll is its own, and they are added up).
+      It takes 1d6 poison damage, rolled as many times as the dice 1d3 show (the dice are rolled for each creature the damage reaches, when its damage is rolled: after its save, so a creature that saves rolls none; each roll is its own, and they are added up).
     On a success, the failure steps run at half: their damage is halved, a roll among them is still made, and nothing else in them happens.
 Trigger 2: when a creature that is standing in its hex starts its turn in a fight, while it is in "hidden" (called "unnoticed") or "found" (called "spotted"), whichever side the creature is on.
   It goes to "pressed" (called "pressed").

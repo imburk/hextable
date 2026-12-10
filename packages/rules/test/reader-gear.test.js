@@ -102,11 +102,11 @@ test('the golden readings match reader-gear-golden.txt', () => {
 });
 
 // ---------- every SRD weapon, armour and object ----------
-const NOT_NUMBERS = ['id', 'name', 'source', 'text', 'manual', 'action', 'when', 'advantageIf', 'set', 'resource', 'spell', 'checked', 'spells', 'of', 'while', 'after', 'list', 'from', 'to', 'initial', 'ammo', 'type', 'kind', 'category', 'properties', 'mastery', 'stealth', 'reveal', 'tool'];
+const NOT_NUMBERS = ['id', 'name', 'source', 'text', 'manual', 'action', 'when', 'advantageIf', 'set', 'resource', 'spell', 'checked', 'spells', 'of', 'while', 'list', 'from', 'to', 'initial', 'ammo', 'type', 'kind', 'category', 'properties', 'mastery', 'stealth', 'reveal', 'tool'];
 // Every number the entry holds, found without the reader: numeric leaves, dice and prices written as text.
 function numbersIn(v, path, out, key = '') {
   if (typeof v === 'number') out.push(`${path}=${v}`);
-  else if (typeof v === 'string') { if (['damage', 'versatile', 'cost', 'heal', 'tempHp', 'regain'].includes(key) || (/\d/.test(v) && /^[\d dx+-]+$/.test(v) && !NOT_NUMBERS.includes(key))) out.push(`${path}=${v}`); }
+  else if (typeof v === 'string') { if (key === 'after' && /^\d+ [a-z]+$/.test(v)) out.push(`${path}=${v}`); else if (['damage', 'versatile', 'cost', 'heal', 'tempHp', 'regain'].includes(key) || (/\d/.test(v) && /^[\d dx+-]+$/.test(v) && !NOT_NUMBERS.includes(key))) out.push(`${path}=${v}`); }
   else if (Array.isArray(v)) v.forEach((x, i) => numbersIn(x, `${path}.${i}`, out, key));
   else if (v && typeof v === 'object') for (const [k, x] of Object.entries(v)) if (!NOT_NUMBERS.includes(k)) numbersIn(x, path ? `${path}.${k}` : k, out, k);
   return out;

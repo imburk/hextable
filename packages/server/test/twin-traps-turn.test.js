@@ -8,6 +8,7 @@
 // What this does not cover: a creature the party does not know of that is itself the one who starts its turn on the plate (its own save and damage are rolled on the one stream of dice). DEBT T272 (5).
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { CONTENT } from "../../rules/src/content/index.js";
 import { current } from "../../rules/src/engine.js";
 import { unknown } from "../../rules/src/vision.js";
 import { twin } from "./twin.js";
@@ -148,4 +149,67 @@ for (const who of WHO) test(`a creature the party does not know of (${who}) that
     steps: [check, offPlate, check],
   }, { hide: inVault(who), plain: burn, at: 1 });
   if (who === "alive") assert.equal(res.hidden.w.state.map.objects.find((x) => x.id === "plate").state, "found", "the hidden case happened");
+});
+
+// ---------- darts in a Cone: each creature's own count (#1577) ----------
+// Poisoned Darts rolls its count of darts for each creature the steps reach, when that creature's damage is rolled (effects.js `rollDamage`), where it used to roll one count before anyone's save. A creature in the Cone that the party
+// does not know of is left out (`coneTargets`, as above), so it neither saves nor rolls a count, and the dice of every roll after are the same in every world. The SRD's darts have no path to lay a Cone in, so the trap here
+// is the darts' own steps with a 15-foot Cone, put in the pack for the test. Pat's fighter steps onto the plate at 0,0, which faces 3,0; the wizard at 2,0 is in the Cone, and so is Lurker (alive, dead, or never there). Each
+// body asserts its hidden case happened (the fighter and the wizard were struck, the DM told of a living creature left out, alive only); the `alive` one fails with the guard out (`coneTargets` keeping a creature the party does not know of).
+// A dice `times` is refused in a trigger with an `area` (the linter, trap-darts.test.js), since an area reaches a creature the party does not know of, and its count would be drawn on the one stream of dice.
+function withFan(run) {
+  const def = structuredClone(CONTENT.objects["poisoned-darts"]);
+  def.id = "test-dart-fan";
+  def.triggers[0] = { ...def.triggers[0], cone: 15, effects: def.triggers[0].effects.filter((x) => !x.manual) };
+  CONTENT.objects[def.id] = def;
+  try { return run(); } finally { delete CONTENT.objects[def.id]; }
+}
+for (const who of WHO) test(`darts' Cone with a creature the party does not know of in it (${who}): no count is rolled for it, and everything Pat is sent is the same as with none there`, () => withFan(() => {
+  const res = twin({
+    players: ["Pat"],
+    setup(w) {
+      field(w);
+      const s = w.state;
+      delete s.entities[byName(w, "Foe").id];
+      s.map.objects = [{ id: "fan", def: "test-dart-fan", level: s.map.levels[0].id, at: { q: 0, r: 0 }, state: "found", dc: { save: 40 }, aim: { q: 3, r: 0 } }];
+      s.entities.fighter.pos = { q: -1, r: 0, z: 0 };
+    },
+    steps: [check, { by: "Pat", act: { type: "move", actor: "fighter", to: { q: 0, r: 0 } } }, check],
+  }, { hide: lurker(who), plain: burn, at: 1 });
+  const s = res.hidden.w.state, o = byName(res.hidden.w, "Lurker");
+  if (who === "nobody") assert.equal(o, undefined);
+  else assert.ok(o && (who === "dead" ? o.dead : o.hp === o.maxHp) && unknown(s, o), "the creature is where it was put, untouched and unknown");
+  const saved = events(res.hidden, "Pat").filter((e) => e.type === "save").map((e) => e.id).sort();
+  assert.deepEqual(saved, ["fighter", "wizard"], "the hidden case happened: the darts flew, and the two the party knows of each rolled a save");
+  assert.equal(events(res.hidden, "Pat").filter((e) => e.type === "damage").length, 2, "each was struck, by a count of its own");
+  assert.ok(!JSON.stringify(res.hidden.raw.Pat).includes("Lurker"), "Pat is told nothing of the creature");
+  assert.equal(told(res.hidden, /the engine left it out/g) > 0, who === "alive", "the DM is told of a living creature in the Cone, and only of that");
+}));
+
+// ---------- a creature the party does not know of that works the Poisoned Needle they see (#1577) ----------
+// The needle at 0,0 is found (the party sees it). Lurker, which the party does not know of and the DM works, stands beside it and tries to disarm it: a failed check now sets the needle off, so its save, its damage and
+// the Poisoned condition are rolled on the one stream of dice, and the needle changes state in a room the party sees. Both are what a creature the party does not know of must not change (DEBT T272 (5), T274: the `object`
+// event of a thing the party sees is sent whoever worked it, and the dice are one stream), so `alive` is a todo with those numbers (it was so before #1577: the failed-disarm check's dice already differed on main, the same family; the failure branch adds a save and damage); `dead` and `nobody` pass and guard the rest. The check fails on every seed here (DC 15 is
+// raised to 40 on the placed object), so the failed branch is what is played.
+const needle = (who) => (w) => {
+  const s = w.state;
+  w.must({ type: "spawn", monster: "goblin-warrior", at: AWAY, name: "Lurker", hidden: true });
+  const o = byName(w, "Lurker");
+  o.pos = { q: 1, r: 0, z: 0 };
+  if (who === "dead") { o.hp = 0; o.dead = true; }
+  if (who === "nobody") delete s.entities[o.id];
+  else assert.ok(unknown(s, o), "the party does not know of it");
+};
+for (const who of WHO) test(`a creature the party does not know of (${who}) that fails to disarm a needle they see sends players the same as with none there`, who === "alive" ? { todo: "DEBT T272 (5), T274: the needle's `object` event, and the dice of the creature's save and damage, are sent or drawn for a creature the party does not know of" } : {}, () => {
+  const res = twin({
+    players: ["Pat"],
+    setup(w) {
+      field(w);
+      const s = w.state;
+      delete s.entities[byName(w, "Foe").id];
+      s.map.objects = [{ id: "n", def: "poisoned-needle", level: s.map.levels[0].id, at: { q: 0, r: 0 }, state: "found", dc: { disarm: 40 } }];
+    },
+    steps: [check, { by: "dm", allowError: true, act: (w) => ({ type: "use", actor: byName(w, "Lurker")?.id ?? "nobody", object: "n", verb: "disarm" }) }, check],
+  }, { hide: needle(who), plain: burn, at: 1 });
+  if (who === "alive") assert.equal(res.hidden.w.state.map.objects[0].state, "sprung", "the hidden case happened: its failed check set the needle off");
 });

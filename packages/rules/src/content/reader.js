@@ -372,6 +372,7 @@ class Reading {
     this.manualSteps = 0;
     this.never = 0;                     // parts the reading says never take effect (a modifier whose `when` the engine can never judge there)
     this.afterAtk = 0;                  // how many attack branches (`onHit`, `onMiss`) the steps being read sit under
+    this.failed = false;                // a use that says what its failed check does (`onFail`) is being read
     this.pre = '';                      // path prefix of the numbers an action holds (`actions.0.`)
   }
   line(text, depth = 0) {
@@ -1180,7 +1181,7 @@ class Reading {
     if (after !== null && !(isDuration(after) && /^\d/.test(after))) this.bad(`Step ${at}: \`ends.after\` is not a timed duration.`);
     else if (after !== null) this.num(`${at}.ends.after`, after, 'duration');
     if (after === null || !isDuration(after)) return this.ending0(st, at, what);
-    if (e.on === undefined) { this.odd(e, ['after'], `Step ${at}: \`ends\``); return `It ends after ${after}, by the clock (or when the DM or a spell such as Dispel Magic ends it).`; }
+    if (e.on === undefined) { this.odd(e, ['after'], `Step ${at}: \`ends\``); return `It ends after ${after}, by the clock (or when the DM ${this.obj ? 'ends' : 'or a spell such as Dispel Magic ends'} it).`; }
     const text = this.ending0(st, at, what);
     return typeof text === 'string' ? `${text.replace(/\.$/, '')}; failing that, it ends after ${after}.` : text;
   }
@@ -1340,7 +1341,7 @@ export const STEP_SENTENCES = {
     let times = '';
     if (st.times !== undefined) {
       if (isInt(st.times) && st.times > 0) { this.num(`${at}.times`, st.times, 'rolls'); if (st.times > 1) times = `, rolled ${st.times} times and added up`; }
-      else if (this.obj && typeof st.times === 'string' && /^[1-9]\d*d[1-9]\d*$/.test(st.times)) { this.num(`${at}.times`, st.times, 'dice'); times = `, rolled as many times as the dice ${st.times} show (the dice are rolled once, each time the object goes off, before any save; each roll is its own, and they are added up)`; }
+      else if (this.obj && typeof st.times === 'string' && /^[1-9]\d*d[1-9]\d*$/.test(st.times)) { this.num(`${at}.times`, st.times, 'dice'); times = `, rolled as many times as the dice ${st.times} show (the dice are rolled for each creature the damage reaches, when its damage is rolled: after its save, so a creature that saves rolls none; each roll is its own, and they are added up)`; }
       else this.bad(`Step ${at}: \`times\` is not a positive whole number${this.obj ? ' or plain dice like 1d3' : ''}.`);
     }
     say(`${Who} takes ${dmg ?? '(unreadable dice)'}${this.plusMod(st)} ${type}${times}.${o.afterDamage ? ' It lands together with the damage before it, as one instance of damage.' : ''}${st.withHit === true ? ' It is rolled with the damage of the attack that was hit, as one more part of it, and its dice are doubled on a Critical Hit.' : ''}`);
@@ -1414,7 +1415,8 @@ export const STEP_SENTENCES = {
     const end = hold || st.whileCond !== undefined ? null : prone ? 'It ends when the creature stands up, as Prone always does.' : this.ending(st, at, 'condition');
     if (end) this.line(end, depth + 1);
     if (st.condition === 'prone' && this.fx) this.line('The creature can also stand up out of it, as from any Prone.', depth + 1);
-    if (!this.fx && !prone && !hold) this.dm(`Removing the ${cond(st.condition)} condition that step ${at} puts on.`);
+    // A map object's condition that times out (`ends.after`, #1577) is ended by the engine, by the clock: nothing is left to the DM.
+    if (!this.fx && !prone && !hold && !(this.obj && isObj(st.ends) && st.ends.after !== undefined)) this.dm(`Removing the ${cond(st.condition)} condition that step ${at} puts on.`);
     if (CONTENT.conditions[st.condition]?.also) this.line(`The engine applies part of what ${cond(st.condition)} does; the DM applies the rest.`, depth + 1);
   },
   modifier({ st, at, depth, Who, say }) {
@@ -4016,7 +4018,7 @@ export const OBJECT_FIELDS = {
 };
 export const STATE_FIELDS = ['name', 'blocks', 'hidden', 'light'];
 export const LIGHT_FIELDS = ['bright', 'dim'];
-export const USE_FIELDS = ['id', 'name', 'from', 'to', 'time', 'key', 'check', 'cost', 'effects'];
+export const USE_FIELDS = ['id', 'name', 'from', 'to', 'time', 'key', 'check', 'cost', 'effects', 'onFail'];
 export const COST_FIELDS = ['item', 'bundle'];
 export const CHECK_FIELDS = ['ability', 'skill', 'tool', 'dc'];
 export const TRIGGER_FIELDS = ['on', 'from', 'to', 'feet', 'who', 'area', 'cone', 'calm', 'effects'];
@@ -4350,7 +4352,8 @@ class ObjectReading extends Reading {
       if (typeof u.key !== 'boolean') this.bad(`${at}.key is true or false.`);
       else if (u.key) this.line('It needs the key: the DM names a key on the object where it is placed, and the user must carry a gear item of that name. With none named, the engine refuses it ("it has no lock").', 1);
     }
-    if (u.check !== undefined) this.check(u.check, at);
+    this.failed = u.onFail !== undefined;      // `check` says what a failure does, unless the use says it (`onFail`, below)
+    try { if (u.check !== undefined) this.check(u.check, at); } finally { this.failed = false; }
     if (u.cost !== undefined) this.cost(u.cost, at);
     if (u.to !== undefined && this.states.includes(u.to)) {
       const mv = this.def.kind === 'thing' && isObj(this.def.states[u.to]) && Array.isArray(this.def.states[u.to].blocks) && this.def.states[u.to].blocks.includes('move');
@@ -4360,6 +4363,19 @@ class ObjectReading extends Reading {
       if (!Array.isArray(u.effects) || !u.effects.length) return this.bad(`${at}.effects is not a list of steps.`);
       this.line('Then its steps run, from the object, on the user:', 1);
       this.stepsFor(u.effects, `${at}.effects`, 'the user', 2);
+    }
+    if (u.onFail !== undefined) {
+      const f = u.onFail;
+      if (u.check === undefined) this.bad(`${at}.onFail is for a use with a check.`);
+      if (!isObj(f)) return this.bad(`${at}.onFail is not { to?, effects? }.`);
+      this.odd(f, ['to', 'effects'], `The failure of ${at}`);
+      if (f.to !== undefined && !this.states.includes(f.to)) this.bad(`${at}.onFail.to is not one of its states.`);
+      this.line(`If the check fails, the time is spent (and any item it costs is kept)${f.to !== undefined && this.states.includes(f.to) ? `, and it goes to ${this.stateWord(f.to)}` : ''}${f.effects !== undefined ? ', and its steps run, from the object, on the user:' : '.'}`, 1);
+      if (f.effects !== undefined) {
+        if (!Array.isArray(f.effects) || !f.effects.length) return this.bad(`${at}.onFail.effects is not a list of steps.`);
+        this.stepsFor(f.effects, `${at}.onFail.effects`, 'the user', 2);
+      }
+      if (f.to === undefined && f.effects === undefined) this.bad(`${at}.onFail goes to a state or has steps.`);
     }
     if (u.to === undefined && u.effects === undefined) this.bad(`${at} goes to a state or has steps.`);
   }
@@ -4383,7 +4399,7 @@ class ObjectReading extends Reading {
     const skill = typeof c.skill === 'string' && Object.hasOwn(SKILLS, c.skill) ? ` (${cap1(c.skill.replace(/-/g, ' '))})` : '';
     this.line(`The user first rolls ${/^[aeiou]/i.test(abilityWord(c.ability)) ? 'an' : 'a'} ${abilityWord(c.ability)}${skill} check against DC ${isInt(c.dc) ? c.dc : '?'}; the DM can set another DC for this use where the object is placed. Proficiency in the skill (twice with Expertise) or, without it, in the tool adds the Proficiency Bonus.`, 1);
     if (typeof c.tool === 'string' && ID.test(c.tool)) this.line(`The user must carry ${toolWord(c.tool)}, or the engine refuses it.`, 1);
-    this.line('If the check fails, nothing else happens: no change of state and no steps. The time is spent.', 1);
+    if (!this.failed) this.line('If the check fails, nothing else happens: no change of state and no steps. The time is spent.', 1);
   }
   // ----- triggers -----
   fTriggers() {
