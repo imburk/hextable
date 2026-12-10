@@ -261,3 +261,28 @@ test("a step that changed the to-do tray survives a dump and restore; a damaged 
     assert.equal(createHistory().restore(x), false, JSON.stringify(bad));
   }
 });
+
+// #1614 (DEBT T354): shaking a creature awake (`use` with `shake`) is named in the history, not "used something"; a plain `use` keeps its old words.
+test("a shake reads 'shook <name> awake', for the table too when it knows both", () => {
+  const s = newGame(7);
+  for (const id of Object.keys(s.entities)) if (s.entities[id].side !== "party") delete s.entities[id];
+  for (const k of Object.keys(s.map.levels[0].tiles)) s.map.levels[0].tiles[k] = { t: "grass" };
+  apply(s, { type: "setting", key: "autoEngage", value: false }, DM);
+  s.settings.legendaryWindows = false;
+  apply(s, { type: "place", actor: "wizard", to: { q: 0, r: 0 } }, DM);
+  apply(s, { type: "place", actor: "fighter", to: { q: -1, r: 0 } }, DM);
+  Object.assign(s.entities.wizard, { hp: 900, maxHp: 900, ac: 0, saveBonus: { con: -100 } });
+  const m = s.entities[apply(s, { type: "spawn", monster: "pseudodragon", at: { q: 1, r: 0 } }, DM).events[0].id];
+  Object.assign(m, { hp: 900, maxHp: 900 });
+  assert.ok(apply(s, { type: "startEncounter", center: { q: 0, r: 0 }, radius: 8 }, DM).ok);
+  for (let i = 0; i < 40 && current(s) !== m.id; i++) apply(s, { type: "endTurn", actor: current(s) }, DM);
+  assert.ok(apply(s, { type: "act", actor: m.id, action: "sting", target: "wizard" }, DM).ok);
+  for (let i = 0; i < 40 && current(s) !== "fighter"; i++) apply(s, { type: "endTurn", actor: current(s) }, DM);
+  const action = { type: "use", actor: "fighter", shake: "wizard" }, before = mark(s), res = apply(s, action, DM);
+  assert.ok(res.ok, res.error);
+  const step = describeStep(action, res.events, before, s);
+  assert.equal(step.label, `${s.entities.fighter.name} shook ${s.entities.wizard.name} awake`);
+  assert.equal(step.shown, step.label, "players are told: both are in the party and seen");
+  assert.doesNotMatch(step.label, /used something/);
+  assert.equal(describeStep({ type: "use", actor: "fighter", object: "x", verb: "open" }, [], mark(s), s).label, `${s.entities.fighter.name} used something`);
+});

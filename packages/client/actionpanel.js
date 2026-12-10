@@ -15,7 +15,8 @@ import { armed } from './shared/imbue.js';
 import { heldItems, itemName, attuneMax, attuneProblem } from './shared/derive.js';
 import { LIGHTS } from './shared/content/lights.js';
 import { reactionsOf, canReact, WHEN } from './shared/reactions.js';
-import { conditionName, conditionDef, untrainedGear, walksOn } from './shared/modifiers.js';
+import { conditionName, conditionDef, untrainedGear, walksOn, incapacitatedBy } from './shared/modifiers.js';
+import { shakeParts } from './shared/durations.js';
 import { SPELLS, MONSTERS, CONTENT, rollLabel } from './shared/content/index.js';
 import { lightAt } from './shared/sight.js';
 import { under, apart, waterAt } from './shared/space.js';
@@ -708,7 +709,7 @@ export function groupRows(S, e, id, { mode = null, fly = null, dm = false, found
   switch (id) {
     case 'attacks': return [...attackRows(S, e, { mode }), ...cr.attacks, ...spellRows(S, e, { mode }).filter((r) => r.roll === 'attack')];
     case 'spells': return [...spellRows(S, e, { mode }), ...againRows(S, e, { mode })];       // #1011: "<Spell> again" (Call Lightning, Sunbeam, Heat Metal)
-    case 'heal': return [...stabilizeRows(S, e), ...spellRows(S, e, { mode }).filter(healsRow), ...featureRows(S, e, { mode }).filter(healsRow), ...items().uses.filter(healsRow)];
+    case 'heal': return [...stabilizeRows(S, e), ...shakeRows(S, e), ...spellRows(S, e, { mode }).filter(healsRow), ...featureRows(S, e, { mode }).filter(healsRow), ...items().uses.filter(healsRow)];
     case 'move': { const h = holdRows(S, e); return [...moveRows(S, e, { fly, mode }).filter((r) => r.drift), ...std('fly'), ...h.escape, ...std('dash', 'disengage', 'leap', 'leap-jump', 'dive', 'surface', 'fly-up', 'fly-down', 'fly-to'), ...moveRows(S, e, { fly, mode }).filter((r) => r.pack), ...bonusStd('dash-bonus', 'disengage-bonus'), ...h.letGo]; }
     case 'defend': return [...std('dodge', 'hide', 'search', 'study', 'aura', 'shield'), ...bonusStd('hide-bonus')];
     case 'use': return [...moveRows(S, e, { fly }).filter((r) => r.id.startsWith('use:')), ...items().uses.filter((r) => !healsRow(r))];
@@ -738,6 +739,26 @@ export function stabilizeRows(S, e) {
       else if (apart(S, e, t) * FT > 5) why = `${t.name} is out of reach: stabilizing is done within 5 feet.`;
       return { id: `stabilize:${t.id}`, kind: 'send', label: `Stabilize ${t.name}`, sub: `A friend is down · Medicine, DC 10${fighting ? '' : ' · a round of time'}`, why, chip: fighting ? CHIP.action ?? 'Action' : '', time: fighting ? 'action' : null,
         send: { type: 'stabilize', actor: e.id, target: t.id } };
+    });
+}
+
+// ---------- Wake a friend (#1614, DEBT T354; engine/features.js `shakeAwake`) ----------
+// One row for each ally within 5 feet with a part that a shake ends (Sleep's Incapacitated, Eyebite's Asleep, Hypnotic Pattern's Charmed, the Pseudodragon's Unconscious: `ends.shake`, read from the effects in the state the
+// client holds, so a creature it cannot see is never offered). It sits in the Heal group, after Stabilize: the same errand (a friend who cannot act for themselves, brought round by someone beside them), and it is where a hand
+// looks for it; Use holds objects. In a fight it takes the Action; outside one it costs nothing. The engine decides; the row only says why it is greyed.
+export function shakeRows(S, e) {
+  if (!e.pos || e.dead) return [];
+  const fighting = !!S.encounter && inFight(S, e.id);
+  return Object.values(S.entities).filter((t) => t.id !== e.id && t.side === e.side && t.pos && !t.dead && !t.hidden && shakeParts(S, t.id).length)
+    .sort((a, b) => a.name.localeCompare(b.name)).map((t) => {
+      let why = '';
+      if (e.hp <= 0) why = `${e.name} is down.`;
+      else if (incapacitatedBy(e)) why = `${e.name} is ${incapacitatedBy(e)} and can't act.`;
+      else if (fighting && blocked(S, e, 'action')) why = blocked(S, e, 'action');
+      else if (!unblocked(S, e, t)) why = `There is a wall between ${e.name} and ${t.name}.`;
+      else if (apart(S, e, t) * FT > 5) why = `${t.name} is out of reach: shaking a creature awake is done within 5 feet.`;
+      return { id: `shake:${t.id}`, kind: 'send', label: `Wake ${t.name}`, sub: `Shake ${t.name} awake${fighting ? '' : ' · no time'}`, why, chip: fighting ? CHIP.action ?? 'Action' : '', time: fighting ? 'action' : null,
+        send: { type: 'use', actor: e.id, shake: t.id } };
     });
 }
 
