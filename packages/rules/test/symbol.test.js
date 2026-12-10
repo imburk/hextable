@@ -338,7 +338,7 @@ test("Dispel Magic at a hidden glyph: a player is told what is told for an id th
 // "A creature awakens if it takes damage or if someone takes an action to shake it awake." (SRD, Symbol: Sleep). The Unconscious is held by the creature's own child effect of 10 minutes, with an ending on damage and on a shake
 // (as the Sleep spell's Unconscious has); until #1617 it had no ending but the clock, and the DM was told to wake it.
 
-// The sleep symbol has gone off: the fighter, wizard and rogue are Unconscious in their own child effects. The cleric (who is awake, outside the Sphere's save by a Wisdom of 30) stands beside the fighter.
+// The sleep symbol has gone off: the fighter, wizard and rogue are Unconscious in their own child effects. The cleric stays outside the Sphere (it is placed beside the fighter by the tests that shake).
 function asleep() {
   const s = field();
   ok(cast(s, "sleep"));
