@@ -64,6 +64,14 @@ export const handlers = {
     const e = ent(s, a.entity);
     e.owner || fail(`Nobody is playing ${e.name}.`);
     ctx.role === 'dm' || e.owner === ctx.userId || fail(`${e.name} isn't yours to give up.`);
+    // { gone: true }, the table server's, for the hero of a seat that left (DEBT T330, #1600): where the release would be refused because the action that waits is the
+    // seat's own, the hero stays and the DM is handed a note instead (a `manual` event, so it reaches the to-do tray and the timeline; players are never sent one with `partial`).
+    // Only the DM's release may say it; a player's is refused as before.
+    if (a.gone === true && ctx.role === 'dm' && s.pending && questionOn(s, e).sent && s.pending.ctx?.role !== 'dm') {
+      ev.push({ type: 'manual', actor: e.id, name: 'A seat that left', partial: true,
+        text: `${e.ownerName ?? 'A player'} left the table, but ${e.name} is still theirs: ${e.name}'s own action waits for an answer. ${e.name} is released when it is answered or undone.` });
+      return;
+    }
     keepWhileWaiting(s, e, ctx);
     e.owner = null; e.ownerName = null;
     ev.push({ type: 'released', id: e.id });

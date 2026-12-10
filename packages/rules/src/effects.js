@@ -14,7 +14,8 @@ import { roll } from './rng.js';
 import { srcOf } from './homebrew.js';
 // A save names the creature whose DC it is (`by`), so that `view-events.js` can leave a creature the party does not know of out of what a player is sent (DEBT T332, T333).
 // Not where a thing on the map sets it off (`src.object`: a glyph's rune or its Sphere): that DC is the glyph's, as it is for a creature of any kind that stepped on it, and `view-events.js` keeps it.
-const byOf = (f) => (typeof f.actor === 'string' && f.src?.object === undefined ? { by: f.actor } : {});
+// What a `save` event of a step says of whose DC it is: the creature that acted (`f.actor`), unless a map object set the step off (`f.src.object`: a glyph, a trap), whose DC is its own and names no creature (DEBT T333, T335).
+export const byOf = (f) => (typeof f.actor === 'string' && f.src?.object === undefined ? { by: f.actor } : {});
 import { effectsOf, endEffect, endNoCast, lowerMaxHp, release, startEffect, turnKey, useUp } from './durations.js';
 import { controlWater } from './tides.js';
 import { apart, FT } from './space.js';
@@ -530,6 +531,7 @@ function noCast(s, t, step, f, ev) {
   // `slotsFor`, resolve.js `hitWays`, ai.js `casterStep`), so a barred creature is not offered a spell it would be refused. Its caster is not kept: nothing reads it, and the party is never told who it was.
   const fx = startEffect(s, { name: f.src.name, spell: f.src.spell, source: t.id, conc: false, duration: 'special' });
   fx.bound = true; fx.noSpells = true;
+  const dcBy = byOf(f).by; if (dcBy !== undefined) fx.dcBy = dcBy;      // whose DC the bar's repeated save is (the part's `dc`): `source` is the barred creature. Not sent (view-zones.js names the fields of an effect it tells); none for a map object's or a creature gone
   fx.parts.push({ target: t.id, noCast: { save: step.noCast.save, dc: f.src.dc, days, next: s.clock + days * 1440 } });
   ev.push({ type: 'effectStart', fx: fx.id, name: fx.name, source: t.id, conc: false, lasts: 'until its parts end', targets: [t.id] });
   return true;

@@ -12,7 +12,7 @@ import { fightEndsScene } from './scenes.js';
 import { remember, sightRule, unknown } from './vision.js';
 import { BETWEEN_OK, mayAsk, opportunityAttack, WHILE_WAITING } from './reactions.js';
 import { DiceError } from './rng.js';
-import { control, controllerOf, current, fail, FOUND, homebrewBlock, homebrewCreatures, homebrewSources, ownerOf, Pause, RuleError, RUN, setFound, setRun } from './engine/shared.js';
+import { control, controllerOf, current, fail, FOUND, homebrewBlock, homebrewCreatures, homebrewSources, ownerOf, Pause, RuleError, RUN, setFound, setRun, steering } from './engine/shared.js';
 import { lookAround, mayBeHeavy } from './engine/world.js';
 import { checkEvents, startWork, stopWork, WorkLimit } from './effects.js';
 import { checkEnd, comeDown, fall, NotBattleMap, settleBonds, settleHolds } from './engine/resolve.js';
@@ -78,8 +78,15 @@ const handlers = buildHandlers([movement, attacks, casting, features, characters
     const { action, ctx: was, answers } = p;
     delete s.pending;
     ev.push({ type: 'reactionAnswered', id: t.id, n: p.n, take: answer.take, by: ctx.role === 'dm' ? 'dm' : 'player' });
+    // The action is run again as the person who sent it, and stays theirs (`pending.ctx`). When the DM answers and that person no longer controls the creature the action
+    // is for (DEBT T330, #1600: a hero the server released after the answer is not given back by an undo of it, so nobody does, or another player now does), the re-run
+    // is still the player's, in role, user and translation of ids, so every branch that tells a player from the DM goes as it did; only `control` is told to let that one
+    // creature by (`standIn`, shared.js). Set here and nowhere else. A player's answer, an action the DM sent, and a sender who still has the creature run as before.
+    const key = typeof action?.actor === 'string' ? action.actor : action?.id;
+    const hero = ctx.role === 'dm' && was?.role !== 'dm' && typeof key === 'string' && Object.hasOwn(s.entities, key) ? s.entities[key] : null;
+    const lost = hero && ownerOf(s, hero) !== was.userId && !(steering(s, hero) && ownerOf(s, steering(s, hero)) === was.userId);
     Object.assign(RUN, { action, ctx: was, answers: [...answers, answer], i: 0 });
-    dispatch(s, action, was, ev);
+    dispatch(s, action, lost ? { ...was, standIn: key } : was, ev);
   },
 }], ['movement', 'attacks', 'casting', 'features', 'characters', 'rests', 'dm', 'companions', 'travel', 'trade', 'engine']);
 
@@ -286,6 +293,7 @@ export function mend(s, snap) {      // exported for refusal-mend.test.js only
 // goes down, a form that ends) is named by events of the same action, and is no longer there to be asked afterwards.
 let BEFORE = null, BEFORE_SRC = null;
 export function apply(s, action, ctx = { role: 'dm' }) {
+  if (ctx && Object.hasOwn(ctx, 'standIn')) { const { standIn, ...rest } = ctx; ctx = rest; }      // only `react` sets it (shared.js, control)
   const outer = BEFORE, outerSrc = BEFORE_SRC, outerFound = FOUND;
   BEFORE = homebrewCreatures(s); BEFORE_SRC = homebrewSources(s);
   try { return applyInner(s, action, ctx); } finally { BEFORE = outer; BEFORE_SRC = outerSrc; setFound(outerFound); stopWork(); }      // the copy of the game as the action found it is cleared however the action ends (#1455)

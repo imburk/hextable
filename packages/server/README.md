@@ -44,7 +44,7 @@ npm start        # from the repo root: builds the site, then serves it on http:/
 2. Players enter the code. Each waits until the DM lets them in.
 3. A player picks one unclaimed character. The DM controls everything else,
    and can hand any character to any player from the DM panel.
-4. A player who leaves the table frees their character for someone else. Their other open connections (another tab, another device) are told "You left the table." (`expired`) and closed; a message a connection sends after its member has left is refused (#1379). The release goes through `apply()` as the DM's `release`. If the hero's own action waits for an answer, `release` refuses (the answer would run the action again as the seat that left), so the hero stays that seat's: the DM is told in the log (a `manual` event with `partial`, which players are never sent), and the server releases the hero, as the DM, when nothing waits on it any more: after the action that answers the question, and after an undo, redo or rewind. Nothing is stored for this: a hero is owed a release when its owner is no seat at the table, so a table read in again from its save releases any such hero on which no question waits (#1592).
+4. A player who leaves the table frees their character for someone else. Their other open connections (another tab, another device) are told "You left the table." (`expired`) and closed; a message a connection sends after its member has left is refused (#1379). The release goes through `apply()` as the DM's `release`. If the hero's own action waits for an answer, `release` refuses (the answer would run the action again as the seat that left), so the hero stays that seat's: the server sends `release` with `gone: true`, and the engine then gives the DM a note instead (a `manual` event with `partial`, which players are never sent: it is a to-do card and a timeline entry, so a DM who reconnects later sees it), and the server releases the hero, as the DM, when nothing waits on it any more: after the action that answers the question, and after an undo, redo or rewind. Nothing is stored for this: a hero is owed a release when its owner is no seat at the table, so a table read in again from its save releases any such hero on which no question waits (#1592).
 5. Every action goes to the server, which runs it through the rules engine and
    sends the result to everyone at the table.
 6. Tables are saved a second after each change and reloaded on restart.
@@ -504,7 +504,7 @@ the handout actions is refused with "The table is waiting for a reaction to be a
 answer re-runs the waiting action, which may ask again (a new `n`). There is no time limit in the
 engine or the server; the DM answers for a player who does not. A spell lost to Counterspell
 sends `countered {id,by?}` to players, with `spell` and `name` only if it was theirs. The DM's
-undo of an answer puts the question back.
+undo of an answer puts the question back; if the hero it waits on has been released since (a seat that left: a release is never undone), the DM's answer runs the action again as the player who sent it, with the ownership check let by for that hero (a player's answer is refused, as it was; #1600).
 
 ### Legendary actions
 

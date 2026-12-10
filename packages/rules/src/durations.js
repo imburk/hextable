@@ -54,6 +54,10 @@ export function durationMinutes(text) {
 // Is anyone under the surface of water now (space.js `submerged`)?
 const anyUnder = (s) => Object.values(s.entities ?? {}).some((e) => !e.dead && submerged(s, e));
 export const effectsOf = (s) => (s.effects ??= []);
+// The field a `save` event gets for the creature whose Difficulty Class it is, when the effect (or zone) it belongs to carries its source's own: `by`. Nothing when the source is gone from the game, and none when a map
+// object sets the save (a glyph's Symbol: `fx.byObject`, the object, on what it puts on a creature; `src.object` on a zone or a step's source): that DC is the object's, not a creature's, and is told as it is, whoever inscribed it.
+// `view-events.js` leaves the DC out of what a player is sent when `by` is a creature the party does not know of (DEBT T332, T333, T334).
+export const savedBy = (s, fx, src) => (typeof fx?.source === 'string' && s.entities[fx.source] && fx.byObject === undefined && src?.object === undefined ? { by: fx.source } : {});
 const inFight = (s, id) => !!s.encounter && s.encounter.order.some((o) => o.id === id);
 
 // Whose turn it is, kept with a fight's time so that the effect ends at the start of THAT creature's turn (the one it began on), not its source's (#993). Nothing when no one is up (a legendary window between turns).
@@ -426,7 +430,7 @@ function boundaryRun(s, ev, e, kit, when) {
       if (p.ends.on === when && whose(s, fx, p) === e.id && !(when === 'turnEnd' && thisTurn(s, p.born))) endPart(s, ev, fx, p);
       else if (p.ends.on === 'save' && p.ends.at === when && p.target === e.id && !p.tally?.done) {
         const { used, ...sv } = kit.savingThrow(s, e, p.ends.save, p.dc, null, null, null, null, ev, p.cond ? [p.cond] : null, fx.spell ? true : undefined);      // a spell's repeated save is magical; another's source is not known
-        const saved = { type: 'save', id: e.id, abil: p.ends.save, dc: p.dc, ...sv, against: fx.name, ...(s.entities[fx.source] ? { by: fx.source } : {}), ...srcOf(s, fx.source, fx.id) };
+        const saved = { type: 'save', id: e.id, abil: p.ends.save, dc: p.dc, ...sv, against: fx.name, ...savedBy(s, fx), ...srcOf(s, fx.source, fx.id) };
         ev.push(saved);
         useUp(s, ev, used ?? []);
         kit.resistFailure?.(s, e, sv, { matters: true }, ev, saved);          // Legendary Resistance: keeping what holds it is what it would lose (engine/rolls.js)
@@ -468,7 +472,7 @@ export function damaged(s, ev, t, by = null, kit = null) {
       if ((p.ends.on === 'damaged' || p.ends.orDamaged) && (p.ends.by !== 'source' || (by !== null && side(by) !== undefined && side(by) === side(fx.source)))) { if (p.ends.whole === true) { endEffect(s, ev, fx, 'a creature it held took damage'); break; } endPart(s, ev, fx, p); }
       else if (p.ends.on === 'save' && p.ends.at === 'damaged' && kit && !t.dead) {
         const { used, ...sv } = kit.savingThrow(s, t, p.ends.save, p.dc, null, null, null, null, ev, p.cond ? [p.cond] : null, fx.spell ? true : undefined);
-        const saved = { type: 'save', id: t.id, abil: p.ends.save, dc: p.dc, ...sv, against: fx.name, ...(s.entities[fx.source] ? { by: fx.source } : {}), ...srcOf(s, fx.source, fx.id) };
+        const saved = { type: 'save', id: t.id, abil: p.ends.save, dc: p.dc, ...sv, against: fx.name, ...savedBy(s, fx), ...srcOf(s, fx.source, fx.id) };
         ev.push(saved);
         useUp(s, ev, used ?? []);
         kit.resistFailure?.(s, t, sv, { matters: true }, ev, saved);

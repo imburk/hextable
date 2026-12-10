@@ -3,7 +3,7 @@
 //   - a player's own release of the hero whose action waits is refused, to that player alone, and nothing is sent to anyone else;
 //   - the DM's release of a hero that is only asked is allowed: the player is no longer sent the question, and the DM's answer finishes the other player's action;
 //   - a player who leaves while a question about their hero waits (the server releases the leaving player's heroes with the DM's role): a hero that is only asked is released
-//     and the DM answers; a hero whose action is the leaver's is refused the release, so the hero stays theirs, the DM is told in the log, and the server releases it as the DM
+//     and the DM answers; a hero whose action is the leaver's is refused the release, so the hero stays theirs, the DM is handed a note by the engine (a to-do card and a timeline entry, DEBT T330), and the server releases it as the DM
 //     once no question waits on it: after the answer, after an undo of the action, and when a saved table is read in again (DEBT T329, #1592). The server keeps no list for this:
 //     a hero is owed a release when its owner is no seat at the table, which is true again after a restart.
 // No hidden thing is added by this: the refusal is sent to the player whose hero it is and says nothing the question's own prompt did not.
@@ -87,7 +87,7 @@ test("Pat leaves while the question about their wizard waits: the server's relea
 
 const eventsOf = (c, from) => c.raw.slice(from).filter((m) => m.t === "update").flatMap((m) => m.events ?? []);
 
-test("Kim leaves while her own attack waits: the release is refused, the DM is told in the log, and the answer frees the fighter at once (DEBT T329)", () => {
+test("Kim leaves while her own attack waits: the release is refused, the DM is told by a note, and the answer frees the fighter at once (DEBT T329)", () => {
   const { s, dm, pat, kim, who, must } = table();
   const was = { pat: pat.raw.length, dm: dm.raw.length };
   kim.say({ t: "leave" });
@@ -119,17 +119,62 @@ test("Kim leaves while her attack waits, and the DM undoes the attack: the fight
   must(dm, { type: "endTurn", actor: "fighter" });        // the table plays on
 });
 
-test("Kim leaves and the DM undoes after answering: the release stays (it is never undone), and a second undo takes the attack back", () => {
-  const { s, dm, kim, must, act } = table();
+test("Kim leaves and the DM undoes after answering: the release stays (it is never undone), and the DM can answer the question again (DEBT T330)", () => {
+  const { s, dm, pat, kim, must, act } = table();
   kim.say({ t: "leave" });
   must(dm, { type: "react", prompt: s.pending.n, take: null });
   assert.equal(s.entities.fighter.owner, null);
   dm.say({ t: "undo" });
   assert.ok(s.pending, "the question waits again");
-  assert.equal(s.entities.fighter.owner, null, "a release is never undone (history.js): the DM undoes the attack to leave no question waiting");
-  assert.match(act(dm, { type: "react", prompt: s.pending.n, take: null }), /isn't yours to control/, "DEBT T330: the answer is refused until the attack is undone too");
+  assert.equal(s.entities.fighter.owner, null, "a release is never undone (history.js): nobody owns the fighter");
+  // A player cannot use the way the DM has: Pat is asked, and answering runs Kim's attack, which Pat does not control.
+  const patAt = pat.raw.length, before = JSON.stringify(s);
+  assert.match(act(pat, { type: "react", prompt: s.pending.n, take: null }), /isn't yours to control/);
+  assert.equal(JSON.stringify(s), before, "a refusal changes nothing");
+  assert.equal(pat.raw.slice(patAt).filter((m) => m.t === "update").length, 0);
+  // The DM's answer is taken, the attack is finished, and the table moves on.
+  const dmAt = dm.raw.length;
+  must(dm, { type: "react", prompt: s.pending.n, take: null });
+  assert.equal(s.pending, undefined, "the table is not left waiting");
+  assert.ok(eventsOf(dm, dmAt).some((e) => e.type === "attack" && e.actor === "fighter"), "Kim's attack finished");
+  assert.equal(s.entities.fighter.owner, null);
+  must(dm, { type: "endTurn", actor: "fighter" });
+});
+
+test("the answer can be undone and given again, as often as the DM likes, and the attack's own undo still works", () => {
+  const { s, dm, kim, must } = table();
+  kim.say({ t: "leave" });
+  for (let i = 0; i < 2; i++) {
+    must(dm, { type: "react", prompt: s.pending.n, take: null });
+    assert.equal(s.pending, undefined);
+    dm.say({ t: "undo" });
+    assert.ok(s.pending);
+  }
   dm.say({ t: "undo" });
-  assert.equal(s.pending, undefined);
+  assert.equal(s.pending, undefined, "the attack is taken back");
+  must(dm, { type: "endTurn", actor: "fighter" });
+});
+
+test("the note about a seat that left is in the DM's to-do tray and the timeline, and in no player's view (DEBT T330)", () => {
+  const { s, dm, pat, kim, who } = table();
+  const was = { pat: pat.raw.length, dm: dm.raw.length };
+  kim.say({ t: "leave" });
+  const cards = s.todo.cards.filter((c) => c.kind === "manual" && c.name === "A seat that left");
+  assert.equal(cards.length, 1, "one card for the DM");
+  assert.equal(cards[0].actor, "fighter");
+  assert.match(cards[0].text, /^Kim left the table, but .+ is still theirs/);
+  assert.ok(s.timeline.some((e) => e.type === "manual" && e.name === "A seat that left"), "and in the timeline");
+  assert.equal(s.entities.fighter.owner, who.Kim, "the hero is still held");
+  // A DM who comes back later is sent the state with the card in it.
+  const sees = (c, from = 0) => JSON.stringify(c.raw.slice(from));
+  dm.say({ t: "sync" });
+  const sent = dm.raw.findLast((m) => m.t === "update" && m.state)?.state;
+  assert.equal(sent.todo.cards.filter((c) => c.name === "A seat that left").length, 1, "a DM who syncs later is sent the card");
+  // No player is sent the note, nor the tray, in an update or on a sync.
+  pat.say({ t: "sync" });
+  assert.doesNotMatch(sees(pat, was.pat), /A seat that left|left the table|todo/);
+  // Nothing more is told when the hero is released after the answer: the one note stands, and one card.
+  assert.equal(s.todo.cards.filter((c) => c.name === "A seat that left").length, 1);
 });
 
 test("while the question still waits the hero is held, and an action that does not answer it does not free it", () => {

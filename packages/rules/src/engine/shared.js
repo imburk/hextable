@@ -149,7 +149,9 @@ export const control = (s, e, ctx) => {
   if (ctx.role !== 'dm') {
     const who = ownerOf(s, e), r = steering(s, e);
     // A controlled mount "moves on your turn as you direct it": its rider's player sends its moves, Dash and Disengage.
-    (!!who && who === ctx.userId) || (acting && DIRECTED.has(type) && !!r && ownerOf(s, r) === ctx.userId) || fail(`${e.name} isn't yours to control.`);
+    // `standIn` is set only by `react` (engine.js), for the one creature whose sender no longer controls it when the DM answers its question (DEBT T330, #1600): the
+    // action runs again as that player, in every other way, and only this check is let by. It is never read from a message: the table server builds a ctx of role and user only.
+    (!!who && who === ctx.userId) || (acting && DIRECTED.has(type) && !!r && ownerOf(s, r) === ctx.userId) || (typeof ctx.standIn === 'string' && ctx.standIn === e.id) || fail(`${e.name} isn't yours to control.`);
   }
   if (acting && e.bond?.thing && !THING_MAY.has(type)) fail(`${e.name} is not a creature: it moves and handles an object when it is commanded, and does nothing else.`);
   if (acting && e.melded?.banish && !BANISHED_MAY.has(type)) fail(`${e.name} is in a demiplane and can do nothing there but wait.`);
