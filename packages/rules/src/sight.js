@@ -1,7 +1,7 @@
 // Sight: line of sight and cover, worked out on hexes from the centre and the corners, and light.
 // Design: docs/specs/sight.md, decisions 1 to 3.
 import { gridOf, col } from './grid.js';
-import { FT, WALL_HEIGHT, allSent, apart, areaCut, cutOff, floorBetween, footprint, gap, regionAt, shapeOf, under } from './space.js';
+import { FT, WALL_HEIGHT, allSent, apart, areaCut, cutOff, floorBetween, footprint, gap, landing, regionAt, shapeOf, under } from './space.js';
 import { barriers, objectBlocks, objectDef, objectSegment } from './walls.js';
 import { denied, has, immuneTo, modifiers, sensesOf } from './modifiers.js';
 import { darkAt, gasWalls, obscuredAt, terrainsOf } from './terrain.js';
@@ -382,3 +382,23 @@ export function sees(s, viewer, target, { sources, ignoreHiding = false } = {}) 
   return best === 2 ? { see: 'yes' } : best === 1 ? { see: 'dim', why: 'dim' } : { see: 'no', why: 'dark' };
 }
 export const canSee = (s, viewer, target, opts) => sees(s, viewer, target, opts).see;
+
+// A place on the map as something to look at: the shape `engine/world.js` `objectActor` lends a thing on the map, with no id and no side (#1571: `seesArea`).
+const placeActor = (pos) => ({ id: null, object: true, name: 'a place', side: 'object', pos, hp: 1, maxHp: 1, dead: false, cond: {}, features: {}, attacks: [], gear: [], abil: { str: 10, dex: 10, con: 10, int: 10, wis: 10, cha: 10 }, prof: 0, resist: [], vuln: [], immune: [] });
+// Can `viewer` see at least one space of an area (#1571, Hypnotic Pattern: "each creature in the area who can see the pattern")? `area`: `{ hexes, z }`, the columns the cast laid out and the height it stands on.
+// A column is looked at on its ground (the surface nearest `z`) and at the viewer's own height (its own column apart); the area's own height is not worked out again (DEBT T319). What a viewer sees of a space is `canSee` of it: Blinded sees none, a wall that blocks the whole area, Darkness (or no light a viewer can use), or a fog
+// it cannot see through leaves it seeing none. The viewer's own space is the first asked. The caster is not asked: an Invisible or hidden one exempts nobody. false for an area with no columns.
+export function seesArea(s, viewer, area) {
+  if (!viewer.pos || !area?.hexes?.length) return false;
+  const sources = lightSources(s), G = gridOf(s.map), here = viewer.pos, spots = [];
+  // The viewer's own column is looked at only if it is all there is of the area: it looks at the area round it, and a booth of walls in the middle of the cube sees none of it.
+  const columns = area.hexes.filter((h) => h.q !== here.q || h.r !== here.r);
+  for (const h of (columns.length ? columns : area.hexes).sort((a, b) => G.dist(a, here) - G.dist(b, here))) {
+    const ground = landing(s.map, h, area.z)?.z ?? null;
+    if (ground !== null) spots.push({ q: h.q, r: h.r, z: ground });
+    if (ground !== here.z) spots.push({ q: h.q, r: h.r, z: here.z });
+  }
+  for (const pos of spots) if (sees(s, viewer, placeActor(pos), { sources }).see !== 'no') return true;
+  return false;
+}
+

@@ -1,4 +1,4 @@
-// #1566 (DEBT T312 (1) and (2)): `target.seesSource` is judged ("each creature in the area who can see the pattern", Hypnotic Pattern), and `whileCond` goes on an `eachTurn` step
+// #1566, #1571 (DEBT T312 (1) and (2), T317): `target.seesSource` is judged ("each creature in the area who can see the pattern", Hypnotic Pattern), and `whileCond` goes on an `eachTurn` step
 // (Ensnaring Strike's 1d6 "While Restrained", Eyebite's Panicked reminder). docs/specs/rules-expansion.md, "Build notes: who sees the source, and a turn's steps held by a condition (#1566)".
 import assert from "node:assert/strict";
 import { test } from "node:test";
@@ -6,10 +6,11 @@ import { SPELLS } from "../src/content/index.js";
 import { lintEntry } from "../src/content/schema.js";
 import { readEntry } from "../src/content/reader.js";
 import { apply, current } from "../src/engine.js";
-import { effectsOf } from "../src/durations.js";
+import { breakConcentration, effectsOf, endPart } from "../src/durations.js";
 import { judge } from "../src/modifiers.js";
 import { newGame } from "../src/scenario.js";
 import { objectActor } from "../src/engine/world.js";
+import { gridOf } from "../src/grid.js";
 import { describe, twinRun } from "../../server/test/twin.js";      // the twin harness lives with the server tests; this one case belongs with the feature
 
 const DM = { role: "dm", userId: "dm" };
@@ -31,8 +32,8 @@ function field() {
   s.entities.wizard.abil.int = 30;
   return s;
 }
-function wolfIn(s, at = { q: 2, r: 0 }) {
-  const id = ok(apply(s, { type: "spawn", monster: "dire-wolf", at }, DM)).events[0].id, w = s.entities[id];
+function wolfIn(s, at = { q: 2, r: 0 }, monster = "dire-wolf") {
+  const id = ok(apply(s, { type: "spawn", monster, at }, DM)).events[0].id, w = s.entities[id];
   w.hp = w.maxHp = 400; w.abil.wis = 1;      // fails every Wisdom save
   return w;
 }
@@ -64,7 +65,7 @@ test("judge: a source that is a thing on the map is seen by sight, as anything i
   assert.equal(judge("target.seesSource", { attacker: rune, target: w }, s), false, "Blinded");
 });
 
-test("Hypnotic Pattern: a creature that can see the caster makes its save and is Charmed", () => {
+test("Hypnotic Pattern: a creature that can see the cube (and the caster) makes its save and is Charmed", () => {
   const s = field(), w = wolfIn(s);
   fight(s);
   const r = pattern(s, w);
@@ -86,24 +87,65 @@ test("Hypnotic Pattern: a Blinded creature makes no save and is not Charmed, and
   assert.deepEqual(askedDm(r), []);
 });
 
-test("Hypnotic Pattern: a creature that cannot see the caster (Invisible) makes no save and is not Charmed", () => {
-  const s = field(), w = wolfIn(s);
-  ok(apply(s, { type: "condition", actor: "wizard", condition: "invisible", on: true }, DM));
-  fight(s);
-  const r = pattern(s, w);
-  assert.equal(savesOf(r, w.id).length, 0);
-  assert.ok(!w.cond.charmed && !w.cond.incapacitated);
-  assert.deepEqual(askedDm(r), []);
-});
+// #1571: "can see the pattern" is read on the cube the cast laid out, not on the caster. The wolf stands at (2, 0), inside the 30-foot cube aimed at it.
+const booth = (s, at) => { const c = gridOf(s.map).corners(at, 1); c.forEach((a, i) => s.map.walls.push({ id: `b${i}`, level: s.map.levels[0].id, kind: "curtain", a, b: c[(i + 1) % c.length] })); };
 
-test("Hypnotic Pattern: an Invisible caster is seen by a creature with Truesight, which saves", () => {
+test("Hypnotic Pattern: an Invisible caster exempts nobody: a creature that sees the cube makes its save and is Charmed", () => {
   const s = field(), w = wolfIn(s);
-  w.senses = { ...(w.senses ?? {}), truesight: 60 };
   ok(apply(s, { type: "condition", actor: "wizard", condition: "invisible", on: true }, DM));
   fight(s);
   const r = pattern(s, w);
   assert.equal(savesOf(r, w.id).length, 1);
+  assert.ok(w.cond.charmed && w.cond.incapacitated);
+  assert.deepEqual(askedDm(r), []);
+});
+
+test("Hypnotic Pattern: a creature that cannot see any of the cube makes no save and is not Charmed: curtains round it, or the dark", () => {
+  for (const [what, set] of [["a booth of curtains", (s, w) => booth(s, w.pos)], ["no light it can see by", (s, w) => { s.map.levels[0].light = "dark"; w.senses = {}; }]]) {
+    const s = field(), w = wolfIn(s, { q: 2, r: 0 }, "goblin-warrior"), w2 = wolfIn(s, { q: 3, r: 1 }, "goblin-warrior");
+    set(s, w);
+    if (what !== "a booth of curtains") w2.senses = {};
+    fight(s);
+    const r = pattern(s, w);
+    assert.equal(savesOf(r, w.id).length, 0, `${what}: no save`);
+    assert.ok(!w.cond.charmed && !w.cond.incapacitated, what);
+    assert.equal(effectsOf(s).flatMap((x) => x.parts).filter((p) => p.target === w.id).length, 0, "nothing laid on it");
+    assert.deepEqual(askedDm(r), []);
+    // Outside the booth its neighbour sees the cube; in the dark nobody does.
+    assert.equal(savesOf(r, w2.id).length, what === "a booth of curtains" ? 1 : 0, `${what}: its neighbour`);
+  }
+});
+
+test("Hypnotic Pattern: in the dark a creature with Truesight sees the cube and saves, and one without does not", () => {
+  const s = field(), w = wolfIn(s, { q: 2, r: 0 }, "goblin-warrior"), w2 = wolfIn(s, { q: 3, r: 1 }, "goblin-warrior");
+  s.map.levels[0].light = "dark";
+  w.senses = { truesight: 60 }; w2.senses = {};
+  fight(s);
+  const r = pattern(s, w);
+  assert.equal(savesOf(r, w.id).length, 1);
   assert.ok(w.cond.charmed);
+  assert.equal(savesOf(r, w2.id).length, 0, "no sense that sees in the dark");
+  assert.ok(!w2.cond.charmed);
+});
+
+test("Hypnotic Pattern: a Blinded caster casts at a point it cannot see, and a creature that sees the cube still saves", () => {
+  const s = field(), v = wolfIn(s);
+  s.entities.wizard.cond.blinded = {};
+  fight(s);
+  assert.equal(savesOf(pattern(s, v), v.id).length, 1);
+  assert.ok(v.cond.charmed);
+});
+
+test("judge: with an area the source is the area; with none (an attack's hook) it is still the creature, as #1566 left it", () => {
+  const s = field(), w = wolfIn(s, { q: 2, r: 0 }, "goblin-warrior"), wiz = s.entities.wizard;
+  ok(apply(s, { type: "condition", actor: "wizard", condition: "invisible", on: true }, DM));
+  const area = { hexes: [{ q: 3, r: 0 }, { q: 4, r: 0 }], z: 0 };
+  assert.equal(judge("target.seesSource", { attacker: wiz, target: w }, s), false, "an Invisible attacker is not seen: the hook's meaning");
+  assert.equal(judge("target.seesSource", { attacker: wiz, target: w, area }, s), true, "the area is seen whoever cast it");
+  assert.equal(judge("target.seesSource", { target: w, area }, s), true, "no source is needed with an area");
+  assert.equal(judge("target.seesSource", { attacker: wiz, target: w, area: { hexes: [], z: 0 } }, s), false, "an area of no columns is seen by nobody");
+  booth(s, w.pos);
+  assert.equal(judge("target.seesSource", { attacker: wiz, target: w, area }, s), false, "curtains round the target");
 });
 
 test("Hypnotic Pattern: the entry still lints, and stays assist (the shake is the DM's)", () => {
@@ -134,7 +176,7 @@ test("whileCond on an eachTurn step: lint and reader", () => {
 });
 
 // The fighter, beside a foe, casts Ensnaring Strike on a weapon hit (as ensnaring-strike.test.js does). `immune`: conditions the foe cannot be given.
-function strike(monster, { immune = [] } = {}) {
+function strike(monster, { immune = [], web = false } = {}) {
   for (let seed = 1; seed < 300; seed++) {
     const s = newGame(seed);
     for (const id of Object.keys(s.entities)) if (s.entities[id].side !== "party") delete s.entities[id];
@@ -147,6 +189,14 @@ function strike(monster, { immune = [] } = {}) {
     const g = ok(apply(s, { type: "spawn", monster, at: { q: -2, r: 0 } }, DM)).events.find((e) => e.type === "spawned").id;
     Object.assign(s.entities[g], { ac: 1, hp: 900, maxHp: 900, conditionImmune: [...(s.entities[g].conditionImmune ?? []), ...immune] }); s.entities[g].abil.str = 1; s.gob = g;
     ok(apply(s, { type: "startEncounter", center: { q: -2, r: 0 }, radius: 14 }, DM));
+    if (web) {      // the wizard webs it first (Restrained by Web, which holds `cond.restrained.effect`), as escape-two-holds.test.js does
+      const w = s.entities.wizard;
+      Object.assign(w, { slots: { 1: 4, 2: 3 }, slotsMax: { 1: 4, 2: 3 } }); w.abil.int = 30; w.spells.push("web");
+      Object.assign(s.entities[g].abil, { dex: 1 });
+      turnOf(s, "wizard"); ok(apply(s, { type: "cast", actor: "wizard", spell: "web", slot: 2, hex: { q: -2, r: 0 } }, DM));
+      turnOf(s, g);
+      assert.ok(s.entities[g].cond.restrained, "Web holds it");
+    }
     turnOf(s, "fighter");
     const att = f.attacks.find((a) => a.type === "melee");
     const r = apply(s, { type: "attack", actor: "fighter", target: g, attack: att.id, onHit: [{ spell: "ensnaring-strike" }] }, DM);
@@ -203,6 +253,74 @@ test("Ensnaring Strike: the 1d6 stops when the Restrained does (the DM takes it 
   assert.equal(s.entities[g].hp, was, "nothing after it broke free");
 });
 
+// #1571: "While Restrained by this spell". A creature Restrained by Web already is given the spell as a second holder (the engine's `alsoHeld`: it has the Restrained from both, `cond.restrained.effect` names Web, the first). The 1d6
+// is laid (the spell's own Restrained is a part of it) but runs only while the spell is what holds the Restrained; it stops with the spell's own part for the condition, whoever else holds it.
+const holder = (s, g) => effectsOf(s).find((x) => x.id === s.entities[g].cond.restrained?.effect)?.spell;
+const ownPart = (s, g) => { const fx = effectsOf(s).find((x) => x.spell === "ensnaring-strike"); return { fx, p: fx?.parts.find((p) => p.target === g && p.cond === "restrained" && !p.ended) }; };
+test("Ensnaring Strike on a creature already Restrained by Web: no 1d6 from the strike while Web holds it; the strike is a second holder", () => {
+  const { s, g } = strike("goblin-warrior", { web: true });
+  assert.equal(holder(s, g), "web", "Web is the first holder, and stays the one cond.effect names");
+  assert.ok(ownPart(s, g).p, "the spell has its own Restrained part on it");
+  const hp = s.entities[g].hp;
+  for (let i = 0; i < 2; i++) { turnOf(s, "fighter"); turnOf(s, g); }
+  assert.equal(s.entities[g].hp, hp, "no damage from the strike over two of its turns while Web holds it");
+});
+
+test("Ensnaring Strike on a creature Restrained by Web: when Web ends the spell holds it and the 1d6 runs; the ordinary case is as it was", () => {
+  const { s, g } = strike("goblin-warrior", { web: true });
+  ok(apply(s, { type: "endEffect", actor: "wizard", effect: effectsOf(s).find((x) => x.spell === "web").id }, DM));
+  assert.ok(s.entities[g].cond.restrained, "the spell holds it still");
+  assert.equal(holder(s, g), "ensnaring-strike", "cond.effect was passed on to the spell");
+  const lost = loses(s, g);
+  assert.ok(lost >= 1 && lost <= 6, `lost ${lost}`);
+  const o = strike("goblin-warrior");
+  assert.equal(holder(o.s, o.g), "ensnaring-strike");
+  const l2 = loses(o.s, o.g);
+  assert.ok(l2 >= 1 && l2 <= 6, `lost ${l2}`);
+});
+
+test("Ensnaring Strike: the 1d6 stops when the spell's own Restrained ends, though Web keeps the creature Restrained", () => {
+  const { s, g } = strike("goblin-warrior", { web: true });
+  ok(apply(s, { type: "endEffect", actor: "wizard", effect: effectsOf(s).find((x) => x.spell === "web").id }, DM));
+  assert.equal(turnPart(s, g).length, 1, "laid, and running now that the spell holds it");
+  // Web is cast again over it (the spell holds a second time), then the spell's own part is ended (not the spell: a part with its own ending would be).
+  const { fx, p } = ownPart(s, g);
+  const ev = [];
+  const web2 = { id: "web2", spell: "web", name: "Web", source: "wizard", parts: [{ target: g, cond: "restrained" }] };
+  s.effects.push(web2);
+  endPart(s, ev, fx, p);
+  assert.ok(s.entities[g].cond.restrained, "another holder keeps the Restrained");
+  assert.equal(s.entities[g].cond.restrained.effect, "web2", "and is the one it names");
+  assert.equal(turnPart(s, g).length, 0, "the 1d6 ended with the spell's own Restrained");
+  const hp = s.entities[g].hp;
+  turnOf(s, "fighter"); turnOf(s, g);
+  assert.equal(s.entities[g].hp, hp, "nothing from the strike");
+});
+
+test("Ensnaring Strike first, then Web: the 1d6 runs while the strike holds the Restrained, and stops with the strike's Concentration while Web keeps it", () => {
+  const { s, g } = strike("goblin-warrior");
+  assert.equal(holder(s, g), "ensnaring-strike");
+  const w = s.entities.wizard;
+  Object.assign(w, { slots: { 1: 4, 2: 3 }, slotsMax: { 1: 4, 2: 3 } }); w.abil.int = 30; w.spells.push("web");
+  Object.assign(s.entities[g].abil, { dex: 1 });
+  turnOf(s, "wizard"); ok(apply(s, { type: "cast", actor: "wizard", spell: "web", slot: 2, hex: { q: -2, r: 0 } }, DM));
+  const web = effectsOf(s).find((x) => x.spell === "web");
+  turnOf(s, g);
+  assert.ok(web.parts.some((p) => p.target === g && p.cond === "restrained" && !p.ended), "Web holds it as well");
+  assert.equal(holder(s, g), "ensnaring-strike", "the strike was first, and is the one cond.effect names");
+  const lost = loses(s, g);
+  assert.ok(lost >= 1 && lost <= 6, `the strike still holds it: lost ${lost}`);
+  // The fighter loses Concentration on the strike: the spell ends, Web keeps the creature Restrained, and the 1d6 is over.
+  breakConcentration(s, [], "fighter", "the fighter lost Concentration");
+  assert.ok(!effectsOf(s).some((x) => x.spell === "ensnaring-strike"), "the spell ended");
+  assert.ok(s.entities[g].cond.restrained, "Web keeps it Restrained");
+  assert.equal(holder(s, g), "web");
+  assert.equal(turnPart(s, g).length, 0);
+  const hp = s.entities[g].hp;
+  turnOf(s, "fighter"); turnOf(s, g);
+  assert.equal(s.entities[g].hp, hp, "no 1d6 after the strike's Concentration ended");
+});
+
 test("Eyebite, Panicked: the reminder is laid only on a Frightened creature and stops with the fear", () => {
   const cast = (s, w) => ok(apply(s, { type: "cast", actor: "wizard", spell: "eyebite", slot: 6, target: w.id, choice: "frightened" }, DM));
   const reminders = (s, w) => effectsOf(s).flatMap((x) => x.parts).filter((p) => p.target === w.id && p.turn && !p.ended);
@@ -223,7 +341,7 @@ test("Eyebite, Panicked: the reminder is laid only on a Frightened creature and 
 });
 
 // ---- what a creature the party does not know of does to what players are sent ----
-// A creature hiding in the cube joins the fight in both worlds (it takes a place in the order, told as "someone"): in the hidden one it stands in the cube, in the plain one far from it. Whether it sees the caster (and saves, and
+// A creature hiding in the cube joins the fight in both worlds (it takes a place in the order, told as "someone"): in the hidden one it stands in the cube, in the plain one far from it. Whether it sees the cube (and saves, and
 // is Charmed, or saves and is not) or is Blinded (and makes no save) must tell the players nothing, whether the creature the party sees was caught or not: its save, its Charmed, and the effect's parts are not sent for it.
 const turnOfW = (w, id) => { for (let i = 0; i < 30 && current(w.state) !== id; i++) w.must({ type: "endTurn", actor: current(w.state) }); };
 const byName = (w, name) => Object.values(w.state.entities).find((e) => e.name === name);
@@ -256,7 +374,7 @@ for (const seen of ["sees", "blind"]) for (const [what, o] of [["fails the save"
         { by: "Pat", act: { type: "cast", actor: "wizard", spell: "hypnotic-pattern", slot: 3, hex: { q: 3, r: 0 } } },
         (w) => {
           const l = byName(w, "Lurker"), a = byName(w, "A");
-          assert.equal(!!a.cond.charmed, seen === "sees", "the creature the party sees is Charmed only if it sees the caster");
+          assert.equal(!!a.cond.charmed, seen === "sees", "the creature the party sees is Charmed only if it sees the cube");
           if (w.variant === "hidden") assert.equal(!!l.cond.charmed, !o.wis && !o.blind, "the hiding creature in the cube was caught, or not, as the case says");
           else assert.ok(!l.cond.charmed, "far from the cube, nothing happens to it");
         },
@@ -264,5 +382,44 @@ for (const seen of ["sees", "blind"]) for (const [what, o] of [["fails the save"
       ],
     }, { hide: lurker({ q: 4, r: 0, z: 0 }, o), plain: lurker({ q: 3, r: -6, z: 0 }, o) });
     for (const d of r.diffs) assert.fail(describe([d]));
+  });
+}
+
+// #1571: the caster no longer matters to who saves, so a hiding creature that casts the pattern (the DM works it) changes nothing players are sent either: wherever it hides, the party's own creature in the cube (the fighter, which
+// the hiding caster is hidden from: `hiddenFrom`, so under the reading of #1566 it saw no caster and made no save) is Charmed in both worlds, and the same bytes go to every player. The caster is unknown to the players in both worlds
+// (its name and id are in nothing they are sent), and the cast is told as no one's. States: the caster stays, or is dead after the cast.
+for (const [what, invisible] of [["hiding", false], ["Invisible and hiding", true]]) for (const after of ["stays", "dies after the cast"]) {
+  test(`twin: Hypnotic Pattern cast by a creature the party does not know of that is ${what} and ${after} is sent the same wherever it stands`, () => {
+    const caster = (at) => (w) => {
+      w.must({ type: "spawn", monster: "goblin-warrior", at: { q: -4, r: 0 }, name: "Lurker", hidden: true });
+      const g = byName(w, "Lurker");
+      Object.assign(g, { pos: at, hp: 500, maxHp: 500, hiding: true, spells: ["hypnotic-pattern"], slots: { 3: 3 }, slotsMax: { 3: 3 } }); g.abil.int = 30; g.castAbil = "int";      // its save DC
+      if (invisible) g.cond.invisible = {};
+      delete g.hidden;
+    };
+    let lurkerId = null;
+    const r = twinRun({
+      players: ["Pat", "Sam"],
+      setup(w) {
+        const s = w.state;
+        for (const id of Object.keys(s.entities)) if (s.entities[id].side !== "party") delete s.entities[id];
+        for (const k of Object.keys(s.map.levels[0].tiles)) s.map.levels[0].tiles[k] = { t: "grass" };
+        w.must({ type: "setting", key: "autoEngage", value: false });
+        for (const [id, q, r] of [["wizard", 0, 0], ["rogue", -8, 0], ["cleric", -8, 1], ["fighter", 3, 0]]) w.must({ type: "place", actor: id, to: { q, r } });
+        Object.assign(s.entities.fighter, { hp: 500, maxHp: 500 }); s.entities.fighter.abil.wis = 1;
+      },
+      steps: [
+        { by: "dm", act: { type: "startEncounter", center: { q: 0, r: 0 }, radius: 8 } },
+        (w) => { lurkerId = byName(w, "Lurker").id; turnOfW(w, lurkerId); },
+        { by: "dm", act: (w) => ({ type: "cast", actor: byName(w, "Lurker").id, spell: "hypnotic-pattern", slot: 3, hex: { q: 3, r: 0 } }) },
+        (w) => {
+          assert.ok(w.state.entities.fighter.cond.charmed, "the party's creature saw the cube, whoever cast it (the caster is hidden from it), and failed its save");
+          for (const n of w.names) assert.ok(!JSON.stringify(w.raw[n]).includes(lurkerId) && !JSON.stringify(w.raw[n]).includes("Lurker"), `${n} was told nothing of the caster`);
+          if (after !== "stays") w.must({ type: "setHp", actor: lurkerId, hp: 0 });
+        },
+      ],
+    }, { hide: caster({ q: -4, r: 0, z: 0 }), plain: caster({ q: 3, r: -6, z: 0 }) });
+    for (const d of r.diffs) assert.fail(describe([d]));
+    assert.ok(lurkerId, "the caster was in the fight");
   });
 }

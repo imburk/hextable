@@ -237,7 +237,7 @@ export const spells1 = [
     kinds: ["damage", "control"],
     roll: "save:str",
     tier: "auto", checked: true,
-    text: "Cast as a Bonus Action right after a weapon hit, for up to a minute of Concentration. The target makes a Strength save, with Advantage if Large or larger: a success ends the spell; a failure leaves it Restrained and takes 1d6 piercing damage each turn while it is Restrained (1d6 more per slot level above 1; a creature immune to Restrained takes none). It or a creature within reach can take an action for a Strength (Athletics) check against the spell save DC to end the spell: the engine rolls it (the Escape action; a helper names the creature with `of`).",
+    text: "Cast as a Bonus Action after a weapon hit, for up to a minute of Concentration. The target makes a Strength save (Advantage if Large or larger): a success ends the spell; a failure leaves it Restrained, taking 1d6 piercing damage each turn while the spell holds it Restrained (1d6 more per slot level above 1). One immune to Restrained, or Restrained by something else (a Web, the DM), takes none until the spell's own Restrained holds it. It or a creature within reach can take an action to end the spell with a Strength (Athletics) check against the save DC (the Escape action).",
   },
   {
     id: "entangle", name: "Entangle", source: "SRD 5.2.1",
