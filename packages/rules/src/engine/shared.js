@@ -18,6 +18,13 @@ export { RuleError };
 export const fail = (msg) => { throw new RuleError(msg); };
 
 export const up = (e) => !e.dead && e.hp > 0;
+// Every way an open Short Rest ends goes through here (#1587): it drops `s.restOpen` and, only if one was open, says so with the `restClosed` that `closeRest` sends (a type of its
+// own, not a second `rest`: history.js pins the last rest at every `rest` event, and the end of one must not move that pin, #1582). Call it before the event of whatever ended the rest.
+export function endRest(s, ev) {
+  if (!s.restOpen) return;
+  delete s.restOpen;
+  ev.push({ type: 'restClosed', short: true });
+}
 export const hostile = (a, b) => a.side !== b.side;
 // The creatures that are here: not dead, and not merged with stone (Meld into Stone, `melded`): one that is fills no space, is not seen, aimed at,
 // caught in an area or found, and sees nothing, so every place that asks "who is there" through this leaves it out. What must still reach it (its turn,
