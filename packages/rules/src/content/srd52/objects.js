@@ -219,7 +219,7 @@ export const objects = [
     // The plate is found by a Search (Perception, DC 15). The holes in the walls are a second Search, also DC 15: the engine does not keep them, so finding the plate tells the DM of them (`note`).
     initial: 'hidden', dc: { find: 15, save: 13 },
     find: { to: 'found', action: 'search', skill: 'perception', note: 'Plate found. The dart holes in the walls are a second Search (DC 15 Perception); plugging every one disarms the trap. The DM rules on it.' },
-    // "Resets at the start of the next turn if it has activated fewer than three times": `reset` with `times`, counted on the placed object. A failed save is struck by 1d3 darts of 1d6 Poison each (`times` is the dice).
+    // "Resets at the start of the next turn if it has activated fewer than three times": `reset` with `times`, counted on the placed object. A failed save is struck by 1d3 darts of 1d6 Poison each (`times` is the dice, rolled for each creature that fails its save: #1577).
     reset: { from: 'pressed', to: 'found', times: 3 },
     use: [{ id: 'wedge', name: 'Wedge an Iron Spike under the plate', from: ['found'], to: 'safe', time: 'action', cost: { item: 'Iron Spike', bundle: 10 } }],
     triggers: [
@@ -232,10 +232,10 @@ export const objects = [
       },
       { on: 'leave', from: ['pressed'], to: 'found', calm: true },
     ],
-    text: 'Darts fly from holes in the walls when a plate is stepped on for the first time on a turn. DC 13 Dexterity save or 1d3 darts of 1d6 Poison each (the number of darts is rolled, and each dart is its own 1d6). It resets at the start of the next turn if it has gone off fewer than three times; the engine counts. The plate is found by a Search (DC 15 Perception). A second Search of the walls (DC 15 Perception) finds the dart holes, and plugging them all disarms it; the DM handles that, and is told of it when the plate is found. Wedging an Iron Spike under the plate prevents it, and the engine takes the spike from the user\'s gear; wedging something else is the DM\'s. Deadly at levels 1-4.',
+    text: 'Darts fly from holes in the walls when a plate is stepped on for the first time on a turn. DC 13 Dexterity save or 1d3 darts of 1d6 Poison each (each creature struck rolls its own number of darts, after its save, and each dart is its own 1d6). It resets at the start of the next turn if it has gone off fewer than three times; the engine counts. The plate is found by a Search (DC 15 Perception). A second Search of the walls (DC 15 Perception) finds the dart holes, and plugging them all disarms it; the DM handles that, and is told of it when the plate is found. Wedging an Iron Spike under the plate prevents it, and the engine takes the spike from the user\'s gear; wedging something else is the DM\'s. Deadly at levels 1-4.',
   },
   {
-    id: 'poisoned-needle', name: 'Poisoned Needle', kind: 'thing', source: 'SRD 5.2.1', tier: 'assist', checked: true,
+    id: 'poisoned-needle', name: 'Poisoned Needle', kind: 'thing', source: 'SRD 5.2.1', tier: 'auto', checked: true,
     states: {
       hidden: { name: 'unnoticed', blocks: [], hidden: true },
       found: { name: 'spotted', blocks: [] },
@@ -244,16 +244,18 @@ export const objects = [
     },
     initial: 'hidden', find: { to: 'found' }, dc: { find: 15, save: 11 },
     use: [
-      { id: 'disarm', name: 'Disarm', from: ['found'], to: 'safe', time: 'action', check: { ability: 'dex', skill: 'sleight-of-hand', dc: 15 } },
+      // "A successful DC 15 Dexterity (Sleight of Hand) check" disarms it, and "on a failed check, the creature triggers the trap": `onFail` goes to `sprung` and runs the same save as opening the lock does (#1577).
+      {
+        id: 'disarm', name: 'Disarm', from: ['found'], to: 'safe', time: 'action', check: { ability: 'dex', skill: 'sleight-of-hand', dc: 15 },
+        onFail: { to: 'sprung', effects: [{ save: 'con', half: true, onFail: [{ damage: '1d10', type: 'poison' }, { condition: 'poisoned', ends: { after: '1 hour' } }] }] },
+      },
+      // "On a failed save, the creature takes 5 (1d10) Poison damage and has the Poisoned condition for 1 hour. On a successful save, the creature takes half as much damage only." The hour is the engine's (`ends.after` on a trap's step).
       {
         id: 'open-lock', name: 'Open the lock without the key', from: ['hidden', 'found'], to: 'sprung', time: 'action',
-        effects: [
-          { save: 'con', half: true, onFail: [{ damage: '1d10', type: 'poison' }, { condition: 'poisoned' }] },
-          { manual: 'On a failed save the creature is Poisoned for 1 hour; the DM ends it. Opening the lock by magic such as Knock does not set it off.' },
-        ],
+        effects: [{ save: 'con', half: true, onFail: [{ damage: '1d10', type: 'poison' }, { condition: 'poisoned', ends: { after: '1 hour' } }] }],
       },
     ],
-    text: 'A needle in a lock. Opening it any way but the key, or failing to disarm it, sets it off: DC 11 Constitution save or 1d10 Poison and Poisoned for 1 hour (half damage on a save). A failed disarm check does not set it off by itself; the DM does that. A Nuisance at levels 1-4.',
+    text: 'A needle in a lock. Opening the lock any way but the key sets it off, and so does a failed attempt to disarm it (a DC 15 Dexterity (Sleight of Hand) check, once the needle is found): DC 11 Constitution save or 1d10 Poison and Poisoned for 1 hour (half damage on a save, and none of the condition). The hour is kept by the engine. The needle is an object of its own, so the "open the lock without the key" use stands for a pick or force on the lock it sits in; opening it with the key, or by magic such as Knock, is not a use of the needle, so it does not go off. A Nuisance at levels 1-4.',
   },
   {
     id: 'rolling-stone', name: 'Rolling Stone', kind: 'thing', source: 'SRD 5.2.1', tier: 'manual', checked: true,

@@ -578,7 +578,12 @@ export const handlers = {
     if (u.check) {
       const c = u.check, dc = o.dc?.[u.id] ?? c.dc, r = abilityCheck(s, e, c, false, [], [], { ev, dc });
       ev.push({ type: 'check', id: e.id, ability: c.ability, ...(c.skill ? { skill: c.skill } : {}), ...(c.tool ? { tool: c.tool } : {}), ...r, dc, success: r.total >= dc, what: `${u.name}: ${name}` });
-      if (r.total < dc) return;
+      if (r.total < dc) {
+        // What a failed check does (`onFail`, #1577: the Poisoned Needle, "on a failed check, the creature triggers the trap"): the state it goes to and the steps it runs, as a use that worked does. The item it costs is kept.
+        if (u.onFail?.to) setObject(s, o, u.onFail.to, ev, e, u.id);
+        if (u.onFail?.effects) objectEffects(s, o, u.onFail.effects, [e], ev);
+        return;
+      }
     }
     if (u.cost) { spendOne(e, u.cost); ev.push({ type: 'gear', id: e.id, item: u.cost.item, why: 'used', taken: true }); }      // spent once the use takes effect: a failed check keeps the item
     if (u.to) setObject(s, o, u.to, ev, e, u.id);

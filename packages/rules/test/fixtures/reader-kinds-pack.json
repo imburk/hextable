@@ -2094,6 +2094,27 @@
             "ability": "dex",
             "tool": "thieves-tools",
             "dc": 13
+          },
+          "onFail": {
+            "to": "sprung",
+            "effects": [
+              {
+                "save": "dex",
+                "half": true,
+                "onFail": [
+                  {
+                    "damage": "2d6",
+                    "type": "piercing"
+                  },
+                  {
+                    "condition": "poisoned",
+                    "ends": {
+                      "after": "1 hour"
+                    }
+                  }
+                ]
+              }
+            ]
           }
         }
       ],

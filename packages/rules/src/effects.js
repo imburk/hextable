@@ -425,7 +425,7 @@ export function checkEvents(ev) { if (meter.on && ev.length > WORK.events) throw
 // A heal that is no roll: `{ heal: { drain } }` regains that fraction of what the damage step before it dealt.
 export const isDrain = (step) => !!step.heal && typeof step.heal === 'object' && !Array.isArray(step.heal) && 'drain' in step.heal;      // not a heal amount written as an object (a die by level)
 const diceIn = (expr) => { const m = /^\s*(\d+)d/.exec(String(expr)); return m ? +m[1] : 0; };
-const timesOf = (step) => { const n = Math.ceil(Number(step.times || 1)); return n >= 1 ? n : 0; };
+const timesOf = (step) => { const n = typeof step.times === 'string' ? (/^([1-9]\d*)d([1-9]\d*)$/.exec(step.times)?.slice(1).reduce((a, b) => a * Number(b), 1) ?? 0) : Math.ceil(Number(step.times || 1)); return n >= 1 ? n : 0; };      // dice: the most they can show
 // What a list of steps may do at most for one target, counting every branch and every repeat: { steps, dice }. Used
 // by apply() to decide whether to keep a copy of the game before the action (engine/world.js, mayBeHeavy).
 export function loadOf(steps) {
@@ -455,8 +455,11 @@ const rollDamage = (s, step, crit, max = false) => {
   let total = 0, bonus = 0;
   const dice = [];
   const each = diceIn(step.damage) * (crit ? 2 : 1);
-  for (let i = 0; i < (step.times || 1); i++) { spend('steps', 1); spend('dice', each); const r = max ? maxRoll(step.damage, crit) : roll(s, step.damage, { crit }); total += r.total; bonus += r.bonus; dice.push(...r.dice); }
-  return { total, dice, bonus };
+  // `times` as dice (an object's step: Poisoned Darts' 1d3 darts, #1577): rolled here, when this creature's damage is rolled, so a creature whose save holds rolls none and each creature that is struck rolls its own.
+  if (typeof step.times === 'string') spend('dice', diceIn(step.times));
+  const count = typeof step.times === 'string' ? (max ? maxRoll(step.times, false).total : roll(s, step.times).total) : (step.times || 1);
+  for (let i = 0; i < count; i++) { spend('steps', 1); spend('dice', each); const r = max ? maxRoll(step.damage, crit) : roll(s, step.damage, { crit }); total += r.total; bonus += r.bonus; dice.push(...r.dice); }
+  return { total, dice, bonus, ...(typeof step.times === 'string' ? { times: count } : {}) };      // `times`: the count of a step whose `times` is dice, told on the trap's `triggered` event (`amount`, below)
 };
 
 // In an area, damage is rolled once and shared by everyone caught in it. Returns
@@ -471,7 +474,7 @@ function sideTag(f, t, tag) {
 
 export function sharedRolls(s, steps, max = false) {
   const shared = {};
-  walk(steps, (step, at, inAttack) => { if ('damage' in step && !inAttack) shared[at] = rollDamage(s, step, false, max); });
+  walk(steps, (step, at, inAttack) => { if ('damage' in step && !inAttack && typeof step.times !== 'string') shared[at] = rollDamage(s, step, false, max); });      // a count of dice is each creature's own (rollDamage)
   return shared;
 }
 
@@ -839,6 +842,8 @@ function exec(s, ev, kit, f, step, at) {
         if (emp && !emp.done && emp.path === path && (emp.n === undefined || emp.n === f.n)) { emp.done = true; r0 = { ...r0, total: r0.total + emp.add, bonus: r0.bonus + emp.add }; ev.push({ type: 'note', id: f.actor, text: `${emp.name}: +${emp.add} damage` }); }
       }
       const r = typeof r0 === 'number' ? { total: r0 } : r0;
+      // The count of darts a trap's step rolled for this creature (#1577), told on the `triggered` event of the object, as each creature rolls it: `rolled: [{ id, dice, total }]`.
+      if (r.times !== undefined && f.src.object !== undefined) { const tr = ev.findLast((x) => x.type === 'triggered' && x.object === f.src.object); if (tr) (tr.rolled ??= []).push({ id: t.id, dice: st.times, total: r.times }); }
       f.rolled = r.total;                                        // `{ rolled: true }` (below): the number this roll made, before a save halves it or a Resistance cuts it
       return { amount: f.half || f.evade ? Math.floor(r.total / 2) : r.total, ...(r.dice ? { dice: r.dice, bonus: r.bonus } : {}), by: f.actor ?? null }; };
     const holds = (st) => { let r = true; for (const tag of st.when ?? []) { const ok = sideTag(f, t, tag) ?? kit.judge(tag, { attacker: e, target: t, mode: f.mode, ...(tag === 'target.seesSource' ? castArea(s, ev, f, e) : {}) }, s); if (ok === null) return null; if (!ok) r = false; } return r; };

@@ -1,5 +1,5 @@
 // Cliff Keep traps, their tiers (#1549, DEBT T272, T307): the seven SRD sample traps the keep places, each played through `apply()` from the finding to the effect and the disarming, and what each still hands to the DM.
-//   - No trap is raised: after #1523, #1530 and #1540 every one of them is run for its trigger, its save and damage, its reset and its Iron Spike, but not one is run in full by the SRD text, and an entry's tier says so honestly.
+//   - One trap is raised: after #1523, #1530 and #1540 every one of them was run for its trigger, its save and damage, its reset and its Iron Spike, but not one was run in full by the SRD text; #1577 built the needle's failed disarm and its hour, and it is `auto`. The other six keep their tier, and an entry's tier says so honestly.
 //   - Each test below plays what the engine does, then pins the one thing it does not (a `manual` step, a missing use), so that a later change that builds it fails
 //     the test and its comment says to raise the tier then. `trap-study.test.js` holds the same tripwire for the five that are found by a Study or a Search and wedged with a spike (they must not be `auto`).
 //   - What each test plays is on the DM's tools too: the DM's `setObject` for "or a similar object".
@@ -44,9 +44,11 @@ const withDice = (s, act, want) => {
   throw new Error("no seed gave the wanted outcome");
 };
 
-test("every entry still lints, and no one of the seven is raised: each keeps a part of the SRD text the engine does not run", () => {
+test("every entry still lints, and six of the seven are not raised: each keeps a part of the SRD text the engine does not run; the Poisoned Needle is (#1577)", () => {
   assert.deepEqual(lintPack(PACKS[0]), []);
-  for (const id of ["collapsing-roof", "falling-net", "fire-casting-statue", "hidden-pit", "spiked-pit", "poisoned-darts", "poisoned-needle"]) assert.equal(CONTENT.objects[id].tier, "assist", id);
+  for (const id of ["collapsing-roof", "falling-net", "fire-casting-statue", "hidden-pit", "spiked-pit", "poisoned-darts"]) assert.equal(CONTENT.objects[id].tier, "assist", id);
+  // Raised in #1577: a failed disarm sets the needle off and its Poisoned condition ends after an hour, so nothing of the SRD's needle is the DM's but the lock it sits in (`open-lock` stands for opening it any way but the key; Knock is not a use of the needle).
+  assert.equal(CONTENT.objects["poisoned-needle"].tier, "auto");
   assert.equal(CONTENT.objects["rolling-stone"].tier, "manual");
 });
 
@@ -141,24 +143,25 @@ test("Poisoned Darts: found by a Search, 1d3 darts of 1d6 Poison on a failed DC 
   assert.match(manuals(hit.r).join(" "), /darts' path/);
 });
 
-test("Poisoned Needle: found by a Search, a DC 15 Sleight of Hand disarms it, opening the lock otherwise sets it off (DC 11 Constitution, 1d10 Poison, Poisoned); a failed disarm and the hour are the DM's", () => {
+test("Poisoned Needle: found by a Search, a DC 15 Sleight of Hand disarms it, a failed check or opening the lock otherwise sets it off (DC 11 Constitution, 1d10 Poison, Poisoned for an hour); it is `auto` (trap-needle.test.js)", () => {
   const s0 = floor([thing("n", "poisoned-needle", 0, 0, EASY)]);
   walkTo(s0, -1, 0);
   assert.equal(of(search(s0), "check")[0].found, 1);
   assert.equal(obj(s0, "n").state, "found");
   const done = withDice(s0, (c) => useOn(c, "n", "disarm"), (r, c) => r.ok && obj(c, "n").state === "safe");
   assert.equal(of(done.r, "check").find((e) => e.skill === "sleight-of-hand").dc, 15);
-  // A failed check: nothing goes off by itself (the SRD says the creature triggers the trap), the DM does that.
-  const failed = withDice(s0, (c) => useOn(c, "n", "disarm"), (r, c) => r.ok && obj(c, "n").state === "found");
-  assert.equal(of(failed.r, "triggered").length + of(failed.r, "save").length, 0, "the engine does not set it off on a failed disarm");
-  // Opening the lock any other way: the save, the damage (half on a save) and the Poisoned condition.
+  // Built (#1577): a failed check sets it off ("On a failed check, the creature triggers the trap").
+  const failed = withDice(s0, (c) => useOn(c, "n", "disarm"), (r, c) => r.ok && obj(c, "n").state === "sprung");
+  assert.equal(of(failed.r, "save")[0].dc, 11);
+  // Opening the lock any other way: the save, the damage (half on a save) and the Poisoned condition, for an hour.
   const bad = withDice(s0, (c) => ok(useOn(c, "n", "open-lock")), (r) => of(r, "save")[0].success === false);
   assert.equal(of(bad.r, "save")[0].dc, 11);
   assert.deepEqual([of(bad.r, "damage")[0].dtype, of(bad.r, "damage")[0].dice[0].sides], ["poison", 10]);
   assert.ok(bad.s.entities.fighter.cond?.poisoned, "Poisoned");
   assert.equal(obj(bad.s, "n").state, "sprung");
-  // What is missing: a Poisoned that ends after an hour is a spell's (`ends.after`), so the DM ends it.
-  assert.match(manuals(bad.r).join(" "), /Poisoned for 1 hour; the DM ends it/);
+  // Built (#1577): the hour is the engine's, so no `manual` step is left to say it.
+  assert.doesNotMatch(manuals(bad.r).join(" "), /the DM ends it/);
+  assert.equal(manuals(bad.r).length, 0);
   const held = withDice(s0, (c) => ok(useOn(c, "n", "open-lock")), (r) => of(r, "save")[0].success === true);
   const roll = of(held.r, "damage")[0];
   assert.equal(roll.amount, Math.floor(roll.dice[0].value / 2), "half damage on a save");
