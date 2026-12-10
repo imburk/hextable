@@ -1415,7 +1415,8 @@ export const STEP_SENTENCES = {
     const end = hold || st.whileCond !== undefined ? null : prone ? 'It ends when the creature stands up, as Prone always does.' : this.ending(st, at, 'condition');
     if (end) this.line(end, depth + 1);
     if (st.condition === 'prone' && this.fx) this.line('The creature can also stand up out of it, as from any Prone.', depth + 1);
-    if (!this.fx && !prone && !hold) this.dm(`Removing the ${cond(st.condition)} condition that step ${at} puts on.`);
+    // A map object's condition that times out (`ends.after`, #1577) is ended by the engine, by the clock: nothing is left to the DM.
+    if (!this.fx && !prone && !hold && !(this.obj && isObj(st.ends) && st.ends.after !== undefined)) this.dm(`Removing the ${cond(st.condition)} condition that step ${at} puts on.`);
     if (CONTENT.conditions[st.condition]?.also) this.line(`The engine applies part of what ${cond(st.condition)} does; the DM applies the rest.`, depth + 1);
   },
   modifier({ st, at, depth, Who, say }) {
