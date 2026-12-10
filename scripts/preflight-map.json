@@ -744,6 +744,21 @@
   },
   {
     "when": [
+      "packages/rules/src/engine/resolve.js",
+      "packages/rules/src/engine/world.js",
+      "packages/rules/src/engine/movement.js",
+      "packages/rules/src/space.js"
+    ],
+    "tests": [
+      "packages/rules/test/pit-place.test.js",
+      "packages/rules/test/pit-large.test.js",
+      "packages/rules/test/deep-pits.test.js"
+    ],
+    "smoke": [],
+    "why": "a pit is a place (#1555), and a Large creature falls into it only if its whole space fits (#1622): the fall, the gravity pass and the way off a pit's edge are read in these files"
+  },
+  {
+    "when": [
       "packages/rules/src/content/srd52/monsters-h-o.js"
     ],
     "tests": [
