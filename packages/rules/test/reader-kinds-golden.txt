@@ -63,6 +63,7 @@ Action "Rake": an action. In a fight it spends the creature's action.
   The monster AI uses this action on its own turns: it makes the attack at the nearest foe it can reach (a melee attack before a ranged one).
 Action "Tail Slap": an action. In a fight it spends the creature's action.
   It is aimed at one creature within 10 feet. The target cannot be the creature itself, and a wall between them keeps it from being picked.
+  It can be aimed only at a creature the user holds Grappled (the Grappled condition lists the user among its holders): aimed at another, it is refused and nothing is spent, and the monster AI does not choose it.
   Its melee attack reaches 10 feet.
   The creature makes a melee weapon attack roll with +4 to hit against the target.
   On a hit:
