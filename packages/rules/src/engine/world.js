@@ -1913,29 +1913,40 @@ function magicNear(s, e, within) {
   const school = (fx) => SPELLS[fx?.spell]?.def.school ?? null;
   const spellName = (fx) => (SPELLS[fx.spell] ? `${SPELLS[fx.spell].def.name}, ${SPELLS[fx.spell].def.school}` : `${fx.name ?? 'a lasting effect'}`);
   const mine = (fx) => fx.source === e.id && !!magicSense(fx);
+  // May the party know of this effect (#1568 review)? Its caster is the party's or one the party knows of; an effect on a party creature is sent to the players whoever made it
+  // (view-zones.js `viewEffects`). Any other is the DM's: a hidden caster's spell on a creature the players see must not change what they are told.
+  const fxKnown = (fx, on = null) => { const src = Object.hasOwn(s.entities, fx.source) ? s.entities[fx.source] : null; return (!!src && (src.side === 'party' || !unknown(s, src))) || on?.side === 'party'; };
   const out = [];
+  // One thing's magic, split for a party caster into what the party may know of and what it may not (the DM's alone, never seen); for the DM's caster, one entry.
+  const add = (d, label, name, isKnown, isSeen, bits) => {
+    const groups = party ? [[bits.filter((x) => x.ok), isKnown, isSeen], [bits.filter((x) => !x.ok), false, false]] : [[bits, true, isSeen]];
+    for (const [list, known, seen] of groups) if (list.length) out.push({ d, dm: `${label}: ${list.map((x) => x.text).join('; ')}`, name, known, seen, schools: list.map((x) => x.school).filter(Boolean) });
+  };
   for (const c of living(s)) {
     if (far(c.pos) > within || (c.id !== e.id && !unblocked(s, e, c))) continue;
-    const things = [], schools = [];
-    for (const x of c.sheet?.items ?? []) if (x?.item && CONTENT.items[x.item]) things.push(itemName(CONTENT.items[x.item], x));
-    for (const fx of effectsOf(s)) if (!mine(fx) && fx.parts?.some((p) => p.target === c.id && !p.ended)) { things.push(spellName(fx)); if (school(fx)) schools.push(school(fx)); }
-    if (!things.length) continue;
+    const bits = [];
+    for (const x of c.sheet?.items ?? []) if (x?.item && CONTENT.items[x.item]) bits.push({ text: itemName(CONTENT.items[x.item], x), ok: true });
+    // A part that only names the creature as the holder of a glyph or a portal elsewhere is not magic on it.
+    for (const fx of effectsOf(s)) if (!mine(fx) && fx.parts?.some((p) => p.target === c.id && !p.ended && !p.glyph && !p.portal)) bits.push({ text: spellName(fx), school: school(fx), ok: fxKnown(fx, c) });
+    if (!bits.length) continue;
     const known = c.id === e.id || c.side === 'party' || !unknown(s, c);
-    const seen = c.id === e.id || (canSee(s, e, c) !== 'no' && (!party || known));
-    out.push({ d: far(c.pos), dm: `${c.name}${c.id === e.id ? ' (the caster)' : ''}: ${things.join('; ')}`, name: c.id === e.id ? `${seenName(c)} (the caster)` : seenName(c), known, seen, schools });
+    // `canSee` alone: a creature the party does not know of (hidden by the DM, hiding, in a region not revealed) is one the caster cannot see, so it is never `seen`
+    // (twin-detect-magic.test.js pins the region case and the hidden one; a `known` check here changed no case of them, review of #1568).
+    const seen = c.id === e.id || canSee(s, e, c) !== 'no';
+    add(far(c.pos), `${c.name}${c.id === e.id ? ' (the caster)' : ''}`, c.id === e.id ? `${seenName(c)} (the caster)` : seenName(c), known, seen, bits);
   }
   const told = (o) => (sightRule(s) === 'rooms' ? objectShown(s.map, o) : objectKnown(s, o));
   const inView = (o) => !objectDef(o)?.states[o.state]?.hidden && (!party || (sightRule(s) === 'rooms' ? objectShown(s.map, o) : partyView(s).objects.has(o.id)));
   for (const o of s.map.objects) {
-    const things = [], schools = [];
-    if (isPile(o)) for (const x of o.contents ?? []) if (wellFormed(x) && x.item && CONTENT.items[x.item]) things.push(itemName(CONTENT.items[x.item], x));
+    const bits = [];
+    if (isPile(o)) for (const x of o.contents ?? []) if (wellFormed(x) && x.item && CONTENT.items[x.item]) bits.push({ text: itemName(CONTENT.items[x.item], x), ok: true });
     const glyph = o.glyph && o.state !== 'spent' ? effectsOf(s).find((fx) => fx.id === o.glyph.fx) : null;
-    if (glyph) { things.push(spellName(glyph)); if (school(glyph)) schools.push(school(glyph)); }
-    for (const fx of effectsOf(s)) if (fx.terrain?.object === o.id && !mine(fx)) { things.push(spellName(fx)); if (school(fx)) schools.push(school(fx)); }
-    if (!things.length) continue;
+    if (glyph) bits.push({ text: spellName(glyph), school: school(glyph), ok: true });      // a glyph the players are sent is known as a glyph, whoever wrote it
+    for (const fx of effectsOf(s)) if (fx.terrain?.object === o.id && !mine(fx)) bits.push({ text: spellName(fx), school: school(fx), ok: fxKnown(fx) });
+    if (!bits.length) continue;
     const d = reach(o);
     if (d === null) continue;
-    out.push({ d, dm: `${objectName(o)}: ${things.join('; ')}`, name: objectName(o), known: told(o), seen: inView(o), schools });
+    add(d, objectName(o), objectName(o), told(o), inView(o), bits);
   }
   for (const fx of zonesOf(s)) {
     if (mine(fx) || fx.terrain?.object) continue;
@@ -1946,8 +1957,11 @@ function magicNear(s, e, within) {
     if (!near) continue;
     out.push({ d: far(near), dm: `the area of ${spellName(fx)}`, name: `the area of ${SPELLS[fx.spell]?.def.name ?? fx.name ?? 'a spell'}`, known: s.entities[fx.source]?.side === 'party' && !unknown(s, s.entities[fx.source]), seen: false, schools: school(fx) ? [school(fx)] : [] });
   }
-  return out.sort((a, b) => a.d - b.d || (a.dm < b.dm ? -1 : a.dm > b.dm ? 1 : 0));
+  const cmp = (x, y) => (x < y ? -1 : x > y ? 1 : 0);
+  return out.sort((a, b) => a.d - b.d || cmp(a.name, b.name) || cmp(a.dm, b.dm));      // ties by the name players see
 }
+// Does `e` sense magic within `within` feet, as its runner is told (only what the party may know of; the DM's caster, all)? The Magic action needs it ("If you sense such effects").
+export const magicSensed = (s, e, within) => { const found = magicNear(s, e, within); return (controllerOf(s, e) ? found.filter((x) => x.known) : found).length > 0; };
 // One reading of Detect Magic for `e` within `within` feet: at the cast (`why: 'cast'`), at the start of its turn in a fight (`turn`), and as its Magic action
 // (`aura`), which adds the faint auras it sees and the schools of their spells. Told to whoever runs `e` (shared.js `controllerOf`) in one `privateNote`
 // (view-events.js: to that player alone, and the DM), worked out only from the magic the party may know of (`known`), so that nothing a player is sent differs by

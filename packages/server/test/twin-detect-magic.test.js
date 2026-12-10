@@ -5,17 +5,19 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { twin } from "./twin.js";
+import { startEffect } from "../../rules/src/durations.js";
 
 const byName = (w, name) => Object.values(w.state.entities).find((e) => e.name === name);
 const current = (s) => (s.encounter ? s.encounter.order[s.encounter.turn]?.id ?? null : null);
 const toWizard = (w) => { for (let i = 0; i < 12 && current(w.state) !== "wizard"; i++) w.act("dm", { type: "endTurn", actor: current(w.state) }); assert.equal(current(w.state), "wizard"); };
 
-const SCRIPTOF = ({ bruteRing = true } = {}) => ({
+const SCRIPTOF = ({ bruteRing = true, vault = false } = {}) => ({
   players: ["Pat", "Sam"],
   setup(w) {
     const s = w.state;
     for (const id of Object.keys(s.entities)) if (s.entities[id].side !== "party") delete s.entities[id];
     for (const k of Object.keys(s.map.levels[0].tiles)) s.map.levels[0].tiles[k] = { t: "grass" };
+    w.must({ type: "mapEdit", ops: [{ op: "tile", level: s.map.levels[0].id, at: { q: 0, r: 0 }, tile: { t: "grass" } }] });      // the flattened ground reaches every view, as an edit's would, in both worlds (as twin-worlds.test.js GLYPH does)
     w.must({ type: "setting", key: "autoEngage", value: false });
     for (const [id, q, r] of [["fighter", -8, 4], ["rogue", -8, 5], ["cleric", -8, 6], ["wizard", 0, 0]]) w.must({ type: "place", actor: id, to: { q, r } });
     Object.assign(s.entities.wizard, { owner: w.ids.Pat, ownerName: "Pat", slots: { 1: 4 }, slotsMax: { 1: 4 } });
@@ -24,6 +26,12 @@ const SCRIPTOF = ({ bruteRing = true } = {}) => ({
     w.must({ type: "spawn", monster: "goblin-warrior", at: { q: 2, r: 0 }, name: "Brute" });         // a foe the party sees, with a magic ring
     if (bruteRing) byName(w, "Brute").sheet = { items: [{ id: "b1", item: "ring-of-protection" }] };
     w.must({ type: "spawn", monster: "goblin-warrior", at: { q: 5, r: 0 }, name: "Ghost", hidden: true });   // 25 feet away, outside the fight's 3 hexes
+    if (vault) {
+      // A region the DM has not revealed, from 25 feet east, in plain sight of the caster (no wall): a creature the DM did not hide stands in it, and a pile lies in it.
+      s.map.regions.push({ id: "vault", name: "The vault", level: s.map.levels[0].id, hexes: Object.keys(s.map.levels[0].tiles).filter((k) => Number(k.split(",")[0]) >= 5), revealed: false });
+      w.must({ type: "spawn", monster: "goblin-warrior", at: { q: 5, r: -2 }, name: "Lurker" });
+      s.map.objects.push({ id: "cache", def: "pile", level: s.map.levels[0].id, at: { q: 5, r: -1 }, state: "lying", contents: [{ id: "c1", name: "a rope" }] });
+    }
     w.putIn();
   },
   steps: [
@@ -66,5 +74,46 @@ test("detect magic: with no magic the party may know of in range, the caster's p
   for (const world of [plain, hidden]) {
     assert.match(told(world, "Pat"), /the engine finds no magic it can tell you of within 30 feet; the DM may tell you of more/);
     assert.ok(!/you sense magic/.test(told(world, "Pat")));
+  }
+});
+
+// ---- review of #1568: what the party may not know of, in each form it takes in range ----
+const level = (w) => w.state.map.levels[0].id;
+// A lasting spell a hidden caster keeps on the foe the players see (its id given, so no counter moves).
+const ghostSpell = (w) => { startEffect(w.state, { id: "fxghost", name: "Shield of Faith", spell: "shield-of-faith", source: byName(w, "Ghost").id, conc: true, duration: "10 minutes", level: 1 }).parts.push({ target: byName(w, "Brute").id, cond: "x" }); };
+// A glyph the hidden creature wrote, not found (state hidden), 15 feet away.
+const ghostGlyph = (w) => {
+  const src = byName(w, "Ghost").id, fx = startEffect(w.state, { id: "fxglyph", name: "Glyph of Warding", spell: "glyph-of-warding", source: src, conc: false, duration: "until dispelled", level: 3 });
+  w.state.map.objects.push({ id: "glx", def: "glyph", level: level(w), at: { q: 3, r: -3 }, state: "hidden", dc: { find: 40, save: 15 }, glyph: { fx: fx.id, on: "enter", from: { q: 3, r: -3, z: 0 } } });
+  fx.glyph = { kind: "rune", steps: [{ save: "dex", half: true, onFail: [{ damage: "5d8", type: "fire" }] }], src: { dc: 15, name: "Glyph of Warding", level: 3, caster: src, side: "foe" }, area: { shape: "sphere", size: 20 } };
+  fx.parts.push({ target: src, glyph: { map: w.state.map.id, ids: ["glx"] } });
+};
+// A hidden caster's Spike Growth (a zone the players are not sent: its ground is camouflaged) reaching within 15 feet.
+const ghostZone = (w) => {
+  const fx = startEffect(w.state, { id: "fxzone", name: "Spike Growth", spell: "spike-growth", source: byName(w, "Ghost").id, conc: true, duration: "10 minutes", level: 2 });
+  fx.zone = { area: { shape: "sphere", size: 5 }, on: [], steps: [], hexes: ["3,-3", "4,-3", "3,-4"], origin: { q: 3, r: -3, z: 0 } };      // it goes off on nothing: only its magic is in question
+};
+const vaultRing = (w) => { w.state.map.objects.find((o) => o.id === "cache").contents = [{ id: "c1", item: "ring-of-protection" }]; };
+const lurkerRing = (w) => { byName(w, "Lurker").sheet = { items: [{ id: "l1", item: "ring-of-protection" }] }; };
+
+test("detect magic: a hidden caster's spell on the foe the players see, its unfound glyph and its camouflaged zone in range change nothing any player is sent", () => {
+  for (const [label, hide, mark] of [["spell on the foe", ghostSpell, /Brute: Shield of Faith/], ["unfound glyph", ghostGlyph, /Glyph: Glyph of Warding/], ["zone", ghostZone, /the area of Spike Growth/]]) {
+    for (const bruteRing of [false, true]) {
+      const { plain, hidden } = twin(SCRIPTOF({ bruteRing }), { hide, plain: () => {} });
+      assert.match(told(hidden, "dm"), mark, `${label}: the hidden case happened (the DM is told)`);
+      assert.ok(!mark.test(told(plain, "dm")), `${label}: and not in the plain world`);
+      assert.match(told(hidden, "Pat"), bruteRing ? /you sense magic/ : /finds no magic it can tell you of/, `${label}: the caster's player is told only what the party may know of`);
+    }
+  }
+});
+
+test("detect magic: a pile, and a creature the DM did not hide, in a region not yet revealed, both in plain sight, change nothing any player is sent", () => {
+  for (const [label, hide, mark] of [["pile", vaultRing, /Items on the ground: Ring of Protection/], ["creature", lurkerRing, /Lurker: Ring of Protection/]]) {
+    for (const bruteRing of [false, true]) {
+      const { plain, hidden } = twin(SCRIPTOF({ bruteRing, vault: true }), { hide, plain: () => {} });
+      assert.match(told(hidden, "dm"), mark, `${label}: the hidden case happened`);
+      assert.ok(!mark.test(told(plain, "dm")));
+      assert.ok(!told(hidden, "Pat").includes("Lurker"), `${label}: the creature in the vault is never named to the caster's player`);
+    }
   }
 });

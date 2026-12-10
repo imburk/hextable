@@ -16,7 +16,7 @@ import { able, actTime, castAbilOf, control, current, dying, ent, fail, featOf, 
 import { instruction, reactionsOf } from '../reactions.js';
 import { unknown } from '../vision.js';
 import { dawn } from './rests.js';
-import { aimAction, detecting, finding, findDC, findsFor, magicCheck, fitsOn, nearObject, objectName, objectOf, objectShown, seePiles, setObject, unhide } from './world.js';
+import { aimAction, detecting, finding, findDC, findsFor, magicCheck, magicSensed, fitsOn, nearObject, objectName, objectOf, objectShown, seePiles, setObject, unhide } from './world.js';
 import { spendOne, stockOf } from './characters.js';
 import { abilityCheck, boundEffect, checkBonus, checkSit, GRANTS, grantOf, deathSavesOver, cure, heal, passive, settle, stabilise, tempHp } from './rolls.js';
 import { checkEnd, confusedOnly, endHold, objectEffects, resolve } from './resolve.js';
@@ -688,6 +688,8 @@ export const handlers = {
     const study = a.mode === 'study', aura = a.mode === 'aura';
     const running = aura ? detecting(s, e) : [];
     if (aura && !running.length) fail(`${e.name} is not running Detect Magic: the aura is seen only while it lasts.`);
+    // SRD: "If you sense such effects, you can take the Magic action": read now, from what the runner is told (so the refusal is the same whatever the party does not know of).
+    if (aura && !magicSensed(s, e, running[0].feet)) fail(`${e.name} senses no magic the engine can tell of within ${running[0].feet} feet, so there is no aura to look for. If the DM says otherwise, the DM takes the action by hand.`);
     confusedOnly(s, e, aura ? 'take the Magic action' : study ? 'Study' : 'Search');
     up(e) || fail(`${e.name} is down.`);
     able(e);

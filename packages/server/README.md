@@ -533,7 +533,7 @@ players who know of the creature, and is not shown to the others.
 
 Design: `docs/specs/rules-expansion.md`, "Build notes: Detect Magic run by the engine". While a creature's Detect Magic lasts, the engine
 reads it at the cast, at the start of each of its turns in a fight, and at each Magic action, `{type:"search", actor, mode:"aura"}`
-(refused unless the creature runs the spell; in a fight it costs the action). Whoever runs the caster (its player, or its master's for a
+(refused unless the creature runs the spell and senses magic it can be told of; in a fight it costs the action). Whoever runs the caster (its player, or its master's for a
 companion) gets one `privateNote {from:"dm", to:<their user id>, text}`: whether it senses magic ("you sense magic within 30 feet" or "the
 engine finds no magic it can tell you of ..."), and for `mode:"aura"` the creatures and objects it can see that bear magic, with the school
 of a spell's magic. The line is worked out only from what the party may know of, so a creature or thing the players do not know of changes

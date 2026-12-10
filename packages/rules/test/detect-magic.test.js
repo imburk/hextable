@@ -53,8 +53,28 @@ test("with nothing in range the line says the engine finds none it can tell, and
   const r = cast(s);
   assert.deepEqual(notes(r, s, PAT), [`Detect Magic (${s.entities.wizard.name}): the engine finds no magic it can tell you of within 30 feet; the DM may tell you of more.`]);
   assert.ok(s.effects.some((x) => x.spell === "detect-magic"), "the spell is running");
+  const before = JSON.stringify(s), a = aura(s);
+  assert.ok(!a.ok && /senses no magic the engine can tell of within 30 feet/.test(a.error), "no aura to look for when nothing is sensed (SRD: \"If you sense such effects\")");
+  assert.equal(JSON.stringify(s), before, "the refusal changes nothing");
+});
+
+test("a lasting spell a creature the party does not know of keeps on a visible creature is the DM's: the presence and the aura leave it out", () => {
+  const s = floor();
+  const seen = spawn(s, { q: 2, r: 1 }, { name: "Brute" });
+  const ghost = spawn(s, { q: -2, r: 1 }, { name: "Ghost", hidden: true });
+  startEffect(s, { name: "Shield of Faith", spell: "shield-of-faith", source: ghost, conc: true, duration: "10 minutes", level: 1 }).parts.push({ target: seen, cond: "x" });
+  const r = cast(s);
+  assert.match(notes(r, s, PAT)[0], /finds no magic/, "the presence is not flipped by the hidden caster's spell");
+  assert.match(toDm(r), /Brute: Shield of Faith, abjuration/, "the DM is told");
+  s.entities[seen].sheet = { items: [{ id: "i1", item: "ring-of-protection" }] };
   const a = ok(aura(s));
-  assert.match(notes(a, s, PAT)[0], /finds no magic/);
+  const [line] = notes(a, s, PAT);
+  assert.match(line, /you sense magic/);
+  assert.match(line, /faint aura around: Brute \(in brackets/, "the ring's aura, with no school from the hidden caster's spell");
+  assert.match(toDm(a), /magic the party does not know of[^]*Brute: Shield of Faith/);
+  const own = startEffect(s, { name: "Shield of Faith", spell: "shield-of-faith", source: "cleric", conc: true, duration: "10 minutes", level: 1 });
+  own.parts.push({ target: seen, cond: "x" });
+  assert.match(notes(ok(aura(s)), s, PAT)[0], /Brute \(abjuration\)/, "the party's own spell on it gives its school");
 });
 
 test("the aura: a Magic action names only the creatures and objects the caster can see, with the school of a spell's magic", () => {
