@@ -14,7 +14,7 @@ const HELD = {
   light: ["assist", false],              // colour, covering, a lit thing that changes hands (T300 (2), (3))
   "mage-armor": ["assist", false],       // a built character in armour is refused (#1564); a creature the engine does not know the armour of goes to the DM (T300 (9), T316)
   "mind-blank": ["assist", false],       // nothing in the vocabulary says "cannot be sensed, read, watched or controlled"
-  "detect-magic": ["assist", true],      // the auras seen by a Magic action and the school learned
+  "detect-magic": ["assist", true],      // run by the engine since #1568; left: stat-block magic, magic the party does not know of (T320), what a wall is made of
   teleport: ["assist", true],            // an object carried, a Similar Area or Off Target arrival, a place off the map
   "mage-hand": ["assist", true],         // what the hand handles, 10 pounds
   scrying: ["manual", true],             // the save's modifiers, the sensor, a place beyond the map
@@ -51,4 +51,12 @@ test("Detect Thoughts and Scrying still have only a manual step: `sense` is trap
     assert.equal(steps(id).length, 1, id);
     assert.equal(manualOf(id).length, 1, id);
   }
+});
+
+test("Detect Magic (#1568): the engine runs the sense for the duration and the aura; the spell's manual step keeps what is left to the DM", () => {
+  assert.deepEqual(steps("detect-magic").filter((st) => "sense" in st), [{ sense: "magic", feet: 30 }]);
+  const left = manualOf("detect-magic")[0].manual;
+  assert.match(left, /stat block/, "magic in a monster's stat block");
+  assert.match(left, /the party does not know of/, "magic on a creature or thing the party does not know of (DEBT T320)");
+  assert.match(left, /1 foot of stone, dirt or wood, 1 inch of metal, or a thin sheet of lead/, "what a wall is made of");
 });

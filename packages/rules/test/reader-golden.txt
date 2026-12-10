@@ -322,7 +322,7 @@ Components: Verbal and Somatic (speaking it gives away a hidden caster).
 On the spell lists of: wizard.
 Sorted under: utility.
 Its roll: the entry does not say, and the steps cannot tell, so the list shows no roll for it.
-The engine lists the magic it keeps track of within 30 feet and not behind total cover (magic items carried or lying in a pile, spells running on creatures), with each one's distance, and tells the DM alone to pass on.
+The engine reads the magic it keeps track of within 30 feet and not behind total cover (magic items carried or lying in a pile, spells and lasting effects on creatures, a glyph or a lit object, a lasting area): at the cast, at the start of each of the caster's turns in a fight while the spell lasts, and at each Magic action (a search with mode "aura"). Whoever runs the caster is told only whether it senses magic, from what the party may know of, and with the Magic action the faint aura on each creature or object it can see that bears magic and the school of a spell's magic; the DM is told the whole reading, and of magic the party does not know of.
 The engine does not do this; the DM does this: "Walls and areas."
 It is aimed at the caster alone.
 It lasts up to 10 minutes. The engine times it, and when it ends, so does everything it put on creatures.
@@ -330,7 +330,7 @@ It needs Concentration: it also ends if the caster loses Concentration or begins
 Tier: assist. The engine applies the steps above; the DM applies the rest of the description.
 When it is cast, the DM is shown the author's description (unless a step has already handed something to the DM) to apply what the steps do not.
 Not checked against any rulebook.
-DM: Step effects.0: telling the player, and anything the engine does not keep track of.
+DM: Step effects.0: what the caster senses of magic in a monster's stat block or on a creature or thing the party does not know of, and what a wall is made of.
 DM: "Walls and areas."
 DM: Whatever the description says beyond the steps above.
 

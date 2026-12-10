@@ -1818,12 +1818,13 @@ export const STEP_SENTENCES = {
     say(`${Who} is sent to a harmless demiplane for as long as the spell lasts (the effect it makes). While it is there it is off the map and fills no space (others may stand where it stood), is not seen by any creature, so it cannot be targeted, attacked, caught in an area or found, and sees nothing. It takes no action, move or reaction: it keeps its place in the fight's order, and its turn passes. The players are told only what they saw happen. When the spell ends, by whatever means (Concentration broken, dispelled, time out), it reappears in the space it left, or the nearest unoccupied space.${home.length ? ` A creature of type ${home.join(', ')} does not return if the spell lasts its full time: the engine removes it from the game, as any creature that vanishes goes, and tells the DM.` : ''}`);
     return home.length ? this.dm(`Step ${at}: the plane a creature of that type is sent to (the rules leave it to the DM: a random location on a plane of its type).`) : undefined;
   },
-  // engine/world.js `sense`: the DM alone is told.
+  // engine/world.js `sense` (traps: the DM alone is told) and `magicCheck` (magic, #1568: the caster's runner is told what the party may know of).
   sense({ st, at, say }) {
     if (isInt(st.feet)) this.num(`${at}.feet`, st.feet, 'feet'); else this.bad(`Step ${at}: the sense step has no whole number of feet.`);
     if (st.sense === 'traps') say(`The engine works out which traps (map objects made to cause danger) lie within ${st.feet} feet in the caster's line of sight and what kind of danger each is, without where, and tells the DM alone to pass on.`);
-    else if (st.sense === 'magic') say(`The engine lists the magic it keeps track of within ${st.feet} feet and not behind total cover (magic items carried or lying in a pile, spells running on creatures), with each one's distance, and tells the DM alone to pass on.`);
+    else if (st.sense === 'magic') say(`The engine reads the magic it keeps track of within ${st.feet} feet and not behind total cover (magic items carried or lying in a pile, spells and lasting effects on creatures, a glyph or a lit object, a lasting area): at the cast, at the start of each of the caster's turns in a fight while the spell lasts, and at each Magic action (a search with mode "aura"). Whoever runs the caster is told only whether it senses magic, from what the party may know of, and with the Magic action the faint aura on each creature or object it can see that bears magic and the school of a spell's magic; the DM is told the whole reading, and of magic the party does not know of.`);
     else this.bad(`Step ${at}: the sense step names nothing the engine can sense.`);
+    if (st.sense === 'magic') return this.dm(`Step ${at}: what the caster senses of magic in a monster's stat block or on a creature or thing the party does not know of, and what a wall is made of.`);
     return this.dm(`Step ${at}: telling the player, and anything the engine does not keep track of.`);
   },
   // engine/world.js `resize`: the size category of the creature the step works on changes for as long as the lasting effect runs.

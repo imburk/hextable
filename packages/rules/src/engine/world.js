@@ -8,16 +8,16 @@ import { actionProfile, CUBE_AIM_MAX, loadOf, rangeAt, scaleSteps, targetCount, 
 import { apart, apartAt, concealed, footprint, FT, gap, ground, hasColumn, HEADROOM, landing, measure, overlapAt, regionAt, rise, shapeOf, shown, sizeOf, STEP_FREE, STEP_MAX, surfaces, under, unseenAt, unseenCreature, WALL_HEIGHT, waterAt, waterIn } from '../space.js';
 import { SIZES } from '../content/sizes.js';
 import { costAt, difficultAt, inShell, shellsOf, terrainsOf } from '../terrain.js';
-import { knownAs, objectKnown, partyView, regionsInSight, sightRule, tileSent, unknown, withPartyView } from '../vision.js';
+import { knownAs, objectKnown, partyView, regionsInSight, seenName, sightRule, tileSent, unknown, withPartyView } from '../vision.js';
 import { EDITS, lintMap, OVERGROWN_COST } from '../map.js';
-import { hiddenFrom } from '../sight.js';
+import { canSee, hiddenFrom } from '../sight.js';
 import { disperse, freeLeavers, holds, windGauges, windHolds, zonesOf } from '../zones.js';
 import { barriers, clipWall, crosses, distToSegment, HIT_ON, nearestSegment, objectBlocks, objectDef, objectHexes, objectSegment, reachOf, SQUARE_CLIP } from '../walls.js';
 import { itemName } from '../derive.js';
 import { inspireReroll, onceRolled } from './rolls.js';       // Heroic Inspiration on Initiative; a mover read as the party knows of it but for its hiding (rolls.js imports nothing of this module)
 import { confusedNow, effectsOf, endEffect, restamp } from '../durations.js';
 import { denied, hoversBy, incapacitated, modifiers, speedOf, walksOn, lendCasterSight, wardsBinding, warded } from '../modifiers.js';
-import { castAbilOf, clear, current, ent, EXPLORE_BUDGET, fail, FLY_CEILING, ft, hostile, inFight, less, living, mod, mountOf, riderOf, RuleError, spellStats, steering, turnBudget, unblocked, up, walled, willing } from './shared.js';
+import { castAbilOf, clear, controllerOf, current, ent, EXPLORE_BUDGET, fail, FLY_CEILING, ft, hostile, inFight, less, living, mod, mountOf, riderOf, RuleError, spellStats, steering, turnBudget, unblocked, up, walled, willing } from './shared.js';
 
 // ---------- grapples ----------
 // The holds `e` has on others (docs/specs/grapple-shove.md, Decision 2): each lives on the held creature's `cond.grappled.holds`,
@@ -1884,29 +1884,100 @@ export function sense(s, e, step, f, ev) {
       lines.push(`a trap that poses ${what.length ? what.join(', ') : 'a danger the engine cannot name'}`);
     }
     lines.sort();
-  } else {
-    const found = [];
-    for (const c of living(s)) {
-      if (far(c.pos) > within || (c.id !== e.id && !unblocked(s, e, c))) continue;
-      const things = [];
-      for (const x of c.sheet?.items ?? []) if (x?.item && CONTENT.items[x.item]) things.push(itemName(CONTENT.items[x.item], x));
-      for (const fx of effectsOf(s)) if (fx.parts?.some((p) => p.target === c.id && !p.ended)) things.push(SPELLS[fx.spell] ? `${SPELLS[fx.spell].def.name}, ${SPELLS[fx.spell].def.school}` : `${fx.name ?? 'a lasting effect'}`);
-      if (things.length) found.push([far(c.pos), `${c.name}${c.id === e.id ? ' (the caster)' : ''}: ${things.join('; ')}`]);
-    }
-    for (const o of s.map.objects) {
-      if (!isPile(o)) continue;
-      const d = reach(o), things = (o.contents ?? []).filter((x) => wellFormed(x) && x.item).map((x) => itemName(CONTENT.items[x.item], x));
-      if (d !== null && things.length) found.push([d, `${objectName(o)}: ${things.join('; ')}`]);
-    }
-    found.sort((a, b) => a[0] - b[0] || (a[1] < b[1] ? -1 : 1));
-    for (const [d, text] of found) lines.push(`${text} (${d} ft)`);
-  }
+  } else return magicCheck(s, e, within, ev, { name: f.src.name, actor: f.actor, why: 'cast' });
   const name = f.src.name;
-  const text = step.sense === 'traps'
-    ? `${name} (for the DM alone; tell ${e.name}): ${lines.length ? `${e.name} senses ${lines.length} trap${lines.length === 1 ? '' : 's'} within ${within} ft in line of sight, without where: ${lines.join('; ')}.` : `the engine found no trap on the map within ${within} ft in ${e.name}'s line of sight.`} Alarm, Glyph of Warding and any trap the map does not hold as an object are the DM's to add; a natural weakness in the floor is no trap.`
-    : `${name} (for the DM alone; tell ${e.name}): ${lines.length ? `magic the engine keeps track of within ${within} ft: ${lines.join('; ')}.` : `the engine knows of no magic within ${within} ft.`} It keeps no track of magic in a monster's stat block, of areas, or of how thick a wall is (1 foot of stone, dirt or wood, 1 inch of metal or a thin sheet of lead blocks the spell): the DM adds and judges those. With a Magic action ${e.name} sees the aura on a visible creature or object that bears magic and learns the school of a spell's magic.`;
+  const text = `${name} (for the DM alone; tell ${e.name}): ${lines.length ? `${e.name} senses ${lines.length} trap${lines.length === 1 ? '' : 's'} within ${within} ft in line of sight, without where: ${lines.join('; ')}.` : `the engine found no trap on the map within ${within} ft in ${e.name}'s line of sight.`} Alarm, Glyph of Warding and any trap the map does not hold as an object are the DM's to add; a natural weakness in the floor is no trap.`;
   ev.push({ type: 'manual', actor: f.actor, name, partial: true, text });
   return true;
+}
+
+// ---------- Detect Magic for its duration (#1568; docs/specs/rules-expansion.md, "Build notes: Detect Magic run by the engine") ----------
+// The `sense: 'magic'` step of a lasting effect `fx`, or null: what makes an effect a running Detect Magic (or a homebrew spell with the same step).
+export const magicSense = (fx) => (SPELLS[fx?.spell]?.def.effects ?? []).find((st) => st?.sense === 'magic' && Number.isInteger(st.feet)) ?? null;
+// The Detect Magic effects `e` is running now: [{ fx, feet }].
+export const detecting = (s, e) => effectsOf(s).filter((fx) => fx.source === e.id && magicSense(fx)).map((fx) => ({ fx, feet: magicSense(fx).feet }));
+// The magic the engine keeps track of within `within` feet of `e`, nearest first: [{ d, dm, name, known, seen, schools }]. `dm` is the DM's line; `name` is the
+// thing as the players know it. `known`: the party may know of it (a creature the party knows of, an object the players are sent, a zone of the party's own; the
+// caster's own things always), so the caster's player may be told of it. `seen`: the caster can see it now (sight.js `canSee` for a creature; an object in the clear
+// and not in a hidden state, and for a party caster one the players are sent), for the aura. `schools`: the schools of the spells on it.
+// Not counted: the caster's own Detect Magic. Blocked: what is behind total cover (a creature) or out of the clear (an object, a zone's nearest cell); the engine
+// does not know what a wall is made of.
+function magicNear(s, e, within) {
+  const G = gridOf(s.map), m = measure(s, G), far = (h) => m(h, e.pos) * FT, party = controllerOf(s, e) !== null;
+  const reach = (o) => {
+    const level = s.map.levels.find((l) => l.id === o.level);
+    const hexes = level ? objectHexes(o, G).filter((h) => level.tiles[col(h)]).sort((a, b) => far(a) - far(b)) : [];
+    const near = hexes[0];
+    return near && far(near) <= within && clear(s, e.pos, { q: near.q, r: near.r, z: objectZ(s, o) }) ? far(near) : null;
+  };
+  const school = (fx) => SPELLS[fx?.spell]?.def.school ?? null;
+  const spellName = (fx) => (SPELLS[fx.spell] ? `${SPELLS[fx.spell].def.name}, ${SPELLS[fx.spell].def.school}` : `${fx.name ?? 'a lasting effect'}`);
+  const mine = (fx) => fx.source === e.id && !!magicSense(fx);
+  const out = [];
+  for (const c of living(s)) {
+    if (far(c.pos) > within || (c.id !== e.id && !unblocked(s, e, c))) continue;
+    const things = [], schools = [];
+    for (const x of c.sheet?.items ?? []) if (x?.item && CONTENT.items[x.item]) things.push(itemName(CONTENT.items[x.item], x));
+    for (const fx of effectsOf(s)) if (!mine(fx) && fx.parts?.some((p) => p.target === c.id && !p.ended)) { things.push(spellName(fx)); if (school(fx)) schools.push(school(fx)); }
+    if (!things.length) continue;
+    const known = c.id === e.id || c.side === 'party' || !unknown(s, c);
+    const seen = c.id === e.id || (canSee(s, e, c) !== 'no' && (!party || known));
+    out.push({ d: far(c.pos), dm: `${c.name}${c.id === e.id ? ' (the caster)' : ''}: ${things.join('; ')}`, name: c.id === e.id ? `${seenName(c)} (the caster)` : seenName(c), known, seen, schools });
+  }
+  const told = (o) => (sightRule(s) === 'rooms' ? objectShown(s.map, o) : objectKnown(s, o));
+  const inView = (o) => !objectDef(o)?.states[o.state]?.hidden && (!party || (sightRule(s) === 'rooms' ? objectShown(s.map, o) : partyView(s).objects.has(o.id)));
+  for (const o of s.map.objects) {
+    const things = [], schools = [];
+    if (isPile(o)) for (const x of o.contents ?? []) if (wellFormed(x) && x.item && CONTENT.items[x.item]) things.push(itemName(CONTENT.items[x.item], x));
+    const glyph = o.glyph && o.state !== 'spent' ? effectsOf(s).find((fx) => fx.id === o.glyph.fx) : null;
+    if (glyph) { things.push(spellName(glyph)); if (school(glyph)) schools.push(school(glyph)); }
+    for (const fx of effectsOf(s)) if (fx.terrain?.object === o.id && !mine(fx)) { things.push(spellName(fx)); if (school(fx)) schools.push(school(fx)); }
+    if (!things.length) continue;
+    const d = reach(o);
+    if (d === null) continue;
+    out.push({ d, dm: `${objectName(o)}: ${things.join('; ')}`, name: objectName(o), known: told(o), seen: inView(o), schools });
+  }
+  for (const fx of zonesOf(s)) {
+    if (mine(fx) || fx.terrain?.object) continue;
+    const z = fx.zone, by = z.follows ? s.entities[z.follows] : null;
+    const cells = by ? (G.range ? G.range(by.pos, Math.round((z.area?.size ?? 0) / FT)) : [by.pos]) : (z.hexes ?? []).map((k) => parse(k));
+    const zz = by ? by.pos.z ?? 0 : z.origin?.z ?? 0;
+    const near = cells.filter((h) => far(h) <= within).sort((a, b) => far(a) - far(b)).find((h) => clear(s, e.pos, { q: h.q, r: h.r, z: zz }));
+    if (!near) continue;
+    out.push({ d: far(near), dm: `the area of ${spellName(fx)}`, name: `the area of ${SPELLS[fx.spell]?.def.name ?? fx.name ?? 'a spell'}`, known: s.entities[fx.source]?.side === 'party' && !unknown(s, s.entities[fx.source]), seen: false, schools: school(fx) ? [school(fx)] : [] });
+  }
+  return out.sort((a, b) => a.d - b.d || (a.dm < b.dm ? -1 : a.dm > b.dm ? 1 : 0));
+}
+// One reading of Detect Magic for `e` within `within` feet: at the cast (`why: 'cast'`), at the start of its turn in a fight (`turn`), and as its Magic action
+// (`aura`), which adds the faint auras it sees and the schools of their spells. Told to whoever runs `e` (shared.js `controllerOf`) in one `privateNote`
+// (view-events.js: to that player alone, and the DM), worked out only from the magic the party may know of (`known`), so that nothing a player is sent differs by
+// a creature or thing the party does not know of: the lead's ruling on #1568 (DEBT T320). Magic the party does not know of is the DM's, in one partial `manual`
+// (never a player's) with the rest; at the cast the DM is always told the whole reading. The DM's caster: the DM alone is told, the whole reading. Changes no state.
+export function magicCheck(s, e, within, ev, { name = 'Detect Magic', actor = e.id, why = 'cast' } = {}) {
+  const found = magicNear(s, e, within), runner = controllerOf(s, e), aura = why === 'aura';
+  const told = runner ? found.filter((x) => x.known) : found, kept = runner ? found.filter((x) => !x.known) : [];
+  const auras = (list) => list.filter((x) => x.seen).map((x) => `${x.name}${x.schools.length ? ` (${[...new Set(x.schools)].sort().join(', ')})` : ''}`);
+  const auraText = (list) => { const a = auras(list); return a.length ? ` With the Magic action ${runner ? 'you see' : `${e.name} sees`} a faint aura around: ${a.join('; ')} (in brackets, the school of a spell's magic).` : ` With the Magic action ${runner ? 'you see' : `${e.name} sees`} no aura around a creature or object ${runner ? 'you can' : 'it can'} see.`; };
+  if (runner) {
+    const text = `${name} (${e.name}): ${told.length ? `you sense magic within ${within} feet.` : `the engine finds no magic it can tell you of within ${within} feet; the DM may tell you of more.`}${aura ? auraText(told) : ''}`;
+    ev.push({ type: 'privateNote', from: 'dm', to: runner, text });      // as a note from the DM (handouts.js `note`): the client already shows it to that player alone
+  }
+  const list = found.map((x) => `${x.dm} (${x.d} ft)`);
+  const rest = `It keeps no track of magic in a monster's stat block (innate spellcasting, a construct's animating magic) or of what a wall is made of (1 foot of stone, dirt or wood, 1 inch of metal or a thin sheet of lead blocks the spell; the engine stops it at total cover): the DM adds and judges those.`;
+  if (why === 'cast') {
+    const whom = runner ? `${e.name}'s player is told only whether there is magic${kept.length ? `, from what the party may know of: not of ${kept.map((x) => x.dm.split(':')[0]).join(', ')}, which the party does not know of. The DM decides what ${e.name} senses of it` : ''}` : `tell ${e.name}`;
+    const text = `${name} (for the DM alone; ${whom}): ${list.length ? `magic the engine keeps track of within ${within} ft: ${list.join('; ')}.` : `the engine knows of no magic within ${within} ft.`} ${rest} For the duration the engine tells ${runner ? 'the player' : 'the DM'} again at the start of each of ${e.name}'s turns in a fight and at each Magic action (a search with mode "aura"), which shows the aura on a visible creature or object that bears magic and the school of a spell's magic.`;
+    ev.push({ type: 'manual', actor, name, partial: true, text });
+  } else if (!runner) {
+    ev.push({ type: 'manual', actor, name, partial: true, text: `${name} (for the DM alone; ${e.name} is the DM's): ${list.length ? `${e.name} senses magic within ${within} ft: ${list.join('; ')}.` : `the engine knows of no magic within ${within} ft of ${e.name}.`}${aura ? auraText(found) : ''} ${rest}` });
+  } else if (kept.length) {
+    ev.push({ type: 'manual', actor, name, partial: true, text: `${name} (for the DM alone): within ${within} ft of ${e.name} is magic the party does not know of, so ${e.name}'s player was not told of it: ${kept.map((x) => `${x.dm} (${x.d} ft)`).join('; ')}. The DM decides what ${e.name} senses of it.` });
+  }
+  return true;
+}
+// The start of `e`'s turn in a fight (encounter.js `commandsOn`): each Detect Magic it runs reads again.
+export function detectOn(s, e, ev) {
+  for (const { fx, feet } of detecting(s, e)) magicCheck(s, e, feet, ev, { name: fx.name ?? 'Detect Magic', actor: e.id, why: 'turn' });
 }
 
 // How an area is laid out on the hexes when `e` aims it at `aim`: { hexes, origin, high }.

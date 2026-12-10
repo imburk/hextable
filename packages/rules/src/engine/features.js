@@ -16,7 +16,7 @@ import { able, actTime, castAbilOf, control, current, dying, ent, fail, featOf, 
 import { instruction, reactionsOf } from '../reactions.js';
 import { unknown } from '../vision.js';
 import { dawn } from './rests.js';
-import { aimAction, finding, findDC, findsFor, fitsOn, nearObject, objectName, objectOf, objectShown, seePiles, setObject, unhide } from './world.js';
+import { aimAction, detecting, finding, findDC, findsFor, magicCheck, fitsOn, nearObject, objectName, objectOf, objectShown, seePiles, setObject, unhide } from './world.js';
 import { spendOne, stockOf } from './characters.js';
 import { abilityCheck, boundEffect, checkBonus, checkSit, GRANTS, grantOf, deathSavesOver, cure, heal, passive, settle, stabilise, tempHp } from './rolls.js';
 import { checkEnd, confusedOnly, endHold, objectEffects, resolve } from './resolve.js';
@@ -680,14 +680,19 @@ export const handlers = {
   // made after the answer, so its `find` is the pair as it stands.
   // `mode: 'study'` is the Study action (#1540): one Intelligence (Investigation) check against what is found by a Study within 5 feet (below, `studying`). The action's own name, `study`, is the one-minute study of a teleportation
   // circle (engine/travel.js), so the two are kept apart here: no other mode is taken.
+  // `mode: 'aura'` is the Magic action of a running Detect Magic (#1568; docs/specs/rules-expansion.md, "Build notes: Detect Magic run by the engine"): refused unless the creature runs one; it reads the
+  // spell again and adds the faint auras it sees and the schools of their spells (world.js `magicCheck`), told to its runner alone. It rolls nothing.
   search(s, a, ctx, ev) {
     const e = ent(s, a.actor); control(s, e, ctx);
-    a.mode === undefined || a.mode === 'search' || a.mode === 'study' || fail('A search has a mode of "search" or "study".');
-    const study = a.mode === 'study';
-    confusedOnly(s, e, study ? 'Study' : 'Search');
+    a.mode === undefined || a.mode === 'search' || a.mode === 'study' || a.mode === 'aura' || fail('A search has a mode of "search" or "study", or "aura" for the Magic action of a running Detect Magic.');
+    const study = a.mode === 'study', aura = a.mode === 'aura';
+    const running = aura ? detecting(s, e) : [];
+    if (aura && !running.length) fail(`${e.name} is not running Detect Magic: the aura is seen only while it lasts.`);
+    confusedOnly(s, e, aura ? 'take the Magic action' : study ? 'Study' : 'Search');
     up(e) || fail(`${e.name} is down.`);
     able(e);
     if (s.encounter && inFight(s, e.id)) { need(s, e, 'action'); s.encounter.budget.action--; }
+    if (aura) return void magicCheck(s, e, running[0].feet, ev, { name: running[0].fx.name ?? 'Detect Magic', actor: e.id, why: 'aura' });
     if (study) return studying(s, e, ev);
     const hiders = living(s).filter((o) => hiddenFrom(o, e)).map((o) => ({ o, w: canSee(s, e, o, { ignoreHiding: true }) })).filter((x) => x.w !== 'no');
     if (unknown(s, e)) return searchingUnknown(s, e, hiders, ev);
