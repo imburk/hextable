@@ -2,6 +2,21 @@
   {
     "when": [
       "packages/rules/src/durations.js",
+      "packages/rules/src/engine/rolls.js",
+      "packages/rules/src/content/srd52/spells-1.js",
+      "packages/rules/src/content/srd52/monsters-a-c.js",
+      "packages/rules/src/content/srd52/monsters-h-o.js"
+    ],
+    "tests": [
+      "packages/rules/test/sleep-second-save.test.js",
+      "packages/rules/test/reader-truth.test.js"
+    ],
+    "smoke": [],
+    "why": "#1615: Sleep, the brass dragons' Sleep Breath and the Incubus's Nightmare are played together there (`ends.second`, the save repeated once at a turn's end); reader-truth.test.js lists the SRD monsters whose repeat is still the DM's"
+  },
+  {
+    "when": [
+      "packages/rules/src/durations.js",
       "packages/rules/src/engine/features.js",
       "packages/rules/src/content/srd52/spells-1.js",
       "packages/rules/src/content/srd52/spells-3.js",

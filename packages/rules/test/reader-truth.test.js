@@ -141,14 +141,28 @@ test('a repeated save with no DC anywhere: the engine tells the DM and does not 
   assert.ok(!has(r, /shows a failure every time/));
 });
 
-test('the nine SRD monsters whose save repeats once carry a manual step, and the reading promises no automatic save for them', () => {
-  const ids = ['basilisk', 'brass-dragon-wyrmling', 'young-brass-dragon', 'adult-brass-dragon', 'ancient-brass-dragon', 'adult-silver-dragon', 'ancient-silver-dragon', 'gorgon', 'medusa'];
+test('the five SRD monsters whose save repeats once and is the DM\'s carry a manual step, and the reading promises no automatic save for them', () => {
+  const ids = ['basilisk', 'adult-silver-dragon', 'ancient-silver-dragon', 'gorgon', 'medusa'];
   for (const id of ids) {
     const m = CONTENT.monsters[id], r = readEntry('monster', m);
     assert.ok(JSON.stringify(m).includes('"manual"'), `${id} has a manual step`);
     assert.ok(r.doesNot.some((l) => /^"The (repeat is once|first save is not repeated)/.test(l)), `${id}: the repeat is the DM's`);
     // No sentence says the engine rolls a repeated save at the end of its next turn for the condition that carries the manual step.
     assert.ok(!r.lines.some((l) => /It makes a Constitution saving throw at the end of each of its turns/.test(l)), `${id}`);
+  }
+});
+
+// #1615: the four brass dragons' repeat is the engine's (`ends.second`): the reading says it once, with the SRD's DC and the Unconscious that follows, and hands the DM nothing of it.
+test('the four brass dragons\' Sleep Breath: the reading says the save repeated once, and the DM is left nothing of it', () => {
+  const want = { 'brass-dragon-wyrmling': [11, '1 minute'], 'young-brass-dragon': [14, '1 minute'], 'adult-brass-dragon': [18, '10 minutes'], 'ancient-brass-dragon': [21, '10 minutes'] };
+  for (const [id, [dc, after]] of Object.entries(want)) {
+    const m = CONTENT.monsters[id], r = readEntry('monster', m);
+    assert.ok(!JSON.stringify(m.actions.find((a) => a.id === 'sleep-breath')).includes('"manual"'), `${id}: no manual step in the breath`);
+    assert.ok(!r.doesNot.some((l) => /^"The (repeat is once|first save is not repeated)/.test(l)), `${id}: the repeat is not the DM's`);
+    const text = r.lines.join('\n');
+    assert.ok(text.includes(`repeats a Constitution saving throw against DC ${dc}, once`), `${id}: the second save at DC ${dc}`);
+    assert.ok(text.includes(`failing that, it ends after ${after}`), `${id}: ${after}`);
+    assert.ok(!r.lines.some((l) => /It makes a Constitution saving throw at the end of each of its turns/.test(l)), `${id}: not a save every turn`);
   }
 });
 

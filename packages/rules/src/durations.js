@@ -54,10 +54,10 @@ export function durationMinutes(text) {
 // Is anyone under the surface of water now (space.js `submerged`)?
 const anyUnder = (s) => Object.values(s.entities ?? {}).some((e) => !e.dead && submerged(s, e));
 export const effectsOf = (s) => (s.effects ??= []);
-// The field a `save` event gets for the creature whose Difficulty Class it is, when the effect (or zone) it belongs to carries its source's own: `by`. Nothing when the source is gone from the game, and none when a map
+// The field a `save` event gets for the creature whose Difficulty Class it is, when the effect (or zone) it belongs to carries its source's own: `by`. The source is named whether it is still in the game or gone (#1615: a gone creature's DC is withheld from players as a hidden one's is, `view-events.js` reads a creature not in the state as hidden), and none when a map
 // object sets the save (a glyph's Symbol: `fx.byObject`, the object, on what it puts on a creature; `src.object` on a zone or a step's source): that DC is the object's, not a creature's, and is told as it is, whoever inscribed it.
 // `view-events.js` leaves the DC out of what a player is sent when `by` is a creature the party does not know of (DEBT T332, T333, T334).
-export const savedBy = (s, fx, src) => (typeof fx?.source === 'string' && s.entities[fx.source] && fx.byObject === undefined && src?.object === undefined ? { by: fx.source } : {});
+export const savedBy = (s, fx, src) => (typeof fx?.source === 'string' && fx.byObject === undefined && src?.object === undefined ? { by: fx.source } : {});
 const inFight = (s, id) => !!s.encounter && s.encounter.order.some((o) => o.id === id);
 
 // Whose turn it is, kept with a fight's time so that the effect ends at the start of THAT creature's turn (the one it began on), not its source's (#993). Nothing when no one is up (a legendary window between turns).
@@ -330,7 +330,8 @@ export function restamp(enc, key) {
   const id = enc.order?.[Number(m[3])]?.id;
   return id ? `${m[1]}:${m[2]}:${id}` : key;
 }
-const ownTiming = (p) => !p.ended && (p.ends?.on === 'turnStart' || p.ends?.on === 'turnEnd');
+// A part with `ends.second` (Sleep, Sleep Breath) is not one: it waits for its creature's turn end only while the spell runs. If the spell's time runs out first it ends with it, and no second save is made (the spell is over: it has nothing to put on the creature).
+const ownTiming = (p) => !p.ended && (p.ends?.on === 'turnStart' || p.ends?.on === 'turnEnd') && p.ends.second !== true;
 
 // An effect's time ran out: it ends, except parts that keep their own turn boundary.
 function expire(s, ev, fx) {
@@ -416,6 +417,16 @@ export function roundStarted(s, ev) {
 // `of: 'caster'` (Conjure Fey: "until the start of your next turn" for a creature the spirit hits): the one that made the source, its master (`bond.to`); a source with no master is its own caster.
 const whose = (s, fx, p) => (p.ends.of === 'source' ? fx.source : p.ends.of === 'caster' ? s.entities[fx.source]?.bond?.to ?? fx.source : p.ends.who ?? p.target);
 
+// The repeated save of an ending (`ends.on: 'save'` at a turn boundary, and the one `ends.second` makes once): rolled with the part's own DC, a spell's as magical (another source's is not known), with Legendary Resistance's last word. Returns whether it succeeded.
+function repeatSave(s, ev, fx, p, e, kit) {
+  const { used, ...sv } = kit.savingThrow(s, e, p.ends.save, p.dc, null, null, null, null, ev, p.cond ? [p.cond] : null, fx.spell ? true : undefined);
+  const saved = { type: 'save', id: e.id, abil: p.ends.save, dc: p.dc, ...sv, against: fx.name, ...savedBy(s, fx), ...srcOf(s, fx.source, fx.id) };
+  ev.push(saved);
+  useUp(s, ev, used ?? []);
+  kit.resistFailure?.(s, e, sv, { matters: true }, ev, saved);
+  return sv.success === true;
+}
+
 function boundary(s, ev, e, kit, when) {
   const was = starting;
   starting = when === 'turnStart' ? e.id : null;
@@ -427,15 +438,17 @@ function boundaryRun(s, ev, e, kit, when) {
     if (when === 'turnStart' && fx.until?.enc === enc?.id && e.id === (fx.until.turn ?? fx.source) && enc.round >= fx.until.round) { expire(s, ev, fx); if (!effectsOf(s).includes(fx)) continue; }
     for (const p of fx.parts) {
       if (p.ended || !p.ends) continue;
-      if (p.ends.on === when && whose(s, fx, p) === e.id && !(when === 'turnEnd' && thisTurn(s, p.born))) endPart(s, ev, fx, p);
+      if (p.ends.on === when && whose(s, fx, p) === e.id && !(when === 'turnEnd' && thisTurn(s, p.born))) {
+        // `ends.second` (#1615, Sleep: "until the end of its next turn, at which point it must repeat the save"): the condition ends at this turn's end whatever the save says (it is why the save is made); on a failure the ending's
+        // `onFails` is laid on the creature, as part of the same lasting effect, after the condition has ended (the same steps a counted save's failures run: engine/resolve.js `ON.tallyFail`). No DC, no save (engine/rolls.js `ending` told the DM).
+        const failed = p.ends.second === true && !e.dead && typeof p.ends.save === 'string' && Number.isFinite(p.dc) ? !repeatSave(s, ev, fx, p, e, kit) : false;
+        endPart(s, ev, fx, p);
+        if (failed) ON.tallyFail?.(s, ev, fx, p, e);
+      }
       else if (p.ends.on === 'save' && p.ends.at === when && p.target === e.id && !p.tally?.done) {
-        const { used, ...sv } = kit.savingThrow(s, e, p.ends.save, p.dc, null, null, null, null, ev, p.cond ? [p.cond] : null, fx.spell ? true : undefined);      // a spell's repeated save is magical; another's source is not known
-        const saved = { type: 'save', id: e.id, abil: p.ends.save, dc: p.dc, ...sv, against: fx.name, ...savedBy(s, fx), ...srcOf(s, fx.source, fx.id) };
-        ev.push(saved);
-        useUp(s, ev, used ?? []);
-        kit.resistFailure?.(s, e, sv, { matters: true }, ev, saved);          // Legendary Resistance: keeping what holds it is what it would lose (engine/rolls.js)
-        if (p.ends.tally === undefined) { if (sv.success) endPart(s, ev, fx, p); }
-        else tallied(s, ev, fx, p, e, sv.success);
+        const success = repeatSave(s, ev, fx, p, e, kit);      // a spell's repeated save is magical; another's source is not known
+        if (p.ends.tally === undefined) { if (success) endPart(s, ev, fx, p); }
+        else tallied(s, ev, fx, p, e, success);
       }
     }
     if (spent(fx)) endEffect(s, ev, fx, 'nothing is left of it');
@@ -453,7 +466,12 @@ export function fightOver(s, ev) {
   const enc = s.encounter;
   for (const fx of [...effectsOf(s)]) {
     if (fx.until?.enc === enc.id) fx.until = { clock: s.clock + Math.max(0, fx.until.round - enc.round) * ROUND };
-    for (const p of fx.parts) if (!p.ended && (p.ends?.on === 'turnStart' || p.ends?.on === 'turnEnd')) endPart(s, ev, fx, p);
+    for (const p of fx.parts) if (!p.ended && (p.ends?.on === 'turnStart' || p.ends?.on === 'turnEnd')) {
+      // A second save (`ends.second`) that was still to come: there is no turn to make it at. The condition ends as any waiting for a turn does, and the DM is told what is left to it (the DM alone: `partial`, no actor).
+      const t = s.entities[p.target];
+      if (p.ends.second === true && t && !t.dead) ev.push({ type: 'manual', actor: null, name: fx.name, partial: true, text: `${t.name}'s ${String(p.ends.save).toUpperCase()} save at the end of its next turn${Number.isFinite(p.dc) ? ` (DC ${p.dc})` : ''} was still to come when the fight ended, so the engine did not roll it. The DM rolls it when that turn would have ended, and on a failure puts ${(p.ends.onFails ?? []).map((x) => x?.condition).filter(Boolean).join(' and ') || 'what the entry says'} on it.` });
+      endPart(s, ev, fx, p);
+    }
     if (spent(fx)) endEffect(s, ev, fx, 'the fight ended');
   }
   tick(s, ev);

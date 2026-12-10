@@ -599,3 +599,27 @@ test('a creature\'s action that times a condition out says the clock ends it, an
     assert.ok(!r.doesNot.some((l) => /Removing the Poisoned condition/.test(l)), `${id}: the DM removes nothing`);
   }
 });
+
+// #1615 (DEBT T353): `ends.second`, the save repeated once at the end of a turn, and what a failure lays.
+test('the reader says a second save: Sleep, the brass dragons\' Sleep Breath and the Incubus\'s Nightmare', () => {
+  const lines = (kind, table, id) => readEntry(kind, CONTENT[table][id], { strict: false }).lines.join('\n');
+  const sleep = lines('spell', 'spells', 'sleep');
+  assert.match(sleep, /ends at the end of its next turn, when it repeats a Wisdom saving throw against the caster's spell save DC, once\. On a success nothing more happens\. On a failure it has the Unconscious condition, which ends when it takes damage, or with the spell/);
+  assert.match(sleep, /Any damage it takes or another creature within 5 feet taking an action to shake it awake before then ends it with no second save/);
+  assert.match(sleep, /if the spell's time runs out first, it ends with it and no save is made/);
+  const young = lines('monster', 'monsters', 'young-brass-dragon');
+  assert.match(young, /repeats a Constitution saving throw against DC 14, once/);
+  assert.match(young, /failing that, it ends after 1 minute/);
+  assert.match(lines('monster', 'monsters', 'adult-brass-dragon'), /failing that, it ends after 10 minutes/);
+  const incubus = lines('monster', 'monsters', 'incubus');
+  assert.match(incubus, /only if the target has 20 Hit Points or fewer \(Temporary Hit Points do not count\)/);
+  assert.match(incubus, /4d8 psychic damage\. This happens only if the target has more than 20 Hit Points/);
+  assert.match(incubus, /ends after 1 hour/);
+  assert.ok(!/Nothing else ends it/.test(incubus.split('Nightmare')[1] ?? ''), 'a timed ending is not "until the DM ends it"');
+  // a second save with no DC in a creature's action: said, and left to the DM
+  const m = structuredClone(CONTENT.monsters['young-brass-dragon']);
+  delete m.actions.find((a) => a.id === 'sleep-breath').effects[0].onFail[0].ends.dc;
+  const r = readEntry('monster', m, { strict: false });
+  assert.match(r.lines.join('\n'), /the entry has no DC for it: the engine tells the DM when the condition is put on, and the DM rolls it/);
+  assert.ok(r.doesNot.some((l) => /second save has no DC/.test(l)));
+});

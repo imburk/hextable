@@ -17,7 +17,7 @@ const { opensOnSpells, panelContext, visibleTabs, defaultTab, rankExplore, howIt
 const { skillBonus } = await import(pathToFileURL(join(tmp, 'classes.js')));
 const { findWords, findRow } = await import(pathToFileURL(join(tmp, 'actionpanel.js')));
 const { titleOf } = await import(pathToFileURL(join(tmp, 'dice.js')));
-const { hitDieRows, dieOf, restOpenFor, stabilizeRows, groupRows, groupsFor, stepOutRow, meldedLeft } = await import(pathToFileURL(join(tmp, 'actionpanel.js')));
+const { hitDieRows, dieOf, restOpenFor, stabilizeRows, shakeRows, groupRows, groupsFor, stepOutRow, meldedLeft } = await import(pathToFileURL(join(tmp, 'actionpanel.js')));
 const { reactionsHtml } = await import(pathToFileURL(join(tmp, 'reactionsheet.js')));
 const { chooserButtons, kindOf, strikeChoices, payFor, optionWhy } = await import(pathToFileURL(join(tmp, 'classes.js')));
 const { apply, current } = await import(pathToFileURL(join(tmp, 'shared/engine.js')));
@@ -894,6 +894,60 @@ test('Heal lists a Stabilize row for each dying ally first, greyed with its reas
   assert.equal(stabilizeRows(s, e)[0].chip, 'Action');
   s.encounter.budget.action = 0;
   assert.match(stabilizeRows(s, e)[0].why, /action/i);
+});
+
+// ---------- Wake a friend: the shake row in the Heal group (#1614, DEBT T354) ----------
+// A Pseudodragon stings the wizard (a save it always fails): Poisoned and Unconscious, the Unconscious one a shake ends. Open ground, the fighter beside it.
+function stung(gap = 1) {
+  const s = newGame(7);
+  for (const id of Object.keys(s.entities)) if (s.entities[id].side !== 'party') delete s.entities[id];
+  for (const k of Object.keys(s.map.levels[0].tiles)) s.map.levels[0].tiles[k] = { t: 'grass' };
+  apply(s, { type: 'setting', key: 'autoEngage', value: false }, DM);
+  s.settings.legendaryWindows = false;
+  apply(s, { type: 'place', actor: 'wizard', to: { q: 0, r: 0 } }, DM);
+  apply(s, { type: 'place', actor: 'fighter', to: { q: -gap, r: 0 } }, DM);
+  Object.assign(s.entities.wizard, { hp: 900, maxHp: 900, ac: 0, saveBonus: { con: -100 } });
+  const m = s.entities[ok(apply(s, { type: 'spawn', monster: 'pseudodragon', at: { q: 1, r: 0 } }, DM)).events[0].id];
+  Object.assign(m, { hp: 900, maxHp: 900 });
+  ok(apply(s, { type: 'startEncounter', center: { q: 0, r: 0 }, radius: 8 }, DM));
+  turnOf(s, m.id);
+  ok(apply(s, { type: 'act', actor: m.id, action: 'sting', target: 'wizard' }, DM));
+  assert.ok(s.entities.wizard.cond.unconscious, 'the sting put the wizard to sleep');
+  return { s, m };
+}
+test('Heal offers Wake <name> for an ally within 5 feet with a part a shake ends: the Action chip in a fight, greyed with its reason, and what it sends the engine takes', () => {
+  const { s } = stung(), f = s.entities.fighter;
+  let rows = shakeRows(s, f);
+  assert.equal(rows.length, 1); assert.equal(rows[0].label, `Wake ${s.entities.wizard.name}`);
+  assert.deepEqual(rows[0].send, { type: 'use', actor: 'fighter', shake: 'wizard' });
+  assert.ok(groupRows(s, f, 'heal').some((r) => r.id === 'shake:wizard'), 'in the Heal group');
+  assert.deepEqual(shakeRows(s, s.entities.wizard), [], 'nobody else is asleep: the sleeper has no row for itself');
+  turnOf(s, 'fighter');
+  rows = shakeRows(s, f);
+  assert.equal(rows[0].chip, 'Action'); assert.equal(rows[0].why, '');
+  s.encounter.budget.action = 0;
+  assert.match(shakeRows(s, f)[0].why, /action/i, 'the Action is spent');
+  s.encounter.budget.action = 1;
+  s.entities.fighter.cond.stunned = true;
+  assert.match(shakeRows(s, f)[0].why, /can't act/, 'Incapacitated');
+  delete s.entities.fighter.cond.stunned;
+  const r = ok(apply(s, shakeRows(s, f)[0].send, { role: 'dm', userId: 'dm' }));
+  assert.ok(r.events.some((x) => x.type === 'std' && x.action === 'Shake awake'));
+  assert.ok(!s.entities.wizard.cond.unconscious, 'awake');
+  assert.deepEqual(shakeRows(s, f), [], 'nothing left to end: no row');
+});
+test('the shake row is greyed at 10 feet, and not offered for a part with no `shake`, for a foe or for a creature the view holds hidden', () => {
+  const { s } = stung(3), f = s.entities.fighter;
+  assert.match(shakeRows(s, f)[0].why, /turn/, 'not its turn: the engine\'s own words');
+  turnOf(s, 'fighter');
+  assert.match(shakeRows(s, f)[0].why, /out of reach/);
+  for (const fx of s.effects) for (const p of fx.parts) if (p.ends) delete p.ends.shake;
+  assert.deepEqual(shakeRows(s, f), [], 'a part with no shake: no row');
+  const t = stung(1); t.s.entities.wizard.hidden = true;
+  assert.deepEqual(shakeRows(t.s, t.s.entities.fighter), [], 'a creature the client cannot see is never offered');
+  const u = stung(1);
+  u.s.entities.wizard.side = 'foe';
+  assert.deepEqual(shakeRows(u.s, u.s.entities.fighter), [], 'not for a foe');
 });
 
 // ---------- the Leap row (#818) ----------

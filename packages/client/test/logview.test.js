@@ -147,4 +147,5 @@ test('a pile dropped on or taken from is loot, as the gear event is; other objec
 test('the std line says what happened: a level reached is not a thing used', () => {
   assert.equal(L.stdLine('Brenna', 'reached level 2'), 'Brenna reached level 2.');
   assert.equal(L.stdLine('Brenna', 'Dash'), 'Brenna uses Dash.');
+  assert.equal(L.stdLine('Brenna', 'Shake awake'), 'Brenna shakes a creature awake.');
 });

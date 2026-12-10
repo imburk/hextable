@@ -2556,10 +2556,14 @@ export const monsters = [
             half: false,
             onFail: [
               {
-                condition: "incapacitated"
-              },
-              {
-                manual: "The repeat is once, not every turn, and the engine does not roll it. Incapacitated lasts until the end of the target's next turn, when it makes a Constitution save (DC 11); the DM removes Incapacitated then. On a success nothing more happens. On a failure the target is Unconscious for 1 minute instead: the DM applies it; it ends early if the target takes damage or a creature within 5 feet uses an action to wake it."
+                condition: "incapacitated",
+                ends: {
+                  on: "turnEnd",
+                  second: true,
+                  save: "con",
+                  dc: 11,
+                  onFails: [{ condition: "unconscious", ends: { on: "damaged", shake: true, after: "1 minute" } }]
+                }
               }
             ]
           }
@@ -6007,10 +6011,14 @@ export const monsters = [
             half: false,
             onFail: [
               {
-                condition: "incapacitated"
-              },
-              {
-                manual: "The repeat is once, not every turn, and the engine does not roll it. Incapacitated lasts until the end of the target's next turn, when it makes a Constitution save (DC 18); the DM removes Incapacitated then. On a success nothing more happens. On a failure the target is Unconscious for 10 minutes instead: the DM applies it; it ends early if the target takes damage or a creature within 5 feet uses an action to wake it."
+                condition: "incapacitated",
+                ends: {
+                  on: "turnEnd",
+                  second: true,
+                  save: "con",
+                  dc: 18,
+                  onFails: [{ condition: "unconscious", ends: { on: "damaged", shake: true, after: "10 minutes" } }]
+                }
               }
             ]
           }
@@ -7586,10 +7594,14 @@ export const monsters = [
             half: false,
             onFail: [
               {
-                condition: "incapacitated"
-              },
-              {
-                manual: "The repeat is once, not every turn, and the engine does not roll it. Incapacitated lasts until the end of the target's next turn, when it makes a Constitution save (DC 21); the DM removes Incapacitated then. On a success nothing more happens. On a failure the target is Unconscious for 10 minutes instead: the DM applies it; it ends early if the target takes damage or a creature within 5 feet uses an action to wake it."
+                condition: "incapacitated",
+                ends: {
+                  on: "turnEnd",
+                  second: true,
+                  save: "con",
+                  dc: 21,
+                  onFails: [{ condition: "unconscious", ends: { on: "damaged", shake: true, after: "10 minutes" } }]
+                }
               }
             ]
           }
@@ -9380,10 +9392,14 @@ export const monsters = [
             half: false,
             onFail: [
               {
-                condition: "incapacitated"
-              },
-              {
-                manual: "The repeat is once, not every turn, and the engine does not roll it. Incapacitated lasts until the end of the target's next turn, when it makes a Constitution save (DC 14); the DM removes Incapacitated then. On a success nothing more happens. On a failure the target is Unconscious for 1 minute instead: the DM applies it; it ends early if the target takes damage or a creature within 5 feet uses an action to wake it."
+                condition: "incapacitated",
+                ends: {
+                  on: "turnEnd",
+                  second: true,
+                  save: "con",
+                  dc: 14,
+                  onFails: [{ condition: "unconscious", ends: { on: "damaged", shake: true, after: "1 minute" } }]
+                }
               }
             ]
           }

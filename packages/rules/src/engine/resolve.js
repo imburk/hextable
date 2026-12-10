@@ -536,8 +536,18 @@ function upfall(s, t, f, ev) {
 ON.tallyFail = (s, ev, fx, p, t) => {
   if (t.dead) return;
   const steps = structuredClone(p.ends.onFails), floor = s.stack?.length ?? 0, had = fx.parts.length;
-  begin(s, { steps, actor: s.entities[fx.source] ? fx.source : t.id, targets: [t.id], src: { name: fx.name, ...(fx.spell ? { spell: fx.spell, magic: true } : {}), ...(Number.isFinite(p.dc) ? { dc: p.dc } : {}), fx: fx.id } });
-  run(s, ev, KIT, floor);
+  const src = { name: fx.name, ...(fx.spell ? { spell: fx.spell, magic: true } : {}), ...(Number.isFinite(p.dc) ? { dc: p.dc } : {}), fx: fx.id };
+  if (s.entities[fx.source]) {
+    begin(s, { steps, actor: fx.source, targets: [t.id], src });
+    run(s, ev, KIT, floor);
+  } else {
+    // The source is gone from the game (a creature the party did not know of that left, #1615): a frame runs no step without a creature to act (effects.js `exec`), and the target must not be made the source of what its own failure lays
+    // (it would be told as the creature's own, and named in what players are sent). The steps are condition steps only (the linter holds it), so each is laid directly, still by the effect's own source (`f.actor`, a creature that is not there: nobody's giver).
+    const f = { actor: typeof fx.source === 'string' ? fx.source : null, target: t.id, src };
+    // (A step with `ends.on: "turnEnd"` is not made new where the creature has the condition already, as `exec` does for a later action of one lasting effect, effects.js: this runs once, at a failure, not as an action again; `condition` gives
+    // the effect a second part for a condition the creature has, as it does for any holder.)
+    for (const st of steps) condition(s, t, st.condition, ev, f, st);
+  }
   if (p.ends.stays === true) for (const q of fx.parts.slice(had)) q.stays = true;
 };
 // Out of the stone, by any ending (time, Dispel Magic, leaving, expelled): back at the space it went in from, or the nearest unoccupied one, by the

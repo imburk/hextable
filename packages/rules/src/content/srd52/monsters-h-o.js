@@ -1961,13 +1961,12 @@ export const monsters = [
             save: "wis",
             dc: 15,
             onFail: [
-              {
-                manual: "If the target has 20 Hit Points or fewer it has the Unconscious condition for 1 hour, until it takes damage, or until a creature within 5 feet wakes it with an action. Otherwise it takes 18 (4d8) Psychic damage."
-              }
+              { condition: "unconscious", when: ["target.hpAtMost:20"], ends: { on: "damaged", shake: true, after: "1 hour" } },
+              { damage: "4d8", type: "psychic", when: ["target.hpAbove:20"] }
             ]
           }
         ],
-        text: "Bonus Action, Recharge 6. Wisdom save against sleep or psychic damage."
+        text: "Bonus Action, Recharge 6. Wisdom save: a target with 20 Hit Points or fewer falls Unconscious for an hour (damage or a shake wakes it); any other takes psychic damage."
       }
     ],
     tier: "assist",

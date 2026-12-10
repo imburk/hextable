@@ -219,7 +219,7 @@ function viewEventsOf(events, state, viewer) {
         if (cls(ev.id) === 'open') {
           const e = structuredClone(ev);
           delete e.resisted;                             // as above
-          if (e.by !== undefined && cls(e.by) === 'hidden') { delete e.by; delete e.dc; }      // the DC is the hidden creature's own number: two such creatures would be told apart by it (DEBT T332)
+          if (e.by !== undefined && cls(e.by) === 'hidden') { delete e.by; if (told !== true) delete e.dc; }      // the DC is the hidden creature's own number: two such creatures would be told apart by it (DEBT T332). A creature gone from the game is named by `by` too (#1615: durations.js `savedBy`) and reads as hidden, but the player who runs it (a homebrew creature's `src`) is still told its DC
           if (told === false) delete e.dc;
           if (e.src !== undefined && cls(e.src) === 'hidden') delete e.src;
           out.push(e);

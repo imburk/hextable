@@ -365,6 +365,7 @@ function describeStepOf(action, events, before, after) {
     case 'shield': label = ev('shield')?.on === false ? 'Shield away' : 'Shield up'; break;
     // An Unarmed Strike's Grapple and Shove options are named for what they are (docs/specs/grapple-shove.md).
     case 'attack': label = `${who} ${a.option === 'grapple' ? 'grappled' : a.option === 'shove' ? 'shoved' : 'attacked'} ${name(a.target)}`; break;
+    case 'use': label = a.shake !== undefined ? `${who} shook ${name(a.shake)} awake` : `${who} ${ACTS.use}`; break;      // `use` with `shake` (#1614); the creature shaken is named, so players are told only if they know of it
     case 'hitWall': label = `${who} attacked a wall`; break;
     case 'letGo': label = `${who} let go of ${name(a.target)}`; break;
     case 'cast': {
@@ -510,7 +511,7 @@ function describeStepOf(action, events, before, after) {
 
   function finish(label) {
   const a = action;
-  const named = ['actor', 'target', 'entity', ...(a.type === 'pass' || a.type === 'bond' ? ['to'] : []), ...(a.type === 'mount' ? ['mount'] : [])].map((k) => a[k]).filter((id) => typeof id === 'string');      // `pass` names its taker in `to`, `bond` the master
+  const named = ['actor', 'target', 'entity', ...(a.type === 'pass' || a.type === 'bond' ? ['to'] : []), ...(a.type === 'mount' ? ['mount'] : []), ...(a.type === 'use' && a.shake !== undefined ? ['shake'] : [])].map((k) => a[k]).filter((id) => typeof id === 'string');      // `pass` names its taker in `to`, `bond` the master
   // A companion that vanished in this step where the party could see it is one players knew of (view.js, viewEvents).
   const gone = new Set(events.filter((e) => (e.type === 'vanished' || e.type === 'pocketed') && e.seen === true).map((e) => e.id));
   const known = named.every((id) => gone.has(id) || classify(after, id) !== 'hidden');

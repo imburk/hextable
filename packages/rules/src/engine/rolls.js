@@ -570,6 +570,13 @@ function ending(s, step, f, ev, t) {
     ev.push({ type: 'manual', actor: f?.actor ?? t.id, name: f?.src.name ?? t.name, partial: true, text: `${t.name}'s ${step.ends.save?.toUpperCase()} save to end this has no DC entered, so the engine does not roll it. The DM ends it${dmg ? ' (any damage it takes still ends it)' : ''}.` });
     return { told: true, part: { ...guard, ...(dmg ? { ends: { on: 'damaged', ...(step.ends.by !== undefined ? { by: step.ends.by } : {}) }, born: turnKey(s) } : {}) } };
   }
+  // `second` (#1615): the save repeated once at the turn's end needs a DC as a repeated save does. With none the engine does not roll it: the part ends at the turn's end as it would without the save, and the DM is told (once, now) to roll it.
+  if (step.ends.second === true && !Number.isFinite(dc)) {
+    const { after, second, save, onFails, ...rest } = step.ends;
+    const laid = (Array.isArray(onFails) ? onFails : []).map((x) => (typeof x?.condition === 'string' ? conditionName(x.condition) : 'something')).join(' and ');
+    ev.push({ type: 'manual', actor: f?.actor ?? t.id, name: f?.src.name ?? t.name, partial: true, text: `${t.name}'s ${save?.toUpperCase()} save at the end of its next turn has no DC entered, so the engine does not roll it. The DM rolls it then, and on a failure puts ${laid || 'what the entry says'} on it.` });
+    return { told: true, part: { ...guard, ends: rest, born: turnKey(s) } };
+  }
   const { after, ...own } = step.ends;      // `after` is the effect's length (timedKid), not the part's ending
   return { told: false, part: { ...guard, ...(Object.keys(own).length ? { ends: own, dc, born: turnKey(s) } : {}) } };
 }

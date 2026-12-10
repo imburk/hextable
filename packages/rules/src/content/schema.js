@@ -1024,7 +1024,7 @@ function lintSteps(steps, say, seen = { manual: false }, under = false, inMonste
           if (kind !== 'condition') say('`ends.after` is for a condition step');
           else if (!(isDuration(ends.after) && /^\d/.test(ends.after))) say('`ends.after` is a timed duration such as "1 minute", "10 minutes" or "1 hour"');
           else if (!seen.instantOk && !seen.objectOk && !inMonster) say('`ends.after` is for a spell with duration "instant", a step of a map object or a creature\'s action: a spell that lasts times its conditions out already');
-          else if (ends.on !== undefined && ends.on !== 'save') say('`ends.after` stands alone or goes with `on: "save"`');
+          else if (ends.on !== undefined && ends.on !== 'save' && ends.on !== 'damaged') say('`ends.after` stands alone or goes with `on: "save"` or `on: "damaged"` (the Incubus\'s Unconscious "for 1 hour, until it takes damage")');
         }
         if (!(ends?.on === undefined && ends?.after !== undefined) && !['turnStart', 'turnEnd', 'save', 'damaged', 'armour', 'acts'].includes(ends?.on)) say('`ends.on` must be turnStart, turnEnd, save, damaged, armour or acts');
         // `acts` (#1206, Invisibility): it ends when its creature makes an attack roll, deals damage or casts a spell (durations.js `endActs`, called where a Sanctuary ward ends). Only its own part ends, not the other targets' parts of the spell.
@@ -1036,19 +1036,25 @@ function lintSteps(steps, say, seen = { manual: false }, under = false, inMonste
         // `tally: n` (Flesh to Stone, Contagion): the repeated save is counted. n successes end it; n failures stop the saves, and run `onFails` (condition steps) on the creature; `stays: true` leaves what `onFails` put on it
         // when the spell runs its whole time under Concentration. docs/specs/rules-expansion.md, "Build notes: #1081".
         if (ends?.tally !== undefined && !(kind === 'condition' && ends.on === 'save' && ['turnStart', 'turnEnd'].includes(ends.at) && Number.isInteger(ends.tally) && ends.tally >= 2 && ends.tally <= 5 && ends.orDamaged === undefined && seen.eachOk)) say('`ends.tally` is a whole number from 2 to 5, on a condition step in a spell that lasts that ends on a save at a turn boundary (`at`: turnStart or turnEnd), with no `orDamaged`');
+        // `second: true` (#1615, docs/specs/rules-expansion.md, "Build notes: the second save of Sleep"): the ending at a turn's end (`on: "turnEnd"`) is a save repeated once, "at which point it repeats the save. Second Failure: ...".
+        // The condition ends at that turn's end either way; `save` (an ability) is rolled against the spell's save DC or the entry's `ends.dc`, and on a failure `onFails` is laid on the creature as part of the same lasting effect
+        // (durations.js `boundaryRun`, `ON.tallyFail`). The condition steps of `onFails` may carry an ending of their own (Sleep's Unconscious ends on damage and on a shake). `orDamaged` goes with it: damage in the meantime ends the
+        // condition with no second save ("The spell ends on a target if it takes damage").
+        if (ends?.second !== undefined && !(ends.second === true && kind === 'condition' && ends.on === 'turnEnd' && ABILITIES.includes(ends.save) && ends.at === undefined && ends.tally === undefined && ends.of === undefined && Array.isArray(ends.onFails))) say('`ends.second` is true, on a condition step that ends `on: "turnEnd"`, with `save` (an ability) and `onFails`, and no `at`, `of` or `tally`');
         if (ends?.onFails !== undefined) {
-          const fails = Array.isArray(ends.onFails) ? ends.onFails : [];
-          if (!(ends.tally !== undefined && fails.length >= 1 && fails.length <= 2 && fails.every((x) => x && typeof x === 'object' && STEPS.find((k) => k in x) === 'condition' && x.ends === undefined && x.when === undefined && Object.keys(x).every((k) => k === 'condition')))) say('`ends.onFails` goes with `tally`, and lists one or two condition steps with nothing but the condition (it is put on when the failures reach the tally)');
+          const fails = Array.isArray(ends.onFails) ? ends.onFails : [], second = ends.second === true;
+          const own = (x) => x && typeof x === 'object' && STEPS.find((k) => k in x) === 'condition' && x.when === undefined && x.whileCond === undefined;
+          if (!((ends.tally !== undefined || second) && fails.length >= 1 && fails.length <= 2 && fails.every((x) => own(x) && (second ? Object.keys(x).every((k) => k === 'condition' || k === 'ends') && (x.ends === undefined || (typeof x.ends === 'object' && x.ends !== null && x.ends.second === undefined && x.ends.tally === undefined && x.ends.on !== 'turnStart' && x.ends.on !== 'save')) : x.ends === undefined && Object.keys(x).every((k) => k === 'condition'))))) say('`ends.onFails` goes with `tally` or `second`, and lists one or two condition steps (with `tally` nothing but the condition; with `second` an ending of its own is allowed, `on: "damaged"` or `after`): it is put on when the failures reach the tally, or when the second save fails');
           else lintSteps(fails, say, { manual: false, eachOk: true }, false, inMonster);
         }
-        if (ends?.stays !== undefined && !(ends.stays === true && ends.onFails !== undefined)) say('`ends.stays` is true, with `onFails`');
+        if (ends?.stays !== undefined && !(ends.stays === true && ends.onFails !== undefined && ends.tally !== undefined)) say('`ends.stays` is true, with `onFails` and `tally`');
         // `by: 'source'` on `damaged`: only damage from the source or its allies ends it (Charm Monster).
         if (ends?.by !== undefined && !(ends.by === 'source' && ends.on === 'damaged')) say('`ends.by` is "source", on an ending `on: "damaged"`');
         // `whole: true` on `damaged`: damage that ends this part ends the whole lasting effect (Animal Friendship).
         if (ends?.whole !== undefined && !(ends.whole === true && ends.on === 'damaged')) say('`ends.whole` is true, on an ending `on: "damaged"`');
         if (ends?.of !== undefined && !['target', 'source', 'caster'].includes(ends.of)) say('`ends.of` must be target, source or caster');
         // `orDamaged: true`: it also ends when its creature takes any damage (Knock Out: a repeated save, or damage).
-        if (ends?.orDamaged !== undefined && !(ends.orDamaged === true && ends.on === 'save')) say('`ends.orDamaged` is true, on an ending on a save');
+        if (ends?.orDamaged !== undefined && !(ends.orDamaged === true && (ends.on === 'save' || (ends.on === 'turnEnd' && ends.second === true)))) say('`ends.orDamaged` is true, on an ending on a save (or on a `second` save at the end of a turn)');
         // `shake: true` (#1612, docs/specs/rules-expansion.md, "Build notes: shaking a creature awake"): the part also ends when another creature within 5 feet takes an action to shake its creature awake (engine/features.js `use` with `shake`),
         // as it ends on damage. On a condition step that ends on damage (Hypnotic Pattern's Charmed, Eyebite's Unconscious, the Pseudodragon's) or at the end of its creature's turn (Sleep's Incapacitated: the spell ends on the target).
         if (ends?.shake !== undefined && !(ends.shake === true && kind === 'condition' && (ends.on === 'damaged' || ends.on === 'turnEnd'))) say('`ends.shake` is true, on a condition step whose ending is `on: "damaged"` or `on: "turnEnd"`');
@@ -4360,7 +4366,7 @@ const SHAPES = {
   modifier: { what: 'a modifier', keys: ['on', 'op', 'value', 'types', 'scope', 'against', 'uses', 'once', 'onFail', 'cost', 'except', 'stack', 'spell', 'from', 'magic', 'when', 'atLeast', 'fades', 'inZone', 'opposite', 'within', 'hover'] },
   value: { what: 'a modifier value', keys: [...AMOUNT_KEYS, 'rolled', 'base', 'ability', 'speed'] },
   scope: { what: 'a scope', keys: ['skill', 'ability', 'condition', 'tool', 'sense', 'surface', 'find'] },
-  ends: { what: 'an ending', keys: ['on', 'after', 'of', 'by', 'save', 'at', 'dc', 'orDamaged', 'keeps', 'whole', 'tally', 'onFails', 'stays', 'shake'] },
+  ends: { what: 'an ending', keys: ['on', 'after', 'of', 'by', 'save', 'at', 'dc', 'orDamaged', 'keeps', 'whole', 'tally', 'onFails', 'stays', 'shake', 'second'] },
   again: { what: 'a spell\'s later action', keys: ['time', 'aim', 'open', 'move', 'moves', 'turn', 'shift', 'unsaved', 'bolts', 'target', 'range', 'effects', 'higher', 'ends', 'other'] },
   other: { what: 'a spell\'s second later action', keys: ['target', 'range', 'effects', 'higher'] },
   higher: { what: 'casting higher', keys: ['level', 'targets', 'slot', 'range', 'duration'] },
@@ -4936,7 +4942,7 @@ const HOMEBREW_TYPES_BASE = ({
   modifier: { on: 's', op: 's', value: 'i|s|o', types: 's[]', scope: 'o', against: 's', uses: 'i', once: 's', onFail: 'b', cost: 's', except: 's', stack: 'b', spell: 's', from: 's[]', magic: 'b', when: 's[]', atLeast: 'i', fades: 's', inZone: 'b', opposite: 'b', within: 'i', hover: 'b' },
   value: { perLevel: 'i', column: 's', mod: 's', min: 'i', die: 's', byLevel: 'o', prof: 'i', base: 'i', ability: 's', speed: 'i' },
   scope: { skill: 's', ability: 's', condition: 's', tool: 's', sense: 's', surface: 's', find: 'b' },
-  ends: { on: 's', after: 's', of: 's', by: 's', save: 's', at: 's', dc: 'i', orDamaged: 'b', keeps: 'b', whole: 'b', tally: 'i', onFails: 'a', stays: 'b', shake: 'b' },
+  ends: { on: 's', after: 's', of: 's', by: 's', save: 's', at: 's', dc: 'i', orDamaged: 'b', keeps: 'b', whole: 'b', tally: 'i', onFails: 'a', stays: 'b', shake: 'b', second: 'b' },
   higher: { level: 'o', targets: 'o', slot: 'o', range: 'o', duration: 'o' },
   again: { time: 's', aim: 's', open: 'b', move: 'i', moves: 'b', turn: 'b', shift: 'b', unsaved: 'b', bolts: 'b', target: 'o', range: 'i|s', effects: 'a', higher: 'o', ends: 'b', other: 'o' },
   other: { target: 'o', range: 'i|s', effects: 'a', higher: 'o' },

@@ -337,6 +337,27 @@ test("a lasting condition's repeated save, and a target of the party: no DC to a
   assert.equal(sees(viewEvents(tl, s, PAT), `"dc":${dc}`), true);
 });
 
+// #1615: a source that is gone from the game is named by its saves all the same (durations.js `savedBy`), and a creature gone reads as one the party does not know of: its `by` is never sent, and the DC only to the player who runs it.
+test("Hold Person by a homebrew creature that is gone before the repeated save: the engine names it, the runner is told the DC with no `by`, another player neither", () => {
+  const s = fight(true);
+  turnTo(s, "wizard");
+  const cast1 = ok(apply(s, { type: "cast", actor: "wizard", spell: "hold-person", slot: 2, target: "fighter" }, PAT));
+  const dc = dcsIn(cast1.events)[0];
+  assert.ok(Number.isInteger(dc), "the cast's own save has a DC");
+  s.encounter.order = s.encounter.order.filter((o) => o.id !== "wizard"); s.encounter.turn = s.encounter.order.findIndex((o) => o.id === "m2");
+  delete s.entities.wizard;
+  passTo(s, "fighter");
+  const end = ok(apply(s, { type: "endTurn", actor: "fighter" }, BOP));
+  const again = end.events.filter((e) => e.type === "save" && e.id === "fighter");
+  assert.ok(again.length > 0 && again.every((e) => e.by === "wizard" && e.dc === dc), "the engine's event names the gone caster: " + JSON.stringify(again));
+  const seen = (v) => viewEvents(structuredClone(end.events), s, v).filter((e) => e.type === "save" && e.id === "fighter");
+  assert.ok(seen(PAT).length > 0 && seen(PAT).every((e) => e.dc === dc && e.by === undefined), "its runner: the DC, no `by`: " + JSON.stringify(seen(PAT)));
+  assert.ok(seen(BOP).length > 0 && seen(BOP).every((e) => e.dc === undefined && e.by === undefined), "another player: neither: " + JSON.stringify(seen(BOP)));
+  const tl = record(s);
+  assert.equal(sees(viewEvents(tl, s, BOP), `"dc":${dc}`), false, "in the record");
+  assert.equal(sees(viewEvents(tl, s, PAT), `"dc":${dc}`), true);
+});
+
 test("an SRD creature's cast and lasting effect keep showing their DC to the party, as before", () => {
   const s = fight(false);
   turnTo(s, "wizard");
