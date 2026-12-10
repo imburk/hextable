@@ -62,6 +62,7 @@ test("a monster whose block counts Mage Armor: casting it changes nothing, whoev
   for (const m of ["mage", "archmage"]) {
     const { s, ids: [id] } = table([m]);
     const e = s.entities[id], ac = CONTENT.monsters[m].ac;
+    e.reactions = { counterspell: "never" };      // the Archmage's Counterspell starts at spells of level 1 or higher (#1594) and would counter the wizard's Mage Armor; this test is about Mage Armor
     assert.equal(acOf(s, e), ac);
     for (const caster of [id, "wizard"]) {
       const r = ok(armor(s, caster, id));

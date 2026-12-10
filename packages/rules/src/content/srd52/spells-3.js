@@ -109,7 +109,7 @@ export const spells3 = [
     effects: [{"save": "con", "onFail": [{"counter": "spell"}]}],
     roll: "save:con",
     tier: "auto", checked: true,
-    text: "A Reaction when a creature within 60 feet casts a spell with Verbal, Somatic or Material components: it makes a Constitution save or the spell fizzles, wasting its action and (if a slot was used) not spending the slot. Cast by standing instruction (never, always, or ask its player) against a spell the engine casts; spells the DM casts by hand, and reaction spells, are the DM's to counter.",
+    text: "A Reaction when a creature within 60 feet casts a spell with Verbal, Somatic or Material components: it makes a Constitution save or the spell fizzles, wasting its action and (if a slot was used) not spending the slot. Cast by standing instruction (never, spells of level 1 or higher, always, or ask its player) against a spell the engine casts; spells the DM casts by hand, and reaction spells, are the DM's to counter.",
   },
   {
     id: "create-food-and-water", name: "Create Food and Water", source: "SRD 5.2.1",

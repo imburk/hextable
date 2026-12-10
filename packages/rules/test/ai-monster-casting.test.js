@@ -1,7 +1,7 @@
 // The monster AI casts from a stat block (DEBT M6, stage 3; issue #1534; docs/specs/ai-casting.md, "Build notes: M6 stage 3"). Cliff Keep's Warden is the
 // SRD Archmage: its Spellcasting lines are features with `freeCast` (stage 1, engine/sheets.js `blockCasts`), and the casting AI (`casterStep`, AC1)
 // now weighs them against what its actions are worth: at will for nothing, a line a day for one of its uses, spent only as AC1 spends a slot (twice
-// the best free option, and a hard fight or two foes caught). Shield from Protective Magic starts at `miss`; Counterspell stays `never`.
+// the best free option, and a hard fight or two foes caught). Shield from Protective Magic starts at `miss`; Counterspell starts at `leveled` (#1594).
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { aiStep, aiCastable } from "../src/ai.js";
@@ -125,11 +125,11 @@ for (const grid of GRIDS) {
     assert.ok(sent > 0, "the monsters cast");
   });
 
-  test(`${grid}: Shield from Protective Magic: by default only on a hit it turns into a miss, for a use; Counterspell stays the DM's to set`, () => {
+  test(`${grid}: Shield from Protective Magic: by default only on a hit it turns into a miss, for a use; Counterspell starts at spells of level 1 or higher (#1594)`, () => {
     const { s, id } = field(grid, "archmage", [{ q: 1, r: 2 }]);
     const e = s.entities[id], r = reactionsOf(e);
     assert.equal(instruction(e, r.find((x) => x.id === "shield")), "miss");
-    assert.equal(instruction(e, r.find((x) => x.id === "counterspell")), "never");
+    assert.equal(instruction(e, r.find((x) => x.id === "counterspell")), "leveled");
     // A hero who knows Shield keeps the old defaults (a slot is spent: `never`, and `ask` for one a player runs).
     const tavin = s.entities.wizard, hers = reactionsOf(tavin).find((x) => x.id === "shield");
     if (hers) assert.equal(hers.dflt, "never");

@@ -527,7 +527,7 @@ Material components has them"). The AI choosing to cast (stage 3) and the DM scr
 - **What the engine cannot do stays the DM's.** Mage Armor ("included in AC") cast on a monster is a `manual` event and changes nothing (rolls.js: a
   creature with no worked-out base AC). A spell longer than a turn is refused in a fight (DEBT M13). The Reaction spells start at `never`: the DM
   sets the Warden's instruction for Shield and Counterspell (`reactions`), as for any creature, until stage 3 lets the AI choose. (Since stage 3, #1534,
-  Shield starts at `miss`; Counterspell is still `never`: "Build notes: M6 stage 3".)
+  Shield starts at `miss`; Counterspell was still `never` until #1594 made it "spells of level 1 or higher": "Build notes: M6 stage 3" and "Build notes: Counterspell by level".)
 
 ### Build notes (#1519)
 
@@ -577,9 +577,9 @@ slots; what was settled in building follows. None of it changes a decision for a
   cast from (it plays on from its actions).
 - **Reactions.** A Reaction spell a pack monster holds only through a line of its stat block (the Archmage's Protective Magic) starts at `miss` when it
   adds to Armor Class (Shield: a use is spent only on a hit it turns into a miss, and on a Magic Missile aimed at it, which Shield blocks), as Parry
-  does; anything else (Counterspell) stays `never`, the DM's to set (`reactions.js`, `reactionsOf`). `always` would spend the pool of three that
-  Counterspell shares with Shield on the first cantrip cast within 60 feet, and no instruction says "a spell of level 1 or more" (T295 (2)). A hero's
-  defaults are unchanged.
+  does; its Counterspell stayed `never`, the DM's to set (`reactions.js`, `reactionsOf`), because `always` would spend the pool of three that
+  Counterspell shares with Shield on the first cantrip cast within 60 feet and no instruction said "a spell of level 1 or more" (T295 (2)). #1594 added that
+  instruction, and Counterspell now starts there ("Build notes: Counterspell by level" below). A hero's defaults are unchanged.
 - **Misty Step is not cast** (T295 (1)): a monster with a melee part in its Multiattack walks to melee before it (`closeIn`), so a Bonus Action teleport
   out of reach would be walked back at once; AC1's order of a turn does not allow it cleanly. Built in #1545 ("Build notes: keeping distance" below).
 - **What stays the DM's** is what stays the DM's for a hero (Decision 8, "What stays the DM's"): the Archmage's Fly, Invisibility, Mind Blank, Mage Armor,
@@ -591,7 +591,7 @@ slots; what was settled in building follows. None of it changes a decision for a
   the Lich's at-will Fireball and no Fireball at one, the spent Warden as one with no Spellcasting, a fight played on every side with nothing refused,
   Shield on a hit it turns and not on one it cannot); `ai-casting.test.js` (the list, 30 and 4); `twin-monster-cast.test.js`.
 - **The lead's rulings (V084).** (1) A use a day is spent by AC1's slot rule, twice the best free option (an Archmage casts Cone of Cold at four foes, not
-  at three); it is not weighed at less than a slot. (2) Counterspell held through a stat block's line stays `never` by default; the DM sets it.
+  at three); it is not weighed at less than a slot. (2) Counterspell held through a stat block's line stays `never` by default; the DM sets it. (Changed by #1594: it starts at "spells of level 1 or higher".)
 - **`dragons.test.js`** spends the adult red dragon's Spellcasting uses before its turn: with the party bunched together it now casts its Fireball, and
   the test checks its three Rends.
 
@@ -628,3 +628,19 @@ A monster the AI plays from its actions keeps its distance with a Bonus Action t
   on makes it land elsewhere, which players are sent (`todo`, "leak: #1546 (T305 (1))"). `ai-keep-distance.test.js` (both grids): the Warden beside a fighter casts Misty Step first, ends out of reach and makes four ranged Arcane Bursts, with no
   move and no Opportunity Attack; the last use; no use left, a melee-only part and a foe not in reach each play as with no Misty Step; the same choice on a copy; a fight
   played on every side with nothing refused. `ai-monster-casting.test.js`, `ai-casting*.test.js`, the replays and `dragons.test.js` pass unchanged.
+
+## Build notes: Counterspell by level (#1594)
+
+DEBT T295 (2), left by #1534: the Archmage's Protective Magic shares a pool of three between Counterspell and Shield, and its Counterspell was `never`, so a Warden never countered a spell on its own.
+
+- **A fifth standing instruction, `leveled`** ("Spells of level 1 or higher", `WHEN.leveled` in `reactions.js`). It is taken as `always` is, but only against a spell whose own level is 1 or higher (the
+  level of the spell, not of the slot it is cast with); a cantrip passes, and the Reaction and the use are kept. It is offered only for a Reaction spell whose trigger is a cast
+  (`reaction.on === 'cast'`: Counterspell), after `never` and before `always`; Shield, Hellish Rebuke and every other reaction keep the options they had. `reactAgainst` (engine/resolve.js) reads it and is
+  told the spell being cast by `counterWindow`; with no spell named it is not taken. The choice is not new state: it is a value of `e.reactions` as any other, so an instruction saved before is read as it was
+  (`instruction` reads a value the reaction does not offer as the default).
+- **The default.** The pack's `cast` groups have no key for a default, and the vocabulary is closed, so the data cannot say it. The default is therefore the monster's: a Reaction spell a pack monster holds only
+  through a line of its stat block (`byBlock` in `reactionsOf`, as Shield's `miss` is) starts at `leveled` when it is set off by a cast. That is the Archmage today (the Mage's and the Lich's Protective Magic are still text for the DM, with no `cast` block, T331). A hero's default is unchanged: `never` for the DM's, `ask` for one a player runs.
+- **Client.** The reaction sheet builds its select from the reaction's `options` and `WHEN`, so the new words ("Spells of level 1 or higher") come with `WHEN`; `reactionsheet.js` needed no change.
+- **Texts.** Counterspell's `text` and the Archmage's Protective Magic text list the options.
+- **Tests.** `counterspell-leveled.test.js` (both grids): the Archmage counters Magic Missile and not Fire Bolt by default, `always` counters both, `never` neither; not offered for Shield, Hellish Rebuke, the
+  Opportunity Attack; a hero's defaults and an old saved instruction read as before; a creature that knows Counterspell and is set to `leveled`.
