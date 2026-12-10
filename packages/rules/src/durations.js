@@ -426,7 +426,7 @@ function boundaryRun(s, ev, e, kit, when) {
       if (p.ends.on === when && whose(s, fx, p) === e.id && !(when === 'turnEnd' && thisTurn(s, p.born))) endPart(s, ev, fx, p);
       else if (p.ends.on === 'save' && p.ends.at === when && p.target === e.id && !p.tally?.done) {
         const { used, ...sv } = kit.savingThrow(s, e, p.ends.save, p.dc, null, null, null, null, ev, p.cond ? [p.cond] : null, fx.spell ? true : undefined);      // a spell's repeated save is magical; another's source is not known
-        const saved = { type: 'save', id: e.id, abil: p.ends.save, dc: p.dc, ...sv, against: fx.name, ...srcOf(s, fx.source, fx.id) };
+        const saved = { type: 'save', id: e.id, abil: p.ends.save, dc: p.dc, ...sv, against: fx.name, ...(s.entities[fx.source] ? { by: fx.source } : {}), ...srcOf(s, fx.source, fx.id) };
         ev.push(saved);
         useUp(s, ev, used ?? []);
         kit.resistFailure?.(s, e, sv, { matters: true }, ev, saved);          // Legendary Resistance: keeping what holds it is what it would lose (engine/rolls.js)
@@ -468,7 +468,7 @@ export function damaged(s, ev, t, by = null, kit = null) {
       if ((p.ends.on === 'damaged' || p.ends.orDamaged) && (p.ends.by !== 'source' || (by !== null && side(by) !== undefined && side(by) === side(fx.source)))) { if (p.ends.whole === true) { endEffect(s, ev, fx, 'a creature it held took damage'); break; } endPart(s, ev, fx, p); }
       else if (p.ends.on === 'save' && p.ends.at === 'damaged' && kit && !t.dead) {
         const { used, ...sv } = kit.savingThrow(s, t, p.ends.save, p.dc, null, null, null, null, ev, p.cond ? [p.cond] : null, fx.spell ? true : undefined);
-        const saved = { type: 'save', id: t.id, abil: p.ends.save, dc: p.dc, ...sv, against: fx.name, ...srcOf(s, fx.source, fx.id) };
+        const saved = { type: 'save', id: t.id, abil: p.ends.save, dc: p.dc, ...sv, against: fx.name, ...(s.entities[fx.source] ? { by: fx.source } : {}), ...srcOf(s, fx.source, fx.id) };
         ev.push(saved);
         useUp(s, ev, used ?? []);
         kit.resistFailure?.(s, t, sv, { matters: true }, ev, saved);

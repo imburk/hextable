@@ -219,11 +219,11 @@ function viewEventsOf(events, state, viewer) {
         if (cls(ev.id) === 'open') {
           const e = structuredClone(ev);
           delete e.resisted;                             // as above
-          if (e.by !== undefined && cls(e.by) === 'hidden') delete e.by;
+          if (e.by !== undefined && cls(e.by) === 'hidden') { delete e.by; delete e.dc; }      // the DC is the hidden creature's own number: two such creatures would be told apart by it (DEBT T332)
           if (told === false) delete e.dc;
           if (e.src !== undefined && cls(e.src) === 'hidden') delete e.src;
           out.push(e);
-        } else out.push(pick(ev, ['type', 'id', 'abil', 'success', ...((told ?? casterOpen) ? ['dc'] : [])]));
+        } else out.push(pick(ev, ['type', 'id', 'abil', 'success', ...((told ?? (casterOpen && !(ev.by !== undefined && cls(ev.by) === 'hidden'))) ? ['dc'] : [])]));
         break;
       }
       case 'reaction':                                 // a creature took a Reaction: who, what, and against whom, as anyone watching would see

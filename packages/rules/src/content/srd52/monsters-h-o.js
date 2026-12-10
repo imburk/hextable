@@ -3071,7 +3071,12 @@ export const monsters = [
         id: "protective-magic",
         name: "Protective Magic",
         modifiers: [],
-        text: "Reaction: casts Counterspell or Shield in response to the trigger. The DM applies this."
+        cast: {
+          ability: "int",
+          dc: 20,
+          groups: [{ spells: ["counterspell", "shield"], atWill: true }]
+        },
+        text: "Reaction, no limit on uses: casts Counterspell or Shield when that spell's trigger happens, with its Spellcasting ability. Taken by its standing instruction for each spell, as a hero's Reaction spells are. Its Shield starts at \"only if it turns the hit into a miss\" and its Counterspell at \"spells of level 1 or higher\"; the DM may set either to never, always or ask."
       }
     ],
     actions: [
@@ -3430,7 +3435,12 @@ export const monsters = [
         id: "protective-magic",
         name: "Protective Magic",
         modifiers: [],
-        text: "Reaction, 3 a day: casts Counterspell or Shield in response to the trigger. The DM applies this."
+        cast: {
+          ability: "int",
+          dc: 14,
+          groups: [{ spells: ["counterspell", "shield"], day: 3 }]
+        },
+        text: "Reaction, 3 a day between them: casts Counterspell or Shield when that spell's trigger happens, with its Spellcasting ability. Taken by its standing instruction for each spell, as a hero's Reaction spells are. Its Shield starts at \"only if it turns the hit into a miss\" and its Counterspell at \"spells of level 1 or higher\", so a cantrip does not spend one of the three uses; the DM may set either to never, always or ask."
       }
     ],
     actions: [

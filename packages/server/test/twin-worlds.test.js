@@ -7292,3 +7292,46 @@ for (const [state, dice] of [["alive", "1d5000"], ["alive", "9999d6"], ["alive",
     assert.ok(!/1d5000|9999d6|1d0|5,000 sides|9,999 dice/.test(told), "nor anything of the record's dice");
   });
 }
+
+// ---- a hidden caster's save spell on a party creature (#1597, DEBT T332) ----
+// The DC of a save is the caster's own spell save DC. The save of a party creature is sent with it, but not when the creature it is the DC of is one the party does not know of: two such casters, one the
+// better, would be told apart by it. The DM casts Sacred Flame (a Dexterity save) from a creature in the dark that the party does not know of, at the party's wizard, who fails it whatever is rolled.
+// Hidden world: a caster with Wisdom 16 (DC 13); plain world: one with Wisdom 8 (DC 9) in the same place and under the same name, or (dead, gone) nobody. The save is the same roll and the same failure in both,
+// and only its DC differs. Without the `by` guard of `view-events.js` `save` the alive case fails on the save's `dc` (DEBT T333: the save step of `effects.js` names its caster in `by`).
+for (const who of ["alive", "dead", "gone"]) {
+  test(`a save a hidden caster makes a party creature roll (${who}): its DC is not sent, the same bytes whoever the caster is`, () => {
+    const caster = (wis) => (w) => {
+      w.must({ type: "spawn", monster: "goblin-warrior", at: { q: 5, r: 0 }, name: "Ghost" });
+      const g = byName(w, "Ghost");
+      Object.assign(g, { spells: ["sacred-flame"], level: 5, castAbil: "wis", slots: {}, slotsMax: {}, abil: { ...g.abil, wis }, hp: 500, maxHp: 500 });
+      if (who === "dead") Object.assign(g, { dead: true, hp: 0 });
+      if (who === "gone") delete w.state.entities[g.id];
+    };
+    const res = twin({
+      players: ["Pat"],
+      setup(w) {
+        const s = w.state;
+        for (const id of Object.keys(s.entities)) if (s.entities[id].side !== "party") delete s.entities[id];
+        for (const k of Object.keys(s.map.levels[0].tiles)) s.map.levels[0].tiles[k] = { t: "grass" };
+        w.must({ type: "setting", key: "autoEngage", value: false });
+        w.must({ type: "setting", key: "sight", value: "light" }); s.map.levels[0].light = "dark";      // not the rooms rule: in the dark the party makes out no creature far off (a DM-hidden creature that casts is shown)
+        for (const [id, q, r] of [["wizard", -2, 0], ["fighter", -8, 0], ["rogue", -8, 1], ["cleric", -8, 2]]) { w.must({ type: "place", actor: id, to: { q, r } }); Object.assign(s.entities[id], { owner: w.ids.Pat, ownerName: "Pat" }); }
+        Object.assign(s.entities.wizard, { hp: 500, maxHp: 500, saveBonus: { dex: -100 } });
+      },
+      steps: [
+        { by: "dm", act: { type: "startEncounter", center: { q: 1, r: 0 }, radius: 8 } },
+        (w) => { const g = byName(w, "Ghost"); if (g && !g.dead) turnOf(w, g.id); },
+        { by: "dm", allowError: true, act: (w) => ({ type: "cast", actor: byName(w, "Ghost")?.id ?? "nobody", spell: "sacred-flame", target: "wizard" }) },
+      ],
+    }, who === "alive" ? { hide: caster(16), plain: caster(8), at: 0 } : { hide: caster(16), plain: burn, at: 0 });
+    const saves = (raw) => raw.flatMap((m) => m.events ?? []).filter((e) => e.type === "save" && e.id === "wizard");
+    const dm = saves(res.hidden.raw.dm), pat = saves(res.hidden.raw.Pat);
+    const g = byName(res.hidden.w, "Ghost");
+    if (who !== "alive") { assert.ok(!g || g.dead, "the hidden case: nobody casts"); assert.equal(dm.length, 0, "no save was rolled"); return; }
+    assert.ok(unknown(res.hidden.w.state, g), "the party does not know of the caster");
+    assert.equal(dm.length, 1, "the save was rolled");
+    assert.equal(typeof dm[0].dc, "number", "the DM is told its DC");
+    assert.equal(pat.length, 1, "Pat is told of the save");
+    assert.ok(!("dc" in pat[0]), "without the DC");
+  });
+}
