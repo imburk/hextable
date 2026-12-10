@@ -283,3 +283,53 @@ test("a Magic Circle of a caster the party does not know of is not sent (the eng
   assert.equal(known.effects.length, 1);
   assert.deepEqual(zones(known), [], "the caster hidden again: no circle");
 });
+
+// ---- DEBT T342 (#1603): the DC a part of a lasting effect carries is its caster's own number ----
+// An effect on a party creature is sent with its parts whole, numbers and all. A DC in one of them (`dc`, `cdc`, `noCast.dc`, `ward.dc`, `ends.dc`) is the spell save DC of the creature that laid the effect: where that
+// is a creature the party does not know of it is left out, so that two such casters, one the better, are not told apart by it. The DM's view keeps it, and so does a DC no creature owns (a map object's, a glyph's).
+const dcParts = () => [
+  { target: "wizard", cond: "poisoned", cureSave: "con", cdc: 16, ends: { on: "save", save: "con", at: "turnEnd", dc: 15 }, dc: 15 },
+  { target: "wizard", noCast: { save: "int", dc: 15, days: 30, next: 99 } },
+  { target: "wizard", ward: { save: "wis", dc: 15 } },
+];
+const dcsIn = (fx) => JSON.stringify(fx.parts).match(/"c?dc":\d+/g) ?? [];
+function laid(by, extra = {}) {
+  const s = table({ fight: false, casters: { mage: { at: at(1, 2) } } });
+  s.effects = [{ id: "e1", name: "Contagion", spell: "contagion", source: by, conc: false, lasts: "7 days", until: null, ...extra, parts: dcParts() }];
+  return s;
+}
+test("T342: a part's DCs are left out when the effect's caster is a creature the party does not know of, and kept for the DM", () => {
+  const s = laid("mage", { dcBy: "mage" });      // as one effect: its own parts hold a bar on casting, whose caster is `dcBy`
+  ok(apply(s, { type: "reveal", actor: "mage", hidden: true }, DM));
+  const sent = view(s, PAT).effects;
+  assert.equal(sent.length, 1);
+  assert.deepEqual(dcsIn(sent[0]), [], json(sent[0].parts));
+  assert.deepEqual(sent[0].parts[0].ends, { on: "save", save: "con", at: "turnEnd" }, "the rest of the part is as it was");
+  assert.equal(sent[0].parts[1].noCast.save, "int");
+  assert.equal(dcsIn(view(s, DM).effects[0]).length, 5, "the DM keeps them");
+  assert.equal(dcsIn(s.effects[0]).length, 5, "and the state itself is not touched");
+});
+test("T342: a creature that is gone from the game is one the party does not know of", () => {
+  const s = laid("nobody", { dcBy: "nobody" });
+  assert.deepEqual(dcsIn(view(s, PAT).effects[0]), []);
+});
+test("T342: the DCs of an effect of a creature the party knows of, of a party creature, and of a map object are sent", () => {
+  const known = laid("mage");
+  assert.equal(dcsIn(view(known, PAT).effects[0]).length, 5, "a caster the party sees");
+  assert.equal(dcsIn(view(laid("cleric"), PAT).effects[0]).length, 5, "a party creature's own");
+  const s = laid("mage", { byObject: "o1" });
+  ok(apply(s, { type: "reveal", actor: "mage", hidden: true }, DM));
+  assert.equal(dcsIn(view(s, PAT).effects[0]).length, 5, "what a map object put on a creature");
+  const none = laid(null);
+  assert.equal(dcsIn(view(none, PAT).effects[0]).length, 5, "no creature named");
+});
+test("T342: a bar on casting is the DC of the caster kept in `dcBy`, not of the barred creature that owns the effect", () => {
+  const s = laid("wizard", { dcBy: "mage" });
+  ok(apply(s, { type: "reveal", actor: "mage", hidden: true }, DM));
+  const sent = view(s, PAT).effects[0];
+  assert.equal(sent.parts[1].noCast.dc, undefined, "the bar's DC is the hidden caster's");
+  assert.ok(!("dcBy" in sent), "and the caster is not named");
+  assert.equal(sent.parts[0].dc, 15, "the other parts of an effect owned by the party creature are its own");
+  s.effects[0].dcBy = "cleric";
+  assert.equal(view(s, PAT).effects[0].parts[1].noCast.dc, 15, "a caster the party knows of");
+});

@@ -1352,7 +1352,7 @@ function againSpell(s, a, ctx, ev) {
   if (invalid.length) {
     const first = steps[0], asSave = first && 'save' in first && !first.half && !(first.onSuccess ?? []).length;
     for (const t of invalid) {
-      if (asSave) ev.push({ type: 'save', id: t.id, abil: first.save, dc: first.dc ?? st.dc, success: true, invalid: true });
+      if (asSave) ev.push({ type: 'save', id: t.id, abil: first.save, dc: first.dc ?? st.dc, success: true, invalid: true, by: e.id });
       else ev.push({ type: 'note', id: t.id, text: `${sp.name} does nothing to ${t.name}.` });
     }
   }
@@ -2056,7 +2056,7 @@ function castSpell(s, a, ctx, ev, item) {
     if (invalid.length) {
       const first = steps[0], asSave = first && 'save' in first && !first.half && !(first.onSuccess ?? []).length;
       for (const t of new Set(invalid)) {
-        if (asSave && !warded.has(t)) ev.push({ type: 'save', id: t.id, abil: first.save, dc: first.dc ?? st.dc, success: true, invalid: true });
+        if (asSave && !warded.has(t)) ev.push({ type: 'save', id: t.id, abil: first.save, dc: first.dc ?? st.dc, success: true, invalid: true, by: e.id });
         else ev.push({ type: 'note', id: t.id, text: `${sp.name} does nothing to ${t.name}.` });
       }
     }

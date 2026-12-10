@@ -710,5 +710,28 @@
     ],
     "smoke": [],
     "why": "objects.test.js pins where a creature stands after a pit's fall (missed by preflight on #1555; the branch shards caught it)"
+  },
+  {
+    "when": [
+      "packages/rules/src/content/srd52/monsters-h-o.js"
+    ],
+    "tests": [
+      "packages/rules/test/mage-armor-monster.test.js"
+    ],
+    "smoke": [],
+    "why": "it casts Mage Armor at a Mage, which may counter it: a change to the Mage's spells or to what it casts breaks it (missed by preflight on #1598; the branch shards caught it)"
+  },
+  {
+    "when": [
+      "packages/rules/src/engine/resolve.js",
+      "packages/rules/src/effects.js",
+      "packages/rules/src/durations.js"
+    ],
+    "tests": [
+      "packages/rules/test/travel-places.test.js",
+      "packages/server/test/twin-rune-dealer.test.js"
+    ],
+    "smoke": [],
+    "why": "travel-places.test.js checks every field of the state that names a creature (#1597); twin-rune-dealer.test.js needs a glyph's save to keep its DC, which is the object's and no creature's (#1597). Both were missed by preflight on #1601; the branch shards caught them"
   }
 ]

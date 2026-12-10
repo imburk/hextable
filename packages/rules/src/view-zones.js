@@ -11,6 +11,15 @@ import { classify, hiddenIds, scrub } from './view-seen.js';
 import { shownMap } from './view-map.js';
 
 export { WHY_PLAIN, seenOn, viewEffects, viewZones, zoneAliases, zoneLevel };
+
+// The Difficulty Class a part carries as its own: `dc` (a repeated save's), `cdc` (a cure's), `noCast.dc`, `ward.dc`, `ends.dc` and any other `dc` or `cdc` inside it (DEBT T342).
+const dropDc = (o) => {
+  if (!o || typeof o !== 'object') return;
+  for (const k of Object.keys(o)) { if (k === 'dc' || k === 'cdc') delete o[k]; else dropDc(o[k]); }
+};
+// Whose number a part's DC is: the spell save DC of the creature that laid the effect (`source`; for a bar on casting, which is owned by the barred creature, the caster kept in `dcBy`, effects.js `noCast`).
+// Nobody's where a map object set it off (a glyph's effect, `byObject`) or no creature is named (a fixed DC): those DCs are not a creature's own and are sent.
+const dcOwner = (fx, p) => (fx.byObject !== undefined || fx.object !== undefined || fx.parts.some((x) => x.glyph) ? undefined : p.noCast ? fx.dcBy : fx.source);
 // A lasting effect is sent to players if it comes from, or sits on, one of their own. Of what
 // it does they see everything on their own characters and, on other creatures, only the
 // conditions they could see by looking.
@@ -44,6 +53,9 @@ function viewEffects(state) {
         // `portal` names the objects a Teleportation Circle opened, and the place they are on: the DM's record, never sent.
         delete q.portal;
         if (q.ends?.who !== undefined && classify(state, q.ends.who) === 'hidden') delete q.ends.who;
+        // A DC that is the own number of a creature the party does not know of (the effect's caster): two such casters, one the better, would be told apart by it (DEBT T342). The DM's view is the state itself.
+        const owner = dcOwner(fx, p);
+        if (typeof owner === 'string' && classify(state, owner) === 'hidden') dropDc(q);
         // A modifier that holds against, or not for, a creature they do not know of: that it does, never who.
         for (const k of ['against', 'except']) if (typeof q[k] === 'string' && classify(state, q[k]) === 'hidden') q[k] = 'someone';
         parts.push(scrub(q, hidden));

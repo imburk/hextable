@@ -217,3 +217,66 @@ test("T335 (4): what a Symbol's Sphere put on a creature repeats its save as the
   assert.equal(control.length, 1);
   assert.equal(control[0].by, "wizard");
 });
+
+// ---- T343 (1): the invalid-target saves name the caster ----
+// A spell with a `types` limit cast on a creature of the wrong type shows no roll: the target appears to have made its save, with the caster's DC (SRD, "Invalid Targets"). That save is the caster's own number, so it names
+// the caster as any other does, and a hidden caster's DC is left out of what players are sent (view-events.js). Two places make it: the cast (`engine/casting.js`) and a later action of its own (`againSpell`).
+const spawnId = (s, monster, at, more = {}) => { const before = new Set(Object.keys(s.entities)); ok(apply(s, { type: "spawn", monster, at, ...more }, DM)); return Object.keys(s.entities).find((i) => !before.has(i)); };
+function invalids() {
+  const s = bar();
+  const w = s.entities.wizard;
+  Object.assign(w, { slots: { 1: 4, 2: 2, 5: 2, 8: 2 }, slotsMax: { 1: 4, 2: 2, 5: 2, 8: 2 } });
+  w.spells.push("hold-person", "dispel-evil-and-good");
+  return s;
+}
+test("T343 (1): a spell cast on a creature of the wrong type shows a save that names its caster", () => {
+  const s = invalids();
+  const id = spawnId(s, "wolf", { q: 0, r: 0 });
+  ok(apply(s, { type: "startEncounter", center: { q: -3, r: 0 }, radius: 14 }, DM));
+  turnOf(s, "wizard");
+  const r = ok(apply(s, { type: "cast", actor: "wizard", spell: "hold-person", slot: 2, target: id }, DM));
+  const sv = saves(r.events, (e) => e.id === id);
+  assert.equal(sv.length, 1);
+  assert.equal(sv[0].invalid, true, "no die was rolled: the target was no Humanoid");
+  assert.equal(sv[0].by, "wizard");
+  assert.equal(typeof sv[0].dc, "number");
+});
+test("T343 (1): a later action on a creature of the wrong type shows a save that names its caster", () => {
+  const s = invalids();
+  const id = spawnId(s, "wolf", { q: -3, r: 1 });      // a Beast: not Celestial, Elemental, Fey, Fiend or Undead
+  ok(apply(s, { type: "startEncounter", center: { q: -3, r: 0 }, radius: 14 }, DM));
+  turnOf(s, "wizard");
+  const cast = ok(apply(s, { type: "cast", actor: "wizard", spell: "dispel-evil-and-good", slot: 5 }, DM));
+  ok(apply(s, { type: "endTurn", actor: "wizard" }, DM)); turnOf(s, "wizard");      // the later action is an action of its own
+  const fx = s.effects.find((x) => x.spell === "dispel-evil-and-good");
+  assert.ok(fx, "the spell is up");
+  const r = ok(apply(s, { type: "again", actor: "wizard", effect: fx.id, target: id }, DM));
+  const sv = saves(r.events, (e) => e.id === id);
+  assert.equal(sv.length, 1, JSON.stringify(cast.events.map((e) => e.type)));
+  assert.equal(sv[0].invalid, true);
+  assert.equal(sv[0].by, "wizard");
+  assert.equal(typeof sv[0].dc, "number");
+});
+test("T343 (1): what players are sent of such a save of a caster the party does not know of: the outcome, without its DC or its caster", () => {
+  const s = invalids();
+  const ghost = spawnId(s, "goblin-warrior", { q: 6, r: 0 }, { hidden: true });
+  assert.equal(classify(s, ghost), "hidden");
+  const ev = [{ type: "save", id: "wizard", abil: "wis", dc: 17, success: true, invalid: true, by: ghost }];
+  const sent = viewEvents(ev, s, PAT).filter((e) => e.type === "save");
+  assert.equal(sent.length, 1);
+  assert.ok(!("dc" in sent[0]) && !("by" in sent[0]), JSON.stringify(sent[0]));
+  const open = viewEvents([{ ...ev[0], by: "cleric" }], s, PAT).filter((e) => e.type === "save");
+  assert.equal(open[0].dc, 17, "a caster the party knows of: its DC is told");
+});
+
+// ---- T343 (3): `dcBy` only where there is a creature ----
+test("T343 (3): a bar on casting names its caster in `dcBy`, and no key at all where a map object or a gone creature laid it", () => {
+  const s = bar();
+  ok(apply(s, { type: "startEncounter", center: { q: -3, r: 0 }, radius: 14 }, DM));
+  turnOf(s, "wizard");
+  ok(apply(s, { type: "cast", actor: "wizard", spell: "befuddlement", target: "cleric", slot: 8 }, DM));
+  const fx = s.effects.find((x) => x.spell === "befuddlement");
+  assert.equal(fx.dcBy, "wizard");
+  // No creature named (`byOf` gives none for a map object): the key is not written.
+  assert.deepEqual(byOf({ actor: null, src: {} }), {});
+});

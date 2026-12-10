@@ -531,7 +531,7 @@ function noCast(s, t, step, f, ev) {
   // `slotsFor`, resolve.js `hitWays`, ai.js `casterStep`), so a barred creature is not offered a spell it would be refused. Its caster is not kept: nothing reads it, and the party is never told who it was.
   const fx = startEffect(s, { name: f.src.name, spell: f.src.spell, source: t.id, conc: false, duration: 'special' });
   fx.bound = true; fx.noSpells = true;
-  Object.assign(fx, { dcBy: byOf(f).by });      // whose DC the bar's repeated save is (the part's `dc`): `source` is the barred creature. Not sent (view-zones.js names the fields of an effect it tells); none for a map object's or a creature gone
+  const dcBy = byOf(f).by; if (dcBy !== undefined) fx.dcBy = dcBy;      // whose DC the bar's repeated save is (the part's `dc`): `source` is the barred creature. Not sent (view-zones.js names the fields of an effect it tells); none for a map object's or a creature gone
   fx.parts.push({ target: t.id, noCast: { save: step.noCast.save, dc: f.src.dc, days, next: s.clock + days * 1440 } });
   ev.push({ type: 'effectStart', fx: fx.id, name: fx.name, source: t.id, conc: false, lasts: 'until its parts end', targets: [t.id] });
   return true;
