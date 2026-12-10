@@ -1405,7 +1405,7 @@ export const STEP_SENTENCES = {
       else this.line('The creature keeps it only while it is in the area: it is freed as soon as it is no longer in it (pushed, teleported or pulled out, or the area moves away from it), and it has it again if it is caught afresh.', depth + 1);
     }
     if (st.whileCond !== undefined) {
-      if (!CONDITIONS.includes(st.whileCond) || st.whileCond === st.condition || !this.fx || this.mon) this.bad(`Step ${at}: \`whileCond\` is another condition, on a condition step of a spell that lasts.`);
+      if (!CONDITIONS.includes(st.whileCond) || st.whileCond === st.condition || !this.fx) this.bad(`Step ${at}: \`whileCond\` is another condition, on a condition step of a spell that lasts or of a creature's action whose earlier step has an ending.`);
       else this.line(`It goes on only if the creature has the ${cond(st.whileCond)} condition (not when that was refused), and ends when that does, however it ends.`, depth + 1);
     }
     if (st.cureSave !== undefined) {

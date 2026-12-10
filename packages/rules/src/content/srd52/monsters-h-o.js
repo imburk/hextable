@@ -194,7 +194,11 @@ export const monsters = [
                 }
               },
               {
-                manual: "Affects Humanoids and Giants only. Needs Concentration. While Charmed the target is Incapacitated and walks toward the harpy; it repeats the save when it takes damage from another source. On a success it is immune to this harpy's song for 24 hours."
+                condition: "incapacitated",
+                whileCond: "charmed"
+              },
+              {
+                manual: "Affects Humanoids and Giants only. The song lasts while the harpy keeps Concentration on it, and the Charmed condition ends with it. While Charmed the target walks toward the harpy; it repeats the save when it takes damage from a source other than the harpy. On a success it is immune to this harpy's song for 24 hours."
               }
             ]
           }

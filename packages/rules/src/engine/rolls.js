@@ -627,12 +627,16 @@ function objectHold(s, t, f, step, ev) {
 }
 const objectEscape = (f, step) => (objectHeld(f, step) ? { escape: { skill: step.escape.skill, ends: step.escape.ends, ...(step.escape.helpers ? { helpers: step.escape.helpers } : {}) } } : {});
 
+// A step held only while another condition lasts (`whileCond`, #1589: a creature's action puts Paralyzed on a creature only while the action's Poisoned is on it) names no ending of its own, and the bound effect of the
+// action keeps it all the same: its ending is the part of the condition it follows (`endPart`, durations.js, ends it with that part). The linter lets such a step follow only a step that has an ending.
+const whileOwn = (step) => typeof step.whileCond === 'string';
+
 // A creature that has the condition already is held by one more lasting effect: the effect gets its part (its own ending, DC and turn), with no second `cond` event. A part that names no ending
 // of its own shortens nothing; an effect already holding it on this creature adds nothing.
 function alsoHeld(s, t, id, ev, f, step) {
   const held = step?.ends?.after && f ? timedKid(s, t, f, ev, step.ends.after) : f?.src.child ? kid(s, t, f, ev) : objectHeld(f, step) ? objectHold(s, t, f, step, ev) : effectsOf(s).find((x) => x.id === f.src.fx);
   const end = ending(s, step, f, ev, t);
-  if (!held || (held.bound && !held.kid && step && (!step.ends || (end.told && !end.part.ends)))) return;
+  if (!held || (held.bound && !held.kid && step && !whileOwn(step) && (!step.ends || (end.told && !end.part.ends)))) return;
   if (held.parts.some((p) => p.target === t.id && p.cond === id && !p.ended)) return;
   held.parts.push({ target: t.id, cond: id, ...end.part, ...objectEscape(f, step), ...(step?.whileIn === true ? { whileIn: true } : {}), ...(typeof step?.whileCond === 'string' ? { whileCond: step.whileCond } : {}) });
 }
@@ -660,7 +664,7 @@ export function condition(s, t, id, ev, f = null, step = null, level = undefined
   const held = step?.ends?.after && f ? timedKid(s, t, f, ev, step.ends.after) : f?.src.child ? kid(s, t, f, ev) : f?.src.fx ? effectsOf(s).find((x) => x.id === f.src.fx) : objectHeld(f, step) ? objectHold(s, t, f, step, ev) : null;
   // The ending of a step is judged first: a repeated save with no DC is not an ending the engine can run (the DM is told here).
   const end = ending(s, step, f, ev, t);
-  const fx = held && !(held.bound && !held.kid && step && (!step.ends || (end.told && !end.part.ends))) ? held : null;
+  const fx = held && !(held.bound && !held.kid && step && !whileOwn(step) && (!step.ends || (end.told && !end.part.ends))) ? held : null;
   t.cond[id] = { ...(f ? { source: f.actor } : {}), ...(level ? { level } : {}), ...(fx ? { effect: fx.id } : {}) };
   if (fx) fx.parts.push({ target: t.id, cond: id, ...end.part, ...objectEscape(f, step), ...(step?.whileIn === true ? { whileIn: true } : {}), ...(typeof step?.whileCond === 'string' ? { whileCond: step.whileCond } : {}) });
   ev.push({ type: 'cond', id: t.id, cond: id });
