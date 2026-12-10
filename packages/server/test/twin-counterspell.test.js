@@ -8,7 +8,7 @@
 // A dead or gone Archmage, and any Archmage against the cantrip, change nothing the players are sent, so those are twins against a world with nobody there.
 // An Archmage that counters cannot be set against a world with nobody there: the spell fizzles in one and works in the other, and players are sent that. It is set against a world in which
 // a different Archmage the party does not know of counters (another name, another place, hurt, unknown another way): players are sent the same bytes, and neither tells them who it was. The one thing that
-// does tell two such Archmages apart is the DC of the Constitution save the wizard makes against the Counterspell: a `todo` case (DEBT T332). Without the `by` guard of `countered` in `view-events.js` the alive cases fail.
+// does tell two such Archmages apart is the DC of the Constitution save the wizard makes against the Counterspell: the last case (DEBT T332, #1597). Without the `by` guard of `countered` in `view-events.js` the alive cases fail.
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { current } from "../../rules/src/engine.js";
@@ -112,10 +112,19 @@ for (const how of ["dm", "room"]) test(`an Archmage the party does not know of (
   assert.equal(d.index, 17, "the same messages before it");
 });
 
-// DEBT T332: the Con save the caster makes against a Counterspell is sent whole, and its DC is the Archmage's own spell save DC, which is the one number of the creature Pat is sent: two Archmages the
-// party does not know of, one a better caster, are told apart by it. (A save of a party creature has always been sent with its DC, `view-events.js` `save`; whether a creature the party does not know
-// of may be told apart so is a decision for the lead, which is why this is a todo and not a change here.)
-test("an Archmage the party does not know of counters the wizard's magic-missile: the save's DC is not the Archmage's own", { todo: "T332: the Con save against Counterspell is sent with the DC of the hidden Archmage's spell" }, () => {
-  const res = twin(scenario("magic-missile"), { hide: seer("alive", "dm", "Seer", "5,0"), plain: seer("alive", "dm", "Seer", "5,0", 0, 14), at: AT });
-  assert.ok(res.hidden.w.used);
+// DEBT T332 (#1597): the Con save the caster makes against a Counterspell has the Archmage's own spell save DC, the one number of the creature Pat could be sent: two Archmages the party does not know of,
+// one a better caster, were told apart by it. The save names its reactor (`by`, put on it where the Reaction spell is cast) and a player is sent a party creature's save without its `dc` when that
+// creature is one the party does not know of. The DM is sent it whole.
+test("an Archmage the party does not know of counters the wizard's magic-missile: the save's DC is not the Archmage's own", () => {
+  // The other Archmage is the worse caster (Intelligence 16: DC 15 against 17), the save's roll is the same in both worlds (14) and fails against either DC: only the DC differs.
+  const res = twin(scenario("magic-missile"), { hide: seer("alive", "dm", "Seer", "5,0"), plain: seer("alive", "dm", "Seer", "5,0", 0, 16), at: AT });
+  const h = res.hidden.w, id = byName(h, "Seer").id;
+  assert.ok(h.used, "the Archmage countered");
+  const saves = (raw) => raw.flatMap((m) => m.events ?? []).filter((e) => e.type === "save" && e.id === "wizard");
+  const dm = saves(res.hidden.raw.dm), pat = saves(res.hidden.raw.Pat);
+  assert.equal(dm.length, 1, "the wizard rolled one save");
+  assert.equal(dm[0].by, id, "the save names the Archmage it is the DC of");
+  assert.equal(typeof dm[0].dc, "number", "the DM is told the DC");
+  assert.equal(pat.length, 1, "Pat is told of the save");
+  assert.ok(!("dc" in pat[0]) && !("by" in pat[0]), "Pat is sent neither the DC nor the Archmage");
 });

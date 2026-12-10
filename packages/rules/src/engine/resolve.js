@@ -1551,6 +1551,9 @@ export function castReaction(s, e, sp, slot, trigger, against, ev, targets = [e.
   begin(s, { steps, actor: e.id, targets: [...targets], src });
   const mark = ev.length;
   run(s, ev, KIT, depth);
+  // A save the Reaction spell made someone roll (Counterspell's Constitution save, Hellish Rebuke's Dexterity save) names the creature whose DC it is, as a Shove's does (`strikeOption`):
+  // `view-events.js` leaves a hidden creature's DC out of what a player is sent (DEBT T332), and can tell only by `by`.
+  for (const x of ev.slice(mark)) if (x.type === 'save' && x.by === undefined && !x.called) x.by = e.id;
   if (sp.def.tier !== 'auto' && !ev.slice(mark).some((x) => x.type === 'manual' && x.name === sp.name)) ev.push({ type: 'manual', actor: e.id, name: sp.name, text: sp.def.text, partial: true });
   if (unscaled) ev.push({ type: 'manual', actor: e.id, name: sp.name, partial: true, text: `Cast with a level ${slot} slot. The engine could not add ${unscaled}; the DM does.` });
   return src;
