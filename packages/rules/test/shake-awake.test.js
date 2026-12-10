@@ -122,6 +122,9 @@ test("a player is refused a creature the party does not know of, in the words fo
   ok(apply(s, { type: "reveal", actor: m.id, hidden: true }, DM));
   assert.ok(s.entities[m.id].hidden, "the Pseudodragon is hidden now");
   bad(s, shake(f.id, m.id), new RegExp(`^${gone.error}$`), PAT);
+  // The husk a companion that vanished unseen leaves (engine/companionsteps.js `vanishUnseen`): on the party's side, dead, hidden and marked `vanished`. `unknown()` does not cover a party creature; the guard's `hidden` part does.
+  Object.assign(s.entities.cleric, { hidden: true, vanished: "x", dead: true, hp: 0 });
+  bad(s, shake(f.id, "cleric"), new RegExp(`^${gone.error}$`), PAT);
   // The DM, who knows of it, is told the truth (nothing the engine holds on the ogre).
   bad(s, shake(f.id, ogre), /Nothing on/, DM);
 });
