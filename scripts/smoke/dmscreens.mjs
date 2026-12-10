@@ -128,6 +128,40 @@ async function table(browser, url, label, dmOpts, plOpts) {
         if (await state(dm, (S, h) => !!S.entities[h].cond?.prone, hero)) throw new Error('Prone landed on the hero');
         await closeMenu(dm);
       });
+
+      // #1390: the Turns list is not rebuilt under a finger. The mouse goes down on a row's Damage button, an update arrives (another creature's Hit Points change), the mouse comes up: the tap lands.
+      await run.do('the Turns list: a Damage tap lands although an update arrives while the pointer is down on the row', async () => {
+        await openTab(dm, 'turns'); await waitShown(dm, '#tracker');
+        if (await shown(dm, '#tr-edit') && (await dm.locator('#tr-edit').getAttribute('aria-pressed')) !== 'true') await dm.locator('#tr-edit').click();
+        const foe = await dm.evaluate(() => { const s = window.hextable.state; return s.encounter.order.map((o) => s.entities[o.id]).find((e) => e && e.side === 'foe' && e.hp > 1)?.id; });
+        if (!foe) throw new Error('no foe with Hit Points to hit in the fight');
+        await dm.fill('#tr-amt', '1');
+        // The list is redrawn by any update (the fight's own turns too): wait until it has stood still, find the button right before the press, and if a redraw came between finding it and the pointer going down (the hold only
+        // starts at the pointer), let go and try again. A press that is held must then keep the very same row through the update below.
+        const settled = () => dm.evaluate(() => new Promise((done) => {
+          const l = document.querySelector('#tr-list'); let t = setTimeout(fin, 500);
+          const mo = new MutationObserver(() => { clearTimeout(t); t = setTimeout(fin, 500); });
+          function fin() { mo.disconnect(); requestAnimationFrame(() => requestAnimationFrame(() => done(!window.hextable.timeline.busy()))); }
+          mo.observe(l, { childList: true, subtree: true, characterData: true, attributes: true });
+        }));
+        let pressed = false, hp0 = null;
+        for (let tries = 0; tries < 8 && !pressed; tries++) {
+          if (!(await settled())) continue;
+          hp0 = await state(dm, (S, i) => S.entities[i]?.hp, foe);
+          const at = await dm.evaluate((i) => { const b = document.querySelector(`#tr-list li[data-id="${i}"] [data-do="dmg"]`); if (!b) return null; b.scrollIntoView({ block: 'center' }); const r = b.getBoundingClientRect(); return r.width && r.height ? { x: r.x + r.width / 2, y: r.y + r.height / 2 } : null; }, foe);
+          if (!at) continue;
+          await dm.mouse.move(at.x, at.y); await dm.mouse.down();
+          pressed = await dm.evaluate(([x, y, i]) => { const li = document.elementFromPoint(x, y)?.closest('[data-do="dmg"]')?.closest('li'); if (!li || li.dataset.id !== i || !li.isConnected) return false; window.__rowsBefore = li; return true; }, [at.x, at.y, foe]);
+          if (!pressed) await dm.mouse.up();
+        }
+        if (!pressed) throw new Error('the Damage button could not be pressed: the list kept changing');
+        await dm.evaluate(() => window.hextable.act({ type: 'setHp', actor: 'fighter', hp: 4 }));      // an update the DM's tracker draws
+        await wait(dm, () => window.hextable.state.entities.fighter.hp === 4);
+        await new Promise((r) => setTimeout(r, 200));
+        if (!(await dm.evaluate(() => document.querySelector('#tr-list').contains(window.__rowsBefore)))) throw new Error('the list was rebuilt while the pointer was down');
+        await dm.mouse.up();
+        await wait(dm, ([i, h]) => window.hextable.state.entities[i].hp < h, [foe, hp0]);
+      });
     } finally { await dmCtx.close(); await plCtx.close(); }
   });
 }

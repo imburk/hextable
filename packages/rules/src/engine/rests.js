@@ -6,7 +6,7 @@ import { lintRecord } from '../content/schema.js';
 import { fadeOnRest, tick } from '../durations.js';
 import { rewardActions } from '../rewards.js';
 import { attuneProblem, derive, itemName } from '../derive.js';
-import { control, ent, fail, featOf, hpOpts, mod } from './shared.js';
+import { control, endRest, ent, fail, featOf, hpOpts, mod } from './shared.js';
 import { unknown } from '../vision.js';
 import { deathSavesOver, heal } from './rolls.js';
 import { newProblems, remake, tryLand } from './sheets.js';
@@ -137,7 +137,7 @@ export const handlers = {
       else if (ex) { delete e.cond.exhaustion; ev.push({ type: 'condEnd', id: e.id, cond: 'exhaustion' }); }
     }
     fadeOnRest(s, ev, rested);                                           // a penalty that fades at each Long Rest (Raise Dead)
-    delete s.restOpen;
+    endRest(s, ev);                                                      // a Long Rest ends an open Short Rest, and says so before it is told itself
     const from = s.clock;
     s.clock += 480;
     ev.push({ type: 'rest' });
@@ -271,11 +271,12 @@ export const handlers = {
     }
     const from = s.clock;
     s.clock += 60;
-    ev.push({ type: 'rest', short: true });
+    // Another Short Rest ends the one before; an `open` one stays open for Hit Point Dice (`spendHitDie`) until it is closed (docs/specs/rules-expansion.md).
+    // `open: true` says this one stays open, so the log can say it begins; `closeRest` says when it is over (#1582).
+    endRest(s, ev);                                                      // the one before finishes before this one begins (#1587)
+    ev.push({ type: 'rest', short: true, ...(a.open ? { open: true } : {}) });
     dawn(s, from, ev);
     tick(s, ev);
-    // Another Short Rest ends the one before; an `open` one stays open for Hit Point Dice (`spendHitDie`) until it is closed (docs/specs/rules-expansion.md).
-    delete s.restOpen;
     if (a.open) s.restOpen = { ids: up };
   },
   // While a Short Rest is open a creature that rested spends its Hit Point Dice one at a time (SRD: it decides after each roll). { type: 'spendHitDie', id, size? }
@@ -293,16 +294,16 @@ export const handlers = {
     spendDie(s, e, ev, a.size === undefined ? undefined : dieSize(e, a.size));
   },
   // The DM closes the open Short Rest.
-  closeRest(s, a, ctx) {
+  closeRest(s, a, ctx, ev) {
     ctx.role === 'dm' || fail('Only the DM can close a rest.');
     s.restOpen || fail('No rest is open.');
-    delete s.restOpen;
+    endRest(s, ev);                                      // sends `restClosed`: its own event type, so history.js's pin on the last `rest` does not move (#1582)
   },
   advanceTime(s, a, ctx, ev) {
     ctx.role === 'dm' || fail('Only the DM can advance time.');
     !s.encounter || fail('Time moves in rounds during a fight.');
     a.minutes > 0 || fail('Time only moves forward.');
-    delete s.restOpen;
+    endRest(s, ev);
     const from = s.clock;
     deathSavesOver(s, a.minutes, ev);                                    // each creature dying in the party rolls a save per 6 seconds that pass, told before the time is
     s.clock += a.minutes;

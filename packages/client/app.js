@@ -39,7 +39,7 @@ import { initSpawnFind } from './spawnfind.js';
 import { CONTENT, SPELLS, MONSTERS } from './shared/content/index.js';
 import { hpFraction } from './three-build.js';
 import { createRenderer, rendererKind } from './renderer.js';
-import { createTracker, shownName, screenTurnLine } from './tracker.js';
+import { createTracker, shownName, screenTurnLine, inTheFight } from './tracker.js';
 import { symbol } from './symbols.js';
 import { mountDot } from './linkdot.js';
 import { seenState } from './linkquality.js';
@@ -70,7 +70,7 @@ import { initLegendary, creaturesHtml, bindSwitches, selfPlay } from './legendar
 import { initClasses, formOf, formName, skillBonus, isLent, lentList, nice as niceId } from './classes.js';
 import { createDice, MAX_DICE, titleOf, nextSource, checkDice, checkSub } from './dice.js';
 import { createTimeline, paceFor, settle } from './timeline.js';
-import { initLogView, kindOf, stdLine, objectLogWords } from './logview.js';
+import { initLogView, kindOf, stdLine, objectLogWords, restLine } from './logview.js';
 import { showSkills, foeFirst } from './pickui.js';
 import { objectDef } from './shared/walls.js';
 import { refreshReport, refreshNote } from './refresh.js';
@@ -476,6 +476,7 @@ function select(id) { selId = id; mode = MOVE; }
 // ---------- events -> log lines and floating numbers ----------
 // For the hint line: which of these targets the attacker would find behind cover.
 function coverHint(e, ids) {
+  ids = inTheFight(S, ids);      // #1390: in a fight, a creature that is not in it is no target of the action, so no cover is told of it
   const all = Object.values(S.entities), tags = [];
   // The DM holds every creature, hidden ones too: ask what the engine will roll with (`knownCover`, #1465); a player's state holds only what the player is sent, so `coverOf` agrees with the roll already.
   for (const id of ids) {
@@ -546,7 +547,7 @@ function words(ev) {
     case 'stood': return [`${n(ev.id)} stands up (half their Speed).`];
     case 'chronicle': return [`Chronicle: ${ev.title}`, 'head'];
     case 'time': return [`Time passes. It is now ${clockText(ev.t ?? S.clock)}.`];
-    case 'rest': return [`The party finishes a ${ev.short ? 'Short' : 'Long'} Rest.`, 'good'];
+    case 'rest': case 'restClosed': return [restLine(ev), 'good'];                    // #1582: `open` says a Short Rest stays open for Hit Point Dice (it begins, and `restClosed` finishes it); any other is finished as it is told
     case 'tempHp': return ev.kept ? [`${n(ev.id)} keeps ${ev.tempHp} Temporary Hit Points.`, ''] : ev.amount > 0 ? [`${n(ev.id)} gains ${ev.amount} Temporary Hit Points.`, 'good'] : [`${n(ev.id)} loses their Temporary Hit Points.`, ''];
     case 'claimed': return [`${ev.userName || 'The DM'} now plays ${n(ev.id)}.`];
     case 'released': return [`${n(ev.id)} is free for someone to play.`];

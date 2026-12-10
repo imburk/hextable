@@ -16,7 +16,7 @@ import {
 import { indexProblem } from '../worldpack.js';
 import { showPlace as makeKnown, sigilsOf, sigilText, pruneSigils } from '../known.js';
 import { sightRule, unknown } from '../vision.js';
-import { able, control, ent, fail, up } from './shared.js';
+import { able, control, endRest, ent, fail, up } from './shared.js';
 import { aloft, lookAround, nearObject, objectOf, unfollow } from './world.js';
 import { dawn } from './rests.js';
 import { deathSavesOver } from './rolls.js';
@@ -447,7 +447,7 @@ function sigil(s, a, ctx, ev) {
 // `advanceTime` moves it (the dying roll their saves, the dawns pass, what ran out ends). It is here, not in casting.js, because both import this module and neither imports the other.
 export function timePasses(s, ev, minutes) {
   if (!Number.isFinite(s.clock)) return;
-  delete s.restOpen;                                       // an open Short Rest ends when time passes (#1238)
+  endRest(s, ev);                                          // an open Short Rest ends when time passes (#1238), and the log says so (#1587)
   const from = s.clock;
   deathSavesOver(s, minutes, ev);
   s.clock += minutes;

@@ -40,6 +40,9 @@ export function trackerRows(S, { dm = false } = {}) {
   return [...ordered, ...party.filter((e) => !ordered.includes(e)), ...(dm ? all.filter((e) => e.hidden && e.side !== 'party') : [])].map((e) => ({ e, now: false }));
 }
 
+// Of these creatures, the ones an action in play may be aimed at: in a fight, only those in it; outside one, all (#1390: an aim hint names no cover for a creature that is not in the fight).
+export const inTheFight = (S, ids) => (S?.encounter ? ids.filter((id) => inFight(S, id)) : ids);
+
 // What a creature is called on screen. A companion the viewer was sent the bond of (the party's own) reads as its master's: "Brenna's wolf".
 // A creature the DM gave a name of its own ("Fang") keeps it after the master's name; one still called by its monster's name drops to lower case.
 export function shownName(S, e) {
@@ -145,7 +148,7 @@ export function rowHTML(S, item, { dm = false, mine = () => false, ticked = new 
 export function createTracker(ctx) {
   const { root } = ctx;
   const ticked = new Set();
-  let lastKey = '';
+  let lastKey = '', held = false, stale = false, heldTimer = 0;
   root.innerHTML = `<div class="tr-head"><div><strong id="tr-title"></strong><span id="tr-turn"></span><span id="tr-clock"></span></div><button type="button" id="tr-edit" aria-pressed="false" hidden>Edit</button></div>
     <p class="tr-split" id="tr-split" hidden></p>
     <div class="tr-dm" id="tr-dm" hidden><input id="tr-amt" type="number" inputmode="numeric" min="0" placeholder="Amount" aria-label="Hit Points amount">
@@ -168,6 +171,7 @@ export function createTracker(ctx) {
     const S = ctx.state();
     if (!S) return;
     if (root.hidden) { lastKey = ''; return; }       // the drawer shows another tab: nothing is drawn, and the turn is scrolled to when it comes back
+    if (held) { stale = true; return; }              // #1390: a finger is down on the list: a row rebuilt under it would lose the tap (a click needs the same button down and up); it is drawn the moment the finger lifts
     const dm = ctx.isDM(), enc = S.encounter, rs = trackerRows(S, { dm });
     q('tr-title').textContent = enc ? `Round ${enc.round}` : 'The party';
     q('tr-turn').textContent = turnLine(S);
@@ -182,6 +186,12 @@ export function createTracker(ctx) {
     if (key !== lastKey) { lastKey = key; list.querySelector('.now')?.scrollIntoView({ block: 'nearest' }); }
   }
 
+  // The list is not rebuilt between a pointer going down on it and the click that follows (#1390). `pointerup` and `pointercancel` end it, after the click has been dispatched (a timer, not a microtask);
+  // a pointer that never reports an end (a lost capture) is let go of after four seconds.
+  const lift = () => { clearTimeout(heldTimer); heldTimer = setTimeout(() => { held = false; if (stale) { stale = false; render(); } }, 0); };
+  list.addEventListener('pointerdown', () => { held = true; clearTimeout(heldTimer); heldTimer = setTimeout(lift, 4000); }, true);
+  list.addEventListener('pointerup', lift, true);
+  list.addEventListener('pointercancel', lift, true);
   list.addEventListener('change', (ev) => {
     const id = ev.target.closest('li')?.dataset.id;
     if (id && ev.target.classList.contains('tr-tick')) ev.target.checked ? ticked.add(id) : ticked.delete(id);

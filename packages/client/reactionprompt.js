@@ -39,6 +39,9 @@ export function lightText(q, whom, nameOf = () => undefined) {
   return `${whom ? `${whom}'s ${spell}` : spell} can bathe ${who} in one of its lights.`;
 }
 
+// A critical hit always hits (#1390): an option that only adds to Armor Class cannot turn it, though what it adds still lasts (Shield: to the start of the next turn; Parry and the like: this attack only, so the note does not promise more). `q` as the view sends it.
+export const critNote = (o, q) => (o.ac !== undefined && q?.trigger === 'hit' && q.crit ? 'will not turn this hit, which is a critical hit (what it adds still lasts as long as it says)' : '');
+
 export function initReactionPrompt({ act, state, isDM }) {
   const modal = document.createElement('div');
   modal.id = 'rp'; modal.hidden = true;
@@ -54,7 +57,7 @@ export function initReactionPrompt({ act, state, isDM }) {
   const trigger = (q, whom) => triggerText(q, whom, nameOf);
 
   const lv = (l) => (l === 0 ? 'Free use' : `Level ${l}`);      // slot 0 is the feature's own free cast (engine/rolls.js, slotsFor)
-  const cost = (o) => [o.slots?.includes(0) ? `Uses a free cast of the feature${o.slots.length > 1 ? `, or spends a spell slot (level ${o.slots[1]}${o.slots.length > 2 ? ` to ${o.slots.at(-1)}` : ''})` : ' (no spell slot)'}` : o.slots?.length ? (o.slots.length === 1 ? `Spends a level ${o.slots[0]} spell slot` : `Spends a spell slot (level ${o.slots[0]} to ${o.slots.at(-1)})`) : '', o.ac !== undefined ? `Adds ${o.ac} to Armor Class` : '', o.kind === 'spell' ? `Uses your Bonus Action${o.free ? ' and one use of the feature' : ''}${o.ends ? `; ends your Concentration on ${o.ends}` : ''}` : 'Uses your Reaction'].filter(Boolean).join(' · ');
+  const cost = (o, q) => [o.slots?.includes(0) ? `Uses a free cast of the feature${o.slots.length > 1 ? `, or spends a spell slot (level ${o.slots[1]}${o.slots.length > 2 ? ` to ${o.slots.at(-1)}` : ''})` : ' (no spell slot)'}` : o.slots?.length ? (o.slots.length === 1 ? `Spends a level ${o.slots[0]} spell slot` : `Spends a spell slot (level ${o.slots[0]} to ${o.slots.at(-1)})`) : '', o.ac !== undefined ? `Adds ${o.ac} to Armor Class${critNote(o, q) ? `, but ${critNote(o, q)}` : ''}` : '', o.kind === 'spell' ? `Uses your Bonus Action${o.free ? ' and one use of the feature' : ''}${o.ends ? `; ends your Concentration on ${o.ends}` : ''}` : 'Uses your Reaction'].filter(Boolean).join(' · ');
 
   function answer(n, take, slot) {
     if (sent || performance.now() < armedAt) return;
@@ -114,7 +117,7 @@ export function initReactionPrompt({ act, state, isDM }) {
     const opts = q.options.map((o, i) => {
       const slots = o.slots ?? [], pick = slots.includes(slotPick[`${q.n}:${o.reaction}`]) ? slotPick[`${q.n}:${o.reaction}`] : slots[0];
       const pickers = slots.length > 1 ? `<div class="rp-slots" role="group" aria-label="Spell slot level">${slots.map((l) => `<button type="button" data-slot="${l}" data-for="${esc(o.reaction)}" aria-pressed="${l === pick}">${lv(l)}</button>`).join('')}</div>` : '';
-      return `<div class="rp-opt" data-option="${esc(o.reaction)}"><div class="rp-name">${esc(o.name)}</div><div class="rp-cost">${esc(cost(o))}</div>${pickers}
+      return `<div class="rp-opt" data-option="${esc(o.reaction)}"><div class="rp-name">${esc(o.name)}</div><div class="rp-cost">${esc(cost(o, q))}</div>${pickers}
         <button type="button" class="rp-take" data-take="${esc(o.reaction)}"${pick !== undefined ? ` data-slot-now="${pick}"` : ''}${sent ? ' disabled' : ''}>${dm ? 'Use' : 'Use'} ${esc(o.name)}${pick !== undefined && slots.length ? ` (${pick === 0 ? 'free use' : `level ${pick}`})` : ''}</button></div>`;
     }).join('');
     return `<div class="rp-card" role="alertdialog" aria-modal="${dm ? 'false' : 'true'}" aria-labelledby="rp-title" aria-describedby="rp-why">
