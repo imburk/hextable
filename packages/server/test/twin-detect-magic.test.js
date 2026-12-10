@@ -82,12 +82,13 @@ const level = (w) => w.state.map.levels[0].id;
 // A lasting spell a hidden caster keeps on the foe the players see (its id given, so no counter moves).
 const ghostSpell = (w) => { startEffect(w.state, { id: "fxghost", name: "Shield of Faith", spell: "shield-of-faith", source: byName(w, "Ghost").id, conc: true, duration: "10 minutes", level: 1 }).parts.push({ target: byName(w, "Brute").id, cond: "x" }); };
 // A glyph the hidden creature wrote, not found (state hidden), 15 feet away.
-const ghostGlyph = (w) => {
-  const src = byName(w, "Ghost").id, fx = startEffect(w.state, { id: "fxglyph", name: "Glyph of Warding", spell: "glyph-of-warding", source: src, conc: false, duration: "until dispelled", level: 3 });
+const glyphBy = (who) => (w) => {
+  const src = w.state.entities[who] ? who : byName(w, who).id, fx = startEffect(w.state, { id: "fxglyph", name: "Glyph of Warding", spell: "glyph-of-warding", source: src, conc: false, duration: "until dispelled", level: 3 });
   w.state.map.objects.push({ id: "glx", def: "glyph", level: level(w), at: { q: 3, r: -3 }, state: "hidden", dc: { find: 40, save: 15 }, glyph: { fx: fx.id, on: "enter", from: { q: 3, r: -3, z: 0 } } });
-  fx.glyph = { kind: "rune", steps: [{ save: "dex", half: true, onFail: [{ damage: "5d8", type: "fire" }] }], src: { dc: 15, name: "Glyph of Warding", level: 3, caster: src, side: "foe" }, area: { shape: "sphere", size: 20 } };
-  fx.parts.push({ target: src, glyph: { map: w.state.map.id, ids: ["glx"] } });
+  fx.glyph = { kind: "rune", steps: [{ save: "dex", half: true, onFail: [{ damage: "5d8", type: "fire" }] }], src: { dc: 15, name: "Glyph of Warding", level: 3, caster: src, side: w.state.entities[src].side }, area: { shape: "sphere", size: 20 } };
+  fx.parts.push({ target: src, glyph: { map: w.state.map.id, ids: ["glx"] } });      // the part names its writer as the holder of the glyph: no magic on the writer itself
 };
+const ghostGlyph = glyphBy("Ghost");
 // A hidden caster's Spike Growth (a zone the players are not sent: its ground is camouflaged) reaching within 15 feet.
 const ghostZone = (w) => {
   const fx = startEffect(w.state, { id: "fxzone", name: "Spike Growth", spell: "spike-growth", source: byName(w, "Ghost").id, conc: true, duration: "10 minutes", level: 2 });
@@ -115,5 +116,14 @@ test("detect magic: a pile, and a creature the DM did not hide, in a region not 
       assert.ok(!mark.test(told(plain, "dm")));
       assert.ok(!told(hidden, "Pat").includes("Lurker"), `${label}: the creature in the vault is never named to the caster's player`);
     }
+  }
+});
+
+test("detect magic: an unfound glyph written by the foe the players see, or by the caster itself, is no magic on its writer: players are sent the same as with no glyph", () => {
+  for (const who of ["Brute", "wizard"]) {
+    const { plain, hidden } = twin(SCRIPTOF({ bruteRing: false }), { hide: glyphBy(who), plain: () => {} });
+    assert.match(told(hidden, "dm"), /Glyph: Glyph of Warding/, `${who}: the hidden case happened (the DM is told of the glyph)`);
+    assert.ok(!/Glyph: Glyph of Warding/.test(told(plain, "dm")));
+    assert.match(told(hidden, "Pat"), /finds no magic it can tell you of/, `${who}: the glyph's part on its writer does not count as magic on the writer`);
   }
 });

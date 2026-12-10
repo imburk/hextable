@@ -154,3 +154,12 @@ test("the DM's caster tells the DM alone, at the cast and at its Magic action", 
   assert.ok(!apply(s, { type: "search", actor: g, mode: "aura" }, PAT).ok, "a player cannot act for the DM's creature");
   assert.ok(CONTENT.items["ring-of-protection"]);
 });
+
+test("a hidden caster's lasting spell on a party creature counts for the player: the players are sent that effect", () => {
+  const s = floor();
+  const ghost = spawn(s, { q: -2, r: 1 }, { name: "Ghost", hidden: true });
+  startEffect(s, { name: "Bane", spell: "bane", source: ghost, conc: true, duration: "1 minute", level: 1 }).parts.push({ target: "wizard", cond: "x" });
+  const r = cast(s);
+  assert.deepEqual(notes(r, s, PAT), [`Detect Magic (${s.entities.wizard.name}): you sense magic within 30 feet.`]);
+  assert.match(notes(ok(aura(s)), s, PAT)[0], /\(the caster\) \(enchantment\)/, "with its school");
+});

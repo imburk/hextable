@@ -1958,7 +1958,7 @@ function magicNear(s, e, within) {
     out.push({ d: far(near), dm: `the area of ${spellName(fx)}`, name: `the area of ${SPELLS[fx.spell]?.def.name ?? fx.name ?? 'a spell'}`, known: s.entities[fx.source]?.side === 'party' && !unknown(s, s.entities[fx.source]), seen: false, schools: school(fx) ? [school(fx)] : [] });
   }
   const cmp = (x, y) => (x < y ? -1 : x > y ? 1 : 0);
-  return out.sort((a, b) => a.d - b.d || cmp(a.name, b.name) || cmp(a.dm, b.dm));      // ties by the name players see
+  return out.sort((a, b) => a.d - b.d || cmp(a.name, b.name));      // ties by the name players see, then as found (a stable sort): never by a name they are not told
 }
 // Does `e` sense magic within `within` feet, as its runner is told (only what the party may know of; the DM's caster, all)? The Magic action needs it ("If you sense such effects").
 export const magicSensed = (s, e, within) => { const found = magicNear(s, e, within); return (controllerOf(s, e) ? found.filter((x) => x.known) : found).length > 0; };
