@@ -9,7 +9,8 @@ import { apply, current } from "../src/engine.js";
 import * as H from "../src/hex.js";
 import { newMap } from "../src/map.js";
 import { newGame } from "../src/scenario.js";
-import { viewEvents } from "../src/view.js";
+import { playerView, viewEvents } from "../src/view.js";
+import { magicSensed } from "../src/engine/world.js";
 import { startEffect } from "../src/durations.js";
 
 const DM = { role: "dm", userId: "dm" };
@@ -162,4 +163,71 @@ test("a hidden caster's lasting spell on a party creature counts for the player:
   const r = cast(s);
   assert.deepEqual(notes(r, s, PAT), [`Detect Magic (${s.entities.wizard.name}): you sense magic within 30 feet.`]);
   assert.match(notes(ok(aura(s)), s, PAT)[0], /\(the caster\) \(enchantment\)/, "with its school");
+});
+
+// ---- #1576: a pile the players are sent counts; a pile, or what lies on it, that they are not sent changes nothing they are told ----
+// The report ("a party wizard's Detect Magic left the Aura row greyed with a magic item in a pile 10 ft away, in the open and in the players' view") did not reproduce on main:
+// a pile on the ground in the open, mapped or dropped, 5 to 20 ft away, under each sight rule, read by the caster's player or by the DM acting for it, is sensed. These pin that.
+// The two defects found beside it were the other way round: a pile the players are not sent, or one sent without its contents, was counted as known.
+const NOTE = (s) => `Detect Magic (${s.entities.wizard.name}): `;
+const dry = (s) => magicSensed(structuredClone(s), structuredClone(s).entities.wizard, 30);      // what the action panel's dry run asks: the engine's answer, on a copy, for the party caster
+test("a pile the players are sent, in the open and in view, is sensed, under every sight rule, at any distance in range, by the player or the DM acting for the wizard", () => {
+  for (const rule of ["rooms", "los", "light"]) for (const at of [{ q: 1, r: 0 }, { q: 2, r: 0 }, { q: 4, r: -1 }, { q: -3, r: 3 }]) for (const by of [PAT, DM]) {
+    const s = floor([{ ...pile("cache", at.q, at.r), level: "ground" }]);
+    ok(apply(s, { type: "setting", key: "sight", value: rule }, DM));
+    assert.ok(playerView(s, PAT).map.objects.some((o) => o.id === "cache"), `${rule}: the pile is sent to the players`);
+    assert.ok(dry(s), `${rule} ${JSON.stringify(at)}: the dry run says there is magic to sense`);
+    const c = cast(s, by);
+    assert.deepEqual(notes(c, s, PAT), [`${NOTE(s)}you sense magic within 30 feet.`], `${rule} ${JSON.stringify(at)}`);
+    const a = ok(aura(s, by));
+    assert.match(notes(a, s, PAT)[0], /faint aura around: Items on the ground/, `${rule}: the aura names the pile in view`);
+  }
+});
+
+test("a pile dropped by a party member is sensed at once, by the same reading", () => {
+  const s = floor();
+  s.entities.rogue.owner = "sam";      // the rogue is Sam's
+  ok(apply(s, { type: "place", actor: "rogue", to: { q: 2, r: 0 } }, DM));
+  s.entities.rogue.sheet.items = [{ id: "r1", item: "ring-of-protection" }];
+  ok(apply(s, { type: "drop", actor: "rogue", item: "r1" }, SAM));
+  assert.ok(s.map.objects.some((o) => o.def === "pile"), "a pile lies where the rogue stood");
+  assert.match(notes(cast(s), s, PAT)[0], /you sense magic/);
+});
+
+test("a pile a creature the party does not know of dropped (marked `by`, not sent) changes nothing the caster's player is told; the DM is told", () => {
+  for (const rule of ["rooms", "light"]) for (const state of ["alive", "dead"]) {
+    const s = floor();
+    ok(apply(s, { type: "setting", key: "sight", value: rule }, DM));
+    const ghost = spawn(s, { q: 8, r: 0 }, { name: "Ghost", hidden: true });
+    if (state === "dead") Object.assign(s.entities[ghost], { dead: true, hp: 0 });
+    s.map.objects.push({ id: "pile-ground-2_0-h1", def: "pile", by: ghost, level: "ground", at: { q: 2, r: 0 }, state: "lying", contents: [{ id: "c1", item: "ring-of-protection" }] });
+    assert.ok(!playerView(s, PAT).map.objects.some((o) => o.def === "pile"), `${rule} ${state}: the players are not sent it`);
+    const r = cast(s);
+    assert.deepEqual(notes(r, s, PAT), [`${NOTE(s)}the engine finds no magic it can tell you of within 30 feet; the DM may tell you of more.`], `${rule} ${state}`);
+    assert.match(toDm(r), /Items on the ground: Ring of Protection/, "the DM is told of it at the cast");
+    assert.match(toDm(r), /not of Items on the ground, which the party does not know of/);
+    const a = aura(s);
+    assert.ok(!a.ok && /senses no magic the engine can tell of/.test(a.error), `${rule} ${state}: no aura to look for`);
+    assert.ok(!dry(s), "and the dry run says so");
+  }
+});
+
+test("a pile the players are sent without its contents (remembered, out of view) is counted by what they are sent: a ring put on it unseen changes nothing they are told", () => {
+  const dark = (ring) => {
+    const s = floor([{ ...pile("cache", 2, 0), contents: [{ id: "c1", name: "a rope" }] }]);
+    ok(apply(s, { type: "mapEdit", ops: [{ op: "level", level: { id: "ground", light: "bright" } }] }, DM));
+    ok(apply(s, { type: "setting", key: "sight", value: "light" }, DM));
+    ok(apply(s, { type: "say", as: "wizard", text: "A rope, there." }, PAT));      // the party sees the pile, so it is remembered
+    ok(apply(s, { type: "mapEdit", ops: [{ op: "level", level: { id: "ground", light: "dark" } }] }, DM));
+    if (ring) s.map.objects.find((o) => o.id === "cache").contents = [{ id: "c1", item: "ring-of-protection" }];
+    return s;
+  };
+  for (const ring of [false, true]) {
+    const s = dark(ring), sent = playerView(s, PAT).map.objects.find((o) => o.id === "cache");
+    assert.ok(sent && sent.contents === undefined, "the pile is sent, remembered, with no contents");
+    const r = cast(s);
+    assert.deepEqual(notes(r, s, PAT), [`${NOTE(s)}the engine finds no magic it can tell you of within 30 feet; the DM may tell you of more.`], `ring ${ring}`);
+    assert.equal(/Items on the ground: Ring of Protection/.test(toDm(r)), ring, "the DM is told when it is there");
+    assert.ok(!aura(s).ok);
+  }
 });
