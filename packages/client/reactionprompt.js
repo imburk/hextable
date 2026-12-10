@@ -39,8 +39,8 @@ export function lightText(q, whom, nameOf = () => undefined) {
   return `${whom ? `${whom}'s ${spell}` : spell} can bathe ${who} in one of its lights.`;
 }
 
-// A critical hit always hits (#1390): an option that only adds to Armor Class cannot turn it, though what it adds still lasts (Shield: to the start of the next turn). `q` as the view sends it.
-export const critNote = (o, q) => (o.ac !== undefined && q?.trigger === 'hit' && q.crit ? 'will not turn this hit, which is a critical hit; it still lasts until the start of your next turn' : '');
+// A critical hit always hits (#1390): an option that only adds to Armor Class cannot turn it, though what it adds still lasts (Shield: to the start of the next turn; Parry and the like: this attack only, so the note does not promise more). `q` as the view sends it.
+export const critNote = (o, q) => (o.ac !== undefined && q?.trigger === 'hit' && q.crit ? 'will not turn this hit, which is a critical hit (what it adds still lasts as long as it says)' : '');
 
 export function initReactionPrompt({ act, state, isDM }) {
   const modal = document.createElement('div');

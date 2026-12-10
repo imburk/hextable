@@ -75,7 +75,7 @@ test('in a fight an aim names only the creatures in it; outside one it names the
 test('Shield against a critical hit says it will not turn the hit; against an ordinary hit it says nothing', () => {
   const shield = { reaction: 'shield', name: 'Shield', ac: 5 };
   assert.match(critNote(shield, { trigger: 'hit', crit: true }), /will not turn this hit/);
-  assert.match(critNote(shield, { trigger: 'hit', crit: true }), /next turn/);
+  assert.match(critNote(shield, { trigger: 'hit', crit: true }), /still lasts/);
   assert.equal(critNote(shield, { trigger: 'hit', total: 15, ac: 14 }), '');
   assert.equal(critNote({ reaction: 'parry', name: 'Parry' }, { trigger: 'hit', crit: true }), '', 'an option that adds nothing to Armor Class is not touched');
   assert.equal(critNote(shield, { trigger: 'ownHit', crit: true }), '', 'only a hit on the creature');
