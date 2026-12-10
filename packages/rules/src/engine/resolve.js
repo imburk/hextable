@@ -512,7 +512,7 @@ function upfall(s, t, f, ev) {
     // The cover from the point is read as for a spell's save step (#1472, T242 (2)): the zone's caster is handed, so that where the party knows of neither it nor the target the real state holds (rolls.js `knownCover`).
     const by = s.entities[f.actor] ?? s.entities[fx.source] ?? null;
     const { used, ...sv } = savingThrow(s, t, 'dex', f.src.dc, null, f.src.origin ?? z.origin, null, null, ev, null, true, by);
-    const saved = { type: 'save', id: t.id, abil: 'dex', dc: f.src.dc, ...sv, against: f.src.name, ...(typeof f.actor === 'string' ? { by: f.actor } : {}), ...srcOf(s, f.actor, f.src?.fx) };
+    const saved = { type: 'save', id: t.id, abil: 'dex', dc: f.src.dc, ...sv, against: f.src.name, ...(typeof f.actor === 'string' && f.src?.object === undefined ? { by: f.actor } : {}), ...srcOf(s, f.actor, f.src?.fx) };
     ev.push(saved);
     useUp(s, ev, used ?? []);
     resistFailure(s, t, sv, { matters: true }, ev, saved);
