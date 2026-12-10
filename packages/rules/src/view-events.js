@@ -223,7 +223,7 @@ function viewEventsOf(events, state, viewer) {
           if (told === false) delete e.dc;
           if (e.src !== undefined && cls(e.src) === 'hidden') delete e.src;
           out.push(e);
-        } else out.push(pick(ev, ['type', 'id', 'abil', 'success', ...((told ?? (ev.by !== undefined ? cls(ev.by) === 'open' : casterOpen)) ? ['dc'] : [])]));
+        } else out.push(pick(ev, ['type', 'id', 'abil', 'success', ...((told ?? (casterOpen && !(ev.by !== undefined && cls(ev.by) === 'hidden'))) ? ['dc'] : [])]));
         break;
       }
       case 'reaction':                                 // a creature took a Reaction: who, what, and against whom, as anyone watching would see
