@@ -78,15 +78,6 @@ function dieSize(e, size) {
 // names no creature as its actor, since nothing of theirs waits for the DM. A creature that is not the party's (the DM's rest of `ids`) is said to the DM alone (`partial`): the
 // party may not know of it. The dead are not named (their deaths were told), and one still dying has its own note.
 const listed = (names) => (names.length < 3 ? names.join(' and ') : `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`);
-
-// An open Short Rest ends: the state forgets it and the log is told (`restClosed`, #1582). A rest that was never open says nothing. The fight (`resolve.js`) and travel (`travel.js`)
-// also end one, and delete `restOpen` themselves.
-function closedRest(s, ev) {
-  if (!s.restOpen) return;
-  delete s.restOpen;
-  ev.push({ type: 'restClosed' });
-}
-
 function unrested(missed, ev) {
   for (const party of [true, false]) {
     const mine = missed.filter((m) => (m.e.side === 'party') === party);
@@ -146,7 +137,7 @@ export const handlers = {
       else if (ex) { delete e.cond.exhaustion; ev.push({ type: 'condEnd', id: e.id, cond: 'exhaustion' }); }
     }
     fadeOnRest(s, ev, rested);                                           // a penalty that fades at each Long Rest (Raise Dead)
-    closedRest(s, ev);                                                   // an open Short Rest ends with the Long Rest (#1582)
+    delete s.restOpen;
     const from = s.clock;
     s.clock += 480;
     ev.push({ type: 'rest' });
@@ -281,11 +272,11 @@ export const handlers = {
     const from = s.clock;
     s.clock += 60;
     // Another Short Rest ends the one before; an `open` one stays open for Hit Point Dice (`spendHitDie`) until it is closed (docs/specs/rules-expansion.md).
-    // `open: true` says this one stays open, so the log can say it begins and, at `restClosed`, that it ends (#1582).
-    closedRest(s, ev);
+    // `open: true` says this one stays open, so the log can say it begins; `closeRest` says when it is over (#1582).
     ev.push({ type: 'rest', short: true, ...(a.open ? { open: true } : {}) });
     dawn(s, from, ev);
     tick(s, ev);
+    delete s.restOpen;
     if (a.open) s.restOpen = { ids: up };
   },
   // While a Short Rest is open a creature that rested spends its Hit Point Dice one at a time (SRD: it decides after each roll). { type: 'spendHitDie', id, size? }
@@ -306,13 +297,16 @@ export const handlers = {
   closeRest(s, a, ctx, ev) {
     ctx.role === 'dm' || fail('Only the DM can close a rest.');
     s.restOpen || fail('No rest is open.');
-    closedRest(s, ev);
+    delete s.restOpen;
+    // Told as a `rest` with `done`, as no other line type may be added from here (the log's kinds are classified in feedback.js). Only this one says so: history.js pins a
+    // rewind point at every `rest` event, and a rest that ends because time passes must not move it (T325).
+    ev.push({ type: 'rest', short: true, done: true });
   },
   advanceTime(s, a, ctx, ev) {
     ctx.role === 'dm' || fail('Only the DM can advance time.');
     !s.encounter || fail('Time moves in rounds during a fight.');
     a.minutes > 0 || fail('Time only moves forward.');
-    closedRest(s, ev);
+    delete s.restOpen;
     const from = s.clock;
     deathSavesOver(s, a.minutes, ev);                                    // each creature dying in the party rolls a save per 6 seconds that pass, told before the time is
     s.clock += a.minutes;
