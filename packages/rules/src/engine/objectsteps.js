@@ -4,7 +4,7 @@ import { SPELLS } from '../content/index.js';
 import { OBJECT_SIZES } from '../content/schema.js';
 import { walk as walkSteps } from '../effects.js';
 import { effectsOf, endEffect } from '../durations.js';
-import { FT } from '../space.js';
+import { FT, measure, STEP_MAX } from '../space.js';
 import { memoryOf, objectKnown, partyView, sightRule, unknown } from '../vision.js';
 import { objectDef, objectSegment } from '../walls.js';
 import { overgrow } from '../map.js';
@@ -237,11 +237,14 @@ export function overgrowTiles(s, ev, f, handOver) {
 
 // ---------- what a trap does when it goes off: rolled counts and a Cone from the object (#1523, docs/specs/maps-and-objects.md, "Build notes: traps for Cliff Keep") ----------
 
-// A trap's steps as they run. Until #1577 this rolled each `times` that is dice (Poisoned Darts: "struck by 1d3 darts, each 1d6") once for everyone caught, before the saves. The count is now each creature's own,
-// rolled by effects.js `rollDamage` when that creature's damage is rolled (after its save, and not at all for a creature whose save holds), so nothing is rolled here and the steps are the definition's own.
-// Kept as a pass-through for `runOff` (engine/movement.js, outside #1577's files), which reads `{ steps, rolled }`; its call can go with the next change to that file.
-export function rolledSteps(s, steps) {
-  return { steps, rolled: [] };
+// Who the steps of trigger `t` of `o` reach when it goes off for `e` (#1523): the creature alone, everyone within its `area`, or the creature and whoever is in its `cone`. `linked`: a link (or the use of a lock) fired the object, so
+// `e` stands elsewhere. A Cone's notes for the DM alone are pushed on `ev`. (#1577 took the roll of a dice `times` to each creature's own damage, in effects.js `rollDamage`, so the steps run as the definition has them.)
+export function offTargets(s, o, t, e, ev, linked) {
+  const far = measure(s, gridOf(s.map));
+  let targets = [e];
+  if (t.area) targets = living(s).filter((c) => far(c.pos, o.at) * FT <= t.area && Math.abs(c.pos.z - objectZ(s, o)) <= STEP_MAX);
+  else if (t.cone) { const cone = coneTargets(s, o, t.cone, e, linked); targets = cone.targets; for (const text of cone.notes) ev.push({ type: 'manual', actor: null, name: objectName(o), partial: true, text }); }
+  return targets;
 }
 
 // Who a trap's effect reaches when its trigger has a `cone` (the Fire-Casting Statue: "a nearby statue exhales a 15-foot Cone of magical flame"). The Cone starts at the object and points at the hex the placed object

@@ -229,9 +229,22 @@ export function lintMap(doc, extra = []) {
       else {
         for (const k of Object.keys(l)) if (!LINK_KEYS.includes(k)) bad.push(`Object "${o.id}" has a link with "${k}", which a link does not have (${LINK_KEYS.join(', ')}).`);
         if (l.fires !== undefined && l.fires !== true) bad.push(`Object "${o.id}" has a link whose \`fires\` is not true (leave it out for a link that only sets a state).`);
-        const live = l.fires === true ? (odef.triggers ?? []).filter((x) => x.effects && x.to === l.sets) : null;
+        const live = l.fires === true ? firings(odef).filter((x) => x.to === l.sets) : null;
         if (live && !live.length) bad.push(`Object "${o.id}" has a link that fires "${other.id}", whose kind has no trigger with steps that leads to "${l.sets}".`);
         else if (live?.some((x) => x.cone !== undefined) && other.aim === undefined) bad.push(`Object "${o.id}" has a link that fires "${other.id}", which breathes a Cone and has no \`aim\` (the ${G.word.one} it faces).`);
+        // #1585: `uses` names the ways of opening this object (its `use` ids) that set the linked one off, and only they do: a pick, never the proper key (`key`), never Knock or a force or the DM's hand. The SRD's needle springs when a creature "opens the lock with any object other than the proper key".
+        if (l.uses !== undefined) {
+          const ids = Array.isArray(l.uses) && l.uses.length && l.uses.every((x) => typeof x === 'string') ? l.uses : null;
+          if (!ids) bad.push(`Object "${o.id}" has a link whose \`uses\` is not a list of the ways it is opened (its use ids).`);
+          else if (l.fires !== true) bad.push(`Object "${o.id}" has a link with \`uses\` that does not fire: \`uses\` says which way of opening sets the linked object off.`);
+          else for (const id of ids) {
+            const u = def.use.find((x) => x.id === id);
+            if (!u) bad.push(`Object "${o.id}" has a link naming the use "${id}", which its kind does not have.`);
+            else if (u.key === true) bad.push(`Object "${o.id}" has a link naming the use "${id}", which opens with the proper key: only a way of opening with some other object (a tool) sets a trap off.`);
+            else if (!u.check?.tool) bad.push(`Object "${o.id}" has a link naming the use "${id}", which uses no tool: only a way of opening with an object (a pick) sets it off, not a force or an ordinary use.`);
+            else if ((u.to ?? null) !== l.when) bad.push(`Object "${o.id}" has a link that follows "${l.when}" naming the use "${id}", which leads to "${u.to}".`);
+          }
+        }
       }
     }
     if (o.links !== undefined && !Array.isArray(o.links)) bad.push(`Object "${o.id}": links must be a list.`);
@@ -345,7 +358,11 @@ const nextId = (list, prefix) => {
   return `${prefix}${n + 1}`;
 };
 // What a link of a placed object may say (#1530): the object it works, the state of this one that works it, the state it puts that one in, and `fires` (it sets that one off, for the creature that set this one off).
-const LINK_KEYS = ['object', 'when', 'sets', 'fires'];
+// `uses` (#1585) is for a link that fires from a lock: the uses of this object (a pick) that set it off, and no other way of reaching the state.
+const LINK_KEYS = ['object', 'when', 'sets', 'fires', 'uses'];
+// What can go off when a link that fires sets an object off (#1585): its triggers that have steps, and its uses that ask nothing of the creature (no check, key or cost) and have steps and a state to go to, which a link works
+// for the creature that set the lock off, as one object's steps for both (the Poisoned Needle's `open-lock`). Each is read as a trigger: the states it goes off from, the state it leads to, the steps.
+export const firings = (def) => [...(def.triggers ?? []).filter((x) => x.effects), ...(def.use ?? []).filter((u) => u.effects && u.to && u.check === undefined && u.key === undefined && u.cost === undefined).map((u) => ({ on: 'link', from: u.from, to: u.to, effects: u.effects }))];
 // A pit's depth on a placement (`fall`): a multiple of 10, up to the 200 feet at which falling damage stops growing (20d6).
 export const PIT_MAX = 200;
 const falls = (def) => { let yes = false; const walk = (v) => { if (Array.isArray(v)) v.forEach(walk); else if (v && typeof v === 'object') { if (Number.isInteger(v.fall)) yes = true; Object.values(v).forEach(walk); } }; walk(def.triggers); walk(def.use); return yes; };

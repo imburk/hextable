@@ -6,7 +6,7 @@ import { symbol } from './symbols.js';
 import { TILES, WATER_DEPTH } from './shared/content/terrain.js';
 import { CONTENT } from './shared/content/index.js';
 import { WALL_KINDS, barriers, objectHexes, objectSegment } from './shared/walls.js';
-import { newMap, lintMap, migrateMap } from './shared/map.js';
+import { newMap, lintMap, migrateMap, firings } from './shared/map.js';
 import { UvttError, importUvtt } from './shared/import-uvtt.js';
 import { STOCK_MAPS } from './shared/content/maps/index.js';
 import { escStrict as esc } from './esc.js';
@@ -44,6 +44,30 @@ const fresh = (base, taken) => { let id = base, n = 2; while (taken.has(id)) id 
 const same = (p, q) => Math.abs(p[0] - q[0]) < 1e-6 && Math.abs(p[1] - q[1]) < 1e-6;
 // Does this kind of object drop whoever is on it? The same 3-line test as `falls` in packages/rules/src/map.js (not exported there): a `fall` number anywhere in its triggers or use.
 const falls = (def) => { let yes = false; const walk = (v) => { if (Array.isArray(v)) v.forEach(walk); else if (v && typeof v === 'object') { if (Number.isInteger(v.fall)) yes = true; Object.values(v).forEach(walk); } }; walk(def.triggers); walk(def.use); return yes; };
+// A link that sets another object off (#1588, #1530, #1585). The rules are map.js's: `firings` says what an object can be set off into, and a link's `uses` names only a use of this object that
+// carries a tool (a pick), is not the key's and leads to the state the link follows. The form offers only what `lintMap` will take; the linter has the last word on Add.
+export const canFire = (tdef, sets) => firings(tdef).some((x) => x.to === sets);
+export const toolUses = (def, when) => (def.use ?? []).filter((u) => u.check?.tool && u.key !== true && (u.to ?? null) === when);
+const PAST = { pick: 'picked' };
+// The line a link has in the list: "When picked: Poisoned Needle goes off". `what` is how the other object is shown to the DM.
+export function linkLine(def, tdef, lk, what) {
+  if (lk.fires !== true) return `When ${def.states[lk.when]?.name ?? lk.when}: ${what} goes ${tdef?.states[lk.sets]?.name ?? lk.sets}`;
+  const how = lk.uses?.length ? lk.uses.map((id) => PAST[id] ?? `opened with "${(def.use ?? []).find((u) => u.id === id)?.name ?? id}"`).join(' or ') : (def.states[lk.when]?.name ?? lk.when);
+  return `When ${how}: ${what} goes off`;
+}
+// The link the form's picks make. `def` is this object's kind, `tdef` the other's; a pick that cannot be said (it fires into a state nothing goes off into, or names no use) is an `error` in words, never a link.
+export function buildLink(def, tdef, pick) {
+  const link = { object: pick.object, when: pick.when, sets: pick.sets };
+  if (!pick.fires) return { link };
+  if (!canFire(tdef, pick.sets)) return { error: 'That object does not go off into that state.' };
+  link.fires = true;
+  if (pick.only && toolUses(def, pick.when).length) {
+    const uses = (pick.uses ?? []).filter((id) => toolUses(def, pick.when).some((u) => u.id === id));
+    if (!uses.length) return { error: 'Tick the way of opening it that sets it off, or untick "Only when opened with a tool".' };
+    link.uses = uses;
+  }
+  return { link };
+}
 const DEPTHS = Array.from({ length: 20 }, (_, i) => (i + 1) * 10);
 const WATER_DEPTHS = Array.from({ length: (WATER_DEPTH.max - WATER_DEPTH.min) / WATER_DEPTH.step + 1 }, (_, i) => WATER_DEPTH.min + i * WATER_DEPTH.step);   // 5 to 200 in 5s
 const depthOptions = (sel) => WATER_DEPTHS.map((n) => `<option value="${n}"${n === sel ? ' selected' : ''}>${n} ft</option>`).join('');
@@ -452,6 +476,8 @@ export class Editor {
     d.dc = {};
     for (const el of f.querySelectorAll('[data-dc]')) if (el.value.trim() !== '') d.dc[el.dataset.dc] = Number(el.value);
     P.when = f.elements.when?.value; P.sets = f.elements.sets?.value;
+    P.fires = f.elements.fires?.checked === true; P.only = f.elements.only?.checked === true;
+    P.uses = f.elements.only ? [...f.querySelectorAll('[data-use]')].filter((el) => el.checked).map((el) => el.dataset.use) : undefined;
   }
   #renderForm() {
     const f = $('ed-form'), P = this.props, map = this.S.map;
@@ -459,6 +485,10 @@ export class Editor {
     if (!o) { this.props = null; f.innerHTML = ''; return this.refresh(); }
     const def = CONTENT.objects[o.def], d = P.draft, opts = (obj, sel) => Object.entries(obj).map(([k, st]) => `<option value="${esc(k)}"${k === sel ? ' selected' : ''}>${esc(st.name)}</option>`).join('');
     const target = P.target && map.objects.find((x) => x.id === P.target), tdef = target && CONTENT.objects[target.def];
+    // The link being made: the states picked (the first of each until the selects are read), whether the other object can go off into that state, and which of this one's tool uses can set it off.
+    const lwhen = P.when ?? Object.keys(def.states)[0], lsets = target ? (P.sets ?? Object.keys(tdef.states)[0]) : null;
+    const canSet = !!target && canFire(tdef, lsets), setsOff = canSet && P.fires === true, tools = setsOff ? toolUses(def, lwhen) : [], onlyTool = tools.length > 0 && P.only === true;
+    const ticked = onlyTool ? (P.uses ?? tools.map((u) => u.id)).filter((id) => tools.some((u) => u.id === id)) : [];
     const label = (x) => `${CONTENT.objects[x.def].name}${x.name ? ` "${x.name}"` : ''} (${x.id})`;
     // A light source (brazier, campfire) has a state that gives light and one that does not: one button flips between them.
     const lampOn = Object.keys(def.states).find((k) => def.states[k].light), lampOff = Object.keys(def.states).find((k) => !def.states[k].light && !def.states[k].hidden);
@@ -471,7 +501,7 @@ export class Editor {
     const usesKey = (def.use ?? []).some((u) => u.key);
     const links = (d.links ?? []).map((lk, i) => {
       const to = map.objects.find((x) => x.id === lk.object);
-      return `<li><span>When ${esc(def.states[lk.when]?.name ?? lk.when)}: ${esc(to ? label(to) : lk.object)} goes ${esc(CONTENT.objects[to?.def]?.states[lk.sets]?.name ?? lk.sets)}</span><button type="button" data-unlink="${i}" aria-label="Remove link">Remove</button></li>`;
+      return `<li><span>${esc(linkLine(def, CONTENT.objects[to?.def], lk, to ? label(to) : lk.object))}</span><button type="button" data-unlink="${i}" aria-label="Remove link">Remove</button></li>`;
     }).join('');
     f.innerHTML = `
       <strong>${esc(label(o))}</strong>
@@ -484,7 +514,11 @@ export class Editor {
       ${def.connects ? `<div class="ed-line"><span>Leads to ${d.to ? `${d.to.q},${d.to.r} at ${d.to.z} ft` : 'nowhere yet'}</span><button type="button" id="ed-pickto"${P.pick === 'to' ? ' class="sel"' : ''}>${P.pick === 'to' ? 'Tap a tile now' : 'Pick the place'}</button></div>` : ''}
       <div class="ed-links"><span>Links</span><ul>${links || '<li class="none">None. Linking makes another object change when this one does.</li>'}</ul>
         <div class="ed-line"><span>${target ? esc(label(target)) : 'Nothing picked'}</span><button type="button" id="ed-picklink"${P.pick === 'link' ? ' class="sel"' : ''}>${P.pick === 'link' ? 'Tap an object now' : 'Pick an object'}</button></div>
-        ${target ? `<div class="ed-line"><label>When this is <select name="when">${opts(def.states, P.when)}</select></label><label>it puts that <select name="sets">${opts(tdef.states, P.sets)}</select></label><button type="button" id="ed-addlink">Add link</button></div>` : ''}
+        ${target ? `<div class="ed-line"><label>When this is <select name="when">${opts(def.states, P.when)}</select></label><label>it puts that <select name="sets">${opts(tdef.states, P.sets)}</select></label></div>
+        ${canSet ? `<label class="ed-check"><input type="checkbox" name="fires"${setsOff ? ' checked' : ''}> Sets it off, for the creature that works this one</label>` : ''}
+        ${tools.length ? `<label class="ed-check"><input type="checkbox" name="only"${onlyTool ? ' checked' : ''}> Only when opened with a tool</label>` : ''}
+        ${onlyTool ? `<div class="ed-uses">${tools.map((u) => `<label class="ed-check"><input type="checkbox" data-use="${esc(u.id)}"${ticked.includes(u.id) ? ' checked' : ''}> ${esc(u.name)}</label>`).join('')}</div>` : ''}
+        <div class="ed-line"><button type="button" id="ed-addlink">Add link</button></div>` : ''}
       </div>
       <div class="ed-line"><button type="submit" class="go">Save</button><button type="button" id="ed-closeform">Close</button></div>`;
     if (lamp) f.querySelector('#ed-lit').onclick = () => { this.#readForm(); d.state = d.state === lamp.on ? lamp.off : lamp.on; this.#renderForm(); };
@@ -493,11 +527,23 @@ export class Editor {
     const pick = (what) => () => { this.#readForm(); P.pick = P.pick === what ? null : what; this.#renderForm(); };
     f.querySelector('#ed-picklink').onclick = pick('link');
     if (def.connects) f.querySelector('#ed-pickto').onclick = pick('to');
-    if (target) f.querySelector('#ed-addlink').onclick = () => {
-      this.#readForm();
-      (d.links ??= []).push({ object: target.id, when: P.when, sets: P.sets });
-      P.target = null; this.#renderForm();
-    };
+    if (target) {
+      // A state or a switch changes what the link may say, so the form is drawn again; the ways of opening it names go back to all of this state's tool uses.
+      const again = (reset) => () => { this.#readForm(); if (reset) P.uses = undefined; this.#renderForm(); };
+      for (const n of ['when', 'sets']) f.elements[n].onchange = again(true);
+      for (const n of ['fires', 'only']) if (f.elements[n]) f.elements[n].onchange = again(true);
+      f.querySelector('#ed-addlink').onclick = () => {
+        this.#readForm();
+        const { link, error } = buildLink(def, tdef, { object: target.id, when: P.when ?? lwhen, sets: P.sets ?? lsets, fires: P.fires, only: P.only, uses: P.uses });
+        if (error) return this.toast(error);
+        // The linter's own words if it would refuse the link (a Cone with no aim, say), in what it says about this object.
+        const trial = (links) => { const m = structuredClone(map), at = m.objects.findIndex((x) => x.id === o.id); m.objects[at] = { ...d, links }; try { return lintMap(m); } catch { return []; } };
+        const before = new Set(trial(d.links ?? [])), why = trial([...(d.links ?? []), link]).find((m) => !before.has(m) && m.includes(`"${o.id}"`));
+        if (why) return this.toast(why);
+        (d.links ??= []).push(link);
+        P.target = null; P.fires = P.only = false; P.uses = undefined; this.#renderForm();
+      };
+    }
     f.scrollIntoView?.({ block: 'nearest' });
     this.refresh();
   }

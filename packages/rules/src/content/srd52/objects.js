@@ -3,6 +3,8 @@
 // Entries with source 'SRD 5.2.1' are the sample traps from the SRD's Gameplay Toolbox, at the
 // tier the closed vocabulary allows. Difficulty Classes are defaults; the DM sets them per object
 // on the map.
+// The Poisoned Needle's sting, run by a failed disarm and by opening its lock wrongly: one list of steps, so the two cannot differ.
+const NEEDLE_STING = [{ save: 'con', half: true, onFail: [{ damage: '1d10', type: 'poison' }, { condition: 'poisoned', ends: { after: '1 hour' } }] }];
 export const objects = [
   {
     id: 'door-wooden', name: 'Wooden door', kind: 'door', source: 'Hextable', tier: 'auto', checked: false,
@@ -235,7 +237,7 @@ export const objects = [
     text: 'Darts fly from holes in the walls when a plate is stepped on for the first time on a turn. DC 13 Dexterity save or 1d3 darts of 1d6 Poison each (each creature struck rolls its own number of darts, after its save, and each dart is its own 1d6). It resets at the start of the next turn if it has gone off fewer than three times; the engine counts. The plate is found by a Search (DC 15 Perception). A second Search of the walls (DC 15 Perception) finds the dart holes, and plugging them all disarms it; the DM handles that, and is told of it when the plate is found. Wedging an Iron Spike under the plate prevents it, and the engine takes the spike from the user\'s gear; wedging something else is the DM\'s. Deadly at levels 1-4.',
   },
   {
-    id: 'poisoned-needle', name: 'Poisoned Needle', kind: 'thing', source: 'SRD 5.2.1', tier: 'assist', checked: true,
+    id: 'poisoned-needle', name: 'Poisoned Needle', kind: 'thing', source: 'SRD 5.2.1', tier: 'auto', checked: true,
     states: {
       hidden: { name: 'unnoticed', blocks: [], hidden: true },
       found: { name: 'spotted', blocks: [] },
@@ -243,21 +245,20 @@ export const objects = [
       safe: { name: 'disarmed', blocks: [] },
     },
     initial: 'hidden', dc: { find: 15, save: 11 },
-    // The SRD's first trigger, "opens the lock with any object other than the proper key", is the DM's: no lock is linked to this object, so a pick, force or Knock on the lock never reaches it (#1577, DEBT T307 (4)).
-    find: { to: 'found', action: 'search', skill: 'perception', note: 'Needle found. No lock is linked to it: a pick or force on the lock, or Knock, is the DM\'s to rule (Knock does not set it off); use Open the lock without the key to set it off.' },
+    // The SRD's first trigger, "opens the lock with any object other than the proper key", is a link of the lock (#1585): the map gives the lock a link to this needle that fires and names the use that sets it off (`uses: ['pick']`,
+    // docs/specs/maps-and-objects.md, "Build notes: a lock that sets a needle off"). `open-lock` is the use a link fires (it asks nothing of the creature: no check, key or cost), and the one a player or the DM works by hand on a needle no lock is linked to.
+    find: { to: 'found', action: 'search', skill: 'perception', note: 'Needle found. The map links it to its lock: a pick that opens it sets it off, a key or Knock does not. With no link, a pick on the lock is the DM\'s: use Open the lock without the key.' },
     use: [
       // "A successful DC 15 Dexterity (Sleight of Hand) check" disarms it, and "on a failed check, the creature triggers the trap": `onFail` goes to `sprung` and runs the same save as opening the lock does (#1577).
       {
         id: 'disarm', name: 'Disarm', from: ['found'], to: 'safe', time: 'action', check: { ability: 'dex', skill: 'sleight-of-hand', dc: 15 },
-        onFail: { to: 'sprung', effects: [{ save: 'con', half: true, onFail: [{ damage: '1d10', type: 'poison' }, { condition: 'poisoned', ends: { after: '1 hour' } }] }] },
+        onFail: { to: 'sprung', effects: NEEDLE_STING },
       },
       // "On a failed save, the creature takes 5 (1d10) Poison damage and has the Poisoned condition for 1 hour. On a successful save, the creature takes half as much damage only." The hour is the engine's (`ends.after` on a trap's step).
-      {
-        id: 'open-lock', name: 'Open the lock without the key', from: ['hidden', 'found'], to: 'sprung', time: 'action',
-        effects: [{ save: 'con', half: true, onFail: [{ damage: '1d10', type: 'poison' }, { condition: 'poisoned', ends: { after: '1 hour' } }] }],
-      },
+      // The same steps run when a lock's link fires the needle (#1585: a use with no check, key or cost), for the creature that opened the lock.
+      { id: 'open-lock', name: 'Open the lock without the key', from: ['hidden', 'found'], to: 'sprung', time: 'action', effects: NEEDLE_STING },
     ],
-    text: 'A needle in a lock. A failed attempt to disarm it (a DC 15 Dexterity (Sleight of Hand) check, once the needle is found) sets it off: DC 11 Constitution save or 1d10 Poison and Poisoned for 1 hour (half damage on a save, and none of the condition); the engine keeps the hour. Opening the lock any way but the key also sets it off, but the needle is an object of its own that no lock is linked to, so a pick or force on the lock, and a Knock (which does not set it off), are the DM\'s: the DM uses "Open the lock without the key" on it. The DM is told this when the needle is found. A Nuisance at levels 1-4.',
+    text: 'A needle in a lock. When a creature opens the lock with anything but its key (a pick: Thieves\' Tools), the needle stabs it: DC 11 Constitution save or 1d10 Poison and Poisoned for 1 hour (half damage on a save, and none of the condition); the engine keeps the hour. The map links the needle to its lock to say which lock it is in; a key and a Knock (no object is used) do not set it off, and neither does forcing the lock, which opens nothing with an object. A creature that picks the lock and fails the check has not opened it, so the needle does not spring. A failed attempt to disarm it (a DC 15 Dexterity (Sleight of Hand) check, once the needle is found) sets it off as well. A needle placed with no lock linked still works by its "Open the lock without the key" use, which the DM or a player who found it takes. A Nuisance at levels 1-4.',
   },
   {
     id: 'rolling-stone', name: 'Rolling Stone', kind: 'thing', source: 'SRD 5.2.1', tier: 'manual', checked: true,

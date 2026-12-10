@@ -197,6 +197,9 @@ body.editing #hint { display: none !important; }
 #editor .ed-form .ed-dcs input { flex: 0 0 4.5em; }
 #editor .ed-form .ed-line { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
 #editor .ed-form .ed-line > span { flex: 1 1 8em; }
+#editor .ed-form label.ed-check { justify-content: flex-start; min-height: 44px; font-size: 14px; }
+#editor .ed-form .ed-check input[type="checkbox"] { flex: 0 0 24px; width: 24px; height: 24px; min-height: 0; margin: 0; }
+#editor .ed-form .ed-uses { display: grid; padding-left: 20px; }
 #editor .ed-form .ed-note { margin: 0; color: var(--danger, #e57373); font-size: 13px; }
 #editor .ed-row .ed-note { font-size: 13px; opacity: .85; } #editor .ed-row[hidden] { display: none; }
 #editor .ed-form button { min-height: 44px; padding: 6px 10px; }

@@ -61,7 +61,7 @@ test("the map linter: a link's keys are closed, `fires` is true or left out, and
   assert.equal(lint(fires("st")), "");
   assert.equal(lint({ object: "st", when: "pressed", sets: "pressed" }), "", "a link that only sets a state is as before");
   assert.equal(lint(fires("darts")), "", "a trap with no Cone needs no aim");
-  assert.match(lint({ ...fires("st"), trigger: 0 }), /has a link with "trigger", which a link does not have \(object, when, sets, fires\)/);
+  assert.match(lint({ ...fires("st"), trigger: 0 }), /has a link with "trigger", which a link does not have \(object, when, sets, fires, uses\)/);
   assert.match(lint({ ...fires("st"), fires: "yes" }), /`fires` is not true/);
   assert.match(lint({ ...fires("st"), fires: false }), /`fires` is not true/);
   assert.match(lint(fires("st", "safe")), /fires "st", whose kind has no trigger with steps that leads to "safe"/);
@@ -363,4 +363,17 @@ test("a plate wired to a trap that cannot go off now is not noticed as a trap, n
   ok(apply(s, { type: "setting", key: "passiveFind", value: "traps" }, DM));
   put(s, "fighter", -5, 2);
   assert.deepEqual(of(walkTo(s, -4, 2), "noticed").map((e) => e.object), ["live"], "the statue is wedged: its plate is only a plate");
+});
+
+test("the Cone-without-aim lint runs for a link with `uses` too (#1585)", () => {
+  const lint = (aim) => lintMap(doc([{ ...STATUE(), aim }, thing("c", "chest", 1, 1, { state: "locked", key: "k", links: [{ object: "st", when: "closed", sets: "pressed", fires: true, uses: ["pick"] }] })])).join(" | ");
+  assert.equal(lint({ q: 3, r: 0 }), "");
+  assert.match(lint(undefined), /fires "st", which breathes a Cone and has no `aim`/);
+});
+
+test("`planBlocker` refuses an object that comes to block, and not one that blocks already (#1585)", async () => {
+  const { planBlocker } = await import("../src/engine/world.js");
+  const s = floor([thing("crate", "crate", 0, 0, { state: "broken" }), thing("c", "chest", 1, 1, { state: "closed" })]);
+  assert.equal(planBlocker(s, [[obj(s, "crate"), "standing"]]), "blocks", "a broken crate set standing would fill its hex");
+  assert.equal(planBlocker(s, [[obj(s, "c"), "open"]]), null, "a chest that fills its hex already is not shutting anyone in by opening");
 });

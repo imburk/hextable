@@ -520,6 +520,20 @@ test("a map carries no field a map does not have, and no height out of range", (
   clean(map((m) => { m.levels[0].tiles["0,0"] = { t: "stone", h: 2.5 }; m.regions[0].revealed = true; m.levels[0].light = "dim"; m.entries = [{ id: "door", name: "Door", kind: "gate" }]; m.starts[0].entry = "door"; m.seen = { tiles: {}, objects: {}, at: {} }; m.areas = [{ id: "stall", name: "Stall", level: "ground", hexes: ["0,0"] }]; }), { found: FOUND });
 });
 
+// #1588 (DEBT T327): a link's `uses` (#1585) is a map's: a lock's link to a Poisoned Needle that names the pick is a module's, and what lintMap says of it is its own sentence.
+test("a module's lock may carry a link that sets a needle off for a pick", () => {
+  const needle = (m, link) => { m.objects[0].state = "locked"; m.objects.push({ id: "o2", def: "poisoned-needle", level: "ground", at: { q: 3, r: 1 }, state: "hidden" }); m.objects[0].links = [link]; };
+  const link = { object: "o2", when: "closed", sets: "sprung", fires: true, uses: ["pick"] };
+  clean(edit((_, d) => needle(d.maps.mill, link)), { found: FOUND });
+  // Without `uses` the same link is a module's too (#1530), and a misuse is lintMap's sentence, never "has".
+  clean(edit((_, d) => needle(d.maps.mill, { ...link, uses: undefined })), { found: FOUND });
+  for (const [bad, words] of [[{ ...link, uses: ["unlock"] }, /opens with the proper key/], [{ ...link, uses: ["force"] }, /uses no tool/], [{ ...link, uses: ["nope"] }, /which its kind does not have/], [{ ...link, uses: [] }, /not a list of the ways/], [{ ...link, fires: undefined }, /does not fire/]]) {
+    const r = refused(edit((_, d) => needle(d.maps.mill, bad)), words, { found: FOUND });
+    assert.ok(!r.problems.some((p) => /has "uses"/.test(p)), r.problems.join(" | "));
+  }
+  refused(edit((_, d) => needle(d.maps.mill, { ...link, speed: 1 })), /has a link with "speed"|has "speed"/, { found: FOUND });
+});
+
 // ---------- H1, M1: placing is bounded, and not read through a stale copy ----------
 function hugeYard(d, side = 140) {            // 140 x 140 = 19,600 cells of grass, all one region
   const tiles = {};

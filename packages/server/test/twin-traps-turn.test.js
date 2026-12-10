@@ -11,7 +11,7 @@ import { test } from "node:test";
 import { CONTENT } from "../../rules/src/content/index.js";
 import { current } from "../../rules/src/engine.js";
 import { unknown } from "../../rules/src/vision.js";
-import { twin } from "./twin.js";
+import { twin, twinRun } from "./twin.js";
 
 const byName = (w, name) => Object.values(w.state.entities).find((e) => e.name === name);
 const AWAY = { q: -9, r: 0 };      // outside the arena: a creature spawned here and put in by hand does not join the fight
@@ -212,4 +212,47 @@ for (const who of WHO) test(`a creature the party does not know of (${who}) that
     steps: [check, { by: "dm", allowError: true, act: (w) => ({ type: "use", actor: byName(w, "Lurker")?.id ?? "nobody", object: "n", verb: "disarm" }) }, check],
   }, { hide: needle(who), plain: burn, at: 1 });
   if (who === "alive") assert.equal(res.hidden.w.state.map.objects[0].state, "sprung", "the hidden case happened: its failed check set the needle off");
+});
+
+// ---------- a creature the party does not know of that picks a lock with a needle in it, which the party sees (#1585) ----------
+// The chest at 1,-1 is locked, and the needle at 3,0 (found: the party sees both) is linked to it: `uses: ["pick"]`. Lurker, which the party does not know of and the DM works, stands beside the chest and picks the lock (DC 1).
+// By the rules the needle springs on it; the engine fires no link for a creature the party does not know of (engine/world.js `firer`: the needle's save, damage and Poisoned condition would be rolled on the one stream of dice, and its
+// `triggered` and `object` events are sent), and tells the DM alone. So the needle must not change between worlds. What a pick already sends is the family of T272 (5), T274: the chest's own `object` event (it is a thing the party
+// sees, sent whoever worked it) and the check's dice are on the one stream, so `alive` is a todo with those, under the new id T326; `dead` and `nobody` pass and guard the rest. The body asserts the needle was left alone
+// (what this change owns) before the twin's verdict is read.
+const lockWith = (who) => (w) => {
+  const s = w.state;
+  w.must({ type: "spawn", monster: "goblin-warrior", at: AWAY, name: "Lurker", hidden: true });
+  const o = byName(w, "Lurker");
+  o.pos = { q: 1, r: 0, z: 0 };
+  o.gear = ["Thieves' Tools"];
+  if (who === "dead") { o.hp = 0; o.dead = true; }
+  if (who === "nobody") delete s.entities[o.id];
+  else assert.ok(unknown(s, o), "the party does not know of it");
+};
+for (const who of WHO) test(`a creature the party does not know of (${who}) that picks a lock with a needle in it sends players the same as with none there`, who === "alive" ? { todo: "DEBT T326: the chest's `object` event, and the dice of the creature's check, are sent or drawn for a creature the party does not know of (T272 (5), T274); the needle is left alone" } : {}, () => {
+  const res = twinRun({
+    players: ["Pat"],
+    setup(w) {
+      field(w);
+      const s = w.state;
+      delete s.entities[byName(w, "Foe").id];
+      const level = s.map.levels[0].id;
+      s.map.objects = [
+        { id: "c", def: "chest", level, at: { q: 1, r: -1 }, state: "locked", key: "k", dc: { pick: 1 }, links: [{ object: "n", when: "closed", sets: "sprung", fires: true, uses: ["pick"] }] },
+        { id: "n", def: "poisoned-needle", level, at: { q: 3, r: 0 }, state: "found" },
+      ];
+    },
+    steps: [check, { by: "dm", allowError: true, act: (w) => ({ type: "use", actor: byName(w, "Lurker")?.id ?? "nobody", object: "c", verb: "pick" }) }, check],
+  }, { hide: lockWith(who), plain: burn, at: 1 });
+  // What this change owns is asserted before the twin's verdict, so the todo still guards it: the needle is left alone, the DM is told, and no dice are drawn for it.
+  const n = res.hidden.w.state.map.objects.find((o) => o.id === "n");
+  assert.equal(n.state, "found", "the needle was left alone");
+  if (who === "alive") {
+    assert.equal(res.hidden.w.state.map.objects.find((o) => o.id === "c").state, "closed", "the hidden case happened: the creature picked the lock");
+    assert.ok(told(res.hidden, /which the party does not know of, worked Chest/) > 0, "the DM is told the needle was left");
+    assert.ok(!JSON.stringify(res.hidden.raw.Pat).includes("Lurker"), "Pat is told nothing of the creature");
+    assert.ok(!JSON.stringify(res.hidden.raw.Pat).includes('"triggered"'), "and nothing went off for the table");
+  }
+  assert.deepEqual(res.diffs, [], "Pat was sent the same in both worlds");
 });
